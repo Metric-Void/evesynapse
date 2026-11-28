@@ -97,17 +97,12 @@ const (
 type marketKey = module.MarketKey
 
 // refreshMarketWarm is the market pass ahead of the region
-// sweep: history warming, then per-order health from the
-// regional books, both drawing on the pass's shared allowance.
-// The cycle times it apart from the sweep (worker.go), so it
-// is its own step; refreshMarketData is the two steps run
-// together.
+// sweep: per-order health from the regional books, drawing on
+// the pass's allowance. History warming runs on the history lane
+// (market_history_lane.go). The cycle times it apart from the
+// sweep (worker.go), so it is its own step; refreshMarketData is
+// the two steps run together.
 func (app *Application) refreshMarketWarm(ctx context.Context, characters []db.Character, allowance *fetchBudget) (stored int, limited bool) {
-	hStored, ltd := app.warmMarketHistory(ctx, allowance)
-	stored += hStored
-	if ltd {
-		return stored, true
-	}
 	bStored, ltd := app.refreshOrderHealth(ctx, characters, allowance)
 	stored += bStored
 	if ltd {
@@ -172,6 +167,9 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		now := time.Now().UTC()
 		hubTouched := false
 		for regionID := range touchedRegions {
+			if !storesHubExtras(regionID) {
+				continue
+			}
 			if err := app.refreshMarketMoversRanked(ctx, regionID, now); err != nil {
 				logging.Errorf("worker: market history: refresh ranked movers for region %d: %v", regionID, err)
 			}

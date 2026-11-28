@@ -1029,6 +1029,45 @@ func (q *Queries) GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryPa
 	return i, err
 }
 
+const insertMarketHistoryBackfill = `-- name: InsertMarketHistoryBackfill :execrows
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT unnest($1::bigint[]), unnest($2::bigint[]), unnest($3::text[]),
+       unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]),
+       unnest($7::bigint[]), unnest($8::bigint[])
+ON CONFLICT (region_id, type_id, date) DO NOTHING
+`
+
+type InsertMarketHistoryBackfillParams struct {
+	RegionIds   []int64   `json:"region_ids"`
+	TypeIds     []int64   `json:"type_ids"`
+	Dates       []string  `json:"dates"`
+	Averages    []float64 `json:"averages"`
+	Highests    []float64 `json:"highests"`
+	Lowests     []float64 `json:"lowests"`
+	Volumes     []int64   `json:"volumes"`
+	OrderCounts []int64   `json:"order_counts"`
+}
+
+// Daily history rows from the one-time archive backfill, a batch per
+// statement. A row already stored (one fetched from ESI, or an earlier
+// backfill) is kept as it is.
+func (q *Queries) InsertMarketHistoryBackfill(ctx context.Context, arg InsertMarketHistoryBackfillParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertMarketHistoryBackfill,
+		arg.RegionIds,
+		arg.TypeIds,
+		arg.Dates,
+		arg.Averages,
+		arg.Highests,
+		arg.Lowests,
+		arg.Volumes,
+		arg.OrderCounts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertMarketMoversRankedForRegion = `-- name: InsertMarketMoversRankedForRegion :execrows
 WITH candidates AS (
     SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d,
@@ -2301,6 +2340,40 @@ func (q *Queries) ListMarketRegionAvgVolumes(ctx context.Context, regionID int64
 	for rows.Next() {
 		var i ListMarketRegionAvgVolumesRow
 		if err := rows.Scan(&i.TypeID, &i.AvgDailyVolume); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketRegionStatPairs = `-- name: ListMarketRegionStatPairs :many
+SELECT region_id, type_id FROM market_region_stats
+WHERE region_id < 11000000 OR region_id = 19000001
+ORDER BY (region_id = ANY($1::bigint[])) DESC, region_id, type_id
+`
+
+type ListMarketRegionStatPairsRow struct {
+	RegionID int64 `json:"region_id"`
+	TypeID   int64 `json:"type_id"`
+}
+
+// Every (region, item) the sweeps hold a stats row for in a real
+// region (K-space and the global market), the given hubs first: the
+// history lane keeps each pair's history current.
+func (q *Queries) ListMarketRegionStatPairs(ctx context.Context, hubRegions []int64) ([]ListMarketRegionStatPairsRow, error) {
+	rows, err := q.db.Query(ctx, listMarketRegionStatPairs, hubRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketRegionStatPairsRow
+	for rows.Next() {
+		var i ListMarketRegionStatPairsRow
+		if err := rows.Scan(&i.RegionID, &i.TypeID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

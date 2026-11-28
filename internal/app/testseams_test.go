@@ -18,9 +18,9 @@ func (app *Application) notifyPass(ctx context.Context, characters []db.Characte
 }
 
 // refreshMarketData runs one market pass, reporting how many
-// payloads it stored (history downloads + book reads) and whether
-// ESI's error limit stopped it. The region sweep runs on its own
-// lane (runMarketLane), not in this pass.
+// payloads it stored (book reads) and whether ESI's error limit
+// stopped it. The region sweep and history run on their own lanes
+// (runMarketLane, runHistoryLane), not in this pass.
 func (app *Application) refreshMarketData(ctx context.Context, characters []db.Character) (stored int, limited bool) {
 	// The market pass spends from its own lane, not the
 	// character pass's budget: the character pass can spend
