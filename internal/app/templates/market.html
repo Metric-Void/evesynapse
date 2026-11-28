@@ -315,7 +315,7 @@
           <tbody>
             {{range $item.RegionStats}}
             <tr{{if .Active}} data-mkt-region="{{.RegionID}}"{{end}}>
-              <td>{{if .Active}}<strong>{{.RegionName}}</strong>{{else if .Hub}}<a href="/market/?type={{$item.TypeID}}&region={{.RegionID}}">{{.RegionName}}</a>{{else}}<a href="/region/?id={{.RegionID}}">{{.RegionName}}</a>{{end}}</td>
+              <td>{{if .Active}}<strong>{{.RegionName}}</strong>{{else if .Market}}<a href="/market/?type={{$item.TypeID}}&region={{.RegionID}}">{{.RegionName}}</a>{{else}}<a href="/region/?id={{.RegionID}}">{{.RegionName}}</a>{{end}}</td>
               {{if .HasData}}
               <td class="num"{{if .Active}} data-live-field="typical-sell"{{end}}>{{if .TypicalSell}}{{.TypicalSell}} ISK{{else}}—{{end}}</td>
               <td class="num"{{if .Active}} data-live-field="typical-buy"{{end}}>{{if .TypicalBuy}}{{.TypicalBuy}} ISK{{else}}—{{end}}</td>
@@ -366,7 +366,7 @@
         </ul>
         {{end}}
         {{else}}
-        <p><small>No sweep of {{$item.RegionName}} has covered this item yet.</small></p>
+        <p><small>{{if .NoOrders}}No orders for this item in {{$item.RegionName}}.{{else}}No sweep of {{$item.RegionName}} has covered this item yet.{{end}}</small></p>
         {{end}}
       </section>
       {{end}}

@@ -270,6 +270,10 @@ type Application struct {
 	outerRegions   []int64
 	outerRegionsAt time.Time
 	outerSweepBusy atomic.Bool
+	// viewedRegions is when a signed-in reader last viewed each
+	// outer region's market (noteMarketRegionView). Guarded by
+	// outerRegionsMu.
+	viewedRegions map[int64]time.Time
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see

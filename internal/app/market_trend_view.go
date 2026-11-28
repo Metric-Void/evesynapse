@@ -112,6 +112,7 @@ type bookTick struct {
 // statPackView is the item page's stat pack section.
 type statPackView struct {
 	HasData      bool
+	NoOrders     bool // no row, and a sweep of the region is current: the item has no orders there
 	Age          string
 	Source       string        // "Global PLEX market" on a global-book row
 	Sides        []statSideRow // sell side, then buy side
@@ -138,6 +139,7 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 	view := &statPackView{}
 	item.Pack = view
 	if p == nil || p.Own == nil {
+		view.NoOrders = app.regionSweepCurrent(ctx, item.RegionID, time.Now())
 		return
 	}
 	own := p.Own
@@ -447,9 +449,9 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 		if name == "" {
 			name = "Region " + strconv.FormatInt(id, 10)
 		}
-		hub := marketHubRegion(id)
+		_, market := app.marketRegionName(ctx, id)
 		row := marketRegionStatRow{
-			RegionID: id, RegionName: name, HasData: true, Hub: hub,
+			RegionID: id, RegionName: name, HasData: true, Market: market,
 			Active: id == item.RegionID, Age: ageText(now, res.AsOf),
 		}
 		if res.TypicalSell > 0 {

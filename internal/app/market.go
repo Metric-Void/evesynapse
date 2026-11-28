@@ -454,6 +454,9 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 	// that a signed-in visit warms what an anonymous one then reads.
 	anon := userID == 0
 	anonMarket := anon && !app.anonMarketBlocked()
+	if !anon {
+		app.noteMarketRegionView(view.Region, time.Now())
+	}
 
 	if typeID, err := strconv.ParseInt(q.Get("type"), 10, 64); err == nil && typeID > 0 {
 		view.Region = marketRegionForType(typeID, view.Region)

@@ -27,7 +27,7 @@ type marketRegionStatRow struct {
 	Age         string      // "12 minutes ago", "" when HasData is false
 	At          time.Time   // the time Age counts from
 	Source      string      // fallbackSourceLabel on fallback rows, "Global PLEX market" on global-book rows, "" on our own
-	Hub         bool        // a hub region (its market page exists); the all-regions strip also lists others
+	Market      bool        // the market page shows this region; the all-regions strip may also list others
 	Chg7        trendFigure // 7-day change of the typical sell, from the stat pack (own rows only)
 }
 
@@ -62,7 +62,7 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 		row := marketRegionStatRow{
 			RegionID:   region.ID,
 			RegionName: region.Name,
-			Hub:        true,
+			Market:     true,
 			Active:     region.ID == item.RegionID,
 		}
 		ownRow := ownByRegion[region.ID]

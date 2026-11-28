@@ -176,7 +176,7 @@ func (app *Application) holdHubBook(regionID int64, b *hubBook) {
 // the region; an item absent from a held book has no orders there.
 func (app *Application) hubOrderBook(regionID, typeID int64) (sells, buys []esi.MarketOrder, sweptAt time.Time, ok bool) {
 	b := app.heldHubBook(regionID)
-	if b == nil || time.Since(b.sweptAt) > bookServeMaxAge(app.regionGate(regionID, time.Now())) {
+	if b == nil || time.Since(b.sweptAt) > heldBookMaxAge(regionID) {
 		return nil, nil, time.Time{}, false
 	}
 	tb := b.types[typeID]

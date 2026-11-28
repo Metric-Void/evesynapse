@@ -45,13 +45,17 @@ func (app *Application) marketOuterRegions(ctx context.Context) []int64 {
 		logging.Warnf("worker: outer regions: %v", err)
 		return app.outerRegions
 	}
-	ids := make([]int64, 0, len(rows))
+	var ids []int64
 	for _, r := range rows {
 		if !marketHubRegion(r.RegionID) {
 			ids = append(ids, r.RegionID)
 		}
 	}
-	app.outerRegions, app.outerRegionsAt = ids, time.Now()
+	// An empty list (the SDE has not loaded yet) is not kept: the
+	// next call reads again.
+	if len(ids) > 0 {
+		app.outerRegions, app.outerRegionsAt = ids, time.Now()
+	}
 	return ids
 }
 
@@ -61,14 +65,37 @@ func (app *Application) marketOuterRegion(ctx context.Context, id int64) bool {
 	return found
 }
 
+// viewedRegionHold is how long a signed-in reader's view of an outer
+// region keeps it on the hubs' gate.
+const viewedRegionHold = time.Hour
+
+// noteMarketRegionView records a signed-in reader's view of a region's
+// market, so an outer region being read sweeps as often as a hub.
+func (app *Application) noteMarketRegionView(regionID int64, now time.Time) {
+	if storesHubExtras(regionID) {
+		return
+	}
+	app.outerRegionsMu.Lock()
+	defer app.outerRegionsMu.Unlock()
+	if app.viewedRegions == nil {
+		app.viewedRegions = make(map[int64]time.Time)
+	}
+	app.viewedRegions[regionID] = now
+}
+
 // regionGate is how stale a region's stored stats may grow before it
-// sweeps again: regionSweepGate for the hubs and the global market,
+// sweeps again: regionSweepGate for the hubs, the global market and
+// an outer region a signed-in reader viewed within viewedRegionHold,
 // outerRegionSweepGate for every other region.
 func (app *Application) regionGate(regionID int64, now time.Time) time.Duration {
-	for _, r := range sweptRegions {
-		if r.ID == regionID {
-			return regionSweepGate
-		}
+	if storesHubExtras(regionID) {
+		return regionSweepGate
+	}
+	app.outerRegionsMu.Lock()
+	viewed, ok := app.viewedRegions[regionID]
+	app.outerRegionsMu.Unlock()
+	if ok && now.Sub(viewed) < viewedRegionHold {
+		return regionSweepGate
 	}
 	return outerRegionSweepGate
 }
@@ -78,6 +105,31 @@ func (app *Application) regionGate(regionID int64, now time.Time) time.Duration 
 // the surfaces go back to asking ESI.
 func bookServeMaxAge(gate time.Duration) time.Duration {
 	return 2*gate + 5*time.Minute
+}
+
+// heldBookMaxAge is bookServeMaxAge for a region's own gate, before
+// any viewed-region speed-up, so a book that served a moment ago
+// keeps serving while a reader's view shortens the gate.
+func heldBookMaxAge(regionID int64) time.Duration {
+	if storesHubExtras(regionID) {
+		return bookServeMaxAge(regionSweepGate)
+	}
+	return bookServeMaxAge(outerRegionSweepGate)
+}
+
+// regionSweepCurrent reports whether the region's last sweep stored
+// cleanly within two of its own gates, so an item missing from its
+// rows has no orders there rather than not being read yet.
+func (app *Application) regionSweepCurrent(ctx context.Context, regionID int64, now time.Time) bool {
+	state, err := app.queries.GetMarketFetchState(ctx, regionSweepKind(regionID))
+	if err != nil || state.State != fetchStateOK {
+		return false
+	}
+	gate := outerRegionSweepGate
+	if storesHubExtras(regionID) {
+		gate = regionSweepGate
+	}
+	return now.Sub(state.AttemptedAt) <= 2*gate
 }
 
 // runMarketLaneStep is one tick of the market lane: an outer read
