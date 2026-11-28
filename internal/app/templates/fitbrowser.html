@@ -2,6 +2,7 @@
 {{if gt (len .) 1}}
 <div class="charselector" data-charselector>
   <input type="text" class="charselector-input" placeholder="Select corporation..." autocomplete="off" aria-label="Select corporation">
+  <noscript><details class="selector-nojs"><summary>{{$cur := ""}}{{range .}}{{if .Active}}{{$cur = .Name}}{{end}}{{end}}{{if $cur}}{{$cur}}{{else}}Select corporation{{end}}</summary><ul>{{range .}}<li><a href="{{if .Href}}{{.Href}}{{else}}?{{.Param}}={{.Value}}{{end}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a></li>{{end}}</ul></details></noscript>
   <div class="charselector-dropdown" hidden>
     {{range .}}
     <a href="{{if .Href}}{{.Href}}{{else}}?{{.Param}}={{.Value}}{{end}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}">
@@ -17,6 +18,7 @@
 {{if gt (len .) 1}}
 <div class="charselector" data-charselector>
   <input type="text" class="charselector-input" placeholder="Select owner..." autocomplete="off" aria-label="Select corporation, alliance or community">
+  <noscript><details class="selector-nojs"><summary>{{$cur := ""}}{{range .}}{{if .Active}}{{$cur = .Name}}{{end}}{{end}}{{if $cur}}{{$cur}}{{else}}Select owner{{end}}</summary><ul>{{range .}}<li><a href="{{if .Href}}{{.Href}}{{else}}?{{.Param}}={{.Value}}{{end}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a></li>{{end}}</ul></details></noscript>
   <div class="charselector-dropdown" hidden>
     {{range .}}
     <a href="{{if .Href}}{{.Href}}{{else}}?{{.Param}}={{.Value}}{{end}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}">
@@ -32,7 +34,7 @@
 {{if .Picks}}
 <div class="charselector regionselector" data-charselector{{if .Field}} data-charselector-field{{end}}>
   <input type="text" class="charselector-input" placeholder="Pick a region..." autocomplete="off" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">
-  <noscript>{{if .Field}}<select class="region-nojs-select" name="{{.Field}}" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">{{range .Picks}}<option value="{{if .ID}}{{.ID}}{{end}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{else}}<details class="region-nojs"><summary>{{range .Picks}}{{if .Active}}{{.Name}}{{end}}{{end}}</summary><ul>{{range .Picks}}<li><a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a>{{if .Note}} <small>{{.Note}}</small>{{end}}</li>{{end}}</ul></details>{{end}}</noscript>
+  <noscript>{{if .Field}}<select class="selector-nojs-select" name="{{.Field}}" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">{{range .Picks}}<option value="{{if .ID}}{{.ID}}{{end}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{else}}<details class="selector-nojs"><summary>{{range .Picks}}{{if .Active}}{{.Name}}{{end}}{{end}}</summary><ul>{{range .Picks}}<li><a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a>{{if .Note}} <small>{{.Note}}</small>{{end}}</li>{{end}}</ul></details>{{end}}</noscript>
   {{if .Field}}<input type="hidden" name="{{.Field}}"{{if .FieldID}} id="{{.FieldID}}"{{end}} value="{{if .Value}}{{.Value}}{{end}}" data-charselector-value{{if .Submit}} data-autosubmit{{end}}>{{end}}
   <div class="charselector-dropdown" hidden>
     {{range .Picks}}

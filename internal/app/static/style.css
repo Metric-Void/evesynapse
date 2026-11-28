@@ -5184,15 +5184,21 @@ html[data-scheme="soe"] .searchwrap input[type="text"] { background-image: url("
   color: var(--gold);
 }
 .charselector-option[hidden] { display: none; }
-/* Without JavaScript the region picker's box cannot open: its
-   <noscript> fallback (a select in field mode, a list of links in
-   link mode) stands in, and the box and its chevron step aside. */
-html:not(.js) .regionselector > .charselector-input,
-html:not(.js) .regionselector::after { display: none; }
-.region-nojs-select { width: 100%; }
-.region-nojs > summary { cursor: pointer; }
-.region-nojs > ul { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; }
-.region-nojs a { display: block; padding: 0.3rem 0.5rem; }
+/* Without JavaScript a picker's box cannot open: its <noscript>
+   fallback (a select in the region picker's field mode, otherwise a
+   disclosure listing every choice as a link) stands in, and the box,
+   its chevron and the Assets scope button step aside. */
+html:not(.js) .charselector[data-charselector] > .charselector-input,
+html:not(.js) .charselector[data-charselector]::after,
+html:not(.js) .asset-scope > .asset-scope-btn,
+html:not(.js) .asset-scope::after { display: none; }
+.selector-nojs-select { width: 100%; }
+.selector-nojs > summary { cursor: pointer; }
+.selector-nojs > ul { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; }
+.selector-nojs li { display: flex; align-items: baseline; gap: var(--space-2); }
+.selector-nojs a { display: block; flex: 1; padding: 0.3rem 0.5rem; }
+.selector-nojs a.selector-nojs-only { flex: none; }
+.selector-nojs a[aria-current] { background: var(--sel-bg); border-radius: var(--r-sm); }
 /* Labelled region pickers side by side (a route's two ends): each
    takes a share of the row and wraps under the other when narrow. */
 .region-picks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }

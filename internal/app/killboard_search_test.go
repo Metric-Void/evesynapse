@@ -130,7 +130,7 @@ func TestKillboardSearchResolvesNames(t *testing.T) {
 	if _, _, body := get("/intel/kills/"); !strings.Contains(body, `class="charselector-option active" data-name="Anywhere"`) ||
 		!strings.Contains(body, `data-name="The Forge" data-tags="" data-value="10000002"`) ||
 		!strings.Contains(body, `name="region" value="" data-charselector-value data-autosubmit`) ||
-		!strings.Contains(body, `<select class="region-nojs-select" name="region"`) {
+		!strings.Contains(body, `<select class="selector-nojs-select" name="region"`) {
 		t.Error("killboard region filter is not the region picker with Anywhere chosen and a no-script select")
 	}
 	if code, _, body := get("/intel/kills/"); code != http.StatusOK || !strings.Contains(body, `id="kb-q"`) {

@@ -704,6 +704,14 @@ The selector's script is shared by every picker on its markup
 list, the arrow keys move between the options still showing, and
 Escape returns to the box.
 
+Without JavaScript the box cannot open, so every picker on this
+markup (`charselector`, `corpselector`, `ownerselector`, and the
+Assets scope `charselectormulti`) carries a `<noscript>` disclosure,
+`details.selector-nojs`, naming the current choice and listing every
+option as a plain link; the box and its chevron hide
+(`html:not(.js)`). A new picker on the markup carries the same
+fallback.
+
 ### Region picker
 
 Every page that picks a market region renders the `regionselector`
@@ -719,7 +727,7 @@ through `Deps.MarketAllRegions`, `Deps.RegionPicks` and
 
 Without JavaScript the box cannot open, so the partial carries its
 own fallback in `<noscript>`, and the box and its chevron hide
-(`html:not(.js)`): in link mode a disclosure (`details.region-nojs`)
+(`html:not(.js)`): in link mode a disclosure (`details.selector-nojs`)
 listing the options as plain links, in field mode a plain `<select>`
 under the field's name, placed before the hidden field so its value
 is the one the form sends (every handler reads a parameter's first
