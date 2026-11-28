@@ -231,6 +231,9 @@ func (app *Application) regionLogLabel(regionID int64) string {
 	if name, ok := marketStaticRegionName(regionID); ok {
 		return name
 	}
+	if name, ok := aggregateName(regionID); ok {
+		return name
+	}
 	if name, ok := app.sdeRegion(regionID); ok && name != "" {
 		return name
 	}
@@ -385,6 +388,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	now := time.Now().UTC()
 	day := now.Format("2006-01-02")
 	nb.sweptAt, nb.day = now, day
+	// A made-up region (Universe, Trade hubs: market_aggregate.go) is
+	// a merged book of real regions' orders: it stores the region
+	// figures, daily rows and top orders, never station rows, heat or
+	// leaderboard rows, which belong to the real regions.
+	aggregate := isMadeUpMarketRegion(regionID)
 
 	// Sold per day per type, the 7-day average the scanner and
 	// tradefinder read. History ingest keeps it current on the
@@ -454,6 +462,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	for _, typeID := range res.changed {
 		tb := nb.types[typeID]
 		statsByType[typeID], bookByType[typeID] = typeFigures(tb)
+		if aggregate {
+			continue
+		}
 		for loc, acc := range typeStations(tb) {
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
@@ -490,7 +501,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		forgeBook = app.heldHubBook(defaultMarketRegion)
 	}
 	leaderAcc := make(map[int64]*stationLeaderAccum)
-	for typeID, tb := range nb.types {
+	leaderTypes := nb.types
+	if aggregate {
+		leaderTypes = nil
+	}
+	for typeID, tb := range leaderTypes {
 		for sideIdx, side := range [][]bookOrder{tb.sells, tb.buys} {
 			if len(side) == 0 {
 				continue
@@ -563,7 +578,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	// replaces. From the previous book when one is held, otherwise
 	// from the stored rows.
 	oldBests := make(map[stationKey]stationAccum)
-	if ob != nil {
+	if ob != nil && !aggregate {
 		for _, typeID := range res.changed {
 			if tb := ob.types[typeID]; tb != nil {
 				for loc, acc := range typeStations(tb) {
@@ -586,7 +601,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 	qtx := app.queries.WithTx(tx)
 
-	if ob == nil {
+	if ob == nil && !aggregate {
 		oldRows, err := tx.Query(ctx, `
 			SELECT location_id, type_id, best_sell, best_buy
 			FROM market_station_stats

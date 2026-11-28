@@ -240,6 +240,13 @@ func (app *planner) suggest(w http.ResponseWriter, r *http.Request) {
 		pattern := "%" + q + "%"
 		switch r.URL.Query().Get("kind") {
 		case "region":
+			// Universe and Trade hubs, the market's combined regions,
+			// lead when the typed text matches their names.
+			for _, id := range app.deps.MarketCombinedRegions() {
+				if name, ok := app.deps.MarketRegionName(r.Context(), id); ok && strings.Contains(strings.ToLower(name), strings.ToLower(q)) {
+					out = append(out, module.SuggestItem{ID: id, Name: name})
+				}
+			}
 			rows, err := app.queries.SearchSDERegions(r.Context(), pattern)
 			if err != nil {
 				logging.Errorf("planner suggest regions %q: %v", q, err)

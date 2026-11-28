@@ -104,6 +104,7 @@
     </div>
     {{with $m.RegionPicker}}<div class="l-head-pick mkt-region-pick">{{template "regionselector" .}}</div>{{end}}
   </div>
+  {{if $item.Coverage}}<p class="l-root"><small>{{$item.Coverage}}</small></p>{{end}}
 
   <div class="l-console mkt-console" data-depth="{{if and .Market.Watchlist .Market.Watchlist.Query}}2{{else}}1{{end}}" data-market-live data-type-id="{{$item.TypeID}}" data-region-id="{{$item.RegionID}}">
   <div class="l-panes">

@@ -57,7 +57,10 @@ func (app *Application) saveHubBooks(ctx context.Context) {
 	app.hubBooksMu.RLock()
 	books := make(map[int64]*hubBook, len(app.hubBooks))
 	for regionID, b := range app.hubBooks {
-		books[regionID] = b
+		// The made-up regions rebuild from the others on start.
+		if !isMadeUpMarketRegion(regionID) {
+			books[regionID] = b
+		}
 	}
 	app.hubBooksMu.RUnlock()
 	if len(books) == 0 {

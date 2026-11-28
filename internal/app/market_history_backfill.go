@@ -80,6 +80,12 @@ func RunBackfillMarketHistory(args []string, cfg Config, stdout, stderr io.Write
 		total += added
 		fmt.Fprintf(stdout, "%s: %d new rows\n", day, added)
 	}
+	// The made-up regions' history rebuilds its whole year from the
+	// new days on the history lane's next pass.
+	if _, err := app.db.ExecContext(ctx, `DELETE FROM market_fetch_state WHERE kind = $1`, aggregateHistorySeedKind); err != nil {
+		fmt.Fprintf(stderr, "Couldn't mark the aggregate history for rebuilding: %v\n", err)
+		return 1
+	}
 	regions, err := app.refreshAfterHistoryBackfill(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "History imported, but refreshing the traded figures failed: %v\n", err)

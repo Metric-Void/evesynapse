@@ -64,7 +64,12 @@ func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 	if done {
 		return
 	}
-	if complete := app.walkHistoryPairs(ctx, now); complete {
+	// The made-up regions' first full year builds from the stored
+	// history before the walk, so it never waits hours behind it.
+	app.refreshAggregateHistory(ctx, nil, now)
+	complete, types := app.walkHistoryPairs(ctx, now)
+	app.refreshAggregateHistory(ctx, types, now)
+	if complete {
 		app.historyLaneMu.Lock()
 		app.historyLaneDone = published
 		app.historyLaneMu.Unlock()
@@ -74,18 +79,25 @@ func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 // walkHistoryPairs reads the history of every stats pair not read
 // since ESI's latest day, historyLaneWindow at a time, and refreshes
 // each touched region once at the end. It reports whether it reached
-// the end with every pair current (false when ESI's limits or a
-// shutdown cut it short).
-func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) bool {
+// the end with every pair current (false when ESI's limits, a failed
+// read or a shutdown cut it short), and the items whose history
+// landed.
+func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (complete bool, types []int64) {
 	pairs, err := app.queries.ListMarketRegionStatPairs(ctx, marketHubRegionIDs())
 	if err != nil {
 		logging.Errorf("worker: history lane: list pairs: %v", err)
-		return false
+		return false, nil
 	}
 	fetchable := app.historyFetchableTypes(ctx)
 	touched := map[int64]bool{}
-	complete := true
-	defer func() { app.refreshHistoryRegions(ctx, touched) }()
+	landedTypes := map[int64]bool{}
+	missed := false
+	defer func() {
+		app.refreshHistoryRegions(ctx, touched)
+		for t := range landedTypes {
+			types = append(types, t)
+		}
+	}()
 	for start := 0; start < len(pairs); start += historyLaneStateChunk {
 		end := min(start+historyLaneStateChunk, len(pairs))
 		var due []marketKey
@@ -103,7 +115,7 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) boo
 		}
 		states, ok := app.marketFetchStates(ctx, kinds)
 		if !ok {
-			return false
+			return false, nil
 		}
 		for i, k := range keys {
 			st, seen := states[kinds[i]]
@@ -116,7 +128,7 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) boo
 		}
 		for w := 0; w < len(due); w += historyLaneWindow {
 			if ctx.Err() != nil || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
-				return false
+				return false, nil
 			}
 			window := due[w:min(w+historyLaneWindow, len(due))]
 			app.histFetchMu.Lock()
@@ -124,16 +136,17 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) boo
 			app.histFetchMu.Unlock()
 			for _, k := range landed {
 				touched[k.RegionID] = true
+				landedTypes[k.TypeID] = true
 			}
 			if limited {
-				return false
+				return false, nil
 			}
 			if len(landed) < len(window) {
-				complete = false
+				missed = true
 			}
 		}
 	}
-	return complete
+	return !missed, nil
 }
 
 // refreshHistoryRegions runs the per-region refreshes history ingest
@@ -161,4 +174,77 @@ func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[i
 	}); err != nil {
 		logging.Errorf("worker: history lane: hub confirmation: %v", err)
 	}
+}
+
+// aggregateHistorySeedKind is the fetch-state record of the made-up
+// regions' full-year history build: absent, the next pass builds every
+// item's year from the members' rows (a fresh install, or the archive
+// backfill just added days).
+const aggregateHistorySeedKind = "aggregate_history_seed"
+
+// aggregateHistoryChunk is how many items one aggregate history
+// statement covers.
+const aggregateHistoryChunk = 200
+
+// refreshAggregateHistory builds the made-up regions' daily history
+// from their members' rows: Universe from every real region, Trade
+// hubs from the five hub regions (history is per region, not per
+// station). The given items rebuild from three days back, the days a
+// pass can change; once per database, every item's whole kept year
+// does. Each rebuilt item's traded figures then refresh. Low-RAM mode
+// has no made-up regions.
+func (app *Application) refreshAggregateHistory(ctx context.Context, types []int64, now time.Time) {
+	if app.cfg.lowRAMMode {
+		return
+	}
+	since := now.UTC().AddDate(0, 0, -3).Format("2006-01-02")
+	seeding := false
+	if _, err := app.queries.GetMarketFetchState(ctx, aggregateHistorySeedKind); err != nil {
+		all, err := app.queries.ListMarketStatTypeIDs(ctx)
+		if err != nil {
+			logging.Errorf("worker: aggregate history: list items: %v", err)
+			return
+		}
+		types, since, seeding = all, now.UTC().AddDate(0, 0, -marketDailyKeepDays).Format("2006-01-02"), true
+	}
+	if len(types) == 0 {
+		return
+	}
+	members := map[int64][]int64{
+		marketUniverseRegion: append([]int64{globalMarketRegion}, app.marketAllRegions(ctx)...),
+		marketHubsRegion:     marketHubRegionIDs(),
+	}
+	for id, m := range members {
+		for start := 0; start < len(types); start += aggregateHistoryChunk {
+			if ctx.Err() != nil {
+				return
+			}
+			chunk := types[start:min(start+aggregateHistoryChunk, len(types))]
+			if err := app.refreshAggregateHistoryChunk(ctx, id, m, chunk, since); err != nil {
+				logging.Errorf("worker: aggregate history for %s: %v", app.regionLogLabel(id), err)
+				return
+			}
+		}
+	}
+	if seeding {
+		app.recordMarketFetch(ctx, aggregateHistorySeedKind, fetchStateOK, "")
+	}
+}
+
+// refreshAggregateHistoryChunk rebuilds one chunk of a made-up
+// region's items: their history from the members' rows, then their
+// traded figures, under aggregateMu so the region's store never
+// rewrites the same rows at once.
+func (app *Application) refreshAggregateHistoryChunk(ctx context.Context, id int64, members, types []int64, since string) error {
+	app.aggregateMu.Lock()
+	defer app.aggregateMu.Unlock()
+	if _, err := app.queries.RefreshAggregateHistory(ctx, db.RefreshAggregateHistoryParams{
+		RegionID: id, MemberIds: members, TypeIds: types, Since: since,
+	}); err != nil {
+		return err
+	}
+	_, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
+		RegionID: id, TypeIds: types,
+	})
+	return err
 }

@@ -149,7 +149,7 @@ func (app *Application) drainUrgentWants(ctx context.Context) (limited bool) {
 				if fetched >= urgentHistoryPerNudge || ctx.Err() != nil {
 					break
 				}
-				if fetchable != nil && !fetchable[wn.TypeID] {
+				if (fetchable != nil && !fetchable[wn.TypeID]) || isMadeUpMarketRegion(wn.RegionID) {
 					continue
 				}
 				key := marketKey{RegionID: wn.RegionID, TypeID: wn.TypeID}

@@ -283,6 +283,17 @@ type Application struct {
 	// found orders for (noteRegionTypeCount). Guarded by
 	// outerRegionsMu.
 	regionTypeCounts map[int64]int
+	// aggregateCoverage is each made-up region's last build
+	// (market_aggregate.go). Guarded by outerRegionsMu.
+	aggregateCoverage map[int64]aggregateCoverage
+	// aggregateBusy is set while the aggregate pass runs;
+	// aggregateAt is when it last started (unix seconds).
+	aggregateBusy atomic.Bool
+	aggregateAt   atomic.Int64
+	// aggregateMu keeps a made-up region's store and its history
+	// lane refresh apart: both rewrite its stats rows, and two
+	// many-row writes in different orders deadlock.
+	aggregateMu sync.Mutex
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
@@ -1785,6 +1796,8 @@ func (app *Application) MarketHubRegion(id int64) bool { return marketHubRegion(
 func (app *Application) MarketAllRegions(ctx context.Context) []int64 {
 	return app.marketAllRegions(ctx)
 }
+
+func (app *Application) MarketCombinedRegions() []int64 { return app.marketCombinedRegions() }
 
 func (app *Application) RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
 	return app.regionPicks(ctx, ids, current, href)

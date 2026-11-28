@@ -2815,6 +2815,33 @@ func (q *Queries) ListMarketStatSparks(ctx context.Context, arg ListMarketStatSp
 	return items, nil
 }
 
+const listMarketStatTypeIDs = `-- name: ListMarketStatTypeIDs :many
+SELECT DISTINCT type_id FROM market_region_stats
+WHERE region_id < 11000000 OR region_id = 19000001
+ORDER BY type_id
+`
+
+// Every item a real region holds a stats row for, once.
+func (q *Queries) ListMarketStatTypeIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listMarketStatTypeIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var type_id int64
+		if err := rows.Scan(&type_id); err != nil {
+			return nil, err
+		}
+		items = append(items, type_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketStationBestsByTypes = `-- name: ListMarketStationBestsByTypes :many
 SELECT type_id, best_sell
 FROM market_station_stats
@@ -4377,6 +4404,47 @@ type RecordStructureProbeParams struct {
 func (q *Queries) RecordStructureProbe(ctx context.Context, arg RecordStructureProbeParams) error {
 	_, err := q.db.Exec(ctx, recordStructureProbe, arg.StructureID, arg.CharacterID, arg.AskedAt)
 	return err
+}
+
+const refreshAggregateHistory = `-- name: RefreshAggregateHistory :execrows
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT $1::bigint, h.type_id, h.date,
+       CASE WHEN SUM(h.volume) > 0 THEN SUM(h.average * h.volume) / SUM(h.volume) ELSE AVG(h.average) END,
+       MAX(h.highest), MIN(h.lowest), SUM(h.volume)::bigint, SUM(h.order_count)::bigint
+FROM market_history h
+WHERE h.region_id = ANY($2::bigint[])
+  AND h.type_id = ANY($3::bigint[])
+  AND h.date >= $4::text
+GROUP BY h.type_id, h.date
+ON CONFLICT (region_id, type_id, date) DO UPDATE SET
+    average     = excluded.average,
+    highest     = excluded.highest,
+    lowest      = excluded.lowest,
+    volume      = excluded.volume,
+    order_count = excluded.order_count
+`
+
+type RefreshAggregateHistoryParams struct {
+	RegionID  int64   `json:"region_id"`
+	MemberIds []int64 `json:"member_ids"`
+	TypeIds   []int64 `json:"type_ids"`
+	Since     string  `json:"since"`
+}
+
+// A made-up region's daily history from its member regions' rows, per
+// item and day from since on: volume and order count summed, the
+// volume-weighted average, the highest high and the lowest low.
+func (q *Queries) RefreshAggregateHistory(ctx context.Context, arg RefreshAggregateHistoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, refreshAggregateHistory,
+		arg.RegionID,
+		arg.MemberIds,
+		arg.TypeIds,
+		arg.Since,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const refreshMarketHubConfirmation = `-- name: RefreshMarketHubConfirmation :execrows
