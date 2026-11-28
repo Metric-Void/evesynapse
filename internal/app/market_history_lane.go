@@ -27,6 +27,11 @@ const (
 	historyLaneWindow = 8
 	// historyLaneStateChunk is how many fetch states one read asks for.
 	historyLaneStateChunk = 5000
+	// historyDeadRetry is how long the walk leaves a pair ESI refused
+	// (an item with orders but no history, such as an unpublished
+	// blueprint) before asking again: each refusal spends ESI's
+	// error limit.
+	historyDeadRetry = 7 * 24 * time.Hour
 )
 
 // runHistoryLane runs history passes until ctx ends; a pass that
@@ -101,7 +106,11 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) boo
 			return false
 		}
 		for i, k := range keys {
-			if st, seen := states[kinds[i]]; !seen || historyFetchStateDue(st, now) {
+			st, seen := states[kinds[i]]
+			if seen && st.State == fetchStateDead && now.Sub(st.AttemptedAt) < historyDeadRetry {
+				continue
+			}
+			if !seen || historyFetchStateDue(st, now) {
 				due = append(due, k)
 			}
 		}
