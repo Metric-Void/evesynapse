@@ -44,6 +44,15 @@ func aggregateName(id int64) (string, bool) {
 	return "", false
 }
 
+// marketCombinedRegions lists the made-up regions this instance
+// builds: Universe and Trade hubs, or none in low-RAM mode.
+func (app *Application) marketCombinedRegions() []int64 {
+	if app.cfg.lowRAMMode {
+		return nil
+	}
+	return []int64{marketUniverseRegion, marketHubsRegion}
+}
+
 // aggregateCoverage is how many of a made-up region's member regions
 // its last build used, of how many it has, and when.
 type aggregateCoverage struct {

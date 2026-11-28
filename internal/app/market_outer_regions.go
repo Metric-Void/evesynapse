@@ -282,11 +282,12 @@ func (app *Application) marketAllRegions(ctx context.Context) []int64 {
 	return append(marketHubRegionIDs(), app.marketOuterRegions(ctx)...)
 }
 
-// regionPicks builds a region picker's options for ids: the hubs in
-// the given order, then every other region by name. current is
-// active; href, when given, is each option's address (link mode).
+// regionPicks builds a region picker's options for ids: Universe and
+// Trade hubs when given, then the hubs in the given order, then every
+// other region by name. current is active; href, when given, is each
+// option's address (link mode).
 func (app *Application) regionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
-	var hubs, others []module.RegionPick
+	var combined, hubs, others []module.RegionPick
 	for _, id := range ids {
 		name, ok := app.marketRegionName(ctx, id)
 		if !ok {
@@ -295,6 +296,16 @@ func (app *Application) regionPicks(ctx context.Context, ids []int64, current in
 		p := module.RegionPick{ID: id, Name: name, Active: id == current}
 		if href != nil {
 			p.Href = href(id)
+		}
+		switch id {
+		case marketUniverseRegion:
+			p.Note, p.Tags = "All regions combined", "all every combined"
+			combined = append(combined, p)
+			continue
+		case marketHubsRegion:
+			p.Note, p.Tags = "The five hub stations combined", "hub hubs combined"
+			combined = append(combined, p)
+			continue
 		}
 		if system, hub := hubPickTags[id]; hub {
 			p.Note, p.Tags = "Trade hub, "+system, "hub "+system
@@ -307,7 +318,7 @@ func (app *Application) regionPicks(ctx context.Context, ids []int64, current in
 		others = append(others, p)
 	}
 	sort.SliceStable(others, func(i, j int) bool { return others[i].Name < others[j].Name })
-	return append(hubs, others...)
+	return append(append(combined, hubs...), others...)
 }
 
 // noteRegionTypeCount records how many items a region's last sweep

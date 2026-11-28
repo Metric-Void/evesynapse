@@ -1793,6 +1793,8 @@ func (app *Application) MarketAllRegions(ctx context.Context) []int64 {
 	return app.marketAllRegions(ctx)
 }
 
+func (app *Application) MarketCombinedRegions() []int64 { return app.marketCombinedRegions() }
+
 func (app *Application) RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
 	return app.regionPicks(ctx, ids, current, href)
 }

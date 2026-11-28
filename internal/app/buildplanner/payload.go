@@ -860,7 +860,9 @@ func (app *planner) planMarket(ctx context.Context, q url.Values, ids []int64, b
 	}
 	market = strconv.FormatInt(regionID, 10)
 	marketName = "Region " + market
-	if reg, err := app.queries.GetSDERegion(ctx, regionID); err == nil {
+	if name, ok := app.deps.MarketRegionName(ctx, regionID); ok {
+		marketName = name
+	} else if reg, err := app.queries.GetSDERegion(ctx, regionID); err == nil {
 		marketName = reg.Name
 	}
 	rows, stamp, err := app.planRegionPrices(ctx, ids, regionID)

@@ -180,26 +180,29 @@ type marketItem struct {
 	EstimatedSellNote string
 	RegionID          int64
 	RegionName        string
-	BestSell          string // esi.FormatISK, "" when no sell orders
-	BestBuy           string // esi.FormatISK, "" when no buy orders
-	BestSellVol       string // volume remaining at best sell
-	BestBuyVol        string // volume remaining at best buy
-	BestSellLoc       placeRef
-	BestBuyLoc        placeRef
-	Spread            string // "12.3%", net of broker fees and sales tax; "" unless both sides exist and the book is deep enough
-	SpreadGross       string // the raw gap, "14.9%", kept as the card's secondary line
-	SpreadEstimated   bool   // the station's fee is not on file, so the net spread used the NPC formula as an estimate
-	SpreadBand        string // color band for the spread card: white|pastel|green|blue
-	SpreadThin        string // thin-book note for the spread card when a side is too shallow to quote, "" otherwise
-	SellOrders        int
-	BuyOrders         int
-	SellVolume        string // esi.FormatInt of summed volume_remain
-	BuyVolume         string
-	Truncated         bool // order book capped at maxOrderPages
-	Sells             []marketOrderRow
-	MoreSells         []marketOrderRow
-	Buys              []marketOrderRow
-	MoreBuys          []marketOrderRow
+	// Coverage says how many member regions a combined region's
+	// figures came from, when some were missing; "" otherwise.
+	Coverage        string
+	BestSell        string // esi.FormatISK, "" when no sell orders
+	BestBuy         string // esi.FormatISK, "" when no buy orders
+	BestSellVol     string // volume remaining at best sell
+	BestBuyVol      string // volume remaining at best buy
+	BestSellLoc     placeRef
+	BestBuyLoc      placeRef
+	Spread          string // "12.3%", net of broker fees and sales tax; "" unless both sides exist and the book is deep enough
+	SpreadGross     string // the raw gap, "14.9%", kept as the card's secondary line
+	SpreadEstimated bool   // the station's fee is not on file, so the net spread used the NPC formula as an estimate
+	SpreadBand      string // color band for the spread card: white|pastel|green|blue
+	SpreadThin      string // thin-book note for the spread card when a side is too shallow to quote, "" otherwise
+	SellOrders      int
+	BuyOrders       int
+	SellVolume      string // esi.FormatInt of summed volume_remain
+	BuyVolume       string
+	Truncated       bool // order book capped at maxOrderPages
+	Sells           []marketOrderRow
+	MoreSells       []marketOrderRow
+	Buys            []marketOrderRow
+	MoreBuys        []marketOrderRow
 
 	BestSellRaw    float64 // numeric bests behind the formatted strings (0 = none)
 	BestBuyRaw     float64
@@ -459,7 +462,8 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 
 	typeParam, _ := strconv.ParseInt(q.Get("type"), 10, 64)
 	if !globalMarketTypes[typeParam] {
-		view.RegionPicker = &module.RegionPicker{Picks: app.regionPicks(ctx, app.marketAllRegions(ctx), view.Region, module.RegionHref(r, "region"))}
+		ids := append(app.marketCombinedRegions(), app.marketAllRegions(ctx)...)
+		view.RegionPicker = &module.RegionPicker{Picks: app.regionPicks(ctx, ids, view.Region, module.RegionHref(r, "region"))}
 	}
 	if typeID, err := strconv.ParseInt(q.Get("type"), 10, 64); err == nil && typeID > 0 {
 		view.Region = marketRegionForType(typeID, view.Region)
@@ -1061,6 +1065,9 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 	}
 	item.RegionName, _ = app.marketRegionName(ctx, regionID)
+	if c, ok := app.marketAggregateCoverage(regionID); ok && c.Used < c.Total {
+		item.Coverage = fmt.Sprintf("Prices from %d of %d regions, built %s.", c.Used, c.Total, ageText(time.Now(), c.At))
+	}
 
 	var sells, buys []esi.MarketOrder
 	var truncated bool

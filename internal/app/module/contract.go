@@ -1357,6 +1357,10 @@ type Deps interface {
 	// first, then by name), current active, href giving each link in
 	// link mode (nil in field mode; RegionHref builds one).
 	MarketAllRegions(ctx context.Context) []int64
+	// MarketCombinedRegions lists the market's made-up regions,
+	// Universe and Trade hubs, where this instance builds them (none in
+	// low-RAM mode).
+	MarketCombinedRegions() []int64
 	RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []RegionPick
 	// QueueHistoryWant asks the worker for a type's price history in a
 	// region at the page-want priority; nothing is fetched here.
