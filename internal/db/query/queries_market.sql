@@ -82,6 +82,45 @@ ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     order_count = excluded.order_count
 WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
     IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count);
+-- name: UpsertMarketHistoryRows :exec
+-- Many pairs' new and changed days in one statement: the history
+-- lane works out which days changed against its in-memory copy and
+-- writes a window's worth at once. A row stored as sent is left alone.
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT unnest(sqlc.arg(region_ids)::bigint[]), unnest(sqlc.arg(type_ids)::bigint[]), unnest(sqlc.arg(dates)::text[]),
+       unnest(sqlc.arg(averages)::float8[]), unnest(sqlc.arg(highests)::float8[]), unnest(sqlc.arg(lowests)::float8[]),
+       unnest(sqlc.arg(volumes)::bigint[]), unnest(sqlc.arg(order_counts)::bigint[])
+ON CONFLICT (region_id, type_id, date) DO UPDATE SET
+    average     = excluded.average,
+    highest     = excluded.highest,
+    lowest      = excluded.lowest,
+    volume      = excluded.volume,
+    order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count);
+-- name: ListMarketHistoryPair :many
+-- One pair's every stored day in date order, to reload the in-memory
+-- copy after a write that did not pass through it (a swarm peer's).
+SELECT date, average, highest, lowest, volume, order_count
+FROM market_history
+WHERE region_id = $1 AND type_id = $2
+ORDER BY date;
+-- name: ListMarketHistoryRegionIDs :many
+-- Every region market_history holds rows for, read by stepping
+-- through the primary key's region prefix (one probe per region, no
+-- table scan).
+WITH RECURSIVE r AS (
+    SELECT MIN(region_id) AS id FROM market_history
+    UNION ALL
+    SELECT (SELECT MIN(h.region_id) FROM market_history h WHERE h.region_id > r.id) FROM r WHERE r.id IS NOT NULL
+)
+SELECT id::bigint AS region_id FROM r WHERE id IS NOT NULL;
+-- name: PruneMarketHistoryRegion :execrows
+-- Drops one region's history days older than the kept window, the
+-- same 400 days the daily stat rows keep (date is YYYY-MM-DD text, so
+-- text order is date order); the primary key's region prefix serves it.
+DELETE FROM market_history
+WHERE region_id = sqlc.arg(region_id) AND date < sqlc.arg(before)::text;
 -- name: ListMarketHistory :many
 -- The history window is a row count, not a calendar span: the
 -- chart and change math read the newest N rows of recorded
@@ -187,6 +226,16 @@ WHERE kind = $1;
 SELECT kind, state, detail, attempted_at
 FROM market_fetch_state
 WHERE kind = ANY(sqlc.arg(kinds)::text[]);
+-- name: UpsertMarketFetchStates :exec
+-- Many fetch outcomes in one statement (a history window's reads).
+-- The kinds must be distinct.
+INSERT INTO market_fetch_state (kind, state, detail, attempted_at)
+SELECT unnest(sqlc.arg(kinds)::text[]), unnest(sqlc.arg(states)::text[]), unnest(sqlc.arg(details)::text[]),
+       unnest(sqlc.arg(attempted_ats)::timestamptz[])
+ON CONFLICT (kind) DO UPDATE SET
+    state        = excluded.state,
+    detail       = excluded.detail,
+    attempted_at = excluded.attempted_at;
 -- name: UpsertMarketFetchState :exec
 INSERT INTO market_fetch_state (kind, state, detail, attempted_at)
 VALUES ($1, $2, $3, $4)
@@ -1236,6 +1285,44 @@ WHERE o.region_id IN (sqlc.arg(origin_region), sqlc.arg(global_region))
   AND o.updated_at >= sqlc.arg(cutoff) AND d.updated_at >= sqlc.arg(cutoff)
 ORDER BY (d.typical_sell - o.typical_sell) * o.sell_volume::double precision DESC, o.type_id
 LIMIT sqlc.arg(row_cap)::bigint;
+-- name: SetMarketRegionStatHistoryFigures :exec
+-- Many pairs' history figures in one statement, worked out from the
+-- in-memory history (historyFigures, the same rules as
+-- RefreshMarketRegionStatAvgVolume below): the movers, spread and
+-- traded figures follow from them here exactly as there.
+UPDATE market_region_stats s SET
+    avg_daily_volume     = f.avg_daily_volume,
+    avg_daily_volume_30d = f.avg_daily_volume_30d,
+    sell_median_7d       = f.sell_median_7d,
+    sell_median_30d      = f.sell_median_30d,
+    mover_chg_7v30       = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN (f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0 END,
+    mover_hold_days      = f.hold_days,
+    isk_traded_7d        = f.isk_traded_7d,
+    avg_orders_7d        = f.avg_orders_7d,
+    avg_vol_7d           = f.avg_vol_7d,
+    avg_vol_30d          = f.avg_vol_30d,
+    mover_score          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN ABS((f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0) * LN(1.0 + GREATEST(f.isk_traded_7d, 0)) END,
+    isk_move_7d          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN ABS(f.sell_median_7d - f.sell_median_30d) * GREATEST(f.avg_vol_7d, 0)
+                                ELSE 0 END,
+    daily_spread_profit  = CASE WHEN s.typical_buy > 0 AND s.typical_sell > s.typical_buy
+                                THEN (s.typical_sell - s.typical_buy) * LEAST(GREATEST(f.avg_vol_7d, 0), s.sell_volume::double precision, s.buy_volume::double precision)
+                                ELSE 0 END
+FROM (
+    SELECT unnest(sqlc.arg(region_ids)::bigint[]) AS region_id, unnest(sqlc.arg(type_ids)::bigint[]) AS type_id,
+           unnest(sqlc.arg(avg_daily_volumes)::float8[]) AS avg_daily_volume,
+           unnest(sqlc.arg(avg_daily_volumes_30d)::float8[]) AS avg_daily_volume_30d,
+           unnest(sqlc.arg(sell_medians_7d)::float8[]) AS sell_median_7d,
+           unnest(sqlc.arg(sell_medians_30d)::float8[]) AS sell_median_30d,
+           unnest(sqlc.arg(hold_days)::bigint[]) AS hold_days,
+           unnest(sqlc.arg(isk_traded_7d)::float8[]) AS isk_traded_7d,
+           unnest(sqlc.arg(avg_orders_7d)::float8[]) AS avg_orders_7d,
+           unnest(sqlc.arg(avg_vols_7d)::float8[]) AS avg_vol_7d,
+           unnest(sqlc.arg(avg_vols_30d)::float8[]) AS avg_vol_30d
+) f
+WHERE s.region_id = f.region_id AND s.type_id = f.type_id;
 -- name: RefreshMarketRegionStatAvgVolume :exec
 -- Recomputes one region stat's traded-volume, traded-price medians,
 -- hold days, and mover-activity figures from its stored history right

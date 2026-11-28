@@ -295,6 +295,13 @@ type Application struct {
 	// many-row writes in different orders deadlock.
 	aggregateMu sync.Mutex
 
+	// histMem is market history in memory (market_history_mem.go);
+	// nil on a low-RAM install.
+	histMem *historyMem
+	// historyPrunedOn is the UTC day (histToday) history was last
+	// pruned to its window.
+	historyPrunedOn atomic.Int32
+
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
 	// each other's committed stats without lock-ordering conflicts.
@@ -638,6 +645,9 @@ func New(cfg Config) (*Application, error) {
 	app.esi = esi.New(esi.NewHTTPClient(), app.queries, app.validAccessToken)
 	app.esi.SetBulkHTTPClient(esi.NewBulkHTTPClient())
 	app.esi.SetHistoryHTTPClient(esi.NewHistoryHTTPClient(historyPoolConns))
+	if !cfg.lowRAMMode {
+		app.histMem = newHistoryMem()
+	}
 	app.esi.SetUserAgent(cfg.esiUserAgent())
 	// Every stored name is in memory before the first request, and
 	// every name learned from here on is kept (entity_names.go).

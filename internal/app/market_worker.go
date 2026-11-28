@@ -230,76 +230,53 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 // one another.
 const historyFetchWindow = 6
 
-// fetchHistoryWindow fetches and stores keys at once, reporting the
-// keys that landed and whether ESI's error limit stopped any of them.
+// fetchHistoryWindow reads keys from ESI at once, then stores the
+// window together (storeHistoryReads), reporting the keys that landed
+// and whether ESI's error limit stopped any of them.
 func (app *Application) fetchHistoryWindow(ctx context.Context, keys []marketKey) (landed []marketKey, limited bool) {
-	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		stopped bool
-	)
-	for _, key := range keys {
+	reads := make([]historyRead, len(keys))
+	var wg sync.WaitGroup
+	for i, key := range keys {
+		// A read that panics keeps this, and counts as a failed read.
+		reads[i] = historyRead{key: key, err: errHistoryReadStopped}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer recoverWorkerPanic("market history")
-			ok, ltd := app.fetchAndStoreHistory(ctx, key)
-			mu.Lock()
-			if ok {
-				landed = append(landed, key)
-			}
-			stopped = stopped || ltd
-			mu.Unlock()
+			rows, err := app.fetchMarketHistory(ctx, key)
+			reads[i] = historyRead{key: key, rows: rows, err: err}
 		}()
 	}
 	wg.Wait()
-	return landed, stopped
+	return app.storeHistoryReads(ctx, reads)
 }
 
+// errHistoryReadStopped marks a history read that ended without an
+// answer (it panicked).
+var errHistoryReadStopped = errors.New("market history read stopped")
+
 // fetchAndStoreHistory downloads one pair's daily aggregates,
-// upserts them, and settles the fetch state. fetched reports a
+// stores them (storeHistoryReads), and settles the fetch state. fetched reports a
 // successful read (even an empty one, that still settles the
 // pair); limited reports ESI's stop signal. Shared by the cycle's
 // history pass and the urgent want drain.
 func (app *Application) fetchAndStoreHistory(ctx context.Context, key marketKey) (fetched, limited bool) {
-	kind := marketFetchKind("history", key)
 	rows, err := app.fetchMarketHistory(ctx, key)
-	if err != nil {
-		if errors.Is(err, esi.ErrErrorLimit) {
-			logging.Warnf("worker: market history: ESI error limit hit fetching %s; backing off", kind)
-			return false, true
-		}
-		logging.Errorf("worker: market history: fetch %s: %v", kind, err)
-		app.recordMarketFetch(ctx, kind, marketFetchFailureState(err), err.Error())
-		if historyTypeRefused(err) {
-			app.markHistoryUntradable(ctx, key.TypeID, err.Error())
-		}
-		return false, false
-	}
-	if len(rows) > 0 {
-		if err := app.queries.UpsertMarketHistoryDays(ctx, historyDaysParams(key, rows)); err != nil {
-			logging.Errorf("worker: market history: store %s (%d days): %v", kind, len(rows), err)
-		}
-	}
-	// The region stat's sold-per-day figure follows the new history at
-	// once rather than at the region's next sweep, so a route waiting
-	// on it (the tradefinder's pending list) ranks in right away.
-	if err := app.queries.RefreshMarketRegionStatAvgVolume(ctx, db.RefreshMarketRegionStatAvgVolumeParams{
-		RegionID: key.RegionID, TypeID: key.TypeID,
-	}); err != nil {
-		logging.Errorf("worker: market history: refresh sold-per-day for %s: %v", kind, err)
-	}
-	app.recordMarketFetch(ctx, kind, fetchStateOK, "")
-	return true, false
+	landed, limited := app.storeHistoryReads(ctx, []historyRead{{key: key, rows: rows, err: err}})
+	return len(landed) == 1, limited
 }
 
-// historyDaysParams is one pair's history payload as the columns of
-// one upsert. A day ESI repeats is kept once, its last answer, since
+// historyDaysParams is one pair's history payload within the kept
+// window as the columns of one upsert. A day ESI repeats is kept once, its last answer, since
 // one statement may not write the same row twice.
 func historyDaysParams(key marketKey, rows []esi.MarketHistoryDay) db.UpsertMarketHistoryDaysParams {
 	p := db.UpsertMarketHistoryDaysParams{RegionID: key.RegionID, TypeID: key.TypeID}
 	at := make(map[string]int, len(rows))
+	before := histDateString(historyCutoff(time.Now()))
 	for _, row := range rows {
+		if row.Date < before {
+			continue // outside the kept window (marketDailyKeepDays)
+		}
 		if i, seen := at[row.Date]; seen {
 			p.Averages[i], p.Highests[i], p.Lowests[i] = row.Average, row.Highest, row.Lowest
 			p.Volumes[i], p.OrderCounts[i] = row.Volume, row.OrderCount

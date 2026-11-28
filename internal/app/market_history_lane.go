@@ -24,10 +24,10 @@ const (
 	historyLaneTick = time.Minute
 	// historyLaneWindow is how many history reads the lane's walk of
 	// every pair runs at once. ESI answers far more (measured: 40k a
-	// minute at 128 at once, flat latency); each read's store takes a
-	// connection from the database pool (20) the pages share, so the
-	// window stays under it.
-	historyLaneWindow = 16
+	// minute at 128 at once, flat latency); with history in memory a
+	// window is stored in three statements whatever its size, and at
+	// 64 the dev lane read 8,500 pairs a minute with no errors.
+	historyLaneWindow = 64
 	// historyPoolConns caps the history client's connections: the
 	// walk's window, plus room for the waited-on pass and the urgent
 	// drain reading beside it.
@@ -45,6 +45,12 @@ const (
 // runHistoryLane runs history passes until ctx ends; a pass that
 // panics is recovered and the next tick runs again.
 func (app *Application) runHistoryLane(ctx context.Context) {
+	// Stored history into memory first; pages read the table until it
+	// is in. A failed load leaves the per-read SQL path in use.
+	if err := app.loadHistoryMem(ctx); err != nil {
+		logging.Errorf("history lane: load history into memory: %v", err)
+		app.histMem.giveUp()
+	}
 	tick := time.NewTicker(historyLaneTick)
 	defer tick.Stop()
 	for {
@@ -62,6 +68,7 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 // historyLanePass is one pass: the waited-on pairs, then, unless every
 // pair is already current for ESI's latest day, the walk of every pair.
 func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
+	app.pruneMarketHistory(ctx, now)
 	if _, limited := app.warmMarketHistory(ctx, &fetchBudget{left: maxHistoryFetchesPerCycle}); limited {
 		return
 	}

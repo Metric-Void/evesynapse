@@ -749,6 +749,7 @@ func (app *Mod) ApplySwarmEntry(ctx context.Context, kind, key, payload string, 
 			if err := app.Queries.UpsertMarketHistoryDays(ctx, days); err != nil {
 				return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 			}
+			app.Deps.ReloadMarketHistory(ctx, body.RegionID, body.TypeID)
 		}
 		// The sold-per-day figure follows, as after a direct fetch
 		// (fetchAndStoreHistory).
@@ -1029,6 +1030,7 @@ func (app *Mod) SwarmRollBackOne(ctx context.Context, row db.SwarmApplied) (took
 		}); err != nil {
 			return false, err
 		}
+		app.Deps.ReloadMarketHistory(ctx, regionID, typeID)
 		return true, nil
 	case SwarmKindTypeName:
 		id, ok := ParseSwarmID(row.Key)

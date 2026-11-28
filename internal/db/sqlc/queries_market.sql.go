@@ -2210,6 +2210,88 @@ func (q *Queries) ListMarketHistory(ctx context.Context, arg ListMarketHistoryPa
 	return items, nil
 }
 
+const listMarketHistoryPair = `-- name: ListMarketHistoryPair :many
+SELECT date, average, highest, lowest, volume, order_count
+FROM market_history
+WHERE region_id = $1 AND type_id = $2
+ORDER BY date
+`
+
+type ListMarketHistoryPairParams struct {
+	RegionID int64 `json:"region_id"`
+	TypeID   int64 `json:"type_id"`
+}
+
+type ListMarketHistoryPairRow struct {
+	Date       string  `json:"date"`
+	Average    float64 `json:"average"`
+	Highest    float64 `json:"highest"`
+	Lowest     float64 `json:"lowest"`
+	Volume     int64   `json:"volume"`
+	OrderCount int64   `json:"order_count"`
+}
+
+// One pair's every stored day in date order, to reload the in-memory
+// copy after a write that did not pass through it (a swarm peer's).
+func (q *Queries) ListMarketHistoryPair(ctx context.Context, arg ListMarketHistoryPairParams) ([]ListMarketHistoryPairRow, error) {
+	rows, err := q.db.Query(ctx, listMarketHistoryPair, arg.RegionID, arg.TypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketHistoryPairRow
+	for rows.Next() {
+		var i ListMarketHistoryPairRow
+		if err := rows.Scan(
+			&i.Date,
+			&i.Average,
+			&i.Highest,
+			&i.Lowest,
+			&i.Volume,
+			&i.OrderCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketHistoryRegionIDs = `-- name: ListMarketHistoryRegionIDs :many
+WITH RECURSIVE r AS (
+    SELECT MIN(region_id) AS id FROM market_history
+    UNION ALL
+    SELECT (SELECT MIN(h.region_id) FROM market_history h WHERE h.region_id > r.id) FROM r WHERE r.id IS NOT NULL
+)
+SELECT id::bigint AS region_id FROM r WHERE id IS NOT NULL
+`
+
+// Every region market_history holds rows for, read by stepping
+// through the primary key's region prefix (one probe per region, no
+// table scan).
+func (q *Queries) ListMarketHistoryRegionIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listMarketHistoryRegionIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var region_id int64
+		if err := rows.Scan(&region_id); err != nil {
+			return nil, err
+		}
+		items = append(items, region_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketHistoryWants = `-- name: ListMarketHistoryWants :many
 SELECT region_id, type_id, last_requested_at
 FROM (
@@ -4326,6 +4408,27 @@ func (q *Queries) PruneMarketChanges(ctx context.Context, arg PruneMarketChanges
 	return err
 }
 
+const pruneMarketHistoryRegion = `-- name: PruneMarketHistoryRegion :execrows
+DELETE FROM market_history
+WHERE region_id = $1 AND date < $2::text
+`
+
+type PruneMarketHistoryRegionParams struct {
+	RegionID int64  `json:"region_id"`
+	Before   string `json:"before"`
+}
+
+// Drops one region's history days older than the kept window, the
+// same 400 days the daily stat rows keep (date is YYYY-MM-DD text, so
+// text order is date order); the primary key's region prefix serves it.
+func (q *Queries) PruneMarketHistoryRegion(ctx context.Context, arg PruneMarketHistoryRegionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneMarketHistoryRegion, arg.RegionID, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const pruneMarketRegionStatsDaily = `-- name: PruneMarketRegionStatsDaily :exec
 DELETE FROM market_region_stats_daily
 WHERE region_id = $1 AND day < $2::text
@@ -5012,6 +5115,77 @@ func (q *Queries) SetCorporationRecord(ctx context.Context, arg SetCorporationRe
 	return err
 }
 
+const setMarketRegionStatHistoryFigures = `-- name: SetMarketRegionStatHistoryFigures :exec
+UPDATE market_region_stats s SET
+    avg_daily_volume     = f.avg_daily_volume,
+    avg_daily_volume_30d = f.avg_daily_volume_30d,
+    sell_median_7d       = f.sell_median_7d,
+    sell_median_30d      = f.sell_median_30d,
+    mover_chg_7v30       = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN (f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0 END,
+    mover_hold_days      = f.hold_days,
+    isk_traded_7d        = f.isk_traded_7d,
+    avg_orders_7d        = f.avg_orders_7d,
+    avg_vol_7d           = f.avg_vol_7d,
+    avg_vol_30d          = f.avg_vol_30d,
+    mover_score          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN ABS((f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0) * LN(1.0 + GREATEST(f.isk_traded_7d, 0)) END,
+    isk_move_7d          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
+                                THEN ABS(f.sell_median_7d - f.sell_median_30d) * GREATEST(f.avg_vol_7d, 0)
+                                ELSE 0 END,
+    daily_spread_profit  = CASE WHEN s.typical_buy > 0 AND s.typical_sell > s.typical_buy
+                                THEN (s.typical_sell - s.typical_buy) * LEAST(GREATEST(f.avg_vol_7d, 0), s.sell_volume::double precision, s.buy_volume::double precision)
+                                ELSE 0 END
+FROM (
+    SELECT unnest($1::bigint[]) AS region_id, unnest($2::bigint[]) AS type_id,
+           unnest($3::float8[]) AS avg_daily_volume,
+           unnest($4::float8[]) AS avg_daily_volume_30d,
+           unnest($5::float8[]) AS sell_median_7d,
+           unnest($6::float8[]) AS sell_median_30d,
+           unnest($7::bigint[]) AS hold_days,
+           unnest($8::float8[]) AS isk_traded_7d,
+           unnest($9::float8[]) AS avg_orders_7d,
+           unnest($10::float8[]) AS avg_vol_7d,
+           unnest($11::float8[]) AS avg_vol_30d
+) f
+WHERE s.region_id = f.region_id AND s.type_id = f.type_id
+`
+
+type SetMarketRegionStatHistoryFiguresParams struct {
+	RegionIds          []int64   `json:"region_ids"`
+	TypeIds            []int64   `json:"type_ids"`
+	AvgDailyVolumes    []float64 `json:"avg_daily_volumes"`
+	AvgDailyVolumes30d []float64 `json:"avg_daily_volumes_30d"`
+	SellMedians7d      []float64 `json:"sell_medians_7d"`
+	SellMedians30d     []float64 `json:"sell_medians_30d"`
+	HoldDays           []int64   `json:"hold_days"`
+	IskTraded7d        []float64 `json:"isk_traded_7d"`
+	AvgOrders7d        []float64 `json:"avg_orders_7d"`
+	AvgVols7d          []float64 `json:"avg_vols_7d"`
+	AvgVols30d         []float64 `json:"avg_vols_30d"`
+}
+
+// Many pairs' history figures in one statement, worked out from the
+// in-memory history (historyFigures, the same rules as
+// RefreshMarketRegionStatAvgVolume below): the movers, spread and
+// traded figures follow from them here exactly as there.
+func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg SetMarketRegionStatHistoryFiguresParams) error {
+	_, err := q.db.Exec(ctx, setMarketRegionStatHistoryFigures,
+		arg.RegionIds,
+		arg.TypeIds,
+		arg.AvgDailyVolumes,
+		arg.AvgDailyVolumes30d,
+		arg.SellMedians7d,
+		arg.SellMedians30d,
+		arg.HoldDays,
+		arg.IskTraded7d,
+		arg.AvgOrders7d,
+		arg.AvgVols7d,
+		arg.AvgVols30d,
+	)
+	return err
+}
+
 const setPilotNameWantError = `-- name: SetPilotNameWantError :exec
 UPDATE pilot_name_wants
 SET state = 'error', attempts = attempts + 1, resolved_at = $1, next_try_at = $2
@@ -5429,6 +5603,35 @@ func (q *Queries) UpsertMarketFetchState(ctx context.Context, arg UpsertMarketFe
 	return err
 }
 
+const upsertMarketFetchStates = `-- name: UpsertMarketFetchStates :exec
+INSERT INTO market_fetch_state (kind, state, detail, attempted_at)
+SELECT unnest($1::text[]), unnest($2::text[]), unnest($3::text[]),
+       unnest($4::timestamptz[])
+ON CONFLICT (kind) DO UPDATE SET
+    state        = excluded.state,
+    detail       = excluded.detail,
+    attempted_at = excluded.attempted_at
+`
+
+type UpsertMarketFetchStatesParams struct {
+	Kinds        []string    `json:"kinds"`
+	States       []string    `json:"states"`
+	Details      []string    `json:"details"`
+	AttemptedAts []time.Time `json:"attempted_ats"`
+}
+
+// Many fetch outcomes in one statement (a history window's reads).
+// The kinds must be distinct.
+func (q *Queries) UpsertMarketFetchStates(ctx context.Context, arg UpsertMarketFetchStatesParams) error {
+	_, err := q.db.Exec(ctx, upsertMarketFetchStates,
+		arg.Kinds,
+		arg.States,
+		arg.Details,
+		arg.AttemptedAts,
+	)
+	return err
+}
+
 const upsertMarketHistory = `-- name: UpsertMarketHistory :exec
 INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -5517,6 +5720,49 @@ func (q *Queries) UpsertMarketHistoryDays(ctx context.Context, arg UpsertMarketH
 	_, err := q.db.Exec(ctx, upsertMarketHistoryDays,
 		arg.RegionID,
 		arg.TypeID,
+		arg.Dates,
+		arg.Averages,
+		arg.Highests,
+		arg.Lowests,
+		arg.Volumes,
+		arg.OrderCounts,
+	)
+	return err
+}
+
+const upsertMarketHistoryRows = `-- name: UpsertMarketHistoryRows :exec
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT unnest($1::bigint[]), unnest($2::bigint[]), unnest($3::text[]),
+       unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]),
+       unnest($7::bigint[]), unnest($8::bigint[])
+ON CONFLICT (region_id, type_id, date) DO UPDATE SET
+    average     = excluded.average,
+    highest     = excluded.highest,
+    lowest      = excluded.lowest,
+    volume      = excluded.volume,
+    order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count)
+`
+
+type UpsertMarketHistoryRowsParams struct {
+	RegionIds   []int64   `json:"region_ids"`
+	TypeIds     []int64   `json:"type_ids"`
+	Dates       []string  `json:"dates"`
+	Averages    []float64 `json:"averages"`
+	Highests    []float64 `json:"highests"`
+	Lowests     []float64 `json:"lowests"`
+	Volumes     []int64   `json:"volumes"`
+	OrderCounts []int64   `json:"order_counts"`
+}
+
+// Many pairs' new and changed days in one statement: the history
+// lane works out which days changed against its in-memory copy and
+// writes a window's worth at once. A row stored as sent is left alone.
+func (q *Queries) UpsertMarketHistoryRows(ctx context.Context, arg UpsertMarketHistoryRowsParams) error {
+	_, err := q.db.Exec(ctx, upsertMarketHistoryRows,
+		arg.RegionIds,
+		arg.TypeIds,
 		arg.Dates,
 		arg.Averages,
 		arg.Highests,

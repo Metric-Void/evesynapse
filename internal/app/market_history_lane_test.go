@@ -90,10 +90,10 @@ func TestHistoryLaneAsksARefusedTypeOnce(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO sde_categories (category_id, name) VALUES (900, 'Fixture') ON CONFLICT DO NOTHING`,
 		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (910, 'Fixture Goods', 900) ON CONFLICT DO NOTHING`,
-		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published)
-		 SELECT g, 'Fixture ' || g, 910, 2, 1 FROM generate_series(34, 42) g
+		fmt.Sprintf(`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published)
+		 SELECT g, 'Fixture ' || g, 910, 2, 1 FROM generate_series(34, %d) g
 		 UNION ALL SELECT 98521, 'Fixture Background', 910, 3846, 1
-		 ON CONFLICT (type_id) DO UPDATE SET market_group_id = excluded.market_group_id, published = 1`,
+		 ON CONFLICT (type_id) DO UPDATE SET market_group_id = excluded.market_group_id, published = 1`, tradable+historyLaneWindow),
 	} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("seed sde: %v", err)
@@ -101,10 +101,10 @@ func TestHistoryLaneAsksARefusedTypeOnce(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	regions := []int64{10000002, 10000043, 10000060}
-	// Ten pairs per region: with the walk's windows of eight, each
-	// region's refused pair (the highest id) lands in its own window.
+	// More pairs per region than a window holds, so each region's
+	// refused pair (the highest id) lands in a window of its own.
 	types := []int64{refused}
-	for id := tradable; id <= 42; id++ {
+	for id := tradable; id <= tradable+historyLaneWindow; id++ {
 		types = append(types, id)
 	}
 	for _, region := range regions {
