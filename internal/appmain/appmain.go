@@ -61,8 +61,6 @@ func Run(name string, args []string, stdout, stderr io.Writer, hooks Hooks) int 
 		return withConfig(func(cfg app.Config) int { return app.RunPopulateNames(rest, cfg, stdout, stderr) })
 	case "-seed-demo":
 		return withConfig(func(cfg app.Config) int { return app.RunSeedDemo(rest, cfg, stdout, stderr) })
-	case "-backfill-market-history":
-		return withConfig(func(cfg app.Config) int { return app.RunBackfillMarketHistory(rest, cfg, stdout, stderr) })
 	case "-push-keys":
 		return app.RunPushKeys(stdout, stderr)
 	case "-wrap-token-key":
@@ -90,7 +88,6 @@ func printUsage(w io.Writer, name, runNote string) {
 	line(" -refresh", "refresh all cached data on next start (app must be stopped)")
 	line(" -populate-names", "store every alliance and reachable corporation name now (safe while running)")
 	line(" -seed-demo", "create or restore the shared demo account's seed data (safe while running)")
-	line(" -backfill-market-history", "import a year of every region's daily market history from the EVE Ref archive (safe while running)")
 	line(" -push-keys", "print a new key pair for browser push, as lines for .env")
 	line(" -wrap-token-key", "wrap TOKEN_ENCRYPTION_KEY with the OCI KMS key; prints TOKEN_KEY_WRAPPED")
 }

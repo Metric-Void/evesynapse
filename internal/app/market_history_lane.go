@@ -178,8 +178,7 @@ func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[i
 
 // aggregateHistorySeedKind is the fetch-state record of the made-up
 // regions' full-year history build: absent, the next pass builds every
-// item's year from the members' rows (a fresh install, or the archive
-// backfill just added days).
+// item's year from the members' rows (a fresh install).
 const aggregateHistorySeedKind = "aggregate_history_seed"
 
 // aggregateHistoryChunk is how many items one aggregate history
