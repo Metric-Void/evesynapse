@@ -116,6 +116,9 @@
     border-radius: 0;
   }
   .page-body:has(.home-grid) { margin: 0 0.4rem; padding-left: 0; padding-right: 0; }
+  /* Without JavaScript contract search's specs band stays in the page
+     instead of a sheet: it bleeds by the phone body's own inset. */
+  html:not(.js) .cs-specs { margin-left: -0.7rem; margin-right: -0.7rem; padding-left: 0.7rem; padding-right: 0.7rem; }
   .foldable { padding: 0.75rem 0.7rem 0.8rem; margin-bottom: 0.85rem; }
   .panel { padding: 0.85rem 0.7rem 1rem; }
   .page-body > .panel { margin-bottom: 0.85rem; }

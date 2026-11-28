@@ -141,6 +141,11 @@ html:has(.page-shell > .subnav nav) { scroll-padding-top: var(--subnav-h); }
   border-right: 1px solid var(--hairline);
 }
 .subnav > .section-tabs:not(:has(+ .section-subtabs)) { flex: 1 1 auto; }
+/* Without JavaScript nothing folds the tabs that do not fit into
+   More, so the row scrolls sideways instead, as it does on a phone. */
+html:not(.js) .subnav > nav { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html:not(.js) .subnav > nav::-webkit-scrollbar { display: none; }
+html:not(.js) .subnav a { flex: none; }
 /* Group tabs: inverted folder tabs. */
 .subnav .section-tabs > a,
 .subnav .section-tabs .tabs-more-btn {

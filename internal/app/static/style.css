@@ -5267,8 +5267,12 @@ form.inline-form { display: inline; }
 
 /* --- skill planner --- The levels a plan trains are shaded ember
    beside the levels already trained. */
+/* left: 0 keeps the hidden box at its containing block's start: left
+   at its own spot inside a wide table that scrolls in its wrapper, it
+   escapes the wrapper's clip and widens the page. */
 .visually-hidden {
   position: absolute;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;
@@ -5647,6 +5651,9 @@ table.stat-table td { vertical-align: top; }
    its cells wrap, and the shared table cards (layout.css) turn it
    into one card per kind the moment its columns stop fitting. */
 .tw.notify-settings-wrap { overflow: visible; }
+/* Without JavaScript nothing turns the table into cards and the lists
+   show in full in place, so the wrapper scrolls like any other. */
+html:not(.js) .tw.notify-settings-wrap { overflow-x: auto; }
 .tw table.notify-settings { width: 100%; }
 table.notify-settings td { vertical-align: middle; white-space: normal; }
 table.notify-settings.cards-on .notify-minutes,
