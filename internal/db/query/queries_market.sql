@@ -1200,7 +1200,7 @@ WHERE o.region_id IN (sqlc.arg(origin_region), sqlc.arg(global_region))
   AND o.updated_at >= sqlc.arg(cutoff) AND d.updated_at >= sqlc.arg(cutoff)
 ORDER BY (d.typical_sell - o.typical_sell) * o.sell_volume::double precision DESC, o.type_id
 LIMIT sqlc.arg(row_cap)::bigint;
--- name: SetMarketRegionStatHistoryFigures :exec
+-- name: SetMarketRegionStatHistoryFigures :execrows
 -- Many pairs' history figures in one statement, worked out from the
 -- in-memory history (historyFigures, the same rules as
 -- RefreshMarketRegionStatAvgVolume below): the movers, spread and
@@ -1237,7 +1237,15 @@ FROM (
            unnest(sqlc.arg(avg_vols_7d)::float8[]) AS avg_vol_7d,
            unnest(sqlc.arg(avg_vols_30d)::float8[]) AS avg_vol_30d
 ) f
-WHERE s.region_id = f.region_id AND s.type_id = f.type_id;
+WHERE s.region_id = f.region_id AND s.type_id = f.type_id
+  -- only_changed leaves a row whose history figures are already these
+  -- (a sweep passes false: its book moves the spread profit).
+  AND (NOT sqlc.arg(only_changed)::boolean OR
+       (s.avg_daily_volume, s.avg_daily_volume_30d, s.sell_median_7d, s.sell_median_30d, s.mover_hold_days,
+        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d)
+       IS DISTINCT FROM
+       (f.avg_daily_volume, f.avg_daily_volume_30d, f.sell_median_7d, f.sell_median_30d, f.hold_days,
+        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d));
 -- name: RefreshMarketRegionStatAvgVolume :exec
 -- Recomputes one region stat's traded-volume, traded-price medians,
 -- hold days, and mover-activity figures from its stored history right

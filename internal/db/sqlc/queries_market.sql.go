@@ -5030,7 +5030,7 @@ func (q *Queries) SetCorporationRecord(ctx context.Context, arg SetCorporationRe
 	return err
 }
 
-const setMarketRegionStatHistoryFigures = `-- name: SetMarketRegionStatHistoryFigures :exec
+const setMarketRegionStatHistoryFigures = `-- name: SetMarketRegionStatHistoryFigures :execrows
 UPDATE market_region_stats s SET
     avg_daily_volume     = f.avg_daily_volume,
     avg_daily_volume_30d = f.avg_daily_volume_30d,
@@ -5052,21 +5052,30 @@ UPDATE market_region_stats s SET
                                 THEN (s.typical_sell - s.typical_buy) * LEAST(GREATEST(f.avg_vol_7d, 0), s.sell_volume::double precision, s.buy_volume::double precision)
                                 ELSE 0 END
 FROM (
-    SELECT unnest($1::bigint[]) AS region_id, unnest($2::bigint[]) AS type_id,
-           unnest($3::float8[]) AS avg_daily_volume,
-           unnest($4::float8[]) AS avg_daily_volume_30d,
-           unnest($5::float8[]) AS sell_median_7d,
-           unnest($6::float8[]) AS sell_median_30d,
-           unnest($7::bigint[]) AS hold_days,
-           unnest($8::float8[]) AS isk_traded_7d,
-           unnest($9::float8[]) AS avg_orders_7d,
-           unnest($10::float8[]) AS avg_vol_7d,
-           unnest($11::float8[]) AS avg_vol_30d
+    SELECT unnest($2::bigint[]) AS region_id, unnest($3::bigint[]) AS type_id,
+           unnest($4::float8[]) AS avg_daily_volume,
+           unnest($5::float8[]) AS avg_daily_volume_30d,
+           unnest($6::float8[]) AS sell_median_7d,
+           unnest($7::float8[]) AS sell_median_30d,
+           unnest($8::bigint[]) AS hold_days,
+           unnest($9::float8[]) AS isk_traded_7d,
+           unnest($10::float8[]) AS avg_orders_7d,
+           unnest($11::float8[]) AS avg_vol_7d,
+           unnest($12::float8[]) AS avg_vol_30d
 ) f
 WHERE s.region_id = f.region_id AND s.type_id = f.type_id
+  -- only_changed leaves a row whose history figures are already these
+  -- (a sweep passes false: its book moves the spread profit).
+  AND (NOT $1::boolean OR
+       (s.avg_daily_volume, s.avg_daily_volume_30d, s.sell_median_7d, s.sell_median_30d, s.mover_hold_days,
+        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d)
+       IS DISTINCT FROM
+       (f.avg_daily_volume, f.avg_daily_volume_30d, f.sell_median_7d, f.sell_median_30d, f.hold_days,
+        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d))
 `
 
 type SetMarketRegionStatHistoryFiguresParams struct {
+	OnlyChanged        bool      `json:"only_changed"`
 	RegionIds          []int64   `json:"region_ids"`
 	TypeIds            []int64   `json:"type_ids"`
 	AvgDailyVolumes    []float64 `json:"avg_daily_volumes"`
@@ -5084,8 +5093,9 @@ type SetMarketRegionStatHistoryFiguresParams struct {
 // in-memory history (historyFigures, the same rules as
 // RefreshMarketRegionStatAvgVolume below): the movers, spread and
 // traded figures follow from them here exactly as there.
-func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg SetMarketRegionStatHistoryFiguresParams) error {
-	_, err := q.db.Exec(ctx, setMarketRegionStatHistoryFigures,
+func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg SetMarketRegionStatHistoryFiguresParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMarketRegionStatHistoryFigures,
+		arg.OnlyChanged,
 		arg.RegionIds,
 		arg.TypeIds,
 		arg.AvgDailyVolumes,
@@ -5098,7 +5108,10 @@ func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg Set
 		arg.AvgVols7d,
 		arg.AvgVols30d,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPilotNameWantError = `-- name: SetPilotNameWantError :exec

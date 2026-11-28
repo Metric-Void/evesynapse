@@ -594,6 +594,7 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 			states.AttemptedAts = append(states.AttemptedAts, u.readAt)
 		}
 	}
+	figs.OnlyChanged = true
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -605,7 +606,7 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 			return err
 		}
 	}
-	if err := qtx.SetMarketRegionStatHistoryFigures(ctx, figs); err != nil {
+	if _, err := qtx.SetMarketRegionStatHistoryFigures(ctx, figs); err != nil {
 		return err
 	}
 	if len(states.Kinds) > 0 {
@@ -653,7 +654,8 @@ func (app *Application) setRegionHistoryFigures(ctx context.Context, qtx *db.Que
 	if len(figs.RegionIds) == 0 {
 		return nil
 	}
-	return qtx.SetMarketRegionStatHistoryFigures(ctx, figs)
+	_, err := qtx.SetMarketRegionStatHistoryFigures(ctx, figs)
+	return err
 }
 
 // regionFigures works out the figures of a region's items that have
@@ -907,4 +909,73 @@ func histDayNear(a, b histDay) bool {
 	}
 	return a.date == b.date && a.orders == b.orders && a.volume == b.volume &&
 		near(a.average, b.average) && near(a.highest, b.highest) && near(a.lowest, b.lowest)
+}
+
+// avgDailyVolumeMem is ListMarketAvgDailyVolumesForTypes from memory:
+// each item's mean recorded daily volume over the seven calendar days
+// ending on its newest recorded day; an item with no history has none.
+func (m *historyMem) avgDailyVolumes(regionID int64, types []int64) map[int64]float64 {
+	out := make(map[int64]float64, len(types))
+	for _, t := range types {
+		days := m.get(marketKey{RegionID: regionID, TypeID: t})
+		if len(days) == 0 {
+			continue
+		}
+		from := days[len(days)-1].date - 6
+		var sum float64
+		n := 0
+		for _, d := range daysFrom(days, from) {
+			sum += float64(d.volume)
+			n++
+		}
+		out[t] = sum / float64(n)
+	}
+	return out
+}
+
+// liquidCore is ListLiquidCoreTypes from memory: a region's items by
+// ISK traded (volume times average) over the eight dates ending on the
+// region's newest recorded date, most first, at most limit.
+func (m *historyMem) liquidCore(regionID int64, limit int) []int64 {
+	m.mu.RLock()
+	var newest int32
+	for k, days := range m.series {
+		if k.RegionID == regionID && len(days) > 0 && days[len(days)-1].date > newest {
+			newest = days[len(days)-1].date
+		}
+	}
+	type ranked struct {
+		typeID int64
+		isk    float64
+	}
+	var all []ranked
+	for k, days := range m.series {
+		if k.RegionID != regionID {
+			continue
+		}
+		in := daysFrom(days, newest-7)
+		if len(in) == 0 {
+			continue
+		}
+		var isk float64
+		for _, d := range in {
+			isk += float64(d.volume) * d.average
+		}
+		all = append(all, ranked{k.TypeID, isk})
+	}
+	m.mu.RUnlock()
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].isk != all[j].isk {
+			return all[i].isk > all[j].isk
+		}
+		return all[i].typeID < all[j].typeID
+	})
+	if len(all) > limit {
+		all = all[:limit]
+	}
+	out := make([]int64, len(all))
+	for i, r := range all {
+		out[i] = r.typeID
+	}
+	return out
 }

@@ -414,7 +414,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			gained = append(gained, typeID)
 		}
 	}
-	if len(gained) > 0 {
+	if len(gained) > 0 && app.historyMemOn() {
+		for typeID, v := range app.histMem.avgDailyVolumes(regionID, gained) {
+			nb.avgVolume[typeID] = v
+		}
+	} else if len(gained) > 0 {
 		newRows, err := app.queries.ListMarketAvgDailyVolumesForTypes(ctx, db.ListMarketAvgDailyVolumesForTypesParams{RegionID: regionID, TypeIds: gained})
 		if err != nil {
 			return res, err

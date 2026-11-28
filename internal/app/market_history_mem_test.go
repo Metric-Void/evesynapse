@@ -373,3 +373,57 @@ func TestAggregateHistoryFromMemoryMatchesTheQuery(t *testing.T) {
 		t.Errorf("query built %d pairs, memory %d", len(viaSQL), len(viaMem))
 	}
 }
+
+// TestLiquidCoreAndSoldPerDayFromMemoryMatchTheQueries pins the
+// in-memory liquid core ranking (ISK traded over the region's last
+// eight dates) and the sold-per-day lookup (mean volume over the seven
+// days ending on each item's newest day) against ListLiquidCoreTypes
+// and ListMarketAvgDailyVolumesForTypes on the same history.
+func TestLiquidCoreAndSoldPerDayFromMemoryMatchTheQueries(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
+	ctx := context.Background()
+	now := time.Now().UTC()
+	day := func(ago int) string { return now.AddDate(0, 0, -ago).Format(time.DateOnly) }
+	types := []int64{34, 35, 36, 37, 38}
+	for i, typeID := range types {
+		for ago := 0; ago < 20; ago += 1 + i {
+			avg := float64(10*(i+1)) + float64(ago)*0.3
+			if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
+				RegionID: defaultMarketRegion, TypeID: typeID, Date: day(ago + i), Average: avg,
+				Highest: avg, Lowest: avg, Volume: int64(1000 - 37*ago + 11*i), OrderCount: 5,
+			}); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+		}
+	}
+	core, err := q.ListLiquidCoreTypes(ctx, db.ListLiquidCoreTypesParams{RegionID: defaultMarketRegion, CoreLimit: 4})
+	if err != nil {
+		t.Fatalf("core query: %v", err)
+	}
+	sold, err := q.ListMarketAvgDailyVolumesForTypes(ctx, db.ListMarketAvgDailyVolumesForTypesParams{RegionID: defaultMarketRegion, TypeIds: types})
+	if err != nil {
+		t.Fatalf("sold-per-day query: %v", err)
+	}
+	app.histMem = newHistoryMem()
+	if err := app.loadHistoryMem(ctx); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	memCore := app.histMem.liquidCore(defaultMarketRegion, 4)
+	if len(memCore) != len(core) {
+		t.Fatalf("core from memory %v, query %+v", memCore, core)
+	}
+	for i := range core {
+		if memCore[i] != core[i].TypeID {
+			t.Errorf("core rank %d: memory %d, query %d", i, memCore[i], core[i].TypeID)
+		}
+	}
+	memSold := app.histMem.avgDailyVolumes(defaultMarketRegion, types)
+	if len(memSold) != len(sold) {
+		t.Fatalf("sold-per-day from memory %v, query %+v", memSold, sold)
+	}
+	for _, r := range sold {
+		if math.Abs(memSold[r.TypeID]-r.AvgDailyVolume) > 1e-9 {
+			t.Errorf("sold-per-day of %d: memory %v, query %v", r.TypeID, memSold[r.TypeID], r.AvgDailyVolume)
+		}
+	}
+}
