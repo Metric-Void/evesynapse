@@ -365,7 +365,7 @@ func (app *Application) historyCandidates(ctx context.Context) ([]marketKey, err
 	seen := make(map[marketKey]bool)
 	var out []marketKey
 	add := func(regionID, typeID int64) {
-		if regionID <= 0 || typeID <= 0 {
+		if regionID <= 0 || typeID <= 0 || isMadeUpMarketRegion(regionID) {
 			return
 		}
 		if fetchable != nil && !fetchable[typeID] {
@@ -659,6 +659,9 @@ func (app *Application) noteCoverageTypeDetails(ctx context.Context, candidates 
 
 // fetchMarketHistory downloads one pair's daily aggregates.
 func (app *Application) fetchMarketHistory(ctx context.Context, key marketKey) ([]esi.MarketHistoryDay, error) {
+	if isMadeUpMarketRegion(key.RegionID) {
+		return nil, errMadeUpRegion
+	}
 	path := fmt.Sprintf("/markets/%d/history/?type_id=%d", key.RegionID, key.TypeID)
 	body, _, err := app.esi.FetchRaw(ctx, "", path)
 	if err != nil {

@@ -84,6 +84,30 @@ LIMIT sqlc.arg(row_limit)::bigint;
 SELECT region_id, type_id FROM market_region_stats
 WHERE region_id < 11000000 OR region_id = 19000001
 ORDER BY (region_id = ANY(sqlc.arg(hub_regions)::bigint[])) DESC, region_id, type_id;
+-- name: RefreshAggregateHistory :execrows
+-- A made-up region's daily history from its member regions' rows, per
+-- item and day from since on: volume and order count summed, the
+-- volume-weighted average, the highest high and the lowest low.
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT sqlc.arg(region_id)::bigint, h.type_id, h.date,
+       CASE WHEN SUM(h.volume) > 0 THEN SUM(h.average * h.volume) / SUM(h.volume) ELSE AVG(h.average) END,
+       MAX(h.highest), MIN(h.lowest), SUM(h.volume)::bigint, SUM(h.order_count)::bigint
+FROM market_history h
+WHERE h.region_id = ANY(sqlc.arg(member_ids)::bigint[])
+  AND h.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND h.date >= sqlc.arg(since)::text
+GROUP BY h.type_id, h.date
+ON CONFLICT (region_id, type_id, date) DO UPDATE SET
+    average     = excluded.average,
+    highest     = excluded.highest,
+    lowest      = excluded.lowest,
+    volume      = excluded.volume,
+    order_count = excluded.order_count;
+-- name: ListMarketStatTypeIDs :many
+-- Every item a real region holds a stats row for, once.
+SELECT DISTINCT type_id FROM market_region_stats
+WHERE region_id < 11000000 OR region_id = 19000001
+ORDER BY type_id;
 -- name: InsertMarketHistoryBackfill :execrows
 -- Daily history rows from the one-time archive backfill, a batch per
 -- statement. A row already stored (one fetched from ESI, or an earlier

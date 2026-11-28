@@ -90,6 +90,9 @@ func (app *Application) fetchOrderBook(ctx context.Context, regionID, typeID int
 	if s, b, _, ok := app.hubOrderBook(regionID, typeID); ok {
 		return s, b, false, nil // a swept hub: the held book is ESI's latest answer
 	}
+	if isMadeUpMarketRegion(regionID) {
+		return nil, nil, false, errMadeUpRegion
+	}
 	key := marketKey{RegionID: regionID, TypeID: typeID}
 	if held, ok := app.books.get(key, time.Now()); ok {
 		return append([]esi.MarketOrder(nil), held.sells...), append([]esi.MarketOrder(nil), held.buys...), held.truncated, nil
@@ -106,6 +109,9 @@ func (app *Application) fetchOrderBook(ctx context.Context, regionID, typeID int
 func (app *Application) fetchOrderBookFresh(ctx context.Context, key marketKey, regionID, typeID int64) (sells, buys []esi.MarketOrder, truncated bool, err error) {
 	if s, b, _, ok := app.hubOrderBook(regionID, typeID); ok {
 		return s, b, false, nil // the sweep read this book within its gate
+	}
+	if isMadeUpMarketRegion(regionID) {
+		return nil, nil, false, errMadeUpRegion
 	}
 	bookPages := 0
 	defer func() {

@@ -11,6 +11,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"evesynapse/internal/logging"
@@ -27,6 +28,10 @@ const (
 func isMadeUpMarketRegion(id int64) bool {
 	return id == marketUniverseRegion || id == marketHubsRegion
 }
+
+// errMadeUpRegion refuses an ESI read for a made-up region: ESI knows
+// neither id, and asking would only spend its error limit.
+var errMadeUpRegion = errors.New("a made-up market region has no ESI market")
 
 // aggregateName names a made-up region; false for any other id.
 func aggregateName(id int64) (string, bool) {
