@@ -153,7 +153,7 @@ func (app *Application) drainUrgentWants(ctx context.Context) (limited bool) {
 					continue
 				}
 				key := marketKey{RegionID: wn.RegionID, TypeID: wn.TypeID}
-				if !app.historyFetchDue(ctx, key) {
+				if !app.historyFetchDue(ctx, key) || app.historyUnwritten(key) {
 					continue
 				}
 				fetched++

@@ -50,6 +50,8 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 	if err := app.loadHistoryMem(ctx); err != nil {
 		logging.Errorf("history lane: load history into memory: %v", err)
 		app.histMem.giveUp()
+	} else if app.histMem != nil {
+		go app.runHistoryWriter(ctx)
 	}
 	tick := time.NewTicker(historyLaneTick)
 	defer tick.Stop()
@@ -137,6 +139,9 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			if seen && st.State == fetchStateDead && now.Sub(st.AttemptedAt) < historyDeadRetry {
 				continue
 			}
+			if app.historyUnwritten(k) {
+				continue // read: it landed in memory, not yet in the table
+			}
 			if !seen || historyFetchStateDue(st, now) {
 				due = append(due, k)
 			}
@@ -188,6 +193,9 @@ func (app *Application) stillFetchable(ctx context.Context, keys []marketKey) []
 // feeds, once per touched region: the hubs' ranked movers and, when a
 // hub was touched, the cross-hub confirmation.
 func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[int64]bool) {
+	// These refreshes read the table: what landed in memory goes in
+	// first.
+	app.writeHistoryBeforeTableReads(ctx)
 	now := time.Now().UTC()
 	hub := false
 	for regionID := range touched {
@@ -231,6 +239,9 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 	if app.cfg.lowRAMMode {
 		return
 	}
+	// Built from the members' rows in the table: what landed in memory
+	// goes in first.
+	app.writeHistoryBeforeTableReads(ctx)
 	since := now.UTC().AddDate(0, 0, -3).Format("2006-01-02")
 	seeding := false
 	if _, err := app.queries.GetMarketFetchState(ctx, aggregateHistorySeedKind); err != nil {

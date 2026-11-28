@@ -767,6 +767,13 @@ func (app *Application) Close() {
 		app.names.close()
 	}
 	app.saveHubBooks(context.Background())
+	// History that landed in memory and is not in the table yet: one
+	// version comparison, and a write only of what changed.
+	if n, err := app.writeHistoryMem(context.Background()); err != nil {
+		logging.Errorf("market history: write at shutdown: %v", err)
+	} else if app.histMem != nil {
+		logging.Infof("market history: %d pairs written at shutdown (0: the table was current)", n)
+	}
 	if app.db != nil {
 		// Views counted since the worker last wrote them.
 		app.flushFitViews(context.Background())

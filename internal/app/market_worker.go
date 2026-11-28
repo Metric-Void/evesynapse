@@ -165,6 +165,8 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		if len(touchedRegions) == 0 {
 			return
 		}
+		// Movers and the confirmation read the table's figures.
+		app.writeHistoryBeforeTableReads(ctx)
 		now := time.Now().UTC()
 		hubTouched := false
 		for regionID := range touchedRegions {
@@ -199,6 +201,9 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 			}
 		} else if !app.historyFetchDue(ctx, key) {
 			continue
+		}
+		if app.historyUnwritten(key) {
+			continue // read: it landed in memory, not yet in the table
 		}
 		// A fresh staged entry means the pull already covered
 		// this key and a spot decision is moments away, and a

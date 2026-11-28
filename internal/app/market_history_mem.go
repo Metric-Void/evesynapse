@@ -48,10 +48,74 @@ type historyMem struct {
 	// failed is set when the load failed: the SQL path stays in use and
 	// nothing is kept here.
 	failed bool
+	// unwritten holds what landed in memory and the table does not have
+	// yet, per pair: the changed days, the figures and the read time.
+	unwritten map[marketKey]*histUnwritten
+	// version counts landings; written is the version the table holds
+	// all of. Equal means there is nothing to write.
+	version, written uint64
+	// writeMu keeps one write at a time; wake starts the writer early.
+	writeMu sync.Mutex
+	wake    chan struct{}
+}
+
+// histUnwritten is one pair's landed change the table does not have.
+type histUnwritten struct {
+	days    []histDay // the changed days, date order
+	figures historyFigures
+	readAt  time.Time
 }
 
 func newHistoryMem() *historyMem {
-	return &historyMem{series: map[marketKey][]histDay{}, pending: map[marketKey]bool{}}
+	return &historyMem{
+		series: map[marketKey][]histDay{}, pending: map[marketKey]bool{},
+		unwritten: map[marketKey]*histUnwritten{}, wake: make(chan struct{}, 1),
+	}
+}
+
+// land puts one read's merged days in memory and records the change
+// for the writer: days changed since the last write (a later answer's
+// day replaces an earlier one), the latest figures and read time.
+func (m *historyMem) land(key marketKey, merged, changed []histDay, f historyFigures, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(merged) == 0 {
+		delete(m.series, key)
+	} else {
+		m.series[key] = merged
+	}
+	u := m.unwritten[key]
+	if u == nil {
+		u = &histUnwritten{}
+		m.unwritten[key] = u
+	}
+	if len(changed) > 0 {
+		u.days, _ = mergeHistory(u.days, changed)
+	}
+	u.figures, u.readAt = f, at
+	m.version++
+}
+
+// nudge starts the writer now rather than at its next tick.
+func (m *historyMem) nudge() {
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// isUnwritten reports whether a pair landed in memory since the last
+// write: it was read, though the table's fetch state does not say so
+// yet.
+func (m *historyMem) isUnwritten(key marketKey) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.unwritten[key] != nil
+}
+
+// historyUnwritten is isUnwritten for callers deciding what is due.
+func (app *Application) historyUnwritten(key marketKey) bool {
+	return app.historyMemOn() && app.histMem.isUnwritten(key)
 }
 
 // historyMemOn reports whether reads and writes go through the
@@ -64,16 +128,6 @@ func (m *historyMem) get(key marketKey) []histDay {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.series[key]
-}
-
-func (m *historyMem) set(key marketKey, days []histDay) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(days) == 0 {
-		delete(m.series, key)
-		return
-	}
-	m.series[key] = days
 }
 
 // notePending marks a pair written outside the in-memory copy while
@@ -238,7 +292,17 @@ func (app *Application) reloadHistoryPair(ctx context.Context, key marketKey) {
 			days = append(days, histDay{date: d, orders: int32(r.OrderCount), average: r.Average, highest: r.Highest, lowest: r.Lowest, volume: r.Volume})
 		}
 	}
-	m.set(key, days)
+	// Days that landed here and are not in the table yet stay on top.
+	m.mu.Lock()
+	if u := m.unwritten[key]; u != nil {
+		days, _ = mergeHistory(days, u.days)
+	}
+	if len(days) == 0 {
+		delete(m.series, key)
+	} else {
+		m.series[key] = days
+	}
+	m.mu.Unlock()
 }
 
 // ReloadMarketHistory is reloadHistoryPair for the swarm module, after
@@ -394,6 +458,156 @@ func percentileCont50(vals []float64) float64 {
 	return vals[lo] + frac*(vals[lo+1]-vals[lo])
 }
 
+// historyWriteTick is how often the history writer stores what landed
+// when nothing starts it sooner.
+const historyWriteTick = 5 * time.Second
+
+// historyWriteChunk is the most pairs one write transaction carries.
+const historyWriteChunk = 2000
+
+// runHistoryWriter stores what landed in the in-memory history until
+// ctx ends; the last write at shutdown is Close's (writeHistoryMem).
+func (app *Application) runHistoryWriter(ctx context.Context) {
+	m := app.histMem
+	tick := time.NewTicker(historyWriteTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-m.wake:
+		}
+		if _, err := app.writeHistoryMem(ctx); err != nil && ctx.Err() == nil {
+			logging.Errorf("market history: write landed history: %v", err)
+		}
+	}
+}
+
+// writeHistoryMem writes what landed in memory and the table does not
+// have: nothing at all when the written version is the landed one (one
+// comparison), else only the changed days, figures and read times of
+// the pairs that changed, a chunk of pairs per transaction, so a chunk
+// lands whole or not at all. A failed chunk goes back to be written
+// again; its pairs stay unread in the table meanwhile, so a crash
+// leaves them due and the next start reads them again.
+func (app *Application) writeHistoryMem(ctx context.Context) (pairs int, err error) {
+	m := app.histMem
+	if m == nil {
+		return 0, nil
+	}
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	m.mu.Lock()
+	if m.version == m.written {
+		m.mu.Unlock()
+		return 0, nil
+	}
+	taken, at := m.unwritten, m.version
+	m.unwritten = map[marketKey]*histUnwritten{}
+	m.mu.Unlock()
+
+	keys := make([]marketKey, 0, len(taken))
+	for k := range taken {
+		keys = append(keys, k)
+	}
+	cutoff := historyCutoff(time.Now())
+	for start := 0; start < len(keys); start += historyWriteChunk {
+		chunk := keys[start:min(start+historyWriteChunk, len(keys))]
+		if err := app.writeHistoryChunk(ctx, chunk, taken, cutoff); err != nil {
+			m.giveBack(keys[start:], taken)
+			return start, err
+		}
+	}
+	m.mu.Lock()
+	if at > m.written {
+		m.written = at
+	}
+	m.mu.Unlock()
+	return len(keys), nil
+}
+
+// writeHistoryChunk writes some pairs' landed changes in one
+// transaction: their days, their figures and their fetch states.
+func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey, taken map[marketKey]*histUnwritten, cutoff int32) error {
+	var (
+		rows   db.UpsertMarketHistoryRowsParams
+		figs   db.SetMarketRegionStatHistoryFiguresParams
+		states db.UpsertMarketFetchStatesParams
+	)
+	for _, k := range keys {
+		u := taken[k]
+		for _, d := range daysFrom(u.days, cutoff) {
+			rows.RegionIds = append(rows.RegionIds, k.RegionID)
+			rows.TypeIds = append(rows.TypeIds, k.TypeID)
+			rows.Dates = append(rows.Dates, histDateString(d.date))
+			rows.Averages = append(rows.Averages, d.average)
+			rows.Highests = append(rows.Highests, d.highest)
+			rows.Lowests = append(rows.Lowests, d.lowest)
+			rows.Volumes = append(rows.Volumes, d.volume)
+			rows.OrderCounts = append(rows.OrderCounts, int64(d.orders))
+		}
+		f := u.figures
+		figs.RegionIds = append(figs.RegionIds, k.RegionID)
+		figs.TypeIds = append(figs.TypeIds, k.TypeID)
+		figs.AvgDailyVolumes = append(figs.AvgDailyVolumes, f.avgDailyVolume)
+		figs.AvgDailyVolumes30d = append(figs.AvgDailyVolumes30d, f.avgDailyVolume30d)
+		figs.SellMedians7d = append(figs.SellMedians7d, f.sellMedian7d)
+		figs.SellMedians30d = append(figs.SellMedians30d, f.sellMedian30d)
+		figs.HoldDays = append(figs.HoldDays, f.holdDays)
+		figs.IskTraded7d = append(figs.IskTraded7d, f.iskTraded7d)
+		figs.AvgOrders7d = append(figs.AvgOrders7d, f.avgOrders7d)
+		figs.AvgVols7d = append(figs.AvgVols7d, f.avgVol7d)
+		figs.AvgVols30d = append(figs.AvgVols30d, f.avgVol30d)
+		states.Kinds = append(states.Kinds, marketFetchKind("history", k))
+		states.States = append(states.States, fetchStateOK)
+		states.Details = append(states.Details, "")
+		states.AttemptedAts = append(states.AttemptedAts, u.readAt)
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	qtx := app.queries.WithTx(tx)
+	if len(rows.Dates) > 0 {
+		if err := qtx.UpsertMarketHistoryRows(ctx, rows); err != nil {
+			return err
+		}
+	}
+	if err := qtx.SetMarketRegionStatHistoryFigures(ctx, figs); err != nil {
+		return err
+	}
+	if err := qtx.UpsertMarketFetchStates(ctx, states); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// giveBack returns unwritten changes a failed write took, under any
+// that landed since (a later answer's day and figures win).
+func (m *historyMem) giveBack(keys []marketKey, taken map[marketKey]*histUnwritten) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range keys {
+		old := taken[k]
+		cur := m.unwritten[k]
+		if cur == nil {
+			m.unwritten[k] = old
+			continue
+		}
+		cur.days, _ = mergeHistory(old.days, cur.days)
+	}
+}
+
+// writeHistoryBeforeTableReads writes what landed in memory before a
+// refresh that reads history or its figures from the table.
+func (app *Application) writeHistoryBeforeTableReads(ctx context.Context) {
+	if _, err := app.writeHistoryMem(ctx); err != nil && ctx.Err() == nil {
+		logging.Errorf("market history: write before a table read: %v", err)
+	}
+}
+
 // historyRead is one pair's history read: ESI's answer, or the error.
 type historyRead struct {
 	key  marketKey
@@ -403,10 +617,8 @@ type historyRead struct {
 
 // storeHistoryReads stores a window of history reads. Errors are
 // recorded per pair as before. With the in-memory history on, the
-// answers are compared against it and the window writes three
-// statements in all: the new and changed days, the pairs' figures and
-// their fetch states; memory takes the new days once the table has
-// them. Without it each pair takes the per-read SQL path.
+// answers land in memory and are written later (storeHistoryMem);
+// without it each pair takes the per-read SQL path.
 func (app *Application) storeHistoryReads(ctx context.Context, reads []historyRead) (landed []marketKey, limited bool) {
 	var ok []historyRead
 	for _, r := range reads {
@@ -437,7 +649,7 @@ func (app *Application) storeHistoryReads(ctx context.Context, reads []historyRe
 		}
 		return landed, limited
 	}
-	return app.storeHistoryMem(ctx, ok), limited
+	return app.storeHistoryMem(ok), limited
 }
 
 // storeHistorySQL is one pair's store without the in-memory history
@@ -465,65 +677,22 @@ func (app *Application) storeHistorySQL(ctx context.Context, r historyRead) bool
 	return true
 }
 
-// storeHistoryMem is storeHistoryReads with the in-memory history on.
-func (app *Application) storeHistoryMem(ctx context.Context, reads []historyRead) []marketKey {
+// storeHistoryMem is storeHistoryReads with the in-memory history on:
+// each answer lands in memory (its days, its figures, its read time)
+// and the lane goes on; the history writer (runHistoryWriter) stores
+// what landed.
+func (app *Application) storeHistoryMem(reads []historyRead) []marketKey {
 	m := app.histMem
-	cutoff := historyCutoff(time.Now())
-	merged := make([][]histDay, len(reads))
-	var rows db.UpsertMarketHistoryRowsParams
-	for i, r := range reads {
-		var changed []histDay
-		merged[i], changed = mergeHistory(daysFrom(m.get(r.key), cutoff), daysFrom(historyDaysFromESI(r.rows), cutoff))
-		for _, d := range changed {
-			rows.RegionIds = append(rows.RegionIds, r.key.RegionID)
-			rows.TypeIds = append(rows.TypeIds, r.key.TypeID)
-			rows.Dates = append(rows.Dates, histDateString(d.date))
-			rows.Averages = append(rows.Averages, d.average)
-			rows.Highests = append(rows.Highests, d.highest)
-			rows.Lowests = append(rows.Lowests, d.lowest)
-			rows.Volumes = append(rows.Volumes, d.volume)
-			rows.OrderCounts = append(rows.OrderCounts, int64(d.orders))
-		}
-	}
-	if len(rows.Dates) > 0 {
-		if err := app.queries.UpsertMarketHistoryRows(ctx, rows); err != nil {
-			logging.Errorf("worker: market history: store %d days of %d pairs: %v", len(rows.Dates), len(reads), err)
-			return nil
-		}
-	}
-	today := histToday(time.Now())
 	now := time.Now().UTC()
-	var (
-		figs   db.SetMarketRegionStatHistoryFiguresParams
-		states db.UpsertMarketFetchStatesParams
-		landed = make([]marketKey, 0, len(reads))
-	)
-	for i, r := range reads {
-		m.set(r.key, merged[i])
-		f := figuresFromHistory(merged[i], today)
-		figs.RegionIds = append(figs.RegionIds, r.key.RegionID)
-		figs.TypeIds = append(figs.TypeIds, r.key.TypeID)
-		figs.AvgDailyVolumes = append(figs.AvgDailyVolumes, f.avgDailyVolume)
-		figs.AvgDailyVolumes30d = append(figs.AvgDailyVolumes30d, f.avgDailyVolume30d)
-		figs.SellMedians7d = append(figs.SellMedians7d, f.sellMedian7d)
-		figs.SellMedians30d = append(figs.SellMedians30d, f.sellMedian30d)
-		figs.HoldDays = append(figs.HoldDays, f.holdDays)
-		figs.IskTraded7d = append(figs.IskTraded7d, f.iskTraded7d)
-		figs.AvgOrders7d = append(figs.AvgOrders7d, f.avgOrders7d)
-		figs.AvgVols7d = append(figs.AvgVols7d, f.avgVol7d)
-		figs.AvgVols30d = append(figs.AvgVols30d, f.avgVol30d)
-		states.Kinds = append(states.Kinds, marketFetchKind("history", r.key))
-		states.States = append(states.States, fetchStateOK)
-		states.Details = append(states.Details, "")
-		states.AttemptedAts = append(states.AttemptedAts, now)
+	cutoff := historyCutoff(now)
+	today := histToday(now)
+	landed := make([]marketKey, 0, len(reads))
+	for _, r := range reads {
+		merged, changed := mergeHistory(daysFrom(m.get(r.key), cutoff), daysFrom(historyDaysFromESI(r.rows), cutoff))
+		m.land(r.key, merged, changed, figuresFromHistory(merged, today), now)
 		landed = append(landed, r.key)
 	}
-	if err := app.queries.SetMarketRegionStatHistoryFigures(ctx, figs); err != nil {
-		logging.Errorf("worker: market history: figures for %d pairs: %v", len(reads), err)
-	}
-	if err := app.queries.UpsertMarketFetchStates(ctx, states); err != nil {
-		logging.Errorf("worker: market history: fetch states for %d pairs: %v", len(reads), err)
-	}
+	m.nudge()
 	return landed
 }
 

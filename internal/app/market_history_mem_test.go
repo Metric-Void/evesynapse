@@ -75,6 +75,9 @@ func TestHistoryFiguresFromMemoryMatchTheQuery(t *testing.T) {
 		if landed, _ := app.storeHistoryReads(ctx, []historyRead{{key: marketKey{RegionID: region, TypeID: viaMem}, rows: answer}}); len(landed) != 1 {
 			t.Fatalf("%s: in-memory store landed %d pairs, want 1", name, len(landed))
 		}
+		if _, err := app.writeHistoryMem(ctx); err != nil {
+			t.Fatalf("%s: write: %v", name, err)
+		}
 		a, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: region, TypeID: viaSQL})
 		if err != nil {
 			t.Fatalf("%s: read SQL row: %v", name, err)
@@ -153,6 +156,9 @@ func TestHistoryInMemoryWritesOnlyChangedDays(t *testing.T) {
 		if landed, _ := app.storeHistoryReads(ctx, []historyRead{{key: key, rows: answer}}); len(landed) != 1 {
 			t.Fatalf("store landed %d pairs, want 1", len(landed))
 		}
+		if _, err := app.writeHistoryMem(ctx); err != nil {
+			t.Fatalf("write: %v", err)
+		}
 	}
 	before := versions()
 	store([]esi.MarketHistoryDay{
@@ -212,6 +218,9 @@ func TestHistoryKeepsTheDailyStatWindow(t *testing.T) {
 		{Date: day(marketDailyKeepDays + 10), Average: 5, Highest: 6, Lowest: 4, Volume: 100, OrderCount: 3},
 		{Date: day(1), Average: 7, Highest: 8, Lowest: 6, Volume: 90, OrderCount: 2},
 	}}})
+	if _, err := app.writeHistoryMem(ctx); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 	app.pruneMarketHistory(ctx, now)
 	rows, err := q.ListMarketHistory(ctx, db.ListMarketHistoryParams{RegionID: key.RegionID, TypeID: key.TypeID, RowLimit: 10})
 	if err != nil {
@@ -222,5 +231,53 @@ func TestHistoryKeepsTheDailyStatWindow(t *testing.T) {
 	}
 	if mem := app.recentHistoryRows(ctx, key.RegionID, key.TypeID, 10); len(mem) != 1 || mem[0].Date != day(1) {
 		t.Errorf("memory holds %+v, want only %s", mem, day(1))
+	}
+}
+
+// TestHistoryWritesOnlyWhatTheTableLacks pins the in-memory history's
+// writes: a read lands in memory and is not in the table until the
+// writer runs, counting as read meanwhile; the write stores it; and a
+// write with nothing new landed (the check at shutdown) changes no row.
+func TestHistoryWritesOnlyWhatTheTableLacks(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
+	ctx := context.Background()
+	key := marketKey{RegionID: 10000002, TypeID: 34}
+	app.histMem = newHistoryMem()
+	if err := app.loadHistoryMem(ctx); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	day := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	app.storeHistoryReads(ctx, []historyRead{{key: key, rows: []esi.MarketHistoryDay{
+		{Date: day, Average: 7, Highest: 8, Lowest: 6, Volume: 90, OrderCount: 2},
+	}}})
+	if rows, _ := q.ListMarketHistory(ctx, db.ListMarketHistoryParams{RegionID: key.RegionID, TypeID: key.TypeID, RowLimit: 5}); len(rows) != 0 {
+		t.Fatalf("the table has the read before the write: %+v", rows)
+	}
+	if !app.historyUnwritten(key) {
+		t.Fatalf("a landed read that is not in the table yet does not count as read")
+	}
+	if _, err := app.writeHistoryMem(ctx); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if app.historyUnwritten(key) {
+		t.Errorf("still unwritten after the write")
+	}
+	versions := func() string {
+		t.Helper()
+		var h, f string
+		if err := app.db.QueryRowContext(ctx, `SELECT xmin::text FROM market_history WHERE region_id = $1 AND type_id = $2 AND date = $3`, key.RegionID, key.TypeID, day).Scan(&h); err != nil {
+			t.Fatalf("history row: %v", err)
+		}
+		if err := app.db.QueryRowContext(ctx, `SELECT xmin::text FROM market_fetch_state WHERE kind = $1`, marketFetchKind("history", key)).Scan(&f); err != nil {
+			t.Fatalf("fetch state: %v", err)
+		}
+		return h + "/" + f
+	}
+	before := versions()
+	if _, err := app.writeHistoryMem(ctx); err != nil {
+		t.Fatalf("second write: %v", err)
+	}
+	if after := versions(); after != before {
+		t.Errorf("a write with nothing landed changed rows: %s -> %s", before, after)
 	}
 }
