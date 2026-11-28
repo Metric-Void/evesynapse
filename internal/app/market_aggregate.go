@@ -153,7 +153,9 @@ func (app *Application) refreshMarketAggregates(ctx context.Context) {
 			continue
 		}
 		merged := aggregateBook(ag.books, ag.hubOnly)
+		app.aggregateMu.Lock()
 		res, err := app.storeRegionBook(ctx, ag.id, merged, app.heldHubBook(ag.id))
+		app.aggregateMu.Unlock()
 		if err != nil {
 			logging.Errorf("worker: market aggregate %s: %v", app.regionLogLabel(ag.id), err)
 			continue

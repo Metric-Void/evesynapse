@@ -64,6 +64,9 @@ func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 	if done {
 		return
 	}
+	// The made-up regions' first full year builds from the stored
+	// history before the walk, so it never waits hours behind it.
+	app.refreshAggregateHistory(ctx, nil, now)
 	complete, types := app.walkHistoryPairs(ctx, now)
 	app.refreshAggregateHistory(ctx, types, now)
 	if complete {
@@ -217,16 +220,8 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 				return
 			}
 			chunk := types[start:min(start+aggregateHistoryChunk, len(types))]
-			if _, err := app.queries.RefreshAggregateHistory(ctx, db.RefreshAggregateHistoryParams{
-				RegionID: id, MemberIds: m, TypeIds: chunk, Since: since,
-			}); err != nil {
+			if err := app.refreshAggregateHistoryChunk(ctx, id, m, chunk, since); err != nil {
 				logging.Errorf("worker: aggregate history for %s: %v", app.regionLogLabel(id), err)
-				return
-			}
-			if _, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
-				RegionID: id, TypeIds: chunk,
-			}); err != nil {
-				logging.Errorf("worker: aggregate traded figures for %s: %v", app.regionLogLabel(id), err)
 				return
 			}
 		}
@@ -234,4 +229,22 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 	if seeding {
 		app.recordMarketFetch(ctx, aggregateHistorySeedKind, fetchStateOK, "")
 	}
+}
+
+// refreshAggregateHistoryChunk rebuilds one chunk of a made-up
+// region's items: their history from the members' rows, then their
+// traded figures, under aggregateMu so the region's store never
+// rewrites the same rows at once.
+func (app *Application) refreshAggregateHistoryChunk(ctx context.Context, id int64, members, types []int64, since string) error {
+	app.aggregateMu.Lock()
+	defer app.aggregateMu.Unlock()
+	if _, err := app.queries.RefreshAggregateHistory(ctx, db.RefreshAggregateHistoryParams{
+		RegionID: id, MemberIds: members, TypeIds: types, Since: since,
+	}); err != nil {
+		return err
+	}
+	_, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
+		RegionID: id, TypeIds: types,
+	})
+	return err
 }

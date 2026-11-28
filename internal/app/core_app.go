@@ -290,6 +290,10 @@ type Application struct {
 	// aggregateAt is when it last started (unix seconds).
 	aggregateBusy atomic.Bool
 	aggregateAt   atomic.Int64
+	// aggregateMu keeps a made-up region's store and its history
+	// lane refresh apart: both rewrite its stats rows, and two
+	// many-row writes in different orders deadlock.
+	aggregateMu sync.Mutex
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
