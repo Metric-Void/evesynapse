@@ -156,10 +156,12 @@ func TestHistoryCandidatesCoverageTiers(t *testing.T) {
 }
 
 // TestHistoryCandidatesFetchableGate: the queue holds only
-// types ESI market history can know -- a published SDE type,
-// or a type the sweeps have stored stats for. A want naming a
-// type in neither set is never queued, so it never costs the
-// one fetch that could only be answered 404.
+// types ESI market history can answer: published SDE types in a
+// market group that ESI has not refused. An unpublished type (even
+// one on sweep orders), a type off the market, a type ESI refused
+// and an unknown type are never queued, so none costs a fetch that
+// can only be refused. A refused type whose SDE entry has changed
+// since (an import moved it to another market group) is asked again.
 func TestHistoryCandidatesFetchableGate(t *testing.T) {
 	transport := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, transport)
@@ -171,6 +173,11 @@ func TestHistoryCandidatesFetchableGate(t *testing.T) {
 		`INSERT INTO sde_categories (category_id, name) VALUES (900, 'Fixture')`,
 		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (910, 'Fixture Goods', 900)`,
 		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES (1008, 'Fixture Published', 910, 2, 1)`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES (1010, 'Fixture Off Market', 910, 0, 1)`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES (1011, 'Fixture Refused', 910, 2, 1)`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES (1012, 'Fixture Moved', 910, 5, 1)`,
+		`INSERT INTO market_history_untradable (type_id, published, market_group_id, detail) VALUES
+		 (1011, 1, 2, 'status 400: Type not tradable on market!'), (1012, 1, 2, 'status 400: Type not tradable on market!')`,
 	} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("seed sde: %v", err)
@@ -182,7 +189,7 @@ func TestHistoryCandidatesFetchableGate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
-	for _, typeID := range []int64{1008, 1009, 999999} {
+	for _, typeID := range []int64{1008, 1009, 1010, 1011, 1012, 999999} {
 		if err := q.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 			RegionID: forge, TypeID: typeID, LastRequestedAt: time.Now().UTC(), Priority: wantViewed,
 		}); err != nil {
@@ -197,11 +204,13 @@ func TestHistoryCandidatesFetchableGate(t *testing.T) {
 	if keyIndex(keys, forge, 1008) < 0 {
 		t.Fatalf("published type 1008 missing from candidates: %v", keys)
 	}
-	if keyIndex(keys, forge, 1009) < 0 {
-		t.Fatalf("stats-backed type 1009 missing from candidates: %v", keys)
+	if keyIndex(keys, forge, 1012) < 0 {
+		t.Fatalf("refused type 1012, moved to another market group since, missing from candidates: %v", keys)
 	}
-	if keyIndex(keys, forge, 999999) >= 0 {
-		t.Fatalf("unknown type 999999 queued for a history fetch: %v", keys)
+	for _, typeID := range []int64{1009, 1010, 1011, 999999} {
+		if keyIndex(keys, forge, typeID) >= 0 {
+			t.Fatalf("type %d queued for a history fetch ESI can only refuse: %v", typeID, keys)
+		}
 	}
 }
 

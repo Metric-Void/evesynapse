@@ -16,8 +16,9 @@ import (
 // historyCountTransport answers every history request with one day
 // and counts the requests per (region, item).
 type historyCountTransport struct {
-	mu    sync.Mutex
-	calls map[[2]int64]int
+	mu     sync.Mutex
+	calls  map[[2]int64]int
+	refuse map[int64]bool // types answered 400 "Type not tradable"
 }
 
 func (h *historyCountTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -26,7 +27,11 @@ func (h *historyCountTransport) RoundTrip(req *http.Request) (*http.Response, er
 		fmt.Sscanf(req.URL.Query().Get("type_id"), "%d", &typeID)
 		h.mu.Lock()
 		h.calls[[2]int64{regionID, typeID}]++
+		refused := h.refuse[typeID]
 		h.mu.Unlock()
+		if refused {
+			return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":"Type not tradable"}`))}, nil
+		}
 		day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 		body := `[{"date":"` + day + `","average":5,"highest":6,"lowest":4,"volume":100,"order_count":3}]`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -69,6 +74,66 @@ func TestHistoryLaneFetchesEachPairOncePerDay(t *testing.T) {
 	for k, v := range transport.calls {
 		if v != first[k] {
 			t.Errorf("second walk read %v again (%d reads)", k, v)
+		}
+	}
+}
+
+// TestHistoryLaneAsksARefusedTypeOnce pins that ESI's refusal of a
+// type is kept for every region: the lane asks about it once, marks
+// it, and reads no other region's pair of it, while a tradable type
+// is still read in each region.
+func TestHistoryLaneAsksARefusedTypeOnce(t *testing.T) {
+	const tradable, refused int64 = 34, 98521
+	transport := &historyCountTransport{calls: map[[2]int64]int{}, refuse: map[int64]bool{refused: true}}
+	app, conn, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	for _, stmt := range []string{
+		`INSERT INTO sde_categories (category_id, name) VALUES (900, 'Fixture') ON CONFLICT DO NOTHING`,
+		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (910, 'Fixture Goods', 900) ON CONFLICT DO NOTHING`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published)
+		 SELECT g, 'Fixture ' || g, 910, 2, 1 FROM generate_series(34, 42) g
+		 UNION ALL SELECT 98521, 'Fixture Background', 910, 3846, 1
+		 ON CONFLICT (type_id) DO UPDATE SET market_group_id = excluded.market_group_id, published = 1`,
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed sde: %v", err)
+		}
+	}
+	now := time.Now().UTC()
+	regions := []int64{10000002, 10000043, 10000060}
+	// Ten pairs per region: with the walk's windows of eight, each
+	// region's refused pair (the highest id) lands in its own window.
+	types := []int64{refused}
+	for id := tradable; id <= 42; id++ {
+		types = append(types, id)
+	}
+	for _, region := range regions {
+		for _, typeID := range types {
+			seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
+				RegionID: region, TypeID: typeID, BestSell: 5, TypicalSell: 5, SellBand: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+			})
+		}
+	}
+	app.walkHistoryPairs(ctx, now)
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	asked := 0
+	for _, region := range regions {
+		asked += transport.calls[[2]int64{region, refused}]
+		if transport.calls[[2]int64{region, tradable}] != 1 {
+			t.Errorf("tradable type in region %d read %d times, want 1", region, transport.calls[[2]int64{region, tradable}])
+		}
+	}
+	if asked != 1 {
+		t.Errorf("refused type asked %d times across %d regions, want 1", asked, len(regions))
+	}
+	ids, err := q.ListHistoryFetchableTypeIDs(ctx)
+	if err != nil {
+		t.Fatalf("fetchable: %v", err)
+	}
+	for _, id := range ids {
+		if id == refused {
+			t.Errorf("refused type %d still listed as fetchable", refused)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -270,6 +271,9 @@ func (app *Application) fetchAndStoreHistory(ctx context.Context, key marketKey)
 		}
 		logging.Errorf("worker: market history: fetch %s: %v", kind, err)
 		app.recordMarketFetch(ctx, kind, marketFetchFailureState(err), err.Error())
+		if historyTypeRefused(err) {
+			app.markHistoryUntradable(ctx, key.TypeID, err.Error())
+		}
 		return false, false
 	}
 	if len(rows) > 0 {
@@ -349,6 +353,50 @@ func (app *Application) historyFetchableTypes(ctx context.Context) map[int64]boo
 	app.historyTypes, app.historyTypesAt = set, time.Now()
 	app.historyTypesMu.Unlock()
 	return set
+}
+
+// historyTypeRefused reports whether ESI refused a history read for
+// the type itself ("Type not tradable", "Type not found"): an answer
+// that is the same in every region until the game changes the type.
+func historyTypeRefused(err error) bool {
+	code, ok := esi.StatusCode(err)
+	if !ok || (code != http.StatusBadRequest && code != http.StatusNotFound) {
+		return false
+	}
+	return strings.Contains(err.Error(), "Type not ")
+}
+
+// markHistoryUntradable stores a type ESI refused history for, with
+// its SDE fields, so no region asks about it again until an SDE import
+// changes that type, and drops it from the cached fetchable set at
+// once.
+func (app *Application) markHistoryUntradable(ctx context.Context, typeID int64, detail string) {
+	if err := app.queries.MarkMarketHistoryUntradable(ctx, db.MarkMarketHistoryUntradableParams{TypeID: typeID, Detail: detail}); err != nil {
+		logging.Errorf("worker: market history: mark type %d untradable: %v", typeID, err)
+		return
+	}
+	// Copy on write: a pass may be ranging over the current set.
+	app.historyTypesMu.Lock()
+	if app.historyTypes[typeID] {
+		next := make(map[int64]bool, len(app.historyTypes))
+		for id := range app.historyTypes {
+			if id != typeID {
+				next[id] = true
+			}
+		}
+		app.historyTypes = next
+	}
+	app.historyTypesMu.Unlock()
+}
+
+// invalidateHistoryFetchable drops the cached fetchable set after an
+// SDE import, so the next pass reads the new SDE: a type published or
+// put on the market joins, and a refused type whose SDE entry changed
+// is asked again.
+func (app *Application) invalidateHistoryFetchable() {
+	app.historyTypesMu.Lock()
+	app.historyTypes = nil
+	app.historyTypesMu.Unlock()
 }
 
 // historyCandidates builds the prioritized fetch queue: viewed-item

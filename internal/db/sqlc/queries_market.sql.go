@@ -1617,16 +1617,18 @@ func (q *Queries) ListGuidePrices(ctx context.Context) ([]GuidePrice, error) {
 }
 
 const listHistoryFetchableTypeIDs = `-- name: ListHistoryFetchableTypeIDs :many
-SELECT type_id FROM sde_types WHERE published = 1
-UNION
-SELECT type_id FROM market_region_stats
+SELECT t.type_id FROM sde_types t
+WHERE t.published = 1 AND t.market_group_id > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM market_history_untradable u
+    WHERE u.type_id = t.type_id AND u.published = t.published AND u.market_group_id = t.market_group_id
+  )
 `
 
-// The types ESI market history can know: every published SDE
-// type, plus every type the region sweeps have stored stats
-// for (a type ESI served orders for has history to ask for,
-// published or not). A candidate outside this set can only
-// be answered 404.
+// The types ESI market history can answer: published SDE types in a
+// market group, less those ESI refused while the SDE said what it says
+// now (schema 195). Anything else, such as an unpublished blueprint on
+// NPC seed orders, can only be refused, in every region.
 func (q *Queries) ListHistoryFetchableTypeIDs(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listHistoryFetchableTypeIDs)
 	if err != nil {
@@ -4268,6 +4270,27 @@ func (q *Queries) ListWatchlistByUser(ctx context.Context, userID int64) ([]Mark
 		return nil, err
 	}
 	return items, nil
+}
+
+const markMarketHistoryUntradable = `-- name: MarkMarketHistoryUntradable :exec
+INSERT INTO market_history_untradable (type_id, published, market_group_id, detail, marked_at)
+SELECT t.type_id, t.published, t.market_group_id, $1, now()
+FROM sde_types t WHERE t.type_id = $2
+ON CONFLICT (type_id) DO UPDATE SET
+    published = excluded.published, market_group_id = excluded.market_group_id,
+    detail = excluded.detail, marked_at = excluded.marked_at
+`
+
+type MarkMarketHistoryUntradableParams struct {
+	Detail string `json:"detail"`
+	TypeID int64  `json:"type_id"`
+}
+
+// A type ESI refused a history read for, in any region, with its SDE
+// fields at this moment: an SDE import that changes them lifts it.
+func (q *Queries) MarkMarketHistoryUntradable(ctx context.Context, arg MarkMarketHistoryUntradableParams) error {
+	_, err := q.db.Exec(ctx, markMarketHistoryUntradable, arg.Detail, arg.TypeID)
+	return err
 }
 
 const noteGuidePriceWant = `-- name: NoteGuidePriceWant :exec

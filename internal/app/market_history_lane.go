@@ -28,9 +28,10 @@ const (
 	// historyLaneStateChunk is how many fetch states one read asks for.
 	historyLaneStateChunk = 5000
 	// historyDeadRetry is how long the walk leaves a pair ESI refused
-	// (an item with orders but no history, such as an unpublished
-	// blueprint) before asking again: each refusal spends ESI's
-	// error limit.
+	// for a reason other than the type itself before asking again:
+	// each refusal spends ESI's error limit. A refused type is marked
+	// for every region instead (markHistoryUntradable), and types
+	// that are unpublished or off the market are never asked.
 	historyDeadRetry = 7 * 24 * time.Hour
 )
 
@@ -130,7 +131,10 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			if ctx.Err() != nil || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
 				return false, nil
 			}
-			window := due[w:min(w+historyLaneWindow, len(due))]
+			window := app.stillFetchable(ctx, due[w:min(w+historyLaneWindow, len(due))])
+			if len(window) == 0 {
+				continue
+			}
 			app.histFetchMu.Lock()
 			landed, limited := app.fetchHistoryWindow(ctx, window)
 			app.histFetchMu.Unlock()
@@ -147,6 +151,23 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		}
 	}
 	return !missed, nil
+}
+
+// stillFetchable drops the pairs whose type ESI refused since the walk
+// began (markHistoryUntradable takes it out of the cached set), so a
+// refused type is not asked about again in the next region.
+func (app *Application) stillFetchable(ctx context.Context, keys []marketKey) []marketKey {
+	set := app.historyFetchableTypes(ctx)
+	if set == nil {
+		return keys
+	}
+	out := keys[:0:0]
+	for _, k := range keys {
+		if set[k.TypeID] {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // refreshHistoryRegions runs the per-region refreshes history ingest

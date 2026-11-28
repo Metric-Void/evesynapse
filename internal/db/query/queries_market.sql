@@ -158,14 +158,25 @@ ORDER BY priority DESC,
     CASE WHEN priority = sqlc.arg(typing_priority)::bigint THEN typing_n END ASC NULLS LAST,
     last_requested_at DESC;
 -- name: ListHistoryFetchableTypeIDs :many
--- The types ESI market history can know: every published SDE
--- type, plus every type the region sweeps have stored stats
--- for (a type ESI served orders for has history to ask for,
--- published or not). A candidate outside this set can only
--- be answered 404.
-SELECT type_id FROM sde_types WHERE published = 1
-UNION
-SELECT type_id FROM market_region_stats;
+-- The types ESI market history can answer: published SDE types in a
+-- market group, less those ESI refused while the SDE said what it says
+-- now (schema 195). Anything else, such as an unpublished blueprint on
+-- NPC seed orders, can only be refused, in every region.
+SELECT t.type_id FROM sde_types t
+WHERE t.published = 1 AND t.market_group_id > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM market_history_untradable u
+    WHERE u.type_id = t.type_id AND u.published = t.published AND u.market_group_id = t.market_group_id
+  );
+-- name: MarkMarketHistoryUntradable :exec
+-- A type ESI refused a history read for, in any region, with its SDE
+-- fields at this moment: an SDE import that changes them lifts it.
+INSERT INTO market_history_untradable (type_id, published, market_group_id, detail, marked_at)
+SELECT t.type_id, t.published, t.market_group_id, sqlc.arg(detail), now()
+FROM sde_types t WHERE t.type_id = sqlc.arg(type_id)
+ON CONFLICT (type_id) DO UPDATE SET
+    published = excluded.published, market_group_id = excluded.market_group_id,
+    detail = excluded.detail, marked_at = excluded.marked_at;
 -- name: GetMarketFetchState :one
 SELECT kind, state, detail, attempted_at
 FROM market_fetch_state
