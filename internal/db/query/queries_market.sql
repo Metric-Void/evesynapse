@@ -77,6 +77,15 @@ FROM market_history
 WHERE region_id = $1 AND type_id = $2
 ORDER BY date DESC
 LIMIT sqlc.arg(row_limit)::bigint;
+-- name: InsertMarketHistoryBackfill :execrows
+-- Daily history rows from the one-time archive backfill, a batch per
+-- statement. A row already stored (one fetched from ESI, or an earlier
+-- backfill) is kept as it is.
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT unnest(sqlc.arg(region_ids)::bigint[]), unnest(sqlc.arg(type_ids)::bigint[]), unnest(sqlc.arg(dates)::text[]),
+       unnest(sqlc.arg(averages)::float8[]), unnest(sqlc.arg(highests)::float8[]), unnest(sqlc.arg(lowests)::float8[]),
+       unnest(sqlc.arg(volumes)::bigint[]), unnest(sqlc.arg(order_counts)::bigint[])
+ON CONFLICT (region_id, type_id, date) DO NOTHING;
 -- name: UpsertMarketHistoryWant :exec
 INSERT INTO market_history_wants (region_id, type_id, last_requested_at, priority)
 VALUES ($1, $2, $3, sqlc.arg(priority))

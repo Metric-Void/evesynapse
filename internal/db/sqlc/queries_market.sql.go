@@ -1029,6 +1029,45 @@ func (q *Queries) GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryPa
 	return i, err
 }
 
+const insertMarketHistoryBackfill = `-- name: InsertMarketHistoryBackfill :execrows
+INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
+SELECT unnest($1::bigint[]), unnest($2::bigint[]), unnest($3::text[]),
+       unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]),
+       unnest($7::bigint[]), unnest($8::bigint[])
+ON CONFLICT (region_id, type_id, date) DO NOTHING
+`
+
+type InsertMarketHistoryBackfillParams struct {
+	RegionIds   []int64   `json:"region_ids"`
+	TypeIds     []int64   `json:"type_ids"`
+	Dates       []string  `json:"dates"`
+	Averages    []float64 `json:"averages"`
+	Highests    []float64 `json:"highests"`
+	Lowests     []float64 `json:"lowests"`
+	Volumes     []int64   `json:"volumes"`
+	OrderCounts []int64   `json:"order_counts"`
+}
+
+// Daily history rows from the one-time archive backfill, a batch per
+// statement. A row already stored (one fetched from ESI, or an earlier
+// backfill) is kept as it is.
+func (q *Queries) InsertMarketHistoryBackfill(ctx context.Context, arg InsertMarketHistoryBackfillParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertMarketHistoryBackfill,
+		arg.RegionIds,
+		arg.TypeIds,
+		arg.Dates,
+		arg.Averages,
+		arg.Highests,
+		arg.Lowests,
+		arg.Volumes,
+		arg.OrderCounts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertMarketMoversRankedForRegion = `-- name: InsertMarketMoversRankedForRegion :execrows
 WITH candidates AS (
     SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d,
