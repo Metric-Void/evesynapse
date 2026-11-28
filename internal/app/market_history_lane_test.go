@@ -72,3 +72,50 @@ func TestHistoryLaneFetchesEachPairOncePerDay(t *testing.T) {
 		}
 	}
 }
+
+// TestHistoryDaysWriteOnlyNewAndChangedDays pins the history store:
+// a day already stored as ESI sends it is not rewritten, a day whose
+// figures changed is updated, and a new day is added.
+func TestHistoryDaysWriteOnlyNewAndChangedDays(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
+	ctx := context.Background()
+	const region, item int64 = 10000002, 34
+	days := func(dates []string, averages []float64) db.UpsertMarketHistoryDaysParams {
+		p := db.UpsertMarketHistoryDaysParams{RegionID: region, TypeID: item}
+		for i, d := range dates {
+			p.Dates = append(p.Dates, d)
+			p.Averages = append(p.Averages, averages[i])
+			p.Highests = append(p.Highests, averages[i]+1)
+			p.Lowests = append(p.Lowests, averages[i]-1)
+			p.Volumes = append(p.Volumes, 100)
+			p.OrderCounts = append(p.OrderCounts, 3)
+		}
+		return p
+	}
+	if err := q.UpsertMarketHistoryDays(ctx, days([]string{"2026-11-01", "2026-11-02"}, []float64{5, 6})); err != nil {
+		t.Fatalf("first store: %v", err)
+	}
+	version := func(date string) (xmin string, average float64) {
+		t.Helper()
+		if err := app.db.QueryRowContext(ctx,
+			`SELECT xmin::text, average FROM market_history WHERE region_id = $1 AND type_id = $2 AND date = $3`,
+			region, item, date).Scan(&xmin, &average); err != nil {
+			t.Fatalf("read %s: %v", date, err)
+		}
+		return xmin, average
+	}
+	same0, _ := version("2026-11-01")
+	changed0, _ := version("2026-11-02")
+	if err := q.UpsertMarketHistoryDays(ctx, days([]string{"2026-11-01", "2026-11-02", "2026-11-03"}, []float64{5, 7, 8})); err != nil {
+		t.Fatalf("second store: %v", err)
+	}
+	if same1, _ := version("2026-11-01"); same1 != same0 {
+		t.Errorf("unchanged day rewritten: xmin %s -> %s", same0, same1)
+	}
+	if changed1, avg := version("2026-11-02"); changed1 == changed0 || avg != 7 {
+		t.Errorf("changed day: xmin %s -> %s, average %v, want a new row version with average 7", changed0, changed1, avg)
+	}
+	if _, avg := version("2026-11-03"); avg != 8 {
+		t.Errorf("new day average = %v, want 8", avg)
+	}
+}

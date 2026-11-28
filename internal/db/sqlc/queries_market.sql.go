@@ -4383,6 +4383,8 @@ ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     lowest      = excluded.lowest,
     volume      = excluded.volume,
     order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count)
 `
 
 type RefreshAggregateHistoryParams struct {
@@ -5402,6 +5404,8 @@ ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     lowest      = excluded.lowest,
     volume      = excluded.volume,
     order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count)
 `
 
 type UpsertMarketHistoryParams struct {
@@ -5436,16 +5440,27 @@ func (q *Queries) UpsertMarketHistory(ctx context.Context, arg UpsertMarketHisto
 
 const upsertMarketHistoryDays = `-- name: UpsertMarketHistoryDays :exec
 INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
-SELECT $1::bigint, $2::bigint,
-    unnest($3::text[]), unnest($4::float8[]),
-    unnest($5::float8[]), unnest($6::float8[]),
-    unnest($7::bigint[]), unnest($8::bigint[])
+SELECT n.region_id, n.type_id, n.date, n.average, n.highest, n.lowest, n.volume, n.order_count
+FROM (
+    SELECT $1::bigint AS region_id, $2::bigint AS type_id,
+        unnest($3::text[]) AS date, unnest($4::float8[]) AS average,
+        unnest($5::float8[]) AS highest, unnest($6::float8[]) AS lowest,
+        unnest($7::bigint[]) AS volume, unnest($8::bigint[]) AS order_count
+) n
+WHERE NOT EXISTS (
+    SELECT 1 FROM market_history m
+    WHERE m.region_id = n.region_id AND m.type_id = n.type_id AND m.date = n.date
+      AND (m.average, m.highest, m.lowest, m.volume, m.order_count)
+          IS NOT DISTINCT FROM (n.average, n.highest, n.lowest, n.volume, n.order_count)
+)
 ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     average     = excluded.average,
     highest     = excluded.highest,
     lowest      = excluded.lowest,
     volume      = excluded.volume,
     order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count)
 `
 
 type UpsertMarketHistoryDaysParams struct {
@@ -5461,7 +5476,9 @@ type UpsertMarketHistoryDaysParams struct {
 
 // One pair's whole history payload in one statement: ESI answers
 // about a year of days per pair, and a statement per day was most
-// of the market pass's time. The days must be distinct.
+// of the market pass's time. The days must be distinct. Only new
+// days and days whose figures changed are written; a day already
+// stored as ESI sends it is left alone.
 func (q *Queries) UpsertMarketHistoryDays(ctx context.Context, arg UpsertMarketHistoryDaysParams) error {
 	_, err := q.db.Exec(ctx, upsertMarketHistoryDays,
 		arg.RegionID,

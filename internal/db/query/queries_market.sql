@@ -51,22 +51,37 @@ ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     highest     = excluded.highest,
     lowest      = excluded.lowest,
     volume      = excluded.volume,
-    order_count = excluded.order_count;
+    order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count);
 -- name: UpsertMarketHistoryDays :exec
 -- One pair's whole history payload in one statement: ESI answers
 -- about a year of days per pair, and a statement per day was most
--- of the market pass's time. The days must be distinct.
+-- of the market pass's time. The days must be distinct. Only new
+-- days and days whose figures changed are written; a day already
+-- stored as ESI sends it is left alone.
 INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count)
-SELECT sqlc.arg(region_id)::bigint, sqlc.arg(type_id)::bigint,
-    unnest(sqlc.arg(dates)::text[]), unnest(sqlc.arg(averages)::float8[]),
-    unnest(sqlc.arg(highests)::float8[]), unnest(sqlc.arg(lowests)::float8[]),
-    unnest(sqlc.arg(volumes)::bigint[]), unnest(sqlc.arg(order_counts)::bigint[])
+SELECT n.region_id, n.type_id, n.date, n.average, n.highest, n.lowest, n.volume, n.order_count
+FROM (
+    SELECT sqlc.arg(region_id)::bigint AS region_id, sqlc.arg(type_id)::bigint AS type_id,
+        unnest(sqlc.arg(dates)::text[]) AS date, unnest(sqlc.arg(averages)::float8[]) AS average,
+        unnest(sqlc.arg(highests)::float8[]) AS highest, unnest(sqlc.arg(lowests)::float8[]) AS lowest,
+        unnest(sqlc.arg(volumes)::bigint[]) AS volume, unnest(sqlc.arg(order_counts)::bigint[]) AS order_count
+) n
+WHERE NOT EXISTS (
+    SELECT 1 FROM market_history m
+    WHERE m.region_id = n.region_id AND m.type_id = n.type_id AND m.date = n.date
+      AND (m.average, m.highest, m.lowest, m.volume, m.order_count)
+          IS NOT DISTINCT FROM (n.average, n.highest, n.lowest, n.volume, n.order_count)
+)
 ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     average     = excluded.average,
     highest     = excluded.highest,
     lowest      = excluded.lowest,
     volume      = excluded.volume,
-    order_count = excluded.order_count;
+    order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count);
 -- name: ListMarketHistory :many
 -- The history window is a row count, not a calendar span: the
 -- chart and change math read the newest N rows of recorded
@@ -102,7 +117,9 @@ ON CONFLICT (region_id, type_id, date) DO UPDATE SET
     highest     = excluded.highest,
     lowest      = excluded.lowest,
     volume      = excluded.volume,
-    order_count = excluded.order_count;
+    order_count = excluded.order_count
+WHERE (market_history.average, market_history.highest, market_history.lowest, market_history.volume, market_history.order_count)
+    IS DISTINCT FROM (excluded.average, excluded.highest, excluded.lowest, excluded.volume, excluded.order_count);
 -- name: ListMarketStatTypeIDs :many
 -- Every item a real region holds a stats row for, once.
 SELECT DISTINCT type_id FROM market_region_stats
