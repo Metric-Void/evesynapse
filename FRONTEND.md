@@ -744,6 +744,12 @@ Two modes on the selector's markup:
 <div class="l-head-pick">{{template "regionselector" .RegionPicker}}</div>
 ```
 
+A picker that needs a visible caption, or two pickers that belong
+together (a route's two ends), sit in `.region-pick` wrappers with a
+`.field-label` caption; `.region-picks` sets a pair side by side,
+each wrapping under the other when narrow. Give each its own
+`Label` so screen readers can tell them apart.
+
 ### Auto-refresh pages
 
 A page that refreshes itself sets `data-autorefresh` on the
