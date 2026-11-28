@@ -94,23 +94,35 @@ func (app *Application) runMarketLaneStep(ctx context.Context) {
 	app.sweepRegionStats(ctx, &fetchBudget{left: marketLanePagesPerPass})
 }
 
-// sweepOuterRegion reads the stalest outer region that is due, if
-// any, with its own page allowance and error-limit flag, claiming
-// rate tokens only past the hub reserve.
+// sweepOuterRegion reads the due outer regions one after another,
+// stalest first, each at most once per call, with its own page
+// allowance and error-limit flag, claiming rate tokens only past the
+// hub reserve. It stops when none is due, when a read is held back by
+// the rate budget or the error limit, or when ctx ends.
 func (app *Application) sweepOuterRegion(ctx context.Context) {
-	regionID := app.nextOuterRegion(ctx, time.Now())
-	if regionID == 0 {
-		return
+	tried := make(map[int64]bool)
+	for ctx.Err() == nil {
+		if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
+			return
+		}
+		regionID := app.nextOuterRegion(ctx, time.Now(), tried)
+		if regionID == 0 {
+			return
+		}
+		tried[regionID] = true
+		var limitHit atomic.Bool
+		claims := &sweepTokenClaims{claimed: outerSweepHubReserve}
+		if out := app.sweepRegion(ctx, regionID, &fetchBudget{left: outerSweepPages}, &limitHit, claims); out.limited {
+			return
+		}
 	}
-	var limitHit atomic.Bool
-	claims := &sweepTokenClaims{claimed: outerSweepHubReserve}
-	app.sweepRegion(ctx, regionID, &fetchBudget{left: outerSweepPages}, &limitHit, claims)
 }
 
 // nextOuterRegion picks the outer region to read now: one never swept
 // first, then the one whose last attempt is oldest, among those whose
-// gate and window allow a start. It returns 0 when none is due.
-func (app *Application) nextOuterRegion(ctx context.Context, now time.Time) int64 {
+// gate and window allow a start and that skip does not name. It
+// returns 0 when none is due.
+func (app *Application) nextOuterRegion(ctx context.Context, now time.Time, skip map[int64]bool) int64 {
 	regions := app.marketOuterRegions(ctx)
 	if len(regions) == 0 {
 		return 0
@@ -131,7 +143,7 @@ func (app *Application) nextOuterRegion(ctx context.Context, now time.Time) int6
 	var pick int64
 	var pickAt time.Time
 	for _, id := range regions {
-		if app.sweepBackedOff(id, now) {
+		if skip[id] || app.sweepBackedOff(id, now) {
 			continue
 		}
 		st := states[regionSweepKind(id)]
