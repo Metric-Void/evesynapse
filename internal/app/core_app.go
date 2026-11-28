@@ -283,6 +283,13 @@ type Application struct {
 	// found orders for (noteRegionTypeCount). Guarded by
 	// outerRegionsMu.
 	regionTypeCounts map[int64]int
+	// aggregateCoverage is each made-up region's last build
+	// (market_aggregate.go). Guarded by outerRegionsMu.
+	aggregateCoverage map[int64]aggregateCoverage
+	// aggregateBusy is set while the aggregate pass runs;
+	// aggregateAt is when it last started (unix seconds).
+	aggregateBusy atomic.Bool
+	aggregateAt   atomic.Int64
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see

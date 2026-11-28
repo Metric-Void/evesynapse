@@ -108,12 +108,16 @@ func marketStaticRegionName(id int64) (string, bool) {
 }
 
 // marketRegionName names a region the market may show: the five trade
-// hubs by their short names, the global PLEX market, and every other
-// K-space region (marketOuterRegions) by its SDE name. The bool is
-// false for any other region.
+// hubs by their short names, the global PLEX market, every other
+// K-space region (marketOuterRegions) by its SDE name, and the two
+// made-up regions, Universe and Trade hubs, outside low-RAM mode. The
+// bool is false for any other region.
 func (app *Application) marketRegionName(ctx context.Context, id int64) (string, bool) {
 	if name, ok := marketStaticRegionName(id); ok {
 		return name, true
+	}
+	if name, ok := aggregateName(id); ok {
+		return name, !app.cfg.lowRAMMode
 	}
 	if !app.marketOuterRegion(ctx, id) {
 		return "", false
