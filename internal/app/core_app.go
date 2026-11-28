@@ -270,6 +270,14 @@ type Application struct {
 	outerRegions   []int64
 	outerRegionsAt time.Time
 	outerSweepBusy atomic.Bool
+	// viewedRegions is when a signed-in reader last viewed each
+	// outer region's market (noteMarketRegionView). Guarded by
+	// outerRegionsMu.
+	viewedRegions map[int64]time.Time
+	// regionTypeCounts is how many items each region's last sweep
+	// found orders for (noteRegionTypeCount). Guarded by
+	// outerRegionsMu.
+	regionTypeCounts map[int64]int
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
@@ -1768,6 +1776,14 @@ func (app *Application) MarketRegionName(ctx context.Context, id int64) (string,
 func (app *Application) MarketHubName(id int64) (string, bool) { return marketStaticRegionName(id) }
 
 func (app *Application) MarketHubRegion(id int64) bool { return marketHubRegion(id) }
+
+func (app *Application) MarketAllRegions(ctx context.Context) []int64 {
+	return app.marketAllRegions(ctx)
+}
+
+func (app *Application) RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
+	return app.regionPicks(ctx, ids, current, href)
+}
 
 func (app *Application) QueueHistoryWant(ctx context.Context, regionID, typeID int64) error {
 	return app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{

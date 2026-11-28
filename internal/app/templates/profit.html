@@ -28,7 +28,7 @@
     <form method="post" action="/profit/prefs" class="pf-prefs-form">
       <label><input type="checkbox" name="pooled" value="1"{{if .Pooled}} checked{{end}}> Match sales against stock across all my characters (off: each character's own stock)</label>
       <label><input type="checkbox" name="broker_in_margin" value="1"{{if .BrokerInMargin}} checked{{end}}> Count broker fees in each item's margin</label>
-      <label>Price industry at today's prices in <select name="industry_region">{{range .Regions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <div class="region-pick"><span class="field-label">Price industry at today's prices in</span>{{template "regionselector" .IndustryPicker}}</div>
       <label><input type="radio" name="industry_side" value="sell"{{if not .IndustrySideBuy}} checked{{end}}> at sell typicals (buy inputs from sell orders, list output as sell orders)</label>
       <label><input type="radio" name="industry_side" value="buy"{{if .IndustrySideBuy}} checked{{end}}> at buy typicals (inputs through buy orders, output sold to buy orders)</label>
       <button class="btn" type="submit">Save</button>

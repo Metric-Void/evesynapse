@@ -133,13 +133,6 @@ type marketMatch struct {
 	Name string
 }
 
-// marketRegion is one entry of the region switcher on the item view.
-type marketRegion struct {
-	ID     int64
-	Name   string
-	Active bool
-}
-
 // marketOrderRow is one displayed order: display-ready strings.
 type marketOrderRow struct {
 	Price   string // esi.FormatISK
@@ -183,7 +176,6 @@ type marketItem struct {
 	EstimatedSellNote string
 	RegionID          int64
 	RegionName        string
-	Regions           []marketRegion
 	BestSell          string // esi.FormatISK, "" when no sell orders
 	BestBuy           string // esi.FormatISK, "" when no buy orders
 	BestSellVol       string // volume remaining at best sell
@@ -405,12 +397,15 @@ type yourOrderRow struct {
 
 // marketView is the Market page body.
 type marketView struct {
-	Query      string
-	Region     int64 // active region (search results link into it)
-	Item       *marketItem
-	Watchlist  *watchlistView
-	YourOrders []yourOrderRow
-	Browse     *marketBrowseView
+	Query  string
+	Region int64 // active region (search results link into it)
+	// RegionPicker switches the page between every swept region; nil
+	// on a global-market item (PLEX), whose one market is not a place.
+	RegionPicker *module.RegionPicker
+	Item         *marketItem
+	Watchlist    *watchlistView
+	YourOrders   []yourOrderRow
+	Browse       *marketBrowseView
 	// Selector is the character scope control for the item
 	// view's spread and margin figures; nil when anonymous.
 	Selector *assetScopeSelector
@@ -454,7 +449,14 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 	// that a signed-in visit warms what an anonymous one then reads.
 	anon := userID == 0
 	anonMarket := anon && !app.anonMarketBlocked()
+	if !anon {
+		app.noteMarketRegionView(view.Region, time.Now())
+	}
 
+	typeParam, _ := strconv.ParseInt(q.Get("type"), 10, 64)
+	if !globalMarketTypes[typeParam] {
+		view.RegionPicker = &module.RegionPicker{Picks: app.regionPicks(ctx, app.marketAllRegions(ctx), view.Region, module.RegionHref(r, "region"))}
+	}
 	if typeID, err := strconv.ParseInt(q.Get("type"), 10, 64); err == nil && typeID > 0 {
 		view.Region = marketRegionForType(typeID, view.Region)
 		if !anon {
@@ -1055,17 +1057,6 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 	}
 	item.RegionName, _ = app.marketRegionName(ctx, regionID)
-	// A global-market type (PLEX) has one market; no regions to switch.
-	for _, reg := range marketRegions {
-		if globalMarketTypes[typeID] {
-			break
-		}
-		item.Regions = append(item.Regions, marketRegion{
-			ID:     reg.ID,
-			Name:   reg.Name,
-			Active: reg.ID == regionID,
-		})
-	}
 
 	var sells, buys []esi.MarketOrder
 	var truncated bool

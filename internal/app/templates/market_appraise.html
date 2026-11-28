@@ -75,8 +75,8 @@ Pyerite 250000</pre>
     <div class="ap-params">
       <div class="ap-pgrid">
         <div class="ap-pfield">
-          <label class="ap-label" for="ap-hub">Valuation hub</label>
-          <select id="ap-hub" name="hub">{{range .Hubs}}<option value="{{.RegionID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+          <span class="ap-label">Valuation hub</span>
+          {{template "regionselector" .Hubs}}
         </div>
         <div class="ap-pfield">
           <label class="ap-label" for="ap-mode">Pricing basis</label>

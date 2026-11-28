@@ -66,22 +66,15 @@ func (s snapshotBasis) basis() pricingBasis {
 	return b
 }
 
-// hubOption is one selectable hub in the form.
-type hubOption struct {
-	RegionID int64
-	Name     string
-	Selected bool
-}
-
-// hubOptions lists the hub regions the market pages use, in
-// their order, with the basis's hub selected.
-func (app *page) hubOptions(sel int64) []hubOption {
+// hubOptions is the form's hub picker (field mode, field "hub"): the
+// hub regions the market pages use, with the basis's hub selected.
+func (app *page) hubOptions(ctx context.Context, sel int64) module.RegionPicker {
 	regions := app.deps.MarketRegions()
-	out := make([]hubOption, 0, len(regions))
+	ids := make([]int64, 0, len(regions))
 	for _, r := range regions {
-		out = append(out, hubOption{RegionID: r.ID, Name: r.Name, Selected: r.ID == sel})
+		ids = append(ids, r.ID)
 	}
-	return out
+	return module.RegionPicker{Field: "hub", Value: sel, Label: "Valuation hub", Picks: app.deps.RegionPicks(ctx, ids, sel, nil)}
 }
 
 // hubName names a hub region for labels: "The Forge" reads as

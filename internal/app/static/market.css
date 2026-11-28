@@ -131,17 +131,15 @@
   line-height: 1.15;
   color: var(--text-bright);
 }
-.mkt-hero-head > .region-pills {
+/* The region picker: beside the item's name in the header, on its own
+   row above the search filters on the browse and search views. */
+.mkt-region-pick {
+  flex: 0 1 18rem;
+  min-width: 12rem;
+}
+.mkt-region-pick .charselector {
   margin: 0;
-}
-.mkt-hero-head > .region-pills a {
-  background: var(--surface-pane);
-  border-color: var(--hairline);
-}
-.mkt-hero-head > .region-pills a.active {
-  background: var(--sel-bg);
-  border-color: var(--sel-edge);
-  color: var(--text-bright);
+  max-width: none;
 }
 
 /* Consolidated 5-tile KPI strip */
@@ -423,13 +421,8 @@
     align-items: stretch;
     padding: var(--space-3);
   }
-  .mkt-hero-head > .region-pills {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    margin: 0;
-    padding: 0;
-    -webkit-mask-image: none;
-    mask-image: none;
+  .mkt-hero-head > .mkt-region-pick {
+    flex-basis: auto;
   }
   .mkt-book-pane {
     padding: var(--space-2);

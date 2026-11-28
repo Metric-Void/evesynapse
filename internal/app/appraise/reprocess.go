@@ -342,7 +342,7 @@ func (app *page) handleAppraiseReprocess(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		data.Error = "That shared appraisal could not be found."
 		basis := app.basisFromValues(ctx, app.rememberedBasis(ctx, r, app.deps.UserID(ctx)), r.URL.Query())
-		data.Appraise = app.consoleView(data, basis)
+		data.Appraise = app.consoleView(ctx, data, basis)
 		app.deps.Render(ctx, w, http.StatusNotFound, "market_appraise.html", data)
 		return
 	}
@@ -350,7 +350,7 @@ func (app *page) handleAppraiseReprocess(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		logging.Errorf("appraisal: reprocess snapshot: %v", err)
 		data.Error = "That shared appraisal could not be read."
-		data.Appraise = app.consoleView(data, app.storedBasis(ctx, row))
+		data.Appraise = app.consoleView(ctx, data, app.storedBasis(ctx, row))
 		app.deps.Render(ctx, w, http.StatusInternalServerError, "market_appraise.html", data)
 		return
 	}
@@ -363,7 +363,7 @@ func (app *page) handleAppraiseReprocess(w http.ResponseWriter, r *http.Request)
 	if err := json.Unmarshal(row.Snapshot, &snap); err != nil {
 		logging.Errorf("appraisal: reprocess snapshot decode: %v", err)
 		data.Error = "That shared appraisal could not be read."
-		data.Appraise = app.consoleView(data, app.storedBasis(ctx, row))
+		data.Appraise = app.consoleView(ctx, data, app.storedBasis(ctx, row))
 		app.deps.Render(ctx, w, http.StatusInternalServerError, "market_appraise.html", data)
 		return
 	}
@@ -378,7 +378,7 @@ func (app *page) handleAppraiseReprocess(w http.ResponseWriter, r *http.Request)
 	// The paste console rides along on this view too, with the
 	// appraisal's own basis in its controls, like every other
 	// rendering of the page.
-	view := &appraiseView{SignedIn: data.LoggedIn, Result: res, Basis: res.Basis, Hubs: app.hubOptions(res.Basis.RegionID)}
+	view := &appraiseView{SignedIn: data.LoggedIn, Result: res, Basis: res.Basis, Hubs: app.hubOptions(ctx, res.Basis.RegionID)}
 	rp, err := app.computeReprocess(ctx, &snap, settings)
 	if err != nil {
 		logging.Errorf("appraisal: reprocess compute: %v", err)

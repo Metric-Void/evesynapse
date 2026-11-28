@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"evesynapse/internal/app/contracts"
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -81,7 +82,7 @@ type marketLPStore struct {
 type marketLPView struct {
 	RegionID    int64
 	RegionName  string
-	Regions     []marketRegionChoice
+	Picker      module.RegionPicker
 	Stores      []marketLPStore
 	StoreID     int64
 	Instant     bool // value at the typical buy (sell at once) instead of the typical sell
@@ -189,9 +190,7 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 		view.MaxLP = v
 	}
 	view.Item = get("item")
-	for _, region := range marketRegions {
-		view.Regions = append(view.Regions, marketRegionChoice{ID: region.ID, Name: region.Name, Active: region.ID == view.RegionID})
-	}
+	view.Picker = module.RegionPicker{Picks: app.regionPicks(ctx, marketHubRegionIDs(), view.RegionID, module.RegionQueryHref("/market/lp/", q, "region"))}
 	stores, err := app.queries.ListLPStoreCorps(ctx)
 	if err != nil {
 		logging.Errorf("lp store: store list: %v", err)

@@ -132,7 +132,7 @@ type profitView struct {
 	// Industry section (schema 113).
 	Blueprints      []profitBlueprintRow
 	Facilities      []profitFacilityRow
-	Regions         []profitRegionChoice
+	IndustryPicker  module.RegionPicker
 	IndustryRegion  string
 	IndustrySideBuy bool
 

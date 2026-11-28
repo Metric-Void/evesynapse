@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -143,7 +144,7 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		t.Fatalf("market page: status %d", code)
 	}
 	mustContain(t, "/market/ honest prices", body,
-		`class="region-pills"`,
+		`class="charselector regionselector"`,
 		`class="info-link" href="/items/type/34/"`,
 		`class="kpis mkt-kpis"`,
 		`kpi-k">Best sell`,
@@ -169,6 +170,72 @@ func TestMarketPageHonestPrices(t *testing.T) {
 	if strings.Contains(body, "5.90") {
 		t.Error("market page quotes the CCP guide average (5.90)")
 	}
+}
+
+// TestMarketPagesKeepAnyMarketRegion pins the item page on a region
+// outside the hubs: Delve's page names Delve, prices from Delve's own
+// row, and points its history and trader fragments at Delve; a
+// wormhole region falls back to The Forge; and a region swept with no
+// row for the item says it has no orders there.
+func TestMarketPagesKeepAnyMarketRegion(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &honestBookTransport{})
+	ctx := context.Background()
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Alpha")
+	if err := q.UpsertTypeName(ctx, db.UpsertTypeNameParams{TypeID: 34, Name: "Tritanium"}); err != nil {
+		t.Fatalf("seed type name: %v", err)
+	}
+	for _, r := range []struct {
+		id   int64
+		name string
+	}{{10000060, "Delve"}, {10000023, "Pure Blind"}, {11000001, "A-R00001"}} {
+		if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_regions (region_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, r.id, r.name); err != nil {
+			t.Fatalf("seed region: %v", err)
+		}
+	}
+	now := time.Now().UTC()
+	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
+		RegionID: 10000060, TypeID: 34, BestSell: 7, TypicalSell: 7, SellBand: 7, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+	})
+	markRegionFresh(t, q, 10000060)
+	markRegionFresh(t, q, 10000023)
+	// The books a sweep of each region would hold.
+	delve := newHubBook([][]esi.MarketOrder{{{OrderID: 1, TypeID: 34, LocationID: 60008494, SystemID: 30004759, Price: 7, VolumeRemain: 10}}})
+	delve.sweptAt = time.Now()
+	app.holdHubBook(10000060, delve)
+	pure := newHubBook([][]esi.MarketOrder{{}})
+	pure.sweptAt = time.Now()
+	app.holdHubBook(10000023, pure)
+	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Alpha")
+
+	code, body := getPage(t, app, cookie, "/market/?type=34&region=10000060")
+	if code != http.StatusOK {
+		t.Fatalf("Delve market page: status %d", code)
+	}
+	mustContain(t, "Delve market page", body,
+		"Delve",
+		`data-live-side="sell"`,
+		"7.00",
+		"history-fragment?region=10000060&amp;type=34",
+		"trader-fragment?region=10000060&amp;type=34",
+	)
+
+	// The region picker offers Delve with the page's other choices kept,
+	// and marks the region shown.
+	_, body = getPage(t, app, cookie, "/market/?type=34&region=10000002&range=30")
+	mustContain(t, "region picker", body,
+		`href="/market/?range=30&amp;region=10000060&amp;type=34" class="charselector-option" data-name="Delve"`,
+		`class="charselector-option active" data-name="The Forge"`,
+	)
+
+	_, body = getPage(t, app, cookie, "/market/?type=34&region=11000001")
+	mustContain(t, "wormhole region falls back", body, "trader-fragment?region=10000002&amp;type=34")
+
+	_, body = getPage(t, app, cookie, "/market/?type=34&region=10000023")
+	mustContain(t, "swept region without the item", body, "No orders for this item in Pure Blind.")
 }
 
 func TestSpreadBand(t *testing.T) {

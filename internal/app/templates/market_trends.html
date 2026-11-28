@@ -17,11 +17,8 @@
   <input type="hidden" name="mode" value="{{.Mode}}">
   <input type="hidden" name="period" value="{{.Period}}">
   {{if .Kind}}<input type="hidden" name="kind" value="{{.Kind}}">{{end}}
-  <label><small>Region</small>
-    <select name="region">
-      {{range .Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}
-    </select>
-  </label>
+  <div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" .Picker}}</div>
+  <input type="hidden" name="region" value="{{.RegionID}}">
   <label><small>Rank by</small>
     <select name="sort">
       {{range .Sorts}}<option value="{{.Value}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}

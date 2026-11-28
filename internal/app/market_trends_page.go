@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"evesynapse/internal/app/contracts"
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -186,7 +187,7 @@ type marketTrendChoice struct {
 type marketTrendsView struct {
 	RegionID      int64
 	RegionName    string
-	Regions       []marketRegionChoice
+	Picker        module.RegionPicker
 	Mode          string // rising | falling | volatile | changes
 	Sort          string // confirmed | isk_move | spread_profit | raw_pct
 	SortLabel     string
@@ -216,13 +217,6 @@ type marketTrendsView struct {
 	RankCol   string // column highlighted as the active ranking basis
 	Depth     int
 	Insp      *marketTrendRow
-}
-
-// marketRegionChoice is a hub region as a filter shows it.
-type marketRegionChoice struct {
-	ID     int64
-	Name   string
-	Active bool
 }
 
 func (app *Application) handleMarketTrends(w http.ResponseWriter, r *http.Request) {
@@ -284,9 +278,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		view.MinISKLabel = iskCompact(float64(effectiveMinISK)) + " ISK"
 	}
 
-	for _, region := range marketRegions {
-		view.Regions = append(view.Regions, marketRegionChoice{ID: region.ID, Name: region.Name, Active: region.ID == view.RegionID})
-	}
+	view.Picker = module.RegionPicker{Picks: app.regionPicks(ctx, marketHubRegionIDs(), view.RegionID, module.RegionQueryHref("/market/trends/", q, "region"))}
 	for _, s := range moversSortChoices {
 		view.Sorts = append(view.Sorts, marketTrendChoice{Value: s.Value, Label: s.Label, Active: s.Value == view.Sort})
 	}

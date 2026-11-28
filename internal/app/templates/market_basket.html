@@ -96,9 +96,7 @@
 <div class="l-sidebar bk-edit-cols">
 <form method="post" action="/market/baskets/{{.Basket.ID}}/edit" class="mt-basket-form bk-rename">
   <label><small>Name</small> <input type="text" name="name" maxlength="60" value="{{.Basket.Name}}" required></label>
-  <label><small>Priced in</small>
-    <select name="region">{{range .Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-  </label>
+  <div class="region-pick"><span class="field-label">Priced in</span>{{template "regionselector" .Picker}}</div>
   <button class="btn" type="submit">Save</button>
 </form>
 <div class="bk-items-edit">

@@ -465,19 +465,6 @@ body:has(main .suggest:not([hidden])) main {
 /* Market item header: region pills, KPI cards, spread color bands.
    The cards reuse .kpis/.kpi from style.css; this is the market
    header's own vocabulary on top of them. */
-.region-pills { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.9rem 0 1.1rem; }
-.region-pills a {
-  font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-xs);
-  letter-spacing: 0.09em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
-  color: var(--muted); padding: 0.34rem 0.85rem; border-radius: var(--r-sm);
-  background: rgba(23, 17, 13, 0.55); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-  transition: filter 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.region-pills a:hover { filter: saturate(1.45) brightness(1.07); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text-bright); }
-.region-pills a.active {
-  color: var(--text-bright); background: rgba(255, 106, 0, 0.20);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
 .btn-quiet .glyph { width: 16px; height: 16px; vertical-align: -3px; margin-right: 0.35rem; }
 .mkt-kpis { margin-bottom: 1.25rem; }
 .kpi .place { font-size: var(--fs-xs); }

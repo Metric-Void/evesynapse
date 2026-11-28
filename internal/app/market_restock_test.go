@@ -12,7 +12,7 @@ import (
 // The add form's item box resolves a typed name when no pick filled
 // the type id (no script, or the name typed out): the exact name
 // wins, and the target lands on that type. The planner prices
-// targets from the selected hub and displays the prices' as-of.
+// targets from the selected region and displays the prices' as-of.
 func TestRestockSaveResolvesTypedName(t *testing.T) {
 	app, _, q := buildCorpTestApp(t, &countingTransport{})
 	ctx := context.Background()

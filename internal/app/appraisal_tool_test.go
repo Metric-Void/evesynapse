@@ -451,19 +451,22 @@ func TestAppraisalToolPageAndBadShare(t *testing.T) {
 }
 
 // mustHubOptions asserts the paste console's Valuation hub
-// select carries all five hub options, with the given region
-// selected. Every rendering of the page, the form page, a
-// shared snapshot, an error, must offer a populated console,
-// or the next appraisal cannot be run from it.
+// picker carries all five hub options, with the given region
+// chosen in its hub field. Every rendering of the page, the form
+// page, a shared snapshot, an error, must offer a populated
+// console, or the next appraisal cannot be run from it.
 func mustHubOptions(t *testing.T, what, body, selected string) {
 	t.Helper()
-	start := strings.Index(body, `<select id="ap-hub" name="hub">`)
+	start := strings.Index(body, `aria-label="Valuation hub"`)
 	if start < 0 {
-		t.Fatalf("%s: no Valuation hub select in the page", what)
+		t.Fatalf("%s: no Valuation hub picker in the page", what)
 	}
 	block := body[start:]
-	if end := strings.Index(block, "</select>"); end >= 0 {
+	if end := strings.Index(block, "</div>"); end >= 0 {
 		block = block[:end]
+	}
+	if want := `name="hub" value="` + selected + `"`; !strings.Contains(block, want) {
+		t.Errorf("%s: hub field is not %s", what, selected)
 	}
 	names := map[string]string{
 		"10000002": "The Forge",
@@ -473,12 +476,12 @@ func mustHubOptions(t *testing.T, what, body, selected string) {
 		"10000042": "Metropolis",
 	}
 	for id, name := range names {
-		want := `<option value="` + id + `">` + name + `</option>`
+		class := `class="charselector-option"`
 		if id == selected {
-			want = `<option value="` + id + `" selected>` + name + `</option>`
+			class = `class="charselector-option active"`
 		}
-		if !strings.Contains(block, want) {
-			t.Errorf("%s: hub select is missing %q", what, want)
+		if want := class + ` data-name="` + name + `"`; !strings.Contains(block, want) || !strings.Contains(block, `data-value="`+id+`"`) {
+			t.Errorf("%s: hub picker is missing %q", what, want)
 		}
 	}
 }
@@ -862,8 +865,8 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("preset page: status %d, want 200", code)
 	}
+	mustHubOptions(t, "preset form", body, "10000043")
 	mustContain(t, "preset form", body,
-		`<option value="10000043" selected>Domain</option>`,
 		`<option value="buy" selected>Typical buy</option>`, `value="110"`)
 
 	// Repricing the Domain appraisal at The Forge sell 100%

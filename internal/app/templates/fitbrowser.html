@@ -28,6 +28,22 @@
 {{end}}
 {{end}}
 
+{{define "regionselector"}}
+{{if .Picks}}
+<div class="charselector regionselector" data-charselector{{if .Field}} data-charselector-field{{end}}>
+  <input type="text" class="charselector-input" placeholder="Pick a region..." autocomplete="off" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">
+  {{if .Field}}<input type="hidden" name="{{.Field}}"{{if .FieldID}} id="{{.FieldID}}"{{end}} value="{{.Value}}" data-charselector-value>{{end}}
+  <div class="charselector-dropdown" hidden>
+    {{range .Picks}}
+    {{if $.Field}}<button type="button" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}" data-value="{{.ID}}">{{else}}<a href="{{.Href}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}">{{end}}
+      <span class="charselector-name">{{.Name}}</span>{{if .Note}} <span class="charselector-tags">{{.Note}}</span>{{end}}
+    {{if $.Field}}</button>{{else}}</a>{{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
 {{define "doctrineread"}}
 <fieldset class="doctrine-read">
   <legend class="field-label">Who can read it</legend>

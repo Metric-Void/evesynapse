@@ -44,12 +44,6 @@ type profitFacilityRow struct {
 	Bonus      string
 }
 
-type profitRegionChoice struct {
-	ID       int64
-	Name     string
-	Selected bool
-}
-
 // profitPoolMembers resolves a pool key to the character ids in it,
 // once the player is known to own it.
 func (app *Application) profitPoolMembers(ctx context.Context, userID int64, kind string, id int64) ledgerPool {
@@ -69,9 +63,8 @@ func (app *Application) profitPoolMembers(ctx context.Context, userID int64, kin
 }
 
 func (app *Application) attachIndustry(ctx context.Context, view *profitView, userID int64, poolKind string, poolIDs []int64, prefs profitPrefs) error {
-	for _, r := range marketRegions {
-		view.Regions = append(view.Regions, profitRegionChoice{ID: r.ID, Name: r.Name, Selected: r.ID == prefs.IndustryRegion})
-	}
+	view.IndustryPicker = module.RegionPicker{Field: "industry_region", Value: prefs.IndustryRegion, Label: "Industry pricing region",
+		Picks: app.regionPicks(ctx, marketHubRegionIDs(), prefs.IndustryRegion, nil)}
 	view.IndustrySideBuy = prefs.IndustrySide == module.AppraisalModeBuy
 	view.IndustryRegion, _ = app.marketRegionName(ctx, prefs.IndustryRegion)
 	rows, err := app.queries.ListIndustrySummary(ctx, db.ListIndustrySummaryParams{PoolKind: poolKind, PoolIds: poolIDs, RowCap: industryRowCap})
