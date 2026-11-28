@@ -34,7 +34,7 @@ func (app *Application) runMarketLane(ctx context.Context) {
 	for {
 		if !app.esi.HardLimitActive(time.Now()) && !app.esi.ErrorBudgetLow() {
 			runGuarded("market lane", func() {
-				app.sweepRegionStats(ctx, &fetchBudget{left: marketLanePagesPerPass})
+				app.runMarketLaneStep(ctx)
 			})
 		}
 		select {

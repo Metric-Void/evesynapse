@@ -172,7 +172,7 @@ func (app *page) refineFromQuery(base refineSettings, r *http.Request) refineSet
 func (app *page) computeReprocess(ctx context.Context, snap *snapshot, s refineSettings) (*reprocessView, error) {
 	basis := snap.Basis.basis()
 	if basis.HubName == "" {
-		if name, ok := app.deps.MarketRegionName(ctx, basis.RegionID); ok {
+		if name, ok := app.deps.MarketHubName(basis.RegionID); ok {
 			basis.HubName = name
 		}
 	}

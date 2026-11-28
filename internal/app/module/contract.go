@@ -1324,9 +1324,12 @@ type Deps interface {
 	// (PLEX) trade there instead of in any hub region.
 	GlobalMarketRegion() int64
 	// MarketRegionName names a region the market may show; false for any
-	// other region. MarketHubRegion reports whether id is one of the
-	// trade hubs (the global market is not).
+	// other region. MarketHubName names a trade hub or the global
+	// market, for pages that work only there; false for any other
+	// region. MarketHubRegion reports whether id is one of the trade
+	// hubs (the global market is not).
 	MarketRegionName(ctx context.Context, id int64) (string, bool)
+	MarketHubName(id int64) (string, bool)
 	MarketHubRegion(id int64) bool
 	// QueueHistoryWant asks the worker for a type's price history in a
 	// region at the page-want priority; nothing is fetched here.

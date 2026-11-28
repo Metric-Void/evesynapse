@@ -108,10 +108,23 @@ func marketStaticRegionName(id int64) (string, bool) {
 }
 
 // marketRegionName names a region the market may show: the five trade
-// hubs by their short names and the global PLEX market. The bool is
+// hubs by their short names, the global PLEX market, and every other
+// K-space region (marketOuterRegions) by its SDE name. The bool is
 // false for any other region.
 func (app *Application) marketRegionName(ctx context.Context, id int64) (string, bool) {
-	return marketStaticRegionName(id)
+	if name, ok := marketStaticRegionName(id); ok {
+		return name, true
+	}
+	if !app.marketOuterRegion(ctx, id) {
+		return "", false
+	}
+	if name, ok := app.sdeRegion(id); ok && name != "" {
+		return name, true
+	}
+	if row, err := app.queries.GetSDERegion(ctx, id); err == nil && row.Name != "" {
+		return row.Name, true
+	}
+	return "", false
 }
 
 // marketMatch is one search result line (links to the item view).

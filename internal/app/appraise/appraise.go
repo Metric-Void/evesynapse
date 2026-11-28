@@ -910,7 +910,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 	}
 	basis := snap.Basis.basis()
 	if basis.HubName == "" {
-		if name, ok := app.deps.MarketRegionName(ctx, basis.RegionID); ok {
+		if name, ok := app.deps.MarketHubName(basis.RegionID); ok {
 			basis.HubName = name
 		}
 	}
@@ -1290,7 +1290,7 @@ func (app *page) savedBasisText(ctx context.Context, row db.UserAppraisal) strin
 	}
 	b := snap.Basis.basis()
 	if b.HubName == "" {
-		if name, ok := app.deps.MarketRegionName(ctx, b.RegionID); ok {
+		if name, ok := app.deps.MarketHubName(b.RegionID); ok {
 			b.HubName = name
 		}
 	}
@@ -1581,7 +1581,7 @@ func (app *page) storedBasis(ctx context.Context, row db.UserAppraisal) pricingB
 	if err := json.Unmarshal(row.Snapshot, &snap); err == nil {
 		b := snap.Basis.basis()
 		if b.HubName == "" {
-			if name, ok := app.deps.MarketRegionName(ctx, b.RegionID); ok {
+			if name, ok := app.deps.MarketHubName(b.RegionID); ok {
 				b.HubName = name
 			}
 		}

@@ -164,7 +164,7 @@ func (app *Application) handleMarketBaskets(w http.ResponseWriter, r *http.Reque
 }
 
 func (app *Application) basketListRow(ctx context.Context, id int64, name string, regionID int64, preset bool, items int64) marketBasketListRow {
-	regionName, _ := app.marketRegionName(ctx, regionID)
+	regionName, _ := marketStaticRegionName(regionID)
 	return marketBasketListRow{ID: id, Name: name, RegionName: regionName, Preset: preset, Items: items}
 }
 
@@ -611,7 +611,7 @@ func basketName(raw string) string {
 
 func (app *Application) basketRegion(ctx context.Context, raw string) int64 {
 	if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		if _, ok := app.marketRegionName(ctx, id); ok {
+		if _, ok := marketStaticRegionName(id); ok {
 			return id
 		}
 	}

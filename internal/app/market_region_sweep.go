@@ -21,6 +21,7 @@ import (
 
 	json "github.com/goccy/go-json"
 
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
 )
@@ -65,22 +66,32 @@ const (
 )
 
 // regionSweepDue reports whether a region may start a sweep now: its
-// stats are about regionSweepGate old and ESI has just rolled the
-// region's book over to a new copy. A region whose stats are twice
+// stats are about its gate old (regionGate) and ESI has just rolled
+// the region's book over to a new copy. A region whose stats are twice
 // the gate old starts at once, whatever the window.
 func (app *Application) regionSweepDue(ctx context.Context, regionID int64, now time.Time) bool {
 	state, err := app.queries.GetMarketFetchState(ctx, regionSweepKind(regionID))
 	if err != nil {
 		return true // never swept
 	}
+	return app.sweepDueFrom(regionID, &state, now)
+}
+
+// sweepDueFrom is regionSweepDue over a fetch state already read; a
+// nil state is a region never swept.
+func (app *Application) sweepDueFrom(regionID int64, state *db.MarketFetchState, now time.Time) bool {
+	if state == nil {
+		return true
+	}
 	if state.State == fetchStateError {
 		return now.Sub(state.AttemptedAt) >= marketFetchErrorGate
 	}
+	gate := app.regionGate(regionID, now)
 	age := now.Sub(state.AttemptedAt)
-	if age < regionSweepGate-sweepGateLead {
+	if age < gate-sweepGateLead {
 		return false
 	}
-	if age >= 2*regionSweepGate {
+	if age >= 2*gate {
 		return true
 	}
 	app.hubBooksMu.RLock()

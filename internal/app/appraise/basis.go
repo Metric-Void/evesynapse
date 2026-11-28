@@ -99,7 +99,7 @@ func (app *page) parseHubValue(ctx context.Context, raw string) (int64, string, 
 		return 0, "", false
 	}
 	if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		if name, ok := app.deps.MarketRegionName(ctx, id); ok {
+		if name, ok := app.deps.MarketHubName(id); ok {
 			return id, name, true
 		}
 		return 0, "", false
@@ -165,12 +165,12 @@ func (app *page) basisFromValues(ctx context.Context, base pricingBasis, q url.V
 	}
 	if out.RegionID == 0 {
 		out.RegionID = app.deps.DefaultMarketRegion()
-		if name, ok := app.deps.MarketRegionName(ctx, out.RegionID); ok {
+		if name, ok := app.deps.MarketHubName(out.RegionID); ok {
 			out.HubName = name
 		}
 	}
 	if out.HubName == "" {
-		if name, ok := app.deps.MarketRegionName(ctx, out.RegionID); ok {
+		if name, ok := app.deps.MarketHubName(out.RegionID); ok {
 			out.HubName = name
 		}
 	}
@@ -179,7 +179,7 @@ func (app *page) basisFromValues(ctx context.Context, base pricingBasis, q url.V
 
 func (app *page) defaultBasis(ctx context.Context) pricingBasis {
 	id := app.deps.DefaultMarketRegion()
-	name, _ := app.deps.MarketRegionName(ctx, id)
+	name, _ := app.deps.MarketHubName(id)
 	return pricingBasis{RegionID: id, HubName: name, Mode: module.AppraisalModeSell, Percent: 100}
 }
 

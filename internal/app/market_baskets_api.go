@@ -164,7 +164,7 @@ func (app *Application) handleMarketBasketCreateAPI(w http.ResponseWriter, r *ht
 		return
 	}
 	regionID := in.Region
-	if _, ok := app.marketRegionName(ctx, regionID); !ok {
+	if _, ok := marketStaticRegionName(regionID); !ok {
 		regionID = defaultMarketRegion
 	}
 	id, err := app.queries.CreateMarketBasket(ctx, db.CreateMarketBasketParams{
@@ -180,7 +180,7 @@ func (app *Application) handleMarketBasketCreateAPI(w http.ResponseWriter, r *ht
 		basketJSONError(w, http.StatusInternalServerError, "Saved the basket, but not its items. Try editing it.")
 		return
 	}
-	regionName, _ := app.marketRegionName(ctx, regionID)
+	regionName, _ := marketStaticRegionName(regionID)
 	writeBasketJSON(w, http.StatusCreated, map[string]any{
 		"id": id, "name": name, "region_name": regionName, "items": len(in.Items),
 	})

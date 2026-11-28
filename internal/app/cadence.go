@@ -71,6 +71,14 @@ var (
 		okUnder:   2*regionSweepGate + 5*time.Minute,
 		warnUnder: 6 * regionSweepGate,
 	}
+	// Market orders outside the hubs: each region re-sweeps at the
+	// first rollover once its stats are outerRegionSweepGate old,
+	// one region at a time beside the hub pass.
+	cadenceOuterMarketOrders = datasetCadence{
+		words:     "swept " + everyWords(outerRegionSweepGate) + ", as ESI updates",
+		okUnder:   2*outerRegionSweepGate + 5*time.Minute,
+		warnUnder: 6 * outerRegionSweepGate,
+	}
 	// Public contracts: each hub's list re-sweeps when its
 	// pubContractSweepGate-long ESI window rolls over.
 	cadencePublicContracts = datasetCadence{

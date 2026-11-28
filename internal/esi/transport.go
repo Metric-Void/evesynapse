@@ -64,11 +64,13 @@ func NewHTTPClient() *http.Client {
 // deadline; only the bulk read gets this one.
 const bulkRequestTimeout = 45 * time.Second
 
-// bulkMaxConns caps the bulk client's connections to ESI: the
-// region sweep's page windows across the hub regions (5 regions at
-// up to sweepPageWindow pages) plus the guide-price read, with room
-// to spare and no more.
-const bulkMaxConns = 32
+// bulkMaxConns caps the bulk client's connections to ESI. It is a
+// safety cap, not a budget: ESI limits by its token bucket and error
+// limit and paces each connection, so connections only buy speed. The
+// real peak stays under 50: the hubs and the global market at up to
+// six pages each, one outer region's read, the history lane,
+// contracts and the guide-price read.
+const bulkMaxConns = 64
 
 // NewBulkHTTPClient builds the HTTP client bulk ESI reads ride: the
 // tuned transport of NewHTTPClient on HTTP/1.1 with a pool of up to
