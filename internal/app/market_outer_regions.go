@@ -10,9 +10,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"sync/atomic"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 )
@@ -251,4 +253,70 @@ func (app *Application) outerRegionsReading(ctx context.Context, now time.Time) 
 	r.never = !r.ok
 	r.name = fmt.Sprintf("Market orders · other regions (%d of %d current)", current, len(regions))
 	return r
+}
+
+// hubPickTags are the words that find each trade hub in a region
+// picker besides its region's name: its trade system.
+var hubPickTags = map[int64]string{
+	10000002: "Jita",
+	10000043: "Amarr",
+	10000032: "Dodixie",
+	10000030: "Rens",
+	10000042: "Hek",
+}
+
+// marketAllRegions lists every region the market sweeps for items:
+// the trade hubs, then the outer regions. The global market is not
+// among them; it carries only its own items.
+func (app *Application) marketAllRegions(ctx context.Context) []int64 {
+	return append(marketHubRegionIDs(), app.marketOuterRegions(ctx)...)
+}
+
+// regionPicks builds a region picker's options for ids: the hubs in
+// the given order, then every other region by name. current is
+// active; href, when given, is each option's address (link mode).
+func (app *Application) regionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
+	var hubs, others []module.RegionPick
+	for _, id := range ids {
+		name, ok := app.marketRegionName(ctx, id)
+		if !ok {
+			continue
+		}
+		p := module.RegionPick{ID: id, Name: name, Active: id == current}
+		if href != nil {
+			p.Href = href(id)
+		}
+		if system, hub := hubPickTags[id]; hub {
+			p.Note, p.Tags = "Trade hub, "+system, "hub "+system
+			hubs = append(hubs, p)
+			continue
+		}
+		if n, known := app.regionTypeCount(id); known && n == 0 {
+			p.Note = "No public orders"
+		}
+		others = append(others, p)
+	}
+	sort.SliceStable(others, func(i, j int) bool { return others[i].Name < others[j].Name })
+	return append(hubs, others...)
+}
+
+// noteRegionTypeCount records how many items a region's last sweep
+// found orders for, so a picker can say a region has none without
+// counting rows at render.
+func (app *Application) noteRegionTypeCount(regionID int64, n int) {
+	app.outerRegionsMu.Lock()
+	defer app.outerRegionsMu.Unlock()
+	if app.regionTypeCounts == nil {
+		app.regionTypeCounts = make(map[int64]int)
+	}
+	app.regionTypeCounts[regionID] = n
+}
+
+// regionTypeCount is noteRegionTypeCount's figure; known is false
+// before the region's first sweep since start.
+func (app *Application) regionTypeCount(regionID int64) (n int, known bool) {
+	app.outerRegionsMu.Lock()
+	defer app.outerRegionsMu.Unlock()
+	n, known = app.regionTypeCounts[regionID]
+	return n, known
 }

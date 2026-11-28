@@ -361,6 +361,7 @@ func (app *Application) sweepRegion(ctx context.Context, regionID int64, allowan
 		return out
 	}
 	app.holdHubBook(regionID, book)
+	app.noteRegionTypeCount(regionID, len(book.types))
 	logging.Infof("worker: region sweep: %s done: %d of %d types written, %d station rows, %d orders over %d pages",
 		label, res.written, len(book.types), res.stationRows, book.orders, total)
 	app.afterRegionStore(ctx, regionID, res)

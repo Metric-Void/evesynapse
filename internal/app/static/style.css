@@ -5174,7 +5174,8 @@ html[data-scheme="soe"] .searchwrap input[type="text"] { background-image: url("
   border-radius: var(--r-xs);
 }
 .charselector-option:last-child { border-bottom: none; }
-.charselector-option:hover {
+.charselector-option:hover,
+.charselector-option:focus-visible {
   background: var(--row-hover);
   color: var(--text-bright);
 }

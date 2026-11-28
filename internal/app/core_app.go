@@ -274,6 +274,10 @@ type Application struct {
 	// outer region's market (noteMarketRegionView). Guarded by
 	// outerRegionsMu.
 	viewedRegions map[int64]time.Time
+	// regionTypeCounts is how many items each region's last sweep
+	// found orders for (noteRegionTypeCount). Guarded by
+	// outerRegionsMu.
+	regionTypeCounts map[int64]int
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see

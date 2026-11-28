@@ -938,6 +938,28 @@ type FleetSRP struct {
 	Tabs      []NavLink
 }
 
+// RegionPick is one region in a region picker (the regionselector
+// partial). Note is the short line beside its name ("Trade hub,
+// Jita"); Tags are extra words typing may match ("hub jita"). Href is
+// the option's address in link mode; field mode ignores it.
+type RegionPick struct {
+	ID         int64
+	Name       string
+	Note, Tags string
+	Href       string
+	Active     bool
+}
+
+// RegionPicker is a region picker's data. With Field empty it is in
+// link mode: each option is a link. With Field set it is in field
+// mode: each option fills the hidden input named Field, which starts
+// at Value, inside the page's form.
+type RegionPicker struct {
+	Field string
+	Value int64
+	Picks []RegionPick
+}
+
 // OwnerOption is one corporation or alliance in an owner chooser.
 type OwnerOption struct {
 	ID     int64

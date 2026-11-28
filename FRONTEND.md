@@ -698,6 +698,52 @@ section links carry the parameter from there. Character-
 scoped pages take the selected character from the shared page
 data, don't parse the parameter or build a second picker.
 
+The selector's script is shared by every picker on its markup
+(`.charselector[data-charselector]`): typing filters the options by
+`data-name` and `data-tags`, ArrowDown moves from the box into the
+list, the arrow keys move between the options still showing, and
+Escape returns to the box.
+
+### Region picker
+
+Every page that picks a market region renders the `regionselector`
+partial (templates/fitbrowser.html) with a `module.RegionPicker`,
+built by `app.regionPicks(ctx, ids, current, href)`: the trade hubs
+first ("Trade hub, Jita", found by "hub" or the system's name), then
+every other region by name ("No public orders" on one whose last
+sweep found none). Each page passes its own list:
+`app.marketAllRegions(ctx)` where every region is offered,
+`marketHubRegionIDs()` where only the hubs are. Modules get the same
+through `Deps.MarketAllRegions`, `Deps.RegionPicks` and
+`Deps.MarketRegions`. It sits in the page head's `.l-head-pick`.
+
+Two modes on the selector's markup:
+
+- **Link mode** (no `Field`): each option is a link. Use it on a
+  page that only switches what it shows; the link keeps the page's
+  other parameters and replaces the region.
+
+  ```go
+  view.RegionPicker = module.RegionPicker{Picks: app.regionPicks(ctx, app.marketAllRegions(ctx), regionID,
+  	func(id int64) string { return "/market/restock/?region=" + strconv.FormatInt(id, 10) })}
+  ```
+
+- **Field mode** (`Field` set): each option is a button that fills
+  the hidden `<input name="{Field}">` the partial renders inside the
+  page's form, so text the reader typed into the form is kept. Put
+  the partial inside the form (or give the form its submit); the
+  field fires `change`, so `data-autosubmit` on the form's controls
+  works as for any field.
+
+  ```go
+  view.RegionPicker = module.RegionPicker{Field: "region", Value: regionID,
+  	Picks: app.regionPicks(ctx, marketHubRegionIDs(), regionID, nil)}
+  ```
+
+```html
+<div class="l-head-pick">{{template "regionselector" .RegionPicker}}</div>
+```
+
 ### Auto-refresh pages
 
 A page that refreshes itself sets `data-autorefresh` on the

@@ -3362,14 +3362,59 @@
       filter();
       dropdown.hidden = false;
     });
-    // Close on Escape.
+    // Keyboard: ArrowDown moves from the box into the list, the arrows
+    // move between the options still showing, Escape closes the list
+    // from the box and returns to the box from an option.
+    function shown() {
+      return options.filter(function (opt) { return !opt.hidden; });
+    }
     input.addEventListener('keydown', function(e) {
       if (e.key === 'Escape') {
         dropdown.hidden = true;
         input.blur();
+      } else if (e.key === 'ArrowDown') {
+        var list = shown();
+        if (list.length) {
+          e.preventDefault();
+          dropdown.hidden = false;
+          list[0].focus();
+        }
       }
     });
-    liveSelectors.push({ root: root, input: input, dropdown: dropdown, active: active });
+    dropdown.addEventListener('keydown', function(e) {
+      var list = shown();
+      var at = list.indexOf(document.activeElement);
+      if (at < 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var next = at + (e.key === 'ArrowDown' ? 1 : -1);
+        if (next < 0) input.focus();
+        else list[Math.min(next, list.length - 1)].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+    // Field mode (data-charselector-field): an option is a button that
+    // fills the hidden value field of the page's form instead of
+    // navigating; the field announces the change, so a field marked
+    // data-autosubmit submits its form.
+    var field = root.hasAttribute('data-charselector-field') ? root.querySelector('[data-charselector-value]') : null;
+    if (field) {
+      options.forEach(function (opt) {
+        opt.addEventListener('click', function () {
+          field.value = opt.getAttribute('data-value') || '';
+          options.forEach(function (o) { o.classList.toggle('active', o === opt); });
+          active = opt;
+          entry.active = opt;
+          input.value = opt.getAttribute('data-name') || '';
+          dropdown.hidden = true;
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+    }
+    var entry = { root: root, input: input, dropdown: dropdown, active: active };
+    liveSelectors.push(entry);
     armOutsideClick();
   }
   function initCharselectors(scope) {
