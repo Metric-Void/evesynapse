@@ -588,6 +588,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 	}
 
+	// The region's stats rows are this transaction's alone: the history
+	// writer, which also updates them, waits for it (regionStatLock).
+	statLock := app.regionStatLock(regionID)
+	statLock.Lock()
+	defer statLock.Unlock()
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
 		return res, err

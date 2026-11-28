@@ -298,6 +298,8 @@ type Application struct {
 	// histMem is market history in memory (market_history_mem.go);
 	// nil on a low-RAM install.
 	histMem *historyMem
+	// regionStatLocks: region id -> *sync.Mutex (regionStatLock).
+	regionStatLocks sync.Map
 	// historyPrunedOn is the UTC day (histToday) history was last
 	// pruned to its window.
 	historyPrunedOn atomic.Int32

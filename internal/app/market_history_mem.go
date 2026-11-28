@@ -487,8 +487,8 @@ func (app *Application) runHistoryWriter(ctx context.Context) {
 // writeHistoryMem writes what landed in memory and the table does not
 // have: nothing at all when the written version is the landed one (one
 // comparison), else only the changed days, figures and read times of
-// the pairs that changed, a chunk of pairs per transaction, so a chunk
-// lands whole or not at all. A failed chunk goes back to be written
+// the pairs that changed, a region (and at most a chunk of pairs) per
+// transaction, so a chunk lands whole or not at all. A failed chunk goes back to be written
 // again; its pairs stay unread in the table meanwhile, so a crash
 // leaves them due and the next start reads them again.
 func (app *Application) writeHistoryMem(ctx context.Context) (pairs int, err error) {
@@ -507,16 +507,37 @@ func (app *Application) writeHistoryMem(ctx context.Context) (pairs int, err err
 	m.unwritten = map[marketKey]*histUnwritten{}
 	m.mu.Unlock()
 
-	keys := make([]marketKey, 0, len(taken))
+	// One region at a time, under the lock that region's sweep store
+	// holds, so the two never update the same stats rows at once (and
+	// never deadlock); a chunk of pairs per transaction.
+	byRegion := map[int64][]marketKey{}
 	for k := range taken {
-		keys = append(keys, k)
+		byRegion[k.RegionID] = append(byRegion[k.RegionID], k)
 	}
+	regions := make([]int64, 0, len(byRegion))
+	for r := range byRegion {
+		regions = append(regions, r)
+	}
+	sort.Slice(regions, func(i, j int) bool { return regions[i] < regions[j] })
 	cutoff := historyCutoff(time.Now())
-	for start := 0; start < len(keys); start += historyWriteChunk {
-		chunk := keys[start:min(start+historyWriteChunk, len(keys))]
-		if err := app.writeHistoryChunk(ctx, chunk, taken, cutoff); err != nil {
-			m.giveBack(keys[start:], taken)
-			return start, err
+	written := 0
+	for ri, region := range regions {
+		keys := byRegion[region]
+		for start := 0; start < len(keys); start += historyWriteChunk {
+			chunk := keys[start:min(start+historyWriteChunk, len(keys))]
+			lock := app.regionStatLock(region)
+			lock.Lock()
+			err := app.writeHistoryChunk(ctx, chunk, taken, cutoff)
+			lock.Unlock()
+			if err != nil {
+				rest := append([]marketKey(nil), keys[start:]...)
+				for _, r := range regions[ri+1:] {
+					rest = append(rest, byRegion[r]...)
+				}
+				m.giveBack(rest, taken)
+				return written, err
+			}
+			written += len(chunk)
 		}
 	}
 	m.mu.Lock()
@@ -524,7 +545,7 @@ func (app *Application) writeHistoryMem(ctx context.Context) (pairs int, err err
 		m.written = at
 	}
 	m.mu.Unlock()
-	return len(keys), nil
+	return written, nil
 }
 
 // writeHistoryChunk writes some pairs' landed changes in one
@@ -606,6 +627,14 @@ func (app *Application) writeHistoryBeforeTableReads(ctx context.Context) {
 	if _, err := app.writeHistoryMem(ctx); err != nil && ctx.Err() == nil {
 		logging.Errorf("market history: write before a table read: %v", err)
 	}
+}
+
+// regionStatLock is the lock a region's stats rows take for a
+// multi-row write: the region's sweep store and the history writer
+// each hold it for their transaction.
+func (app *Application) regionStatLock(regionID int64) *sync.Mutex {
+	l, _ := app.regionStatLocks.LoadOrStore(regionID, &sync.Mutex{})
+	return l.(*sync.Mutex)
 }
 
 // historyRead is one pair's history read: ESI's answer, or the error.

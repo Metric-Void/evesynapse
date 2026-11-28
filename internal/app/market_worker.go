@@ -497,9 +497,12 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 		}
 	}
 	for regionID, typeIDs := range byRegion {
+		lock := app.regionStatLock(regionID)
+		lock.Lock()
 		n, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
 			RegionID: regionID, TypeIds: typeIDs,
 		})
+		lock.Unlock()
 		if err != nil {
 			logging.Errorf("worker: market history: refresh sold-per-day for wanted types in region %d: %v", regionID, err)
 			continue
