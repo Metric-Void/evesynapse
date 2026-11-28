@@ -711,7 +711,7 @@ func (app *Application) fetchMarketHistory(ctx context.Context, key marketKey) (
 		return nil, errMadeUpRegion
 	}
 	path := fmt.Sprintf("/markets/%d/history/?type_id=%d", key.RegionID, key.TypeID)
-	body, _, err := app.esi.FetchRaw(ctx, "", path)
+	body, _, err := app.esi.FetchHistoryRaw(ctx, path)
 	if err != nil {
 		return nil, err
 	}

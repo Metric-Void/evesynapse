@@ -637,6 +637,7 @@ func New(cfg Config) (*Application, error) {
 	}
 	app.esi = esi.New(esi.NewHTTPClient(), app.queries, app.validAccessToken)
 	app.esi.SetBulkHTTPClient(esi.NewBulkHTTPClient())
+	app.esi.SetHistoryHTTPClient(esi.NewHistoryHTTPClient(historyPoolConns))
 	app.esi.SetUserAgent(cfg.esiUserAgent())
 	// Every stored name is in memory before the first request, and
 	// every name learned from here on is kept (entity_names.go).

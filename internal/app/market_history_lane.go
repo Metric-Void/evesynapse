@@ -23,8 +23,15 @@ const (
 	// historyLaneTick is how often the history lane runs a pass.
 	historyLaneTick = time.Minute
 	// historyLaneWindow is how many history reads the lane's walk of
-	// every pair runs at once.
-	historyLaneWindow = 8
+	// every pair runs at once. ESI answers far more (measured: 40k a
+	// minute at 128 at once, flat latency); each read's store takes a
+	// connection from the database pool (20) the pages share, so the
+	// window stays under it.
+	historyLaneWindow = 16
+	// historyPoolConns caps the history client's connections: the
+	// walk's window, plus room for the waited-on pass and the urgent
+	// drain reading beside it.
+	historyPoolConns = historyLaneWindow + 8
 	// historyLaneStateChunk is how many fetch states one read asks for.
 	historyLaneStateChunk = 5000
 	// historyDeadRetry is how long the walk leaves a pair ESI refused
