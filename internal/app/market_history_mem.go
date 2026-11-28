@@ -9,13 +9,15 @@ package app
 // out here instead of by a query per read. The table stays the store a
 // restart loads from. Low-RAM installs keep none of it (histMem is
 // nil) and use the per-read SQL path. Universe and Trade hubs history
-// stays in the table only. History keeps the daily stat rows' window
+// is built here from its members' days (aggregateHistoryMem). History
+// keeps the daily stat rows' window
 // (marketDailyKeepDays): older days are never stored from an answer,
 // and pruneMarketHistory drops them from the table and memory daily.
 
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -216,8 +218,8 @@ func (app *Application) loadHistoryMem(ctx context.Context) error {
 	}
 	start := time.Now()
 	rows, err := app.pool.Query(ctx, `SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
-		FROM market_history WHERE region_id NOT IN ($1, $2) AND date >= $3 ORDER BY region_id, type_id, date`,
-		marketUniverseRegion, marketHubsRegion, histDateString(historyCutoff(time.Now())))
+		FROM market_history WHERE date >= $1 ORDER BY region_id, type_id, date`,
+		histDateString(historyCutoff(time.Now())))
 	if err != nil {
 		return err
 	}
@@ -337,6 +339,11 @@ func historyDaysFromESI(rows []esi.MarketHistoryDay) []histDay {
 // holds every day of both (an answer's day replaces a stored one), and
 // changed lists the answer's days that are new or differ.
 func mergeHistory(stored, answer []histDay) (merged, changed []histDay) {
+	return mergeHistoryBy(stored, answer, func(a, b histDay) bool { return a == b })
+}
+
+// mergeHistoryBy is mergeHistory with its own test of an unchanged day.
+func mergeHistoryBy(stored, answer []histDay, same func(a, b histDay) bool) (merged, changed []histDay) {
 	merged = make([]histDay, 0, len(stored)+len(answer))
 	i, j := 0, 0
 	for i < len(stored) || j < len(answer) {
@@ -349,7 +356,7 @@ func mergeHistory(stored, answer []histDay) (merged, changed []histDay) {
 			changed = append(changed, answer[j])
 			j++
 		default:
-			if stored[i] != answer[j] {
+			if !same(stored[i], answer[j]) {
 				changed = append(changed, answer[j])
 			}
 			merged = append(merged, answer[j])
@@ -580,10 +587,12 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 		figs.AvgOrders7d = append(figs.AvgOrders7d, f.avgOrders7d)
 		figs.AvgVols7d = append(figs.AvgVols7d, f.avgVol7d)
 		figs.AvgVols30d = append(figs.AvgVols30d, f.avgVol30d)
-		states.Kinds = append(states.Kinds, marketFetchKind("history", k))
-		states.States = append(states.States, fetchStateOK)
-		states.Details = append(states.Details, "")
-		states.AttemptedAts = append(states.AttemptedAts, u.readAt)
+		if !u.readAt.IsZero() { // a built pair (Universe, Trade hubs) was not read
+			states.Kinds = append(states.Kinds, marketFetchKind("history", k))
+			states.States = append(states.States, fetchStateOK)
+			states.Details = append(states.Details, "")
+			states.AttemptedAts = append(states.AttemptedAts, u.readAt)
+		}
 	}
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
@@ -599,8 +608,10 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 	if err := qtx.SetMarketRegionStatHistoryFigures(ctx, figs); err != nil {
 		return err
 	}
-	if err := qtx.UpsertMarketFetchStates(ctx, states); err != nil {
-		return err
+	if len(states.Kinds) > 0 {
+		if err := qtx.UpsertMarketFetchStates(ctx, states); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -776,4 +787,71 @@ func (app *Application) pruneMarketHistory(ctx context.Context, now time.Time) {
 	if dropped > 0 {
 		logging.Infof("market history: dropped %d rows (one item, one region, one date each) dated before %s", dropped, before)
 	}
+}
+
+// aggregateHistoryMem builds a made-up region's history in memory for
+// types from since on, from its members' days, by the rules of
+// RefreshAggregateHistory: per item and day the volumes and order
+// counts summed, the volume-weighted average (the plain mean when no
+// volume), the highest high and the lowest low. The built days land
+// like a read (without a read time, so no fetch state is written) and
+// the writer stores the ones that changed. A built day differing from
+// the stored one only past the twelfth significant digit (the order
+// sums run in) is unchanged.
+func (app *Application) aggregateHistoryMem(id int64, members, types []int64, since int32, now time.Time) {
+	m := app.histMem
+	members = append([]int64(nil), members...)
+	sort.Slice(members, func(i, j int) bool { return members[i] < members[j] })
+	today := histToday(now)
+	type acc struct {
+		volume, orders int64
+		avgVol, avgSum float64
+		n              int
+		hi, lo         float64
+	}
+	for _, typeID := range types {
+		byDate := map[int32]*acc{}
+		for _, r := range members {
+			for _, d := range daysFrom(m.get(marketKey{RegionID: r, TypeID: typeID}), since) {
+				a := byDate[d.date]
+				if a == nil {
+					a = &acc{hi: d.highest, lo: d.lowest}
+					byDate[d.date] = a
+				}
+				a.volume += d.volume
+				a.orders += int64(d.orders)
+				a.avgVol += d.average * float64(d.volume)
+				a.avgSum += d.average
+				a.n++
+				a.hi = max(a.hi, d.highest)
+				a.lo = min(a.lo, d.lowest)
+			}
+		}
+		if len(byDate) == 0 {
+			continue
+		}
+		built := make([]histDay, 0, len(byDate))
+		for date, a := range byDate {
+			avg := a.avgSum / float64(a.n)
+			if a.volume > 0 {
+				avg = a.avgVol / float64(a.volume)
+			}
+			built = append(built, histDay{date: date, orders: int32(a.orders), average: avg, highest: a.hi, lowest: a.lo, volume: a.volume})
+		}
+		sort.Slice(built, func(i, j int) bool { return built[i].date < built[j].date })
+		key := marketKey{RegionID: id, TypeID: typeID}
+		merged, changed := mergeHistoryBy(daysFrom(m.get(key), historyCutoff(now)), built, histDayNear)
+		// Landed even with no changed day: the figures move with today.
+		m.land(key, merged, changed, figuresFromHistory(merged, today), time.Time{})
+	}
+	m.nudge()
+}
+
+// histDayNear reports two days equal but for float rounding.
+func histDayNear(a, b histDay) bool {
+	near := func(x, y float64) bool {
+		return math.Abs(x-y) <= 1e-12*math.Max(1, math.Max(math.Abs(x), math.Abs(y)))
+	}
+	return a.date == b.date && a.orders == b.orders && a.volume == b.volume &&
+		near(a.average, b.average) && near(a.highest, b.highest) && near(a.lowest, b.lowest)
 }
