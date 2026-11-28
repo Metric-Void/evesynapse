@@ -717,6 +717,14 @@ sweep found none). Each page passes its own list:
 through `Deps.MarketAllRegions`, `Deps.RegionPicks` and
 `Deps.MarketRegions`. It sits in the page head's `.l-head-pick`.
 
+Without JavaScript the box cannot open, so the partial carries its
+own fallback in `<noscript>`, and the box and its chevron hide
+(`html:not(.js)`): in link mode a disclosure (`details.region-nojs`)
+listing the options as plain links, in field mode a plain `<select>`
+under the field's name, placed before the hidden field so its value
+is the one the form sends (every handler reads a parameter's first
+value).
+
 Two modes on the selector's markup:
 
 - **Link mode** (no `Field`): each option is a link. Use it on a
@@ -749,6 +757,15 @@ together (a route's two ends), sit in `.region-pick` wrappers with a
 `.field-label` caption; `.region-picks` sets a pair side by side,
 each wrapping under the other when narrow. Give each its own
 `Label` so screen readers can tell them apart.
+
+Outside the market (the killboard, its leaderboards, sov, search) a
+page keeps the region list and names it already offers, wormhole
+regions included, and builds the picker with `namedRegionPicker`
+(`killOptRegionPicker` for a killboard option list): field mode
+with `Submit` set, so a pick submits the page's filter form with
+every other field kept, and the page's own "no region" wording
+("Anywhere", "All regions") as the first option, which empties the
+field.
 
 ### Auto-refresh pages
 

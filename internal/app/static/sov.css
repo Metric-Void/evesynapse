@@ -21,6 +21,7 @@
 .sov-pick { display: inline-flex; align-items: center; gap: var(--space-2); }
 .sov-pick select { min-height: var(--control-h); max-inline-size: 14rem; padding: 0.2rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--input-bg); color: var(--text); font-size: var(--fs-sm); }
 .sov-pick select:focus-visible { border-color: var(--accent); outline: none; }
+.sov-pick .charselector { margin: 0; width: 14rem; max-width: 100%; }
 
 /* --- Layout: the main column and the standings --- */
 .sov-layout { --l-side: 20rem; --l-main-min: 60%; align-items: flex-start; }

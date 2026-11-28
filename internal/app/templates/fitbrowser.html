@@ -32,10 +32,11 @@
 {{if .Picks}}
 <div class="charselector regionselector" data-charselector{{if .Field}} data-charselector-field{{end}}>
   <input type="text" class="charselector-input" placeholder="Pick a region..." autocomplete="off" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">
-  {{if .Field}}<input type="hidden" name="{{.Field}}"{{if .FieldID}} id="{{.FieldID}}"{{end}} value="{{.Value}}" data-charselector-value>{{end}}
+  <noscript>{{if .Field}}<select class="region-nojs-select" name="{{.Field}}" aria-label="{{if .Label}}{{.Label}}{{else}}Market region{{end}}">{{range .Picks}}<option value="{{if .ID}}{{.ID}}{{end}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{else}}<details class="region-nojs"><summary>{{range .Picks}}{{if .Active}}{{.Name}}{{end}}{{end}}</summary><ul>{{range .Picks}}<li><a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a>{{if .Note}} <small>{{.Note}}</small>{{end}}</li>{{end}}</ul></details>{{end}}</noscript>
+  {{if .Field}}<input type="hidden" name="{{.Field}}"{{if .FieldID}} id="{{.FieldID}}"{{end}} value="{{if .Value}}{{.Value}}{{end}}" data-charselector-value{{if .Submit}} data-autosubmit{{end}}>{{end}}
   <div class="charselector-dropdown" hidden>
     {{range .Picks}}
-    {{if $.Field}}<button type="button" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}" data-value="{{.ID}}">{{else}}<a href="{{.Href}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}">{{end}}
+    {{if $.Field}}<button type="button" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}" data-value="{{if .ID}}{{.ID}}{{end}}">{{else}}<a href="{{.Href}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}">{{end}}
       <span class="charselector-name">{{.Name}}</span>{{if .Note}} <span class="charselector-tags">{{.Note}}</span>{{end}}
     {{if $.Field}}</button>{{else}}</a>{{end}}
     {{end}}

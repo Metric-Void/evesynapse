@@ -69,6 +69,8 @@ type searchPageView struct {
 	SecBands [][2]string
 	RegionID int64
 	Regions  []searchHit
+	// RegionPicker narrows the results to one of Regions.
+	RegionPicker module.RegionPicker
 }
 
 func (app *Application) handleSearchPage(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +110,12 @@ func (app *Application) handleSearchPage(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	sort.Slice(view.Regions, func(i, j int) bool { return view.Regions[i].Name < view.Regions[j].Name })
+	ids := make([]int64, len(view.Regions))
+	names := make([]string, len(view.Regions))
+	for i, r := range view.Regions {
+		ids[i], names[i] = r.ID, r.Name
+	}
+	view.RegionPicker = namedRegionPicker("region", "Any region", view.RegionID, ids, names)
 	if !seen[view.RegionID] {
 		view.RegionID = 0
 	}

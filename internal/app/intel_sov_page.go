@@ -51,7 +51,7 @@ type sovPageView struct {
 	RegionID     int64
 	AllianceID   int64
 	AllianceName string
-	Regions      []sovRegionOpt
+	RegionPicker module.RegionPicker
 	ClearHref    string // the page without the alliance filter
 
 	Tiles []sovTile
@@ -133,12 +133,6 @@ type sovChip struct {
 }
 
 type sovAllianceOpt struct {
-	ID       int64
-	Name     string
-	Selected bool
-}
-
-type sovRegionOpt struct {
 	ID       int64
 	Name     string
 	Selected bool
@@ -397,9 +391,12 @@ func (app *Application) loadSovPage(ctx context.Context, regionID, allianceID in
 		return sovChip{Label: label, Href: h, On: window == w}
 	}
 	v.VulnChips = []sovChip{chip("All", ""), chip("Open now", "open"), chip("Opening in 24h", "soon")}
+	pickIDs := make([]int64, 0, len(regions))
+	pickNames := make([]string, 0, len(regions))
 	for _, r := range regions {
-		v.Regions = append(v.Regions, sovRegionOpt{ID: r.RegionID, Name: r.Name, Selected: r.RegionID == regionID})
+		pickIDs, pickNames = append(pickIDs, r.RegionID), append(pickNames, r.Name)
 	}
+	v.RegionPicker = namedRegionPicker("region", "All regions", regionID, pickIDs, pickNames)
 
 	// The tiles.
 	if sumErr == nil {

@@ -414,25 +414,25 @@ type killLeaderBoard struct {
 }
 
 type killLeadersView struct {
-	Period     string
-	PeriodText string
-	ByISK      bool
-	Periods    []killChip
-	Ranks      []killChip
-	ScopeKind  string
-	ScopeID    int64
-	ScopeName  string
-	ScopeLabel string
-	ScopeHref  string // the scope's killboard feed
-	ClearHref  string
-	Regions    []killOpt
-	ShowRegion bool
-	Hidden     []killOpt
-	Board      string // one board in full, "" for the overview
-	OverHref   string // back to the overview
-	Boards     []killLeaderBoard
-	Updated    string
-	Warming    bool
+	Period       string
+	PeriodText   string
+	ByISK        bool
+	Periods      []killChip
+	Ranks        []killChip
+	ScopeKind    string
+	ScopeID      int64
+	ScopeName    string
+	ScopeLabel   string
+	ScopeHref    string // the scope's killboard feed
+	ClearHref    string
+	RegionPicker module.RegionPicker
+	ShowRegion   bool
+	Hidden       []killOpt
+	Board        string // one board in full, "" for the overview
+	OverHref     string // back to the overview
+	Boards       []killLeaderBoard
+	Updated      string
+	Warming      bool
 }
 
 // killLeadersHref builds a leaderboard URL.
@@ -507,10 +507,12 @@ func (app *Application) handleKillLeaders(w http.ResponseWriter, r *http.Request
 		if v.ScopeKind == "region" {
 			sel = strconv.FormatInt(v.ScopeID, 10)
 		}
+		var regions []killOpt
 		for _, o := range app.killSDE(ctx).regions {
 			o.Selected = o.Value == sel
-			v.Regions = append(v.Regions, o)
+			regions = append(regions, o)
 		}
+		v.RegionPicker = killOptRegionPicker(regions, "All of New Eden")
 		if v.Period != "week" {
 			v.Hidden = append(v.Hidden, killOpt{Value: "period", Label: v.Period})
 		}

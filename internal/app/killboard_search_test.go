@@ -124,6 +124,15 @@ func TestKillboardSearchResolvesNames(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "No pilot, corporation, alliance, system, region or ship matches “zzznomatch”.") {
 		t.Errorf("form search for an unknown name: %d, the miss is not named on the board", code)
 	}
+	// The region filter is the region picker: Anywhere first and
+	// chosen, the regions after it, a pick submits the filters, and a
+	// plain select stands in for readers without JavaScript.
+	if _, _, body := get("/intel/kills/"); !strings.Contains(body, `class="charselector-option active" data-name="Anywhere"`) ||
+		!strings.Contains(body, `data-name="The Forge" data-tags="" data-value="10000002"`) ||
+		!strings.Contains(body, `name="region" value="" data-charselector-value data-autosubmit`) ||
+		!strings.Contains(body, `<select class="region-nojs-select" name="region"`) {
+		t.Error("killboard region filter is not the region picker with Anywhere chosen and a no-script select")
+	}
 	if code, _, body := get("/intel/kills/"); code != http.StatusOK || !strings.Contains(body, `id="kb-q"`) {
 		t.Errorf("the board renders without its search box: %d", code)
 	}

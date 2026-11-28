@@ -14,11 +14,7 @@
       <option value="">Any security</option>
       {{range $v.SecBands}}<option value="{{index . 0}}"{{if eq (index . 0) $v.Sec}} selected{{end}}>{{index . 1}}</option>{{end}}
     </select></small></label>
-  {{if gt (len $v.Regions) 1}}<label><small>Region
-    <select name="region" data-autosubmit>
-      <option value="">Any region</option>
-      {{range $v.Regions}}<option value="{{.ID}}"{{if eq .ID $v.RegionID}} selected{{end}}>{{.Name}}</option>{{end}}
-    </select></small></label>{{end}}
+  {{if gt (len $v.Regions) 1}}<div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" $v.RegionPicker}}</div>{{end}}
   {{end}}{{end}}
   <button class="btn" type="submit">Search</button>
 </form>

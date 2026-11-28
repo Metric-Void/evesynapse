@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -340,4 +341,36 @@ func (app *Application) regionTypeCount(regionID int64) (n int, known bool) {
 	defer app.outerRegionsMu.Unlock()
 	n, known = app.regionTypeCounts[regionID]
 	return n, known
+}
+
+// namedRegionPicker is a field-mode region picker over a page's own
+// region list, ids with their names in the page's order, for a filter
+// form outside the market: anywhere (the page's "no region" wording)
+// comes first, and a pick submits the form under field.
+func namedRegionPicker(field, anywhere string, current int64, ids []int64, names []string) module.RegionPicker {
+	p := module.RegionPicker{Field: field, Value: current, Label: "Region", Submit: true}
+	p.Picks = append(p.Picks, module.RegionPick{Name: anywhere, Tags: "any all anywhere", Active: current == 0})
+	for i, id := range ids {
+		p.Picks = append(p.Picks, module.RegionPick{ID: id, Name: names[i], Active: id == current})
+	}
+	return p
+}
+
+// killOptRegionPicker is namedRegionPicker over a killboard page's
+// region options (the selected one is current).
+func killOptRegionPicker(opts []killOpt, anywhere string) module.RegionPicker {
+	var current int64
+	ids := make([]int64, 0, len(opts))
+	names := make([]string, 0, len(opts))
+	for _, o := range opts {
+		id, err := strconv.ParseInt(o.Value, 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		ids, names = append(ids, id), append(names, o.Label)
+		if o.Selected {
+			current = id
+		}
+	}
+	return namedRegionPicker("region", anywhere, current, ids, names)
 }
