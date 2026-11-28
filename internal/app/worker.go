@@ -184,7 +184,7 @@ func (app *Application) runWorker(ctx context.Context) {
 	// worker has stopped and Close may close the database handles
 	// without any pass still querying them.
 	var children sync.WaitGroup
-	children.Add(14)
+	children.Add(15)
 
 	// The public killmail stream (killfeed.go) is its own paced
 	// loop: one file every 100 ms while kills arrive, six seconds
@@ -287,6 +287,12 @@ func (app *Application) runWorker(ctx context.Context) {
 	go func() {
 		defer children.Done()
 		app.runContractLane(ctx)
+	}()
+	// The history lane (market_history_lane.go): every swept pair's
+	// daily history, kept current beside the sweeps.
+	go func() {
+		defer children.Done()
+		app.runHistoryLane(ctx)
 	}()
 	// Running fleets (fleet_read.go), read every minute whatever the
 	// character pass is doing.

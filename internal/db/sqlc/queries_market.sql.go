@@ -2350,6 +2350,40 @@ func (q *Queries) ListMarketRegionAvgVolumes(ctx context.Context, regionID int64
 	return items, nil
 }
 
+const listMarketRegionStatPairs = `-- name: ListMarketRegionStatPairs :many
+SELECT region_id, type_id FROM market_region_stats
+WHERE region_id < 11000000 OR region_id = 19000001
+ORDER BY (region_id = ANY($1::bigint[])) DESC, region_id, type_id
+`
+
+type ListMarketRegionStatPairsRow struct {
+	RegionID int64 `json:"region_id"`
+	TypeID   int64 `json:"type_id"`
+}
+
+// Every (region, item) the sweeps hold a stats row for in a real
+// region (K-space and the global market), the given hubs first: the
+// history lane keeps each pair's history current.
+func (q *Queries) ListMarketRegionStatPairs(ctx context.Context, hubRegions []int64) ([]ListMarketRegionStatPairsRow, error) {
+	rows, err := q.db.Query(ctx, listMarketRegionStatPairs, hubRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketRegionStatPairsRow
+	for rows.Next() {
+		var i ListMarketRegionStatPairsRow
+		if err := rows.Scan(&i.RegionID, &i.TypeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketRegionStatsByRegion = `-- name: ListMarketRegionStatsByRegion :many
 SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,

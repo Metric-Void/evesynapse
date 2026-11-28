@@ -77,6 +77,13 @@ FROM market_history
 WHERE region_id = $1 AND type_id = $2
 ORDER BY date DESC
 LIMIT sqlc.arg(row_limit)::bigint;
+-- name: ListMarketRegionStatPairs :many
+-- Every (region, item) the sweeps hold a stats row for in a real
+-- region (K-space and the global market), the given hubs first: the
+-- history lane keeps each pair's history current.
+SELECT region_id, type_id FROM market_region_stats
+WHERE region_id < 11000000 OR region_id = 19000001
+ORDER BY (region_id = ANY(sqlc.arg(hub_regions)::bigint[])) DESC, region_id, type_id;
 -- name: InsertMarketHistoryBackfill :execrows
 -- Daily history rows from the one-time archive backfill, a batch per
 -- statement. A row already stored (one fetched from ESI, or an earlier

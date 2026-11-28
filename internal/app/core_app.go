@@ -197,6 +197,11 @@ type Application struct {
 	// histFetchMu serializes market history fetches (cycle and urgent)
 	// apart from fetchMu, for the same reason.
 	histFetchMu sync.Mutex
+	// historyLaneMu guards historyLaneDone: ESI's latest history day
+	// the history lane has read every pair since
+	// (market_history_lane.go).
+	historyLaneMu   sync.Mutex
+	historyLaneDone time.Time
 	// intelAnalysisMu serializes the intel reports' name and
 	// affiliation lookups (intel_analysis.go).
 	intelAnalysisMu sync.Mutex
