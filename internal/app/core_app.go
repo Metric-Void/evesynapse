@@ -262,6 +262,15 @@ type Application struct {
 	hubBooks   map[int64]*hubBook
 	hubWindows map[int64]esiWindow
 
+	// outerRegionsMu guards outerRegions, the K-space regions outside
+	// the trade hubs (market_outer_regions.go), read from the SDE at
+	// outerRegionsAt. outerSweepBusy is set while an outer region's
+	// read runs beside the hub pass.
+	outerRegionsMu sync.Mutex
+	outerRegions   []int64
+	outerRegionsAt time.Time
+	outerSweepBusy atomic.Bool
+
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
 	// each other's committed stats without lock-ordering conflicts.
@@ -1755,6 +1764,8 @@ func (app *Application) GlobalMarketRegion() int64 { return globalMarketRegion }
 func (app *Application) MarketRegionName(ctx context.Context, id int64) (string, bool) {
 	return app.marketRegionName(ctx, id)
 }
+
+func (app *Application) MarketHubName(id int64) (string, bool) { return marketStaticRegionName(id) }
 
 func (app *Application) MarketHubRegion(id int64) bool { return marketHubRegion(id) }
 

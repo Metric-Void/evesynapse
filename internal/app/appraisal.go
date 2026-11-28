@@ -232,7 +232,7 @@ func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, t
 		return out, nil
 	}
 	loadRegion := func(regID int64, ids []int64) error {
-		if hb := app.heldHubBook(regID); hb != nil && time.Since(hb.sweptAt) <= hubBookServeMaxAge {
+		if hb := app.heldHubBook(regID); hb != nil && time.Since(hb.sweptAt) <= bookServeMaxAge(app.regionGate(regID, time.Now())) {
 			for _, id := range ids {
 				tb := hb.types[id]
 				if tb == nil || len(tb.buys) == 0 {

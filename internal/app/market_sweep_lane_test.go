@@ -161,6 +161,85 @@ func TestSweepConcurrentRegionsBothComplete(t *testing.T) {
 	}
 }
 
+// heldRegionTransport answers like pagedBookTransport but holds every
+// request for one region until release is closed.
+type heldRegionTransport struct {
+	*pagedBookTransport
+	held    int64
+	release chan struct{}
+}
+
+func (h *heldRegionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	var regionID int64
+	fmt.Sscanf(req.URL.Path, "/markets/%d/orders/", &regionID)
+	if regionID == h.held {
+		select {
+		case <-h.release:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	}
+	return h.pagedBookTransport.RoundTrip(req)
+}
+
+// TestMarketLaneHubSweepNeverWaitsForOuterRegion pins the lane's two
+// readers: with a hub and an outer region both due, one lane step
+// stores the hub while the outer region's read is still held, and the
+// outer region stores once its read is released. Afterwards each
+// keeps its own gate: six minutes on, the hub is due and the outer
+// region is not; sixteen minutes on, both are.
+func TestMarketLaneHubSweepNeverWaitsForOuterRegion(t *testing.T) {
+	inner := &pagedBookTransport{books: map[int64][][]esi.MarketOrder{}}
+	transport := &heldRegionTransport{pagedBookTransport: inner, held: 10000060, release: make(chan struct{})}
+	app, _, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_regions (region_id, name) VALUES (10000060, 'Delve') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("seed region: %v", err)
+	}
+	for _, region := range sweptRegions {
+		if region.ID != 10000002 {
+			markRegionFresh(t, q, region.ID)
+		}
+	}
+	inner.books[10000002] = [][]esi.MarketOrder{{{OrderID: 1, TypeID: 34, Price: 5, VolumeRemain: 10}}}
+	inner.books[10000060] = [][]esi.MarketOrder{{{OrderID: 2, TypeID: 34, Price: 7, VolumeRemain: 10}}}
+
+	stored := func(regionID int64) bool {
+		var n int
+		if err := app.db.QueryRowContext(ctx, `SELECT count(*) FROM market_region_stats WHERE region_id = $1 AND type_id = 34`, regionID).Scan(&n); err != nil {
+			t.Fatalf("read stats: %v", err)
+		}
+		return n > 0
+	}
+
+	app.runMarketLaneStep(ctx)
+	if !stored(10000002) {
+		t.Fatal("The Forge was not stored while the Delve read was held")
+	}
+	if stored(10000060) {
+		t.Fatal("Delve was stored before its read was released")
+	}
+	close(transport.release)
+	deadline := time.Now().Add(10 * time.Second)
+	for app.outerSweepBusy.Load() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !stored(10000060) {
+		t.Fatal("Delve was not stored after its read was released")
+	}
+
+	now := time.Now()
+	if !app.regionSweepDue(ctx, 10000002, now.Add(6*time.Minute)) {
+		t.Error("The Forge is not due six minutes after its sweep")
+	}
+	if app.regionSweepDue(ctx, 10000060, now.Add(6*time.Minute)) {
+		t.Error("Delve is due six minutes after its sweep; its gate is fifteen")
+	}
+	if !app.regionSweepDue(ctx, 10000060, now.Add(16*time.Minute)) {
+		t.Error("Delve is not due sixteen minutes after its sweep")
+	}
+}
+
 func TestSweepWaitsWhenBudgetCannotCoverTheBook(t *testing.T) {
 	transport := &pagedBookTransport{books: map[int64][][]esi.MarketOrder{}, remaining: 1100}
 	app, _, q := buildCorpTestApp(t, transport)

@@ -151,11 +151,6 @@ func newHubBook(pages [][]esi.MarketOrder) *hubBook {
 	return b
 }
 
-// hubBookServeMaxAge is how old a held hub book may be and still
-// serve: two sweep gates and a margin. Past it (the sweeps stopped)
-// the surfaces go back to asking ESI.
-var hubBookServeMaxAge = 2*regionSweepGate + 5*time.Minute
-
 // heldHubBook is the region's held book, or nil.
 func (app *Application) heldHubBook(regionID int64) *hubBook {
 	app.hubBooksMu.RLock()
@@ -181,7 +176,7 @@ func (app *Application) holdHubBook(regionID int64, b *hubBook) {
 // the region; an item absent from a held book has no orders there.
 func (app *Application) hubOrderBook(regionID, typeID int64) (sells, buys []esi.MarketOrder, sweptAt time.Time, ok bool) {
 	b := app.heldHubBook(regionID)
-	if b == nil || time.Since(b.sweptAt) > hubBookServeMaxAge {
+	if b == nil || time.Since(b.sweptAt) > bookServeMaxAge(app.regionGate(regionID, time.Now())) {
 		return nil, nil, time.Time{}, false
 	}
 	tb := b.types[typeID]

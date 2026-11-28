@@ -21,6 +21,7 @@ import (
 
 	json "github.com/goccy/go-json"
 
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
 )
@@ -65,22 +66,32 @@ const (
 )
 
 // regionSweepDue reports whether a region may start a sweep now: its
-// stats are about regionSweepGate old and ESI has just rolled the
-// region's book over to a new copy. A region whose stats are twice
+// stats are about its gate old (regionGate) and ESI has just rolled
+// the region's book over to a new copy. A region whose stats are twice
 // the gate old starts at once, whatever the window.
 func (app *Application) regionSweepDue(ctx context.Context, regionID int64, now time.Time) bool {
 	state, err := app.queries.GetMarketFetchState(ctx, regionSweepKind(regionID))
 	if err != nil {
 		return true // never swept
 	}
+	return app.sweepDueFrom(regionID, &state, now)
+}
+
+// sweepDueFrom is regionSweepDue over a fetch state already read; a
+// nil state is a region never swept.
+func (app *Application) sweepDueFrom(regionID int64, state *db.MarketFetchState, now time.Time) bool {
+	if state == nil {
+		return true
+	}
 	if state.State == fetchStateError {
 		return now.Sub(state.AttemptedAt) >= marketFetchErrorGate
 	}
+	gate := app.regionGate(regionID, now)
 	age := now.Sub(state.AttemptedAt)
-	if age < regionSweepGate-sweepGateLead {
+	if age < gate-sweepGateLead {
 		return false
 	}
-	if age >= 2*regionSweepGate {
+	if age >= 2*gate {
 		return true
 	}
 	app.hubBooksMu.RLock()
@@ -239,7 +250,7 @@ func (app *Application) sweepResumable(regionID int64, now time.Time) bool {
 // covers every page it still needs.
 func (app *Application) sweepRegion(ctx context.Context, regionID int64, allowance *fetchBudget, limitHit *atomic.Bool, claims *sweepTokenClaims) regionSweepOutcome {
 	var out regionSweepOutcome
-	label := marketRegionLabel(regionID)
+	label := app.regionLogLabel(regionID)
 	if !allowance.take() {
 		return out
 	}
@@ -361,7 +372,7 @@ func (app *Application) sweepRegion(ctx context.Context, regionID int64, allowan
 // rollover; a shutdown is nobody's failure; any other failure
 // enters the region's backoff.
 func (app *Application) sweepFailed(ctx context.Context, regionID int64, page int, err error, limitHit *atomic.Bool, out regionSweepOutcome) regionSweepOutcome {
-	label := marketRegionLabel(regionID)
+	label := app.regionLogLabel(regionID)
 	switch {
 	case errors.Is(err, esi.ErrErrorLimit):
 		limitHit.Store(true)
@@ -456,10 +467,36 @@ func (app *Application) afterRegionStore(ctx context.Context, regionID int64, re
 	if res.written == 0 && len(res.gone) == 0 {
 		return
 	}
-	if res.full {
+	switch {
+	case !statPackRegion(regionID):
+		app.publishWatchedStatRows(ctx, regionID, res.changed)
+	case res.full:
 		app.refreshStatPackRegion(ctx, regionID)
-	} else {
+	default:
 		app.refreshStatPackTypes(ctx, regionID, res.changed, res.gone)
 	}
 	app.refreshIndustryRecipeValues(ctx, regionID, time.Now())
+}
+
+// publishWatchedStatRows sends a region's written rows to the live
+// market streams watching them, for a region the stat pack does not
+// hold: only the items a stream watches are read back.
+func (app *Application) publishWatchedStatRows(ctx context.Context, regionID int64, changed []int64) {
+	var watched []int64
+	for _, typeID := range changed {
+		if app.marketLive.hasSubscriber(regionID, typeID) {
+			watched = append(watched, typeID)
+		}
+	}
+	if len(watched) == 0 {
+		return
+	}
+	rows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: regionID, Column2: watched})
+	if err != nil {
+		logging.Warnf("worker: live rows for %s: %v", marketRegionLabel(regionID), err)
+		return
+	}
+	for _, r := range rows {
+		app.publishMarketStatRow(db.MarketRegionStat(r))
+	}
 }

@@ -93,6 +93,8 @@ func (app *Application) freshnessReadings(ctx context.Context, now time.Time, wi
 		out = append(out, freshReading{name: "Market orders · " + r.Name, cad: cadenceMarketOrders, at: at, ok: ok})
 	}
 	queries++
+	out = append(out, app.outerRegionsReading(ctx, now))
+	queries++
 	contractAt := map[int64]time.Time{}
 	if rs, err := app.queries.StatsPubContractSweeps(ctx, regionIDs); err == nil {
 		for _, r := range rs {
