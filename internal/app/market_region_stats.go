@@ -225,6 +225,18 @@ func marketRegionLabel(regionID int64) string {
 	return strconv.FormatInt(regionID, 10)
 }
 
+// regionLogLabel names a region for logs like marketRegionLabel,
+// naming any other region from the in-memory SDE when it can.
+func (app *Application) regionLogLabel(regionID int64) string {
+	if name, ok := marketStaticRegionName(regionID); ok {
+		return name
+	}
+	if name, ok := app.sdeRegion(regionID); ok && name != "" {
+		return name
+	}
+	return strconv.FormatInt(regionID, 10)
+}
+
 // regionStoreResult is what one stored sweep wrote: whether it was a
 // full write, the items written and the items removed, and how many
 // station rows it wrote.
@@ -742,6 +754,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if res.full {
 		scope = []int64{}
 	}
+	// The hub extras (ranked movers, the change feed, LP offer values,
+	// basket values) are written for the hubs and the global market
+	// only; the surfaces that read them offer only those regions.
+	extras := storesHubExtras(regionID)
 	if len(res.changed) > 0 {
 		// The stat pack's trend and mover figures (schemas 101, 188, 189),
 		// so a reader never sees today's prices beside yesterday's trends.
@@ -752,8 +768,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 		// Ranked movers (schema 189), so Trends and Market Movers
 		// read stored rows in rank order with LIMIT only.
-		if err := refreshMarketMoversRankedTx(ctx, qtx, regionID, now); err != nil {
-			return res, fmt.Errorf("ranked movers: %w", err)
+		if extras {
+			if err := refreshMarketMoversRankedTx(ctx, qtx, regionID, now); err != nil {
+				return res, fmt.Errorf("ranked movers: %w", err)
+			}
 		}
 		// The 30-day price line every hover card reads (schema 121).
 		if _, err := qtx.RefreshMarketStatPackSparks(ctx, db.RefreshMarketStatPackSparksParams{
@@ -764,22 +782,26 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		// The change feed (schema 106) compares the traded history
 		// medians (and trailing 7-day supply/spread baseline), gated
 		// by the shared ISK/trade floors and hub-scaled threshold.
-		if _, err := qtx.DetectMarketChanges(ctx, db.DetectMarketChangesParams{
-			RegionID:  regionID,
-			Day:       day,
-			Now:       now,
-			MinMove:   markethistory.DefaultChangeMinMove(regionID),
-			MinIsk:    float64(markethistory.DefaultMinISK(regionID)),
-			MinTrades: float64(markethistory.DefaultMinTrades),
-			TypeIds:   scope,
-		}); err != nil {
-			return res, fmt.Errorf("change feed: %w", err)
+		if extras {
+			if _, err := qtx.DetectMarketChanges(ctx, db.DetectMarketChangesParams{
+				RegionID:  regionID,
+				Day:       day,
+				Now:       now,
+				MinMove:   markethistory.DefaultChangeMinMove(regionID),
+				MinIsk:    float64(markethistory.DefaultMinISK(regionID)),
+				MinTrades: float64(markethistory.DefaultMinTrades),
+				TypeIds:   scope,
+			}); err != nil {
+				return res, fmt.Errorf("change feed: %w", err)
+			}
 		}
 	}
-	if err := qtx.PruneMarketChanges(ctx, db.PruneMarketChangesParams{
-		RegionID: regionID, BeforeDay: now.AddDate(0, 0, -marketChangeKeepDays).Format("2006-01-02"),
-	}); err != nil {
-		return res, fmt.Errorf("change feed prune: %w", err)
+	if extras {
+		if err := qtx.PruneMarketChanges(ctx, db.PruneMarketChangesParams{
+			RegionID: regionID, BeforeDay: now.AddDate(0, 0, -marketChangeKeepDays).Format("2006-01-02"),
+		}); err != nil {
+			return res, fmt.Errorf("change feed prune: %w", err)
+		}
 	}
 	// LP offer values (schema 102) read the stat pack just written,
 	// behind a savepoint: the LP rebuild is a secondary surface, and
@@ -788,29 +810,31 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	// then update only offers affected by moved types.
 	needFullLP := res.full || !app.lpRegionRefreshed(regionID)
 	lpRefreshedOK := false
-	if _, err := tx.Exec(ctx, "SAVEPOINT lp_values"); err != nil {
-		return res, err
-	}
-	var lpErr error
-	if needFullLP {
-		lpErr = app.refreshLPOfferValues(ctx, qtx, regionID, now)
-	} else {
-		lpErr = app.refreshLPOfferValuesForTypes(ctx, qtx, regionID, touched, now)
-	}
-	if lpErr != nil {
-		logging.Errorf("worker: lp offer values in sweep of %s: %v", marketRegionLabel(regionID), lpErr)
-		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT lp_values"); err != nil {
-			return res, fmt.Errorf("lp offer values: %w", err)
+	if extras {
+		if _, err := tx.Exec(ctx, "SAVEPOINT lp_values"); err != nil {
+			return res, err
 		}
-	} else if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT lp_values"); err != nil {
-		return res, err
-	} else {
-		lpRefreshedOK = true
-	}
-	// Basket values (schema 103): today's value of every basket
-	// priced in this region, from the same rows.
-	if err := refreshBasketValues(ctx, tx, regionID, day); err != nil {
-		return res, fmt.Errorf("basket values: %w", err)
+		var lpErr error
+		if needFullLP {
+			lpErr = app.refreshLPOfferValues(ctx, qtx, regionID, now)
+		} else {
+			lpErr = app.refreshLPOfferValuesForTypes(ctx, qtx, regionID, touched, now)
+		}
+		if lpErr != nil {
+			logging.Errorf("worker: lp offer values in sweep of %s: %v", marketRegionLabel(regionID), lpErr)
+			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT lp_values"); err != nil {
+				return res, fmt.Errorf("lp offer values: %w", err)
+			}
+		} else if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT lp_values"); err != nil {
+			return res, err
+		} else {
+			lpRefreshedOK = true
+		}
+		// Basket values (schema 103): today's value of every basket
+		// priced in this region, from the same rows.
+		if err := refreshBasketValues(ctx, tx, regionID, day); err != nil {
+			return res, fmt.Errorf("basket values: %w", err)
+		}
 	}
 
 	for start := 0; start < len(stationKeys); start += sweepBatchSize {
@@ -1024,6 +1048,18 @@ const marketDailyKeepDays = 400
 func pruneDailyStats(ctx context.Context, q *db.Queries, regionID int64, now time.Time) error {
 	before := now.UTC().AddDate(0, 0, -marketDailyKeepDays).Format("2006-01-02")
 	return q.PruneMarketRegionStatsDaily(ctx, db.PruneMarketRegionStatsDailyParams{RegionID: regionID, Before: before})
+}
+
+// storesHubExtras reports whether a region's sweep writes the hub
+// extras: ranked movers, the change feed, LP offer values and basket
+// values. Only the hubs and the global market (sweptRegions) do.
+func storesHubExtras(regionID int64) bool {
+	for _, r := range sweptRegions {
+		if r.ID == regionID {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshMarketMoversRankedTx replaces one region's pre-ranked mover rows
