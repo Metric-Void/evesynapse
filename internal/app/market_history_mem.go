@@ -215,7 +215,7 @@ func (app *Application) loadHistoryMem(ctx context.Context) error {
 	for k := range pending {
 		app.reloadHistoryPair(ctx, k)
 	}
-	logging.Infof("market history: %d days of %d pairs in memory in %s", n, len(series), time.Since(start).Round(time.Millisecond))
+	logging.Infof("market history: %d rows (one item, one region, one date each) of %d pairs in memory in %s", n, len(series), time.Since(start).Round(time.Millisecond))
 	return nil
 }
 
@@ -576,6 +576,6 @@ func (app *Application) pruneMarketHistory(ctx context.Context, now time.Time) {
 	}
 	app.historyPrunedOn.Store(day)
 	if dropped > 0 {
-		logging.Infof("market history: dropped %d days before %s", dropped, before)
+		logging.Infof("market history: dropped %d rows (one item, one region, one date each) dated before %s", dropped, before)
 	}
 }
