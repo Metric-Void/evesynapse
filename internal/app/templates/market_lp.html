@@ -29,11 +29,8 @@
         {{range .Stores}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
     </label>
-    <label class="lp-field"><span>Sell in</span>
-      <select name="region">
-        {{range .Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select>
-    </label>
+    <div class="lp-field region-pick"><span class="field-label">Sell in</span>{{template "regionselector" .Picker}}</div>
+    <input type="hidden" name="region" value="{{.RegionID}}">
     <label class="lp-field"><span>Sell by</span>
       <select name="side">
         <option value="sell"{{if not .Instant}} selected{{end}}>Listing a sell order</option>

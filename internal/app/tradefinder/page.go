@@ -131,7 +131,8 @@ type tradefinderView struct {
 	OriginName    string
 	DestID        int64
 	DestName      string
-	Regions       []module.RegionChoice
+	OriginPicker  module.RegionPicker
+	DestPicker    module.RegionPicker
 	MinMargin     string // margin-% floor as typed (echoed in the form)
 	MinISK        int64  // destination 7-day average ISK-traded/day floor
 	MinISKParam   string
@@ -267,11 +268,10 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 	// Anonymous readers get perfect skills and relations.
 	pricer := app.deps.TradePricer(ctx, q, "/market/tradefinder/")
 	view.Selector = pricer.ScopeControl()
-	for _, region := range app.deps.MarketRegions() {
-		view.Regions = append(view.Regions, module.RegionChoice{
-			ID: region.ID, Name: region.Name,
-		})
-	}
+	// Each picker's links keep the other's choice and the filters.
+	all := app.deps.MarketAllRegions(ctx)
+	view.OriginPicker = module.RegionPicker{Label: "Buy in", Picks: app.deps.RegionPicks(ctx, all, originID, module.RegionQueryHref("/market/tradefinder/", q, "origin"))}
+	view.DestPicker = module.RegionPicker{Label: "Sell in", Picks: app.deps.RegionPicks(ctx, all, destID, module.RegionQueryHref("/market/tradefinder/", q, "destination"))}
 
 	originStats, err := app.queries.GetMarketRegionStatsStamp(ctx, originID)
 	if err != nil {

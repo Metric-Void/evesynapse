@@ -60,7 +60,7 @@ type scannerRow struct {
 type scannerView struct {
 	RegionID      int64
 	RegionName    string
-	Regions       []module.RegionChoice
+	Picker        module.RegionPicker
 	MinISK        int64 // regional 7-day average ISK-traded/day floor
 	MinISKParam   string
 	MinISKChoices []markethistory.ISKFloorChoice
@@ -177,11 +177,11 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 	// below. Anonymous readers get perfect skills and relations.
 	pricer := app.deps.TradePricer(ctx, q, "/market/scanner/")
 	view.Selector = pricer.ScopeControl()
+	hubs := make([]int64, 0, len(app.deps.MarketRegions()))
 	for _, region := range app.deps.MarketRegions() {
-		view.Regions = append(view.Regions, module.RegionChoice{
-			ID: region.ID, Name: region.Name, Active: region.ID == regionID,
-		})
+		hubs = append(hubs, region.ID)
 	}
+	view.Picker = module.RegionPicker{Picks: app.deps.RegionPicks(ctx, hubs, regionID, module.RegionQueryHref("/market/scanner/", q, "region"))}
 
 	// The freshest station-stat write stamps the page: how
 	// current the prices a reader is judging are. No rows at

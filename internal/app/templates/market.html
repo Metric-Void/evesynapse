@@ -18,6 +18,7 @@
     <input type="hidden" name="region" id="market-region" value="{{$m.Region}}">
     <button class="btn" type="submit">Search</button>
   </form>
+  {{with $m.RegionPicker}}<div class="l-head-pick mkt-region-pick">{{template "regionselector" .}}</div>{{end}}
   {{with $m.Browse}}
   <form method="get" action="/market/" class="mb-filters" data-browse-form>
     {{if .GroupID}}<input type="hidden" name="group" value="{{.GroupID}}">{{end}}
@@ -39,6 +40,7 @@
   <input type="hidden" name="region" id="market-region" value="{{$m.Region}}">
   <button class="btn" type="submit">Search</button>
 </form>
+{{with $m.RegionPicker}}<div class="l-head-pick mkt-region-pick">{{template "regionselector" .}}</div>{{end}}
 {{end}}
 
 {{if .Market.Item}}
@@ -100,9 +102,7 @@
         <h2>{{$item.Name}}<a class="info-link" href="/items/type/{{$item.TypeID}}/" title="Item details" aria-label="Item details of {{$item.Name}}">i</a></h2>
       </div>
     </div>
-    <nav class="region-pills" aria-label="Region">
-      {{range $item.Regions}}<a href="/market/?type={{$item.TypeID}}&region={{.ID}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{.Name}}</a>{{end}}
-    </nav>
+    {{with $m.RegionPicker}}<div class="l-head-pick mkt-region-pick">{{template "regionselector" .}}</div>{{end}}
   </div>
 
   <div class="l-console mkt-console" data-depth="{{if and .Market.Watchlist .Market.Watchlist.Query}}2{{else}}1{{end}}" data-market-live data-type-id="{{$item.TypeID}}" data-region-id="{{$item.RegionID}}">

@@ -43,7 +43,7 @@ type leaderboardRow struct {
 type leaderboardView struct {
 	RegionID int64  // 0 = all regions
 	Sort     string // "value" (default) or "orders"
-	Regions  []module.RegionChoice
+	Picker   module.RegionPicker
 	HasData  bool
 	AsOf     string // "Figures last gathered Oct 5, 1:04 PM"
 	Rows     []leaderboardRow
@@ -87,19 +87,15 @@ func (app *page) buildLeaderboardView(ctx context.Context, q url.Values) *leader
 			view.RegionID = regionID
 		}
 	}
-	regions := []module.RegionChoice{{ID: 0, Name: "All regions", Active: view.RegionID == 0}}
-	for _, region := range app.deps.MarketRegions() {
-		regions = append(regions, module.RegionChoice{ID: region.ID, Name: region.Name, Active: view.RegionID == region.ID})
-	}
-	view.Regions = regions
+	all := app.deps.MarketAllRegions(ctx)
+	href := module.RegionQueryHref("/market/leaderboard/", q, "region")
+	view.Picker = module.RegionPicker{Picks: append(
+		[]module.RegionPick{{ID: 0, Name: "All regions", Tags: "all every", Href: href(0), Active: view.RegionID == 0}},
+		app.deps.RegionPicks(ctx, all, view.RegionID, href)...)}
 
-	var regionIDs []int64
+	regionIDs := all
 	if view.RegionID != 0 {
 		regionIDs = []int64{view.RegionID}
-	} else {
-		for _, region := range app.deps.MarketRegions() {
-			regionIDs = append(regionIDs, region.ID)
-		}
 	}
 
 	var rows []db.MarketStationLeaderboard

@@ -18,11 +18,8 @@
 </div>
 
 <form method="get" action="/market/scanner/" class="l-panel mk-filters l-root">
-  <label><small>Region</small>
-    <select name="region">
-      {{range $s.Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}
-    </select>
-  </label>
+  <div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" $s.Picker}}</div>
+  <input type="hidden" name="region" value="{{$s.RegionID}}">
   <label><small>At least ISK traded per day ({{$s.RegionName}})</small>
     <select name="minisk">
       {{range $s.MinISKChoices}}<option value="{{.Value}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}

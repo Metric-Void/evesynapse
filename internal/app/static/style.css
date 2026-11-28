@@ -1181,8 +1181,8 @@ tbody tr:hover td, tbody tr:hover th { background: var(--row-hover, rgba(255, 10
   padding: 0.6rem 0.85rem;
   box-shadow: rgba(0, 0, 0, 0.425) 0 1px 0, rgba(255, 255, 255, 0.08) 0 1px 0 inset;
 }
-/* The notice takes the pill buttons' treatment (.btn-quiet,
-   .region-pills): their dark glass paint under the amber tint,
+/* The notice takes the quiet buttons' treatment (.btn-quiet):
+   their dark glass paint under the amber tint,
    and their backdrop blur at the same level. The paint layer is
    the half that shows everywhere, where the panel glass is
    stripped (home) the bar rides the raw sky, and a backdrop
@@ -5184,6 +5184,11 @@ html[data-scheme="soe"] .searchwrap input[type="text"] { background-image: url("
   color: var(--gold);
 }
 .charselector-option[hidden] { display: none; }
+/* Labelled region pickers side by side (a route's two ends): each
+   takes a share of the row and wraps under the other when narrow. */
+.region-picks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.region-pick { display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 14rem; min-width: 0; }
+.region-pick .charselector { margin: 0; max-width: none; }
 button.charselector-option { background: none; border: none; width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .charselector-tags {
   font-size: var(--fs-2xs);

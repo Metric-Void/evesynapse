@@ -1777,6 +1777,14 @@ func (app *Application) MarketHubName(id int64) (string, bool) { return marketSt
 
 func (app *Application) MarketHubRegion(id int64) bool { return marketHubRegion(id) }
 
+func (app *Application) MarketAllRegions(ctx context.Context) []int64 {
+	return app.marketAllRegions(ctx)
+}
+
+func (app *Application) RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []module.RegionPick {
+	return app.regionPicks(ctx, ids, current, href)
+}
+
 func (app *Application) QueueHistoryWant(ctx context.Context, regionID, typeID int64) error {
 	return app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 		RegionID: regionID, TypeID: typeID, LastRequestedAt: time.Now().UTC(), Priority: wantOrbit,

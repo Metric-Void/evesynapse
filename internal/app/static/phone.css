@@ -126,7 +126,7 @@
      ragged block scrolls sideways as one line instead, edge to
      edge with the page glass, its right edge fading. A new chip
      row joins this list. */
-  .region-pills, .browse-sorts {
+  .browse-sorts {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -138,7 +138,7 @@
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
     mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
   }
-  .region-pills::-webkit-scrollbar, .browse-sorts::-webkit-scrollbar { display: none; }
+  .browse-sorts::-webkit-scrollbar { display: none; }
   .browse-sorts { align-items: center; gap: 0.4rem; white-space: nowrap; }
 
   /* Table filter boxes span the column on a phone. */

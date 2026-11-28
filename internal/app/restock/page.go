@@ -20,7 +20,7 @@ import (
 //
 // Target stock levels per item. For each target the page shows what's
 // currently listed (open sell orders), the shortfall against target,
-// and the estimated restock cost at the selected hub's market sell
+// and the estimated restock cost at the selected region's market sell
 // prices, with each price's as-of timestamp. min_margin_pct is stored
 // for future margin-threshold alerts (not yet enforced).
 // ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ type restockRow struct {
 	PriceAsOf   string
 	PriceSource string
 	PriceKnown  bool
-	// Spark is the unit price's hover card: the selected hub's stored
+	// Spark is the unit price's hover card: the selected region's stored
 	// 30-day line, the region the unit price reads.
 	Spark template.HTML
 	// Raw values for sorting.
@@ -50,7 +50,7 @@ type restockRow struct {
 type restockView struct {
 	RegionID   int64
 	RegionName string
-	Regions    []module.RegionChoice
+	Picker     module.RegionPicker
 	AsOf       string
 	Rows       []restockRow
 	HasData    bool
@@ -97,18 +97,10 @@ func (app *page) handleRestock(w http.ResponseWriter, r *http.Request) {
 
 func (app *page) buildRestockView(ctx context.Context, r *http.Request) *restockView {
 	regionID, regionName := app.restockRegion(ctx, r.URL.Query().Get("region"))
-	regions := make([]module.RegionChoice, 0, len(app.deps.MarketRegions()))
-	for _, reg := range app.deps.MarketRegions() {
-		regions = append(regions, module.RegionChoice{
-			ID:     reg.ID,
-			Name:   reg.Name,
-			Active: reg.ID == regionID,
-		})
-	}
 	view := &restockView{
 		RegionID:   regionID,
 		RegionName: regionName,
-		Regions:    regions,
+		Picker:     module.RegionPicker{Picks: app.deps.RegionPicks(ctx, app.deps.MarketAllRegions(ctx), regionID, module.RegionHref(r, "region"))},
 	}
 	if stamp, err := app.queries.GetMarketRegionStatsStamp(ctx, regionID); err == nil {
 		if at, ok := stamp.Stamp.(time.Time); ok && !at.IsZero() {
@@ -134,7 +126,7 @@ func (app *page) buildRestockView(ctx context.Context, r *http.Request) *restock
 	listedByType := app.restockListedQty(ctx, r)
 
 	// Price all target types in one batched pass through the shared
-	// appraisal core for the selected hub: own swept typical sell
+	// appraisal core for the selected region: own swept typical sell
 	// first, then stored estimate, then labeled fallback, then build
 	// cost, never CCP's guide average.
 	priceLines := make([]module.AppraisalLine, len(targets))

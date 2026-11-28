@@ -824,11 +824,11 @@ type resultView struct {
 
 	HubStrip   []hubTotal
 	Basis      pricingBasis
-	Hubs       []hubOption // hub choices for the reprice form
-	RepriceURL string      // where the reprice form posts, when offered
-	Created    string      // "Oct 17, 2026, 6:52 PM" for a stored snapshot
-	Shared     bool        // rendered from a share link
-	OwnID      int64       // the signed-in owner's appraisal id, when it is theirs
+	Hubs       module.RegionPicker // hub choices for the reprice form
+	RepriceURL string              // where the reprice form posts, when offered
+	Created    string              // "Oct 17, 2026, 6:52 PM" for a stored snapshot
+	Shared     bool                // rendered from a share link
+	OwnID      int64               // the signed-in owner's appraisal id, when it is theirs
 	ShareURL   string
 	CanDelete  bool   // the viewer created this appraisal and may delete it
 	DeleteURL  string // where the delete form posts, when CanDelete
@@ -842,7 +842,7 @@ type appraiseView struct {
 	SignedIn  bool
 	Input     string
 	Basis     pricingBasis
-	Hubs      []hubOption
+	Hubs      module.RegionPicker
 }
 
 // savedRow is one entry of the owner's appraisal list.
@@ -962,7 +962,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			v.CoverageSub = fmt.Sprintf("%d unpriced lines", n)
 		}
 	}
-	v.Hubs = app.hubOptions(basis.RegionID)
+	v.Hubs = app.hubOptions(ctx, basis.RegionID)
 	var ms []string
 	for _, ln := range snap.Lines {
 		if ln.Priced {
@@ -1222,14 +1222,14 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 		})
 	}
 	basis := snap.Basis.basis()
-	options := app.hubOptions(basis.RegionID)
+	options := app.deps.MarketRegions()
 	raws := make([]float64, len(options))
 	for i, opt := range options {
 		res, err := app.deps.AppraiseLinesWithBasis(ctx, lines, module.AppraisalBasis{
-			RegionID: opt.RegionID, Mode: module.AppraisalModeSell, Percent: 100,
+			RegionID: opt.ID, Mode: module.AppraisalModeSell, Percent: 100,
 		})
 		if err != nil {
-			logging.Errorf("appraisal: hub strip %d: %v", opt.RegionID, err)
+			logging.Errorf("appraisal: hub strip %d: %v", opt.ID, err)
 			return
 		}
 		raws[i] = res.OfferedValue + fixed
@@ -1239,19 +1239,19 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 	// itself is the baseline and carries none.
 	base := 0.0
 	for i, opt := range options {
-		if opt.RegionID == app.deps.DefaultMarketRegion() {
+		if opt.ID == app.deps.DefaultMarketRegion() {
 			base = raws[i]
 		}
 	}
 	for i, opt := range options {
 		ht := hubTotal{
-			Hub: opt.Name, RegionID: opt.RegionID, Total: esi.FormatISK(raws[i]),
-			Current: opt.RegionID == basis.RegionID, BtnClass: "ap-hub",
+			Hub: opt.Name, RegionID: opt.ID, Total: esi.FormatISK(raws[i]),
+			Current: opt.ID == basis.RegionID, BtnClass: "ap-hub",
 		}
 		if ht.Current {
 			ht.BtnClass = "ap-hub on"
 		}
-		if opt.RegionID != app.deps.DefaultMarketRegion() && base > 0 && raws[i] > 0 {
+		if opt.ID != app.deps.DefaultMarketRegion() && base > 0 && raws[i] > 0 {
 			ht.Delta = fmt.Sprintf("%+.1f%%", 100*(raws[i]-base)/base)
 		}
 		v.HubStrip = append(v.HubStrip, ht)
@@ -1360,11 +1360,11 @@ func (app *page) anonSavedList(ctx context.Context, tokens []string) []savedRow 
 // for its select, so every rendering of the tool (the form
 // page, a shared snapshot, an error) offers a working console
 // for the next appraisal, not just the form page itself.
-func (app *page) consoleView(data *PageData, basis pricingBasis) *appraiseView {
+func (app *page) consoleView(ctx context.Context, data *PageData, basis pricingBasis) *appraiseView {
 	return &appraiseView{
 		SignedIn: data.LoggedIn,
 		Basis:    basis,
-		Hubs:     app.hubOptions(basis.RegionID),
+		Hubs:     app.hubOptions(ctx, basis.RegionID),
 	}
 }
 
@@ -1375,7 +1375,7 @@ func (app *page) handleAppraisePage(w http.ResponseWriter, r *http.Request) {
 	data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 	userID := app.deps.UserID(ctx)
 	basis := app.basisFromValues(ctx, app.rememberedBasis(ctx, r, userID), r.URL.Query())
-	view := app.consoleView(data, basis)
+	view := app.consoleView(ctx, data, basis)
 	if userID > 0 {
 		view.Saved = app.savedList(ctx, userID)
 		if raw := r.URL.Query().Get("a"); raw != "" {
@@ -1429,7 +1429,7 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 		logging.Errorf("appraisal: compute: %v", err)
 		data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 		data.Error = "That appraisal could not be run. Please try again."
-		view := app.consoleView(data, basis)
+		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		data.Appraise = view
 		app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)
@@ -1438,7 +1438,7 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 	if !snapshotHasItemLines(snap) {
 		data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 		data.Error = "Nothing in that paste could be read as an item list, so no appraisal was saved. Paste at least one item, one per line."
-		view := app.consoleView(data, basis)
+		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		if userID > 0 {
 			view.Saved = app.savedList(ctx, userID)
@@ -1455,7 +1455,7 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 			logging.Errorf("appraisal: save: %v", err)
 			data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 			data.Error = "Your appraisal was priced, but it could not be saved."
-			view := app.consoleView(data, basis)
+			view := app.consoleView(ctx, data, basis)
 			view.Input = input
 			view.Result = app.buildResult(ctx, snap)
 			data.Appraise = view
@@ -1471,7 +1471,7 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 		logging.Errorf("appraisal: anonymous owner: %v", err)
 		data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 		data.Error = "Your appraisal was priced, but it could not be saved."
-		view := app.consoleView(data, basis)
+		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		view.Result = app.buildResult(ctx, snap)
 		data.Appraise = view
@@ -1483,7 +1483,7 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 		logging.Errorf("appraisal: anonymous save: %v", err)
 		data := &PageData{ShellData: app.deps.PublicShell(ctx)}
 		data.Error = "Your appraisal was priced, but it could not be saved."
-		view := app.consoleView(data, basis)
+		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		view.Result = app.buildResult(ctx, snap)
 		data.Appraise = view
@@ -1510,7 +1510,7 @@ func (app *page) handleAppraiseShare(w http.ResponseWriter, r *http.Request) {
 	row, err := app.queries.GetUserAppraisalByShareToken(ctx, token)
 	if err != nil {
 		data.Error = "That shared appraisal could not be found."
-		data.Appraise = app.consoleView(data, basis)
+		data.Appraise = app.consoleView(ctx, data, basis)
 		app.deps.Render(ctx, w, http.StatusNotFound, "market_appraise.html", data)
 		return
 	}
@@ -1518,7 +1518,7 @@ func (app *page) handleAppraiseShare(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logging.Errorf("appraisal: share snapshot: %v", err)
 		data.Error = "That shared appraisal could not be read."
-		data.Appraise = app.consoleView(data, basis)
+		data.Appraise = app.consoleView(ctx, data, basis)
 		app.deps.Render(ctx, w, http.StatusInternalServerError, "market_appraise.html", data)
 		return
 	}
@@ -1538,7 +1538,7 @@ func (app *page) handleAppraiseShare(w http.ResponseWriter, r *http.Request) {
 		res.CanDelete = true
 		res.DeleteURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/delete"
 	}
-	view := app.consoleView(data, app.storedBasis(ctx, row))
+	view := app.consoleView(ctx, data, app.storedBasis(ctx, row))
 	view.Result = res
 	data.Appraise = view
 	app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)

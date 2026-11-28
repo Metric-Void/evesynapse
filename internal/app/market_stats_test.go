@@ -144,7 +144,7 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		t.Fatalf("market page: status %d", code)
 	}
 	mustContain(t, "/market/ honest prices", body,
-		`class="region-pills"`,
+		`class="charselector regionselector"`,
 		`class="info-link" href="/items/type/34/"`,
 		`class="kpis mkt-kpis"`,
 		`kpi-k">Best sell`,
@@ -221,6 +221,14 @@ func TestMarketPagesKeepAnyMarketRegion(t *testing.T) {
 		"7.00",
 		"history-fragment?region=10000060&amp;type=34",
 		"trader-fragment?region=10000060&amp;type=34",
+	)
+
+	// The region picker offers Delve with the page's other choices kept,
+	// and marks the region shown.
+	_, body = getPage(t, app, cookie, "/market/?type=34&region=10000002&range=30")
+	mustContain(t, "region picker", body,
+		`href="/market/?range=30&amp;region=10000060&amp;type=34" class="charselector-option" data-name="Delve"`,
+		`class="charselector-option active" data-name="The Forge"`,
 	)
 
 	_, body = getPage(t, app, cookie, "/market/?type=34&region=11000001")

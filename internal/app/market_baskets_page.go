@@ -75,7 +75,11 @@ type marketBasketView struct {
 	List     []marketBasketListRow
 	SignedIn bool
 	AtLimit  bool
-	Regions  []marketRegionChoice
+	// Picker chooses the region a basket is priced in (field mode):
+	// the create builder's (BuilderPicker, read by baskets.js through
+	// its field id), the typed-list form's and the edit form's.
+	Picker        module.RegionPicker
+	BuilderPicker module.RegionPicker
 
 	// detail
 	Basket        *marketBasketListRow
@@ -108,9 +112,9 @@ func (app *Application) handleMarketBaskets(w http.ResponseWriter, r *http.Reque
 	data := app.publicPage(ctx)
 	userID := app.userID(ctx)
 	view := &marketBasketView{SignedIn: userID != 0}
-	for _, region := range marketRegions {
-		view.Regions = append(view.Regions, marketRegionChoice{ID: region.ID, Name: region.Name, Active: region.ID == defaultMarketRegion})
-	}
+	hubPicks := app.regionPicks(ctx, marketHubRegionIDs(), defaultMarketRegion, nil)
+	view.Picker = module.RegionPicker{Field: "region", Value: defaultMarketRegion, Label: "Priced in", Picks: hubPicks}
+	view.BuilderPicker = module.RegionPicker{Field: "region", FieldID: "mbk-region", Value: defaultMarketRegion, Label: "Priced in", Picks: hubPicks}
 	rows, err := app.queries.ListMarketBasketsFor(ctx, userID)
 	if err != nil {
 		logging.Errorf("baskets: list: %v", err)
@@ -217,9 +221,7 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 	case "30":
 		view.Period = 30
 	}
-	for _, region := range marketRegions {
-		view.Regions = append(view.Regions, marketRegionChoice{ID: region.ID, Name: region.Name, Active: region.ID == b.RegionID})
-	}
+	view.Picker = module.RegionPicker{Field: "region", Value: b.RegionID, Label: "Priced in", Picks: app.regionPicks(ctx, marketHubRegionIDs(), b.RegionID, nil)}
 	for _, p := range []struct {
 		days  int
 		label string

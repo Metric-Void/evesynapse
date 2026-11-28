@@ -61,13 +61,6 @@ type RegionOption struct {
 	Name string
 }
 
-// RegionChoice is a region option as a page's filter shows it.
-type RegionChoice struct {
-	ID     int64
-	Name   string
-	Active bool
-}
-
 // ScopeSelectorChar is one row of the character scope checklist:
 // the character, its custom tags, and the URLs that toggle it in
 // or out of the scope, or scope the page to it alone. The
@@ -952,12 +945,17 @@ type RegionPick struct {
 
 // RegionPicker is a region picker's data. With Field empty it is in
 // link mode: each option is a link. With Field set it is in field
-// mode: each option fills the hidden input named Field, which starts
-// at Value, inside the page's form.
+// mode: each option fills the hidden input named Field (with the id
+// FieldID when a script reads it), which starts at Value, inside the
+// page's form. Label names the picker's box for screen readers when a
+// page carries more than one ("Buy in"); it defaults to "Market
+// region".
 type RegionPicker struct {
-	Field string
-	Value int64
-	Picks []RegionPick
+	Field   string
+	FieldID string
+	Value   int64
+	Label   string
+	Picks   []RegionPick
 }
 
 // OwnerOption is one corporation or alliance in an owner chooser.
@@ -1353,6 +1351,13 @@ type Deps interface {
 	MarketRegionName(ctx context.Context, id int64) (string, bool)
 	MarketHubName(id int64) (string, bool)
 	MarketHubRegion(id int64) bool
+	// MarketAllRegions lists every region the market sweeps for
+	// items: the trade hubs, then every other K-space region.
+	// RegionPicks builds a region picker's options for ids (hubs
+	// first, then by name), current active, href giving each link in
+	// link mode (nil in field mode; RegionHref builds one).
+	MarketAllRegions(ctx context.Context) []int64
+	RegionPicks(ctx context.Context, ids []int64, current int64, href func(regionID int64) string) []RegionPick
 	// QueueHistoryWant asks the worker for a type's price history in a
 	// region at the page-want priority; nothing is fetched here.
 	QueueHistoryWant(ctx context.Context, regionID, typeID int64) error

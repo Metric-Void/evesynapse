@@ -66,9 +66,7 @@
 {{else}}
 <div class="l-panel mbk-builder" id="mbk-builder" hidden>
   <div class="mbk-pickrow">
-    <label><small>Priced in</small>
-      <select id="mbk-region">{{range .Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-    </label>
+    <div class="region-pick"><span class="field-label">Priced in</span>{{template "regionselector" .BuilderPicker}}</div>
     <span class="searchwrap mbk-searchwrap">
       <input type="text" id="mbk-search" class="mbk-search" placeholder="Search items to add" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">
       <ul class="suggest mbk-suggest" id="mbk-suggest" role="listbox" hidden></ul>
@@ -79,9 +77,7 @@
   <p class="mbk-err" id="mbk-err" role="alert" hidden></p>
   <form method="post" action="/market/baskets/" class="mt-basket-form mbk-textform" id="mbk-textform" hidden>
     <label><small>Name</small> <input type="text" name="name" maxlength="60" required></label>
-    <label><small>Priced in</small>
-      <select name="region">{{range .Regions}}<option value="{{.ID}}"{{if .Active}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-    </label>
+    <div class="region-pick"><span class="field-label">Priced in</span>{{template "regionselector" .Picker}}</div>
     <label class="mt-basket-items"><small>Items, one per line, with a quantity (Tritanium 1000)</small>
       <textarea name="items" rows="8" required></textarea>
     </label>
