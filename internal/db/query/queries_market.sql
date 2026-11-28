@@ -883,15 +883,14 @@ WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigi
 --   * 7d change compares the rolling 7-day average typical price
 --     ([today-6..today]) against the prior 7-day rolling average
 --     ([today-13..today-7]), avoiding single-day snapshot noise.
---   * sell_median_7d, sell_median_30d, mover_chg_7v30 and
---     mover_hold_days read actual traded daily averages from
---     market_history over the trailing 7 and 30 days.
---   * isk_traded_7d, avg_orders_7d, avg_vol_7d and avg_vol_30d read
---     calendar-day averages from regional market_history (actual
---     recorded volume * average price and order_count).
---   * mover_score, isk_move_7d, daily_spread_profit, spread_pct and
---     spread_widened are stored so Trends and Market Movers never
---     compute scores at page load.
+--   * spread_pct and spread_widened are stored so Trends and Market
+--     Movers never compute them at page load.
+--   * The figures from market history (traded medians, mover change
+--     and hold days, ISK traded, volumes, mover score, ISK move, daily
+--     spread profit) are not set here: the sweep sets them next in the
+--     same transaction, from the in-memory history
+--     (SetMarketRegionStatHistoryFigures) or, on a low-RAM install,
+--     from the table (RefreshMarketRegionStatAvgVolumes).
 --
 -- type_ids narrows it to the items a sweep wrote; empty means all.
 WITH cur7 AS (
@@ -926,61 +925,6 @@ spread30 AS (
       AND dd.day <= to_char(sqlc.arg(today)::date, 'YYYY-MM-DD')
       AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
     GROUP BY dd.type_id
-),
-hist_ref AS (
-    SELECT mh.type_id,
-           CASE WHEN MAX(mh.date)::date >= sqlc.arg(today)::date - 2
-                 AND MAX(mh.date)::date <= sqlc.arg(today)::date
-                THEN MAX(mh.date)::date
-                ELSE sqlc.arg(today)::date - 1
-           END AS ref_date,
-           MAX(mh.date)::date AS max_date
-    FROM market_history mh
-    WHERE mh.region_id = sqlc.arg(region_id)
-      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR mh.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    GROUP BY mh.type_id
-),
-hist AS (
-    SELECT mh.type_id,
-           COALESCE(AVG(mh.volume) FILTER (WHERE mh.date >= to_char(hr.max_date - 29, 'YYYY-MM-DD')), 0)::double precision AS vol30_legacy,
-           COALESCE(SUM(mh.volume::double precision * mh.average)
-               FILTER (WHERE mh.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS isk_traded_7d,
-           COALESCE(SUM(mh.order_count::double precision)
-               FILTER (WHERE mh.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_orders_7d,
-           COALESCE(SUM(mh.volume::double precision)
-               FILTER (WHERE mh.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
-           COALESCE(SUM(mh.volume::double precision)
-               FILTER (WHERE mh.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY mh.average)
-               FILTER (WHERE mh.average > 0 AND mh.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY mh.average)
-               FILTER (WHERE mh.average > 0 AND mh.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
-    FROM market_history mh
-    JOIN hist_ref hr ON hr.type_id = mh.type_id
-    WHERE mh.region_id = sqlc.arg(region_id)
-      AND mh.date >= to_char(LEAST(hr.ref_date - 29, hr.max_date - 29), 'YYYY-MM-DD')
-      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR mh.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    GROUP BY mh.type_id
-),
-hold AS (
-    SELECT mh.type_id,
-           COUNT(*) FILTER (WHERE
-               (h.sell_median_7d > h.sell_median_30d
-                AND mh.average >= h.sell_median_30d + 0.5 * (h.sell_median_7d - h.sell_median_30d))
-            OR (h.sell_median_7d < h.sell_median_30d
-                AND mh.average <= h.sell_median_30d + 0.5 * (h.sell_median_7d - h.sell_median_30d))
-           )::bigint AS hold_days
-    FROM market_history mh
-    JOIN hist_ref hr ON hr.type_id = mh.type_id
-    JOIN hist h ON h.type_id = mh.type_id
-    WHERE mh.region_id = sqlc.arg(region_id)
-      AND mh.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD')
-      AND mh.date <= to_char(hr.ref_date, 'YYYY-MM-DD')
-      AND mh.average > 0
-      AND h.sell_median_7d > 0
-      AND h.sell_median_30d > 0
-      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR mh.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    GROUP BY mh.type_id
 )
 UPDATE market_region_stats s SET
     sell_chg_1d          = CASE WHEN s.typical_sell > 0 AND t.s1 > 0 THEN (s.typical_sell - t.s1) / t.s1 * 100.0 END,
@@ -991,23 +935,7 @@ UPDATE market_region_stats s SET
     buy_chg_30d          = CASE WHEN s.typical_buy > 0 AND t.b30 > 0 THEN (s.typical_buy - t.b30) / t.b30 * 100.0 END,
     volatility_30d       = t.vol,
     history_days         = t.days,
-    avg_daily_volume_30d = t.vol30_legacy,
     sell_avg_7d          = COALESCE(t.sell_avg_7d, 0),
-    sell_median_7d       = COALESCE(t.sell_median_7d, 0),
-    sell_median_30d      = COALESCE(t.sell_median_30d, 0),
-    mover_chg_7v30       = t.mover_chg_7v30,
-    mover_hold_days      = t.hold_days,
-    isk_traded_7d        = t.isk_traded_7d,
-    avg_orders_7d        = t.avg_orders_7d,
-    avg_vol_7d           = t.avg_vol_7d,
-    avg_vol_30d          = t.avg_vol_30d,
-    mover_score          = CASE WHEN t.mover_chg_7v30 IS NOT NULL THEN ABS(t.mover_chg_7v30) * LN(1.0 + GREATEST(t.isk_traded_7d, 0)) END,
-    isk_move_7d          = CASE WHEN COALESCE(t.sell_median_7d, 0) > 0 AND COALESCE(t.sell_median_30d, 0) > 0
-                                THEN ABS(t.sell_median_7d - t.sell_median_30d) * GREATEST(t.avg_vol_7d, 0)
-                                ELSE 0 END,
-    daily_spread_profit  = CASE WHEN s.typical_buy > 0 AND s.typical_sell > s.typical_buy
-                                THEN (s.typical_sell - s.typical_buy) * LEAST(GREATEST(t.avg_vol_7d, 0), s.sell_volume::double precision, s.buy_volume::double precision)
-                                ELSE 0 END,
     spread_pct           = CASE WHEN s.typical_buy > 0 AND s.typical_sell > s.typical_buy
                                 THEN (s.typical_sell - s.typical_buy) / s.typical_buy * 100.0 END,
     spread_widened       = (s.typical_buy > 0 AND s.typical_sell > s.typical_buy
@@ -1020,26 +948,14 @@ FROM (
            d30.typical_sell AS s30, d30.typical_buy AS b30,
            c7.sell_avg_7d, c7.buy_avg_7d,
            p7.sell_avg_prev7, p7.buy_avg_prev7,
-           COALESCE(h.sell_median_7d, 0)::double precision AS sell_median_7d,
-           COALESCE(h.sell_median_30d, 0)::double precision AS sell_median_30d,
-           CASE WHEN COALESCE(h.sell_median_7d, 0) > 0 AND COALESCE(h.sell_median_30d, 0) > 0
-                THEN (h.sell_median_7d - h.sell_median_30d) / h.sell_median_30d * 100.0
-           END AS mover_chg_7v30,
-           COALESCE(hd.hold_days, 0)::bigint AS hold_days,
            COALESCE(sp30.spread_median_30d,
                     CASE WHEN d1.typical_buy > 0 AND d1.typical_sell > d1.typical_buy
                          THEN (d1.typical_sell - d1.typical_buy) / d1.typical_buy * 100.0 END) AS base_spread,
-           v.vol, COALESCE(v.days, 0) AS days,
-           COALESCE(h.vol30_legacy, 0)::double precision AS vol30_legacy,
-           COALESCE(h.isk_traded_7d, 0)::double precision AS isk_traded_7d,
-           COALESCE(h.avg_orders_7d, 0)::double precision AS avg_orders_7d,
-           COALESCE(h.avg_vol_7d, 0)::double precision AS avg_vol_7d,
-           COALESCE(h.avg_vol_30d, 0)::double precision AS avg_vol_30d
+           v.vol, COALESCE(v.days, 0) AS days
     FROM market_region_stats r
     LEFT JOIN cur7 c7 ON c7.type_id = r.type_id
     LEFT JOIN prev7 p7 ON p7.type_id = r.type_id
     LEFT JOIN spread30 sp30 ON sp30.type_id = r.type_id
-    LEFT JOIN hold hd ON hd.type_id = r.type_id
     LEFT JOIN LATERAL (
         SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
         WHERE dd.region_id = r.region_id AND dd.type_id = r.type_id
@@ -1069,7 +985,6 @@ FROM (
         ) x
         GROUP BY x.type_id
     ) v ON v.type_id = r.type_id
-    LEFT JOIN hist h ON h.type_id = r.type_id
     WHERE r.region_id = sqlc.arg(region_id)
       AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR r.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
 ) t
@@ -1402,8 +1317,8 @@ UPDATE market_region_stats s SET
 FROM agg, hold
 WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = sqlc.arg(type_id);
 -- name: RefreshMarketRegionStatAvgVolumes :execrows
--- RefreshMarketRegionStatAvgVolume for several types of one region in
--- one statement, updating traded-volume, traded medians, hold days,
+-- RefreshMarketRegionStatAvgVolume for several types of one region (an
+-- empty list means every type with history) in one statement, updating traded-volume, traded medians, hold days,
 -- and mover-activity metrics for rows whose figures changed.
 WITH hr AS (
     SELECT m.type_id,
@@ -1414,7 +1329,7 @@ WITH hr AS (
            END AS ref_date,
            MAX(m.date)::date AS max_date
     FROM market_history m
-    WHERE m.region_id = sqlc.arg(region_id) AND m.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+    WHERE m.region_id = sqlc.arg(region_id) AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR m.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
     GROUP BY m.type_id
 ),
 agg AS (
@@ -1436,7 +1351,7 @@ agg AS (
     FROM market_history h
     JOIN hr ON hr.type_id = h.type_id
     WHERE h.region_id = sqlc.arg(region_id)
-      AND h.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR h.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
       AND h.date >= to_char(LEAST(hr.ref_date - 29, hr.max_date - 29), 'YYYY-MM-DD')
     GROUP BY h.type_id
 ),
@@ -1452,7 +1367,7 @@ hold AS (
     JOIN hr ON hr.type_id = h.type_id
     JOIN agg ON agg.type_id = h.type_id
     WHERE h.region_id = sqlc.arg(region_id)
-      AND h.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR h.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
       AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD')
       AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')
       AND h.average > 0

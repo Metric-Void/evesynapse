@@ -640,6 +640,59 @@ func (app *Application) writeHistoryBeforeTableReads(ctx context.Context) {
 	}
 }
 
+// setRegionHistoryFigures sets the figures from market history of a
+// region's items (scope; empty means every item) inside the region's
+// sweep transaction: worked out from the in-memory history when it is
+// on, else by RefreshMarketRegionStatAvgVolumes from the table.
+func (app *Application) setRegionHistoryFigures(ctx context.Context, qtx *db.Queries, regionID int64, scope []int64, now time.Time) error {
+	if !app.historyMemOn() {
+		_, err := qtx.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{RegionID: regionID, TypeIds: scope})
+		return err
+	}
+	figs := app.histMem.regionFigures(regionID, scope, histToday(now))
+	if len(figs.RegionIds) == 0 {
+		return nil
+	}
+	return qtx.SetMarketRegionStatHistoryFigures(ctx, figs)
+}
+
+// regionFigures works out the figures of a region's items that have
+// history (scope; empty means every one), as one write's columns.
+func (m *historyMem) regionFigures(regionID int64, scope []int64, today int32) db.SetMarketRegionStatHistoryFiguresParams {
+	var p db.SetMarketRegionStatHistoryFiguresParams
+	add := func(typeID int64, days []histDay) {
+		if len(days) == 0 {
+			return
+		}
+		f := figuresFromHistory(days, today)
+		p.RegionIds = append(p.RegionIds, regionID)
+		p.TypeIds = append(p.TypeIds, typeID)
+		p.AvgDailyVolumes = append(p.AvgDailyVolumes, f.avgDailyVolume)
+		p.AvgDailyVolumes30d = append(p.AvgDailyVolumes30d, f.avgDailyVolume30d)
+		p.SellMedians7d = append(p.SellMedians7d, f.sellMedian7d)
+		p.SellMedians30d = append(p.SellMedians30d, f.sellMedian30d)
+		p.HoldDays = append(p.HoldDays, f.holdDays)
+		p.IskTraded7d = append(p.IskTraded7d, f.iskTraded7d)
+		p.AvgOrders7d = append(p.AvgOrders7d, f.avgOrders7d)
+		p.AvgVols7d = append(p.AvgVols7d, f.avgVol7d)
+		p.AvgVols30d = append(p.AvgVols30d, f.avgVol30d)
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(scope) > 0 {
+		for _, t := range scope {
+			add(t, m.series[marketKey{RegionID: regionID, TypeID: t}])
+		}
+		return p
+	}
+	for k, days := range m.series {
+		if k.RegionID == regionID {
+			add(k.TypeID, days)
+		}
+	}
+	return p
+}
+
 // regionStatLock is the lock a region's stats rows take for a
 // multi-row write: the region's sweep store and the history writer
 // each hold it for their transaction.

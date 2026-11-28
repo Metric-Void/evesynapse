@@ -786,6 +786,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}); err != nil {
 			return res, fmt.Errorf("stat pack trends: %w", err)
 		}
+		// The figures from market history, beside the trends: from
+		// memory, or from the table on a low-RAM install.
+		if err := app.setRegionHistoryFigures(ctx, qtx, regionID, scope, now); err != nil {
+			return res, fmt.Errorf("history figures: %w", err)
+		}
 		// Ranked movers (schema 189), so Trends and Market Movers
 		// read stored rows in rank order with LIMIT only.
 		if extras {
