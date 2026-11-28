@@ -1018,16 +1018,11 @@ WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = t.type_id;
 -- name: RefreshMarketHubConfirmation :execrows
 -- Updates confirmed_hubs across the trade hub regions for the swept
 -- types: how many other hub regions show a move of at least 5% in the
--- same direction with recorded trade activity.
-UPDATE market_region_stats s
-SET confirmed_hubs = CASE
-    WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) > 0 THEN
-        GREATEST(0, COALESCE(c.up_hubs, 0) - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) >= 5.0 THEN 1 ELSE 0 END)
-    WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) < 0 THEN
-        GREATEST(0, COALESCE(c.down_hubs, 0) - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) <= -5.0 THEN 1 ELSE 0 END)
-    ELSE 0
-END
-FROM (
+-- same direction with recorded trade activity. Only rows whose count
+-- changes are written. A row a hub's sweep store holds is skipped
+-- (SKIP LOCKED) and set by the next refresh, so the refresh never
+-- waits on a store and the two cannot deadlock.
+WITH c AS (
     SELECT type_id,
            COUNT(*) FILTER (WHERE typical_sell > 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) >= 5.0)::bigint AS up_hubs,
            COUNT(*) FILTER (WHERE typical_sell > 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) <= -5.0)::bigint AS down_hubs
@@ -1035,9 +1030,25 @@ FROM (
     WHERE region_id = ANY(sqlc.arg(hub_regions)::bigint[])
       AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR type_id = ANY(sqlc.arg(type_ids)::bigint[]))
     GROUP BY type_id
-) c
-WHERE s.type_id = c.type_id
-  AND s.region_id = ANY(sqlc.arg(hub_regions)::bigint[]);
+), t AS (
+    SELECT s.region_id, s.type_id, v.confirmed
+    FROM market_region_stats s
+    JOIN c ON c.type_id = s.type_id
+    CROSS JOIN LATERAL (SELECT CASE
+        WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) > 0 THEN
+            GREATEST(0, c.up_hubs - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) >= 5.0 THEN 1 ELSE 0 END)
+        WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) < 0 THEN
+            GREATEST(0, c.down_hubs - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) <= -5.0 THEN 1 ELSE 0 END)
+        ELSE 0
+    END::bigint AS confirmed) v
+    WHERE s.region_id = ANY(sqlc.arg(hub_regions)::bigint[])
+      AND s.confirmed_hubs IS DISTINCT FROM v.confirmed
+    FOR UPDATE OF s SKIP LOCKED
+)
+UPDATE market_region_stats s
+SET confirmed_hubs = t.confirmed
+FROM t
+WHERE s.region_id = t.region_id AND s.type_id = t.type_id;
 
 -- ---------------------------------------------------------------------
 -- Station stats (schema 032): per-(station, type) book

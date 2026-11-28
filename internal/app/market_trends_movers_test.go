@@ -420,3 +420,61 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		}
 	}
 }
+
+// TestHubConfirmationSkipsRowsAStoreHolds pins that the cross-hub
+// confirmation never waits on a hub row another transaction holds
+// (a sweep store): it sets every other row at once, and the held row
+// on the next refresh after the store ends.
+func TestHubConfirmationSkipsRowsAStoreHolds(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &regionBookTransport{books: map[int64][][]esi.MarketOrder{}})
+	ctx := context.Background()
+	const forge, domain, item int64 = 10000002, 10000043, 910101
+	for _, region := range []int64{forge, domain} {
+		if _, err := app.db.ExecContext(ctx,
+			`INSERT INTO market_region_stats (region_id, type_id, typical_sell, isk_traded_7d, mover_chg_7v30, updated_at)
+			 VALUES ($1, $2, 100, 1e9, 12, now())`, region, item); err != nil {
+			t.Fatalf("seed %d: %v", region, err)
+		}
+	}
+	confirmed := func(region int64) int64 {
+		t.Helper()
+		st, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: region, TypeID: item})
+		if err != nil {
+			t.Fatalf("read %d: %v", region, err)
+		}
+		return st.ConfirmedHubs
+	}
+	refresh := func() {
+		t.Helper()
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if _, err := q.RefreshMarketHubConfirmation(rctx, db.RefreshMarketHubConfirmationParams{
+			HubRegions: marketHubRegionIDs(), TypeIds: []int64{item},
+		}); err != nil {
+			t.Fatalf("refresh: %v", err)
+		}
+	}
+	store, err := app.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer store.Rollback()
+	if _, err := store.ExecContext(ctx,
+		`UPDATE market_region_stats SET swept_at = now() WHERE region_id = $1 AND type_id = $2`, domain, item); err != nil {
+		t.Fatalf("hold domain row: %v", err)
+	}
+	refresh()
+	if got := confirmed(forge); got != 1 {
+		t.Errorf("forge confirmed_hubs = %d while domain is held, want 1", got)
+	}
+	if err := store.Rollback(); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if got := confirmed(domain); got != 0 {
+		t.Errorf("held domain row written: confirmed_hubs = %d, want 0 until the next refresh", got)
+	}
+	refresh()
+	if got := confirmed(domain); got != 1 {
+		t.Errorf("domain confirmed_hubs = %d after the store ended, want 1", got)
+	}
+}
