@@ -1107,6 +1107,12 @@ func refreshMarketMoversRankedTx(ctx context.Context, qtx *db.Queries, regionID 
 // refreshMarketMoversRanked refreshes one region's pre-ranked mover rows
 // atomically in its own transaction (called after history ingest updates).
 func (app *Application) refreshMarketMoversRanked(ctx context.Context, regionID int64, now time.Time) error {
+	// The region's sweep rebuilds this table inside its own transaction
+	// under the same lock; without it the two delete-and-insert passes
+	// race on the primary key.
+	lock := app.regionStatLock(regionID)
+	lock.Lock()
+	defer lock.Unlock()
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
 		return err

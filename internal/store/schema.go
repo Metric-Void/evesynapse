@@ -1149,6 +1149,12 @@ var pgMarketRegionStatsHotSchema string
 //go:embed schema_pg/195_market_history_untradable.sql
 var pgMarketHistoryUntradableSchema string
 
+// Step 196: ranked movers rows for regions other than the hubs and the
+// global PLEX market are deleted.
+//
+//go:embed schema_pg/196_market_movers_ranked_hubs_only.sql
+var pgMarketMoversRankedHubsOnlySchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1371,6 +1377,7 @@ func schemaSteps() []schemaStep {
 		{193, "drop_market_type_prices", pgDropMarketTypePricesSchema, ""},
 		{194, "market_region_stats_hot", pgMarketRegionStatsHotSchema, ""},
 		{195, "market_history_untradable", pgMarketHistoryUntradableSchema, ""},
+		{196, "market_movers_ranked_hubs_only", pgMarketMoversRankedHubsOnlySchema, ""},
 	}
 }
 

@@ -120,11 +120,12 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 	app.histFetchMu.Lock()
 	defer app.histFetchMu.Unlock()
 
-	candidates, err := app.historyCandidates(ctx)
+	candidates, wants, err := app.collectHistoryCandidates(ctx)
 	if err != nil {
 		logging.Errorf("worker: market history: collect candidates: %v", err)
 		return 0, false
 	}
+	app.refreshWantedAvgVolumes(ctx, wants)
 	app.noteCoverageTypeDetails(ctx, candidates)
 	// The candidates' fetch states in one read: there are thousands
 	// of them, nearly all inside their gate on any one cycle.
@@ -389,8 +390,16 @@ func (app *Application) invalidateHistoryFetchable() {
 // does not know the type at all, so its one fetch could only
 // ever be answered 404, however the pair was minted -- a
 // killmail item, an asset, a contract line naming a type with
-// no market existence.
+// no market existence. It only reads: the swarm's demand keys call
+// it too.
 func (app *Application) historyCandidates(ctx context.Context) ([]marketKey, error) {
+	keys, _, err := app.collectHistoryCandidates(ctx)
+	return keys, err
+}
+
+// collectHistoryCandidates is historyCandidates plus the wanted rows it
+// read, for the worker's sold-per-day refresh.
+func (app *Application) collectHistoryCandidates(ctx context.Context) ([]marketKey, []db.ListMarketHistoryWantsRow, error) {
 	fetchable := app.historyFetchableTypes(ctx)
 	seen := make(map[marketKey]bool)
 	var out []marketKey
@@ -419,16 +428,15 @@ func (app *Application) historyCandidates(ctx context.Context) ([]marketKey, err
 		TypingLimit:     int64(app.typingSlice()),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, wn := range wants {
 		add(wn.RegionID, wn.TypeID)
 	}
-	app.refreshWantedAvgVolumes(ctx, wants)
 
 	entries, err := app.queries.ListAllWatchlistEntries(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, e := range entries {
 		add(marketRegionForType(e.TypeID, e.RegionID), e.TypeID)
@@ -439,7 +447,7 @@ func (app *Application) historyCandidates(ctx context.Context) ([]marketKey, err
 	// nothing to contribute this cycle.
 	characters, err := app.queries.ListAllCharacters(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var orderKeys []marketKey
 	for _, ch := range characters {
@@ -479,7 +487,7 @@ func (app *Application) historyCandidates(ctx context.Context) ([]marketKey, err
 	for _, typeID := range orbitIDs {
 		add(defaultMarketRegion, typeID)
 	}
-	return out, nil
+	return out, wants, nil
 }
 
 // refreshWantedAvgVolumes brings the sold-per-day figure of every
@@ -520,7 +528,7 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 			logging.Errorf("worker: market history: refresh sold-per-day for wanted types in region %d: %v", regionID, err)
 			continue
 		}
-		if n > 0 {
+		if n > 0 && storesHubExtras(regionID) {
 			if err := app.refreshMarketMoversRanked(ctx, regionID, time.Now().UTC()); err != nil {
 				logging.Errorf("worker: market history: refresh ranked movers for wanted types in region %d: %v", regionID, err)
 			}
