@@ -69,7 +69,7 @@ const (
 	fuzzworkFetchTimeout = 5 * time.Minute
 	// fallbackOwnFresh is how long our own sweep's row wins
 	// outright once a completed sweep has verified it (the
-	// row's swept_at, schema 184): about three missed sweep
+	// row's swept_at, schema 198): about three missed sweep
 	// cycles. Their half-hour cadence never outbids a live
 	// sweep because of it: the swap prefers source, then
 	// freshness, never newest-wins, so hub prices cannot
@@ -145,7 +145,8 @@ type resolvedTypicals struct {
 }
 
 // ownVerifiedAt is when a completed sweep last verified a
-// row's orders (schema 184): the row's swept_at. A row built
+// row's orders: the row's swept_at, the later of its own stamp
+// and its region's latest sweep (schema 198). A row built
 // before that stamp existed (a zero swept_at, in memory only)
 // reads its last-changed stamp instead, so nothing unstored
 // gains freshness it never had.

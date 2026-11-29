@@ -1862,6 +1862,11 @@ type MarketRegionStatsDaily struct {
 	BuyStddev   float64 `json:"buy_stddev"`
 }
 
+type MarketRegionSweep struct {
+	RegionID int64     `json:"region_id"`
+	SweptAt  time.Time `json:"swept_at"`
+}
+
 type MarketStationHeat struct {
 	LocationID int64     `json:"location_id"`
 	RegionID   int64     `json:"region_id"`

@@ -1410,7 +1410,8 @@ func (app *Application) storedBook(ctx context.Context, regionID, typeID int64) 
 			book.sells = append(book.sells, o)
 		}
 	}
-	return book, &stat, true
+	own := db.MarketRegionStat(stat)
+	return book, &own, true
 }
 
 // orderPlace is orderLocation classified for the link policy: an
