@@ -451,6 +451,7 @@ function makeEditorEnv() {
     },
     createElement(tag) { return new EEl(tag, env); },
     createElementNS(ns, tag) { return new EEl(tag, env); },
+    createTextNode(text) { const t = new EEl("#text", env); t.textContent = text; return t; },
     querySelector(sel) { return root.querySelector(sel); },
     querySelectorAll(sel) { return root.querySelectorAll(sel); },
   };
@@ -775,12 +776,31 @@ function polishExtend(env, wb) {
 }
 
 // polishFetch replaces the harness fetch with a recording one:
-// picker and solver calls answer at once; simulate calls queue
-// on env.sims like the harness's own.
+// picker, charge-stats and solver calls answer at once; simulate
+// calls queue on env.sims like the harness's own.
 function polishFetch(env, records, solveJSON) {
   global.fetch = function (url, opts) {
     const u = String(url);
     records.push({ url: u, body: opts && opts.body ? String(opts.body) : "" });
+    if (u.indexOf("/fittings/charge-stats/") === 0) {
+      return Promise.resolve({
+        ok: true,
+        json() {
+          return Promise.resolve([
+            { id: 4001, name: "Fixture Charge S", figs: [
+              { label: "DPS", value: "120.0", kind: "weapon" },
+              { label: "Optimal + falloff", value: "12.5 km", kind: "optimal" },
+              { label: "Tracking", value: "0.150", kind: "tracking" },
+            ] },
+            { id: 4002, name: "Fixture Charge L", figs: [
+              { label: "DPS", value: "95.0", kind: "weapon" },
+              { label: "Optimal + falloff", value: "24.0 km", kind: "optimal" },
+              { label: "Tracking", value: "0.090", kind: "tracking" },
+            ] },
+          ]);
+        },
+      });
+    }
     if (u.indexOf("/fittings/picker.json") === 0) {
       return Promise.resolve({
         ok: true,
@@ -846,6 +866,8 @@ test("fitting polish: the charge drawer swaps charges from the slot row", async 
   assert.ok(drawer, "the drawer opened in place");
   const picks = drawer.querySelectorAll("[data-fit-charge-pick]");
   assert.equal(picks.length, 2, "both charges the module can load");
+  assert.equal(picks[0].querySelectorAll(".fit-charge-figs .sug-fig").length, 3,
+    "each charge shows its figures in the fit");
   env.dispatch(picks[1], "click");
   const sim = records.filter(function (r) { return r.url.indexOf("/fittings/simulate/") === 0; }).pop();
   assert.ok(sim, "the pick posted a simulate");
