@@ -464,6 +464,12 @@ const (
 	AppraisalTierTypicalSplit     = "typical_split"
 	AppraisalTierTypicalSplitSell = "typical_split_sell"
 	AppraisalTierTypicalSplitBuy  = "typical_split_buy"
+	// AppraisalTierOwnSplit: a split price averaging two of our own
+	// figures from different tiers, such as the sell estimate and the
+	// typical buy. AppraisalTierOwnFallbackSplit: a split price with
+	// the Fuzzwork fallback as one half.
+	AppraisalTierOwnSplit         = "own_split"
+	AppraisalTierOwnFallbackSplit = "own_fallback_split"
 	// AppraisalTierBuyDepth: valued by walking open buy orders from
 	// highest price down for the line's quantity (opt-in mode).
 	AppraisalTierBuyDepth = "buy_depth"

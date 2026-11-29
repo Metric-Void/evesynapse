@@ -887,21 +887,24 @@ type IndustryFacilityBonuse struct {
 }
 
 type IndustryRecipeValue struct {
-	RegionID        int64     `json:"region_id"`
-	BlueprintTypeID int64     `json:"blueprint_type_id"`
-	Me              int64     `json:"me"`
-	BonusBp         int32     `json:"bonus_bp"`
-	ProductTypeID   int64     `json:"product_type_id"`
-	UnitsPerRun     int64     `json:"units_per_run"`
-	InputsSell      float64   `json:"inputs_sell"`
-	InputsBuy       float64   `json:"inputs_buy"`
-	OutputSell      float64   `json:"output_sell"`
-	OutputBuy       float64   `json:"output_buy"`
-	Eiv             float64   `json:"eiv"`
-	Priced          bool      `json:"priced"`
-	MissingTypeID   int64     `json:"missing_type_id"`
-	FallbackUsed    bool      `json:"fallback_used"`
-	ComputedAt      time.Time `json:"computed_at"`
+	RegionID         int64     `json:"region_id"`
+	BlueprintTypeID  int64     `json:"blueprint_type_id"`
+	Me               int64     `json:"me"`
+	BonusBp          int32     `json:"bonus_bp"`
+	ProductTypeID    int64     `json:"product_type_id"`
+	UnitsPerRun      int64     `json:"units_per_run"`
+	InputsSell       float64   `json:"inputs_sell"`
+	InputsBuy        float64   `json:"inputs_buy"`
+	OutputSell       float64   `json:"output_sell"`
+	OutputBuy        float64   `json:"output_buy"`
+	Eiv              float64   `json:"eiv"`
+	Priced           bool      `json:"priced"`
+	MissingTypeID    int64     `json:"missing_type_id"`
+	FallbackUsed     bool      `json:"fallback_used"`
+	ComputedAt       time.Time `json:"computed_at"`
+	PricedBuy        bool      `json:"priced_buy"`
+	MissingBuyTypeID int64     `json:"missing_buy_type_id"`
+	FallbackBuy      bool      `json:"fallback_buy"`
 }
 
 type IntelChannel struct {
