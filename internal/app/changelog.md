@@ -7,7 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.4.1] - 2026-11-27
+## [v1.0.5.0] - 2026-11-29
+
+Automated build of EveSynapse v1.0.5.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Read market history from memory in the sweeps and the waited-on pass, and build Universe and Trade hubs history in memory by @natemsz in #680
+* Use the region picker on the killboard, kill leaderboards, sov and search, with a fallback without JavaScript by @natemsz in #678
+* Add Universe and Trade hubs: combined market regions built from the swept books by @natemsz in #677
+* Backfill a year of market history and keep every swept pair's history current by @natemsz in #676
+* Pick the region on every market page from one region picker by @natemsz in #675
+* Sweep every region's market beside the hub pass by @natemsz in #674
+* Price the planner's region from swept stats and fix its Build system and Market boxes by @natemsz in #671
+* Count Breacher pod damage in DPS and damage at range by @natemsz in #668
+* Disclose Ranvia in the privacy policy by @natemsz in #667
+* Refresh the ESI status modal and sidebar dot live by @miko in #657
+* Give batch transactions their own statement timeouts and start the service after PostgreSQL by @miko in #656
+
+### 🐛 Bug Fixes
+* Takes every display and figure weight in the page sheets from the platform tokens by @natemsz in #682
+* Takes chip and page title weights from the platform tokens and documents weights per platform by @natemsz in #681
+* Rework market history: keep it in memory for 400 days, store only changed days, ask ESI only what it can answer, read it on its own connections, and stop the hub confirmation deadlock by @natemsz in #679
+* Clear the demo profit ledger in the seed's wipe and compare it row by row by @natemsz in #673
+* Warm a corporation's contract items from one character at a time by @natemsz in #666
+* Fix the Assets station filter, keep search suggestions, wrap the license text by @natemsz in #665
+
+### 🧰 Maintenance & Dependencies
+* Keep the stat pack to the hubs, prune daily stats at 400 days, and let region stats update in place by @natemsz in #672
+* Split the market region name lookup from the hub test by @natemsz in #670
+
+## [v1.0.4.1]
 
 Automated build of EveSynapse v1.0.4.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
