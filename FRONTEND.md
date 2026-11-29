@@ -1019,14 +1019,17 @@ and anything else get no mark and the defaults.
 | `--fw-display` | the display face in every role above that names it | 600 | 500 |
 | `--fw-display-strong` | a bold display face, such as the page title | 700 | 600 |
 | `--fw-num` | the figure face | 600 | 500 |
-| `--fw-num-strong` | a bold figure, such as a total | 700 | 600 |
+| `--fw-num-strong` | a bold figure, such as a total | 700 | 500 |
 
-- Windows draws a weight heavier, so all four tokens step one
-  weight lighter there (`:root[data-os="windows"]`).
+- Windows draws a weight heavier, so the tokens step lighter there
+  (`:root[data-os="windows"]`): one weight, and two for
+  `--fw-num-strong` (below).
 - The figure face covers digits, comma and period only, with files
   at 400, 500 and 600. Under `--fw-num-strong` the digits draw from
   the 600 file and the letters and signs around them ("B", "ISK",
-  "%") from Eve Sans Neue at 700.
+  "%") from Eve Sans Neue at 700. On Windows it is 500, so the
+  digits step down like every other figure; the letters go two
+  steps.
 - A figure or label one step lighter than its role (a unit inside a
   bold figure) takes `calc(var(--fw-num) - 100)` or
   `calc(var(--fw-display) - 100)`, so it steps down on Windows too.

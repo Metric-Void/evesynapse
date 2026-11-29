@@ -375,7 +375,9 @@
   --fw-display: 500;
   --fw-display-strong: 600;
   --fw-num: 500;
-  --fw-num-strong: 600;
+  /* The figure face has no 700 file, so its bold digits draw at
+     600 everywhere; 500 here steps them down like every figure. */
+  --fw-num-strong: 500;
 }
 
 * { box-sizing: border-box; }
