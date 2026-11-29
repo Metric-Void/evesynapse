@@ -141,6 +141,11 @@ html:has(.page-shell > .subnav nav) { scroll-padding-top: var(--subnav-h); }
   border-right: 1px solid var(--hairline);
 }
 .subnav > .section-tabs:not(:has(+ .section-subtabs)) { flex: 1 1 auto; }
+/* Without JavaScript nothing folds the tabs that do not fit into
+   More, so the row scrolls sideways instead, as it does on a phone. */
+html:not(.js) .subnav > nav { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+html:not(.js) .subnav > nav::-webkit-scrollbar { display: none; }
+html:not(.js) .subnav a { flex: none; }
 /* Group tabs: inverted folder tabs. */
 .subnav .section-tabs > a,
 .subnav .section-tabs .tabs-more-btn {
@@ -346,9 +351,6 @@ html[data-scheme] .subnav a.active { color: var(--sch-hi); }
 /* The page's character or scope picker, leading the head. */
 .l-head-pick { width: min(100%, 26rem); min-width: 0; }
 .l-head > .l-head-pick { flex: 0 1 26rem; width: auto; }
-/* A head pick holding a pair of pickers (.region-picks) takes the room
-   for both side by side. */
-.l-head > .l-head-pick.region-picks { flex: 1 1 40rem; }
 .l-page > .l-head-pick { flex: 0 0 auto; width: min(100%, 26rem); }
 /* A picker with one choice renders nothing: its slot steps aside. */
 .l-head-pick:not(:has(*)) { display: none; }

@@ -10,11 +10,11 @@
 <div class="l-page">
 <div class="l-head">
   <p class="prose">The busiest stations and structures in every region: how many orders are open at each, and how much ISK is sitting on them. The figures update after each region sweep.</p>
-  <div class="l-head-pick">{{template "regionselector" $s.Picker}}</div>
   {{if $s.HasData}}<div class="l-head-act"><a class="btn btn-quiet" href="#" id="csv-export">Export CSV</a></div>{{end}}
 </div>
 
 <form method="get" action="/market/leaderboard/" class="l-panel mk-filters">
+  <div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" $s.Picker}}</div>
   {{if $s.RegionID}}<input type="hidden" name="region" value="{{$s.RegionID}}">{{end}}
   <label><small>Rank by</small>
     <select name="sort">

@@ -18,9 +18,7 @@
     <nav class="kb-chips" aria-label="Rank by">{{range .Ranks}}<a href="{{.Href}}"{{if .Active}} class="active" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
     {{if .ShowRegion}}<form method="get" action="/intel/kills/top/" class="kb-filters">
       {{range .Hidden}}<input type="hidden" name="{{.Value}}" value="{{.Label}}">{{end}}
-      <label class="kb-f"><span class="kb-f-l">Region</span>
-        <select name="region" data-autosubmit><option value="">All of New Eden</option>{{range .Regions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-      </label>
+      <div class="kb-f"><span class="kb-f-l">Region</span>{{template "regionselector" .RegionPicker}}</div>
       <noscript><button class="btn small" type="submit">Show</button></noscript>
     </form>{{end}}
     {{if and .ScopeKind (ne .ScopeKind "region")}}<p class="kb-scope"><span class="kb-scope-k">{{.ScopeLabel}}</span> <a href="{{.ScopeHref}}"><strong>{{.ScopeName}}</strong></a> <a class="kb-scope-x" href="{{.ClearHref}}" aria-label="Show New Eden">×</a></p>{{end}}

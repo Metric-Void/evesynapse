@@ -35,9 +35,7 @@
   <summary class="kb-fsum">Filters{{if .Count}} <span class="kb-fcount">{{.Count}} on</span>{{end}}</summary>
   <form method="get" action="/intel/kills/" class="kb-filters" aria-label="Filter kills">
     {{range .Hidden}}<input type="hidden" name="{{.Value}}" value="{{.Label}}">{{end}}
-    {{if .ShowRegion}}<label class="kb-f"><span class="kb-f-l">Region</span>
-      <select name="region" data-autosubmit><option value="">Anywhere</option>{{range .Regions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    </label>{{end}}
+    {{if .ShowRegion}}<div class="kb-f"><span class="kb-f-l">Region</span>{{template "regionselector" .RegionPicker}}</div>{{end}}
     <label class="kb-f"><span class="kb-f-l">Security</span>
       <select name="sec" data-autosubmit><option value="">Any</option>{{range .Bands}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>

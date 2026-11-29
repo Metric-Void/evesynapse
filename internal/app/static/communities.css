@@ -69,7 +69,7 @@ search.l-head-act { display: block; flex: 0 1 22rem; min-width: 0; }
 
 /* The directory: listed communities as cards, the head holding the
    search and the way to start one. */
-.cm-page .l-head-act { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); }
+.cm-page .l-head-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .cm-page .l-head-act search { flex: 0 1 18rem; min-width: 11rem; }
 .cm-page .l-head-act > .btn { flex: none; }
 .cm-note { margin: 0; color: var(--muted); }

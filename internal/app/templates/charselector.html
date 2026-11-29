@@ -2,6 +2,7 @@
 {{if .}}
 <div class="charselector" data-charselector>
   <input type="text" class="charselector-input" placeholder="Select character..." autocomplete="off" aria-label="Select character">
+  <noscript><details class="selector-nojs"><summary>{{$cur := ""}}{{range .}}{{if .Active}}{{$cur = .Name}}{{end}}{{end}}{{if $cur}}{{$cur}}{{else}}Select character{{end}}</summary><ul>{{range .}}<li><a href="{{if .Href}}{{.Href}}{{else}}?character={{.ID}}{{end}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a>{{if .Tags}} <small>{{.Tags}}</small>{{end}}</li>{{end}}</ul></details></noscript>
   <div class="charselector-dropdown" hidden>
     {{range .}}
     <a href="{{if .Href}}{{.Href}}{{else}}?character={{.ID}}{{end}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}" data-id="{{.ID}}">
@@ -18,6 +19,7 @@
   <button type="button" class="asset-scope-btn" data-assetscope-btn aria-haspopup="true" aria-expanded="false">
     <span class="asset-scope-label">{{.Label}}</span>
   </button>
+  <noscript><details class="selector-nojs"><summary>{{.Label}}</summary><ul><li><a href="{{.AllHref}}"{{if .All}} aria-current="true"{{end}}>All characters</a></li>{{range .Chars}}<li><a href="{{.ToggleHref}}"{{if .Checked}} aria-current="true"{{end}}>{{if .Checked}}✓ {{end}}{{.Name}}</a> <a class="selector-nojs-only" href="{{.OnlyHref}}">Only</a></li>{{end}}</ul></details></noscript>
   <div class="charselector-dropdown asset-scope-panel" data-assetscope-panel hidden>
     <input type="search" class="charselector-input asset-scope-search" data-assetscope-q placeholder="Search names or tags..." autocomplete="off" aria-label="Search characters by name or tag">
     <a class="charselector-option asset-scope-all{{if .All}} on{{end}}" href="{{.AllHref}}" data-assetscope-allrow><span class="asset-scope-box{{if .All}} on{{end}}" aria-hidden="true">✓</span><span class="charselector-name">All characters</span></a>

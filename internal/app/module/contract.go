@@ -949,12 +949,15 @@ type RegionPick struct {
 // FieldID when a script reads it), which starts at Value, inside the
 // page's form. Label names the picker's box for screen readers when a
 // page carries more than one ("Buy in"); it defaults to "Market
-// region".
+// region". Submit marks the field data-autosubmit, so a pick submits
+// the form. A pick with ID 0 (the "Anywhere" option) sets the field
+// empty.
 type RegionPicker struct {
 	Field   string
 	FieldID string
 	Value   int64
 	Label   string
+	Submit  bool
 	Picks   []RegionPick
 }
 

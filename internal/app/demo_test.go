@@ -251,7 +251,7 @@ func TestDemoSeedIsCompleteAndIdempotent(t *testing.T) {
 		var rows string
 		if err := conn.QueryRowContext(ctx,
 			`SELECT count(DISTINCT day), COALESCE(sum(income), 0),
-			        COALESCE(string_agg(owner_id::text || ':' || day || ':' || income::text, ',' ORDER BY owner_id, day), '')
+			        COALESCE(string_agg(owner_id::text || ':' || day || ':' || activity || ':' || income::text, ',' ORDER BY owner_id, day, activity), '')
 			 FROM profit_daily WHERE owner_kind = 'char' AND owner_id IN ($1, $2)`,
 			demoCharacterID, demoCharacter2ID).Scan(&days, &income, &rows); err != nil {
 			t.Fatal(err)

@@ -17,12 +17,7 @@
   <div class="l-head">
     <p class="l-head-sum">Who holds null-sec, what is under attack and what is open. Updated {{.Updated}}.</p>
     <form class="l-head-act sov-filters" method="get" action="/intel/sov/">
-      <label class="sov-pick"><span class="sov-pick-l">Region</span>
-        <select name="region" data-autosubmit>
-          <option value="0">All regions</option>
-          {{range .Regions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
-        </select>
-      </label>
+      <div class="sov-pick"><span class="sov-pick-l">Region</span>{{template "regionselector" .RegionPicker}}</div>
       <label class="sov-pick"><span class="sov-pick-l">Alliance</span>
         <select name="alliance" data-autosubmit>
           <option value="0">All alliances</option>

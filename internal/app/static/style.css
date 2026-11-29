@@ -5184,9 +5184,25 @@ html[data-scheme="soe"] .searchwrap input[type="text"] { background-image: url("
   color: var(--gold);
 }
 .charselector-option[hidden] { display: none; }
-/* Labelled region pickers side by side (a route's two ends): each
-   takes a share of the row and wraps under the other when narrow. */
-.region-picks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+/* Without JavaScript a picker's box cannot open: its <noscript>
+   fallback (a select in the region picker's field mode, otherwise a
+   disclosure listing every choice as a link) stands in, and the box,
+   its chevron and the Assets scope button step aside. */
+html:not(.js) .charselector[data-charselector] > .charselector-input,
+html:not(.js) .charselector[data-charselector]::after,
+html:not(.js) .asset-scope > .asset-scope-btn,
+html:not(.js) .asset-scope::after { display: none; }
+.selector-nojs-select { width: 100%; }
+.selector-nojs > summary {
+  cursor: pointer; box-sizing: border-box; min-height: var(--tap);
+  padding: 0.6rem 0.6rem; border: 1px solid var(--box-edge); border-radius: var(--r-sm);
+}
+.selector-nojs > ul { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; }
+.selector-nojs li { display: flex; align-items: baseline; gap: var(--space-2); }
+.selector-nojs a { display: block; flex: 1; padding: 0.3rem 0.5rem; }
+.selector-nojs a.selector-nojs-only { flex: none; }
+.selector-nojs a[aria-current] { background: var(--sel-bg); border-radius: var(--r-sm); }
+/* A labelled region picker, a field among the page's filters. */
 .region-pick { display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 14rem; min-width: 0; }
 .region-pick .charselector { margin: 0; max-width: none; }
 button.charselector-option { background: none; border: none; width: 100%; text-align: left; font: inherit; cursor: pointer; }
@@ -5252,8 +5268,12 @@ form.inline-form { display: inline; }
 
 /* --- skill planner --- The levels a plan trains are shaded ember
    beside the levels already trained. */
+/* left: 0 keeps the hidden box at its containing block's start: left
+   at its own spot inside a wide table that scrolls in its wrapper, it
+   escapes the wrapper's clip and widens the page. */
 .visually-hidden {
   position: absolute;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;
@@ -5632,6 +5652,9 @@ table.stat-table td { vertical-align: top; }
    its cells wrap, and the shared table cards (layout.css) turn it
    into one card per kind the moment its columns stop fitting. */
 .tw.notify-settings-wrap { overflow: visible; }
+/* Without JavaScript nothing turns the table into cards and the lists
+   show in full in place, so the wrapper scrolls like any other. */
+html:not(.js) .tw.notify-settings-wrap { overflow-x: auto; }
 .tw table.notify-settings { width: 100%; }
 table.notify-settings td { vertical-align: middle; white-space: normal; }
 table.notify-settings.cards-on .notify-minutes,

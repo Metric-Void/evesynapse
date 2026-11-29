@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 )
@@ -465,21 +466,21 @@ func (s *killStreamFilter) matches(k db.Kill) bool {
 
 // killFilterView is the filter form above the list.
 type killFilterView struct {
-	Hidden     []killOpt // name (Value) and value (Label) pairs the form carries
-	Bands      []killOpt
-	Classes    []killOptGroup
-	Fleets     []killOpt
-	Values     []killOpt
-	Sides      []killOpt
-	Regions    []killOpt
-	ShowRegion bool
-	ShowSide   bool
-	Date       string
-	Today      string
-	Active     bool
-	Open       bool // a picker's filter is on: the disclosure starts open
-	Count      int
-	ClearHref  string
+	Hidden       []killOpt // name (Value) and value (Label) pairs the form carries
+	Bands        []killOpt
+	Classes      []killOptGroup
+	Fleets       []killOpt
+	Values       []killOpt
+	Sides        []killOpt
+	RegionPicker module.RegionPicker
+	ShowRegion   bool
+	ShowSide     bool
+	Date         string
+	Today        string
+	Active       bool
+	Open         bool // a picker's filter is on: the disclosure starts open
+	Count        int
+	ClearHref    string
 	// Narrowing pills for the hull and place a scope is narrowed by,
 	// each with the link that drops it.
 	Pills []killChip
@@ -528,7 +529,7 @@ func killFilterViewFor(snap *killSDESnap, names *killNames, kind string, id int6
 	}
 	v.ShowRegion = kind != "system" && f.SystemID == 0
 	if v.ShowRegion {
-		v.Regions = pick(snap.regions, strconv.FormatInt(region, 10))
+		v.RegionPicker = killOptRegionPicker(pick(snap.regions, strconv.FormatInt(region, 10)), "Anywhere")
 	}
 	// The form carries the scope and the hull and system narrowing;
 	// the pickers carry the rest.
