@@ -492,12 +492,14 @@ var FitTipUI = (function () {
   // diagonally out from one in between, the way the game places
   // it: never over the neighboring slots, never in the middle. It
   // may run past the workbench over the panels beside it, as in
-  // game; it is only kept inside the window's width. A list chip's sits
-  // beside its row, inside the workbench. Positions are relative to
-  // the workbench, the offset parent (position: relative).
-  function place(tipEl, slot, wb) {
+  // game; it is only kept inside the window's width. A list chip's
+  // opens at the pointer (at: the event's clientX and clientY), just
+  // below and right of it, or beside its row when no pointer opened
+  // it (the keyboard), inside the workbench. Positions are relative
+  // to the workbench, the offset parent (position: relative).
+  function place(tipEl, slot, wb, at) {
     // Rows that arrive later (the sheet) re-place the tooltip.
-    tipEl._replace = function () { if (tipEl.isConnected && slot.isConnected) place(tipEl, slot, wb); };
+    tipEl._replace = function () { if (tipEl.isConnected && slot.isConnected) place(tipEl, slot, wb, at); };
     var wr = wb.getBoundingClientRect();
     var sr = slot.getBoundingClientRect();
     var ring = slot.closest ? slot.closest(".fit-visual") : null;
@@ -538,9 +540,18 @@ var FitTipUI = (function () {
       tipEl.style.top = Math.round(top - wr.top) + "px";
       return;
     }
-    {
-      tw = tipEl.offsetWidth || 190;
-      th = tipEl.offsetHeight || 110;
+    tw = tipEl.offsetWidth || 190;
+    th = tipEl.offsetHeight || 110;
+    if (at && at.x >= 0) {
+      // Clear of the pointer, so the row under it stays in view;
+      // flipped to the pointer's left or above it near an edge.
+      var off = 12;
+      tx = at.x - wr.left + off;
+      ty = at.y - wr.top + off;
+      if (tx + tw > wr.width - edge) tx = at.x - wr.left - off - tw;
+      if (ty + th > wr.height - edge && at.y - wr.top - off - th >= edge) ty = at.y - wr.top - off - th;
+      clamp();
+    } else {
       var right = sr.right - wr.left + 10;
       var left = sr.left - wr.left - tw - 10;
       if (right + tw <= wr.width - edge) tx = right;

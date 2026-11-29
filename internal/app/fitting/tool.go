@@ -93,6 +93,29 @@ func (app *tool) handleFitSimulate(w http.ResponseWriter, r *http.Request) {
 	app.deps.RenderFragment(w, "fittings.html", "fit-workbench", view)
 }
 
+// handleFitChargeStats serves POST /fittings/charge-stats/?weapon=:
+// each charge the weapon takes, with its DPS, reach and tracking or
+// explosion radius in the posted fit (the charge drawer's rows).
+func (app *tool) handleFitChargeStats(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	weapon, _ := strconv.ParseInt(r.URL.Query().Get("weapon"), 10, 64)
+	req, ok := readFitRequest(w, r)
+	if !ok {
+		return
+	}
+	if req.Pilot != 0 {
+		if _, owned := app.fitPilotLabel(ctx, app.deps.UserID(ctx), req.Pilot); !owned {
+			http.Error(w, "That pilot isn't one of your characters.", http.StatusBadRequest)
+			return
+		}
+	}
+	if weapon <= 0 {
+		writeFitJSON(w, []fitview.FitChargeStat{})
+		return
+	}
+	writeFitJSON(w, app.fv.FitChargeStats(ctx, &req.FitDoc, req.Pilot, req.Clone, weapon))
+}
+
 // handleFitClonesJSON serves GET /fittings/clones.json: the
 // Clone dropdown options for one pilot (active clone plus jump
 // clones). Lets the editor refresh the dropdown when the pilot

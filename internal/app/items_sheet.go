@@ -29,7 +29,7 @@ type itemSheetView struct {
 	Slots        []itemSlotTile
 	Bonuses      []itemsheet.BonusBlock
 	Resists      []itemResistRow
-	Sections     []itemsheet.Section
+	Sections     []itemSheetSection
 	FitsTo       []itemFitsGroup
 	Skills       []itemSkillLine
 	SkillPilot   string // the signed-in pilot the marks are for; "" when none
@@ -252,10 +252,10 @@ func (app *Application) itemSheetCore(ctx context.Context, typeID int64) (*items
 	}
 
 	for _, sec := range sh.Sections {
-		kept := itemsheet.Section{Title: sec.Title}
+		kept := itemSheetSection{Title: sec.Title}
 		for _, r := range sec.Rows {
 			if !moved[r.AttributeID] {
-				kept.Rows = append(kept.Rows, r)
+				kept.Rows = append(kept.Rows, itemSheetRow{Row: r, Kind: sheetRowKind(sec.Title, r)})
 			}
 		}
 		if len(kept.Rows) > 0 {
@@ -496,6 +496,15 @@ func (app *Application) handleItemCompareJSON(w http.ResponseWriter, r *http.Req
 // instead of their section's.
 var sheetFigureKinds = map[string]string{
 	"maxRange": "optimal", "falloff": "falloff", "trackingSpeed": "tracking",
+	// A charge's effect on its weapon: range, falloff and tracking
+	// as the weapon's own; a missile's reach (flight time) as range,
+	// its explosion as the signature and speed it hits.
+	"weaponRangeMultiplier":   "optimal",
+	"fallofMultiplier":        "falloff",
+	"trackingSpeedMultiplier": "tracking",
+	"explosionDelay":          "optimal",
+	"aoeCloudSize":            "navigation",
+	"aoeVelocity":             "navigation",
 	// Repairs read as a wrench, shield boosts as a shield with a plus.
 	"armorDamageAmount":             "repair",
 	"structureDamageAmount":         "repair",
@@ -509,6 +518,38 @@ var sheetFigureKinds = map[string]string{
 	"displayShieldBoostMultiplier":  "shieldboost",
 	"overloadShieldBonus":           "shieldboost",
 	"shieldBonusDurationBonus":      "shieldboost",
+}
+
+// itemSheetSection is one attribute section of the sheet, each row
+// with the kind it is drawn as.
+type itemSheetSection struct {
+	Title string
+	Rows  []itemSheetRow
+}
+
+// itemSheetRow is one attribute row and its kind: the glyph and
+// colour (fg-*, k-*) it wears in the sheet, its tooltip rows and the
+// inspectors (sheetRowKind).
+type itemSheetRow struct {
+	itemsheet.Row
+	Kind string
+}
+
+// sheetRowKind is the kind a sheet row is drawn as: the attribute's
+// own when it has one (sheetFigureKinds, fittingCostKinds), else the figure label's
+// (fitview.FitGlyphKind, the fitted tooltips' kinds), else its
+// section's.
+func sheetRowKind(section string, row itemsheet.Row) string {
+	if k := sheetFigureKinds[row.Name]; k != "" {
+		return k
+	}
+	if k := fittingCostKinds[row.Name]; k != "" {
+		return k
+	}
+	if k := fitview.FitGlyphKind(row.Label); k != "" {
+		return k
+	}
+	return strings.ToLower(section)
 }
 
 // sheetTopRows is the start of a type's sheet as a tooltip shows it:
@@ -555,11 +596,7 @@ func sheetTopRows(v *itemSheetView) []itemSheetTopRow {
 				continue
 			}
 			if len(top) < itemSheetTopRows {
-				kind := sheetFigureKinds[row.Name]
-				if kind == "" {
-					kind = strings.ToLower(sec.Title)
-				}
-				top = append(top, itemSheetTopRow{Label: row.Label, Value: row.Value, Section: kind})
+				top = append(top, itemSheetTopRow{Label: row.Label, Value: row.Value, Section: row.Kind})
 			}
 		}
 	}
@@ -681,12 +718,8 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 				})
 				continue
 			}
-			kind := row.Section
-			if gk := fitview.FitGlyphKind(row.Label); gk != "" {
-				kind = gk
-			}
 			out.Lines = append(out.Lines, itemBasicStatLine{
-				Label: row.Label, Value: row.Value, Kind: kind,
+				Label: row.Label, Value: row.Value, Kind: row.Section,
 			})
 		}
 	}

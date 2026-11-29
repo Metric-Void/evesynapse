@@ -492,6 +492,12 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .fit-bar-label { display: inline-flex; align-items: center; gap: 0.35rem; }
 .sug-fact[class*="k-"] { display: inline-flex; align-items: center; gap: 0.2rem; }
 .sug-fact[class*="k-"] > .fit-tip-g { width: 0.85rem; height: 0.85rem; }
+/* A charge's figures in the fit (DPS, reach, tracking or explosion
+   radius): the value in its kind's colour, a slash between them. */
+.sug-fig[class*="k-"] { color: color-mix(in srgb, var(--k) 70%, var(--text)); }
+.sug-fig + .sug-fig::before { content: "/"; color: var(--muted-2); margin-right: 0.35rem; }
+/* In the ammunition search they make the line under the name. */
+.suggest .sug-text > .sug-figs { justify-content: flex-start; margin-left: 0; flex-wrap: wrap; overflow: visible; white-space: normal; }
 
 /* The fit's value, split by part: a proportion bar and a legend. */
 .fit-cost { display: grid; gap: 0.35rem; margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px solid var(--hairline); }

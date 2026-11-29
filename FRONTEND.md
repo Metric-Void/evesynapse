@@ -317,6 +317,59 @@ module fitting costs and top attributes using the fitting tool's shared
 `.fit-tip-lines`, `.k-*` color tokens, `#fg-*` SVG symbols (`base.html`),
 and `.res-*` resistance bars (`data-w` fill width, no inline styles).
 
+### Figure kinds (`k-*` and `#fg-*`)
+
+A fitting figure (DPS, optimal, tracking, CPU, shield HP and so on)
+carries a kind: one word that picks its glyph and its colour. A kind
+looks the same everywhere: the workbench and its tooltips, the search
+and Browse rows, the charge rows, the item sheet and the inspectors.
+
+- **Kinds:** `shield`, `armor`, `structure`, `bonus`, `capacitor`,
+  `targeting`, `navigation`, `weapon`, `drones`, `fitting`,
+  `miscellaneous`, `cpu`, `powergrid`, `calibration`, `optimal`,
+  `falloff`, `tracking`, `repair`, `shieldboost`.
+- **Colour:** the class `k-<kind>` sets `--k` from the `--k-<kind>`
+  token (style.css). Everything inside reads `var(--k)`: the glyph's
+  stroke, and the value where the markup tints it (a 70% mix of `--k`
+  into `--text`). A `good` or `bad` class on a value wins with its
+  status colour.
+- **Glyph:** the symbol `#fg-<kind>` in base.html, drawn as
+  `<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-<kind>"/></svg>`:
+  `{{template "fit-g" "<kind>"}}` in the workbench templates,
+  `FitTipUI.glyph(kind)` in JS (class `fit-tip-g`, the same rule).
+- **Where a kind comes from:** the server, never a template's own
+  pick. A fitted figure's is `fitview.FitGlyphKind(label)` (the
+  tooltip rows' `FitTipLine.Kind`). An item sheet row's is
+  `sheetRowKind` (items_sheet.go: the attribute's own in
+  `sheetFigureKinds` or `fittingCostKinds`, else its label's, else its section's), which
+  the sheet, its tooltip rows (`sheetTopRows`) and
+  `item-basic-stats` all read. A new kind of figure gets its label in
+  `fitGlyphKinds` or its attribute in `sheetFigureKinds`; a new kind
+  also needs its `--k-*` token, `.k-*` rule and `fg-*` symbol.
+- **The markups that wear one:**
+  - Tooltip and inspector rows: `.fit-tip-line.k-<kind>` (glyph,
+    `.fit-tip-k` label, `.fit-tip-v` value), from `FitTipUI` or
+    `item-basic-stats`.
+  - Rack row figures: `.fit-fig.k-<kind>` (glyph, label, `<b>`
+    value), the `fit-chip-sub` partial.
+  - Search, Browse and charge rows: `.sug-fact.k-<kind>` (glyph,
+    text), `factEl` in fit.js. A bare figure is `.sug-fig`: the value
+    in the kind's colour, its label in the title, a slash between
+    figures (`chargeFigs`).
+  - Panels and the item sheet's attribute lists: the row carries
+    `k-<kind>` and its `dt` leads with the glyph; the item sheet
+    tints the `dd` value.
+- **Charge rows:** a weapon's ammunition search and charge drawer
+  list each charge with what it does in the fit, in place of a tier
+  and a price: `POST /fittings/charge-stats/?weapon=` with the
+  editor's fit (`fitview.FitChargeStats`, the engine run once per
+  charge through `LoadFitRun`, the workbench's own setup) gives the
+  DPS of every fitted weapon that takes the charge (a pick loads it
+  into all of them, `setCharge`), and the picked weapon's reach
+  (optimal plus falloff, or flight range) and tracking or explosion
+  radius. fit.js asks once
+  per weapon and fit state (`chargeStats`) and filters as you type.
+
 ### Copy buttons
 
 Any button with `data-copy` copies text, through one delegated
@@ -899,6 +952,13 @@ positioned by the shell's styles. Rich content tooltips (fit
 modules, market chart points) are surface code (fit.js, the
 chart code in app.js) with their own anchoring rules; don't
 stretch `data-tip` into one of those.
+
+Item tooltips build and place through `FitTipUI` (fittip.js). A
+ring slot's opens beside the slot, outward from the ring. A list
+row's (rack chips, cargo) opens at the pointer: pass the opening
+event's `{ x: clientX, y: clientY }` to `FitTipUI.place`, which
+flips it left of or above the pointer near an edge. Opened from
+the keyboard it sits beside the row.
 
 ### ISK figures
 

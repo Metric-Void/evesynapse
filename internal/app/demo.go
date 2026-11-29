@@ -373,6 +373,7 @@ func demoPostAllowed(path string) bool {
 	for _, prefix := range []string{
 		"/fittings/simulate/",
 		"/fittings/solve-implants/",
+		"/fittings/charge-stats/",
 		"/fittings/export/",
 		"/fittings/import/",
 		"/fittings/save-anonymous/",
