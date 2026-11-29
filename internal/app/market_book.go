@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
 	"math"
@@ -113,23 +114,35 @@ func (app *Application) fetchOrderBookFresh(ctx context.Context, key marketKey, 
 	if isMadeUpMarketRegion(regionID) {
 		return nil, nil, false, errMadeUpRegion
 	}
-	bookPages := 0
-	defer func() {
-		if err == nil {
-			app.books.put(key, bookEntry{
-				sells: append([]esi.MarketOrder(nil), sells...), buys: append([]esi.MarketOrder(nil), buys...),
-				truncated: truncated, pages: bookPages, at: time.Now(),
-			})
-		}
-	}()
+	sells, buys, truncated, bookPages, err := app.readTypeBook(ctx, regionID, typeID, maxOrderPages, false)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	app.books.put(key, bookEntry{
+		sells: append([]esi.MarketOrder(nil), sells...), buys: append([]esi.MarketOrder(nil), buys...),
+		truncated: truncated, pages: bookPages, at: time.Now(),
+	})
+	return sells, buys, truncated, nil
+}
+
+// errTypeBookLong is readTypeBook's answer when a whole book was
+// asked for and it runs past the pages allowed.
+var errTypeBookLong = errors.New("order book longer than the pages allowed")
+
+// readTypeBook reads one region's orders for a type straight from
+// ESI, following X-Pages up to maxPages, split into sides, unsorted.
+// With whole set, a book longer than maxPages stops after page 1 with
+// errTypeBookLong instead of being cut short. pages is how many pages
+// were read.
+func (app *Application) readTypeBook(ctx context.Context, regionID, typeID int64, maxPages int, whole bool) (sells, buys []esi.MarketOrder, truncated bool, pages int, err error) {
 	path := fmt.Sprintf("/markets/%d/orders/?type_id=%d&order_type=all", regionID, typeID)
 
 	var all []esi.MarketOrder
 	totalPages := 1
-	for page := 1; page <= totalPages && page <= maxOrderPages; page++ {
+	for page := 1; page <= totalPages && page <= maxPages; page++ {
 		body, header, ferr := app.esi.FetchRaw(ctx, "", fmt.Sprintf("%s&page=%d", path, page))
 		if ferr != nil {
-			return nil, nil, false, ferr
+			return nil, nil, false, 0, ferr
 		}
 		if page == 1 {
 			if xp := header.Get("X-Pages"); xp != "" {
@@ -137,14 +150,17 @@ func (app *Application) fetchOrderBookFresh(ctx context.Context, key marketKey, 
 					totalPages = n
 				}
 			}
-			truncated = totalPages > maxOrderPages
+			truncated = totalPages > maxPages
+			if truncated && whole {
+				return nil, nil, false, 1, errTypeBookLong
+			}
 		}
 		var orders []esi.MarketOrder
 		if derr := json.Unmarshal(body, &orders); derr != nil {
-			return nil, nil, false, fmt.Errorf("market: decode orders page %d: %w", page, derr)
+			return nil, nil, false, 0, fmt.Errorf("market: decode orders page %d: %w", page, derr)
 		}
 		all = append(all, orders...)
-		bookPages = page
+		pages = page
 	}
 
 	for _, o := range all {
@@ -154,7 +170,7 @@ func (app *Application) fetchOrderBookFresh(ctx context.Context, key marketKey, 
 			sells = append(sells, o)
 		}
 	}
-	return sells, buys, truncated, nil
+	return sells, buys, truncated, pages, nil
 }
 
 // bookStats summarizes one side of a regional order book so the

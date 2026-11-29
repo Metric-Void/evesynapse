@@ -456,9 +456,6 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 	// that a signed-in visit warms what an anonymous one then reads.
 	anon := userID == 0
 	anonMarket := anon && !app.anonMarketBlocked()
-	if !anon {
-		app.noteMarketRegionView(view.Region, time.Now())
-	}
 
 	typeParam, _ := strconv.ParseInt(q.Get("type"), 10, 64)
 	if !globalMarketTypes[typeParam] {
@@ -1106,10 +1103,15 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			return item, nil
 		}
 	} else if hs, hb, sweptAt, ok := app.hubOrderBook(regionID, typeID); ok {
-		// A swept hub: the whole book from the held hub book, read
-		// from ESI by the sweep moments ago.
-		sells, buys = hs, hb
-		item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
+		// A swept region: the whole book from the held book, or,
+		// once ESI has a newer copy than the sweep read, this one
+		// item's book read live (capped: viewedItemBook).
+		if ls, lb, live := app.viewedItemBook(ctx, app.heldHubBook(regionID), regionID, typeID, time.Now()); live {
+			sells, buys = ls, lb
+		} else {
+			sells, buys = hs, hb
+			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
+		}
 	} else if stored, stat, ok := app.storedBook(ctx, regionID, typeID); ok {
 		// No hub book in memory (a fresh start, or sweeps running
 		// late): the last sweep's stored top orders, with their age.

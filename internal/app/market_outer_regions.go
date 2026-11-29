@@ -1,8 +1,8 @@
 package app
 
 // The outer-region reader: every K-space region with a market that is
-// not a trade hub sweeps on a slower gate, one region at a time, on a
-// goroutine beside the hub pass. It never takes the hub pass's lock
+// not a trade hub sweeps on a slower gate, two regions at a time, on
+// goroutines beside the hub pass. It never takes the hub pass's lock
 // and never spends the rate budget the next hub pass needs, so a hub
 // sweeps on its own rhythm whatever the outer reader is doing.
 
@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,6 +33,11 @@ const (
 	outerSweepHubReserve = 2000
 	// outerSweepPages bounds one outer read's pages.
 	outerSweepPages = 200
+	// outerSweepWorkers is how many outer regions read at once.
+	outerSweepWorkers = 2
+	// outerRegionLateBy is how far past its gate an outer region's
+	// last sweep may be before the freshness row counts it late.
+	outerRegionLateBy = 2 * time.Minute
 )
 
 // marketOuterRegions lists the K-space regions outside the trade hubs,
@@ -68,36 +74,13 @@ func (app *Application) marketOuterRegion(ctx context.Context, id int64) bool {
 	return found
 }
 
-// viewedRegionHold is how long a signed-in reader's view of an outer
-// region keeps it on the hubs' gate.
-const viewedRegionHold = time.Hour
-
-// noteMarketRegionView records a signed-in reader's view of a region's
-// market, so an outer region being read sweeps as often as a hub.
-func (app *Application) noteMarketRegionView(regionID int64, now time.Time) {
-	if storesHubExtras(regionID) {
-		return
-	}
-	app.outerRegionsMu.Lock()
-	defer app.outerRegionsMu.Unlock()
-	if app.viewedRegions == nil {
-		app.viewedRegions = make(map[int64]time.Time)
-	}
-	app.viewedRegions[regionID] = now
-}
-
 // regionGate is how stale a region's stored stats may grow before it
-// sweeps again: regionSweepGate for the hubs, the global market and
-// an outer region a signed-in reader viewed within viewedRegionHold,
-// outerRegionSweepGate for every other region.
-func (app *Application) regionGate(regionID int64, now time.Time) time.Duration {
+// sweeps again: regionSweepGate for the hubs and the global market,
+// outerRegionSweepGate for every other region. A reader's view never
+// changes it: a viewed item reads its own book instead
+// (viewedItemBook).
+func regionGate(regionID int64) time.Duration {
 	if storesHubExtras(regionID) {
-		return regionSweepGate
-	}
-	app.outerRegionsMu.Lock()
-	viewed, ok := app.viewedRegions[regionID]
-	app.outerRegionsMu.Unlock()
-	if ok && now.Sub(viewed) < viewedRegionHold {
 		return regionSweepGate
 	}
 	return outerRegionSweepGate
@@ -110,14 +93,9 @@ func bookServeMaxAge(gate time.Duration) time.Duration {
 	return 2*gate + 5*time.Minute
 }
 
-// heldBookMaxAge is bookServeMaxAge for a region's own gate, before
-// any viewed-region speed-up, so a book that served a moment ago
-// keeps serving while a reader's view shortens the gate.
+// heldBookMaxAge is bookServeMaxAge for a region's own gate.
 func heldBookMaxAge(regionID int64) time.Duration {
-	if storesHubExtras(regionID) {
-		return bookServeMaxAge(regionSweepGate)
-	}
-	return bookServeMaxAge(outerRegionSweepGate)
+	return bookServeMaxAge(regionGate(regionID))
 }
 
 // regionSweepCurrent reports whether the region's last sweep stored
@@ -128,15 +106,11 @@ func (app *Application) regionSweepCurrent(ctx context.Context, regionID int64, 
 	if err != nil || state.State != fetchStateOK {
 		return false
 	}
-	gate := outerRegionSweepGate
-	if storesHubExtras(regionID) {
-		gate = regionSweepGate
-	}
-	return now.Sub(state.AttemptedAt) <= 2*gate
+	return now.Sub(state.AttemptedAt) <= 2*regionGate(regionID)
 }
 
-// runMarketLaneStep is one tick of the market lane: an outer read
-// starts on its own goroutine when none is running, then the hub pass
+// runMarketLaneStep is one tick of the market lane: the outer reads
+// start on their own goroutines when none are running, then the hub pass
 // runs as before.
 func (app *Application) runMarketLaneStep(ctx context.Context) {
 	if app.outerSweepBusy.CompareAndSwap(false, true) {
@@ -159,28 +133,53 @@ func (app *Application) runMarketLaneStep(ctx context.Context) {
 	}
 }
 
-// sweepOuterRegion reads the due outer regions one after another,
-// stalest first, each at most once per call, with its own page
-// allowance and error-limit flag, claiming rate tokens only past the
-// hub reserve. It stops when none is due, when a read is held back by
-// the rate budget or the error limit, or when ctx ends.
+// sweepOuterRegion reads the due outer regions, outerSweepWorkers at
+// a time, stalest first, each at most once per call, each with its
+// own page allowance and error-limit flag. The workers share one
+// token claim that starts at the hub reserve, so together they never
+// spend what the hubs need. It stops when none is due, when a read is
+// held back by the rate budget or the error limit, or when ctx ends.
 func (app *Application) sweepOuterRegion(ctx context.Context) {
-	tried := make(map[int64]bool)
-	for ctx.Err() == nil {
-		if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
-			return
+	var (
+		mu      sync.Mutex
+		tried   = make(map[int64]bool)
+		stopped atomic.Bool
+		claims  = &sweepTokenClaims{claimed: outerSweepHubReserve}
+		wg      sync.WaitGroup
+	)
+	next := func() int64 {
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped.Load() {
+			return 0
 		}
-		regionID := app.nextOuterRegion(ctx, time.Now(), tried)
-		if regionID == 0 {
-			return
+		id := app.nextOuterRegion(ctx, time.Now(), tried)
+		if id != 0 {
+			tried[id] = true // also keeps the other worker off it
 		}
-		tried[regionID] = true
-		var limitHit atomic.Bool
-		claims := &sweepTokenClaims{claimed: outerSweepHubReserve}
-		if out := app.sweepRegion(ctx, regionID, &fetchBudget{left: outerSweepPages}, &limitHit, claims); out.limited {
-			return
-		}
+		return id
 	}
+	for range outerSweepWorkers {
+		wg.Go(func() {
+			defer recoverWorkerPanic("outer region sweep worker")
+			for ctx.Err() == nil && !stopped.Load() {
+				if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
+					stopped.Store(true)
+					return
+				}
+				regionID := next()
+				if regionID == 0 {
+					return
+				}
+				var limitHit atomic.Bool
+				if out := app.sweepRegion(ctx, regionID, &fetchBudget{left: outerSweepPages}, &limitHit, claims); out.limited {
+					stopped.Store(true)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // nextOuterRegion picks the outer region to read now: one never swept
@@ -227,8 +226,9 @@ func (app *Application) nextOuterRegion(ctx context.Context, now time.Time, skip
 }
 
 // outerRegionsReading is the freshness row for the outer regions: how
-// many were swept within two of their gates, and the oldest sweep
-// among them, from one bounded read of their fetch states.
+// many were swept within two of their gates, how many are late (last
+// swept more than outerRegionLateBy past their gate), and the oldest
+// sweep among them, from one bounded read of their fetch states.
 func (app *Application) outerRegionsReading(ctx context.Context, now time.Time) freshReading {
 	r := freshReading{name: "Market orders · other regions", cad: cadenceOuterMarketOrders}
 	regions := app.marketOuterRegions(ctx)
@@ -248,7 +248,7 @@ func (app *Application) outerRegionsReading(ctx context.Context, now time.Time) 
 	for _, row := range rows {
 		at[row.Kind] = row.AttemptedAt
 	}
-	current := 0
+	current, late := 0, 0
 	for _, id := range regions {
 		t, ok := at[regionSweepKind(id)]
 		if !ok {
@@ -257,12 +257,15 @@ func (app *Application) outerRegionsReading(ctx context.Context, now time.Time) 
 		if now.Sub(t) <= 2*outerRegionSweepGate {
 			current++
 		}
+		if now.Sub(t) > outerRegionSweepGate+outerRegionLateBy {
+			late++
+		}
 		if !r.ok || t.Before(r.at) {
 			r.at, r.ok = t, true
 		}
 	}
 	r.never = !r.ok
-	r.name = fmt.Sprintf("Market orders · other regions (%d of %d current)", current, len(regions))
+	r.name = fmt.Sprintf("Market orders · other regions (%d of %d current, %d late)", current, len(regions), late)
 	return r
 }
 
