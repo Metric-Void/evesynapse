@@ -269,16 +269,12 @@ type Application struct {
 
 	// outerRegionsMu guards outerRegions, the K-space regions outside
 	// the trade hubs (market_outer_regions.go), read from the SDE at
-	// outerRegionsAt. outerSweepBusy is set while an outer region's
-	// read runs beside the hub pass.
+	// outerRegionsAt. outerSweepBusy is set while the outer regions'
+	// reads run beside the hub pass.
 	outerRegionsMu sync.Mutex
 	outerRegions   []int64
 	outerRegionsAt time.Time
 	outerSweepBusy atomic.Bool
-	// viewedRegions is when a signed-in reader last viewed each
-	// outer region's market (noteMarketRegionView). Guarded by
-	// outerRegionsMu.
-	viewedRegions map[int64]time.Time
 	// regionTypeCounts is how many items each region's last sweep
 	// found orders for (noteRegionTypeCount). Guarded by
 	// outerRegionsMu.
@@ -486,8 +482,11 @@ type Application struct {
 	// foresight is what warming on game events keeps between cycles
 	// (foresight.go), and books the order books fetched lately
 	// (market_book.go).
-	foresight     foresightState
-	books         bookCache
+	foresight foresightState
+	books     bookCache
+	// viewedReads caps the items read live for signed-in views
+	// (market_viewed_book.go).
+	viewedReads   viewedBookReads
 	priorityMu    sync.Mutex
 	priorityChars map[int64]bool
 

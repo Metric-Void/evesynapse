@@ -55,6 +55,9 @@ const (
 	// and a start this close leaves the whole window for the read.
 	sweepStartAfter = 2 * time.Second
 	sweepStartGrace = 45 * time.Second
+	// outerSweepMinLeft is how much of a window an outer region's
+	// read needs left to start in it: a read takes about 4 s.
+	outerSweepMinLeft = time.Minute
 	// defaultBookWindow is the market order route's cache window,
 	// used when ESI's headers do not give one.
 	defaultBookWindow = 5 * time.Minute
@@ -66,9 +69,11 @@ const (
 )
 
 // regionSweepDue reports whether a region may start a sweep now: its
-// stats are about its gate old (regionGate) and ESI has just rolled
-// the region's book over to a new copy. A region whose stats are twice
-// the gate old starts at once, whatever the window.
+// stats are about its gate old (regionGate) and, for a hub, ESI has
+// just rolled the region's book over to a new copy; an outer region
+// starts in any window after the one it last read while a minute of
+// it is left (outerWindowOpen). A region whose stats are twice the
+// gate old starts at once, whatever the window.
 func (app *Application) regionSweepDue(ctx context.Context, regionID int64, now time.Time) bool {
 	state, err := app.queries.GetMarketFetchState(ctx, regionSweepKind(regionID))
 	if err != nil {
@@ -86,7 +91,7 @@ func (app *Application) sweepDueFrom(regionID int64, state *db.MarketFetchState,
 	if state.State == fetchStateError {
 		return now.Sub(state.AttemptedAt) >= marketFetchErrorGate
 	}
-	gate := app.regionGate(regionID, now)
+	gate := regionGate(regionID)
 	age := now.Sub(state.AttemptedAt)
 	if age < gate-sweepGateLead {
 		return false
@@ -100,14 +105,15 @@ func (app *Application) sweepDueFrom(regionID int64, state *db.MarketFetchState,
 	if !ok || w.expires.IsZero() {
 		return true
 	}
-	return atWindowStart(w, now)
+	if storesHubExtras(regionID) {
+		return atWindowStart(w, now)
+	}
+	return outerWindowOpen(w, now)
 }
 
-// atWindowStart reports whether now falls just after one of the
-// rollovers that follow w: ESI rolls a route's copy over at a fixed
-// period (Expires minus Last-Modified), so the rollovers are w's
-// Expires plus whole periods.
-func atWindowStart(w esiWindow, now time.Time) bool {
+// windowPeriod is how often ESI rolls a route's copy over:
+// Expires minus Last-Modified of a window it sent, at least a minute.
+func windowPeriod(w esiWindow) time.Duration {
 	period := defaultBookWindow
 	if !w.lastModified.IsZero() && w.expires.After(w.lastModified) {
 		period = w.expires.Sub(w.lastModified)
@@ -115,12 +121,35 @@ func atWindowStart(w esiWindow, now time.Time) bool {
 	if period < time.Minute {
 		period = time.Minute
 	}
+	return period
+}
+
+// atWindowStart reports whether now falls just after one of the
+// rollovers that follow w: ESI rolls a route's copy over at a fixed
+// period (windowPeriod), so the rollovers are w's Expires plus whole
+// periods.
+func atWindowStart(w esiWindow, now time.Time) bool {
+	period := windowPeriod(w)
 	since := now.Sub(w.expires)
 	if since < 0 {
 		return false
 	}
 	phase := since % period
 	return phase >= sweepStartAfter && phase <= sweepStartGrace
+}
+
+// outerWindowOpen reports whether an outer region whose last read
+// came from window w may start in the window now falls in: one after
+// w (w itself was read), at least sweepStartAfter past its rollover
+// so ESI has published it, and with outerSweepMinLeft of it still to
+// run, so the read can finish inside it.
+func outerWindowOpen(w esiWindow, now time.Time) bool {
+	if now.Before(w.expires) {
+		return false
+	}
+	period := windowPeriod(w)
+	phase := now.Sub(w.expires) % period
+	return phase >= sweepStartAfter && period-phase >= outerSweepMinLeft
 }
 
 // errSweepTorn marks a read whose pages came from two of ESI's
@@ -188,6 +217,14 @@ func (c *sweepTokenClaims) claim(headroom, need int) bool {
 	}
 	c.claimed += need
 	return true
+}
+
+// release gives back tokens claim set aside, once the read they were
+// for has finished and the headroom ESI reports has caught up.
+func (c *sweepTokenClaims) release(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.claimed -= n
 }
 
 // sweepPartial is a read that stopped early: the pages it holds all
@@ -294,11 +331,14 @@ func (app *Application) sweepRegion(ctx context.Context, regionID int64, allowan
 	if missing > 0 {
 		need := missing * sweepPageTokens
 		path := fmt.Sprintf("/markets/%d/orders/", regionID)
-		if headroom, known := app.esi.RouteHeadroom(http.MethodGet, path, time.Now()); known && !claims.claim(headroom, need) {
-			app.holdSweep(regionID, time.Now().Add(sweepBudgetWait))
-			out.limited = true
-			logging.Infof("worker: region sweep: %s waits for rate budget: %d pages need %d tokens, %d free", label, missing, need, headroom)
-			return out
+		if headroom, known := app.esi.RouteHeadroom(http.MethodGet, path, time.Now()); known {
+			if !claims.claim(headroom, need) {
+				app.holdSweep(regionID, time.Now().Add(sweepBudgetWait))
+				out.limited = true
+				logging.Infof("worker: region sweep: %s waits for rate budget: %d pages need %d tokens, %d free", label, missing, need, headroom)
+				return out
+			}
+			defer claims.release(need)
 		}
 	}
 

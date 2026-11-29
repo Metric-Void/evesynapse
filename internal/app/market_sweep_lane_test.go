@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 )
 
@@ -237,6 +238,38 @@ func TestMarketLaneHubSweepNeverWaitsForOuterRegion(t *testing.T) {
 	}
 	if !app.regionSweepDue(ctx, 10000060, now.Add(16*time.Minute)) {
 		t.Error("Delve is not due sixteen minutes after its sweep")
+	}
+}
+
+func TestOuterRegionStartsMidWindowOncePerWindow(t *testing.T) {
+	const delve = 10000060
+	at := func(clock string) time.Time {
+		t.Helper()
+		v, err := time.Parse(time.DateTime, "2026-11-29 "+clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	app := &Application{hubWindows: map[int64]esiWindow{
+		delve: {lastModified: at("06:00:00"), expires: at("06:05:00")},
+	}}
+	state := &db.MarketFetchState{State: fetchStateOK, AttemptedAt: at("06:00:03")}
+
+	if !app.sweepDueFrom(delve, state, at("06:17:00")) {
+		t.Fatal("Delve is not due two minutes into a window with three left")
+	}
+	// Page 1 of a read in that window came back, and the read did
+	// not store: the window is read, so it waits for the next one.
+	app.hubWindows[delve] = esiWindow{lastModified: at("06:15:00"), expires: at("06:20:00")}
+	if app.sweepDueFrom(delve, state, at("06:18:00")) {
+		t.Error("Delve is due again in the window it already read")
+	}
+	if !app.sweepDueFrom(delve, state, at("06:20:30")) {
+		t.Error("Delve is not due in the next window")
+	}
+	if app.sweepDueFrom(delve, state, at("06:24:30")) {
+		t.Error("Delve is due with thirty seconds of the window left")
 	}
 }
 
