@@ -13,7 +13,7 @@
    on the row, when the skills and one run's materials are there; a
    muted word saying which is missing otherwise, its reason on hover. */
 .bp-build-h, .bp-build { width: 1%; white-space: nowrap; text-align: center; }
-.bp-can { color: var(--kept); font-family: var(--font-display); font-weight: 700; }
+.bp-can { color: var(--kept); font-family: var(--font-display); font-weight: var(--fw-display-strong); }
 .bp-cannot { color: var(--muted); font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
 tr.bp-ready { --row-edge: var(--kept); --row-edge-w: 2px; }
 /* Whether it can be built sits on the card's bottom row, by its Pin. */

@@ -12,7 +12,7 @@
 .pc-orb { flex: none; border-radius: 50%; }
 .pc-orb.big { width: 4rem; height: 4rem; }
 .pc-id { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-.pc-name { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-name { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-display-strong); letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-sub { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-type { flex: none; padding: 0.08rem 0.4rem; border: 1px solid currentColor; border-radius: var(--r-xs); color: var(--muted); }
 .pc-lava { color: var(--v-bad, #f27a4a); } .pc-plasma { color: #ef6d97; } .pc-gas { color: #b79cff; } .pc-oceanic { color: var(--v-info, #5fc6e8); }

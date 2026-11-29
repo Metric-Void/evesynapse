@@ -21,7 +21,7 @@
 
 /* Tier badges: one colour per tier, the same in the table, the
    strip and the map. */
-.pi-tier { display: inline-block; padding: 0.02rem 0.4rem; border: 1px solid currentColor; border-radius: var(--r-xs); font-family: var(--font-num); font-size: var(--fs-xs); font-weight: 700; line-height: 1.4; vertical-align: 0.08em; }
+.pi-tier { display: inline-block; padding: 0.02rem 0.4rem; border: 1px solid currentColor; border-radius: var(--r-xs); font-family: var(--font-num); font-size: var(--fs-xs); font-weight: var(--fw-num-strong); line-height: 1.4; vertical-align: 0.08em; }
 .pi-t-r0 { color: var(--muted); }
 .pi-t-p1 { color: var(--pi-tier-p1, #6fb6e8); }
 .pi-t-p2 { color: var(--gold); }

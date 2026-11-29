@@ -83,7 +83,7 @@
 .sov-bar::-moz-progress-bar { background: var(--sov-def); border-radius: 0; border-inline-end: 2px solid var(--surface-pane, #15100c); }
 
 /* --- ADM: the figure over a meter of its 1 to 6 range --- */
-.sov-adm { font-family: var(--font-num); font-weight: 700; }
+.sov-adm { font-family: var(--font-num); font-weight: var(--fw-num-strong); }
 .sov-adm-m { display: block; inline-size: 3.5rem; margin-block-start: 0.2rem; }
 .sov-adm-low { color: var(--sov-bad); }
 .sov-adm-mid { color: var(--sov-warn); }

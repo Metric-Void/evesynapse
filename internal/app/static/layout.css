@@ -189,7 +189,7 @@ html:not(.js) .subnav a { flex: none; }
   background: none;
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -206,7 +206,7 @@ html:not(.js) .subnav a { flex: none; }
 .subnav .tabs-more { position: relative; display: inline-flex; }
 .subnav .tabs-more[hidden]:not(.tabs-more-measuring) { display: none; }
 .tabs-more.tabs-more-measuring { display: inline-flex; visibility: hidden; position: absolute; }
-.subnav .tabs-more-btn { cursor: pointer; font-family: inherit; }
+.subnav .tabs-more-btn { cursor: pointer; }
 .subnav .tabs-more-btn::after {
   content: ""; display: inline-block; margin-left: 0.45rem;
   border: 0.3rem solid transparent; border-top-color: currentColor;
@@ -467,7 +467,7 @@ a.l-stat:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent
 /* Amounts size relative to their tile (cqw against the .l-stat
    container above), capped at the display step: a bigger figure
    shrinks to stay on one line instead of wrapping. */
-.l-stat-value { font-family: var(--font-num); font-size: var(--fs-4xl); font-size: clamp(var(--fs-sm), 9cqw, var(--fs-4xl)); font-weight: 700; line-height: 1.1; color: var(--text-bright); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.l-stat-value { font-family: var(--font-num); font-size: var(--fs-4xl); font-size: clamp(var(--fs-sm), 9cqw, var(--fs-4xl)); font-weight: var(--fw-num-strong); line-height: 1.1; color: var(--text-bright); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .l-stat-value.text { font-family: var(--font-body); font-size: var(--fs-2xl); white-space: normal; }
 .l-stat-sub { color: var(--muted); font-size: var(--fs-xs); }
 .l-stat.warn .l-stat-value { color: var(--gold); }

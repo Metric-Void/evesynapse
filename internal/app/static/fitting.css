@@ -673,13 +673,13 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
   letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
 }
-.fit-ftr-limit b { color: var(--text); font-family: var(--font-num); font-weight: 600; letter-spacing: 0; }
+.fit-ftr-limit b { color: var(--text); font-family: var(--font-num); font-weight: var(--fw-num); letter-spacing: 0; }
 .fit-ftr-limit.full b { color: var(--gold); }
 .fit-ftr-limit.over { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 .fit-ftr-limit.over b { color: var(--danger); }
 .fit-ftr { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.2rem; }
 .fit-ftr-note { font-size: var(--fs-xs); color: var(--prose); }
-.fit-ftr-note b { margin-left: 0.5rem; color: var(--text); font-family: var(--font-num); font-weight: 600; }
+.fit-ftr-note b { margin-left: 0.5rem; color: var(--text); font-family: var(--font-num); font-weight: var(--fw-num); }
 .fit-ftr-note.held { color: var(--danger); }
 .fit-ftr-abil { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .fit-ftr-ab {
@@ -741,7 +741,7 @@ span.fit-ftr-ab { cursor: default; }
 .fit-gl-k abbr { text-decoration: none; }
 .fit-gl-k .fit-g { flex: none; }
 .fit-gl > b {
-  font-size: var(--fs-xl); font-weight: 600; line-height: 1.15;
+  font-size: var(--fs-xl); font-weight: var(--fw-num); line-height: 1.15;
   color: var(--text-bright); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -762,7 +762,7 @@ span.fit-ftr-ab { cursor: default; }
    the damage-over-time chart. */
 .fit-gl-btn { font: inherit; text-align: left; color: inherit; cursor: pointer; }
 .fit-gl-btn:hover, .fit-gl-btn:focus-visible { border-color: var(--k, var(--accent)); }
-.fit-gl-to strong { font-family: var(--font-num); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.fit-gl-to strong { font-family: var(--font-num); font-weight: var(--fw-num); color: var(--text); font-variant-numeric: tabular-nums; }
 .fit-ramp-chart { display: grid; gap: var(--space-2); }
 .fit-ramp-chart + .fit-ramp-chart { padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
 .fit-ramp-title {

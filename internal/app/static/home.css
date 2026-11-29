@@ -244,7 +244,7 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -257,7 +257,7 @@
   flex: 1 0 100%;
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -265,13 +265,13 @@
 .w-lead-value {
   font-family: var(--font-num);
   font-size: clamp(var(--fs-2xl), min(10cqi, 24cqb), var(--fs-6xl));
-  font-weight: 700;
+  font-weight: var(--fw-num-strong);
   line-height: 1.05;
   color: var(--text-bright);
   font-variant-numeric: proportional-nums;
   white-space: nowrap;
 }
-.w-lead-value small { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.w-lead-value small { font-size: var(--fs-sm); font-weight: var(--fw-num); color: var(--muted); }
 .w-lead-value a { color: inherit; text-decoration: none; }
 .w-lead-change, .w-lead-sub { font-size: var(--fs-xs); color: var(--text); white-space: nowrap; }
 .w-lead-change small { color: var(--muted); }
@@ -288,7 +288,7 @@
 }
 .w-tile { padding: var(--space-2) var(--space-3); }
 .w-tile .l-stat-value { font-size: clamp(var(--fs-sm), 11cqi, var(--fs-2xl)); font-variant-numeric: proportional-nums; }
-.w-tile .l-stat-value small { font-size: var(--fs-2xs); color: var(--muted); font-weight: 600; }
+.w-tile .l-stat-value small { font-size: var(--fs-2xs); color: var(--muted); font-weight: var(--fw-num); }
 
 /* w-chart: legend, plot, dates. The plot's SVG stretches to the plot
    (preserveAspectRatio none); its value labels are HTML on the
@@ -521,7 +521,7 @@
 .wf-figs { width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; border-collapse: collapse; }
 .wf-figs :is(th, td) { padding: 0.15rem 0 0.15rem 0.6rem; }
 .wf-figs :is(th, td):first-child { padding-left: 0; }
-.wf-figs thead th { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; color: var(--muted); text-align: right; }
+.wf-figs thead th { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); text-transform: uppercase; color: var(--muted); text-align: right; }
 .wf-figs tbody th { text-align: left; font-weight: 400; color: var(--muted); }
 .wf-figs td { text-align: right; white-space: nowrap; }
 /* The splits: income and spend side by side under the chart, each
@@ -623,8 +623,8 @@
 /* Fleet Overview. */
 .fleet-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); margin: 0; flex: 1 1 auto; align-content: center; }
 .fleet-counts > div { min-width: 0; }
-.fleet-counts dt { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.fleet-counts dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-2xl); font-weight: 700; color: var(--text-bright); font-variant-numeric: proportional-nums; }
+.fleet-counts dt { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.fleet-counts dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-2xl); font-weight: var(--fw-num-strong); color: var(--text-bright); font-variant-numeric: proportional-nums; }
 .fleet-counts .fleet-count-idle dd, .fleet-counts .fleet-count-idle dd a { color: var(--gold); }
 .fleet-faces { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0; padding: 0; list-style: none; align-content: flex-start; }
 .fleet-face { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; color: var(--text); text-decoration: none; }
@@ -666,7 +666,7 @@
   display: block;
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -700,7 +700,7 @@
   color: var(--v-good-ink, #7fe0a3);
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -793,7 +793,7 @@
   border-radius: 999px;
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -821,7 +821,7 @@
 .w-movers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; flex: 1 1 auto; min-height: 0; }
 .w-movers > li { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; min-height: 0; }
 .w-movers-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-.w-movers-fig { font-family: var(--font-num); font-size: var(--fs-lg); font-weight: 700; color: var(--text-bright); white-space: nowrap; }
+.w-movers-fig { font-family: var(--font-num); font-size: var(--fs-lg); font-weight: var(--fw-num-strong); color: var(--text-bright); white-space: nowrap; }
 .w-movers-fig small { font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 400; color: var(--text); }
 .w-movers-line { flex: 1 1 auto; min-height: 1.5rem; }
 .w-card .px-line { display: block; width: 100%; height: 1.5rem; }
@@ -834,7 +834,7 @@
 .w-ti-brief { margin: 0; min-width: 0; font-size: var(--fs-sm); color: var(--text); }
 .w-ti-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .w-ti-chips > li { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-left: 3px solid var(--ti-accent, var(--accent)); border-radius: var(--r-sm); background: var(--surface-inset); }
-.w-ti-chip { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-bright); }
+.w-ti-chip { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-bright); }
 .w-ti-chips .w-ti-brief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-ti-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); flex: 1 1 auto; min-height: 0; }
 .w-ti-col { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; min-height: 0; overflow: hidden; }
@@ -857,7 +857,7 @@
 .w-k-removed { background: none; border: 2px solid var(--w-s3); }
 .w-k-timers { background: none; border: 2px solid var(--w-s4); border-radius: 50%; }
 .w-feed > li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 0 0.45rem; font-size: var(--fs-sm); }
-.w-feed-says { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.w-feed-says { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .w-feed-when { grid-column: 3; color: var(--muted); font-size: var(--fs-xs); }
 
 /* Upkeep: a meter's fill, and the soonest deadlines' meters side by
@@ -891,7 +891,7 @@
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(0.9);
   backdrop-filter: blur(var(--glass-blur)) saturate(0.9);
 }
-.brf-kind { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-family: var(--font-display); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.brf-kind { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
 .brf-kind > a { display: inline-flex; align-items: center; gap: 0.4rem; color: inherit; text-decoration: none; }
 .brf-kind > a:hover, .brf-kind > a:focus-visible { color: var(--text-bright); }
 .brf-text { margin: 0; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
@@ -899,7 +899,7 @@
 
 /* Small: the severity counts as pills, then the most urgent alert. */
 .brf-pills { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.brf-pill { display: inline-flex; align-items: baseline; gap: 0.3rem; padding: 0.05rem 0.5rem; border: 1px solid color-mix(in srgb, var(--brf-sev) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--brf-sev) 12%, transparent); color: var(--brf-ink); font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.brf-pill { display: inline-flex; align-items: baseline; gap: 0.3rem; padding: 0.05rem 0.5rem; border: 1px solid color-mix(in srgb, var(--brf-sev) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--brf-sev) 12%, transparent); color: var(--brf-ink); font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
 .brf-n { font-size: var(--fs-md); font-variant-numeric: proportional-nums; }
 .brf-top { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-2); border-left: 3px solid var(--brf-sev); overflow: hidden; }
 
@@ -928,7 +928,7 @@
 @container widget (width >= 76rem) { .brf-wide .brief-deck { width: calc((100% - 2.25rem) / 4); max-width: calc((100% - 2.25rem) / 4); } }
 .brf-mini .brief-card { padding: 0.55rem 0.75rem; gap: 0.3rem; }
 .brf-mini .brief-head { margin-bottom: 0; }
-.brf-mini-title { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; }
+.brf-mini-title { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-display-strong); line-height: 1.1; letter-spacing: 0.01em; }
 .brf-mini .brf-text { -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--fs-sm); }
 .brf-flip { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.08rem 0.5rem; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; background: none; color: var(--text); font: inherit; cursor: pointer; }
 .brf-flip:hover, .brf-flip:focus-visible { border-color: var(--accent); color: var(--text-bright); }
@@ -1017,7 +1017,7 @@
 .srp-review { margin: 0; font-size: var(--fs-sm); }
 .srp-claims > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm); }
 .srp-ship { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srp-state { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--v-warn-ink, #ffd27a); text-align: right; }
+.srp-state { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); text-transform: uppercase; letter-spacing: 0.06em; color: var(--v-warn-ink, #ffd27a); text-align: right; }
 .srp-state.srp-paid { color: var(--v-good-ink, #7fe0a3); }
 .srp-state.srp-denied { color: var(--v-bad-ink, #ffab8f); }
 .srp-pay, .srp-ago { color: var(--muted); font-size: var(--fs-xs); }
@@ -1050,7 +1050,7 @@
 .ml-newest small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .ml-counts > li { display: flex; justify-content: space-between; gap: 0.5rem; }
 .ml-counts > li > span { color: var(--text-bright); font-variant-numeric: tabular-nums; }
-.ct-kind { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); text-align: right; }
+.ct-kind { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); text-align: right; }
 .ct-overdue { color: var(--v-bad-ink, #ffab8f); }
 .ct-list + .w-sub { margin-top: var(--space-2); }
 

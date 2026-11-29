@@ -86,7 +86,7 @@
 }
 .ap-drawer summary::-webkit-details-marker { display: none; }
 .ap-badge {
-  background: var(--accent); color: #16100b; font-weight: 700;
+  background: var(--accent); color: #16100b; font-weight: var(--fw-display-strong);
   border-radius: var(--r-xs); padding: 0.1rem 0.45rem;
   font-size: var(--fs-2xs); letter-spacing: 0.06em;
 }
@@ -182,7 +182,7 @@
 .ap-copybtn:hover { color: var(--text-bright); }
 .ap-cv {
   font-family: var(--font-num);
-  font-size: var(--fs-lg); font-size: clamp(var(--fs-2xs), 8cqw, var(--fs-lg)); font-weight: 700; color: var(--text-bright);
+  font-size: var(--fs-lg); font-size: clamp(var(--fs-2xs), 8cqw, var(--fs-lg)); font-weight: var(--fw-num-strong); color: var(--text-bright);
   white-space: nowrap; margin-top: 0.3rem;
 }
 .ap-cs {
@@ -248,7 +248,7 @@
 #ap-panel-items th:nth-child(7) { width: 6.8rem; }
 .ap-reprocess th:nth-child(2) { width: 3rem; }
 .ap-reprocess th:nth-child(4), .ap-reprocess th:nth-child(5) { width: 9rem; }
-.ap-num.strong { font-weight: 700; color: var(--text-bright); }
+.ap-num.strong { font-weight: var(--fw-num-strong); color: var(--text-bright); }
 .ap-bar {
   height: 3px; border-radius: 2px; margin-top: 0.3rem;
   background: linear-gradient(90deg, var(--accent), var(--gold));
@@ -269,7 +269,7 @@
 }
 .ap-total-fig {
   font-family: var(--font-num);
-  font-size: var(--fs-lg); font-weight: 700; color: var(--text-bright);
+  font-size: var(--fs-lg); font-weight: var(--fw-num-strong); color: var(--text-bright);
   white-space: nowrap;
 }
 
@@ -279,7 +279,7 @@
 }
 .ap-saved-title {
   margin: 0; font-family: var(--font-display);
-  font-size: var(--fs-lg); font-weight: 700; text-transform: uppercase;
+  font-size: var(--fs-lg); font-weight: var(--fw-display-strong); text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 .ap-hidefailed {
@@ -350,7 +350,7 @@
   .ap-card.hero .ap-cs > span:first-child {
     order: 1; margin-top: 0.3rem;
     font-family: var(--font-num);
-    font-size: var(--fs-lg); font-weight: 700; color: var(--text-bright);
+    font-size: var(--fs-lg); font-weight: var(--fw-num-strong); color: var(--text-bright);
   }
   .ap-card.hero .ap-cv {
     order: 2; font-size: var(--fs-xs); font-weight: 400; color: var(--muted);

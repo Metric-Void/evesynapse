@@ -269,7 +269,7 @@
 .bt-mspan { fill: var(--sel-bg); }
 .bt-mnums { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; }
 .bt-mnum dt { color: var(--muted); font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
-.bt-mnum dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.bt-mnum dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-xl); font-weight: var(--fw-num-strong); font-variant-numeric: tabular-nums; }
 .bt-tone-out dd { color: var(--bt-out); }
 .bt-tone-in dd { color: var(--bt-in); }
 .bt-tone-rep dd { color: var(--bt-rep); }
@@ -415,7 +415,7 @@
 .bt-card .btc-s { color: var(--muted); font-size: var(--fs-xs); }
 .bt-card .btc-rows { display: grid; gap: 0.15rem; }
 .bt-card .btc-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); color: var(--muted-2); }
-.bt-card .btc-row b { font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bt-card .btc-row b { font-family: var(--font-num); font-weight: var(--fw-num-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bt-card .btc-row::before { content: ""; flex: none; align-self: center; width: 0.5rem; height: 0.5rem; margin-right: -0.4rem; border-radius: 2px; background: var(--bt-c, transparent); }
 .bt-card .btc-row > span { flex: 1 1 auto; }
 .bt-card .btc-out { --bt-c: var(--bt-out); }

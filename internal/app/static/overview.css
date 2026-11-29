@@ -16,7 +16,7 @@
 .ov-picker { flex: 1 1 20rem; max-width: 26rem; }
 .ov-picker .charselector { margin: 0; max-width: none; }
 .ov-total { text-align: right; }
-.ov-total-v { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-4xl); line-height: 1.1; color: var(--accent); }
+.ov-total-v { font-family: var(--font-display); font-weight: var(--fw-display-strong); font-size: var(--fs-4xl); line-height: 1.1; color: var(--accent); }
 
 .ov-total-u { margin-top: 0.15rem; font-size: var(--fs-xs); color: var(--gold); }
 /* The share controls sit in the head's open space, against the
@@ -225,7 +225,7 @@
 /* ---- Inspector ---- */
 .ov-ranktile { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 3.2rem; height: 3.2rem; border: 1px solid var(--gold); border-radius: var(--r-sm); }
 
-.ov-ranktile .rv { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); color: var(--gold); }
+.ov-ranktile .rv { font-family: var(--font-display); font-weight: var(--fw-display-strong); font-size: var(--fs-xl); color: var(--gold); }
 .ov-itype { margin: 0.2rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
 .ov-eft { padding: 0.35rem 0.6rem; border: 1px solid var(--box-edge); border-radius: var(--r-sm); font-weight: 600; white-space: nowrap; }
 .ov-idesc { color: var(--muted); font-size: var(--fs-sm); line-height: 1.55; }
