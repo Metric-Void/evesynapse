@@ -2960,7 +2960,9 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
 }
 #status-open .status-dot.is-ok::after { animation: esi-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
 #status-open .status-dot.is-down::after { animation: esi-ping 1.1s cubic-bezier(0, 0, 0.2, 1) infinite; }
-.status-panel { max-width: 34rem; padding: 1rem 1.1rem; }
+.status-panel { padding: 1rem 1.1rem; }
+/* Wide enough that the longest dataset name and its age share a line. */
+.modal.status-panel { width: min(40rem, 100%); }
 .status-title { margin-top: 0; }
 .status-api { display: flex; align-items: center; gap: 0.5rem; }
 .status-api-players { color: var(--muted); }

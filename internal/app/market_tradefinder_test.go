@@ -555,9 +555,11 @@ func TestTradefinderPendingRouteRanksOnceItsStoredHistoryIsWanted(t *testing.T) 
 	// The view lists the route as pending and wants its history; the
 	// history worker's pass brings the figure up from stored rows.
 	getPage(t, app, cookie, "/market/tradefinder/")
-	if _, err := app.historyCandidates(ctx); err != nil {
+	_, wants, err := app.collectHistoryCandidates(ctx)
+	if err != nil {
 		t.Fatalf("history candidates: %v", err)
 	}
+	app.refreshWantedAvgVolumes(ctx, wants)
 	_, body := getPage(t, app, cookie, "/market/tradefinder/")
 	mustContain(t, "/market/tradefinder/ (caught up)", body, "Mexallon", "Estimated profit per day")
 	if strings.Contains(body, "Waiting on sales figures") {
