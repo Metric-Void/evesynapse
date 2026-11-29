@@ -281,3 +281,149 @@ func TestHistoryWritesOnlyWhatTheTableLacks(t *testing.T) {
 		t.Errorf("a write with nothing landed changed rows: %s -> %s", before, after)
 	}
 }
+
+// TestAggregateHistoryFromMemoryMatchesTheQuery pins that Universe and
+// Trade hubs history built in memory (aggregateHistoryMem, then the
+// writer) is the history RefreshAggregateHistory builds from the same
+// member rows: same days, volumes, order counts, highs, lows and
+// volume-weighted averages (the plain mean on a day with no volume).
+func TestAggregateHistoryFromMemoryMatchesTheQuery(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
+	ctx := context.Background()
+	now := time.Now().UTC()
+	day := func(ago int) string { return now.AddDate(0, 0, -ago).Format(time.DateOnly) }
+	for _, h := range []db.UpsertMarketHistoryParams{
+		{RegionID: 10000002, TypeID: 35, Date: day(1), Average: 10, Highest: 12, Lowest: 9, Volume: 300, OrderCount: 30},
+		{RegionID: 10000060, TypeID: 35, Date: day(1), Average: 20, Highest: 25, Lowest: 8, Volume: 100, OrderCount: 10},
+		{RegionID: 10000043, TypeID: 35, Date: day(2), Average: 11.3, Highest: 11.9, Lowest: 10.1, Volume: 77, OrderCount: 5},
+		{RegionID: 10000002, TypeID: 35, Date: day(2), Average: 10.7, Highest: 11, Lowest: 10, Volume: 410, OrderCount: 41},
+		{RegionID: 10000002, TypeID: 36, Date: day(1), Average: 3.3, Highest: 3.5, Lowest: 3.1, Volume: 0, OrderCount: 1},
+		{RegionID: 10000043, TypeID: 36, Date: day(1), Average: 3.7, Highest: 3.9, Lowest: 3.0, Volume: 0, OrderCount: 2},
+		{RegionID: 10000060, TypeID: 36, Date: day(40), Average: 2.9, Highest: 3.0, Lowest: 2.8, Volume: 55, OrderCount: 3},
+	} {
+		if err := q.UpsertMarketHistory(ctx, h); err != nil {
+			t.Fatalf("seed history: %v", err)
+		}
+	}
+	type row struct {
+		date           string
+		avg, hi, lo    float64
+		volume, orders int64
+	}
+	read := func() map[[2]int64]map[string]row {
+		t.Helper()
+		rs, err := app.db.QueryContext(ctx, `SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
+			FROM market_history WHERE region_id IN ($1, $2) ORDER BY 1, 2, 3`, marketUniverseRegion, marketHubsRegion)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		defer rs.Close()
+		out := map[[2]int64]map[string]row{}
+		for rs.Next() {
+			var r, ty int64
+			var x row
+			if err := rs.Scan(&r, &ty, &x.date, &x.avg, &x.hi, &x.lo, &x.volume, &x.orders); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			k := [2]int64{r, ty}
+			if out[k] == nil {
+				out[k] = map[string]row{}
+			}
+			out[k][x.date] = x
+		}
+		return out
+	}
+	// The full year counts as built, so both runs refresh the last three
+	// days of these items.
+	app.recordMarketFetch(ctx, aggregateHistorySeedKind, fetchStateOK, "")
+	app.refreshAggregateHistory(ctx, []int64{35, 36}, now)
+	viaSQL := read()
+	if len(viaSQL) == 0 {
+		t.Fatal("the query built no Universe or Trade hubs history")
+	}
+	if _, err := app.db.ExecContext(ctx, `DELETE FROM market_history WHERE region_id IN ($1, $2)`, marketUniverseRegion, marketHubsRegion); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	app.histMem = newHistoryMem()
+	if err := app.loadHistoryMem(ctx); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	app.refreshAggregateHistory(ctx, []int64{35, 36}, now)
+	if _, err := app.writeHistoryMem(ctx); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	viaMem := read()
+	near := func(a, b float64) bool { return math.Abs(a-b) <= 1e-9*math.Max(1, math.Abs(a)) }
+	for k, days := range viaSQL {
+		for d, a := range days {
+			b, ok := viaMem[k][d]
+			if !ok {
+				t.Errorf("%v %s: built by the query, missing from memory's", k, d)
+				continue
+			}
+			if a.volume != b.volume || a.orders != b.orders || !near(a.avg, b.avg) || !near(a.hi, b.hi) || !near(a.lo, b.lo) {
+				t.Errorf("%v %s: query %+v, memory %+v", k, d, a, b)
+			}
+		}
+		if len(viaMem[k]) != len(days) {
+			t.Errorf("%v: query built %d days, memory %d", k, len(days), len(viaMem[k]))
+		}
+	}
+	if len(viaMem) != len(viaSQL) {
+		t.Errorf("query built %d pairs, memory %d", len(viaSQL), len(viaMem))
+	}
+}
+
+// TestLiquidCoreAndSoldPerDayFromMemoryMatchTheQueries pins the
+// in-memory liquid core ranking (ISK traded over the region's last
+// eight dates) and the sold-per-day lookup (mean volume over the seven
+// days ending on each item's newest day) against ListLiquidCoreTypes
+// and ListMarketAvgDailyVolumesForTypes on the same history.
+func TestLiquidCoreAndSoldPerDayFromMemoryMatchTheQueries(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
+	ctx := context.Background()
+	now := time.Now().UTC()
+	day := func(ago int) string { return now.AddDate(0, 0, -ago).Format(time.DateOnly) }
+	types := []int64{34, 35, 36, 37, 38}
+	for i, typeID := range types {
+		for ago := 0; ago < 20; ago += 1 + i {
+			avg := float64(10*(i+1)) + float64(ago)*0.3
+			if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
+				RegionID: defaultMarketRegion, TypeID: typeID, Date: day(ago + i), Average: avg,
+				Highest: avg, Lowest: avg, Volume: int64(1000 - 37*ago + 11*i), OrderCount: 5,
+			}); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+		}
+	}
+	core, err := q.ListLiquidCoreTypes(ctx, db.ListLiquidCoreTypesParams{RegionID: defaultMarketRegion, CoreLimit: 4})
+	if err != nil {
+		t.Fatalf("core query: %v", err)
+	}
+	sold, err := q.ListMarketAvgDailyVolumesForTypes(ctx, db.ListMarketAvgDailyVolumesForTypesParams{RegionID: defaultMarketRegion, TypeIds: types})
+	if err != nil {
+		t.Fatalf("sold-per-day query: %v", err)
+	}
+	app.histMem = newHistoryMem()
+	if err := app.loadHistoryMem(ctx); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	memCore := app.histMem.liquidCore(defaultMarketRegion, 4)
+	if len(memCore) != len(core) {
+		t.Fatalf("core from memory %v, query %+v", memCore, core)
+	}
+	for i := range core {
+		if memCore[i] != core[i].TypeID {
+			t.Errorf("core rank %d: memory %d, query %d", i, memCore[i], core[i].TypeID)
+		}
+	}
+	memSold := app.histMem.avgDailyVolumes(defaultMarketRegion, types)
+	if len(memSold) != len(sold) {
+		t.Fatalf("sold-per-day from memory %v, query %+v", memSold, sold)
+	}
+	for _, r := range sold {
+		if math.Abs(memSold[r.TypeID]-r.AvgDailyVolume) > 1e-9 {
+			t.Errorf("sold-per-day of %d: memory %v, query %v", r.TypeID, memSold[r.TypeID], r.AvgDailyVolume)
+		}
+	}
+}

@@ -499,9 +499,22 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 	for regionID, typeIDs := range byRegion {
 		lock := app.regionStatLock(regionID)
 		lock.Lock()
-		n, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
-			RegionID: regionID, TypeIds: typeIDs,
-		})
+		var (
+			n   int64
+			err error
+		)
+		if app.historyMemOn() {
+			// From memory, writing only rows whose figures moved.
+			figs := app.histMem.regionFigures(regionID, typeIDs, histToday(time.Now()))
+			figs.OnlyChanged = true
+			if len(figs.RegionIds) > 0 {
+				n, err = app.queries.SetMarketRegionStatHistoryFigures(ctx, figs)
+			}
+		} else {
+			n, err = app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
+				RegionID: regionID, TypeIds: typeIDs,
+			})
+		}
 		lock.Unlock()
 		if err != nil {
 			logging.Errorf("worker: market history: refresh sold-per-day for wanted types in region %d: %v", regionID, err)
@@ -555,11 +568,14 @@ func (app *Application) rankLiquidCore(ctx context.Context) (out []int64, full b
 			out = append(out, typeID)
 		}
 	}
-	rows, err := app.queries.ListLiquidCoreTypes(ctx, db.ListLiquidCoreTypesParams{
+	if app.historyMemOn() {
+		for _, typeID := range app.histMem.liquidCore(defaultMarketRegion, liquidCoreSize) {
+			add(typeID)
+		}
+	} else if rows, err := app.queries.ListLiquidCoreTypes(ctx, db.ListLiquidCoreTypesParams{
 		RegionID:  defaultMarketRegion,
 		CoreLimit: liquidCoreSize,
-	})
-	if err != nil {
+	}); err != nil {
 		logging.Errorf("worker: market history: liquid core ranking: %v", err)
 	} else {
 		for _, r := range rows {

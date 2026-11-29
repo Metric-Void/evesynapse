@@ -239,9 +239,12 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 	if app.cfg.lowRAMMode {
 		return
 	}
-	// Built from the members' rows in the table: what landed in memory
-	// goes in first.
-	app.writeHistoryBeforeTableReads(ctx)
+	mem := app.historyMemOn()
+	if !mem {
+		// Built from the members' rows in the table: what landed in
+		// memory goes in first.
+		app.writeHistoryBeforeTableReads(ctx)
+	}
 	since := now.UTC().AddDate(0, 0, -3).Format("2006-01-02")
 	seeding := false
 	if _, err := app.queries.GetMarketFetchState(ctx, aggregateHistorySeedKind); err != nil {
@@ -258,6 +261,21 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 	members := map[int64][]int64{
 		marketUniverseRegion: append([]int64{globalMarketRegion}, app.marketAllRegions(ctx)...),
 		marketHubsRegion:     marketHubRegionIDs(),
+	}
+	if mem {
+		from, _ := histDate(since)
+		for id, m := range members {
+			app.aggregateHistoryMem(id, m, types, from, now)
+		}
+		// The full year counts as built once the table has it.
+		if seeding {
+			if _, err := app.writeHistoryMem(ctx); err != nil {
+				logging.Errorf("worker: aggregate history: write the built year: %v", err)
+				return
+			}
+			app.recordMarketFetch(ctx, aggregateHistorySeedKind, fetchStateOK, "")
+		}
+		return
 	}
 	for id, m := range members {
 		for start := 0; start < len(types); start += aggregateHistoryChunk {

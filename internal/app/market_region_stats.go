@@ -414,7 +414,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			gained = append(gained, typeID)
 		}
 	}
-	if len(gained) > 0 {
+	if len(gained) > 0 && app.historyMemOn() {
+		for typeID, v := range app.histMem.avgDailyVolumes(regionID, gained) {
+			nb.avgVolume[typeID] = v
+		}
+	} else if len(gained) > 0 {
 		newRows, err := app.queries.ListMarketAvgDailyVolumesForTypes(ctx, db.ListMarketAvgDailyVolumesForTypesParams{RegionID: regionID, TypeIds: gained})
 		if err != nil {
 			return res, err
@@ -785,6 +789,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			RegionID: regionID, Today: now, TypeIds: scope,
 		}); err != nil {
 			return res, fmt.Errorf("stat pack trends: %w", err)
+		}
+		// The figures from market history, beside the trends: from
+		// memory, or from the table on a low-RAM install.
+		if err := app.setRegionHistoryFigures(ctx, qtx, regionID, scope, now); err != nil {
+			return res, fmt.Errorf("history figures: %w", err)
 		}
 		// Ranked movers (schema 189), so Trends and Market Movers
 		// read stored rows in rank order with LIMIT only.
