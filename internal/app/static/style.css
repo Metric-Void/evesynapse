@@ -502,7 +502,7 @@ h1, h2, h3, h4 {
   line-height: 1.2;
   color: var(--text);
 }
-h1 { font-size: var(--fs-4xl); font-weight: 700; letter-spacing: 0.1em; }
+h1 { font-size: var(--fs-4xl); font-weight: var(--fw-display-strong); letter-spacing: 0.1em; }
 h2, h3 {
   color: #ffd27a;
   text-shadow: none;
@@ -1641,7 +1641,7 @@ footer .hash-pop {
 .cs-region-quick > button, .cs-cap-chips > button, .kb-chips a {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   font-synthesis-weight: none;
   text-transform: uppercase;
   letter-spacing: 0.06em;

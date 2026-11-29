@@ -990,7 +990,7 @@ reader learns it once and reads every page by it:
 
 | Role | Face | Size | Weight | Color |
 | --- | --- | --- | --- | --- |
-| Page title (h1) | display caps | `--fs-4xl` | 700 | `--text` |
+| Page title (h1) | display caps | `--fs-4xl` | `--fw-display-strong` | `--text` |
 | Panel title (h2) | display caps | `--fs-xl` | `--fw-display` | heading gold |
 | Card or pane title (h3, `.l-pane-title`) | display caps | `--fs-md` | `--fw-display` | heading gold |
 | Kicker (a sub-section inside a panel) | display caps | `--fs-xs` | `--fw-display` | `--sch-hi`, `--muted` without a scheme |
@@ -998,7 +998,7 @@ reader learns it once and reads every page by it:
 | Column header (`thead th`) | display caps | `--fs-2xs` | `--fw-display` | `--text-bright` |
 | Stat label (over a tile figure) | display caps | `--fs-xs` | `--fw-display` | `--muted-2` |
 | Button, tab | display caps | `--fs-xs` | `--fw-display` | as its rule |
-| Chip (a filter control) | display caps | `--fs-2xs` | 600 | `--muted`, on: `--text-bright` |
+| Chip (a filter control) | display caps | `--fs-2xs` | `--fw-display` | `--muted`, on: `--text-bright` |
 | Badge (a status word) | display caps | `--fs-2xs` | `--fw-display` | its tone |
 | Security status | figure face in a pill | `--fs-2xs` | `--fw-num` | `.sec-N` |
 | Data (cells, list rows, row headers) | body | `--fs-sm` | 400 | gold if it links, else `--text` |
@@ -1006,12 +1006,34 @@ reader learns it once and reads every page by it:
 | Figure (tile value, total) | figure face | by its tile | `--fw-num` | `--text` |
 | Hint (under a control) | body | `--fs-xs` | 400 | `--muted` |
 
-Weights come from tokens because platforms draw the same weight
-differently: boot.js marks Windows and Linux on `<html>`
-(`data-os`), Windows takes `--fw-display`, `--fw-display-strong`
-and `--fw-num` one step lighter, and Linux draws glyphs unhinted.
-Never write 500 or 600 for the display or figure face; name the
-token.
+#### Weights per platform
+
+Each desktop system draws the same font weight differently, so the
+display and figure faces take their weights from tokens, and style.css
+evens out the rest from a mark on `<html>`. boot.js sets it before
+first paint: `data-os="windows"` or `data-os="linux"`. macOS, phones
+and anything else get no mark and the defaults.
+
+| Token | Used for | Default | Windows |
+| --- | --- | --- | --- |
+| `--fw-display` | the display face in every role above that names it | 600 | 500 |
+| `--fw-display-strong` | a bold display face, such as the page title | 700 | 600 |
+| `--fw-num` | the figure face | 600 | 500 |
+
+- Windows draws a weight heavier, so all three tokens step one
+  weight lighter there (`:root[data-os="windows"]`).
+- Linux (Chromium) snaps glyphs to the pixel grid, which reads thin
+  and jagged at these sizes, so `:root[data-os="linux"] body` sets
+  `text-rendering: geometricPrecision` and draws the true outlines,
+  as macOS does.
+- `body` sets `font-synthesis: none`. Every weight the site asks for
+  has a real font file, and a faked weight is what makes text look
+  bloated on Windows.
+- `-webkit-font-smoothing` stays `auto`. Thinning text on macOS only
+  widens the gap with Windows.
+
+Never write a literal 500, 600 or 700 for the display or figure face:
+name the token. Body text (Eve Sans) is not tokenized.
 
 In style.css each role is one rule under "Type roles", and a class
 takes a role by joining that rule's selector list. A page sheet
