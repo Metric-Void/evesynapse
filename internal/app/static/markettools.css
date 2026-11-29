@@ -49,7 +49,7 @@
 .sc .l-panes { --l-insp: 22rem; }
 .sc-hero { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
 .sc-mech { flex: 0 1 26rem; display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; align-items: center; gap: var(--space-2); min-width: 0; }
-.sc-node { display: flex; flex-direction: column; gap: 0.1rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); font-family: var(--font-num); font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
+.sc-node { display: flex; flex-direction: column; gap: 0.1rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); font-family: var(--font-num); font-size: var(--fs-md); font-weight: var(--fw-num); white-space: nowrap; }
 .sc-node small, .sc-bridge small { color: var(--muted); font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
 .sc-buy { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .sc-sell { border-color: color-mix(in srgb, var(--success) 55%, transparent); }

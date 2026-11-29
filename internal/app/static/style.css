@@ -320,6 +320,7 @@
   --fw-display: 600;
   --fw-display-strong: 700;
   --fw-num: 600;
+  --fw-num-strong: 700;
   color-scheme: dark;
   /* The text tones are variables so a scheme can re-tone them. */
   --text: #faf4e8;
@@ -374,6 +375,7 @@
   --fw-display: 500;
   --fw-display-strong: 600;
   --fw-num: 500;
+  --fw-num-strong: 600;
 }
 
 * { box-sizing: border-box; }
@@ -472,7 +474,7 @@ h1, h2, h3, h4, .wordmark, .btn, thead th,
 }
 header a.navlink {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   font-synthesis-weight: none;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -487,7 +489,7 @@ header a.navlink {
   text-transform: none;
   letter-spacing: 0.03em;
 }
-.wordmark { font-weight: 600; }
+.wordmark { font-weight: var(--fw-display); }
 
 /* Headings: Rajdhani SemiBold in spaced capitals, the HUD face. */
 h1, h2, h3, h4 {
@@ -1982,7 +1984,7 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
 }
 .drag-hint-main {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2024,7 +2026,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   right: 0.5rem;
   bottom: 0.45rem;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   font-size: var(--fs-xs);
   color: var(--text-bright);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -2275,7 +2277,7 @@ ul.brief-cards::-webkit-scrollbar { display: none; }
 .brief-title {
   font-family: var(--font-display);
   font-size: var(--fs-4xl);
-  font-weight: 700;
+  font-weight: var(--fw-display-strong);
   line-height: 1.05;
   letter-spacing: 0.01em;
   margin: 0 0 0.35rem;
@@ -2343,7 +2345,7 @@ ul.brief-cards::-webkit-scrollbar { display: none; }
 .brief-cards .brief-row a, .brief-cards .brief-row button, .brief-cards .brief-row form, .brief-cards .brief-head button { position: relative; z-index: 1; }
 .brief-card-link { display: inline-flex; align-items: center; gap: 0.5rem; }
 .brief-deck .brief-head { margin-bottom: 0.15rem; }
-.brief-stack-title { font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: 700; line-height: 1.05; letter-spacing: 0.01em; }
+.brief-stack-title { font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: var(--fw-display-strong); line-height: 1.05; letter-spacing: 0.01em; }
 .brief-deck .brief-count { border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--r-xs); padding: 0.08rem 0.45rem; }
 .brief-row { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.55rem 0; border-top: 1px solid color-mix(in srgb, var(--brief-tint, transparent) 30%, rgba(255, 255, 255, 0.05)); }
 .brief-cards .brief-row:first-of-type { border-top: none; }
@@ -3051,7 +3053,7 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
   text-align: left;
   padding: 0.45rem 0.6rem;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   font-size: var(--fs-sm);
   color: var(--text);
@@ -3220,7 +3222,7 @@ body:has(dialog.share-modal[open]) :is(.ov-pips i.train, [data-live-pill]::befor
 .modal-group {
   margin: 0.9rem 0 0.2rem;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: var(--fw-display);
   font-size: var(--fs-2xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -4220,7 +4222,7 @@ the page sideways. */
 .fit-res-layer small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .fit-res { position: relative; display: block; height: 1.5rem; border: 1px solid #2a2a2a; border-radius: var(--r-sm); background: #0b0b0b; overflow: hidden; }
 .fit-res > span { position: absolute; inset: 0 auto 0 0; opacity: 0.35; }
-.fit-res > b { position: relative; display: block; text-align: center; font-weight: 600; font-size: var(--fs-xs); line-height: 1.45rem; font-variant-numeric: tabular-nums; }
+.fit-res > b { position: relative; display: block; text-align: center; font-weight: var(--fw-num); font-size: var(--fs-xs); line-height: 1.45rem; font-variant-numeric: tabular-nums; }
 .res-em { color: var(--v-res-em, #6fb6ff); }
 .res-th { color: var(--v-res-th, #ff7a5c); }
 .res-kin { color: #c9c2b8; }
@@ -4582,7 +4584,7 @@ the rating as a small ember panel rather than a loose form. */
 .fit-pubrate .hint { margin: 0; }
 /* What a fit costs, in the stats panel on every page that shows it. */
 .fit-cost { margin: 0.4rem 0 0.6rem; }
-.fit-cost-total { font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; }
+.fit-cost-total { font-weight: var(--fw-num); color: var(--gold); font-variant-numeric: tabular-nums; }
 /* Read-only workbench mirror (public fit pages): the tool's
 look, none of its affordances. */
 .fit-ro .fit-vslot, .fit-ro .fit-chip { cursor: default; }
@@ -4653,7 +4655,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
   border-radius: var(--r-sm);
   font-family: var(--font-num);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-num);
   line-height: 1.5;
   letter-spacing: 0;
   vertical-align: middle;
@@ -6391,7 +6393,7 @@ input[type="url"]:hover, select:hover, textarea:hover {
 .gn-tag {
   flex: none;
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: var(--fw-display-strong);
   font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;

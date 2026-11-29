@@ -127,10 +127,10 @@ tbody tr.order-beaten { --row-edge: var(--danger); --row-edge-w: 3px; }
 .ct-msub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0.3rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
 .ct-money { display: flex; flex-direction: column; gap: 0.1rem; margin: var(--space-3) 0 0; padding: var(--space-3); border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-inset); }
 .ct-money-l { color: var(--muted); font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
-.ct-money-v { color: var(--gold); font-family: var(--font-num); font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ct-money-v { color: var(--gold); font-family: var(--font-num); font-size: var(--fs-xl); font-weight: var(--fw-num-strong); font-variant-numeric: tabular-nums; }
 .ct-left { color: var(--muted); }
 .ct-h { margin: var(--space-4) 0 var(--space-2); color: var(--muted); font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; }
-.ct-h small { font-weight: 500; }
+.ct-h small { font-weight: calc(var(--fw-display) - 100); }
 .ct-items { margin: 0; padding: 0; list-style: none; }
 .ct-items li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm); }
 .ct-items .ct-qty, .ct-items > li > .ct-qty { flex: none; }

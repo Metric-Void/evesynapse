@@ -37,11 +37,11 @@
 .iw-side { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .iw-org { font-size: var(--fs-lg); font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
 .iw-rec { color: var(--muted); font-size: var(--fs-md); }
-.iw-rec b { color: var(--text); font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; }
+.iw-rec b { color: var(--text); font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; }
 .iw-allies { color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
 .iw-flag { margin-left: 0.3rem; color: var(--gold); letter-spacing: 0.04em; }
 .iw-mid { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; order: -1; min-width: 0; }
-.iw-vs { display: none; color: var(--muted); font-family: var(--font-display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; }
+.iw-vs { display: none; color: var(--muted); font-family: var(--font-display); font-weight: var(--fw-display-strong); text-transform: uppercase; letter-spacing: 0.1em; }
 .iw-meta { color: var(--muted); font-size: var(--fs-sm); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .iw-meta .iw-when { white-space: nowrap; }
 .iw-meta b { color: var(--text); font-family: var(--font-body); font-weight: 600; }
@@ -67,7 +67,7 @@
 .iw-staging-sys { font-size: var(--fs-xl); font-weight: 600; }
 .iw-infl { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0.25rem var(--space-2); }
 .iw-infl .l-meter { grid-column: 1 / -1; height: 0.45rem; }
-.iw-infl-v { font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+.iw-infl-v { font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; color: var(--text-bright); }
 .iw-boss { color: var(--gold); font-weight: 600; }
 .iw-inc .iw-dim { margin: 0; }
 .iw-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0 0; padding: 0; list-style: none; }
@@ -75,13 +75,13 @@
 
 /* Militias: the systems held lead, large, over the share meter. */
 .iw-fac-held { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0.2rem var(--space-2); }
-.iw-fac-n { font-family: var(--font-num); font-size: var(--fs-4xl); font-weight: 700; line-height: 1.05; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.iw-fac-n { font-family: var(--font-num); font-size: var(--fs-4xl); font-weight: var(--fw-num-strong); line-height: 1.05; color: var(--text-bright); font-variant-numeric: tabular-nums; }
 .iw-fac-pct { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-sm); }
 .iw-fac-held .l-meter { grid-column: 1 / -1; }
 .iw-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); margin: 0; }
 .iw-facts > div { min-width: 0; }
 .iw-facts dt { color: var(--muted); font-size: var(--fs-sm); }
-.iw-facts dd { margin: 0; color: var(--text-bright); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.iw-facts dd { margin: 0; color: var(--text-bright); font-weight: calc(var(--fw-num) - 100); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .iw-facts dd.iw-wk { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 .iw-fac-foot { margin: 0; font-size: var(--fs-sm); }
 

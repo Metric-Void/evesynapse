@@ -1019,16 +1019,24 @@ and anything else get no mark and the defaults.
 | `--fw-display` | the display face in every role above that names it | 600 | 500 |
 | `--fw-display-strong` | a bold display face, such as the page title | 700 | 600 |
 | `--fw-num` | the figure face | 600 | 500 |
+| `--fw-num-strong` | a bold figure, such as a total | 700 | 600 |
 
-- Windows draws a weight heavier, so all three tokens step one
+- Windows draws a weight heavier, so all four tokens step one
   weight lighter there (`:root[data-os="windows"]`).
+- The figure face covers digits, comma and period only, with files
+  at 400, 500 and 600. Under `--fw-num-strong` the digits draw from
+  the 600 file and the letters and signs around them ("B", "ISK",
+  "%") from Eve Sans Neue at 700.
+- A figure or label one step lighter than its role (a unit inside a
+  bold figure) takes `calc(var(--fw-num) - 100)` or
+  `calc(var(--fw-display) - 100)`, so it steps down on Windows too.
 - Linux (Chromium) snaps glyphs to the pixel grid, which reads thin
   and jagged at these sizes, so `:root[data-os="linux"] body` sets
   `text-rendering: geometricPrecision` and draws the true outlines,
   as macOS does.
-- `body` sets `font-synthesis: none`. Every weight the site asks for
-  has a real font file, and a faked weight is what makes text look
-  bloated on Windows.
+- `body` sets `font-synthesis: none`. The browser never fakes a
+  weight; it draws the nearest real file instead, because a faked
+  weight is what makes text look bloated on Windows.
 - `-webkit-font-smoothing` stays `auto`. Thinning text on macOS only
   widens the gap with Windows.
 

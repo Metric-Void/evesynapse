@@ -486,7 +486,7 @@
 .map-route-title {
   margin: 0;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-display-strong);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--map-route);
@@ -1036,7 +1036,7 @@ html.map-full-open { overflow: hidden; }
 .map-kill-value { font-variant-numeric: tabular-nums; color: var(--text); }
 .map-kill-value.big { color: var(--success); }
 .map-kill-row { display: flex; justify-content: space-between; gap: 0.9rem; margin-top: 0.2rem !important; }
-.map-kill-k { color: var(--muted-2); white-space: nowrap; font-family: var(--font-display); font-weight: 600; text-transform: uppercase; font-size: var(--fs-2xs); letter-spacing: 0.04em; }
+.map-kill-k { color: var(--muted-2); white-space: nowrap; font-family: var(--font-display); font-weight: var(--fw-display); text-transform: uppercase; font-size: var(--fs-2xs); letter-spacing: 0.04em; }
 .map-kill-v { color: var(--text); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .map-kill-tags { display: flex; gap: 0.3rem; margin-top: 0.35rem !important; }
 .map-kill-tags span { padding: 0 0.35rem; border: 1px solid currentColor; border-radius: var(--r-xs); font-size: var(--fs-2xs); line-height: 1.35; color: var(--accent); }

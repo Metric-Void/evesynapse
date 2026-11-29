@@ -37,8 +37,8 @@ tr.bk-own { --row-edge: var(--accent); --row-edge-w: 2px; }
 .bk-chg-list { margin: 0.2rem 0 0; }
 .bk-chg-list > div { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; padding: 0.15rem 0; }
 .bk-chg-list dt { color: var(--muted); font-size: var(--fs-xs); }
-.bk-chg-list dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
-.bk-chg-list dd small { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.bk-chg-list dd { margin: 0; font-family: var(--font-num); font-size: var(--fs-lg); font-weight: var(--fw-num-strong); font-variant-numeric: tabular-nums; text-align: right; }
+.bk-chg-list dd small { color: var(--muted); font-size: var(--fs-xs); font-weight: calc(var(--fw-num) - 100); }
 .bk-movers-head { margin-bottom: 0; }
 .bk-movers-head .pilltabs { margin: 0; }
 .bk-mv { margin: 0; padding: 0; list-style: none; }

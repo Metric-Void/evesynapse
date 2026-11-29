@@ -56,7 +56,7 @@
   .fit-mhead-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; }
   .fit-mhead-name {
     font-family: var(--font-display);
-    font-weight: 700; font-size: var(--fs-xl); color: var(--text-bright);
+    font-weight: var(--fw-display-strong); font-size: var(--fs-xl); color: var(--text-bright);
     min-width: 0; overflow-wrap: anywhere;
   }
   .fit-mhead-ship { color: var(--accent); font-weight: 600; }
