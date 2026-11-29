@@ -11,6 +11,10 @@
 .mk-filters > label { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 10rem; min-width: 0; }
 .mk-filters > label :is(input:not([type="checkbox"]), select) { width: 100%; min-height: var(--tap); }
 .mk-filters > label.mk-wide { flex: 3 1 16rem; }
+/* A region picker is a field like the rest: same caption gap, share
+   of the row and control height, so the row lines up. */
+.mk-filters > .region-pick { gap: 0.3rem; flex: 1 1 10rem; }
+.mk-filters > .region-pick :is(.charselector-input, .selector-nojs-select) { min-height: var(--tap); }
 .mk-filters > label.mk-check { flex-direction: row; align-items: center; gap: 0.45rem; flex: 1 1 100%; }
 .mk-filters > .btn { flex: 0 0 auto; min-height: var(--tap); margin-left: auto; }
 .mk-filters .searchwrap { position: relative; display: block; width: 100%; max-width: none; }

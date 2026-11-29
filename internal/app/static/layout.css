@@ -351,9 +351,6 @@ html[data-scheme] .subnav a.active { color: var(--sch-hi); }
 /* The page's character or scope picker, leading the head. */
 .l-head-pick { width: min(100%, 26rem); min-width: 0; }
 .l-head > .l-head-pick { flex: 0 1 26rem; width: auto; }
-/* A head pick holding a pair of pickers (.region-picks) takes the room
-   for both side by side. */
-.l-head > .l-head-pick.region-picks { flex: 1 1 40rem; }
 .l-page > .l-head-pick { flex: 0 0 auto; width: min(100%, 26rem); }
 /* A picker with one choice renders nothing: its slot steps aside. */
 .l-head-pick:not(:has(*)) { display: none; }

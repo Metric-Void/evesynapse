@@ -10,14 +10,12 @@
 <div class="l-page">
 <div class="l-head">
   <p class="prose">Items that are cheap to buy in one region and sell for more in another. Prices are the typical (middle) prices from the latest sweep of each region, so one joke order cannot make a route look good.</p>
-  <div class="l-head-pick region-picks">
-    <div class="region-pick"><span class="field-label">Buy in</span>{{template "regionselector" $s.OriginPicker}}</div>
-    <div class="region-pick"><span class="field-label">Sell in</span>{{template "regionselector" $s.DestPicker}}</div>
-  </div>
   {{if and $s.HasData $s.Rows (not $s.SameRegion)}}<div class="l-head-act"><a class="btn btn-quiet" href="#" id="csv-export">Export CSV</a></div>{{end}}
 </div>
 
 <form method="get" action="/market/tradefinder/" class="l-panel mk-filters">
+  <div class="region-pick"><span class="field-label">Buy in</span>{{template "regionselector" $s.OriginPicker}}</div>
+  <div class="region-pick"><span class="field-label">Sell in</span>{{template "regionselector" $s.DestPicker}}</div>
   <input type="hidden" name="origin" value="{{$s.OriginID}}">
   <input type="hidden" name="destination" value="{{$s.DestID}}">
   <label><small>At least margin %</small>

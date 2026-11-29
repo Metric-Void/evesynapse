@@ -10,7 +10,10 @@
 <div class="l-page">
 <div class="l-head">
   <p class="prose">Set target stock levels for the items you trade. The planner compares each target against your open sell orders, shows the shortfall, and estimates the restock cost at the market sell prices of the region you pick.</p>
-  <div class="l-head-pick">{{template "regionselector" $s.Picker}}</div>
+</div>
+
+<div class="l-panel mk-filters">
+  <div class="region-pick"><span class="field-label">Pricing region</span>{{template "regionselector" $s.Picker}}</div>
 </div>
 
 {{if $s.HasData}}

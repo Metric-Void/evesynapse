@@ -723,7 +723,12 @@ sweep found none). Each page passes its own list:
 `app.marketAllRegions(ctx)` where every region is offered,
 `marketHubRegionIDs()` where only the hubs are. Modules get the same
 through `Deps.MarketAllRegions`, `Deps.RegionPicks` and
-`Deps.MarketRegions`. It sits in the page head's `.l-head-pick`.
+`Deps.MarketRegions`. It sits with the page's other filters: in the
+filter panel, inside a `.region-pick` with a `.field-label` caption
+saying what the region is for ("Region", "Pricing region"), beside
+the controls it works with. Only where it is the page's one control
+and its own heading says what it picks does it take the page head's
+`.l-head-pick`.
 
 Without JavaScript the box cannot open, so the partial carries its
 own fallback in `<noscript>`, and the box and its chevron hide
@@ -757,14 +762,17 @@ Two modes on the selector's markup:
   ```
 
 ```html
-<div class="l-head-pick">{{template "regionselector" .RegionPicker}}</div>
+<form method="get" action="/market/scanner/" class="l-panel mk-filters">
+  <div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" .RegionPicker}}</div>
+  <input type="hidden" name="region" value="{{.RegionID}}">
+  …the page's other filters…
+</form>
 ```
 
-A picker that needs a visible caption, or two pickers that belong
-together (a route's two ends), sit in `.region-pick` wrappers with a
-`.field-label` caption; `.region-picks` sets a pair side by side,
-each wrapping under the other when narrow. Give each its own
-`Label` so screen readers can tell them apart.
+Two pickers that belong together (a route's two ends, the trade
+finder's Buy in and Sell in) are two such fields in the same filter
+panel. Give each its own `Label` so screen readers can tell them
+apart.
 
 Outside the market (the killboard, its leaderboards, sov, search) a
 page keeps the region list and names it already offers, wormhole
