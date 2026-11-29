@@ -524,7 +524,9 @@ FROM (
     WHERE h.character_id = sqlc.arg(character_id)
 ) w
 LEFT JOIN (
-    SELECT p.day, SUM(p.income - p.costs) AS net FROM profit_daily p
+    -- Summed in activity order: float8 sums in scan order move the
+    -- last bit from one fold to the next.
+    SELECT p.day, SUM(p.income - p.costs ORDER BY p.activity) AS net FROM profit_daily p
     WHERE p.owner_kind = 'char' AND p.owner_id = sqlc.arg(character_id) AND p.activity <> 'unattributed'
     GROUP BY p.day
 ) a ON a.day = w.day
