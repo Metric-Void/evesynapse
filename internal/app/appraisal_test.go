@@ -104,6 +104,14 @@ func TestResolveAppraisalPriceModes(t *testing.T) {
 				tc.name, got.tier, got.unit, got.ok, tc.wantTier, tc.wantUnit, tc.wantOK)
 		}
 	}
+
+	// With no buy side anywhere, buy mode stays unpriced: the sell
+	// estimate, the fallback's median sell and build cost all exist.
+	tv := &db.TrueValue{TypeID: 1, EstSell: sql.NullFloat64{Float64: 120, Valid: true}, SellSource: "typical", BuildCost: 90, ComputedAt: now}
+	fb := &db.MarketStatsFallback{TypeID: 1, MedianSell: 110, SourceAsof: now.Add(-time.Hour)}
+	if got := resolveAppraisalPriceMode(sellOnly, tv, fb, now, module.AppraisalModeBuy); got.ok || got.unit != 0 {
+		t.Errorf("buy mode with only sell-side figures: got {%s %v %v}, want unpriced", got.tier, got.unit, got.ok)
+	}
 }
 
 func TestAppraisalDealRatioGating(t *testing.T) {

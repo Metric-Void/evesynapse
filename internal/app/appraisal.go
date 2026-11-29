@@ -141,16 +141,24 @@ func typicalForMode(own *db.MarketRegionStat, mode string) (appraisalPrice, bool
 	return appraisalPrice{}, false
 }
 
-// resolveAppraisalPriceMode is resolveAppraisalPrice in a
-// pricing mode: the hub row speaks in that mode while fresh,
-// then the basis-independent estimate and fallback tiers,
-// then the hub row again however old (the floor rule, in the
-// same mode -- a buy price never floors to a sell figure),
-// then the stored build cost when nothing else could speak
-// (my ruling, 2026-11-12: a build cost is enough when it
-// is all we have, asterisked wherever it is shown).
+// resolveAppraisalPriceMode is resolveAppraisalPrice in a pricing
+// mode. Sell keeps the sell order, buy reads only buy-side figures,
+// and split averages the two when both price.
 func resolveAppraisalPriceMode(own *db.MarketRegionStat, tv *db.TrueValue, fb *db.MarketStatsFallback, now time.Time, mode string) appraisalPrice {
-	if p, ok := typicalForMode(own, mode); ok && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh {
+	switch mode {
+	case module.AppraisalModeBuy:
+		return resolveAppraisalBuy(own, fb, now)
+	case module.AppraisalModeSplit:
+		return splitAppraisalPrice(resolveAppraisalSell(own, tv, fb, now), resolveAppraisalBuy(own, fb, now))
+	}
+	return resolveAppraisalSell(own, tv, fb, now)
+}
+
+// resolveAppraisalSell is the sell-side order: fresh typical sell, the
+// stored estimate, the fallback's median sell, the stale typical sell
+// with its age, then build cost.
+func resolveAppraisalSell(own *db.MarketRegionStat, tv *db.TrueValue, fb *db.MarketStatsFallback, now time.Time) appraisalPrice {
+	if p, ok := typicalForMode(own, module.AppraisalModeSell); ok && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh {
 		return p
 	}
 	if tv != nil {
@@ -161,7 +169,7 @@ func resolveAppraisalPriceMode(own *db.MarketRegionStat, tv *db.TrueValue, fb *d
 	if fb != nil && fb.MedianSell > 0 && now.Sub(fb.SourceAsof) < fallbackHardExpiry {
 		return appraisalPrice{unit: fb.MedianSell, tier: module.AppraisalTierFallback, asOf: fb.SourceAsof, ok: true}
 	}
-	if p, ok := typicalForMode(own, mode); ok {
+	if p, ok := typicalForMode(own, module.AppraisalModeSell); ok {
 		// The floor rule: our own row, however old, still
 		// speaks when the fallback cannot -- and its as-of
 		// travels with it, so no reader mistakes it for fresh.
@@ -171,6 +179,68 @@ func resolveAppraisalPriceMode(own *db.MarketRegionStat, tv *db.TrueValue, fb *d
 		return appraisalPrice{unit: tv.BuildCost, tier: module.AppraisalTierBuildCost, asOf: tv.ComputedAt, ok: true}
 	}
 	return appraisalPrice{tier: module.AppraisalTierUnpriced}
+}
+
+// resolveAppraisalBuy is the buy-side order: fresh typical buy, the
+// fallback's median buy, the stale typical buy with its age, then
+// unpriced. The sell estimate and build cost never stand in: neither
+// is what an instant sale returns.
+func resolveAppraisalBuy(own *db.MarketRegionStat, fb *db.MarketStatsFallback, now time.Time) appraisalPrice {
+	if p, ok := typicalForMode(own, module.AppraisalModeBuy); ok && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh {
+		return p
+	}
+	if fb != nil && fb.MedianBuy > 0 && now.Sub(fb.SourceAsof) < fallbackHardExpiry {
+		return appraisalPrice{unit: fb.MedianBuy, tier: module.AppraisalTierFallback, asOf: fb.SourceAsof, ok: true}
+	}
+	if p, ok := typicalForMode(own, module.AppraisalModeBuy); ok {
+		return p
+	}
+	return appraisalPrice{tier: module.AppraisalTierUnpriced}
+}
+
+// splitAppraisalPrice averages the sell and buy results when both
+// price, under the less trusted tier and the older as-of; otherwise
+// the side that priced speaks alone.
+func splitAppraisalPrice(sell, buy appraisalPrice) appraisalPrice {
+	switch {
+	case sell.ok && buy.ok:
+		p := appraisalPrice{unit: (sell.unit + buy.unit) / 2, tier: sell.tier, asOf: sell.asOf, ok: true}
+		if appraisalTierTrust(buy.tier) > appraisalTierTrust(sell.tier) {
+			p.tier = buy.tier
+		}
+		if module.IsTypicalTier(p.tier) {
+			p.tier = module.AppraisalTierTypicalSplit
+		}
+		if buy.asOf.Before(p.asOf) {
+			p.asOf = buy.asOf
+		}
+		return p
+	case sell.ok:
+		if sell.tier == module.AppraisalTierTypical {
+			sell.tier = module.AppraisalTierTypicalSplitSell
+		}
+		return sell
+	case buy.ok:
+		if buy.tier == module.AppraisalTierTypicalBuy {
+			buy.tier = module.AppraisalTierTypicalSplitBuy
+		}
+		return buy
+	}
+	return appraisalPrice{tier: module.AppraisalTierUnpriced}
+}
+
+// appraisalTierTrust orders the resolver's tiers, most trusted first:
+// our own typical, the stored estimate, the fallback, build cost.
+func appraisalTierTrust(tier string) int {
+	switch {
+	case module.IsTypicalTier(tier):
+		return 0
+	case tier == module.AppraisalTierEstimate:
+		return 1
+	case tier == module.AppraisalTierFallback:
+		return 2
+	}
+	return 3
 }
 
 // AppraiseLines prices a line list from stored data only: the
