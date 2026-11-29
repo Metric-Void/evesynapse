@@ -385,7 +385,7 @@ func TestRegionSweepStoresAvgDailyVolume(t *testing.T) {
 	}
 	sweepUntilIdle(t, app)
 
-	rows, err := q.ListMarketRegionStatsByRegion(ctx, 10000002)
+	rows, err := regionStats(q.ListMarketRegionStatsByRegion(ctx, 10000002))
 	if err != nil {
 		t.Fatalf("list region stats: %v", err)
 	}
@@ -419,7 +419,9 @@ func TestRegionSweepStoresAvgDailyVolume(t *testing.T) {
 
 // A sweep that fetches a type whose orders did not move verifies
 // it without rewriting its stats: swept_at advances to the new
-// sweep, updated_at keeps the last-changed time.
+// sweep, updated_at keeps the last-changed time. The resident stat
+// pack reads the new stamp too, so pricing keeps the own row as
+// fresh instead of handing it to the estimate or the fallback.
 func TestRegionSweepStampsUnchangedTypesAsVerified(t *testing.T) {
 	transport := &regionBookTransport{books: map[int64][][]esi.MarketOrder{}}
 	app, conn, q := buildCorpTestApp(t, transport)
@@ -443,11 +445,18 @@ func TestRegionSweepStampsUnchangedTypesAsVerified(t *testing.T) {
 		t.Fatal("first sweep left swept_at unset")
 	}
 
-	// Rewind the verified stamp and make The Forge due again
-	// (twice the gate old starts at once). The book is unchanged.
+	// Rewind the verified stamps, load them into the resident stat
+	// pack, and make The Forge due again (twice the gate old starts
+	// at once). The book is unchanged.
 	stale := time.Now().UTC().Add(-2 * time.Hour)
 	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET swept_at = $1 WHERE region_id = 10000002 AND type_id = 34`, stale); err != nil {
 		t.Fatalf("rewind swept_at: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE market_region_sweeps SET swept_at = $1 WHERE region_id = 10000002`, stale); err != nil {
+		t.Fatalf("rewind region stamp: %v", err)
+	}
+	if err := app.buildStatPack(ctx); err != nil {
+		t.Fatalf("build stat pack: %v", err)
 	}
 	if err := q.UpsertMarketFetchState(ctx, db.UpsertMarketFetchStateParams{
 		Kind: regionSweepKind(10000002), State: fetchStateOK, AttemptedAt: time.Now().UTC().Add(-11 * time.Minute),
@@ -465,6 +474,15 @@ func TestRegionSweepStampsUnchangedTypesAsVerified(t *testing.T) {
 	}
 	if age := time.Since(second.SweptAt); age < 0 || age > time.Minute {
 		t.Errorf("unchanged sweep left swept_at %v old, want a fresh verification stamp", age)
+	}
+	packs, err := app.loadStatPacks(ctx, 10000002, []int64{34})
+	if err != nil {
+		t.Fatalf("load stat packs: %v", err)
+	}
+	if own := packs[34].Own; own == nil {
+		t.Fatal("stat pack lost the swept row")
+	} else if age := time.Since(own.SweptAt); age < 0 || age > time.Minute {
+		t.Errorf("stat pack kept swept_at %v old after an unchanged sweep, want the new sweep's stamp", age)
 	}
 }
 

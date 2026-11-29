@@ -663,36 +663,38 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     avg_daily_volume = excluded.avg_daily_volume,
     updated_at   = excluded.updated_at,
     swept_at     = excluded.swept_at;
--- name: TouchMarketRegionStatsSweptAt :execrows
--- Stamps the last-verified time (schema 184) on the rows a
--- completed sweep fetched, changed or not: updated_at keeps
--- its last-changed meaning, swept_at is what the freshness
--- checks read.
-UPDATE market_region_stats SET swept_at = sqlc.arg(swept_at)
-WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+-- name: UpsertMarketRegionSweep :exec
+-- Records a completed sweep of a region (schema 198): every type in
+-- the region's book was fetched then, changed or not. The stats
+-- readers below return the later of this and the row's own swept_at.
+INSERT INTO market_region_sweeps (region_id, swept_at)
+VALUES (sqlc.arg(region_id), sqlc.arg(swept_at))
+ON CONFLICT (region_id) DO UPDATE SET swept_at = GREATEST(market_region_sweeps.swept_at, excluded.swept_at);
 -- name: GetMarketRegionStat :one
-SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
+SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
        sell_chg_1d, sell_chg_7d, sell_chg_30d, buy_chg_1d, buy_chg_7d, buy_chg_30d,
        volatility_30d, history_days, avg_daily_volume_30d,
-       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, swept_at,
+       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
-FROM market_region_stats
-WHERE region_id = $1 AND type_id = $2;
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = $1 AND s.type_id = $2;
 -- name: ListMarketRegionStatsByType :many
-SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
+SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
        sell_chg_1d, sell_chg_7d, sell_chg_30d, buy_chg_1d, buy_chg_7d, buy_chg_30d,
        volatility_30d, history_days, avg_daily_volume_30d,
-       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, swept_at,
+       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
-FROM market_region_stats
-WHERE type_id = $1
-ORDER BY region_id;
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.type_id = $1
+ORDER BY s.region_id;
 -- Fallback stats (schema 054): the Fuzzwork aggregate mirror.
 -- One wholesale replacement per orderset inside one
 -- transaction (delete, then insert), the guide-prices pattern;
@@ -736,42 +738,45 @@ ON CONFLICT (id) DO UPDATE SET
     fetched_at  = excluded.fetched_at,
     row_count   = excluded.row_count;
 -- name: ListMarketRegionStatsByRegion :many
-SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
+SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
        sell_chg_1d, sell_chg_7d, sell_chg_30d, buy_chg_1d, buy_chg_7d, buy_chg_30d,
        volatility_30d, history_days, avg_daily_volume_30d,
-       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, swept_at,
+       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
-FROM market_region_stats
-WHERE region_id = $1
-ORDER BY type_id;
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = $1
+ORDER BY s.type_id;
 -- name: ListMarketRegionStatsForTypes :many
-SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
+SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
        sell_chg_1d, sell_chg_7d, sell_chg_30d, buy_chg_1d, buy_chg_7d, buy_chg_30d,
        volatility_30d, history_days, avg_daily_volume_30d,
-       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, swept_at,
+       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
-FROM market_region_stats
-WHERE region_id = $1 AND type_id = ANY($2::bigint[]);
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[]);
 -- Swept region stats for the in-memory stat pack snapshot
 -- (market_stat_pack.go), for the regions it holds: loaded once at
 -- startup and kept resident.
 -- name: ListStatPackRegionStats :many
-SELECT region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
+SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume,
        sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
        sell_chg_1d, sell_chg_7d, sell_chg_30d, buy_chg_1d, buy_chg_7d, buy_chg_30d,
        volatility_30d, history_days, avg_daily_volume_30d,
-       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, swept_at,
+       sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
-FROM market_region_stats
-WHERE region_id = ANY($1::bigint[]);
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = ANY($1::bigint[]);
 -- name: ListMarketRegionAvgVolumes :many
 -- The sold-per-day figure each of a region's stats rows carries:
 -- kept current at history ingest (RefreshMarketRegionStatAvgVolume),

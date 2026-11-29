@@ -187,7 +187,7 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 		return app.houseValuesCache
 	}
 	own := map[int64]*db.MarketRegionStat{}
-	rows, err := app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion)
+	rows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion))
 	if err != nil {
 		logging.Errorf("prices: house valuations: forge rows: %v", err)
 		return app.houseValuesCache
@@ -195,7 +195,7 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 	for i := range rows {
 		own[rows[i].TypeID] = &rows[i]
 	}
-	gRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion)
+	gRows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion))
 	if err != nil {
 		logging.Errorf("prices: house valuations: global rows: %v", err)
 	} else {

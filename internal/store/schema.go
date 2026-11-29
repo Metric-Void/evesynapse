@@ -1160,6 +1160,12 @@ var pgMarketMoversRankedHubsOnlySchema string
 //go:embed schema_pg/197_industry_recipe_buy_side.sql
 var pgIndustryRecipeBuySideSchema string
 
+// Step 198: one sweep stamp per region, read beside each stats row's
+// own stamp.
+//
+//go:embed schema_pg/198_market_region_sweeps.sql
+var pgMarketRegionSweepsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1384,6 +1390,7 @@ func schemaSteps() []schemaStep {
 		{195, "market_history_untradable", pgMarketHistoryUntradableSchema, ""},
 		{196, "market_movers_ranked_hubs_only", pgMarketMoversRankedHubsOnlySchema, ""},
 		{197, "industry_recipe_buy_side", pgIndustryRecipeBuySideSchema, ""},
+		{198, "market_region_sweeps", pgMarketRegionSweepsSchema, ""},
 	}
 }
 

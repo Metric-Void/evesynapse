@@ -76,7 +76,7 @@ func storeBasketFigureChunk(ctx context.Context, tx db.DBTX, ids []int64, now ti
 			typeIDs = append(typeIDs, id)
 			allTypes[id] = true
 		}
-		got, err := q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: reg, Column2: typeIDs})
+		got, err := regionStats(q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: reg, Column2: typeIDs}))
 		if err != nil {
 			return fmt.Errorf("basket stat packs: %w", err)
 		}
@@ -90,7 +90,7 @@ func storeBasketFigureChunk(ctx context.Context, tx db.DBTX, ids []int64, now ti
 		for id := range allTypes {
 			typeIDs = append(typeIDs, id)
 		}
-		got, err := q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: globalMarketRegion, Column2: typeIDs})
+		got, err := regionStats(q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: globalMarketRegion, Column2: typeIDs}))
 		if err != nil {
 			return fmt.Errorf("basket global stat packs: %w", err)
 		}

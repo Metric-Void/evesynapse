@@ -244,6 +244,7 @@ func (app *Application) regionLogLabel(regionID int64) string {
 // full write, the items written and the items removed, and how many
 // station rows it wrote.
 type regionStoreResult struct {
+	sweptAt     time.Time // when the stored sweep fetched the region's book; zero if it did not store
 	full        bool
 	written     int
 	stationRows int
@@ -344,32 +345,27 @@ func typeStations(tb *typeBook) map[int64]*stationAccum {
 	return out
 }
 
-// stampSweptAt records a completed sweep's verification time on
-// every type it fetched in the region, changed or not (schema
-// 184): updated_at stays the last-changed stamp, swept_at is the
-// last-verified stamp the freshness checks read. Chunked like
-// the sweep's other writes.
-func stampSweptAt(ctx context.Context, q *db.Queries, regionID int64, typeIDs []int64, at time.Time) error {
-	for start := 0; start < len(typeIDs); start += sweepBatchSize {
-		end := min(start+sweepBatchSize, len(typeIDs))
-		if _, err := q.TouchMarketRegionStatsSweptAt(ctx, db.TouchMarketRegionStatsSweptAtParams{
-			RegionID: regionID, TypeIds: typeIDs[start:end], SweptAt: at,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+// regionStatRow is a generated row of the stats readers that join the
+// region sweep stamp (schema 198). Each has exactly the fields of
+// db.MarketRegionStat; its swept_at is the later of the row's own
+// stamp and its region's.
+type regionStatRow interface {
+	db.GetMarketRegionStatRow | db.ListMarketRegionStatsByTypeRow | db.ListMarketRegionStatsByRegionRow |
+		db.ListMarketRegionStatsForTypesRow | db.ListStatPackRegionStatsRow
 }
 
-// fetchedTypeIDs lists every type a staged book carries, in the
-// sweep's deterministic order.
-func (b *hubBook) fetchedTypeIDs() []int64 {
-	ids := make([]int64, 0, len(b.types))
-	for typeID := range b.types {
-		ids = append(ids, typeID)
+// regionStats converts a stats reader's rows to db.MarketRegionStat
+// and passes its error through, so a call reads
+// regionStats(q.ListMarketRegionStatsByType(ctx, typeID)).
+func regionStats[T regionStatRow](rows []T, err error) ([]db.MarketRegionStat, error) {
+	if err != nil {
+		return nil, err
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	return ids
+	out := make([]db.MarketRegionStat, len(rows))
+	for i := range rows {
+		out[i] = db.MarketRegionStat(rows[i])
+	}
+	return out, nil
 }
 
 // storeRegionBook writes a swept book into the stored stats. With
@@ -450,11 +446,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	res.written = len(res.changed)
 	if !res.full && len(res.changed) == 0 && len(res.gone) == 0 {
 		// Nothing moved, so no stats rewrite: the sweep still
-		// verified every fetched type, and that verification is
-		// what swept_at records.
-		if err := stampSweptAt(ctx, app.queries, regionID, nb.fetchedTypeIDs(), now); err != nil {
+		// verified every type in the region's book, and the region
+		// stamp records that (schema 198).
+		if err := app.queries.UpsertMarketRegionSweep(ctx, db.UpsertMarketRegionSweepParams{RegionID: regionID, SweptAt: now}); err != nil {
 			return res, err
 		}
+		res.sweptAt = now
 		app.recordMarketFetch(ctx, regionSweepKind(regionID), fetchStateOK, "")
 		return res, nil
 	}
@@ -1038,15 +1035,16 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			return res, err
 		}
 	}
-	// Every type this sweep fetched is verified as of now,
-	// changed or not (schema 184). Inside the same transaction,
+	// Every type in the region's book is verified as of now,
+	// changed or not (schema 198). Inside the same transaction,
 	// so a reader never sees new figures beside a stale stamp.
-	if err := stampSweptAt(ctx, qtx, regionID, nb.fetchedTypeIDs(), now); err != nil {
+	if err := qtx.UpsertMarketRegionSweep(ctx, db.UpsertMarketRegionSweepParams{RegionID: regionID, SweptAt: now}); err != nil {
 		return res, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return res, err
 	}
+	res.sweptAt = now
 	if needFullLP && lpRefreshedOK {
 		app.markLPRegionRefreshed(regionID)
 	}

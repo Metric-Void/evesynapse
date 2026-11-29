@@ -463,8 +463,10 @@ func (app *Application) fetchRegionBookPage(ctx context.Context, regionID int64,
 // afterRegionStore runs the in-memory and derived refreshes a stored
 // sweep feeds: the stat pack learns the written rows, and the
 // industry recipe values reprice from them. A sweep that wrote
-// nothing changes neither.
+// nothing changes neither, but the stat pack still records when it
+// ran (schema 198).
 func (app *Application) afterRegionStore(ctx context.Context, regionID int64, res regionStoreResult) {
+	app.noteStatPackSweep(regionID, res.sweptAt)
 	if res.written == 0 && len(res.gone) == 0 {
 		return
 	}

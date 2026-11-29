@@ -44,8 +44,12 @@ type statPackKey struct {
 // and served without touching Postgres on render.
 type statPackSnapshot struct {
 	regionStats map[statPackKey]db.MarketRegionStat
-	estimates   map[int64]db.TrueValue
-	fallbacks   map[statPackKey]db.MarketStatsFallback
+	// sweptAt is each region's latest completed sweep (schema 198).
+	// A sweep that changes nothing rewrites no row, so a held row's
+	// SweptAt can be older; loadStatPacks reads the later of the two.
+	sweptAt   map[int64]time.Time
+	estimates map[int64]db.TrueValue
+	fallbacks map[statPackKey]db.MarketStatsFallback
 }
 
 // statPackRegion reports whether the resident stat pack holds a
@@ -95,7 +99,7 @@ func (app *Application) kickStatPackBuild() {
 // buildStatPack reads the market derived tables and swaps the
 // in-memory snapshot whole.
 func (app *Application) buildStatPack(ctx context.Context) error {
-	regionRows, err := app.queries.ListStatPackRegionStats(ctx, statPackRegionIDs())
+	regionRows, err := regionStats(app.queries.ListStatPackRegionStats(ctx, statPackRegionIDs()))
 	if err != nil {
 		return fmt.Errorf("stat pack: region stats: %w", err)
 	}
@@ -110,11 +114,15 @@ func (app *Application) buildStatPack(ctx context.Context) error {
 
 	snap := &statPackSnapshot{
 		regionStats: make(map[statPackKey]db.MarketRegionStat, len(regionRows)),
+		sweptAt:     make(map[int64]time.Time),
 		estimates:   make(map[int64]db.TrueValue, len(tvRows)),
 		fallbacks:   make(map[statPackKey]db.MarketStatsFallback, len(fbRows)),
 	}
 	for _, r := range regionRows {
 		snap.regionStats[statPackKey{regionID: r.RegionID, typeID: r.TypeID}] = r
+		if r.SweptAt.After(snap.sweptAt[r.RegionID]) {
+			snap.sweptAt[r.RegionID] = r.SweptAt
+		}
 	}
 	for _, tv := range tvRows {
 		snap.estimates[tv.TypeID] = tv
@@ -176,7 +184,7 @@ func (app *Application) refreshStatPackRegion(ctx context.Context, regionID int6
 	if app.cfg.lowRAMMode || !statPackRegion(regionID) {
 		return
 	}
-	rRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, regionID)
+	rRows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, regionID))
 	if err != nil {
 		logging.Warnf("stat pack: refresh region %d stats: %v", regionID, err)
 		return
@@ -272,6 +280,28 @@ func (app *Application) patchStatPackTypes(regionID int64, gone []int64, rRows [
 	return true
 }
 
+// noteStatPackSweep records a region's completed sweep in the resident
+// snapshot. It runs for every stored sweep, changed or not: a sweep
+// that rewrote no row still verified every row of the region.
+func (app *Application) noteStatPackSweep(regionID int64, at time.Time) {
+	if at.IsZero() || app.cfg.lowRAMMode || !statPackRegion(regionID) {
+		return
+	}
+	idx := &app.statPackIdx
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	snap := idx.snap
+	if snap == nil {
+		return // no snapshot yet: the first build reads the stored stamps
+	}
+	if snap.sweptAt == nil {
+		snap.sweptAt = make(map[int64]time.Time)
+	}
+	if at.After(snap.sweptAt[regionID]) {
+		snap.sweptAt[regionID] = at
+	}
+}
+
 // statPack is one type's canonical market figures in one region.
 type statPack struct {
 	TypeID int64
@@ -324,6 +354,9 @@ func (app *Application) loadStatPacks(ctx context.Context, regionID int64, typeI
 			for _, id := range ids {
 				if r, ok := s.regionStats[statPackKey{regionID: regionID, typeID: id}]; ok {
 					rowCopy := r
+					if at := s.sweptAt[regionID]; at.After(rowCopy.SweptAt) {
+						rowCopy.SweptAt = at
+					}
 					out[id].Own = &rowCopy
 				}
 				if tv, ok := s.estimates[id]; ok {
@@ -340,6 +373,9 @@ func (app *Application) loadStatPacks(ctx context.Context, regionID int64, typeI
 					if out[id].Own == nil {
 						if g, ok := s.regionStats[statPackKey{regionID: globalMarketRegion, typeID: id}]; ok {
 							rowCopy := g
+							if at := s.sweptAt[globalMarketRegion]; at.After(rowCopy.SweptAt) {
+								rowCopy.SweptAt = at
+							}
 							out[id].Own = &rowCopy
 							out[id].FromGlobal = true
 						}
@@ -351,9 +387,9 @@ func (app *Application) loadStatPacks(ctx context.Context, regionID int64, typeI
 	}
 
 	if !servedFromMem {
-		ownRows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
+		ownRows, err := regionStats(app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
 			RegionID: regionID, Column2: ids,
-		})
+		}))
 		if err != nil {
 			return nil, fmt.Errorf("stat pack: swept rows: %w", err)
 		}
@@ -368,9 +404,9 @@ func (app *Application) loadStatPacks(ctx context.Context, regionID int64, typeI
 				}
 			}
 			if len(missing) > 0 {
-				gRows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
+				gRows, err := regionStats(app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
 					RegionID: globalMarketRegion, Column2: missing,
-				})
+				}))
 				if err != nil {
 					return nil, fmt.Errorf("stat pack: global rows: %w", err)
 				}

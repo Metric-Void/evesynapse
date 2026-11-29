@@ -41,7 +41,7 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 		return
 	}
 	ownByRegion := make(map[int64]*db.MarketRegionStat)
-	if rows, err := app.queries.ListMarketRegionStatsByType(ctx, item.TypeID); err != nil {
+	if rows, err := regionStats(app.queries.ListMarketRegionStatsByType(ctx, item.TypeID)); err != nil {
 		logging.Errorf("market: region stats for type %d: %v", item.TypeID, err)
 	} else {
 		for i := range rows {
