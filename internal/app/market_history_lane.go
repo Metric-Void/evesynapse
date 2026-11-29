@@ -23,20 +23,36 @@ const (
 	// historyLaneTick is how often the history lane runs a pass.
 	historyLaneTick = time.Minute
 	// historyLaneWindow is how many history reads the lane's walk of
-	// every pair runs at once.
-	historyLaneWindow = 8
+	// every pair runs at once. ESI answers far more (measured: 40k a
+	// minute at 128 at once, flat latency); with history in memory a
+	// window is stored in three statements whatever its size, and at
+	// 64 the dev lane read 8,500 pairs a minute with no errors.
+	historyLaneWindow = 64
+	// historyPoolConns caps the history client's connections: the
+	// walk's window, plus room for the waited-on pass and the urgent
+	// drain reading beside it.
+	historyPoolConns = historyLaneWindow + 8
 	// historyLaneStateChunk is how many fetch states one read asks for.
 	historyLaneStateChunk = 5000
 	// historyDeadRetry is how long the walk leaves a pair ESI refused
-	// (an item with orders but no history, such as an unpublished
-	// blueprint) before asking again: each refusal spends ESI's
-	// error limit.
+	// for a reason other than the type itself before asking again:
+	// each refusal spends ESI's error limit. A refused type is marked
+	// for every region instead (markHistoryUntradable), and types
+	// that are unpublished or off the market are never asked.
 	historyDeadRetry = 7 * 24 * time.Hour
 )
 
 // runHistoryLane runs history passes until ctx ends; a pass that
 // panics is recovered and the next tick runs again.
 func (app *Application) runHistoryLane(ctx context.Context) {
+	// Stored history into memory first; pages read the table until it
+	// is in. A failed load leaves the per-read SQL path in use.
+	if err := app.loadHistoryMem(ctx); err != nil {
+		logging.Errorf("history lane: load history into memory: %v", err)
+		app.histMem.giveUp()
+	} else if app.histMem != nil {
+		go app.runHistoryWriter(ctx)
+	}
 	tick := time.NewTicker(historyLaneTick)
 	defer tick.Stop()
 	for {
@@ -54,6 +70,7 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 // historyLanePass is one pass: the waited-on pairs, then, unless every
 // pair is already current for ESI's latest day, the walk of every pair.
 func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
+	app.pruneMarketHistory(ctx, now)
 	if _, limited := app.warmMarketHistory(ctx, &fetchBudget{left: maxHistoryFetchesPerCycle}); limited {
 		return
 	}
@@ -122,6 +139,9 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			if seen && st.State == fetchStateDead && now.Sub(st.AttemptedAt) < historyDeadRetry {
 				continue
 			}
+			if app.historyUnwritten(k) {
+				continue // read: it landed in memory, not yet in the table
+			}
 			if !seen || historyFetchStateDue(st, now) {
 				due = append(due, k)
 			}
@@ -130,7 +150,10 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			if ctx.Err() != nil || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
 				return false, nil
 			}
-			window := due[w:min(w+historyLaneWindow, len(due))]
+			window := app.stillFetchable(ctx, due[w:min(w+historyLaneWindow, len(due))])
+			if len(window) == 0 {
+				continue
+			}
 			app.histFetchMu.Lock()
 			landed, limited := app.fetchHistoryWindow(ctx, window)
 			app.histFetchMu.Unlock()
@@ -149,10 +172,30 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 	return !missed, nil
 }
 
+// stillFetchable drops the pairs whose type ESI refused since the walk
+// began (markHistoryUntradable takes it out of the cached set), so a
+// refused type is not asked about again in the next region.
+func (app *Application) stillFetchable(ctx context.Context, keys []marketKey) []marketKey {
+	set := app.historyFetchableTypes(ctx)
+	if set == nil {
+		return keys
+	}
+	out := keys[:0:0]
+	for _, k := range keys {
+		if set[k.TypeID] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // refreshHistoryRegions runs the per-region refreshes history ingest
 // feeds, once per touched region: the hubs' ranked movers and, when a
 // hub was touched, the cross-hub confirmation.
 func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[int64]bool) {
+	// These refreshes read the table: what landed in memory goes in
+	// first.
+	app.writeHistoryBeforeTableReads(ctx)
 	now := time.Now().UTC()
 	hub := false
 	for regionID := range touched {
@@ -178,8 +221,7 @@ func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[i
 
 // aggregateHistorySeedKind is the fetch-state record of the made-up
 // regions' full-year history build: absent, the next pass builds every
-// item's year from the members' rows (a fresh install, or the archive
-// backfill just added days).
+// item's year from the members' rows (a fresh install).
 const aggregateHistorySeedKind = "aggregate_history_seed"
 
 // aggregateHistoryChunk is how many items one aggregate history
@@ -197,6 +239,9 @@ func (app *Application) refreshAggregateHistory(ctx context.Context, types []int
 	if app.cfg.lowRAMMode {
 		return
 	}
+	// Built from the members' rows in the table: what landed in memory
+	// goes in first.
+	app.writeHistoryBeforeTableReads(ctx)
 	since := now.UTC().AddDate(0, 0, -3).Format("2006-01-02")
 	seeding := false
 	if _, err := app.queries.GetMarketFetchState(ctx, aggregateHistorySeedKind); err != nil {

@@ -295,6 +295,15 @@ type Application struct {
 	// many-row writes in different orders deadlock.
 	aggregateMu sync.Mutex
 
+	// histMem is market history in memory (market_history_mem.go);
+	// nil on a low-RAM install.
+	histMem *historyMem
+	// regionStatLocks: region id -> *sync.Mutex (regionStatLock).
+	regionStatLocks sync.Map
+	// historyPrunedOn is the UTC day (histToday) history was last
+	// pruned to its window.
+	historyPrunedOn atomic.Int32
+
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
 	// each other's committed stats without lock-ordering conflicts.
@@ -637,6 +646,10 @@ func New(cfg Config) (*Application, error) {
 	}
 	app.esi = esi.New(esi.NewHTTPClient(), app.queries, app.validAccessToken)
 	app.esi.SetBulkHTTPClient(esi.NewBulkHTTPClient())
+	app.esi.SetHistoryHTTPClient(esi.NewHistoryHTTPClient(historyPoolConns))
+	if !cfg.lowRAMMode {
+		app.histMem = newHistoryMem()
+	}
 	app.esi.SetUserAgent(cfg.esiUserAgent())
 	// Every stored name is in memory before the first request, and
 	// every name learned from here on is kept (entity_names.go).
@@ -756,6 +769,13 @@ func (app *Application) Close() {
 		app.names.close()
 	}
 	app.saveHubBooks(context.Background())
+	// History that landed in memory and is not in the table yet: one
+	// version comparison, and a write only of what changed.
+	if n, err := app.writeHistoryMem(context.Background()); err != nil {
+		logging.Errorf("market history: write at shutdown: %v", err)
+	} else if app.histMem != nil {
+		logging.Infof("market history: %d pairs written at shutdown (0: the table was current)", n)
+	}
 	if app.db != nil {
 		// Views counted since the worker last wrote them.
 		app.flushFitViews(context.Background())

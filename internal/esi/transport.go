@@ -68,8 +68,9 @@ const bulkRequestTimeout = 45 * time.Second
 // safety cap, not a budget: ESI limits by its token bucket and error
 // limit and paces each connection, so connections only buy speed. The
 // real peak stays under 50: the hubs and the global market at up to
-// six pages each, one outer region's read, the history lane,
-// contracts and the guide-price read.
+// six pages each, one outer region's read, contracts and the
+// guide-price read. Market history has its own pool
+// (NewHistoryHTTPClient).
 const bulkMaxConns = 64
 
 // NewBulkHTTPClient builds the HTTP client bulk ESI reads ride: the
@@ -92,4 +93,24 @@ func NewBulkHTTPClient() *http.Client {
 	transport.MaxConnsPerHost = bulkMaxConns
 	transport.MaxIdleConnsPerHost = bulkMaxConns
 	return &http.Client{Timeout: bulkRequestTimeout, Transport: transport}
+}
+
+// historyRequestTimeout is the deadline for one market history read:
+// about 45 KB of JSON (8 KB gzipped), a second or less when ESI is
+// well.
+const historyRequestTimeout = 20 * time.Second
+
+// NewHistoryHTTPClient builds the HTTP client market history reads
+// ride: the tuned transport on HTTP/1.1 with a pool of up to conns
+// connections of its own. ESI paces each connection, so the history
+// walk's parallel reads need parallel connections, and on their own
+// pool they never slow the region sweeps' pages or the shared
+// client's small calls.
+func NewHistoryHTTPClient(conns int) *http.Client {
+	transport := newESITransport()
+	transport.ForceAttemptHTTP2 = false
+	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	transport.MaxConnsPerHost = conns
+	transport.MaxIdleConnsPerHost = conns
+	return &http.Client{Timeout: historyRequestTimeout, Transport: transport}
 }

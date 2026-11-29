@@ -338,6 +338,9 @@ func (app *Application) importSDEFrom(ctx context.Context, ov *sdeArchive) error
 	// synchronizer) lands here, so this one hook covers them.
 	app.invalidateSearchIndexSDE()
 	app.invalidateSDETopology()
+	// The history lane's fetchable set is read from the SDE: the
+	// next pass takes the import's types as they now stand.
+	app.invalidateHistoryFetchable()
 	fit.ResetSkillDogma()
 	fit.ResetBurstData()
 	// The universe map is built from what just landed.

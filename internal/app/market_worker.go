@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -164,6 +165,8 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		if len(touchedRegions) == 0 {
 			return
 		}
+		// Movers and the confirmation read the table's figures.
+		app.writeHistoryBeforeTableReads(ctx)
 		now := time.Now().UTC()
 		hubTouched := false
 		for regionID := range touchedRegions {
@@ -199,6 +202,9 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		} else if !app.historyFetchDue(ctx, key) {
 			continue
 		}
+		if app.historyUnwritten(key) {
+			continue // read: it landed in memory, not yet in the table
+		}
 		// A fresh staged entry means the pull already covered
 		// this key and a spot decision is moments away, and a
 		// dedicated node that warms history gets its grace
@@ -229,73 +235,53 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 // one another.
 const historyFetchWindow = 6
 
-// fetchHistoryWindow fetches and stores keys at once, reporting the
-// keys that landed and whether ESI's error limit stopped any of them.
+// fetchHistoryWindow reads keys from ESI at once, then stores the
+// window together (storeHistoryReads), reporting the keys that landed
+// and whether ESI's error limit stopped any of them.
 func (app *Application) fetchHistoryWindow(ctx context.Context, keys []marketKey) (landed []marketKey, limited bool) {
-	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		stopped bool
-	)
-	for _, key := range keys {
+	reads := make([]historyRead, len(keys))
+	var wg sync.WaitGroup
+	for i, key := range keys {
+		// A read that panics keeps this, and counts as a failed read.
+		reads[i] = historyRead{key: key, err: errHistoryReadStopped}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer recoverWorkerPanic("market history")
-			ok, ltd := app.fetchAndStoreHistory(ctx, key)
-			mu.Lock()
-			if ok {
-				landed = append(landed, key)
-			}
-			stopped = stopped || ltd
-			mu.Unlock()
+			rows, err := app.fetchMarketHistory(ctx, key)
+			reads[i] = historyRead{key: key, rows: rows, err: err}
 		}()
 	}
 	wg.Wait()
-	return landed, stopped
+	return app.storeHistoryReads(ctx, reads)
 }
 
+// errHistoryReadStopped marks a history read that ended without an
+// answer (it panicked).
+var errHistoryReadStopped = errors.New("market history read stopped")
+
 // fetchAndStoreHistory downloads one pair's daily aggregates,
-// upserts them, and settles the fetch state. fetched reports a
+// stores them (storeHistoryReads), and settles the fetch state. fetched reports a
 // successful read (even an empty one, that still settles the
 // pair); limited reports ESI's stop signal. Shared by the cycle's
 // history pass and the urgent want drain.
 func (app *Application) fetchAndStoreHistory(ctx context.Context, key marketKey) (fetched, limited bool) {
-	kind := marketFetchKind("history", key)
 	rows, err := app.fetchMarketHistory(ctx, key)
-	if err != nil {
-		if errors.Is(err, esi.ErrErrorLimit) {
-			logging.Warnf("worker: market history: ESI error limit hit fetching %s; backing off", kind)
-			return false, true
-		}
-		logging.Errorf("worker: market history: fetch %s: %v", kind, err)
-		app.recordMarketFetch(ctx, kind, marketFetchFailureState(err), err.Error())
-		return false, false
-	}
-	if len(rows) > 0 {
-		if err := app.queries.UpsertMarketHistoryDays(ctx, historyDaysParams(key, rows)); err != nil {
-			logging.Errorf("worker: market history: store %s (%d days): %v", kind, len(rows), err)
-		}
-	}
-	// The region stat's sold-per-day figure follows the new history at
-	// once rather than at the region's next sweep, so a route waiting
-	// on it (the tradefinder's pending list) ranks in right away.
-	if err := app.queries.RefreshMarketRegionStatAvgVolume(ctx, db.RefreshMarketRegionStatAvgVolumeParams{
-		RegionID: key.RegionID, TypeID: key.TypeID,
-	}); err != nil {
-		logging.Errorf("worker: market history: refresh sold-per-day for %s: %v", kind, err)
-	}
-	app.recordMarketFetch(ctx, kind, fetchStateOK, "")
-	return true, false
+	landed, limited := app.storeHistoryReads(ctx, []historyRead{{key: key, rows: rows, err: err}})
+	return len(landed) == 1, limited
 }
 
-// historyDaysParams is one pair's history payload as the columns of
-// one upsert. A day ESI repeats is kept once, its last answer, since
+// historyDaysParams is one pair's history payload within the kept
+// window as the columns of one upsert. A day ESI repeats is kept once, its last answer, since
 // one statement may not write the same row twice.
 func historyDaysParams(key marketKey, rows []esi.MarketHistoryDay) db.UpsertMarketHistoryDaysParams {
 	p := db.UpsertMarketHistoryDaysParams{RegionID: key.RegionID, TypeID: key.TypeID}
 	at := make(map[string]int, len(rows))
+	before := histDateString(historyCutoff(time.Now()))
 	for _, row := range rows {
+		if row.Date < before {
+			continue // outside the kept window (marketDailyKeepDays)
+		}
 		if i, seen := at[row.Date]; seen {
 			p.Averages[i], p.Highests[i], p.Lowests[i] = row.Average, row.Highest, row.Lowest
 			p.Volumes[i], p.OrderCounts[i] = row.Volume, row.OrderCount
@@ -349,6 +335,50 @@ func (app *Application) historyFetchableTypes(ctx context.Context) map[int64]boo
 	app.historyTypes, app.historyTypesAt = set, time.Now()
 	app.historyTypesMu.Unlock()
 	return set
+}
+
+// historyTypeRefused reports whether ESI refused a history read for
+// the type itself ("Type not tradable", "Type not found"): an answer
+// that is the same in every region until the game changes the type.
+func historyTypeRefused(err error) bool {
+	code, ok := esi.StatusCode(err)
+	if !ok || (code != http.StatusBadRequest && code != http.StatusNotFound) {
+		return false
+	}
+	return strings.Contains(err.Error(), "Type not ")
+}
+
+// markHistoryUntradable stores a type ESI refused history for, with
+// its SDE fields, so no region asks about it again until an SDE import
+// changes that type, and drops it from the cached fetchable set at
+// once.
+func (app *Application) markHistoryUntradable(ctx context.Context, typeID int64, detail string) {
+	if err := app.queries.MarkMarketHistoryUntradable(ctx, db.MarkMarketHistoryUntradableParams{TypeID: typeID, Detail: detail}); err != nil {
+		logging.Errorf("worker: market history: mark type %d untradable: %v", typeID, err)
+		return
+	}
+	// Copy on write: a pass may be ranging over the current set.
+	app.historyTypesMu.Lock()
+	if app.historyTypes[typeID] {
+		next := make(map[int64]bool, len(app.historyTypes))
+		for id := range app.historyTypes {
+			if id != typeID {
+				next[id] = true
+			}
+		}
+		app.historyTypes = next
+	}
+	app.historyTypesMu.Unlock()
+}
+
+// invalidateHistoryFetchable drops the cached fetchable set after an
+// SDE import, so the next pass reads the new SDE: a type published or
+// put on the market joins, and a refused type whose SDE entry changed
+// is asked again.
+func (app *Application) invalidateHistoryFetchable() {
+	app.historyTypesMu.Lock()
+	app.historyTypes = nil
+	app.historyTypesMu.Unlock()
 }
 
 // historyCandidates builds the prioritized fetch queue: viewed-item
@@ -467,9 +497,12 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 		}
 	}
 	for regionID, typeIDs := range byRegion {
+		lock := app.regionStatLock(regionID)
+		lock.Lock()
 		n, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
 			RegionID: regionID, TypeIds: typeIDs,
 		})
+		lock.Unlock()
 		if err != nil {
 			logging.Errorf("worker: market history: refresh sold-per-day for wanted types in region %d: %v", regionID, err)
 			continue
@@ -663,7 +696,7 @@ func (app *Application) fetchMarketHistory(ctx context.Context, key marketKey) (
 		return nil, errMadeUpRegion
 	}
 	path := fmt.Sprintf("/markets/%d/history/?type_id=%d", key.RegionID, key.TypeID)
-	body, _, err := app.esi.FetchRaw(ctx, "", path)
+	body, _, err := app.esi.FetchHistoryRaw(ctx, path)
 	if err != nil {
 		return nil, err
 	}

@@ -1753,6 +1753,14 @@ type MarketHistory struct {
 	OrderCount int64   `json:"order_count"`
 }
 
+type MarketHistoryUntradable struct {
+	TypeID        int64     `json:"type_id"`
+	Published     int64     `json:"published"`
+	MarketGroupID int64     `json:"market_group_id"`
+	Detail        string    `json:"detail"`
+	MarkedAt      time.Time `json:"marked_at"`
+}
+
 type MarketHistoryWant struct {
 	RegionID        int64     `json:"region_id"`
 	TypeID          int64     `json:"type_id"`

@@ -84,6 +84,12 @@ func (c *Client) bulkClient() *http.Client {
 	return c.http
 }
 
+// SetHistoryHTTPClient installs the HTTP client market history reads
+// ride (NewHistoryHTTPClient). Without one they use the shared client.
+func (c *Client) SetHistoryHTTPClient(client *http.Client) {
+	c.historyHTTP = client
+}
+
 // SetUserAgent sets the User-Agent sent with every ESI request.
 // CCP asks third-party applications to say what they are and how
 // to reach whoever runs them, so that a misbehaving client gets a
@@ -343,9 +349,12 @@ type Client struct {
 
 	http     *http.Client
 	bulkHTTP *http.Client // bulk reads only (FetchRawLong); see SetBulkHTTPClient
-	queries  *db.Queries
-	tokens   TokenFunc
-	ua       string // User-Agent; see SetUserAgent
+	// historyHTTP carries market history reads (FetchHistoryRaw); see
+	// SetHistoryHTTPClient.
+	historyHTTP *http.Client
+	queries     *db.Queries
+	tokens      TokenFunc
+	ua          string // User-Agent; see SetUserAgent
 
 	// ESI calls in the trailing day, for the Sync page's
 	// calls-per-pilot metric. Buckets by Unix hour; pruned
@@ -2087,6 +2096,20 @@ func (c *Client) FetchRaw(ctx context.Context, accessToken, path string) ([]byte
 // and the /markets/prices/ guide.
 func (c *Client) FetchRawLong(ctx context.Context, accessToken, path string) ([]byte, http.Header, error) {
 	return c.requestLong(ctx, http.MethodGet, accessToken, path, nil, http.StatusOK)
+}
+
+// FetchHistoryRaw GETs one market history path over the history
+// client (SetHistoryHTTPClient), outside the shared cache: the walk
+// reads every pair once a day and nothing else asks for the body, so
+// caching it would only push live entries out. The error budget and
+// retry contract are FetchRaw's.
+func (c *Client) FetchHistoryRaw(ctx context.Context, path string) ([]byte, http.Header, error) {
+	hc := c.historyHTTP
+	if hc == nil {
+		hc = c.http
+	}
+	body, header, _, err := c.send(ctx, hc, http.MethodGet, "", path, nil, "", http.StatusOK)
+	return body, header, err
 }
 
 // FetchRawOnce is one plain GET outside the shared cache: for bulk

@@ -576,6 +576,9 @@ func marketBrowseGroupRow(row db.SdeMarketGroup) marketBrowseGroup {
 // count, not a calendar span: a sparse item's stored trades are never
 // filtered out by an arbitrary cutoff.
 func (app *Application) recentHistoryRows(ctx context.Context, regionID, typeID int64, limit int) []db.MarketHistory {
+	if app.historyMemOn() && !isMadeUpMarketRegion(regionID) {
+		return app.recentHistoryMem(marketKey{RegionID: regionID, TypeID: typeID}, limit)
+	}
 	rows, err := app.queries.ListMarketHistory(ctx, db.ListMarketHistoryParams{
 		RegionID: regionID, TypeID: typeID, RowLimit: int64(limit),
 	})

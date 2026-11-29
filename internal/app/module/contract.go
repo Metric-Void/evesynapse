@@ -1524,6 +1524,9 @@ type Deps interface {
 	RecordMarketFetchAt(ctx context.Context, kind, state, detail string, at time.Time)
 	HistoryCandidates(ctx context.Context) ([]MarketKey, error)
 	FetchMarketHistory(ctx context.Context, key MarketKey) ([]esi.MarketHistoryDay, error)
+	// ReloadMarketHistory reads a pair's stored history back into the
+	// app's in-memory copy after a write that went around it.
+	ReloadMarketHistory(ctx context.Context, regionID, typeID int64)
 	NoteStructureIDs(ctx context.Context, ids ...int64)
 	WantCorporation(ctx context.Context, id, closeness int64) error
 	WantAlliance(ctx context.Context, id, closeness int64) error
