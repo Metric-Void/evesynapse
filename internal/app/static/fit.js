@@ -1139,7 +1139,7 @@ var FitGauges = (function () {
       // dragging the ring slot off the display. Form fields
       // inside a row (the drone count) keep their own behavior.
       var chipEl = t.closest(".fit-chip[data-tip-name]");
-      if (chipEl && !t.closest("input, select, textarea")) { toggleTip(chipEl); return; }
+      if (chipEl && !t.closest("input, select, textarea")) { toggleTip(chipEl, ev.detail ? { x: ev.clientX, y: ev.clientY } : null); return; }
     }
   });
   editor.addEventListener("change", function (ev) {
@@ -1326,21 +1326,32 @@ var FitGauges = (function () {
   function fmtNum(v) {
     return Math.round(v) === v ? String(v) : v.toFixed(1);
   }
+  // factEl is one fact of a row: its glyph (the shared fg-* symbols,
+  // by kind) and its text; title names a bare figure.
+  function factEl(text, cls, kind, title) {
+    var f = document.createElement("span");
+    f.className = "sug-fact" + (cls ? " " + cls : "") + (kind ? " k-" + kind : "");
+    if (kind && window.FitTipUI) f.appendChild(FitTipUI.glyph(kind));
+    f.appendChild(document.createTextNode(text));
+    if (title) f.title = title;
+    return f;
+  }
+  // chargeFigs appends a charge row's figures in the fit (DPS, reach,
+  // tracking or explosion radius): each its glyph and its value in
+  // its kind's colour.
+  function chargeFigs(box, figs) {
+    (figs || []).forEach(function (g) {
+      box.appendChild(factEl(g.value, "sug-fig", g.kind, g.label + " " + g.value));
+    });
+  }
   // rowFacts is the right side of a search or Browse row: tier, CPU,
   // powergrid or calibration, the headline figure and the price,
-  // then the Info control. It returns null for a row with nothing
-  // to say.
+  // then the Info control. A weapon's charge row (chargeStats) has
+  // none of those: its figures in the fit sit under its name.
   function rowFacts(it) {
     var box = document.createElement("span");
     box.className = "sug-facts";
-    // kind is the figure's glyph (the shared fg-* symbols).
-    function fact(text, cls, kind) {
-      var f = document.createElement("span");
-      f.className = "sug-fact" + (cls ? " " + cls : "") + (kind ? " k-" + kind : "");
-      if (kind && window.FitTipUI) f.appendChild(FitTipUI.glyph(kind));
-      f.appendChild(document.createTextNode(text));
-      box.appendChild(f);
-    }
+    function fact(text, cls, kind) { box.appendChild(factEl(text, cls, kind)); }
     if (it.tier) fact(it.tier, "sug-tier");
     if (it.stat) fact(it.stat, "sug-stat", it.statk || "");
     if (it.cpu) fact(fmtNum(it.cpu) + " tf", "", "cpu");
@@ -1401,12 +1412,13 @@ var FitGauges = (function () {
       var q = input.value.trim();
       if (cfg.elsewhere && cfg.elsewhere()) { close(); return; }
       if (q.length < 2 && !force) { close(); return; }
-      fetch(cfg.url ? cfg.url(q) : pickerURL(cfg.family(), q), {
+      var rowsFor = cfg.load ? cfg.load(q) : fetch(cfg.url ? cfg.url(q) : pickerURL(cfg.family(), q), {
         cache: "no-store", headers: { "Accept": "application/json" }
       }).then(function (resp) {
         return resp.ok ? resp.json() : [];
-      }).then(function (data) {
-        var filtered = cfg.url ? (data || []) : applyFittable(data || []);
+      });
+      rowsFor.then(function (data) {
+        var filtered = cfg.url || cfg.load ? (data || []) : applyFittable(data || []);
         if (cfg.dropShips) {
           filtered = filtered.filter(function (it) { return (it.kind || "") !== "ship"; });
         }
@@ -1459,6 +1471,12 @@ var FitGauges = (function () {
             lab.className = "sug-label";
             lab.textContent = it.label;
             text.appendChild(lab);
+          }
+          if (it.figs && it.figs.length) {
+            var figs = document.createElement("span");
+            figs.className = "sug-facts sug-figs";
+            chargeFigs(figs, it.figs);
+            text.appendChild(figs);
           }
           var why = markReason(li, it);
           if (why) text.appendChild(why);
@@ -1917,13 +1935,42 @@ var FitGauges = (function () {
       if (chip.nextSibling) parent.insertBefore(drawer, chip.nextSibling);
       else parent.appendChild(drawer);
     }
-    fetch("/fittings/picker.json?family=charge&weapon=" + encodeURIComponent(weapon) + "&q=", {
-      headers: { "Accept": "application/json" }
+    chargeStats(weapon).then(function (rows) {
+      fillChargeDrawer(drawer, weapon, rows);
+    }, function () { fillChargeDrawer(drawer, weapon, null); });
+  }
+  // chargeStats asks the server what each charge the weapon takes
+  // does in this fit (POST /fittings/charge-stats/): the rows of the
+  // charge drawer and the ammunition search, each with its figures
+  // (DPS of every module of the type, reach, tracking or explosion
+  // radius). One request per weapon and fit state: typing in the
+  // search filters the answer here.
+  var chargeStatsKey = "";
+  var chargeStatsRows = null;
+  function chargeStats(weapon) {
+    var body = JSON.stringify(simPayload(state.items));
+    var key = weapon + "|" + body;
+    if (chargeStatsRows && chargeStatsKey === key) return chargeStatsRows;
+    chargeStatsKey = key;
+    chargeStatsRows = fetch("/fittings/charge-stats/?weapon=" + encodeURIComponent(weapon), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: body
     }).then(function (resp) {
       return resp.ok ? resp.json() : null;
     }).then(function (rows) {
-      fillChargeDrawer(drawer, weapon, rows);
-    }).catch(function () { fillChargeDrawer(drawer, weapon, null); });
+      if (!rows) throw new Error("charge stats");
+      return rows.map(function (r) { r.kind = "charge"; return r; });
+    });
+    var mine = chargeStatsRows;
+    mine.catch(function () { if (chargeStatsRows === mine) chargeStatsRows = null; });
+    return mine;
+  }
+  function chargeStatsMatching(weapon, q) {
+    var needle = String(q || "").toLowerCase();
+    return chargeStats(weapon).then(function (rows) {
+      return rows.filter(function (r) { return !needle || r.name.toLowerCase().indexOf(needle) >= 0; });
+    });
   }
   function fillChargeDrawer(drawer, weapon, rows) {
     var list = drawer.querySelector(".fit-charge-list");
@@ -1945,8 +1992,15 @@ var FitGauges = (function () {
       img.setAttribute("draggable", "false");
       b.appendChild(img);
       var nm = document.createElement("span");
+      nm.className = "fit-charge-name";
       nm.textContent = row.name;
       b.appendChild(nm);
+      if (row.figs && row.figs.length) {
+        var figs = document.createElement("span");
+        figs.className = "sug-facts fit-charge-figs";
+        chargeFigs(figs, row.figs);
+        b.appendChild(figs);
+      }
       list.appendChild(b);
     });
     if (loaded) {
@@ -2064,10 +2118,7 @@ var FitGauges = (function () {
     if (one) {
       var oneIndex = parseInt(input.getAttribute("data-fit-ammo-index"), 10);
       return {
-        url: function (q) {
-          return "/fittings/picker.json?family=charge&weapon=" + encodeURIComponent(one) +
-            "&q=" + encodeURIComponent(q);
-        },
+        load: function (q) { return chargeStatsMatching(one, q); },
         kinds: ["charge"],
         labels: { charge: (input.getAttribute("data-fit-ammo-weapon") || "Module") + " charges" },
         pick: function (it) { setChargeAt(one, oneIndex, it.id); }
@@ -2076,10 +2127,7 @@ var FitGauges = (function () {
     var weapon = input.getAttribute("data-fit-ammo-for");
     if (weapon) {
       return {
-        url: function (q) {
-          return "/fittings/picker.json?family=charge&weapon=" + encodeURIComponent(weapon) +
-            "&q=" + encodeURIComponent(q);
-        },
+        load: function (q) { return chargeStatsMatching(weapon, q); },
         kinds: ["charge"],
         labels: { charge: (input.getAttribute("data-fit-ammo-weapon") || "Module") + " charges" },
         pick: function (it) { setCharge(weapon, it.id); }
@@ -3018,7 +3066,7 @@ var FitGauges = (function () {
     ev.preventDefault();
     if (ev.target.closest("input, select, textarea")) return;
     var mod = t.closest(".fit-vslot.filled, .fit-chip[data-tip-name]");
-    if (mod && !phoneOn()) { cancelStateClick(); showTip(mod); }
+    if (mod && !phoneOn()) { cancelStateClick(); showTip(mod, { x: ev.clientX, y: ev.clientY }); }
   });
   // A double-click on a fitted module opens its details, like Show
   // Info in game; the single click it starts with is held back
@@ -3123,7 +3171,9 @@ var FitGauges = (function () {
     tipEl = null;
     tipAnchor = null;
   }
-  function showTip(slot) {
+  // at is the pointer that opened it: a list chip's tooltip opens
+  // there, a ring slot's beside the slot (FitTipUI.place).
+  function showTip(slot, at) {
     closeTip();
     var wb = workbench();
     if (!wb) return;
@@ -3132,7 +3182,7 @@ var FitGauges = (function () {
     tipAnchor = slot;
     tipEl.style.visibility = "hidden";
     wb.appendChild(tipEl);
-    FitTipUI.place(tipEl, slot, wb);
+    FitTipUI.place(tipEl, slot, wb, at);
     tipEl.style.visibility = "";
   }
   function reanchorTip() {
@@ -3189,7 +3239,7 @@ var FitGauges = (function () {
     if (slot === tipHoverSlot) { cancelTipClose(); return; }
     tipHoverSlot = slot;
     if (tipEl && tipAnchor === slot) { cancelTipClose(); return; }
-    showTip(slot);
+    showTip(slot, { x: ev.clientX, y: ev.clientY });
   });
   // The close timer belongs to the tooltip it was armed for:
   // showTip cancels it, and it never closes a later tooltip
@@ -3250,13 +3300,13 @@ var FitGauges = (function () {
   }
   // toggleTip is a click on a module: it pins the tooltip (the
   // hover one stays where it is), or closes a pinned one.
-  function toggleTip(slot) {
+  function toggleTip(slot, at) {
     var key = tipKeyFor(slot);
     if (tipEl && tipEl.getAttribute("data-for") === key) {
       closeTip();
       return;
     }
-    if (!tipEl || tipAnchor !== slot) showTip(slot);
+    if (!tipEl || tipAnchor !== slot) showTip(slot, at);
     if (tipEl) {
       cancelTipClose();
       tipEl.setAttribute("data-for", key);
@@ -4137,7 +4187,9 @@ var FitGauges = (function () {
     hoverEl = null;
     pinned = false;
   }
-  function showTip(el) {
+  // at is the pointer that opened it (a list chip's tooltip opens
+  // there, FitTipUI.place).
+  function showTip(el, at) {
     closeTip();
     var wb = el.closest ? el.closest(".fit-wb") : null;
     if (!wb) return;
@@ -4146,7 +4198,7 @@ var FitGauges = (function () {
     hoverEl = el;
     tipEl.style.visibility = "hidden";
     wb.appendChild(tipEl);
-    FitTipUI.place(tipEl, el, wb);
+    FitTipUI.place(tipEl, el, wb, at);
     tipEl.style.visibility = "";
   }
   // The editor's rules: hover shows, leaving closes after a short
@@ -4171,7 +4223,7 @@ var FitGauges = (function () {
     var el = roTarget(ev);
     if (el) {
       if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
-      if (el !== hoverEl) showTip(el);
+      if (el !== hoverEl) showTip(el, { x: ev.clientX, y: ev.clientY });
       return;
     }
     if (tipEl && ev.target && ev.target.closest && ev.target.closest(".fit-tip")) {
@@ -4210,7 +4262,7 @@ var FitGauges = (function () {
     if (el && ev.target.closest("[data-fit-info]")) { closeTip(); return; } // the details drawer opens instead
     if (el) {
       if (hoverEl === el && tipEl && pinned) { closeTip(); return; }
-      if (hoverEl !== el || !tipEl) showTip(el);
+      if (hoverEl !== el || !tipEl) showTip(el, ev.detail ? { x: ev.clientX, y: ev.clientY } : null);
       if (tipEl) pinned = true;
       return;
     }

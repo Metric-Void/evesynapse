@@ -576,18 +576,29 @@ body:has(main .suggest:not([hidden])) main {
 .fit-charge-drawer {
   flex: 1 1 100%; border: 1px solid rgba(255, 110, 0, 0.25); border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.3); padding: 0.5rem 0.6rem;
+  container: charge-drawer / inline-size;
 }
 .fit-charge-drawer-head { font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.4rem; }
-.fit-charge-list { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+/* One row per charge: icon, name, then its figures in the fit, the
+   figures lined up across rows; a narrow drawer puts them under the
+   name. */
+.fit-charge-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.3rem; }
 .fit-charge-opt {
-  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.55rem;
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
+  gap: 0.2rem 0.5rem; padding: 0.25rem 0.55rem; text-align: left;
   border: 1px solid #333; border-radius: var(--r-sm); background: transparent;
   color: inherit; font-size: var(--fs-xs); cursor: pointer;
+}
+.fit-charge-name { min-width: 0; overflow-wrap: anywhere; }
+.fit-charge-opt > .fit-charge-figs { flex-wrap: nowrap; }
+@container charge-drawer (width < 28rem) {
+  .fit-charge-opt { grid-template-columns: auto minmax(0, 1fr); }
+  .fit-charge-opt > .fit-charge-figs { grid-column: 2; justify-content: flex-start; margin-left: 0; flex-wrap: wrap; }
 }
 .fit-charge-opt img { width: 20px; height: 20px; display: block; }
 .fit-charge-opt:hover { border-color: rgba(255, 130, 20, 0.5); }
 .fit-charge-opt.on { border-color: var(--accent); background: rgba(255, 110, 0, 0.14); }
-.fit-charge-unload { color: var(--muted); }
+.fit-charge-unload { color: var(--muted); display: block; justify-self: start; }
 
 /* --- The first-run notification prompt --------------------------------
    A small card that drops down from the bell (base.html renders it

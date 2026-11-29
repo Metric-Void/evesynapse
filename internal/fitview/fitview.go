@@ -1840,72 +1840,26 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 		return view
 	}
 
-	// Implants resolve before the snapshot load so their SDE
-	// types join the bounded type list.
-	implantIDs, effectiveClone, clones, implantNote := app.FitPilotImplants(ctx, pilotID, cloneID)
-	view.CloneID = effectiveClone
-	view.Clones = clones
-	view.ImplantNote = implantNote
-	typeIDs := FitDocTypeIDs(doc)
-	typeIDs = append(typeIDs, implantIDs...)
-	for _, id := range doc.Implants {
-		if id > 0 {
-			typeIDs = append(typeIDs, id)
-		}
-	}
-	bursts, err := fit.Bursts(ctx, app.queries)
-	if err != nil {
-		logging.Errorf("fittings sim: load burst data: %v", err)
-	}
-	typeIDs = append(typeIDs, FitBoostTypeIDs(doc, bursts)...)
-	snap, err := fit.LoadSnapshot(ctx, app.queries, typeIDs)
-	if err != nil {
-		logging.Errorf("fittings sim: load snapshot for ship %d: %v", doc.ShipTypeID, err)
-		view.DataNote = "Something went wrong reading the ship data. Check the server log."
-		return view
-	}
-	if len(snap.Attrs[doc.ShipTypeID]) == 0 {
-		view.DataNote = "The ship and module data is still downloading. Give it a little while and try again."
+	// The engine's inputs: the pilot's clone and skills, the boosts
+	// and the fitted lines (LoadFitRun, shared with the charge
+	// drawer's figures).
+	run, dataNote := app.LoadFitRun(ctx, doc, pilotID, cloneID)
+	view.CloneID = run.Clone
+	view.Clones = run.Clones
+	view.ImplantNote = run.ImplantNote
+	if run.Snap == nil {
+		view.DataNote = dataNote
 		return view
 	}
 	view.HasShip = true
-	// Bound the document's fitted quantities now that the
-	// snapshot can classify its lines: every consumer below
-	// (engine inputs, slot groups, the visual) trusts the
-	// counts it is handed.
-	SanitizeFitDoc(doc, snap)
+	snap, slots, levels, familyOf, engineItems := run.Snap, run.Slots, run.Levels, run.FamilyOf, run.Items
+	implantIDs, typeIDs, bursts, fleet := run.Implants, run.TypeIDs, run.Bursts, run.Fleet
 	view.SupportsSubsystems = app.ShipSupportsSubsystems(ctx, snap, doc.ShipTypeID)
-
-	slots := FitResolveImplantSlots(snap, implantIDs, doc.Implants)
-	implantIDs = implantIDs[:0:0]
-	for _, s := range slots {
-		if s.TypeID > 0 {
-			implantIDs = append(implantIDs, s.TypeID)
-		}
-	}
-
-	levels, note := app.FitPilotLevels(ctx, pilotID, snap, doc)
 	view.PilotLabel = pilotLabel
-	if note != "" {
-		view.DataNote = note
+	if run.LevelNote != "" {
+		view.DataNote = run.LevelNote
 	}
-
-	// Classify the fit's lines; only fitted families reach the
-	// engine (cargo is display-only). Modules expand per state:
-	// identical modules in different states simulate as separate
-	// engine inputs so each binds only its state's categories.
-	familyOf := make(map[int64]string, len(doc.Items))
-	engineItems := make([]fit.ItemInput, 0, len(doc.Items))
-	for _, it := range doc.Items {
-		familyOf[it.TypeID] = FitSlotFamilyOf(snap, it.TypeID)
-		if !FitFamilyFitted(it.FamilyIn(familyOf)) {
-			continue
-		}
-		engineItems = append(engineItems, FitLineEngineItems(snap, it)...)
-	}
-	snap.Bursts = bursts
-	fleet, boostRows := FitFleetBoosts(snap, doc, app.fitAllSkillIDs(ctx, snap))
-	view.Boosts = boostRows
+	view.Boosts = run.BoostRows
 	if bursts != nil && len(bursts.Charges) > 0 {
 		view.BoostDefault = bursts.Charges[0].TypeID
 	}
@@ -1913,7 +1867,7 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 		state, _ := json.Marshal(doc) // checked boosts
 		view.StateJSON = string(state)
 	}
-	res := fit.ComputeEnv(snap, doc.ShipTypeID, engineItems, levels, doc.Charges, implantIDs, fleet, doc.Env)
+	res := run.Compute(doc, doc.Charges)
 	for _, b := range res.Buffs {
 		w := FitBuffWord(bursts, b.ID, b.Value)
 		switch {
@@ -1996,6 +1950,105 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 		}
 	}
 	return view
+}
+
+// FitRun is one fit document made ready for the engine for a pilot
+// and clone: the snapshot, the pilot's skill levels, the effective
+// implants, the boosts acting on it and the fitted lines as engine
+// inputs (cargo never reaches the engine). The workbench
+// (BuildFitSimView) and the charge drawer (FitChargeStats) both run
+// the engine from one, so their figures cannot drift apart.
+type FitRun struct {
+	Snap        *fit.Snapshot // nil when the ship data could not be read
+	TypeIDs     []int64       // the types the snapshot was loaded for
+	Items       []fit.ItemInput
+	FamilyOf    map[int64]string
+	Levels      map[int64]int
+	LevelNote   string
+	Slots       []FitImplantSlot // the clone's slots after the document's overrides
+	Implants    []int64          // what those slots hold
+	Clone       int64            // the clone the implants come from
+	Clones      []FitCloneOption
+	ImplantNote string
+	Bursts      *fit.BurstData
+	Fleet       []fit.BuffValue
+	BoostRows   []FitBoostRow
+}
+
+// Compute runs the engine over the prepared fit with charges loaded
+// (weapon type -> charge type).
+func (r *FitRun) Compute(doc *FitDoc, charges map[int64]int64) *fit.Result {
+	return fit.ComputeEnv(r.Snap, doc.ShipTypeID, r.Items, r.Levels, charges, r.Implants, r.Fleet, doc.Env)
+}
+
+// LoadFitRun prepares doc for the engine, loading extra types into
+// the snapshot alongside the document's own. On the way it bounds
+// the document's fitted quantities (SanitizeFitDoc) and checks its
+// boosts. When the ship data cannot be read the run has no snapshot
+// and the note says why.
+func (app *Builder) LoadFitRun(ctx context.Context, doc *FitDoc, pilotID, cloneID int64, extra ...int64) (*FitRun, string) {
+	run := &FitRun{}
+	if doc.ShipTypeID <= 0 {
+		return run, ""
+	}
+	// Implants resolve before the snapshot load so their SDE
+	// types join the bounded type list.
+	implantIDs, clone, clones, implantNote := app.FitPilotImplants(ctx, pilotID, cloneID)
+	run.Clone, run.Clones, run.ImplantNote = clone, clones, implantNote
+	typeIDs := FitDocTypeIDs(doc)
+	typeIDs = append(typeIDs, implantIDs...)
+	for _, id := range doc.Implants {
+		if id > 0 {
+			typeIDs = append(typeIDs, id)
+		}
+	}
+	bursts, err := fit.Bursts(ctx, app.queries)
+	if err != nil {
+		logging.Errorf("fittings sim: load burst data: %v", err)
+	}
+	typeIDs = append(typeIDs, FitBoostTypeIDs(doc, bursts)...)
+	typeIDs = append(typeIDs, extra...)
+	run.TypeIDs = typeIDs
+	snap, err := fit.LoadSnapshot(ctx, app.queries, typeIDs)
+	if err != nil {
+		logging.Errorf("fittings sim: load snapshot for ship %d: %v", doc.ShipTypeID, err)
+		return run, "Something went wrong reading the ship data. Check the server log."
+	}
+	if len(snap.Attrs[doc.ShipTypeID]) == 0 {
+		return run, "The ship and module data is still downloading. Give it a little while and try again."
+	}
+	// Bound the document's fitted quantities now that the
+	// snapshot can classify its lines: every consumer (engine
+	// inputs, slot groups, the visual) trusts the counts it is
+	// handed.
+	SanitizeFitDoc(doc, snap)
+
+	run.Slots = FitResolveImplantSlots(snap, implantIDs, doc.Implants)
+	for _, s := range run.Slots {
+		if s.TypeID > 0 {
+			run.Implants = append(run.Implants, s.TypeID)
+		}
+	}
+	run.Levels, run.LevelNote = app.FitPilotLevels(ctx, pilotID, snap, doc)
+
+	// Classify the fit's lines; only fitted families reach the
+	// engine (cargo is display-only). Modules expand per state:
+	// identical modules in different states simulate as separate
+	// engine inputs so each binds only its state's categories.
+	run.FamilyOf = make(map[int64]string, len(doc.Items))
+	run.Items = make([]fit.ItemInput, 0, len(doc.Items))
+	for _, it := range doc.Items {
+		run.FamilyOf[it.TypeID] = FitSlotFamilyOf(snap, it.TypeID)
+		if !FitFamilyFitted(it.FamilyIn(run.FamilyOf)) {
+			continue
+		}
+		run.Items = append(run.Items, FitLineEngineItems(snap, it)...)
+	}
+	snap.Bursts = bursts
+	run.Bursts = bursts
+	run.Fleet, run.BoostRows = FitFleetBoosts(snap, doc, app.fitAllSkillIDs(ctx, snap))
+	run.Snap = snap
+	return run, ""
 }
 
 // FitRestrictionLabel renders a fit.Restriction's requirement in
