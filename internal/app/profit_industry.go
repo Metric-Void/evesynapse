@@ -397,22 +397,26 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 			adjusted[r.TypeID] = r.AdjustedPrice
 		}
 	}
-	v.Priced = true
+	v.Priced, v.PricedBuy = true, true
+	// Each side prices on its own: an item with no buy orders leaves
+	// the buy figures unpriced and the sell figures standing.
 	price := func(typeID int64, mode string) float64 {
-		pk := packs[typeID]
-		if pk == nil {
-			v.Priced, v.MissingTypeID = false, typeID
-			return 0
+		priced, missing, fallback := &v.Priced, &v.MissingTypeID, &v.FallbackUsed
+		if mode == module.AppraisalModeBuy {
+			priced, missing, fallback = &v.PricedBuy, &v.MissingBuyTypeID, &v.FallbackBuy
 		}
-		p := resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, mode)
+		var p appraisalPrice
+		if pk := packs[typeID]; pk != nil {
+			p = resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, mode)
+		}
 		if !p.ok {
-			if v.Priced {
-				v.Priced, v.MissingTypeID = false, typeID
+			if *priced {
+				*priced, *missing = false, typeID
 			}
 			return 0
 		}
 		if p.tier == module.AppraisalTierFallback {
-			v.FallbackUsed = true
+			*fallback = true
 		}
 		return p.unit
 	}

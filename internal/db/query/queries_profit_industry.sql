@@ -159,13 +159,15 @@ WHERE s.pool_kind = $1 AND s.pool_id = $2
 
 -- name: UpsertIndustryRecipeValue :exec
 INSERT INTO industry_recipe_values (region_id, blueprint_type_id, me, bonus_bp, product_type_id, units_per_run, inputs_sell,
-    inputs_buy, output_sell, output_buy, eiv, priced, missing_type_id, fallback_used, computed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    inputs_buy, output_sell, output_buy, eiv, priced, missing_type_id, fallback_used, computed_at,
+    priced_buy, missing_buy_type_id, fallback_buy)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 ON CONFLICT (region_id, blueprint_type_id, me, bonus_bp) DO UPDATE SET
     product_type_id = excluded.product_type_id, units_per_run = excluded.units_per_run,
     inputs_sell = excluded.inputs_sell, inputs_buy = excluded.inputs_buy, output_sell = excluded.output_sell,
     output_buy = excluded.output_buy, eiv = excluded.eiv, priced = excluded.priced,
-    missing_type_id = excluded.missing_type_id, fallback_used = excluded.fallback_used, computed_at = excluded.computed_at;
+    missing_type_id = excluded.missing_type_id, fallback_used = excluded.fallback_used, computed_at = excluded.computed_at,
+    priced_buy = excluded.priced_buy, missing_buy_type_id = excluded.missing_buy_type_id, fallback_buy = excluded.fallback_buy;
 
 -- name: ApplyIndustryRecipeValues :exec
 -- Today's figure for the summaries a region's recipes serve (or one
@@ -179,7 +181,10 @@ UPDATE industry_bp_summary s SET
              ELSE r.output_sell * (1 - s.tax_rate - s.broker_rate) - r.inputs_sell END
         - CASE WHEN s.eiv_per_run > 0 THEN s.job_cost_per_run * r.eiv / s.eiv_per_run ELSE s.job_cost_per_run END
         - s.invention_per_run),
-    c_priced = r.priced, c_missing_type_id = r.missing_type_id, c_fallback = r.fallback_used, c_as_of = r.computed_at
+    c_priced = CASE WHEN s.side = 'buy' THEN r.priced_buy ELSE r.priced END,
+    c_missing_type_id = CASE WHEN s.side = 'buy' THEN r.missing_buy_type_id ELSE r.missing_type_id END,
+    c_fallback = CASE WHEN s.side = 'buy' THEN r.fallback_buy ELSE r.fallback_used END,
+    c_as_of = r.computed_at
 FROM industry_recipe_values r
 WHERE r.region_id = s.region_id AND r.blueprint_type_id = s.blueprint_type_id AND r.me = s.me AND r.bonus_bp = s.bonus_bp
   AND (sqlc.arg(region_id)::bigint = 0 OR s.region_id = sqlc.arg(region_id)::bigint)

@@ -199,20 +199,26 @@ func resolveAppraisalBuy(own *db.MarketRegionStat, fb *db.MarketStatsFallback, n
 }
 
 // splitAppraisalPrice averages the sell and buy results when both
-// price, under the less trusted tier and the older as-of; otherwise
-// the side that priced speaks alone.
+// price, with the older as-of: two typicals stay the typical split,
+// any other pair is our own price, named with Fuzzwork when it is one
+// half. Otherwise the side that priced speaks alone.
 func splitAppraisalPrice(sell, buy appraisalPrice) appraisalPrice {
 	switch {
 	case sell.ok && buy.ok:
-		p := appraisalPrice{unit: (sell.unit + buy.unit) / 2, tier: sell.tier, asOf: sell.asOf, ok: true}
-		if appraisalTierTrust(buy.tier) > appraisalTierTrust(sell.tier) {
-			p.tier = buy.tier
-		}
-		if module.IsTypicalTier(p.tier) {
-			p.tier = module.AppraisalTierTypicalSplit
-		}
+		p := appraisalPrice{unit: (sell.unit + buy.unit) / 2, asOf: sell.asOf, ok: true}
 		if buy.asOf.Before(p.asOf) {
 			p.asOf = buy.asOf
+		}
+		switch {
+		case module.IsTypicalTier(sell.tier) && module.IsTypicalTier(buy.tier):
+			p.tier = module.AppraisalTierTypicalSplit
+		case sell.tier == module.AppraisalTierBuildCost:
+			// Keeps the build cost's asterisk wherever it is shown.
+			p.tier = module.AppraisalTierBuildCost
+		case sell.tier == module.AppraisalTierFallback || buy.tier == module.AppraisalTierFallback:
+			p.tier = module.AppraisalTierOwnFallbackSplit
+		default:
+			p.tier = module.AppraisalTierOwnSplit
 		}
 		return p
 	case sell.ok:
@@ -227,20 +233,6 @@ func splitAppraisalPrice(sell, buy appraisalPrice) appraisalPrice {
 		return buy
 	}
 	return appraisalPrice{tier: module.AppraisalTierUnpriced}
-}
-
-// appraisalTierTrust orders the resolver's tiers, most trusted first:
-// our own typical, the stored estimate, the fallback, build cost.
-func appraisalTierTrust(tier string) int {
-	switch {
-	case module.IsTypicalTier(tier):
-		return 0
-	case tier == module.AppraisalTierEstimate:
-		return 1
-	case tier == module.AppraisalTierFallback:
-		return 2
-	}
-	return 3
 }
 
 // AppraiseLines prices a line list from stored data only: the
@@ -614,7 +606,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierFallback} {
+	for _, tier := range []string{module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}

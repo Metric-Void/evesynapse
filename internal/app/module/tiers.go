@@ -42,6 +42,10 @@ func TierLabel(tier, hub string) string {
 		return "Our research median"
 	case AppraisalTierFallback:
 		return "Fuzzwork aggregate"
+	case AppraisalTierOwnSplit:
+		return "Our own price"
+	case AppraisalTierOwnFallbackSplit:
+		return "Our own price with Fuzzwork"
 	case AppraisalTierBuildCost:
 		return "Build cost"
 	}
