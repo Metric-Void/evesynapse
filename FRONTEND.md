@@ -364,8 +364,10 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   and a price: `POST /fittings/charge-stats/?weapon=` with the
   editor's fit (`fitview.FitChargeStats`, the engine run once per
   charge through `LoadFitRun`, the workbench's own setup) gives the
-  DPS of every module of the type, the reach (optimal plus falloff,
-  or flight range) and tracking or explosion radius. fit.js asks once
+  DPS of every fitted weapon that takes the charge (a pick loads it
+  into all of them, `setCharge`), and the picked weapon's reach
+  (optimal plus falloff, or flight range) and tracking or explosion
+  radius. fit.js asks once
   per weapon and fit state (`chargeStats`) and filters as you type.
 
 ### Copy buttons

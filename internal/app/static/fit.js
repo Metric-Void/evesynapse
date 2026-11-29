@@ -1552,18 +1552,9 @@ var FitGauges = (function () {
   // A charge loads into every fitted weapon that takes it; with no
   // such weapon it goes in the cargo hold.
   function pickCharge(it) {
-    var rows = editor.querySelectorAll("[data-fit-ammo-for]");
-    var weapons = [];
-    for (var i = 0; i < rows.length; i++) {
-      var ids = (rows[i].getAttribute("data-fit-ammo-ids") || "").split(",");
-      if (ids.indexOf(String(it.id)) >= 0) weapons.push(rows[i].getAttribute("data-fit-ammo-for"));
-    }
+    var weapons = weaponsTaking(it.id);
     if (!weapons.length) { addItem(it.id, 1, "cargo", true); return; }
-    pushHistory();
-    for (var w = 0; w < weapons.length; w++) state.charges[weapons[w]] = it.id;
-    markDirty();
-    pendingFlash = { type: "charge", id: weapons[0] };
-    simulate();
+    setCharge(weapons[0], it.id);
   }
 
   var shipSearch = makeSuggester(shipInput, shipList, {
@@ -1804,16 +1795,35 @@ var FitGauges = (function () {
     markDirty();
     simulate();
   }
-  // Weapon ammunition for every module of the type: id 0 unloads.
-  // It replaces the charges single modules loaded of their own.
+  // Weapon ammunition for every module of the type, and of every
+  // other fitted weapon that takes the charge (the charge rows' DPS
+  // counts them all, chargeStats); id 0 unloads this type only. It
+  // replaces the charges single modules loaded of their own.
   function setCharge(weapon, id) {
     pushHistory();
-    if (id > 0) state.charges[weapon] = id;
-    else delete state.charges[weapon];
-    weaponLines(weapon).forEach(function (it) { delete it.charges; });
+    var weapons = [String(weapon)];
+    if (id > 0) {
+      weaponsTaking(id).forEach(function (w) { if (weapons.indexOf(w) < 0) weapons.push(w); });
+    }
+    weapons.forEach(function (w) {
+      if (id > 0) state.charges[w] = id;
+      else delete state.charges[w];
+      weaponLines(w).forEach(function (it) { delete it.charges; });
+    });
     pendingFlash = { type: "charge", id: weapon };
     markDirty();
     simulate();
+  }
+  // weaponsTaking lists the fitted weapon types that take a charge
+  // (each one's Charges row lists the charges it takes).
+  function weaponsTaking(id) {
+    var rows = editor.querySelectorAll("[data-fit-ammo-for]");
+    var weapons = [];
+    for (var i = 0; i < rows.length; i++) {
+      var ids = (rows[i].getAttribute("data-fit-ammo-ids") || "").split(",");
+      if (ids.indexOf(String(id)) >= 0) weapons.push(rows[i].getAttribute("data-fit-ammo-for"));
+    }
+    return weapons;
   }
   // weaponLines are the fitted document lines of a weapon type.
   function weaponLines(weapon) {

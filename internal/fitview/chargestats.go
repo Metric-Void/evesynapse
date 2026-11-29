@@ -24,10 +24,11 @@ type FitChargeFig struct {
 }
 
 // FitChargeStats answers what each charge the weapon type takes does
-// in the fit. The engine runs once per charge, with the charge in
-// every module of the type the way the drawer's pick loads it, and
-// the weapon's groups give the figures (FitChargeFigs). A weapon the
-// fit does not hold lists its charges without figures.
+// in the fit. A pick loads the charge into every fitted weapon that
+// takes it, each module of them, so the engine runs once per charge
+// with it loaded so, and the figures (FitChargeFigs) count all those
+// weapons' damage. A weapon the fit does not hold lists its charges
+// without figures.
 func (app *Builder) FitChargeStats(ctx context.Context, doc *FitDoc, pilotID, cloneID, weaponID int64) []FitChargeStat {
 	cands := app.FitChargeCandidates(ctx, weaponID)
 	out := make([]FitChargeStat, 0, len(cands))
@@ -39,38 +40,84 @@ func (app *Builder) FitChargeStats(ctx context.Context, doc *FitDoc, pilotID, cl
 		ids = append(ids, c.TypeID)
 		out = append(out, FitChargeStat{ID: c.TypeID, Name: c.Name})
 	}
-	for i := range doc.Items {
-		if doc.Items[i].TypeID == weaponID {
-			doc.Items[i].Charges = nil // one charge for every module
-		}
-	}
 	run, _ := app.LoadFitRun(ctx, doc, pilotID, cloneID, ids...)
 	if run.Snap == nil {
 		return out
 	}
-	charges := make(map[int64]int64, len(doc.Charges)+1)
-	maps.Copy(charges, doc.Charges)
+	// The fit's other weapon types and the charges each takes (one
+	// candidate read per type; a fit holds a few).
+	takes := map[int64]map[int64]bool{}
+	for _, it := range doc.Items {
+		if it.Cargo || it.TypeID == weaponID || takes[it.TypeID] != nil || !FitTakesCharges(run.Snap, it.TypeID) {
+			continue
+		}
+		set := map[int64]bool{}
+		for _, row := range app.FitChargeCandidates(ctx, it.TypeID) {
+			set[row.TypeID] = true
+		}
+		takes[it.TypeID] = set
+	}
 	for i := range out {
-		charges[weaponID] = out[i].ID
-		out[i].Figs = FitChargeFigs(run.Compute(doc, charges), weaponID)
+		c := out[i].ID
+		weapons := map[int64]bool{weaponID: true}
+		for w, set := range takes {
+			if set[c] {
+				weapons[w] = true
+			}
+		}
+		charges := make(map[int64]int64, len(doc.Charges)+len(weapons))
+		maps.Copy(charges, doc.Charges)
+		for w := range weapons {
+			charges[w] = c
+		}
+		res := run.ComputeItems(doc, oneCharge(run.Items, weapons), charges)
+		out[i].Figs = FitChargeFigs(res, weaponID, weapons)
 	}
 	return out
 }
 
-// FitChargeFigs reads a weapon type's figures off a result: the DPS
-// of every module of the type (all that load the charge), its reach (a turret's optimal plus falloff, a
-// missile's flight range) and what its hits depend on (a turret's
-// tracking, a missile's explosion radius). Nil when the type deals
-// no damage in the fit (offline, or no charge loaded).
-func FitChargeFigs(res *fit.Result, weaponID int64) []FitChargeFig {
+// oneCharge folds the engine inputs of the given weapon types into one
+// per state with no charge of their own, so the type's charge loads
+// in every module, the way a pick clears each module's own.
+func oneCharge(items []fit.ItemInput, weapons map[int64]bool) []fit.ItemInput {
+	type key struct {
+		typeID int64
+		state  string
+	}
+	out := make([]fit.ItemInput, 0, len(items))
+	at := map[key]int{}
+	for _, in := range items {
+		if !weapons[in.TypeID] {
+			out = append(out, in)
+			continue
+		}
+		k := key{in.TypeID, in.State}
+		if i, ok := at[k]; ok {
+			out[i].Quantity += in.Quantity
+			continue
+		}
+		in.Charge = 0
+		at[k] = len(out)
+		out = append(out, in)
+	}
+	return out
+}
+
+// FitChargeFigs reads a charge's figures off a result: the DPS of
+// every module of the weapons loading it, then the reach (a turret's
+// optimal plus falloff, a missile's flight range) and what its hits
+// depend on (a turret's tracking, a missile's explosion radius) of
+// the weapon it was picked for. Nil when that weapon deals no damage
+// in the fit (offline, or no charge loaded).
+func FitChargeFigs(res *fit.Result, weaponID int64, weapons map[int64]bool) []FitChargeFig {
 	var dps float64
 	var w *fit.WeaponReach
 	for i := range res.Weapons {
-		if res.Weapons[i].TypeID != weaponID {
+		if !weapons[res.Weapons[i].TypeID] {
 			continue
 		}
 		dps += res.Weapons[i].DPS
-		if w == nil {
+		if w == nil && res.Weapons[i].TypeID == weaponID {
 			w = &res.Weapons[i]
 		}
 	}

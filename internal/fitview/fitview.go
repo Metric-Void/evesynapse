@@ -1978,7 +1978,13 @@ type FitRun struct {
 // Compute runs the engine over the prepared fit with charges loaded
 // (weapon type -> charge type).
 func (r *FitRun) Compute(doc *FitDoc, charges map[int64]int64) *fit.Result {
-	return fit.ComputeEnv(r.Snap, doc.ShipTypeID, r.Items, r.Levels, charges, r.Implants, r.Fleet, doc.Env)
+	return r.ComputeItems(doc, r.Items, charges)
+}
+
+// ComputeItems is Compute over other engine inputs for the same fit
+// (the run's own, changed).
+func (r *FitRun) ComputeItems(doc *FitDoc, items []fit.ItemInput, charges map[int64]int64) *fit.Result {
+	return fit.ComputeEnv(r.Snap, doc.ShipTypeID, items, r.Levels, charges, r.Implants, r.Fleet, doc.Env)
 }
 
 // LoadFitRun prepares doc for the engine, loading extra types into
