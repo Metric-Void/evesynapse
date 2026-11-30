@@ -2126,8 +2126,8 @@
       rows.push(["Low", dot.getAttribute("data-low") + " ISK"]);
       rows.push(["Volume", dot.getAttribute("data-vol")]);
       if (dot.getAttribute("data-orders")) rows.push(["Orders", dot.getAttribute("data-orders")]);
-      if (dot.getAttribute("data-ma7")) rows.push(["7-day average", dot.getAttribute("data-ma7") + " ISK"]);
-      if (dot.getAttribute("data-ma30")) rows.push(["30-day average", dot.getAttribute("data-ma30") + " ISK"]);
+      if (dot.getAttribute("data-ma7")) rows.push(["7-day moving average", dot.getAttribute("data-ma7") + " ISK"]);
+      if (dot.getAttribute("data-ma30")) rows.push(["30-day moving average", dot.getAttribute("data-ma30") + " ISK"]);
     }
     for (var i = 0; i < rows.length; i++) {
       var line = document.createElement("div");

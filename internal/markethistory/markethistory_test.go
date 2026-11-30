@@ -244,7 +244,7 @@ func TestWindow(t *testing.T) {
 }
 
 func TestBuildTraderStats(t *testing.T) {
-	stats := BuildTraderStats(historyRows("2026-01-01", "2026-01-02"), 110, 100, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+	stats := BuildTraderStats(historyRows("2026-01-01", "2026-01-02"), PaidAverages{Avg7: 120, Avg30: 115}, ForgeRegionID, 110, 100, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
 	if stats.Avg7 == "" || stats.Avg30 == "" || stats.AvgVol7 == "" {
 		t.Fatalf("snapshot = %+v, want computed windows", stats)
 	}
@@ -254,7 +254,7 @@ func TestBuildTraderStats(t *testing.T) {
 		t.Fatalf("margin = %q, want 4.0%%", stats.MarginPct)
 	}
 	// No live book: the margin stays blank, never invented.
-	if stats := BuildTraderStats(historyRows("2026-01-01"), 0, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax()); stats.MarginPct != "" {
+	if stats := BuildTraderStats(historyRows("2026-01-01"), PaidAverages{}, ForgeRegionID, 0, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax()); stats.MarginPct != "" {
 		t.Fatalf("margin without a book = %q", stats.MarginPct)
 	}
 }

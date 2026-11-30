@@ -141,12 +141,12 @@
     {{end}}
     {{end}}
     <div class="kpi">
-      <span class="kpi-k">Traded average</span>
+      <span class="kpi-k">Average price paid</span>
       <span class="kpi-v">{{if and $item.Trader $item.Trader.Avg7}}{{$item.Trader.Avg7}} <small>ISK</small>{{else}}—{{end}}</span>
-      <span class="kpi-sub">Average price paid · last 7 recorded days{{if $item.Change7}} · 7d <b>{{$item.Change7}}</b>{{end}}{{if $item.Change30}} · 30d <b>{{$item.Change30}}</b>{{end}}</span>
+      <span class="kpi-sub">7 days, weighted by units traded{{if $item.Trader}}{{if $item.Trader.WeekChange}} · this week vs last week <b>{{$item.Trader.WeekChange}}</b>{{else if $item.Trader.WeekThin}} · too few trades for a weekly change{{end}}{{end}}</span>
       {{if $item.AvgSparkPoints}}
-      <svg class="kpi-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polygon class="kpi-spark-area" points="{{$item.AvgSparkArea}}"/><polyline class="kpi-spark-line" points="{{$item.AvgSparkPoints}}"/></svg>{{end}}
-      {{if and $item.Trader $item.Trader.Avg30}}<span class="kpi-sub mkt-kpi-meta">30-day average <b>{{$item.Trader.Avg30}}</b> ISK</span>{{end}}
+      <svg class="kpi-spark" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="Average price paid, 30 days" focusable="false"><title>Average price paid, 30 days</title><polygon class="kpi-spark-area" points="{{$item.AvgSparkArea}}"/><polyline class="kpi-spark-line" points="{{$item.AvgSparkPoints}}"/></svg>{{end}}
+      {{if and $item.Trader $item.Trader.Avg30}}<span class="kpi-sub mkt-kpi-meta">30 days <b>{{$item.Trader.Avg30}}</b> ISK</span>{{end}}
     </div>
     <div class="kpi">
       <span class="kpi-k">Estimated value</span>
@@ -316,7 +316,7 @@
         <p class="mt-regions-toggle"><small>{{if $item.AllRegions}}Cheapest typical sell first. <a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}">Hub regions only</a>{{else}}<a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}&amp;regions=all">Show every region</a>{{end}}</small></p>
         <div class="tw">
         <table>
-          <thead><tr><th>Region</th><th class="num">Typical sell</th><th class="num">Typical buy</th><th class="num" title="Last 7 days average typical sell vs prior 7 days">Sell, 7d</th><th>Updated</th></tr></thead>
+          <thead><tr><th>Region</th><th class="num">Typical sell</th><th class="num">Typical buy</th><th class="num" title="Typical sell now against our own daily close 7 days before">Typical ask, 7d</th><th>Updated</th></tr></thead>
           <tbody>
             {{range $item.RegionStats}}
             <tr{{if .Active}} data-mkt-region="{{.RegionID}}"{{end}}>
@@ -334,7 +334,7 @@
           </tbody>
         </table>
         </div>
-        <p class="prose">Typical prices are the median of open orders in each region (every order counts once). Sell, 7d compares the last 7 days' typical sell average against the prior 7 days, which can differ from the recorded-trade change in the trading snapshot.</p>
+        <p class="prose">Typical prices are the median of open orders in each region (every order counts once). Typical ask, 7d compares the typical sell now against our own daily close 7 days before.</p>
       </section>
       {{end}}
 
@@ -475,7 +475,7 @@
 {{if $wl.Rows}}
 <div class="tw">
 <table>
-  <thead><tr><th>Item</th><th>Region</th><th>Average</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
+  <thead><tr><th>Item</th><th>Region</th><th>Typical ask</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
   <tbody>
   {{range $wl.Rows}}
     <tr>
@@ -559,16 +559,15 @@
   <div class="tw">
   <table>
     <tbody>
-      <tr><th>7-day average</th><td>{{if .Trader.Avg7}}{{.Trader.Avg7}} ISK{{else}}—{{end}}</td></tr>
-      <tr><th>30-day average</th><td>{{if .Trader.Avg30}}{{.Trader.Avg30}} ISK{{else}}—{{end}}</td></tr>
-      <tr><th>7-day change</th><td>{{if .Change7}}{{.Change7}}{{else}}—{{end}}</td></tr>
-      <tr><th>30-day change</th><td>{{if .Change30}}{{.Change30}}{{else}}—{{end}}</td></tr>
+      <tr><th>Average price paid, 7 days</th><td>{{if .Trader.Avg7}}{{.Trader.Avg7}} ISK{{else}}—{{end}}</td></tr>
+      <tr><th>Average price paid, 30 days</th><td>{{if .Trader.Avg30}}{{.Trader.Avg30}} ISK{{else}}—{{end}}</td></tr>
+      <tr><th>This week vs last week</th><td>{{if .Trader.WeekChange}}{{.Trader.WeekChange}}{{else if .Trader.WeekThin}}Too few trades for a weekly change{{else}}—{{end}}</td></tr>
       <tr><th>Average daily volume (7 days)</th><td>{{if .Trader.AvgVol7}}{{.Trader.AvgVol7}}{{else}}—{{end}}</td></tr>
       <tr><th>Margin at best prices</th><td>{{if .Trader.MarginPct}}{{.Trader.MarginPct}} of the net sell price{{else}}—{{end}}</td></tr>
     </tbody>
   </table>
   </div>
-  <p class="prose">From recorded daily trades in {{.RegionName}} (changes compare the latest recorded day against 7 and 30 days earlier) plus the hub station's best orders. Margin is after broker fees and sales tax.</p>
+  <p class="prose">Averages weigh each day of ESI's trade history in {{.RegionName}} by units traded, up to the last day ESI has published. Margin uses the hub station's best orders, after broker fees and sales tax.</p>
   {{end}}
 </div>
 {{end}}

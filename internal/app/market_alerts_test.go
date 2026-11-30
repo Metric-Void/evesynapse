@@ -344,7 +344,9 @@ func TestOrderHealthWorkerAndPrune(t *testing.T) {
 }
 
 // seedMarketSignals plants one of everything the market consumers
-// read: an undercut verdict and a watched type up 8% in a week.
+// read: an undercut verdict and a watched type up 8% in a week, in
+// both its traded history and its typical ask (the stats row the
+// watchlist reads).
 func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders int) {
 	t.Helper()
 	ctx := context.Background()
@@ -374,6 +376,24 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 		}); err != nil {
 			t.Fatalf("seed history: %v", err)
 		}
+	}
+	// The typical ask: 10.00 at the close a week ago, 10.80 now.
+	if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
+		RegionID: 10000002, TypeID: 34, Day: now.AddDate(0, 0, -7).Format("2006-01-02"),
+		TypicalSell: 10, BestSell: 10, SellOrders: 1,
+	}); err != nil {
+		t.Fatalf("seed daily close: %v", err)
+	}
+	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
+		RegionID: 10000002, TypeID: 34, BestSell: 10.8, TypicalSell: 10.8, SellOrders: 1,
+		UpdatedAt: now, SweptAt: now,
+	}); err != nil {
+		t.Fatalf("seed stats row: %v", err)
+	}
+	if _, err := q.RefreshMarketStatPackTrends(ctx, db.RefreshMarketStatPackTrendsParams{
+		RegionID: 10000002, Today: now, TypeIds: []int64{34},
+	}); err != nil {
+		t.Fatalf("seed trends: %v", err)
 	}
 	if err := q.UpsertWatchlistEntry(ctx, db.UpsertWatchlistEntryParams{
 		UserID: userID, TypeID: 34, RegionID: 10000002,
@@ -464,7 +484,7 @@ func TestMarketItemPageChartAndWant(t *testing.T) {
 		t.Fatalf("item page: status %d", code)
 	}
 	mustContain(t, "/market/?type=34 (with history)", body,
-		"<svg", "<polyline", "Price history, The Forge", "&#43;8.0%",
+		"<svg", "<polyline", "Price history, The Forge",
 		`<div class="l-seg" role="tablist" aria-label="Security filter">`,
 		`role="tab" aria-selected="true" data-sec-filter="all"`,
 		`<aside class="l-pane l-pane--insp insp mkt-watch-insp" id="market-watchlist" aria-label="Watchlist">`,

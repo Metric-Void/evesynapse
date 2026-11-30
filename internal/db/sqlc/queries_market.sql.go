@@ -492,7 +492,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = $2
@@ -555,6 +556,8 @@ type GetMarketRegionStatRow struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionStatParams) (GetMarketRegionStatRow, error) {
@@ -612,6 +615,8 @@ func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionSt
 		&i.SpreadPct,
 		&i.SpreadWidened,
 		&i.ConfirmedHubs,
+		&i.TradedAvg30d,
+		&i.TradedAvgPrev7d,
 	)
 	return i, err
 }
@@ -636,8 +641,11 @@ func (q *Queries) GetMarketRegionStatsStamp(ctx context.Context, regionID int64)
 }
 
 const getMarketStatChange7 = `-- name: GetMarketStatChange7 :one
-SELECT mover_chg_7v30, sell_chg_7d, sell_chg_30d, typical_sell, updated_at FROM market_region_stats
-WHERE region_id = $1 AND type_id = $2
+SELECT s.sell_chg_7d, s.sell_chg_30d, s.typical_sell,
+       CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = $1 AND s.type_id = $2
 `
 
 type GetMarketStatChange7Params struct {
@@ -646,25 +654,23 @@ type GetMarketStatChange7Params struct {
 }
 
 type GetMarketStatChange7Row struct {
-	MoverChg7v30 sql.NullFloat64 `json:"mover_chg_7v30"`
-	SellChg7d    sql.NullFloat64 `json:"sell_chg_7d"`
-	SellChg30d   sql.NullFloat64 `json:"sell_chg_30d"`
-	TypicalSell  float64         `json:"typical_sell"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	SellChg7d   sql.NullFloat64 `json:"sell_chg_7d"`
+	SellChg30d  sql.NullFloat64 `json:"sell_chg_30d"`
+	TypicalSell float64         `json:"typical_sell"`
+	SweptAt     time.Time       `json:"swept_at"`
 }
 
-// A watched item's stored traded-median move (mover_chg_7v30) and
-// 7- and 30-day typical-sell changes from the stat pack, with when
-// the row was written.
+// A watched item's typical sell and its 7- and 30-day changes from
+// the stat pack, with when the row was last swept (the later of its
+// own stamp and its region's).
 func (q *Queries) GetMarketStatChange7(ctx context.Context, arg GetMarketStatChange7Params) (GetMarketStatChange7Row, error) {
 	row := q.db.QueryRow(ctx, getMarketStatChange7, arg.RegionID, arg.TypeID)
 	var i GetMarketStatChange7Row
 	err := row.Scan(
-		&i.MoverChg7v30,
 		&i.SellChg7d,
 		&i.SellChg30d,
 		&i.TypicalSell,
-		&i.UpdatedAt,
+		&i.SweptAt,
 	)
 	return i, err
 }
@@ -2315,6 +2321,47 @@ func (q *Queries) ListMarketHistoryPair(ctx context.Context, arg ListMarketHisto
 	return items, nil
 }
 
+const listMarketHistoryPairsWithoutStats = `-- name: ListMarketHistoryPairsWithoutStats :many
+SELECT h.region_id, h.type_id FROM market_history h
+WHERE (h.region_id < 11000000 OR h.region_id = 19000001)
+  AND h.date >= $1::text AND h.volume > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM market_region_stats s
+    WHERE s.region_id = h.region_id AND s.type_id = h.type_id
+  )
+GROUP BY h.region_id, h.type_id
+`
+
+type ListMarketHistoryPairsWithoutStatsRow struct {
+	RegionID int64 `json:"region_id"`
+	TypeID   int64 `json:"type_id"`
+}
+
+// Every (region, item) in a real region with a traded day on or after
+// since and no stats row: items with no open orders whose history is
+// still kept current. A full scan of market_history, so the history
+// lane runs it once per ESI publish day, and only when the history is
+// not held in memory.
+func (q *Queries) ListMarketHistoryPairsWithoutStats(ctx context.Context, since string) ([]ListMarketHistoryPairsWithoutStatsRow, error) {
+	rows, err := q.db.Query(ctx, listMarketHistoryPairsWithoutStats, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketHistoryPairsWithoutStatsRow
+	for rows.Next() {
+		var i ListMarketHistoryPairsWithoutStatsRow
+		if err := rows.Scan(&i.RegionID, &i.TypeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketHistoryRegionIDs = `-- name: ListMarketHistoryRegionIDs :many
 WITH RECURSIVE r AS (
     SELECT MIN(region_id) AS id FROM market_history
@@ -2492,7 +2539,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1
@@ -2551,6 +2599,8 @@ type ListMarketRegionStatsByRegionRow struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID int64) ([]ListMarketRegionStatsByRegionRow, error) {
@@ -2614,6 +2664,8 @@ func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID in
 			&i.SpreadPct,
 			&i.SpreadWidened,
 			&i.ConfirmedHubs,
+			&i.TradedAvg30d,
+			&i.TradedAvgPrev7d,
 		); err != nil {
 			return nil, err
 		}
@@ -2633,7 +2685,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.type_id = $1
@@ -2692,6 +2745,8 @@ type ListMarketRegionStatsByTypeRow struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64) ([]ListMarketRegionStatsByTypeRow, error) {
@@ -2755,6 +2810,8 @@ func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64)
 			&i.SpreadPct,
 			&i.SpreadWidened,
 			&i.ConfirmedHubs,
+			&i.TradedAvg30d,
+			&i.TradedAvgPrev7d,
 		); err != nil {
 			return nil, err
 		}
@@ -2894,7 +2951,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[])
@@ -2957,6 +3015,8 @@ type ListMarketRegionStatsForTypesRow struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMarketRegionStatsForTypesParams) ([]ListMarketRegionStatsForTypesRow, error) {
@@ -3020,6 +3080,8 @@ func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMar
 			&i.SpreadPct,
 			&i.SpreadWidened,
 			&i.ConfirmedHubs,
+			&i.TradedAvg30d,
+			&i.TradedAvgPrev7d,
 		); err != nil {
 			return nil, err
 		}
@@ -4213,7 +4275,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = ANY($1::bigint[])
@@ -4271,6 +4334,8 @@ type ListStatPackRegionStatsRow struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 // Swept region stats for the in-memory stat pack snapshot
@@ -4337,6 +4402,8 @@ func (q *Queries) ListStatPackRegionStats(ctx context.Context, dollar_1 []int64)
 			&i.SpreadPct,
 			&i.SpreadWidened,
 			&i.ConfirmedHubs,
+			&i.TradedAvg30d,
+			&i.TradedAvgPrev7d,
 		); err != nil {
 			return nil, err
 		}
@@ -4882,6 +4949,14 @@ agg AS (
                FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
            COALESCE(SUM(h.volume::double precision)
                FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
                FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
@@ -4924,6 +4999,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = agg.avg_orders_7d,
     avg_vol_7d           = agg.avg_vol_7d,
     avg_vol_30d          = agg.avg_vol_30d,
+    traded_avg_30d       = agg.traded_avg_30d,
+    traded_avg_prev7d    = agg.traded_avg_prev7d,
     mover_score          = CASE WHEN agg.sell_median_7d > 0 AND agg.sell_median_30d > 0
                                 THEN ABS((agg.sell_median_7d - agg.sell_median_30d) / agg.sell_median_30d * 100.0) * LN(1.0 + GREATEST(agg.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN agg.sell_median_7d > 0 AND agg.sell_median_30d > 0
@@ -4975,6 +5052,14 @@ agg AS (
                FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
            COALESCE(SUM(h.volume::double precision)
                FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
                FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
@@ -5018,6 +5103,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = v.avg_orders_7d,
     avg_vol_7d           = v.avg_vol_7d,
     avg_vol_30d          = v.avg_vol_30d,
+    traded_avg_30d       = v.traded_avg_30d,
+    traded_avg_prev7d    = v.traded_avg_prev7d,
     mover_score          = CASE WHEN v.sell_median_7d > 0 AND v.sell_median_30d > 0
                                 THEN ABS((v.sell_median_7d - v.sell_median_30d) / v.sell_median_30d * 100.0) * LN(1.0 + GREATEST(v.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN v.sell_median_7d > 0 AND v.sell_median_30d > 0
@@ -5030,6 +5117,7 @@ FROM (
     SELECT a.type_id, a.avg_daily_volume, a.avg_daily_volume_30d,
            a.sell_median_7d, a.sell_median_30d,
            a.isk_traded_7d, a.avg_orders_7d, a.avg_vol_7d, a.avg_vol_30d,
+           a.traded_avg_30d, a.traded_avg_prev7d,
            COALESCE(hd.hold_days, 0)::bigint AS hold_days
     FROM agg a
     LEFT JOIN hold hd ON hd.type_id = a.type_id
@@ -5043,6 +5131,8 @@ WHERE s.region_id = $1
       OR s.sell_median_7d <> v.sell_median_7d
       OR s.sell_median_30d <> v.sell_median_30d
       OR s.mover_hold_days <> v.hold_days
+      OR s.traded_avg_30d <> v.traded_avg_30d
+      OR s.traded_avg_prev7d <> v.traded_avg_prev7d
   )
 `
 
@@ -5124,23 +5214,11 @@ func (q *Queries) RefreshMarketStatPackSparks(ctx context.Context, arg RefreshMa
 const refreshMarketStatPackTrends = `-- name: RefreshMarketStatPackTrends :execrows
 WITH cur7 AS (
     SELECT dd.type_id,
-           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_7d,
-           AVG(dd.typical_buy) FILTER (WHERE dd.typical_buy > 0)::double precision AS buy_avg_7d
+           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_7d
     FROM market_region_stats_daily dd
     WHERE dd.region_id = $1
       AND dd.day >= to_char($2::date - 6, 'YYYY-MM-DD')
       AND dd.day <= to_char($2::date, 'YYYY-MM-DD')
-      AND (COALESCE(cardinality($3::bigint[]), 0) = 0 OR dd.type_id = ANY($3::bigint[]))
-    GROUP BY dd.type_id
-),
-prev7 AS (
-    SELECT dd.type_id,
-           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_prev7,
-           AVG(dd.typical_buy) FILTER (WHERE dd.typical_buy > 0)::double precision AS buy_avg_prev7
-    FROM market_region_stats_daily dd
-    WHERE dd.region_id = $1
-      AND dd.day >= to_char($2::date - 13, 'YYYY-MM-DD')
-      AND dd.day <= to_char($2::date - 7, 'YYYY-MM-DD')
       AND (COALESCE(cardinality($3::bigint[]), 0) = 0 OR dd.type_id = ANY($3::bigint[]))
     GROUP BY dd.type_id
 ),
@@ -5157,10 +5235,10 @@ spread30 AS (
 )
 UPDATE market_region_stats s SET
     sell_chg_1d          = CASE WHEN s.typical_sell > 0 AND t.s1 > 0 THEN (s.typical_sell - t.s1) / t.s1 * 100.0 END,
-    sell_chg_7d          = CASE WHEN t.sell_avg_7d > 0 AND t.sell_avg_prev7 > 0 THEN (t.sell_avg_7d - t.sell_avg_prev7) / t.sell_avg_prev7 * 100.0 END,
+    sell_chg_7d          = CASE WHEN s.typical_sell > 0 AND t.s7 > 0 THEN (s.typical_sell - t.s7) / t.s7 * 100.0 END,
     sell_chg_30d         = CASE WHEN s.typical_sell > 0 AND t.s30 > 0 THEN (s.typical_sell - t.s30) / t.s30 * 100.0 END,
     buy_chg_1d           = CASE WHEN s.typical_buy > 0 AND t.b1 > 0 THEN (s.typical_buy - t.b1) / t.b1 * 100.0 END,
-    buy_chg_7d           = CASE WHEN t.buy_avg_7d > 0 AND t.buy_avg_prev7 > 0 THEN (t.buy_avg_7d - t.buy_avg_prev7) / t.buy_avg_prev7 * 100.0 END,
+    buy_chg_7d           = CASE WHEN s.typical_buy > 0 AND t.b7 > 0 THEN (s.typical_buy - t.b7) / t.b7 * 100.0 END,
     buy_chg_30d          = CASE WHEN s.typical_buy > 0 AND t.b30 > 0 THEN (s.typical_buy - t.b30) / t.b30 * 100.0 END,
     volatility_30d       = t.vol,
     history_days         = t.days,
@@ -5174,16 +5252,15 @@ UPDATE market_region_stats s SET
 FROM (
     SELECT r.type_id,
            d1.typical_sell AS s1, d1.typical_buy AS b1,
+           d7.typical_sell AS s7, d7.typical_buy AS b7,
            d30.typical_sell AS s30, d30.typical_buy AS b30,
-           c7.sell_avg_7d, c7.buy_avg_7d,
-           p7.sell_avg_prev7, p7.buy_avg_prev7,
+           c7.sell_avg_7d,
            COALESCE(sp30.spread_median_30d,
                     CASE WHEN d1.typical_buy > 0 AND d1.typical_sell > d1.typical_buy
                          THEN (d1.typical_sell - d1.typical_buy) / d1.typical_buy * 100.0 END) AS base_spread,
            v.vol, COALESCE(v.days, 0) AS days
     FROM market_region_stats r
     LEFT JOIN cur7 c7 ON c7.type_id = r.type_id
-    LEFT JOIN prev7 p7 ON p7.type_id = r.type_id
     LEFT JOIN spread30 sp30 ON sp30.type_id = r.type_id
     LEFT JOIN LATERAL (
         SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
@@ -5192,6 +5269,13 @@ FROM (
           AND dd.day >= to_char($2::date - 3, 'YYYY-MM-DD')
         ORDER BY dd.day DESC LIMIT 1
     ) d1 ON true
+    LEFT JOIN LATERAL (
+        SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
+        WHERE dd.region_id = r.region_id AND dd.type_id = r.type_id
+          AND dd.day <= to_char($2::date - 7, 'YYYY-MM-DD')
+          AND dd.day >= to_char($2::date - 9, 'YYYY-MM-DD')
+        ORDER BY dd.day DESC LIMIT 1
+    ) d7 ON true
     LEFT JOIN LATERAL (
         SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
         WHERE dd.region_id = r.region_id AND dd.type_id = r.type_id
@@ -5230,11 +5314,11 @@ type RefreshMarketStatPackTrendsParams struct {
 // derived for one region inside the sweep's own transaction, right
 // after today's daily rows land.
 //
-//   - 1d and 30d changes compare live typical prices against the
-//     newest daily row inside their comparison window (1-3d, 30-35d).
-//   - 7d change compares the rolling 7-day average typical price
-//     ([today-6..today]) against the prior 7-day rolling average
-//     ([today-13..today-7]), avoiding single-day snapshot noise.
+//   - 1d, 7d and 30d changes compare live typical prices against the
+//     newest daily row inside their comparison window (1-3d, 7-9d,
+//     30-35d): one point change per period, no rolling averages.
+//   - sell_avg_7d is a level: the 7-day average typical ask
+//     ([today-6..today]), not a change.
 //   - spread_pct and spread_widened are stored so Trends and Market
 //     Movers never compute them at page load.
 //   - The figures from market history (traded medians, mover change
@@ -5318,6 +5402,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = f.avg_orders_7d,
     avg_vol_7d           = f.avg_vol_7d,
     avg_vol_30d          = f.avg_vol_30d,
+    traded_avg_30d       = f.traded_avg_30d,
+    traded_avg_prev7d    = f.traded_avg_prev7d,
     mover_score          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
                                 THEN ABS((f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0) * LN(1.0 + GREATEST(f.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
@@ -5336,17 +5422,19 @@ FROM (
            unnest($9::float8[]) AS isk_traded_7d,
            unnest($10::float8[]) AS avg_orders_7d,
            unnest($11::float8[]) AS avg_vol_7d,
-           unnest($12::float8[]) AS avg_vol_30d
+           unnest($12::float8[]) AS avg_vol_30d,
+           unnest($13::float8[]) AS traded_avg_30d,
+           unnest($14::float8[]) AS traded_avg_prev7d
 ) f
 WHERE s.region_id = f.region_id AND s.type_id = f.type_id
   -- only_changed leaves a row whose history figures are already these
   -- (a sweep passes false: its book moves the spread profit).
   AND (NOT $1::boolean OR
        (s.avg_daily_volume, s.avg_daily_volume_30d, s.sell_median_7d, s.sell_median_30d, s.mover_hold_days,
-        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d)
+        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d, s.traded_avg_30d, s.traded_avg_prev7d)
        IS DISTINCT FROM
        (f.avg_daily_volume, f.avg_daily_volume_30d, f.sell_median_7d, f.sell_median_30d, f.hold_days,
-        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d))
+        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d, f.traded_avg_30d, f.traded_avg_prev7d))
 `
 
 type SetMarketRegionStatHistoryFiguresParams struct {
@@ -5362,6 +5450,8 @@ type SetMarketRegionStatHistoryFiguresParams struct {
 	AvgOrders7d        []float64 `json:"avg_orders_7d"`
 	AvgVols7d          []float64 `json:"avg_vols_7d"`
 	AvgVols30d         []float64 `json:"avg_vols_30d"`
+	TradedAvgs30d      []float64 `json:"traded_avgs_30d"`
+	TradedAvgsPrev7d   []float64 `json:"traded_avgs_prev7d"`
 }
 
 // Many pairs' history figures in one statement, worked out from the
@@ -5382,6 +5472,8 @@ func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg Set
 		arg.AvgOrders7d,
 		arg.AvgVols7d,
 		arg.AvgVols30d,
+		arg.TradedAvgs30d,
+		arg.TradedAvgsPrev7d,
 	)
 	if err != nil {
 		return 0, err

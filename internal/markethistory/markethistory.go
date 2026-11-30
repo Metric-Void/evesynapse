@@ -726,10 +726,18 @@ func barWidth(n int) int {
 // TraderStats is the item view's trading snapshot, display-ready.
 // Empty fields render as ", ".
 type TraderStats struct {
-	Avg7      string // mean daily average over the latest 7 recorded days
-	Avg30     string // mean daily average over the latest 30 recorded days
-	AvgVol7   string // mean daily volume over the latest 7 recorded days
-	MarginPct string // best-buy → best-sell margin, % of the net sell price
+	// Avg7 and Avg30 are the average price paid: unit-weighted
+	// averages of ESI's daily trade rows over the 7 and 30 days
+	// ending at the last published day.
+	Avg7  string
+	Avg30 string
+	// WeekChange is "this week vs last week" (Avg7 against the 7 days
+	// before), set only when the item passes the shared activity
+	// floors; WeekThin says it was held back for too few trades.
+	WeekChange string
+	WeekThin   bool
+	AvgVol7    string // mean daily volume over the latest 7 recorded days
+	MarginPct  string // best-buy → best-sell margin, % of the net sell price
 }
 
 // Window means the daily average price and daily volume
@@ -762,19 +770,25 @@ func Window(rows []db.MarketHistory, days int) (priceAvg, volAvg float64, ok boo
 	return priceSum / float64(n), volSum / float64(n), true
 }
 
-// BuildTraderStats computes the trading snapshot from stored
-// history rows plus the hub station's best sell and best buy prices
+// BuildTraderStats computes the trading snapshot from the paid
+// averages, the stored history rows (for the daily volume) and the
+// hub station's best sell and best buy prices
 // (0 when a side is absent). The margin is what buying at the hub's
 // best buy and selling at the hub's best sell returns as a share of
 // the net sell proceeds, after broker fees and sales tax at the
 // given rates.
-func BuildTraderStats(rows []db.MarketHistory, bestSell, bestBuy, broker, salesTax float64) *TraderStats {
+func BuildTraderStats(rows []db.MarketHistory, paid PaidAverages, regionID int64, bestSell, bestBuy, broker, salesTax float64) *TraderStats {
 	stats := &TraderStats{}
-	if avg, _, ok := Window(rows, 7); ok {
-		stats.Avg7 = esi.FormatISK(avg)
+	if paid.Avg7 > 0 {
+		stats.Avg7 = esi.FormatISK(paid.Avg7)
+		if !PassesFloors(regionID, paid.ISKPerDay7, paid.TradesPerDay7) {
+			stats.WeekThin = true
+		} else if paid.PrevAvg7 > 0 {
+			stats.WeekChange = FormatChangePct((paid.Avg7 - paid.PrevAvg7) / paid.PrevAvg7 * 100)
+		}
 	}
-	if avg, _, ok := Window(rows, 30); ok {
-		stats.Avg30 = esi.FormatISK(avg)
+	if paid.Avg30 > 0 {
+		stats.Avg30 = esi.FormatISK(paid.Avg30)
 	}
 	if _, vol, ok := Window(rows, 7); ok {
 		stats.AvgVol7 = esi.FormatInt(int64(math.Round(vol)))
@@ -783,4 +797,22 @@ func BuildTraderStats(rows []db.MarketHistory, bestSell, bestBuy, broker, salesT
 		stats.MarginPct = fmt.Sprintf("%.1f%%", tradefees.NetMarginPct(bestBuy, bestSell, broker, salesTax))
 	}
 	return stats
+}
+
+// PaidAverages are an item's "Average price paid" inputs, worked out
+// at ingest (the stats row's traded figures): unit-weighted averages
+// of ESI's daily rows over the 7 and 30 days ending at the last
+// published day and the 7 days before that, plus the 7-day ISK traded
+// and trades per day the activity floors test. 0 means no trades.
+type PaidAverages struct {
+	Avg7, Avg30, PrevAvg7     float64
+	ISKPerDay7, TradesPerDay7 float64
+}
+
+// PassesFloors reports whether an item trades enough for a weekly
+// traded change to mean something: the shared activity floors
+// (DefaultMinISK for the region, DefaultMinTrades), per day over the
+// last 7 days.
+func PassesFloors(regionID int64, iskPerDay, tradesPerDay float64) bool {
+	return iskPerDay >= float64(DefaultMinISK(regionID)) && tradesPerDay >= float64(DefaultMinTrades)
 }

@@ -202,6 +202,11 @@ type Application struct {
 	// (market_history_lane.go).
 	historyLaneMu   sync.Mutex
 	historyLaneDone time.Time
+	// historyHeld lists the pairs the walk reads with no stats row,
+	// built once for ESI's latest history day, historyHeldDay
+	// (historyHeldPairs). Guarded by historyLaneMu.
+	historyHeldDay time.Time
+	historyHeld    []marketKey
 	// intelAnalysisMu serializes the intel reports' name and
 	// affiliation lookups (intel_analysis.go).
 	intelAnalysisMu sync.Mutex
@@ -318,6 +323,10 @@ type Application struct {
 	// (market_lp.go, market_region_stats.go).
 	lpFullRefreshedMu sync.Mutex
 	lpFullRefreshed   map[int64]bool
+	// pointTrendSeededMu guards pointTrendSeeded, the regions known to
+	// have had schema 200's one full rewrite (pointTrendSeedDue).
+	pointTrendSeededMu sync.Mutex
+	pointTrendSeeded   map[int64]bool
 
 	// esiExpires holds, per fetch kind, the Expires ESI gave the
 	// last answer (string -> time.Time), for the passes that wait

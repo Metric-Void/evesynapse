@@ -36,11 +36,13 @@ func TestTraderStatsWindowsAndMargin(t *testing.T) {
 		avg := float64(100 + i)
 		rows = append(rows, tradeRow(base.AddDate(0, 0, i).Format(markethistory.DateLayout), avg, avg+1, avg-1, 2000))
 	}
-	stats := markethistory.BuildTraderStats(rows, 110, 100, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
-	if stats.Avg7 != "136.00" { // mean of 133..139
+	today, _ := histDate(rows[len(rows)-1].Date)
+	paid := paidAveragesFromRows(rows, today+1)
+	stats := markethistory.BuildTraderStats(rows, paid, 10000002, 110, 100, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+	if stats.Avg7 != "136.00" { // 133..139 at equal volume
 		t.Fatalf("Avg7: %q, want 136.00", stats.Avg7)
 	}
-	if stats.Avg30 != "124.50" { // mean of 110..139
+	if stats.Avg30 != "124.50" { // 110..139 at equal volume
 		t.Fatalf("Avg30: %q, want 124.50", stats.Avg30)
 	}
 	if stats.AvgVol7 != "2,000" {
@@ -49,22 +51,21 @@ func TestTraderStatsWindowsAndMargin(t *testing.T) {
 	if stats.MarginPct != "4.0%" { // net at perfect rates: 4.19/105.19
 		t.Fatalf("MarginPct: %q, want 4.0%%", stats.MarginPct)
 	}
-
-	// Sparse rows: the window only counts recorded days inside it.
-	sparse := []db.MarketHistory{
-		tradeRow("2026-09-01", 50, 0, 0, 700),
-		tradeRow("2026-10-01", 100, 0, 0, 300),
+	// 272k ISK a day is under The Forge's floor: no weekly change.
+	if !stats.WeekThin || stats.WeekChange != "" {
+		t.Fatalf("thin item weekly change: %+v", stats)
 	}
-	stats = markethistory.BuildTraderStats(sparse, 0, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
-	if stats.Avg7 != "100.00" || stats.Avg30 != "100.00" || stats.AvgVol7 != "300" {
-		t.Fatalf("sparse stats: %+v", stats)
+	paid.ISKPerDay7 = 2e8
+	stats = markethistory.BuildTraderStats(rows, paid, 10000002, 0, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+	if stats.WeekChange != "+5.4%" { // 136 against 129 (126..132)
+		t.Fatalf("WeekChange: %q, want +5.4%%", stats.WeekChange)
 	}
 	if stats.MarginPct != "" {
 		t.Fatalf("margin without a book: %q, want empty", stats.MarginPct)
 	}
 
 	// No rows: nothing invented; a one-sided book gives no margin.
-	stats = markethistory.BuildTraderStats(nil, 110, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+	stats = markethistory.BuildTraderStats(nil, markethistory.PaidAverages{}, 10000002, 110, 0, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
 	if stats.Avg7 != "" || stats.Avg30 != "" || stats.AvgVol7 != "" || stats.MarginPct != "" {
 		t.Fatalf("empty stats invented figures: %+v", stats)
 	}

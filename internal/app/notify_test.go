@@ -252,28 +252,17 @@ func TestNotifyWatchListIsAStandingState(t *testing.T) {
 	f := newNotifyFixture(t)
 	now := notifyT0
 	const typeID = int64(34)
-	history := func(date string, average float64) {
-		t.Helper()
-		if err := f.q.UpsertMarketHistory(f.ctx, db.UpsertMarketHistoryParams{
-			RegionID: forge, TypeID: typeID, Date: date,
-			Average: average, Highest: average, Lowest: average, Volume: 100, OrderCount: 5,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if err := f.q.UpsertWatchlistEntry(f.ctx, db.UpsertWatchlistEntryParams{
 		UserID: f.userID, TypeID: typeID, RegionID: forge, ThresholdPct: 10, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	history("2026-09-25", 100)
-	history("2026-10-02", 101)
+	f.watchStat(forge, typeID, 1)
 	if n := f.pass(now); n != 0 {
 		t.Fatalf("a quiet price: %d notification(s) %q", n, f.titles())
 	}
 	// It jumps 30% in a week.
-	history("2026-10-03", 102)
-	history("2026-10-10", 133)
+	f.watchStat(forge, typeID, 30)
 	if n := f.pass(now.Add(time.Minute)); n != 1 {
 		t.Fatalf("after the jump: %d notification(s) %q, want 1", n, f.titles())
 	}
@@ -282,51 +271,54 @@ func TestNotifyWatchListIsAStandingState(t *testing.T) {
 		t.Fatalf("still past the threshold: announced again (%q)", f.titles())
 	}
 	// The figure moves on while it stays past the threshold: the same alert.
-	history("2026-10-10", 140)
+	f.watchStat(forge, typeID, 37)
 	if n := f.pass(now.Add(150 * time.Second)); n != 0 {
 		t.Fatalf("the move growing from 30%% to 37%% was announced as a new alert: %q", f.titles())
 	}
-	// It settles: a week on, the price is where it was a week before.
-	history("2026-10-17", 134)
+	// It settles: the price is about where it was a week before.
+	f.watchStat(forge, typeID, 0.7)
 	if n := f.pass(now.Add(3 * time.Minute)); n != 0 {
 		t.Fatalf("the price settling was announced: %q", f.titles())
 	}
 	// And jumps again: a new alert.
-	history("2026-10-24", 180)
+	f.watchStat(forge, typeID, 34)
 	if n := f.pass(now.Add(4 * time.Minute)); n != 1 {
 		t.Fatalf("after a second jump: %d new notification(s), want 1; all: %q", n, f.titles())
 	}
 }
 
+// watchStat sets a watched item's stored typical ask and its 7-day
+// change (sell_chg_7d), swept now: what watchMove and the watch alerts
+// read.
+func (f *notifyFixture) watchStat(regionID, typeID int64, chg7 float64) {
+	f.t.Helper()
+	if _, err := f.app.pool.Exec(f.ctx, `INSERT INTO market_region_stats
+		(region_id, type_id, typical_sell, sell_chg_7d, updated_at, swept_at)
+		VALUES ($1, $2, 100, $3, now(), now())
+		ON CONFLICT (region_id, type_id) DO UPDATE SET sell_chg_7d = excluded.sell_chg_7d, swept_at = excluded.swept_at`,
+		regionID, typeID, chg7); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // TestNotifyWatchGlobalTypeReadsGlobalRegion: a watch on a
 // global-market type (PLEX) saved under a normal region reads the
-// global market's history, the same normalization the home
+// global market's stats row, the same normalization the home
 // briefing applies, and names that market in the alert.
 func TestNotifyWatchGlobalTypeReadsGlobalRegion(t *testing.T) {
 	f := newNotifyFixture(t)
 	now := notifyT0
 	const typeID = int64(44992) // PLEX: trades on the global market only
-	history := func(date string, average float64) {
-		t.Helper()
-		if err := f.q.UpsertMarketHistory(f.ctx, db.UpsertMarketHistoryParams{
-			RegionID: globalMarketRegion, TypeID: typeID, Date: date,
-			Average: average, Highest: average, Lowest: average, Volume: 100, OrderCount: 5,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if err := f.q.UpsertWatchlistEntry(f.ctx, db.UpsertWatchlistEntryParams{
 		UserID: f.userID, TypeID: typeID, RegionID: forge, ThresholdPct: 10, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	history("2026-09-25", 100)
-	history("2026-10-02", 101)
+	f.watchStat(globalMarketRegion, typeID, 1)
 	if n := f.pass(now); n != 0 {
 		t.Fatalf("a quiet price: %d notification(s) %q", n, f.titles())
 	}
-	history("2026-10-03", 102)
-	history("2026-10-10", 133)
+	f.watchStat(globalMarketRegion, typeID, 30)
 	if n := f.pass(now.Add(time.Minute)); n != 1 {
 		t.Fatalf("after the jump: %d notification(s) %q, want 1", n, f.titles())
 	}
