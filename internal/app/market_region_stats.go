@@ -286,11 +286,11 @@ func typeFigures(tb *typeBook) (regionTypeStats, []bookRow) {
 	st.sell = summarizeSide(sellPrices, false)
 	st.buy = summarizeSide(buyPrices, true)
 	var top []bookRow
-	for i := 0; i < len(tb.sells) && i < topMarketOrders; i++ {
+	for i := 0; i < len(tb.sells) && i < storedBookDepth; i++ {
 		o := tb.sells[i]
 		top = append(top, bookRow{isBuy: 0, rank: int64(i), price: o.Price, volumeRemain: o.VolumeRemain, locationID: o.LocationID, systemID: o.SystemID})
 	}
-	for i := 0; i < len(tb.buys) && i < topMarketOrders; i++ {
+	for i := 0; i < len(tb.buys) && i < storedBookDepth; i++ {
 		o := tb.buys[len(tb.buys)-1-i]
 		top = append(top, bookRow{isBuy: 1, rank: int64(i), price: o.Price, volumeRemain: o.VolumeRemain, locationID: o.LocationID, systemID: o.SystemID})
 	}
@@ -386,8 +386,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	nb.sweptAt, nb.day = now, day
 	// A made-up region (Universe, Trade hubs: market_aggregate.go) is
 	// a merged book of real regions' orders: it stores the region
-	// figures, daily rows and top orders, never station rows, heat or
-	// leaderboard rows, which belong to the real regions.
+	// figures and daily rows, never top orders (its book is held in
+	// memory only), station rows, heat or leaderboard rows, which
+	// belong to the real regions.
 	aggregate := isMadeUpMarketRegion(regionID)
 
 	// Sold per day per type, the 7-day average the scanner and
@@ -462,10 +463,14 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	stations := make(map[stationKey]*stationAccum)
 	for _, typeID := range res.changed {
 		tb := nb.types[typeID]
-		statsByType[typeID], bookByType[typeID] = typeFigures(tb)
+		st, rows := typeFigures(tb)
+		statsByType[typeID] = st
 		if aggregate {
+			// A made-up region's book is held in memory only: the
+			// item page and appraisal read the held book at any age.
 			continue
 		}
+		bookByType[typeID] = rows
 		for loc, acc := range typeStations(tb) {
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
@@ -638,8 +643,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		if err := qtx.DeleteMarketStationStatsByRegion(ctx, regionID); err != nil {
 			return res, err
 		}
-		if err := qtx.DeleteMarketBookOrdersByRegion(ctx, regionID); err != nil {
-			return res, err
+		if !aggregate {
+			if err := qtx.DeleteMarketBookOrdersByRegion(ctx, regionID); err != nil {
+				return res, err
+			}
 		}
 		if err := pruneDailyStats(ctx, qtx, regionID, now); err != nil {
 			return res, fmt.Errorf("prune daily stats: %w", err)
@@ -653,8 +660,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		if _, err := tx.Exec(ctx, `DELETE FROM market_station_stats WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
 			return res, err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM market_book_orders WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
-			return res, err
+		if !aggregate {
+			if _, err := tx.Exec(ctx, `DELETE FROM market_book_orders WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
+				return res, err
+			}
 		}
 	}
 
