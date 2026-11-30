@@ -49,7 +49,7 @@ func TestHomeGlanceLinesAndPricedShare(t *testing.T) {
 		{ItemID: 32, TypeID: 999999, Quantity: 7},
 	})
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, TypicalSell: 5, AvgDailyVolume: 1_000_000,
+		RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)

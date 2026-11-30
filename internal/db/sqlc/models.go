@@ -1838,6 +1838,7 @@ type MarketRegionStat struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 type MarketRegionStatsDaily struct {

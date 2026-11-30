@@ -294,18 +294,22 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		return // no guide yet: nothing honest to price from
 	}
 
-	// The Forge's swept stats are the input price book: a
-	// type's leaf price is its typical sell there.
+	// The Forge's swept stats are the input price book, in the
+	// house order's market tiers: a type's worth there (schema 201),
+	// else, behind the stored estimate, its best sell.
 	statsRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion)
 	if err != nil {
 		logging.Errorf("true values: forge stats: %v", err)
 		return
 	}
-	typicalSell := make(map[int64]float64, len(statsRows))
+	marketSell := tvMarketSell{worth: make(map[int64]float64, len(statsRows)), bestSell: make(map[int64]float64, len(statsRows))}
 	dailyVolume := make(map[int64]float64, len(statsRows))
 	for _, row := range statsRows {
-		if row.TypicalSell > 0 {
-			typicalSell[row.TypeID] = row.TypicalSell
+		if row.Worth.Valid && row.Worth.Float64 > 0 {
+			marketSell.worth[row.TypeID] = row.Worth.Float64
+		}
+		if row.BestSell > 0 {
+			marketSell.bestSell[row.TypeID] = row.BestSell
 		}
 		dailyVolume[row.TypeID] = row.AvgDailyVolume
 	}
@@ -336,7 +340,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// fitted contract's other items out at, and the probable
 	// tier: watched listings that left before expiry, read
 	// back from the observation table.
-	priceOf := tvStoredPricerFrom(typicalSell, existing)
+	priceOf := tvStoredPricerFrom(marketSell, existing)
 	vanished := make(map[int64][]tvContractSample)
 	if rows, err := app.queries.ListTVVanishedSamplesSince(ctx, sql.NullTime{Time: now.Add(-tvEvidenceRetention), Valid: true}); err == nil {
 		for _, row := range rows {
@@ -356,33 +360,19 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		logging.Errorf("true values: vanished samples: %v", err)
 	}
 
-	// Leaf prices: Forge typical sell first (the price a
-	// builder actually pays), then the stored estimated sell
-	// from the previous pass, then the stored build cost --
-	// a COST input only: what a builder pays to make the leaf
-	// is the honest basis for a parent's build cost, and it
-	// is quoted as nobody's sell price anywhere. The guide's
-	// average is banned as a price source (my ruling,
-	// 2026-10-17) and the adjusted price is not one either: a
-	// leaf no house source knows is unpriced, and whatever
-	// builds from it stays unpriced with it, an honest gap,
-	// never a fossil. The EIV base for job fees follows the
-	// planner: adjusted where present, average behind it
-	// (fees only).
-	leafPrice := func(typeID int64) (float64, bool) {
-		if v := typicalSell[typeID]; v > 0 {
-			return v, true
-		}
-		if tv, ok := existing[typeID]; ok {
-			if est, ok := storedEstimate(tv); ok {
-				return est, true
-			}
-			if tv.BuildCost > 0 {
-				return tv.BuildCost, true
-			}
-		}
-		return 0, false
-	}
+	// Leaf prices: the stored-price order (tvStoredPricerFrom:
+	// Forge worth, the stored estimated sell from the previous
+	// pass, the Forge best sell, then the stored build cost -- a
+	// COST input only: what a builder pays to make the leaf is the
+	// honest basis for a parent's build cost, and it is quoted as
+	// nobody's sell price anywhere). The guide's average is banned
+	// as a price source (my ruling, 2026-10-17) and the adjusted
+	// price is not one either: a leaf no house source knows is
+	// unpriced, and whatever builds from it stays unpriced with it,
+	// an honest gap, never a fossil. The EIV base for job fees
+	// follows the planner: adjusted where present, average behind
+	// it (fees only).
+	leafPrice := func(typeID int64) (float64, bool) { return priceOf(typeID) }
 	adjusted := make(map[int64]float64, len(guide))
 	for id, p := range guide {
 		switch {
@@ -1011,28 +1001,38 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 	return rows
 }
 
-// tvStoredPricer prices a type from stored data alone, in
-// the house order: The Forge's swept typical sell, then the
-// stored true-value estimated sell, then the stored build
-// cost (a cost input to the netting arithmetic, quoted as
-// nobody's price). CCP's published prices are never a price
-// here. The contract sampler nets a fitted contract's other
-// items out at these prices; ok=false when none of them knows
-// the type, which rejects the sample rather than guessing.
+// tvStoredPricer prices a type from stored data alone, in the
+// house order's sell side: The Forge's worth, then the stored
+// true-value estimated sell, then The Forge's best sell, then the
+// stored build cost (a cost input to the netting arithmetic, quoted
+// as nobody's price). CCP's published prices are never a price here.
+// The contract sampler nets a fitted contract's other items out at
+// these prices; ok=false when none of them knows the type, which
+// rejects the sample rather than guessing.
 type tvStoredPricer func(typeID int64) (float64, bool)
 
-func tvStoredPricerFrom(typicalSell map[int64]float64, stored map[int64]db.TrueValue) tvStoredPricer {
+// tvMarketSell is The Forge's market tiers of the house order, per
+// type: worth (schema 201) and the best sell.
+type tvMarketSell struct {
+	worth, bestSell map[int64]float64
+}
+
+func tvStoredPricerFrom(market tvMarketSell, stored map[int64]db.TrueValue) tvStoredPricer {
 	return func(typeID int64) (float64, bool) {
-		if v := typicalSell[typeID]; v > 0 {
+		if v := market.worth[typeID]; v > 0 {
 			return v, true
 		}
-		if tv, ok := stored[typeID]; ok {
+		tv, known := stored[typeID]
+		if known {
 			if est, ok := storedEstimate(tv); ok {
 				return est, true
 			}
-			if tv.BuildCost > 0 {
-				return tv.BuildCost, true
-			}
+		}
+		if v := market.bestSell[typeID]; v > 0 {
+			return v, true
+		}
+		if known && tv.BuildCost > 0 {
+			return tv.BuildCost, true
 		}
 		return 0, false
 	}

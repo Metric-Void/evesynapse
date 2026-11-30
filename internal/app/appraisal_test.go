@@ -17,18 +17,23 @@ import (
 
 func TestResolveAppraisalPriceOrder(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	freshOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: now.Add(-time.Hour), SweptAt: now.Add(-time.Hour)}
-	staleOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: now.Add(-10 * 24 * time.Hour), SweptAt: now.Add(-10 * 24 * time.Hour)}
-	verifiedOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: now.Add(-10 * 24 * time.Hour), SweptAt: now.Add(-time.Hour)}
-	unverifiedOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: now.Add(-time.Hour), SweptAt: now.Add(-10 * 24 * time.Hour)}
-	zeroOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 0, UpdatedAt: now.Add(-time.Hour)}
+	worth := sql.NullFloat64{Float64: 95, Valid: true}
+	hourAgo, daysAgo := now.Add(-time.Hour), now.Add(-10*24*time.Hour)
+	freshOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: hourAgo}
+	freshNoTrades := &db.MarketRegionStat{TypeID: 1, BestSell: 100, UpdatedAt: hourAgo, SweptAt: hourAgo}
+	staleOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: daysAgo, SweptAt: daysAgo}
+	staleNoTrades := &db.MarketRegionStat{TypeID: 1, BestSell: 100, UpdatedAt: daysAgo, SweptAt: daysAgo}
+	verifiedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: daysAgo, SweptAt: hourAgo}
+	unverifiedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: daysAgo}
+	unstampedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: time.Unix(0, 0).UTC()}
+	zeroOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: hourAgo}
 	tv := &db.TrueValue{TypeID: 1, EstSell: sql.NullFloat64{Float64: 80, Valid: true}, SellSource: tvSampleListing, ComputedAt: now.Add(-2 * time.Hour)}
 	tvNone := &db.TrueValue{TypeID: 1, ComputedAt: now}
 	tvBuild := &db.TrueValue{TypeID: 1, BuildCost: 50, ComputedAt: now.Add(-2 * time.Hour)}
 	tvBuildEst := &db.TrueValue{TypeID: 1, BuildCost: 40, EstSell: sql.NullFloat64{Float64: 80, Valid: true}, SellSource: tvSampleListing, ComputedAt: now.Add(-2 * time.Hour)}
 	tvAnchored := &db.TrueValue{TypeID: 1, BuildCost: 50, EstSell: sql.NullFloat64{Float64: 50, Valid: true}, ComputedAt: now.Add(-2 * time.Hour)}
-	freshFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 60, SourceAsof: now.Add(-time.Hour)}
-	expiredFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 60, SourceAsof: now.Add(-72 * time.Hour)}
+	freshFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 70, FivepctSell: 60, SourceAsof: hourAgo}
+	expiredFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 70, FivepctSell: 60, SourceAsof: now.Add(-72 * time.Hour)}
 
 	cases := []struct {
 		name     string
@@ -39,21 +44,24 @@ func TestResolveAppraisalPriceOrder(t *testing.T) {
 		wantUnit float64
 		wantOK   bool
 	}{
-		{"fresh own beats everything", freshOwn, tv, freshFB, module.AppraisalTierTypical, 100, true},
-		{"stale own yields to the estimate", staleOwn, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"own unchanged for days but verified an hour ago beats the estimate", verifiedOwn, tv, freshFB, module.AppraisalTierTypical, 100, true},
+		{"fresh worth beats everything", freshOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
+		{"no trades: the estimate beats the best sell", freshNoTrades, tv, freshFB, module.AppraisalTierEstimate, 80, true},
+		{"no trades and no estimate: the fresh best sell", freshNoTrades, tvNone, freshFB, module.AppraisalTierBestSell, 100, true},
+		{"stale worth yields to the estimate", staleOwn, tv, freshFB, module.AppraisalTierEstimate, 80, true},
+		{"own unchanged for days but verified an hour ago is worth", verifiedOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
 		{"own changed an hour ago but unverified for days yields to the estimate", unverifiedOwn, tv, freshFB, module.AppraisalTierEstimate, 80, true},
+		{"a row with no sweep stamp is as fresh as its last change", unstampedOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
 		{"estimate beats a live fallback", nil, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"fallback speaks when nothing else does", staleOwn, tvNone, freshFB, module.AppraisalTierFallback, 60, true},
-		{"floor rule: stale own over an expired fallback", staleOwn, nil, expiredFB, module.AppraisalTierTypical, 100, true},
-		{"floor rule: stale own alone", staleOwn, nil, nil, module.AppraisalTierTypical, 100, true},
+		{"fallback's five-percent sell speaks over a stale row", staleOwn, tvNone, freshFB, module.AppraisalTierFallback, 60, true},
+		{"floor rule: stale worth over an expired fallback", staleOwn, nil, expiredFB, module.AppraisalTierWorth, 95, true},
+		{"floor rule: stale best sell when nothing traded", staleNoTrades, nil, expiredFB, module.AppraisalTierBestSell, 100, true},
 		{"expired fallback alone is silence", nil, nil, expiredFB, module.AppraisalTierUnpriced, 0, false},
 		{"nothing stored is unpriced", nil, nil, nil, module.AppraisalTierUnpriced, 0, false},
-		{"a zero typical is no typical", zeroOwn, nil, nil, module.AppraisalTierUnpriced, 0, false},
+		{"a typical sell alone is no sell value", zeroOwn, nil, nil, module.AppraisalTierUnpriced, 0, false},
 		{"build cost speaks when nothing else does", nil, tvBuild, nil, module.AppraisalTierBuildCost, 50, true},
 		{"estimate beats build cost", nil, tvBuildEst, nil, module.AppraisalTierEstimate, 80, true},
 		{"live fallback beats build cost", nil, tvBuild, freshFB, module.AppraisalTierFallback, 60, true},
-		{"floor rule: stale own beats build cost", staleOwn, tvBuild, nil, module.AppraisalTierTypical, 100, true},
+		{"floor rule: stale worth beats build cost", staleOwn, tvBuild, nil, module.AppraisalTierWorth, 95, true},
 		{"an anchored row reads as build cost, never as an estimate", nil, tvAnchored, nil, module.AppraisalTierBuildCost, 50, true},
 	}
 	for _, tc := range cases {
@@ -69,15 +77,15 @@ func TestResolveAppraisalPriceOrder(t *testing.T) {
 	// The floor rule's as-of is the stale row's own stamp: the
 	// reader sees the age, not a freshened date.
 	got := resolveAppraisalPrice(staleOwn, nil, expiredFB, now)
-	if !got.asOf.Equal(staleOwn.UpdatedAt) {
-		t.Errorf("floor rule as-of = %v, want the stale row's %v", got.asOf, staleOwn.UpdatedAt)
+	if !got.asOf.Equal(staleOwn.SweptAt) {
+		t.Errorf("floor rule as-of = %v, want the stale row's %v", got.asOf, staleOwn.SweptAt)
 	}
 }
 
 func TestResolveAppraisalPriceModes(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	both := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, TypicalBuy: 80, UpdatedAt: now.Add(-time.Hour)}
-	sellOnly := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: now.Add(-time.Hour)}
+	both := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, BestSell: 100, TypicalBuy: 80, UpdatedAt: now.Add(-time.Hour)}
+	sellOnly := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, BestSell: 100, UpdatedAt: now.Add(-time.Hour)}
 	buyOnly := &db.MarketRegionStat{TypeID: 1, TypicalBuy: 80, UpdatedAt: now.Add(-time.Hour)}
 	staleBoth := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, TypicalBuy: 80, UpdatedAt: now.Add(-10 * 24 * time.Hour)}
 
@@ -91,11 +99,11 @@ func TestResolveAppraisalPriceModes(t *testing.T) {
 	}{
 		{"buy reads the buy side", both, module.AppraisalModeBuy, module.AppraisalTierTypicalBuy, 80, true},
 		{"buy never falls back to the sell side", sellOnly, module.AppraisalModeBuy, module.AppraisalTierUnpriced, 0, false},
-		{"split midpoints both sides", both, module.AppraisalModeSplit, module.AppraisalTierTypicalSplit, 90, true},
-		{"split uses the sell side alone and says so", sellOnly, module.AppraisalModeSplit, module.AppraisalTierTypicalSplitSell, 100, true},
+		{"split midpoints the sell value and the typical buy", both, module.AppraisalModeSplit, module.AppraisalTierOwnSplit, 90, true},
+		{"split uses the sell side alone and says which figure", sellOnly, module.AppraisalModeSplit, module.AppraisalTierBestSell, 100, true},
 		{"split uses the buy side alone and says so", buyOnly, module.AppraisalModeSplit, module.AppraisalTierTypicalSplitBuy, 80, true},
 		{"stale buy floors as buy, not sell", staleBoth, module.AppraisalModeBuy, module.AppraisalTierTypicalBuy, 80, true},
-		{"sell is unchanged", both, module.AppraisalModeSell, module.AppraisalTierTypical, 100, true},
+		{"sell with nothing traded is the best sell", both, module.AppraisalModeSell, module.AppraisalTierBestSell, 100, true},
 	}
 	for _, tc := range cases {
 		got := resolveAppraisalPriceMode(tc.own, nil, nil, now, tc.mode)
@@ -189,7 +197,7 @@ func TestAppraisePublicContractsWithinBudget(t *testing.T) {
 			t.Fatalf("seed %q: %v", query, err)
 		}
 	}
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES (10000002, 1001, 100, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1001, 100, 100, $1)`, now.Add(-time.Hour))
 	for i, id := range []int64{9201, 9202, 9203} {
 		exec(`INSERT INTO pub_contracts (contract_id, region_id, type, price, buyout,
 			date_issued, date_expired, items_state, last_cycle, first_seen, last_seen)
@@ -224,9 +232,9 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	// own typical with an estimate of 80; 1003 estimate only;
 	// 1004 live fallback median 25; 1005 expired fallback and
 	// a stale own typical of 10 (the floor rule); 1006 nothing.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES (10000002, 1001, 100, $1)`, now.Add(-time.Hour))
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES (10000002, 1002, 50, $1)`, now.Add(-10*24*time.Hour))
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES (10000002, 1005, 10, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1001, 100, 100, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1002, 50, 50, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1005, 10, 10, $1)`, now.Add(-10*24*time.Hour))
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (1002, 0, 80, 2, 'listing', $1)`, now)
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (1003, 0, 30, 2, 'listing', $1)`, now)
 	fb := func(typeID int64, median float64, asof time.Time) db.InsertMarketStatsFallbackParams {
@@ -285,8 +293,8 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	if !c1.DealRatio.Valid || c1.DealRatio.Float64 != 0.85 {
 		t.Errorf("9101 ratio = %v, want 0.85", c1.DealRatio)
 	}
-	if c1.TierMix != "typical:1" || !c1.PricedAt.Valid {
-		t.Errorf("9101 mix/stamp = %q/%v, want typical:1 and a stamp", c1.TierMix, c1.PricedAt)
+	if c1.TierMix != "best_sell:1" || !c1.PricedAt.Valid {
+		t.Errorf("9101 mix/stamp = %q/%v, want best_sell:1 and a stamp", c1.TierMix, c1.PricedAt)
 	}
 
 	c2, err := q.GetPublicContract(ctx, 9102)
@@ -342,7 +350,7 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 		t.Fatalf("read 9104 items: %v (%d)", err, len(items4))
 	}
 	if !items4[0].UnitPrice.Valid || items4[0].UnitPrice.Float64 != 10 ||
-		items4[0].PriceTier != module.AppraisalTierTypical {
+		items4[0].PriceTier != module.AppraisalTierBestSell {
 		t.Errorf("9104 line = %v/%q, want the stale own 10 via the floor rule",
 			items4[0].UnitPrice, items4[0].PriceTier)
 	}
@@ -372,13 +380,13 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		}
 	}
 	// 2001: a stat only on the global market.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES (19000001, 2001, 500, 450, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (19000001, 2001, 500, 500, 450, $1)`, now.Add(-time.Hour))
 	// 2002: stats at The Forge AND the global market; the
 	// hub's own row speaks.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES (10000002, 2002, 700, 600, $1), (19000001, 2002, 999, 888, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (10000002, 2002, 700, 700, 600, $1), (19000001, 2002, 999, 999, 888, $1)`, now.Add(-time.Hour))
 	// 2003: a long-stale global stat and nothing else; the
 	// floor rule still prices it, as a typical, with its age.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES (19000001, 2003, 300, 0, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (19000001, 2003, 300, 300, 0, $1)`, now.Add(-10*24*time.Hour))
 	// 2004: no stat anywhere (and no estimate or fallback).
 	res, err := app.AppraiseLinesWithBasis(ctx, []module.AppraisalLine{
 		{TypeID: 2001, Quantity: 2, Included: true},
@@ -393,8 +401,8 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		t.Fatalf("lines = %d, want 4", len(res.Lines))
 	}
 	globalOnly := res.Lines[0]
-	if !globalOnly.Priced || globalOnly.Tier != module.AppraisalTierTypical || globalOnly.UnitPrice != 500 {
-		t.Errorf("global-only line: %+v, want priced typical at 500", globalOnly)
+	if !globalOnly.Priced || globalOnly.Tier != module.AppraisalTierBestSell || globalOnly.UnitPrice != 500 {
+		t.Errorf("global-only line: %+v, want priced at the best sell 500", globalOnly)
 	}
 	if globalOnly.SourceRegionID != 19000001 {
 		t.Errorf("global-only line source region = %d, want the global market 19000001", globalOnly.SourceRegionID)
@@ -407,8 +415,8 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		t.Errorf("hub-and-global line: %+v, want priced at the hub's 700 with no foreign source", hubOwn)
 	}
 	staleGlobal := res.Lines[2]
-	if !staleGlobal.Priced || staleGlobal.Tier != module.AppraisalTierTypical || staleGlobal.UnitPrice != 300 || staleGlobal.SourceRegionID != 19000001 {
-		t.Errorf("stale global line: %+v, want priced typical at 300 under the floor rule, sourced globally", staleGlobal)
+	if !staleGlobal.Priced || staleGlobal.Tier != module.AppraisalTierBestSell || staleGlobal.UnitPrice != 300 || staleGlobal.SourceRegionID != 19000001 {
+		t.Errorf("stale global line: %+v, want priced at the best sell 300 under the floor rule, sourced globally", staleGlobal)
 	}
 	if res.Lines[3].Priced {
 		t.Errorf("stat-less line priced: %+v, want an honest gap", res.Lines[3])

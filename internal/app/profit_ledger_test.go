@@ -354,8 +354,8 @@ func TestProfitIndustryBlueprint(t *testing.T) {
 			t.Fatalf("seed sde: %v", err)
 		}
 	}
-	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES
-		(10000002, 34, 6, 5, $1), (10000002, 9002, 500, 450, $1)`, now.Add(-time.Hour)); err != nil {
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES
+		(10000002, 34, 6, 6, 5, $1), (10000002, 9002, 500, 500, 450, $1)`, now.Add(-time.Hour)); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
 	seedSnapshot(t, q, fixtureCharA, esi.SnapWalletTxns, esi.WalletTransactions{
@@ -537,7 +537,7 @@ func TestProfitJobFallbacks(t *testing.T) {
 	}
 	exec(`INSERT INTO sde_blueprints (blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds) VALUES (9001, 9002, 1, 100, 600)`)
 	exec(`INSERT INTO sde_blueprint_materials (blueprint_type_id, material_type_id, quantity) VALUES (9001, 34, 10)`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES (10000002, 34, 6, 5, $1), (10000002, 9002, 500, 450, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (10000002, 34, 6, 6, 5, $1), (10000002, 9002, 500, 500, 450, $1)`, now.Add(-time.Hour))
 	// Bought stock of the item sits beside the job's: FIFO alone would
 	// call the sale mixed, or take the bought units first.
 	seedSnapshot(t, q, fixtureCharA, esi.SnapWalletTxns, esi.WalletTransactions{
@@ -600,8 +600,8 @@ func TestProfitInventionAndContracts(t *testing.T) {
 	exec(`INSERT INTO sde_blueprint_materials (blueprint_type_id, material_type_id, quantity) VALUES (9011, 34, 10)`)
 	exec(`INSERT INTO sde_invention (blueprint_type_id, product_type_id, runs) VALUES (9001, 9011, 10)`)
 	exec(`INSERT INTO sde_invention_materials (blueprint_type_id, material_type_id, quantity) VALUES (9001, 20410, 2)`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES
-		(10000002, 34, 6, 5, $1), (10000002, 9012, 1600, 1400, $1), (10000002, 20410, 1100, 1000, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES
+		(10000002, 34, 6, 6, 5, $1), (10000002, 9012, 1600, 1600, 1400, $1), (10000002, 20410, 1100, 1100, 1000, $1)`, now.Add(-time.Hour))
 	seedSnapshot(t, q, fixtureCharA, esi.SnapWalletTxns, esi.WalletTransactions{
 		{TransactionID: 1, Date: at(90), TypeID: 34, Quantity: 100, UnitPrice: 5, IsBuy: true},
 		{TransactionID: 2, Date: at(90), TypeID: 20410, Quantity: 10, UnitPrice: 1000, IsBuy: true},

@@ -492,6 +492,10 @@ func scanPricesFromAppraisal(lines []module.AppraisedLine) (map[int64]scanTypePr
 // on the default basis: The Forge, typical sell).
 func scanTierLabel(tier string) string {
 	switch tier {
+	case module.AppraisalTierWorth:
+		return "Forge recent trades"
+	case module.AppraisalTierBestSell:
+		return "Forge best sell"
 	case module.AppraisalTierTypical:
 		return "Forge typical"
 	case module.AppraisalTierEstimate:

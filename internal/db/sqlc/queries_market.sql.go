@@ -493,7 +493,7 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d
+       traded_avg_30d, traded_avg_prev7d, worth
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = $2
@@ -558,6 +558,7 @@ type GetMarketRegionStatRow struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionStatParams) (GetMarketRegionStatRow, error) {
@@ -617,6 +618,7 @@ func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionSt
 		&i.ConfirmedHubs,
 		&i.TradedAvg30d,
 		&i.TradedAvgPrev7d,
+		&i.Worth,
 	)
 	return i, err
 }
@@ -2540,7 +2542,7 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d
+       traded_avg_30d, traded_avg_prev7d, worth
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1
@@ -2601,6 +2603,7 @@ type ListMarketRegionStatsByRegionRow struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID int64) ([]ListMarketRegionStatsByRegionRow, error) {
@@ -2666,6 +2669,7 @@ func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID in
 			&i.ConfirmedHubs,
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
+			&i.Worth,
 		); err != nil {
 			return nil, err
 		}
@@ -2686,7 +2690,7 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d
+       traded_avg_30d, traded_avg_prev7d, worth
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.type_id = $1
@@ -2747,6 +2751,7 @@ type ListMarketRegionStatsByTypeRow struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64) ([]ListMarketRegionStatsByTypeRow, error) {
@@ -2812,6 +2817,7 @@ func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64)
 			&i.ConfirmedHubs,
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
+			&i.Worth,
 		); err != nil {
 			return nil, err
 		}
@@ -2952,7 +2958,7 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d
+       traded_avg_30d, traded_avg_prev7d, worth
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[])
@@ -3017,6 +3023,7 @@ type ListMarketRegionStatsForTypesRow struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMarketRegionStatsForTypesParams) ([]ListMarketRegionStatsForTypesRow, error) {
@@ -3082,6 +3089,7 @@ func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMar
 			&i.ConfirmedHubs,
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
+			&i.Worth,
 		); err != nil {
 			return nil, err
 		}
@@ -4276,7 +4284,7 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d
+       traded_avg_30d, traded_avg_prev7d, worth
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = ANY($1::bigint[])
@@ -4336,6 +4344,7 @@ type ListStatPackRegionStatsRow struct {
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
+	Worth             sql.NullFloat64 `json:"worth"`
 }
 
 // Swept region stats for the in-memory stat pack snapshot
@@ -4404,6 +4413,7 @@ func (q *Queries) ListStatPackRegionStats(ctx context.Context, dollar_1 []int64)
 			&i.ConfirmedHubs,
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
+			&i.Worth,
 		); err != nil {
 			return nil, err
 		}

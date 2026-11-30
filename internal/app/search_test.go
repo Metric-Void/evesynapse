@@ -517,7 +517,7 @@ func TestWalletHistorySamplerOneRowPerDay(t *testing.T) {
 	// 2000.25 + 100 × 10 + 50.5 escrow. The Forge's sweep has
 	// Tritanium at a typical sell of 10.00.
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, TypicalSell: 10, AvgDailyVolume: 1_000_000,
+		RegionID: 10000002, TypeID: 34, BestSell: 10, TypicalSell: 10, AvgDailyVolume: 1_000_000,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)

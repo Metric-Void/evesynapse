@@ -24,7 +24,10 @@ func TestPricingBasisLabelsAndClamp(t *testing.T) {
 	if got := tierLabelWithBasis(module.AppraisalTierTypical, forge); got != "Our Forge typical (sell)" {
 		t.Errorf("forge label = %q", got)
 	}
-	if got := forge.basisText(); got != "Priced from The Forge typical sell prices." {
+	if got := tierLabelWithBasis(module.AppraisalTierWorth, forge); got != "Our Forge recent trades" {
+		t.Errorf("forge worth label = %q", got)
+	}
+	if got := forge.basisText(); got != "Priced from The Forge worth: recent trades kept inside the best buy and best sell." {
 		t.Errorf("default basis text = %q", got)
 	}
 	if clampPercent(10) != 50 || clampPercent(500) != 200 || clampPercent(90) != 90 {

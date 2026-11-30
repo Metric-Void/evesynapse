@@ -109,11 +109,11 @@ func seedTVEvidenceFixture(t *testing.T, conn *sql.DB, q *db.Queries) time.Time 
 		}
 	}
 	stats := []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, TypicalSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: 10000002, TypeID: 6001, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 5e6, TypicalSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6001, BestSell: 95, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
 		// The netting module prices from its swept typical --
 		// the sampler's first source -- not its guide average.
-		{RegionID: 10000002, TypeID: 6002, TypicalSell: 1e8, AvgDailyVolume: 100, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6002, BestSell: 1e8, TypicalSell: 1e8, AvgDailyVolume: 100, UpdatedAt: now},
 	}
 	for _, s := range stats {
 		if err := q.UpsertMarketRegionStat(ctx, s); err != nil {

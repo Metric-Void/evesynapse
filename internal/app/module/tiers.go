@@ -1,12 +1,13 @@
 package module
 
-// IsTypicalTier reports whether a pricing tier is the swept-typical
-// family: the tiers that speak from a region row, as opposed to the
-// basis-independent estimate, abyssal, copy-median, fallback and
+// IsTypicalTier reports whether a pricing tier speaks from a swept
+// region row (worth, best sell and the typical family), as opposed to
+// the basis-independent estimate, abyssal, copy-median, fallback and
 // build cost tiers.
 func IsTypicalTier(tier string) bool {
 	switch tier {
-	case AppraisalTierTypical, AppraisalTierTypicalBuy,
+	case AppraisalTierWorth, AppraisalTierBestSell,
+		AppraisalTierTypical, AppraisalTierTypicalBuy,
 		AppraisalTierTypicalSplit, AppraisalTierTypicalSplitSell,
 		AppraisalTierTypicalSplitBuy:
 		return true
@@ -20,6 +21,10 @@ func IsTypicalTier(tier string) bool {
 // tiers keep their plain labels.
 func TierLabel(tier, hub string) string {
 	switch tier {
+	case AppraisalTierWorth:
+		return "Our " + hub + " recent trades"
+	case AppraisalTierBestSell:
+		return "Our " + hub + " best sell"
 	case AppraisalTierTypical:
 		return "Our " + hub + " typical (sell)"
 	case AppraisalTierTypicalBuy:

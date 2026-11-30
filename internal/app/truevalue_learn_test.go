@@ -229,7 +229,7 @@ func TestTVCorpusSampleAging(t *testing.T) {
 	}
 	observed := make(map[int64]db.TrueValueContractObservation)
 	samples := corpusListingSamples(5005, contracts,
-		map[int64]bool{5005: true}, map[int64]bool{5005: true}, tvStoredPricerFrom(nil, nil), observed)
+		map[int64]bool{5005: true}, map[int64]bool{5005: true}, tvStoredPricerFrom(tvMarketSell{}, nil), observed)
 	app.storeTVObservations(ctx, observed)
 	if len(samples) != 1 || samples[0].price != 5e10 || math.Abs(samples[0].at.Sub(lastSeen).Seconds()) > 1 || samples[0].source != tvSampleListing {
 		t.Fatalf("corpus samples = %+v, want the 30-day-old ask at its last-seen stamp", samples)

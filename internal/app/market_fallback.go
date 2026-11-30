@@ -146,15 +146,15 @@ type resolvedTypicals struct {
 
 // ownVerifiedAt is when a completed sweep last verified a
 // row's orders: the row's swept_at, the later of its own stamp
-// and its region's latest sweep (schema 198). A row built
-// before that stamp existed (a zero swept_at, in memory only)
-// reads its last-changed stamp instead, so nothing unstored
-// gains freshness it never had.
+// and its region's latest sweep (schema 198). A row that carries
+// no sweep stamp (a zero time in memory, or the column's epoch
+// default) reads its last-changed stamp instead, so nothing
+// unstored gains freshness it never had.
 func ownVerifiedAt(own *db.MarketRegionStat) time.Time {
 	if own == nil {
 		return time.Time{}
 	}
-	if own.SweptAt.IsZero() {
+	if own.SweptAt.Unix() <= 0 {
 		return own.UpdatedAt
 	}
 	return own.SweptAt
