@@ -454,7 +454,7 @@ func TestKillInvolvementFiling(t *testing.T) {
 	seedCharacter(t, q, user.ID, 9002, "Wing")
 
 	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats
-		(region_id, type_id, typical_sell, updated_at) VALUES (10000002, 587, 400000, now())`); err != nil {
+		(region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 587, 400000, 400000, now())`); err != nil {
 		t.Fatalf("seed region stats: %v", err)
 	}
 
@@ -585,7 +585,7 @@ func TestKillValueSurvivesPrune(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats
-		(region_id, type_id, typical_sell, updated_at) VALUES (10000002, 587, 400000, now())`); err != nil {
+		(region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 587, 400000, 400000, now())`); err != nil {
 		t.Fatalf("seed region stats: %v", err)
 	}
 

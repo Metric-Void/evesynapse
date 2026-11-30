@@ -965,17 +965,17 @@ func (app *Application) cachedPrices() map[int64]esi.MarketPrice {
 }
 
 // attachEstimatedValue resolves the house appraisal value for an
-// item in the same order used by assets, contracts, and appraisal:
-// our swept Forge typical sell (or global PLEX market typical),
-// then the stored true-value estimate, then the Fuzzwork fallback
-// within its expiry, then the floor rule. When no swept Forge row
-// is stored yet and the page just fetched The Forge's or global
-// market's book live, liveTypicalSell supplies the typical sell.
-func (app *Application) attachEstimatedValue(ctx context.Context, item *marketItem, liveTypicalSell float64) {
+// item in the same order used by assets, contracts, and appraisal
+// (resolveAppraisalSell: worth, the stored estimate, the best sell,
+// the Fuzzwork fallback within its expiry, then the floor rule). When
+// no swept Forge row is stored yet and the page just fetched The
+// Forge's or global market's book live, liveBestSell supplies the best
+// sell (a live book carries no trade history, so no worth).
+func (app *Application) attachEstimatedValue(ctx context.Context, item *marketItem, liveBestSell float64) {
 	if item == nil {
 		return
 	}
-	item.EstimatedSell, item.EstimatedSellNote = app.houseValue(ctx, item.TypeID, item.RegionID, liveTypicalSell)
+	item.EstimatedSell, item.EstimatedSellNote = app.houseValue(ctx, item.TypeID, item.RegionID, liveBestSell)
 }
 
 // houseValue is a type's value in the house order with the note that
@@ -983,7 +983,7 @@ func (app *Application) attachEstimatedValue(ctx context.Context, item *marketIt
 // and the item page show. regionID is the region the page reads
 // (only The Forge's or the global market's live book can stand in
 // for a missing swept row); "" when nothing prices the type.
-func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, liveTypicalSell float64) (string, string) {
+func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, liveBestSell float64) (string, string) {
 	now := time.Now().UTC()
 	packs, err := app.loadStatPacks(ctx, defaultMarketRegion, []int64{typeID})
 	if err != nil {
@@ -998,13 +998,13 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	if p != nil {
 		own, tv, fb, fromGlobal = p.Own, p.Estimate, p.Fallback, p.FromGlobal
 	}
-	if own == nil && liveTypicalSell > 0 && (regionID == defaultMarketRegion || regionID == globalMarketRegion) {
+	if own == nil && liveBestSell > 0 && (regionID == defaultMarketRegion || regionID == globalMarketRegion) {
 		own = &db.MarketRegionStat{
-			RegionID:    regionID,
-			TypeID:      typeID,
-			TypicalSell: liveTypicalSell,
-			UpdatedAt:   now,
-			SweptAt:     now,
+			RegionID:  regionID,
+			TypeID:    typeID,
+			BestSell:  liveBestSell,
+			UpdatedAt: now,
+			SweptAt:   now,
 		}
 		fromGlobal = regionID == globalMarketRegion
 	}
@@ -1014,10 +1014,14 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	}
 	value, note := esi.FormatISK(pr.unit), ""
 	switch pr.tier {
-	case module.AppraisalTierTypical:
-		note = "The Forge typical sell"
+	case module.AppraisalTierWorth, module.AppraisalTierBestSell:
+		place := "The Forge"
 		if fromGlobal {
-			note = "Global PLEX market typical sell"
+			place = "global PLEX market"
+		}
+		note = "Recent trades, " + place
+		if pr.tier == module.AppraisalTierBestSell {
+			note = "Best sell, " + place
 		}
 		if now.Sub(pr.asOf) >= fallbackOwnFresh {
 			note += " · " + ageText(now, pr.asOf)
@@ -1225,7 +1229,13 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			item.BuyBand = esi.FormatISK(stats.Low90)
 		}
 	}
-	app.attachEstimatedValue(ctx, item, typicalSell)
+	liveBestSell := 0.0
+	for _, o := range sells {
+		if o.Price > 0 && (liveBestSell == 0 || o.Price < liveBestSell) {
+			liveBestSell = o.Price
+		}
+	}
+	app.attachEstimatedValue(ctx, item, liveBestSell)
 
 	// The spread card: typical against typical, net of broker
 	// fees and sales tax at the region hub's station, for the

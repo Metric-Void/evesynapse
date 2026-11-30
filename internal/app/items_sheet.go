@@ -371,7 +371,7 @@ func variationPriceNote(p module.AppraisedLine, now time.Time) string {
 		age = humanize.Duration(now.Sub(p.AsOf)) + " old"
 	}
 	switch p.Tier {
-	case module.AppraisalTierTypical:
+	case module.AppraisalTierTypical, module.AppraisalTierWorth, module.AppraisalTierBestSell:
 		if now.Sub(p.AsOf) >= fallbackOwnFresh {
 			return "Forge price, " + age
 		}

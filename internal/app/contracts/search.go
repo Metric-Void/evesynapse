@@ -2903,7 +2903,7 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 		return "Route Hauling Rate"
 	}
 	var parts []string
-	typical := tiers[module.AppraisalTierTypical]
+	typical := tiers[module.AppraisalTierTypical] || tiers[module.AppraisalTierWorth] || tiers[module.AppraisalTierBestSell]
 	if typical {
 		parts = append(parts, "Forge Sweep")
 	}

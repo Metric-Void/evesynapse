@@ -198,8 +198,10 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	// The trap, fully baited: 17481 has a fresh typical at
 	// the original's 1,558,500,000, an estimate, and a live
 	// fallback. 17482 has a fresh typical and nothing else.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at, swept_at) VALUES
-		(10000002, 17481, 1558500000, $1, $1), (10000002, 17482, 5000, $1, $1)`, now.Add(-time.Hour))
+	// Both trade (one unit a day at the listed price), so their worth
+	// is our own market price and beats the stored estimate.
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, isk_traded_7d, avg_vol_7d, updated_at, swept_at) VALUES
+		(10000002, 17481, 1558500000, 1558500000, 1558500000, 1, $1, $1), (10000002, 17482, 5000, 5000, 5000, 1, $1, $1)`, now.Add(-time.Hour))
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (17481, 0, 999999999, 2, 'listing', $1)`, now)
 	if err := q.InsertMarketStatsFallback(ctx, db.InsertMarketStatsFallbackParams{
 		RegionID: 10000002, TypeID: 17481, MedianSell: 888_888_888, FivepctSell: 888_888_888,
@@ -245,8 +247,8 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 			t.Errorf("copy line %d (%s) = {%v %v %q}, want unpriced", i+1, why, ln.Priced, ln.UnitPrice, ln.Tier)
 		}
 	}
-	if ln := res.Lines[4]; !ln.Priced || ln.UnitPrice != 1_558_500_000 || ln.Tier != module.AppraisalTierTypical {
-		t.Errorf("original = {%v %v %q}, want {1558500000 typical}", ln.Priced, ln.UnitPrice, ln.Tier)
+	if ln := res.Lines[4]; !ln.Priced || ln.UnitPrice != 1_558_500_000 || ln.Tier != module.AppraisalTierWorth {
+		t.Errorf("original = {%v %v %q}, want {1558500000 worth}", ln.Priced, ln.UnitPrice, ln.Tier)
 	}
 	if res.OfferedValue != 1_290_000+1_558_500_000 || res.PricedOffered != 2 || res.OfferedLines != 5 {
 		t.Errorf("offered totals = %v (%d/%d), want 1559790000 (2/5)",
@@ -282,8 +284,8 @@ func TestAppraisePublicContractsBlueprintCopyEndToEnd(t *testing.T) {
 	// any leak of the type-level order into the copy's price
 	// shows up as 1,558,500,000.
 	if _, err := conn.ExecContext(ctx,
-		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at)
-		 VALUES (10000002, 17481, 1558500000, $1)`, now.Add(-time.Hour)); err != nil {
+		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at)
+		 VALUES (10000002, 17481, 1558500000, 1558500000, $1)`, now.Add(-time.Hour)); err != nil {
 		t.Fatalf("seed typical: %v", err)
 	}
 	// Five listings make the (17481, 10 runs) median 1.29M.
@@ -409,8 +411,8 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 	}
 	// The trap: a fresh typical the research price must not
 	// leak from (and the fallback for the unresearched one).
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES
-		(10000002, 17483, 1000000, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES
+		(10000002, 17483, 1000000, 1000000, $1)`, now.Add(-time.Hour))
 	// Five single-line researched originals (ME 10, TE 20):
 	// the median of 1/2/3/4/5M is 3M.
 	for i, ask := range []float64{1_000_000, 2_000_000, 3_000_000, 4_000_000, 5_000_000} {
@@ -455,8 +457,8 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 		t.Fatalf("read 9302 items: %v (%d)", err, len(items2))
 	}
 	if !items2[0].UnitPrice.Valid || items2[0].UnitPrice.Float64 != 1_000_000 ||
-		items2[0].PriceTier != module.AppraisalTierTypical {
-		t.Errorf("9302 line = %v/%q, want the 1000000 typical", items2[0].UnitPrice, items2[0].PriceTier)
+		items2[0].PriceTier != module.AppraisalTierBestSell {
+		t.Errorf("9302 line = %v/%q, want the 1000000 best sell", items2[0].UnitPrice, items2[0].PriceTier)
 	}
 
 	_, body := getAnon(t, app, "/contracts/search/9301/panel")
@@ -487,7 +489,7 @@ Rifter Blueprint`}})
 	mustContain(t, "paste copy median", body,
 		"Our copy median", "42,000.00",
 		"BPC · ME 10 · TE 20 · 5 runs · median of 12 copy listings",
-		"1,000,000.00", "Our Forge typical",
+		"1,000,000.00", "Our Forge best sell",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "1,042,000.00")
 
@@ -526,7 +528,7 @@ Rifter Blueprint`}})
 	mustContain(t, "paste researched original median", body,
 		"Our research median", "2,500,000.00",
 		"BPO · ME 10 · TE 20 · median of 12 researched listings",
-		"1,000,000.00", "Our Forge typical",
+		"1,000,000.00", "Our Forge best sell",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "3,500,000.00")
 

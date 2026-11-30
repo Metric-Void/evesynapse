@@ -80,7 +80,7 @@ Pyerite 250000</pre>
         </div>
         <div class="ap-pfield">
           <label class="ap-label" for="ap-mode">Pricing basis</label>
-          <select id="ap-mode" name="mode"><option value="sell"{{if eq .Basis.Mode "sell"}} selected{{end}}>Typical sell</option><option value="buy"{{if eq .Basis.Mode "buy"}} selected{{end}}>Typical buy</option><option value="split"{{if eq .Basis.Mode "split"}} selected{{end}}>Split</option></select>
+          <select id="ap-mode" name="mode"><option value="sell"{{if eq .Basis.Mode "sell"}} selected{{end}}>Worth</option><option value="buy"{{if eq .Basis.Mode "buy"}} selected{{end}}>Typical buy</option><option value="split"{{if eq .Basis.Mode "split"}} selected{{end}}>Split</option></select>
         </div>
         <div class="ap-pfield">
           <div class="ap-lrow">
@@ -110,7 +110,7 @@ Pyerite 250000</pre>
     {{if $r.RepriceURL}}<form class="ap-reprice" method="post" action="{{$r.RepriceURL}}">
       <input type="hidden" name="hub" value="{{$r.Basis.RegionID}}">
       <input type="hidden" name="depth" value="0">
-      <select name="mode" aria-label="Re-price basis"><option value="sell"{{if eq $r.Basis.Mode "sell"}} selected{{end}}>Typical sell</option><option value="buy"{{if eq $r.Basis.Mode "buy"}} selected{{end}}>Typical buy</option><option value="split"{{if eq $r.Basis.Mode "split"}} selected{{end}}>Split</option></select>
+      <select name="mode" aria-label="Re-price basis"><option value="sell"{{if eq $r.Basis.Mode "sell"}} selected{{end}}>Worth</option><option value="buy"{{if eq $r.Basis.Mode "buy"}} selected{{end}}>Typical buy</option><option value="split"{{if eq $r.Basis.Mode "split"}} selected{{end}}>Split</option></select>
       <input type="number" name="pct" min="50" max="200" step="1" value="{{$r.Basis.Percent}}" aria-label="Re-price percent">
       <label class="ap-reprice-depth"><input type="checkbox" name="depth" value="1"{{if $r.Basis.WalkBuyDepth}} checked{{end}}> Depth</label>
       <button class="btn small" type="submit">Re-price as New</button>
