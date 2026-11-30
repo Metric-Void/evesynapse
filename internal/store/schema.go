@@ -1184,6 +1184,12 @@ var pgMarketTradedAveragesSchema string
 //go:embed schema_pg/201_market_region_stats_worth.sql
 var pgMarketRegionStatsWorthSchema string
 
+// Step 202: what a public contract's items cost to buy now, the
+// basis of its deal ratio.
+//
+//go:embed schema_pg/202_pub_contracts_cost_to_buy.sql
+var pgPubContractsCostToBuySchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1412,6 +1418,7 @@ func schemaSteps() []schemaStep {
 		{199, "market_book_orders_real_regions", pgMarketBookOrdersRealRegionsSchema, ""},
 		{200, "market_traded_averages", pgMarketTradedAveragesSchema, ""},
 		{201, "market_region_stats_worth", pgMarketRegionStatsWorthSchema, ""},
+		{202, "pub_contracts_cost_to_buy", pgPubContractsCostToBuySchema, ""},
 	}
 }
 

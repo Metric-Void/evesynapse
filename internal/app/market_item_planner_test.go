@@ -194,9 +194,9 @@ func seedTritanium(t *testing.T, q *db.Queries, characterID, qty int64) {
 
 func seedPlannerPrices(t *testing.T, app *Application) {
 	t.Helper()
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 100}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 100, AdjustedPrice: 100}
 	// The guide still bases job fees; plan prices resolve from
 	// the stored house sources, so the same figures are planted
 	// as Forge typical sells.

@@ -17,7 +17,7 @@ func TestPricingBasisLabelsAndClamp(t *testing.T) {
 	if got := tierLabelWithBasis(module.AppraisalTierEstimate, domain); got != "Estimated sell" {
 		t.Errorf("estimate label = %q, want its basis-independent label", got)
 	}
-	if got := domain.basisText(); got != "Priced from Domain typical buy prices at 90%." {
+	if got := domain.basisText(); got != "Priced as an instant sale into the open buy orders in Domain at 90%, highest price first; units past them are left unpriced." {
 		t.Errorf("basis text = %q", got)
 	}
 	forge := pricingBasis{RegionID: 10000002, HubName: "The Forge", Mode: module.AppraisalModeSell, Percent: 100}

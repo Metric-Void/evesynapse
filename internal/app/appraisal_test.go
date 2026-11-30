@@ -422,3 +422,27 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		t.Errorf("stat-less line priced: %+v, want an honest gap", res.Lines[3])
 	}
 }
+
+// TestWalkSellDepthBuysCheapestFirst pins what the units cost now: a
+// held sell side walked for a quantity buys from the lowest sell up,
+// and a quantity past the book reports a short fill.
+func TestWalkSellDepthBuysCheapestFirst(t *testing.T) {
+	sells := []bookOrder{
+		{OrderID: 3, Price: 12, VolumeRemain: 100},
+		{OrderID: 1, Price: 10, VolumeRemain: 50},
+		{OrderID: 2, Price: 11, VolumeRemain: 30},
+	}
+	sortBookSide(sells)
+	orders := bookDepthOrders(sells, false)
+
+	val, filled, used := walkDepth(orders, 90)
+	if want := 50*10.0 + 30*11.0 + 10*12.0; val != want || filled != 90 || used != 3 {
+		t.Fatalf("walk 90 = %v ISK, %d units, %d orders; want %v, 90, 3", val, filled, used, want)
+	}
+	if val, filled, _ := walkDepth(orders, 500); filled != 180 || val != 50*10.0+30*11.0+100*12.0 {
+		t.Fatalf("walk past the book = %v ISK, %d units; want every order, 180 units", val, filled)
+	}
+	if buys := bookDepthOrders(sells, true); buys[0].price != 12 {
+		t.Fatalf("buy side starts at %v; want the highest, 12", buys[0].price)
+	}
+}

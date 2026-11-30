@@ -63,7 +63,7 @@ func TestPlannerEmptyPresetMarshalsLists(t *testing.T) {
 	r.tot.Complete = true
 	r.tot.FeesKnown = true
 	root := &buildplan.Node{TypeID: 999, ProducedQty: 1}
-	planFinishPreset(r, root, map[int64]esi.MarketPrice{}, 1,
+	planFinishPreset(r, root, map[int64]esi.MarketPrice{}, nil, 1,
 		func(int64) string { return "X" },
 		func(int64) (float64, bool) { return 0, false })
 	raw, err := json.Marshal(r.tot)

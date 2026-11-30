@@ -480,9 +480,21 @@ const (
 	AppraisalTierOwnSplit         = "own_split"
 	AppraisalTierOwnFallbackSplit = "own_fallback_split"
 	// AppraisalTierBuyDepth: valued by walking open buy orders from
-	// highest price down for the line's quantity (opt-in mode).
+	// highest price down for the line's quantity (buy mode, and the
+	// buy half of split): what an instant sale gets.
 	AppraisalTierBuyDepth = "buy_depth"
+	// AppraisalTierSellDepth: valued by walking open sell orders from
+	// lowest price up for the line's quantity (CostToBuy): what the
+	// units cost to buy now.
+	AppraisalTierSellDepth = "sell_depth"
 )
+
+// BookLevel is one open order on one side of a book: its price and
+// the units it still holds.
+type BookLevel struct {
+	Price  float64
+	Volume int64
+}
 
 // Appraisal pricing modes for AppraisalBasis.
 const (
@@ -492,16 +504,17 @@ const (
 )
 
 // AppraisalBasis is a user-selected pricing basis: the hub
-// region whose swept typicals speak first, the side of those
-// typicals (or split between them), and a percent modifier
-// applied on top of the selected price. The zero value is the
-// house default: the default region, typical sell, 100%,
-// depth-blind.
+// region whose figures speak first, the side (sell is worth, buy
+// walks the buy orders for each line's quantity, split averages the
+// two), and a percent modifier applied on top of the selected price.
+// CostToBuy instead walks the sell orders for each line's quantity,
+// whatever the mode. The zero value is the house default: the
+// default region, sell, 100%.
 type AppraisalBasis struct {
-	RegionID     int64   // hub region; 0 means the default region
-	Mode         string  // AppraisalModeSell, Buy or Split; "" means sell
-	Percent      float64 // 100 means no modifier
-	WalkBuyDepth bool    // walk buy-order depth for each line's quantity (off by default)
+	RegionID  int64   // hub region; 0 means the default region
+	Mode      string  // AppraisalModeSell, Buy or Split; "" means sell
+	Percent   float64 // 100 means no modifier
+	CostToBuy bool    // walk the sell orders for each line's quantity
 }
 
 // AppraisalLine is one line handed to the appraisal core: a
@@ -583,8 +596,8 @@ type AppraisedLine struct {
 	// SampleCount is how many listings the stored copy or research
 	// median behind the price stands on; zero for every other tier.
 	SampleCount int64
-	// DepthNote describes buy-order depth fill or partial fill when
-	// WalkBuyDepth is active; empty otherwise.
+	// DepthNote describes how a walked line filled (buy mode, split,
+	// CostToBuy); empty otherwise.
 	DepthNote string
 }
 
@@ -1429,6 +1442,11 @@ type Deps interface {
 	// basis independence; only the percent modifier reaches
 	// them. Stored reads only, like AppraiseLines.
 	AppraiseLinesWithBasis(ctx context.Context, lines []AppraisalLine, basis AppraisalBasis) (Appraisal, error)
+	// SellOrderDepth is the sell side of typeIDs' books in regionID
+	// (the global market's for global-market types the region lacks),
+	// lowest price first: the held book at any age, else the stored
+	// top orders. A type with nothing on sale is absent.
+	SellOrderDepth(ctx context.Context, regionID int64, typeIDs []int64) (map[int64][]BookLevel, error)
 	// RefreshSnapshot fetches and stores one snapshot of a character now.
 	RefreshSnapshot(ctx context.Context, ch db.Character, kind string) error
 

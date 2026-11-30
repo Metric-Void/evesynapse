@@ -2296,6 +2296,8 @@ type PubContract struct {
 	DepartedAt          sql.NullTime    `json:"departed_at"`
 	DepartKind          sql.NullString  `json:"depart_kind"`
 	ItemsStoredAt       sql.NullTime    `json:"items_stored_at"`
+	OfferedCost         sql.NullFloat64 `json:"offered_cost"`
+	WantCost            sql.NullFloat64 `json:"want_cost"`
 }
 
 type PubContractBid struct {

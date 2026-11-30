@@ -123,7 +123,7 @@ func TestPlanCarrierValueIsStoredEstSell(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, 5001, prices, unitOf, 1, 1, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 5001, prices, nil, unitOf, 1, 1, nil, planFixtureName, nil)
 
 	const wantValue = 4_300_000_000_000 // 43B ISK in cents
 	for _, preset := range []planPresetTotals{p.Full, p.Optimized} {
@@ -171,7 +171,7 @@ func TestPlanLeafPricesAtForgeTypical(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, 5001, prices, unitOf, 1, 1, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 5001, prices, nil, unitOf, 1, 1, nil, planFixtureName, nil)
 	if len(p.Full.Shopping) != 1 {
 		t.Fatalf("full shopping lines = %d, want 1 (the mineral): %+v", len(p.Full.Shopping), p.Full.Shopping)
 	}
@@ -203,7 +203,7 @@ func TestPlanUnpricedLeafStaysUnpriced(t *testing.T) {
 		t.Error("root cost complete with an unpriced mineral, want incomplete")
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, 5001, prices, unitOf, 1, 1, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 5001, prices, nil, unitOf, 1, 1, nil, planFixtureName, nil)
 	for _, line := range p.Full.Shopping {
 		if line.TypeID == 34 && line.Known {
 			t.Errorf("unpriced mineral carries a price: %+v", line)

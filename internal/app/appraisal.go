@@ -273,24 +273,44 @@ func (app *Application) AppraiseLines(ctx context.Context, lines []module.Apprai
 	return app.AppraiseLinesWithBasis(ctx, lines, module.AppraisalBasis{})
 }
 
-// buyDepthOrder is one open buy order in price-descending order
-// for buy-order depth valuation.
-type buyDepthOrder struct {
+// depthOrder is one open order on one side of a book, for walking
+// a quantity through it.
+type depthOrder struct {
 	price  float64
 	volume int64
 }
 
-type buyDepthBook struct {
-	orders         []buyDepthOrder
+// depthBook is one side of one type's book, best order first: the
+// highest buy first on the buy side, the lowest sell first on the
+// sell side.
+type depthBook struct {
+	orders         []depthOrder
 	asOf           time.Time
 	sourceRegionID int64
 	storedCap      bool
 }
 
-// walkBuyDepth fills up to qty units against open buy orders
-// sorted from highest price down. Returns total filled ISK value,
-// units filled (0..qty), and the number of buy orders consumed.
-func walkBuyDepth(orders []buyDepthOrder, qty int64) (filledValue float64, filledQty int64, ordersUsed int) {
+// bookDepthOrders turns one side of a held book into walk order. A
+// held side is sorted by price ascending, so sells are already
+// cheapest first and buys are reversed to put the highest first.
+func bookDepthOrders(side []bookOrder, buy bool) []depthOrder {
+	orders := make([]depthOrder, len(side))
+	for i := range side {
+		o := side[i]
+		if buy {
+			o = side[len(side)-1-i]
+		}
+		orders[i] = depthOrder{price: o.Price, volume: o.VolumeRemain}
+	}
+	return orders
+}
+
+// walkDepth fills up to qty units against orders given best first:
+// selling into the buy side (what an instant sale gets) or buying
+// from the sell side (what the units cost now). Returns the total
+// ISK value of the filled units, the units filled (0..qty), and the
+// number of orders used.
+func walkDepth(orders []depthOrder, qty int64) (filledValue float64, filledQty int64, ordersUsed int) {
 	if qty <= 0 {
 		return 0, 0, 0
 	}
@@ -311,46 +331,134 @@ func walkBuyDepth(orders []buyDepthOrder, qty int64) (filledValue float64, fille
 	return filledValue, filledQty, ordersUsed
 }
 
-// loadBuyDepthBooks reads open buy orders (price descending) for
-// typeIDs in regionID, preferring the full in-memory swept hub
-// book at any age (asOf is its sweep time) and falling back to the
-// top stored buy orders in market_book_orders. Global-market types (PLEX) absent from
-// regionID read from the global market book under the same rule.
-func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]buyDepthBook, error) {
-	out := make(map[int64]buyDepthBook, len(typeIDs))
+// depthWalk walks qty units through one side of a book: the buy side
+// for an instant sale, the sell side for the cost to buy now. On the
+// buy side p.unit is the average price of the filled units; on the
+// sell side it is the cost of all qty units over qty, with any units
+// past the book priced at the highest sell walked (the planner's
+// walkSellCents uses the same rule). p.ok is false when nothing
+// filled, and note says how the fill went in the words the appraisal
+// shows beside the line.
+func depthWalk(bk depthBook, qty int64, buy bool) (p appraisalPrice, filled int64, note string) {
+	val, filled, used := walkDepth(bk.orders, qty)
+	if filled == 0 {
+		return appraisalPrice{}, 0, ""
+	}
+	tier, word := module.AppraisalTierSellDepth, "sell order"
+	if buy {
+		tier, word = module.AppraisalTierBuyDepth, "buy order"
+	}
+	if used != 1 {
+		word += "s"
+	}
+	p = appraisalPrice{unit: val / float64(filled), tier: tier, asOf: bk.asOf, ok: true}
+	if filled == qty {
+		return p, filled, fmt.Sprintf("Filled across %d %s", used, word)
+	}
+	across := fmt.Sprintf("%d %s", used, word)
+	if bk.storedCap && len(bk.orders) >= storedBookDepth {
+		across = fmt.Sprintf("top %d stored %s", used, word)
+	}
+	avgFilled := p.unit
+	rest := "unfilled"
+	if !buy {
+		// Every order was used, so the last valid one is the highest.
+		var highest float64
+		for _, o := range bk.orders {
+			if o.price > 0 && o.volume > 0 {
+				highest = o.price
+			}
+		}
+		p.unit = (val + float64(qty-filled)*highest) / float64(qty)
+		rest = "more priced at the highest sell, " + esi.FormatISK(highest) + " ISK"
+	}
+	return p, filled, fmt.Sprintf("Partial fill: %s of %s units filled across %s (%s ISK avg on filled); %s %s",
+		esi.FormatInt(filled), esi.FormatInt(qty), across, esi.FormatISK(avgFilled), esi.FormatInt(qty-filled), rest)
+}
+
+// loadBuyDepthBooks reads the buy side of typeIDs' books in
+// regionID, highest first; see loadDepthBooks.
+func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]depthBook, error) {
+	return app.loadDepthBooks(ctx, regionID, typeIDs, true)
+}
+
+// loadSellDepthBooks reads the sell side of typeIDs' books in
+// regionID, lowest first; see loadDepthBooks.
+func (app *Application) loadSellDepthBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]depthBook, error) {
+	return app.loadDepthBooks(ctx, regionID, typeIDs, false)
+}
+
+// SellOrderDepth implements module.Deps: the sell side of typeIDs'
+// books in regionID, lowest price first (see loadDepthBooks).
+func (app *Application) SellOrderDepth(ctx context.Context, regionID int64, typeIDs []int64) (map[int64][]module.BookLevel, error) {
+	books, err := app.loadSellDepthBooks(ctx, regionID, typeIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64][]module.BookLevel, len(books))
+	for id, bk := range books {
+		levels := make([]module.BookLevel, 0, len(bk.orders))
+		for _, o := range bk.orders {
+			if o.price > 0 && o.volume > 0 {
+				levels = append(levels, module.BookLevel{Price: o.price, Volume: o.volume})
+			}
+		}
+		if len(levels) > 0 {
+			out[id] = levels
+		}
+	}
+	return out, nil
+}
+
+// loadDepthBooks reads one side of typeIDs' books in regionID, best
+// order first, preferring the full in-memory swept book at any age
+// (asOf is its sweep time) and falling back to the top stored
+// orders in market_book_orders (storedCap set, so a walk that runs
+// out can say it saw only the stored depth). Global-market types
+// (PLEX) absent from regionID read from the global market book
+// under the same rule.
+func (app *Application) loadDepthBooks(ctx context.Context, regionID int64, typeIDs []int64, buy bool) (map[int64]depthBook, error) {
+	out := make(map[int64]depthBook, len(typeIDs))
 	if len(typeIDs) == 0 {
 		return out, nil
+	}
+	isBuy := int64(0)
+	if buy {
+		isBuy = 1
 	}
 	loadRegion := func(regID int64, ids []int64) error {
 		if hb := app.heldHubBook(regID); hb != nil {
 			for _, id := range ids {
 				tb := hb.types[id]
-				if tb == nil || len(tb.buys) == 0 {
+				if tb == nil {
 					continue
 				}
-				orders := make([]buyDepthOrder, len(tb.buys))
-				for i := range tb.buys {
-					bo := tb.buys[len(tb.buys)-1-i]
-					orders[i] = buyDepthOrder{price: bo.Price, volume: bo.VolumeRemain}
+				side := tb.sells
+				if buy {
+					side = tb.buys
 				}
-				out[id] = buyDepthBook{
-					orders:         orders,
+				if len(side) == 0 {
+					continue
+				}
+				out[id] = depthBook{
+					orders:         bookDepthOrders(side, buy),
 					asOf:           hb.sweptAt,
 					sourceRegionID: regID,
 				}
 			}
 			return nil
 		}
-		rows, err := app.queries.ListMarketBookBuyOrdersForTypes(ctx, db.ListMarketBookBuyOrdersForTypesParams{
-			RegionID: regID,
-			Column2:  ids,
+		rows, err := app.queries.ListMarketBookSideOrdersForTypes(ctx, db.ListMarketBookSideOrdersForTypesParams{
+			RegionID:   regID,
+			TypeIds:    ids,
+			IsBuyOrder: isBuy,
 		})
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
 			bk := out[r.TypeID]
-			bk.orders = append(bk.orders, buyDepthOrder{price: r.Price, volume: r.VolumeRemain})
+			bk.orders = append(bk.orders, depthOrder{price: r.Price, volume: r.VolumeRemain})
 			if r.UpdatedAt.After(bk.asOf) {
 				bk.asOf = r.UpdatedAt
 			}
@@ -361,7 +469,7 @@ func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, t
 		return nil
 	}
 	if err := loadRegion(regionID, typeIDs); err != nil {
-		return nil, fmt.Errorf("appraisal: buy book depth: %w", err)
+		return nil, fmt.Errorf("book depth: %w", err)
 	}
 	if globalMarketRegion != 0 && globalMarketRegion != regionID {
 		var missing []int64
@@ -372,7 +480,7 @@ func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, t
 		}
 		if len(missing) > 0 {
 			if err := loadRegion(globalMarketRegion, missing); err != nil {
-				return nil, fmt.Errorf("appraisal: global buy book depth: %w", err)
+				return nil, fmt.Errorf("global book depth: %w", err)
 			}
 		}
 	}
@@ -439,12 +547,18 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			fbs[id] = p.Fallback
 		}
 	}
-	var buyBooks map[int64]buyDepthBook
-	if basis.WalkBuyDepth {
-		buyBooks, err = app.loadBuyDepthBooks(ctx, regionID, typeIDs)
-		if err != nil {
-			return out, err
-		}
+	// The books a line walks for its quantity: the sell side for the
+	// cost to buy now, the buy side for an instant sale (buy mode, and
+	// the buy half of split).
+	var books map[int64]depthBook
+	switch {
+	case basis.CostToBuy:
+		books, err = app.loadSellDepthBooks(ctx, regionID, typeIDs)
+	case mode == module.AppraisalModeBuy || mode == module.AppraisalModeSplit:
+		books, err = app.loadBuyDepthBooks(ctx, regionID, typeIDs)
+	}
+	if err != nil {
+		return out, fmt.Errorf("appraisal: %w", err)
 	}
 
 	// Stored abyssal estimates for the singleton lines: a
@@ -552,50 +666,63 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			al.Tier = module.AppraisalTierAbyssal
 			al.AsOf = ab.ScoredAt.Time
 			al.Priced = true
-		} else if basis.WalkBuyDepth {
-			bk := buyBooks[ln.TypeID]
-			val, filled, used := walkBuyDepth(bk.orders, ln.Quantity)
-			if filled == 0 {
-				al.DepthNote = "No open buy orders in this region"
-			} else {
-				al.LineValue = val
+		} else {
+			sell := func() appraisalPrice {
+				return resolveAppraisalSell(own[ln.TypeID], tvs[ln.TypeID], fbs[ln.TypeID], now)
+			}
+			buy := func() appraisalPrice {
+				return resolveAppraisalBuy(own[ln.TypeID], fbs[ln.TypeID], now)
+			}
+			bk := books[ln.TypeID]
+			walked, filled, note := depthWalk(bk, max(ln.Quantity, 1), !basis.CostToBuy)
+			var p appraisalPrice
+			value := -1.0 // -1: the unit price times the quantity
+			switch {
+			case basis.CostToBuy && walked.ok:
+				p = walked
+			case basis.CostToBuy:
+				p, note = sell(), "Nothing on sale in this region"
+			case mode == module.AppraisalModeBuy && walked.ok:
+				// An instant sale gets only what the buy orders
+				// take: units past them stay unpriced.
+				p = walked
+				value = walked.unit * float64(min(filled, ln.Quantity))
 				if ln.Quantity > 0 {
-					al.UnitPrice = val / float64(ln.Quantity)
+					p.unit = value / float64(ln.Quantity)
 				}
-				al.Tier = module.AppraisalTierBuyDepth
-				al.AsOf = bk.asOf
-				al.Priced = true
-				if bk.sourceRegionID != 0 && bk.sourceRegionID != regionID {
-					al.SourceRegionID = bk.sourceRegionID
-				}
-				orderWord := "buy orders"
-				if used == 1 {
-					orderWord = "buy order"
-				}
-				if filled == ln.Quantity {
-					al.DepthNote = fmt.Sprintf("Filled across %d %s", used, orderWord)
+			case mode == module.AppraisalModeBuy:
+				p, note = buy(), "No open buy orders in this region"
+			case mode == module.AppraisalModeSplit:
+				b := buy()
+				if walked.ok {
+					b = walked
 				} else {
-					avgFilled := val / float64(filled)
-					unfilled := ln.Quantity - filled
-					if bk.storedCap && len(bk.orders) >= storedBookDepth {
-						al.DepthNote = fmt.Sprintf("Partial fill: %s of %s units filled across top %d stored %s (%s ISK avg on filled); %s unfilled",
-							esi.FormatInt(filled), esi.FormatInt(ln.Quantity), used, orderWord, esi.FormatISK(avgFilled), esi.FormatInt(unfilled))
-					} else {
-						al.DepthNote = fmt.Sprintf("Partial fill: %s of %s units filled across %d %s (%s ISK avg on filled); %s unfilled",
-							esi.FormatInt(filled), esi.FormatInt(ln.Quantity), used, orderWord, esi.FormatISK(avgFilled), esi.FormatInt(unfilled))
+					note = ""
+				}
+				p = splitAppraisalPrice(sell(), b)
+			default:
+				p = sell()
+			}
+			if p.ok {
+				al.UnitPrice, al.LineValue = p.unit, p.unit*float64(ln.Quantity)
+				if value >= 0 {
+					al.LineValue = value
+				}
+				al.Tier, al.AsOf, al.Priced = p.tier, p.asOf, true
+				switch {
+				case (p.tier == module.AppraisalTierBuyDepth || p.tier == module.AppraisalTierSellDepth) && bk.sourceRegionID != 0 && bk.sourceRegionID != regionID:
+					al.SourceRegionID = bk.sourceRegionID
+				case module.IsTypicalTier(p.tier):
+					if row := own[ln.TypeID]; row != nil && row.RegionID != regionID {
+						// The price spoke from another region's book
+						// (the global market's, per the fill above):
+						// the line carries that provenance so no
+						// reader words it as the basis hub's price.
+						al.SourceRegionID = row.RegionID
 					}
 				}
 			}
-		} else if p := resolveAppraisalPriceMode(own[ln.TypeID], tvs[ln.TypeID], fbs[ln.TypeID], now, mode); p.ok {
-			al.UnitPrice, al.LineValue = p.unit, p.unit*float64(ln.Quantity)
-			al.Tier, al.AsOf, al.Priced = p.tier, p.asOf, true
-			if row := own[ln.TypeID]; row != nil && row.RegionID != regionID && module.IsTypicalTier(p.tier) {
-				// The price spoke from another region's book
-				// (the global market's, per the fill above):
-				// the line carries that provenance so no
-				// reader words it as the basis hub's price.
-				al.SourceRegionID = row.RegionID
-			}
+			al.DepthNote = note
 		}
 		if researched && al.Tier != module.AppraisalTierResearchMedian {
 			al.ResearchUnmatched = true
@@ -634,7 +761,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}
@@ -643,7 +770,8 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 }
 
 // appraisalDealRatio is a contract's effective cost over
-// its appraised offered value, and it exists only under full
+// what its offered items cost to buy now (res is the
+// CostToBuy appraisal), and it exists only under full
 // coverage on both sides: a ratio over a partial appraisal
 // would be a lie of precision, so partial coverage stores no
 // ratio and never flags. The cost is what the buyer hands
@@ -753,6 +881,17 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 	if err != nil {
 		return err
 	}
+	// The deal is judged on what the items cost to buy now: each
+	// line's quantity walks The Forge's sell orders, and items with
+	// no market keep their estimates (abyssal, copy and research
+	// medians price before any walk). res stays the worth-based value
+	// the pages show.
+	cost, err := app.AppraiseLinesWithBasis(ctx, lines, module.AppraisalBasis{
+		RegionID: module.TheForgeRegionID, Mode: module.AppraisalModeSell, Percent: 100, CostToBuy: true,
+	})
+	if err != nil {
+		return err
+	}
 
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
@@ -774,9 +913,10 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 			return fmt.Errorf("store line %d: %w", it.RecordID, err)
 		}
 	}
-	ratio, hasRatio := appraisalDealRatio(contract, res)
+	ratio, hasRatio := appraisalDealRatio(contract, cost)
 	params := db.UpdatePublicContractAppraisalParams{
 		ContractID: contractID, OfferedValue: res.OfferedValue, WantValue: res.WantValue,
+		OfferedCost: cost.OfferedValue, WantCost: cost.WantValue,
 		PricedLines: int64(res.PricedOffered), TotalLines: int64(res.OfferedLines),
 		TierMix: appraisalTierMix(res.Lines), PricedAt: now,
 	}

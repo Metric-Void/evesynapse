@@ -85,7 +85,7 @@ type marketLPView struct {
 	Picker      module.RegionPicker
 	Stores      []marketLPStore
 	StoreID     int64
-	Instant     bool // value at the typical buy (sell at once) instead of the typical sell
+	Instant     bool // value at the best buy (sell at once) instead of listing at the best sell
 	MinVolume   int64
 	MinISKPerLP float64
 	MaxISKPerLP float64
@@ -256,9 +256,9 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			logging.Errorf("lp store: requirements: %v", err)
 		}
 		// One stored-stat read prices every requirement on the
-		// page for the icons' tooltips: the stat pack's averages
-		// first, its typicals as the fallback, an honest gap
-		// when neither is stored.
+		// page for the icons' tooltips: its best sell (what the
+		// offer pays for it) and best buy, an honest gap when
+		// nothing is on that side of the book.
 		prices := map[int64]db.ListLPRequirementPricesRow{}
 		if len(reqRows) > 0 {
 			ids := make([]int64, 0, len(reqRows))
@@ -300,14 +300,14 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			}
 			sell, buy := "no market", "no market"
 			if p, ok := prices[q.TypeID]; ok {
-				if v := firstStoredPrice(p.SellAvg, p.TypicalSell); v > 0 {
-					sell = esi.FormatISK(v)
+				if p.BestSell > 0 {
+					sell = esi.FormatISK(p.BestSell)
 				}
-				if v := firstStoredPrice(p.BuyAvg, p.TypicalBuy); v > 0 {
-					buy = esi.FormatISK(v)
+				if p.BestBuy > 0 {
+					buy = esi.FormatISK(p.BestBuy)
 				}
 			}
-			req.TipLines = "Needs|" + req.Quantity + ";Avg sell|" + sell + ";Avg buy|" + buy
+			req.TipLines = "Needs|" + req.Quantity + ";Best sell|" + sell + ";Best buy|" + buy
 			req.Sell = sell
 			reqs[k] = append(reqs[k], req)
 		}
@@ -578,13 +578,6 @@ func (v *marketLPView) finishConsole(q url.Values) {
 
 // firstStoredPrice is the first usable figure of a stored pair:
 // the stat pack's average where it stored one, else its typical.
-func firstStoredPrice(avg, typical float64) float64 {
-	if avg > 0 {
-		return avg
-	}
-	return typical
-}
-
 // lpParams is the stored-values query for this view at a row cap.
 func (v *marketLPView) lpParams(cap int64) db.ListLPOfferValuesParams {
 	p := db.ListLPOfferValuesParams{

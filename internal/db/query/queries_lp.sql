@@ -73,13 +73,13 @@ WHERE v.region_id = $1
 -- name: RefreshLPOfferValues :execrows
 -- Values every mirrored offer in one region from the stat pack's
 -- stored rows, upserting only rows whose computed figures changed.
--- The product sells at its typical sell (into sell orders, net of
--- broker fee and sales tax via sell_net_factor) or its typical buy
--- (instant sale into buy orders, net of sales tax via buy_net_factor);
--- every required item is bought at its typical sell. Unpriced when the
--- product is a blueprint copy (its original's market is not its price),
--- when the product has no typical price, or when any required item has
--- none.
+-- The product is listed at its best sell (net of broker fee and sales
+-- tax via sell_net_factor) or sold at once into its best buy (net of
+-- sales tax via buy_net_factor); every required item is bought at its
+-- best sell, what it costs now. Unpriced when the product is a
+-- blueprint copy (its original's market is not its price), when the
+-- product has neither price, or when any required item has nothing on
+-- sale.
 INSERT INTO lp_offer_values (region_id, corporation_id, offer_id, type_id, quantity, lp_cost, isk_cost,
     required_cost, unit_sell, unit_buy, isk_per_lp_sell, isk_per_lp_buy, unpriced_reason,
     daily_volume, sell_chg_7d, volatility_30d, prices_at, updated_at)
@@ -93,11 +93,11 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(s.typical_sell, 0) AS unit_sell,
-           COALESCE(s.typical_buy, 0) AS unit_buy,
+           COALESCE(s.best_sell, 0) AS unit_sell,
+           COALESCE(s.best_buy, 0) AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(s.typical_sell, 0) <= 0 AND COALESCE(s.typical_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN COALESCE(s.best_sell, 0) <= 0 AND COALESCE(s.best_buy, 0) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
@@ -109,8 +109,8 @@ FROM (
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(rs.typical_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(rs.typical_sell, 0) <= 0) AS missing
+               SUM(q.quantity * COALESCE(rs.best_sell, 0)) AS cost,
+               COUNT(*) FILTER (WHERE COALESCE(rs.best_sell, 0) <= 0) AS missing
         FROM lp_offer_requirements q
         LEFT JOIN market_region_stats rs ON rs.region_id = sqlc.arg(region_id)::bigint AND rs.type_id = q.type_id
         GROUP BY q.corporation_id, q.offer_id
@@ -172,11 +172,11 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(s.typical_sell, 0) AS unit_sell,
-           COALESCE(s.typical_buy, 0) AS unit_buy,
+           COALESCE(s.best_sell, 0) AS unit_sell,
+           COALESCE(s.best_buy, 0) AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(s.typical_sell, 0) <= 0 AND COALESCE(s.typical_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN COALESCE(s.best_sell, 0) <= 0 AND COALESCE(s.best_buy, 0) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
@@ -189,8 +189,8 @@ FROM (
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(rs.typical_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(rs.typical_sell, 0) <= 0) AS missing
+               SUM(q.quantity * COALESCE(rs.best_sell, 0)) AS cost,
+               COUNT(*) FILTER (WHERE COALESCE(rs.best_sell, 0) <= 0) AS missing
         FROM affected af2
         JOIN lp_offer_requirements q ON q.corporation_id = af2.corporation_id AND q.offer_id = af2.offer_id
         LEFT JOIN market_region_stats rs ON rs.region_id = sqlc.arg(region_id)::bigint AND rs.type_id = q.type_id
@@ -266,9 +266,10 @@ ORDER BY corporation_id, offer_id, type_id;
 
 -- name: ListLPRequirementPrices :many
 -- The stat pack's stored prices for a set of items in one
--- region: what the requirement icons' tooltips show. One bounded
+-- region: the best sell and best buy the requirement icons' tooltips
+-- show, the best sell being what each costs in the offer. One bounded
 -- read prices every requirement on the page, however they
 -- spread across its offers.
-SELECT type_id, sell_avg, buy_avg, typical_sell, typical_buy
+SELECT type_id, best_sell, best_buy
 FROM market_region_stats
 WHERE region_id = $1 AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);

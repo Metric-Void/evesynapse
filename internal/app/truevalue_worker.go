@@ -371,16 +371,13 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// price is not one either: a leaf no house source knows is
 	// unpriced, and whatever builds from it stays unpriced with it,
 	// an honest gap, never a fossil. The EIV base for job fees
-	// follows the planner: adjusted where present, average behind
-	// it (fees only).
+	// follows the planner and the game: the adjusted price only; an
+	// input without one adds nothing to the fee.
 	leafPrice := func(typeID int64) (float64, bool) { return priceOf(typeID) }
 	adjusted := make(map[int64]float64, len(guide))
 	for id, p := range guide {
-		switch {
-		case p.AdjustedPrice > 0:
+		if p.AdjustedPrice > 0 {
 			adjusted[id] = p.AdjustedPrice
-		case p.AveragePrice > 0:
-			adjusted[id] = p.AveragePrice
 		}
 	}
 	// One coster for the pass: hulls price through RootCost

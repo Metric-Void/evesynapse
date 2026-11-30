@@ -163,9 +163,9 @@ func TestPlannerRendersFromLocalData(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -244,9 +244,9 @@ func TestPlannerJSONPayload(t *testing.T) {
 		{ItemID: 1, TypeID: 2002, Quantity: -1, MaterialEfficiency: 8, TimeEfficiency: 12, Runs: -1},
 	})
 	seedSnapshot(t, q, fixtureCharA, esi.SnapIndustryJobs, `[]`)
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -390,7 +390,7 @@ func TestPlannerJitaMarket(t *testing.T) {
 	if p.Optimized.Landed != 3000 || p.Optimized.Value != 110000 {
 		t.Errorf("jita landed/value = %v/%v, want 3000/110000", p.Optimized.Landed, p.Optimized.Value)
 	}
-	if p.Market != "10000002" || !strings.Contains(p.PricesNote, "The Forge sell rows as of") || !strings.Contains(p.PricesNote, "Jita market elsewhere") {
+	if p.Market != "10000002" || !strings.Contains(p.PricesNote, "Inputs at The Forge best sell as of") || !strings.Contains(p.PricesNote, "house values elsewhere") {
 		t.Errorf("market/note = %q/%q, want region id + layered note", p.Market, p.PricesNote)
 	}
 	code, body = getPage(t, app, cookie, "/planner/?product=1001&runs=1&market=jita")
@@ -421,7 +421,7 @@ func TestPlannerJitaMarket(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &d); err != nil {
 		t.Fatalf("planner domain json decodes: %v", err)
 	}
-	if d.Market != "10000043" || !strings.Contains(d.PricesNote, "Domain sell rows as of") || !strings.Contains(d.PricesNote, "Jita market elsewhere") {
+	if d.Market != "10000043" || !strings.Contains(d.PricesNote, "Inputs at Domain best sell as of") || !strings.Contains(d.PricesNote, "house values elsewhere") {
 		t.Errorf("domain market/note = %q/%q, want region id + layered note", d.Market, d.PricesNote)
 	}
 	code, csv = getPage(t, app, cookie, "/planner/?product=1001&runs=1&market=10000043&format=csv")
@@ -455,9 +455,9 @@ func TestPlannerRegionWithoutRowsFallsBackToGuide(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -477,7 +477,7 @@ func TestPlannerRegionWithoutRowsFallsBackToGuide(t *testing.T) {
 	if p.Market != "10000043" {
 		t.Errorf("market = %q, want the picked region id", p.Market)
 	}
-	if !strings.Contains(p.PricesNote, "no sell rows on file yet; Jita market shown.") {
+	if !strings.Contains(p.PricesNote, "no sell rows on file yet; house values shown.") {
 		t.Errorf("prices note = %q, want the fallback note", p.PricesNote)
 	}
 	// Same totals as the plain Jita-market plan: 142.16 landed
@@ -525,9 +525,9 @@ func TestPlannerStructureBonuses(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
