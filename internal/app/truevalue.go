@@ -23,7 +23,8 @@ import (
 // was needed. Prices now resolve in the house order (my
 // ruling, 2026-10-17):
 //
-//     Forge swept typical sell  ->  true-value estimated sell
+//     Forge worth  ->  true-value estimated sell  ->  Forge best sell
+//     ->  labeled fallback  ->  stale own row  ->  build cost
 //     ->  unpriced
 //
 // The guide's average is banned as a price source outright and
@@ -150,10 +151,10 @@ func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.A
 
 // houseValuations returns one unit's value per type in the
 // appraisal tool's house order, sell side (resolveAppraisalPriceMode):
-// The Forge's swept typical sell while fresh, then the stored
-// estimated sell, then the labeled outside fallback while inside its
-// expiry, then the swept typical however old, then the stored build
-// cost. A type The Forge carries no row for reads its global-market
+// The Forge's worth while fresh, then the stored estimated sell,
+// then the best sell while fresh, then the labeled outside fallback
+// while inside its expiry, then the worth or best sell however old,
+// then the stored build cost. A type The Forge carries no row for reads its global-market
 // row (a global-market type's book is its market everywhere). Types
 // no tier prices are absent: CCP's guide average never prices
 // anything. Assets, net worth, profit and every other valuation read

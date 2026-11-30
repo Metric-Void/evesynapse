@@ -468,7 +468,7 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 	}
 	note := ""
 	if estimated+other > 0 {
-		note = fmt.Sprintf("%d of %d PI commodities price at The Forge's typical sell; %d use the stored estimated sell and %d another source in the house order.", fromForge, len(names), estimated, other)
+		note = fmt.Sprintf("%d of %d PI commodities price from our own Forge market figures; %d use the stored estimated sell and %d another source in the house order.", fromForge, len(names), estimated, other)
 	}
 	if missing := len(names) - priced; missing > 0 {
 		if note != "" {

@@ -2779,9 +2779,15 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			case l.Tier == module.AppraisalTierEstimate:
 				pl.BasisText = "Estimated sell: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierAbyssal:
-				pl.BasisText = "Abyssal Typical: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Our abyssal estimate: " + formatShortISK(l.LineValueNum)
+			case l.Tier == module.AppraisalTierWorth:
+				pl.BasisText = "Forge recent trades: " + formatShortISK(l.LineValueNum)
+			case l.Tier == module.AppraisalTierBestSell:
+				pl.BasisText = "Forge best sell: " + formatShortISK(l.LineValueNum)
+			case l.Tier == module.AppraisalTierFallback:
+				pl.BasisText = "Fuzzwork aggregate: " + formatShortISK(l.LineValueNum)
 			default:
-				pl.BasisText = "Typical Jita Price: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Forge typical: " + formatShortISK(l.LineValueNum)
 			}
 			if l.Tier != "" && l.Tier != module.AppraisalTierUnpriced {
 				tiers[l.Tier] = true

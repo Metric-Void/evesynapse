@@ -290,7 +290,7 @@ func TestContractPanelFragment(t *testing.T) {
 	}
 	mustContain(t, "panel 7001", body,
 		"Contract Line Appraisal (Forge Sweep)", "Tritanium",
-		"Typical Jita Price: 1.00K ISK",
+		"Forge typical: 1.00K ISK",
 		"ID: 7001", "Issued by Issuer One (Pilot)",
 		"Deal Execution Summary", "Asking Price:", "850 ISK",
 		"EveSynapse Value:", "Estimated Spread:", "150 ISK (15.0%)",
@@ -332,7 +332,7 @@ func TestContractPanelAbyssal(t *testing.T) {
 	mustContain(t, "panel 8501", body,
 		"Contract Line Appraisal (Abyssal Neural Model)",
 		"Abyssal Test Damage", "[Roll 45/100]",
-		"Abyssal Typical: 205.00M ISK",
+		"Our abyssal estimate: 205.00M ISK",
 		"Mutaplasmid Attributes", "Est Range: 180.00M – 240.00M ISK",
 		"Damage Multiplier", "&#43;18.0% (80%)",
 		"Capacitor Need", "CPU", `data-w="80"`, `data-w="2"`)
@@ -418,7 +418,7 @@ func TestContractSearchNegativeSpread(t *testing.T) {
 
 	_, body := getAnon(t, app, "/contracts/search/")
 	mustContain(t, "negative spread row", body,
-		"compared against our swept typicals pricing model",
+		"judged against what they cost to buy now",
 		"-1.00K ISK spread")
 	if n := strings.Count(body, `class="cs-spread neg"`); n != 1 {
 		t.Errorf("negative spread rows: got %d, want 1 (the underwater exchange only)", n)
