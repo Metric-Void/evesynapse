@@ -661,19 +661,33 @@ func (app *Application) attachNotExplained(ctx context.Context, view *profitView
 	copy(held, view.Positions)
 	sort.Slice(held, func(i, j int) bool { return held[i].value > held[j].value })
 	limit := min(len(held), 20)
+	// One read for the held types' starting prices: each type's first
+	// stored day on or after the window's start.
+	typeIDs := make([]int64, 0, limit)
+	for _, p := range held[:limit] {
+		if p.qty > 0 && p.value > 0 {
+			typeIDs = append(typeIDs, p.TypeID)
+		}
+	}
+	start := make(map[int64]float64, len(typeIDs))
+	if len(typeIDs) > 0 {
+		rows, err := app.queries.ListMarketRegionStatsDailyFirstSince(ctx, db.ListMarketRegionStatsDailyFirstSinceParams{
+			RegionID: defaultMarketRegion, TypeIds: typeIDs, Since: fromDay,
+		})
+		if err != nil {
+			logging.Errorf("profit: price drift: %v", err)
+		}
+		for _, r := range rows {
+			start[r.TypeID] = r.TypicalSell
+		}
+	}
 	var drift float64
 	priced := false
 	for _, p := range held[:limit] {
-		if p.qty <= 0 || p.value <= 0 {
+		if p.qty <= 0 || p.value <= 0 || start[p.TypeID] <= 0 {
 			continue
 		}
-		rows, err := app.queries.ListMarketRegionStatsDailyRecent(ctx, db.ListMarketRegionStatsDailyRecentParams{
-			RegionID: defaultMarketRegion, TypeID: p.TypeID, Since: fromDay, RowLimit: int32(view.Days) + 2,
-		})
-		if err != nil || len(rows) == 0 || rows[0].TypicalSell <= 0 {
-			continue
-		}
-		drift += float64(p.qty) * (p.value/float64(p.qty) - rows[0].TypicalSell)
+		drift += float64(p.qty) * (p.value/float64(p.qty) - start[p.TypeID])
 		priced = true
 	}
 	if !priced {
