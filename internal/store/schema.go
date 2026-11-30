@@ -1166,6 +1166,12 @@ var pgIndustryRecipeBuySideSchema string
 //go:embed schema_pg/198_market_region_sweeps.sql
 var pgMarketRegionSweepsSchema string
 
+// Step 199: stored book rows only for real regions; the made-up
+// regions' rows are deleted.
+//
+//go:embed schema_pg/199_market_book_orders_real_regions.sql
+var pgMarketBookOrdersRealRegionsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1391,6 +1397,7 @@ func schemaSteps() []schemaStep {
 		{196, "market_movers_ranked_hubs_only", pgMarketMoversRankedHubsOnlySchema, ""},
 		{197, "industry_recipe_buy_side", pgIndustryRecipeBuySideSchema, ""},
 		{198, "market_region_sweeps", pgMarketRegionSweepsSchema, ""},
+		{199, "market_book_orders_real_regions", pgMarketBookOrdersRealRegionsSchema, ""},
 	}
 }
 
