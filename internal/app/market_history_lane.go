@@ -12,6 +12,7 @@ package app
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"evesynapse/internal/app/module"
@@ -93,17 +94,38 @@ func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 	}
 }
 
-// walkHistoryPairs reads the history of every stats pair not read
-// since ESI's latest day, historyLaneWindow at a time, and refreshes
+// walkHistoryPairs reads the history of every stats pair, and of
+// every pair historyHeldPairs lists, not read since ESI's latest day, historyLaneWindow at a time, and refreshes
 // each touched region once at the end. It reports whether it reached
 // the end with every pair current (false when ESI's limits, a failed
 // read or a shutdown cut it short), and the items whose history
 // landed.
 func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (complete bool, types []int64) {
-	pairs, err := app.queries.ListMarketRegionStatPairs(ctx, marketHubRegionIDs())
+	statPairs, err := app.queries.ListMarketRegionStatPairs(ctx, marketHubRegionIDs())
 	if err != nil {
 		logging.Errorf("worker: history lane: list pairs: %v", err)
 		return false, nil
+	}
+	pairs := make([]marketKey, len(statPairs))
+	for i, p := range statPairs {
+		pairs[i] = marketKey{RegionID: p.RegionID, TypeID: p.TypeID}
+	}
+	if held := app.historyHeldPairs(ctx, now, pairs); len(held) > 0 {
+		pairs = append(pairs, held...)
+		hubs := map[int64]bool{}
+		for _, id := range marketHubRegionIDs() {
+			hubs[id] = true
+		}
+		sort.Slice(pairs, func(i, j int) bool {
+			a, b := pairs[i], pairs[j]
+			if hubs[a.RegionID] != hubs[b.RegionID] {
+				return hubs[a.RegionID]
+			}
+			if a.RegionID != b.RegionID {
+				return a.RegionID < b.RegionID
+			}
+			return a.TypeID < b.TypeID
+		})
 	}
 	fetchable := app.historyFetchableTypes(ctx)
 	touched := map[int64]bool{}
@@ -120,13 +142,12 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		var due []marketKey
 		kinds := make([]string, 0, end-start)
 		keys := make([]marketKey, 0, end-start)
-		for _, p := range pairs[start:end] {
-			// ListMarketRegionStatPairs holds only real regions, so no
-			// made-up region id reaches ESI.
-			if fetchable != nil && !fetchable[p.TypeID] {
+		for _, k := range pairs[start:end] {
+			// Both pair lists hold only real regions, so no made-up
+			// region id reaches ESI.
+			if fetchable != nil && !fetchable[k.TypeID] {
 				continue
 			}
-			k := marketKey{RegionID: p.RegionID, TypeID: p.TypeID}
 			keys = append(keys, k)
 			kinds = append(kinds, marketFetchKind("history", k))
 		}
@@ -170,6 +191,69 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		}
 	}
 	return !missed, nil
+}
+
+// historyHeldDays is how far back a traded day keeps a pair with no
+// stats row in the history walk.
+const historyHeldDays = 30
+
+// historyHeldPairs lists the real-region pairs with a traded day in
+// the last historyHeldDays and no stats row: items with no open
+// orders, whose history no sweep would otherwise keep current. It is
+// built once per ESI publish day, from the history held in memory or,
+// without it, one scan of the table. statPairs is the walk's stats
+// pair list.
+func (app *Application) historyHeldPairs(ctx context.Context, now time.Time, statPairs []marketKey) []marketKey {
+	published := module.HistoryPublishedAt(now)
+	app.historyLaneMu.Lock()
+	if app.historyHeldDay.Equal(published) {
+		held := app.historyHeld
+		app.historyLaneMu.Unlock()
+		return held
+	}
+	app.historyLaneMu.Unlock()
+
+	var held []marketKey
+	if app.historyMemOn() {
+		stats := make(map[marketKey]bool, len(statPairs))
+		for _, k := range statPairs {
+			stats[k] = true
+		}
+		cutoff := histToday(now) - historyHeldDays
+		app.histMem.mu.RLock()
+		for k, days := range app.histMem.series {
+			// K-space and the global market: the regions ESI has a
+			// market for.
+			if stats[k] || (k.RegionID >= 11000000 && k.RegionID != globalMarketRegion) {
+				continue
+			}
+			for _, d := range daysFrom(days, cutoff) {
+				if d.volume > 0 {
+					held = append(held, k)
+					break
+				}
+			}
+		}
+		app.histMem.mu.RUnlock()
+	} else {
+		since := now.UTC().AddDate(0, 0, -historyHeldDays).Format(time.DateOnly)
+		rows, err := app.queries.ListMarketHistoryPairsWithoutStats(ctx, since)
+		if err != nil {
+			// Kept empty for the day: the scan is too heavy to retry
+			// every pass.
+			logging.Errorf("worker: history lane: list held pairs: %v", err)
+		}
+		for _, r := range rows {
+			held = append(held, marketKey{RegionID: r.RegionID, TypeID: r.TypeID})
+		}
+	}
+	app.historyLaneMu.Lock()
+	app.historyHeldDay, app.historyHeld = published, held
+	app.historyLaneMu.Unlock()
+	if len(held) > 0 {
+		logging.Infof("worker: history lane: %d pairs with recent trades and no open orders join the walk", len(held))
+	}
+	return held
 }
 
 // stillFetchable drops the pairs whose type ESI refused since the walk

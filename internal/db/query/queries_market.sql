@@ -138,6 +138,20 @@ LIMIT sqlc.arg(row_limit)::bigint;
 SELECT region_id, type_id FROM market_region_stats
 WHERE region_id < 11000000 OR region_id = 19000001
 ORDER BY (region_id = ANY(sqlc.arg(hub_regions)::bigint[])) DESC, region_id, type_id;
+-- name: ListMarketHistoryPairsWithoutStats :many
+-- Every (region, item) in a real region with a traded day on or after
+-- since and no stats row: items with no open orders whose history is
+-- still kept current. A full scan of market_history, so the history
+-- lane runs it once per ESI publish day, and only when the history is
+-- not held in memory.
+SELECT h.region_id, h.type_id FROM market_history h
+WHERE (h.region_id < 11000000 OR h.region_id = 19000001)
+  AND h.date >= sqlc.arg(since)::text AND h.volume > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM market_region_stats s
+    WHERE s.region_id = h.region_id AND s.type_id = h.type_id
+  )
+GROUP BY h.region_id, h.type_id;
 -- name: RefreshAggregateHistory :execrows
 -- A made-up region's daily history from its member regions' rows, per
 -- item and day from since on: volume and order count summed, the
