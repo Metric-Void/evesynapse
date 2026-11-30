@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"evesynapse/internal/buildplan"
+	"evesynapse/internal/fitview"
 )
 
 // planFossilAdjusted is the real adjusted price from the Hel's
@@ -35,25 +36,41 @@ func planCarrierRecipes() buildplan.Source {
 // fixture: the mineral and the component trade in The Forge
 // (typical sells on file), the hull trades only by contract
 // (a stored estimated sell, no typical).
-func planCarrierSources() (ids []int64, typicals, estSells map[int64]float64) {
+func planCarrierSources() (ids []int64, values map[int64]fitview.HouseValue) {
 	ids = []int64{5001, 5002, 34}
-	typicals = map[int64]float64{34: 6.5, 5002: 900}
-	estSells = map[int64]float64{5001: 43_000_000_000}
-	return ids, typicals, estSells
+	return ids, planHouse(map[int64]float64{34: 6.5, 5002: 900}, map[int64]float64{5001: 43_000_000_000})
 }
 
-// TestResolvePlanPricesHouseOrder pins the resolution order:
-// Forge typical first, stored estimated sell behind it, and
-// nothing behind that -- a type neither stored source knows
-// is unpriced. (The guide is not an input to resolution at
-// all: no guide figure, average or adjusted, can reach a plan
-// price.) Resolved prices ride in AveragePrice with the
-// adjusted slot zeroed, so UnitPrice can never fall through.
+// planHouse is house values from typical sells and stored estimates,
+// as HouseValues reports them.
+func planHouse(typicals, estSells map[int64]float64) map[int64]fitview.HouseValue {
+	out := map[int64]fitview.HouseValue{}
+	for id, v := range estSells {
+		out[id] = fitview.HouseValue{Unit: v, Tier: "estimate", Estimate: true}
+	}
+	for id, v := range typicals {
+		out[id] = fitview.HouseValue{Unit: v, Tier: "typical"}
+	}
+	return out
+}
+
+// TestResolvePlanPricesHouseOrder pins the plan's price map: each
+// type at its house value, except that the build-cost tier never
+// prices a plan, and a zero or missing value is unpriced. (The guide
+// is not an input to resolution at all: no guide figure, average or
+// adjusted, can reach a plan price.) Resolved prices ride in
+// AveragePrice with the adjusted slot zeroed, so UnitPrice can never
+// fall through.
 func TestResolvePlanPricesHouseOrder(t *testing.T) {
 	ids := []int64{1, 2, 3, 4, 5}
-	typicals := map[int64]float64{1: 10, 2: 0, 4: 7}
-	estSells := map[int64]float64{1: 99, 2: 42, 3: 0}
-	out := resolvePlanPrices(ids, typicals, estSells)
+	values := map[int64]fitview.HouseValue{
+		1: {Unit: 10, Tier: "typical"},
+		2: {Unit: 42, Tier: "estimate", Estimate: true},
+		3: {Unit: 0, Tier: "estimate", Estimate: true},
+		4: {Unit: 7, Tier: "fallback"},
+		5: {Unit: 55, Tier: "build_cost", Build: true},
+	}
+	out := resolvePlanPrices(ids, values)
 	want := map[int64]float64{1: 10, 2: 42, 4: 7}
 	if len(out) != len(want) {
 		t.Fatalf("resolved %d prices, want %d: %v", len(out), len(want), out)
@@ -71,8 +88,8 @@ func TestResolvePlanPricesHouseOrder(t *testing.T) {
 			t.Errorf("UnitPrice(%d) = %v/%v, want %v/true", id, got, known, price)
 		}
 	}
-	// 3: an estimated sell of zero is no estimate. 5: neither
-	// source has heard of it. Both stay unpriced.
+	// 3: a zero value is no price. 5: only a build cost stands
+	// behind it. Both stay unpriced.
 	for _, id := range []int64{3, 5} {
 		if _, ok := out[id]; ok {
 			t.Errorf("type %d resolved, want it left unpriced", id)
@@ -92,10 +109,10 @@ func TestResolvePlanPricesHouseOrder(t *testing.T) {
 // resolving to that same stored figure is what keeps the two
 // pages from disagreeing about what the product is worth.)
 func TestPlanCarrierValueIsStoredEstSell(t *testing.T) {
-	ids, typicals, estSells := planCarrierSources()
-	prices := resolvePlanPrices(ids, typicals, estSells)
-	if got := prices[5001].AveragePrice; got != estSells[5001] {
-		t.Fatalf("resolved hull price = %v, want the stored estimated sell %v", got, estSells[5001])
+	ids, values := planCarrierSources()
+	prices := resolvePlanPrices(ids, values)
+	if got := prices[5001].AveragePrice; got != values[5001].Unit {
+		t.Fatalf("resolved hull price = %v, want the stored estimated sell %v", got, values[5001].Unit)
 	}
 	res, err := buildplan.Build(planCarrierRecipes(), 5001, buildplan.Input{
 		Runs: 1, Prices: prices,
@@ -143,8 +160,8 @@ func TestPlanCarrierValueIsStoredEstSell(t *testing.T) {
 // statistic. The fixture mineral's typical (6.5) deliberately
 // differs from the averages such a statistic would carry.
 func TestPlanLeafPricesAtForgeTypical(t *testing.T) {
-	ids, typicals, estSells := planCarrierSources()
-	prices := resolvePlanPrices(ids, typicals, estSells)
+	ids, values := planCarrierSources()
+	prices := resolvePlanPrices(ids, values)
 	res, err := buildplan.Build(planCarrierRecipes(), 5001, buildplan.Input{
 		Runs: 1, Prices: prices,
 		Adjusted:  map[int64]float64{34: 5.5, 5002: 950, 5001: planFossilAdjusted},
@@ -173,7 +190,7 @@ func TestPlanLeafPricesAtForgeTypical(t *testing.T) {
 // that says so -- never a zero-priced line or a statistic.
 func TestPlanUnpricedLeafStaysUnpriced(t *testing.T) {
 	prices := resolvePlanPrices([]int64{5001, 5002, 34},
-		map[int64]float64{5002: 900}, map[int64]float64{5001: 43_000_000_000})
+		planHouse(map[int64]float64{5002: 900}, map[int64]float64{5001: 43_000_000_000}))
 	res, err := buildplan.Build(planCarrierRecipes(), 5001, buildplan.Input{
 		Runs: 1, Prices: prices,
 		Adjusted:  map[int64]float64{34: 5.5, 5002: 950, 5001: planFossilAdjusted},

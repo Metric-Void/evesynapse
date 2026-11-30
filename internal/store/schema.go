@@ -1166,14 +1166,9 @@ var pgIndustryRecipeBuySideSchema string
 //go:embed schema_pg/198_market_region_sweeps.sql
 var pgMarketRegionSweepsSchema string
 
-// Step 199: stored book rows only for real regions; the made-up
-// regions' rows are deleted.
-//
-//go:embed schema_pg/199_market_book_orders_real_regions.sql
-var pgMarketBookOrdersRealRegionsSchema string
-
 // Step 200: the stats row stores the 30-day and prior-week traded
-// averages the item page's "Average price paid" reads.
+// averages the item page's "Average price paid" reads. (199 is held by
+// an open change.)
 //
 //go:embed schema_pg/200_market_traded_averages.sql
 var pgMarketTradedAveragesSchema string
@@ -1403,7 +1398,6 @@ func schemaSteps() []schemaStep {
 		{196, "market_movers_ranked_hubs_only", pgMarketMoversRankedHubsOnlySchema, ""},
 		{197, "industry_recipe_buy_side", pgIndustryRecipeBuySideSchema, ""},
 		{198, "market_region_sweeps", pgMarketRegionSweepsSchema, ""},
-		{199, "market_book_orders_real_regions", pgMarketBookOrdersRealRegionsSchema, ""},
 		{200, "market_traded_averages", pgMarketTradedAveragesSchema, ""},
 	}
 }

@@ -1328,12 +1328,21 @@ func (app *Application) refreshGuidePrices(ctx context.Context) (stored bool, li
 }
 
 // repriceFittings brings every stored fit's total_price up to the
-// house price sources (swept typicals, then estimated sells) and
-// reports how many changed. A fit is priced when it is saved;
+// house values (houseValuations, the order fits price in) and reports
+// how many changed. A fit is priced when it is saved;
 // without this it kept that price for good, and the public
 // browser sorted and filtered on it.
 func (app *Application) repriceFittings(ctx context.Context) int64 {
-	n, err := app.queries.RepriceLocalFittings(ctx)
+	values := app.houseValuations(ctx)
+	if len(values) == 0 {
+		return 0 // nothing priced yet: never zero every stored fit
+	}
+	p := db.RepriceLocalFittingsParams{TypeIds: make([]int64, 0, len(values)), Units: make([]float64, 0, len(values))}
+	for id, v := range values {
+		p.TypeIds = append(p.TypeIds, id)
+		p.Units = append(p.Units, v)
+	}
+	n, err := app.queries.RepriceLocalFittings(ctx, p)
 	if err != nil {
 		if ctx.Err() == nil {
 			logging.Errorf("worker: reprice fits: %v", err)

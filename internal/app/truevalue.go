@@ -8,6 +8,7 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/fitview"
 	"evesynapse/internal/logging"
 )
 
@@ -134,24 +135,6 @@ func (app *Application) TrueValues(ctx context.Context) map[int64]float64 {
 	return out
 }
 
-// BuildCosts is the fit foundation's view of the same table
-// (fitview.Env): the stored build cost by type, the house
-// order's last tier (my ruling, 2026-11-12). Every computed
-// row carries one, whether or not an estimate stands behind it.
-func (app *Application) BuildCosts(ctx context.Context) map[int64]float64 {
-	rows := app.storedTrueValues(ctx)
-	if len(rows) == 0 {
-		return nil
-	}
-	out := make(map[int64]float64, len(rows))
-	for id, tv := range rows {
-		if tv.BuildCost > 0 {
-			out[id] = tv.BuildCost
-		}
-	}
-	return out
-}
-
 // AskEvidence reads the stored live asks behind an unpriced
 // type (schema 137) from the cached true-value rows.
 func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.AskEvidence, bool) {
@@ -181,16 +164,36 @@ func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.A
 // of global rows), and the fallback table one row per type and hub,
 // the same whole-table reads the stat pack build makes.
 func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
+	values, _ := app.houseValueSet(ctx)
+	return values
+}
+
+// HouseValues is the house order with its tier and as-of per type
+// (fitview.Env, module.Deps): what fits, the fit shopping list, the
+// implant solver, the PI planner and the build planner price from, so
+// they agree with appraisals, assets and net worth. Same cache as
+// houseValuations.
+func (app *Application) HouseValues(ctx context.Context) map[int64]fitview.HouseValue {
+	_, full := app.houseValueSet(ctx)
+	return full
+}
+
+// houseValueSet builds both views of the house order (sell mode) over
+// The Forge's rows, global-market rows where The Forge has none, the
+// stored estimates and The Forge's outside fallback, cached on
+// trueValueCacheWindow: the unit price per type, and the same with its
+// tier and as-of.
+func (app *Application) houseValueSet(ctx context.Context) (map[int64]float64, map[int64]fitview.HouseValue) {
 	app.houseValuesMu.Lock()
 	defer app.houseValuesMu.Unlock()
 	if app.houseValuesCache != nil && time.Since(app.houseValuesLoaded) < trueValueCacheWindow {
-		return app.houseValuesCache
+		return app.houseValuesCache, app.houseValuesFull
 	}
 	own := map[int64]*db.MarketRegionStat{}
 	rows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion))
 	if err != nil {
 		logging.Errorf("prices: house valuations: forge rows: %v", err)
-		return app.houseValuesCache
+		return app.houseValuesCache, app.houseValuesFull
 	}
 	for i := range rows {
 		own[rows[i].TypeID] = &rows[i]
@@ -220,6 +223,7 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 
 	now := time.Now()
 	out := make(map[int64]float64, len(own)+len(trueValues))
+	full := make(map[int64]fitview.HouseValue, len(own)+len(trueValues))
 	price := func(typeID int64) {
 		if _, done := out[typeID]; done {
 			return
@@ -230,6 +234,10 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 		}
 		if p := resolveAppraisalPriceMode(own[typeID], tv, fallbacks[typeID], now, module.AppraisalModeSell); p.ok && p.unit > 0 {
 			out[typeID] = p.unit
+			full[typeID] = fitview.HouseValue{
+				Unit: p.unit, Tier: p.tier, AsOf: p.asOf,
+				Build: p.tier == module.AppraisalTierBuildCost, Estimate: p.tier == module.AppraisalTierEstimate,
+			}
 		}
 	}
 	for id := range own {
@@ -241,8 +249,13 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 	for id := range fallbacks {
 		price(id)
 	}
-	app.houseValuesCache, app.houseValuesLoaded = out, now
-	return out
+	// Nothing priced yet (a fresh install) is not cached: the next
+	// read sees the first sweep's rows instead of waiting out the
+	// window.
+	if len(out) > 0 {
+		app.houseValuesCache, app.houseValuesFull, app.houseValuesLoaded = out, full, now
+	}
+	return out, full
 }
 
 // houseValueOf looks one type up in a houseValuations map.

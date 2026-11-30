@@ -473,12 +473,10 @@ type Application struct {
 	// the stats table only a few times an hour.
 	// houseValuations' cache (truevalue.go): one unit's value per
 	// type in the appraisal tool's house order.
-	houseValuesMu       sync.Mutex
-	houseValuesCache    map[int64]float64
-	houseValuesLoaded   time.Time
-	forgeTypicalsMu     sync.Mutex
-	forgeTypicalsCache  map[int64]float64
-	forgeTypicalsLoaded time.Time
+	houseValuesMu     sync.Mutex
+	houseValuesCache  map[int64]float64
+	houseValuesFull   map[int64]fitview.HouseValue
+	houseValuesLoaded time.Time
 
 	// Character IDs flagged for first-in-line warm-up on the next
 	// worker cycle (fresh SSO logins, Sync-page re-warm requests).

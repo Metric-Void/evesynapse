@@ -62,10 +62,6 @@ const topMarketOrders = 5
 // when the reader expands the order book table on a live pull.
 const maxExpandedMarketOrders = 25
 
-// storedBookDepth is how many orders per side a sweep stores for
-// each item (market_book_orders): as many as the page can expand to.
-const storedBookDepth = maxExpandedMarketOrders
-
 // maxSearchPrefetchWants caps the history wants a rendered
 // search notes for its result types (results shown, never more).
 const maxSearchPrefetchWants = 50
@@ -173,11 +169,10 @@ type marketItem struct {
 	// stored sweep snapshot (BookStoredAt set) -- never a fetch of
 	// their own (BookPending when neither exists, or when the
 	// anonymous-market switch is off).
-	Anonymous     bool
-	BookPending   bool
-	BookStoredAt  string    // age of the stored sweep book shown, "" unless it came from one
-	BookSweptAt   time.Time // when that sweep ran; the page ticks BookStoredAt from it
-	BookStoredTop int       // orders per side the stored rows keep; 0 unless the book came from them
+	Anonymous    bool
+	BookPending  bool
+	BookStoredAt string    // age of the stored sweep book shown, "" unless it came from one
+	BookSweptAt  time.Time // when that sweep ran; the page ticks BookStoredAt from it
 	// The house appraisal value (resolveAppraisalPrice) and its
 	// basis line: The Forge swept typical sell, stored true-value
 	// estimated sell, or Fuzzwork fallback with provenance.
@@ -1072,54 +1067,49 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	// orders only), so the whole-book figures (depth, typicals,
 	// bands) come from the region stats row, not from these rows.
 	var fromSnapshot *db.MarketRegionStat
-	// The held book is served at any age, with its sweep time: the
-	// last whole book the sweep read is better than none.
-	held := app.heldHubBook(regionID)
-	key := marketKey{RegionID: regionID, TypeID: typeID}
-	if anon && app.anonMarketBlocked() {
-		// The switch is off: only a book a signed-in view fetched lately.
-		e, ok := app.books.get(key, time.Now())
-		if !ok {
+	if anon {
+		// First choice: a book a signed-in view fetched lately.
+		held, ok := app.books.get(marketKey{RegionID: regionID, TypeID: typeID}, time.Now())
+		if ok {
+			sells, buys, truncated = append([]esi.MarketOrder(nil), held.sells...), append([]esi.MarketOrder(nil), held.buys...), held.truncated
+		} else if !app.anonMarketBlocked() {
+			// The stored book: the top orders the last completed
+			// region sweep kept, with the sweep's own stats row.
+			// A region+type no sweep has covered stays pending.
+			stored, stat, sok := app.storedBook(ctx, regionID, typeID)
+			if !sok {
+				item.BookPending = true
+				app.attachEstimatedValue(ctx, item, 0)
+				return item, nil
+			}
+			sells, buys = stored.sells, stored.buys
+			fromSnapshot = stat
+			sweptAt := stat.UpdatedAt
+			if b := app.heldHubBook(regionID); b != nil && b.sweptAt.After(sweptAt) {
+				sweptAt = b.sweptAt // the row is unchanged since; the sweep confirmed it
+			}
+			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
+		} else {
 			item.BookPending = true
 			app.attachEstimatedValue(ctx, item, 0)
 			return item, nil
 		}
-		sells, buys, truncated = append([]esi.MarketOrder(nil), e.sells...), append([]esi.MarketOrder(nil), e.buys...), e.truncated
-	} else if held != nil {
+	} else if hs, hb, sweptAt, ok := app.hubOrderBook(regionID, typeID); ok {
 		// A swept region: the whole book from the held book, or,
-		// signed in and once ESI has a newer copy than the sweep
-		// read, this one item's book read live (capped: viewedItemBook).
-		ls, lb, live := []esi.MarketOrder(nil), []esi.MarketOrder(nil), false
-		if !anon {
-			ls, lb, live = app.viewedItemBook(ctx, held, regionID, typeID, time.Now())
-		}
-		if live {
+		// once ESI has a newer copy than the sweep read, this one
+		// item's book read live (capped: viewedItemBook).
+		if ls, lb, live := app.viewedItemBook(ctx, app.heldHubBook(regionID), regionID, typeID, time.Now()); live {
 			sells, buys = ls, lb
 		} else {
-			sells, buys = held.itemOrders(typeID)
-			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), held.sweptAt), held.sweptAt
+			sells, buys = hs, hb
+			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
 		}
-	} else if e, ok := app.books.get(key, time.Now()); anon && ok {
-		// A book a signed-in view fetched lately.
-		sells, buys, truncated = append([]esi.MarketOrder(nil), e.sells...), append([]esi.MarketOrder(nil), e.buys...), e.truncated
 	} else if stored, stat, ok := app.storedBook(ctx, regionID, typeID); ok {
-		// No book in memory (a fresh start, or low-RAM mode): the
-		// top orders the last sweep stored, with its stats row for
-		// the whole-book figures those rows cannot speak for.
+		// No hub book in memory (a fresh start, or sweeps running
+		// late): the last sweep's stored top orders, with their age.
 		sells, buys = stored.sells, stored.buys
 		fromSnapshot = stat
-		sweptAt := stat.UpdatedAt
-		if stat.SweptAt.After(sweptAt) {
-			sweptAt = stat.SweptAt // the row is unchanged since; the sweep confirmed it
-		}
-		item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
-		item.BookStoredTop = storedBookDepth
-	} else if anon || isMadeUpMarketRegion(regionID) {
-		// Nothing swept or stored yet; a made-up region has no ESI
-		// book to read.
-		item.BookPending = true
-		app.attachEstimatedValue(ctx, item, 0)
-		return item, nil
+		item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), stat.UpdatedAt), stat.UpdatedAt
 	} else {
 		var err error
 		if sells, buys, truncated, err = app.fetchOrderBook(ctx, regionID, typeID); err != nil {

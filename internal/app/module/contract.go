@@ -1221,17 +1221,14 @@ type Deps interface {
 	// (hull and every item destroyed or dropped). 0 when nothing
 	// prices.
 	KillmailLossValue(ctx context.Context, killmailID int64, payload string) float64
-	// TypicalSells is the swept typical sell per type (The
-	// Forge's book, global-market types filled from their own
-	// global book),
-	// the first tier of the house price order.
-	TypicalSells(ctx context.Context) map[int64]float64
+	// HouseValues is every type's price in the house order, with
+	// its tier and as-of (the appraisal tool's sell order: own
+	// fresh, estimate, outside fallback, own stale, build cost):
+	// what fits and the planners price from.
+	HouseValues(ctx context.Context) map[int64]fitview.HouseValue
 	// TrueValues is the stored true-value estimated sell per
-	// type (thin types only), the order's second tier.
+	// type (thin types only).
 	TrueValues(ctx context.Context) map[int64]float64
-	// BuildCosts is the stored true-value build cost per
-	// type, the order's last tier (my ruling, 2026-11-12).
-	BuildCosts(ctx context.Context) map[int64]float64
 	// AskEvidence is the live single-item contract asks behind a
 	// type the true-value pass could not price: shown beside the
 	// gap with a warning, never used as a price. ok is false when

@@ -179,17 +179,9 @@ func (app *Application) hubOrderBook(regionID, typeID int64) (sells, buys []esi.
 	if b == nil || time.Since(b.sweptAt) > heldBookMaxAge(regionID) {
 		return nil, nil, time.Time{}, false
 	}
-	sells, buys = b.itemOrders(typeID)
-	return sells, buys, b.sweptAt, true
-}
-
-// itemOrders splits one item's orders out of a held book: sells
-// price-ascending, buys price-descending. An item absent from the
-// book has no orders there.
-func (b *hubBook) itemOrders(typeID int64) (sells, buys []esi.MarketOrder) {
 	tb := b.types[typeID]
 	if tb == nil {
-		return []esi.MarketOrder{}, []esi.MarketOrder{}
+		return []esi.MarketOrder{}, []esi.MarketOrder{}, b.sweptAt, true
 	}
 	sells = make([]esi.MarketOrder, len(tb.sells))
 	for i, o := range tb.sells {
@@ -199,5 +191,5 @@ func (b *hubBook) itemOrders(typeID int64) (sells, buys []esi.MarketOrder) {
 	for i := range tb.buys {
 		buys[i] = tb.buys[len(tb.buys)-1-i].marketOrder(typeID)
 	}
-	return sells, buys
+	return sells, buys, b.sweptAt, true
 }

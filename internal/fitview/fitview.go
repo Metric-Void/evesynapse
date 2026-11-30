@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -3405,39 +3406,34 @@ type FitCostLine struct {
 	Build bool    // the part's value includes build-cost-tier money
 }
 
-// FitUnitPrice resolves one unit's price for fit valuation in
-// the house order: the swept typical sell (The Forge's book,
-// with a global-market type's own global book filling in where
-// The Forge carries no row for it), then the
-// stored true-value estimated sell (trueValues, nil when the
-// worker has stored none), then the stored build cost
-// (buildCosts) when neither market nor estimate could speak
-// (my ruling, 2026-11-12). A type no source knows is
-// unpriced, CCP's guide average is banned as a price source
-// (my ruling, 2026-10-17) and its adjusted price is not
-// one either; it survives only as the EIV input to job fees.
-// The estimated sell is what gives a supercapital hull an
-// actual value: it has no swept market to take a typical from,
-// while its stored estimate tracks real contract trades.
-// RepriceLocalFittings makes the same choices in SQL: change
-// both.
-func FitUnitPrice(typicals, trueValues, buildCosts map[int64]float64, typeID int64) (float64, bool) {
-	p, _, ok := FitUnitPriceTier(typicals, trueValues, buildCosts, typeID)
+// HouseValue is one type's price in the house order (the
+// application's houseValues: The Forge's own swept price while fresh,
+// then the stored estimate, then the labeled outside fallback inside
+// its expiry, then the own price however old, then the build cost),
+// with which tier spoke and how old it is. Build and Estimate are the
+// tiers a fit view marks.
+type HouseValue struct {
+	Unit     float64
+	Tier     string // the appraisal tier name (module.AppraisalTier*)
+	AsOf     time.Time
+	Build    bool // the build-cost tier spoke
+	Estimate bool // the stored estimate spoke
+}
+
+// FitUnitPrice is one unit's price for fit valuation: the house
+// value (values, from Env.HouseValues), false when no tier prices the
+// type. CCP's guide average and adjusted price are never prices here.
+func FitUnitPrice(values map[int64]HouseValue, typeID int64) (float64, bool) {
+	p, _, ok := FitUnitPriceTier(values, typeID)
 	return p, ok
 }
 
 // FitUnitPriceTier is FitUnitPrice with the tier reported:
 // build is true when the build-cost tier spoke, so a total
 // that includes the figure can be asterisked and labeled.
-func FitUnitPriceTier(typicals, trueValues, buildCosts map[int64]float64, typeID int64) (price float64, build bool, ok bool) {
-	if v, ok := typicals[typeID]; ok && v > 0 {
-		return v, false, true
-	}
-	if est, ok := trueValues[typeID]; ok && est > 0 {
-		return est, false, true
-	}
-	if bc, ok := buildCosts[typeID]; ok && bc > 0 {
-		return bc, true, true
+func FitUnitPriceTier(values map[int64]HouseValue, typeID int64) (price float64, build bool, ok bool) {
+	if v, ok := values[typeID]; ok && v.Unit > 0 {
+		return v.Unit, v.Build, true
 	}
 	return 0, false, false
 }
@@ -3448,14 +3444,12 @@ func FitUnitPriceTier(typicals, trueValues, buildCosts map[int64]float64, typeID
 // treats a 0 total as unknown.
 func (app *Builder) FitCost(ctx context.Context, doc *FitDoc, familyOf func(int64) string) *FitCostView {
 	c := &FitCostView{}
-	typicals := app.env.TypicalSells(ctx)
-	trueValues := app.env.TrueValues(ctx)
-	buildCosts := app.env.BuildCosts(ctx)
-	if (len(typicals) == 0 && len(trueValues) == 0 && len(buildCosts) == 0) || doc == nil || doc.ShipTypeID == 0 {
+	values := app.env.HouseValues(ctx)
+	if len(values) == 0 || doc == nil || doc.ShipTypeID == 0 {
 		return c
 	}
 	hullBuild := false
-	if p, b, ok := FitUnitPriceTier(typicals, trueValues, buildCosts, doc.ShipTypeID); ok {
+	if p, b, ok := FitUnitPriceTier(values, doc.ShipTypeID); ok {
 		c.HullRaw = p
 		hullBuild = b
 	} else {
@@ -3464,7 +3458,7 @@ func (app *Builder) FitCost(ctx context.Context, doc *FitDoc, familyOf func(int6
 	part := map[string]float64{}
 	partBuild := map[string]bool{}
 	for _, it := range doc.Items {
-		p, b, ok := FitUnitPriceTier(typicals, trueValues, buildCosts, it.TypeID)
+		p, b, ok := FitUnitPriceTier(values, it.TypeID)
 		if !ok {
 			c.Unpriced++
 			continue
@@ -3543,8 +3537,8 @@ func (v *FitSimView) FamilyOf() func(int64) string {
 
 // FitDocPrice is FitCost's total, stored on the fit for the
 // browser's max-price filter and sorts (0 = unknown). The worker
-// makes the same sum in SQL whenever prices refresh
-// (RepriceLocalFittings): change both together.
+// makes the same sum in SQL over the same house values whenever
+// prices refresh (RepriceLocalFittings).
 func (app *Builder) FitDocPrice(ctx context.Context, doc *FitDoc) float64 {
 	return app.FitCost(ctx, doc, nil).TotalRaw
 }
@@ -3564,20 +3558,9 @@ type Env interface {
 	// SnapshotRoleMissing reports that the last fetch of a snapshot
 	// failed because the character was linked without the needed scope.
 	SnapshotRoleMissing(ctx context.Context, characterID int64, kind string) bool
-	// TypicalSells is the swept typical sell per type (The
-	// Forge's book, global-market types filled from their own
-	// global book; nil when no sweep has landed yet): fit
-	// valuation's first tier.
-	TypicalSells(ctx context.Context) map[int64]float64
-	// TrueValues is the worker's estimated sell per type for
-	// types the market cannot price (nil when none are
-	// stored): fit valuation's second tier.
-	TrueValues(ctx context.Context) map[int64]float64
-	// BuildCosts is the worker's stored build cost per type
-	// (nil when none are stored): fit valuation's last tier,
-	// spoken only when neither market nor estimate priced
-	// the type, and flagged on the view it feeds.
-	BuildCosts(ctx context.Context) map[int64]float64
+	// HouseValues is every type's price in the house order, with
+	// its tier (nil when nothing is priced yet): fit valuation.
+	HouseValues(ctx context.Context) map[int64]HouseValue
 }
 
 // Builder builds fit views from a fit document over the static data

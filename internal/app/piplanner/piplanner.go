@@ -410,12 +410,10 @@ func VolumesByName(ctx context.Context, deps module.Deps) map[string]float64 {
 // tier of the house price order.
 const piForgeRegionID = 10000002
 
-// piPricesByName prices every PI commodity in the house order: The
-// Forge's swept typical sell, then the stored estimated sell (only
-// where an evidence tier stands behind it), then unpriced. The
-// guide's average prices nothing. Names resolve to type IDs through
-// the SDE; both reads are bounded to the PI catalogue (about 80
-// types). It returns the prices, the type IDs by name (the
+// piPricesByName prices every PI commodity in the house order
+// (deps.HouseValues). The guide's average prices nothing. Names
+// resolve to type IDs through the SDE, one read bounded to the PI
+// catalogue (about 80 types). It returns the prices, the type IDs by name (the
 // material links), the strip's provenance line and a note on gaps.
 func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[string]float64, map[string]int64, string, string) {
 	names := make([]string, 0, len(piplan.AllCommodities))
@@ -437,37 +435,30 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 		idByName[row.Name] = row.TypeID
 		ids = append(ids, row.TypeID)
 	}
+	// The house order (deps.HouseValues), the same prices appraisals,
+	// assets and fits use.
 	var newest time.Time
-	fromForge := 0
-	if stats, err := deps.DB().ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: piForgeRegionID, Column2: ids}); err != nil {
-		logging.Errorf("piplanner: forge stats: %v", err)
-	} else {
-		for _, row := range stats {
-			if row.TypicalSell > 0 {
-				out[nameByID[row.TypeID]] = row.TypicalSell
-				fromForge++
-				if row.UpdatedAt.After(newest) {
-					newest = row.UpdatedAt
-				}
+	fromForge, estimated, other := 0, 0, 0
+	values := deps.HouseValues(ctx)
+	for _, id := range ids {
+		v, ok := values[id]
+		if !ok || v.Unit <= 0 {
+			continue
+		}
+		out[nameByID[id]] = v.Unit
+		switch {
+		case module.IsTypicalTier(v.Tier):
+			fromForge++
+			if v.AsOf.After(newest) {
+				newest = v.AsOf
 			}
+		case v.Estimate:
+			estimated++
+		default:
+			other++
 		}
 	}
-	estimated := 0
-	if tvs, err := deps.DB().ListTrueValuesForTypes(ctx, ids); err != nil {
-		logging.Errorf("piplanner: stored estimates: %v", err)
-	} else {
-		for _, row := range tvs {
-			name := nameByID[row.TypeID]
-			if _, priced := out[name]; priced {
-				continue
-			}
-			if row.EstSell.Valid && row.EstSell.Float64 > 0 && row.SellSource != "" {
-				out[name] = row.EstSell.Float64
-				estimated++
-			}
-		}
-	}
-	priced := fromForge + estimated
+	priced := fromForge + estimated + other
 	if priced == 0 {
 		return out, idByName, "No prices yet", "No PI commodity has a Forge sell price or a stored estimate yet. Quantities, factories and taxes already work."
 	}
@@ -476,8 +467,8 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 		line += ", updated " + piAgo(now.Sub(newest))
 	}
 	note := ""
-	if estimated > 0 {
-		note = fmt.Sprintf("%d of %d PI commodities price at The Forge's typical sell; %d with no Forge price use the stored estimated sell.", fromForge, len(names), estimated)
+	if estimated+other > 0 {
+		note = fmt.Sprintf("%d of %d PI commodities price at The Forge's typical sell; %d use the stored estimated sell and %d another source in the house order.", fromForge, len(names), estimated, other)
 	}
 	if missing := len(names) - priced; missing > 0 {
 		if note != "" {

@@ -21,7 +21,7 @@ import (
 
 // seedForgeBook sweeps a one-page Forge book for type 34 through
 // the real sweep: seven sells (5..11) and seven buys (4..10), so
-// the stored top orders and the whole-book figures disagree if the
+// the stored top-five and the whole-book figures disagree if the
 // page ever confuses them. Other regions are marked fresh.
 func seedForgeBook(t *testing.T, app *Application, q *db.Queries, transport *regionBookTransport) {
 	t.Helper()
@@ -57,8 +57,8 @@ func TestRegionSweepStoresBookSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list stored book: %v", err)
 	}
-	if want := 2 * min(7, storedBookDepth); len(rows) != want {
-		t.Fatalf("stored book rows = %d, want %d (top %d per side)", len(rows), want, storedBookDepth)
+	if len(rows) != 2*topMarketOrders {
+		t.Fatalf("stored book rows = %d, want %d (top %d per side)", len(rows), 2*topMarketOrders, topMarketOrders)
 	}
 	var sells, buys []db.MarketBookOrder
 	for _, row := range rows {
@@ -68,7 +68,7 @@ func TestRegionSweepStoresBookSnapshot(t *testing.T) {
 			sells = append(sells, row)
 		}
 	}
-	// Sells ranked cheapest first: 5..11.
+	// Sells ranked cheapest first: 5, 6, 7, 8, 9 (of 5..11).
 	for i, row := range sells {
 		if row.Rank != int64(i) || row.Price != float64(5+i) {
 			t.Fatalf("sell row %d: rank %d price %v, want %d / %v", i, row.Rank, row.Price, i, 5+i)
@@ -80,7 +80,7 @@ func TestRegionSweepStoresBookSnapshot(t *testing.T) {
 			t.Fatal("stored book rows carry no updated_at")
 		}
 	}
-	// Buys ranked dearest first: 10..4.
+	// Buys ranked dearest first: 10, 9, 8, 7, 6 (of 4..10).
 	for i, row := range buys {
 		if row.Rank != int64(i) || row.Price != float64(10-i) {
 			t.Fatalf("buy row %d: rank %d price %v, want %d / %v", i, row.Rank, row.Price, i, 10-i)

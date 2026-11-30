@@ -110,11 +110,7 @@
   <div class="l-panes">
   <div class="l-pane l-pane--main mkt-main">
   {{if $item.BookPending}}
-  {{if $item.Anonymous}}
   <p class="notice"><small>The live order book loads for signed-in visitors. The hub prices below come from the latest region sweep.{{if $.SSOConfigured}} <a href="/auth/eve">Sign in with EVE</a> for the full book, price alerts and your own orders.{{end}}</small></p>
-  {{else}}
-  <p class="notice"><small>This order book is not built yet. It shows once the region sweeps finish.</small></p>
-  {{end}}
   {{else if and $item.BookStoredAt $item.Anonymous $.SSOConfigured}}
   <p class="notice"><small><a href="/auth/eve">Sign in with EVE</a> for the live book, price alerts and your own orders.</small></p>
   {{end}}
@@ -162,7 +158,7 @@
       <div class="mkt-explorer-title">
         <h2>Order book</h2>
         <span class="badge kill" data-live-pill role="status" hidden>Live</span>
-        <span class="mkt-explorer-meta">{{$item.RegionName}} · {{$item.SellOrders}} sell / {{$item.BuyOrders}} buy orders{{if $item.BookStoredAt}} · swept <time datetime="{{rfc3339 $item.BookSweptAt}}" data-live-ago data-book-swept>{{$item.BookStoredAt}}</time>{{end}}{{if $item.BookStoredTop}} · top {{$item.BookStoredTop}} per side{{end}}</span>
+        <span class="mkt-explorer-meta">{{$item.RegionName}} · {{$item.SellOrders}} sell / {{$item.BuyOrders}} buy orders{{if $item.BookStoredAt}} · swept <time datetime="{{rfc3339 $item.BookSweptAt}}" data-live-ago data-book-swept>{{$item.BookStoredAt}}</time>{{end}}</span>
       </div>
       <button class="btn btn-quiet small" type="button" data-sheet-open="mkt-book-filters" hidden>Filter orders</button>
       <div class="mkt-explorer-controls" id="mkt-book-filters" data-sheet data-sheet-title="Order book filters">

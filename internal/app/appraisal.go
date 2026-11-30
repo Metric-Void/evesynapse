@@ -285,8 +285,8 @@ func walkBuyDepth(orders []buyDepthOrder, qty int64) (filledValue float64, fille
 
 // loadBuyDepthBooks reads open buy orders (price descending) for
 // typeIDs in regionID, preferring the full in-memory swept hub
-// book at any age (asOf is its sweep time) and falling back to the
-// top stored buy orders in market_book_orders. Global-market types (PLEX) absent from
+// book when current and falling back to the top stored buy orders
+// in market_book_orders. Global-market types (PLEX) absent from
 // regionID read from the global market book under the same rule.
 func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]buyDepthBook, error) {
 	out := make(map[int64]buyDepthBook, len(typeIDs))
@@ -294,7 +294,7 @@ func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, t
 		return out, nil
 	}
 	loadRegion := func(regID int64, ids []int64) error {
-		if hb := app.heldHubBook(regID); hb != nil {
+		if hb := app.heldHubBook(regID); hb != nil && time.Since(hb.sweptAt) <= heldBookMaxAge(regID) {
 			for _, id := range ids {
 				tb := hb.types[id]
 				if tb == nil || len(tb.buys) == 0 {
@@ -549,7 +549,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				} else {
 					avgFilled := val / float64(filled)
 					unfilled := ln.Quantity - filled
-					if bk.storedCap && len(bk.orders) >= storedBookDepth {
+					if bk.storedCap && len(bk.orders) >= topMarketOrders {
 						al.DepthNote = fmt.Sprintf("Partial fill: %s of %s units filled across top %d stored %s (%s ISK avg on filled); %s unfilled",
 							esi.FormatInt(filled), esi.FormatInt(ln.Quantity), used, orderWord, esi.FormatISK(avgFilled), esi.FormatInt(unfilled))
 					} else {
