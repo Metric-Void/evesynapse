@@ -61,6 +61,7 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/markethistory"
 	"evesynapse/internal/tradefees"
@@ -89,16 +90,16 @@ const defaultTradefinderDestination = int64(10000043)
 
 // tradefinderRow is one route line, display-ready.
 type tradefinderRow struct {
-	TypeID      int64
-	ItemName    string
-	BuyTypical  string // esi.FormatISK, origin typical sell (what buying costs)
-	SellTypical string // esi.FormatISK, destination typical sell
-	ProfitItem  string // esi.FormatISK, net margin per item
-	MarginPct   string // "12.3%", net of broker fees and sales tax
-	SoldPerDay  string // esi.FormatInt, sold per day at destination
-	ProfitDay   string // esi.FormatISK, estimated daily profit
+	TypeID     int64
+	ItemName   string
+	BuyPrice   string // esi.FormatISK, origin best sell (what buying costs)
+	SellPrice  string // esi.FormatISK, destination best sell (listed) or best buy (instant)
+	ProfitItem string // esi.FormatISK, net margin per item
+	MarginPct  string // "12.3%", net of broker fees and sales tax
+	SoldPerDay string // esi.FormatInt, sold per day at destination
+	ProfitDay  string // esi.FormatISK, estimated daily profit
 	// BuySpark and SellSpark are the price hover cards for the two
-	// typical prices: each region's stored 30-day line.
+	// prices: each region's stored 30-day typical ask line.
 	BuySpark, SellSpark template.HTML
 
 	// Best-price hints from the station grain: where the cheapest
@@ -115,14 +116,14 @@ type tradefinderRow struct {
 // tradefinderPendingRow is a route that passes the price rules but
 // has no sold-per-day figure at the destination yet.
 type tradefinderPendingRow struct {
-	TypeID      int64
-	ItemName    string
-	BuyTypical  string
-	SellTypical string
-	ProfitItem  string
-	MarginPct   string
-	BuySpark    template.HTML
-	SellSpark   template.HTML
+	TypeID     int64
+	ItemName   string
+	BuyPrice   string
+	SellPrice  string
+	ProfitItem string
+	MarginPct  string
+	BuySpark   template.HTML
+	SellSpark  template.HTML
 }
 
 // tradefinderView is the /market/tradefinder/ page body.
@@ -141,6 +142,8 @@ type tradefinderView struct {
 	Scope         string // the raw ?scope= value, carried by the filter form
 	Selector      *module.ScopeSelector
 	Lowball       bool   // include long-shot routes (hidden by default)
+	Instant       bool   // sell at once into the destination's best buy, not listed at its best sell
+	FloorText     string // the destination's activity floors, worded ("100M ISK and 10 trades")
 	SameRegion    bool   // origin == destination: a valid but empty case
 	OriginHasData bool   // a sweep has covered the origin region
 	DestHasData   bool   // a sweep has covered the destination region
@@ -184,15 +187,19 @@ func (app *page) handleMarketTradefinder(w http.ResponseWriter, r *http.Request)
 
 // serveTradefinderCSV writes the tradefinder's route rows as a CSV download.
 func (app *page) serveTradefinderCSV(w http.ResponseWriter, view *tradefinderView) {
-	header := []string{"Item", "Buy region", "Buy typical", "Sell region", "Sell typical", "Profit per item", "Margin %", "Sold per day", "Profit per day", "Cheapest origin station", "Origin best", "Best dest station", "Dest best"}
+	sellHead := "Sell at best sell"
+	if view.Instant {
+		sellHead = "Sell at best buy"
+	}
+	header := []string{"Item", "Buy region", "Buy at best sell", "Sell region", sellHead, "Profit per item", "Margin %", "Sold per day", "Profit per day", "Cheapest origin station", "Origin best", "Best dest station", "Dest best"}
 	rows := make([][]string, 0, len(view.Rows))
 	for _, row := range view.Rows {
 		rows = append(rows, []string{
 			row.ItemName,
 			view.OriginName,
-			row.BuyTypical,
+			row.BuyPrice,
 			view.DestName,
-			row.SellTypical,
+			row.SellPrice,
 			row.ProfitItem,
 			row.MarginPct,
 			row.SoldPerDay,
@@ -212,6 +219,21 @@ func (app *page) serveTradefinderCSV(w http.ResponseWriter, view *tradefinderVie
 // average (market_region_stats, schema 035) -- ESI's recorded
 // daily trades, averaged at sweep time over the newest seven
 // recorded days (the same window the spread scanner uses).
+// tradefinderISKChoices drops the ISK-traded choices under the
+// destination's activity floor: every route must clear that floor, so
+// a lower choice would change nothing.
+func tradefinderISKChoices(choices []markethistory.ISKFloorChoice, destID int64) []markethistory.ISKFloorChoice {
+	floor := markethistory.DefaultMinISK(destID)
+	out := choices[:0]
+	for _, c := range choices {
+		if n, err := strconv.ParseInt(c.Value, 10, 64); err == nil && n < floor && !c.Active {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string) *tradefinderView {
 	originID := app.deps.DefaultMarketRegion()
 	if raw := module.QueryValue(q, "origin"); raw != "" {
@@ -248,6 +270,9 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 	// Long-shot routes (destination over ten times the origin) stay
 	// hidden unless the viewer opts in; the flag echoes in the form.
 	includeLowball := module.QueryValue(q, "lowball") == "1"
+	// The sale: listed at the destination's best sell (default), or
+	// sold at once into its best buy.
+	instant := module.QueryValue(q, "sale") == "instant"
 
 	view := &tradefinderView{
 		OriginID:      originID,
@@ -258,9 +283,11 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 		MinMargin:     strconv.FormatFloat(minMargin, 'f', -1, 64),
 		MinISK:        minISK,
 		MinISKParam:   minISKParam,
-		MinISKChoices: markethistory.ISKFloorChoices(minISKParam),
+		MinISKChoices: tradefinderISKChoices(markethistory.ISKFloorChoices(minISKParam), destID),
 		MinVolume:     minVolume,
 		Lowball:       includeLowball,
+		Instant:       instant,
+		FloorText:     humanize.ISKCompact(float64(markethistory.DefaultMinISK(destID))) + " ISK and " + strconv.FormatInt(markethistory.DefaultMinTrades, 10) + " trades",
 		Scope:         module.QueryValue(q, "scope"),
 	}
 	// The pricer resolves the viewer once for the render: the
@@ -312,11 +339,17 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 	// row the net filter would keep is ever cut upstream; Go
 	// nets each row, drops the ones whose net margin falls under
 	// the floor, and re-ranks by net daily profit.
-	lowballParam := int64(0)
+	lowballParam, instantParam := int64(0), int64(0)
 	if includeLowball {
 		lowballParam = 1
 	}
+	if instant {
+		instantParam = 1
+	}
 	routes, err := app.queries.ListTradefinderRoutes(ctx, db.ListTradefinderRoutesParams{
+		Instant:        instantParam,
+		FloorIsk:       float64(markethistory.DefaultMinISK(destID)),
+		FloorTrades:    float64(markethistory.DefaultMinTrades),
 		DestRegion:     destID,
 		GlobalRegion:   app.deps.GlobalMarketRegion(),
 		OriginRegion:   originID,
@@ -358,13 +391,15 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 		}
 	}
 
-	// The legs pay at their own hub stations: the buy leg the
-	// origin hub's broker fee, the sell leg the destination
-	// hub's broker fee plus sales tax.
-	originStation, _ := app.deps.MarketHubStation(originID)
+	// The legs pay at the destination's hub station: buying from
+	// sell orders costs no broker fee; a listed sale pays the
+	// destination hub's broker fee plus sales tax, an instant sale
+	// into buy orders only the sales tax.
 	destStation, _ := app.deps.MarketHubStation(destID)
-	originBroker, _, _ := pricer.Rates(ctx, originStation)
 	destBroker, destTax, _ := pricer.Rates(ctx, destStation)
+	if instant {
+		destBroker = 0
+	}
 
 	stationMemo := make(map[int64]module.PlaceRef)
 	for _, r := range routes {
@@ -373,7 +408,7 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 		// route whose net margin falls under the floor drops
 		// out: the SQL floor is on the gross gap, so a thin net
 		// gap can still arrive here.
-		margin, buyCost := tradefees.NetHaul(r.OriginTypicalSell, r.DestTypicalSell, originBroker, destBroker, destTax)
+		margin, buyCost := tradefees.NetHaul(r.OriginPrice, r.DestPrice, 0, destBroker, destTax)
 		marginPct := 0.0
 		if buyCost > 0 {
 			marginPct = margin / buyCost * 100
@@ -394,16 +429,16 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 		}
 		profit := margin * size
 		row := tradefinderRow{
-			TypeID:      r.TypeID,
-			ItemName:    itemNameFor(r.TypeID),
-			BuyTypical:  esi.FormatISK(r.OriginTypicalSell),
-			SellTypical: esi.FormatISK(r.DestTypicalSell),
-			ProfitItem:  esi.FormatISK(margin),
-			MarginPct:   fmt.Sprintf("%.1f%%", marginPct),
-			SoldPerDay:  esi.FormatInt(int64(math.Round(vol))),
-			ProfitDay:   esi.FormatISK(profit),
-			marginPct:   marginPct,
-			profit:      profit,
+			TypeID:     r.TypeID,
+			ItemName:   itemNameFor(r.TypeID),
+			BuyPrice:   esi.FormatISK(r.OriginPrice),
+			SellPrice:  esi.FormatISK(r.DestPrice),
+			ProfitItem: esi.FormatISK(margin),
+			MarginPct:  fmt.Sprintf("%.1f%%", marginPct),
+			SoldPerDay: esi.FormatInt(int64(math.Round(vol))),
+			ProfitDay:  esi.FormatISK(profit),
+			marginPct:  marginPct,
+			profit:     profit,
 		}
 		if hint, ok := originCheapest[r.TypeID]; ok {
 			row.OriginStation = app.deps.StationRef(ctx, stationMemo, hint.LocationID)
@@ -422,6 +457,7 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 	// Routes with no sold-per-day figure at the destination yet:
 	// listed apart, and their destination history queued.
 	pending, err := app.queries.ListTradefinderPendingRoutes(ctx, db.ListTradefinderPendingRoutesParams{
+		Instant:        instantParam,
 		DestRegion:     destID,
 		GlobalRegion:   app.deps.GlobalMarketRegion(),
 		OriginRegion:   originID,
@@ -435,7 +471,7 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 		return view
 	}
 	for _, r := range pending {
-		margin, buyCost := tradefees.NetHaul(r.OriginTypicalSell, r.DestTypicalSell, originBroker, destBroker, destTax)
+		margin, buyCost := tradefees.NetHaul(r.OriginPrice, r.DestPrice, 0, destBroker, destTax)
 		marginPct := 0.0
 		if buyCost > 0 {
 			marginPct = margin / buyCost * 100
@@ -444,12 +480,12 @@ func (app *page) buildTradefinderView(ctx context.Context, q map[string][]string
 			continue
 		}
 		view.Pending = append(view.Pending, tradefinderPendingRow{
-			TypeID:      r.TypeID,
-			ItemName:    itemNameFor(r.TypeID),
-			BuyTypical:  esi.FormatISK(r.OriginTypicalSell),
-			SellTypical: esi.FormatISK(r.DestTypicalSell),
-			ProfitItem:  esi.FormatISK(margin),
-			MarginPct:   fmt.Sprintf("%.1f%%", marginPct),
+			TypeID:     r.TypeID,
+			ItemName:   itemNameFor(r.TypeID),
+			BuyPrice:   esi.FormatISK(r.OriginPrice),
+			SellPrice:  esi.FormatISK(r.DestPrice),
+			ProfitItem: esi.FormatISK(margin),
+			MarginPct:  fmt.Sprintf("%.1f%%", marginPct),
 		})
 	}
 	return view

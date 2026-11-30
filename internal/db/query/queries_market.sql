@@ -1099,38 +1099,41 @@ ORDER BY location_id, type_id, is_buy_order;
 -- The spread scanner's opportunities, computed and ranked in SQL:
 -- one bounded read of at most scannerRowCap rows instead of
 -- pulling every stored station row for the region into Go.
--- The spread is priced typical against typical -- the station's
--- stored median per side (schema 053), the same basis the
--- tradefinder routes on -- never the best extremes, which at
--- station grain can be whatever two orders are alone there.
--- A row also needs a book with some depth on both sides (three
--- or more orders a side) and must pass the tradefinder's
--- long-shot cross-check against the region's own typicals when
--- the region has them: a station typical sell more than ten
--- times the region's, or a typical buy under a tenth of it, is
--- a price nobody pays, not an opportunity. Then the usual
--- spread floor, daily-volume floor, and the tradeable size as
--- the least of what trades, what sellers hold, and what buyers
--- want.
-SELECT type_id, location_id, typical_sell, typical_buy, sell_volume, buy_volume, daily_volume
+-- Station trading buys at the station's best buy (a buy order one
+-- tick over it) and sells at its best sell (a sell order one tick
+-- under it), so the spread is best buy to best sell at the station.
+-- Guards keep that honest at station grain, where two lone orders
+-- can make any gap: three or more orders a side; the best buy under
+-- the best sell; the region's long-shot cross-check when the region
+-- has typicals (a best sell more than ten times the region's typical
+-- sell, or a best buy under a tenth of its typical buy, is a price
+-- nobody pays); and a best buy no higher than the region's typical
+-- sell, which blocks the high buy order bait (a buy order above what
+-- the item sells for, placed to lure sellers). Then the spread
+-- floor, the daily-volume floor, and the tradeable size as the least
+-- of what trades, what sellers hold, and what buyers want. The rank
+-- is gross; the page re-ranks net of the viewer's fees on the same
+-- two prices.
+SELECT type_id, location_id, best_sell, best_buy, sell_volume, buy_volume, daily_volume
 FROM (
-    SELECT ss.type_id, ss.location_id, ss.typical_sell, ss.typical_buy,
+    SELECT ss.type_id, ss.location_id, ss.best_sell, ss.best_buy,
            ss.sell_volume, ss.buy_volume,
            COALESCE(rs.avg_daily_volume, 0) AS daily_volume,
-           (ss.typical_sell - ss.typical_buy) * LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) AS profit
+           (ss.best_sell - ss.best_buy) * LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) AS profit
     FROM market_station_stats ss
     LEFT JOIN market_region_stats rs ON rs.region_id = ss.region_id AND rs.type_id = ss.type_id
     WHERE ss.region_id = $1
-      AND ss.typical_buy > 0
-      AND ss.typical_sell > ss.typical_buy
+      AND ss.best_buy > 0
+      AND ss.best_sell > ss.best_buy
       AND ss.sell_orders >= 3
       AND ss.buy_orders >= 3
-      AND (ss.typical_sell - ss.typical_buy) / ss.typical_buy * 100 >= sqlc.arg(min_spread)
+      AND (ss.best_sell - ss.best_buy) / ss.best_buy * 100 >= sqlc.arg(min_spread)
       AND COALESCE(rs.avg_daily_volume, 0) >= sqlc.arg(min_volume)::bigint
       AND (sqlc.arg(min_isk)::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= sqlc.arg(min_isk)::double precision)
       AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) > 0
-      AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.typical_sell <= rs.typical_sell * 10)
-      AND (COALESCE(rs.typical_buy, 0) <= 0 OR ss.typical_buy * 10 >= rs.typical_buy)
+      AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_sell <= rs.typical_sell * 10)
+      AND (COALESCE(rs.typical_buy, 0) <= 0 OR ss.best_buy * 10 >= rs.typical_buy)
+      AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_buy <= rs.typical_sell)
 ) ranked
 ORDER BY profit DESC, type_id, location_id
 LIMIT sqlc.arg(row_cap)::bigint;
@@ -1147,58 +1150,28 @@ FROM market_region_stats WHERE region_id = $1;
 -- name: ListTradefinderRoutes :many
 -- The tradefinder's routes, computed and ranked in SQL: one
 -- bounded read of at most tradefinderRowCap rows. A route buys
--- from the origin's sell orders (its typical sell price) and lists
--- in the destination at its typical sell price. Fresh figures on
--- both sides (3-day rule), margin above zero and over the margin-%
+-- from the origin's sell orders at its best sell and sells in the
+-- destination either listed at its best sell (instant = 0) or
+-- instantly into its best buy (instant = 1). Fresh figures on both
+-- sides (3-day rule), margin above zero and over the margin-%
 -- floor, long-shot routes (destination over ten times the origin)
--- only on opt-in, the sold-per-day floor, and the movable size as
--- the lesser of what the destination sells a day and the stock on
--- sale in the origin. Each endpoint resolves per type: the
--- endpoint region's own row, or -- where the region carries no
--- row for the type -- the type's row on ESI's global market
--- (global_region), which is that type's own book (PLEX trades
--- there, not in any hub). A region row always wins over the
--- global row, and the serving row's own updated_at is what the
--- freshness rule judges.
-SELECT type_id, origin_typical_sell, dest_typical_sell, dest_daily_volume, origin_sell_volume
-FROM (
-    SELECT o.type_id,
-           o.typical_sell AS origin_typical_sell,
-           d.typical_sell AS dest_typical_sell,
-           d.avg_daily_volume AS dest_daily_volume,
-           o.sell_volume AS origin_sell_volume,
-           (d.typical_sell - o.typical_sell) * LEAST(d.avg_daily_volume, o.sell_volume::double precision) AS profit
-    FROM market_region_stats o
-    JOIN market_region_stats d
-      ON d.type_id = o.type_id
-     AND d.region_id IN (sqlc.arg(dest_region), sqlc.arg(global_region))
-     AND (d.region_id = sqlc.arg(dest_region)
-          OR NOT EXISTS (SELECT 1 FROM market_region_stats dd
-                         WHERE dd.region_id = sqlc.arg(dest_region) AND dd.type_id = o.type_id))
-    WHERE o.region_id IN (sqlc.arg(origin_region), sqlc.arg(global_region))
-      AND (o.region_id = sqlc.arg(origin_region)
-           OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
-                          WHERE oo.region_id = sqlc.arg(origin_region) AND oo.type_id = o.type_id))
-      AND o.typical_sell > 0 AND d.typical_sell > o.typical_sell
-      AND (sqlc.arg(include_lowball)::bigint = 1 OR d.typical_sell <= o.typical_sell * 10)
-      AND (d.typical_sell - o.typical_sell) / o.typical_sell * 100 >= sqlc.arg(min_margin)
-      AND d.avg_daily_volume >= sqlc.arg(min_volume)::bigint
-      AND (sqlc.arg(min_isk)::double precision <= 0 OR d.isk_traded_7d >= sqlc.arg(min_isk)::double precision)
-      AND LEAST(d.avg_daily_volume, o.sell_volume::double precision) > 0
-      AND o.updated_at >= sqlc.arg(cutoff) AND d.updated_at >= sqlc.arg(cutoff)
-) ranked
-ORDER BY profit DESC, type_id
-LIMIT sqlc.arg(row_cap)::bigint;
--- name: ListTradefinderPendingRoutes :many
--- Routes that pass every price rule but have no sold-per-day
--- figure at the destination yet (no recorded history there): the
--- tradefinder lists them apart and queues their history, ranked
--- by margin times the origin's stock on sale as a rough potential.
--- Endpoint rows resolve exactly as in ListTradefinderRoutes: the
--- endpoint region's own row, else the type's global-market row.
+-- only on opt-in, the destination passing the shared activity
+-- floors (floor_isk ISK traded and floor_trades trades a day over
+-- 7 days) and the sold-per-day floor, and the movable size as the
+-- lesser of what the destination sells a day and the stock on sale
+-- in the origin. Each endpoint resolves per type: the endpoint
+-- region's own row, or -- where the region carries no row for the
+-- type -- the type's row on ESI's global market (global_region),
+-- which is that type's own book (PLEX trades there, not in any
+-- hub). A region row always wins over the global row, and the
+-- serving row's own updated_at is what the freshness rule judges.
+-- The rank is gross; the page re-ranks net of fees on the same
+-- two prices.
 SELECT o.type_id,
-       o.typical_sell AS origin_typical_sell,
-       d.typical_sell AS dest_typical_sell
+       o.best_sell AS origin_price,
+       (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END)::double precision AS dest_price,
+       d.avg_daily_volume AS dest_daily_volume,
+       o.sell_volume AS origin_sell_volume
 FROM market_region_stats o
 JOIN market_region_stats d
   ON d.type_id = o.type_id
@@ -1210,13 +1183,45 @@ WHERE o.region_id IN (sqlc.arg(origin_region), sqlc.arg(global_region))
   AND (o.region_id = sqlc.arg(origin_region)
        OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
                       WHERE oo.region_id = sqlc.arg(origin_region) AND oo.type_id = o.type_id))
-  AND o.typical_sell > 0 AND d.typical_sell > o.typical_sell
-  AND (sqlc.arg(include_lowball)::bigint = 1 OR d.typical_sell <= o.typical_sell * 10)
-  AND (d.typical_sell - o.typical_sell) / o.typical_sell * 100 >= sqlc.arg(min_margin)
+  AND o.best_sell > 0 AND (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
+  AND (sqlc.arg(include_lowball)::bigint = 1 OR (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
+  AND ((CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= sqlc.arg(min_margin)
+  AND d.avg_daily_volume >= sqlc.arg(min_volume)::bigint
+  AND (sqlc.arg(min_isk)::double precision <= 0 OR d.isk_traded_7d >= sqlc.arg(min_isk)::double precision)
+  AND d.isk_traded_7d >= sqlc.arg(floor_isk)::double precision
+  AND d.avg_orders_7d >= sqlc.arg(floor_trades)::double precision
+  AND LEAST(d.avg_daily_volume, o.sell_volume::double precision) > 0
+  AND o.updated_at >= sqlc.arg(cutoff) AND d.updated_at >= sqlc.arg(cutoff)
+ORDER BY ((CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) * LEAST(d.avg_daily_volume, o.sell_volume::double precision) DESC, o.type_id
+LIMIT sqlc.arg(row_cap)::bigint;
+-- name: ListTradefinderPendingRoutes :many
+-- Routes that pass every price rule but have no sold-per-day
+-- figure at the destination yet (no recorded history there, so no
+-- activity floors to pass either): the tradefinder lists them apart
+-- and queues their history, ranked by margin times the origin's
+-- stock on sale as a rough potential. Prices and endpoint rows
+-- resolve exactly as in ListTradefinderRoutes.
+SELECT o.type_id,
+       o.best_sell AS origin_price,
+       (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END)::double precision AS dest_price
+FROM market_region_stats o
+JOIN market_region_stats d
+  ON d.type_id = o.type_id
+ AND d.region_id IN (sqlc.arg(dest_region), sqlc.arg(global_region))
+ AND (d.region_id = sqlc.arg(dest_region)
+      OR NOT EXISTS (SELECT 1 FROM market_region_stats dd
+                     WHERE dd.region_id = sqlc.arg(dest_region) AND dd.type_id = o.type_id))
+WHERE o.region_id IN (sqlc.arg(origin_region), sqlc.arg(global_region))
+  AND (o.region_id = sqlc.arg(origin_region)
+       OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
+                      WHERE oo.region_id = sqlc.arg(origin_region) AND oo.type_id = o.type_id))
+  AND o.best_sell > 0 AND (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
+  AND (sqlc.arg(include_lowball)::bigint = 1 OR (CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
+  AND ((CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= sqlc.arg(min_margin)
   AND d.avg_daily_volume = 0
   AND o.sell_volume > 0
   AND o.updated_at >= sqlc.arg(cutoff) AND d.updated_at >= sqlc.arg(cutoff)
-ORDER BY (d.typical_sell - o.typical_sell) * o.sell_volume::double precision DESC, o.type_id
+ORDER BY ((CASE WHEN sqlc.arg(instant)::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) * o.sell_volume::double precision DESC, o.type_id
 LIMIT sqlc.arg(row_cap)::bigint;
 -- name: SetMarketRegionStatHistoryFigures :execrows
 -- Many pairs' history figures in one statement, worked out from the

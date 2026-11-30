@@ -256,8 +256,8 @@ func composeIdea(content string, rows []Row) string {
 		for _, r := range rows {
 			if r.N == n {
 				line := "**" + r.Item + "** · " + r.Station +
-					" · Typical buy " + r.Buy +
-					" · Typical sell " + r.Sell +
+					" · Best buy " + r.Buy +
+					" · Best sell " + r.Sell +
 					" · Spread " + r.Spread +
 					" · " + r.Sold + " sold per day" +
 					" · Estimated daily profit " + r.Profit

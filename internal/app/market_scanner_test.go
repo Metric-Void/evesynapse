@@ -142,8 +142,8 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 			t.Fatalf("seed sde: %v", err)
 		}
 	}
-	// Spreads are priced typical against typical, net of broker
-	// fees and sales tax at perfect rates: type 34's typicals
+	// Spreads are priced best buy to best sell, net of broker
+	// fees and sales tax at perfect rates: type 34's prices
 	// give a 136.7% net spread, profit 5.52*20=110.45.
 	// Type 35: 5.2% net spread, profit 4.73*5=23.62.
 	// Type 36: no buy side -- never a row. Every listed seed
@@ -303,10 +303,10 @@ func TestScannerSuppressesThinAndImplausibleBooks(t *testing.T) {
 		t.Fatalf("scanner rows: %+v, want only type 37 (the honest deep book)", view.Rows)
 	}
 	row := view.Rows[0]
-	if row.SpreadPct != "23.1%" || row.TypicalBuy != esi.FormatISK(100) || row.TypicalSell != esi.FormatISK(130) {
-		t.Fatalf("honest row: %+v, want typicals 100/130 and a 23.1%% spread", row)
+	if row.SpreadPct != "23.1%" || row.BestBuy != esi.FormatISK(100) || row.BestSell != esi.FormatISK(130) {
+		t.Fatalf("honest row: %+v, want best prices 100/130 and a 23.1%% spread", row)
 	}
-	// Net profit on typicals: net round-trip on 130 vs 100 * min(40000, 9000, 9000).
+	// Net profit on best prices: net round-trip on 130 vs 100 * min(40000, 9000, 9000).
 	if row.DailyProfit != esi.FormatISK(209812.5) {
 		t.Fatalf("honest row profit: %s, want %s", row.DailyProfit, esi.FormatISK(209812.5))
 	}

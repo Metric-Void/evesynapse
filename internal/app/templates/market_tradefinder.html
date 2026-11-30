@@ -9,7 +9,7 @@
 {{$s := .MarketTradefinder}}
 <div class="l-page">
 <div class="l-head">
-  <p class="prose">Items that are cheap to buy in one region and sell for more in another. Prices are the typical (middle) prices from the latest sweep of each region, so one joke order cannot make a route look good.</p>
+  <p class="prose">Items that are cheap to buy in one region and sell for more in another. A route buys at the best sell in the first region and sells at the best sell or the best buy in the second, from the latest sweep of each region.</p>
   {{if and $s.HasData $s.Rows (not $s.SameRegion)}}<div class="l-head-act"><a class="btn btn-quiet" href="#" id="csv-export">Export CSV</a></div>{{end}}
 </div>
 
@@ -27,6 +27,12 @@
     </select>
   </label>
   {{if gt $s.MinVolume 0}}<input type="hidden" name="minvol" value="{{$s.MinVolume}}">{{end}}
+  <label><small>Sell in {{$s.DestName}}</small>
+    <select name="sale">
+      <option value="list"{{if not $s.Instant}} selected{{end}}>List at the best sell</option>
+      <option value="instant"{{if $s.Instant}} selected{{end}}>Sell now to the best buy</option>
+    </select>
+  </label>
   <label class="mk-check"><input type="checkbox" name="lowball" value="1"{{if $s.Lowball}} checked{{end}}> <small>Include long shots (selling for over ten times the buy price)</small></label>
   {{if $s.Scope}}<input type="hidden" name="scope" value="{{$s.Scope}}">{{end}}
   <button class="btn" type="submit">Find routes</button>
@@ -48,8 +54,8 @@
     {{range $s.Rows}}
       <tr>
         <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><span class="mk-item-text"><a href="/market/?type={{.TypeID}}&amp;region={{$s.DestID}}">{{.ItemName}}</a>{{if .OriginBest}}<small>Cheapest at {{placeLink .OriginStation}} ({{.OriginBest}} ISK)</small>{{end}}{{if .DestBest}}<small>Best buyer at {{placeLink .DestStation}} ({{.DestBest}} ISK)</small>{{end}}</span></span></td>
-        <td class="mt-num">{{sparkFig .BuyTypical .BuySpark}}</td>
-        <td class="mt-num">{{sparkFig .SellTypical .SellSpark}}</td>
+        <td class="mt-num">{{sparkFig .BuyPrice .BuySpark}}</td>
+        <td class="mt-num">{{sparkFig .SellPrice .SellSpark}}</td>
         <td class="mt-num">{{.ProfitItem}}</td>
         <td class="mt-num">{{.MarginPct}}</td>
         <td class="mt-num">{{.SoldPerDay}}</td>
@@ -59,7 +65,7 @@
     </tbody>
   </table>
   </div>
-  <p class="prose">Prices in ISK. A route buys from sell orders in {{$s.OriginName}} and lists the items for sale in {{$s.DestName}}. Profit per item is what is left after buying in {{$s.OriginName}} and selling in {{$s.DestName}}, broker fees on both legs and sales tax taken off. Sold per day is the average daily amount that actually traded in {{$s.DestName}} over the last seven recorded days. Estimated profit per day is the profit per item times whichever runs out first: what {{$s.DestName}} sells each day, or the stock on sale in {{$s.OriginName}}. Before hauling.</p>
+  <p class="prose">Prices in ISK. A route buys from the cheapest sell orders in {{$s.OriginName}} and {{if $s.Instant}}sells at once to the best buy order in {{$s.DestName}}{{else}}lists the items at the best sell in {{$s.DestName}}{{end}}. Profit per item is what is left after buying in {{$s.OriginName}} and selling in {{$s.DestName}}, {{if $s.Instant}}sales tax{{else}}the broker fee and sales tax{{end}} taken off. Routes need {{$s.DestName}} to trade at least {{$s.FloorText}} a day over the last 7 days. Sold per day is the average daily amount that actually traded in {{$s.DestName}} over the last seven recorded days. Estimated profit per day is the profit per item times whichever runs out first: what {{$s.DestName}} sells each day, or the stock on sale in {{$s.OriginName}}. Before hauling.</p>
   {{else if $s.Pending}}
   <p>No route has sales figures in {{$s.DestName}} yet. The candidates are listed below while their figures are fetched.</p>
   {{else}}
@@ -77,8 +83,8 @@
     {{range $s.Pending}}
       <tr>
         <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.TypeID}}&amp;region={{$s.DestID}}">{{.ItemName}}</a></span></td>
-        <td class="mt-num">{{sparkFig .BuyTypical .BuySpark}}</td>
-        <td class="mt-num">{{sparkFig .SellTypical .SellSpark}}</td>
+        <td class="mt-num">{{sparkFig .BuyPrice .BuySpark}}</td>
+        <td class="mt-num">{{sparkFig .SellPrice .SellSpark}}</td>
         <td class="mt-num">{{.ProfitItem}}</td>
         <td class="mt-num">{{.MarginPct}}</td>
       </tr>
