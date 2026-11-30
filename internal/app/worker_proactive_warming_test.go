@@ -550,11 +550,13 @@ func TestLiveRegionFragments(t *testing.T) {
 		`data-poll-url="/market/trader-fragment?region=10000002&amp;type=34"`,
 		"loading-pulse", "The averages fill in")
 
-	// Then the chart state once rows exist.
+	// Then the chart state once rows exist, on the last three days so
+	// they fall in the 7-day window ending at the last published day.
+	day := func(ago int) string { return time.Now().UTC().AddDate(0, 0, -ago).Format("2006-01-02") }
 	for _, stmt := range []string{
-		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '2026-09-30', 10, 11, 9, 100, 5)`,
-		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '2026-10-01', 10.5, 11.5, 9.5, 90, 4)`,
-		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '2026-10-02', 11, 12, 10, 80, 3)`,
+		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(3) + `', 10, 11, 9, 100, 5)`,
+		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(2) + `', 10.5, 11.5, 9.5, 90, 4)`,
+		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(1) + `', 11, 12, 10, 80, 3)`,
 		`INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, typical_sell, typical_buy) VALUES (60003760, 10000002, 34, 12, 10, 5, 5, 1000, 1000, NOW(), 12, 10)`,
 	} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
@@ -571,15 +573,16 @@ func TestLiveRegionFragments(t *testing.T) {
 		t.Fatal("settled history fragment still carries a live region")
 	}
 
-	// Trader fragment once rows exist: the averages populate
-	// and the margin comes from the hub station's stored bests;
-	// forged bs/bb query parameters are ignored.
+	// Trader fragment once rows exist: the averages populate (the
+	// 7-day average paid weighs each day by units: 2825 / 270) and
+	// the margin comes from the hub station's stored bests; forged
+	// bs/bb query parameters are ignored.
 	code, body = frag("/market/trader-fragment?region=10000002&type=34&bs=999999&bb=1")
 	if code != http.StatusOK {
 		t.Fatalf("trader fragment (chart): status %d", code)
 	}
 	mustContain(t, "trader fragment (chart)", body,
-		`data-poll-state="chart"`, ">10.50 ISK<", "4.1% of the net sell price")
+		`data-poll-state="chart"`, ">10.46 ISK<", "4.1% of the net sell price")
 	if strings.Contains(body, "data-live-region") {
 		t.Fatal("settled trader fragment still carries a live region")
 	}

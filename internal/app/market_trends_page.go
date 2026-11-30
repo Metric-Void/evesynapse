@@ -264,7 +264,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	}
 	view.RawMode = view.Sort == moversSortRawPct
 	view.SortLabel = moversSortLabel(view.Sort)
-	view.UseMedian7 = view.Sort == moversSortConfirmed || view.Sort == moversSortISKMove
+	view.UseMedian7 = moverChangeTraded(view.Sort)
 
 	effectiveMinISK := view.MinISK
 	effectiveMinTrades := view.MinTrades
@@ -402,7 +402,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		chg7 := newTrendFigure(r.SellChg7d)
 		chg7v30 := newTrendFigure(r.MoverChg7v30)
 		primary7 := chg7
-		if view.UseMedian7 && chg7v30.Text != "" {
+		if view.UseMedian7 {
 			primary7 = chg7v30
 		}
 		row := marketTrendRow{

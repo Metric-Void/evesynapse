@@ -161,7 +161,7 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		// not the -99.2% the best orders would give.
 		`class="kpi sp-blue"`,
 		"56.2%",
-		`kpi-k">Traded average`,
+		`kpi-k">Average price paid`,
 		`kpi-k">Estimated value`,
 		"6.25 <small>ISK</small>",
 		"The Forge typical sell",

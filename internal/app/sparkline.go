@@ -120,12 +120,12 @@ func storedSparkCard(points string, lo, hi, mean float64, regionName string) tem
 	if points == "" {
 		return ""
 	}
-	caption := "Typical sell, 30 days"
+	caption := "Typical ask, 30 days"
 	if regionName != "" {
-		caption = "Typical sell in " + regionName + ", 30 days"
+		caption = "Typical ask in " + regionName + ", 30 days"
 	}
 	return template.HTML(fmt.Sprintf(
-		`<span class="spark-cap">%s</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">30-day average %s ISK</span>`,
+		`<span class="spark-cap">%s</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">Average typical ask %s ISK</span>`,
 		template.HTMLEscapeString(caption), template.HTMLEscapeString(points), template.HTMLEscapeString(points),
 		template.HTMLEscapeString(esi.FormatISK(lo)), template.HTMLEscapeString(esi.FormatISK(hi)),
 		template.HTMLEscapeString(esi.FormatISK(mean))))

@@ -104,7 +104,9 @@ type marketBasketView struct {
 	MoversUp      []marketBasketMover
 	MoversDown    []marketBasketMover
 	Outside       []marketBasketMover
-	EditText      string
+	// OutsideMeasure names what Outside's change shows for the period.
+	OutsideMeasure string
+	EditText       string
 }
 
 func (app *Application) handleMarketBaskets(w http.ResponseWriter, r *http.Request) {
@@ -324,6 +326,14 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 	// Movers out: the same market groups, outside the basket,
 	// gated by the shared Trends activity floors and ranked by
 	// mover_score (or the equivalent 1d/30d volume-weighted score).
+	switch view.Period {
+	case 1:
+		view.OutsideMeasure = "typical ask, 1 day"
+	case 30:
+		view.OutsideMeasure = "typical ask, 30 days"
+	default:
+		view.OutsideMeasure = "traded 7d vs 30d"
+	}
 	if len(items) > 0 {
 		out, err := app.queries.ListMarketBasketOutsideMovers(ctx, db.ListMarketBasketOutsideMoversParams{
 			RegionID:  b.RegionID,
@@ -336,10 +346,9 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 			logging.Errorf("baskets: outside movers for %d: %v", b.ID, err)
 		}
 		for _, o := range out {
+			// Ranked by mover_score at 7 days: the change is the
+			// traded 7d vs 30d move, a dash where it is missing.
 			chg := o.MoverChg7v30
-			if !chg.Valid {
-				chg = o.SellChg7d
-			}
 			switch view.Period {
 			case 1:
 				chg = o.SellChg1d

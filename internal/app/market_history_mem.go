@@ -23,9 +23,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/markethistory"
 )
 
 // histDay is one stored day of one pair: the date as whole days since
@@ -374,7 +377,11 @@ type historyFigures struct {
 	sellMedian7d, sellMedian30d       float64
 	iskTraded7d, avgOrders7d          float64
 	avgVol7d, avgVol30d               float64
-	holdDays                          int64
+	// tradedAvg30d and tradedAvgPrev7d are unit-weighted traded
+	// averages (sum of average*volume over sum of volume) over
+	// [ref-29..ref] and [ref-13..ref-7]; 0 for no trades.
+	tradedAvg30d, tradedAvgPrev7d float64
+	holdDays                      int64
 }
 
 // figuresFromHistory works out a pair's figures from its days (date
@@ -395,6 +402,8 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 		vol7Sum, vol30Sum float64
 		vol7N, vol30N     int
 		w7, w30           []float64
+		isk30, units30    float64
+		iskPrev, unitPrev float64
 	)
 	for _, d := range days {
 		if d.date >= maxDate-6 {
@@ -415,7 +424,13 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 				w7 = append(w7, d.average)
 			}
 		}
+		if d.date >= ref-13 && d.date <= ref-7 {
+			iskPrev += float64(d.volume) * d.average
+			unitPrev += float64(d.volume)
+		}
 		if in30 {
+			isk30 += float64(d.volume) * d.average
+			units30 += float64(d.volume)
 			f.avgVol30d += float64(d.volume)
 			if d.average > 0 {
 				w30 = append(w30, d.average)
@@ -427,6 +442,12 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 	}
 	if vol30N > 0 {
 		f.avgDailyVolume30d = vol30Sum / float64(vol30N)
+	}
+	if units30 > 0 {
+		f.tradedAvg30d = isk30 / units30
+	}
+	if unitPrev > 0 {
+		f.tradedAvgPrev7d = iskPrev / unitPrev
 	}
 	f.iskTraded7d /= 7
 	f.avgOrders7d /= 7
@@ -463,6 +484,55 @@ func percentileCont50(vals []float64) float64 {
 	}
 	frac := pos - float64(lo)
 	return vals[lo] + frac*(vals[lo+1]-vals[lo])
+}
+
+// tradedAvg7d is the 7-day average price paid from a stats row's
+// stored figures: ISK traded per day over units traded per day, both
+// over the same 7 days. 0 for no trades.
+func tradedAvg7d(iskTraded7d, avgVol7d float64) float64 {
+	if avgVol7d <= 0 {
+		return 0
+	}
+	return iskTraded7d / avgVol7d
+}
+
+// paidAveragesFromStat is the item page's "Average price paid" from
+// a stats row's stored traded figures.
+func paidAveragesFromStat(st db.MarketRegionStat) markethistory.PaidAverages {
+	return markethistory.PaidAverages{
+		Avg7: tradedAvg7d(st.IskTraded7d, st.AvgVol7d), Avg30: st.TradedAvg30d, PrevAvg7: st.TradedAvgPrev7d,
+		ISKPerDay7: st.IskTraded7d, TradesPerDay7: st.AvgOrders7d,
+	}
+}
+
+// paidAveragesFromRows works the same figures out from history rows
+// (date order) by figuresFromHistory's rules, for an item with no
+// stats row (no open orders) whose history the page already read.
+func paidAveragesFromRows(rows []db.MarketHistory, today int32) markethistory.PaidAverages {
+	days := make([]histDay, 0, len(rows))
+	for _, r := range rows {
+		if d, ok := histDate(r.Date); ok {
+			days = append(days, histDay{date: d, orders: int32(r.OrderCount), average: r.Average, highest: r.Highest, lowest: r.Lowest, volume: r.Volume})
+		}
+	}
+	f := figuresFromHistory(days, today)
+	return markethistory.PaidAverages{
+		Avg7: tradedAvg7d(f.iskTraded7d, f.avgVol7d), Avg30: f.tradedAvg30d, PrevAvg7: f.tradedAvgPrev7d,
+		ISKPerDay7: f.iskTraded7d, TradesPerDay7: f.avgOrders7d,
+	}
+}
+
+// paidAverages is an item's "Average price paid" in one region: the
+// stats row's stored figures, else the history rows the page read.
+func (app *Application) paidAverages(ctx context.Context, regionID, typeID int64, rows []db.MarketHistory) markethistory.PaidAverages {
+	st, err := app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID})
+	if err == nil {
+		return paidAveragesFromStat(db.MarketRegionStat(st))
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		logging.Errorf("market: stats row for type %d in region %d: %v", typeID, regionID, err)
+	}
+	return paidAveragesFromRows(rows, histToday(time.Now()))
 }
 
 // historyWriteTick is how often the history writer stores what landed
@@ -587,6 +657,8 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 		figs.AvgOrders7d = append(figs.AvgOrders7d, f.avgOrders7d)
 		figs.AvgVols7d = append(figs.AvgVols7d, f.avgVol7d)
 		figs.AvgVols30d = append(figs.AvgVols30d, f.avgVol30d)
+		figs.TradedAvgs30d = append(figs.TradedAvgs30d, f.tradedAvg30d)
+		figs.TradedAvgsPrev7d = append(figs.TradedAvgsPrev7d, f.tradedAvgPrev7d)
 		if !u.readAt.IsZero() { // a built pair (Universe, Trade hubs) was not read
 			states.Kinds = append(states.Kinds, marketFetchKind("history", k))
 			states.States = append(states.States, fetchStateOK)
@@ -678,6 +750,8 @@ func (m *historyMem) regionFigures(regionID int64, scope []int64, today int32) d
 		p.AvgOrders7d = append(p.AvgOrders7d, f.avgOrders7d)
 		p.AvgVols7d = append(p.AvgVols7d, f.avgVol7d)
 		p.AvgVols30d = append(p.AvgVols30d, f.avgVol30d)
+		p.TradedAvgs30d = append(p.TradedAvgs30d, f.tradedAvg30d)
+		p.TradedAvgsPrev7d = append(p.TradedAvgsPrev7d, f.tradedAvgPrev7d)
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()

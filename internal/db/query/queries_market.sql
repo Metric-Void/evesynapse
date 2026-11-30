@@ -678,7 +678,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = $2;
@@ -690,7 +691,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.type_id = $1
@@ -745,7 +747,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1
@@ -758,7 +761,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[]);
@@ -773,7 +777,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_spark_30d, sell_low_30d, sell_high_30d, sell_mean_30d, CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at,
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs
+       mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
+       traded_avg_30d, traded_avg_prev7d
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = ANY($1::bigint[]);
@@ -883,11 +888,11 @@ WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigi
 -- derived for one region inside the sweep's own transaction, right
 -- after today's daily rows land.
 --
---   * 1d and 30d changes compare live typical prices against the
---     newest daily row inside their comparison window (1-3d, 30-35d).
---   * 7d change compares the rolling 7-day average typical price
---     ([today-6..today]) against the prior 7-day rolling average
---     ([today-13..today-7]), avoiding single-day snapshot noise.
+--   * 1d, 7d and 30d changes compare live typical prices against the
+--     newest daily row inside their comparison window (1-3d, 7-9d,
+--     30-35d): one point change per period, no rolling averages.
+--   * sell_avg_7d is a level: the 7-day average typical ask
+--     ([today-6..today]), not a change.
 --   * spread_pct and spread_widened are stored so Trends and Market
 --     Movers never compute them at page load.
 --   * The figures from market history (traded medians, mover change
@@ -900,23 +905,11 @@ WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigi
 -- type_ids narrows it to the items a sweep wrote; empty means all.
 WITH cur7 AS (
     SELECT dd.type_id,
-           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_7d,
-           AVG(dd.typical_buy) FILTER (WHERE dd.typical_buy > 0)::double precision AS buy_avg_7d
+           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_7d
     FROM market_region_stats_daily dd
     WHERE dd.region_id = sqlc.arg(region_id)
       AND dd.day >= to_char(sqlc.arg(today)::date - 6, 'YYYY-MM-DD')
       AND dd.day <= to_char(sqlc.arg(today)::date, 'YYYY-MM-DD')
-      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    GROUP BY dd.type_id
-),
-prev7 AS (
-    SELECT dd.type_id,
-           AVG(dd.typical_sell) FILTER (WHERE dd.typical_sell > 0)::double precision AS sell_avg_prev7,
-           AVG(dd.typical_buy) FILTER (WHERE dd.typical_buy > 0)::double precision AS buy_avg_prev7
-    FROM market_region_stats_daily dd
-    WHERE dd.region_id = sqlc.arg(region_id)
-      AND dd.day >= to_char(sqlc.arg(today)::date - 13, 'YYYY-MM-DD')
-      AND dd.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
       AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
     GROUP BY dd.type_id
 ),
@@ -933,10 +926,10 @@ spread30 AS (
 )
 UPDATE market_region_stats s SET
     sell_chg_1d          = CASE WHEN s.typical_sell > 0 AND t.s1 > 0 THEN (s.typical_sell - t.s1) / t.s1 * 100.0 END,
-    sell_chg_7d          = CASE WHEN t.sell_avg_7d > 0 AND t.sell_avg_prev7 > 0 THEN (t.sell_avg_7d - t.sell_avg_prev7) / t.sell_avg_prev7 * 100.0 END,
+    sell_chg_7d          = CASE WHEN s.typical_sell > 0 AND t.s7 > 0 THEN (s.typical_sell - t.s7) / t.s7 * 100.0 END,
     sell_chg_30d         = CASE WHEN s.typical_sell > 0 AND t.s30 > 0 THEN (s.typical_sell - t.s30) / t.s30 * 100.0 END,
     buy_chg_1d           = CASE WHEN s.typical_buy > 0 AND t.b1 > 0 THEN (s.typical_buy - t.b1) / t.b1 * 100.0 END,
-    buy_chg_7d           = CASE WHEN t.buy_avg_7d > 0 AND t.buy_avg_prev7 > 0 THEN (t.buy_avg_7d - t.buy_avg_prev7) / t.buy_avg_prev7 * 100.0 END,
+    buy_chg_7d           = CASE WHEN s.typical_buy > 0 AND t.b7 > 0 THEN (s.typical_buy - t.b7) / t.b7 * 100.0 END,
     buy_chg_30d          = CASE WHEN s.typical_buy > 0 AND t.b30 > 0 THEN (s.typical_buy - t.b30) / t.b30 * 100.0 END,
     volatility_30d       = t.vol,
     history_days         = t.days,
@@ -950,16 +943,15 @@ UPDATE market_region_stats s SET
 FROM (
     SELECT r.type_id,
            d1.typical_sell AS s1, d1.typical_buy AS b1,
+           d7.typical_sell AS s7, d7.typical_buy AS b7,
            d30.typical_sell AS s30, d30.typical_buy AS b30,
-           c7.sell_avg_7d, c7.buy_avg_7d,
-           p7.sell_avg_prev7, p7.buy_avg_prev7,
+           c7.sell_avg_7d,
            COALESCE(sp30.spread_median_30d,
                     CASE WHEN d1.typical_buy > 0 AND d1.typical_sell > d1.typical_buy
                          THEN (d1.typical_sell - d1.typical_buy) / d1.typical_buy * 100.0 END) AS base_spread,
            v.vol, COALESCE(v.days, 0) AS days
     FROM market_region_stats r
     LEFT JOIN cur7 c7 ON c7.type_id = r.type_id
-    LEFT JOIN prev7 p7 ON p7.type_id = r.type_id
     LEFT JOIN spread30 sp30 ON sp30.type_id = r.type_id
     LEFT JOIN LATERAL (
         SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
@@ -968,6 +960,13 @@ FROM (
           AND dd.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
         ORDER BY dd.day DESC LIMIT 1
     ) d1 ON true
+    LEFT JOIN LATERAL (
+        SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
+        WHERE dd.region_id = r.region_id AND dd.type_id = r.type_id
+          AND dd.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
+          AND dd.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
+        ORDER BY dd.day DESC LIMIT 1
+    ) d7 ON true
     LEFT JOIN LATERAL (
         SELECT dd.typical_sell, dd.typical_buy FROM market_region_stats_daily dd
         WHERE dd.region_id = r.region_id AND dd.type_id = r.type_id
@@ -1222,6 +1221,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = f.avg_orders_7d,
     avg_vol_7d           = f.avg_vol_7d,
     avg_vol_30d          = f.avg_vol_30d,
+    traded_avg_30d       = f.traded_avg_30d,
+    traded_avg_prev7d    = f.traded_avg_prev7d,
     mover_score          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
                                 THEN ABS((f.sell_median_7d - f.sell_median_30d) / f.sell_median_30d * 100.0) * LN(1.0 + GREATEST(f.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN f.sell_median_7d > 0 AND f.sell_median_30d > 0
@@ -1240,17 +1241,19 @@ FROM (
            unnest(sqlc.arg(isk_traded_7d)::float8[]) AS isk_traded_7d,
            unnest(sqlc.arg(avg_orders_7d)::float8[]) AS avg_orders_7d,
            unnest(sqlc.arg(avg_vols_7d)::float8[]) AS avg_vol_7d,
-           unnest(sqlc.arg(avg_vols_30d)::float8[]) AS avg_vol_30d
+           unnest(sqlc.arg(avg_vols_30d)::float8[]) AS avg_vol_30d,
+           unnest(sqlc.arg(traded_avgs_30d)::float8[]) AS traded_avg_30d,
+           unnest(sqlc.arg(traded_avgs_prev7d)::float8[]) AS traded_avg_prev7d
 ) f
 WHERE s.region_id = f.region_id AND s.type_id = f.type_id
   -- only_changed leaves a row whose history figures are already these
   -- (a sweep passes false: its book moves the spread profit).
   AND (NOT sqlc.arg(only_changed)::boolean OR
        (s.avg_daily_volume, s.avg_daily_volume_30d, s.sell_median_7d, s.sell_median_30d, s.mover_hold_days,
-        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d)
+        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d, s.traded_avg_30d, s.traded_avg_prev7d)
        IS DISTINCT FROM
        (f.avg_daily_volume, f.avg_daily_volume_30d, f.sell_median_7d, f.sell_median_30d, f.hold_days,
-        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d));
+        f.isk_traded_7d, f.avg_orders_7d, f.avg_vol_7d, f.avg_vol_30d, f.traded_avg_30d, f.traded_avg_prev7d));
 -- name: RefreshMarketRegionStatAvgVolume :exec
 -- Recomputes one region stat's traded-volume, traded-price medians,
 -- hold days, and mover-activity figures from its stored history right
@@ -1277,6 +1280,14 @@ agg AS (
                FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
            COALESCE(SUM(h.volume::double precision)
                FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
                FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
@@ -1319,6 +1330,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = agg.avg_orders_7d,
     avg_vol_7d           = agg.avg_vol_7d,
     avg_vol_30d          = agg.avg_vol_30d,
+    traded_avg_30d       = agg.traded_avg_30d,
+    traded_avg_prev7d    = agg.traded_avg_prev7d,
     mover_score          = CASE WHEN agg.sell_median_7d > 0 AND agg.sell_median_30d > 0
                                 THEN ABS((agg.sell_median_7d - agg.sell_median_30d) / agg.sell_median_30d * 100.0) * LN(1.0 + GREATEST(agg.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN agg.sell_median_7d > 0 AND agg.sell_median_30d > 0
@@ -1357,6 +1370,14 @@ agg AS (
                FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
            COALESCE(SUM(h.volume::double precision)
                FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
+           COALESCE(SUM(h.volume::double precision * h.average)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
+               / NULLIF(SUM(h.volume::double precision)
+               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
                FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
            COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
@@ -1400,6 +1421,8 @@ UPDATE market_region_stats s SET
     avg_orders_7d        = v.avg_orders_7d,
     avg_vol_7d           = v.avg_vol_7d,
     avg_vol_30d          = v.avg_vol_30d,
+    traded_avg_30d       = v.traded_avg_30d,
+    traded_avg_prev7d    = v.traded_avg_prev7d,
     mover_score          = CASE WHEN v.sell_median_7d > 0 AND v.sell_median_30d > 0
                                 THEN ABS((v.sell_median_7d - v.sell_median_30d) / v.sell_median_30d * 100.0) * LN(1.0 + GREATEST(v.isk_traded_7d, 0)) END,
     isk_move_7d          = CASE WHEN v.sell_median_7d > 0 AND v.sell_median_30d > 0
@@ -1412,6 +1435,7 @@ FROM (
     SELECT a.type_id, a.avg_daily_volume, a.avg_daily_volume_30d,
            a.sell_median_7d, a.sell_median_30d,
            a.isk_traded_7d, a.avg_orders_7d, a.avg_vol_7d, a.avg_vol_30d,
+           a.traded_avg_30d, a.traded_avg_prev7d,
            COALESCE(hd.hold_days, 0)::bigint AS hold_days
     FROM agg a
     LEFT JOIN hold hd ON hd.type_id = a.type_id
@@ -1425,6 +1449,8 @@ WHERE s.region_id = sqlc.arg(region_id)
       OR s.sell_median_7d <> v.sell_median_7d
       OR s.sell_median_30d <> v.sell_median_30d
       OR s.mover_hold_days <> v.hold_days
+      OR s.traded_avg_30d <> v.traded_avg_30d
+      OR s.traded_avg_prev7d <> v.traded_avg_prev7d
   );
 -- name: ListCheapestSellStations :many
 -- Per-type cheapest-sell station rows for a bounded type list:
@@ -1956,8 +1982,11 @@ WHERE w.user_id = sqlc.arg(user_id) AND m.day >= sqlc.arg(since)::text
 ORDER BY m.day DESC, m.type_id
 LIMIT 100;
 -- name: GetMarketStatChange7 :one
--- A watched item's stored traded-median move (mover_chg_7v30) and
--- 7- and 30-day typical-sell changes from the stat pack, with when
--- the row was written.
-SELECT mover_chg_7v30, sell_chg_7d, sell_chg_30d, typical_sell, updated_at FROM market_region_stats
-WHERE region_id = $1 AND type_id = $2;
+-- A watched item's typical sell and its 7- and 30-day changes from
+-- the stat pack, with when the row was last swept (the later of its
+-- own stamp and its region's).
+SELECT s.sell_chg_7d, s.sell_chg_30d, s.typical_sell,
+       CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at
+FROM market_region_stats s
+LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
+WHERE s.region_id = $1 AND s.type_id = $2;
