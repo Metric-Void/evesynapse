@@ -158,48 +158,37 @@ LIMIT sqlc.arg(rlimit)::bigint;
 -- name: SetLocalFittingPrice :exec
 UPDATE local_fittings SET total_price = $1 WHERE id = $2 AND user_id = $3;
 
--- RepriceLocalFittings sets every fit's total_price from the
--- stored price sources: the hull plus each item line, each
--- priced in the house order -- The Forge's swept typical sell
--- (market_region_stats, region 10000002 = defaultMarketRegion),
--- filled where The Forge carries no row by the type's own
--- global-market row (region 19000001: the global book is that
--- type's own market, PLEX above all, never another hub's),
--- then the stored true-value estimated sell (schema 051: the
--- price for types the market cannot price, supercapital hulls
--- above all; an anchored row, one with no sell source, is not
--- an estimate and never reads as one), then the stored build
--- cost when neither market nor estimate could speak (my
--- ruling, 2026-11-12) (fitview.FitUnitPrice), the sum
--- FitDocPrice makes when a fit is saved (0 when nothing in the
--- fit is priced).
--- The guide's average and adjusted price nothing. Rows whose
--- price is unchanged are not written, and empty price sources
--- price nothing. updated_at is left alone: a new price is not
--- an edit.
+-- RepriceLocalFittings sets every fit's total_price from the house
+-- values the worker passes in (the application's HouseValues: the
+-- appraisal tool's sell order, so stored fit prices agree with fits,
+-- appraisals and assets): the hull plus each item line, the sum
+-- FitDocPrice makes when a fit is saved (0 when nothing in the fit is
+-- priced). Rows whose price is unchanged are not written. updated_at
+-- is left alone: a new price is not an edit.
 -- name: RepriceLocalFittings :execrows
+WITH hv AS (
+  SELECT unnest(sqlc.arg(type_ids)::bigint[]) AS type_id, unnest(sqlc.arg(units)::float8[]) AS unit
+),
+lines AS (
+  SELECT f.id, f.ship_type_id AS type_id, 1::numeric AS qty
+  FROM local_fittings f
+  UNION ALL
+  SELECT f.id, (it->>'typeId')::bigint, (it->>'qty')::numeric
+  FROM local_fittings f,
+       jsonb_array_elements(
+           CASE WHEN jsonb_typeof(f.items_json::jsonb -> 'items') = 'array' THEN f.items_json::jsonb -> 'items' ELSE '[]'::jsonb END) AS it
+),
+priced AS (
+  SELECT l.id, COALESCE(SUM(l.qty * hv.unit), 0)::float8 AS total
+  FROM lines l
+  LEFT JOIN hv ON hv.type_id = l.type_id
+  GROUP BY l.id
+)
 UPDATE local_fittings lf
 SET total_price = priced.total
-FROM (
-  SELECT f.id,
-         (COALESCE((SELECT COALESCE(NULLIF(mrs.typical_sell, 0), NULLIF(gmrs.typical_sell, 0), CASE WHEN tv.sell_source <> '' THEN NULLIF(tv.est_sell, 0) END, NULLIF(tv.build_cost, 0))
-                     FROM (SELECT 1) one
-                     LEFT JOIN market_region_stats mrs ON mrs.region_id = 10000002 AND mrs.type_id = f.ship_type_id
-                     LEFT JOIN market_region_stats gmrs ON gmrs.region_id = 19000001 AND gmrs.type_id = f.ship_type_id
-                     LEFT JOIN true_values tv ON tv.type_id = f.ship_type_id), 0) +
-          COALESCE((SELECT SUM((it->>'qty')::numeric * COALESCE(NULLIF(mrs.typical_sell, 0), NULLIF(gmrs.typical_sell, 0), CASE WHEN tv.sell_source <> '' THEN NULLIF(tv.est_sell, 0) END, NULLIF(tv.build_cost, 0)))
-                    FROM jsonb_array_elements(
-                        CASE WHEN jsonb_typeof(f.items_json::jsonb -> 'items') = 'array' THEN f.items_json::jsonb -> 'items' ELSE '[]'::jsonb END) AS it
-                    LEFT JOIN market_region_stats mrs ON mrs.region_id = 10000002 AND mrs.type_id = (it->>'typeId')::bigint
-                    LEFT JOIN market_region_stats gmrs ON gmrs.region_id = 19000001 AND gmrs.type_id = (it->>'typeId')::bigint
-                    LEFT JOIN true_values tv ON tv.type_id = (it->>'typeId')::bigint), 0))::float8 AS total
-  FROM local_fittings f
-) priced
+FROM priced
 WHERE priced.id = lf.id
-  AND lf.total_price IS DISTINCT FROM priced.total
-  AND (EXISTS (SELECT 1 FROM market_region_stats WHERE region_id IN (10000002, 19000001) AND typical_sell > 0)
-       OR EXISTS (SELECT 1 FROM true_values WHERE est_sell > 0)
-       OR EXISTS (SELECT 1 FROM true_values WHERE build_cost > 0));
+  AND lf.total_price IS DISTINCT FROM priced.total;
 
 -- name: SitemapTopFits :many
 SELECT lf.id, lf.updated_at

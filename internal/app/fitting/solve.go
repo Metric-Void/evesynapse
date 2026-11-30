@@ -106,9 +106,7 @@ func (app *tool) handleFitSolveImplants(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	typicals := app.deps.TypicalSells(ctx)
-	trueValues := app.deps.TrueValues(ctx)
-	buildCosts := app.deps.BuildCosts(ctx)
+	values := app.deps.HouseValues(ctx)
 	candidates := make([]fit.ResourceImplant, 0, len(rows)+len(pieces))
 	direct := make(map[int64]bool, len(rows))
 	strongest := make(map[int64]float64, 2)
@@ -118,7 +116,7 @@ func (app *tool) handleFitSolveImplants(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		direct[row.TypeID] = true
-		price, _ := fitview.FitUnitPrice(typicals, trueValues, buildCosts, row.TypeID)
+		price, _ := fitview.FitUnitPrice(values, row.TypeID)
 		candidates = append(candidates, fit.ResourceImplant{
 			TypeID: row.TypeID, Slot: int(row.Slot), Resource: row.ResourceAttr,
 			Bonus: row.Bonus, Price: price,
@@ -139,7 +137,7 @@ func (app *tool) handleFitSolveImplants(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		seenPiece[row.TypeID] = true
-		price, _ := fitview.FitUnitPrice(typicals, trueValues, buildCosts, row.TypeID)
+		price, _ := fitview.FitUnitPrice(values, row.TypeID)
 		candidates = append(candidates, fit.ResourceImplant{TypeID: row.TypeID, Slot: int(row.Slot), Price: price})
 	}
 
@@ -151,7 +149,7 @@ func (app *tool) handleFitSolveImplants(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]map[string]any, 0, len(picks))
 	for _, p := range picks {
-		price, known := fitview.FitUnitPrice(typicals, trueValues, buildCosts, p.TypeID)
+		price, known := fitview.FitUnitPrice(values, p.TypeID)
 		pick := map[string]any{
 			"slot": p.Slot, "typeId": p.TypeID, "name": candNames[p.TypeID],
 			"resource": solveResourceName(p.Resource), "bonus": p.Bonus,

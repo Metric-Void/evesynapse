@@ -48,8 +48,7 @@ func (app *Builder) FitPickStats(ctx context.Context, typeIDs []int64, shipTypeI
 			tiers[r.TypeID] = r.MetaGroupID
 		}
 	}
-	typicals := app.env.TypicalSells(ctx)
-	trueValues := app.env.TrueValues(ctx)
+	values := app.env.HouseValues(ctx)
 	doc := &FitDoc{}
 	empty := &fit.Result{}
 	for _, id := range typeIDs {
@@ -73,10 +72,10 @@ func (app *Builder) FitPickStats(ctx context.Context, typeIDs []int64, shipTypeI
 		if name := FitVisualMetaName(int(tiers[id])); name != "Tech I" {
 			st.Tier = name
 		}
-		if v, ok := typicals[id]; ok && v > 0 {
-			st.Price = humanize.ISKCompact(v)
-		} else if v, ok := trueValues[id]; ok && v > 0 {
-			st.Price, st.Estimate = humanize.ISKCompact(v), true
+		// The house value, except a build cost: a pick list states
+		// what an item sells for, not what building it costs.
+		if v, ok := values[id]; ok && v.Unit > 0 && !v.Build {
+			st.Price, st.Estimate = humanize.ISKCompact(v.Unit), v.Estimate
 		}
 		if shipTypeID > 0 {
 			if r := fit.RestrictionFor(snap, shipTypeID, id); r != nil {

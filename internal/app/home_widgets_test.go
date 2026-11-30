@@ -566,13 +566,10 @@ func TestHomeWidgetSettingsDefaultForANewUser(t *testing.T) {
 	}
 }
 
-// lapsePriceCaches drops the cached swept typicals and house
-// valuations, as the cache window lapsing would after a sweep.
+// lapsePriceCaches drops the cached house values, as the cache
+// window lapsing would after a sweep.
 func lapsePriceCaches(app *Application) {
-	app.forgeTypicalsMu.Lock()
-	app.forgeTypicalsCache = nil
-	app.forgeTypicalsMu.Unlock()
 	app.houseValuesMu.Lock()
-	app.houseValuesCache = nil
+	app.houseValuesCache, app.houseValuesFull = nil, nil
 	app.houseValuesMu.Unlock()
 }

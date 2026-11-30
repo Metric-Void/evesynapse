@@ -25,6 +25,7 @@ import (
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/fitview"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/piplan"
@@ -769,78 +770,31 @@ func planMarketRegion(raw string) int64 {
 	return 0
 }
 
-// resolvePlanPrices settles the planner's one price map from
-// the house's own stored sources, per type, in the house order:
-//
-//  1. The Forge's typical sell, distilled by the market sweeps
-//     into market_region_stats: what a buyer actually pays in
-//     Jita, with joke orders filtered by the band math.
-//  2. The stored estimated sell (true_values), for the items
-//     the market cannot price -- thin and contract-traded
-//     types. It is the same figure the item page shows, so a
-//     plan and the item page cannot disagree about what the
-//     product is worth.
-//
-// A type neither source knows is left out of the map: unpriced,
-// never a cluster statistic dressed up as a price. CCP's guide
-// prices play no part here -- the guide average lags the market
-// too far to plan on, and the adjusted figure is a valuation
-// statistic, not a price. The guide still bases job fees, via
+// resolvePlanPrices settles the planner's one price map from the
+// house values (deps.HouseValues: the order appraisals, assets and
+// fits use), per type. The build-cost tier never prices a plan, or a
+// plan would grade building against the cost of building: such a type
+// is left out of the map, unpriced, like a type no tier knows. CCP's
+// guide prices play no part here; the guide still bases job fees, via
 // planAdjustedMap, because CCP defines the fee base on it.
-// (A stored fallback-aggregate source slots in between the
-// estimated sell and unpriced once that feed exists.)
 //
 // Resolved prices ride in AveragePrice with AdjustedPrice left
 // zero, so buildplan.UnitPrice reads exactly the resolved price
 // and can never fall through to an adjusted figure.
-func resolvePlanPrices(ids []int64, typicals, estSells map[int64]float64) map[int64]esi.MarketPrice {
+func resolvePlanPrices(ids []int64, values map[int64]fitview.HouseValue) map[int64]esi.MarketPrice {
 	out := make(map[int64]esi.MarketPrice, len(ids))
 	for _, id := range ids {
-		switch {
-		case typicals[id] > 0:
-			out[id] = esi.MarketPrice{TypeID: id, AveragePrice: typicals[id]}
-		case estSells[id] > 0:
-			out[id] = esi.MarketPrice{TypeID: id, AveragePrice: estSells[id]}
+		if v, ok := values[id]; ok && v.Unit > 0 && !v.Build {
+			out[id] = esi.MarketPrice{TypeID: id, AveragePrice: v.Unit}
 		}
 	}
 	return out
 }
 
-// planPriceMap reads the two stored price sources for exactly
-// the plan's closure types (two bounded reads) and resolves
-// the price map. A failed read degrades that source to empty
-// -- its types price from the next source, or not at all --
-// rather than failing the whole plan.
+// planPriceMap resolves the plan's closure types from the house
+// values (one cached map shared with appraisals, assets and fits).
 func (app *planner) planPriceMap(ctx context.Context, ids []int64) map[int64]esi.MarketPrice {
-	typicals := make(map[int64]float64, len(ids))
-	if rows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
-		RegionID: plannerForgeRegionID, Column2: ids,
-	}); err != nil {
-		logging.Errorf("planner: forge stats for plan: %v", err)
-	} else {
-		for _, row := range rows {
-			if row.TypicalSell > 0 {
-				typicals[row.TypeID] = row.TypicalSell
-			}
-		}
-	}
-	estSells := make(map[int64]float64, len(ids))
-	if rows, err := app.queries.ListTrueValuesForTypes(ctx, ids); err != nil {
-		logging.Errorf("planner: true values for plan: %v", err)
-	} else {
-		for _, row := range rows {
-			// The stored-estimate invariant (storedEstimate in
-			// the app package): a row prices a plan only when
-			// an evidence tier stands behind its estimated
-			// sell (sell_source names it) -- never at its
-			// build cost, or a plan would grade building
-			// against the cost of building.
-			if row.EstSell.Valid && row.EstSell.Float64 > 0 && row.SellSource != "" {
-				estSells[row.TypeID] = row.EstSell.Float64
-			}
-		}
-	}
-	return resolvePlanPrices(ids, typicals, estSells)
+	return resolvePlanPrices(ids, app.deps.HouseValues(ctx))
 }
 
 // planMarket picks the price source. The default is the
