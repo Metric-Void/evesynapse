@@ -985,16 +985,14 @@ func planJobTaxes(q url.Values, structureID int64) (facilityTax float64, alpha b
 	return facilityTax, alpha, note
 }
 
-// planAdjustedMap builds the job-fee base from the guide:
-// adjusted price where present, average behind it.
+// planAdjustedMap builds the job-fee base from the guide: CCP's
+// adjusted price only, as the game charges. An input without one adds
+// nothing to the fee.
 func planAdjustedMap(guide map[int64]esi.MarketPrice) map[int64]float64 {
 	out := make(map[int64]float64, len(guide))
 	for id, p := range guide {
-		switch {
-		case p.AdjustedPrice > 0:
+		if p.AdjustedPrice > 0 {
 			out[id] = p.AdjustedPrice
-		case p.AveragePrice > 0:
-			out[id] = p.AveragePrice
 		}
 	}
 	return out

@@ -1709,6 +1709,14 @@ FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = sqlc.arg(type_id) AND day >= sqlc.arg(since)
 ORDER BY day
 LIMIT sqlc.arg(row_limit);
+-- name: ListMarketRegionStatsDailyFirstSince :many
+-- For a set of types in one region, each type's first stat pack day
+-- on or after a start day: the profit page's price drift, one read
+-- for its held positions (the key's type, day order bounds each).
+SELECT DISTINCT ON (type_id) type_id, day, typical_sell
+FROM market_region_stats_daily
+WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND day >= sqlc.arg(since)
+ORDER BY type_id, day;
 -- name: DeleteMarketMoversRankedByRegion :exec
 DELETE FROM market_movers_ranked WHERE region_id = $1;
 

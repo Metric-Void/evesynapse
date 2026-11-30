@@ -163,9 +163,9 @@ func TestPlannerRendersFromLocalData(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -244,9 +244,9 @@ func TestPlannerJSONPayload(t *testing.T) {
 		{ItemID: 1, TypeID: 2002, Quantity: -1, MaterialEfficiency: 8, TimeEfficiency: 12, Runs: -1},
 	})
 	seedSnapshot(t, q, fixtureCharA, esi.SnapIndustryJobs, `[]`)
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -455,9 +455,9 @@ func TestPlannerRegionWithoutRowsFallsBackToGuide(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,
@@ -525,9 +525,9 @@ func TestPlannerStructureBonuses(t *testing.T) {
 	seedSnapshot(t, q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 2, TypeID: 34, Quantity: 15, LocationID: 60003760, LocationType: "station"},
 	})
-	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5}
-	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000}
-	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500}
+	app.prices[34] = esi.MarketPrice{TypeID: 34, AveragePrice: 5, AdjustedPrice: 5}
+	app.prices[1001] = esi.MarketPrice{TypeID: 1001, AveragePrice: 1000, AdjustedPrice: 1000}
+	app.prices[1002] = esi.MarketPrice{TypeID: 1002, AveragePrice: 500, AdjustedPrice: 500}
 	seedPlannerTypicals(t, app, map[int64]float64{34: 5, 1001: 1000, 1002: 500})
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: 30000142, Activity: "manufacturing", CostIndex: 0.064,

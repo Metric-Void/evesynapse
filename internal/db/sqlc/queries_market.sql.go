@@ -2884,6 +2884,48 @@ func (q *Queries) ListMarketRegionStatsDaily(ctx context.Context, arg ListMarket
 	return items, nil
 }
 
+const listMarketRegionStatsDailyFirstSince = `-- name: ListMarketRegionStatsDailyFirstSince :many
+SELECT DISTINCT ON (type_id) type_id, day, typical_sell
+FROM market_region_stats_daily
+WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND day >= $3
+ORDER BY type_id, day
+`
+
+type ListMarketRegionStatsDailyFirstSinceParams struct {
+	RegionID int64   `json:"region_id"`
+	TypeIds  []int64 `json:"type_ids"`
+	Since    string  `json:"since"`
+}
+
+type ListMarketRegionStatsDailyFirstSinceRow struct {
+	TypeID      int64   `json:"type_id"`
+	Day         string  `json:"day"`
+	TypicalSell float64 `json:"typical_sell"`
+}
+
+// For a set of types in one region, each type's first stat pack day
+// on or after a start day: the profit page's price drift, one read
+// for its held positions (the key's type, day order bounds each).
+func (q *Queries) ListMarketRegionStatsDailyFirstSince(ctx context.Context, arg ListMarketRegionStatsDailyFirstSinceParams) ([]ListMarketRegionStatsDailyFirstSinceRow, error) {
+	rows, err := q.db.Query(ctx, listMarketRegionStatsDailyFirstSince, arg.RegionID, arg.TypeIds, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketRegionStatsDailyFirstSinceRow
+	for rows.Next() {
+		var i ListMarketRegionStatsDailyFirstSinceRow
+		if err := rows.Scan(&i.TypeID, &i.Day, &i.TypicalSell); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketRegionStatsDailyRecent = `-- name: ListMarketRegionStatsDailyRecent :many
 SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume
 FROM market_region_stats_daily
