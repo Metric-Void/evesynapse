@@ -128,7 +128,7 @@
       <span class="kpi-k">Spread</span>
       <span class="kpi-v spread-v">{{$item.Spread}}</span>{{if $item.SpreadEstimated}} <small title="Broker fee estimated: this station's fee is not on file">est.</small>{{end}}
       <span class="spread-bar" aria-hidden="true"><span{{if or (eq $item.SpreadBand "white") (eq $item.SpreadBand "red")}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "pastel"}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "green"}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "blue"}} class="on"{{end}}></span></span>
-      <span class="kpi-sub">Between typical buy and typical sell</span>
+      <span class="kpi-sub">{{$item.SpreadAt}}</span>
       {{if $item.SpreadGross}}<span class="kpi-sub">Gross gap {{$item.SpreadGross}}</span>{{end}}
       {{if and $item.Trader $item.Trader.MarginPct}}<span class="kpi-sub mkt-kpi-meta">Margin at best prices: <b>{{$item.Trader.MarginPct}}</b></span>{{end}}
     </div>

@@ -94,25 +94,27 @@ type beatenContext struct {
 	costs   map[int64]map[int64]float64 // character -> type -> cost per unit
 	pools   map[int64]ledgerPool        // character -> the pool its positions sit in
 	viewers map[int64]*tradeViewer      // character -> skills & standings for tradefees
-	stats   map[[2]int64]float64        // (region, type) -> typical sell for a beaten buy's resale basis
+	resale  map[[2]int64]float64        // (station, type) -> best sell, a beaten buy's resale basis
 }
 
-// regionTypicalSell is the stat pack's typical sell for a type in a
-// region, read at most once per pass however many beaten buys of
-// that type the pass prices.
-func (b *beatenContext) regionTypicalSell(ctx context.Context, regionID, typeID int64) float64 {
-	if b.stats == nil {
-		b.stats = map[[2]int64]float64{}
+// resaleBestSell is what a beaten buy order's units resell for: the
+// best sell at the order's station (market_station_stats), else the
+// region's best sell, read at most once per pass per station and type.
+func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID, typeID int64) float64 {
+	if b.resale == nil {
+		b.resale = map[[2]int64]float64{}
 	}
-	key := [2]int64{regionID, typeID}
-	if v, ok := b.stats[key]; ok {
+	key := [2]int64{stationID, typeID}
+	if v, ok := b.resale[key]; ok {
 		return v
 	}
 	v := 0.0
-	if s, err := b.app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID}); err == nil {
-		v = s.TypicalSell
+	if s, err := b.app.queries.GetMarketStationStat(ctx, db.GetMarketStationStatParams{LocationID: stationID, TypeID: typeID}); err == nil && s.BestSell > 0 {
+		v = s.BestSell
+	} else if r, err := b.app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID}); err == nil {
+		v = r.BestSell
 	}
-	b.stats[key] = v
+	b.resale[key] = v
 	return v
 }
 
@@ -172,7 +174,7 @@ func (b *beatenContext) verdict(ctx context.Context, characterID int64, o esi.Ch
 	broker, salesTax := b.tradeRates(ctx, characterID, o.LocationID)
 	p.TaxRate = salesTax
 	if o.IsBuyOrder {
-		p.UnitCost = b.regionTypicalSell(ctx, o.RegionID, o.TypeID)
+		p.UnitCost = b.resaleBestSell(ctx, o.LocationID, o.RegionID, o.TypeID)
 	} else {
 		p.UnitCost = b.unitCost(ctx, characterID, o.TypeID)
 	}

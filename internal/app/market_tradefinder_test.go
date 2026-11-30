@@ -60,7 +60,7 @@ func seedTFRegionStat(t *testing.T, app *Application, s db.UpsertMarketRegionSta
 		t.Fatalf("seed region stat: %v", err)
 	}
 	if s.AvgDailyVolume > 0 {
-		if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = 50000000 WHERE region_id = $1 AND type_id = $2`, s.RegionID, s.TypeID); err != nil {
+		if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = 50000000, avg_orders_7d = 20 WHERE region_id = $1 AND type_id = $2`, s.RegionID, s.TypeID); err != nil {
 			t.Fatalf("seed region isk_traded_7d: %v", err)
 		}
 	}
@@ -142,11 +142,11 @@ func TestTradefinderMathFreshnessFiltersAndHints(t *testing.T) {
 		t.Fatalf("tradefinder rows: %d, want 2 (34 and 35 only): %+v", len(view.Rows), view.Rows)
 	}
 	top := view.Rows[0]
-	if top.TypeID != 34 || top.MarginPct != "136.7%" || top.SoldPerDay != "20" || top.ProfitDay != esi.FormatISK(110.45) || top.ProfitItem != esi.FormatISK(5.52) {
-		t.Fatalf("top route: %+v, want type 34, 136.7%%, 20/day, %s/day, %s/item", top, esi.FormatISK(110.45), esi.FormatISK(5.52))
+	if top.TypeID != 34 || top.MarginPct != "139.1%" || top.SoldPerDay != "20" || top.ProfitDay != esi.FormatISK(111.25) || top.ProfitItem != esi.FormatISK(5.56) {
+		t.Fatalf("top route: %+v, want type 34, 139.1%%, 20/day, %s/day, %s/item", top, esi.FormatISK(111.25), esi.FormatISK(5.56))
 	}
-	if view.Rows[1].TypeID != 35 || view.Rows[1].ProfitDay != esi.FormatISK(23.62) {
-		t.Fatalf("second route: %+v, want type 35 capped by the origin's stock at %s/day", view.Rows[1], esi.FormatISK(23.62))
+	if view.Rows[1].TypeID != 35 || view.Rows[1].ProfitDay != esi.FormatISK(28.13) {
+		t.Fatalf("second route: %+v, want type 35 capped by the origin's stock at %s/day", view.Rows[1], esi.FormatISK(28.13))
 	}
 	if top.OriginStation.Name == "" || top.OriginBest != esi.FormatISK(5.0) {
 		t.Fatalf("cheapest hint: %+v %q, want the 5.0 Jita station", top.OriginStation, top.OriginBest)
@@ -175,9 +175,11 @@ func TestTradefinderMathFreshnessFiltersAndHints(t *testing.T) {
 	if len(view.Rows) != 1 || view.Rows[0].TypeID != 35 {
 		t.Fatalf("minvol 50 rows: %+v, want only type 35", view.Rows)
 	}
+	// The ISK filter cannot go under the destination's activity
+	// floors: thin-ISK type 40 stays out even at minisk=0.
 	view = tradefinder.BuildView(ctx, app, url.Values{"minisk": {"0"}})
-	if len(view.Rows) != 3 {
-		t.Fatalf("minisk=0 rows: %d, want 3 (including thin-ISK type 40)", len(view.Rows))
+	if len(view.Rows) != 2 {
+		t.Fatalf("minisk=0 rows: %d, want 2 (the floors still apply)", len(view.Rows))
 	}
 	view = tradefinder.BuildView(ctx, app, url.Values{"minmargin": {"1"}})
 	found39 := false
@@ -452,10 +454,10 @@ func TestTradefinderMarginRankingAndCapInSQL(t *testing.T) {
 			t.Fatalf("row %d: type %d, want %d (margin-desc order)", i, row.TypeID, want)
 		}
 	}
-	// Top route: margin 189.70/item, 10/day -> 1897.00/day.
-	if view.Rows[0].ProfitItem != esi.FormatISK(189.70) || view.Rows[0].ProfitDay != esi.FormatISK(1897.00) {
+	// Top route: margin 190.70/item, 10/day -> 1907.00/day.
+	if view.Rows[0].ProfitItem != esi.FormatISK(190.70) || view.Rows[0].ProfitDay != esi.FormatISK(1907.00) {
 		t.Fatalf("top route: %s/item %s/day, want %s/item %s/day",
-			view.Rows[0].ProfitItem, view.Rows[0].ProfitDay, esi.FormatISK(189.70), esi.FormatISK(1897.00))
+			view.Rows[0].ProfitItem, view.Rows[0].ProfitDay, esi.FormatISK(190.70), esi.FormatISK(1907.00))
 	}
 	if got := transport.calls.Load(); got != 0 {
 		t.Fatalf("tradefinder build made %d outbound calls, want 0", got)
@@ -502,7 +504,7 @@ func TestTradefinderPendingRoutesQueueHistory(t *testing.T) {
 	for i, vol := range []int64{30, 40, 50} {
 		if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
 			RegionID: tfDest, TypeID: 35, Date: now.AddDate(0, 0, -i).Format("2006-01-02"),
-			Average: 2_000_000, Highest: 2_000_000, Lowest: 2_000_000, Volume: vol, OrderCount: 10,
+			Average: 2_000_000, Highest: 2_000_000, Lowest: 2_000_000, Volume: vol, OrderCount: 30,
 		}); err != nil {
 			t.Fatalf("seed history: %v", err)
 		}
@@ -546,7 +548,7 @@ func TestTradefinderPendingRouteRanksOnceItsStoredHistoryIsWanted(t *testing.T) 
 	for i, vol := range []int64{20, 30, 40} {
 		if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
 			RegionID: tfDest, TypeID: 36, Date: now.AddDate(0, 0, -i).Format("2006-01-02"),
-			Average: 2_000_000, Highest: 2_000_000, Lowest: 2_000_000, Volume: vol, OrderCount: 10,
+			Average: 2_000_000, Highest: 2_000_000, Lowest: 2_000_000, Volume: vol, OrderCount: 30,
 		}); err != nil {
 			t.Fatalf("seed history: %v", err)
 		}
@@ -618,19 +620,19 @@ func TestTradefinderGlobalMarketFill(t *testing.T) {
 		t.Fatalf("tradefinder rows: %d, want 2 (40 and 41 only): %+v", len(view.Rows), view.Rows)
 	}
 	top := view.Rows[0]
-	if top.TypeID != 40 || top.BuyTypical != esi.FormatISK(90) || top.SellTypical != esi.FormatISK(150) ||
-		top.MarginPct != "57.8%" || top.SoldPerDay != "25" || top.ProfitDay != esi.FormatISK(1313.44) {
-		t.Fatalf("global-fill route: %+v, want type 40 bought at the global %s, sold at %s, 57.8%%, 25/day, %s/day",
-			top, esi.FormatISK(90), esi.FormatISK(150), esi.FormatISK(1313.44))
+	if top.TypeID != 40 || top.BuyPrice != esi.FormatISK(90) || top.SellPrice != esi.FormatISK(150) ||
+		top.MarginPct != "59.4%" || top.SoldPerDay != "25" || top.ProfitDay != esi.FormatISK(1335.94) {
+		t.Fatalf("global-fill route: %+v, want type 40 bought at the global %s, sold at %s, 59.4%%, 25/day, %s/day",
+			top, esi.FormatISK(90), esi.FormatISK(150), esi.FormatISK(1335.94))
 	}
 	second := view.Rows[1]
-	if second.TypeID != 41 || second.BuyTypical != esi.FormatISK(100) || second.ProfitItem != esi.FormatISK(23.31) ||
-		second.ProfitDay != esi.FormatISK(233.13) {
+	if second.TypeID != 41 || second.BuyPrice != esi.FormatISK(100) || second.ProfitItem != esi.FormatISK(24.31) ||
+		second.ProfitDay != esi.FormatISK(243.13) {
 		t.Fatalf("hub-wins route: %+v, want type 41 bought at The Forge's %s (not the global %s), %s/item, %s/day",
-			second, esi.FormatISK(100), esi.FormatISK(40), esi.FormatISK(23.31), esi.FormatISK(233.13))
+			second, esi.FormatISK(100), esi.FormatISK(40), esi.FormatISK(24.31), esi.FormatISK(243.13))
 	}
 	if len(view.Pending) != 1 || view.Pending[0].TypeID != 43 ||
-		view.Pending[0].BuyTypical != esi.FormatISK(80) || view.Pending[0].SellTypical != esi.FormatISK(120) {
+		view.Pending[0].BuyPrice != esi.FormatISK(80) || view.Pending[0].SellPrice != esi.FormatISK(120) {
 		t.Fatalf("pending routes: %+v, want only type 43 priced from the global book at %s -> %s",
 			view.Pending, esi.FormatISK(80), esi.FormatISK(120))
 	}

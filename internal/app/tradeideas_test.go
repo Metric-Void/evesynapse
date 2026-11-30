@@ -451,7 +451,7 @@ func TestTradeIdeasPageComposesFromRows(t *testing.T) {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
 	mustContain(t, "/market/ideas/ (composed)", body,
-		"<strong>Tritanium</strong>", "Typical buy 4.00", "Typical sell 10.00",
+		"<strong>Tritanium</strong>", "Best buy 4.00", "Best sell 10.00",
 		"Spread 150.0%", "20 sold per day", "Estimated daily profit 120.00", "deep volume at the hub")
 	if strings.Contains(body, "(#1)") {
 		t.Error("the row reference is rendered on the page")

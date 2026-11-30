@@ -196,6 +196,7 @@ type marketItem struct {
 	BestBuyLoc      placeRef
 	Spread          string // "12.3%", net of broker fees and sales tax; "" unless both sides exist and the book is deep enough
 	SpreadGross     string // the raw gap, "14.9%", kept as the card's secondary line
+	SpreadAt        string // where the spread is read: "Between best buy and best sell at the hub station"
 	SpreadEstimated bool   // the station's fee is not on file, so the net spread used the NPC formula as an estimate
 	SpreadBand      string // color band for the spread card: white|pastel|green|blue
 	SpreadThin      string // thin-book note for the spread card when a side is too shallow to quote, "" otherwise
@@ -1196,21 +1197,19 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			}
 		}
 	}
-	// The typicals come first: the spread below is priced from
-	// them, so the card never quotes a gap the book's own median
-	// orders do not support.
-	var typicalSell, typicalBuy float64
+	// The typicals: the book cards' median lines.
+	var typicalSell float64
 	if fromSnapshot != nil {
 		// The sweep's own whole-book figures: summarizing the
 		// top few stored orders would invent a median the full
 		// book never had.
-		typicalSell, typicalBuy = fromSnapshot.TypicalSell, fromSnapshot.TypicalBuy
+		typicalSell = fromSnapshot.TypicalSell
 		if typicalSell > 0 {
 			item.TypicalSell = esi.FormatISK(typicalSell)
 			item.SellBand = esi.FormatISK(fromSnapshot.SellBand)
 		}
-		if typicalBuy > 0 {
-			item.TypicalBuy = esi.FormatISK(typicalBuy)
+		if fromSnapshot.TypicalBuy > 0 {
+			item.TypicalBuy = esi.FormatISK(fromSnapshot.TypicalBuy)
 			item.BuyBand = esi.FormatISK(fromSnapshot.BuyBand)
 		}
 	} else {
@@ -1220,39 +1219,48 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			item.SellBand = esi.FormatISK(stats.High90)
 		}
 		if stats, ok := summarizeBook(buys); ok {
-			typicalBuy = stats.Median
 			item.TypicalBuy = esi.FormatISK(stats.Median)
 			item.BuyBand = esi.FormatISK(stats.Low90)
 		}
 	}
 	app.attachEstimatedValue(ctx, item, typicalSell)
 
-	// The spread card: typical against typical, net of broker
-	// fees and sales tax at the region hub's station, for the
-	// viewer, and only from a book deep enough for a median to
-	// mean anything. At three or fewer orders a side the
-	// "typical" is still one order's price wearing a median's
-	// clothes, so the card names the thin book instead of
-	// printing a percentage the extremes manufactured (one
-	// hopeful ask over a deep bid side would read as a 2000%
-	// spread). The raw gap stays as the card's secondary line.
+	// The spread card: best buy to best sell where station trading
+	// happens -- the region hub's station (its prices from the book
+	// just read, else its stored station row), or the region's best
+	// prices where the region has no hub -- net of broker fees and
+	// sales tax for the viewer. A book of three or fewer orders a
+	// side names the thin book instead of a percentage two lone
+	// orders made, and a crossed pair (best buy at or over the best
+	// sell) shows no spread.
 	if item.SellOrders > 0 && item.BuyOrders > 0 {
 		switch {
 		case item.SellOrders <= spreadBookDepth || item.BuyOrders <= spreadBookDepth:
 			item.SpreadThin = thinBookNote(item.SellOrders, item.BuyOrders)
-		case typicalBuy > 0:
+		default:
+			bestBuy, bestSell := item.BestBuyRaw, item.BestSellRaw
 			var broker, salesTax float64
 			var estimated bool
 			if stationID, ok := marketHubStations[regionID]; ok {
+				bestSell, bestBuy = item.HubBestSellRaw, item.HubBestBuyRaw
+				if !item.HubBookLoaded {
+					if st, err := app.queries.GetMarketStationStat(ctx, db.GetMarketStationStatParams{LocationID: stationID, TypeID: typeID}); err == nil {
+						bestSell, bestBuy = st.BestSell, st.BestBuy
+					}
+				}
 				broker, salesTax, estimated = app.tradeRatesFor(ctx, viewer, stationID)
+				item.SpreadAt = "Between best buy and best sell at the hub station"
 			} else {
 				broker, salesTax = app.tradeRatesNoStation(viewer)
+				item.SpreadAt = "Between best buy and best sell"
 			}
-			pct := tradefees.NetSpreadPct(typicalBuy, typicalSell, broker, salesTax)
-			item.Spread = fmt.Sprintf("%.1f%%", pct)
-			item.SpreadGross = fmt.Sprintf("%.1f%%", tradefees.GrossSpreadPct(typicalBuy, typicalSell))
-			item.SpreadEstimated = estimated
-			item.SpreadBand = spreadBand(pct)
+			if bestBuy > 0 && bestSell > bestBuy {
+				pct := tradefees.NetSpreadPct(bestBuy, bestSell, broker, salesTax)
+				item.Spread = fmt.Sprintf("%.1f%%", pct)
+				item.SpreadGross = fmt.Sprintf("%.1f%%", tradefees.GrossSpreadPct(bestBuy, bestSell))
+				item.SpreadEstimated = estimated
+				item.SpreadBand = spreadBand(pct)
+			}
 		}
 	}
 
