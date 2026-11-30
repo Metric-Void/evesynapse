@@ -211,7 +211,7 @@ func seedPlannerTypicals(t *testing.T, app *Application, typicals map[int64]floa
 	ctx := context.Background()
 	for id, typical := range typicals {
 		if _, err := app.db.ExecContext(ctx,
-			`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at) VALUES (10000002, $1, $2, '2026-10-16T00:00:00Z')`,
+			`INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, updated_at) VALUES (10000002, $1, $2, $2, '2026-10-16T00:00:00Z')`,
 			id, typical); err != nil {
 			t.Fatalf("seed typical %d: %v", id, err)
 		}

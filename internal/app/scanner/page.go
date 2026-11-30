@@ -31,8 +31,8 @@ type scannerRow struct {
 	TypeID      int64
 	ItemName    string
 	Station     module.PlaceRef
-	TypicalBuy  string // esi.FormatISK, median buy price here
-	TypicalSell string // esi.FormatISK, median sell price here
+	BestBuy     string // esi.FormatISK, the best buy order here
+	BestSell    string // esi.FormatISK, the best sell order here
 	SpreadPct   string // "12.3%", net of broker fees and sales tax
 	SpreadEst   bool   // the station's fee is not on file, so the net spread used the NPC formula as an estimate
 	DailyVolume string // esi.FormatInt, sold per day in the region
@@ -99,14 +99,14 @@ func (app *page) handleMarketScanner(w http.ResponseWriter, r *http.Request) {
 
 // serveScannerCSV writes the scanner's opportunity rows as a CSV download.
 func (app *page) serveScannerCSV(w http.ResponseWriter, view *scannerView) {
-	header := []string{"Item", "Station", "Typical buy price", "Typical sell price", "Spread %", "Sold per day in " + view.RegionName + " (region)", "Estimated daily profit"}
+	header := []string{"Item", "Station", "Best buy price", "Best sell price", "Spread %", "Sold per day in " + view.RegionName + " (region)", "Estimated daily profit"}
 	rows := make([][]string, 0, len(view.Rows))
 	for _, row := range view.Rows {
 		rows = append(rows, []string{
 			row.ItemName,
 			row.Station.Name,
-			row.TypicalBuy,
-			row.TypicalSell,
+			row.BestBuy,
+			row.BestSell,
 			row.SpreadPct,
 			row.DailyVolume,
 			row.DailyProfit,
@@ -229,7 +229,7 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 		// the SQL floor is on the gross gap, so a thin net
 		// gap can still arrive here.
 		broker, salesTax, estimated := pricer.Rates(ctx, s.LocationID)
-		spreadPct := tradefees.NetSpreadPct(s.TypicalBuy, s.TypicalSell, broker, salesTax)
+		spreadPct := tradefees.NetSpreadPct(s.BestBuy, s.BestSell, broker, salesTax)
 		if spreadPct < minSpread {
 			continue
 		}
@@ -244,7 +244,7 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 		if float64(s.BuyVolume) < size {
 			size = float64(s.BuyVolume)
 		}
-		profit, _ := tradefees.NetRoundTrip(s.TypicalBuy, s.TypicalSell, broker, salesTax)
+		profit, _ := tradefees.NetRoundTrip(s.BestBuy, s.BestSell, broker, salesTax)
 		profit *= size
 		station := app.deps.StationRef(ctx, stationMemo, s.LocationID)
 		secText, secTier, secKnown := "", 0, false
@@ -260,8 +260,8 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 			TypeID:      s.TypeID,
 			ItemName:    itemNameFor(s.TypeID),
 			Station:     station,
-			TypicalBuy:  esi.FormatISK(s.TypicalBuy),
-			TypicalSell: esi.FormatISK(s.TypicalSell),
+			BestBuy:     esi.FormatISK(s.BestBuy),
+			BestSell:    esi.FormatISK(s.BestSell),
 			SpreadPct:   fmt.Sprintf("%.1f%%", spreadPct),
 			SpreadEst:   estimated,
 			DailyVolume: esi.FormatInt(int64(math.Round(vol))),

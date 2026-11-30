@@ -106,15 +106,14 @@ func (s *spreadBookTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 }
 
-// TestMarketItemSpreadPricedFromTypicals: a deep book whose
-// extremes lie about the gap. One bait ask at 87.50 sits a
-// hair over the best bid at 87.40, so a card priced from the best
-// orders would read 0.1%; the mass of the book (19 asks at 100.00,
-// 19 bids at 87.00) puts the typicals at 100.00 / 87.00, and the
-// card quotes their net spread: at Broker Relations V and
-// Accounting V (no standings) the 14.9% gross gap nets to
-// 7.7%, and the gross gap stays as the card's secondary line.
-func TestMarketItemSpreadPricedFromTypicals(t *testing.T) {
+// TestMarketItemSpreadFromBestPrices: the spread card quotes what a
+// station trader gets, the hub station's best buy to its best sell,
+// net of fees. One bait ask at 87.50 sits a hair over the best bid at
+// 87.40 in a deep book (19 asks at 100.00, 19 bids at 87.00): a gross
+// gap of 0.1%, which at Broker Relations V and Accounting V (no
+// standings) nets to a loss, and the card says so rather than quoting
+// the typicals' wider gap.
+func TestMarketItemSpreadFromBestPrices(t *testing.T) {
 	orders := []esi.MarketOrder{}
 	orderID := int64(1)
 	add := func(isBuy bool, price float64, n int) {
@@ -166,15 +165,11 @@ func TestMarketItemSpreadPricedFromTypicals(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("item page: status %d", code)
 	}
-	mustContain(t, "/market/?type=34 (typical spread)", body,
-		`spread-v">7.7%`,
-		"Gross gap 14.9%",
-		"Between typical buy and typical sell",
+	// 87.40 * 1.015 = 88.711 to buy; 87.50 * (1 - 0.015 - 0.03375)
+	// = 83.234 back: -6.2% net on a 0.1% gross gap.
+	mustContain(t, "/market/?type=34 (best spread)", body,
+		`spread-v">-6.2%`,
+		"Gross gap 0.1%",
+		"Between best buy and best sell at the hub station",
 	)
-	if strings.Contains(body, `spread-v">0.1%`) {
-		t.Error("spread still priced from the best extremes (0.1%), want the typicals' net 7.7%")
-	}
-	if strings.Contains(body, `spread-v">14.9%`) {
-		t.Error("spread still quotes the gross gap, want the net 7.7% with the gross as a secondary line")
-	}
 }
