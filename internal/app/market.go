@@ -1202,14 +1202,12 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 	}
 	// The typicals: the book cards' median lines.
-	var typicalSell float64
 	if fromSnapshot != nil {
 		// The sweep's own whole-book figures: summarizing the
 		// top few stored orders would invent a median the full
 		// book never had.
-		typicalSell = fromSnapshot.TypicalSell
-		if typicalSell > 0 {
-			item.TypicalSell = esi.FormatISK(typicalSell)
+		if fromSnapshot.TypicalSell > 0 {
+			item.TypicalSell = esi.FormatISK(fromSnapshot.TypicalSell)
 			item.SellBand = esi.FormatISK(fromSnapshot.SellBand)
 		}
 		if fromSnapshot.TypicalBuy > 0 {
@@ -1218,7 +1216,6 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 	} else {
 		if stats, ok := summarizeBook(sells); ok {
-			typicalSell = stats.Median
 			item.TypicalSell = esi.FormatISK(stats.Median)
 			item.SellBand = esi.FormatISK(stats.High90)
 		}
