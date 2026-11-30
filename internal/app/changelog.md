@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.5.0] - 2026-11-29
+## [v1.0.6.0] - 2026-11-30
+
+Automated build of EveSynapse v1.0.6.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Prices cost and sale tools by walking the order book by @natemsz in #695
+* Prices the trading tools at best buy and best sell by @natemsz in #693
+* Values items at recent trades kept inside today's book by @natemsz in #692
+* Prices fits and planners in the house order by @natemsz in #691
+* Gives each price figure one definition per label by @natemsz in #690
+* Serves held order books at any age and stores 25 orders per side by @natemsz in #688
+* Reads a viewed item's book live and lets outer regions start in any window by @natemsz in #687
+
+### 🐛 Bug Fixes
+* Bases job fees on the adjusted price and batches the profit drift read by @natemsz in #696
+* Seeds best sells in the house-order test fixtures by @natemsz in #694
+* Walks the history of items with recent trades and no open orders by @natemsz in #689
+* Stamps each region sweep once and keeps the stat pack's stamps current by @natemsz in #686
+* Prices buy-mode appraisals and industry recipes per side by @natemsz in #685
+* Serializes ranked movers rebuilds and keeps them to the hubs by @natemsz in #684
+* Shows each charge's DPS, reach and tracking in the ammo search and charge drawer by @natemsz in #683
+
+### 🧰 Maintenance & Dependencies
+* Words market figures and pricing notes the way they work now by @natemsz in #697
+
+## [v1.0.5.0]
 
 Automated build of EveSynapse v1.0.5.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
