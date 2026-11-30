@@ -916,6 +916,11 @@ func TestFitPricingGlobalMarketFill(t *testing.T) {
 	// 3008, an item holding both books: The Forge wins.
 	seed(defaultMarketRegion, 3008, 100)
 	seed(globalMarketRegion, 3008, 999)
+	// Each row traded at its price in the last 7 days, so its worth
+	// speaks ahead of the stored estimate.
+	if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = typical_sell, avg_vol_7d = 1 WHERE type_id IN (3007, 3008, 3010)`); err != nil {
+		t.Fatalf("seed traded averages: %v", err)
+	}
 
 	saved := now.Add(-48 * time.Hour).Truncate(time.Second)
 	row, err := q.CreateLocalFitting(ctx, db.CreateLocalFittingParams{
