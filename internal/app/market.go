@@ -250,9 +250,7 @@ type marketItem struct {
 	RangePills  []vizRangePill
 	Viz         vizPrefs
 	VizSet      bool
-	ShowVizGear bool   // signed-in and not a demo account
-	Change7     string // "+8.2%", "" when not computable
-	Change30    string
+	ShowVizGear bool // signed-in and not a demo account
 	// HistoryLastDay is the newest recorded trade day, set when it
 	// is older than markethistory.StaleAfterDays so the section can say
 	// when trading stopped instead of implying the chart is
@@ -752,7 +750,7 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 		} else {
 			broker, salesTax = app.tradeRatesNoStation(viewer)
 		}
-		item.Trader = markethistory.BuildTraderStats(win, hubSell, hubBuy, broker, salesTax)
+		item.Trader = markethistory.BuildTraderStats(win, app.paidAverages(ctx, regionID, typeID, win), regionID, hubSell, hubBuy, broker, salesTax)
 	}
 	if len(rows) == 0 {
 		if item != nil {
@@ -816,12 +814,6 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 	if newest, err := time.Parse(markethistory.DateLayout, win[len(win)-1].Date); err == nil &&
 		time.Since(newest) > markethistory.StaleAfterDays*24*time.Hour {
 		item.HistoryLastDay = win[len(win)-1].Date
-	}
-	if pct, ok := markethistory.ChangePct(win, 7); ok {
-		item.Change7 = markethistory.FormatChangePct(pct)
-	}
-	if pct, ok := markethistory.ChangePct(win, 30); ok {
-		item.Change30 = markethistory.FormatChangePct(pct)
 	}
 	if userID > 0 {
 		if entry, err := app.queries.GetWatchlistEntry(ctx, db.GetWatchlistEntryParams{
@@ -1596,9 +1588,8 @@ func (app *Application) watchlistRows(ctx context.Context, entries []db.MarketWa
 			Change30:  "—",
 			Threshold: fmt.Sprintf("%g", e.ThresholdPct),
 		}
-		// The stat pack's typical sell where a sweep covers the
-		// region, the traded averages elsewhere (watchMove): the
-		// same figures the watch alerts fire on.
+		// The stat pack's typical ask and its changes (watchMove):
+		// the same figures the watch alerts fire on.
 		m := move(ctx, e)
 		if m.Has {
 			row.Current = esi.FormatISK(m.Current)

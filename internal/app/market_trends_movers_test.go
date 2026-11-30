@@ -228,10 +228,11 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	if math.Abs(stAlpha.MoverScore.Float64-wantScore) > 1e-6 {
 		t.Errorf("alpha mover_score = %v, want %v", stAlpha.MoverScore.Float64, wantScore)
 	}
-	// Watchlist watchMove reads the same stored mover_chg_7v30 change.
+	// Watchlist watchMove reads the stored typical-ask change
+	// (sell_chg_7d), never the traded mover change.
 	wm := app.watchMove(ctx, typeConfirmedMulti, forge)
-	if !wm.Has7 || math.Abs(wm.Chg7-40.0) > 1e-6 {
-		t.Errorf("watchMove(alpha) = %+v, want Has7=true Chg7=40.0", wm)
+	if wm.Has7 != stAlpha.SellChg7d.Valid || wm.Chg7 != stAlpha.SellChg7d.Float64 {
+		t.Errorf("watchMove(alpha) = %+v, want sell_chg_7d %+v", wm, stAlpha.SellChg7d)
 	}
 
 	stGamma, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: forge, TypeID: typeManipulated})

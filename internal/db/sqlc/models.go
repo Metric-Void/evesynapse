@@ -1836,6 +1836,8 @@ type MarketRegionStat struct {
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
 	SpreadWidened     bool            `json:"spread_widened"`
 	ConfirmedHubs     int64           `json:"confirmed_hubs"`
+	TradedAvg30d      float64         `json:"traded_avg_30d"`
+	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 }
 
 type MarketRegionStatsDaily struct {

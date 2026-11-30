@@ -13,7 +13,6 @@ import (
 	"time"
 
 	db "evesynapse/internal/db/sqlc"
-	"evesynapse/internal/markethistory"
 )
 
 func TestHomeWatchlistGlobalTypeReadsGlobalRegion(t *testing.T) {
@@ -39,18 +38,11 @@ func TestHomeWatchlistGlobalTypeReadsGlobalRegion(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed watchlist: %v", err)
 	}
-	// +10.0% over 7 days in the global region.
-	for _, d := range []struct {
-		ago int
-		avg float64
-	}{{7, 5_000_000}, {3, 5_250_000}, {0, 5_500_000}} {
-		day := now.AddDate(0, 0, -d.ago).Format(markethistory.DateLayout)
-		if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
-			RegionID: 19000001, TypeID: 44992, Date: day, Average: d.avg,
-			Highest: d.avg, Lowest: d.avg, Volume: 5000, OrderCount: 90,
-		}); err != nil {
-			t.Fatalf("seed history: %v", err)
-		}
+	// The typical ask is up 10.0% over 7 days in the global region.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats
+		(region_id, type_id, typical_sell, sell_chg_7d, updated_at, swept_at)
+		VALUES (19000001, 44992, 5500000, 10, $1, $1)`, now.UTC()); err != nil {
+		t.Fatalf("seed global stats row: %v", err)
 	}
 
 	shared := &homeMarketShared{app: app, userID: user.ID}

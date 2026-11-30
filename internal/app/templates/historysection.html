@@ -18,8 +18,8 @@
   <div class="pchart" data-chart-scrub="true">
   <div class="chart-legend">
     <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Average</span>
-    {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>7-day average</span>
-    <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>30-day average</span>
+    {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>7-day moving average</span>
+    <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>30-day moving average</span>
     <span class="legend-item"><span class="legend-swatch legend-channel" aria-hidden="true"></span>Donchian channel</span>{{end}}
     {{if $wickOn}}<span class="legend-item"><span class="legend-swatch legend-wick" aria-hidden="true"></span>Daily wicks</span>{{end}}
   </div>
@@ -61,7 +61,7 @@
         <div class="viz-toggle"><span class="vt-name">Daily wicks<small>Item page, price history chart</small></span><label class="vt-switch"><input type="checkbox" name="wicks" value="1"{{if .Viz.Wicks}} checked{{end}}><span class="vt-track"></span></label></div>
         <div class="viz-toggle"><span class="vt-name">Volume and orders strip<small>Item page, under the price history chart</small></span><label class="vt-switch"><input type="checkbox" name="volume_strip" value="1"{{if .Viz.VolumeStrip}} checked{{end}}><span class="vt-track"></span></label></div>
         <div class="viz-toggle"><span class="vt-name">Book depth and spread<small>Item page, order book section</small></span><label class="vt-switch"><input type="checkbox" name="book_depth" value="1"{{if .Viz.BookDepth}} checked{{end}}><span class="vt-track"></span></label></div>
-        <div class="viz-toggle"><span class="vt-name">Hover sparklines<small>Watchlist: hover an average for its 30-day chart</small></span><label class="vt-switch"><input type="checkbox" name="spark_hover" value="1"{{if .Viz.SparkHover}} checked{{end}}><span class="vt-track"></span></label></div>
+        <div class="viz-toggle"><span class="vt-name">Hover sparklines<small>Watchlist: hover a price for its 30-day chart</small></span><label class="vt-switch"><input type="checkbox" name="spark_hover" value="1"{{if .Viz.SparkHover}} checked{{end}}><span class="vt-track"></span></label></div>
         <p><button class="btn" type="submit">Save</button></p>
       </form>
     </div>
@@ -69,7 +69,7 @@
   {{end}}
   {{if .Stats}}
   <div class="mkt-history-summary">
-    <p><small>{{.Stats.Days}} days of recorded trades in {{.RegionName}}: average {{.Stats.Mean}} ISK · low {{.Stats.Min}} · high {{.Stats.Max}} · latest {{.Stats.Latest}} ({{.Stats.LastDay}}){{if .Change7}} · 7 days {{.Change7}}{{end}}{{if .Change30}} · 30 days {{.Change30}}{{end}}</small></p>
+    <p><small>{{.Stats.Days}} days of recorded trades in {{.RegionName}}: average {{.Stats.Mean}} ISK · low {{.Stats.Min}} · high {{.Stats.Max}} · latest {{.Stats.Latest}} ({{.Stats.LastDay}})</small></p>
     {{if $c.Recent}}<button class="btn btn-quiet small" type="button" data-expand="recent-days-{{.TypeID}}">Last recorded days ({{len $c.Recent}}d)</button>{{end}}
   </div>
   {{end}}

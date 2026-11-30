@@ -27,10 +27,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
@@ -379,6 +382,52 @@ func regionStats[T regionStatRow](rows []T, err error) ([]db.MarketRegionStat, e
 // sees one figure beside another from a different sweep. Per-item
 // figures reuse summarizeSide over the book's own prices -- the exact
 // median / 9-in-10 math the item page quotes.
+// pointTrendSeedKind prefixes the fetch-state record of a region's one
+// full rewrite after schema 200: the 7-day changes became point
+// changes and the stats rows gained traded averages, so every item of
+// the region is rewritten once (trends, traded figures, ranked movers,
+// in the sweep's own transaction) rather than only the items whose
+// book moved. Absent, the region's next store is a full write.
+const pointTrendSeedKind = "point_trend_seed"
+
+// pointTrendSeedDue reports whether a region still needs that rewrite.
+// A region found done is kept in memory, so the table is asked once per
+// region per process. A failed read is not a reason to rewrite.
+func (app *Application) pointTrendSeedDue(ctx context.Context, regionID int64) bool {
+	app.pointTrendSeededMu.Lock()
+	done := app.pointTrendSeeded[regionID]
+	app.pointTrendSeededMu.Unlock()
+	if done {
+		return false
+	}
+	_, err := app.queries.GetMarketFetchState(ctx, pointTrendSeedKind+"_"+strconv.FormatInt(regionID, 10))
+	switch {
+	case err == nil:
+		app.notePointTrendSeeded(regionID)
+		return false
+	case errors.Is(err, pgx.ErrNoRows):
+		return true
+	default:
+		logging.Errorf("worker: point trend seed state for %s: %v", marketRegionLabel(regionID), err)
+		return false
+	}
+}
+
+// markPointTrendSeeded records a region's full rewrite as done.
+func (app *Application) markPointTrendSeeded(ctx context.Context, regionID int64) {
+	app.recordMarketFetch(ctx, pointTrendSeedKind+"_"+strconv.FormatInt(regionID, 10), fetchStateOK, "")
+	app.notePointTrendSeeded(regionID)
+}
+
+func (app *Application) notePointTrendSeeded(regionID int64) {
+	app.pointTrendSeededMu.Lock()
+	defer app.pointTrendSeededMu.Unlock()
+	if app.pointTrendSeeded == nil {
+		app.pointTrendSeeded = make(map[int64]bool)
+	}
+	app.pointTrendSeeded[regionID] = true
+}
+
 func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb, ob *hubBook) (regionStoreResult, error) {
 	var res regionStoreResult
 	now := time.Now().UTC()
@@ -424,7 +473,8 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 	}
 
-	res.full = ob == nil || ob.day != day
+	seed := app.pointTrendSeedDue(ctx, regionID)
+	res.full = ob == nil || ob.day != day || seed
 	if res.full {
 		for typeID := range nb.types {
 			res.changed = append(res.changed, typeID)
@@ -1045,6 +1095,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		return res, err
 	}
 	res.sweptAt = now
+	if seed {
+		app.markPointTrendSeeded(ctx, regionID)
+	}
 	if needFullLP && lpRefreshedOK {
 		app.markLPRegionRefreshed(regionID)
 	}

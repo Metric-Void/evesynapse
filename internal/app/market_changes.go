@@ -10,13 +10,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
-	"evesynapse/internal/markethistory"
 )
 
 const (
@@ -129,52 +131,40 @@ func (app *Application) attachMarketChanges(ctx context.Context, item *marketIte
 	}
 }
 
-// watchFreshFor is how old a stat pack row may be and still speak
-// for a watched item; past it the traded history speaks instead.
+// watchFreshFor is how long ago a stat pack row may have been swept
+// and still speak for a watched item; past it the row shows dashes.
 const watchFreshFor = 6 * time.Hour
 
-// watchHistory30Rows is enough recorded days for a 30-day change
-// with its five-day tolerance.
-const watchHistory30Rows = 40
-
-// watchMove is a watched item's price and its 7- and 30-day moves:
-// the stat pack's typical sell where a sweep covers the region, else
-// the recorded traded averages (which also carry the 30-day move
-// while the sweep's daily rows are younger than that). Watch rows and watch alerts both read
-// it, so the number a player sees is the number that alerts them.
+// watchMove is a watched item's typical ask and its 7- and 30-day
+// changes, all from the stat pack (sell_chg_7d, sell_chg_30d): one
+// measure, no fallback; a missing figure shows a dash. Watch rows and
+// watch alerts both read it, so the number a player sees is the
+// number that alerts them.
 type watchMove struct {
 	Current          float64
 	Chg7, Chg30      float64
 	Has7, Has30, Has bool
-	FromSweep        bool
 }
 
 func (app *Application) watchMove(ctx context.Context, typeID, regionID int64) watchMove {
 	var m watchMove
-	if s, err := app.queries.GetMarketStatChange7(ctx, db.GetMarketStatChange7Params{RegionID: regionID, TypeID: typeID}); err == nil &&
-		s.TypicalSell > 0 && time.Since(s.UpdatedAt) < watchFreshFor {
-		if s.MoverChg7v30.Valid {
-			m = watchMove{Current: s.TypicalSell, Has: true, Chg7: s.MoverChg7v30.Float64, Has7: true, FromSweep: true}
-		} else if s.SellChg7d.Valid {
-			m = watchMove{Current: s.TypicalSell, Has: true, Chg7: s.SellChg7d.Float64, Has7: true, FromSweep: true}
+	s, err := app.queries.GetMarketStatChange7(ctx, db.GetMarketStatChange7Params{RegionID: regionID, TypeID: typeID})
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logging.Errorf("market watch: type %d in region %d: %v", typeID, regionID, err)
 		}
-		if m.Has7 {
-			if s.SellChg30d.Valid {
-				m.Chg30, m.Has30 = s.SellChg30d.Float64, true
-			} else {
-				// The sweep's daily book rows do not reach 30 days back
-				// yet: the recorded traded averages carry the 30-day move.
-				m.Chg30, m.Has30 = markethistory.ChangePct(app.recentHistoryRows(ctx, regionID, typeID, watchHistory30Rows), 30)
-			}
-			return m
-		}
+		return m
 	}
-	rows := app.recentHistoryRows(ctx, regionID, typeID, markethistory.ChartRows)
-	if len(rows) > 0 {
-		m.Current, m.Has = rows[len(rows)-1].Average, true
+	if s.TypicalSell <= 0 || time.Since(s.SweptAt) >= watchFreshFor {
+		return m
 	}
-	m.Chg7, m.Has7 = markethistory.ChangePct(rows, 7)
-	m.Chg30, m.Has30 = markethistory.ChangePct(rows, 30)
+	m.Current, m.Has = s.TypicalSell, true
+	if s.SellChg7d.Valid {
+		m.Chg7, m.Has7 = s.SellChg7d.Float64, true
+	}
+	if s.SellChg30d.Valid {
+		m.Chg30, m.Has30 = s.SellChg30d.Float64, true
+	}
 	return m
 }
 

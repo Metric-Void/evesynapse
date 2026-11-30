@@ -1166,6 +1166,13 @@ var pgIndustryRecipeBuySideSchema string
 //go:embed schema_pg/198_market_region_sweeps.sql
 var pgMarketRegionSweepsSchema string
 
+// Step 200: the stats row stores the 30-day and prior-week traded
+// averages the item page's "Average price paid" reads. (199 is held by
+// an open change.)
+//
+//go:embed schema_pg/200_market_traded_averages.sql
+var pgMarketTradedAveragesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1391,6 +1398,7 @@ func schemaSteps() []schemaStep {
 		{196, "market_movers_ranked_hubs_only", pgMarketMoversRankedHubsOnlySchema, ""},
 		{197, "industry_recipe_buy_side", pgIndustryRecipeBuySideSchema, ""},
 		{198, "market_region_sweeps", pgMarketRegionSweepsSchema, ""},
+		{200, "market_traded_averages", pgMarketTradedAveragesSchema, ""},
 	}
 }
 

@@ -101,7 +101,7 @@
         <th class="card-title">Item</th>
         <th class="mt-num">Typical sell</th>
         <th class="mt-num tr-chg1{{if ne .RankCol "chg1"}} opt{{end}}">1 day</th>
-        <th class="mt-num tr-chg7">{{if .UseMedian7}}7d vs 30d{{else}}7 days{{end}}</th>
+        <th class="mt-num tr-chg7">{{if .UseMedian7}}Traded 7d vs 30d{{else}}Typical ask, 7 days{{end}}</th>
         <th class="mt-num tr-chg30{{if ne .RankCol "chg30"}} opt{{end}}">30 days</th>
         <th class="tr-trend opt">Trend, 30 days</th>
         {{if eq .Sort "isk_move"}}
@@ -160,7 +160,7 @@
   {{if .RawMode}}
   <p class="prose tr-note">Raw % mode removes every volume, ISK, trade-count, and persistence gate so you can inspect thin or manipulated markets directly. Warning badges flag items with under 10 trades/day, a widening spread, or a move seen in only one trade hub.</p>
   {{else}}
-  <p class="prose tr-note">Prices in ISK. Volume-confirmed moves score the 7-day vs 30-day median daily traded price move from market history weighted by 7-day average daily ISK traded, requiring at least 4 of 7 days held and 7-day volume at or above the 30-day average. 7-day rolling changes compare the current 7-day average typical sell to the prior 7 days. Badges mark moves confirmed in at least one other trade hub.</p>
+  <p class="prose tr-note">Prices in ISK. Volume-confirmed moves score the 7-day vs 30-day median daily traded price move from market history weighted by 7-day average daily ISK traded, requiring at least 4 of 7 days held and 7-day volume at or above the 30-day average. Typical ask changes compare the typical sell now against our own daily close 1, 7 or 30 days before. Badges mark moves confirmed in at least one other trade hub.</p>
   {{end}}
   {{else}}
   <p class="tr-note">Nothing in {{.RegionName}} clears those filters. Try a lower ISK traded/day or trades/day floor, or switch Rank by to Raw % move.</p>
@@ -181,9 +181,9 @@
   <p class="tr-open"><a class="btn" href="/market/?type={{.TypeID}}&amp;region={{$.MarketTrends.RegionID}}">Open in Market ({{$.MarketTrends.RegionName}})</a></p>
   <h4 class="tr-h">Price moves and swing</h4>
   <dl class="insp-facts">
-    <div><dt>7d median vs 30d median</dt><dd>{{if .Chg7v30.Text}}<span class="mt-chg {{.Chg7v30.Dir}}">{{.Chg7v30.Text}}</span> ({{.HoldDays}}/7 days held){{else}}not enough days yet{{end}}</dd></div>
-    <div><dt>7-day rolling change</dt><dd>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}no comparison week{{end}}</dd></div>
-    {{if .SellAvg7}}<div><dt>7-day average sell</dt><dd>{{.SellAvg7}} ISK</dd></div>{{end}}
+    <div><dt>Traded 7d vs 30d</dt><dd>{{if .Chg7v30.Text}}<span class="mt-chg {{.Chg7v30.Dir}}">{{.Chg7v30.Text}}</span> ({{.HoldDays}}/7 days held){{else}}not enough days yet{{end}}</dd></div>
+    <div><dt>Typical ask, 7 days</dt><dd>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
+    {{if .SellAvg7}}<div><dt>7-day average typical ask</dt><dd>{{.SellAvg7}} ISK</dd></div>{{end}}
     <div><dt>1 day</dt><dd>{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
     <div><dt>30 days</dt><dd>{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
     <div><dt>Daily swing</dt><dd>{{if .Volatility}}{{.Volatility}}{{else}}not enough days yet{{end}}</dd></div>

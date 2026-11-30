@@ -797,8 +797,8 @@ func TestRegionSweepStoresStatPackTrends(t *testing.T) {
 			t.Fatalf("seed daily type %d: %v", typeID, err)
 		}
 	}
-	// Type 34 now sells at 10: 8 a day back (rolling 7d avg = 9),
-	// 5 a week back (prior 7d avg = 5 -> +80%), 20 a month back (-50%).
+	// Type 34 now sells at 10: 8 a day back (+25%; 7-day average 9),
+	// 5 a week back (+100%), 20 a month back (-50%).
 	// Type 35 has only a row 20 days back, outside every comparison window.
 	seedDay(34, 1, 8)
 	seedDay(34, 7, 5)
@@ -818,7 +818,7 @@ func TestRegionSweepStoresStatPackTrends(t *testing.T) {
 	for name, c := range map[string]struct {
 		v    sql.NullFloat64
 		want float64
-	}{"1d": {got.SellChg1d, 25}, "7d": {got.SellChg7d, 80}, "30d": {got.SellChg30d, -50}} {
+	}{"1d": {got.SellChg1d, 25}, "7d": {got.SellChg7d, 100}, "30d": {got.SellChg30d, -50}} {
 		if !c.v.Valid || c.v.Float64 < c.want-1e-9 || c.v.Float64 > c.want+1e-9 {
 			t.Errorf("type 34 sell change %s = %+v, want %v", name, c.v, c.want)
 		}

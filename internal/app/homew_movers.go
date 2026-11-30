@@ -61,12 +61,30 @@ type moverRow struct {
 	Href     string
 	Price    string // the typical sell, short
 	Change   trendFigure
+	ChgName  string // what Change measures, moverChangeLabel
 	Swing    string // the 30-day volatility, on the volatile list
 	Line     string // the stored 30-day line: polyline points in a 100 by 28 box
 	HubBadge string
 	HubTitle string
 	Meta     string // secondary figure (ISK traded/day, ISK move/day, spread profit/day, or swing)
 	Warn     string // raw % warning signs (low trades, widening spread, 1 hub only)
+}
+
+// moverChangeTraded reports whether a movers list's change column is
+// the traded 7-day vs 30-day median move (mover_chg_7v30: the
+// volume-confirmed and ISK move sorts) rather than the typical ask's
+// 7-day change (sell_chg_7d). One measure per list, never per row: a
+// row missing its list's measure shows a dash.
+func moverChangeTraded(sortBy string) bool {
+	return sortBy == moversSortConfirmed || sortBy == moversSortISKMove
+}
+
+// moverChangeLabel names a movers list's change column.
+func moverChangeLabel(sortBy string) string {
+	if moverChangeTraded(sortBy) {
+		return "Traded 7d vs 30d"
+	}
+	return "Typical ask, 7 days"
 }
 
 // moversWidgetView is what the Market Movers forms draw.
@@ -136,7 +154,8 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 		},
 	}
 
-	useMedian7 := sortBy == moversSortConfirmed || sortBy == moversSortISKMove
+	traded := moverChangeTraded(sortBy)
+	chgName := moverChangeLabel(sortBy)
 	read := func(mode string) []moverRow {
 		period := int32(7)
 		if mode == "volatile" {
@@ -158,7 +177,7 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 		out := make([]moverRow, 0, len(rows))
 		for _, r := range rows {
 			chgFig := newTrendFigure(r.SellChg7d)
-			if useMedian7 && r.MoverChg7v30.Valid {
+			if traded {
 				chgFig = newTrendFigure(r.MoverChg7v30)
 			}
 			hubBadge, hubTitle := hubConfirmBadge(r.ConfirmedHubs)
@@ -168,6 +187,7 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 				Href:     "/market/?type=" + strconv.FormatInt(r.TypeID, 10) + "&region=" + strconv.FormatInt(regionID, 10),
 				Price:    iskCompact(r.TypicalSell),
 				Change:   chgFig,
+				ChgName:  chgName,
 				Line:     r.SellSpark30d,
 				HubBadge: hubBadge,
 				HubTitle: hubTitle,
@@ -228,13 +248,13 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 
 	switch sortBy {
 	case moversSortConfirmed:
-		v.Note = "Volume-confirmed 7d vs 30d moves in " + region + " (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
+		v.Note = "Volume-confirmed traded 7d vs 30d moves in " + region + " (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
 	case moversSortISKMove:
-		v.Note = "Ranked by daily ISK move in " + region + " (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
+		v.Note = "Ranked by daily ISK move in " + region + ", traded 7d vs 30d (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
 	case moversSortSpreadProfit:
-		v.Note = "Ranked by daily spread profit in " + region + " (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
+		v.Note = "Ranked by daily spread profit in " + region + ", typical ask over 7 days (at least " + iskCompact(float64(effectiveMinISK)) + " ISK/d, " + strconv.FormatInt(effectiveMinTrades, 10) + " trades/d)."
 	default:
-		v.Note = "Raw 7-day % moves in " + region + " (all gates off; warning signs shown)."
+		v.Note = "Typical ask change over 7 days in " + region + " (all gates off; warning signs shown)."
 	}
 	return v
 }
