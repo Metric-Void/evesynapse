@@ -158,7 +158,8 @@ func resolveAppraisalPriceMode(own *db.MarketRegionStat, tv *db.TrueValue, fb *d
 // stored estimate, the fallback's median sell, the stale typical sell
 // with its age, then build cost.
 func resolveAppraisalSell(own *db.MarketRegionStat, tv *db.TrueValue, fb *db.MarketStatsFallback, now time.Time) appraisalPrice {
-	if p, ok := typicalForMode(own, module.AppraisalModeSell); ok && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh {
+	fresh := own != nil && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh
+	if p, ok := worthPrice(own); ok && fresh {
 		return p
 	}
 	if tv != nil {
@@ -166,19 +167,42 @@ func resolveAppraisalSell(own *db.MarketRegionStat, tv *db.TrueValue, fb *db.Mar
 			return appraisalPrice{unit: est, tier: module.AppraisalTierEstimate, asOf: tv.ComputedAt, ok: true}
 		}
 	}
-	if fb != nil && fb.MedianSell > 0 && now.Sub(fb.SourceAsof) < fallbackHardExpiry {
-		return appraisalPrice{unit: fb.MedianSell, tier: module.AppraisalTierFallback, asOf: fb.SourceAsof, ok: true}
+	if p, ok := bestSellPrice(own); ok && fresh {
+		return p
 	}
-	if p, ok := typicalForMode(own, module.AppraisalModeSell); ok {
-		// The floor rule: our own row, however old, still
-		// speaks when the fallback cannot -- and its as-of
-		// travels with it, so no reader mistakes it for fresh.
+	if fb != nil && fb.FivepctSell > 0 && now.Sub(fb.SourceAsof) < fallbackHardExpiry {
+		return appraisalPrice{unit: fb.FivepctSell, tier: module.AppraisalTierFallback, asOf: fb.SourceAsof, ok: true}
+	}
+	// The floor rule: our own row, however old, still speaks when
+	// the fallback cannot -- and its as-of travels with it, so no
+	// reader mistakes it for fresh.
+	if p, ok := worthPrice(own); ok {
+		return p
+	}
+	if p, ok := bestSellPrice(own); ok {
 		return p
 	}
 	if tv != nil && tv.BuildCost > 0 {
 		return appraisalPrice{unit: tv.BuildCost, tier: module.AppraisalTierBuildCost, asOf: tv.ComputedAt, ok: true}
 	}
 	return appraisalPrice{tier: module.AppraisalTierUnpriced}
+}
+
+// worthPrice is a row's worth (schema 201): the 7-day traded average
+// kept inside the best buy and best sell, as of the row's sweep.
+func worthPrice(own *db.MarketRegionStat) (appraisalPrice, bool) {
+	if own == nil || !own.Worth.Valid || own.Worth.Float64 <= 0 {
+		return appraisalPrice{}, false
+	}
+	return appraisalPrice{unit: own.Worth.Float64, tier: module.AppraisalTierWorth, asOf: ownVerifiedAt(own), ok: true}, true
+}
+
+// bestSellPrice is a row's best sell, as of the row's sweep.
+func bestSellPrice(own *db.MarketRegionStat) (appraisalPrice, bool) {
+	if own == nil || own.BestSell <= 0 {
+		return appraisalPrice{}, false
+	}
+	return appraisalPrice{unit: own.BestSell, tier: module.AppraisalTierBestSell, asOf: ownVerifiedAt(own), ok: true}, true
 }
 
 // resolveAppraisalBuy is the buy-side order: fresh typical buy, the
@@ -210,7 +234,7 @@ func splitAppraisalPrice(sell, buy appraisalPrice) appraisalPrice {
 			p.asOf = buy.asOf
 		}
 		switch {
-		case module.IsTypicalTier(sell.tier) && module.IsTypicalTier(buy.tier):
+		case sell.tier == module.AppraisalTierTypical && module.IsTypicalTier(buy.tier):
 			p.tier = module.AppraisalTierTypicalSplit
 		case sell.tier == module.AppraisalTierBuildCost:
 			// Keeps the build cost's asterisk wherever it is shown.
@@ -606,7 +630,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}

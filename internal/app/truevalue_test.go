@@ -32,9 +32,11 @@ func TestTrueValueContractFilters(t *testing.T) {
 	ships := map[int64]bool{11567: true}
 
 	// The netting pricer: our own stored prices in the house
-	// order (Forge typical sell, then the stored estimated
-	// sell, then the stored build cost). 3010 carries both
-	// real sources and the typical must win; 3002 only an
+	// order (Forge worth, then the stored estimated sell, then
+	// the Forge best sell, then the stored build cost). 3010
+	// carries both worth and an estimate and the worth must win;
+	// 3012 an estimate and a best sell, and the estimate wins;
+	// 3013 only a best sell; 3002 only an
 	// estimated sell; 3004 is in no house source and stays
 	// unpriced (CCP's published prices are never a price, so
 	// the pricer does not take them); 3006 only
@@ -43,14 +45,18 @@ func TestTrueValueContractFilters(t *testing.T) {
 	// -- its figure names no evidence tier, so it is no
 	// estimate, and it too nets at its build cost.
 	priceOf := tvStoredPricerFrom(
-		map[int64]float64{34: 5.5, 3001: 250, 3010: 100, 3011: 1e10},
+		tvMarketSell{
+			worth:    map[int64]float64{34: 5.5, 3001: 250, 3010: 100, 3011: 1e10},
+			bestSell: map[int64]float64{3012: 80, 3013: 40},
+		},
 		map[int64]db.TrueValue{
+			3012: {TypeID: 3012, EstSell: sql.NullFloat64{Float64: 60, Valid: true}, SellSource: tvSampleListing},
 			3002: {TypeID: 3002, EstSell: sql.NullFloat64{Float64: 45, Valid: true}, SellSource: tvSampleListing},
 			3006: {TypeID: 3006, BuildCost: 33},
 			3007: {TypeID: 3007, BuildCost: 70, EstSell: sql.NullFloat64{Float64: 70, Valid: true}},
 			3010: {TypeID: 3010, EstSell: sql.NullFloat64{Float64: 90, Valid: true}, SellSource: tvSampleListing},
 		})
-	for id, want := range map[int64]float64{34: 5.5, 3001: 250, 3002: 45, 3006: 33, 3007: 70, 3010: 100} {
+	for id, want := range map[int64]float64{34: 5.5, 3001: 250, 3002: 45, 3006: 33, 3007: 70, 3010: 100, 3012: 60, 3013: 40} {
 		if got, ok := priceOf(id); !ok || got != want {
 			t.Errorf("priceOf(%d) = (%v, %v), want (%v, true)", id, got, ok, want)
 		}
@@ -245,8 +251,8 @@ func TestTrueValueWorkerPass(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	stats := []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: 10000002, TypeID: 6001, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6001, BestSell: 95, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
 	}
 	for _, s := range stats {
 		if err := q.UpsertMarketRegionStat(ctx, s); err != nil {
@@ -357,8 +363,8 @@ func TestTrueValuePassIdlesOnUnchangedInputs(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	for _, s := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: 10000002, TypeID: 6001, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6001, BestSell: 95, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketRegionStat(ctx, s); err != nil {
 			t.Fatalf("seed stats: %v", err)
@@ -450,7 +456,7 @@ func TestTrueValueCorpusPricing(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, TypicalSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+		RegionID: 10000002, TypeID: 34, BestSell: 5e6, TypicalSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
@@ -677,7 +683,7 @@ func TestTrueValueFitPricing(t *testing.T) {
 	seedTrueValue(t, q, 11567, 550e9, 590e9, 4)
 	seedTrueValue(t, q, 3002, 30, 45, 2) // a module tier too: avg 0, adj 40, est 45
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 3001, TypicalSell: 250, AvgDailyVolume: 100,
+		RegionID: 10000002, TypeID: 3001, BestSell: 250, TypicalSell: 250, AvgDailyVolume: 100,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
@@ -847,7 +853,7 @@ func TestTrueValueNetWorthFallback(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, TypicalSell: 6, AvgDailyVolume: 1_000_000,
+		RegionID: 10000002, TypeID: 34, BestSell: 6, TypicalSell: 6, AvgDailyVolume: 1_000_000,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
@@ -896,7 +902,7 @@ func TestFitPricingGlobalMarketFill(t *testing.T) {
 	seed := func(regionID, typeID int64, typical float64) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: regionID, TypeID: typeID, TypicalSell: typical, UpdatedAt: now,
+			RegionID: regionID, TypeID: typeID, BestSell: typical, TypicalSell: typical, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed region stat (%d, %d): %v", regionID, typeID, err)
 		}
@@ -959,7 +965,7 @@ func TestFitPricingGlobalOnlyReprice(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: globalMarketRegion, TypeID: 3010, TypicalSell: 7_500_000, UpdatedAt: now,
+		RegionID: globalMarketRegion, TypeID: 3010, BestSell: 7_500_000, TypicalSell: 7_500_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
 	}
@@ -986,7 +992,7 @@ func TestFitPricingGlobalOnlyReprice(t *testing.T) {
 
 // TestHouseValuationsFollowTheAppraisalOrder: assets, net worth and
 // profit value a unit in the appraisal tool's order. A fresh Forge
-// typical wins; a stale one yields to the stored estimate, then to
+// worth wins; a stale one yields to the stored estimate, then to
 // the outside fallback inside its expiry, and still speaks when
 // nothing else can; a build cost prices only what nothing else
 // does; the guide average prices nothing.
@@ -999,7 +1005,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	stat := func(typeID int64, sell float64, at time.Time) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: defaultMarketRegion, TypeID: typeID, TypicalSell: sell, AvgDailyVolume: 1000,
+			RegionID: defaultMarketRegion, TypeID: typeID, BestSell: sell, TypicalSell: sell, AvgDailyVolume: 1000,
 			UpdatedAt: at, SweptAt: at,
 		}); err != nil {
 			t.Fatalf("seed region stat %d: %v", typeID, err)
@@ -1008,19 +1014,23 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	fallback := func(typeID int64, median float64, asOf time.Time) {
 		t.Helper()
 		if err := q.InsertMarketStatsFallback(ctx, db.InsertMarketStatsFallbackParams{
-			RegionID: defaultMarketRegion, TypeID: typeID, MedianSell: median, Source: "fuzzwork",
+			RegionID: defaultMarketRegion, TypeID: typeID, MedianSell: median, FivepctSell: median, Source: "fuzzwork",
 			SourceAsof: asOf, FetchedAt: asOf,
 		}); err != nil {
 			t.Fatalf("seed fallback %d: %v", typeID, err)
 		}
 	}
-	stat(9001, 100, now) // fresh typical beats the estimate
+	stat(9001, 100, now) // fresh worth beats the estimate
 	seedTrueValue(t, q, 9001, 0, 80, 2)
-	stat(9002, 100, stale) // stale typical yields to the estimate
+	stat(9002, 100, stale) // stale worth yields to the estimate
 	seedTrueValue(t, q, 9002, 0, 80, 2)
-	stat(9003, 100, stale) // stale typical yields to the fallback
+	stat(9003, 100, stale) // stale worth yields to the fallback
 	fallback(9003, 90, now)
-	stat(9004, 100, stale) // stale typical when the fallback expired
+	stat(9004, 100, stale) // stale worth when the fallback expired
+	// One unit a day traded at 100: worth 100 on each row.
+	if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = 100, avg_vol_7d = 1 WHERE type_id IN (9001, 9002, 9003, 9004)`); err != nil {
+		t.Fatalf("seed trades: %v", err)
+	}
 	fallback(9004, 90, now.Add(-2*fallbackHardExpiry))
 	seedTrueValue(t, q, 9005, 33, 0, 0) // build cost only
 	if err := q.UpsertGuidePrice(ctx, db.UpsertGuidePriceParams{TypeID: 9006, AveragePrice: 50, AdjustedPrice: 40}); err != nil {

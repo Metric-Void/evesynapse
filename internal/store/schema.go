@@ -1178,6 +1178,12 @@ var pgMarketBookOrdersRealRegionsSchema string
 //go:embed schema_pg/200_market_traded_averages.sql
 var pgMarketTradedAveragesSchema string
 
+// Step 201: worth, a generated column on the stats row: the 7-day
+// traded average kept inside today's best buy and best sell.
+//
+//go:embed schema_pg/201_market_region_stats_worth.sql
+var pgMarketRegionStatsWorthSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1405,6 +1411,7 @@ func schemaSteps() []schemaStep {
 		{198, "market_region_sweeps", pgMarketRegionSweepsSchema, ""},
 		{199, "market_book_orders_real_regions", pgMarketBookOrdersRealRegionsSchema, ""},
 		{200, "market_traded_averages", pgMarketTradedAveragesSchema, ""},
+		{201, "market_region_stats_worth", pgMarketRegionStatsWorthSchema, ""},
 	}
 }
 

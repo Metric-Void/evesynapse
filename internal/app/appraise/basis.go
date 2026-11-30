@@ -233,21 +233,9 @@ func (app *page) rememberBasis(ctx context.Context, w http.ResponseWriter, r *ht
 // anonBasisCookie names the remembered-basis cookie.
 const anonBasisCookie = "evesynapse-appraisal-basis"
 
-// modeLabel words a mode for tier labels and the basis line.
-func modeLabel(mode string) string {
-	switch mode {
-	case module.AppraisalModeBuy:
-		return "buy"
-	case module.AppraisalModeSplit:
-		return "split"
-	default:
-		return "sell"
-	}
-}
-
 // basisModeLong is the pricing mode's full label, the words
 // the form's basis select uses: the workbench's cards name
-// the basis with them ("The Forge • Typical sell").
+// the basis with them ("The Forge • Worth").
 func basisModeLong(mode string) string {
 	switch mode {
 	case module.AppraisalModeBuy:
@@ -255,7 +243,7 @@ func basisModeLong(mode string) string {
 	case module.AppraisalModeSplit:
 		return "Split"
 	default:
-		return "Typical sell"
+		return "Worth"
 	}
 }
 
@@ -272,7 +260,7 @@ func tierLabelWithBasis(tier string, b pricingBasis) string {
 }
 
 // label formats the short basis headline for the hero card and saved
-// list ("The Forge • Typical sell" or "The Forge • Buy-order depth").
+// list ("The Forge • Worth" or "The Forge • Buy-order depth").
 func (b pricingBasis) label() string {
 	if b.WalkBuyDepth {
 		return b.HubName + " • Buy-order depth"
@@ -291,6 +279,10 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 		return tierLabelWithBasis(tier, b)
 	}
 	switch tier {
+	case module.AppraisalTierWorth:
+		return "Our global PLEX market recent trades"
+	case module.AppraisalTierBestSell:
+		return "Our global PLEX market best sell"
 	case module.AppraisalTierTypical:
 		return "Our global PLEX market typical (sell)"
 	case module.AppraisalTierTypicalBuy:
@@ -318,7 +310,14 @@ func (b pricingBasis) basisText() string {
 	if b.WalkBuyDepth {
 		s = fmt.Sprintf("Valued by walking open buy orders in %s from highest price down (unfilled units are left unpriced)", hub)
 	} else {
-		s = fmt.Sprintf("Priced from %s typical %s prices", hub, modeLabel(b.Mode))
+		switch b.Mode {
+		case module.AppraisalModeBuy:
+			s = fmt.Sprintf("Priced from %s typical buy prices", hub)
+		case module.AppraisalModeSplit:
+			s = fmt.Sprintf("Priced from %s split prices, halfway between worth and the typical buy", hub)
+		default:
+			s = fmt.Sprintf("Priced from %s worth: recent trades kept inside the best buy and best sell", hub)
+		}
 	}
 	if b.Percent != 100 && b.Percent != 0 {
 		s += fmt.Sprintf(" at %s%%", strconv.FormatFloat(b.Percent, 'f', -1, 64))

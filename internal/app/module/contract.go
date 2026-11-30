@@ -427,8 +427,17 @@ func OrderRangeLabel(r string) string {
 // spoke for a line. The strings are stored on priced rows, so
 // they are data, not display text; pages word them for readers.
 const (
-	// AppraisalTierTypical: our own swept Forge typical sell.
+	// AppraisalTierTypical: our own swept Forge typical sell (no
+	// longer a sell-side value; kept for stored rows and the
+	// buy and split families).
 	AppraisalTierTypical = "typical"
+	// AppraisalTierWorth: worth, the sell side's first tier: the
+	// stats row's 7-day unit-weighted traded average kept inside
+	// today's best buy and best sell (schema 201).
+	AppraisalTierWorth = "worth"
+	// AppraisalTierBestSell: the row's best sell, for an item that
+	// did not trade in the last 7 days and has no stored estimate.
+	AppraisalTierBestSell = "best_sell"
 	// AppraisalTierEstimate: the stored true-value estimated sell.
 	AppraisalTierEstimate = "estimate"
 	// AppraisalTierAbyssal: the stored abyssal estimate of one

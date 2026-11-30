@@ -806,7 +806,7 @@ type resultView struct {
 	BasisText  string // the pricing basis, worded for the page
 	// The workbench cards' shaping of the same snapshot
 	// figures: no new numbers, only presentation.
-	BasisLabel   string // "The Forge • Typical sell"
+	BasisLabel   string // "The Forge • Worth"
 	CompactTotal string // the total, compact ("54.52M")
 	TotalRaw     string // the total ungrouped, for copy actions
 	BuyRaw       string // the buy total ungrouped, for copy actions
@@ -854,7 +854,7 @@ type savedRow struct {
 	TotalLn  int64
 	ShareURL string
 	Anon     bool   // an anonymous appraisal, opened by its share link
-	Basis    string // "The Forge • Typical sell", from the stored snapshot
+	Basis    string // "The Forge • Worth", from the stored snapshot
 	Failed   bool   // totalled 0.00: a paste that priced nothing
 }
 
@@ -949,9 +949,9 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			}
 		}
 		if allTypical && globalPriced {
-			v.CoverageSub = "100% typical verified"
+			v.CoverageSub = "100% from our own sweeps"
 		} else if allTypical {
-			v.CoverageSub = "100% " + basis.HubName + " typical verified"
+			v.CoverageSub = "100% from our sweep of " + basis.HubName
 		} else {
 			v.CoverageSub = "100% priced"
 		}
@@ -1112,7 +1112,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier] - globalCounts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d × %s", n, tierLabelWithBasis(tier, basis)))
 		}
@@ -1280,7 +1280,7 @@ func (app *page) storedResult(ctx context.Context, row db.UserAppraisal) (*resul
 }
 
 // savedBasisText words a stored row's pricing basis for the
-// saved table ("The Forge • Typical sell"), from the snapshot
+// saved table ("The Forge • Worth"), from the snapshot
 // the list query already read, no extra read. Snapshots
 // stored before the basis was kept have none to show.
 func (app *page) savedBasisText(ctx context.Context, row db.UserAppraisal) string {
