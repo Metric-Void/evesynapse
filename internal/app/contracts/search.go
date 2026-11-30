@@ -136,7 +136,8 @@ var searchSorts = []struct{ Key, Label string }{
 }
 
 // DealMaxRatio is the deal line: a contract asking at or under this
-// share of its appraised value is priced under our numbers. The
+// share of what its items cost to buy now is priced under our
+// numbers. The
 // contract search queries hold the same line in SQL.
 const DealMaxRatio = 0.85
 
@@ -2491,6 +2492,7 @@ type detailView struct {
 
 	OfferedValue  string
 	WantValue     string
+	OfferedCost   string // what the offered items cost to buy now, the deal's basis
 	CoverageNote  string
 	TierMix       string
 	AppraisedNote string
@@ -3122,6 +3124,9 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 		if c.WantValue > 0 {
 			v.WantValue = esi.FormatISK(c.WantValue)
 		}
+		if c.OfferedCost.Valid && c.OfferedCost.Float64 > 0 {
+			v.OfferedCost = esi.FormatISK(c.OfferedCost.Float64)
+		}
 		var cov []string
 		if c.TotalLines > 0 {
 			cov = append(cov, fmt.Sprintf("offered side priced %d of %d lines", c.PricedLines, c.TotalLines))
@@ -3133,9 +3138,9 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 		if c.DealRatio.Valid {
 			pct := int(c.DealRatio.Float64*100 + 0.5)
 			if pct > 100 {
-				v.DealNote = fmt.Sprintf("Asking %d%% above our appraised value", pct-100)
+				v.DealNote = fmt.Sprintf("Asking %d%% above what the items cost to buy now", pct-100)
 			} else {
-				v.DealNote = fmt.Sprintf("Asking %d%% of our appraised value", pct)
+				v.DealNote = fmt.Sprintf("Asking %d%% of what the items cost to buy now", pct)
 			}
 			v.IsDeal = c.DealRatio.Float64 <= DealMaxRatio
 		}

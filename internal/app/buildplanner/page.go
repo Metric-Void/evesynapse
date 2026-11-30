@@ -56,8 +56,8 @@ type planView struct {
 	BlueprintName  string
 	Payload        template.JS // plan JSON for the interactive tabs; "" when none
 	Meta           *planPayload
-	Market         string // "jita" | "guide"
-	MarketName     string // "Jita 4-4 sell" | "Jita market"
+	Market         string // "guide" (The Forge) | a region id
+	MarketName     string // "The Forge" | the picked region's name
 	SystemName     string
 	IndexLine      string
 	SlotsLine      string
@@ -434,7 +434,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	// from the guide.
 	guide := app.deps.ValuationPrices(ctx)
 	closure := src.closureTypes(productID)
-	prices, market, marketName, pricesNote := app.planMarket(ctx, q, closure, app.planPriceMap(ctx, closure))
+	prices, market, marketName, pricesNote := app.planMarket(ctx, q, closure, productID, app.planPriceMap(ctx, closure))
 	adjusted := planAdjustedMap(guide)
 	systemID, systemName, costIndex, indexKnown := app.planBuildSystem(ctx, q.Get("system"))
 
@@ -584,17 +584,24 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	sort.Slice(view.MEInputs, func(i, j int) bool { return view.MEInputs[i].Label < view.MEInputs[j].Label })
 	view.MESummary = planMESummary(view.MEInputs)
 
-	for _, line := range res.Shopping {
+	// The shopping list (CSV) is the full build's, each line priced by
+	// walking the sell orders for its quantity (planFinishPreset), so it
+	// matches the list the page draws.
+	var shopTotal int64
+	unpriced := 0
+	for _, line := range meta.Full.Shopping {
 		row := planRowView{
-			Name: nameOf(line.TypeID),
+			Name: line.Name,
 			URL:  fmt.Sprintf("/items/type/%d/", line.TypeID),
-			Need: esi.FormatInt(line.Quantity),
+			Need: esi.FormatInt(line.Qty),
 		}
-		if line.PriceKnown {
-			row.UnitPrice = isk(line.UnitPrice)
-			row.LineCost = isk(line.LineCost)
+		if line.Known {
+			row.UnitPrice = isk(float64(line.Unit) / 100)
+			row.LineCost = isk(float64(line.Cost) / 100)
+			shopTotal += line.Cost
 		} else {
 			row.UnitPrice = "no price data"
+			unpriced++
 		}
 		view.Shopping = append(view.Shopping, row)
 	}
@@ -602,14 +609,16 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 
 	view.TotalTime = humanize.Duration(time.Duration(res.TotalSeconds) * time.Second)
 
-	buyTotal := root.LineCost
-	if !root.CostComplete || res.UnpricedLines > 0 {
-		missing := res.UnpricedLines
-		view.PricesNote = fmt.Sprintf("Unit prices are Jita sell prices, with the stored estimated sell for contract-only items; %d shopping item(s) have no price data, so totals are partial.", missing)
+	if unpriced > 0 {
+		view.PricesNote = fmt.Sprintf("Shopping lines walk the sell orders for their quantity; %d have no price data, so totals are partial.", unpriced)
 	} else {
-		view.PricesNote = "Unit prices are Jita sell prices, with the stored estimated sell for contract-only items."
-		view.ShoppingTotal = isk(buyTotal)
+		view.PricesNote = "Shopping lines walk the sell orders for their quantity."
+		view.ShoppingTotal = isk(float64(shopTotal) / 100)
 	}
+
+	// The margin stands on the tree priced at best sell (the buy
+	// cost the tree rolled up), not on the walked shopping list.
+	buyTotal := root.LineCost
 
 	if p, ok := buildplan.UnitPrice(prices, productID); ok {
 		value := p * float64(root.ProducedQty)

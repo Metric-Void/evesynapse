@@ -1791,58 +1791,6 @@ func (q *Queries) ListMarketAvgDailyVolumesForTypes(ctx context.Context, arg Lis
 	return items, nil
 }
 
-const listMarketBookBuyOrdersForTypes = `-- name: ListMarketBookBuyOrdersForTypes :many
-SELECT region_id, type_id, rank, price, volume_remain, location_id, system_id, updated_at
-FROM market_book_orders
-WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND is_buy_order = 1
-ORDER BY type_id, rank
-`
-
-type ListMarketBookBuyOrdersForTypesParams struct {
-	RegionID int64   `json:"region_id"`
-	Column2  []int64 `json:"column_2"`
-}
-
-type ListMarketBookBuyOrdersForTypesRow struct {
-	RegionID     int64     `json:"region_id"`
-	TypeID       int64     `json:"type_id"`
-	Rank         int64     `json:"rank"`
-	Price        float64   `json:"price"`
-	VolumeRemain int64     `json:"volume_remain"`
-	LocationID   int64     `json:"location_id"`
-	SystemID     int64     `json:"system_id"`
-	UpdatedAt    time.Time `json:"updated_at"`
-}
-
-func (q *Queries) ListMarketBookBuyOrdersForTypes(ctx context.Context, arg ListMarketBookBuyOrdersForTypesParams) ([]ListMarketBookBuyOrdersForTypesRow, error) {
-	rows, err := q.db.Query(ctx, listMarketBookBuyOrdersForTypes, arg.RegionID, arg.Column2)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMarketBookBuyOrdersForTypesRow
-	for rows.Next() {
-		var i ListMarketBookBuyOrdersForTypesRow
-		if err := rows.Scan(
-			&i.RegionID,
-			&i.TypeID,
-			&i.Rank,
-			&i.Price,
-			&i.VolumeRemain,
-			&i.LocationID,
-			&i.SystemID,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMarketBookOrders = `-- name: ListMarketBookOrders :many
 SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at
 FROM market_book_orders
@@ -1868,6 +1816,61 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 			&i.RegionID,
 			&i.TypeID,
 			&i.IsBuyOrder,
+			&i.Rank,
+			&i.Price,
+			&i.VolumeRemain,
+			&i.LocationID,
+			&i.SystemID,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketBookSideOrdersForTypes = `-- name: ListMarketBookSideOrdersForTypes :many
+SELECT region_id, type_id, rank, price, volume_remain, location_id, system_id, updated_at
+FROM market_book_orders
+WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND is_buy_order = $3
+ORDER BY type_id, rank
+`
+
+type ListMarketBookSideOrdersForTypesParams struct {
+	RegionID   int64   `json:"region_id"`
+	TypeIds    []int64 `json:"type_ids"`
+	IsBuyOrder int64   `json:"is_buy_order"`
+}
+
+type ListMarketBookSideOrdersForTypesRow struct {
+	RegionID     int64     `json:"region_id"`
+	TypeID       int64     `json:"type_id"`
+	Rank         int64     `json:"rank"`
+	Price        float64   `json:"price"`
+	VolumeRemain int64     `json:"volume_remain"`
+	LocationID   int64     `json:"location_id"`
+	SystemID     int64     `json:"system_id"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// One side of the stored books for a set of types, best order first
+// (rank 0 is the highest buy or the lowest sell).
+func (q *Queries) ListMarketBookSideOrdersForTypes(ctx context.Context, arg ListMarketBookSideOrdersForTypesParams) ([]ListMarketBookSideOrdersForTypesRow, error) {
+	rows, err := q.db.Query(ctx, listMarketBookSideOrdersForTypes, arg.RegionID, arg.TypeIds, arg.IsBuyOrder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketBookSideOrdersForTypesRow
+	for rows.Next() {
+		var i ListMarketBookSideOrdersForTypesRow
+		if err := rows.Scan(
+			&i.RegionID,
+			&i.TypeID,
 			&i.Rank,
 			&i.Price,
 			&i.VolumeRemain,

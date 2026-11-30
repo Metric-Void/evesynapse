@@ -33,6 +33,7 @@ type shoppingLine struct {
 	UnitPrice  string
 	LineCost   string
 	PriceKnown bool
+	Note       string        // how the quantity filled from the sell orders, or why it did not
 	Spark      template.HTML // the unit price's hover card (The Forge's stored 30-day line)
 }
 
@@ -104,29 +105,44 @@ func (app *tool) handleFitShopping(w http.ResponseWriter, r *http.Request) {
 		qtyByType[p.Charge] += 1000
 	}
 
-	// Price each line in the house order (HouseValues, the same
-	// order appraisals and assets use). The guide's average prices
-	// nothing.
-	values := app.deps.HouseValues(ctx)
+	// Price each line at what it costs to buy now: its quantity walks
+	// The Forge's sell orders from the lowest price up (the global book
+	// for global-market types). A type with nothing on sale falls back
+	// to the house order (stored estimate, labeled fallback, build
+	// cost). The guide's average prices nothing.
 	view := &shoppingView{FitName: fitName, FitID: fitID}
-	var total float64
+	priceLines := make([]module.AppraisalLine, 0, len(qtyByType))
 	for typeID, qty := range qtyByType {
-		line := shoppingLine{
+		view.Lines = append(view.Lines, shoppingLine{
 			TypeID:   typeID,
 			Name:     app.deps.TypeNameOrID(ctx, typeID),
 			URL:      fmt.Sprintf("/items/type/%d/", typeID),
 			Quantity: qty,
-		}
-		if p, ok := fitview.FitUnitPrice(values, typeID); ok {
+		})
+		priceLines = append(priceLines, module.AppraisalLine{TypeID: typeID, Quantity: qty, Included: true})
+	}
+	appraised, err := app.deps.AppraiseLinesWithBasis(ctx, priceLines, module.AppraisalBasis{
+		RegionID:  module.TheForgeRegionID,
+		Mode:      module.AppraisalModeSell,
+		Percent:   100,
+		CostToBuy: true,
+	})
+	if err != nil {
+		logging.Errorf("fit shopping: price fit %s: %v", fitID, err)
+	}
+	var total float64
+	for i := range view.Lines {
+		line := &view.Lines[i]
+		if err == nil && i < len(appraised.Lines) && appraised.Lines[i].Priced {
+			al := appraised.Lines[i]
 			line.PriceKnown = true
-			line.UnitPrice = isk(p)
-			cost := p * float64(qty)
-			line.LineCost = isk(cost)
-			total += cost
+			line.UnitPrice = isk(al.UnitPrice)
+			line.LineCost = isk(al.LineValue)
+			line.Note = al.DepthNote
+			total += al.LineValue
 		} else {
 			view.Unpriced++
 		}
-		view.Lines = append(view.Lines, line)
 	}
 	sort.Slice(view.Lines, func(i, j int) bool {
 		return view.Lines[i].Name < view.Lines[j].Name

@@ -23,26 +23,25 @@ import (
 )
 
 // pricingBasis is the basis as the appraisal tool shapes it:
-// hub region id and display name, mode, percent, and optional
-// buy-order depth walking.
+// hub region id and display name, mode, and percent.
 type pricingBasis struct {
-	RegionID     int64
-	HubName      string
-	Mode         string
-	Percent      float64
-	WalkBuyDepth bool
+	RegionID int64
+	HubName  string
+	Mode     string
+	Percent  float64
 }
 
 func (b pricingBasis) toModule() module.AppraisalBasis {
 	return module.AppraisalBasis{
-		RegionID:     b.RegionID,
-		Mode:         b.Mode,
-		Percent:      b.Percent,
-		WalkBuyDepth: b.WalkBuyDepth,
+		RegionID: b.RegionID,
+		Mode:     b.Mode,
+		Percent:  b.Percent,
 	}
 }
 
-// snapshotBasis is the basis as stored in a snapshot.
+// snapshotBasis is the basis as stored in a snapshot. WalkBuyDepth is
+// only read: appraisals saved with the old buy-order depth option
+// re-price as buy mode, which walks the buy orders now.
 type snapshotBasis struct {
 	RegionID     int64   `json:"region_id"`
 	HubName      string  `json:"hub_name"`
@@ -52,11 +51,14 @@ type snapshotBasis struct {
 }
 
 func (b pricingBasis) snapshot() snapshotBasis {
-	return snapshotBasis(b)
+	return snapshotBasis{RegionID: b.RegionID, HubName: b.HubName, Mode: b.Mode, Percent: b.Percent}
 }
 
 func (s snapshotBasis) basis() pricingBasis {
-	b := pricingBasis(s)
+	b := pricingBasis{RegionID: s.RegionID, HubName: s.HubName, Mode: s.Mode, Percent: s.Percent}
+	if s.WalkBuyDepth {
+		b.Mode = module.AppraisalModeBuy
+	}
 	if b.Mode == "" {
 		b.Mode = module.AppraisalModeSell
 	}
@@ -146,9 +148,12 @@ func (app *page) basisFromValues(ctx context.Context, base pricingBasis, q url.V
 			out.Percent = clampPercent(p)
 		}
 	}
+	// A link from before buy mode walked the buy orders asked for the
+	// walk with depth=1.
 	if vals, ok := q["depth"]; ok && len(vals) > 0 {
-		v := strings.ToLower(strings.TrimSpace(vals[len(vals)-1]))
-		out.WalkBuyDepth = v == "1" || v == "true" || v == "on"
+		if v := strings.ToLower(strings.TrimSpace(vals[len(vals)-1])); v == "1" || v == "true" || v == "on" {
+			out.Mode = module.AppraisalModeBuy
+		}
 	}
 	if out.Mode == "" {
 		out.Mode = module.AppraisalModeSell
@@ -239,7 +244,7 @@ const anonBasisCookie = "evesynapse-appraisal-basis"
 func basisModeLong(mode string) string {
 	switch mode {
 	case module.AppraisalModeBuy:
-		return "Typical buy"
+		return "Instant sale"
 	case module.AppraisalModeSplit:
 		return "Split"
 	default:
@@ -262,9 +267,6 @@ func tierLabelWithBasis(tier string, b pricingBasis) string {
 // label formats the short basis headline for the hero card and saved
 // list ("The Forge • Worth" or "The Forge • Buy-order depth").
 func (b pricingBasis) label() string {
-	if b.WalkBuyDepth {
-		return b.HubName + " • Buy-order depth"
-	}
 	return b.HubName + " • " + basisModeLong(b.Mode)
 }
 
@@ -275,7 +277,7 @@ func (b pricingBasis) label() string {
 // line's stated source is never a hub the type does not
 // trade in. Every other line words as tierLabelWithBasis.
 func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string {
-	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsTypicalTier(tier) && tier != module.AppraisalTierBuyDepth) {
+	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsTypicalTier(tier) && tier != module.AppraisalTierBuyDepth && tier != module.AppraisalTierSellDepth) {
 		return tierLabelWithBasis(tier, b)
 	}
 	switch tier {
@@ -295,6 +297,8 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 		return "Our global PLEX market typical (split, buy side only)"
 	case module.AppraisalTierBuyDepth:
 		return "Walked global PLEX buy orders"
+	case module.AppraisalTierSellDepth:
+		return "Walked global PLEX sell orders"
 	}
 	return tierLabelWithBasis(tier, b)
 }
@@ -306,21 +310,15 @@ func (b pricingBasis) basisText() string {
 	if hub == "" {
 		hub = "The Forge"
 	}
-	var s string
-	if b.WalkBuyDepth {
-		s = fmt.Sprintf("Valued by walking open buy orders in %s from highest price down (unfilled units are left unpriced)", hub)
-	} else {
-		switch b.Mode {
-		case module.AppraisalModeBuy:
-			s = fmt.Sprintf("Priced from %s typical buy prices", hub)
-		case module.AppraisalModeSplit:
-			s = fmt.Sprintf("Priced from %s split prices, halfway between worth and the typical buy", hub)
-		default:
-			s = fmt.Sprintf("Priced from %s worth: recent trades kept inside the best buy and best sell", hub)
-		}
-	}
+	at := ""
 	if b.Percent != 100 && b.Percent != 0 {
-		s += fmt.Sprintf(" at %s%%", strconv.FormatFloat(b.Percent, 'f', -1, 64))
+		at = fmt.Sprintf(" at %s%%", strconv.FormatFloat(b.Percent, 'f', -1, 64))
 	}
-	return s + "."
+	switch b.Mode {
+	case module.AppraisalModeBuy:
+		return fmt.Sprintf("Priced as an instant sale into the open buy orders in %s%s, highest price first; units past them are left unpriced.", hub, at)
+	case module.AppraisalModeSplit:
+		return fmt.Sprintf("Priced from %s split prices%s, halfway between worth and an instant sale into the buy orders.", hub, at)
+	}
+	return fmt.Sprintf("Priced from %s worth%s: recent trades kept inside the best buy and best sell.", hub, at)
 }

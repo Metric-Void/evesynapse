@@ -209,7 +209,7 @@ func TestContractDetailPages(t *testing.T) {
 	}
 	mustContain(t, "detail 7001", body,
 		"Cheap Tritanium", "Tritanium", "Our Forge typical",
-		"Asking 85% of our appraised value", "Issuer One", "Issuer Corp")
+		"Asking 85% of what the items cost to buy now", "Issuer One", "Issuer Corp")
 
 	// The courier page shows the route and the economics, and
 	// says plainly why there is no contents list.
@@ -250,7 +250,7 @@ func TestContractDetailPages(t *testing.T) {
 		t.Error("the results row still frames the ask against value")
 	}
 	_, body = getAnon(t, app, "/contracts/search/7001/")
-	mustContain(t, "detail above value", body, "Asking 54% above our appraised value")
+	mustContain(t, "detail above value", body, "Asking 54% above what the items cost to buy now")
 }
 
 // TestOpenContractInGame covers the View in game handler:
