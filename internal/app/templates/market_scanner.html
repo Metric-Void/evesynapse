@@ -47,14 +47,14 @@
   {{if $s.Rows}}
   <div class="tw">
   <table class="mk-table sc-table" data-rank="7">
-    <thead><tr><th class="card-title">Item</th><th>Station</th><th class="mt-num">Typical buy price</th><th class="mt-num">Typical sell price</th><th class="mt-num">Spread %</th><th class="mt-num">Sold per day in {{$s.RegionName}} (region) <sup>*</sup></th><th class="mt-num">Estimated daily profit <sup>&dagger;</sup></th></tr></thead>
+    <thead><tr><th class="card-title">Item</th><th>Station</th><th class="mt-num">Best buy price</th><th class="mt-num">Best sell price</th><th class="mt-num">Spread %</th><th class="mt-num">Sold per day in {{$s.RegionName}} (region) <sup>*</sup></th><th class="mt-num">Estimated daily profit <sup>&dagger;</sup></th></tr></thead>
     <tbody>
     {{range $s.Rows}}
       <tr class="sc-row{{if .Picked}} yours{{end}}" data-row-sel data-sel="{{.PickHref}}">
         <td><span class="mk-item"><a class="mk-rank-in" href="{{.PickHref}}" data-l-step="in" aria-label="Open opportunity {{.Rank}}">{{.Rank}}</a><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.TypeID}}&amp;region={{$s.RegionID}}">{{.ItemName}}</a></span></td>
         <td><span class="sc-station">{{if .SecKnown}}<span class="sec sec-{{.SecTier}} dir-sec">{{.SecText}}</span>{{end}}{{placeLink .Station}}</span></td>
-        <td class="mt-num">{{.TypicalBuy}}</td>
-        <td class="mt-num">{{.TypicalSell}}</td>
+        <td class="mt-num">{{.BestBuy}}</td>
+        <td class="mt-num">{{.BestSell}}</td>
         <td class="mt-num"><span class="sc-val">{{.SpreadPct}}</span>{{if .SpreadEst}} <small title="Broker fee estimated: this station's fee is not on file">est.</small>{{end}}<span class="sc-meter"><i data-w="{{.SpreadW}}"></i></span></td>
         <td class="mt-num">{{.DailyVolume}}</td>
         <td class="mt-num mk-gold"><span class="sc-val">{{.DailyProfit}}</span><span class="sc-meter sc-profit"><i data-w="{{.ProfitW}}"></i></span></td>
@@ -69,7 +69,7 @@
     <p>Try a lower minimum spread %, a lower ISK traded floor, or scan another region.</p>
   </div>
   {{end}}
-  <p class="prose">Prices in ISK. <sup>*</sup> Sold per day is the average daily amount traded across all of {{$s.RegionName}} over the last seven recorded days (EVE does not report volume per station). <sup>&dagger;</sup> Estimated daily profit is the gap between the typical (median) sell and buy prices at that station, times whichever runs out first: what trades each day across the region, what sellers hold at that station, or what buyers want there. After broker fees and sales tax.</p>
+  <p class="prose">Prices in ISK. <sup>*</sup> Sold per day is the average daily amount traded across all of {{$s.RegionName}} over the last seven recorded days (EVE does not report volume per station). <sup>&dagger;</sup> Estimated daily profit is the gap between the best buy and best sell at that station, times whichever runs out first: what trades each day across the region, what sellers hold at that station, or what buyers want there. After broker fees and sales tax.</p>
 </section>
 {{with $s.Pick}}
 <aside class="l-pane l-pane--insp insp sc-insp" aria-label="Opportunity">
@@ -81,13 +81,13 @@
   </div>
   <div class="sc-big"><span>Estimated daily profit <sup>&dagger;</sup></span><b>{{.DailyProfit}} ISK</b></div>
   <div class="sc-mech sc-mech-insp">
-    <span class="sc-node sc-buy"><small>Typical buy price</small>{{.TypicalBuy}}</span>
+    <span class="sc-node sc-buy"><small>Best buy price</small>{{.BestBuy}}</span>
     <span class="sc-bridge"><small>Spread {{.SpreadPct}}</small><i></i><small>After fees</small></span>
-    <span class="sc-node sc-sell"><small>Typical sell price</small>{{.TypicalSell}}</span>
+    <span class="sc-node sc-sell"><small>Best sell price</small>{{.BestSell}}</span>
   </div>
   <dl class="insp-facts">
-    <div><dt>Typical buy price</dt><dd>{{.TypicalBuy}} ISK</dd></div>
-    <div><dt>Typical sell price</dt><dd>{{.TypicalSell}} ISK</dd></div>
+    <div><dt>Best buy price</dt><dd>{{.BestBuy}} ISK</dd></div>
+    <div><dt>Best sell price</dt><dd>{{.BestSell}} ISK</dd></div>
     <div><dt>Spread %</dt><dd>{{.SpreadPct}}</dd></div>
     <div><dt>Sold per day in {{$s.RegionName}} (region) <sup>*</sup></dt><dd>{{.DailyVolume}}</dd></div>
   </dl>

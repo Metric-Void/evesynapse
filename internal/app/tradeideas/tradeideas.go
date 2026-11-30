@@ -206,7 +206,7 @@ func BuildCSV(ctx context.Context, deps module.Deps, limit int) (string, bool) {
 func RenderCSV(rows []ideas.Row) string {
 	var buf bytes.Buffer
 	out := csv.NewWriter(&buf)
-	_ = out.Write([]string{"#", "Item", "Station", "Typical buy price", "Typical sell price", "Spread %", "Sold per day", "Estimated daily profit"})
+	_ = out.Write([]string{"#", "Item", "Station", "Best buy price", "Best sell price", "Spread %", "Sold per day", "Estimated daily profit"})
 	for _, r := range rows {
 		_ = out.Write([]string{fmt.Sprintf("%d", r.N), r.Item, r.Station, r.Buy, r.Sell, r.Spread, r.Sold, r.Profit})
 	}
@@ -259,11 +259,11 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 		// Drop any row whose net spread falls below the floor
 		// or whose net profit is non-positive before anything
 		// reaches the model.
-		spreadPct := tradefees.NetSpreadPct(s.TypicalBuy, s.TypicalSell, broker, salesTax)
+		spreadPct := tradefees.NetSpreadPct(s.BestBuy, s.BestSell, broker, salesTax)
 		if spreadPct < minSpread {
 			continue
 		}
-		unitProfit, _ := tradefees.NetRoundTrip(s.TypicalBuy, s.TypicalSell, broker, salesTax)
+		unitProfit, _ := tradefees.NetRoundTrip(s.BestBuy, s.BestSell, broker, salesTax)
 		if unitProfit <= 0 {
 			continue
 		}
@@ -306,8 +306,8 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 			N:       i + 1,
 			Item:    tradeIdeasCell(deps.TypeName(ctx, c.s.TypeID)),
 			Station: tradeIdeasCell(deps.StationRef(ctx, stationMemo, c.s.LocationID).Name),
-			Buy:     esi.FormatISK(c.s.TypicalBuy),
-			Sell:    esi.FormatISK(c.s.TypicalSell),
+			Buy:     esi.FormatISK(c.s.BestBuy),
+			Sell:    esi.FormatISK(c.s.BestSell),
 			Spread:  fmt.Sprintf("%.1f%%", c.spreadPct),
 			Sold:    esi.FormatInt(int64(math.Round(c.s.DailyVolume))),
 			Profit:  esi.FormatISK(c.netProfit),

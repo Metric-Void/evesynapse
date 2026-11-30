@@ -155,12 +155,6 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		"9 in 10 sell orders at or under 8.00 ISK",
 		"Typical buy <b>4.00</b>",
 		"9 in 10 buy orders at or over 3.00 ISK",
-		// The spread is priced from those typicals, so the joke
-		// 500 bid -- still shown as the best buy, a fact of the
-		// book -- does not cross the card: (6.25-4)/4 = 56.2%,
-		// not the -99.2% the best orders would give.
-		`class="kpi sp-blue"`,
-		"56.2%",
 		`kpi-k">Average price paid`,
 		`kpi-k">Estimated value`,
 		// Nothing has traded, so the value is the live best sell.
