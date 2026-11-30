@@ -182,12 +182,35 @@ function compute(mask) {
   t.shopping.forEach(function (L) {
     var n = findFirst(L.id);
     L.name = n ? n.name : ("Type " + L.id);
+    var levels = P.depth && P.depth[L.id];
+    if (levels && levels.length && L.qty > 0) {
+      // what buying the quantity costs now, walking the sell orders
+      L.cost = walkSellCents(levels, L.qty);
+      L.unit = Math.round(L.cost / L.qty);
+      L.known = true;
+      return;
+    }
     L.unit = n && n.known ? n.unit : 0;
     L.known = !!(n && n.known);
     L.cost = L.known ? L.unit * L.qty : 0;
   });
   t.shopping.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
   return t;
+}
+
+// walkSellCents (mirrors payload.go walkSellCents: change both)
+// prices qty units by buying from levels ([cents, units], lowest
+// sell first); units past the last level are priced at the highest
+// sell walked.
+function walkSellCents(levels, qty) {
+  var cost = 0, last = 0, rem = qty;
+  for (var i = 0; i < levels.length && rem > 0; i++) {
+    var take = Math.min(rem, levels[i][1]);
+    cost += take * levels[i][0];
+    last = levels[i][0];
+    rem -= take;
+  }
+  return cost + rem * last;
 }
 
 var byIdCache = {};
@@ -1134,7 +1157,7 @@ function wireStatic() {
 // search, click to fill. The system box submits the picked NAME
 // (the server resolves names as before); the market box fills
 // a hidden field with the region id, "guide" for the pinned
-// Jita market row. Focusing a box that still holds the rendered
+// The Forge row. Focusing a box that still holds the rendered
 // value selects it and lists only the pinned row, so typing
 // replaces it instead of searching for it.
 var placeClosers = [];
@@ -1152,10 +1175,10 @@ function wirePlaces() {
     input.value = item.name;
   });
   wirePlace("plan-market-q", "plan-market-suggest", "region",
-    { id: "guide", name: "Jita market", label: "Jita sell prices" },
+    { id: "guide", name: "The Forge", label: "The Forge best sell" },
     function (item, input) {
       input.value = item.id === "guide" ? "" : item.name;
-      input.placeholder = item.id === "guide" ? "Jita market" : "Search regions";
+      input.placeholder = item.id === "guide" ? "The Forge" : "Search regions";
       var hidden = document.getElementById("market-value");
       if (hidden) hidden.value = item.id;
     });

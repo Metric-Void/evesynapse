@@ -53,6 +53,80 @@ func planCents(f float64) int64 {
 	return int64(math.Round(f * 100))
 }
 
+// walkSellCents (mirrored by plan.js walkSellCents: change both)
+// prices qty units by buying them from levels, lowest sell first,
+// in integer cents. Units past the last level are priced at the
+// highest sell walked, the rule the appraisal's cost to buy uses.
+// ok is false when there is nothing to walk.
+func walkSellCents(levels [][2]int64, qty int64) (cost int64, ok bool) {
+	if qty <= 0 || len(levels) == 0 {
+		return 0, false
+	}
+	var last int64
+	rem := qty
+	for _, l := range levels {
+		if rem <= 0 {
+			break
+		}
+		take := min(rem, l[1])
+		cost += take * l[0]
+		last = l[0]
+		rem -= take
+	}
+	return cost + rem*last, true
+}
+
+// planSellDepth reads the sell orders the shopping lines walk: for
+// every type below the product, regionID's sell side lowest first in
+// integer cents, cut once it covers the most the tree could buy of
+// that type under any mask (the sum of its nodes' shortfalls). One
+// bounded read; a type with nothing on sale is absent and its lines
+// fall back to the unit price.
+func (app *planner) planSellDepth(ctx context.Context, root *buildplan.Node, regionID int64) map[int64][][2]int64 {
+	most := map[int64]int64{}
+	var visit func(n *buildplan.Node)
+	visit = func(n *buildplan.Node) {
+		for _, c := range n.Children {
+			if c.Shortfall > 0 {
+				most[c.TypeID] += c.Shortfall
+			}
+			visit(c)
+		}
+	}
+	visit(root)
+	if len(most) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(most))
+	for id := range most {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	books, err := app.deps.SellOrderDepth(ctx, regionID, ids)
+	if err != nil {
+		logging.Errorf("planner: sell order depth: %v", err)
+		return nil
+	}
+	out := make(map[int64][][2]int64, len(books))
+	for id, levels := range books {
+		need := most[id]
+		var rows [][2]int64
+		for _, l := range levels {
+			if need <= 0 {
+				break
+			}
+			if c := planCents(l.Price); c > 0 && l.Volume > 0 {
+				rows = append(rows, [2]int64{c, l.Volume})
+				need -= l.Volume
+			}
+		}
+		if len(rows) > 0 {
+			out[id] = rows
+		}
+	}
+	return out
+}
+
 // planNodeDTO is one engine node, JSON-ready. Money is integer
 // cents, durations whole seconds; Kids nest the subtree.
 type planNodeDTO struct {
@@ -427,6 +501,11 @@ type planPayload struct {
 	// StockVal is the priced stockpile behind the hub split.
 	// It never depends on the mask, so it sits at top level.
 	StockVal int64 `json:"stockVal"`
+	// Depth is, per type the plan may buy, the market's sell orders
+	// lowest first as [price in cents, units], cut once they cover
+	// the most the tree could buy of it (planSellDepth). Shopping
+	// lines walk it for their quantity (walkSellCents).
+	Depth map[int64][][2]int64 `json:"depth,omitempty"`
 }
 
 // planTimeSkills resolves the manufacturing time skills' type
@@ -534,7 +613,7 @@ func planSlots(raw string, ids map[string]int64, data plannerScopeData, owner *d
 // compute: change both) fills value/profit/shopping/schedule around
 // a rollup: product sell value, margin, stock value, buy lines,
 // and the slot-aware Gantt spans.
-func planFinishPreset(r *planRollup, root *buildplan.Node, prices map[int64]esi.MarketPrice, slots int, nameOf func(int64) string, unitOf func(int64) (float64, bool)) {
+func planFinishPreset(r *planRollup, root *buildplan.Node, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, slots int, nameOf func(int64) string, unitOf func(int64) (float64, bool)) {
 	t := &r.tot
 	t.Landed = t.Materials + t.Fees
 	// Unit first, then multiply: the client sees the same
@@ -556,7 +635,16 @@ func planFinishPreset(r *planRollup, root *buildplan.Node, prices map[int64]esi.
 	sort.Slice(ids, func(i, j int) bool { return nameOf(ids[i]) < nameOf(ids[j]) })
 	for _, id := range ids {
 		line := planShopLine{TypeID: id, Name: nameOf(id), Qty: r.shop[id]}
-		if p, ok := unitOf(id); ok {
+		if cost, ok := walkSellCents(depth[id], line.Qty); ok {
+			// What buying the line's quantity costs now; the unit is
+			// that cost over the quantity, rounded half up like
+			// plan.js Math.round.
+			line.Cost = cost
+			line.Unit = (cost + line.Qty/2) / line.Qty
+			line.Known = true
+			line.UnitLine = iskCompactCents(line.Unit)
+			line.CostLine = iskCompactCents(line.Cost)
+		} else if p, ok := unitOf(id); ok {
 			line.Unit = planCents(p)
 			line.Cost = line.Unit * line.Qty
 			line.Known = true
@@ -702,19 +790,20 @@ func planStockValue(stock map[int64]int64, unitOf func(int64) (float64, bool)) i
 // result: DTO tree, canonical preset totals with schedules,
 // and the run's inputs. prices selects the market source; the
 // unit function prices one type under it for shopping lines.
-func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]esi.MarketPrice, unitOf func(int64) (float64, bool), factor float64, slots int, stock map[int64]int64, nameOf func(int64) string, originOf func(int64, string) (string, string)) *planPayload {
+func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, unitOf func(int64) (float64, bool), factor float64, slots int, stock map[int64]int64, nameOf func(int64) string, originOf func(int64, string) (string, string)) *planPayload {
 	root := res.Root
 	p := &planPayload{
 		Product: productID, Name: nameOf(productID),
 		Produced: root.ProducedQty,
 		Root:     planNodeToDTO(root, nameOf, factor, originOf),
+		Depth:    depth,
 	}
 	for _, preset := range []planPreset{planPresetFull, planPresetOptimized, planPresetBuyComponents} {
 		r := &planRollup{preset: preset, factor: factor, shop: make(map[int64]int64)}
 		r.tot.Complete = true
 		r.tot.FeesKnown = true
 		r.add(root, true, false)
-		planFinishPreset(r, root, prices, slots, nameOf, unitOf)
+		planFinishPreset(r, root, prices, depth, slots, nameOf, unitOf)
 		r.tot.StockVal = planStockValue(stock, unitOf)
 		switch preset {
 		case planPresetFull:
@@ -729,11 +818,14 @@ func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]e
 	return p
 }
 
-// planRegionPrices reads one region's sell rows for exactly the
-// given types (one bounded read). A type with no row is simply
-// absent; planMarket layers what is found over the guide. It
-// returns the map and the oldest sweep time among the rows used.
-func (app *planner) planRegionPrices(ctx context.Context, ids []int64, regionID int64) (map[int64]esi.MarketPrice, time.Time, error) {
+// planRegionPrices reads one region's rows for exactly the given
+// types (one bounded read): each input at its best sell, what buying
+// it now costs, and the product at its worth (recent trades kept
+// inside the book) or its best sell when it has no worth. A type with
+// nothing on sale is absent; planMarket layers what is found over the
+// house values. It returns the map and the oldest sweep time among
+// the rows used.
+func (app *planner) planRegionPrices(ctx context.Context, ids []int64, regionID, productID int64) (map[int64]esi.MarketPrice, time.Time, error) {
 	rows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
 		RegionID: regionID, Column2: ids,
 	})
@@ -743,10 +835,20 @@ func (app *planner) planRegionPrices(ctx context.Context, ids []int64, regionID 
 	out := make(map[int64]esi.MarketPrice, len(rows))
 	var stamp time.Time
 	for _, row := range rows {
-		if row.TypicalSell > 0 {
-			out[row.TypeID] = esi.MarketPrice{TypeID: row.TypeID, AveragePrice: row.TypicalSell}
-			if stamp.IsZero() || row.SweptAt.Before(stamp) {
-				stamp = row.SweptAt
+		price := row.BestSell
+		if row.TypeID == productID && row.Worth.Valid && row.Worth.Float64 > 0 {
+			price = row.Worth.Float64
+		}
+		if price > 0 {
+			out[row.TypeID] = esi.MarketPrice{TypeID: row.TypeID, AveragePrice: price}
+			// A row with no sweep stamp (the column's epoch default)
+			// is dated by its last change.
+			at := row.SweptAt
+			if row.UpdatedAt.After(at) {
+				at = row.UpdatedAt
+			}
+			if stamp.IsZero() || at.Before(stamp) {
+				stamp = at
 			}
 		}
 	}
@@ -797,40 +899,51 @@ func (app *planner) planPriceMap(ctx context.Context, ids []int64) map[int64]esi
 	return resolvePlanPrices(ids, app.deps.HouseValues(ctx))
 }
 
-// planMarket picks the price source. The default is the
-// resolved house map (planPriceMap): Jita typicals and stored
-// estimated sells. A region LAYERS over that base: the region's
-// sell price wins where a row is on file, and everything else
-// keeps its resolved price -- a thin region thins the basis
-// note, never the totals (the old all-or-nothing Jita mode
-// zeroed plans whose items had no Forge rows). ids are the
-// types the plan can name (the blueprint closure): the source
-// is settled before the tree is built, so the tree is built
-// once.
-func (app *planner) planMarket(ctx context.Context, q url.Values, ids []int64, base map[int64]esi.MarketPrice) (prices map[int64]esi.MarketPrice, market, marketName, pricesNote string) {
+// planMarket picks the price source. The base is the resolved house
+// map (planPriceMap): the product and anything with nothing on sale
+// keep their house value. A region's rows LAYER over it: each input
+// at that region's best sell, what buying it now costs. The default
+// region is The Forge, where the house map already prices the
+// product, so only the inputs layer there; a picked region also
+// prices the product at its worth there. A thin region thins the
+// basis note, never the totals. ids are the types the plan can name
+// (the blueprint closure): the source is settled before the tree is
+// built, so the tree is built once.
+func (app *planner) planMarket(ctx context.Context, q url.Values, ids []int64, productID int64, base map[int64]esi.MarketPrice) (prices map[int64]esi.MarketPrice, market, marketName, pricesNote string) {
 	regionID := planMarketRegion(q.Get("market"))
+	market, marketName = plannerMarketGuide, "The Forge"
 	if regionID == 0 {
-		return base, plannerMarketGuide, "Jita market", "Jita sell prices where the market trades; the stored estimated sell for contract-only items."
+		regionID = plannerForgeRegionID
+	} else {
+		market = strconv.FormatInt(regionID, 10)
+		marketName = "Region " + market
+		if name, ok := app.deps.MarketRegionName(ctx, regionID); ok {
+			marketName = name
+		} else if reg, err := app.queries.GetSDERegion(ctx, regionID); err == nil {
+			marketName = reg.Name
+		}
 	}
-	market = strconv.FormatInt(regionID, 10)
-	marketName = "Region " + market
-	if name, ok := app.deps.MarketRegionName(ctx, regionID); ok {
-		marketName = name
-	} else if reg, err := app.queries.GetSDERegion(ctx, regionID); err == nil {
-		marketName = reg.Name
-	}
-	rows, stamp, err := app.planRegionPrices(ctx, ids, regionID)
+	rows, stamp, err := app.planRegionPrices(ctx, ids, regionID, productID)
 	if err != nil {
 		logging.Errorf("planner: region prices: %v", err)
-		return base, market, marketName, marketName + " sell unavailable; Jita market shown."
+		return base, market, marketName, marketName + " sell prices are unavailable; house values shown."
 	}
 	if stamp.IsZero() {
-		return base, market, marketName, marketName + " has no sell rows on file yet; Jita market shown."
+		return base, market, marketName, marketName + " has no sell rows on file yet; house values shown."
+	}
+	if market == plannerMarketGuide {
+		delete(rows, productID)
 	}
 	prices = make(map[int64]esi.MarketPrice, len(base))
 	maps.Copy(prices, base)
 	maps.Copy(prices, rows)
-	return prices, market, marketName, marketName + " sell rows as of " + stamp.UTC().Format("2006-01-02 15:04") + "; Jita market elsewhere."
+	note := "Inputs at " + marketName + " best sell as of " + stamp.UTC().Format("2006-01-02 15:04") + "; "
+	if market == plannerMarketGuide {
+		note += "the product and anything not on sale at their house value."
+	} else {
+		note += "the product at recent trades there; house values elsewhere."
+	}
+	return prices, market, marketName, note
 }
 
 // planBuildSystem resolves the ?system= build system (default
@@ -1053,7 +1166,12 @@ func (app *planner) buildPlanPayloadView(ctx context.Context, a planPayloadArgs)
 	factor, timeNote := planTimeFactor(q.Get("timef"), app.planTimeSkills(ctx), scoped, owner)
 	slots, slotsNote := planSlots(q.Get("slots"), app.deps.SlotSkillIDs(ctx), scoped, owner)
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, productID, prices, unitOf, factor, slots, stock, nameOf, app.planOriginOf(ctx, res.Root))
+	walkRegion := planMarketRegion(q.Get("market"))
+	if walkRegion == 0 {
+		walkRegion = plannerForgeRegionID
+	}
+	depth := app.planSellDepth(ctx, res.Root, walkRegion)
+	p := buildPlanPayload(res, productID, prices, depth, unitOf, factor, slots, stock, nameOf, app.planOriginOf(ctx, res.Root))
 	p.Market, p.MarketName = market, marketName
 	p.SystemID, p.SystemName = systemID, systemName
 	p.IndexKnown = indexKnown

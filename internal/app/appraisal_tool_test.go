@@ -835,7 +835,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Our own price", "Priced from Domain split prices, halfway between worth and the typical buy at 90%.")
+		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between worth and an instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.
@@ -867,7 +867,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	}
 	mustHubOptions(t, "preset form", body, "10000043")
 	mustContain(t, "preset form", body,
-		`<option value="buy" selected>Typical buy</option>`, `value="110"`)
+		`<option value="buy" selected>Instant sale</option>`, `value="110"`)
 
 	// Repricing the Domain appraisal at The Forge sell 100%
 	// makes a new appraisal beside the original, which keeps
@@ -896,31 +896,25 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		t.Fatalf("rows = %d, want the originals and the reprice stored separately", n)
 	}
 
-	// Buy-order depth walk: opt-in only, walking open buy orders
-	// from highest price down and reporting partial fills plainly.
+	// Buy mode is an instant sale: it walks open buy orders from the
+	// highest price down and reports partial fills plainly.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at) VALUES
 		(10000002, 34, 1, 1, 5.20, 60, 60003760, 30000142, $1),
 		(10000002, 34, 1, 2, 4.80, 100, 60003760, 30000142, $1)`, now.Add(-10*time.Minute)); err != nil {
 		t.Fatalf("seed buy book orders: %v", err)
 	}
 	// Full fill: 60 * 5.20 + 40 * 4.80 = 504.00.
-	body, depthCookies, _ := postAnonAppraisal(t, app, url.Values{
-		"items": {"Tritanium x 100"}, "hub": {"10000002"}, "mode": {"sell"}, "pct": {"100"}, "depth": {"1"},
+	body, _, _ = postAnonAppraisal(t, app, url.Values{
+		"items": {"Tritanium x 100"}, "hub": {"10000002"}, "mode": {"buy"}, "pct": {"100"},
 	})
 	mustContain(t, "buy-order depth full fill", body,
-		"504.00", "The Forge • Buy-order depth", "Walked Forge buy orders", "Filled across 2 buy orders")
+		"504.00", "The Forge • Instant sale", "Walked Forge buy orders", "Filled across 2 buy orders")
 	// Partial fill: 60 * 5.20 + 100 * 4.80 = 792.00 across 160 of 200 units, 40 unfilled.
 	body, _, _ = postAnonAppraisal(t, app, url.Values{
-		"items": {"Tritanium x 200"}, "hub": {"10000002"}, "mode": {"sell"}, "pct": {"100"}, "depth": {"1"},
+		"items": {"Tritanium x 200"}, "hub": {"10000002"}, "mode": {"buy"}, "pct": {"100"},
 	})
 	mustContain(t, "buy-order depth partial fill", body,
 		"792.00", "Partial fill: 160 of 200 units filled", "40 unfilled")
-	// Depth walk is off by default on a fresh page load even after
-	// running one, so ordinary appraisals remain depth-blind.
-	_, freshBody := getWithCookies(t, app, depthCookies, "/market/appraise/")
-	if strings.Contains(freshBody, `name="depth" value="1" checked`) {
-		t.Error("buy-order depth option stayed checked on a fresh appraisal form")
-	}
 }
 
 func TestAppraisalToolReprocessAndVolume(t *testing.T) {

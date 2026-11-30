@@ -9,7 +9,7 @@
 
 {{with .Shopping}}
 <div class="l-head">
-  <p class="l-head-sum">Everything to buy for <b>{{.FitName}}</b>, priced at the market.</p>
+  <p class="l-head-sum">Everything to buy for <b>{{.FitName}}</b>, priced at what it costs to buy now from the sell orders in The Forge.</p>
   {{if .FitID}}<div class="l-head-act"><a class="btn" href="/fittings/?local={{.FitID}}#fit-editor">Open in fitting tool</a></div>{{end}}
 </div>
 
@@ -27,7 +27,7 @@
   <tbody>
   {{range .Lines}}
     <tr>
-      <td><a href="{{.URL}}">{{.Name}}</a></td>
+      <td><a href="{{.URL}}">{{.Name}}</a>{{if .Note}}<br><small>{{.Note}}</small>{{end}}</td>
       <td class="num">{{.Quantity}}</td>
       <td class="num">{{if .PriceKnown}}{{sparkFig .UnitPrice .Spark}}{{else}}<em>No price data</em>{{end}}</td>
       <td class="num">{{if .PriceKnown}}{{.LineCost}}{{else}}—{{end}}</td>

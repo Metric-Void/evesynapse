@@ -126,17 +126,20 @@ func (app *page) buildRestockView(ctx context.Context, r *http.Request) *restock
 	listedByType := app.restockListedQty(ctx, r)
 
 	// Price all target types in one batched pass through the shared
-	// appraisal core for the selected region: own swept typical sell
-	// first, then stored estimate, then labeled fallback, then build
-	// cost, never CCP's guide average.
+	// appraisal core for the selected region: each shortfall walks the
+	// region's sell orders from the lowest price up, which is what
+	// buying it now costs. An item with nothing on sale falls back to
+	// the house order (stored estimate, labeled fallback, build cost),
+	// never CCP's guide average.
 	priceLines := make([]module.AppraisalLine, len(targets))
 	for i, t := range targets {
-		priceLines[i] = module.AppraisalLine{TypeID: t.TypeID, Quantity: 1, Included: true}
+		priceLines[i] = module.AppraisalLine{TypeID: t.TypeID, Quantity: max(t.TargetQty-listedByType[t.TypeID], 0), Included: true}
 	}
 	appraised, err := app.deps.AppraiseLinesWithBasis(ctx, priceLines, module.AppraisalBasis{
-		RegionID: regionID,
-		Mode:     module.AppraisalModeSell,
-		Percent:  100,
+		RegionID:  regionID,
+		Mode:      module.AppraisalModeSell,
+		Percent:   100,
+		CostToBuy: true,
 	})
 	if err != nil {
 		logging.Errorf("restock: appraise targets in region %d: %v", regionID, err)
@@ -163,20 +166,24 @@ func (app *page) buildRestockView(ctx context.Context, r *http.Request) *restock
 		if al.Priced && al.UnitPrice > 0 {
 			row.PriceKnown = true
 			row.UnitPrice = esi.FormatISK(al.UnitPrice)
-			cost := al.UnitPrice * float64(shortfall)
+			cost := al.LineValue
 			row.EstCost = esi.FormatISK(cost)
 			row.costRaw = cost
 			totalCost += cost
 			if !al.AsOf.IsZero() {
 				row.PriceAsOf = al.AsOf.UTC().Format("Jan 2, 3:04 PM")
-				if module.IsTypicalTier(al.Tier) && time.Since(al.AsOf) > restockTypicalFreshAge {
+				if (module.IsTypicalTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth) && time.Since(al.AsOf) > restockTypicalFreshAge {
 					row.PriceAsOf += " (" + app.deps.AgeText(al.AsOf) + ")"
 				}
 			}
-			if al.SourceRegionID != 0 && al.SourceRegionID != regionID && module.IsTypicalTier(al.Tier) {
+			if al.SourceRegionID != 0 && al.SourceRegionID != regionID && (module.IsTypicalTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth) {
 				row.PriceSource = "Global PLEX market"
 			} else {
 				switch al.Tier {
+				case module.AppraisalTierSellDepth:
+					// How the shortfall filled: across how many sell
+					// orders, or how much of it is on sale at all.
+					row.PriceSource = al.DepthNote
 				case module.AppraisalTierEstimate:
 					row.PriceSource = "Stored estimate"
 				case module.AppraisalTierFallback:

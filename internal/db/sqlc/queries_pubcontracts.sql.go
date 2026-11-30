@@ -511,7 +511,7 @@ SELECT contract_id, region_id, type, issuer_id, issuer_corporation_id,
     days_to_complete, items_state, last_cycle, first_seen, last_seen,
     offered_value, want_value, deal_ratio, priced_lines, total_lines,
     tier_mix, priced_at, items_attempts, items_error,
-    departed_at, depart_kind, items_stored_at
+    departed_at, depart_kind, items_stored_at, offered_cost, want_cost
 FROM pub_contracts
 WHERE contract_id = $1 AND departed_at IS NULL
 `
@@ -553,6 +553,8 @@ func (q *Queries) GetPublicContract(ctx context.Context, contractID int64) (PubC
 		&i.DepartedAt,
 		&i.DepartKind,
 		&i.ItemsStoredAt,
+		&i.OfferedCost,
+		&i.WantCost,
 	)
 	return i, err
 }
@@ -1997,7 +1999,7 @@ const listPublicContractsDueAppraisal = `-- name: ListPublicContractsDueAppraisa
 
 SELECT contract_id FROM pub_contracts
 WHERE items_state = 'stored' AND departed_at IS NULL
-  AND (priced_at IS NULL OR priced_at < $1::timestamptz)
+  AND (priced_at IS NULL OR priced_at < $1::timestamptz OR offered_cost IS NULL)
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT $2::bigint
 `
@@ -2904,17 +2906,21 @@ const updatePublicContractAppraisal = `-- name: UpdatePublicContractAppraisal :e
 UPDATE pub_contracts
 SET offered_value = $1::double precision,
     want_value = $2::double precision,
-    deal_ratio = $3::double precision,
-    priced_lines = $4::bigint,
-    total_lines = $5::bigint,
-    tier_mix = $6::text,
-    priced_at = $7::timestamptz
-WHERE contract_id = $8::bigint
+    offered_cost = $3::double precision,
+    want_cost = $4::double precision,
+    deal_ratio = $5::double precision,
+    priced_lines = $6::bigint,
+    total_lines = $7::bigint,
+    tier_mix = $8::text,
+    priced_at = $9::timestamptz
+WHERE contract_id = $10::bigint
 `
 
 type UpdatePublicContractAppraisalParams struct {
 	OfferedValue float64         `json:"offered_value"`
 	WantValue    float64         `json:"want_value"`
+	OfferedCost  float64         `json:"offered_cost"`
+	WantCost     float64         `json:"want_cost"`
 	DealRatio    sql.NullFloat64 `json:"deal_ratio"`
 	PricedLines  int64           `json:"priced_lines"`
 	TotalLines   int64           `json:"total_lines"`
@@ -2927,6 +2933,8 @@ func (q *Queries) UpdatePublicContractAppraisal(ctx context.Context, arg UpdateP
 	_, err := q.db.Exec(ctx, updatePublicContractAppraisal,
 		arg.OfferedValue,
 		arg.WantValue,
+		arg.OfferedCost,
+		arg.WantCost,
 		arg.DealRatio,
 		arg.PricedLines,
 		arg.TotalLines,
