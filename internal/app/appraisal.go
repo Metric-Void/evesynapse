@@ -6,21 +6,25 @@ package app
 // unchanged by whatever prices lines next (the standalone
 // appraisal tool is the named second consumer). It lives in
 // core on purpose: core owns every pricing input -- the swept
-// Forge typicals, the stored true values, the labeled Fuzzwork
-// fallback -- and the service must outlive any one feature, so
-// it carries no contract fields: callers pass lines in, totals
-// come out (module.AppraisalLine / module.Appraisal).
+// region rows and books, the stored true values, the labeled
+// Fuzzwork fallback -- and the service must outlive any one
+// feature, so it carries no contract fields: callers pass lines
+// in, totals come out (module.AppraisalLine / module.Appraisal).
 //
-// Every line prices in the house order, from stored data only:
-//  1. our own swept Forge typical sell, while it is fresh;
+// Every line prices in the house order (sell mode), from stored
+// data only:
+//  1. our own worth (the 7-day traded average kept inside the
+//     best buy and best sell), while the row is fresh;
 //  2. the stored true-value estimated sell;
-//  3. the Fuzzwork fallback's median sell, inside its hard
+//  3. our own best sell, while the row is fresh;
+//  4. the Fuzzwork fallback's five-percent sell, inside its hard
 //     expiry, provenance and as-of attached;
-//  4. our own swept typical again however old (the floor rule:
-//     a stale own row still speaks, with its age, when the
+//  5. our own worth or best sell again however old (the floor
+//     rule: a stale own row still speaks, with its age, when the
 //     fallback is expired or absent);
-//  5. unpriced -- an honest gap. CCP's guide average is banned
-//     as a price source and is never consulted here.
+//  6. the stored build cost, then unpriced -- an honest gap.
+//     CCP's guide average is banned as a price source and is
+//     never consulted here.
 //
 // Abyssal (mutaplasmid) lines are the one step ahead of the
 // order: a line carrying a singleton item id with a stored

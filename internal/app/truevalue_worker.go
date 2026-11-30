@@ -19,7 +19,8 @@ import (
 // The true-value pass: the worker side of true values
 // (truevalue.go). Every manufacturable type is priced
 // bottom-up from stored inputs -- SDE blueprints, The Forge's
-// swept typicals, the stored guide -- plus contract evidence
+// house values (worth first), the guide's adjusted prices for job
+// fees -- plus contract evidence
 // for the types the market cannot price: the stored
 // public-contract corpus, exit probes over the corpus's
 // departed listings (truevalue_sales.go), and ship types with
@@ -232,7 +233,7 @@ func (app *Application) loadTVBlueprintGraph(ctx context.Context) (*tvBlueprintG
 // cost-index refresh, whose outputs are its inputs.
 //
 // Every pass computes every manufacturable type's build cost
-// (all in memory: the recipe book, the swept typicals and the
+// (all in memory: the recipe book, the house values and the
 // guide's adjusted prices) and judges every thin type's
 // contract evidence from the corpus cache, then writes only
 // the rows whose values differ from the stored ones, in one

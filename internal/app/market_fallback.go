@@ -2,9 +2,9 @@ package app
 
 // ---------------------------------------------------------------------------
 // Fallback prices (schema 054): the layer under our own market
-// data. EveSynapse prices from its own ESI sweeps first, but the
-// sweeps cover the five hub regions; outside them most types
-// showed no typical price at all. Fuzzwork's community
+// data. EveSynapse prices from its own ESI sweeps first (every
+// region, the hubs every 5 minutes and the rest every 15), but a
+// row can be stale or missing for a thinly traded type. Fuzzwork's community
 // aggregate scrape covers every region with live orders, so the
 // worker mirrors its bulk aggregate file into
 // market_stats_fallback -- its own table, never the sweep
