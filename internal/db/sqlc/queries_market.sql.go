@@ -2315,6 +2315,47 @@ func (q *Queries) ListMarketHistoryPair(ctx context.Context, arg ListMarketHisto
 	return items, nil
 }
 
+const listMarketHistoryPairsWithoutStats = `-- name: ListMarketHistoryPairsWithoutStats :many
+SELECT h.region_id, h.type_id FROM market_history h
+WHERE (h.region_id < 11000000 OR h.region_id = 19000001)
+  AND h.date >= $1::text AND h.volume > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM market_region_stats s
+    WHERE s.region_id = h.region_id AND s.type_id = h.type_id
+  )
+GROUP BY h.region_id, h.type_id
+`
+
+type ListMarketHistoryPairsWithoutStatsRow struct {
+	RegionID int64 `json:"region_id"`
+	TypeID   int64 `json:"type_id"`
+}
+
+// Every (region, item) in a real region with a traded day on or after
+// since and no stats row: items with no open orders whose history is
+// still kept current. A full scan of market_history, so the history
+// lane runs it once per ESI publish day, and only when the history is
+// not held in memory.
+func (q *Queries) ListMarketHistoryPairsWithoutStats(ctx context.Context, since string) ([]ListMarketHistoryPairsWithoutStatsRow, error) {
+	rows, err := q.db.Query(ctx, listMarketHistoryPairsWithoutStats, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketHistoryPairsWithoutStatsRow
+	for rows.Next() {
+		var i ListMarketHistoryPairsWithoutStatsRow
+		if err := rows.Scan(&i.RegionID, &i.TypeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketHistoryRegionIDs = `-- name: ListMarketHistoryRegionIDs :many
 WITH RECURSIVE r AS (
     SELECT MIN(region_id) AS id FROM market_history

@@ -202,6 +202,11 @@ type Application struct {
 	// (market_history_lane.go).
 	historyLaneMu   sync.Mutex
 	historyLaneDone time.Time
+	// historyHeld lists the pairs the walk reads with no stats row,
+	// built once for ESI's latest history day, historyHeldDay
+	// (historyHeldPairs). Guarded by historyLaneMu.
+	historyHeldDay time.Time
+	historyHeld    []marketKey
 	// intelAnalysisMu serializes the intel reports' name and
 	// affiliation lookups (intel_analysis.go).
 	intelAnalysisMu sync.Mutex
