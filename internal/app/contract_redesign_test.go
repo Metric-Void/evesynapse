@@ -418,7 +418,7 @@ func TestContractSearchNegativeSpread(t *testing.T) {
 
 	_, body := getAnon(t, app, "/contracts/search/")
 	mustContain(t, "negative spread row", body,
-		"valued at what their items trade for",
+		"judged against what they cost to buy now",
 		"-1.00K ISK spread")
 	if n := strings.Count(body, `class="cs-spread neg"`); n != 1 {
 		t.Errorf("negative spread rows: got %d, want 1 (the underwater exchange only)", n)

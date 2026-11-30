@@ -26,6 +26,11 @@ package app
 //     CCP's guide average is banned as a price source and is
 //     never consulted here.
 //
+// Buy mode walks the buy orders for each line's quantity (an
+// instant sale), split averages the sell order with that walk,
+// and CostToBuy walks the sell orders instead (what the units
+// cost now); see depthWalk.
+//
 // Abyssal (mutaplasmid) lines are the one step ahead of the
 // order: a line carrying a singleton item id with a stored
 // abyssal estimate (schema 057, computed from its rolls by
