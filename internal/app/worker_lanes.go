@@ -129,6 +129,7 @@ func (c *cycleState) absorb(one *cycleState) {
 	c.failed += one.failed
 	c.rateHeld += one.rateHeld
 	c.limited = c.limited || one.limited
+	c.times.merge(one.times)
 }
 
 // refreshCharacterGuarded is refreshCharacter under the worker's panic

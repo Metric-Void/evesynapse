@@ -968,6 +968,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.Post("/notices/save", app.handleAdminNoticeSave)
 		r.Post("/notices/retire", app.handleAdminNoticeRetire)
 		r.Post("/notices/preview", app.handleAdminNoticePreview)
+		// The Go profiler (admin_pprof.go).
+		mountAdminPprof(r)
 	})
 
 	r.Route("/corporations", func(r chi.Router) {
