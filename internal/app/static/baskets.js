@@ -454,24 +454,47 @@
             };
             seedDetail();
             root.querySelector("[data-mbk-action=\"cancel\"]").addEventListener("click", seedDetail);
-            root.querySelector("[data-mbk-action=\"save\"]").addEventListener("click", function () {
-              postJSON("/market/baskets/" + detailID + "/api-edit", { items: ed.items() })
+            // One Save for the whole card: the name-and-region form
+            // keeps its own button for pages without JS, and here
+            // its fields ride the editor's Save instead.
+            var rename = document.querySelector(".bk-rename");
+            var renameSave = rename && rename.querySelector(".bk-rename-save");
+            if (renameSave) renameSave.hidden = true;
+            var saveDetail = function () {
+              var first = Promise.resolve();
+              if (rename) {
+                first = fetch(rename.action, { method: "POST", credentials: "same-origin", body: new URLSearchParams(new FormData(rename)) })
+                  .then(function (r) { if (!r.ok) throw new Error("Couldn't save the name and region. Try again."); });
+              }
+              first
+                .then(function () { return postJSON("/market/baskets/" + detailID + "/api-edit", { items: ed.items() }); })
                 .then(function () { window.location.reload(); })
                 .catch(function (err) { ed.error(err.message); });
-            });
+            };
+            root.querySelector("[data-mbk-action=\"save\"]").addEventListener("click", saveDetail);
+            if (rename) {
+              rename.addEventListener("submit", function (ev) {
+                ev.preventDefault();
+                saveDetail();
+              });
+            }
             var textlink = root.querySelector(".mbk-textlink");
             var textform = root.querySelector(".mbk-textform");
             textform.action = "/market/baskets/" + detailID + "/edit";
             textlink.addEventListener("click", function (ev) {
               ev.preventDefault();
               if (textform.hidden) {
-                textform.querySelector(".mbk-tf-name").value = data.name;
-                textform.querySelector(".mbk-tf-region").value = data.region;
                 textform.querySelector(".mbk-tf-items").value = data.items.map(function (it) {
                   return it.qty > 1 ? it.name + " " + it.qty : it.name;
                 }).join("\n");
               }
               textform.hidden = !textform.hidden;
+            });
+            // The typed-names form sends the card's current name and region.
+            textform.addEventListener("submit", function () {
+              var fd = rename ? new FormData(rename) : null;
+              textform.querySelector(".mbk-tf-name").value = fd && fd.get("name") ? fd.get("name") : data.name;
+              textform.querySelector(".mbk-tf-region").value = fd && fd.get("region") ? fd.get("region") : data.region;
             });
           })
           .catch(function () { /* the editor simply does not appear */ });
