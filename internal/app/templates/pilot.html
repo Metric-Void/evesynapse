@@ -103,7 +103,7 @@
 {{end}}
 
 {{define "pilot-title"}}
-{{if eq .State "missing"}}
+{{if or (eq .State "missing") (eq .State "unknown")}}
 <h1><span class="gt">Pilot</span></h1>
 {{else if eq .State "loading"}}
 <h1><span class="gt">Pilot</span></h1>
@@ -117,6 +117,8 @@
 
 {{if eq .State "missing"}}
 <p><small>EVE has no public record for that character.</small></p>
+{{else if eq .State "unknown"}}
+<p><small>That ID does not belong to a player character.</small></p>
 {{else if eq .State "loading"}}
 <p><img class="portrait" src="{{.PortraitURL}}" alt="" width="128" height="128"></p>
 <p><span class="loading-pulse" aria-hidden="true"></span><small>Loading this pilot's public record…</small></p>

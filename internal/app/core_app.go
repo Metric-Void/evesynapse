@@ -434,6 +434,8 @@ type Application struct {
 	// Pilot activity profiles (pilot_activity.go): the backfill
 	// queue, which keeps a much-reported pilot queued once.
 	pilotBackfill backfillQueue
+	// New pilots signed-out views may queue (intel_pilot_guard.go).
+	pilotWants pilotWantBudget
 	// When kill involvement became permanent (schema step
 	// 127's applied_at), read once and cached: profiles
 	// backfilled before it are offered one restoration walk

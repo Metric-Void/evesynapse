@@ -186,7 +186,13 @@ func (app *Application) notePageWant(ctx context.Context, kind pageWantKind, id 
 			logging.Errorf("pagewant: note guide price want: %v", err)
 		}
 	}
+	app.registerPageWant(ctx, kind, id, regionID)
+}
 
+// registerPageWant registers an unresolved entity against the page
+// scope for the sync indicator, without touching any queue. A
+// no-op outside a signed-in page render.
+func (app *Application) registerPageWant(ctx context.Context, kind pageWantKind, id int64, regionID int64) {
 	scope := pageScope(ctx)
 	if scope == "" {
 		return

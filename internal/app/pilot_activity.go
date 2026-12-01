@@ -53,6 +53,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,10 @@ const pilotBackfillUserAgent = "EveSynapse pilot activity (contact: the site ope
 // pilot's next reading offers them again.
 func (app *Application) notePilotsEncountered(ids []int64) {
 	if !app.cfg.PilotBackfillEnabled() || len(ids) == 0 {
+		return
+	}
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return !plausibleCharacterID(id) })
+	if len(ids) == 0 {
 		return
 	}
 	app.pilotBackfill.offer(ids, func(id int64) {

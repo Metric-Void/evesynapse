@@ -152,7 +152,9 @@ func (app *Application) handlePilot(w http.ResponseWriter, r *http.Request) {
 	// participations into the kills store.
 	app.notePilotsEncountered([]int64{id})
 	if data.Pilot != nil && data.Pilot.State == "loading" {
-		app.notePageWant(ctx, pageWantPilot, id, 0)
+		// loadPilotView queued the record; this only tells the
+		// sync indicator the page waits on it.
+		app.registerPageWant(ctx, pageWantPilot, id, 0)
 	}
 	if v := data.Pilot; v != nil && v.State == "ready" {
 		data.HeadMeta = app.HeadMeta(module.PageMeta{
@@ -162,7 +164,11 @@ func (app *Application) handlePilot(w http.ResponseWriter, r *http.Request) {
 			ImagePath:     "/pilot/card.png?character=" + strconv.FormatInt(id, 10),
 		})
 	}
-	app.render(ctx, w, http.StatusOK, "pilot.html", data)
+	status := http.StatusOK
+	if data.Pilot != nil && data.Pilot.State == "unknown" {
+		status = http.StatusNotFound
+	}
+	app.render(ctx, w, status, "pilot.html", data)
 }
 
 // isOwnCharacter reports whether id is one of the signed-in
@@ -208,12 +214,14 @@ func (app *Application) loadPilotView(ctx context.Context, id int64) *pilotView 
 		}
 	case err == nil && rec.State == pilotStateMissing:
 		view.State = "missing"
+	case !plausibleCharacterID(id) && (err != nil || rec.State != pilotStatePending):
+		// Not a player character's ID and nothing queued for it:
+		// there is nothing to wait for.
+		view.State = "unknown"
 	default:
-		// No record yet, a pending one, or a read error: (re)note
-		// the want so the worker fills it on a coming cycle.
-		if qerr := app.wantPilot(ctx, id, viewedPriority(ctx)); qerr != nil {
-			logging.Errorf("pilot: note want for %d: %v", id, qerr)
-		}
+		// No record yet, a pending one, or a read error: the want
+		// is noted once so the worker fills it on a coming cycle.
+		app.notePilotView(ctx, id, rec, err)
 	}
 
 	return view
