@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -43,19 +44,22 @@ func basketJSONError(w http.ResponseWriter, status int, msg string) {
 	writeBasketJSON(w, status, map[string]string{"error": msg})
 }
 
-// basketTypicalPrice formats one type's typical sell in a region
-// from the stat pack, the price the basket itself carries; ""
-// when the region has no swept price for it.
-func (app *Application) basketTypicalPrices(ctx context.Context, regionID int64, typeIDs []int64) map[int64]string {
+// basketUnitPrices formats each type's house-order sell value in a
+// region (the appraisal's sell mode, the price the basket itself
+// carries); "" when the type has none.
+func (app *Application) basketUnitPrices(ctx context.Context, regionID int64, typeIDs []int64) map[int64]string {
 	out := make(map[int64]string, len(typeIDs))
 	packs, err := app.loadStatPacks(ctx, regionID, typeIDs)
 	if err != nil {
 		logging.Errorf("baskets: prices: %v", err)
 		return out
 	}
+	now := time.Now().UTC()
 	for _, id := range typeIDs {
-		if p := packs[id]; p != nil && p.Own != nil && p.Own.TypicalSell > 0 {
-			out[id] = esi.FormatISK(p.Own.TypicalSell)
+		if p := packs[id]; p != nil {
+			if v := resolveAppraisalSell(p.Own, p.Estimate, p.Fallback, now); v.ok && v.unit > 0 {
+				out[id] = esi.FormatISK(v.unit)
+			}
 		}
 	}
 	return out
@@ -63,7 +67,7 @@ func (app *Application) basketTypicalPrices(ctx context.Context, regionID int64,
 
 // handleMarketBasketItemsJSON serves GET
 // /market/baskets/{basketID}/items.json: the owner's editor seed,
-// the basket's name, region and items with current typical prices.
+// the basket's name, region and items with current unit prices.
 func (app *Application) handleMarketBasketItemsJSON(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	b, ok := app.loadBasketFor(ctx, chi.URLParam(r, "basketID"), app.userID(ctx))
@@ -81,7 +85,7 @@ func (app *Application) handleMarketBasketItemsJSON(w http.ResponseWriter, r *ht
 	for _, it := range items {
 		ids = append(ids, it.TypeID)
 	}
-	prices := app.basketTypicalPrices(ctx, b.RegionID, ids)
+	prices := app.basketUnitPrices(ctx, b.RegionID, ids)
 	type itemJSON struct {
 		ID    int64  `json:"id"`
 		Name  string `json:"name"`
@@ -98,7 +102,7 @@ func (app *Application) handleMarketBasketItemsJSON(w http.ResponseWriter, r *ht
 }
 
 // handleMarketBasketPrices serves GET
-// /market/baskets/prices?region=&types=1,2,3: typical prices for
+// /market/baskets/prices?region=&types=1,2,3: unit prices for
 // items the builder just picked, in the builder's region.
 func (app *Application) handleMarketBasketPrices(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -112,7 +116,7 @@ func (app *Application) handleMarketBasketPrices(w http.ResponseWriter, r *http.
 	if len(ids) > basketMaxItems {
 		ids = ids[:basketMaxItems]
 	}
-	prices := app.basketTypicalPrices(ctx, regionID, ids)
+	prices := app.basketUnitPrices(ctx, regionID, ids)
 	type priceJSON struct {
 		ID    int64  `json:"id"`
 		Price string `json:"price"`

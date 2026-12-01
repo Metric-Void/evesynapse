@@ -519,6 +519,13 @@ func (app *Application) afterRegionStore(ctx context.Context, regionID int64, re
 		app.refreshStatPackTypes(ctx, regionID, res.changed, res.gone)
 	}
 	app.refreshIndustryRecipeValues(ctx, regionID, time.Now())
+	// Basket values (schema 203) read the stat pack just refreshed, so
+	// they are priced in the house order after the sweep commits.
+	if storesHubExtras(regionID) {
+		if err := app.refreshBasketValues(ctx, regionID, basketDay(res.sweptAt)); err != nil {
+			logging.Errorf("worker: basket values after sweep of %s: %v", marketRegionLabel(regionID), err)
+		}
+	}
 }
 
 // publishWatchedStatRows sends a region's written rows to the live

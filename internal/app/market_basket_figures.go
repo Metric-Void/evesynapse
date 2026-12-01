@@ -21,7 +21,8 @@ import (
 const basketFigureChunk = 50
 
 // storeBasketFigures derives and stores the figures of the given
-// baskets from their stored values, their items and the stat pack.
+// baskets from their stored values, their items and their types'
+// stored house-order unit values.
 func storeBasketFigures(ctx context.Context, tx db.DBTX, basketIDs []int64, now time.Time) error {
 	for start := 0; start < len(basketIDs); start += basketFigureChunk {
 		end := min(start+basketFigureChunk, len(basketIDs))
@@ -66,36 +67,32 @@ func storeBasketFigureChunk(ctx context.Context, tx db.DBTX, ids []int64, now ti
 		}
 		typesIn[reg][it.TypeID] = true
 	}
-	// Each item's stat pack row: its basket's region, the global book
-	// for a type that region does not carry (as the values are).
-	stats := make(map[[2]int64]*db.MarketRegionStat)
-	allTypes := map[int64]bool{}
+	// Each item's house-order unit values in its basket's region (schema
+	// 203), oldest first, as single-item series so the item changes use
+	// the same base rule as the basket's (basketChangeBase).
+	units := make(map[[2]int64][]db.ListMarketBasketValuesRow)
 	for reg, set := range typesIn {
 		typeIDs := make([]int64, 0, len(set))
 		for id := range set {
 			typeIDs = append(typeIDs, id)
-			allTypes[id] = true
 		}
-		got, err := regionStats(q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: reg, Column2: typeIDs}))
+		got, err := q.ListMarketBasketTypeValues(ctx, db.ListMarketBasketTypeValuesParams{
+			RegionID: reg, TypeIds: typeIDs, Since: basketDay(now.AddDate(0, 0, -34)),
+		})
 		if err != nil {
-			return fmt.Errorf("basket stat packs: %w", err)
+			return fmt.Errorf("basket type values: %w", err)
 		}
-		for i := range got {
-			stats[[2]int64{reg, got[i].TypeID}] = &got[i]
-		}
-	}
-	global := make(map[int64]*db.MarketRegionStat)
-	if len(allTypes) > 0 {
-		typeIDs := make([]int64, 0, len(allTypes))
-		for id := range allTypes {
-			typeIDs = append(typeIDs, id)
-		}
-		got, err := regionStats(q.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{RegionID: globalMarketRegion, Column2: typeIDs}))
-		if err != nil {
-			return fmt.Errorf("basket global stat packs: %w", err)
-		}
-		for i := range got {
-			global[got[i].TypeID] = &got[i]
+		for _, v := range got {
+			k := [2]int64{reg, v.TypeID}
+			unit := 0.0
+			if v.UnitSell.Valid && v.UnitSell.Float64 > 0 {
+				unit = v.UnitSell.Float64
+			}
+			priced := int64(0)
+			if unit > 0 {
+				priced = 1
+			}
+			units[k] = append(units[k], db.ListMarketBasketValuesRow{Day: v.Day, ValueSell: unit, PricedItems: priced, ItemCount: 1})
 		}
 	}
 
@@ -161,7 +158,7 @@ func storeBasketFigureChunk(ctx context.Context, tx db.DBTX, ids []int64, now ti
 		return fmt.Errorf("basket summaries: %w", err)
 	}
 
-	// The items: unit and worth at the stat pack's typical sell, share
+	// The items: unit and worth at the house-order value, share
 	// of the basket's priced worth, and per period the price change
 	// and the ISK it moved the basket (worth now less worth then).
 	total := make(map[int64]float64)
@@ -173,20 +170,17 @@ func storeBasketFigureChunk(ctx context.Context, tx db.DBTX, ids []int64, now ti
 	}
 	figs := make([]itemFig, 0, len(items))
 	for _, it := range items {
-		reg := regionOf[it.BasketID]
-		s := stats[[2]int64{reg, it.TypeID}]
-		if s == nil {
-			s = global[it.TypeID]
-		}
+		vals := units[[2]int64{regionOf[it.BasketID], it.TypeID}]
 		f := itemFig{basket: it.BasketID, typeID: it.TypeID, chg: [3]float64{nan, nan, nan}, impact: [3]float64{nan, nan, nan}}
-		if s != nil && s.TypicalSell > 0 {
-			f.priced, f.unit = true, s.TypicalSell
-			f.value = s.TypicalSell * float64(it.Quantity)
+		if n := len(vals); n > 0 && vals[n-1].ValueSell > 0 {
+			unit := vals[n-1].ValueSell
+			f.priced, f.unit = true, unit
+			f.value = unit * float64(it.Quantity)
 			total[it.BasketID] += f.value
 			for i, days := range []int{1, 7, 30} {
-				if c := periodChange(s, days); c.Valid && c.Float64 > -100 {
-					f.chg[i] = c.Float64
-					f.impact[i] = f.value - f.value/(1+c.Float64/100)
+				if last, then, ok := basketChangeBase(vals, days); ok {
+					f.chg[i] = (last - then) / then * 100
+					f.impact[i] = f.value - f.value*then/last
 				}
 			}
 		}

@@ -34,7 +34,7 @@ type marketBasketListRow struct {
 	RegionName string
 	Preset     bool
 	Items      int64
-	Value      string // latest stored value at typical sell, "" before the first
+	Value      string // latest stored value at the house-order value, "" before the first
 	Partial    bool   // the latest value misses some items' prices
 	Chg1       trendFigure
 	Chg7       trendFigure
@@ -361,18 +361,6 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 		}
 	}
 	return view
-}
-
-// periodChange picks a stat pack row's typical-sell change for 1, 7
-// or 30 days.
-func periodChange(s *db.MarketRegionStat, days int) sql.NullFloat64 {
-	switch days {
-	case 1:
-		return s.SellChg1d
-	case 30:
-		return s.SellChg30d
-	}
-	return s.SellChg7d
 }
 
 // basketChange compares the newest stored value with the newest one at

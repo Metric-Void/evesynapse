@@ -1,7 +1,7 @@
 // Market baskets: the list page builds and edits baskets in
 // place. The New basket button gives its spot to a builder that
 // asks for the basket's name first; then a suggest search picks
-// the items, which collect in a list with icons and typical
+// the items, which collect in a list with icons and unit
 // prices, and Save posts the named basket into the table.
 // Each basket row's pencil opens the same editor under the row,
 // seeded with the basket's items, each removable, with the
