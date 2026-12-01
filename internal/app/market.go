@@ -62,6 +62,10 @@ const topMarketOrders = 5
 // when the reader expands the order book table on a live pull.
 const maxExpandedMarketOrders = 25
 
+// slowMarketItemView is how long an item view runs before the log
+// names the book it read, to tell the slow tail's paths apart.
+const slowMarketItemView = 2 * time.Second
+
 // storedBookDepth is how many orders per side a sweep stores for
 // each item (market_book_orders): as many as the page can expand to.
 const storedBookDepth = maxExpandedMarketOrders
@@ -178,6 +182,7 @@ type marketItem struct {
 	BookStoredAt  string    // age of the stored sweep book shown, "" unless it came from one
 	BookSweptAt   time.Time // when that sweep ran; the page ticks BookStoredAt from it
 	BookStoredTop int       // orders per side the stored rows keep; 0 unless the book came from them
+	bookPath      string    // the book this view read (held, live, recent, stored, fetched, pending), for the slow-view log
 	// The house appraisal value (resolveAppraisalPrice) and its
 	// basis line: The Forge swept typical sell, stored true-value
 	// estimated sell, or Fuzzwork fallback with provenance.
@@ -436,6 +441,7 @@ type marketBrowseGroup struct {
 // type-name cache plus exact ESI resolution) and, with ?type=, the
 // item view for one region. Every figure is public ESI data.
 func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	ctx := r.Context()
 	data := app.publicPage(ctx) // public: anonymous visitors read stored data only
 
@@ -460,6 +466,7 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 	// that a signed-in visit warms what an anonymous one then reads.
 	anon := userID == 0
 	anonMarket := anon && !app.anonMarketBlocked()
+	var bookTook time.Duration // until the item's book was read, for the slow-view log
 
 	typeParam, _ := strconv.ParseInt(q.Get("type"), 10, 64)
 	if !globalMarketTypes[typeParam] {
@@ -488,6 +495,7 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 			view.Selector = &sel
 		}
 		item, err := app.loadMarketItem(ctx, typeID, view.Region, anon, viewer)
+		bookTook = time.Since(start)
 		if err != nil {
 			logging.Errorf("market: load type %d in region %d: %v", typeID, view.Region, err)
 			data.Error = "Market data unavailable right now. Please try again shortly."
@@ -558,6 +566,10 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	app.render(ctx, w, http.StatusOK, "market.html", data)
+	if took := time.Since(start); view.Item != nil && took > slowMarketItemView {
+		logging.Infof("market: slow item view: type %d in region %d took %s (book %s read by %s, signed in %t)",
+			view.Item.TypeID, view.Region, took.Round(time.Millisecond), view.Item.bookPath, bookTook.Round(time.Millisecond), !anon)
+	}
 }
 
 // marketBrowseGroupRow adapts one sqlc market-group row to its
@@ -1087,6 +1099,39 @@ func (app *Application) anchorRow(ctx context.Context, regionID, typeID int64) a
 	return figuresOfStat(&row)
 }
 
+// itemBookFigures are the whole-book figures a market item view shows
+// beside its top rows: depth, the hub station's best prices, the best
+// sell and the typicals.
+type itemBookFigures struct {
+	bookTotals
+	sellOrders, buyOrders int
+	bestSell              float64 // the lowest positive sell
+	sell, buy             bookStats
+	hasSell, hasBuy       bool
+}
+
+// orderFigures reads the figures off a whole book read as rows (sells
+// price-ascending, buys price-descending): a live, fetched or recently
+// cached book, or the stored top rows. station is the region's hub
+// station, 0 for a region without one; the typicals trim around the
+// anchors (viewTypicalAnchors).
+func orderFigures(sells, buys []esi.MarketOrder, station int64, sellAnchor, buyAnchor float64) itemBookFigures {
+	fig := itemBookFigures{sellOrders: len(sells), buyOrders: len(buys)}
+	seen := make(map[int64]bool)
+	for _, o := range sells {
+		fig.note(seen, station, o.Price, o.LocationID, o.VolumeRemain, false)
+		if fig.bestSell == 0 && o.Price > 0 {
+			fig.bestSell = o.Price
+		}
+	}
+	for _, o := range buys {
+		fig.note(seen, station, o.Price, o.LocationID, o.VolumeRemain, true)
+	}
+	fig.sell, fig.hasSell = sortedBookStats(sells, false, sellAnchor)
+	fig.buy, fig.hasBuy = sortedBookStats(buys, true, buyAnchor)
+	return fig
+}
+
 // loadMarketItem builds the item view for (type, region): house
 // valuation plus the best and top orders of the regional book.
 // viewer sets the spread card's rates; anonymous renders pass
@@ -1126,6 +1171,10 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	// presorted: the sides arrive sorted best first (the held book is
 	// sorted once by the sweep), so this view does not sort them.
 	presorted := false
+	// heldView: sells and buys are only the top rows of the held
+	// book, and fig holds its whole-book figures.
+	var fig itemBookFigures
+	heldView := false
 	// The held book is served at any age, with its sweep time: the
 	// last whole book the sweep read is better than none.
 	held := app.heldHubBook(regionID)
@@ -1134,11 +1183,12 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		// The switch is off: only a book a signed-in view fetched lately.
 		e, ok := app.books.get(key, time.Now())
 		if !ok {
-			item.BookPending = true
+			item.BookPending, item.bookPath = true, "pending"
 			app.attachEstimatedValue(ctx, item, 0)
 			return item, nil
 		}
 		sells, buys, truncated = append([]esi.MarketOrder(nil), e.sells...), append([]esi.MarketOrder(nil), e.buys...), e.truncated
+		item.bookPath = "recent"
 	} else if held != nil {
 		// A swept region: the whole book from the held book, or,
 		// signed in and once ESI has a newer copy than the sweep
@@ -1149,14 +1199,18 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 		if live {
 			sells, buys = ls, lb
+			item.bookPath = "live"
 		} else {
-			sells, buys = held.itemOrders(typeID, false)
-			presorted = true
+			sellAnchor, buyAnchor := app.viewTypicalAnchors(ctx, regionID, typeID)
+			sells, buys, fig = held.itemView(typeID, maxExpandedMarketOrders, sellAnchor, buyAnchor)
+			presorted, heldView = true, true
 			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), held.sweptAt), held.sweptAt
+			item.bookPath = "held"
 		}
 	} else if e, ok := app.books.get(key, time.Now()); anon && ok {
 		// A book a signed-in view fetched lately.
 		sells, buys, truncated = append([]esi.MarketOrder(nil), e.sells...), append([]esi.MarketOrder(nil), e.buys...), e.truncated
+		item.bookPath = "recent"
 	} else if stored, stat, ok := app.storedBook(ctx, regionID, typeID); ok {
 		// No book in memory (a fresh start, or low-RAM mode): the
 		// top orders the last sweep stored, with its stats row for
@@ -1169,10 +1223,11 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 		item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), sweptAt), sweptAt
 		item.BookStoredTop = storedBookDepth
+		item.bookPath = "stored"
 	} else if anon || isMadeUpMarketRegion(regionID) {
 		// Nothing swept or stored yet; a made-up region has no ESI
 		// book to read.
-		item.BookPending = true
+		item.BookPending, item.bookPath = true, "pending"
 		app.attachEstimatedValue(ctx, item, 0)
 		return item, nil
 	} else {
@@ -1180,31 +1235,32 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		if sells, buys, truncated, err = app.fetchOrderBook(ctx, regionID, typeID); err != nil {
 			return nil, err
 		}
+		item.bookPath = "fetched"
 	}
 	item.Truncated = truncated
+	if !presorted {
+		sort.Slice(sells, func(i, j int) bool { return sells[i].Price < sells[j].Price })
+		sort.Slice(buys, func(i, j int) bool { return buys[i].Price > buys[j].Price })
+	}
+	if !heldView {
+		// The stored rows' typicals come from their stats row: no
+		// anchors needed.
+		var sellAnchor, buyAnchor float64
+		if fromSnapshot == nil {
+			sellAnchor, buyAnchor = app.viewTypicalAnchors(ctx, regionID, typeID)
+		}
+		fig = orderFigures(sells, buys, marketHubStations[regionID], sellAnchor, buyAnchor)
+	}
 	if fromSnapshot != nil {
 		item.SellOrders = int(fromSnapshot.SellOrders)
 		item.BuyOrders = int(fromSnapshot.BuyOrders)
 		item.SellVolume = esi.FormatInt(fromSnapshot.SellVolume)
 		item.BuyVolume = esi.FormatInt(fromSnapshot.BuyVolume)
 	} else {
-		item.SellOrders = len(sells)
-		item.BuyOrders = len(buys)
-
-		var sellVol, buyVol int64
-		for _, o := range sells {
-			sellVol += o.VolumeRemain
-		}
-		for _, o := range buys {
-			buyVol += o.VolumeRemain
-		}
-		item.SellVolume = esi.FormatInt(sellVol)
-		item.BuyVolume = esi.FormatInt(buyVol)
-	}
-
-	if !presorted {
-		sort.Slice(sells, func(i, j int) bool { return sells[i].Price < sells[j].Price })
-		sort.Slice(buys, func(i, j int) bool { return buys[i].Price > buys[j].Price })
+		item.SellOrders = fig.sellOrders
+		item.BuyOrders = fig.buyOrders
+		item.SellVolume = esi.FormatInt(fig.sellVolume)
+		item.BuyVolume = esi.FormatInt(fig.buyVolume)
 	}
 
 	// Locations the book shows join the structure-name queue so
@@ -1212,14 +1268,7 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	// render only ever reads the cache (a queue note, same as the
 	// history want an item view leaves).
 	if !anon {
-		ids := make([]int64, 0, len(sells)+len(buys))
-		for _, o := range sells {
-			ids = append(ids, o.LocationID)
-		}
-		for _, o := range buys {
-			ids = append(ids, o.LocationID)
-		}
-		app.noteStructureIDs(ctx, ids...)
+		app.noteStructureIDs(ctx, fig.structures...)
 	}
 
 	// Places per view: most rows share a few stations, and each place
@@ -1247,20 +1296,9 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		item.BestBuyLoc = placeOf(buys[0].LocationID, buys[0].SystemID)
 	}
 	if fromSnapshot == nil {
-		if stationID, ok := marketHubStations[regionID]; ok {
+		if _, ok := marketHubStations[regionID]; ok {
 			item.HubBookLoaded = true
-			for _, o := range sells {
-				if o.LocationID == stationID && o.Price > 0 {
-					item.HubBestSellRaw = o.Price
-					break
-				}
-			}
-			for _, o := range buys {
-				if o.LocationID == stationID && o.Price > 0 {
-					item.HubBestBuyRaw = o.Price
-					break
-				}
-			}
+			item.HubBestSellRaw, item.HubBestBuyRaw = fig.hubSell, fig.hubBuy
 		}
 	}
 	// The typicals: the book cards' median lines.
@@ -1277,25 +1315,16 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			item.BuyBand = esi.FormatISK(fromSnapshot.BuyBand)
 		}
 	} else {
-		sellAnchor, buyAnchor := app.viewTypicalAnchors(ctx, regionID, typeID)
-		if stats, ok := sortedBookStats(sells, false, sellAnchor); ok {
-			item.TypicalSell = esi.FormatISK(stats.Median)
-			item.SellBand = esi.FormatISK(stats.High90)
+		if fig.hasSell {
+			item.TypicalSell = esi.FormatISK(fig.sell.Median)
+			item.SellBand = esi.FormatISK(fig.sell.High90)
 		}
-		if stats, ok := sortedBookStats(buys, true, buyAnchor); ok {
-			item.TypicalBuy = esi.FormatISK(stats.Median)
-			item.BuyBand = esi.FormatISK(stats.Low90)
-		}
-	}
-	// Sells are sorted ascending: the first positive price is the best.
-	liveBestSell := 0.0
-	for _, o := range sells {
-		if o.Price > 0 {
-			liveBestSell = o.Price
-			break
+		if fig.hasBuy {
+			item.TypicalBuy = esi.FormatISK(fig.buy.Median)
+			item.BuyBand = esi.FormatISK(fig.buy.Low90)
 		}
 	}
-	app.attachEstimatedValue(ctx, item, liveBestSell)
+	app.attachEstimatedValue(ctx, item, fig.bestSell)
 
 	// The spread card: best buy to best sell where station trading
 	// happens -- the region hub's station (its prices from the book
