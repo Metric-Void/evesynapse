@@ -66,9 +66,11 @@ func TestPublicRecordsAnonymous(t *testing.T) {
 			t.Errorf("corporation %d: record %+v (%v), want a pending lookup", id, rec, err)
 		}
 	}
-	page("/pilot/?character=" + strconv.FormatInt(unknown, 10))
-	if rec, err := q.GetPilotRecord(ctx, unknown); err != nil || rec.State != pilotStatePending {
-		t.Errorf("pilot %d: record %+v (%v), want a pending lookup", unknown, rec, err)
+	// A pilot ID from the character range; 98M IDs are corporations.
+	const unknownPilot = int64(90000003)
+	page("/pilot/?character=" + strconv.FormatInt(unknownPilot, 10))
+	if rec, err := q.GetPilotRecord(ctx, unknownPilot); err != nil || rec.State != pilotStatePending {
+		t.Errorf("pilot %d: record %+v (%v), want a pending lookup", unknownPilot, rec, err)
 	}
 	page("/alliance/?alliance=" + strconv.FormatInt(unknown, 10))
 	page("/system/?system=30000142")
