@@ -166,17 +166,15 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		if len(touchedRegions) == 0 {
 			return
 		}
-		// Movers and the confirmation read the table's figures.
+		// Movers and the confirmation read the table's figures. The
+		// movers rebuild on the history lane's tick (rebuildDirtyMovers).
 		app.writeHistoryBeforeTableReads(ctx)
-		now := time.Now().UTC()
 		hubTouched := false
 		for regionID := range touchedRegions {
 			if !storesHubExtras(regionID) {
 				continue
 			}
-			if err := app.refreshMarketMoversRanked(ctx, regionID, now); err != nil {
-				logging.Errorf("worker: market history: refresh ranked movers for region %d: %v", regionID, err)
-			}
+			app.markMoversDirty(regionID)
 			if marketHubRegion(regionID) {
 				hubTouched = true
 			}
@@ -528,10 +526,8 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 			logging.Errorf("worker: market history: refresh sold-per-day for wanted types in region %d: %v", regionID, err)
 			continue
 		}
-		if n > 0 && storesHubExtras(regionID) {
-			if err := app.refreshMarketMoversRanked(ctx, regionID, time.Now().UTC()); err != nil {
-				logging.Errorf("worker: market history: refresh ranked movers for wanted types in region %d: %v", regionID, err)
-			}
+		if n > 0 {
+			app.markMoversDirty(regionID)
 		}
 	}
 }

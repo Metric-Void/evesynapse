@@ -60,6 +60,9 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 		if !app.esi.HardLimitActive(time.Now()) && !app.esi.ErrorBudgetLow() {
 			runGuarded("history lane", func() { app.historyLanePass(ctx, time.Now()) })
 		}
+		// The ranked movers history ingest left out of date: one place,
+		// at most once per region per moversRebuildGap.
+		runGuarded("ranked movers", func() { app.rebuildDirtyMovers(ctx, time.Now()) })
 		select {
 		case <-ctx.Done():
 			return
@@ -278,17 +281,14 @@ func (app *Application) stillFetchable(ctx context.Context, keys []marketKey) []
 // hub was touched, the cross-hub confirmation.
 func (app *Application) refreshHistoryRegions(ctx context.Context, touched map[int64]bool) {
 	// These refreshes read the table: what landed in memory goes in
-	// first.
+	// first. The movers rebuild on the lane's tick (rebuildDirtyMovers).
 	app.writeHistoryBeforeTableReads(ctx)
-	now := time.Now().UTC()
 	hub := false
 	for regionID := range touched {
 		if !storesHubExtras(regionID) {
 			continue
 		}
-		if err := app.refreshMarketMoversRanked(ctx, regionID, now); err != nil {
-			logging.Errorf("worker: history lane: ranked movers for region %d: %v", regionID, err)
-		}
+		app.markMoversDirty(regionID)
 		hub = hub || marketHubRegion(regionID)
 	}
 	if !hub {
