@@ -34,7 +34,7 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 	ownerCookie := sessionCookie(t, app, owner.ID, fixtureCharA, "Owner")
 	otherCookie := sessionCookie(t, app, other.ID, fixtureCharB, "Other")
 
-	day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	day := time.Now().UTC().Format("2006-01-02")
 	for _, s := range []struct {
 		id   int64
 		name string
@@ -43,8 +43,8 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 		if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES ($1, $2, 1)`, s.id, s.name); err != nil {
 			t.Fatalf("seed type: %v", err)
 		}
-		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats_daily (region_id, type_id, day, typical_sell, typical_buy) VALUES (10000002, $1, $2, $3, $3)`, s.id, day, s.sell); err != nil {
-			t.Fatalf("seed daily: %v", err)
+		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, typical_buy, updated_at) VALUES (10000002, $1, $2, $2, $2, now())`, s.id, s.sell); err != nil {
+			t.Fatalf("seed stats: %v", err)
 		}
 	}
 
@@ -125,7 +125,7 @@ func TestMarketBasketBuilderAPI(t *testing.T) {
 	if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES (900001, 'Basket Test Alpha', 1)`); err != nil {
 		t.Fatalf("seed type: %v", err)
 	}
-	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, updated_at) VALUES (10000002, 900001, 10, 9, now())`); err != nil {
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, typical_buy, updated_at) VALUES (10000002, 900001, 10, 10, 9, now())`); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
 
@@ -217,13 +217,14 @@ func TestWatchlistBasket(t *testing.T) {
 	if err := app.db.QueryRowContext(ctx, `SELECT id FROM market_baskets WHERE user_id = $1`, owner.ID).Scan(&basketID); err != nil {
 		t.Fatalf("read basket: %v", err)
 	}
-	// Stored totals: flat a month back, up 20% by yesterday.
+	// Stored house-order totals: flat a month back, up 20% by today
+	// (today's row replaces the unpriced one the create wrote).
 	for _, v := range []struct {
 		daysAgo int
 		value   float64
-	}{{-31, 100}, {-8, 100}, {-1, 120}} {
+	}{{-30, 100}, {-7, 100}, {0, 120}} {
 		day := time.Now().UTC().AddDate(0, 0, v.daysAgo).Format("2006-01-02")
-		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count) VALUES ($1, $2, $3, $3, 1, 1)`, basketID, day, v.value); err != nil {
+		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count, house) VALUES ($1, $2, $3, $3, 1, 1, true) ON CONFLICT (basket_id, day) DO UPDATE SET value_sell = excluded.value_sell, value_buy = excluded.value_buy, priced_items = 1, item_count = 1, house = true`, basketID, day, v.value); err != nil {
 			t.Fatalf("seed value: %v", err)
 		}
 	}

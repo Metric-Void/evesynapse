@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -28,22 +29,41 @@ const (
 	// past any real stack, and low enough that summing a basket's
 	// lines can never overflow the quantity column.
 	basketMaxQuantity = 1_000_000_000_000_000
+	// basketValueKeepDays is how long the house-order unit values of
+	// basket types are kept: the longest change (30 days) and a margin.
+	basketValueKeepDays = 35
 )
 
-// refreshBasketValues writes today's value for every basket priced in
-// regionID, first rebuilding the history of any basket that has none.
-// tx is the sweep's transaction. The baskets' stored figures (schema
-// 123) are derived from the values just written, in the same
-// transaction.
-func refreshBasketValues(ctx context.Context, tx db.DBTX, regionID int64, day string) error {
+// refreshBasketValues prices every basket in regionID in the house
+// order for day, after the region's sweep has committed and the stat
+// pack holds its rows (afterRegionStore): each basket type's unit value
+// is stored for the day (schema 203), any basket without house history
+// is rebuilt from those stored values, today's basket values are
+// written from them, values past the window are pruned, and the
+// baskets' stored figures are derived, in one transaction.
+func (app *Application) refreshBasketValues(ctx context.Context, regionID int64, day string) error {
+	types, err := app.queries.ListMarketBasketTypesForRegion(ctx, regionID)
+	if err != nil || len(types) == 0 {
+		return err
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := app.storeBasketTypeValues(ctx, tx, regionID, types, day); err != nil {
+		return err
+	}
 	q := db.New(tx)
 	fresh, err := q.ListMarketBasketsWithoutHistory(ctx, regionID)
 	if err != nil {
 		return err
 	}
 	since := day
+	before := day
 	if t, err := time.Parse("2006-01-02", day); err == nil {
 		since = basketDay(t.AddDate(0, 0, -bookTrendDays))
+		before = basketDay(t.AddDate(0, 0, -basketValueKeepDays))
 	}
 	for _, id := range fresh {
 		if _, err := q.RebuildMarketBasketValues(ctx, db.RebuildMarketBasketValuesParams{BasketID: id, Since: since}); err != nil {
@@ -53,11 +73,60 @@ func refreshBasketValues(ctx context.Context, tx db.DBTX, regionID int64, day st
 	if _, err := q.RefreshMarketBasketValuesForRegion(ctx, db.RefreshMarketBasketValuesForRegionParams{RegionID: regionID, Day: day}); err != nil {
 		return err
 	}
+	if err := q.PruneMarketBasketTypeValues(ctx, db.PruneMarketBasketTypeValuesParams{RegionID: regionID, Before: before}); err != nil {
+		return err
+	}
 	ids, err := q.ListMarketBasketIDsForRegion(ctx, regionID)
 	if err != nil {
 		return err
 	}
-	return storeBasketFigures(ctx, tx, ids, time.Now().UTC())
+	if err := storeBasketFigures(ctx, tx, ids, time.Now().UTC()); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// storeBasketTypeValues stores day's house-order unit values for
+// typeIDs in regionID: the sell side as the appraisal's sell mode
+// gives it (resolveAppraisalSell: worth first) and the buy side as its
+// buy mode without quantities (resolveAppraisalBuy), read through the
+// stat pack (the global book for a type the region does not carry).
+// A side with no price is stored NULL.
+func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, regionID int64, typeIDs []int64, day string) error {
+	if len(typeIDs) == 0 {
+		return nil
+	}
+	packs, err := app.loadStatPacks(ctx, regionID, typeIDs)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	nan := math.NaN()
+	ids := make([]int64, 0, len(typeIDs))
+	sells := make([]float64, 0, len(typeIDs))
+	buys := make([]float64, 0, len(typeIDs))
+	for _, id := range typeIDs {
+		sell, buy := nan, nan
+		if p := packs[id]; p != nil {
+			if v := resolveAppraisalSell(p.Own, p.Estimate, p.Fallback, now); v.ok && v.unit > 0 {
+				sell = v.unit
+			}
+			if v := resolveAppraisalBuy(p.Own, p.Fallback, now); v.ok && v.unit > 0 {
+				buy = v.unit
+			}
+		}
+		ids, sells, buys = append(ids, id), append(sells, sell), append(buys, buy)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO market_basket_type_values_daily (region_id, type_id, day, unit_sell, unit_buy)
+		SELECT $1, u.t, $2, NULLIF(u.s, 'NaN'), NULLIF(u.b, 'NaN')
+		FROM unnest($3::bigint[], $4::float8[], $5::float8[]) AS u(t, s, b)
+		ON CONFLICT (region_id, type_id, day) DO UPDATE SET
+			unit_sell = excluded.unit_sell, unit_buy = excluded.unit_buy`,
+		regionID, day, ids, sells, buys); err != nil {
+		return fmt.Errorf("basket type values: %w", err)
+	}
+	return nil
 }
 
 // basketLine is one pasted line resolved or not.
@@ -189,6 +258,9 @@ func (app *Application) replaceBasketItems(ctx context.Context, basketID int64, 
 			return err
 		}
 	}
+	if err := app.priceBasketToday(ctx, tx, qtx, basketID); err != nil {
+		return err
+	}
 	if err := qtx.DeleteMarketBasketValues(ctx, basketID); err != nil {
 		return err
 	}
@@ -204,6 +276,25 @@ func (app *Application) replaceBasketItems(ctx context.Context, basketID int64, 
 // basketDay is the stored day key for t.
 func basketDay(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
+// priceBasketToday stores today's house-order unit values for one
+// basket's types in its region, so a basket created or edited between
+// sweeps shows today's value at once rather than at the next sweep.
+func (app *Application) priceBasketToday(ctx context.Context, tx db.DBTX, qtx *db.Queries, basketID int64) error {
+	b, err := qtx.GetMarketBasket(ctx, basketID)
+	if err != nil {
+		return err
+	}
+	items, err := qtx.ListMarketBasketItemsForBaskets(ctx, []int64{basketID})
+	if err != nil {
+		return err
+	}
+	typeIDs := make([]int64, 0, len(items))
+	for _, it := range items {
+		typeIDs = append(typeIDs, it.TypeID)
+	}
+	return app.storeBasketTypeValues(ctx, tx, b.RegionID, typeIDs, basketDay(time.Now()))
+}
+
 // rebuildBasketValues replaces one basket's value history and its
 // stored figures from its region's stored rows, in one transaction.
 func (app *Application) rebuildBasketValues(ctx context.Context, basketID int64) error {
@@ -213,6 +304,9 @@ func (app *Application) rebuildBasketValues(ctx context.Context, basketID int64)
 	}
 	defer tx.Rollback(ctx)
 	qtx := app.queries.WithTx(tx)
+	if err := app.priceBasketToday(ctx, tx, qtx, basketID); err != nil {
+		return err
+	}
 	if err := qtx.DeleteMarketBasketValues(ctx, basketID); err != nil {
 		return err
 	}

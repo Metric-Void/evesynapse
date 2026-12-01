@@ -56,53 +56,75 @@ DELETE FROM market_basket_values_daily WHERE basket_id = $1;
 
 -- name: RebuildMarketBasketValues :execrows
 -- One basket's value history inside the window the pages read
--- (bookTrendDays), from the stat pack's daily rows in the basket's
--- region (the global book's rows for a type that region does not
--- carry). Older values are never read back, so they are not rebuilt.
-INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count)
-SELECT b.id, d.day,
-       SUM(i.quantity * d.typical_sell),
-       SUM(i.quantity * d.typical_buy),
-       COUNT(*) FILTER (WHERE d.typical_sell > 0),
-       (SELECT COUNT(*) FROM market_basket_items c WHERE c.basket_id = b.id)
+-- (bookTrendDays), from the house-order unit values stored for its
+-- region (schema 203). Only days where every item has a stored value
+-- are written, so a new or edited basket's line starts where all its
+-- items were priced and never jumps when an item joins.
+INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count, house)
+SELECT b.id, v.day,
+       SUM(i.quantity * COALESCE(v.unit_sell, 0)),
+       SUM(i.quantity * COALESCE(v.unit_buy, 0)),
+       COUNT(*) FILTER (WHERE v.unit_sell > 0),
+       COUNT(*),
+       true
 FROM market_baskets b
 JOIN market_basket_items i ON i.basket_id = b.id
-JOIN market_region_stats_daily d
-  ON d.type_id = i.type_id
- AND (d.region_id = b.region_id
-      OR (d.region_id = 19000001 AND NOT EXISTS (
-          SELECT 1 FROM market_region_stats_daily dd
-          WHERE dd.region_id = b.region_id AND dd.type_id = i.type_id AND dd.day = d.day)))
-WHERE b.id = sqlc.arg(basket_id) AND d.day >= sqlc.arg(since)::text
-GROUP BY b.id, d.day
+JOIN market_basket_type_values_daily v ON v.region_id = b.region_id AND v.type_id = i.type_id
+WHERE b.id = sqlc.arg(basket_id) AND v.day >= sqlc.arg(since)::text
+GROUP BY b.id, v.day
+HAVING COUNT(*) = (SELECT COUNT(*) FROM market_basket_items c WHERE c.basket_id = b.id)
 ON CONFLICT (basket_id, day) DO UPDATE SET
     value_sell = excluded.value_sell, value_buy = excluded.value_buy,
-    priced_items = excluded.priced_items, item_count = excluded.item_count;
+    priced_items = excluded.priced_items, item_count = excluded.item_count,
+    house = true;
 
 -- name: RefreshMarketBasketValuesForRegion :execrows
--- Today's value of every basket priced in one region, from the stat
--- pack rows the region's sweep just wrote (inside its transaction).
-INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count)
+-- Today's value of every basket priced in one region, from the
+-- house-order unit values just stored for the day (schema 203).
+INSERT INTO market_basket_values_daily (basket_id, day, value_sell, value_buy, priced_items, item_count, house)
 SELECT b.id, sqlc.arg(day)::text,
-       SUM(i.quantity * COALESCE(s.typical_sell, g.typical_sell, 0)),
-       SUM(i.quantity * COALESCE(s.typical_buy, g.typical_buy, 0)),
-       COUNT(*) FILTER (WHERE COALESCE(s.typical_sell, g.typical_sell, 0) > 0),
-       COUNT(*)
+       SUM(i.quantity * COALESCE(v.unit_sell, 0)),
+       SUM(i.quantity * COALESCE(v.unit_buy, 0)),
+       COUNT(*) FILTER (WHERE v.unit_sell > 0),
+       COUNT(*),
+       true
 FROM market_baskets b
 JOIN market_basket_items i ON i.basket_id = b.id
-LEFT JOIN market_region_stats s ON s.region_id = b.region_id AND s.type_id = i.type_id
-LEFT JOIN market_region_stats g ON g.region_id = 19000001 AND g.type_id = i.type_id AND s.type_id IS NULL
+LEFT JOIN market_basket_type_values_daily v
+  ON v.region_id = b.region_id AND v.type_id = i.type_id AND v.day = sqlc.arg(day)::text
 WHERE b.region_id = sqlc.arg(region_id)
 GROUP BY b.id
 ON CONFLICT (basket_id, day) DO UPDATE SET
     value_sell = excluded.value_sell, value_buy = excluded.value_buy,
-    priced_items = excluded.priced_items, item_count = excluded.item_count;
+    priced_items = excluded.priced_items, item_count = excluded.item_count,
+    house = true;
+
+-- name: ListMarketBasketTypesForRegion :many
+-- Every type held by a basket priced in one region: the types whose
+-- house-order values are stored each day.
+SELECT DISTINCT i.type_id
+FROM market_baskets b
+JOIN market_basket_items i ON i.basket_id = b.id
+WHERE b.region_id = $1
+ORDER BY i.type_id;
+
+-- name: PruneMarketBasketTypeValues :exec
+DELETE FROM market_basket_type_values_daily
+WHERE region_id = sqlc.arg(region_id) AND day < sqlc.arg(before)::text;
+
+-- name: ListMarketBasketTypeValues :many
+-- Stored house-order unit values for a set of types in one region from
+-- a start day on, oldest first per type: the item changes.
+SELECT type_id, day, unit_sell
+FROM market_basket_type_values_daily
+WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND day >= sqlc.arg(since)::text
+ORDER BY type_id, day;
 
 -- name: ListMarketBasketValues :many
 -- A basket's value over time, oldest first, from a start day on.
 SELECT day, value_sell, value_buy, priced_items, item_count
 FROM market_basket_values_daily
-WHERE basket_id = sqlc.arg(basket_id) AND day >= sqlc.arg(since)
+WHERE basket_id = sqlc.arg(basket_id) AND day >= sqlc.arg(since) AND house
 ORDER BY day
 LIMIT 400;
 
@@ -111,7 +133,7 @@ LIMIT 400;
 -- page's change figures), oldest first per basket.
 SELECT basket_id, day, value_sell, value_buy, priced_items, item_count
 FROM market_basket_values_daily
-WHERE basket_id = ANY(sqlc.arg(basket_ids)::bigint[]) AND day >= sqlc.arg(since)
+WHERE basket_id = ANY(sqlc.arg(basket_ids)::bigint[]) AND day >= sqlc.arg(since) AND house
 ORDER BY basket_id, day
 LIMIT 2000;
 

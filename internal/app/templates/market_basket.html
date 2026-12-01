@@ -14,7 +14,7 @@
 </div>
 
 <div class="l-tiles bk-tiles">
-  <div class="l-stat"><span class="l-stat-label">Worth now</span><span class="l-stat-value bk-gold"{{if .Value}} title="{{.Value}} ISK"{{end}}>{{if .Value}}{{.ValueShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">At typical sell{{if .Basket.Partial}}, some items unpriced{{end}}</span></div>
+  <div class="l-stat"><span class="l-stat-label">Worth now</span><span class="l-stat-value bk-gold"{{if .Value}} title="{{.Value}} ISK"{{end}}>{{if .Value}}{{.ValueShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">At estimated value{{if .Basket.Partial}}, some items unpriced{{end}}</span></div>
   <div class="l-stat"><span class="l-stat-label">Sell now</span><span class="l-stat-value"{{if .ValueBuy}} title="{{.ValueBuy}} ISK"{{end}}>{{if .ValueBuy}}{{.ValueBuyShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">At typical buy, selling to buy orders in {{.Basket.RegionName}}</span></div>
   <div class="l-stat bk-chg"><span class="l-stat-label">Change</span>
     <dl class="bk-chg-list">
@@ -30,7 +30,7 @@
 {{with .Chart}}
 <div class="mt-chart">
   <div class="chart-legend">
-    <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>At typical sell</span>
+    <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>At estimated value</span>
     <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>At typical buy</span>
     <span class="legend-note">{{.Days}} days · {{.Low}} to {{.High}} ISK</span>
   </div>
@@ -40,7 +40,7 @@
   </svg>
   <div class="mt-chart-dates"><small>{{.First}}</small><small>{{.Last}}</small></div>
 </div>
-<p class="prose">Daily basket worth at the typical (median) sell and buy in {{$v.Basket.RegionName}}. The history fills in one point a day.</p>
+<p class="prose">Daily basket worth at estimated value and at the typical (median) buy in {{$v.Basket.RegionName}}. The history fills in one point a day.</p>
 {{else}}
 <p><small>The value history fills in as {{.Basket.RegionName}} is swept, one point a day.</small></p>
 {{end}}
@@ -69,7 +69,7 @@
 <div class="bk-head"><h2 class="bk-title">Basket items <small>{{len .Items}}</small></h2></div>
 <div class="tw">
 <table class="bk-table cards-strip">
-  <thead><tr><th class="card-title">Item</th><th class="mt-num">Qty</th><th class="mt-num opt">Typical sell</th><th class="mt-num card-figure">Worth</th><th class="mt-num">Share</th><th class="mt-num">Change</th><th class="mt-num">Effect</th></tr></thead>
+  <thead><tr><th class="card-title">Item</th><th class="mt-num">Qty</th><th class="mt-num opt">Estimated value</th><th class="mt-num card-figure">Worth</th><th class="mt-num">Share</th><th class="mt-num">Change</th><th class="mt-num">Effect</th></tr></thead>
   <tbody>
   {{range .Items}}
     <tr>
@@ -85,7 +85,7 @@
   </tbody>
 </table>
 </div>
-<p class="prose">Prices in ISK, typical (median) sell in {{.Basket.RegionName}}. Effect is how much each item moved the basket's worth over the period.{{if .Unpriced}} {{.Unpriced}} {{if eq .Unpriced 1}}item has{{else}}items have{{end}} no price there yet.{{end}}</p>
+<p class="prose">Prices in ISK, estimated value per unit in {{.Basket.RegionName}}. Effect is how much each item moved the basket's worth over the period.{{if .Unpriced}} {{.Unpriced}} {{if eq .Unpriced 1}}item has{{else}}items have{{end}} no price there yet.{{end}}</p>
 </section>
 
 {{template "your-orders" $.BasketOrdersBlock}}

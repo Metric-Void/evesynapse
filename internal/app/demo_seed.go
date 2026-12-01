@@ -2807,8 +2807,8 @@ func (s *demoSeed) writeOrgRows(ctx context.Context) error {
 				}
 			}
 		}
-		// Its history comes from the region's stored daily rows,
-		// the same pass the worker runs for every basket.
+		// Today's house-order value; its history fills in a day at a
+		// time from the region's sweeps, like every basket's.
 		if err := s.app.rebuildBasketValues(ctx, basket); err != nil {
 			logging.Warnf("demo seed: basket history: %v", err)
 		}

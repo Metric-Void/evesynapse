@@ -1697,6 +1697,14 @@ type MarketBasketSummary struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
+type MarketBasketTypeValuesDaily struct {
+	RegionID int64           `json:"region_id"`
+	TypeID   int64           `json:"type_id"`
+	Day      string          `json:"day"`
+	UnitSell sql.NullFloat64 `json:"unit_sell"`
+	UnitBuy  sql.NullFloat64 `json:"unit_buy"`
+}
+
 type MarketBasketValuesDaily struct {
 	BasketID    int64   `json:"basket_id"`
 	Day         string  `json:"day"`
@@ -1704,6 +1712,7 @@ type MarketBasketValuesDaily struct {
 	ValueBuy    float64 `json:"value_buy"`
 	PricedItems int64   `json:"priced_items"`
 	ItemCount   int64   `json:"item_count"`
+	House       bool    `json:"house"`
 }
 
 type MarketBestBeat struct {

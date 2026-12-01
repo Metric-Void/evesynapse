@@ -915,11 +915,6 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		} else {
 			lpRefreshedOK = true
 		}
-		// Basket values (schema 103): today's value of every basket
-		// priced in this region, from the same rows.
-		if err := refreshBasketValues(ctx, tx, regionID, day); err != nil {
-			return res, fmt.Errorf("basket values: %w", err)
-		}
 	}
 
 	for start := 0; start < len(stationKeys); start += sweepBatchSize {
