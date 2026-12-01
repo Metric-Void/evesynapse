@@ -439,7 +439,7 @@ LIMIT sqlc.arg(resolution_limit)::bigint;
 -- fetched_at is a want.
 -- ---------------------------------------------------------------------
 -- name: GetPilotRecord :one
-SELECT character_id, payload, state, fetched_at
+SELECT character_id, payload, state, fetched_at, priority
 FROM pilot_records
 WHERE character_id = $1;
 

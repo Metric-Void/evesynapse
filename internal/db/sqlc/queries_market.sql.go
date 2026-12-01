@@ -926,7 +926,7 @@ func (q *Queries) GetPilotNameWant(ctx context.Context, normalizedName string) (
 }
 
 const getPilotRecord = `-- name: GetPilotRecord :one
-SELECT character_id, payload, state, fetched_at
+SELECT character_id, payload, state, fetched_at, priority
 FROM pilot_records
 WHERE character_id = $1
 `
@@ -936,6 +936,7 @@ type GetPilotRecordRow struct {
 	Payload     string       `json:"payload"`
 	State       string       `json:"state"`
 	FetchedAt   sql.NullTime `json:"fetched_at"`
+	Priority    int64        `json:"priority"`
 }
 
 // ---------------------------------------------------------------------
@@ -954,6 +955,7 @@ func (q *Queries) GetPilotRecord(ctx context.Context, characterID int64) (GetPil
 		&i.Payload,
 		&i.State,
 		&i.FetchedAt,
+		&i.Priority,
 	)
 	return i, err
 }
