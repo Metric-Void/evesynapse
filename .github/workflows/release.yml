@@ -29,13 +29,14 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   publish:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       FORGEJO_API: https://natems.dev/api/v1/repos/EveSynapse/evesynapse
