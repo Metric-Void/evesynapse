@@ -92,8 +92,8 @@ type stationKey struct {
 type stationAccum struct {
 	BestSell    float64 // lowest sell price seen; 0 = none yet
 	BestBuy     float64 // highest buy price seen; 0 = none yet
-	TypicalSell float64 // median sell price; 0 = no sell orders
-	TypicalBuy  float64 // median buy price; 0 = no buy orders
+	TypicalSell float64 // typical sell price (trimSide); 0 = no sell orders
+	TypicalBuy  float64 // typical buy price (trimSide); 0 = no buy orders
 	SellOrders  int64
 	BuyOrders   int64
 	SellVolume  int64
@@ -259,6 +259,10 @@ type regionStoreResult struct {
 type regionTypeStats struct {
 	sell, buy             sideStats
 	sellVolume, buyVolume int64
+	// sellExpect and buyExpect are the range (low, high) each side's
+	// anchor source expects, for the far-price warning; 0, 0 when
+	// unknown or the side is empty.
+	sellExpect, buyExpect [2]float64
 }
 
 // bookRow is one stored-book row: the top orders per side the sweep
@@ -273,8 +277,8 @@ type bookRow struct {
 }
 
 // typeFigures distills one item's book into its region figures and
-// its top orders.
-func typeFigures(tb *typeBook) (regionTypeStats, []bookRow) {
+// its top orders, each side's typical trimmed around its anchor.
+func typeFigures(tb *typeBook, a typeAnchors) (regionTypeStats, []bookRow) {
 	var st regionTypeStats
 	sellPrices := make([]float64, len(tb.sells))
 	for i, o := range tb.sells {
@@ -286,8 +290,10 @@ func typeFigures(tb *typeBook) (regionTypeStats, []bookRow) {
 		buyPrices[i] = o.Price
 		st.buyVolume += o.VolumeRemain
 	}
-	st.sell = summarizeSide(sellPrices, false)
-	st.buy = summarizeSide(buyPrices, true)
+	st.sell = summarizeSide(sellPrices, false, a.sell.price)
+	st.buy = summarizeSide(buyPrices, true, a.buy.price)
+	st.sellExpect = sideExpect(st.sell, a.sell)
+	st.buyExpect = sideExpect(st.buy, a.buy)
 	var top []bookRow
 	for i := 0; i < len(tb.sells) && i < storedBookDepth; i++ {
 		o := tb.sells[i]
@@ -300,10 +306,126 @@ func typeFigures(tb *typeBook) (regionTypeStats, []bookRow) {
 	return st, top
 }
 
+// sideExpect is the range a side's anchor source expects: the
+// anchor's own, or, for a side anchored on its own orders, its own
+// trimmed 9-in-10 band.
+func sideExpect(s sideStats, a sideAnchor) [2]float64 {
+	switch {
+	case s.Orders == 0:
+		return [2]float64{}
+	case a.price > 0:
+		return a.expect
+	}
+	return [2]float64{s.Trim.Low90, s.Trim.High90}
+}
+
+// typeAnchors are one item's typical anchors in a region.
+type typeAnchors struct {
+	sell, buy sideAnchor
+}
+
+// sideAnchor is one side's anchor (0: the side anchors on its own
+// orders) and the range (low, high) its source expects: the 30-day
+// P10 to P90 of daily average traded prices for a traded anchor, the
+// Universe book's trimmed 9-in-10 band for a Universe anchor; 0, 0
+// when unknown.
+type sideAnchor struct {
+	price  float64
+	expect [2]float64
+}
+
+// typicalAnchors reads the anchors (typicalAnchor) of the items a
+// region's sweep writes, in two batch reads made before the write
+// replaces the rows: the region's own stats rows and the Universe
+// region's, as stored at their last sweeps.
+func (app *Application) typicalAnchors(ctx context.Context, regionID int64, typeIDs []int64, now time.Time) (map[int64]typeAnchors, error) {
+	out := make(map[int64]typeAnchors, len(typeIDs))
+	if len(typeIDs) == 0 {
+		return out, nil
+	}
+	own, err := app.anchorFiguresFor(ctx, regionID, typeIDs)
+	if err != nil {
+		return nil, err
+	}
+	universe := map[int64]anchorFigures{}
+	var universeBook *hubBook
+	if regionID != marketUniverseRegion {
+		if universe, err = app.anchorFiguresFor(ctx, marketUniverseRegion, typeIDs); err != nil {
+			return nil, err
+		}
+		universeBook = app.heldHubBook(marketUniverseRegion)
+	}
+	today := histToday(now)
+	for _, typeID := range typeIDs {
+		var a typeAnchors
+		for _, buy := range []bool{false, true} {
+			price, source := typicalAnchor(regionID, own[typeID], universe[typeID], buy)
+			side := sideAnchor{price: price}
+			switch source {
+			case anchorTraded:
+				if app.historyMemOn() {
+					side.expect = tradedBand30d(app.histMem.get(marketKey{RegionID: regionID, TypeID: typeID}), today)
+				}
+			case anchorUniverse:
+				side.expect = universeBand(universeBook, typeID, universe[typeID], buy)
+			}
+			if buy {
+				a.buy = side
+			} else {
+				a.sell = side
+			}
+		}
+		out[typeID] = a
+	}
+	return out, nil
+}
+
+// anchorFiguresFor reads the anchor figures of a region's stored rows
+// for a set of types in one read; a type with no row is absent.
+func (app *Application) anchorFiguresFor(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]anchorFigures, error) {
+	rows, err := app.queries.ListMarketAnchorFigures(ctx, db.ListMarketAnchorFiguresParams{RegionID: regionID, TypeIds: typeIDs})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]anchorFigures, len(rows))
+	for _, r := range rows {
+		out[r.TypeID] = anchorFigures{typicalSell: r.TypicalSell, typicalBuy: r.TypicalBuy,
+			iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
+	}
+	return out, nil
+}
+
+// universeBand is the held Universe book's trimmed 9-in-10 band for
+// one side of an item, around the Universe's own anchor; 0, 0 without
+// a held Universe book (low-RAM mode, or before its first build).
+func universeBand(book *hubBook, typeID int64, universe anchorFigures, buy bool) [2]float64 {
+	if book == nil || book.types[typeID] == nil {
+		return [2]float64{}
+	}
+	side := book.types[typeID].sells
+	if buy {
+		side = book.types[typeID].buys
+	}
+	n := len(side)
+	if n == 0 {
+		return [2]float64{}
+	}
+	// The held sides are price-ascending; buys read best first from
+	// the end.
+	at := func(i int) float64 { return side[i].Price }
+	if buy {
+		at = func(i int) float64 { return side[n-1-i].Price }
+	}
+	anchor, _ := typicalAnchor(marketUniverseRegion, universe, anchorFigures{}, buy)
+	t := trimSorted(len(side), at, anchor)
+	return [2]float64{t.Low90, t.High90}
+}
+
 // typeStations distills one item's book per place: bests, counts,
-// volumes and the typical (median) price on each side, over orders
-// with a known place.
-func typeStations(tb *typeBook) map[int64]*stationAccum {
+// volumes and the typical price on each side, over orders with a known
+// place. Each place's typical is trimmed around the region side's
+// anchor (sideTrim.Anchor), so a station and its region use one rule.
+func typeStations(tb *typeBook, sellAnchor, buyAnchor float64) map[int64]*stationAccum {
 	out := make(map[int64]*stationAccum)
 	sells := make(map[int64][]float64)
 	buys := make(map[int64][]float64)
@@ -339,11 +461,13 @@ func typeStations(tb *typeBook) map[int64]*stationAccum {
 		acc.BuyVolume += o.VolumeRemain
 		buys[o.LocationID] = append(buys[o.LocationID], o.Price)
 	}
+	// The book's sides are held price-ascending: a place's sells are
+	// best first as gathered, its buys best first read from the end.
 	for loc, p := range sells {
-		out[loc].TypicalSell = summarizePrices(p).Median
+		out[loc].TypicalSell = trimSide(p, sellAnchor).Median
 	}
 	for loc, p := range buys {
-		out[loc].TypicalBuy = summarizePrices(p).Median
+		out[loc].TypicalBuy = trimSorted(len(p), func(i int) float64 { return p[len(p)-1-i] }, buyAnchor).Median
 	}
 	return out
 }
@@ -390,42 +514,51 @@ func regionStats[T regionStatRow](rows []T, err error) ([]db.MarketRegionStat, e
 // book moved. Absent, the region's next store is a full write.
 const pointTrendSeedKind = "point_trend_seed"
 
-// pointTrendSeedDue reports whether a region still needs that rewrite.
-// A region found done is kept in memory, so the table is asked once per
-// region per process. A failed read is not a reason to rewrite.
-func (app *Application) pointTrendSeedDue(ctx context.Context, regionID int64) bool {
-	app.pointTrendSeededMu.Lock()
-	done := app.pointTrendSeeded[regionID]
-	app.pointTrendSeededMu.Unlock()
+// typicalTrimSeedKind prefixes the record of a region's one full
+// rewrite after schema 204: every typical became the trimmed median
+// (trimSide) and the rows gained far flags and expected ranges.
+const typicalTrimSeedKind = "typical_trim_seed"
+
+// regionSeedDue reports whether a region still needs the one full
+// rewrite a seed kind marks. A region found done is kept in memory, so
+// the table is asked once per region and kind per process. A failed
+// read is not a reason to rewrite.
+func (app *Application) regionSeedDue(ctx context.Context, kind string, regionID int64) bool {
+	key := kind + "_" + strconv.FormatInt(regionID, 10)
+	app.regionSeededMu.Lock()
+	done := app.regionSeeded[key]
+	app.regionSeededMu.Unlock()
 	if done {
 		return false
 	}
-	_, err := app.queries.GetMarketFetchState(ctx, pointTrendSeedKind+"_"+strconv.FormatInt(regionID, 10))
+	_, err := app.queries.GetMarketFetchState(ctx, key)
 	switch {
 	case err == nil:
-		app.notePointTrendSeeded(regionID)
+		app.noteRegionSeeded(key)
 		return false
 	case errors.Is(err, pgx.ErrNoRows):
 		return true
 	default:
-		logging.Errorf("worker: point trend seed state for %s: %v", marketRegionLabel(regionID), err)
+		logging.Errorf("worker: %s state for %s: %v", kind, marketRegionLabel(regionID), err)
 		return false
 	}
 }
 
-// markPointTrendSeeded records a region's full rewrite as done.
-func (app *Application) markPointTrendSeeded(ctx context.Context, regionID int64) {
-	app.recordMarketFetch(ctx, pointTrendSeedKind+"_"+strconv.FormatInt(regionID, 10), fetchStateOK, "")
-	app.notePointTrendSeeded(regionID)
+// markRegionSeeded records a region's full rewrite for a seed kind as
+// done.
+func (app *Application) markRegionSeeded(ctx context.Context, kind string, regionID int64) {
+	key := kind + "_" + strconv.FormatInt(regionID, 10)
+	app.recordMarketFetch(ctx, key, fetchStateOK, "")
+	app.noteRegionSeeded(key)
 }
 
-func (app *Application) notePointTrendSeeded(regionID int64) {
-	app.pointTrendSeededMu.Lock()
-	defer app.pointTrendSeededMu.Unlock()
-	if app.pointTrendSeeded == nil {
-		app.pointTrendSeeded = make(map[int64]bool)
+func (app *Application) noteRegionSeeded(key string) {
+	app.regionSeededMu.Lock()
+	defer app.regionSeededMu.Unlock()
+	if app.regionSeeded == nil {
+		app.regionSeeded = make(map[string]bool)
 	}
-	app.pointTrendSeeded[regionID] = true
+	app.regionSeeded[key] = true
 }
 
 func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb, ob *hubBook) (regionStoreResult, error) {
@@ -474,8 +607,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 	}
 
-	seed := app.pointTrendSeedDue(ctx, regionID)
-	res.full = ob == nil || ob.day != day || seed
+	pointSeed := app.regionSeedDue(ctx, pointTrendSeedKind, regionID)
+	trimSeed := app.regionSeedDue(ctx, typicalTrimSeedKind, regionID)
+	res.full = ob == nil || ob.day != day || pointSeed || trimSeed
 	if res.full {
 		for typeID := range nb.types {
 			res.changed = append(res.changed, typeID)
@@ -508,12 +642,18 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 	touched := append(append([]int64(nil), res.changed...), res.gone...)
 
+	// The typicals' anchors, read before the write replaces the rows
+	// they come from.
+	anchors, err := app.typicalAnchors(ctx, regionID, res.changed, now)
+	if err != nil {
+		return res, fmt.Errorf("typical anchors: %w", err)
+	}
 	statsByType := make(map[int64]regionTypeStats, len(res.changed))
 	bookByType := make(map[int64][]bookRow, len(res.changed))
 	stations := make(map[stationKey]*stationAccum)
 	for _, typeID := range res.changed {
 		tb := nb.types[typeID]
-		st, rows := typeFigures(tb)
+		st, rows := typeFigures(tb, anchors[typeID])
 		statsByType[typeID] = st
 		if aggregate {
 			// A made-up region's book is held in memory only: the
@@ -521,7 +661,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			continue
 		}
 		bookByType[typeID] = rows
-		for loc, acc := range typeStations(tb) {
+		for loc, acc := range typeStations(tb, st.sell.Trim.Anchor, st.buy.Trim.Anchor) {
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
 	}
@@ -637,7 +777,8 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if ob != nil && !aggregate {
 		for _, typeID := range res.changed {
 			if tb := ob.types[typeID]; tb != nil {
-				for loc, acc := range typeStations(tb) {
+				// Only the bests are read: no anchors needed.
+				for loc, acc := range typeStations(tb, 0, 0) {
 					oldBests[stationKey{LocationID: loc, TypeID: typeID}] = *acc
 				}
 			}
@@ -740,6 +881,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		buyMins := make([]float64, n)
 		buyP5s := make([]float64, n)
 		buyDevs := make([]float64, n)
+		sellFars := make([]int16, n)
+		buyFars := make([]int16, n)
+		sellExpLos := make([]float64, n)
+		sellExpHis := make([]float64, n)
+		buyExpLos := make([]float64, n)
+		buyExpHis := make([]float64, n)
 		for i, typeID := range chunk {
 			st := statsByType[typeID]
 			bestSells[i] = st.sell.Best
@@ -761,12 +908,18 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			buyMins[i] = st.buy.Far
 			buyP5s[i] = st.buy.P5
 			buyDevs[i] = st.buy.StdDev
+			sellFars[i] = st.sell.Trim.flags()
+			buyFars[i] = st.buy.Trim.flags()
+			sellExpLos[i], sellExpHis[i] = st.sellExpect[0], st.sellExpect[1]
+			buyExpLos[i], buyExpHis[i] = st.buyExpect[0], st.buyExpect[1]
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, avg_daily_volume, updated_at,
-				sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev)
+				sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
+				sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi)
 			SELECT $1, unnest($2::bigint[]), unnest($3::float8[]), unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]), unnest($7::float8[]), unnest($8::float8[]), unnest($9::bigint[]), unnest($10::bigint[]), unnest($11::bigint[]), unnest($12::bigint[]), unnest($13::float8[]), $14,
-				unnest($15::float8[]), unnest($16::float8[]), unnest($17::float8[]), unnest($18::float8[]), unnest($19::float8[]), unnest($20::float8[]), unnest($21::float8[]), unnest($22::float8[])
+				unnest($15::float8[]), unnest($16::float8[]), unnest($17::float8[]), unnest($18::float8[]), unnest($19::float8[]), unnest($20::float8[]), unnest($21::float8[]), unnest($22::float8[]),
+				unnest($23::smallint[]), unnest($24::smallint[]), unnest($25::float8[]), unnest($26::float8[]), unnest($27::float8[]), unnest($28::float8[])
 			ON CONFLICT (region_id, type_id) DO UPDATE SET
 				best_sell        = excluded.best_sell,
 				typical_sell     = excluded.typical_sell,
@@ -787,12 +940,19 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 				buy_avg          = excluded.buy_avg,
 				buy_min          = excluded.buy_min,
 				buy_p5           = excluded.buy_p5,
-				buy_stddev       = excluded.buy_stddev
+				buy_stddev       = excluded.buy_stddev,
+				sell_far         = excluded.sell_far,
+				buy_far          = excluded.buy_far,
+				sell_expect_lo   = excluded.sell_expect_lo,
+				sell_expect_hi   = excluded.sell_expect_hi,
+				buy_expect_lo    = excluded.buy_expect_lo,
+				buy_expect_hi    = excluded.buy_expect_hi
 		`, regionID, chunk, bestSells, typSells, sellBands,
 			bestBuys, typBuys, buyBands, sellOrds,
 			buyOrds, sellVols, buyVols, avgVols, now,
 			sellAvgs, sellMaxes, sellP5s, sellDevs,
-			buyAvgs, buyMins, buyP5s, buyDevs); err != nil {
+			buyAvgs, buyMins, buyP5s, buyDevs,
+			sellFars, buyFars, sellExpLos, sellExpHis, buyExpLos, buyExpHis); err != nil {
 			return res, err
 		}
 		if _, err := tx.Exec(ctx, `
@@ -1099,8 +1259,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		return res, err
 	}
 	res.sweptAt = now
-	if seed {
-		app.markPointTrendSeeded(ctx, regionID)
+	if pointSeed {
+		app.markRegionSeeded(ctx, pointTrendSeedKind, regionID)
+	}
+	if trimSeed {
+		app.markRegionSeeded(ctx, typicalTrimSeedKind, regionID)
 	}
 	if needFullLP && lpRefreshedOK {
 		app.markLPRegionRefreshed(regionID)

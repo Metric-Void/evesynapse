@@ -328,10 +328,11 @@ type Application struct {
 	// (market_lp.go, market_region_stats.go).
 	lpFullRefreshedMu sync.Mutex
 	lpFullRefreshed   map[int64]bool
-	// pointTrendSeededMu guards pointTrendSeeded, the regions known to
-	// have had schema 200's one full rewrite (pointTrendSeedDue).
-	pointTrendSeededMu sync.Mutex
-	pointTrendSeeded   map[int64]bool
+	// regionSeededMu guards regionSeeded, the fetch-state records of
+	// the one-time full region rewrites known done (regionSeedDue:
+	// schema 200's point trends, schema 204's trimmed typicals).
+	regionSeededMu sync.Mutex
+	regionSeeded   map[string]bool
 
 	// esiExpires holds, per fetch kind, the Expires ESI gave the
 	// last answer (string -> time.Time), for the passes that wait

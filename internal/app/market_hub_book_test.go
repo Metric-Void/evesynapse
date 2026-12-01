@@ -48,7 +48,7 @@ func BenchmarkHeldBookItemView(b *testing.B) {
 	book.noteTotals(60003760)
 	b.ReportAllocs()
 	for b.Loop() {
-		sells, buys, fig := book.itemView(34, maxExpandedMarketOrders)
+		sells, buys, fig := book.itemView(34, maxExpandedMarketOrders, 0, 0)
 		_, _, _ = sells, buys, fig
 	}
 }

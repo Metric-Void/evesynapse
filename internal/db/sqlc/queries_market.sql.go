@@ -291,6 +291,7 @@ FROM (
       AND s.isk_traded_7d >= $5::double precision
       AND s.avg_orders_7d >= $6::double precision
       AND s.typical_sell > 0
+      AND (s.sell_far & 1) = 0
 ) c
 WHERE c.before IS NOT NULL AND c.after IS NOT NULL AND c.pct IS NOT NULL AND (
        (c.kind IN ('price_up', 'price_down') AND ABS(c.pct) >= GREATEST($7::float8,
@@ -321,7 +322,8 @@ type DetectMarketChangesParams struct {
 //   - supply_down and spread_wide compare current book supply and
 //     spread against the trailing 7-day daily sweep median baseline.
 //   - Every kind enforces the shared min_isk (7d average ISK traded
-//     per day) and min_trades (7d average trades per day) floors.
+//     per day) and min_trades (7d average trades per day) floors, and
+//     skips a row whose sell side is flagged far (schema 204).
 //
 // type_ids narrows it to the items a sweep wrote; empty means all.
 func (q *Queries) DetectMarketChanges(ctx context.Context, arg DetectMarketChangesParams) (int64, error) {
@@ -493,7 +495,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d, worth
+       traded_avg_30d, traded_avg_prev7d, worth,
+       sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = $2
@@ -559,6 +562,12 @@ type GetMarketRegionStatRow struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionStatParams) (GetMarketRegionStatRow, error) {
@@ -619,6 +628,12 @@ func (q *Queries) GetMarketRegionStat(ctx context.Context, arg GetMarketRegionSt
 		&i.TradedAvg30d,
 		&i.TradedAvgPrev7d,
 		&i.Worth,
+		&i.SellFar,
+		&i.BuyFar,
+		&i.SellExpectLo,
+		&i.SellExpectHi,
+		&i.BuyExpectLo,
+		&i.BuyExpectHi,
 	)
 	return i, err
 }
@@ -1135,6 +1150,8 @@ WITH candidates AS (
     ) b
     WHERE s.region_id = $1
       AND s.typical_sell > 0
+      AND s.sell_orders >= 5
+      AND (s.sell_far & 1) = 0
       AND b.score IS NOT NULL
       AND b.score > 0
 ),
@@ -1158,6 +1175,9 @@ type InsertMarketMoversRankedForRegionParams struct {
 // directions (including combined 'both' for the tall Market Movers
 // widget), and periods (0 for volatile). Run inside the region sweep
 // transaction and after history refreshes so renders read with LIMIT only.
+// Every mode needs 5 or more sell orders and a sell side not flagged
+// far (sell_far bit 1, schema 204): a thin or far book's typical is no
+// market move.
 func (q *Queries) InsertMarketMoversRankedForRegion(ctx context.Context, arg InsertMarketMoversRankedForRegionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertMarketMoversRankedForRegion, arg.RegionID, arg.Now)
 	if err != nil {
@@ -1734,6 +1754,57 @@ func (q *Queries) ListIndustryCostIndices(ctx context.Context) ([]IndustryCostIn
 			&i.Activity,
 			&i.CostIndex,
 			&i.FetchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketAnchorFigures = `-- name: ListMarketAnchorFigures :many
+SELECT type_id, typical_sell, typical_buy, isk_traded_7d, avg_orders_7d, avg_vol_7d
+FROM market_region_stats
+WHERE region_id = $1 AND type_id = ANY($2::bigint[])
+`
+
+type ListMarketAnchorFiguresParams struct {
+	RegionID int64   `json:"region_id"`
+	TypeIds  []int64 `json:"type_ids"`
+}
+
+type ListMarketAnchorFiguresRow struct {
+	TypeID      int64   `json:"type_id"`
+	TypicalSell float64 `json:"typical_sell"`
+	TypicalBuy  float64 `json:"typical_buy"`
+	IskTraded7d float64 `json:"isk_traded_7d"`
+	AvgOrders7d float64 `json:"avg_orders_7d"`
+	AvgVol7d    float64 `json:"avg_vol_7d"`
+}
+
+// The stored figures a sweep anchors typicals on (trimSide in
+// market_book.go): the 7-day traded figures the activity floors judge,
+// and the typicals. Read once per sweep, before the write, for the
+// types it writes: from the region itself and from the Universe region.
+func (q *Queries) ListMarketAnchorFigures(ctx context.Context, arg ListMarketAnchorFiguresParams) ([]ListMarketAnchorFiguresRow, error) {
+	rows, err := q.db.Query(ctx, listMarketAnchorFigures, arg.RegionID, arg.TypeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketAnchorFiguresRow
+	for rows.Next() {
+		var i ListMarketAnchorFiguresRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.TypicalSell,
+			&i.TypicalBuy,
+			&i.IskTraded7d,
+			&i.AvgOrders7d,
+			&i.AvgVol7d,
 		); err != nil {
 			return nil, err
 		}
@@ -2547,7 +2618,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d, worth
+       traded_avg_30d, traded_avg_prev7d, worth,
+       sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1
@@ -2609,6 +2681,12 @@ type ListMarketRegionStatsByRegionRow struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID int64) ([]ListMarketRegionStatsByRegionRow, error) {
@@ -2675,6 +2753,12 @@ func (q *Queries) ListMarketRegionStatsByRegion(ctx context.Context, regionID in
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
 			&i.Worth,
+			&i.SellFar,
+			&i.BuyFar,
+			&i.SellExpectLo,
+			&i.SellExpectHi,
+			&i.BuyExpectLo,
+			&i.BuyExpectHi,
 		); err != nil {
 			return nil, err
 		}
@@ -2695,7 +2779,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d, worth
+       traded_avg_30d, traded_avg_prev7d, worth,
+       sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.type_id = $1
@@ -2757,6 +2842,12 @@ type ListMarketRegionStatsByTypeRow struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64) ([]ListMarketRegionStatsByTypeRow, error) {
@@ -2823,6 +2914,12 @@ func (q *Queries) ListMarketRegionStatsByType(ctx context.Context, typeID int64)
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
 			&i.Worth,
+			&i.SellFar,
+			&i.BuyFar,
+			&i.SellExpectLo,
+			&i.SellExpectHi,
+			&i.BuyExpectLo,
+			&i.BuyExpectHi,
 		); err != nil {
 			return nil, err
 		}
@@ -3005,7 +3102,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d, worth
+       traded_avg_30d, traded_avg_prev7d, worth,
+       sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[])
@@ -3071,6 +3169,12 @@ type ListMarketRegionStatsForTypesRow struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMarketRegionStatsForTypesParams) ([]ListMarketRegionStatsForTypesRow, error) {
@@ -3137,6 +3241,12 @@ func (q *Queries) ListMarketRegionStatsForTypes(ctx context.Context, arg ListMar
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
 			&i.Worth,
+			&i.SellFar,
+			&i.BuyFar,
+			&i.SellExpectLo,
+			&i.SellExpectHi,
+			&i.BuyExpectLo,
+			&i.BuyExpectHi,
 		); err != nil {
 			return nil, err
 		}
@@ -3975,10 +4085,8 @@ WHERE m.region_id = $1
   AND m.sort_by = $2::text
   AND m.mode = $3::text
   AND m.period = $4::int
-  AND ($2::text = 'raw_pct' OR (
-      m.isk_traded_7d >= $5::double precision
-      AND m.avg_orders_7d >= $6::double precision
-  ))
+  AND m.isk_traded_7d >= $5::double precision
+  AND m.avg_orders_7d >= $6::double precision
 ORDER BY m.rank
 LIMIT $7::bigint
 `
@@ -4030,6 +4138,7 @@ type ListRankedMarketMoversRow struct {
 
 // Reads pre-ranked movers for the Trends screen and Market Movers widget
 // directly from market_movers_ranked in primary-key rank order with LIMIT.
+// The activity floors apply in every sort, raw % included.
 func (q *Queries) ListRankedMarketMovers(ctx context.Context, arg ListRankedMarketMoversParams) ([]ListRankedMarketMoversRow, error) {
 	rows, err := q.db.Query(ctx, listRankedMarketMovers,
 		arg.RegionID,
@@ -4201,6 +4310,8 @@ FROM (
       AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_sell <= rs.typical_sell * 10)
       AND (COALESCE(rs.typical_buy, 0) <= 0 OR ss.best_buy * 10 >= rs.typical_buy)
       AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_buy <= rs.typical_sell)
+      AND (COALESCE(rs.sell_far, 0) & 2) = 0
+      AND (COALESCE(rs.buy_far, 0) & 2) = 0
 ) ranked
 ORDER BY profit DESC, type_id, location_id
 LIMIT $5::bigint
@@ -4237,7 +4348,9 @@ type ListScannerOpportunitiesRow struct {
 // sell, or a best buy under a tenth of its typical buy, is a price
 // nobody pays); and a best buy no higher than the region's typical
 // sell, which blocks the high buy order bait (a buy order above what
-// the item sells for, placed to lure sellers). Then the spread
+// the item sells for, placed to lure sellers); and neither side of the
+// region flagged with its best order far from its anchor (schema 204).
+// Then the spread
 // floor, the daily-volume floor, and the tradeable size as the least
 // of what trades, what sellers hold, and what buyers want. The rank
 // is gross; the page re-ranks net of the viewer's fees on the same
@@ -4334,7 +4447,8 @@ SELECT s.region_id, s.type_id, best_sell, typical_sell, sell_band, best_buy, typ
        sell_avg_7d, sell_median_7d, sell_median_30d, mover_chg_7v30, mover_hold_days,
        isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
        mover_score, isk_move_7d, daily_spread_profit, spread_pct, spread_widened, confirmed_hubs,
-       traded_avg_30d, traded_avg_prev7d, worth
+       traded_avg_30d, traded_avg_prev7d, worth,
+       sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi
 FROM market_region_stats s
 LEFT JOIN market_region_sweeps w ON w.region_id = s.region_id
 WHERE s.region_id = ANY($1::bigint[])
@@ -4395,6 +4509,12 @@ type ListStatPackRegionStatsRow struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 // Swept region stats for the in-memory stat pack snapshot
@@ -4464,6 +4584,12 @@ func (q *Queries) ListStatPackRegionStats(ctx context.Context, dollar_1 []int64)
 			&i.TradedAvg30d,
 			&i.TradedAvgPrev7d,
 			&i.Worth,
+			&i.SellFar,
+			&i.BuyFar,
+			&i.SellExpectLo,
+			&i.SellExpectHi,
+			&i.BuyExpectLo,
+			&i.BuyExpectHi,
 		); err != nil {
 			return nil, err
 		}
@@ -4561,6 +4687,8 @@ WHERE o.region_id IN ($4, $3)
        OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
                       WHERE oo.region_id = $4 AND oo.type_id = o.type_id))
   AND o.best_sell > 0 AND (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
+  AND (o.sell_far & 2) = 0
+  AND ((CASE WHEN $1::bigint = 1 THEN d.buy_far ELSE d.sell_far END) & 2) = 0
   AND ($5::bigint = 1 OR (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
   AND ((CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= $6
   AND d.avg_daily_volume = 0
@@ -4640,6 +4768,8 @@ WHERE o.region_id IN ($4, $3)
        OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
                       WHERE oo.region_id = $4 AND oo.type_id = o.type_id))
   AND o.best_sell > 0 AND (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
+  AND (o.sell_far & 2) = 0
+  AND ((CASE WHEN $1::bigint = 1 THEN d.buy_far ELSE d.sell_far END) & 2) = 0
   AND ($5::bigint = 1 OR (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
   AND ((CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= $6
   AND d.avg_daily_volume >= $7::bigint
@@ -4686,7 +4816,8 @@ type ListTradefinderRoutesRow struct {
 // floors (floor_isk ISK traded and floor_trades trades a day over
 // 7 days) and the sold-per-day floor, and the movable size as the
 // lesser of what the destination sells a day and the stock on sale
-// in the origin. Each endpoint resolves per type: the endpoint
+// in the origin, and neither price from a side flagged with its best
+// order far from its anchor (schema 204). Each endpoint resolves per type: the endpoint
 // region's own row, or -- where the region carries no row for the
 // type -- the type's row on ESI's global market (global_region),
 // which is that type's own book (PLEX trades there, not in any
@@ -4951,8 +5082,8 @@ func (q *Queries) RefreshAggregateHistory(ctx context.Context, arg RefreshAggreg
 const refreshMarketHubConfirmation = `-- name: RefreshMarketHubConfirmation :execrows
 WITH c AS (
     SELECT type_id,
-           COUNT(*) FILTER (WHERE typical_sell > 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) >= 5.0)::bigint AS up_hubs,
-           COUNT(*) FILTER (WHERE typical_sell > 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) <= -5.0)::bigint AS down_hubs
+           COUNT(*) FILTER (WHERE typical_sell > 0 AND (sell_far & 1) = 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) >= 5.0)::bigint AS up_hubs,
+           COUNT(*) FILTER (WHERE typical_sell > 0 AND (sell_far & 1) = 0 AND isk_traded_7d > 0 AND COALESCE(mover_chg_7v30, sell_chg_7d) <= -5.0)::bigint AS down_hubs
     FROM market_region_stats
     WHERE region_id = ANY($1::bigint[])
       AND (COALESCE(cardinality($2::bigint[]), 0) = 0 OR type_id = ANY($2::bigint[]))
@@ -4963,9 +5094,9 @@ WITH c AS (
     JOIN c ON c.type_id = s.type_id
     CROSS JOIN LATERAL (SELECT CASE
         WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) > 0 THEN
-            GREATEST(0, c.up_hubs - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) >= 5.0 THEN 1 ELSE 0 END)
+            GREATEST(0, c.up_hubs - CASE WHEN s.typical_sell > 0 AND (s.sell_far & 1) = 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) >= 5.0 THEN 1 ELSE 0 END)
         WHEN COALESCE(s.mover_chg_7v30, s.sell_chg_7d) < 0 THEN
-            GREATEST(0, c.down_hubs - CASE WHEN s.typical_sell > 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) <= -5.0 THEN 1 ELSE 0 END)
+            GREATEST(0, c.down_hubs - CASE WHEN s.typical_sell > 0 AND (s.sell_far & 1) = 0 AND s.isk_traded_7d > 0 AND COALESCE(s.mover_chg_7v30, s.sell_chg_7d) <= -5.0 THEN 1 ELSE 0 END)
         ELSE 0
     END::bigint AS confirmed) v
     WHERE s.region_id = ANY($1::bigint[])
@@ -4985,8 +5116,8 @@ type RefreshMarketHubConfirmationParams struct {
 
 // Updates confirmed_hubs across the trade hub regions for the swept
 // types: how many other hub regions show a move of at least 5% in the
-// same direction with recorded trade activity. Only rows whose count
-// changes are written. A row a hub's sweep store holds is skipped
+// same direction with recorded trade activity, its sell side not
+// flagged far (schema 204). Only rows whose count changes are written. A row a hub's sweep store holds is skipped
 // (SKIP LOCKED) and set by the next refresh, so the refresh never
 // waits on a store and the two cannot deadlock.
 func (q *Queries) RefreshMarketHubConfirmation(ctx context.Context, arg RefreshMarketHubConfirmationParams) (int64, error) {

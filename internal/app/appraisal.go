@@ -130,7 +130,9 @@ func typicalForMode(own *db.MarketRegionStat, mode string) (appraisalPrice, bool
 	}
 	switch mode {
 	case module.AppraisalModeBuy:
-		if own.TypicalBuy > 0 {
+		// A buy side with no bid near its anchor (buy_far, schema 204)
+		// has no typical to price at.
+		if own.TypicalBuy > 0 && own.BuyFar&farNoneInBand == 0 {
 			return appraisalPrice{unit: own.TypicalBuy, tier: module.AppraisalTierTypicalBuy, asOf: own.UpdatedAt, ok: true}, true
 		}
 	case module.AppraisalModeSplit:
@@ -206,9 +208,11 @@ func worthPrice(own *db.MarketRegionStat) (appraisalPrice, bool) {
 	return appraisalPrice{unit: own.Worth.Float64, tier: module.AppraisalTierWorth, asOf: ownVerifiedAt(own), ok: true}, true
 }
 
-// bestSellPrice is a row's best sell, as of the row's sweep.
+// bestSellPrice is a row's best sell, as of the row's sweep. A best
+// sell outside its side's typical band (sell_far, schema 204) is no
+// price: the order falls to the next tier.
 func bestSellPrice(own *db.MarketRegionStat) (appraisalPrice, bool) {
-	if own == nil || own.BestSell <= 0 {
+	if own == nil || own.BestSell <= 0 || own.SellFar&farBestOutside != 0 {
 		return appraisalPrice{}, false
 	}
 	return appraisalPrice{unit: own.BestSell, tier: module.AppraisalTierBestSell, asOf: ownVerifiedAt(own), ok: true}, true
@@ -382,9 +386,55 @@ func depthWalk(bk depthBook, qty int64, buy bool) (p appraisalPrice, filled int6
 }
 
 // loadBuyDepthBooks reads the buy side of typeIDs' books in
-// regionID, highest first; see loadDepthBooks.
+// regionID, highest first, without bait bids: a bid over five times
+// the side's typical anchor (typicalAnchor, read per book's source
+// region; the bids' own half nearest the spread when the rows give
+// none) is left out of the walk. See loadDepthBooks.
 func (app *Application) loadBuyDepthBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]depthBook, error) {
-	return app.loadDepthBooks(ctx, regionID, typeIDs, true)
+	books, err := app.loadDepthBooks(ctx, regionID, typeIDs, true)
+	if err != nil || len(books) == 0 {
+		return books, err
+	}
+	byRegion := make(map[int64][]int64)
+	ids := make([]int64, 0, len(books))
+	for id, bk := range books {
+		byRegion[bk.sourceRegionID] = append(byRegion[bk.sourceRegionID], id)
+		ids = append(ids, id)
+	}
+	universe, err := app.anchorFiguresFor(ctx, marketUniverseRegion, ids)
+	if err != nil {
+		return nil, fmt.Errorf("buy anchors: %w", err)
+	}
+	for region, regionIDs := range byRegion {
+		own, err := app.anchorFiguresFor(ctx, region, regionIDs)
+		if err != nil {
+			return nil, fmt.Errorf("buy anchors: %w", err)
+		}
+		for _, id := range regionIDs {
+			anchor, _ := typicalAnchor(region, own[id], universe[id], true)
+			bk := books[id]
+			bk.orders = withoutBaitBids(bk.orders, anchor)
+			books[id] = bk
+		}
+	}
+	return books, nil
+}
+
+// withoutBaitBids drops the bids over five times the anchor from a buy
+// side read best first; with no anchor, trimSorted's own (the half of
+// the side nearest the spread) is the one.
+func withoutBaitBids(orders []depthOrder, anchor float64) []depthOrder {
+	if len(orders) == 0 {
+		return orders
+	}
+	limit := trimSorted(len(orders), func(i int) float64 { return orders[i].price }, anchor).Anchor * typicalBandFactor
+	kept := make([]depthOrder, 0, len(orders))
+	for _, o := range orders {
+		if o.price <= limit {
+			kept = append(kept, o)
+		}
+	}
+	return kept
 }
 
 // loadSellDepthBooks reads the sell side of typeIDs' books in

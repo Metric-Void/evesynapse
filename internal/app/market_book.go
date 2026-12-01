@@ -17,7 +17,9 @@ import (
 	"sync"
 	"time"
 
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/markethistory"
 )
 
 // bookCacheTTL is how long a fetched order book is served again
@@ -185,10 +187,11 @@ type bookStats struct {
 }
 
 // sortedBookStats computes bookStats over one side's orders, already
-// sorted by price (ascending, or descending for a buy side read best
-// first), by index: no copy and no sort per view. ok is false for an
-// empty side. It gives the same figures as summarizePrices.
-func sortedBookStats(orders []esi.MarketOrder, descending bool) (bookStats, bool) {
+// sorted best first (sells ascending, buys descending), by index: no
+// copy and no sort per view. The median is the trimmed typical around
+// anchor (trimSorted); the band counts every order. ok is false for an
+// empty side.
+func sortedBookStats(orders []esi.MarketOrder, descending bool, anchor float64) (bookStats, bool) {
 	n := len(orders)
 	if n == 0 {
 		return bookStats{}, false
@@ -200,29 +203,165 @@ func sortedBookStats(orders []esi.MarketOrder, descending bool) (bookStats, bool
 		}
 		return orders[i].Price
 	}
-	median := at(n / 2)
-	if n%2 == 0 {
-		median = (at(n/2-1) + at(n/2)) / 2
-	}
 	return bookStats{
-		Median: median,
+		Median: trimSorted(n, func(i int) float64 { return orders[i].Price }, anchor).Median,
 		Low90:  at(percentileIndexNR(n, 10)),
 		High90: at(percentileIndexNR(n, 90)),
 	}, true
 }
 
-// summarizePrices is the unsorted form of sortedBookStats: the same
-// median / 9-in-10 math over one side's raw order prices, for
-// callers that stream a book page by page and never hold whole
-// orders (the region sweep, market_region_stats.go). prices is
-// sorted in place.
-func summarizePrices(prices []float64) bookStats {
-	sort.Float64s(prices)
-	return bookStats{
-		Median: medianPrice(prices),
-		Low90:  pricePercentileNR(prices, 10),
-		High90: pricePercentileNR(prices, 90),
+// typicalBandFactor bounds the orders a typical counts: those within
+// [anchor/5, anchor*5] (Nate, 2026-12-01).
+const typicalBandFactor = 5
+
+// The far flags a side is stored with (market_region_stats sell_far
+// and buy_far, schema 204), as bits.
+const (
+	farNoneInBand  int16 = 1 // no order inside the band: the side keeps its own median
+	farBestOutside int16 = 2 // the best order is outside the band (a bait bid, a far ask)
+)
+
+// sideTrim is one side's typical under the trimmed rule.
+type sideTrim struct {
+	Median        float64 // median of the kept orders; the plain median of all when none are kept
+	Kept          int     // orders inside the band
+	Anchor        float64 // the anchor used
+	Far           bool    // no order inside the band: the side keeps its own figure, flagged
+	BestFar       bool    // the best order is outside the band (bait bid, far ask)
+	Low90, High90 float64 // the 9-in-10 band of the kept orders (of every order when none are kept)
+}
+
+// flags is the side's far flags as stored.
+func (t sideTrim) flags() int16 {
+	var f int16
+	if t.Far {
+		f |= farNoneInBand
 	}
+	if t.BestFar {
+		f |= farBestOutside
+	}
+	return f
+}
+
+// trimSide takes one side's prices sorted best first (sells
+// ascending, buys descending) and an anchor (<= 0: none); an empty
+// side returns the zero value. It keeps the orders within
+// [anchor/5, anchor*5]; with no anchor it anchors on the median of the
+// half of the book nearest the spread (the first ceil(n/2)).
+func trimSide(prices []float64, anchor float64) sideTrim {
+	return trimSorted(len(prices), func(i int) float64 { return prices[i] }, anchor)
+}
+
+// trimSorted is trimSide over n prices read best first through at, so
+// a held or stored side needs no copy. It is the one place the typical
+// rule lives: every typical (the sweep's region and station rows, the
+// item page) is its Median. Sorted best first, the kept orders are one
+// run, found by binary search.
+func trimSorted(n int, at func(int) float64, anchor float64) sideTrim {
+	if n == 0 {
+		return sideTrim{}
+	}
+	if anchor <= 0 {
+		anchor = medianRun(at, 0, (n+1)/2)
+	}
+	lo, hi := anchor/typicalBandFactor, anchor*typicalBandFactor
+	ascending := at(0) <= at(n-1)
+	from := sort.Search(n, func(i int) bool {
+		if ascending {
+			return at(i) >= lo
+		}
+		return at(i) <= hi
+	})
+	to := sort.Search(n, func(i int) bool {
+		if ascending {
+			return at(i) > hi
+		}
+		return at(i) < lo
+	})
+	t := sideTrim{Anchor: anchor, BestFar: at(0) < lo || at(0) > hi}
+	if to > from {
+		t.Kept = to - from
+	} else {
+		t.Far = true
+		from, to = 0, n
+	}
+	t.Median = medianRun(at, from, to)
+	// rank r is the r-th lowest price of the run.
+	rank := func(r int) float64 {
+		if ascending {
+			return at(from + r)
+		}
+		return at(to - 1 - r)
+	}
+	t.Low90, t.High90 = rank(percentileIndexNR(to-from, 10)), rank(percentileIndexNR(to-from, 90))
+	return t
+}
+
+// medianRun is the median of the sorted prices at [from, to), to > from.
+func medianRun(at func(int) float64, from, to int) float64 {
+	m := to - from
+	mid := from + m/2
+	if m%2 == 1 {
+		return at(mid)
+	}
+	return (at(mid-1) + at(mid)) / 2
+}
+
+// anchorFigures are the stored figures of one stats row an anchor is
+// read from.
+type anchorFigures struct {
+	typicalSell, typicalBuy            float64
+	iskTraded7d, avgOrders7d, avgVol7d float64
+}
+
+// figuresOfStat reads a stats row's anchor figures; nil reads as none.
+func figuresOfStat(r *db.MarketRegionStat) anchorFigures {
+	if r == nil {
+		return anchorFigures{}
+	}
+	return anchorFigures{typicalSell: r.TypicalSell, typicalBuy: r.TypicalBuy,
+		iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
+}
+
+// tradedAnchor is the 7-day traded average when the item passes the
+// shared activity floors in the region (markethistory), else 0.
+func (f anchorFigures) tradedAnchor(regionID int64) float64 {
+	if f.iskTraded7d < float64(markethistory.DefaultMinISK(regionID)) || f.avgOrders7d < float64(markethistory.DefaultMinTrades) {
+		return 0
+	}
+	return tradedAvg7d(f.iskTraded7d, f.avgVol7d)
+}
+
+// anchorSource names where a side's anchor came from.
+type anchorSource int
+
+const (
+	anchorOwnBook  anchorSource = iota // none: the side's own half nearest the spread
+	anchorTraded                       // the region's 7-day traded average
+	anchorUniverse                     // the Universe typical at its last sweep
+)
+
+// typicalAnchor picks one side's anchor (Nate, 2026-12-01), first
+// available: the region's own 7-day traded average when the item
+// passes the activity floors there; the Universe region's typical for
+// the side; else 0, and trimSide anchors on the side's own orders.
+// own is the region's row, universe the Universe row (ignored for the
+// Universe region itself).
+func typicalAnchor(regionID int64, own, universe anchorFigures, buy bool) (float64, anchorSource) {
+	if p := own.tradedAnchor(regionID); p > 0 {
+		return p, anchorTraded
+	}
+	if regionID == marketUniverseRegion {
+		return 0, anchorOwnBook
+	}
+	p := universe.typicalSell
+	if buy {
+		p = universe.typicalBuy
+	}
+	if p > 0 {
+		return p, anchorUniverse
+	}
+	return 0, anchorOwnBook
 }
 
 // sideStats is the full order-book statistics set for one side of
@@ -235,17 +374,29 @@ type sideStats struct {
 	bookStats
 	Avg, Best, Far, P5, StdDev float64
 	Orders                     int64
+	Trim                       sideTrim // the typical (Median) and its far flags
 }
 
 // summarizeSide computes the full statistics set over one side's
-// raw order prices. prices is sorted in place. The zero value is
-// returned for an empty side.
-func summarizeSide(prices []float64, buy bool) sideStats {
+// raw order prices, its median trimmed around anchor (trimSorted).
+// prices is sorted in place. The zero value is returned for an empty
+// side.
+func summarizeSide(prices []float64, buy bool, anchor float64) sideStats {
 	n := len(prices)
 	if n == 0 {
 		return sideStats{}
 	}
-	out := sideStats{bookStats: summarizePrices(prices), Orders: int64(n)}
+	sort.Float64s(prices)
+	bestFirst := func(i int) float64 { return prices[i] }
+	if buy {
+		bestFirst = func(i int) float64 { return prices[n-1-i] }
+	}
+	trim := trimSorted(n, bestFirst, anchor)
+	out := sideStats{
+		bookStats: bookStats{Median: trim.Median, Low90: pricePercentileNR(prices, 10), High90: pricePercentileNR(prices, 90)},
+		Orders:    int64(n),
+		Trim:      trim,
+	}
 	var sum float64
 	for _, p := range prices {
 		sum += p
@@ -265,16 +416,6 @@ func summarizeSide(prices []float64, buy bool) sideStats {
 		out.P5 = pricePercentileNR(prices, 5)
 	}
 	return out
-}
-
-// medianPrice is the middle of ascending prices, averaging the
-// two middle values on an even count.
-func medianPrice(sorted []float64) float64 {
-	n := len(sorted)
-	if n%2 == 1 {
-		return sorted[n/2]
-	}
-	return (sorted[n/2-1] + sorted[n/2]) / 2
 }
 
 // percentileIndexNR returns the nearest-rank index for the p-th
@@ -299,7 +440,7 @@ func pricePercentileNR(sorted []float64, p float64) float64 {
 
 // bookSideBand90 returns the Low90 and High90 price bounds for a
 // non-empty price-ascending slice of bookOrder, using the exact same
-// nearest-rank percentiles as summarizePrices.
+// nearest-rank percentiles as summarizeSide.
 func bookSideBand90(side []bookOrder) (low90, high90 float64) {
 	return side[percentileIndexNR(len(side), 10)].Price, side[percentileIndexNR(len(side), 90)].Price
 }

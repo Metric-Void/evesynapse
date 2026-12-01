@@ -47,11 +47,7 @@
 <section class="l-panel tr-changes">
   <div class="l-pane-bar">
     <h2 class="l-pane-title">{{.RegionName}} <small>up to 100 changes</small></h2>
-    {{if .RawMode}}
-    <span class="fchip tr-chip">All gates off (raw mode)</span>
-    {{else}}
     <span class="fchip tr-chip">ISK traded/day >= {{.MinISKLabel}} · Trades/day >= {{.MinTrades}}</span>
-    {{end}}
   </div>
 {{if .Changes}}
 <div class="tw" tabindex="0" role="region" aria-label="Market changes in {{.RegionName}}">
@@ -73,7 +69,7 @@
 </div>
 <p class="prose tr-note">Detected at each sweep by comparing the 7-day traded median against the 30-day traded median (and supply and spread against the trailing 7-day baseline), kept for 30 days. Only items clearing the hub ISK traded/day and trades/day floors are recorded; price moves require at least 10% in The Forge, 15% in Domain and Sinq Laison, or 20% in Heimatar and Metropolis, plus three times the item's daily swing.</p>
 {{else}}
-<p class="tr-note">Nothing in {{.RegionName}} cleared those filters in that span. Try a lower ISK traded/day or trades/day floor, or switch Rank by to Raw % move.</p>
+<p class="tr-note">Nothing in {{.RegionName}} cleared those filters in that span. Try a lower ISK traded/day or trades/day floor.</p>
 {{end}}
 </section>
 {{else if .HasData}}
@@ -86,7 +82,7 @@
     <span class="fchip tr-chip">{{.ModeLabel}}{{if ne .Mode "volatile"}}, {{.Period}} {{if eq .Period 1}}day{{else}}days{{end}}{{end}}</span>
     <span class="fchip tr-chip">{{.SortLabel}}</span>
     {{if .RawMode}}
-    <span class="fchip tr-chip">All gates off · warning signs shown</span>
+    <span class="fchip tr-chip">ISK/day >= {{.MinISKLabel}} · Trades/day >= {{.MinTrades}} · warning signs shown</span>
     {{else if eq .Sort "confirmed"}}
     <span class="fchip tr-chip">ISK/day >= {{.MinISKLabel}} · Trades/day >= {{.MinTrades}}{{if and (ne .Mode "volatile") (eq .Period 7)}} · 4+ of 7d held{{end}} · 7d vol >= 30d</span>
     {{else}}
@@ -158,12 +154,12 @@
   </table>
   </div>
   {{if .RawMode}}
-  <p class="prose tr-note">Raw % mode removes every volume, ISK, trade-count, and persistence gate so you can inspect thin or manipulated markets directly. Warning badges flag items with under 10 trades/day, a widening spread, or a move seen in only one trade hub.</p>
+  <p class="prose tr-note">Raw % mode keeps the ISK and trade-count floors but skips the volume and persistence checks. Warning badges flag items with under 10 trades/day, a widening spread, or a move seen in only one trade hub. Items with under 5 sell orders, or with every ask far from the usual price, are left out.</p>
   {{else}}
-  <p class="prose tr-note">Prices in ISK. Volume-confirmed moves score the 7-day vs 30-day median daily traded price move from market history weighted by 7-day average daily ISK traded, requiring at least 4 of 7 days held and 7-day volume at or above the 30-day average. Typical ask changes compare the typical sell now against our own daily close 1, 7 or 30 days before. Badges mark moves confirmed in at least one other trade hub.</p>
+  <p class="prose tr-note">Prices in ISK. Volume-confirmed moves score the 7-day vs 30-day median daily traded price move from market history weighted by 7-day average daily ISK traded, requiring at least 4 of 7 days held and 7-day volume at or above the 30-day average. Typical ask changes compare the typical sell now against our own daily close 1, 7 or 30 days before. Badges mark moves confirmed in at least one other trade hub. Items with under 5 sell orders, or with every ask far from the usual price, are left out.</p>
   {{end}}
   {{else}}
-  <p class="tr-note">Nothing in {{.RegionName}} clears those filters. Try a lower ISK traded/day or trades/day floor, or switch Rank by to Raw % move.</p>
+  <p class="tr-note">Nothing in {{.RegionName}} clears those filters. Try a lower ISK traded/day or trades/day floor.</p>
   {{end}}
 </section>
 

@@ -266,10 +266,11 @@ func (b *hubBook) itemOrders(typeID int64) (sells, buys []esi.MarketOrder) {
 // itemView reads one item out of a held book for a market item view:
 // the top rows of each side (sells price-ascending, buys
 // price-descending, Issued left empty since the page never shows it)
-// and the whole-book figures, without walking the book. The cost of a
-// view does not grow with the book. An item absent from the book has
-// no orders there.
-func (b *hubBook) itemView(typeID int64, rows int) (sells, buys []esi.MarketOrder, fig itemBookFigures) {
+// and the whole-book figures, without walking the book: the typicals
+// trim around the anchors given (trimSorted, a binary search). The
+// cost of a view does not grow with the book. An item absent from the
+// book has no orders there.
+func (b *hubBook) itemView(typeID int64, rows int, sellAnchor, buyAnchor float64) (sells, buys []esi.MarketOrder, fig itemBookFigures) {
 	tb := b.types[typeID]
 	if tb == nil {
 		return []esi.MarketOrder{}, []esi.MarketOrder{}, fig
@@ -289,14 +290,17 @@ func (b *hubBook) itemView(typeID int64, rows int) (sells, buys []esi.MarketOrde
 			break
 		}
 	}
-	// Both sides are held price-ascending: index i is the i-th lowest.
-	if len(tb.sells) > 0 {
+	// Both sides are held price-ascending: index i is the i-th lowest,
+	// and a buy side reads best first from the end.
+	if n := len(tb.sells); n > 0 {
 		low, high := bookSideBand90(tb.sells)
-		fig.sell, fig.hasSell = bookStats{Median: medianBookPrice(tb.sells), Low90: low, High90: high}, true
+		median := trimSorted(n, func(i int) float64 { return tb.sells[i].Price }, sellAnchor).Median
+		fig.sell, fig.hasSell = bookStats{Median: median, Low90: low, High90: high}, true
 	}
-	if len(tb.buys) > 0 {
+	if n := len(tb.buys); n > 0 {
 		low, high := bookSideBand90(tb.buys)
-		fig.buy, fig.hasBuy = bookStats{Median: medianBookPrice(tb.buys), Low90: low, High90: high}, true
+		median := trimSorted(n, func(i int) float64 { return tb.buys[n-1-i].Price }, buyAnchor).Median
+		fig.buy, fig.hasBuy = bookStats{Median: median, Low90: low, High90: high}, true
 	}
 	return sells, buys, fig
 }

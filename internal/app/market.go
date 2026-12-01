@@ -1053,6 +1053,52 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	return value, note
 }
 
+// viewTypicalAnchors reads the anchors an item view trims its typicals
+// around (typicalAnchor): the region's own row, and the Universe row
+// only when the own row gives no traded anchor.
+func (app *Application) viewTypicalAnchors(ctx context.Context, regionID, typeID int64) (sell, buy float64) {
+	own := app.anchorRow(ctx, regionID, typeID)
+	var universe anchorFigures
+	if regionID != marketUniverseRegion && own.tradedAnchor(regionID) <= 0 {
+		universe = app.anchorRow(ctx, marketUniverseRegion, typeID)
+	}
+	sell, _ = typicalAnchor(regionID, own, universe, false)
+	buy, _ = typicalAnchor(regionID, own, universe, true)
+	return sell, buy
+}
+
+// anchorRow is one stats row's anchor figures: from the resident stat
+// pack for the regions it holds, else one stored read. A missing row
+// gives none.
+func (app *Application) anchorRow(ctx context.Context, regionID, typeID int64) anchorFigures {
+	if statPackRegion(regionID) && app.statPackSnapshot() != nil {
+		idx := &app.statPackIdx
+		idx.mu.RLock()
+		snap := idx.snap
+		var row db.MarketRegionStat
+		var ok bool
+		if snap != nil {
+			row, ok = snap.regionStats[statPackKey{regionID: regionID, typeID: typeID}]
+		}
+		idx.mu.RUnlock()
+		if snap != nil {
+			if !ok {
+				return anchorFigures{}
+			}
+			return figuresOfStat(&row)
+		}
+	}
+	r, err := app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID})
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logging.Errorf("market: anchor row for type %d in region %d: %v", typeID, regionID, err)
+		}
+		return anchorFigures{}
+	}
+	row := db.MarketRegionStat(r)
+	return figuresOfStat(&row)
+}
+
 // itemBookFigures are the whole-book figures a market item view shows
 // beside its top rows: depth, the hub station's best prices, the best
 // sell and the typicals.
@@ -1067,8 +1113,9 @@ type itemBookFigures struct {
 // orderFigures reads the figures off a whole book read as rows (sells
 // price-ascending, buys price-descending): a live, fetched or recently
 // cached book, or the stored top rows. station is the region's hub
-// station, 0 for a region without one.
-func orderFigures(sells, buys []esi.MarketOrder, station int64) itemBookFigures {
+// station, 0 for a region without one; the typicals trim around the
+// anchors (viewTypicalAnchors).
+func orderFigures(sells, buys []esi.MarketOrder, station int64, sellAnchor, buyAnchor float64) itemBookFigures {
 	fig := itemBookFigures{sellOrders: len(sells), buyOrders: len(buys)}
 	seen := make(map[int64]bool)
 	for _, o := range sells {
@@ -1080,8 +1127,8 @@ func orderFigures(sells, buys []esi.MarketOrder, station int64) itemBookFigures 
 	for _, o := range buys {
 		fig.note(seen, station, o.Price, o.LocationID, o.VolumeRemain, true)
 	}
-	fig.sell, fig.hasSell = sortedBookStats(sells, false)
-	fig.buy, fig.hasBuy = sortedBookStats(buys, true)
+	fig.sell, fig.hasSell = sortedBookStats(sells, false, sellAnchor)
+	fig.buy, fig.hasBuy = sortedBookStats(buys, true, buyAnchor)
 	return fig
 }
 
@@ -1154,7 +1201,8 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			sells, buys = ls, lb
 			item.bookPath = "live"
 		} else {
-			sells, buys, fig = held.itemView(typeID, maxExpandedMarketOrders)
+			sellAnchor, buyAnchor := app.viewTypicalAnchors(ctx, regionID, typeID)
+			sells, buys, fig = held.itemView(typeID, maxExpandedMarketOrders, sellAnchor, buyAnchor)
 			presorted, heldView = true, true
 			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), held.sweptAt), held.sweptAt
 			item.bookPath = "held"
@@ -1195,7 +1243,13 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		sort.Slice(buys, func(i, j int) bool { return buys[i].Price > buys[j].Price })
 	}
 	if !heldView {
-		fig = orderFigures(sells, buys, marketHubStations[regionID])
+		// The stored rows' typicals come from their stats row: no
+		// anchors needed.
+		var sellAnchor, buyAnchor float64
+		if fromSnapshot == nil {
+			sellAnchor, buyAnchor = app.viewTypicalAnchors(ctx, regionID, typeID)
+		}
+		fig = orderFigures(sells, buys, marketHubStations[regionID], sellAnchor, buyAnchor)
 	}
 	if fromSnapshot != nil {
 		item.SellOrders = int(fromSnapshot.SellOrders)
