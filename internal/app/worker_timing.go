@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"runtime/metrics"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +56,9 @@ type workerTiming struct {
 	RateHeld int
 	Budgets  []esi.RateHeadroom
 	Phases   []phaseTiming
+	// CharacterBreakdown is the character pass by part, summed across
+	// its lanes (characterPassTimes.summary), for the overrun log.
+	CharacterBreakdown string
 }
 
 // phaseClock times the parts of a cycle, one after another.
@@ -285,4 +290,119 @@ func logWorkerOverrun(t workerTiming) {
 		}
 	}
 	logging.Warnf("worker: the cycle took %s, longer than the minute between cycles (%s)", shortDuration(t.Took), strings.Join(parts, ", "))
+	if t.CharacterBreakdown != "" {
+		logging.Warnf("worker: characters breakdown: %s", t.CharacterBreakdown)
+	}
+}
+
+// characterPassTimes sums how long the character pass spent in each of
+// its parts, across all its lanes, and how long the slowest character
+// took. The lanes run side by side, so the parts add up to more than
+// the phase's own time. Kept for the overrun log only.
+type characterPassTimes struct {
+	took      map[string]time.Duration
+	slowest   time.Duration
+	slowestID int64
+}
+
+func (t *characterPassTimes) add(name string, d time.Duration) {
+	if t.took == nil {
+		t.took = map[string]time.Duration{}
+	}
+	t.took[name] += d
+}
+
+// character notes one character's whole refresh.
+func (t *characterPassTimes) character(id int64, d time.Duration) {
+	if d > t.slowest {
+		t.slowest, t.slowestID = d, id
+	}
+}
+
+func (t *characterPassTimes) merge(o characterPassTimes) {
+	for name, d := range o.took {
+		t.add(name, d)
+	}
+	t.character(o.slowestID, o.slowest)
+}
+
+// summary writes the parts longest first, leaving out those under a
+// tenth of a second: "core 20s, ledger 12s, slowest 9.1s (character
+// 90000001)". Empty when no character was refreshed.
+func (t characterPassTimes) summary() string {
+	if len(t.took) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(t.took))
+	for name, d := range t.took {
+		if d >= 100*time.Millisecond {
+			names = append(names, name)
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if t.took[names[i]] != t.took[names[j]] {
+			return t.took[names[i]] > t.took[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	parts := make([]string, 0, len(names)+1)
+	for _, name := range names {
+		parts = append(parts, name+" "+shortDuration(t.took[name]))
+	}
+	parts = append(parts, fmt.Sprintf("slowest %s (character %d)", shortDuration(t.slowest), t.slowestID))
+	return strings.Join(parts, ", ")
+}
+
+// runtimeSample is the Go runtime's own figures at one moment. The
+// worker logs them every ten minutes so a slow cycle can be told apart
+// as load (GC share, goroutines) or as drift over uptime (heap and
+// live objects that only grow).
+type runtimeSample struct {
+	heap, total, objects, goroutines, gcCycles uint64
+	gcCPU, allCPU                              float64 // seconds
+}
+
+var runtimeSampleNames = [...]string{
+	"/memory/classes/heap/objects:bytes",
+	"/memory/classes/total:bytes",
+	"/gc/heap/objects:objects",
+	"/sched/goroutines:goroutines",
+	"/gc/cycles/total:gc-cycles",
+	"/cpu/classes/gc/total:cpu-seconds",
+	"/cpu/classes/total:cpu-seconds",
+}
+
+func readRuntimeSample() runtimeSample {
+	var samples [len(runtimeSampleNames)]metrics.Sample
+	for i, name := range runtimeSampleNames {
+		samples[i].Name = name
+	}
+	metrics.Read(samples[:])
+	u := func(i int) uint64 {
+		if samples[i].Value.Kind() == metrics.KindUint64 {
+			return samples[i].Value.Uint64()
+		}
+		return 0
+	}
+	f := func(i int) float64 {
+		if samples[i].Value.Kind() == metrics.KindFloat64 {
+			return samples[i].Value.Float64()
+		}
+		return 0
+	}
+	return runtimeSample{heap: u(0), total: u(1), objects: u(2), goroutines: u(3), gcCycles: u(4), gcCPU: f(5), allCPU: f(6)}
+}
+
+// since writes the sample against an earlier one: "heap 1840 MB of
+// 2310 MB, 9120000 live objects, 412 goroutines, 31 GC cycles, GC 4.2%
+// of CPU". The GC share is of all the CPU the process could have used
+// since the earlier sample (the runtime's own estimate).
+func (s runtimeSample) since(prev runtimeSample) string {
+	share := 0.0
+	if all := s.allCPU - prev.allCPU; all > 0 {
+		share = (s.gcCPU - prev.gcCPU) / all * 100
+	}
+	const mb = 1 << 20
+	return fmt.Sprintf("heap %d MB of %d MB, %d live objects, %d goroutines, %d GC cycles, GC %.1f%% of CPU",
+		s.heap/mb, s.total/mb, s.objects, s.goroutines, s.gcCycles-prev.gcCycles, share)
 }

@@ -311,6 +311,9 @@ func (app *Application) runWorker(ctx context.Context) {
 	defer cycle.Stop()
 	defer heartbeat.Stop()
 	defer sdeTick.Stop()
+	// The Go runtime's figures go out with the heartbeat, each
+	// against the last (worker_timing.go).
+	runtimeLast := readRuntimeSample()
 
 	// First pass right away so a cold start doesn't wait a minute for
 	// fresh data.
@@ -322,6 +325,9 @@ func (app *Application) runWorker(ctx context.Context) {
 			return
 		case <-heartbeat.C:
 			logging.Infof("worker: alive")
+			runtimeNow := readRuntimeSample()
+			logging.Infof("worker: runtime: %s", runtimeNow.since(runtimeLast))
+			runtimeLast = runtimeNow
 		case <-sdeTick.C:
 			runGuarded("SDE maintenance", func() { app.sdeMaintenance(ctx) })
 		case <-cycle.C:
@@ -481,6 +487,7 @@ func (app *Application) refreshCycle(ctx context.Context) {
 		// The contests moved: fights open and end (sov_fights.go).
 		app.syncSovFights(ctx)
 	}
+	clock.mark("places and sov", time.Now())
 
 	// The character pass, several characters at a time
 	// (worker_lanes.go).
@@ -570,6 +577,7 @@ func (app *Application) refreshCycle(ctx context.Context) {
 	timing.Took, timing.Phases = time.Since(clock.start), clock.phases
 	timing.Fetches, timing.Deferred = c.allowance.used(app.fetchesPerCycle()), c.deferred
 	timing.RateHeld = c.rateHeld
+	timing.CharacterBreakdown = c.times.summary()
 	timing.Budgets = app.esi.TakeRateBudgets()
 	app.recordWorkerTiming(timing)
 	// The analytics flush rides the cycle's end: the per-minute
@@ -615,6 +623,9 @@ type cycleState struct {
 	current       int64
 	characterHeld bool
 	rateHeld      int
+	// times is how long the character pass spent in each part
+	// (worker_timing.go), for the overrun log.
+	times characterPassTimes
 }
 
 // pass runs one piece of the cycle, unless ESI has already said to
@@ -693,6 +704,17 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	}
 	ctx = esi.WithCharacter(ctx, ch.CharacterID)
 
+	// Each part's time goes to the cycle's character breakdown
+	// (worker_timing.go).
+	began := time.Now()
+	lap := began
+	step := func(name string) {
+		now := time.Now()
+		c.times.add(name, now.Sub(lap))
+		lap = now
+	}
+	defer func() { c.times.character(ch.CharacterID, time.Since(began)) }()
+
 	// How often this character's data is refreshed follows how
 	// recently anyone looked at its account (worker_tiers.go). With
 	// nothing due it is left alone, before its token is touched.
@@ -700,6 +722,7 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	tier := app.tierOf(ch, now)
 	fresh, coreDue := c.coreFreshness(ctx, ch, tier, now)
 	further := app.activity.furtherDue(ch.CharacterID, tierFurtherHold(tier), now)
+	step("due checks")
 	if !coreDue && !further {
 		return true
 	}
@@ -709,13 +732,16 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	// login, and fetching would only fail three more times.
 	// (A definitive rejection parks the character inside
 	// validAccessToken, see auth_links.go.)
-	if _, err := app.validAccessToken(ctx, ch); err != nil {
+	_, err := app.validAccessToken(ctx, ch)
+	step("token")
+	if err != nil {
 		logging.Warnf("worker: token for character %d unusable: %v", ch.CharacterID, err)
 		c.failed++
 		return false
 	}
 
 	c.refreshCoreSnapshots(ctx, ch, fresh)
+	step("core")
 	if !further {
 		return true
 	}
@@ -727,6 +753,7 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	c.characterPass("warming killmail details", ch, func() (int, bool) {
 		return app.warmKillmailDetails(ctx, ch)
 	})
+	step("killmails")
 
 	// Corporation datasets: the corp_* snapshots behind the
 	// corporation subpages, plus the details behind the corp's
@@ -742,6 +769,7 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 		}
 		return stored + warmed, limited
 	})
+	step("corp")
 
 	// Economy datasets: the wallet/orders/
 	// contracts/industry snapshots, plus the contract item
@@ -754,6 +782,7 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 		}
 		return stored + warmed, limited
 	})
+	step("economy")
 
 	// Datasets: planetary industry (colonies +
 	// layouts, planets_worker.go) and mail/calendar/contacts
@@ -764,9 +793,11 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	c.characterPass("refreshing planetary industry", ch, func() (int, bool) {
 		return app.refreshPlanetarySnapshots(ctx, ch, c.allowance)
 	})
+	step("planets")
 	c.characterPass("refreshing mail/calendar/contacts", ch, func() (int, bool) {
 		return app.refreshCommsSnapshots(ctx, ch, c.allowance)
 	})
+	step("comms")
 
 	// The names players gave their ships and containers, for the
 	// Assets page (char_assets_names_worker.go). At most one call per
@@ -774,30 +805,36 @@ func (c *cycleState) refreshCharacter(ctx context.Context, ch db.Character) bool
 	c.characterPass("warming asset names", ch, func() (int, bool) {
 		return app.warmCharacterAssetNames(ctx, ch)
 	})
+	step("asset names")
 
 	// Daily wallet history (schema 019): record today from
 	// the snapshots just stored. Pure local reads, no fetch
 	// budget spent, no extra ESI calls.
 	app.sampleWalletHistory(ctx, ch, time.Now())
+	step("wallet history")
 
 	// Per-location asset values (schema 119): fold the asset
 	// snapshot just stored into the Assets page directory's
 	// rows, at the same house prices as the net worth sample.
 	app.refreshAssetLocationValues(ctx, ch)
+	step("asset values")
 
 	// Blueprint buildability (schema 122): judge each owned
 	// blueprint against the skill and asset snapshots just stored.
 	app.refreshBlueprintBuildable(ctx, ch)
+	step("blueprints")
 
 	// Doctrine readiness (schema 183): which of the account's
 	// pilots can fly each fit of its doctrines, against the skill
 	// snapshots just stored.
 	app.refreshDoctrineReadiness(ctx, ch.UserID)
+	step("doctrines")
 
 	// Profit ledger (schema 104): fold the journal, transaction and
 	// job snapshots just stored into the durable ledger and its
 	// attribution, after the day's net worth sample it reads.
 	app.refreshProfitLedger(ctx, ch, time.Now())
+	step("ledger")
 	return true
 }
 
