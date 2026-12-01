@@ -1848,6 +1848,12 @@ type MarketRegionStat struct {
 	TradedAvg30d      float64         `json:"traded_avg_30d"`
 	TradedAvgPrev7d   float64         `json:"traded_avg_prev7d"`
 	Worth             sql.NullFloat64 `json:"worth"`
+	SellFar           int16           `json:"sell_far"`
+	BuyFar            int16           `json:"buy_far"`
+	SellExpectLo      float64         `json:"sell_expect_lo"`
+	SellExpectHi      float64         `json:"sell_expect_hi"`
+	BuyExpectLo       float64         `json:"buy_expect_lo"`
+	BuyExpectHi       float64         `json:"buy_expect_hi"`
 }
 
 type MarketRegionStatsDaily struct {

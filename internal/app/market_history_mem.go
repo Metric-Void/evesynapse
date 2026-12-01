@@ -394,10 +394,7 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 		return f
 	}
 	maxDate := days[len(days)-1].date
-	ref := today - 1
-	if maxDate >= today-2 && maxDate <= today {
-		ref = maxDate
-	}
+	ref := historyRefDay(days, today)
 	var (
 		vol7Sum, vol30Sum float64
 		vol7N, vol30N     int
@@ -468,6 +465,38 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 		}
 	}
 	return f
+}
+
+// historyRefDay is the day the traded windows end on: the newest
+// recorded day when it is at most two days old, else yesterday. days
+// is non-empty and date-ascending.
+func historyRefDay(days []histDay, today int32) int32 {
+	if maxDate := days[len(days)-1].date; maxDate >= today-2 && maxDate <= today {
+		return maxDate
+	}
+	return today - 1
+}
+
+// tradedBand30d is the P10 and P90 (nearest rank) of the daily average
+// traded prices over the 30 days figuresFromHistory's 30-day figures
+// cover, days with trades only: the range a traded typical anchor
+// expects. 0, 0 with no trade in the window.
+func tradedBand30d(days []histDay, today int32) [2]float64 {
+	if len(days) == 0 {
+		return [2]float64{}
+	}
+	ref := historyRefDay(days, today)
+	var avgs []float64
+	for _, d := range days {
+		if d.date >= ref-29 && d.date <= ref && d.average > 0 {
+			avgs = append(avgs, d.average)
+		}
+	}
+	if len(avgs) == 0 {
+		return [2]float64{}
+	}
+	sort.Float64s(avgs)
+	return [2]float64{pricePercentileNR(avgs, 10), pricePercentileNR(avgs, 90)}
 }
 
 // percentileCont50 is PostgreSQL's PERCENTILE_CONT(0.5): the middle

@@ -292,22 +292,23 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		t.Errorf("spread_profit sort did not rank Zeta Spread Leader ahead of Beta Confirmed Single")
 	}
 
-	// 4) Raw % mode turns off all gates and shows manipulation warning columns.
-	recRaw := get(app, nil, "/market/trends/?sort=raw_pct")
+	// 4) Raw % mode keeps the floors it is given; with them at 0 it shows
+	//    a thin spike with manipulation warning columns.
+	recRaw := get(app, nil, "/market/trends/?sort=raw_pct&minisk=0&mintrades=0")
 	if recRaw.Code != http.StatusOK {
 		t.Fatalf("GET /market/trends/?sort=raw_pct = %d", recRaw.Code)
 	}
 	rawBody := recRaw.Body.String()
 	mustContain(t, "raw % mode", rawBody,
 		"Gamma Manipulated Spike",
-		"All gates off",
+		"warning signs shown",
 		"Low",
 		"Widening",
 		"1 hub only",
 	)
 
 	// 5) What changed enforces ISK/day and trades/day floors in SQL,
-	//    and shows everything when raw_pct or 0 floors are selected.
+	//    and shows everything when 0 floors are selected.
 	today := dayStr(0)
 	if _, err := app.db.ExecContext(ctx, `
 		INSERT INTO market_changes (region_id, type_id, day, kind, before, after, pct, detected_at) VALUES
@@ -330,11 +331,11 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		t.Errorf("What changed with default 100M ISK / 10 trades floor leaked Gamma Manipulated Spike")
 	}
 
-	recChangesRaw := get(app, nil, "/market/trends/?mode=changes&sort=raw_pct")
+	recChangesRaw := get(app, nil, "/market/trends/?mode=changes&sort=raw_pct&minisk=0&mintrades=0")
 	if recChangesRaw.Code != http.StatusOK {
 		t.Fatalf("GET /market/trends/?mode=changes&sort=raw_pct = %d", recChangesRaw.Code)
 	}
-	mustContain(t, "What changed (raw mode)", recChangesRaw.Body.String(),
+	mustContain(t, "What changed (0 floors)", recChangesRaw.Body.String(),
 		"Alpha Confirmed Multi",
 		"Gamma Manipulated Spike",
 	)
@@ -394,7 +395,7 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		t.Errorf("spread_profit movers widget top = %+v, want Zeta Spread Leader", wProfit.Rising)
 	}
 
-	wRaw := runWidget(map[string]string{"sort": moversSortRawPct})
+	wRaw := runWidget(map[string]string{"sort": moversSortRawPct, "min_isk": "0", "min_trades": "0"})
 	if len(wRaw.Rising) == 0 || wRaw.Rising[0].TypeID != typeManipulated {
 		t.Fatalf("raw_pct movers widget top = %+v, want Gamma Manipulated Spike", wRaw.Rising)
 	}

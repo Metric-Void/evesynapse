@@ -49,7 +49,7 @@ var moversSortChoices = []moversFloorChoice{
 	{moversSortConfirmed, "Volume-confirmed move"},
 	{moversSortISKMove, "ISK value of the move"},
 	{moversSortSpreadProfit, "Daily spread profit"},
-	{moversSortRawPct, "Raw % move (all gates off)"},
+	{moversSortRawPct, "Raw % move"},
 }
 
 var moversISKChoices = []moversFloorChoice{
@@ -266,16 +266,11 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	view.SortLabel = moversSortLabel(view.Sort)
 	view.UseMedian7 = moverChangeTraded(view.Sort)
 
-	effectiveMinISK := view.MinISK
-	effectiveMinTrades := view.MinTrades
-	if view.RawMode {
-		effectiveMinISK = 0
-		effectiveMinTrades = 0
-	}
-	if effectiveMinISK == 0 {
+	// The activity floors apply in every sort, raw % included.
+	if view.MinISK == 0 {
 		view.MinISKLabel = "0 ISK"
 	} else {
-		view.MinISKLabel = iskCompact(float64(effectiveMinISK)) + " ISK"
+		view.MinISKLabel = iskCompact(float64(view.MinISK)) + " ISK"
 	}
 
 	view.Picker = module.RegionPicker{Picks: app.regionPicks(ctx, marketHubRegionIDs(), view.RegionID, module.RegionQueryHref("/market/trends/", q, "region"))}
@@ -352,7 +347,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			view.Kinds = append(view.Kinds, marketTrendChoice{Label: k.label, Href: h, Active: k.key == view.Kind})
 		}
 		view.HasData = true
-		view.Changes = app.marketChangesForRegionFiltered(ctx, view.RegionID, view.Kind, view.Period, float64(effectiveMinISK), float64(effectiveMinTrades))
+		view.Changes = app.marketChangesForRegionFiltered(ctx, view.RegionID, view.Kind, view.Period, float64(view.MinISK), float64(view.MinTrades))
 		return view
 	}
 
@@ -375,8 +370,8 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		SortBy:    view.Sort,
 		Mode:      view.Mode,
 		Period:    queryPeriod,
-		MinIsk:    float64(effectiveMinISK),
-		MinTrades: float64(effectiveMinTrades),
+		MinIsk:    float64(view.MinISK),
+		MinTrades: float64(view.MinTrades),
 		RowCap:    marketTrendsRowCap,
 	})
 	if err != nil {

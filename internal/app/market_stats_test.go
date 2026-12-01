@@ -34,23 +34,23 @@ func bookOrders(prices ...float64) []esi.MarketOrder {
 }
 
 func TestSortedBookStats(t *testing.T) {
-	if _, ok := sortedBookStats(nil, false); ok {
+	if _, ok := sortedBookStats(nil, false, 0); ok {
 		t.Fatal("empty book: ok = true, want false")
 	}
 
-	one, ok := sortedBookStats(bookOrders(42), false)
+	one, ok := sortedBookStats(bookOrders(42), false, 0)
 	if !ok || one.Median != 42 || one.Low90 != 42 || one.High90 != 42 {
 		t.Fatalf("single order: %+v ok=%v, want all 42", one, ok)
 	}
 
 	// Ten orders, the top one a 400 ISK joke among 4–8 ISK asks:
-	// the median and the 9-in-10 band must not move for it.
-	sells, ok := sortedBookStats(bookOrders(4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 400), false)
+	// the typical trims it, and the 9-in-10 band does not reach it.
+	sells, ok := sortedBookStats(bookOrders(4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 400), false, 0)
 	if !ok {
 		t.Fatal("sell book: ok = false")
 	}
-	if sells.Median != 6.25 {
-		t.Errorf("sell median = %v, want 6.25", sells.Median)
+	if sells.Median != 6 {
+		t.Errorf("sell median = %v, want 6", sells.Median)
 	}
 	if sells.High90 != 8 {
 		t.Errorf("sell 9-in-10 band = %v, want 8 (joke order excluded)", sells.High90)
@@ -58,16 +58,46 @@ func TestSortedBookStats(t *testing.T) {
 
 	// Five bids with a 500 ISK bait on top, best first as the page
 	// holds a buy side: best buy is poisoned by construction; the
-	// typical bid must not be.
-	buys, ok := sortedBookStats(bookOrders(500, 4.5, 4, 3.5, 3), true)
+	// typical bid trims the bait.
+	buys, ok := sortedBookStats(bookOrders(500, 4.5, 4, 3.5, 3), true, 0)
 	if !ok {
 		t.Fatal("buy book: ok = false")
 	}
-	if buys.Median != 4 {
-		t.Errorf("buy median = %v, want 4", buys.Median)
+	if buys.Median != 3.75 {
+		t.Errorf("buy median = %v, want 3.75", buys.Median)
 	}
 	if buys.Low90 != 3 {
 		t.Errorf("buy 9-in-10 band = %v, want 3", buys.Low90)
+	}
+}
+
+// TestTrimSideKeepsOrdersNearTheAnchor pins the 2026-12-01 typical rule:
+// the median counts only orders within 5x of the anchor; a side with no
+// order near the anchor keeps its own figure and is flagged far.
+func TestTrimSideKeepsOrdersNearTheAnchor(t *testing.T) {
+	cases := []struct {
+		name    string
+		prices  []float64
+		anchor  float64
+		median  float64
+		kept    int
+		far     bool
+		bestFar bool
+	}{
+		{"empty side", nil, 0, 0, 0, false, false},
+		{"lone order, no anchor", []float64{42}, 0, 42, 1, false, false},
+		{"Epithal thin book", []float64{7.9e6, 8e6, 999e6, 1e9}, 0, 7.95e6, 2, false, false},
+		{"a cheap bait ask keeps the real asks", []float64{1e6, 8e6, 8.1e6, 8.2e6}, 0, 8.05e6, 4, false, false},
+		{"traded anchor drops a far ask", []float64{3.9e6, 4.0e6, 4.1e6, 60e6}, 2.97e6, 4.0e6, 3, false, false},
+		{"lone ask far from every other region", []float64{1e9}, 4e6, 1e9, 0, true, true},
+		{"bids with a bait on top", []float64{500, 4.5, 4, 3.5, 3}, 0, 3.75, 4, false, true},
+	}
+	for _, c := range cases {
+		got := trimSide(c.prices, c.anchor)
+		if got.Median != c.median || got.Kept != c.kept || got.Far != c.far || got.BestFar != c.bestFar {
+			t.Errorf("%s: trimSide = %+v, want median %v kept %d far %v bestFar %v",
+				c.name, got, c.median, c.kept, c.far, c.bestFar)
+		}
 	}
 }
 
@@ -75,17 +105,17 @@ func TestSortedBookStats(t *testing.T) {
 // five-percent edge on the best side, and the population mean and
 // deviation per order row.
 func TestSummarizeSide(t *testing.T) {
-	if got := summarizeSide(nil, false); got != (sideStats{}) {
+	if got := summarizeSide(nil, false, 0); got != (sideStats{}) {
 		t.Fatalf("empty side = %+v, want zero", got)
 	}
-	sell := summarizeSide([]float64{8, 4, 6, 2}, false)
+	sell := summarizeSide([]float64{8, 4, 6, 2}, false, 0)
 	if sell.Best != 2 || sell.Far != 8 || sell.P5 != 2 || sell.Avg != 5 || sell.Orders != 4 {
 		t.Errorf("sell side = %+v", sell)
 	}
 	if want := math.Sqrt(5); math.Abs(sell.StdDev-want) > 1e-9 {
 		t.Errorf("sell stddev = %v, want %v", sell.StdDev, want)
 	}
-	buy := summarizeSide([]float64{2, 8, 4, 6}, true)
+	buy := summarizeSide([]float64{2, 8, 4, 6}, true, 0)
 	if buy.Best != 8 || buy.Far != 2 || buy.P5 != 8 || buy.Median != 5 {
 		t.Errorf("buy side = %+v", buy)
 	}
@@ -152,9 +182,9 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		"4.00 <small>ISK</small>",
 		`kpi-k">Best buy`,
 		"500.00 <small>ISK</small>",
-		"Typical sell <b>6.25</b>",
+		"Typical sell <b>6.00</b>",
 		"9 in 10 sell orders at or under 8.00 ISK",
-		"Typical buy <b>4.00</b>",
+		"Typical buy <b>3.75</b>",
 		"9 in 10 buy orders at or over 3.00 ISK",
 		`kpi-k">Average price paid`,
 		`kpi-k">Estimated value`,

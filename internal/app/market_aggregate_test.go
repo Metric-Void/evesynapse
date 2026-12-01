@@ -23,9 +23,10 @@ func TestAggregateFiguresAreTheUnionOfOrders(t *testing.T) {
 	domain := newHubBook([][]esi.MarketOrder{{order(4, 4, 60008494, false), order(5, 100, 60000002, false), order(6, 2, 60000002, true)}})
 	books := map[int64]*hubBook{10000002: forge, 10000043: domain}
 
-	st, top := typeFigures(aggregateBook(books, false).types[34])
-	if st.sell.Median != 5.5 || st.sell.Best != 4 || st.sell.Far != 100 || st.sell.Orders != 4 {
-		t.Errorf("Universe sell side = median %v best %v far %v orders %d, want 5.5, 4, 100, 4", st.sell.Median, st.sell.Best, st.sell.Far, st.sell.Orders)
+	// The typical leaves the 100 ISK ask out (trimSide); Far keeps it.
+	st, top := typeFigures(aggregateBook(books, false).types[34], typeAnchors{})
+	if st.sell.Median != 5 || st.sell.Best != 4 || st.sell.Far != 100 || st.sell.Orders != 4 {
+		t.Errorf("Universe sell side = median %v best %v far %v orders %d, want 5, 4, 100, 4", st.sell.Median, st.sell.Best, st.sell.Far, st.sell.Orders)
 	}
 	if st.buy.Best != 3 || st.buy.Orders != 2 {
 		t.Errorf("Universe buy side = best %v orders %d, want 3, 2", st.buy.Best, st.buy.Orders)

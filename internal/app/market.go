@@ -1041,6 +1041,52 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	return value, note
 }
 
+// viewTypicalAnchors reads the anchors an item view trims its typicals
+// around (typicalAnchor): the region's own row, and the Universe row
+// only when the own row gives no traded anchor.
+func (app *Application) viewTypicalAnchors(ctx context.Context, regionID, typeID int64) (sell, buy float64) {
+	own := app.anchorRow(ctx, regionID, typeID)
+	var universe anchorFigures
+	if regionID != marketUniverseRegion && own.tradedAnchor(regionID) <= 0 {
+		universe = app.anchorRow(ctx, marketUniverseRegion, typeID)
+	}
+	sell, _ = typicalAnchor(regionID, own, universe, false)
+	buy, _ = typicalAnchor(regionID, own, universe, true)
+	return sell, buy
+}
+
+// anchorRow is one stats row's anchor figures: from the resident stat
+// pack for the regions it holds, else one stored read. A missing row
+// gives none.
+func (app *Application) anchorRow(ctx context.Context, regionID, typeID int64) anchorFigures {
+	if statPackRegion(regionID) && app.statPackSnapshot() != nil {
+		idx := &app.statPackIdx
+		idx.mu.RLock()
+		snap := idx.snap
+		var row db.MarketRegionStat
+		var ok bool
+		if snap != nil {
+			row, ok = snap.regionStats[statPackKey{regionID: regionID, typeID: typeID}]
+		}
+		idx.mu.RUnlock()
+		if snap != nil {
+			if !ok {
+				return anchorFigures{}
+			}
+			return figuresOfStat(&row)
+		}
+	}
+	r, err := app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID})
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logging.Errorf("market: anchor row for type %d in region %d: %v", typeID, regionID, err)
+		}
+		return anchorFigures{}
+	}
+	row := db.MarketRegionStat(r)
+	return figuresOfStat(&row)
+}
+
 // loadMarketItem builds the item view for (type, region): house
 // valuation plus the best and top orders of the regional book.
 // viewer sets the spread card's rates; anonymous renders pass
@@ -1231,11 +1277,12 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			item.BuyBand = esi.FormatISK(fromSnapshot.BuyBand)
 		}
 	} else {
-		if stats, ok := sortedBookStats(sells, false); ok {
+		sellAnchor, buyAnchor := app.viewTypicalAnchors(ctx, regionID, typeID)
+		if stats, ok := sortedBookStats(sells, false, sellAnchor); ok {
 			item.TypicalSell = esi.FormatISK(stats.Median)
 			item.SellBand = esi.FormatISK(stats.High90)
 		}
-		if stats, ok := sortedBookStats(buys, true); ok {
+		if stats, ok := sortedBookStats(buys, true, buyAnchor); ok {
 			item.TypicalBuy = esi.FormatISK(stats.Median)
 			item.BuyBand = esi.FormatISK(stats.Low90)
 		}

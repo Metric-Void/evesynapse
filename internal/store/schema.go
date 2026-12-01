@@ -1196,6 +1196,12 @@ var pgPubContractsCostToBuySchema string
 //go:embed schema_pg/203_market_basket_house_values.sql
 var pgMarketBasketHouseValuesSchema string
 
+// Step 204: typicals trimmed around an anchor, far flags and expected
+// ranges on the region stats rows.
+//
+//go:embed schema_pg/204_market_typical_trim.sql
+var pgMarketTypicalTrimSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1426,6 +1432,7 @@ func schemaSteps() []schemaStep {
 		{201, "market_region_stats_worth", pgMarketRegionStatsWorthSchema, ""},
 		{202, "pub_contracts_cost_to_buy", pgPubContractsCostToBuySchema, ""},
 		{203, "market_basket_house_values", pgMarketBasketHouseValuesSchema, ""},
+		{204, "market_typical_trim", pgMarketTypicalTrimSchema, ""},
 	}
 }
 
