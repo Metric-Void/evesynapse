@@ -52,4 +52,6 @@ tr.bk-own { --row-edge: var(--accent); --row-edge-w: 2px; }
 .bk-rename { flex-direction: column; align-items: stretch; }
 .bk-rename label { display: flex; flex-direction: column; gap: 0.3rem; }
 .bk-rename :is(input, select) { width: 100%; min-height: var(--tap); }
+.bk-rename-save[hidden] { display: none; }
+.bk-rename .region-pick { flex: none; }
 .bk-delete { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
