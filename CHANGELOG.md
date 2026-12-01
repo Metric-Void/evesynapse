@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.6.0] - 2026-11-30
+## [v1.0.6.1] - 2026-12-01
+
+Automated build of EveSynapse v1.0.6.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Reads the held book in place on the market item page by @natemsz in #702
+* Bump download-artifact, verify the AWS CLI download, and scope release permissions by @miko in #700
+
+### 🐛 Bug Fixes
+* Saves the basket card with one button by @natemsz in #704
+* Gives sweep tokens back as each page lands by @natemsz in #703
+* Prices baskets in the house order by @natemsz in #701
+
+### 🧰 Maintenance & Dependencies
+* Update Gradle to v9.9.3 by @renovate in #698
+
+## [v1.0.6.0]
 
 Automated build of EveSynapse v1.0.6.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
