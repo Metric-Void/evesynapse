@@ -1456,7 +1456,7 @@ func TestSwarmDemandAsksForNames(t *testing.T) {
 	if name := app.esi.CachedTypeName(ctx, unknownType); name != "" {
 		t.Fatalf("fixture type %d is already named %q", unknownType, name)
 	}
-	if err := app.queries.UpsertStructureSeen(ctx, 1035000000001); err != nil {
+	if err := app.queries.UpsertStructuresSeen(ctx, []int64{1035000000001}); err != nil {
 		t.Fatalf("note a structure: %v", err)
 	}
 	keys := swarm.StateFor(app).SwarmDemandKeys(ctx)
@@ -1496,7 +1496,7 @@ func TestSwarmPairNamesFlowOnDemand(t *testing.T) {
 	}
 	p.pinA(t)
 	p.b.esi.CachedTypeName(ctx, unknownType) // a reader on B misses it
-	if err := p.b.queries.UpsertStructureSeen(ctx, 1035000000001); err != nil {
+	if err := p.b.queries.UpsertStructuresSeen(ctx, []int64{1035000000001}); err != nil {
 		t.Fatalf("note the structure on B: %v", err)
 	}
 

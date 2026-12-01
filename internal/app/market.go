@@ -1077,6 +1077,9 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	// orders only), so the whole-book figures (depth, typicals,
 	// bands) come from the region stats row, not from these rows.
 	var fromSnapshot *db.MarketRegionStat
+	// presorted: the sides arrive sorted best first (the held book is
+	// sorted once by the sweep), so this view does not sort them.
+	presorted := false
 	// The held book is served at any age, with its sweep time: the
 	// last whole book the sweep read is better than none.
 	held := app.heldHubBook(regionID)
@@ -1101,7 +1104,8 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		if live {
 			sells, buys = ls, lb
 		} else {
-			sells, buys = held.itemOrders(typeID)
+			sells, buys = held.itemOrders(typeID, false)
+			presorted = true
 			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), held.sweptAt), held.sweptAt
 		}
 	} else if e, ok := app.books.get(key, time.Now()); anon && ok {
@@ -1152,14 +1156,16 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		item.BuyVolume = esi.FormatInt(buyVol)
 	}
 
-	sort.Slice(sells, func(i, j int) bool { return sells[i].Price < sells[j].Price })
-	sort.Slice(buys, func(i, j int) bool { return buys[i].Price > buys[j].Price })
+	if !presorted {
+		sort.Slice(sells, func(i, j int) bool { return sells[i].Price < sells[j].Price })
+		sort.Slice(buys, func(i, j int) bool { return buys[i].Price > buys[j].Price })
+	}
 
 	// Locations the book shows join the structure-name queue so
 	// the worker resolves their names in the background; this
 	// render only ever reads the cache (a queue note, same as the
 	// history want an item view leaves).
-	{
+	if !anon {
 		ids := make([]int64, 0, len(sells)+len(buys))
 		for _, o := range sells {
 			ids = append(ids, o.LocationID)
@@ -1167,22 +1173,32 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		for _, o := range buys {
 			ids = append(ids, o.LocationID)
 		}
-		if !anon {
-			app.noteStructureIDs(ctx, ids...)
-		}
+		app.noteStructureIDs(ctx, ids...)
 	}
 
+	// Places per view: most rows share a few stations, and each place
+	// costs name and SDE lookups.
+	places := make(map[[2]int64]placeRef, 16)
+	placeOf := func(locationID, systemID int64) placeRef {
+		k := [2]int64{locationID, systemID}
+		if ref, ok := places[k]; ok {
+			return ref
+		}
+		ref := app.orderPlace(ctx, locationID, systemID)
+		places[k] = ref
+		return ref
+	}
 	if len(sells) > 0 {
 		item.BestSellRaw = sells[0].Price
 		item.BestSell = esi.FormatISK(sells[0].Price)
 		item.BestSellVol = esi.FormatInt(sells[0].VolumeRemain)
-		item.BestSellLoc = app.orderPlace(ctx, sells[0].LocationID, sells[0].SystemID)
+		item.BestSellLoc = placeOf(sells[0].LocationID, sells[0].SystemID)
 	}
 	if len(buys) > 0 {
 		item.BestBuyRaw = buys[0].Price
 		item.BestBuy = esi.FormatISK(buys[0].Price)
 		item.BestBuyVol = esi.FormatInt(buys[0].VolumeRemain)
-		item.BestBuyLoc = app.orderPlace(ctx, buys[0].LocationID, buys[0].SystemID)
+		item.BestBuyLoc = placeOf(buys[0].LocationID, buys[0].SystemID)
 	}
 	if fromSnapshot == nil {
 		if stationID, ok := marketHubStations[regionID]; ok {
@@ -1215,19 +1231,21 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			item.BuyBand = esi.FormatISK(fromSnapshot.BuyBand)
 		}
 	} else {
-		if stats, ok := summarizeBook(sells); ok {
+		if stats, ok := sortedBookStats(sells, false); ok {
 			item.TypicalSell = esi.FormatISK(stats.Median)
 			item.SellBand = esi.FormatISK(stats.High90)
 		}
-		if stats, ok := summarizeBook(buys); ok {
+		if stats, ok := sortedBookStats(buys, true); ok {
 			item.TypicalBuy = esi.FormatISK(stats.Median)
 			item.BuyBand = esi.FormatISK(stats.Low90)
 		}
 	}
+	// Sells are sorted ascending: the first positive price is the best.
 	liveBestSell := 0.0
 	for _, o := range sells {
-		if o.Price > 0 && (liveBestSell == 0 || o.Price < liveBestSell) {
+		if o.Price > 0 {
 			liveBestSell = o.Price
+			break
 		}
 	}
 	app.attachEstimatedValue(ctx, item, liveBestSell)
@@ -1332,7 +1350,7 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		return marketOrderRow{
 			Price:    esi.FormatISK(o.Price) + " ISK",
 			Volume:   esi.FormatInt(o.VolumeRemain),
-			Loc:      app.orderPlace(ctx, o.LocationID, o.SystemID),
+			Loc:      placeOf(o.LocationID, o.SystemID),
 			VsBest:   vsBest,
 			Range:    rng,
 			SecText:  sec.text,

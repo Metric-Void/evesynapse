@@ -6606,14 +6606,15 @@ func (q *Queries) UpsertSiteSetting(ctx context.Context, arg UpsertSiteSettingPa
 	return err
 }
 
-const upsertStructureSeen = `-- name: UpsertStructureSeen :exec
+const upsertStructuresSeen = `-- name: UpsertStructuresSeen :exec
 INSERT INTO structure_names (structure_id)
-VALUES ($1)
+SELECT DISTINCT unnest($1::bigint[])
 ON CONFLICT DO NOTHING
 `
 
-func (q *Queries) UpsertStructureSeen(ctx context.Context, structureID int64) error {
-	_, err := q.db.Exec(ctx, upsertStructureSeen, structureID)
+// Queue structure ids for name resolution, one statement for a set.
+func (q *Queries) UpsertStructuresSeen(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, upsertStructuresSeen, ids)
 	return err
 }
 

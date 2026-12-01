@@ -78,6 +78,15 @@ func (o bookOrder) marketOrder(typeID int64) esi.MarketOrder {
 	}
 }
 
+// viewOrder is marketOrder without Issued, for the item page.
+func (o bookOrder) viewOrder(typeID int64) esi.MarketOrder {
+	return esi.MarketOrder{
+		OrderID: o.OrderID, TypeID: typeID, LocationID: o.LocationID, SystemID: o.SystemID,
+		IsBuyOrder: o.IsBuy, Price: o.Price, VolumeTotal: o.VolumeTotal, VolumeRemain: o.VolumeRemain,
+		Range: orderRanges[o.Range], Duration: int(o.Duration),
+	}
+}
+
 // typeBook is one item's orders in one region, each side sorted by
 // price ascending (then order ID), so two reads of the same book
 // compare equal element by element.
@@ -179,25 +188,31 @@ func (app *Application) hubOrderBook(regionID, typeID int64) (sells, buys []esi.
 	if b == nil || time.Since(b.sweptAt) > heldBookMaxAge(regionID) {
 		return nil, nil, time.Time{}, false
 	}
-	sells, buys = b.itemOrders(typeID)
+	sells, buys = b.itemOrders(typeID, true)
 	return sells, buys, b.sweptAt, true
 }
 
 // itemOrders splits one item's orders out of a held book: sells
 // price-ascending, buys price-descending. An item absent from the
-// book has no orders there.
-func (b *hubBook) itemOrders(typeID int64) (sells, buys []esi.MarketOrder) {
+// book has no orders there. withIssued false leaves Issued empty:
+// the item page never reads it, and formatting it for every order
+// of a deep book cost an allocation per order per view.
+func (b *hubBook) itemOrders(typeID int64, withIssued bool) (sells, buys []esi.MarketOrder) {
 	tb := b.types[typeID]
 	if tb == nil {
 		return []esi.MarketOrder{}, []esi.MarketOrder{}
 	}
+	conv := bookOrder.marketOrder
+	if !withIssued {
+		conv = bookOrder.viewOrder
+	}
 	sells = make([]esi.MarketOrder, len(tb.sells))
 	for i, o := range tb.sells {
-		sells[i] = o.marketOrder(typeID)
+		sells[i] = conv(o, typeID)
 	}
 	buys = make([]esi.MarketOrder, len(tb.buys))
 	for i := range tb.buys {
-		buys[i] = tb.buys[len(tb.buys)-1-i].marketOrder(typeID)
+		buys[i] = conv(tb.buys[len(tb.buys)-1-i], typeID)
 	}
 	return sells, buys
 }
