@@ -184,20 +184,34 @@ type bookStats struct {
 	High90 float64 // 9 in 10 orders are at or below this
 }
 
-// summarizeBook computes bookStats over one side's orders. ok is
-// false for an empty side.
-func summarizeBook(orders []esi.MarketOrder) (bookStats, bool) {
-	if len(orders) == 0 {
+// sortedBookStats computes bookStats over one side's orders, already
+// sorted by price (ascending, or descending for a buy side read best
+// first), by index: no copy and no sort per view. ok is false for an
+// empty side. It gives the same figures as summarizePrices.
+func sortedBookStats(orders []esi.MarketOrder, descending bool) (bookStats, bool) {
+	n := len(orders)
+	if n == 0 {
 		return bookStats{}, false
 	}
-	prices := make([]float64, len(orders))
-	for i, o := range orders {
-		prices[i] = o.Price
+	// at is the i-th lowest price.
+	at := func(i int) float64 {
+		if descending {
+			return orders[n-1-i].Price
+		}
+		return orders[i].Price
 	}
-	return summarizePrices(prices), true
+	median := at(n / 2)
+	if n%2 == 0 {
+		median = (at(n/2-1) + at(n/2)) / 2
+	}
+	return bookStats{
+		Median: median,
+		Low90:  at(percentileIndexNR(n, 10)),
+		High90: at(percentileIndexNR(n, 90)),
+	}, true
 }
 
-// summarizePrices is the shared core of summarizeBook: the same
+// summarizePrices is the unsorted form of sortedBookStats: the same
 // median / 9-in-10 math over one side's raw order prices, for
 // callers that stream a book page by page and never hold whole
 // orders (the region sweep, market_region_stats.go). prices is

@@ -33,19 +33,19 @@ func bookOrders(prices ...float64) []esi.MarketOrder {
 	return orders
 }
 
-func TestSummarizeBook(t *testing.T) {
-	if _, ok := summarizeBook(nil); ok {
+func TestSortedBookStats(t *testing.T) {
+	if _, ok := sortedBookStats(nil, false); ok {
 		t.Fatal("empty book: ok = true, want false")
 	}
 
-	one, ok := summarizeBook(bookOrders(42))
+	one, ok := sortedBookStats(bookOrders(42), false)
 	if !ok || one.Median != 42 || one.Low90 != 42 || one.High90 != 42 {
 		t.Fatalf("single order: %+v ok=%v, want all 42", one, ok)
 	}
 
 	// Ten orders, the top one a 400 ISK joke among 4–8 ISK asks:
 	// the median and the 9-in-10 band must not move for it.
-	sells, ok := summarizeBook(bookOrders(4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 400))
+	sells, ok := sortedBookStats(bookOrders(4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 400), false)
 	if !ok {
 		t.Fatal("sell book: ok = false")
 	}
@@ -56,9 +56,10 @@ func TestSummarizeBook(t *testing.T) {
 		t.Errorf("sell 9-in-10 band = %v, want 8 (joke order excluded)", sells.High90)
 	}
 
-	// Five bids with a 500 ISK bait on top: best buy is poisoned
-	// by construction; the typical bid must not be.
-	buys, ok := summarizeBook(bookOrders(3, 3.5, 4, 4.5, 500))
+	// Five bids with a 500 ISK bait on top, best first as the page
+	// holds a buy side: best buy is poisoned by construction; the
+	// typical bid must not be.
+	buys, ok := sortedBookStats(bookOrders(500, 4.5, 4, 3.5, 3), true)
 	if !ok {
 		t.Fatal("buy book: ok = false")
 	}

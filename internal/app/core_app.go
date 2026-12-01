@@ -272,6 +272,11 @@ type Application struct {
 	hubBooks   map[int64]*hubBook
 	hubWindows map[int64]esiWindow
 
+	// structuresNoted holds the structure ids already queued in
+	// structure_names this process (rows there are never deleted), so
+	// a market view does not upsert every structure order again.
+	structuresNoted sync.Map
+
 	// outerRegionsMu guards outerRegions, the K-space regions outside
 	// the trade hubs (market_outer_regions.go), read from the SDE at
 	// outerRegionsAt. outerSweepBusy is set while the outer regions'

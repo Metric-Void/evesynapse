@@ -328,9 +328,10 @@ ORDER BY c.name, oh.type_id, oh.order_id;
 SELECT structure_id, name, state, resolved_at, source
 FROM structure_names
 WHERE structure_id = $1;
--- name: UpsertStructureSeen :exec
+-- name: UpsertStructuresSeen :exec
+-- Queue structure ids for name resolution, one statement for a set.
 INSERT INTO structure_names (structure_id)
-VALUES ($1)
+SELECT DISTINCT unnest(sqlc.arg(ids)::bigint[])
 ON CONFLICT DO NOTHING;
 -- name: SetStructureName :exec
 INSERT INTO structure_names (structure_id, name, state, resolved_at, source)

@@ -74,17 +74,29 @@ const (
 func isStructureID(id int64) bool { return id > structureIDThreshold }
 
 // noteStructureIDs records structure ids a view encountered so
-// the worker resolves them in the background. Idempotent
-// (INSERT OR IGNORE) and best-effort: it's a queue hint, never
+// the worker resolves them in the background. Each id is written
+// once per process, in one statement per call; idempotent (ON
+// CONFLICT DO NOTHING) and best-effort: it's a queue hint, never
 // worth failing the view that produced it.
 func (app *Application) noteStructureIDs(ctx context.Context, ids ...int64) {
+	var fresh []int64
 	for _, id := range ids {
 		if !isStructureID(id) {
 			continue
 		}
-		if err := app.queries.UpsertStructureSeen(ctx, id); err != nil {
-			logging.Errorf("structures: note structure %d: %v", id, err)
+		if _, seen := app.structuresNoted.LoadOrStore(id, struct{}{}); seen {
+			continue
 		}
+		fresh = append(fresh, id)
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	if err := app.queries.UpsertStructuresSeen(ctx, fresh); err != nil {
+		for _, id := range fresh {
+			app.structuresNoted.Delete(id) // try again on the next view
+		}
+		logging.Errorf("structures: note %d structures: %v", len(fresh), err)
 	}
 }
 
