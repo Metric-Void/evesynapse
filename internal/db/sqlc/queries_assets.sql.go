@@ -194,6 +194,57 @@ func (q *Queries) ListAssetTypeMetaGroups(ctx context.Context, typeIds []int64) 
 	return items, nil
 }
 
+const listAssetValueTotalsByCharacter = `-- name: ListAssetValueTotalsByCharacter :many
+SELECT character_id,
+       SUM(est_value)::float8 AS est_value,
+       SUM(priced_stacks)::bigint AS priced_stacks,
+       SUM(total_stacks)::bigint AS total_stacks
+FROM asset_location_values
+WHERE user_id = $1
+  AND character_id = ANY($2::bigint[])
+GROUP BY character_id
+`
+
+type ListAssetValueTotalsByCharacterParams struct {
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+}
+
+type ListAssetValueTotalsByCharacterRow struct {
+	CharacterID  int64   `json:"character_id"`
+	EstValue     float64 `json:"est_value"`
+	PricedStacks int64   `json:"priced_stacks"`
+	TotalStacks  int64   `json:"total_stacks"`
+}
+
+// Each character's stored asset value and stack coverage, summed
+// over its places, for the home Net Worth widget. One row per
+// character, so the read is bounded by the account's size.
+func (q *Queries) ListAssetValueTotalsByCharacter(ctx context.Context, arg ListAssetValueTotalsByCharacterParams) ([]ListAssetValueTotalsByCharacterRow, error) {
+	rows, err := q.db.Query(ctx, listAssetValueTotalsByCharacter, arg.UserID, arg.CharacterIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAssetValueTotalsByCharacterRow
+	for rows.Next() {
+		var i ListAssetValueTotalsByCharacterRow
+		if err := rows.Scan(
+			&i.CharacterID,
+			&i.EstValue,
+			&i.PricedStacks,
+			&i.TotalStacks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBlueprintBuildable = `-- name: ListBlueprintBuildable :many
 SELECT item_id, total_materials,
        has_skills, has_materials, missing_skills, short_materials,

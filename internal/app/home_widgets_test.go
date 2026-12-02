@@ -339,7 +339,9 @@ func TestNetWorthHousePrices(t *testing.T) {
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Alpha")
 
 	// No price source anywhere yet: still a real number
-	// (0 priced), with the coverage spelled out.
+	// (0 priced), with the coverage spelled out. The widget reads
+	// the worker's stored asset fold, never prices at render.
+	app.foldAssetLocationValues(ctx, ch, true)
 	code, body := getPage(t, app, cookie, "/")
 	if code != http.StatusOK {
 		t.Fatalf("GET /: status %d", code)
@@ -359,6 +361,7 @@ func TestNetWorthHousePrices(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed guide meta: %v", err)
 	}
+	app.foldAssetLocationValues(ctx, ch, true)
 	code, body = getPage(t, app, cookie, "/")
 	if code != http.StatusOK {
 		t.Fatalf("GET / (guide only): status %d", code)
@@ -375,6 +378,14 @@ func TestNetWorthHousePrices(t *testing.T) {
 	}
 	// The sweep landing mid-test: the cache window lapses.
 	lapsePriceCaches(app)
+	code, body = getPage(t, app, cookie, "/")
+	if code != http.StatusOK {
+		t.Fatalf("GET / (swept, before the fold): status %d", code)
+	}
+	// Until the worker folds the snapshot again the widget keeps
+	// the stored figure: no stack priced at render.
+	mustContain(t, "/ (swept, before the fold)", body, "0 of 2 items priced")
+	app.foldAssetLocationValues(ctx, ch, true)
 	code, body = getPage(t, app, cookie, "/")
 	if code != http.StatusOK {
 		t.Fatalf("GET / (swept): status %d", code)

@@ -282,7 +282,7 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 	}
 	switch tier {
 	case module.AppraisalTierWorth:
-		return "Our global PLEX market recent trades"
+		return "Our global PLEX market price (Mark)"
 	case module.AppraisalTierBestSell:
 		return "Our global PLEX market best sell"
 	case module.AppraisalTierTypical:
@@ -318,7 +318,7 @@ func (b pricingBasis) basisText() string {
 	case module.AppraisalModeBuy:
 		return fmt.Sprintf("Priced as an instant sale into the open buy orders in %s%s, highest price first; units past them are left unpriced.", hub, at)
 	case module.AppraisalModeSplit:
-		return fmt.Sprintf("Priced from %s split prices%s, halfway between worth and an instant sale into the buy orders.", hub, at)
+		return fmt.Sprintf("Priced from %s split prices%s, halfway between the market price (Mark) and an instant sale into the buy orders.", hub, at)
 	}
-	return fmt.Sprintf("Priced from %s worth%s: recent trades kept inside the best buy and best sell.", hub, at)
+	return fmt.Sprintf("Priced from %s market price (Mark)%s: where the item trades, kept inside the best buy and best sell.", hub, at)
 }
