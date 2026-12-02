@@ -295,7 +295,7 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	}
 	res, err := app.AppraiseLines(ctx, []module.AppraisalLine{
 		copyLine(17481, 10),                          // prices from its median
-		copyLine(17481, 7),                           // no median at 7 runs
+		copyLine(17481, 7),                           // no median at 7 runs: scaled from the 10-run median
 		copyLine(17481, 0),                           // unknown runs key no median
 		copyLine(17482, 10),                          // no median; its type has a typical it must not take
 		{TypeID: 17481, Quantity: 1, Included: true}, // the original itself
@@ -313,16 +313,19 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	if !got.AsOf.Equal(medianAt) {
 		t.Errorf("copy as-of = %v, want the median's computed-at %v", got.AsOf, medianAt)
 	}
-	for i, why := range []string{"no median at its runs", "unknown runs", "type typical must not leak to a copy"} {
-		if ln := res.Lines[i+1]; ln.Priced || ln.Tier != module.AppraisalTierUnpriced {
-			t.Errorf("copy line %d (%s) = {%v %v %q}, want unpriced", i+1, why, ln.Priced, ln.UnitPrice, ln.Tier)
+	if ln := res.Lines[1]; !ln.Priced || ln.UnitPrice != 903_000 || ln.Tier != module.AppraisalTierCopyRunsEstimate {
+		t.Errorf("copy with no median at its runs = {%v %v %q}, want {903000 copy_runs_estimate}", ln.Priced, ln.UnitPrice, ln.Tier)
+	}
+	for i, why := range []string{"unknown runs", "type typical must not leak to a copy"} {
+		if ln := res.Lines[i+2]; ln.Priced || ln.Tier != module.AppraisalTierUnpriced {
+			t.Errorf("copy line %d (%s) = {%v %v %q}, want unpriced", i+2, why, ln.Priced, ln.UnitPrice, ln.Tier)
 		}
 	}
 	if ln := res.Lines[4]; !ln.Priced || ln.UnitPrice != 1_558_500_000 || ln.Tier != module.AppraisalTierWorth {
 		t.Errorf("original = {%v %v %q}, want {1558500000 worth}", ln.Priced, ln.UnitPrice, ln.Tier)
 	}
-	if res.OfferedValue != 1_290_000+1_558_500_000 || res.PricedOffered != 2 || res.OfferedLines != 5 {
-		t.Errorf("offered totals = %v (%d/%d), want 1559790000 (2/5)",
+	if res.OfferedValue != 1_290_000+903_000+1_558_500_000 || res.PricedOffered != 3 || res.OfferedLines != 5 {
+		t.Errorf("offered totals = %v (%d/%d), want 1560693000 (3/5)",
 			res.OfferedValue, res.PricedOffered, res.OfferedLines)
 	}
 
@@ -337,6 +340,52 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	if res.WantValue != 1_290_000 || res.PricedWanted != 1 || res.WantedLines != 1 {
 		t.Errorf("want totals = %v (%d/%d), want 1290000 (1/1)",
 			res.WantValue, res.PricedWanted, res.WantedLines)
+	}
+}
+
+// TestAppraiseLinesCopyRunsEstimate pins Bug 2: a copy whose run count has no
+// median prices from the type's nearest run counts under its own tier; an
+// exact median still wins and unknown runs stay unpriced.
+func TestAppraiseLinesCopyRunsEstimate(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Body: http.NoBody, Header: make(http.Header)}, nil
+	}))
+	ctx := context.Background()
+	at1 := time.Now().UTC().Add(-50 * time.Minute).Truncate(time.Microsecond)
+	at4 := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Microsecond)
+	// Ishtar Blueprint (12006): medians at 1 run and 4 runs only.
+	for _, m := range []db.InsertBlueprintCopyMedianParams{
+		{TypeID: 12006, Runs: 1, MedianPrice: 4_000_000, SampleCount: 11, ComputedAt: at1},
+		{TypeID: 12006, Runs: 4, MedianPrice: 8_500_000, SampleCount: 23, ComputedAt: at4},
+	} {
+		if err := q.InsertBlueprintCopyMedian(ctx, m); err != nil {
+			t.Fatalf("seed median: %v", err)
+		}
+	}
+	copyLine := func(runs int64) module.AppraisalLine {
+		return module.AppraisalLine{TypeID: 12006, Quantity: 1, Included: true, BlueprintCopy: true, Runs: runs}
+	}
+	res, err := app.AppraiseLines(ctx, []module.AppraisalLine{copyLine(3), copyLine(5), copyLine(4), copyLine(0), copyLine(9)})
+	if err != nil {
+		t.Fatalf("appraise lines: %v", err)
+	}
+	// 3 runs sits between 1 and 4: 4,000,000 + 4,500,000 x 2/3 = 7,000,000.
+	if ln := res.Lines[0]; !ln.Priced || math.Abs(ln.UnitPrice-7_000_000) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate || !ln.AsOf.Equal(at1) {
+		t.Errorf("3 runs = {%v %v %q %v}, want {7000000 copy runs estimate, as of the older median}", ln.Priced, ln.UnitPrice, ln.Tier, ln.AsOf)
+	}
+	// 5 runs is past the highest: 8,500,000 x 5/4 = 10,625,000.
+	if ln := res.Lines[1]; !ln.Priced || math.Abs(ln.UnitPrice-10_625_000) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate {
+		t.Errorf("5 runs = {%v %v %q}, want {10625000 copy runs estimate}", ln.Priced, ln.UnitPrice, ln.Tier)
+	}
+	if ln := res.Lines[2]; ln.UnitPrice != 8_500_000 || ln.Tier != module.AppraisalTierCopyMedian {
+		t.Errorf("4 runs = {%v %q}, want the exact median 8500000", ln.UnitPrice, ln.Tier)
+	}
+	if ln := res.Lines[3]; ln.Priced {
+		t.Errorf("unknown runs priced at %v, want unpriced", ln.UnitPrice)
+	}
+	// 9 runs is more than twice the highest stored run count (4): no guess.
+	if ln := res.Lines[4]; ln.Priced {
+		t.Errorf("9 runs priced at %v, want unpriced (past 2x the nearest run count)", ln.UnitPrice)
 	}
 }
 
@@ -564,9 +613,10 @@ Rifter Blueprint`}})
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "1,042,000.00")
 
-	// No median at 9 runs: the copy is not priced, and its
-	// original's 1,000,000 typical appears nowhere.
-	body, _, _ = postAnonAppraisal(t, app, url.Values{"items": {`Rifter Blueprint (BPC, ME 10, TE 20, 9 runs)`}})
+	// No median at 11 runs and past twice the 5-run median's
+	// runs: the copy is not priced, and its original's
+	// 1,000,000 typical appears nowhere.
+	body, _, _ = postAnonAppraisal(t, app, url.Values{"items": {`Rifter Blueprint (BPC, ME 10, TE 20, 11 runs)`}})
 	mustContain(t, "paste copy without a median", body,
 		"Not priced", "Priced 0 of 1 lines")
 	// The formatted figure, not the bare digits: the form's

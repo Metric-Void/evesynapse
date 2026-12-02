@@ -450,6 +450,10 @@ const (
 	// from, because every type-level price for a blueprint
 	// type is its original's price.
 	AppraisalTierCopyMedian = "copy_median"
+	// AppraisalTierCopyRunsEstimate: a copy whose run count has
+	// no stored median, priced from the type's nearest stored run
+	// counts (CopyRunsEstimate).
+	AppraisalTierCopyRunsEstimate = "copy_runs_estimate"
 	// AppraisalTierResearchMedian: the stored median ask of
 	// single-blueprint contracts for a researched original's type
 	// at its exact material and time efficiency (schema 108). The
