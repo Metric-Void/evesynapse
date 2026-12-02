@@ -1389,47 +1389,60 @@ WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = sqlc.arg(type_id);
 -- empty list means every type with history) in one statement, updating traded-volume, traded medians, hold days,
 -- and mover-activity metrics for rows whose figures changed.
 WITH hr AS (
-    SELECT m.type_id,
-           CASE WHEN MAX(m.date)::date >= (now() AT TIME ZONE 'UTC')::date - 2
-                 AND MAX(m.date)::date <= (now() AT TIME ZONE 'UTC')::date
-                THEN MAX(m.date)::date
+    -- The newest stored day of each item the region has a stats row
+    -- for (the rows this statement updates): one backward probe of the
+    -- primary key per item, not a pass over the region's whole history.
+    SELECT st.type_id,
+           CASE WHEN mx.max_date >= (now() AT TIME ZONE 'UTC')::date - 2
+                 AND mx.max_date <= (now() AT TIME ZONE 'UTC')::date
+                THEN mx.max_date
                 ELSE (now() AT TIME ZONE 'UTC')::date - 1
            END AS ref_date,
-           MAX(m.date)::date AS max_date
-    FROM market_history m
-    WHERE m.region_id = sqlc.arg(region_id) AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR m.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    GROUP BY m.type_id
+           mx.max_date
+    FROM market_region_stats st
+    CROSS JOIN LATERAL (
+        SELECT m.date::date AS max_date
+        FROM market_history m
+        WHERE m.region_id = st.region_id AND m.type_id = st.type_id
+        ORDER BY m.date DESC
+        LIMIT 1
+    ) mx
+    WHERE st.region_id = sqlc.arg(region_id) AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR st.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
 ),
 agg AS (
-    SELECT h.type_id,
-           COALESCE(AVG(h.volume) FILTER (WHERE h.date >= to_char(hr.max_date - 6, 'YYYY-MM-DD')), 0)::double precision AS avg_daily_volume,
-           COALESCE(AVG(h.volume) FILTER (WHERE h.date >= to_char(hr.max_date - 29, 'YYYY-MM-DD')), 0)::double precision AS avg_daily_volume_30d,
-           COALESCE(SUM(h.volume::double precision * h.average)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS isk_traded_7d,
-           COALESCE(SUM(h.order_count::double precision)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_orders_7d,
-           COALESCE(SUM(h.volume::double precision)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
-           COALESCE(SUM(h.volume::double precision)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
-           COALESCE(SUM(h.volume::double precision * h.average)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
-               / NULLIF(SUM(h.volume::double precision)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
-           COALESCE(SUM(h.volume::double precision * h.average)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
-               / NULLIF(SUM(h.volume::double precision)
-               FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-               FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-               FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
-    FROM market_history h
-    JOIN hr ON hr.type_id = h.type_id
-    WHERE h.region_id = sqlc.arg(region_id)
-      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR h.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-      AND h.date >= to_char(LEAST(hr.ref_date - 29, hr.max_date - 29), 'YYYY-MM-DD')
-    GROUP BY h.type_id
+    -- Each item's window by a range of the primary key (about 30 rows
+    -- an item), not a scan of the region's whole history.
+    SELECT hr.type_id, w.*
+    FROM hr
+    CROSS JOIN LATERAL (
+        SELECT
+               COALESCE(AVG(h.volume) FILTER (WHERE h.date >= to_char(hr.max_date - 6, 'YYYY-MM-DD')), 0)::double precision AS avg_daily_volume,
+               COALESCE(AVG(h.volume) FILTER (WHERE h.date >= to_char(hr.max_date - 29, 'YYYY-MM-DD')), 0)::double precision AS avg_daily_volume_30d,
+               COALESCE(SUM(h.volume::double precision * h.average)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS isk_traded_7d,
+               COALESCE(SUM(h.order_count::double precision)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_orders_7d,
+               COALESCE(SUM(h.volume::double precision)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 7.0 AS avg_vol_7d,
+               COALESCE(SUM(h.volume::double precision)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision / 30.0 AS avg_vol_30d,
+               COALESCE(SUM(h.volume::double precision * h.average)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD'))
+                   / NULLIF(SUM(h.volume::double precision)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_30d,
+               COALESCE(SUM(h.volume::double precision * h.average)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
+                   / NULLIF(SUM(h.volume::double precision)
+                   FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
+               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
+                   FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
+               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
+                   FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
+        FROM market_history h
+        WHERE h.region_id = sqlc.arg(region_id) AND h.type_id = hr.type_id
+          AND h.date >= to_char(LEAST(hr.ref_date - 29, hr.max_date - 29), 'YYYY-MM-DD')
+        HAVING COUNT(*) > 0
+    ) w
 ),
 hold AS (
     SELECT h.type_id,
