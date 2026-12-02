@@ -2639,6 +2639,9 @@ type panelView struct {
 	// Full marks the contract page's use of the cards (every
 	// roll and the estimate's words on each telemetry card).
 	Full bool
+	// SingleCol is true on the contract page when there are no
+	// telemetry cards, so the line appraisal card spans the full width.
+	SingleCol bool
 	// The execution summary (the right card when there is
 	// no telemetry): the effective ask, our value, and the
 	// spread between them where both are honestly known.
@@ -2804,6 +2807,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 	}
 	addLines(dv.Offered, "Offered")
 	addLines(dv.Wanted, "Wanted")
+	out.SingleCol = full && len(out.Telemetry) == 0
 	out.Lines = pinMatchedLines(out.Lines, pin)
 	out.SourceLabel = drawerSourceLabel(row.Type, tiers)
 
