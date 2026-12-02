@@ -42,6 +42,7 @@ import (
 	"evesynapse/internal/esi"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 // openWindowScope is the enhancement scope this module
@@ -2797,6 +2798,9 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			case l.Tier == module.AppraisalTierResearchMedian:
 				pl.BasisText = "Our research median: " + formatShortISK(l.LineValueNum)
 				pl.BasisNote = l.TierNote
+			case l.Tier == module.AppraisalTierBlueprintFormula:
+				pl.BasisText = "Our blueprint estimate: " + formatShortISK(l.LineValueNum)
+				pl.BasisNote = l.TierNote
 			case l.Tier == module.AppraisalTierBuildCost:
 				pl.BasisText = "Build cost: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierEstimate:
@@ -2945,6 +2949,9 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 	}
 	if tiers[module.AppraisalTierResearchMedian] {
 		parts = append(parts, "Research Medians")
+	}
+	if tiers[module.AppraisalTierBlueprintFormula] {
+		parts = append(parts, "Blueprint Estimates")
 	}
 	if tiers[module.AppraisalTierAbyssal] && !typical {
 		parts = append(parts, "Abyssal Neural Model")
@@ -3113,32 +3120,33 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 			groups[row.TypeID] = row.Name
 		}
 	}
-	// The stored medians behind any copy-priced lines, in one
-	// read, so a copy line's note can say what its price
-	// stands on -- the same basis habit as the abyssal panel.
-	copyMedians := map[string]db.BlueprintCopyMedian{}
+	// Unified blueprint valuation notes for any blueprint-priced lines,
+	// read once per render through GetBlueprintPrices.
+	var bpPrices map[pricing.BlueprintKey]pricing.ItemPrice
 	{
-		var copyTypeIDs []int64
-		seenCopy := map[int64]bool{}
+		var bpKeys []pricing.BlueprintKey
 		for _, it := range items {
-			if (it.PriceTier == module.AppraisalTierCopyMedian || it.PriceTier == module.AppraisalTierCopyRunsEstimate) && !seenCopy[it.TypeID] {
-				seenCopy[it.TypeID] = true
-				copyTypeIDs = append(copyTypeIDs, it.TypeID)
+			switch it.PriceTier {
+			case module.AppraisalTierCopyMedian,
+				module.AppraisalTierCopyRunsEstimate,
+				module.AppraisalTierResearchMedian,
+				module.AppraisalTierBlueprintFormula:
+				if k, ok := blueprintKeyForContractItem(it); ok {
+					bpKeys = append(bpKeys, k)
+				}
 			}
 		}
-		if len(copyTypeIDs) > 0 {
-			rows, err := app.queries.ListBlueprintCopyMediansForTypes(ctx, copyTypeIDs)
+		if len(bpKeys) > 0 {
+			var err error
+			bpPrices, err = app.deps.GetBlueprintPrices(ctx, bpKeys)
 			if err != nil {
-				logging.Errorf("contract detail: copy medians %d: %v", contractID, err)
-			}
-			for _, row := range rows {
-				copyMedians[fmt.Sprintf("%d/%d", row.TypeID, row.Runs)] = row
+				logging.Errorf("contract detail: blueprint prices %d: %v", contractID, err)
 			}
 		}
 	}
 	pricedWanted := 0
 	for _, it := range items {
-		line := app.detailLine(ctx, it, abyssal, copyMedians, groups)
+		line := app.detailLine(ctx, it, abyssal, bpPrices, groups)
 		if it.IsIncluded {
 			v.Offered = append(v.Offered, line)
 		} else {
@@ -3253,7 +3261,39 @@ func structureNotice(startID, endID int64, isCourier bool, pub map[int64]bool, p
 	return isStruct, notPublic
 }
 
-func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal map[int64]db.AbyssalItem, copyMedians map[string]db.BlueprintCopyMedian, groups map[int64]string) detailLine {
+func blueprintKeyForContractItem(it db.PubContractItem) (pricing.BlueprintKey, bool) {
+	var me, te int16
+	if it.MaterialEfficiency.Valid {
+		me = int16(it.MaterialEfficiency.Int64)
+	}
+	if it.TimeEfficiency.Valid {
+		te = int16(it.TimeEfficiency.Int64)
+	}
+	if it.IsBlueprintCopy {
+		if !it.Runs.Valid || it.Runs.Int64 <= 0 {
+			return pricing.BlueprintKey{}, false
+		}
+		return pricing.BlueprintKey{
+			TypeID: int32(it.TypeID),
+			IsCopy: true,
+			Runs:   int32(min(it.Runs.Int64, math.MaxInt32)),
+			ME:     me,
+			TE:     te,
+		}, true
+	}
+	if me > 0 || te > 0 {
+		return pricing.BlueprintKey{
+			TypeID: int32(it.TypeID),
+			IsCopy: false,
+			Runs:   0,
+			ME:     me,
+			TE:     te,
+		}, true
+	}
+	return pricing.BlueprintKey{}, false
+}
+
+func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal map[int64]db.AbyssalItem, bpPrices map[pricing.BlueprintKey]pricing.ItemPrice, groups map[int64]string) detailLine {
 	line := detailLine{
 		Name:   app.deps.TypeNameOrID(ctx, it.TypeID),
 		TypeID: it.TypeID,
@@ -3280,35 +3320,22 @@ func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal m
 		if it.PriceAsof.Valid && !it.PriceAsof.Time.IsZero() {
 			line.TierNote = "as of " + app.deps.AgeText(it.PriceAsof.Time)
 		}
-		if it.PriceTier == module.AppraisalTierCopyMedian && it.Runs.Valid {
-			// The median's basis rides ahead of its as-of:
-			// what the figure stands on, then how fresh.
-			if cm, ok := copyMedians[fmt.Sprintf("%d/%d", it.TypeID, it.Runs.Int64)]; ok {
-				basis := fmt.Sprintf("median of %s copy listings", esi.FormatInt(cm.SampleCount))
-				if line.TierNote != "" {
-					line.TierNote = basis + " · " + line.TierNote
-				} else {
-					line.TierNote = basis
+		switch it.PriceTier {
+		case module.AppraisalTierCopyMedian,
+			module.AppraisalTierCopyRunsEstimate,
+			module.AppraisalTierResearchMedian,
+			module.AppraisalTierBlueprintFormula:
+			if k, ok := blueprintKeyForContractItem(it); ok {
+				if bp, ok := bpPrices[k]; ok && bp.Note != "" {
+					if line.TierNote != "" {
+						line.TierNote = bp.Note + " · " + line.TierNote
+					} else {
+						line.TierNote = bp.Note
+					}
 				}
 			}
-		} else if it.PriceTier == module.AppraisalTierEstimate {
+		case module.AppraisalTierEstimate:
 			if basis := app.deps.EstimateBasis(ctx, it.TypeID); basis != "" {
-				if line.TierNote != "" {
-					line.TierNote = basis + " · " + line.TierNote
-				} else {
-					line.TierNote = basis
-				}
-			}
-		}
-		if it.PriceTier == module.AppraisalTierCopyRunsEstimate && it.Runs.Valid {
-			var runs []module.CopyRun
-			for _, cm := range copyMedians {
-				if cm.TypeID == it.TypeID {
-					runs = append(runs, module.CopyRun{Runs: cm.Runs, Price: cm.MedianPrice, AsOf: cm.ComputedAt})
-				}
-			}
-			if _, _, lo, hi, ok := module.CopyRunsEstimate(runs, it.Runs.Int64); ok {
-				basis := module.CopyRunsEstimateNote(lo, hi)
 				if line.TierNote != "" {
 					line.TierNote = basis + " · " + line.TierNote
 				} else {

@@ -227,19 +227,23 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 	for _, ln := range agg {
 		pl := module.AppraisalLine{TypeID: ln.TypeID, Quantity: ln.Qty, ItemID: ln.ItemID, Included: true}
 		if ln.Facts.HasFacts {
-			// Blueprint facts ride to the core for copies
-			// and improved originals alike: a copy prices
-			// from its copy median, a researched original
-			// from its exact (type, ME, TE) research
-			// median -- each never touching the other's
-			// figure. Runs is 0 when the paste stated
-			// none, which keys no copy median.
+			// Blueprint facts ride to the core for copies and researched
+			// originals alike. Copies without explicit ME/TE pass -1/-1 so
+			// GetBlueprintPrices resolves pooled copy medians directly.
 			if ln.Facts.Copy {
 				pl.BlueprintCopy = true
 				pl.Runs = ln.Facts.Runs
+				if !ln.Facts.HasME && !ln.Facts.HasTE {
+					pl.MaterialEfficiency = -1
+					pl.TimeEfficiency = -1
+				} else {
+					pl.MaterialEfficiency = ln.Facts.ME
+					pl.TimeEfficiency = ln.Facts.TE
+				}
+			} else {
+				pl.MaterialEfficiency = ln.Facts.ME
+				pl.TimeEfficiency = ln.Facts.TE
 			}
-			pl.MaterialEfficiency = ln.Facts.ME
-			pl.TimeEfficiency = ln.Facts.TE
 		}
 		priceLines = append(priceLines, pl)
 	}
@@ -281,11 +285,16 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 			if ln.Facts.Copy {
 				sl.Copy = true
 				sl.Runs = ln.Facts.Runs
+				if !ln.Facts.HasME && !ln.Facts.HasTE {
+					sl.ME = -1
+					sl.TE = -1
+				} else {
+					sl.ME = ln.Facts.ME
+					sl.TE = ln.Facts.TE
+				}
 			} else {
-				// An improved original keeps its research
-				// level, so a stored snapshot re-prices
-				// it from its research median -- never
-				// from the market's unresearched figure.
+				// An improved original keeps its research level so a stored
+				// snapshot re-prices it through GetBlueprintPrices.
 				sl.ME = ln.Facts.ME
 				sl.TE = ln.Facts.TE
 			}
@@ -299,21 +308,19 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 			sl.UnitPrice, sl.LineValue, sl.Tier, sl.AsOf, sl.Priced = al.UnitPrice, al.LineValue, al.Tier, al.AsOf, al.Priced
 			sl.SourceRegion = al.SourceRegionID
 			lineBuy = al.BuyPrice
-			// A copy or research median says what it stands on,
-			// the same basis wording habit as the abyssal note.
-			if sl.Priced && al.SampleCount > 0 {
+			// Blueprint and contract estimates carry their plain-English
+			// provenance note from the pricing engine.
+			if sl.Priced && al.EstimateBasis != "" {
 				switch sl.Tier {
-				case module.AppraisalTierCopyMedian:
-					sl.Note += fmt.Sprintf(" · median of %s copy listings", esi.FormatInt(al.SampleCount))
-				case module.AppraisalTierResearchMedian:
-					sl.Note += fmt.Sprintf(" · median of %s researched listings", esi.FormatInt(al.SampleCount))
-				case module.AppraisalTierEstimate:
-					if al.EstimateBasis != "" {
-						if sl.Note != "" {
-							sl.Note += " · " + al.EstimateBasis
-						} else {
-							sl.Note = al.EstimateBasis
-						}
+				case module.AppraisalTierCopyMedian,
+					module.AppraisalTierCopyRunsEstimate,
+					module.AppraisalTierResearchMedian,
+					module.AppraisalTierBlueprintFormula,
+					module.AppraisalTierEstimate:
+					if sl.Note != "" {
+						sl.Note += " · " + al.EstimateBasis
+					} else {
+						sl.Note = al.EstimateBasis
 					}
 				}
 			}
@@ -1225,7 +1232,8 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 				rl.AsOf = ln.AsOf.Format("Jan 2, 3:04 PM")
 				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
 					ln.Tier == module.AppraisalTierEstimate ||
-					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierResearchMedian) && time.Since(ln.AsOf) > typicalFreshAge {
+					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate ||
+					ln.Tier == module.AppraisalTierResearchMedian || ln.Tier == module.AppraisalTierBlueprintFormula) && time.Since(ln.AsOf) > typicalFreshAge {
 					rl.AsOf += " (" + app.deps.AgeText(ln.AsOf) + ")"
 				}
 			}
@@ -1233,7 +1241,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier] - globalCounts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d × %s", n, tierLabelWithBasis(tier, basis)))
 		}
@@ -1345,7 +1353,9 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 		// tiers are basis-independent, so the snapshot's own
 		// value stands at every hub.
 		if !ln.Copy && ln.ItemID == 0 &&
-			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate || ln.Tier == module.AppraisalTierAbyssal) {
+			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate ||
+				(ln.Tier == module.AppraisalTierBlueprintFormula && ln.ME == 0 && ln.TE == 0) ||
+				ln.Tier == module.AppraisalTierAbyssal) {
 			fixed += ln.LineValue
 			continue
 		}

@@ -23,12 +23,29 @@ const (
 	ConfidenceLow      = "low"
 	ConfidenceFallback = "fallback"
 
-	SourceRegionMicrostructure = "region_microstructure"
-	SourceHubMicrostructure    = "hub_microstructure"
-	SourceContractHistory      = "contract_history"
-	SourceOutsideFallback      = "outside_fallback"
-	SourceBuildCost            = "build_cost"
-	SourceHistoryBackfill      = "esi_history_backfill"
+	SourceRegionMicrostructure  = "region_microstructure"
+	SourceHubMicrostructure     = "hub_microstructure"
+	SourceContractHistory       = "contract_history"
+	SourceOutsideFallback       = "outside_fallback"
+	SourceBuildCost             = "build_cost"
+	SourceHistoryBackfill       = "esi_history_backfill"
+	SourceBlueprintMedian       = "blueprint_median"
+	SourceBlueprintRunsEstimate = "blueprint_runs_estimate"
+	SourceBlueprintFormula      = "blueprint_formula"
+
+	// Evidence levels rank the strength of the data behind an ItemPrice,
+	// ordered strongest to weakest.
+	EvidenceOrderBook     = "order_book"
+	EvidenceConfirmedSale = "confirmed_sale"
+	EvidenceLikelySale    = "likely_sale"
+	EvidenceAskOnly       = "ask_only"
+	EvidenceEstimate      = "estimate"
+
+	// Blueprint formula classes stored in blueprint_formula_inputs.
+	BPClassT1BPO      = "t1_bpo"
+	BPClassT2Invented = "t2_invented"
+	BPClassDropMargin = "drop_margin"
+	BPClassNone       = "none"
 )
 
 // HistoryBar is one daily ESI market history bar (GET /markets/{region}/history/).
@@ -115,8 +132,49 @@ type ItemPrice struct {
 	BuyNearOrders  int     // Distinct buy orders within 5% of P_buy*
 	DailyVolume14d float64 // Median daily volume over 14d
 	Confidence     string  // "high" | "medium" | "low" | "fallback"
-	Source         string  // "region_microstructure" | "hub_microstructure" | "contract_history" | "outside_fallback" | "build_cost"
+	Source         string  // "region_microstructure" | "hub_microstructure" | "contract_history" | "outside_fallback" | "build_cost" | "blueprint_*"
+	Evidence       string  // "order_book" | "confirmed_sale" | "likely_sale" | "ask_only" | "estimate"
+	Samples        int     // sample count behind contract evidence (0 for order book / formula)
+	Note           string  // plain-English basis (e.g. "from 14 likely sales", "estimated from BPO + research time")
 	UpdatedAt      time.Time
+}
+
+// BlueprintKey identifies one blueprint variant for valuation.
+// Pooled copy medians across ME/TE use ME = -1 and TE = -1.
+// Researched originals use IsCopy = false, Runs = 0, ME >= 0, TE >= 0.
+type BlueprintKey struct {
+	TypeID int32
+	IsCopy bool
+	Runs   int32
+	ME     int16
+	TE     int16
+}
+
+// BlueprintPriceRow is one stored variant price from market_blueprint_prices.
+type BlueprintPriceRow struct {
+	Key        BlueprintKey
+	Price      float64
+	Samples    int
+	Evidence   string // EvidenceConfirmedSale | EvidenceLikelySale | EvidenceAskOnly
+	ComputedAt time.Time
+}
+
+// BlueprintFormulaInput holds precomputed per-type inputs from
+// blueprint_formula_inputs so EstimateBlueprintFormula runs in O(1).
+type BlueprintFormulaInput struct {
+	TypeID           int32
+	BPClass          string // BPClassT1BPO | BPClassT2Invented | BPClassDropMargin | BPClassNone
+	BPOPrice         float64
+	MaxRuns          int32
+	CopyTimeSec      int64
+	ResMETimeSec     int64
+	ResTETimeSec     int64
+	EIV              float64
+	ProductNetMargin float64
+	ProductLiquid    bool
+	InvExpectedCost  float64
+	InvBaseRuns      int32
+	UpdatedAt        time.Time
 }
 
 // BookWalkResult is the exact execution outcome of walking a quantity

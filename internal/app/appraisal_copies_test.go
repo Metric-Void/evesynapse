@@ -21,6 +21,7 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/pricing"
 )
 
 // seedCopyCorpus stores public contracts directly: the
@@ -283,8 +284,11 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	// Postgres keeps microseconds; seed the stamp at that
 	// grain so the read-back compares exactly.
 	medianAt := now.Add(-30 * time.Minute).Truncate(time.Microsecond)
-	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
-		TypeID: 17481, Runs: 10, MedianPrice: 1_290_000, SampleCount: 68, ComputedAt: medianAt,
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds: []int64{17481}, IsCopies: []bool{true}, Runs: []int32{10},
+		Mes: []int16{-1}, Tes: []int16{-1}, Prices: []float64{1_290_000},
+		Samples: []int64{68}, Evidences: []string{pricing.EvidenceLikelySale},
+		ComputedAts: []time.Time{medianAt},
 	}); err != nil {
 		t.Fatalf("seed copy median: %v", err)
 	}
@@ -313,20 +317,25 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	if !got.AsOf.Equal(medianAt) {
 		t.Errorf("copy as-of = %v, want the median's computed-at %v", got.AsOf, medianAt)
 	}
-	if ln := res.Lines[1]; !ln.Priced || ln.UnitPrice != 903_000 || ln.Tier != module.AppraisalTierCopyRunsEstimate {
-		t.Errorf("copy with no median at its runs = {%v %v %q}, want {903000 copy_runs_estimate}", ln.Priced, ln.UnitPrice, ln.Tier)
+	if got.Evidence != pricing.EvidenceLikelySale || got.EstimateBasis != "from 68 likely sales" {
+		t.Errorf("copy metadata = {%q %q}, want likely_sale / from 68 likely sales", got.Evidence, got.EstimateBasis)
+	}
+	want7 := 1_290_000 * math.Pow(7.0/10.0, 0.65)
+	if ln := res.Lines[1]; !ln.Priced || math.Abs(ln.UnitPrice-want7) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate || ln.Evidence != pricing.EvidenceEstimate {
+		t.Errorf("copy with no median at its runs = {%v %v %q %q}, want {%.2f copy_runs_estimate estimate}", ln.Priced, ln.UnitPrice, ln.Tier, ln.Evidence, want7)
 	}
 	for i, why := range []string{"unknown runs", "type typical must not leak to a copy"} {
 		if ln := res.Lines[i+2]; ln.Priced || ln.Tier != module.AppraisalTierUnpriced {
 			t.Errorf("copy line %d (%s) = {%v %v %q}, want unpriced", i+2, why, ln.Priced, ln.UnitPrice, ln.Tier)
 		}
 	}
-	if ln := res.Lines[4]; !ln.Priced || ln.UnitPrice != 1_558_500_000 || ln.Tier != module.AppraisalTierWorth {
-		t.Errorf("original = {%v %v %q}, want {1558500000 worth}", ln.Priced, ln.UnitPrice, ln.Tier)
+	if ln := res.Lines[4]; !ln.Priced || ln.UnitPrice != 1_558_500_000 || ln.Tier != module.AppraisalTierWorth || ln.Evidence != pricing.EvidenceOrderBook {
+		t.Errorf("original = {%v %v %q %q}, want {1558500000 worth order_book}", ln.Priced, ln.UnitPrice, ln.Tier, ln.Evidence)
 	}
-	if res.OfferedValue != 1_290_000+903_000+1_558_500_000 || res.PricedOffered != 3 || res.OfferedLines != 5 {
-		t.Errorf("offered totals = %v (%d/%d), want 1560693000 (3/5)",
-			res.OfferedValue, res.PricedOffered, res.OfferedLines)
+	wantTotal := 1_290_000 + want7 + 1_558_500_000
+	if math.Abs(res.OfferedValue-wantTotal) > 0.01 || res.PricedOffered != 3 || res.OfferedLines != 5 {
+		t.Errorf("offered totals = %v (%d/%d), want %.2f (3/5)",
+			res.OfferedValue, res.PricedOffered, res.OfferedLines, wantTotal)
 	}
 
 	// The wanted side obeys the same rule: a wanted copy
@@ -354,13 +363,18 @@ func TestAppraiseLinesCopyRunsEstimate(t *testing.T) {
 	at1 := time.Now().UTC().Add(-50 * time.Minute).Truncate(time.Microsecond)
 	at4 := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Microsecond)
 	// Ishtar Blueprint (12006): medians at 1 run and 4 runs only.
-	for _, m := range []db.InsertBlueprintCopyMedianParams{
-		{TypeID: 12006, Runs: 1, MedianPrice: 4_000_000, SampleCount: 11, ComputedAt: at1},
-		{TypeID: 12006, Runs: 4, MedianPrice: 8_500_000, SampleCount: 23, ComputedAt: at4},
-	} {
-		if err := q.InsertBlueprintCopyMedian(ctx, m); err != nil {
-			t.Fatalf("seed median: %v", err)
-		}
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds:     []int64{12006, 12006},
+		IsCopies:    []bool{true, true},
+		Runs:        []int32{1, 4},
+		Mes:         []int16{-1, -1},
+		Tes:         []int16{-1, -1},
+		Prices:      []float64{4_000_000, 8_500_000},
+		Samples:     []int64{11, 23},
+		Evidences:   []string{pricing.EvidenceLikelySale, pricing.EvidenceLikelySale},
+		ComputedAts: []time.Time{at1, at4},
+	}); err != nil {
+		t.Fatalf("seed medians: %v", err)
 	}
 	copyLine := func(runs int64) module.AppraisalLine {
 		return module.AppraisalLine{TypeID: 12006, Quantity: 1, Included: true, BlueprintCopy: true, Runs: runs}
@@ -369,13 +383,14 @@ func TestAppraiseLinesCopyRunsEstimate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appraise lines: %v", err)
 	}
-	// 3 runs sits between 1 and 4: 4,000,000 + 4,500,000 x 2/3 = 7,000,000.
+	// 3 runs sits between 1 and 4: bracketed linear 4,000,000 + 4,500,000 x 2/3 = 7,000,000.
 	if ln := res.Lines[0]; !ln.Priced || math.Abs(ln.UnitPrice-7_000_000) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate || !ln.AsOf.Equal(at1) {
 		t.Errorf("3 runs = {%v %v %q %v}, want {7000000 copy runs estimate, as of the older median}", ln.Priced, ln.UnitPrice, ln.Tier, ln.AsOf)
 	}
-	// 5 runs is past the highest: 8,500,000 x 5/4 = 10,625,000.
-	if ln := res.Lines[1]; !ln.Priced || math.Abs(ln.UnitPrice-10_625_000) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate {
-		t.Errorf("5 runs = {%v %v %q}, want {10625000 copy runs estimate}", ln.Priced, ln.UnitPrice, ln.Tier)
+	// 5 runs scales up concavely (gamma = 0.65) from 4 runs.
+	want5 := 8_500_000 * math.Pow(5.0/4.0, 0.65)
+	if ln := res.Lines[1]; !ln.Priced || math.Abs(ln.UnitPrice-want5) > 0.01 || ln.Tier != module.AppraisalTierCopyRunsEstimate {
+		t.Errorf("5 runs = {%v %v %q}, want {%.2f copy runs estimate}", ln.Priced, ln.UnitPrice, ln.Tier, want5)
 	}
 	if ln := res.Lines[2]; ln.UnitPrice != 8_500_000 || ln.Tier != module.AppraisalTierCopyMedian {
 		t.Errorf("4 runs = {%v %q}, want the exact median 8500000", ln.UnitPrice, ln.Tier)
@@ -414,8 +429,9 @@ func TestAppraisePublicContractsBlueprintCopyEndToEnd(t *testing.T) {
 		contract(id, "item_exchange", ask)
 		copyItem(int64(200+i), id, 17481, int64(10), true, true, 1)
 	}
-	if n := app.refreshBlueprintCopyMedians(ctx); n != 1 {
-		t.Fatalf("median pass stored %d rows, want 1", n)
+	app.syncBlueprintObservations(ctx, now)
+	if n, err := app.recomputeBlueprintPrices(ctx, now); err != nil || n < 1 {
+		t.Fatalf("blueprint pricing pass stored %d rows (err=%v), want >= 1", n, err)
 	}
 
 	// The target: one Procurer-class copy, ME 10 / TE 20 /
@@ -483,8 +499,11 @@ func TestContractDetailCopyMedianLabel(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 
-	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
-		TypeID: 9999, Runs: 5, MedianPrice: 42_000, SampleCount: 12, ComputedAt: now.Add(-time.Hour),
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds: []int64{9999}, IsCopies: []bool{true}, Runs: []int32{5},
+		Mes: []int16{-1}, Tes: []int16{-1}, Prices: []float64{42_000},
+		Samples: []int64{12}, Evidences: []string{pricing.EvidenceAskOnly},
+		ComputedAts: []time.Time{now.Add(-time.Hour)},
 	}); err != nil {
 		t.Fatalf("seed copy median: %v", err)
 	}
@@ -503,10 +522,10 @@ func TestContractDetailCopyMedianLabel(t *testing.T) {
 	// The detail page renders the drawer's cards, whose
 	// figures use the short form (42,000 -> "42.00K ISK").
 	mustContain(t, "detail copy median", body,
-		"Our copy median", "median of 12 copy listings", "42.00K ISK")
+		"Our copy median", "from 12 contract asks", "42.00K ISK")
 	_, body = getAnon(t, app, "/contracts/search/7006/panel")
 	mustContain(t, "panel copy median", body,
-		"Our copy median", "median of 12 copy listings")
+		"Our copy median", "from 12 contract asks")
 }
 
 // TestAppraisePublicContractsResearchedOriginalEndToEnd runs
@@ -540,8 +559,9 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 		contract(id, "item_exchange", ask)
 		item(int64(300+i), id, 17483, nil, true, false, 1)
 	}
-	if n := app.refreshBlueprintCopyMedians(ctx); n != 1 {
-		t.Fatalf("median pass stored %d rows, want 1", n)
+	app.syncBlueprintObservations(ctx, now)
+	if n, err := app.recomputeBlueprintPrices(ctx, now); err != nil || n < 1 {
+		t.Fatalf("blueprint pricing pass stored %d rows (err=%v), want >= 1", n, err)
 	}
 
 	// The targets: an improved original asked at 4M, and a
@@ -598,8 +618,11 @@ func TestAppraisalToolBlueprintCopyMedian(t *testing.T) {
 	seedAppraisalTool(t, conn, q)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
-		TypeID: 7001, Runs: 5, MedianPrice: 42_000, SampleCount: 12, ComputedAt: now.Add(-time.Hour),
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds: []int64{7001}, IsCopies: []bool{true}, Runs: []int32{5},
+		Mes: []int16{-1}, Tes: []int16{-1}, Prices: []float64{42_000},
+		Samples: []int64{12}, Evidences: []string{pricing.EvidenceAskOnly},
+		ComputedAts: []time.Time{now.Add(-time.Hour)},
 	}); err != nil {
 		t.Fatalf("seed copy median: %v", err)
 	}
@@ -608,7 +631,7 @@ func TestAppraisalToolBlueprintCopyMedian(t *testing.T) {
 Rifter Blueprint`}})
 	mustContain(t, "paste copy median", body,
 		"Our copy median", "42,000.00",
-		"BPC · ME 10 · TE 20 · 5 runs · median of 12 copy listings",
+		"BPC · ME 10 · TE 20 · 5 runs · from 12 contract asks",
 		"1,000,000.00", "Our Forge best sell",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "1,042,000.00")
@@ -638,8 +661,11 @@ func TestAppraisalToolResearchedOriginalMedian(t *testing.T) {
 	seedAppraisalTool(t, conn, q)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if err := q.InsertBlueprintResearchMedian(ctx, db.InsertBlueprintResearchMedianParams{
-		TypeID: 7001, Me: 10, Te: 20, MedianPrice: 2_500_000, SampleCount: 12, ComputedAt: now.Add(-time.Hour),
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds: []int64{7001}, IsCopies: []bool{false}, Runs: []int32{0},
+		Mes: []int16{10}, Tes: []int16{20}, Prices: []float64{2_500_000},
+		Samples: []int64{12}, Evidences: []string{pricing.EvidenceLikelySale},
+		ComputedAts: []time.Time{now.Add(-time.Hour)},
 	}); err != nil {
 		t.Fatalf("seed research median: %v", err)
 	}
@@ -648,17 +674,32 @@ func TestAppraisalToolResearchedOriginalMedian(t *testing.T) {
 Rifter Blueprint`}})
 	mustContain(t, "paste researched original median", body,
 		"Our research median", "2,500,000.00",
-		"BPO · ME 10 · TE 20 · median of 12 researched listings",
+		"BPO · ME 10 · TE 20 · from 12 likely sales",
 		"1,000,000.00", "Our Forge best sell",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "3,500,000.00")
 
-	// No median at its research level: the improved
-	// original falls back to the market figure and says so.
+	// No median and no formula inputs at its research level: stays an
+	// honest gap rather than silently pricing at the unresearched BPO price.
 	body, _, _ = postAnonAppraisal(t, app, url.Values{"items": {`Rifter Blueprint (BPO, ME 9, TE 18)`}})
-	mustContain(t, "paste researched original without a median", body,
-		"1,000,000.00", "Priced 1 of 1 lines")
-	if strings.Contains(body, "Our research median") {
-		t.Error("an original with no research median was priced as a researched one")
+	mustContain(t, "paste researched original without median or formula", body,
+		"Not priced", "Priced 0 of 1 lines")
+	if strings.Contains(body, "1,000,000.00") {
+		t.Error("a researched original without a median or formula leaked the unresearched price")
 	}
+
+	// With precomputed formula inputs, an unseen research level prices via
+	// the researched BPO formula with plain-English provenance.
+	if _, err := q.UpsertBlueprintFormulaInputs(ctx, db.UpsertBlueprintFormulaInputsParams{
+		TypeIds: []int64{7001}, BpClasses: []string{pricing.BPClassT1BPO},
+		BpoPrices: []float64{1_000_000}, MaxRuns: []int32{30},
+		CopyTimeSecs: []int64{480}, ResMeTimeSecs: []int64{210}, ResTeTimeSecs: []int64{210},
+		Eivs: []float64{500_000}, ProductNetMargins: []float64{0}, ProductLiquids: []bool{false},
+		InvExpectedCosts: []float64{0}, InvBaseRuns: []int32{0}, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed blueprint formula inputs: %v", err)
+	}
+	body, _, _ = postAnonAppraisal(t, app, url.Values{"items": {`Rifter Blueprint (BPO, ME 9, TE 18)`}})
+	mustContain(t, "paste researched original formula", body,
+		"Our blueprint estimate", "estimated from BPO &#43; research time", "Priced 1 of 1 lines")
 }

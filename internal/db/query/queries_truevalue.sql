@@ -441,3 +441,145 @@ WHERE vanished_at IS NULL OR vanished_at >= sqlc.arg(ask_since)::timestamptz
 GROUP BY type_id, is_copy, runs, me, te
 HAVING COUNT(*) >= sqlc.arg(min_ask)::bigint
 ORDER BY type_id, is_copy, runs, me, te, evidence;
+
+-- Unified stored blueprint variant prices (schema 211): written by the
+-- hourly true-value blueprint pass and read only through pricing_store.go.
+-- name: ListAllMarketBlueprintPrices :many
+SELECT type_id, is_copy, runs, me, te, price, samples, evidence, computed_at
+FROM market_blueprint_prices
+ORDER BY type_id, is_copy, runs, me, te;
+
+-- name: ListMarketBlueprintPricesForTypes :many
+SELECT type_id, is_copy, runs, me, te, price, samples, evidence, computed_at
+FROM market_blueprint_prices
+WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY type_id, is_copy, runs, me, te;
+
+-- name: UpsertMarketBlueprintPrices :execrows
+INSERT INTO market_blueprint_prices (
+    type_id, is_copy, runs, me, te, price, samples, evidence, computed_at
+)
+SELECT
+    unnest(sqlc.arg(type_ids)::bigint[]),
+    unnest(sqlc.arg(is_copies)::boolean[]),
+    unnest(sqlc.arg(runs)::integer[]),
+    unnest(sqlc.arg(mes)::smallint[]),
+    unnest(sqlc.arg(tes)::smallint[]),
+    unnest(sqlc.arg(prices)::float8[]),
+    unnest(sqlc.arg(samples)::bigint[]),
+    unnest(sqlc.arg(evidences)::text[]),
+    unnest(sqlc.arg(computed_ats)::timestamptz[])
+ON CONFLICT (type_id, is_copy, runs, me, te) DO UPDATE SET
+    price       = EXCLUDED.price,
+    samples     = EXCLUDED.samples,
+    evidence    = EXCLUDED.evidence,
+    computed_at = EXCLUDED.computed_at
+WHERE market_blueprint_prices.price IS DISTINCT FROM EXCLUDED.price
+   OR market_blueprint_prices.samples IS DISTINCT FROM EXCLUDED.samples
+   OR market_blueprint_prices.evidence IS DISTINCT FROM EXCLUDED.evidence
+   OR market_blueprint_prices.computed_at IS DISTINCT FROM EXCLUDED.computed_at;
+
+-- name: PruneMarketBlueprintPricesBefore :execrows
+DELETE FROM market_blueprint_prices
+WHERE computed_at < sqlc.arg(cutoff)::timestamptz;
+
+-- Precomputed per-type blueprint formula inputs (schema 211): written at
+-- ingest by the hourly blueprint pass so GetBlueprintPrices evaluates
+-- unseen variants in O(1) without BOM joins at render.
+-- name: ListAllBlueprintFormulaInputs :many
+SELECT type_id, bp_class, bpo_price, max_runs, copy_time_sec,
+       res_me_time_sec, res_te_time_sec, eiv, product_net_margin,
+       product_liquid, inv_expected_cost, inv_base_runs, updated_at
+FROM blueprint_formula_inputs
+ORDER BY type_id;
+
+-- name: ListBlueprintFormulaInputsForTypes :many
+SELECT type_id, bp_class, bpo_price, max_runs, copy_time_sec,
+       res_me_time_sec, res_te_time_sec, eiv, product_net_margin,
+       product_liquid, inv_expected_cost, inv_base_runs, updated_at
+FROM blueprint_formula_inputs
+WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY type_id;
+
+-- name: UpsertBlueprintFormulaInputs :execrows
+INSERT INTO blueprint_formula_inputs (
+    type_id, bp_class, bpo_price, max_runs, copy_time_sec,
+    res_me_time_sec, res_te_time_sec, eiv, product_net_margin,
+    product_liquid, inv_expected_cost, inv_base_runs, updated_at
+)
+SELECT
+    unnest(sqlc.arg(type_ids)::bigint[]),
+    unnest(sqlc.arg(bp_classes)::text[]),
+    unnest(sqlc.arg(bpo_prices)::float8[]),
+    unnest(sqlc.arg(max_runs)::integer[]),
+    unnest(sqlc.arg(copy_time_secs)::bigint[]),
+    unnest(sqlc.arg(res_me_time_secs)::bigint[]),
+    unnest(sqlc.arg(res_te_time_secs)::bigint[]),
+    unnest(sqlc.arg(eivs)::float8[]),
+    unnest(sqlc.arg(product_net_margins)::float8[]),
+    unnest(sqlc.arg(product_liquids)::boolean[]),
+    unnest(sqlc.arg(inv_expected_costs)::float8[]),
+    unnest(sqlc.arg(inv_base_runs)::integer[]),
+    sqlc.arg(updated_at)::timestamptz
+ON CONFLICT (type_id) DO UPDATE SET
+    bp_class           = EXCLUDED.bp_class,
+    bpo_price          = EXCLUDED.bpo_price,
+    max_runs           = EXCLUDED.max_runs,
+    copy_time_sec      = EXCLUDED.copy_time_sec,
+    res_me_time_sec    = EXCLUDED.res_me_time_sec,
+    res_te_time_sec    = EXCLUDED.res_te_time_sec,
+    eiv                = EXCLUDED.eiv,
+    product_net_margin = EXCLUDED.product_net_margin,
+    product_liquid     = EXCLUDED.product_liquid,
+    inv_expected_cost  = EXCLUDED.inv_expected_cost,
+    inv_base_runs      = EXCLUDED.inv_base_runs,
+    updated_at         = EXCLUDED.updated_at
+WHERE blueprint_formula_inputs.bp_class IS DISTINCT FROM EXCLUDED.bp_class
+   OR blueprint_formula_inputs.bpo_price IS DISTINCT FROM EXCLUDED.bpo_price
+   OR blueprint_formula_inputs.max_runs IS DISTINCT FROM EXCLUDED.max_runs
+   OR blueprint_formula_inputs.copy_time_sec IS DISTINCT FROM EXCLUDED.copy_time_sec
+   OR blueprint_formula_inputs.res_me_time_sec IS DISTINCT FROM EXCLUDED.res_me_time_sec
+   OR blueprint_formula_inputs.res_te_time_sec IS DISTINCT FROM EXCLUDED.res_te_time_sec
+   OR blueprint_formula_inputs.eiv IS DISTINCT FROM EXCLUDED.eiv
+   OR blueprint_formula_inputs.product_net_margin IS DISTINCT FROM EXCLUDED.product_net_margin
+   OR blueprint_formula_inputs.product_liquid IS DISTINCT FROM EXCLUDED.product_liquid
+   OR blueprint_formula_inputs.inv_expected_cost IS DISTINCT FROM EXCLUDED.inv_expected_cost
+   OR blueprint_formula_inputs.inv_base_runs IS DISTINCT FROM EXCLUDED.inv_base_runs;
+
+-- SDE inputs for the hourly blueprint formula precomputation pass.
+-- name: ListSDEBlueprintsForPricing :many
+SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit,
+       manufacturing_time_seconds, copying_time_seconds,
+       research_me_time_seconds, research_te_time_seconds
+FROM sde_blueprints
+WHERE NOT is_reaction
+ORDER BY blueprint_type_id;
+
+-- name: ListAllSDEBlueprintMaterialsForPricing :many
+SELECT m.blueprint_type_id, m.material_type_id, m.quantity
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+WHERE NOT b.is_reaction
+ORDER BY m.blueprint_type_id, m.material_type_id;
+
+-- name: ListAllSDEInventionRecipes :many
+SELECT blueprint_type_id, product_type_id, runs, probability
+FROM sde_invention
+ORDER BY product_type_id, blueprint_type_id;
+
+-- name: ListAllSDEInventionMaterials :many
+SELECT blueprint_type_id, material_type_id, quantity
+FROM sde_invention_materials
+ORDER BY blueprint_type_id, material_type_id;
+
+-- Best any-region market order-book price per type (Forge first, then
+-- deepest near-order book across all regions). Used by the hourly blueprint
+-- formula pass so lowsec/nullsec NPC BPOs stay in t1_bpo.
+-- name: ListAnyRegionMicrostructurePricesForTypes :many
+SELECT DISTINCT ON (type_id)
+    type_id, region_id, mark, sell, buy, source, updated_at
+FROM market_item_prices
+WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND source IN ('region_microstructure', 'hub_microstructure')
+  AND (mark > 0 OR sell > 0)
+ORDER BY type_id, (region_id = 10000002) DESC, sell_near_orders DESC, updated_at DESC;

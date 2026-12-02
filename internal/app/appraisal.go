@@ -53,6 +53,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -100,14 +101,32 @@ const copyMedianStampKind = "blueprint_copy_medians"
 // and the copy stays unpriced instead.
 const copyMedianMinSample = 5
 
-// copyMedianKey keys the stored copy medians: a blueprint
-// type and a copy's remaining runs. The medians stratify by
-// runs alone: the corpus's copy listings are overwhelmingly
-// one efficiency grade, so per-efficiency strata would stand
-// on samples too thin to name a price.
-type copyMedianKey struct {
-	typeID int64
-	runs   int64
+// blueprintKeyForAppraisalLine builds a pricing.BlueprintKey for a copy or
+// researched original line; returns false for ordinary items and unresearched BPOs.
+func blueprintKeyForAppraisalLine(ln module.AppraisalLine) (pricing.BlueprintKey, bool) {
+	if ln.BlueprintCopy {
+		var runs int32
+		if ln.Runs > 0 {
+			runs = int32(min(ln.Runs, int64(math.MaxInt32)))
+		}
+		return pricing.BlueprintKey{
+			TypeID: int32(ln.TypeID),
+			IsCopy: true,
+			Runs:   runs,
+			ME:     int16(ln.MaterialEfficiency),
+			TE:     int16(ln.TimeEfficiency),
+		}, true
+	}
+	if ln.MaterialEfficiency > 0 || ln.TimeEfficiency > 0 {
+		return pricing.BlueprintKey{
+			TypeID: int32(ln.TypeID),
+			IsCopy: false,
+			Runs:   0,
+			ME:     int16(ln.MaterialEfficiency),
+			TE:     int16(ln.TimeEfficiency),
+		}, true
+	}
+	return pricing.BlueprintKey{}, false
 }
 
 // AppraiseLines prices a line list at flow-neutral Mark in The Forge from
@@ -173,7 +192,12 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 	}
 	typeIDs := make([]int64, 0, len(lines))
 	seen := make(map[int64]bool, len(lines))
+	var bpKeys []pricing.BlueprintKey
 	for _, ln := range lines {
+		if bk, isBP := blueprintKeyForAppraisalLine(ln); isBP {
+			bpKeys = append(bpKeys, bk)
+			continue
+		}
 		if !seen[ln.TypeID] {
 			seen[ln.TypeID] = true
 			typeIDs = append(typeIDs, ln.TypeID)
@@ -182,6 +206,13 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 	itemPrices, err := app.GetItemPrices(ctx, regionID, typeIDs)
 	if err != nil {
 		return out, fmt.Errorf("appraisal: %w", err)
+	}
+	var bpPrices map[pricing.BlueprintKey]pricing.ItemPrice
+	if len(bpKeys) > 0 {
+		bpPrices, err = app.GetBlueprintPrices(ctx, bpKeys)
+		if err != nil {
+			return out, fmt.Errorf("appraisal: blueprint prices: %w", err)
+		}
 	}
 
 	// Load order-book slices when walking is needed (CostToBuy, Buy/Split
@@ -245,64 +276,6 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 		}
 	}
 
-	// Stored copy medians for the blueprint copy lines: a
-	// copy prices from its type-and-runs median or not at
-	// all, so the rows are read once for the copy lines'
-	// distinct types and keyed by (type, runs). A copy row
-	// can never carry runs 0, so a line with unknown runs
-	// simply keys no median and stays unpriced.
-	copyMedians := map[copyMedianKey]*db.BlueprintCopyMedian{}
-	// The same rows per type, for a copy whose run count has
-	// no median of its own (AppraisalTierCopyRunsEstimate).
-	copyRuns := map[int64][]module.CopyRun{}
-	{
-		copyTypes := make([]int64, 0, len(lines))
-		seenCopy := make(map[int64]bool, len(lines))
-		for _, ln := range lines {
-			if ln.BlueprintCopy && !seenCopy[ln.TypeID] {
-				seenCopy[ln.TypeID] = true
-				copyTypes = append(copyTypes, ln.TypeID)
-			}
-		}
-		if len(copyTypes) > 0 {
-			cmRows, err := app.queries.ListBlueprintCopyMediansForTypes(ctx, copyTypes)
-			if err != nil {
-				return out, fmt.Errorf("appraisal: copy medians: %w", err)
-			}
-			for i := range cmRows {
-				copyMedians[copyMedianKey{cmRows[i].TypeID, cmRows[i].Runs}] = &cmRows[i]
-				copyRuns[cmRows[i].TypeID] = append(copyRuns[cmRows[i].TypeID], module.CopyRun{
-					Runs: cmRows[i].Runs, Price: cmRows[i].MedianPrice, AsOf: cmRows[i].ComputedAt,
-				})
-			}
-		}
-	}
-
-	// Stored research medians for the researched originals: a
-	// researched blueprint prices from its exact (type, ME, TE)
-	// median, ahead of the market's unresearched figure.
-	type researchKey struct{ typeID, me, te int64 }
-	research := map[researchKey]db.BlueprintResearchMedian{}
-	{
-		var ids []int64
-		seenRes := map[int64]bool{}
-		for _, ln := range lines {
-			if !ln.BlueprintCopy && (ln.MaterialEfficiency > 0 || ln.TimeEfficiency > 0) && !seenRes[ln.TypeID] {
-				seenRes[ln.TypeID] = true
-				ids = append(ids, ln.TypeID)
-			}
-		}
-		if len(ids) > 0 {
-			rows, err := app.queries.ListBlueprintResearchMediansForTypes(ctx, ids)
-			if err != nil {
-				return out, fmt.Errorf("appraisal: research medians: %w", err)
-			}
-			for _, r := range rows {
-				research[researchKey{r.TypeID, r.Me, r.Te}] = r
-			}
-		}
-	}
-
 	var tvMap map[int64]db.TrueValue
 	tvLoaded := false
 	for _, ln := range lines {
@@ -310,42 +283,39 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			TypeID: ln.TypeID, Quantity: ln.Quantity, ItemID: ln.ItemID,
 			Included: ln.Included, Tier: module.AppraisalTierUnpriced,
 		}
-		researched := !ln.BlueprintCopy && (ln.MaterialEfficiency > 0 || ln.TimeEfficiency > 0)
-		rm, hasResearch := research[researchKey{ln.TypeID, ln.MaterialEfficiency, ln.TimeEfficiency}]
-		if researched && hasResearch {
-			al.UnitPrice = rm.MedianPrice
-			al.LineValue = al.UnitPrice * float64(ln.Quantity)
-			al.Tier = module.AppraisalTierResearchMedian
-			al.AsOf = rm.ComputedAt
-			al.Priced = true
-			al.SampleCount = rm.SampleCount
-			al.SellPrice = rm.MedianPrice
-			al.MarkPrice = rm.MedianPrice
-			al.Source = pricing.SourceContractHistory
-			al.Confidence = pricing.ConfidenceFallback
-		} else if ln.BlueprintCopy {
-			if cm, ok := copyMedians[copyMedianKey{ln.TypeID, ln.Runs}]; ok {
-				al.UnitPrice = cm.MedianPrice
-				al.LineValue = al.UnitPrice * float64(ln.Quantity)
-				al.Tier = module.AppraisalTierCopyMedian
-				al.AsOf = cm.ComputedAt
+		bk, isBP := blueprintKeyForAppraisalLine(ln)
+		researched := isBP && !ln.BlueprintCopy
+		if isBP {
+			if bp, ok := bpPrices[bk]; ok {
+				u := bp.Mark
+				if u <= 0 {
+					u = bp.Sell
+				}
+				al.UnitPrice = u
+				al.LineValue = u * float64(ln.Quantity)
+				al.AsOf = bp.UpdatedAt
 				al.Priced = true
-				al.SampleCount = cm.SampleCount
-				al.SellPrice = cm.MedianPrice
-				al.MarkPrice = cm.MedianPrice
-				al.Source = pricing.SourceContractHistory
-				al.Confidence = pricing.ConfidenceFallback
-			} else if price, asOf, lo, hi, ok := module.CopyRunsEstimate(copyRuns[ln.TypeID], ln.Runs); ok {
-				al.UnitPrice = price
-				al.LineValue = al.UnitPrice * float64(ln.Quantity)
-				al.Tier = module.AppraisalTierCopyRunsEstimate
-				al.AsOf = asOf
-				al.Priced = true
-				al.SellPrice = price
-				al.MarkPrice = price
-				al.Source = pricing.SourceContractHistory
-				al.Confidence = pricing.ConfidenceFallback
-				al.DepthNote = module.CopyRunsEstimateNote(lo, hi)
+				al.SampleCount = int64(bp.Samples)
+				al.EstimateBasis = bp.Note
+				al.SellPrice = bp.Sell
+				al.MarkPrice = bp.Mark
+				al.Source = bp.Source
+				al.Confidence = bp.Confidence
+				al.Evidence = bp.Evidence
+				switch bp.Source {
+				case pricing.SourceBlueprintMedian:
+					if ln.BlueprintCopy {
+						al.Tier = module.AppraisalTierCopyMedian
+					} else {
+						al.Tier = module.AppraisalTierResearchMedian
+					}
+				case pricing.SourceBlueprintRunsEstimate:
+					al.Tier = module.AppraisalTierCopyRunsEstimate
+				default:
+					al.Tier = module.AppraisalTierBlueprintFormula
+				}
+			} else if researched {
+				al.ResearchUnmatched = true
 			}
 		} else if ab, ok := abyssalByItem[ln.ItemID]; ok && ln.ItemID > 0 {
 			al.UnitPrice = ab.EstValue.Float64
@@ -357,6 +327,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			al.MarkPrice = ab.EstValue.Float64
 			al.Source = pricing.SourceContractHistory
 			al.Confidence = pricing.ConfidenceFallback
+			al.Evidence = pricing.EvidenceEstimate
 		} else if ip, hasIP := itemPrices[ln.TypeID]; hasIP || len(sellBooks[ln.TypeID].orders) > 0 || len(buyBooks[ln.TypeID].orders) > 0 {
 			if hasIP {
 				al.BuyPrice = ip.Buy
@@ -529,18 +500,40 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 			}
 		}
-		if al.Priced && al.Tier == module.AppraisalTierEstimate {
+		if al.Priced && (al.Tier == module.AppraisalTierEstimate || (al.Tier == module.AppraisalTierOwnSplit && al.Source == pricing.SourceContractHistory)) {
 			if !tvLoaded {
 				tvMap = app.storedTrueValues(ctx)
 				tvLoaded = true
 			}
-			if tv, ok := tvMap[al.TypeID]; ok && tv.SellSamples >= 2 {
-				al.SampleCount = tv.SellSamples
-				al.EstimateBasis = trueValueBasis(tv)
+			if tv, ok := tvMap[al.TypeID]; ok {
+				if tv.SellSamples >= 2 {
+					al.SampleCount = tv.SellSamples
+					al.EstimateBasis = trueValueBasis(tv)
+				}
+				switch tv.SellSource {
+				case tvSampleFulfilled:
+					al.Evidence = pricing.EvidenceConfirmedSale
+				case tvSampleVanished:
+					al.Evidence = pricing.EvidenceLikelySale
+				case tvSampleListing:
+					al.Evidence = pricing.EvidenceAskOnly
+				default:
+					al.Evidence = pricing.EvidenceEstimate
+				}
+			} else {
+				al.Evidence = pricing.EvidenceEstimate
 			}
-		}
-		if researched && al.Tier != module.AppraisalTierResearchMedian {
-			al.ResearchUnmatched = true
+		} else if al.Priced && al.Evidence == "" {
+			switch al.Tier {
+			case module.AppraisalTierSellDepth, module.AppraisalTierBuyDepth,
+				module.AppraisalTierWorth, module.AppraisalTierBestSell,
+				module.AppraisalTierTypical, module.AppraisalTierTypicalBuy,
+				module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell,
+				module.AppraisalTierTypicalSplitBuy, module.AppraisalTierOwnSplit:
+				al.Evidence = pricing.EvidenceOrderBook
+			default:
+				al.Evidence = pricing.EvidenceEstimate
+			}
 		}
 		if al.Priced && pct != 100 {
 			al.UnitPrice *= pct / 100
@@ -576,7 +569,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}

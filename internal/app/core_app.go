@@ -304,10 +304,12 @@ type Application struct {
 	// histMem is market history in memory (market_history_mem.go);
 	// nil on a low-RAM install.
 	histMem *historyMem
-	// anchorStore and priceStore hold Layer 2 HistoryAnchor and Layer 3
-	// ItemPrice snapshots in RAM (pricing_store.go); nil on a low-RAM install.
-	anchorStore *anchorStore
-	priceStore  *priceStore
+	// anchorStore, priceStore, and blueprintStore hold Layer 2 HistoryAnchor,
+	// Layer 3 ItemPrice, and blueprint pricing snapshots in RAM
+	// (pricing_store.go); nil on a low-RAM install.
+	anchorStore    *anchorStore
+	priceStore     *priceStore
+	blueprintStore *blueprintStore
 	// regionStatLocks: region id -> *sync.Mutex (regionStatLock).
 	regionStatLocks sync.Map
 	// historyPrunedOn is the UTC day (histToday) history was last
@@ -675,6 +677,7 @@ func New(cfg Config) (*Application, error) {
 		app.histMem = newHistoryMem()
 		app.anchorStore = newAnchorStore()
 		app.priceStore = newPriceStore()
+		app.blueprintStore = newBlueprintStore()
 	}
 	app.esi.SetUserAgent(cfg.esiUserAgent())
 	// Every stored name is in memory before the first request, and

@@ -349,7 +349,7 @@ func TestAppraisalToolEFTPaste(t *testing.T) {
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
 	if _, err := conn.ExecContext(context.Background(),
-		`INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at) VALUES (7001, 5, 125000, 6, $1)`,
+		`INSERT INTO market_blueprint_prices (type_id, is_copy, runs, me, te, price, samples, evidence, computed_at) VALUES (7001, true, 5, -1, -1, 125000, 6, 'ask_only', $1)`,
 		time.Now().UTC()); err != nil {
 		t.Fatalf("seed copy median: %v", err)
 	}
@@ -368,7 +368,7 @@ Nonexistent Module X`}})
 	mustContain(t, "eft appraisal", body,
 		"565,000.00", "125,000.00", "Priced 4 of 6 lines",
 		">Rifter</a>", ">Rifter Blueprint</a>",
-		"BPC · ME 10 · TE 20 · 5 runs", "median of 6 copy listings",
+		"BPC · ME 10 · TE 20 · 5 runs", "from 6 contract asks",
 		"Base item price", "Nonexistent Module X")
 	if strings.Contains(body, "1,000,000.00") {
 		t.Error("blueprint copy in EFT cargo was priced as an original")
@@ -1223,8 +1223,11 @@ func TestAppraisalToolHubStripPricesCopiesAsCopies(t *testing.T) {
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
 	ctx := context.Background()
-	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
-		TypeID: 7001, Runs: 5, MedianPrice: 42_000, SampleCount: 12, ComputedAt: time.Now().UTC().Add(-time.Hour),
+	if _, err := q.UpsertMarketBlueprintPrices(ctx, db.UpsertMarketBlueprintPricesParams{
+		TypeIds: []int64{7001}, IsCopies: []bool{true}, Runs: []int32{5},
+		Mes: []int16{-1}, Tes: []int16{-1}, Prices: []float64{42_000},
+		Samples: []int64{12}, Evidences: []string{"ask_only"},
+		ComputedAts: []time.Time{time.Now().UTC().Add(-time.Hour)},
 	}); err != nil {
 		t.Fatalf("seed copy median: %v", err)
 	}

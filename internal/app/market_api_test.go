@@ -70,7 +70,7 @@ func TestMarketAPIAccessAndPricing(t *testing.T) {
 	}
 
 	// Researched original: a stored ME 10 / TE 20 median prices it.
-	if _, err := app.db.ExecContext(ctx, `INSERT INTO blueprint_research_medians (type_id, me, te, median_price, sample_count, computed_at) VALUES (23919, 10, 20, 2500000000, 6, $1)`, time.Now().UTC()); err != nil {
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_blueprint_prices (type_id, is_copy, runs, me, te, price, samples, evidence, computed_at) VALUES (23919, false, 0, 10, 20, 2500000000, 6, 'likely_sale', $1)`, time.Now().UTC()); err != nil {
 		t.Fatalf("seed research median: %v", err)
 	}
 	rec := do("POST", "api.example.test", "/api/market/v1/appraise", key, "", `{"lines":[{"type_id":23919,"quantity":1,"me":10,"te":20}]}`)

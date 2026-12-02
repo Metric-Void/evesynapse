@@ -49,6 +49,8 @@ func TierLabel(tier, hub string) string {
 		return "Our copy estimate"
 	case AppraisalTierResearchMedian:
 		return "Our research median"
+	case AppraisalTierBlueprintFormula:
+		return "Our blueprint estimate"
 	case AppraisalTierFallback:
 		return "Fuzzwork aggregate"
 	case AppraisalTierOwnSplit:

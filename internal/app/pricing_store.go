@@ -14,6 +14,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -282,6 +283,27 @@ func (app *Application) loadPricingStores(ctx context.Context) {
 		}
 		app.priceStore.mu.Unlock()
 		app.priceStore.loaded.Store(true)
+	}
+	if app.blueprintStore != nil {
+		bpRows, err1 := app.queries.ListAllMarketBlueprintPrices(ctx)
+		fRows, err2 := app.queries.ListAllBlueprintFormulaInputs(ctx)
+		if err1 != nil {
+			logging.Warnf("pricing: boot load blueprint prices: %v", err1)
+		}
+		if err2 != nil {
+			logging.Warnf("pricing: boot load blueprint formula inputs: %v", err2)
+		}
+		if err1 == nil && err2 == nil {
+			pRows := make([]pricing.BlueprintPriceRow, len(bpRows))
+			for i, r := range bpRows {
+				pRows[i] = dbBlueprintPriceToPricing(r)
+			}
+			pFormulas := make([]pricing.BlueprintFormulaInput, len(fRows))
+			for i, r := range fRows {
+				pFormulas[i] = dbBlueprintFormulaToPricing(r)
+			}
+			app.blueprintStore.replaceAll(pRows, pFormulas)
+		}
 	}
 }
 
@@ -1487,6 +1509,13 @@ func dbAnchorToPricing(r db.MarketHistoryAnchor) pricing.HistoryAnchor {
 }
 
 func dbItemPriceToPricing(r db.MarketItemPrice) pricing.ItemPrice {
+	var evidence string
+	switch r.Source {
+	case pricing.SourceRegionMicrostructure, pricing.SourceHubMicrostructure:
+		evidence = pricing.EvidenceOrderBook
+	case pricing.SourceOutsideFallback, pricing.SourceBuildCost:
+		evidence = pricing.EvidenceEstimate
+	}
 	return pricing.ItemPrice{
 		RegionID:       int32(r.RegionID),
 		TypeID:         int32(r.TypeID),
@@ -1506,6 +1535,195 @@ func dbItemPriceToPricing(r db.MarketItemPrice) pricing.ItemPrice {
 		DailyVolume14d: r.DailyVolume14d,
 		Confidence:     r.Confidence,
 		Source:         r.Source,
+		Evidence:       evidence,
 		UpdatedAt:      r.UpdatedAt.UTC(),
 	}
+}
+
+// blueprintStore holds stored market_blueprint_prices and
+// blueprint_formula_inputs in RAM (nil in LOW_RAM_MODE).
+type blueprintStore struct {
+	mu      sync.RWMutex
+	byKey   map[pricing.BlueprintKey]pricing.BlueprintPriceRow
+	byType  map[int32][]pricing.BlueprintPriceRow
+	formula map[int32]pricing.BlueprintFormulaInput
+	loaded  atomic.Bool
+}
+
+func newBlueprintStore() *blueprintStore {
+	return &blueprintStore{
+		byKey:   make(map[pricing.BlueprintKey]pricing.BlueprintPriceRow),
+		byType:  make(map[int32][]pricing.BlueprintPriceRow),
+		formula: make(map[int32]pricing.BlueprintFormulaInput),
+	}
+}
+
+func (s *blueprintStore) replaceAll(rows []pricing.BlueprintPriceRow, formulas []pricing.BlueprintFormulaInput) {
+	if s == nil {
+		return
+	}
+	byKey := make(map[pricing.BlueprintKey]pricing.BlueprintPriceRow, len(rows))
+	byType := make(map[int32][]pricing.BlueprintPriceRow, len(rows)/2+1)
+	for _, r := range rows {
+		byKey[r.Key] = r
+		byType[r.Key.TypeID] = append(byType[r.Key.TypeID], r)
+	}
+	fMap := make(map[int32]pricing.BlueprintFormulaInput, len(formulas))
+	for _, f := range formulas {
+		fMap[f.TypeID] = f
+	}
+	s.mu.Lock()
+	s.byKey = byKey
+	s.byType = byType
+	s.formula = fMap
+	s.mu.Unlock()
+	s.loaded.Store(true)
+}
+
+func dbBlueprintPriceToPricing(r db.MarketBlueprintPrice) pricing.BlueprintPriceRow {
+	return pricing.BlueprintPriceRow{
+		Key: pricing.BlueprintKey{
+			TypeID: int32(r.TypeID),
+			IsCopy: r.IsCopy,
+			Runs:   r.Runs,
+			ME:     r.Me,
+			TE:     r.Te,
+		},
+		Price:      r.Price,
+		Samples:    int(r.Samples),
+		Evidence:   r.Evidence,
+		ComputedAt: r.ComputedAt.UTC(),
+	}
+}
+
+func dbBlueprintFormulaToPricing(r db.BlueprintFormulaInput) pricing.BlueprintFormulaInput {
+	return pricing.BlueprintFormulaInput{
+		TypeID:           int32(r.TypeID),
+		BPClass:          r.BpClass,
+		BPOPrice:         r.BpoPrice,
+		MaxRuns:          r.MaxRuns,
+		CopyTimeSec:      r.CopyTimeSec,
+		ResMETimeSec:     r.ResMeTimeSec,
+		ResTETimeSec:     r.ResTeTimeSec,
+		EIV:              r.Eiv,
+		ProductNetMargin: r.ProductNetMargin,
+		ProductLiquid:    r.ProductLiquid,
+		InvExpectedCost:  r.InvExpectedCost,
+		InvBaseRuns:      r.InvBaseRuns,
+		UpdatedAt:        r.UpdatedAt.UTC(),
+	}
+}
+
+// GetBlueprintPrices resolves canonical prices for a bounded batch of
+// blueprint copy or researched-original keys with full RAM / LOW_RAM_MODE=1
+// parity. Resolution order per key:
+//  1. Exact (type, is_copy, runs, me, te) in market_blueprint_prices
+//  2. Pooled copy (type, true, runs, -1, -1) in market_blueprint_prices
+//  3. Same-type copy runs scaling (pricing.EstimateCopyRuns)
+//  4. Precomputed formula fallback (pricing.EstimateBlueprintFormula)
+//  5. Honest gap (unpriced; researched originals never fall back to unresearched)
+func (app *Application) GetBlueprintPrices(ctx context.Context, keys []pricing.BlueprintKey) (map[pricing.BlueprintKey]pricing.ItemPrice, error) {
+	uniqKeys := make([]pricing.BlueprintKey, 0, len(keys))
+	seenKey := make(map[pricing.BlueprintKey]bool, len(keys))
+	typeIDs := make([]int64, 0, len(keys))
+	seenType := make(map[int32]bool, len(keys))
+	for _, k := range keys {
+		if k.TypeID <= 0 || seenKey[k] {
+			continue
+		}
+		seenKey[k] = true
+		uniqKeys = append(uniqKeys, k)
+		if !seenType[k.TypeID] {
+			seenType[k.TypeID] = true
+			typeIDs = append(typeIDs, int64(k.TypeID))
+		}
+	}
+	out := make(map[pricing.BlueprintKey]pricing.ItemPrice, len(uniqKeys))
+	if len(uniqKeys) == 0 {
+		return out, nil
+	}
+
+	// Fast O(1) RAM path when blueprintStore is loaded.
+	if !app.cfg.lowRAMMode && app.blueprintStore != nil && app.blueprintStore.loaded.Load() {
+		app.blueprintStore.mu.RLock()
+		for _, k := range uniqKeys {
+			f, hasF := app.blueprintStore.formula[k.TypeID]
+			if ip, ok := resolveBlueprintKey(k, app.blueprintStore.byKey, app.blueprintStore.byType[k.TypeID], f, hasF); ok {
+				out[k] = ip
+			}
+		}
+		app.blueprintStore.mu.RUnlock()
+		return out, nil
+	}
+
+	// Bounded Postgres path (LOW_RAM_MODE=1 or before boot load): two PK/ANY queries.
+	bpRows, err := app.queries.ListMarketBlueprintPricesForTypes(ctx, typeIDs)
+	if err != nil {
+		return nil, fmt.Errorf("blueprint prices: %w", err)
+	}
+	fRows, err := app.queries.ListBlueprintFormulaInputsForTypes(ctx, typeIDs)
+	if err != nil {
+		return nil, fmt.Errorf("blueprint formula inputs: %w", err)
+	}
+	byKey := make(map[pricing.BlueprintKey]pricing.BlueprintPriceRow, len(bpRows))
+	byType := make(map[int32][]pricing.BlueprintPriceRow, len(typeIDs))
+	for _, r := range bpRows {
+		pr := dbBlueprintPriceToPricing(r)
+		byKey[pr.Key] = pr
+		byType[pr.Key.TypeID] = append(byType[pr.Key.TypeID], pr)
+	}
+	fMap := make(map[int32]pricing.BlueprintFormulaInput, len(fRows))
+	for _, r := range fRows {
+		f := dbBlueprintFormulaToPricing(r)
+		fMap[f.TypeID] = f
+	}
+	for _, k := range uniqKeys {
+		f, hasF := fMap[k.TypeID]
+		if ip, ok := resolveBlueprintKey(k, byKey, byType[k.TypeID], f, hasF); ok {
+			out[k] = ip
+		}
+	}
+	return out, nil
+}
+
+func resolveBlueprintKey(
+	k pricing.BlueprintKey,
+	byKey map[pricing.BlueprintKey]pricing.BlueprintPriceRow,
+	typeRows []pricing.BlueprintPriceRow,
+	formula pricing.BlueprintFormulaInput,
+	hasFormula bool,
+) (pricing.ItemPrice, bool) {
+	if k.IsCopy && k.Runs <= 0 {
+		return pricing.ItemPrice{}, false
+	}
+	if !k.IsCopy && k.ME <= 0 && k.TE <= 0 {
+		return pricing.ItemPrice{}, false
+	}
+	// 1. Exact variant match in market_blueprint_prices.
+	if row, ok := byKey[k]; ok && row.Price > 0 {
+		return pricing.BlueprintRowToItemPrice(row), true
+	}
+	// 2. Pooled copy match (me = -1, te = -1).
+	if k.IsCopy {
+		pooledKey := pricing.BlueprintKey{TypeID: k.TypeID, IsCopy: true, Runs: k.Runs, ME: -1, TE: -1}
+		if row, ok := byKey[pooledKey]; ok && row.Price > 0 {
+			return pricing.BlueprintRowToItemPrice(row), true
+		}
+		// 3. Same-type runs scaling (same ME/TE first, else pooled).
+		bpClass := ""
+		if hasFormula {
+			bpClass = formula.BPClass
+		}
+		if ip, ok := pricing.EstimateCopyRuns(k, typeRows, bpClass); ok {
+			return ip, true
+		}
+	}
+	// 4. Calibrated formula fallback from precomputed inputs.
+	if hasFormula {
+		if ip, ok := pricing.EstimateBlueprintFormula(k, formula); ok {
+			return ip, true
+		}
+	}
+	// 5. Honest gap.
+	return pricing.ItemPrice{}, false
 }

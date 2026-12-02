@@ -7,6 +7,7 @@ import (
 	"fmt"
 	json "github.com/goccy/go-json"
 	"github.com/jackc/pgx/v5"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -127,6 +128,17 @@ const (
 	// observations stay at tvEvidenceRetention = 240 days).
 	tvBPEvidenceRetention = 90 * 24 * time.Hour
 	tvBPObsCursorKind     = "true_value_bp_obs_cursor"
+
+	// Hourly unified blueprint pricing pass: ranks confirmed sales (min 2),
+	// likely sales (min 5), and contract asks (min 5, 7d vanished window),
+	// keeping stale rows up to 30 days with their original stamp.
+	tvBPPriceStampKind  = "true_value_blueprint_prices"
+	tvBPPriceRefreshAge = time.Hour
+	tvBPAskWindow       = 7 * 24 * time.Hour
+	tvBPAskKeepFor      = 30 * 24 * time.Hour
+	tvBPMinConfirmed    = 2
+	tvBPMinLikely       = 5
+	tvBPMinAsk          = 5
 )
 
 // tvContractSample is one clean contract observation of a
@@ -285,6 +297,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// set leave the cache, and types whose corpus gained a
 	// contract are queued to be mined again.
 	app.syncBlueprintObservations(ctx, now)
+	app.refreshBlueprintPrices(ctx, now)
 	app.probeContractExits(ctx, now)
 	app.refreshTVCorpusLive(ctx)
 	app.noteTVCorpusArrivals(ctx)
@@ -1305,6 +1318,458 @@ func (app *Application) syncBlueprintObservations(ctx context.Context, now time.
 	if _, err := app.queries.MarkTVBlueprintObservationsVanished(ctx); err != nil {
 		logging.Errorf("true values: mark blueprint vanished: %v", err)
 	}
+}
+
+// refreshBlueprintPrices runs the unified blueprint pricing pass at most
+// once an hour, computing market_blueprint_prices (evidence-ranked medians)
+// and blueprint_formula_inputs (precomputed per-type formula inputs), and
+// patching the resident blueprintStore when LOW_RAM_MODE is off.
+func (app *Application) refreshBlueprintPrices(ctx context.Context, now time.Time) int {
+	if st, err := app.queries.GetMarketFetchState(ctx, tvBPPriceStampKind); err == nil && now.Sub(st.AttemptedAt) < tvBPPriceRefreshAge {
+		return 0
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		logging.Errorf("true values: blueprint prices stamp: %v", err)
+		return 0
+	}
+	written, err := app.recomputeBlueprintPrices(ctx, now)
+	if err != nil {
+		logging.Errorf("true values: blueprint prices: %v", err)
+		return 0
+	}
+	app.recordMarketFetchAt(ctx, tvBPPriceStampKind, fetchStateOK, "", now.UTC())
+	if written > 0 {
+		logging.Infof("true values: blueprint pricing updated %d rows", written)
+	}
+	return written
+}
+
+// recomputeBlueprintPrices computes and upserts market_blueprint_prices and
+// blueprint_formula_inputs in bounded batches, writing only changed rows,
+// pruning expired rows past 30 days, and refreshing blueprintStore in RAM.
+func (app *Application) recomputeBlueprintPrices(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC().Truncate(time.Microsecond)
+	keepCutoff := now.Add(-tvBPAskKeepFor)
+
+	// 1. Evidence-ranked blueprint variant medians from retained observations.
+	existingRows, err := app.queries.ListAllMarketBlueprintPrices(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("load existing blueprint prices: %w", err)
+	}
+	existing := make(map[pricing.BlueprintKey]db.MarketBlueprintPrice, len(existingRows))
+	for _, r := range existingRows {
+		k := pricing.BlueprintKey{
+			TypeID: int32(r.TypeID), IsCopy: r.IsCopy, Runs: r.Runs, ME: r.Me, TE: r.Te,
+		}
+		existing[k] = r
+	}
+
+	cands, err := app.queries.ListTVBlueprintEvidenceMedians(ctx, db.ListTVBlueprintEvidenceMediansParams{
+		AsOf:          now,
+		VanishedSince: now.Add(-tvBPEvidenceRetention),
+		AskSince:      now.Add(-tvBPAskWindow),
+		MinConfirmed:  tvBPMinConfirmed,
+		MinLikely:     tvBPMinLikely,
+		MinAsk:        tvBPMinAsk,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list blueprint evidence medians: %w", err)
+	}
+	fresh := make(map[pricing.BlueprintKey]db.ListTVBlueprintEvidenceMediansRow, len(cands))
+	for _, c := range cands {
+		if c.MedianPrice <= 0 || math.IsNaN(c.MedianPrice) || math.IsInf(c.MedianPrice, 0) {
+			continue
+		}
+		k := pricing.BlueprintKey{
+			TypeID: int32(c.TypeID), IsCopy: c.IsCopy, Runs: c.Runs, ME: c.Me, TE: c.Te,
+		}
+		cur, exists := fresh[k]
+		if !exists || pricing.EvidenceRank(c.Evidence) < pricing.EvidenceRank(cur.Evidence) {
+			fresh[k] = c
+		}
+	}
+
+	var toUpsert []pricing.BlueprintPriceRow
+	finalPrices := make([]pricing.BlueprintPriceRow, 0, len(fresh)+len(existing))
+	for k, c := range fresh {
+		row := pricing.BlueprintPriceRow{
+			Key:        k,
+			Price:      c.MedianPrice,
+			Samples:    int(c.SampleCount),
+			Evidence:   c.Evidence,
+			ComputedAt: now,
+		}
+		old, hasOld := existing[k]
+		if !hasOld || old.Price != c.MedianPrice || old.Samples != c.SampleCount ||
+			old.Evidence != c.Evidence || now.Sub(old.ComputedAt.UTC()) >= 24*time.Hour {
+			toUpsert = append(toUpsert, row)
+		} else {
+			row.ComputedAt = old.ComputedAt.UTC()
+		}
+		finalPrices = append(finalPrices, row)
+	}
+	// Keep previously stored rows with their original computed_at up to 30 days
+	// when fresh samples thin under the floor; older rows are pruned below.
+	for k, old := range existing {
+		if _, ok := fresh[k]; ok {
+			continue
+		}
+		if !old.ComputedAt.UTC().Before(keepCutoff) {
+			finalPrices = append(finalPrices, dbBlueprintPriceToPricing(old))
+		}
+	}
+
+	written := 0
+	for start := 0; start < len(toUpsert); start += sweepBatchSize {
+		chunk := toUpsert[start:min(start+sweepBatchSize, len(toUpsert))]
+		n := len(chunk)
+		p := db.UpsertMarketBlueprintPricesParams{
+			TypeIds:     make([]int64, n),
+			IsCopies:    make([]bool, n),
+			Runs:        make([]int32, n),
+			Mes:         make([]int16, n),
+			Tes:         make([]int16, n),
+			Prices:      make([]float64, n),
+			Samples:     make([]int64, n),
+			Evidences:   make([]string, n),
+			ComputedAts: make([]time.Time, n),
+		}
+		for i, r := range chunk {
+			p.TypeIds[i] = int64(r.Key.TypeID)
+			p.IsCopies[i] = r.Key.IsCopy
+			p.Runs[i] = r.Key.Runs
+			p.Mes[i] = r.Key.ME
+			p.Tes[i] = r.Key.TE
+			p.Prices[i] = r.Price
+			p.Samples[i] = int64(r.Samples)
+			p.Evidences[i] = r.Evidence
+			p.ComputedAts[i] = r.ComputedAt
+		}
+		c, err := app.queries.UpsertMarketBlueprintPrices(ctx, p)
+		if err != nil {
+			return written, fmt.Errorf("upsert blueprint prices: %w", err)
+		}
+		written += int(c)
+	}
+	if pruned, err := app.queries.PruneMarketBlueprintPricesBefore(ctx, keepCutoff); err != nil {
+		return written, fmt.Errorf("prune blueprint prices: %w", err)
+	} else if pruned > 0 {
+		written += int(pruned)
+	}
+
+	// 2. Precompute per-type blueprint formula inputs from SDE + market prices.
+	formulaWritten, finalFormulas, err := app.recomputeBlueprintFormulaInputs(ctx, now)
+	if err != nil {
+		return written, err
+	}
+	written += formulaWritten
+
+	// 3. Patch resident blueprintStore atomically when LOW_RAM_MODE is off.
+	if !app.cfg.lowRAMMode && app.blueprintStore != nil {
+		app.blueprintStore.replaceAll(finalPrices, finalFormulas)
+	}
+	return written, nil
+}
+
+func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now time.Time) (int, []pricing.BlueprintFormulaInput, error) {
+	existingRows, err := app.queries.ListAllBlueprintFormulaInputs(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("load blueprint formula inputs: %w", err)
+	}
+	existing := make(map[int32]db.BlueprintFormulaInput, len(existingRows))
+	for _, r := range existingRows {
+		existing[int32(r.TypeID)] = r
+	}
+
+	bps, err := app.queries.ListSDEBlueprintsForPricing(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("list sde blueprints for pricing: %w", err)
+	}
+	if len(bps) == 0 {
+		// SDE not imported yet: preserve any existing rows as stored.
+		kept := make([]pricing.BlueprintFormulaInput, len(existingRows))
+		for i, r := range existingRows {
+			kept[i] = dbBlueprintFormulaToPricing(r)
+		}
+		return 0, kept, nil
+	}
+
+	matRows, err := app.queries.ListAllSDEBlueprintMaterialsForPricing(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("list sde blueprint materials: %w", err)
+	}
+	invRows, err := app.queries.ListAllSDEInventionRecipes(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("list sde invention recipes: %w", err)
+	}
+	invMatRows, err := app.queries.ListAllSDEInventionMaterials(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("list sde invention materials: %w", err)
+	}
+
+	matsByBP := make(map[int64][]db.SdeBlueprintMaterial, len(bps))
+	for _, m := range matRows {
+		matsByBP[m.BlueprintTypeID] = append(matsByBP[m.BlueprintTypeID], m)
+	}
+	invByProduct := make(map[int64][]db.SdeInvention, len(invRows))
+	for _, r := range invRows {
+		invByProduct[r.ProductTypeID] = append(invByProduct[r.ProductTypeID], r)
+	}
+	invMatsByT1 := make(map[int64][]db.SdeInventionMaterial, len(invRows))
+	for _, m := range invMatRows {
+		invMatsByT1[m.BlueprintTypeID] = append(invMatsByT1[m.BlueprintTypeID], m)
+	}
+
+	// Any-region BPO prices (Forge prioritized, then deepest near-order book).
+	bpTypeIDs := make([]int64, len(bps))
+	for i, bp := range bps {
+		bpTypeIDs[i] = bp.BlueprintTypeID
+	}
+	bpoPriceByType := make(map[int64]float64, len(bps))
+	for start := 0; start < len(bpTypeIDs); start += sweepBatchSize {
+		chunk := bpTypeIDs[start:min(start+sweepBatchSize, len(bpTypeIDs))]
+		rows, err := app.queries.ListAnyRegionMicrostructurePricesForTypes(ctx, chunk)
+		if err != nil {
+			return 0, nil, fmt.Errorf("any-region bpo prices: %w", err)
+		}
+		for _, r := range rows {
+			p := r.Mark
+			if p <= 0 {
+				p = r.Sell
+			}
+			if p > 0 {
+				bpoPriceByType[r.TypeID] = p
+			}
+		}
+	}
+
+	// Forge ItemPrices for products, manufacturing materials, and invention datacores.
+	forgeSeen := make(map[int64]bool, len(bps)*2)
+	forgeIDs := make([]int64, 0, len(bps)*2)
+	addForgeID := func(id int64) {
+		if id > 0 && !forgeSeen[id] {
+			forgeSeen[id] = true
+			forgeIDs = append(forgeIDs, id)
+		}
+	}
+	for _, bp := range bps {
+		addForgeID(bp.ProductTypeID)
+	}
+	for _, m := range matRows {
+		addForgeID(m.MaterialTypeID)
+	}
+	for _, m := range invMatRows {
+		addForgeID(m.MaterialTypeID)
+	}
+	forgePrices, err := app.GetItemPrices(ctx, defaultMarketRegion, forgeIDs)
+	if err != nil {
+		return 0, nil, fmt.Errorf("forge item prices for blueprints: %w", err)
+	}
+
+	adjusted := make(map[int64]float64)
+	if guide := app.storedGuidePrices(ctx); guide != nil {
+		for id, p := range guide {
+			if p.AdjustedPrice > 0 {
+				adjusted[id] = p.AdjustedPrice
+			}
+		}
+	}
+	tvMap := app.storedTrueValues(ctx)
+
+	forgeMark := func(typeID int64) float64 {
+		ip, ok := forgePrices[typeID]
+		if !ok {
+			return 0
+		}
+		if ip.Mark > 0 {
+			return ip.Mark
+		}
+		return ip.Sell
+	}
+
+	finalFormulas := make([]pricing.BlueprintFormulaInput, 0, len(bps))
+	var toUpsert []pricing.BlueprintFormulaInput
+	for _, bp := range bps {
+		mats := matsByBP[bp.BlueprintTypeID]
+		var eiv, bomCost float64
+		bomOK := len(mats) > 0
+		for _, m := range mats {
+			if adj := adjusted[m.MaterialTypeID]; adj > 0 {
+				eiv += float64(m.Quantity) * adj
+			}
+			mp := forgeMark(m.MaterialTypeID)
+			if mp <= 0 && tvMap != nil {
+				if tv, ok := tvMap[m.MaterialTypeID]; ok && tv.BuildCost > 0 {
+					mp = tv.BuildCost
+				}
+			}
+			if mp <= 0 {
+				bomOK = false
+			} else {
+				bomCost += float64(m.Quantity) * mp
+			}
+		}
+
+		copyTime := bp.CopyingTimeSeconds
+		if copyTime <= 0 && bp.ManufacturingTimeSeconds > 0 {
+			copyTime = int64(float64(bp.ManufacturingTimeSeconds) * 0.80)
+		}
+		resMETime := bp.ResearchMeTimeSeconds
+		if resMETime <= 0 && bp.ManufacturingTimeSeconds > 0 {
+			resMETime = int64(float64(bp.ManufacturingTimeSeconds) * 0.35)
+		}
+		resTETime := bp.ResearchTeTimeSeconds
+		if resTETime <= 0 && bp.ManufacturingTimeSeconds > 0 {
+			resTETime = int64(float64(bp.ManufacturingTimeSeconds) * 0.35)
+		}
+
+		bpoPrice := bpoPriceByType[bp.BlueprintTypeID]
+		invRecs := invByProduct[bp.BlueprintTypeID]
+
+		var (
+			bpClass          = pricing.BPClassNone
+			productNetMargin float64
+			productLiquid    bool
+			invExpectedCost  float64
+			invBaseRuns      int32
+		)
+		switch {
+		case len(invRecs) > 0:
+			bpClass = pricing.BPClassT2Invented
+			for _, ir := range invRecs {
+				ims := invMatsByT1[ir.BlueprintTypeID]
+				if len(ims) == 0 {
+					continue
+				}
+				var dcCost float64
+				dcOK := true
+				for _, im := range ims {
+					p := forgeMark(im.MaterialTypeID)
+					if p <= 0 {
+						dcOK = false
+						break
+					}
+					dcCost += float64(im.Quantity) * p
+				}
+				if !dcOK || dcCost <= 0 {
+					continue
+				}
+				prob := ir.Probability
+				if prob <= 0 {
+					prob = 0.22
+				}
+				cost := (dcCost / prob) + 0.02*eiv*0.06
+				baseRuns := int32(min(max(ir.Runs, int64(1)), int64(math.MaxInt32)))
+				if invExpectedCost == 0 || cost < invExpectedCost {
+					invExpectedCost = cost
+					invBaseRuns = baseRuns
+				}
+			}
+		case bpoPrice > 0:
+			bpClass = pricing.BPClassT1BPO
+		case bp.ProductTypeID > 0:
+			bpClass = pricing.BPClassDropMargin
+			if prodIP, ok := forgePrices[bp.ProductTypeID]; ok && bomOK && bp.ProductQuantity > 0 &&
+				prodIP.Source == pricing.SourceRegionMicrostructure &&
+				(prodIP.Confidence == pricing.ConfidenceHigh || prodIP.Confidence == pricing.ConfidenceMedium) &&
+				prodIP.DailyVolume14d >= 1 &&
+				prodIP.SellNearOrders >= 5 {
+				prodMark := prodIP.Mark
+				if prodMark <= 0 {
+					prodMark = prodIP.Sell
+				}
+				netMargin := prodMark*float64(bp.ProductQuantity) - bomCost - 0.05*eiv
+				if netMargin > 0 {
+					productLiquid = true
+					productNetMargin = netMargin
+				}
+			}
+		}
+
+		maxRuns := int32(min(max(bp.MaxProductionLimit, int64(0)), int64(math.MaxInt32)))
+		next := pricing.BlueprintFormulaInput{
+			TypeID:           int32(bp.BlueprintTypeID),
+			BPClass:          bpClass,
+			BPOPrice:         sanitizeFloat(bpoPrice),
+			MaxRuns:          maxRuns,
+			CopyTimeSec:      copyTime,
+			ResMETimeSec:     resMETime,
+			ResTETimeSec:     resTETime,
+			EIV:              sanitizeFloat(eiv),
+			ProductNetMargin: sanitizeFloat(productNetMargin),
+			ProductLiquid:    productLiquid,
+			InvExpectedCost:  sanitizeFloat(invExpectedCost),
+			InvBaseRuns:      invBaseRuns,
+			UpdatedAt:        now,
+		}
+		if old, hasOld := existing[next.TypeID]; hasOld && !blueprintFormulaChanged(old, next) {
+			next.UpdatedAt = old.UpdatedAt.UTC()
+		} else {
+			toUpsert = append(toUpsert, next)
+		}
+		finalFormulas = append(finalFormulas, next)
+	}
+
+	written := 0
+	for start := 0; start < len(toUpsert); start += sweepBatchSize {
+		chunk := toUpsert[start:min(start+sweepBatchSize, len(toUpsert))]
+		n := len(chunk)
+		p := db.UpsertBlueprintFormulaInputsParams{
+			TypeIds:           make([]int64, n),
+			BpClasses:         make([]string, n),
+			BpoPrices:         make([]float64, n),
+			MaxRuns:           make([]int32, n),
+			CopyTimeSecs:      make([]int64, n),
+			ResMeTimeSecs:     make([]int64, n),
+			ResTeTimeSecs:     make([]int64, n),
+			Eivs:              make([]float64, n),
+			ProductNetMargins: make([]float64, n),
+			ProductLiquids:    make([]bool, n),
+			InvExpectedCosts:  make([]float64, n),
+			InvBaseRuns:       make([]int32, n),
+			UpdatedAt:         now,
+		}
+		for i, f := range chunk {
+			p.TypeIds[i] = int64(f.TypeID)
+			p.BpClasses[i] = f.BPClass
+			p.BpoPrices[i] = f.BPOPrice
+			p.MaxRuns[i] = f.MaxRuns
+			p.CopyTimeSecs[i] = f.CopyTimeSec
+			p.ResMeTimeSecs[i] = f.ResMETimeSec
+			p.ResTeTimeSecs[i] = f.ResTETimeSec
+			p.Eivs[i] = f.EIV
+			p.ProductNetMargins[i] = f.ProductNetMargin
+			p.ProductLiquids[i] = f.ProductLiquid
+			p.InvExpectedCosts[i] = f.InvExpectedCost
+			p.InvBaseRuns[i] = f.InvBaseRuns
+		}
+		c, err := app.queries.UpsertBlueprintFormulaInputs(ctx, p)
+		if err != nil {
+			return written, nil, fmt.Errorf("upsert blueprint formula inputs: %w", err)
+		}
+		written += int(c)
+	}
+	return written, finalFormulas, nil
+}
+
+func blueprintFormulaChanged(old db.BlueprintFormulaInput, next pricing.BlueprintFormulaInput) bool {
+	return old.BpClass != next.BPClass ||
+		old.BpoPrice != next.BPOPrice ||
+		old.MaxRuns != next.MaxRuns ||
+		old.CopyTimeSec != next.CopyTimeSec ||
+		old.ResMeTimeSec != next.ResMETimeSec ||
+		old.ResTeTimeSec != next.ResTETimeSec ||
+		old.Eiv != next.EIV ||
+		old.ProductNetMargin != next.ProductNetMargin ||
+		old.ProductLiquid != next.ProductLiquid ||
+		old.InvExpectedCost != next.InvExpectedCost ||
+		old.InvBaseRuns != next.InvBaseRuns
+}
+
+func sanitizeFloat(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
 }
 
 // tvVanishedBeforeExpiry reports whether a listing seen gone
