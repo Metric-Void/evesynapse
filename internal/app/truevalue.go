@@ -278,8 +278,6 @@ func trueValueBasis(tv db.TrueValue) string {
 			return fmt.Sprintf("from %d recorded sales", tv.SellSamples)
 		case tvSampleVanished:
 			return fmt.Sprintf("from %d likely sales", tv.SellSamples)
-		case tvSampleContractAsks:
-			return fmt.Sprintf("from %d contract asks", tv.SellSamples)
 		default:
 			return fmt.Sprintf("from %d public contracts", tv.SellSamples)
 		}

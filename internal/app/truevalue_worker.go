@@ -109,19 +109,19 @@ type tvCorpusContract struct {
 // issuer can also delete a listing, so it is never certain),
 // and both outrank a live listing, which is only an ask.
 const (
-	tvSampleFulfilled    = "fulfilled"
-	tvSampleVanished     = "vanished"
-	tvSampleListing      = "listing"
-	tvSampleContractAsks = "contract_asks"
+	tvSampleFulfilled = "fulfilled"
+	tvSampleVanished  = "vanished"
+	tvSampleListing   = "listing"
+	// tvSampleRetiredAsks is the source of the retired contract-ask
+	// median (its own side query, outside these tiers); a pass clears
+	// any row still carrying it that the tiers do not price again.
+	tvSampleRetiredAsks = "contract_asks"
 
-	// Contract-only ask medians share the copy/research corpus
-	// floor and retention window (30 days kept with their age).
-	tvContractAskMinSample = 5
-	tvContractAskKeepFor   = 30 * 24 * time.Hour
-	// tvContractAskRefreshAge spaces the contract-only ask pass, which
-	// reads the whole contract corpus, to once an hour.
-	tvContractAskRefreshAge = time.Hour
-	tvContractAskStampKind  = "true_value_contract_asks"
+	// tvEvidenceOnlyMinListings: a contract-only item has no build cost
+	// to band its samples against, so its live asks alone price it
+	// only on at least this many listings. Sales tiers keep the usual
+	// two (estimatedSellTiered).
+	tvEvidenceOnlyMinListings = 5
 
 	// Blueprint vanished observations stay for 90 days (non-blueprint
 	// observations stay at tvEvidenceRetention = 240 days).
@@ -340,6 +340,17 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		}
 		dailyVolume[row.TypeID] = row.AvgDailyVolume
 	}
+	// A type with a price on the global market (PLEX and the like) is
+	// not contract-only either.
+	if globalRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); err == nil {
+		for _, row := range globalRows {
+			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
+				hasMarketPrice[row.TypeID] = true
+			}
+		}
+	} else {
+		logging.Errorf("true values: global stats: %v", err)
+	}
 
 	if st.graph == nil || st.graphStamp != sdeStamp {
 		graph, err := app.loadTVBlueprintGraph(ctx)
@@ -445,6 +456,23 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			evidenceTypes = append(evidenceTypes, id)
 		}
 	}
+	// Contract-only items: types public contracts carry that no
+	// blueprint makes and no market we sweep prices (SKINs, keys,
+	// cards). Like the evidence-only hulls they join the subject set,
+	// so the corpus miner and the observation store follow their
+	// contracts, and they are priced from that evidence alone below.
+	var contractOnly []int64
+	if ids, err := app.queries.ListTVContractOnlyCandidates(ctx); err == nil {
+		for _, id := range ids {
+			if _, made := graph.byProduct[id]; made || graph.shipsAll[id] || hasMarketPrice[id] {
+				continue
+			}
+			thinSubjects[id] = true
+			contractOnly = append(contractOnly, id)
+		}
+	} else {
+		logging.Errorf("true values: contract-only candidates: %v", err)
+	}
 
 	mined, waiting := app.mineTVCorpus(ctx, thinSubjects, graph.shipsAll)
 	observed := make(map[int64]db.TrueValueContractObservation)
@@ -531,14 +559,37 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	}
 	shipRows, noBuildFallback := app.priceThinShips(ctx, pendingShips, evidenceTypes, thinSubjects, thinCosts, vanished, graph, listingsOf, now)
 	rows = append(rows, shipRows...)
-	handled := make(map[int64]bool, len(rows)+len(graph.shipsAll))
+	// Contract-only items, from their contract evidence in the same
+	// tiers as every thin type: recorded sales, then likely sales, then
+	// live asks (only on tvEvidenceOnlyMinListings of them).
+	for _, typeID := range contractOnly {
+		listings, ok := listingsOf(typeID)
+		if !ok {
+			continue // its row waits for its corpus to be mined
+		}
+		samples := freshContractSamples(listings, now)
+		samples = append(samples, freshContractSamples(vanished[typeID], now)...)
+		samples = dedupeSamplesByContract(samples)
+		row := db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion}
+		est, source, count, ok := estimatedSellEvidenceOnly(samples)
+		row.SellSamples = int64(count)
+		row.SellSource = source
+		if ok {
+			row.EstSell = sql.NullFloat64{Float64: est, Valid: true}
+		}
+		rows = append(rows, row)
+	}
+	// Rows the retired contract-ask median wrote that this pass did not
+	// price again lose their estimate.
+	priced := make(map[int64]bool, len(rows))
 	for _, row := range rows {
-		handled[row.TypeID] = true
+		priced[row.TypeID] = true
 	}
-	for id := range graph.shipsAll {
-		handled[id] = true
+	for typeID, old := range existing {
+		if old.SellSource == tvSampleRetiredAsks && !priced[typeID] {
+			rows = append(rows, db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion})
+		}
 	}
-	rows = append(rows, app.priceContractOnlyAsks(ctx, handled, hasMarketPrice, existing, now)...)
 	written := app.storeTrueValues(ctx, rows, existing, noBuildFallback, now)
 	app.storeTVObservations(ctx, observed)
 	if waiting == 0 {
@@ -787,18 +838,9 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 // tvRowChanged reports whether a computed row says something
 // the stored one does not.
 func tvRowChanged(old, row db.TrueValue) bool {
-	if old.BuildCost != row.BuildCost || old.EstSell != row.EstSell ||
+	return old.BuildCost != row.BuildCost || old.EstSell != row.EstSell ||
 		old.SellSamples != row.SellSamples || old.SellSource != row.SellSource ||
-		old.ProfileVersion != row.ProfileVersion {
-		return true
-	}
-	// A fresh contract-only ask estimate refreshes its stamp once per
-	// hour so an active type whose median holds steady never ages out.
-	if row.SellSource == tvSampleContractAsks && row.EstSell.Valid &&
-		row.ComputedAt.Sub(old.ComputedAt) >= copyMedianRefreshAge {
-		return true
-	}
-	return false
+		old.ProfileVersion != row.ProfileVersion
 }
 
 // tvObservationSame reports whether two observations of a
@@ -915,6 +957,21 @@ func estimatedSellTiered(samples []tvContractSample) (est float64, source string
 		}
 	}
 	return 0, "", len(samples), false
+}
+
+// estimatedSellEvidenceOnly is estimatedSellTiered for a type with no
+// build cost to band its samples against (a contract-only item): the
+// same tiers, but live asks alone set a price only on
+// tvEvidenceOnlyMinListings listings, since nothing filters a bait ask.
+func estimatedSellEvidenceOnly(samples []tvContractSample) (est float64, source string, count int, ok bool) {
+	est, source, count, ok = estimatedSellTiered(samples)
+	if ok && source == tvSampleListing && count < tvEvidenceOnlyMinListings {
+		return 0, "", len(samples), false
+	}
+	if !ok {
+		count = len(samples)
+	}
+	return est, source, count, ok
 }
 
 // tvCorpusMaxContracts bounds the corpus contracts mined for
@@ -1110,108 +1167,6 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 		}
 	}
 	return rows, noBuildFallback
-}
-
-// priceContractOnlyAsks computes stored estimates for non-ship,
-// non-blueprint types with no order-book price and no build cost,
-// taking the median of live single-item public asks plus asks that
-// vanished before expiry (minimum 5 samples). A previously stored
-// estimate whose asks thin below 5 is kept with its original stamp
-// for up to tvContractAskKeepFor, then cleared; a type that gains a
-// market price is cleared immediately.
-func (app *Application) priceContractOnlyAsks(ctx context.Context, handled, hasMarketPrice map[int64]bool, existing map[int64]db.TrueValue, now time.Time) []db.TrueValue {
-	// The candidate read scans the whole contract corpus, so it runs
-	// at most hourly; between runs the stored rows stand as written.
-	if st, err := app.queries.GetMarketFetchState(ctx, tvContractAskStampKind); err == nil && now.Sub(st.AttemptedAt) < tvContractAskRefreshAge {
-		return nil
-	}
-	cands, err := app.queries.ListTrueValueContractAskCandidates(ctx, tvContractAskMinSample)
-	if err != nil {
-		logging.Errorf("true values: contract-only asks: %v", err)
-		return nil
-	}
-	app.recordMarketFetchAt(ctx, tvContractAskStampKind, fetchStateOK, "", now)
-	if globalRows, gerr := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); gerr == nil {
-		for _, row := range globalRows {
-			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
-				hasMarketPrice[row.TypeID] = true
-			}
-		}
-	} else {
-		logging.Errorf("true values: global stats: %v", gerr)
-	}
-	var checkIDs []int64
-	seenCheck := make(map[int64]bool, len(cands))
-	addCheck := func(id int64) {
-		if id > 0 && !handled[id] && !hasMarketPrice[id] && !seenCheck[id] {
-			seenCheck[id] = true
-			checkIDs = append(checkIDs, id)
-		}
-	}
-	for _, c := range cands {
-		addCheck(c.TypeID)
-	}
-	for _, old := range existing {
-		if old.SellSource == tvSampleContractAsks {
-			addCheck(old.TypeID)
-		}
-	}
-	if len(checkIDs) > 0 {
-		for _, regID := range []int64{defaultMarketRegion, globalMarketRegion} {
-			rows, perr := app.queries.ListMarketItemPricesForTypes(ctx, db.ListMarketItemPricesForTypesParams{
-				RegionID: regID, TypeIds: checkIDs,
-			})
-			if perr != nil {
-				logging.Errorf("true values: contract-only market prices %d: %v", regID, perr)
-				continue
-			}
-			for _, r := range rows {
-				isMicro := r.Source == pricing.SourceRegionMicrostructure || r.Source == pricing.SourceHubMicrostructure
-				if r.RawBestSell > 0 || (isMicro && (r.Sell > 0 || r.Mark > 0)) {
-					hasMarketPrice[r.TypeID] = true
-				}
-			}
-		}
-	}
-
-	fresh := make(map[int64]bool, len(cands))
-	var out []db.TrueValue
-	for _, c := range cands {
-		if handled[c.TypeID] || hasMarketPrice[c.TypeID] || c.MedianPrice <= 0 {
-			continue
-		}
-		fresh[c.TypeID] = true
-		out = append(out, db.TrueValue{
-			TypeID:         c.TypeID,
-			BuildCost:      0,
-			EstSell:        sql.NullFloat64{Float64: c.MedianPrice, Valid: true},
-			SellSamples:    c.SampleCount,
-			ComputedAt:     now,
-			ProfileVersion: trueValueProfileVersion,
-			SellSource:     tvSampleContractAsks,
-		})
-	}
-
-	// Kept contract-only rows stay with their original age for up to
-	// tvContractAskKeepFor when asks thin under the floor, and clear
-	// once they expire or the item gains an order-book price.
-	for _, old := range existing {
-		if old.SellSource != tvSampleContractAsks || handled[old.TypeID] || fresh[old.TypeID] {
-			continue
-		}
-		if !hasMarketPrice[old.TypeID] && old.EstSell.Valid && old.EstSell.Float64 > 0 &&
-			!old.ComputedAt.IsZero() && now.Sub(old.ComputedAt) < tvContractAskKeepFor {
-			out = append(out, old)
-			continue
-		}
-		out = append(out, db.TrueValue{
-			TypeID:         old.TypeID,
-			BuildCost:      0,
-			ComputedAt:     now,
-			ProfileVersion: trueValueProfileVersion,
-		})
-	}
-	return out
 }
 
 // tvStoredPricer prices a type from stored data alone, in the
