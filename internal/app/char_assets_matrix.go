@@ -141,13 +141,18 @@ type assetMatrixRow struct {
 // assetSlotRow is one grouped line of the inspector: a module type
 // and how many of it are fitted (or stacked, in the cargo section).
 type assetSlotRow struct {
-	TypeID      int64
-	Name        string
-	Qty         int64
-	ValueText   string
-	ValueNote   string
-	Sub         string // the cargo section's bay label
-	Highlighted bool
+	ItemID        int64
+	TypeID        int64
+	Name          string
+	Qty           int64
+	ValueText     string
+	ValueNote     string
+	Sub           string // the cargo section's bay label
+	Highlighted   bool
+	ItemHref      string          // overrides generic itemLink (e.g. abyssal base module)
+	ContractsHref string          // abyssal family filter link when mutated
+	RollScore     string          // e.g. "Roll 84/100" when scored
+	Stats         *itemBasicStats // per-item rolled stats for fitted/cargo abyssals
 }
 
 // assetSlotSection is one slot family of the inspector.
@@ -182,6 +187,14 @@ type assetInspector struct {
 	ItemHref      string
 	ContractsHref string
 	Stats         *itemBasicStats
+	// Abyssal per-item metadata when a mutated singleton has a stored roll.
+	RollScore          string
+	AbyssalSource      string
+	AbyssalSourceHref  string
+	AbyssalMutator     string
+	AbyssalMutatorHref string
+	BasePriceText      string
+	BasePriceNote      string
 	// The summary panel for a non-ship selection.
 	Fallback     bool
 	QuantityText string
@@ -758,6 +771,10 @@ func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []e
 			return formatAssetPriceNote(tier, asof, now)
 		},
 		isAbyssal: func(typeID int64) bool { return abyssals.mutated[typeID] },
+		abyssalOf: func(itemID int64) (*db.AbyssalItem, bool) {
+			ab, ok := abyssals.items[itemID]
+			return ab, ok && ab != nil
+		},
 		shipTypes: make(map[int64]bool),
 	}
 	if ids, err := app.queries.ListSDEShipTypeIDs(ctx, typeIDs); err != nil {

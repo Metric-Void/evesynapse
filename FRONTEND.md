@@ -197,10 +197,15 @@ suggestion endpoint. Markup: a form whose input carries
 `role="combobox"`, `aria-controls` naming a
 `<ul class="suggest" role="listbox" hidden>` beside it. The
 surface's JS calls `attachSuggest(input, list, endpoint,
-onPick)`: the box names its feed (items, pilots, types, …, a
+onPick)`: the box names its feed (items, pilots, types, ..., a
 pool of the one endpoint) and what a pick does (navigate, fill
-a hidden id, add a row). Without JS, or without a feed, the
-plain form submits exactly as before.
+a hidden id, add a row). Binding is idempotent and returns a
+small handle (`{ close, fetch }`). Results arrive with no row
+preselected, so `Enter` submits the typed query unless the user
+moves into the list with `ArrowDown`/`ArrowUp` or picks a row
+with the pointer; closing cancels any pending timer or in-flight
+fetch. Without JS, or without a feed, the plain form submits
+exactly as before.
 
 ### Quick jump
 
@@ -311,11 +316,14 @@ still navigates to the page with `?range=`.
 
 Inspectors that summarize an item's stats reuse
 `{{template "item-basic-stats" .}}` (`templates/itemsheet.html`) fed by
-`app.buildItemBasicStats(ctx, typeID)` (`items_sheet.go`), which reads
-the stored `sde_item_sheets` row and renders ship slots/resists or
-module fitting costs and top attributes using the fitting tool's shared
+`app.buildItemBasicStats(ctx, typeID)` or
+`app.buildItemBasicStatsWithValues(ctx, typeID, overlay)` (`items_sheet.go`),
+which reads the stored item sheet, optionally overlays per-item rolled
+values via `(*itemsheet.Sheet).WithValues`, and renders ship slots/resists
+or module fitting costs and top attributes using the fitting tool's shared
 `.fit-tip-lines`, `.k-*` color tokens, `#fg-*` SVG symbols (`base.html`),
-and `.res-*` resistance bars (`data-w` fill width, no inline styles).
+`.fit-tip-base` delta/base notes for rolled rows, and `.res-*` resistance
+bars (`data-w` fill width, no inline styles).
 
 ### Figure kinds (`k-*` and `#fg-*`)
 

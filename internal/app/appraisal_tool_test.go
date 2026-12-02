@@ -10,10 +10,12 @@ package app
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -346,18 +348,31 @@ func TestAppraisalToolEFTPaste(t *testing.T) {
 	tr := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
+	if _, err := conn.ExecContext(context.Background(),
+		`INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at) VALUES (7001, 5, 125000, 6, $1)`,
+		time.Now().UTC()); err != nil {
+		t.Fatalf("seed copy median: %v", err)
+	}
 
 	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`[Rifter, Test Fit]
-Damage Control II
+Gravid Damage Control II
 1MN Afterburner II
 
 Antimatter Charge S x 100
+Rifter Blueprint (BPC, ME 10, TE 20, 5 runs)
 Nonexistent Module X`}})
-	// Ship 250,000 + damage control 150,000 + afterburner
-	// 40,000; the charges have no price anywhere, and the
-	// unknown module is reported, never dropped.
+	// Ship 250,000 + mutated damage control base 150,000 + afterburner
+	// 40,000 + 5-run blueprint copy 125,000 (not the 1,000,000 original);
+	// the charges have no price anywhere, and the unknown module is
+	// reported, never dropped.
 	mustContain(t, "eft appraisal", body,
-		"440,000.00", "Priced 3 of 5 lines", ">Rifter</a>", "Nonexistent Module X")
+		"565,000.00", "125,000.00", "Priced 4 of 6 lines",
+		">Rifter</a>", ">Rifter Blueprint</a>",
+		"BPC · ME 10 · TE 20 · 5 runs", "median of 6 copy listings",
+		"Base item price", "Nonexistent Module X")
+	if strings.Contains(body, "1,000,000.00") {
+		t.Error("blueprint copy in EFT cargo was priced as an original")
+	}
 }
 
 func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
@@ -439,6 +454,101 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 	rows, err = q.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: user.ID, Limit: 20})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows after reprice = %d, %v; want the old and the new", len(rows), err)
+	}
+}
+
+func TestAppraisalToolRepeatSaveKeepsBothAndPaging(t *testing.T) {
+	tr := &countingTransport{}
+	app, conn, q := buildCorpTestApp(t, tr)
+	seedAppraisalTool(t, conn, q)
+	ctx := context.Background()
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture")
+
+	// Saving the same paste twice makes a second row; the first
+	// keeps its own link.
+	code, _, h1 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("first save: status %d, want 303", code)
+	}
+	loc1 := h1.Get("Location")
+
+	code, _, h2 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("repeat save: status %d, want 303", code)
+	}
+	if got := h2.Get("Location"); got == loc1 {
+		t.Fatalf("repeat save reused %q, want a second row", loc1)
+	}
+	count, err := q.CountUserAppraisals(ctx, user.ID)
+	if err != nil || count != 2 {
+		t.Fatalf("count after repeat save = %d, %v; want 2", count, err)
+	}
+	if code, _ := getWithCookie(t, app, cookie, loc1); code != http.StatusOK {
+		t.Fatalf("first save after repeat: status %d, want 200", code)
+	}
+
+	// A different basis makes a row too.
+	code, _, h3 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}, "mode": {"buy"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("different basis save: status %d, want 303", code)
+	}
+	if got := h3.Get("Location"); got == loc1 {
+		t.Fatalf("different basis save reused %q, want a second row", loc1)
+	}
+	count, err = q.CountUserAppraisals(ctx, user.ID)
+	if err != nil || count != 3 {
+		t.Fatalf("count after different basis = %d, %v; want 3", count, err)
+	}
+
+	// Seed 22 more rows (25 total) and verify keyset paging reaches rows past 20.
+	for i := 1; i <= 22; i++ {
+		qty := fmt.Sprintf("Tritanium x %d", 100+i)
+		if code, _, _ := postAppraise(t, app, cookie, url.Values{"items": {qty}}); code != http.StatusSeeOther {
+			t.Fatalf("seed save %d: status %d, want 303", i, code)
+		}
+	}
+	code, body := getWithCookie(t, app, cookie, "/market/appraise/")
+	if code != http.StatusOK {
+		t.Fatalf("page 1: status %d, want 200", code)
+	}
+	mustContain(t, "saved page 1", body, "(25 stored)", "before=", ">Older</a>", `aria-disabled="true">Newer</span>`)
+	if got := strings.Count(body, `class="ap-when"`); got != 20 {
+		t.Fatalf("page 1 rows = %d, want 20", got)
+	}
+
+	// Follow the Older link to reach the remaining 5 rows.
+	reOlder := regexp.MustCompile(`href="(/market/appraise/\?[^"]*before=\d+[^"]*)#ap-saved"[^>]*>Older</a>`)
+	m := reOlder.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("page 1 missing Older link")
+	}
+	olderURL := strings.ReplaceAll(m[1], "&amp;", "&")
+	code, body2 := getWithCookie(t, app, cookie, olderURL)
+	if code != http.StatusOK {
+		t.Fatalf("page 2: status %d, want 200", code)
+	}
+	mustContain(t, "saved page 2", body2, "(25 stored)", "after=", ">Newer</a>", `aria-disabled="true">Older</span>`)
+	if got := strings.Count(body2, `class="ap-when"`); got != 5 {
+		t.Fatalf("page 2 rows = %d, want 5", got)
+	}
+
+	// Follow the Newer link back to page 1.
+	reNewer := regexp.MustCompile(`href="(/market/appraise/\?[^"]*after=\d+[^"]*)#ap-saved"[^>]*>Newer</a>`)
+	m2 := reNewer.FindStringSubmatch(body2)
+	if m2 == nil {
+		t.Fatalf("page 2 missing Newer link")
+	}
+	newerURL := strings.ReplaceAll(m2[1], "&amp;", "&")
+	code, body3 := getWithCookie(t, app, cookie, newerURL)
+	if code != http.StatusOK {
+		t.Fatalf("back to page 1: status %d, want 200", code)
+	}
+	if got := strings.Count(body3, `class="ap-when"`); got != 20 {
+		t.Fatalf("back to page 1 rows = %d, want 20", got)
 	}
 }
 
@@ -863,7 +973,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between worth and an instant sale into the buy orders.")
+		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between the market price (Mark) and an instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.
@@ -925,10 +1035,14 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	}
 
 	// Buy mode is an instant sale: it walks open buy orders from the
-	// highest price down and reports partial fills plainly.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at) VALUES
-		(10000002, 34, 1, 1, 5.20, 60, 60003760, 30000142, $1),
-		(10000002, 34, 1, 2, 4.80, 100, 60003760, 30000142, $1)`, now.Add(-10*time.Minute)); err != nil {
+	// highest price down, skipping bids whose min_volume exceeds the
+	// remaining quantity or whose range does not reach the hub station,
+	// and reports partial fills plainly.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at) VALUES
+		(10000002, 34, 1, 1, 9.50, 500, 500, 60003760, 30000142, 'station', $1),
+		(10000002, 34, 1, 2, 9.00, 500, 1, 60003761, 30000142, 'station', $1),
+		(10000002, 34, 1, 3, 5.20, 60, 1, 60003760, 30000142, 'station', $1),
+		(10000002, 34, 1, 4, 4.80, 100, 1, 60003761, 30000142, 'solarsystem', $1)`, now.Add(-10*time.Minute)); err != nil {
 		t.Fatalf("seed buy book orders: %v", err)
 	}
 	// Full fill: 60 * 5.20 + 40 * 4.80 = 504.00.

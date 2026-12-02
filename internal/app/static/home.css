@@ -422,6 +422,7 @@
   .grid.home-grid > .w-card .w-cols { flex: 1 1 0; }
   .grid.home-grid > .w-card .w-cols > .w-chart { min-height: 4.5rem; }
   .grid.home-grid > .w-card .w-tiles { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+  .grid.home-grid > .w-card .w-ti-cols { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
   /* The lead and its tiles share one line: tiles that do not fit
      beside the lead are not drawn, rather than wrapping under it and
      pushing the chart out. */
@@ -832,15 +833,19 @@
 /* Trade Ideas: a strategy with its top idea, strategies side by side,
    and whole lines that wrap. */
 .w-ti-brief { margin: 0; min-width: 0; font-size: var(--fs-sm); color: var(--text); }
+.w-body > .w-ti-brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+@container widget (height < 12rem) {
+  .w-body > .w-ti-brief { -webkit-line-clamp: 2; line-clamp: 2; }
+}
 .w-ti-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .w-ti-chips > li { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-left: 3px solid var(--ti-accent, var(--accent)); border-radius: var(--r-sm); background: var(--surface-inset); }
 .w-ti-chip { font-family: var(--font-display); font-size: var(--fs-2xs); font-weight: var(--fw-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-bright); }
 .w-ti-chips .w-ti-brief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-ti-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); flex: 1 1 auto; min-height: 0; }
-.w-ti-col { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; min-height: 0; overflow: hidden; }
+.w-ti-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); min-width: 0; }
+.w-ti-col { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow: hidden; }
 .w-ti-col .ti-h { margin: 0; }
 .w-ti-col .ti-list li { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.w-ti-tabs .ti-h { display: none; }
+html.js .w-ti-tabs .ti-h { display: none; }
 .w-ti-whole .ti-list li { white-space: normal; }
 
 /* Corp Pulse: counts as chips, and changes with their kind's mark. */

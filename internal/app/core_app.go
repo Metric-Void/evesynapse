@@ -484,6 +484,7 @@ type Application struct {
 	gateGraphMu   sync.Mutex
 	gateGraph     map[int64][]int64
 	gateGraphDone bool
+	hubJumps      map[int64]map[int64]int
 
 	// Character IDs flagged for first-in-line warm-up on the next
 	// worker cycle (fresh SSO logins, Sync-page re-warm requests).

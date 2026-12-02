@@ -2774,6 +2774,9 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			case l.Tier == module.AppraisalTierCopyMedian:
 				pl.BasisText = "Our copy median: " + formatShortISK(l.LineValueNum)
 				pl.BasisNote = l.TierNote
+			case l.Tier == module.AppraisalTierCopyRunsEstimate:
+				pl.BasisText = "Our copy estimate: " + formatShortISK(l.LineValueNum)
+				pl.BasisNote = l.TierNote
 			case l.Tier == module.AppraisalTierResearchMedian:
 				pl.BasisText = "Our research median: " + formatShortISK(l.LineValueNum)
 				pl.BasisNote = l.TierNote
@@ -2781,10 +2784,11 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 				pl.BasisText = "Build cost: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierEstimate:
 				pl.BasisText = "Estimated sell: " + formatShortISK(l.LineValueNum)
+				pl.BasisNote = l.TierNote
 			case l.Tier == module.AppraisalTierAbyssal:
 				pl.BasisText = "Our abyssal estimate: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierWorth:
-				pl.BasisText = "Forge recent trades: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Forge market price (Mark): " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierBestSell:
 				pl.BasisText = "Forge best sell: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFallback:
@@ -2918,7 +2922,7 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 	if typical {
 		parts = append(parts, "Forge Sweep")
 	}
-	if tiers[module.AppraisalTierCopyMedian] {
+	if tiers[module.AppraisalTierCopyMedian] || tiers[module.AppraisalTierCopyRunsEstimate] {
 		parts = append(parts, "Copy Medians")
 	}
 	if tiers[module.AppraisalTierResearchMedian] {
@@ -3095,7 +3099,7 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 		var copyTypeIDs []int64
 		seenCopy := map[int64]bool{}
 		for _, it := range items {
-			if it.PriceTier == module.AppraisalTierCopyMedian && !seenCopy[it.TypeID] {
+			if (it.PriceTier == module.AppraisalTierCopyMedian || it.PriceTier == module.AppraisalTierCopyRunsEstimate) && !seenCopy[it.TypeID] {
 				seenCopy[it.TypeID] = true
 				copyTypeIDs = append(copyTypeIDs, it.TypeID)
 			}
@@ -3222,6 +3226,30 @@ func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal m
 			// what the figure stands on, then how fresh.
 			if cm, ok := copyMedians[fmt.Sprintf("%d/%d", it.TypeID, it.Runs.Int64)]; ok {
 				basis := fmt.Sprintf("median of %s copy listings", esi.FormatInt(cm.SampleCount))
+				if line.TierNote != "" {
+					line.TierNote = basis + " · " + line.TierNote
+				} else {
+					line.TierNote = basis
+				}
+			}
+		} else if it.PriceTier == module.AppraisalTierEstimate {
+			if basis := app.deps.EstimateBasis(ctx, it.TypeID); basis != "" {
+				if line.TierNote != "" {
+					line.TierNote = basis + " · " + line.TierNote
+				} else {
+					line.TierNote = basis
+				}
+			}
+		}
+		if it.PriceTier == module.AppraisalTierCopyRunsEstimate && it.Runs.Valid {
+			var runs []module.CopyRun
+			for _, cm := range copyMedians {
+				if cm.TypeID == it.TypeID {
+					runs = append(runs, module.CopyRun{Runs: cm.Runs, Price: cm.MedianPrice, AsOf: cm.ComputedAt})
+				}
+			}
+			if _, _, lo, hi, ok := module.CopyRunsEstimate(runs, it.Runs.Int64); ok {
+				basis := module.CopyRunsEstimateNote(lo, hi)
 				if line.TierNote != "" {
 					line.TierNote = basis + " · " + line.TierNote
 				} else {

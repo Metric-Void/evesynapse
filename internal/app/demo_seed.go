@@ -1333,12 +1333,15 @@ func (s *demoSeed) writePilotOneAssets(ctx context.Context) error {
 				premium_mult, scored_at
 			) VALUES (
 				$1, $2, $3, $4, $5,
-				'[]', $6, $6, $6,
-				'scram_t2', 0.84, '{}', '[]',
+				'[{"attribute_id":50,"value":28.85},{"attribute_id":30,"value":1},{"attribute_id":6,"value":5.4},{"attribute_id":54,"value":10450},{"attribute_id":73,"value":5000},{"attribute_id":105,"value":2}]', $6, $6, $6,
+				'warp_scrambler', 0.84, '{"6":0.78,"50":0.92,"54":0.86}', '[]',
 				185000000, 160000000, 215000000, 'corpus', 'module', 24,
 				1, $6
 			)
 			ON CONFLICT (item_id) DO UPDATE SET
+				attributes = EXCLUDED.attributes,
+				family = EXCLUDED.family,
+				percentiles = EXCLUDED.percentiles,
 				est_value = EXCLUDED.est_value,
 				est_low = EXCLUDED.est_low,
 				est_high = EXCLUDED.est_high,

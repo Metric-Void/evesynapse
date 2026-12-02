@@ -38,7 +38,7 @@
   <div class="is-sections">
     {{range .Sections}}<div class="is-sec">
       <h4>{{.Title}}</h4>
-      <dl class="is-dl">{{range .Rows}}<div{{if .Kind}} class="k-{{.Kind}}"{{end}}><dt>{{if .Kind}}<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg>{{end}}{{.Label}}</dt><dd>{{if .Link}}<a href="{{.Link}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}</dd></div>{{end}}</dl>
+      <dl class="is-dl">{{range .Rows}}<div{{if .Kind}} class="k-{{.Kind}}"{{end}}><dt>{{if .Kind}}<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg>{{end}}{{.Label}}</dt><dd>{{if .Link}}<a href="{{.Link}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{if .BaseValue}} <small class="fit-tip-base">{{if .Delta}}{{.Delta}} · {{end}}base {{.BaseValue}}</small>{{end}}</dd></div>{{end}}</dl>
     </div>{{end}}
   </div>
 </section>{{end}}
@@ -102,13 +102,13 @@
       <div class="fit-tip-res k-{{.Layer}}">
         <svg class="fit-tip-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Layer}}"/></svg>
         <span class="fit-tip-k">{{.Label}}</span>
-        {{range .Resists}}<span class="fit-tip-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%"><span class="fit-tip-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
+        {{range .Resists}}<span class="fit-tip-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%{{if .BaseText}} (base {{.BaseText}}%){{end}}"><span class="fit-tip-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
       </div>
       {{else}}
       <div class="fit-tip-line{{if .Kind}} k-{{.Kind}}{{end}}">
         <svg class="fit-tip-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Kind}}<use href="#fg-{{.Kind}}"/>{{end}}</svg>
         <span class="fit-tip-k">{{.Label}}</span>
-        <span class="fit-tip-v">{{.Value}}</span>
+        <span class="fit-tip-v{{if .Changed}}{{if .Good}} good{{else}} bad{{end}}{{end}}">{{.Value}}{{if .BaseValue}} <small class="fit-tip-base">{{if .Delta}}{{.Delta}} · {{end}}base {{.BaseValue}}</small>{{end}}</span>
       </div>
       {{end}}
     {{end}}

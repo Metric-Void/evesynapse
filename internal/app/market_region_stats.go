@@ -278,6 +278,7 @@ type bookRow struct {
 	volumeRemain         int64
 	minVolume            int64
 	locationID, systemID int64
+	orderRange           string
 }
 
 // typeFigures distills one item's book into its region figures and
@@ -307,7 +308,7 @@ func typeFigures(tb *typeBook, a typeAnchors, qBuyTarget int64) (regionTypeStats
 		if minVol <= 0 {
 			minVol = 1
 		}
-		top = append(top, bookRow{isBuy: 0, rank: int64(i), price: o.Price, volumeRemain: o.VolumeRemain, minVolume: minVol, locationID: o.LocationID, systemID: o.SystemID})
+		top = append(top, bookRow{isBuy: 0, rank: int64(i), price: o.Price, volumeRemain: o.VolumeRemain, minVolume: minVol, locationID: o.LocationID, systemID: o.SystemID, orderRange: orderRanges[o.Range]})
 	}
 	buyRank := int64(0)
 	for i := 0; i < len(tb.buys) && buyRank < storedBookDepth; i++ {
@@ -320,7 +321,7 @@ func typeFigures(tb *typeBook, a typeAnchors, qBuyTarget int64) (regionTypeStats
 		if !pricing.IsValidBuyOrder(po, qBuyTarget) {
 			continue
 		}
-		top = append(top, bookRow{isBuy: 1, rank: buyRank, price: o.Price, volumeRemain: o.VolumeRemain, minVolume: minVol, locationID: o.LocationID, systemID: o.SystemID})
+		top = append(top, bookRow{isBuy: 1, rank: buyRank, price: o.Price, volumeRemain: o.VolumeRemain, minVolume: minVol, locationID: o.LocationID, systemID: o.SystemID, orderRange: orderRanges[o.Range]})
 		buyRank++
 	}
 	return st, top
@@ -957,6 +958,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
 		return res, err
 	}
+	// The derived refreshes narrow to the written items with an
+	// optional type list (empty means all). A cached generic plan
+	// cannot see which, so it reads the whole region every sweep.
+	if _, err := tx.Exec(ctx, setLocalCustomPlans); err != nil {
+		return res, err
+	}
 	qtx := app.queries.WithTx(tx)
 
 	if ob == nil && !aggregate {
@@ -1374,6 +1381,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		bMinVols := make([]int64, n)
 		bLocIDs := make([]int64, n)
 		bSysIDs := make([]int64, n)
+		bRanges := make([]string, n)
 		for i, fb := range chunk {
 			bTypeIDs[i] = fb.typeID
 			bIsBuys[i] = fb.br.isBuy
@@ -1383,11 +1391,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			bMinVols[i] = fb.br.minVolume
 			bLocIDs[i] = fb.br.locationID
 			bSysIDs[i] = fb.br.systemID
+			bRanges[i] = fb.br.orderRange
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, updated_at)
-			SELECT $1, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::bigint[]), unnest($5::float8[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::bigint[]), $10
-		`, regionID, bTypeIDs, bIsBuys, bRanks, bPrices, bVols, bMinVols, bLocIDs, bSysIDs, now); err != nil {
+			INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at)
+			SELECT $1, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::bigint[]), unnest($5::float8[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::bigint[]), unnest($10::text[]), $11
+		`, regionID, bTypeIDs, bIsBuys, bRanks, bPrices, bVols, bMinVols, bLocIDs, bSysIDs, bRanges, now); err != nil {
 			return res, err
 		}
 	}

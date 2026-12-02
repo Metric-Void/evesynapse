@@ -1208,6 +1208,12 @@ var pgMarketTypicalTrimSchema string
 //go:embed schema_pg/205_unified_pricing.sql
 var pgUnifiedPricingSchema string
 
+// Step 206: order_range on market_book_orders so LOW_RAM_MODE buy
+// walks check buy-order station reach the same way the held book does.
+//
+//go:embed schema_pg/206_market_book_order_range.sql
+var pgMarketBookOrderRangeSchema string
+
 // Step 207: allow non-API callers to queue abyssal_wants with a source
 // label and nullable key_id.
 //
@@ -1457,6 +1463,7 @@ func schemaSteps() []schemaStep {
 		{203, "market_basket_house_values", pgMarketBasketHouseValuesSchema, ""},
 		{204, "market_typical_trim", pgMarketTypicalTrimSchema, ""},
 		{205, "unified_pricing", pgUnifiedPricingSchema, ""},
+		{206, "market_book_order_range", pgMarketBookOrderRangeSchema, ""},
 		{207, "abyssal_wants_source", pgAbyssalWantsSourceSchema, ""},
 		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
 		{209, "abyssal_wants_user", pgAbyssalWantsUserSchema, ""},

@@ -11,9 +11,10 @@
   <p class="ap-intro prose">Paste a list of items (a fit, a cargo scan, an asset window, a loot haul) and every line is priced from The Forge's swept prices and EveSynapse's own stored estimates. Each price says where it came from and when it was current. Lines that cannot be priced say so; nothing is filled in with a guess. Up to 1,000 lines at a time.</p>
   <div class="ap-samples">
     <span class="ap-samples-lbl">Load a sample paste:</span>
-    <button type="button" class="ap-samplebtn" data-ap-sample="haul">Faction &amp; T2 Loot Haul (Default)</button>
-    <button type="button" class="ap-samplebtn" data-ap-sample="eft">[EFT Fit] Ishtar + BPC + Abyssal</button>
-    <button type="button" class="ap-samplebtn" data-ap-sample="moon">Moon Survey + Mineral Batch</button>
+    <button type="button" class="ap-samplebtn" data-ap-sample="haul">Faction &amp; T2 Loot Haul</button>
+    <button type="button" class="ap-samplebtn" data-ap-sample="eft">[EFT Fit] Ishtar</button>
+    <button type="button" class="ap-samplebtn" data-ap-sample="bpc">BPC + Abyssal List</button>
+    <button type="button" class="ap-samplebtn" data-ap-sample="moon">Moon Survey</button>
   </div>
 </div>
 
@@ -103,9 +104,9 @@ Pyerite 250000</pre>
 </div>
 
 {{if .Saved}}
-<section class="l-panel ap-saved">
+<section class="l-panel ap-saved" id="ap-saved">
   <div class="ap-saved-head">
-    <h3 class="ap-saved-title">{{if .SignedIn}}Your appraisals{{else}}Your recent appraisals{{end}} ({{len .Saved}} stored)</h3>
+    <h3 class="ap-saved-title">{{if .SignedIn}}Your appraisals{{else}}Your recent appraisals{{end}} ({{.SavedTotal}} stored)</h3>
     <label class="ap-hidefailed"><input type="checkbox" data-ap-hidefailed> Hide 0.00 ISK failed pastes</label>
   </div>
   <div class="tw">
@@ -124,6 +125,12 @@ Pyerite 250000</pre>
     </tbody>
   </table>
   </div>
+  {{if or .SavedNewerURL .SavedOlderURL}}
+  <nav class="l-pager" aria-label="Saved appraisals pages">
+    {{if .SavedNewerURL}}<a class="btn btn-quiet sm l-pager-btn" href="{{.SavedNewerURL}}#ap-saved" data-land-target="ap-saved">Newer</a>{{else}}<span class="btn btn-quiet sm l-pager-btn is-disabled" aria-disabled="true">Newer</span>{{end}}
+    {{if .SavedOlderURL}}<a class="btn btn-quiet sm l-pager-btn" href="{{.SavedOlderURL}}#ap-saved" data-land-target="ap-saved">Older</a>{{else}}<span class="btn btn-quiet sm l-pager-btn is-disabled" aria-disabled="true">Older</span>{{end}}
+  </nav>
+  {{end}}
   {{if not .SignedIn}}<p><small>Appraisals you make while signed out are kept for 180 days after they were last viewed, then deleted.</small></p>{{end}}
 </section>
 {{end}}

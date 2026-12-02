@@ -407,9 +407,9 @@ WHERE created_at >= sqlc.arg(from_ts)::timestamptz AND created_at < sqlc.arg(to_
 SELECT count(*)::bigint AS n FROM characters
 WHERE created_at >= sqlc.arg(from_ts)::timestamptz AND created_at < sqlc.arg(to_ts)::timestamptz;
 
--- name: StatsFetchStatesByKinds :many
-SELECT kind, attempted_at FROM market_fetch_state
-WHERE kind = ANY(sqlc.arg(kinds)::text[]);
+-- name: StatsRegionSweepsByRegions :many
+SELECT region_id, swept_at FROM market_region_sweeps
+WHERE region_id = ANY(sqlc.arg(regions)::bigint[]);
 
 -- name: StatsMarketHistoryLatest :one
 SELECT max(attempted_at) AS latest FROM market_fetch_state WHERE starts_with(kind, 'history_');
