@@ -180,6 +180,21 @@ ORDER BY type_id;
 -- first, each probed for the type), the planner walks the whole
 -- corpus for a type on thousands of contracts: 24 ms a type against
 -- 0.3 ms, and ~400 types a cycle.
+-- name: ListTVContractOnlyCandidates :many
+-- Types public contracts carry that no blueprint makes and that are
+-- not ships, blueprints or mutated items: the contract-only items true
+-- values price from contract evidence alone. Types with a market price
+-- are dropped by the caller. One index probe per published type.
+SELECT t.type_id
+FROM sde_types t
+JOIN sde_groups g ON g.group_id = t.group_id
+WHERE t.published = 1
+  AND g.category_id NOT IN (6, 9)
+  AND NOT EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id)
+  AND NOT EXISTS (SELECT 1 FROM abyssal_mappings m WHERE m.resulting_type_id = t.type_id)
+  AND EXISTS (SELECT 1 FROM pub_contract_items i WHERE i.type_id = t.type_id AND i.is_included)
+ORDER BY t.type_id;
+
 -- name: ListTrueValueCorpusContracts :many
 WITH typed AS MATERIALIZED (
     SELECT DISTINCT x.contract_id
@@ -254,40 +269,6 @@ LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN mg_path mp ON mp.market_group_id = t.market_group_id
 WHERE t.type_id = ANY($1::bigint[]);
 
--- Single-item public contract asks (live plus vanished before expiry)
--- for contract-only items: excludes blueprint copies, researched
--- originals, blueprints (category 9), ships (category 6, priced by
--- the ship model), and mutated abyssal items.
--- name: ListTrueValueContractAskCandidates :many
-WITH cand AS (
-    SELECT c.contract_id, c.price,
-           MIN(i.type_id) AS type_id,
-           SUM(i.quantity) AS quantity
-    FROM pub_contracts c
-    JOIN pub_contract_items i ON i.contract_id = c.contract_id
-    LEFT JOIN abyssal_items a ON a.item_id = i.item_id
-    WHERE c.type = 'item_exchange'
-      AND c.items_state = 'stored'
-      AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
-      AND c.price > 0
-    GROUP BY c.contract_id, c.price
-    HAVING COUNT(DISTINCT i.type_id) = 1
-       AND bool_and(i.is_included)
-       AND bool_and(NOT i.is_blueprint_copy)
-       AND bool_and(i.quantity > 0)
-       AND bool_and(COALESCE(i.material_efficiency, 0) = 0 AND COALESCE(i.time_efficiency, 0) = 0)
-       AND bool_and(a.item_id IS NULL)
-)
-SELECT s.type_id::bigint AS type_id,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY s.price / s.quantity::float8)::float8 AS median_price,
-       COUNT(*)::bigint AS sample_count
-FROM cand s
-LEFT JOIN sde_types t ON t.type_id = s.type_id
-LEFT JOIN sde_groups g ON g.group_id = t.group_id
-WHERE COALESCE(g.category_id, 0) NOT IN (6, 9)
-GROUP BY s.type_id
-HAVING COUNT(*) >= sqlc.arg(min_sample)::bigint
-ORDER BY s.type_id;
 
 -- One-time backfill of stored live and vanished-before-expiry single-blueprint
 -- item_exchange contracts from pub_contracts into true_value_contract_observations.
