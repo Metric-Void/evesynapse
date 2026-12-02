@@ -714,34 +714,36 @@ type searchRow struct {
 	BPPillSpecs string // "ME 10% / TE 20%"
 	// Price block: exchanges show the ask, auctions the
 	// standing bid (or starting price), couriers the reward.
-	PriceLabel  string
-	Price       string
-	Buyout      string // auction buyout, short format, "" when none
-	Value       string // appraised offered value, "" until appraised
-	ValueNote   string // "collateral" / "Not appraised yet"
-	PricedText  string // "priced N of M lines", appraised rows
-	IsDeal      bool
-	DealPct     int    // discount percent against our value, when IsDeal
-	Spread      string // "+N" ISK the value beats the ask by, "-N" when it falls short, "" when none
-	SpreadNeg   bool   // the spread is a shortfall, painted in the negative tone
-	PricedLine  int64
-	TotalLine   int64
-	Location    module.PlaceRef
-	Abyssal     *rowAbyssal
-	Reward      string
-	Collateral  string
-	VolumeText  string // courier pill: "58,500 m³"
-	IskPerM3    string // courier pill: reward per m3, no separators
-	IssuerName  string
-	IssuerID    int64
-	IssuerCorp  bool
-	RegionName  string
-	SecText     string
-	SecTier     int
-	SecKnown    bool
-	ExpiresText string
-	IssuedAgo   string
-	CopyText    string // the EVE Notepad contract link
+	PriceLabel          string
+	Price               string
+	Buyout              string // auction buyout, short format, "" when none
+	Value               string // appraised offered value, "" until appraised
+	ValueNote           string // "collateral" / "Not appraised yet"
+	PricedText          string // "priced N of M lines", appraised rows
+	IsDeal              bool
+	DealPct             int    // discount percent against our value, when IsDeal
+	Spread              string // "+N" ISK the value beats the ask by, "-N" when it falls short, "" when none
+	SpreadNeg           bool   // the spread is a shortfall, painted in the negative tone
+	PricedLine          int64
+	TotalLine           int64
+	Location            module.PlaceRef
+	LocationIsStructure bool
+	LocationNotPublic   bool
+	Abyssal             *rowAbyssal
+	Reward              string
+	Collateral          string
+	VolumeText          string // courier pill: "58,500 m³"
+	IskPerM3            string // courier pill: reward per m3, no separators
+	IssuerName          string
+	IssuerID            int64
+	IssuerCorp          bool
+	RegionName          string
+	SecText             string
+	SecTier             int
+	SecKnown            bool
+	ExpiresText         string
+	IssuedAgo           string
+	CopyText            string // the EVE Notepad contract link
 }
 
 type regionOption struct {
@@ -1492,9 +1494,19 @@ func (app *mod) buildSearchView(ctx context.Context, q url.Values) *searchView {
 		names[id] = app.deps.TypeNameOrID(ctx, id)
 	}
 	abData := app.pageAbyssalData(ctx, items)
+	structIDs := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		structIDs = append(structIDs, row.StartLocationID)
+		if row.Type == "courier" {
+			structIDs = append(structIDs, row.EndLocationID)
+		}
+	}
+	pubStructs, pubKnown := app.publicStructureSet(ctx, structIDs...)
 	memo := map[int64]module.PlaceRef{}
 	for _, row := range rows {
-		view.Rows = append(view.Rows, app.searchRow(ctx, memo, row, byContract[row.ContractID], names, regionNames, abData, now))
+		sr := app.searchRow(ctx, memo, row, byContract[row.ContractID], names, regionNames, abData, now)
+		sr.LocationIsStructure, sr.LocationNotPublic = structureNotice(row.StartLocationID, row.EndLocationID, row.Type == "courier", pubStructs, pubKnown)
+		view.Rows = append(view.Rows, sr)
 	}
 	view.HasRows = len(view.Rows) > 0
 	return view
@@ -2525,13 +2537,15 @@ type detailView struct {
 	CorpID     int64
 	HasCorp    bool
 
-	Location     module.PlaceRef
-	Dropoff      module.PlaceRef
-	HasRoute     bool
-	RegionName   string
-	IssuedNote   string
-	ExpiresNote  string
-	LastSeenNote string
+	Location            module.PlaceRef
+	Dropoff             module.PlaceRef
+	LocationIsStructure bool
+	LocationNotPublic   bool
+	HasRoute            bool
+	RegionName          string
+	IssuedNote          string
+	ExpiresNote         string
+	LastSeenNote        string
 
 	ViewInGame viewInGameState
 }
@@ -2990,13 +3004,17 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 	}
 	memo := map[int64]module.PlaceRef{}
 	v.Location = app.deps.LinkPlaceMemo(ctx, memo, c.StartLocationID, app.deps.EconLocationTitle(ctx, c.StartLocationID))
+	endLoc := int64(0)
 	if c.Type == "courier" {
+		endLoc = c.EndLocationID
 		v.Dropoff = app.deps.LinkPlaceMemo(ctx, memo, c.EndLocationID, app.deps.EconLocationTitle(ctx, c.EndLocationID))
 		v.HasRoute = true
 		v.Reward = esi.FormatISK(c.Reward)
 		v.Collateral = esi.FormatISK(c.Collateral)
 		v.Volume = fmt.Sprintf("%s m3", esi.FormatInt(int64(c.Volume)))
 	}
+	pubStructs, pubKnown := app.publicStructureSet(ctx, c.StartLocationID, endLoc)
+	v.LocationIsStructure, v.LocationNotPublic = structureNotice(c.StartLocationID, endLoc, c.Type == "courier", pubStructs, pubKnown)
 	v.IssuedNote = c.DateIssued.Format("Jan 2, 2006, 3:04 PM") + " (" + app.deps.AgeText(c.DateIssued) + ")"
 	v.ExpiresNote = c.DateExpired.Format("Jan 2, 2006, 3:04 PM") + " (" + countdownText(c.DateExpired, now) + " left)"
 	v.LastSeenNote = "Last seen by our sweep " + app.deps.AgeText(c.LastSeen)
@@ -3188,6 +3206,43 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 
 	v.ViewInGame = app.viewInGameState(ctx)
 	return v, true
+}
+
+// publicStructureSet looks up which of the given player structure IDs
+// appear in public_structures in one batched read.
+func (app *mod) publicStructureSet(ctx context.Context, ids ...int64) (map[int64]bool, bool) {
+	seen := map[int64]bool{}
+	var query []int64
+	for _, id := range ids {
+		if module.IsStructureID(id) && !seen[id] {
+			seen[id] = true
+			query = append(query, id)
+		}
+	}
+	if len(query) == 0 {
+		return nil, false
+	}
+	rows, err := app.queries.ListPublicStructureIDsIn(ctx, query)
+	if err != nil {
+		logging.Errorf("contracts: public structures lookup: %v", err)
+		return nil, false
+	}
+	out := make(map[int64]bool, len(rows))
+	for _, id := range rows {
+		out[id] = true
+	}
+	return out, true
+}
+
+func structureNotice(startID, endID int64, isCourier bool, pub map[int64]bool, pubKnown bool) (isStruct, notPublic bool) {
+	startStruct := module.IsStructureID(startID)
+	endStruct := isCourier && module.IsStructureID(endID)
+	isStruct = startStruct || endStruct
+	if !isStruct || !pubKnown {
+		return isStruct, false
+	}
+	notPublic = (startStruct && !pub[startID]) || (endStruct && !pub[endID])
+	return isStruct, notPublic
 }
 
 func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal map[int64]db.AbyssalItem, copyMedians map[string]db.BlueprintCopyMedian, groups map[int64]string) detailLine {

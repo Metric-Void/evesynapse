@@ -2109,6 +2109,34 @@ func (q *Queries) ListPublicContractsPendingItems(ctx context.Context, limit int
 	return items, nil
 }
 
+const listPublicStructureIDsIn = `-- name: ListPublicStructureIDsIn :many
+SELECT structure_id
+FROM public_structures
+WHERE structure_id = ANY($1::bigint[])
+`
+
+// Check which of the given player structure IDs appear in the
+// mirrored public_structures set (schema 068), in one batched read.
+func (q *Queries) ListPublicStructureIDsIn(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listPublicStructureIDsIn, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var structure_id int64
+		if err := rows.Scan(&structure_id); err != nil {
+			return nil, err
+		}
+		items = append(items, structure_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDERegionIDs = `-- name: ListSDERegionIDs :many
 
 SELECT region_id FROM sde_regions ORDER BY region_id

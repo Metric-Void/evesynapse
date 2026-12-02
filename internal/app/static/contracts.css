@@ -55,10 +55,11 @@
 .cs-searchbox {
   display: flex; flex: 1 1 26rem; min-width: 0;
   border: 1px solid var(--box-edge); border-radius: var(--r-xs);
-  background: var(--input-bg); overflow: hidden;
+  background: var(--input-bg);
 }
-.cs-searchbox input[type="search"] { flex: 1; min-width: 0; border: 0; background: transparent; }
-.cs-searchbox select { border: 0; border-left: 1px solid var(--box-edge); background: transparent; max-width: 9.5rem; }
+.cs-searchwrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.cs-searchbox input[type="search"] { flex: 1; min-width: 0; border: 0; border-radius: var(--r-xs) 0 0 var(--r-xs); background: transparent; }
+.cs-searchbox select { border: 0; border-left: 1px solid var(--box-edge); border-radius: 0 var(--r-xs) var(--r-xs) 0; background: transparent; max-width: 9.5rem; }
 /* The type selector is the shared .seg segmented control;
    the checkboxes inside keep the form semantics. A checked
    segment takes the accent fill, like .seg > .on. */
@@ -588,7 +589,7 @@
 /* A row's words (title, issuer line, item names, "priced 86 of 86
    lines", expiry) keep the body face's digits; prices, values and
    quantities stay in the numeral face their cells give them. */
-.cs-row :is(.cs-row-title, .cs-row-meta, .cs-row-issuer, .cs-line-name, .cs-morelines, .cs-priced, .cs-expires, .cs-place) { font-family: var(--font-body); }
+.cs-row :is(.cs-row-title, .cs-row-meta, .cs-row-issuer, .cs-line-name, .cs-morelines, .cs-priced, .cs-expires, .cs-place, .cs-struct) { font-family: var(--font-body); }
 .cs-qty { color: #ff9848; }
 .cs-wants {
   color: var(--muted); font-weight: 700; font-size: var(--fs-2xs);
@@ -629,6 +630,8 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-weight: 500; font-size: var(--fs-xs);
 }
+.cs-struct { font-size: var(--fs-xs); color: var(--v-warn, #fbbf24); margin-top: 0.2rem; }
+.cs-struct.priv { color: var(--neg); }
 .cs-expires { font-size: var(--fs-xs); color: var(--muted); margin-top: 0.25rem; }
 .cs-copy {
   background: var(--row-alt); border: 1px solid var(--glass-edge);
@@ -773,6 +776,16 @@
 .cd-kv > div { min-width: 0; }
 .cd-kv dt { color: var(--muted); font-size: var(--fs-xs); }
 .cd-kv dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+.cd-struct-notice {
+  margin: 0.35rem 0 0; font-family: var(--font-body);
+  font-size: var(--fs-xs); color: var(--v-warn, #fbbf24); line-height: 1.4;
+}
+.cd-struct-tag {
+  display: inline-block; vertical-align: middle; margin-right: 0.35rem;
+  padding: 0.05rem 0.4rem; border-radius: var(--r-xs);
+  color: var(--neg); border: 1px solid color-mix(in srgb, var(--neg) 55%, transparent);
+  background: color-mix(in srgb, var(--neg) 12%, transparent);
+}
 /* The Full mutaplasmid card's words under its rolls. */
 .cd-abnotes {
   margin-top: 0.7rem; padding-top: 0.6rem;
