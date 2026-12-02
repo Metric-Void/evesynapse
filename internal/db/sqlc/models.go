@@ -1736,6 +1736,7 @@ type MarketBookOrder struct {
 	SystemID     int64     `json:"system_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	MinVolume    int64     `json:"min_volume"`
+	OrderRange   string    `json:"order_range"`
 }
 
 type MarketChange struct {

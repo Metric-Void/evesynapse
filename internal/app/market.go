@@ -53,6 +53,16 @@ var marketHubStations = map[int64]int64{
 	10000042: 60005686, // Metropolis: Hek VIII - Moon 12 - Boundless Creation Factory
 }
 
+// marketHubSystems is the solar system of each hub station in
+// marketHubStations, used to check solarsystem and jump-range buy orders.
+var marketHubSystems = map[int64]int64{
+	10000002: 30000142, // Jita
+	10000043: 30002187, // Amarr
+	10000032: 30002659, // Dodixie
+	10000030: 30002510, // Rens
+	10000042: 30002053, // Hek
+}
+
 const defaultMarketRegion = int64(10000002)
 
 // topMarketOrders is how many orders per side the tables show.
@@ -1537,6 +1547,7 @@ func (app *Application) storedBook(ctx context.Context, regionID, typeID int64) 
 	for _, row := range rows {
 		o := esi.MarketOrder{
 			TypeID: typeID, Price: row.Price, VolumeRemain: row.VolumeRemain,
+			MinVolume: row.MinVolume, Range: row.OrderRange,
 			LocationID: row.LocationID, SystemID: row.SystemID, IsBuyOrder: row.IsBuyOrder == 1,
 		}
 		if o.IsBuyOrder {

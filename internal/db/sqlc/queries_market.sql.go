@@ -1873,7 +1873,7 @@ func (q *Queries) ListMarketAvgDailyVolumesForTypes(ctx context.Context, arg Lis
 }
 
 const listMarketBookOrders = `-- name: ListMarketBookOrders :many
-SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume
+SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume, order_range
 FROM market_book_orders
 WHERE region_id = $1 AND type_id = $2
 ORDER BY is_buy_order, rank
@@ -1904,6 +1904,7 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 			&i.SystemID,
 			&i.UpdatedAt,
 			&i.MinVolume,
+			&i.OrderRange,
 		); err != nil {
 			return nil, err
 		}
@@ -1916,7 +1917,7 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 }
 
 const listMarketBookSideOrdersForTypes = `-- name: ListMarketBookSideOrdersForTypes :many
-SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, updated_at
+SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at
 FROM market_book_orders
 WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND is_buy_order = $3
 ORDER BY type_id, rank
@@ -1937,6 +1938,7 @@ type ListMarketBookSideOrdersForTypesRow struct {
 	MinVolume    int64     `json:"min_volume"`
 	LocationID   int64     `json:"location_id"`
 	SystemID     int64     `json:"system_id"`
+	OrderRange   string    `json:"order_range"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
@@ -1960,6 +1962,7 @@ func (q *Queries) ListMarketBookSideOrdersForTypes(ctx context.Context, arg List
 			&i.MinVolume,
 			&i.LocationID,
 			&i.SystemID,
+			&i.OrderRange,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
