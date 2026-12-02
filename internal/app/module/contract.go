@@ -1317,10 +1317,11 @@ type Deps interface {
 	// queued or already waiting.
 	QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []AbyssalWant) map[int64]bool
 	// ReadAbyssalItems reads unknown mutated items' rolls from ESI
-	// during the request and scores them, within the requester's
-	// lookup allowance (AbyssalRequesterFrom) and ESI's error budget.
-	// It returns the item IDs it stored; callers queue the rest.
-	ReadAbyssalItems(ctx context.Context, wants []AbyssalWant) map[int64]bool
+	// and scores them within wait, inside the requester's lookup
+	// allowance (AbyssalRequesterFrom) and ESI's error budget. It maps
+	// each item read to whether its score landed in time; callers
+	// queue the rest.
+	ReadAbyssalItems(ctx context.Context, wants []AbyssalWant, wait time.Duration) map[int64]bool
 	// AbyssalRequester names who is asking in r: the signed-in account,
 	// else the visitor's address (kept in memory only).
 	AbyssalRequester(r *http.Request) string

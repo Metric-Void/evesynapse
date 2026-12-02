@@ -522,6 +522,7 @@ type Application struct {
 	abyssalNewestMu       sync.Mutex
 	abyssalNewestID       int64
 	abyssalNewestAt       time.Time
+	abyssalReading        sync.Map // item IDs being read from ESI now
 
 	// The bot guard's behavioral watches (core_bot_guard.go):
 	// per-fingerprint page/asset counts and the enumeration

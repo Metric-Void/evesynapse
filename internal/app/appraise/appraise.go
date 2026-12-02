@@ -443,13 +443,15 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 			// Read what we can now (one ESI call each, within the
 			// requester's allowance), so the saved appraisal prices
 			// them; queue the rest, which the result fills in live.
-			read := app.deps.ReadAbyssalItems(ctx, wantCands)
-			if len(read) > 0 {
-				ids := make([]int64, 0, len(read))
-				for id := range read {
-					ids = append(ids, id)
+			read := app.deps.ReadAbyssalItems(ctx, wantCands, appraisalSubmitWait)
+			var scoredIDs []int64
+			for id, scored := range read {
+				if scored {
+					scoredIDs = append(scoredIDs, id)
 				}
-				rows, err := app.queries.ListAbyssalItemsByIDs(ctx, ids)
+			}
+			if len(scoredIDs) > 0 {
+				rows, err := app.queries.ListAbyssalItemsByIDs(ctx, scoredIDs)
 				if err != nil {
 					return nil, nil, fmt.Errorf("appraisal: abyssal items read now: %w", err)
 				}
@@ -459,11 +461,18 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 			}
 			var rest []module.AbyssalWant
 			for _, w := range wantCands {
-				if !read[w.ItemID] {
+				if _, ok := read[w.ItemID]; !ok {
 					rest = append(rest, w)
 				}
 			}
 			queued = app.queueAbyssalWants(ctx, rest)
+			// Read but still scoring: the line waits like a queued
+			// one and fills in live when the score lands.
+			for id, scored := range read {
+				if !scored {
+					queued[id] = true
+				}
+			}
 		}
 	}
 	findHit := func(pl pasteLine) (*db.ListSDETypesByLowerNamesRow, nameCandidate) {
@@ -538,6 +547,11 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 const (
 	abyssalWantSourceAppraisal = "appraisal"
 	abyssalWantPendingState    = "pending"
+	// appraisalSubmitWait is how long a paste waits to read and score
+	// unknown abyssal links before saving; what is not done by then
+	// fills in live, where appraisalLiveWait applies.
+	appraisalSubmitWait = 3 * time.Second
+	appraisalLiveWait   = 15 * time.Second
 )
 
 type abyssalBaseOption struct {
@@ -582,6 +596,9 @@ func resolveLinked(pl pasteLine, row *db.AbyssalItem,
 		}
 		return resolvedLine{
 			TypeID: base.TypeID, Name: canonName(base.TypeID, base.Name), Qty: 1,
+			// The item's own id rides along, so the saved line can find
+			// its rolls when they land (fillPendingRolls).
+			ItemID:      pl.LinkItemID,
 			AbyssalBase: true, LinkMiss: true, LinkQueued: linkQueued, Facts: pl,
 		}, nil
 	}
@@ -1687,6 +1704,29 @@ func (app *page) handleAppraiseLive(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// Lines still waiting on rolls nobody has read yet: read them now,
+	// with the longer live wait, rather than leave them to the queue.
+	if snap := storedSnapshot(row); snap != nil {
+		var ids []int64
+		for _, l := range snap.Lines {
+			if l.RollsPending && l.ItemID > 0 {
+				ids = append(ids, l.ItemID)
+			}
+		}
+		if len(ids) > 0 {
+			if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
+				var wants []module.AbyssalWant
+				for _, w := range rows {
+					if w.State == abyssalWantPendingState {
+						wants = append(wants, module.AbyssalWant{ItemID: w.ItemID, TypeID: w.TypeID})
+					}
+				}
+				if len(wants) > 0 {
+					app.deps.ReadAbyssalItems(ctx, wants, appraisalLiveWait)
+				}
+			}
+		}
 	}
 	res, err := app.storedResult(ctx, row)
 	if err != nil {

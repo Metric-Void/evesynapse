@@ -133,7 +133,9 @@ const (
 	abyssalLookupBurst     = 50 // new ESI lookups one requester may start at once
 	abyssalLookupPerMinute = 10 // and then per minute
 	abyssalLookupParallel  = 8
-	abyssalLookupWait      = 5 * time.Second
+	// abyssalScoreWait bounds scoring items read during a request; it
+	// runs past the request's own deadline when it has to.
+	abyssalScoreWait = 2 * time.Minute
 	// abyssalErrorReserve: lookups and the queue drain run only while
 	// ESI's error budget is above this.
 	abyssalErrorReserve = 50
@@ -231,12 +233,6 @@ func (app *Application) screenAbyssalWants(ctx context.Context, wants []module.A
 	return out
 }
 
-// ReadAbyssalItems reads unknown mutated items' rolls from ESI during
-// the request and scores them, so an appraisal prices them on the
-// page it saves. It screens wants first, spends the requester's lookup
-// allowance (module.AbyssalRequesterFrom), holds off while ESI's error
-// budget is low, and returns within abyssalLookupWait. It returns the
-// item IDs it stored; the caller queues the rest.
 // AbyssalRequester names who is asking in r for abyssal lookups: the
 // signed-in account, else the visitor's address (the shared demo
 // account counts as its address).
@@ -248,18 +244,61 @@ func (app *Application) AbyssalRequester(r *http.Request) string {
 	return "ip:" + clientAddr(r)
 }
 
-func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.AbyssalWant) map[int64]bool {
+// claimAbyssalRead marks an item as being read from ESI now, so the
+// submit, the live fill-in and the queue drain never read it twice at
+// once. It reports false when someone already is.
+func (app *Application) claimAbyssalRead(itemID int64) bool {
+	_, busy := app.abyssalReading.LoadOrStore(itemID, struct{}{})
+	return !busy
+}
+
+func (app *Application) releaseAbyssalRead(itemID int64) {
+	app.abyssalReading.Delete(itemID)
+}
+
+// ReadAbyssalItems reads unknown mutated items' rolls from ESI during
+// a request and scores them, all within wait: the appraisal submit
+// waits briefly, the live fill-in longer. It screens wants first,
+// skips items already held or being read, spends the requester's
+// lookup allowance (module.AbyssalRequesterFrom) and holds off while
+// ESI's error budget is low. The result maps each item it read to
+// whether its score landed in time (false: still scoring, fills in
+// live); the caller queues what is not in it.
+
+func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.AbyssalWant, wait time.Duration) map[int64]bool {
 	read := map[int64]bool{}
 	requester := module.AbyssalRequesterFrom(ctx)
 	if requester == "" {
 		requester = "unknown"
 	}
+	wants = app.screenAbyssalWants(ctx, wants)
+	if len(wants) == 0 {
+		return read
+	}
+	// Items whose rolls we hold are not read again.
+	held := map[int64]bool{}
+	ids := make([]int64, len(wants))
+	for i, w := range wants {
+		ids[i] = w.ItemID
+	}
+	if rows, err := app.queries.ListAbyssalItemsByIDs(ctx, ids); err == nil {
+		for _, r := range rows {
+			held[r.ItemID] = true
+		}
+	}
 	var todo []module.AbyssalWant
-	for _, w := range app.screenAbyssalWants(ctx, wants) {
+	for _, w := range wants {
+		if held[w.ItemID] {
+			continue
+		}
 		if !app.abyssalErrorRoom() {
 			break
 		}
+		if !app.claimAbyssalRead(w.ItemID) {
+			continue // another request or the drain is reading it now
+		}
 		if ok, _ := app.abyssalLookups().allow(requester); !ok {
+			app.releaseAbyssalRead(w.ItemID)
 			break
 		}
 		todo = append(todo, w)
@@ -267,7 +306,7 @@ func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.Aby
 	if len(todo) == 0 {
 		return read
 	}
-	lctx, cancel := context.WithTimeout(ctx, abyssalLookupWait)
+	lctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	now := time.Now().UTC()
 	var (
@@ -282,10 +321,17 @@ func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.Aby
 		go func(w module.AbyssalWant) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer app.releaseAbyssalRead(w.ItemID)
 			if lctx.Err() != nil || !app.abyssalErrorRoom() {
 				return
 			}
 			if state, err := app.fetchAbyssalWant(lctx, w.ItemID, w.TypeID, now); err == nil && state == abyssalWantFetched {
+				// A queued want for it is done: the drain skips it.
+				if err := app.queries.SetAbyssalWantState(ctx, db.SetAbyssalWantStateParams{
+					ItemID: w.ItemID, State: abyssalWantFetched, TriedAt: timeSet(now),
+				}); err != nil {
+					logging.Errorf("abyssal wants: mark %d read: %v", w.ItemID, err)
+				}
 				mu.Lock()
 				fetched = append(fetched, w.ItemID)
 				mu.Unlock()
@@ -293,9 +339,28 @@ func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.Aby
 		}(w)
 	}
 	wg.Wait()
-	app.scoreAbyssalItemIDs(ctx, fetched, now)
+	if len(fetched) == 0 {
+		return read
+	}
+	// Scoring may first build its family's model, which has no fixed
+	// cost: it runs on its own clock, and the caller waits only until
+	// its deadline. An item scored after that is still read (false):
+	// its line fills in live once the score lands.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), abyssalScoreWait)
+		defer scancel()
+		app.scoreAbyssalItemIDs(sctx, fetched, now)
+	}()
+	scored := false
+	select {
+	case <-done:
+		scored = true
+	case <-lctx.Done():
+	}
 	for _, id := range fetched {
-		read[id] = true
+		read[id] = scored
 	}
 	return read
 }
@@ -316,7 +381,11 @@ func (app *Application) refreshAbyssalWants(ctx context.Context) (stored int, li
 		if ctx.Err() != nil || !allowance.take() || misses >= abyssalWantMissesPerCycle || !app.abyssalErrorRoom() {
 			break
 		}
+		if !app.claimAbyssalRead(w.ItemID) {
+			continue // a request is reading it now
+		}
 		state, err := app.fetchAbyssalWant(ctx, w.ItemID, w.TypeID, now)
+		app.releaseAbyssalRead(w.ItemID)
 		if errors.Is(err, esi.ErrErrorLimit) {
 			return stored, true
 		}
