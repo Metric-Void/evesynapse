@@ -198,6 +198,7 @@ func (s *demoSeed) resolve(ctx context.Context) error {
 		"1MN Afterburner II", "Medium Shield Extender II", "200mm AutoCannon II",
 		"125mm Gatling AutoCannon II", "Heavy Missile Launcher II",
 		"Warp Scrambler II", "Stasis Webifier II", "Small Armor Repairer II",
+		"Abyssal Warp Scrambler", "Gravid Warp Scrambler Mutaplasmid",
 		"Energized Adaptive Nano Membrane II", "Strip Miner I", "Mining Laser Upgrade II",
 		"Hobgoblin II", "Warrior II", "Republic Fleet EMP S", "Fusion S", "Scourge Heavy Missile",
 		// Materials and trade goods.
@@ -1302,6 +1303,52 @@ func (s *demoSeed) writePilotOneAssets(ctx context.Context) error {
 		{ItemID: demoItemBase + 6, TypeID: s.typeID("PLEX"), Quantity: 35, LocationID: s.jitaStationID, LocationType: "station", LocationFlag: "Hangar"},
 		{ItemID: demoItemBase + 7, TypeID: s.typeID("Vexor"), Quantity: 1, LocationID: s.dodixieStationID, LocationType: "station", LocationFlag: "Hangar"},
 		{ItemID: demoItemBase + 8, TypeID: s.typeID("Scourge Heavy Missile"), Quantity: 4000, LocationID: s.dodixieStationID, LocationType: "station", LocationFlag: "Hangar"},
+	}
+	// One scored abyssal module in Sable's Jita hangar so the demo
+	// shows item-aware abyssal pricing and provenance out of the box.
+	if abyType := s.typeID("Abyssal Warp Scrambler"); abyType != 0 {
+		abyItem := demoItemBase + 29
+		assets = append(assets, esi.Asset{
+			ItemID: abyItem, TypeID: abyType, Quantity: 1,
+			LocationID: s.jitaStationID, LocationType: "station", LocationFlag: "Hangar",
+			IsSingleton: true,
+		})
+		srcType := s.typeID("Warp Scrambler II")
+		mutType := s.typeID("Gravid Warp Scrambler Mutaplasmid")
+		if srcType != 0 && mutType != 0 {
+			if _, err := s.app.db.ExecContext(ctx, `
+				INSERT INTO abyssal_mappings (mutator_type_id, applicable_type_id, resulting_type_id)
+				VALUES ($1, $2, $3)
+				ON CONFLICT DO NOTHING`, mutType, srcType, abyType); err != nil {
+				return fmt.Errorf("demo seed: abyssal mapping: %w", err)
+			}
+		}
+		scoredAt := now.Add(-2 * hour)
+		if _, err := s.app.db.ExecContext(ctx, `
+			INSERT INTO abyssal_items (
+				item_id, type_id, source_type_id, mutator_type_id, created_by,
+				attributes, fetched_at, first_seen_at, last_seen_at,
+				family, score, percentiles, derived_stats,
+				est_value, est_low, est_high, est_basis, est_scope, est_comps,
+				premium_mult, scored_at
+			) VALUES (
+				$1, $2, $3, $4, $5,
+				'[]', $6, $6, $6,
+				'scram_t2', 0.84, '{}', '[]',
+				185000000, 160000000, 215000000, 'corpus', 'module', 24,
+				1, $6
+			)
+			ON CONFLICT (item_id) DO UPDATE SET
+				est_value = EXCLUDED.est_value,
+				est_low = EXCLUDED.est_low,
+				est_high = EXCLUDED.est_high,
+				est_basis = EXCLUDED.est_basis,
+				est_scope = EXCLUDED.est_scope,
+				est_comps = EXCLUDED.est_comps,
+				scored_at = EXCLUDED.scored_at`,
+			abyItem, abyType, srcType, mutType, id, scoredAt); err != nil {
+			return fmt.Errorf("demo seed: abyssal item: %w", err)
+		}
 	}
 	// Two station cans in Jita with their contents inside, so the
 	// Assets matrix shows its container strip and drill-in. A can
@@ -2840,7 +2887,7 @@ func (s *demoSeed) writeDemoWalletHistory(ctx context.Context, ch db.Character) 
 	// The Assets directory's stored values, folded from the
 	// seeded snapshots at the seeded prices, like the worker
 	// would on its next cycle.
-	s.app.refreshAssetLocationValues(ctx, ch)
+	s.app.foldAssetLocationValues(ctx, ch, true)
 	s.app.refreshBlueprintBuildable(ctx, ch)
 	today := s.now.UTC().Truncate(24 * time.Hour)
 	sample, err := q.GetWalletHistorySample(ctx, db.GetWalletHistorySampleParams{

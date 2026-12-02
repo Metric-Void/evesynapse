@@ -79,6 +79,7 @@ func seedDemoSDEFixture(t *testing.T, conn *sql.DB) {
 		"1MN Afterburner II", "Medium Shield Extender II", "200mm AutoCannon II",
 		"125mm Gatling AutoCannon II", "Heavy Missile Launcher II",
 		"Warp Scrambler II", "Stasis Webifier II", "Small Armor Repairer II",
+		"Abyssal Warp Scrambler", "Gravid Warp Scrambler Mutaplasmid",
 		"Energized Adaptive Nano Membrane II", "Strip Miner I", "Mining Laser Upgrade II",
 		"Hobgoblin II", "Warrior II", "Republic Fleet EMP S", "Fusion S", "Scourge Heavy Missile",
 		"Tritanium", "Pyerite", "Mexallon", "Isogen", "Nocxium", "Zydrine", "Megacyte",

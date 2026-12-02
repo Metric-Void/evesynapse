@@ -132,6 +132,7 @@
 .amx-c-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amx-c-val .amx-isk { color: var(--gold); font-weight: 700; }
 .amx-c-val small { margin-left: 0.25rem; color: var(--muted); font-size: var(--fs-2xs); letter-spacing: 0.07em; }
+.amx-val-note { display: block; color: var(--muted); font-size: var(--fs-2xs); font-weight: 400; letter-spacing: 0; white-space: normal; }
 
 .mships { display: none; }
 .insp-titles { min-width: 0; }
