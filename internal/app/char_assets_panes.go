@@ -2,17 +2,21 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"evesynapse/internal/eveimg"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"evesynapse/internal/app/contracts"
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
 
@@ -30,6 +34,7 @@ type assetLookups struct {
 	priceItem  func(esi.Asset) (float64, bool)
 	priceNote  func(esi.Asset) string
 	isAbyssal  func(int64) bool
+	abyssalOf  func(int64) (*db.AbyssalItem, bool)
 	volumeOf   func(int64) float64
 	shipTypes  map[int64]bool
 	groupOf    func(int64) string
@@ -222,14 +227,49 @@ func buildAssetSortHrefs(st assetPageState) map[string]string {
 // attachAssetInspectorLinks populates the onward links (Market Details,
 // Item Details, Contracts) and compact color-coded item stats on an
 // asset inspector panel.
-func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *assetInspector, typeID int64, isBPC bool) {
+func parseAbyssalAttributes(raw json.RawMessage) map[int64]float64 {
+	if len(raw) == 0 {
+		return nil
+	}
+	var rolls []struct {
+		AttributeID int64   `json:"attribute_id"`
+		Value       float64 `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &rolls); err != nil || len(rolls) == 0 {
+		return nil
+	}
+	out := make(map[int64]float64, len(rolls))
+	for _, r := range rolls {
+		if r.AttributeID > 0 {
+			out[r.AttributeID] = r.Value
+		}
+	}
+	return out
+}
+
+func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem, sheets map[int64]*itemsheet.Sheet) *itemBasicStats {
+	baseTypeID := ab.SourceTypeID
+	if baseTypeID <= 0 {
+		baseTypeID = ab.TypeID
+	}
+	sh, ok := sheets[baseTypeID]
+	if !ok {
+		sh = app.loadItemSheet(ctx, baseTypeID)
+		if sheets != nil {
+			sheets[baseTypeID] = sh
+		}
+	}
+	return app.buildItemBasicStatsFromSheet(ctx, baseTypeID, sh, parseAbyssalAttributes(ab.Attributes))
+}
+
+func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *assetInspector, itemID, typeID int64, isBPC bool) {
 	if insp == nil || typeID <= 0 {
 		return
 	}
 	insp.TypeID = typeID
 	insp.ItemHref = "/items/type/" + strconv.FormatInt(typeID, 10) + "/"
+	onMarket := true
 	if !isBPC {
-		onMarket := true
 		if t, err := app.queries.GetSDEType(ctx, typeID); err == nil {
 			onMarket = t.MarketGroupID > 0
 		}
@@ -239,6 +279,53 @@ func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *ass
 	}
 	if moduleCompiledIn("contracts") {
 		insp.ContractsHref = "/contracts/search/?item_type=" + strconv.FormatInt(typeID, 10)
+	}
+	// Mutated items carry market_group_id = 0 in the SDE. When one has a
+	// stored roll in abyssal_items, overlay its rolled attributes on the
+	// base module's sheet, link Item Details to the base module (no
+	// per-item page exists yet), and point Contracts at the family filter.
+	if itemID > 0 && !isBPC && !onMarket {
+		if ab, err := app.queries.GetAbyssalItem(ctx, itemID); err == nil && (ab.TypeID == 0 || ab.TypeID == typeID) {
+			now := time.Now().UTC()
+			if ab.SourceTypeID > 0 {
+				insp.ItemHref = "/items/type/" + strconv.FormatInt(ab.SourceTypeID, 10) + "/"
+				insp.AbyssalSource = app.typeNameOrID(ctx, ab.SourceTypeID)
+				insp.AbyssalSourceHref = insp.ItemHref
+				if prices, err := app.GetItemPrices(ctx, defaultMarketRegion, []int64{ab.SourceTypeID}); err == nil {
+					if ip, ok := prices[ab.SourceTypeID]; ok {
+						p, side := ip.Mark, module.AppraisalModeMark
+						if p <= 0 {
+							p, side = ip.Sell, module.AppraisalModeSell
+						}
+						if p > 0 {
+							insp.BasePriceText = assetISK(p)
+							tier := pricingTierForItemPrice(ip, side)
+							insp.BasePriceNote = variationPriceNote(module.AppraisedLine{Tier: tier, AsOf: ip.UpdatedAt}, now)
+						}
+					}
+				}
+			}
+			if ab.MutatorTypeID > 0 {
+				insp.AbyssalMutator = app.typeNameOrID(ctx, ab.MutatorTypeID)
+				insp.AbyssalMutatorHref = "/items/type/" + strconv.FormatInt(ab.MutatorTypeID, 10) + "/"
+			}
+			if moduleCompiledIn("contracts") && ab.Family != "" {
+				insp.ContractsHref = "/contracts/search/?family=" + url.QueryEscape(ab.Family)
+			}
+			if ab.Score.Valid {
+				insp.RollScore = fmt.Sprintf("%d / 100", int(ab.Score.Float64*100+0.5))
+			}
+			if ab.EstValue.Valid && ab.EstValue.Float64 > 0 && insp.ValueText == "" {
+				insp.ValueText = assetISK(ab.EstValue.Float64)
+				var asof time.Time
+				if ab.ScoredAt.Valid {
+					asof = ab.ScoredAt.Time
+				}
+				insp.ValueNote = formatAssetPriceNote(assetPriceTierAbyssal, asof, now)
+			}
+			insp.Stats = app.buildAbyssalBasicStats(ctx, ab, nil)
+			return
+		}
 	}
 	insp.Stats = app.buildItemBasicStats(ctx, typeID)
 }
@@ -563,7 +650,7 @@ func (app *Application) buildAssetMatrix(ctx context.Context, datas []*assetChar
 			}
 			insp.QuantityText = esi.FormatInt(itemSel.Quantity)
 			insp.VolumeText = row.VolumeText
-			app.attachAssetInspectorLinks(ctx, insp, itemSel.TypeID, itemSel.IsBlueprintCopy)
+			app.attachAssetInspectorLinks(ctx, insp, itemSel.ItemID, itemSel.TypeID, itemSel.IsBlueprintCopy)
 			m.Inspector = insp
 		}
 	}
@@ -847,6 +934,9 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 	}
 	byFamily := make(map[string][]*group)
 	seen := make(map[string]map[groupKey]*group)
+	// Each base module's sheet loads once per render; every mutated
+	// row overlays its own rolls on a copy.
+	baseSheets := map[int64]*itemsheet.Sheet{}
 	addItem := func(fam string, it esi.Asset, sub string) {
 		if seen[fam] == nil {
 			seen[fam] = make(map[groupKey]*group)
@@ -918,6 +1008,7 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 		}
 		for _, g := range groups {
 			row := assetSlotRow{
+				ItemID:      g.sample.ItemID,
 				TypeID:      g.typeID,
 				Name:        cd.ix.nameOf(g.typeID),
 				Qty:         g.qty,
@@ -928,13 +1019,27 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 			if unit, ok := lk.itemPrice(g.sample); ok {
 				row.ValueText = assetISK(unit * float64(g.qty))
 			}
+			if lk.isMutated(g.typeID) && g.sample.IsSingleton && g.qty == 1 && lk.abyssalOf != nil {
+				if ab, ok := lk.abyssalOf(g.sample.ItemID); ok {
+					if ab.SourceTypeID > 0 {
+						row.ItemHref = "/items/type/" + strconv.FormatInt(ab.SourceTypeID, 10) + "/"
+					}
+					if moduleCompiledIn("contracts") && ab.Family != "" {
+						row.ContractsHref = "/contracts/search/?family=" + url.QueryEscape(ab.Family)
+					}
+					if ab.Score.Valid {
+						row.RollScore = fmt.Sprintf("Roll %d/100", int(ab.Score.Float64*100+0.5))
+					}
+					row.Stats = app.buildAbyssalBasicStats(ctx, *ab, baseSheets)
+				}
+			}
 			sec.Rows = append(sec.Rows, row)
 		}
 		insp.Sections = append(insp.Sections, sec)
 	}
 
 	insp.EFT = app.assetEFT(ctx, cd, ship)
-	app.attachAssetInspectorLinks(ctx, insp, ship.TypeID, ship.IsBlueprintCopy)
+	app.attachAssetInspectorLinks(ctx, insp, ship.ItemID, ship.TypeID, ship.IsBlueprintCopy)
 	return insp
 }
 
@@ -1476,7 +1581,7 @@ func (app *Application) buildAssetMatrixFromStore(ctx context.Context, userID in
 		if showOwner {
 			insp.OwnerName = charByID[itemRow.CharacterID].Name
 		}
-		app.attachAssetInspectorLinks(ctx, insp, itemRow.TypeID, itemRow.IsBlueprintCopy)
+		app.attachAssetInspectorLinks(ctx, insp, itemRow.ItemID, itemRow.TypeID, itemRow.IsBlueprintCopy)
 		m.Inspector = insp
 	}
 	return m
