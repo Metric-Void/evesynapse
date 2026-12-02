@@ -159,7 +159,7 @@ func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset
 		if ab == nil {
 			wantCands = append(wantCands, c)
 			wantIDs = append(wantIDs, c.ItemID)
-		} else if !ab.EstValue.Valid || ab.EstValue.Float64 <= 0 {
+		} else if !ab.ScoredAt.Valid {
 			// Rolls already fetched, waiting on the scoring pass.
 			al.pending[c.ItemID] = true
 		}
@@ -687,9 +687,18 @@ func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Chara
 	})
 
 	now := time.Now().UTC()
+	// The place totals and the per-item rows land together, so a page
+	// never reads one fold's totals beside another's rows.
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		logging.Errorf("worker: asset values begin for character %d: %v", ch.CharacterID, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	qtx := app.queries.WithTx(tx)
 	keep := make([]int64, 0, len(folded))
 	for _, row := range folded {
-		if err := app.queries.UpsertAssetLocationValue(ctx, db.UpsertAssetLocationValueParams{
+		if err := qtx.UpsertAssetLocationValue(ctx, db.UpsertAssetLocationValueParams{
 			UserID: ch.UserID, CharacterID: ch.CharacterID,
 			LocationID: row.LocationID, LocationType: row.LocationType,
 			EstValue: row.EstValue, ValueBuy: buyByLoc[row.LocationID], PricedStacks: row.PricedStacks,
@@ -702,26 +711,33 @@ func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Chara
 		keep = append(keep, row.LocationID)
 	}
 	if len(keep) == 0 {
-		err = app.queries.DeleteAssetLocationValuesForCharacter(ctx, db.DeleteAssetLocationValuesForCharacterParams{
+		err = qtx.DeleteAssetLocationValuesForCharacter(ctx, db.DeleteAssetLocationValuesForCharacterParams{
 			UserID: ch.UserID, CharacterID: ch.CharacterID,
 		})
 	} else {
-		err = app.queries.DeleteAssetLocationValuesExcept(ctx, db.DeleteAssetLocationValuesExceptParams{
+		err = qtx.DeleteAssetLocationValuesExcept(ctx, db.DeleteAssetLocationValuesExceptParams{
 			UserID: ch.UserID, CharacterID: ch.CharacterID, KeepLocationIds: keep,
 		})
 	}
 	if err != nil {
 		logging.Errorf("worker: asset values sweep for character %d: %v", ch.CharacterID, err)
+		return
 	}
-
-	if err := app.storeAssetItemValues(ctx, ch.UserID, ch.CharacterID, itemRows, now); err != nil {
+	if err := storeAssetItemValues(ctx, qtx, ch.UserID, ch.CharacterID, itemRows, now); err != nil {
 		logging.Errorf("worker: asset item values store for character %d: %v", ch.CharacterID, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("worker: asset values commit for character %d: %v", ch.CharacterID, err)
 	}
 }
 
-func (app *Application) storeAssetItemValues(ctx context.Context, userID, charID int64, rows []assetItemFold, now time.Time) error {
+// storeAssetItemValues writes a fold's per-item rows: an unchanged
+// row is left as it is (the upsert compares contents), and rows of
+// items the fold no longer holds are removed.
+func storeAssetItemValues(ctx context.Context, q *db.Queries, userID, charID int64, rows []assetItemFold, now time.Time) error {
 	if len(rows) == 0 {
-		return app.queries.DeleteAssetItemValuesForCharacter(ctx, db.DeleteAssetItemValuesForCharacterParams{
+		return q.DeleteAssetItemValuesForCharacter(ctx, db.DeleteAssetItemValuesForCharacterParams{
 			UserID: userID, CharacterID: charID,
 		})
 	}
@@ -818,11 +834,15 @@ func (app *Application) storeAssetItemValues(ctx context.Context, userID, charID
 				p.PriceAsofUnixs[i] = r.PriceAsof.UTC().Unix()
 			}
 		}
-		if err := app.queries.UpsertAssetItemValuesBatch(ctx, p); err != nil {
+		if err := q.UpsertAssetItemValuesBatch(ctx, p); err != nil {
 			return err
 		}
 	}
-	return app.queries.DeleteAssetItemValuesOlder(ctx, db.DeleteAssetItemValuesOlderParams{
-		UserID: userID, CharacterID: charID, FoldAt: now,
+	keep := make([]int64, len(rows))
+	for i, r := range rows {
+		keep[i] = r.ItemID
+	}
+	return q.DeleteAssetItemValuesExcept(ctx, db.DeleteAssetItemValuesExceptParams{
+		UserID: userID, CharacterID: charID, KeepItemIds: keep,
 	})
 }

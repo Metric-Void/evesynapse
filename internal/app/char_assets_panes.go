@@ -1075,6 +1075,40 @@ func (app *Application) assetEFT(ctx context.Context, cd *assetCharData, ship es
 // which place it is in, what it is inside, and whose it is. The
 // old page grouped these by character and place; the matrix
 // carries the same facts on the row.
+// assetSearchHit reports whether an asset matches a search: its type
+// name or its given name contains needle (lower case).
+func assetSearchHit(cd *assetCharData, it esi.Asset, needle string) bool {
+	return strings.Contains(strings.ToLower(cd.ix.nameOf(it.TypeID)), needle) ||
+		strings.Contains(strings.ToLower(cd.ix.given[it.ItemID]), needle)
+}
+
+// assetSearchPricedItems is what a search has to price: its hits, and
+// everything a hit holds (a ship is worth its contents), so a search
+// prices what it can show, not the whole account.
+func assetSearchPricedItems(datas []*assetCharData, query string) []esi.Asset {
+	needle := strings.ToLower(query)
+	var out []esi.Asset
+	var walk func(cd *assetCharData, it esi.Asset, depth int)
+	walk = func(cd *assetCharData, it esi.Asset, depth int) {
+		if depth >= assetNestMax {
+			return
+		}
+		for _, child := range cd.ix.children[it.ItemID] {
+			out = append(out, child)
+			walk(cd, child, depth+1)
+		}
+	}
+	for _, cd := range datas {
+		for _, it := range cd.items {
+			if assetSearchHit(cd, it, needle) {
+				out = append(out, it)
+				walk(cd, it, 0)
+			}
+		}
+	}
+	return out
+}
+
 func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageState, directory []assetDirEntry, lk assetLookups) *assetSearch {
 	needle := strings.ToLower(st.query)
 	titles := make(map[int64]string)
@@ -1094,8 +1128,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 	var cands []assetRowCand
 	for _, cd := range datas {
 		for _, it := range cd.items {
-			if !strings.Contains(strings.ToLower(cd.ix.nameOf(it.TypeID)), needle) &&
-				!strings.Contains(strings.ToLower(cd.ix.given[it.ItemID]), needle) {
+			if !assetSearchHit(cd, it, needle) {
 				continue
 			}
 			hitChars[cd.ch.CharacterID] = true
@@ -1530,7 +1563,7 @@ func (app *Application) buildAssetMatrixFromStore(ctx context.Context, userID in
 				ix := app.newAssetIndex(ctx, items)
 				if shipIt, ok := ix.byID[shipRow.ItemID]; ok {
 					subItems := collectSubtreeAssets(ix, shipIt)
-					lk := app.buildAssetLookupsForItems(ctx, subItems, st.buyBasis, app.abyssalWantRequester(ctx, userID))
+					lk := app.buildAssetLookupsForItems(ctx, subItems, st.buyBasis, 0)
 					cd := &assetCharData{ch: ch, items: items, ix: ix}
 					m.Inspector = app.buildAssetInspector(ctx, cd, shipIt, stPage, lk)
 				}
