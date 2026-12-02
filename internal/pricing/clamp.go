@@ -12,6 +12,14 @@ const (
 	staleAnchorDays        = 30.0
 	MaxAnchorCarryDays     = 90.0
 	trapDivergenceFraction = 0.20
+
+	// Mark leans from the book's midpoint toward the ask when the item's
+	// trades sit there (HistoryAnchor.TradePos above 0.5), once the best
+	// ask sits more than markLeanFromSpread above the best bid, fully from
+	// markLeanFullSpread. Tight books (minerals, most commodities) keep
+	// the midpoint; wide books (hulls) stop reading low.
+	markLeanFromSpread = 0.03
+	markLeanFullSpread = 0.06
 )
 
 // ComputeItemPrice runs Layer 1 (volume-anchored depth median) and Layer 3
@@ -32,6 +40,7 @@ func ComputeItemPrice(
 	var dailyVol, hSell, hBuy, hMid, madSell, madBuy, flowAlpha float64
 	var recentHigh, recentLow float64
 	var anchorAgeDays float64
+	var tradePos float64
 	flowAlpha = 0.5
 	if anchor != nil {
 		if !anchor.LastHistoryDate.IsZero() {
@@ -51,6 +60,7 @@ func ComputeItemPrice(
 			flowAlpha = anchor.FlowAlpha
 			recentHigh = anchor.RecentHigh2d
 			recentLow = anchor.RecentLow2d
+			tradePos = anchor.TradePos
 		}
 	}
 
@@ -98,7 +108,8 @@ func ComputeItemPrice(
 		}
 	}
 
-	// Fair Mark: flow-neutral reference value clamped inside [Buy, Sell].
+	// Fair Mark: the book and history midpoint clamped inside [Buy, Sell],
+	// leaning toward where the item trades on a wide book (markLeanPos).
 	// A buy-only book with zero sell orders and zero traded history (e.g.
 	// lowball troll bids on Titans, Supercarriers, or AT ships) NEVER
 	// manufactures a Fair Mark; it reports Buy only (Mark = 0, Sell = 0).
@@ -106,8 +117,12 @@ func ComputeItemPrice(
 	switch {
 	case buy > 0 && sell > 0:
 		if hMid > 0 {
-			midBook := 0.5 * (buy + sell)
-			mark = clamp(0.5*midBook+0.5*hMid, buy, sell)
+			// pos 0.5 is the midpoint of the book and of history; a wide
+			// book whose trades clear near the ask leans both toward it.
+			pos := markLeanPos(tradePos, rawBestSell, rawBestBuy)
+			bookAt := buy + pos*(sell-buy)
+			histAt := hMid + (pos-0.5)*(hSell-hBuy)
+			mark = clamp(0.5*bookAt+0.5*histAt, buy, sell)
 		} else if buy >= 0.25*sell {
 			mark = 0.5 * (buy + sell)
 		} else {
@@ -158,6 +173,20 @@ func ComputeItemPrice(
 // its Sell and Mark valuation to contract_history (true_values) when available.
 func IsThinForContractHandoff(p ItemPrice) bool {
 	return p.Sell <= 0 || (p.DailyVolume14d <= 0 && p.SellNearOrders < 2)
+}
+
+// markLeanPos is the position in [Buy, Sell] Mark centers on: 0.5 (the
+// midpoint) on a tight or one-sided book or with no trade position, the
+// item's trade position on a book whose best prices sit
+// markLeanFullSpread or more apart, and a linear blend between. It only
+// leans up: trades clearing at the ask (hulls) move Mark toward Sell,
+// while trades sold into bids (a buy-dump) leave it at the midpoint.
+func markLeanPos(tradePos, rawBestSell, rawBestBuy float64) float64 {
+	if tradePos <= 0.5 || tradePos > 1 || rawBestSell <= 0 || rawBestBuy <= 0 {
+		return 0.5
+	}
+	w := clamp((rawBestSell/rawBestBuy-1-markLeanFromSpread)/(markLeanFullSpread-markLeanFromSpread), 0, 1)
+	return 0.5 + w*(tradePos-0.5)
 }
 
 func clampSide(pStar, hAnchor, madLog float64, nNear int, recent2d, anchorAgeDays float64, isSell bool) (price, trust float64) {

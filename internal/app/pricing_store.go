@@ -1244,6 +1244,7 @@ func upsertHistoryAnchorsTx(ctx context.Context, qtx *db.Queries, regionID int64
 			RecentLows:   make([]float64, n),
 			LastDates:    make([]time.Time, n),
 			UpdatedAt:    now.UTC(),
+			TradePoses:   make([]float64, n),
 		}
 		for i, a := range chunk {
 			p.TypeIds[i] = int64(a.TypeID)
@@ -1257,6 +1258,7 @@ func upsertHistoryAnchorsTx(ctx context.Context, qtx *db.Queries, regionID int64
 			p.RecentHighs[i] = a.RecentHigh2d
 			p.RecentLows[i] = a.RecentLow2d
 			p.LastDates[i] = a.LastHistoryDate
+			p.TradePoses[i] = a.TradePos
 		}
 		if err := qtx.UpsertMarketHistoryAnchors(ctx, p); err != nil {
 			return err
@@ -1395,6 +1397,7 @@ func dbAnchorToPricing(r db.MarketHistoryAnchor) pricing.HistoryAnchor {
 		MadLogBuy:       r.MadLogBuy,
 		DailyVolume14d:  r.DailyVolume14d,
 		FlowAlpha:       r.FlowAlpha,
+		TradePos:        r.TradePos,
 		RecentHigh2d:    r.RecentHigh2d,
 		RecentLow2d:     r.RecentLow2d,
 		LastHistoryDate: r.LastHistoryDate.UTC(),

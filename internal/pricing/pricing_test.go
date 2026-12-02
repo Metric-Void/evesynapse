@@ -75,6 +75,29 @@ func TestBuyDumpResistance(t *testing.T) {
 	}
 }
 
+// TestWideBookMarkLeansTowardAskTrades pins the hull fix: on a wide book
+// whose trades clear near the ask, Mark leans to where the item trades
+// (95M, not the 90M midpoint), while a tight book keeps the midpoint.
+func TestWideBookMarkLeansTowardAskTrades(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	bars := makeDailyBars(14, now.AddDate(0, 0, -14), func(int) HistoryBar {
+		return HistoryBar{Lowest: 80_000_000, Highest: 100_000_000, Average: 95_000_000, Volume: 20, OrderCount: 10}
+	})
+	anchor, ok := ComputeHistoryAnchor(10000002, 638, bars, now)
+	if !ok || math.Abs(anchor.TradePos-0.75) > 1e-9 {
+		t.Fatalf("anchor = %+v (ok %v), want TradePos 0.75", anchor, ok)
+	}
+	sells := []Order{{Price: 100_000_000, VolumeRemain: 4}, {Price: 100_000_000, VolumeRemain: 4}, {Price: 100_100_000, VolumeRemain: 4}}
+	wide, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 80_000_000, VolumeRemain: 4}, {Price: 80_000_000, VolumeRemain: 4}, {Price: 79_900_000, VolumeRemain: 4}}, &anchor, nil, now)
+	if !ok || math.Abs(wide.Mark/95_000_000-1) > 0.01 {
+		t.Errorf("wide book Mark = %.0f (Buy %.0f, Sell %.0f), want about 95M", wide.Mark, wide.Buy, wide.Sell)
+	}
+	tight, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 99_000_000, VolumeRemain: 4}, {Price: 99_000_000, VolumeRemain: 4}, {Price: 98_900_000, VolumeRemain: 4}}, &anchor, nil, now)
+	if mid := clamp(0.25*(tight.Buy+tight.Sell)+0.5*tight.HMid, tight.Buy, tight.Sell); !ok || math.Abs(tight.Mark-mid) > 1 {
+		t.Errorf("tight book Mark = %.0f, want the midpoint blend %.0f", tight.Mark, mid)
+	}
+}
+
 // TestSingleSellerJokeOrderResistance verifies that a single sell order at
 // 3x-10x normal price collapses SellTrust and keeps Sell tightly clamped near HSell.
 func TestSingleSellerJokeOrderResistance(t *testing.T) {

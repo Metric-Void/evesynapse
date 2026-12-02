@@ -327,8 +327,10 @@ func computeAnchorFromWindow(regionID, typeID int32, active []HistoryBar, now ti
 	// Calendar-aware DailyVolume14d over the 14-calendar-day window ending at refDate.
 	dailyVol := computeCalendarDailyVolume14d(active, now)
 
-	// FlowAlpha on the latest active bar (metadata only).
+	// FlowAlpha on the latest active bar (metadata only); TradePos is
+	// the same ratio's weighted median over the window.
 	flowAlpha := computeFlowAlpha(lastBar, hBuy, hSell)
+	tradePos := computeTradePos(active, barWeights)
 
 	// Corroborated 2-day recent prints for Layer 3 repricing & crash escape hatch.
 	recentHigh2d, recentLow2d := computeRecentCorroborated(active)
@@ -347,6 +349,7 @@ func computeAnchorFromWindow(regionID, typeID int32, active []HistoryBar, now ti
 		MadLogBuy:       madLogBuy,
 		DailyVolume14d:  dailyVol,
 		FlowAlpha:       flowAlpha,
+		TradePos:        tradePos,
 		RecentHigh2d:    recentHigh2d,
 		RecentLow2d:     recentLow2d,
 		LastHistoryDate: lastDate,
@@ -408,6 +411,24 @@ func computeFlowAlpha(last HistoryBar, hBuy, hSell float64) float64 {
 		return clamp((last.Average-hBuy)/span, 0, 1)
 	}
 	return 0.5
+}
+
+// computeTradePos is the weighted median, over the window's multi-order
+// days with a price range, of where each day's average trade sat in that
+// day's range (0 at the lowest, 1 at the highest). A median over 14 days
+// is not moved by a single dump or spike day. 0.5 when no day qualifies.
+func computeTradePos(active []HistoryBar, weights []float64) float64 {
+	ws := make([]weightedVal, 0, len(active))
+	for i, b := range active {
+		if b.OrderCount <= 1 || b.Highest <= b.Lowest*1.0001 {
+			continue
+		}
+		ws = append(ws, weightedVal{v: clamp((b.Average-b.Lowest)/(b.Highest-b.Lowest), 0, 1), w: weights[i]})
+	}
+	if len(ws) == 0 {
+		return 0.5
+	}
+	return weightedMedian(ws)
 }
 
 // computeRecentCorroborated returns the geometric mean of the latest 2 active

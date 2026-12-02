@@ -12,7 +12,7 @@
 //
 // Layer 3 (ComputeItemPrice): credibility-weighted log-space clamping of
 // live depth medians against historical anchors to produce canonical
-// Buy, Sell, and flow-neutral Mark prices.
+// Buy, Sell, and Mark prices.
 package pricing
 
 import "time"
@@ -63,6 +63,7 @@ type HistoryAnchor struct {
 	MadLogBuy       float64   // Consistent rolling MAD of log(lowest) for Layer 3 z-score scaling
 	DailyVolume14d  float64   // 14d calendar-aware median daily traded volume
 	FlowAlpha       float64   // 0..1 latest daily flow ratio (0 = buy-dump heavy, 1 = ask-lift heavy)
+	TradePos        float64   // 0..1 14d weighted median of the daily flow ratio (where trades sit in the day's range); 0 = unknown
 	RecentHigh2d    float64   // Corroborated 2-day recent highest print (0 if not agreeing)
 	RecentLow2d     float64   // Corroborated 2-day recent lowest print (0 if not agreeing)
 	LastHistoryDate time.Time // Most recent ESI history bar date used
@@ -76,7 +77,7 @@ type ItemPrice struct {
 	TypeID         int32
 	Buy            float64 // Clamped Buy (instant liquidation floor)
 	Sell           float64 // Clamped Sell (replacement cost)
-	Mark           float64 // Fair Mark (flow-neutral reference value)
+	Mark           float64 // Fair Mark (midpoint reference value, leaning toward trades on wide books)
 	RawBestBuy     float64 // Filtered live highest buy (display & trap checks only)
 	RawBestSell    float64 // Filtered live lowest sell (display & trap checks only)
 	HSell          float64 // From HistoryAnchor

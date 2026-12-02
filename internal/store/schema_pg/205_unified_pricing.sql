@@ -3,7 +3,9 @@
 --
 -- market_history_anchors holds Layer 2 side-separated 14-day history
 -- anchors, recomputed incrementally whenever due ESI history rows
--- land.
+-- land. trade_pos is the 14-day weighted median of where each day's
+-- average trade sat in that day's range (0 lowest, 1 highest); Mark
+-- leans toward it on wide books.
 --
 -- market_item_prices holds Layer 3 live-clamped ItemPrice rows plus
 -- pre-materialized fallback rows (contract_history, outside_fallback,
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS market_history_anchors (
     recent_low_2d      DOUBLE PRECISION NOT NULL DEFAULT 0,
     last_history_date  DATE             NOT NULL,
     updated_at         TIMESTAMPTZ      NOT NULL DEFAULT NOW(),
+    trade_pos          DOUBLE PRECISION NOT NULL DEFAULT 0.5,
     PRIMARY KEY (region_id, type_id)
 );
 

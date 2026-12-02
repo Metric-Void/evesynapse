@@ -113,7 +113,7 @@ func (q *Queries) DeleteEmptyStaleContractHistoryPrices(ctx context.Context) err
 const getMarketHistoryAnchor = `-- name: GetMarketHistoryAnchor :one
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = $1 AND type_id = $2
 `
@@ -140,6 +140,7 @@ func (q *Queries) GetMarketHistoryAnchor(ctx context.Context, arg GetMarketHisto
 		&i.RecentLow2d,
 		&i.LastHistoryDate,
 		&i.UpdatedAt,
+		&i.TradePos,
 	)
 	return i, err
 }
@@ -239,7 +240,7 @@ func (q *Queries) InsertMarketItemPriceDailyBatch(ctx context.Context, arg Inser
 const listMarketHistoryAnchorsByRegion = `-- name: ListMarketHistoryAnchorsByRegion :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = $1
 `
@@ -267,6 +268,7 @@ func (q *Queries) ListMarketHistoryAnchorsByRegion(ctx context.Context, regionID
 			&i.RecentLow2d,
 			&i.LastHistoryDate,
 			&i.UpdatedAt,
+			&i.TradePos,
 		); err != nil {
 			return nil, err
 		}
@@ -281,7 +283,7 @@ func (q *Queries) ListMarketHistoryAnchorsByRegion(ctx context.Context, regionID
 const listMarketHistoryAnchorsForRegions = `-- name: ListMarketHistoryAnchorsForRegions :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = ANY($1::bigint[])
 `
@@ -309,6 +311,7 @@ func (q *Queries) ListMarketHistoryAnchorsForRegions(ctx context.Context, region
 			&i.RecentLow2d,
 			&i.LastHistoryDate,
 			&i.UpdatedAt,
+			&i.TradePos,
 		); err != nil {
 			return nil, err
 		}
@@ -323,7 +326,7 @@ func (q *Queries) ListMarketHistoryAnchorsForRegions(ctx context.Context, region
 const listMarketHistoryAnchorsForTypes = `-- name: ListMarketHistoryAnchorsForTypes :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = $1::bigint
   AND type_id = ANY($2::bigint[])
@@ -357,6 +360,7 @@ func (q *Queries) ListMarketHistoryAnchorsForTypes(ctx context.Context, arg List
 			&i.RecentLow2d,
 			&i.LastHistoryDate,
 			&i.UpdatedAt,
+			&i.TradePos,
 		); err != nil {
 			return nil, err
 		}
@@ -896,7 +900,7 @@ const upsertMarketHistoryAnchors = `-- name: UpsertMarketHistoryAnchors :exec
 INSERT INTO market_history_anchors (
     region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 )
 SELECT
     $1::bigint,
@@ -911,7 +915,8 @@ SELECT
     unnest($10::float8[]),
     unnest($11::float8[]),
     unnest($12::date[]),
-    $13::timestamptz
+    $13::timestamptz,
+    unnest($14::float8[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     h_sell            = excluded.h_sell,
     h_buy             = excluded.h_buy,
@@ -923,7 +928,8 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     recent_high_2d    = excluded.recent_high_2d,
     recent_low_2d     = excluded.recent_low_2d,
     last_history_date = excluded.last_history_date,
-    updated_at        = excluded.updated_at
+    updated_at        = excluded.updated_at,
+    trade_pos         = excluded.trade_pos
 `
 
 type UpsertMarketHistoryAnchorsParams struct {
@@ -940,6 +946,7 @@ type UpsertMarketHistoryAnchorsParams struct {
 	RecentLows   []float64   `json:"recent_lows"`
 	LastDates    []time.Time `json:"last_dates"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	TradePoses   []float64   `json:"trade_poses"`
 }
 
 // ---------------------------------------------------------------------
@@ -967,6 +974,7 @@ func (q *Queries) UpsertMarketHistoryAnchors(ctx context.Context, arg UpsertMark
 		arg.RecentLows,
 		arg.LastDates,
 		arg.UpdatedAt,
+		arg.TradePoses,
 	)
 	return err
 }

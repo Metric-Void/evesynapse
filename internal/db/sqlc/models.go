@@ -1781,6 +1781,7 @@ type MarketHistoryAnchor struct {
 	RecentLow2d     float64   `json:"recent_low_2d"`
 	LastHistoryDate time.Time `json:"last_history_date"`
 	UpdatedAt       time.Time `json:"updated_at"`
+	TradePos        float64   `json:"trade_pos"`
 }
 
 type MarketHistoryUntradable struct {

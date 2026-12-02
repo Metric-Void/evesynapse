@@ -13,7 +13,7 @@
 INSERT INTO market_history_anchors (
     region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 )
 SELECT
     sqlc.arg(region_id)::bigint,
@@ -28,7 +28,8 @@ SELECT
     unnest(sqlc.arg(recent_highs)::float8[]),
     unnest(sqlc.arg(recent_lows)::float8[]),
     unnest(sqlc.arg(last_dates)::date[]),
-    sqlc.arg(updated_at)::timestamptz
+    sqlc.arg(updated_at)::timestamptz,
+    unnest(sqlc.arg(trade_poses)::float8[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     h_sell            = excluded.h_sell,
     h_buy             = excluded.h_buy,
@@ -40,33 +41,34 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     recent_high_2d    = excluded.recent_high_2d,
     recent_low_2d     = excluded.recent_low_2d,
     last_history_date = excluded.last_history_date,
-    updated_at        = excluded.updated_at;
+    updated_at        = excluded.updated_at,
+    trade_pos         = excluded.trade_pos;
 
 -- name: GetMarketHistoryAnchor :one
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = $1 AND type_id = $2;
 
 -- name: ListMarketHistoryAnchorsByRegion :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = $1;
 
 -- name: ListMarketHistoryAnchorsForRegions :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
 
 -- name: ListMarketHistoryAnchorsForTypes :many
 SELECT region_id, type_id, h_sell, h_buy, h_mid,
     mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at
+    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
 FROM market_history_anchors
 WHERE region_id = sqlc.arg(region_id)::bigint
   AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
