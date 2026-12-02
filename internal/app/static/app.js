@@ -5780,11 +5780,17 @@
           var name = document.createElement("span");
           name.className = "status-row-name";
           name.textContent = row.name;
-          var state = document.createElement("span");
-          state.className = "status-rows-state st-" + row.state;
-          state.textContent = row.text;
+          var age = document.createElement("span");
+          age.className = "status-row-age st-" + row.state;
+          age.textContent = row.age || row.text;
           li.appendChild(name);
-          li.appendChild(state);
+          li.appendChild(age);
+          if (row.detail) {
+            var detail = document.createElement("span");
+            detail.className = "status-row-detail";
+            detail.textContent = row.detail;
+            li.appendChild(detail);
+          }
           rowsBody.appendChild(li);
         });
         note.textContent = data.note || "";

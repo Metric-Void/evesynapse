@@ -1132,6 +1132,7 @@ func (q *Queries) StatsEventsWindowMinutes(ctx context.Context, arg StatsEventsW
 const statsFetchStatesByKinds = `-- name: StatsFetchStatesByKinds :many
 SELECT kind, attempted_at FROM market_fetch_state
 WHERE kind = ANY($1::text[])
+  AND state = 'ok'
 `
 
 type StatsFetchStatesByKindsRow struct {
@@ -1371,6 +1372,31 @@ func (q *Queries) StatsPubContractsDeparted(ctx context.Context) (int64, error) 
 	var departed int64
 	err := row.Scan(&departed)
 	return departed, err
+}
+
+const statsRegionSweepsByRegions = `-- name: StatsRegionSweepsByRegions :many
+SELECT region_id, swept_at FROM market_region_sweeps
+WHERE region_id = ANY($1::bigint[])
+`
+
+func (q *Queries) StatsRegionSweepsByRegions(ctx context.Context, regions []int64) ([]MarketRegionSweep, error) {
+	rows, err := q.db.Query(ctx, statsRegionSweepsByRegions, regions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MarketRegionSweep
+	for rows.Next() {
+		var i MarketRegionSweep
+		if err := rows.Scan(&i.RegionID, &i.SweptAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const statsSignupsByDay = `-- name: StatsSignupsByDay :many
