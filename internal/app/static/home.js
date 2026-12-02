@@ -1021,6 +1021,23 @@
     var cards = grid.querySelectorAll(":scope > .card[data-widget]");
     for (var i = 0; i < cards.length; i++) homeFitCard(cards[i], fit);
   }
+  function homeTabFit(grid) {
+    if (grid._homeTabFit) return;
+    grid._homeTabFit = true;
+    var refit = function (ev) {
+      var tab = ev.target && ev.target.closest ? ev.target.closest('[role="tab"]') : null;
+      if (!tab) return;
+      var card = tab.closest(".w-card");
+      if (!card || card.parentNode !== grid) return;
+      homeFitCard(card, homeCols(grid) >= 2);
+    };
+    grid.addEventListener("click", refit);
+    grid.addEventListener("keydown", function (ev) {
+      var k = ev.key;
+      if (k !== "ArrowRight" && k !== "ArrowLeft" && k !== "Home" && k !== "End") return;
+      refit(ev);
+    });
+  }
 
   function initHomeLayout(root) {
     var grids = root.querySelectorAll ? Array.prototype.slice.call(root.querySelectorAll(".grid.home-grid")) : [];
@@ -1031,6 +1048,7 @@
     grids.forEach(function (grid) {
       homeLayout(grid);
       homeFit(grid);
+      homeTabFit(grid);
       if (grid._homeRO || !window.ResizeObserver) return;
       // A new width can change the column count and, in fixed rows,
       // the row height: place and fit again. Observers on swapped-out
@@ -1042,6 +1060,10 @@
       });
       grid._homeRO.observe(grid);
     });
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports.homeFitCard = homeFitCard;
+    module.exports.initHomeLayout = initHomeLayout;
   }
   onContentReady(initHomeLayout);
   initHomeLayout(document);
