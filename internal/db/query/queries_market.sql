@@ -1646,9 +1646,6 @@ WHERE id IN (
 -- over the whole book (best, typical, depth) stay on
 -- market_region_stats, these rows are only the displayed top.
 -- ---------------------------------------------------------------------
--- name: DeleteMarketBookOrdersByRegion :exec
-DELETE FROM market_book_orders
-WHERE region_id = $1;
 -- name: ListMarketBookOrders :many
 SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume, order_range
 FROM market_book_orders
@@ -1656,11 +1653,15 @@ WHERE region_id = $1 AND type_id = $2
 ORDER BY is_buy_order, rank;
 -- name: ListMarketBookSideOrdersForTypes :many
 -- One side of the stored books for a set of types, best order first
--- (rank 0 is the highest buy or the lowest sell).
-SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at
-FROM market_book_orders
-WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND is_buy_order = sqlc.arg(is_buy_order)
-ORDER BY type_id, rank;
+-- (rank 0 is the highest buy or the lowest sell). The sweep only
+-- rewrites rows that changed, so a row is as fresh as the later of its
+-- own write and the region's last sweep, which verified it (schema 198).
+SELECT b.region_id, b.type_id, b.rank, b.price, b.volume_remain, b.min_volume, b.location_id, b.system_id, b.order_range,
+       GREATEST(b.updated_at, COALESCE(s.swept_at, b.updated_at))::timestamptz AS updated_at
+FROM market_book_orders b
+LEFT JOIN market_region_sweeps s ON s.region_id = b.region_id
+WHERE b.region_id = sqlc.arg(region_id) AND b.type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND b.is_buy_order = sqlc.arg(is_buy_order)
+ORDER BY b.type_id, b.rank;
 
 -- ---------------------------------------------------------------------
 -- Site settings (schema 050): live operator switches, one row
