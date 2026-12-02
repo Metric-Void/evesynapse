@@ -28,25 +28,33 @@ import (
 // "warn" past it, and "bad" once it is beyond the outer bound.
 
 type freshRow struct {
-	Name  string `json:"name"`
-	State string `json:"state"` // "ok", "warn", "bad" or "none"
-	Text  string `json:"text"`  // the age, framed against the cadence
+	Name   string `json:"name"`
+	State  string `json:"state"`            // "ok", "warn", "bad" or "none"
+	Age    string `json:"age,omitempty"`    // age figure alone (keeps its own nowrap span)
+	Detail string `json:"detail,omitempty"` // cadence and any counts
+	Text   string `json:"text"`             // age framed against the cadence
 }
 
 // freshReading is one dataset's last landing, read against its
 // cadence (cadence.go). ok is false when it has not landed yet;
 // never marks a dataset that is due but was never fetched at all.
 type freshReading struct {
-	name  string
-	cad   datasetCadence
-	at    time.Time
-	ok    bool
-	never bool
+	name          string
+	cad           datasetCadence
+	at            time.Time
+	newest        time.Time // set on multi-region rows to show both newest and oldest sweeps
+	detailPrefix  string    // optional prefix before cad.words (e.g. current/late counts)
+	stateOverride string    // when non-empty, overrides cad.state
+	ok            bool
+	never         bool
 }
 
 // state is the reading's freshness: the cadence's verdict, "none"
 // before a first landing, "bad" when it was never fetched.
 func (r freshReading) state(now time.Time) string {
+	if r.stateOverride != "" {
+		return r.stateOverride
+	}
 	switch {
 	case r.never:
 		return "bad"
@@ -72,24 +80,24 @@ func (app *Application) freshnessReadings(ctx context.Context, now time.Time, wi
 		out = append(out, freshReading{name: name, cad: cad, at: at, ok: ok})
 	}
 
-	// Market orders and public contracts, per hub region.
-	kinds := make([]string, 0, len(marketRegions))
+	// Market orders and public contracts, per hub region. Orders
+	// age from each region's last successful sweep, so a failed
+	// attempt leaves the prior sweep's age showing.
 	regionIDs := make([]int64, 0, len(marketRegions))
 	for _, r := range marketRegions {
-		kinds = append(kinds, regionSweepKind(r.ID))
 		regionIDs = append(regionIDs, r.ID)
 	}
 	queries++
-	swept := map[string]time.Time{}
-	if rs, err := app.queries.StatsFetchStatesByKinds(ctx, kinds); err == nil {
+	swept := map[int64]time.Time{}
+	if rs, err := app.queries.StatsRegionSweepsByRegions(ctx, regionIDs); err == nil {
 		for _, r := range rs {
-			swept[r.Kind] = r.AttemptedAt
+			swept[r.RegionID] = r.SweptAt
 		}
 	} else {
-		logging.Errorf("freshness: fetch states: %v", err)
+		logging.Errorf("freshness: region sweeps: %v", err)
 	}
 	for _, r := range marketRegions {
-		at, ok := swept[regionSweepKind(r.ID)]
+		at, ok := swept[r.ID]
 		out = append(out, freshReading{name: "Market orders · " + r.Name, cad: cadenceMarketOrders, at: at, ok: ok})
 	}
 	queries++
@@ -185,18 +193,25 @@ func (app *Application) freshnessRows(ctx context.Context, now time.Time) ([]fre
 	rows := make([]freshRow, 0, len(readings))
 	for _, r := range readings {
 		row := freshRow{Name: r.name, State: r.state(now)}
+		detail := r.cad.words
+		if r.detailPrefix != "" {
+			detail = r.detailPrefix + " · " + detail
+		}
 		switch {
 		case r.never:
-			row.Text = "never fetched · " + r.cad.words
+			row.Age = "never fetched"
 		case !r.ok:
-			row.Text = "no data yet · " + r.cad.words
+			row.Age = "no data yet"
+		case !r.newest.IsZero():
+			newestAge := max(now.Sub(r.newest), 0)
+			oldestAge := max(now.Sub(r.at), 0)
+			row.Age = "Newest " + shortDuration(newestAge) + " ago, oldest " + shortDuration(oldestAge) + " ago"
 		default:
-			age := now.Sub(r.at)
-			if age < 0 {
-				age = 0
-			}
-			row.Text = shortDuration(age) + " ago · " + r.cad.words
+			age := max(now.Sub(r.at), 0)
+			row.Age = shortDuration(age) + " ago"
 		}
+		row.Detail = detail
+		row.Text = row.Age + " · " + row.Detail
 		rows = append(rows, row)
 	}
 	note := ""

@@ -2964,22 +2964,22 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
 }
 #status-open .status-dot.is-ok::after { animation: esi-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
 #status-open .status-dot.is-down::after { animation: esi-ping 1.1s cubic-bezier(0, 0, 0.2, 1) infinite; }
-.status-panel { padding: 1rem 1.1rem; }
-/* Wide enough that the longest dataset name and its age share a line. */
+.status-panel { padding: 1rem 1.1rem; container: status / inline-size; }
+/* Wide enough that each dataset name and its age share one line. */
 .modal.status-panel { width: min(40rem, 100%); }
 .status-title { margin-top: 0; }
 .status-api { display: flex; align-items: center; gap: 0.5rem; }
 .status-api-players { color: var(--muted); }
 .status-rows { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 50vh; overflow-y: auto; }
-.status-rows li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0.2rem; border-bottom: 1px solid color-mix(in srgb, var(--accent) 7%, transparent); }
-.status-row-name { min-width: 0; }
-.status-rows-state { text-align: right; min-width: 0; }
-/* In a narrow panel each row reads as two lines, the dataset over
-   its age, instead of two columns that wrap word by word. */
-.status-panel { container: status / inline-size; }
+.status-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 1rem; row-gap: 0.1rem; padding: 0.4rem 0.2rem; border-bottom: 1px solid color-mix(in srgb, var(--accent) 7%, transparent); }
+.status-row-name { min-width: 0; font-size: var(--fs-sm); }
+.status-row-age { text-align: right; white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.status-row-detail { grid-column: 1 / -1; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
+/* In a narrow panel each row stacks name, age, and detail so the age
+   stays on its own line without crowding the name. */
 @container status (max-width: 28rem) {
-  .status-rows li { flex-direction: column; gap: 0.1rem; }
-  .status-rows-state { text-align: left; font-size: var(--fs-xs); }
+  .status-rows li { grid-template-columns: minmax(0, 1fr); }
+  .status-row-age { text-align: left; font-size: var(--fs-xs); }
 }
 .status-rows .st-ok { color: var(--success); }
 .status-rows .st-warn { color: var(--gold); }
