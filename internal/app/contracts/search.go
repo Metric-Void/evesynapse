@@ -2781,6 +2781,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 				pl.BasisText = "Build cost: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierEstimate:
 				pl.BasisText = "Estimated sell: " + formatShortISK(l.LineValueNum)
+				pl.BasisNote = l.TierNote
 			case l.Tier == module.AppraisalTierAbyssal:
 				pl.BasisText = "Our abyssal estimate: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierWorth:
@@ -3222,6 +3223,14 @@ func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal m
 			// what the figure stands on, then how fresh.
 			if cm, ok := copyMedians[fmt.Sprintf("%d/%d", it.TypeID, it.Runs.Int64)]; ok {
 				basis := fmt.Sprintf("median of %s copy listings", esi.FormatInt(cm.SampleCount))
+				if line.TierNote != "" {
+					line.TierNote = basis + " · " + line.TierNote
+				} else {
+					line.TierNote = basis
+				}
+			}
+		} else if it.PriceTier == module.AppraisalTierEstimate {
+			if basis := app.deps.EstimateBasis(ctx, it.TypeID); basis != "" {
 				if line.TierNote != "" {
 					line.TierNote = basis + " · " + line.TierNote
 				} else {

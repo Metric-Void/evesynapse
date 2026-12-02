@@ -606,9 +606,13 @@ type AppraisedLine struct {
 	// that no stored research median covers, so it priced at the
 	// unresearched original's figure; readers say so.
 	ResearchUnmatched bool
-	// SampleCount is how many listings the stored copy or research
-	// median behind the price stands on; zero for every other tier.
+	// SampleCount is how many listings the stored copy median,
+	// research median, or contract estimate behind the price
+	// stands on; zero for every other tier.
 	SampleCount int64
+	// EstimateBasis words a stored estimate's provenance
+	// (for example "from 19 contract asks"); empty otherwise.
+	EstimateBasis string
 	// DepthNote describes how a walked line filled (buy mode, split,
 	// CostToBuy, or slippage warning); empty otherwise.
 	DepthNote string
@@ -1289,6 +1293,9 @@ type Deps interface {
 	// gap with a warning, never used as a price. ok is false when
 	// the type is priced or nobody is asking.
 	AskEvidence(ctx context.Context, typeID int64) (AskEvidence, bool)
+	// EstimateBasis returns the plain-English provenance behind a
+	// stored estimate (sample count and source), or "" when none.
+	EstimateBasis(ctx context.Context, typeID int64) string
 	LoadCorpSnapshot(ctx context.Context, characterID int64, kind string, out any) bool
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData
