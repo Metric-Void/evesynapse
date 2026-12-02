@@ -540,6 +540,20 @@ FROM abyssal_items
 WHERE item_id = ANY(sqlc.arg(item_ids)::bigint[])
 ORDER BY item_id;
 
+-- name: ListAbyssalMappingsByTypes :many
+-- Mutaplasmid mappings matching either the mutated resulting type or an
+-- applicable base type, ordered by lowest meta level then type ID so a
+-- missed item link resolves a deterministic base type.
+SELECT m.resulting_type_id, m.applicable_type_id,
+    COALESCE(t.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types t ON t.type_id = m.applicable_type_id
+LEFT JOIN sde_type_attributes a ON a.type_id = m.applicable_type_id AND a.attribute_id = 633
+WHERE m.resulting_type_id = ANY(sqlc.arg(type_ids)::bigint[])
+   OR m.applicable_type_id = ANY(sqlc.arg(type_ids)::bigint[])
+GROUP BY m.resulting_type_id, m.applicable_type_id, t.name, a.value
+ORDER BY m.resulting_type_id, COALESCE(a.value, 999), m.applicable_type_id;
+
 -- The regions the search can offer: the ones holding live
 -- contracts, with the SDE's name where it is known.
 -- name: ListPublicContractRegions :many
@@ -1209,7 +1223,9 @@ ORDER BY fm.family, fm.attribute_id, ta.value;
 -- price is not a price for its copy, and a wanted copy was
 -- never offered at the contract's price, so both stay out.
 -- The minimum sample is the caller's: groups thinner than it
--- store nothing.
+-- store nothing. Live asks count, and so do asks that left
+-- before they expired (kept for the departure retention); an
+-- ask that expired unsold never counts.
 -- name: ListBlueprintCopyMedianCandidates :many
 SELECT i.type_id AS type_id, i.runs AS runs,
     percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) AS median_price,
@@ -1217,7 +1233,7 @@ SELECT i.type_id AS type_id, i.runs AS runs,
 FROM pub_contract_items i
 JOIN pub_contracts c ON c.contract_id = i.contract_id
 WHERE c.type = 'item_exchange'
-  AND c.departed_at IS NULL
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
   AND c.price > 0
   AND i.is_included
   AND i.is_blueprint_copy
@@ -1228,20 +1244,20 @@ WHERE c.type = 'item_exchange'
 GROUP BY i.type_id, i.runs
 HAVING COUNT(*) >= sqlc.arg(min_sample)::bigint;
 
--- name: DeleteBlueprintCopyMedians :exec
-DELETE FROM blueprint_copy_medians;
+-- A copy median with no fresh sample since the cutoff.
+-- name: PruneBlueprintCopyMedians :exec
+DELETE FROM blueprint_copy_medians WHERE computed_at < sqlc.arg(before)::timestamptz;
 
+-- A fresh sample replaces the stored row; a group that fell
+-- under the minimum sample is not written and keeps its last
+-- row with its own stamp.
 -- name: InsertBlueprintCopyMedian :exec
 INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at)
-VALUES ($1, $2, $3, $4, $5);
-
--- The stored rows' as-of: the copy-median pass recomputes at
--- most once per its refresh age, judged by this stamp. No
--- rows yet answers no row, which the caller reads as never.
--- name: GetBlueprintCopyMediansStamp :one
-SELECT computed_at FROM blueprint_copy_medians
-ORDER BY computed_at DESC
-LIMIT 1;
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (type_id, runs) DO UPDATE SET
+    median_price = excluded.median_price,
+    sample_count = excluded.sample_count,
+    computed_at  = excluded.computed_at;
 
 -- name: ListBlueprintCopyMediansForTypes :many
 SELECT type_id, runs, median_price, sample_count, computed_at

@@ -236,6 +236,7 @@ func seedAppraisalAbyssal(t *testing.T, conn *sql.DB) {
 		}
 	}
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (60001, 'Abyssal Damage Control II')`)
+	exec(`INSERT INTO abyssal_mappings (mutator_type_id, applicable_type_id, resulting_type_id) VALUES (47735, 30001, 60001)`)
 	exec(`INSERT INTO abyssal_items (item_id, type_id, source_type_id, mutator_type_id, created_by,
 		attributes, fetched_at, first_seen_at, last_seen_at,
 		family, score, percentiles, derived_stats, est_value, est_low, est_high,
@@ -286,16 +287,27 @@ func TestAppraisalToolAbyssalItemLinkUnknown(t *testing.T) {
 	seedAppraisalTool(t, conn, q)
 	seedAppraisalAbyssal(t, conn)
 
-	// Item 900002 is not in the corpus: the line prices its
-	// base item (the damage control's stale typical under
-	// the floor rule) and says its rolls are not on record.
-	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`<url=showinfo:60001//900002>Abyssal Damage Control II</url>
+	// Item 900002 is not in the corpus: its LinkTypeID resolves its base
+	// through abyssal_mappings even when the link text does not name the
+	// exact base type, prices the base item, and queues a dogma fetch.
+	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`<url=showinfo:60001//900002>Abyssal Damage Control</url>
 Tritanium x 100`}})
 	mustContain(t, "unknown abyssal item link", body,
-		"150,650.00", "150,000.00",
-		"Base item price", "rolls are not in our records")
+		"150,650.00", "150,000.00", ">Damage Control II</a>",
+		"Base item price", "Rolls requested. Reprice in a minute.")
 	if strings.Contains(body, "Our abyssal estimate") {
 		t.Error("an unrecorded item was priced from an abyssal estimate")
+	}
+	var gotTypeID int64
+	var gotKeyID sql.NullInt64
+	var gotSource, gotState string
+	if err := conn.QueryRowContext(context.Background(),
+		`SELECT type_id, key_id, source, state FROM abyssal_wants WHERE item_id = 900002`).Scan(&gotTypeID, &gotKeyID, &gotSource, &gotState); err != nil {
+		t.Fatalf("abyssal_wants row for 900002: %v", err)
+	}
+	if gotTypeID != 60001 || gotKeyID.Valid || gotSource != "appraisal" || gotState != "pending" {
+		t.Errorf("abyssal_wants = (type=%d key_valid=%v source=%q state=%q), want (60001 false appraisal pending)",
+			gotTypeID, gotKeyID.Valid, gotSource, gotState)
 	}
 }
 

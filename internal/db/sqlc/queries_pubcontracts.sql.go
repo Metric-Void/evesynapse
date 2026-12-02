@@ -327,15 +327,6 @@ func (q *Queries) CountPublicContractsSearch(ctx context.Context, arg CountPubli
 	return count, err
 }
 
-const deleteBlueprintCopyMedians = `-- name: DeleteBlueprintCopyMedians :exec
-DELETE FROM blueprint_copy_medians
-`
-
-func (q *Queries) DeleteBlueprintCopyMedians(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteBlueprintCopyMedians)
-	return err
-}
-
 const deletePublicContractBids = `-- name: DeletePublicContractBids :exec
 DELETE FROM pub_contract_bids WHERE contract_id = $1
 `
@@ -471,22 +462,6 @@ func (q *Queries) GetAbyssalItem(ctx context.Context, itemID int64) (AbyssalItem
 		&i.MarketBasis,
 	)
 	return i, err
-}
-
-const getBlueprintCopyMediansStamp = `-- name: GetBlueprintCopyMediansStamp :one
-SELECT computed_at FROM blueprint_copy_medians
-ORDER BY computed_at DESC
-LIMIT 1
-`
-
-// The stored rows' as-of: the copy-median pass recomputes at
-// most once per its refresh age, judged by this stamp. No
-// rows yet answers no row, which the caller reads as never.
-func (q *Queries) GetBlueprintCopyMediansStamp(ctx context.Context) (time.Time, error) {
-	row := q.db.QueryRow(ctx, getBlueprintCopyMediansStamp)
-	var computed_at time.Time
-	err := row.Scan(&computed_at)
-	return computed_at, err
 }
 
 const getNewestPublicContractID = `-- name: GetNewestPublicContractID :one
@@ -675,6 +650,10 @@ func (q *Queries) InsertAbyssalProbe(ctx context.Context, arg InsertAbyssalProbe
 const insertBlueprintCopyMedian = `-- name: InsertBlueprintCopyMedian :exec
 INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at)
 VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (type_id, runs) DO UPDATE SET
+    median_price = excluded.median_price,
+    sample_count = excluded.sample_count,
+    computed_at  = excluded.computed_at
 `
 
 type InsertBlueprintCopyMedianParams struct {
@@ -685,6 +664,9 @@ type InsertBlueprintCopyMedianParams struct {
 	ComputedAt  time.Time `json:"computed_at"`
 }
 
+// A fresh sample replaces the stored row; a group that fell
+// under the minimum sample is not written and keeps its last
+// row with its own stamp.
 func (q *Queries) InsertBlueprintCopyMedian(ctx context.Context, arg InsertBlueprintCopyMedianParams) error {
 	_, err := q.db.Exec(ctx, insertBlueprintCopyMedian,
 		arg.TypeID,
@@ -1267,6 +1249,47 @@ func (q *Queries) ListAbyssalLadderTypes(ctx context.Context, sourceIds []int64)
 	return items, nil
 }
 
+const listAbyssalMappingsByTypes = `-- name: ListAbyssalMappingsByTypes :many
+SELECT m.resulting_type_id, m.applicable_type_id,
+    COALESCE(t.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types t ON t.type_id = m.applicable_type_id
+LEFT JOIN sde_type_attributes a ON a.type_id = m.applicable_type_id AND a.attribute_id = 633
+WHERE m.resulting_type_id = ANY($1::bigint[])
+   OR m.applicable_type_id = ANY($1::bigint[])
+GROUP BY m.resulting_type_id, m.applicable_type_id, t.name, a.value
+ORDER BY m.resulting_type_id, COALESCE(a.value, 999), m.applicable_type_id
+`
+
+type ListAbyssalMappingsByTypesRow struct {
+	ResultingTypeID  int64  `json:"resulting_type_id"`
+	ApplicableTypeID int64  `json:"applicable_type_id"`
+	ApplicableName   string `json:"applicable_name"`
+}
+
+// Mutaplasmid mappings matching either the mutated resulting type or an
+// applicable base type, ordered by lowest meta level then type ID so a
+// missed item link resolves a deterministic base type.
+func (q *Queries) ListAbyssalMappingsByTypes(ctx context.Context, typeIds []int64) ([]ListAbyssalMappingsByTypesRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMappingsByTypes, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalMappingsByTypesRow
+	for rows.Next() {
+		var i ListAbyssalMappingsByTypesRow
+		if err := rows.Scan(&i.ResultingTypeID, &i.ApplicableTypeID, &i.ApplicableName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalMutatorsForType = `-- name: ListAbyssalMutatorsForType :many
 SELECT DISTINCT mutator_type_id FROM abyssal_items
 WHERE type_id = $1 AND mutator_type_id > 0
@@ -1635,7 +1658,7 @@ SELECT i.type_id AS type_id, i.runs AS runs,
 FROM pub_contract_items i
 JOIN pub_contracts c ON c.contract_id = i.contract_id
 WHERE c.type = 'item_exchange'
-  AND c.departed_at IS NULL
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
   AND c.price > 0
   AND i.is_included
   AND i.is_blueprint_copy
@@ -1667,7 +1690,9 @@ type ListBlueprintCopyMedianCandidatesRow struct {
 // price is not a price for its copy, and a wanted copy was
 // never offered at the contract's price, so both stay out.
 // The minimum sample is the caller's: groups thinner than it
-// store nothing.
+// store nothing. Live asks count, and so do asks that left
+// before they expired (kept for the departure retention); an
+// ask that expired unsold never counts.
 func (q *Queries) ListBlueprintCopyMedianCandidates(ctx context.Context, minSample int64) ([]ListBlueprintCopyMedianCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listBlueprintCopyMedianCandidates, minSample)
 	if err != nil {
@@ -2234,6 +2259,16 @@ type OpenAbyssalSightingsForContractParams struct {
 // whose items were stored before it ran).
 func (q *Queries) OpenAbyssalSightingsForContract(ctx context.Context, arg OpenAbyssalSightingsForContractParams) error {
 	_, err := q.db.Exec(ctx, openAbyssalSightingsForContract, arg.ContractID, arg.LastSeenAt)
+	return err
+}
+
+const pruneBlueprintCopyMedians = `-- name: PruneBlueprintCopyMedians :exec
+DELETE FROM blueprint_copy_medians WHERE computed_at < $1::timestamptz
+`
+
+// A copy median with no fresh sample since the cutoff.
+func (q *Queries) PruneBlueprintCopyMedians(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, pruneBlueprintCopyMedians, before)
 	return err
 }
 

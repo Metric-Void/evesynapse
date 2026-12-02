@@ -49,12 +49,19 @@ DELETE FROM api_key_usage WHERE day < sqlc.arg(before_day)::text;
 -- name: AddAbyssalWant :execrows
 -- A caller's request to price a mutated item the corpus has not
 -- seen; a repeat request for the same item adds nothing.
-INSERT INTO abyssal_wants (item_id, type_id, key_id, requested_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO abyssal_wants (item_id, type_id, key_id, source, requested_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (item_id) DO NOTHING;
 
 -- name: CountAbyssalWantsSince :one
-SELECT COUNT(*) FROM abyssal_wants WHERE key_id = $1 AND requested_at >= sqlc.arg(since)::timestamptz;
+SELECT COUNT(*) FROM abyssal_wants
+WHERE key_id = sqlc.arg(key_id)::bigint
+  AND requested_at >= sqlc.arg(since)::timestamptz;
+
+-- name: CountAbyssalWantsBySourceSince :one
+SELECT COUNT(*) FROM abyssal_wants
+WHERE source = sqlc.arg(source)::text
+  AND requested_at >= sqlc.arg(since)::timestamptz;
 
 -- name: CountPendingAbyssalWants :one
 SELECT COUNT(*) FROM abyssal_wants WHERE state = 'pending';
@@ -80,14 +87,16 @@ DELETE FROM abyssal_wants WHERE state <> 'pending' AND tried_at < sqlc.arg(befor
 -- name: ListBlueprintResearchMedianCandidates :many
 -- Single-blueprint item exchanges whose one line is an included,
 -- researched original (ME or TE above zero), grouped by type and
--- research level, at or over the minimum sample.
+-- research level, at or over the minimum sample. Live asks plus
+-- asks that left before they expired (kept for the departure
+-- retention); an ask that expired unsold never counts.
 SELECT i.type_id AS type_id, i.material_efficiency AS me, i.time_efficiency AS te,
     percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) AS median_price,
     COUNT(*) AS sample_count
 FROM pub_contract_items i
 JOIN pub_contracts c ON c.contract_id = i.contract_id
 WHERE c.type = 'item_exchange'
-  AND c.departed_at IS NULL
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
   AND c.price > 0
   AND i.is_included
   AND NOT i.is_blueprint_copy
@@ -99,12 +108,19 @@ WHERE c.type = 'item_exchange'
 GROUP BY i.type_id, i.material_efficiency, i.time_efficiency
 HAVING COUNT(*) >= sqlc.arg(min_sample)::bigint;
 
--- name: DeleteBlueprintResearchMedians :exec
-DELETE FROM blueprint_research_medians;
+-- A research median with no fresh sample since the cutoff.
+-- name: PruneBlueprintResearchMedians :exec
+DELETE FROM blueprint_research_medians WHERE computed_at < sqlc.arg(before)::timestamptz;
 
+-- A fresh sample replaces the stored row; a group that fell
+-- under the minimum sample is not written and keeps its last row.
 -- name: InsertBlueprintResearchMedian :exec
 INSERT INTO blueprint_research_medians (type_id, me, te, median_price, sample_count, computed_at)
-VALUES ($1, $2, $3, $4, $5, $6);
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (type_id, me, te) DO UPDATE SET
+    median_price = excluded.median_price,
+    sample_count = excluded.sample_count,
+    computed_at  = excluded.computed_at;
 
 -- name: ListBlueprintResearchMediansForTypes :many
 SELECT type_id, me, te, median_price, sample_count, computed_at

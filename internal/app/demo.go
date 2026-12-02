@@ -319,6 +319,12 @@ func (app *Application) demoSeedPresent(ctx context.Context) bool {
 			return false
 		}
 	}
+	// A seed from before per-item stored asset rows (schema 208) has
+	// no rows in asset_item_values and no seeded abyssal asset: seed
+	// again to gain them.
+	if n, err := app.queries.CountAssetItemValuesByUser(ctx, app.demoUserID(ctx)); err != nil || n == 0 {
+		return false
+	}
 	return true
 }
 

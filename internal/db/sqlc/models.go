@@ -112,13 +112,14 @@ type AbyssalSighting struct {
 }
 
 type AbyssalWant struct {
-	ItemID      int64        `json:"item_id"`
-	TypeID      int64        `json:"type_id"`
-	KeyID       int64        `json:"key_id"`
-	RequestedAt time.Time    `json:"requested_at"`
-	State       string       `json:"state"`
-	Attempts    int64        `json:"attempts"`
-	TriedAt     sql.NullTime `json:"tried_at"`
+	ItemID      int64         `json:"item_id"`
+	TypeID      int64         `json:"type_id"`
+	KeyID       sql.NullInt64 `json:"key_id"`
+	RequestedAt time.Time     `json:"requested_at"`
+	State       string        `json:"state"`
+	Attempts    int64         `json:"attempts"`
+	TriedAt     sql.NullTime  `json:"tried_at"`
+	Source      string        `json:"source"`
 }
 
 type AccountLinkChoice struct {
@@ -180,6 +181,49 @@ type AppraisalCookieSecret struct {
 	ID        int64     `json:"id"`
 	Secret    string    `json:"secret"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type AssetItemValue struct {
+	UserID          int64        `json:"user_id"`
+	CharacterID     int64        `json:"character_id"`
+	ItemID          int64        `json:"item_id"`
+	LocationID      int64        `json:"location_id"`
+	LocationType    string       `json:"location_type"`
+	Division        string       `json:"division"`
+	ParentItemID    int64        `json:"parent_item_id"`
+	AncestorIds     []int64      `json:"ancestor_ids"`
+	HasChildren     bool         `json:"has_children"`
+	TypeID          int64        `json:"type_id"`
+	GroupID         int64        `json:"group_id"`
+	CategoryID      int64        `json:"category_id"`
+	MetaGroup       int32        `json:"meta_group"`
+	IsShip          bool         `json:"is_ship"`
+	IsSingleton     bool         `json:"is_singleton"`
+	IsBlueprintCopy bool         `json:"is_blueprint_copy"`
+	IsAbyssal       bool         `json:"is_abyssal"`
+	Assembled       bool         `json:"assembled"`
+	Name            string       `json:"name"`
+	TypeName        string       `json:"type_name"`
+	Quantity        int64        `json:"quantity"`
+	Volume          float64      `json:"volume"`
+	EstValue        float64      `json:"est_value"`
+	ValueBuy        float64      `json:"value_buy"`
+	HasValue        bool         `json:"has_value"`
+	HasBuy          bool         `json:"has_buy"`
+	InsideEstValue  float64      `json:"inside_est_value"`
+	InsideValueBuy  float64      `json:"inside_value_buy"`
+	InsideVolume    float64      `json:"inside_volume"`
+	InsideStacks    int32        `json:"inside_stacks"`
+	InsideUnpriced  int32        `json:"inside_unpriced"`
+	SubSlots        int32        `json:"sub_slots"`
+	HighSlots       int32        `json:"high_slots"`
+	MidSlots        int32        `json:"mid_slots"`
+	LowSlots        int32        `json:"low_slots"`
+	RigSlots        int32        `json:"rig_slots"`
+	CargoStacks     int32        `json:"cargo_stacks"`
+	PriceTier       string       `json:"price_tier"`
+	PriceAsof       sql.NullTime `json:"price_asof"`
+	ComputedAt      time.Time    `json:"computed_at"`
 }
 
 type AssetLocationValue struct {

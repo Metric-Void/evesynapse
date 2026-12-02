@@ -213,6 +213,22 @@ func TestParseAbyssalCandidates(t *testing.T) {
 	}
 }
 
+// TestParseAbyssalTierPrefixes pins mutaplasmid tier prefix stripping: every
+// tier word strips to the base item while keeping the full name first.
+func TestParseAbyssalTierPrefixes(t *testing.T) {
+	for _, tier := range []string{"Decayed", "Gravid", "Unstable", "Radical", "Glorified", "Exigent"} {
+		line := tier + " Damage Control II"
+		pl, first := firstCand(t, line)
+		if first.Name != line || first.AbyssalBase {
+			t.Errorf("%s: first candidate = %+v, want the name as typed", tier, first)
+		}
+		last := pl.Candidates[len(pl.Candidates)-1]
+		if last.Name != "Damage Control II" || !last.AbyssalBase {
+			t.Errorf("%s: last candidate = %+v, want the stripped base flagged abyssal", tier, last)
+		}
+	}
+}
+
 func TestParseShowinfoItemLink(t *testing.T) {
 	pl, first := firstCand(t, "<url=showinfo:60001//900001>Abyssal Damage Control II</url>")
 	if pl.LinkTypeID != 60001 || pl.LinkItemID != 900001 {
