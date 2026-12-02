@@ -863,6 +863,7 @@ func TestTrueValueNetWorthFallback(t *testing.T) {
 
 	// Assets: 100x6 + 1x700 + 2x500 = 2300; total 3300.50,
 	// every stack priced.
+	app.foldAssetLocationValues(ctx, ch, true)
 	code, body := getPage(t, app, cookie, "/")
 	if code != http.StatusOK {
 		t.Fatalf("GET /: status %d", code)

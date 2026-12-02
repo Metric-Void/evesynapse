@@ -119,7 +119,14 @@ func ComputeItemPrice(
 		if hMid > 0 {
 			// pos 0.5 is the midpoint of the book and of history; a wide
 			// book whose trades clear near the ask leans both toward it.
-			pos := markLeanPos(tradePos, rawBestSell, rawBestBuy)
+			leanSell, leanBuy := rawBestSell, rawBestBuy
+			if leanSell <= leanBuy {
+				// A crossed region book (a ranged bid above an
+				// out-of-hub ask) says nothing about the spread
+				// traders face; the hub station's own book does.
+				leanSell, leanBuy = hubBestPrices(regionID, sellsAsc, buysDesc)
+			}
+			pos := markLeanPos(tradePos, leanSell, leanBuy)
 			bookAt := buy + pos*(sell-buy)
 			histAt := hMid + (pos-0.5)*(hSell-hBuy)
 			mark = clamp(0.5*bookAt+0.5*histAt, buy, sell)
@@ -187,6 +194,29 @@ func markLeanPos(tradePos, rawBestSell, rawBestBuy float64) float64 {
 	}
 	w := clamp((rawBestSell/rawBestBuy-1-markLeanFromSpread)/(markLeanFullSpread-markLeanFromSpread), 0, 1)
 	return 0.5 + w*(tradePos-0.5)
+}
+
+// hubBestPrices is the best ask and best bid listed at the region's hub
+// station (HubStations), 0 when the region has no hub or the hub lists
+// nothing on a side. The books arrive sorted best first.
+func hubBestPrices(regionID int32, sellsAsc, buysDesc []Order) (bestSell, bestBuy float64) {
+	station, ok := HubStations[int64(regionID)]
+	if !ok {
+		return 0, 0
+	}
+	for _, o := range sellsAsc {
+		if o.LocationID == station && o.Price > 0 {
+			bestSell = o.Price
+			break
+		}
+	}
+	for _, o := range buysDesc {
+		if o.LocationID == station && o.Price > 0 {
+			bestBuy = o.Price
+			break
+		}
+	}
+	return bestSell, bestBuy
 }
 
 func clampSide(pStar, hAnchor, madLog float64, nNear int, recent2d, anchorAgeDays float64, isSell bool) (price, trust float64) {

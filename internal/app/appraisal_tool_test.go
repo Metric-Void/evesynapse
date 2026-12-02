@@ -847,7 +847,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between worth and an instant sale into the buy orders.")
+		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between the market price (Mark) and an instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.

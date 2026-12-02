@@ -958,6 +958,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
 		return res, err
 	}
+	// The derived refreshes narrow to the written items with an
+	// optional type list (empty means all). A cached generic plan
+	// cannot see which, so it reads the whole region every sweep.
+	if _, err := tx.Exec(ctx, setLocalCustomPlans); err != nil {
+		return res, err
+	}
 	qtx := app.queries.WithTx(tx)
 
 	if ob == nil && !aggregate {
