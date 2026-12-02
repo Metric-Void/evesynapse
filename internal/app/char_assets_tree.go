@@ -220,7 +220,14 @@ func (app *Application) suggestOwnedAssets(ctx context.Context, characters []db.
 	// list: someone typing "zoom" means their Zoom Zoom.
 	if len(singles) > 0 {
 		if rows, err := app.queries.ListItemNamesByIDs(ctx, singles); err == nil {
-			sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+			sort.Slice(rows, func(i, j int) bool {
+				pi := strings.HasPrefix(strings.ToLower(rows[i].Name), needle)
+				pj := strings.HasPrefix(strings.ToLower(rows[j].Name), needle)
+				if pi != pj {
+					return pi
+				}
+				return rows[i].Name < rows[j].Name
+			})
 			for _, row := range rows {
 				if row.Name == "" || !strings.Contains(strings.ToLower(row.Name), needle) || len(out) >= assetSuggestLimit {
 					continue
@@ -247,33 +254,32 @@ func (app *Application) suggestOwnedAssets(ctx context.Context, characters []db.
 	return out
 }
 
-// handleAssetsSuggest serves GET /assets/suggest?q=&only=: the
-// search box's suggestions, from every linked character's assets or,
-// with only=1, the acting character's alone.
+// handleAssetsSuggest serves GET /assets/suggest?q=&scope=&only=: the
+// search box's suggestions for the selected scope, using the same
+// scope rules and name sources as the Assets search filter.
 func (app *Application) handleAssetsSuggest(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := app.userID(ctx)
 	characters, err := app.queries.ListCharactersByUser(ctx, userID)
-	if err != nil || userID == 0 {
+	if err != nil || userID == 0 || len(characters) == 0 {
 		writeSuggestJSON(w, nil)
 		return
 	}
-	if r.URL.Query().Get("only") == "1" {
-		characters = onlyActingCharacter(characters, sessionCharID(app.sessions, ctx))
-	}
-	writeSuggestJSON(w, app.suggestOwnedAssets(ctx, characters, r.URL.Query().Get("q")))
-}
-
-// onlyActingCharacter narrows the account's characters to the acting
-// one (the first, when the session names none of them).
-func onlyActingCharacter(characters []db.Character, actingID int64) []db.Character {
-	for _, ch := range characters {
-		if ch.CharacterID == actingID {
-			return []db.Character{ch}
+	active := characters[0]
+	if sid := sessionCharID(app.sessions, ctx); sid != 0 {
+		for _, ch := range characters {
+			if ch.CharacterID == sid {
+				active = ch
+				break
+			}
 		}
 	}
-	if len(characters) > 0 {
-		return characters[:1]
+	st := parseAssetPageState(r.URL.Query(), characters, active)
+	scopeChars := make([]db.Character, 0, len(characters))
+	for _, ch := range characters {
+		if st.inScope(ch.CharacterID) {
+			scopeChars = append(scopeChars, ch)
+		}
 	}
-	return nil
+	writeSuggestJSON(w, app.suggestOwnedAssets(ctx, scopeChars, r.URL.Query().Get("q")))
 }

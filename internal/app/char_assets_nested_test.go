@@ -355,6 +355,25 @@ func TestAssetSuggestionsAreWhatTheAccountOwns(t *testing.T) {
 	if rows := suggest("q=trit&only=1"); len(rows) != 1 || rows[0].Label != "Fixture Ceo" {
 		t.Fatalf("trit, only: %+v", rows)
 	}
+	// Scoped via scope=: suggests only what that scope owns.
+	if rows := suggest(fmt.Sprintf("q=rif&scope=%d", fixtureCharA)); len(rows) != 0 {
+		t.Fatalf("rif, scope charA: %+v", rows)
+	}
+	if rows := suggest(fmt.Sprintf("q=rif&scope=%d", fixtureCharB)); len(rows) != 1 || rows[0].Label != "Fixture Alt" {
+		t.Fatalf("rif, scope charB: %+v", rows)
+	}
+	if rows := suggest(fmt.Sprintf("q=scourge&scope=%d", fixtureCharB)); len(rows) != 0 {
+		t.Fatalf("scourge, scope charB: %+v", rows)
+	}
+	if rows := suggest(fmt.Sprintf("q=trit&scope=%d", fixtureCharB)); len(rows) != 1 || rows[0].Label != "Fixture Alt" {
+		t.Fatalf("trit, scope charB: %+v", rows)
+	}
+	if rows := suggest(fmt.Sprintf("q=trit&scope=%d,%d", fixtureCharA, fixtureCharB)); len(rows) != 1 || rows[0].Label != "2 characters" {
+		t.Fatalf("trit, scope both: %+v", rows)
+	}
+	if rows := suggest("q=trit&scope=none"); len(rows) != 0 {
+		t.Fatalf("trit, scope none: %+v", rows)
+	}
 	// Names that start with the query come first; nothing the account
 	// does not own is ever offered; one letter is not a query.
 	if rows := suggest("q=s"); len(rows) != 0 {
