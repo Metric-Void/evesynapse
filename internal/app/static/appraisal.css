@@ -271,6 +271,7 @@
   font-size: var(--fs-lg); font-weight: var(--fw-display-strong); text-transform: uppercase;
   letter-spacing: 0.05em;
 }
+.ap-saved .l-pager { margin-top: 0.65rem; }
 .ap-hidefailed {
   display: inline-flex; align-items: center; gap: 0.45rem;
   font-size: var(--fs-sm); color: var(--muted); cursor: pointer;
