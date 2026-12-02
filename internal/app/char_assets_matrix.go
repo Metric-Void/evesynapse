@@ -141,12 +141,13 @@ type assetMatrixRow struct {
 // assetSlotRow is one grouped line of the inspector: a module type
 // and how many of it are fitted (or stacked, in the cargo section).
 type assetSlotRow struct {
-	TypeID    int64
-	Name      string
-	Qty       int64
-	ValueText string
-	ValueNote string
-	Sub       string // the cargo section's bay label
+	TypeID      int64
+	Name        string
+	Qty         int64
+	ValueText   string
+	ValueNote   string
+	Sub         string // the cargo section's bay label
+	Highlighted bool
 }
 
 // assetSlotSection is one slot family of the inspector.
@@ -642,6 +643,19 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 					break
 				}
 			}
+		}
+	}
+	if useStoredRows && st.item != 0 && st.ship == 0 {
+		syncedIDs := make([]int64, len(syncedChars))
+		for i, ch := range syncedChars {
+			syncedIDs[i] = ch.CharacterID
+		}
+		if _, err := app.queries.GetAssetItemValueByItem(ctx, db.GetAssetItemValueByItemParams{
+			UserID: userID, CharacterIds: syncedIDs, ItemID: st.item,
+		}); err != nil {
+			// Item is not a top-level or container row (for example it sits
+			// inside an assembled ship): resolve its enclosing ship below.
+			useStoredRows = false
 		}
 	}
 

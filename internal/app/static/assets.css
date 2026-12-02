@@ -120,6 +120,7 @@
 .amx-table th:first-child, .amx-table th:last-child { text-align: center; }
 .amx-trow { cursor: pointer; }
 .amx-trow.on td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.modrow.on { background: color-mix(in srgb, var(--accent) 14%, transparent); padding-left: 0.35rem; padding-right: 0.35rem; margin-left: -0.35rem; margin-right: -0.35rem; border-radius: var(--r-xs); }
 .amx-cell { display: flex; align-items: center; gap: 0.6rem; }
 .amx-art { position: relative; flex: none; display: inline-block; width: 2.25rem; height: 2.25rem; border-radius: var(--r-xs); overflow: hidden; background: rgba(127, 127, 127, 0.12); }
 .amx-art img { display: block; width: 100%; height: 100%; object-fit: cover; }

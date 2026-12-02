@@ -11,9 +11,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -254,6 +256,7 @@ func TestAssetsScopeSelectorChecklist(t *testing.T) {
 func TestAssetSearchCoversTheAccountAndSaysWhere(t *testing.T) {
 	f := newAssetsFixture(t)
 	seedNestedAssets(t, f)
+	seedAssetGroups(t, f)
 	cookie := sessionCookie(t, f.app, f.userID, f.ch.CharacterID, f.ch.Name)
 
 	code, body := getPage(t, f.app, cookie, "/assets/?q=trit")
@@ -273,6 +276,37 @@ func TestAssetSearchCoversTheAccountAndSaysWhere(t *testing.T) {
 	if strings.Contains(body, "Inside: ") {
 		t.Fatal("a search hit is filed under a ship instead of the station")
 	}
+
+	// Follow the search hit for Tritanium inside the container inside the Loki:
+	// the link points to the Loki's ship inspector with item 103 highlighted.
+	hitRe := regexp.MustCompile(`<tr[^>]*data-sel="([^"]+)"[^>]*>[\s\S]*?in Loki › Small Secure Container`)
+	m := hitRe.FindStringSubmatch(body)
+	if len(m) < 2 {
+		t.Fatalf("could not find link for Tritanium inside Loki in search results")
+	}
+	hitHref := html.UnescapeString(m[1])
+	if !strings.Contains(hitHref, "ship=100") || !strings.Contains(hitHref, "item=103") {
+		t.Fatalf("ship search hit href = %q, want ship=100 and item=103", hitHref)
+	}
+	code, inspBody := getPage(t, f.app, cookie, hitHref)
+	if code != http.StatusOK {
+		t.Fatalf("follow hit %s = %d", hitHref, code)
+	}
+	mustContain(t, "ship inspector from search hit", inspBody,
+		"Hull + fitted estimate",
+		"Cargo · in Small Secure Container",
+		`<div class="modrow on" aria-current="true"><span class="modrow-name"><span class="mq">1000 ×</span> <a href="/items/type/34/">Tritanium</a>`,
+	)
+
+	// A direct ?item=103 link without ship= also maps to the Loki inspector.
+	code, directBody := getPage(t, f.app, cookie, "/assets/?item=103&loc=all")
+	if code != http.StatusOK {
+		t.Fatalf("direct item inside ship = %d", code)
+	}
+	mustContain(t, "direct item inside ship", directBody,
+		"Hull + fitted estimate",
+		`<div class="modrow on" aria-current="true"><span class="modrow-name"><span class="mq">1000 ×</span> <a href="/items/type/34/">Tritanium</a>`,
+	)
 
 	// Ticked, the search is the acting character's alone.
 	_, body = getPage(t, f.app, cookie, "/assets/?q=trit&only=1")
