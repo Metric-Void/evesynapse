@@ -1237,6 +1237,13 @@ var pgAbyssalWantsUserSchema string
 //go:embed schema_pg/210_esi_route_stats.sql
 var pgESIRouteStatsSchema string
 
+// Step 211: blueprint observation corpus columns and indexes, SDE
+// blueprint activity times and invention probability, and unified
+// blueprint pricing tables.
+//
+//go:embed schema_pg/211_blueprint_pricing.sql
+var pgBlueprintPricingSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1474,6 +1481,7 @@ func schemaSteps() []schemaStep {
 		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
 		{209, "abyssal_wants_user", pgAbyssalWantsUserSchema, ""},
 		{210, "esi_route_stats", pgESIRouteStatsSchema, ""},
+		{211, "blueprint_pricing", pgBlueprintPricingSchema, ""},
 	}
 }
 

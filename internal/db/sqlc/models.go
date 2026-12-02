@@ -399,6 +399,22 @@ type BlueprintCopyMedian struct {
 	ComputedAt  time.Time `json:"computed_at"`
 }
 
+type BlueprintFormulaInput struct {
+	TypeID           int64     `json:"type_id"`
+	BpClass          string    `json:"bp_class"`
+	BpoPrice         float64   `json:"bpo_price"`
+	MaxRuns          int32     `json:"max_runs"`
+	CopyTimeSec      int64     `json:"copy_time_sec"`
+	ResMeTimeSec     int64     `json:"res_me_time_sec"`
+	ResTeTimeSec     int64     `json:"res_te_time_sec"`
+	Eiv              float64   `json:"eiv"`
+	ProductNetMargin float64   `json:"product_net_margin"`
+	ProductLiquid    bool      `json:"product_liquid"`
+	InvExpectedCost  float64   `json:"inv_expected_cost"`
+	InvBaseRuns      int32     `json:"inv_base_runs"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type BlueprintPin struct {
 	UserID          int64     `json:"user_id"`
 	BlueprintTypeID int64     `json:"blueprint_type_id"`
@@ -1775,6 +1791,18 @@ type MarketBestBeat struct {
 	At         time.Time `json:"at"`
 }
 
+type MarketBlueprintPrice struct {
+	TypeID     int64     `json:"type_id"`
+	IsCopy     bool      `json:"is_copy"`
+	Runs       int32     `json:"runs"`
+	Me         int16     `json:"me"`
+	Te         int16     `json:"te"`
+	Price      float64   `json:"price"`
+	Samples    int64     `json:"samples"`
+	Evidence   string    `json:"evidence"`
+	ComputedAt time.Time `json:"computed_at"`
+}
+
 type MarketBookOrder struct {
 	RegionID     int64     `json:"region_id"`
 	TypeID       int64     `json:"type_id"`
@@ -2574,6 +2602,11 @@ type SdeBlueprint struct {
 	ProductQuantity          int64 `json:"product_quantity"`
 	MaxProductionLimit       int64 `json:"max_production_limit"`
 	ManufacturingTimeSeconds int64 `json:"manufacturing_time_seconds"`
+	CopyingTimeSeconds       int64 `json:"copying_time_seconds"`
+	ResearchMeTimeSeconds    int64 `json:"research_me_time_seconds"`
+	ResearchTeTimeSeconds    int64 `json:"research_te_time_seconds"`
+	InventionTimeSeconds     int64 `json:"invention_time_seconds"`
+	IsReaction               bool  `json:"is_reaction"`
 }
 
 type SdeBlueprintMaterial struct {
@@ -2658,9 +2691,10 @@ type SdeGroup struct {
 }
 
 type SdeInvention struct {
-	BlueprintTypeID int64 `json:"blueprint_type_id"`
-	ProductTypeID   int64 `json:"product_type_id"`
-	Runs            int64 `json:"runs"`
+	BlueprintTypeID int64   `json:"blueprint_type_id"`
+	ProductTypeID   int64   `json:"product_type_id"`
+	Runs            int64   `json:"runs"`
+	Probability     float64 `json:"probability"`
 }
 
 type SdeInventionMaterial struct {
@@ -3397,6 +3431,11 @@ type TrueValueContractObservation struct {
 	Sold         bool          `json:"sold"`
 	ExitStatus   sql.NullInt64 `json:"exit_status"`
 	ExitProbedAt sql.NullTime  `json:"exit_probed_at"`
+	IsCopy       bool          `json:"is_copy"`
+	Runs         int32         `json:"runs"`
+	Me           int16         `json:"me"`
+	Te           int16         `json:"te"`
+	IssuerID     int64         `json:"issuer_id"`
 }
 
 type TypeDetail struct {

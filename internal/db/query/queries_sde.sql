@@ -338,7 +338,7 @@ WHERE strpos(lower(t.name), lower(@q)) > 0
   AND (t.market_group_id > 0
        OR (CAST(@pool AS TEXT) = 'all' AND COALESCE(g.category_id, 0) = 9))
   AND (CAST(@pool AS TEXT) != 'planner' OR EXISTS (
-        SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id))
+        SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction))
   AND (CAST(@pool AS TEXT) != 'skills' OR EXISTS (
         SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id))
 ORDER BY CASE WHEN strpos(lower(t.name), lower(@q)) = 1 THEN 0 ELSE 1 END, lower(t.name), t.type_id
@@ -396,7 +396,7 @@ SELECT t.type_id, t.name,
        COALESCE(c.name, '') AS category_name,
        t.market_group_id,
        COALESCE(g.category_id, 0) AS category_id,
-       EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id) AS has_blueprint,
+       EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction) AS has_blueprint,
        EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta
 FROM sde_types t
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
@@ -443,19 +443,22 @@ ORDER BY alliance_id;
 -- name: CountSDEBlueprints :one
 SELECT COUNT(*) FROM sde_blueprints;
 -- name: ListSDEBlueprintProducts :many
-SELECT blueprint_type_id, product_type_id FROM sde_blueprints;
+SELECT blueprint_type_id, product_type_id FROM sde_blueprints
+WHERE NOT is_reaction;
 -- name: ListSDEBlueprintProductsForBlueprints :many
 SELECT blueprint_type_id, product_type_id FROM sde_blueprints
 WHERE blueprint_type_id = ANY(sqlc.arg(blueprint_ids)::bigint[])
 ORDER BY blueprint_type_id;
 -- name: GetSDEBlueprintForProduct :one
-SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds
+SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds,
+       copying_time_seconds, research_me_time_seconds, research_te_time_seconds, invention_time_seconds, is_reaction
 FROM sde_blueprints
-WHERE product_type_id = $1
+WHERE product_type_id = $1 AND NOT is_reaction
 ORDER BY blueprint_type_id
 LIMIT 1;
 -- name: GetSDEBlueprint :one
-SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds
+SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds,
+       copying_time_seconds, research_me_time_seconds, research_te_time_seconds, invention_time_seconds, is_reaction
 FROM sde_blueprints
 WHERE blueprint_type_id = $1;
 -- name: ListSDEBlueprintMaterials :many
@@ -467,9 +470,10 @@ SELECT skill_type_id, level FROM sde_blueprint_skills
 WHERE blueprint_type_id = $1
 ORDER BY level DESC, skill_type_id;
 -- name: GetSDEBlueprintsForProducts :many
-SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds
+SELECT blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds,
+       copying_time_seconds, research_me_time_seconds, research_te_time_seconds, invention_time_seconds, is_reaction
 FROM sde_blueprints
-WHERE product_type_id = ANY(sqlc.arg(product_ids)::bigint[])
+WHERE product_type_id = ANY(sqlc.arg(product_ids)::bigint[]) AND NOT is_reaction
 ORDER BY product_type_id, blueprint_type_id;
 -- name: ListSDEBlueprintMaterialsForBlueprints :many
 SELECT blueprint_type_id, material_type_id, quantity FROM sde_blueprint_materials
@@ -483,7 +487,7 @@ ORDER BY blueprint_type_id, level DESC, skill_type_id;
 SELECT t.type_id, t.name, b.blueprint_type_id
 FROM sde_blueprints b
 JOIN sde_types t ON t.type_id = b.product_type_id
-WHERE t.published = 1 AND strpos(lower(t.name), lower($1)) > 0
+WHERE t.published = 1 AND NOT b.is_reaction AND strpos(lower(t.name), lower($1)) > 0
 ORDER BY CASE WHEN strpos(lower(t.name), lower($1)) = 1 THEN 0 ELSE 1 END, t.name
 LIMIT 50;
 

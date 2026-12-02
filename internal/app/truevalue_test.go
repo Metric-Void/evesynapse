@@ -1247,3 +1247,298 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 		t.Errorf("expired 28260 still in market_item_prices: %+v", ipAfter)
 	}
 }
+
+func TestBlueprintObservationCorpusIngest(t *testing.T) {
+	transport := &countingTransport{}
+	app, conn, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	// Seed minimal SDE, guide, Forge stats, and cost index so refreshTrueValues runs.
+	for _, stmt := range []string{
+		`INSERT INTO sde_categories (category_id, name) VALUES (9, 'Blueprint'), (900, 'Fixture')`,
+		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (105, 'Blueprint', 9), (910, 'Fixture Goods', 900)`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES
+			(34, 'Tritanium', 910, 2, 1),
+			(5001, 'Fixture Component', 910, 2, 1),
+			(7001, 'Fixture Blueprint', 105, 0, 1)`,
+		`INSERT INTO sde_blueprints (blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds, copying_time_seconds, research_me_time_seconds, research_te_time_seconds) VALUES
+			(7001, 5001, 1, 100, 300, 240, 105, 105)`,
+		`INSERT INTO sde_blueprint_materials (blueprint_type_id, material_type_id, quantity) VALUES
+			(7001, 34, 100)`,
+		`INSERT INTO sde_type_attributes (type_id, attribute_id, value) VALUES
+			(35827, 2600, 0.99), (35827, 2601, 0.95),
+			(37147, 2594, -2.4), (37147, 2357, 2.1)`,
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed sde: %v", err)
+		}
+	}
+	if err := q.UpsertGuidePrice(ctx, db.UpsertGuidePriceParams{TypeID: 34, AveragePrice: 5.5, AdjustedPrice: 4}); err != nil {
+		t.Fatalf("seed guide: %v", err)
+	}
+	if err := q.UpsertGuidePricesMeta(ctx, db.UpsertGuidePricesMetaParams{
+		FetchedAt: now, CachedUntil: mustTime("2999-01-01T00:00:00Z"),
+	}); err != nil {
+		t.Fatalf("seed guide meta: %v", err)
+	}
+	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
+		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed stats: %v", err)
+	}
+	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
+		SolarSystemID: trueValueReferenceSystemID, Activity: "manufacturing", CostIndex: 0.02,
+	}); err != nil {
+		t.Fatalf("seed cost index: %v", err)
+	}
+
+	recordID := int64(1)
+	seedBPContract := func(id, issuerID int64, price float64, issued, expired time.Time, departed, storedAt *time.Time, isCopy bool, runs, me, te int64, extraItem bool) {
+		t.Helper()
+		var dep, stored sql.NullTime
+		if departed != nil {
+			dep = sql.NullTime{Time: *departed, Valid: true}
+		}
+		if storedAt != nil {
+			stored = sql.NullTime{Time: *storedAt, Valid: true}
+		}
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO pub_contracts (contract_id, region_id, type, issuer_id, price, date_issued, date_expired, items_state, first_seen, last_seen, departed_at, items_stored_at)
+			 VALUES ($1, 10000002, 'item_exchange', $2, $3, $4, $5, 'stored', $4, $4, $6, $7)`,
+			id, issuerID, price, issued, expired, dep, stored); err != nil {
+			t.Fatalf("seed bp contract %d: %v", id, err)
+		}
+		var runsVal sql.NullInt64
+		if isCopy {
+			runsVal = sql.NullInt64{Int64: runs, Valid: true}
+		}
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO pub_contract_items (record_id, contract_id, type_id, quantity, is_included, is_blueprint_copy, runs, material_efficiency, time_efficiency)
+			 VALUES ($1, $2, 7001, 1, TRUE, $3, $4, $5, $6)`,
+			recordID, id, isCopy, runsVal, me, te); err != nil {
+			t.Fatalf("seed bp item %d: %v", id, err)
+		}
+		recordID++
+		if extraItem {
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO pub_contract_items (record_id, contract_id, type_id, quantity, is_included)
+				 VALUES ($1, $2, 34, 10, TRUE)`,
+				recordID, id); err != nil {
+				t.Fatalf("seed extra item %d: %v", id, err)
+			}
+			recordID++
+		}
+	}
+
+	futureExp := now.Add(7 * 24 * time.Hour)
+	pastExp := now.Add(-12 * time.Hour)
+	van6h := now.Add(-6 * time.Hour)
+	issued48h := now.Add(-48 * time.Hour)
+	issued4h := now.Add(-4 * time.Hour)
+
+	// (a) Initial backfill corpus:
+	// 20001: live BPC (10 runs, ME 10, TE 20), sub-1M price (500k) to also test confirmed sale harvest.
+	seedBPContract(20001, fixtureCharA, 500_000, issued48h, futureExp, nil, nil, true, 10, 10, 20, false)
+	// 20002: live researched BPO (ME 10, TE 20).
+	seedBPContract(20002, 500, 120_000_000, issued48h, futureExp, nil, nil, false, 0, 10, 20, false)
+	// 20003: already departed-before-expiry BPC (7d backfill warm start).
+	seedBPContract(20003, 500, 38_000_000, issued48h, futureExp, &van6h, nil, true, 10, 10, 20, false)
+	// Excluded rows: unresearched BPO (0/0), unknown-runs BPC (runs 0), multi-item bundle, expired unsold.
+	seedBPContract(20004, 500, 10_000_000, issued48h, futureExp, nil, nil, false, 0, 0, 0, false)
+	seedBPContract(20005, 500, 10_000_000, issued48h, futureExp, nil, nil, true, 0, 10, 20, false)
+	seedBPContract(20006, 500, 10_000_000, issued48h, futureExp, nil, nil, true, 10, 10, 20, true)
+	seedBPContract(20007, 500, 99_000_000, issued48h, pastExp, &van6h, nil, true, 10, 10, 20, false)
+
+	// (c) Cancel-and-relist test fixtures (exact variant: type 7001, copy, 10 runs, ME 10, TE 20):
+	// 20010 (issuer 501, 50M, vanished -6h) + 20011 (issuer 501, 45M strictly lower, issued -4h) -> 20010 EXCLUDED.
+	seedBPContract(20010, 501, 50_000_000, issued48h, futureExp, &van6h, nil, true, 10, 10, 20, false)
+	seedBPContract(20011, 501, 45_000_000, issued4h, futureExp, nil, nil, true, 10, 10, 20, false)
+	// 20012 (issuer 502, 40M, vanished -6h) + 20013 (issuer 502, 40M same-price restock, issued -4h) -> 20012 KEPT.
+	seedBPContract(20012, 502, 40_000_000, issued48h, futureExp, &van6h, nil, true, 10, 10, 20, false)
+	seedBPContract(20013, 502, 40_000_000, issued4h, futureExp, nil, nil, true, 10, 10, 20, false)
+	// 20014 (issuer 503, 42M, vanished -6h) + 20015 (issuer 504 different seller, 35M, issued -4h) -> 20014 KEPT.
+	seedBPContract(20014, 503, 42_000_000, issued48h, futureExp, &van6h, nil, true, 10, 10, 20, false)
+	seedBPContract(20015, 504, 35_000_000, issued4h, futureExp, nil, nil, true, 10, 10, 20, false)
+
+	// Seed a linked character who finished contract 20001 (500k BPC sale).
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Alpha")
+	charContracts, _ := json.Marshal([]esi.Contract{{
+		ContractID:    20001,
+		IssuerID:      fixtureCharA,
+		AcceptorID:    777777,
+		Type:          "item_exchange",
+		Status:        "finished",
+		Price:         500_000,
+		DateIssued:    issued48h.Format(time.RFC3339),
+		DateCompleted: now.Add(-2 * time.Hour).Format(time.RFC3339),
+	}})
+	if err := q.UpsertSnapshot(ctx, db.UpsertSnapshotParams{
+		CharacterID: fixtureCharA, Kind: esi.SnapContracts, Payload: string(charContracts),
+		FetchedAt: now, CachedUntil: sql.NullTime{Time: now.Add(time.Hour), Valid: true},
+	}); err != nil {
+		t.Fatalf("seed character contracts snapshot: %v", err)
+	}
+
+	app.refreshTrueValues(ctx)
+
+	// Verify ingest inclusion/exclusion and confirmed sale harvest.
+	type obsRow struct {
+		shape      string
+		isCopy     bool
+		runs       int32
+		me, te     int16
+		issuerID   int64
+		vanishedAt sql.NullTime
+		sold       bool
+	}
+	loadObs := func() map[int64]obsRow {
+		t.Helper()
+		rows, err := conn.QueryContext(ctx,
+			`SELECT contract_id, shape, is_copy, runs, me, te, issuer_id, vanished_at, sold FROM true_value_contract_observations`)
+		if err != nil {
+			t.Fatalf("query observations: %v", err)
+		}
+		defer rows.Close()
+		out := make(map[int64]obsRow)
+		for rows.Next() {
+			var id int64
+			var r obsRow
+			if err := rows.Scan(&id, &r.shape, &r.isCopy, &r.runs, &r.me, &r.te, &r.issuerID, &r.vanishedAt, &r.sold); err != nil {
+				t.Fatalf("scan observation: %v", err)
+			}
+			out[id] = r
+		}
+		return out
+	}
+
+	obs := loadObs()
+	if r, ok := obs[20001]; !ok || r.shape != tvContractShapeBPCopy || !r.isCopy || r.runs != 10 || r.me != 10 || r.te != 20 || !r.sold || !r.vanishedAt.Valid {
+		t.Fatalf("20001 (confirmed BPC sale) = %+v (ok=%v), want bp_copy sold=true vanished", r, ok)
+	}
+	if r, ok := obs[20002]; !ok || r.shape != tvContractShapeBPResearch || r.isCopy || r.runs != 0 || r.me != 10 || r.te != 20 || r.vanishedAt.Valid {
+		t.Fatalf("20002 (live researched BPO) = %+v (ok=%v), want live bp_research", r, ok)
+	}
+	if r, ok := obs[20003]; !ok || r.shape != tvContractShapeBPCopy || !r.vanishedAt.Valid || r.sold {
+		t.Fatalf("20003 (backfilled vanished BPC) = %+v (ok=%v), want vanished bp_copy", r, ok)
+	}
+	for _, excluded := range []int64{20004, 20005, 20006, 20007} {
+		if r, ok := obs[excluded]; ok {
+			t.Errorf("contract %d should be excluded, got %+v", excluded, r)
+		}
+	}
+
+	// (b) Incremental arrival + departure before expiry -> vanished with zero ESI exit probes.
+	storedNow := now.Add(time.Minute)
+	seedBPContract(20020, 505, 44_000_000, now, futureExp, nil, &storedNow, true, 10, 8, 16, false)
+	if _, err := conn.ExecContext(ctx, `UPDATE pub_contracts SET departed_at = $1 WHERE contract_id = 20002`, now.Add(-time.Hour)); err != nil {
+		t.Fatalf("depart 20002: %v", err)
+	}
+	app.refreshTrueValues(ctx)
+
+	obs = loadObs()
+	if r, ok := obs[20020]; !ok || r.shape != tvContractShapeBPCopy || r.me != 8 || r.te != 16 {
+		t.Fatalf("20020 (incremental BPC) = %+v (ok=%v), want bp_copy 8/16", r, ok)
+	}
+	if r := obs[20002]; !r.vanishedAt.Valid {
+		t.Fatalf("20002 should be marked vanished after departing before expiry, got %+v", r)
+	}
+	probes, err := q.ListTVExitProbes(ctx, db.ListTVExitProbesParams{
+		ProbeAfter: now.Add(-tvExitProbeWindow),
+		MaxRows:    50,
+	})
+	if err != nil {
+		t.Fatalf("list exit probes: %v", err)
+	}
+	if len(probes) != 0 {
+		t.Errorf("ListTVExitProbes returned %d blueprint rows, want 0", len(probes))
+	}
+	if calls := transport.calls.Load(); calls != 0 {
+		t.Errorf("ESI calls during blueprint sync/vanish = %d, want 0", calls)
+	}
+
+	// (c) Verify ListTVBlueprintEvidenceMedians excludes same-issuer 24h lower-price relist
+	// (20010 at 50M) while keeping confirmed sale (20001 at 500k), normal vanished (20003 at 38M),
+	// same-price restock (20012 at 40M), and different-issuer undercut (20014 at 42M).
+	medians, err := q.ListTVBlueprintEvidenceMedians(ctx, db.ListTVBlueprintEvidenceMediansParams{
+		AsOf:          now,
+		VanishedSince: now.Add(-tvBPEvidenceRetention),
+		AskSince:      now.Add(-7 * 24 * time.Hour),
+		MinConfirmed:  1,
+		MinLikely:     1,
+		MinAsk:        1,
+	})
+	if err != nil {
+		t.Fatalf("list blueprint evidence medians: %v", err)
+	}
+	type medKey struct {
+		typeID   int64
+		isCopy   bool
+		runs     int32
+		me, te   int16
+		evidence string
+	}
+	byKey := make(map[medKey]db.ListTVBlueprintEvidenceMediansRow, len(medians))
+	for _, m := range medians {
+		byKey[medKey{m.TypeID, m.IsCopy, m.Runs, m.Me, m.Te, m.Evidence}] = m
+	}
+	// Exact 10-run ME 10 TE 20 confirmed_sale: only 20001 (500k).
+	if m, ok := byKey[medKey{7001, true, 10, 10, 20, "confirmed_sale"}]; !ok || m.SampleCount != 1 || math.Abs(m.MedianPrice-500_000) > 1 {
+		t.Errorf("exact confirmed_sale = %+v (ok=%v), want n=1 price=500k", m, ok)
+	}
+	// Exact 10-run ME 10 TE 20 likely_sale: 20001 (0.5M), 20003 (38M), 20012 (40M), 20014 (42M) -> n=4, median=39M.
+	// 20010 (50M) was excluded by issuer 501's 45M relist (20011); if included, n would be 5 and median 40M.
+	if m, ok := byKey[medKey{7001, true, 10, 10, 20, "likely_sale"}]; !ok || m.SampleCount != 4 || math.Abs(m.MedianPrice-39_000_000) > 1 {
+		t.Errorf("exact likely_sale = %+v (ok=%v), want n=4 median=39M (20010 excluded, 20012 kept)", m, ok)
+	}
+	// Pooled 10-run (-1/-1) ask_only includes ME 10/20 rows (8 rows) + ME 8/16 live row (20020) = 9 rows.
+	if m, ok := byKey[medKey{7001, true, 10, -1, -1, "ask_only"}]; !ok || m.SampleCount != 9 {
+		t.Errorf("pooled ask_only = %+v (ok=%v), want n=9", m, ok)
+	}
+	// Researched BPO exact (7001, false, 0, 10, 20) likely_sale: 20002 (120M).
+	if m, ok := byKey[medKey{7001, false, 0, 10, 20, "likely_sale"}]; !ok || m.SampleCount != 1 || math.Abs(m.MedianPrice-120_000_000) > 1 {
+		t.Errorf("researched BPO likely_sale = %+v (ok=%v), want n=1 median=120M", m, ok)
+	}
+
+	// (d) 90-day purge for vanished blueprints vs 240-day retention for non-blueprints.
+	if _, err := conn.ExecContext(ctx, `UPDATE true_value_contract_observations SET vanished_at = $1 WHERE contract_id = 20003`, now.Add(-95*24*time.Hour)); err != nil {
+		t.Fatalf("age bp 20003 past 90d: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE true_value_contract_observations SET vanished_at = $1 WHERE contract_id = 20012`, now.Add(-85*24*time.Hour)); err != nil {
+		t.Fatalf("age bp 20012 to 85d: %v", err)
+	}
+	// Non-blueprint vanished observations: 120d (must survive) and 245d (must purge).
+	for _, nb := range []struct {
+		id  int64
+		age time.Duration
+	}{
+		{20090, 120 * 24 * time.Hour},
+		{20091, 245 * 24 * time.Hour},
+	} {
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO true_value_contract_observations (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at)
+			 VALUES ($1, 10000002, 5001, 'single', 10000000, 10000000, $2, $2, $3, $4)`,
+			nb.id, now.Add(-nb.age-24*time.Hour), now.Add(-nb.age+7*24*time.Hour), now.Add(-nb.age)); err != nil {
+			t.Fatalf("seed non-bp observation %d: %v", nb.id, err)
+		}
+	}
+
+	app.purgeContractObservations(ctx, now)
+	obs = loadObs()
+	if _, exists := obs[20003]; exists {
+		t.Errorf("vanished blueprint 20003 (95d old) survived 90d purge")
+	}
+	if _, exists := obs[20012]; !exists {
+		t.Errorf("vanished blueprint 20012 (85d old) was purged before 90d")
+	}
+	if _, exists := obs[20090]; !exists {
+		t.Errorf("vanished non-blueprint 20090 (120d old) was purged before 240d")
+	}
+	if _, exists := obs[20091]; exists {
+		t.Errorf("vanished non-blueprint 20091 (245d old) survived 240d purge")
+	}
+}

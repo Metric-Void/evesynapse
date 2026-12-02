@@ -184,8 +184,9 @@ type jlActivity struct {
 		Quantity int64 `json:"quantity"`
 	} `json:"materials"`
 	Products []struct {
-		TypeID   int64 `json:"typeID"`
-		Quantity int64 `json:"quantity"`
+		TypeID      int64   `json:"typeID"`
+		Quantity    int64   `json:"quantity"`
+		Probability float64 `json:"probability"`
 	} `json:"products"`
 	Skills []struct {
 		TypeID int64 `json:"typeID"`
@@ -748,49 +749,82 @@ func parseJSONLBlueprints(r io.Reader, parsed *parsedSDE) error {
 	if parsed.indMaxLimit == nil {
 		parsed.indMaxLimit = make(map[int64]int64)
 		parsed.indTime = make(map[int64]int64)
+		parsed.indCopyTime = make(map[int64]int64)
+		parsed.indResMETime = make(map[int64]int64)
+		parsed.indResTETime = make(map[int64]int64)
+		parsed.indInvTime = make(map[int64]int64)
+		parsed.indReaction = make(map[int64]bool)
 		parsed.indProduct = make(map[int64]sdeIndustryProduct)
 		parsed.indMats = make(map[[2]int64]int64)
 		parsed.indSkills = make(map[[2]int64]int64)
 	}
 	if parsed.invProduct == nil {
 		parsed.invProduct = make(map[[2]int64]int64)
+		parsed.invProb = make(map[[2]int64]float64)
 		parsed.invMats = make(map[[2]int64]int64)
 	}
 	return eachJSONL(r, func(b *struct {
 		BlueprintTypeID    int64 `json:"blueprintTypeID"`
 		MaxProductionLimit int64 `json:"maxProductionLimit"`
 		Activities         struct {
-			Manufacturing *jlActivity `json:"manufacturing"`
-			Invention     *jlActivity `json:"invention"`
+			Manufacturing    *jlActivity `json:"manufacturing"`
+			Copying          *jlActivity `json:"copying"`
+			ResearchMaterial *jlActivity `json:"research_material"`
+			ResearchTime     *jlActivity `json:"research_time"`
+			Invention        *jlActivity `json:"invention"`
+			Reaction         *jlActivity `json:"reaction"`
 		} `json:"activities"`
 	}) error {
 		id := b.BlueprintTypeID
 		parsed.indMaxLimit[id] = b.MaxProductionLimit
+		var mainAct *jlActivity
 		if m := b.Activities.Manufacturing; m != nil {
-			parsed.indTime[id] = m.Time
-			if len(m.Products) > 0 {
-				qty := m.Products[0].Quantity
+			mainAct = m
+		} else if rx := b.Activities.Reaction; rx != nil {
+			mainAct = rx
+			parsed.indReaction[id] = true
+		}
+		if mainAct != nil {
+			parsed.indTime[id] = mainAct.Time
+			if len(mainAct.Products) > 0 {
+				qty := mainAct.Products[0].Quantity
 				if qty < 1 {
 					qty = 1
 				}
-				parsed.indProduct[id] = sdeIndustryProduct{productTypeID: m.Products[0].TypeID, quantity: qty}
+				parsed.indProduct[id] = sdeIndustryProduct{productTypeID: mainAct.Products[0].TypeID, quantity: qty}
 			}
-			for _, mat := range m.Materials {
+			for _, mat := range mainAct.Materials {
 				if mat.TypeID != 0 {
 					parsed.indMats[[2]int64{id, mat.TypeID}] += mat.Quantity
 				}
 			}
-			for _, s := range m.Skills {
-				key := [2]int64{id, s.TypeID}
-				if s.TypeID != 0 && s.Level > parsed.indSkills[key] {
-					parsed.indSkills[key] = s.Level
+			for _, sk := range mainAct.Skills {
+				key := [2]int64{id, sk.TypeID}
+				if sk.TypeID != 0 && sk.Level > parsed.indSkills[key] {
+					parsed.indSkills[key] = sk.Level
 				}
 			}
 		}
+		if cp := b.Activities.Copying; cp != nil && cp.Time > 0 {
+			parsed.indCopyTime[id] = cp.Time
+		}
+		if rm := b.Activities.ResearchMaterial; rm != nil && rm.Time > 0 {
+			parsed.indResMETime[id] = rm.Time
+		}
+		if rt := b.Activities.ResearchTime; rt != nil && rt.Time > 0 {
+			parsed.indResTETime[id] = rt.Time
+		}
 		if inv := b.Activities.Invention; inv != nil {
+			if inv.Time > 0 {
+				parsed.indInvTime[id] = inv.Time
+			}
 			for _, p := range inv.Products {
 				if p.TypeID != 0 {
-					parsed.invProduct[[2]int64{id, p.TypeID}] = max(p.Quantity, 1)
+					key := [2]int64{id, p.TypeID}
+					parsed.invProduct[key] = max(p.Quantity, 1)
+					if p.Probability > 0 {
+						parsed.invProb[key] = p.Probability
+					}
 				}
 			}
 			for _, mat := range inv.Materials {
