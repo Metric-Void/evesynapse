@@ -8,8 +8,10 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 // ---------------------------------------------------------------------------
@@ -149,12 +151,20 @@ func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.A
 	return module.AskEvidence{Low: tv.AskLow.Float64, High: tv.AskHigh.Float64, Count: tv.AskCount}, true
 }
 
-// houseValuations returns one unit's flow-neutral Mark value per type
-// in The Forge (with Global PLEX and labeled fallbacks), served from
-// the unified pricing store (priceStore in RAM when LOW_RAM_MODE=0,
-// Postgres in LOW_RAM_MODE=1). Never retains an un-gated RAM cache.
-func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
-	prices := app.GetAllForgeItemPrices(ctx)
+// houseValuations returns one unit's Mark value (Sell when Mark is 0)
+// for typeIDs in The Forge (with Global PLEX and labeled fallbacks),
+// from a bounded GetItemPrices read: a page prices only the types it
+// shows and never builds the whole Forge map.
+func (app *Application) houseValuations(ctx context.Context, typeIDs []int64) map[int64]float64 {
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("pricing: house valuations: %v", err)
+	}
+	return houseMarkValues(prices)
+}
+
+// houseMarkValues keeps each priced type's Mark (Sell when Mark is 0).
+func houseMarkValues(prices map[int64]pricing.ItemPrice) map[int64]float64 {
 	out := make(map[int64]float64, len(prices))
 	for id, p := range prices {
 		v := p.Mark
@@ -168,11 +178,38 @@ func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
 	return out
 }
 
+// lazyHouseValueOf is houseValueOf for a background pass whose types
+// show up only as it runs: the first call reads every Forge house value
+// once, and a pass that prices nothing reads nothing.
+func (app *Application) lazyHouseValueOf(ctx context.Context) func(typeID int64) (float64, bool) {
+	var values map[int64]float64
+	return func(typeID int64) (float64, bool) {
+		if values == nil {
+			values = houseMarkValues(app.GetAllForgeItemPrices(ctx))
+		}
+		return houseValueOf(values, typeID)
+	}
+}
+
 // HouseValues returns canonical replacement-cost Sell prices with tier
-// and as-of per type (fitview.Env, module.Deps) so fits and planners
-// price from clamped Sell rather than raw min_sell.
-func (app *Application) HouseValues(ctx context.Context) map[int64]fitview.HouseValue {
-	prices := app.GetAllForgeItemPrices(ctx)
+// and as-of for typeIDs (fitview.Env, module.Deps) so fits and planners
+// price from clamped Sell rather than raw min_sell. Bounded like
+// houseValuations.
+func (app *Application) HouseValues(ctx context.Context, typeIDs []int64) map[int64]fitview.HouseValue {
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("pricing: house values: %v", err)
+	}
+	return houseSellValues(prices)
+}
+
+// allHouseValues is HouseValues for every priced Forge type, for the
+// background reprice of stored fits.
+func (app *Application) allHouseValues(ctx context.Context) map[int64]fitview.HouseValue {
+	return houseSellValues(app.GetAllForgeItemPrices(ctx))
+}
+
+func houseSellValues(prices map[int64]pricing.ItemPrice) map[int64]fitview.HouseValue {
 	full := make(map[int64]fitview.HouseValue, len(prices))
 	for id, p := range prices {
 		unit := p.Sell
@@ -198,6 +235,20 @@ func (app *Application) HouseValues(ctx context.Context) map[int64]fitview.House
 func houseValueOf(values map[int64]float64, typeID int64) (float64, bool) {
 	v, ok := values[typeID]
 	return v, ok
+}
+
+// assetTypeIDs lists the distinct types among assets, for a bounded
+// houseValuations read.
+func assetTypeIDs(assets []esi.Asset) []int64 {
+	seen := make(map[int64]bool, len(assets))
+	ids := make([]int64, 0, len(assets))
+	for _, a := range assets {
+		if !seen[a.TypeID] {
+			seen[a.TypeID] = true
+			ids = append(ids, a.TypeID)
+		}
+	}
+	return ids
 }
 
 // trueValueBasis is the estimated sell's provenance in plain

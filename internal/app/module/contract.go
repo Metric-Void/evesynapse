@@ -1276,11 +1276,11 @@ type Deps interface {
 	WalkBook(ctx context.Context, regionID, typeID int64, side string, qty int64) (pricing.BookWalkResult, error)
 	// WalkBooks executes deterministic Layer 1 order-book walks for a batch.
 	WalkBooks(ctx context.Context, regionID int64, side string, qtys map[int64]int64) (map[int64]pricing.BookWalkResult, error)
-	// HouseValues is every type's price in the house order, with
+	// HouseValues is each of typeIDs' price in the house order, with
 	// its tier and as-of (the appraisal tool's sell order: own
 	// fresh, estimate, outside fallback, own stale, build cost):
-	// what fits and the planners price from.
-	HouseValues(ctx context.Context) map[int64]fitview.HouseValue
+	// what fits and the planners price from. A bounded read.
+	HouseValues(ctx context.Context, typeIDs []int64) map[int64]fitview.HouseValue
 	// TrueValues is the stored true-value estimated sell per
 	// type (thin types only).
 	TrueValues(ctx context.Context) map[int64]float64

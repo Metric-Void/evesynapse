@@ -1329,7 +1329,7 @@ func (app *Application) refreshGuidePrices(ctx context.Context) (stored bool, li
 // without this it kept that price for good, and the public
 // browser sorted and filtered on it.
 func (app *Application) repriceFittings(ctx context.Context) int64 {
-	values := app.HouseValues(ctx)
+	values := app.allHouseValues(ctx)
 	if len(values) == 0 {
 		return 0 // nothing priced yet: never zero every stored fit
 	}

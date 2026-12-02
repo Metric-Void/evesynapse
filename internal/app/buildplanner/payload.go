@@ -929,7 +929,7 @@ func resolvePlanPrices(ids []int64, values map[int64]fitview.HouseValue) map[int
 func (app *planner) planPriceMap(ctx context.Context, ids []int64) map[int64]esi.MarketPrice {
 	prices, _, err := app.planRegionPricesModes(ctx, ids, plannerForgeRegionID, 0, false, false)
 	if err != nil {
-		return resolvePlanPrices(ids, app.deps.HouseValues(ctx))
+		return resolvePlanPrices(ids, app.deps.HouseValues(ctx, ids))
 	}
 	return prices
 }

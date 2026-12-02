@@ -3444,8 +3444,16 @@ func FitUnitPriceTier(values map[int64]HouseValue, typeID int64) (price float64,
 // treats a 0 total as unknown.
 func (app *Builder) FitCost(ctx context.Context, doc *FitDoc, familyOf func(int64) string) *FitCostView {
 	c := &FitCostView{}
-	values := app.env.HouseValues(ctx)
-	if len(values) == 0 || doc == nil || doc.ShipTypeID == 0 {
+	if doc == nil || doc.ShipTypeID == 0 {
+		return c
+	}
+	ids := make([]int64, 0, len(doc.Items)+1)
+	ids = append(ids, doc.ShipTypeID)
+	for _, it := range doc.Items {
+		ids = append(ids, it.TypeID)
+	}
+	values := app.env.HouseValues(ctx, ids)
+	if len(values) == 0 {
 		return c
 	}
 	hullBuild := false
@@ -3558,9 +3566,9 @@ type Env interface {
 	// SnapshotRoleMissing reports that the last fetch of a snapshot
 	// failed because the character was linked without the needed scope.
 	SnapshotRoleMissing(ctx context.Context, characterID int64, kind string) bool
-	// HouseValues is every type's price in the house order, with
-	// its tier (nil when nothing is priced yet): fit valuation.
-	HouseValues(ctx context.Context) map[int64]HouseValue
+	// HouseValues is each of typeIDs' price in the house order, with
+	// its tier (empty when nothing is priced yet): fit valuation.
+	HouseValues(ctx context.Context, typeIDs []int64) map[int64]HouseValue
 }
 
 // Builder builds fit views from a fit document over the static data

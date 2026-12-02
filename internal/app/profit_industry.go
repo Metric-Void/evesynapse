@@ -91,8 +91,7 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 			bonuses[b.FacilityID] = b.MaterialBonus
 		}
 	}
-	values := app.houseValuations(ctx)
-	priceNow := func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) }
+	priceNow := app.lazyHouseValueOf(ctx)
 
 	touched := map[int64]bool{}
 	var earliest time.Time
@@ -501,7 +500,7 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 	if json.Unmarshal([]byte(src.contracts.Payload), &contracts) != nil {
 		return nil, time.Time{}, nil
 	}
-	values := app.houseValuations(ctx)
+	priceOf := app.lazyHouseValueOf(ctx)
 	touched := map[int64]bool{}
 	var earliest time.Time
 	for _, c := range contracts {
@@ -533,7 +532,7 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 		value, units := 0.0, int64(0)
 		weight := map[int64]float64{}
 		for t, n := range qty {
-			if price, ok := houseValueOf(values, t); ok {
+			if price, ok := priceOf(t); ok {
 				weight[t] = price * float64(n)
 				value += weight[t]
 			}

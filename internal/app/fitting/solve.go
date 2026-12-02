@@ -106,7 +106,14 @@ func (app *tool) handleFitSolveImplants(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	values := app.deps.HouseValues(ctx)
+	priceIDs := make([]int64, 0, len(rows)+len(pieces))
+	for _, row := range rows {
+		priceIDs = append(priceIDs, row.TypeID)
+	}
+	for _, row := range pieces {
+		priceIDs = append(priceIDs, row.TypeID)
+	}
+	values := app.deps.HouseValues(ctx, priceIDs)
 	candidates := make([]fit.ResourceImplant, 0, len(rows)+len(pieces))
 	direct := make(map[int64]bool, len(rows))
 	strongest := make(map[int64]float64, 2)

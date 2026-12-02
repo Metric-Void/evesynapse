@@ -879,9 +879,22 @@ func (app *Application) buildNetWorth(ctx context.Context, userID int64, bundles
 	var pricedItems, totalItems int
 	var asOf time.Time
 	// Valuation prices resolve in the house order
-	// (houseValuations, the appraisal tool's order). The guide's
-	// average prices nothing.
-	values := app.houseValuations(ctx)
+	// (houseValuations, the appraisal tool's order), read for the
+	// types the characters hold. The guide's average prices nothing.
+	var heldIDs []int64
+	heldSeen := map[int64]bool{}
+	for _, b := range bundles {
+		if !b.assetsKnown {
+			continue
+		}
+		for _, a := range b.assets {
+			if !heldSeen[a.TypeID] {
+				heldSeen[a.TypeID] = true
+				heldIDs = append(heldIDs, a.TypeID)
+			}
+		}
+	}
+	values := app.houseValuations(ctx, heldIDs)
 	w := &netWorthWidget{}
 
 	// The estimate is only as fresh as its stalest input.

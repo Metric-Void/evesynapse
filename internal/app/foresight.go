@@ -264,7 +264,7 @@ func (app *Application) hangarTypesWorthMost(ctx context.Context, characterID, s
 	if !app.loadCorpSnapshot(ctx, characterID, esi.SnapAssets, &assets) {
 		return nil
 	}
-	values := app.houseValuations(ctx)
+	values := app.houseValuations(ctx, assetTypeIDs(assets))
 	havePrices := len(values) > 0
 	worth := map[int64]float64{}
 	for _, a := range assets {

@@ -238,7 +238,11 @@ func (app *Application) lpRequiredValue(ctx context.Context, corp, offerID, k in
 	if err != nil || len(reqs) == 0 {
 		return 0
 	}
-	values := app.houseValuations(ctx)
+	ids := make([]int64, 0, len(reqs))
+	for _, r := range reqs {
+		ids = append(ids, r.TypeID)
+	}
+	values := app.houseValuations(ctx, ids)
 	v := 0.0
 	for _, r := range reqs {
 		if price, ok := houseValueOf(values, r.TypeID); ok {
