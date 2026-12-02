@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.6.1] - 2026-12-01
+## [v1.0.6.2] - 2026-12-02
+
+Automated build of EveSynapse v1.0.6.2. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🐛 Bug Fixes
+* Rebuilds a region's ranked movers at most once per 5 min from the history lane by @natemsz in #712
+* Reads each item's sold-per-day window by key instead of scanning the region's history by @natemsz in #711
+* Gives the boot load of market history its own statement timeout by @natemsz in #710
+* Trims the typical to orders near an anchor and flags far sides by @natemsz in #709
+* Bounds the market item view's cost by the rows it shows by @natemsz in #708
+* Stop unknown /pilot/ IDs from queueing unbounded work by @natemsz in #706
+* Times the character pass by part and adds an admin-only profiler by @natemsz in #705
+
+## [v1.0.6.1]
 
 Automated build of EveSynapse v1.0.6.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
