@@ -490,131 +490,6 @@ func (q *Queries) ListSDEBlueprintsForPricing(ctx context.Context) ([]ListSDEBlu
 	return items, nil
 }
 
-const listTVBlueprintEvidenceMedians = `-- name: ListTVBlueprintEvidenceMedians :many
-WITH bp_obs AS (
-    SELECT o.contract_id, o.type_id, o.is_copy, o.runs, o.me, o.te,
-           o.sample_price, o.issuer_id, o.first_seen_at, o.expires_at,
-           o.vanished_at, o.sold,
-           (o.vanished_at IS NOT NULL AND NOT o.sold AND o.issuer_id > 0 AND EXISTS (
-               SELECT 1
-               FROM true_value_contract_observations r
-               WHERE r.shape IN ('bp_copy', 'bp_research')
-                 AND r.issuer_id = o.issuer_id
-                 AND r.type_id = o.type_id
-                 AND r.is_copy = o.is_copy
-                 AND r.runs = o.runs
-                 AND r.me = o.me
-                 AND r.te = o.te
-                 AND r.contract_id <> o.contract_id
-                 AND r.first_seen_at >= o.first_seen_at
-                 AND r.first_seen_at >= o.vanished_at - INTERVAL '2 hours'
-                 AND r.first_seen_at <= o.vanished_at + INTERVAL '24 hours'
-                 AND r.sample_price < o.sample_price
-           )) AS is_undercut_relist
-    FROM true_value_contract_observations o
-    WHERE o.shape IN ('bp_copy', 'bp_research')
-      AND o.sample_price > 0
-      AND (
-          (o.vanished_at IS NULL AND o.expires_at > $1::timestamptz)
-          OR (o.vanished_at IS NOT NULL AND o.vanished_at >= $2::timestamptz)
-      )
-),
-expanded AS (
-    SELECT type_id, is_copy, runs, me, te, sample_price, vanished_at, sold, is_undercut_relist
-    FROM bp_obs
-    UNION ALL
-    SELECT type_id, is_copy, runs, (-1)::smallint AS me, (-1)::smallint AS te,
-           sample_price, vanished_at, sold, is_undercut_relist
-    FROM bp_obs
-    WHERE is_copy
-)
-SELECT type_id, is_copy, runs, me, te, 'confirmed_sale'::text AS evidence,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
-       COUNT(*)::bigint AS sample_count
-FROM expanded
-WHERE sold AND vanished_at IS NOT NULL
-GROUP BY type_id, is_copy, runs, me, te
-HAVING COUNT(*) >= $3::bigint
-UNION ALL
-SELECT type_id, is_copy, runs, me, te, 'likely_sale'::text AS evidence,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
-       COUNT(*)::bigint AS sample_count
-FROM expanded
-WHERE vanished_at IS NOT NULL AND NOT is_undercut_relist
-GROUP BY type_id, is_copy, runs, me, te
-HAVING COUNT(*) >= $4::bigint
-UNION ALL
-SELECT type_id, is_copy, runs, me, te, 'ask_only'::text AS evidence,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
-       COUNT(*)::bigint AS sample_count
-FROM expanded
-WHERE vanished_at IS NULL OR vanished_at >= $5::timestamptz
-GROUP BY type_id, is_copy, runs, me, te
-HAVING COUNT(*) >= $6::bigint
-ORDER BY type_id, is_copy, runs, me, te, evidence
-`
-
-type ListTVBlueprintEvidenceMediansParams struct {
-	AsOf          time.Time `json:"as_of"`
-	VanishedSince time.Time `json:"vanished_since"`
-	MinConfirmed  int64     `json:"min_confirmed"`
-	MinLikely     int64     `json:"min_likely"`
-	AskSince      time.Time `json:"ask_since"`
-	MinAsk        int64     `json:"min_ask"`
-}
-
-type ListTVBlueprintEvidenceMediansRow struct {
-	TypeID      int64   `json:"type_id"`
-	IsCopy      bool    `json:"is_copy"`
-	Runs        int32   `json:"runs"`
-	Me          int16   `json:"me"`
-	Te          int16   `json:"te"`
-	Evidence    string  `json:"evidence"`
-	MedianPrice float64 `json:"median_price"`
-	SampleCount int64   `json:"sample_count"`
-}
-
-// Aggregated blueprint contract medians by (type_id, is_copy, runs, me, te, evidence)
-// across three evidence tiers: confirmed_sale (sold = TRUE), likely_sale (vanished
-// before expiry, excluding same-issuer 24h strictly-lower-price relists), and
-// ask_only (live plus recent vanished asks). For copies, emits both exact
-// (type_id, is_copy, runs, me, te) rows and ME/TE-pooled (me = -1, te = -1) rows.
-func (q *Queries) ListTVBlueprintEvidenceMedians(ctx context.Context, arg ListTVBlueprintEvidenceMediansParams) ([]ListTVBlueprintEvidenceMediansRow, error) {
-	rows, err := q.db.Query(ctx, listTVBlueprintEvidenceMedians,
-		arg.AsOf,
-		arg.VanishedSince,
-		arg.MinConfirmed,
-		arg.MinLikely,
-		arg.AskSince,
-		arg.MinAsk,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTVBlueprintEvidenceMediansRow
-	for rows.Next() {
-		var i ListTVBlueprintEvidenceMediansRow
-		if err := rows.Scan(
-			&i.TypeID,
-			&i.IsCopy,
-			&i.Runs,
-			&i.Me,
-			&i.Te,
-			&i.Evidence,
-			&i.MedianPrice,
-			&i.SampleCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTVContractObservationsByRegion = `-- name: ListTVContractObservationsByRegion :many
 SELECT contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at, sold, exit_status, exit_probed_at, is_copy, runs, me, te, issuer_id
 FROM true_value_contract_observations
@@ -844,6 +719,101 @@ func (q *Queries) ListTVExitProbes(ctx context.Context, arg ListTVExitProbesPara
 	return items, nil
 }
 
+const listTVObservationSamples = `-- name: ListTVObservationSamples :many
+SELECT o.contract_id, o.type_id, o.is_copy, o.runs, o.me, o.te, o.sample_price,
+       o.vanished_at, o.sold, o.last_seen_at,
+       (o.vanished_at IS NOT NULL AND NOT o.sold AND o.issuer_id > 0 AND EXISTS (
+           SELECT 1
+           FROM true_value_contract_observations r
+           WHERE r.issuer_id = o.issuer_id
+             AND r.type_id = o.type_id
+             AND r.shape = o.shape
+             AND r.is_copy = o.is_copy
+             AND r.runs = o.runs
+             AND r.me = o.me
+             AND r.te = o.te
+             AND r.contract_id <> o.contract_id
+             AND r.first_seen_at >= o.first_seen_at
+             AND r.first_seen_at >= o.vanished_at - INTERVAL '2 hours'
+             AND r.first_seen_at <= o.vanished_at + INTERVAL '24 hours'
+             AND r.sample_price < o.sample_price
+       ))::bool AS undercut_relist
+FROM true_value_contract_observations o
+WHERE (o.shape IN ('bp_copy', 'bp_research')) = $1::bool
+  AND o.sample_price > 0
+  AND (
+      (o.vanished_at IS NOT NULL AND o.vanished_at >= $2::timestamptz)
+      OR ($3::bool AND o.vanished_at IS NULL AND o.expires_at > $4::timestamptz)
+  )
+ORDER BY o.type_id, o.contract_id
+`
+
+type ListTVObservationSamplesParams struct {
+	Blueprints    bool      `json:"blueprints"`
+	VanishedSince time.Time `json:"vanished_since"`
+	IncludeLive   bool      `json:"include_live"`
+	AsOf          time.Time `json:"as_of"`
+}
+
+type ListTVObservationSamplesRow struct {
+	ContractID     int64        `json:"contract_id"`
+	TypeID         int64        `json:"type_id"`
+	IsCopy         bool         `json:"is_copy"`
+	Runs           int32        `json:"runs"`
+	Me             int16        `json:"me"`
+	Te             int16        `json:"te"`
+	SamplePrice    float64      `json:"sample_price"`
+	VanishedAt     sql.NullTime `json:"vanished_at"`
+	Sold           bool         `json:"sold"`
+	LastSeenAt     time.Time    `json:"last_seen_at"`
+	UndercutRelist bool         `json:"undercut_relist"`
+}
+
+// The watched listings' evidence for the true-value tiers, one row per
+// observation of the blueprint shapes (blueprints) or of the rest: its
+// variant, price, when it vanished (NULL while live), whether ESI
+// confirmed it sold, and whether its issuer relisted it cheaper within a
+// day (an undercut relist: no sale). The tiers themselves are ranked in
+// Go (rankContractEvidence), the same for every type. Live rows come
+// back only with include_live: blueprints read their asks here, other
+// types from the corpus.
+func (q *Queries) ListTVObservationSamples(ctx context.Context, arg ListTVObservationSamplesParams) ([]ListTVObservationSamplesRow, error) {
+	rows, err := q.db.Query(ctx, listTVObservationSamples,
+		arg.Blueprints,
+		arg.VanishedSince,
+		arg.IncludeLive,
+		arg.AsOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTVObservationSamplesRow
+	for rows.Next() {
+		var i ListTVObservationSamplesRow
+		if err := rows.Scan(
+			&i.ContractID,
+			&i.TypeID,
+			&i.IsCopy,
+			&i.Runs,
+			&i.Me,
+			&i.Te,
+			&i.SamplePrice,
+			&i.VanishedAt,
+			&i.Sold,
+			&i.LastSeenAt,
+			&i.UndercutRelist,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTVShipClassifications = `-- name: ListTVShipClassifications :many
 WITH RECURSIVE mg_path AS (
     SELECT market_group_id, parent_group_id, name::text AS path
@@ -900,48 +870,6 @@ func (q *Queries) ListTVShipClassifications(ctx context.Context, dollar_1 []int6
 	return items, nil
 }
 
-const listTVVanishedSamplesSince = `-- name: ListTVVanishedSamplesSince :many
-SELECT contract_id, type_id, sample_price, vanished_at, sold
-FROM true_value_contract_observations
-WHERE vanished_at IS NOT NULL AND vanished_at >= $1
-  AND shape NOT IN ('bp_copy', 'bp_research')
-ORDER BY type_id, vanished_at
-`
-
-type ListTVVanishedSamplesSinceRow struct {
-	ContractID  int64        `json:"contract_id"`
-	TypeID      int64        `json:"type_id"`
-	SamplePrice float64      `json:"sample_price"`
-	VanishedAt  sql.NullTime `json:"vanished_at"`
-	Sold        bool         `json:"sold"`
-}
-
-func (q *Queries) ListTVVanishedSamplesSince(ctx context.Context, vanishedAt sql.NullTime) ([]ListTVVanishedSamplesSinceRow, error) {
-	rows, err := q.db.Query(ctx, listTVVanishedSamplesSince, vanishedAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTVVanishedSamplesSinceRow
-	for rows.Next() {
-		var i ListTVVanishedSamplesSinceRow
-		if err := rows.Scan(
-			&i.ContractID,
-			&i.TypeID,
-			&i.SamplePrice,
-			&i.VanishedAt,
-			&i.Sold,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTrueValueCorpusContracts = `-- name: ListTrueValueCorpusContracts :many
 WITH typed AS MATERIALIZED (
     SELECT DISTINCT x.contract_id
@@ -949,7 +877,7 @@ WITH typed AS MATERIALIZED (
     WHERE x.type_id = $1 AND x.is_included
 ),
 cand AS (
-    SELECT c.contract_id, c.price, c.last_seen, c.region_id, c.date_expired, c.first_seen
+    SELECT c.contract_id, c.price, c.last_seen, c.region_id, c.date_expired, c.first_seen, c.issuer_id
     FROM typed
     JOIN pub_contracts c ON c.contract_id = typed.contract_id
     WHERE c.type = 'item_exchange' AND c.items_state = 'stored'
@@ -958,7 +886,7 @@ cand AS (
     ORDER BY c.last_seen DESC
     LIMIT $3
 )
-SELECT cand.contract_id, cand.price, cand.last_seen, cand.region_id, cand.date_expired, cand.first_seen,
+SELECT cand.contract_id, cand.price, cand.last_seen, cand.region_id, cand.date_expired, cand.first_seen, cand.issuer_id,
        i.type_id, i.quantity, i.is_included
 FROM cand
 JOIN pub_contract_items i ON i.contract_id = cand.contract_id
@@ -978,6 +906,7 @@ type ListTrueValueCorpusContractsRow struct {
 	RegionID    int64     `json:"region_id"`
 	DateExpired time.Time `json:"date_expired"`
 	FirstSeen   time.Time `json:"first_seen"`
+	IssuerID    int64     `json:"issuer_id"`
 	TypeID      int64     `json:"type_id"`
 	Quantity    int64     `json:"quantity"`
 	IsIncluded  bool      `json:"is_included"`
@@ -999,6 +928,7 @@ func (q *Queries) ListTrueValueCorpusContracts(ctx context.Context, arg ListTrue
 			&i.RegionID,
 			&i.DateExpired,
 			&i.FirstSeen,
+			&i.IssuerID,
 			&i.TypeID,
 			&i.Quantity,
 			&i.IsIncluded,
@@ -1417,12 +1347,13 @@ func (q *Queries) UpsertMarketBlueprintPrices(ctx context.Context, arg UpsertMar
 const upsertTVContractObservations = `-- name: UpsertTVContractObservations :exec
 
 INSERT INTO true_value_contract_observations
-    (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at)
-SELECT o.contract_id, o.region_id, o.type_id, o.shape, o.listed_price, o.sample_price, o.first_seen_at, o.first_seen_at, o.expires_at
+    (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, issuer_id)
+SELECT o.contract_id, o.region_id, o.type_id, o.shape, o.listed_price, o.sample_price, o.first_seen_at, o.first_seen_at, o.expires_at, COALESCE(o.issuer_id, 0)
 FROM (SELECT unnest($1::bigint[]) AS contract_id, unnest($2::bigint[]) AS region_id,
              unnest($3::bigint[]) AS type_id, unnest($4::text[]) AS shape,
              unnest($5::float8[]) AS listed_price, unnest($6::float8[]) AS sample_price,
-             unnest($7::timestamptz[]) AS first_seen_at, unnest($8::timestamptz[]) AS expires_at) o
+             unnest($7::timestamptz[]) AS first_seen_at, unnest($8::timestamptz[]) AS expires_at,
+             unnest($9::bigint[]) AS issuer_id) o
 ON CONFLICT (contract_id) DO UPDATE SET
     region_id = EXCLUDED.region_id,
     type_id = EXCLUDED.type_id,
@@ -1430,7 +1361,8 @@ ON CONFLICT (contract_id) DO UPDATE SET
     listed_price = EXCLUDED.listed_price,
     sample_price = EXCLUDED.sample_price,
     last_seen_at = EXCLUDED.last_seen_at,
-    expires_at = EXCLUDED.expires_at
+    expires_at = EXCLUDED.expires_at,
+    issuer_id = EXCLUDED.issuer_id
 `
 
 type UpsertTVContractObservationsParams struct {
@@ -1442,6 +1374,7 @@ type UpsertTVContractObservationsParams struct {
 	SamplePrices []float64   `json:"sample_prices"`
 	FirstSeenAts []time.Time `json:"first_seen_ats"`
 	ExpiresAts   []time.Time `json:"expires_ats"`
+	IssuerIds    []int64     `json:"issuer_ids"`
 }
 
 // Contract observations (schema 052): the crawl's memory of
@@ -1462,6 +1395,7 @@ func (q *Queries) UpsertTVContractObservations(ctx context.Context, arg UpsertTV
 		arg.SamplePrices,
 		arg.FirstSeenAts,
 		arg.ExpiresAts,
+		arg.IssuerIds,
 	)
 	return err
 }

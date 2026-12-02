@@ -1423,47 +1423,37 @@ func TestBlueprintObservationCorpusIngest(t *testing.T) {
 		t.Errorf("ESI calls during blueprint sync/vanish = %d, want 0", calls)
 	}
 
-	// (c) Verify ListTVBlueprintEvidenceMedians excludes same-issuer 24h lower-price relist
-	// (20010 at 50M) while keeping confirmed sale (20001 at 500k), normal vanished (20003 at 38M),
-	// same-price restock (20012 at 40M), and different-issuer undercut (20014 at 42M).
-	medians, err := q.ListTVBlueprintEvidenceMedians(ctx, db.ListTVBlueprintEvidenceMediansParams{
-		AsOf:          now,
-		VanishedSince: now.Add(-tvBPEvidenceRetention),
-		AskSince:      now.Add(-7 * 24 * time.Hour),
-		MinConfirmed:  1,
-		MinLikely:     1,
-		MinAsk:        1,
+	// (c) The blueprint evidence is ranked like every type's
+	// (tvObservationSample, rankContractEvidence): each observation sits in
+	// one tier, and a same-issuer relist at a lower price within 24h
+	// (20010 at 50M, relisted by issuer 501 as 20011 at 45M) is no sale,
+	// while a same-price restock (20012) and another issuer's undercut
+	// (20014) stay likely sales.
+	samples, err := q.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: true, VanishedSince: now.Add(-tvBPEvidenceRetention), IncludeLive: true, AsOf: now,
 	})
 	if err != nil {
-		t.Fatalf("list blueprint evidence medians: %v", err)
+		t.Fatalf("list blueprint evidence: %v", err)
 	}
-	type medKey struct {
-		typeID   int64
-		isCopy   bool
-		runs     int32
-		me, te   int16
-		evidence string
+	byContract := make(map[int64]db.ListTVObservationSamplesRow, len(samples))
+	for _, r := range samples {
+		byContract[r.ContractID] = r
 	}
-	byKey := make(map[medKey]db.ListTVBlueprintEvidenceMediansRow, len(medians))
-	for _, m := range medians {
-		byKey[medKey{m.TypeID, m.IsCopy, m.Runs, m.Me, m.Te, m.Evidence}] = m
+	wantTier := map[int64]string{20001: tvSampleFulfilled, 20003: tvSampleVanished, 20012: tvSampleVanished, 20014: tvSampleVanished, 20020: tvSampleListing}
+	for id, want := range wantTier {
+		r, ok := byContract[id]
+		if !ok {
+			t.Errorf("contract %d missing from the blueprint evidence", id)
+			continue
+		}
+		if s, ok := tvObservationSample(r); !ok || s.source != want {
+			t.Errorf("contract %d tier = %q (kept %v), want %q", id, s.source, ok, want)
+		}
 	}
-	// Exact 10-run ME 10 TE 20 confirmed_sale: only 20001 (500k).
-	if m, ok := byKey[medKey{7001, true, 10, 10, 20, "confirmed_sale"}]; !ok || m.SampleCount != 1 || math.Abs(m.MedianPrice-500_000) > 1 {
-		t.Errorf("exact confirmed_sale = %+v (ok=%v), want n=1 price=500k", m, ok)
-	}
-	// Exact 10-run ME 10 TE 20 likely_sale: 20001 (0.5M), 20003 (38M), 20012 (40M), 20014 (42M) -> n=4, median=39M.
-	// 20010 (50M) was excluded by issuer 501's 45M relist (20011); if included, n would be 5 and median 40M.
-	if m, ok := byKey[medKey{7001, true, 10, 10, 20, "likely_sale"}]; !ok || m.SampleCount != 4 || math.Abs(m.MedianPrice-39_000_000) > 1 {
-		t.Errorf("exact likely_sale = %+v (ok=%v), want n=4 median=39M (20010 excluded, 20012 kept)", m, ok)
-	}
-	// Pooled 10-run (-1/-1) ask_only includes ME 10/20 rows (8 rows) + ME 8/16 live row (20020) = 9 rows.
-	if m, ok := byKey[medKey{7001, true, 10, -1, -1, "ask_only"}]; !ok || m.SampleCount != 9 {
-		t.Errorf("pooled ask_only = %+v (ok=%v), want n=9", m, ok)
-	}
-	// Researched BPO exact (7001, false, 0, 10, 20) likely_sale: 20002 (120M).
-	if m, ok := byKey[medKey{7001, false, 0, 10, 20, "likely_sale"}]; !ok || m.SampleCount != 1 || math.Abs(m.MedianPrice-120_000_000) > 1 {
-		t.Errorf("researched BPO likely_sale = %+v (ok=%v), want n=1 median=120M", m, ok)
+	if r, ok := byContract[20010]; !ok || !r.UndercutRelist {
+		t.Errorf("20010 = %+v (ok=%v), want flagged as an undercut relist", r, ok)
+	} else if _, kept := tvObservationSample(r); kept {
+		t.Error("20010 (undercut relist) kept as evidence; it is no sale")
 	}
 
 	// (d) 90-day purge for vanished blueprints vs 240-day retention for non-blueprints.

@@ -96,6 +96,7 @@ type tvPassState struct {
 type tvCorpusContract struct {
 	id        int64
 	regionID  int64
+	issuerID  int64 // for the undercut-relist test on its observation
 	price     float64
 	firstSeen time.Time
 	lastSeen  time.Time
@@ -393,18 +394,12 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// back from the observation table.
 	priceOf := tvStoredPricerFrom(marketSell, existing)
 	vanished := make(map[int64][]tvContractSample)
-	if rows, err := app.queries.ListTVVanishedSamplesSince(ctx, sql.NullTime{Time: now.Add(-tvEvidenceRetention), Valid: true}); err == nil {
+	if rows, err := app.queries.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: false, VanishedSince: now.Add(-tvEvidenceRetention), IncludeLive: false, AsOf: now,
+	}); err == nil {
 		for _, row := range rows {
-			if row.VanishedAt.Valid {
-				// A listing ESI confirmed accepted is a recorded
-				// sale (pub_contracts_sales.go), not a likely one.
-				source := tvSampleVanished
-				if row.Sold {
-					source = tvSampleFulfilled
-				}
-				vanished[row.TypeID] = append(vanished[row.TypeID], tvContractSample{
-					price: row.SamplePrice, at: row.VanishedAt.Time, source: source, contractID: row.ContractID,
-				})
+			if s, ok := tvObservationSample(row); ok {
+				vanished[row.TypeID] = append(vanished[row.TypeID], s)
 			}
 		}
 	} else {
@@ -549,7 +544,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 					inBand = append(inBand, s)
 				}
 			}
-			est, source, count, ok := estimatedSellTiered(inBand)
+			est, source, count, ok := rankContractEvidence(inBand, tvRuleBuilt, now)
 			if !ok {
 				count, source = len(samples), ""
 			}
@@ -584,7 +579,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		samples = append(samples, freshContractSamples(vanished[typeID], now)...)
 		samples = dedupeSamplesByContract(samples)
 		row := db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion}
-		est, source, count, ok := estimatedSellEvidenceOnly(samples)
+		est, source, count, ok := rankContractEvidence(samples, tvRuleContractOnly, now)
 		row.SellSamples = int64(count)
 		row.SellSource = source
 		if ok {
@@ -768,7 +763,7 @@ func (app *Application) readTVCorpus(ctx context.Context, typeID int64) ([]*tvCo
 	for _, row := range rows {
 		if cur == nil || cur.id != row.ContractID {
 			cur = &tvCorpusContract{
-				id: row.ContractID, regionID: row.RegionID, price: row.Price,
+				id: row.ContractID, regionID: row.RegionID, issuerID: row.IssuerID, price: row.Price,
 				firstSeen: row.FirstSeen, lastSeen: row.LastSeen, expiresAt: row.DateExpired,
 			}
 			out = append(out, cur)
@@ -861,7 +856,7 @@ func tvRowChanged(old, row db.TrueValue) bool {
 func tvObservationSame(a, b db.TrueValueContractObservation) bool {
 	return a.ContractID == b.ContractID && a.RegionID == b.RegionID && a.TypeID == b.TypeID &&
 		a.Shape == b.Shape && a.ListedPrice == b.ListedPrice && a.SamplePrice == b.SamplePrice &&
-		a.FirstSeenAt.Equal(b.FirstSeenAt) && a.ExpiresAt.Equal(b.ExpiresAt)
+		a.FirstSeenAt.Equal(b.FirstSeenAt) && a.ExpiresAt.Equal(b.ExpiresAt) && a.IssuerID == b.IssuerID
 }
 
 // storeTVObservations records the corpus listings the pass
@@ -882,6 +877,7 @@ func (app *Application) storeTVObservations(ctx context.Context, observed map[in
 		p.SamplePrices = append(p.SamplePrices, o.SamplePrice)
 		p.FirstSeenAts = append(p.FirstSeenAts, o.FirstSeenAt)
 		p.ExpiresAts = append(p.ExpiresAts, o.ExpiresAt)
+		p.IssuerIds = append(p.IssuerIds, o.IssuerID)
 	}
 	if len(p.ContractIds) == 0 {
 		return
@@ -958,33 +954,104 @@ func medianSamplePrice(samples []tvContractSample) float64 {
 // speaks, ok is false and the count is every sample (the
 // informational count the stored row carries).
 func estimatedSellTiered(samples []tvContractSample) (est float64, source string, count int, ok bool) {
-	for _, tier := range []string{tvSampleFulfilled, tvSampleVanished, tvSampleListing} {
-		var tierSamples []tvContractSample
+	return rankEvidenceTiers(samples, tvRuleBuilt)
+}
+
+// tvEvidenceRule is how one class of contract evidence becomes a price.
+// Every class ranks the same tiers the same way (rankContractEvidence):
+// recorded sales, then likely sales, then live asks, the first tier with
+// its minimum count of fresh samples speaking. Only the windows and the
+// minimums differ by class.
+type tvEvidenceRule struct {
+	SaleWindow time.Duration // how old a recorded or likely sale may be
+	AskWindow  time.Duration // how stale a live ask may be
+	MinSold    int
+	MinLikely  int
+	MinAsk     int
+}
+
+var (
+	// tvRuleBuilt: thin types with a build cost, whose samples are
+	// already banded around it.
+	tvRuleBuilt = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 2, MinLikely: 2, MinAsk: 2}
+	// tvRuleContractOnly: contract-only items, with no build cost to band
+	// their samples, so asks alone need tvEvidenceOnlyMinListings.
+	tvRuleContractOnly = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 2, MinLikely: 2, MinAsk: tvEvidenceOnlyMinListings}
+	// tvRuleBlueprint: copies and researched originals (E2 rulings
+	// 2026-12-02): sales trade slowly, so likely sales count back to the
+	// blueprint evidence retention, and likely sales and asks need 5.
+	tvRuleBlueprint = tvEvidenceRule{SaleWindow: tvBPEvidenceRetention, AskWindow: tvSampleWindow, MinSold: tvBPMinConfirmed, MinLikely: tvBPMinLikely, MinAsk: tvBPMinAsk}
+)
+
+// rankContractEvidence prices one type's (or blueprint variant's)
+// contract samples under rule: the samples outside their tier's window
+// drop, then the tiers rank.
+// tvObservationSample is one watched listing as evidence: a recorded
+// sale when ESI confirmed it accepted (pub_contracts_sales.go), a likely
+// sale when it left before expiry, and an ask while it is still live. A
+// listing its issuer relisted cheaper within a day (an undercut relist,
+// Nate 2026-12-02) is no sale and is dropped.
+func tvObservationSample(row db.ListTVObservationSamplesRow) (tvContractSample, bool) {
+	s := tvContractSample{price: row.SamplePrice, contractID: row.ContractID}
+	switch {
+	case row.VanishedAt.Valid && row.Sold:
+		s.source, s.at = tvSampleFulfilled, row.VanishedAt.Time
+	case row.VanishedAt.Valid && row.UndercutRelist:
+		return s, false
+	case row.VanishedAt.Valid:
+		s.source, s.at = tvSampleVanished, row.VanishedAt.Time
+	default:
+		s.source, s.at = tvSampleListing, row.LastSeenAt
+	}
+	return s, true
+}
+
+// tvEvidenceLevel names a tier as the engine's evidence level
+// (pricing.Evidence*), the word ItemPrice and the deal rule read.
+func tvEvidenceLevel(source string) string {
+	switch source {
+	case tvSampleFulfilled:
+		return pricing.EvidenceConfirmedSale
+	case tvSampleVanished:
+		return pricing.EvidenceLikelySale
+	default:
+		return pricing.EvidenceAskOnly
+	}
+}
+
+func rankContractEvidence(samples []tvContractSample, rule tvEvidenceRule, now time.Time) (est float64, source string, count int, ok bool) {
+	fresh := make([]tvContractSample, 0, len(samples))
+	for _, s := range samples {
+		window := rule.SaleWindow
+		if s.source == tvSampleListing {
+			window = rule.AskWindow
+		}
+		if now.Sub(s.at) < window {
+			fresh = append(fresh, s)
+		}
+	}
+	return rankEvidenceTiers(fresh, rule)
+}
+
+// rankEvidenceTiers is the one tier order every true-value price uses:
+// recorded sales, then likely sales, then live asks, each speaking only
+// on its rule minimum; the first that does gives its median.
+func rankEvidenceTiers(samples []tvContractSample, rule tvEvidenceRule) (est float64, source string, count int, ok bool) {
+	for _, tier := range []struct {
+		source string
+		min    int
+	}{{tvSampleFulfilled, rule.MinSold}, {tvSampleVanished, rule.MinLikely}, {tvSampleListing, rule.MinAsk}} {
+		var in []tvContractSample
 		for _, s := range samples {
-			if s.source == tier {
-				tierSamples = append(tierSamples, s)
+			if s.source == tier.source {
+				in = append(in, s)
 			}
 		}
-		if len(tierSamples) >= 2 {
-			return medianSamplePrice(tierSamples), tier, len(tierSamples), true
+		if len(in) > 0 && len(in) >= tier.min {
+			return medianSamplePrice(in), tier.source, len(in), true
 		}
 	}
 	return 0, "", len(samples), false
-}
-
-// estimatedSellEvidenceOnly is estimatedSellTiered for a type with no
-// build cost to band its samples against (a contract-only item): the
-// same tiers, but live asks alone set a price only on
-// tvEvidenceOnlyMinListings listings, since nothing filters a bait ask.
-func estimatedSellEvidenceOnly(samples []tvContractSample) (est float64, source string, count int, ok bool) {
-	est, source, count, ok = estimatedSellTiered(samples)
-	if ok && source == tvSampleListing && count < tvEvidenceOnlyMinListings {
-		return 0, "", len(samples), false
-	}
-	if !ok {
-		count = len(samples)
-	}
-	return est, source, count, ok
 }
 
 // tvCorpusMaxContracts bounds the corpus contracts mined for
@@ -1019,6 +1086,7 @@ func corpusListingSamples(typeID int64, contracts []*tvCorpusContract, subjects 
 			observed[c.id] = db.TrueValueContractObservation{
 				ContractID: c.id, RegionID: c.regionID, TypeID: typeID, Shape: shape,
 				ListedPrice: c.price, SamplePrice: unit, FirstSeenAt: c.firstSeen, ExpiresAt: c.expiresAt,
+				IssuerID: c.issuerID,
 			}
 		}
 	}
@@ -1363,29 +1431,41 @@ func (app *Application) recomputeBlueprintPrices(ctx context.Context, now time.T
 		existing[k] = r
 	}
 
-	cands, err := app.queries.ListTVBlueprintEvidenceMedians(ctx, db.ListTVBlueprintEvidenceMediansParams{
-		AsOf:          now,
-		VanishedSince: now.Add(-tvBPEvidenceRetention),
-		AskSince:      now.Add(-tvBPAskWindow),
-		MinConfirmed:  tvBPMinConfirmed,
-		MinLikely:     tvBPMinLikely,
-		MinAsk:        tvBPMinAsk,
+	// Evidence per variant, ranked by the same tiers as every type
+	// (rankContractEvidence). A copy's observation also speaks for its
+	// ME/TE-pooled variant (me = te = -1).
+	obs, err := app.queries.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: true, VanishedSince: now.Add(-tvBPEvidenceRetention), IncludeLive: true, AsOf: now,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("list blueprint evidence medians: %w", err)
+		return 0, fmt.Errorf("list blueprint evidence: %w", err)
 	}
-	fresh := make(map[pricing.BlueprintKey]db.ListTVBlueprintEvidenceMediansRow, len(cands))
-	for _, c := range cands {
-		if c.MedianPrice <= 0 || math.IsNaN(c.MedianPrice) || math.IsInf(c.MedianPrice, 0) {
+	byKey := make(map[pricing.BlueprintKey][]tvContractSample)
+	for _, r := range obs {
+		smp, ok := tvObservationSample(r)
+		if !ok {
 			continue
 		}
-		k := pricing.BlueprintKey{
-			TypeID: int32(c.TypeID), IsCopy: c.IsCopy, Runs: c.Runs, ME: c.Me, TE: c.Te,
+		k := pricing.BlueprintKey{TypeID: int32(r.TypeID), IsCopy: r.IsCopy, Runs: r.Runs, ME: r.Me, TE: r.Te}
+		byKey[k] = append(byKey[k], smp)
+		if r.IsCopy {
+			pooled := k
+			pooled.ME, pooled.TE = -1, -1
+			byKey[pooled] = append(byKey[pooled], smp)
 		}
-		cur, exists := fresh[k]
-		if !exists || pricing.EvidenceRank(c.Evidence) < pricing.EvidenceRank(cur.Evidence) {
-			fresh[k] = c
+	}
+	type bpEvidence struct {
+		price    float64
+		samples  int
+		evidence string
+	}
+	fresh := make(map[pricing.BlueprintKey]bpEvidence, len(byKey))
+	for k, samples := range byKey {
+		est, source, n, ok := rankContractEvidence(samples, tvRuleBlueprint, now)
+		if !ok || est <= 0 || math.IsNaN(est) || math.IsInf(est, 0) {
+			continue
 		}
+		fresh[k] = bpEvidence{price: est, samples: n, evidence: tvEvidenceLevel(source)}
 	}
 
 	var toUpsert []pricing.BlueprintPriceRow
@@ -1393,14 +1473,14 @@ func (app *Application) recomputeBlueprintPrices(ctx context.Context, now time.T
 	for k, c := range fresh {
 		row := pricing.BlueprintPriceRow{
 			Key:        k,
-			Price:      c.MedianPrice,
-			Samples:    int(c.SampleCount),
-			Evidence:   c.Evidence,
+			Price:      c.price,
+			Samples:    c.samples,
+			Evidence:   c.evidence,
 			ComputedAt: now,
 		}
 		old, hasOld := existing[k]
-		if !hasOld || old.Price != c.MedianPrice || old.Samples != c.SampleCount ||
-			old.Evidence != c.Evidence || now.Sub(old.ComputedAt.UTC()) >= 24*time.Hour {
+		if !hasOld || old.Price != c.price || old.Samples != int64(c.samples) ||
+			old.Evidence != c.evidence || now.Sub(old.ComputedAt.UTC()) >= 24*time.Hour {
 			toUpsert = append(toUpsert, row)
 		} else {
 			row.ComputedAt = old.ComputedAt.UTC()
