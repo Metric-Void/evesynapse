@@ -378,7 +378,7 @@ func (app *Application) warmAbyssalProbes(ctx context.Context, allowance *fetchB
 			if errors.Is(err, esi.ErrErrorLimit) {
 				return stored, true
 			}
-			if code, ok := esi.StatusCode(err); ok && code == http.StatusNotFound {
+			if code, ok := esi.StatusCode(err); ok && (code == http.StatusNotFound || code == http.StatusBadRequest) {
 				if err := app.queries.InsertAbyssalProbe(ctx, db.InsertAbyssalProbeParams{
 					ItemID: itemID, TypeID: cand.TypeID, IsDynamic: false, ProbedAt: now,
 				}); err != nil {

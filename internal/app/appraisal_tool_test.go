@@ -289,14 +289,14 @@ func TestAppraisalToolAbyssalItemLinkUnknown(t *testing.T) {
 	seedAppraisalTool(t, conn, q)
 	seedAppraisalAbyssal(t, conn)
 
-	// Item 900002 is not in the corpus: its LinkTypeID resolves its base
+	// Item 1030000900002 is not in the corpus: its LinkTypeID resolves its base
 	// through abyssal_mappings even when the link text does not name the
 	// exact base type, prices the base item, and queues a dogma fetch.
-	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`<url=showinfo:60001//900002>Abyssal Damage Control</url>
+	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`<url=showinfo:60001//1030000900002>Abyssal Damage Control</url>
 Tritanium x 100`}})
 	mustContain(t, "unknown abyssal item link", body,
 		"150,650.00", "150,000.00", ">Damage Control II</a>",
-		"Base item price", "Rolls requested. Reprice in a minute.")
+		"Base item price for now: reading this item&#39;s rolls")
 	if strings.Contains(body, "Our abyssal estimate") {
 		t.Error("an unrecorded item was priced from an abyssal estimate")
 	}
@@ -304,12 +304,28 @@ Tritanium x 100`}})
 	var gotKeyID sql.NullInt64
 	var gotSource, gotState string
 	if err := conn.QueryRowContext(context.Background(),
-		`SELECT type_id, key_id, source, state FROM abyssal_wants WHERE item_id = 900002`).Scan(&gotTypeID, &gotKeyID, &gotSource, &gotState); err != nil {
-		t.Fatalf("abyssal_wants row for 900002: %v", err)
+		`SELECT type_id, key_id, source, state FROM abyssal_wants WHERE item_id = 1030000900002`).Scan(&gotTypeID, &gotKeyID, &gotSource, &gotState); err != nil {
+		t.Fatalf("abyssal_wants row for 1030000900002: %v", err)
 	}
 	if gotTypeID != 60001 || gotKeyID.Valid || gotSource != "appraisal" || gotState != "pending" {
 		t.Errorf("abyssal_wants = (type=%d key_valid=%v source=%q state=%q), want (60001 false appraisal pending)",
 			gotTypeID, gotKeyID.Valid, gotSource, gotState)
+	}
+
+	// Links that cannot be real mutated items never reach ESI (every
+	// bad lookup spends the app's shared ESI error budget) and are
+	// never queued: an ID below every real item's, and a type no
+	// mutaplasmid makes.
+	before := tr.calls.Load()
+	postAnonAppraisal(t, app, url.Values{"items": {`<url=showinfo:60001//5>Abyssal Damage Control</url>
+<url=showinfo:34//1030000900009>Tritanium</url>`}})
+	if got := tr.calls.Load() - before; got != 0 {
+		t.Errorf("junk abyssal links made %d ESI calls, want 0", got)
+	}
+	var junk int
+	if err := conn.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM abyssal_wants WHERE item_id IN (5, 1030000900009)`).Scan(&junk); err != nil || junk != 0 {
+		t.Errorf("junk abyssal wants = %d (%v), want 0", junk, err)
 	}
 }
 

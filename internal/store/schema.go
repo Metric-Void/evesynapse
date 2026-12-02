@@ -1225,6 +1225,12 @@ var pgAbyssalWantsSourceSchema string
 //go:embed schema_pg/208_asset_item_values.sql
 var pgAssetItemValuesSchema string
 
+// Step 209: the account behind each abyssal want, for the per-account
+// pending limit.
+//
+//go:embed schema_pg/209_abyssal_wants_user.sql
+var pgAbyssalWantsUserSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1460,6 +1466,7 @@ func schemaSteps() []schemaStep {
 		{206, "market_book_order_range", pgMarketBookOrderRangeSchema, ""},
 		{207, "abyssal_wants_source", pgAbyssalWantsSourceSchema, ""},
 		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
+		{209, "abyssal_wants_user", pgAbyssalWantsUserSchema, ""},
 	}
 }
 

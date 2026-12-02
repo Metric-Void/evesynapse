@@ -704,7 +704,7 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	view.Loaded = len(datas) > 0
 	view.Warming = !view.Loaded
 
-	lk := app.buildAssetLookupsForItems(ctx, allItems, st.buyBasis, !app.isDemoUser(ctx, userID))
+	lk := app.buildAssetLookupsForItems(ctx, allItems, st.buyBasis, app.abyssalWantRequester(ctx, userID))
 
 	// The directory, from the stored folds with a counts-only
 	// fallback for characters whose first fold has not landed.
@@ -731,7 +731,7 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 // buildAssetLookupsForItems builds bounded type and item-aware
 // abyssal lookups for a specific slice of assets (used by search,
 // ship inspector, and unfolded character fallback).
-func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []esi.Asset, buyBasis bool, queueWants bool) assetLookups {
+func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []esi.Asset, buyBasis bool, queueFor int64) assetLookups {
 	typeSet := make(map[int64]bool)
 	for _, it := range items {
 		typeSet[it.TypeID] = true
@@ -744,7 +744,7 @@ func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []e
 	if err != nil {
 		logging.Errorf("assets: prices: %v", err)
 	}
-	abyssals := app.loadAssetAbyssals(ctx, items, typeIDs, queueWants)
+	abyssals := app.loadAssetAbyssals(ctx, items, typeIDs, queueFor)
 	now := time.Now().UTC()
 
 	typePrice := func(typeID int64) (float64, bool) {
