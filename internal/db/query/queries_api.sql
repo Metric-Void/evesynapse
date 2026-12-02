@@ -49,12 +49,19 @@ DELETE FROM api_key_usage WHERE day < sqlc.arg(before_day)::text;
 -- name: AddAbyssalWant :execrows
 -- A caller's request to price a mutated item the corpus has not
 -- seen; a repeat request for the same item adds nothing.
-INSERT INTO abyssal_wants (item_id, type_id, key_id, requested_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO abyssal_wants (item_id, type_id, key_id, source, requested_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (item_id) DO NOTHING;
 
 -- name: CountAbyssalWantsSince :one
-SELECT COUNT(*) FROM abyssal_wants WHERE key_id = $1 AND requested_at >= sqlc.arg(since)::timestamptz;
+SELECT COUNT(*) FROM abyssal_wants
+WHERE key_id = sqlc.arg(key_id)::bigint
+  AND requested_at >= sqlc.arg(since)::timestamptz;
+
+-- name: CountAbyssalWantsBySourceSince :one
+SELECT COUNT(*) FROM abyssal_wants
+WHERE source = sqlc.arg(source)::text
+  AND requested_at >= sqlc.arg(since)::timestamptz;
 
 -- name: CountPendingAbyssalWants :one
 SELECT COUNT(*) FROM abyssal_wants WHERE state = 'pending';

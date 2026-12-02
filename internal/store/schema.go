@@ -1208,6 +1208,17 @@ var pgMarketTypicalTrimSchema string
 //go:embed schema_pg/205_unified_pricing.sql
 var pgUnifiedPricingSchema string
 
+// Step 207: allow non-API callers to queue abyssal_wants with a source
+// label and nullable key_id.
+//
+//go:embed schema_pg/207_abyssal_wants_source.sql
+var pgAbyssalWantsSourceSchema string
+
+// Step 208: per-item stored asset row values for SQL-paged Assets views.
+//
+//go:embed schema_pg/208_asset_item_values.sql
+var pgAssetItemValuesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1440,6 +1451,8 @@ func schemaSteps() []schemaStep {
 		{203, "market_basket_house_values", pgMarketBasketHouseValuesSchema, ""},
 		{204, "market_typical_trim", pgMarketTypicalTrimSchema, ""},
 		{205, "unified_pricing", pgUnifiedPricingSchema, ""},
+		{207, "abyssal_wants_source", pgAbyssalWantsSourceSchema, ""},
+		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
 	}
 }
 
