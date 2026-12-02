@@ -1,8 +1,8 @@
 package app
 
 // Public contracts (schema 055): the sweep stores the list,
-// fetches each contract's items exactly once (a courier's
-// refusal included), retires contracts on expiry and on two
+// fetches each contract's items exactly once (a courier's are
+// private by type and never asked for), retires contracts on expiry and on two
 // consecutive absences -- never one -- and the dogma probe
 // turns singleton items into the abyssal corpus, sightings
 // and all, exactly once per instance.
@@ -250,7 +250,7 @@ func TestPublicContractsSweepDeathAndItems(t *testing.T) {
 	fx.items[104] = []esi.PublicContractItem{
 		{RecordID: 1005, TypeID: 4243, ItemID: 9002, Quantity: 1, IsIncluded: true},
 	}
-	fx.itemsErr[103] = http.StatusBadRequest // courier cargo is private
+	fx.itemsErr[103] = http.StatusBadRequest // courier cargo is private (never asked)
 	fx.bids[102] = []esi.PublicContractBid{
 		{BidID: 501, Amount: 1000000, DateBid: now.Add(-2 * time.Hour).Format(time.RFC3339)},
 		{BidID: 502, Amount: 1500000, DateBid: now.Add(-time.Hour).Format(time.RFC3339)},
@@ -319,7 +319,9 @@ func TestPublicContractsSweepDeathAndItems(t *testing.T) {
 		t.Fatalf("sightings of 9001 = %+v, %v; want one live sighting on 101", sightings, err)
 	}
 	list1, items1, bids1, dogma1 := fx.calls()
-	if items1[101] != 1 || items1[103] != 1 || bids1[102] != 1 || dogma1[9001] != 1 || dogma1[9002] != 1 {
+	// The courier's list is never asked for: its type already says
+	// its cargo is private, and each refusal spends ESI error budget.
+	if items1[101] != 1 || items1[103] != 0 || bids1[102] != 1 || dogma1[9001] != 1 || dogma1[9002] != 1 {
 		t.Fatalf("pass 1 fetch counts: items %v bids %v dogma %v", items1, bids1, dogma1)
 	}
 	_ = list1
