@@ -293,7 +293,9 @@ func TestTrueValueVanishedListings(t *testing.T) {
 	transport.codes[9009] = http.StatusNotFound
 	app.refreshTrueValues(ctx)
 
-	vanished, err := q.ListTVVanishedSamplesSince(ctx, sql.NullTime{Time: now.Add(-time.Hour), Valid: true})
+	vanished, err := q.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: false, VanishedSince: now.Add(-time.Hour), IncludeLive: false, AsOf: now,
+	})
 	if err != nil {
 		t.Fatalf("list vanished: %v", err)
 	}

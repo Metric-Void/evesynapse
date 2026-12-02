@@ -454,12 +454,14 @@ const (
 	// no stored median, priced from the type's nearest stored run
 	// counts (CopyRunsEstimate).
 	AppraisalTierCopyRunsEstimate = "copy_runs_estimate"
-	// AppraisalTierResearchMedian: the stored median ask of
+	// AppraisalTierResearchMedian: the stored median of
 	// single-blueprint contracts for a researched original's type
-	// at its exact material and time efficiency (schema 108). The
-	// market sells only unresearched originals, so a researched one
-	// prices here first.
+	// at its exact material and time efficiency.
 	AppraisalTierResearchMedian = "research_median"
+	// AppraisalTierBlueprintFormula: a blueprint copy or researched
+	// original priced by the calibrated formula fallback when no
+	// stored contract median or copy runs estimate exists.
+	AppraisalTierBlueprintFormula = "blueprint_formula"
 	// AppraisalTierFallback: the labeled Fuzzwork aggregate,
 	// inside its hard expiry, with its as-of stamp.
 	AppraisalTierFallback = "fallback"
@@ -651,6 +653,10 @@ type AppraisedLine struct {
 	FlowAlpha   float64
 	Confidence  string
 	Source      string
+	// Evidence ranks the strength of the data behind the price
+	// (order_book, confirmed_sale, likely_sale, ask_only, estimate);
+	// empty when unpriced.
+	Evidence    string
 	SlippagePct float64
 }
 
@@ -1302,6 +1308,10 @@ type Deps interface {
 	// GetItemPrices returns canonical precomputed ItemPrice rows for a bounded
 	// set of types in regionID.
 	GetItemPrices(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]pricing.ItemPrice, error)
+	// GetBlueprintPrices returns canonical prices for a bounded batch of
+	// blueprint copy or researched-original keys with full RAM and
+	// LOW_RAM_MODE=1 parity.
+	GetBlueprintPrices(ctx context.Context, keys []pricing.BlueprintKey) (map[pricing.BlueprintKey]pricing.ItemPrice, error)
 	// WalkBook executes a deterministic Layer 1 order-book walk for one item.
 	WalkBook(ctx context.Context, regionID, typeID int64, side string, qty int64) (pricing.BookWalkResult, error)
 	// WalkBooks executes deterministic Layer 1 order-book walks for a batch.

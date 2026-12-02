@@ -170,6 +170,7 @@ func ComputeItemPrice(
 		DailyVolume14d: dailyVol,
 		Confidence:     conf,
 		Source:         SourceRegionMicrostructure,
+		Evidence:       EvidenceOrderBook,
 		UpdatedAt:      now.UTC(),
 	}, true
 }

@@ -52,11 +52,15 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		}
 		p.Source = SourceContractHistory
 		p.Confidence = ConfidenceFallback
+		p.Evidence = est.Evidence
+		p.Samples = est.Samples
+		p.Note = est.Note
 		p.UpdatedAt = est.UpdatedAt
 	}
 	if isFreshOwn(in.RegionMicro) {
 		p := *in.RegionMicro
 		p.Source = SourceRegionMicrostructure
+		p.Evidence = EvidenceOrderBook
 		if IsThinForContractHandoff(p) && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
 			applyContractHandoff(&p, *in.ContractEst)
 		}
@@ -66,6 +70,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p := *in.HubMicro
 		p.RegionID = in.RegionID
 		p.Source = SourceHubMicrostructure
+		p.Evidence = EvidenceOrderBook
 		if IsThinForContractHandoff(p) && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
 			applyContractHandoff(&p, *in.ContractEst)
 			return p, true
@@ -87,6 +92,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p.RegionID = in.RegionID
 		p.Source = SourceOutsideFallback
 		p.Confidence = ConfidenceFallback
+		p.Evidence = EvidenceEstimate
 		return p, true
 	}
 	// Floor rule: stale own microstructure speaks with its real UpdatedAt.
@@ -94,6 +100,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p := *in.RegionMicro
 		p.Source = SourceRegionMicrostructure
 		p.Confidence = ConfidenceLow
+		p.Evidence = EvidenceOrderBook
 		return p, true
 	}
 	if in.HubMicro != nil && hasUsablePrice(*in.HubMicro) {
@@ -101,6 +108,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p.RegionID = in.RegionID
 		p.Source = SourceHubMicrostructure
 		p.Confidence = ConfidenceLow
+		p.Evidence = EvidenceOrderBook
 		return p, true
 	}
 	if in.BuildCost != nil && hasUsablePrice(*in.BuildCost) {
@@ -108,6 +116,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p.RegionID = in.RegionID
 		p.Source = SourceBuildCost
 		p.Confidence = ConfidenceFallback
+		p.Evidence = EvidenceEstimate
 		return p, true
 	}
 	return ItemPrice{}, false
@@ -155,6 +164,7 @@ func FromOutsideFallback(regionID, typeID int32, sell, buy float64, sourceAsOf t
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
 		Source:     SourceOutsideFallback,
+		Evidence:   EvidenceEstimate,
 		UpdatedAt:  sourceAsOf.UTC(),
 	}
 }
@@ -171,6 +181,7 @@ func FromBuildCost(regionID, typeID int32, buildCost float64, updatedAt time.Tim
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
 		Source:     SourceBuildCost,
+		Evidence:   EvidenceEstimate,
 		UpdatedAt:  updatedAt.UTC(),
 	}
 }

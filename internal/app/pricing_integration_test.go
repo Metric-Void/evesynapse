@@ -186,11 +186,13 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 	const (
-		region    int64 = 10000002
-		stationID int64 = 60003760
-		systemID  int64 = 30000142
-		typeA     int64 = 942001 // liquid multi-tier item with joke order + margin-scam bid
-		typeB     int64 = 942002 // LP reward / requirement item
+		region        int64 = 10000002
+		stationID     int64 = 60003760
+		systemID      int64 = 30000142
+		typeA         int64 = 942001 // liquid multi-tier item with joke order + margin-scam bid
+		typeB         int64 = 942002 // LP reward / requirement item
+		bpObserved    int64 = 942101 // blueprint with vanished likely-sale copy observations
+		bpFormulaOnly int64 = 942102 // T1 BPO with market price and formula inputs only
 	)
 
 	makeHistory := func(tid int64, lo, hi, avg float64, vol int64) []esi.MarketHistoryDay {
@@ -229,6 +231,12 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 		{OrderID: 16, TypeID: typeB, IsBuyOrder: true, Price: 440, VolumeRemain: 60, MinVolume: 1, Duration: 90, LocationID: stationID, SystemID: systemID},
 	}
 
+	kExactCopy := pricing.BlueprintKey{TypeID: int32(bpObserved), IsCopy: true, Runs: 10, ME: 10, TE: 20}
+	kRunsEst := pricing.BlueprintKey{TypeID: int32(bpObserved), IsCopy: true, Runs: 6, ME: 10, TE: 20}
+	kFormulaCopy := pricing.BlueprintKey{TypeID: int32(bpFormulaOnly), IsCopy: true, Runs: 5, ME: 10, TE: 20}
+	kFormulaResBPO := pricing.BlueprintKey{TypeID: int32(bpFormulaOnly), IsCopy: false, Runs: 0, ME: 10, TE: 20}
+	kUnknownRuns := pricing.BlueprintKey{TypeID: int32(bpFormulaOnly), IsCopy: true, Runs: 0, ME: 10, TE: 20}
+
 	type snapshot struct {
 		ipA, ipB     pricing.ItemPrice
 		walkSell     pricing.BookWalkResult
@@ -237,6 +245,8 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 		stationOpen  float64
 		stationTrade float64
 		lpIskPerLP   float64
+		bpPrices     map[pricing.BlueprintKey]pricing.ItemPrice
+		bpAppraisal  module.Appraisal
 	}
 
 	runMode := func(lowRAM bool) snapshot {
@@ -247,10 +257,12 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 			app.histMem = nil
 			app.anchorStore = nil
 			app.priceStore = nil
+			app.blueprintStore = nil
 		} else {
 			app.histMem = newHistoryMem()
 			app.anchorStore = newAnchorStore()
 			app.priceStore = newPriceStore()
+			app.blueprintStore = newBlueprintStore()
 			if err := app.loadHistoryMem(ctx); err != nil {
 				t.Fatalf("loadHistoryMem: %v", err)
 			}
@@ -369,6 +381,73 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 			t.Fatalf("LP offer values (lowRAM=%v): len=%d err=%v", lowRAM, len(lpRows), err)
 		}
 
+		// Blueprint pricing parity: seed SDE blueprints, BPO market price,
+		// guide adjusted price, and 5 vanished copy observations, then run
+		// the unified blueprint pricing pass.
+		for _, stmt := range []string{
+			`INSERT INTO sde_blueprints (blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds, copying_time_seconds, research_me_time_seconds, research_te_time_seconds) VALUES
+				(942101, 942002, 1, 10, 3600, 3600, 2100, 2100),
+				(942102, 942002, 1, 10, 7200, 7200, 4200, 4200)`,
+			`INSERT INTO sde_blueprint_materials (blueprint_type_id, material_type_id, quantity) VALUES
+				(942101, 942001, 100),
+				(942102, 942001, 500)`,
+		} {
+			if _, err := app.db.ExecContext(ctx, stmt); err != nil {
+				t.Fatalf("seed blueprint sde: %v", err)
+			}
+		}
+		if err := q.UpsertGuidePrice(ctx, db.UpsertGuidePriceParams{TypeID: typeA, AveragePrice: 100, AdjustedPrice: 1000}); err != nil {
+			t.Fatalf("seed guide price: %v", err)
+		}
+		if _, err := app.db.ExecContext(ctx,
+			`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at)
+			 VALUES ($1, $2, 45000000, 50000000, 50000000, 45000000, 50000000, 50000000, 45000000, 47500000, 0.5, 1, 1, 6, 4, 2, 'high', 'region_microstructure', $3)`,
+			region, bpFormulaOnly, now); err != nil {
+			t.Fatalf("seed bpo market price: %v", err)
+		}
+		for i, ask := range []float64{1_000_000, 1_100_000, 1_200_000, 1_300_000, 1_400_000} {
+			if _, err := app.db.ExecContext(ctx,
+				`INSERT INTO true_value_contract_observations
+				 (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at, is_copy, runs, me, te, issuer_id)
+				 VALUES ($1, $2, $3, 'bp_copy', $4, $4, $5, $6, $7, $6, true, 10, 10, 20, $8)`,
+				int64(99000+i), region, bpObserved, ask, now.Add(-48*time.Hour), now.Add(-2*time.Hour), now.Add(5*24*time.Hour), int64(500+i)); err != nil {
+				t.Fatalf("seed bp obs %d: %v", i, err)
+			}
+		}
+		if _, err := app.recomputeBlueprintPrices(ctx, now); err != nil {
+			t.Fatalf("recomputeBlueprintPrices (lowRAM=%v): %v", lowRAM, err)
+		}
+		if lowRAM && app.blueprintStore != nil {
+			t.Fatalf("lowRAM=true must keep blueprintStore nil")
+		}
+		if !lowRAM && (app.blueprintStore == nil || !app.blueprintStore.loaded.Load()) {
+			t.Fatalf("lowRAM=false must populate blueprintStore")
+		}
+
+		bpMap, err := app.GetBlueprintPrices(ctx, []pricing.BlueprintKey{
+			kExactCopy, kRunsEst, kFormulaCopy, kFormulaResBPO, kUnknownRuns,
+		})
+		if err != nil {
+			t.Fatalf("GetBlueprintPrices (lowRAM=%v): %v", lowRAM, err)
+		}
+		if _, leaked := bpMap[kUnknownRuns]; leaked {
+			t.Errorf("lowRAM=%v: unknown-runs copy should remain unpriced", lowRAM)
+		}
+		for _, k := range []pricing.BlueprintKey{kExactCopy, kRunsEst, kFormulaCopy, kFormulaResBPO} {
+			if _, ok := bpMap[k]; !ok {
+				t.Fatalf("lowRAM=%v: missing blueprint price for %+v", lowRAM, k)
+			}
+		}
+		bpAp, err := app.AppraiseLinesWithBasis(ctx, []module.AppraisalLine{
+			{TypeID: bpObserved, Quantity: 1, Included: true, BlueprintCopy: true, Runs: 10, MaterialEfficiency: 10, TimeEfficiency: 20},
+			{TypeID: bpObserved, Quantity: 1, Included: true, BlueprintCopy: true, Runs: 6, MaterialEfficiency: 10, TimeEfficiency: 20},
+			{TypeID: bpFormulaOnly, Quantity: 1, Included: true, BlueprintCopy: true, Runs: 5, MaterialEfficiency: 10, TimeEfficiency: 20},
+			{TypeID: bpFormulaOnly, Quantity: 1, Included: true, BlueprintCopy: false, MaterialEfficiency: 10, TimeEfficiency: 20},
+		}, module.AppraisalBasis{RegionID: region, Mode: module.AppraisalModeMark})
+		if err != nil {
+			t.Fatalf("AppraiseLinesWithBasis blueprints (lowRAM=%v): %v", lowRAM, err)
+		}
+
 		return snapshot{
 			ipA: ipA, ipB: ipB,
 			walkSell: ws, walkBuy: wb,
@@ -376,6 +455,8 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 			stationOpen:  lbRows[0].OpenValue,
 			stationTrade: lbRows[0].TradeWorth,
 			lpIskPerLP:   lpRows[0].IskPerLpBuy.Float64,
+			bpPrices:     bpMap,
+			bpAppraisal:  bpAp,
 		}
 	}
 
@@ -400,6 +481,34 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 	near("station.OpenValue", ram.stationOpen, low.stationOpen)
 	near("station.TradeWorth", ram.stationTrade, low.stationTrade)
 	near("lp.IskPerLpBuy", ram.lpIskPerLP, low.lpIskPerLP)
+
+	for _, tc := range []struct {
+		name     string
+		key      pricing.BlueprintKey
+		source   string
+		evidence string
+	}{
+		{"exactCopy", kExactCopy, pricing.SourceBlueprintMedian, pricing.EvidenceLikelySale},
+		{"runsEst", kRunsEst, pricing.SourceBlueprintRunsEstimate, pricing.EvidenceEstimate},
+		{"formulaCopy", kFormulaCopy, pricing.SourceBlueprintFormula, pricing.EvidenceEstimate},
+		{"formulaResBPO", kFormulaResBPO, pricing.SourceBlueprintFormula, pricing.EvidenceEstimate},
+	} {
+		rBP, lBP := ram.bpPrices[tc.key], low.bpPrices[tc.key]
+		near(tc.name+".Mark", rBP.Mark, lBP.Mark)
+		if rBP.Source != tc.source || lBP.Source != tc.source {
+			t.Errorf("%s source = (%q, %q), want %q", tc.name, rBP.Source, lBP.Source, tc.source)
+		}
+		if rBP.Evidence != tc.evidence || lBP.Evidence != tc.evidence {
+			t.Errorf("%s evidence = (%q, %q), want %q", tc.name, rBP.Evidence, lBP.Evidence, tc.evidence)
+		}
+		if rBP.Samples != lBP.Samples || rBP.Note != lBP.Note {
+			t.Errorf("%s metadata mismatch: RAM=(%d %q) vs LOW_RAM=(%d %q)", tc.name, rBP.Samples, rBP.Note, lBP.Samples, lBP.Note)
+		}
+	}
+	near("bpAppraisal.OfferedValue", ram.bpAppraisal.OfferedValue, low.bpAppraisal.OfferedValue)
+	if ram.bpAppraisal.PricedOffered != 4 || low.bpAppraisal.PricedOffered != 4 {
+		t.Errorf("bpAppraisal priced = (%d, %d), want (4, 4)", ram.bpAppraisal.PricedOffered, low.bpAppraisal.PricedOffered)
+	}
 }
 
 // TestHubBookV1MigrationFailSoft verifies Guardrail 3: a stale v1 hub-books.gob

@@ -399,11 +399,13 @@ func TestTVExitProbes(t *testing.T) {
 	if transport.calls[7006] != 0 {
 		t.Errorf("probes asked about 7006 x%d; a listing still in the corpus must not be asked", transport.calls[7006])
 	}
-	vanished, err := q.ListTVVanishedSamplesSince(ctx, sql.NullTime{Time: now.Add(-time.Hour), Valid: true})
+	vanished, err := q.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: false, VanishedSince: now.Add(-time.Hour), IncludeLive: false, AsOf: now,
+	})
 	if err != nil {
 		t.Fatalf("list vanished: %v", err)
 	}
-	byID := make(map[int64]db.ListTVVanishedSamplesSinceRow)
+	byID := make(map[int64]db.ListTVObservationSamplesRow)
 	for _, row := range vanished {
 		byID[row.ContractID] = row
 	}
