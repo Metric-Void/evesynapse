@@ -386,15 +386,14 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 		t.Error("another user's appraisal total leaked by id")
 	}
 
-	// Prices move; the stored snapshot does not drift on view.
+	// Prices move; the stored snapshot does not. Re-pricing
+	// writes a new appraisal beside it at the new price.
 	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET typical_sell = 10, best_sell = 10 WHERE type_id = 34`); err != nil {
 		t.Fatalf("move price: %v", err)
 	}
 	_, body = getAnon(t, app, share)
 	mustContain(t, "shared appraisal after price move", body, "65.00")
 
-	// Re-pricing at the same basis refreshes the existing row in place
-	// instead of duplicating it.
 	repriceURL := "/market/appraise/" + strings.TrimPrefix(loc, "/market/appraise/?a=") + "/reprice"
 	req := httptest.NewRequest(http.MethodPost, repriceURL, nil)
 	req.AddCookie(cookie)
@@ -403,41 +402,21 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("reprice: status %d, want 303", rec.Code)
 	}
-	if newLoc := rec.Header().Get("Location"); newLoc != loc {
-		t.Fatalf("same-basis reprice redirect = %q, want %q", newLoc, loc)
-	}
-	_, body = getWithCookie(t, app, cookie, loc)
-	mustContain(t, "repriced appraisal", body, "100.00")
-	rows, err = q.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: user.ID, Limit: 20})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("rows after same-basis reprice = %d, %v; want 1 refreshed row", len(rows), err)
-	}
-
-	// Re-pricing under a different basis saves a second row beside it.
-	form := url.Values{"pct": {"90"}}
-	req2 := httptest.NewRequest(http.MethodPost, repriceURL, strings.NewReader(form.Encode()))
-	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req2.AddCookie(cookie)
-	rec2 := httptest.NewRecorder()
-	app.Handler().ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusSeeOther {
-		t.Fatalf("reprice different basis: status %d, want 303", rec2.Code)
-	}
-	newLoc := rec2.Header().Get("Location")
+	newLoc := rec.Header().Get("Location")
 	if newLoc == loc || !strings.HasPrefix(newLoc, "/market/appraise/?a=") {
-		t.Fatalf("different-basis reprice redirect = %q, want a new appraisal", newLoc)
+		t.Fatalf("reprice redirect = %q, want a new appraisal", newLoc)
 	}
 	_, body = getWithCookie(t, app, cookie, newLoc)
-	mustContain(t, "different-basis repriced appraisal", body, "90.00")
+	mustContain(t, "repriced appraisal", body, "100.00")
 	_, body = getWithCookie(t, app, cookie, loc)
-	mustContain(t, "original appraisal after different-basis reprice", body, "100.00")
+	mustContain(t, "original appraisal after reprice", body, "65.00")
 	rows, err = q.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: user.ID, Limit: 20})
 	if err != nil || len(rows) != 2 {
-		t.Fatalf("rows after different-basis reprice = %d, %v; want 2", len(rows), err)
+		t.Fatalf("rows after reprice = %d, %v; want the old and the new", len(rows), err)
 	}
 }
 
-func TestAppraisalToolRepeatSaveDedupAndPaging(t *testing.T) {
+func TestAppraisalToolRepeatSaveKeepsBothAndPaging(t *testing.T) {
 	tr := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
@@ -448,7 +427,8 @@ func TestAppraisalToolRepeatSaveDedupAndPaging(t *testing.T) {
 	}
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture")
 
-	// Saving the same paste twice at the same basis leaves one row.
+	// Saving the same paste twice makes a second row; the first
+	// keeps its own link.
 	code, _, h1 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}})
 	if code != http.StatusSeeOther {
 		t.Fatalf("first save: status %d, want 303", code)
@@ -459,15 +439,18 @@ func TestAppraisalToolRepeatSaveDedupAndPaging(t *testing.T) {
 	if code != http.StatusSeeOther {
 		t.Fatalf("repeat save: status %d, want 303", code)
 	}
-	if got := h2.Get("Location"); got != loc1 {
-		t.Fatalf("repeat save redirect = %q, want %q", got, loc1)
+	if got := h2.Get("Location"); got == loc1 {
+		t.Fatalf("repeat save reused %q, want a second row", loc1)
 	}
 	count, err := q.CountUserAppraisals(ctx, user.ID)
-	if err != nil || count != 1 {
-		t.Fatalf("count after repeat save = %d, %v; want 1", count, err)
+	if err != nil || count != 2 {
+		t.Fatalf("count after repeat save = %d, %v; want 2", count, err)
+	}
+	if code, _ := getWithCookie(t, app, cookie, loc1); code != http.StatusOK {
+		t.Fatalf("first save after repeat: status %d, want 200", code)
 	}
 
-	// A different basis (mode, multiplier, or exclude) makes a new row.
+	// A different basis makes a row too.
 	code, _, h3 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}, "mode": {"buy"}})
 	if code != http.StatusSeeOther {
 		t.Fatalf("different basis save: status %d, want 303", code)
@@ -476,12 +459,12 @@ func TestAppraisalToolRepeatSaveDedupAndPaging(t *testing.T) {
 		t.Fatalf("different basis save reused %q, want a second row", loc1)
 	}
 	count, err = q.CountUserAppraisals(ctx, user.ID)
-	if err != nil || count != 2 {
-		t.Fatalf("count after different basis = %d, %v; want 2", count, err)
+	if err != nil || count != 3 {
+		t.Fatalf("count after different basis = %d, %v; want 3", count, err)
 	}
 
-	// Seed 23 more rows (25 total) and verify keyset paging reaches rows past 20.
-	for i := 1; i <= 23; i++ {
+	// Seed 22 more rows (25 total) and verify keyset paging reaches rows past 20.
+	for i := 1; i <= 22; i++ {
 		qty := fmt.Sprintf("Tritanium x %d", 100+i)
 		if code, _, _ := postAppraise(t, app, cookie, url.Values{"items": {qty}}); code != http.StatusSeeOther {
 			t.Fatalf("seed save %d: status %d, want 303", i, code)

@@ -8,23 +8,6 @@ INSERT INTO user_appraisals (user_id, input_text, input_hash, share_token, snaps
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 RETURNING id;
 
--- name: FindUserAppraisalByHash :one
-SELECT id, share_token
-FROM user_appraisals
-WHERE user_id = $1 AND input_hash = $2 AND is_anonymous = false
-ORDER BY id DESC
-LIMIT 1;
-
--- name: RefreshUserAppraisal :exec
-UPDATE user_appraisals
-SET snapshot = $3,
-    total_value = $4,
-    priced_lines = $5,
-    total_lines = $6,
-    created_at = now(),
-    last_viewed_at = now()
-WHERE id = $1 AND user_id = $2;
-
 -- name: CountUserAppraisals :one
 SELECT COUNT(*) FROM user_appraisals
 WHERE user_id = $1;

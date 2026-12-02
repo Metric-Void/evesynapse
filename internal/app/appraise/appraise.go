@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
@@ -1082,9 +1081,9 @@ func snapshotHasItemLines(snap *snapshot) bool {
 	return snap != nil && len(snap.Lines) > 0
 }
 
-// appraisalKeyHash identifies one saved appraisal for repeat-save
-// deduplication: paste text plus pricing basis (region, mode, percent),
-// multiplier, and exclusions.
+// appraisalKeyHash marks saves of the same appraisal (paste text plus
+// pricing basis: region, mode, percent, multiplier and exclusions), so
+// dated versions of one appraisal can be grouped later.
 func appraisalKeyHash(input string, snap *snapshot) string {
 	mult := snap.Multiplier
 	if mult < 1 {
@@ -1117,24 +1116,9 @@ func (app *page) saveAppraisal(ctx context.Context, userID int64, anonymous bool
 	if err != nil {
 		return 0, "", err
 	}
+	// Every save is its own row, a repeat save included: an earlier
+	// appraisal and its share link keep the prices they were made at.
 	hash := appraisalKeyHash(input, snap)
-	if !anonymous {
-		existing, err := app.queries.FindUserAppraisalByHash(ctx, db.FindUserAppraisalByHashParams{
-			UserID: userID, InputHash: hash,
-		})
-		switch {
-		case err == nil:
-			if err := app.queries.RefreshUserAppraisal(ctx, db.RefreshUserAppraisalParams{
-				ID: existing.ID, UserID: userID, Snapshot: raw, TotalValue: snap.TotalValue,
-				PricedLines: int64(snap.PricedLines), TotalLines: int64(snap.TotalLines),
-			}); err != nil {
-				return 0, "", err
-			}
-			return existing.ID, existing.ShareToken, nil
-		case !errors.Is(err, pgx.ErrNoRows):
-			return 0, "", err
-		}
-	}
 	token, err := newShareToken()
 	if err != nil {
 		return 0, "", err

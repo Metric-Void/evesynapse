@@ -67,31 +67,6 @@ func (q *Queries) DeleteUserAppraisal(ctx context.Context, arg DeleteUserApprais
 	return result.RowsAffected(), nil
 }
 
-const findUserAppraisalByHash = `-- name: FindUserAppraisalByHash :one
-SELECT id, share_token
-FROM user_appraisals
-WHERE user_id = $1 AND input_hash = $2 AND is_anonymous = false
-ORDER BY id DESC
-LIMIT 1
-`
-
-type FindUserAppraisalByHashParams struct {
-	UserID    int64  `json:"user_id"`
-	InputHash string `json:"input_hash"`
-}
-
-type FindUserAppraisalByHashRow struct {
-	ID         int64  `json:"id"`
-	ShareToken string `json:"share_token"`
-}
-
-func (q *Queries) FindUserAppraisalByHash(ctx context.Context, arg FindUserAppraisalByHashParams) (FindUserAppraisalByHashRow, error) {
-	row := q.db.QueryRow(ctx, findUserAppraisalByHash, arg.UserID, arg.InputHash)
-	var i FindUserAppraisalByHashRow
-	err := row.Scan(&i.ID, &i.ShareToken)
-	return i, err
-}
-
 const getAppraisalAnonymousOwner = `-- name: GetAppraisalAnonymousOwner :one
 SELECT user_id FROM appraisal_anonymous_owner WHERE id = 1
 `
@@ -526,38 +501,6 @@ func (q *Queries) ListUserAppraisalsByShareTokens(ctx context.Context, tokens []
 		return nil, err
 	}
 	return items, nil
-}
-
-const refreshUserAppraisal = `-- name: RefreshUserAppraisal :exec
-UPDATE user_appraisals
-SET snapshot = $3,
-    total_value = $4,
-    priced_lines = $5,
-    total_lines = $6,
-    created_at = now(),
-    last_viewed_at = now()
-WHERE id = $1 AND user_id = $2
-`
-
-type RefreshUserAppraisalParams struct {
-	ID          int64           `json:"id"`
-	UserID      int64           `json:"user_id"`
-	Snapshot    json.RawMessage `json:"snapshot"`
-	TotalValue  float64         `json:"total_value"`
-	PricedLines int64           `json:"priced_lines"`
-	TotalLines  int64           `json:"total_lines"`
-}
-
-func (q *Queries) RefreshUserAppraisal(ctx context.Context, arg RefreshUserAppraisalParams) error {
-	_, err := q.db.Exec(ctx, refreshUserAppraisal,
-		arg.ID,
-		arg.UserID,
-		arg.Snapshot,
-		arg.TotalValue,
-		arg.PricedLines,
-		arg.TotalLines,
-	)
-	return err
 }
 
 const touchUserAppraisalByToken = `-- name: TouchUserAppraisalByToken :exec
