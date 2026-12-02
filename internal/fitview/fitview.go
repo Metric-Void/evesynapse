@@ -3122,16 +3122,32 @@ var (
 	eftBPRunsLabel = regexp.MustCompile(`^runs?[:=]?(\d+)$`)
 )
 
-func stripEFTMutationPrefix(name string) (string, bool) {
-	for _, p := range []string{
-		"Abyssal ", "Mutated ",
-		"Decayed ", "Gravid ", "Unstable ", "Radical ", "Glorified ", "Exigent ",
-	} {
+// MutationPrefixes are the words a mutated (abyssal) module's name can
+// start with: the generic "Abyssal" and "Mutated", and the six
+// mutaplasmid tiers. The appraisal and the EFT import share this list.
+var MutationPrefixes = []string{
+	"Abyssal ", "Mutated ",
+	"Decayed ", "Gravid ", "Unstable ", "Radical ", "Glorified ", "Exigent ",
+}
+
+// StripMutationPrefix returns a mutated item's base name: name without
+// one leading MutationPrefixes word. ok is false when none leads it.
+func StripMutationPrefix(name string) (string, bool) {
+	for _, p := range MutationPrefixes {
 		if strings.HasPrefix(name, p) && len(name) > len(p) {
 			return strings.TrimSpace(name[len(p):]), true
 		}
 	}
 	return "", false
+}
+
+// AbyssalBaseNoteSuffix ends the import note for a mutated module
+// fitted as its base item, so callers that price the line themselves
+// can leave the note out.
+const AbyssalBaseNoteSuffix = ", because its rolls are unknown."
+
+func abyssalBaseNote(name, base string) string {
+	return fmt.Sprintf("%s: fitted as %s%s", name, base, AbyssalBaseNoteSuffix)
 }
 
 func stripEFTBPAnnotation(work string) (string, *FitBlueprintFacts) {
@@ -3224,16 +3240,25 @@ func (app *Builder) ParseEFT(ctx context.Context, text string) (*FitDoc, []strin
 		memo[name] = row
 		return row.TypeID, true
 	}
-	lookupWithTier := func(name string) (int64, bool, bool) {
+	// lookupWithTier also reads a mutated module's name as its base
+	// item; base is that base name, "" when the name matched as typed.
+	lookupWithTier := func(name string) (id int64, base string, ok bool) {
 		if id, ok := lookup(name); ok {
-			return id, false, true
+			return id, "", true
 		}
-		if base, ok := stripEFTMutationPrefix(name); ok {
-			if id, ok := lookup(base); ok {
-				return id, true, true
+		if b, ok := StripMutationPrefix(name); ok {
+			if id, ok := lookup(b); ok {
+				return id, b, true
 			}
 		}
-		return 0, false, false
+		return 0, "", false
+	}
+	seenBase := map[string]bool{}
+	noteBase := func(name, base string) {
+		if base != "" && !seenBase[name] {
+			seenBase[name] = true
+			notes = append(notes, abyssalBaseNote(name, base))
+		}
 	}
 
 	lines := strings.Split(text, "\n")
@@ -3297,20 +3322,22 @@ func (app *Builder) ParseEFT(ctx context.Context, text string) (*FitDoc, []strin
 				continue
 			}
 		}
-		if id, abyssalBase, ok := lookupWithTier(body); ok {
+		if id, base, ok := lookupWithTier(body); ok {
 			if hasQty {
 				counted[len(doc.Items)] = true
 			}
-			doc.Items = append(doc.Items, FitDocItem{TypeID: id, Qty: qty, AbyssalBase: abyssalBase})
+			noteBase(body, base)
+			doc.Items = append(doc.Items, FitDocItem{TypeID: id, Qty: qty, AbyssalBase: base != ""})
 			continue
 		}
 		// A "Module, Charge" line: the charge is that module's own;
 		// SanitizeFitDoc folds a charge every module of the type
 		// shares into the type's.
 		if cut := strings.LastIndex(body, ", "); cut > 0 {
-			if modID, abyssalBase, ok := lookupWithTier(strings.TrimSpace(body[:cut])); ok {
+			if modID, base, ok := lookupWithTier(strings.TrimSpace(body[:cut])); ok {
 				if chargeID, ok := lookup(strings.TrimSpace(body[cut+2:])); ok {
-					item := FitDocItem{TypeID: modID, Qty: qty, AbyssalBase: abyssalBase}
+					noteBase(strings.TrimSpace(body[:cut]), base)
+					item := FitDocItem{TypeID: modID, Qty: qty, AbyssalBase: base != ""}
 					if !hasQty { // a counted line is cargo: it loads nothing
 						item.Charges = []int64{chargeID}
 					}

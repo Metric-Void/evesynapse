@@ -26,6 +26,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"evesynapse/internal/fitview"
 )
 
 // maxPasteLines caps one appraisal's input, in non-empty
@@ -260,18 +262,10 @@ func trailingReadings(name string) []nameCandidate {
 	return out
 }
 
-// mutationBase strips one mutation prefix ("Abyssal ", "Mutated ", or any
-// mutaplasmid tier word) from a name.
+// mutationBase strips one mutation prefix (fitview.MutationPrefixes:
+// "Abyssal ", "Mutated " or a mutaplasmid tier word) from a name.
 func mutationBase(name string) (string, bool) {
-	for _, p := range []string{
-		"Abyssal ", "Mutated ",
-		"Decayed ", "Gravid ", "Unstable ", "Radical ", "Glorified ", "Exigent ",
-	} {
-		if strings.HasPrefix(name, p) && len(name) > len(p) {
-			return strings.TrimSpace(name[len(p):]), true
-		}
-	}
-	return "", false
+	return fitview.StripMutationPrefix(name)
 }
 
 // candidates builds a line's readings in precedence order:

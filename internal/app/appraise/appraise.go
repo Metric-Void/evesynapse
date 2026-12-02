@@ -569,6 +569,8 @@ func (app *page) resolveEFT(ctx context.Context, input string) ([]resolvedLine, 
 			unresolved = append(unresolved, snapUnresolved{
 				Text: name, Qty: 1, Reason: "That ship name is not in the item database.",
 			})
+		case strings.HasSuffix(note, fitview.AbyssalBaseNoteSuffix):
+			// The line already says it is priced as its base item.
 		default:
 			kept = append(kept, note)
 		}
