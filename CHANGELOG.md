@@ -7,7 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.6.2] - 2026-12-02
+## [v1.0.7.0] - 2026-12-02
+
+Automated build of EveSynapse v1.0.7.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Gates contract deals on pricing evidence and retires legacy blueprint median tables by @natemsz in #741
+* Add unified blueprint pricing engine and GetBlueprintPrices read path by @natemsz in #736
+* Add blueprint observation corpus ingest and SDE blueprint activity times by @natemsz in #733
+* Add player structure notices and contract search item autocomplete by @natemsz in #730
+* Prices every surface from one stored ItemPrice (Buy, Sell, Mark) by @natemsz in #713
+
+### 🐛 Bug Fixes
+* Holds the true value pass until The Forge's market prices exist by @natemsz in #742
+* Expects the contract sweep to leave courier item lists unasked by @natemsz in #740
+* Stops spending ESI errors on courier and refused contract item lists by @natemsz in #739
+* Prices true values' build inputs from the unified ItemPrice by @natemsz in #738
+* Cuts the Assets page's per-view work and the fold's rewrites by @natemsz in #737
+* Prices contract-only items from true value evidence, sales first by @natemsz in #735
+* Writes only the stored book orders that changed by @natemsz in #734
+* Counts ESI calls per route and answer and remembers IDs ESI names nothing for by @natemsz in #732
+* Reads abyssal links during the appraisal and keeps junk IDs off ESI by @natemsz in #731
+* Fix full contract page layout and contract text sizes by @natemsz in #729
+* Fix Assets search suggest vs instant filter conflict and honor scope by @natemsz in #728
+* Show per-item abyssal stats and family links in Assets inspector by @natemsz in #727
+* Fix Trade Ideas widget tab re-fit, column row cap, and brief clamp by @natemsz in #726
+* Fix outer regions sweep freshness age and modal row wrapping by @natemsz in #725
+* Link asset search hits inside ships to the ship inspector by @natemsz in #724
+* Price abyssal assets by item ID and store per-item asset rows by @natemsz in #723
+* Keeps every saved appraisal and adds keyset paging by @natemsz in #722
+* Split appraisal sample pastes and support EFT blueprint copies and abyssal tiers by @natemsz in #721
+* Strip abyssal tier prefixes and queue unknown item links for dogma fetch by @natemsz in #720
+* Persist contract-only prices from single-item public asks by @natemsz in #719
+* Skips buy orders out of range of the hub station in buy walks by @natemsz in #718
+* Prices copies at unpriced run counts from nearby run counts by @natemsz in #717
+* Keeps copy medians when listings leave or thin out by @natemsz in #716
+* Reads net worth from stored asset values and fixes Mark follow-ups by @natemsz in #715
+* Plans the sweep's narrowed refreshes for their type list by @natemsz in #714
+
+## [v1.0.6.2]
 
 Automated build of EveSynapse v1.0.6.2. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
