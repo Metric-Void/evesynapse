@@ -254,21 +254,29 @@ func (app *Application) buildAssetMatrix(ctx context.Context, datas []*assetChar
 			shipPlace, _, _ = cd.ix.place(it)
 		}
 	}
-	// A selected plain stack anchors the view the same way,
-	// unless it sits inside a ship (those ride the ship's row).
+	// A selected plain stack anchors the view the same way. If it
+	// sits inside an assembled ship, open that ship's inspector
+	// with the item highlighted instead of dropping the selection.
 	var itemCD *assetCharData
 	var itemSel esi.Asset
 	itemPlace := int64(0)
 	if st.item != 0 && shipCD == nil {
 		if cd, it, ok := find(st.item); ok {
 			place, _, containers := cd.ix.place(it)
+			var outerShip esi.Asset
 			insideShip := false
 			for _, c := range containers {
 				if lk.shipTypes[c.TypeID] {
 					insideShip = true
+					if outerShip.ItemID == 0 && c.IsSingleton {
+						outerShip = c
+					}
 				}
 			}
-			if !insideShip {
+			if outerShip.ItemID != 0 {
+				shipCD, shipItem = cd, outerShip
+				shipPlace = place
+			} else if !insideShip {
 				itemCD, itemSel = cd, it
 				itemPlace = place
 			}
@@ -419,9 +427,9 @@ func (app *Application) buildAssetMatrix(ctx context.Context, datas []*assetChar
 	// When opening a specific stack or ship without an explicit ?page=
 	// (e.g. clicking through from search), jump to the page holding it.
 	if !st.hasPage && pages > 1 && (shipCD != nil || itemCD != nil) {
-		targetID := st.ship
-		if targetID == 0 {
-			targetID = st.item
+		targetID := st.item
+		if shipCD != nil {
+			targetID = shipItem.ItemID
 		}
 		for i := range filtered {
 			if filtered[i].row.ItemID == targetID {
@@ -769,12 +777,20 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 		insp.PricedNote = fmt.Sprintf("Priced from %d of %d stacks; the rest have no house price yet.", priced, stacks)
 	}
 
-	// Group the ship's direct contents by slot family, then by
-	// type within the family, in first-seen order.
-	type group struct {
+	// Group the ship's contents by slot family, then by type and
+	// sub-location within the family, in first-seen order. Items
+	// inside containers in the ship's bays also appear under the
+	// cargo section with their container chain so search links can
+	// highlight them inside the ship inspector.
+	type groupKey struct {
 		typeID int64
-		qty    int64
 		sub    string
+	}
+	type group struct {
+		typeID      int64
+		qty         int64
+		sub         string
+		highlighted bool
 	}
 	families := []struct {
 		id, title, note string
@@ -787,26 +803,60 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 		{"cargo", "Cargo, Drone Bay and Fuel", ""},
 	}
 	byFamily := make(map[string][]*group)
-	seen := make(map[string]map[int64]*group)
+	seen := make(map[string]map[groupKey]*group)
+	addItem := func(fam string, it esi.Asset, sub string) {
+		if seen[fam] == nil {
+			seen[fam] = make(map[groupKey]*group)
+		}
+		key := groupKey{typeID: it.TypeID, sub: sub}
+		g, ok := seen[fam][key]
+		if !ok {
+			g = &group{typeID: it.TypeID, sub: sub}
+			seen[fam][key] = g
+			byFamily[fam] = append(byFamily[fam], g)
+		}
+		g.qty += it.Quantity
+		if st.item != 0 && it.ItemID == st.item {
+			g.highlighted = true
+		}
+	}
+	var walkNested func(parent esi.Asset, bay string, chain []string, depth int)
+	walkNested = func(parent esi.Asset, bay string, chain []string, depth int) {
+		if depth >= assetNestMax {
+			return
+		}
+		nested := append([]esi.Asset(nil), cd.ix.children[parent.ItemID]...)
+		sort.SliceStable(nested, func(i, j int) bool {
+			return cd.ix.nameOf(nested[i].TypeID) < cd.ix.nameOf(nested[j].TypeID)
+		})
+		sub := "in " + strings.Join(chain, " › ")
+		if bay != "" {
+			sub = bay + " · " + sub
+		}
+		for _, child := range nested {
+			addItem("cargo", child, sub)
+			if len(cd.ix.children[child.ItemID]) > 0 {
+				cn, _ := cd.ix.label(child)
+				walkNested(child, bay, append(append([]string(nil), chain...), cn), depth+1)
+			}
+		}
+	}
+
 	kids := append([]esi.Asset(nil), cd.ix.children[ship.ItemID]...)
 	sort.SliceStable(kids, func(i, j int) bool {
 		return cd.ix.nameOf(kids[i].TypeID) < cd.ix.nameOf(kids[j].TypeID)
 	})
 	for _, kid := range kids {
 		fam := assetFlagFamily(kid.LocationFlag)
-		if seen[fam] == nil {
-			seen[fam] = make(map[int64]*group)
+		sub := ""
+		if fam == "cargo" {
+			sub = humanAssetFlag(kid.LocationFlag)
 		}
-		g, ok := seen[fam][kid.TypeID]
-		if !ok {
-			g = &group{typeID: kid.TypeID}
-			if fam == "cargo" {
-				g.sub = humanAssetFlag(kid.LocationFlag)
-			}
-			seen[fam][kid.TypeID] = g
-			byFamily[fam] = append(byFamily[fam], g)
+		addItem(fam, kid, sub)
+		if len(cd.ix.children[kid.ItemID]) > 0 {
+			kn, _ := cd.ix.label(kid)
+			walkNested(kid, humanAssetFlag(kid.LocationFlag), []string{kn}, 1)
 		}
-		g.qty += kid.Quantity
 	}
 	for _, fam := range families {
 		groups := byFamily[fam.id]
@@ -821,7 +871,13 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 			sec.Note = fmt.Sprintf("%d Stacks", len(groups))
 		}
 		for _, g := range groups {
-			row := assetSlotRow{TypeID: g.typeID, Name: cd.ix.nameOf(g.typeID), Qty: g.qty, Sub: g.sub}
+			row := assetSlotRow{
+				TypeID:      g.typeID,
+				Name:        cd.ix.nameOf(g.typeID),
+				Qty:         g.qty,
+				Sub:         g.sub,
+				Highlighted: g.highlighted,
+			}
 			if unit, ok := lk.priceOf(g.typeID); ok {
 				row.ValueText = assetISK(unit * float64(g.qty))
 			}
@@ -892,6 +948,24 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 			}
 			hitChars[cd.ch.CharacterID] = true
 			_, _, containers := cd.ix.place(it)
+			var outerShip esi.Asset
+			for _, c := range containers {
+				if lk.shipTypes[c.TypeID] && c.IsSingleton {
+					outerShip = c
+					break
+				}
+			}
+			itemHref := st.href(map[string]string{
+				"item": strconv.FormatInt(it.ItemID, 10), "ship": "", "q": "",
+				"loc": st.viewLoc(), "page": "",
+			})
+			if outerShip.ItemID != 0 {
+				itemHref = st.href(map[string]string{
+					"ship": strconv.FormatInt(outerShip.ItemID, 10),
+					"item": strconv.FormatInt(it.ItemID, 10),
+					"q":    "", "loc": st.viewLoc(), "page": "",
+				})
+			}
 			name, typeName := cd.ix.label(it)
 			row := assetMatrixRow{
 				ItemID: it.ItemID, OwnerID: cd.ch.CharacterID, OwnerName: cd.ch.Name,
@@ -899,10 +973,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 				GroupName: lk.groupOf(it.TypeID),
 				Quantity:  esi.FormatInt(it.Quantity),
 				Note:      assetNote(it),
-				ItemHref: st.href(map[string]string{
-					"item": strconv.FormatInt(it.ItemID, 10), "ship": "", "q": "",
-					"loc": st.viewLoc(), "page": "",
-				}),
+				ItemHref:  itemHref,
 			}
 			row.Pip, row.PipClass = assetPip(lk, it.TypeID, row.GroupName)
 			row.IconURL = assetRowIconURL(lk, it.TypeID)

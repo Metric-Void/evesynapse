@@ -138,11 +138,12 @@ type assetMatrixRow struct {
 // assetSlotRow is one grouped line of the inspector: a module type
 // and how many of it are fitted (or stacked, in the cargo section).
 type assetSlotRow struct {
-	TypeID    int64
-	Name      string
-	Qty       int64
-	ValueText string
-	Sub       string // the cargo section's bay label
+	TypeID      int64
+	Name        string
+	Qty         int64
+	ValueText   string
+	Sub         string // the cargo section's bay label
+	Highlighted bool
 }
 
 // assetSlotSection is one slot family of the inspector.
