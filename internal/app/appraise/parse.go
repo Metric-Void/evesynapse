@@ -157,7 +157,7 @@ func bpAnnotation(inner string) (pl *pasteLine, ok bool) {
 		switch {
 		case tok == "bpo":
 			pl.HasFacts, pl.Copy = true, false
-		case tok == "bpc":
+		case tok == "bpc" || tok == "copy":
 			pl.HasFacts, pl.Copy = true, true
 		case reME.MatchString(tok):
 			pl.ME, _ = strconv.ParseInt(reME.FindStringSubmatch(tok)[1], 10, 64)
@@ -260,10 +260,13 @@ func trailingReadings(name string) []nameCandidate {
 	return out
 }
 
-// mutationBase strips one mutation prefix ("Abyssal ",
-// "Mutated ") from a name.
+// mutationBase strips one mutation prefix ("Abyssal ", "Mutated ", or any
+// mutaplasmid tier word) from a name.
 func mutationBase(name string) (string, bool) {
-	for _, p := range []string{"Abyssal ", "Mutated "} {
+	for _, p := range []string{
+		"Abyssal ", "Mutated ",
+		"Decayed ", "Gravid ", "Unstable ", "Radical ", "Glorified ", "Exigent ",
+	} {
 		if strings.HasPrefix(name, p) && len(name) > len(p) {
 			return strings.TrimSpace(name[len(p):]), true
 		}

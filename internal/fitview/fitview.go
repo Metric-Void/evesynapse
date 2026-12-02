@@ -89,6 +89,24 @@ type FitDocItem struct {
 	// electronic warfare on, movement off). Empty on anything else.
 	AbilitiesOn  []string `json:"abilitiesOn,omitempty"`
 	AbilitiesOff []string `json:"abilitiesOff,omitempty"`
+	// Blueprint carries copy or research facts parsed from an
+	// EFT cargo line annotation (e.g. [BPC, ME 2, TE 4, 4 runs]).
+	Blueprint *FitBlueprintFacts `json:"blueprint,omitempty"`
+	// AbyssalBase marks a line resolved by stripping a mutaplasmid
+	// prefix so callers know its rolls were not read.
+	AbyssalBase bool `json:"abyssalBase,omitempty"`
+}
+
+// FitBlueprintFacts holds optional blueprint copy or research
+// annotations parsed from an EFT cargo line.
+type FitBlueprintFacts struct {
+	Copy    bool  `json:"copy,omitempty"`
+	HasME   bool  `json:"hasMe,omitempty"`
+	ME      int64 `json:"me,omitempty"`
+	HasTE   bool  `json:"hasTe,omitempty"`
+	TE      int64 `json:"te,omitempty"`
+	HasRuns bool  `json:"hasRuns,omitempty"`
+	Runs    int64 `json:"runs,omitempty"`
 }
 
 // FamilyIn is the line's editor family given the types' natural
@@ -103,8 +121,11 @@ func (it FitDocItem) FamilyIn(familyOf map[int64]string) string {
 // fitDocLineKey is what makes two lines the same line: the type and
 // whether it rides in cargo.
 type fitDocLineKey struct {
-	typeID int64
-	cargo  bool
+	typeID      int64
+	cargo       bool
+	abyssalBase bool
+	hasBP       bool
+	bp          FitBlueprintFacts
 }
 
 // FitDoc is one fitting: the editor's working state and the
@@ -182,7 +203,11 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		if it.Qty > 10000 {
 			it.Qty = 10000
 		}
-		key := fitDocLineKey{it.TypeID, it.Cargo}
+		var bpVal FitBlueprintFacts
+		if it.Blueprint != nil {
+			bpVal = *it.Blueprint
+		}
+		key := fitDocLineKey{typeID: it.TypeID, cargo: it.Cargo, abyssalBase: it.AbyssalBase, hasBP: it.Blueprint != nil, bp: bpVal}
 		if j, ok := index[key]; ok {
 			// A second line's own charges follow the first line's
 			// instances.
@@ -3090,6 +3115,86 @@ var (
 // resolve against the local type table; anything unresolved is
 // reported as a note, never silently dropped. [empty] slot
 // lines are accepted and ignored.
+var (
+	eftBPME        = regexp.MustCompile(`^me[:=]?(\d+)$`)
+	eftBPTE        = regexp.MustCompile(`^te[:=]?(\d+)$`)
+	eftBPRuns      = regexp.MustCompile(`^(\d+)runs?$`)
+	eftBPRunsLabel = regexp.MustCompile(`^runs?[:=]?(\d+)$`)
+)
+
+func stripEFTMutationPrefix(name string) (string, bool) {
+	for _, p := range []string{
+		"Abyssal ", "Mutated ",
+		"Decayed ", "Gravid ", "Unstable ", "Radical ", "Glorified ", "Exigent ",
+	} {
+		if strings.HasPrefix(name, p) && len(name) > len(p) {
+			return strings.TrimSpace(name[len(p):]), true
+		}
+	}
+	return "", false
+}
+
+func stripEFTBPAnnotation(work string) (string, *FitBlueprintFacts) {
+	for _, pair := range [][2]string{{"(", ")"}, {"[", "]"}} {
+		if !strings.HasSuffix(work, pair[1]) {
+			continue
+		}
+		open := strings.LastIndex(work, pair[0])
+		if open < 0 {
+			continue
+		}
+		inner := work[open+1 : len(work)-1]
+		facts := &FitBlueprintFacts{}
+		hasFacts, explicitBPO := false, false
+		toks := strings.FieldsFunc(strings.ToLower(inner), func(r rune) bool {
+			return r == ' ' || r == ',' || r == ';' || r == '\t'
+		})
+		for i, tok := range toks {
+			switch {
+			case tok == "bpo":
+				hasFacts, explicitBPO, facts.Copy = true, true, false
+			case tok == "bpc" || tok == "copy":
+				hasFacts, facts.Copy = true, true
+			case eftBPME.MatchString(tok):
+				facts.ME, _ = strconv.ParseInt(eftBPME.FindStringSubmatch(tok)[1], 10, 64)
+				hasFacts, facts.HasME = true, true
+			case eftBPTE.MatchString(tok):
+				facts.TE, _ = strconv.ParseInt(eftBPTE.FindStringSubmatch(tok)[1], 10, 64)
+				hasFacts, facts.HasTE = true, true
+			case eftBPRuns.MatchString(tok):
+				facts.Runs, _ = strconv.ParseInt(eftBPRuns.FindStringSubmatch(tok)[1], 10, 64)
+				hasFacts, facts.HasRuns = true, true
+			case eftBPRunsLabel.MatchString(tok):
+				facts.Runs, _ = strconv.ParseInt(eftBPRunsLabel.FindStringSubmatch(tok)[1], 10, 64)
+				hasFacts, facts.HasRuns = true, true
+			case i+1 < len(toks) && (toks[i+1] == "runs" || toks[i+1] == "run"):
+				if n, err := strconv.ParseInt(tok, 10, 64); err == nil {
+					facts.Runs, hasFacts, facts.HasRuns = n, true, true
+				}
+			case (tok == "me" || tok == "te" || tok == "runs" || tok == "run") && i+1 < len(toks):
+				if n, err := strconv.ParseInt(toks[i+1], 10, 64); err == nil {
+					hasFacts = true
+					switch tok {
+					case "me":
+						facts.ME, facts.HasME = n, true
+					case "te":
+						facts.TE, facts.HasTE = n, true
+					default:
+						facts.Runs, facts.HasRuns = n, true
+					}
+				}
+			}
+		}
+		if hasFacts {
+			if facts.HasRuns && facts.Runs > 0 && !explicitBPO {
+				facts.Copy = true
+			}
+			return strings.TrimSpace(work[:open]), facts
+		}
+	}
+	return work, nil
+}
+
 func (app *Builder) ParseEFT(ctx context.Context, text string) (*FitDoc, []string) {
 	// The paste is bounded before any line is read: a real fit
 	// is a few dozen lines, so 64 KiB / 500 lines is generous
@@ -3118,6 +3223,17 @@ func (app *Builder) ParseEFT(ctx context.Context, text string) (*FitDoc, []strin
 		}
 		memo[name] = row
 		return row.TypeID, true
+	}
+	lookupWithTier := func(name string) (int64, bool, bool) {
+		if id, ok := lookup(name); ok {
+			return id, false, true
+		}
+		if base, ok := stripEFTMutationPrefix(name); ok {
+			if id, ok := lookup(base); ok {
+				return id, true, true
+			}
+		}
+		return 0, false, false
 	}
 
 	lines := strings.Split(text, "\n")
@@ -3156,28 +3272,46 @@ func (app *Builder) ParseEFT(ctx context.Context, text string) (*FitDoc, []strin
 			continue
 		}
 		qty := 1
+		hasQty := false
 		body := line
 		if m := EftQtyRe.FindStringSubmatch(line); m != nil {
 			if n, err := strconv.Atoi(m[2]); err == nil && n > 0 {
 				qty = n
+				hasQty = true
 				body = strings.TrimSpace(m[1])
 			}
 		}
-		if id, ok := lookup(body); ok {
-			if body != line {
+		cleanBody, bpFacts := stripEFTBPAnnotation(body)
+		if bpFacts != nil {
+			if !hasQty {
+				if m := EftQtyRe.FindStringSubmatch(cleanBody); m != nil {
+					if n, err := strconv.Atoi(m[2]); err == nil && n > 0 {
+						qty = n
+						hasQty = true
+						cleanBody = strings.TrimSpace(m[1])
+					}
+				}
+			}
+			if id, ok := lookup(cleanBody); ok {
+				doc.Items = append(doc.Items, FitDocItem{TypeID: id, Qty: qty, Cargo: true, Blueprint: bpFacts})
+				continue
+			}
+		}
+		if id, abyssalBase, ok := lookupWithTier(body); ok {
+			if hasQty {
 				counted[len(doc.Items)] = true
 			}
-			doc.Items = append(doc.Items, FitDocItem{TypeID: id, Qty: qty})
+			doc.Items = append(doc.Items, FitDocItem{TypeID: id, Qty: qty, AbyssalBase: abyssalBase})
 			continue
 		}
 		// A "Module, Charge" line: the charge is that module's own;
 		// SanitizeFitDoc folds a charge every module of the type
 		// shares into the type's.
 		if cut := strings.LastIndex(body, ", "); cut > 0 {
-			if modID, ok := lookup(strings.TrimSpace(body[:cut])); ok {
+			if modID, abyssalBase, ok := lookupWithTier(strings.TrimSpace(body[:cut])); ok {
 				if chargeID, ok := lookup(strings.TrimSpace(body[cut+2:])); ok {
-					item := FitDocItem{TypeID: modID, Qty: qty}
-					if body == line { // a counted line is cargo: it loads nothing
+					item := FitDocItem{TypeID: modID, Qty: qty, AbyssalBase: abyssalBase}
+					if !hasQty { // a counted line is cargo: it loads nothing
 						item.Charges = []int64{chargeID}
 					}
 					doc.Items = append(doc.Items, item)
