@@ -208,6 +208,19 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			return out, fmt.Errorf("appraisal: buy books: %w", err)
 		}
 	}
+	buyTargets := make(map[int64]pricing.BuyTarget, 2)
+	buyTarget := func(srcRegionID int64) pricing.BuyTarget {
+		reg := srcRegionID
+		if reg == 0 {
+			reg = regionID
+		}
+		if t, ok := buyTargets[reg]; ok {
+			return t
+		}
+		t := app.buyWalkTarget(ctx, reg)
+		buyTargets[reg] = t
+		return t
+	}
 
 	// Stored abyssal estimates for the singleton lines: a
 	// mutated item prices from its rolls, not its type.
@@ -416,7 +429,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 			case mode == module.AppraisalModeBuy:
 				sl := buyBooks[ln.TypeID]
-				w := pricing.WalkBook(sl.orders, "buy", qty)
+				w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID))
 				if w.FilledQty > 0 {
 					al.LineValue = w.TotalISK
 					if ln.Quantity > 0 {
@@ -447,7 +460,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 				buyU := ip.Buy
 				sl := buyBooks[ln.TypeID]
-				if w := pricing.WalkBook(sl.orders, "buy", qty); w.FilledQty > 0 {
+				if w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID)); w.FilledQty > 0 {
 					buyU = w.AvgUnitPrice
 					al.SlippagePct = w.SlippagePct
 					al.DepthNote = formatWalkNote(w, sl, true)

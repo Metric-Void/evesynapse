@@ -48,7 +48,21 @@ type Order struct {
 	MinVolume    int64
 	Duration     int32
 	LocationID   int64
+	SystemID     int64
+	Range        string
 	IsBuy        bool
+}
+
+// BuyTarget is the hub station a buy walk sells at, used to skip buy
+// orders whose range does not reach it. A zero StationID and SystemID
+// disables reach filtering.
+type BuyTarget struct {
+	StationID int64
+	SystemID  int64
+	// JumpsFrom returns the stargate jump distance from systemID to
+	// SystemID (false when unknown or unreachable). Nil skips jump-count
+	// checks for numeric ranges across different systems.
+	JumpsFrom func(systemID int64) (int, bool)
 }
 
 // HubStations is each hub region's main trade station: the market an

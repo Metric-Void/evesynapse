@@ -3,6 +3,7 @@ package pricing
 import (
 	"math"
 	"sort"
+	"strconv"
 )
 
 const (
@@ -157,15 +158,61 @@ func DepthMedian(sortedBestFirst []Order, targetQty int64, filterBuy bool) (medi
 	return (loPrice + hiPrice) / 2.0, totalVol, rawBest
 }
 
+// BuyOrderReaches reports whether a buy order's ESI range reaches target.
+// Empty or unknown range counts as reaching. A zero target disables the check.
+func BuyOrderReaches(o Order, target BuyTarget) bool {
+	if target.StationID == 0 && target.SystemID == 0 {
+		return true
+	}
+	switch o.Range {
+	case "", "region":
+		return true
+	case "station":
+		if target.StationID == 0 {
+			return true
+		}
+		return o.LocationID == target.StationID
+	case "solarsystem":
+		if target.SystemID != 0 && o.SystemID != 0 {
+			return o.SystemID == target.SystemID
+		}
+		if target.StationID != 0 && o.LocationID != 0 {
+			return o.LocationID == target.StationID
+		}
+		return true
+	default:
+		n, err := strconv.Atoi(o.Range)
+		if err != nil || n <= 0 {
+			return true
+		}
+		if target.SystemID != 0 && o.SystemID == target.SystemID {
+			return true
+		}
+		if target.StationID != 0 && o.LocationID == target.StationID {
+			return true
+		}
+		if target.SystemID != 0 && o.SystemID != 0 && target.JumpsFrom != nil {
+			d, ok := target.JumpsFrom(o.SystemID)
+			return ok && d <= n
+		}
+		return true
+	}
+}
+
 // WalkBook walks qty units against a best-first sorted order slice:
 //   - side == "sell": buys from sell orders (sorted price-ascending).
 //   - side == "buy":  sells into buy orders (sorted price-descending),
-//     skipping buy orders whose effective min_volume exceeds remaining qty.
+//     skipping buy orders whose range does not reach the optional BuyTarget
+//     or whose effective min_volume exceeds remaining qty.
 //
 // SlippagePct is always non-negative: worsening relative to BestUnitPrice.
-func WalkBook(sortedBestFirst []Order, side string, qty int64) BookWalkResult {
+func WalkBook(sortedBestFirst []Order, side string, qty int64, targets ...BuyTarget) BookWalkResult {
 	if qty <= 0 {
 		return BookWalkResult{}
+	}
+	var target BuyTarget
+	if len(targets) > 0 {
+		target = targets[0]
 	}
 	res := BookWalkResult{
 		RequestedQty: qty,
@@ -180,13 +227,18 @@ func WalkBook(sortedBestFirst []Order, side string, qty int64) BookWalkResult {
 		if o.Price <= 0 || o.VolumeRemain <= 0 {
 			continue
 		}
-		if isBuy && o.MinVolume > 1 {
-			effMin := o.MinVolume
-			if o.VolumeRemain < effMin {
-				effMin = o.VolumeRemain
-			}
-			if rem < effMin {
+		if isBuy {
+			if !BuyOrderReaches(o, target) {
 				continue
+			}
+			if o.MinVolume > 1 {
+				effMin := o.MinVolume
+				if o.VolumeRemain < effMin {
+					effMin = o.VolumeRemain
+				}
+				if rem < effMin {
+					continue
+				}
 			}
 		}
 		take := rem
