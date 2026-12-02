@@ -16,6 +16,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
 
@@ -246,12 +247,19 @@ func parseAbyssalAttributes(raw json.RawMessage) map[int64]float64 {
 	return out
 }
 
-func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem) *itemBasicStats {
+func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem, sheets map[int64]*itemsheet.Sheet) *itemBasicStats {
 	baseTypeID := ab.SourceTypeID
 	if baseTypeID <= 0 {
 		baseTypeID = ab.TypeID
 	}
-	return app.buildItemBasicStatsWithValues(ctx, baseTypeID, parseAbyssalAttributes(ab.Attributes))
+	sh, ok := sheets[baseTypeID]
+	if !ok {
+		sh = app.loadItemSheet(ctx, baseTypeID)
+		if sheets != nil {
+			sheets[baseTypeID] = sh
+		}
+	}
+	return app.buildItemBasicStatsFromSheet(ctx, baseTypeID, sh, parseAbyssalAttributes(ab.Attributes))
 }
 
 func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *assetInspector, itemID, typeID int64, isBPC bool) {
@@ -315,7 +323,7 @@ func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *ass
 				}
 				insp.ValueNote = formatAssetPriceNote(assetPriceTierAbyssal, asof, now)
 			}
-			insp.Stats = app.buildAbyssalBasicStats(ctx, ab)
+			insp.Stats = app.buildAbyssalBasicStats(ctx, ab, nil)
 			return
 		}
 	}
@@ -926,6 +934,9 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 	}
 	byFamily := make(map[string][]*group)
 	seen := make(map[string]map[groupKey]*group)
+	// Each base module's sheet loads once per render; every mutated
+	// row overlays its own rolls on a copy.
+	baseSheets := map[int64]*itemsheet.Sheet{}
 	addItem := func(fam string, it esi.Asset, sub string) {
 		if seen[fam] == nil {
 			seen[fam] = make(map[groupKey]*group)
@@ -1019,7 +1030,7 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 					if ab.Score.Valid {
 						row.RollScore = fmt.Sprintf("Roll %d/100", int(ab.Score.Float64*100+0.5))
 					}
-					row.Stats = app.buildAbyssalBasicStats(ctx, *ab)
+					row.Stats = app.buildAbyssalBasicStats(ctx, *ab, baseSheets)
 				}
 			}
 			sec.Rows = append(sec.Rows, row)

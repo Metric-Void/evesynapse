@@ -694,6 +694,11 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 // applying per-item rolled attribute values through itemsheet.Sheet.WithValues
 // when overlay is non-empty.
 func (app *Application) buildItemBasicStatsWithValues(ctx context.Context, typeID int64, overlay map[int64]float64) *itemBasicStats {
+	return app.buildItemBasicStatsFromSheet(ctx, typeID, app.loadItemSheet(ctx, typeID), overlay)
+}
+
+// loadItemSheet loads typeID's sheet, nil when the type has none.
+func (app *Application) loadItemSheet(ctx context.Context, typeID int64) *itemsheet.Sheet {
 	if typeID <= 0 {
 		return nil
 	}
@@ -702,6 +707,16 @@ func (app *Application) buildItemBasicStatsWithValues(ctx context.Context, typeI
 		if !errors.Is(err, itemsheet.ErrNotFound) {
 			logging.Errorf("items: sheet %d: %v", typeID, err)
 		}
+		return nil
+	}
+	return sh
+}
+
+// buildItemBasicStatsFromSheet is buildItemBasicStatsWithValues on an
+// already loaded sheet, which it never changes (the overlay works on a
+// copy), so one base sheet can serve several items in a render.
+func (app *Application) buildItemBasicStatsFromSheet(ctx context.Context, typeID int64, sh *itemsheet.Sheet, overlay map[int64]float64) *itemBasicStats {
+	if typeID <= 0 || sh == nil {
 		return nil
 	}
 	if len(overlay) > 0 {
