@@ -314,6 +314,9 @@ type Application struct {
 	// across the trade hub regions so concurrent hub sweeps always see
 	// each other's committed stats without lock-ordering conflicts.
 	hubConfirmMu sync.Mutex
+	// movers holds the ranked-mover rebuilds history ingest asked for
+	// (markMoversDirty, rebuildDirtyMovers).
+	movers moversRebuilds
 
 	// abyssalModelsMu guards abyssalModels, the per-family cached
 	// learned correction models reused across scoring passes while

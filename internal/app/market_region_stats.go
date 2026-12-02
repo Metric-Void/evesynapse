@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -998,6 +999,8 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	// basket values) are written for the hubs and the global market
 	// only; the surfaces that read them offer only those regions.
 	extras := storesHubExtras(regionID)
+	// When the ranked movers statement below starts (noteMoversBuilt).
+	var moversAt time.Time
 	if len(res.changed) > 0 {
 		// The stat pack's trend and mover figures (schemas 101, 188, 189),
 		// so a reader never sees today's prices beside yesterday's trends.
@@ -1014,6 +1017,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		// Ranked movers (schema 189), so Trends and Market Movers
 		// read stored rows in rank order with LIMIT only.
 		if extras {
+			moversAt = time.Now()
 			if err := refreshMarketMoversRankedTx(ctx, qtx, regionID, now); err != nil {
 				return res, fmt.Errorf("ranked movers: %w", err)
 			}
@@ -1259,6 +1263,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		return res, err
 	}
 	res.sweptAt = now
+	if !moversAt.IsZero() {
+		app.noteMoversBuilt(regionID, moversAt)
+	}
 	if pointSeed {
 		app.markRegionSeeded(ctx, pointTrendSeedKind, regionID)
 	}
@@ -1323,7 +1330,8 @@ func refreshMarketMoversRankedTx(ctx context.Context, qtx *db.Queries, regionID 
 }
 
 // refreshMarketMoversRanked refreshes one region's pre-ranked mover rows
-// atomically in its own transaction (called after history ingest updates).
+// atomically in its own transaction (rebuildDirtyMovers, after history
+// ingest changed the figures they rank on).
 func (app *Application) refreshMarketMoversRanked(ctx context.Context, regionID int64, now time.Time) error {
 	// The region's sweep rebuilds this table inside its own transaction
 	// under the same lock; without it the two delete-and-insert passes
@@ -1336,8 +1344,92 @@ func (app *Application) refreshMarketMoversRanked(ctx context.Context, regionID 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Its own ceiling, like the sweep's store: the ranking reads every
+	// stats row of the region.
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
+		return err
+	}
+	start := time.Now()
 	if err := refreshMarketMoversRankedTx(ctx, app.queries.WithTx(tx), regionID, now); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	app.noteMoversBuilt(regionID, start)
+	return nil
+}
+
+// moversRebuildGap is the least time between two rebuilds of one
+// region's ranked movers; history ingest asks for one after every
+// window it lands, and the hubs' sweeps rebuild them every 5 minutes.
+const moversRebuildGap = 5 * time.Minute
+
+// moversRebuilds tracks the regions whose ranked movers history ingest
+// left out of date (dirty, by when it asked) and when each region's
+// were last rebuilt, by rebuildDirtyMovers or inside a sweep.
+type moversRebuilds struct {
+	mu    sync.Mutex
+	dirty map[int64]time.Time
+	built map[int64]time.Time
+}
+
+// markMoversDirty asks for a rebuild of regionID's ranked movers after
+// the figures they rank on changed in the table. Only the regions that
+// store hub extras have ranked movers.
+func (app *Application) markMoversDirty(regionID int64) {
+	if !storesHubExtras(regionID) {
+		return
+	}
+	m := &app.movers
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.dirty == nil {
+		m.dirty = map[int64]time.Time{}
+	}
+	m.dirty[regionID] = time.Now()
+}
+
+// noteMoversBuilt records a rebuild of regionID's ranked movers whose
+// statement started at start. It clears a request made before then: that
+// statement read the figures the request was for.
+func (app *Application) noteMoversBuilt(regionID int64, start time.Time) {
+	m := &app.movers
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.built == nil {
+		m.built = map[int64]time.Time{}
+	}
+	if start.After(m.built[regionID]) {
+		m.built[regionID] = start
+	}
+	if asked, ok := m.dirty[regionID]; ok && !asked.After(start) {
+		delete(m.dirty, regionID)
+	}
+}
+
+// rebuildDirtyMovers rebuilds the ranked movers of every region marked
+// dirty whose last rebuild is at least moversRebuildGap old; the others
+// wait for a later call. The history lane calls it once a tick, so a
+// region's movers rebuild at most once per gap however many history
+// windows land in it.
+func (app *Application) rebuildDirtyMovers(ctx context.Context, now time.Time) {
+	m := &app.movers
+	m.mu.Lock()
+	var due []int64
+	for regionID := range m.dirty {
+		if now.Sub(m.built[regionID]) >= moversRebuildGap {
+			due = append(due, regionID)
+		}
+	}
+	m.mu.Unlock()
+	sort.Slice(due, func(i, j int) bool { return due[i] < due[j] })
+	for _, regionID := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := app.refreshMarketMoversRanked(ctx, regionID, now.UTC()); err != nil {
+			logging.Errorf("worker: ranked movers for region %d: %v", regionID, err)
+		}
+	}
 }
