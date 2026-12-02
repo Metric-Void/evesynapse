@@ -120,6 +120,7 @@ type AbyssalWant struct {
 	Attempts    int64         `json:"attempts"`
 	TriedAt     sql.NullTime  `json:"tried_at"`
 	Source      string        `json:"source"`
+	UserID      sql.NullInt64 `json:"user_id"`
 }
 
 type AccountLinkChoice struct {
@@ -1785,6 +1786,7 @@ type MarketBookOrder struct {
 	SystemID     int64     `json:"system_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	MinVolume    int64     `json:"min_volume"`
+	OrderRange   string    `json:"order_range"`
 }
 
 type MarketChange struct {

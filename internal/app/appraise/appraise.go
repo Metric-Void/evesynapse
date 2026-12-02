@@ -14,13 +14,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +95,10 @@ type snapLine struct {
 	// line when the snapshot was taken, with the warning that
 	// they are not a price. Never counted in any total.
 	AskNote string `json:"ask_note,omitempty"`
+	// RollsPending marks a linked mutated item whose rolls were still
+	// being read when the snapshot was saved: it shows its base item's
+	// price until they land, then its own (fillPendingRolls, on view).
+	RollsPending bool `json:"rolls_pending,omitempty"`
 }
 
 // snapUnresolved is one pasted line no name candidate could
@@ -272,6 +276,7 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 	for i, ln := range agg {
 		sl := snapLine{TypeID: ln.TypeID, Name: ln.Name, Qty: ln.Qty, Tier: module.AppraisalTierUnpriced, Note: ln.Note}
 		sl.ItemID = ln.ItemID
+		sl.RollsPending = ln.RollsPending
 		if ln.Facts.HasFacts {
 			if ln.Facts.Copy {
 				sl.Copy = true
@@ -302,6 +307,14 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 					sl.Note += fmt.Sprintf(" · median of %s copy listings", esi.FormatInt(al.SampleCount))
 				case module.AppraisalTierResearchMedian:
 					sl.Note += fmt.Sprintf(" · median of %s researched listings", esi.FormatInt(al.SampleCount))
+				case module.AppraisalTierEstimate:
+					if al.EstimateBasis != "" {
+						if sl.Note != "" {
+							sl.Note += " · " + al.EstimateBasis
+						} else {
+							sl.Note = al.EstimateBasis
+						}
+					}
 				}
 			}
 			if al.DepthNote != "" {
@@ -424,7 +437,7 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 	var queued map[int64]bool
 	if queueWants && len(byResulting) > 0 {
 		seenWant := map[int64]bool{}
-		var wantCands []abyssalWantCandidate
+		var wantCands []module.AbyssalWant
 		for _, pl := range parsed.Lines {
 			if pl.LinkItemID <= 0 || corpus[pl.LinkItemID] != nil {
 				continue
@@ -433,10 +446,42 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 				continue
 			}
 			seenWant[pl.LinkItemID] = true
-			wantCands = append(wantCands, abyssalWantCandidate{itemID: pl.LinkItemID, typeID: pl.LinkTypeID})
+			wantCands = append(wantCands, module.AbyssalWant{ItemID: pl.LinkItemID, TypeID: pl.LinkTypeID})
 		}
 		if len(wantCands) > 0 {
-			queued = app.queueAbyssalWants(ctx, wantCands)
+			// Read what we can now (one ESI call each, within the
+			// requester's allowance), so the saved appraisal prices
+			// them; queue the rest, which the result fills in live.
+			read := app.deps.ReadAbyssalItems(ctx, wantCands, appraisalSubmitWait)
+			var scoredIDs []int64
+			for id, scored := range read {
+				if scored {
+					scoredIDs = append(scoredIDs, id)
+				}
+			}
+			if len(scoredIDs) > 0 {
+				rows, err := app.queries.ListAbyssalItemsByIDs(ctx, scoredIDs)
+				if err != nil {
+					return nil, nil, fmt.Errorf("appraisal: abyssal items read now: %w", err)
+				}
+				for i := range rows {
+					corpus[rows[i].ItemID] = &rows[i]
+				}
+			}
+			var rest []module.AbyssalWant
+			for _, w := range wantCands {
+				if _, ok := read[w.ItemID]; !ok {
+					rest = append(rest, w)
+				}
+			}
+			queued = app.queueAbyssalWants(ctx, rest)
+			// Read but still scoring: the line waits like a queued
+			// one and fills in live when the score lands.
+			for id, scored := range read {
+				if !scored {
+					queued[id] = true
+				}
+			}
 		}
 	}
 	findHit := func(pl pasteLine) (*db.ListSDETypesByLowerNamesRow, nameCandidate) {
@@ -509,10 +554,13 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 // not on record. Exactly one return is meaningful: a nil
 // unresolved means the line resolved.
 const (
-	appraisalAbyssalWantsPerDay  = 200
-	appraisalAbyssalWantsPending = 5000
-	abyssalWantSourceAppraisal   = "appraisal"
-	abyssalWantPending           = "pending"
+	abyssalWantSourceAppraisal = "appraisal"
+	abyssalWantPendingState    = "pending"
+	// appraisalSubmitWait is how long a paste waits to read and score
+	// unknown abyssal links before saving; what is not done by then
+	// fills in live, where appraisalLiveWait applies.
+	appraisalSubmitWait = 3 * time.Second
+	appraisalLiveWait   = 15 * time.Second
 )
 
 type abyssalBaseOption struct {
@@ -520,64 +568,12 @@ type abyssalBaseOption struct {
 	Name   string
 }
 
-type abyssalWantCandidate struct {
-	itemID int64
-	typeID int64
-}
-
-// queueAbyssalWants queues unknown mutated items from an appraisal paste for
-// the worker's dogma fetch pass under source "appraisal", keeping the same
-// daily and total pending caps as the market API. Returns item IDs that are
-// now pending (newly queued or already waiting).
-func (app *page) queueAbyssalWants(ctx context.Context, cands []abyssalWantCandidate) map[int64]bool {
-	out := make(map[int64]bool, len(cands))
-	ids := make([]int64, len(cands))
-	for i, c := range cands {
-		ids[i] = c.itemID
-	}
-	wantState := make(map[int64]string)
-	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
-		for _, row := range rows {
-			wantState[row.ItemID] = row.State
-		}
-	}
-	sourceLeft, globalLeft := -1, -1
-	now := time.Now().UTC()
-	for _, c := range cands {
-		if state, ok := wantState[c.itemID]; ok {
-			out[c.itemID] = state == abyssalWantPending
-			continue
-		}
-		if sourceLeft < 0 {
-			sourceLeft, globalLeft = 0, 0
-			if n, err := app.queries.CountAbyssalWantsBySourceSince(ctx, db.CountAbyssalWantsBySourceSinceParams{
-				Source: abyssalWantSourceAppraisal, Since: now.Add(-24 * time.Hour),
-			}); err == nil {
-				if left := appraisalAbyssalWantsPerDay - n; left > 0 {
-					sourceLeft = int(left)
-				}
-			}
-			if n, err := app.queries.CountPendingAbyssalWants(ctx); err == nil {
-				if left := appraisalAbyssalWantsPending - n; left > 0 {
-					globalLeft = int(left)
-				}
-			}
-		}
-		if sourceLeft == 0 || globalLeft == 0 {
-			continue
-		}
-		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{
-			ItemID: c.itemID, TypeID: c.typeID, KeyID: sql.NullInt64{},
-			Source: abyssalWantSourceAppraisal, RequestedAt: now,
-		}); err != nil {
-			logging.Errorf("appraisal: queue abyssal %d: %v", c.itemID, err)
-			continue
-		}
-		sourceLeft--
-		globalLeft--
-		out[c.itemID] = true
-	}
-	return out
+// queueAbyssalWants queues unknown mutated items from an appraisal paste
+// for the worker's dogma fetch under source "appraisal", for the signed-in
+// account (or a signed-out paste) within the queue's limits. Returns item
+// IDs that are now pending (newly queued or already waiting).
+func (app *page) queueAbyssalWants(ctx context.Context, cands []module.AbyssalWant) map[int64]bool {
+	return app.deps.QueueAbyssalWants(ctx, abyssalWantSourceAppraisal, app.deps.UserID(ctx), cands)
 }
 
 func resolveLinked(pl pasteLine, row *db.AbyssalItem,
@@ -609,6 +605,9 @@ func resolveLinked(pl pasteLine, row *db.AbyssalItem,
 		}
 		return resolvedLine{
 			TypeID: base.TypeID, Name: canonName(base.TypeID, base.Name), Qty: 1,
+			// The item's own id rides along, so the saved line can find
+			// its rolls when they land (fillPendingRolls).
+			ItemID:      pl.LinkItemID,
 			AbyssalBase: true, LinkMiss: true, LinkQueued: linkQueued, Facts: pl,
 		}, nil
 	}
@@ -671,7 +670,28 @@ func (app *page) resolveEFT(ctx context.Context, input string) ([]resolvedLine, 
 	}
 	add(doc.ShipTypeID, 1)
 	for _, it := range doc.Items {
-		add(it.TypeID, int64(it.Qty))
+		if it.TypeID <= 0 || it.Qty <= 0 {
+			continue
+		}
+		rl := resolvedLine{
+			TypeID:      it.TypeID,
+			Name:        app.deps.TypeName(ctx, it.TypeID),
+			Qty:         int64(it.Qty),
+			AbyssalBase: it.AbyssalBase,
+		}
+		if bp := it.Blueprint; bp != nil {
+			rl.Facts = pasteLine{
+				HasFacts: true,
+				Copy:     bp.Copy,
+				HasME:    bp.HasME,
+				ME:       bp.ME,
+				HasTE:    bp.HasTE,
+				TE:       bp.TE,
+				HasRuns:  bp.HasRuns,
+				Runs:     bp.Runs,
+			}
+		}
+		resolved = append(resolved, rl)
 	}
 	chargeQty := map[int64]int64{}
 	for _, p := range doc.LoadedChargePairs() {
@@ -694,6 +714,8 @@ func (app *page) resolveEFT(ctx context.Context, input string) ([]resolvedLine, 
 			unresolved = append(unresolved, snapUnresolved{
 				Text: name, Qty: 1, Reason: "That ship name is not in the item database.",
 			})
+		case strings.HasSuffix(note, fitview.AbyssalBaseNoteSuffix):
+			// The line already says it is priced as its base item.
 		default:
 			kept = append(kept, note)
 		}
@@ -712,6 +734,9 @@ type aggLine struct {
 	// so a copy line reaches the appraisal core AS a copy:
 	// without them it would price at its original's figure.
 	Facts pasteLine
+	// RollsPending: a linked mutated item whose rolls are still being
+	// read; the saved line fills in when they land.
+	RollsPending bool
 }
 
 // aggregateLines merges same-type lines that carry the same
@@ -731,7 +756,7 @@ func aggregateLines(resolved []resolvedLine) []aggLine {
 			continue
 		}
 		seen[key] = len(out)
-		out = append(out, aggLine{TypeID: ln.TypeID, ItemID: ln.ItemID, Name: ln.Name, Qty: ln.Qty, Note: note, Facts: ln.Facts})
+		out = append(out, aggLine{TypeID: ln.TypeID, ItemID: ln.ItemID, Name: ln.Name, Qty: ln.Qty, Note: note, Facts: ln.Facts, RollsPending: ln.LinkMiss && ln.LinkQueued})
 	}
 	return out
 }
@@ -843,7 +868,7 @@ func lineNote(ln resolvedLine) string {
 	case ln.NoEstimate:
 		parts = append(parts, "Base item price: we hold this item's rolls but have no estimate for it yet")
 	case ln.LinkMiss && ln.LinkQueued:
-		parts = append(parts, "Base item price. Rolls requested. Reprice in a minute.")
+		parts = append(parts, "Base item price for now: reading this item's rolls")
 	case ln.LinkMiss:
 		parts = append(parts, "Base item price: this item's rolls are not in our records")
 	case ln.AbyssalBase:
@@ -908,6 +933,11 @@ type resultView struct {
 	SellItemsNone    string   // priced items with no sale order to undercut there, comma-joined
 	SellItemsSkipped []string // priced items skipped because the cheapest sell sits far below house price
 
+	// LiveURL is the fragment a stored result polls while RollsPending:
+	// some line is still reading its mutated item's rolls.
+	LiveURL      string
+	RollsPending bool
+
 	HubStrip   []hubTotal
 	Basis      pricingBasis
 	Hubs       module.RegionPicker // hub choices for the reprice form
@@ -922,13 +952,16 @@ type resultView struct {
 
 // appraiseView is the page body.
 type appraiseView struct {
-	Result    *resultView
-	Reprocess *reprocessView
-	Saved     []savedRow
-	SignedIn  bool
-	Input     string
-	Basis     pricingBasis
-	Hubs      module.RegionPicker
+	Result        *resultView
+	Reprocess     *reprocessView
+	Saved         []savedRow
+	SavedTotal    int64
+	SavedNewerURL string
+	SavedOlderURL string
+	SignedIn      bool
+	Input         string
+	Basis         pricingBasis
+	Hubs          module.RegionPicker
 }
 
 // savedRow is one entry of the owner's appraisal list.
@@ -1191,6 +1224,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			if !ln.AsOf.IsZero() {
 				rl.AsOf = ln.AsOf.Format("Jan 2, 3:04 PM")
 				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
+					ln.Tier == module.AppraisalTierEstimate ||
 					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierResearchMedian) && time.Since(ln.AsOf) > typicalFreshAge {
 					rl.AsOf += " (" + app.deps.AgeText(ln.AsOf) + ")"
 				}
@@ -1199,7 +1233,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier] - globalCounts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d × %s", n, tierLabelWithBasis(tier, basis)))
 		}
@@ -1225,9 +1259,19 @@ func snapshotHasItemLines(snap *snapshot) bool {
 	return snap != nil && len(snap.Lines) > 0
 }
 
-func inputHash(input string) string {
-	sum := sha256.Sum256([]byte(input))
-	return hex.EncodeToString(sum[:])
+// appraisalKeyHash marks saves of the same appraisal (paste text plus
+// pricing basis: region, mode, percent, multiplier and exclusions), so
+// dated versions of one appraisal can be grouped later.
+func appraisalKeyHash(input string, snap *snapshot) string {
+	mult := snap.Multiplier
+	if mult < 1 {
+		mult = 1
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "v2\x00%d\x00%s\x00%.4f\x00%d\x00%s\x00%s",
+		snap.Basis.RegionID, snap.Basis.Mode, snap.Basis.Percent,
+		mult, snap.ExcludeText, input)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func newShareToken() (string, error) {
@@ -1250,12 +1294,15 @@ func (app *page) saveAppraisal(ctx context.Context, userID int64, anonymous bool
 	if err != nil {
 		return 0, "", err
 	}
+	// Every save is its own row, a repeat save included: an earlier
+	// appraisal and its share link keep the prices they were made at.
+	hash := appraisalKeyHash(input, snap)
 	token, err := newShareToken()
 	if err != nil {
 		return 0, "", err
 	}
 	id, err := app.queries.InsertUserAppraisal(ctx, db.InsertUserAppraisalParams{
-		UserID: userID, InputText: input, InputHash: inputHash(input), ShareToken: token,
+		UserID: userID, InputText: input, InputHash: hash, ShareToken: token,
 		Snapshot: raw, TotalValue: snap.TotalValue,
 		PricedLines: int64(snap.PricedLines), TotalLines: int64(snap.TotalLines),
 		IsAnonymous: anonymous,
@@ -1298,7 +1345,7 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 		// tiers are basis-independent, so the snapshot's own
 		// value stands at every hub.
 		if !ln.Copy && ln.ItemID == 0 &&
-			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierAbyssal) {
+			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate || ln.Tier == module.AppraisalTierAbyssal) {
 			fixed += ln.LineValue
 			continue
 		}
@@ -1356,13 +1403,93 @@ func storedSnapshot(row db.UserAppraisal) *snapshot {
 
 // storedResult rebuilds a stored row's result view: the
 // snapshot renders verbatim, never repriced.
+// appraisalLiveURL is the fragment a stored result polls while its
+// lines read their rolls (handleAppraiseLive).
+func appraisalLiveURL(row db.UserAppraisal) string {
+	return "/market/appraise/s/" + row.ShareToken + "/live"
+}
+
+// fillPendingRolls prices the lines of a stored snapshot whose mutated
+// items were still reading their rolls when it was saved, from what has
+// been stored since: a database read, never an ESI call. Lines priced
+// when saved never change. It reports whether any line still waits.
+func (app *page) fillPendingRolls(ctx context.Context, snap *snapshot) bool {
+	var ids []int64
+	for _, l := range snap.Lines {
+		if l.RollsPending && l.ItemID > 0 {
+			ids = append(ids, l.ItemID)
+		}
+	}
+	if len(ids) == 0 {
+		return false
+	}
+	items := map[int64]*db.AbyssalItem{}
+	if rows, err := app.queries.ListAbyssalItemsByIDs(ctx, ids); err == nil {
+		for i := range rows {
+			items[rows[i].ItemID] = &rows[i]
+		}
+	} else {
+		logging.Errorf("appraisal: pending rolls: %v", err)
+		return true
+	}
+	waiting := map[int64]bool{}
+	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
+		for _, w := range rows {
+			if w.State == abyssalWantPendingState {
+				waiting[w.ItemID] = true
+			}
+		}
+	}
+	still := false
+	for i := range snap.Lines {
+		l := &snap.Lines[i]
+		if !l.RollsPending || l.ItemID <= 0 {
+			continue
+		}
+		ab := items[l.ItemID]
+		switch {
+		case ab != nil && ab.EstValue.Valid && ab.EstValue.Float64 > 0:
+			old, wasPriced := l.LineValue, l.Priced
+			l.UnitPrice = ab.EstValue.Float64
+			l.LineValue = l.UnitPrice * float64(l.Qty)
+			l.Tier = module.AppraisalTierAbyssal
+			if ab.ScoredAt.Valid {
+				l.AsOf = ab.ScoredAt.Time
+			}
+			l.Note = abyssalEstimateNote(ab)
+			l.Priced = true
+			if wasPriced {
+				snap.TotalValue += l.LineValue - old
+			} else {
+				snap.TotalValue += l.LineValue
+				snap.PricedLines++
+			}
+			l.RollsPending = false
+		case waiting[l.ItemID] || (ab != nil && !ab.ScoredAt.Valid):
+			still = true
+		case ab != nil:
+			l.RollsPending = false
+			l.Note = "Base item price: we hold this item's rolls but have no estimate for it yet"
+		default:
+			l.RollsPending = false
+			l.Note = "Base item price: this item's rolls could not be read"
+		}
+	}
+	return still
+}
+
 func (app *page) storedResult(ctx context.Context, row db.UserAppraisal) (*resultView, error) {
 	var snap snapshot
 	if err := json.Unmarshal(row.Snapshot, &snap); err != nil {
 		return nil, err
 	}
+	pending := app.fillPendingRolls(ctx, &snap)
 	v := app.buildResult(ctx, &snap)
 	v.Created = row.CreatedAt.Format("Jan 2, 2006, 3:04 PM")
+	if pending {
+		v.RollsPending = true
+		v.LiveURL = appraisalLiveURL(row)
+	}
 	return v, nil
 }
 
@@ -1388,11 +1515,99 @@ func (app *page) savedBasisText(ctx context.Context, row db.UserAppraisal) strin
 	return text
 }
 
-func (app *page) savedList(ctx context.Context, userID int64) []savedRow {
-	rows, err := app.queries.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: userID, Limit: 20})
+const savedPageSize = 20
+
+func savedPageURL(activeID int64, param string, cursorID int64) string {
+	v := url.Values{}
+	if activeID > 0 {
+		v.Set("a", strconv.FormatInt(activeID, 10))
+	}
+	v.Set(param, strconv.FormatInt(cursorID, 10))
+	return "/market/appraise/?" + v.Encode()
+}
+
+func (app *page) savedListPage(ctx context.Context, userID, beforeID, afterID, activeID int64) ([]savedRow, int64, string, string) {
+	total, err := app.queries.CountUserAppraisals(ctx, userID)
 	if err != nil {
-		logging.Errorf("appraisal: list saved: %v", err)
+		logging.Errorf("appraisal: count saved: %v", err)
+		return nil, 0, "", ""
+	}
+	if total == 0 {
+		return nil, 0, "", ""
+	}
+	var (
+		rows     []db.UserAppraisal
+		hasNewer bool
+		hasOlder bool
+	)
+	loadFirst := func() error {
+		beforeID, afterID = 0, 0
+		r, err := app.queries.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{
+			UserID: userID, Limit: savedPageSize + 1,
+		})
+		if err != nil {
+			return err
+		}
+		if len(r) > savedPageSize {
+			hasOlder = true
+			r = r[:savedPageSize]
+		}
+		rows = r
 		return nil
+	}
+	switch {
+	case beforeID > 0:
+		r, err := app.queries.ListUserAppraisalsBefore(ctx, db.ListUserAppraisalsBeforeParams{
+			UserID: userID, BeforeID: beforeID, RowLimit: savedPageSize + 1,
+		})
+		if err != nil {
+			logging.Errorf("appraisal: list saved before %d: %v", beforeID, err)
+			return nil, total, "", ""
+		}
+		if len(r) == 0 {
+			if err := loadFirst(); err != nil {
+				logging.Errorf("appraisal: list saved: %v", err)
+				return nil, total, "", ""
+			}
+		} else {
+			if len(r) > savedPageSize {
+				hasOlder = true
+				r = r[:savedPageSize]
+			}
+			rows = r
+			hasNewer, _ = app.queries.HasNewerUserAppraisal(ctx, db.HasNewerUserAppraisalParams{
+				UserID: userID, AfterID: rows[0].ID,
+			})
+		}
+	case afterID > 0:
+		r, err := app.queries.ListUserAppraisalsAfter(ctx, db.ListUserAppraisalsAfterParams{
+			UserID: userID, AfterID: afterID, RowLimit: savedPageSize + 1,
+		})
+		if err != nil {
+			logging.Errorf("appraisal: list saved after %d: %v", afterID, err)
+			return nil, total, "", ""
+		}
+		if len(r) <= savedPageSize {
+			if err := loadFirst(); err != nil {
+				logging.Errorf("appraisal: list saved: %v", err)
+				return nil, total, "", ""
+			}
+		} else {
+			hasNewer = true
+			r = r[:savedPageSize]
+			for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+				r[i], r[j] = r[j], r[i]
+			}
+			rows = r
+			hasOlder, _ = app.queries.HasOlderUserAppraisal(ctx, db.HasOlderUserAppraisalParams{
+				UserID: userID, BeforeID: rows[len(rows)-1].ID,
+			})
+		}
+	default:
+		if err := loadFirst(); err != nil {
+			logging.Errorf("appraisal: list saved: %v", err)
+			return nil, total, "", ""
+		}
 	}
 	out := make([]savedRow, 0, len(rows))
 	for _, row := range rows {
@@ -1403,7 +1618,16 @@ func (app *page) savedList(ctx context.Context, userID int64) []savedRow {
 			Basis:    app.savedBasisText(ctx, row), Failed: row.TotalValue == 0,
 		})
 	}
-	return out
+	var newerURL, olderURL string
+	if len(rows) > 0 {
+		if hasNewer {
+			newerURL = savedPageURL(activeID, "after", rows[0].ID)
+		}
+		if hasOlder {
+			olderURL = savedPageURL(activeID, "before", rows[len(rows)-1].ID)
+		}
+	}
+	return out, total, newerURL, olderURL
 }
 
 // anonSavedList shapes the cookie's anonymous appraisals in
@@ -1464,27 +1688,35 @@ func (app *page) handleAppraisePage(w http.ResponseWriter, r *http.Request) {
 	basis := app.basisFromValues(ctx, app.rememberedBasis(ctx, r, userID), r.URL.Query())
 	view := app.consoleView(ctx, data, basis)
 	if userID > 0 {
-		view.Saved = app.savedList(ctx, userID)
+		var activeID, beforeID, afterID int64
 		if raw := r.URL.Query().Get("a"); raw != "" {
 			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				activeID = id
 				if row, err := app.queries.GetUserAppraisal(ctx, db.GetUserAppraisalParams{ID: id, UserID: userID}); err == nil {
 					if res, err := app.storedResult(ctx, row); err == nil {
-						app.attachHubStrip(ctx, storedSnapshot(row), res)
-						res.OwnID = row.ID
-						res.ShareURL = "/market/appraise/s/" + row.ShareToken + "/"
-						res.RepriceURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/reprice"
-						res.CanDelete = true
-						res.DeleteURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/delete"
+						app.decorateOwnResult(ctx, res, row)
 						view.Result = res
 					}
 				}
 			}
 			if view.Result == nil {
 				data.Error = "That appraisal could not be found."
+				activeID = 0
 			}
 		}
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				beforeID = id
+			}
+		} else if raw := r.URL.Query().Get("after"); raw != "" {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				afterID = id
+			}
+		}
+		view.Saved, view.SavedTotal, view.SavedNewerURL, view.SavedOlderURL = app.savedListPage(ctx, userID, beforeID, afterID, activeID)
 	} else {
 		view.Saved = app.anonSavedList(ctx, app.anonHistory().Tokens(ctx, r))
+		view.SavedTotal = int64(len(view.Saved))
 	}
 	data.Appraise = view
 	app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)
@@ -1528,9 +1760,10 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		if userID > 0 {
-			view.Saved = app.savedList(ctx, userID)
+			view.Saved, view.SavedTotal, view.SavedNewerURL, view.SavedOlderURL = app.savedListPage(ctx, userID, 0, 0, 0)
 		} else {
 			view.Saved = app.anonSavedList(ctx, app.anonHistory().Tokens(ctx, r))
+			view.SavedTotal = int64(len(view.Saved))
 		}
 		data.Appraise = view
 		app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)
@@ -1588,6 +1821,91 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 // time, which is what its 180-day expiry counts from. Its
 // creator (account owner, or the history-cookie holder for an
 // anonymous appraisal) also gets the delete control.
+// decorateOwnResult shapes a stored result for its owner's view
+// (?a=<id>): the hub strip, its links and delete.
+func (app *page) decorateOwnResult(ctx context.Context, res *resultView, row db.UserAppraisal) {
+	app.attachHubStrip(ctx, storedSnapshot(row), res)
+	res.OwnID = row.ID
+	res.ShareURL = "/market/appraise/s/" + row.ShareToken + "/"
+	res.RepriceURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/reprice"
+	res.CanDelete = true
+	res.DeleteURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/delete"
+	if res.LiveURL != "" {
+		res.LiveURL += "?view=own"
+	}
+}
+
+// decorateSharedResult shapes a stored result for the share link's
+// view: the hub strip, the token links, and delete for whoever may.
+func (app *page) decorateSharedResult(ctx context.Context, r *http.Request, res *resultView, row db.UserAppraisal, userID int64) {
+	app.attachHubStrip(ctx, storedSnapshot(row), res)
+	res.Shared = true
+	res.ShareURL = "/market/appraise/s/" + row.ShareToken + "/"
+	res.RepriceURL = "/market/appraise/s/" + row.ShareToken + "/reprice"
+	switch {
+	case row.IsAnonymous:
+		if app.anonHistory().Has(ctx, r, row.ShareToken) {
+			res.CanDelete = true
+			res.DeleteURL = "/market/appraise/s/" + row.ShareToken + "/delete"
+		}
+	case userID > 0 && row.UserID == userID:
+		res.CanDelete = true
+		res.DeleteURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/delete"
+	}
+}
+
+// handleAppraiseLive serves GET /market/appraise/s/{token}/live: the
+// stored result panel, for a page whose lines are still reading their
+// mutated items' rolls. Its live region polls this until no line waits
+// (data-poll-state turns "done"), shaped like the page it came from.
+func (app *page) handleAppraiseLive(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	row, err := app.queries.GetUserAppraisalByShareToken(ctx, chi.URLParam(r, "token"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Lines still waiting on rolls nobody has read yet: read them now,
+	// with the longer live wait, rather than leave them to the queue.
+	if snap := storedSnapshot(row); snap != nil {
+		var ids []int64
+		for _, l := range snap.Lines {
+			if l.RollsPending && l.ItemID > 0 {
+				ids = append(ids, l.ItemID)
+			}
+		}
+		if len(ids) > 0 {
+			if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
+				var wants []module.AbyssalWant
+				for _, w := range rows {
+					if w.State == abyssalWantPendingState {
+						wants = append(wants, module.AbyssalWant{ItemID: w.ItemID, TypeID: w.TypeID})
+					}
+				}
+				if len(wants) > 0 {
+					app.deps.ReadAbyssalItems(ctx, wants, appraisalLiveWait)
+				}
+			}
+		}
+	}
+	res, err := app.storedResult(ctx, row)
+	if err != nil {
+		logging.Errorf("appraisal: live snapshot: %v", err)
+		http.Error(w, "That appraisal could not be read.", http.StatusInternalServerError)
+		return
+	}
+	if res.LiveURL == "" {
+		res.LiveURL = appraisalLiveURL(row) // settled: renders data-poll-state="done"
+	}
+	userID := app.deps.UserID(ctx)
+	if r.URL.Query().Get("view") == "own" && userID > 0 && row.UserID == userID && !row.IsAnonymous {
+		app.decorateOwnResult(ctx, res, row)
+	} else {
+		app.decorateSharedResult(ctx, r, res, row, userID)
+	}
+	app.deps.RenderFragment(w, "market_appraise.html", "ap-result", &appraiseView{Result: res})
+}
+
 func (app *page) handleAppraiseShare(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := &PageData{ShellData: app.deps.PublicShell(ctx)}
@@ -1609,21 +1927,11 @@ func (app *page) handleAppraiseShare(w http.ResponseWriter, r *http.Request) {
 		app.deps.Render(ctx, w, http.StatusInternalServerError, "market_appraise.html", data)
 		return
 	}
-	app.attachHubStrip(ctx, storedSnapshot(row), res)
-	res.Shared = true
-	res.ShareURL = "/market/appraise/s/" + row.ShareToken + "/"
-	res.RepriceURL = "/market/appraise/s/" + row.ShareToken + "/reprice"
+	app.decorateSharedResult(ctx, r, res, row, userID)
 	if row.IsAnonymous {
 		if err := app.queries.TouchUserAppraisalByToken(ctx, token); err != nil {
 			logging.Errorf("appraisal: touch %s: %v", token, err)
 		}
-		if app.anonHistory().Has(ctx, r, token) {
-			res.CanDelete = true
-			res.DeleteURL = "/market/appraise/s/" + token + "/delete"
-		}
-	} else if userID > 0 && row.UserID == userID {
-		res.CanDelete = true
-		res.DeleteURL = "/market/appraise/" + strconv.FormatInt(row.ID, 10) + "/delete"
 	}
 	view := app.consoleView(ctx, data, app.storedBasis(ctx, row))
 	view.Result = res

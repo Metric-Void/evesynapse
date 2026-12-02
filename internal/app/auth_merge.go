@@ -71,6 +71,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "user_profit_prefs", Column: "user_id", Key: []string{}},
 	{Table: "asset_location_values", Column: "user_id", Key: []string{"character_id", "location_id"}},
 	{Table: "asset_item_values", Column: "user_id", Key: []string{"character_id", "item_id"}},
+	{Table: "abyssal_wants", Column: "user_id"},
 	{Table: "blueprint_pins", Column: "user_id", Key: []string{"blueprint_type_id"}},
 	{Table: "briefing_dismissals", Column: "user_id", Key: []string{"line_key"}},
 	{Table: "clone_names", Column: "user_id", Key: []string{"character_id", "clone_id"}},

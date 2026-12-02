@@ -450,6 +450,10 @@ const (
 	// from, because every type-level price for a blueprint
 	// type is its original's price.
 	AppraisalTierCopyMedian = "copy_median"
+	// AppraisalTierCopyRunsEstimate: a copy whose run count has
+	// no stored median, priced from the type's nearest stored run
+	// counts (CopyRunsEstimate).
+	AppraisalTierCopyRunsEstimate = "copy_runs_estimate"
 	// AppraisalTierResearchMedian: the stored median ask of
 	// single-blueprint contracts for a researched original's type
 	// at its exact material and time efficiency (schema 108). The
@@ -569,6 +573,28 @@ type AskEvidence struct {
 	Count     int64
 }
 
+// AbyssalWant is one mutated item to have its rolls fetched.
+type AbyssalWant struct {
+	ItemID int64
+	TypeID int64
+}
+
+type abyssalRequesterKey struct{}
+
+// WithAbyssalRequester marks ctx with who is asking for abyssal roll
+// lookups ("u:<account>" signed in, "ip:<address>" signed out), the
+// key their lookup allowance is kept under (in memory only).
+func WithAbyssalRequester(ctx context.Context, requester string) context.Context {
+	return context.WithValue(ctx, abyssalRequesterKey{}, requester)
+}
+
+// AbyssalRequesterFrom returns the requester WithAbyssalRequester set,
+// or "".
+func AbyssalRequesterFrom(ctx context.Context) string {
+	s, _ := ctx.Value(abyssalRequesterKey{}).(string)
+	return s
+}
+
 // Note words the asks for the line beside an unpriced item, with
 // the warning that they are not a price.
 func (a AskEvidence) Note() string {
@@ -606,9 +632,13 @@ type AppraisedLine struct {
 	// that no stored research median covers, so it priced at the
 	// unresearched original's figure; readers say so.
 	ResearchUnmatched bool
-	// SampleCount is how many listings the stored copy or research
-	// median behind the price stands on; zero for every other tier.
+	// SampleCount is how many listings the stored copy median,
+	// research median, or contract estimate behind the price
+	// stands on; zero for every other tier.
 	SampleCount int64
+	// EstimateBasis words a stored estimate's provenance
+	// (for example "from 19 contract asks"); empty otherwise.
+	EstimateBasis string
 	// DepthNote describes how a walked line filled (buy mode, split,
 	// CostToBuy, or slippage warning); empty otherwise.
 	DepthNote string
@@ -1289,6 +1319,23 @@ type Deps interface {
 	// gap with a warning, never used as a price. ok is false when
 	// the type is priced or nobody is asking.
 	AskEvidence(ctx context.Context, typeID int64) (AskEvidence, bool)
+	// QueueAbyssalWants queues mutated items for the worker's dogma
+	// fetch under source, for userID (0 when signed out), within the
+	// queue's limits. It returns the item IDs now pending: newly
+	// queued or already waiting.
+	QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []AbyssalWant) map[int64]bool
+	// ReadAbyssalItems reads unknown mutated items' rolls from ESI
+	// and scores them within wait, inside the requester's lookup
+	// allowance (AbyssalRequesterFrom) and ESI's error budget. It maps
+	// each item read to whether its score landed in time; callers
+	// queue the rest.
+	ReadAbyssalItems(ctx context.Context, wants []AbyssalWant, wait time.Duration) map[int64]bool
+	// AbyssalRequester names who is asking in r: the signed-in account,
+	// else the visitor's address (kept in memory only).
+	AbyssalRequester(r *http.Request) string
+	// EstimateBasis returns the plain-English provenance behind a
+	// stored estimate (sample count and source), or "" when none.
+	EstimateBasis(ctx context.Context, typeID int64) string
 	LoadCorpSnapshot(ctx context.Context, characterID int64, kind string, out any) bool
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData

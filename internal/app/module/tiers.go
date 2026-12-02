@@ -22,7 +22,7 @@ func IsTypicalTier(tier string) bool {
 func TierLabel(tier, hub string) string {
 	switch tier {
 	case AppraisalTierWorth:
-		return "Our " + hub + " recent trades"
+		return "Our " + hub + " market price (Mark)"
 	case AppraisalTierBestSell:
 		return "Our " + hub + " best sell"
 	case AppraisalTierTypical:
@@ -45,6 +45,8 @@ func TierLabel(tier, hub string) string {
 		return "Our abyssal estimate"
 	case AppraisalTierCopyMedian:
 		return "Our copy median"
+	case AppraisalTierCopyRunsEstimate:
+		return "Our copy estimate"
 	case AppraisalTierResearchMedian:
 		return "Our research median"
 	case AppraisalTierFallback:

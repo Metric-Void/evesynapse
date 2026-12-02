@@ -1650,14 +1650,14 @@ WHERE id IN (
 DELETE FROM market_book_orders
 WHERE region_id = $1;
 -- name: ListMarketBookOrders :many
-SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume
+SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume, order_range
 FROM market_book_orders
 WHERE region_id = $1 AND type_id = $2
 ORDER BY is_buy_order, rank;
 -- name: ListMarketBookSideOrdersForTypes :many
 -- One side of the stored books for a set of types, best order first
 -- (rank 0 is the highest buy or the lowest sell).
-SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, updated_at
+SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at
 FROM market_book_orders
 WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND is_buy_order = sqlc.arg(is_buy_order)
 ORDER BY type_id, rank;

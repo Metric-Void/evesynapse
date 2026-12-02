@@ -41,7 +41,11 @@ var Module = module.Module{
 	}},
 	Routes: func(r chi.Router, deps module.Deps) {
 		h := func(f func(*page, http.ResponseWriter, *http.Request)) http.HandlerFunc {
-			return func(w http.ResponseWriter, req *http.Request) { f(newPage(deps), w, req) }
+			return func(w http.ResponseWriter, req *http.Request) {
+				// Abyssal roll lookups spend the requester's allowance.
+				req = req.WithContext(module.WithAbyssalRequester(req.Context(), deps.AbyssalRequester(req)))
+				f(newPage(deps), w, req)
+			}
 		}
 		// The page and the shared-snapshot view read stored
 		// data only, so they ride the anonymous page gate; the
@@ -50,6 +54,7 @@ var Module = module.Module{
 		r.With(deps.AnonPages()).Get("/market/appraise/", h((*page).handleAppraisePage))
 		r.With(deps.AnonPages()).Get("/market/appraise/s/{token}/", h((*page).handleAppraiseShare))
 		r.With(deps.AnonPages()).Get("/market/appraise/s/{token}/reprocess", h((*page).handleAppraiseReprocess))
+		r.With(deps.AnonPages()).Get("/market/appraise/s/{token}/live", h((*page).handleAppraiseLive))
 		r.With(deps.AnonSim()).Post("/market/appraise/", h((*page).handleAppraiseSubmit))
 		r.With(deps.AnonSim()).Post("/market/appraise/s/{token}/delete", h((*page).handleAppraiseDeleteAnon))
 		r.With(deps.AnonSim()).Post("/market/appraise/s/{token}/reprice", h((*page).handleAppraiseRepriceToken))

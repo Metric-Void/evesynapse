@@ -107,9 +107,19 @@ type tvCorpusContract struct {
 // issuer can also delete a listing, so it is never certain),
 // and both outrank a live listing, which is only an ask.
 const (
-	tvSampleFulfilled = "fulfilled"
-	tvSampleVanished  = "vanished"
-	tvSampleListing   = "listing"
+	tvSampleFulfilled    = "fulfilled"
+	tvSampleVanished     = "vanished"
+	tvSampleListing      = "listing"
+	tvSampleContractAsks = "contract_asks"
+
+	// Contract-only ask medians share the copy/research corpus
+	// floor and retention window (30 days kept with their age).
+	tvContractAskMinSample = 5
+	tvContractAskKeepFor   = 30 * 24 * time.Hour
+	// tvContractAskRefreshAge spaces the contract-only ask pass, which
+	// reads the whole contract corpus, to once an hour.
+	tvContractAskRefreshAge = time.Hour
+	tvContractAskStampKind  = "true_value_contract_asks"
 )
 
 // tvContractSample is one clean contract observation of a
@@ -307,12 +317,18 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	}
 	marketSell := tvMarketSell{worth: make(map[int64]float64, len(statsRows)), bestSell: make(map[int64]float64, len(statsRows))}
 	dailyVolume := make(map[int64]float64, len(statsRows))
+	hasMarketPrice := make(map[int64]bool, len(statsRows))
 	for _, row := range statsRows {
 		if row.Worth.Valid && row.Worth.Float64 > 0 {
 			marketSell.worth[row.TypeID] = row.Worth.Float64
+			hasMarketPrice[row.TypeID] = true
 		}
 		if row.BestSell > 0 {
 			marketSell.bestSell[row.TypeID] = row.BestSell
+			hasMarketPrice[row.TypeID] = true
+		}
+		if row.TypicalSell > 0 {
+			hasMarketPrice[row.TypeID] = true
 		}
 		dailyVolume[row.TypeID] = row.AvgDailyVolume
 	}
@@ -507,6 +523,14 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	}
 	shipRows, noBuildFallback := app.priceThinShips(ctx, pendingShips, evidenceTypes, thinSubjects, thinCosts, vanished, graph, listingsOf, now)
 	rows = append(rows, shipRows...)
+	handled := make(map[int64]bool, len(rows)+len(graph.shipsAll))
+	for _, row := range rows {
+		handled[row.TypeID] = true
+	}
+	for id := range graph.shipsAll {
+		handled[id] = true
+	}
+	rows = append(rows, app.priceContractOnlyAsks(ctx, handled, hasMarketPrice, existing, now)...)
 	written := app.storeTrueValues(ctx, rows, existing, noBuildFallback, now)
 	app.storeTVObservations(ctx, observed)
 	if waiting == 0 {
@@ -718,6 +742,9 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 	}
 	flush()
 	if written > 0 {
+		app.trueValuesMu.Lock()
+		app.trueValuesCache = nil
+		app.trueValuesMu.Unlock()
 		app.clearStaleContractHistoryPrices(ctx)
 	}
 	if len(noBuildFallback) > 0 {
@@ -731,10 +758,14 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 	// build_cost fallbacks); never clobbers fresh region_microstructure rows.
 	var fallbackItems []pricing.ItemPrice
 	for _, row := range rows {
+		ts := row.ComputedAt
+		if ts.IsZero() {
+			ts = now
+		}
 		if est, ok := storedEstimate(row); ok {
-			fallbackItems = append(fallbackItems, pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, now))
+			fallbackItems = append(fallbackItems, pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, ts))
 		} else if row.BuildCost > 0 && !noBuildFallback[row.TypeID] {
-			fallbackItems = append(fallbackItems, pricing.FromBuildCost(int32(defaultMarketRegion), int32(row.TypeID), row.BuildCost, now))
+			fallbackItems = append(fallbackItems, pricing.FromBuildCost(int32(defaultMarketRegion), int32(row.TypeID), row.BuildCost, ts))
 		}
 	}
 	if len(fallbackItems) > 0 {
@@ -748,9 +779,18 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 // tvRowChanged reports whether a computed row says something
 // the stored one does not.
 func tvRowChanged(old, row db.TrueValue) bool {
-	return old.BuildCost != row.BuildCost || old.EstSell != row.EstSell ||
+	if old.BuildCost != row.BuildCost || old.EstSell != row.EstSell ||
 		old.SellSamples != row.SellSamples || old.SellSource != row.SellSource ||
-		old.ProfileVersion != row.ProfileVersion
+		old.ProfileVersion != row.ProfileVersion {
+		return true
+	}
+	// A fresh contract-only ask estimate refreshes its stamp once per
+	// hour so an active type whose median holds steady never ages out.
+	if row.SellSource == tvSampleContractAsks && row.EstSell.Valid &&
+		row.ComputedAt.Sub(old.ComputedAt) >= copyMedianRefreshAge {
+		return true
+	}
+	return false
 }
 
 // tvObservationSame reports whether two observations of a
@@ -1062,6 +1102,108 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 		}
 	}
 	return rows, noBuildFallback
+}
+
+// priceContractOnlyAsks computes stored estimates for non-ship,
+// non-blueprint types with no order-book price and no build cost,
+// taking the median of live single-item public asks plus asks that
+// vanished before expiry (minimum 5 samples). A previously stored
+// estimate whose asks thin below 5 is kept with its original stamp
+// for up to tvContractAskKeepFor, then cleared; a type that gains a
+// market price is cleared immediately.
+func (app *Application) priceContractOnlyAsks(ctx context.Context, handled, hasMarketPrice map[int64]bool, existing map[int64]db.TrueValue, now time.Time) []db.TrueValue {
+	// The candidate read scans the whole contract corpus, so it runs
+	// at most hourly; between runs the stored rows stand as written.
+	if st, err := app.queries.GetMarketFetchState(ctx, tvContractAskStampKind); err == nil && now.Sub(st.AttemptedAt) < tvContractAskRefreshAge {
+		return nil
+	}
+	cands, err := app.queries.ListTrueValueContractAskCandidates(ctx, tvContractAskMinSample)
+	if err != nil {
+		logging.Errorf("true values: contract-only asks: %v", err)
+		return nil
+	}
+	app.recordMarketFetchAt(ctx, tvContractAskStampKind, fetchStateOK, "", now)
+	if globalRows, gerr := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); gerr == nil {
+		for _, row := range globalRows {
+			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
+				hasMarketPrice[row.TypeID] = true
+			}
+		}
+	} else {
+		logging.Errorf("true values: global stats: %v", gerr)
+	}
+	var checkIDs []int64
+	seenCheck := make(map[int64]bool, len(cands))
+	addCheck := func(id int64) {
+		if id > 0 && !handled[id] && !hasMarketPrice[id] && !seenCheck[id] {
+			seenCheck[id] = true
+			checkIDs = append(checkIDs, id)
+		}
+	}
+	for _, c := range cands {
+		addCheck(c.TypeID)
+	}
+	for _, old := range existing {
+		if old.SellSource == tvSampleContractAsks {
+			addCheck(old.TypeID)
+		}
+	}
+	if len(checkIDs) > 0 {
+		for _, regID := range []int64{defaultMarketRegion, globalMarketRegion} {
+			rows, perr := app.queries.ListMarketItemPricesForTypes(ctx, db.ListMarketItemPricesForTypesParams{
+				RegionID: regID, TypeIds: checkIDs,
+			})
+			if perr != nil {
+				logging.Errorf("true values: contract-only market prices %d: %v", regID, perr)
+				continue
+			}
+			for _, r := range rows {
+				isMicro := r.Source == pricing.SourceRegionMicrostructure || r.Source == pricing.SourceHubMicrostructure
+				if r.RawBestSell > 0 || (isMicro && (r.Sell > 0 || r.Mark > 0)) {
+					hasMarketPrice[r.TypeID] = true
+				}
+			}
+		}
+	}
+
+	fresh := make(map[int64]bool, len(cands))
+	var out []db.TrueValue
+	for _, c := range cands {
+		if handled[c.TypeID] || hasMarketPrice[c.TypeID] || c.MedianPrice <= 0 {
+			continue
+		}
+		fresh[c.TypeID] = true
+		out = append(out, db.TrueValue{
+			TypeID:         c.TypeID,
+			BuildCost:      0,
+			EstSell:        sql.NullFloat64{Float64: c.MedianPrice, Valid: true},
+			SellSamples:    c.SampleCount,
+			ComputedAt:     now,
+			ProfileVersion: trueValueProfileVersion,
+			SellSource:     tvSampleContractAsks,
+		})
+	}
+
+	// Kept contract-only rows stay with their original age for up to
+	// tvContractAskKeepFor when asks thin under the floor, and clear
+	// once they expire or the item gains an order-book price.
+	for _, old := range existing {
+		if old.SellSource != tvSampleContractAsks || handled[old.TypeID] || fresh[old.TypeID] {
+			continue
+		}
+		if !hasMarketPrice[old.TypeID] && old.EstSell.Valid && old.EstSell.Float64 > 0 &&
+			!old.ComputedAt.IsZero() && now.Sub(old.ComputedAt) < tvContractAskKeepFor {
+			out = append(out, old)
+			continue
+		}
+		out = append(out, db.TrueValue{
+			TypeID:         old.TypeID,
+			BuildCost:      0,
+			ComputedAt:     now,
+			ProfileVersion: trueValueProfileVersion,
+		})
+	}
+	return out
 }
 
 // tvStoredPricer prices a type from stored data alone, in the

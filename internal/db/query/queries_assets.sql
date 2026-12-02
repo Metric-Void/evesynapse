@@ -47,6 +47,19 @@ GROUP BY location_id
 ORDER BY SUM(est_value) DESC, location_id
 LIMIT 8;
 
+-- Each character's stored asset value and stack coverage, summed
+-- over its places, for the home Net Worth widget. One row per
+-- character, so the read is bounded by the account's size.
+-- name: ListAssetValueTotalsByCharacter :many
+SELECT character_id,
+       SUM(est_value)::float8 AS est_value,
+       SUM(priced_stacks)::bigint AS priced_stacks,
+       SUM(total_stacks)::bigint AS total_stacks
+FROM asset_location_values
+WHERE user_id = sqlc.arg(user_id)
+  AND character_id = ANY(sqlc.arg(character_ids)::bigint[])
+GROUP BY character_id;
+
 -- The newest fold for one character, for the freshness check
 -- against the snapshot it was folded from.
 -- name: GetAssetLocationValueLatest :one

@@ -1284,36 +1284,6 @@ func (q *Queries) StatsEventsWindowMinutes(ctx context.Context, arg StatsEventsW
 	return items, nil
 }
 
-const statsFetchStatesByKinds = `-- name: StatsFetchStatesByKinds :many
-SELECT kind, attempted_at FROM market_fetch_state
-WHERE kind = ANY($1::text[])
-`
-
-type StatsFetchStatesByKindsRow struct {
-	Kind        string    `json:"kind"`
-	AttemptedAt time.Time `json:"attempted_at"`
-}
-
-func (q *Queries) StatsFetchStatesByKinds(ctx context.Context, kinds []string) ([]StatsFetchStatesByKindsRow, error) {
-	rows, err := q.db.Query(ctx, statsFetchStatesByKinds, kinds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []StatsFetchStatesByKindsRow
-	for rows.Next() {
-		var i StatsFetchStatesByKindsRow
-		if err := rows.Scan(&i.Kind, &i.AttemptedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const statsHostLatest = `-- name: StatsHostLatest :one
 SELECT minute, load1, load5, load15, mem_used_bytes, mem_total_bytes, app_rss_bytes, goroutines, disk_used_bytes, disk_total_bytes
 FROM stats_host_minute
@@ -1526,6 +1496,31 @@ func (q *Queries) StatsPubContractsDeparted(ctx context.Context) (int64, error) 
 	var departed int64
 	err := row.Scan(&departed)
 	return departed, err
+}
+
+const statsRegionSweepsByRegions = `-- name: StatsRegionSweepsByRegions :many
+SELECT region_id, swept_at FROM market_region_sweeps
+WHERE region_id = ANY($1::bigint[])
+`
+
+func (q *Queries) StatsRegionSweepsByRegions(ctx context.Context, regions []int64) ([]MarketRegionSweep, error) {
+	rows, err := q.db.Query(ctx, statsRegionSweepsByRegions, regions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MarketRegionSweep
+	for rows.Next() {
+		var i MarketRegionSweep
+		if err := rows.Scan(&i.RegionID, &i.SweptAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const statsSignupsByDay = `-- name: StatsSignupsByDay :many

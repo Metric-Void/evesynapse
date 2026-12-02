@@ -48,7 +48,32 @@ type Order struct {
 	MinVolume    int64
 	Duration     int32
 	LocationID   int64
+	SystemID     int64
+	Range        string
 	IsBuy        bool
+}
+
+// BuyTarget is the hub station a buy walk sells at, used to skip buy
+// orders whose range does not reach it. A zero StationID and SystemID
+// disables reach filtering.
+type BuyTarget struct {
+	StationID int64
+	SystemID  int64
+	// JumpsFrom returns the stargate jump distance from systemID to
+	// SystemID (false when unknown or unreachable). Nil skips jump-count
+	// checks for numeric ranges across different systems.
+	JumpsFrom func(systemID int64) (int, bool)
+}
+
+// HubStations is each hub region's main trade station: the market an
+// appraisal in that region is centered on, and the book Mark reads its
+// spread from when the region-wide book is crossed.
+var HubStations = map[int64]int64{
+	10000002: 60003760, // The Forge: Jita IV - Moon 4 - Caldari Navy Assembly Plant
+	10000043: 60008494, // Domain: Amarr VIII (Oris) - Emperor Family Academy
+	10000032: 60011866, // Sinq Laison: Dodixie IX - Moon 20 - Federation Navy Assembly Plant
+	10000030: 60004588, // Heimatar: Rens VI - Moon 8 - Brutor Tribe Treasury
+	10000042: 60005686, // Metropolis: Hek VIII - Moon 12 - Boundless Creation Factory
 }
 
 // HistoryAnchor is the Layer 2 side-separated historical anchor for one

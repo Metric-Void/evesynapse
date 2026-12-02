@@ -852,14 +852,101 @@ func (app *Application) WalkBooks(ctx context.Context, regionID int64, side stri
 		return out, nil
 	}
 	isBuy := side == "buy"
-	books, err := app.loadPricingBookOrders(ctx, regionID, typeIDs, isBuy)
+	slices, err := app.loadPricingBookSlices(ctx, regionID, typeIDs, isBuy)
 	if err != nil {
 		return nil, err
 	}
+	var targets map[int64]pricing.BuyTarget
+	if isBuy {
+		targets = make(map[int64]pricing.BuyTarget, 2)
+	}
 	for _, id := range typeIDs {
-		out[id] = pricing.WalkBook(books[id], side, qtys[id])
+		sl := slices[id]
+		if isBuy {
+			reg := sl.sourceRegionID
+			if reg == 0 {
+				reg = regionID
+			}
+			t, ok := targets[reg]
+			if !ok {
+				t = app.buyWalkTarget(ctx, reg)
+				targets[reg] = t
+			}
+			out[id] = pricing.WalkBook(sl.orders, side, qtys[id], t)
+		} else {
+			out[id] = pricing.WalkBook(sl.orders, side, qtys[id])
+		}
 	}
 	return out, nil
+}
+
+const maxOrderJumpRange = 40
+
+// buyWalkTarget returns the hub station and cached stargate distance lookup
+// for buy-order reach checks in regionID. Non-hub and global regions return
+// a zero target so no reach filter applies.
+func (app *Application) buyWalkTarget(ctx context.Context, regionID int64) pricing.BuyTarget {
+	stationID := marketHubStations[regionID]
+	systemID := marketHubSystems[regionID]
+	if stationID == 0 && systemID == 0 {
+		return pricing.BuyTarget{}
+	}
+	t := pricing.BuyTarget{
+		StationID: stationID,
+		SystemID:  systemID,
+	}
+	if dists := app.hubJumpDistances(ctx, systemID); dists != nil {
+		t.JumpsFrom = func(sysID int64) (int, bool) {
+			d, ok := dists[sysID]
+			return d, ok
+		}
+	}
+	return t
+}
+
+// hubJumpDistances returns stargate jump counts up to maxOrderJumpRange from
+// hubSystemID, cached per hub system for the process's life. Returns nil when
+// the SDE stargate table is empty.
+func (app *Application) hubJumpDistances(ctx context.Context, hubSystemID int64) map[int64]int {
+	if hubSystemID == 0 {
+		return nil
+	}
+	app.gateGraphMu.Lock()
+	if d, ok := app.hubJumps[hubSystemID]; ok {
+		app.gateGraphMu.Unlock()
+		return d
+	}
+	app.gateGraphMu.Unlock()
+
+	graph := app.gateGraphLoad(ctx)
+	if len(graph) == 0 {
+		return nil
+	}
+	dists := map[int64]int{hubSystemID: 0}
+	frontier := []int64{hubSystemID}
+	for depth := 1; depth <= maxOrderJumpRange; depth++ {
+		var next []int64
+		for _, sys := range frontier {
+			for _, nb := range graph[sys] {
+				if _, seen := dists[nb]; seen {
+					continue
+				}
+				dists[nb] = depth
+				next = append(next, nb)
+			}
+		}
+		if len(next) == 0 {
+			break
+		}
+		frontier = next
+	}
+	app.gateGraphMu.Lock()
+	if app.hubJumps == nil {
+		app.hubJumps = make(map[int64]map[int64]int, len(marketHubSystems))
+	}
+	app.hubJumps[hubSystemID] = dists
+	app.gateGraphMu.Unlock()
+	return dists
 }
 
 // pricingBookSlice holds one side's best-first orders and metadata for walking.
@@ -923,6 +1010,8 @@ func (app *Application) loadPricingBookSlices(ctx context.Context, regionID int6
 				VolumeRemain: r.VolumeRemain,
 				MinVolume:    minVol,
 				LocationID:   r.LocationID,
+				SystemID:     r.SystemID,
+				Range:        r.OrderRange,
 				IsBuy:        isBuy,
 			})
 			if r.UpdatedAt.After(sl.asOf) {
@@ -956,18 +1045,6 @@ func (app *Application) loadPricingBookSlices(ctx context.Context, regionID int6
 
 // loadPricingBookOrders reads best-first sorted pricing.Order slices for
 // typeIDs on one side of regionID.
-func (app *Application) loadPricingBookOrders(ctx context.Context, regionID int64, typeIDs []int64, isBuy bool) (map[int64][]pricing.Order, error) {
-	slices, err := app.loadPricingBookSlices(ctx, regionID, typeIDs, isBuy)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int64][]pricing.Order, len(slices))
-	for id, sl := range slices {
-		out[id] = sl.orders
-	}
-	return out, nil
-}
-
 // bookOrdersToPricing converts one side of a typeBook into best-first
 // pricing.Order slices (sells ascending, buys descending).
 func bookOrdersToPricing(tb *typeBook, isBuy bool) []pricing.Order {
@@ -990,6 +1067,8 @@ func bookOrdersToPricing(tb *typeBook, isBuy bool) []pricing.Order {
 				MinVolume:    minVol,
 				Duration:     o.Duration,
 				LocationID:   o.LocationID,
+				SystemID:     o.SystemID,
+				Range:        orderRanges[o.Range],
 				IsBuy:        false,
 			}
 		}
@@ -1012,6 +1091,8 @@ func bookOrdersToPricing(tb *typeBook, isBuy bool) []pricing.Order {
 			MinVolume:    minVol,
 			Duration:     o.Duration,
 			LocationID:   o.LocationID,
+			SystemID:     o.SystemID,
+			Range:        orderRanges[o.Range],
 			IsBuy:        true,
 		}
 	}

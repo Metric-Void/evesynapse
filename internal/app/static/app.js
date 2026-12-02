@@ -1480,26 +1480,23 @@
   window.EveSynapseHitLabel = hitLabel;
 
   function attachSuggest(input, list, endpoint, onPick) {
-    if (!input || !list || !window.fetch) return;
+    if (!input || !list || !window.fetch) return null;
+    if (input.dataset.suggestBound) return input.__suggest || null;
+    input.dataset.suggestBound = "1";
     var items = [];
     var selected = -1;
     var timer = null;
     var retryTimer = null;
     var pendingRetries = 0;
-    var lastQuery = "";
+    var lastQuery = input.value.trim();
+    var seq = 0;
 
     function isPending(it) {
       return !!(it && it.kind === "pilot-pending");
     }
-    function firstSelectable() {
-      for (var i = 0; i < items.length; i++) {
-        if (!isPending(items[i])) return i;
-      }
-      return -1;
-    }
     function nextSelectable(from, delta) {
       if (!items.length) return -1;
-      var idx = from;
+      var idx = from < 0 ? (delta > 0 ? -1 : 0) : from;
       for (var step = 0; step < items.length; step++) {
         idx = (idx + delta + items.length) % items.length;
         if (!isPending(items[idx])) return idx;
@@ -1508,6 +1505,9 @@
     }
 
     function close() {
+      seq++;
+      if (timer) window.clearTimeout(timer);
+      timer = null;
       if (retryTimer) window.clearTimeout(retryTimer);
       retryTimer = null;
       list.hidden = true;
@@ -1519,10 +1519,14 @@
 
     function paint() {
       list.innerHTML = "";
+      if (selected < 0 || selected >= items.length) {
+        input.removeAttribute("aria-activedescendant");
+      }
       items.forEach(function (it, idx) {
         var li = document.createElement("li");
         li.id = list.id + "-" + idx;
         li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", idx === selected ? "true" : "false");
         var name = document.createElement("span");
         name.textContent = it.name;
         li.appendChild(name);
@@ -1568,6 +1572,7 @@
     }
 
     function query(q) {
+      var reqSeq = ++seq;
       // The server's own cache header governs: a settled answer
       // may be reused for its short window, and a pending one
       // arrives marked no-store so the re-ask below still fires.
@@ -1576,9 +1581,9 @@
       }).then(function (resp) {
         return resp.ok ? resp.json() : [];
       }).then(function (rows) {
-        if (input.value.trim() !== q) return; // typed past this result
+        if (reqSeq !== seq || input.value.trim() !== q) return; // closed or typed past this result
         items = Array.isArray(rows) ? rows : [];
-        selected = firstSelectable();
+        selected = -1;
         paint();
         // A pilot-name search still warming re-asks on a short
         // fuse; the same query returns the real suggestion once
@@ -1625,8 +1630,10 @@
         if (selected >= 0) {
           ev.preventDefault();
           pick(selected);
+        } else {
+          // No selection: close the list and let the form submit the typed query.
+          close();
         }
-        // No selection: let the form submit as it always has.
       } else if (ev.key === "Escape") {
         close();
       }
@@ -1638,6 +1645,19 @@
     });
     var form = input.form;
     if (form) form.addEventListener("submit", function () { close(); });
+
+    var api = {
+      close: close,
+      fetch: function (q) {
+        if (q.length < 2) { close(); return; }
+        lastQuery = q;
+        if (timer) window.clearTimeout(timer);
+        timer = null;
+        query(q);
+      }
+    };
+    input.__suggest = api;
+    return api;
   }
 
   function suggestURL(base, pool) {
@@ -1749,33 +1769,37 @@
 
     })();
 
-    // Assets: suggestions come from what the account actually owns
-    // (each says whose it is). A pick fills the box and runs the
-    // search.
-    (function () {
-      attachSuggest(
-        root.querySelector("#assets-q"),
-        root.querySelector("#assets-suggest"),
-        function (q) {
-          return "/assets/suggest?q=" + encodeURIComponent(q);
-        },
-        function (it, input) {
-          input.value = it.name;
-          if (input.form) {
-            if (input.form.requestSubmit) input.form.requestSubmit();
-            else input.form.submit();
-          }
-        });
-    })();
-
-    // Assets: the search is live. Typing (debounced) and submitting
-    // both ride the shell's swap to the results URL, so the page
-    // never reloads; the shell keeps the scroll place, and when the
-    // swap lands the caret goes back into the box where it was.
+    // Assets: suggestions come from what the characters in scope
+    // actually own (each says whose it is), and the search is live.
+    // Typing (debounced) and submitting both ride the shell's swap to
+    // the results URL so the page never reloads; only a typing swap
+    // asks for suggestions after the swap lands, never an explicit
+    // submit, suggestion pick, or Escape.
     (function () {
       var form = root.querySelector("#assets-search");
       var input = root.querySelector("#assets-q");
+      var list = root.querySelector("#assets-suggest");
       if (!form || !input) return;
+      var suggest = attachSuggest(
+        input,
+        list,
+        function (q) {
+          var url = "/assets/suggest?q=" + encodeURIComponent(q);
+          var scopeEl = form.querySelector('input[name="scope"]');
+          if (scopeEl && scopeEl.value) {
+            url += "&scope=" + encodeURIComponent(scopeEl.value);
+          }
+          return url;
+        },
+        function (it, box) {
+          box.value = it.name;
+          if (box.form) {
+            if (box.form.requestSubmit) box.form.requestSubmit();
+            else box.form.submit();
+          }
+        });
+      if (form.dataset.liveSearchBound) return;
+      form.dataset.liveSearchBound = "1";
       var stash = window.__assetsLiveSearch;
       if (stash && stash.q === input.value) {
         window.__assetsLiveSearch = null;
@@ -1783,18 +1807,21 @@
           input.focus();
           input.setSelectionRange(stash.caret, stash.caret);
         } catch (e) { /* the box keeps the browser's default focus */ }
-        // The swap replaced the box and its suggestion list: ask
-        // again for the text in it, so the suggestions show.
-        input.dispatchEvent(new Event("input"));
+        if (stash.suggest && suggest && input.value.trim().length >= 2) {
+          suggest.fetch(input.value.trim());
+        }
       }
       var last = input.value;
       var timer = null;
-      function go() {
+      var dismissed = false;
+      function go(wantSuggest) {
         last = input.value;
+        if (suggest) suggest.close();
         var params = new URLSearchParams(new FormData(form));
         window.__assetsLiveSearch = {
           q: last,
-          caret: input.selectionStart == null ? last.length : input.selectionStart
+          caret: input.selectionStart == null ? last.length : input.selectionStart,
+          suggest: !!wantSuggest
         };
         var a = document.createElement("a");
         a.href = form.action + "?" + params.toString();
@@ -1802,16 +1829,21 @@
         a.click();
         a.remove();
       }
+      input.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") dismissed = true;
+      });
       input.addEventListener("input", function () {
+        dismissed = false;
         if (timer) window.clearTimeout(timer);
         timer = window.setTimeout(function () {
-          if (input.value !== last) go();
+          if (input.value !== last) go(!dismissed);
         }, 250);
       });
       form.addEventListener("submit", function (ev) {
         ev.preventDefault();
+        dismissed = true;
         if (timer) window.clearTimeout(timer);
-        go();
+        go(false);
       });
     })();
 
@@ -5382,22 +5414,36 @@
     eft: {
       items: [
         "[Ishtar, C3 Ratting Standard]",
-        "Multispectrum Shield Hardener II x2",
-        "Dread Guristas Warp Scrambler x1",
-        "50MN Quad LiF Restrained Microwarpdrive x1",
-        "Medium Micro Jump Drive x1",
-        "Ishtar Blueprint [BPC, ME 10, TE 20, 5 runs]",
-        "Gravid Damage Control II"
+        "Damage Control II",
+        "Drone Damage Amplifier II",
+        "Drone Damage Amplifier II",
+        "Drone Damage Amplifier II",
+        "",
+        "50MN Quad LiF Restrained Microwarpdrive",
+        "Multispectrum Shield Hardener II",
+        "Multispectrum Shield Hardener II",
+        "Medium Micro Jump Drive",
+        "",
+        "Ogre II x5",
+        "Hobgoblin II x5"
       ].join("\n"),
-      exclude: "Warp Disruptor II x1"
+      exclude: ""
+    },
+    bpc: {
+      items: [
+        "Ishtar Blueprint (BPC, ME 2, TE 4, 4 runs)",
+        "Gravid Damage Control II",
+        "Multispectrum Shield Hardener II x2",
+        "Dread Guristas Warp Scrambler x1"
+      ].join("\n"),
+      exclude: ""
     },
     moon: {
       items: [
-        "Tritanium x 1,000,000",
-        "Pyerite 250000",
-        "Xenotime 4500",
-        "Monazite 3200",
-        "X-Large Ancillary Shield Booster x2"
+        "Xenotime 28%",
+        "Monazite 22%",
+        "Sylvite 30%",
+        "Bitumens 20%"
       ].join("\n"),
       exclude: ""
     }
@@ -5780,11 +5826,17 @@
           var name = document.createElement("span");
           name.className = "status-row-name";
           name.textContent = row.name;
-          var state = document.createElement("span");
-          state.className = "status-rows-state st-" + row.state;
-          state.textContent = row.text;
+          var age = document.createElement("span");
+          age.className = "status-row-age st-" + row.state;
+          age.textContent = row.age || row.text;
           li.appendChild(name);
-          li.appendChild(state);
+          li.appendChild(age);
+          if (row.detail) {
+            var detail = document.createElement("span");
+            detail.className = "status-row-detail";
+            detail.textContent = row.detail;
+            li.appendChild(detail);
+          }
           rowsBody.appendChild(li);
         });
         note.textContent = data.note || "";

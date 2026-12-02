@@ -85,7 +85,7 @@ func ComputeRollingDailySeries(regionID, typeID int32, bars []HistoryBar) []Dail
 			TypeID:      typeID,
 			Buy:         a.HBuy,
 			Sell:        a.HSell,
-			Mark:        a.HMid,
+			Mark:        backfillMark(a, active[i]),
 			HMid:        a.HMid,
 			FlowAlpha:   a.FlowAlpha,
 			DailyVolume: a.DailyVolume14d,
@@ -94,6 +94,19 @@ func ComputeRollingDailySeries(regionID, typeID int32, bars []HistoryBar) []Dail
 		})
 	}
 	return out
+}
+
+// backfillMark is a past day's Mark with the same lean ComputeItemPrice
+// applies, so the daily series has no step where live rows take over. The
+// day has no book, so its own range (Highest over Lowest) stands in for the
+// spread and where its average sat in that range for the trade position.
+func backfillMark(a HistoryAnchor, day HistoryBar) float64 {
+	if a.HMid <= 0 || a.HBuy <= 0 || a.HSell <= a.HBuy || day.Highest <= day.Lowest {
+		return a.HMid
+	}
+	dayPos := (day.Average - day.Lowest) / (day.Highest - day.Lowest)
+	pos := markLeanPos(dayPos, day.Highest, day.Lowest)
+	return clamp(a.HMid+(pos-0.5)*(a.HSell-a.HBuy), a.HBuy, a.HSell)
 }
 
 func filterAndSortActiveBars(bars []HistoryBar) []HistoryBar {
