@@ -32,6 +32,28 @@ import (
 // seedTVCorpusContract stores one live item exchange in The
 // Forge's public-contract corpus, with its items, the way the
 // contract sweep leaves it, last seen at seen.
+// mirrorStatsToItemPrices copies the seeded Forge stats rows into the
+// unified price table (market_item_prices), the market input true values
+// read: Mark from the stats row's worth (else best sell), Sell from best
+// sell, as the region's own microstructure row.
+func mirrorStatsToItemPrices(t *testing.T, conn *sql.DB) {
+	t.Helper()
+	if _, err := conn.ExecContext(context.Background(), `
+		INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders,
+			daily_volume_14d, confidence, source, updated_at)
+		SELECT region_id, type_id, best_buy, best_sell, COALESCE(NULLIF(worth, 0), best_sell), best_buy, best_sell,
+			best_sell, best_buy, best_sell, 0.5, 1, 1, sell_orders, buy_orders,
+			avg_daily_volume, 'high', 'region_microstructure', updated_at
+		FROM market_region_stats
+		WHERE region_id = 10000002 AND (best_sell > 0 OR COALESCE(worth, 0) > 0)
+		ON CONFLICT (region_id, type_id) DO UPDATE SET
+			sell = EXCLUDED.sell, mark = EXCLUDED.mark, raw_best_sell = EXCLUDED.raw_best_sell,
+			buy = EXCLUDED.buy, updated_at = EXCLUDED.updated_at`); err != nil {
+		t.Fatalf("mirror stats to item prices: %v", err)
+	}
+}
+
 func seedTVCorpusContract(t *testing.T, conn *sql.DB, id int64, price float64, seen, expires time.Time, items []tvPublicContractItem) {
 	t.Helper()
 	ctx := context.Background()
@@ -120,6 +142,7 @@ func seedTVEvidenceFixture(t *testing.T, conn *sql.DB, q *db.Queries) time.Time 
 			t.Fatalf("seed stats: %v", err)
 		}
 	}
+	mirrorStatsToItemPrices(t, conn)
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: trueValueReferenceSystemID, Activity: "manufacturing", CostIndex: 0.02,
 	}); err != nil {

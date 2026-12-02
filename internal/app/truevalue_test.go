@@ -371,6 +371,7 @@ func TestTrueValuePassIdlesOnUnchangedInputs(t *testing.T) {
 			t.Fatalf("seed stats: %v", err)
 		}
 	}
+	mirrorStatsToItemPrices(t, conn)
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: trueValueReferenceSystemID, Activity: "manufacturing", CostIndex: 0.02,
 	}); err != nil {
