@@ -848,14 +848,10 @@ func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]e
 	return p
 }
 
-// planRegionPrices reads canonical ItemPrices from the unified pricing store
+// planRegionPricesModes reads canonical ItemPrices from the unified pricing store
 // for the plan's closure types (bounded PK/RAM lookup). Inputs use clamped
 // Sell (toggle: Buy); output uses clamped Sell (toggle: Buy). Build-cost rows
 // are skipped so a plan never grades building against its own build cost.
-func (app *planner) planRegionPrices(ctx context.Context, ids []int64, regionID, productID int64) (map[int64]esi.MarketPrice, time.Time, error) {
-	return app.planRegionPricesModes(ctx, ids, regionID, productID, false, false)
-}
-
 func (app *planner) planRegionPricesModes(ctx context.Context, ids []int64, regionID, productID int64, inputBuy, outputBuy bool) (map[int64]esi.MarketPrice, time.Time, error) {
 	itemPrices, err := app.deps.GetItemPrices(ctx, regionID, ids)
 	if err != nil {

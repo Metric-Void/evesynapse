@@ -185,8 +185,9 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	if !c1.DealRatio.Valid || c1.DealRatio.Float64 != 0.85 {
 		t.Errorf("9101 ratio = %v, want 0.85", c1.DealRatio)
 	}
-	if c1.TierMix != "best_sell:1" || !c1.PricedAt.Valid {
-		t.Errorf("9101 mix/stamp = %q/%v, want best_sell:1 and a stamp", c1.TierMix, c1.PricedAt)
+	// Own-book lines value at Mark, which carries the worth tier.
+	if c1.TierMix != "worth:1" || !c1.PricedAt.Valid {
+		t.Errorf("9101 mix/stamp = %q/%v, want worth:1 and a stamp", c1.TierMix, c1.PricedAt)
 	}
 
 	c2, err := q.GetPublicContract(ctx, 9102)
@@ -242,7 +243,7 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 		t.Fatalf("read 9104 items: %v (%d)", err, len(items4))
 	}
 	if !items4[0].UnitPrice.Valid || items4[0].UnitPrice.Float64 != 10 ||
-		items4[0].PriceTier != module.AppraisalTierBestSell {
+		items4[0].PriceTier != module.AppraisalTierWorth {
 		t.Errorf("9104 line = %v/%q, want the stale own 10 via the floor rule",
 			items4[0].UnitPrice, items4[0].PriceTier)
 	}

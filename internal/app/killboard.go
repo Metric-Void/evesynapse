@@ -923,11 +923,6 @@ func (app *Application) fillKillDetail(ctx context.Context, names *killNames, v 
 	}
 }
 
-// killUnitPrices prices a kill's item types at Mark on today's date.
-func (app *Application) killUnitPrices(ctx context.Context, types map[int64]bool) (map[int64]float64, map[int64]string, error) {
-	return app.killUnitPricesAtDate(ctx, types, time.Now().UTC())
-}
-
 // killUnitPricesAtDate prices a kill's item types using immutable daily Mark
 // from market_item_price_daily on killTime's UTC date, falling back to
 // canonical ItemPrice for today before snapshot or thin/contract items.

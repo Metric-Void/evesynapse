@@ -162,7 +162,7 @@ func TestMarketBasketBuilderAPI(t *testing.T) {
 
 	itemsPath := "/market/baskets/" + strconv.FormatInt(created.ID, 10) + "/items.json"
 	code, body = get(ownerCookie, itemsPath)
-	if code != http.StatusOK || !strings.Contains(string(body), `"Basket Test Alpha"`) || !strings.Contains(string(body), `"qty":5`) || !strings.Contains(string(body), `"10.00"`) {
+	if code != http.StatusOK || !strings.Contains(string(body), `"Basket Test Alpha"`) || !strings.Contains(string(body), `"qty":5`) || !strings.Contains(string(body), `"9.50"`) {
 		t.Errorf("items.json owner: status %d, body %s", code, body)
 	}
 	if code, _ := get(otherCookie, itemsPath); code != http.StatusNotFound {
@@ -178,8 +178,9 @@ func TestMarketBasketBuilderAPI(t *testing.T) {
 		t.Errorf("items after clearing edit = %d, err %v; want 0", n, err)
 	}
 
+	// Baskets price at Mark: best sell 10 and typical buy 9 give 9.50.
 	code, body = get(ownerCookie, "/market/baskets/prices?region=10000002&types=900001")
-	if code != http.StatusOK || !strings.Contains(string(body), `"10.00"`) {
+	if code != http.StatusOK || !strings.Contains(string(body), `"9.50"`) {
 		t.Errorf("prices: status %d, body %s", code, body)
 	}
 }

@@ -139,16 +139,6 @@ func newPriceStore() *priceStore {
 	}
 }
 
-func (s *priceStore) get(regionID, typeID int64) (pricing.ItemPrice, bool) {
-	if s == nil {
-		return pricing.ItemPrice{}, false
-	}
-	s.mu.RLock()
-	p, ok := s.prices[pricingKey{regionID: regionID, typeID: typeID}]
-	s.mu.RUnlock()
-	return p, ok
-}
-
 func (s *priceStore) patchMicrostructure(regionID int64, items []pricing.ItemPrice, gone []int64, full bool) {
 	if s == nil {
 		return
@@ -313,6 +303,39 @@ func (app *Application) loadRegionAnchors(ctx context.Context, regionID int64) (
 	return out, nil
 }
 
+// storedForgeMarks returns The Forge's stored own-book Mark for typeIDs
+// (region_microstructure rows only): from RAM when the resident store is
+// loaded, else one bounded read. Ingest uses it as an outside reference.
+func (app *Application) storedForgeMarks(ctx context.Context, typeIDs []int64) map[int64]float64 {
+	out := make(map[int64]float64, len(typeIDs))
+	if len(typeIDs) == 0 {
+		return out
+	}
+	if !app.cfg.lowRAMMode && app.priceStore != nil && app.priceStore.loaded.Load() {
+		app.priceStore.mu.RLock()
+		for _, id := range typeIDs {
+			if p, ok := app.priceStore.prices[pricingKey{regionID: defaultMarketRegion, typeID: id}]; ok && p.Source == pricing.SourceRegionMicrostructure && p.Mark > 0 {
+				out[id] = p.Mark
+			}
+		}
+		app.priceStore.mu.RUnlock()
+		return out
+	}
+	rows, err := app.queries.ListMarketItemPricesForTypes(ctx, db.ListMarketItemPricesForTypesParams{
+		RegionID: defaultMarketRegion, TypeIds: typeIDs,
+	})
+	if err != nil {
+		logging.Warnf("pricing: forge marks: %v", err)
+		return out
+	}
+	for _, r := range rows {
+		if r.Source == pricing.SourceRegionMicrostructure && r.Mark > 0 {
+			out[r.TypeID] = r.Mark
+		}
+	}
+	return out
+}
+
 // GetItemPrice returns the canonical precomputed ItemPrice for one (region, type)
 // pair. Zero calculation on request paths; serves O(1) from RAM when
 // LOW_RAM_MODE=0 or via bounded PK lookup in LOW_RAM_MODE=1.
@@ -472,6 +495,12 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 				mark = (sell + buy) / 2.0
 			}
 			if mark > 0 || sell > 0 || buy > 0 {
+				// A row whose 7-day trades set its worth is traded even
+				// before the longer volume average lands.
+				dailyVol := sp.Own.AvgDailyVolume
+				if dailyVol <= 0 {
+					dailyVol = sp.Own.AvgVol7d
+				}
 				if sell <= 0 && mark > 0 {
 					sell = mark
 				}
@@ -496,7 +525,7 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 					FlowAlpha:      0.5,
 					SellNearOrders: int(sp.Own.SellOrders),
 					BuyNearOrders:  int(sp.Own.BuyOrders),
-					DailyVolume14d: sp.Own.AvgDailyVolume,
+					DailyVolume14d: dailyVol,
 					Confidence:     pricing.ConfidenceMedium,
 					Source:         src,
 					UpdatedAt:      ownVerifiedAt(sp.Own),

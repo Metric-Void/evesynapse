@@ -776,8 +776,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	// durations) are excluded so permanent NPC stock at empire school
 	// and shipyard stations cannot outrank real trading hubs. Only
 	// player orders priced inside each item's Low90..High90 band and
-	// within 5x of the median (plus The Forge median on thin books)
-	// count toward open value so outlier listings cannot distort
+	// within 5x of the median (plus the item's traded-history anchor,
+	// or The Forge's stored Mark on thin books with no history) count
+	// toward open value so outlier listings cannot distort
 	// rankings.
 	const maxPlayerOrderDuration = 90
 	type stationLeaderAccum struct {
@@ -790,10 +791,24 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if aggregate {
 		leaderTypes = nil
 	}
+	// Items with no traded history here or in The Forge fall back to The
+	// Forge's stored Mark on thin sides (the item's own unanchored Mark is
+	// its best price, so a bait order would set its own band).
+	var forgeMarks map[int64]float64
+	if regionID != defaultMarketRegion && regionID != globalMarketRegion {
+		var unanchored []int64
+		for typeID := range leaderTypes {
+			if regionAnchors[typeID].HMid <= 0 && forgeAnchors[typeID].HMid <= 0 {
+				unanchored = append(unanchored, typeID)
+			}
+		}
+		forgeMarks = app.storedForgeMarks(ctx, unanchored)
+	}
 	for typeID, tb := range leaderTypes {
-		// Anchor band from unified Layer 2/3 (identical in normal and LOW_RAM_MODE).
+		// Anchor band from unified Layer 2/3 (identical in normal and
+		// LOW_RAM_MODE). Only an anchored Mark counts.
 		var refMid float64
-		if ip, ok := priceByType[typeID]; ok && ip.Mark > 0 {
+		if ip, ok := priceByType[typeID]; ok && ip.Mark > 0 && ip.HMid > 0 {
 			refMid = ip.Mark
 		} else if a, ok := regionAnchors[typeID]; ok && a.HMid > 0 {
 			refMid = a.HMid
@@ -831,12 +846,16 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 					}
 				}
 			}
-			if refMid > 0 {
-				if low90 < refMid/5 {
-					low90 = refMid / 5
+			ref := refMid
+			if ref <= 0 && len(playerSide) < 10 {
+				ref = forgeMarks[typeID]
+			}
+			if ref > 0 {
+				if low90 < ref/5 {
+					low90 = ref / 5
 				}
-				if high90 > refMid*5 {
-					high90 = refMid * 5
+				if high90 > ref*5 {
+					high90 = ref * 5
 				}
 			}
 			for _, o := range playerSide {
