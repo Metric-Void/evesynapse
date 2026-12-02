@@ -315,41 +315,37 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		return // no guide yet: nothing honest to price from
 	}
 
-	// The Forge's swept stats are the input price book, in the
-	// house order's market tiers: a type's worth there (schema 201),
-	// else, behind the stored estimate, its best sell.
+	// The input price book is the unified engine's ItemPrice for The
+	// Forge (Global PLEX included): Mark, else, behind the stored
+	// estimate, Sell. Only the market's own rows count here; the
+	// engine's fallback rows are this pass's own estimates and build
+	// costs (read from true_values below) or an outside fallback, which
+	// is never a build input.
+	marketSell := tvMarketSell{worth: make(map[int64]float64), bestSell: make(map[int64]float64)}
+	hasMarketPrice := make(map[int64]bool)
+	for typeID, ip := range app.GetAllForgeItemPrices(ctx) {
+		if ip.Source != pricing.SourceRegionMicrostructure && ip.Source != pricing.SourceHubMicrostructure {
+			continue
+		}
+		if ip.Mark > 0 {
+			marketSell.worth[typeID] = ip.Mark
+			hasMarketPrice[typeID] = true
+		}
+		if ip.Sell > 0 {
+			marketSell.bestSell[typeID] = ip.Sell
+			hasMarketPrice[typeID] = true
+		}
+	}
+	// How liquid a type is (thin or not) still reads the swept stats'
+	// daily volume: a volume, not a price.
 	statsRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion)
 	if err != nil {
 		logging.Errorf("true values: forge stats: %v", err)
 		return
 	}
-	marketSell := tvMarketSell{worth: make(map[int64]float64, len(statsRows)), bestSell: make(map[int64]float64, len(statsRows))}
 	dailyVolume := make(map[int64]float64, len(statsRows))
-	hasMarketPrice := make(map[int64]bool, len(statsRows))
 	for _, row := range statsRows {
-		if row.Worth.Valid && row.Worth.Float64 > 0 {
-			marketSell.worth[row.TypeID] = row.Worth.Float64
-			hasMarketPrice[row.TypeID] = true
-		}
-		if row.BestSell > 0 {
-			marketSell.bestSell[row.TypeID] = row.BestSell
-			hasMarketPrice[row.TypeID] = true
-		}
-		if row.TypicalSell > 0 {
-			hasMarketPrice[row.TypeID] = true
-		}
 		dailyVolume[row.TypeID] = row.AvgDailyVolume
-	}
-	// A type with a price on the global market (PLEX and the like) is
-	// not contract-only either.
-	if globalRows, err := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); err == nil {
-		for _, row := range globalRows {
-			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
-				hasMarketPrice[row.TypeID] = true
-			}
-		}
-	} else {
-		logging.Errorf("true values: global stats: %v", err)
 	}
 
 	if st.graph == nil || st.graphStamp != sdeStamp {
@@ -1170,8 +1166,8 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 }
 
 // tvStoredPricer prices a type from stored data alone, in the
-// house order's sell side: The Forge's worth, then the stored
-// true-value estimated sell, then The Forge's best sell, then the
+// house order's sell side: The Forge's Mark, then the stored
+// true-value estimated sell, then The Forge's Sell, then the
 // stored build cost (a cost input to the netting arithmetic, quoted
 // as nobody's price). CCP's published prices are never a price here.
 // The contract sampler nets a fitted contract's other items out at
@@ -1180,7 +1176,7 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 type tvStoredPricer func(typeID int64) (float64, bool)
 
 // tvMarketSell is The Forge's market tiers of the house order, per
-// type: worth (schema 201) and the best sell.
+// type, from the engine's ItemPrice: Mark (worth) and Sell.
 type tvMarketSell struct {
 	worth, bestSell map[int64]float64
 }
