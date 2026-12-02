@@ -211,6 +211,10 @@ func (m *historyMem) trim(cutoff int32) {
 	}
 }
 
+// historyLoadTimeout is the statement timeout of the boot load of
+// stored history into memory.
+const historyLoadTimeout = "5min"
+
 // loadHistoryMem reads every real region's stored history into memory,
 // then the pairs written while it ran. It runs once, before the
 // history lane's first pass; pages read the table until it is done.
@@ -220,7 +224,19 @@ func (app *Application) loadHistoryMem(ctx context.Context) error {
 		return nil
 	}
 	start := time.Now()
-	rows, err := app.pool.Query(ctx, `SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
+	// The load reads every kept row (about 24 million on a full
+	// install, near 30 s at boot); it gets its own ceiling so the
+	// tight server-wide timeout never cuts it short and leaves the
+	// whole run on the per-read SQL path.
+	tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // read-only, nothing to keep
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+historyLoadTimeout+"'"); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
 		FROM market_history WHERE date >= $1 ORDER BY region_id, type_id, date`,
 		histDateString(historyCutoff(time.Now())))
 	if err != nil {
@@ -264,6 +280,7 @@ func (app *Application) loadHistoryMem(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	tx.Rollback(ctx) //nolint:errcheck // read-only: end it before the pending reloads
 	flip()
 	m.mu.Lock()
 	m.series = series
