@@ -1042,7 +1042,8 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			}
 			if !ln.AsOf.IsZero() {
 				rl.AsOf = ln.AsOf.Format("Jan 2, 3:04 PM")
-				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth) && time.Since(ln.AsOf) > typicalFreshAge {
+				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
+					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierResearchMedian) && time.Since(ln.AsOf) > typicalFreshAge {
 					rl.AsOf += " (" + app.deps.AgeText(ln.AsOf) + ")"
 				}
 			}

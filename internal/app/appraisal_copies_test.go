@@ -132,11 +132,82 @@ func TestBlueprintCopyMedianPass(t *testing.T) {
 	}
 	// An aged stamp lets it run again.
 	if _, err := conn.ExecContext(ctx,
-		`UPDATE blueprint_copy_medians SET computed_at = $1`, time.Now().UTC().Add(-2*time.Hour)); err != nil {
+		`UPDATE market_fetch_state SET attempted_at = $1 WHERE kind = $2`, time.Now().UTC().Add(-2*time.Hour), copyMedianStampKind); err != nil {
 		t.Fatalf("age medians: %v", err)
 	}
 	if n := app.refreshBlueprintCopyMedians(ctx); n != 2 {
 		t.Errorf("aged medians: stored %d rows, want 2", n)
+	}
+}
+
+// TestBlueprintCopyMediansKeepLastAndCountVanished pins Bug 4: copies that
+// left before expiry still count, expired asks do not, and a group that dips
+// under the sample keeps its last median with its age until it is 30 days old.
+func TestBlueprintCopyMediansKeepLastAndCountVanished(t *testing.T) {
+	app, conn, q := buildCorpTestApp(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Body: http.NoBody, Header: make(http.Header)}, nil
+	}))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	contract, copyItem := seedCopyCorpus(t, conn)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("seed %q: %v", query, err)
+		}
+	}
+
+	// (17481, 10 runs): three live asks plus two that left before expiry:
+	// five in the sample, median 1,000,000.
+	for i, ask := range []float64{800_000, 900_000, 1_000_000, 1_100_000, 1_200_000} {
+		id := int64(9001 + i)
+		contract(id, "item_exchange", ask)
+		copyItem(int64(200+i), id, 17481, int64(10), true, true, 1)
+	}
+	exec(`UPDATE pub_contracts SET departed_at = $1 WHERE contract_id IN (9004, 9005)`, now.Add(-time.Hour))
+	// An ask that expired unsold must not count.
+	contract(9006, "item_exchange", 900_000_000)
+	copyItem(206, 9006, 17481, int64(10), true, true, 1)
+	exec(`UPDATE pub_contracts SET date_expired = $1, departed_at = $2 WHERE contract_id = 9006`,
+		now.Add(-2*time.Hour), now.Add(-time.Hour))
+
+	// (17482, 10 runs): a median stored two hours ago from six asks; only
+	// two copies are listed now, under the minimum sample.
+	oldAt := now.Add(-2 * time.Hour).Truncate(time.Microsecond)
+	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
+		TypeID: 17482, Runs: 10, MedianPrice: 700_000, SampleCount: 6, ComputedAt: oldAt,
+	}); err != nil {
+		t.Fatalf("seed kept median: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		id := int64(9011 + i)
+		contract(id, "item_exchange", 650_000)
+		copyItem(int64(220+i), id, 17482, int64(10), true, true, 1)
+	}
+	// (17483, 10 runs): a median 31 days old with no asks since: a gap now.
+	if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
+		TypeID: 17483, Runs: 10, MedianPrice: 500_000, SampleCount: 5, ComputedAt: now.Add(-31 * 24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("seed stale median: %v", err)
+	}
+
+	app.refreshBlueprintCopyMedians(ctx)
+	rows, err := q.ListBlueprintCopyMediansForTypes(ctx, []int64{17481, 17482, 17483})
+	if err != nil {
+		t.Fatalf("read medians: %v", err)
+	}
+	byType := map[int64]db.BlueprintCopyMedian{}
+	for _, r := range rows {
+		byType[r.TypeID] = r
+	}
+	if got := byType[17481]; got.MedianPrice != 1_000_000 || got.SampleCount != 5 {
+		t.Errorf("17481 = %+v, want median 1000000 from 5 asks (2 that left before expiry counted, the expired one not)", got)
+	}
+	if got, ok := byType[17482]; !ok || got.MedianPrice != 700_000 || !got.ComputedAt.Equal(oldAt) {
+		t.Errorf("17482 = %+v (stored %v), want the last median kept with its old stamp", got, ok)
+	}
+	if _, ok := byType[17483]; ok {
+		t.Error("a median with no sample for 31 days is still stored, want it dropped")
 	}
 }
 

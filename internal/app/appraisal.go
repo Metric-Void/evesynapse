@@ -82,6 +82,16 @@ const appraisalBudgetPerCycle = 20 * time.Second
 // researched-original medians recompute from live contracts.
 const copyMedianRefreshAge = time.Hour
 
+// copyMedianKeepFor is how long a stored copy or research
+// median with no fresh sample is kept (shown with its age)
+// before it is deleted.
+const copyMedianKeepFor = 30 * 24 * time.Hour
+
+// copyMedianStampKind is the fetch-state key that gates the
+// pass's cadence: kept rows carry their own old stamps, so the
+// newest row's stamp no longer says when the pass last ran.
+const copyMedianStampKind = "blueprint_copy_medians"
+
 // copyMedianMinSample is the thinnest corpus slice a stored
 // copy median may stand on -- the abyssal corpus's bucket
 // minimum, kept here too: below it a median is an anecdote,
@@ -700,26 +710,31 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 // copyMedianRefreshAge. Returns the number of (type, runs)
 // rows stored, and 0 when the stored rows are still fresh.
 func (app *Application) refreshBlueprintCopyMedians(ctx context.Context) int {
-	stamp, err := app.queries.GetBlueprintCopyMediansStamp(ctx)
+	st, err := app.queries.GetMarketFetchState(ctx, copyMedianStampKind)
 	switch {
 	case err == nil:
-		if time.Since(stamp) < copyMedianRefreshAge {
+		if time.Since(st.AttemptedAt) < copyMedianRefreshAge {
 			return 0
 		}
 	case !errors.Is(err, pgx.ErrNoRows):
 		logging.Errorf("worker: copy medians: stamp: %v", err)
 		return 0
 	}
-	n, err := app.recomputeBlueprintCopyMedians(ctx, time.Now().UTC())
+	now := time.Now().UTC()
+	n, err := app.recomputeBlueprintCopyMedians(ctx, now)
 	if err != nil {
 		logging.Errorf("worker: copy medians: %v", err)
 		return 0
 	}
+	app.recordMarketFetchAt(ctx, copyMedianStampKind, fetchStateOK, "", now)
 	return n
 }
 
-// recomputeBlueprintCopyMedians distills the live corpus
-// into the stored medians in one replace-all transaction:
+// recomputeBlueprintCopyMedians distills the corpus (live
+// asks plus asks that left before expiry) into the stored
+// medians in one transaction. A fresh group replaces its row,
+// a group under the minimum keeps its last row and stamp, and
+// rows with no sample for copyMedianKeepFor are deleted:
 // single-line item exchanges whose one stored line is an
 // included copy with known runs, asked above zero, grouped
 // by type and runs, at or over the minimum sample (the
@@ -742,8 +757,8 @@ func (app *Application) recomputeBlueprintCopyMedians(ctx context.Context, now t
 	}
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
-	if err := q.DeleteBlueprintCopyMedians(ctx); err != nil {
-		return 0, fmt.Errorf("clear stored medians: %w", err)
+	if err := q.PruneBlueprintCopyMedians(ctx, now.Add(-copyMedianKeepFor)); err != nil {
+		return 0, fmt.Errorf("prune stored medians: %w", err)
 	}
 	stored := 0
 	for _, c := range cands {
@@ -764,8 +779,8 @@ func (app *Application) recomputeBlueprintCopyMedians(ctx context.Context, now t
 	if err != nil {
 		return 0, fmt.Errorf("research candidates: %w", err)
 	}
-	if err := q.DeleteBlueprintResearchMedians(ctx); err != nil {
-		return 0, fmt.Errorf("clear research medians: %w", err)
+	if err := q.PruneBlueprintResearchMedians(ctx, now.Add(-copyMedianKeepFor)); err != nil {
+		return 0, fmt.Errorf("prune research medians: %w", err)
 	}
 	for _, c := range research {
 		if !c.Me.Valid || !c.Te.Valid {

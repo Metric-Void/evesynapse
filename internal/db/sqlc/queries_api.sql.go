@@ -146,15 +146,6 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (int
 	return id, err
 }
 
-const deleteBlueprintResearchMedians = `-- name: DeleteBlueprintResearchMedians :exec
-DELETE FROM blueprint_research_medians
-`
-
-func (q *Queries) DeleteBlueprintResearchMedians(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteBlueprintResearchMedians)
-	return err
-}
-
 const getAPIKeyUsage = `-- name: GetAPIKeyUsage :one
 SELECT requests FROM api_key_usage WHERE key_id = $1 AND day = $2
 `
@@ -216,6 +207,10 @@ func (q *Queries) GetLiveAPIKeyByHash(ctx context.Context, keyHash string) (GetL
 const insertBlueprintResearchMedian = `-- name: InsertBlueprintResearchMedian :exec
 INSERT INTO blueprint_research_medians (type_id, me, te, median_price, sample_count, computed_at)
 VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (type_id, me, te) DO UPDATE SET
+    median_price = excluded.median_price,
+    sample_count = excluded.sample_count,
+    computed_at  = excluded.computed_at
 `
 
 type InsertBlueprintResearchMedianParams struct {
@@ -227,6 +222,8 @@ type InsertBlueprintResearchMedianParams struct {
 	ComputedAt  time.Time `json:"computed_at"`
 }
 
+// A fresh sample replaces the stored row; a group that fell
+// under the minimum sample is not written and keeps its last row.
 func (q *Queries) InsertBlueprintResearchMedian(ctx context.Context, arg InsertBlueprintResearchMedianParams) error {
 	_, err := q.db.Exec(ctx, insertBlueprintResearchMedian,
 		arg.TypeID,
@@ -335,7 +332,7 @@ SELECT i.type_id AS type_id, i.material_efficiency AS me, i.time_efficiency AS t
 FROM pub_contract_items i
 JOIN pub_contracts c ON c.contract_id = i.contract_id
 WHERE c.type = 'item_exchange'
-  AND c.departed_at IS NULL
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
   AND c.price > 0
   AND i.is_included
   AND NOT i.is_blueprint_copy
@@ -358,7 +355,9 @@ type ListBlueprintResearchMedianCandidatesRow struct {
 
 // Single-blueprint item exchanges whose one line is an included,
 // researched original (ME or TE above zero), grouped by type and
-// research level, at or over the minimum sample.
+// research level, at or over the minimum sample. Live asks plus
+// asks that left before they expired (kept for the departure
+// retention); an ask that expired unsold never counts.
 func (q *Queries) ListBlueprintResearchMedianCandidates(ctx context.Context, minSample int64) ([]ListBlueprintResearchMedianCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listBlueprintResearchMedianCandidates, minSample)
 	if err != nil {
@@ -471,6 +470,16 @@ DELETE FROM abyssal_wants WHERE state <> 'pending' AND tried_at < $1::timestampt
 
 func (q *Queries) PruneAbyssalWants(ctx context.Context, before time.Time) error {
 	_, err := q.db.Exec(ctx, pruneAbyssalWants, before)
+	return err
+}
+
+const pruneBlueprintResearchMedians = `-- name: PruneBlueprintResearchMedians :exec
+DELETE FROM blueprint_research_medians WHERE computed_at < $1::timestamptz
+`
+
+// A research median with no fresh sample since the cutoff.
+func (q *Queries) PruneBlueprintResearchMedians(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, pruneBlueprintResearchMedians, before)
 	return err
 }
 
