@@ -84,6 +84,20 @@ func (app *Application) warmPublicContractItems(ctx context.Context, allowance *
 		logging.Errorf("worker: public contracts: pending items: %v", err)
 		return 0, false
 	}
+	// Courier cargo is private by design: ESI refuses its list with a
+	// 400, and every refusal spends the app's shared ESI error budget.
+	// The contract's type already says so, so it is recorded without
+	// asking.
+	asks := pending[:0]
+	for _, pc := range pending {
+		if pc.Type == "courier" {
+			app.setPublicContractItemsState(ctx, pc.ContractID, "private")
+			stored++
+			continue
+		}
+		asks = append(asks, pc)
+	}
+	pending = asks
 	paths := make([]string, len(pending))
 	for i, pc := range pending {
 		paths[i] = fmt.Sprintf("/contracts/public/items/%d/", pc.ContractID)
@@ -103,9 +117,13 @@ func (app *Application) warmPublicContractItems(ctx context.Context, allowance *
 					app.setPublicContractItemsState(ctx, pc.ContractID, "private")
 					stored++
 					continue
-				case http.StatusNotFound:
+				case http.StatusNotFound, http.StatusForbidden:
 					// The contract ended before its list was
-					// ever fetched; it leaves with the sweep.
+					// ever fetched (404, or 403 "Contract not
+					// public" once it left the public market);
+					// it leaves with the sweep. Final on the
+					// first answer: asking again only spends
+					// error budget.
 					app.setPublicContractItemsState(ctx, pc.ContractID, "gone")
 					stored++
 					continue
