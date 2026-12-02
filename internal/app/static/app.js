@@ -5382,22 +5382,36 @@
     eft: {
       items: [
         "[Ishtar, C3 Ratting Standard]",
-        "Multispectrum Shield Hardener II x2",
-        "Dread Guristas Warp Scrambler x1",
-        "50MN Quad LiF Restrained Microwarpdrive x1",
-        "Medium Micro Jump Drive x1",
-        "Ishtar Blueprint [BPC, ME 10, TE 20, 5 runs]",
-        "Gravid Damage Control II"
+        "Damage Control II",
+        "Drone Damage Amplifier II",
+        "Drone Damage Amplifier II",
+        "Drone Damage Amplifier II",
+        "",
+        "50MN Quad LiF Restrained Microwarpdrive",
+        "Multispectrum Shield Hardener II",
+        "Multispectrum Shield Hardener II",
+        "Medium Micro Jump Drive",
+        "",
+        "Ogre II x5",
+        "Hobgoblin II x5"
       ].join("\n"),
-      exclude: "Warp Disruptor II x1"
+      exclude: ""
+    },
+    bpc: {
+      items: [
+        "Ishtar Blueprint (BPC, ME 2, TE 4, 4 runs)",
+        "Gravid Damage Control II",
+        "Multispectrum Shield Hardener II x2",
+        "Dread Guristas Warp Scrambler x1"
+      ].join("\n"),
+      exclude: ""
     },
     moon: {
       items: [
-        "Tritanium x 1,000,000",
-        "Pyerite 250000",
-        "Xenotime 4500",
-        "Monazite 3200",
-        "X-Large Ancillary Shield Booster x2"
+        "Xenotime 28%",
+        "Monazite 22%",
+        "Sylvite 30%",
+        "Bitumens 20%"
       ].join("\n"),
       exclude: ""
     }

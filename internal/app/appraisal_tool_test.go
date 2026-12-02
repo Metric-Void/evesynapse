@@ -330,18 +330,31 @@ func TestAppraisalToolEFTPaste(t *testing.T) {
 	tr := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
+	if _, err := conn.ExecContext(context.Background(),
+		`INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at) VALUES (7001, 5, 125000, 6, $1)`,
+		time.Now().UTC()); err != nil {
+		t.Fatalf("seed copy median: %v", err)
+	}
 
 	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {`[Rifter, Test Fit]
-Damage Control II
+Gravid Damage Control II
 1MN Afterburner II
 
 Antimatter Charge S x 100
+Rifter Blueprint (BPC, ME 10, TE 20, 5 runs)
 Nonexistent Module X`}})
-	// Ship 250,000 + damage control 150,000 + afterburner
-	// 40,000; the charges have no price anywhere, and the
-	// unknown module is reported, never dropped.
+	// Ship 250,000 + mutated damage control base 150,000 + afterburner
+	// 40,000 + 5-run blueprint copy 125,000 (not the 1,000,000 original);
+	// the charges have no price anywhere, and the unknown module is
+	// reported, never dropped.
 	mustContain(t, "eft appraisal", body,
-		"440,000.00", "Priced 3 of 5 lines", ">Rifter</a>", "Nonexistent Module X")
+		"565,000.00", "125,000.00", "Priced 4 of 6 lines",
+		">Rifter</a>", ">Rifter Blueprint</a>",
+		"BPC · ME 10 · TE 20 · 5 runs", "median of 6 copy listings",
+		"Base item price", "Nonexistent Module X")
+	if strings.Contains(body, "1,000,000.00") {
+		t.Error("blueprint copy in EFT cargo was priced as an original")
+	}
 }
 
 func TestAppraisalToolSavedShareAndReprice(t *testing.T) {

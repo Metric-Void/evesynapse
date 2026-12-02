@@ -679,7 +679,28 @@ func (app *page) resolveEFT(ctx context.Context, input string) ([]resolvedLine, 
 	}
 	add(doc.ShipTypeID, 1)
 	for _, it := range doc.Items {
-		add(it.TypeID, int64(it.Qty))
+		if it.TypeID <= 0 || it.Qty <= 0 {
+			continue
+		}
+		rl := resolvedLine{
+			TypeID:      it.TypeID,
+			Name:        app.deps.TypeName(ctx, it.TypeID),
+			Qty:         int64(it.Qty),
+			AbyssalBase: it.AbyssalBase,
+		}
+		if bp := it.Blueprint; bp != nil {
+			rl.Facts = pasteLine{
+				HasFacts: true,
+				Copy:     bp.Copy,
+				HasME:    bp.HasME,
+				ME:       bp.ME,
+				HasTE:    bp.HasTE,
+				TE:       bp.TE,
+				HasRuns:  bp.HasRuns,
+				Runs:     bp.Runs,
+			}
+		}
+		resolved = append(resolved, rl)
 	}
 	chargeQty := map[int64]int64{}
 	for _, p := range doc.LoadedChargePairs() {
@@ -702,6 +723,8 @@ func (app *page) resolveEFT(ctx context.Context, input string) ([]resolvedLine, 
 			unresolved = append(unresolved, snapUnresolved{
 				Text: name, Qty: 1, Reason: "That ship name is not in the item database.",
 			})
+		case strings.HasSuffix(note, fitview.AbyssalBaseNoteSuffix):
+			// The line already says it is priced as its base item.
 		default:
 			kept = append(kept, note)
 		}
