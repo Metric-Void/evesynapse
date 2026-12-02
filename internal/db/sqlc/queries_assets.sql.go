@@ -106,27 +106,43 @@ func (q *Queries) GetBlueprintBuildableFold(ctx context.Context, userID int64) (
 
 const listAssetLocationValuesByUser = `-- name: ListAssetLocationValuesByUser :many
 SELECT user_id, character_id, location_id, location_type,
-       est_value, priced_stacks, total_stacks, total_items, ships, volume, computed_at
+       est_value, value_buy, priced_stacks, total_stacks, total_items, ships, volume, computed_at
 FROM asset_location_values
 WHERE user_id = $1
 ORDER BY location_id, character_id
 `
 
-func (q *Queries) ListAssetLocationValuesByUser(ctx context.Context, userID int64) ([]AssetLocationValue, error) {
+type ListAssetLocationValuesByUserRow struct {
+	UserID       int64     `json:"user_id"`
+	CharacterID  int64     `json:"character_id"`
+	LocationID   int64     `json:"location_id"`
+	LocationType string    `json:"location_type"`
+	EstValue     float64   `json:"est_value"`
+	ValueBuy     float64   `json:"value_buy"`
+	PricedStacks int64     `json:"priced_stacks"`
+	TotalStacks  int64     `json:"total_stacks"`
+	TotalItems   int64     `json:"total_items"`
+	Ships        int64     `json:"ships"`
+	Volume       float64   `json:"volume"`
+	ComputedAt   time.Time `json:"computed_at"`
+}
+
+func (q *Queries) ListAssetLocationValuesByUser(ctx context.Context, userID int64) ([]ListAssetLocationValuesByUserRow, error) {
 	rows, err := q.db.Query(ctx, listAssetLocationValuesByUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AssetLocationValue
+	var items []ListAssetLocationValuesByUserRow
 	for rows.Next() {
-		var i AssetLocationValue
+		var i ListAssetLocationValuesByUserRow
 		if err := rows.Scan(
 			&i.UserID,
 			&i.CharacterID,
 			&i.LocationID,
 			&i.LocationType,
 			&i.EstValue,
+			&i.ValueBuy,
 			&i.PricedStacks,
 			&i.TotalStacks,
 			&i.TotalItems,
@@ -322,15 +338,16 @@ const upsertAssetLocationValue = `-- name: UpsertAssetLocationValue :exec
 
 INSERT INTO asset_location_values (
     user_id, character_id, location_id, location_type,
-    est_value, priced_stacks, total_stacks, total_items, ships, volume, computed_at
+    est_value, value_buy, priced_stacks, total_stacks, total_items, ships, volume, computed_at
 ) VALUES (
     $1, $2, $3, $4,
-    $5, $6, $7, $8,
-    $9, $10, $11
+    $5, $6, $7, $8, $9,
+    $10, $11, $12
 )
 ON CONFLICT (user_id, character_id, location_id) DO UPDATE SET
     location_type = EXCLUDED.location_type,
     est_value = EXCLUDED.est_value,
+    value_buy = EXCLUDED.value_buy,
     priced_stacks = EXCLUDED.priced_stacks,
     total_stacks = EXCLUDED.total_stacks,
     total_items = EXCLUDED.total_items,
@@ -345,6 +362,7 @@ type UpsertAssetLocationValueParams struct {
 	LocationID   int64     `json:"location_id"`
 	LocationType string    `json:"location_type"`
 	EstValue     float64   `json:"est_value"`
+	ValueBuy     float64   `json:"value_buy"`
 	PricedStacks int64     `json:"priced_stacks"`
 	TotalStacks  int64     `json:"total_stacks"`
 	TotalItems   int64     `json:"total_items"`
@@ -365,6 +383,7 @@ func (q *Queries) UpsertAssetLocationValue(ctx context.Context, arg UpsertAssetL
 		arg.LocationID,
 		arg.LocationType,
 		arg.EstValue,
+		arg.ValueBuy,
 		arg.PricedStacks,
 		arg.TotalStacks,
 		arg.TotalItems,

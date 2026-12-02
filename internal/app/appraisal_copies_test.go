@@ -457,8 +457,8 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 		t.Fatalf("read 9302 items: %v (%d)", err, len(items2))
 	}
 	if !items2[0].UnitPrice.Valid || items2[0].UnitPrice.Float64 != 1_000_000 ||
-		items2[0].PriceTier != module.AppraisalTierBestSell {
-		t.Errorf("9302 line = %v/%q, want the 1000000 best sell", items2[0].UnitPrice, items2[0].PriceTier)
+		items2[0].PriceTier != module.AppraisalTierWorth {
+		t.Errorf("9302 line = %v/%q, want the 1000000 own price at the worth tier", items2[0].UnitPrice, items2[0].PriceTier)
 	}
 
 	_, body := getAnon(t, app, "/contracts/search/9301/panel")

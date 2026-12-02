@@ -52,7 +52,7 @@
       <button type="submit" class="btn sm">Save</button>
     </form>
   </details>
-  <div class="assets-net">{{if .HasTotal}}<span class="assets-net-v">{{.TotalText}} ISK</span><span class="assets-net-l">Total estimated value</span>{{end}}<p class="assets-count">{{.TotalItems}} items · {{.Places}} locations</p></div>
+  <div class="assets-net">{{if .HasTotal}}<span class="assets-net-v">{{.TotalText}} ISK</span><span class="assets-net-l">{{if .BuyBasis}}Instant cash-out value{{else}}Total fair mark value{{end}} ({{if .BuyBasis}}<a href="{{.BasisMarkHref}}">Fair mark</a> · <b>Instant</b>{{else}}<b>Fair mark</b> · <a href="{{.BasisBuyHref}}">Instant</a>{{end}})</span>{{end}}<p class="assets-count">{{.TotalItems}} items · {{.Places}} locations</p></div>
 </div>
 {{end}}
 

@@ -123,13 +123,18 @@ type piPlannerView struct {
 	Lines          []piLineRow
 	Colonies       []piColonyRow
 	Revenue        string
+	RevenueBuy     string
 	RawCost        string
 	StepCost       string
 	ProfitWhole    string
 	ProfitWholeCls string
 	MarginWhole    string
+	ProfitWholeBuy string
+	MarginWholeBuy string
 	ProfitStep     string
 	MarginStep     string
+	ProfitStepBuy  string
+	MarginStepBuy  string
 	ExportTax      string
 	ImportTax      string
 	PricesNote     string
@@ -290,7 +295,7 @@ func HandlePIPlanner(deps module.Deps) http.HandlerFunc {
 			}
 		}
 
-		prices, ids, priceLine, priceNote := piPricesByName(ctx, deps, time.Now())
+		prices, buyPrices, ids, priceLine, priceNote := piPricesByNameSides(ctx, deps, time.Now())
 		view.PriceLine, view.PricesNote = priceLine, priceNote
 		view.TargetTier = string(piplan.TierOf(target))
 		view.TargetTierKey = strings.ToLower(view.TargetTier)
@@ -310,6 +315,22 @@ func HandlePIPlanner(deps module.Deps) http.HandlerFunc {
 		view.HasPlan = true
 		view.PlanTarget = target
 		fillPIPlanDisplay(view, plan, ids)
+		if buyUnit := buyPrices[target]; buyUnit > 0 {
+			buyRev := buyUnit * float64(view.Amount)
+			view.RevenueBuy = esi.FormatISK(buyRev)
+			wholeProfitBuy := buyRev - plan.ExportTax - plan.ImportTax
+			view.ProfitWholeBuy = esi.FormatISK(wholeProfitBuy)
+			if buyRev > 0 {
+				view.MarginWholeBuy = fmt.Sprintf("%+.1f%%", (wholeProfitBuy/buyRev)*100)
+			}
+			if plan.StepCost > 0 {
+				stepProfitBuy := buyRev - plan.StepCost - plan.ExportTax - plan.ImportTax
+				view.ProfitStepBuy = esi.FormatISK(stepProfitBuy)
+				if buyRev > 0 {
+					view.MarginStepBuy = fmt.Sprintf("%+.1f%%", (stepProfitBuy/buyRev)*100)
+				}
+			}
+		}
 		view.Graph, view.GraphJSON = buildPIGraph(target, selList, prices)
 		// Coverage summary.
 		cov := piplan.CoverageFor(target, selList)
@@ -410,23 +431,29 @@ func VolumesByName(ctx context.Context, deps module.Deps) map[string]float64 {
 // tier of the house price order.
 const piForgeRegionID = 10000002
 
-// piPricesByName prices every PI commodity in the house order
-// (deps.HouseValues). The guide's average prices nothing. Names
-// resolve to type IDs through the SDE, one read bounded to the PI
-// catalogue (about 80 types). It returns the prices, the type IDs by name (the
-// material links), the strip's provenance line and a note on gaps.
+// piPricesByName returns clamped Forge Sell prices for every PI commodity
+// via a single bounded GetItemPrices lookup.
 func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[string]float64, map[string]int64, string, string) {
+	sell, _, ids, line, note := piPricesByNameSides(ctx, deps, now)
+	return sell, ids, line, note
+}
+
+// piPricesByNameSides returns both clamped Sell (patient sell / input cost)
+// and clamped Buy (instant cash-out) prices for every PI commodity in one
+// bounded GetItemPrices lookup.
+func piPricesByNameSides(ctx context.Context, deps module.Deps, now time.Time) (map[string]float64, map[string]float64, map[string]int64, string, string) {
 	names := make([]string, 0, len(piplan.AllCommodities))
 	for n := range piplan.AllCommodities {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	out := map[string]float64{}
+	sellOut := map[string]float64{}
+	buyOut := map[string]float64{}
 	idByName := map[string]int64{}
 	rows, err := deps.DB().ListSDETypesByNames(ctx, names)
 	if err != nil {
 		logging.Errorf("piplanner: resolve type IDs: %v", err)
-		return out, idByName, "Prices unavailable", "The item lookup failed, so nothing is priced. Quantities, factories and taxes still work."
+		return sellOut, buyOut, idByName, "Prices unavailable", "The item lookup failed, so nothing is priced. Quantities, factories and taxes still work."
 	}
 	nameByID := map[int64]string{}
 	ids := make([]int64, 0, len(rows))
@@ -435,24 +462,37 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 		idByName[row.Name] = row.TypeID
 		ids = append(ids, row.TypeID)
 	}
-	// The house order (deps.HouseValues), the same prices appraisals,
-	// assets and fits use.
 	var newest time.Time
 	fromForge, estimated, other := 0, 0, 0
-	values := deps.HouseValues(ctx)
+	itemPrices, perr := deps.GetItemPrices(ctx, piForgeRegionID, ids)
+	if perr != nil {
+		logging.Errorf("piplanner: item prices: %v", perr)
+	}
 	for _, id := range ids {
-		v, ok := values[id]
-		if !ok || v.Unit <= 0 {
+		ip, ok := itemPrices[id]
+		if !ok {
 			continue
 		}
-		out[nameByID[id]] = v.Unit
-		switch {
-		case module.IsTypicalTier(v.Tier):
+		sell := ip.Sell
+		if sell <= 0 {
+			sell = ip.Mark
+		}
+		if sell > 0 {
+			sellOut[nameByID[id]] = sell
+		}
+		if ip.Buy > 0 {
+			buyOut[nameByID[id]] = ip.Buy
+		}
+		if sell <= 0 && ip.Buy <= 0 {
+			continue
+		}
+		switch ip.Source {
+		case "region_microstructure", "hub_microstructure":
 			fromForge++
-			if v.AsOf.After(newest) {
-				newest = v.AsOf
+			if ip.UpdatedAt.After(newest) {
+				newest = ip.UpdatedAt
 			}
-		case v.Estimate:
+		case "contract_history":
 			estimated++
 		default:
 			other++
@@ -460,7 +500,7 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 	}
 	priced := fromForge + estimated + other
 	if priced == 0 {
-		return out, idByName, "No prices yet", "No PI commodity has a Forge sell price or a stored estimate yet. Quantities, factories and taxes already work."
+		return sellOut, buyOut, idByName, "No prices yet", "No PI commodity has a Forge sell price or a stored estimate yet. Quantities, factories and taxes already work."
 	}
 	line := "Prices from The Forge"
 	if !newest.IsZero() {
@@ -468,7 +508,7 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 	}
 	note := ""
 	if estimated+other > 0 {
-		note = fmt.Sprintf("%d of %d PI commodities price from our own Forge market figures; %d use the stored estimated sell and %d another source in the house order.", fromForge, len(names), estimated, other)
+		note = fmt.Sprintf("%d of %d PI commodities price from our own Forge market figures; %d use contract history and %d another fallback source.", fromForge, len(names), estimated, other)
 	}
 	if missing := len(names) - priced; missing > 0 {
 		if note != "" {
@@ -476,7 +516,7 @@ func piPricesByName(ctx context.Context, deps module.Deps, now time.Time) (map[s
 		}
 		note += fmt.Sprintf("%d have no price yet and show a dash, never a zero.", missing)
 	}
-	return out, idByName, line, note
+	return sellOut, buyOut, idByName, line, note
 }
 
 // piAgo says how long ago a price row landed, in the strip's words.

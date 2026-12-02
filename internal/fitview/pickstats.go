@@ -48,7 +48,7 @@ func (app *Builder) FitPickStats(ctx context.Context, typeIDs []int64, shipTypeI
 			tiers[r.TypeID] = r.MetaGroupID
 		}
 	}
-	values := app.env.HouseValues(ctx)
+	values := app.env.HouseValues(ctx, typeIDs)
 	doc := &FitDoc{}
 	empty := &fit.Result{}
 	for _, id := range typeIDs {

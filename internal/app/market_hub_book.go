@@ -34,6 +34,7 @@ type bookOrder struct {
 	Price        float64
 	VolumeRemain int64
 	VolumeTotal  int64
+	MinVolume    int64
 	Issued       int64 // unix seconds
 	Duration     int32
 	Range        uint8 // index into orderRanges
@@ -58,9 +59,13 @@ func compactOrder(o esi.MarketOrder) bookOrder {
 	if t, err := time.Parse(time.RFC3339, o.Issued); err == nil {
 		issued = t.Unix()
 	}
+	minVol := o.MinVolume
+	if minVol <= 0 {
+		minVol = 1
+	}
 	return bookOrder{
 		OrderID: o.OrderID, LocationID: o.LocationID, SystemID: o.SystemID,
-		Price: o.Price, VolumeRemain: o.VolumeRemain, VolumeTotal: o.VolumeTotal,
+		Price: o.Price, VolumeRemain: o.VolumeRemain, VolumeTotal: o.VolumeTotal, MinVolume: minVol,
 		Issued: issued, Duration: int32(o.Duration), Range: orderRangeIndex(o.Range),
 		IsBuy: o.IsBuyOrder,
 	}
@@ -74,7 +79,7 @@ func (o bookOrder) marketOrder(typeID int64) esi.MarketOrder {
 	return esi.MarketOrder{
 		OrderID: o.OrderID, TypeID: typeID, LocationID: o.LocationID, SystemID: o.SystemID,
 		IsBuyOrder: o.IsBuy, Price: o.Price, VolumeTotal: o.VolumeTotal, VolumeRemain: o.VolumeRemain,
-		Range: orderRanges[o.Range], Issued: issued, Duration: int(o.Duration),
+		MinVolume: o.MinVolume, Range: orderRanges[o.Range], Issued: issued, Duration: int(o.Duration),
 	}
 }
 
@@ -83,7 +88,7 @@ func (o bookOrder) viewOrder(typeID int64) esi.MarketOrder {
 	return esi.MarketOrder{
 		OrderID: o.OrderID, TypeID: typeID, LocationID: o.LocationID, SystemID: o.SystemID,
 		IsBuyOrder: o.IsBuy, Price: o.Price, VolumeTotal: o.VolumeTotal, VolumeRemain: o.VolumeRemain,
-		Range: orderRanges[o.Range], Duration: int(o.Duration),
+		MinVolume: o.MinVolume, Range: orderRanges[o.Range], Duration: int(o.Duration),
 	}
 }
 

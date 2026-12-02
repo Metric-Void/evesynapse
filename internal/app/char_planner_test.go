@@ -390,8 +390,8 @@ func TestPlannerJitaMarket(t *testing.T) {
 	if p.Optimized.Landed != 3000 || p.Optimized.Value != 110000 {
 		t.Errorf("jita landed/value = %v/%v, want 3000/110000", p.Optimized.Landed, p.Optimized.Value)
 	}
-	if p.Market != "10000002" || !strings.Contains(p.PricesNote, "Inputs at The Forge best sell as of") || !strings.Contains(p.PricesNote, "house values elsewhere") {
-		t.Errorf("market/note = %q/%q, want region id + layered note", p.Market, p.PricesNote)
+	if p.Market != "10000002" || !strings.Contains(p.PricesNote, "Inputs at The Forge sell walk; output at sell as of") {
+		t.Errorf("market/note = %q/%q, want region id + walk note", p.Market, p.PricesNote)
 	}
 	code, body = getPage(t, app, cookie, "/planner/?product=1001&runs=1&market=jita")
 	if code != http.StatusOK {
@@ -421,8 +421,8 @@ func TestPlannerJitaMarket(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &d); err != nil {
 		t.Fatalf("planner domain json decodes: %v", err)
 	}
-	if d.Market != "10000043" || !strings.Contains(d.PricesNote, "Inputs at Domain best sell as of") || !strings.Contains(d.PricesNote, "house values elsewhere") {
-		t.Errorf("domain market/note = %q/%q, want region id + layered note", d.Market, d.PricesNote)
+	if d.Market != "10000043" || !strings.Contains(d.PricesNote, "Inputs at Domain sell walk; output at sell as of") {
+		t.Errorf("domain market/note = %q/%q, want region id + walk note", d.Market, d.PricesNote)
 	}
 	code, csv = getPage(t, app, cookie, "/planner/?product=1001&runs=1&market=10000043&format=csv")
 	if code != http.StatusOK {
@@ -477,7 +477,7 @@ func TestPlannerRegionWithoutRowsFallsBackToGuide(t *testing.T) {
 	if p.Market != "10000043" {
 		t.Errorf("market = %q, want the picked region id", p.Market)
 	}
-	if !strings.Contains(p.PricesNote, "no sell rows on file yet; house values shown.") {
+	if !strings.Contains(p.PricesNote, "has no market prices on file yet; default prices shown.") {
 		t.Errorf("prices note = %q, want the fallback note", p.PricesNote)
 	}
 	// Same totals as the plain Jita-market plan: 142.16 landed

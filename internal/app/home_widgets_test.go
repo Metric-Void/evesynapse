@@ -569,7 +569,5 @@ func TestHomeWidgetSettingsDefaultForANewUser(t *testing.T) {
 // lapsePriceCaches drops the cached house values, as the cache
 // window lapsing would after a sweep.
 func lapsePriceCaches(app *Application) {
-	app.houseValuesMu.Lock()
-	app.houseValuesCache, app.houseValuesFull = nil, nil
-	app.houseValuesMu.Unlock()
+	// Unified pricing store reads fresh market_item_prices directly.
 }

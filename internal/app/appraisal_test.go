@@ -6,7 +6,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"testing"
 	"time"
@@ -14,113 +13,6 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 )
-
-func TestResolveAppraisalPriceOrder(t *testing.T) {
-	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	worth := sql.NullFloat64{Float64: 95, Valid: true}
-	hourAgo, daysAgo := now.Add(-time.Hour), now.Add(-10*24*time.Hour)
-	freshOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: hourAgo}
-	freshNoTrades := &db.MarketRegionStat{TypeID: 1, BestSell: 100, UpdatedAt: hourAgo, SweptAt: hourAgo}
-	staleOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: daysAgo, SweptAt: daysAgo}
-	staleNoTrades := &db.MarketRegionStat{TypeID: 1, BestSell: 100, UpdatedAt: daysAgo, SweptAt: daysAgo}
-	verifiedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: daysAgo, SweptAt: hourAgo}
-	unverifiedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: daysAgo}
-	unstampedOwn := &db.MarketRegionStat{TypeID: 1, Worth: worth, BestSell: 100, UpdatedAt: hourAgo, SweptAt: time.Unix(0, 0).UTC()}
-	zeroOwn := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, UpdatedAt: hourAgo}
-	tv := &db.TrueValue{TypeID: 1, EstSell: sql.NullFloat64{Float64: 80, Valid: true}, SellSource: tvSampleListing, ComputedAt: now.Add(-2 * time.Hour)}
-	tvNone := &db.TrueValue{TypeID: 1, ComputedAt: now}
-	tvBuild := &db.TrueValue{TypeID: 1, BuildCost: 50, ComputedAt: now.Add(-2 * time.Hour)}
-	tvBuildEst := &db.TrueValue{TypeID: 1, BuildCost: 40, EstSell: sql.NullFloat64{Float64: 80, Valid: true}, SellSource: tvSampleListing, ComputedAt: now.Add(-2 * time.Hour)}
-	tvAnchored := &db.TrueValue{TypeID: 1, BuildCost: 50, EstSell: sql.NullFloat64{Float64: 50, Valid: true}, ComputedAt: now.Add(-2 * time.Hour)}
-	freshFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 70, FivepctSell: 60, SourceAsof: hourAgo}
-	expiredFB := &db.MarketStatsFallback{TypeID: 1, MedianSell: 70, FivepctSell: 60, SourceAsof: now.Add(-72 * time.Hour)}
-
-	cases := []struct {
-		name     string
-		own      *db.MarketRegionStat
-		tv       *db.TrueValue
-		fb       *db.MarketStatsFallback
-		wantTier string
-		wantUnit float64
-		wantOK   bool
-	}{
-		{"fresh worth beats everything", freshOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
-		{"no trades: the estimate beats the best sell", freshNoTrades, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"no trades and no estimate: the fresh best sell", freshNoTrades, tvNone, freshFB, module.AppraisalTierBestSell, 100, true},
-		{"stale worth yields to the estimate", staleOwn, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"own unchanged for days but verified an hour ago is worth", verifiedOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
-		{"own changed an hour ago but unverified for days yields to the estimate", unverifiedOwn, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"a row with no sweep stamp is as fresh as its last change", unstampedOwn, tv, freshFB, module.AppraisalTierWorth, 95, true},
-		{"estimate beats a live fallback", nil, tv, freshFB, module.AppraisalTierEstimate, 80, true},
-		{"fallback's five-percent sell speaks over a stale row", staleOwn, tvNone, freshFB, module.AppraisalTierFallback, 60, true},
-		{"floor rule: stale worth over an expired fallback", staleOwn, nil, expiredFB, module.AppraisalTierWorth, 95, true},
-		{"floor rule: stale best sell when nothing traded", staleNoTrades, nil, expiredFB, module.AppraisalTierBestSell, 100, true},
-		{"expired fallback alone is silence", nil, nil, expiredFB, module.AppraisalTierUnpriced, 0, false},
-		{"nothing stored is unpriced", nil, nil, nil, module.AppraisalTierUnpriced, 0, false},
-		{"a typical sell alone is no sell value", zeroOwn, nil, nil, module.AppraisalTierUnpriced, 0, false},
-		{"build cost speaks when nothing else does", nil, tvBuild, nil, module.AppraisalTierBuildCost, 50, true},
-		{"estimate beats build cost", nil, tvBuildEst, nil, module.AppraisalTierEstimate, 80, true},
-		{"live fallback beats build cost", nil, tvBuild, freshFB, module.AppraisalTierFallback, 60, true},
-		{"floor rule: stale worth beats build cost", staleOwn, tvBuild, nil, module.AppraisalTierWorth, 95, true},
-		{"an anchored row reads as build cost, never as an estimate", nil, tvAnchored, nil, module.AppraisalTierBuildCost, 50, true},
-	}
-	for _, tc := range cases {
-		got := resolveAppraisalPrice(tc.own, tc.tv, tc.fb, now)
-		if got.tier != tc.wantTier || got.unit != tc.wantUnit || got.ok != tc.wantOK {
-			t.Errorf("%s: got {%s %v %v}, want {%s %v %v}",
-				tc.name, got.tier, got.unit, got.ok, tc.wantTier, tc.wantUnit, tc.wantOK)
-		}
-		if tc.wantOK && got.asOf.IsZero() {
-			t.Errorf("%s: a priced line must carry its tier's as-of", tc.name)
-		}
-	}
-	// The floor rule's as-of is the stale row's own stamp: the
-	// reader sees the age, not a freshened date.
-	got := resolveAppraisalPrice(staleOwn, nil, expiredFB, now)
-	if !got.asOf.Equal(staleOwn.SweptAt) {
-		t.Errorf("floor rule as-of = %v, want the stale row's %v", got.asOf, staleOwn.SweptAt)
-	}
-}
-
-func TestResolveAppraisalPriceModes(t *testing.T) {
-	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	both := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, BestSell: 100, TypicalBuy: 80, UpdatedAt: now.Add(-time.Hour)}
-	sellOnly := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, BestSell: 100, UpdatedAt: now.Add(-time.Hour)}
-	buyOnly := &db.MarketRegionStat{TypeID: 1, TypicalBuy: 80, UpdatedAt: now.Add(-time.Hour)}
-	staleBoth := &db.MarketRegionStat{TypeID: 1, TypicalSell: 100, TypicalBuy: 80, UpdatedAt: now.Add(-10 * 24 * time.Hour)}
-
-	cases := []struct {
-		name     string
-		own      *db.MarketRegionStat
-		mode     string
-		wantTier string
-		wantUnit float64
-		wantOK   bool
-	}{
-		{"buy reads the buy side", both, module.AppraisalModeBuy, module.AppraisalTierTypicalBuy, 80, true},
-		{"buy never falls back to the sell side", sellOnly, module.AppraisalModeBuy, module.AppraisalTierUnpriced, 0, false},
-		{"split midpoints the sell value and the typical buy", both, module.AppraisalModeSplit, module.AppraisalTierOwnSplit, 90, true},
-		{"split uses the sell side alone and says which figure", sellOnly, module.AppraisalModeSplit, module.AppraisalTierBestSell, 100, true},
-		{"split uses the buy side alone and says so", buyOnly, module.AppraisalModeSplit, module.AppraisalTierTypicalSplitBuy, 80, true},
-		{"stale buy floors as buy, not sell", staleBoth, module.AppraisalModeBuy, module.AppraisalTierTypicalBuy, 80, true},
-		{"sell with nothing traded is the best sell", both, module.AppraisalModeSell, module.AppraisalTierBestSell, 100, true},
-	}
-	for _, tc := range cases {
-		got := resolveAppraisalPriceMode(tc.own, nil, nil, now, tc.mode)
-		if got.tier != tc.wantTier || got.unit != tc.wantUnit || got.ok != tc.wantOK {
-			t.Errorf("%s: got {%s %v %v}, want {%s %v %v}",
-				tc.name, got.tier, got.unit, got.ok, tc.wantTier, tc.wantUnit, tc.wantOK)
-		}
-	}
-
-	// With no buy side anywhere, buy mode stays unpriced: the sell
-	// estimate, the fallback's median sell and build cost all exist.
-	tv := &db.TrueValue{TypeID: 1, EstSell: sql.NullFloat64{Float64: 120, Valid: true}, SellSource: "typical", BuildCost: 90, ComputedAt: now}
-	fb := &db.MarketStatsFallback{TypeID: 1, MedianSell: 110, SourceAsof: now.Add(-time.Hour)}
-	if got := resolveAppraisalPriceMode(sellOnly, tv, fb, now, module.AppraisalModeBuy); got.ok || got.unit != 0 {
-		t.Errorf("buy mode with only sell-side figures: got {%s %v %v}, want unpriced", got.tier, got.unit, got.ok)
-	}
-}
 
 func TestAppraisalDealRatioGating(t *testing.T) {
 	full := module.Appraisal{OfferedValue: 1000, PricedOffered: 2, OfferedLines: 2}
@@ -293,8 +185,9 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	if !c1.DealRatio.Valid || c1.DealRatio.Float64 != 0.85 {
 		t.Errorf("9101 ratio = %v, want 0.85", c1.DealRatio)
 	}
-	if c1.TierMix != "best_sell:1" || !c1.PricedAt.Valid {
-		t.Errorf("9101 mix/stamp = %q/%v, want best_sell:1 and a stamp", c1.TierMix, c1.PricedAt)
+	// Own-book lines value at Mark, which carries the worth tier.
+	if c1.TierMix != "worth:1" || !c1.PricedAt.Valid {
+		t.Errorf("9101 mix/stamp = %q/%v, want worth:1 and a stamp", c1.TierMix, c1.PricedAt)
 	}
 
 	c2, err := q.GetPublicContract(ctx, 9102)
@@ -350,7 +243,7 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 		t.Fatalf("read 9104 items: %v (%d)", err, len(items4))
 	}
 	if !items4[0].UnitPrice.Valid || items4[0].UnitPrice.Float64 != 10 ||
-		items4[0].PriceTier != module.AppraisalTierBestSell {
+		items4[0].PriceTier != module.AppraisalTierWorth {
 		t.Errorf("9104 line = %v/%q, want the stale own 10 via the floor rule",
 			items4[0].UnitPrice, items4[0].PriceTier)
 	}
@@ -420,29 +313,5 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 	}
 	if res.Lines[3].Priced {
 		t.Errorf("stat-less line priced: %+v, want an honest gap", res.Lines[3])
-	}
-}
-
-// TestWalkSellDepthBuysCheapestFirst pins what the units cost now: a
-// held sell side walked for a quantity buys from the lowest sell up,
-// and a quantity past the book reports a short fill.
-func TestWalkSellDepthBuysCheapestFirst(t *testing.T) {
-	sells := []bookOrder{
-		{OrderID: 3, Price: 12, VolumeRemain: 100},
-		{OrderID: 1, Price: 10, VolumeRemain: 50},
-		{OrderID: 2, Price: 11, VolumeRemain: 30},
-	}
-	sortBookSide(sells)
-	orders := bookDepthOrders(sells, false)
-
-	val, filled, used := walkDepth(orders, 90)
-	if want := 50*10.0 + 30*11.0 + 10*12.0; val != want || filled != 90 || used != 3 {
-		t.Fatalf("walk 90 = %v ISK, %d units, %d orders; want %v, 90, 3", val, filled, used, want)
-	}
-	if val, filled, _ := walkDepth(orders, 500); filled != 180 || val != 50*10.0+30*11.0+100*12.0 {
-		t.Fatalf("walk past the book = %v ISK, %d units; want every order, 180 units", val, filled)
-	}
-	if buys := bookDepthOrders(sells, true); buys[0].price != 12 {
-		t.Fatalf("buy side starts at %v; want the highest, 12", buys[0].price)
 	}
 }

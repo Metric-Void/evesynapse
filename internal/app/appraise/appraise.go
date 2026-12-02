@@ -267,10 +267,6 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 			}
 		}
 	}
-	buys, err := app.typicalBuys(ctx, agg, res, basis)
-	if err != nil {
-		return nil, err
-	}
 	for i, ln := range agg {
 		sl := snapLine{TypeID: ln.TypeID, Name: ln.Name, Qty: ln.Qty, Tier: module.AppraisalTierUnpriced, Note: ln.Note}
 		sl.ItemID = ln.ItemID
@@ -290,10 +286,12 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		sl.UnitVolume = volumes[ln.TypeID]
 		sl.LineVolume = sl.UnitVolume * float64(ln.Qty)
 		snap.TotalVolume += sl.LineVolume
+		var lineBuy float64
 		if i < len(res.Lines) {
 			al := res.Lines[i]
 			sl.UnitPrice, sl.LineValue, sl.Tier, sl.AsOf, sl.Priced = al.UnitPrice, al.LineValue, al.Tier, al.AsOf, al.Priced
 			sl.SourceRegion = al.SourceRegionID
+			lineBuy = al.BuyPrice
 			// A copy or research median says what it stands on,
 			// the same basis wording habit as the abyssal note.
 			if sl.Priced && al.SampleCount > 0 {
@@ -320,8 +318,8 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		if sl.Priced {
 			snap.PricedLines++
 			snap.TotalValue += sl.LineValue
-			if b, ok := buys[ln.TypeID]; ok && module.IsTypicalTier(sl.Tier) {
-				snap.BuyValue += b * float64(ln.Qty)
+			if lineBuy > 0 {
+				snap.BuyValue += lineBuy * float64(ln.Qty)
 				snap.BuyLines++
 			}
 		}
@@ -708,66 +706,6 @@ func lineNote(ln resolvedLine) string {
 		}
 	}
 	return strings.Join(parts, " · ")
-}
-
-// typicalBuys reads the stored typical buys at the basis hub
-// for the priced set in one batched lookup, for the buy total.
-func (app *page) typicalBuys(ctx context.Context, agg []aggLine, res module.Appraisal, basis pricingBasis) (map[int64]float64, error) {
-	out := map[int64]float64{}
-	var typeIDs []int64
-	seen := map[int64]bool{}
-	for i, ln := range agg {
-		if i < len(res.Lines) && res.Lines[i].Priced && module.IsTypicalTier(res.Lines[i].Tier) && !seen[ln.TypeID] {
-			seen[ln.TypeID] = true
-			typeIDs = append(typeIDs, ln.TypeID)
-		}
-	}
-	if len(typeIDs) == 0 {
-		return out, nil
-	}
-	regionID := basis.RegionID
-	if regionID == 0 {
-		regionID = app.deps.DefaultMarketRegion()
-	}
-	rows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
-		RegionID: regionID, Column2: typeIDs,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("appraisal: typical buys: %w", err)
-	}
-	hadRow := make(map[int64]bool, len(rows))
-	for _, row := range rows {
-		hadRow[row.TypeID] = true
-		if row.TypicalBuy > 0 {
-			out[row.TypeID] = row.TypicalBuy
-		}
-	}
-	// A type the hub carries no row for may still trade on
-	// the global market (PLEX): its global row's typical buy
-	// completes the buy total the core priced its sell side
-	// from, under the same rule the core applies.
-	if globalID := app.deps.GlobalMarketRegion(); globalID != 0 && globalID != regionID {
-		var missing []int64
-		for _, id := range typeIDs {
-			if !hadRow[id] {
-				missing = append(missing, id)
-			}
-		}
-		if len(missing) > 0 {
-			gRows, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
-				RegionID: globalID, Column2: missing,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("appraisal: global typical buys: %w", err)
-			}
-			for _, row := range gRows {
-				if row.TypicalBuy > 0 {
-					out[row.TypeID] = row.TypicalBuy
-				}
-			}
-		}
-	}
-	return out, nil
 }
 
 // --- display ---------------------------------------------------------------

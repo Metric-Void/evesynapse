@@ -8,8 +8,10 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 // ---------------------------------------------------------------------------
@@ -149,120 +151,104 @@ func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.A
 	return module.AskEvidence{Low: tv.AskLow.Float64, High: tv.AskHigh.Float64, Count: tv.AskCount}, true
 }
 
-// houseValuations returns one unit's value per type in the
-// appraisal tool's house order, sell side (resolveAppraisalPriceMode):
-// The Forge's worth while fresh, then the stored estimated sell,
-// then the best sell while fresh, then the labeled outside fallback
-// while inside its expiry, then the worth or best sell however old,
-// then the stored build cost. A type The Forge carries no row for reads its global-market
-// row (a global-market type's book is its market everywhere). Types
-// no tier prices are absent: CCP's guide average never prices
-// anything. Assets, net worth, profit and every other valuation read
-// this one map, so they agree with the appraisal tool.
-//
-// Cached on the true-value window. Bounded read: the region stats
-// table holds one row per type traded in The Forge (plus a handful
-// of global rows), and the fallback table one row per type and hub,
-// the same whole-table reads the stat pack build makes.
-func (app *Application) houseValuations(ctx context.Context) map[int64]float64 {
-	values, _ := app.houseValueSet(ctx)
-	return values
+// houseValuations returns one unit's Mark value (Sell when Mark is 0)
+// for typeIDs in The Forge (with Global PLEX and labeled fallbacks),
+// from a bounded GetItemPrices read: a page prices only the types it
+// shows and never builds the whole Forge map.
+func (app *Application) houseValuations(ctx context.Context, typeIDs []int64) map[int64]float64 {
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("pricing: house valuations: %v", err)
+	}
+	return houseMarkValues(prices)
 }
 
-// HouseValues is the house order with its tier and as-of per type
-// (fitview.Env, module.Deps): what fits, the fit shopping list, the
-// implant solver, the PI planner and the build planner price from, so
-// they agree with appraisals, assets and net worth. Same cache as
+// houseMarkValues keeps each priced type's Mark (Sell when Mark is 0).
+func houseMarkValues(prices map[int64]pricing.ItemPrice) map[int64]float64 {
+	out := make(map[int64]float64, len(prices))
+	for id, p := range prices {
+		v := p.Mark
+		if v <= 0 {
+			v = p.Sell
+		}
+		if v > 0 {
+			out[id] = v
+		}
+	}
+	return out
+}
+
+// lazyHouseValueOf is houseValueOf for a background pass whose types
+// show up only as it runs: the first call reads every Forge house value
+// once, and a pass that prices nothing reads nothing.
+func (app *Application) lazyHouseValueOf(ctx context.Context) func(typeID int64) (float64, bool) {
+	var values map[int64]float64
+	return func(typeID int64) (float64, bool) {
+		if values == nil {
+			values = houseMarkValues(app.GetAllForgeItemPrices(ctx))
+		}
+		return houseValueOf(values, typeID)
+	}
+}
+
+// HouseValues returns canonical replacement-cost Sell prices with tier
+// and as-of for typeIDs (fitview.Env, module.Deps) so fits and planners
+// price from clamped Sell rather than raw min_sell. Bounded like
 // houseValuations.
-func (app *Application) HouseValues(ctx context.Context) map[int64]fitview.HouseValue {
-	_, full := app.houseValueSet(ctx)
-	return full
+func (app *Application) HouseValues(ctx context.Context, typeIDs []int64) map[int64]fitview.HouseValue {
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("pricing: house values: %v", err)
+	}
+	return houseSellValues(prices)
 }
 
-// houseValueSet builds both views of the house order (sell mode) over
-// The Forge's rows, global-market rows where The Forge has none, the
-// stored estimates and The Forge's outside fallback, cached on
-// trueValueCacheWindow: the unit price per type, and the same with its
-// tier and as-of.
-func (app *Application) houseValueSet(ctx context.Context) (map[int64]float64, map[int64]fitview.HouseValue) {
-	app.houseValuesMu.Lock()
-	defer app.houseValuesMu.Unlock()
-	if app.houseValuesCache != nil && time.Since(app.houseValuesLoaded) < trueValueCacheWindow {
-		return app.houseValuesCache, app.houseValuesFull
-	}
-	own := map[int64]*db.MarketRegionStat{}
-	rows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, defaultMarketRegion))
-	if err != nil {
-		logging.Errorf("prices: house valuations: forge rows: %v", err)
-		return app.houseValuesCache, app.houseValuesFull
-	}
-	for i := range rows {
-		own[rows[i].TypeID] = &rows[i]
-	}
-	gRows, err := regionStats(app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion))
-	if err != nil {
-		logging.Errorf("prices: house valuations: global rows: %v", err)
-	} else {
-		for i := range gRows {
-			if own[gRows[i].TypeID] == nil {
-				own[gRows[i].TypeID] = &gRows[i]
-			}
-		}
-	}
-	fallbacks := map[int64]*db.MarketStatsFallback{}
-	fbRows, err := app.queries.ListStatPackFallbackStats(ctx)
-	if err != nil {
-		logging.Errorf("prices: house valuations: fallback rows: %v", err)
-	} else {
-		for i := range fbRows {
-			if fbRows[i].RegionID == defaultMarketRegion {
-				fallbacks[fbRows[i].TypeID] = &fbRows[i]
-			}
-		}
-	}
-	trueValues := app.storedTrueValues(ctx)
+// allHouseValues is HouseValues for every priced Forge type, for the
+// background reprice of stored fits.
+func (app *Application) allHouseValues(ctx context.Context) map[int64]fitview.HouseValue {
+	return houseSellValues(app.GetAllForgeItemPrices(ctx))
+}
 
-	now := time.Now()
-	out := make(map[int64]float64, len(own)+len(trueValues))
-	full := make(map[int64]fitview.HouseValue, len(own)+len(trueValues))
-	price := func(typeID int64) {
-		if _, done := out[typeID]; done {
-			return
+func houseSellValues(prices map[int64]pricing.ItemPrice) map[int64]fitview.HouseValue {
+	full := make(map[int64]fitview.HouseValue, len(prices))
+	for id, p := range prices {
+		unit := p.Sell
+		if unit <= 0 {
+			unit = p.Mark
 		}
-		var tv *db.TrueValue
-		if row, ok := trueValues[typeID]; ok {
-			tv = &row
+		if unit <= 0 {
+			continue
 		}
-		if p := resolveAppraisalPriceMode(own[typeID], tv, fallbacks[typeID], now, module.AppraisalModeSell); p.ok && p.unit > 0 {
-			out[typeID] = p.unit
-			full[typeID] = fitview.HouseValue{
-				Unit: p.unit, Tier: p.tier, AsOf: p.asOf,
-				Build: p.tier == module.AppraisalTierBuildCost, Estimate: p.tier == module.AppraisalTierEstimate,
-			}
+		tier := pricingTierForItemPrice(p, module.AppraisalModeSell)
+		full[id] = fitview.HouseValue{
+			Unit:     unit,
+			Tier:     tier,
+			AsOf:     p.UpdatedAt,
+			Build:    tier == module.AppraisalTierBuildCost,
+			Estimate: tier == module.AppraisalTierEstimate,
 		}
 	}
-	for id := range own {
-		price(id)
-	}
-	for id := range trueValues {
-		price(id)
-	}
-	for id := range fallbacks {
-		price(id)
-	}
-	// Nothing priced yet (a fresh install) is not cached: the next
-	// read sees the first sweep's rows instead of waiting out the
-	// window.
-	if len(out) > 0 {
-		app.houseValuesCache, app.houseValuesFull, app.houseValuesLoaded = out, full, now
-	}
-	return out, full
+	return full
 }
 
 // houseValueOf looks one type up in a houseValuations map.
 func houseValueOf(values map[int64]float64, typeID int64) (float64, bool) {
 	v, ok := values[typeID]
 	return v, ok
+}
+
+// assetTypeIDs lists the distinct types among assets, for a bounded
+// houseValuations read.
+func assetTypeIDs(assets []esi.Asset) []int64 {
+	seen := make(map[int64]bool, len(assets))
+	ids := make([]int64, 0, len(assets))
+	for _, a := range assets {
+		if !seen[a.TypeID] {
+			seen[a.TypeID] = true
+			ids = append(ids, a.TypeID)
+		}
+	}
+	return ids
 }
 
 // trueValueBasis is the estimated sell's provenance in plain

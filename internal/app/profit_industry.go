@@ -91,8 +91,7 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 			bonuses[b.FacilityID] = b.MaterialBonus
 		}
 	}
-	values := app.houseValuations(ctx)
-	priceNow := func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) }
+	priceNow := app.lazyHouseValueOf(ctx)
 
 	touched := map[int64]bool{}
 	var earliest time.Time
@@ -387,7 +386,7 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 	for _, m := range mats {
 		ids = append(ids, m.MaterialTypeID)
 	}
-	packs, err := app.loadStatPacks(ctx, regionID, ids)
+	itemPrices, err := app.GetItemPrices(ctx, regionID, ids)
 	if err != nil {
 		return v, err
 	}
@@ -398,27 +397,35 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 		}
 	}
 	v.Priced, v.PricedBuy = true, true
-	// Each side prices on its own: an item with no buy orders leaves
-	// the buy figures unpriced and the sell figures standing.
+	// Each side prices on its own from unified ItemPrices: an item with no buy
+	// leaves the buy figures unpriced and the sell figures standing.
 	price := func(typeID int64, mode string) float64 {
 		priced, missing, fallback := &v.Priced, &v.MissingTypeID, &v.FallbackUsed
 		if mode == module.AppraisalModeBuy {
 			priced, missing, fallback = &v.PricedBuy, &v.MissingBuyTypeID, &v.FallbackBuy
 		}
-		var p appraisalPrice
-		if pk := packs[typeID]; pk != nil {
-			p = resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, mode)
+		ip, ok := itemPrices[typeID]
+		var unit float64
+		if ok {
+			if mode == module.AppraisalModeBuy {
+				unit = ip.Buy
+			} else {
+				unit = ip.Sell
+				if unit <= 0 {
+					unit = ip.Mark
+				}
+			}
 		}
-		if !p.ok {
+		if unit <= 0 {
 			if *priced {
 				*priced, *missing = false, typeID
 			}
 			return 0
 		}
-		if p.tier == module.AppraisalTierFallback {
+		if ip.Source == "outside_fallback" {
 			*fallback = true
 		}
-		return p.unit
+		return unit
 	}
 	factor := (1 - float64(min(max(me, 0), 10))/100) * (1 - math.Min(math.Max(float64(bonusBP)/100, 0), 50)/100)
 	for _, m := range mats {
@@ -493,7 +500,7 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 	if json.Unmarshal([]byte(src.contracts.Payload), &contracts) != nil {
 		return nil, time.Time{}, nil
 	}
-	values := app.houseValuations(ctx)
+	priceOf := app.lazyHouseValueOf(ctx)
 	touched := map[int64]bool{}
 	var earliest time.Time
 	for _, c := range contracts {
@@ -525,7 +532,7 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 		value, units := 0.0, int64(0)
 		weight := map[int64]float64{}
 		for t, n := range qty {
-			if price, ok := houseValueOf(values, t); ok {
+			if price, ok := priceOf(t); ok {
 				weight[t] = price * float64(n)
 				value += weight[t]
 			}

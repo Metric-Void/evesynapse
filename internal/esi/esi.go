@@ -753,6 +753,7 @@ type MarketOrder struct {
 	Price        float64 `json:"price"`
 	VolumeTotal  int64   `json:"volume_total"`
 	VolumeRemain int64   `json:"volume_remain"`
+	MinVolume    int64   `json:"min_volume"`
 	Range        string  `json:"range"`
 	Issued       string  `json:"issued"`
 	Duration     int     `json:"duration"`

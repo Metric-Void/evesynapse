@@ -148,8 +148,12 @@ func TestMarketLPFiltersAndExports(t *testing.T) {
 		t.Fatalf("csv export: code %d body %.200q", code, body)
 	}
 	code, body = getPage(t, app, cookie, "/market/lp/export.json?item=Ammo")
+	if code != 200 || !strings.Contains(body, `"isk_per_lp": 2`) || !strings.Contains(body, "Store Two") {
+		t.Fatalf("json export (buy default): code %d body %.300q", code, body)
+	}
+	code, body = getPage(t, app, cookie, "/market/lp/export.json?item=Ammo&side=sell")
 	if code != 200 || !strings.Contains(body, `"isk_per_lp": 3`) || !strings.Contains(body, "Store Two") {
-		t.Fatalf("json export: code %d body %.300q", code, body)
+		t.Fatalf("json export (sell side): code %d body %.300q", code, body)
 	}
 
 	// The console: the reader's LP per store sums over their pilots,

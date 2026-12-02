@@ -524,6 +524,9 @@ func (app *Application) fetchRegionBookPage(ctx context.Context, regionID int64,
 // ran (schema 198).
 func (app *Application) afterRegionStore(ctx context.Context, regionID int64, res regionStoreResult) {
 	app.noteStatPackSweep(regionID, res.sweptAt)
+	if app.priceStore != nil && app.isIndexedPricingRegion(regionID) && (len(res.itemPrices) > 0 || len(res.gone) > 0 || res.full) {
+		app.priceStore.patchMicrostructure(regionID, res.itemPrices, res.gone, res.full)
+	}
 	if res.written == 0 && len(res.gone) == 0 {
 		return
 	}

@@ -620,3 +620,48 @@ func TestPlanResearchSaving(t *testing.T) {
 		t.Error("root saving known without prices")
 	}
 }
+
+// TestPlanBuyVsBuildIncludesJobFeesAndOptimalChildren verifies that per-node
+// buy-vs-build counts installation fees and rolls up each child's optimal
+// (min of buy vs build) cost, so a high system cost index flips an expensive
+// sub-component to Buy instead of making Optimized worse than Buy Components.
+func TestPlanBuyVsBuildIncludesJobFeesAndOptimalChildren(t *testing.T) {
+	// Widget (1001) needs 2x Component (1002) + 10x Mineral (34).
+	// Component (1002) needs 5x Mineral (34).
+	// Mineral = 10 ISK -> Component materials = 100 ISK (for 2 runs).
+	// Component market buy = 55 each (110 ISK total): cheaper in materials (100 < 110),
+	// BUT with a 17% system cost index + 4% SCC (21% fee) on adjusted EIV = 100,
+	// component JobCost = 21 ISK -> true build cost = 121 ISK > 110 ISK buy!
+	prices := map[int64]esi.MarketPrice{
+		34:   {TypeID: 34, AveragePrice: 10},
+		1002: {TypeID: 1002, AveragePrice: 55},
+		1001: {TypeID: 1001, AveragePrice: 250},
+	}
+	adjusted := map[int64]float64{34: 10, 1002: 55}
+	res, err := Build(fixtureRecipes(), 1001, Input{
+		Runs: 1, Prices: prices, Adjusted: adjusted, CostIndex: 0.17,
+	})
+	if err != nil {
+		t.Fatalf("buildPlan: %v", err)
+	}
+	comp := findPlanNode(res.Root, 1002)
+	if comp == nil {
+		t.Fatal("component node missing")
+	}
+	// Component: 100 materials + 21 job fee = 121 build vs 110 buy -> delta = -11 (buy saves 11).
+	if !near(comp.BuildCost, 121) {
+		t.Errorf("component BuildCost = %v, want 121 (100 mat + 21 fee)", comp.BuildCost)
+	}
+	if !comp.BvBApplicable || comp.BvBDelta >= 0 || !near(comp.BvBDelta, -11) {
+		t.Errorf("component BvBDelta = %v (applicable=%v), want -11 (buy cheaper after fee)", comp.BvBDelta, comp.BvBApplicable)
+	}
+	// Root uses component's optimal BUY cost (110) + 10x mineral (100) + root job fee
+	// (EIV = 2*55 + 10*10 = 210, 21% fee = 44.10) = 254.10 vs 250 buy -> delta = -4.10.
+	wantRootBuild := 110.0 + 100.0 + 210.0*0.21
+	if !near(res.Root.BuildCost, wantRootBuild) {
+		t.Errorf("root BuildCost = %v, want %v (uses optimal bought child + root fee)", res.Root.BuildCost, wantRootBuild)
+	}
+	if !near(res.Root.BvBDelta, 250-wantRootBuild) {
+		t.Errorf("root BvBDelta = %v, want %v", res.Root.BvBDelta, 250-wantRootBuild)
+	}
+}

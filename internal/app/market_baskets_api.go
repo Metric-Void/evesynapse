@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -44,21 +43,23 @@ func basketJSONError(w http.ResponseWriter, status int, msg string) {
 	writeBasketJSON(w, status, map[string]string{"error": msg})
 }
 
-// basketUnitPrices formats each type's house-order sell value in a
-// region (the appraisal's sell mode, the price the basket itself
-// carries); "" when the type has none.
+// basketUnitPrices formats each type's unified Mark value in a region
+// (the same figure the basket itself carries); "" when the type has none.
 func (app *Application) basketUnitPrices(ctx context.Context, regionID int64, typeIDs []int64) map[int64]string {
 	out := make(map[int64]string, len(typeIDs))
-	packs, err := app.loadStatPacks(ctx, regionID, typeIDs)
+	prices, err := app.GetItemPrices(ctx, regionID, typeIDs)
 	if err != nil {
 		logging.Errorf("baskets: prices: %v", err)
 		return out
 	}
-	now := time.Now().UTC()
 	for _, id := range typeIDs {
-		if p := packs[id]; p != nil {
-			if v := resolveAppraisalSell(p.Own, p.Estimate, p.Fallback, now); v.ok && v.unit > 0 {
-				out[id] = esi.FormatISK(v.unit)
+		if ip, ok := prices[id]; ok {
+			u := ip.Mark
+			if u <= 0 {
+				u = ip.Sell
+			}
+			if u > 0 {
+				out[id] = esi.FormatISK(u)
 			}
 		}
 	}

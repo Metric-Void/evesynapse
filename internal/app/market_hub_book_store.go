@@ -24,7 +24,7 @@ import (
 
 const (
 	hubBookFileName   = "hub-books.gob"
-	hubBookFileFormat = 1
+	hubBookFileFormat = 2
 )
 
 type hubBookFile struct {
@@ -137,6 +137,7 @@ func (app *Application) restoreHubBooks(ctx context.Context) {
 		return
 	}
 	if file.Format != hubBookFileFormat {
+		logging.Infof("market: discarding saved hub books format %d (want %d); rebuilding on next sweep", file.Format, hubBookFileFormat)
 		return
 	}
 	restored := 0

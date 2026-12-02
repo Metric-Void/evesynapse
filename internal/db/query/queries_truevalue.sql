@@ -220,3 +220,26 @@ ORDER BY contract_id;
 UPDATE true_value_contract_observations
 SET exit_status = sqlc.arg(status)::bigint, exit_probed_at = sqlc.arg(probed_at)::timestamptz
 WHERE contract_id = sqlc.arg(contract_id)::bigint;
+
+-- Ship family and market-tier classification for true-value ship pricing:
+-- returns each ship type's SDE group name, market_group_id, and full market
+-- group path so special-edition, unmarketable, and non-Navy faction capital
+-- hulls are never priced from standard ship build-cost ladders.
+-- name: ListTVShipClassifications :many
+WITH RECURSIVE mg_path AS (
+    SELECT market_group_id, parent_group_id, name::text AS path
+    FROM sde_market_groups
+    WHERE parent_group_id = 0
+    UNION ALL
+    SELECT c.market_group_id, c.parent_group_id, p.path || ' > ' || c.name
+    FROM sde_market_groups c
+    JOIN mg_path p ON p.market_group_id = c.parent_group_id
+)
+SELECT t.type_id,
+       COALESCE(g.name, '')::text AS group_name,
+       t.market_group_id,
+       COALESCE(mp.path, '')::text AS market_path
+FROM sde_types t
+LEFT JOIN sde_groups g ON g.group_id = t.group_id
+LEFT JOIN mg_path mp ON mp.market_group_id = t.market_group_id
+WHERE t.type_id = ANY($1::bigint[]);

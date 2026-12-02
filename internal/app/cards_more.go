@@ -277,22 +277,18 @@ func (app *Application) marketCardJob(ctx context.Context, typeID, regionID int6
 		return cardJob{}, false
 	}
 	c := card.Card{Kind: "MARKET", Title: t.Name, Subtitle: regionName}
-	if rows, err := app.queries.ListPublicHubStats(ctx, typeID); err == nil {
-		for _, row := range rows {
-			if row.RegionID != regionID {
-				continue
-			}
-			if row.BestSell > 0 {
-				c.Stats = append(c.Stats, card.Stat{Label: "SELL", Value: card.Figure(iskCompact(row.BestSell))})
-			}
-			if row.BestBuy > 0 {
-				c.Stats = append(c.Stats, card.Stat{Label: "BUY", Value: card.Figure(iskCompact(row.BestBuy))})
-			}
-			if row.BestSell > 0 && row.BestBuy > 0 {
-				spread := tradefees.NetMarginPct(row.BestBuy, row.BestSell, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
-				c.Stats = append(c.Stats, card.Stat{Label: "SPREAD", Value: card.Figure(strconv.FormatFloat(spread, 'f', 1, 64) + "%")})
-			}
-			break
+	if ip, ok := app.GetItemPrice(ctx, regionID, typeID); ok {
+		if ip.Sell > 0 {
+			c.Stats = append(c.Stats, card.Stat{Label: "SELL", Value: card.Figure(iskCompact(ip.Sell))})
+		}
+		if ip.Buy > 0 {
+			c.Stats = append(c.Stats, card.Stat{Label: "BUY", Value: card.Figure(iskCompact(ip.Buy))})
+		}
+		if ip.Mark > 0 {
+			c.Stats = append(c.Stats, card.Stat{Label: "MARK", Value: card.Figure(iskCompact(ip.Mark))})
+		} else if ip.Sell > 0 && ip.Buy > 0 {
+			spread := tradefees.NetMarginPct(ip.Buy, ip.Sell, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+			c.Stats = append(c.Stats, card.Stat{Label: "SPREAD", Value: card.Figure(strconv.FormatFloat(spread, 'f', 1, 64) + "%")})
 		}
 	}
 	// The price history line: the stored daily averages for this

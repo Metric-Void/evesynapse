@@ -1042,7 +1042,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 		t.Fatalf("seed guide: %v", err)
 	}
 
-	values := app.houseValuations(ctx)
+	values := app.houseValuations(ctx, []int64{9001, 9002, 9003, 9004, 9005, 9006})
 	for id, want := range map[int64]float64{9001: 100, 9002: 80, 9003: 90, 9004: 100, 9005: 33} {
 		if got, ok := houseValueOf(values, id); !ok || got != want {
 			t.Errorf("value of %d = (%v, %v), want (%v, true)", id, got, ok, want)

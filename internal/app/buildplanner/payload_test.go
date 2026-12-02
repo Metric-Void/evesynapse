@@ -396,3 +396,58 @@ func TestPlanPayloadOrigins(t *testing.T) {
 		t.Errorf("plain mineral origin = %q, want empty", o)
 	}
 }
+
+// TestPlanPayloadBookWalkCostParity verifies that for multi-run builds walking
+// multiple sell price tiers, Cost Summary Materials strictly equals the Buy
+// List sum(Shopping[i].Cost) down to the cent across all presets.
+func TestPlanPayloadBookWalkCostParity(t *testing.T) {
+	res, err := buildplan.Build(planFixtureRecipes(), 1001, buildplan.Input{
+		Runs: 10, Prices: planFixturePrices(),
+		Adjusted: planFixtureAdjusted(), CostIndex: 0.05,
+	})
+	if err != nil {
+		t.Fatalf("buildPlan: %v", err)
+	}
+	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(planFixturePrices(), id) }
+	// Multi-tier sell depth for type 34 (need 150 units across root + component)
+	// and type 1002 (need 10 units if bought): forces walking across multiple
+	// price tiers so flat unit*qty would disagree with the buy list.
+	depth := map[int64][][2]int64{
+		34: {
+			{1000, 40},  // 40 @ 10.00 ISK
+			{1200, 60},  // 60 @ 12.00 ISK
+			{1500, 200}, // remaining @ 15.00 ISK
+		},
+		1002: {
+			{48000, 4},  // 4 @ 480.00 ISK
+			{55000, 10}, // remaining @ 550.00 ISK
+		},
+	}
+	p := buildPlanPayload(res, 1001, planFixturePrices(), depth, unitOf, 1, 2, nil, planFixtureName, nil)
+
+	checkPreset := func(name string, pr planPresetTotals) {
+		t.Helper()
+		var shopSum int64
+		for _, line := range pr.Shopping {
+			shopSum += line.Cost
+		}
+		if pr.Materials != shopSum {
+			t.Errorf("%s: Cost Summary Materials = %d cents, Buy List sum = %d cents (must match strictly)", name, pr.Materials, shopSum)
+		}
+		if pr.Bought+pr.Built != pr.Materials {
+			t.Errorf("%s: Bought(%d) + Built(%d) != Materials(%d)", name, pr.Bought, pr.Built, pr.Materials)
+		}
+		if pr.Landed != pr.Materials+pr.Fees {
+			t.Errorf("%s: Landed(%d) != Materials(%d) + Fees(%d)", name, pr.Landed, pr.Materials, pr.Fees)
+		}
+	}
+
+	// Expected full/optimized cost for 150 units of type 34:
+	// 40*1000 + 60*1200 + 50*1500 = 40000 + 72000 + 75000 = 187000 cents.
+	if p.Full.Materials != 187000 {
+		t.Fatalf("Full.Materials = %d, want 187000 (walked across 3 sell tiers)", p.Full.Materials)
+	}
+	checkPreset("Full", p.Full)
+	checkPreset("Optimized", p.Optimized)
+	checkPreset("BuyComp", p.BuyComp)
+}

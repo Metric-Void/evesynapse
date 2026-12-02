@@ -86,33 +86,31 @@ func (app *Application) refreshBasketValues(ctx context.Context, regionID int64,
 	return tx.Commit(ctx)
 }
 
-// storeBasketTypeValues stores day's house-order unit values for
-// typeIDs in regionID: the sell side as the appraisal's sell mode
-// gives it (resolveAppraisalSell: worth first) and the buy side as its
-// buy mode without quantities (resolveAppraisalBuy), read through the
-// stat pack (the global book for a type the region does not carry).
-// A side with no price is stored NULL.
+// storeBasketTypeValues stores day's unified ItemPrice unit values for
+// typeIDs in regionID: Mark (headline flow-neutral value) on the primary
+// column and clamped Buy on the buy column. A side with no price is NULL.
 func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, regionID int64, typeIDs []int64, day string) error {
 	if len(typeIDs) == 0 {
 		return nil
 	}
-	packs, err := app.loadStatPacks(ctx, regionID, typeIDs)
+	prices, err := app.GetItemPrices(ctx, regionID, typeIDs)
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
 	nan := math.NaN()
 	ids := make([]int64, 0, len(typeIDs))
 	sells := make([]float64, 0, len(typeIDs))
 	buys := make([]float64, 0, len(typeIDs))
 	for _, id := range typeIDs {
 		sell, buy := nan, nan
-		if p := packs[id]; p != nil {
-			if v := resolveAppraisalSell(p.Own, p.Estimate, p.Fallback, now); v.ok && v.unit > 0 {
-				sell = v.unit
+		if ip, ok := prices[id]; ok {
+			if ip.Mark > 0 {
+				sell = ip.Mark
+			} else if ip.Sell > 0 {
+				sell = ip.Sell
 			}
-			if v := resolveAppraisalBuy(p.Own, p.Fallback, now); v.ok && v.unit > 0 {
-				buy = v.unit
+			if ip.Buy > 0 {
+				buy = ip.Buy
 			}
 		}
 		ids, sells, buys = append(ids, id), append(sells, sell), append(buys, buy)

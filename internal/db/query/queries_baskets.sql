@@ -143,9 +143,11 @@ LIMIT 2000;
 -- by the shared Trends activity floors (7-day average ISK traded
 -- and daily trade count) and ranked by mover_score (or the same
 -- volume-weighted move score for 1-day and 30-day windows).
-SELECT s.type_id, s.typical_sell, s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d,
+SELECT s.type_id, COALESCE(NULLIF(p.mark, 0), NULLIF(p.sell, 0), s.typical_sell)::double precision AS typical_sell,
+       s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d,
        s.mover_chg_7v30, s.avg_daily_volume_30d, s.isk_traded_7d, s.avg_orders_7d, s.mover_score
 FROM market_region_stats s
+LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
 JOIN sde_types t ON t.type_id = s.type_id
 WHERE s.region_id = sqlc.arg(region_id)
   AND t.market_group_id IN (

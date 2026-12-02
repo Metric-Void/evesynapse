@@ -248,10 +248,20 @@ func (app *Application) buildMine(ctx context.Context, userID int64) minePayload
 	}
 	assetsISK := map[int64]float64{}
 	assetsN := map[int64]float64{}
-	// Values in the house order (houseValuations); the guide's
-	// average prices nothing.
-	values := app.houseValuations(ctx)
-	priceOf := func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) }
+	// What each character holds and mined, priced after the loop.
+	type minePriced struct {
+		assets []esi.Asset
+		ledger esi.MiningLedger
+	}
+	var priced []minePriced
+	var priceIDs []int64
+	priceSeen := map[int64]bool{}
+	notePriced := func(typeID int64) {
+		if !priceSeen[typeID] {
+			priceSeen[typeID] = true
+			priceIDs = append(priceIDs, typeID)
+		}
+	}
 	structSeen := map[int64]bool{}
 	mining := map[int64]*mineHeat{}
 
@@ -357,9 +367,31 @@ func (app *Application) buildMine(ctx context.Context, userID int64) minePayload
 					Fuel: unixOf(s.FuelExpires), Timer: unixOf(s.StateTimerEnd)})
 			}
 		}
+		// Assets and the mining ledger, priced after the loop in one
+		// bounded read of the types they hold.
+		var held minePriced
+		if _, ok := app.snapAt(ctx, ch.CharacterID, esi.SnapAssets, &held.assets); ok {
+			for _, a := range held.assets {
+				notePriced(a.TypeID)
+			}
+		}
+		if _, ok := app.snapAt(ctx, ch.CharacterID, esi.SnapMining, &held.ledger); ok {
+			for _, e := range held.ledger {
+				notePriced(e.TypeID)
+			}
+		}
+		priced = append(priced, held)
+	}
+
+	// Values in the house order (houseValuations); the guide's
+	// average prices nothing.
+	values := app.houseValuations(ctx, priceIDs)
+	priceOf := func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) }
+	cut := now.Add(-mineWindow).Format("2006-01-02")
+	for _, held := range priced {
 		// Assets: each item's value at the top of its container chain.
-		var assets []esi.Asset
-		if _, ok := app.snapAt(ctx, ch.CharacterID, esi.SnapAssets, &assets); ok {
+		if len(held.assets) > 0 {
+			assets := held.assets
 			byItem := make(map[int64]esi.Asset, len(assets))
 			for _, a := range assets {
 				byItem[a.ItemID] = a
@@ -392,24 +424,20 @@ func (app *Application) buildMine(ctx context.Context, userID int64) minePayload
 			}
 		}
 		// Mining, the last 30 days.
-		var ledger esi.MiningLedger
-		if _, ok := app.snapAt(ctx, ch.CharacterID, esi.SnapMining, &ledger); ok {
-			cut := now.Add(-mineWindow).Format("2006-01-02")
-			for _, e := range ledger {
-				if e.Date < cut || e.SolarSystemID == 0 {
-					continue
-				}
-				h := mining[e.SolarSystemID]
-				if h == nil {
-					h = &mineHeat{Sys: e.SolarSystemID}
-					mining[e.SolarSystemID] = h
-				}
-				// The heat is what was mined (every unit counts, priced
-				// or not); its ISK, where known, rides along.
-				h.V += float64(e.Quantity)
-				if price, ok := priceOf(e.TypeID); ok {
-					h.A += price * float64(e.Quantity)
-				}
+		for _, e := range held.ledger {
+			if e.Date < cut || e.SolarSystemID == 0 {
+				continue
+			}
+			h := mining[e.SolarSystemID]
+			if h == nil {
+				h = &mineHeat{Sys: e.SolarSystemID}
+				mining[e.SolarSystemID] = h
+			}
+			// The heat is what was mined (every unit counts, priced
+			// or not); its ISK, where known, rides along.
+			h.V += float64(e.Quantity)
+			if price, ok := priceOf(e.TypeID); ok {
+				h.A += price * float64(e.Quantity)
 			}
 		}
 	}

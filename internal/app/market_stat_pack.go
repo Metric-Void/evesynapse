@@ -1,14 +1,10 @@
 package app
 
-// The stat pack read side: one loader every market surface goes
-// through for a set of types in one region. It reads the stored
-// rows only (the swept stat row with its full statistics set and
-// trend figures, the stored true-value estimate, the labeled
-// Fuzzwork row) in batch reads and hands each type back with all
-// three, ready for the house price order (resolveAppraisalPriceMode).
-// Appraisal reads through it today; baskets, the LP store and
-// alerts join it, so no surface re-reads the pricing tables its own
-// way or re-derives a figure the sweep already stored.
+// The stat pack read side: one loader for stored region stats,
+// true-value estimates, and labeled Fuzzwork fallback rows.
+// Pricing consumers read through GetItemPrices / market_item_prices,
+// while chart/trend surfaces and legacy cold-start fallbacks use
+// the stat pack snapshot when resident in RAM.
 //
 // The derived stat pack is held in RAM as an in-memory snapshot,
 // following the search index pattern (search_index.go): built

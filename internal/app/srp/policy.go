@@ -341,7 +341,14 @@ func (app *mod) fileClaim(ctx context.Context, op db.Op, killmailID, userID int6
 	if refusal := srpRefusal(op, policy, loss, visible, attended, inDoctrine, now); refusal != "" {
 		return refusal, false
 	}
-	value := app.deps.KillmailLossValue(ctx, km.KillmailID, payload)
+	srpVal := app.deps.SRPLossValue(ctx, km.KillmailID, payload)
+	value := srpVal.LossValue
+	if srpVal.ClampedNote != "" {
+		if note != "" {
+			note += " | "
+		}
+		note += srpVal.ClampedNote + " (" + srpVal.Source + ", " + srpVal.Confidence + " confidence)"
+	}
 	params := db.CreateSRPRequestParams{
 		CorporationID: op.CorporationID, OwnerKind: op.OwnerKind, OwnerID: op.OwnerID,
 		OpID: op.ID, KillmailID: km.KillmailID, KillmailHash: hash,

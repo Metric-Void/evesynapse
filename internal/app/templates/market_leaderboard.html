@@ -30,7 +30,7 @@
   <div class="mk-bar"><h2 class="mk-title">Busiest stations <small>{{if $s.AsOf}}{{$s.AsOf}} · {{end}}up to 100, ranked by {{if eq $s.Sort "orders"}}open orders{{else}}ISK on orders{{end}}</small></h2></div>
   <div class="tw">
   <table class="mk-table" data-rank="{{if eq $s.Sort "orders"}}3{{else}}4{{end}}">
-    <thead><tr><th class="card-title">Station</th><th>Region</th><th class="mt-num">Open orders</th><th class="mt-num">ISK on orders</th></tr></thead>
+    <thead><tr><th class="card-title">Station</th><th>Region</th><th class="mt-num">Open orders</th><th class="mt-num">ISK on orders</th><th class="mt-num">Est. daily trade</th></tr></thead>
     <tbody>
     {{range $s.Rows}}
       <tr>
@@ -38,12 +38,13 @@
         <td>{{.RegionName}}</td>
         <td class="mt-num">{{.Orders}}</td>
         <td class="mt-num">{{.OpenValue}}</td>
+        <td class="mt-num">{{if .TradeWorth}}{{.TradeWorth}}{{else}}-{{end}}</td>
       </tr>
     {{end}}
     </tbody>
   </table>
   </div>
-  <p class="prose">ISK. Open orders counts every player buy and sell order (90-day duration or less; NPC-seeded orders are excluded) the latest sweep saw at the station; ISK on orders sums open value (price times remaining volume) for player orders priced inside each item's 90% price band and within 5x of its median price so outlier listings do not distort rankings. The bar under each station shows its share relative to the #1 station in the current ranking. Visit a station to see its best prices and the spreads traders are working there.</p>
+  <p class="prose">ISK. Open orders counts every player buy and sell order (90-day duration or less; NPC-seeded orders are excluded) the latest sweep saw at the station; ISK on orders sums open value for player orders priced inside each item's band around its fair mark price so outlier listings do not distort rankings. Est. daily trade estimates each station's share of daily regional turnover using 14-day daily volume and fair mark prices. The bar under each station shows its share relative to the #1 station in the current ranking. Visit a station to see its best prices and the spreads traders are working there.</p>
 </section>
 {{else}}
 <p>Still gathering prices. The leaderboard fills in after the first region sweeps finish.</p>

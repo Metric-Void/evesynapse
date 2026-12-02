@@ -546,14 +546,9 @@ func (app *Application) killboardBoardStats(ctx context.Context, names *killName
 	return st, top
 }
 
-// scopedBiggestRow renders an entity's biggest kill. The
-// scoped queries rank on the PilotKillStats value basis (our
-// price, else zKillboard's figure), so a kill ranked on the
-// fallback figure shows that figure rather than nothing.
+// scopedBiggestRow renders an entity's biggest kill using our own
+// valuation only (never third-party zKillboard values).
 func scopedBiggestRow(names *killNames, k db.Kill) *killRow {
-	if !k.ValueOurs.Valid && k.ValueZkill.Valid {
-		k.ValueOurs = k.ValueZkill
-	}
 	row := names.row(k)
 	return &row
 }
@@ -928,26 +923,36 @@ func (app *Application) fillKillDetail(ctx context.Context, names *killNames, v 
 	}
 }
 
-// killUnitPrices prices a kill's item types through the house
-// order, and reports the tier each price came from: a line
-// priced at the build-cost tier is stored with its tier so the
-// kill page can asterisk the value it feeds.
-func (app *Application) killUnitPrices(ctx context.Context, types map[int64]bool) (map[int64]float64, map[int64]string, error) {
+// killUnitPricesAtDate prices a kill's item types using immutable daily Mark
+// from market_item_price_daily on killTime's UTC date, falling back to
+// canonical ItemPrice for today before snapshot or thin/contract items.
+func (app *Application) killUnitPricesAtDate(ctx context.Context, types map[int64]bool, killTime time.Time) (map[int64]float64, map[int64]string, error) {
 	out := map[int64]float64{}
 	tiers := map[int64]string{}
-	lines := make([]module.AppraisalLine, 0, len(types))
-	for id := range types {
-		lines = append(lines, module.AppraisalLine{TypeID: id, Quantity: 1, Included: true})
+	if len(types) == 0 {
+		return out, tiers, nil
 	}
-	res, err := app.AppraiseLines(ctx, lines)
+	typeIDs := make([]int64, 0, len(types))
+	for id := range types {
+		typeIDs = append(typeIDs, id)
+	}
+	if killTime.IsZero() {
+		killTime = time.Now().UTC()
+	}
+	daily, err := app.GetDailyPricesAtDate(ctx, defaultMarketRegion, typeIDs, killTime)
 	if err != nil {
 		return out, tiers, err
 	}
-	for _, l := range res.Lines {
-		if l.Priced {
-			out[l.TypeID] = l.UnitPrice
-			tiers[l.TypeID] = l.Tier
+	for id, ip := range daily {
+		u := ip.Mark
+		if u <= 0 {
+			u = ip.Sell
 		}
+		if u <= 0 {
+			continue
+		}
+		out[id] = u
+		tiers[id] = pricingTierForItemPrice(ip, module.AppraisalModeMark)
 	}
 	return out, tiers, nil
 }

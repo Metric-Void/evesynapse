@@ -93,25 +93,27 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(s.best_sell, 0) AS unit_sell,
-           COALESCE(s.best_buy, 0) AS unit_buy,
+           COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS unit_sell,
+           COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(s.best_sell, 0) <= 0 AND COALESCE(s.best_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN COALESCE(NULLIF(p.sell, 0), s.best_sell, 0) <= 0 AND COALESCE(NULLIF(p.buy, 0), s.best_buy, 0) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
-           COALESCE(s.avg_daily_volume, 0) AS daily_volume,
-           s.sell_chg_7d, s.volatility_30d, s.updated_at AS prices_at
+           COALESCE(NULLIF(p.daily_volume_14d, 0), s.avg_daily_volume, 0)::double precision AS daily_volume,
+           s.sell_chg_7d, s.volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
     FROM lp_offers o
+    LEFT JOIN market_item_prices p ON p.region_id = sqlc.arg(region_id)::bigint AND p.type_id = o.type_id
     LEFT JOIN market_region_stats s ON s.region_id = sqlc.arg(region_id)::bigint AND s.type_id = o.type_id
     LEFT JOIN sde_types t ON t.type_id = o.type_id
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(rs.best_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(rs.best_sell, 0) <= 0) AS missing
+               SUM(q.quantity * COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0)) AS cost,
+               COUNT(*) FILTER (WHERE COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0) <= 0) AS missing
         FROM lp_offer_requirements q
+        LEFT JOIN market_item_prices rp ON rp.region_id = sqlc.arg(region_id)::bigint AND rp.type_id = q.type_id
         LEFT JOIN market_region_stats rs ON rs.region_id = sqlc.arg(region_id)::bigint AND rs.type_id = q.type_id
         GROUP BY q.corporation_id, q.offer_id
     ) r ON r.corporation_id = o.corporation_id AND r.offer_id = o.offer_id
@@ -172,27 +174,29 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(s.best_sell, 0) AS unit_sell,
-           COALESCE(s.best_buy, 0) AS unit_buy,
+           COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS unit_sell,
+           COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(s.best_sell, 0) <= 0 AND COALESCE(s.best_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN COALESCE(NULLIF(p.sell, 0), s.best_sell, 0) <= 0 AND COALESCE(NULLIF(p.buy, 0), s.best_buy, 0) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
-           COALESCE(s.avg_daily_volume, 0) AS daily_volume,
-           s.sell_chg_7d, s.volatility_30d, s.updated_at AS prices_at
+           COALESCE(NULLIF(p.daily_volume_14d, 0), s.avg_daily_volume, 0)::double precision AS daily_volume,
+           s.sell_chg_7d, s.volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
     FROM affected af
     JOIN lp_offers o ON o.corporation_id = af.corporation_id AND o.offer_id = af.offer_id
+    LEFT JOIN market_item_prices p ON p.region_id = sqlc.arg(region_id)::bigint AND p.type_id = o.type_id
     LEFT JOIN market_region_stats s ON s.region_id = sqlc.arg(region_id)::bigint AND s.type_id = o.type_id
     LEFT JOIN sde_types t ON t.type_id = o.type_id
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(rs.best_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(rs.best_sell, 0) <= 0) AS missing
+               SUM(q.quantity * COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0)) AS cost,
+               COUNT(*) FILTER (WHERE COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0) <= 0) AS missing
         FROM affected af2
         JOIN lp_offer_requirements q ON q.corporation_id = af2.corporation_id AND q.offer_id = af2.offer_id
+        LEFT JOIN market_item_prices rp ON rp.region_id = sqlc.arg(region_id)::bigint AND rp.type_id = q.type_id
         LEFT JOIN market_region_stats rs ON rs.region_id = sqlc.arg(region_id)::bigint AND rs.type_id = q.type_id
         GROUP BY q.corporation_id, q.offer_id
     ) r ON r.corporation_id = o.corporation_id AND r.offer_id = o.offer_id
@@ -265,11 +269,10 @@ WHERE corporation_id = ANY(sqlc.arg(corporation_ids)::bigint[])
 ORDER BY corporation_id, offer_id, type_id;
 
 -- name: ListLPRequirementPrices :many
--- The stat pack's stored prices for a set of items in one
--- region: the best sell and best buy the requirement icons' tooltips
--- show, the best sell being what each costs in the offer. One bounded
--- read prices every requirement on the page, however they
--- spread across its offers.
-SELECT type_id, best_sell, best_buy
-FROM market_region_stats
-WHERE region_id = $1 AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+-- Clamped Sell and Buy prices for LP requirement tooltips in one bounded read.
+SELECT s.type_id,
+       COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS best_sell,
+       COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS best_buy
+FROM market_region_stats s
+LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
+WHERE s.region_id = $1 AND s.type_id = ANY(sqlc.arg(type_ids)::bigint[]);

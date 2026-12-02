@@ -46,6 +46,10 @@ type marketBrowseType struct {
 	Name        string
 	TypicalSell string
 	TypicalBuy  string
+	Mark        string
+	FlowAlpha   float64
+	Confidence  string
+	Source      string
 	Chg7        trendFigure
 	TradedDay   string
 	Swing       string
@@ -448,12 +452,18 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 		return view
 	}
 	for _, r := range rows {
-		row := marketBrowseType{ID: r.TypeID, Name: r.Name, Chg7: newTrendFigure(r.SellChg7d)}
+		row := marketBrowseType{
+			ID: r.TypeID, Name: r.Name, Chg7: newTrendFigure(r.SellChg7d),
+			FlowAlpha: r.FlowAlpha, Confidence: r.Confidence, Source: r.Source,
+		}
 		if r.TypicalSell > 0 {
 			row.TypicalSell = esi.FormatISK(r.TypicalSell)
 		}
 		if r.TypicalBuy > 0 {
 			row.TypicalBuy = esi.FormatISK(r.TypicalBuy)
+		}
+		if r.Mark > 0 {
+			row.Mark = esi.FormatISK(r.Mark)
 		}
 		if r.TradedPerDay > 0 {
 			row.TradedDay = esi.FormatInt(int64(r.TradedPerDay + 0.5))

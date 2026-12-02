@@ -194,6 +194,7 @@ type AssetLocationValue struct {
 	Ships        int64     `json:"ships"`
 	Volume       float64   `json:"volume"`
 	ComputedAt   time.Time `json:"computed_at"`
+	ValueBuy     float64   `json:"value_buy"`
 }
 
 type BattleFight struct {
@@ -1734,6 +1735,7 @@ type MarketBookOrder struct {
 	LocationID   int64     `json:"location_id"`
 	SystemID     int64     `json:"system_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	MinVolume    int64     `json:"min_volume"`
 }
 
 type MarketChange struct {
@@ -1765,6 +1767,23 @@ type MarketHistory struct {
 	OrderCount int64   `json:"order_count"`
 }
 
+type MarketHistoryAnchor struct {
+	RegionID        int64     `json:"region_id"`
+	TypeID          int64     `json:"type_id"`
+	HSell           float64   `json:"h_sell"`
+	HBuy            float64   `json:"h_buy"`
+	HMid            float64   `json:"h_mid"`
+	MadLogSell      float64   `json:"mad_log_sell"`
+	MadLogBuy       float64   `json:"mad_log_buy"`
+	DailyVolume14d  float64   `json:"daily_volume_14d"`
+	FlowAlpha       float64   `json:"flow_alpha"`
+	RecentHigh2d    float64   `json:"recent_high_2d"`
+	RecentLow2d     float64   `json:"recent_low_2d"`
+	LastHistoryDate time.Time `json:"last_history_date"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TradePos        float64   `json:"trade_pos"`
+}
+
 type MarketHistoryUntradable struct {
 	TypeID        int64     `json:"type_id"`
 	Published     int64     `json:"published"`
@@ -1778,6 +1797,42 @@ type MarketHistoryWant struct {
 	TypeID          int64     `json:"type_id"`
 	LastRequestedAt time.Time `json:"last_requested_at"`
 	Priority        int64     `json:"priority"`
+}
+
+type MarketItemPrice struct {
+	RegionID       int64     `json:"region_id"`
+	TypeID         int64     `json:"type_id"`
+	Buy            float64   `json:"buy"`
+	Sell           float64   `json:"sell"`
+	Mark           float64   `json:"mark"`
+	RawBestBuy     float64   `json:"raw_best_buy"`
+	RawBestSell    float64   `json:"raw_best_sell"`
+	HSell          float64   `json:"h_sell"`
+	HBuy           float64   `json:"h_buy"`
+	HMid           float64   `json:"h_mid"`
+	FlowAlpha      float64   `json:"flow_alpha"`
+	SellTrust      float64   `json:"sell_trust"`
+	BuyTrust       float64   `json:"buy_trust"`
+	SellNearOrders int32     `json:"sell_near_orders"`
+	BuyNearOrders  int32     `json:"buy_near_orders"`
+	DailyVolume14d float64   `json:"daily_volume_14d"`
+	Confidence     string    `json:"confidence"`
+	Source         string    `json:"source"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type MarketItemPriceDaily struct {
+	PriceDate   time.Time `json:"price_date"`
+	RegionID    int64     `json:"region_id"`
+	TypeID      int64     `json:"type_id"`
+	Buy         float64   `json:"buy"`
+	Sell        float64   `json:"sell"`
+	Mark        float64   `json:"mark"`
+	HMid        float64   `json:"h_mid"`
+	FlowAlpha   float64   `json:"flow_alpha"`
+	DailyVolume float64   `json:"daily_volume"`
+	Confidence  string    `json:"confidence"`
+	Source      string    `json:"source"`
 }
 
 type MarketMoversRanked struct {
@@ -1904,6 +1959,7 @@ type MarketStationLeaderboard struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 	OpenOrders int64     `json:"open_orders"`
 	OpenValue  float64   `json:"open_value"`
+	TradeWorth float64   `json:"trade_worth"`
 }
 
 type MarketStationStat struct {
@@ -2313,6 +2369,8 @@ type PubContract struct {
 	ItemsStoredAt       sql.NullTime    `json:"items_stored_at"`
 	OfferedCost         sql.NullFloat64 `json:"offered_cost"`
 	WantCost            sql.NullFloat64 `json:"want_cost"`
+	OfferedBuy          sql.NullFloat64 `json:"offered_buy"`
+	WantBuy             sql.NullFloat64 `json:"want_buy"`
 }
 
 type PubContractBid struct {

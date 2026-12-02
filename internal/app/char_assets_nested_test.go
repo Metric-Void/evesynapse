@@ -657,3 +657,64 @@ func TestAssetsInspectorShowsLinksAndBasicStats(t *testing.T) {
 		`data-w="32.5"`,
 	)
 }
+
+// TestAssetsBasisToggleRendersTotals verifies that the Assets page renders
+// without error when total value is present in both default Fair Mark mode
+// and ?basis=buy Instant cash-out mode.
+func TestAssetsBasisToggleRendersTotals(t *testing.T) {
+	f := newAssetsFixture(t)
+	ctx := context.Background()
+	if _, err := f.app.db.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES (34, 'Tritanium', 18, 1) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("seed type: %v", err)
+	}
+	if _, err := f.app.db.ExecContext(ctx, `
+		INSERT INTO market_item_prices (
+			region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
+			sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at
+		) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW())
+	`); err != nil {
+		t.Fatalf("seed price: %v", err)
+	}
+	f.app.esi.StorePlaceName(nestStation, "Jita IV - Moon 4 - Caldari Navy Assembly Plant")
+	seedSnapshot(t, f.q, fixtureCharA, esi.SnapAssets, []esi.Asset{
+		{ItemID: 950, TypeID: 34, Quantity: 1000, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+	})
+	f.app.refreshAssetLocationValues(ctx, f.ch)
+	cookie := sessionCookie(t, f.app, f.userID, f.ch.CharacterID, f.ch.Name)
+
+	code, markBody := getPage(t, f.app, cookie, "/assets/?scope=90000001")
+	if code != http.StatusOK {
+		t.Fatalf("GET /assets/ fair mark = %d", code)
+	}
+	mustContain(t, "assets fair mark", markBody, "Total fair mark value", "5.00K", "basis=buy")
+
+	code, buyBody := getPage(t, f.app, cookie, "/assets/?scope=90000001&basis=buy")
+	if code != http.StatusOK {
+		t.Fatalf("GET /assets/?basis=buy = %d", code)
+	}
+	mustContain(t, "assets instant buy", buyBody, "Instant cash-out value", "4.00K")
+
+	// A fold stored before value_buy existed (0, watermark current) is
+	// rebuilt once The Forge's rewrite after the anchor seed ran.
+	if _, err := f.app.db.ExecContext(ctx, `UPDATE asset_location_values SET value_buy = 0`); err != nil {
+		t.Fatalf("zero value_buy: %v", err)
+	}
+	valueBuy := func() float64 {
+		t.Helper()
+		var v float64
+		if err := f.app.db.QueryRowContext(ctx, `SELECT SUM(value_buy) FROM asset_location_values`).Scan(&v); err != nil {
+			t.Fatalf("read value_buy: %v", err)
+		}
+		return v
+	}
+	f.app.maybeRebuildAssetValues(ctx)
+	if v := valueBuy(); v != 0 {
+		t.Fatalf("value_buy = %v before The Forge's anchored rewrite, want 0", v)
+	}
+	f.app.markRegionSeeded(ctx, pricingAnchorRewriteKind, defaultMarketRegion)
+	f.app.maybeRebuildAssetValues(ctx)
+	if v := valueBuy(); v != 4000 {
+		t.Errorf("value_buy after the rebuild = %v, want 4000 (1000 x Buy 4)", v)
+	}
+}

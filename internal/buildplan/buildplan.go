@@ -600,10 +600,20 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	if node.JobKnown {
 		node.JobCost = JobFee(eiv, b.costIndex, b.costFactor, b.facilityTax, b.alphaClone)
 	}
-	// Per-node buy-vs-build. BuildCost is the rolled-up
-	// material cost (LineCost); BuyCost is market price for the
-	// shortfall. Delta positive = building saves money.
-	node.BuildCost = node.LineCost
+	// Per-node buy-vs-build. BuildCost is the optimal cost to build this
+	// node: each child's cheaper choice (buy vs optimal build) plus this
+	// node's installation fee (JobCost). Delta positive = building saves money.
+	var optChildren float64
+	for _, child := range node.Children {
+		if child.Blueprint != nil && child.BvBApplicable && child.BvBDelta < 0 && child.PriceKnown {
+			optChildren += child.BuyCost
+		} else if child.Blueprint != nil {
+			optChildren += child.BuildCost
+		} else {
+			optChildren += child.LineCost
+		}
+	}
+	node.BuildCost = optChildren + node.JobCost
 	if p, ok := UnitPrice(b.prices, typeID); ok {
 		node.UnitPrice = p
 		node.PriceKnown = true

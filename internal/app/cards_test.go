@@ -189,8 +189,8 @@ func TestMarketSummaryCards(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	for _, st := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 4.2, BestBuy: 3.9, UpdatedAt: now},
-		{RegionID: 10000043, TypeID: 34, BestSell: 4.6, BestBuy: 4.1, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 4.2, BestBuy: 3.9, TypicalBuy: 3.9, UpdatedAt: now},
+		{RegionID: 10000043, TypeID: 34, BestSell: 4.6, BestBuy: 4.1, TypicalBuy: 4.1, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
 			t.Fatal(err)
@@ -205,7 +205,7 @@ func TestMarketSummaryCards(t *testing.T) {
 		t.Fatalf("item card: ok=%v stats=%+v detail=%+v", ok, job.card.Stats, job.card.Detail)
 	}
 	if job, ok := app.marketCardJob(ctx, 34, 10000043); !ok || len(job.card.Stats) != 3 || job.card.Subtitle != "Domain" {
-		t.Fatalf("market card: ok=%v %+v, want Domain's sell, buy and spread", ok, job.card)
+		t.Fatalf("market card: ok=%v %+v, want Domain's sell, buy and mark", ok, job.card)
 	}
 	// The market card's price line reads the region's stored daily
 	// averages: ten days in Domain draw the line, oldest first;

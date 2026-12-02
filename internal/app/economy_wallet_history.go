@@ -49,13 +49,11 @@ func (app *Application) sampleWalletHistory(ctx context.Context, ch db.Character
 	}
 
 	netWorth := sql.NullFloat64{}
-	// Net worth is sampled only when the house order prices
-	// anything at all, so a day with no prices leaves net worth
-	// unset rather than storing a bare balance.
-	if values := app.houseValuations(ctx); len(values) > 0 {
-		if total, ok := app.characterNetWorth(ctx, ch.CharacterID, balance, values); ok {
-			netWorth = sql.NullFloat64{Float64: total, Valid: true}
-		}
+	// Net worth is sampled only when the house order prices some of
+	// the character's assets (or it has escrow), so a day with no
+	// prices leaves net worth unset rather than storing a bare balance.
+	if total, ok := app.characterNetWorth(ctx, ch.CharacterID, balance); ok {
+		netWorth = sql.NullFloat64{Float64: total, Valid: true}
 	}
 
 	if err := app.queries.UpsertWalletHistorySample(ctx, db.UpsertWalletHistorySampleParams{
@@ -77,7 +75,7 @@ func (app *Application) sampleWalletHistory(ctx context.Context, ch db.Character
 // assets none of the price sources can value), the caller then
 // leaves the day's net worth unset rather than storing a
 // balance wearing a net-worth label.
-func (app *Application) characterNetWorth(ctx context.Context, characterID int64, balance float64, values map[int64]float64) (float64, bool) {
+func (app *Application) characterNetWorth(ctx context.Context, characterID int64, balance float64) (float64, bool) {
 	total := balance
 	valued := false
 	// The same price order as the home widget's (buildNetWorth):
@@ -88,6 +86,7 @@ func (app *Application) characterNetWorth(ctx context.Context, characterID int64
 	}); err == nil {
 		var assets []esi.Asset
 		if json.Unmarshal([]byte(snap.Payload), &assets) == nil {
+			values := app.houseValuations(ctx, assetTypeIDs(assets))
 			for _, a := range assets {
 				price, ok := houseValueOf(values, a.TypeID)
 				if !ok {

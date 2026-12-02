@@ -20,6 +20,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 	"evesynapse/internal/tradefees"
 )
 
@@ -400,6 +401,12 @@ const allRegionsCap = 100
 // stored row speaks for (our sweeps and the labeled fallback),
 // cheapest typical sell first, regions with no sell orders last.
 func (app *Application) attachAllRegionStats(ctx context.Context, item *marketItem) {
+	ipByRegion := make(map[int64]pricing.ItemPrice)
+	if ipRows, err := app.GetItemPricesByType(ctx, item.TypeID); err == nil {
+		for _, ip := range ipRows {
+			ipByRegion[int64(ip.RegionID)] = ip
+		}
+	}
 	own := make(map[int64]*db.MarketRegionStat)
 	if rows, err := regionStats(app.queries.ListMarketRegionStatsByType(ctx, item.TypeID)); err != nil {
 		logging.Errorf("market: region stats for type %d: %v", item.TypeID, err)
@@ -418,10 +425,17 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 			fb[rows[i].RegionID] = &rows[i]
 		}
 	}
-	ids := make([]int64, 0, len(own)+len(fb))
+	ids := make([]int64, 0, len(own)+len(fb)+len(ipByRegion))
 	seen := map[int64]bool{}
+	for id := range ipByRegion {
+		if id != globalMarketRegion && !isMadeUpMarketRegion(id) {
+			ids, seen[id] = append(ids, id), true
+		}
+	}
 	for id := range own {
-		ids, seen[id] = append(ids, id), true
+		if !seen[id] {
+			ids, seen[id] = append(ids, id), true
+		}
 	}
 	for id := range fb {
 		if !seen[id] {
@@ -441,15 +455,38 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 	now := time.Now()
 	var out []ranked
 	for _, id := range ids {
-		res, ok := resolvedRegionTypicals(own[id], fb[id], now)
-		if !ok {
-			continue
-		}
 		name := names[id]
 		if name == "" {
 			name = "Region " + strconv.FormatInt(id, 10)
 		}
 		_, market := app.marketRegionName(ctx, id)
+		if ip, hasIP := ipByRegion[id]; hasIP && (ip.Sell > 0 || ip.Buy > 0) {
+			asOf := ip.UpdatedAt
+			if o := own[id]; o != nil && o.SweptAt.After(asOf) {
+				asOf = o.SweptAt
+			}
+			row := marketRegionStatRow{
+				RegionID: id, RegionName: name, HasData: true, Market: market,
+				Active: id == item.RegionID, Age: ageText(now, asOf),
+			}
+			if ip.Sell > 0 {
+				row.TypicalSell = esi.FormatISK(ip.Sell)
+			}
+			if ip.Buy > 0 {
+				row.TypicalBuy = esi.FormatISK(ip.Buy)
+			}
+			if ip.Source == "outside_fallback" {
+				row.Source = fallbackSourceLabel
+			} else if o := own[id]; o != nil {
+				row.Chg7 = newTrendFigure(o.SellChg7d)
+			}
+			out = append(out, ranked{row: row, sell: ip.Sell})
+			continue
+		}
+		res, ok := resolvedRegionTypicals(own[id], fb[id], now)
+		if !ok {
+			continue
+		}
 		row := marketRegionStatRow{
 			RegionID: id, RegionName: name, HasData: true, Market: market,
 			Active: id == item.RegionID, Age: ageText(now, res.AsOf),
