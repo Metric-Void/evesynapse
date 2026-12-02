@@ -1199,6 +1199,10 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET updated_at = $1 WHERE region_id = 10000002`, now.Add(time.Hour)); err != nil {
 		t.Fatalf("bump sweep stamp: %v", err)
 	}
+	// An hour on: the contract-only ask pass is due again.
+	if _, err := conn.ExecContext(ctx, `UPDATE market_fetch_state SET attempted_at = attempted_at - interval '1 hour' WHERE kind = $1`, tvContractAskStampKind); err != nil {
+		t.Fatalf("age ask stamp: %v", err)
+	}
 	app.refreshTrueValues(ctx)
 
 	gotKept, err := q.GetTrueValue(ctx, 28260)
@@ -1224,6 +1228,10 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 	}
 	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET updated_at = $1 WHERE region_id = 10000002`, now.Add(2*time.Hour)); err != nil {
 		t.Fatalf("bump sweep stamp 2: %v", err)
+	}
+	// An hour on: the contract-only ask pass is due again.
+	if _, err := conn.ExecContext(ctx, `UPDATE market_fetch_state SET attempted_at = attempted_at - interval '1 hour' WHERE kind = $1`, tvContractAskStampKind); err != nil {
+		t.Fatalf("age ask stamp: %v", err)
 	}
 	app.refreshTrueValues(ctx)
 

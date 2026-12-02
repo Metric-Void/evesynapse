@@ -116,6 +116,10 @@ const (
 	// floor and retention window (30 days kept with their age).
 	tvContractAskMinSample = 5
 	tvContractAskKeepFor   = 30 * 24 * time.Hour
+	// tvContractAskRefreshAge spaces the contract-only ask pass, which
+	// reads the whole contract corpus, to once an hour.
+	tvContractAskRefreshAge = time.Hour
+	tvContractAskStampKind  = "true_value_contract_asks"
 )
 
 // tvContractSample is one clean contract observation of a
@@ -327,15 +331,6 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			hasMarketPrice[row.TypeID] = true
 		}
 		dailyVolume[row.TypeID] = row.AvgDailyVolume
-	}
-	if globalRows, gerr := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); gerr == nil {
-		for _, row := range globalRows {
-			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
-				hasMarketPrice[row.TypeID] = true
-			}
-		}
-	} else {
-		logging.Errorf("true values: global stats: %v", gerr)
 	}
 
 	if st.graph == nil || st.graphStamp != sdeStamp {
@@ -1117,10 +1112,25 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 // for up to tvContractAskKeepFor, then cleared; a type that gains a
 // market price is cleared immediately.
 func (app *Application) priceContractOnlyAsks(ctx context.Context, handled, hasMarketPrice map[int64]bool, existing map[int64]db.TrueValue, now time.Time) []db.TrueValue {
+	// The candidate read scans the whole contract corpus, so it runs
+	// at most hourly; between runs the stored rows stand as written.
+	if st, err := app.queries.GetMarketFetchState(ctx, tvContractAskStampKind); err == nil && now.Sub(st.AttemptedAt) < tvContractAskRefreshAge {
+		return nil
+	}
 	cands, err := app.queries.ListTrueValueContractAskCandidates(ctx, tvContractAskMinSample)
 	if err != nil {
 		logging.Errorf("true values: contract-only asks: %v", err)
 		return nil
+	}
+	app.recordMarketFetchAt(ctx, tvContractAskStampKind, fetchStateOK, "", now)
+	if globalRows, gerr := app.queries.ListMarketRegionStatsByRegion(ctx, globalMarketRegion); gerr == nil {
+		for _, row := range globalRows {
+			if (row.Worth.Valid && row.Worth.Float64 > 0) || row.BestSell > 0 || row.TypicalSell > 0 {
+				hasMarketPrice[row.TypeID] = true
+			}
+		}
+	} else {
+		logging.Errorf("true values: global stats: %v", gerr)
 	}
 	var checkIDs []int64
 	seenCheck := make(map[int64]bool, len(cands))
