@@ -1465,8 +1465,7 @@ func (app *Application) scoreAbyssalItems(ctx context.Context) int {
 }
 
 func (app *Application) scoreAbyssalItemsAt(ctx context.Context, now time.Time) int {
-	q := app.queries
-	due, err := q.ListAbyssalItemsDueScoring(ctx, db.ListAbyssalItemsDueScoringParams{
+	due, err := app.queries.ListAbyssalItemsDueScoring(ctx, db.ListAbyssalItemsDueScoringParams{
 		Cutoff:  now.Add(-abyssalRescoreAge),
 		MaxRows: abyssalScoreBatch,
 	})
@@ -1474,6 +1473,32 @@ func (app *Application) scoreAbyssalItemsAt(ctx context.Context, now time.Time) 
 		logging.Errorf("worker: abyssal scoring: due list: %v", err)
 		return 0
 	}
+	return app.scoreAbyssalRows(ctx, due, now)
+}
+
+// scoreAbyssalItemIDs scores the given stored items now, outside the
+// worker's pass: an appraisal that just read an item's rolls prices
+// it in the same request.
+func (app *Application) scoreAbyssalItemIDs(ctx context.Context, itemIDs []int64, now time.Time) int {
+	if len(itemIDs) == 0 {
+		return 0
+	}
+	rows, err := app.queries.ListAbyssalItemsForScoringByIDs(ctx, itemIDs)
+	if err != nil {
+		logging.Errorf("abyssal scoring: items %v: %v", itemIDs, err)
+		return 0
+	}
+	due := make([]db.ListAbyssalItemsDueScoringRow, len(rows))
+	for i, r := range rows {
+		due[i] = db.ListAbyssalItemsDueScoringRow(r)
+	}
+	return app.scoreAbyssalRows(ctx, due, now)
+}
+
+// scoreAbyssalRows scores one batch of stored items: their family's
+// model, score, estimate and recreation cost, written back.
+func (app *Application) scoreAbyssalRows(ctx context.Context, due []db.ListAbyssalItemsDueScoringRow, now time.Time) int {
+	q := app.queries
 	if len(due) == 0 {
 		return 0
 	}

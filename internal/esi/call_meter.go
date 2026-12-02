@@ -34,13 +34,34 @@ func familyOf(path string) string {
 	return "other"
 }
 
-// noteCallOutcome records one finished attempt under its family.
-// It runs deferred in sendOnce, so every return path counts, with
-// the error the caller is about to see.
-func (c *Client) noteCallOutcome(path string, err error) {
+// RouteStatus is one route (IDs as {id}, routeOf) and one answer:
+// the HTTP status ESI gave, 0 when none came (the network, a
+// timeout). Requests the client refused itself, before sending,
+// are not counted: ESI never saw them.
+type RouteStatus struct {
+	Route  string
+	Status int
+}
+
+// maxMeteredRoutes caps the route counts kept between flushes; IDs
+// are folded to {id}, so a real app stays far under it.
+const maxMeteredRoutes = 2000
+
+// noteCallOutcome records one finished attempt under its family, and
+// under its route and the status ESI answered. It runs deferred in
+// sendOnce, so every return path counts, with the error the caller
+// is about to see.
+func (c *Client) noteCallOutcome(method, path string, status int, err error) {
 	fam := familyOf(path)
+	rs := RouteStatus{Route: routeOf(method, path), Status: status}
 	c.callsMu.Lock()
 	defer c.callsMu.Unlock()
+	if c.callsByRoute == nil {
+		c.callsByRoute = map[RouteStatus]int64{}
+	}
+	if _, ok := c.callsByRoute[rs]; ok || len(c.callsByRoute) < maxMeteredRoutes {
+		c.callsByRoute[rs]++
+	}
 	if c.callsByFamily == nil {
 		c.callsByFamily = map[string]*FamilyCount{}
 	}
@@ -66,6 +87,16 @@ func (c *Client) TakeFamilyCounts() map[string]FamilyCount {
 		out[fam] = *fc
 	}
 	c.callsByFamily = nil
+	return out
+}
+
+// TakeRouteCounts drains the per-route, per-status counts gathered
+// since the last call, flushed with the family counts.
+func (c *Client) TakeRouteCounts() map[RouteStatus]int64 {
+	c.callsMu.Lock()
+	defer c.callsMu.Unlock()
+	out := c.callsByRoute
+	c.callsByRoute = nil
 	return out
 }
 

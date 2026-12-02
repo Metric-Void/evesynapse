@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -23,12 +23,10 @@ import (
 // (asset_item_values) priced from ItemPrice (Mark/Sell and Buy)
 // plus item-aware abyssal estimates from abyssal_items. Unestimated
 // mutated singletons are queued in abyssal_wants under source
-// "assets" with the same daily and pending caps as appraisal.
+// "assets" for their account (QueueAbyssalWants and its limits).
 // ---------------------------------------------------------------------------
 
 const (
-	assetAbyssalWantsPerDay  = 200
-	assetAbyssalWantsPending = 5000
 	abyssalWantSourceAssets  = "assets"
 	assetPriceTierAbyssal    = "abyssal"
 	assetPriceTierPending    = "abyssal_pending"
@@ -97,16 +95,21 @@ type assetAbyssalLookup struct {
 	pending map[int64]bool
 }
 
-type assetAbyssalWantCand struct {
-	itemID int64
-	typeID int64
-}
-
 // loadAssetAbyssals identifies mutated types in typeIDs via
 // abyssal_mappings, loads stored abyssal_items estimates for singleton
-// assets of those types in one query, and optionally queues unknown
-// mutated singletons in abyssal_wants under source "assets".
-func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset, typeIDs []int64, queueWants bool) assetAbyssalLookup {
+// assets of those types in one query, and, when queueFor names an
+// account, queues unknown mutated singletons in abyssal_wants under
+// source "assets" for it (QueueAbyssalWants).
+// abyssalWantRequester is the account an asset view or fold queues
+// abyssal wants for: userID, or 0 (queue nothing) for the demo account.
+func (app *Application) abyssalWantRequester(ctx context.Context, userID int64) int64 {
+	if userID <= 0 || app.isDemoUser(ctx, userID) {
+		return 0
+	}
+	return userID
+}
+
+func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset, typeIDs []int64, queueFor int64) assetAbyssalLookup {
 	al := assetAbyssalLookup{}
 	if len(typeIDs) == 0 {
 		return al
@@ -125,7 +128,7 @@ func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset
 	}
 
 	seenItem := make(map[int64]bool)
-	var mutItems []assetAbyssalWantCand
+	var mutItems []module.AbyssalWant
 	var mutIDs []int64
 	for _, it := range items {
 		if !it.IsSingleton || it.Quantity != 1 || !al.mutated[it.TypeID] || seenItem[it.ItemID] {
@@ -133,7 +136,7 @@ func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset
 		}
 		seenItem[it.ItemID] = true
 		mutIDs = append(mutIDs, it.ItemID)
-		mutItems = append(mutItems, assetAbyssalWantCand{itemID: it.ItemID, typeID: it.TypeID})
+		mutItems = append(mutItems, module.AbyssalWant{ItemID: it.ItemID, TypeID: it.TypeID})
 	}
 	if len(mutIDs) == 0 {
 		return al
@@ -148,24 +151,24 @@ func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset
 		}
 	}
 
-	var wantCands []assetAbyssalWantCand
+	var wantCands []module.AbyssalWant
 	var wantIDs []int64
 	al.pending = make(map[int64]bool)
 	for _, c := range mutItems {
-		ab := al.items[c.itemID]
+		ab := al.items[c.ItemID]
 		if ab == nil {
 			wantCands = append(wantCands, c)
-			wantIDs = append(wantIDs, c.itemID)
+			wantIDs = append(wantIDs, c.ItemID)
 		} else if !ab.EstValue.Valid || ab.EstValue.Float64 <= 0 {
 			// Rolls already fetched, waiting on the scoring pass.
-			al.pending[c.itemID] = true
+			al.pending[c.ItemID] = true
 		}
 	}
 	if len(wantCands) == 0 {
 		return al
 	}
-	if queueWants {
-		for id, ok := range app.queueAssetAbyssalWants(ctx, wantCands) {
+	if queueFor > 0 {
+		for id, ok := range app.QueueAbyssalWants(ctx, abyssalWantSourceAssets, queueFor, wantCands) {
 			if ok {
 				al.pending[id] = true
 			}
@@ -178,60 +181,6 @@ func (app *Application) loadAssetAbyssals(ctx context.Context, items []esi.Asset
 		}
 	}
 	return al
-}
-
-// queueAssetAbyssalWants queues unknown owned mutated items under
-// source "assets" with the same daily (200) and global pending (5000)
-// caps used by the appraisal tool and market API.
-func (app *Application) queueAssetAbyssalWants(ctx context.Context, cands []assetAbyssalWantCand) map[int64]bool {
-	out := make(map[int64]bool, len(cands))
-	ids := make([]int64, len(cands))
-	for i, c := range cands {
-		ids[i] = c.itemID
-	}
-	wantState := make(map[int64]string)
-	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
-		for _, row := range rows {
-			wantState[row.ItemID] = row.State
-		}
-	}
-	sourceLeft, globalLeft := -1, -1
-	now := time.Now().UTC()
-	for _, c := range cands {
-		if state, ok := wantState[c.itemID]; ok {
-			out[c.itemID] = state == abyssalWantPending
-			continue
-		}
-		if sourceLeft < 0 {
-			sourceLeft, globalLeft = 0, 0
-			if n, err := app.queries.CountAbyssalWantsBySourceSince(ctx, db.CountAbyssalWantsBySourceSinceParams{
-				Source: abyssalWantSourceAssets, Since: now.Add(-24 * time.Hour),
-			}); err == nil {
-				if left := assetAbyssalWantsPerDay - n; left > 0 {
-					sourceLeft = int(left)
-				}
-			}
-			if n, err := app.queries.CountPendingAbyssalWants(ctx); err == nil {
-				if left := assetAbyssalWantsPending - n; left > 0 {
-					globalLeft = int(left)
-				}
-			}
-		}
-		if sourceLeft == 0 || globalLeft == 0 {
-			continue
-		}
-		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{
-			ItemID: c.itemID, TypeID: c.typeID, KeyID: sql.NullInt64{},
-			Source: abyssalWantSourceAssets, RequestedAt: now,
-		}); err != nil {
-			logging.Errorf("assets: queue abyssal %d: %v", c.itemID, err)
-			continue
-		}
-		sourceLeft--
-		globalLeft--
-		out[c.itemID] = true
-	}
-	return out
 }
 
 // priceOf returns the unit price for one asset: for a mutated type,
@@ -631,7 +580,7 @@ func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Chara
 	if err != nil {
 		logging.Errorf("worker: asset values prices for character %d: %v", ch.CharacterID, err)
 	}
-	abyssals := app.loadAssetAbyssals(ctx, items, typeIDs, !app.isDemoUser(ctx, ch.UserID))
+	abyssals := app.loadAssetAbyssals(ctx, items, typeIDs, app.abyssalWantRequester(ctx, ch.UserID))
 
 	typeMark := func(typeID int64) (float64, bool) {
 		ip, ok := itemPrices[typeID]

@@ -287,6 +287,7 @@ SELECT i.item_id, i.type_id, i.contract_id,
 FROM pub_contract_items i
 JOIN pub_contracts c ON c.contract_id = i.contract_id
 LEFT JOIN abyssal_probes p ON p.item_id = i.item_id
+    AND (p.is_dynamic OR p.type_id = i.type_id)
 WHERE i.item_id IS NOT NULL AND p.item_id IS NULL
   AND c.departed_at IS NULL
   AND EXISTS (SELECT 1 FROM abyssal_mappings m
@@ -295,9 +296,16 @@ ORDER BY c.date_issued DESC, c.contract_id DESC, i.item_id DESC
 LIMIT $1;
 
 -- name: InsertAbyssalProbe :exec
+-- One row per item: a hit always wins, and a miss replaces an earlier
+-- miss (a pasted link can name the wrong type for a real item, so a
+-- miss only speaks for the type it was asked with).
 INSERT INTO abyssal_probes (item_id, type_id, is_dynamic, probed_at)
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (item_id) DO NOTHING;
+ON CONFLICT (item_id) DO UPDATE SET
+    type_id = EXCLUDED.type_id,
+    is_dynamic = EXCLUDED.is_dynamic,
+    probed_at = EXCLUDED.probed_at
+WHERE EXCLUDED.is_dynamic OR NOT abyssal_probes.is_dynamic;
 
 -- An instance's rolls never change: the first fetch is the
 -- row; later sightings of the same instance only move
@@ -1004,6 +1012,24 @@ ORDER BY family, attribute_id;
 -- still holding a live sighting. Departed items stay frozen until a
 -- new listing opens. Grouped by family so each batch touches few
 -- families and corpus lookups stay selective.
+-- name: ListAbyssalItemsForScoringByIDs :many
+-- Named stored items for an immediate score (an appraisal that just
+-- read their rolls); same columns as ListAbyssalItemsDueScoring.
+SELECT item_id, type_id, source_type_id, mutator_type_id, attributes
+FROM abyssal_items
+WHERE item_id = ANY(sqlc.arg(item_ids)::bigint[])
+ORDER BY item_id;
+
+-- name: GetNewestAbyssalItemID :one
+-- The highest stored mutated item ID: item IDs come from one rising
+-- counter, so a pasted ID far above it cannot be a real item yet.
+SELECT COALESCE(MAX(item_id), 0)::bigint FROM abyssal_items;
+
+-- name: ListAbyssalProbesByItems :many
+SELECT item_id, type_id, is_dynamic, probed_at
+FROM abyssal_probes
+WHERE item_id = ANY(sqlc.arg(item_ids)::bigint[]);
+
 -- name: ListAbyssalItemsDueScoring :many
 WITH unscored AS (
     SELECT item_id, type_id, source_type_id, mutator_type_id, attributes,

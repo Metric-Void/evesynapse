@@ -129,7 +129,7 @@ func TestFoldAssetLocationValues(t *testing.T) {
 	f.app.esi.StorePlaceName(nestStation, "Jita IV - Moon 4 - Caldari Navy Assembly Plant")
 	seedSnapshot(t, f.q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 990001, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
-		{ItemID: 990002, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 1030000990002, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
 		{ItemID: 990003, TypeID: 34, Quantity: 1000, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
 	})
 
@@ -169,7 +169,7 @@ func TestFoldAssetLocationValues(t *testing.T) {
 	var pendHas bool
 	var pendTier string
 	if err := f.app.db.QueryRowContext(ctx,
-		`SELECT est_value, has_value, price_tier FROM asset_item_values WHERE user_id = $1 AND character_id = $2 AND item_id = 990002`,
+		`SELECT est_value, has_value, price_tier FROM asset_item_values WHERE user_id = $1 AND character_id = $2 AND item_id = 1030000990002`,
 		f.userID, f.ch.CharacterID).Scan(&pendMark, &pendHas, &pendTier); err != nil {
 		t.Fatalf("read pending asset_item_values: %v", err)
 	}
@@ -193,8 +193,8 @@ func TestFoldAssetLocationValues(t *testing.T) {
 		&wantItem, &wantType, &wantKey, &wantSource, &wantState); err != nil {
 		t.Fatalf("read abyssal_wants: %v", err)
 	}
-	if wantItem != 990002 || wantType != 47732 || wantKey.Valid || wantSource != abyssalWantSourceAssets || wantState != abyssalWantPending {
-		t.Errorf("abyssal_wants = (item=%d type=%d keyValid=%v source=%q state=%q), want (990002 47732 false assets pending)",
+	if wantItem != 1030000990002 || wantType != 47732 || wantKey.Valid || wantSource != abyssalWantSourceAssets || wantState != abyssalWantPending {
+		t.Errorf("abyssal_wants = (item=%d type=%d keyValid=%v source=%q state=%q), want (1030000990002 47732 false assets pending)",
 			wantItem, wantType, wantKey.Valid, wantSource, wantState)
 	}
 

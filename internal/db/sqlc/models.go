@@ -120,6 +120,7 @@ type AbyssalWant struct {
 	Attempts    int64         `json:"attempts"`
 	TriedAt     sql.NullTime  `json:"tried_at"`
 	Source      string        `json:"source"`
+	UserID      sql.NullInt64 `json:"user_id"`
 }
 
 type AccountLinkChoice struct {
@@ -661,6 +662,11 @@ type EsiNameMiss struct {
 	Kind     string    `json:"kind"`
 	EntityID int64     `json:"entity_id"`
 	MissedAt time.Time `json:"missed_at"`
+}
+
+type EsiUnnamedID struct {
+	ID        int64     `json:"id"`
+	CheckedAt time.Time `json:"checked_at"`
 }
 
 type FitBrowseGroup struct {
@@ -1780,6 +1786,7 @@ type MarketBookOrder struct {
 	SystemID     int64     `json:"system_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	MinVolume    int64     `json:"min_volume"`
+	OrderRange   string    `json:"order_range"`
 }
 
 type MarketChange struct {
@@ -3039,6 +3046,20 @@ type StatsEsiMinute struct {
 	Family string    `json:"family"`
 	Calls  int64     `json:"calls"`
 	Errors int64     `json:"errors"`
+}
+
+type StatsEsiRouteHourly struct {
+	Hour   time.Time `json:"hour"`
+	Route  string    `json:"route"`
+	Status int32     `json:"status"`
+	Calls  int64     `json:"calls"`
+}
+
+type StatsEsiRouteMinute struct {
+	Minute time.Time `json:"minute"`
+	Route  string    `json:"route"`
+	Status int32     `json:"status"`
+	Calls  int64     `json:"calls"`
 }
 
 type StatsEventsHourly struct {

@@ -1655,7 +1655,7 @@ footer .hash-pop {
    rule. */
 .badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
 .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok,
-.iw-state, .co-state, .cs-type, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
+.iw-state, .co-state, .cs-type, .cs-wants, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
 .jb-state, .ct-flag, .ov-live, .pc-type {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
@@ -1683,7 +1683,7 @@ footer .hash-pop {
 /* Data chip: a small box that holds data, not a status (a colony
    and its timer, a container's item count, a contract's volume):
    the body face, in the case it was written. */
-.lchip, .ov-pipill, span.cs-pill, .fo-pill:not(.fo-state), .fl-tag {
+.lchip, .ov-pipill, span.cs-pill, .cs-gchip, .cd-dealbadge, .fo-pill:not(.fo-state), .fl-tag {
   font-family: var(--font-body);
   font-size: var(--fs-xs);
   font-weight: 400;
@@ -1693,7 +1693,7 @@ footer .hash-pop {
 /* Label: names a field, a filter group, a legend or a chart. Column
    headers (thead th) are labels too, in their own brighter ink on
    the header band. */
-.field-label, .cs-field, .cs-drawer-label, .cs-cell-label,
+.field-label, .cs-field, .cs-drawer-label, .cs-cell-label, .cd-kv dt,
 label > small:first-child, .lp-field > span, .mb-minvol > span, .fchips-label,
 .cs-hunts-label, .ap-label, .sov-pick-l, .kb-f-l, .pi-field > span, .co-pick > span,
 .sc-sys > span, .pi-watch label > span, .fit-boost-fields label > span,
@@ -2964,22 +2964,22 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
 }
 #status-open .status-dot.is-ok::after { animation: esi-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
 #status-open .status-dot.is-down::after { animation: esi-ping 1.1s cubic-bezier(0, 0, 0.2, 1) infinite; }
-.status-panel { padding: 1rem 1.1rem; }
-/* Wide enough that the longest dataset name and its age share a line. */
+.status-panel { padding: 1rem 1.1rem; container: status / inline-size; }
+/* Wide enough that each dataset name and its age share one line. */
 .modal.status-panel { width: min(40rem, 100%); }
 .status-title { margin-top: 0; }
 .status-api { display: flex; align-items: center; gap: 0.5rem; }
 .status-api-players { color: var(--muted); }
 .status-rows { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 50vh; overflow-y: auto; }
-.status-rows li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0.2rem; border-bottom: 1px solid color-mix(in srgb, var(--accent) 7%, transparent); }
-.status-row-name { min-width: 0; }
-.status-rows-state { text-align: right; min-width: 0; }
-/* In a narrow panel each row reads as two lines, the dataset over
-   its age, instead of two columns that wrap word by word. */
-.status-panel { container: status / inline-size; }
+.status-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 1rem; row-gap: 0.1rem; padding: 0.4rem 0.2rem; border-bottom: 1px solid color-mix(in srgb, var(--accent) 7%, transparent); }
+.status-row-name { min-width: 0; font-size: var(--fs-sm); }
+.status-row-age { text-align: right; white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.status-row-detail { grid-column: 1 / -1; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
+/* In a narrow panel each row stacks name, age, and detail so the age
+   stays on its own line without crowding the name. */
 @container status (max-width: 28rem) {
-  .status-rows li { flex-direction: column; gap: 0.1rem; }
-  .status-rows-state { text-align: left; font-size: var(--fs-xs); }
+  .status-rows li { grid-template-columns: minmax(0, 1fr); }
+  .status-row-age { text-align: left; font-size: var(--fs-xs); }
 }
 .status-rows .st-ok { color: var(--success); }
 .status-rows .st-warn { color: var(--gold); }
@@ -4770,6 +4770,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-tip-v { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fit-tip-v.good { color: var(--v-good, #7dc96f); }
 .fit-tip-v.bad { color: var(--v-bad, #ff7a6b); }
+.fit-tip-base { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 /* Resist rows wear their damage type's color (the resist bars' own);
    a bonus above or below the module's base adds an arrow instead of
    the green/red tint. */
@@ -6658,6 +6659,10 @@ html[data-vision="blueyellow"] .pip-t2 { background: #6b5280; color: #f5ecff; }
 .insp-stats h4 { margin: 0 0 0.4rem; }
 .insp-stats .fit-tip-lines { margin-top: 0; gap: 0.28rem; }
 .insp-stats .fit-tip-line, .insp-stats .fit-tip-res { font-size: var(--fs-sm); }
+.insp-stats .fit-tip-line { align-items: baseline; }
+.insp-stats .fit-tip-line .fit-tip-g { align-self: center; }
+.insp-stats .fit-tip-v { text-align: right; white-space: normal; }
+.insp-stats .fit-tip-base { display: block; font-size: var(--fs-2xs); }
 .is-mini-tags, .is-mini-slots { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; }
 .is-mini-resists { margin-bottom: 0.45rem; }
 .insp-foot { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding-top: 0.7rem; border-top: 1px solid var(--box-edge); color: var(--muted); font-size: var(--fs-xs); }

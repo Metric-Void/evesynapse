@@ -41,7 +41,9 @@ package app
 // stored copy medians (schema 061: the median ask of
 // single-copy contracts for its type and runs, distilled
 // from our own corpus by refreshBlueprintCopyMedians below),
-// tier "copy_median", or it is unpriced. An original
+// tier "copy_median", or, when its run count has no median,
+// from the type's nearest run counts (tier
+// "copy_runs_estimate"), or it is unpriced. An original
 // blueprint line is an ordinary line: its typical is the
 // right price class and the order applies unchanged.
 // ---------------------------------------------------------------------------
@@ -206,6 +208,19 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			return out, fmt.Errorf("appraisal: buy books: %w", err)
 		}
 	}
+	buyTargets := make(map[int64]pricing.BuyTarget, 2)
+	buyTarget := func(srcRegionID int64) pricing.BuyTarget {
+		reg := srcRegionID
+		if reg == 0 {
+			reg = regionID
+		}
+		if t, ok := buyTargets[reg]; ok {
+			return t
+		}
+		t := app.buyWalkTarget(ctx, reg)
+		buyTargets[reg] = t
+		return t
+	}
 
 	// Stored abyssal estimates for the singleton lines: a
 	// mutated item prices from its rolls, not its type.
@@ -237,6 +252,9 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 	// can never carry runs 0, so a line with unknown runs
 	// simply keys no median and stays unpriced.
 	copyMedians := map[copyMedianKey]*db.BlueprintCopyMedian{}
+	// The same rows per type, for a copy whose run count has
+	// no median of its own (AppraisalTierCopyRunsEstimate).
+	copyRuns := map[int64][]module.CopyRun{}
 	{
 		copyTypes := make([]int64, 0, len(lines))
 		seenCopy := make(map[int64]bool, len(lines))
@@ -253,6 +271,9 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			}
 			for i := range cmRows {
 				copyMedians[copyMedianKey{cmRows[i].TypeID, cmRows[i].Runs}] = &cmRows[i]
+				copyRuns[cmRows[i].TypeID] = append(copyRuns[cmRows[i].TypeID], module.CopyRun{
+					Runs: cmRows[i].Runs, Price: cmRows[i].MedianPrice, AsOf: cmRows[i].ComputedAt,
+				})
 			}
 		}
 	}
@@ -282,6 +303,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 		}
 	}
 
+	var tvMap map[int64]db.TrueValue
+	tvLoaded := false
 	for _, ln := range lines {
 		al := module.AppraisedLine{
 			TypeID: ln.TypeID, Quantity: ln.Quantity, ItemID: ln.ItemID,
@@ -312,6 +335,17 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				al.MarkPrice = cm.MedianPrice
 				al.Source = pricing.SourceContractHistory
 				al.Confidence = pricing.ConfidenceFallback
+			} else if price, asOf, lo, hi, ok := module.CopyRunsEstimate(copyRuns[ln.TypeID], ln.Runs); ok {
+				al.UnitPrice = price
+				al.LineValue = al.UnitPrice * float64(ln.Quantity)
+				al.Tier = module.AppraisalTierCopyRunsEstimate
+				al.AsOf = asOf
+				al.Priced = true
+				al.SellPrice = price
+				al.MarkPrice = price
+				al.Source = pricing.SourceContractHistory
+				al.Confidence = pricing.ConfidenceFallback
+				al.DepthNote = module.CopyRunsEstimateNote(lo, hi)
 			}
 		} else if ab, ok := abyssalByItem[ln.ItemID]; ok && ln.ItemID > 0 {
 			al.UnitPrice = ab.EstValue.Float64
@@ -397,7 +431,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 			case mode == module.AppraisalModeBuy:
 				sl := buyBooks[ln.TypeID]
-				w := pricing.WalkBook(sl.orders, "buy", qty)
+				w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID))
 				if w.FilledQty > 0 {
 					al.LineValue = w.TotalISK
 					if ln.Quantity > 0 {
@@ -428,7 +462,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 				buyU := ip.Buy
 				sl := buyBooks[ln.TypeID]
-				if w := pricing.WalkBook(sl.orders, "buy", qty); w.FilledQty > 0 {
+				if w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID)); w.FilledQty > 0 {
 					buyU = w.AvgUnitPrice
 					al.SlippagePct = w.SlippagePct
 					al.DepthNote = formatWalkNote(w, sl, true)
@@ -495,6 +529,16 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				}
 			}
 		}
+		if al.Priced && al.Tier == module.AppraisalTierEstimate {
+			if !tvLoaded {
+				tvMap = app.storedTrueValues(ctx)
+				tvLoaded = true
+			}
+			if tv, ok := tvMap[al.TypeID]; ok && tv.SellSamples >= 2 {
+				al.SampleCount = tv.SellSamples
+				al.EstimateBasis = trueValueBasis(tv)
+			}
+		}
 		if researched && al.Tier != module.AppraisalTierResearchMedian {
 			al.ResearchUnmatched = true
 		}
@@ -532,7 +576,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}

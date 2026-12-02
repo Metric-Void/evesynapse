@@ -517,9 +517,7 @@ func (app *Application) refreshWantedAvgVolumes(ctx context.Context, wants []db.
 				n, err = app.queries.SetMarketRegionStatHistoryFigures(ctx, figs)
 			}
 		} else {
-			n, err = app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
-				RegionID: regionID, TypeIds: typeIDs,
-			})
+			n, err = app.refreshAvgVolumesFromTable(ctx, regionID, typeIDs)
 		}
 		lock.Unlock()
 		if err != nil {

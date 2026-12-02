@@ -309,6 +309,7 @@ func (app *Application) flushStats(ctx context.Context, t workerTiming) {
 	rec := app.recorder()
 	reqs, durs, events := rec.drain()
 	families := app.esi.TakeFamilyCounts()
+	routeCounts := app.esi.TakeRouteCounts()
 	now := time.Now().UTC()
 	minute := now.Truncate(time.Minute)
 	host, hasHost := sampleHost()
@@ -370,6 +371,19 @@ func (app *Application) flushStats(ctx context.Context, t workerTiming) {
 			Minute: minute, Family: fam, Calls: fc.Calls, Errors: fc.Errors,
 		}); err != nil {
 			logging.Errorf("stats: flush esi: %v", err)
+			return
+		}
+	}
+	// The same calls per route and answer (schema 210), in one write.
+	if len(routeCounts) > 0 {
+		p := db.UpsertStatsESIRoutesParams{Minute: minute}
+		for rs, n := range routeCounts {
+			p.Routes = append(p.Routes, rs.Route)
+			p.Statuses = append(p.Statuses, int32(rs.Status))
+			p.Calls = append(p.Calls, n)
+		}
+		if err := q.UpsertStatsESIRoutes(ctx, p); err != nil {
+			logging.Errorf("stats: flush esi routes: %v", err)
 			return
 		}
 	}
@@ -485,7 +499,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 
 	rollCutoff := now.Add(-7 * 24 * time.Hour).Truncate(time.Hour)
 	roll := []func(context.Context, time.Time) error{
-		q.RollupStatsRequests, q.RollupStatsDurations, q.RollupStatsESI,
+		q.RollupStatsRequests, q.RollupStatsDurations, q.RollupStatsESI, q.RollupStatsESIRoutes,
 		q.RollupStatsEvents, q.RollupStatsHost, q.RollupStatsCycles, q.RollupStatsCyclePhases,
 		q.RollupStatsBacklogs,
 	}
@@ -495,7 +509,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 		}
 	}
 	del := []func(context.Context, time.Time) error{
-		q.DeleteStatsRequestsRolled, q.DeleteStatsDurationsRolled, q.DeleteStatsESIRolled,
+		q.DeleteStatsRequestsRolled, q.DeleteStatsDurationsRolled, q.DeleteStatsESIRolled, q.DeleteStatsESIRoutesRolled,
 		q.DeleteStatsEventsRolled, q.DeleteStatsHostRolled, q.DeleteStatsCyclesRolled,
 		q.DeleteStatsCyclePhasesRolled, q.DeleteStatsBacklogsRolled,
 	}
@@ -506,7 +520,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 	}
 	pruneCutoff := now.Add(-90 * 24 * time.Hour).Truncate(time.Hour)
 	prune := []func(context.Context, time.Time) error{
-		q.PruneStatsRequestsHourly, q.PruneStatsDurationsHourly, q.PruneStatsESIHourly,
+		q.PruneStatsRequestsHourly, q.PruneStatsDurationsHourly, q.PruneStatsESIHourly, q.PruneStatsESIRoutesHourly,
 		q.PruneStatsEventsHourly, q.PruneStatsHostHourly, q.PruneStatsCyclesHourly,
 		q.PruneStatsCyclePhasesHourly, q.PruneStatsInventory, q.PruneStatsBacklogsHourly,
 	}

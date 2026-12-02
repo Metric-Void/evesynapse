@@ -34,6 +34,12 @@ func TestStatusFreshnessEndpoint(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed fetch state: %v", err)
 	}
+	// The freshness rows age from the last successful sweep.
+	if err := q.UpsertMarketRegionSweep(ctx, db.UpsertMarketRegionSweepParams{
+		RegionID: 10000002, SweptAt: now.Add(-(cadenceMarketOrders.okUnder + 5*time.Minute)),
+	}); err != nil {
+		t.Fatalf("seed region sweep: %v", err)
+	}
 	if err := q.UpsertGlobalSnapshot(ctx, db.UpsertGlobalSnapshotParams{
 		Kind:      esi.GlobalStatus,
 		Payload:   `{"players": 24312}`,
@@ -52,6 +58,9 @@ func TestStatusFreshnessEndpoint(t *testing.T) {
 			Kind: regionSweepKind(region.ID), State: "ok", AttemptedAt: now,
 		}); err != nil {
 			t.Fatalf("seed fetch state %d: %v", region.ID, err)
+		}
+		if err := q.UpsertMarketRegionSweep(ctx, db.UpsertMarketRegionSweepParams{RegionID: region.ID, SweptAt: now}); err != nil {
+			t.Fatalf("seed region sweep %d: %v", region.ID, err)
 		}
 	}
 	app.updateWorkerStatus(func(s *workerStatus) { s.LastRunAt = now })

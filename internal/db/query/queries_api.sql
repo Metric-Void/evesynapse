@@ -49,8 +49,8 @@ DELETE FROM api_key_usage WHERE day < sqlc.arg(before_day)::text;
 -- name: AddAbyssalWant :execrows
 -- A caller's request to price a mutated item the corpus has not
 -- seen; a repeat request for the same item adds nothing.
-INSERT INTO abyssal_wants (item_id, type_id, key_id, source, requested_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO abyssal_wants (item_id, type_id, key_id, source, user_id, requested_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (item_id) DO NOTHING;
 
 -- name: CountAbyssalWantsSince :one
@@ -58,10 +58,10 @@ SELECT COUNT(*) FROM abyssal_wants
 WHERE key_id = sqlc.arg(key_id)::bigint
   AND requested_at >= sqlc.arg(since)::timestamptz;
 
--- name: CountAbyssalWantsBySourceSince :one
+-- name: CountPendingAbyssalWantsByUser :one
+-- How many items one account has waiting (schema 209).
 SELECT COUNT(*) FROM abyssal_wants
-WHERE source = sqlc.arg(source)::text
-  AND requested_at >= sqlc.arg(since)::timestamptz;
+WHERE user_id = sqlc.arg(user_id)::bigint AND state = 'pending';
 
 -- name: CountPendingAbyssalWants :one
 SELECT COUNT(*) FROM abyssal_wants WHERE state = 'pending';
@@ -75,7 +75,9 @@ SELECT item_id, type_id, state, attempts FROM abyssal_wants WHERE item_id = ANY(
 -- name: ListPendingAbyssalWants :many
 SELECT item_id, type_id, attempts FROM abyssal_wants
 WHERE state = 'pending' AND (tried_at IS NULL OR tried_at < sqlc.arg(retry_before)::timestamptz)
-ORDER BY requested_at
+-- Items a character owns are real (ESI listed them), so they go first;
+-- pasted links and API requests follow.
+ORDER BY (source = 'assets') DESC, requested_at
 LIMIT sqlc.arg(row_cap)::bigint;
 
 -- name: SetAbyssalWantState :exec

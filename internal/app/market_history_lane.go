@@ -414,8 +414,6 @@ func (app *Application) refreshAggregateHistoryChunk(ctx context.Context, id int
 	}); err != nil {
 		return err
 	}
-	_, err := app.queries.RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{
-		RegionID: id, TypeIds: types,
-	})
+	_, err := app.refreshAvgVolumesFromTable(ctx, id, types)
 	return err
 }

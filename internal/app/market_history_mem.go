@@ -812,6 +812,32 @@ func (app *Application) setRegionHistoryFigures(ctx context.Context, qtx *db.Que
 	return err
 }
 
+// setLocalCustomPlans plans each statement of a transaction for its
+// own arguments. A query with an optional type list (empty means all)
+// otherwise runs a cached generic plan that reads the whole region.
+const setLocalCustomPlans = "SET LOCAL plan_cache_mode = force_custom_plan"
+
+// refreshAvgVolumesFromTable sets the figures from market history of a
+// region's items (empty means every item) from the table, outside a
+// sweep: in its own transaction, with its own statement ceiling.
+func (app *Application) refreshAvgVolumesFromTable(ctx context.Context, regionID int64, typeIDs []int64) (int64, error) {
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	for _, set := range []string{"SET LOCAL statement_timeout = '120s'", setLocalCustomPlans} {
+		if _, err := tx.Exec(ctx, set); err != nil {
+			return 0, err
+		}
+	}
+	n, err := app.queries.WithTx(tx).RefreshMarketRegionStatAvgVolumes(ctx, db.RefreshMarketRegionStatAvgVolumesParams{RegionID: regionID, TypeIds: typeIDs})
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
+}
+
 // regionFigures works out the figures of a region's items that have
 // history (scope; empty means every one), as one write's columns.
 func (m *historyMem) regionFigures(regionID int64, scope []int64, today int32) db.SetMarketRegionStatHistoryFiguresParams {

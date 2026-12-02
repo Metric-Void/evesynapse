@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -81,12 +82,19 @@ type Row struct {
 	Name        string // the dogma name, e.g. chargeGroup1
 	Label       string
 	Value       string
+	BaseValue   string // base formatted value when WithValues changed this row
+	BaseRaw     float64
+	Delta       string // percentage delta against BaseRaw, e.g. "+11.2%"
+	Changed     bool
+	Good        bool
 	Link        string
 	Raw         float64
 	HighIsGood  bool
 	RefID       int64
 
-	names int64 // unitTypeID or unitGroupID: Value is named after the read
+	names    int64 // unitTypeID or unitGroupID: Value is named after the read
+	unitID   int64
+	unitName string
 }
 
 // SkillLine is one required skill; Depth 0 is the type's own
@@ -102,6 +110,63 @@ type SkillLine struct {
 func (s *Sheet) Value(attributeID int64) (float64, bool) {
 	v, ok := s.values[attributeID]
 	return v, ok
+}
+
+// WithValues returns a copy of the sheet with attribute values replaced
+// by vals and reformatted through FormatValue. Rows whose raw value
+// changes record BaseValue, BaseRaw, Delta, Changed and Good so callers
+// can render what an abyssal roll did against the base module.
+func (s *Sheet) WithValues(vals map[int64]float64) *Sheet {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	out.values = make(map[int64]float64, len(s.values)+len(vals))
+	for k, v := range s.values {
+		out.values[k] = v
+	}
+	for k, v := range vals {
+		out.values[k] = v
+	}
+	out.Sections = make([]Section, len(s.Sections))
+	for si, sec := range s.Sections {
+		rows := make([]Row, len(sec.Rows))
+		copy(rows, sec.Rows)
+		out.Sections[si] = Section{Title: sec.Title, Rows: rows}
+	}
+	if len(vals) == 0 {
+		return &out
+	}
+	for si := range out.Sections {
+		for ri := range out.Sections[si].Rows {
+			r := &out.Sections[si].Rows[ri]
+			if r.names == unitTypeID || r.names == unitGroupID {
+				continue
+			}
+			v, ok := vals[r.AttributeID]
+			if !ok {
+				continue
+			}
+			base := r.Raw
+			tol := 1e-6 * math.Max(1, math.Abs(base))
+			if math.Abs(v-base) <= tol {
+				continue
+			}
+			r.BaseValue = r.Value
+			r.BaseRaw = base
+			r.Raw = v
+			r.Value = FormatValue(r.unitID, r.unitName, v)
+			r.Changed = true
+			if base != 0 {
+				pct := (v - base) / math.Abs(base) * 100
+				r.Delta = fmt.Sprintf("%+.1f%%", pct)
+				r.Good = (pct > 0) == r.HighIsGood
+			} else {
+				r.Good = (v > 0) == r.HighIsGood
+			}
+		}
+	}
+	return &out
 }
 
 // Attribute categories from the dump's dgmAttributeCategories, mapped
@@ -203,7 +268,7 @@ func (sh *Sheet) buildSections(ctx context.Context, q Querier, attrs []db.ListIt
 			continue
 		}
 		sh.values[a.AttributeID] = a.Value
-		row := Row{AttributeID: a.AttributeID, Name: a.Name, Label: a.DisplayName, Raw: a.Value, HighIsGood: a.HighIsGood != 0}
+		row := Row{AttributeID: a.AttributeID, Name: a.Name, Label: a.DisplayName, Raw: a.Value, HighIsGood: a.HighIsGood != 0, unitID: a.UnitID, unitName: a.UnitName}
 		switch a.UnitID {
 		case unitTypeID:
 			typeIDs = append(typeIDs, int64(a.Value))

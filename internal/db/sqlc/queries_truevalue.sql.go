@@ -315,6 +315,68 @@ func (q *Queries) ListTVVanishedSamplesSince(ctx context.Context, vanishedAt sql
 	return items, nil
 }
 
+const listTrueValueContractAskCandidates = `-- name: ListTrueValueContractAskCandidates :many
+WITH cand AS (
+    SELECT c.contract_id, c.price,
+           MIN(i.type_id) AS type_id,
+           SUM(i.quantity) AS quantity
+    FROM pub_contracts c
+    JOIN pub_contract_items i ON i.contract_id = c.contract_id
+    LEFT JOIN abyssal_items a ON a.item_id = i.item_id
+    WHERE c.type = 'item_exchange'
+      AND c.items_state = 'stored'
+      AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
+      AND c.price > 0
+    GROUP BY c.contract_id, c.price
+    HAVING COUNT(DISTINCT i.type_id) = 1
+       AND bool_and(i.is_included)
+       AND bool_and(NOT i.is_blueprint_copy)
+       AND bool_and(i.quantity > 0)
+       AND bool_and(COALESCE(i.material_efficiency, 0) = 0 AND COALESCE(i.time_efficiency, 0) = 0)
+       AND bool_and(a.item_id IS NULL)
+)
+SELECT s.type_id::bigint AS type_id,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY s.price / s.quantity::float8)::float8 AS median_price,
+       COUNT(*)::bigint AS sample_count
+FROM cand s
+LEFT JOIN sde_types t ON t.type_id = s.type_id
+LEFT JOIN sde_groups g ON g.group_id = t.group_id
+WHERE COALESCE(g.category_id, 0) NOT IN (6, 9)
+GROUP BY s.type_id
+HAVING COUNT(*) >= $1::bigint
+ORDER BY s.type_id
+`
+
+type ListTrueValueContractAskCandidatesRow struct {
+	TypeID      int64   `json:"type_id"`
+	MedianPrice float64 `json:"median_price"`
+	SampleCount int64   `json:"sample_count"`
+}
+
+// Single-item public contract asks (live plus vanished before expiry)
+// for contract-only items: excludes blueprint copies, researched
+// originals, blueprints (category 9), ships (category 6, priced by
+// the ship model), and mutated abyssal items.
+func (q *Queries) ListTrueValueContractAskCandidates(ctx context.Context, minSample int64) ([]ListTrueValueContractAskCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listTrueValueContractAskCandidates, minSample)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrueValueContractAskCandidatesRow
+	for rows.Next() {
+		var i ListTrueValueContractAskCandidatesRow
+		if err := rows.Scan(&i.TypeID, &i.MedianPrice, &i.SampleCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrueValueCorpusContracts = `-- name: ListTrueValueCorpusContracts :many
 WITH typed AS MATERIALIZED (
     SELECT DISTINCT x.contract_id

@@ -484,6 +484,7 @@ type Application struct {
 	gateGraphMu   sync.Mutex
 	gateGraph     map[int64][]int64
 	gateGraphDone bool
+	hubJumps      map[int64]map[int64]int
 
 	// Character IDs flagged for first-in-line warm-up on the next
 	// worker cycle (fresh SSO logins, Sync-page re-warm requests).
@@ -513,6 +514,16 @@ type Application struct {
 	anonThrottleOnce sync.Once
 	anonPageThrottle *anonThrottle
 	anonSimThrottle  *anonThrottle
+
+	// Abyssal roll lookups (market_api_abyssal.go): each requester's
+	// allowance of new ESI lookups, and the newest stored mutated
+	// item ID that bounds what a pasted ID can be.
+	abyssalLookupOnce     sync.Once
+	abyssalLookupThrottle *anonThrottle
+	abyssalNewestMu       sync.Mutex
+	abyssalNewestID       int64
+	abyssalNewestAt       time.Time
+	abyssalReading        sync.Map // item IDs being read from ESI now
 
 	// The bot guard's behavioral watches (core_bot_guard.go):
 	// per-fingerprint page/asset counts and the enumeration

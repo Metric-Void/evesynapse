@@ -1208,6 +1208,12 @@ var pgMarketTypicalTrimSchema string
 //go:embed schema_pg/205_unified_pricing.sql
 var pgUnifiedPricingSchema string
 
+// Step 206: order_range on market_book_orders so LOW_RAM_MODE buy
+// walks check buy-order station reach the same way the held book does.
+//
+//go:embed schema_pg/206_market_book_order_range.sql
+var pgMarketBookOrderRangeSchema string
+
 // Step 207: allow non-API callers to queue abyssal_wants with a source
 // label and nullable key_id.
 //
@@ -1218,6 +1224,18 @@ var pgAbyssalWantsSourceSchema string
 //
 //go:embed schema_pg/208_asset_item_values.sql
 var pgAssetItemValuesSchema string
+
+// Step 209: the account behind each abyssal want, for the per-account
+// pending limit.
+//
+//go:embed schema_pg/209_abyssal_wants_user.sql
+var pgAbyssalWantsUserSchema string
+
+// Step 210: ESI calls per route and answer, and IDs ESI names nothing
+// for (POST /universe/names/).
+//
+//go:embed schema_pg/210_esi_route_stats.sql
+var pgESIRouteStatsSchema string
 
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
@@ -1451,8 +1469,11 @@ func schemaSteps() []schemaStep {
 		{203, "market_basket_house_values", pgMarketBasketHouseValuesSchema, ""},
 		{204, "market_typical_trim", pgMarketTypicalTrimSchema, ""},
 		{205, "unified_pricing", pgUnifiedPricingSchema, ""},
+		{206, "market_book_order_range", pgMarketBookOrderRangeSchema, ""},
 		{207, "abyssal_wants_source", pgAbyssalWantsSourceSchema, ""},
 		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
+		{209, "abyssal_wants_user", pgAbyssalWantsUserSchema, ""},
+		{210, "esi_route_stats", pgESIRouteStatsSchema, ""},
 	}
 }
 

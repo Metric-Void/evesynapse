@@ -34,7 +34,10 @@ class El {
     this.isConnected = true;
     this.focused = false;
     this._listeners = {};
-    this._cs = { columnGap: "6px", gap: "6px", paddingLeft: "0px", paddingRight: "0px" };
+    this._cs = {
+      columnGap: "6px", gap: "6px", paddingLeft: "0px", paddingRight: "0px", position: "static",
+      getPropertyValue(k) { return this[k] || ""; },
+    };
     const self = this;
     this.classList = {
       add(k) { if (!hasClass(self, k)) self.className = (self.className + " " + k).trim(); },
@@ -58,6 +61,52 @@ class El {
     return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
   }
   removeAttribute(k) { delete this.attrs[k]; }
+  hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); }
+  get parentElement() { return this.parentNode; }
+  get nextElementSibling() {
+    if (!this.parentNode) return null;
+    const i = this.parentNode.children.indexOf(this);
+    return i >= 0 && i + 1 < this.parentNode.children.length ? this.parentNode.children[i + 1] : null;
+  }
+  insertAdjacentElement(pos, el) {
+    if (pos === "afterend" && this.parentNode) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      const i = this.parentNode.children.indexOf(this);
+      el.parentNode = this.parentNode;
+      this.parentNode.children.splice(i + 1, 0, el);
+    }
+    return el;
+  }
+  matches(sel) {
+    return sel.split(",").some((part) => {
+      part = part.trim();
+      if (part.startsWith(":scope > ")) part = part.slice(9).trim();
+      const tagMatch = part.match(/^[a-zA-Z0-9-]+/);
+      if (tagMatch && this.tagName !== tagMatch[0].toUpperCase()) return false;
+      for (const m of part.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+        if (!hasClass(this, m[1])) return false;
+      }
+      for (const m of part.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+        if (!this.hasAttribute(m[1])) return false;
+        if (m[2] !== undefined && this.getAttribute(m[1]) !== m[2]) return false;
+      }
+      return true;
+    });
+  }
+  closest(sel) {
+    for (let cur = this; cur; cur = cur.parentNode) {
+      if (cur.matches(sel)) return cur;
+    }
+    return null;
+  }
+  _isVisible() {
+    for (let cur = this; cur; cur = cur.parentNode) {
+      if (cur.hidden || hasClass(cur, "w-drop")) return false;
+    }
+    return true;
+  }
+  getClientRects() { return this._isVisible() ? [{ width: 100, height: 30 }] : []; }
+  getBoundingClientRect() { return this._rect ? this._rect() : { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
   appendChild(c) {
     if (c.parentNode) c.parentNode.removeChild(c);
     c.parentNode = this;
@@ -75,8 +124,19 @@ class El {
   }
   removeEventListener() {}
   focus() { this.focused = true; }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const direct = sel.trim().startsWith(":scope > ");
+    const out = [];
+    const walk = (node) => {
+      for (const c of node.children) {
+        if (c.matches(sel)) out.push(c);
+        if (!direct) walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
 }
 
 class FakeRO {
@@ -243,4 +303,115 @@ test("homeInsertAt: the place in the order that lands a card on a cell, moving t
   const now = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 0, y: 2 }];
   assert.equal(app.homeInsertAt(others, now, { w: 1, h: 1 }, { x: 2, y: 1 }, 3), 3, "into the hole, nobody moves");
   assert.equal(app.homeInsertAt(others, now, { w: 2, h: 1 }, { x: 2, y: 1 }, 3), -1, "too wide for the cell's row");
+});
+
+test("homeTabFit: switching tabs re-fits the newly shown list and counts its own hidden rows", function () {
+  const rowH = 30;
+  const moreH = 20;
+  const grid = new El("div");
+  grid.setAttribute("class", "grid home-grid");
+  grid._cs["--home-cols"] = "3";
+
+  const card = new El("section");
+  card.setAttribute("class", "card w-card");
+  card.setAttribute("data-widget", "tradeideas");
+  card.setAttribute("data-gw", "2");
+  card.setAttribute("data-gh", "2");
+  card.setAttribute("data-sizes", "2x2");
+  card.setAttribute("data-href", "/market/ideas/");
+  card.setAttribute("data-href-name", "Trade Ideas");
+  grid.appendChild(card);
+
+  const cardBody = new El("div");
+  cardBody.setAttribute("class", "card-body");
+  card.appendChild(cardBody);
+
+  const body = new El("div");
+  body.setAttribute("class", "w-body");
+  body.clientHeight = 100;
+  cardBody.appendChild(body);
+
+  const tabsWrap = new El("div");
+  tabsWrap.setAttribute("class", "ti ti-compact w-ti-tabs");
+  body.appendChild(tabsWrap);
+
+  const tablist = new El("div");
+  tablist.setAttribute("role", "tablist");
+  tablist.setAttribute("data-tabs", "");
+  tabsWrap.appendChild(tablist);
+
+  function makeTabPanel(id, rowCount, hidden) {
+    const tab = new El("button");
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", id);
+    tab.setAttribute("aria-selected", hidden ? "false" : "true");
+    tablist.appendChild(tab);
+
+    const panel = new El("div");
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("id", id);
+    panel.hidden = hidden;
+    tabsWrap.appendChild(panel);
+
+    const list = new El("ol");
+    list.setAttribute("data-w-fit", "");
+    panel.appendChild(list);
+
+    for (let i = 0; i < rowCount; i++) {
+      const li = new El("li");
+      li.textContent = id + " row " + i;
+      li._rect = function () {
+        let y = 0;
+        for (const sib of list.children) {
+          if (sib === li) break;
+          if (!sib.hidden) y += rowH;
+        }
+        return { top: y, bottom: y + rowH, left: 0, right: 200, width: 200, height: rowH };
+      };
+      list.appendChild(li);
+    }
+    return { tab, panel, list };
+  }
+
+  const p0 = makeTabPanel("ti-g0", 5, false);
+  const p1 = makeTabPanel("ti-g1", 6, true);
+
+  Object.defineProperty(body, "scrollHeight", {
+    get() {
+      const active = [p0, p1].find((p) => !p.panel.hidden);
+      if (!active) return 0;
+      const visibleRows = active.list.children.filter((li) => !li.hidden).length;
+      const more = active.list.nextElementSibling;
+      const hasMore = more && hasClass(more, "w-more") && !more.hidden;
+      return visibleRows * rowH + (hasMore ? moreH : 0);
+    },
+  });
+
+  app.initHomeLayout(grid);
+
+  const visibleCount = (list) => list.children.filter((li) => !li.hidden).length;
+  const moreText = (list) => list.nextElementSibling.querySelector("a, span").textContent;
+
+  // Initial tab fits 2 of 5 rows and counts its own 3 hidden rows.
+  assert.equal(visibleCount(p0.list), 2);
+  assert.equal(p0.list.nextElementSibling.hidden, false);
+  assert.equal(moreText(p0.list), "3 more on the Trade Ideas page");
+
+  // Switch to tab 1 (click): panel 1 shows and re-fits to 2 of 6 rows with "4 more".
+  p0.panel.hidden = true;
+  p1.panel.hidden = false;
+  for (const fn of grid._listeners.click || []) fn({ target: p1.tab });
+
+  assert.equal(visibleCount(p1.list), 2);
+  assert.equal(p1.list.nextElementSibling.hidden, false);
+  assert.equal(moreText(p1.list), "4 more on the Trade Ideas page");
+
+  // Switch back to tab 0 (ArrowLeft keydown): panel 0 re-fits to 2 of 5 rows with "3 more".
+  p1.panel.hidden = true;
+  p0.panel.hidden = false;
+  for (const fn of grid._listeners.keydown || []) fn({ target: p1.tab, key: "ArrowLeft" });
+
+  assert.equal(visibleCount(p0.list), 2);
+  assert.equal(p0.list.nextElementSibling.hidden, false);
+  assert.equal(moreText(p0.list), "3 more on the Trade Ideas page");
 });
