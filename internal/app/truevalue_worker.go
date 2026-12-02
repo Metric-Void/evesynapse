@@ -7,12 +7,14 @@ import (
 	json "github.com/goccy/go-json"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 // ---------------------------------------------------------------------------
@@ -503,8 +505,9 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			thinCosts[typeID] = row.BuildCost
 		}
 	}
-	rows = append(rows, app.priceThinShips(ctx, pendingShips, evidenceTypes, thinSubjects, thinCosts, vanished, graph, listingsOf, now)...)
-	written := app.storeTrueValues(ctx, rows, existing, now)
+	shipRows, noBuildFallback := app.priceThinShips(ctx, pendingShips, evidenceTypes, thinSubjects, thinCosts, vanished, graph, listingsOf, now)
+	rows = append(rows, shipRows...)
+	written := app.storeTrueValues(ctx, rows, existing, noBuildFallback, now)
 	app.storeTVObservations(ctx, observed)
 	if waiting == 0 {
 		st.fingerprint = fingerprint
@@ -682,7 +685,7 @@ func (app *Application) readTVCorpus(ctx context.Context, typeID int64) ([]*tvCo
 // storeTrueValues writes the rows whose values differ from the
 // stored ones, in one statement per batch, and returns how
 // many it wrote. An unchanged row keeps its stored stamp.
-func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue, existing map[int64]db.TrueValue, now time.Time) int {
+func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue, existing map[int64]db.TrueValue, noBuildFallback map[int64]bool, now time.Time) int {
 	const batch = 1000
 	written := 0
 	var p db.UpsertTrueValuesParams
@@ -714,6 +717,31 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 		}
 	}
 	flush()
+	if written > 0 {
+		app.clearStaleContractHistoryPrices(ctx)
+	}
+	if len(noBuildFallback) > 0 {
+		ids := make([]int64, 0, len(noBuildFallback))
+		for id := range noBuildFallback {
+			ids = append(ids, id)
+		}
+		app.deleteBuildCostItemPrices(ctx, ids)
+	}
+	// One-way materialization into market_item_prices (contract_history and
+	// build_cost fallbacks); never clobbers fresh region_microstructure rows.
+	var fallbackItems []pricing.ItemPrice
+	for _, row := range rows {
+		if est, ok := storedEstimate(row); ok {
+			fallbackItems = append(fallbackItems, pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, now))
+		} else if row.BuildCost > 0 && !noBuildFallback[row.TypeID] {
+			fallbackItems = append(fallbackItems, pricing.FromBuildCost(int32(defaultMarketRegion), int32(row.TypeID), row.BuildCost, now))
+		}
+	}
+	if len(fallbackItems) > 0 {
+		if err := app.materializeFallbackItemPrices(ctx, defaultMarketRegion, fallbackItems, now); err != nil {
+			logging.Errorf("true values: materialize item prices: %v", err)
+		}
+	}
 	return written
 }
 
@@ -928,7 +956,38 @@ func dedupeSamplesByContract(samples []tvContractSample) []tvContractSample {
 // read back from the
 // observation store, and the fulfilled harvest -- deduped
 // by contract at the strongest tier.
-func (app *Application) priceThinShips(ctx context.Context, pending []int64, evidenceTypes []int64, subjects map[int64]bool, ladders map[int64]float64, vanished map[int64][]tvContractSample, graph *tvBlueprintGraph, listingsOf func(int64) ([]tvContractSample, bool), now time.Time) []db.TrueValue {
+// classifyTVShipFamily assigns a thin ship's learned-fit family and reports
+// whether its SDE build-cost ladder must be suppressed (forceLevel = true).
+// Special Edition hulls (Alliance Tournament, Championship, collector prizes),
+// unmarketable promo hulls (market_group_id = 0), and non-Navy Faction Capital
+// hulls (Pirate Dreadnoughts, Faction Titans/Carriers/FAXs) owe their value to
+// scarcity or ultra-rare BPCs rather than hull minerals, so they must never
+// inherit regular ship family factors over build cost.
+func classifyTVShipFamily(typeID int64, groupName string, marketGroupID int64, marketPath string) (family string, forceLevel bool) {
+	if groupName == "" {
+		groupName = fmt.Sprintf("type:%d", typeID)
+	}
+	if marketGroupID == 0 {
+		return fmt.Sprintf("type:%d", typeID), true
+	}
+	if strings.Contains(marketPath, "Special Edition Ships") {
+		return "Special Edition:" + groupName, true
+	}
+	if strings.Contains(marketPath, "Capital Ships >") &&
+		strings.Contains(marketPath, "Faction") &&
+		!strings.Contains(marketPath, "Navy Faction") {
+		return "Faction Capital:" + groupName, true
+	}
+	if strings.Contains(marketPath, "Navy Faction") {
+		return "Navy Faction:" + groupName, false
+	}
+	if strings.Contains(marketPath, "Pirate Faction") {
+		return "Pirate Faction:" + groupName, false
+	}
+	return groupName, false
+}
+
+func (app *Application) priceThinShips(ctx context.Context, pending []int64, evidenceTypes []int64, subjects map[int64]bool, ladders map[int64]float64, vanished map[int64][]tvContractSample, graph *tvBlueprintGraph, listingsOf func(int64) ([]tvContractSample, bool), now time.Time) ([]db.TrueValue, map[int64]bool) {
 	st := &app.trueValuePass
 	shipSubjects := make(map[int64]bool, len(subjects))
 	subjectIDs := make([]int64, 0, len(subjects))
@@ -939,7 +998,7 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 		}
 	}
 	if len(shipSubjects) == 0 {
-		return nil
+		return nil, nil
 	}
 	sort.Slice(subjectIDs, func(i, j int) bool { return subjectIDs[i] < subjectIDs[j] })
 
@@ -953,30 +1012,36 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 		// real ship estimates lapse.
 		samples, ok := listingsOf(typeID)
 		if !ok {
-			return nil // a hull's corpus is still to be mined
+			return nil, nil // a hull's corpus is still to be mined
 		}
 		samples = append(samples, vanished[typeID]...)
 		samples = append(samples, st.fulfilled[typeID]...)
 		samplesByType[typeID] = dedupeSamplesByContract(samples)
 	}
 
-	// The family of a hull is its class: the SDE group name.
-	// A type the SDE does not group stands alone as its own
-	// family (its fit then rests on its own samples only).
+	// Classify each ship by SDE group and market-group tier so Special Edition,
+	// unmarketable promo hulls, and non-Navy Faction Capitals never borrow
+	// build-cost family factors from regular ships.
 	families := make(map[int64]string, len(subjectIDs))
+	shipLadders := make(map[int64]float64, len(subjectIDs))
+	noBuildFallback := make(map[int64]bool)
 	for _, typeID := range subjectIDs {
 		families[typeID] = fmt.Sprintf("type:%d", typeID)
+		shipLadders[typeID] = ladders[typeID]
 	}
-	if rows, err := app.queries.ListTypeGroupNames(ctx, subjectIDs); err == nil {
+	if rows, err := app.queries.ListTVShipClassifications(ctx, subjectIDs); err == nil {
 		for _, row := range rows {
-			if row.Name != "" {
-				families[row.TypeID] = row.Name
+			fam, forceLevel := classifyTVShipFamily(row.TypeID, row.GroupName, row.MarketGroupID, row.MarketPath)
+			families[row.TypeID] = fam
+			if forceLevel {
+				shipLadders[row.TypeID] = 0
+				noBuildFallback[row.TypeID] = true
 			}
 		}
 	} else {
-		logging.Errorf("true values: ship families: %v", err)
+		logging.Errorf("true values: ship classifications: %v", err)
 	}
-	pricing := buildTVShipPricing(shipSubjects, ladders, samplesByType, families, now)
+	pricing := buildTVShipPricing(shipSubjects, shipLadders, samplesByType, families, now)
 
 	rows := make([]db.TrueValue, 0, len(pending)+len(evidenceTypes))
 	for _, list := range [][]int64{pending, evidenceTypes} {
@@ -996,7 +1061,7 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 			rows = append(rows, row)
 		}
 	}
-	return rows
+	return rows, noBuildFallback
 }
 
 // tvStoredPricer prices a type from stored data alone, in the

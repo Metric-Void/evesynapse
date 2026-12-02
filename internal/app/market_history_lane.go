@@ -46,6 +46,11 @@ const (
 // runHistoryLane runs history passes until ctx ends; a pass that
 // panics is recovered and the next tick runs again.
 func (app *Application) runHistoryLane(ctx context.Context) {
+	// Load resident Layer 2 anchors and Layer 3 prices (no-op in LOW_RAM_MODE).
+	app.loadPricingStores(ctx)
+	// Reconcile thin/buy-only market rows against stored contract estimates
+	// (e.g. Titans, Supercarriers, AT ships) on boot in both RAM and LOW_RAM modes.
+	runGuarded("pricing contract handoff", func() { app.syncTrueValueItemPrices(ctx) })
 	// Stored history into memory first; pages read the table until it
 	// is in. A failed load leaves the per-read SQL path in use.
 	if err := app.loadHistoryMem(ctx); err != nil {
@@ -54,9 +59,12 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 	} else if app.histMem != nil {
 		go app.runHistoryWriter(ctx)
 	}
+	// One-time background seed of Layer 2 anchors and cold-start daily backfill.
+	runGuarded("pricing seed", func() { app.maybeSeedAnchorsAndBackfillDaily(ctx, time.Now()) })
 	tick := time.NewTicker(historyLaneTick)
 	defer tick.Stop()
 	for {
+		runGuarded("pricing daily snapshot", func() { app.maybeSnapshotItemPricesDaily(ctx, time.Now()) })
 		if !app.esi.HardLimitActive(time.Now()) && !app.esi.ErrorBudgetLow() {
 			runGuarded("history lane", func() { app.historyLanePass(ctx, time.Now()) })
 		}
@@ -115,21 +123,35 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 	}
 	if held := app.historyHeldPairs(ctx, now, pairs); len(held) > 0 {
 		pairs = append(pairs, held...)
-		hubs := map[int64]bool{}
-		for _, id := range marketHubRegionIDs() {
-			hubs[id] = true
-		}
-		sort.Slice(pairs, func(i, j int) bool {
-			a, b := pairs[i], pairs[j]
-			if hubs[a.RegionID] != hubs[b.RegionID] {
-				return hubs[a.RegionID]
-			}
-			if a.RegionID != b.RegionID {
-				return a.RegionID < b.RegionID
-			}
-			return a.TypeID < b.TypeID
-		})
 	}
+	// Prioritize hubs first, then highest recent daily trade worth
+	// (DailyVolume14d * HMid) so high-traffic items and Market Trends refresh
+	// first after daily ESI rollover.
+	hubs := map[int64]bool{}
+	for _, id := range marketHubRegionIDs() {
+		hubs[id] = true
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		a, b := pairs[i], pairs[j]
+		if hubs[a.RegionID] != hubs[b.RegionID] {
+			return hubs[a.RegionID]
+		}
+		if a.RegionID != b.RegionID {
+			return a.RegionID < b.RegionID
+		}
+		if app.anchorStore != nil {
+			aa, oka := app.anchorStore.get(a.RegionID, a.TypeID)
+			ab, okb := app.anchorStore.get(b.RegionID, b.TypeID)
+			wa, wb := aa.DailyVolume14d*aa.HMid, ab.DailyVolume14d*ab.HMid
+			if oka && okb && wa != wb {
+				return wa > wb
+			}
+			if oka != okb {
+				return oka
+			}
+		}
+		return a.TypeID < b.TypeID
+	})
 	fetchable := app.historyFetchableTypes(ctx)
 	touched := map[int64]bool{}
 	landedTypes := map[int64]bool{}

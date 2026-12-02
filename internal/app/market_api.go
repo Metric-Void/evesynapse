@@ -203,34 +203,38 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 		writeMarketAPIError(w, http.StatusBadRequest, "bad_types", "Send types=1,2,3: one to 200 type ids.")
 		return
 	}
-	packs, err := app.loadStatPacks(ctx, region, types)
+	itemPrices, err := app.GetItemPrices(ctx, region, types)
 	if err != nil {
 		logging.Errorf("market api: prices: %v", err)
 		writeMarketAPIError(w, http.StatusServiceUnavailable, "unavailable", "Try again shortly.")
 		return
 	}
-	now := time.Now()
+	packs, _ := app.loadStatPacks(ctx, region, types)
 	out := make([]marketwire.TypePrice, 0, len(types))
 	for _, id := range types {
-		p := packs[id]
 		tp := marketwire.TypePrice{TypeID: id, RegionID: region}
-		if p == nil {
-			out = append(out, tp)
-			continue
-		}
-		for _, side := range []struct {
-			mode string
-			dst  **marketwire.Price
-		}{{module.AppraisalModeSell, &tp.Sell}, {module.AppraisalModeBuy, &tp.Buy}} {
-			if pr := resolveAppraisalPriceMode(p.Own, p.Estimate, p.Fallback, now, side.mode); pr.ok {
-				wp := &marketwire.Price{Value: pr.unit, Tier: pr.tier, AsOf: pr.asOf.UTC()}
-				if p.FromGlobal && module.IsTypicalTier(pr.tier) {
-					wp.SourceRegionID = globalMarketRegion
-				}
-				*side.dst = wp
+		if ip, ok := itemPrices[id]; ok {
+			tp.RawBestBuy = ip.RawBestBuy
+			tp.RawBestSell = ip.RawBestSell
+			tp.FlowAlpha = ip.FlowAlpha
+			tp.Confidence = ip.Confidence
+			tp.Source = ip.Source
+			var srcReg int64
+			if int64(ip.RegionID) != 0 && int64(ip.RegionID) != region {
+				srcReg = int64(ip.RegionID)
+			}
+			if ip.Sell > 0 {
+				tp.Sell = &marketwire.Price{Value: ip.Sell, Tier: pricingTierForItemPrice(ip, module.AppraisalModeSell), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			}
+			if ip.Buy > 0 {
+				tp.Buy = &marketwire.Price{Value: ip.Buy, Tier: pricingTierForItemPrice(ip, module.AppraisalModeBuy), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			}
+			if ip.Mark > 0 {
+				tp.Mark = &marketwire.Price{Value: ip.Mark, Tier: pricingTierForItemPrice(ip, module.AppraisalModeMark), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
 		}
-		if s := p.Own; s != nil {
+		if p := packs[id]; p != nil && p.Own != nil {
+			s := p.Own
 			tp.BookAsOf = s.UpdatedAt.UTC()
 			if s.SellOrders > 0 {
 				tp.BookSell = &marketwire.BookSide{Typical: s.TypicalSell, Average: s.SellAvg, Best: s.BestSell, Far: s.SellMax,
@@ -248,7 +252,7 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 		}
 		out = append(out, tp)
 	}
-	writeMarketAPIData(w, out, "Prices resolve in order: our own swept order book, our stored estimate, the labeled Fuzzwork fallback; a missing price is absent.")
+	writeMarketAPIData(w, out, "Prices resolve from our unified microstructure engine: region microstructure, hub microstructure, contract history, labeled 48h outside fallback, or build cost.")
 }
 
 func (app *Application) handleMarketAPIHistory(w http.ResponseWriter, r *http.Request) {

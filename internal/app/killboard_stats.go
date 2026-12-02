@@ -36,9 +36,6 @@ func killValueOf(k db.Kill) float64 {
 	if k.ValueOurs.Valid {
 		return k.ValueOurs.Float64
 	}
-	if k.ValueZkill.Valid {
-		return k.ValueZkill.Float64
-	}
 	return 0
 }
 

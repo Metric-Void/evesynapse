@@ -695,6 +695,14 @@ func (app *Application) publishMarketStatRow(row db.MarketRegionStat) {
 		return
 	}
 	ev := marketLiveEventFor(row)
+	if ip, ok := app.GetItemPrice(context.Background(), row.RegionID, row.TypeID); ok && int64(ip.RegionID) == row.RegionID {
+		if ip.Sell > 0 {
+			ev.Sell.Typical = esi.FormatISK(ip.Sell)
+		}
+		if ip.Buy > 0 {
+			ev.Buy.Typical = esi.FormatISK(ip.Buy)
+		}
+	}
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		logging.Errorf("live feed: marshal market event for type %d: %v", row.TypeID, err)

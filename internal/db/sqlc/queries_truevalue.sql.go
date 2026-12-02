@@ -218,6 +218,62 @@ func (q *Queries) ListTVExitProbes(ctx context.Context, arg ListTVExitProbesPara
 	return items, nil
 }
 
+const listTVShipClassifications = `-- name: ListTVShipClassifications :many
+WITH RECURSIVE mg_path AS (
+    SELECT market_group_id, parent_group_id, name::text AS path
+    FROM sde_market_groups
+    WHERE parent_group_id = 0
+    UNION ALL
+    SELECT c.market_group_id, c.parent_group_id, p.path || ' > ' || c.name
+    FROM sde_market_groups c
+    JOIN mg_path p ON p.market_group_id = c.parent_group_id
+)
+SELECT t.type_id,
+       COALESCE(g.name, '')::text AS group_name,
+       t.market_group_id,
+       COALESCE(mp.path, '')::text AS market_path
+FROM sde_types t
+LEFT JOIN sde_groups g ON g.group_id = t.group_id
+LEFT JOIN mg_path mp ON mp.market_group_id = t.market_group_id
+WHERE t.type_id = ANY($1::bigint[])
+`
+
+type ListTVShipClassificationsRow struct {
+	TypeID        int64  `json:"type_id"`
+	GroupName     string `json:"group_name"`
+	MarketGroupID int64  `json:"market_group_id"`
+	MarketPath    string `json:"market_path"`
+}
+
+// Ship family and market-tier classification for true-value ship pricing:
+// returns each ship type's SDE group name, market_group_id, and full market
+// group path so special-edition, unmarketable, and non-Navy faction capital
+// hulls are never priced from standard ship build-cost ladders.
+func (q *Queries) ListTVShipClassifications(ctx context.Context, dollar_1 []int64) ([]ListTVShipClassificationsRow, error) {
+	rows, err := q.db.Query(ctx, listTVShipClassifications, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTVShipClassificationsRow
+	for rows.Next() {
+		var i ListTVShipClassificationsRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.GroupName,
+			&i.MarketGroupID,
+			&i.MarketPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTVVanishedSamplesSince = `-- name: ListTVVanishedSamplesSince :many
 SELECT contract_id, type_id, sample_price, vanished_at, sold
 FROM true_value_contract_observations

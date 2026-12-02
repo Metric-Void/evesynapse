@@ -1,0 +1,124 @@
+// Package pricing implements EveSynapse's unified 3-layer microstructure
+// pricing engine. It is pure and standalone: no database, HTTP, or
+// truevalue imports.
+//
+// Layer 2 (HistoryAnchor): side-separated 14-day exponentially weighted
+// history medians (HSell, HBuy, HMid) with log-space MAD scaling and
+// single-trade/one-sided day classification.
+//
+// Layer 1 (DepthMedian / WalkBook): volume-anchored live order book depth
+// medians and deterministic order-book walks with buy-side margin-scam
+// filtering.
+//
+// Layer 3 (ComputeItemPrice): credibility-weighted log-space clamping of
+// live depth medians against historical anchors to produce canonical
+// Buy, Sell, and flow-neutral Mark prices.
+package pricing
+
+import "time"
+
+const (
+	ConfidenceHigh     = "high"
+	ConfidenceMedium   = "medium"
+	ConfidenceLow      = "low"
+	ConfidenceFallback = "fallback"
+
+	SourceRegionMicrostructure = "region_microstructure"
+	SourceHubMicrostructure    = "hub_microstructure"
+	SourceContractHistory      = "contract_history"
+	SourceOutsideFallback      = "outside_fallback"
+	SourceBuildCost            = "build_cost"
+	SourceHistoryBackfill      = "esi_history_backfill"
+)
+
+// HistoryBar is one daily ESI market history bar (GET /markets/{region}/history/).
+type HistoryBar struct {
+	Date       time.Time
+	Average    float64
+	Highest    float64
+	Lowest     float64
+	Volume     int64
+	OrderCount int64
+}
+
+// Order is one live market order from GET /markets/{region}/orders/.
+type Order struct {
+	Price        float64
+	VolumeRemain int64
+	MinVolume    int64
+	Duration     int32
+	LocationID   int64
+	IsBuy        bool
+}
+
+// HistoryAnchor is the Layer 2 side-separated historical anchor for one
+// (region, type) pair.
+type HistoryAnchor struct {
+	RegionID        int32
+	TypeID          int32
+	HSell           float64   // 14d exponentially weighted median of trimmed daily highest
+	HBuy            float64   // 14d exponentially weighted median of trimmed daily lowest
+	HMid            float64   // 14d exponentially weighted median of daily midpoint
+	MadLogSell      float64   // Consistent rolling MAD of log(highest) for Layer 3 z-score scaling
+	MadLogBuy       float64   // Consistent rolling MAD of log(lowest) for Layer 3 z-score scaling
+	DailyVolume14d  float64   // 14d calendar-aware median daily traded volume
+	FlowAlpha       float64   // 0..1 latest daily flow ratio (0 = buy-dump heavy, 1 = ask-lift heavy)
+	RecentHigh2d    float64   // Corroborated 2-day recent highest print (0 if not agreeing)
+	RecentLow2d     float64   // Corroborated 2-day recent lowest print (0 if not agreeing)
+	LastHistoryDate time.Time // Most recent ESI history bar date used
+	UpdatedAt       time.Time
+}
+
+// ItemPrice is the Layer 3 canonical live-clamped (or fallback-resolved)
+// price snapshot for one (region, type) pair.
+type ItemPrice struct {
+	RegionID       int32
+	TypeID         int32
+	Buy            float64 // Clamped Buy (instant liquidation floor)
+	Sell           float64 // Clamped Sell (replacement cost)
+	Mark           float64 // Fair Mark (flow-neutral reference value)
+	RawBestBuy     float64 // Filtered live highest buy (display & trap checks only)
+	RawBestSell    float64 // Filtered live lowest sell (display & trap checks only)
+	HSell          float64 // From HistoryAnchor
+	HBuy           float64 // From HistoryAnchor
+	HMid           float64 // From HistoryAnchor
+	FlowAlpha      float64 // 0..1 daily buy-vs-sell flow ratio
+	SellTrust      float64 // Layer 3 weight w_sell in [0, 1]
+	BuyTrust       float64 // Layer 3 weight w_buy in [0, 1]
+	SellNearOrders int     // Distinct sell orders within 5% of P_sell*
+	BuyNearOrders  int     // Distinct buy orders within 5% of P_buy*
+	DailyVolume14d float64 // Median daily volume over 14d
+	Confidence     string  // "high" | "medium" | "low" | "fallback"
+	Source         string  // "region_microstructure" | "hub_microstructure" | "contract_history" | "outside_fallback" | "build_cost"
+	UpdatedAt      time.Time
+}
+
+// BookWalkResult is the exact execution outcome of walking a quantity
+// against a sorted, filtered live order book side.
+type BookWalkResult struct {
+	RequestedQty   int64
+	FilledQty      int64
+	UnfilledQty    int64
+	TotalISK       float64
+	AvgUnitPrice   float64
+	BestUnitPrice  float64
+	WorstUnitPrice float64
+	SlippagePct    float64 // Non-negative worsening vs BestUnitPrice
+	OrdersUsed     int     // Distinct orders consumed during the walk
+}
+
+// DailyPricePoint is one daily row emitted for market_item_price_daily
+// during cold-start history backfill.
+type DailyPricePoint struct {
+	PriceDate   time.Time
+	RegionID    int32
+	TypeID      int32
+	Buy         float64
+	Sell        float64
+	Mark        float64
+	HMid        float64
+	FlowAlpha   float64
+	DailyVolume float64
+	Confidence  string
+	Source      string
+}

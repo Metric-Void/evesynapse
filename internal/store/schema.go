@@ -1202,6 +1202,12 @@ var pgMarketBasketHouseValuesSchema string
 //go:embed schema_pg/204_market_typical_trim.sql
 var pgMarketTypicalTrimSchema string
 
+// Step 205: unified 3-layer microstructure pricing tables and
+// supporting columns.
+//
+//go:embed schema_pg/205_unified_pricing.sql
+var pgUnifiedPricingSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1433,6 +1439,7 @@ func schemaSteps() []schemaStep {
 		{202, "pub_contracts_cost_to_buy", pgPubContractsCostToBuySchema, ""},
 		{203, "market_basket_house_values", pgMarketBasketHouseValuesSchema, ""},
 		{204, "market_typical_trim", pgMarketTypicalTrimSchema, ""},
+		{205, "unified_pricing", pgUnifiedPricingSchema, ""},
 	}
 }
 

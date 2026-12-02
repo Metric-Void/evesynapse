@@ -164,7 +164,9 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 		}
 		return ""
 	}
-	view := &marketLPView{RegionID: defaultMarketRegion, MinVolume: 10, Instant: get("side") == "buy"}
+	// Default reward valuation to clamped Buy (instant cash-out) so wide-spread
+	// trap items stay off the top; ?side=sell toggles to clamped Sell.
+	view := &marketLPView{RegionID: defaultMarketRegion, MinVolume: 10, Instant: get("side") != "sell"}
 	if id, err := strconv.ParseInt(get("region"), 10, 64); err == nil {
 		if marketHubRegion(id) {
 			view.RegionID = id

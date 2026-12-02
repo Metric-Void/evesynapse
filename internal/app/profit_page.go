@@ -671,14 +671,29 @@ func (app *Application) attachNotExplained(ctx context.Context, view *profitView
 	}
 	start := make(map[int64]float64, len(typeIDs))
 	if len(typeIDs) > 0 {
-		rows, err := app.queries.ListMarketRegionStatsDailyFirstSince(ctx, db.ListMarketRegionStatsDailyFirstSinceParams{
-			RegionID: defaultMarketRegion, TypeIds: typeIDs, Since: fromDay,
-		})
-		if err != nil {
-			logging.Errorf("profit: price drift: %v", err)
+		if sinceDate, perr := time.Parse(time.DateOnly, fromDay); perr == nil {
+			if drows, derr := app.queries.ListMarketItemPriceDailyFirstSince(ctx, db.ListMarketItemPriceDailyFirstSinceParams{
+				RegionID: defaultMarketRegion, TypeIds: typeIDs, SinceDate: sinceDate,
+			}); derr == nil {
+				for _, r := range drows {
+					if r.Mark > 0 {
+						start[r.TypeID] = r.Mark
+					}
+				}
+			}
 		}
-		for _, r := range rows {
-			start[r.TypeID] = r.TypicalSell
+		if len(start) < len(typeIDs) {
+			rows, err := app.queries.ListMarketRegionStatsDailyFirstSince(ctx, db.ListMarketRegionStatsDailyFirstSinceParams{
+				RegionID: defaultMarketRegion, TypeIds: typeIDs, Since: fromDay,
+			})
+			if err != nil {
+				logging.Errorf("profit: price drift: %v", err)
+			}
+			for _, r := range rows {
+				if _, ok := start[r.TypeID]; !ok {
+					start[r.TypeID] = r.TypicalSell
+				}
+			}
 		}
 	}
 	var drift float64
@@ -698,8 +713,8 @@ func (app *Application) attachNotExplained(ctx context.Context, view *profitView
 	view.NEUnaccounted, view.NEUnaccDir = signedISK(rest), dirOf(rest)
 }
 
-// attachProfitPositions marks the open positions at the house prices
-// in The Forge, through the stat pack loader.
+// attachProfitPositions values unsold open positions at flow-neutral Mark
+// from the unified pricing store (realized P&L stays on wallet tx/journal).
 func (app *Application) attachProfitPositions(ctx context.Context, view *profitView, kind string, ids []int64) error {
 	pos, err := app.queries.ListTradePositions(ctx, db.ListTradePositionsParams{OwnerKind: kind, OwnerIds: ids})
 	if err != nil || len(pos) == 0 {
@@ -709,7 +724,7 @@ func (app *Application) attachProfitPositions(ctx context.Context, view *profitV
 	for _, p := range pos {
 		typeIDs = append(typeIDs, p.TypeID)
 	}
-	packs, err := app.loadStatPacks(ctx, defaultMarketRegion, typeIDs)
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
 	if err != nil {
 		return err
 	}
@@ -718,19 +733,24 @@ func (app *Application) attachProfitPositions(ctx context.Context, view *profitV
 	for _, p := range pos {
 		row := profitPositionRow{TypeID: p.TypeID, Name: app.typeNameOrID(ctx, p.TypeID), Quantity: esi.FormatInt(p.Quantity), Cost: esi.FormatISK(p.Cost), qty: p.Quantity}
 		cost += p.Cost
-		if pk := packs[p.TypeID]; pk != nil {
-			price := resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, module.AppraisalModeSell)
-			if price.ok {
-				v := price.unit * float64(p.Quantity)
+		if ip, ok := prices[p.TypeID]; ok {
+			unit := ip.Mark
+			if unit <= 0 {
+				unit = ip.Sell
+			}
+			if unit > 0 {
+				v := unit * float64(p.Quantity)
 				value += v
 				row.value = v
 				row.Value = esi.FormatISK(v)
 				row.Unrealized, row.Dir = signedISK(v-p.Cost), dirOf(v-p.Cost)
-				switch price.tier {
-				case module.AppraisalTierEstimate:
-					row.Source = "estimate"
-				case module.AppraisalTierFallback:
-					row.Source = fallbackSourceLabel + ", " + ageText(now, price.asOf)
+				switch ip.Source {
+				case "contract_history":
+					row.Source = "contract history"
+				case "outside_fallback":
+					row.Source = fallbackSourceLabel + ", " + ageText(now, ip.UpdatedAt)
+				case "build_cost":
+					row.Source = "build cost"
 				}
 			}
 		}

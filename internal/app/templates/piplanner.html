@@ -108,9 +108,9 @@
 <div class="s8 l-stack">
   {{if .HasPlan}}
   <div class="l-tiles">
-    <div class="l-stat"><span class="l-stat-label">Sell value</span><span class="l-stat-value">{{.Revenue}}</span><span class="l-stat-sub">{{.AmountStr}} &times; {{.Target}}</span></div>
+    <div class="l-stat"><span class="l-stat-label">Sell value</span><span class="l-stat-value">{{.Revenue}}</span><span class="l-stat-sub">{{.AmountStr}} &times; {{.Target}}{{if .RevenueBuy}} · Instant buy {{.RevenueBuy}}{{end}}</span></div>
     <div class="l-stat"><span class="l-stat-label">Raw cost</span><span class="l-stat-value">{{.RawCost}}</span><span class="l-stat-sub">every R0 in the chain, bought</span></div>
-    <div class="l-stat{{if eq .ProfitWholeCls "pos"}} ok{{else if eq .ProfitWholeCls "neg"}} bad{{end}}"><span class="l-stat-label">Whole-chain profit</span><span class="l-stat-value">{{.ProfitWhole}}</span><span class="l-stat-sub">{{.MarginWhole}} margin, after POCO taxes</span></div>
+    <div class="l-stat{{if eq .ProfitWholeCls "pos"}} ok{{else if eq .ProfitWholeCls "neg"}} bad{{end}}"><span class="l-stat-label">Whole-chain profit</span><span class="l-stat-value">{{.ProfitWhole}}</span><span class="l-stat-sub">{{.MarginWhole}} margin, after POCO taxes{{if .ProfitWholeBuy}} · Instant {{.ProfitWholeBuy}} ({{.MarginWholeBuy}}){{end}}</span></div>
     <div class="l-stat"><span class="l-stat-label">POCO taxes</span><span class="l-stat-value">{{.ExportTax}}</span><span class="l-stat-sub">exporting the product; importing about {{.ImportTax}}</span></div>
   </div>
 

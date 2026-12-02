@@ -130,6 +130,7 @@ function compute(mask) {
   var t = { materials: 0, fees: 0, feesKnown: true, complete: true,
     unpriced: 0, buyValue: 0, bought: 0, built: 0, rootBought: false };
   var shop = {};
+  var shopBought = {};
   var jobs = [];
   function add(n, isRoot, built) {
     if (n.short <= 0) return null;
@@ -139,7 +140,10 @@ function compute(mask) {
       // the shopping aggregation (its outright cost still
       // accrues to the money totals below).
       if (isRoot) t.rootBought = true;
-      else shop[n.id] = (shop[n.id] || 0) + n.short;
+      else {
+        shop[n.id] = (shop[n.id] || 0) + n.short;
+        if (n.build || !built) shopBought[n.id] = (shopBought[n.id] || 0) + n.short;
+      }
       if (n.known) {
         var c = n.build ? n.buy : n.materials;
         t.materials += c;
@@ -160,6 +164,47 @@ function compute(mask) {
     return job;
   }
   add(P.root, true, false);
+  var sched = schedule(jobs, P.slots);
+  t.jobs = sched.spans;
+  t.elapsed = sched.elapsed;
+  // shopping lines, name-sorted like the server; Cost Summary materials total
+  // reads the exact same WalkBook total so both panels always agree.
+  t.shopping = Object.keys(shop).map(function (id) {
+    return { id: Number(id), qty: shop[id] };
+  });
+  var shopMaterials = 0, shopBoughtCost = 0, shopBuiltCost = 0, shopComplete = true;
+  t.shopping.forEach(function (L) {
+    var n = findFirst(L.id);
+    L.name = n ? n.name : ("Type " + L.id);
+    var levels = P.depth && P.depth[L.id];
+    if (levels && levels.length && L.qty > 0) {
+      // what buying the quantity costs now, walking the sell orders
+      L.cost = walkSellCents(levels, L.qty);
+      L.unit = Math.round(L.cost / L.qty);
+      L.known = true;
+    } else {
+      L.unit = n && n.known ? n.unit : 0;
+      L.known = !!(n && n.known);
+      L.cost = L.known ? L.unit * L.qty : 0;
+      if (!L.known) shopComplete = false;
+    }
+    shopMaterials += L.cost;
+    var bq = shopBought[L.id] || 0;
+    if (bq >= L.qty) shopBoughtCost += L.cost;
+    else if (bq <= 0) shopBuiltCost += L.cost;
+    else {
+      var bc = Math.round(L.cost * bq / L.qty);
+      shopBoughtCost += bc;
+      shopBuiltCost += L.cost - bc;
+    }
+  });
+  if (t.shopping.length > 0) {
+    t.materials = shopMaterials;
+    t.buyValue = shopMaterials;
+    t.bought = shopBoughtCost;
+    t.built = shopBuiltCost;
+    t.complete = shopComplete;
+  }
   t.landed = t.materials + t.fees;
   // product value and margin
   t.value = 0; t.known = false; t.profit = 0; t.profKnown = false; t.marginPct = 0;
@@ -172,28 +217,6 @@ function compute(mask) {
       t.marginPct = t.profit / t.value * 100;
     }
   }
-  var sched = schedule(jobs, P.slots);
-  t.jobs = sched.spans;
-  t.elapsed = sched.elapsed;
-  // shopping lines, name-sorted like the server
-  t.shopping = Object.keys(shop).map(function (id) {
-    return { id: Number(id), qty: shop[id] };
-  });
-  t.shopping.forEach(function (L) {
-    var n = findFirst(L.id);
-    L.name = n ? n.name : ("Type " + L.id);
-    var levels = P.depth && P.depth[L.id];
-    if (levels && levels.length && L.qty > 0) {
-      // what buying the quantity costs now, walking the sell orders
-      L.cost = walkSellCents(levels, L.qty);
-      L.unit = Math.round(L.cost / L.qty);
-      L.known = true;
-      return;
-    }
-    L.unit = n && n.known ? n.unit : 0;
-    L.known = !!(n && n.known);
-    L.cost = L.known ? L.unit * L.qty : 0;
-  });
   t.shopping.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
   return t;
 }

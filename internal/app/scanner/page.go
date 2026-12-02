@@ -221,15 +221,43 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 		logging.Errorf("scanner: list opportunities for region %d: %v", regionID, err)
 		return view
 	}
+	// Batch WalkBook execution prices on the bounded opportunity set so
+	// profit reflects real order-book depth when live book orders exist.
+	walkQtys := make(map[int64]int64, len(opp))
+	for _, s := range opp {
+		size := s.DailyVolume
+		if float64(s.SellVolume) < size {
+			size = float64(s.SellVolume)
+		}
+		if float64(s.BuyVolume) < size {
+			size = float64(s.BuyVolume)
+		}
+		if q := int64(math.Max(1, math.Ceil(0.25*size))); q > walkQtys[s.TypeID] {
+			walkQtys[s.TypeID] = q
+		}
+	}
+	sellWalks, _ := app.deps.WalkBooks(ctx, regionID, "sell", walkQtys)
+	buyWalks, _ := app.deps.WalkBooks(ctx, regionID, "buy", walkQtys)
+
 	stationMemo := make(map[int64]module.PlaceRef)
 	for _, s := range opp {
+		execBuy, execSell := s.BestBuy, s.BestSell
+		if wb := buyWalks[s.TypeID]; wb.FilledQty > 0 && wb.AvgUnitPrice > 0 {
+			execBuy = wb.AvgUnitPrice
+		}
+		if ws := sellWalks[s.TypeID]; ws.FilledQty > 0 && ws.AvgUnitPrice > 0 {
+			execSell = ws.AvgUnitPrice
+		}
+		if execBuy <= 0 || execSell <= execBuy {
+			continue
+		}
 		// The spread and profit are net of broker fees and
 		// sales tax at this station, for the viewer. A row
 		// whose net spread falls under the floor drops out:
 		// the SQL floor is on the gross gap, so a thin net
 		// gap can still arrive here.
 		broker, salesTax, estimated := pricer.Rates(ctx, s.LocationID)
-		spreadPct := tradefees.NetSpreadPct(s.BestBuy, s.BestSell, broker, salesTax)
+		spreadPct := tradefees.NetSpreadPct(execBuy, execSell, broker, salesTax)
 		if spreadPct < minSpread {
 			continue
 		}
@@ -244,7 +272,7 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 		if float64(s.BuyVolume) < size {
 			size = float64(s.BuyVolume)
 		}
-		profit, _ := tradefees.NetRoundTrip(s.BestBuy, s.BestSell, broker, salesTax)
+		profit, _ := tradefees.NetRoundTrip(execBuy, execSell, broker, salesTax)
 		profit *= size
 		station := app.deps.StationRef(ctx, stationMemo, s.LocationID)
 		secText, secTier, secKnown := "", 0, false
@@ -260,8 +288,8 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 			TypeID:      s.TypeID,
 			ItemName:    itemNameFor(s.TypeID),
 			Station:     station,
-			BestBuy:     esi.FormatISK(s.BestBuy),
-			BestSell:    esi.FormatISK(s.BestSell),
+			BestBuy:     esi.FormatISK(execBuy),
+			BestSell:    esi.FormatISK(execSell),
 			SpreadPct:   fmt.Sprintf("%.1f%%", spreadPct),
 			SpreadEst:   estimated,
 			DailyVolume: esi.FormatInt(int64(math.Round(vol))),

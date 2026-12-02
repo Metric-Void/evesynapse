@@ -328,9 +328,11 @@ func (q *Queries) ListMarketBasketMovers(ctx context.Context, arg ListMarketBask
 }
 
 const listMarketBasketOutsideMovers = `-- name: ListMarketBasketOutsideMovers :many
-SELECT s.type_id, s.typical_sell, s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d,
+SELECT s.type_id, COALESCE(NULLIF(p.mark, 0), NULLIF(p.sell, 0), s.typical_sell)::double precision AS typical_sell,
+       s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d,
        s.mover_chg_7v30, s.avg_daily_volume_30d, s.isk_traded_7d, s.avg_orders_7d, s.mover_score
 FROM market_region_stats s
+LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
 JOIN sde_types t ON t.type_id = s.type_id
 WHERE s.region_id = $1
   AND t.market_group_id IN (

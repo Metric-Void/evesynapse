@@ -150,8 +150,9 @@
     </div>
     <div class="kpi">
       <span class="kpi-k">Estimated value</span>
-      <span class="kpi-v">{{if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}—{{end}}</span>
-      <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}</span>
+      <span class="kpi-v">{{if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
+      <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
+      {{if or $item.ClampedSell $item.ClampedBuy}}<span class="kpi-sub">{{if $item.ClampedSell}}Sell <b>{{$item.ClampedSell}}</b>{{end}}{{if and $item.ClampedSell $item.ClampedBuy}} · {{end}}{{if $item.ClampedBuy}}Buy <b>{{$item.ClampedBuy}}</b>{{end}}</span>{{end}}
       <span class="kpi-sub mkt-kpi-meta">{{if and $item.Trader $item.Trader.AvgVol7}}7d vol/day <b>{{$item.Trader.AvgVol7}}</b>{{if not $item.BookPending}} · {{end}}{{end}}{{if not $item.BookPending}}Depth <b>{{$item.SellVolume}}</b> sell ({{$item.SellOrders}}) / <b>{{$item.BuyVolume}}</b> buy ({{$item.BuyOrders}}){{end}}</span>
     </div>
   </div>

@@ -304,11 +304,18 @@ type Application struct {
 	// histMem is market history in memory (market_history_mem.go);
 	// nil on a low-RAM install.
 	histMem *historyMem
+	// anchorStore and priceStore hold Layer 2 HistoryAnchor and Layer 3
+	// ItemPrice snapshots in RAM (pricing_store.go); nil on a low-RAM install.
+	anchorStore *anchorStore
+	priceStore  *priceStore
 	// regionStatLocks: region id -> *sync.Mutex (regionStatLock).
 	regionStatLocks sync.Map
 	// historyPrunedOn is the UTC day (histToday) history was last
 	// pruned to its window.
 	historyPrunedOn atomic.Int32
+	// dailySnapshotOn is the UTC day (histToday) market_item_price_daily
+	// last wrote its immutable daily snapshot.
+	dailySnapshotOn atomic.Int32
 
 	// hubConfirmMu serializes post-commit cross-hub confirmation updates
 	// across the trade hub regions so concurrent hub sweeps always see
@@ -477,17 +484,6 @@ type Application struct {
 	gateGraphMu   sync.Mutex
 	gateGraph     map[int64][]int64
 	gateGraphDone bool
-
-	// The Forge's swept typical sells (market_guide_prices.go),
-	// the first tier of the house price order, cached in memory
-	// on the same window as the true values so renders reload
-	// the stats table only a few times an hour.
-	// houseValuations' cache (truevalue.go): one unit's value per
-	// type in the appraisal tool's house order.
-	houseValuesMu     sync.Mutex
-	houseValuesCache  map[int64]float64
-	houseValuesFull   map[int64]fitview.HouseValue
-	houseValuesLoaded time.Time
 
 	// Character IDs flagged for first-in-line warm-up on the next
 	// worker cycle (fresh SSO logins, Sync-page re-warm requests).
@@ -666,6 +662,8 @@ func New(cfg Config) (*Application, error) {
 	app.esi.SetHistoryHTTPClient(esi.NewHistoryHTTPClient(historyPoolConns))
 	if !cfg.lowRAMMode {
 		app.histMem = newHistoryMem()
+		app.anchorStore = newAnchorStore()
+		app.priceStore = newPriceStore()
 	}
 	app.esi.SetUserAgent(cfg.esiUserAgent())
 	// Every stored name is in memory before the first request, and

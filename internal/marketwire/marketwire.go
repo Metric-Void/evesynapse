@@ -79,10 +79,16 @@ type Trend struct {
 
 // TypePrice is one type's prices in one region.
 type TypePrice struct {
-	TypeID   int64  `json:"type_id"`
-	RegionID int64  `json:"region_id"`
-	Sell     *Price `json:"sell,omitempty"`
-	Buy      *Price `json:"buy,omitempty"`
+	TypeID      int64   `json:"type_id"`
+	RegionID    int64   `json:"region_id"`
+	Sell        *Price  `json:"sell,omitempty"`
+	Buy         *Price  `json:"buy,omitempty"`
+	Mark        *Price  `json:"mark,omitempty"`
+	RawBestBuy  float64 `json:"raw_best_buy,omitempty"`
+	RawBestSell float64 `json:"raw_best_sell,omitempty"`
+	FlowAlpha   float64 `json:"flow_alpha"`
+	Confidence  string  `json:"confidence,omitempty"`
+	Source      string  `json:"source,omitempty"`
 	// The swept book behind the price, when our sweep covers the
 	// region; absent when the price came from elsewhere.
 	BookSell *BookSide `json:"book_sell,omitempty"`

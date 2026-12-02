@@ -21,6 +21,7 @@ import (
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
 	"evesynapse/internal/humanize"
+	"evesynapse/internal/pricing"
 	"evesynapse/internal/standing"
 )
 
@@ -501,7 +502,19 @@ const (
 	AppraisalModeSell  = "sell"
 	AppraisalModeBuy   = "buy"
 	AppraisalModeSplit = "split"
+	AppraisalModeMark  = "mark"
 )
+
+// SRPLossValuation is the replacement-cost valuation for an SRP claim, using
+// clamped Sell plus source/confidence metadata so reviewers see when a spike
+// was clamped.
+type SRPLossValuation struct {
+	LossValue   float64
+	Source      string
+	Confidence  string
+	Clamped     bool
+	ClampedNote string
+}
 
 // AppraisalBasis is a user-selected pricing basis: the hub
 // region whose figures speak first, the side (sell is worth, buy
@@ -597,8 +610,18 @@ type AppraisedLine struct {
 	// median behind the price stands on; zero for every other tier.
 	SampleCount int64
 	// DepthNote describes how a walked line filled (buy mode, split,
-	// CostToBuy); empty otherwise.
+	// CostToBuy, or slippage warning); empty otherwise.
 	DepthNote string
+	// Unified microstructure primitives for side-by-side display & badges.
+	BuyPrice    float64
+	SellPrice   float64
+	MarkPrice   float64
+	RawBestBuy  float64
+	RawBestSell float64
+	FlowAlpha   float64
+	Confidence  string
+	Source      string
+	SlippagePct float64
 }
 
 // Appraisal is a priced line list: the lines, the offered and
@@ -1239,10 +1262,20 @@ type Deps interface {
 	ValuationPrices(ctx context.Context) map[int64]esi.MarketPrice
 	// KillmailLossValue is what a loss cost, in the killboard's own
 	// pricing: the kill's stored value when the killboard has priced
-	// it, else the same appraisal over the stored payload's lines
+	// it, else the same immutable Mark appraisal over the stored payload's lines
 	// (hull and every item destroyed or dropped). 0 when nothing
 	// prices.
 	KillmailLossValue(ctx context.Context, killmailID int64, payload string) float64
+	// SRPLossValue values a loss at current replacement cost (clamped Sell)
+	// and reports Source/Confidence and spike-clamp status for SRP review.
+	SRPLossValue(ctx context.Context, killmailID int64, payload string) SRPLossValuation
+	// GetItemPrices returns canonical precomputed ItemPrice rows for a bounded
+	// set of types in regionID.
+	GetItemPrices(ctx context.Context, regionID int64, typeIDs []int64) (map[int64]pricing.ItemPrice, error)
+	// WalkBook executes a deterministic Layer 1 order-book walk for one item.
+	WalkBook(ctx context.Context, regionID, typeID int64, side string, qty int64) (pricing.BookWalkResult, error)
+	// WalkBooks executes deterministic Layer 1 order-book walks for a batch.
+	WalkBooks(ctx context.Context, regionID int64, side string, qtys map[int64]int64) (map[int64]pricing.BookWalkResult, error)
 	// HouseValues is every type's price in the house order, with
 	// its tier and as-of (the appraisal tool's sell order: own
 	// fresh, estimate, outside fallback, own stale, build cost):

@@ -98,8 +98,8 @@ type beatenContext struct {
 }
 
 // resaleBestSell is what a beaten buy order's units resell for: the
-// best sell at the order's station (market_station_stats), else the
-// region's best sell, read at most once per pass per station and type.
+// clamped Sell price from the unified pricing engine (or the station's
+// best sell when it stays within 25% of clamped Sell).
 func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID, typeID int64) float64 {
 	if b.resale == nil {
 		b.resale = map[[2]int64]float64{}
@@ -109,10 +109,13 @@ func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID,
 		return v
 	}
 	v := 0.0
+	if ip, ok := b.app.GetItemPrice(ctx, regionID, typeID); ok && ip.Sell > 0 {
+		v = ip.Sell
+	}
 	if s, err := b.app.queries.GetMarketStationStat(ctx, db.GetMarketStationStatParams{LocationID: stationID, TypeID: typeID}); err == nil && s.BestSell > 0 {
-		v = s.BestSell
-	} else if r, err := b.app.queries.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: regionID, TypeID: typeID}); err == nil {
-		v = r.BestSell
+		if v <= 0 || (s.BestSell >= v*0.75 && s.BestSell <= v*1.25) {
+			v = s.BestSell
+		}
 	}
 	b.resale[key] = v
 	return v

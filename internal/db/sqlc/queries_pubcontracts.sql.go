@@ -511,7 +511,8 @@ SELECT contract_id, region_id, type, issuer_id, issuer_corporation_id,
     days_to_complete, items_state, last_cycle, first_seen, last_seen,
     offered_value, want_value, deal_ratio, priced_lines, total_lines,
     tier_mix, priced_at, items_attempts, items_error,
-    departed_at, depart_kind, items_stored_at, offered_cost, want_cost
+    departed_at, depart_kind, items_stored_at, offered_cost, want_cost,
+    offered_buy, want_buy
 FROM pub_contracts
 WHERE contract_id = $1 AND departed_at IS NULL
 `
@@ -555,6 +556,8 @@ func (q *Queries) GetPublicContract(ctx context.Context, contractID int64) (PubC
 		&i.ItemsStoredAt,
 		&i.OfferedCost,
 		&i.WantCost,
+		&i.OfferedBuy,
+		&i.WantBuy,
 	)
 	return i, err
 }
@@ -2908,12 +2911,14 @@ SET offered_value = $1::double precision,
     want_value = $2::double precision,
     offered_cost = $3::double precision,
     want_cost = $4::double precision,
-    deal_ratio = $5::double precision,
-    priced_lines = $6::bigint,
-    total_lines = $7::bigint,
-    tier_mix = $8::text,
-    priced_at = $9::timestamptz
-WHERE contract_id = $10::bigint
+    offered_buy = $5::double precision,
+    want_buy = $6::double precision,
+    deal_ratio = $7::double precision,
+    priced_lines = $8::bigint,
+    total_lines = $9::bigint,
+    tier_mix = $10::text,
+    priced_at = $11::timestamptz
+WHERE contract_id = $12::bigint
 `
 
 type UpdatePublicContractAppraisalParams struct {
@@ -2921,6 +2926,8 @@ type UpdatePublicContractAppraisalParams struct {
 	WantValue    float64         `json:"want_value"`
 	OfferedCost  float64         `json:"offered_cost"`
 	WantCost     float64         `json:"want_cost"`
+	OfferedBuy   float64         `json:"offered_buy"`
+	WantBuy      float64         `json:"want_buy"`
 	DealRatio    sql.NullFloat64 `json:"deal_ratio"`
 	PricedLines  int64           `json:"priced_lines"`
 	TotalLines   int64           `json:"total_lines"`
@@ -2935,6 +2942,8 @@ func (q *Queries) UpdatePublicContractAppraisal(ctx context.Context, arg UpdateP
 		arg.WantValue,
 		arg.OfferedCost,
 		arg.WantCost,
+		arg.OfferedBuy,
+		arg.WantBuy,
 		arg.DealRatio,
 		arg.PricedLines,
 		arg.TotalLines,

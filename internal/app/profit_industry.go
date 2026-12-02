@@ -387,7 +387,7 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 	for _, m := range mats {
 		ids = append(ids, m.MaterialTypeID)
 	}
-	packs, err := app.loadStatPacks(ctx, regionID, ids)
+	itemPrices, err := app.GetItemPrices(ctx, regionID, ids)
 	if err != nil {
 		return v, err
 	}
@@ -398,27 +398,35 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 		}
 	}
 	v.Priced, v.PricedBuy = true, true
-	// Each side prices on its own: an item with no buy orders leaves
-	// the buy figures unpriced and the sell figures standing.
+	// Each side prices on its own from unified ItemPrices: an item with no buy
+	// leaves the buy figures unpriced and the sell figures standing.
 	price := func(typeID int64, mode string) float64 {
 		priced, missing, fallback := &v.Priced, &v.MissingTypeID, &v.FallbackUsed
 		if mode == module.AppraisalModeBuy {
 			priced, missing, fallback = &v.PricedBuy, &v.MissingBuyTypeID, &v.FallbackBuy
 		}
-		var p appraisalPrice
-		if pk := packs[typeID]; pk != nil {
-			p = resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, mode)
+		ip, ok := itemPrices[typeID]
+		var unit float64
+		if ok {
+			if mode == module.AppraisalModeBuy {
+				unit = ip.Buy
+			} else {
+				unit = ip.Sell
+				if unit <= 0 {
+					unit = ip.Mark
+				}
+			}
 		}
-		if !p.ok {
+		if unit <= 0 {
 			if *priced {
 				*priced, *missing = false, typeID
 			}
 			return 0
 		}
-		if p.tier == module.AppraisalTierFallback {
+		if ip.Source == "outside_fallback" {
 			*fallback = true
 		}
-		return p.unit
+		return unit
 	}
 	factor := (1 - float64(min(max(me, 0), 10))/100) * (1 - math.Min(math.Max(float64(bonusBP)/100, 0), 50)/100)
 	for _, m := range mats {

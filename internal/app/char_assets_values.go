@@ -27,6 +27,7 @@ type assetLocValue struct {
 	LocationID   int64
 	LocationType string
 	EstValue     float64
+	ValueBuy     float64
 	PricedStacks int64
 	TotalStacks  int64
 	TotalItems   int64
@@ -130,9 +131,6 @@ func (app *Application) refreshAssetLocationValues(ctx context.Context, ch db.Ch
 		return
 	}
 
-	values := app.houseValuations(ctx)
-	price := func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) }
-
 	typeIDs := make([]int64, 0, len(items))
 	seen := make(map[int64]bool, len(items))
 	for _, it := range items {
@@ -141,6 +139,29 @@ func (app *Application) refreshAssetLocationValues(ctx context.Context, ch db.Ch
 			typeIDs = append(typeIDs, it.TypeID)
 		}
 	}
+	itemPrices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("worker: asset values prices for character %d: %v", ch.CharacterID, err)
+	}
+	priceMark := func(typeID int64) (float64, bool) {
+		ip, ok := itemPrices[typeID]
+		if !ok {
+			return 0, false
+		}
+		v := ip.Mark
+		if v <= 0 {
+			v = ip.Sell
+		}
+		return v, v > 0
+	}
+	priceBuy := func(typeID int64) (float64, bool) {
+		ip, ok := itemPrices[typeID]
+		if !ok || ip.Buy <= 0 {
+			return 0, false
+		}
+		return ip.Buy, true
+	}
+
 	shipSet := make(map[int64]bool)
 	if ids, err := app.queries.ListSDEShipTypeIDs(ctx, typeIDs); err != nil {
 		logging.Errorf("worker: asset values ship types for character %d: %v", ch.CharacterID, err)
@@ -160,8 +181,16 @@ func (app *Application) refreshAssetLocationValues(ctx context.Context, ch db.Ch
 
 	folded := foldAssetLocationValues(items,
 		func(typeID int64) bool { return shipSet[typeID] },
-		price,
+		priceMark,
 		func(typeID int64) float64 { return volumes[typeID] })
+	foldedBuy := foldAssetLocationValues(items,
+		func(typeID int64) bool { return shipSet[typeID] },
+		priceBuy,
+		func(typeID int64) float64 { return volumes[typeID] })
+	buyByLoc := make(map[int64]float64, len(foldedBuy))
+	for _, b := range foldedBuy {
+		buyByLoc[b.LocationID] = b.EstValue
+	}
 
 	now := time.Now().UTC()
 	keep := make([]int64, 0, len(folded))
@@ -169,7 +198,7 @@ func (app *Application) refreshAssetLocationValues(ctx context.Context, ch db.Ch
 		if err := app.queries.UpsertAssetLocationValue(ctx, db.UpsertAssetLocationValueParams{
 			UserID: ch.UserID, CharacterID: ch.CharacterID,
 			LocationID: row.LocationID, LocationType: row.LocationType,
-			EstValue: row.EstValue, PricedStacks: row.PricedStacks,
+			EstValue: row.EstValue, ValueBuy: buyByLoc[row.LocationID], PricedStacks: row.PricedStacks,
 			TotalStacks: row.TotalStacks, TotalItems: row.TotalItems,
 			Ships: row.Ships, Volume: row.Volume, ComputedAt: now,
 		}); err != nil {

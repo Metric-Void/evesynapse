@@ -110,6 +110,15 @@ it, inactive tabs recessed and muted. */
 copies the notification count badge; the hover bubble copies
 the rail tooltip treatment. */
 .plan-skillglyph { position: relative; display: inline-flex; align-items: center; cursor: default; }
+.plan-skillglyph.ok,
+.plan-skillglyph.bad {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .plan-skillglyph .plan-glyph { width: 1.6rem; height: 1.6rem; }
 .plan-skillbadge {
   position: absolute;
@@ -137,10 +146,10 @@ skills as a list for the skillbook. */
   max-width: 24rem;
   padding: 0.55rem 0.75rem;
   border-radius: var(--r-sm);
-  background: rgba(20, 16, 12, 0.97);
-  border: 1px solid rgba(255, 210, 122, 0.35);
+  background: color-mix(in srgb, var(--panel) 96%, black);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-  color: #ffd27a;
+  color: var(--sch-hi, var(--gold));
   font-size: var(--fs-xs);
   line-height: 1.45;
   text-align: left;
@@ -190,7 +199,7 @@ the title tooltip instead of pushing the input off. */
 button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-cols { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr 1fr; gap: 0.8rem; align-items: start; }
 .plan-colh { font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.4rem; }
-.plan-node { background: color-mix(in srgb, var(--row) 85%, transparent); border: 1px solid #262626; border-left-width: 3px; border-radius: var(--r-sm); padding: 0.55rem 0.6rem; margin-bottom: 0.45rem; cursor: pointer; }
+.plan-node { background: color-mix(in srgb, var(--row) 85%, transparent); border: 1px solid var(--box-edge, #262626); border-left-width: 3px; border-radius: var(--r-sm); padding: 0.55rem 0.6rem; margin-bottom: 0.45rem; cursor: pointer; }
 .plan-node.plan-build { border-left-color: var(--plan-build); }
 .plan-node.plan-buy { border-left-color: var(--plan-buy); }
 .plan-node.plan-have { border-left-color: var(--muted); opacity: 0.75; }
@@ -234,7 +243,7 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
   left: -2.4rem;
   width: 2.4rem;
   height: 1px;
-  background: #3a3a3a;
+  background: var(--glass-edge, #3a3a3a);
 }
 .plan-stage-cards {
   display: grid;
@@ -273,7 +282,7 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
   border-radius: 50%;
   background: #555;
 }
-.plan-node.plan-onpath { border-color: #7a5326; background: rgba(255, 106, 26, 0.07); }
+.plan-node.plan-onpath { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .plan-stage-dense .plan-node { padding: 0.3rem 0.45rem; }
 .plan-stage-dense .plan-cost { font-size: var(--fs-sm); }
 .plan-stage-dense .plan-node .plan-bar { height: 0.5rem; margin-top: 0.25rem; }

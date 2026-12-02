@@ -11,6 +11,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 // marketRegionStatRow is one hub row of the item page's regions
@@ -40,6 +41,14 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 	if item == nil {
 		return
 	}
+	ipByRegion := make(map[int64]pricing.ItemPrice)
+	if ipRows, err := app.GetItemPricesByType(ctx, item.TypeID); err != nil {
+		logging.Errorf("market: item prices for type %d: %v", item.TypeID, err)
+	} else {
+		for _, ip := range ipRows {
+			ipByRegion[int64(ip.RegionID)] = ip
+		}
+	}
 	ownByRegion := make(map[int64]*db.MarketRegionStat)
 	if rows, err := regionStats(app.queries.ListMarketRegionStatsByType(ctx, item.TypeID)); err != nil {
 		logging.Errorf("market: region stats for type %d: %v", item.TypeID, err)
@@ -68,15 +77,38 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 		ownRow := ownByRegion[region.ID]
 		fromGlobal := false
 		if ownRow == nil {
-			// The global market serves where the hub has no
-			// stat: a global-market type's book lives there,
-			// so the hub row quotes that book (and labels it)
-			// instead of reporting no data for the one market
-			// the type trades on.
 			ownRow = ownByRegion[globalMarketRegion]
 			fromGlobal = ownRow != nil
 		}
-		if res, ok := resolvedRegionTypicals(ownRow, fallbackByRegion[region.ID], now); ok {
+		ip, hasIP := ipByRegion[region.ID]
+		ipGlobal := false
+		if !hasIP {
+			if gip, ok := ipByRegion[globalMarketRegion]; ok {
+				ip, hasIP, ipGlobal = gip, true, true
+			}
+		}
+		if hasIP && (ip.Sell > 0 || ip.Buy > 0) {
+			row.HasData = true
+			if ip.Sell > 0 {
+				row.TypicalSell = esi.FormatISK(ip.Sell)
+			}
+			if ip.Buy > 0 {
+				row.TypicalBuy = esi.FormatISK(ip.Buy)
+			}
+			asOf := ip.UpdatedAt
+			if ownRow != nil && ownRow.SweptAt.After(asOf) {
+				asOf = ownRow.SweptAt
+			}
+			row.Age, row.At = ageText(now, asOf), asOf
+			if ip.Source == pricing.SourceOutsideFallback {
+				row.Source = fallbackSourceLabel
+			} else if ipGlobal || fromGlobal {
+				row.Source = "Global PLEX market"
+			}
+			if ownRow != nil && ip.Source != pricing.SourceOutsideFallback {
+				row.Chg7 = newTrendFigure(ownRow.SellChg7d)
+			}
+		} else if res, ok := resolvedRegionTypicals(ownRow, fallbackByRegion[region.ID], now); ok {
 			row.HasData = true
 			if res.TypicalSell > 0 {
 				row.TypicalSell = esi.FormatISK(res.TypicalSell)

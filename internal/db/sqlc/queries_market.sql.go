@@ -1110,27 +1110,38 @@ func (q *Queries) GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryPa
 }
 
 const insertMarketMoversRankedForRegion = `-- name: InsertMarketMoversRankedForRegion :execrows
-WITH candidates AS (
+WITH base AS (
+    SELECT s.region_id, s.type_id, s.best_sell, s.typical_sell, s.sell_band, s.best_buy, s.typical_buy, s.buy_band, s.sell_orders, s.buy_orders, s.sell_volume, s.buy_volume, s.updated_at, s.avg_daily_volume, s.sell_avg, s.sell_max, s.sell_p5, s.sell_stddev, s.buy_avg, s.buy_min, s.buy_p5, s.buy_stddev, s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d, s.buy_chg_1d, s.buy_chg_7d, s.buy_chg_30d, s.volatility_30d, s.history_days, s.avg_daily_volume_30d, s.sell_spark_30d, s.sell_low_30d, s.sell_high_30d, s.sell_mean_30d, s.swept_at, s.sell_avg_7d, s.sell_median_7d, s.sell_median_30d, s.mover_chg_7v30, s.mover_hold_days, s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d, s.mover_score, s.isk_move_7d, s.daily_spread_profit, s.spread_pct, s.spread_widened, s.confirmed_hubs, s.traded_avg_30d, s.traded_avg_prev7d, s.worth, s.sell_far, s.buy_far, s.sell_expect_lo, s.sell_expect_hi, s.buy_expect_lo, s.buy_expect_hi,
+           COALESCE(NULLIF(p.mark, 0), NULLIF(p.sell, 0), s.typical_sell)::double precision AS ref_price,
+           (p.type_id IS NULL OR p.confidence IN ('high', 'medium') OR p.sell_near_orders >= 3) AS trusted
+    FROM market_region_stats s
+    LEFT JOIN market_item_prices p
+      ON p.region_id = s.region_id AND p.type_id = s.type_id
+    WHERE s.region_id = $1
+      AND s.sell_orders >= 5
+      AND (s.sell_far & 1) = 0
+),
+candidates AS (
     SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d,
            b.sort_by, b.mode, b.period, b.score
-    FROM market_region_stats s
+    FROM base s
     CROSS JOIN LATERAL (
-        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_1d > 0 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END AS score
-        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_1d < 0 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.mover_chg_7v30 > 0 THEN s.mover_score END
-        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.mover_chg_7v30 < 0 THEN s.mover_score END
-        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND (s.mover_chg_7v30 > 0 OR s.mover_chg_7v30 < 0) THEN s.mover_score END
-        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_30d > 0 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_30d < 0 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.volatility_30d > 0 THEN s.volatility_30d * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'isk_move', 'rising',   1,  CASE WHEN s.avg_vol_7d > 0 AND s.sell_chg_1d > 0 THEN ABS(s.typical_sell - s.typical_sell / (1.0 + s.sell_chg_1d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  1,  CASE WHEN s.avg_vol_7d > 0 AND s.sell_chg_1d < 0 AND s.sell_chg_1d > -100.0 THEN ABS(s.typical_sell - s.typical_sell / (1.0 + s.sell_chg_1d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'rising',   7,  CASE WHEN s.avg_vol_7d > 0 AND s.mover_chg_7v30 > 0 AND s.isk_move_7d > 0 THEN s.isk_move_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  7,  CASE WHEN s.avg_vol_7d > 0 AND s.mover_chg_7v30 < 0 AND s.isk_move_7d > 0 THEN s.isk_move_7d END
-        UNION ALL SELECT 'isk_move', 'both',     7,  CASE WHEN s.avg_vol_7d > 0 AND (s.mover_chg_7v30 > 0 OR s.mover_chg_7v30 < 0) AND s.isk_move_7d > 0 THEN s.isk_move_7d END
-        UNION ALL SELECT 'isk_move', 'rising',   30, CASE WHEN s.avg_vol_7d > 0 AND s.sell_chg_30d > 0 THEN ABS(s.typical_sell - s.typical_sell / (1.0 + s.sell_chg_30d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  30, CASE WHEN s.avg_vol_7d > 0 AND s.sell_chg_30d < 0 AND s.sell_chg_30d > -100.0 THEN ABS(s.typical_sell - s.typical_sell / (1.0 + s.sell_chg_30d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'volatile', 0,  CASE WHEN s.avg_vol_7d > 0 AND s.volatility_30d > 0 THEN s.typical_sell * s.avg_vol_7d * (s.volatility_30d / 100.0) END
+        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_1d > 0 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END AS score
+        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_1d < 0 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.mover_chg_7v30 > 0 THEN s.mover_score END
+        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.mover_chg_7v30 < 0 THEN s.mover_score END
+        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND (s.mover_chg_7v30 > 0 OR s.mover_chg_7v30 < 0) THEN s.mover_score END
+        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_30d > 0 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.sell_chg_30d < 0 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.volatility_30d > 0 THEN s.volatility_30d * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'isk_move', 'rising',   1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.sell_chg_1d > 0 THEN ABS(s.ref_price - s.ref_price / (1.0 + s.sell_chg_1d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.sell_chg_1d < 0 AND s.sell_chg_1d > -100.0 THEN ABS(s.ref_price - s.ref_price / (1.0 + s.sell_chg_1d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.mover_chg_7v30 > 0 AND s.isk_move_7d > 0 THEN s.isk_move_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.mover_chg_7v30 < 0 AND s.isk_move_7d > 0 THEN s.isk_move_7d END
+        UNION ALL SELECT 'isk_move', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND (s.mover_chg_7v30 > 0 OR s.mover_chg_7v30 < 0) AND s.isk_move_7d > 0 THEN s.isk_move_7d END
+        UNION ALL SELECT 'isk_move', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.sell_chg_30d > 0 THEN ABS(s.ref_price - s.ref_price / (1.0 + s.sell_chg_30d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.sell_chg_30d < 0 AND s.sell_chg_30d > -100.0 THEN ABS(s.ref_price - s.ref_price / (1.0 + s.sell_chg_30d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.volatility_30d > 0 THEN s.ref_price * s.avg_vol_7d * (s.volatility_30d / 100.0) END
         UNION ALL SELECT 'spread_profit', 'rising',   1,  CASE WHEN s.daily_spread_profit > 0 AND s.sell_chg_1d > 0 THEN s.daily_spread_profit END
         UNION ALL SELECT 'spread_profit', 'falling',  1,  CASE WHEN s.daily_spread_profit > 0 AND s.sell_chg_1d < 0 THEN s.daily_spread_profit END
         UNION ALL SELECT 'spread_profit', 'rising',   7,  CASE WHEN s.daily_spread_profit > 0 AND s.sell_chg_7d > 0 THEN s.daily_spread_profit END
@@ -1148,10 +1159,7 @@ WITH candidates AS (
         UNION ALL SELECT 'raw_pct', 'falling',  30, CASE WHEN s.sell_chg_30d < 0 THEN -s.sell_chg_30d END
         UNION ALL SELECT 'raw_pct', 'volatile', 0,  CASE WHEN s.volatility_30d > 0 THEN s.volatility_30d END
     ) b
-    WHERE s.region_id = $1
-      AND s.typical_sell > 0
-      AND s.sell_orders >= 5
-      AND (s.sell_far & 1) = 0
+    WHERE s.ref_price > 0
       AND b.score IS NOT NULL
       AND b.score > 0
 ),
@@ -1865,7 +1873,7 @@ func (q *Queries) ListMarketAvgDailyVolumesForTypes(ctx context.Context, arg Lis
 }
 
 const listMarketBookOrders = `-- name: ListMarketBookOrders :many
-SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at
+SELECT region_id, type_id, is_buy_order, rank, price, volume_remain, location_id, system_id, updated_at, min_volume
 FROM market_book_orders
 WHERE region_id = $1 AND type_id = $2
 ORDER BY is_buy_order, rank
@@ -1895,6 +1903,7 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 			&i.LocationID,
 			&i.SystemID,
 			&i.UpdatedAt,
+			&i.MinVolume,
 		); err != nil {
 			return nil, err
 		}
@@ -1907,7 +1916,7 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 }
 
 const listMarketBookSideOrdersForTypes = `-- name: ListMarketBookSideOrdersForTypes :many
-SELECT region_id, type_id, rank, price, volume_remain, location_id, system_id, updated_at
+SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, updated_at
 FROM market_book_orders
 WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND is_buy_order = $3
 ORDER BY type_id, rank
@@ -1925,6 +1934,7 @@ type ListMarketBookSideOrdersForTypesRow struct {
 	Rank         int64     `json:"rank"`
 	Price        float64   `json:"price"`
 	VolumeRemain int64     `json:"volume_remain"`
+	MinVolume    int64     `json:"min_volume"`
 	LocationID   int64     `json:"location_id"`
 	SystemID     int64     `json:"system_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -1947,6 +1957,7 @@ func (q *Queries) ListMarketBookSideOrdersForTypes(ctx context.Context, arg List
 			&i.Rank,
 			&i.Price,
 			&i.VolumeRemain,
+			&i.MinVolume,
 			&i.LocationID,
 			&i.SystemID,
 			&i.UpdatedAt,
@@ -1969,13 +1980,19 @@ WITH RECURSIVE tree AS (
     SELECT c.market_group_id FROM sde_market_groups c JOIN tree t ON c.parent_group_id = t.market_group_id
 )
 SELECT t.type_id, t.name,
-       COALESCE(rs.typical_sell, gs.typical_sell, 0)::float8 AS typical_sell,
-       COALESCE(rs.typical_buy, gs.typical_buy, 0)::float8 AS typical_buy,
+       COALESCE(NULLIF(rp.sell, 0), NULLIF(gp.sell, 0), rs.typical_sell, gs.typical_sell, 0)::float8 AS typical_sell,
+       COALESCE(NULLIF(rp.buy, 0), NULLIF(gp.buy, 0), rs.typical_buy, gs.typical_buy, 0)::float8 AS typical_buy,
+       COALESCE(NULLIF(rp.mark, 0), NULLIF(gp.mark, 0), NULLIF(rp.sell, 0), rs.typical_sell, gs.typical_sell, 0)::float8 AS mark,
+       COALESCE(rp.flow_alpha, gp.flow_alpha, 0.5)::float8 AS flow_alpha,
+       COALESCE(rp.confidence, gp.confidence, '')::text AS confidence,
+       COALESCE(rp.source, gp.source, '')::text AS source,
        COALESCE(rs.sell_chg_7d, gs.sell_chg_7d) AS sell_chg_7d,
        COALESCE(rs.volatility_30d, gs.volatility_30d) AS volatility_30d,
-       COALESCE(rs.avg_daily_volume_30d, gs.avg_daily_volume_30d, 0)::float8 AS traded_per_day,
+       COALESCE(NULLIF(rp.daily_volume_14d, 0), NULLIF(gp.daily_volume_14d, 0), rs.avg_daily_volume_30d, gs.avg_daily_volume_30d, 0)::float8 AS traded_per_day,
        COALESCE(rs.sell_orders, gs.sell_orders, 0)::bigint AS sell_orders
 FROM sde_types t
+LEFT JOIN market_item_prices rp ON rp.region_id = $1::bigint AND rp.type_id = t.type_id
+LEFT JOIN market_item_prices gp ON gp.region_id = 19000001 AND gp.type_id = t.type_id AND rp.type_id IS NULL
 LEFT JOIN market_region_stats rs ON rs.region_id = $1::bigint AND rs.type_id = t.type_id
 LEFT JOIN market_region_stats gs ON gs.region_id = 19000001 AND gs.type_id = t.type_id AND rs.type_id IS NULL
 WHERE t.published = 1 AND t.market_group_id IN (SELECT market_group_id FROM tree)
@@ -2029,6 +2046,10 @@ type ListMarketBrowseTypesRow struct {
 	Name          string          `json:"name"`
 	TypicalSell   float64         `json:"typical_sell"`
 	TypicalBuy    float64         `json:"typical_buy"`
+	Mark          float64         `json:"mark"`
+	FlowAlpha     float64         `json:"flow_alpha"`
+	Confidence    string          `json:"confidence"`
+	Source        string          `json:"source"`
 	SellChg7d     sql.NullFloat64 `json:"sell_chg_7d"`
 	Volatility30d sql.NullFloat64 `json:"volatility_30d"`
 	TradedPerDay  float64         `json:"traded_per_day"`
@@ -2069,6 +2090,10 @@ func (q *Queries) ListMarketBrowseTypes(ctx context.Context, arg ListMarketBrows
 			&i.Name,
 			&i.TypicalSell,
 			&i.TypicalBuy,
+			&i.Mark,
+			&i.FlowAlpha,
+			&i.Confidence,
+			&i.Source,
 			&i.SellChg7d,
 			&i.Volatility30d,
 			&i.TradedPerDay,
@@ -3413,7 +3438,7 @@ func (q *Queries) ListMarketStationHeatByLocations(ctx context.Context, dollar_1
 }
 
 const listMarketStationLeaderboardByOrders = `-- name: ListMarketStationLeaderboardByOrders :many
-SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value
+SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
 FROM market_station_leaderboard
 WHERE region_id = ANY($1::bigint[])
 ORDER BY open_orders DESC, open_value DESC, location_id ASC
@@ -3445,6 +3470,7 @@ func (q *Queries) ListMarketStationLeaderboardByOrders(ctx context.Context, arg 
 			&i.UpdatedAt,
 			&i.OpenOrders,
 			&i.OpenValue,
+			&i.TradeWorth,
 		); err != nil {
 			return nil, err
 		}
@@ -3457,7 +3483,7 @@ func (q *Queries) ListMarketStationLeaderboardByOrders(ctx context.Context, arg 
 }
 
 const listMarketStationLeaderboardByValue = `-- name: ListMarketStationLeaderboardByValue :many
-SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value
+SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
 FROM market_station_leaderboard
 WHERE region_id = ANY($1::bigint[])
 ORDER BY open_value DESC, open_orders DESC, location_id ASC
@@ -3489,6 +3515,7 @@ func (q *Queries) ListMarketStationLeaderboardByValue(ctx context.Context, arg L
 			&i.UpdatedAt,
 			&i.OpenOrders,
 			&i.OpenValue,
+			&i.TradeWorth,
 		); err != nil {
 			return nil, err
 		}
@@ -4072,7 +4099,12 @@ func (q *Queries) ListPlanetResolutions(ctx context.Context, arg ListPlanetResol
 
 const listRankedMarketMovers = `-- name: ListRankedMarketMovers :many
 SELECT m.rank, m.score,
-       s.type_id, s.typical_sell, s.typical_buy, s.sell_orders, s.avg_daily_volume_30d,
+       s.type_id,
+       COALESCE(NULLIF(p.mark, 0), NULLIF(p.sell, 0), s.typical_sell)::double precision AS typical_sell,
+       COALESCE(NULLIF(p.buy, 0), s.typical_buy)::double precision AS typical_buy,
+       COALESCE(p.flow_alpha, 0.5)::double precision AS flow_alpha,
+       COALESCE(p.confidence, '')::text AS confidence,
+       s.sell_orders, s.avg_daily_volume_30d,
        s.sell_avg_7d, s.sell_median_7d, s.sell_median_30d, s.mover_chg_7v30, s.mover_hold_days,
        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d,
        s.mover_score, s.isk_move_7d, s.daily_spread_profit, s.spread_pct, s.spread_widened, s.confirmed_hubs,
@@ -4081,6 +4113,8 @@ SELECT m.rank, m.score,
 FROM market_movers_ranked m
 JOIN market_region_stats s
   ON s.region_id = m.region_id AND s.type_id = m.type_id
+LEFT JOIN market_item_prices p
+  ON p.region_id = m.region_id AND p.type_id = m.type_id
 WHERE m.region_id = $1
   AND m.sort_by = $2::text
   AND m.mode = $3::text
@@ -4107,6 +4141,8 @@ type ListRankedMarketMoversRow struct {
 	TypeID            int64           `json:"type_id"`
 	TypicalSell       float64         `json:"typical_sell"`
 	TypicalBuy        float64         `json:"typical_buy"`
+	FlowAlpha         float64         `json:"flow_alpha"`
+	Confidence        string          `json:"confidence"`
 	SellOrders        int64           `json:"sell_orders"`
 	AvgDailyVolume30d float64         `json:"avg_daily_volume_30d"`
 	SellAvg7d         float64         `json:"sell_avg_7d"`
@@ -4162,6 +4198,8 @@ func (q *Queries) ListRankedMarketMovers(ctx context.Context, arg ListRankedMark
 			&i.TypeID,
 			&i.TypicalSell,
 			&i.TypicalBuy,
+			&i.FlowAlpha,
+			&i.Confidence,
 			&i.SellOrders,
 			&i.AvgDailyVolume30d,
 			&i.SellAvg7d,
@@ -4298,6 +4336,7 @@ FROM (
            (ss.best_sell - ss.best_buy) * LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) AS profit
     FROM market_station_stats ss
     LEFT JOIN market_region_stats rs ON rs.region_id = ss.region_id AND rs.type_id = ss.type_id
+    LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
     WHERE ss.region_id = $1
       AND ss.best_buy > 0
       AND ss.best_sell > ss.best_buy
@@ -4312,6 +4351,12 @@ FROM (
       AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_buy <= rs.typical_sell)
       AND (COALESCE(rs.sell_far, 0) & 2) = 0
       AND (COALESCE(rs.buy_far, 0) & 2) = 0
+      AND (p.type_id IS NULL OR (
+          p.sell_near_orders >= 2 AND p.buy_near_orders >= 2
+          AND p.sell_trust >= 0.25 AND p.buy_trust >= 0.25
+          AND (p.sell <= 0 OR ABS(p.raw_best_sell - p.sell) / p.sell <= 0.25)
+          AND (p.buy <= 0 OR ABS(p.raw_best_buy - p.buy) / p.buy <= 0.25)
+      ))
 ) ranked
 ORDER BY profit DESC, type_id, location_id
 LIMIT $5::bigint
@@ -4682,6 +4727,8 @@ JOIN market_region_stats d
  AND (d.region_id = $2
       OR NOT EXISTS (SELECT 1 FROM market_region_stats dd
                      WHERE dd.region_id = $2 AND dd.type_id = o.type_id))
+LEFT JOIN market_item_prices op ON op.region_id = o.region_id AND op.type_id = o.type_id
+LEFT JOIN market_item_prices dp ON dp.region_id = d.region_id AND dp.type_id = d.type_id
 WHERE o.region_id IN ($4, $3)
   AND (o.region_id = $4
        OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
@@ -4689,6 +4736,10 @@ WHERE o.region_id IN ($4, $3)
   AND o.best_sell > 0 AND (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
   AND (o.sell_far & 2) = 0
   AND ((CASE WHEN $1::bigint = 1 THEN d.buy_far ELSE d.sell_far END) & 2) = 0
+  AND (op.type_id IS NULL OR (op.sell_near_orders >= 2 AND op.sell_trust >= 0.25 AND (op.sell <= 0 OR ABS(op.raw_best_sell - op.sell) / op.sell <= 0.25)))
+  AND (dp.type_id IS NULL OR (CASE WHEN $1::bigint = 1
+        THEN dp.buy_near_orders >= 2 AND dp.buy_trust >= 0.25 AND (dp.buy <= 0 OR ABS(dp.raw_best_buy - dp.buy) / dp.buy <= 0.25)
+        ELSE dp.sell_near_orders >= 2 AND dp.sell_trust >= 0.25 AND (dp.sell <= 0 OR ABS(dp.raw_best_sell - dp.sell) / dp.sell <= 0.25) END))
   AND ($5::bigint = 1 OR (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
   AND ((CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= $6
   AND d.avg_daily_volume = 0
@@ -4763,6 +4814,8 @@ JOIN market_region_stats d
  AND (d.region_id = $2
       OR NOT EXISTS (SELECT 1 FROM market_region_stats dd
                      WHERE dd.region_id = $2 AND dd.type_id = o.type_id))
+LEFT JOIN market_item_prices op ON op.region_id = o.region_id AND op.type_id = o.type_id
+LEFT JOIN market_item_prices dp ON dp.region_id = d.region_id AND dp.type_id = d.type_id
 WHERE o.region_id IN ($4, $3)
   AND (o.region_id = $4
        OR NOT EXISTS (SELECT 1 FROM market_region_stats oo
@@ -4770,6 +4823,10 @@ WHERE o.region_id IN ($4, $3)
   AND o.best_sell > 0 AND (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) > o.best_sell
   AND (o.sell_far & 2) = 0
   AND ((CASE WHEN $1::bigint = 1 THEN d.buy_far ELSE d.sell_far END) & 2) = 0
+  AND (op.type_id IS NULL OR (op.sell_near_orders >= 2 AND op.sell_trust >= 0.25 AND (op.sell <= 0 OR ABS(op.raw_best_sell - op.sell) / op.sell <= 0.25)))
+  AND (dp.type_id IS NULL OR (CASE WHEN $1::bigint = 1
+        THEN dp.buy_near_orders >= 2 AND dp.buy_trust >= 0.25 AND (dp.buy <= 0 OR ABS(dp.raw_best_buy - dp.buy) / dp.buy <= 0.25)
+        ELSE dp.sell_near_orders >= 2 AND dp.sell_trust >= 0.25 AND (dp.sell <= 0 OR ABS(dp.raw_best_sell - dp.sell) / dp.sell <= 0.25) END))
   AND ($5::bigint = 1 OR (CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) <= o.best_sell * 10)
   AND ((CASE WHEN $1::bigint = 1 THEN d.best_buy ELSE d.best_sell END) - o.best_sell) / o.best_sell * 100 >= $6
   AND d.avg_daily_volume >= $7::bigint
@@ -5158,10 +5215,10 @@ agg AS (
                FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
                / NULLIF(SUM(h.volume::double precision)
                FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-               FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
-           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-               FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
+           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END)
+               FILTER (WHERE (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
+           COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END)
+               FILTER (WHERE (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
     FROM hr
     LEFT JOIN market_history h
       ON h.region_id = $1
@@ -5172,9 +5229,9 @@ agg AS (
 hold AS (
     SELECT COALESCE(COUNT(*) FILTER (WHERE
                (agg.sell_median_7d > agg.sell_median_30d
-                AND h.average >= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
+                AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) >= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
             OR (agg.sell_median_7d < agg.sell_median_30d
-                AND h.average <= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
+                AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) <= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
            ), 0)::bigint AS hold_days
     FROM hr
     CROSS JOIN agg
@@ -5184,7 +5241,7 @@ hold AS (
      AND hr.max_date IS NOT NULL
      AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD')
      AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')
-     AND h.average > 0
+     AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0
      AND agg.sell_median_7d > 0
      AND agg.sell_median_30d > 0
 )
@@ -5275,10 +5332,10 @@ agg AS (
                    FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD'))
                    / NULLIF(SUM(h.volume::double precision)
                    FILTER (WHERE h.date >= to_char(hr.ref_date - 13, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date - 7, 'YYYY-MM-DD')), 0), 0)::double precision AS traded_avg_prev7d,
-               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-                   FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
-               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY h.average)
-                   FILTER (WHERE h.average > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
+               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END)
+                   FILTER (WHERE (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0 AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_7d,
+               COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END)
+                   FILTER (WHERE (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0 AND h.date >= to_char(hr.ref_date - 29, 'YYYY-MM-DD') AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')), 0)::double precision AS sell_median_30d
         FROM market_history h
         WHERE h.region_id = $1 AND h.type_id = hr.type_id
           AND h.date >= to_char(LEAST(hr.ref_date - 29, hr.max_date - 29), 'YYYY-MM-DD')
@@ -5289,9 +5346,9 @@ hold AS (
     SELECT h.type_id,
            COUNT(*) FILTER (WHERE
                (agg.sell_median_7d > agg.sell_median_30d
-                AND h.average >= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
+                AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) >= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
             OR (agg.sell_median_7d < agg.sell_median_30d
-                AND h.average <= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
+                AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) <= agg.sell_median_30d + 0.5 * (agg.sell_median_7d - agg.sell_median_30d))
            )::bigint AS hold_days
     FROM market_history h
     JOIN hr ON hr.type_id = h.type_id
@@ -5300,7 +5357,7 @@ hold AS (
       AND (COALESCE(cardinality($2::bigint[]), 0) = 0 OR h.type_id = ANY($2::bigint[]))
       AND h.date >= to_char(hr.ref_date - 6, 'YYYY-MM-DD')
       AND h.date <= to_char(hr.ref_date, 'YYYY-MM-DD')
-      AND h.average > 0
+      AND (CASE WHEN h.highest > 0 AND h.lowest > 0 THEN 0.5 * (h.highest + h.lowest) ELSE h.average END) > 0
       AND agg.sell_median_7d > 0
       AND agg.sell_median_30d > 0
     GROUP BY h.type_id

@@ -125,7 +125,7 @@
             <span class="tr-rank">{{.Rank}}</span>
             <img src="{{.IconURL}}" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg">
             <a href="{{.Href}}" data-l-step="in">{{.Name}}</a>
-            {{if .HubBadge}}<span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}
+            {{if .HubBadge}}<span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}{{if .FlowBadge}} <span class="tr-warn" title="Recent trading volume skewed heavily into buy orders">{{.FlowBadge}}</span>{{end}}
           </span>
         </td>
         <td class="mt-num" title="{{.TypicalSell}} ISK" data-sort="{{.TypicalSell}}">{{sparkFigFallback .SellShort .Spark}}</td>

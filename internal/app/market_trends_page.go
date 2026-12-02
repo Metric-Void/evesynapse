@@ -163,6 +163,9 @@ type marketTrendRow struct {
 	PrimaryChg7   trendFigure // what the 7-day column displays for the active sort
 	Chg30         trendFigure
 	Volatility    string
+	FlowAlpha     float64
+	FlowBadge     string
+	Confidence    string
 	ConfirmedHubs int64
 	HubBadge      string
 	HubTitle      string
@@ -400,6 +403,10 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		if view.UseMedian7 {
 			primary7 = chg7v30
 		}
+		var flowBadge string
+		if r.FlowAlpha < 0.25 {
+			flowBadge = "Buy-dump heavy"
+		}
 		row := marketTrendRow{
 			Rank:          i + 1,
 			IconURL:       contracts.TypeCategoryIconURL(r.TypeID, categories[r.TypeID], 32),
@@ -408,6 +415,9 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			Name:          app.typeNameOrID(ctx, r.TypeID),
 			TypicalSell:   esi.FormatISK(r.TypicalSell),
 			SellShort:     iskCompact(r.TypicalSell),
+			FlowAlpha:     r.FlowAlpha,
+			FlowBadge:     flowBadge,
+			Confidence:    r.Confidence,
 			Orders:        esi.FormatInt(r.SellOrders),
 			TradedDay:     esi.FormatInt(int64(math.Round(r.AvgDailyVolume30d))),
 			ISKTradedDay:  iskCompact(r.IskTraded7d),

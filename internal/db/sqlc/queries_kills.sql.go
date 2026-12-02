@@ -2157,7 +2157,7 @@ const rebuildKillEntityDailyChunk = `-- name: RebuildKillEntityDailyChunk :exec
 WITH k AS MATERIALIZED (
     SELECT kl.killmail_id, (kl.killmail_time AT TIME ZONE 'UTC')::date AS day, kl.npc, kl.solo,
         kl.victim_character_id AS vc, kl.victim_corporation_id AS vco, kl.victim_alliance_id AS val,
-        COALESCE(kl.value_ours, kl.value_zkill, 0)::double precision AS v
+        COALESCE(kl.value_ours, 0)::double precision AS v
     FROM kills kl
     WHERE kl.public AND kl.killmail_id > $1::bigint AND kl.killmail_id <= $2::bigint
       AND NOT EXISTS (SELECT 1 FROM kill_stats_pending p WHERE p.killmail_id = kl.killmail_id)

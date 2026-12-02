@@ -794,14 +794,10 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType) *
 	detail.HasDescription = detail.DescState == "ready"
 	detail.DescriptionPending = detail.DescState == "pending"
 
-	// CCP's figures, for a hull's Insurance only: the live guide
-	// or the worker's stored copy (the live one is empty after a
-	// restart until the next refresh window).
+	// CCP's adjusted price is kept strictly as the industry EIV fee base;
+	// CCP's guide average is never used or displayed as a price.
 	isShip := detail.Category != nil && detail.Category.ID == itemsheet.CategoryShip
 	if p, ok := app.valuationPrices(ctx)[typeID]; ok && isShip {
-		if p.AveragePrice > 0 {
-			detail.AveragePrice = esi.FormatISK(p.AveragePrice)
-		}
 		if p.AdjustedPrice > 0 {
 			detail.AdjustedPrice = esi.FormatISK(p.AdjustedPrice)
 		}

@@ -48,6 +48,7 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 
 	// goccyjson decodes the killmail payloads at ingest and in
 	// the pricing pass: faster than encoding/json with identical
@@ -540,15 +541,16 @@ func (app *Application) ingestKill(ctx context.Context, raw json.RawMessage, has
 	return inserted, nil
 }
 
-// priceKillLines appraises one kill's lines once and stores
-// the per-line prices beside the kill's totals.
+// priceKillLines appraises one kill's lines once using immutable daily Mark
+// prices on the kill date (market_item_price_daily) and stores the per-line
+// prices beside the kill's totals.
 func (app *Application) priceKillLines(ctx context.Context, km killmailFull) error {
 	lines := killLines(km)
 	types := map[int64]bool{}
 	for _, l := range lines {
 		types[l.typeID] = true
 	}
-	price, tiers, err := app.killUnitPrices(ctx, types)
+	price, tiers, err := app.killUnitPricesAtDate(ctx, types, km.KillmailTime)
 	if err != nil {
 		return err
 	}
@@ -735,8 +737,8 @@ func killLines(km killmailFull) []killLine {
 }
 
 // KillmailLossValue values one loss the way the killboard values
-// kills: its stored value when the killboard priced it, else the
-// same appraisal over the payload's lines.
+// kills: its stored value when the killboard priced it, else immutable
+// daily Mark on the kill date over the payload's lines.
 func (app *Application) KillmailLossValue(ctx context.Context, killmailID int64, payload string) float64 {
 	if k, err := app.queries.GetKill(ctx, killmailID); err == nil && k.ValueOurs.Valid {
 		return k.ValueOurs.Float64
@@ -750,13 +752,87 @@ func (app *Application) KillmailLossValue(ctx context.Context, killmailID int64,
 	for _, l := range lines {
 		types[l.typeID] = true
 	}
-	price, _, err := app.killUnitPrices(ctx, types)
+	price, _, err := app.killUnitPricesAtDate(ctx, types, km.KillmailTime)
 	if err != nil {
 		logging.Errorf("killboard: price loss %d: %v", killmailID, err)
 		return 0
 	}
 	total, _, _ := killValue(lines, price)
 	return total
+}
+
+// SRPLossValue values a loss at current replacement cost (clamped Sell from
+// market_item_prices) and reports source/confidence and whether any item was
+// clamped against a live sell spike.
+func (app *Application) SRPLossValue(ctx context.Context, killmailID int64, payload string) module.SRPLossValuation {
+	var km killmailFull
+	if json.Unmarshal([]byte(payload), &km) != nil {
+		return module.SRPLossValuation{LossValue: app.KillmailLossValue(ctx, killmailID, payload)}
+	}
+	lines := killLines(km)
+	typeIDs := make([]int64, 0, len(lines))
+	seen := make(map[int64]bool, len(lines))
+	for _, l := range lines {
+		if l.typeID > 0 && !seen[l.typeID] {
+			seen[l.typeID] = true
+			typeIDs = append(typeIDs, l.typeID)
+		}
+	}
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("srp: replacement prices for loss %d: %v", killmailID, err)
+		return module.SRPLossValuation{LossValue: app.KillmailLossValue(ctx, killmailID, payload)}
+	}
+	unitMap := make(map[int64]float64, len(prices))
+	worstConf := pricing.ConfidenceHigh
+	source := pricing.SourceRegionMicrostructure
+	clampedCount := 0
+	confRank := func(c string) int {
+		switch c {
+		case pricing.ConfidenceHigh:
+			return 3
+		case pricing.ConfidenceMedium:
+			return 2
+		case pricing.ConfidenceLow:
+			return 1
+		default:
+			return 0
+		}
+	}
+	for id, ip := range prices {
+		u := ip.Sell
+		if u <= 0 {
+			u = ip.Mark
+		}
+		if u <= 0 {
+			continue
+		}
+		unitMap[id] = u
+		if confRank(ip.Confidence) < confRank(worstConf) {
+			worstConf = ip.Confidence
+		}
+		if ip.Source != pricing.SourceRegionMicrostructure {
+			source = ip.Source
+		}
+		if pricing.IsSellTrap(ip) {
+			clampedCount++
+		}
+	}
+	total, _, _ := killValue(lines, unitMap)
+	if total <= 0 {
+		total = app.KillmailLossValue(ctx, killmailID, payload)
+	}
+	var note string
+	if clampedCount > 0 {
+		note = fmt.Sprintf("Clamped %d spiked item(s) toward historical sell", clampedCount)
+	}
+	return module.SRPLossValuation{
+		LossValue:   total,
+		Source:      source,
+		Confidence:  worstConf,
+		Clamped:     clampedCount > 0,
+		ClampedNote: note,
+	}
 }
 
 // killValue totals a kill's lines at unit prices: the whole value,

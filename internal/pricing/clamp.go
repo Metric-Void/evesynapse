@@ -1,0 +1,269 @@
+package pricing
+
+import (
+	"math"
+	"time"
+)
+
+const (
+	nearOrderBandPct       = 0.05
+	orderDiversityPrior    = 3.0
+	cauchyScaleZ           = 3.0
+	staleAnchorDays        = 30.0
+	MaxAnchorCarryDays     = 90.0
+	trapDivergenceFraction = 0.20
+)
+
+// ComputeItemPrice runs Layer 1 (volume-anchored depth median) and Layer 3
+// (credibility-weighted log-space clamping) against sellsAsc (sorted
+// price-ascending) and buysDesc (sorted price-descending), using anchor
+// (optional region HistoryAnchor) and hubAnchor (optional hub fallback anchor
+// used only when a non-hub region has no regional history and thin orders).
+func ComputeItemPrice(
+	regionID, typeID int32,
+	sellsAsc, buysDesc []Order,
+	anchor *HistoryAnchor,
+	hubAnchor *HistoryAnchor,
+	now time.Time,
+) (ItemPrice, bool) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var dailyVol, hSell, hBuy, hMid, madSell, madBuy, flowAlpha float64
+	var recentHigh, recentLow float64
+	var anchorAgeDays float64
+	flowAlpha = 0.5
+	if anchor != nil {
+		if !anchor.LastHistoryDate.IsZero() {
+			if d := now.UTC().Sub(anchor.LastHistoryDate).Hours() / 24.0; d > 0 {
+				anchorAgeDays = d
+			}
+		}
+		// Expired history (> 90 days since last market trade) must neither
+		// carry forward onto an empty sell book nor clamp live bids/asks.
+		if anchorAgeDays <= MaxAnchorCarryDays {
+			dailyVol = anchor.DailyVolume14d
+			hSell = anchor.HSell
+			hBuy = anchor.HBuy
+			hMid = anchor.HMid
+			madSell = anchor.MadLogSell
+			madBuy = anchor.MadLogBuy
+			flowAlpha = anchor.FlowAlpha
+			recentHigh = anchor.RecentHigh2d
+			recentLow = anchor.RecentLow2d
+		}
+	}
+
+	qTarget := TargetFillDepth(dailyVol)
+
+	pSellStar, _, rawBestSell := DepthMedian(sellsAsc, qTarget, false)
+	pBuyStar, _, rawBestBuy := DepthMedian(buysDesc, qTarget, true)
+
+	sellNear := countNearOrders(sellsAsc, pSellStar, false, qTarget)
+	buyNear := countNearOrders(buysDesc, pBuyStar, true, qTarget)
+
+	// Guard thin non-hub listings that lack local history using hub anchor
+	// (ignoring expired hub anchors older than MaxAnchorCarryDays).
+	hubFresh := hubAnchor != nil && (hubAnchor.LastHistoryDate.IsZero() || now.UTC().Sub(hubAnchor.LastHistoryDate).Hours()/24.0 <= MaxAnchorCarryDays)
+	effHSell := hSell
+	effMadSell := madSell
+	if effHSell <= 0 && hubFresh && hubAnchor.HSell > 0 && sellNear < 3 {
+		effHSell = hubAnchor.HSell
+		effMadSell = hubAnchor.MadLogSell
+	}
+	effHBuy := hBuy
+	effMadBuy := madBuy
+	if effHBuy <= 0 && hubFresh && hubAnchor.HBuy > 0 && buyNear < 3 {
+		effHBuy = hubAnchor.HBuy
+		effMadBuy = hubAnchor.MadLogBuy
+	}
+
+	sell, sellTrust := clampSide(pSellStar, effHSell, effMadSell, sellNear, recentHigh, anchorAgeDays, true)
+	buy, buyTrust := clampSide(pBuyStar, effHBuy, effMadBuy, buyNear, recentLow, anchorAgeDays, false)
+
+	if sell <= 0 && buy <= 0 {
+		return ItemPrice{}, false
+	}
+
+	// Enforce Buy <= Sell invariant, reconciling around H_mid when inverted.
+	if buy > 0 && sell > 0 && buy > sell {
+		mid := hMid
+		if mid <= 0 {
+			mid = 0.5 * (buy + sell)
+		}
+		buy = math.Min(buy, mid)
+		sell = math.Max(sell, mid)
+		if buy > sell {
+			buy, sell = mid, mid
+		}
+	}
+
+	// Fair Mark: flow-neutral reference value clamped inside [Buy, Sell].
+	// A buy-only book with zero sell orders and zero traded history (e.g.
+	// lowball troll bids on Titans, Supercarriers, or AT ships) NEVER
+	// manufactures a Fair Mark; it reports Buy only (Mark = 0, Sell = 0).
+	var mark float64
+	switch {
+	case buy > 0 && sell > 0:
+		if hMid > 0 {
+			midBook := 0.5 * (buy + sell)
+			mark = clamp(0.5*midBook+0.5*hMid, buy, sell)
+		} else if buy >= 0.25*sell {
+			mark = 0.5 * (buy + sell)
+		} else {
+			// No traded history and >75% bid-ask spread: do not let a lowball
+			// bid drag Fair Mark down toward the floor.
+			mark = sell
+		}
+	case sell > 0:
+		if hMid > 0 && hMid < sell {
+			mark = 0.5*sell + 0.5*hMid
+		} else {
+			mark = sell
+		}
+	default:
+		if hMid > 0 {
+			mark = 0.5*buy + 0.5*hMid
+		}
+	}
+
+	conf := deriveConfidence(sellTrust, buyTrust, sellNear, buyNear, dailyVol, anchorAgeDays)
+
+	return ItemPrice{
+		RegionID:       regionID,
+		TypeID:         typeID,
+		Buy:            buy,
+		Sell:           sell,
+		Mark:           mark,
+		RawBestBuy:     rawBestBuy,
+		RawBestSell:    rawBestSell,
+		HSell:          hSell,
+		HBuy:           hBuy,
+		HMid:           hMid,
+		FlowAlpha:      flowAlpha,
+		SellTrust:      sellTrust,
+		BuyTrust:       buyTrust,
+		SellNearOrders: sellNear,
+		BuyNearOrders:  buyNear,
+		DailyVolume14d: dailyVol,
+		Confidence:     conf,
+		Source:         SourceRegionMicrostructure,
+		UpdatedAt:      now.UTC(),
+	}, true
+}
+
+// IsThinForContractHandoff reports whether a regional microstructure row
+// lacks an authoritative regional sell market (no sell price, or zero 14-day
+// traded volume with fewer than 2 competitive sell orders) and should yield
+// its Sell and Mark valuation to contract_history (true_values) when available.
+func IsThinForContractHandoff(p ItemPrice) bool {
+	return p.Sell <= 0 || (p.DailyVolume14d <= 0 && p.SellNearOrders < 2)
+}
+
+func clampSide(pStar, hAnchor, madLog float64, nNear int, recent2d, anchorAgeDays float64, isSell bool) (price, trust float64) {
+	switch {
+	case pStar > 0 && hAnchor > 0:
+		cOrders := float64(nNear) / (float64(nNear) + orderDiversityPrior)
+		sigma := math.Max(madLog, MinLogSigma)
+		effAnchor := hAnchor
+
+		// Corroboration & crash escape hatch: when >= 3 competing orders agree
+		// within ~12% of a corroborated 2-day history print, widen sigma so
+		// legitimate repricing converges smoothly; on a downward crash on the
+		// sell side (or upward rally on buy side), step the effective anchor
+		// partway toward the corroborated 2-day print so prices never freeze.
+		if nNear >= 3 && recent2d > 0 && math.Abs(math.Log(pStar/recent2d)) <= recentAgreeLogTol {
+			move := math.Abs(math.Log(recent2d / hAnchor))
+			if move > sigma {
+				sigma = move
+			}
+			if (isSell && pStar < hAnchor && recent2d < hAnchor) || (!isSell && pStar > hAnchor && recent2d > hAnchor) {
+				effAnchor = math.Exp(0.6*math.Log(recent2d) + 0.4*math.Log(hAnchor))
+			}
+		}
+
+		// Stale history decay: if history is > 30 days old and live book has
+		// real competition (>= 3 orders), relax the anchor clamp smoothly.
+		if nNear >= 3 && anchorAgeDays > staleAnchorDays {
+			sigma *= 1.0 + (anchorAgeDays-staleAnchorDays)/staleAnchorDays
+		}
+
+		z := math.Abs(math.Log(pStar/effAnchor)) / sigma
+		cDev := 1.0 / (1.0 + (z/cauchyScaleZ)*(z/cauchyScaleZ))
+		w := cOrders * cDev
+		blended := math.Exp(w*math.Log(pStar) + (1.0-w)*math.Log(effAnchor))
+		return blended, w
+
+	case pStar > 0:
+		// Live book without history anchor: use live depth median with half
+		// trust (no historical corroboration).
+		w := (float64(nNear) / (float64(nNear) + orderDiversityPrior)) * 0.5
+		return pStar, w
+
+	case hAnchor > 0:
+		// History-only carry-forward when live side is empty.
+		return hAnchor, 0
+
+	default:
+		return 0, 0
+	}
+}
+
+func countNearOrders(orders []Order, pStar float64, filterBuy bool, qTarget int64) int {
+	if pStar <= 0 || len(orders) == 0 {
+		return 0
+	}
+	lo := pStar * (1.0 - nearOrderBandPct)
+	hi := pStar * (1.0 + nearOrderBandPct)
+	n := 0
+	for _, o := range orders {
+		if o.Price <= 0 || o.VolumeRemain <= 0 {
+			continue
+		}
+		if filterBuy && !IsValidBuyOrder(o, qTarget) {
+			continue
+		}
+		if o.Price >= lo && o.Price <= hi {
+			n++
+		}
+	}
+	return n
+}
+
+func deriveConfidence(sellTrust, buyTrust float64, sellNear, buyNear int, dailyVol, anchorAgeDays float64) string {
+	if anchorAgeDays > 90 && sellNear < 3 && buyNear < 3 {
+		return ConfidenceLow
+	}
+	if sellTrust >= 0.50 && buyTrust >= 0.35 && sellNear >= 3 && buyNear >= 2 && dailyVol >= 5 {
+		return ConfidenceHigh
+	}
+	if (sellTrust >= 0.25 || buyTrust >= 0.25) && (sellNear >= 2 || buyNear >= 2) && dailyVol >= 1 {
+		return ConfidenceMedium
+	}
+	return ConfidenceLow
+}
+
+// IsSellTrap reports whether the live sell book diverges sharply from clamped
+// Sell or has dangerously low diversity/trust (for SRP badges, Spread Scanner,
+// Trade Finder).
+func IsSellTrap(p ItemPrice) bool {
+	if p.RawBestSell > 0 && p.Sell > 0 && math.Abs(p.RawBestSell-p.Sell)/p.Sell > trapDivergenceFraction {
+		return true
+	}
+	return p.SellNearOrders < 2 && p.SellTrust < 0.25
+}
+
+// IsBuyTrap reports whether the live buy book diverges sharply from clamped
+// Buy or has dangerously low diversity/trust.
+func IsBuyTrap(p ItemPrice) bool {
+	if p.RawBestBuy > 0 && p.Buy > 0 && math.Abs(p.RawBestBuy-p.Buy)/p.Buy > trapDivergenceFraction {
+		return true
+	}
+	return p.BuyNearOrders < 2 && p.BuyTrust < 0.25
+}
+
+// IsBuyDumpHeavy reports whether latest flow indicates heavy selling into buy
+// orders (FlowAlpha < 0.25).
+func IsBuyDumpHeavy(p ItemPrice) bool {
+	return p.FlowAlpha < 0.25 && (p.HSell > 0 || p.HBuy > 0)
+}

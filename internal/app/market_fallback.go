@@ -49,6 +49,7 @@ import (
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pricing"
 )
 
 const (
@@ -333,6 +334,24 @@ func (app *Application) refreshFallbackPrices(ctx context.Context) bool {
 		return false
 	}
 	app.refreshStatPackFallbacks(ctx)
+	// Materialize outside_fallback rows into market_item_prices for hubs +
+	// global without clobbering fresh own microstructure rows.
+	byRegion := make(map[int64][]pricing.ItemPrice)
+	for key, row := range rows {
+		if !statPackRegion(key.RegionID) {
+			continue
+		}
+		if row.FivePctSell <= 0 && row.MedianBuy <= 0 {
+			continue
+		}
+		byRegion[key.RegionID] = append(byRegion[key.RegionID],
+			pricing.FromOutsideFallback(int32(key.RegionID), int32(key.TypeID), row.FivePctSell, row.MedianBuy, asof))
+	}
+	for regID, items := range byRegion {
+		if err := app.materializeFallbackItemPrices(ctx, regID, items, now); err != nil {
+			logging.Errorf("worker: fallback prices: materialize region %d: %v", regID, err)
+		}
+	}
 	app.recordMarketFetch(ctx, fuzzworkFetchKind, fetchStateOK, "")
 	logging.Infof("worker: fallback prices stored (orderset %d, %d region/type rows, as of %s)",
 		fileOrderset, len(rows), asof.Format(time.RFC3339))

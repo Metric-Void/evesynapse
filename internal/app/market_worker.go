@@ -1329,14 +1329,14 @@ func (app *Application) refreshGuidePrices(ctx context.Context) (stored bool, li
 // without this it kept that price for good, and the public
 // browser sorted and filtered on it.
 func (app *Application) repriceFittings(ctx context.Context) int64 {
-	values := app.houseValuations(ctx)
+	values := app.HouseValues(ctx)
 	if len(values) == 0 {
 		return 0 // nothing priced yet: never zero every stored fit
 	}
 	p := db.RepriceLocalFittingsParams{TypeIds: make([]int64, 0, len(values)), Units: make([]float64, 0, len(values))}
 	for id, v := range values {
 		p.TypeIds = append(p.TypeIds, id)
-		p.Units = append(p.Units, v)
+		p.Units = append(p.Units, v.Unit)
 	}
 	n, err := app.queries.RepriceLocalFittings(ctx, p)
 	if err != nil {

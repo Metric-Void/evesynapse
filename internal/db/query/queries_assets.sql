@@ -7,15 +7,16 @@
 -- name: UpsertAssetLocationValue :exec
 INSERT INTO asset_location_values (
     user_id, character_id, location_id, location_type,
-    est_value, priced_stacks, total_stacks, total_items, ships, volume, computed_at
+    est_value, value_buy, priced_stacks, total_stacks, total_items, ships, volume, computed_at
 ) VALUES (
     sqlc.arg(user_id), sqlc.arg(character_id), sqlc.arg(location_id), sqlc.arg(location_type),
-    sqlc.arg(est_value), sqlc.arg(priced_stacks), sqlc.arg(total_stacks), sqlc.arg(total_items),
+    sqlc.arg(est_value), sqlc.arg(value_buy), sqlc.arg(priced_stacks), sqlc.arg(total_stacks), sqlc.arg(total_items),
     sqlc.arg(ships), sqlc.arg(volume), sqlc.arg(computed_at)
 )
 ON CONFLICT (user_id, character_id, location_id) DO UPDATE SET
     location_type = EXCLUDED.location_type,
     est_value = EXCLUDED.est_value,
+    value_buy = EXCLUDED.value_buy,
     priced_stacks = EXCLUDED.priced_stacks,
     total_stacks = EXCLUDED.total_stacks,
     total_items = EXCLUDED.total_items,
@@ -29,7 +30,7 @@ WHERE user_id = sqlc.arg(user_id) AND character_id = sqlc.arg(character_id);
 
 -- name: ListAssetLocationValuesByUser :many
 SELECT user_id, character_id, location_id, location_type,
-       est_value, priced_stacks, total_stacks, total_items, ships, volume, computed_at
+       est_value, value_buy, priced_stacks, total_stacks, total_items, ships, volume, computed_at
 FROM asset_location_values
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY location_id, character_id;

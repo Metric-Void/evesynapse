@@ -33,7 +33,6 @@ import (
 	"strings"
 	"time"
 
-	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -328,7 +327,7 @@ func (app *Application) foldLPSummary(ctx context.Context, pool ledgerPool, now 
 		ids = append(ids, u.ProductTypeID)
 	}
 	region := app.profitPrefsFor(ctx, pool.userID).IndustryRegion
-	packs, err := app.loadStatPacks(ctx, region, ids)
+	prices, err := app.GetItemPrices(ctx, region, ids)
 	if err != nil {
 		return err
 	}
@@ -346,13 +345,13 @@ func (app *Application) foldLPSummary(ctx context.Context, pool ledgerPool, now 
 		if u.Unsold <= 0 {
 			continue
 		}
-		pk := packs[u.ProductTypeID]
-		if pk == nil {
-			m.priced = false
-			continue
+		ip, ok := prices[u.ProductTypeID]
+		unit := ip.Mark
+		if unit <= 0 {
+			unit = ip.Sell
 		}
-		if p := resolveAppraisalPriceMode(pk.Own, pk.Estimate, pk.Fallback, now, module.AppraisalModeSell); p.ok {
-			m.value += p.unit * float64(u.Unsold)
+		if ok && unit > 0 {
+			m.value += unit * float64(u.Unsold)
 		} else {
 			m.priced = false
 		}

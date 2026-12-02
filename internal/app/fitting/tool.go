@@ -641,7 +641,7 @@ func (app *tool) handleFitSave(w http.ResponseWriter, r *http.Request) {
 		id = row.ID
 	}
 	// The browser's max-price filter and sorts read the stored
-	// figure, priced here at write time from the guide mirror.
+	// figure, priced here at write time from the unified pricing store.
 	// Unknown reads as 0, which also clears any stale figure.
 	if err := app.queries.SetLocalFittingPrice(ctx, db.SetLocalFittingPriceParams{
 		TotalPrice: app.deps.FitBuilder().FitDocPrice(ctx, &req.Fit), ID: id, UserID: userID,

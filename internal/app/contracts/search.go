@@ -2492,6 +2492,8 @@ type detailView struct {
 
 	OfferedValue  string
 	WantValue     string
+	OfferedBuy    string // instant-flip floor at clamped buy prices
+	WantBuy       string
 	OfferedCost   string // what the offered items cost to buy now, the deal's basis
 	CoverageNote  string
 	TierMix       string
@@ -2568,6 +2570,7 @@ type panelLine struct {
 	Qty     string // raw, unseparated, as the drawer prints it
 	Side    string // "Offered" | "Wanted"
 	Group   string // SDE group name for the chip, "" when unknown
+	BPNote  string // blueprint facts ("Copy · ME 10 · TE 20 · 40 runs"), "" for non-blueprints
 	RollTag string // "Roll 94/100" for a scored abyssal line
 	// AbItemID is an abyssal line's item ID when the drawer
 	// carries a telemetry card for it: the roll tag picks it.
@@ -2739,7 +2742,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 		for _, l := range lines {
 			pl := panelLine{
 				Name: l.Name, TypeID: l.TypeID, Qty: strconv.FormatInt(l.QtyNum, 10),
-				Side: side, Group: l.Group, Abyssal: l.Abyssal,
+				Side: side, Group: l.Group, BPNote: l.Note, Abyssal: l.Abyssal,
 				Priced: l.LineValue != "",
 			}
 			if l.Abyssal != nil && l.Abyssal.HasScore {
@@ -2915,12 +2918,11 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 	if typical {
 		parts = append(parts, "Forge Sweep")
 	}
-	if tiers[module.AppraisalTierCopyMedian] || tiers[module.AppraisalTierResearchMedian] {
-		if len(parts) == 0 && len(tiers) == 1 {
-			parts = append(parts, "Contract History Est.")
-		} else {
-			parts = append(parts, "BPO Index")
-		}
+	if tiers[module.AppraisalTierCopyMedian] {
+		parts = append(parts, "Copy Medians")
+	}
+	if tiers[module.AppraisalTierResearchMedian] {
+		parts = append(parts, "Research Medians")
 	}
 	if tiers[module.AppraisalTierAbyssal] && !typical {
 		parts = append(parts, "Abyssal Neural Model")
@@ -3129,6 +3131,12 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 		}
 		if c.WantValue > 0 {
 			v.WantValue = esi.FormatISK(c.WantValue)
+		}
+		if c.OfferedBuy.Valid && c.OfferedBuy.Float64 > 0 {
+			v.OfferedBuy = esi.FormatISK(c.OfferedBuy.Float64)
+		}
+		if c.WantBuy.Valid && c.WantBuy.Float64 > 0 {
+			v.WantBuy = esi.FormatISK(c.WantBuy.Float64)
 		}
 		if c.OfferedCost.Valid && c.OfferedCost.Float64 > 0 {
 			v.OfferedCost = esi.FormatISK(c.OfferedCost.Float64)

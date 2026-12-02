@@ -168,7 +168,8 @@ SELECT contract_id, region_id, type, issuer_id, issuer_corporation_id,
     days_to_complete, items_state, last_cycle, first_seen, last_seen,
     offered_value, want_value, deal_ratio, priced_lines, total_lines,
     tier_mix, priced_at, items_attempts, items_error,
-    departed_at, depart_kind, items_stored_at, offered_cost, want_cost
+    departed_at, depart_kind, items_stored_at, offered_cost, want_cost,
+    offered_buy, want_buy
 FROM pub_contracts
 WHERE contract_id = $1 AND departed_at IS NULL;
 
@@ -507,6 +508,8 @@ SET offered_value = sqlc.arg(offered_value)::double precision,
     want_value = sqlc.arg(want_value)::double precision,
     offered_cost = sqlc.arg(offered_cost)::double precision,
     want_cost = sqlc.arg(want_cost)::double precision,
+    offered_buy = sqlc.arg(offered_buy)::double precision,
+    want_buy = sqlc.arg(want_buy)::double precision,
     deal_ratio = sqlc.narg(deal_ratio)::double precision,
     priced_lines = sqlc.arg(priced_lines)::bigint,
     total_lines = sqlc.arg(total_lines)::bigint,

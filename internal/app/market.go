@@ -183,11 +183,15 @@ type marketItem struct {
 	BookSweptAt   time.Time // when that sweep ran; the page ticks BookStoredAt from it
 	BookStoredTop int       // orders per side the stored rows keep; 0 unless the book came from them
 	bookPath      string    // the book this view read (held, live, recent, stored, fetched, pending), for the slow-view log
-	// The house appraisal value (resolveAppraisalPrice) and its
-	// basis line: The Forge swept typical sell, stored true-value
-	// estimated sell, or Fuzzwork fallback with provenance.
+	// Canonical unified pricing values for the selected region (when priced).
 	EstimatedSell     string // esi.FormatISK, "" when unpriced
 	EstimatedSellNote string
+	ClampedSell       string // replacement cost (clamped sell)
+	ClampedBuy        string // instant liquidation floor (clamped buy)
+	MarkPrice         string // flow-neutral fair mark
+	FlowBadge         string // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
+	PriceConfidence   string // high | medium | low | fallback
+	PriceSourceLabel  string // plain-English provenance label
 	RegionID          int64
 	RegionName        string
 	// Coverage says how many member regions a combined region's
@@ -977,77 +981,99 @@ func (app *Application) cachedPrices() map[int64]esi.MarketPrice {
 	return app.prices
 }
 
-// attachEstimatedValue resolves the house appraisal value for an
-// item in the same order used by assets, contracts, and appraisal
-// (resolveAppraisalSell: worth, the stored estimate, the best sell,
-// the Fuzzwork fallback within its expiry, then the floor rule). When
-// no swept Forge row is stored yet and the page just fetched The
-// Forge's or global market's book live, liveBestSell supplies the best
-// sell (a live book carries no trade history, so no worth).
+// attachEstimatedValue attaches the item's canonical fair mark, clamped sell,
+// clamped buy, flow badge, and provenance from the unified pricing store.
+// When no swept Forge row is stored yet and the page just fetched The Forge's
+// or global market's book live, liveBestSell supplies the best sell.
 func (app *Application) attachEstimatedValue(ctx context.Context, item *marketItem, liveBestSell float64) {
 	if item == nil {
 		return
 	}
 	item.EstimatedSell, item.EstimatedSellNote = app.houseValue(ctx, item.TypeID, item.RegionID, liveBestSell)
+	ip, ok := app.GetItemPrice(ctx, item.RegionID, item.TypeID)
+	if !ok {
+		return
+	}
+	if ip.Sell > 0 {
+		item.ClampedSell = esi.FormatISK(ip.Sell)
+		if int64(ip.RegionID) == item.RegionID || int64(ip.RegionID) == globalMarketRegion {
+			item.TypicalSell = item.ClampedSell
+		}
+	}
+	if ip.Buy > 0 {
+		item.ClampedBuy = esi.FormatISK(ip.Buy)
+		if int64(ip.RegionID) == item.RegionID || int64(ip.RegionID) == globalMarketRegion {
+			item.TypicalBuy = item.ClampedBuy
+		}
+	}
+	if ip.Mark > 0 {
+		item.MarkPrice = esi.FormatISK(ip.Mark)
+	}
+	if ip.FlowAlpha > 0 && ip.FlowAlpha < 0.25 {
+		item.FlowBadge = "Buy-dump heavy"
+	} else if ip.FlowAlpha > 0.75 {
+		item.FlowBadge = "Ask-lift heavy"
+	}
+	item.PriceConfidence = ip.Confidence
+	switch ip.Source {
+	case "region_microstructure":
+		item.PriceSourceLabel = "Regional order book and history"
+	case "hub_microstructure":
+		item.PriceSourceLabel = "The Forge reference"
+	case "contract_history":
+		item.PriceSourceLabel = "Contract history"
+	case "outside_fallback":
+		item.PriceSourceLabel = "Outside aggregate fallback"
+	case "build_cost":
+		item.PriceSourceLabel = "Material build cost"
+	}
 }
 
-// houseValue is a type's value in the house order with the note that
-// says where it came from: what the market page's Estimated value
-// and the item page show. regionID is the region the page reads
-// (only The Forge's or the global market's live book can stand in
-// for a missing swept row); "" when nothing prices the type.
+// houseValue is a type's canonical flow-neutral Mark value and provenance note
+// from the unified pricing store; "" when nothing prices the type.
 func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, liveBestSell float64) (string, string) {
 	now := time.Now().UTC()
-	packs, err := app.loadStatPacks(ctx, defaultMarketRegion, []int64{typeID})
-	if err != nil {
-		logging.Errorf("market: valuation pack for type %d: %v", typeID, err)
-		return "", ""
-	}
-	p := packs[typeID]
-	var own *db.MarketRegionStat
-	var tv *db.TrueValue
-	var fb *db.MarketStatsFallback
-	var fromGlobal bool
-	if p != nil {
-		own, tv, fb, fromGlobal = p.Own, p.Estimate, p.Fallback, p.FromGlobal
-	}
-	if own == nil && liveBestSell > 0 && (regionID == defaultMarketRegion || regionID == globalMarketRegion) {
-		own = &db.MarketRegionStat{
-			RegionID:  regionID,
-			TypeID:    typeID,
-			BestSell:  liveBestSell,
-			UpdatedAt: now,
-			SweptAt:   now,
-		}
-		fromGlobal = regionID == globalMarketRegion
-	}
-	pr := resolveAppraisalPrice(own, tv, fb, now)
-	if !pr.ok {
-		return "", ""
-	}
-	value, note := esi.FormatISK(pr.unit), ""
-	switch pr.tier {
-	case module.AppraisalTierWorth, module.AppraisalTierBestSell:
+	ip, ok := app.GetItemPrice(ctx, defaultMarketRegion, typeID)
+	if !ok && liveBestSell > 0 && (regionID == defaultMarketRegion || regionID == globalMarketRegion) {
 		place := "The Forge"
-		if fromGlobal {
+		if regionID == globalMarketRegion {
 			place = "global PLEX market"
 		}
-		note = "Recent trades, " + place
-		if pr.tier == module.AppraisalTierBestSell {
-			note = "Best sell, " + place
+		return esi.FormatISK(liveBestSell), "Best sell, " + place
+	}
+	if !ok {
+		return "", ""
+	}
+	unit := ip.Mark
+	if unit <= 0 {
+		unit = ip.Sell
+	}
+	if unit <= 0 {
+		return "", ""
+	}
+	value, note := esi.FormatISK(unit), ""
+	switch ip.Source {
+	case "region_microstructure", "hub_microstructure":
+		place := "The Forge"
+		if int64(ip.RegionID) == globalMarketRegion {
+			place = "global PLEX market"
 		}
-		if now.Sub(pr.asOf) >= fallbackOwnFresh {
-			note += " · " + ageText(now, pr.asOf)
+		note = "Fair mark, " + place
+		if ip.Confidence != "" {
+			note += " · " + ip.Confidence + " confidence"
 		}
-	case module.AppraisalTierEstimate:
-		if tv != nil {
-			note = "Estimated sell · " + trueValueBasis(*tv)
+		if !ip.UpdatedAt.IsZero() && now.Sub(ip.UpdatedAt) >= fallbackOwnFresh {
+			note += " · " + ageText(now, ip.UpdatedAt)
+		}
+	case "contract_history":
+		if tv, has := app.storedTrueValues(ctx)[typeID]; has {
+			note = "Estimated sell · " + trueValueBasis(tv)
 		} else {
 			note = "Estimated sell"
 		}
-	case module.AppraisalTierFallback:
-		note = fallbackSourceLabel + " · " + ageText(now, pr.asOf)
-	case module.AppraisalTierBuildCost:
+	case "outside_fallback":
+		note = fallbackSourceLabel + " · " + ageText(now, ip.UpdatedAt)
+	case "build_cost":
 		note = "Build cost"
 	}
 	return value, note

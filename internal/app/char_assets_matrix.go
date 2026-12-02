@@ -251,9 +251,12 @@ type assetsPageView struct {
 	Search     *assetSearch
 	Filters    []assetFilterChip
 	// The state the save-filter form carries.
-	FormQuery string
-	FormTab   string
-	FormScope string
+	FormQuery     string
+	FormTab       string
+	FormScope     string
+	BuyBasis      bool
+	BasisMarkHref string
+	BasisBuyHref  string
 }
 
 // assetPageState is the parsed query-string state of the page.
@@ -270,6 +273,7 @@ type assetPageState struct {
 	dir      string // "asc" or "desc"
 	page     int    // 1-based page number
 	hasPage  bool   // true when ?page= was explicitly passed
+	buyBasis bool   // true when ?basis=buy ("Instant cash-out")
 }
 
 // defaultAssetSortDir is the natural initial direction for each sort column.
@@ -372,6 +376,7 @@ func parseAssetPageState(q url.Values, characters []db.Character, active db.Char
 	st.ship, _ = strconv.ParseInt(q.Get("ship"), 10, 64)
 	st.item, _ = strconv.ParseInt(q.Get("item"), 10, 64)
 	st.query = strings.TrimSpace(q.Get("q"))
+	st.buyBasis = strings.EqualFold(strings.TrimSpace(q.Get("basis")), "buy")
 	switch q.Get("sort") {
 	case "name", "volume", "stacks", "qty":
 		st.sort = q.Get("sort")
@@ -423,6 +428,9 @@ func (st assetPageState) href(mut map[string]string) string {
 	pageVal := st.page
 	if st.query != "" {
 		v.Set("q", st.query)
+	}
+	if st.buyBasis {
+		v.Set("basis", "buy")
 	}
 	resetPage := false
 	for k, val := range mut {
@@ -553,7 +561,13 @@ func (app *Application) handleAssets(w http.ResponseWriter, r *http.Request) {
 // buildAssetsPage assembles the whole page body for one state.
 func (app *Application) buildAssetsPage(ctx context.Context, userID int64, characters []db.Character, active db.Character, q url.Values) *assetsPageView {
 	st := parseAssetPageState(q, characters, active)
-	view := &assetsPageView{ActingName: active.Name, ScopeAll: st.scopeAll, Deep: st.loc != "" || st.can != 0 || st.ship != 0 || st.item != 0 || st.query != ""}
+	view := &assetsPageView{
+		ActingName: active.Name, ScopeAll: st.scopeAll,
+		Deep:          st.loc != "" || st.can != 0 || st.ship != 0 || st.item != 0 || st.query != "",
+		BuyBasis:      st.buyBasis,
+		BasisMarkHref: st.href(map[string]string{"basis": ""}),
+		BasisBuyHref:  st.href(map[string]string{"basis": "buy"}),
+	}
 
 	// The characters in scope, in account order.
 	var scopeChars []db.Character
@@ -577,9 +591,10 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	view.Loaded = len(datas) > 0
 	view.Warming = !view.Loaded
 
-	// Shared lookups across the scope: prices (the house order),
-	// ship types, stored volumes and group names.
-	values := app.houseValuations(ctx)
+	// Shared lookups across the scope: bounded ItemPrices (Mark primary,
+	// optional ?basis=buy Instant cash-out toggle), ship types, stored
+	// volumes and group names.
+	buyBasis := strings.EqualFold(strings.TrimSpace(q.Get("basis")), "buy")
 	typeSet := make(map[int64]bool)
 	for _, cd := range datas {
 		for _, it := range cd.items {
@@ -590,8 +605,25 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	for id := range typeSet {
 		typeIDs = append(typeIDs, id)
 	}
+	itemPrices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Errorf("assets: prices: %v", err)
+	}
 	lk := assetLookups{
-		priceOf:   func(typeID int64) (float64, bool) { return houseValueOf(values, typeID) },
+		priceOf: func(typeID int64) (float64, bool) {
+			ip, ok := itemPrices[typeID]
+			if !ok {
+				return 0, false
+			}
+			if buyBasis {
+				return ip.Buy, ip.Buy > 0
+			}
+			v := ip.Mark
+			if v <= 0 {
+				v = ip.Sell
+			}
+			return v, v > 0
+		},
 		shipTypes: make(map[int64]bool),
 	}
 	if ids, err := app.queries.ListSDEShipTypeIDs(ctx, typeIDs); err != nil {
@@ -729,9 +761,13 @@ func (app *Application) buildAssetDirectory(ctx context.Context, userID int64, d
 				continue
 			}
 			foldedChars[row.CharacterID] = true
+			estVal := row.EstValue
+			if st.buyBasis {
+				estVal = row.ValueBuy
+			}
 			add(row.LocationID, row.LocationType, assetLocValue{
 				LocationID: row.LocationID, LocationType: row.LocationType,
-				EstValue: row.EstValue, PricedStacks: row.PricedStacks,
+				EstValue: estVal, ValueBuy: row.ValueBuy, PricedStacks: row.PricedStacks,
 				TotalStacks: row.TotalStacks, TotalItems: row.TotalItems,
 				Ships: row.Ships, Volume: row.Volume,
 			})
