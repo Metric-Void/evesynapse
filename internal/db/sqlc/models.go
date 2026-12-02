@@ -664,6 +664,11 @@ type EsiNameMiss struct {
 	MissedAt time.Time `json:"missed_at"`
 }
 
+type EsiUnnamedID struct {
+	ID        int64     `json:"id"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
 type FitBrowseGroup struct {
 	Family        string `json:"family"`
 	MarketGroupID int64  `json:"market_group_id"`
@@ -3041,6 +3046,20 @@ type StatsEsiMinute struct {
 	Family string    `json:"family"`
 	Calls  int64     `json:"calls"`
 	Errors int64     `json:"errors"`
+}
+
+type StatsEsiRouteHourly struct {
+	Hour   time.Time `json:"hour"`
+	Route  string    `json:"route"`
+	Status int32     `json:"status"`
+	Calls  int64     `json:"calls"`
+}
+
+type StatsEsiRouteMinute struct {
+	Minute time.Time `json:"minute"`
+	Route  string    `json:"route"`
+	Status int32     `json:"status"`
+	Calls  int64     `json:"calls"`
 }
 
 type StatsEventsHourly struct {

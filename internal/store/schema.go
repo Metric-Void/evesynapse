@@ -1231,6 +1231,12 @@ var pgAssetItemValuesSchema string
 //go:embed schema_pg/209_abyssal_wants_user.sql
 var pgAbyssalWantsUserSchema string
 
+// Step 210: ESI calls per route and answer, and IDs ESI names nothing
+// for (POST /universe/names/).
+//
+//go:embed schema_pg/210_esi_route_stats.sql
+var pgESIRouteStatsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1467,6 +1473,7 @@ func schemaSteps() []schemaStep {
 		{207, "abyssal_wants_source", pgAbyssalWantsSourceSchema, ""},
 		{208, "asset_item_values", pgAssetItemValuesSchema, ""},
 		{209, "abyssal_wants_user", pgAbyssalWantsUserSchema, ""},
+		{210, "esi_route_stats", pgESIRouteStatsSchema, ""},
 	}
 }
 
