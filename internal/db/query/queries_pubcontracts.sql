@@ -169,7 +169,7 @@ SELECT contract_id, region_id, type, issuer_id, issuer_corporation_id,
     offered_value, want_value, deal_ratio, priced_lines, total_lines,
     tier_mix, priced_at, items_attempts, items_error,
     departed_at, depart_kind, items_stored_at, offered_cost, want_cost,
-    offered_buy, want_buy
+    offered_buy, want_buy, deal_evidence
 FROM pub_contracts
 WHERE contract_id = $1 AND departed_at IS NULL;
 
@@ -498,7 +498,7 @@ ORDER BY first_seen_at, contract_id;
 -- name: ListPublicContractsDueAppraisal :many
 SELECT contract_id FROM pub_contracts
 WHERE items_state = 'stored' AND departed_at IS NULL
-  AND (priced_at IS NULL OR priced_at < sqlc.arg(cutoff)::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL)
+  AND (priced_at IS NULL OR priced_at < sqlc.arg(cutoff)::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL OR (deal_ratio IS NOT NULL AND deal_evidence = ''))
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT sqlc.arg(max_rows)::bigint;
 
@@ -519,6 +519,7 @@ SET offered_value = sqlc.arg(offered_value)::double precision,
     offered_buy = sqlc.arg(offered_buy)::double precision,
     want_buy = sqlc.arg(want_buy)::double precision,
     deal_ratio = sqlc.narg(deal_ratio)::double precision,
+    deal_evidence = sqlc.arg(deal_evidence)::text,
     priced_lines = sqlc.arg(priced_lines)::bigint,
     total_lines = sqlc.arg(total_lines)::bigint,
     tier_mix = sqlc.arg(tier_mix)::text,
@@ -586,7 +587,7 @@ SELECT c.contract_id, c.region_id, c.type, c.issuer_id,
     c.start_location_id, c.end_location_id, c.date_issued,
     c.date_expired, c.days_to_complete, c.items_state,
     c.last_cycle, c.first_seen, c.last_seen,
-    c.offered_value, c.want_value, c.deal_ratio, c.priced_lines,
+    c.offered_value, c.want_value, c.deal_ratio, c.deal_evidence, c.priced_lines,
     c.total_lines, c.tier_mix, c.priced_at,
     (SELECT COALESCE(MAX(b.amount), 0)::double precision FROM pub_contract_bids b
       WHERE b.contract_id = c.contract_id) AS top_bid,
@@ -729,7 +730,9 @@ WHERE c.departed_at IS NULL
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
                              >= sqlc.arg(ab_pos_min)::double precision))))
   AND (NOT sqlc.arg(deals_only)::boolean
-       OR (c.deal_ratio IS NOT NULL AND c.deal_ratio <= 0.85))
+       OR (c.deal_ratio IS NOT NULL
+           AND c.deal_ratio <= 0.85
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
   AND (NOT sqlc.arg(exclude_undockable)::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -910,7 +913,9 @@ WHERE c.departed_at IS NULL
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
                              >= sqlc.arg(ab_pos_min)::double precision))))
   AND (NOT sqlc.arg(deals_only)::boolean
-       OR (c.deal_ratio IS NOT NULL AND c.deal_ratio <= 0.85))
+       OR (c.deal_ratio IS NOT NULL
+           AND c.deal_ratio <= 0.85
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
   AND (NOT sqlc.arg(exclude_undockable)::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -1242,60 +1247,6 @@ LEFT JOIN sde_attribute_types at ON at.attribute_id = fm.attribute_id
 WHERE ta.value <> 0
 ORDER BY fm.family, fm.attribute_id, ta.value;
 
--- ---------------------------------------------------------------------
--- Blueprint copy medians (schema 061): the worker's pass
--- distills the live corpus into one stored median ask per
--- (blueprint type, runs); the appraisal core reads the stored
--- rows and nothing else, and a copy line prices from them or
--- not at all.
--- ---------------------------------------------------------------------
-
--- The candidate medians over the live corpus: item-exchange
--- contracts whose ONE stored item row is an included copy
--- with known runs, asked above zero. A multi-line contract's
--- price is not a price for its copy, and a wanted copy was
--- never offered at the contract's price, so both stay out.
--- The minimum sample is the caller's: groups thinner than it
--- store nothing. Live asks count, and so do asks that left
--- before they expired (kept for the departure retention); an
--- ask that expired unsold never counts.
--- name: ListBlueprintCopyMedianCandidates :many
-SELECT i.type_id AS type_id, i.runs AS runs,
-    percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) AS median_price,
-    COUNT(*) AS sample_count
-FROM pub_contract_items i
-JOIN pub_contracts c ON c.contract_id = i.contract_id
-WHERE c.type = 'item_exchange'
-  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
-  AND c.price > 0
-  AND i.is_included
-  AND i.is_blueprint_copy
-  AND i.runs IS NOT NULL AND i.runs > 0
-  AND i.quantity = 1
-  AND NOT EXISTS (SELECT 1 FROM pub_contract_items x
-                  WHERE x.contract_id = i.contract_id AND x.record_id <> i.record_id)
-GROUP BY i.type_id, i.runs
-HAVING COUNT(*) >= sqlc.arg(min_sample)::bigint;
-
--- A copy median with no fresh sample since the cutoff.
--- name: PruneBlueprintCopyMedians :exec
-DELETE FROM blueprint_copy_medians WHERE computed_at < sqlc.arg(before)::timestamptz;
-
--- A fresh sample replaces the stored row; a group that fell
--- under the minimum sample is not written and keeps its last
--- row with its own stamp.
--- name: InsertBlueprintCopyMedian :exec
-INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (type_id, runs) DO UPDATE SET
-    median_price = excluded.median_price,
-    sample_count = excluded.sample_count,
-    computed_at  = excluded.computed_at;
-
--- name: ListBlueprintCopyMediansForTypes :many
-SELECT type_id, runs, median_price, sample_count, computed_at
-FROM blueprint_copy_medians
-WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 
 -- A finished contract seen on the public crawl: its abyssal
 -- sightings become confirmed sales (schema 070).

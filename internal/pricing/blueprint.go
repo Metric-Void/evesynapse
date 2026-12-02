@@ -46,6 +46,18 @@ func WeakestEvidence(a, b string) string {
 	return a
 }
 
+// IsStrongDealEvidence reports whether an evidence rank is strong enough
+// for a contract to carry the "Deal" badge and appear in the default
+// Deals filter (order book, confirmed sale, or likely sale).
+func IsStrongDealEvidence(evidence string) bool {
+	switch evidence {
+	case EvidenceOrderBook, EvidenceConfirmedSale, EvidenceLikelySale:
+		return true
+	default:
+		return false
+	}
+}
+
 // BlueprintEvidenceNote formats the plain-English provenance note for a
 // stored blueprint median row.
 func BlueprintEvidenceNote(evidence string, samples int) string {

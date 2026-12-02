@@ -151,8 +151,7 @@ type CreateAPIKeyParams struct {
 	KeyHash string `json:"key_hash"`
 }
 
-// Market API (schema 108): keys, usage, abyssal wants, researched
-// blueprint medians.
+// Market API (schema 108): keys, usage, and abyssal wants.
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (int64, error) {
 	row := q.db.QueryRow(ctx, createAPIKey,
 		arg.UserID,
@@ -221,38 +220,6 @@ func (q *Queries) GetLiveAPIKeyByHash(ctx context.Context, keyHash string) (GetL
 	var i GetLiveAPIKeyByHashRow
 	err := row.Scan(&i.ID, &i.UserID, &i.DailyQuota)
 	return i, err
-}
-
-const insertBlueprintResearchMedian = `-- name: InsertBlueprintResearchMedian :exec
-INSERT INTO blueprint_research_medians (type_id, me, te, median_price, sample_count, computed_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (type_id, me, te) DO UPDATE SET
-    median_price = excluded.median_price,
-    sample_count = excluded.sample_count,
-    computed_at  = excluded.computed_at
-`
-
-type InsertBlueprintResearchMedianParams struct {
-	TypeID      int64     `json:"type_id"`
-	Me          int64     `json:"me"`
-	Te          int64     `json:"te"`
-	MedianPrice float64   `json:"median_price"`
-	SampleCount int64     `json:"sample_count"`
-	ComputedAt  time.Time `json:"computed_at"`
-}
-
-// A fresh sample replaces the stored row; a group that fell
-// under the minimum sample is not written and keeps its last row.
-func (q *Queries) InsertBlueprintResearchMedian(ctx context.Context, arg InsertBlueprintResearchMedianParams) error {
-	_, err := q.db.Exec(ctx, insertBlueprintResearchMedian,
-		arg.TypeID,
-		arg.Me,
-		arg.Te,
-		arg.MedianPrice,
-		arg.SampleCount,
-		arg.ComputedAt,
-	)
-	return err
 }
 
 const listAPIKeys = `-- name: ListAPIKeys :many
@@ -344,98 +311,6 @@ func (q *Queries) ListAbyssalWantsByItems(ctx context.Context, itemIds []int64) 
 	return items, nil
 }
 
-const listBlueprintResearchMedianCandidates = `-- name: ListBlueprintResearchMedianCandidates :many
-SELECT i.type_id AS type_id, i.material_efficiency AS me, i.time_efficiency AS te,
-    percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) AS median_price,
-    COUNT(*) AS sample_count
-FROM pub_contract_items i
-JOIN pub_contracts c ON c.contract_id = i.contract_id
-WHERE c.type = 'item_exchange'
-  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
-  AND c.price > 0
-  AND i.is_included
-  AND NOT i.is_blueprint_copy
-  AND i.material_efficiency IS NOT NULL AND i.time_efficiency IS NOT NULL
-  AND (i.material_efficiency > 0 OR i.time_efficiency > 0)
-  AND i.quantity = 1
-  AND NOT EXISTS (SELECT 1 FROM pub_contract_items x
-                  WHERE x.contract_id = i.contract_id AND x.record_id <> i.record_id)
-GROUP BY i.type_id, i.material_efficiency, i.time_efficiency
-HAVING COUNT(*) >= $1::bigint
-`
-
-type ListBlueprintResearchMedianCandidatesRow struct {
-	TypeID      int64         `json:"type_id"`
-	Me          sql.NullInt64 `json:"me"`
-	Te          sql.NullInt64 `json:"te"`
-	MedianPrice float64       `json:"median_price"`
-	SampleCount int64         `json:"sample_count"`
-}
-
-// Single-blueprint item exchanges whose one line is an included,
-// researched original (ME or TE above zero), grouped by type and
-// research level, at or over the minimum sample. Live asks plus
-// asks that left before they expired (kept for the departure
-// retention); an ask that expired unsold never counts.
-func (q *Queries) ListBlueprintResearchMedianCandidates(ctx context.Context, minSample int64) ([]ListBlueprintResearchMedianCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listBlueprintResearchMedianCandidates, minSample)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListBlueprintResearchMedianCandidatesRow
-	for rows.Next() {
-		var i ListBlueprintResearchMedianCandidatesRow
-		if err := rows.Scan(
-			&i.TypeID,
-			&i.Me,
-			&i.Te,
-			&i.MedianPrice,
-			&i.SampleCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBlueprintResearchMediansForTypes = `-- name: ListBlueprintResearchMediansForTypes :many
-SELECT type_id, me, te, median_price, sample_count, computed_at
-FROM blueprint_research_medians
-WHERE type_id = ANY($1::bigint[])
-`
-
-func (q *Queries) ListBlueprintResearchMediansForTypes(ctx context.Context, typeIds []int64) ([]BlueprintResearchMedian, error) {
-	rows, err := q.db.Query(ctx, listBlueprintResearchMediansForTypes, typeIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []BlueprintResearchMedian
-	for rows.Next() {
-		var i BlueprintResearchMedian
-		if err := rows.Scan(
-			&i.TypeID,
-			&i.Me,
-			&i.Te,
-			&i.MedianPrice,
-			&i.SampleCount,
-			&i.ComputedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingAbyssalWants = `-- name: ListPendingAbyssalWants :many
 SELECT item_id, type_id, attempts FROM abyssal_wants
 WHERE state = 'pending' AND (tried_at IS NULL OR tried_at < $1::timestamptz)
@@ -491,16 +366,6 @@ DELETE FROM abyssal_wants WHERE state <> 'pending' AND tried_at < $1::timestampt
 
 func (q *Queries) PruneAbyssalWants(ctx context.Context, before time.Time) error {
 	_, err := q.db.Exec(ctx, pruneAbyssalWants, before)
-	return err
-}
-
-const pruneBlueprintResearchMedians = `-- name: PruneBlueprintResearchMedians :exec
-DELETE FROM blueprint_research_medians WHERE computed_at < $1::timestamptz
-`
-
-// A research median with no fresh sample since the cutoff.
-func (q *Queries) PruneBlueprintResearchMedians(ctx context.Context, before time.Time) error {
-	_, err := q.db.Exec(ctx, pruneBlueprintResearchMedians, before)
 	return err
 }
 

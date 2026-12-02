@@ -281,7 +281,7 @@
 {{define "cs-result-row"}}
     <tr class="cs-row{{if .IsDeal}} deal{{end}}" data-contract="{{.ContractID}}" tabindex="0" role="button" aria-expanded="false" aria-label="Inspect contract {{.ContractID}}">
       <td class="cs-c1">
-        <span class="cs-type {{if eq .TypeLabel "Item exchange"}}t-exchange{{else if eq .TypeLabel "Auction"}}t-auction{{else}}t-courier{{end}}">{{.TypeLabel}}</span>{{if .IsDeal}} <span class="cs-deal">↗ Deal -{{.DealPct}}%</span>{{end}}
+        <span class="cs-type {{if eq .TypeLabel "Item exchange"}}t-exchange{{else if eq .TypeLabel "Auction"}}t-auction{{else}}t-courier{{end}}">{{.TypeLabel}}</span>{{if .IsDeal}} <span class="cs-deal">↗ Deal -{{.DealPct}}%</span>{{else if .IsEstimatedDeal}} <span class="cs-deal-est" title="{{.DealEvidenceNote}}">Estimated deal -{{.DealPct}}%</span>{{end}}
         <div class="cs-row-title"><a href="/contracts/search/{{.ContractID}}/">{{if .Title}}{{.Title}}{{else}}{{.TypeLabel}} contract{{end}}</a></div>
         <div class="cs-row-issuer">{{.IssuerName}}</div>
         <div class="cs-row-meta"><span>{{.RegionName}}</span><span>•</span><span>issued {{.IssuedAgo}}</span></div>

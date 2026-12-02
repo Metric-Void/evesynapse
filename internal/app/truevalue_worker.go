@@ -826,7 +826,9 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 			ts = now
 		}
 		if est, ok := storedEstimate(row); ok {
-			fallbackItems = append(fallbackItems, pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, ts))
+			cp := pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, ts)
+			cp.Evidence = tvEvidenceLevel(row.SellSource)
+			fallbackItems = append(fallbackItems, cp)
 		} else if row.BuildCost > 0 && !noBuildFallback[row.TypeID] {
 			fallbackItems = append(fallbackItems, pricing.FromBuildCost(int32(defaultMarketRegion), int32(row.TypeID), row.BuildCost, ts))
 		}
@@ -1010,8 +1012,10 @@ func tvEvidenceLevel(source string) string {
 		return pricing.EvidenceConfirmedSale
 	case tvSampleVanished:
 		return pricing.EvidenceLikelySale
-	default:
+	case tvSampleListing, tvSampleRetiredAsks:
 		return pricing.EvidenceAskOnly
+	default:
+		return pricing.EvidenceEstimate
 	}
 }
 

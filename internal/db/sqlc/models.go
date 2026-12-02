@@ -391,14 +391,6 @@ type BlueprintBuildableFold struct {
 	ComputedAt time.Time `json:"computed_at"`
 }
 
-type BlueprintCopyMedian struct {
-	TypeID      int64     `json:"type_id"`
-	Runs        int64     `json:"runs"`
-	MedianPrice float64   `json:"median_price"`
-	SampleCount int64     `json:"sample_count"`
-	ComputedAt  time.Time `json:"computed_at"`
-}
-
 type BlueprintFormulaInput struct {
 	TypeID           int64     `json:"type_id"`
 	BpClass          string    `json:"bp_class"`
@@ -419,15 +411,6 @@ type BlueprintPin struct {
 	UserID          int64     `json:"user_id"`
 	BlueprintTypeID int64     `json:"blueprint_type_id"`
 	PinnedAt        time.Time `json:"pinned_at"`
-}
-
-type BlueprintResearchMedian struct {
-	TypeID      int64     `json:"type_id"`
-	Me          int64     `json:"me"`
-	Te          int64     `json:"te"`
-	MedianPrice float64   `json:"median_price"`
-	SampleCount int64     `json:"sample_count"`
-	ComputedAt  time.Time `json:"computed_at"`
 }
 
 type BotGuardSecret struct {
@@ -2450,6 +2433,7 @@ type PubContract struct {
 	WantCost            sql.NullFloat64 `json:"want_cost"`
 	OfferedBuy          sql.NullFloat64 `json:"offered_buy"`
 	WantBuy             sql.NullFloat64 `json:"want_buy"`
+	DealEvidence        string          `json:"deal_evidence"`
 }
 
 type PubContractBid struct {

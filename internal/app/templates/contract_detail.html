@@ -15,7 +15,7 @@
 <section class="cs-dcard cd-hero">
   <div class="cd-hero-tags">
     <span class="cs-type {{if eq $d.TypeLabel "Item exchange"}}t-exchange{{else if eq $d.TypeLabel "Auction"}}t-auction{{else}}t-courier{{end}}">{{$d.TypeLabel}}</span>
-    {{if $d.DealNote}}{{if $d.IsDeal}}<span class="cd-dealbadge">{{$d.DealNote}}</span>{{else}}<span class="cd-dealnote">{{$d.DealNote}}</span>{{end}}{{end}}
+    {{if $d.DealNote}}{{if $d.IsDeal}}<span class="cd-dealbadge">{{$d.DealNote}}</span>{{else if $d.IsEstimatedDeal}}<span class="cd-estbadge" title="{{$d.DealEvidenceNote}}">Estimated deal</span><span class="cd-dealnote">{{$d.DealNote}}. {{$d.DealEvidenceNote}}.</span>{{else}}<span class="cd-dealnote">{{$d.DealNote}}</span>{{end}}{{end}}
   </div>
   <h2 class="cd-title">{{if $d.Title}}{{$d.Title}}{{else}}{{$d.TypeLabel}} contract{{end}}</h2>
   <p class="cd-sub">{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{if $d.HasCorp}} for {{corpLink $d.CorpID $d.CorpName}}{{end}} · {{$d.RegionName}} · issued {{$d.IssuedNote}}</p>
