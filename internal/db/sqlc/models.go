@@ -120,6 +120,7 @@ type AbyssalWant struct {
 	Attempts    int64         `json:"attempts"`
 	TriedAt     sql.NullTime  `json:"tried_at"`
 	Source      string        `json:"source"`
+	UserID      sql.NullInt64 `json:"user_id"`
 }
 
 type AccountLinkChoice struct {

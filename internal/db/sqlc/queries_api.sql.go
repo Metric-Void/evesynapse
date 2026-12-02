@@ -37,8 +37,8 @@ func (q *Queries) AddAPIKeyUsage(ctx context.Context, arg AddAPIKeyUsageParams) 
 }
 
 const addAbyssalWant = `-- name: AddAbyssalWant :execrows
-INSERT INTO abyssal_wants (item_id, type_id, key_id, source, requested_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO abyssal_wants (item_id, type_id, key_id, source, user_id, requested_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (item_id) DO NOTHING
 `
 
@@ -47,6 +47,7 @@ type AddAbyssalWantParams struct {
 	TypeID      int64         `json:"type_id"`
 	KeyID       sql.NullInt64 `json:"key_id"`
 	Source      string        `json:"source"`
+	UserID      sql.NullInt64 `json:"user_id"`
 	RequestedAt time.Time     `json:"requested_at"`
 }
 
@@ -58,6 +59,7 @@ func (q *Queries) AddAbyssalWant(ctx context.Context, arg AddAbyssalWantParams) 
 		arg.TypeID,
 		arg.KeyID,
 		arg.Source,
+		arg.UserID,
 		arg.RequestedAt,
 	)
 	if err != nil {
@@ -77,24 +79,6 @@ type CountAPIKeysCreatedSinceParams struct {
 
 func (q *Queries) CountAPIKeysCreatedSince(ctx context.Context, arg CountAPIKeysCreatedSinceParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAPIKeysCreatedSince, arg.UserID, arg.Since)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countAbyssalWantsBySourceSince = `-- name: CountAbyssalWantsBySourceSince :one
-SELECT COUNT(*) FROM abyssal_wants
-WHERE source = $1::text
-  AND requested_at >= $2::timestamptz
-`
-
-type CountAbyssalWantsBySourceSinceParams struct {
-	Source string    `json:"source"`
-	Since  time.Time `json:"since"`
-}
-
-func (q *Queries) CountAbyssalWantsBySourceSince(ctx context.Context, arg CountAbyssalWantsBySourceSinceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countAbyssalWantsBySourceSince, arg.Source, arg.Since)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -135,6 +119,19 @@ SELECT COUNT(*) FROM abyssal_wants WHERE state = 'pending'
 
 func (q *Queries) CountPendingAbyssalWants(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countPendingAbyssalWants)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPendingAbyssalWantsByUser = `-- name: CountPendingAbyssalWantsByUser :one
+SELECT COUNT(*) FROM abyssal_wants
+WHERE user_id = $1::bigint AND state = 'pending'
+`
+
+// How many items one account has waiting (schema 209).
+func (q *Queries) CountPendingAbyssalWantsByUser(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingAbyssalWantsByUser, userID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

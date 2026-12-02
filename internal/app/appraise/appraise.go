@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -424,7 +423,7 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 	var queued map[int64]bool
 	if queueWants && len(byResulting) > 0 {
 		seenWant := map[int64]bool{}
-		var wantCands []abyssalWantCandidate
+		var wantCands []module.AbyssalWant
 		for _, pl := range parsed.Lines {
 			if pl.LinkItemID <= 0 || corpus[pl.LinkItemID] != nil {
 				continue
@@ -433,7 +432,7 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 				continue
 			}
 			seenWant[pl.LinkItemID] = true
-			wantCands = append(wantCands, abyssalWantCandidate{itemID: pl.LinkItemID, typeID: pl.LinkTypeID})
+			wantCands = append(wantCands, module.AbyssalWant{ItemID: pl.LinkItemID, TypeID: pl.LinkTypeID})
 		}
 		if len(wantCands) > 0 {
 			queued = app.queueAbyssalWants(ctx, wantCands)
@@ -508,76 +507,19 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants
 // against its base, flagged so the line says its rolls are
 // not on record. Exactly one return is meaningful: a nil
 // unresolved means the line resolved.
-const (
-	appraisalAbyssalWantsPerDay  = 200
-	appraisalAbyssalWantsPending = 5000
-	abyssalWantSourceAppraisal   = "appraisal"
-	abyssalWantPending           = "pending"
-)
+const abyssalWantSourceAppraisal = "appraisal"
 
 type abyssalBaseOption struct {
 	TypeID int64
 	Name   string
 }
 
-type abyssalWantCandidate struct {
-	itemID int64
-	typeID int64
-}
-
-// queueAbyssalWants queues unknown mutated items from an appraisal paste for
-// the worker's dogma fetch pass under source "appraisal", keeping the same
-// daily and total pending caps as the market API. Returns item IDs that are
-// now pending (newly queued or already waiting).
-func (app *page) queueAbyssalWants(ctx context.Context, cands []abyssalWantCandidate) map[int64]bool {
-	out := make(map[int64]bool, len(cands))
-	ids := make([]int64, len(cands))
-	for i, c := range cands {
-		ids[i] = c.itemID
-	}
-	wantState := make(map[int64]string)
-	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
-		for _, row := range rows {
-			wantState[row.ItemID] = row.State
-		}
-	}
-	sourceLeft, globalLeft := -1, -1
-	now := time.Now().UTC()
-	for _, c := range cands {
-		if state, ok := wantState[c.itemID]; ok {
-			out[c.itemID] = state == abyssalWantPending
-			continue
-		}
-		if sourceLeft < 0 {
-			sourceLeft, globalLeft = 0, 0
-			if n, err := app.queries.CountAbyssalWantsBySourceSince(ctx, db.CountAbyssalWantsBySourceSinceParams{
-				Source: abyssalWantSourceAppraisal, Since: now.Add(-24 * time.Hour),
-			}); err == nil {
-				if left := appraisalAbyssalWantsPerDay - n; left > 0 {
-					sourceLeft = int(left)
-				}
-			}
-			if n, err := app.queries.CountPendingAbyssalWants(ctx); err == nil {
-				if left := appraisalAbyssalWantsPending - n; left > 0 {
-					globalLeft = int(left)
-				}
-			}
-		}
-		if sourceLeft == 0 || globalLeft == 0 {
-			continue
-		}
-		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{
-			ItemID: c.itemID, TypeID: c.typeID, KeyID: sql.NullInt64{},
-			Source: abyssalWantSourceAppraisal, RequestedAt: now,
-		}); err != nil {
-			logging.Errorf("appraisal: queue abyssal %d: %v", c.itemID, err)
-			continue
-		}
-		sourceLeft--
-		globalLeft--
-		out[c.itemID] = true
-	}
-	return out
+// queueAbyssalWants queues unknown mutated items from an appraisal paste
+// for the worker's dogma fetch under source "appraisal", for the signed-in
+// account (or a signed-out paste) within the queue's limits. Returns item
+// IDs that are now pending (newly queued or already waiting).
+func (app *page) queueAbyssalWants(ctx context.Context, cands []module.AbyssalWant) map[int64]bool {
+	return app.deps.QueueAbyssalWants(ctx, abyssalWantSourceAppraisal, app.deps.UserID(ctx), cands)
 }
 
 func resolveLinked(pl pasteLine, row *db.AbyssalItem,

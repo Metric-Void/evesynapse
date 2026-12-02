@@ -11,12 +11,14 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
 	"net/http"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -38,6 +40,82 @@ const (
 )
 
 // refreshAbyssalWants is the worker pass.
+// What one requester may have waiting in the abyssal queue (Nate
+// 2026-12-02), so one large paste or estate cannot hold everyone
+// else's items back; the worker drains abyssalWantsPerCycle a cycle
+// whatever the queue holds. API keys keep their own daily cap.
+const (
+	abyssalWantsPerAccount     = 500  // pending per signed-in account, appraisal and assets together
+	abyssalWantsPerAnonRequest = 50   // new items one signed-out paste may queue (no IP is stored)
+	abyssalWantsPendingCeiling = 5000 // pending across everyone
+)
+
+// QueueAbyssalWants queues mutated items for the worker's dogma fetch
+// under source, for userID (0 when signed out), within the limits
+// above. It returns the item IDs now pending: newly queued or already
+// waiting.
+func (app *Application) QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []module.AbyssalWant) map[int64]bool {
+	out := make(map[int64]bool, len(wants))
+	if len(wants) == 0 {
+		return out
+	}
+	ids := make([]int64, len(wants))
+	for i, w := range wants {
+		ids[i] = w.ItemID
+	}
+	state := make(map[int64]string, len(wants))
+	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
+		for _, row := range rows {
+			state[row.ItemID] = row.State
+		}
+	}
+	left := -1 // new items this call may still queue, read on first need
+	now := time.Now().UTC()
+	for _, w := range wants {
+		if st, ok := state[w.ItemID]; ok {
+			out[w.ItemID] = st == abyssalWantPending
+			continue
+		}
+		if left < 0 {
+			left = app.abyssalWantRoom(ctx, userID)
+		}
+		if left == 0 {
+			continue
+		}
+		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{
+			ItemID: w.ItemID, TypeID: w.TypeID, Source: source,
+			UserID: sql.NullInt64{Int64: userID, Valid: userID > 0}, RequestedAt: now,
+		}); err != nil {
+			logging.Errorf("abyssal wants: queue %d for %s: %v", w.ItemID, source, err)
+			continue
+		}
+		left--
+		out[w.ItemID] = true
+	}
+	return out
+}
+
+// abyssalWantRoom is how many new items userID (0 when signed out)
+// may queue now: the requester's own room, never past the shared
+// ceiling. A failed count reads as no room.
+func (app *Application) abyssalWantRoom(ctx context.Context, userID int64) int {
+	total, err := app.queries.CountPendingAbyssalWants(ctx)
+	if err != nil {
+		logging.Errorf("abyssal wants: count pending: %v", err)
+		return 0
+	}
+	own := int64(abyssalWantsPerAnonRequest)
+	if userID > 0 {
+		n, err := app.queries.CountPendingAbyssalWantsByUser(ctx, userID)
+		if err != nil {
+			logging.Errorf("abyssal wants: count pending for user %d: %v", userID, err)
+			return 0
+		}
+		own = abyssalWantsPerAccount - n
+	}
+	return int(max(0, min(own, abyssalWantsPendingCeiling-total)))
+}
+
 func (app *Application) refreshAbyssalWants(ctx context.Context) (stored int, limited bool) {
 	now := time.Now().UTC()
 	_ = app.queries.PruneAbyssalWants(ctx, now.Add(-abyssalWantKeep))

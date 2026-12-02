@@ -1425,7 +1425,7 @@ func (app *Application) buildAssetMatrixFromStore(ctx context.Context, userID in
 				ix := app.newAssetIndex(ctx, items)
 				if shipIt, ok := ix.byID[shipRow.ItemID]; ok {
 					subItems := collectSubtreeAssets(ix, shipIt)
-					lk := app.buildAssetLookupsForItems(ctx, subItems, st.buyBasis, !app.isDemoUser(ctx, userID))
+					lk := app.buildAssetLookupsForItems(ctx, subItems, st.buyBasis, app.abyssalWantRequester(ctx, userID))
 					cd := &assetCharData{ch: ch, items: items, ix: ix}
 					m.Inspector = app.buildAssetInspector(ctx, cd, shipIt, stPage, lk)
 				}

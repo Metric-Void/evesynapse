@@ -569,6 +569,12 @@ type AskEvidence struct {
 	Count     int64
 }
 
+// AbyssalWant is one mutated item to have its rolls fetched.
+type AbyssalWant struct {
+	ItemID int64
+	TypeID int64
+}
+
 // Note words the asks for the line beside an unpriced item, with
 // the warning that they are not a price.
 func (a AskEvidence) Note() string {
@@ -1289,6 +1295,11 @@ type Deps interface {
 	// gap with a warning, never used as a price. ok is false when
 	// the type is priced or nobody is asking.
 	AskEvidence(ctx context.Context, typeID int64) (AskEvidence, bool)
+	// QueueAbyssalWants queues mutated items for the worker's dogma
+	// fetch under source, for userID (0 when signed out), within the
+	// queue's limits. It returns the item IDs now pending: newly
+	// queued or already waiting.
+	QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []AbyssalWant) map[int64]bool
 	LoadCorpSnapshot(ctx context.Context, characterID int64, kind string, out any) bool
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData
