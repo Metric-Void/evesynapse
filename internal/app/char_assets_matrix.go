@@ -644,7 +644,13 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	// unmarshaling asset snapshots or pricing items on render.
 	useStoredRows := false
 	if st.query == "" && len(syncedChars) > 0 {
-		if storedIDs, err := app.queries.ListAssetItemValueCharactersByUser(ctx, userID); err == nil && len(storedIDs) > 0 {
+		syncedIDs := make([]int64, len(syncedChars))
+		for i, ch := range syncedChars {
+			syncedIDs[i] = ch.CharacterID
+		}
+		if storedIDs, err := app.queries.ListAssetItemValueCharactersIn(ctx, db.ListAssetItemValueCharactersInParams{
+			UserID: userID, CharacterIds: syncedIDs,
+		}); err == nil && len(storedIDs) > 0 {
 			storedSet := make(map[int64]bool, len(storedIDs))
 			for _, id := range storedIDs {
 				storedSet[id] = true
@@ -704,7 +710,15 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	view.Loaded = len(datas) > 0
 	view.Warming = !view.Loaded
 
-	lk := app.buildAssetLookupsForItems(ctx, allItems, st.buyBasis, app.abyssalWantRequester(ctx, userID))
+	// A search prices only what it can show: its hits, and what a hit
+	// that holds things carries (a ship is worth its contents). Every
+	// item still gets its type facts (ship, volume) for the directory.
+	// A page view never queues abyssal reads; the worker's fold does.
+	priced := allItems
+	if st.query != "" {
+		priced = assetSearchPricedItems(datas, st.query)
+	}
+	lk := app.buildAssetLookupsPriced(ctx, allItems, priced, st.buyBasis, 0)
 
 	// The directory, from the stored folds with a counts-only
 	// fallback for characters whose first fold has not landed.
@@ -732,6 +746,13 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 // abyssal lookups for a specific slice of assets (used by search,
 // ship inspector, and unfolded character fallback).
 func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []esi.Asset, buyBasis bool, queueFor int64) assetLookups {
+	return app.buildAssetLookupsPriced(ctx, items, items, buyBasis, queueFor)
+}
+
+// buildAssetLookupsPriced is buildAssetLookupsForItems with prices and
+// abyssal rolls read for priced alone (a subset of items): the type
+// facts (ship, volume, group, meta, category) still cover every item.
+func (app *Application) buildAssetLookupsPriced(ctx context.Context, items, priced []esi.Asset, buyBasis bool, queueFor int64) assetLookups {
 	typeSet := make(map[int64]bool)
 	for _, it := range items {
 		typeSet[it.TypeID] = true
@@ -740,11 +761,19 @@ func (app *Application) buildAssetLookupsForItems(ctx context.Context, items []e
 	for id := range typeSet {
 		typeIDs = append(typeIDs, id)
 	}
-	itemPrices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	pricedSet := make(map[int64]bool)
+	for _, it := range priced {
+		pricedSet[it.TypeID] = true
+	}
+	pricedTypes := make([]int64, 0, len(pricedSet))
+	for id := range pricedSet {
+		pricedTypes = append(pricedTypes, id)
+	}
+	itemPrices, err := app.GetItemPrices(ctx, defaultMarketRegion, pricedTypes)
 	if err != nil {
 		logging.Errorf("assets: prices: %v", err)
 	}
-	abyssals := app.loadAssetAbyssals(ctx, items, typeIDs, queueFor)
+	abyssals := app.loadAssetAbyssals(ctx, priced, pricedTypes, queueFor)
 	now := time.Now().UTC()
 
 	typePrice := func(typeID int64) (float64, bool) {

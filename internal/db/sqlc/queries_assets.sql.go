@@ -74,6 +74,26 @@ func (q *Queries) CountAssetItemValuesByUser(ctx context.Context, userID int64) 
 	return count, err
 }
 
+const deleteAssetItemValuesExcept = `-- name: DeleteAssetItemValuesExcept :exec
+DELETE FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = $2
+  AND NOT (item_id = ANY($3::bigint[]))
+`
+
+type DeleteAssetItemValuesExceptParams struct {
+	UserID      int64   `json:"user_id"`
+	CharacterID int64   `json:"character_id"`
+	KeepItemIds []int64 `json:"keep_item_ids"`
+}
+
+// The rows of items the fold no longer holds (unchanged rows keep their
+// old stamp, so the fold's own item list says what stays).
+func (q *Queries) DeleteAssetItemValuesExcept(ctx context.Context, arg DeleteAssetItemValuesExceptParams) error {
+	_, err := q.db.Exec(ctx, deleteAssetItemValuesExcept, arg.UserID, arg.CharacterID, arg.KeepItemIds)
+	return err
+}
+
 const deleteAssetItemValuesForCharacter = `-- name: DeleteAssetItemValuesForCharacter :exec
 DELETE FROM asset_item_values
 WHERE user_id = $1 AND character_id = $2
@@ -86,24 +106,6 @@ type DeleteAssetItemValuesForCharacterParams struct {
 
 func (q *Queries) DeleteAssetItemValuesForCharacter(ctx context.Context, arg DeleteAssetItemValuesForCharacterParams) error {
 	_, err := q.db.Exec(ctx, deleteAssetItemValuesForCharacter, arg.UserID, arg.CharacterID)
-	return err
-}
-
-const deleteAssetItemValuesOlder = `-- name: DeleteAssetItemValuesOlder :exec
-DELETE FROM asset_item_values
-WHERE user_id = $1
-  AND character_id = $2
-  AND computed_at < $3
-`
-
-type DeleteAssetItemValuesOlderParams struct {
-	UserID      int64     `json:"user_id"`
-	CharacterID int64     `json:"character_id"`
-	FoldAt      time.Time `json:"fold_at"`
-}
-
-func (q *Queries) DeleteAssetItemValuesOlder(ctx context.Context, arg DeleteAssetItemValuesOlderParams) error {
-	_, err := q.db.Exec(ctx, deleteAssetItemValuesOlder, arg.UserID, arg.CharacterID, arg.FoldAt)
 	return err
 }
 
@@ -371,8 +373,7 @@ SELECT EXISTS (
       AND v.character_id = $2
       AND v.is_abyssal
       AND v.price_tier = 'abyssal_pending'
-      AND a.est_value IS NOT NULL
-      AND a.est_value > 0
+      AND a.scored_at IS NOT NULL
 )::bool AS has_scored
 `
 
@@ -486,12 +487,24 @@ func (q *Queries) ListAssetCanCards(ctx context.Context, arg ListAssetCanCardsPa
 	return items, nil
 }
 
-const listAssetItemValueCharactersByUser = `-- name: ListAssetItemValueCharactersByUser :many
-SELECT DISTINCT character_id FROM asset_item_values WHERE user_id = $1
+const listAssetItemValueCharactersIn = `-- name: ListAssetItemValueCharactersIn :many
+SELECT c::bigint AS character_id
+FROM unnest($1::bigint[]) AS c
+WHERE EXISTS (
+    SELECT 1 FROM asset_item_values v
+    WHERE v.user_id = $2 AND v.character_id = c
+)
 `
 
-func (q *Queries) ListAssetItemValueCharactersByUser(ctx context.Context, userID int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, listAssetItemValueCharactersByUser, userID)
+type ListAssetItemValueCharactersInParams struct {
+	CharacterIds []int64 `json:"character_ids"`
+	UserID       int64   `json:"user_id"`
+}
+
+// Which of these characters have stored per-item rows: one index probe
+// each, not a scan of the account's rows.
+func (q *Queries) ListAssetItemValueCharactersIn(ctx context.Context, arg ListAssetItemValueCharactersInParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listAssetItemValueCharactersIn, arg.CharacterIds, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1054,6 +1067,31 @@ ON CONFLICT (user_id, character_id, item_id) DO UPDATE SET
     price_tier        = EXCLUDED.price_tier,
     price_asof        = EXCLUDED.price_asof,
     computed_at       = EXCLUDED.computed_at
+WHERE (asset_item_values.location_id, asset_item_values.location_type, asset_item_values.division,
+       asset_item_values.parent_item_id, asset_item_values.ancestor_ids, asset_item_values.has_children,
+       asset_item_values.type_id, asset_item_values.group_id, asset_item_values.category_id,
+       asset_item_values.meta_group, asset_item_values.is_ship, asset_item_values.is_singleton,
+       asset_item_values.is_blueprint_copy, asset_item_values.is_abyssal, asset_item_values.assembled,
+       asset_item_values.name, asset_item_values.type_name, asset_item_values.quantity, asset_item_values.volume,
+       asset_item_values.est_value, asset_item_values.value_buy, asset_item_values.has_value, asset_item_values.has_buy,
+       asset_item_values.inside_est_value, asset_item_values.inside_value_buy, asset_item_values.inside_volume,
+       asset_item_values.inside_stacks, asset_item_values.inside_unpriced, asset_item_values.sub_slots,
+       asset_item_values.high_slots, asset_item_values.mid_slots, asset_item_values.low_slots,
+       asset_item_values.rig_slots, asset_item_values.cargo_stacks, asset_item_values.price_tier,
+       asset_item_values.price_asof)
+  IS DISTINCT FROM
+      (EXCLUDED.location_id, EXCLUDED.location_type, EXCLUDED.division,
+       EXCLUDED.parent_item_id, EXCLUDED.ancestor_ids, EXCLUDED.has_children,
+       EXCLUDED.type_id, EXCLUDED.group_id, EXCLUDED.category_id,
+       EXCLUDED.meta_group, EXCLUDED.is_ship, EXCLUDED.is_singleton,
+       EXCLUDED.is_blueprint_copy, EXCLUDED.is_abyssal, EXCLUDED.assembled,
+       EXCLUDED.name, EXCLUDED.type_name, EXCLUDED.quantity, EXCLUDED.volume,
+       EXCLUDED.est_value, EXCLUDED.value_buy, EXCLUDED.has_value, EXCLUDED.has_buy,
+       EXCLUDED.inside_est_value, EXCLUDED.inside_value_buy, EXCLUDED.inside_volume,
+       EXCLUDED.inside_stacks, EXCLUDED.inside_unpriced, EXCLUDED.sub_slots,
+       EXCLUDED.high_slots, EXCLUDED.mid_slots, EXCLUDED.low_slots,
+       EXCLUDED.rig_slots, EXCLUDED.cargo_stacks, EXCLUDED.price_tier,
+       EXCLUDED.price_asof)
 `
 
 type UpsertAssetItemValuesBatchParams struct {
@@ -1099,6 +1137,8 @@ type UpsertAssetItemValuesBatchParams struct {
 	PriceAsofUnixs    []int64   `json:"price_asof_unixs"`
 }
 
+// A row whose contents did not change is left as it is: a fold rewrites
+// only what moved.
 func (q *Queries) UpsertAssetItemValuesBatch(ctx context.Context, arg UpsertAssetItemValuesBatchParams) error {
 	_, err := q.db.Exec(ctx, upsertAssetItemValuesBatch,
 		arg.UserID,

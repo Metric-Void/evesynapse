@@ -282,13 +282,42 @@ ON CONFLICT (user_id, character_id, item_id) DO UPDATE SET
     cargo_stacks      = EXCLUDED.cargo_stacks,
     price_tier        = EXCLUDED.price_tier,
     price_asof        = EXCLUDED.price_asof,
-    computed_at       = EXCLUDED.computed_at;
+    computed_at       = EXCLUDED.computed_at
+-- A row whose contents did not change is left as it is: a fold rewrites
+-- only what moved.
+WHERE (asset_item_values.location_id, asset_item_values.location_type, asset_item_values.division,
+       asset_item_values.parent_item_id, asset_item_values.ancestor_ids, asset_item_values.has_children,
+       asset_item_values.type_id, asset_item_values.group_id, asset_item_values.category_id,
+       asset_item_values.meta_group, asset_item_values.is_ship, asset_item_values.is_singleton,
+       asset_item_values.is_blueprint_copy, asset_item_values.is_abyssal, asset_item_values.assembled,
+       asset_item_values.name, asset_item_values.type_name, asset_item_values.quantity, asset_item_values.volume,
+       asset_item_values.est_value, asset_item_values.value_buy, asset_item_values.has_value, asset_item_values.has_buy,
+       asset_item_values.inside_est_value, asset_item_values.inside_value_buy, asset_item_values.inside_volume,
+       asset_item_values.inside_stacks, asset_item_values.inside_unpriced, asset_item_values.sub_slots,
+       asset_item_values.high_slots, asset_item_values.mid_slots, asset_item_values.low_slots,
+       asset_item_values.rig_slots, asset_item_values.cargo_stacks, asset_item_values.price_tier,
+       asset_item_values.price_asof)
+  IS DISTINCT FROM
+      (EXCLUDED.location_id, EXCLUDED.location_type, EXCLUDED.division,
+       EXCLUDED.parent_item_id, EXCLUDED.ancestor_ids, EXCLUDED.has_children,
+       EXCLUDED.type_id, EXCLUDED.group_id, EXCLUDED.category_id,
+       EXCLUDED.meta_group, EXCLUDED.is_ship, EXCLUDED.is_singleton,
+       EXCLUDED.is_blueprint_copy, EXCLUDED.is_abyssal, EXCLUDED.assembled,
+       EXCLUDED.name, EXCLUDED.type_name, EXCLUDED.quantity, EXCLUDED.volume,
+       EXCLUDED.est_value, EXCLUDED.value_buy, EXCLUDED.has_value, EXCLUDED.has_buy,
+       EXCLUDED.inside_est_value, EXCLUDED.inside_value_buy, EXCLUDED.inside_volume,
+       EXCLUDED.inside_stacks, EXCLUDED.inside_unpriced, EXCLUDED.sub_slots,
+       EXCLUDED.high_slots, EXCLUDED.mid_slots, EXCLUDED.low_slots,
+       EXCLUDED.rig_slots, EXCLUDED.cargo_stacks, EXCLUDED.price_tier,
+       EXCLUDED.price_asof);
 
--- name: DeleteAssetItemValuesOlder :exec
+-- name: DeleteAssetItemValuesExcept :exec
+-- The rows of items the fold no longer holds (unchanged rows keep their
+-- old stamp, so the fold's own item list says what stays).
 DELETE FROM asset_item_values
 WHERE user_id = sqlc.arg(user_id)
   AND character_id = sqlc.arg(character_id)
-  AND computed_at < sqlc.arg(fold_at);
+  AND NOT (item_id = ANY(sqlc.arg(keep_item_ids)::bigint[]));
 
 -- name: DeleteAssetItemValuesForCharacter :exec
 DELETE FROM asset_item_values
@@ -297,8 +326,15 @@ WHERE user_id = sqlc.arg(user_id) AND character_id = sqlc.arg(character_id);
 -- name: CountAssetItemValuesByUser :one
 SELECT COUNT(*) FROM asset_item_values WHERE user_id = sqlc.arg(user_id);
 
--- name: ListAssetItemValueCharactersByUser :many
-SELECT DISTINCT character_id FROM asset_item_values WHERE user_id = sqlc.arg(user_id);
+-- name: ListAssetItemValueCharactersIn :many
+-- Which of these characters have stored per-item rows: one index probe
+-- each, not a scan of the account's rows.
+SELECT c::bigint AS character_id
+FROM unnest(sqlc.arg(character_ids)::bigint[]) AS c
+WHERE EXISTS (
+    SELECT 1 FROM asset_item_values v
+    WHERE v.user_id = sqlc.arg(user_id) AND v.character_id = c
+);
 
 -- name: HasAssetItemValuesForCharacter :one
 SELECT EXISTS (
@@ -314,8 +350,7 @@ SELECT EXISTS (
       AND v.character_id = sqlc.arg(character_id)
       AND v.is_abyssal
       AND v.price_tier = 'abyssal_pending'
-      AND a.est_value IS NOT NULL
-      AND a.est_value > 0
+      AND a.scored_at IS NOT NULL
 )::bool AS has_scored;
 
 -- name: GetAssetItemValueByItem :one

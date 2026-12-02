@@ -209,4 +209,29 @@ func TestFoldAssetLocationValues(t *testing.T) {
 		"abyssal estimate",
 		"Rolls requested",
 	)
+
+	// A later fold writes only what moved: the Tritanium stack leaves
+	// the snapshot and loses its row, the unchanged abyssal row keeps
+	// its stamp, and the place total follows.
+	if _, err := f.app.db.ExecContext(ctx, `UPDATE asset_item_values SET computed_at = computed_at - interval '1 hour' WHERE user_id = $1`, f.userID); err != nil {
+		t.Fatalf("age item rows: %v", err)
+	}
+	seedSnapshot(t, f.q, fixtureCharA, esi.SnapAssets, []esi.Asset{
+		{ItemID: 990001, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 1030000990002, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+	})
+	f.app.foldAssetLocationValues(ctx, f.ch, true)
+	var gone int
+	if err := f.app.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM asset_item_values WHERE user_id = $1 AND item_id = 990003`, f.userID).Scan(&gone); err != nil || gone != 0 {
+		t.Errorf("departed Tritanium rows = %d (%v), want 0", gone, err)
+	}
+	var keptAge float64
+	if err := f.app.db.QueryRowContext(ctx, `SELECT EXTRACT(EPOCH FROM now() - computed_at) FROM asset_item_values WHERE user_id = $1 AND item_id = 990001`, f.userID).Scan(&keptAge); err != nil || keptAge < 1800 {
+		t.Errorf("unchanged abyssal row age = %.0fs (%v), want its old stamp kept", keptAge, err)
+	}
+	if err := f.app.db.QueryRowContext(ctx,
+		`SELECT est_value FROM asset_location_values WHERE user_id = $1 AND character_id = $2 AND location_id = $3`,
+		f.userID, f.ch.CharacterID, nestStation).Scan(&locMark); err != nil || locMark != 185000000 {
+		t.Errorf("loc est_value after refold = %v (%v), want 185000000", locMark, err)
+	}
 }
