@@ -272,7 +272,8 @@
 .cs-tab.on .cs-chev::after { content: "▴"; color: var(--accent); }
 .cs-count {
   background: var(--accent); color: #16100b; border-radius: var(--r-xs);
-  font-size: var(--fs-xs); font-weight: 700; padding: 0 0.42rem; line-height: 1.35;
+  font-family: var(--font-num); font-size: var(--fs-xs); font-weight: var(--fw-num-strong);
+  padding: 0 0.42rem; line-height: 1.35;
 }
 .cs-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0.9rem; }
 .cs-clear { color: var(--muted); }
@@ -496,7 +497,7 @@
 .cs-count strong { color: #000; }
 /* In the count bar the count rides at roomier padding and
    lighter weight, matching the shared small radius. */
-.cs-countbar .cs-count { padding: 0.25rem 0.52rem; font-weight: 500; border-radius: var(--r-xs); }
+.cs-countbar .cs-count { padding: 0.25rem 0.52rem; font-weight: var(--fw-num); border-radius: var(--r-xs); }
 .cs-counthint { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 /* The live pill sits beside the count; the hint keeps the far end. */
 .cs-live-pill { margin-right: auto; margin-left: -0.5rem; }
@@ -569,7 +570,7 @@
   border: 1px solid color-mix(in srgb, var(--v-good, #34d399) 50%, transparent); border-radius: var(--r-xs);
 }
 .cs-row-title {
-  color: var(--text-bright); font-weight: 500; font-size: var(--fs-xs);
+  color: var(--text-bright); font-size: var(--fs-sm);
   margin-top: 0.25rem; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 16.25rem;
 }
@@ -582,18 +583,15 @@
    (see the 45rem block below); the desktop row's head
    cell has no room for it and stays as it was. */
 .cs-row-issuer { display: none; }
-.cs-itemline { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-xs); margin-bottom: 0.25rem; }
+.cs-itemline { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); margin-bottom: 0.25rem; }
 .cs-itemline:last-child { margin-bottom: 0; }
-.cs-line-name { color: var(--text-bright); font-weight: 500; }
+.cs-line-name { color: var(--text-bright); }
 /* A row's words (title, issuer line, item names, "priced 86 of 86
    lines", expiry) keep the body face's digits; prices, values and
    quantities stay in the numeral face their cells give them. */
 .cs-row :is(.cs-row-title, .cs-row-meta, .cs-row-issuer, .cs-line-name, .cs-morelines, .cs-priced, .cs-expires, .cs-place) { font-family: var(--font-body); }
 .cs-qty { color: #ff9848; }
-.cs-wants {
-  color: var(--muted); font-weight: 700; font-size: var(--fs-2xs);
-  text-transform: uppercase; letter-spacing: 0.05em;
-}
+.cs-wants { color: var(--muted); }
 /* The contents cap's overflow line: a quiet text button
    under the fifth line; clicking it toggles the row's
    drawer, where the full contents list. */
@@ -614,8 +612,9 @@
 .cs-pill.co { background: var(--v-good-bg, rgba(6, 40, 24, 0.5)); border: 1px solid color-mix(in srgb, var(--v-good, #34d399) 35%, transparent); color: var(--v-good-ink, #a7f3d0); }
 
 .cs-cell-value {
-  font-weight: 700; font-size: var(--fs-sm); color: var(--text-bright);
-  white-space: nowrap; margin-top: 0.15rem;
+  font-family: var(--font-num); font-weight: var(--fw-num-strong);
+  font-size: var(--fs-md); font-variant-numeric: tabular-nums;
+  color: var(--text-bright); white-space: nowrap; margin-top: 0.15rem;
 }
 .cs-psub { font-size: var(--fs-xs); margin-top: 0.15rem; }
 .cs-psub.amber { color: var(--v-warn, #fbbf24); }
@@ -627,7 +626,7 @@
 .cs-place {
   display: inline-block; max-width: calc(100% - 62px); vertical-align: bottom;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  font-weight: 500; font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 .cs-expires { font-size: var(--fs-xs); color: var(--muted); margin-top: 0.25rem; }
 .cs-copy {
@@ -656,6 +655,7 @@
 .cs-pgrid {
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem;
 }
+.cs-pgrid.cd-cards-single { grid-template-columns: minmax(0, 1fr); }
 .cs-dcard {
   background: rgba(255, 242, 226, 0.055);
   border: 1px solid rgba(255, 190, 130, 0.22);
@@ -675,7 +675,7 @@
 .cs-dnote { margin: 0 0 0.4rem; color: var(--muted); font-size: var(--fs-xs); }
 .cs-aline {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 0.25rem 0; font-size: var(--fs-xs);
+  padding: 0.35rem 0; font-size: var(--fs-sm);
   border-bottom: 1px solid rgba(255, 180, 120, 0.05);
 }
 .cs-aline:last-child { border-bottom: 0; }
@@ -689,25 +689,25 @@
 }
 .cs-aline-l { min-width: 0; }
 .cs-gchip {
-  padding: 0.1rem 0.4rem; font-size: var(--fs-2xs); border-radius: var(--r-xs);
+  padding: 0.1rem 0.4rem; border-radius: var(--r-xs);
   background: rgba(255, 240, 220, 0.09); color: #d8c6b2;
 }
 .cs-aq { color: #ff882e; }
-.cs-tp { font-size: var(--fs-2xs); color: var(--v-good, #34d399); text-align: right; flex: none; }
+.cs-tp { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--v-good, #34d399); text-align: right; flex: none; }
 .cs-tp.un { color: var(--v-warn, #fbbf24); }
-.cs-tnote { display: block; color: var(--muted); font-size: var(--fs-2xs); }
-.cs-tp.un .cs-tnote { color: inherit; font-size: var(--fs-xs); }
+.cs-tnote { display: block; color: var(--muted); font-size: var(--fs-xs); }
+.cs-tp.un .cs-tnote { color: inherit; }
 .cs-srow {
   display: flex; justify-content: space-between; gap: 1rem;
-  font-size: var(--fs-xs); padding: 0.2rem 0;
+  font-size: var(--fs-sm); padding: 0.25rem 0;
 }
 .cs-sk { color: var(--muted); }
-.cs-sv { color: var(--text-bright); }
+.cs-sv { color: var(--text-bright); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .cs-srow.sp {
   border-top: 1px solid color-mix(in srgb, var(--glass-edge) 40%, transparent);
   padding-top: 0.35rem; margin-top: 0.2rem;
 }
-.cs-srow.sp .cs-sv { color: var(--v-good, #34d399); font-weight: 700; }
+.cs-srow.sp .cs-sv { color: var(--v-good, #34d399); font-weight: var(--fw-num-strong); }
 .cs-srow.sp.neg .cs-sv { color: var(--neg); }
 .cs-dfoot { margin-top: auto; padding-top: 0.5rem; }
 .cs-dfoot-in {
@@ -720,10 +720,10 @@
 .cs-attr { margin-bottom: 0.5rem; }
 .cs-attr-r {
   display: flex; justify-content: space-between; gap: 1rem;
-  font-size: var(--fs-2xs); margin-bottom: 0.15rem;
+  font-size: var(--fs-sm); margin-bottom: 0.2rem;
 }
 .cs-attr-n { color: var(--text); }
-.cs-attr-v { font-weight: 600; }
+.cs-attr-v { font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; }
 .cs-telbar {
   height: 6px; border-radius: 3px; overflow: hidden;
   background: rgba(255, 255, 255, 0.10);
@@ -748,11 +748,16 @@
 .cd-title { margin: 0.35rem 0 0.15rem; }
 .cd-sub { margin: 0 0 0.8rem; color: var(--muted); font-size: var(--fs-sm); }
 .cd-figs {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.6rem 1.4rem;
-  padding: 0.7rem 0 0.2rem; border-top: 1px solid var(--box-edge);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem 1.4rem;
+  padding: 0.8rem 0 0.2rem; border-top: 1px solid var(--box-edge);
 }
-.cd-fig { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.cd-fig { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; container-type: inline-size; }
+.cd-fig .cs-cell-value {
+  font-size: var(--fs-xl);
+  font-size: clamp(var(--fs-md), 8cqi, var(--fs-2xl));
+  line-height: 1.15; margin-top: 0;
+}
 .cd-figsub { font-size: var(--fs-xs); color: var(--muted); }
 .cd-spread { color: var(--deal); }
 .cd-spread.neg { color: var(--neg); }
@@ -761,7 +766,7 @@
 .cd-note { margin: 0.6rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
 .cd-dealbadge {
   color: var(--deal); border: 1px solid var(--deal); border-radius: var(--r-xs);
-  padding: 0.05rem 0.5rem; font-size: var(--fs-xs); font-weight: 600;
+  padding: 0.05rem 0.5rem;
   background: color-mix(in srgb, var(--deal) 12%, transparent);
 }
 .cd-dealnote { color: var(--muted); font-size: var(--fs-xs); }
@@ -771,8 +776,7 @@
   gap: 0.55rem 1.4rem; margin: 0.2rem 0 0;
 }
 .cd-kv > div { min-width: 0; }
-.cd-kv dt { color: var(--muted); font-size: var(--fs-xs); }
-.cd-kv dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+.cd-kv dd { margin: 0.15rem 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* The Full mutaplasmid card's words under its rolls. */
 .cd-abnotes {
   margin-top: 0.7rem; padding-top: 0.6rem;
@@ -836,7 +840,7 @@
 .cs-rolltag[aria-pressed="true"] { color: var(--text-bright); border-bottom-style: solid; }
 .cs-aline.ab-on { box-shadow: inset 3px 0 0 var(--accent); }
 .cs-tel[hidden] { display: none; }
-.cs-tel-name { margin: 0 0 0.55rem; font-weight: 600; color: var(--text-bright); }
+.cs-tel-name { margin: 0 0 0.55rem; font-size: var(--fs-md); color: var(--text-bright); }
 .cs-tel-id {
   display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
   margin-top: 0.6rem; padding-top: 0.5rem;
@@ -992,7 +996,7 @@
   .cs-gchip:not(.want) { display: none; }
   .cs-aq { white-space: nowrap; }
   .cs-aline-l { flex: 1 1 55%; }
-  .cs-tp { flex: 0 1 45%; font-size: var(--fs-xs); }
+  .cs-tp { flex: 0 1 45%; }
 }
 
 /* ---- touch targets ----

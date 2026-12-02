@@ -1655,7 +1655,7 @@ footer .hash-pop {
    rule. */
 .badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
 .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok,
-.iw-state, .co-state, .cs-type, .fit-chip-state, .ov-tag-warn,
+.iw-state, .co-state, .cs-type, .cs-wants, .fit-chip-state, .ov-tag-warn,
 .jb-state, .ct-flag, .ov-live, .pc-type {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
@@ -1683,7 +1683,7 @@ footer .hash-pop {
 /* Data chip: a small box that holds data, not a status (a colony
    and its timer, a container's item count, a contract's volume):
    the body face, in the case it was written. */
-.lchip, .ov-pipill, span.cs-pill, .fo-pill:not(.fo-state), .fl-tag {
+.lchip, .ov-pipill, span.cs-pill, .cs-gchip, .cd-dealbadge, .fo-pill:not(.fo-state), .fl-tag {
   font-family: var(--font-body);
   font-size: var(--fs-xs);
   font-weight: 400;
@@ -1693,7 +1693,7 @@ footer .hash-pop {
 /* Label: names a field, a filter group, a legend or a chart. Column
    headers (thead th) are labels too, in their own brighter ink on
    the header band. */
-.field-label, .cs-field, .cs-drawer-label, .cs-cell-label,
+.field-label, .cs-field, .cs-drawer-label, .cs-cell-label, .cd-kv dt,
 label > small:first-child, .lp-field > span, .mb-minvol > span, .fchips-label,
 .cs-hunts-label, .ap-label, .sov-pick-l, .kb-f-l, .pi-field > span, .co-pick > span,
 .sc-sys > span, .pi-watch label > span, .fit-boost-fields label > span,
