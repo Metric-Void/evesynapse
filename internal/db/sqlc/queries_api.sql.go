@@ -37,16 +37,17 @@ func (q *Queries) AddAPIKeyUsage(ctx context.Context, arg AddAPIKeyUsageParams) 
 }
 
 const addAbyssalWant = `-- name: AddAbyssalWant :execrows
-INSERT INTO abyssal_wants (item_id, type_id, key_id, requested_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO abyssal_wants (item_id, type_id, key_id, source, requested_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (item_id) DO NOTHING
 `
 
 type AddAbyssalWantParams struct {
-	ItemID      int64     `json:"item_id"`
-	TypeID      int64     `json:"type_id"`
-	KeyID       int64     `json:"key_id"`
-	RequestedAt time.Time `json:"requested_at"`
+	ItemID      int64         `json:"item_id"`
+	TypeID      int64         `json:"type_id"`
+	KeyID       sql.NullInt64 `json:"key_id"`
+	Source      string        `json:"source"`
+	RequestedAt time.Time     `json:"requested_at"`
 }
 
 // A caller's request to price a mutated item the corpus has not
@@ -56,6 +57,7 @@ func (q *Queries) AddAbyssalWant(ctx context.Context, arg AddAbyssalWantParams) 
 		arg.ItemID,
 		arg.TypeID,
 		arg.KeyID,
+		arg.Source,
 		arg.RequestedAt,
 	)
 	if err != nil {
@@ -80,8 +82,28 @@ func (q *Queries) CountAPIKeysCreatedSince(ctx context.Context, arg CountAPIKeys
 	return count, err
 }
 
+const countAbyssalWantsBySourceSince = `-- name: CountAbyssalWantsBySourceSince :one
+SELECT COUNT(*) FROM abyssal_wants
+WHERE source = $1::text
+  AND requested_at >= $2::timestamptz
+`
+
+type CountAbyssalWantsBySourceSinceParams struct {
+	Source string    `json:"source"`
+	Since  time.Time `json:"since"`
+}
+
+func (q *Queries) CountAbyssalWantsBySourceSince(ctx context.Context, arg CountAbyssalWantsBySourceSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAbyssalWantsBySourceSince, arg.Source, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAbyssalWantsSince = `-- name: CountAbyssalWantsSince :one
-SELECT COUNT(*) FROM abyssal_wants WHERE key_id = $1 AND requested_at >= $2::timestamptz
+SELECT COUNT(*) FROM abyssal_wants
+WHERE key_id = $1::bigint
+  AND requested_at >= $2::timestamptz
 `
 
 type CountAbyssalWantsSinceParams struct {
