@@ -445,16 +445,26 @@ func TestPricingColdStartDailyBackfill(t *testing.T) {
 		typeID int64 = 943001
 	)
 
+	// The last five days trade near their highs on a wide range
+	// (about 20%): their Mark leans toward the sell side the way a
+	// live row's does. The rest average at the midpoint and keep
+	// Mark at HMid.
 	days := make([]esi.MarketHistoryDay, 0, 20)
+	leaned := make(map[string]bool)
 	for d := 20; d >= 1; d-- {
-		days = append(days, esi.MarketHistoryDay{
+		day := esi.MarketHistoryDay{
 			Date:       now.AddDate(0, 0, -d).Format(time.DateOnly),
 			Highest:    110 + float64(20-d),
 			Lowest:     90 + float64(20-d),
 			Average:    100 + float64(20-d),
 			Volume:     300,
 			OrderCount: 12,
-		})
+		}
+		if d <= 5 {
+			day.Average = day.Highest - 2
+			leaned[day.Date] = true
+		}
+		days = append(days, day)
 	}
 
 	run := func(lowRAM bool) (db.MarketHistoryAnchor, map[string]float64) {
@@ -497,7 +507,15 @@ func TestPricingColdStartDailyBackfill(t *testing.T) {
 			if r.Source != pricing.SourceHistoryBackfill {
 				t.Errorf("lowRAM=%v: backfill source = %q, want %q", lowRAM, r.Source, pricing.SourceHistoryBackfill)
 			}
-			marks[r.PriceDate.Format(time.DateOnly)] = r.Mark
+			date := r.PriceDate.Format(time.DateOnly)
+			marks[date] = r.Mark
+			if leaned[date] {
+				if r.Mark <= r.HMid || r.Mark > r.Sell {
+					t.Errorf("lowRAM=%v: %s mark = %v, want above h_mid %v and at most sell %v", lowRAM, date, r.Mark, r.HMid, r.Sell)
+				}
+			} else if math.Abs(r.Mark-r.HMid) > 1e-9 {
+				t.Errorf("lowRAM=%v: %s mark = %v, want h_mid %v", lowRAM, date, r.Mark, r.HMid)
+			}
 		}
 		return anchor, marks
 	}

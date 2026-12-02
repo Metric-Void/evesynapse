@@ -2784,7 +2784,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			case l.Tier == module.AppraisalTierAbyssal:
 				pl.BasisText = "Our abyssal estimate: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierWorth:
-				pl.BasisText = "Forge recent trades: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Forge market price (Mark): " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierBestSell:
 				pl.BasisText = "Forge best sell: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFallback:
