@@ -596,6 +596,13 @@ func TestTrueValueLeafPriceHouseOrder(t *testing.T) {
 	}
 	// The exotic leaf's stored estimate from an earlier pass.
 	seedTrueValue(t, q, 7001, 90, 123, 2)
+	// The Forge's market is swept (the pass waits until it is), but
+	// prices neither leaf.
+	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
+		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed stats: %v", err)
+	}
 
 	app.refreshTrueValues(ctx)
 
@@ -1062,7 +1069,8 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 // materializes into market_item_prices as contract_history, keeps
 // its age for 30 days when asks thin out, and clears once expired; a
 // type with fewer than 5 qualifying asks or with a market price does
-// not take a contract-only estimate.
+// not take a contract-only estimate, and one that gains a market price
+// loses it. With no Forge market price at all the pass waits.
 func TestTrueValueContractOnlyPrices(t *testing.T) {
 	transport := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, transport)
@@ -1103,14 +1111,6 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 		FetchedAt: now, CachedUntil: mustTime("2999-01-01T00:00:00Z"),
 	}); err != nil {
 		t.Fatalf("seed guide meta: %v", err)
-	}
-	for _, st := range []db.UpsertMarketRegionStatParams{
-		{RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: defaultMarketRegion, TypeID: 28262, BestSell: 25_000_000, TypicalSell: 25_000_000, AvgDailyVolume: 5, UpdatedAt: now},
-	} {
-		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
-			t.Fatalf("seed stats: %v", err)
-		}
 	}
 	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
 		SolarSystemID: trueValueReferenceSystemID, Activity: "manufacturing", CostIndex: 0.02,
@@ -1179,7 +1179,28 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 		VALUES (28263, 0, 1000000, 5, 'contract_asks', $1, $2)`, now, trueValueProfileVersion); err != nil {
 		t.Fatalf("seed retired row: %v", err)
 	}
+	// Type 28262 carries a contract estimate from before it had a
+	// market price: once the market prices it, the pass clears it.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at, profile_version)
+		VALUES (28262, 0, 9000000, 5, 'listing', $1, $2)`, now, trueValueProfileVersion); err != nil {
+		t.Fatalf("seed stale contract row: %v", err)
+	}
 
+	// No Forge market price yet: the pass waits instead of taking
+	// every contract item for contract-only.
+	app.refreshTrueValues(ctx)
+	if _, err := q.GetTrueValue(ctx, 28260); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("pass without market prices wrote 28260 (err %v), want it to wait", err)
+	}
+
+	for _, st := range []db.UpsertMarketRegionStatParams{
+		{RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: defaultMarketRegion, TypeID: 28262, BestSell: 25_000_000, TypicalSell: 25_000_000, AvgDailyVolume: 5, UpdatedAt: now},
+	} {
+		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
+			t.Fatalf("seed stats: %v", err)
+		}
+	}
 	app.refreshTrueValues(ctx)
 
 	got, err := q.GetTrueValue(ctx, 28260)
@@ -1203,8 +1224,8 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 	if ip, ok := app.GetItemPrice(ctx, defaultMarketRegion, 28261); ok && ip.Source == pricing.SourceContractHistory {
 		t.Errorf("28261 priced from asks alone: %+v", ip)
 	}
-	if _, err := q.GetTrueValue(ctx, 28262); !errors.Is(err, pgx.ErrNoRows) {
-		t.Errorf("28262 (market-priced) true_value err = %v, want ErrNoRows", err)
+	if got, err := q.GetTrueValue(ctx, 28262); err != nil || got.EstSell.Valid {
+		t.Errorf("28262 (market-priced) true_value = %+v (%v), want its contract estimate cleared", got, err)
 	}
 	if got, err := q.GetTrueValue(ctx, 28263); err != nil || got.EstSell.Valid || got.SellSource != "" {
 		t.Errorf("28263 (retired ask row) = %+v (%v), want its estimate cleared", got, err)
