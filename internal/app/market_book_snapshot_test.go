@@ -87,6 +87,49 @@ func TestRegionSweepStoresBookSnapshot(t *testing.T) {
 		}
 	}
 
+	// A re-sweep writes only what changed: the cheapest sell's volume
+	// moves and the lowest buy leaves, so that sell row is rewritten,
+	// the buy's rank is removed, and every other row keeps its stamp.
+	if _, err := conn.Exec(`UPDATE market_book_orders SET updated_at = now() - interval '1 hour' WHERE region_id = 10000002`); err != nil {
+		t.Fatalf("age stored book: %v", err)
+	}
+	var page2 []esi.MarketOrder
+	for i := int64(0); i < 7; i++ {
+		vol := 100 * (i + 1)
+		if i == 0 {
+			vol = 999
+		}
+		page2 = append(page2, esi.MarketOrder{OrderID: 100 + i, TypeID: 34, Price: float64(5 + i), VolumeRemain: vol, LocationID: 60003760, SystemID: 30000142})
+		if i > 0 {
+			page2 = append(page2, esi.MarketOrder{OrderID: 200 + i, TypeID: 34, IsBuyOrder: true, Price: float64(4 + i), VolumeRemain: 10 * (i + 1), LocationID: 60003760, SystemID: 30000142})
+		}
+	}
+	transport.books[10000002] = [][]esi.MarketOrder{page2}
+	if err := q.UpsertMarketFetchState(ctx, db.UpsertMarketFetchStateParams{
+		Kind: regionSweepKind(10000002), State: fetchStateOK,
+		AttemptedAt: time.Now().Add(-2 * time.Hour).UTC(),
+	}); err != nil {
+		t.Fatalf("age sweep record: %v", err)
+	}
+	sweepUntilIdle(t, app)
+	rows, err = q.ListMarketBookOrders(ctx, db.ListMarketBookOrdersParams{RegionID: 10000002, TypeID: 34})
+	if err != nil || len(rows) != 13 {
+		t.Fatalf("stored book after one change: %d rows (%v), want 7 sells and 6 buys", len(rows), err)
+	}
+	fresh := 0
+	for _, row := range rows {
+		recent := time.Since(row.UpdatedAt) < 30*time.Minute
+		if recent {
+			fresh++
+		}
+		if row.IsBuyOrder == 0 && row.Rank == 0 && (row.VolumeRemain != 999 || !recent) {
+			t.Errorf("changed sell row = %+v, want volume 999 written now", row)
+		}
+	}
+	if fresh != 1 {
+		t.Errorf("rows rewritten = %d, want only the 1 that changed", fresh)
+	}
+
 	// A re-sweep whose book no longer holds type 34 drops its
 	// snapshot rows with its stats (wholesale replace).
 	transport.books[10000002] = [][]esi.MarketOrder{

@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
@@ -279,6 +280,125 @@ type bookRow struct {
 	minVolume            int64
 	locationID, systemID int64
 	orderRange           string
+}
+
+// bookOrderKey is one stored top-order row's place: item, side, rank.
+type bookOrderKey struct{ typeID, isBuy, rank int64 }
+
+// bookDiffChunk is how many items one stored-book comparison reads at
+// a time, so a full rewrite never holds a region's whole stored book.
+const bookDiffChunk = 2000
+
+// writeBookOrderDiff stores a region's top orders (market_book_orders)
+// writing only what differs from the stored rows: a row whose order
+// changed is upserted, a rank the book no longer fills and an item no
+// longer in the book are deleted, and an unchanged row is left as it
+// is. Readers date unchanged rows by the region's sweep stamp. (The
+// table was rewritten wholesale per changed item, about 806k rows an
+// hour on prod; Nate 2026-12-02: write only what changed.)
+func writeBookOrderDiff(ctx context.Context, tx pgx.Tx, regionID int64, full bool, changed, gone []int64, bookByType map[int64][]bookRow, now time.Time) (upserted, deleted int64, err error) {
+	for start := 0; start < len(changed); start += bookDiffChunk {
+		chunk := changed[start:min(start+bookDiffChunk, len(changed))]
+		stored := make(map[bookOrderKey]bookRow)
+		rows, err := tx.Query(ctx, `
+			SELECT type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range
+			FROM market_book_orders
+			WHERE region_id = $1 AND type_id = ANY($2::bigint[])
+		`, regionID, chunk)
+		if err != nil {
+			return upserted, deleted, err
+		}
+		for rows.Next() {
+			var typeID int64
+			var br bookRow
+			if err := rows.Scan(&typeID, &br.isBuy, &br.rank, &br.price, &br.volumeRemain, &br.minVolume, &br.locationID, &br.systemID, &br.orderRange); err != nil {
+				rows.Close()
+				return upserted, deleted, err
+			}
+			stored[bookOrderKey{typeID, br.isBuy, br.rank}] = br
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return upserted, deleted, err
+		}
+
+		var put []bookOrderKey
+		putRow := make(map[bookOrderKey]bookRow)
+		for _, typeID := range chunk {
+			for _, br := range bookByType[typeID] {
+				k := bookOrderKey{typeID, br.isBuy, br.rank}
+				if old, ok := stored[k]; ok && old == br {
+					delete(stored, k) // unchanged: left as it is
+					continue
+				}
+				delete(stored, k)
+				put = append(put, k)
+				putRow[k] = br
+			}
+		}
+		// What is left in stored is no longer in the book.
+		drop := make([]bookOrderKey, 0, len(stored))
+		for k := range stored {
+			drop = append(drop, k)
+		}
+
+		for s := 0; s < len(put); s += sweepBatchSize {
+			part := put[s:min(s+sweepBatchSize, len(put))]
+			n := len(part)
+			tIDs, isBuys, ranks := make([]int64, n), make([]int64, n), make([]int64, n)
+			prices, vols, minVols := make([]float64, n), make([]int64, n), make([]int64, n)
+			locIDs, sysIDs, ranges := make([]int64, n), make([]int64, n), make([]string, n)
+			for i, k := range part {
+				br := putRow[k]
+				tIDs[i], isBuys[i], ranks[i] = k.typeID, k.isBuy, k.rank
+				prices[i], vols[i], minVols[i] = br.price, br.volumeRemain, br.minVolume
+				locIDs[i], sysIDs[i], ranges[i] = br.locationID, br.systemID, br.orderRange
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at)
+				SELECT $1, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::bigint[]), unnest($5::float8[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::bigint[]), unnest($10::text[]), $11
+				ON CONFLICT (region_id, type_id, is_buy_order, rank) DO UPDATE SET
+					price = excluded.price, volume_remain = excluded.volume_remain,
+					min_volume = excluded.min_volume, location_id = excluded.location_id,
+					system_id = excluded.system_id, order_range = excluded.order_range,
+					updated_at = excluded.updated_at
+			`, regionID, tIDs, isBuys, ranks, prices, vols, minVols, locIDs, sysIDs, ranges, now); err != nil {
+				return upserted, deleted, err
+			}
+			upserted += int64(n)
+		}
+		for s := 0; s < len(drop); s += sweepBatchSize {
+			part := drop[s:min(s+sweepBatchSize, len(drop))]
+			n := len(part)
+			tIDs, isBuys, ranks := make([]int64, n), make([]int64, n), make([]int64, n)
+			for i, k := range part {
+				tIDs[i], isBuys[i], ranks[i] = k.typeID, k.isBuy, k.rank
+			}
+			tag, err := tx.Exec(ctx, `
+				DELETE FROM market_book_orders m
+				USING unnest($2::bigint[], $3::bigint[], $4::bigint[]) AS d(type_id, is_buy_order, rank)
+				WHERE m.region_id = $1 AND m.type_id = d.type_id AND m.is_buy_order = d.is_buy_order AND m.rank = d.rank
+			`, regionID, tIDs, isBuys, ranks)
+			if err != nil {
+				return upserted, deleted, err
+			}
+			deleted += tag.RowsAffected()
+		}
+	}
+	// Items no longer in the book. A full write names every item the
+	// book holds; anything else stored for the region is gone.
+	var tag pgconn.CommandTag
+	switch {
+	case full:
+		tag, err = tx.Exec(ctx, `DELETE FROM market_book_orders WHERE region_id = $1 AND NOT (type_id = ANY($2::bigint[]))`, regionID, changed)
+	case len(gone) > 0:
+		tag, err = tx.Exec(ctx, `DELETE FROM market_book_orders WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, gone)
+	}
+	if err != nil {
+		return upserted, deleted, err
+	}
+	deleted += tag.RowsAffected()
+	return upserted, deleted, nil
 }
 
 // typeFigures distills one item's book into its region figures and
@@ -997,11 +1117,6 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		if err := qtx.DeleteMarketStationStatsByRegion(ctx, regionID); err != nil {
 			return res, err
 		}
-		if !aggregate {
-			if err := qtx.DeleteMarketBookOrdersByRegion(ctx, regionID); err != nil {
-				return res, err
-			}
-		}
 		if err := pruneDailyStats(ctx, qtx, regionID, now); err != nil {
 			return res, fmt.Errorf("prune daily stats: %w", err)
 		}
@@ -1013,11 +1128,6 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM market_station_stats WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
 			return res, err
-		}
-		if !aggregate {
-			if _, err := tx.Exec(ctx, `DELETE FROM market_book_orders WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
-				return res, err
-			}
 		}
 	}
 
@@ -1358,47 +1468,13 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 
 	// The stored top orders of every written item, beside the stats
-	// distilled from the same book.
-	type flatBookRow struct {
-		typeID int64
-		br     bookRow
-	}
-	var allBookRows []flatBookRow
-	for _, typeID := range res.changed {
-		for _, br := range bookByType[typeID] {
-			allBookRows = append(allBookRows, flatBookRow{typeID: typeID, br: br})
+	// distilled from the same book: only the rows that changed.
+	if !aggregate {
+		up, del, err := writeBookOrderDiff(ctx, tx, regionID, res.full, res.changed, res.gone, bookByType, now)
+		if err != nil {
+			return res, fmt.Errorf("book orders: %w", err)
 		}
-	}
-	for start := 0; start < len(allBookRows); start += sweepBatchSize {
-		end := min(start+sweepBatchSize, len(allBookRows))
-		chunk := allBookRows[start:end]
-		n := len(chunk)
-		bTypeIDs := make([]int64, n)
-		bIsBuys := make([]int64, n)
-		bRanks := make([]int64, n)
-		bPrices := make([]float64, n)
-		bVols := make([]int64, n)
-		bMinVols := make([]int64, n)
-		bLocIDs := make([]int64, n)
-		bSysIDs := make([]int64, n)
-		bRanges := make([]string, n)
-		for i, fb := range chunk {
-			bTypeIDs[i] = fb.typeID
-			bIsBuys[i] = fb.br.isBuy
-			bRanks[i] = fb.br.rank
-			bPrices[i] = fb.br.price
-			bVols[i] = fb.br.volumeRemain
-			bMinVols[i] = fb.br.minVolume
-			bLocIDs[i] = fb.br.locationID
-			bSysIDs[i] = fb.br.systemID
-			bRanges[i] = fb.br.orderRange
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at)
-			SELECT $1, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::bigint[]), unnest($5::float8[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::bigint[]), unnest($10::text[]), $11
-		`, regionID, bTypeIDs, bIsBuys, bRanks, bPrices, bVols, bMinVols, bLocIDs, bSysIDs, bRanges, now); err != nil {
-			return res, err
-		}
+		logging.Debugf("market: region %d stored book: %d rows written, %d removed", regionID, up, del)
 	}
 
 	if err := qtx.DeleteMarketStationLeaderboardByRegion(ctx, regionID); err != nil {

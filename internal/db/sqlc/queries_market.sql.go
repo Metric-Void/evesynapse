@@ -104,25 +104,6 @@ func (q *Queries) DeleteGuidePrices(ctx context.Context) error {
 	return err
 }
 
-const deleteMarketBookOrdersByRegion = `-- name: DeleteMarketBookOrdersByRegion :exec
-DELETE FROM market_book_orders
-WHERE region_id = $1
-`
-
-// ---------------------------------------------------------------------
-// Stored book (schema 050): the top orders per side a completed
-// sweep keeps, so the Market page can show an order book to
-// visitors who never fetch (anonymous readers among them). The
-// sweep's store replaces the rows of every item it writes,
-// exactly like the region stats distilled beside them; figures
-// over the whole book (best, typical, depth) stay on
-// market_region_stats, these rows are only the displayed top.
-// ---------------------------------------------------------------------
-func (q *Queries) DeleteMarketBookOrdersByRegion(ctx context.Context, regionID int64) error {
-	_, err := q.db.Exec(ctx, deleteMarketBookOrdersByRegion, regionID)
-	return err
-}
-
 const deleteMarketMoversRankedByRegion = `-- name: DeleteMarketMoversRankedByRegion :exec
 DELETE FROM market_movers_ranked WHERE region_id = $1
 `
@@ -1884,6 +1865,15 @@ type ListMarketBookOrdersParams struct {
 	TypeID   int64 `json:"type_id"`
 }
 
+// ---------------------------------------------------------------------
+// Stored book (schema 050): the top orders per side a completed
+// sweep keeps, so the Market page can show an order book to
+// visitors who never fetch (anonymous readers among them). The
+// sweep's store replaces the rows of every item it writes,
+// exactly like the region stats distilled beside them; figures
+// over the whole book (best, typical, depth) stay on
+// market_region_stats, these rows are only the displayed top.
+// ---------------------------------------------------------------------
 func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOrdersParams) ([]MarketBookOrder, error) {
 	rows, err := q.db.Query(ctx, listMarketBookOrders, arg.RegionID, arg.TypeID)
 	if err != nil {
@@ -1917,10 +1907,12 @@ func (q *Queries) ListMarketBookOrders(ctx context.Context, arg ListMarketBookOr
 }
 
 const listMarketBookSideOrdersForTypes = `-- name: ListMarketBookSideOrdersForTypes :many
-SELECT region_id, type_id, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at
-FROM market_book_orders
-WHERE region_id = $1 AND type_id = ANY($2::bigint[]) AND is_buy_order = $3
-ORDER BY type_id, rank
+SELECT b.region_id, b.type_id, b.rank, b.price, b.volume_remain, b.min_volume, b.location_id, b.system_id, b.order_range,
+       GREATEST(b.updated_at, COALESCE(s.swept_at, b.updated_at))::timestamptz AS updated_at
+FROM market_book_orders b
+LEFT JOIN market_region_sweeps s ON s.region_id = b.region_id
+WHERE b.region_id = $1 AND b.type_id = ANY($2::bigint[]) AND b.is_buy_order = $3
+ORDER BY b.type_id, b.rank
 `
 
 type ListMarketBookSideOrdersForTypesParams struct {
@@ -1943,7 +1935,9 @@ type ListMarketBookSideOrdersForTypesRow struct {
 }
 
 // One side of the stored books for a set of types, best order first
-// (rank 0 is the highest buy or the lowest sell).
+// (rank 0 is the highest buy or the lowest sell). The sweep only
+// rewrites rows that changed, so a row is as fresh as the later of its
+// own write and the region's last sweep, which verified it (schema 198).
 func (q *Queries) ListMarketBookSideOrdersForTypes(ctx context.Context, arg ListMarketBookSideOrdersForTypesParams) ([]ListMarketBookSideOrdersForTypesRow, error) {
 	rows, err := q.db.Query(ctx, listMarketBookSideOrdersForTypes, arg.RegionID, arg.TypeIds, arg.IsBuyOrder)
 	if err != nil {
