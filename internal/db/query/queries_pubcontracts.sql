@@ -969,6 +969,13 @@ SELECT u, sqlc.arg(refreshed_at)::timestamptz
 FROM unnest(sqlc.arg(ids)::bigint[]) AS u
 ON CONFLICT (structure_id) DO UPDATE SET refreshed_at = EXCLUDED.refreshed_at;
 
+-- Check which of the given player structure IDs appear in the
+-- mirrored public_structures set (schema 068), in one batched read.
+-- name: ListPublicStructureIDsIn :many
+SELECT structure_id
+FROM public_structures
+WHERE structure_id = ANY(sqlc.arg(ids)::bigint[]);
+
 -- ---------------------------------------------------------------------
 -- Roll ranges (schema 055), kept filled by the SDE importer.
 -- ---------------------------------------------------------------------

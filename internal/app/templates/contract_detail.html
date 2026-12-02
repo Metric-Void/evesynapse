@@ -47,12 +47,12 @@
   <div class="cs-dhead"><span class="cs-dhead-t dim">Contract details</span><span class="cs-dhead-id">ID {{$d.ContractID}}</span></div>
   <dl class="cd-kv">
     {{if $d.HasRoute}}
-    <div><dt>Route</dt><dd>{{placeLink $d.Location}} → {{placeLink $d.Dropoff}}</dd></div>
+    <div><dt>Route</dt><dd>{{placeLink $d.Location}} → {{placeLink $d.Dropoff}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure on this route. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
     <div><dt>Collateral</dt><dd>{{$d.Collateral}} ISK</dd></div>
     <div><dt>Volume</dt><dd>{{$d.Volume}}</dd></div>
     <div><dt>Days to complete</dt><dd>{{$d.Days}}</dd></div>
     {{else}}
-    <div><dt>Location</dt><dd>{{placeLink $d.Location}}</dd></div>
+    <div><dt>Location</dt><dd>{{placeLink $d.Location}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
     {{end}}
     <div><dt>Region</dt><dd>{{$d.RegionName}}</dd></div>
     <div><dt>Issuer</dt><dd>{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{if $d.HasCorp}} for {{corpLink $d.CorpID $d.CorpName}}{{end}}</dd></div>
