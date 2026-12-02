@@ -3,7 +3,7 @@
 
 {{define "w-tradeideas-small"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .HasIdeas}}{{with index .Groups 0}}
 <div class="w-lead"><span class="w-lead-label">Top idea: {{.Title}}</span></div>
-{{if .Briefs}}<p class="w-ti-brief">{{index .Briefs 0}}</p>{{end}}
+{{if .Briefs}}<p class="w-ti-brief" title="{{index .Briefs 0}}">{{index .Briefs 0}}</p>{{end}}
 {{end}}
 <p class="w-note w-keep"><small>{{.Note}} <a href="/market/ideas/">All ideas</a></small></p>
 {{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
