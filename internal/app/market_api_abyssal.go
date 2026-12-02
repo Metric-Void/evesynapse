@@ -15,7 +15,10 @@ import (
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
+	"math"
 	"net/http"
+	"strconv"
+	"sync"
 	"time"
 
 	"evesynapse/internal/app/module"
@@ -25,10 +28,14 @@ import (
 )
 
 const (
-	abyssalWantsPerCycle  = 20
-	abyssalWantRetryAfter = 10 * time.Minute
-	abyssalWantMaxTries   = 5
-	abyssalWantKeep       = 7 * 24 * time.Hour
+	abyssalWantsPerCycle = 60
+	// abyssalWantMissesPerCycle: the drain stops for the cycle after
+	// this many lookups that cost an ESI error, so whatever the queue
+	// holds it spends at most this much of the shared error budget.
+	abyssalWantMissesPerCycle = 3
+	abyssalWantRetryAfter     = 10 * time.Minute
+	abyssalWantMaxTries       = 5
+	abyssalWantKeep           = 7 * 24 * time.Hour
 )
 
 // Want states.
@@ -56,6 +63,7 @@ const (
 // waiting.
 func (app *Application) QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []module.AbyssalWant) map[int64]bool {
 	out := make(map[int64]bool, len(wants))
+	wants = app.screenAbyssalWants(ctx, wants)
 	if len(wants) == 0 {
 		return out
 	}
@@ -116,6 +124,182 @@ func (app *Application) abyssalWantRoom(ctx context.Context, userID int64) int {
 	return int(max(0, min(own, abyssalWantsPendingCeiling-total)))
 }
 
+// Reading rolls during a request, and screening what may reach ESI at
+// all. Every bad lookup costs one error of ESI's error budget (100 a
+// minute), which every ESI call the app makes shares, so junk is
+// dropped before it gets that far and what does get that far is
+// bounded per requester.
+const (
+	abyssalLookupBurst     = 50 // new ESI lookups one requester may start at once
+	abyssalLookupPerMinute = 10 // and then per minute
+	abyssalLookupParallel  = 8
+	abyssalLookupWait      = 5 * time.Second
+	// abyssalErrorReserve: lookups and the queue drain run only while
+	// ESI's error budget is above this.
+	abyssalErrorReserve = 50
+	// Every real mutated item ID is above abyssalItemIDFloor, and a new
+	// one is at most abyssalItemIDHeadroom above the newest we hold
+	// (item IDs come from one rising counter; about 100 days of items).
+	abyssalItemIDFloor    = 1_000_000_000_000
+	abyssalItemIDHeadroom = 1_000_000_000
+	// abyssalFreshMissFor: how long a miss above the newest stored ID
+	// is believed (it could be an item made moments ago). A miss below
+	// it is final: item IDs are never reused.
+	abyssalFreshMissFor = 10 * time.Minute
+)
+
+// abyssalErrorRoom reports whether ESI's error budget leaves room for
+// abyssal lookups.
+func (app *Application) abyssalErrorRoom() bool {
+	remain, reset := app.esi.ErrorBudgetStatus()
+	if reset == 0 || time.Now().Unix() >= reset {
+		return true
+	}
+	return remain > abyssalErrorReserve
+}
+
+// abyssalLookups is each requester's allowance of new ESI lookups,
+// held in memory only (an address is never stored).
+func (app *Application) abyssalLookups() *anonThrottle {
+	app.abyssalLookupOnce.Do(func() {
+		app.abyssalLookupThrottle = newAnonThrottle(abyssalLookupPerMinute, abyssalLookupBurst)
+	})
+	return app.abyssalLookupThrottle
+}
+
+// newestAbyssalItemID is the highest stored mutated item ID, read at
+// most once a minute.
+func (app *Application) newestAbyssalItemID(ctx context.Context) int64 {
+	app.abyssalNewestMu.Lock()
+	defer app.abyssalNewestMu.Unlock()
+	if app.abyssalNewestID > 0 && time.Since(app.abyssalNewestAt) < time.Minute {
+		return app.abyssalNewestID
+	}
+	if n, err := app.queries.GetNewestAbyssalItemID(ctx); err == nil {
+		app.abyssalNewestID, app.abyssalNewestAt = n, time.Now()
+	}
+	return app.abyssalNewestID
+}
+
+// screenAbyssalWants drops, before any ESI call, what cannot be a
+// real mutated item: a type no mutaplasmid makes, an ID outside the
+// range real items use, or an item ESI already said is not a mutated
+// item of that type.
+func (app *Application) screenAbyssalWants(ctx context.Context, wants []module.AbyssalWant) []module.AbyssalWant {
+	if len(wants) == 0 {
+		return nil
+	}
+	typeIDs := make([]int64, 0, len(wants))
+	itemIDs := make([]int64, 0, len(wants))
+	for _, w := range wants {
+		typeIDs = append(typeIDs, w.TypeID)
+		itemIDs = append(itemIDs, w.ItemID)
+	}
+	mutated := map[int64]bool{}
+	if ids, err := app.queries.ListAbyssalResultingTypeIDs(ctx, typeIDs); err == nil {
+		for _, id := range ids {
+			mutated[id] = true
+		}
+	}
+	newest := app.newestAbyssalItemID(ctx)
+	// The ceiling needs a real item to measure from: a fresh install
+	// (or a corpus of test IDs) holds none in the real range.
+	ceiling := int64(math.MaxInt64)
+	if newest >= abyssalItemIDFloor {
+		ceiling = newest + abyssalItemIDHeadroom
+	}
+	misses := map[int64]db.AbyssalProbe{}
+	if rows, err := app.queries.ListAbyssalProbesByItems(ctx, itemIDs); err == nil {
+		for _, p := range rows {
+			if !p.IsDynamic {
+				misses[p.ItemID] = p
+			}
+		}
+	}
+	now := time.Now()
+	var out []module.AbyssalWant
+	for _, w := range wants {
+		if !mutated[w.TypeID] || w.ItemID < abyssalItemIDFloor || w.ItemID > ceiling {
+			continue
+		}
+		if p, ok := misses[w.ItemID]; ok && p.TypeID == w.TypeID &&
+			(w.ItemID <= newest || now.Sub(p.ProbedAt) < abyssalFreshMissFor) {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// ReadAbyssalItems reads unknown mutated items' rolls from ESI during
+// the request and scores them, so an appraisal prices them on the
+// page it saves. It screens wants first, spends the requester's lookup
+// allowance (module.AbyssalRequesterFrom), holds off while ESI's error
+// budget is low, and returns within abyssalLookupWait. It returns the
+// item IDs it stored; the caller queues the rest.
+// AbyssalRequester names who is asking in r for abyssal lookups: the
+// signed-in account, else the visitor's address (the shared demo
+// account counts as its address).
+func (app *Application) AbyssalRequester(r *http.Request) string {
+	ctx := r.Context()
+	if id := app.userID(ctx); id > 0 && !app.sessionIsDemo(ctx) {
+		return "u:" + strconv.FormatInt(id, 10)
+	}
+	return "ip:" + clientAddr(r)
+}
+
+func (app *Application) ReadAbyssalItems(ctx context.Context, wants []module.AbyssalWant) map[int64]bool {
+	read := map[int64]bool{}
+	requester := module.AbyssalRequesterFrom(ctx)
+	if requester == "" {
+		requester = "unknown"
+	}
+	var todo []module.AbyssalWant
+	for _, w := range app.screenAbyssalWants(ctx, wants) {
+		if !app.abyssalErrorRoom() {
+			break
+		}
+		if ok, _ := app.abyssalLookups().allow(requester); !ok {
+			break
+		}
+		todo = append(todo, w)
+	}
+	if len(todo) == 0 {
+		return read
+	}
+	lctx, cancel := context.WithTimeout(ctx, abyssalLookupWait)
+	defer cancel()
+	now := time.Now().UTC()
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		fetched []int64
+	)
+	sem := make(chan struct{}, abyssalLookupParallel)
+	for _, w := range todo {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(w module.AbyssalWant) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if lctx.Err() != nil || !app.abyssalErrorRoom() {
+				return
+			}
+			if state, err := app.fetchAbyssalWant(lctx, w.ItemID, w.TypeID, now); err == nil && state == abyssalWantFetched {
+				mu.Lock()
+				fetched = append(fetched, w.ItemID)
+				mu.Unlock()
+			}
+		}(w)
+	}
+	wg.Wait()
+	app.scoreAbyssalItemIDs(ctx, fetched, now)
+	for _, id := range fetched {
+		read[id] = true
+	}
+	return read
+}
+
 func (app *Application) refreshAbyssalWants(ctx context.Context) (stored int, limited bool) {
 	now := time.Now().UTC()
 	_ = app.queries.PruneAbyssalWants(ctx, now.Add(-abyssalWantKeep))
@@ -127,13 +311,17 @@ func (app *Application) refreshAbyssalWants(ctx context.Context) (stored int, li
 		return 0, false
 	}
 	allowance := &fetchBudget{left: abyssalWantsPerCycle}
+	misses := 0
 	for _, w := range wants {
-		if ctx.Err() != nil || !allowance.take() {
+		if ctx.Err() != nil || !allowance.take() || misses >= abyssalWantMissesPerCycle || !app.abyssalErrorRoom() {
 			break
 		}
 		state, err := app.fetchAbyssalWant(ctx, w.ItemID, w.TypeID, now)
 		if errors.Is(err, esi.ErrErrorLimit) {
 			return stored, true
+		}
+		if err != nil || state == abyssalWantNotFound {
+			misses++
 		}
 		if err != nil {
 			logging.Warnf("worker: abyssal wants: item %d: %v", w.ItemID, err)
@@ -159,7 +347,9 @@ func (app *Application) refreshAbyssalWants(ctx context.Context) (stored int, li
 func (app *Application) fetchAbyssalWant(ctx context.Context, itemID, typeID int64, now time.Time) (string, error) {
 	body, _, err := app.esi.FetchRaw(ctx, "", fmt.Sprintf("/dogma/dynamic/items/%d/%d/", typeID, itemID))
 	if err != nil {
-		if code, ok := esi.StatusCode(err); ok && (code == http.StatusNotFound || code == 422) {
+		if code, ok := esi.StatusCode(err); ok && (code == http.StatusNotFound || code == http.StatusBadRequest || code == 422) {
+			// 404 "Item not found" and 400 "Invalid item ID" both
+			// mean there is no such mutated item: final, never retried.
 			_ = app.queries.InsertAbyssalProbe(ctx, db.InsertAbyssalProbeParams{ItemID: itemID, TypeID: typeID, IsDynamic: false, ProbedAt: now})
 			return abyssalWantNotFound, nil
 		}

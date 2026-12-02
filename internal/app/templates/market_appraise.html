@@ -99,9 +99,44 @@ Pyerite 250000</pre>
   </form>
 </section>
 
-{{if .Result}}
-{{$r := .Result}}
-<div class="ap-right">
+{{if .Result}}{{template "ap-result" .}}{{end}}
+</div>
+
+{{if .Saved}}
+<section class="l-panel ap-saved">
+  <div class="ap-saved-head">
+    <h3 class="ap-saved-title">{{if .SignedIn}}Your appraisals{{else}}Your recent appraisals{{end}} ({{len .Saved}} stored)</h3>
+    <label class="ap-hidefailed"><input type="checkbox" data-ap-hidefailed> Hide 0.00 ISK failed pastes</label>
+  </div>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Priced at</th><th>Hub &amp; basis</th><th class="ap-r">Total value</th><th>Coverage</th><th></th></tr></thead>
+    <tbody>
+    {{range .Saved}}
+      <tr{{if .Failed}} data-ap-failed="1"{{end}}>
+        <td>{{if .Anon}}<a class="ap-when" href="{{.ShareURL}}">{{.Created}}</a>{{else}}<a class="ap-when" href="/market/appraise/?a={{.ID}}">{{.Created}}</a>{{end}}</td>
+        <td>{{if .Basis}}{{.Basis}}{{else}}—{{end}}</td>
+        <td class="ap-r"><span class="ap-num strong">{{.Total}} ISK</span></td>
+        <td><span class="ap-cov{{if lt .Priced .TotalLn}} part{{end}}">{{if eq .Priced .TotalLn}}✓ {{end}}{{.Priced}} of {{.TotalLn}} lines priced</span></td>
+        <td class="ap-r"><a class="btn small" href="{{.ShareURL}}">Share</a>{{if not .Anon}} <form class="ap-inlineform" method="post" action="/market/appraise/{{.ID}}/reprice"><button class="btn small" type="submit">Re-price</button></form>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if not .SignedIn}}<p><small>Appraisals you make while signed out are kept for 180 days after they were last viewed, then deleted.</small></p>{{end}}
+</section>
+{{end}}
+
+{{end}}
+</div>
+{{end}}
+
+{{/* The result panel: the page renders it, and while any line is
+   still reading its rolls it polls its own fragment (live region),
+   which renders this same define. */}}
+{{define "ap-result"}}{{$r := .Result}}
+<div class="ap-right"{{if $r.LiveURL}} data-live-region{{if $r.RollsPending}} data-poll-url="{{$r.LiveURL}}"{{end}} data-poll-state="{{if $r.RollsPending}}pending{{else}}done{{end}}"{{end}}>
 {{if or $r.Created $r.Shared}}
 <div class="l-panel ap-linkbar">
   <div class="ap-linkmain">{{if $r.Shared}}<span class="ap-priced">Shared appraisal, priced {{$r.Created}}. Prices are the ones stored when it was run; they are not recomputed here.</span>{{else}}<span class="ap-priced">Priced {{$r.Created}}</span> <span class="ap-sharebox"><a class="ap-shareurl" href="{{$r.ShareURL}}">{{$r.ShareURL}}</a><button class="btn small" type="button" data-copy data-copy-text="{{$r.ShareURL}}">Copy link</button></span>{{end}}</div>
@@ -252,36 +287,5 @@ Pyerite 250000</pre>
   {{if and $r.Multisell (not .Reprocess)}}<button class="btn small" type="button" data-copy data-copy-from="ap-multisell">Copy multi-sell</button>{{end}}
   {{if $r.ShareURL}}<button class="btn small" type="button" data-copy data-copy-text="{{$r.ShareURL}}">Copy link</button>{{end}}
 </div>
-</div>
-{{end}}
-</div>
-
-{{if .Saved}}
-<section class="l-panel ap-saved">
-  <div class="ap-saved-head">
-    <h3 class="ap-saved-title">{{if .SignedIn}}Your appraisals{{else}}Your recent appraisals{{end}} ({{len .Saved}} stored)</h3>
-    <label class="ap-hidefailed"><input type="checkbox" data-ap-hidefailed> Hide 0.00 ISK failed pastes</label>
-  </div>
-  <div class="tw">
-  <table>
-    <thead><tr><th>Priced at</th><th>Hub &amp; basis</th><th class="ap-r">Total value</th><th>Coverage</th><th></th></tr></thead>
-    <tbody>
-    {{range .Saved}}
-      <tr{{if .Failed}} data-ap-failed="1"{{end}}>
-        <td>{{if .Anon}}<a class="ap-when" href="{{.ShareURL}}">{{.Created}}</a>{{else}}<a class="ap-when" href="/market/appraise/?a={{.ID}}">{{.Created}}</a>{{end}}</td>
-        <td>{{if .Basis}}{{.Basis}}{{else}}—{{end}}</td>
-        <td class="ap-r"><span class="ap-num strong">{{.Total}} ISK</span></td>
-        <td><span class="ap-cov{{if lt .Priced .TotalLn}} part{{end}}">{{if eq .Priced .TotalLn}}✓ {{end}}{{.Priced}} of {{.TotalLn}} lines priced</span></td>
-        <td class="ap-r"><a class="btn small" href="{{.ShareURL}}">Share</a>{{if not .Anon}} <form class="ap-inlineform" method="post" action="/market/appraise/{{.ID}}/reprice"><button class="btn small" type="submit">Re-price</button></form>{{end}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-  </div>
-  {{if not .SignedIn}}<p><small>Appraisals you make while signed out are kept for 180 days after they were last viewed, then deleted.</small></p>{{end}}
-</section>
-{{end}}
-
-{{end}}
 </div>
 {{end}}

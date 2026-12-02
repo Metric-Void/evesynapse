@@ -75,7 +75,9 @@ SELECT item_id, type_id, state, attempts FROM abyssal_wants WHERE item_id = ANY(
 -- name: ListPendingAbyssalWants :many
 SELECT item_id, type_id, attempts FROM abyssal_wants
 WHERE state = 'pending' AND (tried_at IS NULL OR tried_at < sqlc.arg(retry_before)::timestamptz)
-ORDER BY requested_at
+-- Items a character owns are real (ESI listed them), so they go first;
+-- pasted links and API requests follow.
+ORDER BY (source = 'assets') DESC, requested_at
 LIMIT sqlc.arg(row_cap)::bigint;
 
 -- name: SetAbyssalWantState :exec

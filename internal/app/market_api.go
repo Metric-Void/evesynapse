@@ -435,13 +435,22 @@ func (app *Application) wantAbyssalPending(ctx context.Context, key apiKeyRef, a
 			known[item.ItemID] = true
 		}
 	}
+	// Only what could be a real mutated item may reach ESI.
+	screen := make([]module.AbyssalWant, len(cands))
+	for i, c := range cands {
+		screen[i] = module.AbyssalWant{ItemID: c.itemID, TypeID: c.typeID}
+	}
+	plausible := make(map[int64]bool, len(cands))
+	for _, w := range app.screenAbyssalWants(ctx, screen) {
+		plausible[w.ItemID] = true
+	}
 	keyLeft, globalLeft := -1, -1
 	for _, c := range cands {
 		if state, ok := wantState[c.itemID]; ok {
 			out[c.itemID] = state == abyssalWantPending
 			continue
 		}
-		if known[c.itemID] {
+		if known[c.itemID] || !plausible[c.itemID] {
 			continue
 		}
 		if keyLeft < 0 {
@@ -479,6 +488,9 @@ func (app *Application) wantAbyssal(ctx context.Context, key apiKeyRef, itemID, 
 	}
 	if _, err := app.queries.GetAbyssalItem(ctx, itemID); err == nil {
 		return "unpriced" // read already; the scoring pass has no estimate for it
+	}
+	if len(app.screenAbyssalWants(ctx, []module.AbyssalWant{{ItemID: itemID, TypeID: typeID}})) == 0 {
+		return "unpriced" // cannot be a real mutated item: no ESI call
 	}
 	if n, err := app.queries.CountAbyssalWantsSince(ctx, db.CountAbyssalWantsSinceParams{KeyID: key.ID, Since: time.Now().UTC().Add(-24 * time.Hour)}); err != nil || n >= apiAbyssalWantsPerKeyDay {
 		return "unpriced"

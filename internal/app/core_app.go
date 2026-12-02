@@ -514,6 +514,15 @@ type Application struct {
 	anonPageThrottle *anonThrottle
 	anonSimThrottle  *anonThrottle
 
+	// Abyssal roll lookups (market_api_abyssal.go): each requester's
+	// allowance of new ESI lookups, and the newest stored mutated
+	// item ID that bounds what a pasted ID can be.
+	abyssalLookupOnce     sync.Once
+	abyssalLookupThrottle *anonThrottle
+	abyssalNewestMu       sync.Mutex
+	abyssalNewestID       int64
+	abyssalNewestAt       time.Time
+
 	// The bot guard's behavioral watches (core_bot_guard.go):
 	// per-fingerprint page/asset counts and the enumeration
 	// flood valve, made on first use.

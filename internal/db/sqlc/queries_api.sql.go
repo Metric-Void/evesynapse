@@ -439,7 +439,7 @@ func (q *Queries) ListBlueprintResearchMediansForTypes(ctx context.Context, type
 const listPendingAbyssalWants = `-- name: ListPendingAbyssalWants :many
 SELECT item_id, type_id, attempts FROM abyssal_wants
 WHERE state = 'pending' AND (tried_at IS NULL OR tried_at < $1::timestamptz)
-ORDER BY requested_at
+ORDER BY (source = 'assets') DESC, requested_at
 LIMIT $2::bigint
 `
 
@@ -454,6 +454,8 @@ type ListPendingAbyssalWantsRow struct {
 	Attempts int64 `json:"attempts"`
 }
 
+// Items a character owns are real (ESI listed them), so they go first;
+// pasted links and API requests follow.
 func (q *Queries) ListPendingAbyssalWants(ctx context.Context, arg ListPendingAbyssalWantsParams) ([]ListPendingAbyssalWantsRow, error) {
 	rows, err := q.db.Query(ctx, listPendingAbyssalWants, arg.RetryBefore, arg.RowCap)
 	if err != nil {

@@ -575,6 +575,22 @@ type AbyssalWant struct {
 	TypeID int64
 }
 
+type abyssalRequesterKey struct{}
+
+// WithAbyssalRequester marks ctx with who is asking for abyssal roll
+// lookups ("u:<account>" signed in, "ip:<address>" signed out), the
+// key their lookup allowance is kept under (in memory only).
+func WithAbyssalRequester(ctx context.Context, requester string) context.Context {
+	return context.WithValue(ctx, abyssalRequesterKey{}, requester)
+}
+
+// AbyssalRequesterFrom returns the requester WithAbyssalRequester set,
+// or "".
+func AbyssalRequesterFrom(ctx context.Context) string {
+	s, _ := ctx.Value(abyssalRequesterKey{}).(string)
+	return s
+}
+
 // Note words the asks for the line beside an unpriced item, with
 // the warning that they are not a price.
 func (a AskEvidence) Note() string {
@@ -1300,6 +1316,14 @@ type Deps interface {
 	// queue's limits. It returns the item IDs now pending: newly
 	// queued or already waiting.
 	QueueAbyssalWants(ctx context.Context, source string, userID int64, wants []AbyssalWant) map[int64]bool
+	// ReadAbyssalItems reads unknown mutated items' rolls from ESI
+	// during the request and scores them, within the requester's
+	// lookup allowance (AbyssalRequesterFrom) and ESI's error budget.
+	// It returns the item IDs it stored; callers queue the rest.
+	ReadAbyssalItems(ctx context.Context, wants []AbyssalWant) map[int64]bool
+	// AbyssalRequester names who is asking in r: the signed-in account,
+	// else the visitor's address (kept in memory only).
+	AbyssalRequester(r *http.Request) string
 	LoadCorpSnapshot(ctx context.Context, characterID int64, kind string, out any) bool
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData
