@@ -1050,7 +1050,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier] - globalCounts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d × %s", n, tierLabelWithBasis(tier, basis)))
 		}
@@ -1149,7 +1149,7 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 		// tiers are basis-independent, so the snapshot's own
 		// value stands at every hub.
 		if !ln.Copy && ln.ItemID == 0 &&
-			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierAbyssal) {
+			(ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate || ln.Tier == module.AppraisalTierAbyssal) {
 			fixed += ln.LineValue
 			continue
 		}
