@@ -686,16 +686,28 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 	}
 	// Deal score compares the ask against Mark (res); buyFloor records
 	// the instant-flip floor beside it. Deal evidence is the weakest
-	// pricing evidence rank across all priced lines (included + wanted).
+	// pricing evidence rank across the priced lines (included + wanted).
+	// Abyssal lines never weaken it: a contract whose only priced lines
+	// are abyssal is an abyssal deal.
 	ratio, hasRatio := appraisalDealRatio(contract, res)
 	dealEvidence := ""
 	if hasRatio {
+		abyssal := false
 		for _, al := range res.Lines {
-			if al.Priced {
-				dealEvidence = pricing.WeakestEvidence(dealEvidence, al.Evidence)
+			if !al.Priced {
+				continue
 			}
+			if al.Tier == module.AppraisalTierAbyssal {
+				abyssal = true
+				continue
+			}
+			dealEvidence = pricing.WeakestEvidence(dealEvidence, al.Evidence)
 		}
-		if dealEvidence == "" {
+		switch {
+		case dealEvidence != "":
+		case abyssal:
+			dealEvidence = pricing.DealEvidenceAbyssal
+		default:
 			dealEvidence = pricing.EvidenceEstimate
 		}
 	}

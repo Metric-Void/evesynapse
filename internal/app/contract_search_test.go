@@ -522,32 +522,28 @@ func TestContractDealEvidenceGating(t *testing.T) {
 	item(107, 9107, 34, 5, true, false, nil)
 	item(108, 9107, 28608, 1, true, false, nil)
 
-	// Existing pre-schema-212 contract with fresh priced_at and empty deal_evidence:
-	// must be selected by ListPublicContractsDueAppraisal and backfilled.
+	// A deal appraised before schema 212: no evidence, its stamp moved
+	// back past the refresh age by the step, so the pass reprices it.
 	contract(9108, "Backfill Empty Evidence", 700)
 	item(109, 9108, 34, 10, true, false, nil)
 	exec(`UPDATE pub_contracts SET offered_value=1000, offered_cost=1000, offered_buy=900,
 		priced_lines=1, total_lines=1, deal_ratio=0.70, deal_evidence='', priced_at=$2 WHERE contract_id=$1`,
-		9108, now)
+		9108, now.Add(-5*time.Hour))
 
-	due, err := q.ListPublicContractsDueAppraisal(ctx, db.ListPublicContractsDueAppraisalParams{
-		Cutoff: now.Add(-appraisalRefreshAge), MaxRows: 50,
-	})
-	if err != nil {
-		t.Fatalf("ListPublicContractsDueAppraisal: %v", err)
-	}
-	foundBackfill := false
-	for _, id := range due {
-		if id == 9108 {
-			foundBackfill = true
-		}
-	}
-	if !foundBackfill {
-		t.Fatal("contract 9108 with deal_ratio IS NOT NULL and empty deal_evidence was not queued for backfill")
-	}
+	// An abyssal module alone, valued 1000 by the abyssal model: abyssal
+	// deals stay deals.
+	contract(9109, "Abyssal Deal", 700)
+	exec(`INSERT INTO pub_contract_items (record_id, contract_id, type_id, item_id, quantity, is_included, is_blueprint_copy)
+		VALUES (110, 9109, 60001, 900109, 1, true, false)`)
+	exec(`INSERT INTO abyssal_items (item_id, type_id, source_type_id, mutator_type_id, created_by,
+		attributes, fetched_at, first_seen_at, last_seen_at,
+		family, score, percentiles, derived_stats, est_value, est_low, est_high,
+		est_basis, est_scope, est_comps, premium_mult, cap_attribute_id, cap_kind, scored_at)
+		VALUES (900109, 60001, 30001, 47735, 9001, '[]', $1, $1, $1, 'test_damage_thing', 0.5, '{}', '[]',
+		1000, 900, 1100, 'corpus', 'module', 8, 1, 0, '', $1)`, now)
 
-	if n := app.appraisePublicContractsWithin(ctx, 10*time.Second); n != 8 {
-		t.Fatalf("appraised %d contracts, want 8", n)
+	if n := app.appraisePublicContractsWithin(ctx, 10*time.Second); n != 9 {
+		t.Fatalf("appraised %d contracts, want 9", n)
 	}
 
 	for id, wantEv := range map[int64]string{
@@ -559,6 +555,7 @@ func TestContractDealEvidenceGating(t *testing.T) {
 		9106: pricing.EvidenceEstimate,
 		9107: pricing.EvidenceAskOnly,
 		9108: pricing.EvidenceOrderBook,
+		9109: pricing.DealEvidenceAbyssal,
 	} {
 		c, err := q.GetPublicContract(ctx, id)
 		if err != nil {
@@ -572,7 +569,7 @@ func TestContractDealEvidenceGating(t *testing.T) {
 	// Default Deals filter includes only strong-evidence deals.
 	_, dealsBody := getAnon(t, app, "/contracts/search/?deals=1")
 	mustContain(t, "deals=1 strong", dealsBody,
-		"Strong Order Book", "Strong Confirmed Sale", "Strong Likely Sale", "Backfill Empty Evidence")
+		"Strong Order Book", "Strong Confirmed Sale", "Strong Likely Sale", "Backfill Empty Evidence", "Abyssal Deal")
 	for _, excluded := range []string{"Weak Ask Only BP", "Weak Estimate Runs", "Weak Build Cost", "Mixed Weakest Wins"} {
 		if strings.Contains(dealsBody, excluded) {
 			t.Errorf("deals=1 must exclude weak-evidence contract %q", excluded)

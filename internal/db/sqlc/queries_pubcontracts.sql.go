@@ -213,7 +213,7 @@ WHERE c.departed_at IS NULL
   AND (NOT $38::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
-           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT $39::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -1994,7 +1994,7 @@ const listPublicContractsDueAppraisal = `-- name: ListPublicContractsDueAppraisa
 
 SELECT contract_id FROM pub_contracts
 WHERE items_state = 'stored' AND departed_at IS NULL
-  AND (priced_at IS NULL OR priced_at < $1::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL OR (deal_ratio IS NOT NULL AND deal_evidence = ''))
+  AND (priced_at IS NULL OR priced_at < $1::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL)
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT $2::bigint
 `
@@ -2467,7 +2467,7 @@ WHERE c.departed_at IS NULL
   AND (NOT $38::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
-           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT $39::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))

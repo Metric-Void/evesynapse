@@ -498,7 +498,7 @@ ORDER BY first_seen_at, contract_id;
 -- name: ListPublicContractsDueAppraisal :many
 SELECT contract_id FROM pub_contracts
 WHERE items_state = 'stored' AND departed_at IS NULL
-  AND (priced_at IS NULL OR priced_at < sqlc.arg(cutoff)::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL OR (deal_ratio IS NOT NULL AND deal_evidence = ''))
+  AND (priced_at IS NULL OR priced_at < sqlc.arg(cutoff)::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL)
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT sqlc.arg(max_rows)::bigint;
 
@@ -732,7 +732,7 @@ WHERE c.departed_at IS NULL
   AND (NOT sqlc.arg(deals_only)::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
-           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT sqlc.arg(exclude_undockable)::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -915,7 +915,7 @@ WHERE c.departed_at IS NULL
   AND (NOT sqlc.arg(deals_only)::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
-           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale')))
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT sqlc.arg(exclude_undockable)::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
