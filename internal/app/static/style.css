@@ -4770,6 +4770,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-tip-v { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fit-tip-v.good { color: var(--v-good, #7dc96f); }
 .fit-tip-v.bad { color: var(--v-bad, #ff7a6b); }
+.fit-tip-base { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 /* Resist rows wear their damage type's color (the resist bars' own);
    a bonus above or below the module's base adds an arrow instead of
    the green/red tint. */
@@ -6658,6 +6659,10 @@ html[data-vision="blueyellow"] .pip-t2 { background: #6b5280; color: #f5ecff; }
 .insp-stats h4 { margin: 0 0 0.4rem; }
 .insp-stats .fit-tip-lines { margin-top: 0; gap: 0.28rem; }
 .insp-stats .fit-tip-line, .insp-stats .fit-tip-res { font-size: var(--fs-sm); }
+.insp-stats .fit-tip-line { align-items: baseline; }
+.insp-stats .fit-tip-line .fit-tip-g { align-self: center; }
+.insp-stats .fit-tip-v { text-align: right; white-space: normal; }
+.insp-stats .fit-tip-base { display: block; font-size: var(--fs-2xs); }
 .is-mini-tags, .is-mini-slots { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; }
 .is-mini-resists { margin-bottom: 0.45rem; }
 .insp-foot { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding-top: 0.7rem; border-top: 1px solid var(--box-edge); color: var(--muted); font-size: var(--fs-xs); }

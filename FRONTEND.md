@@ -311,11 +311,14 @@ still navigates to the page with `?range=`.
 
 Inspectors that summarize an item's stats reuse
 `{{template "item-basic-stats" .}}` (`templates/itemsheet.html`) fed by
-`app.buildItemBasicStats(ctx, typeID)` (`items_sheet.go`), which reads
-the stored `sde_item_sheets` row and renders ship slots/resists or
-module fitting costs and top attributes using the fitting tool's shared
+`app.buildItemBasicStats(ctx, typeID)` or
+`app.buildItemBasicStatsWithValues(ctx, typeID, overlay)` (`items_sheet.go`),
+which reads the stored item sheet, optionally overlays per-item rolled
+values via `(*itemsheet.Sheet).WithValues`, and renders ship slots/resists
+or module fitting costs and top attributes using the fitting tool's shared
 `.fit-tip-lines`, `.k-*` color tokens, `#fg-*` SVG symbols (`base.html`),
-and `.res-*` resistance bars (`data-w` fill width, no inline styles).
+`.fit-tip-base` delta/base notes for rolled rows, and `.res-*` resistance
+bars (`data-w` fill width, no inline styles).
 
 ### Figure kinds (`k-*` and `#fg-*`)
 

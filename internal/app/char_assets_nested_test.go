@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -648,32 +649,62 @@ func TestAssetsSortingReversesAndPaginatesFullList(t *testing.T) {
 func TestAssetsInspectorShowsLinksAndBasicStats(t *testing.T) {
 	f := newAssetsFixture(t)
 	ctx := context.Background()
+	now := time.Now().UTC()
 	stmts := []string{
-		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (77, 'Shield Hardener', 7)`,
-		`INSERT INTO sde_categories (category_id, name) VALUES (7, 'Module')`,
-		`INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES (2281, 'Multispectrum Shield Hardener II', 77, 1)`,
-		`INSERT INTO sde_type_physics (type_id, volume) VALUES (2281, 5)`,
-		`INSERT INTO sde_units (unit_id, display_name) VALUES (105, '%'), (106, 'tf'), (107, 'MW')`,
-		`INSERT INTO sde_attribute_types (attribute_id, name, display_name, unit_id, category_id, published) VALUES
-			(50, 'cpu', 'CPU usage', 106, 1, 1),
-			(30, 'power', 'Powergrid usage', 107, 1, 1),
-			(984, 'emDamageResistanceBonus', 'EM Damage Resistance Bonus', 105, 2, 1),
-			(985, 'explosiveDamageResistanceBonus', 'Explosive Damage Resistance Bonus', 105, 2, 1),
-			(986, 'kineticDamageResistanceBonus', 'Kinetic Damage Resistance Bonus', 105, 2, 1),
-			(987, 'thermalDamageResistanceBonus', 'Thermal Damage Resistance Bonus', 105, 2, 1)`,
+		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (77, 'Shield Hardener', 7), (52, 'Warp Scrambler', 7), (25, 'Frigate', 6)`,
+		`INSERT INTO sde_categories (category_id, name) VALUES (7, 'Module'), (6, 'Ship')`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES
+			(2281, 'Multispectrum Shield Hardener II', 77, 1),
+			(448, 'Warp Scrambler II', 52, 1),
+			(47732, 'Abyssal Warp Scrambler', 52, 0),
+			(47736, 'Gravid Warp Scrambler Mutaplasmid', 52, 1),
+			(587, 'Rifter', 25, 1)`,
+		`INSERT INTO sde_type_physics (type_id, volume) VALUES (2281, 5), (448, 5), (47732, 5), (587, 2500)`,
+		`INSERT INTO sde_units (unit_id, display_name) VALUES (1, 'm'), (105, '%'), (106, 'tf'), (107, 'MW'), (114, 'GJ')`,
+		`INSERT INTO sde_attribute_types (attribute_id, name, display_name, unit_id, category_id, high_is_good, published) VALUES
+			(6, 'capacitorNeed', 'Activation Cost', 114, 5, 0, 1),
+			(50, 'cpu', 'CPU usage', 106, 1, 0, 1),
+			(30, 'power', 'Powergrid usage', 107, 1, 0, 1),
+			(54, 'maxRange', 'Optimal Range', 1, 6, 1, 1),
+			(984, 'emDamageResistanceBonus', 'EM Damage Resistance Bonus', 105, 2, 0, 1),
+			(985, 'explosiveDamageResistanceBonus', 'Explosive Damage Resistance Bonus', 105, 2, 0, 1),
+			(986, 'kineticDamageResistanceBonus', 'Kinetic Damage Resistance Bonus', 105, 2, 0, 1),
+			(987, 'thermalDamageResistanceBonus', 'Thermal Damage Resistance Bonus', 105, 2, 0, 1)`,
 		`INSERT INTO sde_type_attributes (type_id, attribute_id, value) VALUES
 			(2281, 50, 30), (2281, 30, 1),
-			(2281, 984, -32.5), (2281, 985, -32.5), (2281, 986, -32.5), (2281, 987, -32.5)`,
-		`INSERT INTO sde_type_effects (type_id, effect_id) VALUES (2281, 13)`,
+			(2281, 984, -32.5), (2281, 985, -32.5), (2281, 986, -32.5), (2281, 987, -32.5),
+			(448, 50, 36), (448, 30, 1), (448, 6, 6), (448, 54, 9000)`,
+		`INSERT INTO sde_type_effects (type_id, effect_id) VALUES (2281, 13), (448, 13)`,
+		`INSERT INTO abyssal_mappings (mutator_type_id, applicable_type_id, resulting_type_id) VALUES (47736, 448, 47732)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := f.app.db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v (%s)", err, stmt)
 		}
 	}
+	for _, itemID := range []int64{902, 904} {
+		if _, err := f.app.db.ExecContext(ctx, `
+			INSERT INTO abyssal_items (
+				item_id, type_id, source_type_id, mutator_type_id, created_by,
+				attributes, fetched_at, first_seen_at, last_seen_at,
+				family, score, percentiles, derived_stats,
+				est_value, est_basis, est_scope, est_comps, premium_mult, scored_at
+			) VALUES (
+				$1, 47732, 448, 47736, 90000001,
+				'[{"attribute_id":50,"value":28.85},{"attribute_id":30,"value":1},{"attribute_id":6,"value":7.2},{"attribute_id":54,"value":10450}]',
+				$2, $2, $2,
+				'warp_scrambler', 0.84, '{"6":0.4,"50":0.92,"54":0.86}', '[]',
+				185000000, 'corpus', 'module', 12, 1, $2
+			)`, itemID, now); err != nil {
+			t.Fatalf("seed abyssal %d: %v", itemID, err)
+		}
+	}
 	f.app.esi.StorePlaceName(nestStation, "Jita IV - Moon 4 - Caldari Navy Assembly Plant")
 	seedSnapshot(t, f.q, fixtureCharA, esi.SnapAssets, []esi.Asset{
 		{ItemID: 901, TypeID: 2281, Quantity: 2, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 902, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 903, TypeID: 587, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 904, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: 903, LocationType: "item", LocationFlag: "MedSlot0"},
 	})
 	cookie := sessionCookie(t, f.app, f.userID, f.ch.CharacterID, f.ch.Name)
 	code, body := getPage(t, f.app, cookie, "/assets/?scope=90000001&item=901")
@@ -690,6 +721,51 @@ func TestAssetsInspectorShowsLinksAndBasicStats(t *testing.T) {
 		`fit-tip-res k-bonus`,
 		`data-w="32.5"`,
 	)
+
+	// A mutated singleton shows its rolled stats against the base module,
+	// links Item Details to the base type, and points Contracts at the family.
+	code, abBody := getPage(t, f.app, cookie, "/assets/?scope=90000001&item=902")
+	if code != http.StatusOK {
+		t.Fatalf("GET abyssal item inspector = %d", code)
+	}
+	mustContain(t, "abyssal item inspector", abBody,
+		`href="/items/type/448/">Item Details</a>`,
+		`href="/contracts/search/?family=warp_scrambler">Contracts</a>`,
+		`84 / 100`,
+		`28.85 tf`,
+		`base 36 tf`,
+		`10.45 km`,
+		`base 9,000 m`,
+		`fit-tip-v good`,
+		`fit-tip-v bad`,
+	)
+	if strings.Contains(abBody, `item_type=47732`) {
+		t.Error("abyssal contracts link fell back to generic item_type instead of family")
+	}
+
+	// A fitted abyssal inside an assembled ship keeps its ItemID and
+	// shows its rolled stats and family contracts link in the ship inspector.
+	code, shipBody := getPage(t, f.app, cookie, "/assets/?scope=90000001&ship=903")
+	if code != http.StatusOK {
+		t.Fatalf("GET ship inspector with fitted abyssal = %d", code)
+	}
+	mustContain(t, "ship inspector fitted abyssal", shipBody,
+		`<a href="/items/type/448/">Abyssal Warp Scrambler</a>`,
+		`Roll 84/100`,
+		`28.85 tf`,
+		`base 36 tf`,
+		`href="/contracts/search/?family=warp_scrambler"`,
+	)
+
+	// The type-level ETag'd sheet JSON stays clean of per-item overlays.
+	code, sheetJSON := getPage(t, f.app, cookie, "/items/sheet/448.json")
+	if code != http.StatusOK {
+		t.Fatalf("GET /items/sheet/448.json = %d", code)
+	}
+	mustContain(t, "base type sheet JSON", sheetJSON, `9,000 m`)
+	if strings.Contains(sheetJSON, `10.45 km`) || strings.Contains(sheetJSON, `28.85 tf`) {
+		t.Error("per-item overlay leaked into type-level sheet JSON")
+	}
 }
 
 // TestAssetsBasisToggleRendersTotals verifies that the Assets page renders

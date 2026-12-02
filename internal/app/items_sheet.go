@@ -52,9 +52,10 @@ type itemResistRow struct {
 }
 
 type itemResistCell struct {
-	Kind string // em, th, kin, exp: the workbench's res-* classes
-	Pct  float64
-	Text string
+	Kind     string // em, th, kin, exp: the workbench's res-* classes
+	Pct      float64
+	Text     string
+	BaseText string
 }
 
 // itemFitsGroup is one line of "Fits to": the slot it takes, the
@@ -182,6 +183,13 @@ func (app *Application) itemSheetCore(ctx context.Context, typeID int64) (*items
 		}
 		return nil, nil
 	}
+	return sh, app.itemSheetViewFromSheet(ctx, typeID, sh)
+}
+
+func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64, sh *itemsheet.Sheet) *itemSheetView {
+	if sh == nil {
+		return nil
+	}
 	v := &itemSheetView{IsShip: sh.CategoryID == itemsheet.CategoryShip, Bonuses: sh.Bonuses}
 	moved := map[int64]bool{}
 
@@ -266,7 +274,7 @@ func (app *Application) itemSheetCore(ctx context.Context, typeID int64) (*items
 	for _, l := range sh.Skills {
 		v.Skills = append(v.Skills, itemSkillLine{SkillID: l.SkillID, Name: l.Name, Level: l.Level, Depth: l.Depth})
 	}
-	return sh, v
+	return v
 }
 
 // markSheetSkills marks each required skill, for a signed-in account,
@@ -405,11 +413,16 @@ type itemSheetJSON struct {
 }
 
 type itemSheetTopRow struct {
-	Label   string   `json:"k"`
-	Value   string   `json:"v"`
-	Section string   `json:"s,omitempty"` // the sheet section, for the row's glyph and colour
-	Layer   string   `json:"l,omitempty"` // a folded resist line: structure, armor, shield or bonus
-	Res     []string `json:"r,omitempty"` // its EM, thermal, kinetic, explosive figures
+	Label     string   `json:"k"`
+	Value     string   `json:"v"`
+	Section   string   `json:"s,omitempty"` // the sheet section, for the row's glyph and colour
+	Layer     string   `json:"l,omitempty"` // a folded resist line: structure, armor, shield or bonus
+	Res       []string `json:"r,omitempty"` // its EM, thermal, kinetic, explosive figures
+	BaseRes   []string `json:"-"`           // base resist figures when an overlay changed any cell
+	BaseValue string   `json:"-"`           // base formatted value when an overlay changed this row
+	Delta     string   `json:"-"`           // percentage change against BaseValue
+	Changed   bool     `json:"-"`
+	Good      bool     `json:"-"`
 }
 
 // handleItemSheetJSON serves GET /items/sheet/{typeID}.json. The
@@ -562,6 +575,7 @@ func sheetRowKind(section string, row itemsheet.Row) string {
 func sheetTopRows(v *itemSheetView) []itemSheetTopRow {
 	top := []itemSheetTopRow{}
 	folded := map[string]*[4]string{}
+	foldedBase := map[string]*[4]string{}
 	at := map[string]int{}
 	for _, sec := range v.Sections {
 		if sec.Title == "Fitting" {
@@ -571,7 +585,7 @@ func sheetTopRows(v *itemSheetView) []itemSheetTopRow {
 			if (row.Name == "hp" && !v.IsShip) || row.Name == "techLevel" || row.Name == "metaLevelOld" || strings.HasPrefix(row.Name, "requiredSkill") {
 				continue
 			}
-			if zeroFigure(row.Value) {
+			if zeroFigure(row.Value) && !row.Changed {
 				continue
 			}
 			if m := resistLabel.FindStringSubmatch(row.Label); m != nil {
@@ -580,7 +594,7 @@ func sheetTopRows(v *itemSheetView) []itemSheetTopRow {
 					layer, key = "Resist bonus", "bonus"
 				}
 				if folded[layer] == nil {
-					if len(top) >= itemSheetTopRows {
+					if len(top) >= itemSheetTopRows && !row.Changed {
 						continue
 					}
 					folded[layer] = &[4]string{"0", "0", "0", "0"}
@@ -592,17 +606,39 @@ func sheetTopRows(v *itemSheetView) []itemSheetTopRow {
 					// A lower damage multiplier is a resistance gain.
 					fig = "+" + strings.TrimPrefix(fig, "-")
 				}
-				folded[layer][resistKindOrder[m[2]]] = fig
+				idx := resistKindOrder[m[2]]
+				folded[layer][idx] = fig
+				if row.Changed && row.BaseValue != "" {
+					if foldedBase[layer] == nil {
+						foldedBase[layer] = &[4]string{}
+					}
+					bfig := strings.TrimSuffix(row.BaseValue, "%")
+					if m[1] == "" {
+						bfig = "+" + strings.TrimPrefix(bfig, "-")
+					}
+					foldedBase[layer][idx] = bfig
+				}
 				continue
 			}
-			if len(top) < itemSheetTopRows {
-				top = append(top, itemSheetTopRow{Label: row.Label, Value: row.Value, Section: row.Kind})
+			if len(top) < itemSheetTopRows || row.Changed {
+				top = append(top, itemSheetTopRow{
+					Label:     row.Label,
+					Value:     row.Value,
+					Section:   row.Kind,
+					BaseValue: row.BaseValue,
+					Delta:     row.Delta,
+					Changed:   row.Changed,
+					Good:      row.Good,
+				})
 			}
 		}
 	}
 	for layer, vals := range folded {
 		top[at[layer]].Value = strings.Join(vals[:], " / ") + "%"
 		top[at[layer]].Res = vals[:]
+		if bvals := foldedBase[layer]; bvals != nil {
+			top[at[layer]].BaseRes = bvals[:]
+		}
 	}
 	return top
 }
@@ -616,11 +652,15 @@ var (
 // or a 4-cell EM/TH/KIN/EXP resistance row), matching .fit-tip-line /
 // .fit-tip-res in style.css so inspectors reuse the fitting tool's styling.
 type itemBasicStatLine struct {
-	Label   string
-	Value   string
-	Kind    string
-	Layer   string
-	Resists []itemResistCell
+	Label     string
+	Value     string
+	BaseValue string
+	Delta     string
+	Changed   bool
+	Good      bool
+	Kind      string
+	Layer     string
+	Resists   []itemResistCell
 }
 
 // itemBasicStats is a compact, truncated stat summary for item inspectors:
@@ -647,10 +687,27 @@ var fittingCostKinds = map[string]string{
 // and sheetTopRows so inspectors stay consistent with Item Details and the
 // fitting tool.
 func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *itemBasicStats {
+	return app.buildItemBasicStatsWithValues(ctx, typeID, nil)
+}
+
+// buildItemBasicStatsWithValues builds compact inspector stats for typeID,
+// applying per-item rolled attribute values through itemsheet.Sheet.WithValues
+// when overlay is non-empty.
+func (app *Application) buildItemBasicStatsWithValues(ctx context.Context, typeID int64, overlay map[int64]float64) *itemBasicStats {
 	if typeID <= 0 {
 		return nil
 	}
-	_, v := app.itemSheetCore(ctx, typeID)
+	sh, err := itemsheet.Load(ctx, app.queries, typeID)
+	if err != nil {
+		if !errors.Is(err, itemsheet.ErrNotFound) {
+			logging.Errorf("items: sheet %d: %v", typeID, err)
+		}
+		return nil
+	}
+	if len(overlay) > 0 {
+		sh = sh.WithValues(overlay)
+	}
+	v := app.itemSheetViewFromSheet(ctx, typeID, sh)
 	if v == nil {
 		return nil
 	}
@@ -663,9 +720,11 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 				continue
 			}
 			out.Lines = append(out.Lines, itemBasicStatLine{
-				Label: row.Label, Value: row.Value, Kind: row.Section,
+				Label: row.Label, Value: row.Value,
+				BaseValue: row.BaseValue, Delta: row.Delta, Changed: row.Changed, Good: row.Good,
+				Kind: row.Section,
 			})
-			if len(out.Lines) >= 4 {
+			if len(out.Lines) >= 4 && !row.Changed {
 				break
 			}
 		}
@@ -682,11 +741,13 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 			}
 			for _, row := range sec.Rows {
 				kind, ok := fittingCostKinds[row.Name]
-				if !ok || zeroFigure(row.Value) {
+				if !ok || (zeroFigure(row.Value) && !row.Changed) {
 					continue
 				}
 				out.Lines = append(out.Lines, itemBasicStatLine{
-					Label: row.Label, Value: row.Value, Kind: kind,
+					Label: row.Label, Value: row.Value,
+					BaseValue: row.BaseValue, Delta: row.Delta, Changed: row.Changed, Good: row.Good,
+					Kind: kind,
 				})
 			}
 		}
@@ -700,7 +761,15 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 					if !strings.HasPrefix(txt, "+") {
 						txt = strconv.FormatFloat(math.Round(math.Abs(n)*10)/10, 'f', -1, 64)
 					}
-					cells[i] = itemResistCell{Kind: resistKinds[i], Pct: pct, Text: txt}
+					baseTxt := ""
+					if i < len(row.BaseRes) && row.BaseRes[i] != "" {
+						baseTxt = row.BaseRes[i]
+						if !strings.HasPrefix(baseTxt, "+") {
+							bn, _ := strconv.ParseFloat(baseTxt, 64)
+							baseTxt = strconv.FormatFloat(math.Round(math.Abs(bn)*10)/10, 'f', -1, 64)
+						}
+					}
+					cells[i] = itemResistCell{Kind: resistKinds[i], Pct: pct, Text: txt, BaseText: baseTxt}
 				}
 				label := row.Label
 				switch row.Layer {
@@ -719,7 +788,9 @@ func (app *Application) buildItemBasicStats(ctx context.Context, typeID int64) *
 				continue
 			}
 			out.Lines = append(out.Lines, itemBasicStatLine{
-				Label: row.Label, Value: row.Value, Kind: row.Section,
+				Label: row.Label, Value: row.Value,
+				BaseValue: row.BaseValue, Delta: row.Delta, Changed: row.Changed, Good: row.Good,
+				Kind: row.Section,
 			})
 		}
 	}
