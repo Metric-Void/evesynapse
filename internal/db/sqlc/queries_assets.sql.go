@@ -10,6 +10,103 @@ import (
 	"time"
 )
 
+const countAssetItemValueDivisions = `-- name: CountAssetItemValueDivisions :many
+SELECT division, COUNT(*)::bigint AS row_count
+FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = ANY($2::bigint[])
+  AND ($3::bigint = 0 OR location_id = $3::bigint)
+  AND (
+      ($4::bigint = 0 AND division <> 'can_card')
+      OR
+      ($4::bigint <> 0
+       AND $4::bigint = ANY(ancestor_ids)
+       AND NOT (parent_item_id = $4::bigint AND NOT is_ship AND has_children))
+  )
+GROUP BY division
+`
+
+type CountAssetItemValueDivisionsParams struct {
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+	LocationID   int64   `json:"location_id"`
+	CanID        int64   `json:"can_id"`
+}
+
+type CountAssetItemValueDivisionsRow struct {
+	Division string `json:"division"`
+	RowCount int64  `json:"row_count"`
+}
+
+func (q *Queries) CountAssetItemValueDivisions(ctx context.Context, arg CountAssetItemValueDivisionsParams) ([]CountAssetItemValueDivisionsRow, error) {
+	rows, err := q.db.Query(ctx, countAssetItemValueDivisions,
+		arg.UserID,
+		arg.CharacterIds,
+		arg.LocationID,
+		arg.CanID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountAssetItemValueDivisionsRow
+	for rows.Next() {
+		var i CountAssetItemValueDivisionsRow
+		if err := rows.Scan(&i.Division, &i.RowCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countAssetItemValuesByUser = `-- name: CountAssetItemValuesByUser :one
+SELECT COUNT(*) FROM asset_item_values WHERE user_id = $1
+`
+
+func (q *Queries) CountAssetItemValuesByUser(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countAssetItemValuesByUser, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteAssetItemValuesForCharacter = `-- name: DeleteAssetItemValuesForCharacter :exec
+DELETE FROM asset_item_values
+WHERE user_id = $1 AND character_id = $2
+`
+
+type DeleteAssetItemValuesForCharacterParams struct {
+	UserID      int64 `json:"user_id"`
+	CharacterID int64 `json:"character_id"`
+}
+
+func (q *Queries) DeleteAssetItemValuesForCharacter(ctx context.Context, arg DeleteAssetItemValuesForCharacterParams) error {
+	_, err := q.db.Exec(ctx, deleteAssetItemValuesForCharacter, arg.UserID, arg.CharacterID)
+	return err
+}
+
+const deleteAssetItemValuesOlder = `-- name: DeleteAssetItemValuesOlder :exec
+DELETE FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = $2
+  AND computed_at < $3
+`
+
+type DeleteAssetItemValuesOlderParams struct {
+	UserID      int64     `json:"user_id"`
+	CharacterID int64     `json:"character_id"`
+	FoldAt      time.Time `json:"fold_at"`
+}
+
+func (q *Queries) DeleteAssetItemValuesOlder(ctx context.Context, arg DeleteAssetItemValuesOlderParams) error {
+	_, err := q.db.Exec(ctx, deleteAssetItemValuesOlder, arg.UserID, arg.CharacterID, arg.FoldAt)
+	return err
+}
+
 const deleteAssetLocationValuesExcept = `-- name: DeleteAssetLocationValuesExcept :exec
 DELETE FROM asset_location_values
 WHERE user_id = $1 AND character_id = $2
@@ -62,6 +159,149 @@ func (q *Queries) DeleteBlueprintBuildableOlder(ctx context.Context, arg DeleteB
 	return err
 }
 
+const findAssetItemValueRank = `-- name: FindAssetItemValueRank :one
+WITH ranked AS (
+    SELECT item_id,
+           ROW_NUMBER() OVER (
+               ORDER BY
+                   CASE WHEN $2::text = 'value' THEN
+                       (CASE WHEN $3::bool THEN has_buy ELSE has_value END)
+                   END DESC,
+                   CASE WHEN $2::text = 'value' AND $4::bool THEN
+                       (CASE WHEN $3::bool THEN value_buy ELSE est_value END)
+                   END ASC,
+                   CASE WHEN $2::text = 'value' AND NOT $4::bool THEN
+                       (CASE WHEN $3::bool THEN value_buy ELSE est_value END)
+                   END DESC,
+                   CASE WHEN $2::text = 'name' AND $4::bool THEN LOWER(name) END ASC,
+                   CASE WHEN $2::text = 'name' AND NOT $4::bool THEN LOWER(name) END DESC,
+                   CASE WHEN $2::text = 'name' AND $4::bool THEN name END ASC,
+                   CASE WHEN $2::text = 'name' AND NOT $4::bool THEN name END DESC,
+                   CASE WHEN $2::text = 'qty' AND $4::bool THEN quantity END ASC,
+                   CASE WHEN $2::text = 'qty' AND NOT $4::bool THEN quantity END DESC,
+                   CASE WHEN $2::text = 'volume' AND $4::bool THEN volume END ASC,
+                   CASE WHEN $2::text = 'volume' AND NOT $4::bool THEN volume END DESC,
+                   CASE WHEN $2::text = 'stacks' AND $4::bool THEN inside_stacks END ASC,
+                   CASE WHEN $2::text = 'stacks' AND NOT $4::bool THEN inside_stacks END DESC,
+                   name ASC,
+                   item_id ASC
+           )::bigint AS rn
+    FROM asset_item_values
+    WHERE user_id = $5
+      AND character_id = ANY($6::bigint[])
+      AND ($7::bigint = 0 OR location_id = $7::bigint)
+      AND (
+          ($8::bigint = 0 AND division <> 'can_card')
+          OR
+          ($8::bigint <> 0
+           AND $8::bigint = ANY(ancestor_ids)
+           AND NOT (parent_item_id = $8::bigint AND NOT is_ship AND has_children))
+      )
+      AND ($9::text = 'all' OR division = $9::text)
+)
+SELECT rn FROM ranked WHERE item_id = $1::bigint LIMIT 1
+`
+
+type FindAssetItemValueRankParams struct {
+	TargetItemID int64   `json:"target_item_id"`
+	SortBy       string  `json:"sort_by"`
+	BuyBasis     bool    `json:"buy_basis"`
+	SortAsc      bool    `json:"sort_asc"`
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+	LocationID   int64   `json:"location_id"`
+	CanID        int64   `json:"can_id"`
+	Tab          string  `json:"tab"`
+}
+
+func (q *Queries) FindAssetItemValueRank(ctx context.Context, arg FindAssetItemValueRankParams) (int64, error) {
+	row := q.db.QueryRow(ctx, findAssetItemValueRank,
+		arg.TargetItemID,
+		arg.SortBy,
+		arg.BuyBasis,
+		arg.SortAsc,
+		arg.UserID,
+		arg.CharacterIds,
+		arg.LocationID,
+		arg.CanID,
+		arg.Tab,
+	)
+	var rn int64
+	err := row.Scan(&rn)
+	return rn, err
+}
+
+const getAssetItemValueByItem = `-- name: GetAssetItemValueByItem :one
+SELECT user_id, character_id, item_id, location_id, location_type,
+       division, parent_item_id, ancestor_ids, has_children,
+       type_id, group_id, category_id, meta_group,
+       is_ship, is_singleton, is_blueprint_copy, is_abyssal, assembled,
+       name, type_name, quantity, volume,
+       est_value, value_buy, has_value, has_buy,
+       inside_est_value, inside_value_buy, inside_volume, inside_stacks, inside_unpriced,
+       sub_slots, high_slots, mid_slots, low_slots, rig_slots, cargo_stacks,
+       price_tier, price_asof, computed_at
+FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = ANY($2::bigint[])
+  AND item_id = $3
+LIMIT 1
+`
+
+type GetAssetItemValueByItemParams struct {
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+	ItemID       int64   `json:"item_id"`
+}
+
+func (q *Queries) GetAssetItemValueByItem(ctx context.Context, arg GetAssetItemValueByItemParams) (AssetItemValue, error) {
+	row := q.db.QueryRow(ctx, getAssetItemValueByItem, arg.UserID, arg.CharacterIds, arg.ItemID)
+	var i AssetItemValue
+	err := row.Scan(
+		&i.UserID,
+		&i.CharacterID,
+		&i.ItemID,
+		&i.LocationID,
+		&i.LocationType,
+		&i.Division,
+		&i.ParentItemID,
+		&i.AncestorIds,
+		&i.HasChildren,
+		&i.TypeID,
+		&i.GroupID,
+		&i.CategoryID,
+		&i.MetaGroup,
+		&i.IsShip,
+		&i.IsSingleton,
+		&i.IsBlueprintCopy,
+		&i.IsAbyssal,
+		&i.Assembled,
+		&i.Name,
+		&i.TypeName,
+		&i.Quantity,
+		&i.Volume,
+		&i.EstValue,
+		&i.ValueBuy,
+		&i.HasValue,
+		&i.HasBuy,
+		&i.InsideEstValue,
+		&i.InsideValueBuy,
+		&i.InsideVolume,
+		&i.InsideStacks,
+		&i.InsideUnpriced,
+		&i.SubSlots,
+		&i.HighSlots,
+		&i.MidSlots,
+		&i.LowSlots,
+		&i.RigSlots,
+		&i.CargoStacks,
+		&i.PriceTier,
+		&i.PriceAsof,
+		&i.ComputedAt,
+	)
+	return i, err
+}
+
 const getAssetLocationValueLatest = `-- name: GetAssetLocationValueLatest :one
 SELECT computed_at FROM asset_location_values
 WHERE user_id = $1 AND character_id = $2
@@ -102,6 +342,304 @@ func (q *Queries) GetBlueprintBuildableFold(ctx context.Context, userID int64) (
 	var i GetBlueprintBuildableFoldRow
 	err := row.Scan(&i.Characters, &i.ComputedAt)
 	return i, err
+}
+
+const hasAssetItemValuesForCharacter = `-- name: HasAssetItemValuesForCharacter :one
+SELECT EXISTS (
+    SELECT 1 FROM asset_item_values
+    WHERE user_id = $1 AND character_id = $2
+)::bool AS has_rows
+`
+
+type HasAssetItemValuesForCharacterParams struct {
+	UserID      int64 `json:"user_id"`
+	CharacterID int64 `json:"character_id"`
+}
+
+func (q *Queries) HasAssetItemValuesForCharacter(ctx context.Context, arg HasAssetItemValuesForCharacterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAssetItemValuesForCharacter, arg.UserID, arg.CharacterID)
+	var has_rows bool
+	err := row.Scan(&has_rows)
+	return has_rows, err
+}
+
+const hasNewlyScoredAssetAbyssals = `-- name: HasNewlyScoredAssetAbyssals :one
+SELECT EXISTS (
+    SELECT 1 FROM asset_item_values v
+    JOIN abyssal_items a ON a.item_id = v.item_id
+    WHERE v.user_id = $1
+      AND v.character_id = $2
+      AND v.is_abyssal
+      AND v.price_tier = 'abyssal_pending'
+      AND a.est_value IS NOT NULL
+      AND a.est_value > 0
+)::bool AS has_scored
+`
+
+type HasNewlyScoredAssetAbyssalsParams struct {
+	UserID      int64 `json:"user_id"`
+	CharacterID int64 `json:"character_id"`
+}
+
+func (q *Queries) HasNewlyScoredAssetAbyssals(ctx context.Context, arg HasNewlyScoredAssetAbyssalsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasNewlyScoredAssetAbyssals, arg.UserID, arg.CharacterID)
+	var has_scored bool
+	err := row.Scan(&has_scored)
+	return has_scored, err
+}
+
+const listAbyssalResultingTypeIDs = `-- name: ListAbyssalResultingTypeIDs :many
+
+SELECT DISTINCT resulting_type_id
+FROM abyssal_mappings
+WHERE resulting_type_id = ANY($1::bigint[])
+`
+
+// ---------------------------------------------------------------------
+// Per-item stored asset rows (schema 208): folded alongside
+// asset_location_values so the Assets page sorts, filters, and pages
+// in SQL without pricing on render.
+// ---------------------------------------------------------------------
+// Mutated type IDs present in the requested set, from abyssal_mappings.
+func (q *Queries) ListAbyssalResultingTypeIDs(ctx context.Context, typeIds []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listAbyssalResultingTypeIDs, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var resulting_type_id int64
+		if err := rows.Scan(&resulting_type_id); err != nil {
+			return nil, err
+		}
+		items = append(items, resulting_type_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetCanCards = `-- name: ListAssetCanCards :many
+SELECT item_id, character_id, location_id, name, type_name,
+       inside_stacks, inside_est_value, inside_value_buy
+FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = ANY($2::bigint[])
+  AND ($3::bigint = 0 OR location_id = $3::bigint)
+  AND NOT is_ship
+  AND has_children
+  AND parent_item_id = $4::bigint
+ORDER BY name ASC, item_id ASC
+`
+
+type ListAssetCanCardsParams struct {
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+	LocationID   int64   `json:"location_id"`
+	CanID        int64   `json:"can_id"`
+}
+
+type ListAssetCanCardsRow struct {
+	ItemID         int64   `json:"item_id"`
+	CharacterID    int64   `json:"character_id"`
+	LocationID     int64   `json:"location_id"`
+	Name           string  `json:"name"`
+	TypeName       string  `json:"type_name"`
+	InsideStacks   int32   `json:"inside_stacks"`
+	InsideEstValue float64 `json:"inside_est_value"`
+	InsideValueBuy float64 `json:"inside_value_buy"`
+}
+
+func (q *Queries) ListAssetCanCards(ctx context.Context, arg ListAssetCanCardsParams) ([]ListAssetCanCardsRow, error) {
+	rows, err := q.db.Query(ctx, listAssetCanCards,
+		arg.UserID,
+		arg.CharacterIds,
+		arg.LocationID,
+		arg.CanID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAssetCanCardsRow
+	for rows.Next() {
+		var i ListAssetCanCardsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.CharacterID,
+			&i.LocationID,
+			&i.Name,
+			&i.TypeName,
+			&i.InsideStacks,
+			&i.InsideEstValue,
+			&i.InsideValueBuy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetItemValueCharactersByUser = `-- name: ListAssetItemValueCharactersByUser :many
+SELECT DISTINCT character_id FROM asset_item_values WHERE user_id = $1
+`
+
+func (q *Queries) ListAssetItemValueCharactersByUser(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listAssetItemValueCharactersByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var character_id int64
+		if err := rows.Scan(&character_id); err != nil {
+			return nil, err
+		}
+		items = append(items, character_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetItemValuesPage = `-- name: ListAssetItemValuesPage :many
+SELECT user_id, character_id, item_id, location_id, location_type,
+       division, parent_item_id, ancestor_ids, has_children,
+       type_id, group_id, category_id, meta_group,
+       is_ship, is_singleton, is_blueprint_copy, is_abyssal, assembled,
+       name, type_name, quantity, volume,
+       est_value, value_buy, has_value, has_buy,
+       inside_est_value, inside_value_buy, inside_volume, inside_stacks, inside_unpriced,
+       sub_slots, high_slots, mid_slots, low_slots, rig_slots, cargo_stacks,
+       price_tier, price_asof, computed_at
+FROM asset_item_values
+WHERE user_id = $1
+  AND character_id = ANY($2::bigint[])
+  AND ($3::bigint = 0 OR location_id = $3::bigint)
+  AND (
+      ($4::bigint = 0 AND division <> 'can_card')
+      OR
+      ($4::bigint <> 0
+       AND $4::bigint = ANY(ancestor_ids)
+       AND NOT (parent_item_id = $4::bigint AND NOT is_ship AND has_children))
+  )
+  AND ($5::text = 'all' OR division = $5::text)
+ORDER BY
+    CASE WHEN $6::text = 'value' THEN
+        (CASE WHEN $7::bool THEN has_buy ELSE has_value END)
+    END DESC,
+    CASE WHEN $6::text = 'value' AND $8::bool THEN
+        (CASE WHEN $7::bool THEN value_buy ELSE est_value END)
+    END ASC,
+    CASE WHEN $6::text = 'value' AND NOT $8::bool THEN
+        (CASE WHEN $7::bool THEN value_buy ELSE est_value END)
+    END DESC,
+    CASE WHEN $6::text = 'name' AND $8::bool THEN LOWER(name) END ASC,
+    CASE WHEN $6::text = 'name' AND NOT $8::bool THEN LOWER(name) END DESC,
+    CASE WHEN $6::text = 'name' AND $8::bool THEN name END ASC,
+    CASE WHEN $6::text = 'name' AND NOT $8::bool THEN name END DESC,
+    CASE WHEN $6::text = 'qty' AND $8::bool THEN quantity END ASC,
+    CASE WHEN $6::text = 'qty' AND NOT $8::bool THEN quantity END DESC,
+    CASE WHEN $6::text = 'volume' AND $8::bool THEN volume END ASC,
+    CASE WHEN $6::text = 'volume' AND NOT $8::bool THEN volume END DESC,
+    CASE WHEN $6::text = 'stacks' AND $8::bool THEN inside_stacks END ASC,
+    CASE WHEN $6::text = 'stacks' AND NOT $8::bool THEN inside_stacks END DESC,
+    name ASC,
+    item_id ASC
+LIMIT $10::int OFFSET $9::int
+`
+
+type ListAssetItemValuesPageParams struct {
+	UserID       int64   `json:"user_id"`
+	CharacterIds []int64 `json:"character_ids"`
+	LocationID   int64   `json:"location_id"`
+	CanID        int64   `json:"can_id"`
+	Tab          string  `json:"tab"`
+	SortBy       string  `json:"sort_by"`
+	BuyBasis     bool    `json:"buy_basis"`
+	SortAsc      bool    `json:"sort_asc"`
+	RowOffset    int32   `json:"row_offset"`
+	RowLimit     int32   `json:"row_limit"`
+}
+
+func (q *Queries) ListAssetItemValuesPage(ctx context.Context, arg ListAssetItemValuesPageParams) ([]AssetItemValue, error) {
+	rows, err := q.db.Query(ctx, listAssetItemValuesPage,
+		arg.UserID,
+		arg.CharacterIds,
+		arg.LocationID,
+		arg.CanID,
+		arg.Tab,
+		arg.SortBy,
+		arg.BuyBasis,
+		arg.SortAsc,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssetItemValue
+	for rows.Next() {
+		var i AssetItemValue
+		if err := rows.Scan(
+			&i.UserID,
+			&i.CharacterID,
+			&i.ItemID,
+			&i.LocationID,
+			&i.LocationType,
+			&i.Division,
+			&i.ParentItemID,
+			&i.AncestorIds,
+			&i.HasChildren,
+			&i.TypeID,
+			&i.GroupID,
+			&i.CategoryID,
+			&i.MetaGroup,
+			&i.IsShip,
+			&i.IsSingleton,
+			&i.IsBlueprintCopy,
+			&i.IsAbyssal,
+			&i.Assembled,
+			&i.Name,
+			&i.TypeName,
+			&i.Quantity,
+			&i.Volume,
+			&i.EstValue,
+			&i.ValueBuy,
+			&i.HasValue,
+			&i.HasBuy,
+			&i.InsideEstValue,
+			&i.InsideValueBuy,
+			&i.InsideVolume,
+			&i.InsideStacks,
+			&i.InsideUnpriced,
+			&i.SubSlots,
+			&i.HighSlots,
+			&i.MidSlots,
+			&i.LowSlots,
+			&i.RigSlots,
+			&i.CargoStacks,
+			&i.PriceTier,
+			&i.PriceAsof,
+			&i.ComputedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAssetLocationValuesByUser = `-- name: ListAssetLocationValuesByUser :many
@@ -332,6 +870,228 @@ func (q *Queries) ListUserTopAssetLocations(ctx context.Context, arg ListUserTop
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertAssetItemValuesBatch = `-- name: UpsertAssetItemValuesBatch :exec
+INSERT INTO asset_item_values (
+    user_id, character_id, item_id, location_id, location_type,
+    division, parent_item_id, ancestor_ids, has_children,
+    type_id, group_id, category_id, meta_group,
+    is_ship, is_singleton, is_blueprint_copy, is_abyssal, assembled,
+    name, type_name, quantity, volume,
+    est_value, value_buy, has_value, has_buy,
+    inside_est_value, inside_value_buy, inside_volume, inside_stacks, inside_unpriced,
+    sub_slots, high_slots, mid_slots, low_slots, rig_slots, cargo_stacks,
+    price_tier, price_asof, computed_at
+)
+SELECT
+    $1::bigint,
+    $2::bigint,
+    t.item_id,
+    t.location_id,
+    t.location_type,
+    t.division,
+    t.parent_item_id,
+    CASE WHEN t.ancestor_csv = '' THEN '{}'::bigint[] ELSE string_to_array(t.ancestor_csv, ',')::bigint[] END,
+    t.has_children,
+    t.type_id,
+    t.group_id,
+    t.category_id,
+    t.meta_group,
+    t.is_ship,
+    t.is_singleton,
+    t.is_blueprint_copy,
+    t.is_abyssal,
+    t.assembled,
+    t.name,
+    t.type_name,
+    t.quantity,
+    t.volume,
+    t.est_value,
+    t.value_buy,
+    t.has_value,
+    t.has_buy,
+    t.inside_est_value,
+    t.inside_value_buy,
+    t.inside_volume,
+    t.inside_stacks,
+    t.inside_unpriced,
+    t.sub_slots,
+    t.high_slots,
+    t.mid_slots,
+    t.low_slots,
+    t.rig_slots,
+    t.cargo_stacks,
+    t.price_tier,
+    CASE WHEN t.price_asof_unix > 0 THEN to_timestamp(t.price_asof_unix) ELSE NULL END,
+    $3::timestamptz
+FROM (
+    SELECT
+        unnest($4::bigint[]) AS item_id,
+        unnest($5::bigint[]) AS location_id,
+        unnest($6::text[]) AS location_type,
+        unnest($7::text[]) AS division,
+        unnest($8::bigint[]) AS parent_item_id,
+        unnest($9::text[]) AS ancestor_csv,
+        unnest($10::bool[]) AS has_children,
+        unnest($11::bigint[]) AS type_id,
+        unnest($12::bigint[]) AS group_id,
+        unnest($13::bigint[]) AS category_id,
+        unnest($14::int[]) AS meta_group,
+        unnest($15::bool[]) AS is_ship,
+        unnest($16::bool[]) AS is_singleton,
+        unnest($17::bool[]) AS is_blueprint_copy,
+        unnest($18::bool[]) AS is_abyssal,
+        unnest($19::bool[]) AS assembled,
+        unnest($20::text[]) AS name,
+        unnest($21::text[]) AS type_name,
+        unnest($22::bigint[]) AS quantity,
+        unnest($23::float8[]) AS volume,
+        unnest($24::float8[]) AS est_value,
+        unnest($25::float8[]) AS value_buy,
+        unnest($26::bool[]) AS has_value,
+        unnest($27::bool[]) AS has_buy,
+        unnest($28::float8[]) AS inside_est_value,
+        unnest($29::float8[]) AS inside_value_buy,
+        unnest($30::float8[]) AS inside_volume,
+        unnest($31::int[]) AS inside_stacks,
+        unnest($32::int[]) AS inside_unpriced,
+        unnest($33::int[]) AS sub_slots,
+        unnest($34::int[]) AS high_slots,
+        unnest($35::int[]) AS mid_slots,
+        unnest($36::int[]) AS low_slots,
+        unnest($37::int[]) AS rig_slots,
+        unnest($38::int[]) AS cargo_stacks,
+        unnest($39::text[]) AS price_tier,
+        unnest($40::bigint[]) AS price_asof_unix
+) AS t
+ON CONFLICT (user_id, character_id, item_id) DO UPDATE SET
+    location_id       = EXCLUDED.location_id,
+    location_type     = EXCLUDED.location_type,
+    division          = EXCLUDED.division,
+    parent_item_id    = EXCLUDED.parent_item_id,
+    ancestor_ids      = EXCLUDED.ancestor_ids,
+    has_children      = EXCLUDED.has_children,
+    type_id           = EXCLUDED.type_id,
+    group_id          = EXCLUDED.group_id,
+    category_id       = EXCLUDED.category_id,
+    meta_group        = EXCLUDED.meta_group,
+    is_ship           = EXCLUDED.is_ship,
+    is_singleton      = EXCLUDED.is_singleton,
+    is_blueprint_copy = EXCLUDED.is_blueprint_copy,
+    is_abyssal        = EXCLUDED.is_abyssal,
+    assembled         = EXCLUDED.assembled,
+    name              = EXCLUDED.name,
+    type_name         = EXCLUDED.type_name,
+    quantity          = EXCLUDED.quantity,
+    volume            = EXCLUDED.volume,
+    est_value         = EXCLUDED.est_value,
+    value_buy         = EXCLUDED.value_buy,
+    has_value         = EXCLUDED.has_value,
+    has_buy           = EXCLUDED.has_buy,
+    inside_est_value  = EXCLUDED.inside_est_value,
+    inside_value_buy  = EXCLUDED.inside_value_buy,
+    inside_volume     = EXCLUDED.inside_volume,
+    inside_stacks     = EXCLUDED.inside_stacks,
+    inside_unpriced   = EXCLUDED.inside_unpriced,
+    sub_slots         = EXCLUDED.sub_slots,
+    high_slots        = EXCLUDED.high_slots,
+    mid_slots         = EXCLUDED.mid_slots,
+    low_slots         = EXCLUDED.low_slots,
+    rig_slots         = EXCLUDED.rig_slots,
+    cargo_stacks      = EXCLUDED.cargo_stacks,
+    price_tier        = EXCLUDED.price_tier,
+    price_asof        = EXCLUDED.price_asof,
+    computed_at       = EXCLUDED.computed_at
+`
+
+type UpsertAssetItemValuesBatchParams struct {
+	UserID            int64     `json:"user_id"`
+	CharacterID       int64     `json:"character_id"`
+	ComputedAt        time.Time `json:"computed_at"`
+	ItemIds           []int64   `json:"item_ids"`
+	LocationIds       []int64   `json:"location_ids"`
+	LocationTypes     []string  `json:"location_types"`
+	Divisions         []string  `json:"divisions"`
+	ParentItemIds     []int64   `json:"parent_item_ids"`
+	AncestorCsvs      []string  `json:"ancestor_csvs"`
+	HasChildrens      []bool    `json:"has_childrens"`
+	TypeIds           []int64   `json:"type_ids"`
+	GroupIds          []int64   `json:"group_ids"`
+	CategoryIds       []int64   `json:"category_ids"`
+	MetaGroups        []int32   `json:"meta_groups"`
+	IsShips           []bool    `json:"is_ships"`
+	IsSingletons      []bool    `json:"is_singletons"`
+	IsBlueprintCopies []bool    `json:"is_blueprint_copies"`
+	IsAbyssals        []bool    `json:"is_abyssals"`
+	Assembleds        []bool    `json:"assembleds"`
+	Names             []string  `json:"names"`
+	TypeNames         []string  `json:"type_names"`
+	Quantities        []int64   `json:"quantities"`
+	Volumes           []float64 `json:"volumes"`
+	EstValues         []float64 `json:"est_values"`
+	ValueBuys         []float64 `json:"value_buys"`
+	HasValues         []bool    `json:"has_values"`
+	HasBuys           []bool    `json:"has_buys"`
+	InsideEstValues   []float64 `json:"inside_est_values"`
+	InsideValueBuys   []float64 `json:"inside_value_buys"`
+	InsideVolumes     []float64 `json:"inside_volumes"`
+	InsideStackss     []int32   `json:"inside_stackss"`
+	InsideUnpriceds   []int32   `json:"inside_unpriceds"`
+	SubSlotss         []int32   `json:"sub_slotss"`
+	HighSlotss        []int32   `json:"high_slotss"`
+	MidSlotss         []int32   `json:"mid_slotss"`
+	LowSlotss         []int32   `json:"low_slotss"`
+	RigSlotss         []int32   `json:"rig_slotss"`
+	CargoStackss      []int32   `json:"cargo_stackss"`
+	PriceTiers        []string  `json:"price_tiers"`
+	PriceAsofUnixs    []int64   `json:"price_asof_unixs"`
+}
+
+func (q *Queries) UpsertAssetItemValuesBatch(ctx context.Context, arg UpsertAssetItemValuesBatchParams) error {
+	_, err := q.db.Exec(ctx, upsertAssetItemValuesBatch,
+		arg.UserID,
+		arg.CharacterID,
+		arg.ComputedAt,
+		arg.ItemIds,
+		arg.LocationIds,
+		arg.LocationTypes,
+		arg.Divisions,
+		arg.ParentItemIds,
+		arg.AncestorCsvs,
+		arg.HasChildrens,
+		arg.TypeIds,
+		arg.GroupIds,
+		arg.CategoryIds,
+		arg.MetaGroups,
+		arg.IsShips,
+		arg.IsSingletons,
+		arg.IsBlueprintCopies,
+		arg.IsAbyssals,
+		arg.Assembleds,
+		arg.Names,
+		arg.TypeNames,
+		arg.Quantities,
+		arg.Volumes,
+		arg.EstValues,
+		arg.ValueBuys,
+		arg.HasValues,
+		arg.HasBuys,
+		arg.InsideEstValues,
+		arg.InsideValueBuys,
+		arg.InsideVolumes,
+		arg.InsideStackss,
+		arg.InsideUnpriceds,
+		arg.SubSlotss,
+		arg.HighSlotss,
+		arg.MidSlotss,
+		arg.LowSlotss,
+		arg.RigSlotss,
+		arg.CargoStackss,
+		arg.PriceTiers,
+		arg.PriceAsofUnixs,
+	)
+	return err
 }
 
 const upsertAssetLocationValue = `-- name: UpsertAssetLocationValue :exec

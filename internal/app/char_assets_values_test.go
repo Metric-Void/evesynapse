@@ -1,13 +1,18 @@
 package app
 
-// The per-location value fold (schema 119): every stack files
-// under the place its outermost container sits in; value counts
-// everything a price can value, fitted modules and cargo
-// included; ships and volume count the top level only; a stack
-// with no price counts as unpriced, never as value.
+// The per-location and per-item value fold (schema 119, schema 208):
+// every stack files under the place its outermost container sits in;
+// value counts everything a price can value, fitted modules, cargo
+// and item-aware abyssal estimates included; ships and volume count
+// the top level only; an unestimated mutated singleton adds 0 and
+// queues one dogma fetch want under source "assets".
 
 import (
+	"context"
+	"database/sql"
+	"net/http"
 	"testing"
+	"time"
 
 	"evesynapse/internal/esi"
 )
@@ -34,7 +39,7 @@ func TestFoldAssetLocationValues(t *testing.T) {
 
 	rows := foldAssetLocationValues(items,
 		func(typeID int64) bool { return typeID == 100 },
-		func(typeID int64) (float64, bool) { p, ok := prices[typeID]; return p, ok },
+		func(it esi.Asset) (float64, bool) { p, ok := prices[it.TypeID]; return p, ok },
 		func(typeID int64) float64 { return volumes[typeID] })
 	if len(rows) != 2 {
 		t.Fatalf("folded %d places, want 2: %+v", len(rows), rows)
@@ -78,4 +83,130 @@ func TestFoldAssetLocationValues(t *testing.T) {
 	if got.TotalStacks != 1 || got.TotalItems != 3 || got.EstValue != 3 || got.Ships != 0 || got.Volume != 1.5 {
 		t.Errorf("other place = %+v, want one priced stack of 3 worth 3 at volume 1.5", got)
 	}
+
+	// Database fold: an abyssal singleton with a stored estimate adds
+	// that estimate to both est_value and value_buy (in both
+	// asset_location_values and asset_item_values); a second
+	// singleton of the same mutated type with no estimate adds 0,
+	// queues one want under source "assets", and renders "Rolls requested".
+	f := newAssetsFixture(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Add(-2 * time.Hour)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.app.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("seed %q: %v", query, err)
+		}
+	}
+	exec(`INSERT INTO sde_groups (group_id, name, category_id) VALUES (18, 'Mineral', 4), (52, 'Warp Scrambler', 7) ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES
+		(34, 'Tritanium', 18, 1),
+		(448, 'Warp Scrambler II', 52, 1),
+		(47731, 'Gravid Warp Scrambler Mutaplasmid', 52, 1),
+		(47732, 'Abyssal Warp Scrambler', 52, 0)
+		ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO sde_type_physics (type_id, volume) VALUES (34, 0.01), (47732, 5) ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO abyssal_mappings (mutator_type_id, applicable_type_id, resulting_type_id) VALUES (47731, 448, 47732)`)
+	exec(`INSERT INTO market_item_prices (
+		region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+		h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
+		sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at
+	) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW())`)
+	exec(`INSERT INTO abyssal_items (
+		item_id, type_id, source_type_id, mutator_type_id, created_by,
+		attributes, fetched_at, first_seen_at, last_seen_at,
+		family, score, percentiles, derived_stats,
+		est_value, est_low, est_high, est_basis, est_scope, est_comps,
+		premium_mult, scored_at
+	) VALUES (
+		990001, 47732, 448, 47731, 9001,
+		'[]', $1, $1, $1,
+		'scram_t2', 0.85, '{}', '[]',
+		185000000, 160000000, 210000000, 'corpus', 'module', 12,
+		1, $1
+	)`, now)
+
+	f.app.esi.StorePlaceName(nestStation, "Jita IV - Moon 4 - Caldari Navy Assembly Plant")
+	seedSnapshot(t, f.q, fixtureCharA, esi.SnapAssets, []esi.Asset{
+		{ItemID: 990001, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 990002, TypeID: 47732, Quantity: 1, IsSingleton: true, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+		{ItemID: 990003, TypeID: 34, Quantity: 1000, LocationID: nestStation, LocationType: "station", LocationFlag: "Hangar"},
+	})
+
+	f.app.refreshAssetLocationValues(ctx, f.ch)
+
+	// Per-location fold: Tritanium (5,000 Mark / 4,000 Buy) + scored abyssal (185M both) + unscored abyssal (0).
+	var locMark, locBuy float64
+	var locPriced, locTotal int64
+	if err := f.app.db.QueryRowContext(ctx,
+		`SELECT est_value, value_buy, priced_stacks, total_stacks FROM asset_location_values WHERE user_id = $1 AND character_id = $2 AND location_id = $3`,
+		f.userID, f.ch.CharacterID, nestStation).Scan(&locMark, &locBuy, &locPriced, &locTotal); err != nil {
+		t.Fatalf("read asset_location_values: %v", err)
+	}
+	if locMark != 185005000 {
+		t.Errorf("loc est_value = %v, want 185005000", locMark)
+	}
+	if locBuy != 185004000 {
+		t.Errorf("loc value_buy = %v, want 185004000", locBuy)
+	}
+	if locPriced != 2 || locTotal != 3 {
+		t.Errorf("loc stacks = %d/%d priced, want 2/3", locPriced, locTotal)
+	}
+
+	// Stored per-item rows (schema 208): scored abyssal gets 185M and tier "abyssal";
+	// unestimated abyssal gets 0 and tier "abyssal_pending".
+	var scoredMark, scoredBuy float64
+	var scoredTier string
+	if err := f.app.db.QueryRowContext(ctx,
+		`SELECT est_value, value_buy, price_tier FROM asset_item_values WHERE user_id = $1 AND character_id = $2 AND item_id = 990001`,
+		f.userID, f.ch.CharacterID).Scan(&scoredMark, &scoredBuy, &scoredTier); err != nil {
+		t.Fatalf("read scored asset_item_values: %v", err)
+	}
+	if scoredMark != 185000000 || scoredBuy != 185000000 || scoredTier != assetPriceTierAbyssal {
+		t.Errorf("scored item = (%v, %v, %q), want (185000000, 185000000, %q)", scoredMark, scoredBuy, scoredTier, assetPriceTierAbyssal)
+	}
+	var pendMark float64
+	var pendHas bool
+	var pendTier string
+	if err := f.app.db.QueryRowContext(ctx,
+		`SELECT est_value, has_value, price_tier FROM asset_item_values WHERE user_id = $1 AND character_id = $2 AND item_id = 990002`,
+		f.userID, f.ch.CharacterID).Scan(&pendMark, &pendHas, &pendTier); err != nil {
+		t.Fatalf("read pending asset_item_values: %v", err)
+	}
+	if pendMark != 0 || pendHas || pendTier != assetPriceTierPending {
+		t.Errorf("pending item = (%v, %v, %q), want (0, false, %q)", pendMark, pendHas, pendTier, assetPriceTierPending)
+	}
+
+	// Exactly one want queued for the unestimated singleton under source "assets" with NULL key_id.
+	var wantCount int
+	if err := f.app.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM abyssal_wants`).Scan(&wantCount); err != nil {
+		t.Fatalf("count abyssal_wants: %v", err)
+	}
+	if wantCount != 1 {
+		t.Fatalf("abyssal_wants count = %d, want 1", wantCount)
+	}
+	var wantItem, wantType int64
+	var wantKey sql.NullInt64
+	var wantSource, wantState string
+	if err := f.app.db.QueryRowContext(ctx,
+		`SELECT item_id, type_id, key_id, source, state FROM abyssal_wants LIMIT 1`).Scan(
+		&wantItem, &wantType, &wantKey, &wantSource, &wantState); err != nil {
+		t.Fatalf("read abyssal_wants: %v", err)
+	}
+	if wantItem != 990002 || wantType != 47732 || wantKey.Valid || wantSource != abyssalWantSourceAssets || wantState != abyssalWantPending {
+		t.Errorf("abyssal_wants = (item=%d type=%d keyValid=%v source=%q state=%q), want (990002 47732 false assets pending)",
+			wantItem, wantType, wantKey.Valid, wantSource, wantState)
+	}
+
+	// Rendering /assets/ from stored rows shows both the abyssal estimate and "Rolls requested".
+	cookie := sessionCookie(t, f.app, f.userID, f.ch.CharacterID, f.ch.Name)
+	code, body := getPage(t, f.app, cookie, "/assets/?scope=90000001")
+	if code != http.StatusOK {
+		t.Fatalf("GET /assets/ = %d", code)
+	}
+	mustContain(t, "assets abyssal rows", body,
+		"185.00M",
+		"abyssal estimate",
+		"Rolls requested",
+	)
 }

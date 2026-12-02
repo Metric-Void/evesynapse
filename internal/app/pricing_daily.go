@@ -34,10 +34,11 @@ const (
 	// downloads write theirs as they land.
 	outsideFallbackSeedKind = "outside_fallback_seed_v1"
 	// assetValuesRebuildKind records the one re-fold of every
-	// character's stored asset values after schema 205, so rows written
-	// before it gain value_buy and the Mark-based est_value without
-	// waiting for a new asset snapshot.
-	assetValuesRebuildKind = "asset_values_rebuild_v1"
+	// character's stored asset values after schema 208, so existing
+	// characters gain item-aware abyssal values in asset_location_values
+	// (est_value and value_buy) and stored rows in asset_item_values
+	// without waiting for a new asset snapshot.
+	assetValuesRebuildKind = "asset_values_rebuild_v2"
 )
 
 // snapshotItemPricesDaily writes one UTC date's immutable snapshot from
