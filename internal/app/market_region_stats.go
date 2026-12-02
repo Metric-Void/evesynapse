@@ -543,6 +543,27 @@ const typicalTrimSeedKind = "typical_trim_seed"
 // after schema 205 so market_item_prices populates every active type.
 const pricingSeedKind = "unified_pricing_seed_v1"
 
+// pricingAnchorRewriteKind prefixes the record of a region's one full
+// rewrite after the Layer 2 anchor seed, so every item's ItemPrice is
+// recomputed with its anchor (the first rewrite can run before the seed).
+const pricingAnchorRewriteKind = "unified_pricing_anchor_rewrite_v1"
+
+// anchorsSeeded reports whether the one-time Layer 2 anchor seed has
+// run, remembered once seen.
+func (app *Application) anchorsSeeded(ctx context.Context) bool {
+	app.regionSeededMu.Lock()
+	done := app.regionSeeded[pricingAnchorsSeedKind]
+	app.regionSeededMu.Unlock()
+	if done {
+		return true
+	}
+	if _, err := app.queries.GetMarketFetchState(ctx, pricingAnchorsSeedKind); err != nil {
+		return false
+	}
+	app.noteRegionSeeded(pricingAnchorsSeedKind)
+	return true
+}
+
 // regionSeedDue reports whether a region still needs the one full
 // rewrite a seed kind marks. A region found done is kept in memory, so
 // the table is asked once per region and kind per process. A failed
@@ -634,12 +655,13 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	pointSeed := app.regionSeedDue(ctx, pointTrendSeedKind, regionID)
 	trimSeed := app.regionSeedDue(ctx, typicalTrimSeedKind, regionID)
 	pricingSeed := app.regionSeedDue(ctx, pricingSeedKind, regionID)
+	anchorRewrite := app.anchorsSeeded(ctx) && app.regionSeedDue(ctx, pricingAnchorRewriteKind, regionID)
 	anchorDirty := app.anchorStore.takeDirty(regionID)
 	anchorDirtySet := make(map[int64]bool, len(anchorDirty))
 	for _, t := range anchorDirty {
 		anchorDirtySet[t] = true
 	}
-	res.full = ob == nil || ob.day != day || pointSeed || trimSeed || pricingSeed
+	res.full = ob == nil || ob.day != day || pointSeed || trimSeed || pricingSeed || anchorRewrite
 	if res.full {
 		for typeID := range nb.types {
 			res.changed = append(res.changed, typeID)
@@ -1434,6 +1456,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 	if pricingSeed {
 		app.markRegionSeeded(ctx, pricingSeedKind, regionID)
+	}
+	if anchorRewrite {
+		app.markRegionSeeded(ctx, pricingAnchorRewriteKind, regionID)
 	}
 	if needFullLP && lpRefreshedOK {
 		app.markLPRegionRefreshed(regionID)

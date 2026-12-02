@@ -118,6 +118,7 @@ func (app *Application) maybeSeedAnchorsAndBackfillDaily(ctx context.Context, no
 
 	if needAnchors {
 		app.recordMarketFetch(ctx, pricingAnchorsSeedKind, fetchStateOK, "")
+		app.noteRegionSeeded(pricingAnchorsSeedKind)
 		if app.anchorStore != nil {
 			app.anchorStore.loaded.Store(true)
 		}
@@ -162,17 +163,17 @@ func (app *Application) maybeSeedOutsideFallbackPrices(ctx context.Context, now 
 }
 
 // maybeRebuildAssetValues re-folds every character's stored asset
-// values once, after the Layer 2 anchor seed and The Forge's first full
-// ItemPrice write, so existing rows gain value_buy and the Mark-based
-// est_value. Characters without an asset snapshot return at once.
+// values once, after The Forge's full ItemPrice rewrite that follows the
+// Layer 2 anchor seed, so existing rows gain value_buy and the
+// Mark-based est_value. Characters without an asset snapshot return at
+// once.
 func (app *Application) maybeRebuildAssetValues(ctx context.Context) {
 	if !app.regionSeedDue(ctx, assetValuesRebuildKind, defaultMarketRegion) {
 		return
 	}
-	if _, err := app.queries.GetMarketFetchState(ctx, pricingAnchorsSeedKind); err != nil {
-		return
-	}
-	if app.regionSeedDue(ctx, pricingSeedKind, defaultMarketRegion) {
+	// The Forge's full rewrite after the anchor seed: its prices are in
+	// and anchored.
+	if app.regionSeedDue(ctx, pricingAnchorRewriteKind, defaultMarketRegion) {
 		return
 	}
 	chars, err := app.queries.ListAllCharacters(ctx)
@@ -313,6 +314,9 @@ func (app *Application) seedAndBackfillFromSQL(ctx context.Context, regions []in
 			if needAnchors && len(anchors) > 0 {
 				if err := upsertHistoryAnchorsTx(ctx, app.queries, regionID, anchors, now); err != nil {
 					return err
+				}
+				if app.anchorStore != nil && app.isIndexedPricingRegion(regionID) {
+					app.anchorStore.putBatch(anchors, true)
 				}
 			}
 			if needDaily && len(dailyBuf) > 0 {
