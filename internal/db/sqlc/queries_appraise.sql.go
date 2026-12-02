@@ -11,6 +11,18 @@ import (
 	"time"
 )
 
+const countUserAppraisals = `-- name: CountUserAppraisals :one
+SELECT COUNT(*) FROM user_appraisals
+WHERE user_id = $1
+`
+
+func (q *Queries) CountUserAppraisals(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserAppraisals, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAnonymousAppraisalByToken = `-- name: DeleteAnonymousAppraisalByToken :execrows
 DELETE FROM user_appraisals
 WHERE share_token = $1 AND is_anonymous = true
@@ -154,6 +166,44 @@ func (q *Queries) GetUserAppraisalPref(ctx context.Context, userID int64) (UserA
 	return i, err
 }
 
+const hasNewerUserAppraisal = `-- name: HasNewerUserAppraisal :one
+SELECT EXISTS (
+    SELECT 1 FROM user_appraisals
+    WHERE user_id = $1 AND id > $2::bigint
+)
+`
+
+type HasNewerUserAppraisalParams struct {
+	UserID  int64 `json:"user_id"`
+	AfterID int64 `json:"after_id"`
+}
+
+func (q *Queries) HasNewerUserAppraisal(ctx context.Context, arg HasNewerUserAppraisalParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasNewerUserAppraisal, arg.UserID, arg.AfterID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasOlderUserAppraisal = `-- name: HasOlderUserAppraisal :one
+SELECT EXISTS (
+    SELECT 1 FROM user_appraisals
+    WHERE user_id = $1 AND id < $2::bigint
+)
+`
+
+type HasOlderUserAppraisalParams struct {
+	UserID   int64 `json:"user_id"`
+	BeforeID int64 `json:"before_id"`
+}
+
+func (q *Queries) HasOlderUserAppraisal(ctx context.Context, arg HasOlderUserAppraisalParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOlderUserAppraisal, arg.UserID, arg.BeforeID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertAppraisalAnonymousOwner = `-- name: InsertAppraisalAnonymousOwner :exec
 INSERT INTO appraisal_anonymous_owner (id, user_id)
 VALUES (1, $1)
@@ -289,6 +339,100 @@ type ListUserAppraisalsParams struct {
 
 func (q *Queries) ListUserAppraisals(ctx context.Context, arg ListUserAppraisalsParams) ([]UserAppraisal, error) {
 	rows, err := q.db.Query(ctx, listUserAppraisals, arg.UserID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserAppraisal
+	for rows.Next() {
+		var i UserAppraisal
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CreatedAt,
+			&i.InputText,
+			&i.InputHash,
+			&i.ShareToken,
+			&i.Snapshot,
+			&i.TotalValue,
+			&i.PricedLines,
+			&i.TotalLines,
+			&i.IsAnonymous,
+			&i.LastViewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserAppraisalsAfter = `-- name: ListUserAppraisalsAfter :many
+SELECT id, user_id, created_at, input_text, input_hash, share_token, snapshot, total_value, priced_lines, total_lines, is_anonymous, last_viewed_at
+FROM user_appraisals
+WHERE user_id = $1 AND id > $2::bigint
+ORDER BY id ASC
+LIMIT $3::bigint
+`
+
+type ListUserAppraisalsAfterParams struct {
+	UserID   int64 `json:"user_id"`
+	AfterID  int64 `json:"after_id"`
+	RowLimit int64 `json:"row_limit"`
+}
+
+func (q *Queries) ListUserAppraisalsAfter(ctx context.Context, arg ListUserAppraisalsAfterParams) ([]UserAppraisal, error) {
+	rows, err := q.db.Query(ctx, listUserAppraisalsAfter, arg.UserID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserAppraisal
+	for rows.Next() {
+		var i UserAppraisal
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CreatedAt,
+			&i.InputText,
+			&i.InputHash,
+			&i.ShareToken,
+			&i.Snapshot,
+			&i.TotalValue,
+			&i.PricedLines,
+			&i.TotalLines,
+			&i.IsAnonymous,
+			&i.LastViewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserAppraisalsBefore = `-- name: ListUserAppraisalsBefore :many
+SELECT id, user_id, created_at, input_text, input_hash, share_token, snapshot, total_value, priced_lines, total_lines, is_anonymous, last_viewed_at
+FROM user_appraisals
+WHERE user_id = $1 AND id < $2::bigint
+ORDER BY id DESC
+LIMIT $3::bigint
+`
+
+type ListUserAppraisalsBeforeParams struct {
+	UserID   int64 `json:"user_id"`
+	BeforeID int64 `json:"before_id"`
+	RowLimit int64 `json:"row_limit"`
+}
+
+func (q *Queries) ListUserAppraisalsBefore(ctx context.Context, arg ListUserAppraisalsBeforeParams) ([]UserAppraisal, error) {
+	rows, err := q.db.Query(ctx, listUserAppraisalsBefore, arg.UserID, arg.BeforeID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

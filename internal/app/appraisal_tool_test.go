@@ -10,10 +10,12 @@ package app
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -436,6 +438,101 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 	rows, err = q.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: user.ID, Limit: 20})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows after reprice = %d, %v; want the old and the new", len(rows), err)
+	}
+}
+
+func TestAppraisalToolRepeatSaveKeepsBothAndPaging(t *testing.T) {
+	tr := &countingTransport{}
+	app, conn, q := buildCorpTestApp(t, tr)
+	seedAppraisalTool(t, conn, q)
+	ctx := context.Background()
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture")
+
+	// Saving the same paste twice makes a second row; the first
+	// keeps its own link.
+	code, _, h1 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("first save: status %d, want 303", code)
+	}
+	loc1 := h1.Get("Location")
+
+	code, _, h2 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("repeat save: status %d, want 303", code)
+	}
+	if got := h2.Get("Location"); got == loc1 {
+		t.Fatalf("repeat save reused %q, want a second row", loc1)
+	}
+	count, err := q.CountUserAppraisals(ctx, user.ID)
+	if err != nil || count != 2 {
+		t.Fatalf("count after repeat save = %d, %v; want 2", count, err)
+	}
+	if code, _ := getWithCookie(t, app, cookie, loc1); code != http.StatusOK {
+		t.Fatalf("first save after repeat: status %d, want 200", code)
+	}
+
+	// A different basis makes a row too.
+	code, _, h3 := postAppraise(t, app, cookie, url.Values{"items": {"Tritanium x 10"}, "mode": {"buy"}})
+	if code != http.StatusSeeOther {
+		t.Fatalf("different basis save: status %d, want 303", code)
+	}
+	if got := h3.Get("Location"); got == loc1 {
+		t.Fatalf("different basis save reused %q, want a second row", loc1)
+	}
+	count, err = q.CountUserAppraisals(ctx, user.ID)
+	if err != nil || count != 3 {
+		t.Fatalf("count after different basis = %d, %v; want 3", count, err)
+	}
+
+	// Seed 22 more rows (25 total) and verify keyset paging reaches rows past 20.
+	for i := 1; i <= 22; i++ {
+		qty := fmt.Sprintf("Tritanium x %d", 100+i)
+		if code, _, _ := postAppraise(t, app, cookie, url.Values{"items": {qty}}); code != http.StatusSeeOther {
+			t.Fatalf("seed save %d: status %d, want 303", i, code)
+		}
+	}
+	code, body := getWithCookie(t, app, cookie, "/market/appraise/")
+	if code != http.StatusOK {
+		t.Fatalf("page 1: status %d, want 200", code)
+	}
+	mustContain(t, "saved page 1", body, "(25 stored)", "before=", ">Older</a>", `aria-disabled="true">Newer</span>`)
+	if got := strings.Count(body, `class="ap-when"`); got != 20 {
+		t.Fatalf("page 1 rows = %d, want 20", got)
+	}
+
+	// Follow the Older link to reach the remaining 5 rows.
+	reOlder := regexp.MustCompile(`href="(/market/appraise/\?[^"]*before=\d+[^"]*)#ap-saved"[^>]*>Older</a>`)
+	m := reOlder.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("page 1 missing Older link")
+	}
+	olderURL := strings.ReplaceAll(m[1], "&amp;", "&")
+	code, body2 := getWithCookie(t, app, cookie, olderURL)
+	if code != http.StatusOK {
+		t.Fatalf("page 2: status %d, want 200", code)
+	}
+	mustContain(t, "saved page 2", body2, "(25 stored)", "after=", ">Newer</a>", `aria-disabled="true">Older</span>`)
+	if got := strings.Count(body2, `class="ap-when"`); got != 5 {
+		t.Fatalf("page 2 rows = %d, want 5", got)
+	}
+
+	// Follow the Newer link back to page 1.
+	reNewer := regexp.MustCompile(`href="(/market/appraise/\?[^"]*after=\d+[^"]*)#ap-saved"[^>]*>Newer</a>`)
+	m2 := reNewer.FindStringSubmatch(body2)
+	if m2 == nil {
+		t.Fatalf("page 2 missing Newer link")
+	}
+	newerURL := strings.ReplaceAll(m2[1], "&amp;", "&")
+	code, body3 := getWithCookie(t, app, cookie, newerURL)
+	if code != http.StatusOK {
+		t.Fatalf("back to page 1: status %d, want 200", code)
+	}
+	if got := strings.Count(body3, `class="ap-when"`); got != 20 {
+		t.Fatalf("back to page 1 rows = %d, want 20", got)
 	}
 }
 

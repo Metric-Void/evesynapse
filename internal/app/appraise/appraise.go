@@ -21,6 +21,7 @@ import (
 	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -953,13 +954,16 @@ type resultView struct {
 
 // appraiseView is the page body.
 type appraiseView struct {
-	Result    *resultView
-	Reprocess *reprocessView
-	Saved     []savedRow
-	SignedIn  bool
-	Input     string
-	Basis     pricingBasis
-	Hubs      module.RegionPicker
+	Result        *resultView
+	Reprocess     *reprocessView
+	Saved         []savedRow
+	SavedTotal    int64
+	SavedNewerURL string
+	SavedOlderURL string
+	SignedIn      bool
+	Input         string
+	Basis         pricingBasis
+	Hubs          module.RegionPicker
 }
 
 // savedRow is one entry of the owner's appraisal list.
@@ -1257,9 +1261,19 @@ func snapshotHasItemLines(snap *snapshot) bool {
 	return snap != nil && len(snap.Lines) > 0
 }
 
-func inputHash(input string) string {
-	sum := sha256.Sum256([]byte(input))
-	return hex.EncodeToString(sum[:])
+// appraisalKeyHash marks saves of the same appraisal (paste text plus
+// pricing basis: region, mode, percent, multiplier and exclusions), so
+// dated versions of one appraisal can be grouped later.
+func appraisalKeyHash(input string, snap *snapshot) string {
+	mult := snap.Multiplier
+	if mult < 1 {
+		mult = 1
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "v2\x00%d\x00%s\x00%.4f\x00%d\x00%s\x00%s",
+		snap.Basis.RegionID, snap.Basis.Mode, snap.Basis.Percent,
+		mult, snap.ExcludeText, input)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func newShareToken() (string, error) {
@@ -1282,12 +1296,15 @@ func (app *page) saveAppraisal(ctx context.Context, userID int64, anonymous bool
 	if err != nil {
 		return 0, "", err
 	}
+	// Every save is its own row, a repeat save included: an earlier
+	// appraisal and its share link keep the prices they were made at.
+	hash := appraisalKeyHash(input, snap)
 	token, err := newShareToken()
 	if err != nil {
 		return 0, "", err
 	}
 	id, err := app.queries.InsertUserAppraisal(ctx, db.InsertUserAppraisalParams{
-		UserID: userID, InputText: input, InputHash: inputHash(input), ShareToken: token,
+		UserID: userID, InputText: input, InputHash: hash, ShareToken: token,
 		Snapshot: raw, TotalValue: snap.TotalValue,
 		PricedLines: int64(snap.PricedLines), TotalLines: int64(snap.TotalLines),
 		IsAnonymous: anonymous,
@@ -1420,11 +1437,99 @@ func (app *page) savedBasisText(ctx context.Context, row db.UserAppraisal) strin
 	return text
 }
 
-func (app *page) savedList(ctx context.Context, userID int64) []savedRow {
-	rows, err := app.queries.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{UserID: userID, Limit: 20})
+const savedPageSize = 20
+
+func savedPageURL(activeID int64, param string, cursorID int64) string {
+	v := url.Values{}
+	if activeID > 0 {
+		v.Set("a", strconv.FormatInt(activeID, 10))
+	}
+	v.Set(param, strconv.FormatInt(cursorID, 10))
+	return "/market/appraise/?" + v.Encode()
+}
+
+func (app *page) savedListPage(ctx context.Context, userID, beforeID, afterID, activeID int64) ([]savedRow, int64, string, string) {
+	total, err := app.queries.CountUserAppraisals(ctx, userID)
 	if err != nil {
-		logging.Errorf("appraisal: list saved: %v", err)
+		logging.Errorf("appraisal: count saved: %v", err)
+		return nil, 0, "", ""
+	}
+	if total == 0 {
+		return nil, 0, "", ""
+	}
+	var (
+		rows     []db.UserAppraisal
+		hasNewer bool
+		hasOlder bool
+	)
+	loadFirst := func() error {
+		beforeID, afterID = 0, 0
+		r, err := app.queries.ListUserAppraisals(ctx, db.ListUserAppraisalsParams{
+			UserID: userID, Limit: savedPageSize + 1,
+		})
+		if err != nil {
+			return err
+		}
+		if len(r) > savedPageSize {
+			hasOlder = true
+			r = r[:savedPageSize]
+		}
+		rows = r
 		return nil
+	}
+	switch {
+	case beforeID > 0:
+		r, err := app.queries.ListUserAppraisalsBefore(ctx, db.ListUserAppraisalsBeforeParams{
+			UserID: userID, BeforeID: beforeID, RowLimit: savedPageSize + 1,
+		})
+		if err != nil {
+			logging.Errorf("appraisal: list saved before %d: %v", beforeID, err)
+			return nil, total, "", ""
+		}
+		if len(r) == 0 {
+			if err := loadFirst(); err != nil {
+				logging.Errorf("appraisal: list saved: %v", err)
+				return nil, total, "", ""
+			}
+		} else {
+			if len(r) > savedPageSize {
+				hasOlder = true
+				r = r[:savedPageSize]
+			}
+			rows = r
+			hasNewer, _ = app.queries.HasNewerUserAppraisal(ctx, db.HasNewerUserAppraisalParams{
+				UserID: userID, AfterID: rows[0].ID,
+			})
+		}
+	case afterID > 0:
+		r, err := app.queries.ListUserAppraisalsAfter(ctx, db.ListUserAppraisalsAfterParams{
+			UserID: userID, AfterID: afterID, RowLimit: savedPageSize + 1,
+		})
+		if err != nil {
+			logging.Errorf("appraisal: list saved after %d: %v", afterID, err)
+			return nil, total, "", ""
+		}
+		if len(r) <= savedPageSize {
+			if err := loadFirst(); err != nil {
+				logging.Errorf("appraisal: list saved: %v", err)
+				return nil, total, "", ""
+			}
+		} else {
+			hasNewer = true
+			r = r[:savedPageSize]
+			for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+				r[i], r[j] = r[j], r[i]
+			}
+			rows = r
+			hasOlder, _ = app.queries.HasOlderUserAppraisal(ctx, db.HasOlderUserAppraisalParams{
+				UserID: userID, BeforeID: rows[len(rows)-1].ID,
+			})
+		}
+	default:
+		if err := loadFirst(); err != nil {
+			logging.Errorf("appraisal: list saved: %v", err)
+			return nil, total, "", ""
+		}
 	}
 	out := make([]savedRow, 0, len(rows))
 	for _, row := range rows {
@@ -1435,7 +1540,16 @@ func (app *page) savedList(ctx context.Context, userID int64) []savedRow {
 			Basis:    app.savedBasisText(ctx, row), Failed: row.TotalValue == 0,
 		})
 	}
-	return out
+	var newerURL, olderURL string
+	if len(rows) > 0 {
+		if hasNewer {
+			newerURL = savedPageURL(activeID, "after", rows[0].ID)
+		}
+		if hasOlder {
+			olderURL = savedPageURL(activeID, "before", rows[len(rows)-1].ID)
+		}
+	}
+	return out, total, newerURL, olderURL
 }
 
 // anonSavedList shapes the cookie's anonymous appraisals in
@@ -1496,9 +1610,10 @@ func (app *page) handleAppraisePage(w http.ResponseWriter, r *http.Request) {
 	basis := app.basisFromValues(ctx, app.rememberedBasis(ctx, r, userID), r.URL.Query())
 	view := app.consoleView(ctx, data, basis)
 	if userID > 0 {
-		view.Saved = app.savedList(ctx, userID)
+		var activeID, beforeID, afterID int64
 		if raw := r.URL.Query().Get("a"); raw != "" {
 			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				activeID = id
 				if row, err := app.queries.GetUserAppraisal(ctx, db.GetUserAppraisalParams{ID: id, UserID: userID}); err == nil {
 					if res, err := app.storedResult(ctx, row); err == nil {
 						app.attachHubStrip(ctx, storedSnapshot(row), res)
@@ -1513,10 +1628,22 @@ func (app *page) handleAppraisePage(w http.ResponseWriter, r *http.Request) {
 			}
 			if view.Result == nil {
 				data.Error = "That appraisal could not be found."
+				activeID = 0
 			}
 		}
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				beforeID = id
+			}
+		} else if raw := r.URL.Query().Get("after"); raw != "" {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				afterID = id
+			}
+		}
+		view.Saved, view.SavedTotal, view.SavedNewerURL, view.SavedOlderURL = app.savedListPage(ctx, userID, beforeID, afterID, activeID)
 	} else {
 		view.Saved = app.anonSavedList(ctx, app.anonHistory().Tokens(ctx, r))
+		view.SavedTotal = int64(len(view.Saved))
 	}
 	data.Appraise = view
 	app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)
@@ -1560,9 +1687,10 @@ func (app *page) handleAppraiseSubmit(w http.ResponseWriter, r *http.Request) {
 		view := app.consoleView(ctx, data, basis)
 		view.Input = input
 		if userID > 0 {
-			view.Saved = app.savedList(ctx, userID)
+			view.Saved, view.SavedTotal, view.SavedNewerURL, view.SavedOlderURL = app.savedListPage(ctx, userID, 0, 0, 0)
 		} else {
 			view.Saved = app.anonSavedList(ctx, app.anonHistory().Tokens(ctx, r))
+			view.SavedTotal = int64(len(view.Saved))
 		}
 		data.Appraise = view
 		app.deps.Render(ctx, w, http.StatusOK, "market_appraise.html", data)
