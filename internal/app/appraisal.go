@@ -33,25 +33,17 @@ package app
 // falls through the order on its mutated type -- no market
 // exists for it, so it lands unpriced, an honest gap.
 //
-// Blueprint copy lines stand outside the order entirely: a
-// copy is not its original, and every type-level figure for
-// a blueprint type -- the swept typical, the fallback
-// median -- is the ORIGINAL's price, because originals are
-// what the market trades. A copy prices only from the
-// stored copy medians (schema 061: the median ask of
-// single-copy contracts for its type and runs, distilled
-// from our own corpus by refreshBlueprintCopyMedians below),
-// tier "copy_median", or, when its run count has no median,
-// from the type's nearest run counts (tier
-// "copy_runs_estimate"), or it is unpriced. An original
-// blueprint line is an ordinary line: its typical is the
-// right price class and the order applies unchanged.
+// Blueprint copies and researched originals price through
+// GetBlueprintPrices (schema 211: market_blueprint_prices
+// evidence medians, concave/linear runs scaling, and
+// formula estimates). An unresearched original blueprint
+// line is an ordinary market item and follows the standard
+// ItemPrice order unchanged.
 // ---------------------------------------------------------------------------
 
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -62,7 +54,6 @@ import (
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/pricing"
-	"github.com/jackc/pgx/v5"
 )
 
 // appraisalRefreshAge is how old a stored appraisal may get
@@ -80,26 +71,6 @@ const appraisalBatchPerCycle = 400
 // appraisal pass: a due slice that outgrows it stays partly
 // due for the next cycle instead of stretching this one.
 const appraisalBudgetPerCycle = 20 * time.Second
-
-// copyMedianRefreshAge gates how often blueprint copy and
-// researched-original medians recompute from live contracts.
-const copyMedianRefreshAge = time.Hour
-
-// copyMedianKeepFor is how long a stored copy or research
-// median with no fresh sample is kept (shown with its age)
-// before it is deleted.
-const copyMedianKeepFor = 30 * 24 * time.Hour
-
-// copyMedianStampKind is the fetch-state key that gates the
-// pass's cadence: kept rows carry their own old stamps, so the
-// newest row's stamp no longer says when the pass last ran.
-const copyMedianStampKind = "blueprint_copy_medians"
-
-// copyMedianMinSample is the thinnest corpus slice a stored
-// copy median may stand on -- the abyssal corpus's bucket
-// minimum, kept here too: below it a median is an anecdote,
-// and the copy stays unpriced instead.
-const copyMedianMinSample = 5
 
 // blueprintKeyForAppraisalLine builds a pricing.BlueprintKey for a copy or
 // researched original line; returns false for ordinary items and unresearched BPOs.
@@ -510,16 +481,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					al.SampleCount = tv.SellSamples
 					al.EstimateBasis = trueValueBasis(tv)
 				}
-				switch tv.SellSource {
-				case tvSampleFulfilled:
-					al.Evidence = pricing.EvidenceConfirmedSale
-				case tvSampleVanished:
-					al.Evidence = pricing.EvidenceLikelySale
-				case tvSampleListing:
-					al.Evidence = pricing.EvidenceAskOnly
-				default:
-					al.Evidence = pricing.EvidenceEstimate
-				}
+				al.Evidence = tvEvidenceLevel(tv.SellSource)
 			} else {
 				al.Evidence = pricing.EvidenceEstimate
 			}
@@ -723,13 +685,38 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 		}
 	}
 	// Deal score compares the ask against Mark (res); buyFloor records
-	// the instant-flip floor beside it.
+	// the instant-flip floor beside it. Deal evidence is the weakest
+	// pricing evidence rank across the priced lines (included + wanted).
+	// Abyssal lines never weaken it: a contract whose only priced lines
+	// are abyssal is an abyssal deal.
 	ratio, hasRatio := appraisalDealRatio(contract, res)
+	dealEvidence := ""
+	if hasRatio {
+		abyssal := false
+		for _, al := range res.Lines {
+			if !al.Priced {
+				continue
+			}
+			if al.Tier == module.AppraisalTierAbyssal {
+				abyssal = true
+				continue
+			}
+			dealEvidence = pricing.WeakestEvidence(dealEvidence, al.Evidence)
+		}
+		switch {
+		case dealEvidence != "":
+		case abyssal:
+			dealEvidence = pricing.DealEvidenceAbyssal
+		default:
+			dealEvidence = pricing.EvidenceEstimate
+		}
+	}
 	params := db.UpdatePublicContractAppraisalParams{
 		ContractID: contractID, OfferedValue: res.OfferedValue, WantValue: res.WantValue,
 		OfferedCost: cost.OfferedValue, WantCost: cost.WantValue,
 		OfferedBuy: buyFloor.OfferedValue, WantBuy: buyFloor.WantValue,
-		PricedLines: int64(res.PricedOffered), TotalLines: int64(res.OfferedLines),
+		DealEvidence: dealEvidence,
+		PricedLines:  int64(res.PricedOffered), TotalLines: int64(res.OfferedLines),
 		TierMix: appraisalTierMix(res.Lines), PricedAt: now,
 	}
 	if hasRatio {
@@ -739,100 +726,4 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 		return fmt.Errorf("store contract appraisal: %w", err)
 	}
 	return tx.Commit(ctx)
-}
-
-// refreshBlueprintCopyMedians is the worker pass behind the
-// copy-median tier (schema 061): it recomputes the stored
-// medians from the live corpus at most once per
-// copyMedianRefreshAge. Returns the number of (type, runs)
-// rows stored, and 0 when the stored rows are still fresh.
-func (app *Application) refreshBlueprintCopyMedians(ctx context.Context) int {
-	st, err := app.queries.GetMarketFetchState(ctx, copyMedianStampKind)
-	switch {
-	case err == nil:
-		if time.Since(st.AttemptedAt) < copyMedianRefreshAge {
-			return 0
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		logging.Errorf("worker: copy medians: stamp: %v", err)
-		return 0
-	}
-	now := time.Now().UTC()
-	n, err := app.recomputeBlueprintCopyMedians(ctx, now)
-	if err != nil {
-		logging.Errorf("worker: copy medians: %v", err)
-		return 0
-	}
-	app.recordMarketFetchAt(ctx, copyMedianStampKind, fetchStateOK, "", now)
-	return n
-}
-
-// recomputeBlueprintCopyMedians distills the corpus (live
-// asks plus asks that left before expiry) into the stored
-// medians in one transaction. A fresh group replaces its row,
-// a group under the minimum keeps its last row and stamp, and
-// rows with no sample for copyMedianKeepFor are deleted:
-// single-line item exchanges whose one stored line is an
-// included copy with known runs, asked above zero, grouped
-// by type and runs, at or over the minimum sample (the
-// candidate query carries the shape and the gate). A
-// contract's own ask is one listing among its group's; at
-// the minimum sample the median stands on the group, not on
-// any one listing, so no anti-anchoring machinery rides
-// along. The corpus holds only live contracts (a row leaves
-// when its contract does), so a group that falls under the
-// sample simply stops being stored, and its copies fall back
-// to honestly unpriced on the next reprice.
-func (app *Application) recomputeBlueprintCopyMedians(ctx context.Context, now time.Time) (int, error) {
-	cands, err := app.queries.ListBlueprintCopyMedianCandidates(ctx, copyMedianMinSample)
-	if err != nil {
-		return 0, fmt.Errorf("candidates: %w", err)
-	}
-	tx, err := app.pool.Begin(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("begin copy median store: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
-	if err := q.PruneBlueprintCopyMedians(ctx, now.Add(-copyMedianKeepFor)); err != nil {
-		return 0, fmt.Errorf("prune stored medians: %w", err)
-	}
-	stored := 0
-	for _, c := range cands {
-		if !c.Runs.Valid {
-			continue // the candidate query filters runs in; belt and braces
-		}
-		if err := q.InsertBlueprintCopyMedian(ctx, db.InsertBlueprintCopyMedianParams{
-			TypeID: c.TypeID, Runs: c.Runs.Int64, MedianPrice: c.MedianPrice,
-			SampleCount: c.SampleCount, ComputedAt: now,
-		}); err != nil {
-			return 0, fmt.Errorf("store median %d/%d: %w", c.TypeID, c.Runs.Int64, err)
-		}
-		stored++
-	}
-	// Researched originals (schema 108), from the same corpus at the
-	// same minimum sample, replaced in the same transaction.
-	research, err := q.ListBlueprintResearchMedianCandidates(ctx, copyMedianMinSample)
-	if err != nil {
-		return 0, fmt.Errorf("research candidates: %w", err)
-	}
-	if err := q.PruneBlueprintResearchMedians(ctx, now.Add(-copyMedianKeepFor)); err != nil {
-		return 0, fmt.Errorf("prune research medians: %w", err)
-	}
-	for _, c := range research {
-		if !c.Me.Valid || !c.Te.Valid {
-			continue
-		}
-		if err := q.InsertBlueprintResearchMedian(ctx, db.InsertBlueprintResearchMedianParams{
-			TypeID: c.TypeID, Me: c.Me.Int64, Te: c.Te.Int64, MedianPrice: c.MedianPrice,
-			SampleCount: c.SampleCount, ComputedAt: now,
-		}); err != nil {
-			return 0, fmt.Errorf("store research median %d/%d/%d: %w", c.TypeID, c.Me.Int64, c.Te.Int64, err)
-		}
-		stored++
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit copy medians: %w", err)
-	}
-	return stored, nil
 }

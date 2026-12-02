@@ -1655,7 +1655,7 @@ footer .hash-pop {
    rule. */
 .badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
 .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok,
-.iw-state, .co-state, .cs-type, .cs-wants, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
+.iw-state, .co-state, .cs-type, .cs-wants, .cs-deal-est, .cd-estbadge, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
 .jb-state, .ct-flag, .ov-live, .pc-type {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);

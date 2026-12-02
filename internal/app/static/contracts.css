@@ -570,6 +570,12 @@
   color: var(--v-good-ink, #6ee7a8); background: var(--v-good-bg, rgba(6, 40, 24, 0.55));
   border: 1px solid color-mix(in srgb, var(--v-good, #34d399) 50%, transparent); border-radius: var(--r-xs);
 }
+.cs-deal-est {
+  display: inline-flex; align-items: center; gap: 0.2rem; vertical-align: middle;
+  padding: 0.1rem 0.4rem; white-space: nowrap;
+  color: var(--muted-2); background: var(--row-alt);
+  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); border-radius: var(--r-xs);
+}
 .cs-row-title {
   color: var(--text-bright); font-size: var(--fs-sm);
   margin-top: 0.25rem; white-space: nowrap; overflow: hidden;
@@ -771,6 +777,12 @@
   color: var(--deal); border: 1px solid var(--deal); border-radius: var(--r-xs);
   padding: 0.05rem 0.5rem;
   background: color-mix(in srgb, var(--deal) 12%, transparent);
+}
+.cd-estbadge {
+  display: inline-flex; align-items: center;
+  padding: 0.1rem 0.45rem;
+  color: var(--muted-2); background: var(--row-alt);
+  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); border-radius: var(--r-xs);
 }
 .cd-dealnote { color: var(--muted); font-size: var(--fs-xs); }
 .cd-cards { margin: 0; }

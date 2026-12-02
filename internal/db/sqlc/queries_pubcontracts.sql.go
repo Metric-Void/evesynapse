@@ -211,7 +211,9 @@ WHERE c.departed_at IS NULL
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
                              >= $37::double precision))))
   AND (NOT $38::boolean
-       OR (c.deal_ratio IS NOT NULL AND c.deal_ratio <= 0.85))
+       OR (c.deal_ratio IS NOT NULL
+           AND c.deal_ratio <= 0.85
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT $39::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -500,7 +502,7 @@ SELECT contract_id, region_id, type, issuer_id, issuer_corporation_id,
     offered_value, want_value, deal_ratio, priced_lines, total_lines,
     tier_mix, priced_at, items_attempts, items_error,
     departed_at, depart_kind, items_stored_at, offered_cost, want_cost,
-    offered_buy, want_buy
+    offered_buy, want_buy, deal_evidence
 FROM pub_contracts
 WHERE contract_id = $1 AND departed_at IS NULL
 `
@@ -546,6 +548,7 @@ func (q *Queries) GetPublicContract(ctx context.Context, contractID int64) (PubC
 		&i.WantCost,
 		&i.OfferedBuy,
 		&i.WantBuy,
+		&i.DealEvidence,
 	)
 	return i, err
 }
@@ -663,37 +666,6 @@ func (q *Queries) InsertAbyssalProbe(ctx context.Context, arg InsertAbyssalProbe
 		arg.TypeID,
 		arg.IsDynamic,
 		arg.ProbedAt,
-	)
-	return err
-}
-
-const insertBlueprintCopyMedian = `-- name: InsertBlueprintCopyMedian :exec
-INSERT INTO blueprint_copy_medians (type_id, runs, median_price, sample_count, computed_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (type_id, runs) DO UPDATE SET
-    median_price = excluded.median_price,
-    sample_count = excluded.sample_count,
-    computed_at  = excluded.computed_at
-`
-
-type InsertBlueprintCopyMedianParams struct {
-	TypeID      int64     `json:"type_id"`
-	Runs        int64     `json:"runs"`
-	MedianPrice float64   `json:"median_price"`
-	SampleCount int64     `json:"sample_count"`
-	ComputedAt  time.Time `json:"computed_at"`
-}
-
-// A fresh sample replaces the stored row; a group that fell
-// under the minimum sample is not written and keeps its last
-// row with its own stamp.
-func (q *Queries) InsertBlueprintCopyMedian(ctx context.Context, arg InsertBlueprintCopyMedianParams) error {
-	_, err := q.db.Exec(ctx, insertBlueprintCopyMedian,
-		arg.TypeID,
-		arg.Runs,
-		arg.MedianPrice,
-		arg.SampleCount,
-		arg.ComputedAt,
 	)
 	return err
 }
@@ -1745,106 +1717,6 @@ func (q *Queries) ListAllAbyssalFamilyWeights(ctx context.Context) ([]AbyssalFam
 	return items, nil
 }
 
-const listBlueprintCopyMedianCandidates = `-- name: ListBlueprintCopyMedianCandidates :many
-
-SELECT i.type_id AS type_id, i.runs AS runs,
-    percentile_cont(0.5) WITHIN GROUP (ORDER BY c.price) AS median_price,
-    COUNT(*) AS sample_count
-FROM pub_contract_items i
-JOIN pub_contracts c ON c.contract_id = i.contract_id
-WHERE c.type = 'item_exchange'
-  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
-  AND c.price > 0
-  AND i.is_included
-  AND i.is_blueprint_copy
-  AND i.runs IS NOT NULL AND i.runs > 0
-  AND i.quantity = 1
-  AND NOT EXISTS (SELECT 1 FROM pub_contract_items x
-                  WHERE x.contract_id = i.contract_id AND x.record_id <> i.record_id)
-GROUP BY i.type_id, i.runs
-HAVING COUNT(*) >= $1::bigint
-`
-
-type ListBlueprintCopyMedianCandidatesRow struct {
-	TypeID      int64         `json:"type_id"`
-	Runs        sql.NullInt64 `json:"runs"`
-	MedianPrice float64       `json:"median_price"`
-	SampleCount int64         `json:"sample_count"`
-}
-
-// ---------------------------------------------------------------------
-// Blueprint copy medians (schema 061): the worker's pass
-// distills the live corpus into one stored median ask per
-// (blueprint type, runs); the appraisal core reads the stored
-// rows and nothing else, and a copy line prices from them or
-// not at all.
-// ---------------------------------------------------------------------
-// The candidate medians over the live corpus: item-exchange
-// contracts whose ONE stored item row is an included copy
-// with known runs, asked above zero. A multi-line contract's
-// price is not a price for its copy, and a wanted copy was
-// never offered at the contract's price, so both stay out.
-// The minimum sample is the caller's: groups thinner than it
-// store nothing. Live asks count, and so do asks that left
-// before they expired (kept for the departure retention); an
-// ask that expired unsold never counts.
-func (q *Queries) ListBlueprintCopyMedianCandidates(ctx context.Context, minSample int64) ([]ListBlueprintCopyMedianCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listBlueprintCopyMedianCandidates, minSample)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListBlueprintCopyMedianCandidatesRow
-	for rows.Next() {
-		var i ListBlueprintCopyMedianCandidatesRow
-		if err := rows.Scan(
-			&i.TypeID,
-			&i.Runs,
-			&i.MedianPrice,
-			&i.SampleCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBlueprintCopyMediansForTypes = `-- name: ListBlueprintCopyMediansForTypes :many
-SELECT type_id, runs, median_price, sample_count, computed_at
-FROM blueprint_copy_medians
-WHERE type_id = ANY($1::bigint[])
-`
-
-func (q *Queries) ListBlueprintCopyMediansForTypes(ctx context.Context, typeIds []int64) ([]BlueprintCopyMedian, error) {
-	rows, err := q.db.Query(ctx, listBlueprintCopyMediansForTypes, typeIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []BlueprintCopyMedian
-	for rows.Next() {
-		var i BlueprintCopyMedian
-		if err := rows.Scan(
-			&i.TypeID,
-			&i.Runs,
-			&i.MedianPrice,
-			&i.SampleCount,
-			&i.ComputedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDepartedPublicContracts = `-- name: ListDepartedPublicContracts :many
 SELECT contract_id,
     CASE WHEN date_expired <= $2 THEN 'expired' ELSE 'vanished' END AS depart_kind
@@ -2385,16 +2257,6 @@ func (q *Queries) OpenAbyssalSightingsForContract(ctx context.Context, arg OpenA
 	return err
 }
 
-const pruneBlueprintCopyMedians = `-- name: PruneBlueprintCopyMedians :exec
-DELETE FROM blueprint_copy_medians WHERE computed_at < $1::timestamptz
-`
-
-// A copy median with no fresh sample since the cutoff.
-func (q *Queries) PruneBlueprintCopyMedians(ctx context.Context, before time.Time) error {
-	_, err := q.db.Exec(ctx, pruneBlueprintCopyMedians, before)
-	return err
-}
-
 const refreshAbyssalSightingsForRegionCycle = `-- name: RefreshAbyssalSightingsForRegionCycle :exec
 INSERT INTO abyssal_sightings (
     item_id, contract_id, contract_type, price, region_id,
@@ -2460,7 +2322,7 @@ SELECT c.contract_id, c.region_id, c.type, c.issuer_id,
     c.start_location_id, c.end_location_id, c.date_issued,
     c.date_expired, c.days_to_complete, c.items_state,
     c.last_cycle, c.first_seen, c.last_seen,
-    c.offered_value, c.want_value, c.deal_ratio, c.priced_lines,
+    c.offered_value, c.want_value, c.deal_ratio, c.deal_evidence, c.priced_lines,
     c.total_lines, c.tier_mix, c.priced_at,
     (SELECT COALESCE(MAX(b.amount), 0)::double precision FROM pub_contract_bids b
       WHERE b.contract_id = c.contract_id) AS top_bid,
@@ -2603,7 +2465,9 @@ WHERE c.departed_at IS NULL
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
                              >= $37::double precision))))
   AND (NOT $38::boolean
-       OR (c.deal_ratio IS NOT NULL AND c.deal_ratio <= 0.85))
+       OR (c.deal_ratio IS NOT NULL
+           AND c.deal_ratio <= 0.85
+           AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
   AND (NOT $39::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
@@ -2719,6 +2583,7 @@ type SearchPublicContractsRow struct {
 	OfferedValue        float64         `json:"offered_value"`
 	WantValue           float64         `json:"want_value"`
 	DealRatio           sql.NullFloat64 `json:"deal_ratio"`
+	DealEvidence        string          `json:"deal_evidence"`
 	PricedLines         int64           `json:"priced_lines"`
 	TotalLines          int64           `json:"total_lines"`
 	TierMix             string          `json:"tier_mix"`
@@ -2813,6 +2678,7 @@ func (q *Queries) SearchPublicContracts(ctx context.Context, arg SearchPublicCon
 			&i.OfferedValue,
 			&i.WantValue,
 			&i.DealRatio,
+			&i.DealEvidence,
 			&i.PricedLines,
 			&i.TotalLines,
 			&i.TierMix,
@@ -3072,11 +2938,12 @@ SET offered_value = $1::double precision,
     offered_buy = $5::double precision,
     want_buy = $6::double precision,
     deal_ratio = $7::double precision,
-    priced_lines = $8::bigint,
-    total_lines = $9::bigint,
-    tier_mix = $10::text,
-    priced_at = $11::timestamptz
-WHERE contract_id = $12::bigint
+    deal_evidence = $8::text,
+    priced_lines = $9::bigint,
+    total_lines = $10::bigint,
+    tier_mix = $11::text,
+    priced_at = $12::timestamptz
+WHERE contract_id = $13::bigint
 `
 
 type UpdatePublicContractAppraisalParams struct {
@@ -3087,6 +2954,7 @@ type UpdatePublicContractAppraisalParams struct {
 	OfferedBuy   float64         `json:"offered_buy"`
 	WantBuy      float64         `json:"want_buy"`
 	DealRatio    sql.NullFloat64 `json:"deal_ratio"`
+	DealEvidence string          `json:"deal_evidence"`
 	PricedLines  int64           `json:"priced_lines"`
 	TotalLines   int64           `json:"total_lines"`
 	TierMix      string          `json:"tier_mix"`
@@ -3103,6 +2971,7 @@ func (q *Queries) UpdatePublicContractAppraisal(ctx context.Context, arg UpdateP
 		arg.OfferedBuy,
 		arg.WantBuy,
 		arg.DealRatio,
+		arg.DealEvidence,
 		arg.PricedLines,
 		arg.TotalLines,
 		arg.TierMix,

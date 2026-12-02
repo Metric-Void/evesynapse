@@ -142,6 +142,19 @@ var searchSorts = []struct{ Key, Label string }{
 // contract search queries hold the same line in SQL.
 const DealMaxRatio = 0.85
 
+// dealEvidenceNote returns the plain-English reason an under-85% contract
+// shows as "Estimated deal" rather than "Deal".
+func dealEvidenceNote(evidence string) string {
+	switch evidence {
+	case pricing.EvidenceAskOnly:
+		return "Valued from contract asks"
+	case pricing.EvidenceEstimate:
+		return "Valued from estimates"
+	default:
+		return ""
+	}
+}
+
 func validSort(key string) bool {
 	for _, s := range searchSorts {
 		if s.Key == key {
@@ -722,7 +735,9 @@ type searchRow struct {
 	ValueNote           string // "collateral" / "Not appraised yet"
 	PricedText          string // "priced N of M lines", appraised rows
 	IsDeal              bool
-	DealPct             int    // discount percent against our value, when IsDeal
+	IsEstimatedDeal     bool
+	DealPct             int    // discount percent against our value, when IsDeal or IsEstimatedDeal
+	DealEvidenceNote    string // plain-English reason when IsEstimatedDeal
 	Spread              string // "+N" ISK the value beats the ask by, "-N" when it falls short, "" when none
 	SpreadNeg           bool   // the spread is a shortfall, painted in the negative tone
 	PricedLine          int64
@@ -1949,9 +1964,15 @@ func (app *mod) searchRow(ctx context.Context, memo map[int64]module.PlaceRef, r
 		out.PricedText = fmt.Sprintf("priced %d of %d lines", row.PricedLines, row.TotalLines)
 		if row.PricedLines == row.TotalLines && row.DealRatio.Valid {
 			pct := int(row.DealRatio.Float64*100 + 0.5)
-			out.IsDeal = row.DealRatio.Float64 <= DealMaxRatio
-			if out.IsDeal {
-				out.DealPct = 100 - pct
+			if row.DealRatio.Float64 <= DealMaxRatio {
+				if pricing.IsStrongDealEvidence(row.DealEvidence) {
+					out.IsDeal = true
+					out.DealPct = 100 - pct
+				} else if note := dealEvidenceNote(row.DealEvidence); note != "" {
+					out.IsEstimatedDeal = true
+					out.DealPct = 100 - pct
+					out.DealEvidenceNote = note
+				}
 			}
 		}
 		// The spread is the offered value over everything the
@@ -2512,11 +2533,13 @@ type detailView struct {
 	TierMix       string
 	AppraisedNote string
 
-	PriceLabel string
-	Price      string
-	Buyout     string
-	DealNote   string
-	IsDeal     bool
+	PriceLabel       string
+	Price            string
+	Buyout           string
+	DealNote         string
+	IsDeal           bool
+	IsEstimatedDeal  bool
+	DealEvidenceNote string
 
 	TopBid string
 	// TopBidNum is the standing bid as a figure, for the
@@ -3190,7 +3213,14 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 			} else {
 				v.DealNote = fmt.Sprintf("Asking %d%% of what the items cost to buy now", pct)
 			}
-			v.IsDeal = c.DealRatio.Float64 <= DealMaxRatio
+			if c.DealRatio.Float64 <= DealMaxRatio {
+				if pricing.IsStrongDealEvidence(c.DealEvidence) {
+					v.IsDeal = true
+				} else if note := dealEvidenceNote(c.DealEvidence); note != "" {
+					v.IsEstimatedDeal = true
+					v.DealEvidenceNote = note
+				}
+			}
 		}
 	}
 

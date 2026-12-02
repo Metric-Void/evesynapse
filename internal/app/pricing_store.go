@@ -406,6 +406,7 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 			}
 		}
 		app.priceStore.mu.RUnlock()
+		app.enrichContractHistoryEvidence(ctx, out)
 		return out, nil
 	}
 
@@ -474,7 +475,28 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 			}
 		}
 	}
+	app.enrichContractHistoryEvidence(ctx, out)
 	return out, nil
+}
+
+// enrichContractHistoryEvidence fills Evidence on contract_history rows from
+// storedTrueValues when market_item_prices did not carry it (e.g. cold boot or
+// LOW_RAM_MODE=1 reads).
+func (app *Application) enrichContractHistoryEvidence(ctx context.Context, out map[int64]pricing.ItemPrice) {
+	var tvMap map[int64]db.TrueValue
+	for id, p := range out {
+		if p.Source == pricing.SourceContractHistory && p.Evidence == "" {
+			if tvMap == nil {
+				tvMap = app.storedTrueValues(ctx)
+			}
+			if tv, ok := tvMap[id]; ok {
+				p.Evidence = tvEvidenceLevel(tv.SellSource)
+			} else {
+				p.Evidence = pricing.EvidenceEstimate
+			}
+			out[id] = p
+		}
+	}
 }
 
 // bootstrapMissingItemPrices resolves bounded fallback ItemPrices strictly for
@@ -558,6 +580,7 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 		if sp.Estimate != nil {
 			if est, ok := storedEstimate(*sp.Estimate); ok {
 				cp := pricing.FromContractHistory(int32(regionID), int32(id), est, sp.Estimate.ComputedAt)
+				cp.Evidence = tvEvidenceLevel(sp.Estimate.SellSource)
 				in.ContractEst = &cp
 			} else if sp.Estimate.BuildCost > 0 {
 				cp := pricing.FromBuildCost(int32(regionID), int32(id), sp.Estimate.BuildCost, sp.Estimate.ComputedAt)
