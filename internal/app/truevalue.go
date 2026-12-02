@@ -151,6 +151,19 @@ func (app *Application) AskEvidence(ctx context.Context, typeID int64) (module.A
 	return module.AskEvidence{Low: tv.AskLow.Float64, High: tv.AskHigh.Float64, Count: tv.AskCount}, true
 }
 
+// EstimateBasis returns the plain-English provenance behind a
+// stored estimate (sample count and source), or "" when none.
+func (app *Application) EstimateBasis(ctx context.Context, typeID int64) string {
+	tv, ok := app.storedTrueValues(ctx)[typeID]
+	if !ok || tv.SellSamples < 2 {
+		return ""
+	}
+	if _, priced := storedEstimate(tv); !priced {
+		return ""
+	}
+	return trueValueBasis(tv)
+}
+
 // houseValuations returns one unit's Mark value (Sell when Mark is 0)
 // for typeIDs in The Forge (with Global PLEX and labeled fallbacks),
 // from a bounded GetItemPrices read: a page prices only the types it
@@ -265,6 +278,8 @@ func trueValueBasis(tv db.TrueValue) string {
 			return fmt.Sprintf("from %d recorded sales", tv.SellSamples)
 		case tvSampleVanished:
 			return fmt.Sprintf("from %d likely sales", tv.SellSamples)
+		case tvSampleContractAsks:
+			return fmt.Sprintf("from %d contract asks", tv.SellSamples)
 		default:
 			return fmt.Sprintf("from %d public contracts", tv.SellSamples)
 		}

@@ -377,6 +377,9 @@ func variationPriceNote(p module.AppraisedLine, now time.Time) string {
 		}
 		return ""
 	case module.AppraisalTierEstimate:
+		if age != "" {
+			return "Estimate, " + age
+		}
 		return "Estimate"
 	case module.AppraisalTierBuildCost:
 		return "Build cost"

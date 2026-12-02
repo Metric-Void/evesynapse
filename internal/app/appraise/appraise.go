@@ -302,6 +302,14 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 					sl.Note += fmt.Sprintf(" · median of %s copy listings", esi.FormatInt(al.SampleCount))
 				case module.AppraisalTierResearchMedian:
 					sl.Note += fmt.Sprintf(" · median of %s researched listings", esi.FormatInt(al.SampleCount))
+				case module.AppraisalTierEstimate:
+					if al.EstimateBasis != "" {
+						if sl.Note != "" {
+							sl.Note += " · " + al.EstimateBasis
+						} else {
+							sl.Note = al.EstimateBasis
+						}
+					}
 				}
 			}
 			if al.DepthNote != "" {
@@ -1191,6 +1199,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			if !ln.AsOf.IsZero() {
 				rl.AsOf = ln.AsOf.Format("Jan 2, 3:04 PM")
 				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
+					ln.Tier == module.AppraisalTierEstimate ||
 					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierResearchMedian) && time.Since(ln.AsOf) > typicalFreshAge {
 					rl.AsOf += " (" + app.deps.AgeText(ln.AsOf) + ")"
 				}

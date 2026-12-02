@@ -1069,8 +1069,14 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	case "contract_history":
 		if tv, has := app.storedTrueValues(ctx)[typeID]; has {
 			note = "Estimated sell · " + trueValueBasis(tv)
+			if !tv.ComputedAt.IsZero() {
+				note += " · " + ageText(now, tv.ComputedAt)
+			}
 		} else {
 			note = "Estimated sell"
+			if !ip.UpdatedAt.IsZero() {
+				note += " · " + ageText(now, ip.UpdatedAt)
+			}
 		}
 	case "outside_fallback":
 		note = fallbackSourceLabel + " · " + ageText(now, ip.UpdatedAt)

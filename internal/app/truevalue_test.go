@@ -15,6 +15,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/pricing"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -1051,5 +1052,198 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	}
 	if got, ok := houseValueOf(values, 9006); ok {
 		t.Errorf("guide-only type valued at %v, want unpriced", got)
+	}
+}
+
+// TestTrueValueContractOnlyPrices pins contract-only ask medians: a
+// type with no order-book price and no build cost gets a stored
+// estimate from 5+ single-item live and vanished-before-expiry asks,
+// materializes into market_item_prices as contract_history, keeps
+// its age for 30 days when asks thin out, and clears once expired; a
+// type with fewer than 5 qualifying asks or with a market price does
+// not take a contract-only estimate.
+func TestTrueValueContractOnlyPrices(t *testing.T) {
+	transport := &countingTransport{}
+	app, conn, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	for _, stmt := range []string{
+		`INSERT INTO sde_categories (category_id, name) VALUES (6, 'Ship'), (17, 'Commodity'), (900, 'Fixture')`,
+		`INSERT INTO sde_groups (group_id, name, category_id) VALUES (474, 'Acceleration Gate Keys', 17), (910, 'Fixture Goods', 900)`,
+		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES
+			(34, 'Tritanium', 910, 2, 1),
+			(5001, 'Fixture Component', 910, 2, 1),
+			(28260, 'Contract Key', 474, 0, 1),
+			(28261, 'Thin Contract Key', 474, 0, 1),
+			(28262, 'Market Priced Key', 474, 2, 1)`,
+		`INSERT INTO sde_blueprints (blueprint_type_id, product_type_id, product_quantity, max_production_limit, manufacturing_time_seconds) VALUES
+			(7001, 5001, 1, 100, 300)`,
+		`INSERT INTO sde_blueprint_materials (blueprint_type_id, material_type_id, quantity) VALUES
+			(7001, 34, 100)`,
+		`INSERT INTO sde_type_attributes (type_id, attribute_id, value) VALUES
+			(35827, 2600, 0.99), (35827, 2601, 0.95),
+			(37147, 2594, -2.4), (37147, 2357, 2.1)`,
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed sde: %v", err)
+		}
+	}
+	for _, g := range []db.UpsertGuidePriceParams{
+		{TypeID: 34, AveragePrice: 5.5, AdjustedPrice: 4},
+		{TypeID: 5001, AveragePrice: 0, AdjustedPrice: 500},
+	} {
+		if err := q.UpsertGuidePrice(ctx, g); err != nil {
+			t.Fatalf("seed guide: %v", err)
+		}
+	}
+	if err := q.UpsertGuidePricesMeta(ctx, db.UpsertGuidePricesMetaParams{
+		FetchedAt: now, CachedUntil: mustTime("2999-01-01T00:00:00Z"),
+	}); err != nil {
+		t.Fatalf("seed guide meta: %v", err)
+	}
+	for _, st := range []db.UpsertMarketRegionStatParams{
+		{RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: defaultMarketRegion, TypeID: 28262, BestSell: 25_000_000, TypicalSell: 25_000_000, AvgDailyVolume: 5, UpdatedAt: now},
+	} {
+		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
+			t.Fatalf("seed stats: %v", err)
+		}
+	}
+	if err := q.UpsertIndustryCostIndex(ctx, db.UpsertIndustryCostIndexParams{
+		SolarSystemID: trueValueReferenceSystemID, Activity: "manufacturing", CostIndex: 0.02,
+	}); err != nil {
+		t.Fatalf("seed cost index: %v", err)
+	}
+
+	recordID := int64(1)
+	seedContract := func(id int64, price float64, departedAt *time.Time, expiredAt time.Time, items []tvPublicContractItem) {
+		var dep sql.NullTime
+		if departedAt != nil {
+			dep = sql.NullTime{Time: *departedAt, Valid: true}
+		}
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO pub_contracts (contract_id, region_id, type, price, date_issued, date_expired, items_state, first_seen, last_seen, departed_at)
+			 VALUES ($1, 10000002, 'item_exchange', $2, $3, $4, 'stored', $3, $3, $5)`,
+			id, price, now.Add(-48*time.Hour), expiredAt, dep); err != nil {
+			t.Fatalf("seed contract %d: %v", id, err)
+		}
+		for _, it := range items {
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO pub_contract_items (record_id, contract_id, type_id, quantity, is_included)
+				 VALUES ($1, $2, $3, $4, $5)`,
+				recordID, id, it.TypeID, it.Quantity, it.IsIncluded); err != nil {
+				t.Fatalf("seed contract item: %v", err)
+			}
+			recordID++
+		}
+	}
+
+	vanishedAt := now.Add(-6 * time.Hour)
+	futureExp := now.Add(7 * 24 * time.Hour)
+	pastExp := now.Add(-12 * time.Hour)
+
+	// Type 28260: 3 live + 2 vanished-before-expiry single-item asks
+	// (unit prices 5M, 6M, 7M, 8M, 9M -> median 7M), plus 1 expired
+	// unsold ask (50M, excluded) and 1 multi-item bundle (90M, excluded).
+	seedContract(10001, 5_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}})
+	seedContract(10002, 12_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 2, IsIncluded: true}})
+	seedContract(10003, 7_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}})
+	seedContract(10004, 8_000_000, &vanishedAt, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}})
+	seedContract(10005, 9_000_000, &vanishedAt, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}})
+	seedContract(10006, 50_000_000, &vanishedAt, pastExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}})
+	seedContract(10007, 90_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28260, Quantity: 1, IsIncluded: true}, {TypeID: 34, Quantity: 10, IsIncluded: true}})
+
+	// Type 28261: only 4 qualifying asks -> below minimum 5.
+	for i := int64(0); i < 4; i++ {
+		seedContract(10100+i, 4_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28261, Quantity: 1, IsIncluded: true}})
+	}
+
+	// Type 28262: 5 qualifying asks, but has a Forge market price -> must not take estimate.
+	for i := int64(0); i < 5; i++ {
+		seedContract(10200+i, 10_000_000, nil, futureExp, []tvPublicContractItem{{TypeID: 28262, Quantity: 1, IsIncluded: true}})
+	}
+
+	app.refreshTrueValues(ctx)
+
+	got, err := q.GetTrueValue(ctx, 28260)
+	if err != nil {
+		t.Fatalf("get contract-only true value: %v", err)
+	}
+	if !got.EstSell.Valid || math.Abs(got.EstSell.Float64-7_000_000) > 1 || got.SellSamples != 5 || got.SellSource != tvSampleContractAsks {
+		t.Fatalf("28260 true_value = %+v, want EstSell=7M SellSamples=5 SellSource=%q", got, tvSampleContractAsks)
+	}
+	if basis := trueValueBasis(got); basis != "from 5 contract asks" {
+		t.Errorf("trueValueBasis(28260) = %q, want %q", basis, "from 5 contract asks")
+	}
+	ip, ok := app.GetItemPrice(ctx, defaultMarketRegion, 28260)
+	if !ok || ip.Source != pricing.SourceContractHistory || math.Abs(ip.Sell-7_000_000) > 1 || math.Abs(ip.Mark-7_000_000) > 1 {
+		t.Fatalf("28260 ItemPrice = %+v (ok=%v), want contract_history 7M", ip, ok)
+	}
+
+	if _, err := q.GetTrueValue(ctx, 28261); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("28261 (4 asks) true_value err = %v, want ErrNoRows", err)
+	}
+	if _, err := q.GetTrueValue(ctx, 28262); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("28262 (market-priced) true_value err = %v, want ErrNoRows", err)
+	}
+
+	// Thin 28260 below 5 asks and backdate its stored row by 10 days:
+	// the estimate stays kept with its original 10-day-old stamp.
+	keptAt := now.Add(-10 * 24 * time.Hour)
+	if _, err := conn.ExecContext(ctx, `DELETE FROM pub_contracts WHERE contract_id IN (10001, 10002)`); err != nil {
+		t.Fatalf("thin contracts: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE true_values SET computed_at = $1 WHERE type_id = 28260`, keptAt); err != nil {
+		t.Fatalf("backdate kept true value: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET updated_at = $1 WHERE region_id = 10000002`, now.Add(time.Hour)); err != nil {
+		t.Fatalf("bump sweep stamp: %v", err)
+	}
+	// An hour on: the contract-only ask pass is due again.
+	if _, err := conn.ExecContext(ctx, `UPDATE market_fetch_state SET attempted_at = attempted_at - interval '1 hour' WHERE kind = $1`, tvContractAskStampKind); err != nil {
+		t.Fatalf("age ask stamp: %v", err)
+	}
+	app.refreshTrueValues(ctx)
+
+	gotKept, err := q.GetTrueValue(ctx, 28260)
+	if err != nil {
+		t.Fatalf("get kept true value: %v", err)
+	}
+	if !gotKept.EstSell.Valid || math.Abs(gotKept.EstSell.Float64-7_000_000) > 1 || gotKept.SellSource != tvSampleContractAsks {
+		t.Fatalf("kept 28260 = %+v, want EstSell=7M SellSource=%q", gotKept, tvSampleContractAsks)
+	}
+	if math.Abs(gotKept.ComputedAt.Sub(keptAt).Seconds()) > 2 {
+		t.Errorf("kept ComputedAt = %v, want %v", gotKept.ComputedAt, keptAt)
+	}
+	ipKept, ok := app.GetItemPrice(ctx, defaultMarketRegion, 28260)
+	if !ok || ipKept.Source != pricing.SourceContractHistory || math.Abs(ipKept.UpdatedAt.Sub(keptAt).Seconds()) > 2 {
+		t.Errorf("kept ItemPrice = %+v (ok=%v), want UpdatedAt ~ %v", ipKept, ok, keptAt)
+	}
+
+	// Age 28260 past 30 days with asks still under 5: cleared from
+	// true_values and removed from market_item_prices.
+	expiredAt := now.Add(-31 * 24 * time.Hour)
+	if _, err := conn.ExecContext(ctx, `UPDATE true_values SET computed_at = $1 WHERE type_id = 28260`, expiredAt); err != nil {
+		t.Fatalf("backdate expired true value: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET updated_at = $1 WHERE region_id = 10000002`, now.Add(2*time.Hour)); err != nil {
+		t.Fatalf("bump sweep stamp 2: %v", err)
+	}
+	// An hour on: the contract-only ask pass is due again.
+	if _, err := conn.ExecContext(ctx, `UPDATE market_fetch_state SET attempted_at = attempted_at - interval '1 hour' WHERE kind = $1`, tvContractAskStampKind); err != nil {
+		t.Fatalf("age ask stamp: %v", err)
+	}
+	app.refreshTrueValues(ctx)
+
+	gotCleared, err := q.GetTrueValue(ctx, 28260)
+	if err != nil {
+		t.Fatalf("get cleared true value: %v", err)
+	}
+	if gotCleared.EstSell.Valid || gotCleared.SellSource != "" {
+		t.Errorf("expired 28260 = %+v, want cleared estimate", gotCleared)
+	}
+	if ipAfter, ok := app.GetItemPrice(ctx, defaultMarketRegion, 28260); ok {
+		t.Errorf("expired 28260 still in market_item_prices: %+v", ipAfter)
 	}
 }

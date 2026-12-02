@@ -303,6 +303,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 		}
 	}
 
+	var tvMap map[int64]db.TrueValue
+	tvLoaded := false
 	for _, ln := range lines {
 		al := module.AppraisedLine{
 			TypeID: ln.TypeID, Quantity: ln.Quantity, ItemID: ln.ItemID,
@@ -525,6 +527,16 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 						al.DepthNote = formatWalkNote(w, sl, false)
 					}
 				}
+			}
+		}
+		if al.Priced && al.Tier == module.AppraisalTierEstimate {
+			if !tvLoaded {
+				tvMap = app.storedTrueValues(ctx)
+				tvLoaded = true
+			}
+			if tv, ok := tvMap[al.TypeID]; ok && tv.SellSamples >= 2 {
+				al.SampleCount = tv.SellSamples
+				al.EstimateBasis = trueValueBasis(tv)
 			}
 		}
 		if researched && al.Tier != module.AppraisalTierResearchMedian {
