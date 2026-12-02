@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -138,6 +139,7 @@ type resolvedLine struct {
 	ItemID     int64
 	Abyssal    *db.AbyssalItem
 	LinkMiss   bool // link named an item whose rolls are not on record
+	LinkQueued bool // link was queued (or is already pending) for a dogma fetch
 	NoEstimate bool // link named a recorded item with no estimate yet
 	Facts      pasteLine
 }
@@ -168,7 +170,7 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 	var resolved []resolvedLine
 	if moon, ok := moonScanLines(input); ok {
 		parsed := parsePaste(moon)
-		lines, unresolved, err := app.resolveList(ctx, parsed)
+		lines, unresolved, err := app.resolveList(ctx, parsed, false)
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +188,7 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		snap.Notes = notes
 	} else {
 		parsed := parsePaste(input)
-		lines, unresolved, err := app.resolveList(ctx, parsed)
+		lines, unresolved, err := app.resolveList(ctx, parsed, true)
 		if err != nil {
 			return nil, err
 		}
@@ -342,7 +344,7 @@ func firstContentLine(input string) (string, bool) {
 
 // resolveList resolves a parsed line list against the item
 // database in one batched lookup.
-func (app *page) resolveList(ctx context.Context, parsed pasteResult) ([]resolvedLine, []snapUnresolved, error) {
+func (app *page) resolveList(ctx context.Context, parsed pasteResult, queueWants bool) ([]resolvedLine, []snapUnresolved, error) {
 	lowers := map[string]bool{}
 	for _, pl := range parsed.Lines {
 		for _, c := range pl.Candidates {
@@ -384,6 +386,59 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult) ([]resolve
 			corpus[rows[i].ItemID] = &rows[i]
 		}
 	}
+	// Any item link that misses the corpus resolves its base
+	// from LinkTypeID through abyssal_mappings (one batched
+	// read), never from the link text alone.
+	missedTypes := map[int64]bool{}
+	for _, pl := range parsed.Lines {
+		if pl.LinkItemID > 0 && corpus[pl.LinkItemID] == nil && pl.LinkTypeID > 0 {
+			missedTypes[pl.LinkTypeID] = true
+		}
+	}
+	byResulting := map[int64][]abyssalBaseOption{}
+	byApplicable := map[int64]string{}
+	isApplicable := map[int64]bool{}
+	if len(missedTypes) > 0 {
+		typeIDs := make([]int64, 0, len(missedTypes))
+		for tid := range missedTypes {
+			typeIDs = append(typeIDs, tid)
+		}
+		mappings, err := app.queries.ListAbyssalMappingsByTypes(ctx, typeIDs)
+		if err != nil {
+			return nil, nil, fmt.Errorf("appraisal: abyssal mappings: %w", err)
+		}
+		for _, m := range mappings {
+			if missedTypes[m.ResultingTypeID] {
+				byResulting[m.ResultingTypeID] = append(byResulting[m.ResultingTypeID], abyssalBaseOption{
+					TypeID: m.ApplicableTypeID, Name: m.ApplicableName,
+				})
+			}
+			if missedTypes[m.ApplicableTypeID] {
+				isApplicable[m.ApplicableTypeID] = true
+				if m.ApplicableName != "" {
+					byApplicable[m.ApplicableTypeID] = m.ApplicableName
+				}
+			}
+		}
+	}
+	var queued map[int64]bool
+	if queueWants && len(byResulting) > 0 {
+		seenWant := map[int64]bool{}
+		var wantCands []abyssalWantCandidate
+		for _, pl := range parsed.Lines {
+			if pl.LinkItemID <= 0 || corpus[pl.LinkItemID] != nil {
+				continue
+			}
+			if len(byResulting[pl.LinkTypeID]) == 0 || seenWant[pl.LinkItemID] {
+				continue
+			}
+			seenWant[pl.LinkItemID] = true
+			wantCands = append(wantCands, abyssalWantCandidate{itemID: pl.LinkItemID, typeID: pl.LinkTypeID})
+		}
+		if len(wantCands) > 0 {
+			queued = app.queueAbyssalWants(ctx, wantCands)
+		}
+	}
 	findHit := func(pl pasteLine) (*db.ListSDETypesByLowerNamesRow, nameCandidate) {
 		for _, c := range pl.Candidates {
 			if row, ok := byLower[strings.ToLower(c.Name)]; ok {
@@ -406,7 +461,11 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult) ([]resolve
 	var unresolved []snapUnresolved
 	for _, pl := range parsed.Lines {
 		if pl.LinkItemID > 0 {
-			rl, u := resolveLinked(pl, corpus[pl.LinkItemID], findHit, canonName)
+			rl, u := resolveLinked(
+				pl, corpus[pl.LinkItemID],
+				byResulting[pl.LinkTypeID], byApplicable[pl.LinkTypeID], isApplicable[pl.LinkTypeID],
+				queued[pl.LinkItemID], findHit, canonName,
+			)
 			if u != nil {
 				unresolved = append(unresolved, *u)
 			} else {
@@ -449,7 +508,80 @@ func (app *page) resolveList(ctx context.Context, parsed pasteResult) ([]resolve
 // against its base, flagged so the line says its rolls are
 // not on record. Exactly one return is meaningful: a nil
 // unresolved means the line resolved.
+const (
+	appraisalAbyssalWantsPerDay  = 200
+	appraisalAbyssalWantsPending = 5000
+	abyssalWantSourceAppraisal   = "appraisal"
+	abyssalWantPending           = "pending"
+)
+
+type abyssalBaseOption struct {
+	TypeID int64
+	Name   string
+}
+
+type abyssalWantCandidate struct {
+	itemID int64
+	typeID int64
+}
+
+// queueAbyssalWants queues unknown mutated items from an appraisal paste for
+// the worker's dogma fetch pass under source "appraisal", keeping the same
+// daily and total pending caps as the market API. Returns item IDs that are
+// now pending (newly queued or already waiting).
+func (app *page) queueAbyssalWants(ctx context.Context, cands []abyssalWantCandidate) map[int64]bool {
+	out := make(map[int64]bool, len(cands))
+	ids := make([]int64, len(cands))
+	for i, c := range cands {
+		ids[i] = c.itemID
+	}
+	wantState := make(map[int64]string)
+	if rows, err := app.queries.ListAbyssalWantsByItems(ctx, ids); err == nil {
+		for _, row := range rows {
+			wantState[row.ItemID] = row.State
+		}
+	}
+	sourceLeft, globalLeft := -1, -1
+	now := time.Now().UTC()
+	for _, c := range cands {
+		if state, ok := wantState[c.itemID]; ok {
+			out[c.itemID] = state == abyssalWantPending
+			continue
+		}
+		if sourceLeft < 0 {
+			sourceLeft, globalLeft = 0, 0
+			if n, err := app.queries.CountAbyssalWantsBySourceSince(ctx, db.CountAbyssalWantsBySourceSinceParams{
+				Source: abyssalWantSourceAppraisal, Since: now.Add(-24 * time.Hour),
+			}); err == nil {
+				if left := appraisalAbyssalWantsPerDay - n; left > 0 {
+					sourceLeft = int(left)
+				}
+			}
+			if n, err := app.queries.CountPendingAbyssalWants(ctx); err == nil {
+				if left := appraisalAbyssalWantsPending - n; left > 0 {
+					globalLeft = int(left)
+				}
+			}
+		}
+		if sourceLeft == 0 || globalLeft == 0 {
+			continue
+		}
+		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{
+			ItemID: c.itemID, TypeID: c.typeID, KeyID: sql.NullInt64{},
+			Source: abyssalWantSourceAppraisal, RequestedAt: now,
+		}); err != nil {
+			logging.Errorf("appraisal: queue abyssal %d: %v", c.itemID, err)
+			continue
+		}
+		sourceLeft--
+		globalLeft--
+		out[c.itemID] = true
+	}
+	return out
+}
+
 func resolveLinked(pl pasteLine, row *db.AbyssalItem,
+	resultingBases []abyssalBaseOption, applicableName string, isApplicable bool, linkQueued bool,
 	findHit func(pasteLine) (*db.ListSDETypesByLowerNamesRow, nameCandidate),
 	canonName func(int64, string) string) (resolvedLine, *snapUnresolved) {
 	if row != nil && row.EstValue.Valid {
@@ -465,19 +597,33 @@ func resolveLinked(pl pasteLine, row *db.AbyssalItem,
 			NoEstimate: true, Facts: pl,
 		}, nil
 	}
-	hit, hitCand := findHit(pl)
-	if hit == nil {
-		text := pl.LinkName
-		if text == "" {
-			text = strings.TrimSpace(pl.Raw)
+	if len(resultingBases) > 0 {
+		base := resultingBases[0]
+		if hit, _ := findHit(pl); hit != nil {
+			for _, opt := range resultingBases {
+				if opt.TypeID == hit.TypeID {
+					base = opt
+					break
+				}
+			}
 		}
-		return resolvedLine{}, &snapUnresolved{Text: text, Qty: 1,
-			Reason: "This item's rolls are not in our records, and its base item could not be named."}
+		return resolvedLine{
+			TypeID: base.TypeID, Name: canonName(base.TypeID, base.Name), Qty: 1,
+			AbyssalBase: true, LinkMiss: true, LinkQueued: linkQueued, Facts: pl,
+		}, nil
 	}
-	return resolvedLine{
-		TypeID: hit.TypeID, Name: hit.Name, Qty: 1,
-		AbyssalBase: hitCand.AbyssalBase, LinkMiss: true, Facts: pl,
-	}, nil
+	if isApplicable {
+		return resolvedLine{
+			TypeID: pl.LinkTypeID, Name: canonName(pl.LinkTypeID, applicableName), Qty: 1,
+			AbyssalBase: true, LinkMiss: true, Facts: pl,
+		}, nil
+	}
+	text := pl.LinkName
+	if text == "" {
+		text = strings.TrimSpace(pl.Raw)
+	}
+	return resolvedLine{}, &snapUnresolved{Text: text, Qty: 1,
+		Reason: "This item's rolls are not in our records, and its base item could not be named."}
 }
 
 // suggestName finds the nearest real type name to a missed
@@ -596,7 +742,7 @@ func aggregateLines(resolved []resolvedLine) []aggLine {
 // that cannot be read are reported, never silently applied.
 func (app *page) subtractExclusions(ctx context.Context, agg []aggLine, exclude string) ([]aggLine, []string, error) {
 	parsed := parsePaste(exclude)
-	resolved, unresolved, err := app.resolveList(ctx, parsed)
+	resolved, unresolved, err := app.resolveList(ctx, parsed, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -696,6 +842,8 @@ func lineNote(ln resolvedLine) string {
 		}
 	case ln.NoEstimate:
 		parts = append(parts, "Base item price: we hold this item's rolls but have no estimate for it yet")
+	case ln.LinkMiss && ln.LinkQueued:
+		parts = append(parts, "Base item price. Rolls requested. Reprice in a minute.")
 	case ln.LinkMiss:
 		parts = append(parts, "Base item price: this item's rolls are not in our records")
 	case ln.AbyssalBase:

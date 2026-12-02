@@ -1249,6 +1249,47 @@ func (q *Queries) ListAbyssalLadderTypes(ctx context.Context, sourceIds []int64)
 	return items, nil
 }
 
+const listAbyssalMappingsByTypes = `-- name: ListAbyssalMappingsByTypes :many
+SELECT m.resulting_type_id, m.applicable_type_id,
+    COALESCE(t.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types t ON t.type_id = m.applicable_type_id
+LEFT JOIN sde_type_attributes a ON a.type_id = m.applicable_type_id AND a.attribute_id = 633
+WHERE m.resulting_type_id = ANY($1::bigint[])
+   OR m.applicable_type_id = ANY($1::bigint[])
+GROUP BY m.resulting_type_id, m.applicable_type_id, t.name, a.value
+ORDER BY m.resulting_type_id, COALESCE(a.value, 999), m.applicable_type_id
+`
+
+type ListAbyssalMappingsByTypesRow struct {
+	ResultingTypeID  int64  `json:"resulting_type_id"`
+	ApplicableTypeID int64  `json:"applicable_type_id"`
+	ApplicableName   string `json:"applicable_name"`
+}
+
+// Mutaplasmid mappings matching either the mutated resulting type or an
+// applicable base type, ordered by lowest meta level then type ID so a
+// missed item link resolves a deterministic base type.
+func (q *Queries) ListAbyssalMappingsByTypes(ctx context.Context, typeIds []int64) ([]ListAbyssalMappingsByTypesRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMappingsByTypes, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalMappingsByTypesRow
+	for rows.Next() {
+		var i ListAbyssalMappingsByTypesRow
+		if err := rows.Scan(&i.ResultingTypeID, &i.ApplicableTypeID, &i.ApplicableName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalMutatorsForType = `-- name: ListAbyssalMutatorsForType :many
 SELECT DISTINCT mutator_type_id FROM abyssal_items
 WHERE type_id = $1 AND mutator_type_id > 0

@@ -112,13 +112,14 @@ type AbyssalSighting struct {
 }
 
 type AbyssalWant struct {
-	ItemID      int64        `json:"item_id"`
-	TypeID      int64        `json:"type_id"`
-	KeyID       int64        `json:"key_id"`
-	RequestedAt time.Time    `json:"requested_at"`
-	State       string       `json:"state"`
-	Attempts    int64        `json:"attempts"`
-	TriedAt     sql.NullTime `json:"tried_at"`
+	ItemID      int64         `json:"item_id"`
+	TypeID      int64         `json:"type_id"`
+	KeyID       sql.NullInt64 `json:"key_id"`
+	RequestedAt time.Time     `json:"requested_at"`
+	State       string        `json:"state"`
+	Attempts    int64         `json:"attempts"`
+	TriedAt     sql.NullTime  `json:"tried_at"`
+	Source      string        `json:"source"`
 }
 
 type AccountLinkChoice struct {

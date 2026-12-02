@@ -540,6 +540,20 @@ FROM abyssal_items
 WHERE item_id = ANY(sqlc.arg(item_ids)::bigint[])
 ORDER BY item_id;
 
+-- name: ListAbyssalMappingsByTypes :many
+-- Mutaplasmid mappings matching either the mutated resulting type or an
+-- applicable base type, ordered by lowest meta level then type ID so a
+-- missed item link resolves a deterministic base type.
+SELECT m.resulting_type_id, m.applicable_type_id,
+    COALESCE(t.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types t ON t.type_id = m.applicable_type_id
+LEFT JOIN sde_type_attributes a ON a.type_id = m.applicable_type_id AND a.attribute_id = 633
+WHERE m.resulting_type_id = ANY(sqlc.arg(type_ids)::bigint[])
+   OR m.applicable_type_id = ANY(sqlc.arg(type_ids)::bigint[])
+GROUP BY m.resulting_type_id, m.applicable_type_id, t.name, a.value
+ORDER BY m.resulting_type_id, COALESCE(a.value, 999), m.applicable_type_id;
+
 -- The regions the search can offer: the ones holding live
 -- contracts, with the SDE's name where it is known.
 -- name: ListPublicContractRegions :many

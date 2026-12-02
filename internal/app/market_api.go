@@ -460,7 +460,7 @@ func (app *Application) wantAbyssalPending(ctx context.Context, key apiKeyRef, a
 		if keyLeft == 0 || globalLeft == 0 {
 			continue
 		}
-		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{ItemID: c.itemID, TypeID: c.typeID, KeyID: key.ID, RequestedAt: time.Now().UTC()}); err != nil {
+		if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{ItemID: c.itemID, TypeID: c.typeID, KeyID: sql.NullInt64{Int64: key.ID, Valid: true}, Source: "api", RequestedAt: time.Now().UTC()}); err != nil {
 			logging.Errorf("market api: queue abyssal %d: %v", c.itemID, err)
 			continue
 		}
@@ -486,7 +486,7 @@ func (app *Application) wantAbyssal(ctx context.Context, key apiKeyRef, itemID, 
 	if n, err := app.queries.CountPendingAbyssalWants(ctx); err != nil || n >= apiAbyssalWantsPending {
 		return "unpriced"
 	}
-	if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{ItemID: itemID, TypeID: typeID, KeyID: key.ID, RequestedAt: time.Now().UTC()}); err != nil {
+	if _, err := app.queries.AddAbyssalWant(ctx, db.AddAbyssalWantParams{ItemID: itemID, TypeID: typeID, KeyID: sql.NullInt64{Int64: key.ID, Valid: true}, Source: "api", RequestedAt: time.Now().UTC()}); err != nil {
 		logging.Errorf("market api: queue abyssal %d: %v", itemID, err)
 		return "unpriced"
 	}
