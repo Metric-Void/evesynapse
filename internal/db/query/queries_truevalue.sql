@@ -97,9 +97,10 @@ ON CONFLICT (contract_id) DO UPDATE SET
     expires_at = EXCLUDED.expires_at;
 
 -- name: ListTVContractObservationsByRegion :many
-SELECT contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at, sold, exit_status, exit_probed_at
+SELECT contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at, sold, exit_status, exit_probed_at, is_copy, runs, me, te, issuer_id
 FROM true_value_contract_observations
 WHERE region_id = $1 AND vanished_at IS NULL AND exit_probed_at IS NULL
+  AND shape NOT IN ('bp_copy', 'bp_research')
 ORDER BY last_seen_at;
 
 -- name: TouchTVContractObservation :exec
@@ -126,6 +127,7 @@ WHERE contract_id = $1;
 SELECT contract_id, type_id, sample_price, vanished_at, sold
 FROM true_value_contract_observations
 WHERE vanished_at IS NOT NULL AND vanished_at >= $1
+  AND shape NOT IN ('bp_copy', 'bp_research')
 ORDER BY type_id, vanished_at;
 
 -- Departed contracts awaiting their exit probe: watched
@@ -136,10 +138,13 @@ ORDER BY type_id, vanished_at;
 -- ESI to answer whether it was accepted (a 204 before expiry
 -- is a sale; see pub_contracts_sales.go). Freshest departures
 -- first: ESI's memory of an accepted contract fades.
+-- Blueprint observations are excluded: their departures are
+-- marked directly from pub_contracts with zero ESI probes.
 -- name: ListTVExitProbes :many
 SELECT o.contract_id, o.expires_at, o.type_id, o.sample_price, o.first_seen_at
 FROM true_value_contract_observations o
 WHERE o.vanished_at IS NULL AND o.exit_probed_at IS NULL
+  AND o.shape NOT IN ('bp_copy', 'bp_research')
   AND o.expires_at > sqlc.arg(probe_after)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM pub_contracts c WHERE c.contract_id = o.contract_id
                   AND c.departed_at IS NULL)
@@ -148,8 +153,13 @@ LIMIT sqlc.arg(max_rows)::bigint;
 
 -- name: PurgeTVContractObservations :exec
 DELETE FROM true_value_contract_observations
-WHERE (vanished_at IS NULL AND expires_at < $1)
-   OR (vanished_at IS NOT NULL AND vanished_at < $2);
+WHERE (vanished_at IS NULL AND expires_at < sqlc.arg(expired_before)::timestamptz)
+   OR (vanished_at IS NOT NULL
+       AND shape NOT IN ('bp_copy', 'bp_research')
+       AND vanished_at < sqlc.arg(vanished_before)::timestamptz)
+   OR (vanished_at IS NOT NULL
+       AND shape IN ('bp_copy', 'bp_research')
+       AND vanished_at < sqlc.arg(bp_vanished_before)::timestamptz);
 
 -- name: ListTrueValuesForTypes :many
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
@@ -278,3 +288,175 @@ WHERE COALESCE(g.category_id, 0) NOT IN (6, 9)
 GROUP BY s.type_id
 HAVING COUNT(*) >= sqlc.arg(min_sample)::bigint
 ORDER BY s.type_id;
+
+-- One-time backfill of stored live and vanished-before-expiry single-blueprint
+-- item_exchange contracts from pub_contracts into true_value_contract_observations.
+-- Unresearched originals (ME = 0 and TE = 0) and copies without positive runs
+-- are excluded.
+-- name: IngestTVBlueprintObservationsBackfill :execrows
+INSERT INTO true_value_contract_observations (
+    contract_id, region_id, type_id, shape, listed_price, sample_price,
+    first_seen_at, last_seen_at, expires_at, vanished_at,
+    is_copy, runs, me, te, issuer_id
+)
+SELECT c.contract_id, c.region_id, i.type_id,
+       CASE WHEN i.is_blueprint_copy THEN 'bp_copy' ELSE 'bp_research' END,
+       c.price, c.price,
+       c.date_issued, c.last_seen, c.date_expired,
+       CASE WHEN c.departed_at IS NOT NULL AND c.date_expired > c.departed_at THEN c.departed_at END,
+       i.is_blueprint_copy,
+       CASE WHEN i.is_blueprint_copy THEN LEAST(i.runs, 2147483647)::integer ELSE 0 END,
+       COALESCE(i.material_efficiency, 0)::smallint,
+       COALESCE(i.time_efficiency, 0)::smallint,
+       c.issuer_id
+FROM pub_contracts c
+JOIN pub_contract_items i ON i.contract_id = c.contract_id
+WHERE c.type = 'item_exchange'
+  AND c.items_state = 'stored'
+  AND c.price > 0
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
+  AND i.is_included
+  AND i.quantity = 1
+  AND (
+      (i.is_blueprint_copy AND i.runs IS NOT NULL AND i.runs > 0)
+      OR (NOT i.is_blueprint_copy
+          AND (COALESCE(i.material_efficiency, 0) > 0 OR COALESCE(i.time_efficiency, 0) > 0))
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM pub_contract_items x
+      WHERE x.contract_id = i.contract_id AND x.record_id <> i.record_id
+  )
+ON CONFLICT (contract_id) DO NOTHING;
+
+-- Incremental ingest of newly stored single-blueprint item_exchange contracts
+-- since the cursor (indexed on pub_contracts.items_stored_at).
+-- name: IngestTVBlueprintObservationsSince :execrows
+INSERT INTO true_value_contract_observations (
+    contract_id, region_id, type_id, shape, listed_price, sample_price,
+    first_seen_at, last_seen_at, expires_at, vanished_at,
+    is_copy, runs, me, te, issuer_id
+)
+SELECT c.contract_id, c.region_id, i.type_id,
+       CASE WHEN i.is_blueprint_copy THEN 'bp_copy' ELSE 'bp_research' END,
+       c.price, c.price,
+       c.date_issued, c.last_seen, c.date_expired,
+       CASE WHEN c.departed_at IS NOT NULL AND c.date_expired > c.departed_at THEN c.departed_at END,
+       i.is_blueprint_copy,
+       CASE WHEN i.is_blueprint_copy THEN LEAST(i.runs, 2147483647)::integer ELSE 0 END,
+       COALESCE(i.material_efficiency, 0)::smallint,
+       COALESCE(i.time_efficiency, 0)::smallint,
+       c.issuer_id
+FROM pub_contracts c
+JOIN pub_contract_items i ON i.contract_id = c.contract_id
+WHERE c.items_stored_at > sqlc.arg(since)::timestamptz
+  AND c.type = 'item_exchange'
+  AND c.items_state = 'stored'
+  AND c.price > 0
+  AND (c.departed_at IS NULL OR c.date_expired > c.departed_at)
+  AND i.is_included
+  AND i.quantity = 1
+  AND (
+      (i.is_blueprint_copy AND i.runs IS NOT NULL AND i.runs > 0)
+      OR (NOT i.is_blueprint_copy
+          AND (COALESCE(i.material_efficiency, 0) > 0 OR COALESCE(i.time_efficiency, 0) > 0))
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM pub_contract_items x
+      WHERE x.contract_id = i.contract_id AND x.record_id <> i.record_id
+  )
+ON CONFLICT (contract_id) DO NOTHING;
+
+-- Mark live blueprint observations that departed pub_contracts before expiry
+-- as vanished, using one bounded SQL update and zero ESI exit probes.
+-- name: MarkTVBlueprintObservationsVanished :execrows
+UPDATE true_value_contract_observations o
+SET vanished_at = c.departed_at,
+    last_seen_at = GREATEST(o.last_seen_at, c.last_seen)
+FROM pub_contracts c
+WHERE o.contract_id = c.contract_id
+  AND o.shape IN ('bp_copy', 'bp_research')
+  AND o.vanished_at IS NULL
+  AND c.departed_at IS NOT NULL
+  AND c.date_expired > c.departed_at;
+
+-- Mark single-blueprint observations confirmed sold from linked characters'
+-- finished contracts (zero extra ESI calls).
+-- name: MarkTVBlueprintObservationsSold :execrows
+UPDATE true_value_contract_observations o
+SET sold = TRUE,
+    vanished_at = COALESCE(o.vanished_at, m.completed_at)
+FROM (
+    SELECT unnest(sqlc.arg(contract_ids)::bigint[]) AS contract_id,
+           unnest(sqlc.arg(completed_ats)::timestamptz[]) AS completed_at
+) m
+WHERE o.contract_id = m.contract_id
+  AND o.shape IN ('bp_copy', 'bp_research')
+  AND NOT o.sold;
+
+-- Aggregated blueprint contract medians by (type_id, is_copy, runs, me, te, evidence)
+-- across three evidence tiers: confirmed_sale (sold = TRUE), likely_sale (vanished
+-- before expiry, excluding same-issuer 24h strictly-lower-price relists), and
+-- ask_only (live plus recent vanished asks). For copies, emits both exact
+-- (type_id, is_copy, runs, me, te) rows and ME/TE-pooled (me = -1, te = -1) rows.
+-- name: ListTVBlueprintEvidenceMedians :many
+WITH bp_obs AS (
+    SELECT o.contract_id, o.type_id, o.is_copy, o.runs, o.me, o.te,
+           o.sample_price, o.issuer_id, o.first_seen_at, o.expires_at,
+           o.vanished_at, o.sold,
+           (o.vanished_at IS NOT NULL AND NOT o.sold AND o.issuer_id > 0 AND EXISTS (
+               SELECT 1
+               FROM true_value_contract_observations r
+               WHERE r.shape IN ('bp_copy', 'bp_research')
+                 AND r.issuer_id = o.issuer_id
+                 AND r.type_id = o.type_id
+                 AND r.is_copy = o.is_copy
+                 AND r.runs = o.runs
+                 AND r.me = o.me
+                 AND r.te = o.te
+                 AND r.contract_id <> o.contract_id
+                 AND r.first_seen_at >= o.first_seen_at
+                 AND r.first_seen_at >= o.vanished_at - INTERVAL '2 hours'
+                 AND r.first_seen_at <= o.vanished_at + INTERVAL '24 hours'
+                 AND r.sample_price < o.sample_price
+           )) AS is_undercut_relist
+    FROM true_value_contract_observations o
+    WHERE o.shape IN ('bp_copy', 'bp_research')
+      AND o.sample_price > 0
+      AND (
+          (o.vanished_at IS NULL AND o.expires_at > sqlc.arg(as_of)::timestamptz)
+          OR (o.vanished_at IS NOT NULL AND o.vanished_at >= sqlc.arg(vanished_since)::timestamptz)
+      )
+),
+expanded AS (
+    SELECT type_id, is_copy, runs, me, te, sample_price, vanished_at, sold, is_undercut_relist
+    FROM bp_obs
+    UNION ALL
+    SELECT type_id, is_copy, runs, (-1)::smallint AS me, (-1)::smallint AS te,
+           sample_price, vanished_at, sold, is_undercut_relist
+    FROM bp_obs
+    WHERE is_copy
+)
+SELECT type_id, is_copy, runs, me, te, 'confirmed_sale'::text AS evidence,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
+       COUNT(*)::bigint AS sample_count
+FROM expanded
+WHERE sold AND vanished_at IS NOT NULL
+GROUP BY type_id, is_copy, runs, me, te
+HAVING COUNT(*) >= sqlc.arg(min_confirmed)::bigint
+UNION ALL
+SELECT type_id, is_copy, runs, me, te, 'likely_sale'::text AS evidence,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
+       COUNT(*)::bigint AS sample_count
+FROM expanded
+WHERE vanished_at IS NOT NULL AND NOT is_undercut_relist
+GROUP BY type_id, is_copy, runs, me, te
+HAVING COUNT(*) >= sqlc.arg(min_likely)::bigint
+UNION ALL
+SELECT type_id, is_copy, runs, me, te, 'ask_only'::text AS evidence,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY sample_price)::float8 AS median_price,
+       COUNT(*)::bigint AS sample_count
+FROM expanded
+WHERE vanished_at IS NULL OR vanished_at >= sqlc.arg(ask_since)::timestamptz
+GROUP BY type_id, is_copy, runs, me, te
+HAVING COUNT(*) >= sqlc.arg(min_ask)::bigint
+ORDER BY type_id, is_copy, runs, me, te, evidence;

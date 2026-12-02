@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
+	"github.com/jackc/pgx/v5"
 	"slices"
 	"sort"
 	"strings"
@@ -120,6 +122,11 @@ const (
 	// reads the whole contract corpus, to once an hour.
 	tvContractAskRefreshAge = time.Hour
 	tvContractAskStampKind  = "true_value_contract_asks"
+
+	// Blueprint vanished observations stay for 90 days (non-blueprint
+	// observations stay at tvEvidenceRetention = 240 days).
+	tvBPEvidenceRetention = 90 * 24 * time.Hour
+	tvBPObsCursorKind     = "true_value_bp_obs_cursor"
 )
 
 // tvContractSample is one clean contract observation of a
@@ -277,6 +284,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// contract only for a while), contracts that left the live
 	// set leave the cache, and types whose corpus gained a
 	// contract are queued to be mined again.
+	app.syncBlueprintObservations(ctx, now)
 	app.probeContractExits(ctx, now)
 	app.refreshTVCorpusLive(ctx)
 	app.noteTVCorpusArrivals(ctx)
@@ -1306,10 +1314,41 @@ type tvPublicContractItem struct {
 // still count its sale, age-weighted, long after it leaves.
 func (app *Application) purgeContractObservations(ctx context.Context, now time.Time) {
 	if err := app.queries.PurgeTVContractObservations(ctx, db.PurgeTVContractObservationsParams{
-		ExpiresAt:  now.Add(-tvContractVanishMargin),
-		VanishedAt: sql.NullTime{Time: now.Add(-tvEvidenceRetention), Valid: true},
+		ExpiredBefore:    now.Add(-tvContractVanishMargin),
+		VanishedBefore:   now.Add(-tvEvidenceRetention),
+		BpVanishedBefore: now.Add(-tvBPEvidenceRetention),
 	}); err != nil {
 		logging.Errorf("true values: purge observations: %v", err)
+	}
+}
+
+// syncBlueprintObservations keeps single-blueprint contract observations in
+// sync with pub_contracts using zero ESI calls: a one-time backfill seeds
+// currently stored live and vanished-before-expiry single-blueprint contracts,
+// subsequent ticks ingest new arrivals incrementally by items_stored_at, and
+// one bounded update marks departed-before-expiry contracts vanished.
+func (app *Application) syncBlueprintObservations(ctx context.Context, now time.Time) {
+	st, err := app.queries.GetMarketFetchState(ctx, tvBPObsCursorKind)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if _, err := app.queries.IngestTVBlueprintObservationsBackfill(ctx); err != nil {
+			logging.Errorf("true values: blueprint backfill: %v", err)
+			return
+		}
+		app.recordMarketFetchAt(ctx, tvBPObsCursorKind, fetchStateOK, "", now)
+	case err != nil:
+		logging.Errorf("true values: blueprint cursor: %v", err)
+		return
+	default:
+		since := st.AttemptedAt.Add(-tvArrivalOverlap)
+		if _, err := app.queries.IngestTVBlueprintObservationsSince(ctx, since); err != nil {
+			logging.Errorf("true values: blueprint incremental ingest: %v", err)
+			return
+		}
+		app.recordMarketFetchAt(ctx, tvBPObsCursorKind, fetchStateOK, "", now)
+	}
+	if _, err := app.queries.MarkTVBlueprintObservationsVanished(ctx); err != nil {
+		logging.Errorf("true values: mark blueprint vanished: %v", err)
 	}
 }
 
@@ -1322,8 +1361,10 @@ func tvVanishedBeforeExpiry(now, expiresAt time.Time) bool {
 
 // The shapes tvContractSampleFor accepts.
 const (
-	tvContractShapeSingle = "single"
-	tvContractShapeFitted = "fitted"
+	tvContractShapeSingle     = "single"
+	tvContractShapeFitted     = "fitted"
+	tvContractShapeBPCopy     = "bp_copy"
+	tvContractShapeBPResearch = "bp_research"
 )
 
 // tvContractSampleFor is the strict filter, run on a contract's
@@ -1448,6 +1489,9 @@ func (app *Application) harvestFulfilledSamples(ctx context.Context, thinCosts m
 		logging.Errorf("true values: fulfilled harvest: list snapshots: %v", err)
 		return
 	}
+	var bpIDs []int64
+	var bpCompleted []time.Time
+	seenBP := make(map[int64]bool)
 	for _, snap := range snaps {
 		if seen, ok := st.snapshotSeen[snap.CharacterID]; ok && seen.Equal(snap.FetchedAt) {
 			continue
@@ -1458,13 +1502,19 @@ func (app *Application) harvestFulfilledSamples(ctx context.Context, thinCosts m
 			continue
 		}
 		for _, c := range contracts {
+			completed := tvContractCompletedAt(c)
+			if !completed.IsZero() && !completed.After(now) && now.Sub(completed) < tvBPEvidenceRetention &&
+				tvFulfilledBlueprintSale(c, snap.CharacterID) && !seenBP[c.ContractID] {
+				seenBP[c.ContractID] = true
+				bpIDs = append(bpIDs, c.ContractID)
+				bpCompleted = append(bpCompleted, completed)
+			}
 			if st.fulfilledSeen[c.ContractID] {
 				continue
 			}
 			if !tvFulfilledSale(c, snap.CharacterID) {
 				continue
 			}
-			completed := tvContractCompletedAt(c)
 			if completed.IsZero() || now.Sub(completed) >= tvEvidenceRetention || completed.After(now) {
 				continue
 			}
@@ -1489,6 +1539,28 @@ func (app *Application) harvestFulfilledSamples(ctx context.Context, thinCosts m
 			}
 		}
 	}
+	if len(bpIDs) > 0 {
+		if _, err := app.queries.MarkTVBlueprintObservationsSold(ctx, db.MarkTVBlueprintObservationsSoldParams{
+			ContractIds:  bpIDs,
+			CompletedAts: bpCompleted,
+		}); err != nil {
+			logging.Errorf("true values: fulfilled blueprint harvest: %v", err)
+		}
+	}
+}
+
+// tvFulfilledBlueprintSale checks whether a linked character's finished
+// contract is a positive-price item exchange they issued or accepted.
+// Unlike thin-hull fulfilled sales, blueprint copies routinely trade
+// below tvContractMinPrice.
+func tvFulfilledBlueprintSale(c esi.Contract, characterID int64) bool {
+	if c.Type != "item_exchange" || !tvFulfilledStatuses[c.Status] {
+		return false
+	}
+	if c.Price <= 0 {
+		return false
+	}
+	return c.IssuerID == characterID || c.AcceptorID == characterID
 }
 
 // tvFulfilledSale reports whether a synced contract is a
