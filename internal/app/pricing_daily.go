@@ -29,6 +29,15 @@ const (
 	pricingAnchorsSeedKind     = "pricing_anchors_seed_v1"
 	itemPriceDailyKeyPrefix    = "item_price_daily_"
 	lowRAMBackfillTypeChunk    = 200
+	// outsideFallbackSeedKind records the one copy of the stored outside
+	// fallback rows into market_item_prices after schema 205; later
+	// downloads write theirs as they land.
+	outsideFallbackSeedKind = "outside_fallback_seed_v1"
+	// assetValuesRebuildKind records the one re-fold of every
+	// character's stored asset values after schema 205, so rows written
+	// before it gain value_buy and the Mark-based est_value without
+	// waiting for a new asset snapshot.
+	assetValuesRebuildKind = "asset_values_rebuild_v1"
 )
 
 // snapshotItemPricesDaily writes one UTC date's immutable snapshot from
@@ -116,6 +125,70 @@ func (app *Application) maybeSeedAnchorsAndBackfillDaily(ctx context.Context, no
 	if needDaily {
 		app.recordMarketFetch(ctx, itemPriceDailyBackfillKind, fetchStateOK, "")
 	}
+}
+
+// maybeSeedOutsideFallbackPrices copies the stored outside fallback rows
+// still inside their expiry into market_item_prices once, so a type the
+// next download does not touch still has its labeled fallback row.
+func (app *Application) maybeSeedOutsideFallbackPrices(ctx context.Context, now time.Time) {
+	if _, err := app.queries.GetMarketFetchState(ctx, outsideFallbackSeedKind); !errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+	rows, err := app.queries.ListStatPackFallbackStats(ctx)
+	if err != nil {
+		logging.Errorf("pricing: outside fallback seed: %v", err)
+		return
+	}
+	byRegion := make(map[int64][]pricing.ItemPrice)
+	for _, r := range rows {
+		if !statPackRegion(r.RegionID) || (r.FivepctSell <= 0 && r.MedianBuy <= 0) || now.Sub(r.SourceAsof) >= pricing.OutsideFallbackHardExpiry {
+			continue
+		}
+		byRegion[r.RegionID] = append(byRegion[r.RegionID],
+			pricing.FromOutsideFallback(int32(r.RegionID), int32(r.TypeID), r.FivepctSell, r.MedianBuy, r.SourceAsof))
+	}
+	n := 0
+	for regID, items := range byRegion {
+		if err := app.materializeFallbackItemPrices(ctx, regID, items, now); err != nil {
+			logging.Errorf("pricing: outside fallback seed region %d: %v", regID, err)
+			return
+		}
+		n += len(items)
+	}
+	app.recordMarketFetch(ctx, outsideFallbackSeedKind, fetchStateOK, "")
+	if n > 0 {
+		logging.Infof("pricing: outside fallback seed wrote %d rows", n)
+	}
+}
+
+// maybeRebuildAssetValues re-folds every character's stored asset
+// values once, after the Layer 2 anchor seed and The Forge's first full
+// ItemPrice write, so existing rows gain value_buy and the Mark-based
+// est_value. Characters without an asset snapshot return at once.
+func (app *Application) maybeRebuildAssetValues(ctx context.Context) {
+	if !app.regionSeedDue(ctx, assetValuesRebuildKind, defaultMarketRegion) {
+		return
+	}
+	if _, err := app.queries.GetMarketFetchState(ctx, pricingAnchorsSeedKind); err != nil {
+		return
+	}
+	if app.regionSeedDue(ctx, pricingSeedKind, defaultMarketRegion) {
+		return
+	}
+	chars, err := app.queries.ListAllCharacters(ctx)
+	if err != nil {
+		logging.Errorf("pricing: asset values rebuild: %v", err)
+		return
+	}
+	began := time.Now()
+	for _, ch := range chars {
+		if ctx.Err() != nil {
+			return
+		}
+		app.foldAssetLocationValues(ctx, ch, true)
+	}
+	app.markRegionSeeded(ctx, assetValuesRebuildKind, defaultMarketRegion)
+	logging.Infof("pricing: asset values rebuilt for %d characters in %s", len(chars), time.Since(began).Round(time.Millisecond))
 }
 
 func (app *Application) seedAndBackfillFromMem(ctx context.Context, regions []int64, needAnchors, needDaily bool, now time.Time) error {

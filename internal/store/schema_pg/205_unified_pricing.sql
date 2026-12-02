@@ -96,5 +96,12 @@ ALTER TABLE pub_contracts
     ADD COLUMN IF NOT EXISTS offered_buy DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS want_buy    DOUBLE PRECISION;
 
+-- The appraisal pass treats a NULL offered_buy as due, so open
+-- contracts gain the instant figures after the deploy; this index
+-- finds them and empties once they are re-appraised.
+CREATE INDEX IF NOT EXISTS pub_contracts_buy_due_idx
+    ON pub_contracts (contract_id)
+    WHERE items_state = 'stored' AND departed_at IS NULL AND offered_buy IS NULL;
+
 ALTER TABLE market_station_leaderboard
     ADD COLUMN IF NOT EXISTS trade_worth DOUBLE PRECISION NOT NULL DEFAULT 0;

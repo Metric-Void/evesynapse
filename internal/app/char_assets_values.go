@@ -112,17 +112,27 @@ func foldAssetLocationValues(items []esi.Asset, isShip func(typeID int64) bool, 
 // sampler beside it: a failure logs and leaves the last fold in
 // place rather than breaking the sync cycle.
 func (app *Application) refreshAssetLocationValues(ctx context.Context, ch db.Character) {
+	app.foldAssetLocationValues(ctx, ch, false)
+}
+
+// foldAssetLocationValues is refreshAssetLocationValues; force folds
+// again even when the stored fold already covers the snapshot (the
+// one-time rebuild after a pricing change).
+func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Character, force bool) {
 	snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: esi.SnapAssets})
 	if err != nil {
 		return // no asset snapshot yet, nothing to fold
 	}
-	if latest, err := app.queries.GetAssetLocationValueLatest(ctx, db.GetAssetLocationValueLatestParams{
-		UserID: ch.UserID, CharacterID: ch.CharacterID,
-	}); err == nil && !snap.FetchedAt.After(latest) {
-		return // the stored fold already covers this snapshot
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		logging.Errorf("worker: asset values watermark for character %d: %v", ch.CharacterID, err)
-		return
+	if !force {
+		latest, err := app.queries.GetAssetLocationValueLatest(ctx, db.GetAssetLocationValueLatestParams{
+			UserID: ch.UserID, CharacterID: ch.CharacterID,
+		})
+		if err == nil && !snap.FetchedAt.After(latest) {
+			return // the stored fold already covers this snapshot
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			logging.Errorf("worker: asset values watermark for character %d: %v", ch.CharacterID, err)
+			return
+		}
 	}
 
 	var items []esi.Asset

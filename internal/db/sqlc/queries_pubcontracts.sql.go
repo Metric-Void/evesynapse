@@ -2002,7 +2002,7 @@ const listPublicContractsDueAppraisal = `-- name: ListPublicContractsDueAppraisa
 
 SELECT contract_id FROM pub_contracts
 WHERE items_state = 'stored' AND departed_at IS NULL
-  AND (priced_at IS NULL OR priced_at < $1::timestamptz OR offered_cost IS NULL)
+  AND (priced_at IS NULL OR priced_at < $1::timestamptz OR offered_cost IS NULL OR offered_buy IS NULL)
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT $2::bigint
 `

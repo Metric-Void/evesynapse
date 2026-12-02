@@ -694,4 +694,28 @@ func TestAssetsBasisToggleRendersTotals(t *testing.T) {
 		t.Fatalf("GET /assets/?basis=buy = %d", code)
 	}
 	mustContain(t, "assets instant buy", buyBody, "Instant cash-out value", "4.00K")
+
+	// A fold stored before value_buy existed (0, watermark current) is
+	// rebuilt once the anchor seed and The Forge's first price write ran.
+	if _, err := f.app.db.ExecContext(ctx, `UPDATE asset_location_values SET value_buy = 0`); err != nil {
+		t.Fatalf("zero value_buy: %v", err)
+	}
+	valueBuy := func() float64 {
+		t.Helper()
+		var v float64
+		if err := f.app.db.QueryRowContext(ctx, `SELECT SUM(value_buy) FROM asset_location_values`).Scan(&v); err != nil {
+			t.Fatalf("read value_buy: %v", err)
+		}
+		return v
+	}
+	f.app.maybeRebuildAssetValues(ctx)
+	if v := valueBuy(); v != 0 {
+		t.Fatalf("value_buy = %v before the pricing seeds ran, want 0", v)
+	}
+	f.app.recordMarketFetch(ctx, pricingAnchorsSeedKind, fetchStateOK, "")
+	f.app.markRegionSeeded(ctx, pricingSeedKind, defaultMarketRegion)
+	f.app.maybeRebuildAssetValues(ctx)
+	if v := valueBuy(); v != 4000 {
+		t.Errorf("value_buy after the rebuild = %v, want 4000 (1000 x Buy 4)", v)
+	}
 }

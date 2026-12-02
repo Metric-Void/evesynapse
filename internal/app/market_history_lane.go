@@ -51,6 +51,7 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 	// Reconcile thin/buy-only market rows against stored contract estimates
 	// (e.g. Titans, Supercarriers, AT ships) on boot in both RAM and LOW_RAM modes.
 	runGuarded("pricing contract handoff", func() { app.syncTrueValueItemPrices(ctx) })
+	runGuarded("pricing outside fallback seed", func() { app.maybeSeedOutsideFallbackPrices(ctx, time.Now()) })
 	// Stored history into memory first; pages read the table until it
 	// is in. A failed load leaves the per-read SQL path in use.
 	if err := app.loadHistoryMem(ctx); err != nil {
@@ -65,6 +66,7 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		runGuarded("pricing daily snapshot", func() { app.maybeSnapshotItemPricesDaily(ctx, time.Now()) })
+		runGuarded("asset values rebuild", func() { app.maybeRebuildAssetValues(ctx) })
 		if !app.esi.HardLimitActive(time.Now()) && !app.esi.ErrorBudgetLow() {
 			runGuarded("history lane", func() { app.historyLanePass(ctx, time.Now()) })
 		}
