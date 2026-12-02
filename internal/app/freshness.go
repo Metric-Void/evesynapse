@@ -80,24 +80,24 @@ func (app *Application) freshnessReadings(ctx context.Context, now time.Time, wi
 		out = append(out, freshReading{name: name, cad: cad, at: at, ok: ok})
 	}
 
-	// Market orders and public contracts, per hub region.
-	kinds := make([]string, 0, len(marketRegions))
+	// Market orders and public contracts, per hub region. Orders
+	// age from each region's last successful sweep, so a failed
+	// attempt leaves the prior sweep's age showing.
 	regionIDs := make([]int64, 0, len(marketRegions))
 	for _, r := range marketRegions {
-		kinds = append(kinds, regionSweepKind(r.ID))
 		regionIDs = append(regionIDs, r.ID)
 	}
 	queries++
-	swept := map[string]time.Time{}
-	if rs, err := app.queries.StatsFetchStatesByKinds(ctx, kinds); err == nil {
+	swept := map[int64]time.Time{}
+	if rs, err := app.queries.StatsRegionSweepsByRegions(ctx, regionIDs); err == nil {
 		for _, r := range rs {
-			swept[r.Kind] = r.AttemptedAt
+			swept[r.RegionID] = r.SweptAt
 		}
 	} else {
-		logging.Errorf("freshness: fetch states: %v", err)
+		logging.Errorf("freshness: region sweeps: %v", err)
 	}
 	for _, r := range marketRegions {
-		at, ok := swept[regionSweepKind(r.ID)]
+		at, ok := swept[r.ID]
 		out = append(out, freshReading{name: "Market orders · " + r.Name, cad: cadenceMarketOrders, at: at, ok: ok})
 	}
 	queries++

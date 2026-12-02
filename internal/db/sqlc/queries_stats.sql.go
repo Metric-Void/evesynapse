@@ -1129,37 +1129,6 @@ func (q *Queries) StatsEventsWindowMinutes(ctx context.Context, arg StatsEventsW
 	return items, nil
 }
 
-const statsFetchStatesByKinds = `-- name: StatsFetchStatesByKinds :many
-SELECT kind, attempted_at FROM market_fetch_state
-WHERE kind = ANY($1::text[])
-  AND state = 'ok'
-`
-
-type StatsFetchStatesByKindsRow struct {
-	Kind        string    `json:"kind"`
-	AttemptedAt time.Time `json:"attempted_at"`
-}
-
-func (q *Queries) StatsFetchStatesByKinds(ctx context.Context, kinds []string) ([]StatsFetchStatesByKindsRow, error) {
-	rows, err := q.db.Query(ctx, statsFetchStatesByKinds, kinds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []StatsFetchStatesByKindsRow
-	for rows.Next() {
-		var i StatsFetchStatesByKindsRow
-		if err := rows.Scan(&i.Kind, &i.AttemptedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const statsHostLatest = `-- name: StatsHostLatest :one
 SELECT minute, load1, load5, load15, mem_used_bytes, mem_total_bytes, app_rss_bytes, goroutines, disk_used_bytes, disk_total_bytes
 FROM stats_host_minute
