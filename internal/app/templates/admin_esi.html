@@ -35,6 +35,19 @@
 {{end}}<p class="an-note prose">{{.ESINote}}</p>
 </section>
 
+<section class="card spanall">
+<h2>ESI calls by route · {{.Word}}</h2>
+{{if .Routes}}<div class="tw">
+<table>
+  <thead><tr><th>Route</th><th class="mt-num">Calls</th><th class="mt-num">Failed</th><th class="mt-num">Failed share</th><th>Answers</th></tr></thead>
+  <tbody>
+  {{range .Routes}}<tr><td class="an-mono">{{.Route}}</td><td class="mt-num" data-sort="{{.CallsRaw}}">{{.Calls}}</td><td class="mt-num" data-sort="{{.FailedRaw}}">{{.Failed}}</td><td class="mt-num" data-sort="{{.ShareRaw}}">{{.Share}}</td><td>{{.Answers}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>
+{{end}}<p class="an-note prose">{{.RouteNote}}</p>
+</section>
+
 <p class="an-note prose">{{.Cost}}</p>
 {{end}}
 {{end}}

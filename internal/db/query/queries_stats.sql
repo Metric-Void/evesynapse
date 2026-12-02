@@ -118,6 +118,50 @@ DO UPDATE SET calls = stats_esi_hourly.calls + excluded.calls,
 -- name: DeleteStatsESIRolled :exec
 DELETE FROM stats_esi_minute WHERE minute < sqlc.arg(cutoff)::timestamptz;
 
+-- name: UpsertStatsESIRoutes :exec
+-- One minute's ESI calls per route and answer (schema 210), in one write.
+INSERT INTO stats_esi_route_minute (minute, route, status, calls)
+SELECT sqlc.arg(minute)::timestamptz, unnest(sqlc.arg(routes)::text[]),
+       unnest(sqlc.arg(statuses)::int[]), unnest(sqlc.arg(calls)::bigint[])
+ON CONFLICT (minute, route, status)
+DO UPDATE SET calls = stats_esi_route_minute.calls + excluded.calls;
+
+-- name: RollupStatsESIRoutes :exec
+INSERT INTO stats_esi_route_hourly (hour, route, status, calls)
+SELECT date_trunc('hour', minute), route, status, sum(calls)
+FROM stats_esi_route_minute WHERE minute < sqlc.arg(cutoff)::timestamptz
+GROUP BY 1, 2, 3
+ON CONFLICT (hour, route, status)
+DO UPDATE SET calls = stats_esi_route_hourly.calls + excluded.calls;
+
+-- name: DeleteStatsESIRoutesRolled :exec
+DELETE FROM stats_esi_route_minute WHERE minute < sqlc.arg(cutoff)::timestamptz;
+
+-- name: PruneStatsESIRoutesHourly :exec
+DELETE FROM stats_esi_route_hourly WHERE hour < sqlc.arg(cutoff)::timestamptz;
+
+-- name: StatsESIRoutesWindowMinutes :many
+SELECT route, status, sum(calls)::bigint AS calls
+FROM stats_esi_route_minute
+WHERE minute >= sqlc.arg(from_ts)::timestamptz AND minute < sqlc.arg(to_ts)::timestamptz
+GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 1000;
+
+-- name: StatsESIRoutesWindowHours :many
+SELECT route, status, sum(calls)::bigint AS calls
+FROM stats_esi_route_hourly
+WHERE hour >= sqlc.arg(from_ts)::timestamptz AND hour < sqlc.arg(to_ts)::timestamptz
+GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 1000;
+
+-- name: ListUnnamedIDs :many
+-- IDs POST /universe/names/ answered 404 for on their own since the
+-- cutoff (schema 210): left out of later batches.
+SELECT id FROM esi_unnamed_ids
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND checked_at >= sqlc.arg(since)::timestamptz;
+
+-- name: RememberUnnamedID :exec
+INSERT INTO esi_unnamed_ids (id, checked_at) VALUES ($1, $2)
+ON CONFLICT (id) DO UPDATE SET checked_at = excluded.checked_at;
+
 -- name: RollupStatsEvents :exec
 INSERT INTO stats_events_hourly (hour, kind, count)
 SELECT date_trunc('hour', minute), kind, sum(count)

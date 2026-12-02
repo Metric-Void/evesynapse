@@ -363,6 +363,7 @@ type Client struct {
 	callsByHour   map[int64]int64
 	callsTotal    int64
 	callsByFamily map[string]*FamilyCount
+	callsByRoute  map[RouteStatus]int64
 
 	// In-process cache of EVE type ID → name (backed by the
 	// type_names table).
@@ -1973,7 +1974,7 @@ func (c *Client) sendOnce(ctx context.Context, hc *http.Client, method, accessTo
 		return nil, nil, 0, err
 	}
 	c.noteCall()
-	defer func() { c.noteCallOutcome(path, err) }()
+	defer func() { c.noteCallOutcome(method, path, status, err) }()
 	var reqBody io.Reader
 	if raw != nil {
 		reqBody = bytes.NewReader(raw)

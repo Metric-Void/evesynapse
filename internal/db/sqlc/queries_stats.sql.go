@@ -163,6 +163,15 @@ func (q *Queries) DeleteStatsESIRolled(ctx context.Context, cutoff time.Time) er
 	return err
 }
 
+const deleteStatsESIRoutesRolled = `-- name: DeleteStatsESIRoutesRolled :exec
+DELETE FROM stats_esi_route_minute WHERE minute < $1::timestamptz
+`
+
+func (q *Queries) DeleteStatsESIRoutesRolled(ctx context.Context, cutoff time.Time) error {
+	_, err := q.db.Exec(ctx, deleteStatsESIRoutesRolled, cutoff)
+	return err
+}
+
 const deleteStatsEventsRolled = `-- name: DeleteStatsEventsRolled :exec
 DELETE FROM stats_events_minute WHERE minute < $1::timestamptz
 `
@@ -253,6 +262,38 @@ func (q *Queries) InsertStatsCyclePhase(ctx context.Context, arg InsertStatsCycl
 	return err
 }
 
+const listUnnamedIDs = `-- name: ListUnnamedIDs :many
+SELECT id FROM esi_unnamed_ids
+WHERE id = ANY($1::bigint[]) AND checked_at >= $2::timestamptz
+`
+
+type ListUnnamedIDsParams struct {
+	Ids   []int64   `json:"ids"`
+	Since time.Time `json:"since"`
+}
+
+// IDs POST /universe/names/ answered 404 for on their own since the
+// cutoff (schema 210): left out of later batches.
+func (q *Queries) ListUnnamedIDs(ctx context.Context, arg ListUnnamedIDsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listUnnamedIDs, arg.Ids, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneStatsBacklogsHourly = `-- name: PruneStatsBacklogsHourly :exec
 DELETE FROM stats_backlogs_hourly WHERE hour < $1::timestamptz
 `
@@ -298,6 +339,15 @@ func (q *Queries) PruneStatsESIHourly(ctx context.Context, cutoff time.Time) err
 	return err
 }
 
+const pruneStatsESIRoutesHourly = `-- name: PruneStatsESIRoutesHourly :exec
+DELETE FROM stats_esi_route_hourly WHERE hour < $1::timestamptz
+`
+
+func (q *Queries) PruneStatsESIRoutesHourly(ctx context.Context, cutoff time.Time) error {
+	_, err := q.db.Exec(ctx, pruneStatsESIRoutesHourly, cutoff)
+	return err
+}
+
 const pruneStatsEventsHourly = `-- name: PruneStatsEventsHourly :exec
 DELETE FROM stats_events_hourly WHERE hour < $1::timestamptz
 `
@@ -331,6 +381,21 @@ DELETE FROM stats_requests_hourly WHERE hour < $1::timestamptz
 
 func (q *Queries) PruneStatsRequestsHourly(ctx context.Context, cutoff time.Time) error {
 	_, err := q.db.Exec(ctx, pruneStatsRequestsHourly, cutoff)
+	return err
+}
+
+const rememberUnnamedID = `-- name: RememberUnnamedID :exec
+INSERT INTO esi_unnamed_ids (id, checked_at) VALUES ($1, $2)
+ON CONFLICT (id) DO UPDATE SET checked_at = excluded.checked_at
+`
+
+type RememberUnnamedIDParams struct {
+	ID        int64     `json:"id"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+func (q *Queries) RememberUnnamedID(ctx context.Context, arg RememberUnnamedIDParams) error {
+	_, err := q.db.Exec(ctx, rememberUnnamedID, arg.ID, arg.CheckedAt)
 	return err
 }
 
@@ -411,6 +476,20 @@ DO UPDATE SET calls = stats_esi_hourly.calls + excluded.calls,
 
 func (q *Queries) RollupStatsESI(ctx context.Context, cutoff time.Time) error {
 	_, err := q.db.Exec(ctx, rollupStatsESI, cutoff)
+	return err
+}
+
+const rollupStatsESIRoutes = `-- name: RollupStatsESIRoutes :exec
+INSERT INTO stats_esi_route_hourly (hour, route, status, calls)
+SELECT date_trunc('hour', minute), route, status, sum(calls)
+FROM stats_esi_route_minute WHERE minute < $1::timestamptz
+GROUP BY 1, 2, 3
+ON CONFLICT (hour, route, status)
+DO UPDATE SET calls = stats_esi_route_hourly.calls + excluded.calls
+`
+
+func (q *Queries) RollupStatsESIRoutes(ctx context.Context, cutoff time.Time) error {
+	_, err := q.db.Exec(ctx, rollupStatsESIRoutes, cutoff)
 	return err
 }
 
@@ -900,6 +979,82 @@ func (q *Queries) StatsDurationsForGroupsMinutes(ctx context.Context, arg StatsD
 	for rows.Next() {
 		var i StatsDurationsForGroupsMinutesRow
 		if err := rows.Scan(&i.RouteGroup, &i.Bucket, &i.Hits); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statsESIRoutesWindowHours = `-- name: StatsESIRoutesWindowHours :many
+SELECT route, status, sum(calls)::bigint AS calls
+FROM stats_esi_route_hourly
+WHERE hour >= $1::timestamptz AND hour < $2::timestamptz
+GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 1000
+`
+
+type StatsESIRoutesWindowHoursParams struct {
+	FromTs time.Time `json:"from_ts"`
+	ToTs   time.Time `json:"to_ts"`
+}
+
+type StatsESIRoutesWindowHoursRow struct {
+	Route  string `json:"route"`
+	Status int32  `json:"status"`
+	Calls  int64  `json:"calls"`
+}
+
+func (q *Queries) StatsESIRoutesWindowHours(ctx context.Context, arg StatsESIRoutesWindowHoursParams) ([]StatsESIRoutesWindowHoursRow, error) {
+	rows, err := q.db.Query(ctx, statsESIRoutesWindowHours, arg.FromTs, arg.ToTs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StatsESIRoutesWindowHoursRow
+	for rows.Next() {
+		var i StatsESIRoutesWindowHoursRow
+		if err := rows.Scan(&i.Route, &i.Status, &i.Calls); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statsESIRoutesWindowMinutes = `-- name: StatsESIRoutesWindowMinutes :many
+SELECT route, status, sum(calls)::bigint AS calls
+FROM stats_esi_route_minute
+WHERE minute >= $1::timestamptz AND minute < $2::timestamptz
+GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 1000
+`
+
+type StatsESIRoutesWindowMinutesParams struct {
+	FromTs time.Time `json:"from_ts"`
+	ToTs   time.Time `json:"to_ts"`
+}
+
+type StatsESIRoutesWindowMinutesRow struct {
+	Route  string `json:"route"`
+	Status int32  `json:"status"`
+	Calls  int64  `json:"calls"`
+}
+
+func (q *Queries) StatsESIRoutesWindowMinutes(ctx context.Context, arg StatsESIRoutesWindowMinutesParams) ([]StatsESIRoutesWindowMinutesRow, error) {
+	rows, err := q.db.Query(ctx, statsESIRoutesWindowMinutes, arg.FromTs, arg.ToTs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StatsESIRoutesWindowMinutesRow
+	for rows.Next() {
+		var i StatsESIRoutesWindowMinutesRow
+		if err := rows.Scan(&i.Route, &i.Status, &i.Calls); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1639,6 +1794,32 @@ func (q *Queries) UpsertStatsESI(ctx context.Context, arg UpsertStatsESIParams) 
 		arg.Family,
 		arg.Calls,
 		arg.Errors,
+	)
+	return err
+}
+
+const upsertStatsESIRoutes = `-- name: UpsertStatsESIRoutes :exec
+INSERT INTO stats_esi_route_minute (minute, route, status, calls)
+SELECT $1::timestamptz, unnest($2::text[]),
+       unnest($3::int[]), unnest($4::bigint[])
+ON CONFLICT (minute, route, status)
+DO UPDATE SET calls = stats_esi_route_minute.calls + excluded.calls
+`
+
+type UpsertStatsESIRoutesParams struct {
+	Minute   time.Time `json:"minute"`
+	Routes   []string  `json:"routes"`
+	Statuses []int32   `json:"statuses"`
+	Calls    []int64   `json:"calls"`
+}
+
+// One minute's ESI calls per route and answer (schema 210), in one write.
+func (q *Queries) UpsertStatsESIRoutes(ctx context.Context, arg UpsertStatsESIRoutesParams) error {
+	_, err := q.db.Exec(ctx, upsertStatsESIRoutes,
+		arg.Minute,
+		arg.Routes,
+		arg.Statuses,
+		arg.Calls,
 	)
 	return err
 }
