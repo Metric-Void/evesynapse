@@ -337,9 +337,13 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	// is never a build input.
 	marketSell := tvMarketSell{worth: make(map[int64]float64), bestSell: make(map[int64]float64)}
 	hasMarketPrice := make(map[int64]bool)
+	forgeMarket := false
 	for typeID, ip := range app.GetAllForgeItemPrices(ctx) {
 		if ip.Source != pricing.SourceRegionMicrostructure && ip.Source != pricing.SourceHubMicrostructure {
 			continue
+		}
+		if int64(ip.RegionID) == defaultMarketRegion {
+			forgeMarket = true
 		}
 		if ip.Mark > 0 {
 			marketSell.worth[typeID] = ip.Mark
@@ -349,6 +353,14 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			marketSell.bestSell[typeID] = ip.Sell
 			hasMarketPrice[typeID] = true
 		}
+	}
+	// No Forge market row yet (a new install, or a table only the
+	// Global sweep has reached): every contract item would look
+	// contract-only and every build would lack its inputs. The pass
+	// waits, unrecorded, and runs once the Forge sweep lands.
+	if !forgeMarket {
+		logging.Debugf("true values: waiting for The Forge's market prices")
+		return
 	}
 	// How liquid a type is (thin or not) still reads the swept stats'
 	// daily volume: a volume, not a price.
@@ -583,14 +595,21 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		}
 		rows = append(rows, row)
 	}
-	// Rows the retired contract-ask median wrote that this pass did not
-	// price again lose their estimate.
+	// Rows this pass did not price again lose their estimate when
+	// nothing prices them from contracts any more: rows the retired
+	// contract-ask median wrote, and contract-only types that have
+	// since gained a market price (the market prices them now).
 	priced := make(map[int64]bool, len(rows))
 	for _, row := range rows {
 		priced[row.TypeID] = true
 	}
 	for typeID, old := range existing {
-		if old.SellSource == tvSampleRetiredAsks && !priced[typeID] {
+		if priced[typeID] {
+			continue
+		}
+		_, made := graph.byProduct[typeID]
+		gainedMarket := old.EstSell.Valid && !made && !graph.shipsAll[typeID] && hasMarketPrice[typeID]
+		if old.SellSource == tvSampleRetiredAsks || gainedMarket {
 			rows = append(rows, db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion})
 		}
 	}
