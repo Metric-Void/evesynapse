@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.7.0] - 2026-12-02
+## [v1.0.7.1] - 2026-12-03
+
+Automated build of EveSynapse v1.0.7.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Adds executable hub prices to the engine and holds Mark inside the live spread by @natemsz in #743
+
+### 🐛 Bug Fixes
+* Keeps unchanged own prices fresh while the region's sweep runs by @natemsz in #751
+* Prices industry tools on the engine and computes the planner on the server by @natemsz in #750
+* Values assets, kills and SRP at the estimated value by @natemsz in #749
+* Prices items with no real market at their true value everywhere by @natemsz in #748
+* Prices appraisals and contract deals on cost to buy by @natemsz in #747
+* Prices the trading tools from real best orders by @natemsz in #746
+* Ranks and shows market moves on the estimated value and serializes item price maintenance with the sweeps by @natemsz in #745
+* Prices the market pages from the engine's executable figures and guards every price reader by @natemsz in #744
+
+## [v1.0.7.0]
 
 Automated build of EveSynapse v1.0.7.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
