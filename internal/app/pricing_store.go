@@ -406,11 +406,13 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 	}
 	now := time.Now().UTC()
 
+	vt := app.regionVerifiedTimes(ctx, regionID, defaultMarketRegion, globalMarketRegion)
+
 	// Fast O(1) RAM path when resident priceStore is loaded and region is indexed.
 	if !app.cfg.lowRAMMode && app.priceStore != nil && app.priceStore.loaded.Load() && app.isIndexedPricingRegion(regionID) {
 		app.priceStore.mu.RLock()
 		for _, id := range ids {
-			if p, ok := resolvePriceFromMap(app.priceStore.prices, regionID, id, now); ok {
+			if p, ok := resolvePriceFromMap(app.priceStore.prices, regionID, id, now, vt); ok {
 				out[id] = p
 			}
 		}
@@ -435,7 +437,7 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 	var needFallback []int64
 	for _, id := range ids {
 		p, ok := byKey[pricingKey{regionID: regionID, typeID: id}]
-		if ok && p.Source == pricing.SourceRegionMicrostructure && now.Sub(p.UpdatedAt) < pricing.OwnFreshWindow {
+		if ok && p.Source == pricing.SourceRegionMicrostructure && now.Sub(vt.lift(p).UpdatedAt) < pricing.OwnFreshWindow {
 			continue
 		}
 		needFallback = append(needFallback, id)
@@ -460,7 +462,7 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 	}
 
 	for _, id := range ids {
-		if p, ok := resolvePriceFromMap(byKey, regionID, id, now); ok {
+		if p, ok := resolvePriceFromMap(byKey, regionID, id, now, vt); ok {
 			out[id] = p
 		}
 	}
@@ -623,6 +625,7 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 // from Postgres without retaining an un-gated RAM cache.
 func (app *Application) GetAllForgeItemPrices(ctx context.Context) map[int64]pricing.ItemPrice {
 	now := time.Now().UTC()
+	vt := app.regionVerifiedTimes(ctx, defaultMarketRegion, globalMarketRegion)
 	out := make(map[int64]pricing.ItemPrice)
 	if !app.cfg.lowRAMMode && app.priceStore != nil && app.priceStore.loaded.Load() {
 		app.priceStore.mu.RLock()
@@ -633,7 +636,7 @@ func (app *Application) GetAllForgeItemPrices(ctx context.Context) map[int64]pri
 			}
 		}
 		for id := range ids {
-			if p, ok := resolvePriceFromMap(app.priceStore.prices, defaultMarketRegion, id, now); ok {
+			if p, ok := resolvePriceFromMap(app.priceStore.prices, defaultMarketRegion, id, now, vt); ok {
 				out[id] = p
 			}
 		}
@@ -653,7 +656,7 @@ func (app *Application) GetAllForgeItemPrices(ctx context.Context) map[int64]pri
 		}
 	}
 	for id := range typeSet {
-		if p, ok := resolvePriceFromMap(byKey, defaultMarketRegion, id, now); ok {
+		if p, ok := resolvePriceFromMap(byKey, defaultMarketRegion, id, now, vt); ok {
 			out[id] = p
 		}
 	}
@@ -721,12 +724,14 @@ func pricingTierForItemPrice(p pricing.ItemPrice, side string) string {
 
 // resolvePriceFromMap applies the exact fallback precedence over precomputed
 // ItemPrice rows already loaded in m (either RAM priceStore or bounded SQL map).
-func resolvePriceFromMap(m map[pricingKey]pricing.ItemPrice, regionID, typeID int64, now time.Time) (pricing.ItemPrice, bool) {
+func resolvePriceFromMap(m map[pricingKey]pricing.ItemPrice, regionID, typeID int64, now time.Time, vt verifiedTimes) (pricing.ItemPrice, bool) {
 	var in pricing.FallbackInputs
 	in.RegionID = int32(regionID)
 	in.TypeID = int32(typeID)
 
 	assign := func(p pricing.ItemPrice, isLocal bool) {
+		// An own row is as fresh as its region's last verified sweep.
+		p = vt.lift(p)
 		switch p.Source {
 		case pricing.SourceRegionMicrostructure:
 			if isLocal {
@@ -1172,7 +1177,9 @@ func (app *Application) materializeFallbackItemPrices(ctx context.Context, regio
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	ownStaleCutoff := now.Add(-pricing.OwnFreshWindow)
+	// Our own rows are stale only once the region's sweep is (an unchanged
+	// row was verified by the last sweep): while it runs, none is.
+	ownStaleCutoff := app.ownStaleCutoff(ctx, regionID, now)
 	// The region's sweep writes these rows inside its own transaction
 	// under this lock: taking it keeps the two from locking rows in
 	// opposite orders (a deadlock on a full rewrite).

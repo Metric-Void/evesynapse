@@ -825,6 +825,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		if err := app.queries.UpsertMarketRegionSweep(ctx, db.UpsertMarketRegionSweepParams{RegionID: regionID, SweptAt: now}); err != nil {
 			return res, err
 		}
+		app.noteRegionVerified(regionID, now)
 		res.sweptAt = now
 		app.recordMarketFetch(ctx, regionSweepKind(regionID), fetchStateOK, "")
 		return res, nil
@@ -1302,6 +1303,19 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			}
 		}
 	}
+	if res.full && !aggregate {
+		// A full rewrite holds every type the book (or its carried history)
+		// still prices: any other own row is a type that left the book, and
+		// goes, as the resident store drops it. The region's verified stamp
+		// then vouches only for rows the sweep still stands behind.
+		kept := make([]int64, 0, len(priceByType))
+		for tID := range priceByType {
+			kept = append(kept, tID)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM market_item_prices WHERE region_id = $1 AND source = 'region_microstructure' AND type_id <> ALL($2::bigint[])`, regionID, kept); err != nil {
+			return res, err
+		}
+	}
 
 	// The figures derived from the daily rows, for the written items
 	// (every item on a full write: an empty list means all).
@@ -1556,6 +1570,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if err := tx.Commit(ctx); err != nil {
 		return res, err
 	}
+	app.noteRegionVerified(regionID, now)
 	res.sweptAt = now
 	if !moversAt.IsZero() {
 		app.noteMoversBuilt(regionID, moversAt)
