@@ -380,7 +380,7 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 	// The typical ask: 10.00 at the close a week ago, 10.80 now.
 	if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
 		RegionID: 10000002, TypeID: 34, Day: now.AddDate(0, 0, -7).Format("2006-01-02"),
-		TypicalSell: 10, BestSell: 10, SellOrders: 1,
+		TypicalSell: 10, BestSell: 10, SellOrders: 1, Mark: 10,
 	}); err != nil {
 		t.Fatalf("seed daily close: %v", err)
 	}
@@ -396,7 +396,8 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 		t.Fatalf("seed trends: %v", err)
 	}
 	// The estimated value the watch reads: 10.00 at the daily close a
-	// week ago, 10.80 now, moved by the sweep's own value-moves pass.
+	// week ago (the daily row above), 10.80 now, moved by the sweep's
+	// own value-moves pass.
 	one := func(v float64) []float64 { return []float64{v} }
 	if err := q.UpsertMarketItemPrices(ctx, db.UpsertMarketItemPricesParams{
 		RegionID: 10000002, TypeIds: []int64{34}, Buys: one(10.6), Sells: one(10.8), Marks: one(10.8),
@@ -407,13 +408,6 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 		AskNearVols: []int64{100}, BidNearVols: []int64{100}, AskNearOrders: []int32{3}, BidNearOrders: []int32{3},
 	}); err != nil {
 		t.Fatalf("seed item price: %v", err)
-	}
-	if err := q.InsertMarketItemPriceDailyBatch(ctx, db.InsertMarketItemPriceDailyBatchParams{
-		PriceDates: []time.Time{now.AddDate(0, 0, -7)}, RegionID: 10000002, TypeIds: []int64{34},
-		Buys: one(10), Sells: one(10), Marks: one(10), HMids: one(10), FlowAlphas: one(0.5), DailyVolumes: one(5000),
-		Confidences: []string{"medium"}, Sources: []string{"region_microstructure"},
-	}); err != nil {
-		t.Fatalf("seed value close: %v", err)
 	}
 	if _, err := q.RefreshMarketValueMoves(ctx, db.RefreshMarketValueMovesParams{
 		RegionID: 10000002, Today: now, TypeIds: []int64{34}, Now: now,

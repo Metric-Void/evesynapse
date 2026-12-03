@@ -448,6 +448,10 @@
 .mt-line-buy { stroke: var(--gold); }
 .mt-swatch-sell { background: var(--accent); }
 .mt-swatch-buy { background: var(--gold); }
+/* The estimated value's daily close (schema 215): the engine's line
+   beside the book's typical prices. */
+.mt-line-value { fill: none; stroke: var(--v-info); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.mt-swatch-value { background: var(--v-info); }
 .mt-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: 0.6; }
 .mt-chart-dates { display: flex; justify-content: space-between; color: var(--muted); }
 
@@ -960,10 +964,12 @@ td.mt-reqs { max-width: 12rem; }
 .mt-chart svg.mt-book { display: block; width: 100%; height: auto; }
 .mt-dot-sell { fill: var(--accent); }
 .mt-dot-buy { fill: var(--gold); }
+.mt-dot-value { fill: var(--v-info); }
 .pchart .cdot.mt-hit { fill: var(--accent); fill-opacity: 0; stroke: none; }
 .pchart .cdot.mt-hit:hover, .pchart .cdot.mt-hit:focus, .pchart .cdot.mt-hit.is-selected { fill-opacity: 0.08; stroke: none; outline: none; }
 .ctip .pf-sw.mt-swatch-sell, .ctip .ctip-sw.mt-swatch-sell { background: var(--accent); }
 .ctip .ctip-sw.mt-swatch-buy { background: var(--gold); }
+.ctip .ctip-sw.mt-swatch-value { background: var(--v-info); }
 
 /* Profit charts v2: the running total in character bands, the fee
    share on its own right-hand scale, and cost of goods sold. */

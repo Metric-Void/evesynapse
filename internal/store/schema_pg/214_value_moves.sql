@@ -1,7 +1,8 @@
 -- Schema step 214: how each item's value (the engine's Mark) moved.
 --
--- One row per (region, type) for the hubs and the global market,
--- written inside the region sweep from market_item_price_daily: the
+-- One row per (region, type) for every swept region, written inside
+-- the region sweep from the daily value closes (market_region_stats_daily
+-- mark, schema 215): the
 -- change of the live Mark against its newest daily close 1-3, 7-9 and
 -- 30-35 days back (percent, NULL without a close in the window), the
 -- daily swing (standard deviation of the daily close-to-close change

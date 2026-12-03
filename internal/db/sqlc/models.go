@@ -2003,6 +2003,7 @@ type MarketRegionStatsDaily struct {
 	BuyMin      float64 `json:"buy_min"`
 	BuyP5       float64 `json:"buy_p5"`
 	BuyStddev   float64 `json:"buy_stddev"`
+	Mark        float64 `json:"mark"`
 }
 
 type MarketRegionSweep struct {

@@ -590,7 +590,7 @@ func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollecto
 		c.add(notifyEvent{
 			Kind: notifyWatch, Source: src,
 			Key: fmt.Sprintf("watch|%d|%d|%s", e.TypeID, regionID, way),
-			Title: fmt.Sprintf("%s moved %s over 7 days in %s, past your %s watch",
+			Title: fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch",
 				app.typeNameOrID(ctx, e.TypeID), markethistory.ChangeDirection(pct), app.marketRegionLabel(ctx, regionID),
 				markethistory.FormatChangePct(e.ThresholdPct)),
 			URL: fmt.Sprintf("/market/?type=%d&region=%d", e.TypeID, regionID),

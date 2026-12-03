@@ -407,12 +407,13 @@ type watchlistRow struct {
 	Name      string
 	RegionID  int64
 	Region    string
-	Current   string        // latest daily average, ", " when unknown
+	Current   string        // the estimated value (Mark), "—" when unknown
 	Spark     template.HTML // hover card for Current (storedSparkCard), empty renders plain
-	Change7   string        // "+8.2%", ", " when not computable
-	Change30  string
-	Moving    bool   // currently past the user's threshold
-	MoveText  string // "up 8.2% over 7 days", Moving only
+	Change7   string        // the value's 7-day move, "+8.2%", "—" when not computable
+	Change30  string        // the value's 30-day move
+	Traded    string        // traded 7d-vs-30d median move (market history), "—" when none
+	Moving    bool          // currently past the user's threshold
+	MoveText  string        // "up 8.2% over 7 days", Moving only
 	Threshold string
 }
 
@@ -1789,10 +1790,11 @@ func (app *Application) watchlistRows(ctx context.Context, entries []db.MarketWa
 			Current:   "—",
 			Change7:   "—",
 			Change30:  "—",
+			Traded:    "—",
 			Threshold: fmt.Sprintf("%g", e.ThresholdPct),
 		}
-		// The stat pack's typical ask and its changes (watchMove):
-		// the same figures the watch alerts fire on.
+		// The estimated value and its moves (watchMove): the same
+		// figures the watch alerts fire on, with the traded move beside.
 		m := move(ctx, e)
 		if m.Has {
 			row.Current = esi.FormatISK(m.Current)
@@ -1806,6 +1808,9 @@ func (app *Application) watchlistRows(ctx context.Context, entries []db.MarketWa
 		}
 		if m.Has30 {
 			row.Change30 = markethistory.FormatChangePct(m.Chg30)
+		}
+		if m.HasTraded {
+			row.Traded = markethistory.FormatChangePct(m.Traded)
 		}
 		out = append(out, row)
 	}

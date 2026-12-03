@@ -144,6 +144,10 @@ type watchMove struct {
 	Current          float64
 	Chg7, Chg30      float64
 	Has7, Has30, Has bool
+	// Traded is the traded 7d-vs-30d median move from market history,
+	// shown beside the value moves as its own stat; it never alerts.
+	Traded    float64
+	HasTraded bool
 }
 
 func (app *Application) watchMove(ctx context.Context, typeID, regionID int64) watchMove {
@@ -164,6 +168,9 @@ func (app *Application) watchMove(ctx context.Context, typeID, regionID int64) w
 	}
 	if s.Chg30d.Valid {
 		m.Chg30, m.Has30 = s.Chg30d.Float64, true
+	}
+	if s.MoverChg7v30.Valid {
+		m.Traded, m.HasTraded = s.MoverChg7v30.Float64, true
 	}
 	return m
 }

@@ -226,13 +226,13 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 
 	switch sortBy {
 	case moversSortConfirmed:
-		v.Note = "Volume-confirmed traded 7d vs 30d moves in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		v.Note = "Estimated value moves over 7 days in " + region + ", confirmed by volume and trades (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
 	case moversSortISKMove:
-		v.Note = "Ranked by daily ISK move in " + region + ", traded 7d vs 30d (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		v.Note = "Ranked by daily ISK move of the estimated value in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
 	case moversSortSpreadProfit:
-		v.Note = "Ranked by daily spread profit in " + region + ", typical ask over 7 days (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		v.Note = "Ranked by daily spread profit in " + region + ", with the estimated value moving over 7 days (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
 	default:
-		v.Note = "Typical ask change over 7 days in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d; warning signs shown)."
+		v.Note = "Estimated value change over 7 days in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d; warning signs shown)."
 	}
 	return v
 }

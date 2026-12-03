@@ -52,6 +52,9 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 	// (e.g. Titans, Supercarriers, AT ships) on boot in both RAM and LOW_RAM modes.
 	runGuarded("pricing contract handoff", func() { app.syncTrueValueItemPrices(ctx) })
 	runGuarded("pricing outside fallback seed", func() { app.maybeSeedOutsideFallbackPrices(ctx, time.Now()) })
+	// The estimated value's daily close on the daily rows stored before
+	// schema 215, once; each region's value moves rewrite waits for it.
+	runGuarded("value daily backfill", func() { app.maybeBackfillDailyValues(ctx, time.Now()) })
 	// Stored history into memory first; pages read the table until it
 	// is in. A failed load leaves the per-read SQL path in use.
 	if err := app.loadHistoryMem(ctx); err != nil {

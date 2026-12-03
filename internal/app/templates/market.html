@@ -252,17 +252,20 @@
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>Typical sell</span>
               <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Typical buy</span>
+              {{if .ValuePoints}}<span class="legend-item"><span class="legend-swatch mt-swatch-value" aria-hidden="true"></span>Estimated value</span>{{end}}
               {{if .Extended}}<span class="legend-item"><span class="legend-swatch mt-swatch-best-sell" aria-hidden="true"></span>Best sell</span>
               <span class="legend-item"><span class="legend-swatch mt-swatch-best-buy" aria-hidden="true"></span>Best buy</span>{{end}}
               <span class="legend-note">{{.Days}} days · {{.Low}} to {{.High}} ISK</span>
             </div>
-            <svg class="mt-book" viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Typical sell and buy price by day, {{.First}} to {{.Last}}">
+            <svg class="mt-book" viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Typical sell and buy price and estimated value by day, {{.First}} to {{.Last}}">
               {{range .PriceTicks}}<line class="chart-gridline price-gridline" x1="0" y1="{{.Y}}" x2="{{$bc.Width}}" y2="{{.Y}}"/>{{end}}
               {{if .BandPoints}}<polygon class="mt-band" points="{{.BandPoints}}"/>{{end}}
               {{if .BestSellPoints}}<polyline class="mt-line-best-sell" points="{{.BestSellPoints}}"/>{{end}}
               {{if .BestBuyPoints}}<polyline class="mt-line-best-buy" points="{{.BestBuyPoints}}"/>{{end}}
               {{if .SellPoints}}<polyline class="mt-line-sell" points="{{.SellPoints}}"/>{{end}}
               {{if .BuyPoints}}<polyline class="mt-line-buy" points="{{.BuyPoints}}"/>{{end}}
+              {{if .ValuePoints}}<polyline class="mt-line-value" points="{{.ValuePoints}}"/>{{end}}
+              {{range .ValueDots}}<circle class="mt-dot-value" cx="{{.X}}" cy="{{.Y}}" r="2"/>{{end}}
               {{range .SellDots}}<circle class="mt-dot-sell" cx="{{.X}}" cy="{{.Y}}" r="2"/>{{end}}
               {{range .BuyDots}}<circle class="mt-dot-buy" cx="{{.X}}" cy="{{.Y}}" r="2"/>{{end}}
               {{range .Hits}}<rect class="cdot mt-hit" x="{{.X}}" y="0" width="{{.W}}" height="{{$bc.Height}}" tabindex="0" aria-label="{{.Label}}" data-date="{{.Date}}" data-tip-rows="{{.Rows}}"/>{{end}}
@@ -332,7 +335,7 @@
         <p><small>From the latest sweep of the whole regional book{{if .Source}} ({{.Source}}){{end}}, {{.Age}}. Every figure counts each order once.</small></p>
         <div class="tw">
         <table class="mt-stats">
-          <thead><tr><th>Side</th><th>Typical</th><th>Average</th><th>Best</th><th>Far end</th><th>5% edge</th><th>Spread of prices</th><th>Orders</th><th>Units</th><th>1 day</th><th>7 days</th><th>30 days</th></tr></thead>
+          <thead><tr><th>Side</th><th>Typical</th><th>Average</th><th>Best</th><th>Far end</th><th>5% edge</th><th>Spread of prices</th><th>Orders</th><th>Units</th><th title="The typical price now against our daily close 1 day before">Typical, 1d</th><th title="The typical price now against our daily close 7 days before">Typical, 7d</th><th title="The typical price now against our daily close 30 days before">Typical, 30d</th></tr></thead>
           <tbody>
             {{range .Sides}}
             <tr{{if .Side}} data-live-side="{{.Side}}"{{end}}>
@@ -462,7 +465,7 @@
 {{if $wl.Rows}}
 <div class="tw">
 <table>
-  <thead><tr><th>Item</th><th>Region</th><th>Estimated value</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
+  <thead><tr><th>Item</th><th>Region</th><th>Estimated value</th><th>Value, 7d</th><th>Value, 30d</th><th>Traded 7d vs 30d</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
   <tbody>
   {{range $wl.Rows}}
     <tr>
@@ -471,6 +474,7 @@
       <td>{{if .Spark}}<span class="spark-hover" tabindex="0">{{.Current}}<span class="spark-pop">{{.Spark}}</span></span>{{else}}{{.Current}}{{end}}</td>
       <td>{{.Change7}}</td>
       <td>{{.Change30}}</td>
+      <td>{{.Traded}}</td>
       <td>{{if .Moving}}<strong>{{.MoveText}}</strong>{{else}}Calm{{end}}</td>
       <td>
         <form method="post" action="/market/watch">
@@ -500,7 +504,7 @@
 {{if $wl.BasketRows}}
 <div class="tw">
 <table>
-  <thead><tr><th>Basket</th><th>Region</th><th>Total value</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
+  <thead><tr><th>Basket</th><th>Region</th><th>Total value</th><th>Value, 7d</th><th>Value, 30d</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
   <tbody>
   {{range $wl.BasketRows}}
     <tr>

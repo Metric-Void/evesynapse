@@ -839,9 +839,10 @@ GROUP BY h.type_id;
 DELETE FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND day < sqlc.arg(before)::text;
 -- name: UpsertMarketRegionStatDaily :exec
-INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, mark)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (region_id, type_id, day) DO UPDATE SET
+    mark         = excluded.mark,
     best_sell    = excluded.best_sell,
     typical_sell = excluded.typical_sell,
     sell_band    = excluded.sell_band,
@@ -1721,9 +1722,10 @@ DELETE FROM restock_targets
 WHERE user_id = $1 AND type_id = $2;
 -- name: ListMarketRegionStatsDailyRecent :many
 -- One (region, type)'s stat pack history from a start day on,
--- oldest first: the item page's book trend chart. The caller
--- bounds the window: at most row_limit rows.
-SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume
+-- oldest first: the item page's book trend chart, with the estimated
+-- value's daily close (mark). The caller bounds the window: at most
+-- row_limit rows.
+SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, mark
 FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = sqlc.arg(type_id) AND day >= sqlc.arg(since)
 ORDER BY day
@@ -1739,16 +1741,28 @@ ORDER BY type_id, day;
 -- name: DeleteMarketMoversRankedByRegion :exec
 DELETE FROM market_movers_ranked WHERE region_id = $1;
 
+-- name: SetMarketRegionStatsDailyMarks :execrows
+-- Writes the estimated value (the stored Mark, after the sweep's item
+-- price upsert and any contract-history merge) onto today's daily rows
+-- of the written items (schema 215): each day's last write is its close.
+-- type_ids narrows it to the items a sweep wrote; empty means all.
+UPDATE market_region_stats_daily d SET mark = p.mark
+FROM market_item_prices p
+WHERE d.region_id = sqlc.arg(region_id) AND d.day = sqlc.arg(day)::text
+  AND p.region_id = d.region_id AND p.type_id = d.type_id AND p.mark > 0
+  AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR d.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
+  AND d.mark IS DISTINCT FROM p.mark;
+
 -- name: RefreshMarketValueMoves :execrows
 -- How each item's value (Mark) moved (schema 214), derived for one
--- region inside the sweep's transaction right after the item prices
--- land and before the ranked movers read it: the live Mark against
--- its newest daily close 1-3, 7-9 and 30-35 days back, the daily swing
--- (sample standard deviation of the close-to-close change over the
--- last 30 days, under 7 changes none), and the 30-day line of daily
--- closes as polyline points in the 100 by 28 sparkline box with its
--- low, high and mean. type_ids narrows it to the items a sweep wrote;
--- empty means all.
+-- region inside the sweep's transaction right after today's daily value
+-- closes land and before the ranked movers read it: the live Mark against
+-- its newest daily close (market_region_stats_daily mark) 1-3, 7-9 and
+-- 30-35 days back, the daily swing (sample standard deviation of the
+-- close-to-close change over the last 30 days, under 7 changes none), and
+-- the 30-day line of daily closes as polyline points in the 100 by 28
+-- sparkline box with its low, high and mean. type_ids narrows it to the
+-- items a sweep wrote; empty means all.
 INSERT INTO market_value_moves (region_id, type_id, chg_1d, chg_7d, chg_30d, swing_30d, spark_30d, low_30d, high_30d, mean_30d, updated_at)
 SELECT p.region_id, p.type_id,
        CASE WHEN d1.mark > 0 THEN (p.mark - d1.mark) / d1.mark * 100.0 END,
@@ -1759,30 +1773,33 @@ SELECT p.region_id, p.type_id,
        sqlc.arg(now)::timestamptz
 FROM market_item_prices p
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN sqlc.arg(today)::date - 3 AND sqlc.arg(today)::date - 1
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char(sqlc.arg(today)::date - 1, 'YYYY-MM-DD')
+      AND dd.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d1 ON true
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN sqlc.arg(today)::date - 9 AND sqlc.arg(today)::date - 7
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
+      AND dd.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d7 ON true
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN sqlc.arg(today)::date - 35 AND sqlc.arg(today)::date - 30
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
+      AND dd.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d30 ON true
 LEFT JOIN (
     SELECT x.type_id, CASE WHEN COUNT(x.ret) >= 7 THEN STDDEV_SAMP(x.ret) * 100.0 END AS swing
     FROM (
-        SELECT dd.type_id, dd.mark / NULLIF(LAG(dd.mark) OVER (PARTITION BY dd.type_id ORDER BY dd.price_date), 0) - 1.0 AS ret
-        FROM market_item_price_daily dd
+        SELECT dd.type_id, dd.mark / NULLIF(LAG(dd.mark) OVER (PARTITION BY dd.type_id ORDER BY dd.day), 0) - 1.0 AS ret
+        FROM market_region_stats_daily dd
         WHERE dd.region_id = sqlc.arg(region_id) AND dd.mark > 0
-          AND dd.price_date > sqlc.arg(today)::date - 31
+          AND dd.day > to_char(sqlc.arg(today)::date - 31, 'YYYY-MM-DD')
           AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
     ) x
     GROUP BY x.type_id
@@ -1800,11 +1817,11 @@ LEFT JOIN (
                COUNT(*) OVER (PARTITION BY dd.type_id) AS n,
                MIN(dd.mark) OVER (PARTITION BY dd.type_id) AS lo,
                MAX(dd.mark) OVER (PARTITION BY dd.type_id) AS hi
-        FROM market_item_price_daily dd
+        FROM market_region_stats_daily dd
         WHERE dd.region_id = sqlc.arg(region_id) AND dd.mark > 0
-          AND dd.price_date > sqlc.arg(today)::date - 30
+          AND dd.day > to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
           AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-        WINDOW w AS (PARTITION BY dd.type_id ORDER BY dd.price_date)
+        WINDOW w AS (PARTITION BY dd.type_id ORDER BY dd.day)
     ) x
     WHERE x.n >= 2
     GROUP BY x.type_id
@@ -1816,6 +1833,29 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     swing_30d = EXCLUDED.swing_30d, spark_30d = EXCLUDED.spark_30d,
     low_30d = EXCLUDED.low_30d, high_30d = EXCLUDED.high_30d, mean_30d = EXCLUDED.mean_30d,
     updated_at = EXCLUDED.updated_at;
+
+-- name: BackfillStatsDailyMarksFromItemDaily :execrows
+-- The one value daily backfill (schema 215) for a region with daily
+-- value snapshots (the hubs and the global market): each stored daily
+-- row without a value takes that day's snapshot Mark.
+UPDATE market_region_stats_daily d SET mark = pd.mark
+FROM market_item_price_daily pd
+WHERE d.region_id = sqlc.arg(region_id) AND d.mark = 0
+  AND pd.region_id = d.region_id AND pd.type_id = d.type_id
+  AND pd.price_date = d.day::date AND pd.mark > 0;
+
+-- name: SetStatsDailyMarksBatch :execrows
+-- The one value daily backfill (schema 215) from market history for the
+-- rows the snapshots did not fill: each (type, day) value the history
+-- series gives lands on a stored daily row that has none.
+UPDATE market_region_stats_daily d SET mark = u.m
+FROM (SELECT unnest(sqlc.arg(type_ids)::bigint[]) AS t, unnest(sqlc.arg(days)::text[]) AS dy, unnest(sqlc.arg(marks)::float8[]) AS m) u
+WHERE d.region_id = sqlc.arg(region_id) AND d.type_id = u.t AND d.day = u.dy
+  AND d.mark = 0 AND u.m > 0;
+
+-- name: ListStatsDailyRegions :many
+-- The regions keeping daily stat rows: the value daily backfill walks them.
+SELECT DISTINCT region_id FROM market_region_stats ORDER BY region_id;
 
 -- name: InsertMarketMoversRankedForRegion :execrows
 -- Precomputes ranked mover rows for one region across all sort modes,
@@ -2149,10 +2189,11 @@ ORDER BY m.day DESC, m.type_id
 LIMIT 100;
 -- name: GetMarketValueWatch :one
 -- A watched item's estimated value (the engine's Mark) and its 7- and
--- 30-day moves against its daily closes (market_value_moves), with
--- when its region's stats row was last swept (the later of its own
+-- 30-day moves against its daily closes (market_value_moves), the
+-- traded 7d-vs-30d median move from market history, with when its
+-- region's stats row was last swept (the later of its own
 -- stamp and its region's).
-SELECT p.mark, v.chg_7d, v.chg_30d,
+SELECT p.mark, v.chg_7d, v.chg_30d, s.mover_chg_7v30,
        CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at
 FROM market_item_prices p
 JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_id

@@ -61,13 +61,12 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	now := time.Now().UTC()
 	dayStr := func(offset int) string { return now.AddDate(0, 0, -offset).Format("2006-01-02") }
 
-	// seedValue stores one daily value close (market_item_price_daily),
-	// what Trends ranks moves against.
+	// seedValue sets one day's value close (market_region_stats_daily
+	// mark), what Trends ranks moves against.
 	seedValue := func(regionID, typeID int64, offset int, mark float64) {
 		t.Helper()
-		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_item_price_daily (price_date, region_id, type_id, buy, sell, mark, h_mid, flow_alpha, daily_volume, confidence, source)
-			VALUES ($1::date, $2, $3, $4, $4, $4, $4, 0.5, 1000, 'medium', 'region_microstructure')
-			ON CONFLICT (region_id, type_id, price_date) DO UPDATE SET mark = excluded.mark`, dayStr(offset), regionID, typeID, mark); err != nil {
+		if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats_daily SET mark = $4 WHERE region_id = $1 AND type_id = $2 AND day = $3`,
+			regionID, typeID, dayStr(offset), mark); err != nil {
 			t.Fatalf("seed value close (%d,%d,-%d): %v", regionID, typeID, offset, err)
 		}
 	}
@@ -77,10 +76,10 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 			RegionID: regionID, TypeID: typeID, Day: dayStr(offset),
 			TypicalSell: sell, BestSell: sell, TypicalBuy: buy, BestBuy: buy,
 			SellOrders: 10, BuyOrders: 10, SellVolume: 10000, BuyVolume: 10000,
+			Mark: (sell + buy) / 2,
 		}); err != nil {
 			t.Fatalf("seed daily (%d,%d,-%d): %v", regionID, typeID, offset, err)
 		}
-		seedValue(regionID, typeID, offset, (sell+buy)/2)
 	}
 	seedHist := func(regionID, typeID int64, offset int, avg float64, vol, orders int64) {
 		t.Helper()

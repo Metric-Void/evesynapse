@@ -148,7 +148,7 @@ func TestBriefingDigestRules(t *testing.T) {
 		"“Fleet op” starts in",
 		"has 3 unread mail",
 		"newest from <a href=\"/pilot/?character=90000111\">Sender One</a>",
-		"<a href=\"/items/type/34/\">Tritanium</a> moved up 8.0% over 7 days",
+		"<a href=\"/items/type/34/\">Tritanium</a>'s estimated value moved up 8.0% over 7 days",
 		"Since ",
 		// Deep links: every card lands on the character-scoped
 		// page for the thing it warns about, the undercut line

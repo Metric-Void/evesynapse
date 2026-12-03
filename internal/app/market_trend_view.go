@@ -72,6 +72,7 @@ type bookTrendChart struct {
 	Width, Height int
 	SellPoints    string
 	BuyPoints     string
+	ValuePoints   string // the estimated value's daily close (mark), the engine's line
 	High, Low     string // axis labels, ISK
 	First, Last   string // date labels
 	Days          int
@@ -96,6 +97,7 @@ type bookTrendChart struct {
 	// tip (every figure that day), value gridlines and date labels.
 	SellDots   []bookDot
 	BuyDots    []bookDot
+	ValueDots  []bookDot
 	Hits       []pfHit
 	PriceTicks []bookTick
 	DateTicks  []bookTick
@@ -232,6 +234,7 @@ func buildBookChart(rows []db.ListMarketRegionStatsDailyRecentRow, extended bool
 	for _, r := range rows {
 		consider(r.TypicalSell)
 		consider(r.TypicalBuy)
+		consider(r.Mark)
 		if extended {
 			consider(r.BestSell)
 			consider(r.BestBuy)
@@ -264,9 +267,10 @@ func buildBookChart(rows []db.ListMarketRegionStatsDailyRecentRow, extended bool
 	}
 	chart := &bookTrendChart{
 		Width: w, Height: h, Days: n,
-		SellPoints: line(func(r db.ListMarketRegionStatsDailyRecentRow) float64 { return r.TypicalSell }),
-		BuyPoints:  line(func(r db.ListMarketRegionStatsDailyRecentRow) float64 { return r.TypicalBuy }),
-		High:       esi.FormatISK(hi), Low: esi.FormatISK(lo),
+		SellPoints:  line(func(r db.ListMarketRegionStatsDailyRecentRow) float64 { return r.TypicalSell }),
+		BuyPoints:   line(func(r db.ListMarketRegionStatsDailyRecentRow) float64 { return r.TypicalBuy }),
+		ValuePoints: line(func(r db.ListMarketRegionStatsDailyRecentRow) float64 { return r.Mark }),
+		High:        esi.FormatISK(hi), Low: esi.FormatISK(lo),
 		First: rows[0].Day, Last: rows[n-1].Day,
 		Extended: extended,
 	}
@@ -470,7 +474,13 @@ func decorateBookChart(c *bookTrendChart, rows []db.ListMarketRegionStatsDailyRe
 		if r.TypicalBuy > 0 {
 			c.BuyDots = append(c.BuyDots, bookDot{X: xi, Y: y(r.TypicalBuy)})
 		}
+		if r.Mark > 0 {
+			c.ValueDots = append(c.ValueDots, bookDot{X: xi, Y: y(r.Mark)})
+		}
 		rowsTip := []pfTipRow{}
+		if r.Mark > 0 {
+			rowsTip = append(rowsTip, pfTipRow{"Estimated value", esi.FormatISK(r.Mark) + " ISK", "mt-swatch-value"})
+		}
 		if r.TypicalSell > 0 {
 			rowsTip = append(rowsTip, pfTipRow{"Typical sell", esi.FormatISK(r.TypicalSell) + " ISK", "mt-swatch-sell"})
 		}

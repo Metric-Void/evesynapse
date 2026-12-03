@@ -96,9 +96,9 @@
       <tr>
         <th class="card-title">Item</th>
         <th class="mt-num">Estimated value</th>
-        <th class="mt-num tr-chg1{{if ne .RankCol "chg1"}} opt{{end}}">1 day</th>
-        <th class="mt-num tr-chg7">7 days</th>
-        <th class="mt-num tr-chg30{{if ne .RankCol "chg30"}} opt{{end}}">30 days</th>
+        <th class="mt-num tr-chg1{{if ne .RankCol "chg1"}} opt{{end}}">Value, 1d</th>
+        <th class="mt-num tr-chg7">Value, 7d</th>
+        <th class="mt-num tr-chg30{{if ne .RankCol "chg30"}} opt{{end}}">Value, 30d</th>
         <th class="tr-trend opt">Trend, 30 days</th>
         {{if eq .Sort "isk_move"}}
         <th class="mt-num tr-iskmove">ISK move/day</th>

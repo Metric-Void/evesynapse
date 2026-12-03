@@ -13,6 +13,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const backfillStatsDailyMarksFromItemDaily = `-- name: BackfillStatsDailyMarksFromItemDaily :execrows
+UPDATE market_region_stats_daily d SET mark = pd.mark
+FROM market_item_price_daily pd
+WHERE d.region_id = $1 AND d.mark = 0
+  AND pd.region_id = d.region_id AND pd.type_id = d.type_id
+  AND pd.price_date = d.day::date AND pd.mark > 0
+`
+
+// The one value daily backfill (schema 215) for a region with daily
+// value snapshots (the hubs and the global market): each stored daily
+// row without a value takes that day's snapshot Mark.
+func (q *Queries) BackfillStatsDailyMarksFromItemDaily(ctx context.Context, regionID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, backfillStatsDailyMarksFromItemDaily, regionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const clearGuidePriceWant = `-- name: ClearGuidePriceWant :exec
 DELETE FROM guide_price_wants
 WHERE id = 1
@@ -774,7 +793,7 @@ func (q *Queries) GetMarketTrendStamp(ctx context.Context, regionID int64) (time
 }
 
 const getMarketValueWatch = `-- name: GetMarketValueWatch :one
-SELECT p.mark, v.chg_7d, v.chg_30d,
+SELECT p.mark, v.chg_7d, v.chg_30d, s.mover_chg_7v30,
        CAST(GREATEST(s.swept_at, w.swept_at) AS timestamptz) AS swept_at
 FROM market_item_prices p
 JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_id
@@ -789,15 +808,17 @@ type GetMarketValueWatchParams struct {
 }
 
 type GetMarketValueWatchRow struct {
-	Mark    float64         `json:"mark"`
-	Chg7d   sql.NullFloat64 `json:"chg_7d"`
-	Chg30d  sql.NullFloat64 `json:"chg_30d"`
-	SweptAt time.Time       `json:"swept_at"`
+	Mark         float64         `json:"mark"`
+	Chg7d        sql.NullFloat64 `json:"chg_7d"`
+	Chg30d       sql.NullFloat64 `json:"chg_30d"`
+	MoverChg7v30 sql.NullFloat64 `json:"mover_chg_7v30"`
+	SweptAt      time.Time       `json:"swept_at"`
 }
 
 // A watched item's estimated value (the engine's Mark) and its 7- and
-// 30-day moves against its daily closes (market_value_moves), with
-// when its region's stats row was last swept (the later of its own
+// 30-day moves against its daily closes (market_value_moves), the
+// traded 7d-vs-30d median move from market history, with when its
+// region's stats row was last swept (the later of its own
 // stamp and its region's).
 func (q *Queries) GetMarketValueWatch(ctx context.Context, arg GetMarketValueWatchParams) (GetMarketValueWatchRow, error) {
 	row := q.db.QueryRow(ctx, getMarketValueWatch, arg.RegionID, arg.TypeID)
@@ -806,6 +827,7 @@ func (q *Queries) GetMarketValueWatch(ctx context.Context, arg GetMarketValueWat
 		&i.Mark,
 		&i.Chg7d,
 		&i.Chg30d,
+		&i.MoverChg7v30,
 		&i.SweptAt,
 	)
 	return i, err
@@ -2979,15 +3001,39 @@ type ListMarketRegionStatsDailyParams struct {
 	TypeID   int64 `json:"type_id"`
 }
 
-func (q *Queries) ListMarketRegionStatsDaily(ctx context.Context, arg ListMarketRegionStatsDailyParams) ([]MarketRegionStatsDaily, error) {
+type ListMarketRegionStatsDailyRow struct {
+	RegionID    int64   `json:"region_id"`
+	TypeID      int64   `json:"type_id"`
+	Day         string  `json:"day"`
+	BestSell    float64 `json:"best_sell"`
+	TypicalSell float64 `json:"typical_sell"`
+	SellBand    float64 `json:"sell_band"`
+	BestBuy     float64 `json:"best_buy"`
+	TypicalBuy  float64 `json:"typical_buy"`
+	BuyBand     float64 `json:"buy_band"`
+	SellOrders  int64   `json:"sell_orders"`
+	BuyOrders   int64   `json:"buy_orders"`
+	SellVolume  int64   `json:"sell_volume"`
+	BuyVolume   int64   `json:"buy_volume"`
+	SellAvg     float64 `json:"sell_avg"`
+	SellMax     float64 `json:"sell_max"`
+	SellP5      float64 `json:"sell_p5"`
+	SellStddev  float64 `json:"sell_stddev"`
+	BuyAvg      float64 `json:"buy_avg"`
+	BuyMin      float64 `json:"buy_min"`
+	BuyP5       float64 `json:"buy_p5"`
+	BuyStddev   float64 `json:"buy_stddev"`
+}
+
+func (q *Queries) ListMarketRegionStatsDaily(ctx context.Context, arg ListMarketRegionStatsDailyParams) ([]ListMarketRegionStatsDailyRow, error) {
 	rows, err := q.db.Query(ctx, listMarketRegionStatsDaily, arg.RegionID, arg.TypeID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []MarketRegionStatsDaily
+	var items []ListMarketRegionStatsDailyRow
 	for rows.Next() {
-		var i MarketRegionStatsDaily
+		var i ListMarketRegionStatsDailyRow
 		if err := rows.Scan(
 			&i.RegionID,
 			&i.TypeID,
@@ -3064,7 +3110,7 @@ func (q *Queries) ListMarketRegionStatsDailyFirstSince(ctx context.Context, arg 
 }
 
 const listMarketRegionStatsDailyRecent = `-- name: ListMarketRegionStatsDailyRecent :many
-SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume
+SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, mark
 FROM market_region_stats_daily
 WHERE region_id = $1 AND type_id = $2 AND day >= $3
 ORDER BY day
@@ -3088,11 +3134,13 @@ type ListMarketRegionStatsDailyRecentRow struct {
 	BuyOrders   int64   `json:"buy_orders"`
 	SellVolume  int64   `json:"sell_volume"`
 	BuyVolume   int64   `json:"buy_volume"`
+	Mark        float64 `json:"mark"`
 }
 
 // One (region, type)'s stat pack history from a start day on,
-// oldest first: the item page's book trend chart. The caller
-// bounds the window: at most row_limit rows.
+// oldest first: the item page's book trend chart, with the estimated
+// value's daily close (mark). The caller bounds the window: at most
+// row_limit rows.
 func (q *Queries) ListMarketRegionStatsDailyRecent(ctx context.Context, arg ListMarketRegionStatsDailyRecentParams) ([]ListMarketRegionStatsDailyRecentRow, error) {
 	rows, err := q.db.Query(ctx, listMarketRegionStatsDailyRecent,
 		arg.RegionID,
@@ -3117,6 +3165,7 @@ func (q *Queries) ListMarketRegionStatsDailyRecent(ctx context.Context, arg List
 			&i.BuyOrders,
 			&i.SellVolume,
 			&i.BuyVolume,
+			&i.Mark,
 		); err != nil {
 			return nil, err
 		}
@@ -4656,6 +4705,31 @@ func (q *Queries) ListStatPackRegionStats(ctx context.Context, dollar_1 []int64)
 	return items, nil
 }
 
+const listStatsDailyRegions = `-- name: ListStatsDailyRegions :many
+SELECT DISTINCT region_id FROM market_region_stats ORDER BY region_id
+`
+
+// The regions keeping daily stat rows: the value daily backfill walks them.
+func (q *Queries) ListStatsDailyRegions(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listStatsDailyRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var region_id int64
+		if err := rows.Scan(&region_id); err != nil {
+			return nil, err
+		}
+		items = append(items, region_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStructureProbes = `-- name: ListStructureProbes :many
 SELECT character_id
 FROM structure_probes
@@ -5570,30 +5644,33 @@ SELECT p.region_id, p.type_id,
        $1::timestamptz
 FROM market_item_prices p
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN $2::date - 3 AND $2::date - 1
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char($2::date - 1, 'YYYY-MM-DD')
+      AND dd.day >= to_char($2::date - 3, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d1 ON true
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN $2::date - 9 AND $2::date - 7
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char($2::date - 7, 'YYYY-MM-DD')
+      AND dd.day >= to_char($2::date - 9, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d7 ON true
 LEFT JOIN LATERAL (
-    SELECT dd.mark FROM market_item_price_daily dd
+    SELECT dd.mark FROM market_region_stats_daily dd
     WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id AND dd.mark > 0
-      AND dd.price_date BETWEEN $2::date - 35 AND $2::date - 30
-    ORDER BY dd.price_date DESC LIMIT 1
+      AND dd.day <= to_char($2::date - 30, 'YYYY-MM-DD')
+      AND dd.day >= to_char($2::date - 35, 'YYYY-MM-DD')
+    ORDER BY dd.day DESC LIMIT 1
 ) d30 ON true
 LEFT JOIN (
     SELECT x.type_id, CASE WHEN COUNT(x.ret) >= 7 THEN STDDEV_SAMP(x.ret) * 100.0 END AS swing
     FROM (
-        SELECT dd.type_id, dd.mark / NULLIF(LAG(dd.mark) OVER (PARTITION BY dd.type_id ORDER BY dd.price_date), 0) - 1.0 AS ret
-        FROM market_item_price_daily dd
+        SELECT dd.type_id, dd.mark / NULLIF(LAG(dd.mark) OVER (PARTITION BY dd.type_id ORDER BY dd.day), 0) - 1.0 AS ret
+        FROM market_region_stats_daily dd
         WHERE dd.region_id = $3 AND dd.mark > 0
-          AND dd.price_date > $2::date - 31
+          AND dd.day > to_char($2::date - 31, 'YYYY-MM-DD')
           AND (COALESCE(cardinality($4::bigint[]), 0) = 0 OR dd.type_id = ANY($4::bigint[]))
     ) x
     GROUP BY x.type_id
@@ -5611,11 +5688,11 @@ LEFT JOIN (
                COUNT(*) OVER (PARTITION BY dd.type_id) AS n,
                MIN(dd.mark) OVER (PARTITION BY dd.type_id) AS lo,
                MAX(dd.mark) OVER (PARTITION BY dd.type_id) AS hi
-        FROM market_item_price_daily dd
+        FROM market_region_stats_daily dd
         WHERE dd.region_id = $3 AND dd.mark > 0
-          AND dd.price_date > $2::date - 30
+          AND dd.day > to_char($2::date - 30, 'YYYY-MM-DD')
           AND (COALESCE(cardinality($4::bigint[]), 0) = 0 OR dd.type_id = ANY($4::bigint[]))
-        WINDOW w AS (PARTITION BY dd.type_id ORDER BY dd.price_date)
+        WINDOW w AS (PARTITION BY dd.type_id ORDER BY dd.day)
     ) x
     WHERE x.n >= 2
     GROUP BY x.type_id
@@ -5637,14 +5714,14 @@ type RefreshMarketValueMovesParams struct {
 }
 
 // How each item's value (Mark) moved (schema 214), derived for one
-// region inside the sweep's transaction right after the item prices
-// land and before the ranked movers read it: the live Mark against
-// its newest daily close 1-3, 7-9 and 30-35 days back, the daily swing
-// (sample standard deviation of the close-to-close change over the
-// last 30 days, under 7 changes none), and the 30-day line of daily
-// closes as polyline points in the 100 by 28 sparkline box with its
-// low, high and mean. type_ids narrows it to the items a sweep wrote;
-// empty means all.
+// region inside the sweep's transaction right after today's daily value
+// closes land and before the ranked movers read it: the live Mark against
+// its newest daily close (market_region_stats_daily mark) 1-3, 7-9 and
+// 30-35 days back, the daily swing (sample standard deviation of the
+// close-to-close change over the last 30 days, under 7 changes none), and
+// the 30-day line of daily closes as polyline points in the 100 by 28
+// sparkline box with its low, high and mean. type_ids narrows it to the
+// items a sweep wrote; empty means all.
 func (q *Queries) RefreshMarketValueMoves(ctx context.Context, arg RefreshMarketValueMovesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, refreshMarketValueMoves,
 		arg.Now,
@@ -5802,6 +5879,33 @@ func (q *Queries) SetMarketRegionStatHistoryFigures(ctx context.Context, arg Set
 	return result.RowsAffected(), nil
 }
 
+const setMarketRegionStatsDailyMarks = `-- name: SetMarketRegionStatsDailyMarks :execrows
+UPDATE market_region_stats_daily d SET mark = p.mark
+FROM market_item_prices p
+WHERE d.region_id = $1 AND d.day = $2::text
+  AND p.region_id = d.region_id AND p.type_id = d.type_id AND p.mark > 0
+  AND (COALESCE(cardinality($3::bigint[]), 0) = 0 OR d.type_id = ANY($3::bigint[]))
+  AND d.mark IS DISTINCT FROM p.mark
+`
+
+type SetMarketRegionStatsDailyMarksParams struct {
+	RegionID int64   `json:"region_id"`
+	Day      string  `json:"day"`
+	TypeIds  []int64 `json:"type_ids"`
+}
+
+// Writes the estimated value (the stored Mark, after the sweep's item
+// price upsert and any contract-history merge) onto today's daily rows
+// of the written items (schema 215): each day's last write is its close.
+// type_ids narrows it to the items a sweep wrote; empty means all.
+func (q *Queries) SetMarketRegionStatsDailyMarks(ctx context.Context, arg SetMarketRegionStatsDailyMarksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMarketRegionStatsDailyMarks, arg.RegionID, arg.Day, arg.TypeIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPilotNameWantError = `-- name: SetPilotNameWantError :exec
 UPDATE pilot_name_wants
 SET state = 'error', attempts = attempts + 1, resolved_at = $1, next_try_at = $2
@@ -5902,6 +6006,36 @@ func (q *Queries) SetPlanetName(ctx context.Context, arg SetPlanetNameParams) er
 		arg.ResolvedAt,
 	)
 	return err
+}
+
+const setStatsDailyMarksBatch = `-- name: SetStatsDailyMarksBatch :execrows
+UPDATE market_region_stats_daily d SET mark = u.m
+FROM (SELECT unnest($2::bigint[]) AS t, unnest($3::text[]) AS dy, unnest($4::float8[]) AS m) u
+WHERE d.region_id = $1 AND d.type_id = u.t AND d.day = u.dy
+  AND d.mark = 0 AND u.m > 0
+`
+
+type SetStatsDailyMarksBatchParams struct {
+	RegionID int64     `json:"region_id"`
+	TypeIds  []int64   `json:"type_ids"`
+	Days     []string  `json:"days"`
+	Marks    []float64 `json:"marks"`
+}
+
+// The one value daily backfill (schema 215) from market history for the
+// rows the snapshots did not fill: each (type, day) value the history
+// series gives lands on a stored daily row that has none.
+func (q *Queries) SetStatsDailyMarksBatch(ctx context.Context, arg SetStatsDailyMarksBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setStatsDailyMarksBatch,
+		arg.RegionID,
+		arg.TypeIds,
+		arg.Days,
+		arg.Marks,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setStructureContext = `-- name: SetStructureContext :exec
@@ -6450,9 +6584,10 @@ func (q *Queries) UpsertMarketRegionStat(ctx context.Context, arg UpsertMarketRe
 }
 
 const upsertMarketRegionStatDaily = `-- name: UpsertMarketRegionStatDaily :exec
-INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, mark)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (region_id, type_id, day) DO UPDATE SET
+    mark         = excluded.mark,
     best_sell    = excluded.best_sell,
     typical_sell = excluded.typical_sell,
     sell_band    = excluded.sell_band,
@@ -6479,6 +6614,7 @@ type UpsertMarketRegionStatDailyParams struct {
 	BuyOrders   int64   `json:"buy_orders"`
 	SellVolume  int64   `json:"sell_volume"`
 	BuyVolume   int64   `json:"buy_volume"`
+	Mark        float64 `json:"mark"`
 }
 
 func (q *Queries) UpsertMarketRegionStatDaily(ctx context.Context, arg UpsertMarketRegionStatDailyParams) error {
@@ -6496,6 +6632,7 @@ func (q *Queries) UpsertMarketRegionStatDaily(ctx context.Context, arg UpsertMar
 		arg.BuyOrders,
 		arg.SellVolume,
 		arg.BuyVolume,
+		arg.Mark,
 	)
 	return err
 }

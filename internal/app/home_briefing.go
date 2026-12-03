@@ -1266,7 +1266,7 @@ func (app *Application) briefingMarketLines(ctx context.Context, bundles []*char
 		if !m.Has7 || absFloat(pct) < e.ThresholdPct {
 			continue
 		}
-		line := template.HTML(fmt.Sprintf("%s moved %s over 7 days in %s, past your %s watch. <a href=\"/market/\">Watchlist</a>",
+		line := template.HTML(fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch. <a href=\"/market/\">Watchlist</a>",
 			string(itemLink(e.TypeID, app.typeNameOrID(ctx, e.TypeID))),
 			markethistory.ChangeDirection(pct),
 			template.HTMLEscapeString(app.marketRegionLabel(ctx, marketRegionForType(e.TypeID, e.RegionID))),
