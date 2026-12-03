@@ -1,13 +1,13 @@
 {{/* Market Watchlist: four forms on the kit. Where a row draws its
      30-day line in a column of its own, the price is a plain figure
      (its hover only stands in once a table reads as cards); the small
-     form is live's table (item, typical ask, 7 and 30 days, status) and
+     form is live's table (item, estimated value, its 7- and 30-day moves, status) and
      has no line, so its price carries the hover. */}}
 
 {{define "w-watchlist-small"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Rows}}
 <div class="tw">
 <table class="w-watch w-watch-small" data-cards="off">
-  <thead><tr><th>Item</th><th class="w-opt">Typical ask</th><th>7 days</th><th class="w-opt">30 days</th><th>Status</th></tr></thead>
+  <thead><tr><th>Item</th><th class="w-opt">Estimated value</th><th>7 days</th><th class="w-opt">30 days</th><th>Status</th></tr></thead>
   <tbody data-w-fit>
   {{range $i, $r := .Rows}}<tr{{if ge $i $.Cap}} data-w-over{{end}}><td><a href="/items/type/{{.TypeID}}/">{{.Name}}</a></td><td class="w-opt">{{sparkFigFallback .Current .Spark}}</td><td>{{.Change7}}</td><td class="w-opt">{{.Change30}}</td><td>{{if .Moving}}<strong title="{{.MoveText}}">Moving</strong>{{else}}Calm{{end}}</td></tr>{{end}}
   </tbody>
@@ -26,7 +26,7 @@
 {{define "w-watchlist-tall"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Rows}}
 <div class="tw">
 <table class="w-watch">
-  <thead><tr><th>Item</th><th>Typical ask</th><th>7 days</th><th class="w-trend">30 days</th></tr></thead>
+  <thead><tr><th>Item</th><th>Estimated value</th><th>7 days</th><th class="w-trend">30 days</th></tr></thead>
   <tbody data-w-fit>
   {{range $i, $r := .Rows}}<tr{{if ge $i $.Cap}} data-w-over{{end}}><td><a href="/items/type/{{.TypeID}}/">{{.Name}}</a>{{if .Moving}} <span class="w-badge w-warn" title="{{.MoveText}}">Moving</span>{{end}}</td><td>{{sparkFigFallback .Current .Spark}}</td><td>{{.Change7}}</td><td class="w-trend">{{.Line}}</td></tr>{{end}}
   </tbody>
@@ -37,7 +37,7 @@
 {{define "w-watchlist-medium"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Rows}}
 <div class="tw">
 <table class="w-watch">
-  <thead><tr><th>Item</th><th class="opt">Region</th><th>Typical ask</th><th>7 days</th><th class="opt2">30 days</th><th>Status</th><th class="w-trend">Trend, 30 days</th></tr></thead>
+  <thead><tr><th>Item</th><th class="opt">Region</th><th>Estimated value</th><th>7 days</th><th class="opt2">30 days</th><th>Status</th><th class="w-trend">Trend, 30 days</th></tr></thead>
   <tbody data-w-fit>
   {{range $i, $r := .Rows}}<tr{{if ge $i $.Cap}} data-w-over{{end}}><td><a href="/items/type/{{.TypeID}}/">{{.Name}}</a></td><td class="opt">{{.Region}}</td><td>{{sparkFigFallback .Current .Spark}}</td><td>{{.Change7}}</td><td class="opt2">{{.Change30}}</td><td>{{if .Moving}}<strong>{{.MoveText}}</strong>{{else}}Calm{{end}}</td><td class="w-trend">{{.Line}}</td></tr>{{end}}
   </tbody>

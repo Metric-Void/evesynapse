@@ -239,7 +239,8 @@ WHERE (
 -- sell orders and no traded history.
 UPDATE market_item_prices
 SET mark = 0
-WHERE source IN ('region_microstructure', 'hub_microstructure')
+WHERE region_id = sqlc.arg(region_id)::bigint
+  AND source IN ('region_microstructure', 'hub_microstructure')
   AND sell <= 0
   AND h_mid <= 0
   AND mark > 0;
@@ -256,7 +257,8 @@ SET sell   = 0,
     h_buy  = 0,
     h_mid  = 0
 FROM market_history_anchors a
-WHERE p.region_id = a.region_id
+WHERE p.region_id = sqlc.arg(region_id)::bigint
+  AND p.region_id = a.region_id
   AND p.type_id = a.type_id
   AND p.source IN ('region_microstructure', 'hub_microstructure')
   AND p.raw_best_sell <= 0
@@ -267,7 +269,8 @@ WHERE p.region_id = a.region_id
 -- Removes contract_history rows that have no live orders and whose
 -- true_values contract estimate was withdrawn or invalidated.
 DELETE FROM market_item_prices p
-WHERE p.source = 'contract_history'
+WHERE p.region_id = sqlc.arg(region_id)::bigint
+  AND p.source = 'contract_history'
   AND p.raw_best_sell <= 0
   AND p.raw_best_buy <= 0
   AND NOT EXISTS (
@@ -287,7 +290,8 @@ SET sell       = CASE WHEN p.raw_best_sell > 0 THEN p.raw_best_sell ELSE 0 END,
     buy        = CASE WHEN p.raw_best_buy > 0 THEN p.raw_best_buy ELSE 0 END,
     source     = 'region_microstructure',
     confidence = 'low'
-WHERE p.source = 'contract_history'
+WHERE p.region_id = sqlc.arg(region_id)::bigint
+  AND p.source = 'contract_history'
   AND NOT EXISTS (
       SELECT 1 FROM true_values tv
       WHERE tv.type_id = p.type_id
@@ -301,8 +305,9 @@ WHERE p.source = 'contract_history'
 -- do not represent real market value (Special Edition, Unmarketable, and
 -- non-Navy Faction Capitals).
 DELETE FROM market_item_prices
-WHERE source = 'build_cost'
-  AND type_id = ANY($1::bigint[]);
+WHERE region_id = sqlc.arg(region_id)::bigint
+  AND source = 'build_cost'
+  AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 
 -- name: GetMarketItemPrice :one
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
@@ -449,3 +454,8 @@ WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[])
   AND type_id = sqlc.arg(type_id)::bigint
   AND price_date = sqlc.arg(price_date)::date
   AND mark > 0;
+
+-- name: ListMarketItemPriceRegions :many
+-- The regions market_item_prices holds rows for: the maintenance
+-- passes walk them one at a time under each region's sweep lock.
+SELECT DISTINCT region_id FROM market_item_prices ORDER BY region_id;

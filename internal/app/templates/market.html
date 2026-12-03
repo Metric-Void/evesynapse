@@ -462,7 +462,7 @@
 {{if $wl.Rows}}
 <div class="tw">
 <table>
-  <thead><tr><th>Item</th><th>Region</th><th>Typical ask</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
+  <thead><tr><th>Item</th><th>Region</th><th>Estimated value</th><th>7 days</th><th>30 days</th><th>Status</th><th>Alert at</th><th></th></tr></thead>
   <tbody>
   {{range $wl.Rows}}
     <tr>
@@ -618,7 +618,7 @@
     <th><a class="mb-sorthead{{if eq .Sort "name"}} on{{end}}" href="{{.SortHref "name"}}" data-browse-link>Item <span class="mb-sortchev">{{if eq .Sort "name"}}▲{{else if eq .Sort "match"}}best match{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "price") (eq .Sort "cheap")}} on{{end}}" href="{{.SellSortHref}}" data-browse-link>Best sell <span class="mb-sortchev">{{if eq .Sort "price"}}▼{{else if eq .Sort "cheap"}}▲{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "buy") (eq .Sort "buycheap")}} on{{end}}" href="{{.BuySortHref}}" data-browse-link>Best buy <span class="mb-sortchev">{{if eq .Sort "buy"}}▼{{else if eq .Sort "buycheap"}}▲{{else}}⇅{{end}}</span></a></th>
-    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "rising") (eq .Sort "falling")}} on{{end}}" href="{{.ChgSortHref}}" data-browse-link>7 days <span class="mb-sortchev">{{if eq .Sort "rising"}}▼{{else if eq .Sort "falling"}}▲{{else}}⇅{{end}}</span></a></th>
+    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "rising") (eq .Sort "falling")}} on{{end}}" href="{{.ChgSortHref}}" data-browse-link title="Estimated value now against its daily close 7 days before">Value, 7d <span class="mb-sortchev">{{if eq .Sort "rising"}}▼{{else if eq .Sort "falling"}}▲{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if eq .Sort "volume"}} on{{end}}" href="{{.SortHref "volume"}}" data-browse-link>Traded per day <span class="mb-sortchev">{{if eq .Sort "volume"}}▼{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if eq .Sort "volatile"}} on{{end}}" href="{{.SortHref "volatile"}}" data-browse-link>Daily swing <span class="mb-sortchev">{{if eq .Sort "volatile"}}▼{{else}}⇅{{end}}</span></a></th>
   </tr></thead>

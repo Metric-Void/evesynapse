@@ -2097,6 +2097,20 @@ type MarketSweepState struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
+type MarketValueMove struct {
+	RegionID  int64           `json:"region_id"`
+	TypeID    int64           `json:"type_id"`
+	Chg1d     sql.NullFloat64 `json:"chg_1d"`
+	Chg7d     sql.NullFloat64 `json:"chg_7d"`
+	Chg30d    sql.NullFloat64 `json:"chg_30d"`
+	Swing30d  sql.NullFloat64 `json:"swing_30d"`
+	Spark30d  string          `json:"spark_30d"`
+	Low30d    float64         `json:"low_30d"`
+	High30d   float64         `json:"high_30d"`
+	Mean30d   float64         `json:"mean_30d"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
 type MarketWatchlist struct {
 	UserID       int64     `json:"user_id"`
 	TypeID       int64     `json:"type_id"`

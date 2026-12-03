@@ -134,19 +134,22 @@ func hubConfirmBadge(confirmedHubs int64) (label, title string) {
 	return "+" + n + " hubs", "Confirmed in " + n + " other trade hubs"
 }
 
-// marketTrendRow is one ranked type, display-ready.
+// marketTrendRow is one ranked type, display-ready: the engine's value
+// (Mark), its moves and 30-day line, the hub's best orders, and the
+// traded figures from market history.
 type marketTrendRow struct {
-	TypeID      int64
-	Name        string
-	TypicalSell string
-	TypicalBuy  string
-	SellShort   string // compact figures for the table (4.82M)
-	SellAvg7    string // rolling 7-day average sell price
-	// Line is the stored 30-day line for the trend column; Spark the
-	// typical sell's hover card, live only where cards drop the column.
+	TypeID     int64
+	Name       string
+	Value      string // esi.FormatISK of Mark
+	ValueShort string // compact figure for the table (4.82M)
+	BestSell   string // the hub's best sell order
+	BestBuy    string // the hub's best buy order
+	SellShort  string // compact best sell
+	BuyShort   string // compact best buy
+	// Line is the value's stored 30-day line for the trend column; Spark
+	// the value's hover card, live only where cards drop the column.
 	Line          template.HTML
 	Spark         template.HTML
-	BuyShort      string
 	Orders        string
 	TradedDay     string
 	ISKTradedDay  string
@@ -157,12 +160,11 @@ type marketTrendRow struct {
 	HoldDays      int64
 	Vol7d         string
 	Vol30d        string
-	Chg1          trendFigure
-	Chg7          trendFigure // rolling 7d average change
-	Chg7v30       trendFigure // 7d median vs 30d median move
-	PrimaryChg7   trendFigure // what the 7-day column displays for the active sort
-	Chg30         trendFigure
-	Volatility    string
+	Chg1          trendFigure // value against its daily close 1 day back
+	Chg7          trendFigure // value against its daily close 7 days back
+	Chg7v30       trendFigure // traded 7d median vs 30d median move
+	Chg30         trendFigure // value against its daily close 30 days back
+	Volatility    string      // the value's daily swing over 30 days
 	FlowAlpha     float64
 	FlowBadge     string
 	Confidence    string
@@ -202,7 +204,6 @@ type marketTrendsView struct {
 	MinISKChoices []marketTrendChoice
 	MinTrades     int64
 	RawMode       bool
-	UseMedian7    bool // true when 7-day column shows 7d median vs 30d median
 	Modes         []marketTrendChoice
 	Periods       []marketTrendChoice
 	HasData       bool // the region's stat pack carries trend figures
@@ -267,7 +268,6 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	}
 	view.RawMode = view.Sort == moversSortRawPct
 	view.SortLabel = moversSortLabel(view.Sort)
-	view.UseMedian7 = moverChangeTraded(view.Sort)
 
 	// The activity floors apply in every sort, raw % included.
 	if view.MinISK == 0 {
@@ -397,12 +397,6 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	var widest float64
 	for i, r := range rows {
 		hubBadge, hubTitle := hubConfirmBadge(r.ConfirmedHubs)
-		chg7 := newTrendFigure(r.SellChg7d)
-		chg7v30 := newTrendFigure(r.MoverChg7v30)
-		primary7 := chg7
-		if view.UseMedian7 {
-			primary7 = chg7v30
-		}
 		var flowBadge string
 		if r.FlowAlpha < 0.25 {
 			flowBadge = "Buy-dump heavy"
@@ -413,8 +407,8 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			Href:          view.ListHref + "&type=" + strconv.FormatInt(r.TypeID, 10),
 			TypeID:        r.TypeID,
 			Name:          app.typeNameOrID(ctx, r.TypeID),
-			TypicalSell:   esi.FormatISK(r.TypicalSell),
-			SellShort:     iskCompact(r.TypicalSell),
+			Value:         esi.FormatISK(r.Value),
+			ValueShort:    iskCompact(r.Value),
 			FlowAlpha:     r.FlowAlpha,
 			FlowBadge:     flowBadge,
 			Confidence:    r.Confidence,
@@ -427,11 +421,10 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			HoldDays:      r.MoverHoldDays,
 			Vol7d:         esi.FormatInt(int64(math.Round(r.AvgVol7d))),
 			Vol30d:        esi.FormatInt(int64(math.Round(r.AvgVol30d))),
-			Chg1:          newTrendFigure(r.SellChg1d),
-			Chg7:          chg7,
-			Chg7v30:       chg7v30,
-			PrimaryChg7:   primary7,
-			Chg30:         newTrendFigure(r.SellChg30d),
+			Chg1:          newTrendFigure(r.Chg1d),
+			Chg7:          newTrendFigure(r.Chg7d),
+			Chg7v30:       newTrendFigure(r.MoverChg7v30),
+			Chg30:         newTrendFigure(r.Chg30d),
 			ConfirmedHubs: r.ConfirmedHubs,
 			HubBadge:      hubBadge,
 			HubTitle:      hubTitle,
@@ -439,28 +432,27 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			SpreadWidened: r.SpreadWidened,
 			SingleHub:     r.ConfirmedHubs == 0,
 		}
-		if r.SellAvg7d > 0 {
-			row.SellAvg7 = iskCompact(r.SellAvg7d)
+		if r.BestSell > 0 {
+			row.BestSell, row.SellShort = esi.FormatISK(r.BestSell), iskCompact(r.BestSell)
+		}
+		if r.BestBuy > 0 {
+			row.BestBuy, row.BuyShort = esi.FormatISK(r.BestBuy), iskCompact(r.BestBuy)
 		}
 		if r.SpreadPct.Valid {
 			row.SpreadPct = strconv.FormatFloat(r.SpreadPct.Float64, 'f', 1, 64) + "%"
 		}
-		// The stored 30-day line (schema 121): the trend column's
-		// chart, and the typical sell's hover card where cards drop
+		// The value's stored 30-day line (schema 214): the trend
+		// column's chart, and the value's hover card where cards drop
 		// that column.
-		if r.SellSpark30d != "" {
-			row.Line = template.HTML(`<svg class="tr-line ` + row.Chg30.Dir + `" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="` + template.HTMLEscapeString(r.SellSpark30d) + `"/></svg>`)
+		if r.Spark30d != "" {
+			row.Line = template.HTML(`<svg class="tr-line ` + row.Chg30.Dir + `" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="` + template.HTMLEscapeString(r.Spark30d) + `"/></svg>`)
 			if sparkOn {
-				row.Spark = storedSparkCard(r.SellSpark30d, r.SellLow30d, r.SellHigh30d, r.SellMean30d, view.RegionName)
+				row.Spark = storedSparkCard(r.Spark30d, r.Low30d, r.High30d, r.Mean30d, view.RegionName)
 			}
 		}
-		if r.TypicalBuy > 0 {
-			row.TypicalBuy = esi.FormatISK(r.TypicalBuy)
-			row.BuyShort = iskCompact(r.TypicalBuy)
-		}
-		if r.Volatility30d.Valid {
-			row.Volatility = strconv.FormatFloat(r.Volatility30d.Float64, 'f', 1, 64) + "%"
-			row.swing = r.Volatility30d.Float64
+		if r.Swing30d.Valid {
+			row.Volatility = strconv.FormatFloat(r.Swing30d.Float64, 'f', 1, 64) + "%"
+			row.swing = r.Swing30d.Float64
 			widest = max(widest, row.swing)
 		}
 		view.Rows = append(view.Rows, row)

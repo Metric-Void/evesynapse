@@ -328,11 +328,12 @@ func (q *Queries) ListMarketBasketMovers(ctx context.Context, arg ListMarketBask
 }
 
 const listMarketBasketOutsideMovers = `-- name: ListMarketBasketOutsideMovers :many
-SELECT s.type_id, COALESCE(NULLIF(p.mark, 0), NULLIF(p.sell, 0), s.typical_sell)::double precision AS typical_sell,
-       s.sell_chg_1d, s.sell_chg_7d, s.sell_chg_30d,
-       s.mover_chg_7v30, s.avg_daily_volume_30d, s.isk_traded_7d, s.avg_orders_7d, s.mover_score
+SELECT s.type_id, p.mark::double precision AS value,
+       v.chg_1d, v.chg_7d, v.chg_30d,
+       s.avg_daily_volume_30d, s.isk_traded_7d, s.avg_orders_7d
 FROM market_region_stats s
-LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
+JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
+JOIN market_value_moves v ON v.region_id = s.region_id AND v.type_id = s.type_id
 JOIN sde_types t ON t.type_id = s.type_id
 WHERE s.region_id = $1
   AND t.market_group_id IN (
@@ -340,19 +341,16 @@ WHERE s.region_id = $1
       JOIN sde_types bt ON bt.type_id = bi.type_id
       WHERE bi.basket_id = $2 AND bt.market_group_id > 0)
   AND s.type_id NOT IN (SELECT bi.type_id FROM market_basket_items bi WHERE bi.basket_id = $2)
-  AND s.typical_sell > 0
+  AND p.mark > 0
   AND s.isk_traded_7d >= $3::double precision
   AND s.avg_orders_7d >= $4::double precision
   AND (CASE $5::int
-       WHEN 1 THEN CASE WHEN s.sell_chg_1d IS NOT NULL AND s.sell_chg_1d <> 0 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-       WHEN 30 THEN CASE WHEN s.sell_chg_30d IS NOT NULL AND s.sell_chg_30d <> 0 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-       ELSE CASE WHEN s.mover_score IS NOT NULL AND s.mover_score > 0 THEN s.mover_score END
-       END) IS NOT NULL
-ORDER BY (CASE $5::int
-          WHEN 1 THEN ABS(s.sell_chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0))
-          WHEN 30 THEN ABS(s.sell_chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0))
-          ELSE s.mover_score
-          END) DESC, s.type_id
+       WHEN 1 THEN v.chg_1d <> 0
+       WHEN 30 THEN v.chg_30d <> 0 AND SIGN(v.chg_30d) = SIGN(s.mover_chg_7v30)
+       ELSE v.chg_7d <> 0 AND SIGN(v.chg_7d) = SIGN(s.mover_chg_7v30)
+       END)
+ORDER BY ABS(CASE $5::int WHEN 1 THEN v.chg_1d WHEN 30 THEN v.chg_30d ELSE v.chg_7d END)
+         * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) DESC, s.type_id
 LIMIT 10
 `
 
@@ -366,22 +364,22 @@ type ListMarketBasketOutsideMoversParams struct {
 
 type ListMarketBasketOutsideMoversRow struct {
 	TypeID            int64           `json:"type_id"`
-	TypicalSell       float64         `json:"typical_sell"`
-	SellChg1d         sql.NullFloat64 `json:"sell_chg_1d"`
-	SellChg7d         sql.NullFloat64 `json:"sell_chg_7d"`
-	SellChg30d        sql.NullFloat64 `json:"sell_chg_30d"`
-	MoverChg7v30      sql.NullFloat64 `json:"mover_chg_7v30"`
+	Value             float64         `json:"value"`
+	Chg1d             sql.NullFloat64 `json:"chg_1d"`
+	Chg7d             sql.NullFloat64 `json:"chg_7d"`
+	Chg30d            sql.NullFloat64 `json:"chg_30d"`
 	AvgDailyVolume30d float64         `json:"avg_daily_volume_30d"`
 	IskTraded7d       float64         `json:"isk_traded_7d"`
 	AvgOrders7d       float64         `json:"avg_orders_7d"`
-	MoverScore        sql.NullFloat64 `json:"mover_score"`
 }
 
 // The biggest movers outside a basket: types in the same market
 // groups as its items, in its region, that it does not hold, gated
 // by the shared Trends activity floors (7-day average ISK traded
-// and daily trade count) and ranked by mover_score (or the same
-// volume-weighted move score for 1-day and 30-day windows).
+// and daily trade count) and ranked like Trends' volume-confirmed
+// sort: the estimated value's move against its daily close over the
+// period (market_value_moves) weighted by ISK traded, with the traded
+// 7d-vs-30d median moving the same way for 7 and 30 days.
 func (q *Queries) ListMarketBasketOutsideMovers(ctx context.Context, arg ListMarketBasketOutsideMoversParams) ([]ListMarketBasketOutsideMoversRow, error) {
 	rows, err := q.db.Query(ctx, listMarketBasketOutsideMovers,
 		arg.RegionID,
@@ -399,15 +397,13 @@ func (q *Queries) ListMarketBasketOutsideMovers(ctx context.Context, arg ListMar
 		var i ListMarketBasketOutsideMoversRow
 		if err := rows.Scan(
 			&i.TypeID,
-			&i.TypicalSell,
-			&i.SellChg1d,
-			&i.SellChg7d,
-			&i.SellChg30d,
-			&i.MoverChg7v30,
+			&i.Value,
+			&i.Chg1d,
+			&i.Chg7d,
+			&i.Chg30d,
 			&i.AvgDailyVolume30d,
 			&i.IskTraded7d,
 			&i.AvgOrders7d,
-			&i.MoverScore,
 		); err != nil {
 			return nil, err
 		}

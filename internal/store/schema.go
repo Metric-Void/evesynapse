@@ -1256,6 +1256,11 @@ var pgDealEvidenceRetireBPMediansSchema string
 //go:embed schema_pg/213_executable_prices.sql
 var pgExecutablePricesSchema string
 
+// Step 214: how each item's value moved (market_value_moves).
+//
+//go:embed schema_pg/214_value_moves.sql
+var pgValueMovesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1496,6 +1501,7 @@ func schemaSteps() []schemaStep {
 		{211, "blueprint_pricing", pgBlueprintPricingSchema, ""},
 		{212, "deal_evidence_retire_bp_medians", pgDealEvidenceRetireBPMediansSchema, ""},
 		{213, "executable_prices", pgExecutablePricesSchema, ""},
+		{214, "value_moves", pgValueMovesSchema, ""},
 	}
 }
 

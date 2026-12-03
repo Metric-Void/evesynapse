@@ -54,12 +54,8 @@ func (app *Application) basketUnitPrices(ctx context.Context, regionID int64, ty
 	}
 	for _, id := range typeIDs {
 		if ip, ok := prices[id]; ok {
-			u := ip.Mark
-			if u <= 0 {
-				u = ip.SellRef
-			}
-			if u > 0 {
-				out[id] = esi.FormatISK(u)
+			if ip.Mark > 0 {
+				out[id] = esi.FormatISK(ip.Mark)
 			}
 		}
 	}

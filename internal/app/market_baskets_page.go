@@ -324,15 +324,15 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 	}
 
 	// Movers out: the same market groups, outside the basket,
-	// gated by the shared Trends activity floors and ranked by
-	// mover_score (or the equivalent 1d/30d volume-weighted score).
+	// gated by the shared Trends activity floors and ranked on the
+	// estimated value's move over the period, as Trends ranks.
 	switch view.Period {
 	case 1:
-		view.OutsideMeasure = "typical ask, 1 day"
+		view.OutsideMeasure = "value, 1 day"
 	case 30:
-		view.OutsideMeasure = "typical ask, 30 days"
+		view.OutsideMeasure = "value, 30 days"
 	default:
-		view.OutsideMeasure = "traded 7d vs 30d"
+		view.OutsideMeasure = "value, 7 days"
 	}
 	if len(items) > 0 {
 		out, err := app.queries.ListMarketBasketOutsideMovers(ctx, db.ListMarketBasketOutsideMoversParams{
@@ -346,17 +346,17 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 			logging.Errorf("baskets: outside movers for %d: %v", b.ID, err)
 		}
 		for _, o := range out {
-			// Ranked by mover_score at 7 days: the change is the
-			// traded 7d vs 30d move, a dash where it is missing.
-			chg := o.MoverChg7v30
+			// The change is the value's move over the period it
+			// ranks on.
+			chg := o.Chg7d
 			switch view.Period {
 			case 1:
-				chg = o.SellChg1d
+				chg = o.Chg1d
 			case 30:
-				chg = o.SellChg30d
+				chg = o.Chg30d
 			}
 			view.Outside = append(view.Outside, marketBasketMover{
-				TypeID: o.TypeID, Name: app.typeNameOrID(ctx, o.TypeID), Unit: esi.FormatISK(o.TypicalSell), Chg: newTrendFigure(chg),
+				TypeID: o.TypeID, Name: app.typeNameOrID(ctx, o.TypeID), Unit: esi.FormatISK(o.Value), Chg: newTrendFigure(chg),
 			})
 		}
 	}

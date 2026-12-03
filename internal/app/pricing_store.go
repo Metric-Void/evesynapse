@@ -1154,6 +1154,12 @@ func (app *Application) materializeFallbackItemPrices(ctx context.Context, regio
 		now = time.Now().UTC()
 	}
 	ownStaleCutoff := now.Add(-pricing.OwnFreshWindow)
+	// The region's sweep writes these rows inside its own transaction
+	// under this lock: taking it keeps the two from locking rows in
+	// opposite orders (a deadlock on a full rewrite).
+	lock := app.regionStatLock(regionID)
+	lock.Lock()
+	defer lock.Unlock()
 	for start := 0; start < len(items); start += sweepBatchSize {
 		chunk := items[start:min(start+sweepBatchSize, len(items))]
 		n := len(chunk)
@@ -1191,16 +1197,40 @@ func (app *Application) materializeFallbackItemPrices(ctx context.Context, regio
 	return nil
 }
 
+// eachItemPriceRegion runs fn for every region market_item_prices holds
+// rows for, one region at a time under that region's sweep lock: the
+// sweep writes a region's rows inside its own transaction under the same
+// lock, so a maintenance write never interleaves with it and the two can
+// never lock rows in opposite orders.
+func (app *Application) eachItemPriceRegion(ctx context.Context, fn func(regionID int64)) {
+	regions, err := app.queries.ListMarketItemPriceRegions(ctx)
+	if err != nil {
+		logging.Errorf("pricing: list item price regions: %v", err)
+		return
+	}
+	for _, regionID := range regions {
+		if ctx.Err() != nil {
+			return
+		}
+		lock := app.regionStatLock(regionID)
+		lock.Lock()
+		fn(regionID)
+		lock.Unlock()
+	}
+}
+
 // clearStaleContractHistoryPrices removes or demotes contract_history rows in
 // market_item_prices (and the resident priceStore) whose true_values estimate
 // has been withdrawn or invalidated.
 func (app *Application) clearStaleContractHistoryPrices(ctx context.Context) {
-	if err := app.queries.DeleteEmptyStaleContractHistoryPrices(ctx); err != nil {
-		logging.Errorf("pricing: delete empty stale contract_history: %v", err)
-	}
-	if err := app.queries.ClearStaleContractHistoryPrices(ctx); err != nil {
-		logging.Errorf("pricing: clear stale contract_history: %v", err)
-	}
+	app.eachItemPriceRegion(ctx, func(regionID int64) {
+		if err := app.queries.DeleteEmptyStaleContractHistoryPrices(ctx, regionID); err != nil {
+			logging.Errorf("pricing: delete empty stale contract_history in region %d: %v", regionID, err)
+		}
+		if err := app.queries.ClearStaleContractHistoryPrices(ctx, regionID); err != nil {
+			logging.Errorf("pricing: clear stale contract_history in region %d: %v", regionID, err)
+		}
+	})
 	if app.priceStore == nil {
 		return
 	}
@@ -1240,9 +1270,11 @@ func (app *Application) deleteBuildCostItemPrices(ctx context.Context, typeIDs [
 	if len(typeIDs) == 0 {
 		return
 	}
-	if err := app.queries.DeleteBuildCostItemPricesForTypes(ctx, typeIDs); err != nil {
-		logging.Errorf("pricing: delete build_cost fallback rows: %v", err)
-	}
+	app.eachItemPriceRegion(ctx, func(regionID int64) {
+		if err := app.queries.DeleteBuildCostItemPricesForTypes(ctx, db.DeleteBuildCostItemPricesForTypesParams{RegionID: regionID, TypeIds: typeIDs}); err != nil {
+			logging.Errorf("pricing: delete build_cost fallback rows in region %d: %v", regionID, err)
+		}
+	})
 	if app.priceStore == nil {
 		return
 	}
@@ -1268,12 +1300,14 @@ func (app *Application) deleteBuildCostItemPrices(ctx context.Context, typeIDs [
 func (app *Application) syncTrueValueItemPrices(ctx context.Context) {
 	now := time.Now().UTC()
 	anchorCutoff := now.AddDate(0, 0, -int(pricing.MaxAnchorCarryDays))
-	if err := app.queries.ClearBuyOnlyUnbackedMarks(ctx); err != nil {
-		logging.Errorf("pricing: clear buy-only marks: %v", err)
-	}
-	if err := app.queries.ClearExpiredHistoryOnlyPrices(ctx, anchorCutoff); err != nil {
-		logging.Errorf("pricing: clear expired history-only prices: %v", err)
-	}
+	app.eachItemPriceRegion(ctx, func(regionID int64) {
+		if err := app.queries.ClearBuyOnlyUnbackedMarks(ctx, regionID); err != nil {
+			logging.Errorf("pricing: clear buy-only marks in region %d: %v", regionID, err)
+		}
+		if err := app.queries.ClearExpiredHistoryOnlyPrices(ctx, db.ClearExpiredHistoryOnlyPricesParams{RegionID: regionID, CutoffDate: anchorCutoff}); err != nil {
+			logging.Errorf("pricing: clear expired history-only prices in region %d: %v", regionID, err)
+		}
+	})
 	if app.priceStore != nil {
 		app.priceStore.mu.Lock()
 		for k, p := range app.priceStore.prices {

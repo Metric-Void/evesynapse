@@ -59,9 +59,9 @@ func (app *Application) priceSparks(ctx context.Context, keys []sparkKey) map[sp
 	return out
 }
 
-// priceSparkPairs reads the stat pack's stored 30-day line for
-// every figure a table lists (schema 121, written by the sweep): one
-// bounded read per region, nothing derived here. Each key gets its
+// priceSparkPairs reads the estimated value's stored 30-day line for
+// every figure a table lists (market_value_moves, schema 214, written
+// by the sweep): one bounded read per region, nothing derived here. Each key gets its
 // hover card and the same line drawn small for a column of its own.
 // A type traded everywhere at one price (PLEX) reads from its one
 // market. Keys without a stored line are absent, so their figures
@@ -82,19 +82,19 @@ func (app *Application) priceSparkPairs(ctx context.Context, keys []sparkKey) ma
 	}
 	pairs := make(map[sparkKey]module.PriceSpark, len(seen))
 	for regionID, typeIDs := range byRegion {
-		rows, err := app.queries.ListMarketStatSparks(ctx, db.ListMarketStatSparksParams{RegionID: regionID, TypeIds: typeIDs})
+		rows, err := app.queries.ListMarketValueSparks(ctx, db.ListMarketValueSparksParams{RegionID: regionID, TypeIds: typeIDs})
 		if err != nil {
 			logging.Errorf("market: price sparks for region %d: %v", regionID, err)
 			continue
 		}
 		regionName, _ := app.marketRegionName(ctx, regionID)
 		for _, r := range rows {
-			if r.SellSpark30d == "" {
+			if r.Spark30d == "" {
 				continue
 			}
 			pairs[sparkKey{RegionID: regionID, TypeID: r.TypeID}] = module.PriceSpark{
-				Card: storedSparkCard(r.SellSpark30d, r.SellLow30d, r.SellHigh30d, r.SellMean30d, regionName),
-				Line: priceLineSVG(r.SellSpark30d),
+				Card: storedSparkCard(r.Spark30d, r.Low30d, r.High30d, r.Mean30d, regionName),
+				Line: priceLineSVG(r.Spark30d),
 			}
 		}
 	}
@@ -114,18 +114,18 @@ func priceLineSVG(points string) template.HTML {
 }
 
 // storedSparkCard formats one price hover card from the stored
-// line and figures: the region's typical sell over 30 days, its
-// range and its average.
+// line and figures: the region's estimated value (daily Mark closes)
+// over 30 days, its range and its average.
 func storedSparkCard(points string, lo, hi, mean float64, regionName string) template.HTML {
 	if points == "" {
 		return ""
 	}
-	caption := "Typical ask, 30 days"
+	caption := "Estimated value, 30 days"
 	if regionName != "" {
-		caption = "Typical ask in " + regionName + ", 30 days"
+		caption = "Estimated value in " + regionName + ", 30 days"
 	}
 	return template.HTML(fmt.Sprintf(
-		`<span class="spark-cap">%s</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">Average typical ask %s ISK</span>`,
+		`<span class="spark-cap">%s</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">Average value %s ISK</span>`,
 		template.HTMLEscapeString(caption), template.HTMLEscapeString(points), template.HTMLEscapeString(points),
 		template.HTMLEscapeString(esi.FormatISK(lo)), template.HTMLEscapeString(esi.FormatISK(hi)),
 		template.HTMLEscapeString(esi.FormatISK(mean))))

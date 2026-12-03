@@ -41,7 +41,8 @@ type marketBrowseNode struct {
 }
 
 // marketBrowseType is one item row: the engine's best sell and buy
-// orders at the region's hub, with its stat pack's volume and moves.
+// orders at the region's hub and its value's 7-day move, with its stat
+// pack's volume and swing.
 type marketBrowseType struct {
 	ID         int64
 	Name       string
@@ -453,7 +454,7 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 	}
 	for _, r := range rows {
 		row := marketBrowseType{
-			ID: r.TypeID, Name: r.Name, Chg7: newTrendFigure(r.SellChg7d),
+			ID: r.TypeID, Name: r.Name, Chg7: newTrendFigure(r.ValueChg7d),
 			FlowAlpha: r.FlowAlpha, Confidence: r.Confidence, Source: r.Source,
 		}
 		if r.BestSell > 0 {
