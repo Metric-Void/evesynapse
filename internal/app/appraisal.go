@@ -260,7 +260,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			if bp, ok := bpPrices[bk]; ok {
 				u := bp.Mark
 				if u <= 0 {
-					u = bp.Sell
+					u = bp.SellRef
 				}
 				al.UnitPrice = u
 				al.LineValue = u * float64(ln.Quantity)
@@ -268,7 +268,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				al.Priced = true
 				al.SampleCount = int64(bp.Samples)
 				al.EstimateBasis = bp.Note
-				al.SellPrice = bp.Sell
+				al.SellPrice = bp.SellRef
 				al.MarkPrice = bp.Mark
 				al.Source = bp.Source
 				al.Confidence = bp.Confidence
@@ -301,8 +301,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			al.Evidence = pricing.EvidenceEstimate
 		} else if ip, hasIP := itemPrices[ln.TypeID]; hasIP || len(sellBooks[ln.TypeID].orders) > 0 || len(buyBooks[ln.TypeID].orders) > 0 {
 			if hasIP {
-				al.BuyPrice = ip.Buy
-				al.SellPrice = ip.Sell
+				al.BuyPrice = ip.BuyRef
+				al.SellPrice = ip.SellRef
 				al.MarkPrice = ip.Mark
 				al.RawBestBuy = ip.RawBestBuy
 				al.RawBestSell = ip.RawBestSell
@@ -347,7 +347,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			switch {
 			case basis.CostToBuy:
 				sl := sellBooks[ln.TypeID]
-				w, total := pricing.WalkBookWithFallback(sl.orders, "sell", qty, ip.Sell)
+				w, total := pricing.WalkBookWithFallback(sl.orders, "sell", qty, ip.SellRef)
 				if w.FilledQty > 0 {
 					al.UnitPrice = total / float64(qty)
 					al.LineValue = al.UnitPrice * float64(ln.Quantity)
@@ -359,8 +359,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					if sl.sourceRegionID != 0 && sl.sourceRegionID != regionID {
 						al.SourceRegionID = sl.sourceRegionID
 					}
-				} else if hasIP && (ip.Sell > 0 || ip.Mark > 0) {
-					u := ip.Sell
+				} else if hasIP && (ip.SellRef > 0 || ip.Mark > 0) {
+					u := ip.SellRef
 					if u <= 0 {
 						u = ip.Mark
 					}
@@ -389,20 +389,20 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					if sl.sourceRegionID != 0 && sl.sourceRegionID != regionID {
 						al.SourceRegionID = sl.sourceRegionID
 					}
-				} else if hasIP && ip.Buy > 0 {
-					al.UnitPrice = ip.Buy
-					al.LineValue = ip.Buy * float64(ln.Quantity)
+				} else if hasIP && ip.BuyRef > 0 {
+					al.UnitPrice = ip.BuyRef
+					al.LineValue = ip.BuyRef * float64(ln.Quantity)
 					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeBuy)
 					al.AsOf = ip.UpdatedAt
 					al.Priced = true
 					al.DepthNote = "No open buy orders in this region"
 				}
 			case mode == module.AppraisalModeSplit:
-				sellU := ip.Sell
+				sellU := ip.SellRef
 				if sellU <= 0 {
 					sellU = ip.Mark
 				}
-				buyU := ip.Buy
+				buyU := ip.BuyRef
 				sl := buyBooks[ln.TypeID]
 				if w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID)); w.FilledQty > 0 {
 					buyU = w.AvgUnitPrice
@@ -433,7 +433,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					al.AsOf = ip.UpdatedAt
 				}
 			case mode == module.AppraisalModeSell:
-				u := ip.Sell
+				u := ip.SellRef
 				if u <= 0 {
 					u = ip.Mark
 				}
@@ -452,10 +452,10 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			default: // AppraisalModeMark
 				u := ip.Mark
 				if u <= 0 {
-					u = ip.Sell
+					u = ip.SellRef
 				}
 				if u <= 0 {
-					u = ip.Buy
+					u = ip.BuyRef
 				}
 				if u > 0 {
 					al.UnitPrice = u

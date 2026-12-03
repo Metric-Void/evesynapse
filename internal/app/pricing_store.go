@@ -165,13 +165,13 @@ func (s *priceStore) patchMicrostructure(regionID int64, items []pricing.ItemPri
 			// Preserve contract_history Sell/Mark/Source while refreshing live book telemetry,
 			// capping Buy at contract Sell so stale history never inverts buy > sell.
 			merged := p
-			merged.Sell = existing.Sell
-			merged.Mark = existing.Mark
-			if merged.Sell > 0 && merged.Buy > merged.Sell {
-				if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.Sell {
-					merged.Buy = merged.RawBestBuy
+			merged.SellRef = existing.SellRef
+			merged.Mark = pricing.ClampMarkToBook(existing.Mark, p.BidBest, p.AskBest)
+			if merged.SellRef > 0 && merged.BuyRef > merged.SellRef {
+				if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.SellRef {
+					merged.BuyRef = merged.RawBestBuy
 				} else {
-					merged.Buy = merged.Sell
+					merged.BuyRef = merged.SellRef
 				}
 			}
 			merged.Confidence = existing.Confidence
@@ -200,16 +200,16 @@ func (s *priceStore) patchFallback(items []pricing.ItemPrice, ownStaleCutoff tim
 					continue
 				}
 				merged := existing
-				if p.Buy > 0 {
-					merged.Buy = p.Buy
+				if p.BuyRef > 0 {
+					merged.BuyRef = p.BuyRef
 				}
-				merged.Sell = p.Sell
-				merged.Mark = p.Mark
-				if merged.Sell > 0 && merged.Buy > merged.Sell {
-					if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.Sell {
-						merged.Buy = merged.RawBestBuy
+				merged.SellRef = p.SellRef
+				merged.Mark = pricing.ClampMarkToBook(p.Mark, existing.BidBest, existing.AskBest)
+				if merged.SellRef > 0 && merged.BuyRef > merged.SellRef {
+					if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.SellRef {
+						merged.BuyRef = merged.RawBestBuy
 					} else {
-						merged.Buy = merged.Sell
+						merged.BuyRef = merged.SellRef
 					}
 				}
 				merged.Confidence = p.Confidence
@@ -558,8 +558,8 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 				ip := pricing.ItemPrice{
 					RegionID:       int32(sp.Own.RegionID),
 					TypeID:         int32(id),
-					Buy:            buy,
-					Sell:           sell,
+					BuyRef:         buy,
+					SellRef:        sell,
 					Mark:           mark,
 					RawBestBuy:     sp.Own.BestBuy,
 					RawBestSell:    sp.Own.BestSell,
@@ -817,8 +817,8 @@ func (app *Application) GetDailyPricesAtDate(ctx context.Context, regionID int64
 			out[r.TypeID] = pricing.ItemPrice{
 				RegionID:       int32(r.RegionID),
 				TypeID:         int32(r.TypeID),
-				Buy:            r.Buy,
-				Sell:           r.Sell,
+				BuyRef:         r.Buy,
+				SellRef:        r.Sell,
 				Mark:           r.Mark,
 				HMid:           r.HMid,
 				FlowAlpha:      r.FlowAlpha,
@@ -901,35 +901,32 @@ func (app *Application) WalkBooks(ctx context.Context, regionID int64, side stri
 	if err != nil {
 		return nil, err
 	}
-	var targets map[int64]pricing.BuyTarget
-	if isBuy {
-		targets = make(map[int64]pricing.BuyTarget, 2)
-	}
+	// Both sides walk the hub's scope: the same orders the engine's Ask
+	// and Bid read.
+	targets := make(map[int64]pricing.BuyTarget, 2)
 	for _, id := range typeIDs {
 		sl := slices[id]
-		if isBuy {
-			reg := sl.sourceRegionID
-			if reg == 0 {
-				reg = regionID
-			}
-			t, ok := targets[reg]
-			if !ok {
-				t = app.buyWalkTarget(ctx, reg)
-				targets[reg] = t
-			}
-			out[id] = pricing.WalkBook(sl.orders, side, qtys[id], t)
-		} else {
-			out[id] = pricing.WalkBook(sl.orders, side, qtys[id])
+		reg := sl.sourceRegionID
+		if reg == 0 {
+			reg = regionID
 		}
+		t, ok := targets[reg]
+		if !ok {
+			t = app.buyWalkTarget(ctx, reg)
+			targets[reg] = t
+		}
+		out[id] = pricing.WalkBook(sl.orders, side, qtys[id], t)
 	}
 	return out, nil
 }
 
 const maxOrderJumpRange = 40
 
-// buyWalkTarget returns the hub station and cached stargate distance lookup
-// for buy-order reach checks in regionID. Non-hub and global regions return
-// a zero target so no reach filter applies.
+// buyWalkTarget returns regionID's hub: its trading scope (HubSystems),
+// its station, and a cached stargate distance lookup for buy-order reach
+// checks. The engine's executable prices and every book walk use it, so
+// both read the same orders. Non-hub and global regions return a zero
+// target: the whole book counts.
 func (app *Application) buyWalkTarget(ctx context.Context, regionID int64) pricing.BuyTarget {
 	stationID := marketHubStations[regionID]
 	systemID := marketHubSystems[regionID]
@@ -939,6 +936,7 @@ func (app *Application) buyWalkTarget(ctx context.Context, regionID int64) prici
 	t := pricing.BuyTarget{
 		StationID: stationID,
 		SystemID:  systemID,
+		Systems:   pricing.HubScope(regionID),
 	}
 	if dists := app.hubJumpDistances(ctx, systemID); dists != nil {
 		t.JumpsFrom = func(sysID int64) (int, bool) {
@@ -1172,8 +1170,8 @@ func (app *Application) materializeFallbackItemPrices(ctx context.Context, regio
 		}
 		for i, it := range chunk {
 			p.TypeIds[i] = int64(it.TypeID)
-			p.Buys[i] = it.Buy
-			p.Sells[i] = it.Sell
+			p.Buys[i] = it.BuyRef
+			p.Sells[i] = it.SellRef
 			p.Marks[i] = it.Mark
 			p.Confidences[i] = it.Confidence
 			p.Sources[i] = it.Source
@@ -1226,9 +1224,9 @@ func (app *Application) clearStaleContractHistoryPrices(ctx context.Context) {
 			delete(app.priceStore.prices, k)
 			continue
 		}
-		p.Sell = p.RawBestSell
+		p.SellRef = p.RawBestSell
 		p.Mark = p.RawBestSell
-		p.Buy = p.RawBestBuy
+		p.BuyRef = p.RawBestBuy
 		p.Source = pricing.SourceRegionMicrostructure
 		p.Confidence = pricing.ConfidenceLow
 		app.priceStore.prices[k] = p
@@ -1282,15 +1280,15 @@ func (app *Application) syncTrueValueItemPrices(ctx context.Context) {
 			if p.Source != pricing.SourceRegionMicrostructure && p.Source != pricing.SourceHubMicrostructure {
 				continue
 			}
-			if p.Sell <= 0 && p.HMid <= 0 && p.Mark > 0 {
+			if p.SellRef <= 0 && p.HMid <= 0 && p.Mark > 0 {
 				p.Mark = 0
 				app.priceStore.prices[k] = p
 			}
-			if p.RawBestSell <= 0 && (p.Sell > 0 || p.Mark > 0 || p.HMid > 0) && app.anchorStore != nil {
+			if p.RawBestSell <= 0 && (p.SellRef > 0 || p.Mark > 0 || p.HMid > 0) && app.anchorStore != nil {
 				if a, ok := app.anchorStore.get(k.regionID, k.typeID); ok && !a.LastHistoryDate.IsZero() && a.LastHistoryDate.Before(anchorCutoff) {
-					p.Sell = 0
+					p.SellRef = 0
 					p.Mark = 0
-					p.Buy = p.RawBestBuy
+					p.BuyRef = p.RawBestBuy
 					p.HSell = 0
 					p.HBuy = 0
 					p.HMid = 0
@@ -1411,6 +1409,14 @@ func upsertItemPricesTx(ctx context.Context, qtx *db.Queries, regionID int64, it
 			Marks:          make([]float64, n),
 			RawBestBuys:    make([]float64, n),
 			RawBestSells:   make([]float64, n),
+			AskBests:       make([]float64, n),
+			BidBests:       make([]float64, n),
+			Asks:           make([]float64, n),
+			Bids:           make([]float64, n),
+			AskNearVols:    make([]int64, n),
+			BidNearVols:    make([]int64, n),
+			AskNearOrders:  make([]int32, n),
+			BidNearOrders:  make([]int32, n),
 			HSells:         make([]float64, n),
 			HBuys:          make([]float64, n),
 			HMids:          make([]float64, n),
@@ -1426,11 +1432,19 @@ func upsertItemPricesTx(ctx context.Context, qtx *db.Queries, regionID int64, it
 		}
 		for i, it := range chunk {
 			p.TypeIds[i] = int64(it.TypeID)
-			p.Buys[i] = it.Buy
-			p.Sells[i] = it.Sell
+			p.Buys[i] = it.BuyRef
+			p.Sells[i] = it.SellRef
 			p.Marks[i] = it.Mark
 			p.RawBestBuys[i] = it.RawBestBuy
 			p.RawBestSells[i] = it.RawBestSell
+			p.AskBests[i] = it.AskBest
+			p.BidBests[i] = it.BidBest
+			p.Asks[i] = it.Ask
+			p.Bids[i] = it.Bid
+			p.AskNearVols[i] = it.AskNearVol
+			p.BidNearVols[i] = it.BidNearVol
+			p.AskNearOrders[i] = int32(it.AskNearOrders)
+			p.BidNearOrders[i] = int32(it.BidNearOrders)
 			p.HSells[i] = it.HSell
 			p.HBuys[i] = it.HBuy
 			p.HMids[i] = it.HMid
@@ -1542,11 +1556,19 @@ func dbItemPriceToPricing(r db.MarketItemPrice) pricing.ItemPrice {
 	return pricing.ItemPrice{
 		RegionID:       int32(r.RegionID),
 		TypeID:         int32(r.TypeID),
-		Buy:            r.Buy,
-		Sell:           r.Sell,
+		BuyRef:         r.Buy,
+		SellRef:        r.Sell,
 		Mark:           r.Mark,
 		RawBestBuy:     r.RawBestBuy,
 		RawBestSell:    r.RawBestSell,
+		AskBest:        r.AskBest,
+		BidBest:        r.BidBest,
+		Ask:            r.Ask,
+		Bid:            r.Bid,
+		AskNearVol:     r.AskNearVol,
+		BidNearVol:     r.BidNearVol,
+		AskNearOrders:  int(r.AskNearOrders),
+		BidNearOrders:  int(r.BidNearOrders),
 		HSell:          r.HSell,
 		HBuy:           r.HBuy,
 		HMid:           r.HMid,

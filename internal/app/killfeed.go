@@ -800,7 +800,7 @@ func (app *Application) SRPLossValue(ctx context.Context, killmailID int64, payl
 		}
 	}
 	for id, ip := range prices {
-		u := ip.Sell
+		u := ip.SellRef
 		if u <= 0 {
 			u = ip.Mark
 		}

@@ -223,11 +223,11 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			if int64(ip.RegionID) != 0 && int64(ip.RegionID) != region {
 				srcReg = int64(ip.RegionID)
 			}
-			if ip.Sell > 0 {
-				tp.Sell = &marketwire.Price{Value: ip.Sell, Tier: pricingTierForItemPrice(ip, module.AppraisalModeSell), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			if ip.SellRef > 0 {
+				tp.Sell = &marketwire.Price{Value: ip.SellRef, Tier: pricingTierForItemPrice(ip, module.AppraisalModeSell), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
-			if ip.Buy > 0 {
-				tp.Buy = &marketwire.Price{Value: ip.Buy, Tier: pricingTierForItemPrice(ip, module.AppraisalModeBuy), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			if ip.BuyRef > 0 {
+				tp.Buy = &marketwire.Price{Value: ip.BuyRef, Tier: pricingTierForItemPrice(ip, module.AppraisalModeBuy), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
 			if ip.Mark > 0 {
 				tp.Mark = &marketwire.Price{Value: ip.Mark, Tier: pricingTierForItemPrice(ip, module.AppraisalModeMark), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}

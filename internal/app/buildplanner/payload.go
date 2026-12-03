@@ -869,9 +869,9 @@ func (app *planner) planRegionPricesModes(ctx context.Context, ids []int64, regi
 		}
 		var price float64
 		if useBuy {
-			price = ip.Buy
+			price = ip.BuyRef
 		} else {
-			price = ip.Sell
+			price = ip.SellRef
 			if price <= 0 {
 				price = ip.Mark
 			}

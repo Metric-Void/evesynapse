@@ -126,7 +126,7 @@ func TestPricingDailySnapshotImmutability(t *testing.T) {
 
 	if err := upsertItemPricesTx(ctx, q, region, []pricing.ItemPrice{{
 		RegionID: int32(region), TypeID: int32(typeID),
-		Buy: 950, Sell: 1050, Mark: 1000,
+		BuyRef: 950, SellRef: 1050, Mark: 1000,
 		RawBestBuy: 950, RawBestSell: 1050,
 		HSell: 1050, HBuy: 950, HMid: 1000,
 		FlowAlpha: 0.5, SellTrust: 0.9, BuyTrust: 0.9,
@@ -145,7 +145,7 @@ func TestPricingDailySnapshotImmutability(t *testing.T) {
 	// Mutate live market_item_prices to 5x the original price and re-snapshot.
 	if err := upsertItemPricesTx(ctx, q, region, []pricing.ItemPrice{{
 		RegionID: int32(region), TypeID: int32(typeID),
-		Buy: 4900, Sell: 5100, Mark: 5000,
+		BuyRef: 4900, SellRef: 5100, Mark: 5000,
 		RawBestBuy: 4900, RawBestSell: 5100,
 		HSell: 5100, HBuy: 4900, HMid: 5000,
 		FlowAlpha: 0.8, SellTrust: 0.95, BuyTrust: 0.95,
@@ -172,8 +172,8 @@ func TestPricingDailySnapshotImmutability(t *testing.T) {
 	if !ok {
 		t.Fatalf("daily snapshot row missing for type %d", typeID)
 	}
-	if got.Mark != 1000 || got.Sell != 1050 || got.Buy != 950 {
-		t.Errorf("daily snapshot mutated: got mark=%v sell=%v buy=%v, want 1000/1050/950", got.Mark, got.Sell, got.Buy)
+	if got.Mark != 1000 || got.SellRef != 1050 || got.BuyRef != 950 {
+		t.Errorf("daily snapshot mutated: got mark=%v sell=%v buy=%v, want 1000/1050/950", got.Mark, got.SellRef, got.BuyRef)
 	}
 }
 
@@ -337,11 +337,17 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 			t.Fatalf("lowRAM=%v: missing ItemPrice for typeB", lowRAM)
 		}
 		// Verify joke order (100000) and margin-scam buy (99 w/ min_volume 5000) were resisted.
-		if ipA.Sell > 110 {
-			t.Errorf("lowRAM=%v: joke sell order leaked into Sell=%v", lowRAM, ipA.Sell)
+		if ipA.SellRef > 110 {
+			t.Errorf("lowRAM=%v: joke sell order leaked into Sell=%v", lowRAM, ipA.SellRef)
 		}
-		if ipA.RawBestBuy >= 99 || ipA.Buy >= 95 {
-			t.Errorf("lowRAM=%v: margin-scam buy leaked into RawBestBuy=%v Buy=%v", lowRAM, ipA.RawBestBuy, ipA.Buy)
+		if ipA.RawBestBuy >= 99 || ipA.BuyRef >= 95 {
+			t.Errorf("lowRAM=%v: margin-scam buy leaked into RawBestBuy=%v Buy=%v", lowRAM, ipA.RawBestBuy, ipA.BuyRef)
+		}
+		if ipA.AskBest != 100 || ipA.BidBest != 92 || ipA.Ask < ipA.AskBest || ipA.Bid > ipA.BidBest {
+			t.Errorf("lowRAM=%v: executable prices AskBest=%v BidBest=%v Ask=%v Bid=%v, want best orders 100/92 with Ask >= AskBest and Bid <= BidBest", lowRAM, ipA.AskBest, ipA.BidBest, ipA.Ask, ipA.Bid)
+		}
+		if ipA.Mark < ipA.BidBest || ipA.Mark > ipA.AskBest {
+			t.Errorf("lowRAM=%v: Mark %v outside the hub spread [%v, %v]", lowRAM, ipA.Mark, ipA.BidBest, ipA.AskBest)
 		}
 
 		ws, err := app.WalkBook(ctx, region, typeA, "sell", 70)
@@ -469,12 +475,18 @@ func TestPricingLowRAMModeParity(t *testing.T) {
 			t.Errorf("%s mismatch: RAM=%v vs LOW_RAM=%v", name, a, b)
 		}
 	}
-	near("typeA.Buy", ram.ipA.Buy, low.ipA.Buy)
-	near("typeA.Sell", ram.ipA.Sell, low.ipA.Sell)
+	near("typeA.Buy", ram.ipA.BuyRef, low.ipA.BuyRef)
+	near("typeA.Sell", ram.ipA.SellRef, low.ipA.SellRef)
 	near("typeA.Mark", ram.ipA.Mark, low.ipA.Mark)
-	near("typeB.Buy", ram.ipB.Buy, low.ipB.Buy)
-	near("typeB.Sell", ram.ipB.Sell, low.ipB.Sell)
+	near("typeB.Buy", ram.ipB.BuyRef, low.ipB.BuyRef)
+	near("typeB.Sell", ram.ipB.SellRef, low.ipB.SellRef)
 	near("typeB.Mark", ram.ipB.Mark, low.ipB.Mark)
+	near("typeA.Ask", ram.ipA.Ask, low.ipA.Ask)
+	near("typeA.Bid", ram.ipA.Bid, low.ipA.Bid)
+	near("typeA.AskBest", ram.ipA.AskBest, low.ipA.AskBest)
+	near("typeA.BidBest", ram.ipA.BidBest, low.ipA.BidBest)
+	near("typeB.Ask", ram.ipB.Ask, low.ipB.Ask)
+	near("typeB.Bid", ram.ipB.Bid, low.ipB.Bid)
 	near("walkSell.TotalISK", ram.walkSell.TotalISK, low.walkSell.TotalISK)
 	near("walkBuy.TotalISK", ram.walkBuy.TotalISK, low.walkBuy.TotalISK)
 	near("appraisal.OfferedValue", ram.appraisal.OfferedValue, low.appraisal.OfferedValue)
@@ -784,15 +796,15 @@ func TestPricingThinBookContractHandoff(t *testing.T) {
 		app.afterRegionStore(ctx, region, res2)
 
 		gotNyx, ok := app.GetItemPrice(ctx, region, nyxID)
-		if !ok || gotNyx.Source != pricing.SourceContractHistory || gotNyx.Mark != 40.27e9 || gotNyx.Buy != 1.8e9 {
+		if !ok || gotNyx.Source != pricing.SourceContractHistory || gotNyx.Mark != 40.27e9 || gotNyx.BuyRef != 1.8e9 {
 			t.Errorf("lowRAM=%v Nyx after re-sweep = %+v, want contract_history Mark=40.27B Buy=1.8B", lowRAM, gotNyx)
 		}
 		gotAvatar, ok := app.GetItemPrice(ctx, region, avatarID)
-		if !ok || gotAvatar.Source != pricing.SourceContractHistory || gotAvatar.Mark != 142.7e9 || gotAvatar.Buy != 2.0e9 {
+		if !ok || gotAvatar.Source != pricing.SourceContractHistory || gotAvatar.Mark != 142.7e9 || gotAvatar.BuyRef != 2.0e9 {
 			t.Errorf("lowRAM=%v Avatar after re-sweep = %+v, want contract_history Mark=142.7B Buy=2.0B", lowRAM, gotAvatar)
 		}
 		gotCham, ok := app.GetItemPrice(ctx, region, chamID)
-		if !ok || gotCham.Mark != 0 || gotCham.Sell != 0 || gotCham.Buy != 260e6 {
+		if !ok || gotCham.Mark != 0 || gotCham.SellRef != 0 || gotCham.BuyRef != 260e6 {
 			t.Errorf("lowRAM=%v Chameleon after re-sweep = %+v, want Mark=0 Sell=0 Buy=260M", lowRAM, gotCham)
 		}
 		if v, _ := app.houseValue(ctx, chamID, region, 0); v != "" {

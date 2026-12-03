@@ -1214,7 +1214,7 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 		t.Errorf("trueValueBasis(28260) = %q, want %q", basis, "from 2 likely sales")
 	}
 	ip, ok := app.GetItemPrice(ctx, defaultMarketRegion, 28260)
-	if !ok || ip.Source != pricing.SourceContractHistory || math.Abs(ip.Sell-8_500_000) > 1 {
+	if !ok || ip.Source != pricing.SourceContractHistory || math.Abs(ip.SellRef-8_500_000) > 1 {
 		t.Fatalf("28260 ItemPrice = %+v (ok=%v), want contract_history 8.5M", ip, ok)
 	}
 

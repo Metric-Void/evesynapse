@@ -1881,6 +1881,14 @@ type MarketItemPrice struct {
 	Confidence     string    `json:"confidence"`
 	Source         string    `json:"source"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	AskBest        float64   `json:"ask_best"`
+	BidBest        float64   `json:"bid_best"`
+	Ask            float64   `json:"ask"`
+	Bid            float64   `json:"bid"`
+	AskNearVol     int64     `json:"ask_near_vol"`
+	BidNearVol     int64     `json:"bid_near_vol"`
+	AskNearOrders  int32     `json:"ask_near_orders"`
+	BidNearOrders  int32     `json:"bid_near_orders"`
 }
 
 type MarketItemPriceDaily struct {

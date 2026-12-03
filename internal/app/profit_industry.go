@@ -408,9 +408,9 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 		var unit float64
 		if ok {
 			if mode == module.AppraisalModeBuy {
-				unit = ip.Buy
+				unit = ip.BuyRef
 			} else {
-				unit = ip.Sell
+				unit = ip.SellRef
 				if unit <= 0 {
 					unit = ip.Mark
 				}

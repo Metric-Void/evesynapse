@@ -149,7 +149,8 @@ const getMarketItemPrice = `-- name: GetMarketItemPrice :one
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = $1 AND type_id = $2
 `
@@ -182,6 +183,14 @@ func (q *Queries) GetMarketItemPrice(ctx context.Context, arg GetMarketItemPrice
 		&i.Confidence,
 		&i.Source,
 		&i.UpdatedAt,
+		&i.AskBest,
+		&i.BidBest,
+		&i.Ask,
+		&i.Bid,
+		&i.AskNearVol,
+		&i.BidNearVol,
+		&i.AskNearOrders,
+		&i.BidNearOrders,
 	)
 	return i, err
 }
@@ -623,7 +632,8 @@ const listMarketItemPricesByRegion = `-- name: ListMarketItemPricesByRegion :man
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = $1
 `
@@ -657,6 +667,14 @@ func (q *Queries) ListMarketItemPricesByRegion(ctx context.Context, regionID int
 			&i.Confidence,
 			&i.Source,
 			&i.UpdatedAt,
+			&i.AskBest,
+			&i.BidBest,
+			&i.Ask,
+			&i.Bid,
+			&i.AskNearVol,
+			&i.BidNearVol,
+			&i.AskNearOrders,
+			&i.BidNearOrders,
 		); err != nil {
 			return nil, err
 		}
@@ -672,7 +690,8 @@ const listMarketItemPricesByType = `-- name: ListMarketItemPricesByType :many
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE type_id = $1
 ORDER BY region_id
@@ -707,6 +726,14 @@ func (q *Queries) ListMarketItemPricesByType(ctx context.Context, typeID int64) 
 			&i.Confidence,
 			&i.Source,
 			&i.UpdatedAt,
+			&i.AskBest,
+			&i.BidBest,
+			&i.Ask,
+			&i.Bid,
+			&i.AskNearVol,
+			&i.BidNearVol,
+			&i.AskNearOrders,
+			&i.BidNearOrders,
 		); err != nil {
 			return nil, err
 		}
@@ -722,7 +749,8 @@ const listMarketItemPricesForRegions = `-- name: ListMarketItemPricesForRegions 
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = ANY($1::bigint[])
 `
@@ -756,6 +784,14 @@ func (q *Queries) ListMarketItemPricesForRegions(ctx context.Context, regionIds 
 			&i.Confidence,
 			&i.Source,
 			&i.UpdatedAt,
+			&i.AskBest,
+			&i.BidBest,
+			&i.Ask,
+			&i.Bid,
+			&i.AskNearVol,
+			&i.BidNearVol,
+			&i.AskNearOrders,
+			&i.BidNearOrders,
 		); err != nil {
 			return nil, err
 		}
@@ -771,7 +807,8 @@ const listMarketItemPricesForTypes = `-- name: ListMarketItemPricesForTypes :man
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = $1::bigint
   AND type_id = ANY($2::bigint[])
@@ -811,6 +848,14 @@ func (q *Queries) ListMarketItemPricesForTypes(ctx context.Context, arg ListMark
 			&i.Confidence,
 			&i.Source,
 			&i.UpdatedAt,
+			&i.AskBest,
+			&i.BidBest,
+			&i.Ask,
+			&i.Bid,
+			&i.AskNearVol,
+			&i.BidNearVol,
+			&i.AskNearOrders,
+			&i.BidNearOrders,
 		); err != nil {
 			return nil, err
 		}
@@ -984,7 +1029,9 @@ INSERT INTO market_item_prices (
     region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol,
+    ask_near_orders, bid_near_orders
 )
 SELECT
     $1::bigint,
@@ -1005,7 +1052,15 @@ SELECT
     unnest($16::float8[]),
     unnest($17::text[]),
     unnest($18::text[]),
-    $19::timestamptz
+    $19::timestamptz,
+    unnest($20::float8[]),
+    unnest($21::float8[]),
+    unnest($22::float8[]),
+    unnest($23::float8[]),
+    unnest($24::bigint[]),
+    unnest($25::bigint[]),
+    unnest($26::integer[]),
+    unnest($27::integer[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     buy              = CASE WHEN market_item_prices.source = 'contract_history'
                              AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
@@ -1018,9 +1073,26 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                             THEN market_item_prices.sell ELSE excluded.sell END,
     mark             = CASE WHEN market_item_prices.source = 'contract_history'
                              AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
-                            THEN market_item_prices.mark ELSE excluded.mark END,
+                            -- The kept contract Mark is held inside the new hub
+                            -- spread, as ClampMarkToBook does in Go.
+                            THEN CASE WHEN market_item_prices.mark <= 0
+                                       OR (excluded.bid_best > 0 AND excluded.ask_best > 0 AND excluded.bid_best >= excluded.ask_best)
+                                      THEN market_item_prices.mark
+                                      ELSE GREATEST(LEAST(market_item_prices.mark,
+                                                          CASE WHEN excluded.ask_best > 0 THEN excluded.ask_best ELSE market_item_prices.mark END),
+                                                    CASE WHEN excluded.bid_best > 0 THEN excluded.bid_best ELSE 0 END)
+                                 END
+                            ELSE excluded.mark END,
     raw_best_buy     = excluded.raw_best_buy,
     raw_best_sell    = excluded.raw_best_sell,
+    ask_best         = excluded.ask_best,
+    bid_best         = excluded.bid_best,
+    ask              = excluded.ask,
+    bid              = excluded.bid,
+    ask_near_vol     = excluded.ask_near_vol,
+    bid_near_vol     = excluded.bid_near_vol,
+    ask_near_orders  = excluded.ask_near_orders,
+    bid_near_orders  = excluded.bid_near_orders,
     h_sell           = excluded.h_sell,
     h_buy            = excluded.h_buy,
     h_mid            = excluded.h_mid,
@@ -1061,6 +1133,14 @@ type UpsertMarketItemPricesParams struct {
 	Confidences    []string  `json:"confidences"`
 	Sources        []string  `json:"sources"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	AskBests       []float64 `json:"ask_bests"`
+	BidBests       []float64 `json:"bid_bests"`
+	Asks           []float64 `json:"asks"`
+	Bids           []float64 `json:"bids"`
+	AskNearVols    []int64   `json:"ask_near_vols"`
+	BidNearVols    []int64   `json:"bid_near_vols"`
+	AskNearOrders  []int32   `json:"ask_near_orders"`
+	BidNearOrders  []int32   `json:"bid_near_orders"`
 }
 
 func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketItemPricesParams) error {
@@ -1084,6 +1164,14 @@ func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketIt
 		arg.Confidences,
 		arg.Sources,
 		arg.UpdatedAt,
+		arg.AskBests,
+		arg.BidBests,
+		arg.Asks,
+		arg.Bids,
+		arg.AskNearVols,
+		arg.BidNearVols,
+		arg.AskNearOrders,
+		arg.BidNearOrders,
 	)
 	return err
 }
@@ -1115,7 +1203,16 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                            ELSE market_item_prices.buy
                        END,
     sell             = excluded.sell,
-    mark             = excluded.mark,
+    -- A contract Mark is held inside the stored hub spread (book fields
+    -- stay from the last sweep), as ClampMarkToBook does in Go.
+    mark             = CASE WHEN excluded.source <> 'contract_history' OR excluded.mark <= 0
+                             OR (market_item_prices.bid_best > 0 AND market_item_prices.ask_best > 0
+                                 AND market_item_prices.bid_best >= market_item_prices.ask_best)
+                            THEN excluded.mark
+                            ELSE GREATEST(LEAST(excluded.mark,
+                                                CASE WHEN market_item_prices.ask_best > 0 THEN market_item_prices.ask_best ELSE excluded.mark END),
+                                          CASE WHEN market_item_prices.bid_best > 0 THEN market_item_prices.bid_best ELSE 0 END)
+                       END,
     confidence       = excluded.confidence,
     source           = excluded.source,
     updated_at       = excluded.updated_at

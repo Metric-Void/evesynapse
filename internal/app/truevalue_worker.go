@@ -349,8 +349,8 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			marketSell.worth[typeID] = ip.Mark
 			hasMarketPrice[typeID] = true
 		}
-		if ip.Sell > 0 {
-			marketSell.bestSell[typeID] = ip.Sell
+		if ip.SellRef > 0 {
+			marketSell.bestSell[typeID] = ip.SellRef
 			hasMarketPrice[typeID] = true
 		}
 	}
@@ -1682,7 +1682,7 @@ func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now
 		if ip.Mark > 0 {
 			return ip.Mark
 		}
-		return ip.Sell
+		return ip.SellRef
 	}
 
 	finalFormulas := make([]pricing.BlueprintFormulaInput, 0, len(bps))
@@ -1774,7 +1774,7 @@ func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now
 				prodIP.SellNearOrders >= 5 {
 				prodMark := prodIP.Mark
 				if prodMark <= 0 {
-					prodMark = prodIP.Sell
+					prodMark = prodIP.SellRef
 				}
 				netMargin := prodMark*float64(bp.ProductQuantity) - bomCost - 0.05*eiv
 				if netMargin > 0 {

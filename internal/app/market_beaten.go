@@ -109,8 +109,8 @@ func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID,
 		return v
 	}
 	v := 0.0
-	if ip, ok := b.app.GetItemPrice(ctx, regionID, typeID); ok && ip.Sell > 0 {
-		v = ip.Sell
+	if ip, ok := b.app.GetItemPrice(ctx, regionID, typeID); ok && ip.SellRef > 0 {
+		v = ip.SellRef
 	}
 	if s, err := b.app.queries.GetMarketStationStat(ctx, db.GetMarketStationStatParams{LocationID: stationID, TypeID: typeID}); err == nil && s.BestSell > 0 {
 		if v <= 0 || (s.BestSell >= v*0.75 && s.BestSell <= v*1.25) {

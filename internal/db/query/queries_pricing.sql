@@ -86,7 +86,9 @@ INSERT INTO market_item_prices (
     region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol,
+    ask_near_orders, bid_near_orders
 )
 SELECT
     sqlc.arg(region_id)::bigint,
@@ -107,7 +109,15 @@ SELECT
     unnest(sqlc.arg(daily_volumes)::float8[]),
     unnest(sqlc.arg(confidences)::text[]),
     unnest(sqlc.arg(sources)::text[]),
-    sqlc.arg(updated_at)::timestamptz
+    sqlc.arg(updated_at)::timestamptz,
+    unnest(sqlc.arg(ask_bests)::float8[]),
+    unnest(sqlc.arg(bid_bests)::float8[]),
+    unnest(sqlc.arg(asks)::float8[]),
+    unnest(sqlc.arg(bids)::float8[]),
+    unnest(sqlc.arg(ask_near_vols)::bigint[]),
+    unnest(sqlc.arg(bid_near_vols)::bigint[]),
+    unnest(sqlc.arg(ask_near_orders)::integer[]),
+    unnest(sqlc.arg(bid_near_orders)::integer[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     buy              = CASE WHEN market_item_prices.source = 'contract_history'
                              AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
@@ -120,9 +130,26 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                             THEN market_item_prices.sell ELSE excluded.sell END,
     mark             = CASE WHEN market_item_prices.source = 'contract_history'
                              AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
-                            THEN market_item_prices.mark ELSE excluded.mark END,
+                            -- The kept contract Mark is held inside the new hub
+                            -- spread, as ClampMarkToBook does in Go.
+                            THEN CASE WHEN market_item_prices.mark <= 0
+                                       OR (excluded.bid_best > 0 AND excluded.ask_best > 0 AND excluded.bid_best >= excluded.ask_best)
+                                      THEN market_item_prices.mark
+                                      ELSE GREATEST(LEAST(market_item_prices.mark,
+                                                          CASE WHEN excluded.ask_best > 0 THEN excluded.ask_best ELSE market_item_prices.mark END),
+                                                    CASE WHEN excluded.bid_best > 0 THEN excluded.bid_best ELSE 0 END)
+                                 END
+                            ELSE excluded.mark END,
     raw_best_buy     = excluded.raw_best_buy,
     raw_best_sell    = excluded.raw_best_sell,
+    ask_best         = excluded.ask_best,
+    bid_best         = excluded.bid_best,
+    ask              = excluded.ask,
+    bid              = excluded.bid,
+    ask_near_vol     = excluded.ask_near_vol,
+    bid_near_vol     = excluded.bid_near_vol,
+    ask_near_orders  = excluded.ask_near_orders,
+    bid_near_orders  = excluded.bid_near_orders,
     h_sell           = excluded.h_sell,
     h_buy            = excluded.h_buy,
     h_mid            = excluded.h_mid,
@@ -175,7 +202,16 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                            ELSE market_item_prices.buy
                        END,
     sell             = excluded.sell,
-    mark             = excluded.mark,
+    -- A contract Mark is held inside the stored hub spread (book fields
+    -- stay from the last sweep), as ClampMarkToBook does in Go.
+    mark             = CASE WHEN excluded.source <> 'contract_history' OR excluded.mark <= 0
+                             OR (market_item_prices.bid_best > 0 AND market_item_prices.ask_best > 0
+                                 AND market_item_prices.bid_best >= market_item_prices.ask_best)
+                            THEN excluded.mark
+                            ELSE GREATEST(LEAST(excluded.mark,
+                                                CASE WHEN market_item_prices.ask_best > 0 THEN market_item_prices.ask_best ELSE excluded.mark END),
+                                          CASE WHEN market_item_prices.bid_best > 0 THEN market_item_prices.bid_best ELSE 0 END)
+                       END,
     confidence       = excluded.confidence,
     source           = excluded.source,
     updated_at       = excluded.updated_at
@@ -272,7 +308,8 @@ WHERE source = 'build_cost'
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = $1 AND type_id = $2;
 
@@ -280,7 +317,8 @@ WHERE region_id = $1 AND type_id = $2;
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = sqlc.arg(region_id)::bigint
   AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
@@ -289,7 +327,8 @@ WHERE region_id = sqlc.arg(region_id)::bigint
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = $1;
 
@@ -297,7 +336,8 @@ WHERE region_id = $1;
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
 
@@ -305,7 +345,8 @@ WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at,
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
 FROM market_item_prices
 WHERE type_id = $1
 ORDER BY region_id;

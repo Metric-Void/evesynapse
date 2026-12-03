@@ -41,13 +41,13 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		return p != nil && hasUsablePrice(*p) && now.Sub(p.UpdatedAt) < OwnFreshWindow
 	}
 	applyContractHandoff := func(p *ItemPrice, est ItemPrice) {
-		p.Sell = est.Sell
+		p.SellRef = est.SellRef
 		p.Mark = est.Mark
-		if p.Sell > 0 && p.Buy > p.Sell {
-			if p.RawBestBuy > 0 && p.RawBestBuy <= p.Sell {
-				p.Buy = p.RawBestBuy
+		if p.SellRef > 0 && p.BuyRef > p.SellRef {
+			if p.RawBestBuy > 0 && p.RawBestBuy <= p.SellRef {
+				p.BuyRef = p.RawBestBuy
 			} else {
-				p.Buy = p.Sell
+				p.BuyRef = p.SellRef
 			}
 		}
 		p.Source = SourceContractHistory
@@ -123,7 +123,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 }
 
 func hasUsablePrice(p ItemPrice) bool {
-	return p.Mark > 0 || p.Sell > 0 || p.Buy > 0
+	return p.Mark > 0 || p.SellRef > 0 || p.BuyRef > 0
 }
 
 // FromContractHistory builds an ItemPrice for a contract-derived estimate
@@ -132,8 +132,8 @@ func FromContractHistory(regionID, typeID int32, estSell float64, updatedAt time
 	return ItemPrice{
 		RegionID:   regionID,
 		TypeID:     typeID,
-		Buy:        0,
-		Sell:       estSell,
+		BuyRef:     0,
+		SellRef:    estSell,
 		Mark:       estSell,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
@@ -158,8 +158,8 @@ func FromOutsideFallback(regionID, typeID int32, sell, buy float64, sourceAsOf t
 	return ItemPrice{
 		RegionID:   regionID,
 		TypeID:     typeID,
-		Buy:        buy,
-		Sell:       sell,
+		BuyRef:     buy,
+		SellRef:    sell,
 		Mark:       mark,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
@@ -175,8 +175,8 @@ func FromBuildCost(regionID, typeID int32, buildCost float64, updatedAt time.Tim
 	return ItemPrice{
 		RegionID:   regionID,
 		TypeID:     typeID,
-		Buy:        0,
-		Sell:       buildCost,
+		BuyRef:     0,
+		SellRef:    buildCost,
 		Mark:       buildCost,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,

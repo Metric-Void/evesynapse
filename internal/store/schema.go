@@ -1250,6 +1250,12 @@ var pgBlueprintPricingSchema string
 //go:embed schema_pg/212_deal_evidence_retire_bp_medians.sql
 var pgDealEvidenceRetireBPMediansSchema string
 
+// Step 213: the engine's executable prices (hub ask and bid, best
+// orders, near depth) on market_item_prices.
+//
+//go:embed schema_pg/213_executable_prices.sql
+var pgExecutablePricesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1489,6 +1495,7 @@ func schemaSteps() []schemaStep {
 		{210, "esi_route_stats", pgESIRouteStatsSchema, ""},
 		{211, "blueprint_pricing", pgBlueprintPricingSchema, ""},
 		{212, "deal_evidence_retire_bp_medians", pgDealEvidenceRetireBPMediansSchema, ""},
+		{213, "executable_prices", pgExecutablePricesSchema, ""},
 	}
 }
 

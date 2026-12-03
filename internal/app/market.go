@@ -1001,11 +1001,11 @@ func (app *Application) attachEstimatedValue(ctx context.Context, item *marketIt
 	}
 	// Typical sell and buy stay the book's trimmed medians (their own
 	// label); the clamped figures show as Sell and Buy under the value.
-	if ip.Sell > 0 {
-		item.ClampedSell = esi.FormatISK(ip.Sell)
+	if ip.SellRef > 0 {
+		item.ClampedSell = esi.FormatISK(ip.SellRef)
 	}
-	if ip.Buy > 0 {
-		item.ClampedBuy = esi.FormatISK(ip.Buy)
+	if ip.BuyRef > 0 {
+		item.ClampedBuy = esi.FormatISK(ip.BuyRef)
 	}
 	if ip.Mark > 0 {
 		item.MarkPrice = esi.FormatISK(ip.Mark)
@@ -1047,7 +1047,7 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	}
 	unit := ip.Mark
 	if unit <= 0 {
-		unit = ip.Sell
+		unit = ip.SellRef
 	}
 	if unit <= 0 {
 		return "", ""

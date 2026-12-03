@@ -460,7 +460,7 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 			name = "Region " + strconv.FormatInt(id, 10)
 		}
 		_, market := app.marketRegionName(ctx, id)
-		if ip, hasIP := ipByRegion[id]; hasIP && (ip.Sell > 0 || ip.Buy > 0) {
+		if ip, hasIP := ipByRegion[id]; hasIP && (ip.SellRef > 0 || ip.BuyRef > 0) {
 			asOf := ip.UpdatedAt
 			if o := own[id]; o != nil && o.SweptAt.After(asOf) {
 				asOf = o.SweptAt
@@ -469,18 +469,18 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 				RegionID: id, RegionName: name, HasData: true, Market: market,
 				Active: id == item.RegionID, Age: ageText(now, asOf),
 			}
-			if ip.Sell > 0 {
-				row.TypicalSell = esi.FormatISK(ip.Sell)
+			if ip.SellRef > 0 {
+				row.TypicalSell = esi.FormatISK(ip.SellRef)
 			}
-			if ip.Buy > 0 {
-				row.TypicalBuy = esi.FormatISK(ip.Buy)
+			if ip.BuyRef > 0 {
+				row.TypicalBuy = esi.FormatISK(ip.BuyRef)
 			}
 			if ip.Source == "outside_fallback" {
 				row.Source = fallbackSourceLabel
 			} else if o := own[id]; o != nil {
 				row.Chg7 = newTrendFigure(o.SellChg7d)
 			}
-			out = append(out, ranked{row: row, sell: ip.Sell})
+			out = append(out, ranked{row: row, sell: ip.SellRef})
 			continue
 		}
 		res, ok := resolvedRegionTypicals(own[id], fb[id], now)

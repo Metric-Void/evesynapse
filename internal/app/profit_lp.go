@@ -352,7 +352,7 @@ func (app *Application) foldLPSummary(ctx context.Context, pool ledgerPool, now 
 		ip, ok := prices[u.ProductTypeID]
 		unit := ip.Mark
 		if unit <= 0 {
-			unit = ip.Sell
+			unit = ip.SellRef
 		}
 		if ok && unit > 0 {
 			m.value += unit * float64(u.Unsold)

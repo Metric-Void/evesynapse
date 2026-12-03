@@ -473,17 +473,17 @@ func piPricesByNameSides(ctx context.Context, deps module.Deps, now time.Time) (
 		if !ok {
 			continue
 		}
-		sell := ip.Sell
+		sell := ip.SellRef
 		if sell <= 0 {
 			sell = ip.Mark
 		}
 		if sell > 0 {
 			sellOut[nameByID[id]] = sell
 		}
-		if ip.Buy > 0 {
-			buyOut[nameByID[id]] = ip.Buy
+		if ip.BuyRef > 0 {
+			buyOut[nameByID[id]] = ip.BuyRef
 		}
-		if sell <= 0 && ip.Buy <= 0 {
+		if sell <= 0 && ip.BuyRef <= 0 {
 			continue
 		}
 		switch ip.Source {

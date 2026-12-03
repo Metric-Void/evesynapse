@@ -106,11 +106,11 @@ func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, r
 		if ip, ok := prices[id]; ok {
 			if ip.Mark > 0 {
 				sell = ip.Mark
-			} else if ip.Sell > 0 {
-				sell = ip.Sell
+			} else if ip.SellRef > 0 {
+				sell = ip.SellRef
 			}
-			if ip.Buy > 0 {
-				buy = ip.Buy
+			if ip.BuyRef > 0 {
+				buy = ip.BuyRef
 			}
 		}
 		ids, sells, buys = append(ids, id), append(sells, sell), append(buys, buy)

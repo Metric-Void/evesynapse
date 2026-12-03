@@ -91,7 +91,7 @@ func BlueprintEvidenceNote(evidence string, samples int) string {
 func BlueprintRowToItemPrice(row BlueprintPriceRow) ItemPrice {
 	return ItemPrice{
 		TypeID:     row.Key.TypeID,
-		Sell:       row.Price,
+		SellRef:    row.Price,
 		Mark:       row.Price,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
@@ -234,7 +234,7 @@ func estimateCopyRunsSubset(key BlueprintKey, rows []BlueprintPriceRow, gamma fl
 	}
 	return ItemPrice{
 		TypeID:     key.TypeID,
-		Sell:       price,
+		SellRef:    price,
 		Mark:       price,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
@@ -337,7 +337,7 @@ func EstimateBlueprintFormula(key BlueprintKey, inp BlueprintFormulaInput) (Item
 	}
 	return ItemPrice{
 		TypeID:     key.TypeID,
-		Sell:       price,
+		SellRef:    price,
 		Mark:       price,
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,

@@ -661,8 +661,9 @@ const pointTrendSeedKind = "point_trend_seed"
 const typicalTrimSeedKind = "typical_trim_seed"
 
 // pricingSeedKind prefixes the record of a region's one full rewrite
-// after schema 205 so market_item_prices populates every active type.
-const pricingSeedKind = "unified_pricing_seed_v1"
+// so market_item_prices populates every active type: v1 after schema
+// 205, v2 after schema 213 so every row gains its executable prices.
+const pricingSeedKind = "unified_pricing_seed_v2"
 
 // pricingAnchorRewriteKind prefixes the record of a region's one full
 // rewrite after the Layer 2 anchor seed, so every item's ItemPrice is
@@ -839,6 +840,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	stations := make(map[stationKey]*stationAccum)
 	itemPrices := make([]pricing.ItemPrice, 0, len(res.changed))
 	priceByType := make(map[int64]pricing.ItemPrice, len(res.changed))
+	hub := app.buyWalkTarget(ctx, regionID)
 	for _, typeID := range res.changed {
 		tb := nb.types[typeID]
 		var anchorPtr, hubAnchorPtr *pricing.HistoryAnchor
@@ -857,7 +859,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		qBuyTarget := pricing.TargetFillDepth(dailyVol)
 		sellsAsc := bookOrdersToPricing(tb, false)
 		buysDesc := bookOrdersToPricing(tb, true)
-		if ip, ok := pricing.ComputeItemPrice(int32(regionID), int32(typeID), sellsAsc, buysDesc, anchorPtr, hubAnchorPtr, now); ok {
+		if ip, ok := pricing.ComputeItemPrice(int32(regionID), int32(typeID), sellsAsc, buysDesc, anchorPtr, hubAnchorPtr, hub, now); ok {
 			itemPrices = append(itemPrices, ip)
 			priceByType[typeID] = ip
 		}
@@ -894,7 +896,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			continue
 		}
 		cp := a
-		if ip, ok := pricing.ComputeItemPrice(int32(regionID), int32(tID), nil, nil, &cp, nil, now); ok {
+		if ip, ok := pricing.ComputeItemPrice(int32(regionID), int32(tID), nil, nil, &cp, nil, pricing.BuyTarget{}, now); ok {
 			itemPrices = append(itemPrices, ip)
 			priceByType[tID] = ip
 		}
