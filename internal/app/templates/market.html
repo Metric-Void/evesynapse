@@ -125,16 +125,15 @@
     <div class="kpi" data-kpi="best-buy">{{template "mkt-kpi-best-buy" $item}}</div>
     {{if $item.Spread}}
     <div class="kpi sp-{{$item.SpreadBand}}">
-      <span class="kpi-k">Spread</span>
+      <span class="kpi-k">Margin at best prices</span>
       <span class="kpi-v spread-v">{{$item.Spread}}</span>{{if $item.SpreadEstimated}} <small title="Broker fee estimated: this station's fee is not on file">est.</small>{{end}}
       <span class="spread-bar" aria-hidden="true"><span{{if or (eq $item.SpreadBand "white") (eq $item.SpreadBand "red")}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "pastel"}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "green"}} class="on"{{end}}></span><span{{if eq $item.SpreadBand "blue"}} class="on"{{end}}></span></span>
       <span class="kpi-sub">{{$item.SpreadAt}}</span>
       {{if $item.SpreadGross}}<span class="kpi-sub">Gross gap {{$item.SpreadGross}}</span>{{end}}
-      {{if and $item.Trader $item.Trader.MarginPct}}<span class="kpi-sub mkt-kpi-meta">Margin at best prices: <b>{{$item.Trader.MarginPct}}</b></span>{{end}}
     </div>
     {{else if $item.SpreadThin}}
     <div class="kpi">
-      <span class="kpi-k">Spread</span>
+      <span class="kpi-k">Margin at best prices</span>
       <span class="kpi-v">Thin book</span>
       <span class="kpi-sub">{{$item.SpreadThin}}</span>
     </div>
@@ -149,10 +148,7 @@
       {{if and $item.Trader $item.Trader.Avg30}}<span class="kpi-sub mkt-kpi-meta">30 days <b>{{$item.Trader.Avg30}}</b> ISK</span>{{end}}
     </div>
     <div class="kpi">
-      <span class="kpi-k">Estimated value</span>
-      <span class="kpi-v">{{if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
-      <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
-      {{if or $item.ClampedSell $item.ClampedBuy}}<span class="kpi-sub">{{if $item.ClampedSell}}Sell <b>{{$item.ClampedSell}}</b>{{end}}{{if and $item.ClampedSell $item.ClampedBuy}} · {{end}}{{if $item.ClampedBuy}}Buy <b>{{$item.ClampedBuy}}</b>{{end}}</span>{{end}}
+      <span class="kpi-live" data-kpi="value">{{template "mkt-kpi-value" $item}}</span>
       <span class="kpi-sub mkt-kpi-meta">{{if and $item.Trader $item.Trader.AvgVol7}}7d vol/day <b>{{$item.Trader.AvgVol7}}</b>{{if not $item.BookPending}} · {{end}}{{end}}{{if not $item.BookPending}}Depth <b>{{$item.SellVolume}}</b> sell ({{$item.SellOrders}}) / <b>{{$item.BuyVolume}}</b> buy ({{$item.BuyOrders}}){{end}}</span>
     </div>
   </div>
@@ -313,29 +309,19 @@
     <div class="l-stack s5 mkt-side-stack">
       {{if $item.RegionStats}}
       <section class="l-panel foldable">
-        <h3>{{if $item.AllRegions}}Typical prices in every region{{else}}Typical prices across the hub regions{{end}}</h3>
-        <p class="mt-regions-toggle"><small>{{if $item.AllRegions}}Cheapest typical sell first. <a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}">Hub regions only</a>{{else}}<a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}&amp;regions=all">Show every region</a>{{end}}</small></p>
+        <h3>{{if $item.AllRegions}}Prices in every region{{else}}Prices across the hub regions{{end}}</h3>
+        <p class="mt-regions-toggle"><small>{{if $item.AllRegions}}Cheapest buy price first. <a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}">Hub regions only</a>{{else}}<a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}&amp;regions=all">Show every region</a>{{end}}</small></p>
         <div class="tw">
         <table>
-          <thead><tr><th>Region</th><th class="num">Typical sell</th><th class="num">Typical buy</th><th class="num" title="Typical sell now against our own daily close 7 days before">Typical ask, 7d</th><th>Updated</th></tr></thead>
+          <thead><tr><th>Region</th><th class="num">Estimated value</th><th class="num">Buy price</th><th class="num">Sells now for</th><th class="num" title="Estimated value now against its daily close 7 days before">Value, 7d</th><th>Updated</th></tr></thead>
           <tbody>
             {{range $item.RegionStats}}
-            <tr{{if .Active}} data-mkt-region="{{.RegionID}}"{{end}}>
-              <td>{{if .Active}}<strong>{{.RegionName}}</strong>{{else if .Market}}<a href="/market/?type={{$item.TypeID}}&region={{.RegionID}}">{{.RegionName}}</a>{{else}}<a href="/region/?id={{.RegionID}}">{{.RegionName}}</a>{{end}}</td>
-              {{if .HasData}}
-              <td class="num"{{if .Active}} data-live-field="typical-sell"{{end}}>{{if .TypicalSell}}{{.TypicalSell}} ISK{{else}}—{{end}}</td>
-              <td class="num"{{if .Active}} data-live-field="typical-buy"{{end}}>{{if .TypicalBuy}}{{.TypicalBuy}} ISK{{else}}—{{end}}</td>
-              <td class="num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
-              <td><small>{{if .Source}}{{.Source}} · {{end}}<time datetime="{{rfc3339 .At}}" data-live-ago{{if .Active}} data-live-field="age"{{end}}>{{.Age}}</time></small></td>
-              {{else}}
-              <td colspan="4"><small>No data yet</small></td>
-              {{end}}
-            </tr>
+            <tr{{if .Active}} data-mkt-region="{{.RegionID}}" data-kpi="region"{{end}}>{{template "mkt-region-cells" .}}</tr>
             {{end}}
           </tbody>
         </table>
         </div>
-        <p class="prose">Typical prices are the median of open orders in each region, counting only orders within 5 times of the usual price (every order counts once). Typical ask, 7d compares the typical sell now against our own daily close 7 days before.</p>
+        <p class="prose">Estimated value is our value for the item in each region. Buy price and Sells now for are what buying or selling a typical order costs or fetches at the region's hub right now. Value, 7d compares the estimated value with its daily close 7 days before.</p>
       </section>
       {{end}}
 
@@ -630,8 +616,8 @@
 <table>
   <thead><tr>
     <th><a class="mb-sorthead{{if eq .Sort "name"}} on{{end}}" href="{{.SortHref "name"}}" data-browse-link>Item <span class="mb-sortchev">{{if eq .Sort "name"}}▲{{else if eq .Sort "match"}}best match{{else}}⇅{{end}}</span></a></th>
-    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "price") (eq .Sort "cheap")}} on{{end}}" href="{{.SellSortHref}}" data-browse-link>Typical sell <span class="mb-sortchev">{{if eq .Sort "price"}}▼{{else if eq .Sort "cheap"}}▲{{else}}⇅{{end}}</span></a></th>
-    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "buy") (eq .Sort "buycheap")}} on{{end}}" href="{{.BuySortHref}}" data-browse-link>Typical buy <span class="mb-sortchev">{{if eq .Sort "buy"}}▼{{else if eq .Sort "buycheap"}}▲{{else}}⇅{{end}}</span></a></th>
+    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "price") (eq .Sort "cheap")}} on{{end}}" href="{{.SellSortHref}}" data-browse-link>Best sell <span class="mb-sortchev">{{if eq .Sort "price"}}▼{{else if eq .Sort "cheap"}}▲{{else}}⇅{{end}}</span></a></th>
+    <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "buy") (eq .Sort "buycheap")}} on{{end}}" href="{{.BuySortHref}}" data-browse-link>Best buy <span class="mb-sortchev">{{if eq .Sort "buy"}}▼{{else if eq .Sort "buycheap"}}▲{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if or (eq .Sort "rising") (eq .Sort "falling")}} on{{end}}" href="{{.ChgSortHref}}" data-browse-link>7 days <span class="mb-sortchev">{{if eq .Sort "rising"}}▼{{else if eq .Sort "falling"}}▲{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if eq .Sort "volume"}} on{{end}}" href="{{.SortHref "volume"}}" data-browse-link>Traded per day <span class="mb-sortchev">{{if eq .Sort "volume"}}▼{{else}}⇅{{end}}</span></a></th>
     <th class="mt-num"><a class="mb-sorthead{{if eq .Sort "volatile"}} on{{end}}" href="{{.SortHref "volatile"}}" data-browse-link>Daily swing <span class="mb-sortchev">{{if eq .Sort "volatile"}}▼{{else}}⇅{{end}}</span></a></th>
@@ -640,8 +626,8 @@
   {{range .Types}}
     <tr>
       <td><a href="/market/?type={{.ID}}&region={{$.Region}}">{{.Name}}</a></td>
-      <td class="mt-num">{{if .TypicalSell}}{{.TypicalSell}}{{else}}—{{end}}</td>
-      <td class="mt-num">{{if .TypicalBuy}}{{.TypicalBuy}}{{else}}—{{end}}</td>
+      <td class="mt-num">{{if .BestSell}}{{.BestSell}}{{else}}—{{end}}</td>
+      <td class="mt-num">{{if .BestBuy}}{{.BestBuy}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
       <td class="mt-num">{{if .TradedDay}}{{.TradedDay}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .Swing}}{{.Swing}}{{else}}—{{end}}</td>
@@ -650,7 +636,7 @@
   </tbody>
 </table>
 </div>
-<p><small>{{.TotalTypes}} items{{if .Current}} in {{.Current.Name}}{{end}}, prices in ISK from the latest {{.RegionName}} sweep.{{if gt .TotalPages 1}} Page {{.Page}} of {{.TotalPages}}.{{end}}{{if .PrevHref}} <a href="{{.PrevHref}}" data-browse-link>Previous</a>{{end}}{{if .NextHref}} <a href="{{.NextHref}}" data-browse-link>Next</a>{{end}}</small></p>
+<p><small>{{.TotalTypes}} items{{if .Current}} in {{.Current.Name}}{{end}}, best orders in ISK from the latest {{.RegionName}} sweep, at its trade hub where it has one.{{if gt .TotalPages 1}} Page {{.Page}} of {{.TotalPages}}.{{end}}{{if .PrevHref}} <a href="{{.PrevHref}}" data-browse-link>Previous</a>{{end}}{{if .NextHref}} <a href="{{.NextHref}}" data-browse-link>Next</a>{{end}}</small></p>
 {{else}}
 <p><small>No items here match those filters.</small></p>
 {{end}}
@@ -660,6 +646,22 @@
      row. The page renders them inline; the live market stream
      (livefeed.go) renders the same defines when a region sweep lands,
      so a streamed update matches the page exactly. */}}
+{{define "mkt-kpi-value"}}{{$item := .}}
+      <span class="kpi-k">Estimated value</span>
+      <span class="kpi-v" data-raw="{{$item.ValueRaw}}">{{if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
+      <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
+      {{if or $item.BuyPrice $item.SellsNow}}<span class="kpi-sub">{{if $item.BuyPrice}}Buy price <b>{{$item.BuyPrice}}</b>{{end}}{{if and $item.BuyPrice $item.SellsNow}} · {{end}}{{if $item.SellsNow}}Sells now for <b>{{$item.SellsNow}}</b>{{end}}{{if $item.HubScope}} in {{$item.HubScope}}{{end}}</span>{{end}}
+{{end}}
+{{define "mkt-region-cells"}}<td>{{if .Active}}<strong>{{.RegionName}}</strong>{{else if .Market}}<a href="/market/?type={{.TypeID}}&region={{.RegionID}}">{{.RegionName}}</a>{{else}}<a href="/region/?id={{.RegionID}}">{{.RegionName}}</a>{{end}}</td>
+              {{if .HasData}}
+              <td class="num">{{if .Value}}{{.Value}} ISK{{else}}—{{end}}</td>
+              <td class="num">{{if .BuyPrice}}{{.BuyPrice}} ISK{{else}}—{{end}}</td>
+              <td class="num">{{if .SellsNow}}{{.SellsNow}} ISK{{else}}—{{end}}</td>
+              <td class="num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
+              <td><small>{{if .Source}}{{.Source}} · {{end}}<time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></td>
+              {{else}}
+              <td colspan="5"><small>No data yet</small></td>
+              {{end}}{{end}}
 {{define "mkt-kpi-best-sell"}}{{$item := .}}
       <span class="kpi-k">Best sell</span>
       <span class="kpi-v" data-raw="{{$item.BestSellRaw}}">{{if $item.BestSell}}{{$item.BestSell}} <small>ISK</small>{{else}}—{{end}}</span>

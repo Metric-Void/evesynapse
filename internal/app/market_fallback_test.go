@@ -95,75 +95,6 @@ func TestParseFuzzworkAggregatesMixedOrderset(t *testing.T) {
 	}
 }
 
-func TestResolvedRegionTypicals(t *testing.T) {
-	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	own := func(age time.Duration, sell float64) *db.MarketRegionStat {
-		return &db.MarketRegionStat{
-			RegionID: 10000002, TypeID: 34, TypicalSell: sell, TypicalBuy: sell / 2,
-			SellBand: sell * 2, BuyBand: sell / 3, SellOrders: 10, BuyOrders: 9,
-			UpdatedAt: now.Add(-age), SweptAt: now.Add(-age),
-		}
-	}
-	// ownAges builds a row whose orders last changed changedAgo
-	// ago and whose book a completed sweep last verified
-	// verifiedAgo ago: the two stamps the swap must tell apart.
-	ownAges := func(changedAgo, verifiedAgo time.Duration, sell float64) *db.MarketRegionStat {
-		return &db.MarketRegionStat{
-			RegionID: 10000002, TypeID: 34, TypicalSell: sell, TypicalBuy: sell / 2,
-			SellBand: sell * 2, BuyBand: sell / 3, SellOrders: 10, BuyOrders: 9,
-			UpdatedAt: now.Add(-changedAgo), SweptAt: now.Add(-verifiedAgo),
-		}
-	}
-	fb := func(age time.Duration, sell float64) *db.MarketStatsFallback {
-		return &db.MarketStatsFallback{
-			RegionID: 10000002, TypeID: 34, MedianSell: sell, MedianBuy: sell / 2,
-			FivepctSell: sell * 1.5, FivepctBuy: sell / 3, SellOrders: 8, BuyOrders: 7,
-			Source: "fuzzwork", OrdersetID: 777, SourceAsof: now.Add(-age), FetchedAt: now,
-		}
-	}
-	cases := []struct {
-		name     string
-		own      *db.MarketRegionStat
-		fbRow    *db.MarketStatsFallback
-		wantOK   bool
-		wantSell float64
-		wantFb   bool
-	}{
-		{"own fresh beats fallback", own(30*time.Minute, 111), fb(time.Hour, 222), true, 111, false},
-		{"own stale yields to fallback", own(4*time.Hour, 111), fb(time.Hour, 222), true, 222, true},
-		{"own unchanged for hours but verified minutes ago beats fallback", ownAges(8*time.Hour, 10*time.Minute, 111), fb(time.Hour, 222), true, 111, false},
-		{"own changed recently but unverified for hours yields to fallback", ownAges(30*time.Minute, 4*time.Hour, 111), fb(time.Hour, 222), true, 222, true},
-		{"no own row, fallback speaks", nil, fb(time.Hour, 222), true, 222, true},
-		{"expired fallback is a gap", nil, fb(49*time.Hour, 222), false, 0, false},
-		{"expired fallback leaves our stale row", own(4*time.Hour, 111), fb(49*time.Hour, 222), true, 111, false},
-		{"own fresh ignores expired fallback", own(30*time.Minute, 111), fb(49*time.Hour, 222), true, 111, false},
-		{"nothing stored", nil, nil, false, 0, false},
-	}
-	for _, tc := range cases {
-		got, ok := resolvedRegionTypicals(tc.own, tc.fbRow, now)
-		if ok != tc.wantOK {
-			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if got.TypicalSell != tc.wantSell || got.Fallback != tc.wantFb {
-			t.Errorf("%s: picked sell %v fallback=%v, want %v / %v", tc.name, got.TypicalSell, got.Fallback, tc.wantSell, tc.wantFb)
-		}
-	}
-	// A verified-but-unchanged row keeps its last-changed stamp
-	// as its age: winning on swept_at must not freshen the date
-	// shown beside it.
-	got, ok := resolvedRegionTypicals(ownAges(8*time.Hour, 10*time.Minute, 111), fb(time.Hour, 222), now)
-	if !ok || got.Fallback {
-		t.Fatalf("verified-but-unchanged row: ok=%v fallback=%v, want our own row", ok, got.Fallback)
-	}
-	if want := now.Add(-8 * time.Hour); !got.AsOf.Equal(want) {
-		t.Errorf("verified-but-unchanged as-of = %v, want the last-changed stamp %v", got.AsOf, want)
-	}
-}
-
 // fuzzworkFixture is a stand-in aggregate service: an orderset
 // counter the test can advance and a CSV whose download count
 // is observable.
@@ -333,66 +264,6 @@ func seedOwnStatSwept(t *testing.T, q *db.Queries, regionID, typeID int64, typic
 	}
 }
 
-func TestFallbackStripSwap(t *testing.T) {
-	transport := &countingTransport{}
-	app, _, q := buildCorpTestApp(t, transport)
-	now := time.Now()
-
-	// The Forge: our sweep is fresh -- it wins over a fresh
-	// fallback row.
-	seedOwnStat(t, q, 10000002, 34, 111, 55, now.Add(-30*time.Minute))
-	seedFallbackRow(t, q, 10000002, 34, 222, 60, now.Add(-time.Hour))
-	// Domain: no sweep row at all -- the fallback speaks.
-	seedFallbackRow(t, q, 10000043, 34, 333, 60, now.Add(-time.Hour))
-	// Sinq Laison: our orders have not changed in hours, but a
-	// completed sweep verified them minutes ago: our row wins.
-	seedOwnStatSwept(t, q, 10000032, 34, 444, 55, now.Add(-8*time.Hour), now.Add(-10*time.Minute))
-	seedFallbackRow(t, q, 10000032, 34, 555, 60, now.Add(-time.Hour))
-	// Metropolis: our row is stale and the fallback expired --
-	// our row still shows (with its age), the expired fallback
-	// never does.
-	seedOwnStat(t, q, 10000042, 34, 666, 55, now.Add(-5*time.Hour))
-	seedFallbackRow(t, q, 10000042, 34, 777, 60, now.Add(-49*time.Hour))
-	// Heimatar: our orders changed recently but no completed
-	// sweep has verified them in hours: the fallback takes over.
-	seedOwnStatSwept(t, q, 10000030, 34, 888, 55, now.Add(-30*time.Minute), now.Add(-5*time.Hour))
-	seedFallbackRow(t, q, 10000030, 34, 999, 60, now.Add(-time.Hour))
-
-	item := &marketItem{TypeID: 34, RegionID: 10000002}
-	app.attachRegionStats(context.Background(), item)
-	byRegion := make(map[int64]marketRegionStatRow)
-	for _, row := range item.RegionStats {
-		byRegion[row.RegionID] = row
-	}
-	want := map[int64]struct {
-		sell   string
-		source string
-		has    bool
-	}{
-		10000002: {esi.FormatISK(111), "", true},
-		10000043: {esi.FormatISK(333), fallbackSourceLabel, true},
-		10000032: {esi.FormatISK(444), "", true},
-		10000042: {esi.FormatISK(666), "", true},
-		10000030: {esi.FormatISK(999), fallbackSourceLabel, true},
-	}
-	for regionID, w := range want {
-		row := byRegion[regionID]
-		if row.HasData != w.has {
-			t.Errorf("region %d: HasData = %v, want %v", regionID, row.HasData, w.has)
-			continue
-		}
-		if !w.has {
-			continue
-		}
-		if row.TypicalSell != w.sell {
-			t.Errorf("region %d: typical sell = %q, want %q", regionID, row.TypicalSell, w.sell)
-		}
-		if row.Source != w.source {
-			t.Errorf("region %d: source = %q, want %q", regionID, row.Source, w.source)
-		}
-	}
-}
-
 func getAnonPage(t *testing.T, app *Application, path string) (int, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -422,7 +293,9 @@ func TestFallbackProvenanceOnMarketPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/?type=34: status %d", code)
 	}
-	mustContain(t, "/market/?type=34", body, fallbackSourceLabel, esi.FormatISK(4.36))
+	// The engine prices the type from the fallback (labeled): its value
+	// is the midpoint of the fallback's 5% sell and median buy.
+	mustContain(t, "/market/?type=34", body, fallbackSourceLabel, esi.FormatISK((4.36*0.9+3.30)/2))
 
 	// The same row past its hard expiry: the provenance and
 	// the price both disappear.
@@ -434,7 +307,7 @@ func TestFallbackProvenanceOnMarketPage(t *testing.T) {
 	if strings.Contains(body, fallbackSourceLabel) {
 		t.Error("expired fallback still renders its provenance label on the market page")
 	}
-	if strings.Contains(body, esi.FormatISK(4.36)) {
+	if strings.Contains(body, esi.FormatISK((4.36*0.9+3.30)/2)) {
 		t.Error("expired fallback still renders its price on the market page")
 	}
 }

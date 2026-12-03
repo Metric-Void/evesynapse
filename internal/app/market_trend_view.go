@@ -397,9 +397,9 @@ func bookSpreadSeries(rows []db.ListMarketRegionStatsDailyRecentRow, broker, sal
 // allRegionsCap bounds the all-regions strip.
 const allRegionsCap = 100
 
-// attachAllRegionStats fills the regions strip with every region a
-// stored row speaks for (our sweeps and the labeled fallback),
-// cheapest typical sell first, regions with no sell orders last.
+// attachAllRegionStats fills the regions table with every region the
+// engine prices this type in (its own sweeps and the labeled fallback),
+// cheapest buy price first, regions with no hub sell order last.
 func (app *Application) attachAllRegionStats(ctx context.Context, item *marketItem) {
 	ipByRegion := make(map[int64]pricing.ItemPrice)
 	if ipRows, err := app.GetItemPricesByType(ctx, item.TypeID); err == nil {
@@ -407,38 +407,17 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 			ipByRegion[int64(ip.RegionID)] = ip
 		}
 	}
-	own := make(map[int64]*db.MarketRegionStat)
+	sweptAt := make(map[int64]time.Time)
 	if rows, err := regionStats(app.queries.ListMarketRegionStatsByType(ctx, item.TypeID)); err != nil {
 		logging.Errorf("market: region stats for type %d: %v", item.TypeID, err)
 	} else {
 		for i := range rows {
-			if rows[i].RegionID != globalMarketRegion {
-				own[rows[i].RegionID] = &rows[i]
-			}
+			sweptAt[rows[i].RegionID] = rows[i].SweptAt
 		}
 	}
-	fb := make(map[int64]*db.MarketStatsFallback)
-	if rows, err := app.queries.ListMarketStatsFallbackByType(ctx, item.TypeID); err != nil {
-		logging.Errorf("market: fallback stats for type %d: %v", item.TypeID, err)
-	} else {
-		for i := range rows {
-			fb[rows[i].RegionID] = &rows[i]
-		}
-	}
-	ids := make([]int64, 0, len(own)+len(fb)+len(ipByRegion))
-	seen := map[int64]bool{}
+	ids := make([]int64, 0, len(ipByRegion))
 	for id := range ipByRegion {
 		if id != globalMarketRegion && !isMadeUpMarketRegion(id) {
-			ids, seen[id] = append(ids, id), true
-		}
-	}
-	for id := range own {
-		if !seen[id] {
-			ids, seen[id] = append(ids, id), true
-		}
-	}
-	for id := range fb {
-		if !seen[id] {
 			ids = append(ids, id)
 		}
 	}
@@ -448,79 +427,34 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 			names[r.RegionID] = r.Name
 		}
 	}
-	type ranked struct {
-		row  marketRegionStatRow
-		sell float64
-	}
-	now := time.Now()
-	var out []ranked
+	now := time.Now().UTC()
+	closes := app.markCloses7(ctx, item.TypeID, ids, now)
+	out := make([]marketRegionStatRow, 0, len(ids))
 	for _, id := range ids {
 		name := names[id]
 		if name == "" {
 			name = "Region " + strconv.FormatInt(id, 10)
 		}
 		_, market := app.marketRegionName(ctx, id)
-		if ip, hasIP := ipByRegion[id]; hasIP && (ip.SellRef > 0 || ip.BuyRef > 0) {
-			asOf := ip.UpdatedAt
-			if o := own[id]; o != nil && o.SweptAt.After(asOf) {
-				asOf = o.SweptAt
-			}
-			row := marketRegionStatRow{
-				RegionID: id, RegionName: name, HasData: true, Market: market,
-				Active: id == item.RegionID, Age: ageText(now, asOf),
-			}
-			if ip.SellRef > 0 {
-				row.TypicalSell = esi.FormatISK(ip.SellRef)
-			}
-			if ip.BuyRef > 0 {
-				row.TypicalBuy = esi.FormatISK(ip.BuyRef)
-			}
-			if ip.Source == "outside_fallback" {
-				row.Source = fallbackSourceLabel
-			} else if o := own[id]; o != nil {
-				row.Chg7 = newTrendFigure(o.SellChg7d)
-			}
-			out = append(out, ranked{row: row, sell: ip.SellRef})
-			continue
+		row := marketRegionStatRow{TypeID: item.TypeID, RegionID: id, RegionName: name, Market: market, Active: id == item.RegionID}
+		if regionPriceRow(&row, ipByRegion[id], closes[id], sweptAt[id], now) {
+			out = append(out, row)
 		}
-		res, ok := resolvedRegionTypicals(own[id], fb[id], now)
-		if !ok {
-			continue
-		}
-		row := marketRegionStatRow{
-			RegionID: id, RegionName: name, HasData: true, Market: market,
-			Active: id == item.RegionID, Age: ageText(now, res.AsOf),
-		}
-		if res.TypicalSell > 0 {
-			row.TypicalSell = esi.FormatISK(res.TypicalSell)
-		}
-		if res.TypicalBuy > 0 {
-			row.TypicalBuy = esi.FormatISK(res.TypicalBuy)
-		}
-		if res.Fallback {
-			row.Source = fallbackSourceLabel
-		} else if o := own[id]; o != nil {
-			row.Chg7 = newTrendFigure(o.SellChg7d)
-		}
-		out = append(out, ranked{row: row, sell: res.TypicalSell})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if (a.sell > 0) != (b.sell > 0) {
-			return a.sell > 0
+		if (a.ask > 0) != (b.ask > 0) {
+			return a.ask > 0
 		}
-		if a.sell != b.sell {
-			return a.sell < b.sell
+		if a.ask != b.ask {
+			return a.ask < b.ask
 		}
-		return a.row.RegionName < b.row.RegionName
+		return a.RegionName < b.RegionName
 	})
 	if len(out) > allRegionsCap {
 		out = out[:allRegionsCap]
 	}
-	item.RegionStats = item.RegionStats[:0]
-	for _, r := range out {
-		item.RegionStats = append(item.RegionStats, r.row)
-	}
+	item.RegionStats = append(item.RegionStats[:0], out...)
 }
 
 // decorateBookChart adds the price plot's points, per-day hover

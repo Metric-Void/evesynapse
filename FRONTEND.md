@@ -904,6 +904,9 @@ KPI tiles (`.kpis` > `.kpi`) wrap as many across as fit, each at
 least `--kpi-min` wide (13rem, 11rem on `.kpis-small`); tiles on a
 short last row grow to fill it, so a lone tile never leaves a hole.
 For two across, set the tiles' `flex-basis: 40%`, not an exact half.
+A live-updated part of a tile sits in `.kpi-live` (`display: contents`,
+so its lines stay the tile's own flex items): the live feed swaps that
+span's markup by its `data-kpi` name and leaves the tile's other lines.
 
 Grid cells (`.l-grid` with `.s3`/`.s4`): in the six-track band a
 half cell left alone on its row takes the whole row.

@@ -166,10 +166,12 @@ func TestMarketItemSpreadFromBestPrices(t *testing.T) {
 		t.Fatalf("item page: status %d", code)
 	}
 	// 87.40 * 1.015 = 88.711 to buy; 87.50 * (1 - 0.015 - 0.03375)
-	// = 83.234 back: -6.2% net on a 0.1% gross gap.
+	// = 83.234 back: a -5.477 loss, -6.6% of the net sell price, on
+	// a 0.1% gross gap.
 	mustContain(t, "/market/?type=34 (best spread)", body,
-		`spread-v">-6.2%`,
+		`kpi-k">Margin at best prices`,
+		`spread-v">-6.6%`,
 		"Gross gap 0.1%",
-		"Between best buy and best sell at the hub station",
+		"Best buy and sell orders in Jita and Perimeter, after fees",
 	)
 }

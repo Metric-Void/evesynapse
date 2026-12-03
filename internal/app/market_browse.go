@@ -40,19 +40,19 @@ type marketBrowseNode struct {
 	Children    []marketBrowseNode
 }
 
-// marketBrowseType is one item row with its stat pack figures.
+// marketBrowseType is one item row: the engine's best sell and buy
+// orders at the region's hub, with its stat pack's volume and moves.
 type marketBrowseType struct {
-	ID          int64
-	Name        string
-	TypicalSell string
-	TypicalBuy  string
-	Mark        string
-	FlowAlpha   float64
-	Confidence  string
-	Source      string
-	Chg7        trendFigure
-	TradedDay   string
-	Swing       string
+	ID         int64
+	Name       string
+	BestSell   string
+	BestBuy    string
+	FlowAlpha  float64
+	Confidence string
+	Source     string
+	Chg7       trendFigure
+	TradedDay  string
+	Swing      string
 }
 
 // marketBrowseView is the browser panel.
@@ -456,14 +456,11 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 			ID: r.TypeID, Name: r.Name, Chg7: newTrendFigure(r.SellChg7d),
 			FlowAlpha: r.FlowAlpha, Confidence: r.Confidence, Source: r.Source,
 		}
-		if r.TypicalSell > 0 {
-			row.TypicalSell = esi.FormatISK(r.TypicalSell)
+		if r.BestSell > 0 {
+			row.BestSell = esi.FormatISK(r.BestSell)
 		}
-		if r.TypicalBuy > 0 {
-			row.TypicalBuy = esi.FormatISK(r.TypicalBuy)
-		}
-		if r.Mark > 0 {
-			row.Mark = esi.FormatISK(r.Mark)
+		if r.BestBuy > 0 {
+			row.BestBuy = esi.FormatISK(r.BestBuy)
 		}
 		if r.TradedPerDay > 0 {
 			row.TradedDay = esi.FormatInt(int64(r.TradedPerDay + 0.5))

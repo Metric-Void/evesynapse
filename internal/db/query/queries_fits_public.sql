@@ -214,12 +214,17 @@ ORDER BY COUNT(*) DESC, ship_type_id
 LIMIT 200;
 
 -- name: ListPublicHubStats :many
-SELECT m.region_id, m.best_sell, m.best_buy,
+-- One type's best sell and buy orders at each region's hub, from the
+-- engine (market_item_prices ask_best and bid_best: the hub scope,
+-- bait bids removed), for the public item page and its card.
+SELECT p.region_id, p.ask_best AS best_sell, p.bid_best AS best_buy,
        COALESCE(r.name, '')::text AS region_name
-FROM market_region_stats m
-LEFT JOIN sde_regions r ON r.region_id = m.region_id
-WHERE m.type_id = $1
-ORDER BY m.region_id;
+FROM market_item_prices p
+LEFT JOIN sde_regions r ON r.region_id = p.region_id
+WHERE p.type_id = $1
+  AND p.source = 'region_microstructure'
+  AND (p.ask_best > 0 OR p.bid_best > 0)
+ORDER BY p.region_id;
 
 -- name: ListPublicFitsForShip :many
 SELECT lf.id, lf.user_id, lf.name, lf.ship_type_id, lf.items_json, lf.updated_at,

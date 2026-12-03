@@ -694,15 +694,11 @@ func (app *Application) publishMarketStatRow(row db.MarketRegionStat) {
 	if !app.marketLive.hasSubscriber(row.RegionID, row.TypeID) {
 		return
 	}
+	// The statistics table's figures, typical included, are the stats
+	// row's own; the engine's figures (estimated value, buy price, sells
+	// now for) ride on the book event, rendered through the page's own
+	// templates.
 	ev := marketLiveEventFor(row)
-	if ip, ok := app.GetItemPrice(context.Background(), row.RegionID, row.TypeID); ok && int64(ip.RegionID) == row.RegionID {
-		if ip.SellRef > 0 {
-			ev.Sell.Typical = esi.FormatISK(ip.SellRef)
-		}
-		if ip.BuyRef > 0 {
-			ev.Buy.Typical = esi.FormatISK(ip.BuyRef)
-		}
-	}
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		logging.Errorf("live feed: marshal market event for type %d: %v", row.TypeID, err)
@@ -791,12 +787,23 @@ func (app *Application) publishMarketBook(regionID, typeID int64) {
 			*rows.dst = append(*rows.dst, marketBookRow{Key: row.Key, Price: row.PriceRaw, HTML: html})
 		}
 	}
-	for name, define := range map[string]string{"best-sell": "mkt-kpi-best-sell", "best-buy": "mkt-kpi-best-buy"} {
+	for name, define := range map[string]string{"best-sell": "mkt-kpi-best-sell", "best-buy": "mkt-kpi-best-buy", "value": "mkt-kpi-value"} {
 		html, ok := render(define, item)
 		if !ok {
 			return
 		}
 		ev.KPIs[name] = html
+	}
+	// The regions table's row for this region, from the same engine
+	// figures as the full render.
+	app.attachRegionStats(ctx, item)
+	for _, row := range item.RegionStats {
+		if row.Active {
+			if html, ok := render("mkt-region-cells", row); ok {
+				ev.KPIs["region"] = html
+			}
+			break
+		}
 	}
 	payload, err := json.Marshal(ev)
 	if err != nil {

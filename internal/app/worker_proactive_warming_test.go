@@ -539,8 +539,8 @@ func TestLiveRegionFragments(t *testing.T) {
 
 	// Trader fragment: the averages carry the same live-fill
 	// contract as the chart. Pending shows the loading
-	// treatment; prices come from stored hub station stats, never
-	// from query-string parameters.
+	// treatment; prices come from the engine's stored hub best
+	// orders, never from query-string parameters.
 	code, body = frag("/market/trader-fragment?region=10000002&type=34")
 	if code != http.StatusOK {
 		t.Fatalf("trader fragment: status %d", code)
@@ -557,7 +557,7 @@ func TestLiveRegionFragments(t *testing.T) {
 		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(3) + `', 10, 11, 9, 100, 5)`,
 		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(2) + `', 10.5, 11.5, 9.5, 90, 4)`,
 		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES (10000002, 34, '` + day(1) + `', 11, 12, 10, 80, 3)`,
-		`INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, typical_sell, typical_buy) VALUES (60003760, 10000002, 34, 12, 10, 5, 5, 1000, 1000, NOW(), 12, 10)`,
+		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at, ask, bid, ask_best, bid_best) VALUES (10000002, 34, 10, 12, 11, 10, 12, 0, 0, 0, 0.5, 0.5, 0.5, 5, 5, 90, 'medium', 'region_microstructure', NOW(), 12, 10, 12, 10)`,
 	} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("seed history: %v", err)
@@ -575,7 +575,7 @@ func TestLiveRegionFragments(t *testing.T) {
 
 	// Trader fragment once rows exist: the averages populate (the
 	// 7-day average paid weighs each day by units: 2825 / 270) and
-	// the margin comes from the hub station's stored bests; forged
+	// the margin comes from the engine's hub best orders; forged
 	// bs/bb query parameters are ignored.
 	code, body = frag("/market/trader-fragment?region=10000002&type=34&bs=999999&bb=1")
 	if code != http.StatusOK {

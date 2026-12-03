@@ -216,6 +216,8 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 		if ip, ok := itemPrices[id]; ok {
 			tp.RawBestBuy = ip.RawBestBuy
 			tp.RawBestSell = ip.RawBestSell
+			tp.BestBuy = ip.BidBest
+			tp.BestSell = ip.AskBest
 			tp.FlowAlpha = ip.FlowAlpha
 			tp.Confidence = ip.Confidence
 			tp.Source = ip.Source
@@ -223,11 +225,13 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			if int64(ip.RegionID) != 0 && int64(ip.RegionID) != region {
 				srcReg = int64(ip.RegionID)
 			}
-			if ip.SellRef > 0 {
-				tp.Sell = &marketwire.Price{Value: ip.SellRef, Tier: pricingTierForItemPrice(ip, module.AppraisalModeSell), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			// sell and buy are the executable prices at the hub (the
+			// engine's Ask and Bid), never its blended references.
+			if ip.Ask > 0 {
+				tp.Sell = &marketwire.Price{Value: ip.Ask, Tier: pricingTierForItemPrice(ip, module.AppraisalModeSell), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
-			if ip.BuyRef > 0 {
-				tp.Buy = &marketwire.Price{Value: ip.BuyRef, Tier: pricingTierForItemPrice(ip, module.AppraisalModeBuy), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			if ip.Bid > 0 {
+				tp.Buy = &marketwire.Price{Value: ip.Bid, Tier: pricingTierForItemPrice(ip, module.AppraisalModeBuy), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
 			if ip.Mark > 0 {
 				tp.Mark = &marketwire.Price{Value: ip.Mark, Tier: pricingTierForItemPrice(ip, module.AppraisalModeMark), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}

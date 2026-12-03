@@ -131,20 +131,6 @@ type fallbackAggregate struct {
 	SellVolume, BuyVolume                  float64
 }
 
-// resolvedTypicals is one (type, region)'s typical prices as
-// the swap picked them: the figures themselves, whose they
-// are, and when that source's data was current. Band figures
-// are the winner's own (the sweep's 9-in-10 bands, or the
-// fallback's five-percent averages) -- the two are never
-// blended into one figure.
-type resolvedTypicals struct {
-	TypicalSell, TypicalBuy float64
-	SellBand, BuyBand       float64
-	SellOrders, BuyOrders   int64
-	Fallback                bool // true: Fuzzwork's figures, not our sweep's
-	AsOf                    time.Time
-}
-
 // ownVerifiedAt is when a completed sweep last verified a
 // row's orders: the row's swept_at, the later of its own stamp
 // and its region's latest sweep (schema 198). A row that carries
@@ -159,45 +145,6 @@ func ownVerifiedAt(own *db.MarketRegionStat) time.Time {
 		return own.UpdatedAt
 	}
 	return own.SweptAt
-}
-
-// resolvedRegionTypicals applies the swap order to one
-// (type, region)'s two stored rows (either may be nil). It is
-// the single-pair resolver every consumer goes through: the
-// regions strip reads both tables in batch and resolves each
-// hub row here, and a consumer pricing one pair reads its two
-// rows and resolves the same way. ok is false when neither
-// row may speak: nothing stored, or only a fallback row past
-// its hard expiry.
-func resolvedRegionTypicals(own *db.MarketRegionStat, fb *db.MarketStatsFallback, now time.Time) (resolvedTypicals, bool) {
-	if own != nil && now.Sub(ownVerifiedAt(own)) < fallbackOwnFresh {
-		return resolvedTypicals{
-			TypicalSell: own.TypicalSell, TypicalBuy: own.TypicalBuy,
-			SellBand: own.SellBand, BuyBand: own.BuyBand,
-			SellOrders: own.SellOrders, BuyOrders: own.BuyOrders,
-			AsOf: own.UpdatedAt,
-		}, true
-	}
-	if fb != nil && now.Sub(fb.SourceAsof) < fallbackHardExpiry {
-		return resolvedTypicals{
-			TypicalSell: fb.MedianSell, TypicalBuy: fb.MedianBuy,
-			SellBand: fb.FivepctSell, BuyBand: fb.FivepctBuy,
-			SellOrders: fb.SellOrders, BuyOrders: fb.BuyOrders,
-			Fallback: true, AsOf: fb.SourceAsof,
-		}, true
-	}
-	if own != nil {
-		// Our own row, however old: it renders with its age
-		// beside it, and the fallback (absent or expired) has
-		// nothing fresher to offer.
-		return resolvedTypicals{
-			TypicalSell: own.TypicalSell, TypicalBuy: own.TypicalBuy,
-			SellBand: own.SellBand, BuyBand: own.BuyBand,
-			SellOrders: own.SellOrders, BuyOrders: own.BuyOrders,
-			AsOf: own.UpdatedAt,
-		}, true
-	}
-	return resolvedTypicals{}, false
 }
 
 // refreshFallbackPrices is the worker pass: poll the orderset

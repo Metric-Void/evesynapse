@@ -2086,6 +2086,9 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   border: 1px solid rgba(255, 110, 0, 0.16);
   border-radius: var(--r-md);
 }
+/* The live feed swaps a tile part by its data-kpi name; its lines
+   stay the tile's own flex items. */
+.kpi-live { display: contents; }
 
 /* Table figures read as body text: Eve Sans Neue at the regular
    weight, the same as everywhere else. The monospaced numeral face

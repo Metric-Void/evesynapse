@@ -1977,9 +1977,8 @@ WITH RECURSIVE tree AS (
     SELECT c.market_group_id FROM sde_market_groups c JOIN tree t ON c.parent_group_id = t.market_group_id
 )
 SELECT t.type_id, t.name,
-       COALESCE(NULLIF(rp.sell, 0), NULLIF(gp.sell, 0), rs.typical_sell, gs.typical_sell, 0)::float8 AS typical_sell,
-       COALESCE(NULLIF(rp.buy, 0), NULLIF(gp.buy, 0), rs.typical_buy, gs.typical_buy, 0)::float8 AS typical_buy,
-       COALESCE(NULLIF(rp.mark, 0), NULLIF(gp.mark, 0), NULLIF(rp.sell, 0), rs.typical_sell, gs.typical_sell, 0)::float8 AS mark,
+       COALESCE(NULLIF(rp.ask_best, 0), NULLIF(gp.ask_best, 0), 0)::float8 AS best_sell,
+       COALESCE(NULLIF(rp.bid_best, 0), NULLIF(gp.bid_best, 0), 0)::float8 AS best_buy,
        COALESCE(rp.flow_alpha, gp.flow_alpha, 0.5)::float8 AS flow_alpha,
        COALESCE(rp.confidence, gp.confidence, '')::text AS confidence,
        COALESCE(rp.source, gp.source, '')::text AS source,
@@ -2009,12 +2008,12 @@ ORDER BY
          WHEN strpos(' ' || regexp_replace(lower(t.name), '[^a-z0-9]+', ' ', 'g'), ' ' || $9::text) > 0 THEN 2
          ELSE 3 END END,
   CASE WHEN $6::text = 'match' AND strpos($7::text, 'blueprint') = 0 AND lower(t.name) LIKE '% blueprint' THEN 1 END NULLS FIRST,
-  CASE WHEN $6::text = 'match' THEN NULLIF(COALESCE(rs.avg_daily_volume_30d, gs.avg_daily_volume_30d, 0) * COALESCE(rs.typical_sell, gs.typical_sell, 0), 0) END DESC NULLS LAST,
+  CASE WHEN $6::text = 'match' THEN NULLIF(COALESCE(rs.isk_traded_7d, gs.isk_traded_7d, 0), 0) END DESC NULLS LAST,
   CASE WHEN $6::text = 'name' THEN t.name END,
-  CASE WHEN $6::text = 'price' THEN COALESCE(rs.typical_sell, gs.typical_sell) END DESC NULLS LAST,
-  CASE WHEN $6::text = 'cheap' THEN NULLIF(COALESCE(rs.typical_sell, gs.typical_sell), 0) END ASC NULLS LAST,
-  CASE WHEN $6::text = 'buy' THEN COALESCE(rs.typical_buy, gs.typical_buy) END DESC NULLS LAST,
-  CASE WHEN $6::text = 'buycheap' THEN NULLIF(COALESCE(rs.typical_buy, gs.typical_buy), 0) END ASC NULLS LAST,
+  CASE WHEN $6::text = 'price' THEN NULLIF(COALESCE(NULLIF(rp.ask_best, 0), gp.ask_best), 0) END DESC NULLS LAST,
+  CASE WHEN $6::text = 'cheap' THEN NULLIF(COALESCE(NULLIF(rp.ask_best, 0), gp.ask_best), 0) END ASC NULLS LAST,
+  CASE WHEN $6::text = 'buy' THEN NULLIF(COALESCE(NULLIF(rp.bid_best, 0), gp.bid_best), 0) END DESC NULLS LAST,
+  CASE WHEN $6::text = 'buycheap' THEN NULLIF(COALESCE(NULLIF(rp.bid_best, 0), gp.bid_best), 0) END ASC NULLS LAST,
   CASE WHEN $6::text = 'rising' THEN COALESCE(rs.sell_chg_7d, gs.sell_chg_7d) END DESC NULLS LAST,
   CASE WHEN $6::text = 'falling' THEN COALESCE(rs.sell_chg_7d, gs.sell_chg_7d) END ASC NULLS LAST,
   CASE WHEN $6::text = 'volume' THEN COALESCE(rs.avg_daily_volume_30d, gs.avg_daily_volume_30d) END DESC NULLS LAST,
@@ -2041,9 +2040,8 @@ type ListMarketBrowseTypesParams struct {
 type ListMarketBrowseTypesRow struct {
 	TypeID        int64           `json:"type_id"`
 	Name          string          `json:"name"`
-	TypicalSell   float64         `json:"typical_sell"`
-	TypicalBuy    float64         `json:"typical_buy"`
-	Mark          float64         `json:"mark"`
+	BestSell      float64         `json:"best_sell"`
+	BestBuy       float64         `json:"best_buy"`
 	FlowAlpha     float64         `json:"flow_alpha"`
 	Confidence    string          `json:"confidence"`
 	Source        string          `json:"source"`
@@ -2054,12 +2052,13 @@ type ListMarketBrowseTypesRow struct {
 }
 
 // The market browser's item list: every marketable type under a
-// market group (its whole subtree; 0 = every group), joined to the
-// region's stat pack row, filtered by name and traded volume, sorted
-// and paged in SQL. A type with no stat row lists with no figures
-// and sorts after priced ones. A type the region does not carry
-// reads the global market's row (region 19000001: PLEX trades there
-// and nowhere else).
+// market group (its whole subtree; 0 = every group), with the
+// engine's best sell and buy orders at the region's hub (the item
+// page's own figures) and the region's stat pack row for volume and
+// moves, filtered by name and traded volume, sorted and paged in SQL.
+// A type with no price lists with no figures and sorts after priced
+// ones. A type the region does not carry reads the global market's
+// rows (region 19000001: PLEX trades there and nowhere else).
 func (q *Queries) ListMarketBrowseTypes(ctx context.Context, arg ListMarketBrowseTypesParams) ([]ListMarketBrowseTypesRow, error) {
 	rows, err := q.db.Query(ctx, listMarketBrowseTypes,
 		arg.RegionID,
@@ -2085,9 +2084,8 @@ func (q *Queries) ListMarketBrowseTypes(ctx context.Context, arg ListMarketBrows
 		if err := rows.Scan(
 			&i.TypeID,
 			&i.Name,
-			&i.TypicalSell,
-			&i.TypicalBuy,
-			&i.Mark,
+			&i.BestSell,
+			&i.BestBuy,
 			&i.FlowAlpha,
 			&i.Confidence,
 			&i.Source,
