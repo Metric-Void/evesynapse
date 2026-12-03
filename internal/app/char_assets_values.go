@@ -587,18 +587,15 @@ func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Chara
 		if !ok {
 			return 0, false
 		}
-		v := ip.Mark
-		if v <= 0 {
-			v = ip.SellRef
-		}
-		return v, v > 0
+		return ip.Mark, ip.Mark > 0
 	}
+	// The cash-out figure: what the hub's buy orders pay now.
 	typeBuy := func(typeID int64) (float64, bool) {
 		ip, ok := itemPrices[typeID]
-		if !ok || ip.BuyRef <= 0 {
+		if !ok || ip.Bid <= 0 {
 			return 0, false
 		}
-		return ip.BuyRef, true
+		return ip.Bid, true
 	}
 	priceMark := func(it esi.Asset) (float64, bool) {
 		return abyssals.priceOf(it, typeMark)

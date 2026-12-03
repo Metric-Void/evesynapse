@@ -944,10 +944,8 @@ func (app *Application) killUnitPricesAtDate(ctx context.Context, types map[int6
 		return out, tiers, err
 	}
 	for id, ip := range daily {
+		// ISK destroyed is the estimated value on the kill's day.
 		u := ip.Mark
-		if u <= 0 {
-			u = ip.SellRef
-		}
 		if u <= 0 {
 			continue
 		}

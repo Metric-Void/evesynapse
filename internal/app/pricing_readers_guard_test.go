@@ -38,11 +38,6 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 		"internal/app/profit_industry.go":      "pending: industry",
 		"internal/app/profit_lp.go":            "pending: industry",
 		"internal/app/profit_page.go":          "pending: industry",
-		"internal/app/char_assets_values.go":   "pending: worth",
-		"internal/app/char_assets_matrix.go":   "pending: worth",
-		"internal/app/char_assets_panes.go":    "pending: worth",
-		"internal/app/killboard.go":            "pending: worth",
-		"internal/app/killfeed.go":             "pending: worth",
 	}
 	blendedRefQueries := map[string]string{
 		"queries_pricing.sql":          "the engine's own store",

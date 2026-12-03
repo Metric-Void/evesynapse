@@ -781,14 +781,12 @@ func (app *Application) buildAssetLookupsPriced(ctx context.Context, items, pric
 		if !ok {
 			return 0, false
 		}
+		// Worth is the estimated value; the cash-out basis is what the
+		// hub's buy orders pay now (Bid).
 		if buyBasis {
-			return ip.BuyRef, ip.BuyRef > 0
+			return ip.Bid, ip.Bid > 0
 		}
-		v := ip.Mark
-		if v <= 0 {
-			v = ip.SellRef
-		}
-		return v, v > 0
+		return ip.Mark, ip.Mark > 0
 	}
 	lk := assetLookups{
 		priceOf: typePrice,
