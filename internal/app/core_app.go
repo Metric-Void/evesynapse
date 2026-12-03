@@ -312,6 +312,9 @@ type Application struct {
 	blueprintStore *blueprintStore
 	// regionStatLocks: region id -> *sync.Mutex (regionStatLock).
 	regionStatLocks sync.Map
+	// regionVerified: region id -> time.Time, when the region's last sweep
+	// verified its whole book (market_region_sweeps; regionVerifiedTimes).
+	regionVerified sync.Map
 	// historyPrunedOn is the UTC day (histToday) history was last
 	// pruned to its window.
 	historyPrunedOn atomic.Int32
