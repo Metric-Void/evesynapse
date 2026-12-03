@@ -236,16 +236,20 @@ type marketItem struct {
 	// it fetches now, both at HubScope.
 	EstimatedSell     string // Value: esi.FormatISK of Mark, "" when unpriced
 	EstimatedSellNote string
-	ValueRaw          float64 // Mark behind EstimatedSell, for the live tile's flash direction
-	BuyPrice          string  // esi.FormatISK of Ask, "" when the hub lists no sell order
-	SellsNow          string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
-	HubScope          string  // where the executable prices and best orders count: "Jita"
-	MarkPrice         string  // flow-neutral fair mark
-	FlowBadge         string  // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
-	PriceConfidence   string  // high | medium | low | fallback
-	PriceSourceLabel  string  // plain-English provenance label
-	RegionID          int64
-	RegionName        string
+	// EstimatedSellFig is EstimatedSell with the engine's value note
+	// (pricing.ValueNote, the hub's orders for a no-market item) behind
+	// one glyph in the price hover.
+	EstimatedSellFig template.HTML
+	ValueRaw         float64 // Mark behind EstimatedSell, for the live tile's flash direction
+	BuyPrice         string  // esi.FormatISK of Ask, "" when the hub lists no sell order
+	SellsNow         string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
+	HubScope         string  // where the executable prices and best orders count: "Jita"
+	MarkPrice        string  // flow-neutral fair mark
+	FlowBadge        string  // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
+	PriceConfidence  string  // high | medium | low | fallback
+	PriceSourceLabel string  // plain-English provenance label
+	RegionID         int64
+	RegionName       string
 	// Coverage says how many member regions a combined region's
 	// figures came from, when some were missing; "" otherwise.
 	Coverage        string
@@ -1058,12 +1062,22 @@ func (app *Application) attachEstimatedValue(ctx context.Context, item *marketIt
 		return
 	}
 	item.ValueRaw = ip.Mark
-	// The executable prices, never the blended references.
-	if ip.Ask > 0 {
-		item.BuyPrice = esi.FormatISK(ip.Ask)
+	note := pricing.ValueNote(ip)
+	if ip.NoMarket {
+		// No real market: the hub's stray orders are not what the item
+		// costs or fetches; they ride in the value's note instead.
+		note = pricing.JoinNotes(note, pricing.BookNote(ip.BidBest, ip.AskBest))
+	} else {
+		// The executable prices, never the blended references.
+		if ip.Ask > 0 {
+			item.BuyPrice = esi.FormatISK(ip.Ask)
+		}
+		if ip.Bid > 0 {
+			item.SellsNow = esi.FormatISK(ip.Bid)
+		}
 	}
-	if ip.Bid > 0 {
-		item.SellsNow = esi.FormatISK(ip.Bid)
+	if item.EstimatedSell != "" {
+		item.EstimatedSellFig = priceNoted(item.EstimatedSell, "", note)
 	}
 	if int64(ip.RegionID) != item.RegionID || item.HubScope == "" {
 		name, _ := app.marketRegionName(ctx, int64(ip.RegionID))

@@ -230,7 +230,7 @@
    takes what is left: no sideways scroll at desktop widths. */
 #ap-panel-items table, .ap-reprocess table { table-layout: fixed; width: 100%; }
 #ap-panel-items th:nth-child(2) { width: 3rem; }
-#ap-panel-items th:nth-child(3) { width: 8rem; }
+#ap-panel-items th:nth-child(3) { width: 9rem; } /* a 100B+ unit and its note glyph */
 #ap-panel-items th:nth-child(4) { width: 8.5rem; }
 #ap-panel-items th:nth-child(5) { width: 7rem; }
 #ap-panel-items th:nth-child(6) { width: 8.5rem; }

@@ -345,14 +345,25 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			}
 
 			switch {
+			case hasIP && ip.NoMarket:
+				// No real market (the engine's one rule): every mode
+				// prices the estimated value, the true value where the
+				// contracts give one. The hub's lowball bids and stray
+				// asks are not its price; they ride as a note.
+				if ip.Mark > 0 {
+					al.UnitPrice = ip.Mark
+					al.LineValue = ip.Mark * float64(ln.Quantity)
+					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeMark)
+					al.AsOf = ip.UpdatedAt
+					al.Priced = true
+				}
+				al.DepthNote = pricing.BookNote(ip.BidBest, ip.AskBest)
 			case basis.CostToBuy || mode == module.AppraisalModeSell:
 				// Cost to buy: walk the hub's sell orders for the
-				// quantity. Where the engine finds no real market (a
-				// contract-history row, or a thin joke ask far above
-				// the value), the value stands instead: walking one
-				// 180B ask is not what an Avatar costs.
+				// quantity. A thin joke ask far above the value is not
+				// what the item costs: the value stands instead.
 				sl := sellBooks[ln.TypeID]
-				noMarket := hasIP && (ip.Source == pricing.SourceContractHistory || pricing.IsAskSpike(ip))
+				noMarket := hasIP && pricing.IsAskSpike(ip)
 				var w pricing.BookWalkResult
 				var total float64
 				if !noMarket {
@@ -385,7 +396,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					al.Priced = true
 					al.DepthNote = "Nothing on sale at the hub: estimated value"
 					if noMarket {
-						al.DepthNote = "No real market at the hub: estimated value"
+						al.DepthNote = pricing.JoinNotes("Joke ask at the hub: estimated value", pricing.BookNote(0, ip.AskBest))
 					}
 				}
 			case mode == module.AppraisalModeBuy:
@@ -432,7 +443,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 				// With no book read for the type, each side takes the
 				// engine's hub price (Ask, Bid), as the other modes do.
 				var sellU, buyU float64
-				noMarket := hasIP && (ip.Source == pricing.SourceContractHistory || pricing.IsAskSpike(ip))
+				noMarket := hasIP && pricing.IsAskSpike(ip)
 				if ss := sellBooks[ln.TypeID]; !noMarket {
 					if w := pricing.WalkBook(ss.orders, "sell", qty, buyTarget(ss.sourceRegionID)); w.FilledQty > 0 {
 						sellU = w.AvgUnitPrice
@@ -489,6 +500,12 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					}
 				}
 			}
+			// The engine's word on the value (no real market and what it
+			// rests on, an NPC seed, trades standing in for an empty
+			// book) leads the line's note in every mode.
+			if hasIP && al.Priced {
+				al.DepthNote = pricing.JoinNotes(pricing.ValueNote(ip), al.DepthNote)
+			}
 		}
 		if al.Priced && (al.Tier == module.AppraisalTierEstimate || (al.Tier == module.AppraisalTierOwnSplit && al.Source == pricing.SourceContractHistory)) {
 			if !tvLoaded {
@@ -498,7 +515,11 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			if tv, ok := tvMap[al.TypeID]; ok {
 				if tv.SellSamples >= 2 {
 					al.SampleCount = tv.SellSamples
-					al.EstimateBasis = trueValueBasis(tv)
+					// The engine's no-market note already names the
+					// contract basis; the line says it once.
+					if !strings.HasPrefix(al.DepthNote, pricing.NoMarketNote) {
+						al.EstimateBasis = trueValueBasis(tv)
+					}
 				}
 				al.Evidence = tvEvidenceLevel(tv.SellSource)
 			} else {

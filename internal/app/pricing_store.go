@@ -161,12 +161,14 @@ func (s *priceStore) patchMicrostructure(regionID int64, items []pricing.ItemPri
 	}
 	for _, p := range items {
 		k := pricingKey{regionID: int64(p.RegionID), typeID: int64(p.TypeID)}
-		if existing, ok := s.prices[k]; ok && existing.Source == pricing.SourceContractHistory && pricing.IsThinForContractHandoff(p) {
+		if existing, ok := s.prices[k]; ok && existing.Source == pricing.SourceContractHistory && p.NoMarket {
 			// Preserve contract_history Sell/Mark/Source while refreshing live book telemetry,
 			// capping Buy at contract Sell so stale history never inverts buy > sell.
+			// The book does not bound a no-market value: a joke ask or a
+			// lowball bid cannot drag it.
 			merged := p
 			merged.SellRef = existing.SellRef
-			merged.Mark = pricing.ClampMarkToBook(existing.Mark, p.BidBest, p.AskBest)
+			merged.Mark = existing.Mark
 			if merged.SellRef > 0 && merged.BuyRef > merged.SellRef {
 				if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.SellRef {
 					merged.BuyRef = merged.RawBestBuy
@@ -196,7 +198,7 @@ func (s *priceStore) patchFallback(items []pricing.ItemPrice, ownStaleCutoff tim
 			isOwn := existing.Source == pricing.SourceRegionMicrostructure || existing.Source == pricing.SourceHubMicrostructure
 			switch p.Source {
 			case pricing.SourceContractHistory:
-				if isOwn && !pricing.IsThinForContractHandoff(existing) {
+				if isOwn && !existing.NoMarket {
 					continue
 				}
 				merged := existing
@@ -204,7 +206,10 @@ func (s *priceStore) patchFallback(items []pricing.ItemPrice, ownStaleCutoff tim
 					merged.BuyRef = p.BuyRef
 				}
 				merged.SellRef = p.SellRef
-				merged.Mark = pricing.ClampMarkToBook(p.Mark, existing.BidBest, existing.AskBest)
+				merged.Mark = p.Mark
+				merged.NoMarket = true
+				merged.Evidence = p.Evidence
+				merged.Samples = p.Samples
 				if merged.SellRef > 0 && merged.BuyRef > merged.SellRef {
 					if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.SellRef {
 						merged.BuyRef = merged.RawBestBuy
@@ -221,7 +226,11 @@ func (s *priceStore) patchFallback(items []pricing.ItemPrice, ownStaleCutoff tim
 				if existing.Source == pricing.SourceContractHistory {
 					continue
 				}
-				if isOwn && !existing.UpdatedAt.Before(ownStaleCutoff) {
+				// Our own row speaks while it is fresh or still carries
+				// the item's real trades (HMid, kept until the history
+				// expires): an outside aggregate never replaces our own
+				// record of what the item sold for.
+				if isOwn && (!existing.UpdatedAt.Before(ownStaleCutoff) || existing.HMid > 0) {
 					continue
 				}
 			case pricing.SourceBuildCost:
@@ -485,13 +494,16 @@ func (app *Application) GetItemPrices(ctx context.Context, regionID int64, typeI
 func (app *Application) enrichContractHistoryEvidence(ctx context.Context, out map[int64]pricing.ItemPrice) {
 	var tvMap map[int64]db.TrueValue
 	for id, p := range out {
-		if p.Source == pricing.SourceContractHistory && p.Evidence == "" {
+		if p.Source == pricing.SourceContractHistory && (p.Evidence == "" || p.Samples == 0) {
 			if tvMap == nil {
 				tvMap = app.storedTrueValues(ctx)
 			}
 			if tv, ok := tvMap[id]; ok {
-				p.Evidence = tvEvidenceLevel(tv.SellSource)
-			} else {
+				if p.Evidence == "" {
+					p.Evidence = tvEvidenceLevel(tv.SellSource)
+				}
+				p.Samples = int(tv.SellSamples)
+			} else if p.Evidence == "" {
 				p.Evidence = pricing.EvidenceEstimate
 			}
 			out[id] = p
@@ -1469,6 +1481,8 @@ func upsertItemPricesTx(ctx context.Context, qtx *db.Queries, regionID int64, it
 			DailyVolumes:   make([]float64, n),
 			Confidences:    make([]string, n),
 			Sources:        make([]string, n),
+			NoMarkets:      make([]bool, n),
+			Seededs:        make([]bool, n),
 			UpdatedAt:      now.UTC(),
 		}
 		for i, it := range chunk {
@@ -1497,6 +1511,8 @@ func upsertItemPricesTx(ctx context.Context, qtx *db.Queries, regionID int64, it
 			p.DailyVolumes[i] = it.DailyVolume14d
 			p.Confidences[i] = it.Confidence
 			p.Sources[i] = it.Source
+			p.NoMarkets[i] = it.NoMarket
+			p.Seededs[i] = it.Seeded
 		}
 		if err := qtx.UpsertMarketItemPrices(ctx, p); err != nil {
 			return err
@@ -1622,6 +1638,8 @@ func dbItemPriceToPricing(r db.MarketItemPrice) pricing.ItemPrice {
 		Confidence:     r.Confidence,
 		Source:         r.Source,
 		Evidence:       evidence,
+		NoMarket:       r.NoMarket || r.Source == pricing.SourceContractHistory,
+		Seeded:         r.Seeded,
 		UpdatedAt:      r.UpdatedAt.UTC(),
 	}
 }

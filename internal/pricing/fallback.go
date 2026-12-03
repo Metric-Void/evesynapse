@@ -51,6 +51,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 			}
 		}
 		p.Source = SourceContractHistory
+		p.NoMarket = true
 		p.Confidence = ConfidenceFallback
 		p.Evidence = est.Evidence
 		p.Samples = est.Samples
@@ -61,7 +62,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p := *in.RegionMicro
 		p.Source = SourceRegionMicrostructure
 		p.Evidence = EvidenceOrderBook
-		if IsThinForContractHandoff(p) && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
+		if p.NoMarket && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
 			applyContractHandoff(&p, *in.ContractEst)
 		}
 		return p, true
@@ -71,7 +72,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p.RegionID = in.RegionID
 		p.Source = SourceHubMicrostructure
 		p.Evidence = EvidenceOrderBook
-		if IsThinForContractHandoff(p) && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
+		if p.NoMarket && in.ContractEst != nil && hasUsablePrice(*in.ContractEst) {
 			applyContractHandoff(&p, *in.ContractEst)
 			return p, true
 		}
@@ -84,7 +85,19 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 		p := *in.ContractEst
 		p.RegionID = in.RegionID
 		p.Source = SourceContractHistory
+		p.NoMarket = true
 		p.Confidence = ConfidenceFallback
+		return p, true
+	}
+	// An own row whose orders are gone but whose trades are on record
+	// (HMid, kept until the history expires) speaks before any outside
+	// aggregate: our own record of real sales beats a third party's
+	// figure (Nate 2026-12-03, Mark vs trades on prod).
+	if in.RegionMicro != nil && in.RegionMicro.HMid > 0 && hasUsablePrice(*in.RegionMicro) {
+		p := *in.RegionMicro
+		p.Source = SourceRegionMicrostructure
+		p.Confidence = ConfidenceLow
+		p.Evidence = EvidenceOrderBook
 		return p, true
 	}
 	if in.OutsideFB != nil && hasUsablePrice(*in.OutsideFB) && now.Sub(in.OutsideFB.UpdatedAt) < OutsideFallbackHardExpiry {
@@ -138,6 +151,7 @@ func FromContractHistory(regionID, typeID int32, estSell float64, updatedAt time
 		FlowAlpha:  0.5,
 		Confidence: ConfidenceFallback,
 		Source:     SourceContractHistory,
+		NoMarket:   true,
 		UpdatedAt:  updatedAt.UTC(),
 	}
 }

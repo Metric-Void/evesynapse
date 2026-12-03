@@ -631,8 +631,9 @@ type AppraisedLine struct {
 	// (or a basis-independent tier) spoke.
 	SourceRegionID int64
 	// ResearchUnmatched: a researched original (ME or TE above zero)
-	// that no stored research median covers, so it priced at the
-	// unresearched original's figure; readers say so.
+	// that no stored research median or formula covers: it stays
+	// unpriced, never priced at the unresearched original's figure (an
+	// improved blueprint is not the base); readers say so.
 	ResearchUnmatched bool
 	// SampleCount is how many listings the stored copy median,
 	// research median, or contract estimate behind the price

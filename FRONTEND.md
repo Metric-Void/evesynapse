@@ -424,6 +424,15 @@ hover or focus, so a scrolling table never clips it; a pop naming
 that has history; see the price hover ruling in the dev notes for
 when it replaces an inline sparkline column.
 
+A price note (why the price is what it is: no real market and what
+the value rests on, an NPC seeded price, a book walk, the hub's stray
+orders) never widens a cell. `module.PriceNoted(fig, card, note)` is
+the one renderer: a small `*` after the figure (`.price-note`) opens
+the note in the same layer, under the sparkline when `card` has one
+(`.spark-note`); with JS off the note rides as the title. The words
+come from the pricing engine (`pricing.ValueNote`, `pricing.BookNote`),
+never from a page.
+
 ### Chart hover columns
 
 A chart in a `.pchart` with `data-chart-scrub` gets the shared

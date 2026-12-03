@@ -170,7 +170,7 @@ func ComputeItemPrice(
 
 	conf := deriveConfidence(sellTrust, buyTrust, sellNear, buyNear, dailyVol, anchorAgeDays)
 
-	return ItemPrice{
+	out := ItemPrice{
 		RegionID:       regionID,
 		TypeID:         typeID,
 		BuyRef:         buy,
@@ -199,7 +199,10 @@ func ComputeItemPrice(
 		Source:         SourceRegionMicrostructure,
 		Evidence:       EvidenceOrderBook,
 		UpdatedAt:      now.UTC(),
-	}, true
+		Seeded:         bestSellSeeded(sellsAsc),
+	}
+	out.NoMarket = NoRealMarket(out)
+	return out, true
 }
 
 // ClampMarkToBook holds a Mark inside the live hub spread: never above
@@ -230,7 +233,7 @@ func ClampMarkToBook(mark, bidBest, askBest float64) float64 {
 // AND far above the history anchor. A one-seller wall of thousands of
 // units is never a spike.
 func IsAskSpike(p ItemPrice) bool {
-	if p.AskBest <= 0 {
+	if p.AskBest <= 0 || p.Seeded {
 		return false
 	}
 	if p.AskNearOrders >= 3 || p.AskNearVol >= TargetFillDepth(p.DailyVolume14d) {
@@ -243,12 +246,30 @@ func IsAskSpike(p ItemPrice) bool {
 	return ref > 0 && p.AskBest > ref*(1+askSpikeFraction)
 }
 
-// IsThinForContractHandoff reports whether a regional microstructure row
-// lacks an authoritative regional sell market (no sell price, or zero 14-day
-// traded volume with fewer than 2 competitive sell orders) and should yield
-// its Sell and Mark valuation to contract_history (true_values) when available.
-func IsThinForContractHandoff(p ItemPrice) bool {
-	return p.SellRef <= 0 || (p.DailyVolume14d <= 0 && p.SellNearOrders < 2)
+// NoRealMarket is the one rule for "this item has no real market here"
+// (Nate 2026-12-03): it does not trade (zero median daily volume over 14
+// days) and fewer than 2 sell orders compete near the best ask. Rare hulls
+// skip the market (the fee is not paid without a buyer lined up), so an
+// empty or lowball book is normal for them and says nothing about value;
+// the trigger is the absence of trades, never the book's shape. An NPC
+// seeded price is a real market however rarely it trades. Computed at
+// ingest into ItemPrice.NoMarket; the store merges, the fallback order and
+// every tool read the stored flag, never their own test.
+func NoRealMarket(p ItemPrice) bool {
+	return !p.Seeded && p.DailyVolume14d <= 0 && p.SellNearOrders < 2
+}
+
+// bestSellSeeded reports whether the best (lowest) sell order is an NPC
+// seed: NPC orders carry durations past MaxPlayerOrderDuration, which no
+// player order can.
+func bestSellSeeded(sellsAsc []Order) bool {
+	for _, o := range sellsAsc {
+		if o.Price <= 0 || o.VolumeRemain <= 0 {
+			continue
+		}
+		return o.Duration > MaxPlayerOrderDuration
+	}
+	return false
 }
 
 // markLeanPos is the position in [Buy, Sell] Mark centers on: 0.5 (the

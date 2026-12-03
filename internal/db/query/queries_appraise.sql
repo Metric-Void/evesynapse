@@ -122,5 +122,9 @@ ON CONFLICT (user_id) DO UPDATE SET
 -- Pasted names arrive in whatever case the player typed; the
 -- SDE's canonical case comes back with the row.
 -- name: ListSDETypesByLowerNames :many
-SELECT type_id, name FROM sde_types
-WHERE lower(name) = ANY(sqlc.arg(names)::text[]);
+-- One type per pasted name: a name several types share (the Avatar titan
+-- and an unpublished Avatar) resolves to the published market type,
+-- never whichever row came back last.
+SELECT DISTINCT ON (lower(name)) type_id, name FROM sde_types
+WHERE lower(name) = ANY(sqlc.arg(names)::text[])
+ORDER BY lower(name), (market_group_id > 0) DESC, published DESC, type_id;

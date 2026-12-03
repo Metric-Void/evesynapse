@@ -293,8 +293,9 @@ func (q *Queries) ListReprocessingOutputsForTypes(ctx context.Context, typeIds [
 }
 
 const listSDETypesByLowerNames = `-- name: ListSDETypesByLowerNames :many
-SELECT type_id, name FROM sde_types
+SELECT DISTINCT ON (lower(name)) type_id, name FROM sde_types
 WHERE lower(name) = ANY($1::text[])
+ORDER BY lower(name), (market_group_id > 0) DESC, published DESC, type_id
 `
 
 type ListSDETypesByLowerNamesRow struct {
@@ -304,6 +305,9 @@ type ListSDETypesByLowerNamesRow struct {
 
 // Pasted names arrive in whatever case the player typed; the
 // SDE's canonical case comes back with the row.
+// One type per pasted name: a name several types share (the Avatar titan
+// and an unpublished Avatar) resolves to the published market type,
+// never whichever row came back last.
 func (q *Queries) ListSDETypesByLowerNames(ctx context.Context, names []string) ([]ListSDETypesByLowerNamesRow, error) {
 	rows, err := q.db.Query(ctx, listSDETypesByLowerNames, names)
 	if err != nil {

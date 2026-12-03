@@ -162,8 +162,8 @@ type AppraisedLine struct {
 	// Pending: a mutated item queued for its rolls to be read; ask
 	// again in a few minutes.
 	Pending bool `json:"pending,omitempty"`
-	// ResearchUnmatched: a researched original priced at the
-	// unresearched original's figure, no research median covering it.
+	// ResearchUnmatched: a researched original no research median or
+	// formula covers; it is left unpriced, never priced as the base.
 	ResearchUnmatched bool  `json:"research_unmatched,omitempty"`
 	SourceRegionID    int64 `json:"source_region_id,omitempty"`
 }

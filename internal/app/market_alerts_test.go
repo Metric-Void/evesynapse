@@ -406,6 +406,7 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 		DailyVolumes: one(5000), Confidences: []string{"medium"}, Sources: []string{"region_microstructure"}, UpdatedAt: now,
 		AskBests: one(10.8), BidBests: one(10.6), Asks: one(10.8), Bids: one(10.6),
 		AskNearVols: []int64{100}, BidNearVols: []int64{100}, AskNearOrders: []int32{3}, BidNearOrders: []int32{3},
+		NoMarkets: []bool{false}, Seededs: []bool{false},
 	}); err != nil {
 		t.Fatalf("seed item price: %v", err)
 	}

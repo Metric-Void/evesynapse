@@ -222,7 +222,7 @@ func houseSellValues(prices map[int64]pricing.ItemPrice) map[int64]fitview.House
 	full := make(map[int64]fitview.HouseValue, len(prices))
 	for id, p := range prices {
 		unit, side := p.Ask, module.AppraisalModeSell
-		if unit <= 0 || p.Source == pricing.SourceContractHistory || pricing.IsAskSpike(p) {
+		if unit <= 0 || p.NoMarket || pricing.IsAskSpike(p) {
 			unit, side = p.Mark, module.AppraisalModeMark
 		}
 		if unit <= 0 {

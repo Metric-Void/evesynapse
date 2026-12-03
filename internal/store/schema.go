@@ -1272,6 +1272,11 @@ var pgStatsDailyMarkSchema string
 //go:embed schema_pg/216_contract_cost_reappraise.sql
 var pgContractCostReappraiseSchema string
 
+// Step 217: the engine's "no real market" rule and NPC seeding, stored.
+//
+//go:embed schema_pg/217_no_real_market.sql
+var pgNoRealMarketSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1515,6 +1520,7 @@ func schemaSteps() []schemaStep {
 		{214, "value_moves", pgValueMovesSchema, ""},
 		{215, "stats_daily_mark", pgStatsDailyMarkSchema, ""},
 		{216, "contract_cost_reappraise", pgContractCostReappraiseSchema, ""},
+		{217, "no_real_market", pgNoRealMarketSchema, ""},
 	}
 }
 
