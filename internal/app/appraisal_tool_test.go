@@ -1037,7 +1037,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	// Buy mode is an instant sale: it walks open buy orders from the
 	// highest price down, skipping bids whose min_volume exceeds the
 	// remaining quantity or that a trader at the hub cannot use (outside
-	// Jita and Perimeter with a range that does not reach Jita 4-4), and
+	// Jita with a range that does not reach Jita 4-4), and
 	// reports partial fills plainly.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at) VALUES
 		(10000002, 34, 1, 1, 9.50, 500, 500, 60003760, 30000142, 'station', $1),

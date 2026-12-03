@@ -448,6 +448,10 @@
 .mt-line-buy { stroke: var(--gold); }
 .mt-swatch-sell { background: var(--accent); }
 .mt-swatch-buy { background: var(--gold); }
+/* The estimated value's daily close (schema 215): the engine's line,
+   the same bright dash on every chart that draws it. */
+.mt-line-value { fill: none; stroke: var(--text-bright); stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.mt-swatch-value { height: 2px; background: repeating-linear-gradient(90deg, var(--text-bright) 0 5px, transparent 5px 8px); }
 .mt-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: 0.6; }
 .mt-chart-dates { display: flex; justify-content: space-between; color: var(--muted); }
 
@@ -644,6 +648,10 @@ td.mt-reqs { max-width: 12rem; }
 .chart-area-stop-bottom { stop-color: var(--success); stop-opacity: 0; }
 .pchart .chart-ma7 { fill: none; stroke: var(--v-ma7, #f472b6); stroke-width: 1.6; }
 .legend-ma7 { height: 2px; background: var(--v-ma7, #f472b6); }
+/* The estimated value's daily close (our engine), beside ESI's average:
+   the same bright dash as on the order book history chart. */
+.pchart .chart-value { fill: none; stroke: var(--text-bright); stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.legend-value { height: 2px; background: repeating-linear-gradient(90deg, var(--text-bright) 0 5px, transparent 5px 8px); }
 .pchart .chart-orders { fill: none; stroke: var(--v-orders, #7ac7ff); stroke-width: 1.2; }
 .pchart .orders-axis { fill: var(--v-orders, #7ac7ff); }
 .legend-orders { height: 2px; background: var(--v-orders, #7ac7ff); }
@@ -960,10 +968,12 @@ td.mt-reqs { max-width: 12rem; }
 .mt-chart svg.mt-book { display: block; width: 100%; height: auto; }
 .mt-dot-sell { fill: var(--accent); }
 .mt-dot-buy { fill: var(--gold); }
+.mt-dot-value { fill: var(--text-bright); }
 .pchart .cdot.mt-hit { fill: var(--accent); fill-opacity: 0; stroke: none; }
 .pchart .cdot.mt-hit:hover, .pchart .cdot.mt-hit:focus, .pchart .cdot.mt-hit.is-selected { fill-opacity: 0.08; stroke: none; outline: none; }
 .ctip .pf-sw.mt-swatch-sell, .ctip .ctip-sw.mt-swatch-sell { background: var(--accent); }
 .ctip .ctip-sw.mt-swatch-buy { background: var(--gold); }
+.ctip .ctip-sw.mt-swatch-value { background: var(--text-bright); }
 
 /* Profit charts v2: the running total in character bands, the fee
    share on its own right-hand scale, and cost of goods sold. */

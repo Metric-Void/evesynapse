@@ -38,11 +38,18 @@ func TestHomeWatchlistGlobalTypeReadsGlobalRegion(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed watchlist: %v", err)
 	}
-	// The typical ask is up 10.0% over 7 days in the global region.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats
-		(region_id, type_id, typical_sell, sell_chg_7d, updated_at, swept_at)
-		VALUES (19000001, 44992, 5500000, 10, $1, $1)`, now.UTC()); err != nil {
-		t.Fatalf("seed global stats row: %v", err)
+	// The estimated value is up 10.0% over 7 days in the global region.
+	for _, stmt := range []string{
+		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at, swept_at)
+		 VALUES (19000001, 44992, 5500000, $1, $1)`,
+		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,
+		 flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at)
+		 VALUES (19000001, 44992, 5400000, 5500000, 5450000, 5400000, 5500000, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $1)`,
+		`INSERT INTO market_value_moves (region_id, type_id, chg_7d, updated_at) VALUES (19000001, 44992, 10, $1)`,
+	} {
+		if _, err := conn.ExecContext(ctx, stmt, now.UTC()); err != nil {
+			t.Fatalf("seed global market rows: %v", err)
+		}
 	}
 
 	shared := &homeMarketShared{app: app, userID: user.ID}

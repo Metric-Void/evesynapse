@@ -64,7 +64,7 @@ const defaultMarketRegion = int64(10000002)
 // (pricing.HubSystems) for the pages: where the best orders, the
 // executable prices and the book walks count orders.
 var marketHubScopeNames = map[int64]string{
-	10000002: "Jita and Perimeter",
+	10000002: "Jita",
 	10000043: "Amarr",
 	10000032: "Dodixie",
 	10000030: "Rens",
@@ -239,7 +239,7 @@ type marketItem struct {
 	ValueRaw          float64 // Mark behind EstimatedSell, for the live tile's flash direction
 	BuyPrice          string  // esi.FormatISK of Ask, "" when the hub lists no sell order
 	SellsNow          string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
-	HubScope          string  // where the executable prices and best orders count: "Jita and Perimeter"
+	HubScope          string  // where the executable prices and best orders count: "Jita"
 	MarkPrice         string  // flow-neutral fair mark
 	FlowBadge         string  // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
 	PriceConfidence   string  // high | medium | low | fallback
@@ -407,12 +407,13 @@ type watchlistRow struct {
 	Name      string
 	RegionID  int64
 	Region    string
-	Current   string        // latest daily average, ", " when unknown
+	Current   string        // the estimated value (Mark), "—" when unknown
 	Spark     template.HTML // hover card for Current (storedSparkCard), empty renders plain
-	Change7   string        // "+8.2%", ", " when not computable
-	Change30  string
-	Moving    bool   // currently past the user's threshold
-	MoveText  string // "up 8.2% over 7 days", Moving only
+	Change7   string        // the value's 7-day move, "+8.2%", "—" when not computable
+	Change30  string        // the value's 30-day move
+	Traded    string        // traded 7d-vs-30d median move (market history), "—" when none
+	Moving    bool          // currently past the user's threshold
+	MoveText  string        // "up 8.2% over 7 days", Moving only
 	Threshold string
 }
 
@@ -873,6 +874,18 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 		}
 		opts := markethistory.ChartOptions{
 			Wicks: prefs.Wicks, MAChannel: prefs.MAChannel, VolumeStrip: prefs.VolumeStrip,
+		}
+		// The estimated value's daily closes over the same days: one
+		// bounded read, drawn as its own line beside ESI's average.
+		if marks, err := app.queries.ListMarketRegionStatsDailyMarks(ctx, db.ListMarketRegionStatsDailyMarksParams{
+			RegionID: regionID, TypeID: typeID, Since: chartRows[0].Date,
+		}); err != nil {
+			logging.Errorf("market: value closes for type %d in region %d: %v", typeID, regionID, err)
+		} else if len(marks) > 0 {
+			opts.Values = make(map[string]float64, len(marks))
+			for _, m := range marks {
+				opts.Values[m.Day] = m.Mark
+			}
 		}
 		if chart, ok := markethistory.BuildPriceChartRange(chartRows, displayDays, opts); ok {
 			c := chart
@@ -1362,9 +1375,10 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		places[k] = ref
 		return ref
 	}
-	// The best orders are the ones a trader at the hub can use (Jita and
-	// Perimeter for The Forge, the hub system elsewhere, the whole book
-	// in other regions), margin-scam bids skipped: the same orders the
+	// The best orders are the ones a trader at the hub can use (the hub
+	// system, Jita for The Forge, plus buy orders whose range reaches the
+	// hub station; the whole book in other regions), margin-scam bids
+	// skipped: the same orders the
 	// engine's AskBest and BidBest read. The spread card and the trading
 	// snapshot read this pair too. The book's own top row may sit
 	// outside the hub; the order table below still lists it.
@@ -1789,10 +1803,11 @@ func (app *Application) watchlistRows(ctx context.Context, entries []db.MarketWa
 			Current:   "—",
 			Change7:   "—",
 			Change30:  "—",
+			Traded:    "—",
 			Threshold: fmt.Sprintf("%g", e.ThresholdPct),
 		}
-		// The stat pack's typical ask and its changes (watchMove):
-		// the same figures the watch alerts fire on.
+		// The estimated value and its moves (watchMove): the same
+		// figures the watch alerts fire on, with the traded move beside.
 		m := move(ctx, e)
 		if m.Has {
 			row.Current = esi.FormatISK(m.Current)
@@ -1806,6 +1821,9 @@ func (app *Application) watchlistRows(ctx context.Context, entries []db.MarketWa
 		}
 		if m.Has30 {
 			row.Change30 = markethistory.FormatChangePct(m.Chg30)
+		}
+		if m.HasTraded {
+			row.Traded = markethistory.FormatChangePct(m.Traded)
 		}
 		out = append(out, row)
 	}

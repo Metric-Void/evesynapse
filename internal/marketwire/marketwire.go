@@ -79,7 +79,7 @@ type Trend struct {
 
 // TypePrice is one type's prices in one region. Sell is what buying a
 // typical order costs now and Buy what selling one fetches now, both at
-// the region's hub (The Forge: Jita and Perimeter): the depth median of
+// the region's hub (The Forge: Jita): the depth median of
 // the hub's usable orders over the fill target. BestSell and BestBuy
 // are the hub's best orders, RawBest* the whole region's. Mark is the
 // value, held inside [BestBuy, BestSell].

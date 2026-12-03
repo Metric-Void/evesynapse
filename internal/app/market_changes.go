@@ -135,35 +135,42 @@ func (app *Application) attachMarketChanges(ctx context.Context, item *marketIte
 // and still speak for a watched item; past it the row shows dashes.
 const watchFreshFor = 6 * time.Hour
 
-// watchMove is a watched item's typical ask and its 7- and 30-day
-// changes, all from the stat pack (sell_chg_7d, sell_chg_30d): one
-// measure, no fallback; a missing figure shows a dash. Watch rows and
-// watch alerts both read it, so the number a player sees is the
-// number that alerts them.
+// watchMove is a watched item's estimated value (the engine's Mark) and
+// its 7- and 30-day moves against its daily closes (market_value_moves),
+// the same measure Trends ranks on: one measure, no fallback; a missing
+// figure shows a dash. Watch rows and watch alerts both read it, so the
+// number a player sees is the number that alerts them.
 type watchMove struct {
 	Current          float64
 	Chg7, Chg30      float64
 	Has7, Has30, Has bool
+	// Traded is the traded 7d-vs-30d median move from market history,
+	// shown beside the value moves as its own stat; it never alerts.
+	Traded    float64
+	HasTraded bool
 }
 
 func (app *Application) watchMove(ctx context.Context, typeID, regionID int64) watchMove {
 	var m watchMove
-	s, err := app.queries.GetMarketStatChange7(ctx, db.GetMarketStatChange7Params{RegionID: regionID, TypeID: typeID})
+	s, err := app.queries.GetMarketValueWatch(ctx, db.GetMarketValueWatchParams{RegionID: regionID, TypeID: typeID})
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logging.Errorf("market watch: type %d in region %d: %v", typeID, regionID, err)
 		}
 		return m
 	}
-	if s.TypicalSell <= 0 || time.Since(s.SweptAt) >= watchFreshFor {
+	if s.Mark <= 0 || time.Since(s.SweptAt) >= watchFreshFor {
 		return m
 	}
-	m.Current, m.Has = s.TypicalSell, true
-	if s.SellChg7d.Valid {
-		m.Chg7, m.Has7 = s.SellChg7d.Float64, true
+	m.Current, m.Has = s.Mark, true
+	if s.Chg7d.Valid {
+		m.Chg7, m.Has7 = s.Chg7d.Float64, true
 	}
-	if s.SellChg30d.Valid {
-		m.Chg30, m.Has30 = s.SellChg30d.Float64, true
+	if s.Chg30d.Valid {
+		m.Chg30, m.Has30 = s.Chg30d.Float64, true
+	}
+	if s.MoverChg7v30.Valid {
+		m.Traded, m.HasTraded = s.MoverChg7v30.Float64, true
 	}
 	return m
 }

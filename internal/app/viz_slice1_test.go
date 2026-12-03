@@ -104,14 +104,15 @@ func TestVizChartMathAndPrefs(t *testing.T) {
 	}
 
 	// Donchian: the first displayed day's upper edge is the
-	// warmup spike on day 27 (highest 238 -> y -32), not anything
-	// inside the displayed window.
+	// warmup spike on day 27 (highest 238, above the displayed
+	// scale), not anything inside the displayed window: it is held
+	// at the band's top edge (y 12) instead of drawing outside it.
 	band := vizPoints(t, chart.ChannelPoints)
 	if len(band) != 10 {
 		t.Fatalf("channel polygon: got %d points, want 10", len(band))
 	}
-	if band[0] != [2]int{0, -32} || band[1] != [2]int{179, -32} || band[2] != [2]int{359, 27} {
-		t.Fatalf("channel upper edge: %v..., want 0,-32 179,-32 359,27", band[:3])
+	if band[0] != [2]int{0, 12} || band[1] != [2]int{179, 12} || band[2] != [2]int{359, 27} {
+		t.Fatalf("channel upper edge: %v..., want 0,12 179,12 359,27", band[:3])
 	}
 
 	// The strip: volume bars plus the orders line on its own

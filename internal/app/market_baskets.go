@@ -87,8 +87,9 @@ func (app *Application) refreshBasketValues(ctx context.Context, regionID int64,
 }
 
 // storeBasketTypeValues stores day's unified ItemPrice unit values for
-// typeIDs in regionID: Mark (headline flow-neutral value) on the primary
-// column and clamped Buy on the buy column. A side with no price is NULL.
+// typeIDs in regionID: the estimated value (Mark) on the primary column
+// and what a typical order sells for now at the hub (Bid) on the buy
+// column. A side with no price is NULL.
 func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, regionID int64, typeIDs []int64, day string) error {
 	if len(typeIDs) == 0 {
 		return nil
@@ -106,11 +107,9 @@ func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, r
 		if ip, ok := prices[id]; ok {
 			if ip.Mark > 0 {
 				sell = ip.Mark
-			} else if ip.SellRef > 0 {
-				sell = ip.SellRef
 			}
-			if ip.BuyRef > 0 {
-				buy = ip.BuyRef
+			if ip.Bid > 0 {
+				buy = ip.Bid
 			}
 		}
 		ids, sells, buys = append(ids, id), append(sells, sell), append(buys, buy)

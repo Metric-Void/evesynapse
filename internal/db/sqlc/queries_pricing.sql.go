@@ -13,7 +13,8 @@ import (
 const clearBuyOnlyUnbackedMarks = `-- name: ClearBuyOnlyUnbackedMarks :exec
 UPDATE market_item_prices
 SET mark = 0
-WHERE source IN ('region_microstructure', 'hub_microstructure')
+WHERE region_id = $1::bigint
+  AND source IN ('region_microstructure', 'hub_microstructure')
   AND sell <= 0
   AND h_mid <= 0
   AND mark > 0
@@ -21,8 +22,8 @@ WHERE source IN ('region_microstructure', 'hub_microstructure')
 
 // Clears fake Mark values on buy-only microstructure rows that have no
 // sell orders and no traded history.
-func (q *Queries) ClearBuyOnlyUnbackedMarks(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, clearBuyOnlyUnbackedMarks)
+func (q *Queries) ClearBuyOnlyUnbackedMarks(ctx context.Context, regionID int64) error {
+	_, err := q.db.Exec(ctx, clearBuyOnlyUnbackedMarks, regionID)
 	return err
 }
 
@@ -35,19 +36,25 @@ SET sell   = 0,
     h_buy  = 0,
     h_mid  = 0
 FROM market_history_anchors a
-WHERE p.region_id = a.region_id
+WHERE p.region_id = $1::bigint
+  AND p.region_id = a.region_id
   AND p.type_id = a.type_id
   AND p.source IN ('region_microstructure', 'hub_microstructure')
   AND p.raw_best_sell <= 0
-  AND a.last_history_date < $1::date
+  AND a.last_history_date < $2::date
   AND (p.sell > 0 OR p.mark > 0 OR p.h_mid > 0)
 `
+
+type ClearExpiredHistoryOnlyPricesParams struct {
+	RegionID   int64     `json:"region_id"`
+	CutoffDate time.Time `json:"cutoff_date"`
+}
 
 // Clears stale history-only carry-forward values on rows with no live sell
 // orders whose last market history trade is older than cutoff_date (90d),
 // restoring live raw_best_buy when present.
-func (q *Queries) ClearExpiredHistoryOnlyPrices(ctx context.Context, cutoffDate time.Time) error {
-	_, err := q.db.Exec(ctx, clearExpiredHistoryOnlyPrices, cutoffDate)
+func (q *Queries) ClearExpiredHistoryOnlyPrices(ctx context.Context, arg ClearExpiredHistoryOnlyPricesParams) error {
+	_, err := q.db.Exec(ctx, clearExpiredHistoryOnlyPrices, arg.RegionID, arg.CutoffDate)
 	return err
 }
 
@@ -58,7 +65,8 @@ SET sell       = CASE WHEN p.raw_best_sell > 0 THEN p.raw_best_sell ELSE 0 END,
     buy        = CASE WHEN p.raw_best_buy > 0 THEN p.raw_best_buy ELSE 0 END,
     source     = 'region_microstructure',
     confidence = 'low'
-WHERE p.source = 'contract_history'
+WHERE p.region_id = $1::bigint
+  AND p.source = 'contract_history'
   AND NOT EXISTS (
       SELECT 1 FROM true_values tv
       WHERE tv.type_id = p.type_id
@@ -70,28 +78,35 @@ WHERE p.source = 'contract_history'
 
 // Demotes contract_history rows that still have live orders when their
 // true_values contract estimate was withdrawn or invalidated.
-func (q *Queries) ClearStaleContractHistoryPrices(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, clearStaleContractHistoryPrices)
+func (q *Queries) ClearStaleContractHistoryPrices(ctx context.Context, regionID int64) error {
+	_, err := q.db.Exec(ctx, clearStaleContractHistoryPrices, regionID)
 	return err
 }
 
 const deleteBuildCostItemPricesForTypes = `-- name: DeleteBuildCostItemPricesForTypes :exec
 DELETE FROM market_item_prices
-WHERE source = 'build_cost'
-  AND type_id = ANY($1::bigint[])
+WHERE region_id = $1::bigint
+  AND source = 'build_cost'
+  AND type_id = ANY($2::bigint[])
 `
+
+type DeleteBuildCostItemPricesForTypesParams struct {
+	RegionID int64   `json:"region_id"`
+	TypeIds  []int64 `json:"type_ids"`
+}
 
 // Removes materialized build_cost rows for ship classes whose SDE recipes
 // do not represent real market value (Special Edition, Unmarketable, and
 // non-Navy Faction Capitals).
-func (q *Queries) DeleteBuildCostItemPricesForTypes(ctx context.Context, dollar_1 []int64) error {
-	_, err := q.db.Exec(ctx, deleteBuildCostItemPricesForTypes, dollar_1)
+func (q *Queries) DeleteBuildCostItemPricesForTypes(ctx context.Context, arg DeleteBuildCostItemPricesForTypesParams) error {
+	_, err := q.db.Exec(ctx, deleteBuildCostItemPricesForTypes, arg.RegionID, arg.TypeIds)
 	return err
 }
 
 const deleteEmptyStaleContractHistoryPrices = `-- name: DeleteEmptyStaleContractHistoryPrices :exec
 DELETE FROM market_item_prices p
-WHERE p.source = 'contract_history'
+WHERE p.region_id = $1::bigint
+  AND p.source = 'contract_history'
   AND p.raw_best_sell <= 0
   AND p.raw_best_buy <= 0
   AND NOT EXISTS (
@@ -105,8 +120,8 @@ WHERE p.source = 'contract_history'
 
 // Removes contract_history rows that have no live orders and whose
 // true_values contract estimate was withdrawn or invalidated.
-func (q *Queries) DeleteEmptyStaleContractHistoryPrices(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteEmptyStaleContractHistoryPrices)
+func (q *Queries) DeleteEmptyStaleContractHistoryPrices(ctx context.Context, regionID int64) error {
+	_, err := q.db.Exec(ctx, deleteEmptyStaleContractHistoryPrices, regionID)
 	return err
 }
 
@@ -664,6 +679,32 @@ func (q *Queries) ListMarketItemPriceMarksAt(ctx context.Context, arg ListMarket
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketItemPriceRegions = `-- name: ListMarketItemPriceRegions :many
+SELECT DISTINCT region_id FROM market_item_prices ORDER BY region_id
+`
+
+// The regions market_item_prices holds rows for: the maintenance
+// passes walk them one at a time under each region's sweep lock.
+func (q *Queries) ListMarketItemPriceRegions(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listMarketItemPriceRegions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var region_id int64
+		if err := rows.Scan(&region_id); err != nil {
+			return nil, err
+		}
+		items = append(items, region_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

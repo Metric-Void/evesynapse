@@ -670,6 +670,12 @@ const pricingSeedKind = "unified_pricing_seed_v2"
 // recomputed with its anchor (the first rewrite can run before the seed).
 const pricingAnchorRewriteKind = "unified_pricing_anchor_rewrite_v1"
 
+// valueMovesSeedKind prefixes the record of a region's one full rewrite
+// after schemas 214 and 215 and the value daily backfill, so
+// market_value_moves holds every priced type's value moves before Trends,
+// the watchlist and its alerts read them.
+const valueMovesSeedKind = "value_moves_seed_v1"
+
 // anchorsSeeded reports whether the one-time Layer 2 anchor seed has
 // run, remembered once seen.
 func (app *Application) anchorsSeeded(ctx context.Context) bool {
@@ -778,12 +784,13 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	trimSeed := app.regionSeedDue(ctx, typicalTrimSeedKind, regionID)
 	pricingSeed := app.regionSeedDue(ctx, pricingSeedKind, regionID)
 	anchorRewrite := app.anchorsSeeded(ctx) && app.regionSeedDue(ctx, pricingAnchorRewriteKind, regionID)
+	valueMovesSeed := app.valueDailyBackfilled(ctx) && app.regionSeedDue(ctx, valueMovesSeedKind, regionID)
 	anchorDirty := app.anchorStore.takeDirty(regionID)
 	anchorDirtySet := make(map[int64]bool, len(anchorDirty))
 	for _, t := range anchorDirty {
 		anchorDirtySet[t] = true
 	}
-	res.full = ob == nil || ob.day != day || pointSeed || trimSeed || pricingSeed || anchorRewrite
+	res.full = ob == nil || ob.day != day || pointSeed || trimSeed || pricingSeed || anchorRewrite || valueMovesSeed
 	if res.full {
 		for typeID := range nb.types {
 			res.changed = append(res.changed, typeID)
@@ -1310,6 +1317,19 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		if err := app.setRegionHistoryFigures(ctx, qtx, regionID, scope, now); err != nil {
 			return res, fmt.Errorf("history figures: %w", err)
 		}
+		// The estimated value's daily close (schema 215) and how it moved
+		// (schema 214), in every region, before the ranked movers rank on
+		// it: the watchlist and its alerts read it wherever they watch.
+		if _, err := qtx.SetMarketRegionStatsDailyMarks(ctx, db.SetMarketRegionStatsDailyMarksParams{
+			RegionID: regionID, Day: day, TypeIds: scope,
+		}); err != nil {
+			return res, fmt.Errorf("daily value closes: %w", err)
+		}
+		if _, err := qtx.RefreshMarketValueMoves(ctx, db.RefreshMarketValueMovesParams{
+			RegionID: regionID, Today: now, TypeIds: scope, Now: now,
+		}); err != nil {
+			return res, fmt.Errorf("value moves: %w", err)
+		}
 		// Ranked movers (schema 189), so Trends and Market Movers
 		// read stored rows in rank order with LIMIT only.
 		if extras {
@@ -1317,12 +1337,6 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			if err := refreshMarketMoversRankedTx(ctx, qtx, regionID, now); err != nil {
 				return res, fmt.Errorf("ranked movers: %w", err)
 			}
-		}
-		// The 30-day price line every hover card reads (schema 121).
-		if _, err := qtx.RefreshMarketStatPackSparks(ctx, db.RefreshMarketStatPackSparksParams{
-			RegionID: regionID, Today: now, TypeIds: scope,
-		}); err != nil {
-			return res, fmt.Errorf("stat pack sparks: %w", err)
 		}
 		// The change feed (schema 106) compares the traded history
 		// medians (and trailing 7-day supply/spread baseline), gated
@@ -1546,6 +1560,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 	if anchorRewrite {
 		app.markRegionSeeded(ctx, pricingAnchorRewriteKind, regionID)
+	}
+	if valueMovesSeed {
+		app.markRegionSeeded(ctx, valueMovesSeedKind, regionID)
 	}
 	if needFullLP && lpRefreshedOK {
 		app.markLPRegionRefreshed(regionID)

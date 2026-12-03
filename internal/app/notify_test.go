@@ -287,15 +287,27 @@ func TestNotifyWatchListIsAStandingState(t *testing.T) {
 	}
 }
 
-// watchStat sets a watched item's stored typical ask and its 7-day
-// change (sell_chg_7d), swept now: what watchMove and the watch alerts
-// read.
+// watchStat sets a watched item's estimated value and its stored 7-day
+// value move (market_value_moves), swept now: what watchMove and the
+// watch alerts read.
 func (f *notifyFixture) watchStat(regionID, typeID int64, chg7 float64) {
 	f.t.Helper()
-	if _, err := f.app.pool.Exec(f.ctx, `INSERT INTO market_region_stats
-		(region_id, type_id, typical_sell, sell_chg_7d, updated_at, swept_at)
-		VALUES ($1, $2, 100, $3, now(), now())
-		ON CONFLICT (region_id, type_id) DO UPDATE SET sell_chg_7d = excluded.sell_chg_7d, swept_at = excluded.swept_at`,
+	for _, stmt := range []string{
+		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at, swept_at)
+		 VALUES ($1, $2, 100, now(), now())
+		 ON CONFLICT (region_id, type_id) DO UPDATE SET swept_at = excluded.swept_at`,
+		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,
+		 flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at)
+		 VALUES ($1, $2, 95, 100, 100, 95, 100, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', now())
+		 ON CONFLICT (region_id, type_id) DO NOTHING`,
+	} {
+		if _, err := f.app.pool.Exec(f.ctx, stmt, regionID, typeID); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if _, err := f.app.pool.Exec(f.ctx, `INSERT INTO market_value_moves (region_id, type_id, chg_7d, updated_at)
+		VALUES ($1, $2, $3, now())
+		ON CONFLICT (region_id, type_id) DO UPDATE SET chg_7d = excluded.chg_7d`,
 		regionID, typeID, chg7); err != nil {
 		f.t.Fatal(err)
 	}

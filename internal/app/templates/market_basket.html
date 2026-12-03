@@ -15,7 +15,7 @@
 
 <div class="l-tiles bk-tiles">
   <div class="l-stat"><span class="l-stat-label">Worth now</span><span class="l-stat-value bk-gold"{{if .Value}} title="{{.Value}} ISK"{{end}}>{{if .Value}}{{.ValueShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">At estimated value{{if .Basket.Partial}}, some items unpriced{{end}}</span></div>
-  <div class="l-stat"><span class="l-stat-label">Sell now</span><span class="l-stat-value"{{if .ValueBuy}} title="{{.ValueBuy}} ISK"{{end}}>{{if .ValueBuy}}{{.ValueBuyShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">At typical buy, selling to buy orders in {{.Basket.RegionName}}</span></div>
+  <div class="l-stat"><span class="l-stat-label">Sells now for</span><span class="l-stat-value"{{if .ValueBuy}} title="{{.ValueBuy}} ISK"{{end}}>{{if .ValueBuy}}{{.ValueBuyShort}} <small>ISK</small>{{else}}—{{end}}</span><span class="l-stat-sub">Selling a typical order of each item to buy orders at the {{.Basket.RegionName}} hub</span></div>
   <div class="l-stat bk-chg"><span class="l-stat-label">Change</span>
     <dl class="bk-chg-list">
       <div><dt>1 day</dt><dd>{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span> <small>{{.Delta1}} ISK</small>{{else}}<small>no full day yet</small>{{end}}</dd></div>
@@ -31,7 +31,7 @@
 <div class="mt-chart">
   <div class="chart-legend">
     <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>At estimated value</span>
-    <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>At typical buy</span>
+    <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Sells now for</span>
     <span class="legend-note">{{.Days}} days · {{.Low}} to {{.High}} ISK</span>
   </div>
   <svg viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Basket value by day, {{.First}} to {{.Last}}" preserveAspectRatio="none">
@@ -40,7 +40,7 @@
   </svg>
   <div class="mt-chart-dates"><small>{{.First}}</small><small>{{.Last}}</small></div>
 </div>
-<p class="prose">Daily basket worth at estimated value and at the typical (median) buy in {{$v.Basket.RegionName}}. The history fills in one point a day.</p>
+<p class="prose">Daily basket worth at estimated value and at what each item sells for now at the {{$v.Basket.RegionName}} hub (its buy orders, for a typical order). The history fills in one point a day.</p>
 {{else}}
 <p><small>The value history fills in as {{.Basket.RegionName}} is swept, one point a day.</small></p>
 {{end}}

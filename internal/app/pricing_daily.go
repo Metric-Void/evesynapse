@@ -39,6 +39,11 @@ const (
 	// (est_value and value_buy) and stored rows in asset_item_values
 	// without waiting for a new asset snapshot.
 	assetValuesRebuildKind = "asset_values_rebuild_v2"
+	// valueDailyBackfillKind records the one fill of the estimated
+	// value's daily close (market_region_stats_daily mark, schema 215)
+	// on the daily rows stored before it; each region's value moves
+	// rewrite (valueMovesSeedKind) waits for it.
+	valueDailyBackfillKind = "value_daily_backfill_v1"
 )
 
 // snapshotItemPricesDaily writes one UTC date's immutable snapshot from
@@ -160,6 +165,121 @@ func (app *Application) maybeSeedOutsideFallbackPrices(ctx context.Context, now 
 	app.recordMarketFetch(ctx, outsideFallbackSeedKind, fetchStateOK, "")
 	if n > 0 {
 		logging.Infof("pricing: outside fallback seed wrote %d rows", n)
+	}
+}
+
+// valueDailyBackfilled reports whether the one value daily backfill has
+// run; a done answer is kept in memory.
+func (app *Application) valueDailyBackfilled(ctx context.Context) bool {
+	app.regionSeededMu.Lock()
+	done := app.regionSeeded[valueDailyBackfillKind]
+	app.regionSeededMu.Unlock()
+	if done {
+		return true
+	}
+	if _, err := app.queries.GetMarketFetchState(ctx, valueDailyBackfillKind); err != nil {
+		return false
+	}
+	app.noteRegionSeeded(valueDailyBackfillKind)
+	return true
+}
+
+// maybeBackfillDailyValues fills the estimated value's daily close
+// (schema 215) on the daily stat rows stored before the sweep began
+// writing it, once, region by region under each region's sweep lock: a
+// region with daily value snapshots (the hubs and the global market)
+// takes each day's snapshot Mark; every row still without one takes the
+// value its market history gives that day, from the same rolling series
+// the hubs' cold-start snapshots came from. History is read in bounded
+// type chunks from the table, so it runs the same in LOW_RAM_MODE.
+func (app *Application) maybeBackfillDailyValues(ctx context.Context, now time.Time) {
+	if app.valueDailyBackfilled(ctx) {
+		return
+	}
+	regions, err := app.queries.ListStatsDailyRegions(ctx)
+	if err != nil {
+		logging.Errorf("pricing: value daily backfill regions: %v", err)
+		return
+	}
+	// 75 days of history cover the value moves' 30-35 day window, the
+	// rolling series' warm-up and the 30-day line.
+	since := histDateString(histToday(now.AddDate(0, 0, -75)))
+	var filled int64
+	for _, regionID := range regions {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := app.backfillRegionDailyValues(ctx, regionID, since)
+		if err != nil {
+			if ctx.Err() == nil {
+				logging.Errorf("pricing: value daily backfill %s: %v", marketRegionLabel(regionID), err)
+			}
+			return
+		}
+		filled += n
+	}
+	app.recordMarketFetch(ctx, valueDailyBackfillKind, fetchStateOK, "")
+	app.noteRegionSeeded(valueDailyBackfillKind)
+	logging.Infof("pricing: value daily backfill filled %d daily rows in %d regions", filled, len(regions))
+}
+
+// backfillRegionDailyValues is maybeBackfillDailyValues for one region.
+func (app *Application) backfillRegionDailyValues(ctx context.Context, regionID int64, since string) (int64, error) {
+	lock := app.regionStatLock(regionID)
+	lock.Lock()
+	defer lock.Unlock()
+	filled, err := app.queries.BackfillStatsDailyMarksFromItemDaily(ctx, regionID)
+	if err != nil {
+		return 0, err
+	}
+	var afterType int64
+	for {
+		if ctx.Err() != nil {
+			return filled, ctx.Err()
+		}
+		typeIDs, err := app.queries.ListMarketHistoryTypeIDsAfter(ctx, db.ListMarketHistoryTypeIDsAfterParams{
+			RegionID: regionID, AfterTypeID: afterType, BatchLimit: lowRAMBackfillTypeChunk,
+		})
+		if err != nil {
+			return filled, err
+		}
+		if len(typeIDs) == 0 {
+			return filled, nil
+		}
+		maxType := typeIDs[len(typeIDs)-1]
+		rows, err := app.queries.ListMarketHistoryTypeChunk(ctx, db.ListMarketHistoryTypeChunkParams{
+			RegionID: regionID, AfterTypeID: afterType, MaxTypeID: maxType, SinceDate: since,
+		})
+		if err != nil {
+			return filled, err
+		}
+		byType := make(map[int64][]db.MarketHistory, len(typeIDs))
+		for _, r := range rows {
+			byType[r.TypeID] = append(byType[r.TypeID], r)
+		}
+		var ids []int64
+		var days []string
+		var marks []float64
+		for _, tID := range typeIDs {
+			for _, pt := range pricing.ComputeRollingDailySeries(int32(regionID), int32(tID), dbHistoryToPricingBars(byType[tID])) {
+				if pt.Mark > 0 {
+					ids = append(ids, tID)
+					days = append(days, pt.PriceDate.UTC().Format(time.DateOnly))
+					marks = append(marks, pt.Mark)
+				}
+			}
+		}
+		for start := 0; start < len(ids); start += sweepBatchSize {
+			end := min(start+sweepBatchSize, len(ids))
+			n, err := app.queries.SetStatsDailyMarksBatch(ctx, db.SetStatsDailyMarksBatchParams{
+				RegionID: regionID, TypeIds: ids[start:end], Days: days[start:end], Marks: marks[start:end],
+			})
+			if err != nil {
+				return filled, err
+			}
+			filled += n
+		}
+		afterType = maxType
 	}
 }
 

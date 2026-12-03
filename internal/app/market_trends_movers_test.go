@@ -61,12 +61,22 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	now := time.Now().UTC()
 	dayStr := func(offset int) string { return now.AddDate(0, 0, -offset).Format("2006-01-02") }
 
+	// seedValue sets one day's value close (market_region_stats_daily
+	// mark), what Trends ranks moves against.
+	seedValue := func(regionID, typeID int64, offset int, mark float64) {
+		t.Helper()
+		if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats_daily SET mark = $4 WHERE region_id = $1 AND type_id = $2 AND day = $3`,
+			regionID, typeID, dayStr(offset), mark); err != nil {
+			t.Fatalf("seed value close (%d,%d,-%d): %v", regionID, typeID, offset, err)
+		}
+	}
 	seedDaily := func(regionID, typeID int64, offset int, sell, buy float64) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
 			RegionID: regionID, TypeID: typeID, Day: dayStr(offset),
 			TypicalSell: sell, BestSell: sell, TypicalBuy: buy, BestBuy: buy,
 			SellOrders: 10, BuyOrders: 10, SellVolume: 10000, BuyVolume: 10000,
+			Mark: (sell + buy) / 2,
 		}); err != nil {
 			t.Fatalf("seed daily (%d,%d,-%d): %v", regionID, typeID, offset, err)
 		}
@@ -126,6 +136,11 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		}
 		seedDaily(forge, typeManipulated, d, p, 95.0)
 		seedHist(forge, typeManipulated, d, 100.0, 10_000, 2)
+	}
+	// Its value a week back sat lower, so the value really moved: raw %
+	// mode lists it, with the warning signs of a thin, one-hub market.
+	for d := 7; d <= 9; d++ {
+		seedValue(forge, typeManipulated, d, 60.0)
 	}
 
 	// 4. Delta Short Hold (Forge): baseline 100, only 3 days (-1, -2, -3) at 150
@@ -228,11 +243,16 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	if math.Abs(stAlpha.MoverScore.Float64-wantScore) > 1e-6 {
 		t.Errorf("alpha mover_score = %v, want %v", stAlpha.MoverScore.Float64, wantScore)
 	}
-	// Watchlist watchMove reads the stored typical-ask change
-	// (sell_chg_7d), never the traded mover change.
+	// Watchlist watchMove reads the stored value move (market_value_moves),
+	// the measure Trends ranks on, never the typical ask or the traded
+	// mover change.
+	var valueChg7 float64
+	if err := app.db.QueryRowContext(ctx, `SELECT chg_7d FROM market_value_moves WHERE region_id = $1 AND type_id = $2`, forge, typeConfirmedMulti).Scan(&valueChg7); err != nil {
+		t.Fatalf("alpha value move: %v", err)
+	}
 	wm := app.watchMove(ctx, typeConfirmedMulti, forge)
-	if wm.Has7 != stAlpha.SellChg7d.Valid || wm.Chg7 != stAlpha.SellChg7d.Float64 {
-		t.Errorf("watchMove(alpha) = %+v, want sell_chg_7d %+v", wm, stAlpha.SellChg7d)
+	if !wm.Has7 || wm.Chg7 != valueChg7 || valueChg7 <= 0 {
+		t.Errorf("watchMove(alpha) = %+v, want the stored rising value move %v", wm, valueChg7)
 	}
 
 	stGamma, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: forge, TypeID: typeManipulated})

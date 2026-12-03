@@ -73,17 +73,27 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 	}
 
 	// Outside movers apply the shared Trends activity floors and rank by
-	// mover_score rather than raw percentage change on thin books.
+	// the estimated value's move weighted by ISK traded (with the traded
+	// median moving the same way), never a thin book's raw percentage.
 	if _, err := app.db.ExecContext(ctx, `
 		UPDATE sde_types SET market_group_id = 910 WHERE type_id IN (900001, 900002);
 		INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES
 		  (900003, 'Thin Spike Outside', 1, 910, 1),
 		  (900004, 'Liquid Mover High', 1, 910, 1),
 		  (900005, 'Liquid Mover Low', 1, 910, 1);
-		INSERT INTO market_region_stats (region_id, type_id, typical_sell, sell_orders, sell_chg_7d, mover_chg_7v30, isk_traded_7d, avg_orders_7d, mover_score, updated_at) VALUES
-		  (10000002, 900003, 100, 10, 500.0, 500.0, 1000000, 2, 6900.0, now()),
-		  (10000002, 900004, 1000, 10, 12.0, 18.0, 500000000, 40, 360.0, now()),
-		  (10000002, 900005, 1000, 10, 25.0, 10.0, 150000000, 15, 188.0, now());
+		INSERT INTO market_region_stats (region_id, type_id, typical_sell, sell_orders, mover_chg_7v30, isk_traded_7d, avg_orders_7d, updated_at) VALUES
+		  (10000002, 900003, 100, 10, 500.0, 1000000, 2, now()),
+		  (10000002, 900004, 1000, 10, 18.0, 500000000, 40, now()),
+		  (10000002, 900005, 1000, 10, 10.0, 150000000, 15, now());
+		INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,
+		  flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at) VALUES
+		  (10000002, 900003, 90, 100, 95, 90, 100, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', now()),
+		  (10000002, 900004, 990, 1000, 995, 990, 1000, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', now()),
+		  (10000002, 900005, 990, 1000, 995, 990, 1000, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', now());
+		INSERT INTO market_value_moves (region_id, type_id, chg_7d, updated_at) VALUES
+		  (10000002, 900003, 500.0, now()),
+		  (10000002, 900004, 18.0, now()),
+		  (10000002, 900005, 12.0, now());
 	`); err != nil {
 		t.Fatalf("seed outside movers: %v", err)
 	}
@@ -96,7 +106,7 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 		hi := strings.Index(body, "Liquid Mover High")
 		lo := strings.Index(body, "Liquid Mover Low")
 		if hi < 0 || lo < 0 || hi > lo {
-			t.Errorf("outside movers order: High=%d Low=%d, want High ranked ahead of Low by mover_score", hi, lo)
+			t.Errorf("outside movers order: High=%d Low=%d, want High ranked ahead of Low by the ISK-weighted value move", hi, lo)
 		}
 	}
 	if code, _ := getPage(t, app, otherCookie, path); code != http.StatusNotFound {
