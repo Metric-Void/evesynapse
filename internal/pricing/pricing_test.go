@@ -18,7 +18,7 @@ func makeDailyBars(days int, start time.Time, fn func(i int) HistoryBar) []Histo
 
 // TestExecutablePricesHoldTheBook pins the money invariants on books from
 // the 2026-12-03 Forge sweep: Ask and Bid are real hub orders (Ask >=
-// AskBest, Bid <= BidBest), an ask outside Jita and Perimeter and a
+// AskBest, Bid <= BidBest), an ask outside Jita and a
 // margin-scam bid never set them, and Mark (worth) stays inside the hub
 // spread even when history alone would put it outside.
 func TestExecutablePricesHoldTheBook(t *testing.T) {

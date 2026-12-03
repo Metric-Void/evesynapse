@@ -2200,3 +2200,13 @@ JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_i
 LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
 LEFT JOIN market_region_sweeps w ON w.region_id = p.region_id
 WHERE p.region_id = $1 AND p.type_id = $2;
+
+-- name: ListMarketRegionStatsDailyMarks :many
+-- One (region, type)'s estimated value daily closes (schema 215) from a
+-- start day on: the item page's price history chart draws them beside
+-- ESI's daily average. Bounded by the chart's own range.
+SELECT day, mark
+FROM market_region_stats_daily
+WHERE region_id = sqlc.arg(region_id) AND type_id = sqlc.arg(type_id)
+  AND day >= sqlc.arg(since)::text AND mark > 0
+ORDER BY day;

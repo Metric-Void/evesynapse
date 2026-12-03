@@ -105,15 +105,17 @@ var HubStations = map[int64]int64{
 
 // HubSystems is each hub region's trading scope: the solar systems whose
 // orders count toward the executable prices (Ask, Bid, AskBest, BidBest)
-// and the book walks. The Forge counts Jita and Perimeter, one jump
-// away, where the trade structures hold much of the hub's volume (Nate,
-// 2026-12-02). A region with no entry uses its whole book.
+// and the book walks: each hub's own system, so a station trader at the
+// hub never pairs orders from another system (Nate, 2026-12-02: The
+// Forge is Jita only). A buy order elsewhere still counts when its range
+// reaches the hub station, since a seller at the hub fills it there. A
+// region with no entry uses its whole book.
 var HubSystems = map[int64][]int64{
-	10000002: {30000142, 30000144}, // The Forge: Jita, Perimeter
-	10000043: {30002187},           // Domain: Amarr
-	10000032: {30002659},           // Sinq Laison: Dodixie
-	10000030: {30002510},           // Heimatar: Rens
-	10000042: {30002053},           // Metropolis: Hek
+	10000002: {30000142}, // The Forge: Jita
+	10000043: {30002187}, // Domain: Amarr
+	10000032: {30002659}, // Sinq Laison: Dodixie
+	10000030: {30002510}, // Heimatar: Rens
+	10000042: {30002053}, // Metropolis: Hek
 }
 
 // HubScope returns regionID's HubSystems as a set, nil for a region

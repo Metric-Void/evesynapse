@@ -18,12 +18,13 @@
   <div class="pchart" data-chart-scrub="true">
   <div class="chart-legend">
     <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Average</span>
+    {{if $c.ValuePoints}}<span class="legend-item"><span class="legend-swatch legend-value" aria-hidden="true"></span>Estimated value</span>{{end}}
     {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>7-day moving average</span>
     <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>30-day moving average</span>
     <span class="legend-item"><span class="legend-swatch legend-channel" aria-hidden="true"></span>Donchian channel</span>{{end}}
     {{if $wickOn}}<span class="legend-item"><span class="legend-swatch legend-wick" aria-hidden="true"></span>Daily wicks</span>{{end}}
   </div>
-  <svg viewBox="0 0 {{$c.Width}} {{$c.Height}}" width="100%" role="img" aria-label="Daily average price and volume, {{$c.From}} to {{$c.To}}">
+  <svg viewBox="0 0 {{$c.Width}} {{$c.Height}}" width="100%" role="img" aria-label="Daily average price{{if $c.ValuePoints}}, estimated value{{end}} and volume, {{$c.From}} to {{$c.To}}">
     <defs><linearGradient id="chart-area-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="chart-area-stop-top"/><stop offset="1" class="chart-area-stop-bottom"/></linearGradient></defs>
     {{range $c.PriceTicks}}<line class="chart-gridline price-gridline {{.Class}}" x1="0" y1="{{.Y}}" x2="{{$c.Width}}" y2="{{.Y}}"/>{{end}}
     {{range $c.VolumeTicks}}<line class="chart-gridline volume-gridline {{.Class}}" x1="0" y1="{{.Y}}" x2="{{$c.Width}}" y2="{{.Y}}"/>{{end}}
@@ -34,9 +35,10 @@
     {{if $c.AreaPath}}<path class="chart-area" d="{{$c.AreaPath}}" fill="url(#chart-area-grad)"/>{{end}}
     {{if $c.MA30Points}}<polyline class="chart-ma30" points="{{$c.MA30Points}}"/>{{end}}
     {{if and $ma $c.MA7Path}}<path class="chart-ma7" d="{{$c.MA7Path}}" fill="none" stroke-width="1.6"/>{{end}}
+    {{if $c.ValuePoints}}<polyline class="chart-value" points="{{$c.ValuePoints}}"/>{{end}}
     {{if $c.SmoothPath}}<path class="chart-line" d="{{$c.SmoothPath}}" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>{{end}}
     {{range $c.Dots}}<circle class="chart-dot" cx="{{.X}}" cy="{{.Y}}" r="1.6"/>{{end}}
-    {{range $c.Dots}}<circle class="cdot" cx="{{.X}}" cy="{{.Y}}" r="9" tabindex="0" aria-label="{{.Title}}" data-date="{{.Date}}" data-avg="{{.Average}}" data-high="{{.Highest}}" data-low="{{.Lowest}}" data-vol="{{.Volume}}" data-orders="{{.Orders}}"{{if .MA7}} data-ma7="{{.MA7}}"{{end}}{{if .MA30}} data-ma30="{{.MA30}}"{{end}}></circle>{{end}}
+    {{range $c.Dots}}<circle class="cdot" cx="{{.X}}" cy="{{.Y}}" r="9" tabindex="0" aria-label="{{.Title}}" data-date="{{.Date}}" data-avg="{{.Average}}" data-high="{{.Highest}}" data-low="{{.Lowest}}" data-vol="{{.Volume}}" data-orders="{{.Orders}}"{{if .MA7}} data-ma7="{{.MA7}}"{{end}}{{if .MA30}} data-ma30="{{.MA30}}"{{end}}{{if .Value}} data-value="{{.Value}}"{{end}}></circle>{{end}}
     {{range $c.PriceTicks}}<text class="chart-axis-label price-axis {{.Class}}" x="2" y="{{.LabelY}}">{{.Label}}</text>{{end}}
     {{range $c.VolumeTicks}}<text class="chart-axis-label volume-axis {{.Class}}" x="{{$c.Width}}" y="{{.LabelY}}">{{.Label}}</text>{{end}}
     {{range $c.OrderTicks}}<text class="chart-axis-label orders-axis {{.Class}}" x="2" y="{{.LabelY}}">{{.Label}}</text>{{end}}
@@ -79,9 +81,9 @@
   <h4>Last recorded days</h4>
   <div class="tw">
   <table data-cards="off">
-    <thead><tr><th>Date</th><th>Average</th><th>High</th><th>Low</th><th>Volume</th></tr></thead>
+    <thead><tr><th>Date</th><th>Average</th><th>High</th><th>Low</th><th>Volume</th><th>Estimated value</th></tr></thead>
     <tbody>
-    {{range $c.Recent}}<tr><td>{{.Date}}</td><td>{{.Average}}</td><td>{{.Highest}}</td><td>{{.Lowest}}</td><td>{{.Volume}}</td></tr>{{end}}
+    {{range $c.Recent}}<tr><td>{{.Date}}</td><td>{{.Average}}</td><td>{{.Highest}}</td><td>{{.Lowest}}</td><td>{{.Volume}}</td><td>{{if .Value}}{{.Value}}{{else}}—{{end}}</td></tr>{{end}}
     </tbody>
   </table>
   </div>

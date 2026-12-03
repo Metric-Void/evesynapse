@@ -172,6 +172,6 @@ func TestMarketItemSpreadFromBestPrices(t *testing.T) {
 		`kpi-k">Margin at best prices`,
 		`spread-v">-6.6%`,
 		"Gross gap 0.1%",
-		"Best buy and sell orders in Jita and Perimeter, after fees",
+		"Best buy and sell orders in Jita, after fees",
 	)
 }

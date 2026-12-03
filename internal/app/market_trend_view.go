@@ -231,10 +231,27 @@ func buildBookChart(rows []db.ListMarketRegionStatsDailyRecentRow, extended bool
 			lo, hi = math.Min(lo, v), math.Max(hi, v)
 		}
 	}
+	// The scale follows the estimated value (and the best orders on the
+	// extended chart) when the rows carry it: a typical median within 3
+	// times of the value's range widens it, one further out (a book of
+	// joke asks) is drawn clipped at the edge instead of flattening every
+	// other line. Without values the typicals set the scale.
+	vlo, vhi := math.Inf(1), math.Inf(-1)
 	for _, r := range rows {
-		consider(r.TypicalSell)
-		consider(r.TypicalBuy)
+		if r.Mark > 0 {
+			vlo, vhi = math.Min(vlo, r.Mark), math.Max(vhi, r.Mark)
+		}
+	}
+	hasValue := !math.IsInf(vlo, 0)
+	near := func(v float64) bool { return !hasValue || (v >= vlo/3 && v <= vhi*3) }
+	for _, r := range rows {
 		consider(r.Mark)
+		if near(r.TypicalSell) {
+			consider(r.TypicalSell)
+		}
+		if near(r.TypicalBuy) {
+			consider(r.TypicalBuy)
+		}
 		if extended {
 			consider(r.BestSell)
 			consider(r.BestBuy)
@@ -248,7 +265,10 @@ func buildBookChart(rows []db.ListMarketRegionStatsDailyRecentRow, extended bool
 	}
 	n := len(rows)
 	x := func(i int) float64 { return padX + float64(i)*float64(w-2*padX)/float64(n-1) }
-	y := func(v float64) float64 { return padTop + (hi-v)/(hi-lo)*float64(h-padTop-padBottom) }
+	y := func(v float64) float64 {
+		v = math.Max(lo, math.Min(hi, v)) // a far typical clips at the edge
+		return padTop + (hi-v)/(hi-lo)*float64(h-padTop-padBottom)
+	}
 	line := func(pick func(db.ListMarketRegionStatsDailyRecentRow) float64) string {
 		var b strings.Builder
 		for i, r := range rows {

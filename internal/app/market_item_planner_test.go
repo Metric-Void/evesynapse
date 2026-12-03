@@ -77,7 +77,7 @@ func TestTraderStatsWindowsAndMargin(t *testing.T) {
 
 func TestMarketItemChartMarkupAndSnapshot(t *testing.T) {
 	// Include better orders outside the hub scope (New Caldari, not
-	// Jita or Perimeter) so the test pins that the Trading snapshot
+	// Jita) so the test pins that the Trading snapshot
 	// margin uses the hub's best sell (20) and best buy (10), not
 	// region extremes.
 	book := `[

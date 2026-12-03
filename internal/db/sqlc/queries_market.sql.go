@@ -3109,6 +3109,48 @@ func (q *Queries) ListMarketRegionStatsDailyFirstSince(ctx context.Context, arg 
 	return items, nil
 }
 
+const listMarketRegionStatsDailyMarks = `-- name: ListMarketRegionStatsDailyMarks :many
+SELECT day, mark
+FROM market_region_stats_daily
+WHERE region_id = $1 AND type_id = $2
+  AND day >= $3::text AND mark > 0
+ORDER BY day
+`
+
+type ListMarketRegionStatsDailyMarksParams struct {
+	RegionID int64  `json:"region_id"`
+	TypeID   int64  `json:"type_id"`
+	Since    string `json:"since"`
+}
+
+type ListMarketRegionStatsDailyMarksRow struct {
+	Day  string  `json:"day"`
+	Mark float64 `json:"mark"`
+}
+
+// One (region, type)'s estimated value daily closes (schema 215) from a
+// start day on: the item page's price history chart draws them beside
+// ESI's daily average. Bounded by the chart's own range.
+func (q *Queries) ListMarketRegionStatsDailyMarks(ctx context.Context, arg ListMarketRegionStatsDailyMarksParams) ([]ListMarketRegionStatsDailyMarksRow, error) {
+	rows, err := q.db.Query(ctx, listMarketRegionStatsDailyMarks, arg.RegionID, arg.TypeID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketRegionStatsDailyMarksRow
+	for rows.Next() {
+		var i ListMarketRegionStatsDailyMarksRow
+		if err := rows.Scan(&i.Day, &i.Mark); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketRegionStatsDailyRecent = `-- name: ListMarketRegionStatsDailyRecent :many
 SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, mark
 FROM market_region_stats_daily

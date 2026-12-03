@@ -214,6 +214,7 @@ type PriceChart struct {
 	SmoothPath  string // cubic Bezier path through the daily-average points
 	AreaPath    string // closed area under the smooth price line, down to BaseY
 	MA7Path     string // smoothed 7-day moving-average path
+	ValuePoints string // polyline of the estimated value's daily close (ChartOptions.Values)
 	Dots        []Dot
 	Bars        []Bar
 	Recent      []Day // newest first, capped at RecentChartDays
@@ -251,6 +252,11 @@ type ChartOptions struct {
 	Wicks       bool
 	MAChannel   bool
 	VolumeStrip bool
+	// Values is the estimated value's daily close (our engine's Mark,
+	// market_region_stats_daily) by date, drawn as its own line beside
+	// ESI's average and given to each day's tip and table row; empty
+	// draws no value line.
+	Values map[string]float64
 }
 
 // AxisTick is one labelled gridline on a price or volume
@@ -288,6 +294,7 @@ type Day struct {
 	Orders  string // esi.FormatInt: orders that traded that day
 	MA7     string // the 7-day average price, esi.FormatISK ("" before 7 days)
 	MA30    string // the 30-day average price, esi.FormatISK ("" before 30 days)
+	Value   string // the estimated value's daily close, esi.FormatISK ("" when none)
 	Title   string // "<date>: average X ISK · high … · low … · volume …"
 }
 
@@ -373,10 +380,32 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 	minP, maxP := math.Inf(1), math.Inf(-1)
 	var maxV int64
 	var maxOrd int64
-	for _, r := range disp {
+	// The scale holds every daily average and estimated value. A day's
+	// high or low widens it only within 3 times of that range: one
+	// outlier trade (a 4.9M print on a 240K item) is drawn clipped at
+	// the edge, its figure still in the tip and the table, instead of
+	// flattening every line.
+	core := func(r db.MarketHistory) (float64, float64) {
 		lo, hi := r.Average, r.Average
+		if v := opts.Values[r.Date]; v > 0 && !legacy {
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
+		return lo, hi
+	}
+	cmin, cmax := math.Inf(1), math.Inf(-1)
+	for _, r := range disp {
+		lo, hi := core(r)
+		cmin, cmax = math.Min(cmin, lo), math.Max(cmax, hi)
+	}
+	for _, r := range disp {
+		lo, hi := core(r)
 		if !legacy {
-			lo, hi = r.Lowest, r.Highest
+			if r.Lowest > 0 && r.Lowest >= cmin/3 {
+				lo = math.Min(lo, r.Lowest)
+			}
+			if r.Highest <= cmax*3 {
+				hi = math.Max(hi, r.Highest)
+			}
 		}
 		if lo < minP {
 			minP = lo
@@ -463,6 +492,7 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 		return i * (ChartWidth - 1) / (len(disp) - 1)
 	}
 	y := func(avg float64) int {
+		avg = math.Max(minP, math.Min(maxP, avg)) // an outlier high or low clips at the edge
 		frac := (avg - minP) / (maxP - minP)
 		return priceBottom - int(frac*float64(priceH))
 	}
@@ -484,6 +514,9 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 		g := len(rows) - display + i // global index of the day
 		day.MA7 = movingAt(g, 7)
 		day.MA30 = movingAt(g, 30)
+		if v := opts.Values[r.Date]; v > 0 {
+			day.Value = esi.FormatISK(v)
+		}
 		chart.Dots = append(chart.Dots, Dot{X: px, Y: py, Day: day})
 		pts = append(pts, fmt.Sprintf("%d,%d", px, py))
 		if opts.VolumeStrip && maxV > 0 && r.Volume > 0 {
@@ -544,6 +577,16 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 			chart.MA30Points = movingAverage30(rows, start, x, y)
 			chart.ChannelPoints = donchianBand(rows, start, x, y)
 		}
+		// The estimated value's daily close, on the same price scale.
+		var vals []string
+		for i, r := range disp {
+			if v := opts.Values[r.Date]; v > 0 {
+				vals = append(vals, fmt.Sprintf("%d,%d", x(i), y(v)))
+			}
+		}
+		if len(vals) > 1 {
+			chart.ValuePoints = strings.Join(vals, " ")
+		}
 		if opts.VolumeStrip && maxOrd > 0 {
 			var ord []string
 			for i, r := range disp {
@@ -559,7 +602,11 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 	// from every row read, warmup included, so the table keeps
 	// its full span whatever range the chart displays.
 	for i := len(rows) - 1; i >= 0 && len(chart.Recent) < RecentChartDays; i-- {
-		chart.Recent = append(chart.Recent, dayFigures(rows[i]))
+		day := dayFigures(rows[i])
+		if v := opts.Values[rows[i].Date]; v > 0 {
+			day.Value = esi.FormatISK(v)
+		}
+		chart.Recent = append(chart.Recent, day)
 	}
 	chart.From = disp[0].Date
 	chart.To = disp[len(disp)-1].Date
