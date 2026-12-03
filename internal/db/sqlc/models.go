@@ -1889,6 +1889,8 @@ type MarketItemPrice struct {
 	BidNearVol     int64     `json:"bid_near_vol"`
 	AskNearOrders  int32     `json:"ask_near_orders"`
 	BidNearOrders  int32     `json:"bid_near_orders"`
+	NoMarket       bool      `json:"no_market"`
+	Seeded         bool      `json:"seeded"`
 }
 
 type MarketItemPriceDaily struct {

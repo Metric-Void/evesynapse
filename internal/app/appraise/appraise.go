@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
+	"html/template"
 	"math"
 	"net/http"
 	"net/url"
@@ -896,6 +897,10 @@ type resultLine struct {
 	Name      string
 	Qty       string
 	UnitPrice string
+	// UnitFig is UnitPrice with the line's price note (Note) behind one
+	// glyph in the price hover (module.PriceNoted): the note never widens
+	// the row.
+	UnitFig   template.HTML
 	LineValue string
 	TierLabel string
 	AskNote   string // live contract asks behind an unpriced line, with the warning
@@ -1223,6 +1228,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 				globalCounts[ln.Tier]++
 			}
 			rl.UnitPrice = esi.FormatISK(ln.UnitPrice)
+			rl.UnitFig = module.PriceNoted(rl.UnitPrice, "", ln.Note)
 			rl.LineValue = esi.FormatISK(ln.LineValue)
 			if maxLine > 0 {
 				share := max(int(math.Round(100*ln.LineValue/maxLine)), 3)

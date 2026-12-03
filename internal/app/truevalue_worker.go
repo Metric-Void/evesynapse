@@ -588,6 +588,11 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		samples = dedupeSamplesByContract(samples)
 		row := db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion}
 		est, source, count, ok := rankContractEvidence(samples, tvRuleContractOnly, now)
+		if !ok {
+			if e, src, n, sold := rankContractEvidence(samples, tvRuleAnySale, now); sold {
+				est, source, count, ok = e, src, n, true
+			}
+		}
 		row.SellSamples = int64(count)
 		row.SellSource = source
 		if ok {
@@ -998,6 +1003,13 @@ var (
 	// 2026-12-02): sales trade slowly, so likely sales count back to the
 	// blueprint evidence retention, and likely sales and asks need 5.
 	tvRuleBlueprint = tvEvidenceRule{SaleWindow: tvBPEvidenceRetention, AskWindow: tvSampleWindow, MinSold: tvBPMinConfirmed, MinLikely: tvBPMinLikely, MinAsk: tvBPMinAsk}
+	// tvRuleAnySale: the last word for an item with no real market whose
+	// stronger rules found too few samples (Nate 2026-12-03): any recorded
+	// or likely sale speaks, labeled with its count, before an outside
+	// aggregate prices a 600B hull at 1.4M. Asks alone never speak here.
+	// Ships and contract-only items only: never blueprints, whose
+	// observations do not tell copies, researched and base apart.
+	tvRuleAnySale = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 1, MinLikely: 1, MinAsk: math.MaxInt}
 )
 
 // rankContractEvidence prices one type's (or blueprint variant's)
@@ -1252,6 +1264,13 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 	for _, list := range [][]int64{pending, evidenceTypes} {
 		for _, typeID := range list {
 			est, source, count, ok := pricing.price(typeID)
+			if !ok {
+				// Hulls move slowly: any sale on record, however old
+				// the fit lets it be, speaks before an outside figure.
+				if e, src, n, sold := rankEvidenceTiers(samplesByType[typeID], tvRuleAnySale); sold {
+					est, source, count, ok = e, src, n, true
+				}
+			}
 			row := db.TrueValue{
 				TypeID:         typeID,
 				BuildCost:      ladders[typeID],

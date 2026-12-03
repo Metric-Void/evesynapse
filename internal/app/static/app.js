@@ -5723,6 +5723,9 @@
   function show(fig) {
     var pop = fig.querySelector(".spark-pop");
     if (!pop) return;
+    // A noted price carries its note as the title for JS off; the
+    // layer shows it here, so the native tooltip would only repeat it.
+    if (fig.hasAttribute("title")) fig.removeAttribute("title");
     var l = ensure();
     l.innerHTML = pop.innerHTML;
     l.className = pop.getAttribute("data-layer") || "";

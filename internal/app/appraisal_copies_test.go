@@ -501,5 +501,5 @@ Rifter Blueprint`}})
 	}
 	body, _, _ = postAnonAppraisal(t, app, url.Values{"items": {`Rifter Blueprint (BPO, ME 9, TE 18)`}})
 	mustContain(t, "paste researched original formula", body,
-		"Our blueprint estimate", "estimated from BPO &#43; research time", "Priced 1 of 1 lines")
+		"Our blueprint estimate", "estimated from BPO + research time", "Priced 1 of 1 lines")
 }

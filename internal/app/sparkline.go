@@ -179,6 +179,11 @@ func sparkFigFallback(fig any, card template.HTML) template.HTML {
 	return sparkWrap(fig, card, true)
 }
 
+// priceNoted is module.PriceNoted, the one price note renderer.
+func priceNoted(fig any, card template.HTML, note string) template.HTML {
+	return module.PriceNoted(fig, card, note)
+}
+
 func sparkWrap(fig any, card template.HTML, fallback bool) template.HTML {
 	var inner template.HTML
 	switch f := fig.(type) {

@@ -165,7 +165,8 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
+    no_market, seeded
 FROM market_item_prices
 WHERE region_id = $1 AND type_id = $2
 `
@@ -206,6 +207,8 @@ func (q *Queries) GetMarketItemPrice(ctx context.Context, arg GetMarketItemPrice
 		&i.BidNearVol,
 		&i.AskNearOrders,
 		&i.BidNearOrders,
+		&i.NoMarket,
+		&i.Seeded,
 	)
 	return i, err
 }
@@ -717,7 +720,8 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
+    no_market, seeded
 FROM market_item_prices
 WHERE region_id = $1
 `
@@ -759,6 +763,8 @@ func (q *Queries) ListMarketItemPricesByRegion(ctx context.Context, regionID int
 			&i.BidNearVol,
 			&i.AskNearOrders,
 			&i.BidNearOrders,
+			&i.NoMarket,
+			&i.Seeded,
 		); err != nil {
 			return nil, err
 		}
@@ -775,7 +781,8 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
+    no_market, seeded
 FROM market_item_prices
 WHERE type_id = $1
 ORDER BY region_id
@@ -818,6 +825,8 @@ func (q *Queries) ListMarketItemPricesByType(ctx context.Context, typeID int64) 
 			&i.BidNearVol,
 			&i.AskNearOrders,
 			&i.BidNearOrders,
+			&i.NoMarket,
+			&i.Seeded,
 		); err != nil {
 			return nil, err
 		}
@@ -834,7 +843,8 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
+    no_market, seeded
 FROM market_item_prices
 WHERE region_id = ANY($1::bigint[])
 `
@@ -876,6 +886,8 @@ func (q *Queries) ListMarketItemPricesForRegions(ctx context.Context, regionIds 
 			&i.BidNearVol,
 			&i.AskNearOrders,
 			&i.BidNearOrders,
+			&i.NoMarket,
+			&i.Seeded,
 		); err != nil {
 			return nil, err
 		}
@@ -892,7 +904,8 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders
+    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
+    no_market, seeded
 FROM market_item_prices
 WHERE region_id = $1::bigint
   AND type_id = ANY($2::bigint[])
@@ -940,6 +953,8 @@ func (q *Queries) ListMarketItemPricesForTypes(ctx context.Context, arg ListMark
 			&i.BidNearVol,
 			&i.AskNearOrders,
 			&i.BidNearOrders,
+			&i.NoMarket,
+			&i.Seeded,
 		); err != nil {
 			return nil, err
 		}
@@ -1115,7 +1130,7 @@ INSERT INTO market_item_prices (
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
     ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol,
-    ask_near_orders, bid_near_orders
+    ask_near_orders, bid_near_orders, no_market, seeded
 )
 SELECT
     $1::bigint,
@@ -1144,28 +1159,21 @@ SELECT
     unnest($24::bigint[]),
     unnest($25::bigint[]),
     unnest($26::integer[]),
-    unnest($27::integer[])
+    unnest($27::integer[]),
+    unnest($28::boolean[]),
+    unnest($29::boolean[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
-    buy              = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
+    buy              = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                              AND market_item_prices.sell > 0 AND excluded.buy > market_item_prices.sell
                             THEN CASE WHEN excluded.raw_best_buy > 0 AND excluded.raw_best_buy <= market_item_prices.sell
                                       THEN excluded.raw_best_buy ELSE market_item_prices.sell END
                             ELSE excluded.buy END,
-    sell             = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
+    sell             = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                             THEN market_item_prices.sell ELSE excluded.sell END,
-    mark             = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
-                            -- The kept contract Mark is held inside the new hub
-                            -- spread, as ClampMarkToBook does in Go.
-                            THEN CASE WHEN market_item_prices.mark <= 0
-                                       OR (excluded.bid_best > 0 AND excluded.ask_best > 0 AND excluded.bid_best >= excluded.ask_best)
-                                      THEN market_item_prices.mark
-                                      ELSE GREATEST(LEAST(market_item_prices.mark,
-                                                          CASE WHEN excluded.ask_best > 0 THEN excluded.ask_best ELSE market_item_prices.mark END),
-                                                    CASE WHEN excluded.bid_best > 0 THEN excluded.bid_best ELSE 0 END)
-                                 END
+    mark             = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
+                            -- The kept contract Mark: the book never bounds a
+                            -- no-market value (a joke ask cannot drag it).
+                            THEN market_item_prices.mark
                             ELSE excluded.mark END,
     raw_best_buy     = excluded.raw_best_buy,
     raw_best_sell    = excluded.raw_best_sell,
@@ -1177,6 +1185,8 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     bid_near_vol     = excluded.bid_near_vol,
     ask_near_orders  = excluded.ask_near_orders,
     bid_near_orders  = excluded.bid_near_orders,
+    no_market        = excluded.no_market,
+    seeded           = excluded.seeded,
     h_sell           = excluded.h_sell,
     h_buy            = excluded.h_buy,
     h_mid            = excluded.h_mid,
@@ -1186,14 +1196,11 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     sell_near_orders = excluded.sell_near_orders,
     buy_near_orders  = excluded.buy_near_orders,
     daily_volume_14d = excluded.daily_volume_14d,
-    confidence       = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
+    confidence       = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                             THEN market_item_prices.confidence ELSE excluded.confidence END,
-    source           = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
+    source           = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                             THEN market_item_prices.source ELSE excluded.source END,
-    updated_at       = CASE WHEN market_item_prices.source = 'contract_history'
-                             AND (excluded.sell <= 0 OR (excluded.daily_volume_14d <= 0 AND excluded.sell_near_orders < 2))
+    updated_at       = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                             THEN market_item_prices.updated_at ELSE excluded.updated_at END
 `
 
@@ -1225,6 +1232,8 @@ type UpsertMarketItemPricesParams struct {
 	BidNearVols    []int64   `json:"bid_near_vols"`
 	AskNearOrders  []int32   `json:"ask_near_orders"`
 	BidNearOrders  []int32   `json:"bid_near_orders"`
+	NoMarkets      []bool    `json:"no_markets"`
+	Seededs        []bool    `json:"seededs"`
 }
 
 func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketItemPricesParams) error {
@@ -1256,6 +1265,8 @@ func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketIt
 		arg.BidNearVols,
 		arg.AskNearOrders,
 		arg.BidNearOrders,
+		arg.NoMarkets,
+		arg.Seededs,
 	)
 	return err
 }
@@ -1265,19 +1276,20 @@ INSERT INTO market_item_prices (
     region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at
+    confidence, source, updated_at, no_market
 )
-SELECT
-    $1::bigint,
-    unnest($2::bigint[]),
-    unnest($3::float8[]),
-    unnest($4::float8[]),
-    unnest($5::float8[]),
-    0::float8, 0::float8, 0::float8, 0::float8, 0::float8,
+SELECT region_id, type_id, buy, sell, mark, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8,
     0.5::float8, 0::float8, 0::float8, 0::integer, 0::integer, 0::float8,
-    unnest($6::text[]),
-    unnest($7::text[]),
-    unnest($8::timestamptz[])
+    confidence, source, updated_at, source = 'contract_history'
+FROM (SELECT
+    $1::bigint AS region_id,
+    unnest($2::bigint[]) AS type_id,
+    unnest($3::float8[]) AS buy,
+    unnest($4::float8[]) AS sell,
+    unnest($5::float8[]) AS mark,
+    unnest($6::text[]) AS confidence,
+    unnest($7::text[]) AS source,
+    unnest($8::timestamptz[]) AS updated_at) AS f
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     buy              = CASE
                            WHEN excluded.buy > 0 THEN excluded.buy
@@ -1287,16 +1299,10 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                            ELSE market_item_prices.buy
                        END,
     sell             = excluded.sell,
-    -- A contract Mark is held inside the stored hub spread (book fields
-    -- stay from the last sweep), as ClampMarkToBook does in Go.
-    mark             = CASE WHEN excluded.source <> 'contract_history' OR excluded.mark <= 0
-                             OR (market_item_prices.bid_best > 0 AND market_item_prices.ask_best > 0
-                                 AND market_item_prices.bid_best >= market_item_prices.ask_best)
-                            THEN excluded.mark
-                            ELSE GREATEST(LEAST(excluded.mark,
-                                                CASE WHEN market_item_prices.ask_best > 0 THEN market_item_prices.ask_best ELSE excluded.mark END),
-                                          CASE WHEN market_item_prices.bid_best > 0 THEN market_item_prices.bid_best ELSE 0 END)
-                       END,
+    -- A contract Mark stands as it is: the book never bounds a
+    -- no-market value.
+    mark             = excluded.mark,
+    no_market        = market_item_prices.no_market OR excluded.source = 'contract_history',
     confidence       = excluded.confidence,
     source           = excluded.source,
     updated_at       = excluded.updated_at
@@ -1304,15 +1310,17 @@ WHERE (
     excluded.source = 'contract_history'
     AND (
         market_item_prices.source NOT IN ('region_microstructure', 'hub_microstructure')
-        OR market_item_prices.sell <= 0
-        OR (market_item_prices.daily_volume_14d <= 0 AND market_item_prices.sell_near_orders < 2)
+        OR market_item_prices.no_market
     )
 ) OR (
     excluded.source = 'outside_fallback'
     AND (
         market_item_prices.source NOT IN ('region_microstructure', 'hub_microstructure', 'contract_history')
+        -- Our own stale row yields only once it carries no trades
+        -- (h_mid clears when the history expires).
         OR (market_item_prices.source IN ('region_microstructure', 'hub_microstructure')
-            AND market_item_prices.updated_at < $9::timestamptz)
+            AND market_item_prices.updated_at < $9::timestamptz
+            AND market_item_prices.h_mid <= 0)
     )
 ) OR (
     excluded.source = 'build_cost'

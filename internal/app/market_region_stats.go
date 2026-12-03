@@ -890,9 +890,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
 	}
-	// History carry-forward for recently active items (<= 30d) that currently
-	// have no live orders (e.g., temporary buyouts) so their prices do not
-	// drop to zero.
+	// History carry-forward for items traded within the history's life
+	// (MaxAnchorCarryDays) that currently have no live orders (a buyout, a
+	// rare item between listings): their own record of real trades keeps
+	// speaking, ahead of any outside aggregate (Nate 2026-12-03).
 	carryTypes := res.gone
 	if res.full {
 		carryTypes = make([]int64, 0)
@@ -907,7 +908,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			continue
 		}
 		a, ok := regionAnchors[tID]
-		if !ok || now.Sub(a.LastHistoryDate) > 30*24*time.Hour {
+		if !ok || now.Sub(a.LastHistoryDate) > time.Duration(pricing.MaxAnchorCarryDays*24)*time.Hour {
 			continue
 		}
 		cp := a

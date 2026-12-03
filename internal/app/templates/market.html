@@ -652,7 +652,7 @@
      so a streamed update matches the page exactly. */}}
 {{define "mkt-kpi-value"}}{{$item := .}}
       <span class="kpi-k">Estimated value</span>
-      <span class="kpi-v" data-raw="{{$item.ValueRaw}}">{{if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
+      <span class="kpi-v" data-raw="{{$item.ValueRaw}}">{{if $item.EstimatedSellFig}}{{$item.EstimatedSellFig}} <small>ISK</small>{{else if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
       <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
       {{if or $item.BuyPrice $item.SellsNow}}<span class="kpi-sub">{{if $item.BuyPrice}}Buy price <b>{{$item.BuyPrice}}</b>{{end}}{{if and $item.BuyPrice $item.SellsNow}} · {{end}}{{if $item.SellsNow}}Sells now for <b>{{$item.SellsNow}}</b>{{end}}{{if $item.HubScope}} in {{$item.HubScope}}{{end}}</span>{{end}}
 {{end}}

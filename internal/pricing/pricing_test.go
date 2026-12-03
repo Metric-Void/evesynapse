@@ -524,7 +524,7 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 	if nyxBook.SellRef != 0 || nyxBook.Mark != 0 {
 		t.Fatalf("buy-only troll bid must not set Sell or Mark: got sell=%.0f mark=%.0f", nyxBook.SellRef, nyxBook.Mark)
 	}
-	if !IsThinForContractHandoff(nyxBook) {
+	if !nyxBook.NoMarket {
 		t.Fatal("buy-only Nyx book must trigger thin-book contract handoff")
 	}
 	nyxTV := FromContractHistory(10000002, 23913, 40.27e9, now.Add(-time.Hour))
@@ -542,7 +542,7 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 	avatarSells := []Order{{Price: 180e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
 	avatarBuys := []Order{{Price: 1.969e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
 	avatarBook, ok := ComputeItemPrice(10000002, 11567, avatarSells, avatarBuys, nil, nil, BuyTarget{}, now)
-	if !ok || !IsThinForContractHandoff(avatarBook) {
+	if !ok || !avatarBook.NoMarket {
 		t.Fatalf("Avatar 1-ask untraded book must trigger contract handoff: %+v", avatarBook)
 	}
 	// Even without contract history, Mark must not be dragged down to 91B by the 1.97B troll bid.
@@ -591,7 +591,7 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 		RegionID: 10000002, TypeID: 671,
 		BuyRef: 179.15e9, SellRef: 180e9, Mark: 180e9,
 		RawBestBuy: 1.36e9, RawBestSell: 0,
-		DailyVolume14d: 0, SellNearOrders: 0,
+		DailyVolume14d: 0, SellNearOrders: 0, NoMarket: true,
 		Source: SourceRegionMicrostructure, UpdatedAt: now,
 	}
 	erebusTV := FromContractHistory(10000002, 671, 142.58e9, now.Add(-time.Hour))

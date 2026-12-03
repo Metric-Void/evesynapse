@@ -199,8 +199,15 @@ type ItemPrice struct {
 	Source         string  // "region_microstructure" | "hub_microstructure" | "contract_history" | "outside_fallback" | "build_cost" | "blueprint_*"
 	Evidence       string  // "order_book" | "confirmed_sale" | "likely_sale" | "ask_only" | "estimate"
 	Samples        int     // sample count behind contract evidence (0 for order book / formula)
-	Note           string  // plain-English basis (e.g. "from 14 likely sales", "estimated from BPO + research time")
-	UpdatedAt      time.Time
+	// NoMarket: the item has no real market here (NoRealMarket): its
+	// value comes from contract evidence or trades, never the book, and
+	// every tool prices it at Mark. Set at ingest, stored, read by all.
+	NoMarket bool
+	// Seeded: the best sell order is an NPC seed (a fixed CCP price,
+	// e.g. structure blueprints): a real market however rarely it trades.
+	Seeded    bool
+	Note      string // plain-English basis (e.g. "from 14 likely sales", "estimated from BPO + research time")
+	UpdatedAt time.Time
 }
 
 // BlueprintKey identifies one blueprint variant for valuation.

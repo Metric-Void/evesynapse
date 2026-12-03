@@ -1039,7 +1039,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	seedTrueValue(t, q, 9001, 0, 80, 2)
 	stat(9002, 100, stale) // stale worth yields to the estimate
 	seedTrueValue(t, q, 9002, 0, 80, 2)
-	stat(9003, 100, stale) // stale worth yields to the fallback
+	stat(9003, 100, stale) // stale, but its own trades beat the outside fallback
 	fallback(9003, 90, now)
 	stat(9004, 100, stale) // stale worth when the fallback expired
 	// One unit a day traded at 100: worth 100 on each row.
@@ -1053,7 +1053,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	}
 
 	values := app.houseValuations(ctx, []int64{9001, 9002, 9003, 9004, 9005, 9006})
-	for id, want := range map[int64]float64{9001: 100, 9002: 80, 9003: 90, 9004: 100, 9005: 33} {
+	for id, want := range map[int64]float64{9001: 100, 9002: 80, 9003: 100, 9004: 100, 9005: 33} {
 		if got, ok := houseValueOf(values, id); !ok || got != want {
 			t.Errorf("value of %d = (%v, %v), want (%v, true)", id, got, ok, want)
 		}

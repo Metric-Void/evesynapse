@@ -2175,6 +2175,13 @@ td.pos, .pos { color: var(--v-good, #28c76f); }
 .spark-hover[data-spark-fallback] { border-bottom: 0; cursor: inherit; }
 table.cards-on .spark-hover[data-spark-fallback] { border-bottom: 1px dotted var(--muted); cursor: help; }
 .spark-pop { display: none; }
+/* A noted price (priceNoted, sparkline.go): the engine's note on why the
+   price is what it is, one small glyph after the figure, the words in the
+   hover layer (under the line when the figure has one). */
+.price-note { font-size: var(--fs-xs); color: var(--muted); margin-left: 0.1em; line-height: 0; }
+.price-noted { cursor: help; }
+.spark-note { display: block; font-size: var(--fs-xs); color: var(--text); line-height: 1.35; }
+.spark-note:not(:first-child) { margin-top: 0.35rem; padding-top: 0.3rem; border-top: 1px solid var(--box-edge); }
 #spark-layer {
   position: fixed; z-index: 60; width: 10.5rem; padding: 0.45rem 0.55rem 0.5rem;
   background: var(--panel); border: 1px solid #4a2408; border-radius: var(--r-sm);
