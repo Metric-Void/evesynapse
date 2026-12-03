@@ -540,10 +540,12 @@ ORDER BY blueprint_type_id, material_type_id;
 -- deepest near-order book across all regions). Used by the hourly blueprint
 -- formula pass so lowsec/nullsec NPC BPOs stay in t1_bpo.
 -- name: ListAnyRegionMicrostructurePricesForTypes :many
+-- Each type's estimated value from its best-traded own market row
+-- (The Forge first), for the blueprint formula's BPO price.
 SELECT DISTINCT ON (type_id)
-    type_id, region_id, mark, sell, buy, source, updated_at
+    type_id, region_id, mark, source, updated_at
 FROM market_item_prices
 WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
   AND source IN ('region_microstructure', 'hub_microstructure')
-  AND (mark > 0 OR sell > 0)
+  AND mark > 0
 ORDER BY type_id, (region_id = 10000002) DESC, sell_near_orders DESC, updated_at DESC;

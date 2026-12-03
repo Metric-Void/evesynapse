@@ -246,7 +246,7 @@
 {{if $s.Rows}}
 <table class="cs-table" data-nosort data-cards="off">
   <colgroup><col class="cs-c1"><col class="cs-c2"><col class="cs-c3"><col class="cs-c4"><col class="cs-c5"></colgroup>
-  <thead><tr><th>Contract</th><th>Contents &amp; Specs</th><th><a class="cs-sorthead{{if $s.PriceSorted}} on{{end}}" href="{{$s.PriceSortURL}}" aria-label="Sort by price or reward">Price / Reward <span class="cs-sortchev" aria-hidden="true">{{$s.PriceChev}}</span></a></th><th><a class="cs-sorthead{{if $s.ValueSorted}} on{{end}}" href="{{$s.ValueSortURL}}" aria-label="Sort by our value and spread">Our Value &amp; Spread <span class="cs-sortchev" aria-hidden="true">{{$s.ValueChev}}</span></a></th><th>Location</th></tr></thead>
+  <thead><tr><th>Contract</th><th>Contents &amp; Specs</th><th><a class="cs-sorthead{{if $s.PriceSorted}} on{{end}}" href="{{$s.PriceSortURL}}" aria-label="Sort by price or reward">Price / Reward <span class="cs-sortchev" aria-hidden="true">{{$s.PriceChev}}</span></a></th><th><a class="cs-sorthead{{if $s.ValueSorted}} on{{end}}" href="{{$s.ValueSortURL}}" aria-label="Sort by cost to buy and spread">Cost to buy &amp; Spread <span class="cs-sortchev" aria-hidden="true">{{$s.ValueChev}}</span></a></th><th>Location</th></tr></thead>
   <tbody{{if $s.Live}} data-cs-live-rows{{end}}>
 {{range $s.Rows}}{{template "cs-result-row" .}}{{end}}
   </tbody>
@@ -299,8 +299,9 @@
         <div class="cs-cell-value">{{.Price}}</div>
         {{if .Buyout}}<div class="cs-psub amber">Buyout: {{.Buyout}}</div>{{else if .Courier}}<div class="cs-psub gray">Collat: {{.Collateral}}</div>{{end}}
       </td>
-      <td class="cs-c4" data-th="{{if .Courier}}Collateral{{else}}Our value{{end}}">
+      <td class="cs-c4" data-th="{{if .Courier}}Collateral{{else}}Cost to buy{{end}}">
         {{if .Value}}<div class="cs-cell-value">{{.Value}}</div>{{end}}
+        {{if .EstValue}}<div class="cs-priced">value {{.EstValue}}</div>{{end}}
         {{if .PricedText}}<div class="cs-priced">{{.PricedText}}</div>{{else if .ValueNote}}<div class="cs-priced">{{.ValueNote}}</div>{{end}}
         {{if .Spread}}<div class="cs-spread{{if .SpreadNeg}} neg{{end}}">{{.Spread}} spread</div>{{end}}
       </td>

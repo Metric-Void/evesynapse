@@ -140,7 +140,7 @@ func (app *page) basisFromValues(ctx context.Context, base pricingBasis, q url.V
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(q.Get("mode"))) {
-	case module.AppraisalModeSell, module.AppraisalModeBuy, module.AppraisalModeSplit:
+	case module.AppraisalModeSell, module.AppraisalModeBuy, module.AppraisalModeSplit, module.AppraisalModeMark:
 		out.Mode = strings.ToLower(strings.TrimSpace(q.Get("mode")))
 	}
 	if raw := strings.TrimSpace(q.Get("pct")); raw != "" {
@@ -240,15 +240,17 @@ const anonBasisCookie = "evesynapse-appraisal-basis"
 
 // basisModeLong is the pricing mode's full label, the words
 // the form's basis select uses: the workbench's cards name
-// the basis with them ("The Forge • Worth").
+// the basis with them ("The Forge • Cost to buy").
 func basisModeLong(mode string) string {
 	switch mode {
 	case module.AppraisalModeBuy:
 		return "Instant sale"
 	case module.AppraisalModeSplit:
 		return "Split"
+	case module.AppraisalModeMark:
+		return "Estimated value"
 	default:
-		return "Worth"
+		return "Cost to buy"
 	}
 }
 
@@ -265,7 +267,7 @@ func tierLabelWithBasis(tier string, b pricingBasis) string {
 }
 
 // label formats the short basis headline for the hero card and saved
-// list ("The Forge • Worth" or "The Forge • Buy-order depth").
+// list ("The Forge • Cost to buy" or "The Forge • Instant sale").
 func (b pricingBasis) label() string {
 	return b.HubName + " • " + basisModeLong(b.Mode)
 }
@@ -282,9 +284,9 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 	}
 	switch tier {
 	case module.AppraisalTierWorth:
-		return "Our global PLEX market price (Mark)"
+		return "Our global PLEX market estimated value"
 	case module.AppraisalTierBestSell:
-		return "Our global PLEX market best sell"
+		return "Our global PLEX market buy price"
 	case module.AppraisalTierTypical:
 		return "Our global PLEX market typical (sell)"
 	case module.AppraisalTierTypicalBuy:
@@ -318,7 +320,9 @@ func (b pricingBasis) basisText() string {
 	case module.AppraisalModeBuy:
 		return fmt.Sprintf("Priced as an instant sale into the open buy orders in %s%s, highest price first; units past them are left unpriced.", hub, at)
 	case module.AppraisalModeSplit:
-		return fmt.Sprintf("Priced from %s split prices%s, halfway between the market price (Mark) and an instant sale into the buy orders.", hub, at)
+		return fmt.Sprintf("Priced halfway between buying and selling in %s%s: the cost of buying each line from the sell orders and the instant sale into the buy orders.", hub, at)
+	case module.AppraisalModeMark:
+		return fmt.Sprintf("Priced at the %s estimated value%s: where the item trades, kept inside the best buy and best sell.", hub, at)
 	}
-	return fmt.Sprintf("Priced from %s market price (Mark)%s: where the item trades, kept inside the best buy and best sell.", hub, at)
+	return fmt.Sprintf("Priced as the cost of buying each line from the sell orders in %s%s, cheapest first; an item with no real market there takes its estimated value.", hub, at)
 }

@@ -56,8 +56,9 @@
     <div class="cs-dcard">
       <div class="cs-dhead"><span class="cs-dhead-t dim">Deal Execution Summary</span></div>
       <div class="cs-srow"><span class="cs-sk">Asking Price:</span><span class="cs-sv">{{.SumAsking}}</span></div>
-      {{if .SumValue}}<div class="cs-srow"><span class="cs-sk">EveSynapse Value:</span><span class="cs-sv">{{.SumValue}}</span></div>{{end}}
-      {{if .SumSpread}}<div class="cs-srow sp{{if .SumSpreadNeg}} neg{{end}}"><span class="cs-sk">Estimated Spread:</span><span class="cs-sv">{{.SumSpread}}</span></div>{{end}}
+      {{if .SumValue}}<div class="cs-srow"><span class="cs-sk">Cost to buy:</span><span class="cs-sv">{{.SumValue}}</span></div>{{end}}
+      {{if .SumEstValue}}<div class="cs-srow"><span class="cs-sk">Estimated value:</span><span class="cs-sv">{{.SumEstValue}}</span></div>{{end}}
+      {{if .SumSpread}}<div class="cs-srow sp{{if .SumSpreadNeg}} neg{{end}}"><span class="cs-sk">Spread vs cost to buy:</span><span class="cs-sv">{{.SumSpread}}</span></div>{{end}}
       <div class="cs-dfoot"><div class="cs-dfoot-in"><a class="cs-dfoot-full" href="/contracts/search/{{.ContractID}}/">Full contract page →</a>
         <button type="button" class="btn small cs-copy" data-copied-label="Copied Link!" data-copy data-copy-text="{{.CopyText}}">⧉ Copy Contract Link</button></div></div>
     </div>

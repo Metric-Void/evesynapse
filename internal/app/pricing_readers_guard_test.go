@@ -33,9 +33,6 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 		"internal/pricing/":             "the engine computes and checks them",
 		"internal/app/pricing_store.go": "store merges, price tiers and the cold-start bootstrap",
 		// Pending: the tool audit PR named deletes the entry.
-		"internal/app/appraisal.go":            "pending: appraisal and contracts",
-		"internal/app/truevalue.go":            "pending: appraisal and contracts",
-		"internal/app/truevalue_worker.go":     "pending: appraisal and contracts",
 		"internal/app/buildplanner/payload.go": "pending: industry",
 		"internal/app/piplanner/piplanner.go":  "pending: industry",
 		"internal/app/profit_industry.go":      "pending: industry",
@@ -48,14 +45,13 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 		"internal/app/killfeed.go":             "pending: worth",
 	}
 	blendedRefQueries := map[string]string{
-		"queries_pricing.sql":                       "the engine's own store",
-		"ListAnyRegionMicrostructurePricesForTypes": "pending: appraisal and contracts",
-		"ListScannerOpportunities":                  "joke-order guard: the best order against the blended reference",
-		"ListTradefinderRoutes":                     "joke-order guard: the best order against the blended reference",
-		"ListTradefinderPendingRoutes":              "joke-order guard: the best order against the blended reference",
-		"ListLPRequirementPrices":                   "pending: industry",
-		"RefreshLPOfferValues":                      "pending: industry",
-		"RefreshLPOfferValuesForTypes":              "pending: industry",
+		"queries_pricing.sql":          "the engine's own store",
+		"ListScannerOpportunities":     "joke-order guard: the best order against the blended reference",
+		"ListTradefinderRoutes":        "joke-order guard: the best order against the blended reference",
+		"ListTradefinderPendingRoutes": "joke-order guard: the best order against the blended reference",
+		"ListLPRequirementPrices":      "pending: industry",
+		"RefreshLPOfferValues":         "pending: industry",
+		"RefreshLPOfferValuesForTypes": "pending: industry",
 	}
 
 	root := filepath.Join("..", "..")

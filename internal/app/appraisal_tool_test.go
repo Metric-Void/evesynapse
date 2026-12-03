@@ -39,13 +39,13 @@ func seedAppraisalTool(t *testing.T, conn *sql.DB, q *db.Queries) {
 		(587, 'Rifter'), (7001, 'Rifter Blueprint'),
 		(30001, 'Damage Control II'), (32001, 'Cap Booster 3200'),
 		(40001, '1MN Afterburner II'), (23001, 'Antimatter Charge S')`)
-	// Tritanium: a fresh typical with a buy side. Damage
+	// Tritanium: a fresh book with a buy order at 5. Damage
 	// Control II: a stale typical and an expired fallback, so
 	// the floor rule speaks with its age. Rifter and its
 	// blueprint and the afterburner: fresh typicals.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES
-		(10000002, 34, 6.5, 6.5, 5.0, $1), (10000002, 587, 250000, 250000, 0, $1),
-		(10000002, 7001, 1000000, 1000000, 0, $1), (10000002, 40001, 40000, 40000, 0, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at) VALUES
+		(10000002, 34, 6.5, 6.5, 5.0, 5.0, $1), (10000002, 587, 250000, 250000, 0, 0, $1),
+		(10000002, 7001, 1000000, 1000000, 0, 0, $1), (10000002, 40001, 40000, 40000, 0, 0, $1)`, now.Add(-time.Hour))
 	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at)
 		VALUES (10000002, 30001, 150000, 150000, 0, $1)`, now.Add(-10*24*time.Hour))
 	// Pyerite: a stored estimate only (tier-backed, the only
@@ -145,10 +145,10 @@ Unknown Item XYZ x 3`}})
 	// (2 x 1,200), the damage control off its stale typical
 	// under the floor rule (150,000): 163,075.00 in all, 4 of
 	// the 6 displayed lines priced (the unknown name is the
-	// sixth), and the typical buy total beside it.
+	// sixth), and the instant sale total beside it.
 	mustContain(t, "anonymous appraisal", body,
 		"163,075.00", "Priced 4 of 6 lines", "7,500.00",
-		"Our Forge best sell", "Estimated sell", "Fuzzwork aggregate", "Not priced",
+		"Our Forge buy price", "Estimated sell", "Fuzzwork aggregate", "Not priced",
 		"(10 days ago)", "Unknown Item XYZ", "not in the item database")
 	if n := strings.Count(body, ">Tritanium</a>"); n != 1 {
 		t.Errorf("Tritanium rows = %d, want 1 aggregated row", n)
@@ -175,7 +175,7 @@ Unknown Item XYZ x 3`}})
 	// the hero at the appraisal's basis, the buy total with its
 	// ratio, volume and coverage.
 	mustContain(t, "anonymous appraisal cards", body,
-		"The Forge • Worth", "Typical buy value", "Buy/Sell ratio:",
+		"The Forge • Cost to buy", "Sells now for", "Buy/Sell ratio:",
 		"Total cargo volume", "Line coverage", "2 unpriced lines")
 	if tr.calls.Load() != 0 {
 		t.Errorf("the appraisal page reached the network %d times; stored reads only", tr.calls.Load())
@@ -806,7 +806,7 @@ func TestAppraisalToolAnonymousStoredHistoryAndDelete(t *testing.T) {
 	mustContain(t, "anonymous history", body, "Your recent appraisals", "65.00",
 		// The saved table names each appraisal's hub and basis
 		// from its stored snapshot.
-		"The Forge • Worth",
+		"The Forge • Cost to buy",
 		"Appraisals you make while signed out are kept for 180 days after they were last viewed, then deleted.")
 
 	// A forged cookie (the real token, no valid signature)
@@ -960,9 +960,9 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	seedAppraisalTool(t, conn, q)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	// Domain: Tritanium typical sell 10, buy 8, fresh.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at)
-		VALUES (10000043, 34, 10, 10, 8, $1)`, now.Add(-time.Hour)); err != nil {
+	// Domain: Tritanium best sell 10, best buy 8, fresh.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at)
+		VALUES (10000043, 34, 10, 10, 8, 8, $1)`, now.Add(-time.Hour)); err != nil {
 		t.Fatalf("seed domain stats: %v", err)
 	}
 
@@ -973,7 +973,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Our own price", "Priced from Domain split prices at 90%, halfway between the market price (Mark) and an instant sale into the buy orders.")
+		"810.00", "Our own price", "Priced halfway between buying and selling in Domain at 90%: the cost of buying each line from the sell orders and the instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.
@@ -1027,7 +1027,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		t.Fatalf("reprice redirect = %q, want a new share page", newShare)
 	}
 	_, body = getAnon(t, app, newShare)
-	mustContain(t, "repriced at forge", body, "650.00", "Our Forge best sell")
+	mustContain(t, "repriced at forge", body, "650.00", "Our Forge buy price")
 	_, body = getAnon(t, app, share)
 	mustContain(t, "original after reprice", body, "810.00", "Our own price")
 	if n := appraisalRowCount(t, conn); n < 3 {
@@ -1207,7 +1207,7 @@ func TestAppraisalToolHubComparisonStrip(t *testing.T) {
 	_, _, share := postAnonAppraisal(t, app, url.Values{"items": {"Tritanium x 100"}})
 	_, body := getAnon(t, app, share)
 	mustContain(t, "hub strip", body,
-		"At each hub's typical sell:", "The Forge 650.00 ISK", "Domain 1,000.00 ISK",
+		"Cost to buy at each hub:", "The Forge 650.00 ISK", "Domain 1,000.00 ISK",
 		"Sinq Laison", "Heimatar", "Metropolis")
 	// The pills are the strip as re-price controls: each posts
 	// its hub to the appraisal's re-price path, the current hub
@@ -1288,7 +1288,7 @@ func TestPublicFitEscapesUserText(t *testing.T) {
 // stat lives at the global region and no hub carries a row:
 // an appraisal at The Forge still prices it -- from the
 // global book, worded as the global market's price, with
-// the typical buy total following the same rule.
+// the instant sale total following the same rule.
 func TestAppraisalToolGlobalMarketPLEX(t *testing.T) {
 	tr := &countingTransport{}
 	app, conn, q := buildCorpTestApp(t, tr)
@@ -1302,18 +1302,18 @@ func TestAppraisalToolGlobalMarketPLEX(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (44992, 'PLEX')`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (19000001, 44992, 5000000, 5000000, 4900000, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at) VALUES (19000001, 44992, 5000000, 5000000, 4900000, 4900000, $1)`, now.Add(-time.Hour))
 
 	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {"PLEX x 10"}})
 	mustContain(t, "PLEX appraisal", body,
 		"Priced 1 of 1 lines",
-		"50,000,000.00", // 10 x the global typical sell
-		"49,000,000.00", // 10 x the global typical buy
-		"Our global PLEX market best sell",
+		"50,000,000.00", // 10 x the global best sell
+		"49,000,000.00", // 10 x the global best buy
+		"Our global PLEX market buy price",
 		"priced from the global PLEX market",
 		"100% from our own sweeps",
 	)
-	if strings.Contains(body, "Our Forge best sell") {
+	if strings.Contains(body, "Our Forge buy price") {
 		t.Error("PLEX line worded as a Forge typical; its book is the global market's")
 	}
 	if strings.Contains(body, "The Forge typical verified") {

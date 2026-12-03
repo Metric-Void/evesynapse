@@ -189,8 +189,9 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 	// Load order-book slices when walking is needed (CostToBuy, Buy/Split
 	// mode, or Appraisal slippage check when a line's qty exceeds nearby depth).
 	var sellBooks, buyBooks map[int64]pricingBookSlice
-	needSellBooks := basis.CostToBuy
-	if !needSellBooks && (mode == module.AppraisalModeMark || mode == module.AppraisalModeSell) {
+	// Cost to buy always walks the asks for the quantity.
+	needSellBooks := basis.CostToBuy || mode == module.AppraisalModeSell || mode == module.AppraisalModeSplit
+	if !needSellBooks && mode == module.AppraisalModeMark {
 		for _, ln := range lines {
 			if ip, ok := itemPrices[ln.TypeID]; ok && ln.Quantity > pricing.TargetFillDepth(ip.DailyVolume14d) {
 				needSellBooks = true
@@ -259,16 +260,13 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 		if isBP {
 			if bp, ok := bpPrices[bk]; ok {
 				u := bp.Mark
-				if u <= 0 {
-					u = bp.SellRef
-				}
 				al.UnitPrice = u
 				al.LineValue = u * float64(ln.Quantity)
 				al.AsOf = bp.UpdatedAt
 				al.Priced = true
 				al.SampleCount = int64(bp.Samples)
 				al.EstimateBasis = bp.Note
-				al.SellPrice = bp.SellRef
+				al.SellPrice = bp.Mark
 				al.MarkPrice = bp.Mark
 				al.Source = bp.Source
 				al.Confidence = bp.Confidence
@@ -301,8 +299,10 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			al.Evidence = pricing.EvidenceEstimate
 		} else if ip, hasIP := itemPrices[ln.TypeID]; hasIP || len(sellBooks[ln.TypeID].orders) > 0 || len(buyBooks[ln.TypeID].orders) > 0 {
 			if hasIP {
-				al.BuyPrice = ip.BuyRef
-				al.SellPrice = ip.SellRef
+				// The executable prices at the hub (Bid, Ask), never the
+				// blended references.
+				al.BuyPrice = ip.Bid
+				al.SellPrice = ip.Ask
 				al.MarkPrice = ip.Mark
 				al.RawBestBuy = ip.RawBestBuy
 				al.RawBestSell = ip.RawBestSell
@@ -345,9 +345,19 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 			}
 
 			switch {
-			case basis.CostToBuy:
+			case basis.CostToBuy || mode == module.AppraisalModeSell:
+				// Cost to buy: walk the hub's sell orders for the
+				// quantity. Where the engine finds no real market (a
+				// contract-history row, or a thin joke ask far above
+				// the value), the value stands instead: walking one
+				// 180B ask is not what an Avatar costs.
 				sl := sellBooks[ln.TypeID]
-				w, total := pricing.WalkBookWithFallback(sl.orders, "sell", qty, ip.SellRef)
+				noMarket := hasIP && (ip.Source == pricing.SourceContractHistory || pricing.IsAskSpike(ip))
+				var w pricing.BookWalkResult
+				var total float64
+				if !noMarket {
+					w, total = pricing.WalkBookWithFallback(sl.orders, "sell", qty, ip.Mark, buyTarget(sl.sourceRegionID))
+				}
 				if w.FilledQty > 0 {
 					al.UnitPrice = total / float64(qty)
 					al.LineValue = al.UnitPrice * float64(ln.Quantity)
@@ -359,17 +369,24 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					if sl.sourceRegionID != 0 && sl.sourceRegionID != regionID {
 						al.SourceRegionID = sl.sourceRegionID
 					}
-				} else if hasIP && (ip.SellRef > 0 || ip.Mark > 0) {
-					u := ip.SellRef
-					if u <= 0 {
-						u = ip.Mark
-					}
-					al.UnitPrice = u
-					al.LineValue = u * float64(ln.Quantity)
+				} else if hasIP && !noMarket && ip.Ask > 0 {
+					// No book read for the type here: the engine's buy
+					// price at the hub (a typical order's cost).
+					al.UnitPrice = ip.Ask
+					al.LineValue = ip.Ask * float64(ln.Quantity)
 					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeSell)
 					al.AsOf = ip.UpdatedAt
 					al.Priced = true
-					al.DepthNote = "Nothing on sale in this region"
+				} else if hasIP && ip.Mark > 0 {
+					al.UnitPrice = ip.Mark
+					al.LineValue = ip.Mark * float64(ln.Quantity)
+					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeMark)
+					al.AsOf = ip.UpdatedAt
+					al.Priced = true
+					al.DepthNote = "Nothing on sale at the hub: estimated value"
+					if noMarket {
+						al.DepthNote = "No real market at the hub: estimated value"
+					}
 				}
 			case mode == module.AppraisalModeBuy:
 				sl := buyBooks[ln.TypeID]
@@ -389,25 +406,50 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					if sl.sourceRegionID != 0 && sl.sourceRegionID != regionID {
 						al.SourceRegionID = sl.sourceRegionID
 					}
-				} else if hasIP && ip.BuyRef > 0 {
-					al.UnitPrice = ip.BuyRef
-					al.LineValue = ip.BuyRef * float64(ln.Quantity)
+				} else if hasIP && len(sl.orders) == 0 && ip.Bid > 0 {
+					// No book read for the type here: the engine's
+					// instant-sale price at the hub.
+					al.UnitPrice = ip.Bid
+					al.LineValue = ip.Bid * float64(ln.Quantity)
 					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeBuy)
 					al.AsOf = ip.UpdatedAt
 					al.Priced = true
-					al.DepthNote = "No open buy orders in this region"
+				} else if hasIP && ip.Mark > 0 {
+					// Nothing to sell into at the hub: the line takes its
+					// estimated value, labeled, rather than no price.
+					al.UnitPrice = ip.Mark
+					al.LineValue = ip.Mark * float64(ln.Quantity)
+					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeMark)
+					al.AsOf = ip.UpdatedAt
+					al.Priced = true
+					al.DepthNote = "No usable buy orders at the hub: estimated value"
 				}
 			case mode == module.AppraisalModeSplit:
-				sellU := ip.SellRef
-				if sellU <= 0 {
+				// Halfway between what buying the quantity costs (the
+				// walked sell orders, or the value where the hub has no
+				// real market) and what selling it fetches (the walked
+				// buy orders).
+				// With no book read for the type, each side takes the
+				// engine's hub price (Ask, Bid), as the other modes do.
+				var sellU, buyU float64
+				noMarket := hasIP && (ip.Source == pricing.SourceContractHistory || pricing.IsAskSpike(ip))
+				if ss := sellBooks[ln.TypeID]; !noMarket {
+					if w := pricing.WalkBook(ss.orders, "sell", qty, buyTarget(ss.sourceRegionID)); w.FilledQty > 0 {
+						sellU = w.AvgUnitPrice
+					} else if hasIP && len(ss.orders) == 0 {
+						sellU = ip.Ask
+					}
+				}
+				if sellU <= 0 && hasIP {
 					sellU = ip.Mark
 				}
-				buyU := ip.BuyRef
 				sl := buyBooks[ln.TypeID]
 				if w := pricing.WalkBook(sl.orders, "buy", qty, buyTarget(sl.sourceRegionID)); w.FilledQty > 0 {
 					buyU = w.AvgUnitPrice
 					al.SlippagePct = w.SlippagePct
 					al.DepthNote = formatWalkNote(w, sl, true)
+				} else if hasIP && len(sl.orders) == 0 {
+					buyU = ip.Bid
 				}
 				switch {
 				case sellU > 0 && buyU > 0:
@@ -432,31 +474,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					al.LineValue = al.UnitPrice * float64(ln.Quantity)
 					al.AsOf = ip.UpdatedAt
 				}
-			case mode == module.AppraisalModeSell:
-				u := ip.SellRef
-				if u <= 0 {
-					u = ip.Mark
-				}
-				if u > 0 {
-					al.UnitPrice = u
-					al.LineValue = u * float64(ln.Quantity)
-					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeSell)
-					al.AsOf = ip.UpdatedAt
-					al.Priced = true
-					if sl := sellBooks[ln.TypeID]; len(sl.orders) > 0 && qty > pricing.TargetFillDepth(ip.DailyVolume14d) {
-						w := pricing.WalkBook(sl.orders, "sell", qty)
-						al.SlippagePct = w.SlippagePct
-						al.DepthNote = formatWalkNote(w, sl, false)
-					}
-				}
-			default: // AppraisalModeMark
+			default: // AppraisalModeMark: the estimated value
 				u := ip.Mark
-				if u <= 0 {
-					u = ip.SellRef
-				}
-				if u <= 0 {
-					u = ip.BuyRef
-				}
 				if u > 0 {
 					al.UnitPrice = u
 					al.LineValue = u * float64(ln.Quantity)
@@ -464,7 +483,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 					al.AsOf = ip.UpdatedAt
 					al.Priced = true
 					if sl := sellBooks[ln.TypeID]; len(sl.orders) > 0 && qty > pricing.TargetFillDepth(ip.DailyVolume14d) {
-						w := pricing.WalkBook(sl.orders, "sell", qty)
+						w := pricing.WalkBook(sl.orders, "sell", qty, buyTarget(sl.sourceRegionID))
 						al.SlippagePct = w.SlippagePct
 						al.DepthNote = formatWalkNote(w, sl, false)
 					}
@@ -684,12 +703,14 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 			return fmt.Errorf("store line %d: %w", it.RecordID, err)
 		}
 	}
-	// Deal score compares the ask against Mark (res); buyFloor records
-	// the instant-flip floor beside it. Deal evidence is the weakest
+	// Deal score compares the ask against the cost to buy the same items
+	// on the market (cost: walked sell orders, or the estimated value
+	// where there is no real market; Nate 2026-12-03); buyFloor records
+	// what they sell for now beside it. Deal evidence is the weakest
 	// pricing evidence rank across the priced lines (included + wanted).
 	// Abyssal lines never weaken it: a contract whose only priced lines
 	// are abyssal is an abyssal deal.
-	ratio, hasRatio := appraisalDealRatio(contract, res)
+	ratio, hasRatio := appraisalDealRatio(contract, cost)
 	dealEvidence := ""
 	if hasRatio {
 		abyssal := false

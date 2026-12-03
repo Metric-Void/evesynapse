@@ -432,7 +432,7 @@ Rifter Blueprint`}})
 	mustContain(t, "paste copy median", body,
 		"Our copy median", "42,000.00",
 		"BPC · ME 10 · TE 20 · 5 runs · from 12 contract asks",
-		"1,000,000.00", "Our Forge best sell",
+		"1,000,000.00", "Our Forge buy price",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "1,042,000.00")
 
@@ -475,7 +475,7 @@ Rifter Blueprint`}})
 	mustContain(t, "paste researched original median", body,
 		"Our research median", "2,500,000.00",
 		"BPO · ME 10 · TE 20 · from 12 likely sales",
-		"1,000,000.00", "Our Forge best sell",
+		"1,000,000.00", "Our Forge buy price",
 		"Blueprint, priced as an original",
 		"Priced 2 of 2 lines", "3,500,000.00")
 

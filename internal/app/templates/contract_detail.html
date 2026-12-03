@@ -21,8 +21,8 @@
   <p class="cd-sub">{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{if $d.HasCorp}} for {{corpLink $d.CorpID $d.CorpName}}{{end}} · {{$d.RegionName}} · issued {{$d.IssuedNote}}</p>
   <div class="cd-figs">
     <div class="cd-fig"><span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Reward{{else}}{{$d.PriceLabel}}{{end}}</span><span class="cs-cell-value">{{$d.Price}} ISK</span>{{if $d.Buyout}}<span class="cd-figsub">Buyout {{$d.Buyout}} ISK</span>{{end}}{{if $d.TopBid}}<span class="cd-figsub">Top bid {{$d.TopBid}} ISK · {{$d.BidCount}} bid{{if ne $d.BidCount 1}}s{{end}}</span>{{end}}</div>
-    {{with $d.Panel}}{{if .SumValue}}<div class="cd-fig"><span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Our value{{end}}</span><span class="cs-cell-value">{{.SumValue}}</span>{{if $d.CoverageNote}}<span class="cd-figsub">{{$d.CoverageNote}}</span>{{end}}{{if $d.OfferedCost}}<span class="cd-figsub">Cost to buy now {{$d.OfferedCost}} ISK</span>{{end}}{{if $d.OfferedBuy}}<span class="cd-figsub">Instant flip floor {{$d.OfferedBuy}} ISK</span>{{end}}</div>{{end}}
-    {{if .SumSpread}}<div class="cd-fig"><span class="l-stat-label">Spread</span><span class="cs-cell-value cd-spread{{if .SumSpreadNeg}} neg{{end}}">{{.SumSpread}}</span></div>{{end}}{{end}}
+    {{with $d.Panel}}{{if .SumValue}}<div class="cd-fig"><span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Cost to buy{{end}}</span><span class="cs-cell-value">{{.SumValue}}</span>{{if $d.CoverageNote}}<span class="cd-figsub">{{$d.CoverageNote}}</span>{{end}}{{if .SumEstValue}}<span class="cd-figsub">Estimated value {{.SumEstValue}}</span>{{end}}{{if $d.OfferedBuy}}<span class="cd-figsub">Sells now for {{$d.OfferedBuy}} ISK</span>{{end}}</div>{{end}}
+    {{if .SumSpread}}<div class="cd-fig"><span class="l-stat-label">Spread vs cost to buy</span><span class="cs-cell-value cd-spread{{if .SumSpreadNeg}} neg{{end}}">{{.SumSpread}}</span></div>{{end}}{{end}}
   </div>
   <div class="cd-actions">
     {{if $d.ViewInGame.Visible}}{{if $d.ViewInGame.Enabled}}
