@@ -628,6 +628,49 @@ func (q *Queries) ListMarketItemPriceDailySeries(ctx context.Context, arg ListMa
 	return items, nil
 }
 
+const listMarketItemPriceMarksAt = `-- name: ListMarketItemPriceMarksAt :many
+SELECT region_id, mark
+FROM market_item_price_daily
+WHERE region_id = ANY($1::bigint[])
+  AND type_id = $2::bigint
+  AND price_date = $3::date
+  AND mark > 0
+`
+
+type ListMarketItemPriceMarksAtParams struct {
+	RegionIds []int64   `json:"region_ids"`
+	TypeID    int64     `json:"type_id"`
+	PriceDate time.Time `json:"price_date"`
+}
+
+type ListMarketItemPriceMarksAtRow struct {
+	RegionID int64   `json:"region_id"`
+	Mark     float64 `json:"mark"`
+}
+
+// One type's stored daily Mark close in each of a few regions on one
+// day: the item page's regions table compares today's value against
+// it (Value, 7d). Primary-key lookups, one per region.
+func (q *Queries) ListMarketItemPriceMarksAt(ctx context.Context, arg ListMarketItemPriceMarksAtParams) ([]ListMarketItemPriceMarksAtRow, error) {
+	rows, err := q.db.Query(ctx, listMarketItemPriceMarksAt, arg.RegionIds, arg.TypeID, arg.PriceDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketItemPriceMarksAtRow
+	for rows.Next() {
+		var i ListMarketItemPriceMarksAtRow
+		if err := rows.Scan(&i.RegionID, &i.Mark); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketItemPricesByRegion = `-- name: ListMarketItemPricesByRegion :many
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,

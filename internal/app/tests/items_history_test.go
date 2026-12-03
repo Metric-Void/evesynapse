@@ -25,6 +25,7 @@ func TestItemPageHistoryChart(t *testing.T) {
 		`INSERT INTO sde_categories (category_id, name) VALUES (4, 'Material')`,
 		`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge')`,
 		`INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume) VALUES (10000002, 34, 6.5, 6.4, 7.0, 5.9, 6.0, 5.5, 40, 35, 1000000, 900000, NOW(), 500000)`,
+		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at, ask, bid, ask_best, bid_best) VALUES (10000002, 34, 5.9, 6.5, 6.2, 5.9, 6.5, 0, 0, 0, 0.5, 0.5, 0.5, 5, 5, 10, 'medium', 'region_microstructure', NOW(), 6.5, 5.9, 6.5, 5.9)`,
 		`INSERT INTO market_history (region_id, type_id, date, average, highest, lowest, volume, order_count) VALUES
 		   (10000002, 34, '2026-10-13', 5.50, 6, 5, 900000, 90),
 		   (10000002, 34, '2026-10-14', 6.00, 6.5, 5.5, 950000, 95),
@@ -100,6 +101,7 @@ func TestItemPageHistoryPendingQueuesWant(t *testing.T) {
 		`INSERT INTO sde_categories (category_id, name) VALUES (4, 'Material')`,
 		`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge')`,
 		`INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume) VALUES (10000002, 34, 6.5, 6.4, 7.0, 5.9, 6.0, 5.5, 40, 35, 1000000, 900000, NOW(), 500000)`,
+		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at, ask, bid, ask_best, bid_best) VALUES (10000002, 34, 5.9, 6.5, 6.2, 5.9, 6.5, 0, 0, 0, 0.5, 0.5, 0.5, 5, 5, 10, 'medium', 'region_microstructure', NOW(), 6.5, 5.9, 6.5, 5.9)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {

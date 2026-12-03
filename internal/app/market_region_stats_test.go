@@ -259,17 +259,27 @@ func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	for _, seed := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 6, SellBand: 7,
-			BestBuy: 4, TypicalBuy: 3.5, BuyBand: 3, SellOrders: 3, BuyOrders: 2,
-			SellVolume: 600, BuyVolume: 110, UpdatedAt: now.Add(-12 * time.Minute)},
-		{RegionID: 10000042, TypeID: 34, BestSell: 9, TypicalSell: 10.25, SellBand: 11,
-			BestBuy: 8, TypicalBuy: 8.5, BuyBand: 8, SellOrders: 1, BuyOrders: 1,
-			SellVolume: 5, BuyVolume: 5, UpdatedAt: now.Add(-3 * time.Hour)},
+	// The table reads the engine's rows only: value (Mark), buy price
+	// (Ask) and sells now for (Bid). A stats row alone is no price.
+	for _, seed := range []struct {
+		region          int64
+		mark, ask, bid  float64
+		buyRef, sellRef float64
+		at              time.Time
+	}{
+		{10000002, 5.5, 5.2, 4.1, 4.6, 6.4, now.Add(-12 * time.Minute)},
+		{10000042, 9.1, 9.4, 8.2, 8.5, 10.25, now.Add(-3 * time.Hour)},
 	} {
-		if err := q.UpsertMarketRegionStat(ctx, seed); err != nil {
-			t.Fatalf("seed stats: %v", err)
+		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+			ask, bid, ask_best, bid_best) VALUES ($1, 34, $2, $3, $4, $5, $6, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $7, $6, $5, $6, $5)`,
+			seed.region, seed.buyRef, seed.sellRef, seed.mark, seed.bid, seed.ask, seed.at); err != nil {
+			t.Fatalf("seed item price %d: %v", seed.region, err)
 		}
+	}
+	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{RegionID: 10000030, TypeID: 34,
+		BestSell: 7, TypicalSell: 7, SellBand: 7, SellOrders: 1, SellVolume: 1, UpdatedAt: now}); err != nil {
+		t.Fatalf("seed stats: %v", err)
 	}
 
 	item := &marketItem{TypeID: 34, RegionID: 10000032}
@@ -285,18 +295,18 @@ func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 		byRegion[row.RegionID] = row
 	}
 	forge := byRegion[10000002]
-	if !forge.HasData || forge.TypicalSell != esi.FormatISK(6.0) || forge.TypicalBuy != esi.FormatISK(3.5) || forge.Age != "12 minutes ago" {
-		t.Fatalf("Forge ribbon row: %+v, want stored typicals and a 12-minute age", forge)
+	if !forge.HasData || forge.Value != esi.FormatISK(5.5) || forge.BuyPrice != esi.FormatISK(5.2) || forge.SellsNow != esi.FormatISK(4.1) || forge.Age != "12 minutes ago" {
+		t.Fatalf("Forge ribbon row: %+v, want the engine's value, buy price and sells-now figures and a 12-minute age", forge)
 	}
 	metro := byRegion[10000042]
-	if !metro.HasData || metro.TypicalSell != esi.FormatISK(10.25) || metro.Age != "3 hours ago" {
-		t.Fatalf("Metropolis ribbon row: %+v, want stored typicals and a 3-hour age", metro)
+	if !metro.HasData || metro.Value != esi.FormatISK(9.1) || metro.BuyPrice != esi.FormatISK(9.4) || metro.Age != "3 hours ago" {
+		t.Fatalf("Metropolis ribbon row: %+v, want the engine's figures and a 3-hour age", metro)
 	}
 	if current := byRegion[10000032]; !current.Active || current.HasData {
 		t.Fatalf("Sinq Laison row: %+v, want Active with no data yet", current)
 	}
 	if heimatar := byRegion[10000030]; heimatar.HasData || heimatar.Age != "" {
-		t.Fatalf("Heimatar row: %+v, want the empty no-data state", heimatar)
+		t.Fatalf("Heimatar row: %+v, want the empty no-data state (a stats row alone is no price)", heimatar)
 	}
 }
 
@@ -313,16 +323,19 @@ func TestRibbonRendersStoredStats(t *testing.T) {
 		t.Fatalf("seed SDE type: %v", err)
 	}
 	now := time.Now().UTC()
-	for _, seed := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 6, SellBand: 7,
-			BestBuy: 4, TypicalBuy: 3.5, BuyBand: 3, SellOrders: 3, BuyOrders: 2,
-			SellVolume: 600, BuyVolume: 110, UpdatedAt: now.Add(-12 * time.Minute)},
-		{RegionID: 10000042, TypeID: 34, BestSell: 9, TypicalSell: 10.25, SellBand: 11,
-			BestBuy: 8, TypicalBuy: 8.5, BuyBand: 8, SellOrders: 1, BuyOrders: 1,
-			SellVolume: 5, BuyVolume: 5, UpdatedAt: now.Add(-3 * time.Hour)},
+	for _, seed := range []struct {
+		region         int64
+		mark, ask, bid float64
+		at             time.Time
+	}{
+		{10000002, 5.5, 6, 3.5, now.Add(-12 * time.Minute)},
+		{10000042, 9.5, 10.25, 8.5, now.Add(-3 * time.Hour)},
 	} {
-		if err := q.UpsertMarketRegionStat(ctx, seed); err != nil {
-			t.Fatalf("seed stats: %v", err)
+		if _, err := conn.Exec(`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+			ask, bid, ask_best, bid_best) VALUES ($1, 34, $2, $3, $4, $2, $3, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $5, $3, $2, $3, $2)`,
+			seed.region, seed.bid, seed.ask, seed.mark, seed.at); err != nil {
+			t.Fatalf("seed item price %d: %v", seed.region, err)
 		}
 	}
 
@@ -332,9 +345,9 @@ func TestRibbonRendersStoredStats(t *testing.T) {
 		t.Fatalf("item page: status %d", code)
 	}
 	mustContain(t, "/market/?type=34 ribbon", body,
-		"Typical prices across the hub regions",
-		esi.FormatISK(6.0)+" ISK",   // The Forge typical sell, from storage
-		esi.FormatISK(10.25)+" ISK", // Metropolis typical sell, from storage
+		"Prices across the hub regions",
+		esi.FormatISK(6.0)+" ISK",   // The Forge buy price, from the engine
+		esi.FormatISK(10.25)+" ISK", // Metropolis buy price, from the engine
 		"region=10000042",           // region rows link to that region's view
 		"12 minutes ago",
 		"No data yet", // regions a sweep has not covered yet
@@ -695,22 +708,20 @@ func TestSweptRegionsIncludeGlobalMarket(t *testing.T) {
 	}
 }
 
-// A type whose only stored stat sits on the global market
-// (PLEX's shape) fills every hub row of the item page strip
-// from that book, labeled as the global market's figures --
-// not "no data yet" at every hub for the one market the
-// type trades on.
+// A type the engine prices only on the global market (PLEX's
+// shape) fills every hub row of the item page's regions table from
+// that row, labeled as the global market's figures -- not "no data
+// yet" at every hub for the one market the type trades on.
 func TestAttachRegionStatsGlobalMarketFill(t *testing.T) {
 	transport := &countingTransport{}
-	app, _, q := buildCorpTestApp(t, transport)
+	app, _, _ := buildCorpTestApp(t, transport)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: globalMarketRegion, TypeID: 44992, BestSell: 5100000, TypicalSell: 5000000, SellBand: 5200000,
-		BestBuy: 4800000, TypicalBuy: 4900000, BuyBand: 4700000, SellOrders: 40, BuyOrders: 30,
-		SellVolume: 9000, BuyVolume: 8000, UpdatedAt: now.Add(-20 * time.Minute),
-	}); err != nil {
-		t.Fatalf("seed global stat: %v", err)
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+		h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+		ask, bid, ask_best, bid_best) VALUES ($1, 44992, 4900000, 5000000, 4950000, 4800000, 5100000, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $2,
+		5100000, 4800000, 5100000, 4800000)`, globalMarketRegion, now.Add(-20*time.Minute)); err != nil {
+		t.Fatalf("seed global item price: %v", err)
 	}
 	item := &marketItem{TypeID: 44992, RegionID: 10000002}
 	app.attachRegionStats(ctx, item)
@@ -722,8 +733,8 @@ func TestAttachRegionStatsGlobalMarketFill(t *testing.T) {
 			t.Errorf("hub row %d: no data, want the global book's figures", row.RegionID)
 			continue
 		}
-		if row.TypicalSell != esi.FormatISK(5000000) || row.TypicalBuy != esi.FormatISK(4900000) {
-			t.Errorf("hub row %d: typicals %q/%q, want the global row's", row.RegionID, row.TypicalSell, row.TypicalBuy)
+		if row.Value != esi.FormatISK(4950000) || row.BuyPrice != esi.FormatISK(5100000) || row.SellsNow != esi.FormatISK(4800000) {
+			t.Errorf("hub row %d: %q/%q/%q, want the global row's value, buy price and sells-now figures", row.RegionID, row.Value, row.BuyPrice, row.SellsNow)
 		}
 		if row.Source != "Global PLEX market" {
 			t.Errorf("hub row %d: source %q, want the global market label", row.RegionID, row.Source)

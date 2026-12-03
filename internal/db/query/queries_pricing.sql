@@ -438,3 +438,14 @@ WHERE region_id = sqlc.arg(region_id)::bigint
   AND type_id > sqlc.arg(after_type_id)::bigint
 ORDER BY type_id ASC
 LIMIT sqlc.arg(batch_limit)::bigint;
+
+-- name: ListMarketItemPriceMarksAt :many
+-- One type's stored daily Mark close in each of a few regions on one
+-- day: the item page's regions table compares today's value against
+-- it (Value, 7d). Primary-key lookups, one per region.
+SELECT region_id, mark
+FROM market_item_price_daily
+WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[])
+  AND type_id = sqlc.arg(type_id)::bigint
+  AND price_date = sqlc.arg(price_date)::date
+  AND mark > 0;

@@ -77,13 +77,20 @@ type Trend struct {
 	TradedPerDay30d float64  `json:"traded_per_day_30d"`
 }
 
-// TypePrice is one type's prices in one region.
+// TypePrice is one type's prices in one region. Sell is what buying a
+// typical order costs now and Buy what selling one fetches now, both at
+// the region's hub (The Forge: Jita and Perimeter): the depth median of
+// the hub's usable orders over the fill target. BestSell and BestBuy
+// are the hub's best orders, RawBest* the whole region's. Mark is the
+// value, held inside [BestBuy, BestSell].
 type TypePrice struct {
 	TypeID      int64   `json:"type_id"`
 	RegionID    int64   `json:"region_id"`
 	Sell        *Price  `json:"sell,omitempty"`
 	Buy         *Price  `json:"buy,omitempty"`
 	Mark        *Price  `json:"mark,omitempty"`
+	BestSell    float64 `json:"best_sell,omitempty"`
+	BestBuy     float64 `json:"best_buy,omitempty"`
 	RawBestBuy  float64 `json:"raw_best_buy,omitempty"`
 	RawBestSell float64 `json:"raw_best_sell,omitempty"`
 	FlowAlpha   float64 `json:"flow_alpha"`

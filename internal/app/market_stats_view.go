@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	db "evesynapse/internal/db/sqlc"
@@ -14,29 +15,87 @@ import (
 	"evesynapse/internal/pricing"
 )
 
-// marketRegionStatRow is one hub row of the item page's regions
-// strip, built from stored stats only: our sweep's row, or the
-// fallback mirror's where the swap in market_fallback.go picks
-// it (Source names it, in that case).
+// marketRegionStatRow is one row of the item page's regions table, from
+// the region's engine ItemPrice only: Value is Mark, BuyPrice (Ask) what
+// buying a typical order costs at the region's hub now, SellsNow (Bid)
+// what selling one fetches there now, and Chg7 today's value against its
+// daily close 7 days before. A region the engine does not price shows
+// "no data yet"; an outside-fallback row shows its value only, labeled.
 type marketRegionStatRow struct {
-	RegionID    int64
-	RegionName  string
-	Active      bool        // the region the page is currently showing
-	HasData     bool        // a stored row speaks for this type in this region
-	TypicalSell string      // esi.FormatISK, "" when no sell orders
-	TypicalBuy  string      // esi.FormatISK, "" when no buy orders
-	Age         string      // "12 minutes ago", "" when HasData is false
-	At          time.Time   // the time Age counts from
-	Source      string      // fallbackSourceLabel on fallback rows, "Global PLEX market" on global-book rows, "" on our own
-	Market      bool        // the market page shows this region; the all-regions strip may also list others
-	Chg7        trendFigure // 7-day change of the typical sell, from the stat pack (own rows only)
+	TypeID     int64 // the item, for the row's links
+	RegionID   int64
+	RegionName string
+	Active     bool        // the region the page is currently showing
+	HasData    bool        // the engine prices this type in this region
+	Value      string      // esi.FormatISK of Mark, "" when none
+	BuyPrice   string      // esi.FormatISK of Ask, "" when the hub lists no sell order
+	SellsNow   string      // esi.FormatISK of Bid, "" when the hub has no usable buy order
+	Age        string      // "12 minutes ago", "" when HasData is false
+	At         time.Time   // the time Age counts from
+	Source     string      // fallbackSourceLabel on fallback rows, "Global PLEX market" on global-book rows, "" on our own
+	Market     bool        // the market page shows this region; the all-regions table may also list others
+	Chg7       trendFigure // Value against its daily close 7 days before
+	ask        float64     // Ask, for the all-regions order
 }
 
-// attachRegionStats fills an item view's hub-regions strip from
-// the stored region stats, our own and the fallback mirror's,
-// picked between per region by the swap (resolvedRegionTypicals).
-// Pure database read -- the strip never triggers a fetch;
-// regions no stored row speaks for render as "no data yet".
+// regionPriceRow fills a regions-table row's figures from the region's
+// ItemPrice. close7 is the region's daily Mark close 7 days before (0
+// when none); sweptAt the region's latest sweep stamp, when later than
+// the row's own.
+func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, close7 float64, sweptAt, now time.Time) bool {
+	if ip.Mark <= 0 && ip.Ask <= 0 && ip.Bid <= 0 {
+		return false
+	}
+	row.HasData = true
+	if ip.Mark > 0 {
+		row.Value = esi.FormatISK(ip.Mark)
+	}
+	if ip.Source != pricing.SourceOutsideFallback {
+		if ip.Ask > 0 {
+			row.BuyPrice, row.ask = esi.FormatISK(ip.Ask), ip.Ask
+		}
+		if ip.Bid > 0 {
+			row.SellsNow = esi.FormatISK(ip.Bid)
+		}
+	} else {
+		row.Source = fallbackSourceLabel
+	}
+	if close7 > 0 && ip.Mark > 0 {
+		row.Chg7 = newTrendFigure(sql.NullFloat64{Float64: (ip.Mark/close7 - 1) * 100, Valid: true})
+	}
+	asOf := ip.UpdatedAt
+	if sweptAt.After(asOf) {
+		asOf = sweptAt
+	}
+	row.Age, row.At = ageText(now, asOf), asOf
+	return true
+}
+
+// markCloses7 reads typeID's daily Mark close 7 days before now in each
+// of regionIDs: one bounded read (a primary-key lookup per region).
+func (app *Application) markCloses7(ctx context.Context, typeID int64, regionIDs []int64, now time.Time) map[int64]float64 {
+	out := make(map[int64]float64, len(regionIDs))
+	if len(regionIDs) == 0 {
+		return out
+	}
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -7)
+	rows, err := app.queries.ListMarketItemPriceMarksAt(ctx, db.ListMarketItemPriceMarksAtParams{
+		RegionIds: regionIDs, TypeID: typeID, PriceDate: day,
+	})
+	if err != nil {
+		logging.Errorf("market: value closes for type %d: %v", typeID, err)
+		return out
+	}
+	for _, r := range rows {
+		out[r.RegionID] = r.Mark
+	}
+	return out
+}
+
+// attachRegionStats fills an item view's hub-regions table from the
+// engine's stored ItemPrices. Pure database read: the table never
+// triggers a fetch; regions the engine does not price render as "no
+// data yet".
 func (app *Application) attachRegionStats(ctx context.Context, item *marketItem) {
 	if item == nil {
 		return
@@ -49,82 +108,39 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 			ipByRegion[int64(ip.RegionID)] = ip
 		}
 	}
-	ownByRegion := make(map[int64]*db.MarketRegionStat)
+	sweptAt := make(map[int64]time.Time)
 	if rows, err := regionStats(app.queries.ListMarketRegionStatsByType(ctx, item.TypeID)); err != nil {
 		logging.Errorf("market: region stats for type %d: %v", item.TypeID, err)
 	} else {
 		for i := range rows {
-			ownByRegion[rows[i].RegionID] = &rows[i]
+			sweptAt[rows[i].RegionID] = rows[i].SweptAt
 		}
 	}
-	fallbackByRegion := make(map[int64]*db.MarketStatsFallback)
-	if rows, err := app.queries.ListMarketStatsFallbackByType(ctx, item.TypeID); err != nil {
-		logging.Errorf("market: fallback stats for type %d: %v", item.TypeID, err)
-	} else {
-		for i := range rows {
-			fallbackByRegion[rows[i].RegionID] = &rows[i]
-		}
+	now := time.Now().UTC()
+	ids := make([]int64, 0, len(marketRegions)+1)
+	for _, region := range marketRegions {
+		ids = append(ids, region.ID)
 	}
-	now := time.Now()
+	ids = append(ids, globalMarketRegion)
+	closes := app.markCloses7(ctx, item.TypeID, ids, now)
 	item.RegionStats = item.RegionStats[:0]
 	for _, region := range marketRegions {
 		row := marketRegionStatRow{
+			TypeID:     item.TypeID,
 			RegionID:   region.ID,
 			RegionName: region.Name,
 			Market:     true,
 			Active:     region.ID == item.RegionID,
 		}
-		ownRow := ownByRegion[region.ID]
-		fromGlobal := false
-		if ownRow == nil {
-			ownRow = ownByRegion[globalMarketRegion]
-			fromGlobal = ownRow != nil
-		}
-		ip, hasIP := ipByRegion[region.ID]
-		ipGlobal := false
+		priceRegion := region.ID
+		ip, hasIP := ipByRegion[priceRegion]
 		if !hasIP {
 			if gip, ok := ipByRegion[globalMarketRegion]; ok {
-				ip, hasIP, ipGlobal = gip, true, true
+				ip, hasIP, priceRegion = gip, true, globalMarketRegion
 			}
 		}
-		if hasIP && (ip.SellRef > 0 || ip.BuyRef > 0) {
-			row.HasData = true
-			if ip.SellRef > 0 {
-				row.TypicalSell = esi.FormatISK(ip.SellRef)
-			}
-			if ip.BuyRef > 0 {
-				row.TypicalBuy = esi.FormatISK(ip.BuyRef)
-			}
-			asOf := ip.UpdatedAt
-			if ownRow != nil && ownRow.SweptAt.After(asOf) {
-				asOf = ownRow.SweptAt
-			}
-			row.Age, row.At = ageText(now, asOf), asOf
-			if ip.Source == pricing.SourceOutsideFallback {
-				row.Source = fallbackSourceLabel
-			} else if ipGlobal || fromGlobal {
-				row.Source = "Global PLEX market"
-			}
-			if ownRow != nil && ip.Source != pricing.SourceOutsideFallback {
-				row.Chg7 = newTrendFigure(ownRow.SellChg7d)
-			}
-		} else if res, ok := resolvedRegionTypicals(ownRow, fallbackByRegion[region.ID], now); ok {
-			row.HasData = true
-			if res.TypicalSell > 0 {
-				row.TypicalSell = esi.FormatISK(res.TypicalSell)
-			}
-			if res.TypicalBuy > 0 {
-				row.TypicalBuy = esi.FormatISK(res.TypicalBuy)
-			}
-			row.Age, row.At = ageText(now, res.AsOf), res.AsOf
-			if res.Fallback {
-				row.Source = fallbackSourceLabel
-			} else if fromGlobal {
-				row.Source = "Global PLEX market"
-			}
-			if !res.Fallback {
-				row.Chg7 = newTrendFigure(ownRow.SellChg7d)
-			}
+		if hasIP && regionPriceRow(&row, ip, closes[priceRegion], sweptAt[priceRegion], now) && priceRegion == globalMarketRegion && row.Source == "" {
+			row.Source = "Global PLEX market"
 		}
 		item.RegionStats = append(item.RegionStats, row)
 	}

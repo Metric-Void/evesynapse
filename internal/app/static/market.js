@@ -560,12 +560,6 @@
         setLive(row.querySelector('[data-live-field="' + f + '"]'), ev[side][f]);
       });
     });
-    var strip = document.querySelector("[data-mkt-region]");
-    if (strip) {
-      if (ev.sell) setLive(strip.querySelector('[data-live-field="typical-sell"]'), ev.sell.typical && ev.sell.typical !== "0.00" ? ev.sell.typical + " ISK" : "—");
-      if (ev.buy) setLive(strip.querySelector('[data-live-field="typical-buy"]'), ev.buy.typical && ev.buy.typical !== "0.00" ? ev.buy.typical + " ISK" : "—");
-      window.esLive.retime(strip.querySelector('[data-live-field="age"]'), ev.at);
-    }
   }
 
   // applyKPIs swaps in the best-price figures that changed and
@@ -587,21 +581,17 @@
     });
   }
 
-  function vsBest(price, best, isBuy) {
-    if (!(best > 0)) return "";
-    var pct = (price - best) / best * 100;
-    if (Math.abs(pct) < 0.05) return "Best";
-    return (isBuy ? "" : "+") + pct.toFixed(1) + "%";
-  }
-
   function rowFrom(html) {
     var holder = document.createElement("tbody");
     holder.innerHTML = html;
     return holder.firstElementChild;
   }
 
-  // applyBookSide merges one side's streamed rows into its table.
-  function applyBookSide(side, rows, best) {
+  // applyBookSide merges one side's streamed rows into its table. The
+  // server renders every row in the window, its "vs best" cell
+  // included, so a kept row takes that cell from its streamed copy:
+  // the page works nothing out itself.
+  function applyBookSide(side, rows) {
     var body = document.querySelector('[data-book-rows="' + side + '"]');
     if (!body || !rows || !rows.length) return;
     var isBuy = side === "buy";
@@ -626,6 +616,8 @@
       if (!next) return;
       var cur = have[r.key];
       if (cur) {
+        var oldVs = cur.querySelector(".mkt-col-vs"), newVs = next.querySelector(".mkt-col-vs");
+        if (oldVs && newVs) oldVs.textContent = newVs.textContent;
         var oldVol = cur.children[2], newVol = next.children[2];
         if (oldVol && newVol && oldVol.textContent !== newVol.textContent) {
           var was = +oldVol.textContent.replace(/[^0-9.]/g, ""), now = +newVol.textContent.replace(/[^0-9.]/g, "");
@@ -645,10 +637,6 @@
       body.insertBefore(next, after);
       window.esLive.mark(next);
     });
-    body.querySelectorAll("tr[data-price]").forEach(function (tr) {
-      var cell = tr.querySelector(".mkt-col-vs");
-      if (cell) cell.textContent = vsBest(+tr.getAttribute("data-price"), best, isBuy);
-    });
   }
 
   function applyBookEvent(ev) {
@@ -656,8 +644,8 @@
     if (!root) return;
     applyKPIs(root, ev.kpis);
     document.querySelectorAll("[data-book-swept]").forEach(function (el) { window.esLive.retime(el, ev.at); });
-    applyBookSide("sell", ev.sells, ev.bestSell);
-    applyBookSide("buy", ev.buys, ev.bestBuy);
+    applyBookSide("sell", ev.sells);
+    applyBookSide("buy", ev.buys);
     applyOrderBookFilters();
   }
 

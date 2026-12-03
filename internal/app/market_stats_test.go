@@ -188,8 +188,9 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		"9 in 10 buy orders at or over 3.00 ISK",
 		`kpi-k">Average price paid`,
 		`kpi-k">Estimated value`,
-		// Nothing has traded, so the value is the live best sell.
-		"Best sell, The Forge",
+		// Nothing has been swept, so there is no value yet: a best
+		// sell is never one.
+		"No house estimate available",
 	)
 	// The guide average is never a price on this page.
 	if strings.Contains(body, "5.90") {

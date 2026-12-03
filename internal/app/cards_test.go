@@ -175,7 +175,7 @@ func TestPlaceSummaryCards(t *testing.T) {
 // prices come from and the market card reads the requested region's
 // swept row; every card route answers with a PNG.
 func TestMarketSummaryCards(t *testing.T) {
-	app, conn, q := buildCorpTestApp(t, nil)
+	app, conn, _ := buildCorpTestApp(t, nil)
 	ctx := context.Background()
 	for _, s := range []string{
 		`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge'), (10000043, 'Domain') ON CONFLICT DO NOTHING`,
@@ -188,11 +188,15 @@ func TestMarketSummaryCards(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC()
-	for _, st := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 4.2, BestBuy: 3.9, TypicalBuy: 3.9, UpdatedAt: now},
-		{RegionID: 10000043, TypeID: 34, BestSell: 4.6, BestBuy: 4.1, TypicalBuy: 4.1, UpdatedAt: now},
-	} {
-		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
+	// The engine's rows: each hub's best orders and value.
+	for _, st := range []struct {
+		region                 int64
+		askBest, bidBest, mark float64
+	}{{10000002, 4.2, 3.9, 4.05}, {10000043, 4.6, 4.1, 4.3}} {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+			ask, bid, ask_best, bid_best) VALUES ($1, 34, $3, $2, $4, $3, $2, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $5, $2, $3, $2, $3)`,
+			st.region, st.askBest, st.bidBest, st.mark, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,7 +209,7 @@ func TestMarketSummaryCards(t *testing.T) {
 		t.Fatalf("item card: ok=%v stats=%+v detail=%+v", ok, job.card.Stats, job.card.Detail)
 	}
 	if job, ok := app.marketCardJob(ctx, 34, 10000043); !ok || len(job.card.Stats) != 3 || job.card.Subtitle != "Domain" {
-		t.Fatalf("market card: ok=%v %+v, want Domain's sell, buy and mark", ok, job.card)
+		t.Fatalf("market card: ok=%v %+v, want Domain's best sell, best buy and value", ok, job.card)
 	}
 	// The market card's price line reads the region's stored daily
 	// averages: ten days in Domain draw the line, oldest first;
