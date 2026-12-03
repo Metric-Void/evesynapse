@@ -32,21 +32,12 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 	blendedRefReaders := map[string]string{
 		"internal/pricing/":             "the engine computes and checks them",
 		"internal/app/pricing_store.go": "store merges, price tiers and the cold-start bootstrap",
-		// Pending: the tool audit PR named deletes the entry.
-		"internal/app/buildplanner/payload.go": "pending: industry",
-		"internal/app/piplanner/piplanner.go":  "pending: industry",
-		"internal/app/profit_industry.go":      "pending: industry",
-		"internal/app/profit_lp.go":            "pending: industry",
-		"internal/app/profit_page.go":          "pending: industry",
 	}
 	blendedRefQueries := map[string]string{
 		"queries_pricing.sql":          "the engine's own store",
 		"ListScannerOpportunities":     "joke-order guard: the best order against the blended reference",
 		"ListTradefinderRoutes":        "joke-order guard: the best order against the blended reference",
 		"ListTradefinderPendingRoutes": "joke-order guard: the best order against the blended reference",
-		"ListLPRequirementPrices":      "pending: industry",
-		"RefreshLPOfferValues":         "pending: industry",
-		"RefreshLPOfferValuesForTypes": "pending: industry",
 	}
 
 	root := filepath.Join("..", "..")

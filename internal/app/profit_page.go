@@ -734,10 +734,8 @@ func (app *Application) attachProfitPositions(ctx context.Context, view *profitV
 		row := profitPositionRow{TypeID: p.TypeID, Name: app.typeNameOrID(ctx, p.TypeID), Quantity: esi.FormatInt(p.Quantity), Cost: esi.FormatISK(p.Cost), qty: p.Quantity}
 		cost += p.Cost
 		if ip, ok := prices[p.TypeID]; ok {
+			// An open position is worth its estimated value.
 			unit := ip.Mark
-			if unit <= 0 {
-				unit = ip.SellRef
-			}
 			if unit > 0 {
 				v := unit * float64(p.Quantity)
 				value += v

@@ -473,17 +473,24 @@ func piPricesByNameSides(ctx context.Context, deps module.Deps, now time.Time) (
 		if !ok {
 			continue
 		}
-		sell := ip.SellRef
-		if sell <= 0 {
+		// Sell-order side: what a typical order costs at the hub (Ask),
+		// the estimated value where the item has no real market or no
+		// ask. Buy-order side: what it sells for now (Bid).
+		sell := ip.Ask
+		if ip.NoMarket || sell <= 0 {
 			sell = ip.Mark
 		}
 		if sell > 0 {
 			sellOut[nameByID[id]] = sell
 		}
-		if ip.BuyRef > 0 {
-			buyOut[nameByID[id]] = ip.BuyRef
+		buy := ip.Bid
+		if ip.NoMarket {
+			buy = 0
 		}
-		if sell <= 0 && ip.BuyRef <= 0 {
+		if buy > 0 {
+			buyOut[nameByID[id]] = buy
+		}
+		if sell <= 0 && buy <= 0 {
 			continue
 		}
 		switch ip.Source {
