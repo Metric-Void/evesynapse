@@ -588,7 +588,7 @@ SELECT c.contract_id, c.region_id, c.type, c.issuer_id,
     c.date_expired, c.days_to_complete, c.items_state,
     c.last_cycle, c.first_seen, c.last_seen,
     c.offered_value, c.want_value, c.deal_ratio, c.deal_evidence, c.priced_lines,
-    c.total_lines, c.tier_mix, c.priced_at,
+    c.total_lines, c.tier_mix, c.priced_at, c.offered_cost, c.want_cost,
     (SELECT COALESCE(MAX(b.amount), 0)::double precision FROM pub_contract_bids b
       WHERE b.contract_id = c.contract_id) AS top_bid,
     (SELECT COUNT(*) FROM pub_contract_bids b
@@ -760,9 +760,9 @@ ORDER BY
        CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'margin_desc' THEN
        CASE WHEN c.type = 'courier' THEN c.offered_value - c.reward
-            ELSE c.offered_value - c.price END
+            ELSE COALESCE(c.offered_cost, c.offered_value) - c.price END
        END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort)::text = 'value_desc' THEN c.offered_value END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort)::text = 'value_desc' THEN COALESCE(c.offered_cost, c.offered_value) END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'deal_asc' THEN c.deal_ratio END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'expiry_asc' THEN c.date_expired END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'reward_desc' THEN c.reward END DESC NULLS LAST,

@@ -349,8 +349,8 @@ func WalkBook(sortedBestFirst []Order, side string, qty int64, targets ...BuyTar
 //
 // Returns the raw BookWalkResult plus the total ISK for all RequestedQty units
 // (0 if nothing could be filled and fallbackUnit <= 0).
-func WalkBookWithFallback(sortedBestFirst []Order, side string, qty int64, fallbackUnit float64) (BookWalkResult, float64) {
-	w := WalkBook(sortedBestFirst, side, qty)
+func WalkBookWithFallback(sortedBestFirst []Order, side string, qty int64, fallbackUnit float64, targets ...BuyTarget) (BookWalkResult, float64) {
+	w := WalkBook(sortedBestFirst, side, qty, targets...)
 	if qty <= 0 {
 		return w, 0
 	}

@@ -556,13 +556,20 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 					src = pricing.SourceHubMicrostructure
 				}
 				ip := pricing.ItemPrice{
-					RegionID:       int32(sp.Own.RegionID),
-					TypeID:         int32(id),
-					BuyRef:         buy,
-					SellRef:        sell,
-					Mark:           mark,
-					RawBestBuy:     sp.Own.BestBuy,
-					RawBestSell:    sp.Own.BestSell,
+					RegionID:    int32(sp.Own.RegionID),
+					TypeID:      int32(id),
+					BuyRef:      buy,
+					SellRef:     sell,
+					Mark:        mark,
+					RawBestBuy:  sp.Own.BestBuy,
+					RawBestSell: sp.Own.BestSell,
+					// Until the sweep writes the full row, the stats
+					// row's best orders (real orders from our own
+					// sweep) stand as the executable prices.
+					AskBest:        sp.Own.BestSell,
+					BidBest:        sp.Own.BestBuy,
+					Ask:            sp.Own.BestSell,
+					Bid:            sp.Own.BestBuy,
 					HSell:          sp.Own.TypicalSell,
 					HBuy:           sp.Own.TypicalBuy,
 					HMid:           mark,

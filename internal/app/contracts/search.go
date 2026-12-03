@@ -129,7 +129,7 @@ var searchSorts = []struct{ Key, Label string }{
 	{"margin_desc", "Highest net spread (ISK)"},
 	{"price_asc", "Price, low to high"},
 	{"price_desc", "Price, high to low"},
-	{"value_desc", "Appraised value, high to low"},
+	{"value_desc", "Cost to buy, high to low"},
 	{"expiry_asc", "Ending soonest"},
 	{"reward_desc", "Courier reward, high to low"},
 	{"reward_m3_desc", "Courier reward per m3"},
@@ -731,7 +731,8 @@ type searchRow struct {
 	PriceLabel          string
 	Price               string
 	Buyout              string // auction buyout, short format, "" when none
-	Value               string // appraised offered value, "" until appraised
+	Value               string // what buying the offered items on the market costs now (cost to buy), the estimated value before that is stored; "" until appraised
+	EstValue            string // the offered items' estimated value, beside the cost to buy
 	ValueNote           string // "collateral" / "Not appraised yet"
 	PricedText          string // "priced N of M lines", appraised rows
 	IsDeal              bool
@@ -1957,8 +1958,23 @@ func (app *mod) searchRow(ctx context.Context, memo map[int64]module.PlaceRef, r
 		// The figure itself only renders once at least one
 		// line is priced -- an appraisal that priced nothing
 		// shows its coverage note, not a hollow 0.00.
+		// The deal measure is the cost to buy the same items on the
+		// market (offered_cost, the walked sell orders, or the
+		// estimated value where there is no real market); the
+		// estimated value shows beside it. A contract not yet
+		// re-appraised for the cost shows its value alone.
+		offered, wantValue := row.OfferedValue, row.WantValue
+		if row.OfferedCost.Valid && row.OfferedCost.Float64 > 0 {
+			offered = row.OfferedCost.Float64
+			if row.WantCost.Valid {
+				wantValue = row.WantCost.Float64
+			}
+			if row.PricedLines > 0 {
+				out.EstValue = formatShortISK(row.OfferedValue)
+			}
+		}
 		if row.PricedLines > 0 {
-			out.Value = formatShortISK(row.OfferedValue)
+			out.Value = formatShortISK(offered)
 		}
 		out.PricedLine, out.TotalLine = row.PricedLines, row.TotalLines
 		out.PricedText = fmt.Sprintf("priced %d of %d lines", row.PricedLines, row.TotalLines)
@@ -1986,17 +2002,17 @@ func (app *mod) searchRow(ctx context.Context, memo map[int64]module.PlaceRef, r
 			if pricedWanted < wanted {
 				costKnown = false
 			} else {
-				cost += row.WantValue
+				cost += wantValue
 			}
 		}
-		if !out.Courier && costKnown && row.OfferedValue > cost {
-			out.Spread = "+" + formatShortISK(row.OfferedValue-cost)
-		} else if !out.Courier && costKnown && row.PricedLines > 0 && row.OfferedValue < cost {
+		if !out.Courier && costKnown && offered > cost {
+			out.Spread = "+" + formatShortISK(offered-cost)
+		} else if !out.Courier && costKnown && row.PricedLines > 0 && offered < cost {
 			// A shortfall shows too, in the negative
 			// tone: the value column's honesty runs both
 			// ways. (PricedLines guards the unpriced row,
 			// whose stored value is no figure at all.)
-			out.Spread = "-" + formatShortISK(cost-row.OfferedValue)
+			out.Spread = "-" + formatShortISK(cost-offered)
 			out.SpreadNeg = true
 		}
 	}
@@ -2684,7 +2700,8 @@ type panelView struct {
 	// no telemetry): the effective ask, our value, and the
 	// spread between them where both are honestly known.
 	SumAsking    string
-	SumValue     string
+	SumValue     string // cost to buy the offered items on the market (the estimated value before that is stored)
+	SumEstValue  string // the offered items' estimated value, beside the cost to buy
 	SumSpread    string // "930.0M ISK (16.7%)", "" when not computable
 	SumSpreadNeg bool   // the spread is a shortfall, painted in the negative tone
 	CopyText     string
@@ -2875,6 +2892,16 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 	// priced leaves the true cost unknowable, so the asking
 	// line falls back to the ISK alone and no spread shows
 	// rather than one that omits real cost.
+	// The deal measure is the cost to buy the same items on the market
+	// (offered_cost; the estimated value before it is stored).
+	offered, wantValue := row.OfferedValue, row.WantValue
+	hasCost := row.OfferedCost.Valid && row.OfferedCost.Float64 > 0
+	if hasCost {
+		offered = row.OfferedCost.Float64
+		if row.WantCost.Valid {
+			wantValue = row.WantCost.Float64
+		}
+	}
 	cost, costKnown := effAsk, true
 	if row.Type != "courier" && len(dv.Wanted) > 0 {
 		for _, l := range dv.Wanted {
@@ -2884,7 +2911,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			}
 		}
 		if costKnown {
-			cost += row.WantValue
+			cost += wantValue
 		}
 	}
 	if costKnown {
@@ -2893,19 +2920,22 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 		out.SumAsking = formatShortISK(effAsk)
 	}
 	if row.Type != "courier" && row.PricedAt.Valid && row.PricedLines > 0 {
-		out.SumValue = formatShortISK(row.OfferedValue)
-		if costKnown && row.OfferedValue != cost {
+		out.SumValue = formatShortISK(offered)
+		if hasCost {
+			out.SumEstValue = formatShortISK(row.OfferedValue)
+		}
+		if costKnown && offered != cost {
 			// The spread runs both ways: a value under
 			// the cost is a shortfall, signed and painted
 			// in the negative tone, never quietly dropped.
-			spread := row.OfferedValue - cost
+			spread := offered - cost
 			figure := formatShortISK(spread)
 			if spread < 0 {
 				figure = "-" + formatShortISK(-spread)
 				out.SumSpreadNeg = true
 			}
-			if row.OfferedValue > 0 {
-				out.SumSpread = fmt.Sprintf("%s (%.1f%%)", figure, spread/row.OfferedValue*100)
+			if offered > 0 {
+				out.SumSpread = fmt.Sprintf("%s (%.1f%%)", figure, spread/offered*100)
 			} else {
 				out.SumSpread = figure
 			}

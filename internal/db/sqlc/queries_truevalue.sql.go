@@ -311,11 +311,11 @@ func (q *Queries) ListAllSDEInventionRecipes(ctx context.Context) ([]SdeInventio
 
 const listAnyRegionMicrostructurePricesForTypes = `-- name: ListAnyRegionMicrostructurePricesForTypes :many
 SELECT DISTINCT ON (type_id)
-    type_id, region_id, mark, sell, buy, source, updated_at
+    type_id, region_id, mark, source, updated_at
 FROM market_item_prices
 WHERE type_id = ANY($1::bigint[])
   AND source IN ('region_microstructure', 'hub_microstructure')
-  AND (mark > 0 OR sell > 0)
+  AND mark > 0
 ORDER BY type_id, (region_id = 10000002) DESC, sell_near_orders DESC, updated_at DESC
 `
 
@@ -323,8 +323,6 @@ type ListAnyRegionMicrostructurePricesForTypesRow struct {
 	TypeID    int64     `json:"type_id"`
 	RegionID  int64     `json:"region_id"`
 	Mark      float64   `json:"mark"`
-	Sell      float64   `json:"sell"`
-	Buy       float64   `json:"buy"`
 	Source    string    `json:"source"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -332,6 +330,8 @@ type ListAnyRegionMicrostructurePricesForTypesRow struct {
 // Best any-region market order-book price per type (Forge first, then
 // deepest near-order book across all regions). Used by the hourly blueprint
 // formula pass so lowsec/nullsec NPC BPOs stay in t1_bpo.
+// Each type's estimated value from its best-traded own market row
+// (The Forge first), for the blueprint formula's BPO price.
 func (q *Queries) ListAnyRegionMicrostructurePricesForTypes(ctx context.Context, typeIds []int64) ([]ListAnyRegionMicrostructurePricesForTypesRow, error) {
 	rows, err := q.db.Query(ctx, listAnyRegionMicrostructurePricesForTypes, typeIds)
 	if err != nil {
@@ -345,8 +345,6 @@ func (q *Queries) ListAnyRegionMicrostructurePricesForTypes(ctx context.Context,
 			&i.TypeID,
 			&i.RegionID,
 			&i.Mark,
-			&i.Sell,
-			&i.Buy,
 			&i.Source,
 			&i.UpdatedAt,
 		); err != nil {

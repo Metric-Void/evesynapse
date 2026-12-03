@@ -164,8 +164,7 @@ func (app *Application) EstimateBasis(ctx context.Context, typeID int64) string 
 	return trueValueBasis(tv)
 }
 
-// houseValuations returns one unit's Mark value (Sell when Mark is 0)
-// for typeIDs in The Forge (with Global PLEX and labeled fallbacks),
+// houseValuations returns one unit's estimated value (Mark) for typeIDs in The Forge (with Global PLEX and labeled fallbacks),
 // from a bounded GetItemPrices read: a page prices only the types it
 // shows and never builds the whole Forge map.
 func (app *Application) houseValuations(ctx context.Context, typeIDs []int64) map[int64]float64 {
@@ -176,16 +175,12 @@ func (app *Application) houseValuations(ctx context.Context, typeIDs []int64) ma
 	return houseMarkValues(prices)
 }
 
-// houseMarkValues keeps each priced type's Mark (Sell when Mark is 0).
+// houseMarkValues keeps each priced type's estimated value (Mark).
 func houseMarkValues(prices map[int64]pricing.ItemPrice) map[int64]float64 {
 	out := make(map[int64]float64, len(prices))
 	for id, p := range prices {
-		v := p.Mark
-		if v <= 0 {
-			v = p.SellRef
-		}
-		if v > 0 {
-			out[id] = v
+		if p.Mark > 0 {
+			out[id] = p.Mark
 		}
 	}
 	return out
@@ -204,9 +199,10 @@ func (app *Application) lazyHouseValueOf(ctx context.Context) func(typeID int64)
 	}
 }
 
-// HouseValues returns canonical replacement-cost Sell prices with tier
-// and as-of for typeIDs (fitview.Env, module.Deps) so fits and planners
-// price from clamped Sell rather than raw min_sell. Bounded like
+// HouseValues returns each type's replacement cost with tier and as-of
+// for typeIDs (fitview.Env, module.Deps): what buying a typical order at
+// The Forge's hub costs now (the engine's Ask), or the estimated value
+// where the hub has no real market or nothing on sale. Bounded like
 // houseValuations.
 func (app *Application) HouseValues(ctx context.Context, typeIDs []int64) map[int64]fitview.HouseValue {
 	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
@@ -225,14 +221,14 @@ func (app *Application) allHouseValues(ctx context.Context) map[int64]fitview.Ho
 func houseSellValues(prices map[int64]pricing.ItemPrice) map[int64]fitview.HouseValue {
 	full := make(map[int64]fitview.HouseValue, len(prices))
 	for id, p := range prices {
-		unit := p.SellRef
-		if unit <= 0 {
-			unit = p.Mark
+		unit, side := p.Ask, module.AppraisalModeSell
+		if unit <= 0 || p.Source == pricing.SourceContractHistory || pricing.IsAskSpike(p) {
+			unit, side = p.Mark, module.AppraisalModeMark
 		}
 		if unit <= 0 {
 			continue
 		}
-		tier := pricingTierForItemPrice(p, module.AppraisalModeSell)
+		tier := pricingTierForItemPrice(p, side)
 		full[id] = fitview.HouseValue{
 			Unit:     unit,
 			Tier:     tier,

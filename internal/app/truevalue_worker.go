@@ -349,8 +349,8 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			marketSell.worth[typeID] = ip.Mark
 			hasMarketPrice[typeID] = true
 		}
-		if ip.SellRef > 0 {
-			marketSell.bestSell[typeID] = ip.SellRef
+		if ip.AskBest > 0 {
+			marketSell.bestSell[typeID] = ip.AskBest
 			hasMarketPrice[typeID] = true
 		}
 	}
@@ -1280,7 +1280,8 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 type tvStoredPricer func(typeID int64) (float64, bool)
 
 // tvMarketSell is The Forge's market tiers of the house order, per
-// type, from the engine's ItemPrice: Mark (worth) and Sell.
+// type, from the engine's ItemPrice: the estimated value (Mark) and the
+// hub's best sell order (AskBest).
 type tvMarketSell struct {
 	worth, bestSell map[int64]float64
 }
@@ -1631,12 +1632,8 @@ func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now
 			return 0, nil, fmt.Errorf("any-region bpo prices: %w", err)
 		}
 		for _, r := range rows {
-			p := r.Mark
-			if p <= 0 {
-				p = r.Sell
-			}
-			if p > 0 {
-				bpoPriceByType[r.TypeID] = p
+			if r.Mark > 0 {
+				bpoPriceByType[r.TypeID] = r.Mark
 			}
 		}
 	}
@@ -1679,10 +1676,7 @@ func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now
 		if !ok {
 			return 0
 		}
-		if ip.Mark > 0 {
-			return ip.Mark
-		}
-		return ip.SellRef
+		return ip.Mark
 	}
 
 	finalFormulas := make([]pricing.BlueprintFormulaInput, 0, len(bps))
@@ -1773,9 +1767,6 @@ func (app *Application) recomputeBlueprintFormulaInputs(ctx context.Context, now
 				prodIP.DailyVolume14d >= 1 &&
 				prodIP.SellNearOrders >= 5 {
 				prodMark := prodIP.Mark
-				if prodMark <= 0 {
-					prodMark = prodIP.SellRef
-				}
 				netMargin := prodMark*float64(bp.ProductQuantity) - bomCost - 0.05*eiv
 				if netMargin > 0 {
 					productLiquid = true

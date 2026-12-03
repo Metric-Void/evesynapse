@@ -187,7 +187,7 @@ func TestContractSearchStructure(t *testing.T) {
 		`<table class="cs-table" data-nosort data-cards="off">`,
 		`<th>Contract</th>`, `<th>Contents &amp; Specs</th>`,
 		`<th><a class="cs-sorthead" href="/contracts/search/?sort=price_desc" aria-label="Sort by price or reward">Price / Reward <span class="cs-sortchev" aria-hidden="true">↕</span></a></th>`,
-		`<th><a class="cs-sorthead" href="/contracts/search/?sort=margin_desc" aria-label="Sort by our value and spread">Our Value &amp; Spread <span class="cs-sortchev" aria-hidden="true">↕</span></a></th>`, `<th>Location</th>`)
+		`<th><a class="cs-sorthead" href="/contracts/search/?sort=margin_desc" aria-label="Sort by cost to buy and spread">Cost to buy &amp; Spread <span class="cs-sortchev" aria-hidden="true">↕</span></a></th>`, `<th>Location</th>`)
 	if strings.Contains(plain, "images.evetech.net/types/") {
 		t.Error("result rows still render item icons")
 	}
@@ -201,7 +201,7 @@ func TestContractSearchStructure(t *testing.T) {
 // card form (contracts.css, 45rem) is built from: each row
 // of the one result set carries its card face in the row
 // markup itself -- an exchange shows issuer, deal badge,
-// our value under its "Our value" label, the priced
+// its cost to buy under its "Cost to buy" label, the priced
 // coverage and the spread; a courier shows reward,
 // collateral under its own label, the sealed wrap and its
 // volume, and no appraised value, coverage or spread at
@@ -232,7 +232,7 @@ func TestContractSearchCardRows(t *testing.T) {
 		"Cheap Tritanium",
 		`<div class="cs-row-issuer">Issuer One</div>`,
 		"↗ Deal -15%",
-		`data-th="Our value"`,
+		`data-th="Cost to buy"`,
 		"1.00K ISK", "priced 1 of 1 lines", "&#43;150 ISK spread",
 		"Jita IV - Moon 4")
 
@@ -249,7 +249,7 @@ func TestContractSearchCardRows(t *testing.T) {
 	// and the coverage only as a text node ("priced N of M
 	// lines"); the cs-priced class itself is expected here --
 	// it carries the collateral note.
-	for _, banned := range []string{`class="cs-spread`, ">priced ", `data-th="Our value"`} {
+	for _, banned := range []string{`class="cs-spread`, ">priced ", `data-th="Cost to buy"`} {
 		if strings.Contains(courier, banned) {
 			t.Errorf("courier card face carries %q; couriers have no appraised value, coverage or spread", banned)
 		}
@@ -293,7 +293,7 @@ func TestContractPanelFragment(t *testing.T) {
 		"Forge typical: 1.00K ISK",
 		"ID: 7001", "Issued by Issuer One (Pilot)",
 		"Deal Execution Summary", "Asking Price:", "850 ISK",
-		"EveSynapse Value:", "Estimated Spread:", "150 ISK (15.0%)",
+		"Cost to buy:", "Spread vs cost to buy:", "150 ISK (15.0%)",
 		"Full contract page",
 		"Copy Contract Link", "contract:10000002//7001")
 	if strings.Contains(body, "<html") || strings.Contains(body, "pagetitle") {
@@ -306,8 +306,8 @@ func TestContractPanelFragment(t *testing.T) {
 	_, body = getAnon(t, app, "/contracts/search/7003/panel")
 	mustContain(t, "panel 7003", body,
 		"Contract Line Appraisal (Route Hauling Rate)",
-		"Asking Price:", "5.00M ISK", "EveSynapse Value:", "100.00K ISK")
-	if strings.Contains(body, "Estimated Spread:") {
+		"Asking Price:", "5.00M ISK", "Cost to buy:", "100.00K ISK")
+	if strings.Contains(body, "Spread vs cost to buy:") {
 		t.Error("the courier drawer renders a spread figure")
 	}
 
@@ -426,12 +426,12 @@ func TestContractSearchNegativeSpread(t *testing.T) {
 
 	_, body = getAnon(t, app, "/contracts/search/7021/panel")
 	mustContain(t, "panel 7021", body,
-		"Estimated Spread:", "-1.00K ISK (-100.0%)", `cs-srow sp neg`)
+		"Spread vs cost to buy:", "-1.00K ISK (-100.0%)", `cs-srow sp neg`)
 
 	_, body = getAnon(t, app, "/contracts/search/7022/panel")
 	mustContain(t, "panel 7022", body,
-		"Asking Price:", "5.00K ISK", "EveSynapse Value:", "1.00K ISK")
-	if strings.Contains(body, "Estimated Spread:") {
+		"Asking Price:", "5.00K ISK", "Cost to buy:", "1.00K ISK")
+	if strings.Contains(body, "Spread vs cost to buy:") {
 		t.Error("the courier summary renders a spread")
 	}
 }
@@ -480,8 +480,8 @@ func TestContractSearchBarterSpread(t *testing.T) {
 	_, body = getAnon(t, app, "/contracts/search/7031/panel")
 	mustContain(t, "panel 7031", body,
 		"Asking Price:", "7.01K ISK",
-		"EveSynapse Value:", "2.00K ISK",
-		"Estimated Spread:", "-5.01K ISK (-250.5%)", `cs-srow sp neg`)
+		"Cost to buy:", "2.00K ISK",
+		"Spread vs cost to buy:", "-5.01K ISK (-250.5%)", `cs-srow sp neg`)
 }
 
 // TestContractSearchContentsCap pins the contents cell's

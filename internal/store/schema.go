@@ -1267,6 +1267,11 @@ var pgValueMovesSchema string
 //go:embed schema_pg/215_stats_daily_mark.sql
 var pgStatsDailyMarkSchema string
 
+// Step 216: open contracts re-appraised on the cost to buy.
+//
+//go:embed schema_pg/216_contract_cost_reappraise.sql
+var pgContractCostReappraiseSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1509,6 +1514,7 @@ func schemaSteps() []schemaStep {
 		{213, "executable_prices", pgExecutablePricesSchema, ""},
 		{214, "value_moves", pgValueMovesSchema, ""},
 		{215, "stats_daily_mark", pgStatsDailyMarkSchema, ""},
+		{216, "contract_cost_reappraise", pgContractCostReappraiseSchema, ""},
 	}
 }
 
