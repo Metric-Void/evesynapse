@@ -191,30 +191,34 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		seedHist(domain, typeDomainOnly, d, p, 300_000, 15)
 	}
 
-	makeOrders := func(baseID, typeID int64, sell, buy float64, vol int64) []esi.MarketOrder {
+	// Orders sit at their region's hub station, as ESI's always carry a
+	// place: the engine's hub best orders read only those.
+	hubs := map[int64][2]int64{forge: {60003760, 30000142}, domain: {60008494, 30002187}}
+	makeOrdersIn := func(regionID, baseID, typeID int64, sell, buy float64, vol int64) []esi.MarketOrder {
+		h := hubs[regionID]
 		var out []esi.MarketOrder
 		for i := int64(0); i < 6; i++ {
 			out = append(out,
-				esi.MarketOrder{OrderID: baseID + i, TypeID: typeID, Price: sell, VolumeRemain: vol},
-				esi.MarketOrder{OrderID: baseID + 50 + i, TypeID: typeID, IsBuyOrder: true, Price: buy, VolumeRemain: vol},
+				esi.MarketOrder{OrderID: baseID + i, TypeID: typeID, Price: sell, VolumeRemain: vol, LocationID: h[0], SystemID: h[1], Range: "station"},
+				esi.MarketOrder{OrderID: baseID + 50 + i, TypeID: typeID, IsBuyOrder: true, Price: buy, VolumeRemain: vol, LocationID: h[0], SystemID: h[1], Range: "station"},
 			)
 		}
 		return out
 	}
 
 	var forgeBook []esi.MarketOrder
-	forgeBook = append(forgeBook, makeOrders(1000, typeConfirmedMulti, 140, 133, 500_000)...)
-	forgeBook = append(forgeBook, makeOrders(2000, typeConfirmedOne, 120, 115, 500_000)...)
-	forgeBook = append(forgeBook, makeOrders(3000, typeManipulated, 600, 100, 5_000)...)
-	forgeBook = append(forgeBook, makeOrders(4000, typeShortHold, 150, 140, 500_000)...)
-	forgeBook = append(forgeBook, makeOrders(5000, typeFallingVol, 135, 128, 500_000)...)
-	forgeBook = append(forgeBook, makeOrders(6000, typeSpreadLeader, 110, 80, 1_000_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 1000, typeConfirmedMulti, 140, 133, 500_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 2000, typeConfirmedOne, 120, 115, 500_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 3000, typeManipulated, 600, 100, 5_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 4000, typeShortHold, 150, 140, 500_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 5000, typeFallingVol, 135, 128, 500_000)...)
+	forgeBook = append(forgeBook, makeOrdersIn(forge, 6000, typeSpreadLeader, 110, 80, 1_000_000)...)
 	transport.books[forge] = [][]esi.MarketOrder{forgeBook}
 
 	var domainBook []esi.MarketOrder
-	domainBook = append(domainBook, makeOrders(7000, typeConfirmedMulti, 125, 118, 200_000)...)
-	domainBook = append(domainBook, makeOrders(8000, typeConfirmedOne, 100, 95, 200_000)...)
-	domainBook = append(domainBook, makeOrders(9000, typeDomainOnly, 130, 123, 200_000)...)
+	domainBook = append(domainBook, makeOrdersIn(domain, 7000, typeConfirmedMulti, 125, 118, 200_000)...)
+	domainBook = append(domainBook, makeOrdersIn(domain, 8000, typeConfirmedOne, 100, 95, 200_000)...)
+	domainBook = append(domainBook, makeOrdersIn(domain, 9000, typeDomainOnly, 130, 123, 200_000)...)
 	transport.books[domain] = [][]esi.MarketOrder{domainBook}
 
 	sweepUntilIdle(t, app)

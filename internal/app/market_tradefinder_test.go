@@ -53,6 +53,23 @@ func tfRegionStat(regionID, typeID int64, typicalBuy, typicalSell float64, buyVo
 	}
 }
 
+// seedTFBook seeds one endpoint's stats row and the engine row the
+// tradefinder prices routes from: its hub best orders (ask_best,
+// bid_best) at the stats row's best prices, with references close
+// enough that the joke-book guards pass.
+func seedTFBook(t *testing.T, app *Application, s db.UpsertMarketRegionStatParams) {
+	t.Helper()
+	seedTFRegionStat(t, app, s)
+	if _, err := app.db.ExecContext(context.Background(), `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+		h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+		ask, bid, ask_best, bid_best) VALUES ($1, $2, $3, $4, $4, $3, $4, 0, 0, 0, 0.5, 0.5, 0.5, 3, 3, 10, 'medium', 'region_microstructure', $5, $4, $3, $4, $3)
+		ON CONFLICT (region_id, type_id) DO UPDATE SET buy = excluded.buy, sell = excluded.sell, mark = excluded.mark, raw_best_buy = excluded.raw_best_buy,
+		raw_best_sell = excluded.raw_best_sell, ask = excluded.ask, bid = excluded.bid, ask_best = excluded.ask_best, bid_best = excluded.bid_best`,
+		s.RegionID, s.TypeID, s.BestBuy, s.BestSell, s.UpdatedAt); err != nil {
+		t.Fatalf("seed item price: %v", err)
+	}
+}
+
 func seedTFRegionStat(t *testing.T, app *Application, s db.UpsertMarketRegionStatParams) {
 	t.Helper()
 	ctx := context.Background()
@@ -104,7 +121,7 @@ func TestTradefinderMathFreshnessFiltersAndHints(t *testing.T) {
 		tfRegionStat(tfDest, 39, 0, 108, 0, 100, 100, now),
 	}
 	for _, s := range append(originSeeds, destSeeds...) {
-		seedTFRegionStat(t, app, s)
+		seedTFBook(t, app, s)
 	}
 	// Type 40 clears unit volume and margin, but its destination ISK traded
 	// sits below Domain's 20M ISK/day default floor until minisk=0.
@@ -215,8 +232,8 @@ func TestTradefinderCap(t *testing.T) {
 		if _, err := conn.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES ($1, $2, 18)`, typeID, fmt.Sprintf("Cap Item %d", i)); err != nil {
 			t.Fatalf("seed cap type: %v", err)
 		}
-		seedTFRegionStat(t, app, tfRegionStat(tfOrigin, typeID, 0, 10, 0, 1000, 0, now))
-		seedTFRegionStat(t, app, tfRegionStat(tfDest, typeID, 0, 20, 0, 1000, 10, now))
+		seedTFBook(t, app, tfRegionStat(tfOrigin, typeID, 0, 10, 0, 1000, 0, now))
+		seedTFBook(t, app, tfRegionStat(tfDest, typeID, 0, 20, 0, 1000, 10, now))
 	}
 	view := tradefinder.BuildView(ctx, app, url.Values{})
 	if len(view.Rows) != tradefinder.RowCap {
@@ -238,8 +255,8 @@ func TestTradefinderPageRendersStoredRowsZeroOutbound(t *testing.T) {
 	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Alpha")
 	seedTradefinderFixture(t, app)
 	now := time.Now().UTC()
-	seedTFRegionStat(t, app, tfRegionStat(tfOrigin, 34, 0, 4, 0, 50, 0, now))
-	seedTFRegionStat(t, app, tfRegionStat(tfDest, 34, 0, 10, 0, 100, 20, now))
+	seedTFBook(t, app, tfRegionStat(tfOrigin, 34, 0, 4, 0, 50, 0, now))
+	seedTFBook(t, app, tfRegionStat(tfDest, 34, 0, 10, 0, 100, 20, now))
 	if err := q.UpsertMarketStationStat(ctx, db.UpsertMarketStationStatParams{
 		LocationID: 60003761, RegionID: tfOrigin, TypeID: 34, BestSell: 5.0, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 	}); err != nil {
@@ -301,7 +318,7 @@ func TestTradefinderLowballRoutesOptIn(t *testing.T) {
 		tfRegionStat(tfOrigin, 40, 1, 1.5, 0, 100, 0, now),
 		tfRegionStat(tfDest, 40, 0, 250_000_000, 0, 100, 10, now),
 	} {
-		seedTFRegionStat(t, app, s)
+		seedTFBook(t, app, s)
 	}
 
 	routeIDs := func(view *tradefinder.View) map[int64]bool {
@@ -438,8 +455,8 @@ func TestTradefinderMarginRankingAndCapInSQL(t *testing.T) {
 		if _, err := conn.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES ($1, $2, 18)`, typeID, fmt.Sprintf("Rank Item %d", i)); err != nil {
 			t.Fatalf("seed rank type: %v", err)
 		}
-		seedTFRegionStat(t, app, tfRegionStat(tfOrigin, typeID, 0, 100, 0, 1000, 0, now))
-		seedTFRegionStat(t, app, tfRegionStat(tfDest, typeID, 0, 200+float64(i), 0, 1000, 10, now))
+		seedTFBook(t, app, tfRegionStat(tfOrigin, typeID, 0, 100, 0, 1000, 0, now))
+		seedTFBook(t, app, tfRegionStat(tfDest, typeID, 0, 200+float64(i), 0, 1000, 10, now))
 	}
 
 	view := tradefinder.BuildView(ctx, app, url.Values{})
@@ -480,12 +497,8 @@ func TestTradefinderPendingRoutesQueueHistory(t *testing.T) {
 	seedTradefinderFixture(t, app)
 	now := time.Now().UTC()
 	// Pyerite clears the price rules but Domain has no sold-per-day figure.
-	if err := q.UpsertMarketRegionStat(ctx, tfRegionStat(tfOrigin, 35, 0, 4, 0, 50, 0, now)); err != nil {
-		t.Fatalf("seed origin stat: %v", err)
-	}
-	if err := q.UpsertMarketRegionStat(ctx, tfRegionStat(tfDest, 35, 0, 10, 0, 100, 0, now)); err != nil {
-		t.Fatalf("seed dest stat: %v", err)
-	}
+	seedTFBook(t, app, tfRegionStat(tfOrigin, 35, 0, 4, 0, 50, 0, now))
+	seedTFBook(t, app, tfRegionStat(tfDest, 35, 0, 10, 0, 100, 0, now))
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Alpha")
 	_, body := getPage(t, app, cookie, "/market/tradefinder/")
 	mustContain(t, "/market/tradefinder/ (pending)", body,
@@ -538,12 +551,8 @@ func TestTradefinderPendingRouteRanksOnceItsStoredHistoryIsWanted(t *testing.T) 
 	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Alpha")
 	seedTradefinderFixture(t, app)
 	now := time.Now().UTC()
-	if err := q.UpsertMarketRegionStat(ctx, tfRegionStat(tfOrigin, 36, 0, 4, 0, 50, 0, now)); err != nil {
-		t.Fatalf("seed origin stat: %v", err)
-	}
-	if err := q.UpsertMarketRegionStat(ctx, tfRegionStat(tfDest, 36, 0, 10, 0, 100, 0, now)); err != nil {
-		t.Fatalf("seed dest stat: %v", err)
-	}
+	seedTFBook(t, app, tfRegionStat(tfOrigin, 36, 0, 4, 0, 50, 0, now))
+	seedTFBook(t, app, tfRegionStat(tfDest, 36, 0, 10, 0, 100, 0, now))
 	// History is stored, but the figure was never refreshed.
 	for i, vol := range []int64{20, 30, 40} {
 		if err := q.UpsertMarketHistory(ctx, db.UpsertMarketHistoryParams{
@@ -609,7 +618,7 @@ func TestTradefinderGlobalMarketFill(t *testing.T) {
 		tfRegionStat(tfDest, 43, 0, 120, 0, 100, 0, now),
 	}
 	for _, s := range seeds {
-		seedTFRegionStat(t, app, s)
+		seedTFBook(t, app, s)
 	}
 
 	view := tradefinder.BuildView(ctx, app, url.Values{})
