@@ -76,12 +76,16 @@ type Order struct {
 	IsBuy        bool
 }
 
-// BuyTarget is the hub station a buy walk sells at, used to skip buy
-// orders whose range does not reach it. A zero StationID and SystemID
-// disables reach filtering.
+// BuyTarget is the hub a book walk trades at. Buy orders count when
+// they sit in one of Systems or their range reaches StationID; sell
+// orders count when they sit in one of Systems. A zero StationID and
+// SystemID with no Systems disables both filters (the whole region).
 type BuyTarget struct {
 	StationID int64
 	SystemID  int64
+	// Systems is the hub scope (HubSystems): the solar systems whose
+	// orders a trader at the hub can use. Empty means the whole region.
+	Systems map[int64]bool
 	// JumpsFrom returns the stargate jump distance from systemID to
 	// SystemID (false when unknown or unreachable). Nil skips jump-count
 	// checks for numeric ranges across different systems.
@@ -97,6 +101,33 @@ var HubStations = map[int64]int64{
 	10000032: 60011866, // Sinq Laison: Dodixie IX - Moon 20 - Federation Navy Assembly Plant
 	10000030: 60004588, // Heimatar: Rens VI - Moon 8 - Brutor Tribe Treasury
 	10000042: 60005686, // Metropolis: Hek VIII - Moon 12 - Boundless Creation Factory
+}
+
+// HubSystems is each hub region's trading scope: the solar systems whose
+// orders count toward the executable prices (Ask, Bid, AskBest, BidBest)
+// and the book walks. The Forge counts Jita and Perimeter, one jump
+// away, where the trade structures hold much of the hub's volume (Nate,
+// 2026-12-02). A region with no entry uses its whole book.
+var HubSystems = map[int64][]int64{
+	10000002: {30000142, 30000144}, // The Forge: Jita, Perimeter
+	10000043: {30002187},           // Domain: Amarr
+	10000032: {30002659},           // Sinq Laison: Dodixie
+	10000030: {30002510},           // Heimatar: Rens
+	10000042: {30002053},           // Metropolis: Hek
+}
+
+// HubScope returns regionID's HubSystems as a set, nil for a region
+// without a hub (the whole book counts).
+func HubScope(regionID int64) map[int64]bool {
+	systems := HubSystems[regionID]
+	if len(systems) == 0 {
+		return nil
+	}
+	out := make(map[int64]bool, len(systems))
+	for _, id := range systems {
+		out[id] = true
+	}
+	return out
 }
 
 // HistoryAnchor is the Layer 2 side-separated historical anchor for one
@@ -121,13 +152,38 @@ type HistoryAnchor struct {
 // ItemPrice is the Layer 3 canonical live-clamped (or fallback-resolved)
 // price snapshot for one (region, type) pair.
 type ItemPrice struct {
-	RegionID       int32
-	TypeID         int32
-	Buy            float64 // Clamped Buy (instant liquidation floor)
-	Sell           float64 // Clamped Sell (replacement cost)
-	Mark           float64 // Fair Mark (midpoint reference value, leaning toward trades on wide books)
-	RawBestBuy     float64 // Filtered live highest buy (display & trap checks only)
-	RawBestSell    float64 // Filtered live lowest sell (display & trap checks only)
+	RegionID int32
+	TypeID   int32
+	// BuyRef and SellRef are the history-blended references: each side's depth
+	// median pulled toward its history anchor by how far the book can be
+	// trusted. They resist joke orders and carry a price through an empty
+	// side, so they serve spike and trap checks, guards and carry-forward.
+	// They are not prices anyone can trade at (they can sit inside the
+	// spread): never show them as a buy or sell price. Ask and Bid are.
+	BuyRef  float64
+	SellRef float64
+	// Mark is the value (worth): the book and history midpoint, leaning
+	// toward trades on wide books, then held inside the live hub spread
+	// [BidBest, AskBest] (ClampMarkToBook).
+	Mark        float64
+	RawBestBuy  float64 // Filtered live highest buy, whole region (trap checks)
+	RawBestSell float64 // Filtered live lowest sell, whole region (trap checks)
+	// The executable prices, from the hub scope (HubSystems) with bait
+	// buy orders removed (min_volume above the fill target, or a range
+	// that does not reach the hub). AskBest and BidBest are the best
+	// orders; Ask and Bid the depth median over the fill target
+	// (TargetFillDepth), so Ask >= AskBest and Bid <= BidBest always.
+	AskBest float64
+	BidBest float64
+	Ask     float64
+	Bid     float64
+	// Units and orders within 5% of the best order on each hub side: the
+	// depth that backs it. A one-seller wall of 7,000 units is real
+	// depth; one unit from one seller is not.
+	AskNearVol     int64
+	BidNearVol     int64
+	AskNearOrders  int
+	BidNearOrders  int
 	HSell          float64 // From HistoryAnchor
 	HBuy           float64 // From HistoryAnchor
 	HMid           float64 // From HistoryAnchor

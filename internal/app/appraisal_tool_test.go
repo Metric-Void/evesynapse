@@ -1036,11 +1036,12 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 
 	// Buy mode is an instant sale: it walks open buy orders from the
 	// highest price down, skipping bids whose min_volume exceeds the
-	// remaining quantity or whose range does not reach the hub station,
-	// and reports partial fills plainly.
+	// remaining quantity or that a trader at the hub cannot use (outside
+	// Jita and Perimeter with a range that does not reach Jita 4-4), and
+	// reports partial fills plainly.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, volume_remain, min_volume, location_id, system_id, order_range, updated_at) VALUES
 		(10000002, 34, 1, 1, 9.50, 500, 500, 60003760, 30000142, 'station', $1),
-		(10000002, 34, 1, 2, 9.00, 500, 1, 60003761, 30000142, 'station', $1),
+		(10000002, 34, 1, 2, 9.00, 500, 1, 60003466, 30000145, 'station', $1),
 		(10000002, 34, 1, 3, 5.20, 60, 1, 60003760, 30000142, 'station', $1),
 		(10000002, 34, 1, 4, 4.80, 100, 1, 60003761, 30000142, 'solarsystem', $1)`, now.Add(-10*time.Minute)); err != nil {
 		t.Fatalf("seed buy book orders: %v", err)

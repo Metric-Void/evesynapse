@@ -278,16 +278,16 @@ func (app *Application) marketCardJob(ctx context.Context, typeID, regionID int6
 	}
 	c := card.Card{Kind: "MARKET", Title: t.Name, Subtitle: regionName}
 	if ip, ok := app.GetItemPrice(ctx, regionID, typeID); ok {
-		if ip.Sell > 0 {
-			c.Stats = append(c.Stats, card.Stat{Label: "SELL", Value: card.Figure(iskCompact(ip.Sell))})
+		if ip.SellRef > 0 {
+			c.Stats = append(c.Stats, card.Stat{Label: "SELL", Value: card.Figure(iskCompact(ip.SellRef))})
 		}
-		if ip.Buy > 0 {
-			c.Stats = append(c.Stats, card.Stat{Label: "BUY", Value: card.Figure(iskCompact(ip.Buy))})
+		if ip.BuyRef > 0 {
+			c.Stats = append(c.Stats, card.Stat{Label: "BUY", Value: card.Figure(iskCompact(ip.BuyRef))})
 		}
 		if ip.Mark > 0 {
 			c.Stats = append(c.Stats, card.Stat{Label: "MARK", Value: card.Figure(iskCompact(ip.Mark))})
-		} else if ip.Sell > 0 && ip.Buy > 0 {
-			spread := tradefees.NetMarginPct(ip.Buy, ip.Sell, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+		} else if ip.SellRef > 0 && ip.BuyRef > 0 {
+			spread := tradefees.NetMarginPct(ip.BuyRef, ip.SellRef, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
 			c.Stats = append(c.Stats, card.Stat{Label: "SPREAD", Value: card.Figure(strconv.FormatFloat(spread, 'f', 1, 64) + "%")})
 		}
 	}

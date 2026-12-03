@@ -12,6 +12,9 @@ const (
 	staleAnchorDays        = 30.0
 	MaxAnchorCarryDays     = 90.0
 	trapDivergenceFraction = 0.20
+	// askSpikeFraction is how far over the history anchor (or the value
+	// when there is no history) a thin best ask must sit to be a spike.
+	askSpikeFraction = 0.25
 
 	// Mark leans from the book's midpoint toward the ask when the item's
 	// trades sit there (HistoryAnchor.TradePos above 0.5), once the best
@@ -27,11 +30,15 @@ const (
 // price-ascending) and buysDesc (sorted price-descending), using anchor
 // (optional region HistoryAnchor) and hubAnchor (optional hub fallback anchor
 // used only when a non-hub region has no regional history and thin orders).
+// hub is the region's trading scope (HubScope systems plus the hub station
+// for buy-order reach); the executable prices (Ask, Bid, AskBest, BidBest)
+// read only the orders it can use, and Mark is held inside that spread.
 func ComputeItemPrice(
 	regionID, typeID int32,
 	sellsAsc, buysDesc []Order,
 	anchor *HistoryAnchor,
 	hubAnchor *HistoryAnchor,
+	hub BuyTarget,
 	now time.Time,
 ) (ItemPrice, bool) {
 	if now.IsZero() {
@@ -71,6 +78,14 @@ func ComputeItemPrice(
 
 	sellNear := countNearOrders(sellsAsc, pSellStar, false, qTarget)
 	buyNear := countNearOrders(buysDesc, pBuyStar, true, qTarget)
+
+	// The executable prices: the hub's own usable orders, never blended.
+	hubSells := HubSide(sellsAsc, false, hub)
+	hubBuys := HubSide(buysDesc, true, hub)
+	ask, _, askBest := DepthMedian(hubSells, qTarget, false)
+	bid, _, bidBest := DepthMedian(hubBuys, qTarget, true)
+	askNearVol, askNearOrders := NearDepth(hubSells, askBest, false, qTarget)
+	bidNearVol, bidNearOrders := NearDepth(hubBuys, bidBest, true, qTarget)
 
 	// Guard thin non-hub listings that lack local history using hub anchor
 	// (ignoring expired hub anchors older than MaxAnchorCarryDays).
@@ -149,16 +164,28 @@ func ComputeItemPrice(
 		}
 	}
 
+	// Worth never sits above what the item can be bought for at the hub
+	// or below what it sells for there right now.
+	mark = ClampMarkToBook(mark, bidBest, askBest)
+
 	conf := deriveConfidence(sellTrust, buyTrust, sellNear, buyNear, dailyVol, anchorAgeDays)
 
 	return ItemPrice{
 		RegionID:       regionID,
 		TypeID:         typeID,
-		Buy:            buy,
-		Sell:           sell,
+		BuyRef:         buy,
+		SellRef:        sell,
 		Mark:           mark,
 		RawBestBuy:     rawBestBuy,
 		RawBestSell:    rawBestSell,
+		AskBest:        askBest,
+		BidBest:        bidBest,
+		Ask:            ask,
+		Bid:            bid,
+		AskNearVol:     askNearVol,
+		BidNearVol:     bidNearVol,
+		AskNearOrders:  askNearOrders,
+		BidNearOrders:  bidNearOrders,
 		HSell:          hSell,
 		HBuy:           hBuy,
 		HMid:           hMid,
@@ -175,12 +202,53 @@ func ComputeItemPrice(
 	}, true
 }
 
+// ClampMarkToBook holds a Mark inside the live hub spread: never above
+// the best sell order (the item can be bought for that) and never below
+// the best usable buy order (it sells for that now). A zero Mark stays
+// zero (a buy-only book of troll bids never manufactures a value), a
+// missing side sets no bound, and a crossed book (a ranged bid above
+// the ask, gone within a sweep) sets none either.
+func ClampMarkToBook(mark, bidBest, askBest float64) float64 {
+	if mark <= 0 {
+		return mark
+	}
+	if bidBest > 0 && askBest > 0 && bidBest >= askBest {
+		return mark
+	}
+	if askBest > 0 && mark > askBest {
+		mark = askBest
+	}
+	if bidBest > 0 && mark < bidBest {
+		mark = bidBest
+	}
+	return mark
+}
+
+// IsAskSpike reports whether the hub's best ask is a likely joke or
+// buyout spike rather than a price: thin in sellers AND in units (fewer
+// than 3 orders and fewer units than the fill target within 5% of it)
+// AND far above the history anchor. A one-seller wall of thousands of
+// units is never a spike.
+func IsAskSpike(p ItemPrice) bool {
+	if p.AskBest <= 0 {
+		return false
+	}
+	if p.AskNearOrders >= 3 || p.AskNearVol >= TargetFillDepth(p.DailyVolume14d) {
+		return false
+	}
+	ref := p.HSell
+	if ref <= 0 {
+		ref = p.Mark
+	}
+	return ref > 0 && p.AskBest > ref*(1+askSpikeFraction)
+}
+
 // IsThinForContractHandoff reports whether a regional microstructure row
 // lacks an authoritative regional sell market (no sell price, or zero 14-day
 // traded volume with fewer than 2 competitive sell orders) and should yield
 // its Sell and Mark valuation to contract_history (true_values) when available.
 func IsThinForContractHandoff(p ItemPrice) bool {
-	return p.Sell <= 0 || (p.DailyVolume14d <= 0 && p.SellNearOrders < 2)
+	return p.SellRef <= 0 || (p.DailyVolume14d <= 0 && p.SellNearOrders < 2)
 }
 
 // markLeanPos is the position in [Buy, Sell] Mark centers on: 0.5 (the
@@ -307,7 +375,7 @@ func deriveConfidence(sellTrust, buyTrust float64, sellNear, buyNear int, dailyV
 // Sell or has dangerously low diversity/trust (for SRP badges, Spread Scanner,
 // Trade Finder).
 func IsSellTrap(p ItemPrice) bool {
-	if p.RawBestSell > 0 && p.Sell > 0 && math.Abs(p.RawBestSell-p.Sell)/p.Sell > trapDivergenceFraction {
+	if p.RawBestSell > 0 && p.SellRef > 0 && math.Abs(p.RawBestSell-p.SellRef)/p.SellRef > trapDivergenceFraction {
 		return true
 	}
 	return p.SellNearOrders < 2 && p.SellTrust < 0.25
@@ -316,7 +384,7 @@ func IsSellTrap(p ItemPrice) bool {
 // IsBuyTrap reports whether the live buy book diverges sharply from clamped
 // Buy or has dangerously low diversity/trust.
 func IsBuyTrap(p ItemPrice) bool {
-	if p.RawBestBuy > 0 && p.Buy > 0 && math.Abs(p.RawBestBuy-p.Buy)/p.Buy > trapDivergenceFraction {
+	if p.RawBestBuy > 0 && p.BuyRef > 0 && math.Abs(p.RawBestBuy-p.BuyRef)/p.BuyRef > trapDivergenceFraction {
 		return true
 	}
 	return p.BuyNearOrders < 2 && p.BuyTrust < 0.25

@@ -87,13 +87,13 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 				ip, hasIP, ipGlobal = gip, true, true
 			}
 		}
-		if hasIP && (ip.Sell > 0 || ip.Buy > 0) {
+		if hasIP && (ip.SellRef > 0 || ip.BuyRef > 0) {
 			row.HasData = true
-			if ip.Sell > 0 {
-				row.TypicalSell = esi.FormatISK(ip.Sell)
+			if ip.SellRef > 0 {
+				row.TypicalSell = esi.FormatISK(ip.SellRef)
 			}
-			if ip.Buy > 0 {
-				row.TypicalBuy = esi.FormatISK(ip.Buy)
+			if ip.BuyRef > 0 {
+				row.TypicalBuy = esi.FormatISK(ip.BuyRef)
 			}
 			asOf := ip.UpdatedAt
 			if ownRow != nil && ownRow.SweptAt.After(asOf) {

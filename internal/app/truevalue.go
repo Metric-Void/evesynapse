@@ -182,7 +182,7 @@ func houseMarkValues(prices map[int64]pricing.ItemPrice) map[int64]float64 {
 	for id, p := range prices {
 		v := p.Mark
 		if v <= 0 {
-			v = p.Sell
+			v = p.SellRef
 		}
 		if v > 0 {
 			out[id] = v
@@ -225,7 +225,7 @@ func (app *Application) allHouseValues(ctx context.Context) map[int64]fitview.Ho
 func houseSellValues(prices map[int64]pricing.ItemPrice) map[int64]fitview.HouseValue {
 	full := make(map[int64]fitview.HouseValue, len(prices))
 	for id, p := range prices {
-		unit := p.Sell
+		unit := p.SellRef
 		if unit <= 0 {
 			unit = p.Mark
 		}

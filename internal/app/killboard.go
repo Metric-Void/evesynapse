@@ -946,7 +946,7 @@ func (app *Application) killUnitPricesAtDate(ctx context.Context, types map[int6
 	for id, ip := range daily {
 		u := ip.Mark
 		if u <= 0 {
-			u = ip.Sell
+			u = ip.SellRef
 		}
 		if u <= 0 {
 			continue

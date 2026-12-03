@@ -16,6 +16,97 @@ func makeDailyBars(days int, start time.Time, fn func(i int) HistoryBar) []Histo
 	return out
 }
 
+// TestExecutablePricesHoldTheBook pins the money invariants on books from
+// the 2026-12-03 Forge sweep: Ask and Bid are real hub orders (Ask >=
+// AskBest, Bid <= BidBest), an ask outside Jita and Perimeter and a
+// margin-scam bid never set them, and Mark (worth) stays inside the hub
+// spread even when history alone would put it outside.
+func TestExecutablePricesHoldTheBook(t *testing.T) {
+	now := time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
+	const jita, perimeter, jita44, remote = 30000142, 30000144, 60003760, 30000999
+	hub := BuyTarget{StationID: jita44, SystemID: jita, Systems: HubScope(10000002)}
+	anchorFor := func(lo, hi float64, vol int64) *HistoryAnchor {
+		bars := makeDailyBars(14, now.AddDate(0, 0, -14), func(int) HistoryBar {
+			return HistoryBar{Lowest: lo, Highest: hi, Average: (lo + hi) / 2, Volume: vol, OrderCount: 40}
+		})
+		a, ok := ComputeHistoryAnchor(10000002, 1, bars, now)
+		if !ok {
+			t.Fatalf("anchor %v..%v not computed", lo, hi)
+		}
+		return &a
+	}
+	at := func(price float64, vol int64, system int64) Order {
+		return Order{Price: price, VolumeRemain: vol, MinVolume: 1, SystemID: system, LocationID: jita44, Range: "station"}
+	}
+	cases := []struct {
+		name               string
+		sells, buys        []Order
+		anchor             *HistoryAnchor
+		askBest, ask       float64
+		bidBest, mark      float64 // mark 0: only checked to sit in the spread
+		wantAskNearAtLeast int64
+	}{{
+		// Upgraded 'Malkuth' RLML: 7,861 units at 5,685 behind 5 cheaper
+		// units; a 1-unit ask at 900 in a remote system is not the hub's.
+		name:    "malkuth",
+		sells:   []Order{at(900, 1, remote), at(5679, 3, jita), at(5680, 2, jita), at(5685, 7861, jita), at(5880, 12, jita)},
+		buys:    []Order{at(2746, 639, jita), at(2745, 9835, perimeter), at(2738, 1000, jita)},
+		anchor:  anchorFor(3480, 3600, 1622),
+		askBest: 5679, ask: 5685, bidBest: 2746, wantAskNearAtLeast: 7866,
+	}, {
+		// Large Caldari Navy Synchronizer: history alone puts worth near
+		// 1.33B, but one is on sale for 999.9M; a bait bid at 900M wants
+		// 50 units at once.
+		name:  "synchronizer",
+		sells: []Order{at(999_900_000, 1, jita), at(1_049_000_000, 1, jita), at(1_050_000_000, 8, jita)},
+		buys: []Order{{Price: 900_000_000, VolumeRemain: 50, MinVolume: 50, SystemID: jita, LocationID: jita44, Range: "station"},
+			at(500_200_000, 1, jita), at(500_100_000, 1, jita), at(10_010_000, 1, jita)},
+		anchor:  anchorFor(1_260_000_000, 1_400_000_000, 6),
+		askBest: 999_900_000, bidBest: 500_200_000, mark: 999_900_000,
+	}, {
+		// Thermoelectric Catalysts: history alone puts worth near 372k,
+		// under the 411.3k bid the item sells into right now.
+		name:    "thermoelectric",
+		sells:   []Order{at(783_300, 29, jita), at(783_400, 3000, jita), at(784_500, 1701, jita)},
+		buys:    []Order{at(411_300, 200, jita), at(411_200, 564, jita), at(411_000, 834, jita)},
+		anchor:  anchorFor(300_000, 450_000, 13024),
+		askBest: 783_300, bidBest: 411_300, mark: 411_300,
+	}}
+	for _, c := range cases {
+		p, ok := ComputeItemPrice(10000002, 1, c.sells, c.buys, c.anchor, nil, hub, now)
+		if !ok {
+			t.Fatalf("%s: no price", c.name)
+		}
+		if p.AskBest != c.askBest || p.BidBest != c.bidBest {
+			t.Errorf("%s: AskBest %v BidBest %v, want %v / %v", c.name, p.AskBest, p.BidBest, c.askBest, c.bidBest)
+		}
+		if p.Ask < p.AskBest || p.Bid > p.BidBest || p.Bid <= 0 {
+			t.Errorf("%s: Ask %v Bid %v break Ask >= AskBest %v, 0 < Bid <= BidBest %v", c.name, p.Ask, p.Bid, p.AskBest, p.BidBest)
+		}
+		if c.ask > 0 && p.Ask != c.ask {
+			t.Errorf("%s: Ask %v, want %v", c.name, p.Ask, c.ask)
+		}
+		if p.Mark < p.BidBest || p.Mark > p.AskBest || (c.mark > 0 && p.Mark != c.mark) {
+			t.Errorf("%s: Mark %v, want inside [%v, %v] (exactly %v when set)", c.name, p.Mark, p.BidBest, p.AskBest, c.mark)
+		}
+		if p.AskNearVol < c.wantAskNearAtLeast || IsAskSpike(p) && c.wantAskNearAtLeast > 0 {
+			t.Errorf("%s: AskNearVol %v (spike %v), want a real wall of at least %v", c.name, p.AskNearVol, IsAskSpike(p), c.wantAskNearAtLeast)
+		}
+	}
+	// A contract-history value (Avatar, 146B) inside a junk spread (best
+	// bid 1.97B, one ask at 180B) keeps its value; a crossed book or a
+	// buy-only book with no value never moves or makes one.
+	if got := ClampMarkToBook(146e9, 1.97e9, 180e9); got != 146e9 {
+		t.Errorf("Avatar contract value clamped to %v, want 146B", got)
+	}
+	if got := ClampMarkToBook(100, 120, 110); got != 100 {
+		t.Errorf("crossed book moved Mark to %v, want 100", got)
+	}
+	if got := ClampMarkToBook(0, 15e6, 0); got != 0 {
+		t.Errorf("buy-only book made a Mark of %v, want 0", got)
+	}
+}
+
 // TestBuyDumpResistance verifies the Akoman-style scenario: 85-95% of daily
 // volume fills into buy orders, dragging ESI daily average toward the bid.
 // Sell and Mark stay anchored to the true ask/midpoint while FlowAlpha drops near 0.
@@ -60,12 +151,12 @@ func TestBuyDumpResistance(t *testing.T) {
 		{Price: 50_000_000, VolumeRemain: 60},
 		{Price: 49_500_000, VolumeRemain: 60},
 	}
-	p, ok := ComputeItemPrice(10000002, 1234, sells, buys, &anchor, nil, now)
+	p, ok := ComputeItemPrice(10000002, 1234, sells, buys, &anchor, nil, BuyTarget{}, now)
 	if !ok {
 		t.Fatal("expected valid ItemPrice")
 	}
-	if p.Sell < 78_000_000 || p.Sell > 82_000_000 {
-		t.Fatalf("Sell = %.0f, want anchored near 80M", p.Sell)
+	if p.SellRef < 78_000_000 || p.SellRef > 82_000_000 {
+		t.Fatalf("Sell = %.0f, want anchored near 80M", p.SellRef)
 	}
 	if p.Mark < 62_000_000 || p.Mark > 68_000_000 {
 		t.Fatalf("Mark = %.0f, want anchored near 65M midpoint (not dragged toward 53M avg)", p.Mark)
@@ -77,7 +168,9 @@ func TestBuyDumpResistance(t *testing.T) {
 
 // TestWideBookMarkLeansTowardAskTrades pins the hull fix: on a wide book
 // whose trades clear near the ask, Mark leans to where the item trades
-// (95M, not the 90M midpoint), while a tight book keeps the midpoint.
+// (95M, not the 90M midpoint), while a tight book keeps the midpoint
+// blend held inside its live spread (the blend reads 91M, under the 99M
+// best bid, so Mark is the bid).
 func TestWideBookMarkLeansTowardAskTrades(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	bars := makeDailyBars(14, now.AddDate(0, 0, -14), func(int) HistoryBar {
@@ -88,12 +181,12 @@ func TestWideBookMarkLeansTowardAskTrades(t *testing.T) {
 		t.Fatalf("anchor = %+v (ok %v), want TradePos 0.75", anchor, ok)
 	}
 	sells := []Order{{Price: 100_000_000, VolumeRemain: 4}, {Price: 100_000_000, VolumeRemain: 4}, {Price: 100_100_000, VolumeRemain: 4}}
-	wide, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 80_000_000, VolumeRemain: 4}, {Price: 80_000_000, VolumeRemain: 4}, {Price: 79_900_000, VolumeRemain: 4}}, &anchor, nil, now)
+	wide, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 80_000_000, VolumeRemain: 4}, {Price: 80_000_000, VolumeRemain: 4}, {Price: 79_900_000, VolumeRemain: 4}}, &anchor, nil, BuyTarget{}, now)
 	if !ok || math.Abs(wide.Mark/95_000_000-1) > 0.01 {
-		t.Errorf("wide book Mark = %.0f (Buy %.0f, Sell %.0f), want about 95M", wide.Mark, wide.Buy, wide.Sell)
+		t.Errorf("wide book Mark = %.0f (Buy %.0f, Sell %.0f), want about 95M", wide.Mark, wide.BuyRef, wide.SellRef)
 	}
-	tight, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 99_000_000, VolumeRemain: 4}, {Price: 99_000_000, VolumeRemain: 4}, {Price: 98_900_000, VolumeRemain: 4}}, &anchor, nil, now)
-	if mid := clamp(0.25*(tight.Buy+tight.Sell)+0.5*tight.HMid, tight.Buy, tight.Sell); !ok || math.Abs(tight.Mark-mid) > 1 {
+	tight, ok := ComputeItemPrice(10000002, 638, sells, []Order{{Price: 99_000_000, VolumeRemain: 4}, {Price: 99_000_000, VolumeRemain: 4}, {Price: 98_900_000, VolumeRemain: 4}}, &anchor, nil, BuyTarget{}, now)
+	if mid := ClampMarkToBook(clamp(0.25*(tight.BuyRef+tight.SellRef)+0.5*tight.HMid, tight.BuyRef, tight.SellRef), tight.BidBest, tight.AskBest); !ok || math.Abs(tight.Mark-mid) > 1 || tight.Mark != 99_000_000 {
 		t.Errorf("tight book Mark = %.0f, want the midpoint blend %.0f", tight.Mark, mid)
 	}
 }
@@ -117,15 +210,15 @@ func TestSingleSellerJokeOrderResistance(t *testing.T) {
 			{Price: 89, VolumeRemain: 50},
 			{Price: 88, VolumeRemain: 50},
 		}
-		p, ok := ComputeItemPrice(10000002, 42, sells, buys, &anchor, nil, now)
+		p, ok := ComputeItemPrice(10000002, 42, sells, buys, &anchor, nil, BuyTarget{}, now)
 		if !ok {
 			t.Fatalf("mult %.0fx: expected valid ItemPrice", mult)
 		}
 		if p.SellTrust > 0.05 {
 			t.Fatalf("mult %.0fx: SellTrust = %.4f, want <= 0.05", mult, p.SellTrust)
 		}
-		if p.Sell > 103 {
-			t.Fatalf("mult %.0fx: Sell = %.2f, want tightly clamped near 100", mult, p.Sell)
+		if p.SellRef > 103 {
+			t.Fatalf("mult %.0fx: Sell = %.2f, want tightly clamped near 100", mult, p.SellRef)
 		}
 		if p.RawBestSell != 100*mult {
 			t.Fatalf("mult %.0fx: RawBestSell = %.2f, want %.2f", mult, p.RawBestSell, 100*mult)
@@ -182,15 +275,15 @@ func TestMarginScamBuyFilter(t *testing.T) {
 		{Price: 121, VolumeRemain: 10},
 		{Price: 122, VolumeRemain: 10},
 	}
-	p, ok := ComputeItemPrice(10000002, 99, sells, buys, &anchor, nil, now)
+	p, ok := ComputeItemPrice(10000002, 99, sells, buys, &anchor, nil, BuyTarget{}, now)
 	if !ok {
 		t.Fatal("expected ItemPrice")
 	}
 	if p.RawBestBuy != 101 {
 		t.Fatalf("RawBestBuy = %.2f, want 101 (scam bid at 500 must be excluded)", p.RawBestBuy)
 	}
-	if p.Buy > 105 {
-		t.Fatalf("Buy = %.2f, want near 100 (scam bid must not inflate Buy)", p.Buy)
+	if p.BuyRef > 105 {
+		t.Fatalf("Buy = %.2f, want near 100 (scam bid must not inflate Buy)", p.BuyRef)
 	}
 
 	// WalkBook for 5 units must skip the scam bid (min_volume=100) and fill at 101.
@@ -227,12 +320,12 @@ func TestLegitimateRepricing(t *testing.T) {
 		{Price: 111, VolumeRemain: 30},
 		{Price: 110, VolumeRemain: 30},
 	}
-	p, ok := ComputeItemPrice(10000002, 77, sells, buys, &anchor, nil, now)
+	p, ok := ComputeItemPrice(10000002, 77, sells, buys, &anchor, nil, BuyTarget{}, now)
 	if !ok {
 		t.Fatal("expected ItemPrice")
 	}
-	if p.Sell < 115 || p.Sell > 126 {
-		t.Fatalf("Sell = %.2f, want smooth convergence into [115, 126]", p.Sell)
+	if p.SellRef < 115 || p.SellRef > 126 {
+		t.Fatalf("Sell = %.2f, want smooth convergence into [115, 126]", p.SellRef)
 	}
 	if p.SellTrust < 0.55 {
 		t.Fatalf("SellTrust = %.3f, want >= 0.55 with 8 sellers and 2-day corroboration", p.SellTrust)
@@ -290,12 +383,12 @@ func TestSingleTradeAndMultiOrderOneSidedClassification(t *testing.T) {
 		{Price: 48_000_000, VolumeRemain: 30},
 		{Price: 47_500_000, VolumeRemain: 30},
 	}
-	cp, ok := ComputeItemPrice(10000002, 55, crashSells, crashBuys, &crashAnchor, nil, now)
+	cp, ok := ComputeItemPrice(10000002, 55, crashSells, crashBuys, &crashAnchor, nil, BuyTarget{}, now)
 	if !ok {
 		t.Fatal("expected crash ItemPrice")
 	}
-	if cp.Sell > 58_000_000 {
-		t.Fatalf("crash escape hatch failed: Sell = %.0f froze high near 80M (want <= 58M)", cp.Sell)
+	if cp.SellRef > 58_000_000 {
+		t.Fatalf("crash escape hatch failed: Sell = %.0f froze high near 80M (want <= 58M)", cp.SellRef)
 	}
 }
 
@@ -321,7 +414,7 @@ func TestFallbackContractParity(t *testing.T) {
 
 	// Expired outside fallback (>48h) yields to stale own row (floor rule).
 	staleOwn := ItemPrice{
-		RegionID: 10000002, TypeID: 34, Buy: 4.0, Sell: 5.0, Mark: 4.5,
+		RegionID: 10000002, TypeID: 34, BuyRef: 4.0, SellRef: 5.0, Mark: 4.5,
 		Confidence: ConfidenceHigh, Source: SourceRegionMicrostructure,
 		UpdatedAt: now.Add(-10 * time.Hour),
 	}
@@ -335,7 +428,7 @@ func TestFallbackContractParity(t *testing.T) {
 	if !ok {
 		t.Fatal("expected stale own row floor rule")
 	}
-	if p2.Source != SourceRegionMicrostructure || p2.Confidence != ConfidenceLow || p2.Sell != 5.0 {
+	if p2.Source != SourceRegionMicrostructure || p2.Confidence != ConfidenceLow || p2.SellRef != 5.0 {
 		t.Fatalf("unexpected floor rule result: %+v", p2)
 	}
 
@@ -424,12 +517,12 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 
 	// 1. Nyx: buy-only troll bid in The Forge (1.7B), zero sells, zero history.
 	nyxBuys := []Order{{Price: 1.707e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
-	nyxBook, ok := ComputeItemPrice(10000002, 23913, nil, nyxBuys, nil, nil, now)
+	nyxBook, ok := ComputeItemPrice(10000002, 23913, nil, nyxBuys, nil, nil, BuyTarget{}, now)
 	if !ok {
 		t.Fatal("expected buy-only row for Nyx")
 	}
-	if nyxBook.Sell != 0 || nyxBook.Mark != 0 {
-		t.Fatalf("buy-only troll bid must not set Sell or Mark: got sell=%.0f mark=%.0f", nyxBook.Sell, nyxBook.Mark)
+	if nyxBook.SellRef != 0 || nyxBook.Mark != 0 {
+		t.Fatalf("buy-only troll bid must not set Sell or Mark: got sell=%.0f mark=%.0f", nyxBook.SellRef, nyxBook.Mark)
 	}
 	if !IsThinForContractHandoff(nyxBook) {
 		t.Fatal("buy-only Nyx book must trigger thin-book contract handoff")
@@ -438,17 +531,17 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 	nyxResolved, ok := ResolveFallback(FallbackInputs{
 		RegionID: 10000002, TypeID: 23913, RegionMicro: &nyxBook, ContractEst: &nyxTV,
 	}, now)
-	if !ok || nyxResolved.Source != SourceContractHistory || nyxResolved.Mark != 40.27e9 || nyxResolved.Sell != 40.27e9 {
+	if !ok || nyxResolved.Source != SourceContractHistory || nyxResolved.Mark != 40.27e9 || nyxResolved.SellRef != 40.27e9 {
 		t.Fatalf("Nyx resolved = %+v, want contract_history 40.27B", nyxResolved)
 	}
-	if nyxResolved.Buy != 1.707e9 {
-		t.Errorf("Nyx live Buy telemetry lost: got %.0f, want 1.707B", nyxResolved.Buy)
+	if nyxResolved.BuyRef != 1.707e9 {
+		t.Errorf("Nyx live Buy telemetry lost: got %.0f, want 1.707B", nyxResolved.BuyRef)
 	}
 
 	// 2. Avatar: 1 lone sell at 180B + troll buy at 1.97B, zero history -> hands off to 142.7B contract estimate.
 	avatarSells := []Order{{Price: 180e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
 	avatarBuys := []Order{{Price: 1.969e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
-	avatarBook, ok := ComputeItemPrice(10000002, 11567, avatarSells, avatarBuys, nil, nil, now)
+	avatarBook, ok := ComputeItemPrice(10000002, 11567, avatarSells, avatarBuys, nil, nil, BuyTarget{}, now)
 	if !ok || !IsThinForContractHandoff(avatarBook) {
 		t.Fatalf("Avatar 1-ask untraded book must trigger contract handoff: %+v", avatarBook)
 	}
@@ -466,8 +559,8 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 
 	// 3. Chameleon (AT ship): buy-only 250M troll bid, NO contract estimate yet -> Mark=0 (honest gap).
 	chamBuys := []Order{{Price: 250.3e6, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
-	chamBook, ok := ComputeItemPrice(10000002, 33675, nil, chamBuys, nil, nil, now)
-	if !ok || chamBook.Mark != 0 || chamBook.Sell != 0 || chamBook.Buy != 250.3e6 {
+	chamBook, ok := ComputeItemPrice(10000002, 33675, nil, chamBuys, nil, nil, BuyTarget{}, now)
+	if !ok || chamBook.Mark != 0 || chamBook.SellRef != 0 || chamBook.BuyRef != 250.3e6 {
 		t.Fatalf("Chameleon buy-only AT ship = %+v, want Buy=250.3M Sell=0 Mark=0", chamBook)
 	}
 
@@ -487,8 +580,8 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 		LastHistoryDate: now.AddDate(0, 0, -234),
 	}
 	cybeleBuys := []Order{{Price: 90.4e9, VolumeRemain: 1, MinVolume: 1, Duration: 90}}
-	cybeleBook, ok := ComputeItemPrice(10000002, 77726, nil, cybeleBuys, expiredAnchor, nil, now)
-	if !ok || cybeleBook.Sell != 0 || cybeleBook.Mark != 0 || cybeleBook.Buy != 90.4e9 {
+	cybeleBook, ok := ComputeItemPrice(10000002, 77726, nil, cybeleBuys, expiredAnchor, nil, BuyTarget{}, now)
+	if !ok || cybeleBook.SellRef != 0 || cybeleBook.Mark != 0 || cybeleBook.BuyRef != 90.4e9 {
 		t.Fatalf("Cybele with 234d expired anchor = %+v, want Sell=0 Mark=0 Buy=90.4B", cybeleBook)
 	}
 
@@ -496,7 +589,7 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 	// must cap Buy back to live RawBestBuy (1.36B) on contract_history handoff.
 	erebusBook := ItemPrice{
 		RegionID: 10000002, TypeID: 671,
-		Buy: 179.15e9, Sell: 180e9, Mark: 180e9,
+		BuyRef: 179.15e9, SellRef: 180e9, Mark: 180e9,
 		RawBestBuy: 1.36e9, RawBestSell: 0,
 		DailyVolume14d: 0, SellNearOrders: 0,
 		Source: SourceRegionMicrostructure, UpdatedAt: now,
@@ -505,7 +598,7 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 	erebusResolved, ok := ResolveFallback(FallbackInputs{
 		RegionID: 10000002, TypeID: 671, RegionMicro: &erebusBook, ContractEst: &erebusTV,
 	}, now)
-	if !ok || erebusResolved.Source != SourceContractHistory || erebusResolved.Sell != 142.58e9 || erebusResolved.Buy != 1.36e9 {
+	if !ok || erebusResolved.Source != SourceContractHistory || erebusResolved.SellRef != 142.58e9 || erebusResolved.BuyRef != 1.36e9 {
 		t.Fatalf("Erebus resolved = %+v, want contract_history Sell=142.58B Buy=1.36B", erebusResolved)
 	}
 }

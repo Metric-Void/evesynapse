@@ -589,16 +589,16 @@ func (app *Application) foldAssetLocationValues(ctx context.Context, ch db.Chara
 		}
 		v := ip.Mark
 		if v <= 0 {
-			v = ip.Sell
+			v = ip.SellRef
 		}
 		return v, v > 0
 	}
 	typeBuy := func(typeID int64) (float64, bool) {
 		ip, ok := itemPrices[typeID]
-		if !ok || ip.Buy <= 0 {
+		if !ok || ip.BuyRef <= 0 {
 			return 0, false
 		}
-		return ip.Buy, true
+		return ip.BuyRef, true
 	}
 	priceMark := func(it esi.Asset) (float64, bool) {
 		return abyssals.priceOf(it, typeMark)

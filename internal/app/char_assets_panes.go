@@ -295,7 +295,7 @@ func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *ass
 					if ip, ok := prices[ab.SourceTypeID]; ok {
 						p, side := ip.Mark, module.AppraisalModeMark
 						if p <= 0 {
-							p, side = ip.Sell, module.AppraisalModeSell
+							p, side = ip.SellRef, module.AppraisalModeSell
 						}
 						if p > 0 {
 							insp.BasePriceText = assetISK(p)

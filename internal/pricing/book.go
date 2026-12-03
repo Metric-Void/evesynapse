@@ -199,11 +199,80 @@ func BuyOrderReaches(o Order, target BuyTarget) bool {
 	}
 }
 
+// InHubScope reports whether a trader at the hub t can use order o.
+// A sell order counts when it sits in one of t.Systems (or at
+// t.StationID when its system is unknown). A buy order counts when it
+// sits in one of t.Systems or its range reaches the hub station
+// (BuyOrderReaches). A t with no Systems, StationID or SystemID counts
+// every order.
+func InHubScope(o Order, isBuy bool, t BuyTarget) bool {
+	if len(t.Systems) == 0 && t.StationID == 0 && t.SystemID == 0 {
+		return true
+	}
+	if len(t.Systems) > 0 && o.SystemID != 0 && t.Systems[o.SystemID] {
+		return true
+	}
+	if !isBuy {
+		if len(t.Systems) == 0 {
+			return true
+		}
+		return o.SystemID == 0 && t.StationID != 0 && o.LocationID == t.StationID
+	}
+	if t.StationID == 0 && t.SystemID == 0 {
+		return false
+	}
+	return BuyOrderReaches(o, t)
+}
+
+// HubSide returns the orders of one best-first side that a trader at
+// the hub t can use, in the same order.
+func HubSide(sortedBestFirst []Order, isBuy bool, t BuyTarget) []Order {
+	if len(sortedBestFirst) == 0 {
+		return nil
+	}
+	out := make([]Order, 0, len(sortedBestFirst))
+	for _, o := range sortedBestFirst {
+		if o.Price > 0 && o.VolumeRemain > 0 && InHubScope(o, isBuy, t) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// NearDepth counts the units and orders within nearOrderBandPct of best
+// on one best-first side: at or under best*(1+band) for sells, at or
+// over best*(1-band) for buys. Buy orders failing margin-scam hygiene
+// for qTarget do not count.
+func NearDepth(sortedBestFirst []Order, best float64, isBuy bool, qTarget int64) (units int64, orders int) {
+	if best <= 0 {
+		return 0, 0
+	}
+	limit := best * (1 + nearOrderBandPct)
+	if isBuy {
+		limit = best * (1 - nearOrderBandPct)
+	}
+	for _, o := range sortedBestFirst {
+		if o.Price <= 0 || o.VolumeRemain <= 0 {
+			continue
+		}
+		if isBuy && !IsValidBuyOrder(o, qTarget) {
+			continue
+		}
+		if (!isBuy && o.Price > limit) || (isBuy && o.Price < limit) {
+			break
+		}
+		units += o.VolumeRemain
+		orders++
+	}
+	return units, orders
+}
+
 // WalkBook walks qty units against a best-first sorted order slice:
-//   - side == "sell": buys from sell orders (sorted price-ascending).
+//   - side == "sell": buys from sell orders (sorted price-ascending),
+//     skipping sell orders outside the optional BuyTarget's hub scope.
 //   - side == "buy":  sells into buy orders (sorted price-descending),
-//     skipping buy orders whose range does not reach the optional BuyTarget
-//     or whose effective min_volume exceeds remaining qty.
+//     skipping buy orders the optional BuyTarget's hub cannot use
+//     (InHubScope) or whose effective min_volume exceeds remaining qty.
 //
 // SlippagePct is always non-negative: worsening relative to BestUnitPrice.
 func WalkBook(sortedBestFirst []Order, side string, qty int64, targets ...BuyTarget) BookWalkResult {
@@ -227,8 +296,11 @@ func WalkBook(sortedBestFirst []Order, side string, qty int64, targets ...BuyTar
 		if o.Price <= 0 || o.VolumeRemain <= 0 {
 			continue
 		}
+		if !isBuy && !InHubScope(o, false, target) {
+			continue
+		}
 		if isBuy {
-			if !BuyOrderReaches(o, target) {
+			if !InHubScope(o, true, target) {
 				continue
 			}
 			if o.MinVolume > 1 {

@@ -696,11 +696,11 @@ func (app *Application) publishMarketStatRow(row db.MarketRegionStat) {
 	}
 	ev := marketLiveEventFor(row)
 	if ip, ok := app.GetItemPrice(context.Background(), row.RegionID, row.TypeID); ok && int64(ip.RegionID) == row.RegionID {
-		if ip.Sell > 0 {
-			ev.Sell.Typical = esi.FormatISK(ip.Sell)
+		if ip.SellRef > 0 {
+			ev.Sell.Typical = esi.FormatISK(ip.SellRef)
 		}
-		if ip.Buy > 0 {
-			ev.Buy.Typical = esi.FormatISK(ip.Buy)
+		if ip.BuyRef > 0 {
+			ev.Buy.Typical = esi.FormatISK(ip.BuyRef)
 		}
 	}
 	payload, err := json.Marshal(ev)

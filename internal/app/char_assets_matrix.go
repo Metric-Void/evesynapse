@@ -782,11 +782,11 @@ func (app *Application) buildAssetLookupsPriced(ctx context.Context, items, pric
 			return 0, false
 		}
 		if buyBasis {
-			return ip.Buy, ip.Buy > 0
+			return ip.BuyRef, ip.BuyRef > 0
 		}
 		v := ip.Mark
 		if v <= 0 {
-			v = ip.Sell
+			v = ip.SellRef
 		}
 		return v, v > 0
 	}

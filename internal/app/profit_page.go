@@ -736,7 +736,7 @@ func (app *Application) attachProfitPositions(ctx context.Context, view *profitV
 		if ip, ok := prices[p.TypeID]; ok {
 			unit := ip.Mark
 			if unit <= 0 {
-				unit = ip.Sell
+				unit = ip.SellRef
 			}
 			if unit > 0 {
 				v := unit * float64(p.Quantity)
