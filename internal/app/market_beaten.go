@@ -97,9 +97,11 @@ type beatenContext struct {
 	resale  map[[2]int64]float64        // (station, type) -> best sell, a beaten buy's resale basis
 }
 
-// resaleBestSell is what a beaten buy order's units resell for: the
-// clamped Sell price from the unified pricing engine (or the station's
-// best sell when it stays within 25% of clamped Sell).
+// resaleBestSell is what a beaten buy order's units resell for, listed
+// as a sell order: the station's best sell while it stays within 25% of
+// the item's estimated value (a joke ask falls outside), else the
+// region hub's best sell order (the engine's AskBest). Never a blended
+// reference: both are real orders.
 func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID, typeID int64) float64 {
 	if b.resale == nil {
 		b.resale = map[[2]int64]float64{}
@@ -108,12 +110,12 @@ func (b *beatenContext) resaleBestSell(ctx context.Context, stationID, regionID,
 	if v, ok := b.resale[key]; ok {
 		return v
 	}
-	v := 0.0
-	if ip, ok := b.app.GetItemPrice(ctx, regionID, typeID); ok && ip.SellRef > 0 {
-		v = ip.SellRef
+	v, mark := 0.0, 0.0
+	if ip, ok := b.app.GetItemPrice(ctx, regionID, typeID); ok {
+		v, mark = ip.AskBest, ip.Mark
 	}
 	if s, err := b.app.queries.GetMarketStationStat(ctx, db.GetMarketStationStatParams{LocationID: stationID, TypeID: typeID}); err == nil && s.BestSell > 0 {
-		if v <= 0 || (s.BestSell >= v*0.75 && s.BestSell <= v*1.25) {
+		if mark <= 0 || (s.BestSell >= mark*0.75 && s.BestSell <= mark*1.25) {
 			v = s.BestSell
 		}
 	}

@@ -33,7 +33,6 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 		"internal/pricing/":             "the engine computes and checks them",
 		"internal/app/pricing_store.go": "store merges, price tiers and the cold-start bootstrap",
 		// Pending: the tool audit PR named deletes the entry.
-		"internal/app/market_beaten.go":        "pending: trading tools",
 		"internal/app/appraisal.go":            "pending: appraisal and contracts",
 		"internal/app/truevalue.go":            "pending: appraisal and contracts",
 		"internal/app/truevalue_worker.go":     "pending: appraisal and contracts",
@@ -51,9 +50,9 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 	blendedRefQueries := map[string]string{
 		"queries_pricing.sql":                       "the engine's own store",
 		"ListAnyRegionMicrostructurePricesForTypes": "pending: appraisal and contracts",
-		"ListScannerOpportunities":                  "pending: trading tools",
-		"ListTradefinderRoutes":                     "pending: trading tools",
-		"ListTradefinderPendingRoutes":              "pending: trading tools",
+		"ListScannerOpportunities":                  "joke-order guard: the best order against the blended reference",
+		"ListTradefinderRoutes":                     "joke-order guard: the best order against the blended reference",
+		"ListTradefinderPendingRoutes":              "joke-order guard: the best order against the blended reference",
 		"ListLPRequirementPrices":                   "pending: industry",
 		"RefreshLPOfferValues":                      "pending: industry",
 		"RefreshLPOfferValuesForTypes":              "pending: industry",

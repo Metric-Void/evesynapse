@@ -221,33 +221,14 @@ func (app *page) buildScannerView(ctx context.Context, q map[string][]string) *s
 		logging.Errorf("scanner: list opportunities for region %d: %v", regionID, err)
 		return view
 	}
-	// Batch WalkBook execution prices on the bounded opportunity set so
-	// profit reflects real order-book depth when live book orders exist.
-	walkQtys := make(map[int64]int64, len(opp))
-	for _, s := range opp {
-		size := s.DailyVolume
-		if float64(s.SellVolume) < size {
-			size = float64(s.SellVolume)
-		}
-		if float64(s.BuyVolume) < size {
-			size = float64(s.BuyVolume)
-		}
-		if q := int64(math.Max(1, math.Ceil(0.25*size))); q > walkQtys[s.TypeID] {
-			walkQtys[s.TypeID] = q
-		}
-	}
-	sellWalks, _ := app.deps.WalkBooks(ctx, regionID, "sell", walkQtys)
-	buyWalks, _ := app.deps.WalkBooks(ctx, regionID, "buy", walkQtys)
-
+	// Station trading posts a buy order at the station's best buy and a
+	// sell order at its best sell: those two prices (bait bids already
+	// kept out of the best buy at ingest) are the trade, never a walk
+	// through the region's book, which would widen the gap with every
+	// unit it walks.
 	stationMemo := make(map[int64]module.PlaceRef)
 	for _, s := range opp {
 		execBuy, execSell := s.BestBuy, s.BestSell
-		if wb := buyWalks[s.TypeID]; wb.FilledQty > 0 && wb.AvgUnitPrice > 0 {
-			execBuy = wb.AvgUnitPrice
-		}
-		if ws := sellWalks[s.TypeID]; ws.FilledQty > 0 && ws.AvgUnitPrice > 0 {
-			execSell = ws.AvgUnitPrice
-		}
 		if execBuy <= 0 || execSell <= execBuy {
 			continue
 		}

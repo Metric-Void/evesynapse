@@ -566,7 +566,11 @@ func universeBand(book *hubBook, typeID int64, universe anchorFigures, buy bool)
 // volumes and the typical price on each side, over orders with a known
 // place. Each place's typical is trimmed around the region side's
 // anchor (sideTrim.Anchor), so a station and its region use one rule.
-func typeStations(tb *typeBook, sellAnchor, buyAnchor float64) map[int64]*stationAccum {
+// A buy order whose min_volume exceeds the fill target (fill) counts in
+// the place's orders and volume but is never its best buy: the engine's
+// margin-scam rule (pricing.IsValidBuyOrder), so the scanner and the
+// item page read one best buy.
+func typeStations(tb *typeBook, sellAnchor, buyAnchor float64, fill int64) map[int64]*stationAccum {
 	out := make(map[int64]*stationAccum)
 	sells := make(map[int64][]float64)
 	buys := make(map[int64][]float64)
@@ -595,7 +599,11 @@ func typeStations(tb *typeBook, sellAnchor, buyAnchor float64) map[int64]*statio
 			acc = &stationAccum{}
 			out[o.LocationID] = acc
 		}
-		if acc.BuyOrders == 0 || o.Price > acc.BestBuy {
+		minVol := o.MinVolume
+		if minVol <= 0 {
+			minVol = 1
+		}
+		if o.Price > acc.BestBuy && pricing.IsValidBuyOrder(pricing.Order{Price: o.Price, VolumeRemain: o.VolumeRemain, MinVolume: minVol}, fill) {
 			acc.BestBuy = o.Price
 		}
 		acc.BuyOrders++
@@ -878,7 +886,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			continue
 		}
 		bookByType[typeID] = rows
-		for loc, acc := range typeStations(tb, st.sell.Trim.Anchor, st.buy.Trim.Anchor) {
+		for loc, acc := range typeStations(tb, st.sell.Trim.Anchor, st.buy.Trim.Anchor, qBuyTarget) {
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
 	}
@@ -1063,8 +1071,10 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	if ob != nil && !aggregate {
 		for _, typeID := range res.changed {
 			if tb := ob.types[typeID]; tb != nil {
-				// Only the bests are read: no anchors needed.
-				for loc, acc := range typeStations(tb, 0, 0) {
+				// Only the bests are read: no anchors needed, and the
+				// same margin-scam rule as the new bests.
+				fill := pricing.TargetFillDepth(regionAnchors[typeID].DailyVolume14d)
+				for loc, acc := range typeStations(tb, 0, 0, fill) {
 					oldBests[stationKey{LocationID: loc, TypeID: typeID}] = *acc
 				}
 			}
