@@ -800,8 +800,9 @@ func TestAssetsBasisToggleRendersTotals(t *testing.T) {
 		INSERT INTO market_item_prices (
 			region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
 			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
-			sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at
-		) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW())
+			sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+		ask_best, bid_best, ask, bid
+		) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW(), 6.0, 4.0, 6.0, 4.0)
 	`); err != nil {
 		t.Fatalf("seed price: %v", err)
 	}

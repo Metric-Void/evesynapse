@@ -800,10 +800,8 @@ func (app *Application) SRPLossValue(ctx context.Context, killmailID int64, payl
 		}
 	}
 	for id, ip := range prices {
-		u := ip.SellRef
-		if u <= 0 {
-			u = ip.Mark
-		}
+		// SRP pays the estimated value (Nate 2026-12-02).
+		u := ip.Mark
 		if u <= 0 {
 			continue
 		}

@@ -110,8 +110,9 @@ func TestFoldAssetLocationValues(t *testing.T) {
 	exec(`INSERT INTO market_item_prices (
 		region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
 		h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
-		sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at
-	) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW())`)
+		sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+		ask_best, bid_best, ask, bid
+	) VALUES (10000002, 34, 4.0, 6.0, 5.0, 4.0, 6.0, 6.0, 4.0, 5.0, 0.5, 0.9, 0.9, 10, 10, 100000, 'high', 'region_microstructure', NOW(), 6.0, 4.0, 6.0, 4.0)`)
 	exec(`INSERT INTO abyssal_items (
 		item_id, type_id, source_type_id, mutator_type_id, created_by,
 		attributes, fetched_at, first_seen_at, last_seen_at,
