@@ -88,7 +88,8 @@ function listMode() {
     window.matchMedia("(max-width: " + LIST_BELOW_REM + "rem)").matches);
 }
 var selected = "0";       // path
-var serverMode = false;   // cross-check failed: server figures only
+var custom = null;        // the server's totals for the current overrides
+var customSeq = 0;        // drops a stale answer when overrides change fast
 var judgeDocWired = false; // one outside-click closer for every reboot
 
 function planURL() {
@@ -113,8 +114,9 @@ function findNode(path) {
   return n;
 }
 
-// --- the one compute path (mirrors Go planRollup and
-// planFinishPreset: change both) ---
+// --- decisions for display: which way each node goes under the
+// current mask (mirrors Go planRollup.buyNode). Every figure comes
+// from the server (planTotalsFor); this page does no money math. ---
 function decide(n, isRoot, mask) {
   if (n.short <= 0) return "have";
   if (!n.build) return "buy";
@@ -126,245 +128,8 @@ function decide(n, isRoot, mask) {
   return (n.deltaOn && n.delta < 0 && n.known) ? "buy" : "build";
 }
 
-function compute(mask) {
-  var t = { materials: 0, fees: 0, feesKnown: true, complete: true,
-    unpriced: 0, buyValue: 0, bought: 0, built: 0, rootBought: false };
-  var shop = {};
-  var shopBought = {};
-  var jobs = [];
-  function add(n, isRoot, built) {
-    if (n.short <= 0) return null;
-    var d = decide(n, isRoot, mask);
-    if (d === "buy") {
-      // Mirrors the server: the finished product never lands in
-      // the shopping aggregation (its outright cost still
-      // accrues to the money totals below).
-      if (isRoot) t.rootBought = true;
-      else {
-        shop[n.id] = (shop[n.id] || 0) + n.short;
-        if (n.build || !built) shopBought[n.id] = (shopBought[n.id] || 0) + n.short;
-      }
-      if (n.known) {
-        var c = n.build ? n.buy : n.materials;
-        t.materials += c;
-        t.buyValue += c;
-        if (n.build || !built) t.bought += c;
-        else t.built += c;
-      } else { t.complete = false; t.unpriced++; }
-      return null;
-    }
-    var job = { n: n, dur: n.timeSec, deps: [] };
-    if (n.jobKnown) t.fees += n.job;
-    else t.feesKnown = false;
-    (n.kids || []).forEach(function (k) {
-      var dep = add(k, false, true);
-      if (dep) job.deps.push(dep);
-    });
-    jobs.push(job);
-    return job;
-  }
-  add(P.root, true, false);
-  var sched = schedule(jobs, P.slots);
-  t.jobs = sched.spans;
-  t.elapsed = sched.elapsed;
-  // shopping lines, name-sorted like the server; Cost Summary materials total
-  // reads the exact same WalkBook total so both panels always agree.
-  t.shopping = Object.keys(shop).map(function (id) {
-    return { id: Number(id), qty: shop[id] };
-  });
-  var shopMaterials = 0, shopBoughtCost = 0, shopBuiltCost = 0, shopComplete = true;
-  t.shopping.forEach(function (L) {
-    var n = findFirst(L.id);
-    L.name = n ? n.name : ("Type " + L.id);
-    var levels = P.depth && P.depth[L.id];
-    if (levels && levels.length && L.qty > 0) {
-      // what buying the quantity costs now, walking the sell orders
-      L.cost = walkSellCents(levels, L.qty);
-      L.unit = Math.round(L.cost / L.qty);
-      L.known = true;
-    } else {
-      L.unit = n && n.known ? n.unit : 0;
-      L.known = !!(n && n.known);
-      L.cost = L.known ? L.unit * L.qty : 0;
-      if (!L.known) shopComplete = false;
-    }
-    shopMaterials += L.cost;
-    var bq = shopBought[L.id] || 0;
-    if (bq >= L.qty) shopBoughtCost += L.cost;
-    else if (bq <= 0) shopBuiltCost += L.cost;
-    else {
-      var bc = Math.round(L.cost * bq / L.qty);
-      shopBoughtCost += bc;
-      shopBuiltCost += L.cost - bc;
-    }
-  });
-  if (t.shopping.length > 0) {
-    t.materials = shopMaterials;
-    t.buyValue = shopMaterials;
-    t.bought = shopBoughtCost;
-    t.built = shopBuiltCost;
-    t.complete = shopComplete;
-  }
-  t.landed = t.materials + t.fees;
-  // product value and margin
-  t.value = 0; t.known = false; t.profit = 0; t.profKnown = false; t.marginPct = 0;
-  if (P.root.known) {
-    t.value = P.root.unit * P.root.produced;
-    t.known = true;
-    if (t.complete && t.feesKnown && t.value > 0) {
-      t.profit = t.value - t.landed;
-      t.profKnown = true;
-      t.marginPct = t.profit / t.value * 100;
-    }
-  }
-  t.shopping.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
-  return t;
-}
-
-// walkSellCents (mirrors payload.go walkSellCents: change both)
-// prices qty units by buying from levels ([cents, units], lowest
-// sell first); units past the last level are priced at the highest
-// sell walked.
-function walkSellCents(levels, qty) {
-  var cost = 0, last = 0, rem = qty;
-  for (var i = 0; i < levels.length && rem > 0; i++) {
-    var take = Math.min(rem, levels[i][1]);
-    cost += take * levels[i][0];
-    last = levels[i][0];
-    rem -= take;
-  }
-  return cost + rem * last;
-}
-
-var byIdCache = {};
-// Shopping lines price from the tree, but a covered leaf carries
-// no price (the engine prices shortfalls only), so the first
-// same-type node can be unpriced while a deeper twin is priced.
-// Prefer a priced node: the server prices the same price map, so
-// both sides then agree exactly and the cross-check holds.
-function findFirst(id) {
-  if (byIdCache[id]) return byIdCache[id];
-  var hit = null, priced = null;
-  (function walk(n) {
-    if (!n) return;
-    if (n.id === id) {
-      if (!hit) hit = n;
-      if (n.known) { priced = n; return; }
-    }
-    (n.kids || []).forEach(walk);
-  })(P.root);
-  byIdCache[id] = priced || hit;
-  return priced || hit;
-}
-
-// Deterministic list scheduling (mirrors Go planSchedule: change
-// both).
-function schedule(jobs, slots) {
-  if (slots < 1) slots = 1;
-  var ordered = jobs.slice().sort(function (a, b) {
-    if (a.n.depth !== b.n.depth) return b.n.depth - a.n.depth;
-    return a.n.id - b.n.id;
-  });
-  var free = [], end = new Map();
-  for (var i = 0; i < slots; i++) free.push(0);
-  var spans = [], makespan = 0;
-  var at = new Map();
-  ordered.forEach(function (job) {
-    var ready = 0;
-    job.deps.forEach(function (d) { ready = Math.max(ready, end.get(d) || 0); });
-    var slot = 0;
-    for (var s = 1; s < slots; s++) if (free[s] < free[slot]) slot = s;
-    var start = Math.max(ready, free[slot]);
-    var finish = start + job.dur;
-    free[slot] = finish;
-    end.set(job, finish);
-    if (finish > makespan) makespan = finish;
-    at.set(job, spans.length);
-    spans.push({ id: job.n.id, name: job.n.name, start: start,
-      end: finish, slot: slot, critical: false });
-  });
-  // critical path: longest chain back from the depth-0 job
-  var longest = new Map();
-  function chain(job) {
-    if (longest.has(job)) return longest.get(job);
-    var best = 0;
-    job.deps.forEach(function (d) { best = Math.max(best, chain(d)); });
-    longest.set(job, job.dur + best);
-    return job.dur + best;
-  }
-  if (ordered.length) {
-    var rootJob = null;
-    ordered.forEach(function (job) { if (!rootJob && job.n.depth === 0) rootJob = job; });
-    if (!rootJob) rootJob = ordered[0];
-    chain(rootJob);
-    var cur = rootJob;
-    while (cur) {
-      spans[at.get(cur)].critical = true;
-      var next = null, best = -1;
-      cur.deps.forEach(function (d) {
-        if (longest.get(d) > best) { best = longest.get(d); next = d; }
-      });
-      cur = next;
-    }
-  }
-  spans.sort(function (a, b) {
-    return a.start !== b.start ? a.start - b.start : a.slot - b.slot;
-  });
-  return { spans: spans, elapsed: makespan };
-}
-
-// --- cross-check: presets must equal the server exactly ---
-function sameLines(a, b) {
-  if (a.length !== b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    var x = a[i], y = b[i];
-    if (x.id !== y.id || x.qty !== y.qty || x.unit !== y.unit ||
-        x.cost !== y.cost || x.known !== y.known) return false;
-  }
-  return true;
-}
-
-function sameSpans(a, b) {
-  if (a.length !== b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    var x = a[i], y = b[i];
-    if (x.id !== y.id || x.start !== y.start || x.end !== y.end ||
-        x.slot !== y.slot || x.critical !== y.critical) return false;
-  }
-  return true;
-}
-
-function checkPreset(name, server) {
-  var c = compute({ preset: name, overrides: {} });
-  var keys = ["materials", "fees", "landed", "bought", "built",
-    "unpriced", "value", "profit", "elapsed", "buyValue"];
-  for (var i = 0; i < keys.length; i++) {
-    if (c[keys[i]] !== server[keys[i]]) return false;
-  }
-  var flags = [["feesKnown", "feesKnown"], ["complete", "complete"],
-    ["known", "valueKnown"], ["profKnown", "profKnown"],
-    ["rootBought", "rootBought"]];
-  for (var j = 0; j < flags.length; j++) {
-    if (!!c[flags[j][0]] !== !!server[flags[j][1]]) return false;
-  }
-  if (!sameLines(c.shopping, server.shopping)) return false;
-  if (!sameSpans(c.jobs, server.jobs)) return false;
-  return true;
-}
-
-function crossCheck() {
-  var ok = checkPreset("full", P.full) &&
-    checkPreset("optimized", P.optimized) &&
-    checkPreset("buycomp", P.buyComp);
-  if (!ok) {
-    serverMode = true;
-    var flag = $("plan-serverflag");
-    if (flag) flag.hidden = false;
-  }
-  return ok;
-}
-
-// --- current view: server structs in serverMode, compute() else ---
+// --- current view: the server's preset totals, or its custom totals
+// for the reader's overrides (refreshCustom) ---
 function serverTotals(name) {
   return name === "full" ? P.full : name === "buycomp" ? P.buyComp : P.optimized;
 }
@@ -377,8 +142,41 @@ function hasOverrides() {
 }
 
 function currentTotals() {
-  if (serverMode || !hasOverrides()) return serverTotals(preset);
-  return compute(currentMask());
+  if (!hasOverrides()) return serverTotals(preset);
+  return custom || serverTotals(preset);
+}
+
+// refreshCustom asks the server for the totals under the reader's
+// overrides (?pmask=&ov=, buildplanner planMaskFromQuery) and renders
+// them: the server is the one compute path. Until the answer lands the
+// page keeps showing what it had.
+function refreshCustom() {
+  var seq = ++customSeq;
+  if (!hasOverrides()) { custom = null; renderAll(); return; }
+  var ov = [];
+  for (var k in overrides) if (overrides.hasOwnProperty(k)) ov.push(k + ":" + (overrides[k] ? "b" : "m"));
+  var url = planURL() + "&pmask=" + encodeURIComponent(preset) + "&ov=" + encodeURIComponent(ov.join(","));
+  var flag = $("plan-serverflag");
+  if (flag) flag.hidden = false;
+  fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
+    if (!r.ok) throw new Error("plan data unavailable");
+    return r.json();
+  }).then(function (payload) {
+    if (seq !== customSeq || !payload || !payload.custom) return;
+    custom = normalizeTotals(payload.custom);
+    if (flag) flag.hidden = true;
+    renderAll();
+  }).catch(function () {
+    if (seq === customSeq && flag) flag.hidden = true;
+  });
+}
+
+// Server structs name it valueKnown; the renderers read known.
+function normalizeTotals(t) {
+  t.known = !!t.valueKnown;
+  if (!t.shopping) t.shopping = [];
+  if (!t.jobs) t.jobs = [];
+  return t;
 }
 
 // --- header ---
@@ -398,8 +196,7 @@ function renderHeader(t) {
     var sub = "";
     if (t.value > 0) sub = t.marginPct.toFixed(1) + "% of market value";
     if (t.elapsed > 0) {
-      var perHour = t.profit / 100 / (t.elapsed / 3600);
-      sub += (sub ? " · " : "") + iskC(Math.round(perHour * 100)) + "/hour";
+      sub += (sub ? " · " : "") + iskC(t.perHour) + "/hour";
     }
     setText("plan-margin-sub", sub);
   } else {
@@ -497,7 +294,7 @@ function nodeCost(n, mask) {
   if (d === "have") return 0;
   var buying = !n.build || d === "buy";
   if (buying && n.build) return n.known ? n.buy : n.materials;
-  return n.build ? n.materials + n.job : n.materials;
+  return n.build ? n.buildCost : n.materials;
 }
 
 // Hidden descendants under a collapsed branch: the +N label.
@@ -663,7 +460,7 @@ function renderMap(t) {
   computePathSets();
   var saved = captureScroll(host);
   if (listMode()) {
-    host.innerHTML = renderNodeList(root, mask, t.elapsed, root.materials + root.job || 1);
+    host.innerHTML = renderNodeList(root, mask, t.elapsed, root.buildCost || 1);
     wireMap(host);
     finishRender(host, saved);
     return;
@@ -726,12 +523,11 @@ function wireMap(host) {
   host.querySelectorAll("[data-plan-toggle]").forEach(function (btn) {
     btn.addEventListener("click", function (ev) {
       ev.stopPropagation();
-      if (serverMode) return;
       var path = btn.getAttribute("data-plan-toggle");
       var n = findNode(path);
       if (!n) return;
       overrides[path] = decide(n, false, currentMask()) !== "buy";
-      renderAll();
+      refreshCustom();
     });
   });
   host.querySelectorAll(".plan-node").forEach(function (el) {
@@ -792,7 +588,7 @@ function renderInspector(t) {
   var html = "<h4>Node inspector</h4>";
   html += "<p><strong>" + esc(n.name) + "</strong><br><small>" +
     esc(n.path === "0" ? "final assembly" : "depth " + n.depth) + "</small></p>";
-  if (n.build && n.short > 0 && n.path !== "0" && !serverMode) {
+  if (n.build && n.short > 0 && n.path !== "0") {
     var buying = d === "buy";
     html += '<div class="plan-pick" role="group" aria-label="Make or buy">' +
       '<button type="button" data-plan-make="build"' + (buying ? "" : ' data-active="1"') + ">Build</button>" +
@@ -821,9 +617,8 @@ function renderInspector(t) {
   host.innerHTML = html;
   host.querySelectorAll("[data-plan-make]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      if (serverMode) return;
       overrides[n.path] = btn.getAttribute("data-plan-make") === "buy";
-      renderAll();
+      refreshCustom();
     });
   });
 }
@@ -878,9 +673,8 @@ function renderBuyList(list, t) {
       "This scenario buys the finished product outright; see the header verdict." :
       "Nothing to buy: stock covers the plan.") + "</small></p>";
   } else {
-    var total = 0;
+    var total = t.materials;
     var rows = t.shopping.map(function (L) {
-      if (L.known) total += L.cost;
       return "<tr><td><strong>" + esc(L.name) + "</strong></td>" +
         '<td class="num">' + intF(L.qty) + "</td>" +
         '<td class="num">' + (L.known ? iskC(L.unit) : "—") + "</td>" +
@@ -896,13 +690,12 @@ function renderBuyList(list, t) {
 }
 
 function renderHubSplit(hub, t) {
-  var buy = t.buyValue, stock = P.stockVal, tot = buy + stock;
   var html = "<h4>Hub split</h4>";
-  if (tot > 0) {
-    html += "<p><small>" + P.marketName + " buy " + Math.round(buy / tot * 100) + "% · " +
-      "Local stock " + Math.round(stock / tot * 100) + "%</small></p>";
+  if (t.splitKnown) {
+    html += "<p><small>" + P.marketName + " buy " + t.buyPctRound + "% · " +
+      "Local stock " + t.stockPctRound + "%</small></p>";
     html += '<div class="plan-bar"><div class="plan-fill plan-buy" data-w="' +
-      Math.round(buy / tot * 1000) / 10 + '"></div></div>';
+      t.buyPct + '"></div></div>';
   } else {
     html += "<p><small>No priced value to split yet.</small></p>";
   }
@@ -1007,23 +800,17 @@ function setPayload(payload) {
   P = payload;
   if (!P || !P.root) throw new Error("empty plan");
   assignPaths(P.root, "0");
-  byIdCache = {};
-  // Server structs name it valueKnown; compute() names it
-  // known. Normalize once so every renderer reads one shape.
+  // Normalize once so every renderer reads one shape.
   ["full", "optimized", "buyComp"].forEach(function (k) {
-    if (P[k]) {
-      P[k].known = !!P[k].valueKnown;
-      if (!P[k].shopping) P[k].shopping = [];
-      if (!P[k].jobs) P[k].jobs = [];
-    }
+    if (P[k]) normalizeTotals(P[k]);
   });
   // A fresh tree invalidates view state; the preset choice
   // survives, its buttons re-synced below.
   overrides = {};
   selected = "0";
-  serverMode = false;
+  custom = null;
+  customSeq++;
   defaultCollapse();
-  crossCheck();
   renderAll();
 }
 

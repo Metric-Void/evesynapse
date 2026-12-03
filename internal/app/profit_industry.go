@@ -407,11 +407,16 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 		ip, ok := itemPrices[typeID]
 		var unit float64
 		if ok {
+			// Buy side: sells now for (Bid). Sell side: a typical order
+			// at the hub (Ask), the estimated value where the item has no
+			// real market or no ask.
 			if mode == module.AppraisalModeBuy {
-				unit = ip.BuyRef
+				if !ip.NoMarket {
+					unit = ip.Bid
+				}
 			} else {
-				unit = ip.SellRef
-				if unit <= 0 {
+				unit = ip.Ask
+				if ip.NoMarket || unit <= 0 {
 					unit = ip.Mark
 				}
 			}

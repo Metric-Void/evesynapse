@@ -73,10 +73,12 @@ WHERE v.region_id = $1
 -- name: RefreshLPOfferValues :execrows
 -- Values every mirrored offer in one region from the stat pack's
 -- stored rows, upserting only rows whose computed figures changed.
--- The product is listed at its best sell (net of broker fee and sales
--- tax via sell_net_factor) or sold at once into its best buy (net of
--- sales tax via buy_net_factor); every required item is bought at its
--- best sell, what it costs now. Unpriced when the product is a
+-- Prices are the engine's (market_item_prices): the product is listed
+-- at the hub's best sell order (net of broker fee and sales tax via
+-- sell_net_factor) or sold at once for its Bid (net of sales tax via
+-- buy_net_factor); every required item is bought at its Ask, what a
+-- typical order costs now. An item with no real market, or nothing on
+-- sale, takes its estimated value (Mark); it has no instant sale. Unpriced when the product is a
 -- blueprint copy (its original's market is not its price), when the
 -- product has neither price, or when any required item has nothing on
 -- sale.
@@ -93,11 +95,11 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS unit_sell,
-           COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS unit_buy,
+           (CASE WHEN COALESCE(p.no_market, false) OR COALESCE(p.ask_best, 0) <= 0 THEN COALESCE(p.mark, 0) ELSE p.ask_best END)::double precision AS unit_sell,
+           (CASE WHEN COALESCE(p.no_market, false) THEN 0 ELSE COALESCE(p.bid, 0) END)::double precision AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(NULLIF(p.sell, 0), s.best_sell, 0) <= 0 AND COALESCE(NULLIF(p.buy, 0), s.best_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN (CASE WHEN COALESCE(p.no_market, false) OR COALESCE(p.ask_best, 0) <= 0 THEN COALESCE(p.mark, 0) ELSE p.ask_best END) <= 0 AND (CASE WHEN COALESCE(p.no_market, false) THEN 0 ELSE COALESCE(p.bid, 0) END) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
@@ -110,8 +112,8 @@ FROM (
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0) <= 0) AS missing
+               SUM(q.quantity * (CASE WHEN COALESCE(rp.no_market, false) OR COALESCE(rp.ask, 0) <= 0 THEN COALESCE(rp.mark, 0) ELSE rp.ask END)) AS cost,
+               COUNT(*) FILTER (WHERE (CASE WHEN COALESCE(rp.no_market, false) OR COALESCE(rp.ask, 0) <= 0 THEN COALESCE(rp.mark, 0) ELSE rp.ask END) <= 0) AS missing
         FROM lp_offer_requirements q
         LEFT JOIN market_item_prices rp ON rp.region_id = sqlc.arg(region_id)::bigint AND rp.type_id = q.type_id
         LEFT JOIN market_region_stats rs ON rs.region_id = sqlc.arg(region_id)::bigint AND rs.type_id = q.type_id
@@ -174,11 +176,11 @@ SELECT sqlc.arg(region_id)::bigint, v.corporation_id, v.offer_id, v.type_id, v.q
 FROM (
     SELECT o.corporation_id, o.offer_id, o.type_id, o.quantity, o.lp_cost, o.isk_cost,
            COALESCE(r.cost, 0) AS required_cost,
-           COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS unit_sell,
-           COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS unit_buy,
+           (CASE WHEN COALESCE(p.no_market, false) OR COALESCE(p.ask_best, 0) <= 0 THEN COALESCE(p.mark, 0) ELSE p.ask_best END)::double precision AS unit_sell,
+           (CASE WHEN COALESCE(p.no_market, false) THEN 0 ELSE COALESCE(p.bid, 0) END)::double precision AS unit_buy,
            CASE
                WHEN COALESCE(g.category_id, 0) = 9 THEN 'blueprint copy'
-               WHEN COALESCE(NULLIF(p.sell, 0), s.best_sell, 0) <= 0 AND COALESCE(NULLIF(p.buy, 0), s.best_buy, 0) <= 0 THEN 'no market for the item'
+               WHEN (CASE WHEN COALESCE(p.no_market, false) OR COALESCE(p.ask_best, 0) <= 0 THEN COALESCE(p.mark, 0) ELSE p.ask_best END) <= 0 AND (CASE WHEN COALESCE(p.no_market, false) THEN 0 ELSE COALESCE(p.bid, 0) END) <= 0 THEN 'no market for the item'
                WHEN COALESCE(r.missing, 0) > 0 THEN 'a required item has no market'
                ELSE ''
            END AS reason,
@@ -192,8 +194,8 @@ FROM (
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
         SELECT q.corporation_id, q.offer_id,
-               SUM(q.quantity * COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0)) AS cost,
-               COUNT(*) FILTER (WHERE COALESCE(NULLIF(rp.sell, 0), rs.best_sell, 0) <= 0) AS missing
+               SUM(q.quantity * (CASE WHEN COALESCE(rp.no_market, false) OR COALESCE(rp.ask, 0) <= 0 THEN COALESCE(rp.mark, 0) ELSE rp.ask END)) AS cost,
+               COUNT(*) FILTER (WHERE (CASE WHEN COALESCE(rp.no_market, false) OR COALESCE(rp.ask, 0) <= 0 THEN COALESCE(rp.mark, 0) ELSE rp.ask END) <= 0) AS missing
         FROM affected af2
         JOIN lp_offer_requirements q ON q.corporation_id = af2.corporation_id AND q.offer_id = af2.offer_id
         LEFT JOIN market_item_prices rp ON rp.region_id = sqlc.arg(region_id)::bigint AND rp.type_id = q.type_id
@@ -269,10 +271,11 @@ WHERE corporation_id = ANY(sqlc.arg(corporation_ids)::bigint[])
 ORDER BY corporation_id, offer_id, type_id;
 
 -- name: ListLPRequirementPrices :many
--- Clamped Sell and Buy prices for LP requirement tooltips in one bounded read.
+-- The engine's buy price (Ask, else the estimated value) and instant
+-- sale (Bid) for LP requirement tooltips in one bounded read.
 SELECT s.type_id,
-       COALESCE(NULLIF(p.sell, 0), s.best_sell, 0)::double precision AS best_sell,
-       COALESCE(NULLIF(p.buy, 0), s.best_buy, 0)::double precision AS best_buy
+       (CASE WHEN COALESCE(p.no_market, false) OR COALESCE(p.ask, 0) <= 0 THEN COALESCE(p.mark, 0) ELSE p.ask END)::double precision AS best_sell,
+       (CASE WHEN COALESCE(p.no_market, false) THEN 0 ELSE COALESCE(p.bid, 0) END)::double precision AS best_buy
 FROM market_region_stats s
 LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
 WHERE s.region_id = $1 AND s.type_id = ANY(sqlc.arg(type_ids)::bigint[]);

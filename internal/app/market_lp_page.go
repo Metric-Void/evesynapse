@@ -309,7 +309,7 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 					buy = esi.FormatISK(p.BestBuy)
 				}
 			}
-			req.TipLines = "Needs|" + req.Quantity + ";Best sell|" + sell + ";Best buy|" + buy
+			req.TipLines = "Needs|" + req.Quantity + ";Buy price|" + sell + ";Sells now for|" + buy
 			req.Sell = sell
 			reqs[k] = append(reqs[k], req)
 		}

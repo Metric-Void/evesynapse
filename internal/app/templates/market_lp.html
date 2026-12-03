@@ -104,7 +104,7 @@
     </tbody>
   </table>
   </div>
-  <p class="lp-note"><small>Prices in ISK, best sell and best buy in {{.RegionName}}{{with index .Rows 0}}{{if .Age}}, as of {{.Age}}{{end}}{{end}}. ISK per LP is net sale proceeds (after 1% broker fee and 3.375% sales tax at max skills when listing a sell order, or 3.375% sales tax when selling to buy orders), less the ISK cost and the items the offer also needs (bought at their best sell), divided by the LP. Showing up to 100 offers.{{if .Unpriced}} {{.Unpriced}} {{if eq .Unpriced 1}}offer has{{else}}offers have{{end}} no price here: blueprint copies, or an item with no market in {{.RegionName}}.{{end}}</small></p>
+  <p class="lp-note"><small>Prices in ISK at the {{.RegionName}} hub: the product listed at the best sell order or sold now for what the buy orders pay{{with index .Rows 0}}{{if .Age}}, as of {{.Age}}{{end}}{{end}}. ISK per LP is net sale proceeds (after 1% broker fee and 3.375% sales tax at max skills when listing a sell order, or 3.375% sales tax when selling to buy orders), less the ISK cost and the items the offer also needs (bought at what a typical sell order costs), divided by the LP. An item with no real market counts at its estimated value. Showing up to 100 offers.{{if .Unpriced}} {{.Unpriced}} {{if eq .Unpriced 1}}offer has{{else}}offers have{{end}} no price here: blueprint copies, or an item with no market in {{.RegionName}}.{{end}}</small></p>
   {{else}}
   <p>No priced offers clear those filters in {{.RegionName}}.{{if .Item}} No store in this view sells “{{.Item}}”, or its price is missing here.{{else}} Try a lower sold-per-day.{{end}}</p>
   {{end}}
