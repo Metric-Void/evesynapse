@@ -102,11 +102,7 @@ func (app *Application) buildSDETopology(ctx context.Context) error {
 		snap.typeNames[t.TypeID] = t.Name
 	}
 
-	s := &app.sdeTopology
-	s.mu.Lock()
-	s.snap = snap
-	s.stale = false
-	s.mu.Unlock()
+	app.sdeTopology.swap(snap)
 	return nil
 }
 

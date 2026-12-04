@@ -41,9 +41,12 @@ func TestSDETopologyMemoryPinsServingAndLowRAM(t *testing.T) {
 		t.Fatalf("SystemRegion (SQL) = (%s, %v), want (The Forge, true)", regName, ok)
 	}
 
-	// 2. Build snapshot: memory serves.
+	// 2. Build snapshot: memory serves and marks the snapshot fresh (not immediately due).
 	if err := app.buildSDETopology(ctx); err != nil {
 		t.Fatalf("buildSDETopology: %v", err)
+	}
+	if snap, due := app.sdeTopology.current(sdeTopologyMaxAge); snap == nil || due {
+		t.Fatalf("after buildSDETopology: current() = (snap!=nil: %v, due: %v), want (true, false)", snap != nil, due)
 	}
 	sys, ok := app.sdeSystem(30000142)
 	if !ok || sys.Name != "Jita" || sys.SecText != "0.9" || sys.RegionName != "The Forge" {
