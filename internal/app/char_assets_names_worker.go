@@ -96,7 +96,7 @@ func (app *Application) warmCharacterAssetNames(ctx context.Context, ch db.Chara
 	refresh := true
 	if state, err := app.queries.GetSnapshotFetchState(ctx, db.GetSnapshotFetchStateParams{CharacterID: ch.CharacterID, Kind: charAssetNamesKind}); err == nil {
 		age := time.Since(state.AttemptedAt)
-		if state.State == fetchStateError && age < roleMissingBackoff {
+		if state.State == fetchStateError && age < fetchErrorBackoff {
 			return 0, false // it failed recently: wait, do not retry every minute
 		}
 		refresh = age >= charAssetNamesRefresh

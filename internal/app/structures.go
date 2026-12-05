@@ -58,9 +58,14 @@ const (
 	// the rest still get a turn. structureErrorBudgetReserve is
 	// the remaining budget under which structure lookups stop for
 	// the cycle, leaving it to core sync.
-	maxStructureRefusalsPerCycle = 20
-	maxStructureRefusalsPerID    = 5
+	maxStructureRefusalsPerCycle = 5
+	maxStructureRefusalsPerID    = 2
 	structureErrorBudgetReserve  = 40
+	// maxStructureFallbackResolvers is how many characters outside the
+	// owner's corporation are asked about a structure (all of them when
+	// the owner is unknown): a refusal costs error budget, and a
+	// stranger to the structure is almost always refused.
+	maxStructureFallbackResolvers = 2
 	// structureRenameWindow is how long a resolved name is
 	// trusted before the worker re-asks.
 	structureRenameWindow = module.StructureRenameWindow

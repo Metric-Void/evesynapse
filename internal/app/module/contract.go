@@ -719,7 +719,7 @@ const (
 	HistoryPublishHourUTC  = 11 // ESI publishes a day of market history at downtime, about 11:05 UTC
 	HistoryPublishMinute   = 30 // asked after 11:30 UTC, the new day is in the answer
 	StructureRenameWindow  = 30 * 24 * time.Hour
-	StructureMissingWindow = 24 * time.Hour
+	StructureMissingWindow = 7 * 24 * time.Hour // a 403/404 structure is asked again after a week
 	StructureScope         = "esi-universe.read_structures.v1"
 	// WantViewed is the priority of a want a page view noted.
 	WantViewed int64 = 3
@@ -1639,12 +1639,13 @@ type Deps interface {
 	PostESIPublic(ctx context.Context, path string, body, out any) error
 	// --- the fetch seam: what a module that shares fetched data (the swarm) may ask ---
 
-	// HistoryFetchDue, RecordMarketFetchAt, HistoryCandidates and
+	// HistoryDueAmong, RecordMarketFetchAt, HistoryCandidates and
 	// FetchMarketHistory are the market history bookkeeping; NoteStructureIDs,
 	// WantCorporation and WantAlliance queue what pages want resolved.
-	// HistoryFetchDue says whether one history pair is due, under
-	// HistoryCurrent.
-	HistoryFetchDue(ctx context.Context, key MarketKey) bool
+	// HistoryDueAmong returns, in order, up to limit of the candidates
+	// whose history fetch is due under HistoryCurrent, reading the fetch
+	// states in bulk.
+	HistoryDueAmong(ctx context.Context, candidates []MarketKey, limit int) []MarketKey
 	RecordMarketFetchAt(ctx context.Context, kind, state, detail string, at time.Time)
 	HistoryCandidates(ctx context.Context) ([]MarketKey, error)
 	FetchMarketHistory(ctx context.Context, key MarketKey) ([]esi.MarketHistoryDay, error)

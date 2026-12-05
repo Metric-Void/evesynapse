@@ -97,6 +97,12 @@ WHERE character_id = $3 AND kind = $4;
 SELECT * FROM character_snapshots
 WHERE character_id = $1
 ORDER BY kind;
+-- name: ListSnapshotsForKinds :many
+-- Some of one character's snapshots, with payloads: the name warm-up
+-- reads only the kinds that changed since its last full pass.
+SELECT * FROM character_snapshots
+WHERE character_id = $1 AND kind = ANY(sqlc.arg(kinds)::text[])
+ORDER BY kind;
 -- name: ListSnapshotMetaByCharacter :many
 -- A character's stored snapshots without their payloads: which kinds
 -- exist and how fresh each is. The payloads (a whole asset list, a
@@ -163,8 +169,18 @@ ON CONFLICT (killmail_id) DO UPDATE SET
 -- name: GetContractDetail :one
 SELECT * FROM contract_details
 WHERE contract_id = $1;
--- name: ListContractDetailIDsByCharacter :many
-SELECT contract_id FROM contract_details
+-- name: ListContractDetailStampsForCharacters :many
+-- How many contract item lists each of some characters has and when the
+-- newest was fetched, without payloads: the orbit coverage cache's
+-- change check.
+SELECT character_id, COUNT(*)::bigint AS lists, MAX(fetched_at)::timestamptz AS newest
+FROM contract_details
+WHERE character_id = ANY(sqlc.arg(character_ids)::bigint[])
+GROUP BY character_id;
+-- name: ListContractDetailPayloadsByCharacter :many
+-- One character's contract item lists in one read (the orbit coverage
+-- pass), instead of one read per contract.
+SELECT payload FROM contract_details
 WHERE character_id = $1
 ORDER BY contract_id;
 -- name: ListContractDetailIDsForContracts :many

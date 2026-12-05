@@ -70,6 +70,14 @@ type Application struct {
 	// record and SDE tables per keystroke.
 	searchIdx searchIndexState
 
+	// nameMarks records which snapshots the name warm-up last
+	// harvested in a complete pass (worker_name_marks.go).
+	nameMarks nameHarvestMarks
+
+	// orbit caches each character's orbit coverage types under its
+	// snapshot and contract-list stamps (market_orbit_cache.go).
+	orbit orbitTypeCache
+
 	// statPackIdx is the in-memory market stat pack snapshot
 	// (market_stat_pack.go): the snapshot market readers serve
 	// from RAM instead of Postgres.
@@ -2065,8 +2073,8 @@ func (app *Application) PostESIPublic(ctx context.Context, path string, body, ou
 	return app.esi.PostJSON(ctx, path, body, out)
 }
 
-func (app *Application) HistoryFetchDue(ctx context.Context, key module.MarketKey) bool {
-	return app.historyFetchDue(ctx, key)
+func (app *Application) HistoryDueAmong(ctx context.Context, candidates []module.MarketKey, limit int) []module.MarketKey {
+	return app.historyDueAmong(ctx, candidates, limit)
 }
 
 func (app *Application) RecordMarketFetchAt(ctx context.Context, kind, state, detail string, at time.Time) {

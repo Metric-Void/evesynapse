@@ -190,7 +190,7 @@ func TestStructureAllFailNegativeCachedAfterExhaustion(t *testing.T) {
 // asked, never the same character twice, and the structure settles
 // as missing once every candidate has refused.
 func TestStructureRefusalsSpreadAcrossCycles(t *testing.T) {
-	const n = maxStructureRefusalsPerID + 2
+	const n = maxStructureFallbackResolvers + 3
 	deny := map[int64]bool{}
 	for i := range n {
 		deny[int64(9100000001+i)] = true
@@ -209,28 +209,20 @@ func TestStructureRefusalsSpreadAcrossCycles(t *testing.T) {
 	const structureID = int64(1044752365998)
 	app.noteStructureIDs(ctx, structureID)
 
+	// No known owner: only the fallback characters are asked, each
+	// once, and their refusals settle the structure as missing.
 	app.resolveStructureNames(ctx, chars, &fetchBudget{left: 120})
-	if got := len(transport.attemptOrder()); got != maxStructureRefusalsPerID {
-		t.Fatalf("first cycle asked %d characters, want %d", got, maxStructureRefusalsPerID)
-	}
-	if row, err := q.GetStructureName(ctx, structureID); err != nil || row.State == esi.StructureMissing {
-		t.Fatalf("settled as missing before every candidate was asked: %+v err=%v", row, err)
-	}
-
-	app.resolveStructureNames(ctx, chars, &fetchBudget{left: 120})
-	got := transport.attemptOrder()
-	if len(got) != n {
-		t.Fatalf("after two cycles asked %d times, want each of %d characters once: %v", len(got), n, got)
-	}
-	seen := map[int64]bool{}
-	for _, id := range got {
-		if seen[id] {
-			t.Fatalf("character %d asked twice: %v", id, got)
-		}
-		seen[id] = true
+	if got := len(transport.attemptOrder()); got != maxStructureFallbackResolvers {
+		t.Fatalf("asked %d characters, want %d", got, maxStructureFallbackResolvers)
 	}
 	if row, err := q.GetStructureName(ctx, structureID); err != nil || row.State != esi.StructureMissing {
-		t.Fatalf("row after every candidate refused: %+v err=%v, want missing", row, err)
+		t.Fatalf("row after the fallback characters refused: %+v err=%v, want missing", row, err)
+	}
+
+	// Settled: the next cycle spends nothing on it.
+	app.resolveStructureNames(ctx, chars, &fetchBudget{left: 120})
+	if got := len(transport.attemptOrder()); got != maxStructureFallbackResolvers {
+		t.Fatalf("after a second cycle asked %d times, want still %d", got, maxStructureFallbackResolvers)
 	}
 }
 
