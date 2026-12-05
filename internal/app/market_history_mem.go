@@ -213,6 +213,29 @@ func (m *historyMem) trim(cutoff int32) {
 	}
 }
 
+// evictUnwanted drops from memory the pairs outside the hub regions
+// (and the global PLEX market) that keep does not hold: pairs no
+// want, watchlist or open order asks to refresh any more, which would
+// otherwise sit here for the whole keep window. The table keeps their
+// rows, and a later view asks for the pair again. A pair the table
+// does not have yet stays. Returns how many pairs were dropped.
+func (m *historyMem) evictUnwanted(keep map[marketKey]bool) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for k := range m.series {
+		if _, hub := marketHubStations[k.RegionID]; hub || k.RegionID == globalMarketRegion {
+			continue
+		}
+		if keep[k] || m.unwritten[k] != nil {
+			continue
+		}
+		delete(m.series, k)
+		n++
+	}
+	return n
+}
+
 // historyLoadTimeout is the statement timeout of the boot load of
 // stored history into memory.
 const historyLoadTimeout = "5min"
@@ -1082,6 +1105,19 @@ func (app *Application) pruneMarketHistory(ctx context.Context, now time.Time) {
 	}
 	if app.histMem != nil {
 		app.histMem.trim(cutoff)
+		// Outside the hubs, memory holds only what the lane still
+		// refreshes, so a crawl of every region cannot pile up.
+		if keys, _, err := app.collectHistoryCandidates(ctx); err == nil {
+			keep := make(map[marketKey]bool, len(keys))
+			for _, k := range keys {
+				keep[k] = true
+			}
+			if n := app.histMem.evictUnwanted(keep); n > 0 {
+				logging.Infof("market history: released %d pairs outside the hubs that nothing asks for from memory", n)
+			}
+		} else {
+			logging.Warnf("market history: release unwanted pairs: %v", err)
+		}
 	}
 	app.historyPrunedOn.Store(day)
 	if dropped > 0 {

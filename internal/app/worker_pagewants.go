@@ -156,7 +156,12 @@ func (app *Application) notePageWant(ctx context.Context, kind pageWantKind, id 
 	case pageWantStructure:
 		app.noteStructureIDs(ctx, id)
 	case pageWantHistory:
-		if regionID > 0 {
+		// A signed-out view asks for history only in the hub regions
+		// (and the global PLEX market): a crawler walking every
+		// region's item pages must not pull all of them into memory
+		// and the history lane.
+		_, hub := marketHubStations[regionID]
+		if regionID > 0 && (hub || regionID == globalMarketRegion || app.userID(ctx) > 0) {
 			if err := app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 				RegionID: regionID, TypeID: id,
 				LastRequestedAt: time.Now().UTC(), Priority: viewedPriority(ctx),

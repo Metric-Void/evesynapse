@@ -15,6 +15,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"sync"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -175,10 +176,17 @@ const (
 	footCap  = 16.0
 )
 
-// Render draws a card.
+// Render draws a card onto a fresh canvas.
 func Render(c Card) *image.RGBA {
-	pal := PaletteFor(c.Theme)
 	img := image.NewRGBA(image.Rect(0, 0, W, H))
+	renderInto(img, c)
+	return img
+}
+
+// renderInto draws a card onto img (W by H). field paints every
+// pixel opaque first, so a reused canvas needs no clearing.
+func renderInto(img *image.RGBA, c Card) {
+	pal := PaletteFor(c.Theme)
 	field(img, pal)
 
 	// Header: the mark, the wordmark, the kind tag; under it the
@@ -219,7 +227,7 @@ func Render(c Card) *image.RGBA {
 			line.draw(img, right-tw, footBase, d.Text, pal.TextBright)
 			label.draw(img, right-tw-14-label.width(d.Label), footBase, d.Label, pal.Muted2)
 		}
-		return img
+		return
 	}
 	drawStats(img, c.Stats, right, pal)
 	if d := c.Detail; d != nil && d.Text != "" {
@@ -243,14 +251,34 @@ func Render(c Card) *image.RGBA {
 
 	foot := newText(body, footCap, 0)
 	foot.draw(img, margin, footBase, "evesynapse.app", pal.Muted2)
-	return img
 }
 
-// PNG draws a card and encodes it.
+// canvasPool reuses card canvases (W by H, about 3 MB each) across
+// draws, and pngBuffers the encoder's scratch, so a run of card draws
+// does not allocate a fresh canvas each time.
+var (
+	canvasPool = sync.Pool{New: func() any { return image.NewRGBA(image.Rect(0, 0, W, H)) }}
+	pngBuffers = &encoderPool{}
+)
+
+// encoderPool is png.EncoderBufferPool over a sync.Pool.
+type encoderPool struct{ p sync.Pool }
+
+func (e *encoderPool) Get() *png.EncoderBuffer {
+	b, _ := e.p.Get().(*png.EncoderBuffer)
+	return b
+}
+
+func (e *encoderPool) Put(b *png.EncoderBuffer) { e.p.Put(b) }
+
+// PNG draws a card on a pooled canvas and encodes it.
 func PNG(c Card) ([]byte, error) {
+	img := canvasPool.Get().(*image.RGBA)
+	defer canvasPool.Put(img)
+	renderInto(img, c)
 	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&buf, Render(c)); err != nil {
+	enc := png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: pngBuffers}
+	if err := enc.Encode(&buf, img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
