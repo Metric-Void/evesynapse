@@ -353,9 +353,9 @@
           </tbody>
         </table>
         </div>
-        <p class="prose">{{if .Volatility}}Over the last 30 days the typical sell price moved about {{.Volatility}}.{{else}}Too few days stored yet to say how much the price moves.{{end}} {{.HistoryDays}} of those 30 days have order book data.{{if .TradedPerDay}} About {{.TradedPerDay}} units change hands each day.{{end}} The 5% edge column is the price that only 5 in every 100 orders on that side beat.</p>
+        <p class="prose">{{if .Volatility}}Over the last 30 days the price paid moved about {{.Volatility}}.{{else}}Too few days stored yet to say how much the price moves.{{end}} {{.HistoryDays}} of those 30 days have order book data.{{if .TradedPerDay}} About {{.TradedPerDay}} units change hands each day.{{end}} The 5% edge column is the price that only 5 in every 100 orders on that side beat.</p>
         {{if .Changes}}
-        <h4>Recent changes</h4>
+        <h4>Recent changes <small>latest 20, kept for 30 days</small></h4>
         <ul class="mt-changes">
         {{range .Changes}}<li><span class="mt-chg {{.Dir}}">{{.Label}}</span> <small>{{.Day}}</small><br><span class="prose">{{.Detail}}.</span></li>{{end}}
         </ul>

@@ -457,8 +457,8 @@ func TestHubConfirmationSkipsRowsAStoreHolds(t *testing.T) {
 	const forge, domain, item int64 = 10000002, 10000043, 910101
 	for _, region := range []int64{forge, domain} {
 		if _, err := app.db.ExecContext(ctx,
-			`INSERT INTO market_region_stats (region_id, type_id, typical_sell, isk_traded_7d, mover_chg_7v30, updated_at)
-			 VALUES ($1, $2, 100, 1e9, 12, now())`, region, item); err != nil {
+			`INSERT INTO market_region_stats (region_id, type_id, isk_traded_7d, traded_avg_7d, traded_avg_30d, updated_at)
+			 VALUES ($1, $2, 1e9, 112, 100, now())`, region, item); err != nil {
 			t.Fatalf("seed %d: %v", region, err)
 		}
 	}

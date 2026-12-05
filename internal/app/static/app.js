@@ -2439,6 +2439,50 @@
   });
 })();
 
+// --- Fragment pager -------------------------------------------
+// Pager links carrying data-frag-url (pageNav.withFragments) swap only
+// the enclosing [data-frag-root] element with the same element from the
+// fragment endpoint, without reloading the page, and keep the address
+// bar on the link's plain href. Without JS (or on any failure) the link
+// loads its plain href.
+(function () {
+  if (!window.fetch || !window.DOMParser) return;
+  var reqSeq = 0;
+  document.addEventListener("click", function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    var link = ev.target && ev.target.closest ? ev.target.closest("a[data-frag-url]") : null;
+    if (!link) return;
+    var root = link.closest("[data-frag-root]");
+    if (!root || !root.id) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var seq = ++reqSeq;
+    var href = link.getAttribute("href");
+    root.setAttribute("aria-busy", "true");
+    window.fetch(link.getAttribute("data-frag-url"), { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("status " + resp.status);
+        return resp.text();
+      })
+      .then(function (html) {
+        if (seq !== reqSeq || !root.isConnected) return;
+        var doc = new window.DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById(root.id);
+        if (!next) throw new Error("missing fragment root");
+        root.parentNode.replaceChild(next, root);
+        if (href && window.history && window.history.replaceState) {
+          try { window.history.replaceState(window.history.state, "", href); } catch (e) { /* keep current URL */ }
+        }
+        document.dispatchEvent(new CustomEvent("evesynapse:content-ready", { detail: { root: next, part: true } }));
+        if (next.scrollIntoView && next.getBoundingClientRect().top < 0) next.scrollIntoView({ block: "start" });
+      })
+      .catch(function () {
+        if (root.isConnected) root.removeAttribute("aria-busy");
+        if (href) window.location.href = href;
+      });
+  }, true);
+})();
+
 // --- Price-history range switcher ------------------------------
 // Range pills inside .history-body carry data-history-fragment pointing
 // to /market/history-fragment. Clicking a pill swaps only the enclosing

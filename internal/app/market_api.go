@@ -316,6 +316,7 @@ func (app *Application) handleMarketAPIChanges(w http.ResponseWriter, r *http.Re
 		return
 	}
 	rows, err := app.queries.ListMarketChangesForRegion(ctx, db.ListMarketChangesForRegionParams{
+		RowLimit:  100,
 		RegionID:  region,
 		Since:     time.Now().UTC().AddDate(0, 0, -days+1).Format("2006-01-02"),
 		Kind:      kind,

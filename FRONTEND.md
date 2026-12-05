@@ -302,6 +302,16 @@ styled by `.l-pager` in `layout.css`): first (`«`), previous (`‹`),
 without a full reload and scroll straight to `#<id>` cleanly below any
 sticky pane bar (Assets is the worked example).
 
+To swap only one part of the page instead (a feed under its own
+filters), give the part an `id` and `data-frag-root`, serve the part
+from a fragment endpoint, and call `withFragments(fragFor)` on the
+`*pageNav`: each link then carries `data-frag-url`, and `app.js`
+fetches it and replaces the `[data-frag-root]` element with the same
+`id` from the response, keeping the address bar on the plain link,
+which still loads the whole page with JS off. The Trends change feed
+(`trends-changes`, `/market/trends/changes-fragment`) is the worked
+example.
+
 ### Dynamic chart range switching
 
 Price-history range pills inside `.history-body .viz-ranges` carry
