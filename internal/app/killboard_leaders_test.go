@@ -85,4 +85,42 @@ func TestKillLeaders(t *testing.T) {
 	if rows := board("day", "", 0, "character"); len(rows) != 1 || rows[0].Kills != 1 || rows[0].Isk != 5e8 {
 		t.Fatalf("24 hours' pilots: %+v; want the pilot with 1 kill, 500M ISK", rows)
 	}
+
+	// Totals and ranks merge (schema 218): a run over unchanged kills
+	// writes no row again, and after a new kill the merged tables equal
+	// a rebuild from empty.
+	rerun := func(at time.Time) {
+		t.Helper()
+		for d := 0; d < 7; d++ {
+			from := today.AddDate(0, 0, -d)
+			until := from.Add(24 * time.Hour)
+			if d == 0 {
+				until = at
+			}
+			if _, err := app.totalKillLeaders(ctx, from, from, until); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := app.rankKillLeaders(ctx, week, days, days[6], at, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const tuples = `SELECT 't', ctid::text, xmin::text FROM kill_leaders_totals UNION ALL SELECT 'r', ctid::text, xmin::text FROM kill_leaders ORDER BY 1, 2`
+	const contents = `SELECT 't', day::text, board::text, scope::text, scope_id::text, entity_id::text, kills::text, solo::text, isk::text, '', '' FROM kill_leaders_totals
+		UNION ALL SELECT 'r', period, scope_kind, scope_id::text, board, entity_id::text, kills::text, solo::text, isk::text, rank_kills::text, rank_isk::text FROM kill_leaders
+		ORDER BY 1, 2, 3, 4, 5, 6`
+	before := tableRows(t, app.db, tuples)
+	rerun(now)
+	if after := tableRows(t, app.db, tuples); !sameRows(before, after) {
+		t.Fatalf("an unchanged run wrote kill leader rows again:\nbefore %v\nafter  %v", before, after)
+	}
+	kill(6, now.Add(-30*time.Minute), 92000006, 98000009, 4e8, [2]int64{91000002, 98000002})
+	rerun(now)
+	merged := tableRows(t, app.db, contents)
+	exec(`DELETE FROM kill_leaders_totals WHERE day <> DATE '1970-01-01'`)
+	exec(`DELETE FROM kill_leaders WHERE period = 'week'`)
+	rerun(now)
+	if fromEmpty := tableRows(t, app.db, contents); !sameRows(merged, fromEmpty) {
+		t.Fatalf("merge differs from a rebuild from empty:\nmerged     %v\nfrom empty %v", merged, fromEmpty)
+	}
 }

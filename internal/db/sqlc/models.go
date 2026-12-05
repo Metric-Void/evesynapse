@@ -1329,6 +1329,19 @@ type KillLeadersDay struct {
 	ComputedAt time.Time `json:"computed_at"`
 }
 
+type KillLeadersStage struct {
+	Period    string  `json:"period"`
+	ScopeKind string  `json:"scope_kind"`
+	ScopeID   int64   `json:"scope_id"`
+	Board     string  `json:"board"`
+	EntityID  int64   `json:"entity_id"`
+	Kills     int64   `json:"kills"`
+	Solo      int64   `json:"solo"`
+	Isk       float64 `json:"isk"`
+	RankKills int32   `json:"rank_kills"`
+	RankIsk   int32   `json:"rank_isk"`
+}
+
 type KillLeadersState struct {
 	Period     string    `json:"period"`
 	Since      time.Time `json:"since"`
@@ -1337,6 +1350,17 @@ type KillLeadersState struct {
 }
 
 type KillLeadersTotal struct {
+	Day      time.Time `json:"day"`
+	Board    int16     `json:"board"`
+	Scope    int16     `json:"scope"`
+	ScopeID  int64     `json:"scope_id"`
+	EntityID int64     `json:"entity_id"`
+	Kills    int32     `json:"kills"`
+	Solo     int32     `json:"solo"`
+	Isk      float64   `json:"isk"`
+}
+
+type KillLeadersTotalsStage struct {
 	Day      time.Time `json:"day"`
 	Board    int16     `json:"board"`
 	Scope    int16     `json:"scope"`
@@ -1918,6 +1942,11 @@ type MarketMoversRanked struct {
 	IskTraded7d float64   `json:"isk_traded_7d"`
 	AvgOrders7d float64   `json:"avg_orders_7d"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type MarketMoversStamp struct {
+	RegionID int64     `json:"region_id"`
+	RankedAt time.Time `json:"ranked_at"`
 }
 
 type MarketRegionStat struct {

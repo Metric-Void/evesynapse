@@ -262,9 +262,6 @@ func (app *Application) totalKillLeaders(ctx context.Context, day, since, until 
 	if _, err := tx.Exec(ctx, "ANALYZE kill_leaders_att"); err != nil {
 		return 0, err
 	}
-	if err := q.DeleteKillLeadersDay(ctx, day); err != nil {
-		return 0, err
-	}
 	for _, board := range []string{"character", "corporation", "alliance"} {
 		if err := q.InsertKillLeadersTotalsEntity(ctx, db.InsertKillLeadersTotalsEntityParams{Day: day, Board: killLeadersBoardCodes[board]}); err != nil {
 			return 0, fmt.Errorf("%s: %w", board, err)
@@ -280,6 +277,11 @@ func (app *Application) totalKillLeaders(ctx context.Context, day, since, until 
 	}
 	if err := q.InsertKillLeadersTotalsShipsUsed(ctx, day); err != nil {
 		return 0, fmt.Errorf("ship_used: %w", err)
+	}
+	// The day's totals were staged; merge them so unchanged totals
+	// are not written again (schema 218).
+	if err := q.MergeKillLeadersTotalsDay(ctx, day); err != nil {
+		return 0, fmt.Errorf("merge: %w", err)
 	}
 	if err := q.ClearKillLeadersStage(ctx); err != nil {
 		return 0, err
@@ -320,13 +322,21 @@ func (app *Application) rankKillLeaders(ctx context.Context, p killLeaderPeriod,
 		return err
 	}
 	q := db.New(tx)
-	if err := q.DeleteKillLeadersPeriod(ctx, p.Key); err != nil {
+	if err := q.ClearKillLeadersRankStage(ctx); err != nil {
 		return err
 	}
 	for _, pair := range killLeaderRankPairs {
 		if err := q.RankKillLeaders(ctx, db.RankKillLeadersParams{Period: p.Key, Days: days, Board: pair[0], Scope: pair[1]}); err != nil {
 			return err
 		}
+	}
+	// The period's ranks were staged; merge them so unchanged rows are
+	// not written again (schema 218).
+	if err := q.MergeKillLeadersPeriod(ctx, p.Key); err != nil {
+		return err
+	}
+	if err := q.ClearKillLeadersRankStage(ctx); err != nil {
+		return err
 	}
 	if err := q.UpsertKillLeadersState(ctx, db.UpsertKillLeadersStateParams{Period: p.Key, Since: since, ComputedAt: now, Kills: kills}); err != nil {
 		return err

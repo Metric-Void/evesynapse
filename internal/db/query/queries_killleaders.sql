@@ -8,7 +8,7 @@
 -- reach the working set (FillKillLeadersWin).
 
 -- name: ClearKillLeadersStage :exec
-TRUNCATE kill_leaders_win, kill_leaders_att;
+TRUNCATE kill_leaders_win, kill_leaders_att, kill_leaders_totals_stage;
 
 -- The window's kills, padding left out: a loss worth under
 -- padding_value (an empty capsule, rookie ship, shuttle or bare hull:
@@ -41,8 +41,37 @@ FROM kill_leaders_win w
 JOIN kill_attackers a ON a.killmail_id = w.killmail_id
 WHERE a.character_id > 0 OR a.corporation_id > 0;
 
--- name: DeleteKillLeadersDay :exec
-DELETE FROM kill_leaders_totals WHERE day = sqlc.arg(day)::date;
+-- A day's totals are staged (kill_leaders_totals_stage, schema 218)
+-- and merged: a total that did not change is not written again, and
+-- only totals that left the day are deleted, so the day ends exactly
+-- as deleting and re-inserting it would leave it.
+-- name: MergeKillLeadersTotalsDay :exec
+WITH upserted AS (
+    INSERT INTO kill_leaders_totals AS t (day, board, scope, scope_id, entity_id, kills, solo, isk)
+    SELECT st.day, st.board, st.scope, st.scope_id, st.entity_id, st.kills, st.solo, st.isk
+    FROM kill_leaders_totals_stage st
+    -- Unchanged totals are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN kill_leaders_totals cur
+      ON cur.day = st.day AND cur.board = st.board AND cur.scope = st.scope
+     AND cur.scope_id = st.scope_id AND cur.entity_id = st.entity_id
+    WHERE cur.day IS NULL
+       OR (cur.kills, cur.solo, cur.isk) IS DISTINCT FROM (st.kills, st.solo, st.isk)
+    ON CONFLICT (day, board, scope, scope_id, entity_id) DO UPDATE SET
+        kills = EXCLUDED.kills,
+        solo  = EXCLUDED.solo,
+        isk   = EXCLUDED.isk
+    WHERE (t.kills, t.solo, t.isk) IS DISTINCT FROM (EXCLUDED.kills, EXCLUDED.solo, EXCLUDED.isk)
+    RETURNING 1
+)
+DELETE FROM kill_leaders_totals t
+WHERE t.day = sqlc.arg(day)::date
+  AND NOT EXISTS (
+      SELECT 1 FROM kill_leaders_totals_stage st
+      WHERE st.day = t.day AND st.board = t.board AND st.scope = t.scope
+        AND st.scope_id = t.scope_id AND st.entity_id = t.entity_id
+  );
 
 -- Attackers: pilots (board 1), corporations (2) or alliances (3), in
 -- New Eden, each region and system, each hull they flew, and (for
@@ -50,7 +79,7 @@ DELETE FROM kill_leaders_totals WHERE day = sqlc.arg(day)::date;
 -- attacker on the victim's own side of the same kind does not count,
 -- as in the daily stats fold.
 -- name: InsertKillLeadersTotalsEntity :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT sqlc.arg(day)::date, sqlc.arg(board)::smallint, p.scope, p.scope_id, p.entity_id, count(*)::integer,
        (count(*) FILTER (WHERE p.solo))::integer, COALESCE(sum(p.value), 0)::double precision
 FROM (
@@ -79,7 +108,7 @@ GROUP BY p.scope, p.scope_id, p.entity_id;
 -- region and system), systems (6, New Eden and each region) and
 -- regions (7, New Eden).
 -- name: InsertKillLeadersTotalsPlace :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT sqlc.arg(day)::date, sqlc.arg(board)::smallint, s.scope, s.scope_id,
        CASE sqlc.arg(board)::smallint WHEN 4 THEN w.ship_type_id
                                       WHEN 6 THEN w.system_id
@@ -98,7 +127,7 @@ GROUP BY 1, 2, 3, 4, 5;
 -- Single kills by value (board 8), in New Eden, each region and
 -- system: each scope's biggest only, as deep as its cut.
 -- name: InsertKillLeadersTotalsKills :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT sqlc.arg(day)::date, 8, r.scope, r.scope_id, r.killmail_id, 1, r.solo, r.value
 FROM (
     SELECT s.scope, s.scope_id, w.killmail_id, w.solo::int AS solo, w.value,
@@ -114,7 +143,7 @@ WHERE r.rn <= CASE r.scope WHEN 0 THEN 50 WHEN 2 THEN 5 ELSE 10 END;
 -- is a pilot whose drones or fighters landed after the ship died: not
 -- a hull anyone flew into the fight, so capsules stay off this board.
 -- name: InsertKillLeadersTotalsShipsUsed :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT sqlc.arg(day)::date, 5, p.scope, p.scope_id, p.entity_id, count(*)::integer,
        (count(*) FILTER (WHERE p.solo))::integer, COALESCE(sum(p.value), 0)::double precision
 FROM (
@@ -142,15 +171,51 @@ WITH gone AS (
 )
 DELETE FROM kill_leaders_totals t USING gone WHERE t.day = gone.day;
 
--- name: DeleteKillLeadersPeriod :exec
-DELETE FROM kill_leaders WHERE period = sqlc.arg(period)::text;
+-- name: ClearKillLeadersRankStage :exec
+TRUNCATE kill_leaders_stage;
+
+-- A period's ranks are staged (kill_leaders_stage, schema 218) and
+-- merged: a row that did not change is not written again, and only
+-- rows that left the period are deleted, so the period ends exactly
+-- as deleting and re-ranking it would leave it.
+-- name: MergeKillLeadersPeriod :exec
+WITH upserted AS (
+    INSERT INTO kill_leaders AS k (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
+    SELECT st.period, st.scope_kind, st.scope_id, st.board, st.entity_id, st.kills, st.solo, st.isk, st.rank_kills, st.rank_isk
+    FROM kill_leaders_stage st
+    -- Unchanged rows are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN kill_leaders cur
+      ON cur.period = st.period AND cur.scope_kind = st.scope_kind AND cur.scope_id = st.scope_id
+     AND cur.board = st.board AND cur.entity_id = st.entity_id
+    WHERE cur.period IS NULL
+       OR (cur.kills, cur.solo, cur.isk, cur.rank_kills, cur.rank_isk)
+          IS DISTINCT FROM (st.kills, st.solo, st.isk, st.rank_kills, st.rank_isk)
+    ON CONFLICT (period, scope_kind, scope_id, board, entity_id) DO UPDATE SET
+        kills      = EXCLUDED.kills,
+        solo       = EXCLUDED.solo,
+        isk        = EXCLUDED.isk,
+        rank_kills = EXCLUDED.rank_kills,
+        rank_isk   = EXCLUDED.rank_isk
+    WHERE (k.kills, k.solo, k.isk, k.rank_kills, k.rank_isk)
+          IS DISTINCT FROM (EXCLUDED.kills, EXCLUDED.solo, EXCLUDED.isk, EXCLUDED.rank_kills, EXCLUDED.rank_isk)
+    RETURNING 1
+)
+DELETE FROM kill_leaders k
+WHERE k.period = sqlc.arg(period)::text
+  AND NOT EXISTS (
+      SELECT 1 FROM kill_leaders_stage st
+      WHERE st.period = k.period AND st.scope_kind = k.scope_kind AND st.scope_id = k.scope_id
+        AND st.board = k.board AND st.entity_id = k.entity_id
+  );
 
 -- One board and scope of a period's ranks: its days added up per
 -- scope id and entity, cut by the scope's depth, written with the
 -- names the pages read. A run ranks one board and scope at a time so
 -- each statement's sums and sorts stay small enough for memory.
 -- name: RankKillLeaders :exec
-INSERT INTO kill_leaders (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
+INSERT INTO kill_leaders_stage (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
 SELECT sqlc.arg(period)::text,
        (ARRAY['', 'region', 'system', 'ship', 'alliance', 'corporation'])[r.scope + 1],
        r.scope_id,

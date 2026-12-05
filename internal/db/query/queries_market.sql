@@ -1750,8 +1750,6 @@ SELECT DISTINCT ON (type_id) type_id, day, typical_sell
 FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND day >= sqlc.arg(since)
 ORDER BY type_id, day;
--- name: DeleteMarketMoversRankedByRegion :exec
-DELETE FROM market_movers_ranked WHERE region_id = $1;
 
 -- name: SetMarketRegionStatsDailyMarks :execrows
 -- Writes the estimated value (the stored Mark, after the sweep's item
@@ -1869,7 +1867,7 @@ WHERE d.region_id = sqlc.arg(region_id) AND d.type_id = u.t AND d.day = u.dy
 -- The regions keeping daily stat rows: the value daily backfill walks them.
 SELECT DISTINCT region_id FROM market_region_stats ORDER BY region_id;
 
--- name: InsertMarketMoversRankedForRegion :execrows
+-- name: MergeMarketMoversRankedForRegion :execrows
 -- Precomputes ranked mover rows for one region across all sort modes,
 -- directions (including combined 'both' for the tall Market Movers
 -- widget), and periods (0 for volatile). Run inside the region sweep
@@ -1942,11 +1940,53 @@ ranked AS (
     SELECT sort_by, mode, period, type_id, score, isk_traded_7d, avg_orders_7d,
            ROW_NUMBER() OVER (PARTITION BY sort_by, mode, period ORDER BY score DESC, type_id ASC)::integer AS rank
     FROM candidates
+),
+fresh AS (
+    SELECT sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d
+    FROM ranked
+    WHERE sort_by <> 'raw_pct' OR rank <= 100 OR isk_traded_7d > 0
+),
+-- The merge (schema 218): a rank whose row did not change is not
+-- touched at all, and only ranks that left the set are deleted, so
+-- the table ends exactly as a full rebuild would leave it while an
+-- unchanged region writes nothing. updated_at is when the row last
+-- changed; the region's ranking time is market_movers_stamps.
+upserted AS (
+    INSERT INTO market_movers_ranked AS m (region_id, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, updated_at)
+    SELECT sqlc.arg(region_id), f.sort_by, f.mode, f.period, f.rank, f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d, sqlc.arg(now)
+    FROM fresh f
+    -- Unchanged rows are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN market_movers_ranked cur
+      ON cur.region_id = sqlc.arg(region_id) AND cur.sort_by = f.sort_by AND cur.mode = f.mode
+     AND cur.period = f.period AND cur.rank = f.rank
+    WHERE cur.region_id IS NULL
+       OR (cur.type_id, cur.score, cur.isk_traded_7d, cur.avg_orders_7d)
+          IS DISTINCT FROM (f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d)
+    ON CONFLICT (region_id, sort_by, mode, period, rank) DO UPDATE SET
+        type_id       = EXCLUDED.type_id,
+        score         = EXCLUDED.score,
+        isk_traded_7d = EXCLUDED.isk_traded_7d,
+        avg_orders_7d = EXCLUDED.avg_orders_7d,
+        updated_at    = EXCLUDED.updated_at
+    WHERE (m.type_id, m.score, m.isk_traded_7d, m.avg_orders_7d)
+          IS DISTINCT FROM (EXCLUDED.type_id, EXCLUDED.score, EXCLUDED.isk_traded_7d, EXCLUDED.avg_orders_7d)
+    RETURNING 1
 )
-INSERT INTO market_movers_ranked (region_id, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, updated_at)
-SELECT sqlc.arg(region_id), sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, sqlc.arg(now)
-FROM ranked
-WHERE sort_by <> 'raw_pct' OR rank <= 100 OR isk_traded_7d > 0;
+DELETE FROM market_movers_ranked m
+WHERE m.region_id = sqlc.arg(region_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM fresh f
+      WHERE f.sort_by = m.sort_by AND f.mode = m.mode AND f.period = m.period AND f.rank = m.rank
+  );
+
+-- name: UpsertMarketMoversStamp :exec
+-- When a region's movers were last ranked (schema 218), written once
+-- per ranking whether or not any row changed.
+INSERT INTO market_movers_stamps (region_id, ranked_at)
+VALUES (sqlc.arg(region_id), sqlc.arg(ranked_at))
+ON CONFLICT (region_id) DO UPDATE SET ranked_at = EXCLUDED.ranked_at;
 
 -- name: ListRankedMarketMovers :many
 -- Reads pre-ranked movers for the Trends screen and Market Movers widget
@@ -1988,8 +2028,10 @@ LIMIT sqlc.arg(row_cap)::bigint;
 
 -- name: GetMarketTrendStamp :one
 -- Checks whether pre-ranked movers exist for a region and when they were
--- last written, in one bounded index probe.
-SELECT updated_at FROM market_movers_ranked WHERE region_id = $1 LIMIT 1;
+-- last ranked (market_movers_stamps, schema 218), in two index probes.
+SELECT st.ranked_at FROM market_movers_stamps st
+WHERE st.region_id = sqlc.arg(region_id)
+  AND EXISTS (SELECT 1 FROM market_movers_ranked m WHERE m.region_id = sqlc.arg(region_id));
 -- name: ListSDERegionNames :many
 SELECT region_id, name FROM sde_regions WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
 -- name: ListMarketBrowseTypes :many
