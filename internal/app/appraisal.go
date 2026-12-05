@@ -392,8 +392,8 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 						al.SourceRegionID = sl.sourceRegionID
 					}
 				} else if hasIP && !noMarket && ip.Ask > 0 {
-					// No book read for the type here: the engine's buy
-					// price at the hub (a typical order's cost).
+					// No book read for the type here: the engine's
+					// depth-weighted Ask at the hub.
 					al.UnitPrice = ip.Ask
 					al.LineValue = ip.Ask * float64(ln.Quantity)
 					al.Tier = pricingTierForItemPrice(ip, module.AppraisalModeSell)
@@ -572,7 +572,7 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 
 // appraisalTierMix stamps what a contract's appraisal is made
 // of: the count of priced lines per tier, in house-order
-// sequence ("typical:4,fallback:1"), empty when nothing
+// sequence ("sell_depth:4,fallback:1"), empty when nothing
 // priced. The detail page words it for readers.
 func appraisalTierMix(lines []module.AppraisedLine) string {
 	counts := map[string]int{}

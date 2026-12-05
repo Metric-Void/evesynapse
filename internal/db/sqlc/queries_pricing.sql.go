@@ -160,59 +160,6 @@ func (q *Queries) GetMarketHistoryAnchor(ctx context.Context, arg GetMarketHisto
 	return i, err
 }
 
-const getMarketItemPrice = `-- name: GetMarketItemPrice :one
-SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
-    h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
-    sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
-FROM market_item_prices
-WHERE region_id = $1 AND type_id = $2
-`
-
-type GetMarketItemPriceParams struct {
-	RegionID int64 `json:"region_id"`
-	TypeID   int64 `json:"type_id"`
-}
-
-func (q *Queries) GetMarketItemPrice(ctx context.Context, arg GetMarketItemPriceParams) (MarketItemPrice, error) {
-	row := q.db.QueryRow(ctx, getMarketItemPrice, arg.RegionID, arg.TypeID)
-	var i MarketItemPrice
-	err := row.Scan(
-		&i.RegionID,
-		&i.TypeID,
-		&i.Buy,
-		&i.Sell,
-		&i.Mark,
-		&i.RawBestBuy,
-		&i.RawBestSell,
-		&i.HSell,
-		&i.HBuy,
-		&i.HMid,
-		&i.FlowAlpha,
-		&i.SellTrust,
-		&i.BuyTrust,
-		&i.SellNearOrders,
-		&i.BuyNearOrders,
-		&i.DailyVolume14d,
-		&i.Confidence,
-		&i.Source,
-		&i.UpdatedAt,
-		&i.AskBest,
-		&i.BidBest,
-		&i.Ask,
-		&i.Bid,
-		&i.AskNearVol,
-		&i.BidNearVol,
-		&i.AskNearOrders,
-		&i.BidNearOrders,
-		&i.NoMarket,
-		&i.Seeded,
-	)
-	return i, err
-}
-
 const insertMarketItemPriceDailyBatch = `-- name: InsertMarketItemPriceDailyBatch :exec
 INSERT INTO market_item_price_daily (
     price_date, region_id, type_id, buy, sell, mark, h_mid,
@@ -317,55 +264,6 @@ WHERE region_id = ANY($1::bigint[])
 
 func (q *Queries) ListMarketHistoryAnchorsForRegions(ctx context.Context, regionIds []int64) ([]MarketHistoryAnchor, error) {
 	rows, err := q.db.Query(ctx, listMarketHistoryAnchorsForRegions, regionIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []MarketHistoryAnchor
-	for rows.Next() {
-		var i MarketHistoryAnchor
-		if err := rows.Scan(
-			&i.RegionID,
-			&i.TypeID,
-			&i.HSell,
-			&i.HBuy,
-			&i.HMid,
-			&i.MadLogSell,
-			&i.MadLogBuy,
-			&i.DailyVolume14d,
-			&i.FlowAlpha,
-			&i.RecentHigh2d,
-			&i.RecentLow2d,
-			&i.LastHistoryDate,
-			&i.UpdatedAt,
-			&i.TradePos,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMarketHistoryAnchorsForTypes = `-- name: ListMarketHistoryAnchorsForTypes :many
-SELECT region_id, type_id, h_sell, h_buy, h_mid,
-    mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
-FROM market_history_anchors
-WHERE region_id = $1::bigint
-  AND type_id = ANY($2::bigint[])
-`
-
-type ListMarketHistoryAnchorsForTypesParams struct {
-	RegionID int64   `json:"region_id"`
-	TypeIds  []int64 `json:"type_ids"`
-}
-
-func (q *Queries) ListMarketHistoryAnchorsForTypes(ctx context.Context, arg ListMarketHistoryAnchorsForTypesParams) ([]MarketHistoryAnchor, error) {
-	rows, err := q.db.Query(ctx, listMarketHistoryAnchorsForTypes, arg.RegionID, arg.TypeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -646,49 +544,6 @@ func (q *Queries) ListMarketItemPriceDailySeries(ctx context.Context, arg ListMa
 	return items, nil
 }
 
-const listMarketItemPriceMarksAt = `-- name: ListMarketItemPriceMarksAt :many
-SELECT region_id, mark
-FROM market_item_price_daily
-WHERE region_id = ANY($1::bigint[])
-  AND type_id = $2::bigint
-  AND price_date = $3::date
-  AND mark > 0
-`
-
-type ListMarketItemPriceMarksAtParams struct {
-	RegionIds []int64   `json:"region_ids"`
-	TypeID    int64     `json:"type_id"`
-	PriceDate time.Time `json:"price_date"`
-}
-
-type ListMarketItemPriceMarksAtRow struct {
-	RegionID int64   `json:"region_id"`
-	Mark     float64 `json:"mark"`
-}
-
-// One type's stored daily Mark close in each of a few regions on one
-// day: the item page's regions table compares today's value against
-// it (Value, 7d). Primary-key lookups, one per region.
-func (q *Queries) ListMarketItemPriceMarksAt(ctx context.Context, arg ListMarketItemPriceMarksAtParams) ([]ListMarketItemPriceMarksAtRow, error) {
-	rows, err := q.db.Query(ctx, listMarketItemPriceMarksAt, arg.RegionIds, arg.TypeID, arg.PriceDate)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMarketItemPriceMarksAtRow
-	for rows.Next() {
-		var i ListMarketItemPriceMarksAtRow
-		if err := rows.Scan(&i.RegionID, &i.Mark); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMarketItemPriceRegions = `-- name: ListMarketItemPriceRegions :many
 SELECT DISTINCT region_id FROM market_item_prices ORDER BY region_id
 `
@@ -955,49 +810,6 @@ func (q *Queries) ListMarketItemPricesForTypes(ctx context.Context, arg ListMark
 			&i.BidNearOrders,
 			&i.NoMarket,
 			&i.Seeded,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRecentMarketHistoryPair = `-- name: ListRecentMarketHistoryPair :many
-SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
-FROM market_history
-WHERE region_id = $1 AND type_id = $2 AND volume > 0 AND highest > 0 AND lowest > 0
-ORDER BY date DESC
-LIMIT 14
-`
-
-type ListRecentMarketHistoryPairParams struct {
-	RegionID int64 `json:"region_id"`
-	TypeID   int64 `json:"type_id"`
-}
-
-// Last 14 active trading days for one (region_id, type_id), newest first.
-func (q *Queries) ListRecentMarketHistoryPair(ctx context.Context, arg ListRecentMarketHistoryPairParams) ([]MarketHistory, error) {
-	rows, err := q.db.Query(ctx, listRecentMarketHistoryPair, arg.RegionID, arg.TypeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []MarketHistory
-	for rows.Next() {
-		var i MarketHistory
-		if err := rows.Scan(
-			&i.RegionID,
-			&i.TypeID,
-			&i.Date,
-			&i.Average,
-			&i.Highest,
-			&i.Lowest,
-			&i.Volume,
-			&i.OrderCount,
 		); err != nil {
 			return nil, err
 		}

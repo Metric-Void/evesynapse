@@ -483,6 +483,14 @@ func (c *byteLRU) get(key string) (lruEntry, bool) {
 // fixed overhead, so remembered failures are bounded too.
 func (e lruEntry) size() int { return len(e.data) + 256 }
 
+// stats is the cache's entry count and charged bytes, for the admin
+// memory breakdown.
+func (c *byteLRU) stats() (entries int, bytes int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.m), int64(c.used)
+}
+
 // put keeps an entry, evicting the least recent past the cap. A
 // payload with spare capacity (a bytes.Buffer's Bytes, an io.ReadAll
 // result) is copied to its length first, so the cap counts what the
