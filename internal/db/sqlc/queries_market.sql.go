@@ -123,15 +123,6 @@ func (q *Queries) DeleteGuidePrices(ctx context.Context) error {
 	return err
 }
 
-const deleteMarketMoversRankedByRegion = `-- name: DeleteMarketMoversRankedByRegion :exec
-DELETE FROM market_movers_ranked WHERE region_id = $1
-`
-
-func (q *Queries) DeleteMarketMoversRankedByRegion(ctx context.Context, regionID int64) error {
-	_, err := q.db.Exec(ctx, deleteMarketMoversRankedByRegion, regionID)
-	return err
-}
-
 const deleteMarketRegionStatsByRegion = `-- name: DeleteMarketRegionStatsByRegion :exec
 DELETE FROM market_region_stats
 WHERE region_id = $1
@@ -780,16 +771,18 @@ func (q *Queries) GetMarketStatsFallbackMeta(ctx context.Context) (MarketStatsFa
 }
 
 const getMarketTrendStamp = `-- name: GetMarketTrendStamp :one
-SELECT updated_at FROM market_movers_ranked WHERE region_id = $1 LIMIT 1
+SELECT st.ranked_at FROM market_movers_stamps st
+WHERE st.region_id = $1
+  AND EXISTS (SELECT 1 FROM market_movers_ranked m WHERE m.region_id = $1)
 `
 
 // Checks whether pre-ranked movers exist for a region and when they were
-// last written, in one bounded index probe.
+// last ranked (market_movers_stamps, schema 218), in two index probes.
 func (q *Queries) GetMarketTrendStamp(ctx context.Context, regionID int64) (time.Time, error) {
 	row := q.db.QueryRow(ctx, getMarketTrendStamp, regionID)
-	var updated_at time.Time
-	err := row.Scan(&updated_at)
-	return updated_at, err
+	var ranked_at time.Time
+	err := row.Scan(&ranked_at)
+	return ranked_at, err
 }
 
 const getMarketValueWatch = `-- name: GetMarketValueWatch :one
@@ -1113,99 +1106,6 @@ func (q *Queries) GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryPa
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const insertMarketMoversRankedForRegion = `-- name: InsertMarketMoversRankedForRegion :execrows
-WITH base AS (
-    SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d,
-           s.mover_hold_days, s.mover_chg_7v30, s.daily_spread_profit,
-           p.mark::double precision AS mark,
-           v.chg_1d, v.chg_7d, v.chg_30d, v.swing_30d,
-           (p.confidence IN ('high', 'medium') OR p.sell_near_orders >= 3) AS trusted
-    FROM market_region_stats s
-    JOIN market_item_prices p
-      ON p.region_id = s.region_id AND p.type_id = s.type_id
-    JOIN market_value_moves v
-      ON v.region_id = s.region_id AND v.type_id = s.type_id
-    WHERE s.region_id = $1
-      AND s.sell_orders >= 5
-      AND (s.sell_far & 1) = 0
-      AND p.mark > 0
-),
-candidates AS (
-    SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d,
-           b.sort_by, b.mode, b.period, b.score
-    FROM base s
-    CROSS JOIN LATERAL (
-        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d > 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END AS score
-        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d < 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d > 0 AND s.mover_chg_7v30 > 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d < 0 AND s.mover_chg_7v30 < 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND ((s.chg_7d > 0 AND s.mover_chg_7v30 > 0) OR (s.chg_7d < 0 AND s.mover_chg_7v30 < 0)) THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d > 0 AND s.mover_chg_7v30 > 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d < 0 AND s.mover_chg_7v30 < 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.swing_30d > 0 THEN s.swing_30d * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'isk_move', 'rising',   1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d < 0 AND s.chg_1d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d < 0 AND s.chg_7d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d <> 0 AND s.chg_7d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d < 0 AND s.chg_30d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
-        UNION ALL SELECT 'isk_move', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.swing_30d > 0 THEN s.mark * s.avg_vol_7d * (s.swing_30d / 100.0) END
-        UNION ALL SELECT 'spread_profit', 'rising',   1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'rising',   7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'both',     7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d <> 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'rising',   30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'volatile', 0,  CASE WHEN s.daily_spread_profit > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'raw_pct', 'rising',   1,  CASE WHEN s.chg_1d > 0 THEN s.chg_1d END
-        UNION ALL SELECT 'raw_pct', 'falling',  1,  CASE WHEN s.chg_1d < 0 THEN -s.chg_1d END
-        UNION ALL SELECT 'raw_pct', 'rising',   7,  CASE WHEN s.chg_7d > 0 THEN s.chg_7d END
-        UNION ALL SELECT 'raw_pct', 'falling',  7,  CASE WHEN s.chg_7d < 0 THEN -s.chg_7d END
-        UNION ALL SELECT 'raw_pct', 'both',     7,  CASE WHEN s.chg_7d <> 0 THEN ABS(s.chg_7d) END
-        UNION ALL SELECT 'raw_pct', 'rising',   30, CASE WHEN s.chg_30d > 0 THEN s.chg_30d END
-        UNION ALL SELECT 'raw_pct', 'falling',  30, CASE WHEN s.chg_30d < 0 THEN -s.chg_30d END
-        UNION ALL SELECT 'raw_pct', 'volatile', 0,  CASE WHEN s.swing_30d > 0 THEN s.swing_30d END
-    ) b
-    WHERE b.score IS NOT NULL
-      AND b.score > 0
-),
-ranked AS (
-    SELECT sort_by, mode, period, type_id, score, isk_traded_7d, avg_orders_7d,
-           ROW_NUMBER() OVER (PARTITION BY sort_by, mode, period ORDER BY score DESC, type_id ASC)::integer AS rank
-    FROM candidates
-)
-INSERT INTO market_movers_ranked (region_id, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, updated_at)
-SELECT $1, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, $2
-FROM ranked
-WHERE sort_by <> 'raw_pct' OR rank <= 100 OR isk_traded_7d > 0
-`
-
-type InsertMarketMoversRankedForRegionParams struct {
-	RegionID int64     `json:"region_id"`
-	Now      time.Time `json:"now"`
-}
-
-// Precomputes ranked mover rows for one region across all sort modes,
-// directions (including combined 'both' for the tall Market Movers
-// widget), and periods (0 for volatile). Run inside the region sweep
-// transaction after the value moves (RefreshMarketValueMoves) and
-// history refreshes so renders read with LIMIT only. A move is a move
-// of the value (Mark) against its daily close (market_value_moves);
-// the volume-confirmed sort also wants the 7-day volume at or over the
-// 30-day, and for 7 and 30 days the traded 7d-vs-30d median moving
-// the same way (with 4 of 7 days held for 7 days). Every mode needs 5
-// or more sell orders and a sell side not flagged far (sell_far bit 1,
-// schema 204): a thin or far book is no market move.
-func (q *Queries) InsertMarketMoversRankedForRegion(ctx context.Context, arg InsertMarketMoversRankedForRegionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertMarketMoversRankedForRegion, arg.RegionID, arg.Now)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const insertMarketStatsFallback = `-- name: InsertMarketStatsFallback :exec
@@ -5104,6 +5004,134 @@ func (q *Queries) MarkMarketHistoryUntradable(ctx context.Context, arg MarkMarke
 	return err
 }
 
+const mergeMarketMoversRankedForRegion = `-- name: MergeMarketMoversRankedForRegion :execrows
+WITH base AS (
+    SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d,
+           s.mover_hold_days, s.mover_chg_7v30, s.daily_spread_profit,
+           p.mark::double precision AS mark,
+           v.chg_1d, v.chg_7d, v.chg_30d, v.swing_30d,
+           (p.confidence IN ('high', 'medium') OR p.sell_near_orders >= 3) AS trusted
+    FROM market_region_stats s
+    JOIN market_item_prices p
+      ON p.region_id = s.region_id AND p.type_id = s.type_id
+    JOIN market_value_moves v
+      ON v.region_id = s.region_id AND v.type_id = s.type_id
+    WHERE s.region_id = $1
+      AND s.sell_orders >= 5
+      AND (s.sell_far & 1) = 0
+      AND p.mark > 0
+),
+candidates AS (
+    SELECT s.type_id, s.isk_traded_7d, s.avg_orders_7d,
+           b.sort_by, b.mode, b.period, b.score
+    FROM base s
+    CROSS JOIN LATERAL (
+        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d > 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END AS score
+        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d < 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d > 0 AND s.mover_chg_7v30 > 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d < 0 AND s.mover_chg_7v30 < 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND ((s.chg_7d > 0 AND s.mover_chg_7v30 > 0) OR (s.chg_7d < 0 AND s.mover_chg_7v30 < 0)) THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d > 0 AND s.mover_chg_7v30 > 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d < 0 AND s.mover_chg_7v30 < 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.swing_30d > 0 THEN s.swing_30d * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        UNION ALL SELECT 'isk_move', 'rising',   1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d < 0 AND s.chg_1d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d < 0 AND s.chg_7d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d <> 0 AND s.chg_7d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d < 0 AND s.chg_30d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
+        UNION ALL SELECT 'isk_move', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.swing_30d > 0 THEN s.mark * s.avg_vol_7d * (s.swing_30d / 100.0) END
+        UNION ALL SELECT 'spread_profit', 'rising',   1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'rising',   7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'both',     7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d <> 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'rising',   30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'volatile', 0,  CASE WHEN s.daily_spread_profit > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'raw_pct', 'rising',   1,  CASE WHEN s.chg_1d > 0 THEN s.chg_1d END
+        UNION ALL SELECT 'raw_pct', 'falling',  1,  CASE WHEN s.chg_1d < 0 THEN -s.chg_1d END
+        UNION ALL SELECT 'raw_pct', 'rising',   7,  CASE WHEN s.chg_7d > 0 THEN s.chg_7d END
+        UNION ALL SELECT 'raw_pct', 'falling',  7,  CASE WHEN s.chg_7d < 0 THEN -s.chg_7d END
+        UNION ALL SELECT 'raw_pct', 'both',     7,  CASE WHEN s.chg_7d <> 0 THEN ABS(s.chg_7d) END
+        UNION ALL SELECT 'raw_pct', 'rising',   30, CASE WHEN s.chg_30d > 0 THEN s.chg_30d END
+        UNION ALL SELECT 'raw_pct', 'falling',  30, CASE WHEN s.chg_30d < 0 THEN -s.chg_30d END
+        UNION ALL SELECT 'raw_pct', 'volatile', 0,  CASE WHEN s.swing_30d > 0 THEN s.swing_30d END
+    ) b
+    WHERE b.score IS NOT NULL
+      AND b.score > 0
+),
+ranked AS (
+    SELECT sort_by, mode, period, type_id, score, isk_traded_7d, avg_orders_7d,
+           ROW_NUMBER() OVER (PARTITION BY sort_by, mode, period ORDER BY score DESC, type_id ASC)::integer AS rank
+    FROM candidates
+),
+fresh AS (
+    SELECT sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d
+    FROM ranked
+    WHERE sort_by <> 'raw_pct' OR rank <= 100 OR isk_traded_7d > 0
+),
+upserted AS (
+    INSERT INTO market_movers_ranked AS m (region_id, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, updated_at)
+    SELECT $1, f.sort_by, f.mode, f.period, f.rank, f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d, $2
+    FROM fresh f
+    -- Unchanged rows are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN market_movers_ranked cur
+      ON cur.region_id = $1 AND cur.sort_by = f.sort_by AND cur.mode = f.mode
+     AND cur.period = f.period AND cur.rank = f.rank
+    WHERE cur.region_id IS NULL
+       OR (cur.type_id, cur.score, cur.isk_traded_7d, cur.avg_orders_7d)
+          IS DISTINCT FROM (f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d)
+    ON CONFLICT (region_id, sort_by, mode, period, rank) DO UPDATE SET
+        type_id       = EXCLUDED.type_id,
+        score         = EXCLUDED.score,
+        isk_traded_7d = EXCLUDED.isk_traded_7d,
+        avg_orders_7d = EXCLUDED.avg_orders_7d,
+        updated_at    = EXCLUDED.updated_at
+    WHERE (m.type_id, m.score, m.isk_traded_7d, m.avg_orders_7d)
+          IS DISTINCT FROM (EXCLUDED.type_id, EXCLUDED.score, EXCLUDED.isk_traded_7d, EXCLUDED.avg_orders_7d)
+    RETURNING 1
+)
+DELETE FROM market_movers_ranked m
+WHERE m.region_id = $1
+  AND NOT EXISTS (
+      SELECT 1 FROM fresh f
+      WHERE f.sort_by = m.sort_by AND f.mode = m.mode AND f.period = m.period AND f.rank = m.rank
+  )
+`
+
+type MergeMarketMoversRankedForRegionParams struct {
+	RegionID int64     `json:"region_id"`
+	Now      time.Time `json:"now"`
+}
+
+// Precomputes ranked mover rows for one region across all sort modes,
+// directions (including combined 'both' for the tall Market Movers
+// widget), and periods (0 for volatile). Run inside the region sweep
+// transaction after the value moves (RefreshMarketValueMoves) and
+// history refreshes so renders read with LIMIT only. A move is a move
+// of the value (Mark) against its daily close (market_value_moves);
+// the volume-confirmed sort also wants the 7-day volume at or over the
+// 30-day, and for 7 and 30 days the traded 7d-vs-30d median moving
+// the same way (with 4 of 7 days held for 7 days). Every mode needs 5
+// or more sell orders and a sell side not flagged far (sell_far bit 1,
+// schema 204): a thin or far book is no market move.
+// The merge (schema 218): a rank whose row did not change is not
+// touched at all, and only ranks that left the set are deleted, so
+// the table ends exactly as a full rebuild would leave it while an
+// unchanged region writes nothing. updated_at is when the row last
+// changed; the region's ranking time is market_movers_stamps.
+func (q *Queries) MergeMarketMoversRankedForRegion(ctx context.Context, arg MergeMarketMoversRankedForRegionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, mergeMarketMoversRankedForRegion, arg.RegionID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const noteGuidePriceWant = `-- name: NoteGuidePriceWant :exec
 INSERT INTO guide_price_wants (id, wanted_at)
 VALUES (1, $1)
@@ -6576,6 +6604,24 @@ func (q *Queries) UpsertMarketHistoryWant(ctx context.Context, arg UpsertMarketH
 		arg.LastRequestedAt,
 		arg.Priority,
 	)
+	return err
+}
+
+const upsertMarketMoversStamp = `-- name: UpsertMarketMoversStamp :exec
+INSERT INTO market_movers_stamps (region_id, ranked_at)
+VALUES ($1, $2)
+ON CONFLICT (region_id) DO UPDATE SET ranked_at = EXCLUDED.ranked_at
+`
+
+type UpsertMarketMoversStampParams struct {
+	RegionID int64     `json:"region_id"`
+	RankedAt time.Time `json:"ranked_at"`
+}
+
+// When a region's movers were last ranked (schema 218), written once
+// per ranking whether or not any row changed.
+func (q *Queries) UpsertMarketMoversStamp(ctx context.Context, arg UpsertMarketMoversStampParams) error {
+	_, err := q.db.Exec(ctx, upsertMarketMoversStamp, arg.RegionID, arg.RankedAt)
 	return err
 }
 

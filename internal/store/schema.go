@@ -1277,6 +1277,12 @@ var pgContractCostReappraiseSchema string
 //go:embed schema_pg/217_no_real_market.sql
 var pgNoRealMarketSchema string
 
+// Step 218: ranked movers and kill leaderboards merged instead of
+// rebuilt (movers stamp, kill leaders stage tables).
+//
+//go:embed schema_pg/218_incremental_derived_writes.sql
+var pgIncrementalDerivedWritesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1521,6 +1527,7 @@ func schemaSteps() []schemaStep {
 		{215, "stats_daily_mark", pgStatsDailyMarkSchema, ""},
 		{216, "contract_cost_reappraise", pgContractCostReappraiseSchema, ""},
 		{217, "no_real_market", pgNoRealMarketSchema, ""},
+		{218, "incremental_derived_writes", pgIncrementalDerivedWritesSchema, ""},
 	}
 }
 

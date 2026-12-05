@@ -1147,7 +1147,21 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 				return res, err
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM market_station_stats WHERE region_id = $1 AND type_id = ANY($2::bigint[])`, regionID, touched); err != nil {
+		// Only the station rows of the touched items that left their
+		// station go; the rest are upserted below, where a row whose
+		// figures did not change is not written again (schema 218).
+		keepLocs := make([]int64, len(stationKeys))
+		keepTypes := make([]int64, len(stationKeys))
+		for i, k := range stationKeys {
+			keepLocs[i], keepTypes[i] = k.LocationID, k.TypeID
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM market_station_stats s
+			WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[])
+			  AND NOT EXISTS (
+			      SELECT 1 FROM unnest($3::bigint[], $4::bigint[]) AS k(location_id, type_id)
+			      WHERE k.location_id = s.location_id AND k.type_id = s.type_id
+			  )`, regionID, touched, keepLocs, keepTypes); err != nil {
 			return res, err
 		}
 	}
@@ -1445,7 +1459,17 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, typical_sell, typical_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at)
-			SELECT unnest($1::bigint[]), $2, unnest($3::bigint[]), unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]), unnest($7::float8[]), unnest($8::bigint[]), unnest($9::bigint[]), unnest($10::bigint[]), unnest($11::bigint[]), $12
+			SELECT n.location_id, $2, n.type_id, n.best_sell, n.best_buy, n.typical_sell, n.typical_buy, n.sell_orders, n.buy_orders, n.sell_volume, n.buy_volume, $12
+			FROM unnest($1::bigint[], $3::bigint[], $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::bigint[], $9::bigint[], $10::bigint[], $11::bigint[])
+			     AS n(location_id, type_id, best_sell, best_buy, typical_sell, typical_buy, sell_orders, buy_orders, sell_volume, buy_volume)
+			-- Unchanged rows are filtered out here (schema 218): ON CONFLICT
+			-- locks every row it meets, and each lock is written to the WAL.
+			LEFT JOIN market_station_stats cur ON cur.location_id = n.location_id AND cur.type_id = n.type_id
+			WHERE cur.location_id IS NULL
+			   OR (cur.region_id, cur.best_sell, cur.best_buy, cur.typical_sell, cur.typical_buy,
+			       cur.sell_orders, cur.buy_orders, cur.sell_volume, cur.buy_volume)
+			      IS DISTINCT FROM ($2::bigint, n.best_sell, n.best_buy, n.typical_sell, n.typical_buy,
+			       n.sell_orders, n.buy_orders, n.sell_volume, n.buy_volume)
 			ON CONFLICT (location_id, type_id) DO UPDATE SET
 				region_id    = excluded.region_id,
 				best_sell    = excluded.best_sell,
@@ -1457,6 +1481,14 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 				sell_volume  = excluded.sell_volume,
 				buy_volume   = excluded.buy_volume,
 				updated_at   = excluded.updated_at
+			WHERE (market_station_stats.region_id, market_station_stats.best_sell, market_station_stats.best_buy,
+			       market_station_stats.typical_sell, market_station_stats.typical_buy,
+			       market_station_stats.sell_orders, market_station_stats.buy_orders,
+			       market_station_stats.sell_volume, market_station_stats.buy_volume)
+			      IS DISTINCT FROM (excluded.region_id, excluded.best_sell, excluded.best_buy,
+			       excluded.typical_sell, excluded.typical_buy,
+			       excluded.sell_orders, excluded.buy_orders,
+			       excluded.sell_volume, excluded.buy_volume)
 		`, locIDs, regionID, sTypeIDs, bestSells, bestBuys,
 			typSells, typBuys, sellOrds, buyOrds,
 			sellVols, buyVols, now); err != nil {
@@ -1491,15 +1523,37 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			return res, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM market_station_heat WHERE region_id = $1`, regionID); err != nil {
-		return res, err
-	}
+	// Restated as a merge (schema 218): a count that did not change is
+	// not written again and only pairs with no beats left are deleted.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO market_station_heat (location_id, region_id, type_id, is_buy_order, beats_12h, computed_at)
-		SELECT location_id, region_id, type_id, is_buy_order, COUNT(*), $3
-		FROM market_best_beats
-		WHERE region_id = $1 AND at >= $2
-		GROUP BY location_id, region_id, type_id, is_buy_order
+		WITH fresh AS (
+			SELECT location_id, region_id, type_id, is_buy_order, COUNT(*) AS beats_12h
+			FROM market_best_beats
+			WHERE region_id = $1 AND at >= $2
+			GROUP BY location_id, region_id, type_id, is_buy_order
+		),
+		upserted AS (
+			INSERT INTO market_station_heat AS h (location_id, region_id, type_id, is_buy_order, beats_12h, computed_at)
+			SELECT f.location_id, f.region_id, f.type_id, f.is_buy_order, f.beats_12h, $3
+			FROM fresh f
+			-- Unchanged pairs are filtered out here: ON CONFLICT locks every
+			-- row it meets, and each lock is written to the WAL.
+			LEFT JOIN market_station_heat cur
+			  ON cur.location_id = f.location_id AND cur.type_id = f.type_id AND cur.is_buy_order = f.is_buy_order
+			WHERE cur.location_id IS NULL OR (cur.region_id, cur.beats_12h) IS DISTINCT FROM (f.region_id, f.beats_12h)
+			ON CONFLICT (location_id, type_id, is_buy_order) DO UPDATE SET
+				region_id   = EXCLUDED.region_id,
+				beats_12h   = EXCLUDED.beats_12h,
+				computed_at = EXCLUDED.computed_at
+			WHERE (h.region_id, h.beats_12h) IS DISTINCT FROM (EXCLUDED.region_id, EXCLUDED.beats_12h)
+			RETURNING 1
+		)
+		DELETE FROM market_station_heat h
+		WHERE h.region_id = $1
+		  AND NOT EXISTS (
+		      SELECT 1 FROM fresh f
+		      WHERE f.location_id = h.location_id AND f.type_id = h.type_id AND f.is_buy_order = h.is_buy_order
+		  )
 	`, regionID, now.Add(-12*time.Hour), now); err != nil {
 		return res, err
 	}
@@ -1637,14 +1691,15 @@ func storesHubExtras(regionID int64) bool {
 // refreshMarketMoversRankedTx replaces one region's pre-ranked mover rows
 // inside an existing transaction (region sweeps or history refreshes).
 func refreshMarketMoversRankedTx(ctx context.Context, qtx *db.Queries, regionID int64, now time.Time) error {
-	if err := qtx.DeleteMarketMoversRankedByRegion(ctx, regionID); err != nil {
-		return err
-	}
-	_, err := qtx.InsertMarketMoversRankedForRegion(ctx, db.InsertMarketMoversRankedForRegionParams{
+	// A merge, not a rebuild (schema 218): unchanged ranks are not
+	// written again and only ranks that left the set are deleted.
+	if _, err := qtx.MergeMarketMoversRankedForRegion(ctx, db.MergeMarketMoversRankedForRegionParams{
 		RegionID: regionID,
 		Now:      now,
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	return qtx.UpsertMarketMoversStamp(ctx, db.UpsertMarketMoversStampParams{RegionID: regionID, RankedAt: now})
 }
 
 // refreshMarketMoversRanked refreshes one region's pre-ranked mover rows

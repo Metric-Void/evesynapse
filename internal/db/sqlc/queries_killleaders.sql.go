@@ -10,9 +10,18 @@ import (
 	"time"
 )
 
+const clearKillLeadersRankStage = `-- name: ClearKillLeadersRankStage :exec
+TRUNCATE kill_leaders_stage
+`
+
+func (q *Queries) ClearKillLeadersRankStage(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearKillLeadersRankStage)
+	return err
+}
+
 const clearKillLeadersStage = `-- name: ClearKillLeadersStage :exec
 
-TRUNCATE kill_leaders_win, kill_leaders_att
+TRUNCATE kill_leaders_win, kill_leaders_att, kill_leaders_totals_stage
 `
 
 // The killboard's leaderboards (killboard_leaders.go). A run fills
@@ -25,24 +34,6 @@ TRUNCATE kill_leaders_win, kill_leaders_att
 // reach the working set (FillKillLeadersWin).
 func (q *Queries) ClearKillLeadersStage(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, clearKillLeadersStage)
-	return err
-}
-
-const deleteKillLeadersDay = `-- name: DeleteKillLeadersDay :exec
-DELETE FROM kill_leaders_totals WHERE day = $1::date
-`
-
-func (q *Queries) DeleteKillLeadersDay(ctx context.Context, day time.Time) error {
-	_, err := q.db.Exec(ctx, deleteKillLeadersDay, day)
-	return err
-}
-
-const deleteKillLeadersPeriod = `-- name: DeleteKillLeadersPeriod :exec
-DELETE FROM kill_leaders WHERE period = $1::text
-`
-
-func (q *Queries) DeleteKillLeadersPeriod(ctx context.Context, period string) error {
-	_, err := q.db.Exec(ctx, deleteKillLeadersPeriod, period)
 	return err
 }
 
@@ -99,7 +90,7 @@ func (q *Queries) FillKillLeadersWin(ctx context.Context, arg FillKillLeadersWin
 }
 
 const insertKillLeadersTotalsEntity = `-- name: InsertKillLeadersTotalsEntity :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT $1::date, $2::smallint, p.scope, p.scope_id, p.entity_id, count(*)::integer,
        (count(*) FILTER (WHERE p.solo))::integer, COALESCE(sum(p.value), 0)::double precision
 FROM (
@@ -141,7 +132,7 @@ func (q *Queries) InsertKillLeadersTotalsEntity(ctx context.Context, arg InsertK
 }
 
 const insertKillLeadersTotalsKills = `-- name: InsertKillLeadersTotalsKills :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT $1::date, 8, r.scope, r.scope_id, r.killmail_id, 1, r.solo, r.value
 FROM (
     SELECT s.scope, s.scope_id, w.killmail_id, w.solo::int AS solo, w.value,
@@ -161,7 +152,7 @@ func (q *Queries) InsertKillLeadersTotalsKills(ctx context.Context, day time.Tim
 }
 
 const insertKillLeadersTotalsPlace = `-- name: InsertKillLeadersTotalsPlace :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT $1::date, $2::smallint, s.scope, s.scope_id,
        CASE $2::smallint WHEN 4 THEN w.ship_type_id
                                       WHEN 6 THEN w.system_id
@@ -192,7 +183,7 @@ func (q *Queries) InsertKillLeadersTotalsPlace(ctx context.Context, arg InsertKi
 }
 
 const insertKillLeadersTotalsShipsUsed = `-- name: InsertKillLeadersTotalsShipsUsed :exec
-INSERT INTO kill_leaders_totals (day, board, scope, scope_id, entity_id, kills, solo, isk)
+INSERT INTO kill_leaders_totals_stage (day, board, scope, scope_id, entity_id, kills, solo, isk)
 SELECT $1::date, 5, p.scope, p.scope_id, p.entity_id, count(*)::integer,
        (count(*) FILTER (WHERE p.solo))::integer, COALESCE(sum(p.value), 0)::double precision
 FROM (
@@ -385,6 +376,86 @@ func (q *Queries) ListPublicKillsByID(ctx context.Context, ids []int64) ([]Kill,
 	return items, nil
 }
 
+const mergeKillLeadersPeriod = `-- name: MergeKillLeadersPeriod :exec
+WITH upserted AS (
+    INSERT INTO kill_leaders AS k (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
+    SELECT st.period, st.scope_kind, st.scope_id, st.board, st.entity_id, st.kills, st.solo, st.isk, st.rank_kills, st.rank_isk
+    FROM kill_leaders_stage st
+    -- Unchanged rows are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN kill_leaders cur
+      ON cur.period = st.period AND cur.scope_kind = st.scope_kind AND cur.scope_id = st.scope_id
+     AND cur.board = st.board AND cur.entity_id = st.entity_id
+    WHERE cur.period IS NULL
+       OR (cur.kills, cur.solo, cur.isk, cur.rank_kills, cur.rank_isk)
+          IS DISTINCT FROM (st.kills, st.solo, st.isk, st.rank_kills, st.rank_isk)
+    ON CONFLICT (period, scope_kind, scope_id, board, entity_id) DO UPDATE SET
+        kills      = EXCLUDED.kills,
+        solo       = EXCLUDED.solo,
+        isk        = EXCLUDED.isk,
+        rank_kills = EXCLUDED.rank_kills,
+        rank_isk   = EXCLUDED.rank_isk
+    WHERE (k.kills, k.solo, k.isk, k.rank_kills, k.rank_isk)
+          IS DISTINCT FROM (EXCLUDED.kills, EXCLUDED.solo, EXCLUDED.isk, EXCLUDED.rank_kills, EXCLUDED.rank_isk)
+    RETURNING 1
+)
+DELETE FROM kill_leaders k
+WHERE k.period = $1::text
+  AND NOT EXISTS (
+      SELECT 1 FROM kill_leaders_stage st
+      WHERE st.period = k.period AND st.scope_kind = k.scope_kind AND st.scope_id = k.scope_id
+        AND st.board = k.board AND st.entity_id = k.entity_id
+  )
+`
+
+// A period's ranks are staged (kill_leaders_stage, schema 218) and
+// merged: a row that did not change is not written again, and only
+// rows that left the period are deleted, so the period ends exactly
+// as deleting and re-ranking it would leave it.
+func (q *Queries) MergeKillLeadersPeriod(ctx context.Context, period string) error {
+	_, err := q.db.Exec(ctx, mergeKillLeadersPeriod, period)
+	return err
+}
+
+const mergeKillLeadersTotalsDay = `-- name: MergeKillLeadersTotalsDay :exec
+WITH upserted AS (
+    INSERT INTO kill_leaders_totals AS t (day, board, scope, scope_id, entity_id, kills, solo, isk)
+    SELECT st.day, st.board, st.scope, st.scope_id, st.entity_id, st.kills, st.solo, st.isk
+    FROM kill_leaders_totals_stage st
+    -- Unchanged totals are filtered out here, not by the conflict
+    -- clause: ON CONFLICT locks every row it meets, and each lock is
+    -- written to the WAL even when the update is skipped.
+    LEFT JOIN kill_leaders_totals cur
+      ON cur.day = st.day AND cur.board = st.board AND cur.scope = st.scope
+     AND cur.scope_id = st.scope_id AND cur.entity_id = st.entity_id
+    WHERE cur.day IS NULL
+       OR (cur.kills, cur.solo, cur.isk) IS DISTINCT FROM (st.kills, st.solo, st.isk)
+    ON CONFLICT (day, board, scope, scope_id, entity_id) DO UPDATE SET
+        kills = EXCLUDED.kills,
+        solo  = EXCLUDED.solo,
+        isk   = EXCLUDED.isk
+    WHERE (t.kills, t.solo, t.isk) IS DISTINCT FROM (EXCLUDED.kills, EXCLUDED.solo, EXCLUDED.isk)
+    RETURNING 1
+)
+DELETE FROM kill_leaders_totals t
+WHERE t.day = $1::date
+  AND NOT EXISTS (
+      SELECT 1 FROM kill_leaders_totals_stage st
+      WHERE st.day = t.day AND st.board = t.board AND st.scope = t.scope
+        AND st.scope_id = t.scope_id AND st.entity_id = t.entity_id
+  )
+`
+
+// A day's totals are staged (kill_leaders_totals_stage, schema 218)
+// and merged: a total that did not change is not written again, and
+// only totals that left the day are deleted, so the day ends exactly
+// as deleting and re-inserting it would leave it.
+func (q *Queries) MergeKillLeadersTotalsDay(ctx context.Context, day time.Time) error {
+	_, err := q.db.Exec(ctx, mergeKillLeadersTotalsDay, day)
+	return err
+}
+
 const pruneKillLeadersDays = `-- name: PruneKillLeadersDays :exec
 WITH gone AS (
     DELETE FROM kill_leaders_days WHERE day > DATE '1970-01-01' AND day < $1::date RETURNING day
@@ -399,7 +470,7 @@ func (q *Queries) PruneKillLeadersDays(ctx context.Context, oldest time.Time) er
 }
 
 const rankKillLeaders = `-- name: RankKillLeaders :exec
-INSERT INTO kill_leaders (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
+INSERT INTO kill_leaders_stage (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
 SELECT $1::text,
        (ARRAY['', 'region', 'system', 'ship', 'alliance', 'corporation'])[r.scope + 1],
        r.scope_id,
