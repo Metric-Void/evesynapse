@@ -207,7 +207,7 @@ func RenderCSV(rows []ideas.Row) string {
 	var buf bytes.Buffer
 	out := csv.NewWriter(&buf)
 	_ = out.Write([]string{"#", "Item", "Station", "Best buy price", "Best sell price", "Spread %", "Sold per day", "Estimated daily profit",
-		"Estimated value", "Estimated value 7d", "True value", "VWAP 7d vs 30d", "VWAP 7d vs estimated value", "Trend vs value"})
+		"Estimated value", "Estimated value 7d", "True value", "VWAP 7d vs 30d", "Estimated value vs VWAP 7d", "Trend vs value"})
 	for _, r := range rows {
 		_ = out.Write([]string{fmt.Sprintf("%d", r.N), r.Item, r.Station, r.Buy, r.Sell, r.Spread, r.Sold, r.Profit,
 			r.Value, r.Value7, r.True, r.Trend, r.VsValue, r.Signal})

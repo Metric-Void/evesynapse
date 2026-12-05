@@ -672,6 +672,39 @@ a.l-stat:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent
   .l-panes:not(:has(> .l-pane--dir)) > .l-pane--insp { grid-column: 2; }
 }
 
+/* An inspector over the list (data-insp="over" on the console): for
+   a main pane that needs the console's whole width, like a wide
+   ranking table, the medium form's drawer holds up to 120rem. Only
+   from 120rem, where the list and the inspector both fit, does the
+   inspector sit beside it. */
+@container console (70rem <= width < 120rem) {
+  .l-console[data-insp="over"] .l-panes { --l-mode: 2; }
+  .l-console[data-insp="over"][data-depth="2"] .l-panes { grid-template-columns: var(--l-dir) minmax(0, 1fr); }
+  .l-console[data-insp="over"][data-depth="2"] .l-panes:not(:has(> .l-pane--dir)) { grid-template-columns: minmax(0, 1fr); }
+  .l-console[data-insp="over"] .l-pane--insp {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    z-index: 6;
+    width: min(var(--l-insp), 92%);
+    min-height: calc(100dvh - var(--l-top));
+    background: var(--surface-float);
+    border-left: 1px solid var(--glass-edge);
+    box-shadow: -18px 0 40px rgba(0, 0, 0, 0.45);
+  }
+  .l-console[data-insp="over"] .l-pane--insp > .l-pane-bar { display: flex; }
+  .l-console[data-insp="over"] .l-pane--insp .l-close { display: inline-flex; }
+  .l-console[data-insp="over"][data-depth="2"] .l-scrim {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    z-index: 5;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .l-console[data-insp="over"] .l-panes:not(:has(> .l-pane--dir)) > :is(.l-pane--insp, .l-scrim) { grid-column: 1; }
+}
+
 /* Side panes in the wider forms pin under the sub-nav and scroll
    on their own when they run taller than the screen; their bars
    then stick to the pane's own top. */
