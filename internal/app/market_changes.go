@@ -54,16 +54,16 @@ func describeMarketChange(kind string, before, after, pct float64) (label, detai
 		if kind == "price_down" {
 			label, dir = "Price dropped", "down"
 		}
-		detail = fmt.Sprintf("7-day average price paid is %s ISK against %s over 30 days (%+.1f%%)", esi.FormatISK(after), esi.FormatISK(before), pct)
+		detail = fmt.Sprintf("VWAP (7d) %s ISK vs VWAP (30d) %s ISK (%+.1f%%)", esi.FormatISK(after), esi.FormatISK(before), pct)
 	case "supply_down":
 		label, dir = "Supply fell", "down"
-		detail = fmt.Sprintf("Units for sale went from %s to %s (%+.0f%%)", esi.FormatInt(int64(before)), esi.FormatInt(int64(after)), pct)
+		detail = fmt.Sprintf("%s to %s units for sale (%+.0f%%)", esi.FormatInt(int64(before)), esi.FormatInt(int64(after)), pct)
 	case "spread_wide":
 		label, dir = "Spread widened", "up"
-		detail = fmt.Sprintf("Gap between the best sell and best buy grew from %.1f%% to %.1f%%", before, after)
+		detail = fmt.Sprintf("%.1f%% to %.1f%%", before, after)
 	case "buy_gap":
 		label, dir = "No real buyers", "down"
-		detail = fmt.Sprintf("The best buy order is %s ISK against a value of %s ISK: the buy side is empty while the item trades", esi.FormatISK(after), esi.FormatISK(before))
+		detail = fmt.Sprintf("Best Buy %s ISK vs estimated value %s ISK (under a tenth)", esi.FormatISK(after), esi.FormatISK(before))
 	default:
 		label = kind
 	}

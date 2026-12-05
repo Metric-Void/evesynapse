@@ -28,14 +28,14 @@ type marketRegionStatRow struct {
 	Active     bool        // the region the page is currently showing
 	HasData    bool        // the engine prices this type in this region
 	Value      string      // esi.FormatISK of Mark, "" when none
-	FillBuy    string      // esi.FormatISK of Ask, "" when the hub lists no sell order
-	FillSell   string      // esi.FormatISK of Bid, "" when the hub has no usable buy order
+	BestSell   string      // esi.FormatISK of AskBest, "" when the hub lists no sell order
+	BestBuy    string      // esi.FormatISK of BidBest, "" when the hub has no real buy order
 	Age        string      // "12 minutes ago", "" when HasData is false
 	At         time.Time   // the time Age counts from
-	Source     string      // fallbackSourceLabel on fallback rows, "Global PLEX market" on global-book rows, "" on our own
+	Source     string      // fallbackSourceLabel on fallback rows, "Global" on global-book rows, "" on our own
 	Market     bool        // the market page shows this region; the all-regions table may also list others
 	Chg7       trendFigure // Value against its daily close 7 days before
-	ask        float64     // Ask, for the all-regions order
+	ask        float64     // AskBest, for the all-regions order
 }
 
 // regionPriceRow fills a regions-table row's figures from the region's
@@ -43,7 +43,7 @@ type marketRegionStatRow struct {
 // when none); sweptAt the region's latest sweep stamp, when later than
 // the row's own.
 func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, chg7 sql.NullFloat64, sweptAt, now time.Time) bool {
-	if ip.Mark <= 0 && ip.Ask <= 0 && ip.Bid <= 0 {
+	if ip.Mark <= 0 && ip.AskBest <= 0 && ip.BidBest <= 0 {
 		return false
 	}
 	row.HasData = true
@@ -51,11 +51,13 @@ func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, chg7 sql.Nul
 		row.Value = esi.FormatISK(ip.Mark)
 	}
 	if ip.Source != pricing.SourceOutsideFallback {
-		if ip.Ask > 0 {
-			row.FillBuy, row.ask = esi.FormatISK(ip.Ask), ip.Ask
+		// Top of book at the hub; a joke bid (pricing.BuySideEmpty) is
+		// no buyer and shows as none.
+		if ip.AskBest > 0 {
+			row.BestSell, row.ask = esi.FormatISK(ip.AskBest), ip.AskBest
 		}
-		if ip.Bid > 0 {
-			row.FillSell = esi.FormatISK(ip.Bid)
+		if ip.BidBest > 0 && !pricing.BuySideEmpty(ip) {
+			row.BestBuy = esi.FormatISK(ip.BidBest)
 		}
 	} else {
 		row.Source = fallbackSourceLabel
@@ -140,8 +142,23 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 			}
 		}
 		if hasIP && regionPriceRow(&row, ip, closes[priceRegion], sweptAt[priceRegion], now) && priceRegion == globalMarketRegion && row.Source == "" {
-			row.Source = "Global PLEX market"
+			row.Source = "Global"
 		}
 		item.RegionStats = append(item.RegionStats, row)
+	}
+	// A global-market type (PLEX) has one book for every hub: one
+	// "Global" row instead of the same figures once per hub region.
+	allGlobal := len(item.RegionStats) > 0
+	for _, r := range item.RegionStats {
+		if r.Source != "Global" {
+			allGlobal = false
+			break
+		}
+	}
+	if allGlobal {
+		row := item.RegionStats[0]
+		row.RegionID, row.RegionName, row.Source = globalMarketRegion, "Global", ""
+		row.Active = item.RegionID == globalMarketRegion
+		item.RegionStats = append(item.RegionStats[:0], row)
 	}
 }

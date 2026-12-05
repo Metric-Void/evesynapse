@@ -111,8 +111,8 @@ func TestMarketItemChartMarkupAndSnapshot(t *testing.T) {
 		`data-chart-scrub="true"`,
 		`class="chart-legend"`,
 		"Daily wicks",
-		"Units traded",
-		"Orders per day",
+		"</span>Units</span>",
+		"</span>Orders</span>",
 		`class="chart-axis-label price-axis`,
 		`class="chart-axis-label volume-axis`,
 		`class="chart-axis-label orders-axis`,
@@ -127,8 +127,8 @@ func TestMarketItemChartMarkupAndSnapshot(t *testing.T) {
 		"Last recorded days",
 		"<td>"+newest+"</td>",
 		"Trading snapshot",
-		">116.00 ISK<",                // 7-day average of 113..119
-		"42.5% of the net sell price", // net at the fixture's unskilled rates: buy 10, sell 20
+		">116.00 ISK<",   // 7-day average of 113..119
+		"<td>42.5%</td>", // net at the fixture's unskilled rates: buy 10, sell 20
 	)
 
 	mustContain(t, "/market/?type=34 (full-width chart)", body,

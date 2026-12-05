@@ -34,6 +34,13 @@ type Row struct {
 	Spread  string `json:"spread"` // as sent, with its "%" (e.g. "12.3%")
 	Sold    string `json:"sold"`   // sold per day, as sent
 	Profit  string `json:"profit"` // estimated daily profit, as sent
+	// Momentum against the value anchor (markethistory.ReadValueTrend),
+	// as sent; empty on rows stored before they were sent.
+	Value   string `json:"value,omitempty"`    // estimated value, ISK
+	Value7  string `json:"value_7d,omitempty"` // the estimated value's 7-day move, with its "%"
+	Trend   string `json:"trend,omitempty"`    // VWAP (7d) against VWAP (30d), with its "%"
+	VsValue string `json:"vs_value,omitempty"` // VWAP (7d) against the estimated value, with its "%"
+	Signal  string `json:"signal,omitempty"`   // Supported, Stretched, Discount, Falling or Range
 }
 
 // DecodeRows reads a stored row set. Anything unusable (an answer
@@ -261,6 +268,15 @@ func composeIdea(content string, rows []Row) string {
 					" · Spread " + r.Spread +
 					" · " + r.Sold + " sold per day" +
 					" · Estimated daily profit " + r.Profit
+				if r.Value != "" {
+					line += " · Estimated value " + r.Value
+					if r.Value7 != "" {
+						line += " (7d " + r.Value7 + ")"
+					}
+				}
+				if r.Signal != "" {
+					line += " · Trend vs value " + r.Signal + " (VWAP 7d vs 30d " + r.Trend + ", vs value " + r.VsValue + ")"
+				}
 				if reason != "" {
 					line += " — " + reason
 				}

@@ -206,9 +206,11 @@ func BuildCSV(ctx context.Context, deps module.Deps, limit int) (string, bool) {
 func RenderCSV(rows []ideas.Row) string {
 	var buf bytes.Buffer
 	out := csv.NewWriter(&buf)
-	_ = out.Write([]string{"#", "Item", "Station", "Best buy price", "Best sell price", "Spread %", "Sold per day", "Estimated daily profit"})
+	_ = out.Write([]string{"#", "Item", "Station", "Best buy price", "Best sell price", "Spread %", "Sold per day", "Estimated daily profit",
+		"Estimated value", "Estimated value 7d", "VWAP 7d vs 30d", "VWAP 7d vs estimated value", "Trend vs value"})
 	for _, r := range rows {
-		_ = out.Write([]string{fmt.Sprintf("%d", r.N), r.Item, r.Station, r.Buy, r.Sell, r.Spread, r.Sold, r.Profit})
+		_ = out.Write([]string{fmt.Sprintf("%d", r.N), r.Item, r.Station, r.Buy, r.Sell, r.Spread, r.Sold, r.Profit,
+			r.Value, r.Value7, r.Trend, r.VsValue, r.Signal})
 	}
 	out.Flush()
 	return buf.String()
@@ -299,10 +301,25 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 	if len(kept) > capN {
 		kept = kept[:capN]
 	}
+	// Momentum against the value anchor for the kept items, one
+	// bounded read (markethistory.ReadValueTrend, as Trends and the
+	// item page's read use it).
+	ids := make([]int64, 0, len(kept))
+	for _, c := range kept {
+		ids = append(ids, c.s.TypeID)
+	}
+	trends := make(map[int64]db.ListValueTrendForTypesRow, len(ids))
+	if vt, err := q.ListValueTrendForTypes(ctx, db.ListValueTrendForTypesParams{RegionID: forgeRegionID, TypeIds: ids}); err != nil {
+		logging.Errorf("trade ideas: value trend for region %d: %v", forgeRegionID, err)
+	} else {
+		for _, r := range vt {
+			trends[r.TypeID] = r
+		}
+	}
 	rows := make([]ideas.Row, 0, len(kept))
 	stationMemo := make(map[int64]module.PlaceRef)
 	for i, c := range kept {
-		rows = append(rows, ideas.Row{
+		row := ideas.Row{
 			N:       i + 1,
 			Item:    tradeIdeasCell(deps.TypeName(ctx, c.s.TypeID)),
 			Station: tradeIdeasCell(deps.StationRef(ctx, stationMemo, c.s.LocationID).Name),
@@ -311,7 +328,19 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 			Spread:  fmt.Sprintf("%.1f%%", c.spreadPct),
 			Sold:    esi.FormatInt(int64(math.Round(c.s.DailyVolume))),
 			Profit:  esi.FormatISK(c.netProfit),
-		})
+		}
+		if t, ok := trends[c.s.TypeID]; ok && t.Mark > 0 {
+			row.Value = esi.FormatISK(t.Mark)
+			if t.Chg7d.Valid {
+				row.Value7 = fmt.Sprintf("%+.1f%%", t.Chg7d.Float64)
+			}
+			if vt, ok := markethistory.ReadValueTrend(t.Mark, t.TradedAvg7d, t.TradedAvg30d, t.MaTrendPct); ok && vt.HasTrend {
+				row.Trend = fmt.Sprintf("%+.1f%%", vt.Trend)
+				row.VsValue = fmt.Sprintf("%+.1f%%", vt.Gap)
+				row.Signal = vt.Label
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows, true
 }

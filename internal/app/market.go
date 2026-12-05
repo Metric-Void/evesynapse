@@ -241,8 +241,6 @@ type marketItem struct {
 	// one glyph in the price hover.
 	EstimatedSellFig template.HTML
 	ValueRaw         float64 // Mark behind EstimatedSell, for the live tile's flash direction
-	FillBuy          string  // esi.FormatISK of Ask, "" when the hub lists no sell order
-	FillSell         string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
 	HubScope         string  // where the executable prices and best orders count: "Jita"
 	MarkPrice        string  // flow-neutral fair mark
 	FlowBadge        string  // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
@@ -1142,14 +1140,6 @@ func (app *Application) attachEstimatedValue(ctx context.Context, item *marketIt
 		// No real market: the hub's stray orders are not what the item
 		// costs or fetches; they ride in the value's note instead.
 		note = pricing.JoinNotes(note, pricing.BookNote(ip.BidBest, ip.AskBest))
-	} else {
-		// The executable prices, never the blended references.
-		if ip.Ask > 0 {
-			item.FillBuy = esi.FormatISK(ip.Ask)
-		}
-		if ip.Bid > 0 {
-			item.FillSell = esi.FormatISK(ip.Bid)
-		}
 	}
 	if item.EstimatedSell != "" {
 		item.EstimatedSellFig = priceNoted(item.EstimatedSell, "", note)

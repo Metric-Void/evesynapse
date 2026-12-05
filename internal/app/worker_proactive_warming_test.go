@@ -568,7 +568,7 @@ func TestLiveRegionFragments(t *testing.T) {
 		t.Fatalf("history fragment (chart): status %d", code)
 	}
 	mustContain(t, "history fragment (chart)", body, `data-poll-state="chart"`, "<svg",
-		"3 days of recorded trades in The Forge", "Last recorded days")
+		"3d in The Forge · Avg", "Last recorded days")
 	if strings.Contains(body, "data-live-region") {
 		t.Fatal("settled history fragment still carries a live region")
 	}
@@ -582,7 +582,7 @@ func TestLiveRegionFragments(t *testing.T) {
 		t.Fatalf("trader fragment (chart): status %d", code)
 	}
 	mustContain(t, "trader fragment (chart)", body,
-		`data-poll-state="chart"`, ">10.46 ISK<", "4.1% of the net sell price")
+		`data-poll-state="chart"`, ">10.46 ISK<", "<td>4.1%</td>")
 	if strings.Contains(body, "data-live-region") {
 		t.Fatal("settled trader fragment still carries a live region")
 	}

@@ -169,9 +169,9 @@ func TestMarketItemSpreadFromBestPrices(t *testing.T) {
 	// = 83.234 back: a -5.477 loss, -6.6% of the net sell price, on
 	// a 0.1% gross gap.
 	mustContain(t, "/market/?type=34 (best spread)", body,
-		`kpi-k">Margin at best prices`,
+		`>Net Margin %</span>`,
 		`spread-v">-6.6%`,
-		"Gross gap 0.1%",
+		"Spread 0.1%",
 		"Best buy and sell orders in Jita, after fees",
 	)
 }

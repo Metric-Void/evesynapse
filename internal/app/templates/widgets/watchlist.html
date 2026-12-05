@@ -37,7 +37,7 @@
 {{define "w-watchlist-medium"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Rows}}
 <div class="tw">
 <table class="w-watch">
-  <thead><tr><th>Item</th><th class="opt">Region</th><th>Estimated value</th><th>Value, 7d</th><th class="opt2">Value, 30d</th><th class="opt2">Avg, 7d vs 30d</th><th>Status</th><th class="w-trend">Trend, 30 days</th></tr></thead>
+  <thead><tr><th>Item</th><th class="opt">Region</th><th>Estimated value</th><th>Value, 7d</th><th class="opt2">Value, 30d</th><th class="opt2">VWAP 7d vs 30d</th><th>Status</th><th class="w-trend">Trend, 30 days</th></tr></thead>
   <tbody data-w-fit>
   {{range $i, $r := .Rows}}<tr{{if ge $i $.Cap}} data-w-over{{end}}><td><a href="/items/type/{{.TypeID}}/">{{.Name}}</a></td><td class="opt">{{.Region}}</td><td>{{sparkFigFallback .Current .Spark}}</td><td>{{.Change7}}</td><td class="opt2">{{.Change30}}</td><td class="opt2">{{.Traded}}</td><td>{{if .Moving}}<strong>{{.MoveText}}</strong>{{else}}Calm{{end}}</td><td class="w-trend">{{.Line}}</td></tr>{{end}}
   </tbody>

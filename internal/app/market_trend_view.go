@@ -20,6 +20,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/markethistory"
 	"evesynapse/internal/pricing"
 	"evesynapse/internal/tradefees"
 )
@@ -51,10 +52,13 @@ type statSideRow struct {
 	Side   string // "sell" or "buy"
 	Has    bool   // the side has orders in the region
 	Best   string // the hub's best order (AskBest / BidBest)
-	Fill   string // the average over a typical fill at the hub (Ask / Bid)
-	Near   string // units and orders within 5% of the hub's best
+	Near   string // depth: units and orders within 5% of the hub's best
 	Orders string // orders on the side across the whole region
 	Volume string // units on the side across the whole region
+	// The best now against the hub's daily best 1, 7 and 30 days back,
+	// stored at the sweep (market_value_moves ask_chg_* / bid_chg_*,
+	// schema 222).
+	Chg1, Chg7, Chg30 trendFigure
 }
 
 // bookDepthBar is one day's order count for one side of the book,
@@ -159,7 +163,9 @@ type statPackView struct {
 	// The estimated value's change against its daily close 1, 7 and 30
 	// days back (market_value_moves).
 	ValueChg1, ValueChg7, ValueChg30 trendFigure
-	Volatility                       string // "3.2% a day": the one volatility figure (swing_30d), "" when none
+	Volatility                       string // "3.2%": the one volatility figure (swing_30d), "" when none
+	ValueNow                         string // the estimated value, ISK, "" when none
+	Read                             string // a short rule-based read of trend, value and risk (marketRead), "" when too little data
 	HistoryDays                      int64
 	TradedPerDay                     string // 30-day average traded volume, "" when none recorded
 	Chart                            *bookTrendChart
@@ -205,24 +211,33 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 		return esi.FormatISK(v)
 	}
 	sell := statSideRow{Label: "Sell orders", Side: "sell", Has: own.SellOrders > 0,
-		Best: "—", Fill: "—", Orders: esi.FormatInt(own.SellOrders), Volume: esi.FormatInt(own.SellVolume)}
+		Best: "—", Orders: esi.FormatInt(own.SellOrders), Volume: esi.FormatInt(own.SellVolume)}
 	buy := statSideRow{Label: "Buy orders", Side: "buy", Has: own.BuyOrders > 0,
-		Best: "—", Fill: "—", Orders: esi.FormatInt(own.BuyOrders), Volume: esi.FormatInt(own.BuyVolume)}
+		Best: "—", Orders: esi.FormatInt(own.BuyOrders), Volume: esi.FormatInt(own.BuyVolume)}
 	if hasIP {
-		sell.Best, sell.Fill, sell.Near = isk(ip.AskBest), isk(ip.Ask), nearDepthText(ip.AskNearVol, ip.AskNearOrders)
-		buy.Best, buy.Fill, buy.Near = isk(ip.BidBest), isk(ip.Bid), nearDepthText(ip.BidNearVol, ip.BidNearOrders)
+		sell.Best, sell.Near = isk(ip.AskBest), nearDepthText(ip.AskNearVol, ip.AskNearOrders)
+		buy.Best, buy.Near = isk(ip.BidBest), nearDepthText(ip.BidNearVol, ip.BidNearOrders)
 		view.BuySideEmpty = pricing.BuySideEmpty(ip)
 	}
 	view.Sides = []statSideRow{sell, buy}
+	var swing sql.NullFloat64
 	if mv, err := app.queries.ListMarketValueMovesForTypes(ctx, db.ListMarketValueMovesForTypesParams{
 		RegionID: own.RegionID, TypeIds: []int64{item.TypeID},
 	}); err != nil {
 		logging.Errorf("market: value moves for type %d: %v", item.TypeID, err)
 	} else if len(mv) > 0 {
 		view.ValueChg1, view.ValueChg7, view.ValueChg30 = newTrendFigure(mv[0].Chg1d), newTrendFigure(mv[0].Chg7d), newTrendFigure(mv[0].Chg30d)
-		if mv[0].Swing30d.Valid {
-			view.Volatility = fmt.Sprintf("%.1f%% a day", mv[0].Swing30d.Float64)
+		swing = mv[0].Swing30d
+		view.Sides[0].Chg1, view.Sides[0].Chg7, view.Sides[0].Chg30 = newTrendFigure(mv[0].AskChg1d), newTrendFigure(mv[0].AskChg7d), newTrendFigure(mv[0].AskChg30d)
+		view.Sides[1].Chg1, view.Sides[1].Chg7, view.Sides[1].Chg30 = newTrendFigure(mv[0].BidChg1d), newTrendFigure(mv[0].BidChg7d), newTrendFigure(mv[0].BidChg30d)
+		if swing.Valid {
+			view.Volatility = fmt.Sprintf("%.1f%%", swing.Float64)
 		}
+	}
+	if hasIP && ip.Mark > 0 {
+		view.ValueNow = esi.FormatISK(ip.Mark)
+		view.Read = marketRead(ip.Mark, own.TradedAvg7d, own.TradedAvg30d, ip.AskBest, own.MaTrendPct, swing,
+			pricing.BuySideEmpty(ip), own.AvgDailyVolume30d)
 	}
 	view.HistoryDays = own.HistoryDays
 	if own.AvgDailyVolume30d > 0 {
@@ -256,6 +271,60 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 		broker, salesTax = app.tradeRatesNoStation(viewer)
 	}
 	view.Chart = buildBookChart(bookDaysFromStats(rows), extended, broker, salesTax)
+}
+
+// bestMoves is a hub best price now against its stored daily best 1,
+// 7 and 30 days back: the day itself, else up to 2 days earlier, so a
+// day the sweep missed does not blank the figure. skip leaves out days
+// whose figure is no price (a joke bid). Empty until the history holds
+// the day (hub bests are stored from schema 221 on).
+// marketRead words a short read of where the item stands, from rules
+// over stored figures (no model): the trend (VWAP (7d) against VWAP
+// (30d)), the estimated value as the anchor (recent trades against
+// it), the Best Sell against both, and the risk (volatility, buyers,
+// volume). "" when there is no trade history to read.
+func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFloat64, noBuyers bool, dailyVol float64) string {
+	vt, ok := markethistory.ReadValueTrend(value, vwap7, vwap30, trend)
+	if !ok {
+		return ""
+	}
+	anchor := "in line with the estimated value"
+	switch {
+	case vt.Gap > 5:
+		anchor = fmt.Sprintf("%.1f%% above the estimated value", vt.Gap)
+	case vt.Gap < -5:
+		anchor = fmt.Sprintf("%.1f%% under the estimated value", -vt.Gap)
+	}
+	var out []string
+	switch vt.Label {
+	case "Stretched":
+		out = append(out, fmt.Sprintf("Uptrend running ahead of value: VWAP (7d) is %.1f%% above VWAP (30d) and %s, so the move may be stretched.", vt.Trend, anchor))
+	case "Supported":
+		out = append(out, fmt.Sprintf("Uptrend backed by value: VWAP (7d) is %.1f%% above VWAP (30d) and %s.", vt.Trend, anchor))
+	case "Discount":
+		out = append(out, fmt.Sprintf("Downtrend into a discount: VWAP (7d) is %.1f%% under VWAP (30d) and %s.", -vt.Trend, anchor))
+	case "Falling":
+		out = append(out, fmt.Sprintf("Downtrend: VWAP (7d) is %.1f%% under VWAP (30d), %s.", -vt.Trend, anchor))
+	case "Range":
+		out = append(out, "Range-bound: VWAP (7d) is within 2% of VWAP (30d), "+anchor+".")
+	default:
+		out = append(out, "Recent trades run "+anchor+".")
+	}
+	switch {
+	case bestSell > 1.1*vwap7 && bestSell > 1.1*value:
+		out = append(out, fmt.Sprintf("Best Sell is %.1f%% above recent trades, a premium that tends to revert.", (bestSell-vwap7)/vwap7*100))
+	case noBuyers:
+		out = append(out, "No real buy orders at the hub.")
+	}
+	switch {
+	case swing.Valid && swing.Float64 >= 8:
+		out = append(out, fmt.Sprintf("Volatile: Volatility (30d) is %.1f%%.", swing.Float64))
+	case dailyVol > 0 && dailyVol < 5:
+		out = append(out, fmt.Sprintf("Thin: about %s units trade a day.", esi.FormatInt(int64(math.Round(dailyVol)))))
+	case swing.Valid && swing.Float64 <= 1.5:
+		out = append(out, fmt.Sprintf("Steady: Volatility (30d) is %.1f%%.", swing.Float64))
+	}
+	return strings.Join(out, " ")
 }
 
 // buildBookTrendChart shapes the daily rows into two polylines on a
@@ -549,16 +618,16 @@ func decorateBookChart(c *bookTrendChart, rows []bookDay, x func(int) float64, y
 			rowsTip = append(rowsTip, pfTipRow{"Estimated value", esi.FormatISK(r.Value) + " ISK", "mt-swatch-value"})
 		}
 		if r.Sell > 0 {
-			rowsTip = append(rowsTip, pfTipRow{"Best sell", esi.FormatISK(r.Sell) + " ISK", "mt-swatch-sell"})
+			rowsTip = append(rowsTip, pfTipRow{"Best Sell", esi.FormatISK(r.Sell) + " ISK", "mt-swatch-sell"})
 		}
 		if r.Buy > 0 {
-			rowsTip = append(rowsTip, pfTipRow{"Best buy", esi.FormatISK(r.Buy) + " ISK", "mt-swatch-buy"})
+			rowsTip = append(rowsTip, pfTipRow{"Best Buy", esi.FormatISK(r.Buy) + " ISK", "mt-swatch-buy"})
 		}
 		switch {
 		case r.Sell > 0 && r.Buy > 0 && degenerateBookDay(r):
-			rowsTip = append(rowsTip, pfTipRow{"Spread", "no real buyers", "mt-swatch-spread"})
+			rowsTip = append(rowsTip, pfTipRow{"Spread %", "no real buyers", "mt-swatch-spread"})
 		case r.Sell > 0 && r.Buy > 0:
-			rowsTip = append(rowsTip, pfTipRow{"Spread", fmt.Sprintf("%.1f%%", tradefees.NetSpreadPct(r.Buy, r.Sell, broker, salesTax)), "mt-swatch-spread"})
+			rowsTip = append(rowsTip, pfTipRow{"Spread %", fmt.Sprintf("%.1f%%", tradefees.NetSpreadPct(r.Buy, r.Sell, broker, salesTax)), "mt-swatch-spread"})
 		}
 		rowsTip = append(rowsTip,
 			pfTipRow{"Sell orders", esi.FormatInt(r.SellOrders) + " for " + esi.FormatInt(r.SellVolume) + " units", ""},

@@ -182,7 +182,7 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		"4.00 <small>ISK</small>",
 		`kpi-k">Best buy`,
 		"500.00 <small>ISK</small>",
-		`kpi-k">Average price paid`,
+		`kpi-k">VWAP (7d)`,
 		`kpi-k">Estimated value`,
 		// Nothing has been swept, so there is no value yet: a best
 		// sell is never one.
