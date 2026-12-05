@@ -157,13 +157,12 @@ type tvContractSample struct {
 	contractID int64
 }
 
-// tvSampleWindow is how long a sample stays meaningful
-// for the TIERED estimate (thin non-ship types): contracts
-// turn over fast, and a fortnight holds several turnovers
-// of the corpus. Ship evidence is not cut
-// off at this window -- the learned fit weights age
-// instead (tvSampleWeight) -- and is kept to
-// tvEvidenceRetention.
+// tvSampleWindow is how stale a live blueprint ask may be
+// (tvRuleBlueprint). No other evidence is cut off at a window:
+// thin types, contract-only items and ships weight samples by
+// age (tvSampleWeight) out to tvEvidenceRetention, and a type's
+// last verified estimate is carried when its evidence ages out
+// (schema 219).
 const tvSampleWindow = 14 * 24 * time.Hour
 
 // tvEvidenceRetention bounds how long evidence is KEPT --
@@ -403,7 +402,10 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 	priceOf := tvStoredPricerFrom(marketSell, existing)
 	vanished := make(map[int64][]tvContractSample)
 	if rows, err := app.queries.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
-		Blueprints: false, VanishedSince: now.Add(-tvEvidenceRetention), IncludeLive: false, AsOf: now,
+		// Every stored exit: the purge already keeps confirmed sales
+		// and each type's newest 15 however old (schema 219), and the
+		// rules' windows and age weights decide what counts.
+		Blueprints: false, VanishedSince: time.Time{}, IncludeLive: false, AsOf: now,
 	}); err == nil {
 		for _, row := range rows {
 			if s, ok := tvObservationSample(row); ok {
@@ -542,9 +544,8 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			// estimate is stored only when the evidence
 			// produces one -- never the build cost standing
 			// in for a price.
-			samples := freshContractSamples(listings, now)
-			samples = append(samples, freshContractSamples(vanished[typeID], now)...)
-			samples = append(samples, freshContractSamples(st.fulfilled[typeID], now)...)
+			samples := append(retainedContractSamples(listings, now), vanished[typeID]...)
+			samples = append(samples, st.fulfilled[typeID]...)
 			samples = dedupeSamplesByContract(samples)
 			var inBand []tvContractSample
 			for _, s := range samples {
@@ -560,6 +561,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			row.SellSource = source
 			if ok {
 				row.EstSell = sql.NullFloat64{Float64: est, Valid: true}
+				row.EstEvidenceAt = sql.NullTime{Time: newestSampleAt(inBand, source), Valid: true}
 			}
 		}
 		rows = append(rows, row)
@@ -583,8 +585,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		if !ok {
 			continue // its row waits for its corpus to be mined
 		}
-		samples := freshContractSamples(listings, now)
-		samples = append(samples, freshContractSamples(vanished[typeID], now)...)
+		samples := append(retainedContractSamples(listings, now), vanished[typeID]...)
 		samples = dedupeSamplesByContract(samples)
 		row := db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion}
 		est, source, count, ok := rankContractEvidence(samples, tvRuleContractOnly, now)
@@ -597,6 +598,7 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 		row.SellSource = source
 		if ok {
 			row.EstSell = sql.NullFloat64{Float64: est, Valid: true}
+			row.EstEvidenceAt = sql.NullTime{Time: newestSampleAt(samples, source), Valid: true}
 		}
 		rows = append(rows, row)
 	}
@@ -618,7 +620,14 @@ func (app *Application) refreshTrueValues(ctx context.Context) {
 			rows = append(rows, db.TrueValue{TypeID: typeID, ComputedAt: now, ProfileVersion: trueValueProfileVersion})
 		}
 	}
+	// Proof is never cleared for age alone (schema 219): a type that is
+	// still thin or contract-only and whose evidence produced no
+	// estimate this pass keeps its last verified one, with the time of
+	// the evidence behind it. Newer evidence replaces it; a type that
+	// gained a real market drops it (the market prices it now).
+	carryVerifiedEstimates(rows, existing, thinSubjects)
 	written := app.storeTrueValues(ctx, rows, existing, noBuildFallback, now)
+	app.snapshotTrueValuesDaily(ctx, now)
 	app.storeTVObservations(ctx, observed)
 	if waiting == 0 {
 		st.fingerprint = fingerprint
@@ -822,6 +831,8 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 		p.HasEsts = append(p.HasEsts, row.EstSell.Valid)
 		p.SellSamples = append(p.SellSamples, row.SellSamples)
 		p.SellSources = append(p.SellSources, row.SellSource)
+		p.EvidenceAts = append(p.EvidenceAts, row.EstEvidenceAt.Time)
+		p.HasEvidenceAts = append(p.HasEvidenceAts, row.EstEvidenceAt.Valid)
 		app.noteStatPackTrueValue(row)
 		if len(p.TypeIds) == batch {
 			flush()
@@ -850,6 +861,11 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 			ts = now
 		}
 		if est, ok := storedEstimate(row); ok {
+			// An estimate's as-of is its newest evidence, so a carried
+			// estimate shows how old its proof is (schema 219).
+			if row.EstEvidenceAt.Valid && !row.EstEvidenceAt.Time.IsZero() {
+				ts = row.EstEvidenceAt.Time
+			}
 			cp := pricing.FromContractHistory(int32(defaultMarketRegion), int32(row.TypeID), est, ts)
 			cp.Evidence = tvEvidenceLevel(row.SellSource)
 			fallbackItems = append(fallbackItems, cp)
@@ -870,7 +886,152 @@ func (app *Application) storeTrueValues(ctx context.Context, rows []db.TrueValue
 func tvRowChanged(old, row db.TrueValue) bool {
 	return old.BuildCost != row.BuildCost || old.EstSell != row.EstSell ||
 		old.SellSamples != row.SellSamples || old.SellSource != row.SellSource ||
-		old.ProfileVersion != row.ProfileVersion
+		old.ProfileVersion != row.ProfileVersion ||
+		old.EstEvidenceAt.Valid != row.EstEvidenceAt.Valid || !old.EstEvidenceAt.Time.Equal(row.EstEvidenceAt.Time)
+}
+
+// carryVerifiedEstimates keeps a type's last verified estimate when this
+// pass priced its row without one: the type is still a contract subject
+// (thinSubjects) and its stored estimate was verified by evidence. Rows
+// the retired contract-ask median wrote are not carried.
+func carryVerifiedEstimates(rows []db.TrueValue, existing map[int64]db.TrueValue, thinSubjects map[int64]bool) {
+	for i := range rows {
+		row := &rows[i]
+		if row.EstSell.Valid || !thinSubjects[row.TypeID] {
+			continue
+		}
+		old, ok := existing[row.TypeID]
+		if !ok || !old.EstSell.Valid || old.EstSell.Float64 <= 0 || old.SellSource == "" || old.SellSource == tvSampleRetiredAsks {
+			continue
+		}
+		row.EstSell = old.EstSell
+		row.SellSource = old.SellSource
+		row.SellSamples = old.SellSamples
+		row.EstEvidenceAt = old.EstEvidenceAt
+		if !row.EstEvidenceAt.Valid {
+			row.EstEvidenceAt = sql.NullTime{Time: old.ComputedAt, Valid: true}
+		}
+	}
+}
+
+// trueValuesDailyKeepDays is how long the daily true-value history is
+// kept, the same window as the market's daily stats.
+const trueValuesDailyKeepDays = 400
+
+// trueValuesDailySeedKind records the one rebuild of past days from the
+// stored contract observations (schema 219).
+const trueValuesDailySeedKind = "true_values_daily_seed_v1"
+
+// snapshotTrueValuesDaily writes today's estimate of every type that has
+// one into true_values_daily (unchanged days are not written again),
+// prunes days past the keep window, and seeds past days once.
+func (app *Application) snapshotTrueValuesDaily(ctx context.Context, now time.Time) {
+	day := now.UTC().Truncate(24 * time.Hour)
+	if _, err := app.queries.SnapshotTrueValuesDaily(ctx, day); err != nil {
+		logging.Errorf("true values: daily snapshot: %v", err)
+		return
+	}
+	if err := app.queries.PruneTrueValuesDaily(ctx, day.AddDate(0, 0, -trueValuesDailyKeepDays)); err != nil {
+		logging.Errorf("true values: prune daily: %v", err)
+	}
+	if app.regionSeedDue(ctx, trueValuesDailySeedKind, defaultMarketRegion) {
+		if err := app.seedTrueValuesDaily(ctx, day); err != nil {
+			logging.Errorf("true values: seed daily history: %v", err)
+			return
+		}
+		app.markRegionSeeded(ctx, trueValuesDailySeedKind, defaultMarketRegion)
+	}
+}
+
+// seedTrueValuesDaily rebuilds the days before today, back to the
+// evidence retention, for every type priced from contract evidence: each
+// day's estimate is the same tiered, age-weighted ranking the pass uses,
+// over the exits (recorded and likely sales) stored by that day's end.
+// Live asks are not rebuilt (their history is not stored). Thin built
+// types keep the pass's band around their stored build cost. A day the
+// pass wrote is never replaced; rebuilt days are marked seeded.
+func (app *Application) seedTrueValuesDaily(ctx context.Context, today time.Time) error {
+	stored, err := app.queries.ListTrueValues(ctx)
+	if err != nil {
+		return err
+	}
+	subjects := make(map[int64]db.TrueValue)
+	for _, tv := range stored {
+		if tv.EstSell.Valid && tv.EstSell.Float64 > 0 && tv.SellSource != "" {
+			subjects[tv.TypeID] = tv
+		}
+	}
+	if len(subjects) == 0 {
+		return nil
+	}
+	rows, err := app.queries.ListTVObservationSamples(ctx, db.ListTVObservationSamplesParams{
+		Blueprints: false, VanishedSince: time.Time{}, IncludeLive: false, AsOf: today,
+	})
+	if err != nil {
+		return err
+	}
+	byType := make(map[int64][]tvContractSample)
+	for _, row := range rows {
+		tv, ok := subjects[row.TypeID]
+		if !ok {
+			continue
+		}
+		smp, ok := tvObservationSample(row)
+		if !ok {
+			continue
+		}
+		if tv.BuildCost > 0 && (smp.price < tvContractBandLow*tv.BuildCost || smp.price > tvContractBandHigh*tv.BuildCost) {
+			continue
+		}
+		byType[row.TypeID] = append(byType[row.TypeID], smp)
+	}
+	first := today.AddDate(0, 0, -int(tvEvidenceRetention/(24*time.Hour)))
+	var p db.SeedTrueValuesDailyParams
+	flush := func() error {
+		if len(p.TypeIds) == 0 {
+			return nil
+		}
+		_, err := app.queries.SeedTrueValuesDaily(ctx, p)
+		p = db.SeedTrueValuesDailyParams{}
+		return err
+	}
+	for typeID, samples := range byType {
+		samples = dedupeSamplesByContract(samples)
+		rule := tvRuleContractOnly
+		if subjects[typeID].BuildCost > 0 {
+			rule = tvRuleBuilt
+		}
+		for day := first; day.Before(today); day = day.AddDate(0, 0, 1) {
+			end := day.Add(24 * time.Hour)
+			var seen []tvContractSample
+			for _, smp := range samples {
+				if smp.at.Before(end) {
+					seen = append(seen, smp)
+				}
+			}
+			if len(seen) == 0 {
+				continue
+			}
+			est, source, count, ok := rankContractEvidence(seen, rule, end)
+			if !ok {
+				est, source, count, ok = rankContractEvidence(seen, tvRuleAnySale, end)
+			}
+			if !ok || est <= 0 {
+				continue
+			}
+			p.TypeIds = append(p.TypeIds, typeID)
+			p.Days = append(p.Days, day)
+			p.EstSells = append(p.EstSells, est)
+			p.SellSources = append(p.SellSources, source)
+			p.SellSamples = append(p.SellSamples, int64(count))
+			if len(p.TypeIds) >= 5000 {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return flush()
 }
 
 // tvObservationSame reports whether two observations of a
@@ -925,20 +1086,6 @@ func isThinType(dailyVolume map[int64]float64, typeID int64) bool {
 	return dailyVolume[typeID] < trueValueHealthyDailyVolume
 }
 
-// freshContractSamples drops samples older than the window
-// they stay meaningful for (tvSampleWindow): the tiered
-// estimate's freshness rule, applied where that estimate
-// consumes samples.
-func freshContractSamples(samples []tvContractSample, now time.Time) []tvContractSample {
-	out := samples[:0]
-	for _, s := range samples {
-		if now.Sub(s.at) < tvSampleWindow {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // retainedContractSamples drops samples past the evidence
 // retention horizon (tvEvidenceRetention): storage hygiene
 // for the pass's in-memory sets. Ship fits consume samples
@@ -968,6 +1115,51 @@ func medianSamplePrice(samples []tvContractSample) float64 {
 	return (prices[mid-1] + prices[mid]) / 2
 }
 
+// weightedMedianSamplePrice is the median of a sample set's prices with
+// each sample weighted by its age (tvSampleWeight): newer evidence leads
+// and old evidence keeps a floored voice. With equal weights it is the
+// plain median (an even set averages its middle two).
+func weightedMedianSamplePrice(samples []tvContractSample, now time.Time) float64 {
+	type pw struct{ price, weight float64 }
+	in := make([]pw, 0, len(samples))
+	total := 0.0
+	for _, s := range samples {
+		w := tvSampleWeight(s, now)
+		in = append(in, pw{s.price, w})
+		total += w
+	}
+	sort.Slice(in, func(i, j int) bool { return in[i].price < in[j].price })
+	half, eps := total/2, 1e-6*total
+	cum := 0.0
+	for i, x := range in {
+		cum += x.weight
+		switch {
+		case cum > half+eps:
+			return x.price
+		case cum >= half-eps:
+			// The cumulative weight lands on the middle (equal weights,
+			// an even set): average the two prices either side of it.
+			if i+1 < len(in) {
+				return (x.price + in[i+1].price) / 2
+			}
+			return x.price
+		}
+	}
+	return in[len(in)-1].price
+}
+
+// newestSampleAt is when the newest sample of one evidence tier was
+// seen: the as-of of an estimate that tier priced.
+func newestSampleAt(samples []tvContractSample, source string) time.Time {
+	var newest time.Time
+	for _, s := range samples {
+		if s.source == source && s.at.After(newest) {
+			newest = s.at
+		}
+	}
+	return newest
+}
+
 // estimatedSellTiered spends samples by evidence tier: the
 // strongest tier holding at least two samples sets the
 // estimate -- its median, its name, and its count. A tier
@@ -976,7 +1168,7 @@ func medianSamplePrice(samples []tvContractSample) float64 {
 // speaks, ok is false and the count is every sample (the
 // informational count the stored row carries).
 func estimatedSellTiered(samples []tvContractSample) (est float64, source string, count int, ok bool) {
-	return rankEvidenceTiers(samples, tvRuleBuilt)
+	return rankEvidenceTiers(samples, tvRuleBuilt, time.Now())
 }
 
 // tvEvidenceRule is how one class of contract evidence becomes a price.
@@ -990,15 +1182,19 @@ type tvEvidenceRule struct {
 	MinSold    int
 	MinLikely  int
 	MinAsk     int
+	// Decay weights each sample by its age (tvSampleWeight, the
+	// learned fit's curves) and takes the weighted median, so newer
+	// evidence leads without a hard cutoff. Off for blueprints.
+	Decay bool
 }
 
 var (
 	// tvRuleBuilt: thin types with a build cost, whose samples are
 	// already banded around it.
-	tvRuleBuilt = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 2, MinLikely: 2, MinAsk: 2}
+	tvRuleBuilt = tvEvidenceRule{SaleWindow: tvEvidenceRetention, AskWindow: tvEvidenceRetention, MinSold: 2, MinLikely: 2, MinAsk: 2, Decay: true}
 	// tvRuleContractOnly: contract-only items, with no build cost to band
 	// their samples, so asks alone need tvEvidenceOnlyMinListings.
-	tvRuleContractOnly = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 2, MinLikely: 2, MinAsk: tvEvidenceOnlyMinListings}
+	tvRuleContractOnly = tvEvidenceRule{SaleWindow: tvEvidenceRetention, AskWindow: tvEvidenceRetention, MinSold: 2, MinLikely: 2, MinAsk: tvEvidenceOnlyMinListings, Decay: true}
 	// tvRuleBlueprint: copies and researched originals (E2 rulings
 	// 2026-12-02): sales trade slowly, so likely sales count back to the
 	// blueprint evidence retention, and likely sales and asks need 5.
@@ -1008,8 +1204,9 @@ var (
 	// or likely sale speaks, labeled with its count, before an outside
 	// aggregate prices a 600B hull at 1.4M. Asks alone never speak here.
 	// Ships and contract-only items only: never blueprints, whose
-	// observations do not tell copies, researched and base apart.
-	tvRuleAnySale = tvEvidenceRule{SaleWindow: tvSampleWindow, AskWindow: tvSampleWindow, MinSold: 1, MinLikely: 1, MinAsk: math.MaxInt}
+	// observations do not tell copies, researched and base apart. Any
+	// sale on record counts, however old, weighted by its age.
+	tvRuleAnySale = tvEvidenceRule{SaleWindow: math.MaxInt64, AskWindow: tvEvidenceRetention, MinSold: 1, MinLikely: 1, MinAsk: math.MaxInt, Decay: true}
 )
 
 // rankContractEvidence prices one type's (or blueprint variant's)
@@ -1061,13 +1258,13 @@ func rankContractEvidence(samples []tvContractSample, rule tvEvidenceRule, now t
 			fresh = append(fresh, s)
 		}
 	}
-	return rankEvidenceTiers(fresh, rule)
+	return rankEvidenceTiers(fresh, rule, now)
 }
 
 // rankEvidenceTiers is the one tier order every true-value price uses:
 // recorded sales, then likely sales, then live asks, each speaking only
 // on its rule minimum; the first that does gives its median.
-func rankEvidenceTiers(samples []tvContractSample, rule tvEvidenceRule) (est float64, source string, count int, ok bool) {
+func rankEvidenceTiers(samples []tvContractSample, rule tvEvidenceRule, now time.Time) (est float64, source string, count int, ok bool) {
 	for _, tier := range []struct {
 		source string
 		min    int
@@ -1079,6 +1276,9 @@ func rankEvidenceTiers(samples []tvContractSample, rule tvEvidenceRule) (est flo
 			}
 		}
 		if len(in) > 0 && len(in) >= tier.min {
+			if rule.Decay {
+				return weightedMedianSamplePrice(in, now), tier.source, len(in), true
+			}
 			return medianSamplePrice(in), tier.source, len(in), true
 		}
 	}
@@ -1267,7 +1467,7 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 			if !ok {
 				// Hulls move slowly: any sale on record, however old
 				// the fit lets it be, speaks before an outside figure.
-				if e, src, n, sold := rankEvidenceTiers(samplesByType[typeID], tvRuleAnySale); sold {
+				if e, src, n, sold := rankEvidenceTiers(samplesByType[typeID], tvRuleAnySale, now); sold {
 					est, source, count, ok = e, src, n, true
 				}
 			}
@@ -1281,6 +1481,21 @@ func (app *Application) priceThinShips(ctx context.Context, pending []int64, evi
 			}
 			if ok {
 				row.EstSell = sql.NullFloat64{Float64: est, Valid: true}
+				// The fit's as-of is the hull's newest sample of the
+				// tier that priced it, else of any tier, else now (a
+				// family estimate made this pass).
+				at := newestSampleAt(samplesByType[typeID], source)
+				if at.IsZero() {
+					for _, src := range []string{tvSampleFulfilled, tvSampleVanished, tvSampleListing} {
+						if t := newestSampleAt(samplesByType[typeID], src); t.After(at) {
+							at = t
+						}
+					}
+				}
+				if at.IsZero() {
+					at = now
+				}
+				row.EstEvidenceAt = sql.NullTime{Time: at, Valid: true}
 			}
 			rows = append(rows, row)
 		}

@@ -1283,6 +1283,12 @@ var pgNoRealMarketSchema string
 //go:embed schema_pg/218_incremental_derived_writes.sql
 var pgIncrementalDerivedWritesSchema string
 
+// Step 219: true values keep their proof (est_evidence_at) and a daily
+// history (true_values_daily).
+//
+//go:embed schema_pg/219_true_values_daily.sql
+var pgTrueValuesDailySchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1528,6 +1534,7 @@ func schemaSteps() []schemaStep {
 		{216, "contract_cost_reappraise", pgContractCostReappraiseSchema, ""},
 		{217, "no_real_market", pgNoRealMarketSchema, ""},
 		{218, "incremental_derived_writes", pgIncrementalDerivedWritesSchema, ""},
+		{219, "true_values_daily", pgTrueValuesDailySchema, ""},
 	}
 }
 

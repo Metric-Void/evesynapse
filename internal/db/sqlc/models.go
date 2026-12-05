@@ -3453,6 +3453,7 @@ type TrueValue struct {
 	AskLow         sql.NullFloat64 `json:"ask_low"`
 	AskHigh        sql.NullFloat64 `json:"ask_high"`
 	AskCount       int64           `json:"ask_count"`
+	EstEvidenceAt  sql.NullTime    `json:"est_evidence_at"`
 }
 
 type TrueValueContractObservation struct {
@@ -3474,6 +3475,15 @@ type TrueValueContractObservation struct {
 	Me           int16         `json:"me"`
 	Te           int16         `json:"te"`
 	IssuerID     int64         `json:"issuer_id"`
+}
+
+type TrueValuesDaily struct {
+	TypeID      int64     `json:"type_id"`
+	Day         time.Time `json:"day"`
+	EstSell     float64   `json:"est_sell"`
+	SellSource  string    `json:"sell_source"`
+	SellSamples int64     `json:"sell_samples"`
+	Seeded      bool      `json:"seeded"`
 }
 
 type TypeDetail struct {

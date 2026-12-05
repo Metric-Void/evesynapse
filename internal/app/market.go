@@ -1142,7 +1142,11 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	case "contract_history":
 		if tv, has := app.storedTrueValues(ctx)[typeID]; has {
 			note = "Estimated sell · " + trueValueBasis(tv)
-			if !tv.ComputedAt.IsZero() {
+			// The age of the newest evidence behind the estimate, not of
+			// the pass that last wrote it (schema 219).
+			if tv.EstEvidenceAt.Valid && !tv.EstEvidenceAt.Time.IsZero() {
+				note += " · last verified " + ageText(now, tv.EstEvidenceAt.Time)
+			} else if !tv.ComputedAt.IsZero() {
 				note += " · " + ageText(now, tv.ComputedAt)
 			}
 		} else {

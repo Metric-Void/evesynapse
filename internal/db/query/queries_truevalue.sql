@@ -20,29 +20,35 @@
 -- An estimate is present where has_est is set (arrays carry no
 -- nulls).
 -- name: UpsertTrueValues :exec
-INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source)
+-- est_evidence_at is when the newest evidence behind the estimate was
+-- seen (schema 219); has_evidence_at says whether one is carried.
+INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source, est_evidence_at)
 SELECT r.type_id, r.build_cost, CASE WHEN r.has_est THEN r.est_sell END, r.sell_samples,
-       sqlc.arg(computed_at)::timestamptz, sqlc.arg(profile_version)::bigint, r.sell_source
+       sqlc.arg(computed_at)::timestamptz, sqlc.arg(profile_version)::bigint, r.sell_source,
+       CASE WHEN r.has_est AND r.has_evidence_at THEN r.evidence_at END
 FROM (SELECT unnest(sqlc.arg(type_ids)::bigint[]) AS type_id, unnest(sqlc.arg(build_costs)::float8[]) AS build_cost,
              unnest(sqlc.arg(est_sells)::float8[]) AS est_sell, unnest(sqlc.arg(has_ests)::bool[]) AS has_est,
-             unnest(sqlc.arg(sell_samples)::bigint[]) AS sell_samples, unnest(sqlc.arg(sell_sources)::text[]) AS sell_source) r
+             unnest(sqlc.arg(sell_samples)::bigint[]) AS sell_samples, unnest(sqlc.arg(sell_sources)::text[]) AS sell_source,
+             unnest(sqlc.arg(evidence_ats)::timestamptz[]) AS evidence_at,
+             unnest(sqlc.arg(has_evidence_ats)::bool[]) AS has_evidence_at) r
 ON CONFLICT (type_id) DO UPDATE SET
     build_cost = EXCLUDED.build_cost,
     est_sell = EXCLUDED.est_sell,
     sell_samples = EXCLUDED.sell_samples,
     computed_at = EXCLUDED.computed_at,
     profile_version = EXCLUDED.profile_version,
-    sell_source = EXCLUDED.sell_source;
+    sell_source = EXCLUDED.sell_source,
+    est_evidence_at = EXCLUDED.est_evidence_at;
 
 -- name: GetTrueValue :one
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 WHERE type_id = $1;
 
 -- name: ListTrueValues :many
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 ORDER BY type_id;
 
@@ -183,18 +189,41 @@ ORDER BY o.last_seen_at DESC
 LIMIT sqlc.arg(max_rows)::bigint;
 
 -- name: PurgeTVContractObservations :exec
-DELETE FROM true_value_contract_observations
-WHERE (vanished_at IS NULL AND expires_at < sqlc.arg(expired_before)::timestamptz)
-   OR (vanished_at IS NOT NULL
-       AND shape NOT IN ('bp_copy', 'bp_research')
-       AND vanished_at < sqlc.arg(vanished_before)::timestamptz)
-   OR (vanished_at IS NOT NULL
-       AND shape IN ('bp_copy', 'bp_research')
-       AND vanished_at < sqlc.arg(bp_vanished_before)::timestamptz);
+-- Old observations go, but never the proof a rare item rests on: a
+-- confirmed sale (sold) is never deleted, and each type keeps its 15
+-- newest observations whatever their age, so a hull seen a handful of
+-- times over years keeps every sighting (schema 219). Types with many
+-- observations still prune at the retention ages.
+WITH cand AS (
+    SELECT o.contract_id, o.type_id
+    FROM true_value_contract_observations o
+    WHERE NOT o.sold
+      AND ((o.vanished_at IS NULL AND o.expires_at < sqlc.arg(expired_before)::timestamptz)
+        OR (o.vanished_at IS NOT NULL
+            AND o.shape NOT IN ('bp_copy', 'bp_research')
+            AND o.vanished_at < sqlc.arg(vanished_before)::timestamptz)
+        OR (o.vanished_at IS NOT NULL
+            AND o.shape IN ('bp_copy', 'bp_research')
+            AND o.vanished_at < sqlc.arg(bp_vanished_before)::timestamptz))
+),
+kept AS (
+    SELECT k.contract_id
+    FROM (
+        SELECT o.contract_id,
+               row_number() OVER (PARTITION BY o.type_id
+                                  ORDER BY COALESCE(o.vanished_at, o.last_seen_at) DESC, o.contract_id DESC) AS rn
+        FROM true_value_contract_observations o
+        WHERE o.type_id IN (SELECT DISTINCT type_id FROM cand)
+    ) k
+    WHERE k.rn <= 15
+)
+DELETE FROM true_value_contract_observations d
+WHERE d.contract_id IN (SELECT contract_id FROM cand)
+  AND d.contract_id NOT IN (SELECT contract_id FROM kept);
 
 -- name: ListTrueValuesForTypes :many
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 WHERE type_id = ANY($1::bigint[])
 ORDER BY type_id;
@@ -549,3 +578,41 @@ WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
   AND source IN ('region_microstructure', 'hub_microstructure')
   AND mark > 0
 ORDER BY type_id, (region_id = 10000002) DESC, sell_near_orders DESC, updated_at DESC;
+
+-- name: SnapshotTrueValuesDaily :execrows
+-- Today's estimate for every type that has one, into the daily history
+-- (schema 219). A day already holding the same figures is not written
+-- again (unchanged rows are filtered before the insert, since ON
+-- CONFLICT locks and logs every row it meets).
+INSERT INTO true_values_daily AS d (type_id, day, est_sell, sell_source, sell_samples, seeded)
+SELECT tv.type_id, sqlc.arg(day)::date, tv.est_sell, tv.sell_source, tv.sell_samples, false
+FROM true_values tv
+LEFT JOIN true_values_daily cur ON cur.type_id = tv.type_id AND cur.day = sqlc.arg(day)::date
+WHERE tv.est_sell IS NOT NULL AND tv.est_sell > 0
+  AND (cur.type_id IS NULL
+       OR (cur.est_sell, cur.sell_source, cur.sell_samples, cur.seeded)
+          IS DISTINCT FROM (tv.est_sell, tv.sell_source, tv.sell_samples, false))
+ON CONFLICT (type_id, day) DO UPDATE SET
+    est_sell     = EXCLUDED.est_sell,
+    sell_source  = EXCLUDED.sell_source,
+    sell_samples = EXCLUDED.sell_samples,
+    seeded       = false;
+
+-- name: SeedTrueValuesDaily :execrows
+-- Days rebuilt from the stored contract observations (seeded); a day
+-- the pass already wrote is never replaced.
+INSERT INTO true_values_daily (type_id, day, est_sell, sell_source, sell_samples, seeded)
+SELECT unnest(sqlc.arg(type_ids)::bigint[]), unnest(sqlc.arg(days)::date[]), unnest(sqlc.arg(est_sells)::float8[]),
+       unnest(sqlc.arg(sell_sources)::text[]), unnest(sqlc.arg(sell_samples)::bigint[]), true
+ON CONFLICT (type_id, day) DO NOTHING;
+
+-- name: PruneTrueValuesDaily :exec
+DELETE FROM true_values_daily WHERE day < sqlc.arg(before)::date;
+
+-- name: ListTrueValuesDaily :many
+-- One type's daily estimates since a day, oldest first: the item
+-- page's value-over-time line for items with no market history.
+SELECT day, est_sell, sell_source, sell_samples, seeded
+FROM true_values_daily
+WHERE type_id = sqlc.arg(type_id) AND day >= sqlc.arg(since)::date
+ORDER BY day;
