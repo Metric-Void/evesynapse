@@ -310,8 +310,11 @@ func medianRun(at func(int) float64, from, to int) float64 {
 // anchorFigures are the stored figures of one stats row an anchor is
 // read from.
 type anchorFigures struct {
-	typicalSell, typicalBuy            float64
 	iskTraded7d, avgOrders7d, avgVol7d float64
+	// value is the engine's estimated value at The Forge, the anchor
+	// where the item has no traded one (bookAnchor); never an outside
+	// fallback price. Only the fallback figures carry it.
+	value float64
 }
 
 // figuresOfStat reads a stats row's anchor figures; nil reads as none.
@@ -319,8 +322,7 @@ func figuresOfStat(r *db.MarketRegionStat) anchorFigures {
 	if r == nil {
 		return anchorFigures{}
 	}
-	return anchorFigures{typicalSell: r.TypicalSell, typicalBuy: r.TypicalBuy,
-		iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
+	return anchorFigures{iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
 }
 
 // tradedAnchor is the 7-day traded average when the item passes the
@@ -336,30 +338,27 @@ func (f anchorFigures) tradedAnchor(regionID int64) float64 {
 type anchorSource int
 
 const (
-	anchorOwnBook  anchorSource = iota // none: the side's own half nearest the spread
-	anchorTraded                       // the region's 7-day traded average
-	anchorUniverse                     // the Universe typical at its last sweep
+	anchorOwnBook anchorSource = iota // none: the side's own half nearest the spread
+	anchorTraded                      // the region's 7-day traded average
+	anchorValue                       // the engine's estimated value at The Forge
 )
 
-// typicalAnchor picks one side's anchor (Nate, 2026-12-01), first
-// available: the region's own 7-day traded average when the item
-// passes the activity floors there; the Universe region's typical for
-// the side; else 0, and trimSide anchors on the side's own orders.
-// own is the region's row, universe the Universe row (ignored for the
-// Universe region itself).
-func typicalAnchor(regionID int64, own, universe anchorFigures, buy bool) (float64, anchorSource) {
+// bookAnchor picks one side's anchor, first available: the region's
+// own 7-day traded average when the item passes the activity floors
+// there; the pricing engine's estimated value at The Forge (fallback's
+// value, never an outside fallback price); else 0, and trimSide
+// anchors on the side's own orders. Both sides take the same anchor:
+// the band around it is 5x wide each way. own is the region's row;
+// fallback carries the value (ignored for the Universe region itself).
+func bookAnchor(regionID int64, own, fallback anchorFigures) (float64, anchorSource) {
 	if p := own.tradedAnchor(regionID); p > 0 {
 		return p, anchorTraded
 	}
 	if regionID == marketUniverseRegion {
 		return 0, anchorOwnBook
 	}
-	p := universe.typicalSell
-	if buy {
-		p = universe.typicalBuy
-	}
-	if p > 0 {
-		return p, anchorUniverse
+	if fallback.value > 0 {
+		return fallback.value, anchorValue
 	}
 	return 0, anchorOwnBook
 }

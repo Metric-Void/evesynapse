@@ -1,7 +1,7 @@
 package appraise
 
-// The user-selected pricing basis: a hub region, a mode
-// (typical sell, typical buy, or split between them), and an
+// The user-selected pricing basis: a hub region, a mode (cost to
+// buy, instant sale, split between them, or estimated value), and an
 // optional percent modifier. It is part of every stored
 // snapshot, it pre-selects from URL parameters so a preset can
 // be linked, and the last one used is remembered -- an account
@@ -79,8 +79,8 @@ func (app *page) hubOptions(ctx context.Context, sel int64) module.RegionPicker 
 	return module.RegionPicker{Field: "hub", Value: sel, Label: "Valuation hub", Picks: app.deps.RegionPicks(ctx, ids, sel, nil)}
 }
 
-// hubName names a hub region for labels: "The Forge" reads as
-// "Forge" in "Our Forge typical (sell)".
+// hubShortName names a hub region for labels: "The Forge" reads as
+// "Forge" in "Our Forge estimated value".
 func hubShortName(name string) string {
 	return strings.TrimPrefix(name, "The ")
 }
@@ -255,7 +255,7 @@ func basisModeLong(mode string) string {
 }
 
 // tierLabelWithBasis words a price tier for readers, naming
-// the hub and mode for the typical family so a price is never
+// the hub for the hub-priced tiers so a price is never
 // ambiguous about its source. The basis-independent tiers
 // keep their plain labels.
 func tierLabelWithBasis(tier string, b pricingBasis) string {
@@ -272,7 +272,7 @@ func (b pricingBasis) label() string {
 	return b.HubName + " • " + basisModeLong(b.Mode)
 }
 
-// tierLabelForLine words one priced line's tier: a typical
+// tierLabelForLine words one priced line's tier: a hub-priced line
 // that spoke from a book other than the basis hub's -- the
 // global market's, the only other book the pricing core ever
 // speaks from -- names that market instead of the hub, so a

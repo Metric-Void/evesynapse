@@ -628,7 +628,7 @@ type AppraisedLine struct {
 	AsOf      time.Time
 	Priced    bool
 	// SourceRegionID is the region whose swept book spoke
-	// for a typical-tier price when it differs from the
+	// for a hub-priced line when it differs from the
 	// pricing basis's region: a global-market type (PLEX)
 	// priced at a hub speaks from the global market's book,
 	// and readers word its provenance from this, never from
@@ -1278,8 +1278,8 @@ type PriceSpark struct {
 	Line template.HTML
 }
 
-// TheForgeRegionID is the house price region: TypicalSells reads its
-// swept book, so a figure priced from it keys its hover card here.
+// TheForgeRegionID is the house price region: the pricing engine's
+// default hub, so a figure priced from its book keys its hover card here.
 const TheForgeRegionID int64 = 10000002
 
 // LiveFeed is one named Server-Sent Events broadcast: Serve holds a
@@ -1526,14 +1526,15 @@ type Deps interface {
 	// answer 204); a refusal is an *esi.StatusError.
 	PostESINoContent(ctx context.Context, token, path string, body any) error
 	// AppraiseLines prices a line list against the house price
-	// order from stored data only (own swept Forge typicals,
-	// then the stored true-value estimated sell, then the
-	// labeled Fuzzwork fallback inside its expiry, else
-	// unpriced). No ESI, no guide average, ever.
+	// order from stored data only (the pricing engine's Forge
+	// prices from our own swept orders, then the stored
+	// true-value estimated sell, then the labeled outside
+	// fallback inside its expiry, else unpriced). No ESI, no
+	// guide average, ever.
 	AppraiseLines(ctx context.Context, lines []AppraisalLine) (Appraisal, error)
 	// AppraiseLinesWithBasis prices like AppraiseLines under a
-	// user-selected basis: the hub region's stored typicals in
-	// the chosen mode, with the percent modifier applied on
+	// user-selected basis: the hub region's engine prices and
+	// walked orders in the chosen mode, with the percent modifier applied on
 	// top. Copy-median and abyssal-estimate lines keep their
 	// basis independence; only the percent modifier reaches
 	// them. Stored reads only, like AppraiseLines.

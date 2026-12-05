@@ -1228,18 +1228,37 @@ func (app *Application) houseValue(ctx context.Context, typeID, regionID int64, 
 	return value, note
 }
 
-// viewTypicalAnchors reads the anchors an item view trims its typicals
-// around (typicalAnchor): the region's own row, and the Universe row
-// only when the own row gives no traded anchor.
-func (app *Application) viewTypicalAnchors(ctx context.Context, regionID, typeID int64) (sell, buy float64) {
+// viewBookAnchor reads the anchor an item view trims its book figures
+// around (bookAnchor), for both sides: the region's own row, and the
+// engine's estimated value only when the own row gives no traded
+// anchor.
+func (app *Application) viewBookAnchor(ctx context.Context, regionID, typeID int64) float64 {
 	own := app.anchorRow(ctx, regionID, typeID)
-	var universe anchorFigures
+	var fallback anchorFigures
 	if regionID != marketUniverseRegion && own.tradedAnchor(regionID) <= 0 {
-		universe = app.anchorRow(ctx, marketUniverseRegion, typeID)
+		fallback.value = app.valueAnchors(ctx, []int64{typeID})[typeID]
 	}
-	sell, _ = typicalAnchor(regionID, own, universe, false)
-	buy, _ = typicalAnchor(regionID, own, universe, true)
-	return sell, buy
+	anchor, _ := bookAnchor(regionID, own, fallback)
+	return anchor
+}
+
+// valueAnchors is the engine's estimated value at The Forge for a set
+// of types in one read, the book anchor where an item has no traded
+// one. An outside fallback price is never an anchor; a type without an
+// own value is absent.
+func (app *Application) valueAnchors(ctx context.Context, typeIDs []int64) map[int64]float64 {
+	out := make(map[int64]float64, len(typeIDs))
+	prices, err := app.GetItemPrices(ctx, defaultMarketRegion, typeIDs)
+	if err != nil {
+		logging.Warnf("market: value anchors: %v", err)
+		return out
+	}
+	for id, p := range prices {
+		if p.Mark > 0 && p.Source != pricing.SourceOutsideFallback {
+			out[id] = p.Mark
+		}
+	}
+	return out
 }
 
 // anchorRow is one stats row's anchor figures: from the resident stat
@@ -1289,7 +1308,7 @@ type itemBookFigures struct {
 // price-ascending, buys price-descending): a live, fetched or recently
 // cached book, or the stored top rows. station is the region's hub
 // station, 0 for a region without one; the typicals trim around the
-// anchors (viewTypicalAnchors).
+// anchors (viewBookAnchor).
 func orderFigures(sells, buys []esi.MarketOrder, station int64, sellAnchor, buyAnchor float64) itemBookFigures {
 	fig := itemBookFigures{sellOrders: len(sells), buyOrders: len(buys)}
 	seen := make(map[int64]bool)
@@ -1376,8 +1395,8 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 			sells, buys = ls, lb
 			item.bookPath = "live"
 		} else {
-			sellAnchor, buyAnchor := app.viewTypicalAnchors(ctx, regionID, typeID)
-			sells, buys, fig = held.itemView(typeID, maxExpandedMarketOrders, sellAnchor, buyAnchor)
+			anchor := app.viewBookAnchor(ctx, regionID, typeID)
+			sells, buys, fig = held.itemView(typeID, maxExpandedMarketOrders, anchor, anchor)
 			presorted, heldView = true, true
 			item.BookStoredAt, item.BookSweptAt = ageText(time.Now(), held.sweptAt), held.sweptAt
 			item.bookPath = "held"
@@ -1422,7 +1441,8 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		// anchors needed.
 		var sellAnchor, buyAnchor float64
 		if fromSnapshot == nil {
-			sellAnchor, buyAnchor = app.viewTypicalAnchors(ctx, regionID, typeID)
+			sellAnchor = app.viewBookAnchor(ctx, regionID, typeID)
+			buyAnchor = sellAnchor
 		}
 		fig = orderFigures(sells, buys, marketHubStations[regionID], sellAnchor, buyAnchor)
 	}

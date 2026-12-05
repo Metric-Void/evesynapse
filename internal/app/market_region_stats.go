@@ -468,17 +468,18 @@ type typeAnchors struct {
 // sideAnchor is one side's anchor (0: the side anchors on its own
 // orders) and the range (low, high) its source expects: the 30-day
 // P10 to P90 of daily average traded prices for a traded anchor, the
-// Universe book's trimmed 9-in-10 band for a Universe anchor; 0, 0
+// Universe book's trimmed 9-in-10 band for a value anchor; 0, 0
 // when unknown.
 type sideAnchor struct {
 	price  float64
 	expect [2]float64
 }
 
-// typicalAnchors reads the anchors (typicalAnchor) of the items a
-// region's sweep writes, in two batch reads made before the write
-// replaces the rows: the region's own stats rows and the Universe
-// region's, as stored at their last sweeps.
+// typicalAnchors reads the anchors (bookAnchor) of the items a
+// region's sweep writes, in batch reads made before the write replaces
+// the rows: the region's own stats rows, the engine's estimated values
+// at The Forge, and the Universe region's rows (for the expected band
+// around a value anchor), as stored at their last sweeps.
 func (app *Application) typicalAnchors(ctx context.Context, regionID int64, typeIDs []int64, now time.Time) (map[int64]typeAnchors, error) {
 	out := make(map[int64]typeAnchors, len(typeIDs))
 	if len(typeIDs) == 0 {
@@ -489,25 +490,27 @@ func (app *Application) typicalAnchors(ctx context.Context, regionID int64, type
 		return nil, err
 	}
 	universe := map[int64]anchorFigures{}
+	values := map[int64]float64{}
 	var universeBook *hubBook
 	if regionID != marketUniverseRegion {
 		if universe, err = app.anchorFiguresFor(ctx, marketUniverseRegion, typeIDs); err != nil {
 			return nil, err
 		}
 		universeBook = app.heldHubBook(marketUniverseRegion)
+		values = app.valueAnchors(ctx, typeIDs)
 	}
 	today := histToday(now)
 	for _, typeID := range typeIDs {
+		price, source := bookAnchor(regionID, own[typeID], anchorFigures{value: values[typeID]})
 		var a typeAnchors
 		for _, buy := range []bool{false, true} {
-			price, source := typicalAnchor(regionID, own[typeID], universe[typeID], buy)
 			side := sideAnchor{price: price}
 			switch source {
 			case anchorTraded:
 				if app.historyMemOn() {
 					side.expect = tradedBand30d(app.histMem.get(marketKey{RegionID: regionID, TypeID: typeID}), today)
 				}
-			case anchorUniverse:
+			case anchorValue:
 				side.expect = universeBand(universeBook, typeID, universe[typeID], buy)
 			}
 			if buy {
@@ -530,8 +533,7 @@ func (app *Application) anchorFiguresFor(ctx context.Context, regionID int64, ty
 	}
 	out := make(map[int64]anchorFigures, len(rows))
 	for _, r := range rows {
-		out[r.TypeID] = anchorFigures{typicalSell: r.TypicalSell, typicalBuy: r.TypicalBuy,
-			iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
+		out[r.TypeID] = anchorFigures{iskTraded7d: r.IskTraded7d, avgOrders7d: r.AvgOrders7d, avgVol7d: r.AvgVol7d}
 	}
 	return out, nil
 }
@@ -557,7 +559,7 @@ func universeBand(book *hubBook, typeID int64, universe anchorFigures, buy bool)
 	if buy {
 		at = func(i int) float64 { return side[n-1-i].Price }
 	}
-	anchor, _ := typicalAnchor(marketUniverseRegion, universe, anchorFigures{}, buy)
+	anchor, _ := bookAnchor(marketUniverseRegion, universe, anchorFigures{})
 	t := trimSorted(len(side), at, anchor)
 	return [2]float64{t.Low90, t.High90}
 }
