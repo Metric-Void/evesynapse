@@ -297,7 +297,7 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 	case module.AppraisalTierSellDepth:
 		return "Walked global PLEX sell orders"
 	case module.AppraisalTierOwnSplit:
-		return "Halfway between global PLEX buy and sell"
+		return "Global PLEX market Split"
 	}
 	return tierLabelWithBasis(tier, b)
 }

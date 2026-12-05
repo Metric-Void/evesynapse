@@ -972,7 +972,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Halfway between Domain buy and sell", "Priced halfway between buying and selling in Domain at 90%: the cost of buying each line from the sell orders and the instant sale into the buy orders.")
+		"810.00", "Domain Split", "Priced halfway between buying and selling in Domain at 90%: the cost of buying each line from the sell orders and the instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.
@@ -981,7 +981,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		t.Fatalf("remembered-basis appraisal: status %d, want 303", code)
 	}
 	_, body = getWithCookies(t, app, headerCookies(header), header.Get("Location"))
-	mustContain(t, "remembered basis", body, "810.00", "Halfway between Domain buy and sell")
+	mustContain(t, "remembered basis", body, "810.00", "Domain Split")
 
 	// A hub with no stored typical for the type does not
 	// borrow The Forge's: Heimatar has no Tritanium row, no
@@ -1028,7 +1028,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	_, body = getAnon(t, app, newShare)
 	mustContain(t, "repriced at forge", body, "650.00", "Our Forge fill buy price")
 	_, body = getAnon(t, app, share)
-	mustContain(t, "original after reprice", body, "810.00", "Halfway between Domain buy and sell")
+	mustContain(t, "original after reprice", body, "810.00", "Domain Split")
 	if n := appraisalRowCount(t, conn); n < 3 {
 		t.Fatalf("rows = %d, want the originals and the reprice stored separately", n)
 	}

@@ -1307,6 +1307,12 @@ var pgStatsDailyHubBestsSchema string
 //go:embed schema_pg/222_best_moves.sql
 var pgBestMovesSchema string
 
+// Step 223: no spread percentage on a joke bid, cleared once for the
+// rows no sweep has rewritten since the rule landed.
+//
+//go:embed schema_pg/223_spread_joke_bid_backfill.sql
+var pgSpreadJokeBidBackfillSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1556,6 +1562,7 @@ func schemaSteps() []schemaStep {
 		{220, "traded_avg_7d", pgTradedAvg7dSchema, ""},
 		{221, "stats_daily_hub_bests", pgStatsDailyHubBestsSchema, ""},
 		{222, "best_moves", pgBestMovesSchema, ""},
+		{223, "spread_joke_bid_backfill", pgSpreadJokeBidBackfillSchema, ""},
 	}
 }
 
