@@ -3687,6 +3687,45 @@ func (q *Queries) ListMarketStatsFallbackForTypes(ctx context.Context, arg ListM
 	return items, nil
 }
 
+const listMarketValueMovesByType = `-- name: ListMarketValueMovesByType :many
+SELECT region_id, chg_7d
+FROM market_value_moves
+WHERE type_id = $1 AND region_id = ANY($2::bigint[])
+`
+
+type ListMarketValueMovesByTypeParams struct {
+	TypeID    int64   `json:"type_id"`
+	RegionIds []int64 `json:"region_ids"`
+}
+
+type ListMarketValueMovesByTypeRow struct {
+	RegionID int64           `json:"region_id"`
+	Chg7d    sql.NullFloat64 `json:"chg_7d"`
+}
+
+// One type's stored value moves (schema 214) in the regions asked for:
+// the item page's regions table reads its 7-day value change here (the
+// live value against its daily close 7-9 days back), never at render.
+func (q *Queries) ListMarketValueMovesByType(ctx context.Context, arg ListMarketValueMovesByTypeParams) ([]ListMarketValueMovesByTypeRow, error) {
+	rows, err := q.db.Query(ctx, listMarketValueMovesByType, arg.TypeID, arg.RegionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketValueMovesByTypeRow
+	for rows.Next() {
+		var i ListMarketValueMovesByTypeRow
+		if err := rows.Scan(&i.RegionID, &i.Chg7d); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketValueSparks = `-- name: ListMarketValueSparks :many
 SELECT type_id, spark_30d, low_30d, high_30d, mean_30d
 FROM market_value_moves
@@ -5003,6 +5042,42 @@ func (q *Queries) ListTradefinderRoutes(ctx context.Context, arg ListTradefinder
 			&i.DestDailyVolume,
 			&i.OriginSellVolume,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTypeTradedRegions = `-- name: ListTypeTradedRegions :many
+SELECT region_id, avg_daily_volume_30d
+FROM market_region_stats
+WHERE type_id = $1 AND avg_daily_volume_30d > 0
+ORDER BY (region_id = 10000002) DESC, avg_daily_volume_30d DESC, region_id
+LIMIT 5
+`
+
+type ListTypeTradedRegionsRow struct {
+	RegionID          int64   `json:"region_id"`
+	AvgDailyVolume30d float64 `json:"avg_daily_volume_30d"`
+}
+
+// The regions where one type has traded over the last 30 days, The
+// Forge first, then by units traded a day: the item page charts its
+// price history in the first. Bounded by the market's regions.
+func (q *Queries) ListTypeTradedRegions(ctx context.Context, typeID int64) ([]ListTypeTradedRegionsRow, error) {
+	rows, err := q.db.Query(ctx, listTypeTradedRegions, typeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTypeTradedRegionsRow
+	for rows.Next() {
+		var i ListTypeTradedRegionsRow
+		if err := rows.Scan(&i.RegionID, &i.AvgDailyVolume30d); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
