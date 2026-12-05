@@ -4536,25 +4536,29 @@ func (q *Queries) ListSDERegionNames(ctx context.Context, regionIds []int64) ([]
 const listScannerOpportunities = `-- name: ListScannerOpportunities :many
 SELECT type_id, location_id, best_sell, best_buy, sell_volume, buy_volume, daily_volume
 FROM (
-    SELECT ss.type_id, ss.location_id, ss.best_sell, ss.best_buy,
-           ss.sell_volume, ss.buy_volume,
+    SELECT ss.type_id, ss.location_id,
+           (CASE WHEN $2::bigint > 0 THEN COALESCE(p.ask_best, 0) ELSE ss.best_sell END)::double precision AS best_sell,
+           (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END)::double precision AS best_buy,
+           ss.sell_volume,
+           (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_near_vol, 0) ELSE ss.buy_volume END)::bigint AS buy_volume,
            COALESCE(rs.avg_daily_volume, 0) AS daily_volume,
-           (ss.best_sell - ss.best_buy) * LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) AS profit
+           ((CASE WHEN $2::bigint > 0 THEN COALESCE(p.ask_best, 0) ELSE ss.best_sell END) - (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END)) * LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_near_vol, 0) ELSE ss.buy_volume END)::double precision) AS profit
     FROM market_station_stats ss
     LEFT JOIN market_region_stats rs ON rs.region_id = ss.region_id AND rs.type_id = ss.type_id
     LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
     WHERE ss.region_id = $1
-      AND ss.best_buy > 0
-      AND ss.best_sell > ss.best_buy
+      AND ($2::bigint <= 0 OR ss.location_id = $2::bigint)
+      AND (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END) > 0
+      AND (CASE WHEN $2::bigint > 0 THEN COALESCE(p.ask_best, 0) ELSE ss.best_sell END) > (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END)
       AND ss.sell_orders >= 3
-      AND ss.buy_orders >= 3
-      AND (ss.best_sell - ss.best_buy) / ss.best_buy * 100 >= $2
-      AND COALESCE(rs.avg_daily_volume, 0) >= $3::bigint
-      AND ($4::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= $4::double precision)
-      AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) > 0
-      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_sell <= p.mark * 10)
-      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_buy >= 0.1 * p.mark)
-      AND (COALESCE(p.sell, 0) <= 0 OR ss.best_buy <= p.sell)
+      AND (CASE WHEN $2::bigint > 0 THEN GREATEST(ss.buy_orders, COALESCE(p.bid_near_orders, 0)) ELSE ss.buy_orders END) >= 3
+      AND ((CASE WHEN $2::bigint > 0 THEN COALESCE(p.ask_best, 0) ELSE ss.best_sell END) - (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END)) / (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END) * 100 >= $3
+      AND COALESCE(rs.avg_daily_volume, 0) >= $4::bigint
+      AND ($5::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= $5::double precision)
+      AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_near_vol, 0) ELSE ss.buy_volume END)::double precision) > 0
+      AND (COALESCE(p.mark, 0) <= 0 OR (CASE WHEN $2::bigint > 0 THEN COALESCE(p.ask_best, 0) ELSE ss.best_sell END) <= p.mark * 10)
+      AND (COALESCE(p.mark, 0) <= 0 OR (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END) >= 0.1 * p.mark)
+      AND (COALESCE(p.sell, 0) <= 0 OR (CASE WHEN $2::bigint > 0 THEN COALESCE(p.bid_best, 0) ELSE ss.best_buy END) <= p.sell)
       AND (COALESCE(rs.sell_far, 0) & 2) = 0
       AND (COALESCE(rs.buy_far, 0) & 2) = 0
       AND (p.type_id IS NULL OR (
@@ -4565,15 +4569,16 @@ FROM (
       ))
 ) ranked
 ORDER BY profit DESC, type_id, location_id
-LIMIT $5::bigint
+LIMIT $6::bigint
 `
 
 type ListScannerOpportunitiesParams struct {
-	RegionID  int64   `json:"region_id"`
-	MinSpread float64 `json:"min_spread"`
-	MinVolume int64   `json:"min_volume"`
-	MinIsk    float64 `json:"min_isk"`
-	RowCap    int64   `json:"row_cap"`
+	RegionID     int64   `json:"region_id"`
+	HubStationID int64   `json:"hub_station_id"`
+	MinSpread    float64 `json:"min_spread"`
+	MinVolume    int64   `json:"min_volume"`
+	MinIsk       float64 `json:"min_isk"`
+	RowCap       int64   `json:"row_cap"`
 }
 
 type ListScannerOpportunitiesRow struct {
@@ -4606,9 +4611,16 @@ type ListScannerOpportunitiesRow struct {
 // of what trades, what sellers hold, and what buyers want. The rank
 // is gross; the page re-ranks net of the viewer's fees on the same
 // two prices.
+// With hub_station_id set (Hub Station Only), only the hub station's
+// rows are read and their prices are the engine's hub-scoped bests
+// (market_item_prices ask_best / bid_best: sells at the hub station,
+// buys whose range reaches it, pricing.InHubScope), the buy side sized
+// by the units near that best (bid_near_vol): a station row's own best
+// buy misses the ranged buys that reach it.
 func (q *Queries) ListScannerOpportunities(ctx context.Context, arg ListScannerOpportunitiesParams) ([]ListScannerOpportunitiesRow, error) {
 	rows, err := q.db.Query(ctx, listScannerOpportunities,
 		arg.RegionID,
+		arg.HubStationID,
 		arg.MinSpread,
 		arg.MinVolume,
 		arg.MinIsk,
@@ -5199,10 +5211,11 @@ const listValueTrendForTypes = `-- name: ListValueTrendForTypes :many
 SELECT p.type_id, p.mark,
        COALESCE(s.traded_avg_7d, 0)::double precision AS traded_avg_7d,
        COALESCE(s.traded_avg_30d, 0)::double precision AS traded_avg_30d,
-       s.ma_trend_pct, v.chg_7d
+       s.ma_trend_pct, v.chg_7d, tv.est_sell AS true_value
 FROM market_item_prices p
 LEFT JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_id
 LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
+LEFT JOIN true_values tv ON tv.type_id = p.type_id AND tv.sell_source <> ''
 WHERE p.region_id = $1 AND p.type_id = ANY($2::bigint[])
 `
 
@@ -5218,11 +5231,13 @@ type ListValueTrendForTypesRow struct {
 	TradedAvg30d float64         `json:"traded_avg_30d"`
 	MaTrendPct   sql.NullFloat64 `json:"ma_trend_pct"`
 	Chg7d        sql.NullFloat64 `json:"chg_7d"`
+	TrueValue    sql.NullFloat64 `json:"true_value"`
 }
 
 // The estimated value (Mark), the stored VWAP (7d) / VWAP (30d) and
-// their trend (schema 220), and the value's 7-day move (schema 214) for
-// a bounded list of types in one region: Trade Ideas pairs momentum
+// their trend (schema 220), the value's 7-day move (schema 214) and the
+// stored true value (contract evidence; NULL with none) for a bounded
+// list of types in one region: Trade Ideas pairs momentum
 // with the value anchor (markethistory.ReadValueTrend) on its rows.
 func (q *Queries) ListValueTrendForTypes(ctx context.Context, arg ListValueTrendForTypesParams) ([]ListValueTrendForTypesRow, error) {
 	rows, err := q.db.Query(ctx, listValueTrendForTypes, arg.RegionID, arg.TypeIds)
@@ -5240,6 +5255,7 @@ func (q *Queries) ListValueTrendForTypes(ctx context.Context, arg ListValueTrend
 			&i.TradedAvg30d,
 			&i.MaTrendPct,
 			&i.Chg7d,
+			&i.TrueValue,
 		); err != nil {
 			return nil, err
 		}

@@ -180,7 +180,7 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 		t.Fatalf("seed thin isk_traded_7d: %v", err)
 	}
 
-	view := scanner.BuildView(ctx, app, url.Values{})
+	view := scanner.BuildView(ctx, app, url.Values{"hub": {"0"}})
 	if !view.HasData || len(view.Rows) != 2 {
 		t.Fatalf("scanner rows: %d (hasData %v), want 2", len(view.Rows), view.HasData)
 	}
@@ -195,18 +195,18 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 	}
 
 	// Clearing minisk admits the thin-ISK item.
-	view = scanner.BuildView(ctx, app, url.Values{"minisk": {"0"}})
+	view = scanner.BuildView(ctx, app, url.Values{"minisk": {"0"}, "hub": {"0"}})
 	if len(view.Rows) != 3 {
 		t.Fatalf("minisk=0 rows: %d, want 3 (including thin item)", len(view.Rows))
 	}
 
 	// Filters: a 200% spread floor drops everything; a sold-per-day
 	// floor of 50 keeps only Pyerite (100/day).
-	view = scanner.BuildView(ctx, app, url.Values{"minspread": {"200"}})
+	view = scanner.BuildView(ctx, app, url.Values{"minspread": {"200"}, "hub": {"0"}})
 	if len(view.Rows) != 0 {
 		t.Fatalf("200%% spread floor rows: %d, want 0", len(view.Rows))
 	}
-	view = scanner.BuildView(ctx, app, url.Values{"minvol": {"50"}})
+	view = scanner.BuildView(ctx, app, url.Values{"minvol": {"50"}, "hub": {"0"}})
 	if len(view.Rows) != 1 || view.Rows[0].TypeID != 35 {
 		t.Fatalf("minvol 50 rows: %+v, want only type 35", view.Rows)
 	}
@@ -229,7 +229,7 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 		}
 		seedScannerVolume(t, conn, q, 10000002, typeID, 10)
 	}
-	view = scanner.BuildView(ctx, app, url.Values{})
+	view = scanner.BuildView(ctx, app, url.Values{"hub": {"0"}})
 	if len(view.Rows) != scannerRowCap {
 		t.Fatalf("capped scanner rows: %d, want %d", len(view.Rows), scannerRowCap)
 	}
@@ -304,7 +304,7 @@ func TestScannerSuppressesThinAndImplausibleBooks(t *testing.T) {
 		}
 	}
 
-	view := scanner.BuildView(ctx, app, url.Values{})
+	view := scanner.BuildView(ctx, app, url.Values{"hub": {"0"}})
 	if !view.HasData {
 		t.Fatal("scanner has no data after seeding station rows")
 	}
@@ -363,7 +363,7 @@ func TestScannerPageRendersStoredRowsZeroOutbound(t *testing.T) {
 	seedScannerVolume(t, conn, q, 10000002, 34, 20)
 
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Alpha")
-	code, body := getPage(t, app, cookie, "/market/scanner/?region=10000002")
+	code, body := getPage(t, app, cookie, "/market/scanner/?region=10000002&hub=0")
 	if code != http.StatusOK {
 		t.Fatalf("scanner page: status %d", code)
 	}
@@ -447,7 +447,7 @@ func TestScannerProfitRankingAndCapInSQL(t *testing.T) {
 		seedScannerVolume(t, conn, q, 10000002, typeID, 10)
 	}
 
-	view := scanner.BuildView(ctx, app, url.Values{})
+	view := scanner.BuildView(ctx, app, url.Values{"hub": {"0"}})
 	if !view.HasData {
 		t.Fatal("scanner has no data after seeding 105 rows")
 	}
