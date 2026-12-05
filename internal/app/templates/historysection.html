@@ -92,6 +92,26 @@
   {{else}}
   <p><small>Price history for this item isn't ready yet. Check back soon.</small></p>
   {{end}}
+  {{else if eq .HistoryState "value"}}
+  {{with .Chart}}{{$c := .}}
+  <div class="viz-head">
+    <span class="mt-modes viz-ranges">
+      {{range $.RangePills}}<a href="{{.URL}}" data-no-swap data-history-fragment="{{.FragURL}}" data-range="{{.Key}}"{{if .Active}} class="active" aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+    </span>
+  </div>
+  <div class="pchart">
+  <div class="chart-legend">
+    <span class="legend-item"><span class="legend-swatch legend-value" aria-hidden="true"></span>{{$.ValueSource}}</span>
+  </div>
+  <svg viewBox="0 0 {{$c.Width}} {{$c.Height}}" width="100%" role="img" aria-label="{{$.ValueSource}}, {{$c.From}} to {{$c.To}}">
+    {{range $c.PriceTicks}}<line class="chart-gridline price-gridline {{.Class}}" x1="0" y1="{{.Y}}" x2="{{$c.Width}}" y2="{{.Y}}"/>{{end}}
+    <polyline class="chart-value" points="{{$c.ValuePoints}}"/>
+    {{range $c.PriceTicks}}<text class="chart-axis-label price-axis {{.Class}}" x="2" y="{{.LabelY}}">{{.Label}}</text>{{end}}
+    {{range $c.DateTicks}}<text class="chart-axis-label chart-date-tick {{.Class}}" x="{{.X}}" y="{{$c.Height}}" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}
+  </svg>
+  </div>
+  {{end}}
+  <p><small>{{if $.Stats}}Only {{$.Stats.Days}} {{if eq $.Stats.Days 1}}day{{else}}days{{end}} of recorded trades in {{$.RegionName}}, too few to chart{{else}}No trade history in {{$.RegionName}} to chart{{end}}. Shown instead: {{$.ValueSource}}, {{$.Chart.From}} to {{$.Chart.To}}.</small></p>
   {{else if eq .HistoryState "few"}}
   {{if .Stats}}
   <p><small>Only {{.Stats.Days}} {{if eq .Stats.Days 1}}day{{else}}days{{end}} of recorded trades in {{.RegionName}}: not enough history to chart yet. Average {{.Stats.Mean}} ISK · low {{.Stats.Min}} · high {{.Stats.Max}} · latest {{.Stats.Latest}} ({{.Stats.LastDay}}).{{if .HistoryLastDay}} Last trades {{.HistoryLastDay}}.{{end}}</small></p>

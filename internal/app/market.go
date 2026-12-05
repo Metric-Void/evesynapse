@@ -327,6 +327,10 @@ type marketItem struct {
 	// when trading stopped instead of implying the chart is
 	// current.
 	HistoryLastDay string
+	// ValueSource words what the value-over-time chart draws when the
+	// item has too little trade history to chart (HistoryState value):
+	// daily value closes in a region, or contract evidence.
+	ValueSource    string
 	Watched        bool
 	WatchThreshold float64
 	// ScopeParam is the raw ?scope= value behind the spread
@@ -837,6 +841,7 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 			if item != nil {
 				item.HistoryState = markethistory.StateEmpty
 				item.HistoryPending = false
+				app.attachValueHistory(ctx, item, typeID, regionID)
 			}
 			return
 		}
@@ -854,6 +859,11 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 	if item == nil {
 		return
 	}
+	defer func() {
+		if item.HistoryState == markethistory.StateFew || item.HistoryState == markethistory.StateEmpty {
+			app.attachValueHistory(ctx, item, typeID, regionID)
+		}
+	}()
 	// The Average price card's sparkline: the last 30 stored
 	// days, from the same rows the chart below is drawn from.
 	sparkRows := win
@@ -909,6 +919,61 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 		}); err == nil {
 			item.Watched = true
 			item.WatchThreshold = entry.ThresholdPct
+		}
+	}
+}
+
+// attachValueHistory draws the estimated value over time for an item
+// with too little trade history in regionID to chart: the value's daily
+// closes (market_region_stats_daily mark) in regionID, else The Forge,
+// else the global market; else, for contract-only and rare items, the
+// daily true value (true_values_daily). Nothing changes when none has
+// two days. Bounded reads of stored rows only.
+func (app *Application) attachValueHistory(ctx context.Context, item *marketItem, typeID, regionID int64) {
+	_, displayDays := vizRangeDays(item.ChartRange)
+	since := time.Now().UTC().AddDate(0, 0, -displayDays)
+	seen := make(map[int64]bool, 3)
+	for _, rid := range []int64{regionID, defaultMarketRegion, globalMarketRegion} {
+		if seen[rid] {
+			continue
+		}
+		seen[rid] = true
+		marks, err := app.queries.ListMarketRegionStatsDailyMarks(ctx, db.ListMarketRegionStatsDailyMarksParams{
+			RegionID: rid, TypeID: typeID, Since: since.Format(markethistory.DateLayout),
+		})
+		if err != nil {
+			logging.Errorf("market: value closes for type %d in region %d: %v", typeID, rid, err)
+			continue
+		}
+		days := make([]markethistory.ValueDay, 0, len(marks))
+		for _, m := range marks {
+			if m.Mark > 0 {
+				days = append(days, markethistory.ValueDay{Date: m.Day, Value: m.Mark})
+			}
+		}
+		if c, ok := markethistory.BuildValueChart(days, displayDays); ok {
+			name, _ := app.marketRegionName(ctx, rid)
+			item.Chart, item.HistoryState = &c, markethistory.StateValue
+			item.ValueSource = "Estimated value, daily close in " + name
+			return
+		}
+	}
+	rows, err := app.queries.ListTrueValuesDaily(ctx, db.ListTrueValuesDailyParams{TypeID: typeID, Since: since})
+	if err != nil {
+		logging.Errorf("market: daily true values for type %d: %v", typeID, err)
+		return
+	}
+	days := make([]markethistory.ValueDay, 0, len(rows))
+	seeded := false
+	for _, r := range rows {
+		days = append(days, markethistory.ValueDay{Date: r.Day.Format(markethistory.DateLayout), Value: r.EstSell})
+		seeded = seeded || r.Seeded
+	}
+	if c, ok := markethistory.BuildValueChart(days, displayDays); ok {
+		item.Chart, item.HistoryState = &c, markethistory.StateValue
+		item.ValueSource = "Estimated value from contract evidence"
+		if seeded {
+			item.ValueSource += " (earlier days rebuilt from stored contract sales)"
 		}
 	}
 }

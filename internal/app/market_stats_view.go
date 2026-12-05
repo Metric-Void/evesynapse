@@ -42,7 +42,7 @@ type marketRegionStatRow struct {
 // ItemPrice. close7 is the region's daily Mark close 7 days before (0
 // when none); sweptAt the region's latest sweep stamp, when later than
 // the row's own.
-func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, close7 float64, sweptAt, now time.Time) bool {
+func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, chg7 sql.NullFloat64, sweptAt, now time.Time) bool {
 	if ip.Mark <= 0 && ip.Ask <= 0 && ip.Bid <= 0 {
 		return false
 	}
@@ -60,8 +60,8 @@ func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, close7 float
 	} else {
 		row.Source = fallbackSourceLabel
 	}
-	if close7 > 0 && ip.Mark > 0 {
-		row.Chg7 = newTrendFigure(sql.NullFloat64{Float64: (ip.Mark/close7 - 1) * 100, Valid: true})
+	if chg7.Valid && ip.Mark > 0 {
+		row.Chg7 = newTrendFigure(chg7)
 	}
 	asOf := ip.UpdatedAt
 	if sweptAt.After(asOf) {
@@ -71,23 +71,23 @@ func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, close7 float
 	return true
 }
 
-// markCloses7 reads typeID's daily Mark close 7 days before now in each
-// of regionIDs: one bounded read (a primary-key lookup per region).
-func (app *Application) markCloses7(ctx context.Context, typeID int64, regionIDs []int64, now time.Time) map[int64]float64 {
-	out := make(map[int64]float64, len(regionIDs))
+// valueChanges7 reads typeID's stored 7-day value change in each of
+// regionIDs (market_value_moves chg_7d: the live value against its
+// daily close 7-9 days back), one bounded read.
+func (app *Application) valueChanges7(ctx context.Context, typeID int64, regionIDs []int64, now time.Time) map[int64]sql.NullFloat64 {
+	out := make(map[int64]sql.NullFloat64, len(regionIDs))
 	if len(regionIDs) == 0 {
 		return out
 	}
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -7)
-	rows, err := app.queries.ListMarketItemPriceMarksAt(ctx, db.ListMarketItemPriceMarksAtParams{
-		RegionIds: regionIDs, TypeID: typeID, PriceDate: day,
+	rows, err := app.queries.ListMarketValueMovesByType(ctx, db.ListMarketValueMovesByTypeParams{
+		TypeID: typeID, RegionIds: regionIDs,
 	})
 	if err != nil {
-		logging.Errorf("market: value closes for type %d: %v", typeID, err)
+		logging.Errorf("market: value moves for type %d: %v", typeID, err)
 		return out
 	}
 	for _, r := range rows {
-		out[r.RegionID] = r.Mark
+		out[r.RegionID] = r.Chg7d
 	}
 	return out
 }
@@ -122,7 +122,7 @@ func (app *Application) attachRegionStats(ctx context.Context, item *marketItem)
 		ids = append(ids, region.ID)
 	}
 	ids = append(ids, globalMarketRegion)
-	closes := app.markCloses7(ctx, item.TypeID, ids, now)
+	closes := app.valueChanges7(ctx, item.TypeID, ids, now)
 	item.RegionStats = item.RegionStats[:0]
 	for _, region := range marketRegions {
 		row := marketRegionStatRow{

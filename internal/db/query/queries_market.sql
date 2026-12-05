@@ -2357,3 +2357,21 @@ FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = sqlc.arg(type_id)
   AND day >= sqlc.arg(since)::text AND mark > 0
 ORDER BY day;
+
+-- name: ListMarketValueMovesByType :many
+-- One type's stored value moves (schema 214) in the regions asked for:
+-- the item page's regions table reads its 7-day value change here (the
+-- live value against its daily close 7-9 days back), never at render.
+SELECT region_id, chg_7d
+FROM market_value_moves
+WHERE type_id = sqlc.arg(type_id) AND region_id = ANY(sqlc.arg(region_ids)::bigint[]);
+
+-- name: ListTypeTradedRegions :many
+-- The regions where one type has traded over the last 30 days, The
+-- Forge first, then by units traded a day: the item page charts its
+-- price history in the first. Bounded by the market's regions.
+SELECT region_id, avg_daily_volume_30d
+FROM market_region_stats
+WHERE type_id = sqlc.arg(type_id) AND avg_daily_volume_30d > 0
+ORDER BY (region_id = 10000002) DESC, avg_daily_volume_30d DESC, region_id
+LIMIT 5;

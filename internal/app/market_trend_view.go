@@ -452,7 +452,7 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 		}
 	}
 	now := time.Now().UTC()
-	closes := app.markCloses7(ctx, item.TypeID, ids, now)
+	closes := app.valueChanges7(ctx, item.TypeID, ids, now)
 	out := make([]marketRegionStatRow, 0, len(ids))
 	for _, id := range ids {
 		name := names[id]

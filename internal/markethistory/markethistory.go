@@ -50,6 +50,9 @@ const (
 	StateEmpty   = "empty"   // fetched: ESI has no trades
 	StateFew     = "few"     // a few rows: summary, no chart
 	StateChart   = "chart"   // enough rows for the chart
+	// StateValue: too little trade history to chart, so the section draws
+	// the estimated value over time instead (BuildValueChart).
+	StateValue = "value"
 )
 
 // ChangePct computes the percent change of a type's daily
@@ -353,6 +356,39 @@ func FormatCompactAxisNumber(v float64) string {
 // averages, both moving averages and the band share that scale.
 func BuildPriceChartRange(rows []db.MarketHistory, display int, opts ChartOptions) (PriceChart, bool) {
 	return buildChart(rows, display, opts, false)
+}
+
+// ValueDay is one day of an estimated value: its date (DateLayout) and
+// value in ISK.
+type ValueDay struct {
+	Date  string
+	Value float64
+}
+
+// BuildValueChart draws an estimated value's daily line (oldest first)
+// for an item with too little trade history to chart: the price chart's
+// value line, axes and date ticks alone, with no average, volume, moving
+// averages or day table (no trades to show). display is the number of
+// newest days drawn; ok is false under two days.
+func BuildValueChart(days []ValueDay, display int) (PriceChart, bool) {
+	if len(days) < 2 {
+		return PriceChart{}, false
+	}
+	rows := make([]db.MarketHistory, len(days))
+	values := make(map[string]float64, len(days))
+	for i, d := range days {
+		rows[i] = db.MarketHistory{Date: d.Date, Average: d.Value, Highest: d.Value, Lowest: d.Value}
+		values[d.Date] = d.Value
+	}
+	c, ok := BuildPriceChartRange(rows, display, ChartOptions{Values: values})
+	if !ok || c.ValuePoints == "" {
+		return PriceChart{}, false
+	}
+	c.Points, c.SmoothPath, c.AreaPath, c.MA7Path = "", "", "", ""
+	c.MA30Points, c.ChannelPoints, c.OrdersPoints = "", "", ""
+	c.Wicks, c.Bars, c.Dots, c.Recent = nil, nil, nil, nil
+	c.VolumeTicks, c.OrderTicks = nil, nil
+	return c, true
 }
 
 func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy bool) (PriceChart, bool) {
