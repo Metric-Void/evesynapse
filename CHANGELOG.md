@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.7.2] - 2026-12-04
+## [v1.0.7.3] - 2026-12-05
+
+Automated build of EveSynapse v1.0.7.3. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Fix red main tests: negative cache window and corp asset name seeds by @miko in #762
+* Uses standard trading labels and pairs VWAP momentum with the estimated value by @natemsz in #760
+* Gives chart series their own colors and shows the moving-average trend on Trends by @natemsz in #759
+* Edits basket quantities in place by @natemsz in #757
+* Charts value over time for items with little trade history by @natemsz in #756
+* Triggers price changes on stored moving averages and guards joke bids by @natemsz in #755
+* Keeps true value evidence and records a daily true value history by @natemsz in #754
+* Merges derived market and kill leader tables instead of rebuilding them by @natemsz in #753
+
+### 🐛 Bug Fixes
+* Batches background worker reads and skips unchanged snapshots by @natemsz in #761
+* Retires typical prices and raw averages from every reader by @natemsz in #758
+
+## [v1.0.7.2]
 
 Automated build of EveSynapse v1.0.7.2. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
