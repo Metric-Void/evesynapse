@@ -2481,6 +2481,53 @@
         if (href) window.location.href = href;
       });
   }, true);
+
+  // Forms carrying data-frag-submit inside a [data-frag-root] post
+  // through fetch (on submit, or a moment after a field changes) and
+  // swap the root with the same element from the page the post lands
+  // on. Without JS the form posts and the page reloads.
+  var formSeq = 0;
+  var timers = new WeakMap();
+  function sendForm(form) {
+    var root = form.closest("[data-frag-root]");
+    if (!root || !root.id) { form.submit(); return; }
+    var seq = ++formSeq;
+    root.setAttribute("aria-busy", "true");
+    window.fetch(form.action, {
+      method: "POST", credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch", "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(new FormData(form)).toString()
+    })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("status " + resp.status);
+        return resp.text();
+      })
+      .then(function (html) {
+        if (seq !== formSeq || !root.isConnected) return;
+        var doc = new window.DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById(root.id);
+        if (!next) throw new Error("missing fragment root");
+        root.parentNode.replaceChild(next, root);
+        document.dispatchEvent(new CustomEvent("evesynapse:content-ready", { detail: { root: next, part: true } }));
+      })
+      .catch(function () {
+        if (root.isConnected) root.removeAttribute("aria-busy");
+        form.submit();
+      });
+  }
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!form || !form.matches || !form.matches("form[data-frag-submit]")) return;
+    ev.preventDefault();
+    sendForm(form);
+  });
+  document.addEventListener("change", function (ev) {
+    var form = ev.target && ev.target.form;
+    if (!form || !form.matches("form[data-frag-submit]")) return;
+    if (ev.target.checkValidity && !ev.target.checkValidity()) return;
+    clearTimeout(timers.get(form));
+    timers.set(form, setTimeout(function () { sendForm(form); }, 500));
+  });
 })();
 
 // --- Price-history range switcher ------------------------------

@@ -7,7 +7,7 @@
 
 {{with .MarketBaskets}}
 {{$v := .}}
-<div class="l-page">
+<div class="l-page" id="bk-page" data-frag-root>
 <div class="l-head">
   <p class="l-head-sum"><a href="/market/baskets/">All baskets</a> · {{.Basket.Items}} items priced in {{.Basket.RegionName}} {{if .Basket.Preset}}<span class="bk-badge preset">Preset</span>{{else}}<span class="bk-badge yours">Yours</span>{{end}}</p>
   {{if .Own}}<div class="l-head-act"><a class="btn btn-quiet" href="#bk-edit">Edit basket</a></div>{{else if .SignedIn}}<div class="l-head-act"><form method="post" action="/market/baskets/"><input type="hidden" name="from" value="{{.Basket.ID}}"><button class="btn" type="submit">Copy to my baskets</button></form></div>{{end}}
@@ -67,6 +67,7 @@
 
 <section class="l-panel bk-items">
 <div class="bk-head"><h2 class="bk-title">Basket items <small>{{len .Items}}</small></h2></div>
+{{if .Own}}<form method="post" action="/market/baskets/{{.Basket.ID}}/qty" class="bk-qty-form" data-frag-submit>{{end}}
 <div class="tw">
 <table class="bk-table cards-strip">
   <thead><tr><th class="card-title">Item</th><th class="mt-num">Qty</th><th class="mt-num opt">Estimated value</th><th class="mt-num card-figure">Worth</th><th class="mt-num">Share</th><th class="mt-num">Change</th><th class="mt-num">Effect</th></tr></thead>
@@ -74,7 +75,7 @@
   {{range .Items}}
     <tr>
       <td><a href="/market/?type={{.TypeID}}&amp;region={{$v.RegionID}}">{{.Name}}</a></td>
-      <td class="mt-num">{{.Quantity}}</td>
+      <td class="mt-num">{{if $v.Own}}<input type="number" class="bk-qty" name="qty_{{.TypeID}}" value="{{.Qty}}" min="0" max="{{$v.MaxQty}}" step="1" inputmode="numeric" aria-label="Quantity of {{.Name}}">{{else}}{{.Quantity}}{{end}}</td>
       <td class="mt-num"{{if .Unit}} title="{{.Unit}} ISK"{{end}}>{{if .Unit}}{{.UnitShort}}{{else}}—{{end}}</td>
       <td class="mt-num bk-gold"{{if .Value}} title="{{.Value}} ISK"{{end}}>{{if .Value}}{{.ValueShort}}{{else}}<small>No price</small>{{end}}</td>
       <td class="mt-num" data-sort="{{.Share}}">{{if .Share}}<span class="bk-share">{{.Share}}<svg class="l-meter" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.SharePct}}" height="4"/></svg></span>{{else}}—{{end}}</td>
@@ -85,6 +86,8 @@
   </tbody>
 </table>
 </div>
+{{if .Own}}<div class="bk-qty-actions"><button class="btn btn-quiet sm" type="submit">Save quantities</button><small>Set a quantity to 0 to remove the item.</small></div>
+</form>{{end}}
 <p class="prose">Prices in ISK, estimated value per unit in {{.Basket.RegionName}}. Effect is how much each item moved the basket's worth over the period.{{if .Unpriced}} {{.Unpriced}} {{if eq .Unpriced 1}}item has{{else}}items have{{end}} no price there yet.{{end}}</p>
 </section>
 

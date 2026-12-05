@@ -605,6 +605,7 @@ td.mt-reqs { max-width: 12rem; }
 .mbk-item { display: flex; align-items: center; gap: 0.55rem; padding: 0.25rem 0.45rem; border: 1px solid var(--box-edge); border-radius: var(--r-xs); }
 .mbk-item img { border-radius: 4px; }
 .mbk-item-name { flex: 1 1 auto; min-width: 0; }
+.mbk-qty { flex: 0 0 auto; width: 9ch; padding: 0.1rem 0.35rem; font-family: var(--font-num); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
 .mbk-item-price { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mbk-remove { background: none; border: 0; color: var(--muted); font-size: var(--fs-lg); line-height: 1; padding: 0.1rem 0.3rem; cursor: pointer; }
 .mbk-remove:hover { color: var(--accent); }
