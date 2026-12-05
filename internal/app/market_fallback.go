@@ -137,16 +137,6 @@ type fallbackAggregate struct {
 // no sweep stamp (a zero time in memory, or the column's epoch
 // default) reads its last-changed stamp instead, so nothing
 // unstored gains freshness it never had.
-func ownVerifiedAt(own *db.MarketRegionStat) time.Time {
-	if own == nil {
-		return time.Time{}
-	}
-	if own.SweptAt.Unix() <= 0 {
-		return own.UpdatedAt
-	}
-	return own.SweptAt
-}
-
 // refreshFallbackPrices is the worker pass: poll the orderset
 // counter on the hourly gate, and when it has advanced past
 // the orderset the table holds, download the aggregate file

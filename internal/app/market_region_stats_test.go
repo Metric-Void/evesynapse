@@ -257,7 +257,8 @@ func TestRegionSweepErrorLimitStoresNothing(t *testing.T) {
 
 func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 	transport := &countingTransport{}
-	app, _, q := buildCorpTestApp(t, transport)
+	app, conn, q := buildCorpTestApp(t, transport)
+	dropStatPriceSeed(t, conn)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	// The table reads the engine's rows only: value (Mark), buy price
@@ -296,11 +297,11 @@ func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 		byRegion[row.RegionID] = row
 	}
 	forge := byRegion[10000002]
-	if !forge.HasData || forge.Value != esi.FormatISK(5.5) || forge.BuyPrice != esi.FormatISK(5.2) || forge.SellsNow != esi.FormatISK(4.1) || forge.Age != "12 minutes ago" {
+	if !forge.HasData || forge.Value != esi.FormatISK(5.5) || forge.FillBuy != esi.FormatISK(5.2) || forge.FillSell != esi.FormatISK(4.1) || forge.Age != "12 minutes ago" {
 		t.Fatalf("Forge ribbon row: %+v, want the engine's value, buy price and sells-now figures and a 12-minute age", forge)
 	}
 	metro := byRegion[10000042]
-	if !metro.HasData || metro.Value != esi.FormatISK(9.1) || metro.BuyPrice != esi.FormatISK(9.4) || metro.Age != "3 hours ago" {
+	if !metro.HasData || metro.Value != esi.FormatISK(9.1) || metro.FillBuy != esi.FormatISK(9.4) || metro.Age != "3 hours ago" {
 		t.Fatalf("Metropolis ribbon row: %+v, want the engine's figures and a 3-hour age", metro)
 	}
 	if current := byRegion[10000032]; !current.Active || current.HasData {
@@ -734,8 +735,8 @@ func TestAttachRegionStatsGlobalMarketFill(t *testing.T) {
 			t.Errorf("hub row %d: no data, want the global book's figures", row.RegionID)
 			continue
 		}
-		if row.Value != esi.FormatISK(4950000) || row.BuyPrice != esi.FormatISK(5100000) || row.SellsNow != esi.FormatISK(4800000) {
-			t.Errorf("hub row %d: %q/%q/%q, want the global row's value, buy price and sells-now figures", row.RegionID, row.Value, row.BuyPrice, row.SellsNow)
+		if row.Value != esi.FormatISK(4950000) || row.FillBuy != esi.FormatISK(5100000) || row.FillSell != esi.FormatISK(4800000) {
+			t.Errorf("hub row %d: %q/%q/%q, want the global row's value, buy price and sells-now figures", row.RegionID, row.Value, row.FillBuy, row.FillSell)
 		}
 		if row.Source != "Global PLEX market" {
 			t.Errorf("hub row %d: source %q, want the global market label", row.RegionID, row.Source)

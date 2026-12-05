@@ -22,7 +22,6 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
-	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
 )
 
@@ -516,54 +515,6 @@ func (h *marketLiveHub) publish(regionID, typeID int64, payload []byte) {
 	}
 }
 
-// marketLiveSide is one side of a stat-pack update: the display
-// strings the item page's statistics table shows, formatted the
-// same way the server renders them.
-type marketLiveSide struct {
-	Typical string `json:"typical"`
-	Average string `json:"average"`
-	Best    string `json:"best"`
-	Far     string `json:"far"`
-	Edge    string `json:"edge"`
-	Dev     string `json:"dev"`
-	Orders  string `json:"orders"`
-	Volume  string `json:"volume"`
-}
-
-// marketLiveEvent is the payload of a market stat-pack update: the
-// refreshed row for one type in one region.
-type marketLiveEvent struct {
-	TypeID   int64          `json:"type"`
-	RegionID int64          `json:"region"`
-	Sell     marketLiveSide `json:"sell"`
-	Buy      marketLiveSide `json:"buy"`
-	At       string         `json:"at"` // RFC 3339 time of the stats row, for the page's age ticker
-}
-
-// marketLiveEventFor formats one refreshed stat row as a market
-// event. The strings match the item page's statistics table and
-// region strip, so the browser can write them into the cells
-// without formatting anything itself.
-func marketLiveEventFor(row db.MarketRegionStat) marketLiveEvent {
-	return marketLiveEvent{
-		TypeID:   row.TypeID,
-		RegionID: row.RegionID,
-		Sell: marketLiveSide{
-			Typical: esi.FormatISK(row.TypicalSell), Average: esi.FormatISK(row.SellAvg),
-			Best: esi.FormatISK(row.BestSell), Far: esi.FormatISK(row.SellMax),
-			Edge: esi.FormatISK(row.SellP5), Dev: esi.FormatISK(row.SellStddev),
-			Orders: esi.FormatInt(row.SellOrders), Volume: esi.FormatInt(row.SellVolume),
-		},
-		Buy: marketLiveSide{
-			Typical: esi.FormatISK(row.TypicalBuy), Average: esi.FormatISK(row.BuyAvg),
-			Best: esi.FormatISK(row.BestBuy), Far: esi.FormatISK(row.BuyMin),
-			Edge: esi.FormatISK(row.BuyP5), Dev: esi.FormatISK(row.BuyStddev),
-			Orders: esi.FormatInt(row.BuyOrders), Volume: esi.FormatInt(row.BuyVolume),
-		},
-		At: row.UpdatedAt.UTC().Format(time.RFC3339),
-	}
-}
-
 // serveSSE writes a stream of pre-framed events to w until the
 // client disconnects or a write fails. Each event is already a
 // complete SSE frame (an "event:" line plus its "data:" lines and
@@ -687,25 +638,16 @@ func (app *Application) handleMarketStream(w http.ResponseWriter, r *http.Reques
 }
 
 // publishMarketStatRow fans one refreshed stat row out to the streams
-// watching its (region, type). It formats the event only when a
-// subscriber waits for it, so a region refresh with no viewers
-// costs the refresh nothing.
+// watching its (region, type) as one book event (publishMarketBook):
+// every live figure on the item page (best and fill prices, near depth,
+// the estimated value, the order book summary, the region row and the
+// book rows) comes from the engine through the page's own templates,
+// so there is one live render path. It does nothing when no
+// subscriber waits, so a region refresh with no viewers costs nothing.
 func (app *Application) publishMarketStatRow(row db.MarketRegionStat) {
 	if !app.marketLive.hasSubscriber(row.RegionID, row.TypeID) {
 		return
 	}
-	// The statistics table's figures, typical included, are the stats
-	// row's own; the engine's figures (estimated value, buy price, sells
-	// now for) ride on the book event, rendered through the page's own
-	// templates.
-	ev := marketLiveEventFor(row)
-	payload, err := json.Marshal(ev)
-	if err != nil {
-		logging.Errorf("live feed: marshal market event for type %d: %v", row.TypeID, err)
-		return
-	}
-	frame := sseFrame("market", payload)
-	app.marketLive.publish(row.RegionID, row.TypeID, frame)
 	go app.publishMarketBook(row.RegionID, row.TypeID)
 }
 
@@ -787,7 +729,13 @@ func (app *Application) publishMarketBook(regionID, typeID int64) {
 			*rows.dst = append(*rows.dst, marketBookRow{Key: row.Key, Price: row.PriceRaw, HTML: html})
 		}
 	}
-	for name, define := range map[string]string{"best-sell": "mkt-kpi-best-sell", "best-buy": "mkt-kpi-best-buy", "value": "mkt-kpi-value"} {
+	// The order book summary panel reads the stat pack, which the
+	// stored item view does not carry: attach it as the page does.
+	app.attachStatPack(ctx, item, nil)
+	for name, define := range map[string]string{
+		"best-sell": "mkt-kpi-best-sell", "best-buy": "mkt-kpi-best-buy", "value": "mkt-kpi-value",
+		"sell-pane": "mkt-pane-sell", "buy-pane": "mkt-pane-buy", "stat-box": "mkt-stat-box",
+	} {
 		html, ok := render(define, item)
 		if !ok {
 			return

@@ -17,8 +17,8 @@
   </div>
   <div class="pchart" data-chart-scrub="true">
   <div class="chart-legend">
-    <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Average</span>
-    {{if $c.ValuePoints}}<span class="legend-item"><span class="legend-swatch legend-value" aria-hidden="true"></span>Estimated value</span>{{end}}
+    <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Average price paid, whole region</span>
+    {{if $c.ValuePoints}}<span class="legend-item"><span class="legend-swatch legend-value" aria-hidden="true"></span>Estimated value (daily close)</span>{{end}}
     {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>7-day moving average</span>
     <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>30-day moving average</span>
     <span class="legend-item"><span class="legend-swatch legend-channel" aria-hidden="true"></span>Donchian channel</span>{{end}}

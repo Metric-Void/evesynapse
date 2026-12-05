@@ -29,8 +29,10 @@ ON CONFLICT (owner_kind, owner_id, job_id, type_id) DO UPDATE SET
 SELECT type_id, adjusted_price FROM guide_prices WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 
 -- name: ListRegionStatsDailyForTypes :many
-SELECT type_id, typical_sell, typical_buy FROM market_region_stats_daily
-WHERE region_id = sqlc.arg(region_id) AND day = sqlc.arg(day)::text AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+-- Each material's estimated value close (mark) on a job's install day.
+SELECT type_id, mark FROM market_region_stats_daily
+WHERE region_id = sqlc.arg(region_id) AND day = sqlc.arg(day)::text AND type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND mark > 0;
 
 -- name: UpdateJobMaterialFIFO :exec
 UPDATE ledger_job_materials SET fifo_qty = $5, fifo_cost = $6

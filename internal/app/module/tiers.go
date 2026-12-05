@@ -1,40 +1,49 @@
 package module
 
-// IsTypicalTier reports whether a pricing tier speaks from a swept
-// region row (worth, best sell and the typical family), as opposed to
-// the basis-independent estimate, abyssal, copy-median, fallback and
-// build cost tiers.
-func IsTypicalTier(tier string) bool {
+// IsHubTier reports whether a pricing tier speaks from the basis hub's
+// market (the engine's estimated value and fill prices, and the retired
+// typical family on old appraisals), as opposed to the basis-independent
+// estimate, abyssal, copy-median, fallback and build cost tiers.
+func IsHubTier(tier string) bool {
 	switch tier {
-	case AppraisalTierWorth, AppraisalTierBestSell,
-		AppraisalTierTypical, AppraisalTierTypicalBuy,
-		AppraisalTierTypicalSplit, AppraisalTierTypicalSplitSell,
-		AppraisalTierTypicalSplitBuy:
+	case AppraisalTierWorth, AppraisalTierFillBuy, AppraisalTierFillSell,
+		AppraisalTierRetiredTypical, AppraisalTierRetiredTypicalBuy,
+		AppraisalTierRetiredTypicalSplit, AppraisalTierRetiredTypicalSplitSell,
+		AppraisalTierRetiredTypicalSplitBuy:
 		return true
 	}
 	return false
 }
 
-// TierLabel words a price tier for readers. The typical family
-// names its hub (short name, such as "Forge") and its side, so a
-// price is never ambiguous about its source; the basis-independent
-// tiers keep their plain labels.
+// IsHubTierIn reports whether any tier in a set is a hub tier.
+func IsHubTierIn(tiers map[string]bool) bool {
+	for tier, on := range tiers {
+		if on && IsHubTier(tier) {
+			return true
+		}
+	}
+	return false
+}
+
+// TierLabel words a price tier for readers. The hub tiers name their
+// hub (short name, such as "Forge"), so a price is never ambiguous
+// about its source; the retired typical tiers say so, for appraisals
+// saved before they were retired; the basis-independent tiers keep
+// their plain labels.
 func TierLabel(tier, hub string) string {
 	switch tier {
 	case AppraisalTierWorth:
 		return "Our " + hub + " estimated value"
-	case AppraisalTierBestSell:
-		return "Our " + hub + " buy price"
-	case AppraisalTierTypical:
-		return "Our " + hub + " typical (sell)"
-	case AppraisalTierTypicalBuy:
-		return "Our " + hub + " typical (buy)"
-	case AppraisalTierTypicalSplit:
-		return "Our " + hub + " typical (split)"
-	case AppraisalTierTypicalSplitSell:
-		return "Our " + hub + " typical (split, sell side only)"
-	case AppraisalTierTypicalSplitBuy:
-		return "Our " + hub + " typical (split, buy side only)"
+	case AppraisalTierFillBuy:
+		return "Our " + hub + " fill buy price"
+	case AppraisalTierFillSell:
+		return "Our " + hub + " fill sell price"
+	case AppraisalTierRetiredTypical:
+		return "Retired " + hub + " typical sell (old appraisal)"
+	case AppraisalTierRetiredTypicalBuy:
+		return "Retired " + hub + " typical buy (old appraisal)"
+	case AppraisalTierRetiredTypicalSplit, AppraisalTierRetiredTypicalSplitSell, AppraisalTierRetiredTypicalSplitBuy:
+		return "Retired " + hub + " typical split (old appraisal)"
 	case AppraisalTierBuyDepth:
 		return "Walked " + hub + " buy orders"
 	case AppraisalTierSellDepth:

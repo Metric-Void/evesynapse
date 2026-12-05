@@ -428,17 +428,22 @@ func OrderRangeLabel(r string) string {
 // spoke for a line. The strings are stored on priced rows, so
 // they are data, not display text; pages word them for readers.
 const (
-	// AppraisalTierTypical: our own swept Forge typical sell (no
-	// longer a sell-side value; kept for stored rows and the
-	// buy and split families).
-	AppraisalTierTypical = "typical"
-	// AppraisalTierWorth: worth, the sell side's first tier: the
-	// stats row's 7-day unit-weighted traded average kept inside
-	// today's best buy and best sell (schema 201).
+	// AppraisalTierRetiredTypical: the retired typical sell (the
+	// region's order median, retired 2026-12-04). Nothing prices at it
+	// now; the value is kept so appraisals saved before then still word
+	// their lines.
+	AppraisalTierRetiredTypical = "typical"
+	// AppraisalTierWorth: the engine's estimated value (Mark) at the
+	// basis hub.
 	AppraisalTierWorth = "worth"
-	// AppraisalTierBestSell: the row's best sell, for an item that
-	// did not trade in the last 7 days and has no stored estimate.
-	AppraisalTierBestSell = "best_sell"
+	// AppraisalTierFillBuy: the engine's fill buy price at the basis
+	// hub (Ask: the average price walking the hub's sell orders over a
+	// typical fill). The stored value keeps its old name.
+	AppraisalTierFillBuy = "best_sell"
+	// AppraisalTierFillSell: the engine's fill sell price at the basis
+	// hub (Bid: the average price walking the hub's usable buy orders
+	// over a typical fill).
+	AppraisalTierFillSell = "fill_sell"
 	// AppraisalTierEstimate: the stored true-value estimated sell.
 	AppraisalTierEstimate = "estimate"
 	// AppraisalTierAbyssal: the stored abyssal estimate of one
@@ -473,13 +478,13 @@ const (
 	AppraisalTierBuildCost = "build_cost"
 	// AppraisalTierUnpriced: no tier could price the line.
 	AppraisalTierUnpriced = "unpriced"
-	// The typical tiers of the other pricing modes: the same
-	// swept region row read on its buy side, or split between
-	// the two sides (naming the one side when only it exists).
-	AppraisalTierTypicalBuy       = "typical_buy"
-	AppraisalTierTypicalSplit     = "typical_split"
-	AppraisalTierTypicalSplitSell = "typical_split_sell"
-	AppraisalTierTypicalSplitBuy  = "typical_split_buy"
+	// The retired typical tiers of the other pricing modes (the typical
+	// buy, or split between the two typicals): kept only so appraisals
+	// saved before 2026-12-04 still word their lines.
+	AppraisalTierRetiredTypicalBuy       = "typical_buy"
+	AppraisalTierRetiredTypicalSplit     = "typical_split"
+	AppraisalTierRetiredTypicalSplitSell = "typical_split_sell"
+	AppraisalTierRetiredTypicalSplitBuy  = "typical_split_buy"
 	// AppraisalTierOwnSplit: a split price averaging two of our own
 	// figures from different tiers, such as the sell estimate and the
 	// typical buy. AppraisalTierOwnFallbackSplit: a split price with

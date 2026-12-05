@@ -260,9 +260,11 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 		logging.Errorf("baskets: values of %d: %v", b.ID, err)
 	}
 	if len(values) > 0 {
-		daily := make([]db.ListMarketRegionStatsDailyRecentRow, 0, len(values))
+		// Sell is the basket's worth at estimated value, Buy what it
+		// sells for now (the chart's two lines; see bookDay).
+		daily := make([]bookDay, 0, len(values))
 		for _, v := range values {
-			daily = append(daily, db.ListMarketRegionStatsDailyRecentRow{Day: v.Day, TypicalSell: v.ValueSell, TypicalBuy: v.ValueBuy})
+			daily = append(daily, bookDay{Day: v.Day, Sell: v.ValueSell, Buy: v.ValueBuy})
 		}
 		view.Chart = buildBookTrendChart(daily)
 	}

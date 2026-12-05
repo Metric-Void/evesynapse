@@ -269,9 +269,18 @@ func TestScannerSuppressesThinAndImplausibleBooks(t *testing.T) {
 			t.Fatalf("seed sde: %v", err)
 		}
 	}
-	// One upsert per type carries typicals and volume together:
-	// the region upsert writes every column, so a second call
-	// would zero the typicals the cross-check reads.
+	// The engine's value for every type sits near 105 (sells 105.60,
+	// buys 104.90): the long-shot and bait guards judge the station
+	// books against it.
+	for _, typeID := range []int64{34, 35, 36, 37} {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+			h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+			ask_best, bid_best, ask, bid)
+			VALUES (10000002, $1, 104.90, 105.60, 105.25, 104.90, 105.60, 105.60, 104.90, 105.25, 0.5, 0.5, 0.5, 5, 5, 40000, 'high', 'region_microstructure', $2,
+			105.60, 104.90, 105.60, 104.90)`, typeID, now); err != nil {
+			t.Fatalf("seed engine price type %d: %v", typeID, err)
+		}
+	}
 	for _, typeID := range []int64{34, 35, 36, 37} {
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
 			RegionID: 10000002, TypeID: typeID,

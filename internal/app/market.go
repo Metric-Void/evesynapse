@@ -241,8 +241,8 @@ type marketItem struct {
 	// one glyph in the price hover.
 	EstimatedSellFig template.HTML
 	ValueRaw         float64 // Mark behind EstimatedSell, for the live tile's flash direction
-	BuyPrice         string  // esi.FormatISK of Ask, "" when the hub lists no sell order
-	SellsNow         string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
+	FillBuy          string  // esi.FormatISK of Ask, "" when the hub lists no sell order
+	FillSell         string  // esi.FormatISK of Bid, "" when the hub has no usable buy order
 	HubScope         string  // where the executable prices and best orders count: "Jita"
 	MarkPrice        string  // flow-neutral fair mark
 	FlowBadge        string  // "Buy-dump heavy" or "Ask-lift heavy" when strongly skewed
@@ -281,15 +281,12 @@ type marketItem struct {
 	HubBestBuyRaw  float64
 	HubBookLoaded  bool // true when HubBest* came from the book the view read
 
-	// Honest prices: stats over the whole book behind the bests,
-	// so one joke order cannot stand in for the market. Typical*
-	// is the median order; the band lines give the price 9 in 10
-	// orders are at-or-under (sells) / at-or-over (buys).
-	TypicalSell string // esi.FormatISK, "" when no sell orders
-	SellBand    string
-	TypicalBuy  string
-	BuyBand     string
-	Trader      *markethistory.TraderStats // trading snapshot; set by attachHistory
+	// The depth behind the hub's best orders (the engine's near depth:
+	// units and orders within 5% of the best), "" when none:
+	// "1,234 units in 5 orders".
+	AskNear string
+	BidNear string
+	Trader  *markethistory.TraderStats // trading snapshot; set by attachHistory
 
 	// Price history (cache-only, from stored rows).
 	// HistoryState is computed by attachHistory from the stored
@@ -978,6 +975,19 @@ func (app *Application) attachValueHistory(ctx context.Context, item *marketItem
 	}
 }
 
+// nearDepthText words the engine's near depth on one side: "1,234 units
+// in 5 orders"; "" with none.
+func nearDepthText(units int64, orders int) string {
+	if units <= 0 || orders <= 0 {
+		return ""
+	}
+	o := "orders"
+	if orders == 1 {
+		o = "order"
+	}
+	return esi.FormatInt(units) + " units in " + strconv.Itoa(orders) + " " + o
+}
+
 // historyFetchSettled reports whether the worker has ever
 // completed a history fetch for this (region, type), the marker
 // that distinguishes "ESI has no trades for this" (empty state)
@@ -1135,10 +1145,10 @@ func (app *Application) attachEstimatedValue(ctx context.Context, item *marketIt
 	} else {
 		// The executable prices, never the blended references.
 		if ip.Ask > 0 {
-			item.BuyPrice = esi.FormatISK(ip.Ask)
+			item.FillBuy = esi.FormatISK(ip.Ask)
 		}
 		if ip.Bid > 0 {
-			item.SellsNow = esi.FormatISK(ip.Bid)
+			item.FillSell = esi.FormatISK(ip.Bid)
 		}
 	}
 	if item.EstimatedSell != "" {
@@ -1490,28 +1500,10 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	}
 	item.HubBestSellRaw, item.HubBestBuyRaw = item.BestSellRaw, item.BestBuyRaw
 	item.HubBookLoaded = true
-	// The typicals: the book cards' median lines.
-	if fromSnapshot != nil {
-		// The sweep's own whole-book figures: summarizing the
-		// top few stored orders would invent a median the full
-		// book never had.
-		if fromSnapshot.TypicalSell > 0 {
-			item.TypicalSell = esi.FormatISK(fromSnapshot.TypicalSell)
-			item.SellBand = esi.FormatISK(fromSnapshot.SellBand)
-		}
-		if fromSnapshot.TypicalBuy > 0 {
-			item.TypicalBuy = esi.FormatISK(fromSnapshot.TypicalBuy)
-			item.BuyBand = esi.FormatISK(fromSnapshot.BuyBand)
-		}
-	} else {
-		if fig.hasSell {
-			item.TypicalSell = esi.FormatISK(fig.sell.Median)
-			item.SellBand = esi.FormatISK(fig.sell.High90)
-		}
-		if fig.hasBuy {
-			item.TypicalBuy = esi.FormatISK(fig.buy.Median)
-			item.BuyBand = esi.FormatISK(fig.buy.Low90)
-		}
+	// The depth behind the hub's best orders, from the engine.
+	if hasIP {
+		item.AskNear = nearDepthText(ip.AskNearVol, ip.AskNearOrders)
+		item.BidNear = nearDepthText(ip.BidNearVol, ip.BidNearOrders)
 	}
 	app.attachEstimatedValue(ctx, item, fig.bestSell)
 

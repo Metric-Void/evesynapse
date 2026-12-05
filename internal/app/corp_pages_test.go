@@ -117,6 +117,7 @@ func buildCorpTestApp(t *testing.T, transport http.RoundTripper) (*Application, 
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { conn.Close(); pool.Close() })
+	installStatPriceSeed(t, conn)
 	queries := db.New(pool)
 
 	sessionManager := scs.New()

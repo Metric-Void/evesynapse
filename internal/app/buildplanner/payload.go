@@ -962,6 +962,12 @@ func (app *planner) planRegionPricesModes(ctx context.Context, ids []int64, regi
 		if ip.Source == "build_cost" {
 			continue
 		}
+		// A picked region prices from its own book only: The Forge's
+		// prices borrowed through the engine's hub fallback would read
+		// as that region's (the payload says when it has none).
+		if ip.Source == "hub_microstructure" && regionID != plannerForgeRegionID {
+			continue
+		}
 		useBuy := inputBuy
 		if id == productID {
 			useBuy = outputBuy

@@ -132,7 +132,7 @@
   <dl class="insp-facts">
     <div><dt>Sold per day</dt><dd>{{.TradedDay}}</dd></div>
     {{if .VolumeNote}}<div><dt>Output vs daily volume</dt><dd>{{.VolumeNote}}{{if .VolumeWarn}} <span class="lp-vol-warn">{{.VolumeWarn}}</span>{{end}}</dd></div>{{end}}
-    <div><dt>Sell price, 7 days</dt><dd>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}no comparison yet{{end}}</dd></div>
+    <div><dt>Value, 7 days</dt><dd>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}no comparison yet{{end}}</dd></div>
     {{if .Age}}<div><dt>Priced</dt><dd>{{.Age}}</dd></div>{{end}}
   </dl>
   {{if $.MarketLP.SignedIn}}

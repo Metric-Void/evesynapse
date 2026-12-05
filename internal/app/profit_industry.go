@@ -195,8 +195,8 @@ func (app *Application) jobRecipe(ctx context.Context, j esi.IndustryJob, me int
 
 // priceJob fills a landing job's values: output and materials at the
 // house prices now (v1's industry line, which also prices the output
-// lot), inputs at the stat pack of the install day in the player's
-// region and side (house prices now where a type had no row that
+// lot), inputs at the estimated value's close on the install day in
+// the player's region (house prices now where a type had no close that
 // day, stamped), and the estimated item value from CCP's adjusted
 // prices, which only the game's job cost formula uses.
 func (app *Application) priceJob(ctx context.Context, p *db.UpsertLedgerJobParams, mats []jobMaterial, priceNow func(int64) (float64, bool), prefs profitPrefs) {
@@ -211,13 +211,11 @@ func (app *Application) priceJob(ctx context.Context, p *db.UpsertLedgerJobParam
 	if rows, err := app.queries.ListRegionStatsDailyForTypes(ctx, db.ListRegionStatsDailyForTypesParams{
 		RegionID: prefs.IndustryRegion, Day: p.InstalledAt.Time.UTC().Format("2006-01-02"), TypeIds: ids,
 	}); err == nil {
+		// The day's estimated value close: the one stored price per
+		// day (the hub's book on that day is not kept), on either side.
 		for _, r := range rows {
-			v := r.TypicalSell
-			if prefs.IndustrySide == module.AppraisalModeBuy {
-				v = r.TypicalBuy
-			}
-			if v > 0 {
-				day[r.TypeID] = v
+			if r.Mark > 0 {
+				day[r.TypeID] = r.Mark
 			}
 		}
 	}

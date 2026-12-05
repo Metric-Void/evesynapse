@@ -178,7 +178,7 @@
       <div class="mkt-book-pane" data-book-side="sell">
         <div class="mkt-pane-head">
           <h3>Sell orders in {{$item.RegionName}}</h3>
-          <span class="mkt-pane-stats">Units: <b>{{$item.SellVolume}}</b>{{if $item.TypicalSell}} · Typical: <b>{{$item.TypicalSell}}</b>{{end}}{{if $item.SellBand}} · 90% band: <b>{{$item.SellBand}}</b>{{end}}</span>
+          <span class="mkt-pane-stats" data-kpi="sell-pane">{{template "mkt-pane-sell" $item}}</span>
         </div>
         <div class="tw">
         <table class="mkt-book-table" data-cards="off">
@@ -204,7 +204,7 @@
       <div class="mkt-book-pane" data-book-side="buy">
         <div class="mkt-pane-head">
           <h3>Buy orders in {{$item.RegionName}}</h3>
-          <span class="mkt-pane-stats">Units: <b>{{$item.BuyVolume}}</b>{{if $item.TypicalBuy}} · Typical: <b>{{$item.TypicalBuy}}</b>{{end}}{{if $item.BuyBand}} · 90% band: <b>{{$item.BuyBand}}</b>{{end}}</span>
+          <span class="mkt-pane-stats" data-kpi="buy-pane">{{template "mkt-pane-buy" $item}}</span>
         </div>
         <div class="tw">
         <table class="mkt-book-table" data-cards="off">
@@ -236,32 +236,28 @@
       <div class="l-panel mkt-history-panel">
         {{if and $item.Pack $item.Pack.Chart}}
         <div class="l-seg" role="tablist" aria-label="History charts" data-tabs hidden>
-          <button type="button" role="tab" aria-controls="mkt-tab-price">Price history</button>
-          <button type="button" role="tab" aria-controls="mkt-tab-book">Order book history ({{$item.Pack.Chart.Days}}d)</button>
+          <button type="button" role="tab" aria-controls="mkt-tab-price">Trades, whole region</button>
+          <button type="button" role="tab" aria-controls="mkt-tab-book">Best orders at {{if $item.HubScope}}{{$item.HubScope}}{{else}}the hub{{end}} ({{$item.Pack.Chart.Days}}d)</button>
         </div>
         {{end}}
         <section role="tabpanel" id="mkt-tab-price">
-          <h3>Price history, {{$item.RegionName}}</h3>
+          <h3>Price history, {{$item.RegionName}} <small>every trade at every station in the region (ESI daily history)</small></h3>
           {{template "history-section" $item}}
         </section>
         {{if and $item.Pack $item.Pack.Chart}}
         <section role="tabpanel" id="mkt-tab-book">
-          <h3 class="l-tab-h">Order book history, {{$item.RegionName}}</h3>
+          <h3 class="l-tab-h">Order book history, {{if $item.HubScope}}{{$item.HubScope}}{{else}}{{$item.RegionName}} hub{{end}} <small>the best sell at the hub and the best buy that reaches it, from our sweeps</small></h3>
           {{with $item.Pack}}{{with .Chart}}{{$bc := .}}
           <div class="mt-chart pchart" data-chart-scrub="true">
             <div class="chart-legend">
-              <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>Typical sell</span>
-              <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Typical buy</span>
               {{if .ValuePoints}}<span class="legend-item"><span class="legend-swatch mt-swatch-value" aria-hidden="true"></span>Estimated value</span>{{end}}
-              {{if .Extended}}<span class="legend-item"><span class="legend-swatch mt-swatch-best-sell" aria-hidden="true"></span>Best sell</span>
-              <span class="legend-item"><span class="legend-swatch mt-swatch-best-buy" aria-hidden="true"></span>Best buy</span>{{end}}
+              <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>Best sell at the hub</span>
+              <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Best buy at the hub</span>
               <span class="legend-note">{{.Days}} days · {{.Low}} to {{.High}} ISK</span>
             </div>
-            <svg class="mt-book" viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Typical sell and buy price and estimated value by day, {{.First}} to {{.Last}}">
+            <svg class="mt-book" viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Estimated value and the hub's best sell and buy by day, {{.First}} to {{.Last}}">
               {{range .PriceTicks}}<line class="chart-gridline price-gridline" x1="0" y1="{{.Y}}" x2="{{$bc.Width}}" y2="{{.Y}}"/>{{end}}
               {{if .BandPoints}}<polygon class="mt-band" points="{{.BandPoints}}"/>{{end}}
-              {{if .BestSellPoints}}<polyline class="mt-line-best-sell" points="{{.BestSellPoints}}"/>{{end}}
-              {{if .BestBuyPoints}}<polyline class="mt-line-best-buy" points="{{.BestBuyPoints}}"/>{{end}}
               {{if .SellPoints}}<polyline class="mt-line-sell" points="{{.SellPoints}}"/>{{end}}
               {{if .BuyPoints}}<polyline class="mt-line-buy" points="{{.BuyPoints}}"/>{{end}}
               {{if .ValuePoints}}<polyline class="mt-line-value" points="{{.ValuePoints}}"/>{{end}}
@@ -272,12 +268,13 @@
               {{range .PriceTicks}}<text class="chart-axis-label price-axis" x="2" y="{{.LabelY}}">{{.Label}}</text>{{end}}
               {{range .DateTicks}}<text class="chart-axis-label chart-date-tick" x="{{.X}}" y="{{.LabelY}}" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}
             </svg>
+            <p><small>The hub's best sell and buy are recorded from December 2026 on; the estimated value's daily close goes back further.</small></p>
             {{if .Extended}}
             {{if .DepthBars}}
             <div class="chart-legend viz-strip-key">
               <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>Sell orders</span>
               <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Buy orders</span>
-              <span class="legend-note">Orders per day, up to {{.DepthMax}}</span>
+              <span class="legend-note">Orders per day across the whole region, up to {{.DepthMax}}</span>
             </div>
             <svg class="mt-depth" viewBox="0 0 {{.DepthWidth}} {{.DepthHeight}}" width="100%" role="img" aria-label="Sell and buy orders per day, {{.First}} to {{.Last}}" preserveAspectRatio="none">
               {{range .DepthBars}}<rect class="mt-depth-{{.Side}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"/>{{end}}
@@ -285,7 +282,7 @@
             {{end}}
             {{if .SpreadPoints}}
             <div class="chart-legend viz-strip-key">
-              <span class="legend-item"><span class="legend-swatch mt-swatch-spread" aria-hidden="true"></span>Spread, typical sell over typical buy</span>
+              <span class="legend-item"><span class="legend-swatch mt-swatch-spread" aria-hidden="true"></span>Spread, best sell over best buy after fees (days with no real buyers left out)</span>
               <span class="legend-note">{{.SpreadLow}} to {{.SpreadHigh}}</span>
             </div>
             <svg class="mt-spread" viewBox="0 0 {{.SpreadWidth}} {{.SpreadHeight}}" width="100%" role="img" aria-label="Spread percent by day, {{.First}} to {{.Last}}" preserveAspectRatio="none">
@@ -316,7 +313,7 @@
         <p class="mt-regions-toggle"><small>{{if $item.AllRegions}}Cheapest buy price first. <a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}">Hub regions only</a>{{else}}<a href="/market/?type={{$item.TypeID}}&amp;region={{$item.RegionID}}&amp;regions=all">Show every region</a>{{end}}</small></p>
         <div class="tw">
         <table>
-          <thead><tr><th>Region</th><th class="num">Estimated value</th><th class="num">Buy price</th><th class="num">Sells now for</th><th class="num" title="Estimated value now against its daily close 7 days before">Value, 7d</th><th>Updated</th></tr></thead>
+          <thead><tr><th>Region</th><th class="num">Estimated value</th><th class="num" title="The average price walking the region hub's sell orders over a typical fill">Fill buy</th><th class="num" title="The average price walking the region hub's buy orders over a typical fill">Fill sell</th><th class="num" title="Estimated value now against its daily close 7 days before">Value, 7d</th><th>Updated</th></tr></thead>
           <tbody>
             {{range $item.RegionStats}}
             <tr{{if .Active}} data-mkt-region="{{.RegionID}}" data-kpi="region"{{end}}>{{template "mkt-region-cells" .}}</tr>
@@ -324,44 +321,21 @@
           </tbody>
         </table>
         </div>
-        <p class="prose">Estimated value is our value for the item in each region. Buy price and Sells now for are what buying or selling a typical order costs or fetches at the region's hub right now. Value, 7d compares the estimated value with its daily close 7 days before.</p>
+        <p class="prose">Estimated value is our value for the item in each region. Fill buy and Fill sell are the average prices for buying or selling a typical fill at the region's hub right now, walking out from the best order, so they sit at or beyond the best sell and best buy. Value, 7d compares the estimated value with its daily close 7 days before.</p>
       </section>
       {{end}}
 
       {{with $item.Pack}}
       <section class="l-panel foldable">
-        <h3>Order book statistics: {{$item.RegionName}}</h3>
+        <h3>Order book summary: {{$item.RegionName}}</h3>
+        <div data-kpi="stat-box">{{template "mkt-stat-box" $item}}</div>
         {{if .HasData}}
-        <p><small>From the latest sweep of the whole regional book{{if .Source}} ({{.Source}}){{end}}, {{.Age}}. Every figure counts each order once.</small></p>
-        <div class="tw">
-        <table class="mt-stats">
-          <thead><tr><th>Side</th><th>Typical</th><th>Average</th><th>Best</th><th>Far end</th><th>5% edge</th><th>Spread of prices</th><th>Orders</th><th>Units</th><th title="The typical price now against our daily close 1 day before">Typical, 1d</th><th title="The typical price now against our daily close 7 days before">Typical, 7d</th><th title="The typical price now against our daily close 30 days before">Typical, 30d</th></tr></thead>
-          <tbody>
-            {{range .Sides}}
-            <tr{{if .Side}} data-live-side="{{.Side}}"{{end}}>
-              <td>{{.Label}}</td>
-              {{if .Has}}
-              <td data-live-field="typical">{{.Typical}}</td><td data-live-field="average">{{.Average}}</td><td data-live-field="best">{{.Best}}</td><td data-live-field="far">{{.Far}}</td><td data-live-field="edge">{{.Edge}}</td><td data-live-field="dev">{{.Dev}}</td><td data-live-field="orders">{{.Orders}}</td><td data-live-field="volume">{{.Volume}}</td>
-              <td>{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span>{{else}}—{{end}}</td>
-              <td>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
-              <td>{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}—{{end}}</td>
-              {{else}}
-              <td colspan="11"><small>No orders on this side</small></td>
-              {{end}}
-            </tr>
-            {{end}}
-          </tbody>
-        </table>
-        </div>
-        <p class="prose">{{if .Volatility}}Over the last 30 days the price paid moved about {{.Volatility}}.{{else}}Too few days stored yet to say how much the price moves.{{end}} {{.HistoryDays}} of those 30 days have order book data.{{if .TradedPerDay}} About {{.TradedPerDay}} units change hands each day.{{end}} The 5% edge column is the price that only 5 in every 100 orders on that side beat.</p>
         {{if .Changes}}
         <h4>Recent changes <small>latest 20, kept for 30 days</small></h4>
         <ul class="mt-changes">
         {{range .Changes}}<li><span class="mt-chg {{.Dir}}">{{.Label}}</span> <small>{{.Day}}</small><br><span class="prose">{{.Detail}}.</span></li>{{end}}
         </ul>
         {{end}}
-        {{else}}
-        <p><small>{{if .NoOrders}}No orders for this item in {{$item.RegionName}}.{{else}}No sweep of {{$item.RegionName}} has covered this item yet.{{end}}</small></p>
         {{end}}
       </section>
       {{end}}
@@ -654,13 +628,13 @@
       <span class="kpi-k">Estimated value</span>
       <span class="kpi-v" data-raw="{{$item.ValueRaw}}">{{if $item.EstimatedSellFig}}{{$item.EstimatedSellFig}} <small>ISK</small>{{else if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
       <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
-      {{if or $item.BuyPrice $item.SellsNow}}<span class="kpi-sub">{{if $item.BuyPrice}}Buy price <b>{{$item.BuyPrice}}</b>{{end}}{{if and $item.BuyPrice $item.SellsNow}} · {{end}}{{if $item.SellsNow}}Sells now for <b>{{$item.SellsNow}}</b>{{end}}{{if $item.HubScope}} in {{$item.HubScope}}{{end}}</span>{{end}}
+      {{if or $item.FillBuy $item.FillSell}}<span class="kpi-sub">{{if $item.FillBuy}}Fill buy <b>{{$item.FillBuy}}</b>{{end}}{{if and $item.FillBuy $item.FillSell}} · {{end}}{{if $item.FillSell}}Fill sell <b>{{$item.FillSell}}</b>{{end}} <span title="The average price walking the hub's orders over a typical fill, from the best order out">(typical fill{{if $item.HubScope}}, {{$item.HubScope}}{{end}})</span></span>{{end}}
 {{end}}
 {{define "mkt-region-cells"}}<td>{{if .Active}}<strong>{{.RegionName}}</strong>{{else if .Market}}<a href="/market/?type={{.TypeID}}&region={{.RegionID}}">{{.RegionName}}</a>{{else}}<a href="/region/?id={{.RegionID}}">{{.RegionName}}</a>{{end}}</td>
               {{if .HasData}}
               <td class="num">{{if .Value}}{{.Value}} ISK{{else}}—{{end}}</td>
-              <td class="num">{{if .BuyPrice}}{{.BuyPrice}} ISK{{else}}—{{end}}</td>
-              <td class="num">{{if .SellsNow}}{{.SellsNow}} ISK{{else}}—{{end}}</td>
+              <td class="num">{{if .FillBuy}}{{.FillBuy}} ISK{{else}}—{{end}}</td>
+              <td class="num">{{if .FillSell}}{{.FillSell}} ISK{{else}}—{{end}}</td>
               <td class="num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
               <td><small>{{if .Source}}{{.Source}} · {{end}}<time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></td>
               {{else}}
@@ -670,12 +644,52 @@
       <span class="kpi-k">Best sell</span>
       <span class="kpi-v" data-raw="{{$item.BestSellRaw}}">{{if $item.BestSell}}{{$item.BestSell}} <small>ISK</small>{{else}}—{{end}}</span>
       {{if $item.BestSellLoc.Name}}<span class="kpi-sub place">{{if $item.BestSellVol}}<b>{{$item.BestSellVol}}</b> units at {{end}}{{placeLink $item.BestSellLoc}}</span>{{end}}
-      {{if $item.TypicalSell}}<span class="typical">Typical sell <b>{{$item.TypicalSell}}</b> · 9 in 10 sell orders at or under {{$item.SellBand}} ISK</span>{{end}}
+      {{if $item.AskNear}}<span class="kpi-sub">Near depth: {{$item.AskNear}} within 5% of the best{{if $item.HubScope}} ({{$item.HubScope}}){{end}}</span>{{end}}
 {{end}}
 {{define "mkt-kpi-best-buy"}}{{$item := .}}
       <span class="kpi-k">Best buy</span>
       <span class="kpi-v" data-raw="{{$item.BestBuyRaw}}">{{if $item.BestBuy}}{{$item.BestBuy}} <small>ISK</small>{{else}}—{{end}}</span>
       {{if $item.BestBuyLoc.Name}}<span class="kpi-sub place">{{if $item.BestBuyVol}}<b>{{$item.BestBuyVol}}</b> units at {{end}}{{placeLink $item.BestBuyLoc}}</span>{{end}}
-      {{if $item.TypicalBuy}}<span class="typical">Typical buy <b>{{$item.TypicalBuy}}</b> · 9 in 10 buy orders at or over {{$item.BuyBand}} ISK</span>{{end}}
+      {{if $item.BidNear}}<span class="kpi-sub">Near depth: {{$item.BidNear}} within 5% of the best (orders that reach {{if $item.HubScope}}{{$item.HubScope}}{{else}}the hub{{end}})</span>{{end}}
 {{end}}
 {{define "mkt-book-row"}}<tr data-ok="{{.Key}}" data-price="{{.PriceRaw}}" data-sec-band="{{.SecBand}}" data-loc-text="{{.Loc.Name}}"><td class="{{if .Buy}}mkt-price-buy{{else}}mkt-price-sell{{end}}">{{.Price}}</td><td class="num mkt-col-vs">{{.VsBest}}</td><td class="num">{{.Volume}}</td><td>{{if .HasSec}}<span class="sec sec-{{.SecTier}}">{{.SecText}}</span> {{end}}{{placeLink .Loc}}{{if .Range}} <small class="muted">({{.Range}})</small>{{end}}</td></tr>{{end}}
+
+{{/* The order book panes' headers: the region's units on the side and
+     the hub's best and fill prices. Live via the book event. */}}
+{{define "mkt-pane-sell"}}Units: <b>{{.SellVolume}}</b>{{if .BestSell}} · Best: <b>{{.BestSell}}</b>{{end}}{{if .FillBuy}} · Fill buy: <b>{{.FillBuy}}</b>{{end}}{{end}}
+{{define "mkt-pane-buy"}}Units: <b>{{.BuyVolume}}</b>{{if .BestBuy}} · Best: <b>{{.BestBuy}}</b>{{end}}{{if .FillSell}} · Fill sell: <b>{{.FillSell}}</b>{{end}}{{end}}
+
+{{/* The order book summary (the item page's right-hand panel): the
+     hub's best and fill prices and near depth from the engine, the
+     region's orders and units from the sweep, and the estimated value's
+     change. Rendered with a marketItem as dot; the live book event
+     re-renders it (data-kpi "stat-box"). */}}
+{{define "mkt-stat-box"}}{{$item := .}}{{with .Pack}}{{if .HasData}}
+        <p><small>Best, fill and near-the-best figures at {{if .HubScope}}{{.HubScope}}{{else}}the region's hub{{end}} from our pricing engine; orders and units across {{$item.RegionName}} from the latest sweep{{if .Source}} ({{.Source}}){{end}}, {{.Age}}.</small></p>
+        <div class="tw">
+        <table class="mt-stats">
+          <thead><tr><th>Side</th><th>Best</th><th title="The average price walking the hub's orders over a typical fill, from the best order out">Fill price</th><th title="Units and orders within 5% of the best order at the hub">Near the best</th><th>Orders in region</th><th>Units in region</th></tr></thead>
+          <tbody>
+            {{range .Sides}}
+            <tr>
+              <td>{{.Label}}</td>
+              {{if .Has}}
+              <td>{{.Best}}</td><td>{{.Fill}}</td><td>{{if .Near}}{{.Near}}{{else}}—{{end}}</td><td>{{.Orders}}</td><td>{{.Volume}}</td>
+              {{else}}
+              <td colspan="5"><small>No orders on this side</small></td>
+              {{end}}
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        </div>
+        {{if .BuySideEmpty}}<p><small>No real buy orders at the hub: the best buy is under a tenth of the estimated value.</small></p>{{end}}
+        <dl class="mt-value-chg">
+          <div><dt>Estimated value, 1 day</dt><dd>{{if .ValueChg1.Text}}<span class="mt-chg {{.ValueChg1.Dir}}">{{.ValueChg1.Text}}</span>{{else}}—{{end}}</dd></div>
+          <div><dt>7 days</dt><dd>{{if .ValueChg7.Text}}<span class="mt-chg {{.ValueChg7.Dir}}">{{.ValueChg7.Text}}</span>{{else}}—{{end}}</dd></div>
+          <div><dt>30 days</dt><dd>{{if .ValueChg30.Text}}<span class="mt-chg {{.ValueChg30.Dir}}">{{.ValueChg30.Text}}</span>{{else}}—{{end}}</dd></div>
+        </dl>
+        <p class="prose">{{if .Volatility}}Over the last 30 days the price moved about {{.Volatility}}.{{else}}Too few traded days yet to say how much the price moves.{{end}} {{.HistoryDays}} of those 30 days have order book data.{{if .TradedPerDay}} About {{.TradedPerDay}} units change hands each day.{{end}}</p>
+{{else}}
+        <p><small>{{if .NoOrders}}No orders for this item in {{$item.RegionName}}.{{else}}No sweep of {{$item.RegionName}} has covered this item yet.{{end}}</small></p>
+{{end}}{{end}}{{end}}

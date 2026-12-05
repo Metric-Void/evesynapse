@@ -26,6 +26,7 @@ func NewCorpTestApp(t *testing.T, transport http.RoundTripper) (*Application, *s
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { conn.Close(); pool.Close() })
+	installStatPriceSeed(t, conn)
 	queries := db.New(pool)
 
 	sessionManager := scs.New()

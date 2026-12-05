@@ -130,7 +130,7 @@ func TestGroupLocal(t *testing.T) {
 func TestScanPricesFromAppraisal(t *testing.T) {
 	asOf := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	lines := []module.AppraisedLine{
-		{TypeID: 11176, Quantity: 3, Priced: true, UnitPrice: 20_000_000, LineValue: 60_000_000, Tier: module.AppraisalTierTypical},
+		{TypeID: 11176, Quantity: 3, Priced: true, UnitPrice: 20_000_000, LineValue: 60_000_000, Tier: module.AppraisalTierRetiredTypical},
 		{TypeID: 19720, Quantity: 1, Priced: true, UnitPrice: 900_000_000_000, LineValue: 900_000_000_000, Tier: module.AppraisalTierEstimate, AsOf: asOf},
 		{TypeID: 587, Quantity: 5, Priced: false},
 	}
@@ -138,7 +138,7 @@ func TestScanPricesFromAppraisal(t *testing.T) {
 	if len(prices) != 2 {
 		t.Fatalf("prices: %v", prices)
 	}
-	if p := prices[11176]; p.Unit != 20_000_000 || p.Tier != module.AppraisalTierTypical {
+	if p := prices[11176]; p.Unit != 20_000_000 || p.Tier != module.AppraisalTierRetiredTypical {
 		t.Errorf("crow price: %+v", p)
 	}
 	if p := prices[19720]; p.Unit != 900_000_000_000 || p.Tier != module.AppraisalTierEstimate || !p.AsOf.Equal(asOf) {

@@ -131,10 +131,11 @@ func (app *Application) SellOrderDepth(ctx context.Context, regionID int64, type
 }
 
 // AppraiseLinesWithBasis is AppraiseLines under a
-// user-selected basis: the hub region's stored typicals speak
-// in the chosen mode, and the percent modifier is applied on
-// top of every priced line. A hub with no stored typical for
-// a type never borrows another hub's: the line falls through
+// user-selected basis: the engine's prices at the hub region speak
+// in the chosen mode (estimated value, fill buy, fill sell or their
+// split), and the percent modifier is applied on top of every priced
+// line. A hub with no engine price for a type never borrows another
+// hub's: the line falls through
 // the remaining tiers for that hub or stays unpriced. The one
 // exception is not another hub at all: a type whose market
 // lives on ESI's global market (PLEX) has no hub book to
@@ -177,6 +178,16 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 	itemPrices, err := app.GetItemPrices(ctx, regionID, typeIDs)
 	if err != nil {
 		return out, fmt.Errorf("appraisal: %w", err)
+	}
+	// A trade hub with no engine price of its own never borrows The
+	// Forge's (the engine's hub fallback serves regions without a hub):
+	// the line falls through the remaining tiers or stays unpriced.
+	if _, isHub := marketHubStations[regionID]; isHub && regionID != defaultMarketRegion {
+		for id, ip := range itemPrices {
+			if ip.Source == pricing.SourceHubMicrostructure {
+				delete(itemPrices, id)
+			}
+		}
 	}
 	var bpPrices map[pricing.BlueprintKey]pricing.ItemPrice
 	if len(bpKeys) > 0 {
@@ -528,10 +539,10 @@ func (app *Application) AppraiseLinesWithBasis(ctx context.Context, lines []modu
 		} else if al.Priced && al.Evidence == "" {
 			switch al.Tier {
 			case module.AppraisalTierSellDepth, module.AppraisalTierBuyDepth,
-				module.AppraisalTierWorth, module.AppraisalTierBestSell,
-				module.AppraisalTierTypical, module.AppraisalTierTypicalBuy,
-				module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell,
-				module.AppraisalTierTypicalSplitBuy, module.AppraisalTierOwnSplit:
+				module.AppraisalTierWorth, module.AppraisalTierFillBuy, module.AppraisalTierFillSell,
+				module.AppraisalTierRetiredTypical, module.AppraisalTierRetiredTypicalBuy,
+				module.AppraisalTierRetiredTypicalSplit, module.AppraisalTierRetiredTypicalSplitSell,
+				module.AppraisalTierRetiredTypicalSplitBuy, module.AppraisalTierOwnSplit:
 				al.Evidence = pricing.EvidenceOrderBook
 			default:
 				al.Evidence = pricing.EvidenceEstimate
@@ -571,7 +582,7 @@ func appraisalTierMix(lines []module.AppraisedLine) string {
 		}
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierFillBuy, module.AppraisalTierFillSell, module.AppraisalTierRetiredTypical, module.AppraisalTierRetiredTypicalBuy, module.AppraisalTierRetiredTypicalSplit, module.AppraisalTierRetiredTypicalSplitSell, module.AppraisalTierRetiredTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s:%d", tier, n))
 		}

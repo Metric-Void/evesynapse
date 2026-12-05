@@ -691,7 +691,7 @@ func (app *Application) attachNotExplained(ctx context.Context, view *profitView
 			}
 			for _, r := range rows {
 				if _, ok := start[r.TypeID]; !ok {
-					start[r.TypeID] = r.TypicalSell
+					start[r.TypeID] = r.Mark
 				}
 			}
 		}

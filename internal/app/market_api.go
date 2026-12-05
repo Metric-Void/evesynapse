@@ -210,6 +210,14 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 		return
 	}
 	packs, _ := app.loadStatPacks(ctx, region, types)
+	moves := make(map[int64]db.ListMarketValueMovesForTypesRow, len(types))
+	if rows, err := app.queries.ListMarketValueMovesForTypes(ctx, db.ListMarketValueMovesForTypesParams{RegionID: region, TypeIds: types}); err != nil {
+		logging.Errorf("market api: value moves: %v", err)
+	} else {
+		for _, m := range rows {
+			moves[m.TypeID] = m
+		}
+	}
 	out := make([]marketwire.TypePrice, 0, len(types))
 	for _, id := range types {
 		tp := marketwire.TypePrice{TypeID: id, RegionID: region}
@@ -238,20 +246,24 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			}
 		}
 		if p := packs[id]; p != nil && p.Own != nil {
+			// The book sides: the hub's engine figures beside the
+			// region's order and unit counts from our sweep.
 			s := p.Own
+			ip := itemPrices[id]
 			tp.BookAsOf = s.UpdatedAt.UTC()
 			if s.SellOrders > 0 {
-				tp.BookSell = &marketwire.BookSide{Typical: s.TypicalSell, Average: s.SellAvg, Best: s.BestSell, Far: s.SellMax,
-					Edge5: s.SellP5, StdDev: s.SellStddev, Orders: s.SellOrders, Units: s.SellVolume}
+				tp.BookSell = &marketwire.BookSide{Best: ip.AskBest, Fill: ip.Ask, NearUnits: ip.AskNearVol, NearOrders: int64(ip.AskNearOrders),
+					Orders: s.SellOrders, Units: s.SellVolume}
 			}
 			if s.BuyOrders > 0 {
-				tp.BookBuy = &marketwire.BookSide{Typical: s.TypicalBuy, Average: s.BuyAvg, Best: s.BestBuy, Far: s.BuyMin,
-					Edge5: s.BuyP5, StdDev: s.BuyStddev, Orders: s.BuyOrders, Units: s.BuyVolume}
+				tp.BookBuy = &marketwire.BookSide{Best: ip.BidBest, Fill: ip.Bid, NearUnits: ip.BidNearVol, NearOrders: int64(ip.BidNearOrders),
+					Orders: s.BuyOrders, Units: s.BuyVolume}
 			}
+			mv := moves[id]
 			tp.Trend = &marketwire.Trend{
-				SellChange1d: nullPtr(s.SellChg1d), SellChange7d: nullPtr(s.SellChg7d), SellChange30d: nullPtr(s.SellChg30d),
-				BuyChange1d: nullPtr(s.BuyChg1d), BuyChange7d: nullPtr(s.BuyChg7d), BuyChange30d: nullPtr(s.BuyChg30d),
-				Volatility30d: nullPtr(s.Volatility30d), HistoryDays: s.HistoryDays, TradedPerDay30d: s.AvgDailyVolume30d,
+				ValueChange1d: nullPtr(mv.Chg1d), ValueChange7d: nullPtr(mv.Chg7d), ValueChange30d: nullPtr(mv.Chg30d),
+				Volatility30d: nullPtr(mv.Swing30d), TradedAvg7d: s.TradedAvg7d, TradedAvg30d: s.TradedAvg30d,
+				HistoryDays: s.HistoryDays, TradedPerDay30d: s.AvgDailyVolume30d,
 			}
 		}
 		out = append(out, tp)
@@ -287,11 +299,10 @@ func (app *Application) handleMarketAPIHistory(w http.ResponseWriter, r *http.Re
 	}
 	out := make([]marketwire.HistoryDay, 0, len(rows))
 	for _, d := range rows {
-		out = append(out, marketwire.HistoryDay{Day: d.Day, TypicalSell: d.TypicalSell, TypicalBuy: d.TypicalBuy,
-			BestSell: d.BestSell, BestBuy: d.BestBuy, SellOrders: d.SellOrders, BuyOrders: d.BuyOrders,
-			SellUnits: d.SellVolume, BuyUnits: d.BuyVolume})
+		out = append(out, marketwire.HistoryDay{Day: d.Day, HubBestSell: d.AskBest, HubBestBuy: d.BidBest, Value: d.Mark,
+			SellOrders: d.SellOrders, BuyOrders: d.BuyOrders, SellUnits: d.SellVolume, BuyUnits: d.BuyVolume})
 	}
-	writeMarketAPIData(w, out, "Daily rows from our own sweeps of the region's whole book; at most 90 rows per request.")
+	writeMarketAPIData(w, out, "Daily rows from our own sweeps: the hub's best sell and buy at the day's last sweep (recorded from December 2026 on), the estimated value's daily close, and the region's orders and units; at most 90 rows per request.")
 }
 
 func (app *Application) handleMarketAPIChanges(w http.ResponseWriter, r *http.Request) {

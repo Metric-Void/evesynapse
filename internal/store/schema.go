@@ -1295,6 +1295,12 @@ var pgTrueValuesDailySchema string
 //go:embed schema_pg/220_traded_avg_7d.sql
 var pgTradedAvg7dSchema string
 
+// Step 221: the hub's best prices on each daily row (ask_best,
+// bid_best), for the order book history chart.
+//
+//go:embed schema_pg/221_stats_daily_hub_bests.sql
+var pgStatsDailyHubBestsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1542,6 +1548,7 @@ func schemaSteps() []schemaStep {
 		{218, "incremental_derived_writes", pgIncrementalDerivedWritesSchema, ""},
 		{219, "true_values_daily", pgTrueValuesDailySchema, ""},
 		{220, "traded_avg_7d", pgTradedAvg7dSchema, ""},
+		{221, "stats_daily_hub_bests", pgStatsDailyHubBestsSchema, ""},
 	}
 }
 
