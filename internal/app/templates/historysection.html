@@ -17,10 +17,10 @@
   </div>
   <div class="pchart" data-chart-scrub="true">
   <div class="chart-legend">
-    <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Average price paid, whole region</span>
+    <span class="legend-item"><span class="legend-swatch legend-price" aria-hidden="true"></span>Daily Avg (whole region)</span>
     {{if $c.ValuePoints}}<span class="legend-item"><span class="legend-swatch legend-value" aria-hidden="true"></span>Estimated value (daily close)</span>{{end}}
-    {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>7-day moving average</span>
-    <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>30-day moving average</span>
+    {{if $ma}}<span class="legend-item"><span class="legend-swatch legend-ma7" aria-hidden="true"></span>VWAP (7d)</span>
+    <span class="legend-item"><span class="legend-swatch legend-ma30" aria-hidden="true"></span>VWAP (30d)</span>
     <span class="legend-item"><span class="legend-swatch legend-channel" aria-hidden="true"></span>Donchian channel</span>{{end}}
     {{if $wickOn}}<span class="legend-item"><span class="legend-swatch legend-wick" aria-hidden="true"></span>Daily wicks</span>{{end}}
   </div>
@@ -47,8 +47,8 @@
   <div class="ctip" hidden></div>
   </div>
   {{if $strip}}<div class="chart-legend viz-strip-key">
-    <span class="legend-item"><span class="legend-swatch legend-volume" aria-hidden="true"></span>Units traded</span>
-    <span class="legend-item"><span class="legend-swatch legend-orders" aria-hidden="true"></span>Orders per day</span>
+    <span class="legend-item"><span class="legend-swatch legend-volume" aria-hidden="true"></span>Units</span>
+    <span class="legend-item"><span class="legend-swatch legend-orders" aria-hidden="true"></span>Orders</span>
   </div>{{end}}
   {{if .ShowVizGear}}
   <div class="modal-backdrop" id="viz-settings-modal" hidden>
@@ -71,7 +71,7 @@
   {{end}}
   {{if .Stats}}
   <div class="mkt-history-summary">
-    <p><small>{{.Stats.Days}} days of recorded trades in {{.RegionName}}: average {{.Stats.Mean}} ISK · low {{.Stats.Min}} · high {{.Stats.Max}} · latest {{.Stats.Latest}} ({{.Stats.LastDay}})</small></p>
+    <p><small>{{.Stats.Days}}d in {{.RegionName}} · Avg {{.Stats.Mean}} · Low {{.Stats.Min}} · High {{.Stats.Max}} · Last {{.Stats.Latest}} ({{.Stats.LastDay}}) · ESI publishes each day's trades after downtime (11:00 UTC)</small></p>
     {{if $c.Recent}}<button class="btn btn-quiet small" type="button" data-expand="recent-days-{{.TypeID}}">Last recorded days ({{len $c.Recent}}d)</button>{{end}}
   </div>
   {{end}}

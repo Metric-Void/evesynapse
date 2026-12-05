@@ -1301,6 +1301,12 @@ var pgTradedAvg7dSchema string
 //go:embed schema_pg/221_stats_daily_hub_bests.sql
 var pgStatsDailyHubBestsSchema string
 
+// Step 222: the hub's Best Sell and Best Buy moves over 1, 7 and 30
+// days, stored with the value moves.
+//
+//go:embed schema_pg/222_best_moves.sql
+var pgBestMovesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1549,6 +1555,7 @@ func schemaSteps() []schemaStep {
 		{219, "true_values_daily", pgTrueValuesDailySchema, ""},
 		{220, "traded_avg_7d", pgTradedAvg7dSchema, ""},
 		{221, "stats_daily_hub_bests", pgStatsDailyHubBestsSchema, ""},
+		{222, "best_moves", pgBestMovesSchema, ""},
 	}
 }
 

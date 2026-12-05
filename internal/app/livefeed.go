@@ -639,7 +639,7 @@ func (app *Application) handleMarketStream(w http.ResponseWriter, r *http.Reques
 
 // publishMarketStatRow fans one refreshed stat row out to the streams
 // watching its (region, type) as one book event (publishMarketBook):
-// every live figure on the item page (best and fill prices, near depth,
+// every live figure on the item page (best orders, depth,
 // the estimated value, the order book summary, the region row and the
 // book rows) comes from the engine through the page's own templates,
 // so there is one live render path. It does nothing when no

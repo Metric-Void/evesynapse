@@ -544,7 +544,7 @@
   }
 
   // applyKPIs swaps in every server-rendered live figure that changed
-  // (best and fill prices, near depth, the estimated value, the order
+  // (best orders, depth, the estimated value, the order
   // book summary, the region row) and flashes a value that carries
   // data-raw, up or down. The book event is the page's one live path.
   function applyKPIs(root, kpis) {

@@ -167,6 +167,8 @@ type marketTrendRow struct {
 	MA7, MA30      string      // the two moving averages, ISK ("" with none)
 	TrueValue      string      // the stored contract-evidence estimate, ISK ("" with none: no estimate, never zero)
 	TrueValueShort string      // TrueValue in compact form
+	Signal         string      // momentum against the value anchor (markethistory.ReadValueTrend): Supported, Stretched, Discount, Falling, Range
+	VsValue        trendFigure // VWAP (7d) against the estimated value
 	Chg30          trendFigure // value against its daily close 30 days back
 	Volatility     string      // the value's daily swing over 30 days
 	FlowAlpha      float64
@@ -485,6 +487,10 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		}
 		if r.TradedAvg30d > 0 {
 			row.MA30 = esi.FormatISK(r.TradedAvg30d)
+		}
+		if vt, ok := markethistory.ReadValueTrend(r.Value, r.TradedAvg7d, r.TradedAvg30d, r.MaTrendPct); ok {
+			row.Signal = vt.Label
+			row.VsValue = newTrendFigure(sql.NullFloat64{Float64: vt.Gap, Valid: true})
 		}
 		if r.TrueValue.Valid && r.TrueValue.Float64 > 0 {
 			row.TrueValue, row.TrueValueShort = esi.FormatISK(r.TrueValue.Float64), iskCompact(r.TrueValue.Float64)

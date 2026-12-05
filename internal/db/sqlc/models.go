@@ -2145,6 +2145,12 @@ type MarketValueMove struct {
 	High30d   float64         `json:"high_30d"`
 	Mean30d   float64         `json:"mean_30d"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	AskChg1d  sql.NullFloat64 `json:"ask_chg_1d"`
+	AskChg7d  sql.NullFloat64 `json:"ask_chg_7d"`
+	AskChg30d sql.NullFloat64 `json:"ask_chg_30d"`
+	BidChg1d  sql.NullFloat64 `json:"bid_chg_1d"`
+	BidChg7d  sql.NullFloat64 `json:"bid_chg_7d"`
+	BidChg30d sql.NullFloat64 `json:"bid_chg_30d"`
 }
 
 type MarketWatchlist struct {

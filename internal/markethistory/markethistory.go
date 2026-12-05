@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -216,7 +217,7 @@ type PriceChart struct {
 	Points      string // polyline points for the average-price line
 	SmoothPath  string // cubic Bezier path through the daily-average points
 	AreaPath    string // closed area under the smooth price line, down to BaseY
-	MA7Path     string // smoothed 7-day moving-average path
+	MA7Path     string // smoothed VWAP (7d) path
 	ValuePoints string // polyline of the estimated value's daily close (ChartOptions.Values)
 	Dots        []Dot
 	Bars        []Bar
@@ -235,7 +236,7 @@ type PriceChart struct {
 	// The ranged chart's extra layers (BuildPriceChartRange);
 	// empty when a layer is off or the legacy builder ran.
 	Wicks         []Wick // per-day lowest-to-highest lines
-	MA30Points    string // polyline of the 30-day moving average
+	MA30Points    string // polyline of VWAP (30d)
 	ChannelPoints string // polygon of the trailing 5-day Donchian band
 	OrdersPoints  string // polyline of order_count over the volume band
 }
@@ -295,8 +296,8 @@ type Day struct {
 	Lowest  string
 	Volume  string // esi.FormatInt
 	Orders  string // esi.FormatInt: orders that traded that day
-	MA7     string // the 7-day average price, esi.FormatISK ("" before 7 days)
-	MA30    string // the 30-day average price, esi.FormatISK ("" before 30 days)
+	MA7     string // VWAP (7d), esi.FormatISK ("" before 7 days of history)
+	MA30    string // VWAP (30d), esi.FormatISK ("" before 30 days of history)
 	Value   string // the estimated value's daily close, esi.FormatISK ("" when none)
 	Title   string // "<date>: average X ISK · high … · low … · volume …"
 }
@@ -477,10 +478,14 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 			Class:  class,
 		}
 	}
+	// The low label sits just above its gridline, inside the price
+	// panel: below it, it would print over the strip's top labels.
+	low := priceTick(minP, priceBottom, "")
+	low.LabelY = priceBottom - 4
 	chart.PriceTicks = []AxisTick{
 		priceTick(maxP, priceTop, ""),
 		priceTick((minP+maxP)/2, priceTop+priceH/2, "tick-mid"),
-		priceTick(minP, priceBottom, ""),
+		low,
 	}
 	if opts.VolumeStrip {
 		volumeTick := func(value float64, y int, class string) AxisTick {
@@ -533,15 +538,12 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 		return priceBottom - int(frac*float64(priceH))
 	}
 
-	prefix := make([]float64, len(rows)+1)
-	for i, r := range rows {
-		prefix[i+1] = prefix[i] + r.Average
-	}
+	vw := newVWAP(rows)
 	movingAt := func(g, n int) string {
-		if g+1 < n {
-			return ""
+		if avg, ok := vw.at(g, n); ok {
+			return esi.FormatISK(avg)
 		}
-		return esi.FormatISK((prefix[g+1] - prefix[g+1-n]) / float64(n))
+		return ""
 	}
 	var pts []string
 	for i, r := range disp {
@@ -583,17 +585,17 @@ func buildChart(rows []db.MarketHistory, display int, opts ChartOptions, legacy 
 			chart.AreaPath = chart.SmoothPath +
 				fmt.Sprintf(" L%.1f,%d L%.1f,%d Z", last.X, chart.BaseY, first.X, chart.BaseY)
 		}
-		// The 7-day moving average, from the same stored rows
-		// with warmup included, so the first displayed day is
-		// already correct. A day contributes only once its full
-		// window exists; the path starts at the first such day.
+		// VWAP (7d), from the same stored rows with warmup
+		// included, so the first displayed day is already correct.
+		// A day contributes only once its full window exists; the
+		// path starts at the first such day.
 		start := len(rows) - display
 		var ma []chartPoint
 		for g := start; g < len(rows); g++ {
-			if g+1 < 7 {
+			avg, ok := vw.at(g, 7)
+			if !ok {
 				continue
 			}
-			avg := (prefix[g+1] - prefix[g+1-7]) / 7
 			ma = append(ma, chartPoint{X: float64(x(g - start)), Y: float64(y(avg))})
 		}
 		chart.MA7Path = smoothPathString(ma)
@@ -709,27 +711,58 @@ func smoothPathString(pts []chartPoint) string {
 // day is already correct. A day contributes a point only once its
 // full window exists; the polyline starts at the first such day.
 func movingAverage30(rows []db.MarketHistory, start int, x func(int) int, y func(float64) int) (ma30 string) {
-	prefix := make([]float64, len(rows)+1)
-	for i, r := range rows {
-		prefix[i+1] = prefix[i] + r.Average
-	}
-	mean := func(g, n int) (float64, bool) {
-		if g+1 < n {
-			return 0, false
-		}
-		return (prefix[g+1] - prefix[g+1-n]) / float64(n), true
-	}
+	v := newVWAP(rows)
 	var p30 []string
 	for g := start; g < len(rows); g++ {
-		i := g - start
-		if v, ok := mean(g, 30); ok {
-			p30 = append(p30, fmt.Sprintf("%d,%d", x(i), y(v)))
+		if avg, ok := v.at(g, 30); ok {
+			p30 = append(p30, fmt.Sprintf("%d,%d", x(g-start), y(avg)))
 		}
 	}
 	if len(p30) > 1 {
 		ma30 = strings.Join(p30, " ")
 	}
 	return ma30
+}
+
+// vwap answers the volume-weighted average price, sum(average*volume)
+// over sum(volume), for the calendar window of n days ending on a
+// row's day: the same figure as the stored VWAP (7d) and VWAP (30d)
+// (market_region_stats traded_avg_7d / traded_avg_30d), so the chart's
+// lines end where the Trading Snapshot reads. Days with no trades are
+// absent from ESI history and carry no weight.
+type vwap struct {
+	day      []int // days since the epoch, per row
+	isk, vol []float64
+}
+
+func newVWAP(rows []db.MarketHistory) vwap {
+	v := vwap{day: make([]int, len(rows)), isk: make([]float64, len(rows)+1), vol: make([]float64, len(rows)+1)}
+	for i, r := range rows {
+		if t, err := time.Parse(DateLayout, r.Date); err == nil {
+			v.day[i] = int(t.Unix() / 86400)
+		}
+		v.isk[i+1] = v.isk[i] + r.Average*float64(r.Volume)
+		v.vol[i+1] = v.vol[i] + float64(r.Volume)
+	}
+	return v
+}
+
+// at is the n-day VWAP ending on row g; false until the stored rows
+// reach back to the window's first day, or with no units traded.
+func (v vwap) at(g, n int) (float64, bool) {
+	if g < 0 || g >= len(v.day) || len(v.day) == 0 {
+		return 0, false
+	}
+	from := v.day[g] - (n - 1)
+	if v.day[0] > from {
+		return 0, false
+	}
+	lo := sort.Search(g+1, func(i int) bool { return v.day[i] >= from })
+	units := v.vol[g+1] - v.vol[lo]
+	if units <= 0 {
+		return 0, false
+	}
+	return (v.isk[g+1] - v.isk[lo]) / units, true
 }
 
 // donchianBand computes the trailing 5-day Donchian channel for

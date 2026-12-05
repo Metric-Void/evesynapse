@@ -297,11 +297,11 @@ func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 		byRegion[row.RegionID] = row
 	}
 	forge := byRegion[10000002]
-	if !forge.HasData || forge.Value != esi.FormatISK(5.5) || forge.FillBuy != esi.FormatISK(5.2) || forge.FillSell != esi.FormatISK(4.1) || forge.Age != "12 minutes ago" {
+	if !forge.HasData || forge.Value != esi.FormatISK(5.5) || forge.BestSell != esi.FormatISK(5.2) || forge.BestBuy != esi.FormatISK(4.1) || forge.Age != "12 minutes ago" {
 		t.Fatalf("Forge ribbon row: %+v, want the engine's value, buy price and sells-now figures and a 12-minute age", forge)
 	}
 	metro := byRegion[10000042]
-	if !metro.HasData || metro.Value != esi.FormatISK(9.1) || metro.FillBuy != esi.FormatISK(9.4) || metro.Age != "3 hours ago" {
+	if !metro.HasData || metro.Value != esi.FormatISK(9.1) || metro.BestSell != esi.FormatISK(9.4) || metro.Age != "3 hours ago" {
 		t.Fatalf("Metropolis ribbon row: %+v, want the engine's figures and a 3-hour age", metro)
 	}
 	if current := byRegion[10000032]; !current.Active || current.HasData {
@@ -348,9 +348,9 @@ func TestRibbonRendersStoredStats(t *testing.T) {
 	}
 	mustContain(t, "/market/?type=34 ribbon", body,
 		"Prices across the hub regions",
-		esi.FormatISK(6.0)+" ISK",   // The Forge buy price, from the engine
-		esi.FormatISK(10.25)+" ISK", // Metropolis buy price, from the engine
-		"region=10000042",           // region rows link to that region's view
+		`<td class="num">`+esi.FormatISK(6.0)+`</td>`,   // The Forge Best Sell, from the engine
+		`<td class="num">`+esi.FormatISK(10.25)+`</td>`, // Metropolis Best Sell, from the engine
+		"region=10000042", // region rows link to that region's view
 		"12 minutes ago",
 		"No data yet", // regions a sweep has not covered yet
 	)
@@ -727,19 +727,16 @@ func TestAttachRegionStatsGlobalMarketFill(t *testing.T) {
 	}
 	item := &marketItem{TypeID: 44992, RegionID: 10000002}
 	app.attachRegionStats(ctx, item)
-	if len(item.RegionStats) != len(marketRegions) {
-		t.Fatalf("ribbon rows: %d, want one per hub region (%d)", len(item.RegionStats), len(marketRegions))
+	if len(item.RegionStats) != 1 || item.RegionStats[0].RegionName != "Global" {
+		t.Fatalf("ribbon rows: %+v, want one Global row for the one book every hub shares", item.RegionStats)
 	}
 	for _, row := range item.RegionStats {
 		if !row.HasData {
 			t.Errorf("hub row %d: no data, want the global book's figures", row.RegionID)
 			continue
 		}
-		if row.Value != esi.FormatISK(4950000) || row.FillBuy != esi.FormatISK(5100000) || row.FillSell != esi.FormatISK(4800000) {
-			t.Errorf("hub row %d: %q/%q/%q, want the global row's value, buy price and sells-now figures", row.RegionID, row.Value, row.FillBuy, row.FillSell)
-		}
-		if row.Source != "Global PLEX market" {
-			t.Errorf("hub row %d: source %q, want the global market label", row.RegionID, row.Source)
+		if row.Value != esi.FormatISK(4950000) || row.BestSell != esi.FormatISK(5100000) || row.BestBuy != esi.FormatISK(4800000) {
+			t.Errorf("hub row %d: %q/%q/%q, want the global row's value, buy price and sells-now figures", row.RegionID, row.Value, row.BestSell, row.BestBuy)
 		}
 		if row.Age != "20 minutes ago" {
 			t.Errorf("hub row %d: age %q, want the global row's age", row.RegionID, row.Age)

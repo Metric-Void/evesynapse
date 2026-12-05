@@ -440,10 +440,8 @@
 
 .mt-stats td, .mt-stats th { white-space: nowrap; }
 .mt-stats td { font-variant-numeric: tabular-nums; }
-.mt-value-chg { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0; }
-.mt-value-chg > div { display: flex; align-items: baseline; gap: 0.45rem; }
-.mt-value-chg dt { color: var(--muted); font-size: var(--fs-xs); }
-.mt-value-chg dd { margin: 0; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.mt-stats + .mt-stats, .tw + .tw { margin-top: var(--space-2); }
+.mt-read { margin: 0 0 var(--space-3); color: var(--text); }
 
 .mt-chart { margin: 0.5rem 0 0.25rem; }
 .mt-chart svg { display: block; width: 100%; height: 160px; }
@@ -1111,3 +1109,33 @@ html[data-scheme="soe"] { --ser-ma7: #fbbf24; --ser-ma30: #60a5fa; --ser-orders:
 .mt-swatch-buy, .ctip .ctip-sw.mt-swatch-buy { background: var(--v-good, var(--ser-buy)); }
 .mt-dot-sell { fill: var(--v-bad, var(--ser-sell)); }
 .mt-dot-buy { fill: var(--v-good, var(--ser-buy)); }
+
+/* Chart contrast (2026-12-05): marks at 3:1 or better on the panel
+   and text at 4.5:1 or better (WCAG 1.4.11 / 1.4.3). Axis figures and
+   legends read in the body text color, gridlines stay faint but
+   visible, series lines are thicker, and the units bars mix the
+   scheme's core into its dark end so they show on every scheme. */
+.pchart .chart-legend, .chart-legend.viz-strip-key { color: var(--text); font-size: var(--fs-xs); }
+.pchart .legend-note, .chart-legend.viz-strip-key .legend-note { color: var(--muted-2); }
+.pchart text { font-size: calc(var(--fs-xs) * var(--chart-text-scale, 1)); }
+.pchart .chart-axis-label { fill: var(--text); }
+.pchart .chart-date-tick { fill: var(--muted-2); }
+.pchart .volume-axis { fill: var(--text); }
+.pchart .chart-gridline { stroke: color-mix(in srgb, var(--text) 14%, transparent); }
+.pchart .volume-gridline { stroke: color-mix(in srgb, var(--text) 10%, transparent); }
+.pchart .chart-wick { stroke: color-mix(in srgb, var(--text) 55%, transparent); }
+.pchart .chart-channel { fill-opacity: 0.1; stroke: color-mix(in srgb, var(--success) 55%, transparent); }
+.pchart .chart-line { stroke-width: 2.2; }
+.pchart .chart-ma7 { stroke-width: 2; }
+.pchart .chart-ma30 { stroke-width: 1.8; }
+.pchart .chart-orders { stroke-width: 1.6; }
+.pchart .mt-line-sell, .pchart .mt-line-buy { stroke-width: 2; }
+.pchart .chart-volbar { fill-opacity: 0.8; }
+html[data-scheme] .pchart .chart-volbar, html[data-scheme] .legend-volume { fill: color-mix(in srgb, var(--sch-core) 45%, var(--sch-end)); background: color-mix(in srgb, var(--sch-core) 45%, var(--sch-end)); }
+.chart-crosshair { opacity: 0.7; }
+.pchart .ctip { border-color: color-mix(in srgb, var(--text) 24%, transparent); }
+/* Hover card swatches: every row's series color as a solid square,
+   dashed and dotted legend keys included. */
+.ctip .ctip-sw:is(.legend-price, .legend-value, .legend-ma7, .legend-ma30, .legend-orders, .legend-volume, .legend-wick) { height: 0.6rem; }
+.ctip .ctip-sw.legend-ma30 { background: var(--ser-ma30); }
+.ctip .ctip-sw.legend-orders { background: var(--v-orders, var(--ser-orders)); }

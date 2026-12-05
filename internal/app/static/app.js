@@ -2152,20 +2152,42 @@
     } else if (balance) {
       rows.push(["Balance", balance + " ISK"]);
     }
+    // Market history dots: each row carries its series' legend
+    // swatch, so a value reads against its line at a glance. High and
+    // Low share the wick; rows with no line keep an empty swatch so
+    // the names stay aligned.
+    var swatched = false;
     if (dot.getAttribute("data-avg")) {
-      rows.push(["Average", dot.getAttribute("data-avg") + " ISK"]);
-      rows.push(["High", dot.getAttribute("data-high") + " ISK"]);
-      rows.push(["Low", dot.getAttribute("data-low") + " ISK"]);
-      rows.push(["Volume", dot.getAttribute("data-vol")]);
-      if (dot.getAttribute("data-orders")) rows.push(["Orders", dot.getAttribute("data-orders")]);
-      if (dot.getAttribute("data-ma7")) rows.push(["7-day moving average", dot.getAttribute("data-ma7") + " ISK"]);
-      if (dot.getAttribute("data-ma30")) rows.push(["30-day moving average", dot.getAttribute("data-ma30") + " ISK"]);
-      if (dot.getAttribute("data-value")) rows.push(["Estimated value", dot.getAttribute("data-value") + " ISK"]);
+      swatched = true;
+      if (dot.getAttribute("data-value")) rows.push(["Estimated value", dot.getAttribute("data-value") + " ISK", "legend-value"]);
+      rows.push(["Daily Avg", dot.getAttribute("data-avg") + " ISK", "legend-price"]);
+      rows.push(["High", dot.getAttribute("data-high") + " ISK", "legend-wick"]);
+      rows.push(["Low", dot.getAttribute("data-low") + " ISK", "legend-wick"]);
+      if (dot.getAttribute("data-ma7")) rows.push(["VWAP (7d)", dot.getAttribute("data-ma7") + " ISK", "legend-ma7"]);
+      if (dot.getAttribute("data-ma30")) rows.push(["VWAP (30d)", dot.getAttribute("data-ma30") + " ISK", "legend-ma30"]);
+      rows.push(["Units", dot.getAttribute("data-vol"), "legend-volume"]);
+      if (dot.getAttribute("data-orders")) rows.push(["Orders", dot.getAttribute("data-orders"), "legend-orders"]);
     }
     for (var i = 0; i < rows.length; i++) {
-      var line = document.createElement("div");
-      line.textContent = rows[i][0] + ": " + rows[i][1];
-      tip.appendChild(line);
+      if (!swatched) {
+        var line = document.createElement("div");
+        line.textContent = rows[i][0] + ": " + rows[i][1];
+        tip.appendChild(line);
+        continue;
+      }
+      var r = document.createElement("div");
+      r.className = "ctip-row";
+      var s = document.createElement("span");
+      s.className = "ctip-sw " + rows[i][2];
+      r.appendChild(s);
+      var n = document.createElement("span");
+      n.textContent = rows[i][0];
+      r.appendChild(n);
+      var v = document.createElement("span");
+      v.className = "ctip-val";
+      v.textContent = rows[i][1];
+      r.appendChild(v);
+      tip.appendChild(r);
     }
   }
 
