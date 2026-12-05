@@ -1080,3 +1080,34 @@ a:hover .pf-hero-gap, a:focus .pf-hero-gap { fill: color-mix(in srgb, var(--unve
   50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--unverified) 30%, transparent); }
 }
 .pf-pos-table tr:target td { background: var(--row-hover); }
+
+/* Chart series colors (audit 2026-12-04): every series its own hue and
+   line style in every scheme, so no line reads as another. The price
+   line keeps the scheme's own color (bg.css); the 7-day moving average
+   is solid, the 30-day dashed, orders per day dotted, each in a hue
+   chosen away from the scheme's. The estimated value (Mark) is a bold
+   solid bright line on both history charts. The order book history's
+   best sell and best buy take a warm and a cool hue. Colour-vision
+   modes keep their own --v-* figures (bg.css), which win. */
+:root { --ser-ma7: #f472b6; --ser-ma30: #60a5fa; --ser-orders: #a3e635; --ser-sell: #fb7185; --ser-buy: #34d399; }
+html[data-scheme="jove"] { --ser-ma7: #fbbf24; --ser-ma30: #22d3ee; --ser-orders: #a3e635; }
+html[data-scheme="caldari"] { --ser-ma7: #f59e0b; --ser-ma30: #f472b6; --ser-orders: #a3e635; }
+html[data-scheme="gallente"] { --ser-ma7: #f59e0b; --ser-ma30: #c084fc; --ser-orders: #f472b6; }
+html[data-scheme="amarr"] { --ser-ma7: #38bdf8; --ser-ma30: #f472b6; --ser-orders: #a3e635; }
+html[data-scheme="triglavian"] { --ser-ma7: #fbbf24; --ser-ma30: #38bdf8; --ser-orders: #a3e635; }
+html[data-scheme="soe"] { --ser-ma7: #fbbf24; --ser-ma30: #60a5fa; --ser-orders: #a3e635; }
+.pchart .chart-ma7 { stroke: var(--v-ma7, var(--ser-ma7)); stroke-width: 1.6; stroke-dasharray: none; }
+.legend-ma7 { background: var(--v-ma7, var(--ser-ma7)); }
+.pchart .chart-ma30 { stroke: var(--ser-ma30); stroke-width: 1.4; stroke-dasharray: 6 4; }
+.legend-ma30 { height: 2px; background: repeating-linear-gradient(90deg, var(--ser-ma30) 0 6px, transparent 6px 10px); }
+.pchart .chart-orders { stroke: var(--v-orders, var(--ser-orders)); stroke-dasharray: 1.5 3; stroke-linecap: round; }
+.pchart .orders-axis { fill: var(--v-orders, var(--ser-orders)); }
+.legend-orders { background: repeating-linear-gradient(90deg, var(--v-orders, var(--ser-orders)) 0 2px, transparent 2px 5px); }
+.pchart .chart-value, .mt-line-value { stroke: var(--text-bright); stroke-width: 2.6; stroke-dasharray: none; stroke-linecap: round; stroke-linejoin: round; }
+.legend-value, .mt-swatch-value { height: 3px; background: var(--text-bright); }
+.mt-line-sell { stroke: var(--v-bad, var(--ser-sell)); }
+.mt-line-buy { stroke: var(--v-good, var(--ser-buy)); }
+.mt-swatch-sell, .ctip .pf-sw.mt-swatch-sell, .ctip .ctip-sw.mt-swatch-sell { background: var(--v-bad, var(--ser-sell)); }
+.mt-swatch-buy, .ctip .ctip-sw.mt-swatch-buy { background: var(--v-good, var(--ser-buy)); }
+.mt-dot-sell { fill: var(--v-bad, var(--ser-sell)); }
+.mt-dot-buy { fill: var(--v-good, var(--ser-buy)); }
