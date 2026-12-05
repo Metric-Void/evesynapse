@@ -183,21 +183,52 @@ func Render(c Card) *image.RGBA {
 	return img
 }
 
-// renderInto draws a card onto img (W by H). field paints every
-// pixel opaque first, so a reused canvas needs no clearing.
+// bases holds each theme's card base, painted once: the ground and
+// glow (field), the mark, the wordmark and the accent rule, which no
+// card's own figures touch. A draw copies its theme's base instead of
+// painting the ground pixel by pixel. Keyed by known theme only (an
+// unknown name draws the default), so at most one per palette.
+var bases struct {
+	mu sync.Mutex
+	m  map[string]*image.RGBA
+}
+
+// baseFor is theme's base, painted on first use.
+func baseFor(theme string, pal Palette) *image.RGBA {
+	if !KnownTheme(theme) {
+		theme = ""
+	}
+	bases.mu.Lock()
+	defer bases.mu.Unlock()
+	if b := bases.m[theme]; b != nil {
+		return b
+	}
+	b := image.NewRGBA(image.Rect(0, 0, W, H))
+	field(b, pal)
+	// Header: the mark and the wordmark; under them the accent rule
+	// stepping rule0 to rule1.
+	drawMark(b, margin, headMidY-markSize/2, markSize, pal)
+	drawWordmark(b, wordX, headMidY, wordCap, pal)
+	fill(b, rect(margin, ruleY, W-margin, ruleY+2), linear(margin, 0, W-margin, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
+	if bases.m == nil {
+		bases.m = map[string]*image.RGBA{}
+	}
+	bases.m[theme] = b
+	return b
+}
+
+// renderInto draws a card onto img (W by H). It starts from the
+// theme's cached base, which covers every pixel, so a reused canvas
+// needs no clearing.
 func renderInto(img *image.RGBA, c Card) {
 	pal := PaletteFor(c.Theme)
-	field(img, pal)
+	copy(img.Pix, baseFor(c.Theme, pal).Pix)
 
-	// Header: the mark, the wordmark, the kind tag; under it the
-	// accent rule stepping rule0 to rule1.
-	drawMark(img, margin, headMidY-markSize/2, markSize, pal)
-	drawWordmark(img, wordX, headMidY, wordCap, pal)
+	// Header: the kind tag, beside the base's mark and wordmark.
 	if c.Kind != "" {
 		tag := newText(display, tagCap, 4.5)
 		tag.draw(img, W-margin-tag.width(c.Kind), headMidY+tagCap/2, c.Kind, pal.Hi)
 	}
-	fill(img, rect(margin, ruleY, W-margin, ruleY+2), linear(margin, 0, W-margin, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
 
 	drawPanel(img, c, pal)
 

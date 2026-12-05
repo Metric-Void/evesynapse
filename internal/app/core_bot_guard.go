@@ -187,12 +187,6 @@ func isColdFetch(r *http.Request) bool {
 		r.Referer() == "" && r.Header.Get("Cookie") == ""
 }
 
-// isCardImage reports a request for a drawn share card
-// (/pilot/card.png, /intel/kill/{id}/card.png).
-func isCardImage(r *http.Request) bool {
-	return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/card.png")
-}
-
 // isBlockedBot reports whether an incoming HTTP request exhibits known
 // botnet fingerprints, crawler signatures, or protocol metadata anomalies.
 func isBlockedBot(r *http.Request) bool {
@@ -537,11 +531,10 @@ func (app *Application) blockScrapers(next http.Handler) http.Handler {
 		}
 		// Cookie presence alone exempts nobody, both cookies are
 		// verified: the session against its store and signed-in
-		// mark, the asset cookie against its signature. A share card
-		// image counts like a page: each one is a draw, and a client
-		// that never loads the site's assets could otherwise ask for
-		// card after card unbudgeted.
-		if (isHTMLPageRequest(r) || headerless || isCardImage(r)) && !app.hasVerifiedSession(r) {
+		// mark, the asset cookie against its signature. Share card
+		// images are not counted: chat apps' preview fetchers ask for
+		// them cold, and a card is kept cheap instead (cards.go).
+		if (isHTMLPageRequest(r) || headerless) && !app.hasVerifiedSession(r) {
 			if id, ok := enumTargetID(r); ok && floods.observe(id) {
 				tooManyBotRequests(w)
 				return
