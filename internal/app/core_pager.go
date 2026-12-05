@@ -14,6 +14,26 @@ type pageNav struct {
 	NextHref   string
 	LastHref   string
 	LandTarget string // optional DOM id for swap.js scroll landing
+	// Optional fragment URLs (withFragments): with them each link swaps
+	// only the enclosing [data-frag-root] from its fragment (app.js);
+	// the plain hrefs stay for JS off.
+	FirstFrag, PrevFrag, NextFrag, LastFrag string
+}
+
+// withFragments gives each link of a pager a fragment URL (fragFor(p)
+// for page p), so app.js swaps only the enclosing [data-frag-root]
+// element. A nil pager stays nil.
+func (n *pageNav) withFragments(fragFor func(int) string) *pageNav {
+	if n == nil {
+		return nil
+	}
+	if n.FirstHref != "" {
+		n.FirstFrag, n.PrevFrag = fragFor(1), fragFor(n.Page-1)
+	}
+	if n.NextHref != "" {
+		n.NextFrag, n.LastFrag = fragFor(n.Page+1), fragFor(n.Pages)
+	}
+	return n
 }
 
 // buildPageNav clamps page into [1, pages] and builds the first,

@@ -104,10 +104,11 @@ FROM (
                ELSE ''
            END AS reason,
            COALESCE(NULLIF(p.daily_volume_14d, 0), s.avg_daily_volume, 0)::double precision AS daily_volume,
-           s.sell_chg_7d, s.volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
+           s.sell_chg_7d, mv.swing_30d AS volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
     FROM lp_offers o
     LEFT JOIN market_item_prices p ON p.region_id = sqlc.arg(region_id)::bigint AND p.type_id = o.type_id
     LEFT JOIN market_region_stats s ON s.region_id = sqlc.arg(region_id)::bigint AND s.type_id = o.type_id
+    LEFT JOIN market_value_moves mv ON mv.region_id = sqlc.arg(region_id)::bigint AND mv.type_id = o.type_id
     LEFT JOIN sde_types t ON t.type_id = o.type_id
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (
@@ -185,11 +186,12 @@ FROM (
                ELSE ''
            END AS reason,
            COALESCE(NULLIF(p.daily_volume_14d, 0), s.avg_daily_volume, 0)::double precision AS daily_volume,
-           s.sell_chg_7d, s.volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
+           s.sell_chg_7d, mv.swing_30d AS volatility_30d, COALESCE(p.updated_at, s.updated_at) AS prices_at
     FROM affected af
     JOIN lp_offers o ON o.corporation_id = af.corporation_id AND o.offer_id = af.offer_id
     LEFT JOIN market_item_prices p ON p.region_id = sqlc.arg(region_id)::bigint AND p.type_id = o.type_id
     LEFT JOIN market_region_stats s ON s.region_id = sqlc.arg(region_id)::bigint AND s.type_id = o.type_id
+    LEFT JOIN market_value_moves mv ON mv.region_id = sqlc.arg(region_id)::bigint AND mv.type_id = o.type_id
     LEFT JOIN sde_types t ON t.type_id = o.type_id
     LEFT JOIN sde_groups g ON g.group_id = t.group_id
     LEFT JOIN (

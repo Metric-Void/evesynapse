@@ -412,6 +412,12 @@ type historyFigures struct {
 	// [ref-29..ref] and [ref-13..ref-7]; 0 for no trades.
 	tradedAvg30d, tradedAvgPrev7d float64
 	holdDays                      int64
+	// volatility30d is the sample standard deviation of log returns of
+	// the daily traded average over [ref-29..ref], days with no trades
+	// skipped, in percent; hasVolatility is false under 7 traded days
+	// (schema 220).
+	volatility30d float64
+	hasVolatility bool
 }
 
 // figuresFromHistory works out a pair's figures from its days (date
@@ -486,6 +492,7 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 	f.avgVol30d /= 30
 	f.sellMedian7d = percentileCont50(w7)
 	f.sellMedian30d = percentileCont50(w30)
+	f.volatility30d, f.hasVolatility = tradedVolatility(days, ref)
 	m7, m30 := f.sellMedian7d, f.sellMedian30d
 	if m7 > 0 && m30 > 0 && m7 != m30 {
 		midTarget := m30 + 0.5*(m7-m30)
@@ -506,6 +513,39 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 		}
 	}
 	return f
+}
+
+// tradedVolatility is the sample standard deviation of log returns of
+// the daily traded average over [ref-29..ref], in percent, skipping days
+// with no trades; ok is false under 7 traded days. days is oldest first.
+// RefreshMarketRegionStatAvgVolume(s) compute the same in SQL.
+func tradedVolatility(days []histDay, ref int32) (float64, bool) {
+	var rets []float64
+	traded := 0
+	prev := 0.0
+	for _, d := range days {
+		if d.date < ref-29 || d.date > ref || d.volume <= 0 || d.average <= 0 {
+			continue
+		}
+		traded++
+		if prev > 0 {
+			rets = append(rets, math.Log(d.average/prev))
+		}
+		prev = d.average
+	}
+	if traded < 7 || len(rets) < 2 {
+		return 0, false
+	}
+	mean := 0.0
+	for _, r := range rets {
+		mean += r
+	}
+	mean /= float64(len(rets))
+	ss := 0.0
+	for _, r := range rets {
+		ss += (r - mean) * (r - mean)
+	}
+	return math.Sqrt(ss/float64(len(rets)-1)) * 100, true
 }
 
 // historyRefDay is the day the traded windows end on: the newest
@@ -733,6 +773,9 @@ func (app *Application) writeHistoryChunk(ctx context.Context, keys []marketKey,
 		figs.AvgVols30d = append(figs.AvgVols30d, f.avgVol30d)
 		figs.TradedAvgs30d = append(figs.TradedAvgs30d, f.tradedAvg30d)
 		figs.TradedAvgsPrev7d = append(figs.TradedAvgsPrev7d, f.tradedAvgPrev7d)
+		figs.TradedAvgs7d = append(figs.TradedAvgs7d, tradedAvg7d(f.iskTraded7d, f.avgVol7d))
+		figs.Volatilities30d = append(figs.Volatilities30d, f.volatility30d)
+		figs.HasVolatilities = append(figs.HasVolatilities, f.hasVolatility)
 		if u.anchor != nil {
 			anchors = append(anchors, *u.anchor)
 		}
@@ -860,6 +903,9 @@ func (m *historyMem) regionFigures(regionID int64, scope []int64, today int32) d
 		p.AvgVols30d = append(p.AvgVols30d, f.avgVol30d)
 		p.TradedAvgs30d = append(p.TradedAvgs30d, f.tradedAvg30d)
 		p.TradedAvgsPrev7d = append(p.TradedAvgsPrev7d, f.tradedAvgPrev7d)
+		p.TradedAvgs7d = append(p.TradedAvgs7d, tradedAvg7d(f.iskTraded7d, f.avgVol7d))
+		p.Volatilities30d = append(p.Volatilities30d, f.volatility30d)
+		p.HasVolatilities = append(p.HasVolatilities, f.hasVolatility)
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()

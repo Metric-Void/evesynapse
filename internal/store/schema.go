@@ -1289,6 +1289,12 @@ var pgIncrementalDerivedWritesSchema string
 //go:embed schema_pg/219_true_values_daily.sql
 var pgTrueValuesDailySchema string
 
+// Step 220: the 7-day moving average stored (traded_avg_7d), and
+// volatility from traded prices.
+//
+//go:embed schema_pg/220_traded_avg_7d.sql
+var pgTradedAvg7dSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1535,6 +1541,7 @@ func schemaSteps() []schemaStep {
 		{217, "no_real_market", pgNoRealMarketSchema, ""},
 		{218, "incremental_derived_writes", pgIncrementalDerivedWritesSchema, ""},
 		{219, "true_values_daily", pgTrueValuesDailySchema, ""},
+		{220, "traded_avg_7d", pgTradedAvg7dSchema, ""},
 	}
 }
 

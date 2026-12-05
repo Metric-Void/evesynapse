@@ -1460,6 +1460,10 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		switch {
 		case item.SellOrders <= spreadBookDepth || item.BuyOrders <= spreadBookDepth:
 			item.SpreadThin = thinBookNote(item.SellOrders, item.BuyOrders)
+		case hasIP && pricing.BuySideEmpty(ip):
+			// A joke bid under a tenth of the value is no buyer: say the
+			// buy side is empty instead of an exploded percentage.
+			item.SpreadThin = "No real buy orders at the hub: the best is " + esi.FormatISK(ip.BidBest) + " ISK against a value of " + esi.FormatISK(ip.Mark) + " ISK"
 		default:
 			bestBuy, bestSell := item.BestBuyRaw, item.BestSellRaw
 			var broker, salesTax float64

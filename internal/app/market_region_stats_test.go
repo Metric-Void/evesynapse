@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -878,23 +879,26 @@ func TestRegionSweepDetectsMarketChanges(t *testing.T) {
 			t.Fatalf("seed history: %v", err)
 		}
 	}
+	// The trigger is the 7-day moving average against the 30-day one
+	// (schema 220); a step 7 days back puts MA7 fully at the new level.
 	// Forge:
-	//  - type 34: 100 -> 150 (+50%), 150M ISK/day, 20 trades/day -> recorded
-	//  - type 35: 100 -> 103 (+3%), 150M ISK/day, 20 trades/day -> below 10% Forge threshold
-	//  - type 36: 100 -> 150 (+50%), 5M ISK/day, 20 trades/day -> below 100M Forge floor
+	//  - type 34: 100 -> 150, MA7 150 vs MA30 112.07 (+33.8%), 150M ISK/day -> recorded
+	//  - type 35: 100 -> 103 (+2.3%) -> below 10% Forge threshold
+	//  - type 36: 100 -> 150, 5M ISK/day -> below 100M Forge floor
 	// Domain (20M ISK/day floor, 15% threshold):
-	//  - type 37: 100 -> 112 (+12%), 30M ISK/day, 15 trades/day -> below 15% Domain threshold
-	//  - type 38: 100 -> 120 (+20%), 30M ISK/day, 15 trades/day -> recorded
+	//  - type 37: 100 -> 112 (+8.8%) -> below 15% Domain threshold
+	//  - type 38: 100 -> 125, MA7 125 vs MA30 106.03 (+17.9%) -> recorded
 	for d := 29; d >= 1; d-- {
 		p34, p35, p36 := 100.0, 100.0, 100.0
 		p37, p38 := 100.0, 100.0
-		if d <= 5 {
+		if d <= 7 {
 			p34, p35, p36 = 150.0, 103.0, 150.0
-			p37, p38 = 112.0, 120.0
+			p37, p38 = 112.0, 125.0
 		}
 		seedHist(forge, 34, d, p34, 1_200_000, 20)
 		seedHist(forge, 35, d, p35, 1_600_000, 20)
 		seedHist(forge, 36, d, p36, 40_000, 20)
+		seedHist(forge, 39, d, 150, 1_200_000, 20) // flat, traded; its only buy order is a joke bid
 		seedHist(domain, 37, d, p37, 300_000, 15)
 		seedHist(domain, 38, d, p38, 300_000, 15)
 	}
@@ -904,34 +908,55 @@ func TestRegionSweepDetectsMarketChanges(t *testing.T) {
 			esi.MarketOrder{OrderID: 100 + i, TypeID: 34, Price: 150, VolumeRemain: 1000},
 			esi.MarketOrder{OrderID: 200 + i, TypeID: 35, Price: 103, VolumeRemain: 1000},
 			esi.MarketOrder{OrderID: 300 + i, TypeID: 36, Price: 150, VolumeRemain: 1000},
+			esi.MarketOrder{OrderID: 600 + i, TypeID: 39, Price: 150, VolumeRemain: 1000, LocationID: 60003760, SystemID: 30000142},
 		)
 		domainBook = append(domainBook,
 			esi.MarketOrder{OrderID: 400 + i, TypeID: 37, Price: 112, VolumeRemain: 1000},
-			esi.MarketOrder{OrderID: 500 + i, TypeID: 38, Price: 120, VolumeRemain: 1000},
+			esi.MarketOrder{OrderID: 500 + i, TypeID: 38, Price: 125, VolumeRemain: 1000},
 		)
 	}
+	forgeBook = append(forgeBook, esi.MarketOrder{OrderID: 699, TypeID: 39, Price: 1.04, VolumeRemain: 1000, IsBuyOrder: true, Range: "region", LocationID: 60003760, SystemID: 30000142})
 	transport.books[forge] = [][]esi.MarketOrder{forgeBook}
 	transport.books[domain] = [][]esi.MarketOrder{domainBook}
 	sweepUntilIdle(t, app)
 
 	forgeRows, err := q.ListMarketChangesForRegion(ctx, db.ListMarketChangesForRegionParams{
+		RowLimit: 100,
 		RegionID: forge, Since: today, MinIsk: 100_000_000, MinTrades: 10,
 	})
 	if err != nil {
 		t.Fatalf("list forge changes: %v", err)
 	}
-	if len(forgeRows) != 1 || forgeRows[0].TypeID != 34 || forgeRows[0].Kind != "price_up" || forgeRows[0].Before != 100 || forgeRows[0].After != 150 {
-		t.Fatalf("forge changes = %+v, want one price_up for type 34 from 100 to 150", forgeRows)
+	// A joke bid (1.04 ISK under a 150 ISK item) is no buyer: the feed
+	// reports the empty buy side, and no spread percentage is stored
+	// for it (the 248,666,566.7% Reinforcer II case).
+	var priceUps, buyGaps int
+	for _, r := range forgeRows {
+		switch {
+		case r.TypeID == 34 && r.Kind == "price_up" && math.Abs(r.Before-3250.0/29) <= 1e-6 && math.Abs(r.After-150) <= 1e-6:
+			priceUps++
+		case r.TypeID == 39 && r.Kind == "buy_gap" && math.Abs(r.After-1.04) <= 1e-9:
+			buyGaps++
+		default:
+			t.Errorf("unexpected forge change %+v", r)
+		}
+	}
+	if priceUps != 1 || buyGaps != 1 {
+		t.Fatalf("forge changes = %+v, want a price_up for type 34 (MA30 112.07 to MA7 150) and a buy_gap for type 39", forgeRows)
+	}
+	if st, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: forge, TypeID: 39}); err != nil || st.SpreadPct.Valid {
+		t.Fatalf("type 39 spread_pct = %+v (%v), want none stored for a joke bid", st.SpreadPct, err)
 	}
 
 	domainRows, err := q.ListMarketChangesForRegion(ctx, db.ListMarketChangesForRegionParams{
+		RowLimit: 100,
 		RegionID: domain, Since: today, MinIsk: 20_000_000, MinTrades: 10,
 	})
 	if err != nil {
 		t.Fatalf("list domain changes: %v", err)
 	}
-	if len(domainRows) != 1 || domainRows[0].TypeID != 38 || domainRows[0].Kind != "price_up" || domainRows[0].Before != 100 || domainRows[0].After != 120 {
-		t.Fatalf("domain changes = %+v, want one price_up for type 38 from 100 to 120", domainRows)
+	if len(domainRows) != 1 || domainRows[0].TypeID != 38 || domainRows[0].Kind != "price_up" || math.Abs(domainRows[0].Before-3075.0/29) > 1e-6 || math.Abs(domainRows[0].After-125) > 1e-6 {
+		t.Fatalf("domain changes = %+v, want one price_up for type 38, MA30 106.03 to MA7 125", domainRows)
 	}
 }
 

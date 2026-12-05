@@ -44,34 +44,7 @@
 </div>
 
 {{if eq .Mode "changes"}}
-<section class="l-panel tr-changes">
-  <div class="l-pane-bar">
-    <h2 class="l-pane-title">{{.RegionName}} <small>up to 100 changes</small></h2>
-    <span class="fchip tr-chip">ISK traded/day >= {{.MinISKLabel}} · Trades/day >= {{.MinTrades}}</span>
-  </div>
-{{if .Changes}}
-<div class="tw" tabindex="0" role="region" aria-label="Market changes in {{.RegionName}}">
-<table>
-  <thead><tr><th class="card-title">Item</th><th>What changed</th><th class="mt-num">ISK/day</th><th class="mt-num">Trades/day</th><th>Day</th><th>Seen</th></tr></thead>
-  <tbody>
-  {{range .Changes}}
-    <tr>
-      <td><a href="/market/?type={{.TypeID}}&amp;region={{$.MarketTrends.RegionID}}">{{.Name}}</a>{{if .HubBadge}} <span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}</td>
-      <td><span class="mt-chg {{.Dir}}">{{.Label}}</span><br><small class="mt-reqs">{{.Detail}}</small></td>
-      <td class="mt-num">{{.ISKTradedDay}}</td>
-      <td class="mt-num">{{.TradesDay}}{{if and $.MarketTrends.RawMode .LowTrades}} <span class="tr-warn">Low</span>{{end}}</td>
-      <td>{{.Day}}</td>
-      <td><small>{{.Detected}}</small></td>
-    </tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
-<p class="prose tr-note">Detected at each sweep by comparing the 7-day traded median against the 30-day traded median (and supply and spread against the trailing 7-day baseline), kept for 30 days. Only items clearing the hub ISK traded/day and trades/day floors are recorded; price moves require at least 10% in The Forge, 15% in Domain and Sinq Laison, or 20% in Heimatar and Metropolis, plus three times the item's daily swing.</p>
-{{else}}
-<p class="tr-note">Nothing in {{.RegionName}} cleared those filters in that span. Try a lower ISK traded/day or trades/day floor.</p>
-{{end}}
-</section>
+{{template "trends-changes" .}}
 {{else if .HasData}}
 <div class="l-console tr" data-depth="{{.Depth}}" data-land-top>
 <div class="l-panes">
@@ -208,4 +181,36 @@
 {{end}}
 </div>
 {{end}}
+{{end}}
+
+{{define "trends-changes"}}{{$v := .}}
+<section class="l-panel tr-changes" id="tr-changes" data-frag-root>
+  <div class="l-pane-bar">
+    <h2 class="l-pane-title">{{.RegionName}} <small>{{.ChangesPerPage}} a page · changes are kept for 30 days</small></h2>
+    <span class="fchip tr-chip">ISK traded/day >= {{.MinISKLabel}} · Trades/day >= {{.MinTrades}}</span>
+  </div>
+{{if .Changes}}
+<div class="tw" tabindex="0" role="region" aria-label="Market changes in {{.RegionName}}">
+<table>
+  <thead><tr><th class="card-title">Item</th><th>What changed</th><th class="mt-num">ISK/day</th><th class="mt-num">Trades/day</th><th>Day</th><th>Seen</th></tr></thead>
+  <tbody>
+  {{range .Changes}}
+    <tr>
+      <td><a href="/market/?type={{.TypeID}}&amp;region={{$v.RegionID}}">{{.Name}}</a>{{if .HubBadge}} <span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}</td>
+      <td><span class="mt-chg {{.Dir}}">{{.Label}}</span><br><small class="mt-reqs">{{.Detail}}</small></td>
+      <td class="mt-num">{{.ISKTradedDay}}</td>
+      <td class="mt-num">{{.TradesDay}}{{if and $v.RawMode .LowTrades}} <span class="tr-warn">Low</span>{{end}}</td>
+      <td>{{.Day}}</td>
+      <td><small>{{.Detected}}</small></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{template "pager" .ChangesPager}}
+<p class="prose tr-note">Detected at each sweep by comparing the 7-day moving average of the price paid against the 30-day one (and supply and the gap between the best orders against the trailing 7-day baseline), kept for 30 days. "No real buyers" marks an item that trades while its best buy order sits under a tenth of its value. Only items clearing the hub ISK traded/day and trades/day floors are recorded; price moves require at least 10% in The Forge, 15% in Domain and Sinq Laison, or 20% in Heimatar and Metropolis, plus three times the item's daily swing.</p>
+{{else}}
+<p class="tr-note">Nothing in {{.RegionName}} cleared those filters in that span. Try a lower ISK traded/day or trades/day floor.</p>
+{{end}}
+</section>
 {{end}}

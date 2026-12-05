@@ -54,13 +54,16 @@ func describeMarketChange(kind string, before, after, pct float64) (label, detai
 		if kind == "price_down" {
 			label, dir = "Price dropped", "down"
 		}
-		detail = fmt.Sprintf("7-day traded median moved from %s to %s ISK (%+.1f%%)", esi.FormatISK(before), esi.FormatISK(after), pct)
+		detail = fmt.Sprintf("7-day average price paid is %s ISK against %s over 30 days (%+.1f%%)", esi.FormatISK(after), esi.FormatISK(before), pct)
 	case "supply_down":
 		label, dir = "Supply fell", "down"
 		detail = fmt.Sprintf("Units for sale went from %s to %s (%+.0f%%)", esi.FormatInt(int64(before)), esi.FormatInt(int64(after)), pct)
 	case "spread_wide":
 		label, dir = "Spread widened", "up"
-		detail = fmt.Sprintf("Gap between typical sell and buy grew from %.1f%% to %.1f%%", before, after)
+		detail = fmt.Sprintf("Gap between the best sell and best buy grew from %.1f%% to %.1f%%", before, after)
+	case "buy_gap":
+		label, dir = "No real buyers", "down"
+		detail = fmt.Sprintf("The best buy order is %s ISK against a value of %s ISK: the buy side is empty while the item trades", esi.FormatISK(after), esi.FormatISK(before))
 	default:
 		label = kind
 	}
@@ -70,22 +73,40 @@ func describeMarketChange(kind string, before, after, pct float64) (label, detai
 // marketChangeKinds are the feed's filter choices.
 var marketChangeKinds = []struct{ key, label string }{
 	{"", "Everything"}, {"price_up", "Price jumps"}, {"price_down", "Price drops"},
-	{"supply_down", "Supply falls"}, {"spread_wide", "Spreads widening"},
+	{"supply_down", "Supply falls"}, {"spread_wide", "Spreads widening"}, {"buy_gap", "No real buyers"},
 }
 
-// marketChangesForRegionFiltered reads a region's feed over the last
-// days with the active ISK traded/day and trades/day floors enforced in SQL.
-func (app *Application) marketChangesForRegionFiltered(ctx context.Context, regionID int64, kind string, days int, minISK, minTrades float64) []marketChangeRow {
+// marketChangesPerPage is how many feed rows one page of the Trends
+// change feed shows.
+const marketChangesPerPage = 50
+
+// marketChangesForRegionFiltered reads one page (1-based) of a region's
+// feed over the last days with the active ISK traded/day and trades/day
+// floors enforced in SQL, and how many rows the feed holds in all.
+func (app *Application) marketChangesForRegionFiltered(ctx context.Context, regionID int64, kind string, days, page int, minISK, minTrades float64) ([]marketChangeRow, int) {
+	if page < 1 {
+		page = 1
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days+1).Format("2006-01-02")
+	total, err := app.queries.CountMarketChangesForRegion(ctx, db.CountMarketChangesForRegionParams{
+		RegionID: regionID, Since: since, Kind: kind, MinIsk: minISK, MinTrades: minTrades,
+	})
+	if err != nil {
+		logging.Errorf("market changes: count region %d: %v", regionID, err)
+		return nil, 0
+	}
 	rows, err := app.queries.ListMarketChangesForRegion(ctx, db.ListMarketChangesForRegionParams{
 		RegionID:  regionID,
-		Since:     time.Now().UTC().AddDate(0, 0, -days+1).Format("2006-01-02"),
+		Since:     since,
 		Kind:      kind,
 		MinIsk:    minISK,
 		MinTrades: minTrades,
+		RowLimit:  marketChangesPerPage,
+		RowOffset: int64((page - 1) * marketChangesPerPage),
 	})
 	if err != nil {
 		logging.Errorf("market changes: region %d: %v", regionID, err)
-		return nil
+		return nil, 0
 	}
 	now := time.Now()
 	out := make([]marketChangeRow, 0, len(rows))
@@ -109,7 +130,7 @@ func (app *Application) marketChangesForRegionFiltered(ctx context.Context, regi
 			HubTitle:      hubTitle,
 		})
 	}
-	return out
+	return out, int(total)
 }
 
 // attachMarketChanges fills an item view's recent changes in its region.

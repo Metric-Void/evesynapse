@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"evesynapse/internal/app/contracts"
@@ -210,9 +211,11 @@ type marketTrendsView struct {
 	Age           string
 	Rows          []marketTrendRow
 	// The change feed (mode "changes", schema 106) and its kind filter.
-	Changes []marketChangeRow
-	Kind    string
-	Kinds   []marketTrendChoice
+	Changes        []marketChangeRow
+	Kind           string
+	Kinds          []marketTrendChoice
+	ChangesPerPage int
+	ChangesPager   *pageNav
 
 	// The framework console: the ranked items are its main pane and
 	// ?type= opens one in the inspector (depth 2).
@@ -228,6 +231,15 @@ func (app *Application) handleMarketTrends(w http.ResponseWriter, r *http.Reques
 	data := app.publicPage(ctx) // public: stored market data only
 	data.MarketTrends = app.buildMarketTrendsView(ctx, r.URL.Query()).withSelection(r.URL.Query().Get("type"))
 	app.render(ctx, w, http.StatusOK, "market_trends.html", data)
+}
+
+// handleMarketTrendsChangesFragment re-renders one page of the change
+// feed (trends-changes) from stored rows: the feed's pager swaps it in
+// place without reloading the page.
+func (app *Application) handleMarketTrendsChangesFragment(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	q.Set("mode", "changes")
+	app.renderFragment(w, "market_trends.html", "trends-changes", app.buildMarketTrendsView(r.Context(), q))
 }
 
 // buildMarketTrendsView reads the pre-ranked movers table for the query.
@@ -350,7 +362,28 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			view.Kinds = append(view.Kinds, marketTrendChoice{Label: k.label, Href: h, Active: k.key == view.Kind})
 		}
 		view.HasData = true
-		view.Changes = app.marketChangesForRegionFiltered(ctx, view.RegionID, view.Kind, view.Period, float64(view.MinISK), float64(view.MinTrades))
+		page, _ := strconv.Atoi(get("page"))
+		if page < 1 {
+			page = 1
+		}
+		changes, total := app.marketChangesForRegionFiltered(ctx, view.RegionID, view.Kind, view.Period, page, float64(view.MinISK), float64(view.MinTrades))
+		view.Changes, view.ChangesPerPage = changes, marketChangesPerPage
+		pageHref := func(p int) string {
+			h := href("changes", view.Period)
+			if view.Kind != "" {
+				h += "&kind=" + view.Kind
+			}
+			if pp := pageParam(p); pp != "" {
+				h += "&page=" + pp
+			}
+			return h
+		}
+		// Paging swaps only the feed (trends-changes) from its fragment
+		// endpoint; with JS off the links load the page.
+		view.ChangesPager = buildPageNav(page, (total+marketChangesPerPage-1)/marketChangesPerPage, total, "tr-changes", pageHref).
+			withFragments(func(p int) string {
+				return strings.Replace(pageHref(p), "/market/trends/?", "/market/trends/changes-fragment?", 1)
+			})
 		return view
 	}
 
