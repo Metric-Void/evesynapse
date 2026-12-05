@@ -440,6 +440,10 @@
 
 .mt-stats td, .mt-stats th { white-space: nowrap; }
 .mt-stats td { font-variant-numeric: tabular-nums; }
+.mt-value-chg { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0; }
+.mt-value-chg > div { display: flex; align-items: baseline; gap: 0.45rem; }
+.mt-value-chg dt { color: var(--muted); font-size: var(--fs-xs); }
+.mt-value-chg dd { margin: 0; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
 .mt-chart { margin: 0.5rem 0 0.25rem; }
 .mt-chart svg { display: block; width: 100%; height: 160px; }

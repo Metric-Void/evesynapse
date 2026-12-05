@@ -2850,12 +2850,14 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 				pl.BasisText = "Our abyssal estimate: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierWorth:
 				pl.BasisText = "Forge estimated value: " + formatShortISK(l.LineValueNum)
-			case l.Tier == module.AppraisalTierBestSell:
-				pl.BasisText = "Forge buy price: " + formatShortISK(l.LineValueNum)
+			case l.Tier == module.AppraisalTierFillBuy:
+				pl.BasisText = "Forge fill buy price: " + formatShortISK(l.LineValueNum)
+			case l.Tier == module.AppraisalTierFillSell:
+				pl.BasisText = "Forge fill sell price: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFallback:
 				pl.BasisText = "Fuzzwork aggregate: " + formatShortISK(l.LineValueNum)
 			default:
-				pl.BasisText = "Forge typical: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = module.TierLabel(l.Tier, "Forge") + ": " + formatShortISK(l.LineValueNum)
 			}
 			if l.Tier != "" && l.Tier != module.AppraisalTierUnpriced {
 				tiers[l.Tier] = true
@@ -2993,8 +2995,8 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 		return "Route Hauling Rate"
 	}
 	var parts []string
-	typical := tiers[module.AppraisalTierTypical] || tiers[module.AppraisalTierWorth] || tiers[module.AppraisalTierBestSell]
-	if typical {
+	hubPriced := module.IsHubTierIn(tiers)
+	if hubPriced {
 		parts = append(parts, "Forge Sweep")
 	}
 	if tiers[module.AppraisalTierCopyMedian] || tiers[module.AppraisalTierCopyRunsEstimate] {
@@ -3006,7 +3008,7 @@ func drawerSourceLabel(contractType string, tiers map[string]bool) string {
 	if tiers[module.AppraisalTierBlueprintFormula] {
 		parts = append(parts, "Blueprint Estimates")
 	}
-	if tiers[module.AppraisalTierAbyssal] && !typical {
+	if tiers[module.AppraisalTierAbyssal] && !hubPriced {
 		parts = append(parts, "Abyssal Neural Model")
 	}
 	if tiers[module.AppraisalTierEstimate] {

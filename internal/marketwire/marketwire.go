@@ -50,29 +50,32 @@ type Price struct {
 	SourceRegionID int64 `json:"source_region_id,omitempty"`
 }
 
-// BookSide is one side of a swept order book: the full statistics
-// set, every figure per order row.
+// BookSide is one side of the book: the hub's best order and the
+// average price over a typical fill walking from it (the engine's
+// AskBest and Ask on sell orders, BidBest and Bid on buy orders), the
+// units and orders within 5% of the best at the hub, and the orders and
+// units on that side across the whole region from our sweep.
 type BookSide struct {
-	Typical float64 `json:"typical"`
-	Average float64 `json:"average"`
-	Best    float64 `json:"best"`
-	Far     float64 `json:"far"`
-	Edge5   float64 `json:"edge_5pct"`
-	StdDev  float64 `json:"stddev"`
-	Orders  int64   `json:"orders"`
-	Units   int64   `json:"units"`
+	Best       float64 `json:"best"`
+	Fill       float64 `json:"fill"`
+	NearUnits  int64   `json:"near_units"`
+	NearOrders int64   `json:"near_orders"`
+	Orders     int64   `json:"orders"`
+	Units      int64   `json:"units"`
 }
 
-// Trend is the stored trend figures of a swept row; nil members had
-// no comparison day.
+// Trend is the stored trend figures of a type in a region: the value's
+// change against its daily close 1, 7 and 30 days back, its 30-day
+// volatility (log returns of the daily traded average, else of daily
+// value closes), and the unit-weighted 7 and 30-day traded averages
+// (moving averages of the price paid). Nil members had no comparison.
 type Trend struct {
-	SellChange1d    *float64 `json:"sell_change_1d_pct,omitempty"`
-	SellChange7d    *float64 `json:"sell_change_7d_pct,omitempty"`
-	SellChange30d   *float64 `json:"sell_change_30d_pct,omitempty"`
-	BuyChange1d     *float64 `json:"buy_change_1d_pct,omitempty"`
-	BuyChange7d     *float64 `json:"buy_change_7d_pct,omitempty"`
-	BuyChange30d    *float64 `json:"buy_change_30d_pct,omitempty"`
+	ValueChange1d   *float64 `json:"value_change_1d_pct,omitempty"`
+	ValueChange7d   *float64 `json:"value_change_7d_pct,omitempty"`
+	ValueChange30d  *float64 `json:"value_change_30d_pct,omitempty"`
 	Volatility30d   *float64 `json:"volatility_30d_pct,omitempty"`
+	TradedAvg7d     float64  `json:"traded_avg_7d,omitempty"`
+	TradedAvg30d    float64  `json:"traded_avg_30d,omitempty"`
 	HistoryDays     int64    `json:"history_days"`
 	TradedPerDay30d float64  `json:"traded_per_day_30d"`
 }
@@ -104,13 +107,14 @@ type TypePrice struct {
 	BookAsOf time.Time `json:"book_as_of,omitzero"`
 }
 
-// HistoryDay is one stored day of a swept row.
+// HistoryDay is one stored day of a type in a region: the hub's best
+// sell and best buy at the day's last sweep, the estimated value's
+// daily close, and the region's orders and units on each side.
 type HistoryDay struct {
 	Day         string  `json:"day"`
-	TypicalSell float64 `json:"typical_sell"`
-	TypicalBuy  float64 `json:"typical_buy"`
-	BestSell    float64 `json:"best_sell"`
-	BestBuy     float64 `json:"best_buy"`
+	HubBestSell float64 `json:"hub_best_sell"`
+	HubBestBuy  float64 `json:"hub_best_buy"`
+	Value       float64 `json:"value"`
 	SellOrders  int64   `json:"sell_orders"`
 	BuyOrders   int64   `json:"buy_orders"`
 	SellUnits   int64   `json:"sell_units"`

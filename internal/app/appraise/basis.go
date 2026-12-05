@@ -279,24 +279,19 @@ func (b pricingBasis) label() string {
 // line's stated source is never a hub the type does not
 // trade in. Every other line words as tierLabelWithBasis.
 func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string {
-	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsTypicalTier(tier) && tier != module.AppraisalTierBuyDepth && tier != module.AppraisalTierSellDepth) {
+	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsHubTier(tier) && tier != module.AppraisalTierBuyDepth && tier != module.AppraisalTierSellDepth) {
 		return tierLabelWithBasis(tier, b)
 	}
 	switch tier {
 	case module.AppraisalTierWorth:
 		return "Our global PLEX market estimated value"
-	case module.AppraisalTierBestSell:
-		return "Our global PLEX market buy price"
-	case module.AppraisalTierTypical:
-		return "Our global PLEX market typical (sell)"
-	case module.AppraisalTierTypicalBuy:
-		return "Our global PLEX market typical (buy)"
-	case module.AppraisalTierTypicalSplit:
-		return "Our global PLEX market typical (split)"
-	case module.AppraisalTierTypicalSplitSell:
-		return "Our global PLEX market typical (split, sell side only)"
-	case module.AppraisalTierTypicalSplitBuy:
-		return "Our global PLEX market typical (split, buy side only)"
+	case module.AppraisalTierFillBuy:
+		return "Our global PLEX market fill buy price"
+	case module.AppraisalTierFillSell:
+		return "Our global PLEX market fill sell price"
+	case module.AppraisalTierRetiredTypical, module.AppraisalTierRetiredTypicalBuy,
+		module.AppraisalTierRetiredTypicalSplit, module.AppraisalTierRetiredTypicalSplitSell, module.AppraisalTierRetiredTypicalSplitBuy:
+		return "Retired global PLEX market typical (old appraisal)"
 	case module.AppraisalTierBuyDepth:
 		return "Walked global PLEX buy orders"
 	case module.AppraisalTierSellDepth:

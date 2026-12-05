@@ -514,9 +514,11 @@ func (app *Application) enrichContractHistoryEvidence(ctx context.Context, out m
 }
 
 // bootstrapMissingItemPrices resolves bounded fallback ItemPrices strictly for
-// IDs absent from market_item_prices (never whole-table scans, never CCP guide
-// average). Once sweeps and fallback workers materialize market_item_prices,
-// this path is never entered.
+// IDs absent from market_item_prices in the region and The Forge (never
+// whole-table scans, never CCP guide average): the stored true value, build
+// cost, then the labeled outside fallback, in the engine's own order. Once
+// sweeps and fallback workers materialize market_item_prices, this path is
+// never entered.
 func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID int64, typeIDs []int64, now time.Time) (map[int64]pricing.ItemPrice, error) {
 	out := make(map[int64]pricing.ItemPrice)
 	if len(typeIDs) == 0 {
@@ -534,70 +536,9 @@ func (app *Application) bootstrapMissingItemPrices(ctx context.Context, regionID
 		var in pricing.FallbackInputs
 		in.RegionID = int32(regionID)
 		in.TypeID = int32(id)
-		if sp.Own != nil {
-			sell := sp.Own.BestSell
-			if sp.Own.SellFar&farBestOutside != 0 {
-				sell = 0
-			}
-			if sell <= 0 && sp.Own.TypicalSell > 0 {
-				sell = sp.Own.TypicalSell
-			}
-			buy := sp.Own.TypicalBuy
-			if sp.Own.BuyFar&farNoneInBand != 0 {
-				buy = 0
-			}
-			mark := sell
-			if sp.Own.Worth.Valid && sp.Own.Worth.Float64 > 0 {
-				mark = sp.Own.Worth.Float64
-			} else if sell > 0 && buy > 0 && buy >= 0.25*sell {
-				mark = (sell + buy) / 2.0
-			}
-			if mark > 0 || sell > 0 || buy > 0 {
-				// A row whose 7-day trades set its worth is traded even
-				// before the longer volume average lands.
-				dailyVol := sp.Own.AvgDailyVolume
-				if dailyVol <= 0 {
-					dailyVol = sp.Own.AvgVol7d
-				}
-				if sell <= 0 && mark > 0 {
-					sell = mark
-				}
-				if buy > 0 && sell > 0 && buy > sell {
-					buy = sell
-				}
-				src := pricing.SourceRegionMicrostructure
-				if sp.Own.RegionID != regionID && sp.Own.RegionID != globalMarketRegion {
-					src = pricing.SourceHubMicrostructure
-				}
-				ip := pricing.ItemPrice{
-					RegionID:    int32(sp.Own.RegionID),
-					TypeID:      int32(id),
-					BuyRef:      buy,
-					SellRef:     sell,
-					Mark:        mark,
-					RawBestBuy:  sp.Own.BestBuy,
-					RawBestSell: sp.Own.BestSell,
-					// Until the sweep writes the full row, the stats
-					// row's best orders (real orders from our own
-					// sweep) stand as the executable prices.
-					AskBest:        sp.Own.BestSell,
-					BidBest:        sp.Own.BestBuy,
-					Ask:            sp.Own.BestSell,
-					Bid:            sp.Own.BestBuy,
-					HSell:          sp.Own.TypicalSell,
-					HBuy:           sp.Own.TypicalBuy,
-					HMid:           mark,
-					FlowAlpha:      0.5,
-					SellNearOrders: int(sp.Own.SellOrders),
-					BuyNearOrders:  int(sp.Own.BuyOrders),
-					DailyVolume14d: dailyVol,
-					Confidence:     pricing.ConfidenceMedium,
-					Source:         src,
-					UpdatedAt:      ownVerifiedAt(sp.Own),
-				}
-				in.RegionMicro = &ip
-			}
-		}
+		// No region or hub row in market_item_prices: the engine's own
+		// order goes on (true value, build cost, outside fallback). A
+		// stats row's figures never stand in for the engine's prices.
 		if sp.Estimate != nil {
 			if est, ok := storedEstimate(*sp.Estimate); ok {
 				cp := pricing.FromContractHistory(int32(regionID), int32(id), est, sp.Estimate.ComputedAt)
@@ -713,9 +654,9 @@ func pricingTierForItemPrice(p pricing.ItemPrice, side string) string {
 	default:
 		switch side {
 		case module.AppraisalModeBuy:
-			return module.AppraisalTierTypicalBuy
+			return module.AppraisalTierFillSell
 		case module.AppraisalModeSell:
-			return module.AppraisalTierBestSell
+			return module.AppraisalTierFillBuy
 		default:
 			return module.AppraisalTierWorth
 		}

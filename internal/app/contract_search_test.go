@@ -213,7 +213,7 @@ func TestContractDetailPages(t *testing.T) {
 		t.Fatalf("anonymous detail: status %d, want 200", code)
 	}
 	mustContain(t, "detail 7001", body,
-		"Cheap Tritanium", "Tritanium", "Our Forge typical",
+		"Cheap Tritanium", "Tritanium", "Retired Forge typical sell (old appraisal)",
 		"Asking 85% of what the items cost to buy now", "Issuer One", "Issuer Corp")
 
 	// The courier page shows the route and the economics, and

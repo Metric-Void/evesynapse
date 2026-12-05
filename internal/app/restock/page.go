@@ -172,11 +172,11 @@ func (app *page) buildRestockView(ctx context.Context, r *http.Request) *restock
 			totalCost += cost
 			if !al.AsOf.IsZero() {
 				row.PriceAsOf = al.AsOf.UTC().Format("Jan 2, 3:04 PM")
-				if (module.IsTypicalTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth || al.Tier == module.AppraisalTierEstimate) && time.Since(al.AsOf) > restockTypicalFreshAge {
+				if (module.IsHubTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth || al.Tier == module.AppraisalTierEstimate) && time.Since(al.AsOf) > restockTypicalFreshAge {
 					row.PriceAsOf += " (" + app.deps.AgeText(al.AsOf) + ")"
 				}
 			}
-			if al.SourceRegionID != 0 && al.SourceRegionID != regionID && (module.IsTypicalTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth) {
+			if al.SourceRegionID != 0 && al.SourceRegionID != regionID && (module.IsHubTier(al.Tier) || al.Tier == module.AppraisalTierSellDepth) {
 				row.PriceSource = "Global PLEX market"
 			} else {
 				switch al.Tier {

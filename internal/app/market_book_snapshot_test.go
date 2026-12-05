@@ -176,8 +176,6 @@ func TestAnonymousMarketStoredBookAndLiveToggle(t *testing.T) {
 		"data-book-swept",
 		"Best sell",
 		"5.00 <small>ISK</small>",
-		"Typical sell <b>8.00</b>",
-		"Typical buy <b>7.00</b>",
 		"Sell orders in The Forge",
 		"7 sell orders",
 		"7 buy orders",

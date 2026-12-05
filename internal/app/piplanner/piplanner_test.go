@@ -197,6 +197,15 @@ func TestPIPlannerPricesInTheHouseOrder(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed forge stat: %v", err)
 	}
+	// The engine's row the Forge sweep writes beside the stats row: a
+	// stats row alone is no price.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+		h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
+		ask_best, bid_best, ask, bid)
+		VALUES (10000002, 9832, 0, 7777, 7777, 0, 7777, 7777, 0, 7777, 0.5, 0.5, 0.5, 5, 0, 100, 'medium', 'region_microstructure', $1, 7777, 0, 7777, 0)`,
+		time.Now().Add(-12*time.Minute)); err != nil {
+		t.Fatalf("seed forge engine price: %v", err)
+	}
 	code, body := apptest.GetPage(t, rig, cookie, "/industry/pi/?product=Coolant&amount=10")
 	if code != http.StatusOK {
 		t.Fatalf("pi planner: status %d", code)

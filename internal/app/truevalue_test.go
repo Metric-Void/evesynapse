@@ -1007,9 +1007,9 @@ func TestFitPricingGlobalOnlyReprice(t *testing.T) {
 
 // TestHouseValuationsFollowTheAppraisalOrder: assets, net worth and
 // profit value a unit in the appraisal tool's order. A fresh Forge
-// worth wins; a stale one yields to the stored estimate, then to
-// the outside fallback inside its expiry, and still speaks when
-// nothing else can; a build cost prices only what nothing else
+// worth wins; a traded item's stale row still speaks over a stored
+// estimate (estimates price only items with no real market) and over
+// the outside fallback, and still speaks when nothing else can; a build cost prices only what nothing else
 // does; the guide average prices nothing.
 func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	app, _, q := buildCorpTestApp(t, &countingTransport{})
@@ -1037,7 +1037,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	}
 	stat(9001, 100, now) // fresh worth beats the estimate
 	seedTrueValue(t, q, 9001, 0, 80, 2)
-	stat(9002, 100, stale) // stale worth yields to the estimate
+	stat(9002, 100, stale) // a traded item's stale row keeps speaking over an estimate
 	seedTrueValue(t, q, 9002, 0, 80, 2)
 	stat(9003, 100, stale) // stale, but its own trades beat the outside fallback
 	fallback(9003, 90, now)
@@ -1053,7 +1053,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	}
 
 	values := app.houseValuations(ctx, []int64{9001, 9002, 9003, 9004, 9005, 9006})
-	for id, want := range map[int64]float64{9001: 100, 9002: 80, 9003: 100, 9004: 100, 9005: 33} {
+	for id, want := range map[int64]float64{9001: 100, 9002: 100, 9003: 100, 9004: 100, 9005: 33} {
 		if got, ok := houseValueOf(values, id); !ok || got != want {
 			t.Errorf("value of %d = (%v, %v), want (%v, true)", id, got, ok, want)
 		}

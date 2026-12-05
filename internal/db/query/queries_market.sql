@@ -1080,13 +1080,13 @@ ORDER BY location_id, type_id, is_buy_order;
 -- under it), so the spread is best buy to best sell at the station.
 -- Guards keep that honest at station grain, where two lone orders
 -- can make any gap: three or more orders a side; the best buy under
--- the best sell; the region's long-shot cross-check when the region
--- has typicals (a best sell more than ten times the region's typical
--- sell, or a best buy under a tenth of its typical buy, is a price
--- nobody pays); and a best buy no higher than the region's typical
--- sell, which blocks the high buy order bait (a buy order above what
--- the item sells for, placed to lure sellers); and neither side of the
--- region flagged with its best order far from its anchor (schema 204).
+-- the best sell; the engine's long-shot cross-check when the region
+-- has a value (a best sell more than ten times the value, or a best
+-- buy under a tenth of it, pricing.DegenerateBidRatio, is a price
+-- nobody pays); a best buy no higher than what the item sells for
+-- (the engine's SellRef), which blocks the high buy order bait (a buy
+-- order placed to lure sellers); and neither side of the region
+-- flagged with its best order far from its anchor (schema 204).
 -- Then the spread
 -- floor, the daily-volume floor, and the tradeable size as the least
 -- of what trades, what sellers hold, and what buyers want. The rank
@@ -1110,9 +1110,9 @@ FROM (
       AND COALESCE(rs.avg_daily_volume, 0) >= sqlc.arg(min_volume)::bigint
       AND (sqlc.arg(min_isk)::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= sqlc.arg(min_isk)::double precision)
       AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) > 0
-      AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_sell <= rs.typical_sell * 10)
-      AND (COALESCE(rs.typical_buy, 0) <= 0 OR ss.best_buy * 10 >= rs.typical_buy)
-      AND (COALESCE(rs.typical_sell, 0) <= 0 OR ss.best_buy <= rs.typical_sell)
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_sell <= p.mark * 10)
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_buy >= 0.1 * p.mark)
+      AND (COALESCE(p.sell, 0) <= 0 OR ss.best_buy <= p.sell)
       AND (COALESCE(rs.sell_far, 0) & 2) = 0
       AND (COALESCE(rs.buy_far, 0) & 2) = 0
       AND (p.type_id IS NULL OR (
@@ -1796,10 +1796,11 @@ DELETE FROM restock_targets
 WHERE user_id = $1 AND type_id = $2;
 -- name: ListMarketRegionStatsDailyRecent :many
 -- One (region, type)'s stat pack history from a start day on,
--- oldest first: the item page's book trend chart, with the estimated
+-- oldest first: the item page's order book history chart, the hub's
+-- best prices (ask_best, bid_best, schema 221) and the estimated
 -- value's daily close (mark). The caller bounds the window: at most
 -- row_limit rows.
-SELECT day, typical_sell, typical_buy, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, mark
+SELECT day, ask_best, bid_best, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, mark
 FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = sqlc.arg(type_id) AND day >= sqlc.arg(since)
 ORDER BY day
@@ -1808,22 +1809,24 @@ LIMIT sqlc.arg(row_limit);
 -- For a set of types in one region, each type's first stat pack day
 -- on or after a start day: the profit page's price drift, one read
 -- for its held positions (the key's type, day order bounds each).
-SELECT DISTINCT ON (type_id) type_id, day, typical_sell
+SELECT DISTINCT ON (type_id) type_id, day, mark
 FROM market_region_stats_daily
 WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND day >= sqlc.arg(since)
+  AND mark > 0
 ORDER BY type_id, day;
 
 -- name: SetMarketRegionStatsDailyMarks :execrows
 -- Writes the estimated value (the stored Mark, after the sweep's item
--- price upsert and any contract-history merge) onto today's daily rows
--- of the written items (schema 215): each day's last write is its close.
+-- price upsert and any contract-history merge) and the hub's best prices
+-- (schema 221) onto today's daily rows of the written items (schema
+-- 215): each day's last write is its close.
 -- type_ids narrows it to the items a sweep wrote; empty means all.
-UPDATE market_region_stats_daily d SET mark = p.mark
+UPDATE market_region_stats_daily d SET mark = p.mark, ask_best = p.ask_best, bid_best = p.bid_best
 FROM market_item_prices p
 WHERE d.region_id = sqlc.arg(region_id) AND d.day = sqlc.arg(day)::text
   AND p.region_id = d.region_id AND p.type_id = d.type_id AND p.mark > 0
   AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR d.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-  AND d.mark IS DISTINCT FROM p.mark;
+  AND (d.mark, d.ask_best, d.bid_best) IS DISTINCT FROM (p.mark, p.ask_best, p.bid_best);
 
 -- name: RefreshMarketValueMoves :execrows
 -- How each item's value (Mark) moved (schema 214), derived for one
@@ -2375,3 +2378,10 @@ FROM market_region_stats
 WHERE type_id = sqlc.arg(type_id) AND avg_daily_volume_30d > 0
 ORDER BY (region_id = 10000002) DESC, avg_daily_volume_30d DESC, region_id
 LIMIT 5;
+
+-- name: ListMarketValueMovesForTypes :many
+-- The stored value moves and volatility (schemas 214, 220) for the types
+-- one request lists in one region: the market API's trend figures.
+SELECT type_id, chg_1d, chg_7d, chg_30d, swing_30d
+FROM market_value_moves
+WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);

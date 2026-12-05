@@ -205,15 +205,14 @@ func TestVizChartMathAndPrefs(t *testing.T) {
 }
 
 // Slice 2: the extended book chart set against a hand-computed
-// fixture. The fixture's bests sit inside the typicals' range, so
-// the price scale (80 to 130, y(v) = 10 + (130-v)/50*168) is the
-// same with the set on or off.
-func vizBookFixtureRows() []db.ListMarketRegionStatsDailyRecentRow {
-	return []db.ListMarketRegionStatsDailyRecentRow{
-		{Day: "2026-10-01", TypicalSell: 110, TypicalBuy: 90, BestSell: 105, BestBuy: 95, SellOrders: 10, BuyOrders: 20},
-		{Day: "2026-10-02", TypicalSell: 120, TypicalBuy: 100, BestSell: 112, BestBuy: 104, SellOrders: 30, BuyOrders: 10},
-		{Day: "2026-10-03", TypicalSell: 100, TypicalBuy: 80, BestSell: 98, BestBuy: 88, SellOrders: 0, BuyOrders: 40},
-		{Day: "2026-10-04", TypicalSell: 130, TypicalBuy: 110, BestSell: 124, BestBuy: 116, SellOrders: 20, BuyOrders: 0},
+// fixture: the hub's best sell and best buy per day, on the price
+// scale 80 to 130, y(v) = 10 + (130-v)/50*168.
+func vizBookFixtureRows() []bookDay {
+	return []bookDay{
+		{Day: "2026-10-01", Sell: 110, Buy: 90, SellOrders: 10, BuyOrders: 20},
+		{Day: "2026-10-02", Sell: 120, Buy: 100, SellOrders: 30, BuyOrders: 10},
+		{Day: "2026-10-03", Sell: 100, Buy: 80, SellOrders: 0, BuyOrders: 40},
+		{Day: "2026-10-04", Sell: 130, Buy: 110, SellOrders: 20, BuyOrders: 0},
 	}
 }
 
@@ -228,20 +227,14 @@ func TestVizBookChartSet(t *testing.T) {
 		t.Fatalf("chart span: %d days, %s to %s", chart.Days, chart.First, chart.Last)
 	}
 	if chart.SellPoints != "6.0,77.2 242.0,43.6 478.0,110.8 714.0,10.0" {
-		t.Fatalf("typical sell: got %s", chart.SellPoints)
+		t.Fatalf("best sell: got %s", chart.SellPoints)
 	}
 	if chart.BuyPoints != "6.0,144.4 242.0,110.8 478.0,178.0 714.0,77.2" {
-		t.Fatalf("typical buy: got %s", chart.BuyPoints)
-	}
-	if chart.BestSellPoints != "6.0,94.0 242.0,70.5 478.0,117.5 714.0,30.2" {
-		t.Fatalf("best sell: got %s", chart.BestSellPoints)
-	}
-	if chart.BestBuyPoints != "6.0,127.6 242.0,97.4 478.0,151.1 714.0,57.0" {
-		t.Fatalf("best buy: got %s", chart.BestBuyPoints)
+		t.Fatalf("best buy: got %s", chart.BuyPoints)
 	}
 	// The band runs forward along the best sell and back along
 	// the best buy.
-	if chart.BandPoints != "6.0,94.0 242.0,70.5 478.0,117.5 714.0,30.2 714.0,57.0 478.0,151.1 242.0,97.4 6.0,127.6" {
+	if chart.BandPoints != "6.0,77.2 242.0,43.6 478.0,110.8 714.0,10.0 714.0,77.2 478.0,178.0 242.0,110.8 6.0,144.4" {
 		t.Fatalf("band: got %s", chart.BandPoints)
 	}
 
@@ -272,42 +265,48 @@ func TestVizBookChartSet(t *testing.T) {
 		t.Fatalf("spread labels: got %s to %s", chart.SpreadLow, chart.SpreadHigh)
 	}
 
-	// Off: the plain chart is the two typical lines and nothing
+	// Off: the plain chart is the two best lines and nothing
 	// else, on the same geometry.
 	plain := buildBookTrendChart(rows)
 	if plain == nil || plain.Extended {
 		t.Fatal("plain book chart not built")
 	}
 	if plain.SellPoints != chart.SellPoints || plain.BuyPoints != chart.BuyPoints {
-		t.Fatal("plain chart typical lines differ from the extended chart's")
+		t.Fatal("plain chart best lines differ from the extended chart's")
 	}
-	if plain.BestSellPoints != "" || plain.BestBuyPoints != "" || plain.BandPoints != "" ||
-		plain.SpreadPoints != "" || len(plain.DepthBars) != 0 {
+	if plain.BandPoints != "" || plain.SpreadPoints != "" || len(plain.DepthBars) != 0 {
 		t.Fatal("plain chart carries part of the extended set")
 	}
 
 	// A day with no bests drops out of the best lines and the
-	// band closes over the gap. Scale here: 80 to 120.
-	gap := []db.ListMarketRegionStatsDailyRecentRow{
-		{Day: "2026-11-01", TypicalSell: 100, TypicalBuy: 100, BestSell: 110, BestBuy: 90, SellOrders: 5, BuyOrders: 5},
-		{Day: "2026-11-02", TypicalSell: 100, TypicalBuy: 100, SellOrders: 5, BuyOrders: 5},
-		{Day: "2026-11-03", TypicalSell: 100, TypicalBuy: 100, BestSell: 120, BestBuy: 80, SellOrders: 5, BuyOrders: 5},
+	// band closes over the gap; a day whose best buy is a joke bid
+	// (under a tenth of the value) drops out of the band and the
+	// spread. Scale here: 80 to 120.
+	gap := []bookDay{
+		{Day: "2026-11-01", Sell: 110, Buy: 90, SellOrders: 5, BuyOrders: 5},
+		{Day: "2026-11-02", SellOrders: 5, BuyOrders: 5},
+		{Day: "2026-11-03", Sell: 120, Buy: 80, SellOrders: 5, BuyOrders: 5},
 	}
 	g := buildBookChart(gap, true, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
-	if g.BestSellPoints != "6.0,52.0 714.0,10.0" {
-		t.Fatalf("gap best sell: got %s", g.BestSellPoints)
+	if g.SellPoints != "6.0,52.0 714.0,10.0" {
+		t.Fatalf("gap best sell: got %s", g.SellPoints)
 	}
 	if g.BandPoints != "6.0,52.0 714.0,10.0 714.0,178.0 6.0,136.0" {
 		t.Fatalf("gap band: got %s", g.BandPoints)
+	}
+	joke := append([]bookDay(nil), gap...)
+	joke[1] = bookDay{Day: "2026-11-02", Sell: 100, Buy: 1, Value: 100, SellOrders: 5, BuyOrders: 5}
+	if j := buildBookChart(joke, true, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax()); j.BandPoints != g.BandPoints || strings.Count(j.SpreadPoints, ",") != 2 {
+		t.Fatalf("joke bid day: band %q spread %q, want the day left out of both", j.BandPoints, j.SpreadPoints)
 	}
 
 	// A flat spread (the same ratio every day, differing only in
 	// float noise) draws as a flat line at the strip's middle,
 	// with the labels at the true value.
-	flat := []db.ListMarketRegionStatsDailyRecentRow{
-		{Day: "2026-12-01", TypicalSell: 110, TypicalBuy: 100},
-		{Day: "2026-12-02", TypicalSell: 220, TypicalBuy: 200},
-		{Day: "2026-12-03", TypicalSell: 55, TypicalBuy: 50},
+	flat := []bookDay{
+		{Day: "2026-12-01", Sell: 110, Buy: 100},
+		{Day: "2026-12-02", Sell: 220, Buy: 200},
+		{Day: "2026-12-03", Sell: 55, Buy: 50},
 	}
 	f := buildBookChart(flat, true, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
 	if f.SpreadPoints != "0.0,32.0 300.0,32.0 600.0,32.0" {

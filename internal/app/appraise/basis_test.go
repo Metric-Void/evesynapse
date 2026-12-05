@@ -8,11 +8,11 @@ import (
 
 func TestPricingBasisLabelsAndClamp(t *testing.T) {
 	domain := pricingBasis{RegionID: 10000043, HubName: "Domain", Mode: module.AppraisalModeBuy, Percent: 90}
-	if got := tierLabelWithBasis(module.AppraisalTierTypicalBuy, domain); got != "Our Domain typical (buy)" {
+	if got := tierLabelWithBasis(module.AppraisalTierFillSell, domain); got != "Our Domain fill sell price" {
 		t.Errorf("buy label = %q", got)
 	}
-	if got := tierLabelWithBasis(module.AppraisalTierTypicalSplitSell, domain); got != "Our Domain typical (split, sell side only)" {
-		t.Errorf("split-single label = %q", got)
+	if got := tierLabelWithBasis(module.AppraisalTierRetiredTypicalSplitSell, domain); got != "Retired Domain typical split (old appraisal)" {
+		t.Errorf("retired split label = %q", got)
 	}
 	if got := tierLabelWithBasis(module.AppraisalTierEstimate, domain); got != "Estimated sell" {
 		t.Errorf("estimate label = %q, want its basis-independent label", got)
@@ -21,7 +21,7 @@ func TestPricingBasisLabelsAndClamp(t *testing.T) {
 		t.Errorf("basis text = %q", got)
 	}
 	forge := pricingBasis{RegionID: 10000002, HubName: "The Forge", Mode: module.AppraisalModeSell, Percent: 100}
-	if got := tierLabelWithBasis(module.AppraisalTierTypical, forge); got != "Our Forge typical (sell)" {
+	if got := tierLabelWithBasis(module.AppraisalTierFillBuy, forge); got != "Our Forge fill buy price" {
 		t.Errorf("forge label = %q", got)
 	}
 	if got := tierLabelWithBasis(module.AppraisalTierWorth, forge); got != "Our Forge estimated value" {

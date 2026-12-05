@@ -1052,8 +1052,9 @@ func (q *Queries) ListRecentSellsOfType(ctx context.Context, arg ListRecentSells
 }
 
 const listRegionStatsDailyForTypes = `-- name: ListRegionStatsDailyForTypes :many
-SELECT type_id, typical_sell, typical_buy FROM market_region_stats_daily
+SELECT type_id, mark FROM market_region_stats_daily
 WHERE region_id = $1 AND day = $2::text AND type_id = ANY($3::bigint[])
+  AND mark > 0
 `
 
 type ListRegionStatsDailyForTypesParams struct {
@@ -1063,11 +1064,11 @@ type ListRegionStatsDailyForTypesParams struct {
 }
 
 type ListRegionStatsDailyForTypesRow struct {
-	TypeID      int64   `json:"type_id"`
-	TypicalSell float64 `json:"typical_sell"`
-	TypicalBuy  float64 `json:"typical_buy"`
+	TypeID int64   `json:"type_id"`
+	Mark   float64 `json:"mark"`
 }
 
+// Each material's estimated value close (mark) on a job's install day.
 func (q *Queries) ListRegionStatsDailyForTypes(ctx context.Context, arg ListRegionStatsDailyForTypesParams) ([]ListRegionStatsDailyForTypesRow, error) {
 	rows, err := q.db.Query(ctx, listRegionStatsDailyForTypes, arg.RegionID, arg.Day, arg.TypeIds)
 	if err != nil {
@@ -1077,7 +1078,7 @@ func (q *Queries) ListRegionStatsDailyForTypes(ctx context.Context, arg ListRegi
 	var items []ListRegionStatsDailyForTypesRow
 	for rows.Next() {
 		var i ListRegionStatsDailyForTypesRow
-		if err := rows.Scan(&i.TypeID, &i.TypicalSell, &i.TypicalBuy); err != nil {
+		if err := rows.Scan(&i.TypeID, &i.Mark); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

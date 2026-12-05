@@ -182,10 +182,6 @@ func TestMarketPageHonestPrices(t *testing.T) {
 		"4.00 <small>ISK</small>",
 		`kpi-k">Best buy`,
 		"500.00 <small>ISK</small>",
-		"Typical sell <b>6.00</b>",
-		"9 in 10 sell orders at or under 8.00 ISK",
-		"Typical buy <b>3.75</b>",
-		"9 in 10 buy orders at or over 3.00 ISK",
 		`kpi-k">Average price paid`,
 		`kpi-k">Estimated value`,
 		// Nothing has been swept, so there is no value yet: a best
@@ -243,7 +239,7 @@ func TestMarketPagesKeepAnyMarketRegion(t *testing.T) {
 	}
 	mustContain(t, "Delve market page", body,
 		"Delve",
-		`data-live-side="sell"`,
+		`data-kpi="stat-box"`,
 		"7.00",
 		"history-fragment?region=10000060&amp;type=34",
 		"trader-fragment?region=10000060&amp;type=34",

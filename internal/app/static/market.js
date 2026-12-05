@@ -543,27 +543,10 @@
     return root;
   }
 
-  // setLive writes a value into a cell and flashes it when it moved.
-  function setLive(cell, text) {
-    if (!cell || text == null || cell.textContent === text) return;
-    cell.textContent = text;
-    window.esLive.flash(cell, "");
-  }
-
-  function applyMarketEvent(ev) {
-    if (!liveRoot(ev)) return;
-    var fields = ["typical", "average", "best", "far", "edge", "dev", "orders", "volume"];
-    ["sell", "buy"].forEach(function (side) {
-      var row = document.querySelector('[data-live-side="' + side + '"]');
-      if (!row || !ev[side] || ev[side].orders === "0") return;
-      fields.forEach(function (f) {
-        setLive(row.querySelector('[data-live-field="' + f + '"]'), ev[side][f]);
-      });
-    });
-  }
-
-  // applyKPIs swaps in the best-price figures that changed and
-  // flashes their value, up or down.
+  // applyKPIs swaps in every server-rendered live figure that changed
+  // (best and fill prices, near depth, the estimated value, the order
+  // book summary, the region row) and flashes a value that carries
+  // data-raw, up or down. The book event is the page's one live path.
   function applyKPIs(root, kpis) {
     Object.keys(kpis || {}).forEach(function (name) {
       var card = root.querySelector('[data-kpi="' + name + '"]');
@@ -661,7 +644,6 @@
     closeLiveMarket();
     liveURL = url;
     liveSource = window.esLive.stream(url, document.querySelector("#mkt-order-book [data-live-pill]"), {
-      market: applyMarketEvent,
       book: applyBookEvent
     });
   }

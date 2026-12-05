@@ -28,8 +28,8 @@ type marketRegionStatRow struct {
 	Active     bool        // the region the page is currently showing
 	HasData    bool        // the engine prices this type in this region
 	Value      string      // esi.FormatISK of Mark, "" when none
-	BuyPrice   string      // esi.FormatISK of Ask, "" when the hub lists no sell order
-	SellsNow   string      // esi.FormatISK of Bid, "" when the hub has no usable buy order
+	FillBuy    string      // esi.FormatISK of Ask, "" when the hub lists no sell order
+	FillSell   string      // esi.FormatISK of Bid, "" when the hub has no usable buy order
 	Age        string      // "12 minutes ago", "" when HasData is false
 	At         time.Time   // the time Age counts from
 	Source     string      // fallbackSourceLabel on fallback rows, "Global PLEX market" on global-book rows, "" on our own
@@ -52,10 +52,10 @@ func regionPriceRow(row *marketRegionStatRow, ip pricing.ItemPrice, chg7 sql.Nul
 	}
 	if ip.Source != pricing.SourceOutsideFallback {
 		if ip.Ask > 0 {
-			row.BuyPrice, row.ask = esi.FormatISK(ip.Ask), ip.Ask
+			row.FillBuy, row.ask = esi.FormatISK(ip.Ask), ip.Ask
 		}
 		if ip.Bid > 0 {
-			row.SellsNow = esi.FormatISK(ip.Bid)
+			row.FillSell = esi.FormatISK(ip.Bid)
 		}
 	} else {
 		row.Source = fallbackSourceLabel

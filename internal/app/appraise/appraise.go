@@ -1075,7 +1075,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 	case snap.TotalLines > 0 && snap.PricedLines == snap.TotalLines:
 		allTypical := true
 		for _, ln := range snap.Lines {
-			if ln.Priced && !module.IsTypicalTier(ln.Tier) {
+			if ln.Priced && !module.IsHubTier(ln.Tier) {
 				allTypical = false
 			}
 		}
@@ -1133,40 +1133,21 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 				for _, r := range rows {
 					bests[r.TypeID] = r.BestSell
 				}
+				// The undercut guard's yardstick is the engine's value
+				// (Mark), else the stored true value: never the line's
+				// selected basis price, which in Cost to buy is the best
+				// sell itself and would disarm the guard.
 				type housePrice struct {
 					price float64
 					label string
 				}
 				houses := make(map[int64]housePrice, len(typeIDs))
-				if rStats, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
-					RegionID: basis.RegionID, Column2: typeIDs,
-				}); err != nil {
-					logging.Errorf("appraisal: region stats for undercut guard: %v", err)
+				if prices, err := app.deps.GetItemPrices(ctx, basis.RegionID, typeIDs); err != nil {
+					logging.Errorf("appraisal: values for undercut guard: %v", err)
 				} else {
-					hadRow := make(map[int64]bool, len(rStats))
-					for _, rs := range rStats {
-						hadRow[rs.TypeID] = true
-						if rs.TypicalSell > 0 {
-							houses[rs.TypeID] = housePrice{price: rs.TypicalSell, label: "typical price"}
-						}
-					}
-					if globalID := app.deps.GlobalMarketRegion(); globalID != 0 && globalID != basis.RegionID {
-						var missing []int64
-						for _, id := range typeIDs {
-							if !hadRow[id] {
-								missing = append(missing, id)
-							}
-						}
-						if len(missing) > 0 {
-							if gStats, err := app.queries.ListMarketRegionStatsForTypes(ctx, db.ListMarketRegionStatsForTypesParams{
-								RegionID: globalID, Column2: missing,
-							}); err == nil {
-								for _, rs := range gStats {
-									if rs.TypicalSell > 0 {
-										houses[rs.TypeID] = housePrice{price: rs.TypicalSell, label: "typical price"}
-									}
-								}
-							}
+					for id, ip := range prices {
+						if ip.Mark > 0 {
+							houses[id] = housePrice{price: ip.Mark, label: "estimated value"}
 						}
 					}
 				}
@@ -1236,7 +1217,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			}
 			if !ln.AsOf.IsZero() {
 				rl.AsOf = ln.AsOf.Format("Jan 2, 3:04 PM")
-				if (module.IsTypicalTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
+				if (module.IsHubTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
 					ln.Tier == module.AppraisalTierEstimate ||
 					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate ||
 					ln.Tier == module.AppraisalTierResearchMedian || ln.Tier == module.AppraisalTierBlueprintFormula) && time.Since(ln.AsOf) > typicalFreshAge {
@@ -1247,7 +1228,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
-	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierBestSell, module.AppraisalTierTypical, module.AppraisalTierTypicalBuy, module.AppraisalTierTypicalSplit, module.AppraisalTierTypicalSplitSell, module.AppraisalTierTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
+	for _, tier := range []string{module.AppraisalTierWorth, module.AppraisalTierFillBuy, module.AppraisalTierFillSell, module.AppraisalTierRetiredTypical, module.AppraisalTierRetiredTypicalBuy, module.AppraisalTierRetiredTypicalSplit, module.AppraisalTierRetiredTypicalSplitSell, module.AppraisalTierRetiredTypicalSplitBuy, module.AppraisalTierBuyDepth, module.AppraisalTierSellDepth, module.AppraisalTierEstimate, module.AppraisalTierAbyssal, module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate, module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula, module.AppraisalTierOwnSplit, module.AppraisalTierFallback, module.AppraisalTierOwnFallbackSplit} {
 		if n := counts[tier] - globalCounts[tier]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d × %s", n, tierLabelWithBasis(tier, basis)))
 		}

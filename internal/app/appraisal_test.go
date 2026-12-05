@@ -127,6 +127,9 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1001, 100, 100, $1)`, now.Add(-time.Hour))
 	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1002, 50, 50, $1)`, now.Add(-10*24*time.Hour))
 	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1005, 10, 10, $1)`, now.Add(-10*24*time.Hour))
+	// 1002 does not trade: the engine's no-real-market rule (schema 217)
+	// marks its row, and the estimate takes it over.
+	exec(`UPDATE market_item_prices SET no_market = true WHERE region_id = 10000002 AND type_id = 1002`)
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (1002, 0, 80, 2, 'listing', $1)`, now)
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (1003, 0, 30, 2, 'listing', $1)`, now)
 	fb := func(typeID int64, median float64, asof time.Time) db.InsertMarketStatsFallbackParams {
@@ -294,7 +297,7 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		t.Fatalf("lines = %d, want 4", len(res.Lines))
 	}
 	globalOnly := res.Lines[0]
-	if !globalOnly.Priced || globalOnly.Tier != module.AppraisalTierBestSell || globalOnly.UnitPrice != 500 {
+	if !globalOnly.Priced || globalOnly.Tier != module.AppraisalTierFillBuy || globalOnly.UnitPrice != 500 {
 		t.Errorf("global-only line: %+v, want priced at the best sell 500", globalOnly)
 	}
 	if globalOnly.SourceRegionID != 19000001 {
@@ -308,7 +311,7 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		t.Errorf("hub-and-global line: %+v, want priced at the hub's 700 with no foreign source", hubOwn)
 	}
 	staleGlobal := res.Lines[2]
-	if !staleGlobal.Priced || staleGlobal.Tier != module.AppraisalTierBestSell || staleGlobal.UnitPrice != 300 || staleGlobal.SourceRegionID != 19000001 {
+	if !staleGlobal.Priced || staleGlobal.Tier != module.AppraisalTierFillBuy || staleGlobal.UnitPrice != 300 || staleGlobal.SourceRegionID != 19000001 {
 		t.Errorf("stale global line: %+v, want priced at the best sell 300 under the floor rule, sourced globally", staleGlobal)
 	}
 	if res.Lines[3].Priced {

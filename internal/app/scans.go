@@ -489,15 +489,17 @@ func scanPricesFromAppraisal(lines []module.AppraisedLine) (map[int64]scanTypePr
 
 // scanTierLabel words a stored price's tier for the reading
 // page, in the appraisal tool's own terms (the scan prices
-// on the default basis: The Forge, typical sell).
+// on the default basis at The Forge).
 func scanTierLabel(tier string) string {
 	switch tier {
 	case module.AppraisalTierWorth:
 		return "Forge estimated value"
-	case module.AppraisalTierBestSell:
-		return "Forge buy price"
-	case module.AppraisalTierTypical:
-		return "Forge typical"
+	case module.AppraisalTierFillBuy:
+		return "Forge fill buy price"
+	case module.AppraisalTierFillSell:
+		return "Forge fill sell price"
+	case module.AppraisalTierRetiredTypical:
+		return "Retired Forge typical (old scan)"
 	case module.AppraisalTierEstimate:
 		return "Estimated sell"
 	case module.AppraisalTierFallback:
