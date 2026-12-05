@@ -280,8 +280,8 @@ func TestStructureResolutionNegativeCache(t *testing.T) {
 	if transport.callCount() != calls {
 		t.Fatalf("fresh negative was re-asked: calls %d → %d", calls, transport.callCount())
 	}
-	// After 24h it is due again.
-	stale := time.Now().UTC().Add(-25 * time.Hour)
+	// Past structureMissingWindow it is due again.
+	stale := time.Now().UTC().Add(-(structureMissingWindow + time.Hour))
 	if err := q.SetStructureName(ctx, db.SetStructureNameParams{
 		StructureID: structureID, Name: "", State: esi.StructureMissing, Source: esi.StructureSourceESI, ResolvedAt: timeSet(stale),
 	}); err != nil {
