@@ -276,8 +276,11 @@ func TestTrueValueCorpusFollowsEvidence(t *testing.T) {
 		t.Fatalf("depart corpus contracts: %v", err)
 	}
 	app.refreshTrueValues(ctx)
-	if got := samples(); got != 1 {
-		t.Errorf("after two departures: supercarrier samples = %d, want 1", got)
+	// One live listing left cannot price the hull on its own, so the
+	// estimate the three listings verified is carried, never cleared
+	// for age alone (schema 219), with the time of its evidence.
+	if row, err := q.GetTrueValue(ctx, 5004); err != nil || row.SellSamples != 3 || !row.EstSell.Valid || !row.EstEvidenceAt.Valid {
+		t.Errorf("after two departures: supercarrier = %+v (%v), want the verified estimate carried (3 samples, evidence time set)", row, err)
 	}
 }
 

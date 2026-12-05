@@ -23,7 +23,7 @@ func (q *Queries) DeleteTVContractObservation(ctx context.Context, contractID in
 
 const getTrueValue = `-- name: GetTrueValue :one
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 WHERE type_id = $1
 `
@@ -42,6 +42,7 @@ func (q *Queries) GetTrueValue(ctx context.Context, typeID int64) (TrueValue, er
 		&i.AskLow,
 		&i.AskHigh,
 		&i.AskCount,
+		&i.EstEvidenceAt,
 	)
 	return i, err
 }
@@ -943,7 +944,7 @@ func (q *Queries) ListTrueValueCorpusContracts(ctx context.Context, arg ListTrue
 
 const listTrueValues = `-- name: ListTrueValues :many
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 ORDER BY type_id
 `
@@ -968,6 +969,55 @@ func (q *Queries) ListTrueValues(ctx context.Context) ([]TrueValue, error) {
 			&i.AskLow,
 			&i.AskHigh,
 			&i.AskCount,
+			&i.EstEvidenceAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrueValuesDaily = `-- name: ListTrueValuesDaily :many
+SELECT day, est_sell, sell_source, sell_samples, seeded
+FROM true_values_daily
+WHERE type_id = $1 AND day >= $2::date
+ORDER BY day
+`
+
+type ListTrueValuesDailyParams struct {
+	TypeID int64     `json:"type_id"`
+	Since  time.Time `json:"since"`
+}
+
+type ListTrueValuesDailyRow struct {
+	Day         time.Time `json:"day"`
+	EstSell     float64   `json:"est_sell"`
+	SellSource  string    `json:"sell_source"`
+	SellSamples int64     `json:"sell_samples"`
+	Seeded      bool      `json:"seeded"`
+}
+
+// One type's daily estimates since a day, oldest first: the item
+// page's value-over-time line for items with no market history.
+func (q *Queries) ListTrueValuesDaily(ctx context.Context, arg ListTrueValuesDailyParams) ([]ListTrueValuesDailyRow, error) {
+	rows, err := q.db.Query(ctx, listTrueValuesDaily, arg.TypeID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrueValuesDailyRow
+	for rows.Next() {
+		var i ListTrueValuesDailyRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.EstSell,
+			&i.SellSource,
+			&i.SellSamples,
+			&i.Seeded,
 		); err != nil {
 			return nil, err
 		}
@@ -981,7 +1031,7 @@ func (q *Queries) ListTrueValues(ctx context.Context) ([]TrueValue, error) {
 
 const listTrueValuesForTypes = `-- name: ListTrueValuesForTypes :many
 SELECT type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source,
-       ask_low, ask_high, ask_count
+       ask_low, ask_high, ask_count, est_evidence_at
 FROM true_values
 WHERE type_id = ANY($1::bigint[])
 ORDER BY type_id
@@ -1007,6 +1057,7 @@ func (q *Queries) ListTrueValuesForTypes(ctx context.Context, dollar_1 []int64) 
 			&i.AskLow,
 			&i.AskHigh,
 			&i.AskCount,
+			&i.EstEvidenceAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1135,15 +1186,42 @@ func (q *Queries) PruneMarketBlueprintPricesBefore(ctx context.Context, cutoff t
 	return result.RowsAffected(), nil
 }
 
+const pruneTrueValuesDaily = `-- name: PruneTrueValuesDaily :exec
+DELETE FROM true_values_daily WHERE day < $1::date
+`
+
+func (q *Queries) PruneTrueValuesDaily(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, pruneTrueValuesDaily, before)
+	return err
+}
+
 const purgeTVContractObservations = `-- name: PurgeTVContractObservations :exec
-DELETE FROM true_value_contract_observations
-WHERE (vanished_at IS NULL AND expires_at < $1::timestamptz)
-   OR (vanished_at IS NOT NULL
-       AND shape NOT IN ('bp_copy', 'bp_research')
-       AND vanished_at < $2::timestamptz)
-   OR (vanished_at IS NOT NULL
-       AND shape IN ('bp_copy', 'bp_research')
-       AND vanished_at < $3::timestamptz)
+WITH cand AS (
+    SELECT o.contract_id, o.type_id
+    FROM true_value_contract_observations o
+    WHERE NOT o.sold
+      AND ((o.vanished_at IS NULL AND o.expires_at < $1::timestamptz)
+        OR (o.vanished_at IS NOT NULL
+            AND o.shape NOT IN ('bp_copy', 'bp_research')
+            AND o.vanished_at < $2::timestamptz)
+        OR (o.vanished_at IS NOT NULL
+            AND o.shape IN ('bp_copy', 'bp_research')
+            AND o.vanished_at < $3::timestamptz))
+),
+kept AS (
+    SELECT k.contract_id
+    FROM (
+        SELECT o.contract_id,
+               row_number() OVER (PARTITION BY o.type_id
+                                  ORDER BY COALESCE(o.vanished_at, o.last_seen_at) DESC, o.contract_id DESC) AS rn
+        FROM true_value_contract_observations o
+        WHERE o.type_id IN (SELECT DISTINCT type_id FROM cand)
+    ) k
+    WHERE k.rn <= 15
+)
+DELETE FROM true_value_contract_observations d
+WHERE d.contract_id IN (SELECT contract_id FROM cand)
+  AND d.contract_id NOT IN (SELECT contract_id FROM kept)
 `
 
 type PurgeTVContractObservationsParams struct {
@@ -1152,6 +1230,11 @@ type PurgeTVContractObservationsParams struct {
 	BpVanishedBefore time.Time `json:"bp_vanished_before"`
 }
 
+// Old observations go, but never the proof a rare item rests on: a
+// confirmed sale (sold) is never deleted, and each type keeps its 15
+// newest observations whatever their age, so a hull seen a handful of
+// times over years keeps every sighting (schema 219). Types with many
+// observations still prune at the retention ages.
 func (q *Queries) PurgeTVContractObservations(ctx context.Context, arg PurgeTVContractObservationsParams) error {
 	_, err := q.db.Exec(ctx, purgeTVContractObservations, arg.ExpiredBefore, arg.VanishedBefore, arg.BpVanishedBefore)
 	return err
@@ -1185,6 +1268,65 @@ WHERE v.type_id = w.type_id
 func (q *Queries) RefreshTrueValueAsks(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, refreshTrueValueAsks)
 	return err
+}
+
+const seedTrueValuesDaily = `-- name: SeedTrueValuesDaily :execrows
+INSERT INTO true_values_daily (type_id, day, est_sell, sell_source, sell_samples, seeded)
+SELECT unnest($1::bigint[]), unnest($2::date[]), unnest($3::float8[]),
+       unnest($4::text[]), unnest($5::bigint[]), true
+ON CONFLICT (type_id, day) DO NOTHING
+`
+
+type SeedTrueValuesDailyParams struct {
+	TypeIds     []int64     `json:"type_ids"`
+	Days        []time.Time `json:"days"`
+	EstSells    []float64   `json:"est_sells"`
+	SellSources []string    `json:"sell_sources"`
+	SellSamples []int64     `json:"sell_samples"`
+}
+
+// Days rebuilt from the stored contract observations (seeded); a day
+// the pass already wrote is never replaced.
+func (q *Queries) SeedTrueValuesDaily(ctx context.Context, arg SeedTrueValuesDailyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, seedTrueValuesDaily,
+		arg.TypeIds,
+		arg.Days,
+		arg.EstSells,
+		arg.SellSources,
+		arg.SellSamples,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const snapshotTrueValuesDaily = `-- name: SnapshotTrueValuesDaily :execrows
+INSERT INTO true_values_daily AS d (type_id, day, est_sell, sell_source, sell_samples, seeded)
+SELECT tv.type_id, $1::date, tv.est_sell, tv.sell_source, tv.sell_samples, false
+FROM true_values tv
+LEFT JOIN true_values_daily cur ON cur.type_id = tv.type_id AND cur.day = $1::date
+WHERE tv.est_sell IS NOT NULL AND tv.est_sell > 0
+  AND (cur.type_id IS NULL
+       OR (cur.est_sell, cur.sell_source, cur.sell_samples, cur.seeded)
+          IS DISTINCT FROM (tv.est_sell, tv.sell_source, tv.sell_samples, false))
+ON CONFLICT (type_id, day) DO UPDATE SET
+    est_sell     = EXCLUDED.est_sell,
+    sell_source  = EXCLUDED.sell_source,
+    sell_samples = EXCLUDED.sell_samples,
+    seeded       = false
+`
+
+// Today's estimate for every type that has one, into the daily history
+// (schema 219). A day already holding the same figures is not written
+// again (unchanged rows are filtered before the insert, since ON
+// CONFLICT locks and logs every row it meets).
+func (q *Queries) SnapshotTrueValuesDaily(ctx context.Context, day time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, snapshotTrueValuesDaily, day)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const touchTVContractObservation = `-- name: TouchTVContractObservation :exec
@@ -1400,30 +1542,36 @@ func (q *Queries) UpsertTVContractObservations(ctx context.Context, arg UpsertTV
 
 const upsertTrueValues = `-- name: UpsertTrueValues :exec
 
-INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source)
+INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, computed_at, profile_version, sell_source, est_evidence_at)
 SELECT r.type_id, r.build_cost, CASE WHEN r.has_est THEN r.est_sell END, r.sell_samples,
-       $1::timestamptz, $2::bigint, r.sell_source
+       $1::timestamptz, $2::bigint, r.sell_source,
+       CASE WHEN r.has_est AND r.has_evidence_at THEN r.evidence_at END
 FROM (SELECT unnest($3::bigint[]) AS type_id, unnest($4::float8[]) AS build_cost,
              unnest($5::float8[]) AS est_sell, unnest($6::bool[]) AS has_est,
-             unnest($7::bigint[]) AS sell_samples, unnest($8::text[]) AS sell_source) r
+             unnest($7::bigint[]) AS sell_samples, unnest($8::text[]) AS sell_source,
+             unnest($9::timestamptz[]) AS evidence_at,
+             unnest($10::bool[]) AS has_evidence_at) r
 ON CONFLICT (type_id) DO UPDATE SET
     build_cost = EXCLUDED.build_cost,
     est_sell = EXCLUDED.est_sell,
     sell_samples = EXCLUDED.sell_samples,
     computed_at = EXCLUDED.computed_at,
     profile_version = EXCLUDED.profile_version,
-    sell_source = EXCLUDED.sell_source
+    sell_source = EXCLUDED.sell_source,
+    est_evidence_at = EXCLUDED.est_evidence_at
 `
 
 type UpsertTrueValuesParams struct {
-	ComputedAt     time.Time `json:"computed_at"`
-	ProfileVersion int64     `json:"profile_version"`
-	TypeIds        []int64   `json:"type_ids"`
-	BuildCosts     []float64 `json:"build_costs"`
-	EstSells       []float64 `json:"est_sells"`
-	HasEsts        []bool    `json:"has_ests"`
-	SellSamples    []int64   `json:"sell_samples"`
-	SellSources    []string  `json:"sell_sources"`
+	ComputedAt     time.Time   `json:"computed_at"`
+	ProfileVersion int64       `json:"profile_version"`
+	TypeIds        []int64     `json:"type_ids"`
+	BuildCosts     []float64   `json:"build_costs"`
+	EstSells       []float64   `json:"est_sells"`
+	HasEsts        []bool      `json:"has_ests"`
+	SellSamples    []int64     `json:"sell_samples"`
+	SellSources    []string    `json:"sell_sources"`
+	EvidenceAts    []time.Time `json:"evidence_ats"`
+	HasEvidenceAts []bool      `json:"has_evidence_ats"`
 }
 
 // True values (schema 051): the worker's bottom-up price per
@@ -1446,6 +1594,8 @@ type UpsertTrueValuesParams struct {
 // The pass's writes in one statement: the rows whose values moved.
 // An estimate is present where has_est is set (arrays carry no
 // nulls).
+// est_evidence_at is when the newest evidence behind the estimate was
+// seen (schema 219); has_evidence_at says whether one is carried.
 func (q *Queries) UpsertTrueValues(ctx context.Context, arg UpsertTrueValuesParams) error {
 	_, err := q.db.Exec(ctx, upsertTrueValues,
 		arg.ComputedAt,
@@ -1456,6 +1606,8 @@ func (q *Queries) UpsertTrueValues(ctx context.Context, arg UpsertTrueValuesPara
 		arg.HasEsts,
 		arg.SellSamples,
 		arg.SellSources,
+		arg.EvidenceAts,
+		arg.HasEvidenceAts,
 	)
 	return err
 }

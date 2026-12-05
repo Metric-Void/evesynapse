@@ -3,6 +3,7 @@ package pricing
 import (
 	"fmt"
 	"strconv"
+	"time"
 )
 
 // NoMarketNote leads every no-real-market note; a page that also lists
@@ -20,7 +21,7 @@ func ValueNote(p ItemPrice) string {
 	case p.Seeded:
 		return "NPC seeded price: a fixed price CCP sells at"
 	case p.Source == SourceContractHistory:
-		return NoMarketNote + ": estimated value " + contractBasis(p)
+		return NoMarketNote + ": estimated value " + contractBasis(p) + verifiedAgo(p.UpdatedAt, time.Now())
 	case p.NoMarket:
 		return NoMarketNote + ": estimated value from the order book and its history"
 	case p.Source == SourceRegionMicrostructure && p.RawBestSell <= 0 && p.HMid > 0:
@@ -50,6 +51,20 @@ func contractBasis(p ItemPrice) string {
 		kind += "s"
 	}
 	return "from " + strconv.Itoa(n) + " " + kind
+}
+
+// verifiedAgo words how old the newest evidence behind a contract
+// estimate is, once it is two days or more: a rare item keeps its last
+// verified estimate when its evidence ages, and says so. "" otherwise.
+func verifiedAgo(at, now time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	days := int(now.Sub(at).Hours() / 24)
+	if days < 2 {
+		return ""
+	}
+	return ", last verified " + strconv.Itoa(days) + " days ago"
 }
 
 // BookNote is the note that rides with a no-market item's price in a

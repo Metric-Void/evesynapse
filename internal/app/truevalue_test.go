@@ -1501,10 +1501,41 @@ func TestBlueprintObservationCorpusIngest(t *testing.T) {
 		}
 	}
 
+	// A confirmed sale is never purged, however old (schema 219).
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO true_value_contract_observations (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at, vanished_at, sold)
+		 VALUES (20092, 10000002, 5001, 'single', 10000000, 10000000, $1, $1, $2, $3, true)`,
+		now.Add(-401*24*time.Hour), now.Add(-393*24*time.Hour), now.Add(-400*24*time.Hour)); err != nil {
+		t.Fatalf("seed old sale: %v", err)
+	}
+	// While a type has 15 observations or fewer, none go for age: a
+	// rare item keeps every sighting.
+	app.purgeContractObservations(ctx, now)
+	obs = loadObs()
+	for _, id := range []int64{20003, 20012, 20090, 20091, 20092} {
+		if _, exists := obs[id]; !exists {
+			t.Errorf("observation %d purged while its type has 15 or fewer", id)
+		}
+	}
+	// Past the floor the retention ages apply, sales excepted.
+	var bpType int64
+	if err := conn.QueryRowContext(ctx, `SELECT type_id FROM true_value_contract_observations WHERE contract_id = 20003`).Scan(&bpType); err != nil {
+		t.Fatalf("blueprint type: %v", err)
+	}
+	for i := int64(0); i < 15; i++ {
+		for j, typeID := range []int64{5001, bpType} {
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO true_value_contract_observations (contract_id, region_id, type_id, shape, listed_price, sample_price, first_seen_at, last_seen_at, expires_at)
+				 VALUES ($1, 10000002, $2, 'single', 10000000, 10000000, $3, $3, $4)`,
+				30000+int64(j)*100+i, typeID, now.Add(-time.Hour), now.Add(7*24*time.Hour)); err != nil {
+				t.Fatalf("seed newer observation: %v", err)
+			}
+		}
+	}
 	app.purgeContractObservations(ctx, now)
 	obs = loadObs()
 	if _, exists := obs[20003]; exists {
-		t.Errorf("vanished blueprint 20003 (95d old) survived 90d purge")
+		t.Errorf("vanished blueprint 20003 (95d old) survived 90d purge past the floor")
 	}
 	if _, exists := obs[20012]; !exists {
 		t.Errorf("vanished blueprint 20012 (85d old) was purged before 90d")
@@ -1513,6 +1544,9 @@ func TestBlueprintObservationCorpusIngest(t *testing.T) {
 		t.Errorf("vanished non-blueprint 20090 (120d old) was purged before 240d")
 	}
 	if _, exists := obs[20091]; exists {
-		t.Errorf("vanished non-blueprint 20091 (245d old) survived 240d purge")
+		t.Errorf("vanished non-blueprint 20091 (245d old) survived 240d purge past the floor")
+	}
+	if _, exists := obs[20092]; !exists {
+		t.Errorf("confirmed sale 20092 (400d old) was purged")
 	}
 }
