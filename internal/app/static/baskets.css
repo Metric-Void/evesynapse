@@ -55,3 +55,10 @@ tr.bk-own { --row-edge: var(--accent); --row-edge-w: 2px; }
 .bk-rename-save[hidden] { display: none; }
 .bk-rename .region-pick { flex: none; }
 .bk-delete { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
+
+/* The owner's quantity editor in the items table: a number field per
+   row, saved through the fragment form (app.js data-frag-submit). */
+.bk-qty { width: 10ch; padding: 0.15rem 0.4rem; font-family: var(--font-num); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.bk-qty-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-top: var(--space-2); }
+.bk-qty-actions > small { color: var(--muted); }
+#bk-page[aria-busy="true"] .bk-items { opacity: 0.7; }

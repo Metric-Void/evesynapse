@@ -54,7 +54,23 @@
         img.height = 32;
         var name = document.createElement("span");
         name.className = "mbk-item-name";
-        name.textContent = it.name + (it.qty > 1 ? " ×" + it.qty.toLocaleString("en-US") : "");
+        name.textContent = it.name;
+        // The quantity, editable in place: it weights the item in the
+        // basket's worth when the basket is saved.
+        var qty = document.createElement("input");
+        qty.type = "number";
+        qty.className = "mbk-qty";
+        qty.min = "1";
+        qty.step = "1";
+        qty.inputMode = "numeric";
+        qty.value = String(it.qty);
+        qty.setAttribute("aria-label", "Quantity of " + it.name);
+        qty.addEventListener("change", function () {
+          var n = parseInt(qty.value, 10);
+          if (!isFinite(n) || n < 1) n = 1;
+          it.qty = n;
+          qty.value = String(n);
+        });
         var price = document.createElement("span");
         price.className = "mbk-item-price";
         price.textContent = it.price ? it.price + " ISK" : "—";
@@ -69,6 +85,7 @@
         });
         li.appendChild(img);
         li.appendChild(name);
+        li.appendChild(qty);
         li.appendChild(price);
         li.appendChild(x);
         list.appendChild(li);

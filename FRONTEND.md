@@ -312,6 +312,13 @@ which still loads the whole page with JS off. The Trends change feed
 (`trends-changes`, `/market/trends/changes-fragment`) is the worked
 example.
 
+A form inside a `[data-frag-root]` that carries `data-frag-submit`
+saves the same way: `app.js` posts it through fetch on submit, or half
+a second after a field changes, and swaps the root with the same `id`
+from the page the post redirects to. Without JS the form posts and the
+page reloads. The basket page's quantity editor (`#bk-page`,
+`/market/baskets/{id}/qty`) is the worked example.
+
 ### Dynamic chart range switching
 
 Price-history range pills inside `.history-body .viz-ranges` carry

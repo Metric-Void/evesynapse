@@ -48,6 +48,7 @@ type marketBasketItemRow struct {
 	TypeID                             int64
 	Name                               string
 	Quantity                           string
+	Qty                                int64 // the raw quantity, for the owner's in-place editor
 	Unit                               string
 	Value                              string
 	Share                              string // of the basket's value
@@ -84,6 +85,7 @@ type marketBasketView struct {
 	// detail
 	Basket        *marketBasketListRow
 	Own           bool
+	MaxQty        int64 // the largest quantity a basket line holds (basketMaxQuantity)
 	RegionID      int64
 	Period        int
 	Periods       []marketTrendChoice
@@ -216,7 +218,7 @@ func (app *Application) handleMarketBasket(w http.ResponseWriter, r *http.Reques
 }
 
 func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, userID int64, periodRaw string) *marketBasketView {
-	view := &marketBasketView{SignedIn: userID != 0, Own: b.UserID.Valid && b.UserID.Int64 == userID, RegionID: b.RegionID, Period: 7}
+	view := &marketBasketView{SignedIn: userID != 0, Own: b.UserID.Valid && b.UserID.Int64 == userID, RegionID: b.RegionID, Period: 7, MaxQty: basketMaxQuantity}
 	switch periodRaw {
 	case "1":
 		view.Period = 1
@@ -287,7 +289,7 @@ func (app *Application) buildBasketView(ctx context.Context, b db.MarketBasket, 
 		return c7
 	}
 	for _, s := range stats {
-		line := marketBasketItemRow{TypeID: s.TypeID, Name: app.typeNameOrID(ctx, s.TypeID), Quantity: esi.FormatInt(qty[s.TypeID])}
+		line := marketBasketItemRow{TypeID: s.TypeID, Name: app.typeNameOrID(ctx, s.TypeID), Quantity: esi.FormatInt(qty[s.TypeID]), Qty: qty[s.TypeID]}
 		if s.Priced {
 			line.priced, line.value = true, s.Value
 			line.Unit, line.Value = esi.FormatISK(s.Unit), esi.FormatISK(s.Value)
@@ -584,6 +586,64 @@ func (app *Application) handleMarketBasketAddItem(w http.ResponseWriter, r *http
 		return
 	}
 	back("Added " + app.typeNameOrID(ctx, typeID) + ".")
+}
+
+// handleMarketBasketQuantities saves the owner's edited quantities from
+// the items table (qty_<type id> fields) and re-weights the basket: the
+// basket's value, shares and value history are rebuilt from the new
+// quantities (saveBasketItemsByID). A quantity of 0 removes the item.
+func (app *Application) handleMarketBasketQuantities(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := app.userID(ctx)
+	b, ok := app.loadBasketFor(ctx, chi.URLParam(r, "basketID"), userID)
+	if !ok || !b.UserID.Valid {
+		http.NotFound(w, r)
+		return
+	}
+	back := app.flashBack(w, r, fmt.Sprintf("/market/baskets/%d/", b.ID))
+	if err := r.ParseForm(); err != nil {
+		back("That form didn't come through. Try again.")
+		return
+	}
+	items, err := app.queries.ListMarketBasketItems(ctx, b.ID)
+	if err != nil {
+		logging.Errorf("baskets: items of %d: %v", b.ID, err)
+		back("Couldn't read that basket right now.")
+		return
+	}
+	next := make([]basketItemQty, 0, len(items))
+	changed := false
+	for _, it := range items {
+		qty := it.Quantity
+		if v := strings.TrimSpace(r.Form.Get("qty_" + strconv.FormatInt(it.TypeID, 10))); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				back("Quantities are whole numbers, 0 or more.")
+				return
+			}
+			qty = min(n, basketMaxQuantity)
+		}
+		if qty != it.Quantity {
+			changed = true
+		}
+		if qty > 0 {
+			next = append(next, basketItemQty{TypeID: it.TypeID, Quantity: qty})
+		}
+	}
+	if !changed {
+		http.Redirect(w, r, fmt.Sprintf("/market/baskets/%d/", b.ID), http.StatusSeeOther)
+		return
+	}
+	if len(next) == 0 {
+		back("A basket needs at least one item. Delete the basket instead.")
+		return
+	}
+	if err := app.saveBasketItemsByID(ctx, b.ID, next); err != nil {
+		logging.Errorf("baskets: quantities for %d: %v", b.ID, err)
+		back("Couldn't save those quantities right now.")
+		return
+	}
+	back("Quantities saved.")
 }
 
 func (app *Application) handleMarketBasketDelete(w http.ResponseWriter, r *http.Request) {
