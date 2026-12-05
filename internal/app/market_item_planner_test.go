@@ -127,8 +127,8 @@ func TestMarketItemChartMarkupAndSnapshot(t *testing.T) {
 		"Last recorded days",
 		"<td>"+newest+"</td>",
 		"Trading snapshot",
-		">116.00 ISK<",   // 7-day average of 113..119
-		"<td>42.5%</td>", // net at the fixture's unskilled rates: buy 10, sell 20
+		">116.00 ISK<",                                  // 7-day average of 113..119
+		`<td><span class="mt-chg up">42.5%</span></td>`, // net at the fixture's unskilled rates: buy 10, sell 20
 	)
 
 	mustContain(t, "/market/?type=34 (full-width chart)", body,

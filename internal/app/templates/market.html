@@ -142,7 +142,7 @@
     <div class="kpi">
       <span class="kpi-k">VWAP (7d)</span>
       <span class="kpi-v">{{if and $item.Trader $item.Trader.Avg7}}{{$item.Trader.Avg7}} <small>ISK</small>{{else}}—{{end}}</span>
-      <span class="kpi-sub">volume-weighted{{if $item.Trader}}{{if $item.Trader.WeekChange}} · vs last week <b>{{$item.Trader.WeekChange}}</b>{{else if $item.Trader.WeekThin}} · too few trades for a weekly change{{end}}{{end}}</span>
+      <span class="kpi-sub">volume-weighted{{if $item.Trader}}{{if $item.Trader.WeekChange}} · vs last week <b class="mt-chg {{$item.Trader.WeekDir}}">{{$item.Trader.WeekChange}}</b>{{else if $item.Trader.WeekThin}} · too few trades for a weekly change{{end}}{{end}}</span>
       {{if $item.AvgSparkPoints}}
       <svg class="kpi-spark" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="Daily Avg, 30 days" focusable="false"><title>Daily Avg, 30 days</title><polygon class="kpi-spark-area" points="{{$item.AvgSparkArea}}"/><polyline class="kpi-spark-line" points="{{$item.AvgSparkPoints}}"/></svg>{{end}}
       {{if and $item.Trader $item.Trader.Avg30}}<span class="kpi-sub mkt-kpi-meta">VWAP (30d) <b>{{$item.Trader.Avg30}}</b> ISK</span>{{end}}
@@ -526,9 +526,9 @@
     <tbody>
       <tr><th>VWAP (7d)</th><td>{{if .Trader.Avg7}}{{.Trader.Avg7}} ISK{{else}}—{{end}}</td></tr>
       <tr><th>VWAP (30d)</th><td>{{if .Trader.Avg30}}{{.Trader.Avg30}} ISK{{else}}—{{end}}</td></tr>
-      <tr><th>VWAP, week over week</th><td>{{if .Trader.WeekChange}}{{.Trader.WeekChange}}{{else if .Trader.WeekThin}}Too few trades for a weekly change{{else}}—{{end}}</td></tr>
+      <tr><th>VWAP, week over week</th><td>{{if .Trader.WeekChange}}<span class="mt-chg {{.Trader.WeekDir}}">{{.Trader.WeekChange}}</span>{{else if .Trader.WeekThin}}Too few trades for a weekly change{{else}}—{{end}}</td></tr>
       <tr><th>Daily Volume (7d)</th><td>{{if .Trader.AvgVol7}}{{.Trader.AvgVol7}}{{else}}—{{end}}</td></tr>
-      <tr><th title="Best Sell over Best Buy after broker fees and sales tax">Net Margin %</th><td>{{if .Trader.MarginPct}}{{.Trader.MarginPct}}{{else}}—{{end}}</td></tr>
+      <tr><th title="Best Sell over Best Buy after broker fees and sales tax">Net Margin %</th><td>{{if .Trader.MarginPct}}<span class="mt-chg {{.Trader.MarginDir}}">{{.Trader.MarginPct}}</span>{{else}}—{{end}}</td></tr>
     </tbody>
   </table>
   </div>
