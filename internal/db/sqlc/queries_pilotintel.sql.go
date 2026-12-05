@@ -501,7 +501,7 @@ WITH pilot_kills AS (
      FROM kill_attackers a
      JOIN kills k ON k.killmail_id = a.killmail_id
      WHERE a.character_id = $2 AND a.character_id > 0 AND k.victim_character_id <> $2 AND k.public AND NOT k.npc
-     ORDER BY k.killmail_time DESC LIMIT $1::int)
+     ORDER BY a.character_id, a.killmail_id DESC LIMIT $1::int)
 )
 SELECT killmail_id, killmail_time, system_id, ship_type_id, victim_character_id, value, lost, flew
 FROM pilot_kills
@@ -531,6 +531,12 @@ type ListPilotRecentKillsRow struct {
 // when public (posted to zKillboard); NPC kills never.
 // ---------------------------------------------------------------------
 // The pilot's latest public kills and losses, newest first.
+// The kills half walks the pilot's own entries in
+// kill_attackers_char_idx (character_id, killmail_id DESC):
+// killmail ids rise with kill time, so the newest ids are the
+// newest kills. Ordering it by killmail_time instead lets the
+// planner walk every kill by time probing for the pilot, which for
+// a pilot with no kills reads the whole table (5 s on prod).
 func (q *Queries) ListPilotRecentKills(ctx context.Context, arg ListPilotRecentKillsParams) ([]ListPilotRecentKillsRow, error) {
 	rows, err := q.db.Query(ctx, listPilotRecentKills, arg.MaxRows, arg.CharacterID)
 	if err != nil {
