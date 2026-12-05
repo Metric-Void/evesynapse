@@ -30,12 +30,12 @@
 {{with .Chart}}
 <div class="mt-chart">
   <div class="chart-legend">
-    <span class="legend-item"><span class="legend-swatch mt-swatch-sell" aria-hidden="true"></span>At estimated value</span>
+    <span class="legend-item"><span class="legend-swatch mt-swatch-value" aria-hidden="true"></span>At estimated value</span>
     <span class="legend-item"><span class="legend-swatch mt-swatch-buy" aria-hidden="true"></span>Sells now for</span>
     <span class="legend-note">{{.Days}} days · {{.Low}} to {{.High}} ISK</span>
   </div>
   <svg viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="Basket value by day, {{.First}} to {{.Last}}" preserveAspectRatio="none">
-    {{if .SellPoints}}<polyline class="mt-line-sell" points="{{.SellPoints}}"/>{{end}}
+    {{if .SellPoints}}<polyline class="mt-line-value" points="{{.SellPoints}}"/>{{end}}
     {{if .BuyPoints}}<polyline class="mt-line-buy" points="{{.BuyPoints}}"/>{{end}}
   </svg>
   <div class="mt-chart-dates"><small>{{.First}}</small><small>{{.Last}}</small></div>

@@ -73,6 +73,7 @@
         <th class="mt-num tr-chg7">Value, 7d</th>
         <th class="mt-num tr-chg30{{if ne .RankCol "chg30"}} opt{{end}}">Value, 30d</th>
         <th class="tr-trend opt">Trend, 30 days</th>
+        <th class="mt-num tr-ma tr-hide-insp" title="The 7-day average price paid against the 30-day one, volume-weighted">Avg, 7d vs 30d</th>
         {{if eq .Sort "isk_move"}}
         <th class="mt-num tr-iskmove">ISK move/day</th>
         {{else if eq .Sort "spread_profit"}}
@@ -101,11 +102,12 @@
             {{if .HubBadge}}<span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}{{if .FlowBadge}} <span class="tr-warn" title="Recent trading volume skewed heavily into buy orders">{{.FlowBadge}}</span>{{end}}
           </span>
         </td>
-        <td class="mt-num" title="{{.Value}} ISK" data-sort="{{.Value}}">{{sparkFigFallback .ValueShort .Spark}}</td>
+        <td class="mt-num" title="{{.Value}} ISK{{if .TrueValue}} · true value {{.TrueValue}} ISK{{end}}" data-sort="{{.Value}}">{{sparkFigFallback .ValueShort .Spark}}</td>
         <td class="mt-num tr-chg1">{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span>{{else}}-{{end}}</td>
         <td class="mt-num tr-chg7">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}-{{end}}</td>
         <td class="mt-num tr-chg30">{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}-{{end}}</td>
         <td class="tr-trend opt" data-sort="{{.Chg30.Text}}">{{.Line}}</td>
+        <td class="mt-num tr-ma tr-hide-insp">{{if .MATrend.Text}}<span class="mt-chg {{.MATrend.Dir}}">{{.MATrend.Text}}</span>{{else}}-{{end}}</td>
         {{if eq $.MarketTrends.Sort "isk_move"}}
         <td class="mt-num tr-iskmove">{{.ISKMoveDay}}</td>
         {{else if eq $.MarketTrends.Sort "spread_profit"}}
@@ -129,7 +131,7 @@
   {{if .RawMode}}
   <p class="prose tr-note">Raw % mode keeps the ISK and trade-count floors but skips the volume and persistence checks. Warning badges flag items with under 10 trades/day, a widening spread, or a move seen in only one trade hub. Items with under 5 sell orders, or with every ask far from the usual price, are left out.</p>
   {{else}}
-  <p class="prose tr-note">Prices in ISK. A move is the estimated value now against its daily close 1, 7 or 30 days before. Volume-confirmed moves are weighted by the 7-day average ISK traded a day and need 7-day volume at or above the 30-day average; for 7 and 30 days the traded price (7-day vs 30-day median from market history) must move the same way, and for 7 days hold at least 4 of 7 days. Badges mark moves confirmed in at least one other trade hub. Items with under 5 sell orders, or with every ask far from the usual price, are left out.</p>
+  <p class="prose tr-note">Prices in ISK. A move is the estimated value now against its daily close 1, 7 or 30 days before. Volume-confirmed moves are weighted by the 7-day average ISK traded a day and need 7-day volume at or above the 30-day average; for 7 and 30 days the average price paid (7-day against 30-day, volume-weighted, from market history) must move the same way, and for 7 days hold at least 4 of 7 days. Badges mark moves confirmed in at least one other trade hub. Items with under 5 sell orders, or with every ask far from the usual price, are left out.</p>
   {{end}}
   {{else}}
   <p class="tr-note">Nothing in {{.RegionName}} clears those filters. Try a lower ISK traded/day or trades/day floor.</p>
@@ -147,17 +149,24 @@
     <div class="l-stat"><span class="l-stat-label">Estimated value</span><span class="l-stat-value">{{.ValueShort}}</span><span class="l-stat-sub">{{.Value}} ISK</span></div>
     <div class="l-stat"><span class="l-stat-label">Best sell</span><span class="l-stat-value">{{if .SellShort}}{{.SellShort}}{{else}}none{{end}}</span>{{if .BestSell}}<span class="l-stat-sub">{{.BestSell}} ISK</span>{{end}}</div>
     <div class="l-stat"><span class="l-stat-label">Best buy</span><span class="l-stat-value">{{if .BuyShort}}{{.BuyShort}}{{else}}none{{end}}</span>{{if .BestBuy}}<span class="l-stat-sub">{{.BestBuy}} ISK</span>{{end}}</div>
+    <div class="l-stat"><span class="l-stat-label">True value</span><span class="l-stat-value">{{if .TrueValueShort}}{{.TrueValueShort}}{{else}}none{{end}}</span><span class="l-stat-sub">{{if .TrueValue}}{{.TrueValue}} ISK, from contract sales{{else}}no contract evidence stored{{end}}</span></div>
   </div>
   <p class="tr-open"><a class="btn" href="/market/?type={{.TypeID}}&amp;region={{$.MarketTrends.RegionID}}">Open in Market ({{$.MarketTrends.RegionName}})</a></p>
-  <h4 class="tr-h">Price moves and swing</h4>
+  <h4 class="tr-h">Value moves and swing</h4>
   <dl class="insp-facts">
     <div><dt>Value, 1 day</dt><dd>{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
     <div><dt>Value, 7 days</dt><dd>{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
     <div><dt>Value, 30 days</dt><dd>{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}no comparison day{{end}}</dd></div>
-    <div><dt>Traded 7d vs 30d</dt><dd>{{if .Chg7v30.Text}}<span class="mt-chg {{.Chg7v30.Dir}}">{{.Chg7v30.Text}}</span> ({{.HoldDays}}/7 days held){{else}}not enough days yet{{end}}</dd></div>
     <div><dt>Daily swing</dt><dd>{{if .Volatility}}{{.Volatility}}{{else}}not enough days yet{{end}}</dd></div>
   </dl>
   {{if .Volatility}}<svg class="l-meter tr-meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Daily swing against the widest in this ranking"><rect x="0" y="0" width="{{.SwingPct}}" height="4"/></svg>{{end}}
+  <h4 class="tr-h">Moving averages</h4>
+  <dl class="insp-facts">
+    <div><dt>7-day average</dt><dd>{{if .MA7}}{{.MA7}} ISK{{else}}no trades yet{{end}}</dd></div>
+    <div><dt>30-day average</dt><dd>{{if .MA30}}{{.MA30}} ISK{{else}}no trades yet{{end}}</dd></div>
+    <div><dt>7d against 30d</dt><dd>{{if .MATrend.Text}}<span class="mt-chg {{.MATrend.Dir}}">{{.MATrend.Text}}</span> ({{.HoldDays}}/7 days held){{else}}not enough days yet{{end}}</dd></div>
+  </dl>
+  <p class="insp-note">Volume-weighted averages of the daily traded price, from market history in {{$.MarketTrends.RegionName}}.</p>
   <h4 class="tr-h">Activity and confirmation</h4>
   <dl class="insp-facts">
     <div><dt>ISK traded/day (7d avg)</dt><dd>{{.ISKTradedDay}} ISK</dd></div>

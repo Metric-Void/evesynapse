@@ -149,32 +149,35 @@ type marketTrendRow struct {
 	BuyShort   string // compact best buy
 	// Line is the value's stored 30-day line for the trend column; Spark
 	// the value's hover card, live only where cards drop the column.
-	Line          template.HTML
-	Spark         template.HTML
-	Orders        string
-	TradedDay     string
-	ISKTradedDay  string
-	TradesDay     string
-	ISKMoveDay    string
-	SpreadProfit  string
-	SpreadPct     string
-	HoldDays      int64
-	Vol7d         string
-	Vol30d        string
-	Chg1          trendFigure // value against its daily close 1 day back
-	Chg7          trendFigure // value against its daily close 7 days back
-	Chg7v30       trendFigure // traded 7d median vs 30d median move
-	Chg30         trendFigure // value against its daily close 30 days back
-	Volatility    string      // the value's daily swing over 30 days
-	FlowAlpha     float64
-	FlowBadge     string
-	Confidence    string
-	ConfirmedHubs int64
-	HubBadge      string
-	HubTitle      string
-	LowTrades     bool
-	SpreadWidened bool
-	SingleHub     bool
+	Line           template.HTML
+	Spark          template.HTML
+	Orders         string
+	TradedDay      string
+	ISKTradedDay   string
+	TradesDay      string
+	ISKMoveDay     string
+	SpreadProfit   string
+	SpreadPct      string
+	HoldDays       int64
+	Vol7d          string
+	Vol30d         string
+	Chg1           trendFigure // value against its daily close 1 day back
+	Chg7           trendFigure // value against its daily close 7 days back
+	MATrend        trendFigure // the 7-day moving average of the price paid against the 30-day one
+	MA7, MA30      string      // the two moving averages, ISK ("" with none)
+	TrueValue      string      // the stored contract-evidence estimate, ISK ("" with none: no estimate, never zero)
+	TrueValueShort string      // TrueValue in compact form
+	Chg30          trendFigure // value against its daily close 30 days back
+	Volatility     string      // the value's daily swing over 30 days
+	FlowAlpha      float64
+	FlowBadge      string
+	Confidence     string
+	ConfirmedHubs  int64
+	HubBadge       string
+	HubTitle       string
+	LowTrades      bool
+	SpreadWidened  bool
+	SingleHub      bool
 
 	Rank     int
 	IconURL  string
@@ -456,7 +459,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			Vol30d:        esi.FormatInt(int64(math.Round(r.AvgVol30d))),
 			Chg1:          newTrendFigure(r.Chg1d),
 			Chg7:          newTrendFigure(r.Chg7d),
-			Chg7v30:       newTrendFigure(r.MoverChg7v30),
+			MATrend:       newTrendFigure(r.MaTrendPct),
 			Chg30:         newTrendFigure(r.Chg30d),
 			ConfirmedHubs: r.ConfirmedHubs,
 			HubBadge:      hubBadge,
@@ -473,6 +476,18 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		}
 		if r.SpreadPct.Valid {
 			row.SpreadPct = strconv.FormatFloat(r.SpreadPct.Float64, 'f', 1, 64) + "%"
+		}
+		// The stored volume-weighted moving averages (schema 220) behind
+		// MATrend, and the contract-evidence true value where one is
+		// stored: blank means no estimate, never zero.
+		if r.TradedAvg7d > 0 {
+			row.MA7 = esi.FormatISK(r.TradedAvg7d)
+		}
+		if r.TradedAvg30d > 0 {
+			row.MA30 = esi.FormatISK(r.TradedAvg30d)
+		}
+		if r.TrueValue.Valid && r.TrueValue.Float64 > 0 {
+			row.TrueValue, row.TrueValueShort = esi.FormatISK(r.TrueValue.Float64), iskCompact(r.TrueValue.Float64)
 		}
 		// The value's stored 30-day line (schema 214): the trend
 		// column's chart, and the value's hover card where cards drop

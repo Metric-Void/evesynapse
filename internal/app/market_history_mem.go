@@ -493,7 +493,9 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 	f.sellMedian7d = percentileCont50(w7)
 	f.sellMedian30d = percentileCont50(w30)
 	f.volatility30d, f.hasVolatility = tradedVolatility(days, ref)
-	m7, m30 := f.sellMedian7d, f.sellMedian30d
+	// Hold days: of the last 7, the traded days whose average sits past
+	// the midpoint of MA30 and MA7 on MA7's side (the stored MA trend).
+	m7, m30 := tradedAvg7d(f.iskTraded7d, f.avgVol7d), f.tradedAvg30d
 	if m7 > 0 && m30 > 0 && m7 != m30 {
 		midTarget := m30 + 0.5*(m7-m30)
 		for _, d := range days {
@@ -501,10 +503,7 @@ func figuresFromHistory(days []histDay, today int32) historyFigures {
 				continue
 			}
 			dm := d.average
-			if d.highest > 0 && d.lowest > 0 {
-				dm = 0.5 * (d.highest + d.lowest)
-			}
-			if dm <= 0 {
+			if d.volume <= 0 || dm <= 0 {
 				continue
 			}
 			if (m7 > m30 && dm >= midTarget) || (m7 < m30 && dm <= midTarget) {

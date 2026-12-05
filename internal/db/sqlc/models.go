@@ -2011,6 +2011,7 @@ type MarketRegionStat struct {
 	BuyExpectLo       float64         `json:"buy_expect_lo"`
 	BuyExpectHi       float64         `json:"buy_expect_hi"`
 	TradedAvg7d       float64         `json:"traded_avg_7d"`
+	MaTrendPct        sql.NullFloat64 `json:"ma_trend_pct"`
 }
 
 type MarketRegionStatsDaily struct {
