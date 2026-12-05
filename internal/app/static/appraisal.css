@@ -148,12 +148,13 @@
   display: inline-flex; align-items: center;
 }
 .ap-delbtn:hover { background: var(--row-hover); }
-/* The summary cards step 4, 2 across with the results column's
-   width (never 3 and 1), and each figure sizes to its own card
-   (cqw on the card), so a nowrap .ap-cv value always fits. */
+/* The six summary cards (four basis totals, volume, coverage) step
+   3, 2 across with the results column's width, so every row is full,
+   and each figure sizes to its own card (cqw on the card), so a
+   nowrap .ap-cv value always fits. */
 .ap-hud { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
 @container apright (width >= 56rem) {
-  .ap-hud { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ap-hud { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .ap-card { min-width: 0; container-type: inline-size; }
 .ap-card.hero { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -206,7 +207,8 @@
   color: var(--text-bright); border-color: var(--accent);
   background: var(--row-hover);
 }
-.ap-hub-delta { font-size: var(--fs-2xs); color: var(--muted-2); }
+.ap-hub-delta { font-size: var(--fs-2xs); color: var(--muted-2); margin-inline-start: 0.3em; }
+.ap-hub-delta:empty { display: none; }
 .ap-reshead {
   display: flex; align-items: center; justify-content: space-between;
   gap: 0.8rem; flex-wrap: wrap;
@@ -313,8 +315,7 @@
    Valuation, wired in app.js, both render hidden and stay
    display:none until it unhides them, so without JavaScript the
    page is the stacked bench it always was), the summary cards
-   as a compact 2x2 grid whose hero leads with its compact
-   figure, the itemized results as stacked cards, and a sticky
+   two across, the itemized results as stacked cards, and a sticky
    bottom dock re-surfacing actions the page already has. */
 .ap-switch, .ap-dock { display: none; }
 @container page (width < 45rem) {
@@ -329,23 +330,10 @@
   /* The sample pastes become one swipeable strip. */
   .ap-samples { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.3rem; }
   .ap-samples > * { flex: none; }
-  /* The summary grid stays two across; the hero card leads with
-     its compact figure and demotes the exact figure beneath it
-     (both are already in the markup). The clamp keeps every
+  /* The summary grid stays two across. The clamp keeps every
      card's exact figure inside its half-width cell. */
   .ap-hud { gap: 0.6rem; }
   .ap-hud .ap-cv { font-size: clamp(var(--fs-2xs), 8cqw, var(--fs-lg)); }
-  .ap-card.hero { display: flex; flex-direction: column; }
-  .ap-card.hero .ap-cs { display: contents; }
-  .ap-card.hero .ap-cs > span:first-child {
-    order: 1; margin-top: 0.3rem;
-    font-family: var(--font-num);
-    font-size: var(--fs-lg); font-weight: var(--fw-num-strong); color: var(--text-bright);
-  }
-  .ap-card.hero .ap-cv {
-    order: 2; font-size: var(--fs-xs); font-weight: 400; color: var(--muted);
-  }
-  .ap-card.hero .ap-pctflag { order: 3; margin-top: 0.3rem; }
   /* The itemized results as stacked cards: the name (with its
      note and value-share bar) heads the card; the figures sit
      under their column labels; basis and as-of close it. */

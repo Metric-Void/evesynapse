@@ -150,7 +150,7 @@ Pyerite 250000</pre>
   <div class="ap-linkacts">
     {{if $r.RepriceURL}}<form class="ap-reprice" method="post" action="{{$r.RepriceURL}}">
       <input type="hidden" name="hub" value="{{$r.Basis.RegionID}}">
-      <select name="mode" aria-label="Re-price basis"><option value="sell"{{if eq $r.Basis.Mode "sell"}} selected{{end}}>Cost to buy</option><option value="buy"{{if eq $r.Basis.Mode "buy"}} selected{{end}}>Instant sale</option><option value="mark"{{if eq $r.Basis.Mode "mark"}} selected{{end}}>Estimated value</option><option value="split"{{if eq $r.Basis.Mode "split"}} selected{{end}}>Split</option></select>
+      <select name="mode" aria-label="Re-price basis"{{if $r.HasModes}} data-ap-basis-switch{{end}}><option value="sell"{{if eq $r.Basis.Mode "sell"}} selected{{end}}>Cost to buy</option><option value="buy"{{if eq $r.Basis.Mode "buy"}} selected{{end}}>Instant sale</option><option value="mark"{{if eq $r.Basis.Mode "mark"}} selected{{end}}>Estimated value</option><option value="split"{{if eq $r.Basis.Mode "split"}} selected{{end}}>Split</option></select>
       <input type="number" name="pct" min="50" max="200" step="1" value="{{$r.Basis.Percent}}" aria-label="Re-price percent">
       <button class="btn small" type="submit">Re-price as New</button>
     </form>{{end}}
@@ -160,16 +160,11 @@ Pyerite 250000</pre>
 {{end}}
 
 <div class="ap-hud">
-  <div class="l-panel ap-card hero">
-    <div class="ap-ck"><span>{{$r.BasisLabel}}</span><button class="ap-copybtn" type="button" data-copy data-copy-text="{{$r.TotalRaw}}" title="Copy total" aria-label="Copy total"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>
-    <div class="ap-cv">{{$r.TotalValue}} ISK</div>
-    <div class="ap-cs"><span>{{$r.CompactTotal}} ISK</span>{{if ne $r.Basis.Percent 100.0}}<span class="ap-pctflag">@ {{$r.Basis.Percent}}% basis</span>{{end}}</div>
-  </div>
-  <div class="l-panel ap-card"{{if $r.BuyRaw}} data-ap-buy-raw="{{$r.BuyRaw}}"{{end}}>
-    <div class="ap-ck"><span>Sells now for</span>{{if $r.BuyRaw}}<button class="ap-copybtn" type="button" data-copy data-copy-text="{{$r.BuyRaw}}" title="Copy buy total" aria-label="Copy buy total"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>{{end}}</div>
-    <div class="ap-cv">{{if $r.BuyValue}}{{$r.BuyValue}} ISK{{else}}—{{end}}</div>
-    <div class="ap-cs">{{if $r.BuyRatio}}Buy/Sell ratio: <span class="ap-accent">{{$r.BuyRatio}}</span>{{else if not $r.BuyValue}}No usable buy orders on the priced lines{{end}}</div>
-  </div>
+  {{range $r.Cards}}<div class="l-panel ap-card{{if .Active}} hero{{end}}" data-ap-card="{{.Mode}}" data-ap-text="{{.Text}}">
+    <div class="ap-ck"><span>{{.Label}}</span>{{if .Raw}}<button class="ap-copybtn" type="button" data-copy data-copy-text="{{.Raw}}" title="Copy {{.Label}} total" aria-label="Copy {{.Label}} total"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>{{end}}</div>
+    <div class="ap-cv">{{if .Value}}{{.Value}} ISK{{else}}—{{end}}</div>
+    <div class="ap-cs">{{$r.Basis.HubName}}{{if ne $r.Basis.Percent 100.0}} <span class="ap-pctflag">@ {{$r.Basis.Percent}}% basis</span>{{end}}</div>
+  </div>{{end}}
   <div class="l-panel ap-card">
     <div class="ap-ck"><span>Total cargo volume</span></div>
     <div class="ap-cv">{{if $r.TotalVol}}{{$r.TotalVol}} m³{{else}}—{{end}}</div>
@@ -182,12 +177,12 @@ Pyerite 250000</pre>
   </div>
 </div>
 
-<p class="ap-coverage">Priced {{$r.Priced}} of {{$r.Total}} lines{{if $r.TierMix}} · {{$r.TierMix}}{{end}}{{if $r.BasisText}}<br><small>{{$r.BasisText}}</small>{{end}}{{if $r.BuyValue}}<br><small>Buying those lines at {{$r.Basis.HubName}}'s typical buy prices comes to {{$r.BuyValue}} ISK (typical buys on {{$r.BuyLines}} of the priced lines).</small>{{end}}</p>
+<p class="ap-coverage">Priced {{$r.Priced}} of {{$r.Total}} lines{{if $r.TierMix}} · {{$r.TierMix}}{{end}}{{if $r.BasisText}}<br><small data-ap-basis-text>{{$r.BasisText}}</small>{{end}}</p>
 
 {{if $r.HubStrip}}
 <div class="l-panel ap-hubpanel">
-  <span class="ap-hubstrip-label">Cost to buy at each hub:</span>
-  <div class="ap-hubs">{{range $r.HubStrip}}<form class="ap-hubform" method="post" action="{{$r.RepriceURL}}"><input type="hidden" name="hub" value="{{.RegionID}}"><button class="{{.BtnClass}}" type="submit">{{.Hub}} {{.Total}} ISK{{if .Delta}} <span class="ap-hub-delta">({{.Delta}})</span>{{end}}</button></form>{{end}}</div>
+  <span class="ap-hubstrip-label" data-ap-hub-label>{{$r.HubStripLabel}}</span>
+  <div class="ap-hubs">{{range $r.HubStrip}}<form class="ap-hubform" method="post" action="{{$r.RepriceURL}}"><input type="hidden" name="hub" value="{{.RegionID}}"><input type="hidden" name="mode" value="{{$r.Basis.Mode}}" data-ap-mode-field><button class="{{.BtnClass}}" type="submit"{{if .Sell.Total}} data-ap-hub data-ht-sell="{{.Sell.Total}}" data-hd-sell="{{.Sell.Delta}}" data-ht-buy="{{.Buy.Total}}" data-hd-buy="{{.Buy.Delta}}" data-ht-split="{{.Split.Total}}" data-hd-split="{{.Split.Delta}}" data-ht-mark="{{.Mark.Total}}" data-hd-mark="{{.Mark.Delta}}"{{end}}>{{.Hub}} <span data-ap-hub-total>{{.Total}} ISK</span><span data-ap-hub-delta class="ap-hub-delta">{{if .Delta}}({{.Delta}}){{end}}</span></button></form>{{end}}</div>
 </div>
 {{end}}
 
@@ -251,12 +246,12 @@ Pyerite 250000</pre>
     <thead><tr><th>Item</th><th class="ap-r">Qty</th><th class="ap-r">Unit price</th><th class="ap-r">Line total</th><th class="ap-r">Volume</th><th>Basis &amp; freshness</th><th>As of</th></tr></thead>
     <tbody>
     {{range $r.Lines}}
-      <tr>
+      <tr{{if $r.HasModes}} data-ap-row data-u-sell="{{.Sell.Unit}}" data-v-sell="{{.Sell.Value}}" data-t-sell="{{.Sell.Tier}}" data-u-buy="{{.Buy.Unit}}" data-v-buy="{{.Buy.Value}}" data-t-buy="{{.Buy.Tier}}" data-u-split="{{.Split.Unit}}" data-v-split="{{.Split.Value}}" data-t-split="{{.Split.Tier}}" data-u-mark="{{.Mark.Unit}}" data-v-mark="{{.Mark.Value}}" data-t-mark="{{.Mark.Tier}}"{{end}}>
         <td><a href="/market/?type={{.TypeID}}">{{.Name}}</a>{{if and .Note (not .Priced)}}<br><small>{{.Note}}</small>{{end}}{{if .SharePct}}<div class="ap-bar" data-w="{{.SharePct}}"></div>{{end}}</td>
         <td class="ap-r" data-th="Qty">{{.Qty}}</td>
-        {{if .Priced}}<td class="ap-r" data-th="Unit price"><span class="ap-num">{{.UnitFig}}</span></td><td class="ap-r" data-th="Line total"><span class="ap-num strong">{{.LineValue}}</span></td>{{else}}<td class="ap-r" data-th="Unit price">—</td><td class="ap-r" data-th="Line total">—</td>{{end}}
+        {{if .Priced}}<td class="ap-r" data-th="Unit price"><span class="ap-num" data-ap-unit>{{.UnitFig}}</span></td><td class="ap-r" data-th="Line total"><span class="ap-num strong" data-ap-value>{{.LineValue}}</span></td>{{else}}<td class="ap-r" data-th="Unit price"><span class="ap-num" data-ap-unit>—</span></td><td class="ap-r" data-th="Line total"><span class="ap-num strong" data-ap-value>—</span></td>{{end}}
         <td class="ap-r" data-th="Volume">{{if .LineVol}}{{.LineVol}} m³{{if .UnitVol}}<br><small>{{.UnitVol}} m³ each</small>{{end}}{{else}}—{{end}}</td>
-        <td data-th="Basis &amp; freshness">{{.TierLabel}}{{if .AskNote}}<br><small class="ap-asks">{{.AskNote}}</small>{{end}}</td>
+        <td data-th="Basis &amp; freshness"><span data-ap-tier>{{.TierLabel}}</span>{{if .Fixed}}<br><small>Same in every basis</small>{{end}}{{if .AskNote}}<br><small class="ap-asks">{{.AskNote}}</small>{{end}}</td>
         <td data-th="As of">{{.AsOf}}</td>
       </tr>
     {{end}}
@@ -264,7 +259,7 @@ Pyerite 250000</pre>
   </table>
   </div>
   {{end}}
-  <div class="ap-total">{{if $r.TotalVol}}<span class="ap-vol">Total volume {{$r.TotalVol}} m³{{if $r.ISKPerM3}} · {{$r.ISKPerM3}} ISK/m³{{end}}</span>{{end}}<span class="ap-total-label">Total value</span><span class="ap-total-fig">{{$r.TotalValue}} ISK</span></div>
+  <div class="ap-total">{{if $r.TotalVol}}<span class="ap-vol">Total volume {{$r.TotalVol}} m³{{if $r.ISKPerM3}} · {{$r.ISKPerM3}} ISK/m³{{end}}</span>{{end}}<span class="ap-total-label">Total value</span><span class="ap-total-fig" data-ap-total>{{$r.TotalValue}} ISK</span></div>
   {{if $r.Unresolved}}
   <p><strong>These lines could not be priced:</strong></p>
   <ul class="ap-unresolved">

@@ -279,7 +279,7 @@ func (b pricingBasis) label() string {
 // line's stated source is never a hub the type does not
 // trade in. Every other line words as tierLabelWithBasis.
 func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string {
-	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsHubTier(tier) && tier != module.AppraisalTierBuyDepth && tier != module.AppraisalTierSellDepth) {
+	if sourceRegionID == 0 || sourceRegionID == b.RegionID || (!module.IsHubTier(tier) && tier != module.AppraisalTierBuyDepth && tier != module.AppraisalTierSellDepth && tier != module.AppraisalTierOwnSplit) {
 		return tierLabelWithBasis(tier, b)
 	}
 	switch tier {
@@ -296,6 +296,8 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 		return "Walked global PLEX buy orders"
 	case module.AppraisalTierSellDepth:
 		return "Walked global PLEX sell orders"
+	case module.AppraisalTierOwnSplit:
+		return "Halfway between global PLEX buy and sell"
 	}
 	return tierLabelWithBasis(tier, b)
 }
@@ -317,7 +319,7 @@ func (b pricingBasis) basisText() string {
 	case module.AppraisalModeSplit:
 		return fmt.Sprintf("Priced halfway between buying and selling in %s%s: the cost of buying each line from the sell orders and the instant sale into the buy orders.", hub, at)
 	case module.AppraisalModeMark:
-		return fmt.Sprintf("Priced at the %s estimated value%s: where the item trades, kept inside the best buy and best sell.", hub, at)
+		return fmt.Sprintf("Priced at the estimated value in %s%s: where the item trades, kept inside the best buy and best sell.", hub, at)
 	}
 	return fmt.Sprintf("Priced as the cost of buying each line from the sell orders in %s%s, cheapest first; an item with no real market there takes its estimated value.", hub, at)
 }
