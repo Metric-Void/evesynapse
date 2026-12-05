@@ -693,6 +693,9 @@ a.l-stat:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent
     box-shadow: -18px 0 40px rgba(0, 0, 0, 0.45);
   }
   .l-console[data-insp="over"] .l-pane--insp > .l-pane-bar { display: flex; }
+  /* The wide form pads an inspector whose bar it hides; this bar
+     shows, so it sits flush with the drawer's top, as at medium. */
+  .l-console[data-insp="over"] .l-pane--insp { padding-top: 0; }
   .l-console[data-insp="over"] .l-pane--insp .l-close { display: inline-flex; }
   .l-console[data-insp="over"][data-depth="2"] .l-scrim {
     display: block;
