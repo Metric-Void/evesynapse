@@ -1035,6 +1035,11 @@ func (c *cycleState) warmNames(ctx context.Context, characters []db.Character) {
 	// snapshots, so renders resolve from memory/DB only. Bounded
 	// per cycle; whatever doesn't fit converges over later cycles.
 	budget := &warmBudget{left: maxWarmLookupsPerCycle}
+	ids := make([]int64, len(characters))
+	for i, ch := range characters {
+		ids[i] = ch.CharacterID
+	}
+	app.nameMarks.prune(ids)
 	if !c.limited {
 		for _, ch := range characters {
 			if ctx.Err() != nil {
@@ -1367,16 +1372,39 @@ func guardedWarm(ctx context.Context, id int64, work func(context.Context, int64
 // structure-name queue, see structures.go, never fetched here;
 // pages render "Structure #<id>" until the queue lands a name.)
 func (app *Application) warmCharacterNames(ctx context.Context, ch db.Character, budget *warmBudget) int {
-	snaps, err := app.queries.ListSnapshotsByCharacter(ctx, ch.CharacterID)
+	// Which snapshots changed since the last complete pass harvested
+	// them (nameHarvestMarks): only those are read with their payloads
+	// and decoded. The names an unchanged snapshot refers to were
+	// resolved by that pass.
+	meta, err := app.queries.ListSnapshotMetaByCharacter(ctx, ch.CharacterID)
 	if err != nil {
 		logging.Errorf("worker: warm names for character %d: list snapshots: %v", ch.CharacterID, err)
 		return 0
 	}
+	now := time.Now()
+	present := make(map[string]time.Time, len(meta))
+	var changed []string
+	for _, m := range meta {
+		present[m.Kind] = m.FetchedAt
+		if !app.nameMarks.fresh(ch.CharacterID, m.Kind, m.FetchedAt, now) {
+			changed = append(changed, m.Kind)
+		}
+	}
+	var snaps []db.CharacterSnapshot
+	if len(changed) > 0 {
+		snaps, err = app.queries.ListSnapshotsForKinds(ctx, db.ListSnapshotsForKindsParams{CharacterID: ch.CharacterID, Kinds: changed})
+		if err != nil {
+			logging.Errorf("worker: warm names for character %d: read snapshots: %v", ch.CharacterID, err)
+			return 0
+		}
+	}
 
 	// What the snapshots refer to (worker_name_harvest.go).
 	harvest := &nameHarvest{app: app, characterID: ch.CharacterID, wants: newNameWants()}
+	harvested := make(map[string]bool, len(snaps))
 	for _, snap := range snaps {
 		harvest.snapshot(ctx, snap)
+		harvested[snap.Kind] = true
 	}
 	wants := harvest.wants
 
@@ -1421,6 +1449,12 @@ func (app *Application) warmCharacterNames(ctx context.Context, ch db.Character,
 		if budget.stopped() {
 			break
 		}
+	}
+	// Only a pass that ran to the end inside the budget marks what it
+	// harvested; a cut-short pass leaves the marks, so the next cycle
+	// reads those snapshots again and finishes their names.
+	if !budget.stopped() {
+		app.nameMarks.record(ch.CharacterID, present, harvested, now)
 	}
 	return resolved
 }

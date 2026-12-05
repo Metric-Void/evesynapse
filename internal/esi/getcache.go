@@ -11,6 +11,7 @@ package esi
 // characters never share one.
 
 import (
+	"container/heap"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -49,6 +50,7 @@ type getCache struct {
 
 	mu      sync.Mutex
 	entries map[string]*getEntry
+	byEnd   expiryHeap // the same entries, soonest window end first, for eviction
 	bytes   int
 }
 
@@ -60,6 +62,33 @@ type getEntry struct {
 	body    []byte
 	header  http.Header
 	expires time.Time
+	key     string // its key in entries
+	index   int    // its place in byEnd
+}
+
+// expiryHeap orders held entries by window end (container/heap), so
+// eviction takes the entry whose window ended first in O(log N)
+// instead of scanning the map under the lock.
+type expiryHeap []*getEntry
+
+func (h expiryHeap) Len() int           { return len(h) }
+func (h expiryHeap) Less(i, j int) bool { return h[i].expires.Before(h[j].expires) }
+func (h expiryHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].index, h[j].index = i, j
+}
+func (h *expiryHeap) Push(x any) {
+	e := x.(*getEntry)
+	e.index = len(*h)
+	*h = append(*h, e)
+}
+func (h *expiryHeap) Pop() any {
+	old := *h
+	e := old[len(old)-1]
+	old[len(old)-1] = nil
+	*h = old[:len(old)-1]
+	e.index = -1
+	return e
 }
 
 // keptHeaders are the response headers a held answer keeps, the ones
@@ -155,6 +184,7 @@ func (g *getCache) renew(key string, header http.Header) {
 		e.expires = cacheWindowEnd(header)
 		e.header = e.header.Clone()
 		e.header.Set("Expires", e.expires.UTC().Format(http.TimeFormat))
+		heap.Fix(&g.byEnd, e.index)
 	}
 }
 
@@ -170,7 +200,7 @@ func (g *getCache) put(key string, header http.Header, body []byte) {
 			kept[h] = append([]string(nil), v...)
 		}
 	}
-	e := &getEntry{etag: etag, body: body, header: kept, expires: cacheWindowEnd(header)}
+	e := &getEntry{etag: etag, body: body, header: kept, expires: cacheWindowEnd(header), key: key}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.entries == nil {
@@ -183,6 +213,7 @@ func (g *getCache) put(key string, header http.Header, body []byte) {
 		}
 	}
 	g.entries[key] = e
+	heap.Push(&g.byEnd, e)
 	g.bytes += len(body)
 }
 
@@ -190,22 +221,19 @@ func (g *getCache) removeLocked(key string) {
 	if e, ok := g.entries[key]; ok {
 		g.bytes -= len(e.body)
 		delete(g.entries, key)
+		if e.index >= 0 && e.index < len(g.byEnd) && g.byEnd[e.index] == e {
+			heap.Remove(&g.byEnd, e.index)
+		}
 	}
 }
 
-// evictOldestLocked drops the entry whose window ended first.
+// evictOldestLocked drops the entry whose window ended first: the top
+// of byEnd, O(log N).
 func (g *getCache) evictOldestLocked() bool {
-	var oldestKey string
-	var oldest time.Time
-	for k, e := range g.entries {
-		if oldestKey == "" || e.expires.Before(oldest) {
-			oldestKey, oldest = k, e.expires
-		}
-	}
-	if oldestKey == "" {
+	if len(g.byEnd) == 0 {
 		return false
 	}
-	g.removeLocked(oldestKey)
+	g.removeLocked(g.byEnd[0].key)
 	return true
 }
 

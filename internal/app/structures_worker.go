@@ -85,9 +85,36 @@ func (app *Application) corpStructureIndex(ctx context.Context) corpStructureInd
 // corporation go first, then most recently active; a login
 // predating the scope simply doesn't qualify, the queue waits
 // for a re-link, and pages keep the "#<id>" fallback meanwhile.
-func (app *Application) structureResolverCandidates(ctx context.Context, characters []db.Character, ownerCorpID int64) []db.Character {
-	var out []db.Character
-	corpOf := map[int64]int64{}
+func (app *Application) structureResolverCandidates(pool structureResolverPool, ownerCorpID int64) []db.Character {
+	var mates, others []db.Character
+	for _, ch := range pool.characters {
+		if ownerCorpID > 0 && pool.corpOf[ch.CharacterID] == ownerCorpID {
+			mates = append(mates, ch)
+		} else {
+			others = append(others, ch)
+		}
+	}
+	// Corp-mates of the owner can plausibly see it; anyone else is a
+	// long shot that costs ESI error budget, so at most
+	// maxStructureFallbackResolvers of them are asked.
+	if len(others) > maxStructureFallbackResolvers {
+		others = others[:maxStructureFallbackResolvers]
+	}
+	return append(mates, others...)
+}
+
+// structureResolverPool is the cycle's characters that may look up
+// structures (they sync, hold the scope and are not settled as
+// refused), newest first, with each one's corporation: read once per
+// cycle, not once per structure.
+type structureResolverPool struct {
+	characters []db.Character
+	corpOf     map[int64]int64
+}
+
+// structureResolvers builds the cycle's structureResolverPool.
+func (app *Application) structureResolvers(ctx context.Context, characters []db.Character) structureResolverPool {
+	pool := structureResolverPool{corpOf: map[int64]int64{}}
 	for _, ch := range characters {
 		if !app.characterMaySync(ctx, ch) || !characterHasScope(ch, structureScope) {
 			continue
@@ -95,23 +122,28 @@ func (app *Application) structureResolverCandidates(ctx context.Context, charact
 		if app.refusalSettled(ctx, ch.CharacterID, structureNamesKind) {
 			continue // this login's structure lookups are refused and settled
 		}
-		out = append(out, ch)
-		if row, err := app.queries.GetCharacterCorporation(ctx, ch.CharacterID); err == nil {
-			corpOf[ch.CharacterID] = row.CorporationID
+		pool.characters = append(pool.characters, ch)
+	}
+	if len(pool.characters) == 0 {
+		return pool
+	}
+	ids := make([]int64, len(pool.characters))
+	for i, ch := range pool.characters {
+		ids[i] = ch.CharacterID
+	}
+	if rows, err := app.queries.ListCharacterCorporations(ctx, ids); err == nil {
+		for _, r := range rows {
+			pool.corpOf[r.CharacterID] = r.CorporationID
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		iMatch := ownerCorpID > 0 && corpOf[out[i].CharacterID] == ownerCorpID
-		jMatch := ownerCorpID > 0 && corpOf[out[j].CharacterID] == ownerCorpID
-		if iMatch != jMatch {
-			return iMatch
+	sort.SliceStable(pool.characters, func(i, j int) bool {
+		a, b := pool.characters[i], pool.characters[j]
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
 		}
-		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
-			return out[i].UpdatedAt.After(out[j].UpdatedAt)
-		}
-		return out[i].CharacterID < out[j].CharacterID
+		return a.CharacterID < b.CharacterID
 	})
-	return out
+	return pool
 }
 
 // resolveStructureNames drains the due slice of the structure
@@ -138,6 +170,7 @@ func (app *Application) resolveStructureNames(ctx context.Context, characters []
 		logging.Errorf("worker: structures: prune probes: %v", err)
 	}
 	corpIdx := app.corpStructureIndex(ctx)
+	resolvers := app.structureResolvers(ctx, characters)
 	refusals, unreachable := 0, 0
 	defer func() {
 		if refusals > 0 || unreachable > 0 {
@@ -174,7 +207,7 @@ idsLoop:
 		// for this structure is not asked again within the
 		// missing window, so each cycle moves on to the next
 		// ones; every refusal costs ESI error budget.
-		candidates := app.structureResolverCandidates(ctx, characters, corpIdx.owner[id])
+		candidates := app.structureResolverCandidates(resolvers, corpIdx.owner[id])
 		if len(candidates) == 0 {
 			continue
 		}
@@ -242,7 +275,7 @@ idsLoop:
 		}
 		// Every candidate has now answered 403/404, this cycle or
 		// an earlier one: remember the answer so this id isn't
-		// re-asked for a day. Candidates not yet asked (a transient
+		// re-asked for a week (StructureMissingWindow). Candidates not yet asked (a transient
 		// error, or a cap reached) leave the row pending.
 		if !settled && allAsked(candidates, asked) {
 			settleMissing(id)

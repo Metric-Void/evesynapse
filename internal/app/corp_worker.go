@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	db "evesynapse/internal/db/sqlc"
@@ -42,10 +44,13 @@ const (
 	// corp data by the mapping).
 	corpMappingMaxAge = 24 * time.Hour
 	// roleMissingBackoff is how long a recorded 403 keeps a kind
-	// out of the fetch rotation. Roles change slowly, and a
-	// character granted a role in-game sees data within hours,
-	// not a minute.
-	roleMissingBackoff = 6 * time.Hour
+	// out of the fetch rotation. Roles change slowly, and every
+	// retry of a role-gated endpoint without the role costs ESI
+	// error budget, so a missing role is asked again once a day.
+	roleMissingBackoff = 24 * time.Hour
+	// fetchErrorBackoff is how long a transient failure of a
+	// name lookup waits before it is tried again.
+	fetchErrorBackoff = 6 * time.Hour
 	// corpOwnFetchMaxAge bounds how long a member's own successful
 	// fetch of a corporation kind lets it copy a fellow member's
 	// fresh answer instead of asking ESI: past it the member asks
@@ -86,6 +91,7 @@ func (app *Application) refreshCorpSnapshots(ctx context.Context, ch db.Characte
 func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Character, corpID int64, mayRetryMembers bool) int {
 	refreshed := 0
 	granted := scopeSet(ch.Scopes)
+	walletsRefused := false
 	for _, kind := range corpSnapshotKinds() {
 		if ctx.Err() != nil {
 			return refreshed
@@ -93,7 +99,18 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 		if kindExcludedByGrants(granted, kind) {
 			continue // the login never granted this kind's scope: not planned
 		}
+		// The division journals and transactions need the same
+		// Accountant role as the wallet list: once the wallet list
+		// is refused this pass, record the 14 division kinds as
+		// refused too instead of spending a 403 on each.
+		if walletsRefused && (strings.HasPrefix(kind, esi.SnapCorpJournalPrefix) || strings.HasPrefix(kind, esi.SnapCorpTxnsPrefix)) {
+			app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateRoleMissing, corpKindRole(kind))
+			continue
+		}
 		outcome := app.fetchCorpKind(ctx, ch, corpID, kind)
+		if kind == esi.SnapCorpWallets && outcome == corpFetchRoleMissing {
+			walletsRefused = true
+		}
 		switch outcome {
 		case corpFetchOK:
 			refreshed++
@@ -356,27 +373,35 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	if app.refusalSettled(ctx, ch.CharacterID, corpAssetNamesKind) {
 		return
 	}
-	if state, err := app.queries.GetSnapshotFetchState(ctx, db.GetSnapshotFetchStateParams{CharacterID: ch.CharacterID, Kind: corpAssetNamesKind}); err == nil &&
-		(state.State == fetchStateRoleMissing || state.State == fetchStateError) {
-		if time.Since(state.AttemptedAt) < roleMissingBackoff {
+	if state, err := app.queries.GetSnapshotFetchState(ctx, db.GetSnapshotFetchStateParams{CharacterID: ch.CharacterID, Kind: corpAssetNamesKind}); err == nil {
+		age := time.Since(state.AttemptedAt)
+		if (state.State == fetchStateRoleMissing && age < roleMissingBackoff) || (state.State == fetchStateError && age < fetchErrorBackoff) {
 			return
 		}
 	}
 
-	seen := make(map[int64]bool)
+	// Only items ESI can name are asked about: assembled ships and
+	// singletons with something inside them (nameableAssets, the
+	// character pass's rule). Anything else 404s and splits the
+	// batch. Items already named, or settled unnamed, are skipped in
+	// one read.
+	nameable := slices.Compact(app.nameableAssets(ctx, items))
+	named := make(map[int64]bool, len(nameable))
+	if len(nameable) > 0 {
+		rows, err := app.queries.ListItemNamesByIDs(ctx, nameable)
+		if err != nil {
+			logging.Errorf("worker: read corp item names for corporation %d: %v", corpID, err)
+			return
+		}
+		for _, r := range rows {
+			named[r.ItemID] = true
+		}
+	}
 	var missing []int64
-	for _, it := range items {
-		if !it.IsSingleton || it.Quantity != 1 || seen[it.ItemID] {
-			continue
+	for _, id := range nameable {
+		if !named[id] {
+			missing = append(missing, id)
 		}
-		seen[it.ItemID] = true
-		if _, err := app.queries.GetItemName(ctx, it.ItemID); err == nil {
-			continue // already named
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			logging.Errorf("worker: read item name %d: %v", it.ItemID, err)
-			continue
-		}
-		missing = append(missing, it.ItemID)
 	}
 	if len(missing) == 0 {
 		return

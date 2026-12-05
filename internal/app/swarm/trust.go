@@ -806,18 +806,12 @@ func (app *Mod) SwarmDemandKeys(ctx context.Context) []SwarmPullKey {
 			keys = append(keys, SwarmPullKey{Kind: SwarmKindStructure, Key: fmt.Sprintf("%d", id)})
 		}
 	}
-	names := len(keys)
 	if candidates, err := app.Deps.HistoryCandidates(ctx); err != nil {
 		logging.Errorf("swarm: demand history: %v", err)
 	} else {
-		for _, key := range candidates {
-			if len(keys)-names >= MaxSwarmHistoryDemand {
-				break
-			}
-			if app.Deps.HistoryFetchDue(ctx, key) {
-				keys = append(keys, SwarmPullKey{Kind: SwarmKindHistory,
-					Key: fmt.Sprintf("%d/%d", key.RegionID, key.TypeID)})
-			}
+		for _, key := range app.Deps.HistoryDueAmong(ctx, candidates, MaxSwarmHistoryDemand) {
+			keys = append(keys, SwarmPullKey{Kind: SwarmKindHistory,
+				Key: fmt.Sprintf("%d/%d", key.RegionID, key.TypeID)})
 		}
 	}
 	if ids, err := app.Queries.ListSwarmCorpDemand(ctx, MaxSwarmOrgDemand); err != nil {

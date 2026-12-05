@@ -7,7 +7,9 @@ import (
 	"evesynapse/internal/app/module"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -616,62 +618,134 @@ func (app *Application) rankLiquidCore(ctx context.Context) (out []int64, full b
 // has nothing to say this cycle.
 func (app *Application) orbitForgeTypeIDs(ctx context.Context) map[int64]bool {
 	out := make(map[int64]bool)
-	add := func(typeID int64) {
-		if typeID > 0 {
-			out[typeID] = true
-		}
-	}
-	bpProduct := make(map[int64]int64)
-	if rows, err := app.queries.ListSDEBlueprintProducts(ctx); err != nil {
-		logging.Errorf("worker: market history: orbit blueprint products: %v", err)
-	} else {
-		for _, r := range rows {
-			bpProduct[r.BlueprintTypeID] = r.ProductTypeID
-		}
-	}
 	characters, err := app.queries.ListAllCharacters(ctx)
 	if err != nil {
 		logging.Errorf("worker: market history: orbit characters: %v", err)
 		return out
 	}
-	for _, ch := range characters {
-		if jobs, ok := loadSnapshot[[]esi.IndustryJob](app, ctx, ch.CharacterID, esi.SnapIndustryJobs); ok {
-			for _, j := range jobs {
-				add(j.ProductTypeID)
+	ids := make([]int64, len(characters))
+	for i, ch := range characters {
+		ids[i] = ch.CharacterID
+	}
+	// One read of every character's snapshot and contract-list stamps:
+	// a character whose stamps match the cache contributes its cached
+	// types without a payload read or a decode.
+	stamps := app.orbitStamps(ctx, ids)
+	var bpProduct map[int64]int64
+	for _, id := range ids {
+		stamp := stamps[id]
+		if types, ok := app.orbit.get(id, stamp); ok {
+			for _, t := range types {
+				out[t] = true
 			}
-		}
-		if owned, ok := loadSnapshot[[]esi.Blueprint](app, ctx, ch.CharacterID, esi.SnapBlueprints); ok {
-			for _, bp := range owned {
-				if product, ok := bpProduct[bp.TypeID]; ok {
-					add(product)
-				}
-			}
-		}
-		if fits, ok := loadSnapshot[[]esi.Fitting](app, ctx, ch.CharacterID, esi.SnapFittings); ok {
-			for _, f := range fits {
-				add(f.ShipTypeID)
-				for _, item := range f.Items {
-					add(item.TypeID)
-				}
-			}
-		}
-		if assets, ok := loadSnapshot[[]esi.Asset](app, ctx, ch.CharacterID, esi.SnapAssets); ok {
-			for _, a := range assets {
-				add(a.TypeID)
-			}
-		}
-		detailIDs, err := app.queries.ListContractDetailIDsByCharacter(ctx, ch.CharacterID)
-		if err != nil {
-			logging.Errorf("worker: market history: orbit contract ids %d: %v", ch.CharacterID, err)
 			continue
 		}
-		for _, contractID := range detailIDs {
-			rec, err := app.queries.GetContractDetail(ctx, contractID)
-			if err != nil {
-				continue
+		if bpProduct == nil {
+			bpProduct = app.orbitBlueprintProducts(ctx)
+		}
+		types := app.orbitCharacterTypes(ctx, id, bpProduct)
+		for _, t := range types {
+			out[t] = true
+		}
+		if stamp != "" && !app.cfg.lowRAMMode {
+			app.orbit.put(id, stamp, types)
+		}
+	}
+	app.orbit.prune(ids)
+	return out
+}
+
+// orbitSnapshotKinds are the snapshots whose types count toward a
+// character's orbit coverage.
+var orbitSnapshotKinds = []string{esi.SnapIndustryJobs, esi.SnapBlueprints, esi.SnapFittings, esi.SnapAssets}
+
+// orbitStamps reads, for every character, one string naming the fetch
+// time of each orbit snapshot and the count and newest fetch of its
+// contract item lists: two bounded reads with no payloads. A character
+// absent from both reads, or a failed read, gives the empty stamp,
+// which is never cached.
+func (app *Application) orbitStamps(ctx context.Context, ids []int64) map[int64]string {
+	parts := make(map[int64][]string, len(ids))
+	snaps, err := app.queries.ListSnapshotStamps(ctx, db.ListSnapshotStampsParams{CharacterIds: ids, Kinds: orbitSnapshotKinds})
+	if err != nil {
+		logging.Errorf("worker: market history: orbit snapshot stamps: %v", err)
+		return nil
+	}
+	for _, r := range snaps {
+		parts[r.CharacterID] = append(parts[r.CharacterID], r.Kind+"@"+strconv.FormatInt(r.FetchedAt.UnixNano(), 10))
+	}
+	lists, err := app.queries.ListContractDetailStampsForCharacters(ctx, ids)
+	if err != nil {
+		logging.Errorf("worker: market history: orbit contract stamps: %v", err)
+		return nil
+	}
+	for _, r := range lists {
+		parts[r.CharacterID] = append(parts[r.CharacterID], "contracts@"+strconv.FormatInt(r.Lists, 10)+"/"+strconv.FormatInt(r.Newest.UnixNano(), 10))
+	}
+	out := make(map[int64]string, len(parts))
+	for id, p := range parts {
+		sort.Strings(p)
+		out[id] = strings.Join(p, ",")
+	}
+	return out
+}
+
+// orbitBlueprintProducts maps each blueprint type to its product (SDE).
+func (app *Application) orbitBlueprintProducts(ctx context.Context) map[int64]int64 {
+	out := make(map[int64]int64)
+	rows, err := app.queries.ListSDEBlueprintProducts(ctx)
+	if err != nil {
+		logging.Errorf("worker: market history: orbit blueprint products: %v", err)
+		return out
+	}
+	for _, r := range rows {
+		out[r.BlueprintTypeID] = r.ProductTypeID
+	}
+	return out
+}
+
+// orbitCharacterTypes is one character's orbit coverage: industry job
+// products, the products of owned blueprints, saved-fitting ships and
+// modules, asset inventory types, and contract item types (one read of
+// all its contract item lists). Sorted, without duplicates.
+func (app *Application) orbitCharacterTypes(ctx context.Context, characterID int64, bpProduct map[int64]int64) []int64 {
+	seen := make(map[int64]bool)
+	add := func(typeID int64) {
+		if typeID > 0 {
+			seen[typeID] = true
+		}
+	}
+	if jobs, ok := loadSnapshot[[]esi.IndustryJob](app, ctx, characterID, esi.SnapIndustryJobs); ok {
+		for _, j := range jobs {
+			add(j.ProductTypeID)
+		}
+	}
+	if owned, ok := loadSnapshot[[]esi.Blueprint](app, ctx, characterID, esi.SnapBlueprints); ok {
+		for _, bp := range owned {
+			if product, ok := bpProduct[bp.TypeID]; ok {
+				add(product)
 			}
+		}
+	}
+	if fits, ok := loadSnapshot[[]esi.Fitting](app, ctx, characterID, esi.SnapFittings); ok {
+		for _, f := range fits {
+			add(f.ShipTypeID)
+			for _, item := range f.Items {
+				add(item.TypeID)
+			}
+		}
+	}
+	if assets, ok := loadSnapshot[[]esi.Asset](app, ctx, characterID, esi.SnapAssets); ok {
+		for _, a := range assets {
+			add(a.TypeID)
+		}
+	}
+	if payloads, err := app.queries.ListContractDetailPayloadsByCharacter(ctx, characterID); err != nil {
+		logging.Errorf("worker: market history: orbit contract lists %d: %v", characterID, err)
+	} else {
+		for _, payload := range payloads {
 			var items []esi.ContractItem
-			if err := stdjson.Unmarshal([]byte(rec.Payload), &items); err != nil {
+			if err := stdjson.Unmarshal([]byte(payload), &items); err != nil {
 				continue
 			}
 			for _, item := range items {
@@ -679,6 +753,11 @@ func (app *Application) orbitForgeTypeIDs(ctx context.Context) map[int64]bool {
 			}
 		}
 	}
+	out := make([]int64, 0, len(seen))
+	for t := range seen {
+		out = append(out, t)
+	}
+	slices.Sort(out)
 	return out
 }
 
@@ -1156,6 +1235,45 @@ func (app *Application) historyFetchDue(ctx context.Context, key marketKey) bool
 	}
 	return historyFetchStateDue(state, time.Now())
 }
+
+// historyDueAmong returns, in candidate order, up to limit of the
+// candidates whose history fetch is due under historyFetchStateDue (a
+// missing record is due). It reads fetch states in bulk, historyDueChunk
+// kinds a read, and stops reading once limit keys are found; a failed
+// bulk read falls back to historyFetchDue for that chunk only.
+func (app *Application) historyDueAmong(ctx context.Context, candidates []marketKey, limit int) []marketKey {
+	now := time.Now()
+	var out []marketKey
+	for start := 0; start < len(candidates) && len(out) < limit; start += historyDueChunk {
+		part := candidates[start:min(start+historyDueChunk, len(candidates))]
+		kinds := make([]string, len(part))
+		for i, k := range part {
+			kinds[i] = marketFetchKind("history", k)
+		}
+		states, ok := app.marketFetchStates(ctx, kinds)
+		for i, k := range part {
+			if len(out) >= limit {
+				break
+			}
+			var due bool
+			switch st, has := states[kinds[i]]; {
+			case !ok:
+				due = app.historyFetchDue(ctx, k)
+			case !has:
+				due = true
+			default:
+				due = historyFetchStateDue(st, now)
+			}
+			if due {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// historyDueChunk is how many fetch kinds historyDueAmong reads at once.
+const historyDueChunk = 500
 
 // marketFetchStates reads the records of many fetch kinds at once,
 // keyed by kind; a kind with no record is absent, which is due. ok
