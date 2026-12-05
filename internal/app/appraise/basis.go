@@ -286,12 +286,12 @@ func tierLabelForLine(tier string, b pricingBasis, sourceRegionID int64) string 
 	case module.AppraisalTierWorth:
 		return "Our global PLEX market estimated value"
 	case module.AppraisalTierFillBuy:
-		return "Our global PLEX market fill buy price"
+		return "Our global PLEX market Ask, depth-weighted"
 	case module.AppraisalTierFillSell:
-		return "Our global PLEX market fill sell price"
+		return "Our global PLEX market Bid, depth-weighted"
 	case module.AppraisalTierRetiredTypical, module.AppraisalTierRetiredTypicalBuy,
 		module.AppraisalTierRetiredTypicalSplit, module.AppraisalTierRetiredTypicalSplitSell, module.AppraisalTierRetiredTypicalSplitBuy:
-		return "Retired global PLEX market typical (old appraisal)"
+		return "Retired global PLEX market price (old appraisal)"
 	case module.AppraisalTierBuyDepth:
 		return "Walked global PLEX buy orders"
 	case module.AppraisalTierSellDepth:

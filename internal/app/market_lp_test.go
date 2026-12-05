@@ -124,7 +124,7 @@ func TestMarketLPFiltersAndExports(t *testing.T) {
 			t.Fatalf("ammo requirements = %+v, want the one Tritanium need", row.Requirements)
 		}
 		req := row.Requirements[0]
-		if req.TipLines != "Needs|200;Buy price|6.50;Sells now for|4.25;Items total|1,300.00" {
+		if req.TipLines != "Needs|200;Best Sell|6.50;Best Buy|4.25;Items total|1,300.00" {
 			t.Errorf("requirement tooltip = %q, want the best prices", req.TipLines)
 		}
 		if !strings.Contains(req.IconURL, "/types/34/icon") || !strings.Contains(req.Href, "type=34") {

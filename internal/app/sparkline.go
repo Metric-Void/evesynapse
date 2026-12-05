@@ -30,7 +30,7 @@ func basketSparkCard(points string, lo, hi, mean float64) template.HTML {
 		return ""
 	}
 	return template.HTML(fmt.Sprintf(
-		`<span class="spark-cap">Basket value at typical sell, 30 days</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">30-day average %s ISK</span>`,
+		`<span class="spark-cap">Basket estimated value, 30 days</span><svg class="spark-svg" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polygon class="kpi-spark-area" points="%s 98.0,28.0 2.0,28.0"/><polyline class="kpi-spark-line" points="%s"/></svg><span class="spark-range">%s – %s</span><span class="spark-range">30-day average %s ISK</span>`,
 		template.HTMLEscapeString(points), template.HTMLEscapeString(points),
 		template.HTMLEscapeString(esi.FormatISK(lo)), template.HTMLEscapeString(esi.FormatISK(hi)),
 		template.HTMLEscapeString(esi.FormatISK(mean))))

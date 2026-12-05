@@ -2851,9 +2851,9 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			case l.Tier == module.AppraisalTierWorth:
 				pl.BasisText = "Forge estimated value: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFillBuy:
-				pl.BasisText = "Forge fill buy price: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Forge Ask, depth-weighted: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFillSell:
-				pl.BasisText = "Forge fill sell price: " + formatShortISK(l.LineValueNum)
+				pl.BasisText = "Forge Bid, depth-weighted: " + formatShortISK(l.LineValueNum)
 			case l.Tier == module.AppraisalTierFallback:
 				pl.BasisText = "Fuzzwork aggregate: " + formatShortISK(l.LineValueNum)
 			default:

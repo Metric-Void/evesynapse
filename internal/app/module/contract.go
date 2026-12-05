@@ -436,11 +436,11 @@ const (
 	// AppraisalTierWorth: the engine's estimated value (Mark) at the
 	// basis hub.
 	AppraisalTierWorth = "worth"
-	// AppraisalTierFillBuy: the engine's fill buy price at the basis
+	// AppraisalTierFillBuy: the engine's depth-weighted Ask at the basis
 	// hub (Ask: the average price walking the hub's sell orders over a
 	// typical fill). The stored value keeps its old name.
 	AppraisalTierFillBuy = "best_sell"
-	// AppraisalTierFillSell: the engine's fill sell price at the basis
+	// AppraisalTierFillSell: the engine's depth-weighted Bid at the basis
 	// hub (Bid: the average price walking the hub's usable buy orders
 	// over a typical fill).
 	AppraisalTierFillSell = "fill_sell"
