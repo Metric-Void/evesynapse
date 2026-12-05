@@ -157,8 +157,14 @@ func (s *names404Transport) RoundTrip(req *http.Request) (*http.Response, error)
 // settled as unnamed and the next cycle asks nothing.
 func TestWarmCorpAssetNamesSettlesARejectedItem(t *testing.T) {
 	transport := &names404Transport{}
-	app, _, q := buildCorpTestApp(t, transport)
+	app, conn, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO sde_groups (group_id, name, category_id) VALUES (25, 'Frigate', 6) ON CONFLICT DO NOTHING;
+		INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES (587, 'Rifter', 25, 0) ON CONFLICT DO NOTHING;
+	`); err != nil {
+		t.Fatalf("seed ship type: %v", err)
+	}
 
 	user, err := q.CreateUser(ctx)
 	if err != nil {
@@ -211,8 +217,14 @@ func (s *namesSplitTransport) RoundTrip(req *http.Request) (*http.Response, erro
 // and the next cycle asks nothing.
 func TestWarmCorpAssetNamesIsolatesTheBadItem(t *testing.T) {
 	transport := &namesSplitTransport{bad: 5005}
-	app, _, q := buildCorpTestApp(t, transport)
+	app, conn, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO sde_groups (group_id, name, category_id) VALUES (25, 'Frigate', 6) ON CONFLICT DO NOTHING;
+		INSERT INTO sde_types (type_id, name, group_id, market_group_id) VALUES (587, 'Rifter', 25, 0) ON CONFLICT DO NOTHING;
+	`); err != nil {
+		t.Fatalf("seed ship type: %v", err)
+	}
 
 	user, err := q.CreateUser(ctx)
 	if err != nil {
