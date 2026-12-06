@@ -3607,57 +3607,6 @@ func (q *Queries) ListMarketStationStatsByRegion(ctx context.Context, regionID i
 	return items, nil
 }
 
-const listMarketStatsFallbackByType = `-- name: ListMarketStatsFallbackByType :many
-SELECT region_id, type_id, median_sell, fivepct_sell, median_buy, fivepct_buy, sell_orders, buy_orders, sell_volume, buy_volume, source, orderset_id, source_asof, fetched_at,
-       wavg_sell, min_sell, max_sell, stddev_sell, wavg_buy, min_buy, max_buy, stddev_buy
-FROM market_stats_fallback
-WHERE type_id = $1
-ORDER BY region_id
-`
-
-func (q *Queries) ListMarketStatsFallbackByType(ctx context.Context, typeID int64) ([]MarketStatsFallback, error) {
-	rows, err := q.db.Query(ctx, listMarketStatsFallbackByType, typeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []MarketStatsFallback
-	for rows.Next() {
-		var i MarketStatsFallback
-		if err := rows.Scan(
-			&i.RegionID,
-			&i.TypeID,
-			&i.MedianSell,
-			&i.FivepctSell,
-			&i.MedianBuy,
-			&i.FivepctBuy,
-			&i.SellOrders,
-			&i.BuyOrders,
-			&i.SellVolume,
-			&i.BuyVolume,
-			&i.Source,
-			&i.OrdersetID,
-			&i.SourceAsof,
-			&i.FetchedAt,
-			&i.WavgSell,
-			&i.MinSell,
-			&i.MaxSell,
-			&i.StddevSell,
-			&i.WavgBuy,
-			&i.MinBuy,
-			&i.MaxBuy,
-			&i.StddevBuy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMarketStatsFallbackForTypes = `-- name: ListMarketStatsFallbackForTypes :many
 SELECT region_id, type_id, median_sell, fivepct_sell, median_buy, fivepct_buy, sell_orders, buy_orders, sell_volume, buy_volume, source, orderset_id, source_asof, fetched_at,
        wavg_sell, min_sell, max_sell, stddev_sell, wavg_buy, min_buy, max_buy, stddev_buy

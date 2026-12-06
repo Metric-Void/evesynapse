@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -167,6 +168,54 @@ func (app *Application) refreshMemoryBreakdown(now time.Time) {
 	app.recentKills.mu.RUnlock()
 	parts = append(parts, surface{"fleet", "Fleet overview and recent kills",
 		fmt.Sprintf("%s fleet rollups, %s recent kills", n(rollups), n(recent)), fleet})
+
+	if m := app.histMem; m != nil {
+		// Counted, not walked: the history can run to millions of
+		// days, and a day is a fixed-size value.
+		m.mu.RLock()
+		pairs, days, capDays := len(m.series), 0, 0
+		for _, d := range m.series {
+			days += len(d)
+			capDays += cap(d)
+		}
+		unwritten := len(m.unwritten)
+		m.mu.RUnlock()
+		size := int64(capDays)*int64(unsafe.Sizeof(histDay{})) + int64(pairs)*(int64(unsafe.Sizeof(marketKey{}))+24+16)
+		parts = append(parts, surface{"history", "Market history",
+			fmt.Sprintf("%s days for %s item and region pairs, %s not yet written", n(days), n(pairs), n(unwritten)), size})
+	}
+
+	if s := app.priceStore; s != nil {
+		s.mu.RLock()
+		parts = append(parts, surface{"prices", "Item prices", fmt.Sprintf("%s prices", n(len(s.prices))), memsize.Of(s.prices)})
+		s.mu.RUnlock()
+	}
+	if s := app.anchorStore; s != nil {
+		s.mu.RLock()
+		parts = append(parts, surface{"anchors", "History anchors", fmt.Sprintf("%s anchors", n(len(s.anchors))), memsize.Of(s.anchors) + memsize.Of(s.dirty)})
+		s.mu.RUnlock()
+	}
+	if s := app.blueprintStore; s != nil {
+		s.mu.RLock()
+		parts = append(parts, surface{"blueprints", "Blueprint prices",
+			fmt.Sprintf("%s prices, %s formula inputs", n(len(s.byKey)), n(len(s.formula))),
+			memsize.Of(s.byKey) + memsize.Of(s.byType) + memsize.Of(s.formula)})
+		s.mu.RUnlock()
+	}
+
+	if st := app.cardsState(); st != nil {
+		cards, cardBytes := st.cards.stats()
+		pics, picBytes := st.pictures.stats()
+		parts = append(parts, surface{"cards", "Share cards", fmt.Sprintf("%s cards, %s pictures", n(cards), n(pics)), cardBytes + picBytes})
+	}
+
+	app.books.mu.Lock()
+	books := len(app.books.m)
+	bookBytes := memsize.Of(app.books.m)
+	app.books.mu.Unlock()
+	if books > 0 {
+		parts = append(parts, surface{"books", "Item order books", fmt.Sprintf("%s item books", n(books)), bookBytes})
+	}
 
 	heap := int64(ms.HeapInuse)
 	var held int64

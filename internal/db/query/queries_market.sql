@@ -729,12 +729,6 @@ SELECT region_id, type_id, median_sell, fivepct_sell, median_buy, fivepct_buy, s
        wavg_sell, min_sell, max_sell, stddev_sell, wavg_buy, min_buy, max_buy, stddev_buy
 FROM market_stats_fallback
 WHERE region_id = $1 AND type_id = $2;
--- name: ListMarketStatsFallbackByType :many
-SELECT region_id, type_id, median_sell, fivepct_sell, median_buy, fivepct_buy, sell_orders, buy_orders, sell_volume, buy_volume, source, orderset_id, source_asof, fetched_at,
-       wavg_sell, min_sell, max_sell, stddev_sell, wavg_buy, min_buy, max_buy, stddev_buy
-FROM market_stats_fallback
-WHERE type_id = $1
-ORDER BY region_id;
 -- name: ListMarketStatsFallbackForTypes :many
 SELECT region_id, type_id, median_sell, fivepct_sell, median_buy, fivepct_buy, sell_orders, buy_orders, sell_volume, buy_volume, source, orderset_id, source_asof, fetched_at,
        wavg_sell, min_sell, max_sell, stddev_sell, wavg_buy, min_buy, max_buy, stddev_buy

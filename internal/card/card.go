@@ -15,6 +15,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"sync"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -175,21 +176,59 @@ const (
 	footCap  = 16.0
 )
 
-// Render draws a card.
+// Render draws a card onto a fresh canvas.
 func Render(c Card) *image.RGBA {
-	pal := PaletteFor(c.Theme)
 	img := image.NewRGBA(image.Rect(0, 0, W, H))
-	field(img, pal)
+	renderInto(img, c)
+	return img
+}
 
-	// Header: the mark, the wordmark, the kind tag; under it the
-	// accent rule stepping rule0 to rule1.
-	drawMark(img, margin, headMidY-markSize/2, markSize, pal)
-	drawWordmark(img, wordX, headMidY, wordCap, pal)
+// bases holds each theme's card base, painted once: the ground and
+// glow (field), the mark, the wordmark and the accent rule, which no
+// card's own figures touch. A draw copies its theme's base instead of
+// painting the ground pixel by pixel. Keyed by known theme only (an
+// unknown name draws the default), so at most one per palette.
+var bases struct {
+	mu sync.Mutex
+	m  map[string]*image.RGBA
+}
+
+// baseFor is theme's base, painted on first use.
+func baseFor(theme string, pal Palette) *image.RGBA {
+	if !KnownTheme(theme) {
+		theme = ""
+	}
+	bases.mu.Lock()
+	defer bases.mu.Unlock()
+	if b := bases.m[theme]; b != nil {
+		return b
+	}
+	b := image.NewRGBA(image.Rect(0, 0, W, H))
+	field(b, pal)
+	// Header: the mark and the wordmark; under them the accent rule
+	// stepping rule0 to rule1.
+	drawMark(b, margin, headMidY-markSize/2, markSize, pal)
+	drawWordmark(b, wordX, headMidY, wordCap, pal)
+	fill(b, rect(margin, ruleY, W-margin, ruleY+2), linear(margin, 0, W-margin, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
+	if bases.m == nil {
+		bases.m = map[string]*image.RGBA{}
+	}
+	bases.m[theme] = b
+	return b
+}
+
+// renderInto draws a card onto img (W by H). It starts from the
+// theme's cached base, which covers every pixel, so a reused canvas
+// needs no clearing.
+func renderInto(img *image.RGBA, c Card) {
+	pal := PaletteFor(c.Theme)
+	copy(img.Pix, baseFor(c.Theme, pal).Pix)
+
+	// Header: the kind tag, beside the base's mark and wordmark.
 	if c.Kind != "" {
 		tag := newText(display, tagCap, 4.5)
 		tag.draw(img, W-margin-tag.width(c.Kind), headMidY+tagCap/2, c.Kind, pal.Hi)
 	}
-	fill(img, rect(margin, ruleY, W-margin, ruleY+2), linear(margin, 0, W-margin, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
 
 	drawPanel(img, c, pal)
 
@@ -219,7 +258,7 @@ func Render(c Card) *image.RGBA {
 			line.draw(img, right-tw, footBase, d.Text, pal.TextBright)
 			label.draw(img, right-tw-14-label.width(d.Label), footBase, d.Label, pal.Muted2)
 		}
-		return img
+		return
 	}
 	drawStats(img, c.Stats, right, pal)
 	if d := c.Detail; d != nil && d.Text != "" {
@@ -243,14 +282,34 @@ func Render(c Card) *image.RGBA {
 
 	foot := newText(body, footCap, 0)
 	foot.draw(img, margin, footBase, "evesynapse.app", pal.Muted2)
-	return img
 }
 
-// PNG draws a card and encodes it.
+// canvasPool reuses card canvases (W by H, about 3 MB each) across
+// draws, and pngBuffers the encoder's scratch, so a run of card draws
+// does not allocate a fresh canvas each time.
+var (
+	canvasPool = sync.Pool{New: func() any { return image.NewRGBA(image.Rect(0, 0, W, H)) }}
+	pngBuffers = &encoderPool{}
+)
+
+// encoderPool is png.EncoderBufferPool over a sync.Pool.
+type encoderPool struct{ p sync.Pool }
+
+func (e *encoderPool) Get() *png.EncoderBuffer {
+	b, _ := e.p.Get().(*png.EncoderBuffer)
+	return b
+}
+
+func (e *encoderPool) Put(b *png.EncoderBuffer) { e.p.Put(b) }
+
+// PNG draws a card on a pooled canvas and encodes it.
 func PNG(c Card) ([]byte, error) {
+	img := canvasPool.Get().(*image.RGBA)
+	defer canvasPool.Put(img)
+	renderInto(img, c)
 	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&buf, Render(c)); err != nil {
+	enc := png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: pngBuffers}
+	if err := enc.Encode(&buf, img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

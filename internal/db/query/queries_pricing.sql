@@ -65,22 +65,6 @@ SELECT region_id, type_id, h_sell, h_buy, h_mid,
 FROM market_history_anchors
 WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
 
--- name: ListMarketHistoryAnchorsForTypes :many
-SELECT region_id, type_id, h_sell, h_buy, h_mid,
-    mad_log_sell, mad_log_buy, daily_volume_14d, flow_alpha,
-    recent_high_2d, recent_low_2d, last_history_date, updated_at, trade_pos
-FROM market_history_anchors
-WHERE region_id = sqlc.arg(region_id)::bigint
-  AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
-
--- name: ListRecentMarketHistoryPair :many
--- Last 14 active trading days for one (region_id, type_id), newest first.
-SELECT region_id, type_id, date, average, highest, lowest, volume, order_count
-FROM market_history
-WHERE region_id = $1 AND type_id = $2 AND volume > 0 AND highest > 0 AND lowest > 0
-ORDER BY date DESC
-LIMIT 14;
-
 -- name: UpsertMarketItemPrices :exec
 INSERT INTO market_item_prices (
     region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
@@ -298,16 +282,6 @@ WHERE region_id = sqlc.arg(region_id)::bigint
   AND source = 'build_cost'
   AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 
--- name: GetMarketItemPrice :one
-SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
-    h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
-    sell_near_orders, buy_near_orders, daily_volume_14d,
-    confidence, source, updated_at,
-    ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
-FROM market_item_prices
-WHERE region_id = $1 AND type_id = $2;
-
 -- name: ListMarketItemPricesForTypes :many
 SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
@@ -437,17 +411,6 @@ WHERE region_id = sqlc.arg(region_id)::bigint
   AND type_id > sqlc.arg(after_type_id)::bigint
 ORDER BY type_id ASC
 LIMIT sqlc.arg(batch_limit)::bigint;
-
--- name: ListMarketItemPriceMarksAt :many
--- One type's stored daily Mark close in each of a few regions on one
--- day: the item page's regions table compares today's value against
--- it (Value, 7d). Primary-key lookups, one per region.
-SELECT region_id, mark
-FROM market_item_price_daily
-WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[])
-  AND type_id = sqlc.arg(type_id)::bigint
-  AND price_date = sqlc.arg(price_date)::date
-  AND mark > 0;
 
 -- name: ListMarketItemPriceRegions :many
 -- The regions market_item_prices holds rows for: the maintenance

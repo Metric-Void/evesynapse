@@ -143,7 +143,7 @@
 .an-mem-parts li { display: inline-flex; align-items: baseline; gap: 0.35rem; cursor: default; }
 .an-mem-parts li::before { content: ""; align-self: center; width: 0.55rem; height: 0.55rem; border-radius: 2px; background: var(--mc); }
 .an-mem-parts span { color: var(--muted); }
-.an-mem-parts b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.an-mem-parts b { font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; }
 .an-mem-parts small { color: var(--muted); }
 .an-mem-hub { --mc: var(--accent); }
 .an-mem-stats { --mc: var(--gold); }
@@ -153,5 +153,11 @@
 .an-mem-topology { --mc: var(--k-calibration); }
 .an-mem-fleet { --mc: var(--k-navigation); }
 .an-mem-other { --mc: var(--k-fitting); }
+.an-mem-history { --mc: var(--k-capacitor); }
+.an-mem-prices { --mc: var(--k-weapon); }
+.an-mem-anchors { --mc: var(--k-armor); }
+.an-mem-blueprints { --mc: var(--k-powergrid); }
+.an-mem-cards { --mc: var(--k-repair); }
+.an-mem-books { --mc: var(--k-tracking); }
 .an-mem-free { --mc: transparent; }
 .an-mem-parts li.an-mem-free::before { background: none; box-shadow: inset 0 0 0 1px var(--muted); }

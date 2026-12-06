@@ -58,6 +58,10 @@ const (
 	// cardDrawSlots bounds concurrent draws: a crawler walking card
 	// URLs queues behind them instead of taking the CPU.
 	cardDrawSlots = 2
+	// cardQueueMax caps the draws queued or running at once; past it a
+	// new card is refused at once with the fallback card, so a surge of
+	// distinct cards cannot pile up waiters.
+	cardQueueMax = 8
 	// cardPictureRetry is how long a failed picture fetch is not
 	// retried; the card draws without it meanwhile and is not kept.
 	cardPictureRetry = 10 * time.Minute
@@ -75,6 +79,8 @@ type cardState struct {
 	pictures *byteLRU
 	slots    chan struct{}
 	group    singleflight.Group
+	// queued counts draws waiting for or holding a slot (cardQueueMax).
+	queued atomic.Int32
 	// draws counts cards actually drawn, so a served-from-cache
 	// request is observable.
 	draws atomic.Int64
@@ -274,11 +280,17 @@ func (app *Application) serveCard(w http.ResponseWriter, r *http.Request, job ca
 	})
 }
 
+// errCardBusy refuses a card draw while cardQueueMax draws are
+// already queued or running.
+var errCardBusy = errors.New("card draws busy")
+
 // serveDrawn is the shared serving path for any drawn image: the
 // ETag answer, the byte cache keyed by version, one draw slot per
 // draw and one draw per version however many ask at once. draw
 // returns the PNG and whether every picture it needed arrived; an
-// incomplete PNG is served but not kept.
+// incomplete PNG is served but not kept. A waiting request leaves
+// when its client does, and past cardQueueMax queued draws a new
+// card gets the fallback at once.
 func (app *Application) serveDrawn(w http.ResponseWriter, r *http.Request, key, version string, maxAge time.Duration, draw func(ctx context.Context) ([]byte, bool, error)) {
 	if r.URL.Query().Get("download") == "1" {
 		// The share dialog's Download: the link's own download
@@ -297,9 +309,17 @@ func (app *Application) serveDrawn(w http.ResponseWriter, r *http.Request, key, 
 		writeCardPNG(w, e.data)
 		return
 	}
-	v, err, _ := st.group.Do(key+"@"+version, func() (any, error) {
+	ch := st.group.DoChan(key+"@"+version, func() (any, error) {
 		// The draw outlives any one request: the first caller's
-		// cancellation must not fail the others waiting on it.
+		// cancellation must not fail the others waiting on it, and
+		// a finished draw still lands in the cache. A surge of
+		// distinct cards is capped instead: past cardQueueMax draws
+		// queued or running, a new one is refused at once.
+		if st.queued.Add(1) > cardQueueMax {
+			st.queued.Add(-1)
+			return nil, errCardBusy
+		}
+		defer st.queued.Add(-1)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		select {
@@ -318,12 +338,22 @@ func (app *Application) serveDrawn(w http.ResponseWriter, r *http.Request, key, 
 		}
 		return data, nil
 	})
-	if err != nil {
-		logging.Warnf("card %s: %v", key, err)
+	var res singleflight.Result
+	select {
+	case res = <-ch:
+	case <-r.Context().Done():
+		// The client left: its handler returns now instead of
+		// waiting out the queue.
+		return
+	}
+	if res.Err != nil {
+		if !errors.Is(res.Err, errCardBusy) {
+			logging.Warnf("card %s: %v", key, res.Err)
+		}
 		app.serveFallbackCard(w)
 		return
 	}
-	writeCardPNG(w, v.([]byte))
+	writeCardPNG(w, res.Val.([]byte))
 }
 
 func writeCardPNG(w http.ResponseWriter, data []byte) {
@@ -453,9 +483,24 @@ func (c *byteLRU) get(key string) (lruEntry, bool) {
 // fixed overhead, so remembered failures are bounded too.
 func (e lruEntry) size() int { return len(e.data) + 256 }
 
+// stats is the cache's entry count and charged bytes, for the admin
+// memory breakdown.
+func (c *byteLRU) stats() (entries int, bytes int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.m), int64(c.used)
+}
+
+// put keeps an entry, evicting the least recent past the cap. A
+// payload with spare capacity (a bytes.Buffer's Bytes, an io.ReadAll
+// result) is copied to its length first, so the cap counts what the
+// cache really holds.
 func (c *byteLRU) put(e lruEntry) {
 	if e.size() > c.max {
 		return
+	}
+	if cap(e.data) > len(e.data) {
+		e.data = bytes.Clone(e.data)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

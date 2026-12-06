@@ -8,15 +8,6 @@
 -- name: GetTradeIdeas :one
 SELECT body, rows, as_of, model FROM trade_ideas WHERE id = 1;
 
--- name: PutTradeIdeas :exec
-INSERT INTO trade_ideas (id, body, rows, as_of, model)
-VALUES (1, $1, $2, $3, $4)
-ON CONFLICT (id) DO UPDATE SET
-    body = excluded.body,
-    rows = excluded.rows,
-    as_of = excluded.as_of,
-    model = excluded.model;
-
 -- The last ask and the run of failures it ended (schema 043).
 
 -- name: GetTradeIdeasAttempt :one

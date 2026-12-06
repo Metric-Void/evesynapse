@@ -84,33 +84,6 @@ func (q *Queries) GetTradeIdeasPage(ctx context.Context) (GetTradeIdeasPageRow, 
 	return i, err
 }
 
-const putTradeIdeas = `-- name: PutTradeIdeas :exec
-INSERT INTO trade_ideas (id, body, rows, as_of, model)
-VALUES (1, $1, $2, $3, $4)
-ON CONFLICT (id) DO UPDATE SET
-    body = excluded.body,
-    rows = excluded.rows,
-    as_of = excluded.as_of,
-    model = excluded.model
-`
-
-type PutTradeIdeasParams struct {
-	Body  string         `json:"body"`
-	Rows  sql.NullString `json:"rows"`
-	AsOf  time.Time      `json:"as_of"`
-	Model string         `json:"model"`
-}
-
-func (q *Queries) PutTradeIdeas(ctx context.Context, arg PutTradeIdeasParams) error {
-	_, err := q.db.Exec(ctx, putTradeIdeas,
-		arg.Body,
-		arg.Rows,
-		arg.AsOf,
-		arg.Model,
-	)
-	return err
-}
-
 const putTradeIdeasAttempt = `-- name: PutTradeIdeasAttempt :exec
 INSERT INTO trade_ideas_attempts (id, attempted_at, failures)
 VALUES (1, $1, $2)

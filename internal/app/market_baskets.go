@@ -88,8 +88,8 @@ func (app *Application) refreshBasketValues(ctx context.Context, regionID int64,
 
 // storeBasketTypeValues stores day's unified ItemPrice unit values for
 // typeIDs in regionID: the estimated value (Mark) on the primary column
-// and what a typical order sells for now at the hub (Bid) on the buy
-// column. A side with no price is NULL.
+// and the engine's depth-weighted Bid at the hub (an instant sale) on
+// the buy column. A side with no price is NULL.
 func (app *Application) storeBasketTypeValues(ctx context.Context, tx db.DBTX, regionID int64, typeIDs []int64, day string) error {
 	if len(typeIDs) == 0 {
 		return nil

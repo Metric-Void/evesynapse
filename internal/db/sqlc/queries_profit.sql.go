@@ -591,34 +591,6 @@ func (q *Queries) GetLedgerState(ctx context.Context, arg GetLedgerStateParams) 
 	return i, err
 }
 
-const getObservedSalesTaxRate = `-- name: GetObservedSalesTaxRate :one
-SELECT COALESCE((SELECT SUM(-j.amount) FROM ledger_journal j
-                 WHERE j.owner_kind = 'char' AND j.owner_id = $1::bigint
-                   AND j.ref_type = 'transaction_tax' AND j.at >= $2::timestamptz), 0)::float8 AS tax,
-       COALESCE((SELECT SUM(t.quantity * t.unit_price) FROM ledger_txns t
-                 WHERE t.owner_kind = 'char' AND t.owner_id = $1::bigint
-                   AND NOT t.is_buy AND t.at >= $2::timestamptz), 0)::float8 AS revenue
-`
-
-type GetObservedSalesTaxRateParams struct {
-	CharacterID int64     `json:"character_id"`
-	Since       time.Time `json:"since"`
-}
-
-type GetObservedSalesTaxRateRow struct {
-	Tax     float64 `json:"tax"`
-	Revenue float64 `json:"revenue"`
-}
-
-// A character's effective sales tax rate over a span: transaction
-// tax paid over market sell revenue in the ledger.
-func (q *Queries) GetObservedSalesTaxRate(ctx context.Context, arg GetObservedSalesTaxRateParams) (GetObservedSalesTaxRateRow, error) {
-	row := q.db.QueryRow(ctx, getObservedSalesTaxRate, arg.CharacterID, arg.Since)
-	var i GetObservedSalesTaxRateRow
-	err := row.Scan(&i.Tax, &i.Revenue)
-	return i, err
-}
-
 const getTradeFoldCheckpoint = `-- name: GetTradeFoldCheckpoint :one
 SELECT checkpoint_at FROM trade_fold_checkpoints
 WHERE owner_kind = $1 AND owner_id = $2 AND type_id = $3

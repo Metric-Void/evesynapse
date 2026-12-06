@@ -531,7 +531,9 @@ func (app *Application) blockScrapers(next http.Handler) http.Handler {
 		}
 		// Cookie presence alone exempts nobody, both cookies are
 		// verified: the session against its store and signed-in
-		// mark, the asset cookie against its signature.
+		// mark, the asset cookie against its signature. Share card
+		// images are not counted: chat apps' preview fetchers ask for
+		// them cold, and a card is kept cheap instead (cards.go).
 		if (isHTMLPageRequest(r) || headerless) && !app.hasVerifiedSession(r) {
 			if id, ok := enumTargetID(r); ok && floods.observe(id) {
 				tooManyBotRequests(w)
