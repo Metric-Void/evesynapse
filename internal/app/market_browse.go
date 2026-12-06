@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/sectorheat"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -82,6 +83,11 @@ type marketBrowseView struct {
 	// Top is the opening list while nothing is chosen: the region's
 	// most traded items by 7-day ISK traded, with their market figures.
 	Top []marketTopRow
+	// Heat is the hub region's Sector HMAP in brief above the list (7-day
+	// move, sized by ISK traded); HeatHref opens the full map when the
+	// Sector HMAP module is built in.
+	Heat     *sectorheat.Map
+	HeatHref string
 }
 
 // marketTopRow is one line of the market browser's opening list.
@@ -418,6 +424,7 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 		view.AwaitingPick = true
 		view.TotalPages = 1
 		view.Top = app.marketTopTraded(ctx, region)
+		view.Heat, view.HeatHref = app.marketBrowseHeat(ctx, region)
 		return view
 	}
 
@@ -530,4 +537,44 @@ func (app *Application) marketTopTraded(ctx context.Context, region int64) []mar
 		out = append(out, row)
 	}
 	return out
+}
+
+// marketBrowseHeatTiles is how many tiles each sector shows in the
+// market browser's brief map (the full map shows 12, a zoomed sector 30).
+const marketBrowseHeatTiles = 8
+
+// marketBrowseHeat is a hub region's Sector HMAP in brief, from the same
+// stored tiles (market_sector_heat) the full map reads: 7-day moves,
+// sized by ISK traded, each tile leading to its item. Nil outside the
+// hubs (no stored tiles). The link to the full map, and each sector's
+// zoom, show only when the Sector HMAP module is built in.
+func (app *Application) marketBrowseHeat(ctx context.Context, region int64) (*sectorheat.Map, string) {
+	rows, err := app.queries.ListMarketSectorHeat(ctx, db.ListMarketSectorHeatParams{RegionID: region, MaxRank: marketBrowseHeatTiles})
+	if err != nil {
+		logging.Errorf("market: sector heat for region %d: %v", region, err)
+		return nil, ""
+	}
+	if len(rows) == 0 {
+		return nil, ""
+	}
+	metric := sectorheat.MetricByKey("7d")
+	tiles := make([]sectorheat.Tile, 0, len(rows))
+	for _, r := range rows {
+		t := sectorheat.NewTile(sectorheat.FromRow(r), metric, "isk")
+		t.Href = "/market/?type=" + strconv.FormatInt(t.TypeID, 10) + "&region=" + strconv.FormatInt(region, 10)
+		tiles = append(tiles, t)
+	}
+	full := ""
+	for _, m := range registeredModules {
+		if m.ID == "heatmap" {
+			full = "/market/heatmap/?region=" + strconv.FormatInt(region, 10)
+		}
+	}
+	sectors := sectorheat.Layout(tiles, sectorheat.Sectors, marketBrowseHeatTiles, func(key string) string {
+		if full == "" {
+			return ""
+		}
+		return full + "&sector=" + key
+	})
+	return &sectorheat.Map{Sectors: sectors, ColorLabel: metric.Label, Limit: metric.LimitText()}, full
 }

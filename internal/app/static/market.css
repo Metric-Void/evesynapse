@@ -1144,3 +1144,5 @@ html[data-scheme] .pchart .chart-volbar, html[data-scheme] .legend-volume { fill
    most traded items, an icon beside each name. */
 .mb-top-item { display: inline-flex; align-items: center; gap: 0.5rem; }
 .mb-top-item img { flex: none; border-radius: var(--r-xs); }
+.mb-heat { margin: 0.5rem 0 1rem; }
+.mb-heat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }

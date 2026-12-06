@@ -589,6 +589,12 @@
 {{if .FloorsActive}}<p class="mb-filter-note"><small>Hiding thinly traded items (at least {{.MinISKLabel}} and {{.MinTrades}} trades per day).</small> <a href="{{.ClearFloorsHref}}" data-browse-link><small>Show all items</small></a></p>{{else if .FloorsCleared}}<p class="mb-filter-note"><small>Showing all items, including thinly traded ones.</small> <a href="{{.ApplyFloorsHref}}" data-browse-link><small>Apply activity floor</small></a></p>{{end}}
 {{if .AwaitingPick}}
 <p class="mb-filter-note"><small>The most traded items in {{.RegionName}} over the last 7 days. Pick a category from the tree to see its items, or search by name above.</small></p>
+{{with .Heat}}
+<div class="mb-heat">
+  <div class="mb-heat-head"><h3 class="l-pane-title">Sector heatmap, {{$.RegionName}}</h3>{{if $.HeatHref}}<a class="btn btn-quiet" href="{{$.HeatHref}}">Open the Sector HMAP</a>{{end}}</div>
+  {{template "sectorheat-map" .}}
+</div>
+{{end}}
 {{if .Top}}
 <div class="tw">
 <table class="mb-top">
