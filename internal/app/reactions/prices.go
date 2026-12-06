@@ -1,0 +1,84 @@
+package reactions
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"evesynapse/internal/app/module"
+	"evesynapse/internal/pricing"
+)
+
+// Prices change at most every five minutes (the sweeps), so the
+// pages read the engine's prices for the reaction types and CCP's
+// adjusted prices once per window instead of on every view.
+const priceTTL = 2 * time.Minute
+
+type regionPrices struct {
+	at     time.Time
+	prices map[int64]pricing.ItemPrice
+}
+
+// The caches are per application (module.Deps), so two apps in one
+// process (the tests) never share prices.
+type priceKey struct {
+	deps   module.Deps
+	region int64
+}
+
+type adjustedEntry struct {
+	at time.Time
+	m  map[int64]float64
+}
+
+var (
+	priceMu    sync.Mutex
+	priceCache = map[priceKey]regionPrices{}
+
+	adjustedMu    sync.Mutex
+	adjustedCache = map[module.Deps]adjustedEntry{}
+)
+
+// reactionPrices returns the engine's prices for the reaction types in
+// one region, at most priceTTL old. A failed read keeps the last good
+// copy.
+func reactionPrices(ctx context.Context, deps module.Deps, regionID int64, ids []int64) (map[int64]pricing.ItemPrice, error) {
+	key := priceKey{deps, regionID}
+	priceMu.Lock()
+	c, ok := priceCache[key]
+	priceMu.Unlock()
+	if ok && time.Since(c.at) < priceTTL {
+		return c.prices, nil
+	}
+	prices, err := deps.GetItemPrices(ctx, regionID, ids)
+	if err != nil {
+		if ok {
+			return c.prices, nil
+		}
+		return nil, err
+	}
+	priceMu.Lock()
+	priceCache[key] = regionPrices{at: time.Now(), prices: prices}
+	priceMu.Unlock()
+	return prices, nil
+}
+
+// reactionAdjusted is CCP's adjusted price for each reaction type (the
+// job fee basis only), at most priceTTL old. A published 0 stays: the
+// game charges nothing for that input.
+func reactionAdjusted(ctx context.Context, deps module.Deps, g *graph) map[int64]float64 {
+	adjustedMu.Lock()
+	defer adjustedMu.Unlock()
+	if e, ok := adjustedCache[deps]; ok && time.Since(e.at) < priceTTL {
+		return e.m
+	}
+	all := deps.ValuationPrices(ctx)
+	out := make(map[int64]float64, len(g.names))
+	for id := range g.names {
+		if mp, ok := all[id]; ok && mp.AdjustedPrice >= 0 {
+			out[id] = mp.AdjustedPrice
+		}
+	}
+	adjustedCache[deps] = adjustedEntry{at: time.Now(), m: out}
+	return out
+}

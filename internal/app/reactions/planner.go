@@ -14,6 +14,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/markethistory"
+	"evesynapse/internal/pricing"
 	"evesynapse/internal/reactionplan"
 )
 
@@ -180,64 +181,120 @@ func handlePlanner(deps module.Deps) http.HandlerFunc {
 	}
 }
 
+// planRun is one planner render, built in steps: the target and
+// settings, the choices and prices, running jobs and stock, the plan,
+// then each part of the page.
+type planRun struct {
+	p        *pageCtx
+	g        *graph
+	v        *plannerView
+	signedIn bool
+
+	target  int64
+	runs    int64
+	slots   int
+	days    float64
+	stages  reactionplan.Stages
+	choices reactionplan.Choices
+	opt     reactionplan.Options // the clean plan: no stock or running jobs
+	netted  reactionplan.Options // the plan that schedules: both netted
+
+	pr     reactionplan.Pricing
+	prices map[int64]pricing.ItemPrice
+
+	stock   map[int64]int64
+	runRuns map[int64]int64
+	runEnd  map[int64]time.Time
+
+	plan   *reactionplan.Plan // netted
+	clean  *reactionplan.Plan // whole batch
+	e      reactionplan.Economics
+	ne     reactionplan.Economics
+	priced bool
+}
+
 func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
-	v := &plannerView{}
-	g := p.g
-	if len(g.formulas) == 0 {
+	r := &planRun{p: p, g: p.g, v: &plannerView{}, signedIn: len(p.Chars) > 0}
+	v := r.v
+	if len(r.g.formulas) == 0 {
 		v.Warn = "No reaction formulas on file yet: the static data import has not run."
 		return v
 	}
-	// Target: the query's, else Ferrogel, else the first formula.
-	target := int64(0)
-	if n, err := strconv.ParseInt(p.q.Get("target"), 10, 64); err == nil && g.book[n] != nil {
-		target = n
+	r.readTarget()
+	r.readSettings()
+	r.readChoices(ctx)
+	r.readRunningAndStock(ctx)
+	if !r.buildPlans() {
+		return v
 	}
-	if target == 0 {
+	r.categoryToggles()
+	r.kpisAndShopping(ctx)
+	v.Map = r.buildStages()
+	r.excess()
+	r.schedule()
+	r.installed()
+	if p.Facility.Warn != "" {
+		v.Warn = p.Facility.Warn + "."
+	}
+	return v
+}
+
+// readTarget picks the target (the query's, else Ferrogel, else the
+// first formula) and lists the formulas for the picker.
+func (r *planRun) readTarget() {
+	g, v := r.g, r.v
+	if n, err := strconv.ParseInt(r.p.q.Get("target"), 10, 64); err == nil && g.book[n] != nil {
+		r.target = n
+	}
+	if r.target == 0 {
 		if id, ok := g.byName["ferrogel"]; ok && g.book[id] != nil {
-			target = id
+			r.target = id
 		} else {
-			target = g.formulas[0].ProductTypeID
+			r.target = g.formulas[0].ProductTypeID
 		}
 	}
-	tf := g.book[target]
-	v.TargetID, v.Target = target, g.name(target)
+	v.TargetID, v.Target = r.target, g.name(r.target)
 	for _, c := range reactionplan.Categories {
 		grp := targetGroup{Label: c.Label()}
 		for _, f := range g.formulas {
 			if f.Category == c {
-				grp.Options = append(grp.Options, module.NamedChoice{ID: f.ProductTypeID, Name: g.name(f.ProductTypeID), Selected: f.ProductTypeID == target})
+				grp.Options = append(grp.Options, module.NamedChoice{ID: f.ProductTypeID, Name: g.name(f.ProductTypeID), Selected: f.ProductTypeID == r.target})
 			}
 		}
 		if len(grp.Options) > 0 {
 			v.Targets = append(v.Targets, grp)
 		}
 	}
+}
 
-	timeF := p.Facility.Fac.TimeFactor(p.Level)
-	signedIn := len(p.Chars) > 0
+// readSettings reads the mode, runs, slots, window, job length, split
+// and stage model.
+func (r *planRun) readSettings() {
+	p, v, q := r.p, r.v, r.p.q
+	tf := r.g.book[r.target]
 	v.Mode = "runs"
-	if m := p.q.Get("mode"); m == "fill" || (m == "" && signedIn && p.SlotsFree > 0) {
+	if m := q.Get("mode"); m == "fill" || (m == "" && r.signedIn && p.SlotsFree > 0) {
 		v.Mode = "fill"
 	}
-	runs := reactionplan.RunsPerDay(tf, timeF)
-	if n, err := strconv.ParseInt(p.q.Get("runs"), 10, 64); err == nil && n > 0 && n <= 1_000_000 {
-		runs = n
+	r.runs = reactionplan.RunsPerDay(tf, p.Facility.Fac.TimeFactor(p.Level))
+	if n, err := strconv.ParseInt(q.Get("runs"), 10, 64); err == nil && n > 0 && n <= 1_000_000 {
+		r.runs = n
 	}
-	v.RunsText = strconv.FormatInt(runs, 10)
-	slots := max(1, p.SlotsFree)
-	if !signedIn {
-		slots = 1
+	v.RunsText = strconv.FormatInt(r.runs, 10)
+	r.slots = 1
+	if r.signedIn {
+		r.slots = max(1, p.SlotsFree)
 	}
-	if n, err := strconv.Atoi(p.q.Get("slots")); err == nil && n > 0 && n <= 500 {
-		slots = n
+	if n, err := strconv.Atoi(q.Get("slots")); err == nil && n > 0 && n <= 500 {
+		r.slots = n
 	}
-	v.SlotsText = strconv.Itoa(slots)
-	days := 1.0
-	if d, err := strconv.ParseFloat(p.q.Get("days"), 64); err == nil && d > 0 && d <= 60 {
-		days = d
+	v.SlotsText = strconv.Itoa(r.slots)
+	r.days = 1.0
+	if d, err := strconv.ParseFloat(q.Get("days"), 64); err == nil && d > 0 && d <= 60 {
+		r.days = d
 	}
-	v.DaysText = strconv.FormatFloat(days, 'f', -1, 64)
-	maxJob := p.q.Get("maxjob")
+	v.DaysText = strconv.FormatFloat(r.days, 'f', -1, 64)
+	maxJob := q.Get("maxjob")
 	if maxJob == "" {
 		maxJob = "23"
 	}
@@ -245,72 +302,77 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 		v.MaxJobs = append(v.MaxJobs, pill{Key: c.hours, Label: c.label, On: c.hours == maxJob})
 	}
 	maxJobH, _ := strconv.ParseFloat(maxJob, 64)
-	minSplit := p.q.Get("minsplit")
+	minSplit := q.Get("minsplit")
 	for _, c := range minSplitChoices {
 		v.MinSplits = append(v.MinSplits, pill{Key: c.hours, Label: c.label, On: c.hours == minSplit || (minSplit == "" && c.hours == "0")})
 	}
 	minSplitH, _ := strconv.ParseFloat(minSplit, 64)
-	stages := reactionplan.InOrder
-	if p.q.Get("stages") == "side" {
-		stages = reactionplan.SideBySide
+	r.stages = reactionplan.InOrder
+	if q.Get("stages") == "side" {
+		r.stages = reactionplan.SideBySide
 	}
 	v.Stages = []pill{
-		{Key: "order", Label: "In order (from stock on hand)", On: stages == reactionplan.InOrder},
-		{Key: "side", Label: "Side by side (standing chain)", On: stages == reactionplan.SideBySide},
+		{Key: "order", Label: "In order (from stock on hand)", On: r.stages == reactionplan.InOrder},
+		{Key: "side", Label: "Side by side (standing chain)", On: r.stages == reactionplan.SideBySide},
 	}
-	v.Sub = p.q.Get("sub") != "0"
-	v.Hangar = p.q.Get("hangar") != "0"
-	v.Paste = p.q.Get("paste")
+	v.Sub = q.Get("sub") != "0"
+	v.Hangar = q.Get("hangar") != "0"
+	v.Paste = q.Get("paste")
 	if len(v.Paste) > maxPaste {
 		v.Paste = v.Paste[:maxPaste]
 	}
+	r.opt = reactionplan.Options{
+		Facility:        p.Facility.Fac,
+		ReactionsLevel:  p.Level,
+		MaxJobSeconds:   int64(maxJobH * 3600),
+		MinSplitSeconds: int64(minSplitH * 3600),
+		Slots:           r.slots,
+	}
+}
 
-	// Choices: bought families and per-product overrides.
-	choices := reactionplan.Choices{BuyCategory: map[reactionplan.Category]bool{}, Override: map[int64]bool{}}
-	for _, c := range strings.Split(p.q.Get("buy"), ",") {
+// readChoices reads the bought families and per-product overrides,
+// prices everything the formulas touch once, and runs Optimize chain
+// when asked.
+func (r *planRun) readChoices(ctx context.Context) {
+	g, q := r.g, r.p.q
+	r.choices = reactionplan.Choices{BuyCategory: map[reactionplan.Category]bool{}, Override: map[int64]bool{}}
+	for _, c := range strings.Split(q.Get("buy"), ",") {
 		if cat := reactionplan.Category(strings.TrimSpace(c)); cat.Label() != "" {
-			choices.BuyCategory[cat] = true
+			r.choices.BuyCategory[cat] = true
 		}
 	}
-	for _, o := range strings.Split(p.q.Get("o"), ",") {
+	for _, o := range strings.Split(q.Get("o"), ",") {
 		id, side, ok := strings.Cut(strings.TrimSpace(o), ":")
 		n, err := strconv.ParseInt(id, 10, 64)
 		if !ok || err != nil || g.book[n] == nil {
 			continue
 		}
-		choices.Override[n] = side == "r"
+		r.choices.Override[n] = side == "r"
 	}
-
-	opt := reactionplan.Options{
-		Facility:        p.Facility.Fac,
-		ReactionsLevel:  p.Level,
-		Choices:         choices,
-		MaxJobSeconds:   int64(maxJobH * 3600),
-		MinSplitSeconds: int64(minSplitH * 3600),
-		Slots:           slots,
-	}
-
-	// Prices for everything the formulas touch, once.
+	r.opt.Choices = r.choices
 	outputs := map[int64]bool{}
 	for _, f := range g.formulas {
 		outputs[f.ProductTypeID] = true
 	}
-	in, out, prices := p.unitPrices(ctx, g.typeIDs(), outputs)
-	pr := p.pricing(ctx, in, out)
-
-	if p.q.Get("optimize") == "1" {
-		choices = optimize(g, target, opt, pr)
-		opt.Choices = choices
+	in, out, prices := r.p.unitPrices(ctx, g.typeIDs(), outputs)
+	r.prices = prices
+	r.pr = r.p.pricing(ctx, in, out)
+	if q.Get("optimize") == "1" {
+		r.choices = optimize(g, r.target, r.opt, r.pr)
+		r.opt.Choices = r.choices
 	}
-	v.Overrides = encodeOverrides(choices.Override)
-	v.BuyCats = encodeCats(choices.BuyCategory)
+	r.v.Overrides = encodeOverrides(r.choices.Override)
+	r.v.BuyCats = encodeCats(r.choices.BuyCategory)
+}
 
-	// Running output and stock, netted only in the plan that schedules.
-	netted := opt
-	running := map[int64]int64{}
-	runEnd := map[int64]time.Time{}
-	runRuns := map[int64]int64{}
+// readRunningAndStock nets running reaction jobs and stock (hangars and
+// pasted lines) into the plan that schedules.
+func (r *planRun) readRunningAndStock(ctx context.Context) {
+	p, g, v := r.p, r.g, r.v
+	r.netted = r.opt
+	r.runRuns, r.runEnd = map[int64]int64{}, map[int64]time.Time{}
 	if v.Sub {
+		running := map[int64]int64{}
 		for _, c := range p.Chars {
 			for _, j := range c.Jobs {
 				f := g.book[j.ProductID]
@@ -318,16 +380,16 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 					continue
 				}
 				running[j.ProductID] += j.Runs * f.ProductQuantity
-				runRuns[j.ProductID] += j.Runs
-				if j.End.After(runEnd[j.ProductID]) {
-					runEnd[j.ProductID] = j.End
+				r.runRuns[j.ProductID] += j.Runs
+				if j.End.After(r.runEnd[j.ProductID]) {
+					r.runEnd[j.ProductID] = j.End
 				}
 			}
 		}
-		netted.Running = running
+		r.netted.Running = running
 	}
-	stock := map[int64]int64{}
-	if v.Hangar && signedIn {
+	r.stock = map[int64]int64{}
+	if v.Hangar && r.signedIn {
 		loaded := 0
 		for _, c := range p.Chars {
 			var assets []esi.Asset
@@ -335,7 +397,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 				loaded++
 				for _, a := range assets {
 					if a.Quantity > 0 && g.names[a.TypeID] != "" {
-						stock[a.TypeID] += a.Quantity
+						r.stock[a.TypeID] += a.Quantity
 					}
 				}
 			}
@@ -344,41 +406,49 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	}
 	pasted, unknown := parseStock(g, v.Paste)
 	for id, n := range pasted {
-		stock[id] += n
+		r.stock[id] += n
 	}
 	if unknown > 0 {
 		v.Note = plural(unknown, "pasted line") + " named no reaction input and were skipped."
 	}
-	netted.Stock = stock
+	r.netted.Stock = r.stock
+}
 
-	var plan *reactionplan.Plan
+// buildPlans plans the target (target runs, or the most runs that fill
+// the slots), then the whole batch without stock or running jobs for
+// the profit figures. False when no plan can be made.
+func (r *planRun) buildPlans() bool {
+	v := r.v
 	var err error
-	window := int64(days * 86400)
 	if v.Mode == "fill" {
-		plan, err = reactionplan.FillSlots(g.book, target, slots, window, stages, netted)
+		r.plan, err = reactionplan.FillSlots(r.g.book, r.target, r.slots, int64(r.days*86400), r.stages, r.netted)
 		if errors.Is(err, reactionplan.ErrWindowTooShort) {
-			v.Warn = "One run of this chain does not fit " + plural(slots, "slot") + " in " + v.DaysText + " days: showing one run."
+			v.Warn = "One run of this chain does not fit " + plural(r.slots, "slot") + " in " + v.DaysText + " days: showing one run."
 		}
 	} else {
-		plan, err = reactionplan.Build(g.book, target, runs, netted)
+		r.plan, _ = reactionplan.Build(r.g.book, r.target, r.runs, r.netted)
 	}
-	if plan == nil {
+	if r.plan == nil {
 		v.Warn = "This product has no reaction formula."
-		_ = err
-		return v
+		return false
 	}
 	if v.Mode == "fill" {
-		v.RunsText = strconv.FormatInt(plan.TargetRuns, 10)
+		v.RunsText = strconv.FormatInt(r.plan.TargetRuns, 10)
 	}
-	clean := opt
-	cleanPlan, _ := reactionplan.Build(g.book, target, plan.TargetRuns, clean)
-	e := reactionplan.Price(cleanPlan, p.Facility.Fac, pr)
-	ne := reactionplan.Price(plan, p.Facility.Fac, pr)
+	r.clean, _ = reactionplan.Build(r.g.book, r.target, r.plan.TargetRuns, r.opt)
+	r.e = reactionplan.Price(r.clean, r.p.Facility.Fac, r.pr)
+	r.ne = reactionplan.Price(r.plan, r.p.Facility.Fac, r.pr)
+	r.priced = len(r.e.Missing) == 0
+	return true
+}
 
-	// Category toggles.
+// categoryToggles offers React all and Buy all for each family the
+// chain uses, and the Optimize chain link.
+func (r *planRun) categoryToggles() {
+	p, g, v, choices := r.p, r.g, r.v, r.choices
 	present := map[reactionplan.Category]bool{}
-	for _, n := range cleanPlan.Nodes {
-		if n.Reactable && n.TypeID != target {
+	for _, n := range r.clean.Nodes {
+		if n.Reactable && n.TypeID != r.target {
 			present[n.Category] = true
 		}
 	}
@@ -397,12 +467,15 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 		})
 	}
 	v.OptimizeHref = p.planHref(v, map[string]string{"optimize": "1", "o": "", "buy": ""})
+}
 
-	// KPIs.
-	priced := len(e.Missing) == 0
+// kpisAndShopping fills the stat tiles, the shopping list and the
+// multibuy text, and the thin market warning.
+func (r *planRun) kpisAndShopping(ctx context.Context) {
+	p, g, v, plan, e, ne, pr := r.p, r.g, r.v, r.plan, r.e, r.ne, r.pr
 	profit, margin, perSlot := "-", "", "-"
 	tone := ""
-	if priced {
+	if r.priced {
 		profit = isk(e.NetProfit) + " ISK"
 		margin = signedPct(e.NetMarginPct) + " net"
 		perSlot = isk(e.ISKPerSlotDay)
@@ -461,14 +534,14 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	// sell at the output price: the profit tiles say so.
 	sellable := false
 	weekUnits := int64(0)
-	if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: []int64{target}}); err == nil && len(rows) > 0 {
+	if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: []int64{r.target}}); err == nil && len(rows) > 0 {
 		d := rows[0]
 		weekUnits = int64(math.Round(d.AvgVol7d * 7))
 		if dm := reactionplan.DemandOf(e.OutputUnits, d.AvgVol7d); dm.Known {
 			sellable = dm.ShareOf7dPct <= 100
 			depth = groupedPct(dm.ShareOf7dPct)
 			depthSub = esi.FormatInt(e.OutputUnits) + " of " + esi.FormatInt(weekUnits) + " units traded in 7 days in " + p.regionName
-			if ip, ok := prices[target]; ok {
+			if ip, ok := r.prices[r.target]; ok {
 				if vt, ok := markethistory.ReadValueTrend(ip.Mark, d.TradedAvg7d, d.TradedAvg30d, d.MaTrendPct, d.Volatility30d); ok && vt.Label != "" {
 					depthSub += " · " + vt.Label
 				}
@@ -478,7 +551,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	depthTone := ""
 	if !sellable && e.OutputUnits > 0 {
 		depthTone = "warn"
-		if priced {
+		if r.priced {
 			tone = "warn"
 		}
 		v.Liquidity = "This plan makes " + esi.FormatInt(e.OutputUnits) + " " + v.Target + " and " + p.regionName +
@@ -488,33 +561,38 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	// for the whole target (running runs included), the shopping and
 	// hauling figures for what is still to start after stock and
 	// running jobs.
-	root := plan.Nodes[target]
+	root := plan.Nodes[r.target]
 	whole := "Whole batch, " + plural(int(plan.TargetRuns), "run")
 	if running := plan.TargetRuns - root.Runs; running > 0 {
 		whole += " (" + esi.FormatInt(running) + " running, " + esi.FormatInt(root.Runs) + " to start)"
 	}
 	left := ""
-	if root.Runs != plan.TargetRuns || len(stock) > 0 {
+	if root.Runs != plan.TargetRuns || len(r.stock) > 0 {
 		left = "For the " + plural(int(root.Runs), "run") + " to start, after stock: "
 	}
 	v.KPIs = []kpi{
 		{Label: "Net Profit & Margin", Value: profit, Sub: whole + " · " + margin, Tone: tone},
-		{Label: "ISK / slot / day", Value: perSlot, Sub: whole + ": " + plural(cleanPlan.JobCount, "job") + ", " + strconv.FormatFloat(float64(cleanPlan.SlotSeconds)/86400, 'f', 1, 64) + " slot-days"},
+		{Label: "ISK / slot / day", Value: perSlot, Sub: whole + ": " + plural(r.clean.JobCount, "job") + ", " + strconv.FormatFloat(float64(r.clean.SlotSeconds)/86400, 'f', 1, 64) + " slot-days"},
 		{Label: "Shopping + job fees", Value: isk(shopCost + ne.JobFees), Sub: left + "materials " + isk(shopCost) + " · jobs " + jobFees},
 		{Label: "Hauling & compression", Value: esi.FormatInt(int64(math.Round(buyM3))) + " → " + esi.FormatInt(int64(math.Round(outM3))) + " m³", Sub: left + lowerFirst(haul, left != "")},
 		{Label: "Output vs 7d volume", Value: depth, Sub: depthSub, Tone: depthTone},
 	}
+}
 
-	v.Map = buildStages(p, v, g, target, plan, opt, pr, ne, priced, choices, runRuns, runEnd)
-
-	for _, id := range plan.Reacted {
-		n := plan.Nodes[id]
-		if id != target && n.Excess > 0 {
-			v.Excess = append(v.Excess, excessRow{TypeID: id, Name: g.name(id), Units: esi.FormatInt(n.Excess), Value: valueOrGap(float64(n.Excess), pr.Input[id])})
+// excess lists the intermediates whole runs make beyond the need.
+func (r *planRun) excess() {
+	for _, id := range r.plan.Reacted {
+		n := r.plan.Nodes[id]
+		if id != r.target && n.Excess > 0 {
+			r.v.Excess = append(r.v.Excess, excessRow{TypeID: id, Name: r.g.name(id), Units: esi.FormatInt(n.Excess), Value: valueOrGap(float64(n.Excess), r.pr.Input[id])})
 		}
 	}
+}
 
-	// Job schedule, deepest stage first: what to start first.
+// schedule lists the jobs deepest stage first (what to start first),
+// the finish time under the stage model, and each pilot's batch.
+func (r *planRun) schedule() {
+	p, g, v, plan, opt := r.p, r.g, r.v, r.plan, r.opt
 	order := append([]int64(nil), plan.Reacted...)
 	sort.SliceStable(order, func(i, j int) bool { return plan.Nodes[order[i]].Depth > plan.Nodes[order[j]].Depth })
 	type flatJob struct {
@@ -541,48 +619,52 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	if opt.MaxJobSeconds > 0 {
 		capText = "max " + dur(opt.MaxJobSeconds) + " per job"
 	}
-	v.SchedNote = plural(plan.JobCount, "job") + " across " + plural(slots, "free slot") + " (" + capText + ")"
+	v.SchedNote = plural(plan.JobCount, "job") + " across " + plural(r.slots, "free slot") + " (" + capText + ")"
 	if plan.JobCount > 0 {
 		how := "stages in order: each waits for the stage below it"
-		if stages == reactionplan.SideBySide {
+		if r.stages == reactionplan.SideBySide {
 			how = "stages side by side: lower stages' output already on hand"
 		}
-		v.Finish = "Finishes in " + dur(reactionplan.Makespan(plan, slots, stages)) + " on " + plural(slots, "slot") + ", " + how + "."
+		v.Finish = "Finishes in " + dur(reactionplan.Makespan(plan, r.slots, r.stages)) + " on " + plural(r.slots, "slot") + ", " + how + "."
 	}
-
 	// Per-pilot batches: each pilot takes jobs up to its free slots,
 	// in schedule order; what is left waits for the next round.
-	if signedIn && len(flat) > 0 {
-		i := 0
-		for _, c := range p.Chars {
-			if c.Free <= 0 {
-				continue
-			}
-			ar := assignRow{Name: c.Name, Slots: strconv.Itoa(c.Free) + " free"}
-			counts := map[string]int{}
-			var keys []string
-			for k := 0; k < c.Free && i < len(flat); k++ {
-				key := flat[i].name + " · " + plural(int(flat[i].runs), "run")
-				if counts[key] == 0 {
-					keys = append(keys, key)
-				}
-				counts[key]++
-				i++
-			}
-			for _, k := range keys {
-				ar.Jobs = append(ar.Jobs, strconv.Itoa(counts[k])+" × "+k)
-			}
-			if len(ar.Jobs) > 0 {
-				v.Assign = append(v.Assign, ar)
-			}
+	if !r.signedIn || len(flat) == 0 {
+		return
+	}
+	i := 0
+	for _, c := range p.Chars {
+		if c.Free <= 0 {
+			continue
 		}
-		if i < len(flat) {
-			v.Assign = append(v.Assign, assignRow{Name: "Next round", Slots: plural(len(flat)-i, "job"), Jobs: []string{"Start as slots free up."}})
+		ar := assignRow{Name: c.Name, Slots: strconv.Itoa(c.Free) + " free"}
+		counts := map[string]int{}
+		var keys []string
+		for k := 0; k < c.Free && i < len(flat); k++ {
+			key := flat[i].name + " · " + plural(int(flat[i].runs), "run")
+			if counts[key] == 0 {
+				keys = append(keys, key)
+			}
+			counts[key]++
+			i++
+		}
+		for _, k := range keys {
+			ar.Jobs = append(ar.Jobs, strconv.Itoa(counts[k])+" × "+k)
+		}
+		if len(ar.Jobs) > 0 {
+			v.Assign = append(v.Assign, ar)
 		}
 	}
-	// Installed reaction jobs of the selected pilots, soonest first,
-	// marked where they feed this chain.
-	v.SignedIn = signedIn
+	if i < len(flat) {
+		v.Assign = append(v.Assign, assignRow{Name: "Next round", Slots: plural(len(flat)-i, "job"), Jobs: []string{"Start as slots free up."}})
+	}
+}
+
+// installed lists the selected pilots' installed reaction jobs,
+// soonest first, marked where they feed this chain.
+func (r *planRun) installed() {
+	p, g, v := r.p, r.g, r.v
+	v.SignedIn = r.signedIn
 	var jobs []runningJob
 	for _, c := range p.Chars {
 		jobs = append(jobs, c.Jobs...)
@@ -594,7 +676,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 			row.Category = f.Category.Label()
 			row.Units = esi.FormatInt(j.Runs * f.ProductQuantity)
 		}
-		if n := plan.Nodes[j.ProductID]; n != nil && n.Formula != nil {
+		if n := r.plan.Nodes[j.ProductID]; n != nil && n.Formula != nil {
 			row.InChain = true
 		}
 		switch {
@@ -609,7 +691,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 		v.Installed = append(v.Installed, row)
 	}
 	switch {
-	case !signedIn:
+	case !r.signedIn:
 		v.InstalledNote = "Sign in to see your installed reaction jobs."
 	case len(v.Installed) == 0:
 		v.InstalledNote = "No reaction jobs running for the selected pilots."
@@ -618,13 +700,8 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	default:
 		v.InstalledNote = "Subtract running jobs is off: the plan ignores these."
 	}
-	if p.Facility.Warn != "" {
-		v.Warn = p.Facility.Warn + "."
-	}
-	return v
 }
 
-// groupedPct is a percentage with one decimal and thousands grouped.
 // lowerFirst lowercases a sentence's first letter when it follows a
 // label in the same line.
 func lowerFirst(s string, after bool) string {
@@ -634,6 +711,7 @@ func lowerFirst(s string, after bool) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
+// groupedPct is a percentage with one decimal and thousands grouped.
 func groupedPct(v float64) string {
 	whole := int64(v)
 	tenth := int64(math.Round((v - float64(whole)) * 10))
@@ -648,8 +726,9 @@ func groupedPct(v float64) string {
 // buildStages lays the chain out as the Build Planner's decision map
 // does: one column per depth, the target first. Each card prices the
 // need it shows: what is left after stock and running jobs.
-func buildStages(p *pageCtx, v *plannerView, g *graph, target int64, plan *reactionplan.Plan, opt reactionplan.Options,
-	pr reactionplan.Pricing, e reactionplan.Economics, priced bool, choices reactionplan.Choices, runRuns map[int64]int64, runEnd map[int64]time.Time) []stageCol {
+func (r *planRun) buildStages() []stageCol {
+	p, v, g, target, plan, opt, pr, e, priced, choices := r.p, r.v, r.g, r.target, r.plan, r.opt, r.pr, r.ne, r.priced, r.choices
+	runRuns, runEnd := r.runRuns, r.runEnd
 	byDepth := map[int][]int64{}
 	deepest := 0
 	for _, id := range append(append([]int64{}, plan.Reacted...), plan.Bought...) {

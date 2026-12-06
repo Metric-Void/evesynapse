@@ -457,7 +457,11 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 			rxLevel, rxKnown = trained[reactionplan.ReactionsSkill], true
 		}
 	}
-	rxView, rxFac := app.planReactions(ctx, q, rxLevel, rxKnown)
+	charIDs := make([]int64, 0, len(inputChars))
+	for _, c := range inputChars {
+		charIDs = append(charIDs, c.CharacterID)
+	}
+	rxView, rxFac := app.planReactions(ctx, q, charIDs, rxLevel, rxKnown)
 
 	res, err := buildplan.Build(src, productID, buildplan.Input{
 		Runs:               runs,
