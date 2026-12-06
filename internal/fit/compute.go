@@ -179,6 +179,17 @@ func (f *fitting) noteFrom(source *entity, s string) {
 	}
 }
 
+// targetOnly reports whether every modifier of eff reaches the
+// module's target (domain targetID) rather than anything on the ship.
+func targetOnly(eff *Effect) bool {
+	for _, m := range eff.Modifiers {
+		if m.Domain != "targetID" {
+			return false
+		}
+	}
+	return len(eff.Modifiers) > 0
+}
+
 // shipAttr is one of the hull's attributes after the fold.
 func (f *fitting) shipAttr(attr int64) float64 { return f.ship.get(f.snap, attr) }
 
@@ -663,6 +674,12 @@ func (f *fitting) bindModifiers() {
 				// silently so the heat note only fires for
 				// genuinely unmodeled categories.
 				if eff.Category == catOverload && source.kind == entModule {
+					continue
+				}
+				// An effect that acts only on a locked target (a warp
+				// scrambler's scramble, MWD block and speed change)
+				// changes nothing on this ship: no gap to report.
+				if targetOnly(eff) {
 					continue
 				}
 				f.noteFrom(source, fmt.Sprintf("effect %d %s: category %d skipped (overload/system/target mechanics not modeled)", effectID, eff.Name, eff.Category))
