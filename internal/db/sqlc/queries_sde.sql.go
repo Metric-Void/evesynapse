@@ -604,6 +604,50 @@ func (q *Queries) GetSDEOverrideInfo(ctx context.Context) (GetSDEOverrideInfoRow
 	return i, err
 }
 
+const getSDEReactionsForProducts = `-- name: GetSDEReactionsForProducts :many
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, b.max_production_limit, b.manufacturing_time_seconds
+FROM sde_blueprints b
+JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+WHERE b.is_reaction AND b.product_type_id = ANY($1::bigint[])
+ORDER BY b.product_type_id, b.blueprint_type_id
+`
+
+type GetSDEReactionsForProductsRow struct {
+	BlueprintTypeID          int64 `json:"blueprint_type_id"`
+	ProductTypeID            int64 `json:"product_type_id"`
+	ProductQuantity          int64 `json:"product_quantity"`
+	MaxProductionLimit       int64 `json:"max_production_limit"`
+	ManufacturingTimeSeconds int64 `json:"manufacturing_time_seconds"`
+}
+
+// The published reaction formulas that make a set of products: the
+// Build Planner expands them when reaction chains are on.
+func (q *Queries) GetSDEReactionsForProducts(ctx context.Context, productIds []int64) ([]GetSDEReactionsForProductsRow, error) {
+	rows, err := q.db.Query(ctx, getSDEReactionsForProducts, productIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetSDEReactionsForProductsRow
+	for rows.Next() {
+		var i GetSDEReactionsForProductsRow
+		if err := rows.Scan(
+			&i.BlueprintTypeID,
+			&i.ProductTypeID,
+			&i.ProductQuantity,
+			&i.MaxProductionLimit,
+			&i.ManufacturingTimeSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getSDERegion = `-- name: GetSDERegion :one
 SELECT region_id, name FROM sde_regions
 WHERE region_id = $1

@@ -139,7 +139,7 @@ func buildStructures(ctx context.Context, p *pageCtx) *structuresView {
 			continue
 		}
 		sid, _ := strconv.ParseInt(strings.TrimPrefix(o.Key, "c:"), 10, 64)
-		name := strings.TrimSuffix(o.Label, " (corp, rigs not on file)")
+		name := strings.TrimSuffix(o.Label, " (corp, no rigs)")
 		row := p.structRow(o, name, true)
 		row.Badge, row.BadgeKey = "Corp", "corp"
 		row.Rigs = "Rigs not on file"

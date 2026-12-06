@@ -176,6 +176,10 @@ type jobInspector struct {
 	BlueprintAt placeRef
 	OutputAt    placeRef
 	CloseHref   string
+	// ReplanHref opens a reaction job's formula in the Reaction
+	// Planner at the same runs; empty for other jobs or when the
+	// Reactions module is not built in.
+	ReplanHref string
 }
 
 type jobsView struct {
@@ -605,6 +609,10 @@ func (app *Application) jobInspectorFor(ctx context.Context, j scopedJob, stateT
 	}
 	if j.OutputLocationID > 0 {
 		in.OutputAt = app.linkPlace(ctx, j.OutputLocationID, app.econLocationTitle(ctx, j.OutputLocationID))
+	}
+	if (j.ActivityID == 9 || j.ActivityID == 11) && j.ProductTypeID > 0 && app.ModuleEnabled("reactions") {
+		in.ReplanHref = "/industry/reactions/plan/?target=" + strconv.FormatInt(j.ProductTypeID, 10) +
+			"&mode=runs&runs=" + strconv.FormatInt(max(1, j.Runs), 10)
 	}
 	return in
 }

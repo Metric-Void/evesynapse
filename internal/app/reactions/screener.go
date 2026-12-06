@@ -4,7 +4,9 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
@@ -25,6 +27,11 @@ type screenerView struct {
 	Hidden    int
 	Formulas  int
 	SortLabel string
+	// UsesName and UsesClear: the list is narrowed to the formulas
+	// that consume one type (a market page's link).
+	Uses      string
+	UsesName  string
+	UsesClear string
 }
 
 // pill is a filter or sort choice rendered as a link or option.
@@ -84,9 +91,9 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 	if cat.Label() == "" {
 		cat = ""
 	}
-	v.Cats = append(v.Cats, pill{Key: "", Label: "All formulas", Href: p.href(screenerPath, map[string]string{"cat": "", "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort")}), On: cat == ""})
+	v.Cats = append(v.Cats, pill{Key: "", Label: "All formulas", Href: p.href(screenerPath, map[string]string{"cat": "", "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort"), "uses": p.q.Get("uses")}), On: cat == ""})
 	for _, c := range reactionplan.Categories {
-		v.Cats = append(v.Cats, pill{Key: string(c), Label: c.Label(), Href: p.href(screenerPath, map[string]string{"cat": string(c), "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort")}), On: c == cat})
+		v.Cats = append(v.Cats, pill{Key: string(c), Label: c.Label(), Href: p.href(screenerPath, map[string]string{"cat": string(c), "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort"), "uses": p.q.Get("uses")}), On: c == cat})
 	}
 	floorParam := p.q.Get("minisk")
 	if floorParam == "" {
@@ -117,9 +124,19 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 			demand[r.TypeID] = r
 		}
 	}
+	uses, _ := strconv.ParseInt(p.q.Get("uses"), 10, 64)
+	if p.g.names[uses] == "" {
+		uses = 0
+	} else {
+		v.Uses, v.UsesName = itoa(uses), p.g.name(uses)
+		v.UsesClear = p.href(screenerPath, map[string]string{"cat": p.q.Get("cat"), "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort")})
+	}
 	tf := p.Facility.Fac.TimeFactor(p.Level)
 	for _, f := range p.g.formulas {
 		if cat != "" && f.Category != cat {
+			continue
+		}
+		if uses != 0 && !slices.ContainsFunc(f.Materials, func(m reactionplan.Material) bool { return m.TypeID == uses }) {
 			continue
 		}
 		d := demand[f.ProductTypeID]

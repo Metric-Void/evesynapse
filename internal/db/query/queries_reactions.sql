@@ -43,3 +43,14 @@ JOIN sde_systems s ON s.system_id = i.solar_system_id
 WHERE i.activity = 'reaction' AND s.security < 0.45
   AND i.cost_index > (SELECT MIN(f.cost_index) FROM industry_cost_indices f WHERE f.activity = 'reaction')
 GROUP BY 1;
+-- name: GetReactionUses :one
+-- Whether a published reaction formula makes the type, and how many
+-- published reaction formulas consume it: the market page's line.
+SELECT
+    CAST(EXISTS (SELECT 1 FROM sde_blueprints b
+                 JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+                 WHERE b.is_reaction AND b.product_type_id = $1) AS boolean) AS reacted,
+    CAST((SELECT COUNT(DISTINCT m.blueprint_type_id) FROM sde_blueprint_materials m
+          JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id AND b.is_reaction
+          JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+          WHERE m.material_type_id = $1) AS bigint) AS used_in;

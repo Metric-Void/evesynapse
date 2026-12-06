@@ -41,6 +41,31 @@ func (q *Queries) DeleteUserIndustryFacility(ctx context.Context, arg DeleteUser
 	return err
 }
 
+const getReactionUses = `-- name: GetReactionUses :one
+SELECT
+    CAST(EXISTS (SELECT 1 FROM sde_blueprints b
+                 JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+                 WHERE b.is_reaction AND b.product_type_id = $1) AS boolean) AS reacted,
+    CAST((SELECT COUNT(DISTINCT m.blueprint_type_id) FROM sde_blueprint_materials m
+          JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id AND b.is_reaction
+          JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+          WHERE m.material_type_id = $1) AS bigint) AS used_in
+`
+
+type GetReactionUsesRow struct {
+	Reacted bool  `json:"reacted"`
+	UsedIn  int64 `json:"used_in"`
+}
+
+// Whether a published reaction formula makes the type, and how many
+// published reaction formulas consume it: the market page's line.
+func (q *Queries) GetReactionUses(ctx context.Context, productTypeID int64) (GetReactionUsesRow, error) {
+	row := q.db.QueryRow(ctx, getReactionUses, productTypeID)
+	var i GetReactionUsesRow
+	err := row.Scan(&i.Reacted, &i.UsedIn)
+	return i, err
+}
+
 const insertUserIndustryFacility = `-- name: InsertUserIndustryFacility :one
 INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
                                       me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)

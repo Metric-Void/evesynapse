@@ -277,7 +277,7 @@ function nodeTitle(n) {
   if (n.build && n.short > 0) {
     parts.push("build " + iskC(n.materials) + " + " + iskC(n.job) + " fees");
     parts.push(n.runs + " runs · " + dur(n.timeSec));
-    parts.push("ME" + n.me + "/TE" + n.te + " (" + n.meSrc + ")");
+    parts.push(n.reaction ? "reaction formula" : "ME" + n.me + "/TE" + n.te + " (" + n.meSrc + ")");
     if (n.deltaOn) parts.push(n.delta >= 0 ? "building saves " + iskC(n.delta) : "buying saves " + iskC(-n.delta));
     if (n.saveKnown && n.save > 0 && n.me < 10)
       parts.push("research to ME10 saves " + iskC(n.save));
@@ -307,7 +307,7 @@ function subtreeSize(n) {
 function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   var d = decide(n, n.path === "0", mask);
   var buying = !n.build || d === "buy";
-  var label = d === "have" ? "HAVE" : buying ? "BUY" : "BUILD";
+  var label = d === "have" ? "HAVE" : buying ? "BUY" : n.reaction ? "REACT" : "BUILD";
   var cost = nodeCost(n, mask);
   var pct = maxCost > 0 ? Math.round(cost / maxCost * 1000) / 10 : 0;
   var fold = "";
@@ -599,10 +599,12 @@ function renderInspector(t) {
     rows.push(["Branch cost", iskC(n.materials)]);
     rows.push(["Fees", n.jobKnown ? iskC(n.job) : "unknown"]);
     rows.push(["Duration", dur(n.timeSec)]);
-    rows.push(["Blueprint", "ME" + n.me + " / TE" + n.te + " (" + esc(n.meSrc) + ")"]);
-    if (n.saveKnown && n.save > 0 && n.me < 10)
+    if (n.reaction) rows.push(["Formula", "Reaction: runs in the plan's refinery, no ME or TE"]);
+    else rows.push(["Blueprint", "ME" + n.me + " / TE" + n.te + " (" + esc(n.meSrc) + ")"]);
+    // A reaction formula cannot be researched: no opportunity row.
+    if (!n.reaction && n.saveKnown && n.save > 0 && n.me < 10)
       rows.push(["Blueprint opportunity", "Research to ME10 saves " + iskC(n.save) + " on this build."]);
-    else if (n.me >= 10)
+    else if (!n.reaction && n.me >= 10)
       rows.push(["Blueprint opportunity", "Already at ME10: nothing left to research here."]);
     if (n.deltaOn)
       rows.push(["Buy vs build", n.delta >= 0 ? "Building saves " + iskC(n.delta) : "Buying saves " + iskC(-n.delta)]);

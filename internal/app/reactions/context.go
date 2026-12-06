@@ -61,22 +61,8 @@ type facilityOption struct {
 	SCINote  string
 	Selected bool
 	Warn     string
-}
-
-// preset is a built-in refinery when no structure is picked.
-type preset struct {
-	key  string
-	hull int64
-	rig  reactionplan.RigTier
-	band reactionplan.Band
-}
-
-var presets = []preset{
-	{"tatara-null", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.Null},
-	{"athanor-null", reactionplan.AthanorTypeID, reactionplan.RigT1, reactionplan.Null},
-	{"tatara-low", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.Low},
-	{"athanor-low", reactionplan.AthanorTypeID, reactionplan.RigT1, reactionplan.Low},
-	{"tatara-wh", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.WH},
+	Note     string
+	SaveHref string
 }
 
 func hullName(id int64) string {
@@ -294,11 +280,13 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 				seen[s.StructureID] = true
 				o := p.systemFacility(ctx, s.SystemID, reactionplan.Facility{Hull: s.TypeID}, nil)
 				o.Key, o.Group = "c:"+itoa(s.StructureID), "Corp refineries"
+				o.SaveHref = p.href(structuresPath, map[string]string{"corp": itoa(s.StructureID)}) + "#st-form"
 				o.Label = s.Name
 				if o.Label == "" {
 					o.Label = hullName(s.TypeID) + " in " + o.System
 				}
-				o.Label += " (corp, rigs not on file)"
+				o.Label += " (corp, no rigs)"
+				o.Note = "Rigs are not on file: EVE's corporation structure list does not include fittings. Save it in My Structures with its rigs and tax."
 				corp = append(corp, o)
 			}
 		}
@@ -324,17 +312,15 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 		}
 	}
 	var pre []facilityOption
-	for _, ps := range presets {
-		f := reactionplan.Facility{Hull: ps.hull, MERig: ps.rig, TERig: ps.rig, Band: ps.band}
-		o := facilityOption{Key: "p:" + ps.key, Group: "Presets", Fac: f}
-		o.Label = ps.band.Label() + " " + hullName(ps.hull) + ", " + rigLabel(ps.rig) + " rigs"
-		med, ok := p.g.medians[ps.band]
+	for _, ps := range reactionplan.Presets {
+		o := facilityOption{Key: "p:" + ps.Key, Group: "Presets", Fac: ps.Facility(), Label: ps.Label()}
+		med, ok := p.g.medians[ps.Band]
 		if !ok {
 			med, ok = p.g.medians[reactionplan.Null]
 		}
 		if ok {
 			o.Fac.SCI, o.SCIKnown = med, true
-			o.SCINote = "median " + ps.band.Label() + " system with reaction jobs"
+			o.SCINote = "median " + ps.Band.Label() + " system with reaction jobs"
 		}
 		pre = append(pre, o)
 	}
@@ -348,16 +334,23 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 		}
 	}
 	if pick < 0 {
-		// Default: the saved default, then any saved, then a corp
-		// refinery, then the Nullsec Tatara preset.
+		// Default: the saved default, then any saved structure, then
+		// the Nullsec Tatara preset. A corp refinery is never the
+		// default: ESI does not list its rigs, so it would read as
+		// unrigged until the pilot saves it with them.
 		for i, o := range p.Facilities {
 			if o.Group == "Saved" && strings.HasSuffix(o.Label, "(default)") {
 				pick = i
 				break
 			}
 		}
-		if pick < 0 && len(p.Facilities) > 0 {
-			pick = 0
+		for i, o := range p.Facilities {
+			if pick >= 0 {
+				break
+			}
+			if o.Group == "Saved" || o.Key == "p:"+reactionplan.Presets[0].Key {
+				pick = i
+			}
 		}
 	}
 	if pick >= 0 {

@@ -91,11 +91,12 @@
         {{if .JudgeOptions}}<span class="plan-setcell judge-wrap"><span>Judge as</span><input type="text" id="judge-q" value="{{.JudgeLabel}}" data-judge-current="{{.JudgeLabel}}" placeholder="Everyone together" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="judge-suggest" aria-autocomplete="list" aria-label="Judge as which character"><span id="judge-suggest" class="charselector-dropdown" hidden>{{range .JudgeOptions}}<button type="submit" name="judge" form="plan-form" value="{{.Value}}" class="charselector-option{{if .Selected}} active{{end}}"{{if .Selected}} aria-current="true"{{end}} data-judge-pick>{{.Label}}</button>{{end}}</span></span>{{end}}
         <label class="plan-setcell"><span>Market</span><span class="market-wrap"><input type="text" id="plan-market-q" value="{{if ne .Market "guide"}}{{.MarketName}}{{end}}" placeholder="The Forge" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="plan-market-suggest" aria-autocomplete="list" aria-label="Sell market region"><input type="hidden" name="market" form="plan-form" id="market-value" value="{{.Market}}"><span id="plan-market-suggest" class="charselector-dropdown" hidden></span></span></label>
         {{if .Meta}}<label class="plan-setcell"><span>Build system</span><span class="sys-wrap"><input type="text" id="system-q" name="system" form="plan-form" value="{{.SystemName}}" placeholder="Jita" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="system-suggest" aria-autocomplete="list" aria-label="Build system"><span id="system-suggest" class="charselector-dropdown" hidden></span></span></label>
-        <label class="plan-setcell"><span>Structure</span><select name="structure" form="plan-form">
-          <option value=""{{if eq .StructureID 0}} selected{{end}}>NPC station</option>
-          <option value="35825"{{if eq .StructureID 35825}} selected{{end}}>Raitaru</option>
-          <option value="35826"{{if eq .StructureID 35826}} selected{{end}}>Azbel</option>
-          <option value="35827"{{if eq .StructureID 35827}} selected{{end}}>Sotiyo</option>
+        {{$saved := .SavedStructure}}<label class="plan-setcell"><span>Structure</span><select name="structure" form="plan-form">
+          <option value=""{{if and (not $saved) (eq .StructureID 0)}} selected{{end}}>NPC station</option>
+          <option value="35825"{{if and (not $saved) (eq .StructureID 35825)}} selected{{end}}>Raitaru</option>
+          <option value="35826"{{if and (not $saved) (eq .StructureID 35826)}} selected{{end}}>Azbel</option>
+          <option value="35827"{{if and (not $saved) (eq .StructureID 35827)}} selected{{end}}>Sotiyo</option>
+          {{if .SavedStructures}}<optgroup label="My Structures">{{range .SavedStructures}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}
         </select></label>
         <label class="plan-setcell"><span>Rigs</span><select name="rig" form="plan-form">
           <option value=""{{if eq .RigTier ""}} selected{{end}}>No rigs</option>
@@ -107,7 +108,14 @@
           <option value=""{{if not .AlphaClone}} selected{{end}}>No (Omega)</option>
           <option value="1"{{if .AlphaClone}} selected{{end}}>Yes (+0.25% job tax)</option>
         </select></label>
-        <label class="plan-setcell"><span>Slots</span><input type="number" name="slots" form="plan-form" value="{{.Meta.Slots}}" min="1" max="20"></label>{{end}}
+        <label class="plan-setcell"><span>Slots</span><input type="number" name="slots" form="plan-form" value="{{.Meta.Slots}}" min="1" max="20"></label>
+        <label class="plan-setcell"><span>Reaction products</span><select name="react" form="plan-form">
+          <option value=""{{if not .Reactions.On}} selected{{end}}>Buy them</option>
+          <option value="1"{{if .Reactions.On}} selected{{end}}>React in-house</option>
+        </select></label>
+        <label class="plan-setcell"><span>Reaction facility</span><select name="rfac" form="plan-form">
+          {{range .Reactions.Facilities}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select></label>{{end}}
         <label class="plan-setcell"><span>Time factor</span><input type="text" name="timef" form="plan-form" placeholder="auto"></label>
       </div>
       <p class="plan-setactions"><button type="submit" form="plan-form">Recalculate</button></p>
@@ -136,7 +144,7 @@
   <div class="l-stat"><span class="l-stat-label">Elapsed time</span><span class="l-stat-value" id="plan-elapsed">{{.HdrElapsed}}</span><span class="l-stat-sub" id="plan-elapsed-sub">{{.HdrElapsedSub}}</span></div>
 </div>
 <p class="plan-basis"><small>{{.Meta.PricesNote}}</small></p>
-<p><small id="plan-badges">Market {{.MarketName}} · Build system {{.SystemName}}{{if .FacilityNote}} · Building in {{.FacilityNote}}{{end}} · Index {{.IndexLine}}{{if .FeeTerms}} · {{.FeeTerms}}{{end}} · {{.SlotsLine}} · {{.TimeFactorNote}}{{if .OwnerNote}} · {{.OwnerNote}}{{end}}</small>
+<p><small id="plan-badges">Market {{.MarketName}} · Build system {{.SystemName}}{{if .SavedStructure}} · {{.SavedStructure}}{{end}}{{if .FacilityNote}} · Building in {{.FacilityNote}}{{end}} · Index {{.IndexLine}}{{if .FeeTerms}} · {{.FeeTerms}}{{end}} · {{.SlotsLine}} · {{.TimeFactorNote}}{{if .OwnerNote}} · {{.OwnerNote}}{{end}}{{if .Reactions.On}}<br>{{.Reactions.Note}}{{end}}</small>
 <span id="plan-serverflag" hidden><small> · updating totals</small></span></p>
 <div class="plan-verdictrow"><p class="plan-verdict {{.VerdictCls}}" id="plan-verdict">{{.VerdictText}}</p><p class="plan-nodehint"><small>Double-click to expand/collapse a node</small></p></div>
 <div class="plan-presets" role="group" aria-label="Scenario">

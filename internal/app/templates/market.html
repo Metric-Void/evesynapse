@@ -100,6 +100,7 @@
       <div class="mkt-title-stack">
         <p class="market-crumbs mkt-item-crumbs"><small><a href="/market/">Market</a>{{range $item.Breadcrumbs}} › <a href="/market/?group={{.ID}}&region={{$item.RegionID}}">{{.Name}}</a>{{end}} · Type #{{$item.TypeID}}</small></p>
         <h2>{{$item.Name}}<a class="info-link" href="/items/type/{{$item.TypeID}}/" title="Item details" aria-label="Item details of {{$item.Name}}">i</a></h2>
+        {{with $item.Reactions}}<p class="mkt-reactions"><small>Reactions: {{if .PlanHref}}<a href="{{.PlanHref}}">made by a reaction, plan it</a>{{end}}{{if and .PlanHref .UsesHref}} · {{end}}{{if .UsesHref}}<a href="{{.UsesHref}}">used in {{.UsedIn}} reaction{{if ne .UsedIn 1}}s{{end}}</a>{{end}}</small></p>{{end}}
       </div>
     </div>
     {{with $m.RegionPicker}}<div class="l-head-pick mkt-region-pick">{{template "regionselector" .}}</div>{{end}}

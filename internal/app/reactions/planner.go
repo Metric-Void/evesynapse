@@ -450,7 +450,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	for _, id := range plan.Bought {
 		buyM3 += float64(plan.Nodes[id].ToBuy) * g.volumes[id]
 	}
-	outM3 := e.OutputM3
+	outM3 := ne.OutputM3
 	haul := "No haul rate set"
 	if p.Haul > 0 {
 		haul = "Haul cost " + isk(p.Haul*(buyM3+outM3))
@@ -484,11 +484,24 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 		v.Liquidity = "This plan makes " + esi.FormatInt(e.OutputUnits) + " " + v.Target + " and " + p.regionName +
 			" trades " + esi.FormatInt(weekUnits) + " in 7 days. The profit assumes every unit sells at the output price; most of it will not sell there soon."
 	}
+	// Each tile says which batch it counts: the profit figures are
+	// for the whole target (running runs included), the shopping and
+	// hauling figures for what is still to start after stock and
+	// running jobs.
+	root := plan.Nodes[target]
+	whole := "Whole batch, " + plural(int(plan.TargetRuns), "run")
+	if running := plan.TargetRuns - root.Runs; running > 0 {
+		whole += " (" + esi.FormatInt(running) + " running, " + esi.FormatInt(root.Runs) + " to start)"
+	}
+	left := ""
+	if root.Runs != plan.TargetRuns || len(stock) > 0 {
+		left = "For the " + plural(int(root.Runs), "run") + " to start, after stock: "
+	}
 	v.KPIs = []kpi{
-		{Label: "Net Profit & Margin", Value: profit, Sub: margin, Tone: tone},
-		{Label: "ISK / slot / day", Value: perSlot, Sub: plural(plan.JobCount, "job") + " (" + strconv.FormatFloat(float64(plan.SlotSeconds)/86400, 'f', 1, 64) + " slot-days)"},
-		{Label: "Shopping + job fees", Value: isk(shopCost + ne.JobFees), Sub: "Materials " + isk(shopCost) + " · Jobs " + jobFees},
-		{Label: "Hauling & compression", Value: esi.FormatInt(int64(math.Round(buyM3))) + " → " + esi.FormatInt(int64(math.Round(outM3))) + " m³", Sub: haul},
+		{Label: "Net Profit & Margin", Value: profit, Sub: whole + " · " + margin, Tone: tone},
+		{Label: "ISK / slot / day", Value: perSlot, Sub: whole + ": " + plural(cleanPlan.JobCount, "job") + ", " + strconv.FormatFloat(float64(cleanPlan.SlotSeconds)/86400, 'f', 1, 64) + " slot-days"},
+		{Label: "Shopping + job fees", Value: isk(shopCost + ne.JobFees), Sub: left + "materials " + isk(shopCost) + " · jobs " + jobFees},
+		{Label: "Hauling & compression", Value: esi.FormatInt(int64(math.Round(buyM3))) + " → " + esi.FormatInt(int64(math.Round(outM3))) + " m³", Sub: left + lowerFirst(haul, left != "")},
 		{Label: "Output vs 7d volume", Value: depth, Sub: depthSub, Tone: depthTone},
 	}
 
@@ -612,6 +625,15 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 }
 
 // groupedPct is a percentage with one decimal and thousands grouped.
+// lowerFirst lowercases a sentence's first letter when it follows a
+// label in the same line.
+func lowerFirst(s string, after bool) string {
+	if !after || s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
 func groupedPct(v float64) string {
 	whole := int64(v)
 	tenth := int64(math.Round((v - float64(whole)) * 10))
@@ -651,10 +673,12 @@ func buildStages(p *pageCtx, v *plannerView, g *graph, target int64, plan *react
 				if priced {
 					c.cost = e.InputCost + e.JobFees
 				}
-				facts = append(facts, "x"+esi.FormatInt(n.Need), plural(int(n.Runs), "run")+" to start")
-				if priced {
-					facts = append(facts, "revenue "+isk(e.Revenue))
+				facts = append(facts, "x"+esi.FormatInt(n.Need)+" in "+plural(int(plan.TargetRuns), "run"))
+				toStart := plural(int(n.Runs), "run") + " to start"
+				if priced && n.Runs > 0 {
+					toStart += ", revenue " + isk(e.Revenue)
 				}
+				facts = append(facts, toStart)
 				c.Have = n.Runs == 0
 				group[id] = 0
 			case n.Reactable:

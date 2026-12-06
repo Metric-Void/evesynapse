@@ -8,6 +8,7 @@ package buildplan
 
 import (
 	"errors"
+	"evesynapse/internal/reactionplan"
 	"math"
 	"sort"
 
@@ -56,6 +57,10 @@ type Blueprint struct {
 	TimeSeconds        int64 // base seconds per run, before TE
 	Materials          []Material
 	Skills             []SkillReq
+	// Reaction marks a reaction formula: it runs in a refinery under
+	// Input.Reaction, with no ME or TE (formulas cannot be
+	// researched).
+	Reaction bool
 }
 
 // Material is one per-run input of a blueprint.
@@ -115,6 +120,20 @@ type Input struct {
 	// job, the engine does not. See JobFee.
 	FacilityTax float64
 	AlphaClone  bool
+	// Reaction is the refinery reaction formulas run in, a second
+	// facility beside the build structure.
+	Reaction ReactionFacility
+}
+
+// ReactionFacility is the refinery a plan's reaction nodes run in:
+// its material and time factors (the time factor carries the
+// Reactions skill), the system's reaction cost index (0 = unknown:
+// fees stay unknown) and the facility tax, a fraction.
+type ReactionFacility struct {
+	MatFactor  float64
+	TimeFactor float64
+	CostIndex  float64
+	Tax        float64
 }
 
 // Node is one node of the expansion tree: an item the plan
@@ -340,6 +359,13 @@ func Build(src Source, rootProductTypeID int64, in Input) (*Result, error) {
 		b.facilityTax = 0
 	}
 	b.alphaClone = in.AlphaClone
+	b.reaction = in.Reaction
+	if b.reaction.MatFactor <= 0 {
+		b.reaction.MatFactor = 1
+	}
+	if b.reaction.TimeFactor <= 0 {
+		b.reaction.TimeFactor = 1
+	}
 	for id, qty := range in.Stock {
 		if qty > 0 {
 			b.stock[id] = qty
@@ -419,6 +445,7 @@ type builder struct {
 	// terms (see JobFee).
 	facilityTax float64
 	alphaClone  bool
+	reaction    ReactionFacility
 	nodes       int
 	tooLarge    bool
 }
@@ -527,14 +554,27 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 
 	// Build node.
 	node.Blueprint = bp
-	node.ME, node.TE, node.MESource = b.resolveME(bp)
 	perRun := QuantityPerRun(bp)
 	node.Runs = (node.Shortfall + perRun - 1) / perRun
 	node.ProducedQty = node.Runs * perRun
 	node.SurplusQty = node.ProducedQty - node.Shortfall
-	node.TimeSeconds = JobSeconds(bp.TimeSeconds, node.Runs, node.TE)
-	if b.timeFactor != 1 && node.TimeSeconds > 0 {
-		node.TimeSeconds = max(int64(math.Round(float64(node.TimeSeconds)*b.timeFactor)), 1)
+	if bp.Reaction {
+		node.MESource = "reaction"
+		node.TimeSeconds = reactionplan.Seconds(bp.TimeSeconds, node.Runs, b.reaction.TimeFactor)
+	} else {
+		node.ME, node.TE, node.MESource = b.resolveME(bp)
+		node.TimeSeconds = JobSeconds(bp.TimeSeconds, node.Runs, node.TE)
+		if b.timeFactor != 1 && node.TimeSeconds > 0 {
+			node.TimeSeconds = max(int64(math.Round(float64(node.TimeSeconds)*b.timeFactor)), 1)
+		}
+	}
+	// need is a material's units for this node's runs: the build
+	// structure's rounding, or a refinery's per-job reaction rounding.
+	need := func(base int64, me int) int64 {
+		if bp.Reaction {
+			return reactionplan.Quantity(base, node.Runs, b.reaction.MatFactor)
+		}
+		return MaterialForRunsFactored(base, node.Runs, me, b.matFactor)
 	}
 
 	childPath := path
@@ -549,8 +589,7 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	mats := append([]Material(nil), bp.Materials...)
 	sort.Slice(mats, func(i, j int) bool { return mats[i].TypeID < mats[j].TypeID })
 	for _, m := range mats {
-		need := MaterialForRunsFactored(m.Quantity, node.Runs, node.ME, b.matFactor)
-		child := b.expand(m.TypeID, nil, depth+1, m.Quantity, need, false, childPath)
+		child := b.expand(m.TypeID, nil, depth+1, m.Quantity, need(m.Quantity, node.ME), false, childPath)
 		node.Children = append(node.Children, child)
 		node.LineCost += child.LineCost
 		if !child.CostComplete {
@@ -569,17 +608,24 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	// child's effective unit cost. Either stays unknown while any
 	// input it needs is unknown. Children align with mats unless
 	// the node cap cut the loop short.
-	node.JobKnown, node.ResearchKnown = b.costIndex > 0, true
+	costIndex := b.costIndex
+	if bp.Reaction {
+		costIndex = b.reaction.CostIndex
+	}
+	node.JobKnown, node.ResearchKnown = costIndex > 0, true
 	var eiv float64
 	for i, child := range node.Children {
 		if i >= len(mats) {
 			break
 		}
-		qty := MaterialForRunsFactored(mats[i].Quantity, node.Runs, node.ME, b.matFactor)
+		qty := need(mats[i].Quantity, node.ME)
 		if adj, ok := b.adjusted[mats[i].TypeID]; ok {
 			eiv += float64(mats[i].Quantity) * float64(node.Runs) * adj
 		} else {
 			node.JobKnown = false
+		}
+		if bp.Reaction {
+			continue // a formula cannot be researched: no saving
 		}
 		if !child.CostComplete || child.RequiredQty <= 0 {
 			node.ResearchKnown = false
@@ -598,7 +644,11 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 		}
 	}
 	if node.JobKnown {
-		node.JobCost = JobFee(eiv, b.costIndex, b.costFactor, b.facilityTax, b.alphaClone)
+		if bp.Reaction {
+			node.JobCost = JobFee(eiv, costIndex, 1, b.reaction.Tax, false)
+		} else {
+			node.JobCost = JobFee(eiv, costIndex, b.costFactor, b.facilityTax, b.alphaClone)
+		}
 	}
 	// Per-node buy-vs-build. BuildCost is the optimal cost to build this
 	// node: each child's cheaper choice (buy vs optimal build) plus this

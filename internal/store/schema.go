@@ -1336,6 +1336,12 @@ var pgMarketRegionStatsISKIndexSchema string
 //go:embed schema_pg/227_user_industry_facilities.sql
 var pgUserIndustryFacilitiesSchema string
 
+// Step 228: an index on blueprint materials by material, for the
+// lookups of the formulas and blueprints that consume a type.
+//
+//go:embed schema_pg/228_blueprint_materials_by_material.sql
+var pgBlueprintMaterialsByMaterialSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1590,6 +1596,7 @@ func schemaSteps() []schemaStep {
 		{225, "market_sector_heat", pgMarketSectorHeatSchema, ""},
 		{226, "market_region_stats_isk_index", pgMarketRegionStatsISKIndexSchema, ""},
 		{227, "user_industry_facilities", pgUserIndustryFacilitiesSchema, ""},
+		{228, "blueprint_materials_by_material", pgBlueprintMaterialsByMaterialSchema, ""},
 	}
 }
 

@@ -36,6 +36,9 @@ type profitBlueprintRow struct {
 	Today, TodayDir, TodayNo    string
 	TodayNote                   string
 	Change, ChangeDir           string
+	// ReplanHref opens a reaction formula's output in the Reaction
+	// Planner; empty for blueprints or without the Reactions module.
+	ReplanHref string
 }
 
 type profitFacilityRow struct {
@@ -67,16 +70,20 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 		Picks: app.regionPicks(ctx, marketHubRegionIDs(), prefs.IndustryRegion, nil)}
 	view.IndustrySideBuy = prefs.IndustrySide == module.AppraisalModeBuy
 	view.IndustryRegion, _ = app.marketRegionName(ctx, prefs.IndustryRegion)
-	rows, err := app.queries.ListIndustrySummary(ctx, db.ListIndustrySummaryParams{PoolKind: poolKind, PoolIds: poolIDs, RowCap: industryRowCap})
+	rows, err := app.queries.ListIndustrySummary(ctx, db.ListIndustrySummaryParams{PoolKind: poolKind, PoolIds: poolIDs, Kind: view.IndustryKind, RowCap: industryRowCap})
 	if err != nil {
 		return err
 	}
+	reactions := app.ModuleEnabled("reactions")
 	for _, s := range rows {
 		row := profitBlueprintRow{
 			Name:   app.typeNameOrID(ctx, s.ProductTypeID),
 			TypeID: s.ProductTypeID,
 			Href:   fmt.Sprintf("/profit/blueprint/?pool=%s-%d&bp=%d", s.PoolKind, s.PoolID, s.BlueprintTypeID),
 			Runs:   esi.FormatInt(s.Runs), Built: esi.FormatInt(s.Units), Sold: esi.FormatInt(s.UnitsSold),
+		}
+		if s.IsReaction && reactions {
+			row.ReplanHref = fmt.Sprintf("/industry/reactions/plan/?target=%d&mode=runs&runs=%d", s.ProductTypeID, max(1, s.Runs))
 		}
 		if s.Units > 0 {
 			row.SoldW = float64(s.UnitsSold) / float64(s.Units) * 120

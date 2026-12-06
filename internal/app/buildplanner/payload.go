@@ -29,6 +29,7 @@ import (
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/piplan"
+	"evesynapse/internal/reactionplan"
 )
 
 const (
@@ -156,14 +157,17 @@ type planNodeDTO struct {
 	SaveKnown bool   `json:"saveKnown"`
 	// BuildCost is building this node's shortfall: its materials and
 	// its job fee, in cents (the card's build figure).
-	BuildCost  int64          `json:"buildCost"`
-	Delta      int64          `json:"delta"`
-	DeltaOn    bool           `json:"deltaOn"`
-	Cycle      bool           `json:"cycle"`
-	Capped     bool           `json:"capped"`
-	Origin     string         `json:"origin,omitempty"`
-	OriginTier string         `json:"originTier,omitempty"`
-	Kids       []*planNodeDTO `json:"kids,omitempty"`
+	BuildCost  int64  `json:"buildCost"`
+	Delta      int64  `json:"delta"`
+	DeltaOn    bool   `json:"deltaOn"`
+	Cycle      bool   `json:"cycle"`
+	Capped     bool   `json:"capped"`
+	Origin     string `json:"origin,omitempty"`
+	OriginTier string `json:"originTier,omitempty"`
+	// Reaction: a reaction formula made in the plan's refinery (the
+	// card's chip reads REACT).
+	Reaction bool           `json:"reaction,omitempty"`
+	Kids     []*planNodeDTO `json:"kids,omitempty"`
 }
 
 // planOriginClassifier classifies where a node comes from, for
@@ -175,9 +179,7 @@ func planOriginClassifier(groups map[int64]string) func(int64, string) (string, 
 		if tier := piplan.TierOf(name); tier != "" {
 			return "pi", string(tier)
 		}
-		switch groups[id] {
-		case "Advanced Materials", "Intermediate Materials", "Polymers",
-			"Composite Materials", "Molecular Materials", "Biochemical Materials":
+		if reactionplan.CategoryOfGroup(groups[id]) != "" {
 			return "reaction", ""
 		}
 		return "", ""
@@ -186,6 +188,16 @@ func planOriginClassifier(groups map[int64]string) func(int64, string) (string, 
 
 // planNodeToDTO converts one engine node. factor scales job
 // time (trained skills, manual override); money rounds to cents.
+// nodeTimeFactor is the skill factor a node's job time takes: the
+// manufacturing skills' factor, or 1 for a reaction, whose time
+// already carries the refinery and the Reactions skill.
+func nodeTimeFactor(n *buildplan.Node, factor float64) float64 {
+	if n.Blueprint != nil && n.Blueprint.Reaction {
+		return 1
+	}
+	return factor
+}
+
 func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64, originOf func(int64, string) (string, string)) *planNodeDTO {
 	d := &planNodeDTO{
 		ID: n.TypeID, Name: nameOf(n.TypeID),
@@ -194,7 +206,7 @@ func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64,
 		Need: n.RequiredQty, Have: n.Have, Short: n.Shortfall,
 		Runs: n.Runs, Produced: n.ProducedQty, Surplus: n.SurplusQty,
 		ME: n.ME, TE: n.TE, MESource: n.MESource,
-		TimeSec:   int64(math.Round(float64(n.TimeSeconds) * factor)),
+		TimeSec:   int64(math.Round(float64(n.TimeSeconds) * nodeTimeFactor(n, factor))),
 		Materials: planCents(n.LineCost), Complete: n.CostComplete,
 		Unit: planCents(n.UnitPrice), Known: n.PriceKnown,
 		Buy: planCents(n.BuyCost),
@@ -207,6 +219,7 @@ func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64,
 	if originOf != nil && n.Blueprint == nil {
 		d.Origin, d.OriginTier = originOf(n.TypeID, d.Name)
 	}
+	d.Reaction = n.Blueprint != nil && n.Blueprint.Reaction
 	for _, c := range n.Children {
 		d.Kids = append(d.Kids, planNodeToDTO(c, nameOf, factor, originOf))
 	}
@@ -384,7 +397,7 @@ func (r *planRollup) add(n *buildplan.Node, path string, isRoot, built bool) *pl
 		}
 		return nil // bought: the subtree is pruned
 	}
-	sn := &planSchedNode{n: n, dur: int64(math.Round(float64(n.TimeSeconds) * r.factor))}
+	sn := &planSchedNode{n: n, dur: int64(math.Round(float64(n.TimeSeconds) * nodeTimeFactor(n, r.factor)))}
 	if n.JobKnown {
 		r.tot.Fees += planCents(n.JobCost)
 	} else {

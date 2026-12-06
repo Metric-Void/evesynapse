@@ -194,10 +194,16 @@ WHERE r.region_id = s.region_id AND r.blueprint_type_id = s.blueprint_type_id AN
 
 -- name: ListIndustrySummary :many
 -- The Industry section: blueprints for a set of pools, best realized
--- first.
-SELECT * FROM industry_bp_summary
-WHERE pool_kind = sqlc.arg(pool_kind) AND pool_id = ANY(sqlc.arg(pool_ids)::bigint[])
-ORDER BY a_revenue - a_tax - a_cost DESC, b_output - b_inputs - b_job DESC, blueprint_type_id
+-- first. kind narrows to 'manufacturing' or 'reactions' ('' for all).
+SELECT s.*,
+       CAST(EXISTS (SELECT 1 FROM sde_blueprints b
+                    WHERE b.blueprint_type_id = s.blueprint_type_id AND b.is_reaction) AS boolean) AS is_reaction
+FROM industry_bp_summary s
+WHERE s.pool_kind = sqlc.arg(pool_kind) AND s.pool_id = ANY(sqlc.arg(pool_ids)::bigint[])
+  AND (sqlc.arg(kind)::text = ''
+       OR EXISTS (SELECT 1 FROM sde_blueprints b
+                  WHERE b.blueprint_type_id = s.blueprint_type_id AND b.is_reaction = (sqlc.arg(kind)::text = 'reactions')))
+ORDER BY s.a_revenue - s.a_tax - s.a_cost DESC, s.b_output - s.b_inputs - s.b_job DESC, s.blueprint_type_id
 LIMIT sqlc.arg(row_cap)::bigint;
 
 -- name: ListPoolJobsForBlueprint :many

@@ -366,7 +366,7 @@ func TestPlanPayloadOrigins(t *testing.T) {
 		}
 		return planFixtureName(id)
 	}
-	originOf := planOriginClassifier(map[int64]string{1002: "Advanced Materials"})
+	originOf := planOriginClassifier(map[int64]string{1002: "Composite"})
 	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, 2, nil, nameOf, originOf)
 	var mineral, comp *planNodeDTO
 	for _, k := range p.Root.Kids {

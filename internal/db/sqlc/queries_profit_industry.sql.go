@@ -594,29 +594,81 @@ func (q *Queries) ListIndustryRecipeKeys(ctx context.Context, regionID int64) ([
 }
 
 const listIndustrySummary = `-- name: ListIndustrySummary :many
-SELECT pool_kind, pool_id, blueprint_type_id, product_type_id, region_id, side, me, bonus_bp, jobs, runs, units, units_sold, units_lost, units_mixed, units_at_market, a_revenue, a_tax, a_cost, b_output, b_inputs, b_job, b_priced, b_at_landing, job_cost_per_run, eiv_per_run, tax_rate, broker_rate, c_total, c_priced, c_missing_type_id, c_fallback, c_as_of, folded_at, invention_cost, invention_per_run, invention FROM industry_bp_summary
-WHERE pool_kind = $1 AND pool_id = ANY($2::bigint[])
-ORDER BY a_revenue - a_tax - a_cost DESC, b_output - b_inputs - b_job DESC, blueprint_type_id
-LIMIT $3::bigint
+SELECT s.pool_kind, s.pool_id, s.blueprint_type_id, s.product_type_id, s.region_id, s.side, s.me, s.bonus_bp, s.jobs, s.runs, s.units, s.units_sold, s.units_lost, s.units_mixed, s.units_at_market, s.a_revenue, s.a_tax, s.a_cost, s.b_output, s.b_inputs, s.b_job, s.b_priced, s.b_at_landing, s.job_cost_per_run, s.eiv_per_run, s.tax_rate, s.broker_rate, s.c_total, s.c_priced, s.c_missing_type_id, s.c_fallback, s.c_as_of, s.folded_at, s.invention_cost, s.invention_per_run, s.invention,
+       CAST(EXISTS (SELECT 1 FROM sde_blueprints b
+                    WHERE b.blueprint_type_id = s.blueprint_type_id AND b.is_reaction) AS boolean) AS is_reaction
+FROM industry_bp_summary s
+WHERE s.pool_kind = $1 AND s.pool_id = ANY($2::bigint[])
+  AND ($3::text = ''
+       OR EXISTS (SELECT 1 FROM sde_blueprints b
+                  WHERE b.blueprint_type_id = s.blueprint_type_id AND b.is_reaction = ($3::text = 'reactions')))
+ORDER BY s.a_revenue - s.a_tax - s.a_cost DESC, s.b_output - s.b_inputs - s.b_job DESC, s.blueprint_type_id
+LIMIT $4::bigint
 `
 
 type ListIndustrySummaryParams struct {
 	PoolKind string  `json:"pool_kind"`
 	PoolIds  []int64 `json:"pool_ids"`
+	Kind     string  `json:"kind"`
 	RowCap   int64   `json:"row_cap"`
 }
 
+type ListIndustrySummaryRow struct {
+	PoolKind        string       `json:"pool_kind"`
+	PoolID          int64        `json:"pool_id"`
+	BlueprintTypeID int64        `json:"blueprint_type_id"`
+	ProductTypeID   int64        `json:"product_type_id"`
+	RegionID        int64        `json:"region_id"`
+	Side            string       `json:"side"`
+	Me              int64        `json:"me"`
+	BonusBp         int32        `json:"bonus_bp"`
+	Jobs            int64        `json:"jobs"`
+	Runs            int64        `json:"runs"`
+	Units           int64        `json:"units"`
+	UnitsSold       int64        `json:"units_sold"`
+	UnitsLost       int64        `json:"units_lost"`
+	UnitsMixed      int64        `json:"units_mixed"`
+	UnitsAtMarket   int64        `json:"units_at_market"`
+	ARevenue        float64      `json:"a_revenue"`
+	ATax            float64      `json:"a_tax"`
+	ACost           float64      `json:"a_cost"`
+	BOutput         float64      `json:"b_output"`
+	BInputs         float64      `json:"b_inputs"`
+	BJob            float64      `json:"b_job"`
+	BPriced         bool         `json:"b_priced"`
+	BAtLanding      bool         `json:"b_at_landing"`
+	JobCostPerRun   float64      `json:"job_cost_per_run"`
+	EivPerRun       float64      `json:"eiv_per_run"`
+	TaxRate         float64      `json:"tax_rate"`
+	BrokerRate      float64      `json:"broker_rate"`
+	CTotal          float64      `json:"c_total"`
+	CPriced         bool         `json:"c_priced"`
+	CMissingTypeID  int64        `json:"c_missing_type_id"`
+	CFallback       bool         `json:"c_fallback"`
+	CAsOf           sql.NullTime `json:"c_as_of"`
+	FoldedAt        time.Time    `json:"folded_at"`
+	InventionCost   float64      `json:"invention_cost"`
+	InventionPerRun float64      `json:"invention_per_run"`
+	Invention       string       `json:"invention"`
+	IsReaction      bool         `json:"is_reaction"`
+}
+
 // The Industry section: blueprints for a set of pools, best realized
-// first.
-func (q *Queries) ListIndustrySummary(ctx context.Context, arg ListIndustrySummaryParams) ([]IndustryBpSummary, error) {
-	rows, err := q.db.Query(ctx, listIndustrySummary, arg.PoolKind, arg.PoolIds, arg.RowCap)
+// first. kind narrows to 'manufacturing' or 'reactions' (” for all).
+func (q *Queries) ListIndustrySummary(ctx context.Context, arg ListIndustrySummaryParams) ([]ListIndustrySummaryRow, error) {
+	rows, err := q.db.Query(ctx, listIndustrySummary,
+		arg.PoolKind,
+		arg.PoolIds,
+		arg.Kind,
+		arg.RowCap,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []IndustryBpSummary
+	var items []ListIndustrySummaryRow
 	for rows.Next() {
-		var i IndustryBpSummary
+		var i ListIndustrySummaryRow
 		if err := rows.Scan(
 			&i.PoolKind,
 			&i.PoolID,
@@ -654,6 +706,7 @@ func (q *Queries) ListIndustrySummary(ctx context.Context, arg ListIndustrySumma
 			&i.InventionCost,
 			&i.InventionPerRun,
 			&i.Invention,
+			&i.IsReaction,
 		); err != nil {
 			return nil, err
 		}

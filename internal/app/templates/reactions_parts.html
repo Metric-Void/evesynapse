@@ -55,4 +55,5 @@
 {{define "rx-facsum"}}
 <p class="rx-facsum"><span>{{.FacSummary}}</span>{{if .Facility.SCINote}} <small>SCI: {{.Facility.SCINote}}</small>{{end}}</p>
 {{if .Facility.Warn}}<p class="warn-note">{{.Facility.Warn}}.</p>{{end}}
+{{if .Facility.Note}}<p class="notice"><small>{{.Facility.Note}}{{if .Facility.SaveHref}} <a href="{{.Facility.SaveHref}}">Save it with rigs</a>{{end}}</small></p>{{end}}
 {{end}}
