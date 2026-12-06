@@ -165,17 +165,16 @@ Unknown Item XYZ x 3`}})
 		t.Errorf("coverage line should precede the total block (coverage=%d total=%d)", coverageAt, totalAt)
 	}
 	mustContain(t, "anonymous appraisal total", body,
-		`<span class="ap-total-label">Total value</span><span class="ap-total-fig">163,075.00 ISK</span>`)
+		`<span class="ap-total-label">Total value</span><span class="ap-total-fig" data-ap-total>163,075.00 ISK</span>`)
 	// The form rides the shared box kit with its label above the
 	// textarea.
 	mustContain(t, "anonymous appraisal form", body,
 		`<section class="l-panel ap-form">`, `<label class="ap-label" for="ap-items">Items to appraise</label>`,
 		`<section class="l-panel ap-result">`)
-	// The workbench's telemetry cards carry the same figures:
-	// the hero at the appraisal's basis, the buy total with its
-	// ratio, volume and coverage.
+	// The workbench's telemetry cards: every basis total (the
+	// appraisal's own basis highlighted), volume and coverage.
 	mustContain(t, "anonymous appraisal cards", body,
-		"The Forge • Cost to buy", "Sells now for", "Buy/Sell ratio:",
+		`<div class="l-panel ap-card hero" data-ap-card="sell"`, `data-ap-card="buy"`, `data-ap-card="split"`, `data-ap-card="mark"`,
 		"Total cargo volume", "Line coverage", "2 unpriced lines")
 	if tr.calls.Load() != 0 {
 		t.Errorf("the appraisal page reached the network %d times; stored reads only", tr.calls.Load())
@@ -413,7 +412,7 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 		t.Fatalf("shared appraisal: status %d, want 200", code)
 	}
 	mustContain(t, "shared appraisal", body, "Shared appraisal", "65.00",
-		`<span class="ap-total-label">Total value</span><span class="ap-total-fig">65.00 ISK</span>`)
+		`<span class="ap-total-label">Total value</span><span class="ap-total-fig" data-ap-total>65.00 ISK</span>`)
 
 	// Another signed-in user cannot open it by id.
 	other, err := q.CreateUser(ctx)
@@ -973,7 +972,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000043"}, "mode": {"split"}, "pct": {"90"},
 	})
 	mustContain(t, "domain split appraisal", body,
-		"810.00", "Our own price", "Priced halfway between buying and selling in Domain at 90%: the cost of buying each line from the sell orders and the instant sale into the buy orders.")
+		"810.00", "Halfway between Domain buy and sell", "Priced halfway between buying and selling in Domain at 90%: the cost of buying each line from the sell orders and the instant sale into the buy orders.")
 
 	// The remembered basis (basis cookie) drives a second
 	// appraisal that names no basis at all.
@@ -982,7 +981,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		t.Fatalf("remembered-basis appraisal: status %d, want 303", code)
 	}
 	_, body = getWithCookies(t, app, headerCookies(header), header.Get("Location"))
-	mustContain(t, "remembered basis", body, "810.00", "Our own price")
+	mustContain(t, "remembered basis", body, "810.00", "Halfway between Domain buy and sell")
 
 	// A hub with no stored typical for the type does not
 	// borrow The Forge's: Heimatar has no Tritanium row, no
@@ -1029,7 +1028,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	_, body = getAnon(t, app, newShare)
 	mustContain(t, "repriced at forge", body, "650.00", "Our Forge fill buy price")
 	_, body = getAnon(t, app, share)
-	mustContain(t, "original after reprice", body, "810.00", "Our own price")
+	mustContain(t, "original after reprice", body, "810.00", "Halfway between Domain buy and sell")
 	if n := appraisalRowCount(t, conn); n < 3 {
 		t.Fatalf("rows = %d, want the originals and the reprice stored separately", n)
 	}
@@ -1051,7 +1050,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		"items": {"Tritanium x 100"}, "hub": {"10000002"}, "mode": {"buy"}, "pct": {"100"},
 	})
 	mustContain(t, "buy-order depth full fill", body,
-		"504.00", "The Forge • Instant sale", "Walked Forge buy orders", "Filled across 2 buy orders")
+		"504.00", `<div class="l-panel ap-card hero" data-ap-card="buy"`, "Walked Forge buy orders", "Filled across 2 buy orders")
 	// Partial fill: 60 * 5.20 + 100 * 4.80 = 792.00 across 160 of 200 units, 40 unfilled.
 	body, _, _ = postAnonAppraisal(t, app, url.Values{
 		"items": {"Tritanium x 200"}, "hub": {"10000002"}, "mode": {"buy"}, "pct": {"100"},
@@ -1207,7 +1206,7 @@ func TestAppraisalToolHubComparisonStrip(t *testing.T) {
 	_, _, share := postAnonAppraisal(t, app, url.Values{"items": {"Tritanium x 100"}})
 	_, body := getAnon(t, app, share)
 	mustContain(t, "hub strip", body,
-		"Cost to buy at each hub:", "The Forge 650.00 ISK", "Domain 1,000.00 ISK",
+		"Cost to buy at each hub:", "The Forge <span data-ap-hub-total>650.00 ISK</span>", "Domain <span data-ap-hub-total>1,000.00 ISK</span>",
 		"Sinq Laison", "Heimatar", "Metropolis")
 	// The pills are the strip as re-price controls: each posts
 	// its hub to the appraisal's re-price path, the current hub
@@ -1237,7 +1236,7 @@ func TestAppraisalToolHubStripPricesCopiesAsCopies(t *testing.T) {
 	// never at the original's 1,000,000 typical.
 	_, _, share := postAnonAppraisal(t, app, url.Values{"items": {"Rifter Blueprint (BPC, ME 10, TE 20, 5 runs)"}})
 	_, body := getAnon(t, app, share)
-	mustContain(t, "hub strip copy", body, "The Forge 42,000.00 ISK")
+	mustContain(t, "hub strip copy", body, "The Forge <span data-ap-hub-total>42,000.00 ISK</span>")
 
 	// A copy with no median stays unpriced in every cell:
 	// its original's typical appears nowhere on the page.

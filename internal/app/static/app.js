@@ -5625,6 +5625,80 @@
   syncPresets();
 })();
 
+// The appraisal basis switch: a result priced under every basis
+// (data-ap-basis-switch on its re-price select) swaps its line
+// figures, tiers, total, highlighted card, basis sentence and hub
+// strip in place when the basis changes, with no reprice. The hub
+// pills then re-price under the chosen basis. "Re-price as New"
+// still posts for fresh prices; without JavaScript the select simply
+// rides that post.
+(function () {
+  var stored = new WeakMap();
+  document.addEventListener("change", function (ev) {
+    var sel = ev.target && ev.target.closest ? ev.target.closest("[data-ap-basis-switch]") : null;
+    if (!sel) return;
+    var root = sel.closest(".ap-right") || document;
+    var mode = sel.value;
+    var initial = "";
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].defaultSelected) initial = sel.options[i].value;
+    }
+    root.querySelectorAll("[data-ap-row]").forEach(function (row) {
+      ["unit", "value", "tier"].forEach(function (part) {
+        var el = row.querySelector("[data-ap-" + part + "]");
+        if (!el) return;
+        if (!stored.has(el)) stored.set(el, el.innerHTML);
+        if (mode === initial) {
+          el.innerHTML = stored.get(el);
+          return;
+        }
+        var key = { unit: "data-u-", value: "data-v-", tier: "data-t-" }[part] + mode;
+        var text = row.getAttribute(key);
+        if (part === "tier") {
+          if (text) el.textContent = text;
+        } else {
+          el.textContent = text || "\u2014";
+        }
+      });
+    });
+    var total = "";
+    var basisText = "";
+    var label = "";
+    root.querySelectorAll("[data-ap-card]").forEach(function (card) {
+      var on = card.getAttribute("data-ap-card") === mode;
+      card.classList.toggle("hero", on);
+      if (on) {
+        var cv = card.querySelector(".ap-cv");
+        total = cv ? cv.textContent : "";
+        basisText = card.getAttribute("data-ap-text") || "";
+        var ck = card.querySelector(".ap-ck span");
+        label = ck ? ck.textContent : "";
+      }
+    });
+    var tf = root.querySelector("[data-ap-total]");
+    if (tf && total) tf.textContent = total;
+    var bt = root.querySelector("[data-ap-basis-text]");
+    if (bt && basisText) bt.textContent = basisText;
+    var pills = root.querySelectorAll("[data-ap-hub]");
+    pills.forEach(function (pill) {
+      var t = pill.getAttribute("data-ht-" + mode);
+      if (!t) return;
+      var tot = pill.querySelector("[data-ap-hub-total]");
+      var dl = pill.querySelector("[data-ap-hub-delta]");
+      if (tot) tot.textContent = t + " ISK";
+      if (dl) {
+        var d = pill.getAttribute("data-hd-" + mode);
+        dl.textContent = d ? "(" + d + ")" : "";
+      }
+    });
+    var hl = root.querySelector("[data-ap-hub-label]");
+    if (hl && pills.length && label) hl.textContent = label + " at each hub:";
+    root.querySelectorAll("[data-ap-mode-field]").forEach(function (f) {
+      f.value = mode;
+    });
+  });
+})();
+
 // The appraisal bench on phones (mobile pass 2): a segmented
 // switch flips the bench between the paste form and the result
 // (the CSS one-pane rules live under the phone breakpoint and

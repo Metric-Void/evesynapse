@@ -32,7 +32,6 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
-	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
 )
 
@@ -96,6 +95,10 @@ type snapLine struct {
 	// line when the snapshot was taken, with the warning that
 	// they are not a price. Never counted in any total.
 	AskNote string `json:"ask_note,omitempty"`
+	// Modes holds the line under every pricing basis (appraisalModes),
+	// priced when the snapshot was taken, so the page can switch basis
+	// without a reprice. Snapshots stored before it leave it empty.
+	Modes map[string]snapMode `json:"modes,omitempty"`
 	// RollsPending marks a linked mutated item whose rolls were still
 	// being read when the snapshot was saved: it shows its base item's
 	// price until they land, then its own (fillPendingRolls, on view).
@@ -123,11 +126,28 @@ type snapshot struct {
 	Notes       []string         `json:"notes,omitempty"`
 	TotalValue  float64          `json:"total_value"`
 	TotalVolume float64          `json:"total_volume"`
-	BuyValue    float64          `json:"buy_value"`
-	BuyLines    int              `json:"buy_lines"`
 	PricedLines int              `json:"priced_lines"`
 	TotalLines  int              `json:"total_lines"`
+	// ModeTotals is the total under every pricing basis
+	// (appraisalModes), beside TotalValue under the chosen one.
+	ModeTotals map[string]float64 `json:"mode_totals,omitempty"`
+	// HubTotals is the hub strip under every basis: the lines' total
+	// at each market hub at 100%, priced with the lines so the page
+	// never prices on view. Snapshots stored before it price the
+	// strip live at Cost to buy (liveHubTotals).
+	HubTotals map[string]map[int64]float64 `json:"hub_totals,omitempty"`
 }
+
+// snapMode is one line under one pricing basis.
+type snapMode struct {
+	Unit   float64 `json:"unit"`
+	Value  float64 `json:"value"`
+	Tier   string  `json:"tier"`
+	Priced bool    `json:"priced"`
+}
+
+// appraisalModes are the four pricing bases, in the page's order.
+var appraisalModes = []string{module.AppraisalModeSell, module.AppraisalModeBuy, module.AppraisalModeSplit, module.AppraisalModeMark}
 
 // resolvedLine is a paste line after name resolution, before
 // aggregation and pricing.
@@ -249,12 +269,32 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		priceLines = append(priceLines, pl)
 	}
 	var res module.Appraisal
+	// Every basis is priced now, the chosen one first, so the page
+	// switches between them without a reprice; a basis that fails
+	// to price is left out of the switch, never of the result.
+	byMode := map[string]module.Appraisal{}
 	if len(priceLines) > 0 {
 		var err error
 		res, err = app.deps.AppraiseLinesWithBasis(ctx, priceLines, basis.toModule())
 		if err != nil {
 			return nil, err
 		}
+		chosen := basis.Mode
+		if chosen == "" {
+			chosen = module.AppraisalModeSell
+		}
+		byMode[chosen] = res
+		for _, m := range appraisalModes {
+			if _, done := byMode[m]; done {
+				continue
+			}
+			other := basis
+			other.Mode = m
+			if alt, err := app.deps.AppraiseLinesWithBasis(ctx, priceLines, other.toModule()); err == nil {
+				byMode[m] = alt
+			}
+		}
+		snap.HubTotals = app.hubTotalsByMode(ctx, priceLines)
 	}
 	// Unit volumes from the SDE physics rows, in one batched
 	// read: the line and total volumes ride the snapshot.
@@ -303,12 +343,25 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		sl.UnitVolume = volumes[ln.TypeID]
 		sl.LineVolume = sl.UnitVolume * float64(ln.Qty)
 		snap.TotalVolume += sl.LineVolume
-		var lineBuy float64
 		if i < len(res.Lines) {
 			al := res.Lines[i]
 			sl.UnitPrice, sl.LineValue, sl.Tier, sl.AsOf, sl.Priced = al.UnitPrice, al.LineValue, al.Tier, al.AsOf, al.Priced
 			sl.SourceRegion = al.SourceRegionID
-			lineBuy = al.BuyPrice
+			for m, alt := range byMode {
+				if i < len(alt.Lines) {
+					if sl.Modes == nil {
+						sl.Modes = make(map[string]snapMode, len(byMode))
+					}
+					ml := alt.Lines[i]
+					sl.Modes[m] = snapMode{Unit: ml.UnitPrice, Value: ml.LineValue, Tier: ml.Tier, Priced: ml.Priced}
+					if ml.Priced {
+						if snap.ModeTotals == nil {
+							snap.ModeTotals = make(map[string]float64, len(byMode))
+						}
+						snap.ModeTotals[m] += ml.LineValue
+					}
+				}
+			}
 			// Blueprint and contract estimates carry their plain-English
 			// provenance note from the pricing engine.
 			if sl.Priced && al.EstimateBasis != "" {
@@ -341,10 +394,6 @@ func (app *page) computeAppraisal(ctx context.Context, input string, basis prici
 		if sl.Priced {
 			snap.PricedLines++
 			snap.TotalValue += sl.LineValue
-			if lineBuy > 0 {
-				snap.BuyValue += lineBuy * float64(ln.Qty)
-				snap.BuyLines++
-			}
 		}
 		snap.Lines = append(snap.Lines, sl)
 	}
@@ -910,6 +959,28 @@ type resultLine struct {
 	UnitVol   string // unit volume in m³, "" when unknown
 	LineVol   string // line volume in m³, "" when unknown
 	SharePct  int    // line value as a % of the largest line's, for the row's bar
+	// The line under each basis, for the page's basis switch (empty on
+	// snapshots stored before every basis was priced). Fixed marks a
+	// line whose price is the same under every basis (an estimate, an
+	// abyssal, copy or blueprint price); without the per-basis figures
+	// it reads from the line's tier.
+	Sell, Buy, Split, Mark modeFig
+	Fixed                  bool
+}
+
+// modeFig is one line's figures under one basis, formatted.
+type modeFig struct {
+	Unit, Value, Tier string // "" when unpriced under that basis
+}
+
+// basisCard is one pricing basis's total on the summary cards.
+type basisCard struct {
+	Mode   string
+	Label  string
+	Value  string // "" when the basis priced nothing
+	Raw    string // ungrouped, for copy actions
+	Text   string // the basis worded for the coverage line
+	Active bool   // the basis the result was priced under
 }
 
 // resultView is a snapshot shaped for the template.
@@ -921,21 +992,16 @@ type resultView struct {
 	TotalValue string
 	TotalVol   string // total volume in m³, "" when unknown
 	ISKPerM3   string // total value per m³, "" without a volume
-	BuyValue   string
-	BuyLines   int
 	Priced     int
 	Total      int
 	TierMix    string
 	BasisText  string // the pricing basis, worded for the page
 	// The workbench cards' shaping of the same snapshot
 	// figures: no new numbers, only presentation.
-	BasisLabel   string // "The Forge • Worth"
-	CompactTotal string // the total, compact ("54.52M")
-	TotalRaw     string // the total ungrouped, for copy actions
-	BuyRaw       string // the buy total ungrouped, for copy actions
-	BuyRatio     string // buy as a % of sell ("80.4%"), "" without both
-	CoverageSub  string // the coverage card's sub-line
-	Multisell    string // "<TypeName> <Price>" lines at this basis, for copying
+	BasisLabel  string // "The Forge • Worth"
+	TotalRaw    string // the total ungrouped, for copy actions
+	CoverageSub string // the coverage card's sub-line
+	Multisell   string // "<TypeName> <Price>" lines at this basis, for copying
 	// The sell list: the priced lines one tick under the
 	// cheapest sale order at the basis hub's station right now,
 	// for pasting into the client's MultiSell window as new
@@ -950,7 +1016,14 @@ type resultView struct {
 	LiveURL      string
 	RollsPending bool
 
-	HubStrip   []hubTotal
+	HubStrip []hubTotal
+	// HubStripLabel heads the strip in the basis it shows
+	// ("Cost to buy at each hub:").
+	HubStripLabel string
+	// Cards are the four basis totals; HasModes is set when every line
+	// carries its figures under every basis, so the page can switch.
+	Cards      []basisCard
+	HasModes   bool
 	Basis      pricingBasis
 	Hubs       module.RegionPicker // hub choices for the reprice form
 	RepriceURL string              // where the reprice form posts, when offered
@@ -1028,10 +1101,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 	v := &resultView{
 		Unresolved: snap.Unresolved, Bad: snap.Bad, Notes: snap.Notes,
 		TotalValue: esi.FormatISK(snap.TotalValue),
-		BuyLines:   snap.BuyLines, Priced: snap.PricedLines, Total: snap.TotalLines,
-	}
-	if snap.BuyLines > 0 {
-		v.BuyValue = esi.FormatISK(snap.BuyValue)
+		Priced:     snap.PricedLines, Total: snap.TotalLines,
 	}
 	if snap.TotalVolume > 0 {
 		v.TotalVol = formatVolume(snap.TotalVolume)
@@ -1058,19 +1128,35 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			break
 		}
 	}
-	v.BasisText = basis.basisText()
-	if globalPriced {
-		v.BasisText += " PLEX lines are priced from the global PLEX market, the one market PLEX trades on."
-	}
-	v.BasisLabel = basis.label()
-	v.TotalRaw = strconv.FormatFloat(snap.TotalValue, 'f', 2, 64)
-	v.CompactTotal = formatCompactISK(snap.TotalValue)
-	if snap.BuyLines > 0 && snap.BuyValue > 0 {
-		v.BuyRaw = strconv.FormatFloat(snap.BuyValue, 'f', 2, 64)
-		if snap.TotalValue > 0 {
-			v.BuyRatio = fmt.Sprintf("%.1f%%", 100*snap.BuyValue/snap.TotalValue)
+	basisText := func(b pricingBasis) string {
+		t := b.basisText()
+		if globalPriced {
+			t += " PLEX lines are priced from the global PLEX market, the one market PLEX trades on."
 		}
+		return t
 	}
+	v.BasisText = basisText(basis)
+	v.BasisLabel = basis.label()
+	chosen := basis.Mode
+	if chosen == "" {
+		chosen = module.AppraisalModeSell
+	}
+	v.HasModes = len(snap.ModeTotals) > 0
+	for _, m := range appraisalModes {
+		other := basis
+		other.Mode = m
+		c := basisCard{Mode: m, Label: basisModeLong(m), Text: basisText(other), Active: m == chosen}
+		total, ok := snap.ModeTotals[m]
+		if m == chosen {
+			total, ok = snap.TotalValue, true
+		}
+		if ok && total > 0 {
+			c.Value = esi.FormatISK(total)
+			c.Raw = strconv.FormatFloat(total, 'f', 2, 64)
+		}
+		v.Cards = append(v.Cards, c)
+	}
+	v.TotalRaw = strconv.FormatFloat(snap.TotalValue, 'f', 2, 64)
 	switch {
 	case snap.TotalLines > 0 && snap.PricedLines == snap.TotalLines:
 		allTypical := true
@@ -1203,6 +1289,21 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			rl.UnitVol = formatVolume(ln.UnitVolume)
 			rl.LineVol = formatVolume(ln.LineVolume)
 		}
+		if len(ln.Modes) > 0 {
+			fig := func(m string) modeFig {
+				mm, ok := ln.Modes[m]
+				if !ok || !mm.Priced {
+					return modeFig{}
+				}
+				return modeFig{Unit: esi.FormatISK(mm.Unit), Value: esi.FormatISK(mm.Value),
+					Tier: tierLabelForLine(mm.Tier, basis, ln.SourceRegion)}
+			}
+			rl.Sell, rl.Buy, rl.Split, rl.Mark = fig(module.AppraisalModeSell), fig(module.AppraisalModeBuy), fig(module.AppraisalModeSplit), fig(module.AppraisalModeMark)
+			same := func(a, b modeFig) bool { return a.Unit == b.Unit && a.Value == b.Value }
+			rl.Fixed = ln.Priced && same(rl.Sell, rl.Buy) && same(rl.Buy, rl.Split) && same(rl.Split, rl.Mark)
+		} else {
+			rl.Fixed = ln.Priced && modeIndependentTier(ln.Tier)
+		}
 		if ln.Priced {
 			counts[ln.Tier]++
 			if ln.SourceRegion != 0 && ln.SourceRegion != basis.RegionID {
@@ -1305,12 +1406,8 @@ func (app *page) saveAppraisal(ctx context.Context, userID int64, anonymous bool
 	return id, token, err
 }
 
-// formatCompactISK writes a value in the house compact form for the
-// hero card's sub-line: "54.52M", "1.74B".
-func formatCompactISK(v float64) string { return humanize.ISKCompact(v) }
-
 // hubTotal is one cell of the hub-comparison strip: the
-// appraisal's total at one hub's typical sell.
+// appraisal's total at one hub.
 type hubTotal struct {
 	Hub      string
 	RegionID int64
@@ -1318,19 +1415,104 @@ type hubTotal struct {
 	Delta    string // signed % against The Forge's total, "" for The Forge itself
 	Current  bool   // the appraisal's own hub
 	BtnClass string // the pill's full class list: "ap-hub", or "ap-hub on" when Current
+	// The pill under each basis, for the page's basis switch (empty
+	// when the strip was priced live at Cost to buy only).
+	Sell, Buy, Split, Mark hubFig
 }
 
-// attachHubStrip prices the snapshot's lines at every hub's
-// typical sell (stored data only, one batched pass per hub)
-// and attaches the comparison strip to a rendered result.
-// Lines re-price with their pricing identity intact: a copy
-// counts its copy median (or nothing), an improved original
-// its research median, an abyssal line its item estimate,
-// never the original type's market price.
+// hubFig is one hub pill's total and delta under one basis.
+type hubFig struct {
+	Total, Delta string
+}
+
+// attachHubStrip attaches the hub-comparison strip to a rendered
+// result: the snapshot's stored totals under every basis, or for a
+// snapshot stored before those, its lines priced live at every hub's
+// Cost to buy (liveHubTotals).
 func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultView) {
 	if snap == nil || len(snap.Lines) == 0 {
 		return
 	}
+	basis := snap.Basis.basis()
+	options := app.deps.MarketRegions()
+	totals := snap.HubTotals
+	if len(totals) == 0 {
+		raws, ok := app.liveHubTotals(ctx, snap, options)
+		if !ok {
+			return
+		}
+		totals = map[string]map[int64]float64{module.AppraisalModeSell: raws}
+	}
+	shown := basis.Mode
+	if _, ok := totals[shown]; !ok {
+		shown = module.AppraisalModeSell
+	}
+	v.HubStripLabel = basisModeLong(shown) + " at each hub:"
+	// Each pill also carries its delta against The Forge's
+	// total, so the comparison reads at a glance; The Forge
+	// itself is the baseline and carries none.
+	def := app.deps.DefaultMarketRegion()
+	fig := func(mode string, regionID int64) hubFig {
+		byHub, ok := totals[mode]
+		if !ok {
+			return hubFig{}
+		}
+		raw, base := byHub[regionID], byHub[def]
+		f := hubFig{Total: esi.FormatISK(raw)}
+		if regionID != def && base > 0 && raw > 0 {
+			f.Delta = fmt.Sprintf("%+.1f%%", 100*(raw-base)/base)
+		}
+		return f
+	}
+	for _, opt := range options {
+		cur := fig(shown, opt.ID)
+		ht := hubTotal{
+			Hub: opt.Name, RegionID: opt.ID, Total: cur.Total, Delta: cur.Delta,
+			Current: opt.ID == basis.RegionID, BtnClass: "ap-hub",
+		}
+		if ht.Current {
+			ht.BtnClass = "ap-hub on"
+		}
+		if len(snap.HubTotals) > 0 {
+			ht.Sell, ht.Buy = fig(module.AppraisalModeSell, opt.ID), fig(module.AppraisalModeBuy, opt.ID)
+			ht.Split, ht.Mark = fig(module.AppraisalModeSplit, opt.ID), fig(module.AppraisalModeMark, opt.ID)
+		}
+		v.HubStrip = append(v.HubStrip, ht)
+	}
+}
+
+// hubTotalsByMode prices an appraisal's lines at every market hub
+// under every basis, at 100%, when the appraisal is made: the hub
+// strip's figures, stored on the snapshot. A basis that fails at
+// any hub is left out (the strip then cannot switch to it).
+func (app *page) hubTotalsByMode(ctx context.Context, lines []module.AppraisalLine) map[string]map[int64]float64 {
+	options := app.deps.MarketRegions()
+	out := make(map[string]map[int64]float64, len(appraisalModes))
+	for _, m := range appraisalModes {
+		byHub := make(map[int64]float64, len(options))
+		for _, opt := range options {
+			res, err := app.deps.AppraiseLinesWithBasis(ctx, lines, module.AppraisalBasis{RegionID: opt.ID, Mode: m, Percent: 100})
+			if err != nil {
+				logging.Errorf("appraisal: hub strip %s %d: %v", m, opt.ID, err)
+				byHub = nil
+				break
+			}
+			byHub[opt.ID] = res.OfferedValue
+		}
+		if byHub != nil {
+			out[m] = byHub
+		}
+	}
+	return out
+}
+
+// liveHubTotals prices a stored snapshot's lines at every hub's Cost
+// to buy, for a snapshot stored before the strip was priced with it.
+// Lines re-price with their pricing identity intact: a copy counts
+// its copy median (or nothing), an improved original its research
+// median, an abyssal line its item estimate, never the original
+// type's market price.
+func (app *page) liveHubTotals(ctx context.Context, snap *snapshot, options []module.RegionOption) (map[int64]float64, bool) {
 	lines := make([]module.AppraisalLine, 0, len(snap.Lines))
 	var fixed float64
 	for _, ln := range snap.Lines {
@@ -1352,41 +1534,30 @@ func (app *page) attachHubStrip(ctx context.Context, snap *snapshot, v *resultVi
 			MaterialEfficiency: ln.ME, TimeEfficiency: ln.TE,
 		})
 	}
-	basis := snap.Basis.basis()
-	options := app.deps.MarketRegions()
-	raws := make([]float64, len(options))
-	for i, opt := range options {
+	raws := make(map[int64]float64, len(options))
+	for _, opt := range options {
 		res, err := app.deps.AppraiseLinesWithBasis(ctx, lines, module.AppraisalBasis{
 			RegionID: opt.ID, Mode: module.AppraisalModeSell, Percent: 100,
 		})
 		if err != nil {
 			logging.Errorf("appraisal: hub strip %d: %v", opt.ID, err)
-			return
+			return nil, false
 		}
-		raws[i] = res.OfferedValue + fixed
+		raws[opt.ID] = res.OfferedValue + fixed
 	}
-	// Each pill also carries its delta against The Forge's
-	// total, so the comparison reads at a glance; The Forge
-	// itself is the baseline and carries none.
-	base := 0.0
-	for i, opt := range options {
-		if opt.ID == app.deps.DefaultMarketRegion() {
-			base = raws[i]
-		}
+	return raws, true
+}
+
+// modeIndependentTier reports a tier priced the same under every
+// basis: contract estimates, abyssal, copy and blueprint prices.
+func modeIndependentTier(tier string) bool {
+	switch tier {
+	case module.AppraisalTierEstimate, module.AppraisalTierAbyssal,
+		module.AppraisalTierCopyMedian, module.AppraisalTierCopyRunsEstimate,
+		module.AppraisalTierResearchMedian, module.AppraisalTierBlueprintFormula:
+		return true
 	}
-	for i, opt := range options {
-		ht := hubTotal{
-			Hub: opt.Name, RegionID: opt.ID, Total: esi.FormatISK(raws[i]),
-			Current: opt.ID == basis.RegionID, BtnClass: "ap-hub",
-		}
-		if ht.Current {
-			ht.BtnClass = "ap-hub on"
-		}
-		if opt.ID != app.deps.DefaultMarketRegion() && base > 0 && raws[i] > 0 {
-			ht.Delta = fmt.Sprintf("%+.1f%%", 100*(raws[i]-base)/base)
-		}
-		v.HubStrip = append(v.HubStrip, ht)
-	}
+	return false
 }
 
 // storedSnapshot decodes a stored row's snapshot.
