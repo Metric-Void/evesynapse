@@ -92,17 +92,15 @@ type marketBrowseView struct {
 
 // marketTopRow is one line of the market browser's opening list.
 type marketTopRow struct {
-	ID         int64
-	Name       string
-	Value      string
-	BestSell   string
-	BestBuy    string
-	Chg1, Chg7 trendFigure
-	Chg30      trendFigure
-	ISKTraded  string
-	TradedDay  string
-	Swing      string
-	ISKRaw     float64
+	ID        int64
+	Name      string
+	Value     string
+	BestSell  string
+	BestBuy   string
+	Chg7      trendFigure
+	ISKTraded string
+	TradedDay string
+	ISKRaw    float64
 }
 
 // marketBrowseCrumb is one breadcrumb step (an ancestor group).
@@ -501,7 +499,7 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 }
 
 // marketTopRows is how many items the market browser's opening list shows.
-const marketTopRows = 50
+const marketTopRows = 25
 
 // marketTopTraded is the market browser's opening list for a region: its
 // most traded items by 7-day ISK traded (an index read, schema 226), with
@@ -516,7 +514,7 @@ func (app *Application) marketTopTraded(ctx context.Context, region int64) []mar
 	for _, r := range rows {
 		row := marketTopRow{
 			ID: r.TypeID, Name: r.Name,
-			Chg1: newTrendFigure(r.Chg1d), Chg7: newTrendFigure(r.Chg7d), Chg30: newTrendFigure(r.Chg30d),
+			Chg7:      newTrendFigure(r.Chg7d),
 			ISKTraded: iskCompact(r.IskTraded7d), ISKRaw: r.IskTraded7d,
 		}
 		if r.Mark > 0 {
@@ -530,9 +528,6 @@ func (app *Application) marketTopTraded(ctx context.Context, region int64) []mar
 		}
 		if r.TradedPerDay > 0 {
 			row.TradedDay = esi.FormatInt(int64(r.TradedPerDay + 0.5))
-		}
-		if r.Swing30d.Valid {
-			row.Swing = strconv.FormatFloat(r.Swing30d.Float64, 'f', 1, 64) + "%"
 		}
 		out = append(out, row)
 	}

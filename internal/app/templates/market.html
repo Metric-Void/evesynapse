@@ -603,12 +603,9 @@
     <th class="mt-num">Estimated value</th>
     <th class="mt-num">Best sell</th>
     <th class="mt-num">Best buy</th>
-    <th class="mt-num" title="Estimated value now against its daily close 1, 7 and 30 days before">1D</th>
-    <th class="mt-num">7D</th>
-    <th class="mt-num">30D</th>
+    <th class="mt-num" title="Estimated value now against its daily close 7 days before">Value, 7d</th>
     <th class="mt-num">ISK traded (7d)</th>
     <th class="mt-num">Traded per day</th>
-    <th class="mt-num">Volatility (30d)</th>
   </tr></thead>
   <tbody>
   {{range .Top}}
@@ -617,12 +614,9 @@
       <td class="mt-num">{{if .Value}}{{.Value}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .BestSell}}{{.BestSell}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .BestBuy}}{{.BestBuy}}{{else}}—{{end}}</td>
-      <td class="mt-num">{{if .Chg1.Text}}<span class="mt-chg {{.Chg1.Dir}}">{{.Chg1.Text}}</span>{{else}}—{{end}}</td>
       <td class="mt-num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
-      <td class="mt-num">{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}—{{end}}</td>
       <td class="mt-num" data-sort="{{.ISKRaw}}">{{.ISKTraded}}</td>
       <td class="mt-num">{{if .TradedDay}}{{.TradedDay}}{{else}}—{{end}}</td>
-      <td class="mt-num">{{if .Swing}}{{.Swing}}{{else}}—{{end}}</td>
     </tr>
   {{end}}
   </tbody>
