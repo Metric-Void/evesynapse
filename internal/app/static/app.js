@@ -5625,6 +5625,23 @@
   syncPresets();
 })();
 
+// Escape closes a console's open inspector drawer (layout.css), the
+// same as its close link: only while that link shows (the drawer
+// forms; side by side it is hidden and there is nothing to close),
+// and never while typing, in a dialog or with a popover open.
+(function () {
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    var t = ev.target;
+    if (t && t.closest && t.closest("input, textarea, select, [contenteditable], dialog")) return;
+    if (document.querySelector("dialog[open], :popover-open")) return;
+    var close = document.querySelector('.l-console[data-depth="2"] .l-pane--insp .l-close');
+    if (!close || !close.checkVisibility()) return;
+    ev.preventDefault();
+    close.click();
+  });
+})();
+
 // The appraisal basis switch: a result priced under every basis
 // (data-ap-basis-switch on its re-price select) swaps its line
 // figures, tiers, total, highlighted card, basis sentence and hub

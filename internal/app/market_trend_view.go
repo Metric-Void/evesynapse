@@ -288,19 +288,19 @@ func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFlo
 	if !ok {
 		return ""
 	}
-	anchor := "in line with the estimated value"
+	anchor := "the estimated value is in line with VWAP (7d)"
 	switch {
 	case vt.Gap > 5:
-		anchor = fmt.Sprintf("%.1f%% above the estimated value", vt.Gap)
+		anchor = fmt.Sprintf("the estimated value is %.1f%% above VWAP (7d)", vt.Gap)
 	case vt.Gap < -5:
-		anchor = fmt.Sprintf("%.1f%% under the estimated value", -vt.Gap)
+		anchor = fmt.Sprintf("the estimated value is %.1f%% under VWAP (7d)", -vt.Gap)
 	}
 	var out []string
 	switch vt.Label {
 	case "Stretched":
-		out = append(out, fmt.Sprintf("Uptrend running ahead of value: VWAP (7d) is %.1f%% above VWAP (30d) and %s, so the move may be stretched.", vt.Trend, anchor))
+		out = append(out, fmt.Sprintf("Uptrend running ahead of trades: VWAP (7d) is %.1f%% above VWAP (30d) and %s, so the move may be stretched.", vt.Trend, anchor))
 	case "Supported":
-		out = append(out, fmt.Sprintf("Uptrend backed by value: VWAP (7d) is %.1f%% above VWAP (30d) and %s.", vt.Trend, anchor))
+		out = append(out, fmt.Sprintf("Uptrend backed by trades: VWAP (7d) is %.1f%% above VWAP (30d) and %s.", vt.Trend, anchor))
 	case "Discount":
 		out = append(out, fmt.Sprintf("Downtrend into a discount: VWAP (7d) is %.1f%% under VWAP (30d) and %s.", -vt.Trend, anchor))
 	case "Falling":
@@ -308,7 +308,7 @@ func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFlo
 	case "Range":
 		out = append(out, "Range-bound: VWAP (7d) is within 2% of VWAP (30d), "+anchor+".")
 	default:
-		out = append(out, "Recent trades run "+anchor+".")
+		out = append(out, "Against recent trades, "+anchor+".")
 	}
 	switch {
 	case bestSell > 1.1*vwap7 && bestSell > 1.1*value:

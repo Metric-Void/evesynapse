@@ -2,15 +2,18 @@ package markethistory
 
 import "database/sql"
 
-// ValueTrend pairs an item's momentum with its value anchor: the trend
-// is VWAP (7d) against VWAP (30d) (the stored ma_trend_pct), the gap is
-// recent trades (VWAP (7d)) against the estimated value, both in
-// percent. Label reads the pair at a glance:
+// ValueTrend pairs an item's momentum with where its price stands: the
+// trend is VWAP (7d) against VWAP (30d) (the stored ma_trend_pct), the
+// gap is the estimated value against recent trades (VWAP (7d)), both
+// in percent. The estimated value follows the live book and VWAP (7d)
+// lags it, so a positive gap is a price running ahead of what traders
+// paid and a negative one a price that has dropped under it. Label
+// reads the pair at a glance:
 //
-//   - Supported: rising, and recent trades sit at or under the value.
-//   - Stretched: rising, and recent trades run over 5% above the value.
-//   - Discount: falling, and recent trades run over 5% under the value.
-//   - Falling: falling, near or above the value.
+//   - Supported: rising, and the value is no more than 5% above recent trades.
+//   - Stretched: rising, and the value runs over 5% above recent trades.
+//   - Discount: falling, and the value sits over 5% under recent trades.
+//   - Falling: falling, the value near or above recent trades.
 //   - Range: VWAP (7d) within 2% of VWAP (30d).
 //
 // The item page's market read, Trends and Trade Ideas all read it, so
@@ -18,7 +21,7 @@ import "database/sql"
 type ValueTrend struct {
 	Label    string
 	Trend    float64 // VWAP (7d) against VWAP (30d), percent
-	Gap      float64 // VWAP (7d) against the estimated value, percent
+	Gap      float64 // the estimated value against VWAP (7d), percent
 	HasTrend bool
 }
 
@@ -29,7 +32,7 @@ func ReadValueTrend(value, vwap7, vwap30 float64, trend sql.NullFloat64) (ValueT
 	if value <= 0 || vwap7 <= 0 {
 		return ValueTrend{}, false
 	}
-	v := ValueTrend{Gap: (vwap7 - value) / value * 100, Trend: trend.Float64, HasTrend: trend.Valid}
+	v := ValueTrend{Gap: (value - vwap7) / vwap7 * 100, Trend: trend.Float64, HasTrend: trend.Valid}
 	if !v.HasTrend && vwap30 > 0 {
 		v.Trend, v.HasTrend = (vwap7-vwap30)/vwap30*100, true
 	}

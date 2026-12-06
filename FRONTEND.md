@@ -1285,6 +1285,14 @@ Assets and the Character overview are the worked examples.
   is one that shows a default detail before anything is picked. It
   takes the third column in the wide form and stays out of the way
   in the others until a pick opens it.
+- **An inspector over the list** (`data-insp="over"` on the console)
+  is for a main pane that needs the whole width, like the Trends
+  ranking table. The drawer form holds up to 120rem, so opening an
+  item never squeezes or hides the list's columns; only from 120rem,
+  where both fit, does the inspector sit beside it.
+- **Escape closes an open drawer** (app.js), the same as its close
+  link, while the drawer shows and the reader is not typing or in a
+  dialog.
 - Column widths are the page's: set `--l-dir` and `--l-insp` on
   its `.l-panes`.
 - Without JS every level is a plain link and the server renders

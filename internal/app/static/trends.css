@@ -56,9 +56,6 @@
 .tr-table[data-rank="iskmove"] td.tr-iskmove,
 .tr-table[data-rank="profit"] td.tr-profit { color: var(--gold); }
 
-/* With an item open beside the list, columns the inspector repeats step out. */
-.l-console.tr[data-depth="2"] .tr-table .tr-hide-insp { display: none; }
-
 .tr-note { margin: var(--space-3) 0 0; color: var(--muted); }
 .tr-changes .tr-note { margin-bottom: 0; }
 

@@ -854,6 +854,21 @@ type TraderStats struct {
 	WeekThin   bool
 	AvgVol7    string // mean daily volume over the latest 7 recorded days
 	MarginPct  string // best-buy → best-sell margin, % of the net sell price
+	// WeekDir and MarginDir color the two signed figures ("up",
+	// "down", or "" when the figure rounds to zero).
+	WeekDir, MarginDir string
+}
+
+// changeDir is a signed percent's direction for the page's up/down
+// colors, "" when it rounds to 0.0%.
+func changeDir(pct float64) string {
+	switch {
+	case pct >= 0.05:
+		return "up"
+	case pct <= -0.05:
+		return "down"
+	}
+	return ""
 }
 
 // Window means the daily average price and daily volume
@@ -900,7 +915,8 @@ func BuildTraderStats(rows []db.MarketHistory, paid PaidAverages, regionID int64
 		if !PassesFloors(regionID, paid.ISKPerDay7, paid.TradesPerDay7) {
 			stats.WeekThin = true
 		} else if paid.PrevAvg7 > 0 {
-			stats.WeekChange = FormatChangePct((paid.Avg7 - paid.PrevAvg7) / paid.PrevAvg7 * 100)
+			pct := (paid.Avg7 - paid.PrevAvg7) / paid.PrevAvg7 * 100
+			stats.WeekChange, stats.WeekDir = FormatChangePct(pct), changeDir(pct)
 		}
 	}
 	if paid.Avg30 > 0 {
@@ -910,7 +926,8 @@ func BuildTraderStats(rows []db.MarketHistory, paid PaidAverages, regionID int64
 		stats.AvgVol7 = esi.FormatInt(int64(math.Round(vol)))
 	}
 	if bestSell > 0 && bestBuy > 0 {
-		stats.MarginPct = fmt.Sprintf("%.1f%%", tradefees.NetMarginPct(bestBuy, bestSell, broker, salesTax))
+		m := tradefees.NetMarginPct(bestBuy, bestSell, broker, salesTax)
+		stats.MarginPct, stats.MarginDir = fmt.Sprintf("%.1f%%", m), changeDir(m)
 	}
 	return stats
 }

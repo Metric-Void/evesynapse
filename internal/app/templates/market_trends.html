@@ -46,7 +46,7 @@
 {{if eq .Mode "changes"}}
 {{template "trends-changes" .}}
 {{else if .HasData}}
-<div class="l-console tr" data-depth="{{.Depth}}" data-land-top>
+<div class="l-console tr" data-depth="{{.Depth}}" data-insp="over" data-land-top>
 <div class="l-panes">
 
 <section class="l-pane l-pane--main tr-main" aria-label="Ranked items">
@@ -73,7 +73,7 @@
         <th class="mt-num tr-chg7">Value, 7d</th>
         <th class="mt-num tr-chg30{{if ne .RankCol "chg30"}} opt{{end}}">Value, 30d</th>
         <th class="tr-trend opt">Trend, 30 days</th>
-        <th class="mt-num tr-ma tr-hide-insp" title="Momentum: VWAP (7d) against VWAP (30d). The badge pairs it with recent trades against the estimated value">Trend vs value</th>
+        <th class="mt-num tr-ma" title="Momentum: VWAP (7d) against VWAP (30d). The badge pairs it with the estimated value against recent trades">Trend vs value</th>
         {{if eq .Sort "isk_move"}}
         <th class="mt-num tr-iskmove">ISK move/day</th>
         {{else if eq .Sort "spread_profit"}}
@@ -82,12 +82,12 @@
         <th class="mt-num tr-isk">ISK traded/day</th>
         {{end}}
         {{if .RawMode}}
-        <th class="mt-num tr-hide-insp">Trades/day</th>
-        <th class="mt-num tr-hide-insp">Spread</th>
-        <th class="tr-hide-insp">Hubs</th>
+        <th class="mt-num">Trades/day</th>
+        <th class="mt-num">Spread</th>
+        <th>Hubs</th>
         {{else}}
-        <th class="mt-num tr-swing tr-hide-insp">Volatility (30d)</th>
-        <th class="mt-num tr-hide-insp">Trades/day</th>
+        <th class="mt-num tr-swing">Volatility (30d)</th>
+        <th class="mt-num">Trades/day</th>
         {{end}}
       </tr>
     </thead>
@@ -107,7 +107,7 @@
         <td class="mt-num tr-chg7">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}-{{end}}</td>
         <td class="mt-num tr-chg30">{{if .Chg30.Text}}<span class="mt-chg {{.Chg30.Dir}}">{{.Chg30.Text}}</span>{{else}}-{{end}}</td>
         <td class="tr-trend opt" data-sort="{{.Chg30.Text}}">{{.Line}}</td>
-        <td class="mt-num tr-ma tr-hide-insp">{{if .MATrend.Text}}<span class="mt-chg {{.MATrend.Dir}}">{{.MATrend.Text}}</span>{{else}}-{{end}}{{if .Signal}} <span class="tr-sig tr-sig-{{.Signal}}" title="VWAP (7d) {{.VsValue.Text}} against the estimated value">{{.Signal}}</span>{{end}}</td>
+        <td class="mt-num tr-ma">{{if .MATrend.Text}}<span class="mt-chg {{.MATrend.Dir}}">{{.MATrend.Text}}</span>{{else}}-{{end}}{{if .Signal}} <span class="tr-sig tr-sig-{{.Signal}}" title="Estimated value {{.VsValue.Text}} against VWAP (7d)">{{.Signal}}</span>{{end}}</td>
         {{if eq $.MarketTrends.Sort "isk_move"}}
         <td class="mt-num tr-iskmove">{{.ISKMoveDay}}</td>
         {{else if eq $.MarketTrends.Sort "spread_profit"}}
@@ -116,12 +116,12 @@
         <td class="mt-num tr-isk">{{.ISKTradedDay}}</td>
         {{end}}
         {{if $.MarketTrends.RawMode}}
-        <td class="mt-num tr-hide-insp">{{.TradesDay}}{{if .LowTrades}} <span class="tr-warn">Low</span>{{end}}</td>
-        <td class="mt-num tr-hide-insp">{{if .SpreadPct}}{{.SpreadPct}}{{else}}-{{end}}{{if .SpreadWidened}} <span class="tr-warn">Widening</span>{{end}}</td>
-        <td class="tr-hide-insp">{{if .SingleHub}}<span class="tr-warn">1 hub only</span>{{else}}<span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}</td>
+        <td class="mt-num">{{.TradesDay}}{{if .LowTrades}} <span class="tr-warn">Low</span>{{end}}</td>
+        <td class="mt-num">{{if .SpreadPct}}{{.SpreadPct}}{{else}}-{{end}}{{if .SpreadWidened}} <span class="tr-warn">Widening</span>{{end}}</td>
+        <td>{{if .SingleHub}}<span class="tr-warn">1 hub only</span>{{else}}<span class="tr-hub-badge" title="{{.HubTitle}}">{{.HubBadge}}</span>{{end}}</td>
         {{else}}
-        <td class="mt-num tr-swing tr-hide-insp">{{if .Volatility}}{{.Volatility}}{{else}}-{{end}}</td>
-        <td class="mt-num tr-hide-insp">{{.TradesDay}}</td>
+        <td class="mt-num tr-swing">{{if .Volatility}}{{.Volatility}}{{else}}-{{end}}</td>
+        <td class="mt-num">{{.TradesDay}}</td>
         {{end}}
       </tr>
     {{end}}
@@ -165,10 +165,10 @@
     <div><dt>VWAP (7d)</dt><dd>{{if .MA7}}{{.MA7}} ISK{{else}}no trades yet{{end}}</dd></div>
     <div><dt>VWAP (30d)</dt><dd>{{if .MA30}}{{.MA30}} ISK{{else}}no trades yet{{end}}</dd></div>
     <div><dt>VWAP 7d vs 30d</dt><dd>{{if .MATrend.Text}}<span class="mt-chg {{.MATrend.Dir}}">{{.MATrend.Text}}</span> ({{.HoldDays}}/7 days held){{else}}not enough days yet{{end}}</dd></div>
-    <div><dt>VWAP (7d) vs estimated value</dt><dd>{{if .VsValue.Text}}<span class="mt-chg {{.VsValue.Dir}}">{{.VsValue.Text}}</span>{{else}}-{{end}}</dd></div>
+    <div><dt>Estimated value vs VWAP (7d)</dt><dd>{{if .VsValue.Text}}<span class="mt-chg {{.VsValue.Dir}}">{{.VsValue.Text}}</span>{{else}}-{{end}}</dd></div>
     <div><dt>Trend vs value</dt><dd>{{if .Signal}}<span class="tr-sig tr-sig-{{.Signal}}">{{.Signal}}</span>{{else}}-{{end}}</dd></div>
   </dl>
-  <p class="insp-note">VWAP from ESI market history in {{$.MarketTrends.RegionName}}. Supported: rising with trades at or under the estimated value. Stretched: rising with trades over 5% above it. Discount: falling with trades over 5% under it.</p>
+  <p class="insp-note">VWAP from ESI market history in {{$.MarketTrends.RegionName}}. Supported: rising with the estimated value no more than 5% above VWAP (7d). Stretched: rising with the estimated value over 5% above VWAP (7d). Discount: falling with the estimated value over 5% under VWAP (7d).</p>
   <h4 class="tr-h">Activity and confirmation</h4>
   <dl class="insp-facts">
     <div><dt>ISK traded/day (7d avg)</dt><dd>{{.ISKTradedDay}} ISK</dd></div>
