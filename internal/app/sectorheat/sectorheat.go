@@ -39,7 +39,6 @@ var Sectors = []SectorDef{
 	{"modules", "Modules & Implants"},
 }
 
-
 // PresetSectors are the sector sets the map's presets show; a preset
 // not listed (the full economy) shows every sector.
 var PresetSectors = map[string][]string{

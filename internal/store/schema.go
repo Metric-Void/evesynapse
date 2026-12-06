@@ -1323,6 +1323,7 @@ var pgDropTypicalColumnsSchema string
 //
 //go:embed schema_pg/225_market_sector_heat.sql
 var pgMarketSectorHeatSchema string
+
 // Step 226: an index on a region's stats rows by 7-day ISK traded, for
 // the market browser's opening list of the most traded items.
 //
