@@ -870,7 +870,24 @@ function wireME() {
 }
 
 function wirePlanSettings() {
-  wireModal($("plan-settings-toggle"), $("plan-settings-modal"), $("plan-settings-close"));
+  var modal = $("plan-settings-modal");
+  wireModal($("plan-settings-toggle"), modal, $("plan-settings-close"));
+  // A saved structure sets the build system, rigs and tax, so the
+  // server renders those fields locked; picking another structure
+  // unlocks them at once rather than after a recalculation.
+  var pick = modal && modal.querySelector('select[name="structure"]');
+  if (pick && !pick.dataset.savedWired) {
+    pick.dataset.savedWired = "1";
+    pick.addEventListener("change", function () {
+      var saved = pick.value.indexOf("s:") === 0;
+      ["system", "rig", "ftax"].forEach(function (name) {
+        var el = modal.querySelector('[name="' + name + '"]');
+        if (el) el.disabled = saved;
+      });
+      var note = modal.querySelector(".plan-setwide");
+      if (note) note.hidden = !saved;
+    });
+  }
 }
 
 // Recalculate without a page reload: the server re-renders the

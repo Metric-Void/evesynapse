@@ -99,6 +99,8 @@ it, inactive tabs recessed and muted. */
    same presentation as the Blueprint ME modal's cells. */
 .plan-setnote { margin: 0 0 0.7rem; color: var(--muted); }
 .plan-setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.6rem 1rem; }
+.plan-setgrid > .plan-setwide { grid-column: 1 / -1; margin: 0; }
+.plan-setcell :is(input, select):disabled { opacity: 0.6; cursor: not-allowed; }
 .plan-setcell { display: flex; flex-direction: column; gap: 0.25rem; position: relative; font-size: var(--fs-sm); }
 .plan-setcell > span:first-child { color: var(--muted); font-size: var(--fs-xs); }
 .plan-setcell input, .plan-setcell select { width: 100%; box-sizing: border-box; }
