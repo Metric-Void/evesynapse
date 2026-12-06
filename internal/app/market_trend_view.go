@@ -284,15 +284,15 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 // it), the Best Sell against both, and the risk (volatility, buyers,
 // volume). "" when there is no trade history to read.
 func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFloat64, noBuyers bool, dailyVol float64) string {
-	vt, ok := markethistory.ReadValueTrend(value, vwap7, vwap30, trend)
+	vt, ok := markethistory.ReadValueTrend(value, vwap7, vwap30, trend, swing)
 	if !ok {
 		return ""
 	}
 	anchor := "the estimated value is in line with VWAP (7d)"
 	switch {
-	case vt.Gap > 5:
+	case vt.Gap > vt.Band:
 		anchor = fmt.Sprintf("the estimated value is %.1f%% above VWAP (7d)", vt.Gap)
-	case vt.Gap < -5:
+	case vt.Gap < -vt.Band:
 		anchor = fmt.Sprintf("the estimated value is %.1f%% under VWAP (7d)", -vt.Gap)
 	}
 	var out []string
@@ -301,6 +301,10 @@ func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFlo
 		out = append(out, fmt.Sprintf("Uptrend running ahead of trades: VWAP (7d) is %.1f%% above VWAP (30d) and %s, so the move may be stretched.", vt.Trend, anchor))
 	case "Supported":
 		out = append(out, fmt.Sprintf("Uptrend backed by trades: VWAP (7d) is %.1f%% above VWAP (30d) and %s.", vt.Trend, anchor))
+	case "Pullback":
+		out = append(out, fmt.Sprintf("Uptrend with the price pulled back: VWAP (7d) is %.1f%% above VWAP (30d) and %s.", vt.Trend, anchor))
+	case "Rebound":
+		out = append(out, fmt.Sprintf("Downtrend with the price bouncing: VWAP (7d) is %.1f%% under VWAP (30d) and %s.", -vt.Trend, anchor))
 	case "Discount":
 		out = append(out, fmt.Sprintf("Downtrend into a discount: VWAP (7d) is %.1f%% under VWAP (30d) and %s.", -vt.Trend, anchor))
 	case "Falling":

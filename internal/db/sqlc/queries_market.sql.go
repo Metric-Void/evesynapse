@@ -5156,7 +5156,7 @@ const listValueTrendForTypes = `-- name: ListValueTrendForTypes :many
 SELECT p.type_id, p.mark,
        COALESCE(s.traded_avg_7d, 0)::double precision AS traded_avg_7d,
        COALESCE(s.traded_avg_30d, 0)::double precision AS traded_avg_30d,
-       s.ma_trend_pct, v.chg_7d, tv.est_sell AS true_value
+       s.ma_trend_pct, v.chg_7d, v.swing_30d, tv.est_sell AS true_value
 FROM market_item_prices p
 LEFT JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_id
 LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
@@ -5176,12 +5176,13 @@ type ListValueTrendForTypesRow struct {
 	TradedAvg30d float64         `json:"traded_avg_30d"`
 	MaTrendPct   sql.NullFloat64 `json:"ma_trend_pct"`
 	Chg7d        sql.NullFloat64 `json:"chg_7d"`
+	Swing30d     sql.NullFloat64 `json:"swing_30d"`
 	TrueValue    sql.NullFloat64 `json:"true_value"`
 }
 
 // The estimated value (Mark), the stored VWAP (7d) / VWAP (30d) and
-// their trend (schema 220), the value's 7-day move (schema 214) and the
-// stored true value (contract evidence; NULL with none) for a bounded
+// their trend (schema 220), the value's 7-day move and Volatility (30d)
+// (schema 214) and the stored true value (contract evidence; NULL with none) for a bounded
 // list of types in one region: Trade Ideas pairs momentum
 // with the value anchor (markethistory.ReadValueTrend) on its rows.
 func (q *Queries) ListValueTrendForTypes(ctx context.Context, arg ListValueTrendForTypesParams) ([]ListValueTrendForTypesRow, error) {
@@ -5200,6 +5201,7 @@ func (q *Queries) ListValueTrendForTypes(ctx context.Context, arg ListValueTrend
 			&i.TradedAvg30d,
 			&i.MaTrendPct,
 			&i.Chg7d,
+			&i.Swing30d,
 			&i.TrueValue,
 		); err != nil {
 			return nil, err

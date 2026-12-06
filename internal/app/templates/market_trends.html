@@ -168,7 +168,7 @@
     <div><dt>Estimated value vs VWAP (7d)</dt><dd>{{if .VsValue.Text}}<span class="mt-chg {{.VsValue.Dir}}">{{.VsValue.Text}}</span>{{else}}-{{end}}</dd></div>
     <div><dt>Trend vs value</dt><dd>{{if .Signal}}<span class="tr-sig tr-sig-{{.Signal}}">{{.Signal}}</span>{{else}}-{{end}}</dd></div>
   </dl>
-  <p class="insp-note">VWAP from ESI market history in {{$.MarketTrends.RegionName}}. Supported: rising with the estimated value no more than 5% above VWAP (7d). Stretched: rising with the estimated value over 5% above VWAP (7d). Discount: falling with the estimated value over 5% under VWAP (7d).</p>
+  <p class="insp-note">VWAP from ESI market history in {{$.MarketTrends.RegionName}}. Each item's band is its Volatility (30d), at least 2% (5% without one). Supported: rising with the estimated value within the band of VWAP (7d). Stretched: rising, value above the band. Pullback: rising, value under the band. Discount: falling, value under the band. Rebound: falling, value above the band.</p>
   <h4 class="tr-h">Activity and confirmation</h4>
   <dl class="insp-facts">
     <div><dt>ISK traded/day (7d avg)</dt><dd>{{.ISKTradedDay}} ISK</dd></div>

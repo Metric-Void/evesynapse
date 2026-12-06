@@ -337,7 +337,7 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 			if t.TrueValue.Valid && t.TrueValue.Float64 > 0 {
 				row.True = esi.FormatISK(t.TrueValue.Float64)
 			}
-			if vt, ok := markethistory.ReadValueTrend(t.Mark, t.TradedAvg7d, t.TradedAvg30d, t.MaTrendPct); ok && vt.HasTrend {
+			if vt, ok := markethistory.ReadValueTrend(t.Mark, t.TradedAvg7d, t.TradedAvg30d, t.MaTrendPct, t.Swing30d); ok && vt.HasTrend {
 				row.Trend = fmt.Sprintf("%+.1f%%", vt.Trend)
 				row.VsValue = fmt.Sprintf("%+.1f%%", vt.Gap)
 				row.Signal = vt.Label
