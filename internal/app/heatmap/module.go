@@ -65,5 +65,11 @@ func BuildView(ctx context.Context, deps module.Deps, q map[string][]string) *Vi
 func (p *page) handleHeatmap(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := &PageData{ShellData: p.deps.PublicShell(ctx), Heatmap: p.buildView(ctx, r.URL.Query())}
+	data.HeadMeta = p.deps.HeadMeta(module.PageMeta{
+		Title:         "Sector HMAP",
+		Description:   "A trade hub's EVE Online market as a heatmap of sectors: the most traded items sized by ISK traded and colored by how their estimated value moved.",
+		CanonicalPath: "/market/heatmap/",
+		ImagePath:     data.Heatmap.CardPath,
+	})
 	p.deps.Render(ctx, w, http.StatusOK, "market_heatmap.html", data)
 }

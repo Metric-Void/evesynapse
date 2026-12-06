@@ -37,6 +37,7 @@ html.js .hm-go { display: none; }
 
 .hm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; }
 .hm-sum { margin: 0; font-size: var(--fs-sm); }
+.hm-bar-act { display: inline-flex; align-items: center; gap: 0.5rem; }
 .hm-meta { color: var(--muted); font-size: var(--fs-xs); }
 
 .hm-legend {

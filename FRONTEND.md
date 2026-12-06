@@ -134,7 +134,10 @@ supports them). Any element with `data-share-card="{id}"` opens
 it through `EveSynapseModal`; an opener may carry
 `data-share-image`, `data-share-link`, `data-share-download` and
 `data-share-name` to point the dialog at another card (the
-fitting tool does, once a fit has a page). Card routes answer
+fitting tool does, once a fit has a page). A `ShareCard` with a
+`URL` adds the page's full address in a read-only box with its own
+Copy URL button (the shared `data-copy` handler) above the actions;
+the Sector HMAP's share uses it, the link carrying the map's filters. Card routes answer
 `?download=1` with an attachment disposition.
 
 ### Tabs

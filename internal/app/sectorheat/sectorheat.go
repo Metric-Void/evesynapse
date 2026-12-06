@@ -39,6 +39,15 @@ var Sectors = []SectorDef{
 	{"modules", "Modules & Implants"},
 }
 
+
+// PresetSectors are the sector sets the map's presets show; a preset
+// not listed (the full economy) shows every sector.
+var PresetSectors = map[string][]string{
+	"industry": {"minerals", "pi_fuel", "moon"},
+	"ships":    {"ships"},
+	"plex":     {"plex"},
+}
+
 // Metric is one move a map can be colored by; Limit is the move that
 // takes the full color.
 type Metric struct {
@@ -225,11 +234,34 @@ func FromRow(r db.ListMarketSectorHeatRow) Input {
 		ISKTraded: r.IskTraded7d, DepthISK: r.DepthIsk, SupplyDown: r.SupplyDown}
 }
 
+// Step is the tile's color step, -6 to 6 (0 flat or no figure), the
+// number behind its Heat class.
+func (t Tile) Step() int {
+	var n int
+	if _, err := fmt.Sscanf(strings.TrimPrefix(strings.TrimPrefix(t.Heat, "hm-up-"), "hm-dn-"), "%d", &n); err != nil {
+		return 0
+	}
+	if strings.HasPrefix(t.Heat, "hm-dn-") {
+		return -n
+	}
+	return n
+}
+
+// HasValue reports whether the tile has a figure for its coloring.
+func (t Tile) HasValue() bool { return t.hasVal }
+
 // Layout groups tiles by sector in the given order (at most perSector
 // each, in the order given), lays the sectors out by their summed
 // weight, then each sector's tiles in the space under its head band.
 // sectorHref links a sector's head; it may return "".
 func Layout(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key string) string) []Sector {
+	return LayoutIn(tiles, order, perSector, sectorHref, mapW, mapH, headerUnits)
+}
+
+// LayoutIn is Layout in a box of boxW by boxH units whose sectors keep
+// head units for their label band: the share card lays out in its own
+// wider box so its tiles keep their shape.
+func LayoutIn(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key string) string, boxW, boxH, head float64) []Sector {
 	by := map[string][]Tile{}
 	for _, t := range tiles {
 		by[t.SectorKey] = append(by[t.SectorKey], t)
@@ -262,12 +294,13 @@ func Layout(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key 
 		shown = append(shown, out)
 		weights = append(weights, sum)
 	}
-	boxes := squarify(weights, rect{W: mapW, H: mapH})
+	boxes := squarify(weights, rect{W: boxW, H: boxH})
+	unit := boxW / mapW // the name and figure thresholds are in 160-wide units
 	for i := range shown {
 		b := boxes[i]
-		shown[i].Left, shown[i].Top = pct(b.X, mapW), pct(b.Y, mapH)
-		shown[i].W, shown[i].H = pct(b.W, mapW), pct(b.H, mapH)
-		inner := rect{W: b.W, H: math.Max(b.H-headerUnits, 0.1)}
+		shown[i].Left, shown[i].Top = pct(b.X, boxW), pct(b.Y, boxH)
+		shown[i].W, shown[i].H = pct(b.W, boxW), pct(b.H, boxH)
+		inner := rect{W: b.W, H: math.Max(b.H-head, 0.1)}
 		tw := make([]float64, len(shown[i].Tiles))
 		for k, t := range shown[i].Tiles {
 			tw[k] = t.weight
@@ -277,8 +310,8 @@ func Layout(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key 
 			t.Left, t.Top = pct(r.X, inner.W), pct(r.Y, inner.H)
 			t.W, t.H = pct(r.W, inner.W), pct(r.H, inner.H)
 			// In map units: about 11 by 4.5 holds a name, 7 by 2.6 a figure.
-			t.ShowName = r.W >= 11 && r.H >= 4.5
-			t.ShowFigures = r.W >= 7 && r.H >= 2.6
+			t.ShowName = r.W >= 11*unit && r.H >= 4.5*unit
+			t.ShowFigures = r.W >= 7*unit && r.H >= 2.6*unit
 		}
 	}
 	return shown

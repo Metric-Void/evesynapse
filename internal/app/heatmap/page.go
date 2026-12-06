@@ -30,12 +30,6 @@ var presets = []struct{ Key, Label string }{
 	{"watch", "Watchlist"},
 }
 
-var presetSectors = map[string][]string{
-	"industry": {"minerals", "pi_fuel", "moon"},
-	"ships":    {"ships"},
-	"plex":     {"plex"},
-}
-
 var sizes = []struct{ Key, Label string }{
 	{"isk", "ISK traded (7d)"},
 	{"depth", "Depth (ISK)"},
@@ -80,6 +74,11 @@ type View struct {
 	Inspect    *sectorheat.Tile
 	CloseHref  string
 	Depth      string // the console's depth: "1" with the inspector open
+	// Share is the share dialog: the map's card as the filters draw it
+	// and the page's link with those filters; CardPath is that card,
+	// the page's og:image.
+	Share    *module.ShareCard
+	CardPath string
 }
 
 func choiceKey(q map[string][]string, name, fallback string, allowed func(string) bool) string {
@@ -181,6 +180,25 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 		{Key: "table", Label: "Table", Href: set("view", "table", "map"), Active: v.ViewMode == "table"},
 	}
 	v.FullHref = set("sector", "", "")
+	// The share link and its card carry the map's filters (not the
+	// typed filter, the view or a pick; a watchlist is a pilot's own).
+	share := url.Values{}
+	share.Set("region", strconv.FormatInt(regionID, 10))
+	for _, k := range []string{"color", "size", "set", "sector"} {
+		if val := state.Get(k); val != "" && !(k == "set" && val == "watch") {
+			share.Set(k, val)
+		}
+	}
+	sharePath := "/market/heatmap/?" + share.Encode()
+	v.CardPath = "/market/heatmap/card.png?" + share.Encode()
+	slug := strings.ToLower(strings.ReplaceAll(regionName, " ", "-"))
+	v.Share = &module.ShareCard{
+		ID: "hm-share", Title: "Share this heatmap",
+		Lead:  "The map as it is set now: region, coloring, size and preset. The link opens the same view.",
+		Image: v.CardPath, Download: v.CardPath + "&download=1", Width: 1200, Height: 630,
+		Alt: "Sector heatmap of " + regionName, Link: sharePath, FileName: "evesynapse-hmap-" + slug + ".png",
+		URL: p.deps.SiteURL(sharePath),
+	}
 
 	inputs, asOf := p.readInputs(ctx, regionID, userID, v)
 	v.HasData = len(inputs) > 0 || v.Preset == "watch"
@@ -273,7 +291,7 @@ func (p *page) readInputs(ctx context.Context, regionID, userID int64, v *View) 
 		maxRank = tilesZoomed
 	}
 	keep := map[string]bool{}
-	for _, k := range presetSectors[v.Preset] {
+	for _, k := range sectorheat.PresetSectors[v.Preset] {
 		keep[k] = true
 	}
 	rows, err := p.queries.ListMarketSectorHeat(ctx, db.ListMarketSectorHeatParams{RegionID: regionID, MaxRank: maxRank})
