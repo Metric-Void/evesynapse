@@ -21,7 +21,8 @@
       });
     },
     // iskCompact mirrors Go's humanize.ISKCompact, the one compact
-    // ISK form: "312.40M", "1.27B", "940.00K"; whole under 1,000.
+    // ISK form: "312.40 M", "1.27 B", "940.00 K" (a no-break space
+    // before the unit); whole under 1,000.
     iskCompact: function (v) {
       var neg = v < 0;
       if (neg) v = -v;
@@ -29,7 +30,7 @@
       var units = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
       for (var i = 0; i < units.length; i++) {
         if (v >= units[i][0] * 0.999995) {
-          out = (v / units[i][0]).toFixed(2) + units[i][1];
+          out = (v / units[i][0]).toFixed(2) + "\u00a0" + units[i][1];
           break;
         }
       }

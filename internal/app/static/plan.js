@@ -37,9 +37,9 @@ function iskC(cents) {
   var neg = cents < 0;
   var f = Math.abs(cents) / 100;
   var s;
-  if (f >= 1e9) s = (f / 1e9).toFixed(2) + "B";
-  else if (f >= 1e6) s = (f / 1e6).toFixed(2) + "M";
-  else if (f >= 1e3) s = (f / 1e3).toFixed(2) + "K";
+  if (f >= 1e9) s = (f / 1e9).toFixed(2) + "\u00a0B";
+  else if (f >= 1e6) s = (f / 1e6).toFixed(2) + "\u00a0M";
+  else if (f >= 1e3) s = (f / 1e3).toFixed(2) + "\u00a0K";
   else s = f.toFixed(2);
   return (neg ? "-" : "") + s + " ISK";
 }

@@ -281,7 +281,7 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		"&#43;1 hub",
 		"Beta Confirmed Single",
 		"Zeta Spread Leader",
-		"100.00M ISK",
+		"100.00\u00a0M ISK",
 	)
 	for _, excluded := range []string{"Gamma Manipulated Spike", "Delta Short Hold", "Epsilon Low Vol Ratio"} {
 		if strings.Contains(body, excluded) {
@@ -294,7 +294,7 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	if recDom.Code != http.StatusOK {
 		t.Fatalf("GET /market/trends/?region=10000043 = %d", recDom.Code)
 	}
-	mustContain(t, "Domain default", recDom.Body.String(), "Eta Domain Mover", "20.00M ISK")
+	mustContain(t, "Domain default", recDom.Body.String(), "Eta Domain Mover", "20.00\u00a0M ISK")
 
 	// 3) Spread profit sort ranks Zeta Spread Leader #1.
 	recProfit := get(app, nil, "/market/trends/?sort=spread_profit")
@@ -341,7 +341,7 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	changesBody := recChanges.Body.String()
 	mustContain(t, "What changed (default floors)", changesBody,
 		"Alpha Confirmed Multi",
-		"100.00M ISK",
+		"100.00\u00a0M ISK",
 	)
 	if strings.Contains(changesBody, "Gamma Manipulated Spike") {
 		t.Errorf("What changed with default 100M ISK / 10 trades floor leaked Gamma Manipulated Spike")

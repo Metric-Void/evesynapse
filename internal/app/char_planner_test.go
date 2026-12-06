@@ -214,7 +214,7 @@ func TestPlannerRendersFromLocalData(t *testing.T) {
 		// (1,050 at the widget, 50 at the component): 111.83 + 5.33.
 		"142.16 ISK", // landed: 25.00 materials + 117.16 fees
 		"857.84 ISK", // margin: 1,000.00 value − 142.16 landed
-		"2.74K ISK/hour",
+		"2.74\u00a0K ISK/hour",
 		"facility tax 0.25% · SCC surcharge 4%",
 		"materials &#43; fees", // html/template escapes the plus
 		"Building saves 857.84 ISK",
