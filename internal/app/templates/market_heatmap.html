@@ -44,7 +44,7 @@
   <div class="hm-map" role="list" aria-label="Sectors">
     {{range $h.Sectors}}
     <section class="hm-sector" role="listitem" data-left="{{.Left}}" data-top="{{.Top}}" data-w="{{.W}}" data-h="{{.H}}" aria-label="{{.Label}}">
-      <header class="hm-sector-head">{{if .Href}}<a href="{{.Href}}" title="Zoom into {{.Label}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}{{if .Change}}<span class="mt-chg {{.Dir}}">{{.Change}}</span>{{end}}</header>
+      <div class="hm-sector-head">{{if .Href}}<a href="{{.Href}}" title="Zoom into {{.Label}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}{{if .Change}}<span class="mt-chg {{.Dir}}">{{.Change}}</span>{{end}}</div>
       <div class="hm-tiles">
         {{range .Tiles}}
         <a class="hm-tile {{.Heat}}{{if .Shock}} hm-shock{{end}}{{if .Picked}} on{{end}}" href="{{.PickHref}}" data-l-step="in" data-left="{{.Left}}" data-top="{{.Top}}" data-w="{{.W}}" data-h="{{.H}}" data-search="{{.Name}} {{.Sector}}" title="{{.Name}}: {{if .Value}}{{.Value}} ({{$h.ColorLabel}}), {{end}}estimated value {{.Mark}} ISK, {{.ISKTraded}} ISK traded in 7 days{{if .Shock}}. {{.ShockText}}{{end}}">
