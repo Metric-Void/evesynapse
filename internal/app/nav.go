@@ -230,7 +230,7 @@ var sectionGroups = map[string][]navGroup{
 	},
 	"market": {
 		{"Browse", []string{"/market/", "/contracts/search/", "/market/lp/"}},
-		{"Tools & Analysis", []string{"/market/trends/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/leaderboard/"}},
+		{"Tools & Analysis", []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/leaderboard/"}},
 		{"My Finances", []string{"/orders/", "/contracts/", "/profit/"}},
 	},
 	"intel": {

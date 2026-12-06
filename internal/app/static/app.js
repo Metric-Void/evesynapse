@@ -3155,6 +3155,7 @@
     { name: "Contract Search", url: "/contracts/search/" },
     { name: "LP Store", url: "/market/lp/" },
     { name: "Market Trends", url: "/market/trends/" },
+    { name: "Sector HMAP", url: "/market/heatmap/" },
     { name: "Market Baskets", url: "/market/baskets/" },
     { name: "Trade Ideas", url: "/market/ideas/" },
     { name: "Spread Scanner", url: "/market/scanner/" },
@@ -4236,6 +4237,7 @@
   // per-element numbers ride data-* attributes and are applied here
   // through the CSSOM (which the policy allows):
   //   data-w         fill width of a bar, percent
+  //   data-h         height, percent (a treemap tile beside data-w)
   //   data-left      absolute position from the left, percent
   //   data-top       absolute position from the top, percent
   //   data-rot       rotation in degrees; an element with data-rot
@@ -4260,6 +4262,8 @@
   function applyGeometry(el) {
     var w = geometryNumber(el, "data-w");
     if (w !== null) el.style.width = Math.min(Math.max(w, 0), 100) + "%";
+    var h = geometryNumber(el, "data-h");
+    if (h !== null) el.style.height = Math.min(Math.max(h, 0), 100) + "%";
     var left = geometryNumber(el, "data-left");
     if (left !== null) el.style.left = left + "%";
     var top = geometryNumber(el, "data-top");
@@ -4270,7 +4274,7 @@
     if (pad !== null && pad >= 0) el.style.paddingLeft = pad + "px";
   }
 
-  var GEOMETRY_SELECTOR = "[data-w],[data-left],[data-top],[data-rot],[data-pad-left]";
+  var GEOMETRY_SELECTOR = "[data-w],[data-h],[data-left],[data-top],[data-rot],[data-pad-left]";
 
   function applyDataGeometry(root) {
     if (!root || root.nodeType !== 1) return;

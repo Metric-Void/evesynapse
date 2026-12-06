@@ -17,6 +17,7 @@ import (
 	"evesynapse/internal/app/doctrines"
 	"evesynapse/internal/app/fitting"
 	"evesynapse/internal/app/groups"
+	"evesynapse/internal/app/heatmap"
 	"evesynapse/internal/app/intel"
 	"evesynapse/internal/app/leaderboard"
 	"evesynapse/internal/app/mail"
@@ -54,6 +55,7 @@ var All = []Entry{
 	{"calendar", calendar.Module},
 	{"contacts", contacts.Module},
 	{"scanner", scanner.Module},
+	{"heatmap", heatmap.Module},
 	{"tradefinder", tradefinder.Module},
 	{"leaderboard", leaderboard.Module},
 	{"restock", restock.Module},

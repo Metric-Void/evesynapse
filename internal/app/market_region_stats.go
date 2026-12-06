@@ -1315,6 +1315,11 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			}); err != nil {
 				return res, fmt.Errorf("change feed: %w", err)
 			}
+			// The Sector HMAP's tiles (schema 225), after the change
+			// feed so a fresh supply drop marks its tile.
+			if err := qtx.RefreshMarketSectorHeat(ctx, db.RefreshMarketSectorHeatParams{RegionID: regionID, Now: now}); err != nil {
+				return res, fmt.Errorf("sector heat: %w", err)
+			}
 		}
 	}
 	if extras {

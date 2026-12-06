@@ -975,8 +975,9 @@ away, and the token follows it.
 
 CSP forbids inline `style`, so per-element numbers ride
 attributes and app.js applies them through the CSSOM:
-`data-w` (bar fill width, %), `data-left` / `data-top`
-(position, %), `data-rot` (rotation, deg, the element is also
+`data-w` (bar fill width, %), `data-h` (height, %; with
+`data-w`, `data-left` and `data-top` it places a treemap tile),
+`data-left` / `data-top` (position, %), `data-rot` (rotation, deg, the element is also
 centered on its point), `data-pad-left` (indent, px). Applied
 at load and again for injected markup. If a number describes
 an element, it goes in one of these, never in a style
