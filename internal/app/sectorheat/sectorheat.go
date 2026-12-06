@@ -288,7 +288,7 @@ func LayoutIn(tiles []Tile, order []SectorDef, perSector int, sectorHref func(ke
 			out.Href = sectorHref(sc.Key)
 		}
 		if wsum > 0 {
-			out.Change, out.Dir = fmt.Sprintf("%+.1f%%", wmove/wsum), dir(wmove/wsum)
+			out.Change, out.Dir = signed(wmove/wsum, "%"), dir(wmove/wsum)
 		}
 		shown = append(shown, out)
 		weights = append(weights, sum)
@@ -333,20 +333,28 @@ func heatClass(v, limit float64, has bool) string {
 	return "hm-dn-" + strconv.Itoa(step)
 }
 
-func sigmaText(v float64) string { return fmt.Sprintf("%+.1f sigma", v) }
+// signed is a figure with its sign, a move that rounds to zero unsigned.
+func signed(v float64, unit string) string {
+	if math.Abs(v) < 0.05 {
+		return "0.0" + unit
+	}
+	return fmt.Sprintf("%+.1f", v) + unit
+}
+
+func sigmaText(v float64) string { return signed(v, " sigma") }
 
 func metricText(key string, v float64) string {
 	if key == "sigma" {
 		return sigmaText(v)
 	}
-	return fmt.Sprintf("%+.1f%%", v)
+	return signed(v, "%")
 }
 
 func pctText(v sql.NullFloat64) string {
 	if !v.Valid {
 		return ""
 	}
-	return fmt.Sprintf("%+.1f%%", v.Float64)
+	return signed(v.Float64, "%")
 }
 
 func dir(v float64) string {
