@@ -16,13 +16,7 @@
   </section>{{end}}
   {{if .Resists}}<section class="l-panel is-defense">
     <h3>Defense</h3>
-    <div class="fit-resists">
-      <div class="fit-res-head" aria-hidden="true"><span></span><span class="res-em">EM</span><span class="res-th">TH</span><span class="res-kin">KIN</span><span class="res-exp">EXP</span></div>
-      {{range .Resists}}<div class="fit-res-row">
-        <div class="fit-res-layer"><strong>{{.Layer}}</strong>{{if .HP}} <small>{{.HP}}</small>{{end}}</div>
-        {{range .Cells}}<span class="fit-res res-{{.Kind}}" title="{{.Text}}"><svg class="is-res-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{printf "%.1f" .Pct}}" height="1"/></svg><b>{{.Text}}</b></span>{{end}}
-      </div>{{end}}
-    </div>
+    {{template "ui-resists" .ResistsView}}
   </section>{{end}}
 </div>{{end}}
 
@@ -38,7 +32,7 @@
   <div class="is-sections">
     {{range .Sections}}<div class="is-sec">
       <h4>{{.Title}}</h4>
-      <dl class="is-dl">{{range .Rows}}<div{{if .Kind}} class="k-{{.Kind}}"{{end}}><dt>{{if .Kind}}<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg>{{end}}{{.Label}}</dt><dd>{{if .Link}}<a href="{{.Link}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{if .BaseValue}} <small class="fit-tip-base">{{if .Delta}}{{.Delta}} · {{end}}base {{.BaseValue}}</small>{{end}}</dd></div>{{end}}</dl>
+      <div class="attr-list attr-list--lined">{{range .Rows}}{{template "ui-attr-row" .Attr}}{{end}}</div>
     </div>{{end}}
   </div>
 </section>{{end}}
@@ -75,43 +69,4 @@
   </table>
   </div>
   <p class="ib-note">Highlighted figures beat the selected item; red ones trail it. Prices at The Forge from our own swept orders. Any other source is named under the figure.</p>
-{{end}}{{end}}
-
-{{/* Compact color-coded item stats for inspectors (items_sheet.go
-     buildItemBasicStats): reuses the fitting tool's .fit-tip-lines,
-     .k-* color kinds, #fg-* glyphs, and .res-* resist bars. */}}
-{{define "item-basic-stats"}}{{with .}}
-  {{if .Slot}}<div class="is-mini-tags"><span class="lchip">{{.Slot}}</span></div>{{end}}
-  {{if .Slots}}<div class="is-mini-slots">{{range .Slots}}<span class="lchip"><i>{{.Label}}</i> {{.Value}}</span>{{end}}</div>{{end}}
-  {{if .Resists}}
-  <div class="fit-tip-lines is-mini-resists">
-    {{range .Resists}}
-    {{$layer := "structure"}}{{if eq .Layer "Shield"}}{{$layer = "shield"}}{{else if eq .Layer "Armor"}}{{$layer = "armor"}}{{end}}
-    <div class="fit-tip-res k-{{$layer}}">
-      <svg class="fit-tip-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{$layer}}"/></svg>
-      <span class="fit-tip-k" title="{{.Layer}}{{if .HP}} ({{.HP}}){{end}}">{{.Layer}}</span>
-      {{range .Cells}}<span class="fit-tip-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}"><span class="fit-tip-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
-    </div>
-    {{end}}
-  </div>
-  {{end}}
-  {{if .Lines}}
-  <div class="fit-tip-lines">
-    {{range .Lines}}
-      {{if .Resists}}
-      <div class="fit-tip-res k-{{.Layer}}">
-        <svg class="fit-tip-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Layer}}"/></svg>
-        <span class="fit-tip-k">{{.Label}}</span>
-        {{range .Resists}}<span class="fit-tip-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%{{if .BaseText}} (base {{.BaseText}}%){{end}}"><span class="fit-tip-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
-      </div>
-      {{else}}
-      <div class="fit-tip-line{{if .Kind}} k-{{.Kind}}{{end}}">
-        <svg class="fit-tip-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Kind}}<use href="#fg-{{.Kind}}"/>{{end}}</svg>
-        <span class="fit-tip-k">{{.Label}}</span>
-        <span class="fit-tip-v{{if .Changed}}{{if .Good}} good{{else}} bad{{end}}{{end}}">{{.Value}}{{if .BaseValue}} <small class="fit-tip-base">{{if .Delta}}{{.Delta}} · {{end}}base {{.BaseValue}}</small>{{end}}</span>
-      </div>
-      {{end}}
-    {{end}}
-  </div>
-  {{end}}
 {{end}}{{end}}

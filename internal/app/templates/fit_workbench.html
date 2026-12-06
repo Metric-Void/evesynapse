@@ -285,15 +285,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
 
     <section class="fit-panel" aria-label="Defense">
       <h5>Defense <span class="fit-panel-side"><span class="fit-ehp">{{.EHPOmni}}</span> <abbr title="Effective hit points">EHP</abbr></span></h5>
-      <div class="fit-resists">
-        <div class="fit-res-head" aria-hidden="true"><span></span><span class="res-em">EM</span><span class="res-th">TH</span><span class="res-kin">KIN</span><span class="res-exp">EXP</span></div>
-        {{range .Tank}}
-        <div class="fit-res-row">
-          <div class="fit-res-layer" data-fit-fig="{{.Fig}}"><strong>{{.Layer}}</strong> <small>{{.HP}} HP · {{.EHP}} EHP</small></div>
-          {{range .Resists}}<span class="fit-res res-{{.Kind}}" title="{{.Text}}"><span data-w="{{printf "%.1f" .Pct}}"></span><b>{{.Text}}</b></span>{{end}}
-        </div>
-        {{end}}
-      </div>
+      {{template "ui-resists" .TankView}}
       <dl class="fit-kv fit-kv-2">
         <div><dt class="k-shield">{{template "fit-g" "shield"}}Shield recharge</dt><dd data-fit-fig="shieldreg">{{.ShieldReg}} at peak</dd></div>
         <div><dt class="k-shieldboost">{{template "fit-g" "shieldboost"}}Shield boosting</dt><dd data-fit-fig="shieldboost">{{.ShieldBoost}}</dd></div>

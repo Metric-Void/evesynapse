@@ -288,6 +288,9 @@ var FitSheet = (function () {
 // carries states; read-only surfaces do neither, so their
 // tooltips are information-only by construction.
 var FitTipUI = (function () {
+  // Rows carry the shared attribute classes (attr-row, attr-g,
+  // attr-k, attr-v, attr-res, attr-rc: item_primitives.css) beside
+  // the fit-tip-* ones the workbench's rules and scripts still use.
   // Glyphs: one small line drawing per kind of figure, coloured by
   // the kind. The drawings are the shared fg-* symbols in base.html,
   // the same ones the workbench's templates use; the kind of each
@@ -297,7 +300,7 @@ var FitTipUI = (function () {
     var svg = document.createElementNS(SVGNS, "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("class", "fit-tip-g");
+    svg.setAttribute("class", "fit-tip-g attr-g");
     if (kind) {
       var use = document.createElementNS(SVGNS, "use");
       use.setAttribute("href", "#fg-" + kind);
@@ -308,13 +311,13 @@ var FitTipUI = (function () {
   // One label/figure row; kind picks its glyph and colour.
   function lineRow(label, value, kind, cls) {
     var r = document.createElement("div");
-    r.className = "fit-tip-line" + (kind ? " k-" + kind : "");
+    r.className = "fit-tip-line attr-row" + (kind ? " k-" + kind : "");
     r.appendChild(glyph(kind));
     var k = document.createElement("span");
-    k.className = "fit-tip-k";
+    k.className = "fit-tip-k attr-k";
     k.textContent = label;
     var v = document.createElement("span");
-    v.className = "fit-tip-v" + (cls ? " " + cls : "");
+    v.className = "fit-tip-v attr-v" + (cls ? " " + cls : "");
     v.textContent = value;
     r.appendChild(k);
     r.appendChild(v);
@@ -326,20 +329,20 @@ var FitTipUI = (function () {
   var LAYER_NAMES = { shield: "Shield", armor: "Armor", structure: "Hull", bonus: "Resist bonus" };
   function resistRow(layer, figs) {
     var r = document.createElement("div");
-    r.className = "fit-tip-res k-" + layer;
+    r.className = "fit-tip-res attr-res k-" + layer;
     r.appendChild(glyph(layer));
     var k = document.createElement("span");
-    k.className = "fit-tip-k";
+    k.className = "fit-tip-k attr-k";
     k.textContent = LAYER_NAMES[layer] || layer;
     r.appendChild(k);
     for (var i = 0; i < 4; i++) {
       var raw = String(figs[i] || "0");
       var n = Math.abs(parseFloat(raw)) || 0;
       var c = document.createElement("span");
-      c.className = "fit-tip-rc res-" + RES_KINDS[i];
+      c.className = "fit-tip-rc attr-rc res-" + RES_KINDS[i];
       c.title = RES_KINDS[i].toUpperCase() + " " + raw + "%";
       var bar = document.createElement("span");
-      bar.className = "fit-tip-rbar";
+      bar.className = "fit-tip-rbar attr-rbar";
       bar.style.width = Math.min(100, n) + "%";
       var t = document.createElement("span");
       t.textContent = raw.charAt(0) === "+" ? raw : String(Math.round(n * 10) / 10);

@@ -735,10 +735,10 @@ func TestAssetsInspectorShowsLinksAndBasicStats(t *testing.T) {
 		`href="/items/type/2281/">Item Details</a>`,
 		`href="/contracts/search/?item_type=2281">Contracts</a>`,
 		`Mid slot`,
-		`fit-tip-line k-cpu`,
-		`fit-tip-line k-powergrid`,
-		`fit-tip-res k-bonus`,
-		`data-w="32.5"`,
+		`attr-row k-cpu`,
+		`attr-row k-powergrid`,
+		`attr-res k-bonus`,
+		`<rect width="32.5"`,
 	)
 
 	// A mutated singleton shows its rolled stats against the base module,
@@ -755,8 +755,8 @@ func TestAssetsInspectorShowsLinksAndBasicStats(t *testing.T) {
 		`base 36 tf`,
 		`10.45 km`,
 		`base 9,000 m`,
-		`fit-tip-v good`,
-		`fit-tip-v bad`,
+		`attr-v good`,
+		`attr-v bad`,
 	)
 	if strings.Contains(abBody, `item_type=47732`) {
 		t.Error("abyssal contracts link fell back to generic item_type instead of family")

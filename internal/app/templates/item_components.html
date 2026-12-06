@@ -26,7 +26,7 @@
 <div class="attr-res{{if .Layer}} k-{{.Layer}}{{end}}">
   <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Layer}}<use href="#fg-{{.Layer}}"/>{{end}}</svg>
   <span class="attr-k">{{.Label}}</span>
-  {{range .Resists}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%{{if .BaseText}} (base {{.BaseText}}%){{end}}"><span class="attr-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
+  {{range .Resists}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%{{if .BaseText}} (base {{.BaseText}}%){{end}}"><svg class="attr-rbar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{printf "%.1f" .Pct}}" height="1"/></svg><span>{{.Text}}</span></span>{{end}}
 </div>
 {{else}}
 <div class="attr-row{{if .Kind}} k-{{.Kind}}{{end}}">
@@ -36,17 +36,25 @@
 </div>
 {{end}}{{end}}{{end}}
 
-{{define "ui-resists"}}{{with .}}{{if .Rows}}
-<div class="attr-resists{{if .Full}} attr-resists--full{{end}}">
+{{define "ui-resists"}}{{with .}}{{if .Rows}}{{if .Full}}
+<div class="attr-resists attr-resists--full">
+  <div class="attr-res-head" aria-hidden="true"><span></span><span class="res-em">EM</span><span class="res-th">TH</span><span class="res-kin">KIN</span><span class="res-exp">EXP</span></div>
+  {{range .Rows}}<div class="attr-res">
+    <div class="attr-res-layer"{{with .Fig}} data-fit-fig="{{.}}"{{end}}><strong>{{.Layer}}</strong>{{if .HP}} <small>{{.HP}}</small>{{end}}</div>
+    {{range .Cells}}<span class="attr-rc res-{{.Kind}}" title="{{.Text}}{{if .BaseText}} (base {{.BaseText}}){{end}}"><svg class="attr-rbar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{printf "%.1f" .Pct}}" height="1"/></svg><b>{{.Text}}</b></span>{{end}}
+  </div>{{end}}
+</div>
+{{else}}
+<div class="attr-resists">
   {{range .Rows}}
   <div class="attr-res k-{{.Kind}}">
     <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg>
     <span class="attr-k" title="{{.Layer}}{{if .HP}} ({{.HP}}){{end}}">{{.Layer}}</span>
-    {{range .Cells}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}{{if .BaseText}} (base {{.BaseText}}){{end}}"><span class="attr-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
+    {{range .Cells}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}{{if .BaseText}} (base {{.BaseText}}){{end}}"><svg class="attr-rbar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{printf "%.1f" .Pct}}" height="1"/></svg><span>{{.Text}}</span></span>{{end}}
   </div>
   {{end}}
 </div>
-{{end}}{{end}}{{end}}
+{{end}}{{end}}{{end}}{{end}}
 
 {{define "ui-item-stats"}}{{with .}}<div class="itm-stats">
   {{if .Slot}}<div class="itm-stats-tags"><span class="lchip">{{.Slot}}</span></div>{{end}}

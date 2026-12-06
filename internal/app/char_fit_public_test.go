@@ -66,7 +66,7 @@ func TestPublicFitPageMirrorsTool(t *testing.T) {
 		"Fixture Blaster",
 		`class="fit-glance"`,
 		`>DPS</abbr>`,
-		`class="fit-resists"`,
+		`class="attr-resists attr-resists--full"`,
 		"Effective hit points",
 		"with All V's skills",
 		// The page's own extras stay.

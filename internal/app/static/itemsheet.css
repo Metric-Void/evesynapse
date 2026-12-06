@@ -22,10 +22,8 @@
 .is-bonus li { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; line-height: 1.45; }
 .is-fig { color: var(--gold); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
-/* Resist cells reuse the workbench's; the bar is SVG geometry,
-   filled from the cell's own resist colour. */
-.is-res-bar { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.35; }
-.is-res-bar rect { fill: currentColor; }
+/* The Defense grid and the attribute rows are the shared partials
+   (ui-resists, ui-attr-row in item_components.html). */
 
 /* Definition grid: label left, figure right, one size. */
 .is-dl { margin: 0; display: grid; gap: 0; }
@@ -34,11 +32,6 @@
   padding: 0.3rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm);
 }
 .is-dl dt { color: var(--muted); min-width: 0; }
-/* A row of a kind (k-*, itemsheet.RowKind) leads with the
-   kind's glyph and shows its figure in the kind's colour, as the fit
-   tooltips do. */
-.is-dl dt > .fit-g { margin-right: 0.35rem; }
-.is-dl > [class*="k-"] dd { color: color-mix(in srgb, var(--k) 70%, var(--text)); }
 .is-dl dd { margin: 0; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .is-fits .is-dl dd { --l-gap: var(--space-1); justify-content: flex-end; font-family: inherit; }
 .is-sections { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }

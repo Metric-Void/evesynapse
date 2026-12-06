@@ -92,7 +92,7 @@
 {{define "assets-slotsec"}}
 <div class="slotsec">
   <h4>{{.Title}}{{if .Note}} <small>{{.Note}}</small>{{end}}</h4>
-  {{range .Rows}}<div class="modrow{{if .Highlighted}} on{{end}}"{{if .Highlighted}} aria-current="true"{{end}}><span class="modrow-name"><span class="mq">{{.Qty}} ×</span> {{if .ItemHref}}<a href="{{.ItemHref}}">{{.Name}}</a>{{else if .TypeID}}{{itemLink .TypeID .Name}}{{else}}{{.Name}}{{end}}{{if .Sub}} <small>{{.Sub}}</small>{{end}}</span><span class="modrow-val">{{if .ValueText}}{{.ValueText}} ISK{{if .ValueNote}} <small class="muted">{{.ValueNote}}</small>{{end}}{{else if .ValueNote}}<span class="muted">{{.ValueNote}}</span>{{else}}<span class="muted">no price</span>{{end}}</span></div>{{if .Stats}}<details class="modrow-ab"{{if .Highlighted}} open{{end}}><summary>Rolled stats{{if .RollScore}} · {{.RollScore}}{{end}}</summary><div class="insp-stats">{{template "item-basic-stats" .Stats}}</div>{{if .ContractsHref}}<p class="modrow-ab-links"><a href="{{.ContractsHref}}">Similar abyssal contracts</a></p>{{end}}</details>{{end}}{{end}}
+  {{range .Rows}}<div class="modrow{{if .Highlighted}} on{{end}}"{{if .Highlighted}} aria-current="true"{{end}}><span class="modrow-name"><span class="mq">{{.Qty}} ×</span> {{if .ItemHref}}<a href="{{.ItemHref}}">{{.Name}}</a>{{else if .TypeID}}{{itemLink .TypeID .Name}}{{else}}{{.Name}}{{end}}{{if .Sub}} <small>{{.Sub}}</small>{{end}}</span><span class="modrow-val">{{if .ValueText}}{{.ValueText}} ISK{{if .ValueNote}} <small class="muted">{{.ValueNote}}</small>{{end}}{{else if .ValueNote}}<span class="muted">{{.ValueNote}}</span>{{else}}<span class="muted">no price</span>{{end}}</span></div>{{if .Stats}}<details class="modrow-ab"{{if .Highlighted}} open{{end}}><summary>Rolled stats{{if .RollScore}} · {{.RollScore}}{{end}}</summary><div class="insp-stats">{{template "ui-item-stats" .Stats}}</div>{{if .ContractsHref}}<p class="modrow-ab-links"><a href="{{.ContractsHref}}">Similar abyssal contracts</a></p>{{end}}</details>{{end}}{{end}}
 </div>
 {{end}}
 
@@ -208,7 +208,7 @@
       {{if .AbyssalSource}}<div><dt>Base module</dt><dd><a href="{{.AbyssalSourceHref}}">{{.AbyssalSource}}</a>{{if .BasePriceText}} <small class="muted">({{.BasePriceText}} ISK{{if .BasePriceNote}} · {{.BasePriceNote}}{{end}})</small>{{end}}</dd></div>{{end}}
       {{if .AbyssalMutator}}<div><dt>Mutaplasmid</dt><dd><a href="{{.AbyssalMutatorHref}}">{{.AbyssalMutator}}</a></dd></div>{{end}}
     </dl>
-    {{$isAbyssal := .AbyssalSource}}{{with .Stats}}<div class="insp-stats"><h4>{{if $isAbyssal}}Rolled stats{{else}}Stats{{end}}</h4>{{template "item-basic-stats" .}}</div>{{end}}
+    {{$isAbyssal := .AbyssalSource}}{{with .Stats}}<div class="insp-stats"><h4>{{if $isAbyssal}}Rolled stats{{else}}Stats{{end}}</h4>{{template "ui-item-stats" .}}</div>{{end}}
     <div class="insp-foot"><span>Item #{{.ItemID}} in your snapshot</span><span>Packaged: {{.VolumeText}}</span></div>
     {{else}}
     <div class="insp-head">
@@ -221,7 +221,7 @@
       <span class="estbar-l"><span class="estbar-lab">Hull + fitted estimate</span><span class="estbar-v">{{if .TotalText}}{{.TotalText}} ISK{{else}}no price{{end}}</span></span>
       <form method="post" action="/fittings/import/" class="insp-fitform"><textarea name="eft" hidden>{{.EFT}}</textarea><button type="submit" class="btn insp-eft">Open in fitting tool</button></form>
     </div>
-    {{with .Stats}}<div class="insp-stats"><h4>Hull stats</h4>{{template "item-basic-stats" .}}</div>{{end}}
+    {{with .Stats}}<div class="insp-stats"><h4>Hull stats</h4>{{template "ui-item-stats" .}}</div>{{end}}
     {{range .Sections}}{{template "assets-slotsec" .}}{{end}}
     {{if .PricedNote}}<p class="insp-note">{{.PricedNote}}</p>{{end}}
     <div class="insp-foot"><span>Item #{{.ItemID}} in your snapshot</span><span>Packaged: {{.VolumeText}}</span></div>
