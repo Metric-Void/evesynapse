@@ -1,4 +1,4 @@
-package heatmap
+package sectorheat
 
 import (
 	"math"
