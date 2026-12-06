@@ -98,6 +98,15 @@ func (t *text) faceFor(r rune) int {
 	return 0
 }
 
+// cardRune draws a no-break space (the gap in a compact ISK figure,
+// "1.27 B") as a plain space: not every card font has the glyph.
+func cardRune(r rune) rune {
+	if r == '\u00a0' {
+		return ' '
+	}
+	return r
+}
+
 // advance is a rune's own advance in pixels.
 func (t *text) advance(r rune, fi int) float64 {
 	if r == ' ' && t.fam.spaceEm > 0 {
@@ -122,6 +131,7 @@ func (t *text) width(s string) float64 {
 	pf := -1
 	n := 0
 	for _, r := range s {
+		r = cardRune(r)
 		fi := t.faceFor(r)
 		w += t.kern(prev, pf, r, fi) + t.advance(r, fi)
 		prev, pf = r, fi
@@ -155,6 +165,7 @@ func (t *text) draw(dst *image.RGBA, x, y float64, s string, col color.NRGBA) {
 	var prev rune
 	pf := -1
 	for _, r := range s {
+		r = cardRune(r)
 		fi := t.faceFor(r)
 		x += t.kern(prev, pf, r, fi)
 		if r != ' ' {

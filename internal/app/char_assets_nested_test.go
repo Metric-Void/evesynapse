@@ -817,13 +817,13 @@ func TestAssetsBasisToggleRendersTotals(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /assets/ fair mark = %d", code)
 	}
-	mustContain(t, "assets fair mark", markBody, "Total fair mark value", "5.00K", "basis=buy")
+	mustContain(t, "assets fair mark", markBody, "Total fair mark value", "5.00\u00a0K", "basis=buy")
 
 	code, buyBody := getPage(t, f.app, cookie, "/assets/?scope=90000001&basis=buy")
 	if code != http.StatusOK {
 		t.Fatalf("GET /assets/?basis=buy = %d", code)
 	}
-	mustContain(t, "assets instant buy", buyBody, "Instant cash-out value", "4.00K")
+	mustContain(t, "assets instant buy", buyBody, "Instant cash-out value", "4.00\u00a0K")
 
 	// A fold stored before value_buy existed (0, watermark current) is
 	// rebuilt once The Forge's rewrite after the anchor seed ran.

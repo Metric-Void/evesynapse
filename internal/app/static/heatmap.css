@@ -66,11 +66,14 @@ html.js .hm-go { display: none; }
 }
 .hm-scale-of { color: var(--muted); }
 
-/* The map keeps a 16 by 9 box, the shape the server laid it out in. */
+/* The map keeps the box the server laid it out in: 16 by 9 for the
+   landscape map, 2 by 3 for the portrait one. No min-height: with the
+   ratio it would set a minimum width and push the map out of a narrow
+   column. */
+.hm-wrap { container: hm / inline-size; }
 .hm-map {
   position: relative;
   aspect-ratio: 16 / 9;
-  min-height: 24rem;
   border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--panel);
@@ -178,10 +181,16 @@ html.js .hm-go { display: none; }
 }
 .hm-note { margin-top: 0.75rem; }
 
-/* The map needs room to be read: under 46rem of page the table stands
-   in for it (the same items, sorted by ISK traded). */
-.hm-narrow-only { display: none; }
-@container page (max-width: 46rem) {
-  .hm-map { display: none; }
-  .hm-narrow-only { display: block; }
+/* The table view's rows stay in the page under the map view, for the
+   filter, but out of sight. */
+.hm-off { display: none; }
+
+/* Under 40rem of its own width the landscape map is too small to read:
+   the portrait layout takes its place, and a map without one (the
+   market browser's brief map) leaves the space to the table. */
+.hm-map--tall { display: none; aspect-ratio: 2 / 3; }
+@container hm (max-width: 40rem) {
+  .hm-map--wide { display: none; }
+  .hm-map--tall { display: block; }
+  .hm-wrap--wide-only > * { display: none; }
 }

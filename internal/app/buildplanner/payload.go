@@ -737,11 +737,11 @@ func iskCompactCents(c int64) string {
 	var s string
 	switch {
 	case f >= 1e9:
-		s = strconv.FormatFloat(f/1e9, 'f', 2, 64) + "B"
+		s = strconv.FormatFloat(f/1e9, 'f', 2, 64) + "\u00a0B"
 	case f >= 1e6:
-		s = strconv.FormatFloat(f/1e6, 'f', 2, 64) + "M"
+		s = strconv.FormatFloat(f/1e6, 'f', 2, 64) + "\u00a0M"
 	case f >= 1e3:
-		s = strconv.FormatFloat(f/1e3, 'f', 2, 64) + "K"
+		s = strconv.FormatFloat(f/1e3, 'f', 2, 64) + "\u00a0K"
 	default:
 		s = strconv.FormatFloat(f, 'f', 2, 64)
 	}

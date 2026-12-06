@@ -206,7 +206,7 @@ func TestFoldAssetLocationValues(t *testing.T) {
 		t.Fatalf("GET /assets/ = %d", code)
 	}
 	mustContain(t, "assets abyssal rows", body,
-		"185.00M",
+		"185.00\u00a0M",
 		"abyssal estimate",
 		"Rolls requested",
 	)

@@ -75,8 +75,9 @@ func Plural(n int, word string) string {
 }
 
 // ISKCompact writes an ISK amount short, the one compact form every
-// page uses: "312.40M", "1.27B", "940.00K", always two decimals
-// with the unit; under 1,000 it is the whole number. The browser
+// page uses: "312.40 M", "1.27 B", "940.00 K", always two decimals,
+// a no-break space, then the unit (so the two never wrap apart);
+// under 1,000 it is the whole number. The browser
 // mirrors it as EveSynapseContent.iskCompact in app.js.
 func ISKCompact(v float64) string {
 	neg := v < 0
@@ -91,7 +92,7 @@ func ISKCompact(v float64) string {
 		// 999,996 is "1.00M", never "1000.00K": a figure that rounds
 		// up to a whole unit takes that unit.
 		if v >= u.div*0.999995 {
-			out = strconv.FormatFloat(v/u.div, 'f', 2, 64) + u.suffix
+			out = strconv.FormatFloat(v/u.div, 'f', 2, 64) + "\u00a0" + u.suffix
 			break
 		}
 	}

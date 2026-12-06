@@ -418,9 +418,9 @@ func TestKillboardScopedStats(t *testing.T) {
 	scopedStrip := []string{
 		`<span class="l-stat-label">Kills</span><span class="l-stat-value">2</span><span class="l-stat-sub">1 solo · last 90 days</span>`,
 		`<span class="l-stat-label">Losses</span><span class="l-stat-value">2</span><span class="l-stat-sub">last 90 days</span>`,
-		`<span class="l-stat-label">ISK destroyed</span><span class="l-stat-value">40.00M</span><span class="l-stat-sub">last 90 days</span>`,
+		`<span class="l-stat-label">ISK destroyed</span><span class="l-stat-value">40.00 M</span><span class="l-stat-sub">last 90 days</span>`,
 		`<span class="l-stat-label">Biggest kill</span>`,
-		`<span class="l-stat-value">30.00M</span>`,
+		`<span class="l-stat-value">30.00 M</span>`,
 	}
 	for _, tc := range []struct{ name, path, aria string }{
 		{"character", "/intel/kills/?character=9201", `aria-label="Pilot #9201: last 90 days"`},
@@ -463,8 +463,8 @@ func TestKillboardScopedStats(t *testing.T) {
 		`aria-label="The last day across New Eden"`,
 		`<span class="l-stat-label">Last hour</span><span class="l-stat-value">1</span>`,
 		`<span class="l-stat-label">Last day</span><span class="l-stat-value">4</span>`,
-		`<span class="l-stat-label">Destroyed today</span><span class="l-stat-value">1.06B</span>`,
-		`<span class="l-stat-value">999.00M</span>`,
+		`<span class="l-stat-label">Destroyed today</span><span class="l-stat-value">1.06 B</span>`,
+		`<span class="l-stat-value">999.00 M</span>`,
 		`<h2>Top killers</h2>`, `<h2>Hottest systems</h2>`,
 	} {
 		if !strings.Contains(global, want) {
@@ -487,8 +487,8 @@ func TestKillboardScopedStats(t *testing.T) {
 		`aria-label="Pilot #9201: every recorded kill and loss`,
 		`<span class="l-stat-label">Kills</span><span class="l-stat-value">137</span><span class="l-stat-sub">1 solo · every recorded kill and loss</span>`,
 		`<span class="l-stat-label">Losses</span><span class="l-stat-value">42</span><span class="l-stat-sub">every recorded kill and loss</span>`,
-		`<span class="l-stat-label">ISK destroyed</span><span class="l-stat-value">40.00M</span><span class="l-stat-sub">every recorded kill and loss</span>`,
-		`<span class="l-stat-value">30.00M</span>`,
+		`<span class="l-stat-label">ISK destroyed</span><span class="l-stat-value">40.00 M</span><span class="l-stat-sub">every recorded kill and loss</span>`,
+		`<span class="l-stat-value">30.00 M</span>`,
 		`href="/intel/kill/800003/"`,
 	} {
 		if !strings.Contains(profiled, want) {

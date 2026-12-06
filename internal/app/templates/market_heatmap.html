@@ -39,7 +39,7 @@
   {{if eq $h.ViewMode "map"}}
   {{template "sectorheat-map" $h.Map}}
   {{end}}
-  <div class="tw hm-table-wrap{{if eq $h.ViewMode "map"}} hm-narrow-only{{end}}">
+  <div class="tw hm-table-wrap{{if eq $h.ViewMode "map"}} hm-off{{end}}">
   <table class="mk-table hm-table" id="hm-table">
     <thead><tr><th class="card-title">Item</th><th>Sector</th><th class="mt-num">Estimated value</th><th class="mt-num">1D</th><th class="mt-num">7D</th><th class="mt-num">30D</th><th class="mt-num">vs VWAP (30d)</th><th class="mt-num">Volatility (30d)</th><th class="mt-num">Sigma (1d)</th><th class="mt-num">ISK traded (7d)</th></tr></thead>
     <tbody>

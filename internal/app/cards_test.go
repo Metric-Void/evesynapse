@@ -105,7 +105,7 @@ func TestSummaryCards(t *testing.T) {
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (22456, 'Sabre') ON CONFLICT DO NOTHING`)
 	exec(`INSERT INTO kills (killmail_id, killmail_time, system_id, victim_character_id, fb_character_id, ship_type_id, source, public, ingested_at, value_ours)
 		VALUES (77, $1, 30002537, $2, 93300002, 22456, 'stream', true, now(), 82400000)`, now, pilot)
-	if job, ok := app.killCardJob(ctx, 77); !ok || job.card.Detail == nil || job.card.Stats[0].Value[0].Text != "82.40M" {
+	if job, ok := app.killCardJob(ctx, 77); !ok || job.card.Detail == nil || job.card.Stats[0].Value[0].Text != "82.40\u00a0M" {
 		t.Fatalf("kill card: ok=%v card=%+v, want the stored value and a final blow line", ok, job.card)
 	}
 	_, body = getPage(t, app, visitor, "/intel/kill/77/")

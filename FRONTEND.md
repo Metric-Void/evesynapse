@@ -1003,10 +1003,13 @@ the keyboard it sits beside the row.
 
 ### ISK figures
 
-One compact form for ISK everywhere: two decimals with the unit
-("312.40M", "1.27B", "940.00K"), a whole number under 1,000, and a
-figure that rounds up to a whole unit takes that unit (999,996 is
-"1.00M"). Changes carry their sign ("+820.50M", "-1.74B").
+One compact form for ISK everywhere: two decimals, a no-break space,
+then the unit ("312.40 M", "1.27 B", "940.00 K"; the space is U+00A0
+so the unit never wraps away from its number), a whole number under
+1,000, and a figure that rounds up to a whole unit takes that unit
+(999,996 is "1.00 M"). Changes carry their sign ("+820.50 M",
+"-1.74 B"). Share cards draw the no-break space as a plain space
+(not every card font has the glyph).
 
 - Go: `humanize.ISKCompact` and `humanize.ISKCompactSigned`; inside
   package app, `iskCompact` and `iskCompactSigned`.

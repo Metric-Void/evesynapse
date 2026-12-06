@@ -322,7 +322,7 @@ func TestContractDetailCopyMedianLabel(t *testing.T) {
 	// The detail page renders the drawer's cards, whose
 	// figures use the short form (42,000 -> "42.00K ISK").
 	mustContain(t, "detail copy median", body,
-		"Our copy median", "from 12 contract asks", "42.00K ISK")
+		"Our copy median", "from 12 contract asks", "42.00\u00a0K ISK")
 	_, body = getAnon(t, app, "/contracts/search/7006/panel")
 	mustContain(t, "panel copy median", body,
 		"Our copy median", "from 12 contract asks")
@@ -403,7 +403,7 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 
 	_, body := getAnon(t, app, "/contracts/search/9301/panel")
 	mustContain(t, "panel researched original", body,
-		"Our research median", "3.00M ISK")
+		"Our research median", "3.00\u00a0M ISK")
 }
 
 // TestAppraisalToolBlueprintCopyMedian covers the paste

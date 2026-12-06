@@ -11,9 +11,9 @@
     document.querySelectorAll("input[data-hm-filter]").forEach(function (box) {
       if (box.dataset.hmWired) return;
       box.dataset.hmWired = "1";
-      var map = document.querySelector(".hm-map");
-      if (!map) return;
-      var tiles = map.querySelectorAll(".hm-tile");
+      // Both boxes: the landscape map and the portrait one phones see.
+      var tiles = document.querySelectorAll(".hm-map .hm-tile");
+      if (!tiles.length) return;
       function apply() {
         var q = box.value.trim().toLowerCase();
         tiles.forEach(function (t) {
