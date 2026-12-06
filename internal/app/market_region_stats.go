@@ -1266,6 +1266,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	extras := storesHubExtras(regionID)
 	// When the ranked movers statement below starts (noteMoversBuilt).
 	var moversAt time.Time
+	// Whether the Sector HMAP's tiles were rewritten: open heatmap
+	// pages hear about it once the sweep commits.
+	heatWritten := false
 	if len(res.changed) > 0 {
 		// The stat pack's trend and mover figures (schemas 101, 188, 189),
 		// so a reader never sees today's prices beside yesterday's trends.
@@ -1320,6 +1323,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			if err := qtx.RefreshMarketSectorHeat(ctx, db.RefreshMarketSectorHeatParams{RegionID: regionID, Now: now}); err != nil {
 				return res, fmt.Errorf("sector heat: %w", err)
 			}
+			heatWritten = true
 		}
 	}
 	if extras {
@@ -1545,6 +1549,9 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 	}
 	app.noteRegionVerified(regionID, now)
 	res.sweptAt = now
+	if heatWritten {
+		app.heatLive.publish(regionID, now)
+	}
 	if !moversAt.IsZero() {
 		app.noteMoversBuilt(regionID, moversAt)
 	}

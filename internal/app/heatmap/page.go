@@ -74,6 +74,19 @@ type View struct {
 	Inspect    *sectorheat.Tile
 	CloseHref  string
 	Depth      string // the console's depth: "1" for the map, "2" with the inspector open
+	// The map's settings: PLEX and the skill injectors can be hidden
+	// (hide=plex, hide=injectors), so the rest of a hub gets the room.
+	// Hide lists the keys set; SettingsOpen shows the settings form in
+	// the page (the settings link without JavaScript); AllHidden is a
+	// view the settings emptied.
+	HidePLEX      bool
+	HideInjectors bool
+	Hide          []string
+	HideLabel     string   // the settings control's note: "PLEX and injectors hidden"
+	HideParams    []string // what links carry: nil for the default (both hidden), else the keys or "none"
+	SettingsOpen  bool
+	SettingsHref  string
+	AllHidden     bool
 	// Share is the share dialog: the map's card as the filters draw it
 	// and the page's link with those filters; CardPath is that card,
 	// the page's og:image.
@@ -86,6 +99,46 @@ func choiceKey(q map[string][]string, name, fallback string, allowed func(string
 		return v
 	}
 	return fallback
+}
+
+// parseHide reads the map's hide settings (hide=plex, hide=injectors,
+// repeated or comma-joined; hide=none shows both): what is hidden, and
+// the known keys in a fixed order. With no hide at all both are hidden:
+// PLEX and the skill injectors trade over half of a hub's ISK.
+func parseHide(q map[string][]string) (plex, injectors bool, keys []string) {
+	raws, named := q["hide"]
+	if !named {
+		return true, true, []string{"plex", "injectors"}
+	}
+	for _, raw := range raws {
+		for _, key := range strings.Split(raw, ",") {
+			switch strings.TrimSpace(key) {
+			case "plex":
+				plex = true
+			case "injectors":
+				injectors = true
+			}
+		}
+	}
+	if plex {
+		keys = append(keys, "plex")
+	}
+	if injectors {
+		keys = append(keys, "injectors")
+	}
+	return plex, injectors, keys
+}
+
+// hideParams is what links carry for a set of hidden keys: nothing for
+// the default (both hidden), else the keys, or "none" to show both.
+func hideParams(keys []string) []string {
+	switch len(keys) {
+	case 2:
+		return nil
+	case 0:
+		return []string{"none"}
+	}
+	return keys
 }
 
 func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
@@ -112,6 +165,16 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 	v.ViewMode = choiceKey(q, "view", "map", func(s string) bool { return s == "map" || s == "table" })
 	v.ZoomKey = choiceKey(q, "sector", "", func(s string) bool { return sectorheat.Label(s) != "Other" })
 	v.Query = strings.TrimSpace(module.QueryValue(q, "q"))
+	v.HidePLEX, v.HideInjectors, v.Hide = parseHide(q)
+	switch {
+	case v.HidePLEX && v.HideInjectors:
+		v.HideLabel = "PLEX and injectors hidden"
+	case v.HidePLEX:
+		v.HideLabel = "PLEX hidden"
+	case v.HideInjectors:
+		v.HideLabel = "Injectors hidden"
+	}
+	v.SettingsOpen = module.QueryValue(q, "settings") == "1"
 	userID := p.deps.UserID(ctx)
 	v.SignedIn = userID != 0
 	if v.Preset == "watch" && !v.SignedIn {
@@ -132,6 +195,10 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 	keep("view", v.ViewMode, "map")
 	keep("sector", v.ZoomKey, "")
 	keep("q", v.Query, "")
+	v.HideParams = hideParams(v.Hide)
+	if v.HideParams != nil {
+		state["hide"] = append([]string(nil), v.HideParams...)
+	}
 	link := func(change func(url.Values)) string {
 		s := url.Values{}
 		for key, vals := range state {
@@ -180,6 +247,7 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 		{Key: "table", Label: "Table", Href: set("view", "table", "map"), Active: v.ViewMode == "table"},
 	}
 	v.FullHref = set("sector", "", "")
+	v.SettingsHref = set("settings", "1", "")
 	// The share link and its card carry the map's filters (not the
 	// typed filter, the view or a pick; a watchlist is a pilot's own).
 	share := url.Values{}
@@ -188,6 +256,9 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 		if val := state.Get(k); val != "" && !(k == "set" && val == "watch") {
 			share.Set(k, val)
 		}
+	}
+	if v.HideParams != nil {
+		share["hide"] = append([]string(nil), v.HideParams...)
 	}
 	sharePath := "/market/heatmap/?" + share.Encode()
 	v.CardPath = "/market/heatmap/card.png?" + share.Encode()
@@ -209,8 +280,12 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 	needle := strings.ToLower(v.Query)
 	pick, _ := strconv.ParseInt(module.QueryValue(q, "pick"), 10, 64)
 	var tiles []sectorheat.Tile
-	shocks, totalISK := 0, 0.0
+	shocks, totalISK, hidden := 0, 0.0, 0
 	for _, in := range inputs {
+		if sectorheat.Hidden(in, v.HidePLEX, v.HideInjectors) {
+			hidden++
+			continue
+		}
 		if v.Preset == "watch" {
 			in.SectorKey = "watch"
 		}
@@ -261,7 +336,8 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 	for _, s := range v.Sectors {
 		v.Rows = append(v.Rows, s.Tiles...)
 	}
-	v.WatchEmpty = v.Preset == "watch" && len(v.Rows) == 0
+	v.WatchEmpty = v.Preset == "watch" && len(v.Rows) == 0 && hidden == 0
+	v.AllHidden = len(v.Rows) == 0 && hidden > 0 && needle == ""
 	// The console has no directory pane: the map is level 1 and an
 	// open item level 2, so a phone (one pane, the reader's level)
 	// shows the map, not an empty level 0.

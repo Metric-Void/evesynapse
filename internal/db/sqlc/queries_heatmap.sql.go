@@ -100,11 +100,14 @@ SELECT p.type_id, t.name,
        (COALESCE(p.ask_best * p.ask_near_vol, 0) + COALESCE(p.bid_best * p.bid_near_vol, 0))::double precision AS depth_isk,
        COALESCE(h.supply_down, false) AS supply_down
 FROM (SELECT DISTINCT wl.type_id FROM market_watchlist wl WHERE wl.user_id = $1) w
-JOIN market_item_prices p ON p.region_id = $2 AND p.type_id = w.type_id
+JOIN market_item_prices p ON p.type_id = w.type_id
+     AND (p.region_id = $2
+          OR (p.region_id = 19000001 AND NOT EXISTS (SELECT 1 FROM market_item_prices own
+                                                     WHERE own.region_id = $2 AND own.type_id = w.type_id AND own.mark > 0)))
 JOIN sde_types t ON t.type_id = p.type_id
 LEFT JOIN market_region_stats rs ON rs.region_id = p.region_id AND rs.type_id = p.type_id
 LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
-LEFT JOIN market_sector_heat h ON h.region_id = p.region_id AND h.type_id = p.type_id
+LEFT JOIN market_sector_heat h ON h.region_id = $2 AND h.type_id = p.type_id
 WHERE p.mark > 0
 ORDER BY COALESCE(rs.isk_traded_7d, 0) DESC, p.type_id
 LIMIT 60
@@ -135,7 +138,8 @@ type ListMarketSectorHeatWatchedRow struct {
 
 // A signed-in pilot's watched items in one region as tiles: the stored
 // tile where the item ranks in its sector, else the same figures read
-// for that one item (bounded by the watchlist).
+// for that one item (bounded by the watchlist). PLEX reads the Global
+// PLEX market, its only market, as the stored tiles do.
 func (q *Queries) ListMarketSectorHeatWatched(ctx context.Context, arg ListMarketSectorHeatWatchedParams) ([]ListMarketSectorHeatWatchedRow, error) {
 	rows, err := q.db.Query(ctx, listMarketSectorHeatWatched, arg.UserID, arg.RegionID)
 	if err != nil {
@@ -206,7 +210,10 @@ WITH src AS (
         JOIN sde_types t ON t.type_id = p.type_id
         JOIN sde_groups g ON g.group_id = t.group_id
         LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
-        WHERE p.region_id = $1 AND p.mark > 0 AND rs.isk_traded_7d > 0
+        WHERE p.region_id IN ($1::bigint, 19000001) AND p.mark > 0 AND rs.isk_traded_7d > 0
+          AND (p.region_id = $1::bigint
+               OR NOT EXISTS (SELECT 1 FROM market_item_prices own
+                              WHERE own.region_id = $1::bigint AND own.type_id = p.type_id AND own.mark > 0))
     ) x
     WHERE x.sector IS NOT NULL
 ),
@@ -249,7 +256,10 @@ type RefreshMarketSectorHeatParams struct {
 // estimated value and ISK traded in the last 7 days falls in at most
 // one sector by its SDE group or category; the top 30 of each sector by
 // 7-day ISK traded are kept. Unchanged rows are skipped and items that
-// left the top are deleted, so a pass writes only what moved.
+// left the top are deleted, so a pass writes only what moved. An item
+// the region has no price for but the Global PLEX market does (PLEX
+// trades there and nowhere else) takes that market's figures, so PLEX
+// shows on every hub's map.
 func (q *Queries) RefreshMarketSectorHeat(ctx context.Context, arg RefreshMarketSectorHeatParams) error {
 	_, err := q.db.Exec(ctx, refreshMarketSectorHeat, arg.RegionID, arg.Now)
 	return err
