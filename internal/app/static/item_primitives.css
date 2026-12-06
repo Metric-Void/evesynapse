@@ -16,6 +16,8 @@
   --k-cpu: #6fb6e8; --k-powergrid: #f29a4a; --k-calibration: #d98ad0;
   --k-optimal: #c79bff; --k-falloff: #9c8ad8; --k-tracking: #b5e06f;
   --k-repair: var(--k-armor); --k-shieldboost: var(--k-shield);
+  --k-time: #9fbcdc; --k-heat: #ffa860; --k-skill: #e8c46a; --k-ewar: #ff79a8;
+  --k-charge: #cfae84; --k-meta: #d6cfc4; --k-restrict: #e08a7a; --k-mining: #a8dce6;
   /* Tier pips, the corner mark on an item's icon. */
   --meta-t2: #e8b24a; --meta-t3: #8fa3b8; --meta-storyline: #f29a4a; --meta-faction: #6fcf6f;
   --meta-officer: #c79bff; --meta-deadspace: #5fb0f0; --meta-abyssal: #ff5c5c; --meta-bpc: #6fd6e8;
@@ -27,6 +29,9 @@
 .k-cpu { --k: var(--k-cpu); } .k-powergrid { --k: var(--k-powergrid); } .k-calibration { --k: var(--k-calibration); }
 .k-optimal { --k: var(--k-optimal); } .k-falloff { --k: var(--k-falloff); } .k-tracking { --k: var(--k-tracking); }
 .k-repair { --k: var(--k-repair); } .k-shieldboost { --k: var(--k-shieldboost); }
+.k-time { --k: var(--k-time); } .k-heat { --k: var(--k-heat); } .k-skill { --k: var(--k-skill); }
+.k-ewar { --k: var(--k-ewar); } .k-charge { --k: var(--k-charge); } .k-meta { --k: var(--k-meta); }
+.k-restrict { --k: var(--k-restrict); } .k-mining { --k: var(--k-mining); }
 
 /* --- Items (ui-item) ---------------------------------------------
    An icon and a name, optionally a sub-line, a quantity and a tier

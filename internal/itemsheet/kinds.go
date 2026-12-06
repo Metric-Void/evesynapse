@@ -29,6 +29,14 @@ const (
 	KindOptimal       = "optimal"
 	KindFalloff       = "falloff"
 	KindTracking      = "tracking"
+	KindTime          = "time"
+	KindHeat          = "heat"
+	KindSkill         = "skill"
+	KindEwar          = "ewar"
+	KindCharge        = "charge"
+	KindMeta          = "meta"
+	KindRestrict      = "restrict"
+	KindMining        = "mining"
 	KindMiscellaneous = "miscellaneous"
 )
 
@@ -37,6 +45,7 @@ var Kinds = []string{
 	KindShield, KindArmor, KindStructure, KindBonus, KindShieldBoost, KindRepair,
 	KindCapacitor, KindTargeting, KindNavigation, KindWeapon, KindDrones, KindFitting,
 	KindCPU, KindPowergrid, KindCalibration, KindOptimal, KindFalloff, KindTracking,
+	KindTime, KindHeat, KindSkill, KindEwar, KindCharge, KindMeta, KindRestrict, KindMining,
 	KindMiscellaneous,
 }
 
@@ -83,13 +92,100 @@ var attributeKinds = map[string]string{
 	"repairBonus":                   KindRepair,
 	"armorDamageAmountBonus":        KindRepair,
 	"displayArmorDamageAmountBonus": KindRepair,
-	"overloadArmorDamageAmount":     KindRepair,
 	"chargedArmorDamageMultiplier":  KindRepair,
 	"shieldBonus":                   KindShieldBoost,
 	"shieldBoostMultiplier":         KindShieldBoost,
 	"displayShieldBoostMultiplier":  KindShieldBoost,
-	"overloadShieldBonus":           KindShieldBoost,
 	"shieldBonusDurationBonus":      KindShieldBoost,
+	// Cycle, reload and delay times, and how long a booster lasts.
+	"duration": KindTime, "reloadTime": KindTime, "durationBonus": KindTime,
+	"durationSkillBonus": KindTime, "moduleReactivationDelay": KindTime,
+	"covertOpsAndReconOpsCloakModuleDelay": KindTime, "boosterDuration": KindTime,
+	"boosterLastInjectionDatetime": KindTime, "buffDuration": KindTime,
+	"iceHarvestCycleBonus": KindTime, "attributeEngRigTimeBonus": KindTime,
+	// Heat: the damage a module takes and every overload bonus.
+	"heatDamage": KindHeat, "overloadSelfDurationBonus": KindHeat, "overloadRofBonus": KindHeat,
+	"overloadDamageModifier": KindHeat, "overloadHardeningBonus": KindHeat,
+	"overloadSpeedFactorBonus": KindHeat, "overloadRangeBonus": KindHeat,
+	"overloadECMStrengthBonus": KindHeat, "overloadArmorDamageAmount": KindHeat,
+	"overloadShieldBonus": KindHeat, "overloadTrackingModuleStrengthBonus": KindHeat,
+	"overloadSensorModuleStrengthBonus": KindHeat,
+	// What a pilot trains: the skill heat needs, implant attribute
+	// modifiers.
+	"requiredThermoDynamicsSkill": KindSkill,
+	"willpowerBonus":              KindSkill, "perceptionBonus": KindSkill, "intelligenceBonus": KindSkill,
+	"memoryBonus": KindSkill, "charismaBonus": KindSkill,
+	// Electronic warfare strengths (the resistances and jammer,
+	// scrambler and neutralizer figures come by category).
+	"scanSkillEwStrengthBonus": KindEwar, "ecmStrengthBonusPercent": KindEwar, "ecmRangeBonus": KindEwar,
+	"ecmJamDuration": KindEwar, "ecmBurstRange": KindEwar,
+	// Charges: what a weapon loads and how it uses them.
+	"chargeSize": KindCharge, "chargeRate": KindCharge, "launcherGroup": KindCharge,
+	"launcherGroup2": KindCharge, "chargeGroup1": KindCharge, "chargeGroup2": KindCharge,
+	"chargeGroup3": KindCharge, "chargeGroup4": KindCharge, "chargeGroup5": KindCharge,
+	"crystalVolatilityChance": KindCharge, "crystalVolatilityDamage": KindCharge,
+	"crystalsGetDamaged": KindCharge, "consumptionType": KindCharge, "consumptionQuantity": KindCharge,
+	// Tech and meta level.
+	"techLevel": KindMeta, "metaLevelOld": KindMeta,
+	// Where and how an item may be used.
+	"disallowRepeatingActivation": KindRestrict, "disallowDocking": KindRestrict,
+	"disallowInHighSec": KindRestrict, "disallowTethering": KindRestrict,
+	"disallowActivateOnWarp": KindRestrict, "disallowActivateInForcefield": KindRestrict,
+	"fitsToShipType": KindRestrict, "boosterMaxCharAgeHours": KindRestrict, "maxTypeFitted": KindRestrict,
+	// Slots an item takes.
+	"rigSize": KindFitting, "implantness": KindFitting, "boosterness": KindFitting,
+	"upgradeCapacity": KindCalibration,
+	// Bonuses that read as the figure they change.
+	"damageMultiplierBonus": KindWeapon, "speedMultiplier": KindWeapon, "rofBonus": KindWeapon,
+	"maxRangeBonus": KindOptimal, "rangeSkillBonus": KindOptimal, "empFieldRange": KindOptimal,
+	"proximityRange": KindOptimal, "explosionDelayBonus": KindOptimal, "maxFlightTimeBonus": KindOptimal,
+	"missileVelocityBonus": KindOptimal,
+	"falloffBonus":         KindFalloff, "trackingSpeedBonus": KindTracking,
+	"maxTargetRangeBonus": KindTargeting, "scanResolutionBonus": KindTargeting,
+	"maxLockedTargetsBonus": KindTargeting, "maxDirectionalScanRange": KindTargeting,
+	"scanStrengthBonus": KindTargeting, "structureRigMaxTargetRangeBonus": KindTargeting,
+	"structureRigScanResBonus": KindTargeting, "structureRigMaxTargetBonus": KindTargeting,
+	"scanGravimetricStrengthPercent": KindTargeting, "scanLadarStrengthPercent": KindTargeting,
+	"scanMagnetometricStrengthPercent": KindTargeting, "scanRadarStrengthPercent": KindTargeting,
+	"speedBoostFactor": KindNavigation, "massAddition": KindNavigation, "agilityBonus": KindNavigation,
+	"agilityMultiplier": KindNavigation, "velocityBonus": KindNavigation, "implantBonusVelocity": KindNavigation,
+	"maxVelocityModifier": KindNavigation, "WarpSBonus": KindNavigation, "shipRoleBonusWarpSpeed": KindNavigation,
+	"signatureRadiusAdd": KindNavigation, "aoeCloudSizeBonus": KindNavigation, "aoeVelocityBonus": KindNavigation,
+	"jumpDriveRange": KindNavigation, "jumpDriveConsumptionType": KindNavigation,
+	"jumpDriveConsumptionAmount": KindNavigation, "jumpFatigueMultiplier": KindNavigation,
+	"unfitCapCost": KindCapacitor, "jumpDriveCapacitorNeed": KindCapacitor, "rechargeratebonus": KindCapacitor,
+	"powerNeedBonus": KindPowergrid, "maxTractorVelocity": KindNavigation, "maxGangModules": KindFitting,
+	"powerOutputMultiplier": KindPowergrid, "powerEngineeringOutputBonus": KindPowergrid,
+	"structureHPMultiplier": KindStructure, "conversionRigHPCapBonus": KindBonus,
+	"emDamageResistanceBonus": KindBonus, "thermalDamageResistanceBonus": KindBonus,
+	"kineticDamageResistanceBonus": KindBonus, "explosiveDamageResistanceBonus": KindBonus,
+	"passiveThermicDamageResistanceBonus": KindBonus, "passiveKineticDamageResistanceBonus": KindBonus,
+	"refiningYieldMultiplier":     KindMining,
+	"signatureRadiusBonusPercent": KindNavigation, "consumptionQuantityBonusPercentage": KindCharge,
+	// Probe scanning.
+	"baseScanRange": KindTargeting, "baseSensorStrength": KindTargeting,
+	"baseMaxScanDeviation": KindTargeting, "rangeFactor": KindTargeting,
+	// A booster's side effects read as the figure they cut.
+	"boosterShieldBoostAmountPenalty": KindShieldBoost, "boosterArmorHPPenalty": KindArmor,
+	"boosterArmorRepairAmountPenalty": KindRepair, "boosterShieldCapacityPenalty": KindShield,
+	"boosterTurretOptimalRangePenalty": KindOptimal, "boosterTurretTrackingPenalty": KindTracking,
+	"boosterTurretFalloffPenalty": KindFalloff, "boosterAOEVelocityPenalty": KindNavigation,
+	"boosterMissileVelocityPenalty": KindOptimal, "boosterMissileAOECloudPenalty": KindNavigation,
+	"boosterCapacitorCapacityPenalty": KindCapacitor, "boosterMaxVelocityPenalty": KindNavigation,
+}
+
+// categoryKinds maps an SDE attribute category to the kind its
+// attributes take when they have none of their own: the categories the
+// sheet shows under Miscellaneous that still hold one kind of figure.
+var categoryKinds = map[int64]string{
+	21: KindNavigation, // signature radius and target painters
+	22: KindCapacitor,  // energy neutralizers and transfers
+	25: KindEwar,       // ECM jammers
+	27: KindEwar,       // warp scramblers and disruptors
+	28: KindNavigation, // speed factor and stasis webifiers
+	36: KindEwar,       // resistances to electronic warfare
+	51: KindMining,     // mining yield, residue and crystals
+	52: KindHeat,       // heat and its damage
 }
 
 // KindForAttribute is the kind an SDE attribute (by name) has of its
@@ -108,13 +204,16 @@ func FittingCostKind(name string) string {
 
 // RowKind is the kind a sheet row is drawn as: the attribute's own
 // (KindForAttribute), else its label's (KindForLabel, the fitted
-// figures' kinds), else its section's, lower-cased (the sheet's
+// figures' kinds), else its category's (categoryKinds), else its section's, lower-cased (the sheet's
 // sections are named after kinds: Shield, Armor, Capacitor ...).
 func RowKind(section string, row Row) string {
 	if k := KindForAttribute(row.Name); k != "" {
 		return k
 	}
 	if k := KindForLabel(row.Label); k != "" {
+		return k
+	}
+	if k := categoryKinds[row.category]; k != "" {
 		return k
 	}
 	return strings.ToLower(section)

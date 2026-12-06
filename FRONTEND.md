@@ -395,7 +395,12 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
 - **Kinds:** `shield`, `armor`, `structure`, `bonus`, `capacitor`,
   `targeting`, `navigation`, `weapon`, `drones`, `fitting`,
   `miscellaneous`, `cpu`, `powergrid`, `calibration`, `optimal`,
-  `falloff`, `tracking`, `repair`, `shieldboost`.
+  `falloff`, `tracking`, `repair`, `shieldboost`, `time` (cycle,
+  reload and delay times), `heat` (heat damage, overload bonuses),
+  `skill` (required skill levels, attribute modifiers), `ewar`
+  (electronic warfare strengths and resistances), `charge` (charge
+  size, groups, charges per cycle), `meta` (tech and meta level),
+  `restrict` (where an item may be used or fitted), `mining`.
 - **Colour:** the class `k-<kind>` sets `--k` from the `--k-<kind>`
   token (item_primitives.css). Everything inside reads `var(--k)`: the glyph's
   stroke, and the value where the markup tints it (a 70% mix of `--k`
@@ -410,7 +415,9 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   A fitted figure's is `itemsheet.KindForLabel(label)` (the tooltip
   rows' `FitTipLine.Kind`). An item sheet row's is
   `itemsheet.RowKind(section, row)`: the attribute's own
-  (`KindForAttribute`), else its label's, else its section's, which
+  (`KindForAttribute`), else its label's, else its attribute
+  category's (`categoryKinds`: EWar, heat, mining and the like, which
+  the sheet files under Miscellaneous), else its section's, which
   the sheet, its tooltip rows (`sheetTopRows`) and the inspectors'
   stats all read; `FittingCostKind` picks out CPU, powergrid and
   calibration. A new kind of figure gets its label in `labelKinds` or
