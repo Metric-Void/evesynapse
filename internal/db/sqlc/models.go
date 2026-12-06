@@ -1953,31 +1953,13 @@ type MarketRegionStat struct {
 	RegionID          int64           `json:"region_id"`
 	TypeID            int64           `json:"type_id"`
 	BestSell          float64         `json:"best_sell"`
-	TypicalSell       float64         `json:"typical_sell"`
-	SellBand          float64         `json:"sell_band"`
 	BestBuy           float64         `json:"best_buy"`
-	TypicalBuy        float64         `json:"typical_buy"`
-	BuyBand           float64         `json:"buy_band"`
 	SellOrders        int64           `json:"sell_orders"`
 	BuyOrders         int64           `json:"buy_orders"`
 	SellVolume        int64           `json:"sell_volume"`
 	BuyVolume         int64           `json:"buy_volume"`
 	UpdatedAt         time.Time       `json:"updated_at"`
 	AvgDailyVolume    float64         `json:"avg_daily_volume"`
-	SellAvg           float64         `json:"sell_avg"`
-	SellMax           float64         `json:"sell_max"`
-	SellP5            float64         `json:"sell_p5"`
-	SellStddev        float64         `json:"sell_stddev"`
-	BuyAvg            float64         `json:"buy_avg"`
-	BuyMin            float64         `json:"buy_min"`
-	BuyP5             float64         `json:"buy_p5"`
-	BuyStddev         float64         `json:"buy_stddev"`
-	SellChg1d         sql.NullFloat64 `json:"sell_chg_1d"`
-	SellChg7d         sql.NullFloat64 `json:"sell_chg_7d"`
-	SellChg30d        sql.NullFloat64 `json:"sell_chg_30d"`
-	BuyChg1d          sql.NullFloat64 `json:"buy_chg_1d"`
-	BuyChg7d          sql.NullFloat64 `json:"buy_chg_7d"`
-	BuyChg30d         sql.NullFloat64 `json:"buy_chg_30d"`
 	Volatility30d     sql.NullFloat64 `json:"volatility_30d"`
 	HistoryDays       int64           `json:"history_days"`
 	AvgDailyVolume30d float64         `json:"avg_daily_volume_30d"`
@@ -1986,16 +1968,13 @@ type MarketRegionStat struct {
 	SellHigh30d       float64         `json:"sell_high_30d"`
 	SellMean30d       float64         `json:"sell_mean_30d"`
 	SweptAt           time.Time       `json:"swept_at"`
-	SellAvg7d         float64         `json:"sell_avg_7d"`
 	SellMedian7d      float64         `json:"sell_median_7d"`
 	SellMedian30d     float64         `json:"sell_median_30d"`
-	MoverChg7v30      sql.NullFloat64 `json:"mover_chg_7v30"`
 	MoverHoldDays     int64           `json:"mover_hold_days"`
 	IskTraded7d       float64         `json:"isk_traded_7d"`
 	AvgOrders7d       float64         `json:"avg_orders_7d"`
 	AvgVol7d          float64         `json:"avg_vol_7d"`
 	AvgVol30d         float64         `json:"avg_vol_30d"`
-	MoverScore        sql.NullFloat64 `json:"mover_score"`
 	IskMove7d         float64         `json:"isk_move_7d"`
 	DailySpreadProfit float64         `json:"daily_spread_profit"`
 	SpreadPct         sql.NullFloat64 `json:"spread_pct"`
@@ -2015,30 +1994,18 @@ type MarketRegionStat struct {
 }
 
 type MarketRegionStatsDaily struct {
-	RegionID    int64   `json:"region_id"`
-	TypeID      int64   `json:"type_id"`
-	Day         string  `json:"day"`
-	BestSell    float64 `json:"best_sell"`
-	TypicalSell float64 `json:"typical_sell"`
-	SellBand    float64 `json:"sell_band"`
-	BestBuy     float64 `json:"best_buy"`
-	TypicalBuy  float64 `json:"typical_buy"`
-	BuyBand     float64 `json:"buy_band"`
-	SellOrders  int64   `json:"sell_orders"`
-	BuyOrders   int64   `json:"buy_orders"`
-	SellVolume  int64   `json:"sell_volume"`
-	BuyVolume   int64   `json:"buy_volume"`
-	SellAvg     float64 `json:"sell_avg"`
-	SellMax     float64 `json:"sell_max"`
-	SellP5      float64 `json:"sell_p5"`
-	SellStddev  float64 `json:"sell_stddev"`
-	BuyAvg      float64 `json:"buy_avg"`
-	BuyMin      float64 `json:"buy_min"`
-	BuyP5       float64 `json:"buy_p5"`
-	BuyStddev   float64 `json:"buy_stddev"`
-	Mark        float64 `json:"mark"`
-	AskBest     float64 `json:"ask_best"`
-	BidBest     float64 `json:"bid_best"`
+	RegionID   int64   `json:"region_id"`
+	TypeID     int64   `json:"type_id"`
+	Day        string  `json:"day"`
+	BestSell   float64 `json:"best_sell"`
+	BestBuy    float64 `json:"best_buy"`
+	SellOrders int64   `json:"sell_orders"`
+	BuyOrders  int64   `json:"buy_orders"`
+	SellVolume int64   `json:"sell_volume"`
+	BuyVolume  int64   `json:"buy_volume"`
+	Mark       float64 `json:"mark"`
+	AskBest    float64 `json:"ask_best"`
+	BidBest    float64 `json:"bid_best"`
 }
 
 type MarketRegionSweep struct {
@@ -2069,18 +2036,16 @@ type MarketStationLeaderboard struct {
 }
 
 type MarketStationStat struct {
-	LocationID  int64     `json:"location_id"`
-	RegionID    int64     `json:"region_id"`
-	TypeID      int64     `json:"type_id"`
-	BestSell    float64   `json:"best_sell"`
-	BestBuy     float64   `json:"best_buy"`
-	SellOrders  int64     `json:"sell_orders"`
-	BuyOrders   int64     `json:"buy_orders"`
-	SellVolume  int64     `json:"sell_volume"`
-	BuyVolume   int64     `json:"buy_volume"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	TypicalSell float64   `json:"typical_sell"`
-	TypicalBuy  float64   `json:"typical_buy"`
+	LocationID int64     `json:"location_id"`
+	RegionID   int64     `json:"region_id"`
+	TypeID     int64     `json:"type_id"`
+	BestSell   float64   `json:"best_sell"`
+	BestBuy    float64   `json:"best_buy"`
+	SellOrders int64     `json:"sell_orders"`
+	BuyOrders  int64     `json:"buy_orders"`
+	SellVolume int64     `json:"sell_volume"`
+	BuyVolume  int64     `json:"buy_volume"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type MarketStatsFallback struct {

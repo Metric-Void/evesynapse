@@ -122,8 +122,8 @@ func TestKillboardMergeAndPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	if _, err := conn.Exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES
-		(10000002, 587, 400000, 400000, $1), (10000002, 2873, 50000, 50000, $1), (10000002, 3465, 10000, 10000, $1), (10000002, 178, 10, 10, $1)`, now); err != nil {
+	if _, err := conn.Exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES
+		(10000002, 587, 400000, $1), (10000002, 2873, 50000, $1), (10000002, 3465, 10000, $1), (10000002, 178, 10, $1)`, now); err != nil {
 		t.Fatal(err)
 	}
 

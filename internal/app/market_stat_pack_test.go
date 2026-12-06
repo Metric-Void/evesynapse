@@ -51,7 +51,7 @@ func TestStatPackMemorySnapshotPinsServingAndLowRAM(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadStatPacks (SQL): %v", err)
 	}
-	if sqlPacks[34] == nil || sqlPacks[34].Own == nil || sqlPacks[34].Own.TypicalSell != 10 {
+	if sqlPacks[34] == nil || sqlPacks[34].Own == nil || sqlPacks[34].Own.BestSell != 10 {
 		t.Fatalf("SQL pack 34 typical sell want 10, got %+v", sqlPacks[34])
 	}
 	if sqlPacks[34].Estimate == nil || sqlPacks[34].Estimate.EstSell.Float64 != 12 {
@@ -60,7 +60,7 @@ func TestStatPackMemorySnapshotPinsServingAndLowRAM(t *testing.T) {
 	if sqlPacks[34].Fallback == nil || sqlPacks[34].Fallback.MedianSell != 11 {
 		t.Fatalf("SQL pack 34 fallback want 11, got %+v", sqlPacks[34].Fallback)
 	}
-	if sqlPacks[35] == nil || sqlPacks[35].Own == nil || sqlPacks[35].Own.TypicalSell != 50 {
+	if sqlPacks[35] == nil || sqlPacks[35].Own == nil || sqlPacks[35].Own.BestSell != 50 {
 		t.Fatalf("SQL pack 35 typical sell want 50, got %+v", sqlPacks[35])
 	}
 
@@ -72,8 +72,8 @@ func TestStatPackMemorySnapshotPinsServingAndLowRAM(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadStatPacks (mem): %v", err)
 	}
-	if memPacks[34].Own.TypicalSell != sqlPacks[34].Own.TypicalSell {
-		t.Errorf("mem pack 34 TypicalSell = %v, want %v", memPacks[34].Own.TypicalSell, sqlPacks[34].Own.TypicalSell)
+	if memPacks[34].Own.BestSell != sqlPacks[34].Own.BestSell {
+		t.Errorf("mem pack 34 BestSell = %v, want %v", memPacks[34].Own.BestSell, sqlPacks[34].Own.BestSell)
 	}
 	if memPacks[34].Estimate == nil || memPacks[34].Estimate.EstSell.Float64 != 12 {
 		t.Errorf("mem pack 34 Estimate = %v, want 12", memPacks[34].Estimate)
@@ -81,8 +81,8 @@ func TestStatPackMemorySnapshotPinsServingAndLowRAM(t *testing.T) {
 	if memPacks[34].Fallback == nil || memPacks[34].Fallback.MedianSell != 11 {
 		t.Errorf("mem pack 34 Fallback = %v, want 11", memPacks[34].Fallback)
 	}
-	if memPacks[35].Own.TypicalSell != sqlPacks[35].Own.TypicalSell {
-		t.Errorf("mem pack 35 TypicalSell = %v, want %v", memPacks[35].Own.TypicalSell, sqlPacks[35].Own.TypicalSell)
+	if memPacks[35].Own.BestSell != sqlPacks[35].Own.BestSell {
+		t.Errorf("mem pack 35 BestSell = %v, want %v", memPacks[35].Own.BestSell, sqlPacks[35].Own.BestSell)
 	}
 
 	// 3. Low-RAM mode: never builds, returns nil snapshot.
@@ -116,11 +116,11 @@ func TestStatPackMemorySnapshotPinsServingAndLowRAM(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadStatPacks after sweep: %v", err)
 	}
-	if refreshedPacks[34].Own.TypicalSell != 25 {
-		t.Errorf("refreshed pack 34 TypicalSell = %v, want 25", refreshedPacks[34].Own.TypicalSell)
+	if refreshedPacks[34].Own.BestSell != 25 {
+		t.Errorf("refreshed pack 34 BestSell = %v, want 25", refreshedPacks[34].Own.BestSell)
 	}
-	if refreshedPacks[35].Own.TypicalSell != 65 {
-		t.Errorf("refreshed pack 35 TypicalSell = %v, want 65", refreshedPacks[35].Own.TypicalSell)
+	if refreshedPacks[35].Own.BestSell != 65 {
+		t.Errorf("refreshed pack 35 BestSell = %v, want 65", refreshedPacks[35].Own.BestSell)
 	}
 }
 
@@ -133,10 +133,10 @@ func TestLoadStatPacksReadsRegionsOutsideThePack(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, SellBand: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+		RegionID: 10000002, TypeID: 34, BestSell: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 	})
 	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
-		RegionID: 10000060, TypeID: 34, BestSell: 7, TypicalSell: 7, SellBand: 7, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+		RegionID: 10000060, TypeID: 34, BestSell: 7, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 	})
 	if err := app.buildStatPack(ctx); err != nil {
 		t.Fatalf("buildStatPack: %v", err)
@@ -156,7 +156,7 @@ func TestLoadStatPacksReadsRegionsOutsideThePack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadStatPacks: %v", err)
 	}
-	if p := packs[34]; p == nil || p.Own == nil || p.Own.TypicalSell != 7 || p.FromGlobal {
+	if p := packs[34]; p == nil || p.Own == nil || p.Own.BestSell != 7 || p.FromGlobal {
 		t.Fatalf("Delve pack for type 34 = %+v, want its own row at 7", p)
 	}
 }

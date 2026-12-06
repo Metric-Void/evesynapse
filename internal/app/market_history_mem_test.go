@@ -60,7 +60,7 @@ func TestHistoryFiguresFromMemoryMatchTheQuery(t *testing.T) {
 		}
 		for _, typeID := range []int64{viaSQL, viaMem} {
 			if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-				RegionID: region, TypeID: typeID, BestSell: 10, TypicalSell: 10.5, SellBand: 10, BestBuy: 9, TypicalBuy: 9.2,
+				RegionID: region, TypeID: typeID, BestSell: 10, BestBuy: 9,
 				SellOrders: 3, BuyOrders: 2, SellVolume: 400, BuyVolume: 350, UpdatedAt: now,
 			}); err != nil {
 				t.Fatalf("%s: seed stat: %v", name, err)
@@ -91,13 +91,6 @@ func TestHistoryFiguresFromMemoryMatchTheQuery(t *testing.T) {
 				t.Errorf("%s: %s = %v from the query, %v from memory", name, field, x, y)
 			}
 		}
-		nullSame := func(field string, x, y float64, xv, yv bool) {
-			if xv != yv {
-				t.Errorf("%s: %s set = %v from the query, %v from memory", name, field, xv, yv)
-				return
-			}
-			same(field, x, y)
-		}
 		same("avg_daily_volume", a.AvgDailyVolume, b.AvgDailyVolume)
 		same("avg_daily_volume_30d", a.AvgDailyVolume30d, b.AvgDailyVolume30d)
 		same("sell_median_7d", a.SellMedian7d, b.SellMedian7d)
@@ -108,8 +101,6 @@ func TestHistoryFiguresFromMemoryMatchTheQuery(t *testing.T) {
 		same("avg_vol_30d", a.AvgVol30d, b.AvgVol30d)
 		same("isk_move_7d", a.IskMove7d, b.IskMove7d)
 		same("daily_spread_profit", a.DailySpreadProfit, b.DailySpreadProfit)
-		nullSame("mover_chg_7v30", a.MoverChg7v30.Float64, b.MoverChg7v30.Float64, a.MoverChg7v30.Valid, b.MoverChg7v30.Valid)
-		nullSame("mover_score", a.MoverScore.Float64, b.MoverScore.Float64, a.MoverScore.Valid, b.MoverScore.Valid)
 		if a.MoverHoldDays != b.MoverHoldDays {
 			t.Errorf("%s: mover_hold_days = %d from the query, %d from memory", name, a.MoverHoldDays, b.MoverHoldDays)
 		}

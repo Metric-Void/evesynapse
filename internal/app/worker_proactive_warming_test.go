@@ -185,7 +185,7 @@ func TestHistoryCandidatesFetchableGate(t *testing.T) {
 	}
 	// One unpublished type with stored sweep stats.
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: forge, TypeID: 1009, TypicalSell: 10, AvgDailyVolume: 100, UpdatedAt: time.Now().UTC(),
+		RegionID: forge, TypeID: 1009, AvgDailyVolume: 100, UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}

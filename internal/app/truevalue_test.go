@@ -252,8 +252,8 @@ func TestTrueValueWorkerPass(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	stats := []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: 10000002, TypeID: 6001, BestSell: 95, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6001, BestSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
 	}
 	for _, s := range stats {
 		if err := q.UpsertMarketRegionStat(ctx, s); err != nil {
@@ -364,8 +364,8 @@ func TestTrueValuePassIdlesOnUnchangedInputs(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	for _, s := range []db.UpsertMarketRegionStatParams{
-		{RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: 10000002, TypeID: 6001, BestSell: 95, TypicalSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: 10000002, TypeID: 6001, BestSell: 95, AvgDailyVolume: 5000, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketRegionStat(ctx, s); err != nil {
 			t.Fatalf("seed stats: %v", err)
@@ -458,7 +458,7 @@ func TestTrueValueCorpusPricing(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, BestSell: 5e6, TypicalSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+		RegionID: 10000002, TypeID: 34, BestSell: 5e6, AvgDailyVolume: 1_000_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
@@ -599,7 +599,7 @@ func TestTrueValueLeafPriceHouseOrder(t *testing.T) {
 	// The Forge's market is swept (the pass waits until it is), but
 	// prices neither leaf.
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
@@ -692,7 +692,7 @@ func TestTrueValueFitPricing(t *testing.T) {
 	seedTrueValue(t, q, 11567, 550e9, 590e9, 4)
 	seedTrueValue(t, q, 3002, 30, 45, 2) // a module tier too: avg 0, adj 40, est 45
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 3001, BestSell: 250, TypicalSell: 250, AvgDailyVolume: 100,
+		RegionID: 10000002, TypeID: 3001, BestSell: 250, AvgDailyVolume: 100,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
@@ -862,7 +862,7 @@ func TestTrueValueNetWorthFallback(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, BestSell: 6, TypicalSell: 6, AvgDailyVolume: 1_000_000,
+		RegionID: 10000002, TypeID: 34, BestSell: 6, AvgDailyVolume: 1_000_000,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
@@ -912,7 +912,7 @@ func TestFitPricingGlobalMarketFill(t *testing.T) {
 	seed := func(regionID, typeID int64, typical float64) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: regionID, TypeID: typeID, BestSell: typical, TypicalSell: typical, UpdatedAt: now,
+			RegionID: regionID, TypeID: typeID, BestSell: typical, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed region stat (%d, %d): %v", regionID, typeID, err)
 		}
@@ -928,7 +928,7 @@ func TestFitPricingGlobalMarketFill(t *testing.T) {
 	seed(globalMarketRegion, 3008, 999)
 	// Each row traded at its price in the last 7 days, so its worth
 	// speaks ahead of the stored estimate.
-	if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = typical_sell, avg_vol_7d = 1 WHERE type_id IN (3007, 3008, 3010)`); err != nil {
+	if _, err := app.db.ExecContext(ctx, `UPDATE market_region_stats SET isk_traded_7d = best_sell, avg_vol_7d = 1 WHERE type_id IN (3007, 3008, 3010)`); err != nil {
 		t.Fatalf("seed traded averages: %v", err)
 	}
 
@@ -980,7 +980,7 @@ func TestFitPricingGlobalOnlyReprice(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: globalMarketRegion, TypeID: 3010, BestSell: 7_500_000, TypicalSell: 7_500_000, UpdatedAt: now,
+		RegionID: globalMarketRegion, TypeID: 3010, BestSell: 7_500_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
 	}
@@ -1020,7 +1020,7 @@ func TestHouseValuationsFollowTheAppraisalOrder(t *testing.T) {
 	stat := func(typeID int64, sell float64, at time.Time) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: defaultMarketRegion, TypeID: typeID, BestSell: sell, TypicalSell: sell, AvgDailyVolume: 1000,
+			RegionID: defaultMarketRegion, TypeID: typeID, BestSell: sell, AvgDailyVolume: 1000,
 			UpdatedAt: at, SweptAt: at,
 		}); err != nil {
 			t.Fatalf("seed region stat %d: %v", typeID, err)
@@ -1194,8 +1194,8 @@ func TestTrueValueContractOnlyPrices(t *testing.T) {
 	}
 
 	for _, st := range []db.UpsertMarketRegionStatParams{
-		{RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
-		{RegionID: defaultMarketRegion, TypeID: 28262, BestSell: 25_000_000, TypicalSell: 25_000_000, AvgDailyVolume: 5, UpdatedAt: now},
+		{RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now},
+		{RegionID: defaultMarketRegion, TypeID: 28262, BestSell: 25_000_000, AvgDailyVolume: 5, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketRegionStat(ctx, st); err != nil {
 			t.Fatalf("seed stats: %v", err)
@@ -1267,7 +1267,7 @@ func TestBlueprintObservationCorpusIngest(t *testing.T) {
 		t.Fatalf("seed guide meta: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
+		RegionID: defaultMarketRegion, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}

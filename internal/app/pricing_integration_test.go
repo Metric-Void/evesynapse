@@ -654,9 +654,10 @@ func TestPricingColdStartDailyBackfill(t *testing.T) {
 }
 
 // TestPricingTrendsBuyDumpImmune verifies that a 7-day buy-dump (where daily
-// average falls to the bid while highest and lowest stay unchanged) produces
-// zero mover_chg_7v30 in both RAM (figuresFromHistory) and SQL
-// (RefreshMarketRegionStatAvgVolume), eliminating bid-ask bounce movers.
+// average falls to the bid while highest and lowest stay unchanged) leaves
+// the 7-day and 30-day sell medians on the same flow-neutral midpoint in both
+// RAM (figuresFromHistory) and SQL (RefreshMarketRegionStatAvgVolume), so
+// bid-ask bounce makes no mover.
 func TestPricingTrendsBuyDumpImmune(t *testing.T) {
 	app, _, q := buildCorpTestApp(t, &historyCountTransport{calls: map[[2]int64]int{}})
 	ctx := context.Background()
@@ -689,8 +690,8 @@ func TestPricingTrendsBuyDumpImmune(t *testing.T) {
 	}
 	for _, tid := range []int64{viaSQL, viaMem} {
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: region, TypeID: tid, BestSell: 100, TypicalSell: 100, SellBand: 100,
-			BestBuy: 90, TypicalBuy: 90, SellOrders: 10, BuyOrders: 10,
+			RegionID: region, TypeID: tid, BestSell: 100,
+			BestBuy: 90, SellOrders: 10, BuyOrders: 10,
 			SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed stat %d: %v", tid, err)
@@ -720,9 +721,6 @@ func TestPricingTrendsBuyDumpImmune(t *testing.T) {
 	for label, st := range map[string]db.GetMarketRegionStatRow{"SQL": stSQL, "RAM": stMem} {
 		if st.SellMedian7d != 95 || st.SellMedian30d != 95 {
 			t.Errorf("%s: sell_median 7d=%v 30d=%v, want 95/95 (flow-neutral midpoint)", label, st.SellMedian7d, st.SellMedian30d)
-		}
-		if math.Abs(st.MoverChg7v30.Float64) > 1e-9 {
-			t.Errorf("%s: buy-dump triggered mover_chg_7v30 = %v%%, want 0%%", label, st.MoverChg7v30.Float64)
 		}
 	}
 }

@@ -293,7 +293,7 @@ func TestNotifyWatchListIsAStandingState(t *testing.T) {
 func (f *notifyFixture) watchStat(regionID, typeID int64, chg7 float64) {
 	f.t.Helper()
 	for _, stmt := range []string{
-		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at, swept_at)
+		`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at, swept_at)
 		 VALUES ($1, $2, 100, now(), now())
 		 ON CONFLICT (region_id, type_id) DO UPDATE SET swept_at = excluded.swept_at`,
 		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,

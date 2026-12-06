@@ -89,7 +89,7 @@ func TestAppraisePublicContractsWithinBudget(t *testing.T) {
 			t.Fatalf("seed %q: %v", query, err)
 		}
 	}
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1001, 100, 100, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES (10000002, 1001, 100, $1)`, now.Add(-time.Hour))
 	for i, id := range []int64{9201, 9202, 9203} {
 		exec(`INSERT INTO pub_contracts (contract_id, region_id, type, price, buyout,
 			date_issued, date_expired, items_state, last_cycle, first_seen, last_seen)
@@ -124,9 +124,9 @@ func TestAppraisePublicContractsEndToEnd(t *testing.T) {
 	// own typical with an estimate of 80; 1003 estimate only;
 	// 1004 live fallback median 25; 1005 expired fallback and
 	// a stale own typical of 10 (the floor rule); 1006 nothing.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1001, 100, 100, $1)`, now.Add(-time.Hour))
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1002, 50, 50, $1)`, now.Add(-10*24*time.Hour))
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES (10000002, 1005, 10, 10, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES (10000002, 1001, 100, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES (10000002, 1002, 50, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES (10000002, 1005, 10, $1)`, now.Add(-10*24*time.Hour))
 	// 1002 does not trade: the engine's no-real-market rule (schema 217)
 	// marks its row, and the estimate takes it over.
 	exec(`UPDATE market_item_prices SET no_market = true WHERE region_id = 10000002 AND type_id = 1002`)
@@ -276,13 +276,13 @@ func TestAppraiseLinesWithBasisGlobalMarket(t *testing.T) {
 		}
 	}
 	// 2001: a stat only on the global market.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (19000001, 2001, 500, 500, 450, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (19000001, 2001, 500, 450, $1)`, now.Add(-time.Hour))
 	// 2002: stats at The Forge AND the global market; the
 	// hub's own row speaks.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (10000002, 2002, 700, 700, 600, $1), (19000001, 2002, 999, 999, 888, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (10000002, 2002, 700, 600, $1), (19000001, 2002, 999, 888, $1)`, now.Add(-time.Hour))
 	// 2003: a long-stale global stat and nothing else; the
 	// floor rule still prices it, as a typical, with its age.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (19000001, 2003, 300, 300, 0, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (19000001, 2003, 300, 0, $1)`, now.Add(-10*24*time.Hour))
 	// 2004: no stat anywhere (and no estimate or fallback).
 	res, err := app.AppraiseLinesWithBasis(ctx, []module.AppraisalLine{
 		{TypeID: 2001, Quantity: 2, Included: true},

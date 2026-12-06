@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -74,7 +73,7 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 		t.Helper()
 		if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
 			RegionID: regionID, TypeID: typeID, Day: dayStr(offset),
-			TypicalSell: sell, BestSell: sell, TypicalBuy: buy, BestBuy: buy,
+			BestSell: sell, BestBuy: buy,
 			SellOrders: 10, BuyOrders: 10, SellVolume: 10000, BuyVolume: 10000,
 			Mark: (sell + buy) / 2,
 		}); err != nil {
@@ -237,15 +236,8 @@ func TestTrendsIngestRankingAndWhatChangedFilter(t *testing.T) {
 	if stAlpha.IskTraded7d < 100_000_000 {
 		t.Errorf("alpha isk_traded_7d = %.0f, want >= 100M", stAlpha.IskTraded7d)
 	}
-	if !stAlpha.MoverScore.Valid || stAlpha.MoverScore.Float64 <= 0 {
-		t.Errorf("alpha mover_score = %+v, want > 0", stAlpha.MoverScore)
-	}
 	if stAlpha.SellMedian7d != 140 || stAlpha.SellMedian30d != 100 {
 		t.Errorf("alpha history medians = (7d=%.2f, 30d=%.2f), want (140, 100)", stAlpha.SellMedian7d, stAlpha.SellMedian30d)
-	}
-	wantScore := math.Abs(stAlpha.MoverChg7v30.Float64) * math.Log1p(stAlpha.IskTraded7d)
-	if math.Abs(stAlpha.MoverScore.Float64-wantScore) > 1e-6 {
-		t.Errorf("alpha mover_score = %v, want %v", stAlpha.MoverScore.Float64, wantScore)
 	}
 	// Watchlist watchMove reads the stored value move (market_value_moves),
 	// the measure Trends ranks on, never the typical ask or the traded

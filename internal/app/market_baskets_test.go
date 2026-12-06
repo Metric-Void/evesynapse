@@ -43,7 +43,7 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 		if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES ($1, $2, 1)`, s.id, s.name); err != nil {
 			t.Fatalf("seed type: %v", err)
 		}
-		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, typical_buy, updated_at) VALUES (10000002, $1, $2, $2, $2, now())`, s.id, s.sell); err != nil {
+		if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (10000002, $1, $2, $2, now())`, s.id, s.sell); err != nil {
 			t.Fatalf("seed stats: %v", err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestMarketBasketOwnershipAndValue(t *testing.T) {
 		  (900003, 'Thin Spike Outside', 1, 910, 1),
 		  (900004, 'Liquid Mover High', 1, 910, 1),
 		  (900005, 'Liquid Mover Low', 1, 910, 1);
-		INSERT INTO market_region_stats (region_id, type_id, typical_sell, sell_orders, mover_chg_7v30, isk_traded_7d, avg_orders_7d, updated_at) VALUES
+		INSERT INTO market_region_stats (region_id, type_id, best_sell, sell_orders, ma_trend_pct, isk_traded_7d, avg_orders_7d, updated_at) VALUES
 		  (10000002, 900003, 100, 10, 500.0, 1000000, 2, now()),
 		  (10000002, 900004, 1000, 10, 18.0, 500000000, 40, now()),
 		  (10000002, 900005, 1000, 10, 10.0, 150000000, 15, now());
@@ -135,7 +135,7 @@ func TestMarketBasketBuilderAPI(t *testing.T) {
 	if _, err := app.db.ExecContext(ctx, `INSERT INTO sde_types (type_id, name, group_id) VALUES (900001, 'Basket Test Alpha', 1)`); err != nil {
 		t.Fatalf("seed type: %v", err)
 	}
-	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, typical_buy, updated_at) VALUES (10000002, 900001, 10, 10, 9, now())`); err != nil {
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (10000002, 900001, 10, 9, now())`); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
 

@@ -44,7 +44,7 @@ func fitSolveSeed(t *testing.T, app *Application) {
 		`INSERT INTO sde_effects (effect_id, name, category) VALUES (9101, 'fixtureCPUOutputBonus', 0)`,
 		`INSERT INTO sde_effect_modifiers (effect_id, domain, func, modified_attr, modifying_attr, operation, group_id, skill_type_id)
 		 VALUES (9101, 'shipID', 'ItemModifier', 48, 9601, 6, 0, 0)`,
-		`INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, avg_daily_volume, updated_at) VALUES (10000002, 7104, 1234567, 1234567, 100, '2026-01-01T00:00:00Z')`,
+		`INSERT INTO market_region_stats (region_id, type_id, best_sell, avg_daily_volume, updated_at) VALUES (10000002, 7104, 1234567, 100, '2026-01-01T00:00:00Z')`,
 		// The Drones skill for the gauge case: the fixture drone
 		// requires it, and charA flies it at V (snapshot below),
 		// so both carried drones count as in space (bandwidth

@@ -50,7 +50,7 @@ func TestHistoryLaneFetchesEachPairOncePerDay(t *testing.T) {
 	now := time.Now().UTC()
 	for _, p := range [][2]int64{{10000002, 34}, {10000060, 35}, {19900001, 34}} {
 		seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
-			RegionID: p[0], TypeID: p[1], BestSell: 5, TypicalSell: 5, SellBand: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+			RegionID: p[0], TypeID: p[1], BestSell: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 		})
 	}
 
@@ -110,7 +110,7 @@ func TestHistoryLaneAsksARefusedTypeOnce(t *testing.T) {
 	for _, region := range regions {
 		for _, typeID := range types {
 			seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
-				RegionID: region, TypeID: typeID, BestSell: 5, TypicalSell: 5, SellBand: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+				RegionID: region, TypeID: typeID, BestSell: 5, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 			})
 		}
 	}

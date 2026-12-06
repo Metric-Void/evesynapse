@@ -192,7 +192,7 @@ func TestPIPlannerPricesInTheHouseOrder(t *testing.T) {
 	apptest.MustContain(t, "/industry/pi/ guide only", body, "No prices yet")
 
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 9832, BestSell: 7777, TypicalSell: 7777, SellOrders: 5, SellVolume: 1000,
+		RegionID: 10000002, TypeID: 9832, BestSell: 7777, SellOrders: 5, SellVolume: 1000,
 		UpdatedAt: time.Now().Add(-12 * time.Minute),
 	}); err != nil {
 		t.Fatalf("seed forge stat: %v", err)

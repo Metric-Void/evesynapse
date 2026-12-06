@@ -371,7 +371,7 @@ func TestNetWorthHousePrices(t *testing.T) {
 	// The Forge sweep lands: Tritanium prices at its typical
 	// sell of 5.00.
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, BestSell: 5, TypicalSell: 5, AvgDailyVolume: 1_000_000,
+		RegionID: 10000002, TypeID: 34, BestSell: 5, AvgDailyVolume: 1_000_000,
 		UpdatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
@@ -479,7 +479,7 @@ func TestFitPricesFollowStoredPrices(t *testing.T) {
 	// modules: 1,000 / 250 / 40.
 	for typeID, typical := range map[int64]float64{1001: 1000, 3001: 250, 3002: 40} {
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: 10000002, TypeID: typeID, BestSell: typical, TypicalSell: typical,
+			RegionID: 10000002, TypeID: typeID, BestSell: typical,
 			AvgDailyVolume: 100, UpdatedAt: time.Now().UTC(),
 		}); err != nil {
 			t.Fatalf("seed region stat %d: %v", typeID, err)

@@ -137,9 +137,9 @@ func TestMarketBrowseTreeRendersCacheOnly(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES
 		  (590, 'Fixture Liquid Hull', 25, 405, 1);
-		INSERT INTO market_region_stats (region_id, type_id, typical_sell, typical_buy, sell_chg_7d, volatility_30d, avg_daily_volume_30d, isk_traded_7d, avg_orders_7d, updated_at) VALUES
-		  (10000002, 587, 1000, 900, 95.0, 42.0, 5, 500000, 2, now()),
-		  (10000002, 590, 1000000, 950000, 15.0, 12.0, 200, 200000000, 25, now());
+		INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, volatility_30d, avg_daily_volume_30d, isk_traded_7d, avg_orders_7d, updated_at) VALUES
+		  (10000002, 587, 1000, 900, 42.0, 5, 500000, 2, now()),
+		  (10000002, 590, 1000000, 950000, 12.0, 200, 200000000, 25, now());
 	`); err != nil {
 		t.Fatalf("seed browse stats: %v", err)
 	}

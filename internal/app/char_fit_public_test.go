@@ -231,7 +231,7 @@ func TestPublicFitCostIsHullPlusParts(t *testing.T) {
 	// a stored estimated sell for 3001.
 	for typeID, typical := range map[int64]float64{1001: 1000, 3002: 40} {
 		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-			RegionID: 10000002, TypeID: typeID, BestSell: typical, TypicalSell: typical,
+			RegionID: 10000002, TypeID: typeID, BestSell: typical,
 			AvgDailyVolume: 100, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed region stat %d: %v", typeID, err)
@@ -305,7 +305,7 @@ func TestPublicFitCostBuildTier(t *testing.T) {
 	// one up); the item rides The Forge's typical.
 	seedTrueValue(t, q, 1001, 5000, 0, 1)
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 3001, BestSell: 250, TypicalSell: 250,
+		RegionID: 10000002, TypeID: 3001, BestSell: 250,
 		AvgDailyVolume: 100, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)

@@ -8,10 +8,11 @@ import (
 // installStatPriceSeed makes a test database turn every seeded
 // market_region_stats row into the engine row (market_item_prices) a
 // region sweep would have written beside it. Fixtures written before
-// 2026-12-04 seed only the stats row: production then read typicals as
+// 2026-12-04 seed only the stats row: production then read the book as
 // a stand-in price, which is retired (the engine order now runs region
-// and hub rows, true value, build cost, outside fallback). The mapping
-// is the retired stand-in's, so those fixtures keep their meaning. A
+// and hub rows, true value, build cost, outside fallback). The seed
+// reads the row's best sell and best buy as the engine's sell and buy,
+// so those fixtures keep their meaning. A
 // row the test writes itself replaces the seeded one (the marker table
 // tells them apart). Test databases only: production has no such
 // trigger.
@@ -33,8 +34,7 @@ BEGIN
         RETURN NEW;
     END IF;
     s_sell := CASE WHEN COALESCE(NEW.sell_far, 0) & 2 <> 0 THEN 0 ELSE COALESCE(NEW.best_sell, 0) END;
-    IF s_sell <= 0 AND COALESCE(NEW.typical_sell, 0) > 0 THEN s_sell := NEW.typical_sell; END IF;
-    s_buy := CASE WHEN COALESCE(NEW.buy_far, 0) & 1 <> 0 THEN 0 ELSE COALESCE(NEW.typical_buy, 0) END;
+    s_buy := CASE WHEN COALESCE(NEW.buy_far, 0) & 1 <> 0 THEN 0 ELSE COALESCE(NEW.best_buy, 0) END;
     s_mark := s_sell;
     IF COALESCE(NEW.worth, 0) > 0 THEN s_mark := NEW.worth;
     ELSIF s_sell > 0 AND s_buy > 0 AND s_buy >= 0.25 * s_sell THEN s_mark := (s_sell + s_buy) / 2.0;
@@ -47,7 +47,7 @@ BEGIN
         flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at,
         ask_best, bid_best, ask, bid, no_market)
     VALUES (NEW.region_id, NEW.type_id, s_buy, s_sell, s_mark, COALESCE(NEW.best_buy, 0), COALESCE(NEW.best_sell, 0),
-        COALESCE(NEW.typical_sell, 0), COALESCE(NEW.typical_buy, 0), s_mark, 0.5, 0.5, 0.5,
+        COALESCE(NEW.best_sell, 0), COALESCE(NEW.best_buy, 0), s_mark, 0.5, 0.5, 0.5,
         COALESCE(NEW.sell_orders, 0), COALESCE(NEW.buy_orders, 0),
         CASE WHEN COALESCE(NEW.avg_daily_volume, 0) > 0 THEN NEW.avg_daily_volume ELSE COALESCE(NEW.avg_vol_7d, 0) END,
         'medium', 'region_microstructure', GREATEST(NEW.updated_at, COALESCE(NEW.swept_at, NEW.updated_at)),
@@ -110,7 +110,7 @@ CREATE TRIGGER zz_test_seed_true_value AFTER INSERT OR UPDATE ON true_values
     FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION zz_test_seed_true_value();
 
 DROP TRIGGER IF EXISTS zz_test_seed_price ON market_region_stats;
-CREATE TRIGGER zz_test_seed_price AFTER INSERT OR UPDATE OF best_sell, best_buy, typical_sell, typical_buy, worth, updated_at, swept_at
+CREATE TRIGGER zz_test_seed_price AFTER INSERT OR UPDATE OF best_sell, best_buy, worth, updated_at, swept_at
     ON market_region_stats FOR EACH ROW EXECUTE FUNCTION zz_test_seed_price();
 DROP TRIGGER IF EXISTS zz_test_price_written ON market_item_prices;
 CREATE TRIGGER zz_test_price_written BEFORE INSERT ON market_item_prices
