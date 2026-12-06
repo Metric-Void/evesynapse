@@ -106,7 +106,7 @@ func heatmapCard(rows []db.ListMarketSectorHeatRow, p heatmapCardParams, asOf ti
 			cs.Dir = -1
 		}
 		for _, t := range s.Tiles {
-			cs.Tiles = append(cs.Tiles, card.HeatTile{Name: t.Name, Value: t.Value, Step: t.Step(), HasValue: t.HasValue(), Shock: t.Shock,
+			cs.Tiles = append(cs.Tiles, card.HeatTile{Name: t.Name, Value: t.Value, Mark: t.MarkShort + " ISK", Step: t.Step(), HasValue: t.HasValue(), Shock: t.Shock,
 				X: t.Left / 100, Y: t.Top / 100, W: t.W / 100, H: t.H / 100})
 		}
 		h.Sectors = append(h.Sectors, cs)

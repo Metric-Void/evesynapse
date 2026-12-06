@@ -13,6 +13,7 @@ import (
 // -6 to 6 (0 flat); HasValue false paints it as no figure.
 type HeatTile struct {
 	Name, Value string
+	Mark        string // the estimated value, short ("5.98M ISK")
 	Step        int
 	HasValue    bool
 	Shock       bool
@@ -82,8 +83,11 @@ func renderHeatmap(img *image.RGBA, h Heatmap) {
 	x0, x1 := margin, float64(W)-margin
 	mw, mh := x1-x0, heatBottom-heatTop
 	head := newText(display, 12, 2)
-	name := newText(body, 13, 0)
-	fig := newText(display, 15, 0)
+	// Tile text is smaller than the other cards' (this card only): a
+	// map of 60 tiles reads by its names, so more tiles must hold one.
+	name := newText(body, 9.5, 0)
+	fig := newText(display, 10.5, 0)
+	mark := newText(body, 8, 0)
 	for _, s := range h.Sectors {
 		sx0, sy0 := x0+s.X*mw, heatTop+s.Y*mh
 		sx1, sy1 := sx0+s.W*mw, sy0+s.H*mh
@@ -116,14 +120,29 @@ func renderHeatmap(img *image.RGBA, h Heatmap) {
 			w, hh := bx1-bx0, by1-by0
 			cx, cy := (bx0+bx1)/2, (by0+by1)/2
 			switch {
-			case w >= 80 && hh >= 40 && fig.width(t.Value)+10 <= w:
-				n := name.fit(t.Name, w-10)
-				name.draw(img, cx-name.width(n)/2, cy-2, n, pal.TextBright)
-				if t.Value != "" {
-					fig.draw(img, cx-fig.width(t.Value)/2, cy+17, t.Value, pal.TextBright)
+			case w >= 40 && hh >= 34:
+				// Name, figure and value, stacked; the name on two
+				// lines where a wide tile has the height for it.
+				n := name.fit(t.Name, w-6)
+				lines := []string{n}
+				if n != t.Name && hh >= 52 {
+					if a, b, ok := splitName(t.Name); ok && name.width(a) <= w-6 {
+						lines = []string{a, name.fit(b, w-6)}
+					}
 				}
-			case hh >= 22 && t.Value != "" && fig.width(t.Value)+10 <= w:
-				fig.draw(img, cx-fig.width(t.Value)/2, cy+6, t.Value, pal.TextBright)
+				y := cy - float64(len(lines)-1)*6 - 2
+				for _, l := range lines {
+					name.draw(img, cx-name.width(l)/2, y, l, pal.TextBright)
+					y += 12
+				}
+				if t.Value != "" && fig.width(t.Value)+6 <= w {
+					fig.draw(img, cx-fig.width(t.Value)/2, y+1, t.Value, pal.TextBright)
+				}
+				if t.Mark != "" && hh >= 50 && mark.width(t.Mark)+6 <= w {
+					mark.draw(img, cx-mark.width(t.Mark)/2, y+12, t.Mark, alpha(pal.TextBright, .7))
+				}
+			case hh >= 14 && t.Value != "" && fig.width(t.Value)+4 <= w:
+				fig.draw(img, cx-fig.width(t.Value)/2, cy+4, t.Value, pal.TextBright)
 			}
 		}
 	}
@@ -155,4 +174,26 @@ func heatColor(pal Palette, t HeatTile) color.NRGBA {
 		return mix(pal.Panel, heatUp, share[step])
 	}
 	return mix(pal.Panel, heatDown, share[step])
+}
+
+// splitName breaks a name at the space nearest its middle, for a tile
+// that has room for two lines.
+func splitName(s string) (string, string, bool) {
+	mid, best := len(s)/2, -1
+	for i, r := range s {
+		if r == ' ' && (best < 0 || abs(i-mid) < abs(best-mid)) {
+			best = i
+		}
+	}
+	if best <= 0 {
+		return "", "", false
+	}
+	return s[:best], s[best+1:], true
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }

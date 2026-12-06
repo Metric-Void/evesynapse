@@ -126,8 +126,8 @@ html.js .hm-go { display: none; }
 .hm-tile:hover, .hm-tile:focus-visible { outline: 2px solid var(--text-bright); outline-offset: -2px; z-index: 1; }
 .hm-tile.on { outline: 2px solid var(--gold); outline-offset: -2px; z-index: 1; }
 .hm-shock { border: 2px solid var(--gold); }
-.hm-name { font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.hm-val { font-family: var(--font-num); font-weight: var(--fw-num); font-size: var(--fs-xs); }
+.hm-name { font-size: var(--fs-2xs); max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hm-val { font-family: var(--font-num); font-weight: var(--fw-num); font-size: var(--fs-2xs); }
 .hm-mark { font-size: var(--fs-2xs); color: color-mix(in oklab, var(--text-bright) 70%, transparent); }
 .hm-badge {
   display: inline-block;
@@ -143,9 +143,12 @@ html.js .hm-go { display: none; }
   white-space: nowrap;
 }
 .hm-tile .hm-badge { position: absolute; top: 0.2rem; right: 0.2rem; }
-@container (min-width: 9rem) and (min-height: 5rem) {
-  .hm-name { font-size: var(--fs-md); }
-  .hm-val { font-size: var(--fs-sm); }
+/* Bigger tiles step their text up, one size per step of room. */
+@container (min-width: 7rem) and (min-height: 3.5rem) {
+  .hm-name, .hm-val { font-size: var(--fs-xs); }
+}
+@container (min-width: 12rem) and (min-height: 6rem) {
+  .hm-name, .hm-val { font-size: var(--fs-sm); }
 }
 
 /* Six steps each way; the flat and the no-figure tiles sit on the panel. */

@@ -308,9 +308,10 @@ func LayoutIn(tiles []Tile, order []SectorDef, perSector int, sectorHref func(ke
 			t := &shown[i].Tiles[k]
 			t.Left, t.Top = pct(r.X, inner.W), pct(r.Y, inner.H)
 			t.W, t.H = pct(r.W, inner.W), pct(r.H, inner.H)
-			// In map units: about 11 by 4.5 holds a name, 7 by 2.6 a figure.
-			t.ShowName = r.W >= 11*unit && r.H >= 4.5*unit
-			t.ShowFigures = r.W >= 7*unit && r.H >= 2.6*unit
+			// In map units: about 7 by 3.4 holds a name (clipped to two
+			// lines), 4.5 by 1.8 a figure.
+			t.ShowName = r.W >= 7*unit && r.H >= 3.4*unit
+			t.ShowFigures = r.W >= 4.5*unit && r.H >= 1.8*unit
 		}
 	}
 	return shown
