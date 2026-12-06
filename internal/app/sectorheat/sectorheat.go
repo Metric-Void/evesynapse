@@ -135,6 +135,8 @@ type Tile struct {
 	ShowName    bool // the tile is big enough for its name
 	ShowFigures bool // and for its figures
 	SortISK     float64
+	SortSigma   float64 // Sigma's raw figure, for the table's sort
+	SortMark    float64 // the raw estimated value, for the live refresh's flash
 
 	metric float64
 	weight float64
@@ -172,6 +174,41 @@ func (m Map) TallMap() Map {
 	return m
 }
 
+// TipLines is the tile's hover card rows for the shared item tooltip
+// (fittip.js, data-tip-lines): "label|value|class" rows joined by ";",
+// the class good or bad on a move up or down. Empty figures drop out.
+func (t Tile) TipLines() string {
+	var rows []string
+	add := func(label, value, d string) {
+		if value == "" {
+			return
+		}
+		cls := ""
+		switch d {
+		case "up":
+			cls = "good"
+		case "down":
+			cls = "bad"
+		}
+		rows = append(rows, label+"|"+value+"|"+cls)
+	}
+	add("Estimated value", t.Mark+" ISK", "")
+	if t.BestSell != "" {
+		add("Best Sell", t.BestSell+" ISK", "")
+	}
+	if t.BestBuy != "" {
+		add("Best Buy", t.BestBuy+" ISK", "")
+	}
+	add("1D", t.Chg1d, t.Dir1d)
+	add("7D", t.Chg7d, t.Dir7d)
+	add("30D", t.Chg30d, t.Dir30d)
+	add("vs VWAP (30d)", t.VsVWAP, t.DirVWAP)
+	add("Volatility (30d)", t.Volatility, "")
+	add("Sigma (1d)", t.Sigma, t.DirSigma)
+	add("ISK traded (7d)", t.ISKTraded+" ISK", "")
+	return strings.Join(rows, ";")
+}
+
 // Label is a sector key's label ("Other" for none).
 func Label(key string) string {
 	for _, s := range Sectors {
@@ -182,10 +219,24 @@ func Label(key string) string {
 	return "Other"
 }
 
+// PLEXTypeID is PLEX, the one item in the "plex" sector that is not a
+// skill injector or extractor.
+const PLEXTypeID = 44992
+
+// Hidden reports whether the map's settings hide an item: PLEX, or the
+// skill injectors and Skill Extractor (the rest of the "plex" sector).
+// Both trade more ISK than anything else in every hub.
+func Hidden(in Input, hidePLEX, hideInjectors bool) bool {
+	if in.TypeID == PLEXTypeID {
+		return hidePLEX
+	}
+	return hideInjectors && in.SectorKey == "plex"
+}
+
 // NewTile makes one item display-ready for a coloring and a sizing
 // (isk, depth or equal).
 func NewTile(in Input, m Metric, size string) Tile {
-	t := Tile{TypeID: in.TypeID, Name: in.Name, SectorKey: in.SectorKey, Sector: Label(in.SectorKey), SortISK: in.ISKTraded}
+	t := Tile{TypeID: in.TypeID, Name: in.Name, SectorKey: in.SectorKey, Sector: Label(in.SectorKey), SortISK: in.ISKTraded, SortMark: in.Mark}
 	t.Mark, t.MarkShort = esi.FormatISK(in.Mark), humanize.ISKCompact(in.Mark)
 	t.BestSell, t.BestBuy = iskOrBlank(in.BestSell), iskOrBlank(in.BestBuy)
 	t.Chg1d, t.Dir1d = pctText(in.Chg1d), dirNull(in.Chg1d)
@@ -201,6 +252,7 @@ func NewTile(in Input, m Metric, size string) Tile {
 	}
 	if in.Sigma.Valid {
 		t.Sigma, t.DirSigma = sigmaText(in.Sigma.Float64), dir(in.Sigma.Float64)
+		t.SortSigma = in.Sigma.Float64
 	}
 	t.ISKTraded = humanize.ISKCompact(in.ISKTraded)
 	t.Depth = humanize.ISKCompact(in.DepthISK)

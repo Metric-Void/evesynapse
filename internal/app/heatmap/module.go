@@ -7,6 +7,7 @@ package heatmap
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -64,7 +65,26 @@ func BuildView(ctx context.Context, deps module.Deps, q map[string][]string) *Vi
 
 func (p *page) handleHeatmap(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	data := &PageData{ShellData: p.deps.PublicShell(ctx), Heatmap: p.buildView(ctx, r.URL.Query())}
+	q := r.URL.Query()
+	// The map's settings (hide=plex, hide=injectors, hide=none) are kept
+	// in this browser: the settings form (hs=1) saves them, and a visit
+	// whose link names none reads them back (else both are hidden). A link that names them shows
+	// them without saving, so a shared link never changes a reader's own.
+	if q.Get("hs") == "1" {
+		_, _, keys := parseHide(q)
+		params := hideParams(keys)
+		cookie := &http.Cookie{Name: hideCookie, Value: strings.Join(params, "."), Path: "/market/", MaxAge: hideCookieAge, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+		if params == nil {
+			// The default (both hidden) needs no cookie.
+			cookie.Value, cookie.MaxAge = "", -1
+		}
+		http.SetCookie(w, cookie)
+	} else if _, named := q["hide"]; !named {
+		if c, err := r.Cookie(hideCookie); err == nil && c.Value != "" {
+			q["hide"] = strings.Split(c.Value, ".")
+		}
+	}
+	data := &PageData{ShellData: p.deps.PublicShell(ctx), Heatmap: p.buildView(ctx, q)}
 	data.HeadMeta = p.deps.HeadMeta(module.PageMeta{
 		Title:         "Sector HMAP",
 		Description:   "A trade hub's EVE Online market as a heatmap of sectors: the most traded items sized by ISK traded and colored by how their estimated value moved.",
@@ -73,3 +93,11 @@ func (p *page) handleHeatmap(w http.ResponseWriter, r *http.Request) {
 	})
 	p.deps.Render(ctx, w, http.StatusOK, "market_heatmap.html", data)
 }
+
+// hideCookie keeps the Sector HMAP's hide settings in the browser
+// ("plex", "injectors" or "none"; none for the default), for
+// hideCookieAge seconds.
+const (
+	hideCookie    = "hm_hide"
+	hideCookieAge = 365 * 24 * 60 * 60
+)

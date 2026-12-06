@@ -16,6 +16,7 @@
   {{if ne $h.Preset "all"}}<input type="hidden" name="set" value="{{$h.Preset}}">{{end}}
   {{if ne $h.ViewMode "map"}}<input type="hidden" name="view" value="{{$h.ViewMode}}">{{end}}
   {{if $h.ZoomKey}}<input type="hidden" name="sector" value="{{$h.ZoomKey}}">{{end}}
+  {{range $h.HideParams}}<input type="hidden" name="hide" value="{{.}}">{{end}}
   <div class="hm-group"><span class="field-label">Color</span><nav class="hm-seg" aria-label="Color by">{{range $h.Colors}}<a href="{{.Href}}"{{if .Active}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav></div>
   <div class="hm-group"><span class="field-label">Size</span><nav class="hm-seg" aria-label="Size by">{{range $h.Sizes}}<a href="{{.Href}}"{{if .Active}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav></div>
   <div class="hm-group"><span class="field-label">Preset</span><nav class="hm-seg" aria-label="Preset">{{range $h.Presets}}<a href="{{.Href}}"{{if .Active}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav></div>
@@ -23,15 +24,20 @@
   <button class="btn btn-quiet hm-go" type="submit">Filter</button>
 </form>
 
+{{if $h.SettingsOpen}}<section class="l-panel hm-settings-inline" aria-labelledby="hm-settings-inline-title"><h2 id="hm-settings-inline-title">Map settings</h2>{{template "hm-settings-form" $h}}</section>{{end}}
+
 {{if $h.HasData}}
-<div class="l-console hm-console" data-depth="{{if $h.Depth}}{{$h.Depth}}{{else}}0{{end}}" data-insp="over" data-land-top>
+<div class="l-console hm-console" data-depth="{{if $h.Depth}}{{$h.Depth}}{{else}}0{{end}}" data-insp="over" data-land-top data-hm-live data-region-id="{{$h.RegionID}}">
 <div class="l-panes">
 <section class="l-pane l-pane--main" aria-label="Sector heatmap">
   <div class="l-pane-bar hm-bar">
-    <p class="hm-sum"><b>{{$h.RegionName}}</b>{{if $h.Zoom}} <span aria-hidden="true">/</span> <b>{{$h.Zoom}}</b> <a href="{{$h.FullHref}}">Full map</a>{{end}} <span class="hm-meta">{{$h.Summary}}{{if $h.AsOf}}. {{$h.AsOf}}{{end}}</span></p>
-    <div class="hm-bar-act"><nav class="hm-seg hm-views" aria-label="View">{{range $h.Views}}<a href="{{.Href}}"{{if .Active}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{with $h.Share}}<button type="button" class="btn btn-quiet hm-share" data-share-card="{{.ID}}" aria-haspopup="dialog">Share</button>{{end}}</div>
+    <p class="hm-sum" id="hm-sum"><b>{{$h.RegionName}}</b>{{if $h.Zoom}} <span aria-hidden="true">/</span> <b>{{$h.Zoom}}</b> <a href="{{$h.FullHref}}">Full map</a>{{end}} <span class="hm-meta">{{$h.Summary}}{{if $h.AsOf}}. {{$h.AsOf}}{{end}}</span></p>
+    <div class="hm-bar-act"><span class="badge kill hm-live-pill" data-live-pill role="status" hidden>Live</span><nav class="hm-seg hm-views" aria-label="View">{{range $h.Views}}<a href="{{.Href}}"{{if .Active}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav><a class="btn btn-quiet hm-cog" href="{{$h.SettingsHref}}" data-open-modal="hm-settings-modal" aria-haspopup="dialog" aria-label="Map settings" title="Map settings"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-settings"/></svg>{{with $h.HideLabel}}<span class="hm-cog-n">{{.}}</span>{{end}}</a>{{with $h.Share}}<button type="button" class="btn btn-quiet hm-share" data-share-card="{{.ID}}" aria-haspopup="dialog">Share</button>{{end}}</div>
   </div>
-  {{if $h.WatchEmpty}}
+  <div id="hm-body">
+  {{if $h.AllHidden}}
+  <div class="hm-empty"><h2>Your map settings hide everything here</h2><p><a href="{{$h.SettingsHref}}" data-open-modal="hm-settings-modal">Change the map settings</a></p></div>
+  {{else if $h.WatchEmpty}}
   <div class="hm-empty"><h2>Nothing on your watchlist trades in {{$h.RegionName}}</h2><p>Add items from an item's market page, then they show here.</p></div>
   {{else if not $h.Rows}}
   <div class="hm-empty"><h2>No items match "{{$h.Query}}"</h2><p><a href="{{$h.FullHref}}">Clear the filter</a></p></div>
@@ -44,7 +50,7 @@
     <thead><tr><th class="card-title">Item</th><th>Sector</th><th class="mt-num">Estimated value</th><th class="mt-num">1D</th><th class="mt-num">7D</th><th class="mt-num">30D</th><th class="mt-num">vs VWAP (30d)</th><th class="mt-num">Volatility (30d)</th><th class="mt-num">Sigma (1d)</th><th class="mt-num">ISK traded (7d)</th></tr></thead>
     <tbody>
     {{range $h.Rows}}
-      <tr class="hm-row{{if .Picked}} yours{{end}}" data-search="{{.Name}} {{.Sector}}" data-row-sel data-sel="{{.Href}}">
+      <tr class="hm-row{{if .Picked}} yours{{end}}" data-type-id="{{.TypeID}}" data-v="{{printf "%.2f" .SortMark}}" data-search="{{.Name}} {{.Sector}}" data-row-sel data-sel="{{.Href}}">
         <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="{{.Href}}" data-l-step="in">{{.Name}}</a>{{if .Shock}} <span class="hm-badge" title="{{.ShockText}}">{{.ShockBadge}}</span>{{end}}</span></td>
         <td>{{.Sector}}</td>
         <td class="mt-num">{{.Mark}}</td>
@@ -53,19 +59,20 @@
         <td class="mt-num"><span class="mt-chg {{.Dir30d}}">{{.Chg30d}}</span></td>
         <td class="mt-num"><span class="mt-chg {{.DirVWAP}}">{{.VsVWAP}}</span></td>
         <td class="mt-num">{{.Volatility}}</td>
-        <td class="mt-num"><span class="mt-chg {{.DirSigma}}">{{.Sigma}}</span></td>
-        <td class="mt-num" data-sort="{{.SortISK}}">{{.ISKTraded}}</td>
+        <td class="mt-num"{{if .Sigma}} data-sort="{{printf "%.2f" .SortSigma}}"{{end}}><span class="mt-chg {{.DirSigma}}">{{.Sigma}}</span></td>
+        <td class="mt-num" data-sort="{{printf "%.0f" .SortISK}}">{{.ISKTraded}}</td>
       </tr>
     {{end}}
     </tbody>
   </table>
   </div>
   {{end}}
+  </div>
   <p class="prose hm-note">Each tile is one of the most traded items in its sector in {{$h.RegionName}}, sized by {{$h.SizeLabel}} and colored by {{$h.ColorLabel}}. Moves are the estimated value against its daily close; Sigma (1d) divides today's move by the item's Volatility (30d). A sector's figure is its tiles' move weighted by ISK traded.</p>
 </section>
 {{with $h.Share}}{{template "sharecard" .}}{{end}}
 {{with $h.Inspect}}
-<aside class="l-pane l-pane--insp insp hm-insp" aria-label="Item">
+<aside class="l-pane l-pane--insp insp hm-insp" id="hm-insp" aria-label="Item">
   <div class="l-pane-bar"><a class="l-back" data-l-step="out" href="{{$h.CloseHref}}">Heatmap</a><a class="l-close" href="{{$h.CloseHref}}" aria-label="Close the item">&#10005;</a></div>
   <div class="insp-head">
     <img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg">
@@ -89,6 +96,12 @@
 {{end}}
 </div>
 </div>
+<div class="modal-backdrop" id="hm-settings-modal" hidden>
+  <div class="modal hm-settings-modal" role="dialog" aria-modal="true" aria-labelledby="hm-settings-title">
+    <div class="modal-head"><h2 id="hm-settings-title">Map settings</h2><button type="button" class="modal-close" data-close-modal aria-label="Close">×</button></div>
+    {{template "hm-settings-form" $h}}
+  </div>
+</div>
 {{else}}
 <div class="l-panel hm-empty">
   <h2>Still gathering figures for {{$h.RegionName}}</h2>
@@ -97,4 +110,26 @@
 {{end}}
 </div>
 {{end}}
+{{end}}
+
+{{/* The map's settings form: the modal's body, and the page's own
+     panel when the settings link opens without JavaScript. It keeps
+     the page's other choices and saves the settings in this browser
+     (hs=1, heatmap/module.go). */}}
+{{define "hm-settings-form"}}
+<form method="get" action="/market/heatmap/" class="hm-settings-form">
+  <input type="hidden" name="region" value="{{.RegionID}}">
+  {{if ne .Color "7d"}}<input type="hidden" name="color" value="{{.Color}}">{{end}}
+  {{if ne .Size "isk"}}<input type="hidden" name="size" value="{{.Size}}">{{end}}
+  {{if ne .Preset "all"}}<input type="hidden" name="set" value="{{.Preset}}">{{end}}
+  {{if ne .ViewMode "map"}}<input type="hidden" name="view" value="{{.ViewMode}}">{{end}}
+  {{if .ZoomKey}}<input type="hidden" name="sector" value="{{.ZoomKey}}">{{end}}
+  {{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}
+  <input type="hidden" name="hs" value="1"><input type="hidden" name="hide" value="none">
+  <p class="hm-settings-lead">PLEX and skill injectors trade over half the ISK in every hub, so the map hides them unless you show them.</p>
+  <label class="check-row"><input type="checkbox" name="hide" value="plex"{{if .HidePLEX}} checked{{end}}> <span>Hide PLEX</span></label>
+  <label class="check-row"><input type="checkbox" name="hide" value="injectors"{{if .HideInjectors}} checked{{end}}> <span>Hide skill injectors and extractors</span></label>
+  <p class="hm-settings-note">Saved in this browser.</p>
+  <div class="hm-settings-act"><button class="btn" type="submit">Apply</button></div>
+</form>
 {{end}}

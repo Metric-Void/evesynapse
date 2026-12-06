@@ -371,11 +371,16 @@ var FitTipUI = (function () {
     if (linesAttr) {
       var rows = document.createElement("div");
       rows.className = "fit-tip-lines";
+      var kinds = false;
       linesAttr.split(";").forEach(function (row) {
         var f = row.split("|");
         if (f.length < 2 || !f[0]) return;
+        if (f[3]) kinds = true;
         rows.appendChild(lineRow(f[0], f[1], f[3] || "", f[2]));
       });
+      // Rows without a kind of figure (market figures) drop the
+      // glyph column instead of leaving it empty.
+      if (!kinds) rows.className += " fit-tip-lines--plain";
       tipEl.appendChild(rows);
     } else {
       var lines = [];
@@ -424,6 +429,15 @@ var FitTipUI = (function () {
       c.className = "fit-tip-stats";
       c.textContent = charge;
       tipEl.appendChild(c);
+    }
+    // A note under the figures (data-tip-note): why the item is
+    // flagged, as the Sector HMAP's shock border.
+    var tipNote = slot.getAttribute("data-tip-note") || "";
+    if (tipNote) {
+      var nt = document.createElement("div");
+      nt.className = "fit-tip-note";
+      nt.textContent = tipNote;
+      tipEl.appendChild(nt);
     }
     // Module states: the server lists only the states this
     // module can take; the current one is highlighted. Tapping
@@ -570,29 +584,52 @@ var FitTipUI = (function () {
   return { build: build, place: place, glyph: glyph };
 })();
 
-// --- requirement icon tooltips -------------------------------
+// --- requirement icon and hover card tooltips ----------------
 // Surfaces that render item requirements as icons (.req-icon,
 // from the shared reqicons template partial) get the shared
 // tooltip on hover or tap: the item's name, the quantity
 // needed, and its average sell and buy. Mirrors the read-only
 // workbench wiring's timing and close rules.
+//
+// Any other element carrying data-tip-hover and the data-tip-*
+// fields (the Sector HMAP's tiles) gets the same tooltip on mouse
+// hover only, opened at the pointer: a tap still follows its link.
+// Its title stays the fallback without JS and is held back while
+// the tooltip shows, so the browser's own tip does not stack on it.
 (function () {
   var tipEl = null;
   var hoverEl = null;
   var closeTimer = null;
   function closeTip() {
     if (tipEl && tipEl.parentNode) tipEl.parentNode.removeChild(tipEl);
+    if (hoverEl && hoverEl.hasAttribute("data-tip-title")) {
+      hoverEl.setAttribute("title", hoverEl.getAttribute("data-tip-title"));
+      hoverEl.removeAttribute("data-tip-title");
+    }
     tipEl = null;
     hoverEl = null;
   }
-  function showTip(el) {
+  function showTip(el, at) {
     closeTip();
     tipEl = FitTipUI.build(el, { onClose: closeTip });
     if (!tipEl) return;
     hoverEl = el;
+    if (el.hasAttribute("data-tip-hover") && el.hasAttribute("title")) {
+      el.setAttribute("data-tip-title", el.getAttribute("title"));
+      el.removeAttribute("title");
+    }
     tipEl.style.visibility = "hidden";
     document.body.appendChild(tipEl);
-    FitTipUI.place(tipEl, el, document.body);
+    FitTipUI.place(tipEl, el, document.body, at);
+    // A hover card at the pointer stays inside the window: above the
+    // pointer when it would run past the bottom edge.
+    if (at) {
+      var r = tipEl.getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (vh && r.bottom > vh - 8) {
+        var up = at.y - 12 - r.height >= 8 ? r.top - (at.y - 12 - r.height) : r.bottom - (vh - 8);
+        tipEl.style.top = Math.round(parseFloat(tipEl.style.top) - up) + "px";
+      }
+    }
     tipEl.style.visibility = "";
   }
   function scheduleClose() {
@@ -603,7 +640,7 @@ var FitTipUI = (function () {
     }, 150);
   }
   function iconOf(ev) {
-    return ev.target && ev.target.closest ? ev.target.closest(".req-icon") : null;
+    return ev.target && ev.target.closest ? ev.target.closest(".req-icon, [data-tip-hover]") : null;
   }
   function coarsePointer() {
     return !!(window.matchMedia && window.matchMedia("(hover: none)").matches);
@@ -616,7 +653,7 @@ var FitTipUI = (function () {
     var el = iconOf(ev);
     if (el) {
       if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
-      if (el !== hoverEl) showTip(el);
+      if (el !== hoverEl) showTip(el, el.hasAttribute("data-tip-hover") ? { x: ev.clientX, y: ev.clientY } : null);
       return;
     }
     if (tipEl && ev.target && ev.target.closest && ev.target.closest(".fit-tip")) {
@@ -633,6 +670,7 @@ var FitTipUI = (function () {
   });
   document.addEventListener("click", function (ev) {
     var el = iconOf(ev);
+    if (el && el.hasAttribute("data-tip-hover")) { closeTip(); return; }
     if (el) {
       if (hoverEl === el && tipEl) { closeTip(); return; }
       if (coarsePointer()) {

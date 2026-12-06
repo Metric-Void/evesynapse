@@ -95,6 +95,9 @@ type Application struct {
 	// marketLive is the live market feed's fan-out (livefeed.go):
 	// the subscribers watching /market/stream for stat-pack updates.
 	marketLive marketLiveHub
+	// heatLive tells open Sector HMAP pages (/market/stream/heat) that
+	// a hub sweep rewrote their region's tiles (livefeed.go).
+	heatLive heatLiveHub
 
 	// webauthnQR holds short-lived cross-device passkey handoffs
 	// for browsers without the WebAuthn hybrid transport.
@@ -1129,6 +1132,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.With(anonPages).Get("/", app.handleMarket)
 		r.With(anonPages).Get("/card.png", app.handleMarketCard)
 		r.With(anonPages).Get("/stream", app.handleMarketStream)
+		r.With(anonPages).Get("/stream/heat", app.handleHeatStream)
 		r.With(anonPages).Get("/suggest", app.handleMarketSuggest)
 		r.With(anonPages).Get("/history-fragment", app.handleMarketHistoryFragment)
 		r.With(anonPages).Get("/trader-fragment", app.handleMarketTraderFragment)

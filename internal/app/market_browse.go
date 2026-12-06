@@ -570,7 +570,13 @@ func (app *Application) marketBrowseHeat(ctx context.Context, region int64) (*se
 	metric := sectorheat.MetricByKey("7d")
 	tiles := make([]sectorheat.Tile, 0, len(rows))
 	for _, r := range rows {
-		t := sectorheat.NewTile(sectorheat.FromRow(r), metric, "isk")
+		// PLEX and the skill injectors stay off the brief map, as off
+		// the Sector HMAP by default: they trade over half a hub's ISK.
+		in := sectorheat.FromRow(r)
+		if sectorheat.Hidden(in, true, true) {
+			continue
+		}
+		t := sectorheat.NewTile(in, metric, "isk")
 		t.Href = "/market/?type=" + strconv.FormatInt(t.TypeID, 10) + "&region=" + strconv.FormatInt(region, 10)
 		tiles = append(tiles, t)
 	}

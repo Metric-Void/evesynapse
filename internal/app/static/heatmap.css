@@ -38,6 +38,19 @@ html.js .hm-go { display: none; }
 .hm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; }
 .hm-sum { margin: 0; font-size: var(--fs-sm); }
 .hm-bar-act { display: inline-flex; align-items: center; gap: 0.5rem; }
+/* The map settings control: the settings cog, with how many groups
+   the settings hide beside it. */
+.hm-cog { display: inline-flex; align-items: center; gap: 0.35rem; }
+.hm-cog svg { width: 1rem; height: 1rem; flex: none; }
+.hm-cog-n { font-size: var(--fs-xs); color: var(--muted); }
+.hm-settings-form { display: grid; gap: 0.6rem; }
+.hm-settings-form .check-row { margin: 0; }
+.hm-settings-lead { margin: 0; font-size: var(--fs-sm); }
+.hm-settings-note { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+.hm-settings-act { display: flex; justify-content: flex-end; }
+.hm-settings-modal { max-width: 28rem; }
+.hm-settings-inline { display: grid; gap: 0.75rem; }
+.hm-settings-inline h2 { margin: 0; }
 .hm-meta { color: var(--muted); font-size: var(--fs-xs); }
 
 .hm-legend {
