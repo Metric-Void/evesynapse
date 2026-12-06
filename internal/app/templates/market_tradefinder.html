@@ -53,7 +53,7 @@
     <tbody>
     {{range $s.Rows}}
       <tr>
-        <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><span class="mk-item-text"><a href="/market/?type={{.TypeID}}&amp;region={{$s.DestID}}">{{.ItemName}}</a>{{if .OriginBest}}<small>Cheapest at {{placeLink .OriginStation}} ({{.OriginBest}} ISK)</small>{{end}}{{if .DestBest}}<small>Best buyer at {{placeLink .DestStation}} ({{.DestBest}} ISK)</small>{{end}}</span></span></td>
+        <td><span class="mk-item"><img src="{{typeIcon .TypeID 64}}" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><span class="mk-item-text"><a href="/market/?type={{.TypeID}}&amp;region={{$s.DestID}}">{{.ItemName}}</a>{{if .OriginBest}}<small>Cheapest at {{placeLink .OriginStation}} ({{.OriginBest}} ISK)</small>{{end}}{{if .DestBest}}<small>Best buyer at {{placeLink .DestStation}} ({{.DestBest}} ISK)</small>{{end}}</span></span></td>
         <td class="mt-num">{{sparkFig .BuyPrice .BuySpark}}</td>
         <td class="mt-num">{{sparkFig .SellPrice .SellSpark}}</td>
         <td class="mt-num">{{.ProfitItem}}</td>
@@ -82,7 +82,7 @@
     <tbody>
     {{range $s.Pending}}
       <tr>
-        <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.TypeID}}&amp;region={{$s.DestID}}">{{.ItemName}}</a></span></td>
+        <td>{{template "ui-item" ((itemRef .TypeID .ItemName).Link (printf "/market/?type=%d&region=%d" .TypeID $s.DestID))}}</td>
         <td class="mt-num">{{sparkFig .BuyPrice .BuySpark}}</td>
         <td class="mt-num">{{sparkFig .SellPrice .SellSpark}}</td>
         <td class="mt-num">{{.ProfitItem}}</td>

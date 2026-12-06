@@ -51,7 +51,7 @@
     <tbody>
     {{range $h.Rows}}
       <tr class="hm-row{{if .Picked}} yours{{end}}" data-type-id="{{.TypeID}}" data-v="{{printf "%.2f" .SortMark}}" data-search="{{.Name}} {{.Sector}}" data-row-sel data-sel="{{.Href}}">
-        <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="{{.Href}}" data-l-step="in">{{.Name}}</a>{{if .Shock}} <span class="hm-badge" title="{{.ShockText}}">{{.ShockBadge}}</span>{{end}}</span></td>
+        <td><span class="mk-item">{{template "ui-item" (((itemRef .TypeID .Name).Link .Href).Stepped "in")}}{{if .Shock}} <span class="hm-badge" title="{{.ShockText}}">{{.ShockBadge}}</span>{{end}}</span></td>
         <td>{{.Sector}}</td>
         <td class="mt-num">{{.Mark}}</td>
         <td class="mt-num"><span class="mt-chg {{.Dir1d}}">{{.Chg1d}}</span></td>
@@ -75,7 +75,7 @@
 <aside class="l-pane l-pane--insp insp hm-insp" id="hm-insp" aria-label="Item">
   <div class="l-pane-bar"><a class="l-back" data-l-step="out" href="{{$h.CloseHref}}">Heatmap</a><a class="l-close" href="{{$h.CloseHref}}" aria-label="Close the item">&#10005;</a></div>
   <div class="insp-head">
-    <img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg">
+    <img src="{{typeIcon .TypeID 64}}" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg">
     <div class="insp-titles"><h3><a href="/market/?type={{.TypeID}}&amp;region={{$h.RegionID}}">{{.Name}}</a></h3><p>{{.Sector}}, {{$h.RegionName}}</p></div>
   </div>
   {{if .Shock}}<p class="hm-alert">{{.ShockText}}</p>{{end}}

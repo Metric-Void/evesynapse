@@ -55,6 +55,24 @@ func itemLink(typeID int64, name string) template.HTML {
 	return template.HTML(fmt.Sprintf(`<a href="/items/type/%d/">%s</a>`, typeID, html.EscapeString(name)))
 }
 
+// templateItemRef is the templates' itemRef: an item for the ui-item
+// partial from a type id of any integer type (view models carry int32
+// and int64 ids) and a name.
+func templateItemRef(typeID any, name string) itemsheet.ItemRef {
+	var id int64
+	switch v := typeID.(type) {
+	case int64:
+		id = v
+	case int32:
+		id = int64(v)
+	case int:
+		id = int64(v)
+	case uint32:
+		id = int64(v)
+	}
+	return itemsheet.NewItemRef(id, name)
+}
+
 // publicItemLink is the link the crawler-safe templates use.
 // It targets the same Item Database type page as itemLink,
 // that page is public, so anonymous readers land on the one
@@ -330,7 +348,7 @@ func linkFuncMap() template.FuncMap {
 		"typeIcon":   eveimg.TypeIcon,
 		// An item for the ui-item partial (item_components.html), with
 		// chainable options: (itemRef .TypeID .Name).Sized "sm".ItemPage
-		"itemRef": itemsheet.NewItemRef,
+		"itemRef": templateItemRef,
 		// Not a link: a character's portrait on the image server (a
 		// demo character wears its stand-in's, demo_portraits.go).
 		"portrait": portraitOfAny,
