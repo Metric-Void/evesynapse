@@ -4742,6 +4742,9 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-tip-stats { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .fit-tip-lines { margin-top: 0.3rem; display: grid; gap: 0.12rem; }
 .fit-tip-line { display: grid; grid-template-columns: 0.95rem minmax(0, 1fr) auto; align-items: center; gap: 0 0.45rem; font-size: var(--fs-xs); }
+.fit-tip-lines--plain .fit-tip-line { grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; }
+.fit-tip-lines--plain .fit-tip-g { display: none; }
+.fit-tip-note { margin-top: 0.35rem; color: var(--gold); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 /* Figure glyphs: the fg-* symbols in base.html, coloured by the kind
    class around them (k-cpu); the kind colours and classes are in
    item_primitives.css. */

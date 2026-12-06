@@ -1049,6 +1049,16 @@ event's `{ x: clientX, y: clientY }` to `FitTipUI.place`, which
 flips it left of or above the pointer near an edge. Opened from
 the keyboard it sits beside the row.
 
+Any other element with `data-tip-hover` plus the tooltip's fields
+(`data-tip-name`, `data-tip-sub`, `data-tip-lines` as
+`label|value|good-or-bad` rows joined by `;`, optional
+`data-tip-note`) gets the same tooltip on mouse hover, at the
+pointer, from fittip.js's shared wiring; gate fittip.js in base.html
+for its page. Touch taps still follow the element's link. Keep a
+`title` on it as the fallback without JS: the wiring holds it back
+while the tooltip shows. Rows without a glyph kind drop the glyph
+column. The Sector HMAP's tiles are the worked example.
+
 ### ISK figures
 
 One compact form for ISK everywhere: two decimals, a no-break space,

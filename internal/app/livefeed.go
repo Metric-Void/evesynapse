@@ -637,6 +637,90 @@ func (app *Application) handleMarketStream(w http.ResponseWriter, r *http.Reques
 	serveSSE(w, r, sub.ch)
 }
 
+// heatLiveSub is one Sector HMAP stream subscriber: its channel and
+// the hub region it watches.
+type heatLiveSub struct {
+	ch       chan []byte
+	regionID int64
+}
+
+// heatLiveHub fans a hub sweep's "tiles rewritten" signal out to the
+// Sector HMAP pages open on that region. The event carries only the
+// region and the sweep time: the page fetches its own render again,
+// so the tiles have one render path.
+type heatLiveHub struct {
+	mu   sync.Mutex
+	subs map[*heatLiveSub]struct{}
+}
+
+func (h *heatLiveHub) subscribe(regionID int64) (*heatLiveSub, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.subs) >= maxLiveFeedSubscribers {
+		return nil, false
+	}
+	if h.subs == nil {
+		h.subs = make(map[*heatLiveSub]struct{})
+	}
+	sub := &heatLiveSub{ch: make(chan []byte, liveFeedChanCap), regionID: regionID}
+	h.subs[sub] = struct{}{}
+	return sub, true
+}
+
+func (h *heatLiveHub) unsubscribe(sub *heatLiveSub) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.subs, sub)
+}
+
+// publish sends one sweep event to the streams on regionID. A full
+// channel drops the event instead of blocking the sweep.
+func (h *heatLiveHub) publish(regionID int64, at time.Time) {
+	h.mu.Lock()
+	var subs []*heatLiveSub
+	for sub := range h.subs {
+		if sub.regionID == regionID {
+			subs = append(subs, sub)
+		}
+	}
+	h.mu.Unlock()
+	if len(subs) == 0 {
+		return
+	}
+	payload, err := json.Marshal(struct {
+		RegionID int64  `json:"region"`
+		At       string `json:"at"`
+	}{regionID, at.UTC().Format(time.RFC3339)})
+	if err != nil {
+		return
+	}
+	frame := []byte("event: sweep\ndata: " + string(payload) + "\n\n")
+	for _, sub := range subs {
+		select {
+		case sub.ch <- frame:
+		default:
+		}
+	}
+}
+
+// handleHeatStream is GET /market/stream/heat: a hub region's Sector
+// HMAP sweeps, one event each time a sweep rewrites the region's
+// tiles, for the heatmap page to fetch its view again.
+func (app *Application) handleHeatStream(w http.ResponseWriter, r *http.Request) {
+	regionID, err := strconv.ParseInt(r.URL.Query().Get("region"), 10, 64)
+	if err != nil || regionID <= 0 {
+		http.Error(w, "A region is required.", http.StatusBadRequest)
+		return
+	}
+	sub, ok := app.heatLive.subscribe(regionID)
+	if !ok {
+		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
+		return
+	}
+	defer app.heatLive.unsubscribe(sub)
+	serveSSE(w, r, sub.ch)
+}
+
 // publishMarketStatRow fans one refreshed stat row out to the streams
 // watching its (region, type) as one book event (publishMarketBook):
 // every live figure on the item page (best orders, depth,

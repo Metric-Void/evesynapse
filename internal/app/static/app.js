@@ -3699,7 +3699,8 @@
   // --- Sortable tables ------------------------------------------
   // Any table under the page content sorts by a header click: again
   // reverses. A column whose cells all read as numbers (ISK, counts,
-  // percentages, "1.2B") sorts numerically, else as text. A row's
+  // percentages, "1.2B", a raw data-sort like "9.1e+09") sorts
+  // numerically, else as text. A row's
   // detail rows (rows that are one wide cell, like the fleet table's)
   // move with it, and in a capped widget the rows past the cap
   // (data-w-over) are re-marked by position. A row marked
@@ -3711,7 +3712,7 @@
     var pop = cell && cell.querySelector(".spark-pop");
     var text = cell ? (pop ? cell.textContent.replace(pop.textContent, "") : cell.textContent) : "";
     var raw = (cell ? (cell.getAttribute("data-sort") || text) : "").trim();
-    var m = raw.replace(/ISK|m³|,|\s|%|\+|×/g, "").replace(/^[−–]/, "-").match(/^(-?\d+(?:\.\d+)?)([KMBT]?)$/i);
+    var m = raw.replace(/ISK|m³|,|\s|%|\+|×/g, "").replace(/^[−–]/, "-").match(/^(-?\d+(?:\.\d+)?(?:e[-+]?\d+)?)([KMBT]?)$/i);
     if (m) {
       var mult = { "": 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2].toLowerCase()];
       return { num: parseFloat(m[1]) * mult, text: raw };
