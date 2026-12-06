@@ -432,7 +432,7 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 			// hubs instead of a list that would read near empty.
 			view.Combined = true
 			for _, r := range marketRegions {
-				view.HubLinks = append(view.HubLinks, marketBrowseCrumb{ID: r.ID, Name: r.Name})
+				view.HubLinks = append(view.HubLinks, marketBrowseCrumb(r))
 			}
 		} else {
 			view.Top = app.marketTopTraded(ctx, region)
