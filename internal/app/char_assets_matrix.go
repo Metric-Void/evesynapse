@@ -14,6 +14,7 @@ import (
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
 
@@ -149,10 +150,10 @@ type assetSlotRow struct {
 	ValueNote     string
 	Sub           string // the cargo section's bay label
 	Highlighted   bool
-	ItemHref      string          // overrides generic itemLink (e.g. abyssal base module)
-	ContractsHref string          // abyssal family filter link when mutated
-	RollScore     string          // e.g. "Roll 84/100" when scored
-	Stats         *itemBasicStats // per-item rolled stats for fitted/cargo abyssals
+	ItemHref      string                   // overrides generic itemLink (e.g. abyssal base module)
+	ContractsHref string                   // abyssal family filter link when mutated
+	RollScore     string                   // e.g. "Roll 84/100" when scored
+	Stats         *itemsheet.ItemStatsView // per-item rolled stats for fitted/cargo abyssals
 }
 
 // assetSlotSection is one slot family of the inspector.
@@ -186,7 +187,7 @@ type assetInspector struct {
 	MarketHref    string
 	ItemHref      string
 	ContractsHref string
-	Stats         *itemBasicStats
+	Stats         *itemsheet.ItemStatsView
 	// Abyssal per-item metadata when a mutated singleton has a stored roll.
 	RollScore          string
 	AbyssalSource      string

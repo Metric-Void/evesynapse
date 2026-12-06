@@ -17,6 +17,7 @@ import (
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fit"
 	"evesynapse/internal/humanize"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
 
@@ -696,24 +697,7 @@ var FitVisualGroupOrder = []string{
 
 // FitVisualMetaName maps the SDE meta group (attribute 1692) to
 // the player's vocabulary.
-func FitVisualMetaName(group int) string {
-	switch group {
-	case 2:
-		return "Tech II"
-	case 3:
-		return "Storyline"
-	case 4:
-		return "Faction"
-	case 5:
-		return "Officer"
-	case 6:
-		return "Deadspace"
-	case 14:
-		return "Tech III"
-	default:
-		return "Tech I"
-	}
-}
+func FitVisualMetaName(group int) string { return itemsheet.MetaTier(group).Label }
 
 // FitVisualNum formats a module CPU/PG figure the way the stat
 // panel does: whole numbers stay whole.
@@ -779,7 +763,7 @@ type FitTipLine struct {
 	Label string
 	Value string
 	Class string
-	Kind  string // the glyph and colour the figure wears (FitGlyphKind)
+	Kind  string // the glyph and colour the figure wears (itemsheet.KindForLabel)
 }
 
 // FitChipSub is a module row's one-line summary: its first two
@@ -809,27 +793,6 @@ func FitTipLinesString(lines []FitTipLine) string {
 	}
 	return strings.Join(parts, ";")
 }
-
-// fitGlyphKinds maps a figure's label to its glyph kind. One map
-// for every surface that shows these figures: tooltips, rack rows,
-// search and Browse rows, the stats column.
-var fitGlyphKinds = map[string]string{
-	"DPS": "weapon", "Volley": "weapon", "Rate of fire": "weapon", "Damage": "weapon",
-	"Optimal": "optimal", "Falloff": "falloff", "Tracking": "tracking",
-	"Neuts": "capacitor", "Cap": "capacitor", "Capacitor": "capacitor", "Cap recharge": "capacitor",
-	"Armor HP": "armor", "Shield HP": "shield", "Shield recharge": "shield",
-	"Armor repair": "repair", "Shield boosting": "shieldboost",
-	"Boost": "navigation", "Strength": "navigation", "Signature": "navigation",
-	"Speed": "navigation", "Microwarpdrive": "navigation", "Afterburner": "navigation",
-	"Evasive": "navigation", "Jump": "navigation", "Signature on MWD": "navigation", "Signature evading": "navigation",
-	"CPU": "cpu", "PG": "powergrid", "Powergrid": "powergrid", "Calibration": "calibration",
-	"High slots": "fitting", "Mid slots": "fitting", "Low slots": "fitting",
-	"Turrets": "fitting", "Launchers": "fitting",
-}
-
-// FitGlyphKind is the glyph kind for a figure's label, "" when it
-// has none.
-func FitGlyphKind(label string) string { return fitGlyphKinds[label] }
 
 // FitTipClass colors an effective value against its base:
 // higherBetter says which direction counts as an improvement
@@ -920,7 +883,7 @@ func FitTipLinesCharge(res *fit.Result, snap *fit.Snapshot, typeID int64, state 
 	var lines []FitTipLine
 	add := func(label, value, class string) {
 		if len(lines) < FitTipMaxLines {
-			kind := FitGlyphKind(label)
+			kind := itemsheet.KindForLabel(label)
 			if kind == "" && strings.HasPrefix(class, "res-") {
 				kind = "bonus" // a resist bonus row
 			}

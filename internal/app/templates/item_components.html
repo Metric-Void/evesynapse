@@ -1,0 +1,56 @@
+{{/* The shared item and attribute partials: one look for an EVE item
+     and its attributes on any page, drawer, tooltip or card. Each
+     takes a view from internal/itemsheet (ui.go); the classes are in
+     item_primitives.css and the kinds in itemsheet/kinds.go.
+
+     ui-item        an itemsheet.ItemRef: icon, name (linked when Href
+                    is set), sub-line, quantity, tier pip.
+     ui-attr-row    an itemsheet.AttrRow: glyph, label, value, and the
+                    base under a changed value; a resist row when it
+                    carries Resists.
+     ui-resists     an itemsheet.ResistsView: defense layers with four
+                    resist cells, compact or Full.
+     ui-item-stats  an itemsheet.ItemStatsView: the inspectors' stats
+                    block (slot, slot counts, resists, top rows). */}}
+
+{{define "ui-item"}}{{with .}}<span class="itm itm--{{.SizeClass}}{{if .Truncate}} itm--trunc{{end}}{{if .NoIcon}} itm--noicon{{end}}">
+  {{- if not .NoIcon}}<span class="itm-pic"><img class="itm-icon" src="{{.Src}}" alt="" width="{{.Px}}" height="{{.Px}}" loading="lazy" data-fallback-src="{{.Fallback}}">{{if .Pip}}<i class="itm-meta meta-{{.MetaTier}}" aria-hidden="true"></i>{{end}}</span>{{end -}}
+  <span class="itm-body"><span class="itm-line">
+    {{- if and .QtyText .QtyPrefix}}<span class="itm-qty">{{.QtyText}}</span>{{end -}}
+    {{- if .Href}}<a class="itm-name" href="{{.Href}}"{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</a>{{else}}<span class="itm-name"{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</span>{{end -}}
+    {{- if and .QtyText (not .QtyPrefix)}}<span class="itm-qty">{{.QtyText}}</span>{{end -}}
+  </span>{{with .Sub}}<span class="itm-sub">{{.}}</span>{{end}}</span>
+</span>{{end}}{{end}}
+
+{{define "ui-attr-row"}}{{with .}}{{if .Resists}}
+<div class="attr-res{{if .Layer}} k-{{.Layer}}{{end}}">
+  <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Layer}}<use href="#fg-{{.Layer}}"/>{{end}}</svg>
+  <span class="attr-k">{{.Label}}</span>
+  {{range .Resists}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}%{{if .BaseText}} (base {{.BaseText}}%){{end}}"><span class="attr-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
+</div>
+{{else}}
+<div class="attr-row{{if .Kind}} k-{{.Kind}}{{end}}">
+  <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Kind}}<use href="#fg-{{.Kind}}"/>{{end}}</svg>
+  <span class="attr-k">{{.Label}}</span>
+  <span class="attr-v{{if .Changed}}{{if .Good}} good{{else}} bad{{end}}{{end}}">{{if .Link}}<a href="{{.Link}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{if .BaseValue}} <small class="attr-base">{{if .Delta}}{{.Delta}} · {{end}}base {{.BaseValue}}</small>{{end}}</span>
+</div>
+{{end}}{{end}}{{end}}
+
+{{define "ui-resists"}}{{with .}}{{if .Rows}}
+<div class="attr-resists{{if .Full}} attr-resists--full{{end}}">
+  {{range .Rows}}
+  <div class="attr-res k-{{.Kind}}">
+    <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg>
+    <span class="attr-k" title="{{.Layer}}{{if .HP}} ({{.HP}}){{end}}">{{.Layer}}</span>
+    {{range .Cells}}<span class="attr-rc res-{{.Kind}}" title="{{.Kind}} {{.Text}}{{if .BaseText}} (base {{.BaseText}}){{end}}"><span class="attr-rbar" data-w="{{printf "%.1f" .Pct}}"></span><span>{{.Text}}</span></span>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}{{end}}{{end}}
+
+{{define "ui-item-stats"}}{{with .}}<div class="itm-stats">
+  {{if .Slot}}<div class="itm-stats-tags"><span class="lchip">{{.Slot}}</span></div>{{end}}
+  {{if .Slots}}<div class="itm-stats-tags">{{range .Slots}}<span class="lchip"><i>{{.Label}}</i> {{.Value}}</span>{{end}}</div>{{end}}
+  {{template "ui-resists" .ResistsView}}
+  {{if .Lines}}<div class="attr-list attr-list--full">{{range .Lines}}{{template "ui-attr-row" .}}{{end}}</div>{{end}}
+</div>{{end}}{{end}}

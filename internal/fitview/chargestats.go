@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"evesynapse/internal/fit"
+	"evesynapse/internal/itemsheet"
 )
 
 // FitChargeStat is one charge a weapon takes, with what it does in
@@ -20,7 +21,7 @@ type FitChargeStat struct {
 type FitChargeFig struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
-	Kind  string `json:"kind"` // the glyph and colour (FitGlyphKind)
+	Kind  string `json:"kind"` // the glyph and colour (itemsheet.KindForLabel)
 }
 
 // FitChargeStats answers what each charge the weapon type takes does
@@ -125,7 +126,7 @@ func FitChargeFigs(res *fit.Result, weaponID int64, weapons map[int64]bool) []Fi
 		return nil
 	}
 	fig := func(label, glyph, value string) FitChargeFig {
-		return FitChargeFig{Label: label, Value: value, Kind: FitGlyphKind(glyph)}
+		return FitChargeFig{Label: label, Value: value, Kind: itemsheet.KindForLabel(glyph)}
 	}
 	km := func(m float64) string { return FitVisualNum(m/1000) + " km" }
 	if w.Kind == fit.ReachBreacher {

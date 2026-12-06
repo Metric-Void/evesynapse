@@ -15,7 +15,7 @@ type FitPickStat struct {
 	PG          float64 `json:"pg,omitempty"`
 	Calibration float64 `json:"cal,omitempty"`
 	Stat        string  `json:"stat,omitempty"`    // "Optimal 24 km"
-	StatKind    string  `json:"statk,omitempty"`   // the stat's glyph kind (FitGlyphKind)
+	StatKind    string  `json:"statk,omitempty"`   // the stat's glyph kind (itemsheet.KindForLabel)
 	Tier        string  `json:"tier,omitempty"`    // "" for Tech I
 	Price       string  `json:"price,omitempty"`   // compact ISK, "" when unpriced
 	Estimate    bool    `json:"est,omitempty"`     // price is a stored estimate, not a swept sell

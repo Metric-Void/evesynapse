@@ -247,7 +247,7 @@ func parseAbyssalAttributes(raw json.RawMessage) map[int64]float64 {
 	return out
 }
 
-func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem, sheets map[int64]*itemsheet.Sheet) *itemBasicStats {
+func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem, sheets map[int64]*itemsheet.Sheet) *itemsheet.ItemStatsView {
 	baseTypeID := ab.SourceTypeID
 	if baseTypeID <= 0 {
 		baseTypeID = ab.TypeID
