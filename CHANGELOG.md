@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.7.5] - 2026-12-06
+## [v1.0.7.6] - 2026-12-06
+
+Automated build of EveSynapse v1.0.7.6. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Sector HMAP: a hub's market as a heatmap of sectors, with a share card and the market browser's opening view by @natemsz in #773
+* Trend vs value judges the gap against each item's volatility band by @natemsz in #771
+
+### 🐛 Bug Fixes
+* Sector HMAP on phones and in narrow columns; a space before the unit in compact ISK figures by @natemsz in #774
+
+### 🧰 Maintenance & Dependencies
+* Drop the retired book typicals, raw order averages and old mover figures by @natemsz in #772
+
+## [v1.0.7.5]
 
 Automated build of EveSynapse v1.0.7.5. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
