@@ -71,6 +71,21 @@
 .rx-map { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); gap: 2.4rem; align-items: start; padding: 0.4rem 0.2rem 0.8rem; }
 .rx-stage-h { margin: 0 0 var(--space-2); }
 .rx-stage-cards { max-height: none; overflow: visible; padding-left: 0.45rem; }
+/* The connector between stages runs from the previous stage's cards
+   to this stage's first card, ending at its dot. plan.css hangs it off
+   the stage at a fixed height, which suits its map without stage
+   headings; here it hangs off the first card, at its middle like the
+   dot, whatever the heading and the card's height. */
+.rx-map .plan-stage + .plan-stage::before { display: none; }
+.rx-map .plan-stage + .plan-stage .plan-node:first-child::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(-0.45rem - 2.65rem);
+  width: 2.65rem;
+  height: 1px;
+  background: var(--glass-edge, #3a3a3a);
+}
 .rx-map .plan-node { cursor: default; }
 .rx-map .plan-node-top { align-items: center; min-width: 0; }
 .rx-map .plan-node-top .itm { min-width: 0; flex: 1 1 auto; }
@@ -78,7 +93,7 @@
 .rx-flag-run { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
 @container page (max-width: 46rem) {
   .rx-map { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
-  .rx-map .plan-stage + .plan-stage::before, .rx-map .plan-stage .plan-node::before { display: none; }
+  .rx-map .plan-stage + .plan-stage .plan-node:first-child::after, .rx-map .plan-stage .plan-node::before { display: none; }
   .rx-stage-cards { padding-left: 0; }
 }
 
