@@ -588,7 +588,47 @@
 {{if .Query}}<p class="mb-filter-note"><small>{{if .Fix}}Nothing matches “{{.Query}}”. Showing matches for “{{.Fix}}”.{{else}}Matching “{{.Query}}”{{end}}</small> <a href="{{.ClearQueryHref}}" data-browse-link><small>Clear</small></a></p>{{end}}
 {{if .FloorsActive}}<p class="mb-filter-note"><small>Hiding thinly traded items (at least {{.MinISKLabel}} and {{.MinTrades}} trades per day).</small> <a href="{{.ClearFloorsHref}}" data-browse-link><small>Show all items</small></a></p>{{else if .FloorsCleared}}<p class="mb-filter-note"><small>Showing all items, including thinly traded ones.</small> <a href="{{.ApplyFloorsHref}}" data-browse-link><small>Apply activity floor</small></a></p>{{end}}
 {{if .AwaitingPick}}
-<p><small>Pick a category from the tree to see its items, or search by name above.</small></p>
+{{if .Combined}}
+<p class="mb-filter-note"><small>{{.RegionName}} adds up the trade hubs' order books. The most traded list and the sector heatmap cover one region at a time: pick a hub, a category from the tree, or search by name above.</small></p>
+<p class="mb-hub-links">{{range .HubLinks}}<a class="btn btn-quiet" href="/market/?region={{.ID}}" data-browse-link>{{.Name}}</a> {{end}}</p>
+{{else}}
+<p class="mb-filter-note"><small>The most traded items in {{.RegionName}} over the last 7 days. Pick a category from the tree to see its items, or search by name above.</small></p>
+{{end}}
+{{with .Heat}}
+<div class="mb-heat">
+  <div class="mb-heat-head"><h3 class="l-pane-title">Sector heatmap, {{$.RegionName}}</h3>{{if $.HeatHref}}<a class="btn btn-quiet" href="{{$.HeatHref}}">Open the Sector HMAP</a>{{end}}</div>
+  {{template "sectorheat-map" .}}
+</div>
+{{end}}
+{{if .Top}}
+<div class="tw">
+<table class="mb-top">
+  <thead><tr>
+    <th>Item</th>
+    <th class="mt-num">Estimated value</th>
+    <th class="mt-num">Best sell</th>
+    <th class="mt-num">Best buy</th>
+    <th class="mt-num" title="Estimated value now against its daily close 7 days before">Value, 7d</th>
+    <th class="mt-num">ISK traded (7d)</th>
+    <th class="mt-num">Traded per day</th>
+  </tr></thead>
+  <tbody>
+  {{range .Top}}
+    <tr>
+      <td><span class="mb-top-item"><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="24" height="24" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.ID}}&region={{$.Region}}">{{.Name}}</a></span></td>
+      <td class="mt-num">{{if .Value}}{{.Value}}{{else}}—{{end}}</td>
+      <td class="mt-num">{{if .BestSell}}{{.BestSell}}{{else}}—{{end}}</td>
+      <td class="mt-num">{{if .BestBuy}}{{.BestBuy}}{{else}}—{{end}}</td>
+      <td class="mt-num">{{if .Chg7.Text}}<span class="mt-chg {{.Chg7.Dir}}">{{.Chg7.Text}}</span>{{else}}—{{end}}</td>
+      <td class="mt-num" data-sort="{{.ISKRaw}}">{{.ISKTraded}}</td>
+      <td class="mt-num">{{if .TradedDay}}{{.TradedDay}}{{else}}—{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p><small>Best orders in ISK from the latest {{.RegionName}} sweep, at its trade hub where it has one. Moves are the estimated value against its daily close.</small></p>
+{{end}}
 {{else if .Types}}
 <div class="tw">
 <table>

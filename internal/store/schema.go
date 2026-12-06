@@ -1319,6 +1319,17 @@ var pgSpreadJokeBidBackfillSchema string
 //go:embed schema_pg/224_drop_typical_columns.sql
 var pgDropTypicalColumnsSchema string
 
+// Step 225: the Sector HMAP's tiles per hub region, stored at ingest.
+//
+//go:embed schema_pg/225_market_sector_heat.sql
+var pgMarketSectorHeatSchema string
+
+// Step 226: an index on a region's stats rows by 7-day ISK traded, for
+// the market browser's opening list of the most traded items.
+//
+//go:embed schema_pg/226_market_region_stats_isk_index.sql
+var pgMarketRegionStatsISKIndexSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1570,6 +1581,8 @@ func schemaSteps() []schemaStep {
 		{222, "best_moves", pgBestMovesSchema, ""},
 		{223, "spread_joke_bid_backfill", pgSpreadJokeBidBackfillSchema, ""},
 		{224, "drop_typical_columns", pgDropTypicalColumnsSchema, ""},
+		{225, "market_sector_heat", pgMarketSectorHeatSchema, ""},
+		{226, "market_region_stats_isk_index", pgMarketRegionStatsISKIndexSchema, ""},
 	}
 }
 

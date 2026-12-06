@@ -1253,6 +1253,11 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.With(anonPages).Get("/intel/kills/suggest", app.handleKillboardSuggest)
 	r.With(anonPages).Get("/intel/kill/{id}/", app.handleKillPage)
 	r.With(anonPages).Get("/intel/kill/{id}/card.png", app.handleKillCard)
+	if moduleCompiledIn("heatmap") {
+		// The Sector HMAP's share card (cards_heatmap.go), beside the
+		// page the heatmap module routes.
+		r.With(anonPages).Get("/market/heatmap/card.png", app.handleHeatmapCard)
+	}
 	if moduleCompiledIn("publicfits") {
 		// The public fit page's card (cards_more.go), beside the
 		// page the publicfits module routes.

@@ -2013,6 +2013,26 @@ type MarketRegionSweep struct {
 	SweptAt  time.Time `json:"swept_at"`
 }
 
+type MarketSectorHeat struct {
+	RegionID      int64           `json:"region_id"`
+	TypeID        int64           `json:"type_id"`
+	Sector        string          `json:"sector"`
+	Rank          int32           `json:"rank"`
+	Mark          float64         `json:"mark"`
+	BestSell      float64         `json:"best_sell"`
+	BestBuy       float64         `json:"best_buy"`
+	Chg1d         sql.NullFloat64 `json:"chg_1d"`
+	Chg7d         sql.NullFloat64 `json:"chg_7d"`
+	Chg30d        sql.NullFloat64 `json:"chg_30d"`
+	Vwap30d       float64         `json:"vwap_30d"`
+	Volatility30d sql.NullFloat64 `json:"volatility_30d"`
+	Sigma1d       sql.NullFloat64 `json:"sigma_1d"`
+	IskTraded7d   float64         `json:"isk_traded_7d"`
+	DepthIsk      float64         `json:"depth_isk"`
+	SupplyDown    bool            `json:"supply_down"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
 type MarketStationHeat struct {
 	LocationID int64     `json:"location_id"`
 	RegionID   int64     `json:"region_id"`

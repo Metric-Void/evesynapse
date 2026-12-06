@@ -134,7 +134,10 @@ supports them). Any element with `data-share-card="{id}"` opens
 it through `EveSynapseModal`; an opener may carry
 `data-share-image`, `data-share-link`, `data-share-download` and
 `data-share-name` to point the dialog at another card (the
-fitting tool does, once a fit has a page). Card routes answer
+fitting tool does, once a fit has a page). A `ShareCard` with a
+`URL` adds the page's full address in a read-only box with its own
+Copy URL button (the shared `data-copy` handler) above the actions;
+the Sector HMAP's share uses it, the link carrying the map's filters. Card routes answer
 `?download=1` with an attachment disposition.
 
 ### Tabs
@@ -975,8 +978,9 @@ away, and the token follows it.
 
 CSP forbids inline `style`, so per-element numbers ride
 attributes and app.js applies them through the CSSOM:
-`data-w` (bar fill width, %), `data-left` / `data-top`
-(position, %), `data-rot` (rotation, deg, the element is also
+`data-w` (bar fill width, %), `data-h` (height, %; with
+`data-w`, `data-left` and `data-top` it places a treemap tile),
+`data-left` / `data-top` (position, %), `data-rot` (rotation, deg, the element is also
 centered on its point), `data-pad-left` (indent, px). Applied
 at load and again for injected markup. If a number describes
 an element, it goes in one of these, never in a style

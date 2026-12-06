@@ -14,6 +14,7 @@ import (
 	"evesynapse/internal/app/doctrines"
 	"evesynapse/internal/app/fitting"
 	"evesynapse/internal/app/groups"
+	"evesynapse/internal/app/heatmap"
 	"evesynapse/internal/app/intel"
 	"evesynapse/internal/app/leaderboard"
 	"evesynapse/internal/app/mail"
@@ -53,6 +54,7 @@ func init() {
 		calendar.Module,
 		contacts.Module,
 		scanner.Module,
+		heatmap.Module,
 		tradefinder.Module,
 		leaderboard.Module,
 		restock.Module,

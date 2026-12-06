@@ -1139,3 +1139,11 @@ html[data-scheme] .pchart .chart-volbar, html[data-scheme] .legend-volume { fill
 .ctip .ctip-sw:is(.legend-price, .legend-value, .legend-ma7, .legend-ma30, .legend-orders, .legend-volume, .legend-wick) { height: 0.6rem; }
 .ctip .ctip-sw.legend-ma30 { background: var(--ser-ma30); }
 .ctip .ctip-sw.legend-orders { background: var(--v-orders, var(--ser-orders)); }
+
+/* The market browser's opening list (nothing picked yet): the region's
+   most traded items, an icon beside each name. */
+.mb-top-item { display: inline-flex; align-items: center; gap: 0.5rem; }
+.mb-top-item img { flex: none; border-radius: var(--r-xs); }
+.mb-heat { margin: 0.5rem 0 1rem; }
+.mb-heat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.mb-hub-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1rem; }
