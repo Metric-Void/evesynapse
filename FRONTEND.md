@@ -349,8 +349,10 @@ off.
   quantity and tier pip. A template builds one with `itemRef` and
   chained options:
   `{{template "ui-item" (((itemRef .TypeID .Name).Sized "sm").ItemPage.Count .Qty)}}`.
-  Options: `Sized` (`xs` 16px, `sm` 24px, `md` 32px default, `lg`
-  64px), `Link href`, `ItemPage` (the in-app item page), `Trunc` (one
+  Options: `Sized` (`xs` 16px, `sm` 24px, `md` 28px default for
+  table rows, `lg` 56px for inspector heads), `Link href`, `ItemPage`
+  (the in-app item page), `Stepped "in"` (the link is a console level
+  step, `data-l-step`), `Trunc` (one
   line with an ellipsis in a table cell or drawer), `Plain` (no icon),
   `Render` (the 3D render), `Count n` ("x5" after the name),
   `CountFirst n` ("5 x" before it), `WithSub`, `Tier key` (the pip:

@@ -47,7 +47,7 @@
     <tbody>
     {{range $s.Rows}}
       <tr>
-        <td><span class="mk-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="{{.URL}}">{{.Name}}</a></span></td>
+        <td>{{template "ui-item" ((itemRef .TypeID .Name).Link .URL)}}</td>
         <td class="mt-num">{{.TargetQty}}</td>
         <td class="mt-num">{{.ListedQty}}</td>
         <td class="mt-num">{{.Shortfall}}</td>

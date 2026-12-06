@@ -16,8 +16,8 @@ type ItemRef struct {
 	TypeID int64
 	Name   string
 	Href   string // the item's page; "" renders the name as plain text
-	// Size is the icon's size: xs (16px), sm (24px), md (32px, the
-	// default) or lg (64px).
+	// Size is the icon's size: xs (16px), sm (24px), md (28px, the
+	// default: table rows) or lg (56px: inspector heads).
 	Size      string
 	NoIcon    bool // name only
 	Truncate  bool // one line, ellipsis past the cell's width
@@ -30,6 +30,9 @@ type ItemRef struct {
 	// "" and t1 show none.
 	MetaTier    string
 	FallbackSrc string // the picture when the image server has none; /static/img/item.svg when ""
+	// Step is the console level the name link moves to (data-l-step:
+	// in or out), "" for an ordinary link.
+	Step string
 }
 
 // SizeClass is the ui-item size modifier, md when Size is not one of
@@ -50,9 +53,9 @@ func (r ItemRef) Px() int {
 	case "sm":
 		return 24
 	case "lg":
-		return 64
+		return 56
 	}
-	return 32
+	return 28
 }
 
 // Src is the icon's address on the image server, at the smallest size
@@ -110,6 +113,9 @@ func (r ItemRef) ItemPage() ItemRef {
 	}
 	return r
 }
+
+// Stepped makes the name link a console level step (data-l-step).
+func (r ItemRef) Stepped(step string) ItemRef { r.Step = step; return r }
 
 // Trunc keeps the name on one line with an ellipsis.
 func (r ItemRef) Trunc() ItemRef { r.Truncate = true; return r }

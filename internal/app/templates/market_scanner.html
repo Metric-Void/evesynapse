@@ -52,7 +52,7 @@
     <tbody>
     {{range $s.Rows}}
       <tr class="sc-row{{if .Picked}} yours{{end}}" data-row-sel data-sel="{{.PickHref}}">
-        <td><span class="mk-item"><a class="mk-rank-in" href="{{.PickHref}}" data-l-step="in" aria-label="Open opportunity {{.Rank}}">{{.Rank}}</a><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.TypeID}}&amp;region={{$s.RegionID}}">{{.ItemName}}</a></span></td>
+        <td><span class="mk-item"><a class="mk-rank-in" href="{{.PickHref}}" data-l-step="in" aria-label="Open opportunity {{.Rank}}">{{.Rank}}</a>{{template "ui-item" ((itemRef .TypeID .ItemName).Link (printf "/market/?type=%d&region=%d" .TypeID $s.RegionID))}}</span></td>
         <td><span class="sc-station">{{if .SecKnown}}<span class="sec sec-{{.SecTier}} dir-sec">{{.SecText}}</span>{{end}}{{placeLink .Station}}</span></td>
         <td class="mt-num">{{.BestBuy}}</td>
         <td class="mt-num">{{.BestSell}}</td>
@@ -77,7 +77,7 @@
   <div class="l-pane-bar"><a class="l-back" data-l-step="out" href="{{$s.CloseHref}}">Results</a><a class="l-close" href="{{$s.CloseHref}}" aria-label="Close the opportunity">&#10005;</a></div>
   <p class="sc-rank">Opportunity #{{.Rank}}</p>
   <div class="insp-head">
-    <img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg">
+    <img src="{{typeIcon .TypeID 64}}" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg">
     <div class="insp-titles"><h3><a href="/market/?type={{.TypeID}}&amp;region={{$s.RegionID}}">{{.ItemName}}</a></h3><p class="sc-station">{{if .SecKnown}}<span class="sec sec-{{.SecTier}} dir-sec">{{.SecText}}</span>{{end}}{{placeLink .Station}}</p></div>
   </div>
   <div class="sc-big"><span>Estimated daily profit <sup>&dagger;</sup></span><b>{{.DailyProfit}} ISK</b></div>

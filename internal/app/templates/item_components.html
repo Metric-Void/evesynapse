@@ -17,7 +17,7 @@
   {{- if not .NoIcon}}<span class="itm-pic"><img class="itm-icon" src="{{.Src}}" alt="" width="{{.Px}}" height="{{.Px}}" loading="lazy" data-fallback-src="{{.Fallback}}">{{if .Pip}}<i class="itm-meta meta-{{.MetaTier}}" aria-hidden="true"></i>{{end}}</span>{{end -}}
   <span class="itm-body"><span class="itm-line">
     {{- if and .QtyText .QtyPrefix}}<span class="itm-qty">{{.QtyText}}</span>{{end -}}
-    {{- if .Href}}<a class="itm-name" href="{{.Href}}"{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</a>{{else}}<span class="itm-name"{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</span>{{end -}}
+    {{- if .Href}}<a class="itm-name" href="{{.Href}}"{{with .Step}} data-l-step="{{.}}"{{end}}{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</a>{{else}}<span class="itm-name"{{if .Truncate}} title="{{.Name}}"{{end}}>{{.Name}}</span>{{end -}}
     {{- if and .QtyText (not .QtyPrefix)}}<span class="itm-qty">{{.QtyText}}</span>{{end -}}
   </span>{{with .Sub}}<span class="itm-sub">{{.}}</span>{{end}}</span>
 </span>{{end}}{{end}}

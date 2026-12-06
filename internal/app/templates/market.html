@@ -96,7 +96,7 @@
 
   <div class="mkt-hero-head l-root">
     <div class="mkt-identity">
-      <img class="mkt-item-icon" src="https://images.evetech.net/types/{{$item.TypeID}}/icon?size=64" alt="" width="48" height="48" loading="lazy">
+      <img class="mkt-item-icon" src="{{typeIcon $item.TypeID 64}}" alt="" width="48" height="48" loading="lazy" data-fallback-src="/static/img/item.svg">
       <div class="mkt-title-stack">
         <p class="market-crumbs mkt-item-crumbs"><small><a href="/market/">Market</a>{{range $item.Breadcrumbs}} › <a href="/market/?group={{.ID}}&region={{$item.RegionID}}">{{.Name}}</a>{{end}} · Type #{{$item.TypeID}}</small></p>
         <h2>{{$item.Name}}<a class="info-link" href="/items/type/{{$item.TypeID}}/" title="Item details" aria-label="Item details of {{$item.Name}}">i</a></h2>
@@ -615,7 +615,7 @@
   <tbody>
   {{range .Top}}
     <tr>
-      <td><span class="mb-top-item"><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="24" height="24" loading="lazy" data-fallback-src="/static/img/item.svg"><a href="/market/?type={{.ID}}&region={{$.Region}}">{{.Name}}</a></span></td>
+      <td>{{template "ui-item" (((itemRef .ID .Name).Sized "sm").Link (printf "/market/?type=%d&region=%d" .ID $.Region))}}</td>
       <td class="mt-num">{{if .Value}}{{.Value}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .BestSell}}{{.BestSell}}{{else}}—{{end}}</td>
       <td class="mt-num">{{if .BestBuy}}{{.BestBuy}}{{else}}—{{end}}</td>
