@@ -272,7 +272,8 @@ func (q *Queries) FoldBrokerAlloc(ctx context.Context, arg FoldBrokerAllocParams
 
 const foldProfitDaily = `-- name: FoldProfitDaily :exec
 INSERT INTO profit_daily (owner_kind, owner_id, day, activity, income, costs)
-SELECT $1::text, $2::bigint, day, activity, SUM(income), SUM(costs)
+SELECT $1::text, $2::bigint, day, activity,
+       SUM(income ORDER BY income, costs), SUM(costs ORDER BY costs, income)
 FROM (
     SELECT to_char(j.at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, j.activity,
            GREATEST(j.amount, 0) AS income, GREATEST(-j.amount, 0) AS costs
@@ -310,6 +311,8 @@ type FoldProfitDailyParams struct {
 // like excluded: the transactions speak for trade), realized trades
 // (trading), unmatched sales (planetary industry or other sales),
 // and delivered jobs (industry: output value less materials).
+// Each sum runs in value order, so a refold over the same rows lands
+// on the same float8 bits whatever order the scan returns them in.
 func (q *Queries) FoldProfitDaily(ctx context.Context, arg FoldProfitDailyParams) error {
 	_, err := q.db.Exec(ctx, foldProfitDaily,
 		arg.OwnerKind,
@@ -1294,8 +1297,8 @@ func (q *Queries) ListProfitByActivity(ctx context.Context, arg ListProfitByActi
 
 const listProfitDaily = `-- name: ListProfitDaily :many
 SELECT day,
-       SUM(CASE WHEN activity <> 'unattributed' THEN income - costs ELSE 0 END)::float8 AS attributed,
-       SUM(CASE WHEN activity = 'unattributed' THEN income - costs ELSE 0 END)::float8 AS unattributed
+       SUM(CASE WHEN activity <> 'unattributed' THEN income - costs ELSE 0 END ORDER BY activity, owner_id)::float8 AS attributed,
+       SUM(CASE WHEN activity = 'unattributed' THEN income - costs ELSE 0 END ORDER BY activity, owner_id)::float8 AS unattributed
 FROM profit_daily
 WHERE owner_kind = $1 AND owner_id = ANY($2::bigint[])
   AND day >= $3::text
@@ -1317,6 +1320,8 @@ type ListProfitDailyRow struct {
 }
 
 // Net per day for the chart, attributed and unattributed apart.
+// Summed in activity order: float8 sums in scan order move the last
+// bit, and the demo seed walks net worth back from these figures.
 func (q *Queries) ListProfitDaily(ctx context.Context, arg ListProfitDailyParams) ([]ListProfitDailyRow, error) {
 	rows, err := q.db.Query(ctx, listProfitDaily, arg.OwnerKind, arg.OwnerIds, arg.FromDay)
 	if err != nil {

@@ -485,8 +485,11 @@ DELETE FROM profit_daily WHERE owner_kind = $1 AND owner_id = $2 AND day >= sqlc
 -- like excluded: the transactions speak for trade), realized trades
 -- (trading), unmatched sales (planetary industry or other sales),
 -- and delivered jobs (industry: output value less materials).
+-- Each sum runs in value order, so a refold over the same rows lands
+-- on the same float8 bits whatever order the scan returns them in.
 INSERT INTO profit_daily (owner_kind, owner_id, day, activity, income, costs)
-SELECT sqlc.arg(owner_kind)::text, sqlc.arg(owner_id)::bigint, day, activity, SUM(income), SUM(costs)
+SELECT sqlc.arg(owner_kind)::text, sqlc.arg(owner_id)::bigint, day, activity,
+       SUM(income ORDER BY income, costs), SUM(costs ORDER BY costs, income)
 FROM (
     SELECT to_char(j.at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, j.activity,
            GREATEST(j.amount, 0) AS income, GREATEST(-j.amount, 0) AS costs
@@ -550,9 +553,11 @@ ORDER BY activity;
 
 -- name: ListProfitDaily :many
 -- Net per day for the chart, attributed and unattributed apart.
+-- Summed in activity order: float8 sums in scan order move the last
+-- bit, and the demo seed walks net worth back from these figures.
 SELECT day,
-       SUM(CASE WHEN activity <> 'unattributed' THEN income - costs ELSE 0 END)::float8 AS attributed,
-       SUM(CASE WHEN activity = 'unattributed' THEN income - costs ELSE 0 END)::float8 AS unattributed
+       SUM(CASE WHEN activity <> 'unattributed' THEN income - costs ELSE 0 END ORDER BY activity, owner_id)::float8 AS attributed,
+       SUM(CASE WHEN activity = 'unattributed' THEN income - costs ELSE 0 END ORDER BY activity, owner_id)::float8 AS unattributed
 FROM profit_daily
 WHERE owner_kind = sqlc.arg(owner_kind) AND owner_id = ANY(sqlc.arg(owner_ids)::bigint[])
   AND day >= sqlc.arg(from_day)::text
