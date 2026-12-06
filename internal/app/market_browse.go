@@ -78,7 +78,25 @@ type marketBrowseView struct {
 	TotalTypes    int64
 	PrevHref      string
 	NextHref      string
-	AwaitingPick  bool // nothing chosen or searched yet: no item list
+	AwaitingPick  bool // nothing chosen or searched yet: the most traded list instead
+	// Top is the opening list while nothing is chosen: the region's
+	// most traded items by 7-day ISK traded, with their market figures.
+	Top []marketTopRow
+}
+
+// marketTopRow is one line of the market browser's opening list.
+type marketTopRow struct {
+	ID         int64
+	Name       string
+	Value      string
+	BestSell   string
+	BestBuy    string
+	Chg1, Chg7 trendFigure
+	Chg30      trendFigure
+	ISKTraded  string
+	TradedDay  string
+	Swing      string
+	ISKRaw     float64
 }
 
 // marketBrowseCrumb is one breadcrumb step (an ancestor group).
@@ -399,6 +417,7 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 		// under no category at all is noise, not a starting point.
 		view.AwaitingPick = true
 		view.TotalPages = 1
+		view.Top = app.marketTopTraded(ctx, region)
 		return view
 	}
 
@@ -472,4 +491,43 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 		view.Types = append(view.Types, row)
 	}
 	return view
+}
+
+// marketTopRows is how many items the market browser's opening list shows.
+const marketTopRows = 50
+
+// marketTopTraded is the market browser's opening list for a region: its
+// most traded items by 7-day ISK traded (an index read, schema 226), with
+// the estimated value, the hub's bests, the value's moves and swing.
+func (app *Application) marketTopTraded(ctx context.Context, region int64) []marketTopRow {
+	rows, err := app.queries.ListMarketTopTraded(ctx, db.ListMarketTopTradedParams{RegionID: region, RowLimit: marketTopRows})
+	if err != nil {
+		logging.Errorf("market: most traded in region %d: %v", region, err)
+		return nil
+	}
+	out := make([]marketTopRow, 0, len(rows))
+	for _, r := range rows {
+		row := marketTopRow{
+			ID: r.TypeID, Name: r.Name,
+			Chg1: newTrendFigure(r.Chg1d), Chg7: newTrendFigure(r.Chg7d), Chg30: newTrendFigure(r.Chg30d),
+			ISKTraded: iskCompact(r.IskTraded7d), ISKRaw: r.IskTraded7d,
+		}
+		if r.Mark > 0 {
+			row.Value = esi.FormatISK(r.Mark)
+		}
+		if r.BestSell > 0 {
+			row.BestSell = esi.FormatISK(r.BestSell)
+		}
+		if r.BestBuy > 0 {
+			row.BestBuy = esi.FormatISK(r.BestBuy)
+		}
+		if r.TradedPerDay > 0 {
+			row.TradedDay = esi.FormatInt(int64(r.TradedPerDay + 0.5))
+		}
+		if r.Swing30d.Valid {
+			row.Swing = strconv.FormatFloat(r.Swing30d.Float64, 'f', 1, 64) + "%"
+		}
+		out = append(out, row)
+	}
+	return out
 }
