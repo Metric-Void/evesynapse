@@ -340,7 +340,8 @@ One look for an EVE item and its attributes on every page:
 `static/item_primitives.css` (linked on every page right after
 style.css). New item markup uses these; existing pages move to them
 page by page, and the `fit-tip-*` rules stay until the last caller
-has moved.
+has moved. The resist bars are SVG geometry, so they draw with JS
+off.
 
 - **`{{template "ui-item" .}}`** takes an `itemsheet.ItemRef`: icon
   (through `eveimg`, `loading="lazy"`, falling back to
@@ -367,27 +368,20 @@ has moved.
 - **`{{template "ui-resists" .}}`** takes an `itemsheet.ResistsView`
   (rows, and `Full` for item sheets and fitting): each layer with its
   four cells filled to their figures in the vision scheme's damage
-  colours. Classes: `.attr-resists` (`--full`), `.attr-res`,
+  colours. Full is the headed grid the item page's Defense and the
+  fitting workbench's Defense panel show (`FitStatsView.TankView`); a
+  row's `Fig` puts the workbench's `data-fit-fig` hook on its layer.
+  The full grid takes its host's text size. Classes: `.attr-resists` (`--full`), `.attr-res`,
   `.attr-rc.res-<em|th|kin|exp>`, `.attr-rbar` (`data-w` width).
 - **`{{template "ui-item-stats" .}}`** takes an
   `itemsheet.ItemStatsView`: the inspectors' stats block (slot, slot
-  counts, resists, top rows), built by `app.buildItemBasicStats`.
-
-### Compact item stats (`item-basic-stats`)
-
-`ui-item-stats` (above) is its successor and renders the same
-`itemsheet.ItemStatsView`; callers move to it page by page.
-
-Inspectors that summarize an item's stats reuse
-`{{template "item-basic-stats" .}}` (`templates/itemsheet.html`) fed by
-`app.buildItemBasicStats(ctx, typeID)` or
-`app.buildItemBasicStatsWithValues(ctx, typeID, overlay)` (`items_sheet.go`),
-which reads the stored item sheet, optionally overlays per-item rolled
-values via `(*itemsheet.Sheet).WithValues`, and renders ship slots/resists
-or module fitting costs and top attributes using the fitting tool's shared
-`.fit-tip-lines`, `.k-*` color tokens, `#fg-*` SVG symbols (`base.html`),
-`.fit-tip-base` delta/base notes for rolled rows, and `.res-*` resistance
-bars (`data-w` fill width, no inline styles).
+  counts, resists, top rows), built by `app.buildItemBasicStats(ctx,
+  typeID)` or `app.buildItemBasicStatsWithValues(ctx, typeID,
+  overlay)` (items_sheet.go), which read the stored item sheet and
+  can overlay an item's rolled values (`(*itemsheet.Sheet).WithValues`).
+  The Assets inspector shows it; the item page's Defense grid and
+  attribute sections are `ui-resists` (full) and `ui-attr-row` in an
+  `attr-list--lined`.
 
 ### Figure kinds (`k-*` and `#fg-*`)
 
@@ -423,9 +417,12 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   (item_primitives.css) and `fg-*` symbol. Resist kinds are
   `itemsheet.ResistKinds`, meta tiers `itemsheet.MetaTier`.
 - **The markups that wear one:**
-  - Tooltip and inspector rows: `.fit-tip-line.k-<kind>` (glyph,
-    `.fit-tip-k` label, `.fit-tip-v` value), from `FitTipUI` or
-    `item-basic-stats`.
+  - Tooltip rows: `.fit-tip-line.k-<kind>` (glyph, `.fit-tip-k`
+    label, `.fit-tip-v` value), from `FitTipUI`, which also gives
+    them the shared `attr-row`, `attr-k`, `attr-v`, `attr-res` and
+    `attr-rc` classes.
+  - Inspector and item sheet rows: `.attr-row.k-<kind>` (glyph,
+    `.attr-k` label, `.attr-v` value), from `ui-attr-row`.
   - Rack row figures: `.fit-fig.k-<kind>` (glyph, label, `<b>`
     value), the `fit-chip-sub` partial.
   - Search, Browse and charge rows: `.sug-fact.k-<kind>` (glyph,

@@ -154,6 +154,9 @@ type ResistRow struct {
 	Layer string
 	HP    string
 	Cells []ResistCell
+	// Fig is the layer's figure key on the fitting workbench
+	// (data-fit-fig, read by fit.js to mark a change); "" for none.
+	Fig string
 }
 
 // ResistCell is one damage type's resist: Kind is em, th, kin or exp

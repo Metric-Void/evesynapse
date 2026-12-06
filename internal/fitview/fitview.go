@@ -1446,6 +1446,16 @@ type FitResistRow struct {
 	Resists   []FitResistCell // the four resists in EM, thermal, kinetic, explosive order
 }
 
+// ResistRow is the layer as the shared ui-resists partial draws it:
+// its hit points and effective hit points under its name.
+func (r FitResistRow) ResistRow() itemsheet.ResistRow {
+	out := itemsheet.ResistRow{Layer: r.Layer, HP: r.HP + " HP · " + r.EHP + " EHP", Fig: r.Fig}
+	for _, c := range r.Resists {
+		out.Cells = append(out.Cells, itemsheet.ResistCell{Kind: c.Kind, Pct: c.Pct, Text: c.Text})
+	}
+	return out
+}
+
 // FitResistCell is one resist chip: its damage type (the chip's
 // colour), its text and its fill (0..100).
 type FitResistCell struct {
@@ -1554,6 +1564,16 @@ type FitStatsView struct {
 	// recharge without one.
 	DamageFrom string
 	TankLine   string
+}
+
+// TankView is the Defense panel's layers in the shared full resist
+// layout (ui-resists).
+func (v FitStatsView) TankView() itemsheet.ResistsView {
+	out := itemsheet.ResistsView{Full: true}
+	for _, r := range v.Tank {
+		out.Rows = append(out.Rows, r.ResistRow())
+	}
+	return out
 }
 
 // FitFigure is one stat the editor compares between two

@@ -37,6 +37,12 @@ type itemSheetView struct {
 	Variations   *itemVariationsView
 }
 
+// ResistsView is the sheet's defense layers in the full layout, for
+// the shared ui-resists partial.
+func (v *itemSheetView) ResistsView() itemsheet.ResistsView {
+	return itemsheet.ResistsView{Rows: v.Resists, Full: true}
+}
+
 // itemFitsGroup is one line of "Fits to": the slot it takes, the
 // charges or launchers it is used with, or the hulls it is limited to.
 type itemFitsGroup struct {
@@ -498,6 +504,12 @@ type itemSheetSection struct {
 type itemSheetRow struct {
 	itemsheet.Row
 	Kind string
+}
+
+// Attr is the row as the shared ui-attr-row partial draws it.
+func (r itemSheetRow) Attr() itemsheet.AttrRow {
+	return itemsheet.AttrRow{Label: r.Label, Value: r.Value, Link: r.Link, BaseValue: r.BaseValue, Delta: r.Delta,
+		Changed: r.Changed, Good: r.Good, Kind: r.Kind}
 }
 
 // sheetTopRows is the start of a type's sheet as a tooltip shows it:

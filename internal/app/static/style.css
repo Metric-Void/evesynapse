@@ -2095,7 +2095,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
    is too heavy for table figures at this size, so it is kept only
    for the larger standalone figures below. */
 td { font-family: var(--font-body); }
-dd, .kpi-v, .fit-gl > b, .fit-bar-nums, .fit-count, .fit-chip-qty, .fit-res > b, .fl-clock {
+dd, .kpi-v, .fit-gl > b, .fit-bar-nums, .fit-count, .fit-chip-qty, .attr-rc > b, .fl-clock {
   /* Standalone figures: monospaced digits, Eve Sans Neue for any letters. */
   font-family: var(--font-num);
 }
@@ -4230,24 +4230,13 @@ the page sideways. */
 .fit-kv dt { color: var(--muted); font-size: var(--fs-xs); }
 .fit-kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fit-kv-3 dd { text-align: left; }
-/* Resist chips: one per damage type, filled to the resist and tinted
-   by type (EM blue, thermal red, kinetic grey, explosive amber). */
-.fit-resists { display: grid; gap: 0.35rem; margin-bottom: 0.4rem; }
-.fit-res-head, .fit-res-row { display: grid; grid-template-columns: minmax(6.5rem, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 0.3rem; align-items: center; }
-.fit-res-head span { font-size: var(--fs-2xs); letter-spacing: 0.08em; text-align: center; }
-.fit-res-layer { min-width: 0; line-height: 1.2; }
-.fit-res-layer small { display: block; color: var(--muted); font-size: var(--fs-xs); }
-.fit-res { position: relative; display: block; height: 1.5rem; border: 1px solid #2a2a2a; border-radius: var(--r-sm); background: #0b0b0b; overflow: hidden; }
-.fit-res > span { position: absolute; inset: 0 auto 0 0; opacity: 0.35; }
-.fit-res > b { position: relative; display: block; text-align: center; font-weight: var(--fw-num); font-size: var(--fs-xs); line-height: 1.45rem; font-variant-numeric: tabular-nums; }
+/* Damage type colours for text (EM blue, thermal red, kinetic grey,
+   explosive amber); the resist grids are ui-resists
+   (item_primitives.css). */
 .res-em { color: var(--v-res-em, #6fb6ff); }
 .res-th { color: var(--v-res-th, #ff7a5c); }
 .res-kin { color: #c9c2b8; }
 .res-exp { color: var(--v-res-exp, #ffc266); }
-.fit-res.res-em > span { background: var(--v-res-em-bar, #2f7fd6); }
-.fit-res.res-th > span { background: var(--v-res-th-bar, #c62f10); }
-.fit-res.res-kin > span { background: #8a847c; }
-.fit-res.res-exp > span { background: var(--v-res-exp-bar, #d98a1a); }
 /* What keeps the fit from fitting, above everything else. */
 .fit-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 1.2rem; }
 .fit-top > .fit-note { margin: 0; }
@@ -6657,14 +6646,6 @@ html[data-vision="blueyellow"] .pip-t2 { background: #6b5280; color: #f5ecff; }
 .insp-links .btn { flex: 1 1 auto; justify-content: center; }
 .insp-stats { margin: 0.9rem 0 0; }
 .insp-stats h4 { margin: 0 0 0.4rem; }
-.insp-stats .fit-tip-lines { margin-top: 0; gap: 0.28rem; }
-.insp-stats .fit-tip-line, .insp-stats .fit-tip-res { font-size: var(--fs-sm); }
-.insp-stats .fit-tip-line { align-items: baseline; }
-.insp-stats .fit-tip-line .fit-tip-g { align-self: center; }
-.insp-stats .fit-tip-v { text-align: right; white-space: normal; }
-.insp-stats .fit-tip-base { display: block; font-size: var(--fs-2xs); }
-.is-mini-tags, .is-mini-slots { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; }
-.is-mini-resists { margin-bottom: 0.45rem; }
 .insp-foot { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding-top: 0.7rem; border-top: 1px solid var(--box-edge); color: var(--muted); font-size: var(--fs-xs); }
 .slotsec .modrow .mq { color: var(--accent); font-weight: 700; }
 .insp-note { margin-top: 0.6rem; color: var(--muted); font-size: var(--fs-xs); }
