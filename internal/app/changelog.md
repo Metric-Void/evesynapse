@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.7.4] - 2026-12-05
+## [v1.0.7.5] - 2026-12-06
+
+Automated build of EveSynapse v1.0.7.5. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Trends: inspector drawer over the full table; trend vs value against VWAP (7d) by @natemsz in #766
+* Appraisal: four basis totals with an in-place basis switch by @natemsz in #765
+* Spread Scanner: Hub Station Only on hub-scoped bests; Trade Ideas carry true value by @natemsz in #764
+
+### 🐛 Bug Fixes
+* Sum daily profit in a fixed order so a refold lands on the same figures by @natemsz in #770
+* Bounded share card draws and market history memory by @natemsz in #769
+* Canonical trading labels for depth-weighted prices and history by @natemsz in #768
+* Book anchors read the engine; spread backfill for joke bids by @natemsz in #767
+
+## [v1.0.7.4]
 
 Automated build of EveSynapse v1.0.7.4. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
