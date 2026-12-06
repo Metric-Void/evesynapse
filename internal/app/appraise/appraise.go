@@ -6,9 +6,8 @@ package appraise
 // the fresh result, a saved appraisal, and the shared view are
 // the same snapshot, so a shared page can never drift from
 // what its owner saw. Stored reads only: pricing is the core's
-// batched stored-table pass, name resolution is two batched
-// lookups however long the list, and the buy total is one more
-// batched read of the same typicals table.
+// batched stored-table pass, and name resolution is two batched
+// lookups however long the list.
 
 import (
 	"context"
@@ -35,11 +34,11 @@ import (
 	"evesynapse/internal/logging"
 )
 
-// typicalFreshAge mirrors the appraisal core's own fresh
-// window for a swept typical: past it, the line's as-of is
+// priceFreshAge mirrors the appraisal core's own fresh
+// window for a swept price: past it, the line's as-of is
 // shown with its age (the floor rule, a stale own row still
 // speaks, and says how old it is).
-const typicalFreshAge = 3 * time.Hour
+const priceFreshAge = 3 * time.Hour
 
 // maxPasteBytes caps the posted paste itself, well past what
 // the line cap can hold.
@@ -52,8 +51,8 @@ const suggestionCap = 10
 
 // sellUndercutMinHouseRatio guards the "Sell these items" undercut
 // list against bait or typo listings: if the hub station's cheapest
-// sell order sits below 50% of the item's house price (typical sell
-// in this hub, or stored estimate), the item is skipped with an
+// sell order sits below 50% of the item's estimated value at this hub
+// (the true value without one), the item is skipped with an
 // explanation instead of telling the player to undercut a trap order.
 const sellUndercutMinHouseRatio = 0.5
 
@@ -85,7 +84,7 @@ type snapLine struct {
 	ME     int64 `json:"me,omitempty"`
 	TE     int64 `json:"te,omitempty"`
 	// SourceRegion is the region whose swept book spoke for
-	// the line's typical price when it was not the pricing
+	// the line's price when it was not the pricing
 	// basis's region -- the global market's book for a
 	// global-market type. It words the line's provenance;
 	// zero means the basis region's own book (or a
@@ -1062,8 +1061,6 @@ type savedRow struct {
 	Failed   bool   // totalled 0.00: a paste that priced nothing
 }
 
-// buildResult shapes a snapshot for display. age is the deps'
-// age wording for a stale typical's as-of.
 // tickDown returns the highest valid market price below best.
 // Order prices carry at most four significant figures, so the
 // step below a price grows with the price: 0.01 under 6.40,
@@ -1159,15 +1156,15 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 	v.TotalRaw = strconv.FormatFloat(snap.TotalValue, 'f', 2, 64)
 	switch {
 	case snap.TotalLines > 0 && snap.PricedLines == snap.TotalLines:
-		allTypical := true
+		allSwept := true
 		for _, ln := range snap.Lines {
 			if ln.Priced && !module.IsHubTier(ln.Tier) {
-				allTypical = false
+				allSwept = false
 			}
 		}
-		if allTypical && globalPriced {
+		if allSwept && globalPriced {
 			v.CoverageSub = "100% from our own sweeps"
-		} else if allTypical {
+		} else if allSwept {
 			v.CoverageSub = "100% from our sweep of " + basis.HubName
 		} else {
 			v.CoverageSub = "100% priced"
@@ -1321,7 +1318,7 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 				if (module.IsHubTier(ln.Tier) || ln.Tier == module.AppraisalTierBuyDepth || ln.Tier == module.AppraisalTierSellDepth ||
 					ln.Tier == module.AppraisalTierEstimate ||
 					ln.Tier == module.AppraisalTierCopyMedian || ln.Tier == module.AppraisalTierCopyRunsEstimate ||
-					ln.Tier == module.AppraisalTierResearchMedian || ln.Tier == module.AppraisalTierBlueprintFormula) && time.Since(ln.AsOf) > typicalFreshAge {
+					ln.Tier == module.AppraisalTierResearchMedian || ln.Tier == module.AppraisalTierBlueprintFormula) && time.Since(ln.AsOf) > priceFreshAge {
 					rl.AsOf += " (" + app.deps.AgeText(ln.AsOf) + ")"
 				}
 			}

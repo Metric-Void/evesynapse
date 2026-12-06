@@ -1761,7 +1761,7 @@ func (q *Queries) ListIndustryCostIndices(ctx context.Context) ([]IndustryCostIn
 }
 
 const listMarketAnchorFigures = `-- name: ListMarketAnchorFigures :many
-SELECT type_id, typical_sell, typical_buy, isk_traded_7d, avg_orders_7d, avg_vol_7d
+SELECT type_id, isk_traded_7d, avg_orders_7d, avg_vol_7d
 FROM market_region_stats
 WHERE region_id = $1 AND type_id = ANY($2::bigint[])
 `
@@ -1773,17 +1773,15 @@ type ListMarketAnchorFiguresParams struct {
 
 type ListMarketAnchorFiguresRow struct {
 	TypeID      int64   `json:"type_id"`
-	TypicalSell float64 `json:"typical_sell"`
-	TypicalBuy  float64 `json:"typical_buy"`
 	IskTraded7d float64 `json:"isk_traded_7d"`
 	AvgOrders7d float64 `json:"avg_orders_7d"`
 	AvgVol7d    float64 `json:"avg_vol_7d"`
 }
 
-// The stored figures a sweep anchors typicals on (trimSide in
-// market_book.go): the 7-day traded figures the activity floors judge,
-// and the typicals. Read once per sweep, before the write, for the
-// types it writes: from the region itself and from the Universe region.
+// The stored figures a sweep anchors its book trim on (bookAnchor in
+// market_book.go): the 7-day traded figures the activity floors judge.
+// Read once per sweep, before the write, for the types it writes: from
+// the region itself and from the Universe region.
 func (q *Queries) ListMarketAnchorFigures(ctx context.Context, arg ListMarketAnchorFiguresParams) ([]ListMarketAnchorFiguresRow, error) {
 	rows, err := q.db.Query(ctx, listMarketAnchorFigures, arg.RegionID, arg.TypeIds)
 	if err != nil {
@@ -1795,8 +1793,6 @@ func (q *Queries) ListMarketAnchorFigures(ctx context.Context, arg ListMarketAnc
 		var i ListMarketAnchorFiguresRow
 		if err := rows.Scan(
 			&i.TypeID,
-			&i.TypicalSell,
-			&i.TypicalBuy,
 			&i.IskTraded7d,
 			&i.AvgOrders7d,
 			&i.AvgVol7d,
@@ -4308,7 +4304,7 @@ SELECT m.rank, m.score,
        s.isk_traded_7d, s.avg_orders_7d, s.avg_vol_7d, s.avg_vol_30d,
        COALESCE(CASE WHEN v.chg_7d > -100.0 THEN ABS(p.mark - p.mark / (1.0 + v.chg_7d / 100.0)) * s.avg_vol_7d END, 0)::double precision AS isk_move_7d,
        s.daily_spread_profit, s.spread_pct, s.spread_widened, s.confirmed_hubs,
-       v.chg_1d, v.chg_7d, v.chg_30d, v.swing_30d, s.updated_at,
+       v.chg_1d, v.chg_7d, v.chg_30d, COALESCE(s.volatility_30d, v.swing_30d) AS swing_30d, s.updated_at,
        COALESCE(v.spark_30d, '')::text AS spark_30d, COALESCE(v.low_30d, 0)::double precision AS low_30d,
        COALESCE(v.high_30d, 0)::double precision AS high_30d, COALESCE(v.mean_30d, 0)::double precision AS mean_30d
 FROM market_movers_ranked m
@@ -5327,7 +5323,11 @@ WITH base AS (
            s.mover_hold_days, s.daily_spread_profit,
            s.ma_trend_pct AS ma_trend,
            p.mark::double precision AS mark,
-           v.chg_1d, v.chg_7d, v.chg_30d, v.swing_30d,
+           v.chg_1d, v.chg_7d, v.chg_30d,
+           -- The volatile ranking reads the stored ESI log-return figure
+           -- (schema 220) first; the value moves' swing only stands in
+           -- where the stats row has none yet.
+           COALESCE(s.volatility_30d, v.swing_30d) AS swing_30d,
            (p.confidence IN ('high', 'medium') OR p.sell_near_orders >= 3) AS trusted
     FROM market_region_stats s
     JOIN market_item_prices p
