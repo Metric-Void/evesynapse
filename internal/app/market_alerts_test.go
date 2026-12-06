@@ -380,12 +380,12 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 	// The typical ask: 10.00 at the close a week ago, 10.80 now.
 	if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
 		RegionID: 10000002, TypeID: 34, Day: now.AddDate(0, 0, -7).Format("2006-01-02"),
-		TypicalSell: 10, BestSell: 10, SellOrders: 1, Mark: 10,
+		BestSell: 10, SellOrders: 1, Mark: 10,
 	}); err != nil {
 		t.Fatalf("seed daily close: %v", err)
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
-		RegionID: 10000002, TypeID: 34, BestSell: 10.8, TypicalSell: 10.8, SellOrders: 1,
+		RegionID: 10000002, TypeID: 34, BestSell: 10.8, SellOrders: 1,
 		UpdatedAt: now, SweptAt: now,
 	}); err != nil {
 		t.Fatalf("seed stats row: %v", err)

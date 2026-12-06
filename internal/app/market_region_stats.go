@@ -86,21 +86,15 @@ type stationKey struct {
 }
 
 // stationAccum gathers one place-and-type's book during a sweep:
-// the best and typical (median) prices on each side, the order
-// counts, and the remaining volumes. The bests, counts and
-// volumes come from the staged book's SQL aggregates; the
-// typicals are distilled from the per-type price lists the
-// region pass already walks (see storeRegionSweepState), so no
-// second pass over the book is needed.
+// the best price on each side, the order counts, and the remaining
+// volumes, from the book the region pass already walks.
 type stationAccum struct {
-	BestSell    float64 // lowest sell price seen; 0 = none yet
-	BestBuy     float64 // highest buy price seen; 0 = none yet
-	TypicalSell float64 // typical sell price (trimSide); 0 = no sell orders
-	TypicalBuy  float64 // typical buy price (trimSide); 0 = no buy orders
-	SellOrders  int64
-	BuyOrders   int64
-	SellVolume  int64
-	BuyVolume   int64
+	BestSell   float64 // lowest sell price seen; 0 = none yet
+	BestBuy    float64 // highest buy price seen; 0 = none yet
+	SellOrders int64
+	BuyOrders  int64
+	SellVolume int64
+	BuyVolume  int64
 }
 
 // sweepPageWindow is how many of one region's book pages are read
@@ -564,18 +558,13 @@ func universeBand(book *hubBook, typeID int64, universe anchorFigures, buy bool)
 	return [2]float64{t.Low90, t.High90}
 }
 
-// typeStations distills one item's book per place: bests, counts,
-// volumes and the typical price on each side, over orders with a known
-// place. Each place's typical is trimmed around the region side's
-// anchor (sideTrim.Anchor), so a station and its region use one rule.
-// A buy order whose min_volume exceeds the fill target (fill) counts in
+// typeStations distills one item's book per place: bests, counts and
+// volumes on each side, over orders with a known place. A buy order whose min_volume exceeds the fill target (fill) counts in
 // the place's orders and volume but is never its best buy: the engine's
 // margin-scam rule (pricing.IsValidBuyOrder), so the scanner and the
 // item page read one best buy.
-func typeStations(tb *typeBook, sellAnchor, buyAnchor float64, fill int64) map[int64]*stationAccum {
+func typeStations(tb *typeBook, fill int64) map[int64]*stationAccum {
 	out := make(map[int64]*stationAccum)
-	sells := make(map[int64][]float64)
-	buys := make(map[int64][]float64)
 	for _, o := range tb.sells {
 		if o.LocationID <= 0 {
 			continue
@@ -590,7 +579,6 @@ func typeStations(tb *typeBook, sellAnchor, buyAnchor float64, fill int64) map[i
 		}
 		acc.SellOrders++
 		acc.SellVolume += o.VolumeRemain
-		sells[o.LocationID] = append(sells[o.LocationID], o.Price)
 	}
 	for _, o := range tb.buys {
 		if o.LocationID <= 0 {
@@ -610,15 +598,6 @@ func typeStations(tb *typeBook, sellAnchor, buyAnchor float64, fill int64) map[i
 		}
 		acc.BuyOrders++
 		acc.BuyVolume += o.VolumeRemain
-		buys[o.LocationID] = append(buys[o.LocationID], o.Price)
-	}
-	// The book's sides are held price-ascending: a place's sells are
-	// best first as gathered, its buys best first read from the end.
-	for loc, p := range sells {
-		out[loc].TypicalSell = trimSide(p, sellAnchor).Median
-	}
-	for loc, p := range buys {
-		out[loc].TypicalBuy = trimSorted(len(p), func(i int) float64 { return p[len(p)-1-i] }, buyAnchor).Median
 	}
 	return out
 }
@@ -889,7 +868,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			continue
 		}
 		bookByType[typeID] = rows
-		for loc, acc := range typeStations(tb, st.sell.Trim.Anchor, st.buy.Trim.Anchor, qBuyTarget) {
+		for loc, acc := range typeStations(tb, qBuyTarget) {
 			stations[stationKey{LocationID: loc, TypeID: typeID}] = acc
 		}
 	}
@@ -1078,7 +1057,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 				// Only the bests are read: no anchors needed, and the
 				// same margin-scam rule as the new bests.
 				fill := pricing.TargetFillDepth(regionAnchors[typeID].DailyVolume14d)
-				for loc, acc := range typeStations(tb, 0, 0, fill) {
+				for loc, acc := range typeStations(tb, fill) {
 					oldBests[stationKey{LocationID: loc, TypeID: typeID}] = *acc
 				}
 			}
@@ -1173,24 +1152,12 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		chunk := res.changed[start:end]
 		n := len(chunk)
 		bestSells := make([]float64, n)
-		typSells := make([]float64, n)
-		sellBands := make([]float64, n)
 		bestBuys := make([]float64, n)
-		typBuys := make([]float64, n)
-		buyBands := make([]float64, n)
 		sellOrds := make([]int64, n)
 		buyOrds := make([]int64, n)
 		sellVols := make([]int64, n)
 		buyVols := make([]int64, n)
 		avgVols := make([]float64, n)
-		sellAvgs := make([]float64, n)
-		sellMaxes := make([]float64, n)
-		sellP5s := make([]float64, n)
-		sellDevs := make([]float64, n)
-		buyAvgs := make([]float64, n)
-		buyMins := make([]float64, n)
-		buyP5s := make([]float64, n)
-		buyDevs := make([]float64, n)
 		sellFars := make([]int16, n)
 		buyFars := make([]int16, n)
 		sellExpLos := make([]float64, n)
@@ -1200,100 +1167,54 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		for i, typeID := range chunk {
 			st := statsByType[typeID]
 			bestSells[i] = st.sell.Best
-			typSells[i] = st.sell.Median
-			sellBands[i] = st.sell.High90
 			bestBuys[i] = st.buy.Best
-			typBuys[i] = st.buy.Median
-			buyBands[i] = st.buy.Low90
 			sellOrds[i] = st.sell.Orders
 			buyOrds[i] = st.buy.Orders
 			sellVols[i] = st.sellVolume
 			buyVols[i] = st.buyVolume
 			avgVols[i] = nb.avgVolume[typeID]
-			sellAvgs[i] = st.sell.Avg
-			sellMaxes[i] = st.sell.Far
-			sellP5s[i] = st.sell.P5
-			sellDevs[i] = st.sell.StdDev
-			buyAvgs[i] = st.buy.Avg
-			buyMins[i] = st.buy.Far
-			buyP5s[i] = st.buy.P5
-			buyDevs[i] = st.buy.StdDev
 			sellFars[i] = st.sell.Trim.flags()
 			buyFars[i] = st.buy.Trim.flags()
 			sellExpLos[i], sellExpHis[i] = st.sellExpect[0], st.sellExpect[1]
 			buyExpLos[i], buyExpHis[i] = st.buyExpect[0], st.buyExpect[1]
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, avg_daily_volume, updated_at,
-				sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev,
+			INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, avg_daily_volume, updated_at,
 				sell_far, buy_far, sell_expect_lo, sell_expect_hi, buy_expect_lo, buy_expect_hi)
-			SELECT $1, unnest($2::bigint[]), unnest($3::float8[]), unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]), unnest($7::float8[]), unnest($8::float8[]), unnest($9::bigint[]), unnest($10::bigint[]), unnest($11::bigint[]), unnest($12::bigint[]), unnest($13::float8[]), $14,
-				unnest($15::float8[]), unnest($16::float8[]), unnest($17::float8[]), unnest($18::float8[]), unnest($19::float8[]), unnest($20::float8[]), unnest($21::float8[]), unnest($22::float8[]),
-				unnest($23::smallint[]), unnest($24::smallint[]), unnest($25::float8[]), unnest($26::float8[]), unnest($27::float8[]), unnest($28::float8[])
+			SELECT $1, unnest($2::bigint[]), unnest($3::float8[]), unnest($4::float8[]), unnest($5::bigint[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::float8[]), $10,
+				unnest($11::smallint[]), unnest($12::smallint[]), unnest($13::float8[]), unnest($14::float8[]), unnest($15::float8[]), unnest($16::float8[])
 			ON CONFLICT (region_id, type_id) DO UPDATE SET
 				best_sell        = excluded.best_sell,
-				typical_sell     = excluded.typical_sell,
-				sell_band        = excluded.sell_band,
 				best_buy         = excluded.best_buy,
-				typical_buy      = excluded.typical_buy,
-				buy_band         = excluded.buy_band,
 				sell_orders      = excluded.sell_orders,
 				buy_orders       = excluded.buy_orders,
 				sell_volume      = excluded.sell_volume,
 				buy_volume       = excluded.buy_volume,
 				avg_daily_volume = excluded.avg_daily_volume,
 				updated_at       = excluded.updated_at,
-				sell_avg         = excluded.sell_avg,
-				sell_max         = excluded.sell_max,
-				sell_p5          = excluded.sell_p5,
-				sell_stddev      = excluded.sell_stddev,
-				buy_avg          = excluded.buy_avg,
-				buy_min          = excluded.buy_min,
-				buy_p5           = excluded.buy_p5,
-				buy_stddev       = excluded.buy_stddev,
 				sell_far         = excluded.sell_far,
 				buy_far          = excluded.buy_far,
 				sell_expect_lo   = excluded.sell_expect_lo,
 				sell_expect_hi   = excluded.sell_expect_hi,
 				buy_expect_lo    = excluded.buy_expect_lo,
 				buy_expect_hi    = excluded.buy_expect_hi
-		`, regionID, chunk, bestSells, typSells, sellBands,
-			bestBuys, typBuys, buyBands, sellOrds,
-			buyOrds, sellVols, buyVols, avgVols, now,
-			sellAvgs, sellMaxes, sellP5s, sellDevs,
-			buyAvgs, buyMins, buyP5s, buyDevs,
+		`, regionID, chunk, bestSells, bestBuys,
+			sellOrds, buyOrds, sellVols, buyVols, avgVols, now,
 			sellFars, buyFars, sellExpLos, sellExpHis, buyExpLos, buyExpHis); err != nil {
 			return res, err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume,
-				sell_avg, sell_max, sell_p5, sell_stddev, buy_avg, buy_min, buy_p5, buy_stddev)
-			SELECT $1, unnest($2::bigint[]), $3, unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]), unnest($7::float8[]), unnest($8::float8[]), unnest($9::float8[]), unnest($10::bigint[]), unnest($11::bigint[]), unnest($12::bigint[]), unnest($13::bigint[]),
-				unnest($14::float8[]), unnest($15::float8[]), unnest($16::float8[]), unnest($17::float8[]), unnest($18::float8[]), unnest($19::float8[]), unnest($20::float8[]), unnest($21::float8[])
+			INSERT INTO market_region_stats_daily (region_id, type_id, day, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume)
+			SELECT $1, unnest($2::bigint[]), $3, unnest($4::float8[]), unnest($5::float8[]), unnest($6::bigint[]), unnest($7::bigint[]), unnest($8::bigint[]), unnest($9::bigint[])
 			ON CONFLICT (region_id, type_id, day) DO UPDATE SET
 				best_sell    = excluded.best_sell,
-				typical_sell = excluded.typical_sell,
-				sell_band    = excluded.sell_band,
 				best_buy     = excluded.best_buy,
-				typical_buy  = excluded.typical_buy,
-				buy_band     = excluded.buy_band,
 				sell_orders  = excluded.sell_orders,
 				buy_orders   = excluded.buy_orders,
 				sell_volume  = excluded.sell_volume,
-				buy_volume   = excluded.buy_volume,
-				sell_avg     = excluded.sell_avg,
-				sell_max     = excluded.sell_max,
-				sell_p5      = excluded.sell_p5,
-				sell_stddev  = excluded.sell_stddev,
-				buy_avg      = excluded.buy_avg,
-				buy_min      = excluded.buy_min,
-				buy_p5       = excluded.buy_p5,
-				buy_stddev   = excluded.buy_stddev
-		`, regionID, chunk, day, bestSells, typSells, sellBands,
-			bestBuys, typBuys, buyBands, sellOrds,
-			buyOrds, sellVols, buyVols,
-			sellAvgs, sellMaxes, sellP5s, sellDevs,
-			buyAvgs, buyMins, buyP5s, buyDevs); err != nil {
+				buy_volume   = excluded.buy_volume
+		`, regionID, chunk, day, bestSells, bestBuys,
+			sellOrds, buyOrds, sellVols, buyVols); err != nil {
 			return res, err
 		}
 	}
@@ -1440,8 +1361,6 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		sTypeIDs := make([]int64, n)
 		bestSells := make([]float64, n)
 		bestBuys := make([]float64, n)
-		typSells := make([]float64, n)
-		typBuys := make([]float64, n)
 		sellOrds := make([]int64, n)
 		buyOrds := make([]int64, n)
 		sellVols := make([]int64, n)
@@ -1452,48 +1371,41 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 			sTypeIDs[i] = k.TypeID
 			bestSells[i] = sacc.BestSell
 			bestBuys[i] = sacc.BestBuy
-			typSells[i] = sacc.TypicalSell
-			typBuys[i] = sacc.TypicalBuy
 			sellOrds[i] = sacc.SellOrders
 			buyOrds[i] = sacc.BuyOrders
 			sellVols[i] = sacc.SellVolume
 			buyVols[i] = sacc.BuyVolume
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, typical_sell, typical_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at)
-			SELECT n.location_id, $2, n.type_id, n.best_sell, n.best_buy, n.typical_sell, n.typical_buy, n.sell_orders, n.buy_orders, n.sell_volume, n.buy_volume, $12
-			FROM unnest($1::bigint[], $3::bigint[], $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::bigint[], $9::bigint[], $10::bigint[], $11::bigint[])
-			     AS n(location_id, type_id, best_sell, best_buy, typical_sell, typical_buy, sell_orders, buy_orders, sell_volume, buy_volume)
+			INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at)
+			SELECT n.location_id, $2, n.type_id, n.best_sell, n.best_buy, n.sell_orders, n.buy_orders, n.sell_volume, n.buy_volume, $10
+			FROM unnest($1::bigint[], $3::bigint[], $4::float8[], $5::float8[], $6::bigint[], $7::bigint[], $8::bigint[], $9::bigint[])
+			     AS n(location_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume)
 			-- Unchanged rows are filtered out here (schema 218): ON CONFLICT
 			-- locks every row it meets, and each lock is written to the WAL.
 			LEFT JOIN market_station_stats cur ON cur.location_id = n.location_id AND cur.type_id = n.type_id
 			WHERE cur.location_id IS NULL
-			   OR (cur.region_id, cur.best_sell, cur.best_buy, cur.typical_sell, cur.typical_buy,
+			   OR (cur.region_id, cur.best_sell, cur.best_buy,
 			       cur.sell_orders, cur.buy_orders, cur.sell_volume, cur.buy_volume)
-			      IS DISTINCT FROM ($2::bigint, n.best_sell, n.best_buy, n.typical_sell, n.typical_buy,
+			      IS DISTINCT FROM ($2::bigint, n.best_sell, n.best_buy,
 			       n.sell_orders, n.buy_orders, n.sell_volume, n.buy_volume)
 			ON CONFLICT (location_id, type_id) DO UPDATE SET
 				region_id    = excluded.region_id,
 				best_sell    = excluded.best_sell,
 				best_buy     = excluded.best_buy,
-				typical_sell = excluded.typical_sell,
-				typical_buy  = excluded.typical_buy,
 				sell_orders  = excluded.sell_orders,
 				buy_orders   = excluded.buy_orders,
 				sell_volume  = excluded.sell_volume,
 				buy_volume   = excluded.buy_volume,
 				updated_at   = excluded.updated_at
 			WHERE (market_station_stats.region_id, market_station_stats.best_sell, market_station_stats.best_buy,
-			       market_station_stats.typical_sell, market_station_stats.typical_buy,
 			       market_station_stats.sell_orders, market_station_stats.buy_orders,
 			       market_station_stats.sell_volume, market_station_stats.buy_volume)
 			      IS DISTINCT FROM (excluded.region_id, excluded.best_sell, excluded.best_buy,
-			       excluded.typical_sell, excluded.typical_buy,
 			       excluded.sell_orders, excluded.buy_orders,
 			       excluded.sell_volume, excluded.buy_volume)
 		`, locIDs, regionID, sTypeIDs, bestSells, bestBuys,
-			typSells, typBuys, sellOrds, buyOrds,
-			sellVols, buyVols, now); err != nil {
+			sellOrds, buyOrds, sellVols, buyVols, now); err != nil {
 			return res, err
 		}
 	}

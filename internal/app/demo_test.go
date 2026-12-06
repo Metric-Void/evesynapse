@@ -144,10 +144,10 @@ func seedDemoSDEFixture(t *testing.T, conn *sql.DB) {
 		{"PLEX", 4310000, 4050000, 26000},
 	}
 	for _, p := range prices {
-		exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band,
+		exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy,
 			sell_orders, buy_orders, sell_volume, buy_volume, avg_daily_volume, updated_at)
-			VALUES (10000002, $1, $2, $3, $4, $5, $6, $7, 24, 19, $8, $9, $10, now())`,
-			itemIDs[p.name], p.sell*0.99, p.sell, p.sell*0.06, p.buy*1.01, p.buy, p.buy*0.06,
+			VALUES (10000002, $1, $2, $3, 24, 19, $4, $5, $6, now())`,
+			itemIDs[p.name], p.sell*0.99, p.buy*1.01,
 			int64(p.dailyVol*0.6), int64(p.dailyVol*0.4), p.dailyVol)
 	}
 }

@@ -148,16 +148,16 @@ func TestRegionSweepStoresStatsAndCleansVanished(t *testing.T) {
 	if row.RegionID != 10000002 {
 		t.Fatalf("type 34 stats in region %d, want The Forge", row.RegionID)
 	}
-	// Sells [5,6,7]: best 5, median 6, 9-in-10 band 7.
-	if row.BestSell != 5.0 || row.TypicalSell != 6.0 || row.SellBand != 7.0 {
-		t.Fatalf("type 34 sells: best %v typical %v band %v, want 5/6/7", row.BestSell, row.TypicalSell, row.SellBand)
+	// Sells [5,6,7]: best 5.
+	if row.BestSell != 5.0 {
+		t.Fatalf("type 34 sells: best %v, want 5", row.BestSell)
 	}
 	if row.SellOrders != 3 || row.SellVolume != 600 {
 		t.Fatalf("type 34 sell depth: %d orders / %d volume, want 3/600", row.SellOrders, row.SellVolume)
 	}
-	// Buys [4,3]: best 4, median 3.5, 9-in-10 band 3.
-	if row.BestBuy != 4.0 || row.TypicalBuy != 3.5 || row.BuyBand != 3.0 {
-		t.Fatalf("type 34 buys: best %v typical %v band %v, want 4/3.5/3", row.BestBuy, row.TypicalBuy, row.BuyBand)
+	// Buys [4,3]: best 4.
+	if row.BestBuy != 4.0 {
+		t.Fatalf("type 34 buys: best %v, want 4", row.BestBuy)
 	}
 	if row.BuyOrders != 2 || row.BuyVolume != 110 {
 		t.Fatalf("type 34 buy depth: %d orders / %d volume, want 2/110", row.BuyOrders, row.BuyVolume)
@@ -171,8 +171,8 @@ func TestRegionSweepStoresStatsAndCleansVanished(t *testing.T) {
 	if err != nil || len(daily) != 1 {
 		t.Fatalf("daily for type 34: rows=%d err=%v, want 1", len(daily), err)
 	}
-	if daily[0].TypicalSell != 6.0 {
-		t.Fatalf("daily typical sell %v, want 6", daily[0].TypicalSell)
+	if daily[0].BestSell != 5.0 {
+		t.Fatalf("daily best sell %v, want 5", daily[0].BestSell)
 	}
 
 	// A second cycle does not re-fetch a fresh region.
@@ -211,12 +211,12 @@ func TestRegionSweepStoresStatsAndCleansVanished(t *testing.T) {
 	if err != nil || len(daily34) != 1 {
 		t.Fatalf("daily for type 34 after re-sweep: rows=%d err=%v, want still 1 (upsert by day)", len(daily34), err)
 	}
-	if daily34[0].TypicalSell != 6.5 {
-		t.Fatalf("daily typical sell after re-sweep: %v, want 6.5", daily34[0].TypicalSell)
+	if daily34[0].BestSell != 6.5 {
+		t.Fatalf("daily best sell after re-sweep: %v, want 6.5", daily34[0].BestSell)
 	}
 	rows, err = q.ListMarketRegionStatsByType(ctx, 34)
-	if err != nil || len(rows) != 1 || rows[0].TypicalSell != 6.5 {
-		t.Fatalf("live stats after re-sweep: %+v err=%v, want typical sell 6.5", rows, err)
+	if err != nil || len(rows) != 1 || rows[0].BestSell != 6.5 {
+		t.Fatalf("live stats after re-sweep: %+v err=%v, want best sell 6.5", rows, err)
 	}
 	if again := stamp36(); !again.Equal(first36) {
 		t.Errorf("unchanged type 36 was rewritten (updated_at %v -> %v), want it left as it was", first36, again)
@@ -280,7 +280,7 @@ func TestAttachRegionStatsZeroOutbound(t *testing.T) {
 		}
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{RegionID: 10000030, TypeID: 34,
-		BestSell: 7, TypicalSell: 7, SellBand: 7, SellOrders: 1, SellVolume: 1, UpdatedAt: now}); err != nil {
+		BestSell: 7, SellOrders: 1, SellVolume: 1, UpdatedAt: now}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
 
@@ -780,71 +780,6 @@ func TestRegionSweepRereadsAfterAMissingPage(t *testing.T) {
 	sweepUntilIdle(t, app)
 	if n := count(); n != 10 {
 		t.Fatalf("stored %d types, want all 10 pages' types", n)
-	}
-}
-
-// The stat pack's trend figures (schema 101) come from the daily
-// rows inside the sweep: each change compares against the newest
-// daily row inside its window, a type with no row in a window reads
-// NULL, and volatility stays NULL under seven daily returns.
-func TestRegionSweepStoresStatPackTrends(t *testing.T) {
-	transport := &regionBookTransport{books: map[int64][][]esi.MarketOrder{}}
-	app, _, q := buildCorpTestApp(t, transport)
-	ctx := context.Background()
-	for _, region := range marketRegions {
-		if region.ID != 10000002 {
-			markRegionFresh(t, q, region.ID)
-		}
-	}
-	now := time.Now().UTC()
-	seedDay := func(typeID int64, dayOffset int, sell float64) {
-		t.Helper()
-		if err := q.UpsertMarketRegionStatDaily(ctx, db.UpsertMarketRegionStatDailyParams{
-			RegionID: 10000002, TypeID: typeID,
-			Day:         now.AddDate(0, 0, -dayOffset).Format("2006-01-02"),
-			TypicalSell: sell, BestSell: sell, SellOrders: 1,
-		}); err != nil {
-			t.Fatalf("seed daily type %d: %v", typeID, err)
-		}
-	}
-	// Type 34 now sells at 10: 8 a day back (+25%; 7-day average 9),
-	// 5 a week back (+100%), 20 a month back (-50%).
-	// Type 35 has only a row 20 days back, outside every comparison window.
-	seedDay(34, 1, 8)
-	seedDay(34, 7, 5)
-	seedDay(34, 30, 20)
-	seedDay(35, 20, 50)
-
-	transport.books[10000002] = [][]esi.MarketOrder{{
-		{OrderID: 1, TypeID: 34, Price: 10, VolumeRemain: 100},
-		{OrderID: 2, TypeID: 35, Price: 50, VolumeRemain: 100},
-	}}
-	sweepUntilIdle(t, app)
-
-	got, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: 10000002, TypeID: 34})
-	if err != nil {
-		t.Fatalf("read type 34: %v", err)
-	}
-	for name, c := range map[string]struct {
-		v    sql.NullFloat64
-		want float64
-	}{"1d": {got.SellChg1d, 25}, "7d": {got.SellChg7d, 100}, "30d": {got.SellChg30d, -50}} {
-		if !c.v.Valid || c.v.Float64 < c.want-1e-9 || c.v.Float64 > c.want+1e-9 {
-			t.Errorf("type 34 sell change %s = %+v, want %v", name, c.v, c.want)
-		}
-	}
-	if got.SellAvg7d < 9-1e-9 || got.SellAvg7d > 9+1e-9 {
-		t.Errorf("type 34 sell_avg_7d = %v, want 9", got.SellAvg7d)
-	}
-	if got.BuyChg1d.Valid || got.Volatility30d.Valid {
-		t.Errorf("type 34: buy change %+v / volatility %+v, want NULL", got.BuyChg1d, got.Volatility30d)
-	}
-	other, err := q.GetMarketRegionStat(ctx, db.GetMarketRegionStatParams{RegionID: 10000002, TypeID: 35})
-	if err != nil {
-		t.Fatalf("read type 35: %v", err)
-	}
-	if other.SellChg1d.Valid || other.SellChg7d.Valid || other.SellChg30d.Valid {
-		t.Errorf("type 35 changes = %+v %+v %+v, want NULL (no row in any window)", other.SellChg1d, other.SellChg7d, other.SellChg30d)
 	}
 }
 

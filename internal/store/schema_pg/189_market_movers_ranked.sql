@@ -7,6 +7,15 @@
 -- Also backfills existing market_region_stats mover metrics from stored
 -- market_history and populates market_movers_ranked so upgraded databases
 -- serve full rankings immediately before the next sweep completes.
+--
+-- The backfill below reads the baseline's typical columns, which step
+-- 224 drops. A database replaying every step without its record (see
+-- applySchemaStep) meets this step after the drop, so the columns come
+-- back here for the backfill and step 224 drops them again; anywhere
+-- else they already exist and this does nothing.
+ALTER TABLE market_region_stats
+    ADD COLUMN IF NOT EXISTS typical_sell DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS typical_buy DOUBLE PRECISION NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS market_movers_ranked (
     region_id     BIGINT NOT NULL,

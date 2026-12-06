@@ -72,8 +72,8 @@ func TestAppraiseLinesBlueprintCopyPricing(t *testing.T) {
 	// fallback. 17482 has a fresh typical and nothing else.
 	// Both trade (one unit a day at the listed price), so their worth
 	// is our own market price and beats the stored estimate.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, isk_traded_7d, avg_vol_7d, updated_at, swept_at) VALUES
-		(10000002, 17481, 1558500000, 1558500000, 1558500000, 1, $1, $1), (10000002, 17482, 5000, 5000, 5000, 1, $1, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, isk_traded_7d, avg_vol_7d, updated_at, swept_at) VALUES
+		(10000002, 17481, 1558500000, 1558500000, 1, $1, $1), (10000002, 17482, 5000, 5000, 1, $1, $1)`, now.Add(-time.Hour))
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (17481, 0, 999999999, 2, 'listing', $1)`, now)
 	if err := q.InsertMarketStatsFallback(ctx, db.InsertMarketStatsFallbackParams{
 		RegionID: 10000002, TypeID: 17481, MedianSell: 888_888_888, FivepctSell: 888_888_888,
@@ -219,8 +219,8 @@ func TestAppraisePublicContractsBlueprintCopyEndToEnd(t *testing.T) {
 	// any leak of the type-level order into the copy's price
 	// shows up as 1,558,500,000.
 	if _, err := conn.ExecContext(ctx,
-		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at)
-		 VALUES (10000002, 17481, 1558500000, 1558500000, $1)`, now.Add(-time.Hour)); err != nil {
+		`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at)
+		 VALUES (10000002, 17481, 1558500000, $1)`, now.Add(-time.Hour)); err != nil {
 		t.Fatalf("seed typical: %v", err)
 	}
 	// Five listings make the (17481, 10 runs) median 1.29M.
@@ -350,8 +350,8 @@ func TestAppraisePublicContractsResearchedOriginalEndToEnd(t *testing.T) {
 	}
 	// The trap: a fresh typical the research price must not
 	// leak from (and the fallback for the unresearched one).
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at) VALUES
-		(10000002, 17483, 1000000, 1000000, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at) VALUES
+		(10000002, 17483, 1000000, $1)`, now.Add(-time.Hour))
 	// Five single-line researched originals (ME 10, TE 20):
 	// the median of 1/2/3/4/5M is 3M.
 	for i, ask := range []float64{1_000_000, 2_000_000, 3_000_000, 4_000_000, 5_000_000} {

@@ -485,7 +485,7 @@ func TestAbyssalScoringPassEndToEnd(t *testing.T) {
 	// near-free one, rolling past the faction rung would cost
 	// less than buying it, and recreation would rightly cap the
 	// item below that rung.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, isk_traded_7d, avg_vol_7d, updated_at) VALUES
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, isk_traded_7d, avg_vol_7d, updated_at) VALUES
 		(10000002, 30001, 100000000, 100000000, 1, $1), (10000002, 47735, 60000000, 60000000, 1, $1),
 		(10000002, 30010, 300000000, 300000000, 1, $1), (10000002, 30011, 2000000000, 2000000000, 1, $1)`, now.Add(-time.Hour))
 

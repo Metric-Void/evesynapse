@@ -220,7 +220,7 @@ func TestMarketPagesKeepAnyMarketRegion(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{
-		RegionID: 10000060, TypeID: 34, BestSell: 7, TypicalSell: 7, SellBand: 7, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
+		RegionID: 10000060, TypeID: 34, BestSell: 7, SellOrders: 1, SellVolume: 10, UpdatedAt: now,
 	})
 	markRegionFresh(t, q, 10000060)
 	markRegionFresh(t, q, 10000023)

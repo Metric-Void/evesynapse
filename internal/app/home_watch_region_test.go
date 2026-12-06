@@ -40,7 +40,7 @@ func TestHomeWatchlistGlobalTypeReadsGlobalRegion(t *testing.T) {
 	}
 	// The estimated value is up 10.0% over 7 days in the global region.
 	for _, stmt := range []string{
-		`INSERT INTO market_region_stats (region_id, type_id, typical_sell, updated_at, swept_at)
+		`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at, swept_at)
 		 VALUES (19000001, 44992, 5500000, $1, $1)`,
 		`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,
 		 flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at)

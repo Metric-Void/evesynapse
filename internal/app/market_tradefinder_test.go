@@ -46,8 +46,8 @@ func seedTradefinderFixture(t *testing.T, app *Application) {
 func tfRegionStat(regionID, typeID int64, typicalBuy, typicalSell float64, buyVolume, sellVolume int64, avgDailyVolume float64, stamp time.Time) db.UpsertMarketRegionStatParams {
 	return db.UpsertMarketRegionStatParams{
 		RegionID: regionID, TypeID: typeID,
-		BestSell: typicalSell, TypicalSell: typicalSell, SellBand: typicalSell,
-		BestBuy: typicalBuy, TypicalBuy: typicalBuy, BuyBand: typicalBuy,
+		BestSell:   typicalSell,
+		BestBuy:    typicalBuy,
 		SellOrders: 1, BuyOrders: 1, SellVolume: sellVolume, BuyVolume: buyVolume,
 		AvgDailyVolume: avgDailyVolume, UpdatedAt: stamp,
 	}

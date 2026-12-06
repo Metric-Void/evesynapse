@@ -157,7 +157,7 @@ func TestAbyssalModelCacheParity(t *testing.T) {
 		('test_damage_thing', 50, 0.5, true)`)
 	exec(`INSERT INTO abyssal_ranges (mutator_type_id, attribute_id, min_mult, max_mult) VALUES
 		(47735, 64, 0.90, 1.25), (47735, 6, 0.90, 1.20), (47735, 50, 0.85, 1.40)`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, isk_traded_7d, avg_vol_7d, updated_at) VALUES
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, isk_traded_7d, avg_vol_7d, updated_at) VALUES
 		(10000002, 30001, 100000000, 100000000, 1, $1), (10000002, 47735, 60000000, 60000000, 1, $1),
 		(10000002, 30010, 300000000, 300000000, 1, $1), (10000002, 30011, 2000000000, 2000000000, 1, $1)`, t0)
 

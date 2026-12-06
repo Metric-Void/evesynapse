@@ -346,8 +346,8 @@ WHERE s.region_id = $1
   AND s.avg_orders_7d >= $4::double precision
   AND (CASE $5::int
        WHEN 1 THEN v.chg_1d <> 0
-       WHEN 30 THEN v.chg_30d <> 0 AND SIGN(v.chg_30d) = SIGN(s.mover_chg_7v30)
-       ELSE v.chg_7d <> 0 AND SIGN(v.chg_7d) = SIGN(s.mover_chg_7v30)
+       WHEN 30 THEN v.chg_30d <> 0 AND SIGN(v.chg_30d) = SIGN(s.ma_trend_pct)
+       ELSE v.chg_7d <> 0 AND SIGN(v.chg_7d) = SIGN(s.ma_trend_pct)
        END)
 ORDER BY ABS(CASE $5::int WHEN 1 THEN v.chg_1d WHEN 30 THEN v.chg_30d ELSE v.chg_7d END)
          * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) DESC, s.type_id

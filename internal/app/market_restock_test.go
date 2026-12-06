@@ -25,9 +25,9 @@ func TestRestockSaveResolvesTypedName(t *testing.T) {
 			t.Fatalf("%v: %s", err, s)
 		}
 	}
-	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES
-		(10000002, 34, 6.50, 6.50, 5.00, $1),
-		(10000043, 34, 10.00, 10.00, 8.00, $1)`, stamp); err != nil {
+	if _, err := app.db.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES
+		(10000002, 34, 6.50, 5.00, $1),
+		(10000043, 34, 10.00, 8.00, $1)`, stamp); err != nil {
 		t.Fatalf("seed market stats: %v", err)
 	}
 	user, err := q.CreateUser(ctx)

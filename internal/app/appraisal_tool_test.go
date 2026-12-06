@@ -43,11 +43,11 @@ func seedAppraisalTool(t *testing.T, conn *sql.DB, q *db.Queries) {
 	// Control II: a stale typical and an expired fallback, so
 	// the floor rule speaks with its age. Rifter and its
 	// blueprint and the afterburner: fresh typicals.
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at) VALUES
-		(10000002, 34, 6.5, 6.5, 5.0, 5.0, $1), (10000002, 587, 250000, 250000, 0, 0, $1),
-		(10000002, 7001, 1000000, 1000000, 0, 0, $1), (10000002, 40001, 40000, 40000, 0, 0, $1)`, now.Add(-time.Hour))
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at)
-		VALUES (10000002, 30001, 150000, 150000, 0, $1)`, now.Add(-10*24*time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES
+		(10000002, 34, 6.5, 5.0, $1), (10000002, 587, 250000, 0, $1),
+		(10000002, 7001, 1000000, 0, $1), (10000002, 40001, 40000, 0, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at)
+		VALUES (10000002, 30001, 150000, 0, $1)`, now.Add(-10*24*time.Hour))
 	// Pyerite: a stored estimate only (tier-backed, the only
 	// kind the worker writes).
 	exec(`INSERT INTO true_values (type_id, build_cost, est_sell, sell_samples, sell_source, computed_at) VALUES (35, 0, 9.25, 2, 'listing', $1)`, now)
@@ -188,12 +188,12 @@ func TestAppraisalSellItemsUndercut(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	// Jita's current best sell for Tritanium is 6.40 (close to its
-	// 6.50 typical sell). Rifter has a bait 5,000 ISK order against
-	// its 250,000 ISK typical sell, which must be skipped rather
+	// 6.50 market price). Rifter has a bait 5,000 ISK order against
+	// its 250,000 ISK market price, which must be skipped rather
 	// than undercut. Pyerite has no sell orders at Jita.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, typical_sell, typical_buy) VALUES
-		(60003760, 10000002, 34, 6.40, 5.10, 3, 1, 1000, 100, $1, 6.40, 5.10),
-		(60003760, 10000002, 587, 5000, 200000, 3, 3, 10, 10, $1, 250000, 200000)`, now); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at) VALUES
+		(60003760, 10000002, 34, 6.40, 5.10, 3, 1, 1000, 100, $1),
+		(60003760, 10000002, 587, 5000, 200000, 3, 3, 10, 10, $1)`, now); err != nil {
 		t.Fatalf("seed station stats: %v", err)
 	}
 	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {"Tritanium x 100\nPyerite x 10\nRifter x 1"}})
@@ -428,7 +428,7 @@ func TestAppraisalToolSavedShareAndReprice(t *testing.T) {
 
 	// Prices move; the stored snapshot does not. Re-pricing
 	// writes a new appraisal beside it at the new price.
-	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET typical_sell = 10, best_sell = 10 WHERE type_id = 34`); err != nil {
+	if _, err := conn.ExecContext(ctx, `UPDATE market_region_stats SET best_sell = 10 WHERE type_id = 34`); err != nil {
 		t.Fatalf("move price: %v", err)
 	}
 	_, body = getAnon(t, app, share)
@@ -630,8 +630,8 @@ func TestAppraisalToolConsoleHubsOnShareAndErrors(t *testing.T) {
 	ctx := context.Background()
 	// Domain prices Tritanium, so an appraisal can be stored
 	// at a non-default hub.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at)
-		VALUES (10000043, 34, 10, 10, 8, $1)`, time.Now().UTC().Add(-time.Hour)); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at)
+		VALUES (10000043, 34, 10, 8, $1)`, time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatalf("seed domain stats: %v", err)
 	}
 
@@ -960,8 +960,8 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	// Domain: Tritanium best sell 10, best buy 8, fresh.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at)
-		VALUES (10000043, 34, 10, 10, 8, 8, $1)`, now.Add(-time.Hour)); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at)
+		VALUES (10000043, 34, 10, 8, $1)`, now.Add(-time.Hour)); err != nil {
 		t.Fatalf("seed domain stats: %v", err)
 	}
 
@@ -1077,7 +1077,7 @@ func TestAppraisalToolReprocessAndVolume(t *testing.T) {
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (12345, 'Test Ore')`)
 	exec(`INSERT INTO sde_type_physics (type_id, mass, volume, capacity, portion_size) VALUES (12345, 0, 0.1, 0, 100), (34, 0, 0.01, 0, 0)`)
 	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity) VALUES (12345, 34, 700), (12345, 35, 300)`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at) VALUES (10000002, 12345, 10, 10, 0, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (10000002, 12345, 10, 0, $1)`, now.Add(-time.Hour))
 
 	// 250 ore direct: 2,500. Volume 25 m3, 100 ISK/m3.
 	body, _, share := postAnonAppraisal(t, app, url.Values{"items": {"Test Ore x 250"}})
@@ -1192,8 +1192,8 @@ func TestAppraisalToolHubComparisonStrip(t *testing.T) {
 	app, conn, q := buildCorpTestApp(t, tr)
 	seedAppraisalTool(t, conn, q)
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, updated_at)
-		VALUES (10000043, 34, 10, 10, 8, $1)`, time.Now().UTC().Add(-time.Hour)); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at)
+		VALUES (10000043, 34, 10, 8, $1)`, time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatalf("seed domain stats: %v", err)
 	}
 
@@ -1301,7 +1301,7 @@ func TestAppraisalToolGlobalMarketPLEX(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (44992, 'PLEX')`)
-	exec(`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, typical_buy, best_buy, updated_at) VALUES (19000001, 44992, 5000000, 5000000, 4900000, 4900000, $1)`, now.Add(-time.Hour))
+	exec(`INSERT INTO market_region_stats (region_id, type_id, best_sell, best_buy, updated_at) VALUES (19000001, 44992, 5000000, 4900000, $1)`, now.Add(-time.Hour))
 
 	body, _, _ := postAnonAppraisal(t, app, url.Values{"items": {"PLEX x 10"}})
 	mustContain(t, "PLEX appraisal", body,

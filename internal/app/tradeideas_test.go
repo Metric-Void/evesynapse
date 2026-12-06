@@ -83,8 +83,8 @@ func seedTradeIdeasScanner(t *testing.T, conn *sql.DB, q *db.Queries) {
 		}
 	}
 	for _, seed := range []db.UpsertMarketStationStatParams{
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 34, BestSell: 10, BestBuy: 4, TypicalSell: 10, TypicalBuy: 4, SellOrders: 5, BuyOrders: 5, SellVolume: 100, BuyVolume: 50, UpdatedAt: now},
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 35, BestSell: 100, BestBuy: 90, TypicalSell: 100, TypicalBuy: 90, SellOrders: 5, BuyOrders: 5, SellVolume: 10, BuyVolume: 5, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 34, BestSell: 10, BestBuy: 4, SellOrders: 5, BuyOrders: 5, SellVolume: 100, BuyVolume: 50, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 35, BestSell: 100, BestBuy: 90, SellOrders: 5, BuyOrders: 5, SellVolume: 10, BuyVolume: 5, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketStationStat(ctx, seed); err != nil {
 			t.Fatalf("seed station stat: %v", err)
@@ -152,14 +152,14 @@ func TestTradeIdeasCSVSkipsJokeStationBook(t *testing.T) {
 	}
 	if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{
 		RegionID: 10000002, TypeID: 34,
-		TypicalSell: 105.60, TypicalBuy: 104.90,
+
 		AvgDailyVolume: 40000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed region stat: %v", err)
 	}
 	if err := q.UpsertMarketStationStat(ctx, db.UpsertMarketStationStatParams{
 		LocationID: 60003761, RegionID: 10000002, TypeID: 34,
-		BestSell: 110.25, BestBuy: 5.25, TypicalSell: 110.25, TypicalBuy: 5.25,
+		BestSell: 110.25, BestBuy: 5.25,
 		SellOrders: 1, BuyOrders: 1, SellVolume: 800000, BuyVolume: 2000000, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed station stat: %v", err)
@@ -193,7 +193,7 @@ func TestTradeIdeasCSVRowCap(t *testing.T) {
 		}
 		if err := q.UpsertMarketStationStat(ctx, db.UpsertMarketStationStatParams{
 			LocationID: 60003760, RegionID: 10000002, TypeID: typeID,
-			BestSell: 20, BestBuy: 10, TypicalSell: 20, TypicalBuy: 10, SellOrders: 5, BuyOrders: 5,
+			BestSell: 20, BestBuy: 10, SellOrders: 5, BuyOrders: 5,
 			SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed stat: %v", err)
@@ -238,13 +238,13 @@ func TestTradeIdeasCSVFiltersNetFloorAndRanksByNetProfit(t *testing.T) {
 	}
 	for _, s := range []db.UpsertMarketStationStatParams{
 		// 501: gross 6.38% >= 5%, net 0.72% < 5% -> dropped after fees.
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 501, BestSell: 100, BestBuy: 94, TypicalSell: 100, TypicalBuy: 94, SellOrders: 5, BuyOrders: 5, SellVolume: 10000, BuyVolume: 10000, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 501, BestSell: 100, BestBuy: 94, SellOrders: 5, BuyOrders: 5, SellVolume: 10000, BuyVolume: 10000, UpdatedAt: now},
 		// 502: wide spread, only 20,000 ISK/day < 100M Forge floor -> dropped.
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 502, BestSell: 20, BestBuy: 10, TypicalSell: 20, TypicalBuy: 10, SellOrders: 5, BuyOrders: 5, SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 502, BestSell: 20, BestBuy: 10, SellOrders: 5, BuyOrders: 5, SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now},
 		// 503: gross profit 100 * 1000 = 100,000, net profit 47.25 * 1000 = 47,250, net spread 5.20%.
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 503, BestSell: 1000, BestBuy: 900, TypicalSell: 1000, TypicalBuy: 900, SellOrders: 5, BuyOrders: 5, SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 503, BestSell: 1000, BestBuy: 900, SellOrders: 5, BuyOrders: 5, SellVolume: 1000, BuyVolume: 1000, UpdatedAt: now},
 		// 504: gross profit 100 * 900 = 90,000 (below 503), net profit 68.75 * 900 = 61,875 (above 503), net spread 13.61%.
-		{LocationID: 60003760, RegionID: 10000002, TypeID: 504, BestSell: 600, BestBuy: 500, TypicalSell: 600, TypicalBuy: 500, SellOrders: 5, BuyOrders: 5, SellVolume: 900, BuyVolume: 900, UpdatedAt: now},
+		{LocationID: 60003760, RegionID: 10000002, TypeID: 504, BestSell: 600, BestBuy: 500, SellOrders: 5, BuyOrders: 5, SellVolume: 900, BuyVolume: 900, UpdatedAt: now},
 	} {
 		if err := q.UpsertMarketStationStat(ctx, s); err != nil {
 			t.Fatalf("seed station stat %d: %v", s.TypeID, err)

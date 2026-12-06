@@ -255,8 +255,8 @@ func seedOwnStatSwept(t *testing.T, q *db.Queries, regionID, typeID int64, typic
 	t.Helper()
 	if err := q.UpsertMarketRegionStat(context.Background(), db.UpsertMarketRegionStatParams{
 		RegionID: regionID, TypeID: typeID,
-		BestSell: typicalSell, TypicalSell: typicalSell, SellBand: typicalSell * 2,
-		BestBuy: typicalBuy, TypicalBuy: typicalBuy, BuyBand: typicalBuy / 2,
+		BestSell:   typicalSell,
+		BestBuy:    typicalBuy,
 		SellOrders: 10, BuyOrders: 9, SellVolume: 100, BuyVolume: 90,
 		AvgDailyVolume: 1, UpdatedAt: updatedAt, SweptAt: sweptAt,
 	}); err != nil {

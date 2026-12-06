@@ -601,7 +601,7 @@ func TestAssetsSortingReversesAndPaginatesFullList(t *testing.T) {
 			t.Fatalf("seed physics %d: %v", tid, err)
 		}
 		if _, err := f.app.db.ExecContext(ctx,
-			`INSERT INTO market_region_stats (region_id, type_id, typical_sell, best_sell, updated_at, swept_at) VALUES (10000002, $1, $2, $2, NOW(), NOW())`,
+			`INSERT INTO market_region_stats (region_id, type_id, best_sell, updated_at, swept_at) VALUES (10000002, $1, $2, NOW(), NOW())`,
 			tid, float64(i*100)); err != nil {
 			t.Fatalf("seed price %d: %v", tid, err)
 		}

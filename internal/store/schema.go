@@ -1313,6 +1313,12 @@ var pgBestMovesSchema string
 //go:embed schema_pg/223_spread_joke_bid_backfill.sql
 var pgSpreadJokeBidBackfillSchema string
 
+// Step 224: the retired book typicals, raw order averages and old
+// mover figures leave the stats tables (nothing reads them since 1.0.7.3).
+//
+//go:embed schema_pg/224_drop_typical_columns.sql
+var pgDropTypicalColumnsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1563,6 +1569,7 @@ func schemaSteps() []schemaStep {
 		{221, "stats_daily_hub_bests", pgStatsDailyHubBestsSchema, ""},
 		{222, "best_moves", pgBestMovesSchema, ""},
 		{223, "spread_joke_bid_backfill", pgSpreadJokeBidBackfillSchema, ""},
+		{224, "drop_typical_columns", pgDropTypicalColumnsSchema, ""},
 	}
 }
 

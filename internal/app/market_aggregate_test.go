@@ -82,8 +82,8 @@ func TestMadeUpRegionsNeverReachESI(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC()
-	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{RegionID: marketUniverseRegion, TypeID: 34, TypicalSell: 5, UpdatedAt: now})
-	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{RegionID: 10000002, TypeID: 34, TypicalSell: 5, UpdatedAt: now})
+	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{RegionID: marketUniverseRegion, TypeID: 34, UpdatedAt: now})
+	seedTFRegionStat(t, app, db.UpsertMarketRegionStatParams{RegionID: 10000002, TypeID: 34, UpdatedAt: now})
 	if err := q.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{RegionID: marketUniverseRegion, TypeID: 34, LastRequestedAt: now, Priority: wantOrbit}); err != nil {
 		t.Fatalf("seed want: %v", err)
 	}

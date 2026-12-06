@@ -69,8 +69,8 @@ func TestMoversRankedMergeWritesOnlyChanges(t *testing.T) {
 		f := float64(i + 1)
 		for _, stmt := range []string{
 			`INSERT INTO market_region_stats (region_id, type_id, sell_orders, isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
-			 mover_hold_days, mover_chg_7v30, daily_spread_profit, updated_at, swept_at)
-			 VALUES ($1, $2, 10, $3::float8 * 1e9, 50, 1000, 900, 5, $3::float8, $3::float8 * 1e6, $4, $4)`,
+			 mover_hold_days, daily_spread_profit, updated_at, swept_at)
+			 VALUES ($1, $2, 10, $3::float8 * 1e9, 50, 1000, 900, 5, $3::float8 * 1e6, $4, $4)`,
 			`INSERT INTO market_item_prices (region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell, h_sell, h_buy, h_mid,
 			 flow_alpha, sell_trust, buy_trust, sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source, updated_at)
 			 VALUES ($1, $2, $3::float8 * 9, $3::float8 * 10, $3::float8 * 10, $3::float8 * 9, $3::float8 * 10, 0, 0, 0, 0.5, 0.5, 0.5, 5, 5, 1000, 'high', 'region_microstructure', $4)`,

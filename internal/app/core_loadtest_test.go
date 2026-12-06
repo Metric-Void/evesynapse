@@ -513,14 +513,14 @@ func seedLoadFixture(t *testing.T, conn *sql.DB, q *db.Queries) {
 		}{{loadForge, 1.0}, {loadDomain, 1.11}} {
 			s := sell * region.scale
 			regionRows = append(regionRows, fmt.Sprintf(
-				"(%d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, '%s', %.2f)",
+				"(%d, %d, %.2f, %.2f, %d, %d, %d, %d, '%s', %.2f)",
 				region.id, typeID,
-				s*0.99, s, s*1.05, // best_sell, typical_sell, sell_band
-				s*0.91, s*0.92, s*0.88, // best_buy, typical_buy, buy_band
+				s*0.99, // best_sell
+				s*0.91, // best_buy
 				40+i%60, 25+i%40, 100000+i*10, 80000+i*7, nowText, avgVol))
 		}
 	}
-	seedLoadRows(t, tx, "market_region_stats (region_id, type_id, best_sell, typical_sell, sell_band, best_buy, typical_buy, buy_band, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume)", regionRows)
+	seedLoadRows(t, tx, "market_region_stats (region_id, type_id, best_sell, best_buy, sell_orders, buy_orders, sell_volume, buy_volume, updated_at, avg_daily_volume)", regionRows)
 
 	// Station stats at each hub's fixture station; spreads are
 	// wide (sell ~9% over buy) so the scanner fills its 100 rows.

@@ -44,7 +44,7 @@ func TestMapMine(t *testing.T) {
 	})
 	// Valued in the house order: The Forge's swept typical sells.
 	for typeID, sell := range map[int64]float64{587: 1000000, 34: 5} {
-		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{RegionID: defaultMarketRegion, TypeID: typeID, BestSell: sell, TypicalSell: sell, SellOrders: 5, SellVolume: 1000, UpdatedAt: time.Now()}); err != nil {
+		if err := q.UpsertMarketRegionStat(ctx, db.UpsertMarketRegionStatParams{RegionID: defaultMarketRegion, TypeID: typeID, BestSell: sell, SellOrders: 5, SellVolume: 1000, UpdatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
