@@ -81,7 +81,7 @@
   <h4>Last recorded days</h4>
   <div class="tw">
   <table data-cards="off">
-    <thead><tr><th>Date</th><th>Average</th><th>High</th><th>Low</th><th>Volume</th><th>Estimated value</th></tr></thead>
+    <thead><tr><th>Date</th><th title="ESI's volume-weighted average traded price for the day">VWAP</th><th>High</th><th>Low</th><th>Volume</th><th>Estimated value</th></tr></thead>
     <tbody>
     {{range $c.Recent}}<tr><td>{{.Date}}</td><td>{{.Average}}</td><td>{{.Highest}}</td><td>{{.Lowest}}</td><td>{{.Volume}}</td><td>{{if .Value}}{{.Value}}{{else}}—{{end}}</td></tr>{{end}}
     </tbody>

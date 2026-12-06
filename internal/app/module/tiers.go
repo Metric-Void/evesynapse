@@ -35,15 +35,15 @@ func TierLabel(tier, hub string) string {
 	case AppraisalTierWorth:
 		return "Our " + hub + " estimated value"
 	case AppraisalTierFillBuy:
-		return "Our " + hub + " fill buy price"
+		return "Our " + hub + " Ask, depth-weighted"
 	case AppraisalTierFillSell:
-		return "Our " + hub + " fill sell price"
+		return "Our " + hub + " Bid, depth-weighted"
 	case AppraisalTierRetiredTypical:
-		return "Retired " + hub + " typical sell (old appraisal)"
+		return "Retired " + hub + " sell price (old appraisal)"
 	case AppraisalTierRetiredTypicalBuy:
-		return "Retired " + hub + " typical buy (old appraisal)"
+		return "Retired " + hub + " buy price (old appraisal)"
 	case AppraisalTierRetiredTypicalSplit, AppraisalTierRetiredTypicalSplitSell, AppraisalTierRetiredTypicalSplitBuy:
-		return "Retired " + hub + " typical split (old appraisal)"
+		return "Retired " + hub + " split price (old appraisal)"
 	case AppraisalTierBuyDepth:
 		return "Walked " + hub + " buy orders"
 	case AppraisalTierSellDepth:

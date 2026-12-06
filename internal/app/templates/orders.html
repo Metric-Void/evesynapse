@@ -17,7 +17,7 @@
   <a class="l-stat{{if .Orders.Beaten}} warn{{else}} ok{{end}}" href="#fo-beaten"><span class="l-stat-label">Beaten</span><span class="l-stat-value">{{len .Orders.Beaten}}</span><span class="l-stat-sub">{{if .Orders.Beaten}}Another player is ahead at the station{{else}}Nothing beaten right now{{end}}</span></a>
   {{with .Orders.LifecycleSummary}}
   <a class="l-stat" href="#fo-life"><span class="l-stat-label">Filled completely</span><span class="l-stat-value text">{{.FillShare}}</span><span class="l-stat-sub">Of {{.Tracked}} orders tracked</span></a>
-  <a class="l-stat" href="#fo-life"><span class="l-stat-label">Typical time to fill</span><span class="l-stat-value text">{{.TypicalFill}}</span><span class="l-stat-sub">Beaten at your station {{.OutbidEvents}} times</span></a>
+  <a class="l-stat" href="#fo-life"><span class="l-stat-label">Median time to fill</span><span class="l-stat-value text">{{.TypicalFill}}</span><span class="l-stat-sub">Beaten at your station {{.OutbidEvents}} times</span></a>
   {{end}}
 </div>
 

@@ -148,7 +148,7 @@ Unknown Item XYZ x 3`}})
 	// sixth), and the instant sale total beside it.
 	mustContain(t, "anonymous appraisal", body,
 		"163,075.00", "Priced 4 of 6 lines", "7,500.00",
-		"Our Forge fill buy price", "Estimated sell", "Fuzzwork aggregate", "Not priced",
+		"Our Forge Ask, depth-weighted", "Estimated sell", "Fuzzwork aggregate", "Not priced",
 		"(10 days ago)", "Unknown Item XYZ", "not in the item database")
 	if n := strings.Count(body, ">Tritanium</a>"); n != 1 {
 		t.Errorf("Tritanium rows = %d, want 1 aggregated row", n)
@@ -1026,7 +1026,7 @@ func TestAppraisalToolPricingBasis(t *testing.T) {
 		t.Fatalf("reprice redirect = %q, want a new share page", newShare)
 	}
 	_, body = getAnon(t, app, newShare)
-	mustContain(t, "repriced at forge", body, "650.00", "Our Forge fill buy price")
+	mustContain(t, "repriced at forge", body, "650.00", "Our Forge Ask, depth-weighted")
 	_, body = getAnon(t, app, share)
 	mustContain(t, "original after reprice", body, "810.00", "Domain Split")
 	if n := appraisalRowCount(t, conn); n < 3 {
@@ -1308,11 +1308,11 @@ func TestAppraisalToolGlobalMarketPLEX(t *testing.T) {
 		"Priced 1 of 1 lines",
 		"50,000,000.00", // 10 x the global best sell
 		"49,000,000.00", // 10 x the global best buy
-		"Our global PLEX market fill buy price",
+		"Our global PLEX market Ask, depth-weighted",
 		"priced from the global PLEX market",
 		"100% from our own sweeps",
 	)
-	if strings.Contains(body, "Our Forge fill buy price") {
+	if strings.Contains(body, "Our Forge Ask, depth-weighted") {
 		t.Error("PLEX line worded as a Forge typical; its book is the global market's")
 	}
 	if strings.Contains(body, "The Forge typical verified") {

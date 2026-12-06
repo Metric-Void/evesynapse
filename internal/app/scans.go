@@ -495,11 +495,11 @@ func scanTierLabel(tier string) string {
 	case module.AppraisalTierWorth:
 		return "Forge estimated value"
 	case module.AppraisalTierFillBuy:
-		return "Forge fill buy price"
+		return "Forge Ask, depth-weighted"
 	case module.AppraisalTierFillSell:
-		return "Forge fill sell price"
+		return "Forge Bid, depth-weighted"
 	case module.AppraisalTierRetiredTypical:
-		return "Retired Forge typical (old scan)"
+		return "Retired Forge price (old scan)"
 	case module.AppraisalTierEstimate:
 		return "Estimated sell"
 	case module.AppraisalTierFallback:

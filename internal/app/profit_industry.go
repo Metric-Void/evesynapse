@@ -365,7 +365,8 @@ func (app *Application) foldIndustrySummary(ctx context.Context, pool ledgerPool
 
 // computeRecipeValue prices one recipe per run at today's stat pack
 // in a region: inputs and output on both sides through the house
-// order (own swept typical, stored estimate, labeled fallback), and
+// order (the engine's prices from our own swept orders, stored
+// estimate, labeled fallback), and
 // the estimated item value. Per-run quantities are unrounded (the
 // game rounds per job, by its runs). A line with no price on a side
 // leaves the recipe unpriced and names the type.
@@ -405,8 +406,8 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 		ip, ok := itemPrices[typeID]
 		var unit float64
 		if ok {
-			// Buy side: sells now for (Bid). Sell side: a typical order
-			// at the hub (Ask), the estimated value where the item has no
+			// Buy side: the engine's Bid at the hub. Sell side: its Ask
+			// at the hub, the estimated value where the item has no
 			// real market or no ask.
 			if mode == module.AppraisalModeBuy {
 				if !ip.NoMarket {

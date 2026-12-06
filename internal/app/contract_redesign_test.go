@@ -290,7 +290,7 @@ func TestContractPanelFragment(t *testing.T) {
 	}
 	mustContain(t, "panel 7001", body,
 		"Contract Line Appraisal (Forge Sweep)", "Tritanium",
-		"Retired Forge typical sell (old appraisal): 1.00K ISK",
+		"Retired Forge sell price (old appraisal): 1.00K ISK",
 		"ID: 7001", "Issued by Issuer One (Pilot)",
 		"Deal Execution Summary", "Asking Price:", "850 ISK",
 		"Cost to buy:", "Spread vs cost to buy:", "150 ISK (15.0%)",
