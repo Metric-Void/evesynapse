@@ -13,6 +13,8 @@
   {{if and $s.HasData $s.Rows (not $s.SameRegion)}}<div class="l-head-act"><a class="btn btn-quiet" href="#" id="csv-export">Export CSV</a></div>{{end}}
 </div>
 
+{{with $s.Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
+
 <form method="get" action="/market/tradefinder/" class="l-panel mk-filters">
   <div class="region-pick"><span class="field-label">Buy in</span>{{template "regionselector" $s.OriginPicker}}</div>
   <div class="region-pick"><span class="field-label">Sell in</span>{{template "regionselector" $s.DestPicker}}</div>
@@ -37,8 +39,6 @@
   {{if $s.Scope}}<input type="hidden" name="scope" value="{{$s.Scope}}">{{end}}
   <button class="btn" type="submit">Find routes</button>
 </form>
-
-{{with $s.Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
 
 {{if $s.HasData}}
 {{if $s.SameRegion}}

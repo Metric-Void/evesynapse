@@ -17,6 +17,8 @@
   </div>
 </div>
 
+{{with $s.Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
+
 <form method="get" action="/market/scanner/" class="l-panel mk-filters l-root">
   <div class="region-pick"><span class="field-label">Region</span>{{template "regionselector" $s.Picker}}</div>
   <input type="hidden" name="region" value="{{$s.RegionID}}">
@@ -29,11 +31,10 @@
   <label><small>At least spread %</small>
     <input type="number" name="minspread" min="0" step="any" value="{{$s.MinSpread}}">
   </label>
+  {{if $s.HubStation}}<label class="mk-check"><input type="checkbox" name="hub" value="1"{{if $s.HubOnly}} checked{{end}}><input type="hidden" name="hub" value="0"> <small>Hub station only: sells at {{$s.HubStation}} and buys whose range reaches it</small></label>{{end}}
   {{if $s.Scope}}<input type="hidden" name="scope" value="{{$s.Scope}}">{{end}}
   <button class="btn" type="submit">Scan</button>
 </form>
-
-{{with $s.Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
 
 {{if $s.HasData}}
 <div class="l-console sc" data-depth="{{$s.Depth}}" data-land-top>
