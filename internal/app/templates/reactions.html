@@ -1,0 +1,71 @@
+{{define "title"}}Reaction Screener{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Reaction Screener</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{$c := .Ctx}}{{$s := .Screener}}
+<div class="l-page rx">
+{{template "rx-head" $c}}
+
+<form method="get" action="/industry/reactions/" class="l-panel rx-bar l-root">
+  {{template "rx-fields" $c}}
+  <label class="rx-f"><small>Daily ISK Traded (7d)</small>
+    <select name="minisk" data-autosubmit>
+      {{range $s.MinISK}}<option value="{{.Value}}"{{if .Active}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label class="rx-f"><small>Rank by</small>
+    <select name="sort" data-autosubmit>
+      {{range $s.Sorts}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  {{range $s.Cats}}{{if and .On .Key}}<input type="hidden" name="cat" value="{{.Key}}">{{end}}{{end}}
+  <button class="btn" type="submit">Apply</button>
+</form>
+
+<section class="l-panel rx-screen" aria-label="Reaction formulas">
+  <div class="rx-screen-head">
+    <nav class="rx-pills" aria-label="Formula families">
+      {{range $s.Cats}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+    </nav>
+    {{template "rx-facsum" $c}}
+  </div>
+  {{if $s.Rows}}
+  <div class="tw">
+  <table class="rx-table">
+    <thead><tr>
+      <th class="card-title">Reaction output</th>
+      <th class="opt">Category</th>
+      <th class="num opt">Input / run</th>
+      <th class="num opt">Job + tax / run</th>
+      <th class="num opt">Output / run</th>
+      <th class="num">Net Margin %</th>
+      <th class="num card-figure">ISK / slot / day</th>
+      <th class="num">Daily ISK Traded (7d)</th>
+      <th>Trend (VWAP)</th>
+      <th class="opt"><span class="visually-hidden">Plan</span></th>
+    </tr></thead>
+    <tbody>
+    {{range $s.Rows}}
+      <tr data-row-sel data-sel="{{.Href}}">
+        <td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).WithSub .PerRun)}}</td>
+        <td>{{.Category}}</td>
+        <td class="num">{{.Input}}</td>
+        <td class="num">{{.Fees}}</td>
+        <td class="num">{{.Output}}</td>
+        <td class="num{{if .Priced}}{{if .Good}} pos{{else}} neg{{end}}{{end}}" data-sort="{{.MarginSort}}">{{.Margin}}</td>
+        <td class="num rx-strong{{if .Priced}}{{if .Good}} pos{{else}} neg{{end}}{{end}}" data-sort="{{.SlotDaySort}}">{{.SlotDay}}</td>
+        <td class="num{{if not .Traded}} rx-gap{{end}}" data-sort="{{.DemandSort}}">{{.Demand}}{{if .Share}}<small class="rx-sub{{if not .Sellable}} rx-thin{{end}}">Slot-day batch: {{.Share}}</small>{{end}}</td>
+        <td>{{if .Trend}}<span class="badge rx-tone-{{.TrendKey}}">{{.Trend}}</span>{{else}}<span class="rx-gap">-</span>{{end}}</td>
+        <td><a class="rx-plan" href="{{.Href}}">Plan</a></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="field-hint">No formula matches these filters.</p>
+  {{end}}
+  <p class="field-hint rx-foot">One slot-day of each formula with every input bought: inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}}, in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}.{{if $s.Thin}} {{$s.Thin}} whose slot-day of output is more than their market trades in 7 days rank after the rest: their price will not hold at that volume.{{end}}{{if $s.Unpriced}} {{$s.Unpriced}} without a price or a job fee rank last.{{end}}{{if $s.Hidden}} {{$s.Hidden}} under the traded floor are hidden.{{end}}</p>
+</section>
+</div>
+{{end}}

@@ -1,0 +1,106 @@
+/* EveSynapse: the Reactions pages (Screener, Planner, My Structures).
+   Where the regions go is the layout framework's (layout.css): the
+   page head, a panel of fields, stat tiles and a switcher of panels.
+   This sheet holds what is the pages' own: the slot chips, the field
+   row, the chain tree, the schedule lists and the tones. */
+
+/* Slots in the page head. */
+.rx-slots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.rx-chip { display: inline-flex; gap: 0.4rem; align-items: baseline; padding: 0.2rem 0.55rem; border: 1px solid var(--sch-hi, var(--gold)); border-radius: var(--r-sm); background: var(--surface-inset); }
+.rx-chip-name { color: var(--text-bright); }
+.rx-chip-free { color: var(--kept); font-variant-numeric: tabular-nums; }
+.rx-chip.full { border-color: var(--hairline); }
+.rx-chip.full .rx-chip-free { color: var(--muted); }
+.rx-slot-sum { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rx-slot-sum b { color: var(--gold); }
+
+/* The field panel: one wrapping row of labelled controls. */
+.rx-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); }
+.rx-planrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); flex: 1 1 100%; min-width: 0; }
+.rx-f { display: flex; flex-direction: column; gap: 0.25rem; flex: 0 1 auto; min-width: 0; }
+.rx-f > select, .rx-f > input { min-width: 0; max-width: 100%; }
+.rx-f-fac { flex: 1 1 18rem; }
+.rx-f-fac > select, .rx-f-target > select { width: 100%; }
+.rx-f-target { flex: 1 1 14rem; }
+.rx-f-num > input { width: 7rem; }
+.rx-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--tap); }
+.rx-paste { flex: 1 1 16rem; min-width: 0; }
+.rx-paste summary { cursor: pointer; color: var(--gold); min-height: var(--tap); display: flex; align-items: center; }
+.rx-paste textarea { width: 100%; min-height: 6rem; }
+
+/* The facility line under the fields. */
+.rx-facsum { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rx-facsum small { color: var(--muted); }
+
+/* Screener. */
+.rx-screen { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.rx-screen-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.rx-pills { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.rx-pills .chip { text-decoration: none; }
+.rx-table td.num, .rx-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-sub { display: block; color: var(--muted); }
+.rx-table td.num .rx-sub { white-space: normal; }
+.rx-gap { color: var(--muted); }
+.rx-plan { white-space: nowrap; }
+.rx-foot { margin: 0; }
+
+/* Value read and badge tones. */
+.badge.rx-tone-good { color: var(--kept); border-color: color-mix(in srgb, var(--kept) 60%, transparent); }
+.badge.rx-tone-warn { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.badge.rx-tone-info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.badge.rx-tone-flat { color: var(--muted); border-color: var(--hairline); }
+.badge.rx-badge-corp { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.badge.rx-badge-saved, .badge.rx-badge-default { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.rx-band { color: var(--muted); }
+.rx-band-null, .rx-band-wh { color: var(--v-bad, #e5533d); }
+.rx-band-low { color: var(--gold); }
+
+/* Planner columns. */
+.rx-cols { --l-min: 30rem; align-items: start; }
+.rx-tiles { margin: 0; }
+.rx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+.rx-panel-head h2 { margin: 0; }
+.rx-cats { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.rx-cat { display: inline-flex; align-items: center; gap: 0.3rem; }
+.rx-cat .chip { text-decoration: none; }
+
+/* The chain map: the Build Planner's decision map (plan.css cards,
+   chips and bars), drawn on the server. Stages sit side by side,
+   the target first, while the page has room for them, and stack
+   with the target on top when it does not. */
+.rx-map { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); gap: 2.4rem; align-items: start; padding: 0.4rem 0.2rem 0.8rem; }
+.rx-stage-h { margin: 0 0 var(--space-2); }
+.rx-stage-cards { max-height: none; overflow: visible; padding-left: 0.45rem; }
+.rx-map .plan-node { cursor: default; }
+.rx-map .plan-node-top { align-items: center; min-width: 0; }
+.rx-map .plan-node-top .itm { min-width: 0; flex: 1 1 auto; }
+.rx-map a.plan-chip { text-decoration: none; }
+.rx-flag-run { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+@container page (max-width: 46rem) {
+  .rx-map { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
+  .rx-map .plan-stage + .plan-stage::before, .rx-map .plan-stage .plan-node::before { display: none; }
+  .rx-stage-cards { padding-left: 0; }
+}
+
+/* Schedule and per-pilot lists. */
+.rx-sched-list { list-style: none; margin: 0; padding: 0; }
+.rx-sched-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
+.rx-sched-list li:first-child { border-top: 0; }
+.rx-sched-name small { color: var(--muted); }
+.rx-sched-jobs { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.rx-h { margin: var(--space-4) 0 var(--space-1); }
+
+/* My Structures. */
+.rx-st-name { color: var(--text-bright); }
+.rx-st-act { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+.rx-st-act form { margin: 0; }
+.rx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+.rx-form .rx-f > input, .rx-form .rx-f > select { width: 100%; }
+.rx-f-wide { grid-column: 1 / -1; }
+.rx-form-act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.rx-finish { margin: 0 0 var(--space-2); color: var(--text-bright); }
+.rx-mb summary { cursor: pointer; color: var(--gold); min-height: var(--tap); display: flex; align-items: center; }
+.rx-multibuy { margin: 0; padding: var(--space-2); max-height: 14rem; overflow: auto; background: var(--surface-inset); border: 1px solid var(--hairline); border-radius: var(--r-sm); white-space: pre; user-select: all; }
+.rx-st { --l-side: 24rem; --l-main-min: 60%; align-items: start; }
+.rx-table .badge { white-space: nowrap; }
+.rx-sub.rx-thin { color: var(--gold); }

@@ -25,6 +25,7 @@ import (
 	"evesynapse/internal/app/orders"
 	"evesynapse/internal/app/piplanner"
 	"evesynapse/internal/app/publicfits"
+	"evesynapse/internal/app/reactions"
 	"evesynapse/internal/app/restock"
 	"evesynapse/internal/app/scanner"
 	"evesynapse/internal/app/skillplans"
@@ -47,6 +48,7 @@ type Entry struct {
 // entry sits after another module’s must come later.
 var All = []Entry{
 	{"buildplanner", buildplanner.Module},
+	{"reactions", reactions.Module},
 	{"fitting", fitting.Module},
 	{"publicfits", publicfits.Module},
 	{"skillplans", skillplans.Module},

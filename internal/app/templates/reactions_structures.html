@@ -1,0 +1,72 @@
+{{define "title"}}My Structures{{end}}
+{{define "pagetitle"}}<h1><span class="gt">My Structures</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{$c := .Ctx}}{{$v := .Structures}}
+<div class="l-page rx">
+{{template "rx-head" $c}}
+
+<div class="l-sidebar l-sidebar--end rx-st">
+<section class="l-panel rx-st-list" aria-labelledby="rx-st-h">
+  <h2 id="rx-st-h">Saved and corporation structures <small>Reactions and Build Planner</small></h2>
+  {{if $v.Rows}}
+  <div class="tw"><table class="rx-table">
+    <thead><tr>
+      <th class="card-title">Structure</th>
+      <th>System</th>
+      <th>Hull and rigs</th>
+      <th class="num">SCI / tax</th>
+      <th class="num">Material / time</th>
+      <th><span class="visually-hidden">Actions</span></th>
+    </tr></thead>
+    <tbody>
+    {{range $v.Rows}}
+      <tr>
+        <td><span class="rx-st-name">{{.Name}}</span> <span class="badge rx-badge-{{.BadgeKey}}">{{.Badge}}</span>{{if .Warn}}<small class="rx-sub neg">{{.Warn}}</small>{{end}}</td>
+        <td>{{.System}} <small class="rx-band rx-band-{{.BandKey}}">{{.Band}}</small></td>
+        <td>{{.Hull}}<small class="rx-sub">{{.Rigs}}</small></td>
+        <td class="num">{{.SCI}} / {{.Tax}}</td>
+        <td class="num pos">{{.Mat}} / {{.Time}}</td>
+        <td class="rx-st-act">
+          {{if $v.SignedIn}}<a class="btn btn-quiet small" href="{{.EditHref}}">{{if .Saved}}Edit{{else}}Save with rigs{{end}}</a>{{end}}
+          {{if .Saved}}<form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>{{end}}
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <p class="field-hint">{{if $v.SignedIn}}No saved structures yet, and no corporation refinery with a reactor online in your pilots' corporations.{{else}}Sign in to save structures and see your corporation's refineries. The planners use the presets until then.{{end}}</p>
+  {{end}}
+  <p class="field-hint">Corporation refineries come from your corporation's structure list, which does not include rigs: save one to set its rigs and tax. Material and time use Reactions {{$c.Level}}.</p>
+</section>
+
+<section class="l-panel rx-st-form" id="st-form" aria-labelledby="rx-stf-h">
+  <h2 id="rx-stf-h">{{$v.Form.Title}}</h2>
+  {{if not $v.SignedIn}}
+  <p class="field-hint">Sign in to save structures.</p>
+  {{else if $v.Full}}
+  <p class="field-hint">You have the most saved structures one account keeps. Delete one to add another.</p>
+  {{else}}
+  <form method="post" action="/industry/structures/" class="rx-form">
+    {{if $v.Form.ID}}<input type="hidden" name="id" value="{{$v.Form.ID}}">{{end}}
+    {{if $v.Form.StructureID}}<input type="hidden" name="structure_id" value="{{$v.Form.StructureID}}">{{end}}
+    <label class="rx-f rx-f-wide"><small>Structure name</small><input type="text" name="name" maxlength="80" required value="{{$v.Form.Name}}" placeholder="Alliance freeport Tatara"></label>
+    <label class="rx-f"><small>System</small><input type="text" name="system" required value="{{$v.Form.System}}" placeholder="Obe" autocomplete="off"></label>
+    <label class="rx-f"><small>Hull</small><select name="hull">{{range $v.Hulls}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label class="rx-f"><small>ME rig</small><select name="me">{{range $v.MERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label class="rx-f"><small>TE rig</small><select name="te">{{range $v.TERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label class="rx-f rx-f-num"><small>Facility tax %</small><input type="number" name="tax" min="0" max="50" step="any" value="{{$v.Form.Tax}}"></label>
+    <label class="rx-f rx-f-num"><small>Cost index % (wormholes)</small><input type="number" name="sci" min="0" max="100" step="any" value="{{$v.Form.SCI}}" placeholder="From ESI"></label>
+    <label class="rx-check rx-f-wide"><input type="checkbox" name="default" value="1"{{if $v.Form.Default}} checked{{end}}> Default for its planner</label>
+    <p class="field-hint rx-f-wide">The security band comes from the system: rigs earn 1.1x in Nullsec and wormholes. Refineries cannot be saved in Highsec.</p>
+    <div class="rx-f-wide rx-form-act">
+      <button class="btn" type="submit">{{if $v.Form.ID}}Save changes{{else}}Save structure{{end}}</button>
+      {{if or $v.Form.ID $v.Form.StructureID}}<a class="btn btn-quiet" href="/industry/structures/">Cancel</a>{{end}}
+    </div>
+  </form>
+  {{end}}
+</section>
+</div>
+</div>
+{{end}}

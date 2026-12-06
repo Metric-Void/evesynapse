@@ -3542,6 +3542,23 @@ type UserAppraisalPref struct {
 	PruneOres  bool      `json:"prune_ores"`
 }
 
+type UserIndustryFacility struct {
+	ID             int64           `json:"id"`
+	UserID         int64           `json:"user_id"`
+	Name           string          `json:"name"`
+	StructureID    sql.NullInt64   `json:"structure_id"`
+	SystemID       int64           `json:"system_id"`
+	HullTypeID     int64           `json:"hull_type_id"`
+	Activity       string          `json:"activity"`
+	MeRig          string          `json:"me_rig"`
+	TeRig          string          `json:"te_rig"`
+	FacilityTaxPct float64         `json:"facility_tax_pct"`
+	SciOverridePct sql.NullFloat64 `json:"sci_override_pct"`
+	IsDefault      bool            `json:"is_default"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
 type UserProfitPref struct {
 	UserID         int64     `json:"user_id"`
 	Pooled         bool      `json:"pooled"`
