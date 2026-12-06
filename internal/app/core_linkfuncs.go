@@ -3,6 +3,7 @@ package app
 import (
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/eveimg"
+	"evesynapse/internal/itemsheet"
 	"fmt"
 	"html"
 	"html/template"
@@ -327,6 +328,9 @@ func linkFuncMap() template.FuncMap {
 		// Not a link: a type's 3D render on the image server.
 		"typeRender": eveimg.TypeRender,
 		"typeIcon":   eveimg.TypeIcon,
+		// An item for the ui-item partial (item_components.html), with
+		// chainable options: (itemRef .TypeID .Name).Sized "sm".ItemPage
+		"itemRef": itemsheet.NewItemRef,
 		// Not a link: a character's portrait on the image server (a
 		// demo character wears its stand-in's, demo_portraits.go).
 		"portrait": portraitOfAny,

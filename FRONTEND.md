@@ -332,7 +332,51 @@ in place, updates `?range=` with `history.replaceState`, and fires
 `evesynapse:content-ready` (`part: true`). Without JS, the plain `href`
 still navigates to the page with `?range=`.
 
+### Items and attributes (`ui-item`, `ui-attr-row`, `ui-resists`, `ui-item-stats`)
+
+One look for an EVE item and its attributes on every page:
+`templates/item_components.html` renders views from
+`internal/itemsheet/ui.go` with the classes in
+`static/item_primitives.css` (linked on every page right after
+style.css). New item markup uses these; existing pages move to them
+page by page, and the `fit-tip-*` rules stay until the last caller
+has moved.
+
+- **`{{template "ui-item" .}}`** takes an `itemsheet.ItemRef`: icon
+  (through `eveimg`, `loading="lazy"`, falling back to
+  `/static/img/item.svg`), name (linked when `Href` is set), sub-line,
+  quantity and tier pip. A template builds one with `itemRef` and
+  chained options:
+  `{{template "ui-item" (((itemRef .TypeID .Name).Sized "sm").ItemPage.Count .Qty)}}`.
+  Options: `Sized` (`xs` 16px, `sm` 24px, `md` 32px default, `lg`
+  64px), `Link href`, `ItemPage` (the in-app item page), `Trunc` (one
+  line with an ellipsis in a table cell or drawer), `Plain` (no icon),
+  `Render` (the 3D render), `Count n` ("x5" after the name),
+  `CountFirst n` ("5 x" before it), `WithSub`, `Tier key` (the pip:
+  `itemsheet.MetaTier(group).Key`: t2, t3, storyline, faction,
+  officer, deadspace, abyssal, or bpc). Classes: `.itm`,
+  `.itm--{xs,sm,md,lg}`, `.itm--trunc`, `.itm--noicon`, `.itm-pic`,
+  `.itm-icon`, `.itm-meta.meta-<tier>`, `.itm-name`, `.itm-qty`,
+  `.itm-sub`.
+- **`{{template "ui-attr-row" .}}`** takes an `itemsheet.AttrRow`:
+  the kind's glyph and colour, label, value (linked when `Link` is
+  set), and under a changed value its base and change, `good` or
+  `bad`; a row with `Resists` draws as a resist row. Classes:
+  `.attr-list` (`.attr-list--full` at the data size), `.attr-row`,
+  `.attr-g`, `.attr-k`, `.attr-v`, `.attr-base`.
+- **`{{template "ui-resists" .}}`** takes an `itemsheet.ResistsView`
+  (rows, and `Full` for item sheets and fitting): each layer with its
+  four cells filled to their figures in the vision scheme's damage
+  colours. Classes: `.attr-resists` (`--full`), `.attr-res`,
+  `.attr-rc.res-<em|th|kin|exp>`, `.attr-rbar` (`data-w` width).
+- **`{{template "ui-item-stats" .}}`** takes an
+  `itemsheet.ItemStatsView`: the inspectors' stats block (slot, slot
+  counts, resists, top rows), built by `app.buildItemBasicStats`.
+
 ### Compact item stats (`item-basic-stats`)
+
+`ui-item-stats` (above) is its successor and renders the same
+`itemsheet.ItemStatsView`; callers move to it page by page.
 
 Inspectors that summarize an item's stats reuse
 `{{template "item-basic-stats" .}}` (`templates/itemsheet.html`) fed by
@@ -357,7 +401,7 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   `miscellaneous`, `cpu`, `powergrid`, `calibration`, `optimal`,
   `falloff`, `tracking`, `repair`, `shieldboost`.
 - **Colour:** the class `k-<kind>` sets `--k` from the `--k-<kind>`
-  token (style.css). Everything inside reads `var(--k)`: the glyph's
+  token (item_primitives.css). Everything inside reads `var(--k)`: the glyph's
   stroke, and the value where the markup tints it (a 70% mix of `--k`
   into `--text`). A `good` or `bad` class on a value wins with its
   status colour.
@@ -366,14 +410,18 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   `{{template "fit-g" "<kind>"}}` in the workbench templates,
   `FitTipUI.glyph(kind)` in JS (class `fit-tip-g`, the same rule).
 - **Where a kind comes from:** the server, never a template's own
-  pick. A fitted figure's is `fitview.FitGlyphKind(label)` (the
-  tooltip rows' `FitTipLine.Kind`). An item sheet row's is
-  `sheetRowKind` (items_sheet.go: the attribute's own in
-  `sheetFigureKinds` or `fittingCostKinds`, else its label's, else its section's), which
-  the sheet, its tooltip rows (`sheetTopRows`) and
-  `item-basic-stats` all read. A new kind of figure gets its label in
-  `fitGlyphKinds` or its attribute in `sheetFigureKinds`; a new kind
-  also needs its `--k-*` token, `.k-*` rule and `fg-*` symbol.
+  pick, and always the one registry in `internal/itemsheet/kinds.go`.
+  A fitted figure's is `itemsheet.KindForLabel(label)` (the tooltip
+  rows' `FitTipLine.Kind`). An item sheet row's is
+  `itemsheet.RowKind(section, row)`: the attribute's own
+  (`KindForAttribute`), else its label's, else its section's, which
+  the sheet, its tooltip rows (`sheetTopRows`) and the inspectors'
+  stats all read; `FittingCostKind` picks out CPU, powergrid and
+  calibration. A new kind of figure gets its label in `labelKinds` or
+  its attribute in `attributeKinds` there; a new kind also needs its
+  `Kind*` constant, `--k-*` token and `.k-*` rule
+  (item_primitives.css) and `fg-*` symbol. Resist kinds are
+  `itemsheet.ResistKinds`, meta tiers `itemsheet.MetaTier`.
 - **The markups that wear one:**
   - Tooltip and inspector rows: `.fit-tip-line.k-<kind>` (glyph,
     `.fit-tip-k` label, `.fit-tip-v` value), from `FitTipUI` or

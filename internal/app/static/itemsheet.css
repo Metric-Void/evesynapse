@@ -34,7 +34,7 @@
   padding: 0.3rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm);
 }
 .is-dl dt { color: var(--muted); min-width: 0; }
-/* A row of a kind (k-*, items_sheet.go sheetRowKind) leads with the
+/* A row of a kind (k-*, itemsheet.RowKind) leads with the
    kind's glyph and shows its figure in the kind's colour, as the fit
    tooltips do. */
 .is-dl dt > .fit-g { margin-right: 0.35rem; }

@@ -291,7 +291,7 @@ var FitTipUI = (function () {
   // Glyphs: one small line drawing per kind of figure, coloured by
   // the kind. The drawings are the shared fg-* symbols in base.html,
   // the same ones the workbench's templates use; the kind of each
-  // row comes from the server (fitview.FitGlyphKind).
+  // row comes from the server (itemsheet.KindForLabel / RowKind).
   var SVGNS = "http://www.w3.org/2000/svg";
   function glyph(kind) {
     var svg = document.createElementNS(SVGNS, "svg");
