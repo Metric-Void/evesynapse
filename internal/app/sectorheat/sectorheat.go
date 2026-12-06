@@ -22,6 +22,13 @@ import (
 const (
 	mapW, mapH  = 160.0, 90.0
 	headerUnits = 3.2
+	// The portrait map phones get: a 2 by 3 box drawn about 360 px
+	// wide, so a unit is near 3.6 px against about 6.25 px on the
+	// landscape map. Its head band and the name and figure thresholds
+	// are scaled to match, so tiles only carry text that fits there.
+	tallW, tallH    = 100.0, 150.0
+	tallHeaderUnits = 6.0
+	tallTextUnit    = 3.0
 	// ShockSigma is the day's move, in sigmas, that marks a tile.
 	ShockSigma = 2.5
 )
@@ -147,12 +154,22 @@ type Sector struct {
 
 // Map is what the "sectorheat-map" partial renders: the laid-out sectors,
 // the coloring's label and legend ends, and whether tiles open the page's
-// inspector (a console level link) or lead straight to the item.
+// inspector (a console level link) or lead straight to the item. Tall is
+// the same map laid out in portrait (LayoutTall) for narrow screens; a
+// map without it shows nowhere narrow.
 type Map struct {
 	Sectors    []Sector
+	Tall       []Sector
 	ColorLabel string
 	Limit      string
 	Pick       bool
+}
+
+// TallMap is the map with its portrait layout in place of the landscape
+// one, for the partial's second box.
+func (m Map) TallMap() Map {
+	m.Sectors, m.Tall = m.Tall, nil
+	return m
 }
 
 // Label is a sector key's label ("Other" for none).
@@ -257,10 +274,22 @@ func Layout(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key 
 	return LayoutIn(tiles, order, perSector, sectorHref, mapW, mapH, headerUnits)
 }
 
+// LayoutTall is Layout in the portrait box phones get, with the text
+// thresholds scaled to the narrower drawing.
+func LayoutTall(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key string) string) []Sector {
+	return layoutBox(tiles, order, perSector, sectorHref, tallW, tallH, tallHeaderUnits, tallTextUnit)
+}
+
 // LayoutIn is Layout in a box of boxW by boxH units whose sectors keep
 // head units for their label band: the share card lays out in its own
 // wider box so its tiles keep their shape.
 func LayoutIn(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key string) string, boxW, boxH, head float64) []Sector {
+	return layoutBox(tiles, order, perSector, sectorHref, boxW, boxH, head, boxW/mapW)
+}
+
+// layoutBox lays out in a box of boxW by boxH units; unit scales the
+// name and figure thresholds, which are in landscape map units.
+func layoutBox(tiles []Tile, order []SectorDef, perSector int, sectorHref func(key string) string, boxW, boxH, head, unit float64) []Sector {
 	by := map[string][]Tile{}
 	for _, t := range tiles {
 		by[t.SectorKey] = append(by[t.SectorKey], t)
@@ -294,7 +323,6 @@ func LayoutIn(tiles []Tile, order []SectorDef, perSector int, sectorHref func(ke
 		weights = append(weights, sum)
 	}
 	boxes := squarify(weights, rect{W: boxW, H: boxH})
-	unit := boxW / mapW // the name and figure thresholds are in 160-wide units
 	for i := range shown {
 		b := boxes[i]
 		shown[i].Left, shown[i].Top = pct(b.X, boxW), pct(b.Y, boxH)

@@ -73,7 +73,7 @@ type View struct {
 	WatchEmpty bool // the watchlist preset with nothing watched here
 	Inspect    *sectorheat.Tile
 	CloseHref  string
-	Depth      string // the console's depth: "1" with the inspector open
+	Depth      string // the console's depth: "1" for the map, "2" with the inspector open
 	// Share is the share dialog: the map's card as the filters draw it
 	// and the page's link with those filters; CardPath is that card,
 	// the page's og:image.
@@ -246,21 +246,29 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 		order, per = []sectorheat.SectorDef{{Key: v.ZoomKey, Label: sectorheat.Label(v.ZoomKey)}}, tilesZoomed
 		v.Zoom = sectorheat.Label(v.ZoomKey)
 	}
-	v.Sectors = sectorheat.Layout(tiles, order, per, func(key string) string {
+	sectorHref := func(key string) string {
 		if key == "watch" || v.ZoomKey != "" {
 			return ""
 		}
 		return set("sector", key, "")
-	})
-	v.Map = sectorheat.Map{Sectors: v.Sectors, ColorLabel: v.ColorLabel, Limit: v.Limit, Pick: true}
+	}
+	v.Sectors = sectorheat.Layout(tiles, order, per, sectorHref)
+	// Phones get the map in portrait with the top half of each
+	// sector's tiles, so the tiles stay big enough to read and tap.
+	tall := sectorheat.LayoutTall(tiles, order, (per+1)/2, sectorHref)
+	v.Map = sectorheat.Map{Sectors: v.Sectors, Tall: tall, ColorLabel: v.ColorLabel, Limit: v.Limit, Pick: true}
 	// The table lists what the map shows.
 	for _, s := range v.Sectors {
 		v.Rows = append(v.Rows, s.Tiles...)
 	}
 	v.WatchEmpty = v.Preset == "watch" && len(v.Rows) == 0
+	// The console has no directory pane: the map is level 1 and an
+	// open item level 2, so a phone (one pane, the reader's level)
+	// shows the map, not an empty level 0.
+	v.Depth = "1"
 	if v.Inspect != nil {
 		v.CloseHref = link(func(url.Values) {})
-		v.Depth = "1"
+		v.Depth = "2"
 	}
 	return v
 }

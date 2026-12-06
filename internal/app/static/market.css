@@ -1144,6 +1144,14 @@ html[data-scheme] .pchart .chart-volbar, html[data-scheme] .legend-volume { fill
    most traded items, an icon beside each name. */
 .mb-top-item { display: inline-flex; align-items: center; gap: 0.5rem; }
 .mb-top-item img { flex: none; border-radius: var(--r-xs); }
-.mb-heat { margin: 0.5rem 0 1rem; }
+/* The brief map needs 40rem of column: narrower (a mid-size window
+   with the category tree beside it, or a phone) the opening view is
+   the most traded table alone. */
+.mb-heat { container: mb-heat / inline-size; }
+.mb-heat > :first-child { margin-top: 0.5rem; }
+.mb-heat > :last-child { margin-bottom: 1rem; }
 .mb-heat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+@container mb-heat (max-width: 40rem) {
+  .mb-heat > * { display: none; }
+}
 .mb-hub-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1rem; }
