@@ -644,14 +644,17 @@ function renderGantt(t) {
     return '<div class="plan-grow"><span class="plan-gname">' + esc(j.name) + "</span>" +
       '<div class="plan-gtrack"><div class="plan-gbar' + (j.critical ? " plan-crit" : "") +
       '" data-left="' + left + '" data-w="' + width +
-      '" title="' + esc(j.name + " · " + dur(j.end - j.start) + (j.critical ? " · critical path" : "")) + '">' +
+      '" title="' + esc(j.name + " · " + dur(j.end - j.start) + (j.reaction ? " · reaction slot" : "") + (j.critical ? " · critical path" : "")) + '">' +
       "<small>" + esc(j.name) + "</small></div></div></div>";
   }).join("");
-  var busy = {};
-  t.jobs.forEach(function (j) { busy[j.slot] = true; });
+  // Reaction jobs queue on their own slots: count each pool apart.
+  var busy = {}, rxBusy = {};
+  t.jobs.forEach(function (j) { (j.reaction ? rxBusy : busy)[j.slot] = true; });
+  var rxLine = Object.keys(rxBusy).length ?
+    " · Busy reaction slots " + Object.keys(rxBusy).length + " / " + (P.rxSlots || 1) : "";
   host.innerHTML = head + rows +
     "<p><small>Earliest completion " + esc(dur(t.elapsed)) +
-    " · Busy slots " + Object.keys(busy).length + " / " + P.slots + "</small></p>";
+    " · Busy manufacturing slots " + Object.keys(busy).length + " / " + P.slots + rxLine + "</small></p>";
 }
 
 // --- buy list and hub split ---

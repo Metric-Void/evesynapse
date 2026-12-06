@@ -114,6 +114,7 @@
           <option value=""{{if not .Reactions.On}} selected{{end}}>Buy them</option>
           <option value="1"{{if .Reactions.On}} selected{{end}}>React in-house</option>
         </select></label>
+        <label class="plan-setcell"><span>Reaction slots</span><input type="number" name="rslots" form="plan-form" value="{{.Meta.RxSlots}}" min="1" max="11"></label>
         <label class="plan-setcell"><span>Reaction facility</span><select name="rfac" form="plan-form">
           {{range .Reactions.Facilities}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
         </select></label>{{end}}

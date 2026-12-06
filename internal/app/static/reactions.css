@@ -71,29 +71,39 @@
 .rx-map { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); gap: 2.4rem; align-items: start; padding: 0.4rem 0.2rem 0.8rem; }
 .rx-stage-h { margin: 0 0 var(--space-2); }
 .rx-stage-cards { max-height: none; overflow: visible; padding-left: 0.45rem; }
-/* The connector between stages runs from the previous stage's cards
-   to this stage's first card, ending at its dot. plan.css hangs it off
+/* The links: a line from the previous stage's cards into each later
+   stage, then a spine down the stage through every card's dot, so
+   every input reads as linked. plan.css hangs its one connector off
    the stage at a fixed height, which suits its map without stage
-   headings; here it hangs off the first card, at its middle like the
-   dot, whatever the heading and the card's height. */
+   headings; here each card draws its own piece, so the heading and
+   the card heights never misplace them. The first card's piece is an
+   elbow: the line in, then the spine down from its middle. The dot
+   (plan.css ::before) sits on the spine. */
+.rx-map { --rx-link: color-mix(in srgb, var(--muted) 60%, transparent); --rx-gap: 0.5rem; }
 .rx-map .plan-stage + .plan-stage::before { display: none; }
-.rx-map .plan-stage + .plan-stage .plan-node:first-child::after {
+.rx-map .plan-stage + .plan-stage .plan-node::before { z-index: 1; }
+.rx-map .plan-stage + .plan-stage .plan-node::after {
   content: "";
   position: absolute;
-  top: 50%;
-  left: calc(-0.45rem - 2.65rem);
-  width: 2.65rem;
-  height: 1px;
-  background: var(--glass-edge, #3a3a3a);
+  left: calc(-0.23rem - 0.5px);
+  width: 1px;
+  top: calc(var(--rx-gap) / -2);
+  bottom: calc(var(--rx-gap) / -2);
+  background: var(--rx-link);
 }
-.rx-map .plan-node { cursor: default; }
-.rx-map .plan-node-top { align-items: center; min-width: 0; }
-.rx-map .plan-node-top .itm { min-width: 0; flex: 1 1 auto; }
-.rx-map a.plan-chip { text-decoration: none; }
-.rx-flag-run { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.rx-map .plan-stage + .plan-stage .plan-node:first-child::after {
+  left: -3.1rem;
+  width: calc(3.1rem - 0.23rem + 0.5px);
+  top: 50%;
+  background: none;
+  border-top: 1px solid var(--rx-link);
+  border-right: 1px solid var(--rx-link);
+}
+.rx-map .plan-stage + .plan-stage .plan-node:last-child::after { bottom: 50%; }
+.rx-map .plan-stage + .plan-stage .plan-node:first-child:last-child::after { border-right: 0; }
 @container page (max-width: 46rem) {
   .rx-map { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
-  .rx-map .plan-stage + .plan-stage .plan-node:first-child::after, .rx-map .plan-stage .plan-node::before { display: none; }
+  .rx-map .plan-stage + .plan-stage .plan-node::after, .rx-map .plan-stage .plan-node::before { display: none; }
   .rx-stage-cards { padding-left: 0; }
 }
 

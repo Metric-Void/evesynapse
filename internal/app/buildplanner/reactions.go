@@ -164,6 +164,24 @@ func (app *planner) reactionSystem(ctx context.Context, fac reactionplan.Facilit
 	return fac, ""
 }
 
+// planReactionSlots is how many reaction jobs run at once: the rslots
+// setting, else the acting pilot's 1 + Mass Reactions + Advanced Mass
+// Reactions, else one.
+func planReactionSlots(raw string, data plannerScopeData, owner *db.Character) (int, string) {
+	if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n >= 1 && n <= reactionplan.MaxSlotsPerCharacter {
+		return n, "Manual reaction slot count."
+	}
+	if owner == nil {
+		return 1, "One reaction slot: no Mass Reactions on file."
+	}
+	trained, ok := data.Skills[owner.CharacterID]
+	if !ok {
+		return 1, "One reaction slot: no skills on file for " + owner.Name + "."
+	}
+	n := reactionplan.Slots(trained[reactionplan.MassReactionsSkill], trained[reactionplan.AdvancedMassReactionSkill])
+	return n, owner.Name + "'s reaction slots (Mass Reactions)."
+}
+
 // cloneValues copies a query so a render can rewrite it.
 func cloneValues(q url.Values) url.Values {
 	out := make(url.Values, len(q))

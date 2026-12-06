@@ -567,6 +567,12 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	if meta.Slots != 1 {
 		view.SlotsLine += "s"
 	}
+	if rxView.On {
+		view.SlotsLine += " · " + strconv.Itoa(meta.RxSlots) + " reaction slot"
+		if meta.RxSlots != 1 {
+			view.SlotsLine += "s"
+		}
+	}
 	view.TimeFactorNote = meta.TimeNote
 	view.OwnerNote = meta.OwnerNote
 	view.VerdictText, view.VerdictCls = planVerdictLine(meta)

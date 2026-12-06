@@ -59,7 +59,7 @@ func TestPlanPayloadPresets(t *testing.T) {
 		t.Fatalf("buildPlan: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(planFixturePrices(), id) }
-	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 	if len(p.Root.Kids) != 2 {
 		t.Fatalf("root kids = %d, want 2", len(p.Root.Kids))
 	}
@@ -109,7 +109,7 @@ func TestPlanPayloadSchedule(t *testing.T) {
 		t.Fatalf("buildPlan: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(planFixturePrices(), id) }
-	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 	if p.Optimized.Elapsed != 900 {
 		t.Errorf("elapsed = %v, want 900 (300 then 600)", p.Optimized.Elapsed)
 	}
@@ -151,7 +151,7 @@ func TestPlanShoppingKnownNodeCoversPricedLines(t *testing.T) {
 		t.Fatalf("buildPlan: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, 1001, prices, nil, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, prices, nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 
 	known := map[int64]int64{}
 	var walk func(n *planNodeDTO)
@@ -228,7 +228,7 @@ func TestPlanShoppingExcludesRoot(t *testing.T) {
 		t.Fatalf("buildPlan: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(prices, id) }
-	p := buildPlanPayload(res, 1001, prices, nil, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, prices, nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 
 	b := p.Optimized
 	for _, line := range b.Shopping {
@@ -367,7 +367,7 @@ func TestPlanPayloadOrigins(t *testing.T) {
 		return planFixtureName(id)
 	}
 	originOf := planOriginClassifier(map[int64]string{1002: "Composite"})
-	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, 2, nil, nameOf, originOf)
+	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, nameOf, originOf)
 	var mineral, comp *planNodeDTO
 	for _, k := range p.Root.Kids {
 		switch k.ID {
@@ -423,7 +423,7 @@ func TestPlanPayloadBookWalkCostParity(t *testing.T) {
 			{55000, 10}, // remaining @ 550.00 ISK
 		},
 	}
-	p := buildPlanPayload(res, 1001, planFixturePrices(), depth, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, planFixturePrices(), depth, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 
 	checkPreset := func(name string, pr planPresetTotals) {
 		t.Helper()
