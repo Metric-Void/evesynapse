@@ -588,7 +588,12 @@
 {{if .Query}}<p class="mb-filter-note"><small>{{if .Fix}}Nothing matches “{{.Query}}”. Showing matches for “{{.Fix}}”.{{else}}Matching “{{.Query}}”{{end}}</small> <a href="{{.ClearQueryHref}}" data-browse-link><small>Clear</small></a></p>{{end}}
 {{if .FloorsActive}}<p class="mb-filter-note"><small>Hiding thinly traded items (at least {{.MinISKLabel}} and {{.MinTrades}} trades per day).</small> <a href="{{.ClearFloorsHref}}" data-browse-link><small>Show all items</small></a></p>{{else if .FloorsCleared}}<p class="mb-filter-note"><small>Showing all items, including thinly traded ones.</small> <a href="{{.ApplyFloorsHref}}" data-browse-link><small>Apply activity floor</small></a></p>{{end}}
 {{if .AwaitingPick}}
+{{if .Combined}}
+<p class="mb-filter-note"><small>{{.RegionName}} adds up the trade hubs' order books. The most traded list and the sector heatmap cover one region at a time: pick a hub, a category from the tree, or search by name above.</small></p>
+<p class="mb-hub-links">{{range .HubLinks}}<a class="btn btn-quiet" href="/market/?region={{.ID}}" data-browse-link>{{.Name}}</a> {{end}}</p>
+{{else}}
 <p class="mb-filter-note"><small>The most traded items in {{.RegionName}} over the last 7 days. Pick a category from the tree to see its items, or search by name above.</small></p>
+{{end}}
 {{with .Heat}}
 <div class="mb-heat">
   <div class="mb-heat-head"><h3 class="l-pane-title">Sector heatmap, {{$.RegionName}}</h3>{{if $.HeatHref}}<a class="btn btn-quiet" href="{{$.HeatHref}}">Open the Sector HMAP</a>{{end}}</div>

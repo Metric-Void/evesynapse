@@ -88,6 +88,11 @@ type marketBrowseView struct {
 	// Sector HMAP module is built in.
 	Heat     *sectorheat.Map
 	HeatHref string
+	// Combined is set on a combined region (Universe, Trade Hubs): the
+	// opening list and the map are per region, so the view names the
+	// hubs to pick instead. HubLinks are those picks.
+	Combined bool
+	HubLinks []marketBrowseCrumb
 }
 
 // marketTopRow is one line of the market browser's opening list.
@@ -421,8 +426,18 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 		// under no category at all is noise, not a starting point.
 		view.AwaitingPick = true
 		view.TotalPages = 1
-		view.Top = app.marketTopTraded(ctx, region)
-		view.Heat, view.HeatHref = app.marketBrowseHeat(ctx, region)
+		if region == marketUniverseRegion || region == marketHubsRegion {
+			// Combined regions sum the hubs' books; the stored traded
+			// figures and the map's tiles are per region, so offer the
+			// hubs instead of a list that would read near empty.
+			view.Combined = true
+			for _, r := range marketRegions {
+				view.HubLinks = append(view.HubLinks, marketBrowseCrumb{ID: r.ID, Name: r.Name})
+			}
+		} else {
+			view.Top = app.marketTopTraded(ctx, region)
+			view.Heat, view.HeatHref = app.marketBrowseHeat(ctx, region)
+		}
 		return view
 	}
 
