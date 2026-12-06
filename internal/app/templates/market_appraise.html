@@ -254,6 +254,7 @@ Pyerite 250000</pre>
         <td data-th="Basis &amp; freshness"><span data-ap-tier>{{.TierLabel}}</span>{{if .Fixed}}<br><small>Same in every basis</small>{{end}}{{if .AskNote}}<br><small class="ap-asks">{{.AskNote}}</small>{{end}}</td>
         <td data-th="As of">{{.AsOf}}</td>
       </tr>
+      {{if .Rolls.Rows}}<tr class="ap-rolls"><td colspan="7">{{template "ui-rolls" .Rolls}}</td></tr>{{end}}
     {{end}}
     </tbody>
   </table>

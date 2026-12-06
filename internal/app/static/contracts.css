@@ -724,23 +724,8 @@
   padding-top: 0.5rem; display: flex; align-items: center;
   justify-content: space-between; gap: 1rem;
 }
-/* Telemetry attributes: the name and its figure over a
-   6px band bar filled to the roll's percentile. */
-.cs-attr { margin-bottom: 0.5rem; }
-.cs-attr-r {
-  display: flex; justify-content: space-between; gap: 1rem;
-  font-size: var(--fs-sm); margin-bottom: 0.2rem;
-}
-.cs-attr-n { color: var(--text); }
-.cs-attr-v { font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; }
-.cs-telbar {
-  height: 6px; border-radius: 3px; overflow: hidden;
-  background: rgba(255, 255, 255, 0.10);
-}
-.cs-telbar > span {
-  display: block; height: 100%;
-  background: linear-gradient(90deg, var(--v-info, #06b6d4), var(--v-good, #34d399));
-}
+/* Telemetry attributes are the shared ui-rolls partial
+   (item_primitives.css). */
 /* Roll rows, shared with the contract detail page's
    inline mutaplasmid panel. */
 .cs-roll-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

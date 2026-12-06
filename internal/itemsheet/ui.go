@@ -153,6 +153,11 @@ type AttrRow struct {
 	Kind      string
 	Layer     string
 	Resists   []ResistCell
+	// RollPct is where a mutated item's roll landed in its
+	// mutaplasmid's band, 0 to 100 with 100 the best end; HasRoll
+	// when it is known (Rolled rows).
+	RollPct int
+	HasRoll bool
 }
 
 // ResistRow is one defense layer: its hit points and four resists.
