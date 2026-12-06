@@ -41,7 +41,7 @@ type Row struct {
 	True    string `json:"true_value,omitempty"` // the stored true value (contract evidence), ISK; empty with none, never zero
 	Trend   string `json:"trend,omitempty"`      // VWAP (7d) against VWAP (30d), with its "%"
 	VsValue string `json:"vs_value,omitempty"`   // the estimated value against VWAP (7d), with its "%"
-	Signal  string `json:"signal,omitempty"`     // Supported, Stretched, Discount, Falling or Range
+	Signal  string `json:"signal,omitempty"`     // Supported, Stretched, Pullback, Discount, Rebound, Falling or Range
 }
 
 // DecodeRows reads a stored row set. Anything unusable (an answer

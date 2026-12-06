@@ -94,6 +94,8 @@
 .tr-sig-Supported { color: var(--v-good-ink, #7fe0a3); }
 .tr-sig-Stretched { color: var(--v-warn, #e8b04a); }
 .tr-sig-Discount { color: var(--v-info, #8ac8ff); }
+.tr-sig-Pullback { color: var(--v-info, #8ac8ff); }
+.tr-sig-Rebound { color: var(--v-warn, #e8b04a); }
 .tr-sig-Falling { color: var(--v-bad, #f07a7a); }
 .tr-sig-Range { color: var(--muted-2); }
 /* In the ranking's trend cell the badge sits under the figure, so the
