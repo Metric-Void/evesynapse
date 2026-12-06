@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 )
 
 // HeatTile is one item on a Sector HMAP card. X, Y, W and H are
@@ -88,7 +89,7 @@ func renderHeatmap(img *image.RGBA, h Heatmap) {
 		sx1, sy1 := sx0+s.W*mw, sy0+s.H*mh
 		fill(img, rect(sx0+1, sy0+1, sx1-1, sy1-1), solid(alpha(pal.Panel, .92)))
 		if sx1-sx0 > 60 {
-			head.draw(img, sx0+6, sy0+15, head.fit(s.Label, sx1-sx0-70), pal.Hi)
+			head.draw(img, sx0+6, sy0+15, head.fit(strings.ToUpper(s.Label), sx1-sx0-70), pal.Hi)
 			if s.Change != "" {
 				col := pal.Muted
 				switch s.Dir {
@@ -115,13 +116,13 @@ func renderHeatmap(img *image.RGBA, h Heatmap) {
 			w, hh := bx1-bx0, by1-by0
 			cx, cy := (bx0+bx1)/2, (by0+by1)/2
 			switch {
-			case w >= 80 && hh >= 40:
+			case w >= 80 && hh >= 40 && fig.width(t.Value)+10 <= w:
 				n := name.fit(t.Name, w-10)
 				name.draw(img, cx-name.width(n)/2, cy-2, n, pal.TextBright)
 				if t.Value != "" {
 					fig.draw(img, cx-fig.width(t.Value)/2, cy+17, t.Value, pal.TextBright)
 				}
-			case w >= 46 && hh >= 22 && t.Value != "":
+			case hh >= 22 && t.Value != "" && fig.width(t.Value)+10 <= w:
 				fig.draw(img, cx-fig.width(t.Value)/2, cy+6, t.Value, pal.TextBright)
 			}
 		}
