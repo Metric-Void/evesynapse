@@ -1698,7 +1698,7 @@ label > small:first-child, .lp-field > span, .mb-minvol > span, .fchips-label,
 .cs-hunts-label, .ap-label, .sov-pick-l, .kb-f-l, .pi-field > span, .co-pick > span,
 .sc-sys > span, .pi-watch label > span, .fit-boost-fields label > span,
 .map-route-jump label > span,
-.fleet-tags-label, .facet-title, .pie-head, .co-fuel-l, .w-hole {
+.fleet-tags-label, .facet-title, .pie-head, .co-fuel-l, .w-hole, .rx-cat-l {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-display);
@@ -1744,7 +1744,7 @@ tbody th { font-weight: 400; }
 .chip small { font-size: inherit; }
 /* Kicker: a sub-section inside a panel, under the panel's title.
    Every h4 is one; a smaller heading of another level joins here. */
-h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .sov-h3, .wl-h, .lp-h, .ib-sub, .bt-sub,
+h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .rx-h, .sov-h3, .wl-h, .lp-h, .ib-sub, .bt-sub,
 .kp-fit h3, .pi h3, .fit-vkeys h2, .slotsec h4, .pi-col h4,
 .wb-rail-head h3, .wb-box h3, .kb-top h2, .fit-group > h4,
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {

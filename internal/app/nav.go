@@ -226,6 +226,7 @@ var sectionGroups = map[string][]navGroup{
 	},
 	"industry": {
 		{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}},
+		{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/", "/industry/structures/"}},
 		{"Planetary", []string{"/planets/", "/industry/pi/"}},
 	},
 	"market": {

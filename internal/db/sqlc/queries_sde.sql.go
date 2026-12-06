@@ -2450,6 +2450,99 @@ func (q *Queries) ListSDEMetaPrefix(ctx context.Context, prefix string) ([]SdeMe
 	return items, nil
 }
 
+const listSDEReactionMaterials = `-- name: ListSDEReactionMaterials :many
+SELECT m.blueprint_type_id, m.material_type_id, m.quantity, COALESCE(t.name, '') AS material_name
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+LEFT JOIN sde_types t ON t.type_id = m.material_type_id
+WHERE b.is_reaction
+ORDER BY m.blueprint_type_id, m.material_type_id
+`
+
+type ListSDEReactionMaterialsRow struct {
+	BlueprintTypeID int64  `json:"blueprint_type_id"`
+	MaterialTypeID  int64  `json:"material_type_id"`
+	Quantity        int64  `json:"quantity"`
+	MaterialName    string `json:"material_name"`
+}
+
+func (q *Queries) ListSDEReactionMaterials(ctx context.Context) ([]ListSDEReactionMaterialsRow, error) {
+	rows, err := q.db.Query(ctx, listSDEReactionMaterials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEReactionMaterialsRow
+	for rows.Next() {
+		var i ListSDEReactionMaterialsRow
+		if err := rows.Scan(
+			&i.BlueprintTypeID,
+			&i.MaterialTypeID,
+			&i.Quantity,
+			&i.MaterialName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEReactions = `-- name: ListSDEReactions :many
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, b.max_production_limit,
+       b.manufacturing_time_seconds, t.name AS product_name, COALESCE(g.name, '') AS group_name
+FROM sde_blueprints b
+JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+JOIN sde_types t ON t.type_id = b.product_type_id
+LEFT JOIN sde_groups g ON g.group_id = t.group_id
+WHERE b.is_reaction
+ORDER BY t.name, b.blueprint_type_id
+`
+
+type ListSDEReactionsRow struct {
+	BlueprintTypeID          int64  `json:"blueprint_type_id"`
+	ProductTypeID            int64  `json:"product_type_id"`
+	ProductQuantity          int64  `json:"product_quantity"`
+	MaxProductionLimit       int64  `json:"max_production_limit"`
+	ManufacturingTimeSeconds int64  `json:"manufacturing_time_seconds"`
+	ProductName              string `json:"product_name"`
+	GroupName                string `json:"group_name"`
+}
+
+// Every published reaction formula with its product's name and group:
+// the Reactions tool's resident graph (about 120 rows, read once per
+// SDE import).
+func (q *Queries) ListSDEReactions(ctx context.Context) ([]ListSDEReactionsRow, error) {
+	rows, err := q.db.Query(ctx, listSDEReactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEReactionsRow
+	for rows.Next() {
+		var i ListSDEReactionsRow
+		if err := rows.Scan(
+			&i.BlueprintTypeID,
+			&i.ProductTypeID,
+			&i.ProductQuantity,
+			&i.MaxProductionLimit,
+			&i.ManufacturingTimeSeconds,
+			&i.ProductName,
+			&i.GroupName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDERequirementsByType = `-- name: ListSDERequirementsByType :many
 SELECT skill_type_id, level FROM sde_requirements
 WHERE type_id = $1

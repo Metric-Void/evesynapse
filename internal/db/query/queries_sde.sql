@@ -490,6 +490,25 @@ JOIN sde_types t ON t.type_id = b.product_type_id
 WHERE t.published = 1 AND NOT b.is_reaction AND strpos(lower(t.name), lower($1)) > 0
 ORDER BY CASE WHEN strpos(lower(t.name), lower($1)) = 1 THEN 0 ELSE 1 END, t.name
 LIMIT 50;
+-- name: ListSDEReactions :many
+-- Every published reaction formula with its product's name and group:
+-- the Reactions tool's resident graph (about 120 rows, read once per
+-- SDE import).
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, b.max_production_limit,
+       b.manufacturing_time_seconds, t.name AS product_name, COALESCE(g.name, '') AS group_name
+FROM sde_blueprints b
+JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+JOIN sde_types t ON t.type_id = b.product_type_id
+LEFT JOIN sde_groups g ON g.group_id = t.group_id
+WHERE b.is_reaction
+ORDER BY t.name, b.blueprint_type_id;
+-- name: ListSDEReactionMaterials :many
+SELECT m.blueprint_type_id, m.material_type_id, m.quantity, COALESCE(t.name, '') AS material_name
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+LEFT JOIN sde_types t ON t.type_id = m.material_type_id
+WHERE b.is_reaction
+ORDER BY m.blueprint_type_id, m.material_type_id;
 
 -- ---------------------------------------------------------------------
 -- Skill graph reads and user skill plans.

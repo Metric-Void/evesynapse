@@ -49,7 +49,7 @@
 {{if assetsBase}}<link rel="stylesheet" href="/static/wallpapers-cdn.css?v={{.AssetVersion}}"><script src="/static/assets-probe.js?v={{.AssetVersion}}"></script>{{end}}
 <link rel="stylesheet" href="/static/layout.css?v={{.AssetVersion}}">
 {{if eq .NavPage "home.html"}}<link rel="stylesheet" href="/static/home.css?v={{.AssetVersion}}">{{end}}
-{{if or (eq .NavPage "planner.html") (eq .NavPage "industry.html")}}<link rel="stylesheet" href="/static/plan.css?v={{.AssetVersion}}">{{end}}
+{{if or (eq .NavPage "planner.html") (eq .NavPage "industry.html") (eq .NavPage "reactions_plan.html")}}<link rel="stylesheet" href="/static/plan.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "character.html"}}<link rel="stylesheet" href="/static/overview.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "contract_search.html") (eq .NavPage "contract_detail.html")}}<link rel="stylesheet" href="/static/contracts.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "market.html") (eq .NavPage "market_trends.html") (eq .NavPage "market_heatmap.html") (eq .NavPage "market_lp.html") (eq .NavPage "market_baskets.html") (eq .NavPage "market_basket.html") (eq .NavPage "profit.html") (eq .NavPage "profit_blueprint.html") (eq .NavPage "orders.html") (eq .NavPage "items.html")}}<link rel="stylesheet" href="/static/market.css?v={{.AssetVersion}}">{{end}}
@@ -72,6 +72,7 @@
 {{if or (eq .NavPage "orders.html") (eq .NavPage "contracts.html")}}<link rel="stylesheet" href="/static/finances.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "profit.html") (eq .NavPage "profit_blueprint.html")}}<link rel="stylesheet" href="/static/profit.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "industry_mining.html"}}<link rel="stylesheet" href="/static/mining.css?v={{.AssetVersion}}">{{end}}
+{{if or (eq .NavPage "reactions.html") (eq .NavPage "reactions_plan.html") (eq .NavPage "reactions_structures.html")}}<link rel="stylesheet" href="/static/reactions.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "planets.html"}}<link rel="stylesheet" href="/static/colonies.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "piplanner.html"}}<link rel="stylesheet" href="/static/pi.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "wallet.html"}}<link rel="stylesheet" href="/static/wallet.css?v={{.AssetVersion}}">{{end}}

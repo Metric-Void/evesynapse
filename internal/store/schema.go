@@ -1330,6 +1330,12 @@ var pgMarketSectorHeatSchema string
 //go:embed schema_pg/226_market_region_stats_isk_index.sql
 var pgMarketRegionStatsISKIndexSchema string
 
+// Step 227: user_industry_facilities, saved refineries and engineering
+// complexes shared by the Reactions tool and the Build Planner.
+//
+//go:embed schema_pg/227_user_industry_facilities.sql
+var pgUserIndustryFacilitiesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1583,6 +1589,7 @@ func schemaSteps() []schemaStep {
 		{224, "drop_typical_columns", pgDropTypicalColumnsSchema, ""},
 		{225, "market_sector_heat", pgMarketSectorHeatSchema, ""},
 		{226, "market_region_stats_isk_index", pgMarketRegionStatsISKIndexSchema, ""},
+		{227, "user_industry_facilities", pgUserIndustryFacilitiesSchema, ""},
 	}
 }
 

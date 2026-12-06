@@ -1,0 +1,166 @@
+{{define "title"}}Reaction Planner{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Reaction Planner</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{$c := .Ctx}}{{$v := .Planner}}
+<div class="l-page rx">
+{{template "rx-head" $c}}
+
+<form method="get" action="/industry/reactions/plan/" class="l-panel rx-bar rx-planform l-root">
+  {{template "rx-fields" $c}}
+  <div class="rx-planrow">
+    <label class="rx-f rx-f-target"><small>Target</small>
+      <select name="target" data-autosubmit>
+        {{range $v.Targets}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+      </select>
+    </label>
+    <label class="rx-f"><small>Mode</small>
+      <select name="mode" data-autosubmit>
+        <option value="fill"{{if eq $v.Mode "fill"}} selected{{end}}>Fill free slots</option>
+        <option value="runs"{{if eq $v.Mode "runs"}} selected{{end}}>Target runs</option>
+      </select>
+    </label>
+    {{if eq $v.Mode "runs"}}
+    <label class="rx-f rx-f-num"><small>Runs</small><input type="number" name="runs" min="1" step="1" value="{{$v.RunsText}}"></label>
+    {{else}}
+    <input type="hidden" name="runs" value="{{$v.RunsText}}">
+    <label class="rx-f rx-f-num"><small>Window (days)</small><input type="number" name="days" min="0.1" max="60" step="any" value="{{$v.DaysText}}"></label>
+    {{end}}
+    <label class="rx-f rx-f-num"><small>Free slots</small><input type="number" name="slots" min="1" max="500" step="1" value="{{$v.SlotsText}}"></label>
+    <label class="rx-f"><small>Max job</small>
+      <select name="maxjob" data-autosubmit>{{range $v.MaxJobs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    <label class="rx-f"><small>Stages</small>
+      <select name="stages" data-autosubmit>{{range $v.Stages}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+    <label class="rx-f"><small>Split for free slots</small>
+      <select name="minsplit" data-autosubmit>{{range $v.MinSplits}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </label>
+  </div>
+  <div class="rx-planrow">
+    <label class="rx-check"><input type="checkbox" name="sub" value="1"{{if $v.Sub}} checked{{end}} data-autosubmit><input type="hidden" name="sub" value="0"> Subtract running jobs</label>
+    {{if $c.Chars}}<label class="rx-check"><input type="checkbox" name="hangar" value="1"{{if $v.Hangar}} checked{{end}} data-autosubmit><input type="hidden" name="hangar" value="0"> Subtract hangar stock</label>{{end}}
+    <details class="rx-paste"{{if $v.Paste}} open{{end}}>
+      <summary>Paste stock</summary>
+      <label><small>Inventory lines (name and quantity)</small>
+        <textarea name="paste" rows="5" maxlength="8000" placeholder="Hexite&#9;2400">{{$v.Paste}}</textarea></label>
+    </details>
+    {{if $v.BuyCats}}<input type="hidden" name="buy" value="{{$v.BuyCats}}">{{end}}
+    {{if $v.Overrides}}<input type="hidden" name="o" value="{{$v.Overrides}}">{{end}}
+    <button class="btn" type="submit">Plan</button>
+    {{if $v.OptimizeHref}}<a class="btn btn-quiet" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
+  </div>
+</form>
+
+{{template "rx-facsum" $c}}
+{{if $v.Warn}}<p class="warn-note">{{$v.Warn}}</p>{{end}}
+{{if $v.Liquidity}}<p class="warn-note">{{$v.Liquidity}}</p>{{end}}
+{{if $v.Note}}<p class="notice"><small>{{$v.Note}}</small></p>{{end}}
+
+{{if $v.KPIs}}
+<div class="l-tiles rx-tiles">
+  {{range $v.KPIs}}<div class="l-stat{{if eq .Tone "good"}} ok{{else if eq .Tone "bad"}} hot{{else if eq .Tone "warn"}} warn{{end}}">
+    <span class="l-stat-label">{{.Label}}</span>
+    <span class="l-stat-value">{{.Value}}</span>
+    <span class="l-stat-sub">{{.Sub}}</span>
+  </div>{{end}}
+</div>
+
+<section class="l-panel rx-chain" aria-labelledby="rx-chain-h">
+  <div class="rx-panel-head">
+    <h2 id="rx-chain-h">Reaction chain</h2>
+    {{if $v.Cats}}<div class="rx-cats">{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a> <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}</div>{{end}}
+  </div>
+  <div class="rx-map">
+    {{range $v.Map}}
+    <section class="plan-stage{{if .Dense}} plan-stage-dense{{end}}" data-depth="{{.Depth}}" aria-label="{{.Label}}">
+      <h3 class="rx-h rx-stage-h">{{.Label}}</h3>
+      <div class="plan-stage-cards rx-stage-cards">
+        {{range .Cards}}
+        <div class="plan-node {{if .Buy}}plan-buy{{else}}plan-build{{end}}{{if .Have}} plan-have{{end}}">
+          <div class="plan-node-main">
+            <div class="plan-node-top">
+              {{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}
+              <span class="plan-chips">{{if .ToggleHref}}<a class="plan-chip plan-chipbtn" href="{{.ToggleHref}}" aria-label="Switch {{.Name}} to {{.ToggleTo}}">{{.Chip}}</a>{{else}}<span class="plan-chip">{{.Chip}}</span>{{end}}{{if .Running}}<span class="plan-flag rx-flag-run">{{.Running}}</span>{{end}}</span>
+            </div>
+            <div class="plan-node-meta"><span class="plan-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
+            <div class="plan-bar"><div class="plan-fill{{if .Buy}} plan-buy{{end}}" data-w="{{.W}}"></div></div>
+          </div>
+        </div>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+  </div>
+  <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
+</section>
+
+<div class="l-switcher rx-cols">
+<div class="l-stack">
+<section class="l-panel rx-installed" aria-labelledby="rx-inst-h">
+  <div class="rx-panel-head"><h2 id="rx-inst-h">Installed reaction jobs <small>{{len $v.Installed}}</small></h2>{{if $v.SignedIn}}<a class="btn btn-quiet small" href="/industry/jobs/">My Jobs</a>{{end}}</div>
+  {{if $v.Installed}}
+  <div class="tw"><table class="rx-table">
+    <thead><tr><th class="card-title">Product</th><th>Pilot</th><th class="num">Runs</th><th class="num">Output</th><th class="num card-figure">Ends in</th></tr></thead>
+    <tbody>{{range $v.Installed}}<tr>
+      <td>{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "sm").WithSub .Category)}}{{if .InChain}} <span class="badge rx-tone-info">In this chain</span>{{end}}</td>
+      <td>{{.Pilot}}</td>
+      <td class="num">{{.Runs}}</td>
+      <td class="num">{{.Units}}</td>
+      <td class="num">{{if .Until}}<span class="countdown" data-finish="{{.Until}}">{{.Ends}}</span>{{else}}{{.Ends}}{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{end}}
+  <p class="field-hint">{{$v.InstalledNote}}</p>
+</section>
+
+<section class="l-panel rx-shop" aria-labelledby="rx-shop-h">
+  <div class="rx-panel-head">
+    <h2 id="rx-shop-h">Shopping list <small>{{$v.ShopTotal}}</small></h2>
+    {{if $v.Multibuy}}<button type="button" class="btn small" data-copy data-copy-from="rx-multibuy">Copy multibuy</button>{{end}}
+  </div>
+  {{if $v.Shop}}
+  <div class="tw"><table class="rx-table">
+    <thead><tr><th class="card-title">Material</th><th class="num">Need</th><th class="num">In stock</th><th class="num">To buy</th><th class="num card-figure">Cost</th></tr></thead>
+    <tbody>{{range $v.Shop}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Need}}</td><td class="num">{{.Stock}}</td><td class="num">{{.ToBuy}}</td><td class="num">{{.Cost}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if $v.Multibuy}}<details class="rx-mb"><summary>Multibuy text</summary><pre class="rx-multibuy" id="rx-multibuy">{{$v.Multibuy}}</pre></details>{{end}}
+  {{else}}<p class="field-hint">Nothing to buy: stock and running jobs cover the chain.</p>{{end}}
+  {{if $v.HangarNote}}<p class="field-hint">{{$v.HangarNote}}</p>{{end}}
+</section>
+</div>
+
+<div class="l-stack">
+<section class="l-panel rx-sched" aria-labelledby="rx-sched-h">
+  <div class="rx-panel-head"><h2 id="rx-sched-h">Job schedule</h2><span class="field-hint">{{$v.SchedNote}}</span></div>
+  {{if $v.Finish}}<p class="rx-finish">{{$v.Finish}}</p>{{end}}
+  {{if $v.Schedule}}
+  <ul class="rx-sched-list">
+    {{range $v.Schedule}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Category}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+  </ul>
+  <p class="field-hint">Start the deepest stage first: its output feeds the stage above.</p>
+  {{else}}<p class="field-hint">No jobs to start.</p>{{end}}
+  {{if $v.Assign}}
+  <h3 class="rx-h">By pilot</h3>
+  <ul class="rx-sched-list">
+    {{range $v.Assign}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Slots}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+  </ul>
+  {{end}}
+</section>
+
+{{if $v.Excess}}
+<section class="l-panel rx-excess" aria-labelledby="rx-excess-h">
+  <h2 id="rx-excess-h">Excess intermediates</h2>
+  <div class="tw"><table class="rx-table">
+    <thead><tr><th class="card-title">Product</th><th class="num">Units</th><th class="num card-figure">Value</th></tr></thead>
+    <tbody>{{range $v.Excess}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Units}}</td><td class="num">{{.Value}}</td></tr>{{end}}</tbody>
+  </table></div>
+  <p class="field-hint">Whole runs make more than the chain needs; the rest stays in your hangar for the next batch.</p>
+</section>
+{{end}}
+</div>
+</div>
+{{end}}
+<p class="field-hint rx-foot">Profit is for the whole batch before stock and running jobs: inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}} in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}. Hauling loads assume 62,500 m³ per DST and 360,000 m³ per jump freighter.</p>
+</div>
+{{end}}

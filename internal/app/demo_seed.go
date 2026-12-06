@@ -237,6 +237,8 @@ func (s *demoSeed) resolve(ctx context.Context) error {
 		"Power Grid Management", "Navigation", "Afterburner", "Trade", "Retail",
 		"Broker Relations", "Accounting", "Cybernetics", "Biology",
 		"Capital Industrial Ships",
+		// The corp refinery and its running reactions.
+		"Tatara", "Hexite", "Hexite Reaction Formula", "Ferrogel", "Ferrogel Reaction Formula",
 	}
 	// Every wanted type in two queries (the SDE table, then
 	// the name cache for what it lacks) instead of up to two
@@ -1208,6 +1210,10 @@ func (s *demoSeed) writePilotOneIndustry(ctx context.Context) error {
 		{JobID: 8800009005, ActivityID: 8, BlueprintTypeID: s.typeID("Hobgoblin I Blueprint"), BlueprintID: demoItemBase + 506, BlueprintLocationID: s.jitaStationID, OutputLocationID: s.jitaStationID, FacilityID: s.jitaStationID, StationID: s.jitaStationID, InstallerID: id, Runs: 4, LicensedRuns: 4, Probability: 0.425, Status: "active", StartDate: s.rfc(now.Add(-7 * hour)), EndDate: s.rfc(now.Add(19 * hour)), Duration: 93600, Cost: 412000, ProductTypeID: s.typeID("Hobgoblin II Blueprint")},
 		{JobID: 8800009006, ActivityID: 1, BlueprintTypeID: s.typeID("Gyrostabilizer II Blueprint"), BlueprintID: demoItemBase + 507, BlueprintLocationID: s.jitaStationID, OutputLocationID: s.jitaStationID, FacilityID: s.jitaStationID, StationID: s.jitaStationID, InstallerID: id, Runs: 10, LicensedRuns: 10, Status: "ready", StartDate: s.rfc(now.Add(-26 * hour)), EndDate: s.rfc(now.Add(-3 * hour)), Duration: 82800, Cost: 1140000, ProductTypeID: s.typeID("Gyrostabilizer II")},
 		{JobID: 8800009007, ActivityID: 1, BlueprintTypeID: s.typeID("Scourge Heavy Missile Blueprint"), BlueprintID: demoItemBase + 508, BlueprintLocationID: s.jitaStationID, OutputLocationID: s.jitaStationID, FacilityID: s.jitaStationID, StationID: s.jitaStationID, InstallerID: id, Runs: 50, LicensedRuns: 50, SuccessfulRuns: 50, Status: "delivered", StartDate: s.rfc(now.Add(-4 * day)), EndDate: s.rfc(now.Add(-3 * day)), CompletedDate: s.rfc(now.Add(-3 * day)), Duration: 90000, Cost: 286000, ProductTypeID: s.typeID("Scourge Heavy Missile"), CompletedCharacterID: id},
+		// Reactions running in the corp Tatara: the Reactions pages
+		// net them out of a plan and count them against the slots.
+		{JobID: 8800009009, ActivityID: 11, BlueprintTypeID: s.typeID("Hexite Reaction Formula"), BlueprintID: demoItemBase + 510, BlueprintLocationID: 1035000000103, OutputLocationID: 1035000000103, FacilityID: 1035000000103, InstallerID: id, Runs: 16, LicensedRuns: 16, Status: "active", StartDate: s.rfc(now.Add(-14 * hour)), EndDate: s.rfc(now.Add(7 * hour)), Duration: 75600, Cost: 2140000, ProductTypeID: s.typeID("Hexite")},
+		{JobID: 8800009010, ActivityID: 11, BlueprintTypeID: s.typeID("Ferrogel Reaction Formula"), BlueprintID: demoItemBase + 511, BlueprintLocationID: 1035000000103, OutputLocationID: 1035000000103, FacilityID: 1035000000103, InstallerID: id, Runs: 17, LicensedRuns: 17, Status: "active", StartDate: s.rfc(now.Add(-18 * hour)), EndDate: s.rfc(now.Add(4*hour + 12*time.Minute)), Duration: 81000, Cost: 6380000, ProductTypeID: s.typeID("Ferrogel")},
 		{JobID: 8800009008, ActivityID: 1, BlueprintTypeID: s.typeID("Hobgoblin II Blueprint"), BlueprintID: demoItemBase + 509, BlueprintLocationID: s.jitaStationID, OutputLocationID: s.jitaStationID, FacilityID: s.jitaStationID, StationID: s.jitaStationID, InstallerID: id, Runs: 10, LicensedRuns: 10, SuccessfulRuns: 10, Status: "delivered", StartDate: s.rfc(now.Add(-6 * day)), EndDate: s.rfc(now.Add(-5 * day)), CompletedDate: s.rfc(now.Add(-5 * day)), Duration: 64800, Cost: 512000, ProductTypeID: s.typeID("Hobgoblin II"), CompletedCharacterID: id},
 	}
 	// A job whose blueprint this SDE does not know is left out.
@@ -2466,8 +2472,8 @@ func (s *demoSeed) writeCorpSnapshots(ctx context.Context, viewerID int64) error
 	if err := s.snap(ctx, viewerID, esi.SnapCorpAssets, corpAssets); err != nil {
 		return err
 	}
-	// Two structures so the Structures page shows its states: a
-	// healthy Astrahus, and a Raitaru low on fuel with a service off.
+	// Structures so the Structures page shows its states: a healthy
+	// Astrahus, a Raitaru low on fuel with a service off, and a Tatara.
 	reinforceHour := int64(19)
 	corpStructures := esi.CorpStructures{
 		{StructureID: 1035000000101, TypeID: s.typeID("Astrahus"), SystemID: s.tamaSystemID, CorporationID: demoCorpID,
@@ -2476,6 +2482,11 @@ func (s *demoSeed) writeCorpSnapshots(ctx context.Context, viewerID int64) error
 		{StructureID: 1035000000102, TypeID: s.typeID("Raitaru"), SystemID: s.jitaSystemID, CorporationID: demoCorpID,
 			Name: "Jita - TPC Workshop", State: "shield_vulnerable", FuelExpires: s.rfc(now.Add(4*day + 6*hour)), ReinforceHour: &reinforceHour,
 			Services: []esi.CorpStructureService{{Name: "Manufacturing (Standard)", State: "online"}, {Name: "Invention", State: "offline"}}},
+		// A refinery with its reactors online: the Reactions pages
+		// offer it as a facility.
+		{StructureID: 1035000000103, TypeID: s.typeID("Tatara"), SystemID: s.tamaSystemID, CorporationID: demoCorpID,
+			Name: "Tama - TPC Moon Forge", State: "shield_vulnerable", FuelExpires: s.rfc(now.Add(17 * day)), ReinforceHour: &reinforceHour,
+			Services: []esi.CorpStructureService{{Name: "Composite Reactions", State: "online"}, {Name: "Biochemical Reactions", State: "online"}, {Name: "Moon Drilling", State: "online"}}},
 	}
 	if err := s.snap(ctx, viewerID, esi.SnapCorpStructures, corpStructures); err != nil {
 		return err

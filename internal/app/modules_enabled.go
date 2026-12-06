@@ -22,6 +22,7 @@ import (
 	"evesynapse/internal/app/orders"
 	"evesynapse/internal/app/piplanner"
 	"evesynapse/internal/app/publicfits"
+	"evesynapse/internal/app/reactions"
 	"evesynapse/internal/app/restock"
 	"evesynapse/internal/app/scanner"
 	"evesynapse/internal/app/skillplans"
@@ -46,6 +47,7 @@ import (
 func init() {
 	registerModules([]module.Module{
 		buildplanner.Module,
+		reactions.Module,
 		fitting.Module,
 		publicfits.Module,
 		skillplans.Module,
