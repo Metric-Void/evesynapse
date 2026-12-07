@@ -270,7 +270,7 @@
 }
 
 .cmap-wire-skip {
-  opacity: 0.72;
+  opacity: 0;
 }
 
 .cmap-wire-dot {
@@ -280,6 +280,7 @@
 
 .cmap.cmap-focus .cmap-wire { opacity: 0.16; }
 .cmap.cmap-focus .cmap-wire-dot { opacity: 0.16; }
+.cmap.cmap-focus .cmap-wire-skip { opacity: 0; }
 .cmap.cmap-focus .cmap-wire.cmap-wire-hi { opacity: 1; stroke: var(--gold); stroke-width: 1.75; }
 .cmap.cmap-focus .cmap-wire-dot.cmap-wire-hi { opacity: 1; fill: var(--gold); }
 
