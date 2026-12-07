@@ -115,7 +115,10 @@
 <section class="l-panel rx-shop" aria-labelledby="rx-shop-h">
   <div class="rx-panel-head">
     <h2 id="rx-shop-h">Shopping list <small>{{$v.ShopTotal}}</small></h2>
-    {{if $v.Multibuy}}<button type="button" class="btn small" data-copy data-copy-from="rx-multibuy">Copy multibuy</button>{{end}}
+    {{if $v.Multibuy}}<div class="rx-shop-act">
+      <button type="button" class="btn small" data-copy data-copy-from="rx-multibuy">Copy multibuy</button>
+      {{if $v.SignedIn}}<form method="post" action="/market/baskets/" class="rx-basket-form"><input type="hidden" name="name" value="{{$v.BasketName}}"><input type="hidden" name="region" value="{{$c.RegionID}}"><input type="hidden" name="items" value="{{$v.Multibuy}}"><button type="submit" class="btn btn-quiet small">Save as Market Basket</button></form>{{end}}
+    </div>{{end}}
   </div>
   {{if $v.Shop}}
   <div class="tw"><table class="rx-table">

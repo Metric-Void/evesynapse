@@ -1347,6 +1347,16 @@ var pgBlueprintMaterialsByMaterialSchema string
 //go:embed schema_pg/229_user_reaction_prefs.sql
 var pgUserReactionPrefsSchema string
 
+// Step 230: corporation refinery rig tiers detected during corp assets ingest.
+//
+//go:embed schema_pg/230_corp_structure_rigs.sql
+var pgCorpStructureRigsSchema string
+
+// Step 231: industry job duration and slot-seconds in profit summary.
+//
+//go:embed schema_pg/231_industry_job_durations.sql
+var pgIndustryJobDurationsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1603,6 +1613,8 @@ func schemaSteps() []schemaStep {
 		{227, "user_industry_facilities", pgUserIndustryFacilitiesSchema, ""},
 		{228, "blueprint_materials_by_material", pgBlueprintMaterialsByMaterialSchema, ""},
 		{229, "user_reaction_prefs", pgUserReactionPrefsSchema, ""},
+		{230, "corp_structure_rigs", pgCorpStructureRigsSchema, ""},
+		{231, "industry_job_durations", pgIndustryJobDurationsSchema, ""},
 	}
 }
 

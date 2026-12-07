@@ -7,14 +7,15 @@
 -- were kept (blueprint_type_id 0) takes them on its next sighting.
 INSERT INTO ledger_jobs (owner_kind, owner_id, job_id, at, activity_id, product_type_id, units, output_value, materials_cost, priced,
                          blueprint_type_id, runs, me, me_source, material_bonus, bonus_source, facility_id, installed_at,
-                         job_cost, eiv, price_region, inputs_at_time, inputs_source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                         job_cost, eiv, price_region, inputs_at_time, inputs_source, duration_seconds)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 ON CONFLICT (owner_kind, owner_id, job_id) DO UPDATE SET
     blueprint_type_id = excluded.blueprint_type_id, runs = excluded.runs, me = excluded.me, me_source = excluded.me_source,
     material_bonus = excluded.material_bonus, bonus_source = excluded.bonus_source, facility_id = excluded.facility_id,
     installed_at = excluded.installed_at, job_cost = excluded.job_cost, eiv = excluded.eiv, price_region = excluded.price_region,
-    inputs_at_time = excluded.inputs_at_time, inputs_source = excluded.inputs_source
-WHERE ledger_jobs.blueprint_type_id = 0;
+    inputs_at_time = excluded.inputs_at_time, inputs_source = excluded.inputs_source,
+    duration_seconds = CASE WHEN excluded.duration_seconds > 0 THEN excluded.duration_seconds ELSE ledger_jobs.duration_seconds END
+WHERE ledger_jobs.blueprint_type_id = 0 OR ledger_jobs.duration_seconds = 0;
 
 -- name: UpsertJobMaterialsBatch :exec
 INSERT INTO ledger_job_materials (owner_kind, owner_id, job_id, type_id, quantity, unit_at_time)
@@ -125,7 +126,7 @@ WITH all_jobs AS (
 INSERT INTO industry_bp_summary (pool_kind, pool_id, blueprint_type_id, product_type_id, region_id, side, me, bonus_bp,
     jobs, runs, units, units_sold, units_lost, units_mixed, units_at_market, a_revenue, a_tax, a_cost,
     b_output, b_inputs, b_job, b_priced, b_at_landing, job_cost_per_run, eiv_per_run, tax_rate, broker_rate, folded_at, invention_cost,
-    invention_per_run, invention)
+    invention_per_run, invention, slot_seconds)
 SELECT sqlc.arg(pool_kind)::text, sqlc.arg(pool_id)::bigint, j.blueprint_type_id, MAX(lt.product_type_id),
        sqlc.arg(region_id)::bigint, sqlc.arg(side)::text, MAX(lt.me), MAX(round(lt.material_bonus * 100))::int,
        COUNT(*), SUM(j.runs), SUM(j.units),
@@ -137,7 +138,11 @@ SELECT sqlc.arg(pool_kind)::text, sqlc.arg(pool_id)::bigint, j.blueprint_type_id
        sqlc.arg(tax_rate)::float8, sqlc.arg(broker_rate)::float8, sqlc.arg(folded_at)::timestamptz,
        SUM(j.runs * j.inv_per_run), MAX(j.inv_per_run),
        CASE WHEN EXISTS (SELECT 1 FROM sde_invention si WHERE si.product_type_id = j.blueprint_type_id)
-            THEN CASE WHEN bool_or(j.inv_found) THEN 'found' ELSE 'missing' END ELSE 'none' END
+            THEN CASE WHEN bool_or(j.inv_found) THEN 'found' ELSE 'missing' END ELSE 'none' END,
+       COALESCE(SUM(CASE WHEN j.duration_seconds > 0 THEN j.duration_seconds
+                         WHEN j.installed_at IS NOT NULL AND j.at > j.installed_at
+                         THEN EXTRACT(EPOCH FROM (j.at - j.installed_at))::bigint
+                         ELSE 0 END), 0)::bigint
 FROM jobs j
 JOIN latest lt ON lt.blueprint_type_id = j.blueprint_type_id
 LEFT JOIN (

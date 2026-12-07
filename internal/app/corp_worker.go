@@ -121,6 +121,10 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 				app.seedStructurePlaceNames(ctx, ch)
 				// And its Ansiblexes, for the whole alliance's map.
 				app.storeCorpBridges(ctx, ch, corpID)
+				app.storeCorpRefineryRigs(ctx, ch, corpID)
+			}
+			if kind == esi.SnapCorpAssets {
+				app.storeCorpRefineryRigs(ctx, ch, corpID)
 			}
 		case corpFetchLimited:
 			return refreshed
@@ -455,6 +459,89 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	}
 	if stored > 0 {
 		logging.Infof("worker: stored %d corp asset name(s) for corporation %d", stored, corpID)
+	}
+}
+
+// storeCorpRefineryRigs records the reaction rig tiers fitted to each
+// corporation refinery when corp assets sync, so the Reactions pages
+// read a small indexed table instead of scanning corp assets at render.
+func (app *Application) storeCorpRefineryRigs(ctx context.Context, ch db.Character, corpID int64) {
+	var items []esi.Asset
+	if !app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapCorpAssets, &items) {
+		return
+	}
+	type rigPair struct {
+		me int // 0 none, 1 t1, 2 t2
+		te int
+	}
+	byStruct := map[int64]*rigPair{}
+	var structs esi.CorpStructures
+	if app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapCorpStructures, &structs) {
+		for _, s := range structs {
+			if s.TypeID == 35835 || s.TypeID == 35836 {
+				byStruct[s.StructureID] = &rigPair{}
+			}
+		}
+	}
+	for _, a := range items {
+		if !strings.HasPrefix(a.LocationFlag, "RigSlot") {
+			continue
+		}
+		me, te := reactorRigTier(a.TypeID)
+		if me == 0 && te == 0 {
+			continue
+		}
+		p := byStruct[a.LocationID]
+		if p == nil {
+			p = &rigPair{}
+			byStruct[a.LocationID] = p
+		}
+		if me > p.me {
+			p.me = me
+		}
+		if te > p.te {
+			p.te = te
+		}
+	}
+	tierStr := func(v int) string {
+		switch v {
+		case 2:
+			return "t2"
+		case 1:
+			return "t1"
+		default:
+			return "none"
+		}
+	}
+	for sid, p := range byStruct {
+		_ = app.queries.UpsertCorpStructureRig(ctx, db.UpsertCorpStructureRigParams{
+			StructureID: sid,
+			CorpID:      corpID,
+			MeRig:       tierStr(p.me),
+			TeRig:       tierStr(p.te),
+			RigsKnown:   true,
+		})
+	}
+}
+
+// reactorRigTier maps Standup Reactor rig type IDs to (ME tier, TE tier)
+// where 0=none, 1=T1, 2=T2. L-Set Tatara rigs apply to both ME and TE.
+func reactorRigTier(typeID int64) (me, te int) {
+	switch typeID {
+	case 46496: // Standup L-Set Reactor Efficiency I
+		return 1, 1
+	case 46497: // Standup L-Set Reactor Efficiency II
+		return 2, 2
+	case 46486, 46490, 46494: // Standup M-Set Composite/Hybrid/Biochemical ME I
+		return 1, 0
+	case 46487, 46491, 46495: // Standup M-Set Composite/Hybrid/Biochemical ME II
+		return 2, 0
+	case 46484, 46488, 46492: // Standup M-Set Composite/Hybrid/Biochemical TE I
+		return 0, 1
+	case 46485, 46489, 46493: // Standup M-Set Composite/Hybrid/Biochemical TE II
+		return 0, 2
+	default:
+		return 0, 0
 	}
 }
 

@@ -201,7 +201,7 @@
 {{if .Blueprints}}
 <div class="tw">
 <table>
-  <thead><tr><th>Blueprint output</th><th class="mt-num">Runs</th><th class="mt-num">Built</th><th class="mt-num">Sold</th><th class="mt-num">Realized</th><th class="mt-num">At the time</th><th class="mt-num">At today's prices</th><th class="mt-num">Since then</th></tr></thead>
+  <thead><tr><th>Blueprint output</th><th class="mt-num">Runs</th><th class="mt-num">Built</th><th class="mt-num">Sold</th><th class="mt-num">Realized</th><th class="mt-num">ISK / slot / day</th><th class="mt-num">At the time</th><th class="mt-num">At today's prices</th><th class="mt-num">Since then</th></tr></thead>
   <tbody>
   {{range .Blueprints}}
     <tr>
@@ -210,6 +210,7 @@
       <td class="mt-num">{{.Built}}</td>
       <td class="mt-num">{{.Sold}}{{if .Lost}}<br><small class="mt-reqs">{{.Lost}} lost</small>{{end}}{{if .Built}}<br><svg class="pf-prop" viewBox="0 0 120 8" width="120" height="8" aria-hidden="true"><rect class="pf-prop-track" x="0" y="0" width="120" height="8"/><rect class="sem-kept" x="0" y="0" width="{{printf "%.1f" .SoldW}}" height="8"/></svg>{{end}}{{if .Stock}}<br><small class="mt-reqs">{{if .StockHref}}<a href="{{.StockHref}}">{{.Stock}} still in stock</a>{{else}}{{.Stock}} still in stock{{end}}{{if .StockISK}}, worth {{.StockISK}} at the time{{end}}</small>{{end}}</td>
       <td class="mt-num">{{if .Realized}}<strong class="{{if eq .RealizedDir "up"}}sem-kept-tx{{else if eq .RealizedDir "down"}}sem-lost-tx{{end}}">{{.Realized}}</strong>{{else}}<small class="mt-reqs">nothing sold yet</small>{{end}}</td>
+      <td class="mt-num">{{if .SlotDay}}<span class="mt-chg {{.SlotDayDir}}">{{.SlotDay}}</span>{{else}}—{{end}}</td>
       <td class="mt-num">{{if .AtTime}}<span class="mt-chg {{.AtTimeDir}}">{{.AtTime}}</span>{{if .AtTimeNote}}<br><small class="mt-reqs">{{.AtTimeNote}}</small>{{end}}{{else}}<small class="mt-reqs">{{.AtTimeNo}}</small>{{end}}</td>
       <td class="mt-num">{{if .Today}}<span class="mt-chg {{.TodayDir}}">{{.Today}}</span><br><small class="mt-reqs">{{.TodayNote}}</small>{{else}}<small class="mt-reqs">{{.TodayNo}}</small>{{end}}</td>
       <td class="mt-num">{{if .Change}}<span class="mt-chg {{.ChangeDir}}">{{.Change}}</span>{{end}}</td>

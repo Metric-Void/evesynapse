@@ -146,7 +146,7 @@ func (q *Queries) DeleteJobOutputLinksFrom(ctx context.Context, arg DeleteJobOut
 
 const foldIndustrySummary = `-- name: FoldIndustrySummary :exec
 WITH all_jobs AS (
-    SELECT j.owner_kind, j.owner_id, j.job_id, j.at, j.activity_id, j.product_type_id, j.units, j.output_value, j.materials_cost, j.priced, j.blueprint_type_id, j.runs, j.me, j.me_source, j.material_bonus, j.bonus_source, j.facility_id, j.installed_at, j.job_cost, j.eiv, j.price_region, j.inputs_at_time, j.inputs_source,
+    SELECT j.owner_kind, j.owner_id, j.job_id, j.at, j.activity_id, j.product_type_id, j.units, j.output_value, j.materials_cost, j.priced, j.blueprint_type_id, j.runs, j.me, j.me_source, j.material_bonus, j.bonus_source, j.facility_id, j.installed_at, j.job_cost, j.eiv, j.price_region, j.inputs_at_time, j.inputs_source, j.duration_seconds,
            COALESCE((SELECT SUM(m.fifo_cost + GREATEST(m.quantity - m.fifo_qty, 0) * m.unit_at_time)
                      FROM ledger_job_materials m
                      WHERE m.owner_kind = j.owner_kind AND m.owner_id = j.owner_id AND m.job_id = j.job_id), 0) AS mat_actual,
@@ -162,7 +162,7 @@ WITH all_jobs AS (
     FROM all_jobs WHERE activity_id = 8
     GROUP BY product_type_id
 ), jobs AS (
-    SELECT a.owner_kind, a.owner_id, a.job_id, a.at, a.activity_id, a.product_type_id, a.units, a.output_value, a.materials_cost, a.priced, a.blueprint_type_id, a.runs, a.me, a.me_source, a.material_bonus, a.bonus_source, a.facility_id, a.installed_at, a.job_cost, a.eiv, a.price_region, a.inputs_at_time, a.inputs_source, a.mat_actual, a.mat_at_market, COALESCE(inv.per_run, 0) AS inv_per_run, inv.per_run IS NOT NULL AS inv_found
+    SELECT a.owner_kind, a.owner_id, a.job_id, a.at, a.activity_id, a.product_type_id, a.units, a.output_value, a.materials_cost, a.priced, a.blueprint_type_id, a.runs, a.me, a.me_source, a.material_bonus, a.bonus_source, a.facility_id, a.installed_at, a.job_cost, a.eiv, a.price_region, a.inputs_at_time, a.inputs_source, a.duration_seconds, a.mat_actual, a.mat_at_market, COALESCE(inv.per_run, 0) AS inv_per_run, inv.per_run IS NOT NULL AS inv_found
     FROM all_jobs a LEFT JOIN inv ON inv.t2_blueprint = a.blueprint_type_id
     WHERE a.activity_id IN (1, 11)
 ), links AS (
@@ -191,7 +191,7 @@ WITH all_jobs AS (
 INSERT INTO industry_bp_summary (pool_kind, pool_id, blueprint_type_id, product_type_id, region_id, side, me, bonus_bp,
     jobs, runs, units, units_sold, units_lost, units_mixed, units_at_market, a_revenue, a_tax, a_cost,
     b_output, b_inputs, b_job, b_priced, b_at_landing, job_cost_per_run, eiv_per_run, tax_rate, broker_rate, folded_at, invention_cost,
-    invention_per_run, invention)
+    invention_per_run, invention, slot_seconds)
 SELECT $1::text, $2::bigint, j.blueprint_type_id, MAX(lt.product_type_id),
        $3::bigint, $4::text, MAX(lt.me), MAX(round(lt.material_bonus * 100))::int,
        COUNT(*), SUM(j.runs), SUM(j.units),
@@ -203,7 +203,11 @@ SELECT $1::text, $2::bigint, j.blueprint_type_id, MAX(lt.product_type_id),
        $5::float8, $6::float8, $7::timestamptz,
        SUM(j.runs * j.inv_per_run), MAX(j.inv_per_run),
        CASE WHEN EXISTS (SELECT 1 FROM sde_invention si WHERE si.product_type_id = j.blueprint_type_id)
-            THEN CASE WHEN bool_or(j.inv_found) THEN 'found' ELSE 'missing' END ELSE 'none' END
+            THEN CASE WHEN bool_or(j.inv_found) THEN 'found' ELSE 'missing' END ELSE 'none' END,
+       COALESCE(SUM(CASE WHEN j.duration_seconds > 0 THEN j.duration_seconds
+                         WHEN j.installed_at IS NOT NULL AND j.at > j.installed_at
+                         THEN EXTRACT(EPOCH FROM (j.at - j.installed_at))::bigint
+                         ELSE 0 END), 0)::bigint
 FROM jobs j
 JOIN latest lt ON lt.blueprint_type_id = j.blueprint_type_id
 LEFT JOIN (
@@ -594,7 +598,7 @@ func (q *Queries) ListIndustryRecipeKeys(ctx context.Context, regionID int64) ([
 }
 
 const listIndustrySummary = `-- name: ListIndustrySummary :many
-SELECT s.pool_kind, s.pool_id, s.blueprint_type_id, s.product_type_id, s.region_id, s.side, s.me, s.bonus_bp, s.jobs, s.runs, s.units, s.units_sold, s.units_lost, s.units_mixed, s.units_at_market, s.a_revenue, s.a_tax, s.a_cost, s.b_output, s.b_inputs, s.b_job, s.b_priced, s.b_at_landing, s.job_cost_per_run, s.eiv_per_run, s.tax_rate, s.broker_rate, s.c_total, s.c_priced, s.c_missing_type_id, s.c_fallback, s.c_as_of, s.folded_at, s.invention_cost, s.invention_per_run, s.invention,
+SELECT s.pool_kind, s.pool_id, s.blueprint_type_id, s.product_type_id, s.region_id, s.side, s.me, s.bonus_bp, s.jobs, s.runs, s.units, s.units_sold, s.units_lost, s.units_mixed, s.units_at_market, s.a_revenue, s.a_tax, s.a_cost, s.b_output, s.b_inputs, s.b_job, s.b_priced, s.b_at_landing, s.job_cost_per_run, s.eiv_per_run, s.tax_rate, s.broker_rate, s.c_total, s.c_priced, s.c_missing_type_id, s.c_fallback, s.c_as_of, s.folded_at, s.invention_cost, s.invention_per_run, s.invention, s.slot_seconds,
        CAST(EXISTS (SELECT 1 FROM sde_blueprints b
                     WHERE b.blueprint_type_id = s.blueprint_type_id AND b.is_reaction) AS boolean) AS is_reaction
 FROM industry_bp_summary s
@@ -650,6 +654,7 @@ type ListIndustrySummaryRow struct {
 	InventionCost   float64      `json:"invention_cost"`
 	InventionPerRun float64      `json:"invention_per_run"`
 	Invention       string       `json:"invention"`
+	SlotSeconds     int64        `json:"slot_seconds"`
 	IsReaction      bool         `json:"is_reaction"`
 }
 
@@ -706,6 +711,7 @@ func (q *Queries) ListIndustrySummary(ctx context.Context, arg ListIndustrySumma
 			&i.InventionCost,
 			&i.InventionPerRun,
 			&i.Invention,
+			&i.SlotSeconds,
 			&i.IsReaction,
 		); err != nil {
 			return nil, err
@@ -1400,14 +1406,15 @@ const upsertLedgerJob = `-- name: UpsertLedgerJob :exec
 
 INSERT INTO ledger_jobs (owner_kind, owner_id, job_id, at, activity_id, product_type_id, units, output_value, materials_cost, priced,
                          blueprint_type_id, runs, me, me_source, material_bonus, bonus_source, facility_id, installed_at,
-                         job_cost, eiv, price_region, inputs_at_time, inputs_source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                         job_cost, eiv, price_region, inputs_at_time, inputs_source, duration_seconds)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 ON CONFLICT (owner_kind, owner_id, job_id) DO UPDATE SET
     blueprint_type_id = excluded.blueprint_type_id, runs = excluded.runs, me = excluded.me, me_source = excluded.me_source,
     material_bonus = excluded.material_bonus, bonus_source = excluded.bonus_source, facility_id = excluded.facility_id,
     installed_at = excluded.installed_at, job_cost = excluded.job_cost, eiv = excluded.eiv, price_region = excluded.price_region,
-    inputs_at_time = excluded.inputs_at_time, inputs_source = excluded.inputs_source
-WHERE ledger_jobs.blueprint_type_id = 0
+    inputs_at_time = excluded.inputs_at_time, inputs_source = excluded.inputs_source,
+    duration_seconds = CASE WHEN excluded.duration_seconds > 0 THEN excluded.duration_seconds ELSE ledger_jobs.duration_seconds END
+WHERE ledger_jobs.blueprint_type_id = 0 OR ledger_jobs.duration_seconds = 0
 `
 
 type UpsertLedgerJobParams struct {
@@ -1434,6 +1441,7 @@ type UpsertLedgerJobParams struct {
 	PriceRegion     int64        `json:"price_region"`
 	InputsAtTime    float64      `json:"inputs_at_time"`
 	InputsSource    string       `json:"inputs_source"`
+	DurationSeconds int64        `json:"duration_seconds"`
 }
 
 // Per-blueprint industry P&L (schema 111): recipe facts on landed
@@ -1466,6 +1474,7 @@ func (q *Queries) UpsertLedgerJob(ctx context.Context, arg UpsertLedgerJobParams
 		arg.PriceRegion,
 		arg.InputsAtTime,
 		arg.InputsSource,
+		arg.DurationSeconds,
 	)
 	return err
 }

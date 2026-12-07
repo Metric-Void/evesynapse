@@ -259,6 +259,10 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
 .plan-origin { margin-top: 0.2rem; font-size: var(--fs-xs); color: var(--muted); }
 .plan-origin-link { color: var(--accent); text-decoration: none; white-space: nowrap; }
 .plan-origin-link:hover { text-decoration: underline; }
+.plan-rx-link { display: inline-block; padding: 0.08rem 0.45rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); }
+.plan-rx-link.plan-rx-free { border-color: color-mix(in srgb, var(--plan-build) 70%, transparent); color: var(--plan-build); }
+.plan-rx-link.plan-rx-full { border-color: color-mix(in srgb, var(--plan-risk) 70%, transparent); color: var(--plan-risk); }
+.plan-rx-insp { margin: var(--space-2) 0 0; }
 /* Fitting is driven by vertical room: as the viewport gets
    shorter, every card compacts so more of the map fits before
    any stage has to scroll. */

@@ -64,6 +64,7 @@ type plannerView struct {
 	Shop              []shopRow
 	Multibuy          string
 	ShopTotal         string
+	BasketName        string
 	Excess            []excessRow
 	Schedule          []schedRow
 	SchedNote         string
@@ -645,6 +646,11 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 	}
 	v.Multibuy = strings.TrimRight(mb.String(), "\n")
 	v.ShopTotal = isk(shopCost)
+	bName := v.Target + " (" + plural(int(plan.TargetRuns), "run") + ") inputs"
+	if runes := []rune(bName); len(runes) > 60 {
+		bName = string(runes[:60])
+	}
+	v.BasketName = bName
 	jobFees := "-"
 	if ne.FeesKnown {
 		jobFees = isk(ne.JobFees)

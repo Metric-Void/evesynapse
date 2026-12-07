@@ -38,6 +38,7 @@ const (
 	widgetFleet       = "fleet"
 	widgetNetWorth    = "networth"
 	widgetIndustry    = "industry"
+	widgetReactions   = "reactions"
 	widgetProdLine    = "prodline"
 	widgetMarket      = "market"
 	widgetWatchlist   = "watchlist"

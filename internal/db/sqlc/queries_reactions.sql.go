@@ -134,6 +134,39 @@ func (q *Queries) InsertUserIndustryFacility(ctx context.Context, arg InsertUser
 	return id, err
 }
 
+const listCorpStructureRigs = `-- name: ListCorpStructureRigs :many
+SELECT structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at
+FROM corp_structure_rigs
+WHERE structure_id = ANY($1::bigint[])
+`
+
+func (q *Queries) ListCorpStructureRigs(ctx context.Context, structureIds []int64) ([]CorpStructureRig, error) {
+	rows, err := q.db.Query(ctx, listCorpStructureRigs, structureIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorpStructureRig
+	for rows.Next() {
+		var i CorpStructureRig
+		if err := rows.Scan(
+			&i.StructureID,
+			&i.CorpID,
+			&i.MeRig,
+			&i.TeRig,
+			&i.RigsKnown,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactionCostIndexMedians = `-- name: ListReactionCostIndexMedians :many
 SELECT CAST(CASE WHEN s.system_id BETWEEN 31000000 AND 31999999 THEN 'wh'
                  WHEN s.security <= 0 THEN 'null' ELSE 'low' END AS text) AS band,
@@ -308,6 +341,36 @@ func (q *Queries) UpdateUserIndustryFacility(ctx context.Context, arg UpdateUser
 		arg.FacilityTaxPct,
 		arg.SciOverridePct,
 		arg.IsDefault,
+	)
+	return err
+}
+
+const upsertCorpStructureRig = `-- name: UpsertCorpStructureRig :exec
+INSERT INTO corp_structure_rigs (structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (structure_id) DO UPDATE SET
+    corp_id    = EXCLUDED.corp_id,
+    me_rig     = EXCLUDED.me_rig,
+    te_rig     = EXCLUDED.te_rig,
+    rigs_known = EXCLUDED.rigs_known,
+    updated_at = now()
+`
+
+type UpsertCorpStructureRigParams struct {
+	StructureID int64  `json:"structure_id"`
+	CorpID      int64  `json:"corp_id"`
+	MeRig       string `json:"me_rig"`
+	TeRig       string `json:"te_rig"`
+	RigsKnown   bool   `json:"rigs_known"`
+}
+
+func (q *Queries) UpsertCorpStructureRig(ctx context.Context, arg UpsertCorpStructureRigParams) error {
+	_, err := q.db.Exec(ctx, upsertCorpStructureRig,
+		arg.StructureID,
+		arg.CorpID,
+		arg.MeRig,
+		arg.TeRig,
+		arg.RigsKnown,
 	)
 	return err
 }

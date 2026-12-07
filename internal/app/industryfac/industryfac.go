@@ -159,6 +159,7 @@ func Refineries(ctx context.Context, deps module.Deps, userID int64, characterID
 // has no fittings, so their rigs are not on file.
 func corpRefineries(ctx context.Context, deps module.Deps, characterIDs []int64) []Option {
 	var out []Option
+	var ids []int64
 	seen := map[int64]bool{}
 	for _, id := range characterIDs {
 		var structs esi.CorpStructures
@@ -170,6 +171,7 @@ func corpRefineries(ctx context.Context, deps module.Deps, characterIDs []int64)
 				continue
 			}
 			seen[s.StructureID] = true
+			ids = append(ids, s.StructureID)
 			o := System(ctx, deps, s.SystemID, reactionplan.Facility{Hull: s.TypeID}, sql.NullFloat64{})
 			o.Key, o.Group, o.StructureID = "c:"+strconv.FormatInt(s.StructureID, 10), GroupCorp, s.StructureID
 			o.Name = s.Name
@@ -181,7 +183,50 @@ func corpRefineries(ctx context.Context, deps module.Deps, characterIDs []int64)
 			out = append(out, o)
 		}
 	}
+	if len(ids) > 0 {
+		if rows, err := deps.DB().ListCorpStructureRigs(ctx, ids); err == nil {
+			byID := make(map[int64]db.CorpStructureRig, len(rows))
+			for _, r := range rows {
+				byID[r.StructureID] = r
+			}
+			for i := range out {
+				r, ok := byID[out[i].StructureID]
+				if !ok || !r.RigsKnown {
+					continue
+				}
+				out[i].Fac.MERig = reactionplan.ParseRig(r.MeRig)
+				out[i].Fac.TERig = reactionplan.ParseRig(r.TeRig)
+				out[i].RigsKnown = true
+				out[i].Label = out[i].Name + " (corp, " + corpRigNote(out[i].Fac.MERig, out[i].Fac.TERig) + ")"
+			}
+		}
+	}
 	return out
+}
+
+func corpRigNote(me, te reactionplan.RigTier) string {
+	lbl := func(t reactionplan.RigTier) string {
+		switch t {
+		case reactionplan.RigT2:
+			return "T2"
+		case reactionplan.RigT1:
+			return "T1"
+		default:
+			return "none"
+		}
+	}
+	switch {
+	case me == reactionplan.RigNone && te == reactionplan.RigNone:
+		return "unrigged"
+	case me == te:
+		return lbl(me) + " rigs"
+	case me == reactionplan.RigNone:
+		return lbl(te) + " TE"
+	case te == reactionplan.RigNone:
+		return lbl(me) + " ME"
+	default:
+		return lbl(me) + " ME / " + lbl(te) + " TE"
+	}
 }
 
 // reactorOnline reports whether a corp structure has a reaction

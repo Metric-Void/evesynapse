@@ -9,6 +9,7 @@ import (
 	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
 	"evesynapse/internal/reactionplan"
 )
 
@@ -80,6 +81,32 @@ func planReactionSlots(raw string, data plannerScopeData, owner *db.Character) (
 	}
 	n := reactionplan.Slots(trained[reactionplan.MassReactionsSkill], trained[reactionplan.AdvancedMassReactionSkill])
 	return n, owner.Name + "'s reaction slots (Mass Reactions)."
+}
+
+// planFreeReactionSlots counts how many reaction slots are currently
+// free across the scoped characters, so REACT node links can show
+// free vs full slot availability.
+func (app *planner) planFreeReactionSlots(ctx context.Context, chars []db.Character, data plannerScopeData) (free, total int, known bool) {
+	for _, ch := range chars {
+		trained, ok := data.Skills[ch.CharacterID]
+		if !ok {
+			continue
+		}
+		known = true
+		capSlots := reactionplan.Slots(trained[reactionplan.MassReactionsSkill], trained[reactionplan.AdvancedMassReactionSkill])
+		total += capSlots
+		used := 0
+		var jobs esi.IndustryJobs
+		if app.deps.LoadCorpSnapshot(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs) {
+			for _, j := range jobs {
+				if (j.ActivityID == 9 || j.ActivityID == 11) && j.InstallerID == ch.CharacterID && (j.Status == "active" || j.Status == "ready" || j.Status == "paused") {
+					used++
+				}
+			}
+		}
+		free += max(0, capSlots-used)
+	}
+	return free, total, known
 }
 
 // cloneValues copies a query so a render can rewrite it.

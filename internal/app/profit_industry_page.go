@@ -30,6 +30,7 @@ type profitBlueprintRow struct {
 	SoldW                       float64 // sold share of built, as a bar width in a 120-wide plot
 	Stock, StockISK, StockHref  string  // built minus sold and lost, its at-the-time value, its Open positions anchor
 	Realized, RealizedDir       string
+	SlotDay, SlotDayDir         string
 	RealizedNotes               []string
 	AtTime, AtTimeDir, AtTimeNo string // AtTimeNo: why there is no figure
 	AtTimeNote                  string
@@ -94,6 +95,10 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 		if s.UnitsSold+s.UnitsLost > 0 {
 			a := s.ARevenue - s.ATax - s.ACost
 			row.Realized, row.RealizedDir = signedISK(a), dirOf(a)
+			if s.SlotSeconds > 0 {
+				perDay := a / (float64(s.SlotSeconds) / 86400.0)
+				row.SlotDay, row.SlotDayDir = signedISK(perDay), dirOf(perDay)
+			}
 		}
 		if unsold := s.Units - s.UnitsSold - s.UnitsLost; unsold > 0 {
 			row.RealizedNotes = append(row.RealizedNotes, esi.FormatInt(unsold)+" units not sold yet")

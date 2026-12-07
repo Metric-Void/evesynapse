@@ -77,3 +77,16 @@ ON CONFLICT (user_id) DO UPDATE SET
     sub_running = EXCLUDED.sub_running,
     sub_hangar  = EXCLUDED.sub_hangar,
     updated_at  = now();
+-- name: UpsertCorpStructureRig :exec
+INSERT INTO corp_structure_rigs (structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (structure_id) DO UPDATE SET
+    corp_id    = EXCLUDED.corp_id,
+    me_rig     = EXCLUDED.me_rig,
+    te_rig     = EXCLUDED.te_rig,
+    rigs_known = EXCLUDED.rigs_known,
+    updated_at = now();
+-- name: ListCorpStructureRigs :many
+SELECT structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at
+FROM corp_structure_rigs
+WHERE structure_id = ANY(sqlc.arg(structure_ids)::bigint[]);

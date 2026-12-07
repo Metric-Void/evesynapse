@@ -544,8 +544,13 @@ type planPayload struct {
 	SlotsNote  string  `json:"slotsNote"`
 	// RxSlots and RxSlotsNote: the reaction slots reaction jobs
 	// queue on, beside the manufacturing Slots.
-	RxSlots     int    `json:"rxSlots"`
-	RxSlotsNote string `json:"rxSlotsNote"`
+	RxSlots      int    `json:"rxSlots"`
+	RxSlotsNote  string `json:"rxSlotsNote"`
+	RxEnabled    bool   `json:"rxEnabled,omitempty"`
+	RxFacility   string `json:"rxFac,omitempty"`
+	RxSlotsFree  int    `json:"rxSlotsFree,omitempty"`
+	RxSlotsTotal int    `json:"rxSlotsTotal,omitempty"`
+	RxSlotsKnown bool   `json:"rxSlotsKnown,omitempty"`
 	TimeNote    string `json:"timeNote"`
 	// Owner is the one character the jobs are timed and slotted
 	// as (planOwner); OwnerNote is set when the plan spans more
@@ -1366,6 +1371,9 @@ func (app *planner) buildPlanPayloadView(ctx context.Context, a planPayloadArgs)
 	p.PricesNote = pricesNote
 	p.Slots, p.SlotsNote = slots, slotsNote
 	p.RxSlots, p.RxSlotsNote = rxSlots, rxSlotsNote
+	p.RxEnabled = app.deps.ModuleEnabled("reactions")
+	p.RxFacility = strings.TrimSpace(q.Get("rfac"))
+	p.RxSlotsFree, p.RxSlotsTotal, p.RxSlotsKnown = app.planFreeReactionSlots(ctx, chars, scoped)
 	p.TimeNote = timeNote
 	if owner != nil {
 		p.Owner = owner.Name

@@ -1,0 +1,50 @@
+{{/* Reactions: five forms on the kit. Shows free reaction slots, jobs
+     ready or running (with Re-plan links), and the top sellable
+     formulas for the reader's refinery. */}}
+
+{{define "w-reactions-small"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Known}}
+{{template "w-lead" .Lead}}
+{{with .Best}}<p class="w-note w-keep w-rx-best"><a href="{{.Href}}">{{.Name}}</a> <span class="w-rx-rate">{{.SlotDay}}</span></p>{{end}}
+{{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
+
+{{define "w-reactions-wide"}}<div class="w-body w-split {{.BodyClass}}">{{with .Data}}{{if .Known}}
+<div class="w-side">{{template "w-lead" .Lead}}{{with .Slots}}{{template "w-meters" .}}{{end}}</div>
+<div class="w-rx-side">
+  {{with .Best}}<p class="w-sub">Top for {{$.Data.FacLabel}}</p><p class="w-rx-best"><a href="{{.Href}}">{{.Name}}</a> <span class="w-rx-rate">{{.SlotDay}}</span></p>{{else}}{{template "w-empty" .Empty}}{{end}}
+  {{template "w-note" .Note}}
+</div>
+{{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
+
+{{define "w-reactions-tall"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Known}}
+{{template "w-lead" .Lead}}
+{{with .Best}}<p class="w-note w-keep w-rx-best">Top: <a href="{{.Href}}">{{.Name}}</a> <span class="w-rx-rate">{{.SlotDay}}</span></p>{{end}}
+{{if .Jobs}}{{template "w-reactions-jobs" $}}{{else}}{{template "w-empty" .Empty}}{{end}}
+{{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
+
+{{define "w-reactions-medium"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Known}}
+{{with .Slots}}{{template "w-meters" .}}{{end}}
+{{if .Jobs}}{{template "w-reactions-jobs" $}}{{else}}{{template "w-empty" .Empty}}{{end}}
+{{if .Top}}<h4 class="w-sub">Top for {{.FacLabel}}</h4>{{template "w-reactions-top" .Top}}{{end}}
+{{template "w-note" .Note}}
+{{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
+
+{{define "w-reactions-large"}}<div class="w-body {{.BodyClass}}">{{with .Data}}{{if .Known}}
+<div class="w-cols w-ind-cols">
+  <div class="w-ind-col">
+    {{if .Jobs}}<h4 class="w-sub">Active reaction jobs</h4>{{template "w-reactions-jobs" $}}{{else}}{{template "w-empty" .Empty}}{{end}}
+    {{if .Top}}<h4 class="w-sub">Top for {{.FacLabel}}</h4>{{template "w-reactions-top" .Top}}{{end}}
+  </div>
+  {{with .Pilots}}<div class="w-aside"><h4 class="w-sub">Slots by pilot</h4>
+    <ul class="w-ind-pilots" data-w-fit>{{range .}}<li><span class="w-ind-pilot">{{charLink $.ViewerChars .CharID .Name}}</span>{{range .Meters}}<span class="w-ind-pm {{.Tone}}" title="{{.Name}}: {{.Text}} slots in use"><span class="w-ind-pk">{{.Name}}</span><span class="w-ind-pv">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span></span>{{end}}</li>{{end}}</ul>
+  </div>{{end}}
+</div>
+{{template "w-note" .Note}}
+{{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
+
+{{define "w-reactions-jobs"}}{{$w := .}}<ul class="w-ind-jobs w-ind-compact" data-w-fit>
+{{range $i, $j := .Data.Jobs}}<li{{if ge $i $w.Cap}} data-w-over{{end}}><span class="w-ind-prod"><a href="{{.ReplanHref}}" title="Re-plan {{.Product}}">{{.Product}}</a></span><small class="w-ind-sub">{{charLink $w.ViewerChars .CharID .Char}}</small>{{if .Ready}}<span class="w-ind-ready" title="Finished {{.Ends}}">Ready</span>{{else}}<span class="w-ind-left countdown" data-finish="{{.EndRaw}}" title="{{.Ends}}">{{.Left}}</span>{{end}}</li>{{end}}
+</ul>{{end}}
+
+{{define "w-reactions-top"}}<ul class="w-rx-top">
+{{range .}}<li><a href="{{.Href}}">{{.Name}}</a><span class="w-rx-rate">{{.SlotDay}}</span></li>{{end}}
+</ul>{{end}}

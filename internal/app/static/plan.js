@@ -304,6 +304,26 @@ function subtreeSize(n) {
   return c;
 }
 
+function reactionPlanLink(n, text) {
+  if (!P || !P.rxEnabled) return "";
+  var href = "/industry/reactions/plan/?target=" + encodeURIComponent(n.id);
+  if (n.runs && n.runs > 0) href += "&mode=runs&runs=" + encodeURIComponent(n.runs);
+  if (P.rxFac) href += "&fac=" + encodeURIComponent(P.rxFac);
+  if (P.market && /^\d+$/.test(String(P.market))) href += "&region=" + encodeURIComponent(P.market);
+  var cls = "plan-origin-link plan-rx-link";
+  var title = "Open chain in Reaction Planner";
+  if (P.rxSlotsKnown) {
+    if (P.rxSlotsFree > 0) {
+      cls += " plan-rx-free";
+      title = P.rxSlotsFree + " of " + P.rxSlotsTotal + " reaction slots free: open chain in Reaction Planner";
+    } else {
+      cls += " plan-rx-full";
+      title = "All " + P.rxSlotsTotal + " reaction slots in use: open chain in Reaction Planner";
+    }
+  }
+  return '<a class="' + cls + '" href="' + href + '" title="' + esc(title) + '">' + esc(text) + "</a>";
+}
+
 function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   var d = decide(n, n.path === "0", mask);
   var buying = !n.build || d === "buy";
@@ -333,16 +353,20 @@ function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   } else if (n.short > 0 && n.known) {
     meta = "<small>" + intF(n.short) + " × " + iskC(n.unit) + "</small>";
   }
-  // Origin line: where an unbuildable node comes from. PI
-  // commodities link across to their recipe in the PI planner.
+  // Origin line: where an unbuildable node comes from, or a direct link
+  // into the Reaction Planner for reaction nodes.
   var origin = "";
   if (!n.build && n.origin === "pi") {
     origin = '<div class="plan-origin">Planetary interaction' +
       (n.originTier ? " · " + esc(n.originTier) : "") +
       ' <a class="plan-origin-link" href="/industry/pi/?product=' +
       encodeURIComponent(n.name) + '">Plan it in the PI planner</a></div>';
+  } else if (n.reaction) {
+    var rxLink = reactionPlanLink(n, "Reaction Planner");
+    if (rxLink) origin = '<div class="plan-origin">' + rxLink + "</div>";
   } else if (!n.build && n.origin === "reaction") {
-    origin = '<div class="plan-origin">Reaction product</div>';
+    var rxBuyLink = reactionPlanLink(n, "Open in Reaction Planner");
+    origin = '<div class="plan-origin">Reaction product' + (rxBuyLink ? " " + rxBuyLink : "") + "</div>";
   }
   var bar = "";
   if (d !== "have") {
@@ -532,6 +556,7 @@ function wireMap(host) {
   });
   host.querySelectorAll(".plan-node").forEach(function (el) {
     function pick(ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest("a")) return;
       // Rows are siblings, so the closest card is always this
       // row's own; the guard below keeps that true if markup
       // ever nests again.
@@ -616,6 +641,9 @@ function renderInspector(t) {
   html += '<table class="stat-table"><tbody>' + rows.map(function (r) {
     return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>";
   }).join("") + "</tbody></table>";
+  if ((n.reaction || n.origin === "reaction") && P && P.rxEnabled) {
+    html += '<p class="plan-rx-insp">' + reactionPlanLink(n, "Open chain in Reaction Planner") + "</p>";
+  }
   host.innerHTML = html;
   host.querySelectorAll("[data-plan-make]").forEach(function (btn) {
     btn.addEventListener("click", function () {
