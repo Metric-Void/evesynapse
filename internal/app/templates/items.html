@@ -149,6 +149,9 @@
       {{if $d.BuildPlanURL}}<a class="btn btn-quiet small" href="{{$d.BuildPlanURL}}">Plan manufacturing</a>{{else if $d.BlueprintID}}<a class="btn btn-quiet small" href="/planner/?product={{$d.ID}}">Plan manufacturing</a>{{end}}
       {{if $d.ReactionPlanURL}}<a class="btn btn-quiet small" href="{{$d.ReactionPlanURL}}">Plan reaction</a>{{end}}
       {{if $d.PIPlanURL}}<a class="btn btn-quiet small" href="{{$d.PIPlanURL}}">Plan in PI Planner</a>{{end}}
+      {{if $d.StructuresURL}}<a class="btn btn-quiet small" href="{{$d.StructuresURL}}">Manage in My Structures</a>{{end}}
+      {{if and $d.SkillProfile (moduleOn "skillplans")}}<a class="btn btn-quiet small" href="{{$d.SkillProfile.PlansURL}}">Add to a skill plan</a>{{end}}
+      {{if $d.LPOffers}}<a class="btn btn-quiet small" href="{{$d.LPOffers.BrowseURL}}">View in LP Store</a>{{end}}
       {{with $d.Sheet}}{{if .WorkbenchURL}}<a class="btn btn-quiet small" href="{{.WorkbenchURL}}">Open in the workbench</a>{{end}}{{end}}
     </div>
   </div>
@@ -209,7 +212,15 @@
 {{if $d.PI}}{{template "item-pi" $d.PI}}{{end}}
 {{if and $d.Reprocess $d.Reprocess.IsPrimary}}{{template "item-reprocess" $d.Reprocess}}{{end}}
 
+{{template "item-skill-profile" $d.SkillProfile}}
+
+{{if and $d.Abyssal (or $d.Abyssal.IsMutator $d.Abyssal.IsResult)}}{{template "item-abyssal" $d}}{{end}}
+
 {{template "item-sheet" $d.Sheet}}
+
+{{if and $d.Abyssal $d.Abyssal.IsSource}}{{template "item-abyssal" $d}}{{end}}
+
+{{template "item-lp-offers" $d.LPOffers}}
 
 {{if and (not $bpPairDesc) (or $desc $d.Hubs $insure)}}
 <div class="l-grid ib-desc-hubs">
@@ -295,17 +306,22 @@
 </section>
 {{end}}
 
-{{if $d.UsedIn}}
-<section class="l-panel">
-  <h3>Used in manufacturing <small>{{len $d.UsedIn}}{{if $d.UsedInMore}}+{{end}} {{if and (eq (len $d.UsedIn) 1) (not $d.UsedInMore)}}product{{else}}products{{end}}</small></h3>
+{{template "item-used-in" $d.UsedInSection}}
+{{end}}
+
+{{define "item-used-in"}}{{with .}}
+<section class="l-panel" id="ib-used-in" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Used in manufacturing <small>{{.Total}} {{if eq .Total 1}}product{{else}}products{{end}}</small></h3>
+    {{template "pager" .Pager}}
+  </div>
   <ul class="ib-uses">
-  {{range $d.UsedIn}}<li>{{template "ui-item" (((itemRef .ProductID .ProductName).Sized "sm").ItemPage)}}<span class="ib-qty">{{.PerRun}} per run</span></li>
+  {{range .Rows}}<li>{{template "ui-item" (((itemRef .ProductID .ProductName).Sized "sm").ItemPage)}}<span class="ib-qty">{{.PerRun}} per run</span></li>
   {{end}}
   </ul>
-  {{if $d.UsedInMore}}<p class="ib-note">Showing the first 50; bulk materials feed many more.</p>{{end}}
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
 </section>
-{{end}}
-{{end}}
+{{end}}{{end}}
 
 {{define "item-recipe"}}{{with .}}
 <section class="l-panel ib-recipe">
@@ -410,6 +426,210 @@
   {{range .UsedIn}}<li>{{if .TypeID}}{{template "ui-item" (((itemRef .TypeID .Name).Sized "sm").ItemPage)}}{{else}}<span class="ib-name">{{.Name}}</span>{{end}}<span class="ib-qty">{{.PerCycle}} / cycle · {{.Tier}}</span></li>{{end}}
   </ul>
   {{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-skill-profile"}}{{with .}}
+<section class="l-panel ib-skill">
+  <div class="ib-panel-head">
+    <h3>Training{{if .HasPilot}} <small>{{if .TrainedLevel}}Level {{.TrainedRoman}} ({{.TrainedSP}} SP) on {{.PilotName}}{{else}}Not trained on {{.PilotName}}{{end}}</small>{{end}}</h3>
+    {{if moduleOn "skillplans"}}<a class="btn btn-quiet small" href="{{.PlansURL}}">Add to skill plan</a>{{end}}
+  </div>
+  <div class="l-tiles ib-skill-tiles">
+    <div class="l-stat"><span class="l-stat-label">Rank</span><span class="l-stat-value">{{.Rank}}</span><span class="l-stat-sub">Training multiplier</span></div>
+    <div class="l-stat"><span class="l-stat-label">Primary attribute</span><span class="l-stat-value">{{.PrimaryAttr}}</span><span class="l-stat-sub">100% training weight</span></div>
+    <div class="l-stat"><span class="l-stat-label">Secondary attribute</span><span class="l-stat-value">{{.SecondaryAttr}}</span><span class="l-stat-sub">50% training weight</span></div>
+    <div class="l-stat"><span class="l-stat-label">SP to Level V</span><span class="l-stat-value">{{.TotalSP}}</span><span class="l-stat-sub">Cumulative skill points</span></div>
+  </div>
+  <div class="tw" role="region" aria-label="Skill points per level" tabindex="0">
+    <table class="ib-spectable">
+      <thead>
+        <tr>
+          <th scope="col">Level</th>
+          <th scope="col" class="num">SP for level</th>
+          <th scope="col" class="num">Total SP</th>
+          {{if .HasPilot}}<th scope="col" class="num">Pilot status</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{$hasPilot := .HasPilot}}
+        {{range .Levels}}<tr{{if .Current}} class="ib-row-cur"{{end}}>
+          <th scope="row">Level {{.Roman}}</th>
+          <td class="num">{{.StepSP}}</td>
+          <td class="num">{{.TotalSP}}</td>
+          {{if $hasPilot}}<td class="num">{{if .Trained}}<span class="ib-tag ok">Trained</span>{{else}}<span class="ib-tag">Untrained</span>{{end}}</td>{{end}}
+        </tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{{template "item-skill-unlocks" .Unlocks}}
+{{end}}{{end}}
+
+{{define "item-skill-unlocks"}}{{with .}}
+<section class="l-panel ib-unlocks-panel" id="ib-unlocks" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Required by <small>{{.Total}} items</small></h3>
+    {{template "pager" .Pager}}
+  </div>
+  <ul class="ib-refgrid">
+    {{range .Rows}}<li class="ib-refrow">
+      {{template "ui-item" .Item}}
+      <span class="ib-refmeta"><span class="ib-tag">Level {{.LevelRoman}}</span></span>
+    </li>{{end}}
+  </ul>
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-abyssal"}}{{with .Abyssal}}
+{{if .IsMutator}}
+<div class="ib-spec-pair">
+  {{if .Ranges}}
+  <section class="l-panel ib-abyssal-ranges">
+    <h3>Stat roll ranges</h3>
+    <div class="tw" role="region" aria-label="Mutaplasmid stat roll ranges" tabindex="0">
+      <table class="ib-spectable">
+        <thead>
+          <tr>
+            <th scope="col">Attribute</th>
+            <th scope="col" class="num">Worst roll</th>
+            <th scope="col" class="num">Best roll</th>
+            <th scope="col" class="num">Multiplier</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Ranges}}<tr>
+            <th scope="row" class="ib-attr-cell k-{{.Kind}}"><svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.Kind}}"/></svg><span>{{.Label}}</span></th>
+            <td class="num{{if .WorstBad}} ib-bad{{end}}">{{.WorstText}}</td>
+            <td class="num{{if .BestGood}} ib-good{{end}}">{{.BestText}}</td>
+            <td class="num ib-muted">{{.MultRange}}</td>
+          </tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="ib-note">Each attribute rolls independently within its multiplier band. Direction reflects whether higher or lower values improve the module.</p>
+  </section>
+  {{end}}
+  {{template "item-abyssal-compat" .Compat}}
+</div>
+{{else if .IsResult}}
+<div class="ib-spec-pair">
+  <section class="l-panel ib-abyssal-mutators">
+    <div class="ib-panel-head">
+      <h3>Created by mutaplasmids</h3>
+      <a class="btn btn-quiet small" href="{{$.ContractSearchURL}}">Browse contracts</a>
+    </div>
+    <p class="ib-note ib-note--lead">Abyssal items carry unique rolled stats and are traded on contracts rather than the regional market.</p>
+    {{if .Mutators}}
+    <ul class="ib-refgrid ib-refgrid--single">
+      {{range .Mutators}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+    </ul>
+    {{end}}
+  </section>
+  {{template "item-abyssal-sources" .Sources}}
+</div>
+{{else if .IsSource}}
+<section class="l-panel ib-abyssal-source">
+  <h3>Abyssal mutation</h3>
+  <div class="ib-spec-inline">
+    {{with .ResultItem}}
+    <div class="ib-subblock">
+      <h4>Mutates into</h4>
+      <div class="ib-refsingle">{{template "ui-item" .}}</div>
+    </div>
+    {{end}}
+    {{if .Mutators}}
+    <div class="ib-subblock">
+      <h4>Compatible mutaplasmids</h4>
+      <ul class="ib-refgrid ib-refgrid--tight">
+        {{range .Mutators}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+      </ul>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}{{end}}
+
+{{define "item-abyssal-compat"}}{{with .}}
+<section class="l-panel ib-abyssal-compat" id="ib-abyssal-compat" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Compatible modules</h3>
+    {{template "pager" .Pager}}
+  </div>
+  {{with .ResultItem}}
+  <div class="ib-subblock">
+    <h4>Creates</h4>
+    <div class="ib-refsingle">{{template "ui-item" .}}</div>
+  </div>
+  {{end}}
+  {{if .Rows}}
+  <div class="ib-subblock">
+    <h4>Base modules <small>{{.Total}}</small></h4>
+    <ul class="ib-refgrid ib-refgrid--tight">
+      {{range .Rows}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+    </ul>
+  </div>
+  {{end}}
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-abyssal-sources"}}{{with .}}
+<section class="l-panel ib-abyssal-sources" id="ib-abyssal-sources" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Compatible base modules <small>{{.Total}}</small></h3>
+    {{template "pager" .Pager}}
+  </div>
+  <ul class="ib-refgrid ib-refgrid--tight">
+    {{range .Rows}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+  </ul>
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-lp-offers"}}{{with .}}
+<section class="l-panel ib-lp" id="ib-lp" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>LP Store offers <small>{{.Total}} offers</small></h3>
+    <div class="l-cluster">
+      {{template "pager" .Pager}}
+      <a class="btn btn-quiet small" href="{{.BrowseURL}}">Open in LP Store</a>
+    </div>
+  </div>
+  <div class="tw" role="region" aria-label="LP store offers" tabindex="0">
+    <table class="ib-spectable ib-lptable">
+      <thead>
+        <tr>
+          <th scope="col">Corporation</th>
+          <th scope="col" class="num">Qty</th>
+          <th scope="col" class="num">LP</th>
+          <th scope="col" class="num">ISK</th>
+          {{if .HasAK}}<th scope="col" class="num">AK</th>{{end}}
+          {{if .HasReqs}}<th scope="col">Required items</th>{{end}}
+          <th scope="col" class="num">ISK / LP</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{$hasAK := .HasAK}}{{$hasReqs := .HasReqs}}
+        {{range .Rows}}<tr>
+          <th scope="row"><a href="{{.CorpURL}}">{{.CorpName}}</a></th>
+          <td class="num">{{.Quantity}}</td>
+          <td class="num">{{.LPCost}}</td>
+          <td class="num">{{if .ISKCost}}{{.ISKCost}}{{else}}-{{end}}</td>
+          {{if $hasAK}}<td class="num">{{if .AKCost}}{{.AKCost}}{{else}}-{{end}}</td>{{end}}
+          {{if $hasReqs}}<td class="ib-lpreqs">{{if .Requirements}}{{range $i, $q := .Requirements}}{{if $i}}<span class="ib-lpreq-sep">, </span>{{end}}<span class="ib-lpreq">{{$q.Quantity}} x <a href="{{$q.Href}}">{{$q.Name}}</a></span>{{end}}{{else}}-{{end}}</td>{{end}}
+          <td class="num{{if eq .ISKPerLPDir "up"}} ib-good{{else if eq .ISKPerLPDir "down"}} ib-bad{{end}}">{{if .ISKPerLP}}{{.ISKPerLP}}{{if .ISKPerLPKind}} <span class="ib-tag">{{.ISKPerLPKind}}</span>{{end}}{{else}}<span class="ib-muted" title="{{.UnpricedNote}}">-</span>{{end}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="ib-panel-foot">
+    <p class="ib-note">ISK / LP is valued in {{.RegionName}} from swept orders (instant buy when quoted, else sell). Blueprint copies and items without a live order book show a dash.</p>
+    {{template "pager" .Pager}}
+  </div>
 </section>
 {{end}}{{end}}
 

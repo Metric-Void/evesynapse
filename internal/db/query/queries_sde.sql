@@ -548,6 +548,20 @@ ORDER BY level DESC, skill_type_id;
 SELECT type_id, skill_type_id, level FROM sde_requirements
 WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
 ORDER BY type_id, level DESC, skill_type_id;
+-- name: ListSDETypesRequiringSkill :many
+SELECT r.type_id, t.name, r.level, g.category_id, c.name AS category_name
+FROM sde_requirements r
+JOIN sde_types t ON t.type_id = r.type_id
+JOIN sde_groups g ON g.group_id = t.group_id
+JOIN sde_categories c ON c.category_id = g.category_id
+WHERE r.skill_type_id = $1 AND t.published = 1
+ORDER BY r.level ASC, g.category_id ASC, t.name ASC, r.type_id ASC
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+-- name: CountSDETypesRequiringSkill :one
+SELECT COUNT(*)
+FROM sde_requirements r
+JOIN sde_types t ON t.type_id = r.type_id
+WHERE r.skill_type_id = $1 AND t.published = 1;
 -- name: SearchSDESkills :many
 SELECT m.type_id, t.name, m.rank
 FROM sde_skill_meta m
@@ -623,6 +637,20 @@ FROM sde_invention
 WHERE product_type_id = $1
 ORDER BY blueprint_type_id
 LIMIT 20;
+-- name: ListSDEBlueprintsUsingMaterialPage :many
+SELECT b.blueprint_type_id, b.product_type_id, t.name AS product_name, m.quantity AS material_quantity
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+JOIN sde_types t ON t.type_id = b.product_type_id
+WHERE m.material_type_id = $1 AND NOT b.is_reaction
+ORDER BY b.product_type_id ASC, b.blueprint_type_id ASC
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+-- name: CountSDEBlueprintsUsingMaterial :one
+SELECT COUNT(*)
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+JOIN sde_types t ON t.type_id = b.product_type_id
+WHERE m.material_type_id = $1 AND NOT b.is_reaction;
 
 -- ---------------------------------------------------------------------
 -- Fitting simulator (schema 029): dogma attribute/effect reads for

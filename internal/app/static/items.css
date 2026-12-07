@@ -125,3 +125,89 @@
 /* A hull's public fits: the shared fit cards, without a picture
    (every card is this hull). */
 .ib-fit { grid-template-columns: minmax(0, 1fr); }
+
+/* --- Specialty item sections (skills, mutaplasmids/abyssals, LP) -- */
+.ib-panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3);
+}
+.ib-panel-head > h3 { margin: 0; }
+.ib-panel-head .l-pager { margin: 0; }
+.ib-panel-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2) var(--space-3); margin-top: var(--space-3);
+}
+.ib-panel-foot > .ib-note { margin: 0; flex: 1 1 20rem; }
+.ib-panel-foot > .l-pager { margin: 0 0 0 auto; }
+.ib-note--lead { margin: 0 0 var(--space-3); }
+
+/* Paired specialty panels share equal row height on desktop. */
+.ib-spec-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+@container page (width >= 56rem) {
+  .ib-spec-pair:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.ib-spec-inline { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+@container page (width >= 48rem) {
+  .ib-spec-inline { grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); align-items: start; }
+}
+
+.ib-subblock + .ib-subblock { margin-top: var(--space-3); }
+.ib-subblock > h4 {
+  margin: 0 0 var(--space-2);
+  color: var(--text-bright); font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.ib-subblock > h4 small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: normal; }
+
+/* Skill training summary tiles. */
+.ib-skill-tiles {
+  margin-bottom: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.ib-skill-tiles > .l-stat:first-child { grid-column: auto; }
+
+/* Compact tabular tables for skill levels, roll ranges, and LP offers. */
+.ib-spectable { width: 100%; font-size: var(--fs-sm); }
+.ib-spectable th[scope="col"] {
+  white-space: nowrap; font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.ib-spectable tbody th { text-align: left; font-weight: 500; color: var(--text); }
+.ib-spectable .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ib-spectable tr.ib-row-cur { background: var(--row-hover); }
+.ib-spectable tr.ib-row-cur th { color: var(--gold); }
+.ib-spectable td.ib-good { color: var(--success); }
+.ib-spectable td.ib-bad { color: var(--danger); }
+.ib-muted { color: var(--muted); }
+
+/* Attribute label + glyph inside the mutaplasmid roll-range table. */
+.ib-attr-cell { display: flex; align-items: center; gap: var(--space-2); }
+.ib-attr-cell .attr-g { flex: none; width: 1rem; height: 1rem; }
+
+/* Shared ui-item reference grids (skill unlocks, mutaplasmid targets). */
+.ib-refsingle {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--surface-inset);
+}
+.ib-refgrid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0 var(--space-3);
+}
+.ib-refgrid--tight { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.5rem), 1fr)); }
+.ib-refgrid--single { grid-template-columns: minmax(0, 1fr); }
+.ib-refrow {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  min-width: 0; min-height: var(--tap); padding: 0.3rem var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+}
+.ib-refrow:hover { background: var(--row-hover); }
+.ib-refrow > .itm { flex: 1 1 auto; min-width: 0; }
+.ib-refmeta { flex: none; }
+
+/* LP store required items column wraps neatly. */
+.ib-lpreqs { font-size: var(--fs-xs); color: var(--muted); line-height: 1.45; }
+.ib-lpreq { white-space: nowrap; }
+.ib-lpreq-sep { color: var(--muted); }

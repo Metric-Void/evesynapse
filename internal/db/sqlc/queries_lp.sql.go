@@ -32,6 +32,17 @@ func (q *Queries) CountLPOfferValuesUnpriced(ctx context.Context, arg CountLPOff
 	return count, err
 }
 
+const countLPOffersForType = `-- name: CountLPOffersForType :one
+SELECT COUNT(*) FROM lp_offers WHERE type_id = $1
+`
+
+func (q *Queries) CountLPOffersForType(ctx context.Context, typeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countLPOffersForType, typeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteLPOfferRequirementsByCorp = `-- name: DeleteLPOfferRequirementsByCorp :exec
 DELETE FROM lp_offer_requirements WHERE corporation_id = $1
 `
@@ -354,6 +365,84 @@ func (q *Queries) ListLPOffersByCorp(ctx context.Context, corporationID int64) (
 			&i.LpCost,
 			&i.IskCost,
 			&i.AkCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLPOffersForType = `-- name: ListLPOffersForType :many
+SELECT o.corporation_id,
+       COALESCE(c.name, '')::text AS corporation_name,
+       o.offer_id, o.quantity, o.lp_cost, o.isk_cost, o.ak_cost,
+       COALESCE(v.required_cost, 0)::double precision AS required_cost,
+       v.isk_per_lp_sell, v.isk_per_lp_buy,
+       COALESCE(v.unpriced_reason, '')::text AS unpriced_reason
+FROM lp_offers o
+JOIN lp_store_corps c ON c.corporation_id = o.corporation_id
+LEFT JOIN lp_offer_values v
+  ON v.region_id = $1::bigint
+ AND v.corporation_id = o.corporation_id
+ AND v.offer_id = o.offer_id
+WHERE o.type_id = $2::bigint
+ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC, o.offer_id ASC
+LIMIT $4::bigint OFFSET $3::bigint
+`
+
+type ListLPOffersForTypeParams struct {
+	RegionID  int64 `json:"region_id"`
+	TypeID    int64 `json:"type_id"`
+	RowOffset int64 `json:"row_offset"`
+	RowLimit  int64 `json:"row_limit"`
+}
+
+type ListLPOffersForTypeRow struct {
+	CorporationID   int64           `json:"corporation_id"`
+	CorporationName string          `json:"corporation_name"`
+	OfferID         int64           `json:"offer_id"`
+	Quantity        int64           `json:"quantity"`
+	LpCost          int64           `json:"lp_cost"`
+	IskCost         float64         `json:"isk_cost"`
+	AkCost          int64           `json:"ak_cost"`
+	RequiredCost    float64         `json:"required_cost"`
+	IskPerLpSell    sql.NullFloat64 `json:"isk_per_lp_sell"`
+	IskPerLpBuy     sql.NullFloat64 `json:"isk_per_lp_buy"`
+	UnpricedReason  string          `json:"unpriced_reason"`
+}
+
+// NPC loyalty store offers for one item type, joined with stored
+// per-region valuation when available. Uses lp_offers_type_idx.
+func (q *Queries) ListLPOffersForType(ctx context.Context, arg ListLPOffersForTypeParams) ([]ListLPOffersForTypeRow, error) {
+	rows, err := q.db.Query(ctx, listLPOffersForType,
+		arg.RegionID,
+		arg.TypeID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLPOffersForTypeRow
+	for rows.Next() {
+		var i ListLPOffersForTypeRow
+		if err := rows.Scan(
+			&i.CorporationID,
+			&i.CorporationName,
+			&i.OfferID,
+			&i.Quantity,
+			&i.LpCost,
+			&i.IskCost,
+			&i.AkCost,
+			&i.RequiredCost,
+			&i.IskPerLpSell,
+			&i.IskPerLpBuy,
+			&i.UnpricedReason,
 		); err != nil {
 			return nil, err
 		}

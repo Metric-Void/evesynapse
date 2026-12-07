@@ -1363,6 +1363,12 @@ var pgIndustryJobDurationsSchema string
 //go:embed schema_pg/232_ledger_jobs_bp_idx.sql
 var pgLedgerJobsBPIdxSchema string
 
+// Step 233: index on abyssal_mappings(applicable_type_id) so base
+// module pages list compatible mutaplasmids without scanning the table.
+//
+//go:embed schema_pg/233_abyssal_mappings_applicable_idx.sql
+var pgAbyssalMappingsApplicableIdxSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1622,6 +1628,7 @@ func schemaSteps() []schemaStep {
 		{230, "corp_structure_rigs", pgCorpStructureRigsSchema, ""},
 		{231, "industry_job_durations", pgIndustryJobDurationsSchema, ""},
 		{232, "ledger_jobs_bp_idx", pgLedgerJobsBPIdxSchema, ""},
+		{233, "abyssal_mappings_applicable_idx", pgAbyssalMappingsApplicableIdxSchema, ""},
 	}
 }
 

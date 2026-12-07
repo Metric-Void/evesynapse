@@ -26,6 +26,7 @@ import (
 // from its stored item sheet.
 type itemSheetView struct {
 	IsShip       bool
+	IsStructure  bool
 	Slots        []itemsheet.SlotTile
 	Bonuses      []itemsheet.BonusBlock
 	Resists      []itemsheet.ResistRow
@@ -149,6 +150,13 @@ var (
 		{14, "High slots"}, {13, "Mid slots"}, {12, "Low slots"}, {1154, "Rig slots"},
 		{102, "Turrets"}, {101, "Launchers"}, {283, "Drone bay"}, {1271, "Bandwidth"},
 	}
+	structureSlotAttrs = []struct {
+		id    int64
+		label string
+	}{
+		{14, "High slots"}, {13, "Mid slots"}, {12, "Low slots"}, {1154, "Rig slots"},
+		{2056, "Service slots"}, {101, "Launchers"}, {2216, "Fighter tubes"}, {2055, "Fighter hangar"},
+	}
 	resistLayers = []struct {
 		layer string
 		hp    int64
@@ -161,18 +169,21 @@ var (
 )
 
 // Slot effects, from the dump's dgmEffects: which rack a module takes.
-var slotEffects = map[int64]string{11: "Low slot", 12: "High slot", 13: "Mid slot", 2663: "Rig slot", 3772: "Subsystem slot"}
+var slotEffects = map[int64]string{
+	11: "Low slot", 12: "High slot", 13: "Mid slot",
+	2663: "Rig slot", 3772: "Subsystem slot", 6306: "Service slot",
+}
 
 // buildItemSheetView is a type's sheet as the item page shows it: the
 // static sheet, the acting pilot's skill marks, and for a module its
-// variation table with prices (a ship's hulls are not compared).
+// variation table with prices (ships and structures are not compared).
 func (app *Application) buildItemSheetView(ctx context.Context, typeID int64) *itemSheetView {
 	_, v := app.itemSheetCore(ctx, typeID)
 	if v == nil {
 		return nil
 	}
 	app.markSheetSkills(ctx, v)
-	if !v.IsShip {
+	if !v.IsShip && !v.IsStructure {
 		v.Variations = app.itemVariations(ctx, typeID)
 	}
 	return v
@@ -197,7 +208,11 @@ func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64
 	if sh == nil {
 		return nil
 	}
-	v := &itemSheetView{IsShip: sh.CategoryID == itemsheet.CategoryShip, Bonuses: sh.Bonuses}
+	v := &itemSheetView{
+		IsShip:      sh.CategoryID == itemsheet.CategoryShip,
+		IsStructure: sh.CategoryID == itemsheet.CategoryStructure,
+		Bonuses:     sh.Bonuses,
+	}
 	moved := map[int64]bool{}
 
 	if v.IsShip {
@@ -217,6 +232,35 @@ func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64
 			}
 			v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: text})
 		}
+	}
+	if v.IsStructure {
+		// Structures carry rigSlots (1137, unpublished) and upgradeSlotsLeft
+		// (1154, published); mark 1137 moved as well so rig slots never repeat.
+		moved[1137] = true
+		for _, s := range structureSlotAttrs {
+			val, ok := sh.Value(s.id)
+			if !ok {
+				continue
+			}
+			moved[s.id] = true
+			if val <= 0 {
+				continue
+			}
+			text := itemsheet.Number(val)
+			if s.id == 2055 {
+				text += " m3"
+			}
+			v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: text})
+		}
+	}
+	if sh.CategoryID == itemsheet.CategorySkill {
+		// Skill pages show primary/secondary attributes and rank in the
+		// Training panel; drop raw dogma attribute IDs from Attributes.
+		moved[180] = true
+		moved[181] = true
+		moved[275] = true
+	}
+	if v.IsShip || v.IsStructure {
 		for _, l := range resistLayers {
 			row := itemsheet.ResistRow{Layer: l.layer}
 			if hp, ok := sh.Value(l.hp); ok {

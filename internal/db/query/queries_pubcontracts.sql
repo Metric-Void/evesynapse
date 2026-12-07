@@ -991,6 +991,65 @@ FROM abyssal_ranges
 WHERE mutator_type_id = $1
 ORDER BY attribute_id;
 
+-- name: ListAbyssalRangesWithAttrForMutator :many
+SELECT r.attribute_id, r.min_mult, r.max_mult,
+       COALESCE(NULLIF(a.display_name, ''), a.name, '')::text AS attr_label,
+       COALESCE(a.name, '')::text AS attr_name,
+       COALESCE(a.high_is_good, 1)::bigint AS high_is_good,
+       COALESCE(a.category_id, 0)::bigint AS attr_category_id
+FROM abyssal_ranges r
+LEFT JOIN sde_attribute_types a ON a.attribute_id = r.attribute_id
+WHERE r.mutator_type_id = $1
+ORDER BY r.attribute_id;
+
+-- name: ListAbyssalMappingsByMutator :many
+SELECT m.applicable_type_id,
+       COALESCE(at.name, '')::text AS applicable_name,
+       m.resulting_type_id,
+       COALESCE(rt.name, '')::text AS resulting_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
+LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
+WHERE m.mutator_type_id = $1
+ORDER BY at.name ASC, m.applicable_type_id ASC
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+
+-- name: CountAbyssalMappingsByMutator :one
+SELECT COUNT(*) FROM abyssal_mappings WHERE mutator_type_id = $1;
+
+-- name: ListAbyssalMutatorsForResult :many
+SELECT DISTINCT m.mutator_type_id,
+       COALESCE(mt.name, '')::text AS mutator_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types mt ON mt.type_id = m.mutator_type_id
+WHERE m.resulting_type_id = $1
+ORDER BY mutator_name ASC, m.mutator_type_id ASC
+LIMIT 30;
+
+-- name: ListAbyssalSourcesForResult :many
+SELECT DISTINCT m.applicable_type_id,
+       COALESCE(at.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
+WHERE m.resulting_type_id = $1
+ORDER BY applicable_name ASC, m.applicable_type_id ASC
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+
+-- name: CountAbyssalSourcesForResult :one
+SELECT COUNT(DISTINCT applicable_type_id) FROM abyssal_mappings WHERE resulting_type_id = $1;
+
+-- name: ListAbyssalMappingsByApplicable :many
+SELECT m.mutator_type_id,
+       COALESCE(mt.name, '')::text AS mutator_name,
+       m.resulting_type_id,
+       COALESCE(rt.name, '')::text AS resulting_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types mt ON mt.type_id = m.mutator_type_id
+LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
+WHERE m.applicable_type_id = $1
+ORDER BY mt.name ASC, m.mutator_type_id ASC
+LIMIT 30;
+
 -- name: CountAbyssalRanges :one
 SELECT COUNT(*) FROM abyssal_ranges;
 

@@ -38,6 +38,21 @@ func (q *Queries) CountSDEBlueprints(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countSDEBlueprintsUsingMaterial = `-- name: CountSDEBlueprintsUsingMaterial :one
+SELECT COUNT(*)
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+JOIN sde_types t ON t.type_id = b.product_type_id
+WHERE m.material_type_id = $1 AND NOT b.is_reaction
+`
+
+func (q *Queries) CountSDEBlueprintsUsingMaterial(ctx context.Context, materialTypeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countSDEBlueprintsUsingMaterial, materialTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSDECategories = `-- name: CountSDECategories :one
 SELECT COUNT(*) FROM sde_categories
 `
@@ -249,6 +264,20 @@ WHERE sde_types.market_group_id IN (SELECT market_group_id FROM tree)
 // groups: the basket editor's bulk add and its size label.
 func (q *Queries) CountSDETypesInMarketGroupSubtree(ctx context.Context, marketGroupID int64) (int64, error) {
 	row := q.db.QueryRow(ctx, countSDETypesInMarketGroupSubtree, marketGroupID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSDETypesRequiringSkill = `-- name: CountSDETypesRequiringSkill :one
+SELECT COUNT(*)
+FROM sde_requirements r
+JOIN sde_types t ON t.type_id = r.type_id
+WHERE r.skill_type_id = $1 AND t.published = 1
+`
+
+func (q *Queries) CountSDETypesRequiringSkill(ctx context.Context, skillTypeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countSDETypesRequiringSkill, skillTypeID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -2085,6 +2114,54 @@ func (q *Queries) ListSDEBlueprintsUsingMaterial(ctx context.Context, materialTy
 	return items, nil
 }
 
+const listSDEBlueprintsUsingMaterialPage = `-- name: ListSDEBlueprintsUsingMaterialPage :many
+SELECT b.blueprint_type_id, b.product_type_id, t.name AS product_name, m.quantity AS material_quantity
+FROM sde_blueprint_materials m
+JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
+JOIN sde_types t ON t.type_id = b.product_type_id
+WHERE m.material_type_id = $1 AND NOT b.is_reaction
+ORDER BY b.product_type_id ASC, b.blueprint_type_id ASC
+LIMIT $3::bigint OFFSET $2::bigint
+`
+
+type ListSDEBlueprintsUsingMaterialPageParams struct {
+	MaterialTypeID int64 `json:"material_type_id"`
+	RowOffset      int64 `json:"row_offset"`
+	RowLimit       int64 `json:"row_limit"`
+}
+
+type ListSDEBlueprintsUsingMaterialPageRow struct {
+	BlueprintTypeID  int64  `json:"blueprint_type_id"`
+	ProductTypeID    int64  `json:"product_type_id"`
+	ProductName      string `json:"product_name"`
+	MaterialQuantity int64  `json:"material_quantity"`
+}
+
+func (q *Queries) ListSDEBlueprintsUsingMaterialPage(ctx context.Context, arg ListSDEBlueprintsUsingMaterialPageParams) ([]ListSDEBlueprintsUsingMaterialPageRow, error) {
+	rows, err := q.db.Query(ctx, listSDEBlueprintsUsingMaterialPage, arg.MaterialTypeID, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEBlueprintsUsingMaterialPageRow
+	for rows.Next() {
+		var i ListSDEBlueprintsUsingMaterialPageRow
+		if err := rows.Scan(
+			&i.BlueprintTypeID,
+			&i.ProductTypeID,
+			&i.ProductName,
+			&i.MaterialQuantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDECategoriesWithCounts = `-- name: ListSDECategoriesWithCounts :many
 SELECT c.category_id, c.name, COUNT(t.type_id) AS type_count,
        COUNT(t.type_id) FILTER (WHERE t.published = 1) AS published_count
@@ -3399,6 +3476,57 @@ func (q *Queries) ListSDETypesInMarketGroupSubtree(ctx context.Context, arg List
 	for rows.Next() {
 		var i ListSDETypesInMarketGroupSubtreeRow
 		if err := rows.Scan(&i.TypeID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDETypesRequiringSkill = `-- name: ListSDETypesRequiringSkill :many
+SELECT r.type_id, t.name, r.level, g.category_id, c.name AS category_name
+FROM sde_requirements r
+JOIN sde_types t ON t.type_id = r.type_id
+JOIN sde_groups g ON g.group_id = t.group_id
+JOIN sde_categories c ON c.category_id = g.category_id
+WHERE r.skill_type_id = $1 AND t.published = 1
+ORDER BY r.level ASC, g.category_id ASC, t.name ASC, r.type_id ASC
+LIMIT $3::bigint OFFSET $2::bigint
+`
+
+type ListSDETypesRequiringSkillParams struct {
+	SkillTypeID int64 `json:"skill_type_id"`
+	RowOffset   int64 `json:"row_offset"`
+	RowLimit    int64 `json:"row_limit"`
+}
+
+type ListSDETypesRequiringSkillRow struct {
+	TypeID       int64  `json:"type_id"`
+	Name         string `json:"name"`
+	Level        int64  `json:"level"`
+	CategoryID   int64  `json:"category_id"`
+	CategoryName string `json:"category_name"`
+}
+
+func (q *Queries) ListSDETypesRequiringSkill(ctx context.Context, arg ListSDETypesRequiringSkillParams) ([]ListSDETypesRequiringSkillRow, error) {
+	rows, err := q.db.Query(ctx, listSDETypesRequiringSkill, arg.SkillTypeID, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDETypesRequiringSkillRow
+	for rows.Next() {
+		var i ListSDETypesRequiringSkillRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Name,
+			&i.Level,
+			&i.CategoryID,
+			&i.CategoryName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

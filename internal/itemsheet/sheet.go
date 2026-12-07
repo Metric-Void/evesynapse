@@ -33,8 +33,13 @@ type Querier interface {
 	ListSDEGroupNamesByIDs(ctx context.Context, groupIds []int64) ([]db.ListSDEGroupNamesByIDsRow, error)
 }
 
-// CategoryShip is the dump's ship category.
-const CategoryShip = 6
+// SDE category IDs used across item sheets and item detail pages.
+const (
+	CategoryShip      = 6
+	CategoryBlueprint = 9
+	CategorySkill     = 16
+	CategoryStructure = 65
+)
 
 // ErrNotFound means the static data has no such type.
 var ErrNotFound = errors.New("itemsheet: unknown type")
