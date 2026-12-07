@@ -949,7 +949,7 @@ function wirePlanSettings() {
   if (pick && !pick.dataset.savedWired) {
     pick.dataset.savedWired = "1";
     pick.addEventListener("change", function () {
-      var saved = pick.value.indexOf("s:") === 0;
+      var saved = pick.value.indexOf("s:") === 0 || pick.value.indexOf("c:") === 0;
       ["system", "rig", "ftax"].forEach(function (name) {
         var el = modal.querySelector('[name="' + name + '"]');
         if (el) el.disabled = saved;

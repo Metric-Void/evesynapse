@@ -15,36 +15,37 @@ import (
 // pageData is the view model shared by the templates.
 type pageData struct {
 	module.ShellData
-	WebAuthnQR      *webauthnQRDeviceView
-	Home            *homeView
-	CharChars       []assetCharLink
-	CharacterPage   *characterView
-	Killmails       *killmailsView
-	KillmailChars   []assetCharLink
-	Industry        *industryView
-	IndustryChars   []assetCharLink
-	JobsPage        *jobsView   // My Jobs: every job across the characters in scope
-	MiningPage      *miningView // Mining Ledger: the ledgers of the characters in scope
-	ServerStatus    *serverStatusView
-	ESIHealth       *esiHealthView // Overview bar: ESI health and Tranquility players (signed-in Home only)
-	Corps           []corpView
-	CorpOptions     []corpOption // the corporations the Corporation page can show
-	CorpChars       []assetCharLink
-	Assets          *assetsPageView
-	AssetsChars     []assetCharLink
-	Planets         *planetsView
-	PlanetsChars    []assetCharLink
-	Market          *marketView
-	MarketTrends    *marketTrendsView
-	MarketLP        *marketLPView
-	MarketBaskets   *marketBasketView
-	Profit          *profitView
-	ProfitBlueprint *profitBlueprintView
-	Items           *itemsView
-	Search          *searchPageView
-	SkillsChars     []assetCharLink
-	Sync            *syncView
-	Admin           *adminView
+	WebAuthnQR         *webauthnQRDeviceView
+	Home               *homeView
+	CharChars          []assetCharLink
+	CharacterPage      *characterView
+	Killmails          *killmailsView
+	KillmailChars      []assetCharLink
+	Industry           *industryView
+	IndustryChars      []assetCharLink
+	JobsPage           *jobsView               // My Jobs: every job across the characters in scope
+	MiningPage         *miningView             // Mining Ledger: the ledgers of the characters in scope
+	IndustryStructures *industryStructuresView // My Structures: engineering complexes and refineries
+	ServerStatus       *serverStatusView
+	ESIHealth          *esiHealthView // Overview bar: ESI health and Tranquility players (signed-in Home only)
+	Corps              []corpView
+	CorpOptions        []corpOption // the corporations the Corporation page can show
+	CorpChars          []assetCharLink
+	Assets             *assetsPageView
+	AssetsChars        []assetCharLink
+	Planets            *planetsView
+	PlanetsChars       []assetCharLink
+	Market             *marketView
+	MarketTrends       *marketTrendsView
+	MarketLP           *marketLPView
+	MarketBaskets      *marketBasketView
+	Profit             *profitView
+	ProfitBlueprint    *profitBlueprintView
+	Items              *itemsView
+	Search             *searchPageView
+	SkillsChars        []assetCharLink
+	Sync               *syncView
+	Admin              *adminView
 	// NoticeAdmin is the Admin page's Notices tab (notices.go).
 	NoticeAdmin *noticesAdminView
 	// ESIDetails is the Admin page's ESI Details tab
@@ -222,7 +223,7 @@ func sectionForPage(page string) string {
 		return "pilot"
 	case "fleets.html", "fleet.html", "fleet_composition.html", "fleet_form.html", "fleet_history.html", "fleet_hidden.html", "fleet_permissions.html", "fleet_report.html", "fleet_leaders.html", "fleet_srp.html", "srp.html", "fleet_example.html":
 		return "fleets"
-	case "industry.html", "industry_jobs.html", "industry_mining.html", "planets.html":
+	case "industry.html", "industry_jobs.html", "industry_mining.html", "industry_structures.html", "planets.html":
 		return "industry"
 	case "market.html", "market_trends.html", "market_lp.html", "market_baskets.html", "market_basket.html",
 		"profit.html", "system.html", "station.html", "structure.html", "region.html":

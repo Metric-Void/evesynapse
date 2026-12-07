@@ -1189,28 +1189,39 @@ var (
 	plannerStructures   = map[int64]string{35825: "Raitaru", 35826: "Azbel", 35827: "Sotiyo"}
 )
 
-// planFacility resolves the ?structure= / ?rig= picks into the
+// planFacility resolves the structure and ME/TE rig tiers into the
 // engine's facility multipliers, all read from the local SDE:
-// the structure's role bonus, and the rig tier's bonuses scaled
-// by the build system's security band exactly as the rig's own
-// attributes prescribe. No structure (or an unknown one) is an
-// NPC station: every factor 1 and no note. Rigs need a
-// structure to hang on.
-func (app *planner) planFacility(ctx context.Context, rawStructure, rawRig string, systemID int64) (matFactor, timeFactor, costFactor float64, note string, structureID int64, rigTier string) {
+// the structure's role bonus, and each rig tier's bonus scaled by the
+// build system's security band exactly as the rig's own attributes
+// prescribe. No structure (or an unknown one) is an NPC station:
+// every factor 1 and no note. Rigs need a structure to hang on.
+func (app *planner) planFacility(ctx context.Context, rawStructure, rawME, rawTE string, systemID int64) (matFactor, timeFactor, costFactor float64, note string, structureID int64, rigTier string) {
 	matFactor, timeFactor, costFactor = 1, 1, 1
 	structureID, _ = strconv.ParseInt(strings.TrimSpace(rawStructure), 10, 64)
 	name, ok := plannerStructures[structureID]
 	if !ok {
 		return matFactor, timeFactor, costFactor, "", 0, ""
 	}
-	rigTier = strings.ToLower(strings.TrimSpace(rawRig))
-	meRig, teRig := rigRepresentativeME[rigTier], rigRepresentativeTE[rigTier]
+	meTier := strings.ToLower(strings.TrimSpace(rawME))
+	teTier := strings.ToLower(strings.TrimSpace(rawTE))
+	meRig := rigRepresentativeME[meTier]
 	if meRig == 0 {
-		rigTier, meRig, teRig = "", 0, 0
+		meTier = ""
+	}
+	teRig := rigRepresentativeTE[teTier]
+	if teRig == 0 {
+		teTier = ""
+	}
+	rigTier = meTier
+	if rigTier == "" {
+		rigTier = teTier
 	}
 	ids := []int64{structureID}
 	if meRig > 0 {
-		ids = append(ids, meRig, teRig)
+		ids = append(ids, meRig)
+	}
+	if teRig > 0 {
+		ids = append(ids, teRig)
 	}
 	attrs := make(map[int64]map[int64]float64)
 	if rows, err := app.queries.ListSDETypeAttributesByIDs(ctx, ids); err == nil {
@@ -1233,12 +1244,14 @@ func (app *planner) planFacility(ctx context.Context, rawStructure, rawRig strin
 	costFactor = get(structureID, attrStrEngCostBonus, 1)
 	timeFactor = get(structureID, attrStrEngTimeBonus, 1)
 	note = name
-	if meRig > 0 {
+	if meRig > 0 || teRig > 0 {
 		// The rig's own security multipliers, applied to the
 		// build system's band; an unknown system earns the
 		// high-sec multiplier, never a better one.
 		secAttr := int64(attrRigSecHi)
-		if sys, err := app.queries.GetSDESystem(ctx, systemID); err == nil {
+		if systemID >= 31000000 && systemID < 32000000 {
+			secAttr = attrRigSecNull
+		} else if sys, err := app.queries.GetSDESystem(ctx, systemID); err == nil {
 			switch {
 			case sys.Security <= 0:
 				secAttr = attrRigSecNull
@@ -1246,10 +1259,24 @@ func (app *planner) planFacility(ctx context.Context, rawStructure, rawRig strin
 				secAttr = attrRigSecLow
 			}
 		}
-		secMult := get(meRig, secAttr, 1)
-		matFactor *= 1 + get(meRig, attrRigMatBonus, 0)/100*secMult
-		timeFactor *= 1 + get(teRig, attrRigTimeBonus, 0)/100*secMult
-		note += " · " + strings.ToUpper(rigTier) + " rigs"
+		if meRig > 0 {
+			secMult := get(meRig, secAttr, 1)
+			matFactor *= 1 + get(meRig, attrRigMatBonus, 0)/100*secMult
+		}
+		if teRig > 0 {
+			secMult := get(teRig, secAttr, 1)
+			timeFactor *= 1 + get(teRig, attrRigTimeBonus, 0)/100*secMult
+		}
+		switch {
+		case meTier != "" && meTier == teTier:
+			note += " · " + strings.ToUpper(meTier) + " rigs"
+		case meTier != "" && teTier != "":
+			note += " · " + strings.ToUpper(meTier) + " ME / " + strings.ToUpper(teTier) + " TE"
+		case meTier != "":
+			note += " · " + strings.ToUpper(meTier) + " ME rig"
+		case teTier != "":
+			note += " · " + strings.ToUpper(teTier) + " TE rig"
+		}
 	}
 	return matFactor, timeFactor, costFactor, note, structureID, rigTier
 }

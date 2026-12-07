@@ -1,0 +1,24 @@
+/* EveSynapse: My Structures (/industry/structures/).
+   Layout regions come from layout.css (.l-page, .l-sidebar, .l-panel);
+   this sheet styles the structure lists, badges, bands and form grid. */
+
+.st-layout { --l-side: 24rem; --l-main-min: 60%; align-items: start; }
+.st-lists { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.st-name { color: var(--text-bright); }
+.st-sub { display: block; color: var(--muted); }
+.st-table td.num, .st-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-table .badge { white-space: nowrap; }
+.st-act { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+.st-act form { margin: 0; }
+.badge.st-badge-corp { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.badge.st-badge-saved, .badge.st-badge-default { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.st-band { color: var(--muted); }
+.st-band-null, .st-band-wh { color: var(--v-bad, #e5533d); }
+.st-band-low { color: var(--gold); }
+.st-band-high { color: var(--kept, var(--pos)); }
+.st-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+.st-f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.st-f > input, .st-f > select { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.st-f-wide { grid-column: 1 / -1; }
+.st-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--tap); }
+.st-form-act { display: flex; flex-wrap: wrap; gap: var(--space-2); }

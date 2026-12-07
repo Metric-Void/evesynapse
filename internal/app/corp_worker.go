@@ -144,7 +144,7 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 	}
 
 	if rigRefresh {
-		app.storeCorpRefineryRigs(ctx, ch, corpID)
+		app.storeCorpIndustryRigs(ctx, ch, corpID)
 	}
 
 	// Singleton names for the assets we just (or earlier) stored.
@@ -467,10 +467,11 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	}
 }
 
-// storeCorpRefineryRigs records the reaction rig tiers fitted to each
-// corporation refinery when corp assets sync, so the Reactions pages
-// read a small indexed table instead of scanning corp assets at render.
-func (app *Application) storeCorpRefineryRigs(ctx context.Context, ch db.Character, corpID int64) {
+// storeCorpIndustryRigs records the reaction or manufacturing rig
+// tiers fitted to each corporation refinery and engineering complex
+// when corp assets sync, so Industry planners and Profit read a small
+// indexed table instead of scanning corp assets at render.
+func (app *Application) storeCorpIndustryRigs(ctx context.Context, ch db.Character, corpID int64) {
 	var items []esi.Asset
 	if !app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapCorpAssets, &items) {
 		return
@@ -480,11 +481,48 @@ func (app *Application) storeCorpRefineryRigs(ctx context.Context, ch db.Charact
 		te int
 	}
 	byStruct := map[int64]*rigPair{}
+	structKind := map[int64]string{}
 	var structs esi.CorpStructures
 	if app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapCorpStructures, &structs) {
 		for _, s := range structs {
-			if s.TypeID == 35835 || s.TypeID == 35836 {
+			switch s.TypeID {
+			case 35835, 35836:
 				byStruct[s.StructureID] = &rigPair{}
+				structKind[s.StructureID] = "reaction"
+			case 35825, 35826, 35827:
+				byStruct[s.StructureID] = &rigPair{}
+				structKind[s.StructureID] = "manufacturing"
+			}
+		}
+	}
+	var mfgRigIDs []int64
+	seenRig := map[int64]bool{}
+	for _, a := range items {
+		if !strings.HasPrefix(a.LocationFlag, "RigSlot") {
+			continue
+		}
+		if structKind[a.LocationID] == "manufacturing" && !seenRig[a.TypeID] {
+			seenRig[a.TypeID] = true
+			mfgRigIDs = append(mfgRigIDs, a.TypeID)
+		}
+	}
+	mfgGroup := map[int64]int64{}
+	mfgMat := map[int64]float64{}
+	mfgTime := map[int64]float64{}
+	if len(mfgRigIDs) > 0 {
+		if rows, err := app.queries.ListSDETypeGroupsByIDs(ctx, mfgRigIDs); err == nil {
+			for _, r := range rows {
+				mfgGroup[r.TypeID] = r.GroupID
+			}
+		}
+		if rows, err := app.queries.ListSDETypeAttributesByIDs(ctx, mfgRigIDs); err == nil {
+			for _, r := range rows {
+				switch r.AttributeID {
+				case 2594: // Standup manufacturing ME rig bonus
+					mfgMat[r.TypeID] = r.Value
+				case 2593: // Standup manufacturing TE rig bonus
+					mfgTime[r.TypeID] = r.Value
+				}
 			}
 		}
 	}
@@ -492,7 +530,24 @@ func (app *Application) storeCorpRefineryRigs(ctx context.Context, ch db.Charact
 		if !strings.HasPrefix(a.LocationFlag, "RigSlot") {
 			continue
 		}
-		me, te := reactorRigTier(a.TypeID)
+		var me, te int
+		if structKind[a.LocationID] == "manufacturing" {
+			if !isManufacturingRigGroup(mfgGroup[a.TypeID]) {
+				continue
+			}
+			if v := mfgMat[a.TypeID]; v <= -2.4 {
+				me = 2
+			} else if v < 0 {
+				me = 1
+			}
+			if v := mfgTime[a.TypeID]; v <= -24 {
+				te = 2
+			} else if v < 0 {
+				te = 1
+			}
+		} else {
+			me, te = reactorRigTier(a.TypeID)
+		}
 		if me == 0 && te == 0 {
 			continue
 		}
@@ -527,6 +582,13 @@ func (app *Application) storeCorpRefineryRigs(ctx context.Context, ch db.Charact
 			RigsKnown:   true,
 		})
 	}
+}
+
+// isManufacturingRigGroup reports whether an SDE group holds Standup
+// manufacturing rigs (M-Set 1816..1841, L-Set 1850..1862, XL-Set
+// 1867..1869), excluding research, copy and invention rigs.
+func isManufacturingRigGroup(g int64) bool {
+	return (g >= 1816 && g <= 1841) || (g >= 1850 && g <= 1862) || (g >= 1867 && g <= 1869)
 }
 
 // reactorRigTier maps Standup Reactor rig type IDs to (ME tier, TE tier)

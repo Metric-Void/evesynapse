@@ -1397,6 +1397,9 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.With(app.requireAuth).Get("/jobs/", app.handleIndustryJobs)
 		r.With(app.requireAuth).Get("/mining/", app.handleIndustryMining)
 		r.With(app.requireAuth).Post("/pin/", app.handleBlueprintPin)
+		r.With(anonPages).Get("/structures/", app.handleIndustryStructures)
+		r.With(app.requireAuth).Post("/structures/", app.handleIndustryStructureSave)
+		r.With(app.requireAuth).Post("/structures/delete", app.handleIndustryStructureDelete)
 	})
 
 	r.Route("/sync", func(r chi.Router) {
