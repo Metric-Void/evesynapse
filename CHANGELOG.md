@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.7.6] - 2026-12-06
+## [v1.0.8.0] - 2026-12-07
+
+Automated build of EveSynapse v1.0.8.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Reactions in the Build Planner, Industry Jobs, Industry Profit and market pages by @natemsz in #783
+* Reactions: screener, chain planner and saved structures by @natemsz in #782
+* Attribute glyphs for time, heat, skill, EWar, charges, meta level, restrictions and mining by @natemsz in #780
+* Unified item UI, abyssal phase: one rolls model and the ui-rolls partial on contracts, Assets and appraisal lines by @natemsz in #779
+* Unified item UI, phase 4 batch 1: market and trade item rows on ui-item by @natemsz in #778
+* Unified item UI, phase 3: item page, Assets inspector and fitting workbench on the shared attribute partials by @natemsz in #777
+* Unified item UI, phase 1 and 2: attribute kind registry, shared item views, primitives and partials by @natemsz in #776
+* Sector HMAP: theme-neutral key, numeric sorts, tile tooltips, PLEX everywhere, hide settings, live refresh by @natemsz in #775
+
+### 🐛 Bug Fixes
+* Fitting: no missing-bonus note for effects that act only on the target by @natemsz in #781
+
+## [v1.0.7.6]
 
 Automated build of EveSynapse v1.0.7.6. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
