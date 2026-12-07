@@ -12,6 +12,7 @@
   --cmap-pad: 0.55rem;
   --cmap-dot: 0.44rem;
   --cmap-link: color-mix(in srgb, var(--muted) 58%, transparent);
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -20,11 +21,22 @@
   padding: 0.4rem 0.2rem 0.8rem;
 }
 
+.cmap-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 0;
+}
+
 .cmap-stage {
   display: grid;
   gap: 0.45rem;
   align-content: start;
   position: relative;
+  z-index: 1;
   min-width: 0;
 }
 
@@ -241,6 +253,36 @@
   border-right: 0;
 }
 
+/* When JS draws exact parent-to-child L-angle SVG wires, hide the
+   static CSS spine fallback (which remains for JS-off readers). */
+.cmap.cmap-wired .cmap-cards { padding-left: 0; }
+.cmap.cmap-wired.cmap-has-skip { padding-bottom: 2.4rem; }
+.cmap.cmap-wired .cmap-stage + .cmap-stage .cmap-node::before,
+.cmap.cmap-wired .cmap-stage + .cmap-stage .cmap-node::after { display: none; }
+
+.cmap-wire {
+  fill: none;
+  stroke: var(--cmap-link);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 120ms ease, stroke 120ms ease;
+}
+
+.cmap-wire-skip {
+  opacity: 0.72;
+}
+
+.cmap-wire-dot {
+  fill: var(--cmap-link);
+  transition: opacity 120ms ease, fill 120ms ease;
+}
+
+.cmap.cmap-focus .cmap-wire { opacity: 0.16; }
+.cmap.cmap-focus .cmap-wire-dot { opacity: 0.16; }
+.cmap.cmap-focus .cmap-wire.cmap-wire-hi { opacity: 1; stroke: var(--gold); stroke-width: 1.75; }
+.cmap.cmap-focus .cmap-wire-dot.cmap-wire-hi { opacity: 1; fill: var(--gold); }
+
 /* Interactive click-path highlighting (when data-cmap-interactive is set). */
 .cmap[data-cmap-interactive] [data-cmap-node] {
   cursor: pointer;
@@ -256,6 +298,7 @@
 @container page (max-width: 46rem) {
   .cmap { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
   .cmap-cards { padding-left: 0; }
+  .cmap-wires { display: none; }
   .cmap-stage + .cmap-stage .cmap-node::before,
   .cmap-stage + .cmap-stage .cmap-node::after { display: none; }
 }

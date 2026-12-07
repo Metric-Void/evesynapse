@@ -6,6 +6,8 @@
 <div class="l-page rx">
 {{template "rx-head" $c}}
 
+<div class="rx-plan-facsum">{{template "rx-facsum" $c}}</div>
+
 <form method="get" action="/industry/reactions/plan/" id="rx-plan-form" class="l-panel rx-bar rx-plancompact l-root">
   <input type="hidden" name="save" value="1">
   {{if $c.Scope}}<input type="hidden" name="scope" value="{{$c.Scope}}">{{end}}
@@ -20,9 +22,8 @@
   <div class="rx-compact-meta">
     <span class="rx-summary-line">{{$v.SettingsSummary}}</span>
     <span class="rx-compact-act">
-      <a class="btn btn-quiet rx-cog" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal" aria-haspopup="dialog" aria-label="Reaction settings" title="Reaction settings"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-settings"/></svg></a>
-      {{if $v.OptimizeHref}}<a class="btn rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
-      <button class="btn btn-quiet small" type="submit">Plan</button>
+      <a class="btn btn-quiet rx-cog" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal" aria-haspopup="dialog" aria-label="Reaction settings" title="Reaction settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a>
+      <button class="btn btn-quiet" type="submit">Plan</button>
     </span>
   </div>
   {{if not $v.EditOpen}}
@@ -45,7 +46,6 @@
 </section>
 {{end}}
 
-{{template "rx-facsum" $c}}
 {{if $v.Warn}}<p class="warn-note">{{$v.Warn}}</p>{{end}}
 {{if $v.Liquidity}}<p class="warn-note">{{$v.Liquidity}}</p>{{end}}
 {{if $v.Note}}<p class="notice"><small>{{$v.Note}}</small></p>{{end}}
@@ -66,7 +66,7 @@
 <section class="l-panel rx-chain" aria-labelledby="rx-chain-h">
   <div class="rx-panel-head">
     <h2 id="rx-chain-h">Reaction chain</h2>
-    {{if $v.Cats}}<div class="rx-cats">{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a> <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}</div>{{end}}
+    {{if or $v.Cats $v.OptimizeHref}}<div class="rx-cats">{{$single := eq (len $v.Cats) 1}}{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a>{{if and $single $v.OptimizeHref}} <a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}} <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}{{if and (not $single) $v.OptimizeHref}}<a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}</div>{{end}}
   </div>
   {{template "chain-map" $v.Map}}
   <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch or click a card to highlight its path. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>

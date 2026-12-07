@@ -918,6 +918,7 @@ func (r *planRun) buildStages() chainmap.Map {
 		cost float64
 	}
 	var out []chainmap.Stage
+	parentPos := map[int64]int{}
 	for d := 0; d <= deepest; d++ {
 		col := chainmap.Stage{Depth: d}
 		cats := map[reactionplan.Category]bool{}
@@ -1033,13 +1034,31 @@ func (r *planRun) buildStages() chainmap.Map {
 			c.Meta = strings.Join(facts, " · ")
 			cards = append(cards, rawCard{card: c, cost: costVal})
 		}
+		primaryParent := func(id int64) int {
+			best := 1 << 30
+			for _, pid := range feedsMap[id] {
+				if pos, ok := parentPos[pid]; ok && pos < best {
+					best = pos
+				}
+			}
+			return best
+		}
 		sort.SliceStable(cards, func(i, j int) bool {
 			a, b := cards[i], cards[j]
+			if d > 0 {
+				pa, pb := primaryParent(a.card.TypeID), primaryParent(b.card.TypeID)
+				if pa != pb {
+					return pa < pb
+				}
+			}
 			if group[a.card.TypeID] != group[b.card.TypeID] {
 				return group[a.card.TypeID] < group[b.card.TypeID]
 			}
 			return nanLow(a.cost) > nanLow(b.cost)
 		})
+		for idx, c := range cards {
+			parentPos[c.card.TypeID] = idx
+		}
 		top := 0.0
 		for _, c := range cards {
 			top = math.Max(top, nanLow(c.cost))

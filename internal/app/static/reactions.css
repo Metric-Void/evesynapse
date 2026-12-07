@@ -30,12 +30,17 @@
 .rx-paste textarea { width: 100%; min-height: 6rem; }
 
 /* Compact planner bar + settings modal. */
+.rx-plan-facsum { text-align: right; }
+.rx-plan-facsum .warn-note, .rx-plan-facsum .notice { text-align: left; }
+@container page (max-width: 46rem) {
+  .rx-plan-facsum { text-align: left; }
+}
 .rx-plancompact { align-items: center; }
 .rx-compact-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex: 2 1 20rem; min-width: 0; }
 .rx-summary-line { color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
-.rx-compact-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
-.rx-cog { display: inline-grid; place-items: center; padding: 0.35rem 0.5rem; }
-.rx-opt-btn { background: color-mix(in srgb, var(--accent) 24%, var(--panel)); border-color: var(--accent); color: var(--text-bright); font-weight: var(--fw-display); }
+.rx-compact-act { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-2); margin-left: auto; }
+.rx-cog { padding-inline: 0.65rem; }
+.rx-opt-btn { text-decoration: none; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); border-color: var(--accent); color: var(--text-bright); font-weight: var(--fw-display); }
 .rx-opt-btn:hover, .rx-opt-btn:focus-visible { background: color-mix(in srgb, var(--accent) 36%, var(--panel)); border-color: var(--gold); color: var(--text-bright); }
 .rx-settings-modal { max-width: 54rem; max-height: 90vh; overflow-y: auto; }
 .rx-setnote { margin: 0 0 var(--space-3); }
