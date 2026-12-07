@@ -62,6 +62,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "intel_tokens", Column: "user_id"},
 	{Table: "pi_plans", Column: "user_id"},
 	{Table: "user_industry_facilities", Column: "user_id"},
+	{Table: "user_reaction_prefs", Column: "user_id", Key: []string{}},
 	{Table: "scans", Column: "user_id"},
 
 	{Table: "account_link_choices", Column: "user_id", Key: []string{}},

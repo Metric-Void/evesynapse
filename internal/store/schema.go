@@ -1342,6 +1342,11 @@ var pgUserIndustryFacilitiesSchema string
 //go:embed schema_pg/228_blueprint_materials_by_material.sql
 var pgBlueprintMaterialsByMaterialSchema string
 
+// Step 229: remembered reaction tool preferences per account.
+//
+//go:embed schema_pg/229_user_reaction_prefs.sql
+var pgUserReactionPrefsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1597,6 +1602,7 @@ func schemaSteps() []schemaStep {
 		{226, "market_region_stats_isk_index", pgMarketRegionStatsISKIndexSchema, ""},
 		{227, "user_industry_facilities", pgUserIndustryFacilitiesSchema, ""},
 		{228, "blueprint_materials_by_material", pgBlueprintMaterialsByMaterialSchema, ""},
+		{229, "user_reaction_prefs", pgUserReactionPrefsSchema, ""},
 	}
 }
 

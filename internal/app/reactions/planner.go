@@ -30,38 +30,49 @@ const maxPaste = 8000
 
 // plannerView is the Chain Planner page.
 type plannerView struct {
-	Targets    []targetGroup
-	TargetID   int64
-	Target     string
-	Mode       string // runs | fill
-	Stages     []pill
-	Finish     string
-	RunsText   string
-	SlotsText  string
-	DaysText   string
-	MaxJobs    []pill
-	MinSplits  []pill
-	Sub        bool
-	Hangar     bool
-	Paste      string
-	HangarNote string
-	Overrides  string
-	BuyCats    string
-	Cats       []catToggle
-	Note       string
-	Warn       string
-	Liquidity  string
+	Targets         []targetGroup
+	TargetID        int64
+	Target          string
+	Mode            string // runs | fill
+	Stages          []pill
+	Finish          string
+	RunsText        string
+	SlotsText       string
+	DaysText        string
+	MaxJobs         []pill
+	MinSplits       []pill
+	Sub             bool
+	Hangar          bool
+	Paste           string
+	HangarNote      string
+	Overrides       string
+	BuyCats         string
+	Cats            []catToggle
+	Note            string
+	Warn            string
+	Liquidity       string
+	SettingsSummary string
+	EditHref        string
+	EditOpen        bool
+	MaxJobVal       string
+	MinSplitVal     string
+	StagesVal       string
 
-	KPIs         []kpi
-	Map          []stageCol
-	Shop         []shopRow
-	Multibuy     string
-	ShopTotal    string
-	Excess       []excessRow
-	Schedule     []schedRow
-	SchedNote    string
-	Assign       []assignRow
-	OptimizeHref string
+	KPIs              []kpi
+	Breakdown         *profitBreakdown
+	Map               []stageCol
+	Shop              []shopRow
+	Multibuy          string
+	ShopTotal         string
+	Excess            []excessRow
+	Schedule          []schedRow
+	SchedNote         string
+	SchedView         string // list | timeline
+	SchedListHref     string
+	SchedTimelineHref string
+	Timeline          *ganttTimeline
+	Assign            []assignRow
+	OptimizeHref      string
 
 	SignedIn      bool
 	Installed     []installedRow
@@ -91,6 +102,7 @@ type targetGroup struct {
 // catToggle is a family's React all / Buy all pair.
 type catToggle struct {
 	Label     string
+	CatKey    string
 	ReactHref string
 	BuyHref   string
 	Bought    bool
@@ -98,6 +110,9 @@ type catToggle struct {
 
 type kpi struct {
 	Label, Value, Sub, Tone string
+	ModalID                 string
+	FallbackHref            string
+	ActionLabel             string
 }
 
 // stageCol is one column of the chain map: every product at one
@@ -116,6 +131,8 @@ type stageCol struct {
 type mapCard struct {
 	TypeID     int64
 	Name       string
+	CatKey     string
+	CatLabel   string
 	Chip       string // REACT | BUY
 	Buy        bool
 	Have       bool // stock or running jobs cover it
@@ -123,6 +140,9 @@ type mapCard struct {
 	ToggleTo   string
 	Cost       string
 	Meta       string
+	FeedsText  string
+	FeedsIDs   string
+	UsesIDs    string
 	Running    string
 	W          string // bar width, percent
 	cost       float64
@@ -148,6 +168,7 @@ type excessRow struct {
 type schedRow struct {
 	Name     string
 	Category string
+	CatKey   string
 	Jobs     []string
 }
 
@@ -155,6 +176,78 @@ type assignRow struct {
 	Name  string
 	Slots string
 	Jobs  []string
+}
+
+// profitBreakdown feeds the profit breakdown modal (and its no-JS
+// fallback section): stacked bar segments, exact cost lines and sale
+// scenarios.
+type profitBreakdown struct {
+	Revenue     string
+	Inputs      string
+	JobFees     string
+	Hauling     string
+	SalesFees   string
+	NetProfit   string
+	NetMargin   string
+	ExcessValue string
+	Tone        string
+	HasHauling  bool
+	HasExcess   bool
+	Bars        []breakdownSeg
+	Scenarios   []saleScenario
+}
+
+type breakdownSeg struct {
+	Label string
+	Value string
+	Pct   string
+	W     string
+	Cls   string
+}
+
+type saleScenario struct {
+	Label     string
+	UnitPrice string
+	Revenue   string
+	NetProfit string
+	Margin    string
+	Note      string
+	Tone      string
+	Active    bool
+}
+
+// ganttTimeline is the compact Gantt rendered inside the Job schedule
+// panel: one lane per pilot (or slot group), with each stage starting
+// after the stage below finishes in InOrder mode.
+type ganttTimeline struct {
+	TotalText string
+	Ticks     []ganttTick
+	Lanes     []ganttLane
+}
+
+type ganttTick struct {
+	Label string
+	Left  string
+}
+
+type ganttLane struct {
+	Name string
+	Sub  string
+	Rows []ganttRow
+}
+
+type ganttRow struct {
+	Bars []ganttBar
+}
+
+type ganttBar struct {
+	Name   string
+	CatKey string
+	Runs   string
+	Dur    string
+	Left   string
+	W      string
+	Title  string
 }
 
 var maxJobChoices = []struct{ hours, label string }{
@@ -221,7 +314,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 		return v
 	}
 	r.readTarget()
-	r.readSettings()
+	r.readSettings(ctx)
 	r.readChoices(ctx)
 	r.readRunningAndStock(ctx)
 	if !r.buildPlans() {
@@ -233,6 +326,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	r.excess()
 	r.schedule()
 	r.installed()
+	r.buildSummary()
 	if p.Facility.Warn != "" {
 		v.Warn = p.Facility.Warn + "."
 	}
@@ -269,7 +363,7 @@ func (r *planRun) readTarget() {
 
 // readSettings reads the mode, runs, slots, window, job length, split
 // and stage model.
-func (r *planRun) readSettings() {
+func (r *planRun) readSettings(ctx context.Context) {
 	p, v, q := r.p, r.v, r.p.q
 	tf := r.g.book[r.target]
 	v.Mode = "runs"
@@ -295,32 +389,67 @@ func (r *planRun) readSettings() {
 	}
 	v.DaysText = strconv.FormatFloat(r.days, 'f', -1, 64)
 	maxJob := q.Get("maxjob")
+	if !q.Has("maxjob") && p.hasPrefs && p.prefs.MaxJob != "" {
+		maxJob = p.prefs.MaxJob
+	}
 	if maxJob == "" {
 		maxJob = "23"
 	}
+	v.MaxJobVal = maxJob
 	for _, c := range maxJobChoices {
 		v.MaxJobs = append(v.MaxJobs, pill{Key: c.hours, Label: c.label, On: c.hours == maxJob})
 	}
 	maxJobH, _ := strconv.ParseFloat(maxJob, 64)
 	minSplit := q.Get("minsplit")
+	if !q.Has("minsplit") && p.hasPrefs && p.prefs.MinSplit != "" {
+		minSplit = p.prefs.MinSplit
+	}
+	if minSplit == "" {
+		minSplit = "0"
+	}
+	v.MinSplitVal = minSplit
 	for _, c := range minSplitChoices {
-		v.MinSplits = append(v.MinSplits, pill{Key: c.hours, Label: c.label, On: c.hours == minSplit || (minSplit == "" && c.hours == "0")})
+		v.MinSplits = append(v.MinSplits, pill{Key: c.hours, Label: c.label, On: c.hours == minSplit})
 	}
 	minSplitH, _ := strconv.ParseFloat(minSplit, 64)
+	stagesStr := q.Get("stages")
+	if !q.Has("stages") && p.hasPrefs && p.prefs.Stages != "" {
+		stagesStr = p.prefs.Stages
+	}
 	r.stages = reactionplan.InOrder
-	if q.Get("stages") == "side" {
+	v.StagesVal = "order"
+	if stagesStr == "side" {
 		r.stages = reactionplan.SideBySide
+		v.StagesVal = "side"
 	}
 	v.Stages = []pill{
 		{Key: "order", Label: "In order (from stock on hand)", On: r.stages == reactionplan.InOrder},
 		{Key: "side", Label: "Side by side (standing chain)", On: r.stages == reactionplan.SideBySide},
 	}
-	v.Sub = q.Get("sub") != "0"
-	v.Hangar = q.Get("hangar") != "0"
+	if q.Has("sub") {
+		v.Sub = q.Get("sub") != "0"
+	} else if p.hasPrefs {
+		v.Sub = p.prefs.SubRunning
+	} else {
+		v.Sub = true
+	}
+	if q.Has("hangar") {
+		v.Hangar = q.Get("hangar") != "0"
+	} else if p.hasPrefs {
+		v.Hangar = p.prefs.SubHangar
+	} else {
+		v.Hangar = true
+	}
 	v.Paste = q.Get("paste")
 	if len(v.Paste) > maxPaste {
 		v.Paste = v.Paste[:maxPaste]
 	}
+	v.EditOpen = q.Get("edit") == "1"
+	v.SchedView = "list"
+	if q.Get("sched") == "timeline" {
+		v.SchedView = "timeline"
+	}
+	p.savePrefs(ctx, maxJob, v.StagesVal, minSplit, v.Sub, v.Hangar, true)
 	r.opt = reactionplan.Options{
 		Facility:        p.Facility.Fac,
 		ReactionsLevel:  p.Level,
@@ -461,6 +590,7 @@ func (r *planRun) categoryToggles() {
 		buy[c] = true
 		v.Cats = append(v.Cats, catToggle{
 			Label:     c.Label(),
+			CatKey:    string(c),
 			Bought:    choices.BuyCategory[c],
 			ReactHref: p.planHref(v, map[string]string{"buy": encodeCats(react), "o": encodeOverrides(withoutCat(g, choices.Override, c)), "optimize": ""}),
 			BuyHref:   p.planHref(v, map[string]string{"buy": encodeCats(buy), "o": encodeOverrides(withoutCat(g, choices.Override, c)), "optimize": ""}),
@@ -524,9 +654,9 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 		buyM3 += float64(plan.Nodes[id].ToBuy) * g.volumes[id]
 	}
 	outM3 := ne.OutputM3
-	haul := "No haul rate set"
+	haul := "No hauling cost set"
 	if p.Haul > 0 {
-		haul = "Haul cost " + isk(p.Haul*(buyM3+outM3))
+		haul = "Hauling cost " + isk(p.Haul*(buyM3+outM3))
 	}
 	haul += " · " + strconv.FormatFloat(math.Ceil(buyM3/dstM3), 'f', 0, 64) + " DST / " + strconv.FormatFloat(math.Ceil(buyM3/jfM3), 'f', 0, 64) + " JF"
 	depth, depthSub := "-", "No trades in 7 days in "+p.regionName
@@ -534,15 +664,18 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 	// sell at the output price: the profit tiles say so.
 	sellable := false
 	weekUnits := int64(0)
+	var demandRow db.ListReactionDemandRow
+	hasDemand := false
 	if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: []int64{r.target}}); err == nil && len(rows) > 0 {
-		d := rows[0]
-		weekUnits = int64(math.Round(d.AvgVol7d * 7))
-		if dm := reactionplan.DemandOf(e.OutputUnits, d.AvgVol7d); dm.Known {
+		demandRow = rows[0]
+		hasDemand = true
+		weekUnits = int64(math.Round(demandRow.AvgVol7d * 7))
+		if dm := reactionplan.DemandOf(e.OutputUnits, demandRow.AvgVol7d); dm.Known {
 			sellable = dm.ShareOf7dPct <= 100
 			depth = groupedPct(dm.ShareOf7dPct)
 			depthSub = esi.FormatInt(e.OutputUnits) + " of " + esi.FormatInt(weekUnits) + " units traded in 7 days in " + p.regionName
 			if ip, ok := r.prices[r.target]; ok {
-				if vt, ok := markethistory.ReadValueTrend(ip.Mark, d.TradedAvg7d, d.TradedAvg30d, d.MaTrendPct, d.Volatility30d); ok && vt.Label != "" {
+				if vt, ok := markethistory.ReadValueTrend(ip.Mark, demandRow.TradedAvg7d, demandRow.TradedAvg30d, demandRow.MaTrendPct, demandRow.Volatility30d); ok && vt.Label != "" {
 					depthSub += " · " + vt.Label
 				}
 			}
@@ -556,6 +689,18 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 		}
 		v.Liquidity = "This plan makes " + esi.FormatInt(e.OutputUnits) + " " + v.Target + " and " + p.regionName +
 			" trades " + esi.FormatInt(weekUnits) + " in 7 days. The profit assumes every unit sells at the output price; most of it will not sell there soon."
+		if hasDemand && demandRow.TradedAvg7d > 0 && demandRow.AvgVol7d > 0 {
+			vwapBatch := float64(e.OutputUnits) * demandRow.TradedAvg7d
+			daysToSell := float64(e.OutputUnits) / demandRow.AvgVol7d
+			daysStr := strconv.FormatFloat(math.Round(daysToSell), 'f', 0, 64) + " days"
+			if daysToSell < 1.5 {
+				daysStr = strconv.FormatFloat(daysToSell, 'f', 1, 64) + " days"
+			}
+			v.Liquidity += " At VWAP (7d) of " + isk(demandRow.TradedAvg7d) + " the batch is worth " + isk(vwapBatch) + "; at the current volume it takes about " + daysStr + " to sell."
+		}
+	}
+	if r.priced {
+		v.Breakdown = r.buildBreakdown(demandRow, hasDemand)
 	}
 	// Each tile says which batch it counts: the profit figures are
 	// for the whole target (running runs included), the shopping and
@@ -570,8 +715,14 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 	if root.Runs != plan.TargetRuns || len(r.stock) > 0 {
 		left = "For the " + plural(int(root.Runs), "run") + " to start, after stock: "
 	}
+	profitKPI := kpi{Label: "Net Profit & Margin", Value: profit, Sub: whole + " · " + margin, Tone: tone}
+	if v.Breakdown != nil {
+		profitKPI.ModalID = "rx-profit-modal"
+		profitKPI.FallbackHref = "#rx-breakdown"
+		profitKPI.ActionLabel = "Breakdown"
+	}
 	v.KPIs = []kpi{
-		{Label: "Net Profit & Margin", Value: profit, Sub: whole + " · " + margin, Tone: tone},
+		profitKPI,
 		{Label: "ISK / slot / day", Value: perSlot, Sub: whole + ": " + plural(r.clean.JobCount, "job") + ", " + strconv.FormatFloat(float64(r.clean.SlotSeconds)/86400, 'f', 1, 64) + " slot-days"},
 		{Label: "Shopping + job fees", Value: isk(shopCost + ne.JobFees), Sub: left + "materials " + isk(shopCost) + " · jobs " + jobFees},
 		{Label: "Hauling & compression", Value: esi.FormatInt(int64(math.Round(buyM3))) + " → " + esi.FormatInt(int64(math.Round(outM3))) + " m³", Sub: left + lowerFirst(haul, left != "")},
@@ -593,10 +744,14 @@ func (r *planRun) excess() {
 // the finish time under the stage model, and each pilot's batch.
 func (r *planRun) schedule() {
 	p, g, v, plan, opt := r.p, r.g, r.v, r.plan, r.opt
+	v.SchedListHref = p.planHref(v, map[string]string{"sched": ""})
+	v.SchedTimelineHref = p.planHref(v, map[string]string{"sched": "timeline"})
 	order := append([]int64(nil), plan.Reacted...)
 	sort.SliceStable(order, func(i, j int) bool { return plan.Nodes[order[i]].Depth > plan.Nodes[order[j]].Depth })
 	type flatJob struct {
 		name    string
+		catKey  string
+		depth   int
 		runs    int64
 		seconds int64
 	}
@@ -606,11 +761,11 @@ func (r *planRun) schedule() {
 		if n.Runs <= 0 {
 			continue
 		}
-		row := schedRow{Name: g.name(id), Category: n.Category.Label()}
+		row := schedRow{Name: g.name(id), Category: n.Category.Label(), CatKey: string(n.Category)}
 		for _, j := range n.Jobs {
 			row.Jobs = append(row.Jobs, strconv.Itoa(j.Count)+" × "+plural(int(j.Runs), "run")+" · "+dur(j.Seconds)+" each")
 			for range j.Count {
-				flat = append(flat, flatJob{g.name(id), j.Runs, j.Seconds})
+				flat = append(flat, flatJob{g.name(id), string(n.Category), n.Depth, j.Runs, j.Seconds})
 			}
 		}
 		v.Schedule = append(v.Schedule, row)
@@ -626,6 +781,7 @@ func (r *planRun) schedule() {
 			how = "stages side by side: lower stages' output already on hand"
 		}
 		v.Finish = "Finishes in " + dur(reactionplan.Makespan(plan, r.slots, r.stages)) + " on " + plural(r.slots, "slot") + ", " + how + "."
+		r.buildTimeline()
 	}
 	// Per-pilot batches: each pilot takes jobs up to its free slots,
 	// in schedule order; what is left waits for the next round.
@@ -729,6 +885,33 @@ func groupedPct(v float64) string {
 func (r *planRun) buildStages() []stageCol {
 	p, v, g, target, plan, opt, pr, e, priced, choices := r.p, r.v, r.g, r.target, r.plan, r.opt, r.pr, r.ne, r.priced, r.choices
 	runRuns, runEnd := r.runRuns, r.runEnd
+
+	// Build parent/child edges among active nodes in the chain so each
+	// card can name what it feeds (no-JS) and highlight its path on click.
+	feedsMap := map[int64][]int64{}
+	usesMap := map[int64][]int64{}
+	for _, pid := range plan.Reacted {
+		pn := plan.Nodes[pid]
+		if pn == nil || pn.Formula == nil {
+			continue
+		}
+		seenChild := map[int64]bool{}
+		for _, m := range pn.Formula.Materials {
+			if seenChild[m.TypeID] || plan.Nodes[m.TypeID] == nil {
+				continue
+			}
+			seenChild[m.TypeID] = true
+			usesMap[pid] = append(usesMap[pid], m.TypeID)
+			feedsMap[m.TypeID] = append(feedsMap[m.TypeID], pid)
+		}
+	}
+	for id := range feedsMap {
+		sort.Slice(feedsMap[id], func(i, j int) bool { return g.name(feedsMap[id][i]) < g.name(feedsMap[id][j]) })
+	}
+	for id := range usesMap {
+		sort.Slice(usesMap[id], func(i, j int) bool { return g.name(usesMap[id][i]) < g.name(usesMap[id][j]) })
+	}
+
 	byDepth := map[int][]int64{}
 	deepest := 0
 	for _, id := range append(append([]int64{}, plan.Reacted...), plan.Bought...) {
@@ -736,6 +919,29 @@ func (r *planRun) buildStages() []stageCol {
 		byDepth[d] = append(byDepth[d], id)
 		deepest = max(deepest, d)
 	}
+
+	// Number reaction stages in execution order (Step 1 = deepest stage
+	// with reactable items, counting up to Target). Pure raw-material
+	// columns stay "Raw materials".
+	hasReactAt := map[int]bool{}
+	for d := 0; d <= deepest; d++ {
+		for _, id := range byDepth[d] {
+			n := plan.Nodes[id]
+			if id == target || n.Reactable {
+				hasReactAt[d] = true
+				break
+			}
+		}
+	}
+	stepNum := map[int]int{}
+	step := 0
+	for d := deepest; d >= 0; d-- {
+		if hasReactAt[d] {
+			step++
+			stepNum[d] = step
+		}
+	}
+
 	var out []stageCol
 	for d := 0; d <= deepest; d++ {
 		col := stageCol{Depth: d}
@@ -745,6 +951,10 @@ func (r *planRun) buildStages() []stageCol {
 		for _, id := range byDepth[d] {
 			n := plan.Nodes[id]
 			c := mapCard{TypeID: id, Name: g.name(id), Chip: "BUY", Buy: true, cost: math.NaN()}
+			if n.Category != "" {
+				c.CatKey = string(n.Category)
+				c.CatLabel = n.Category.Label()
+			}
 			var facts []string
 			switch {
 			case id == target:
@@ -796,7 +1006,6 @@ func (r *planRun) buildStages() []stageCol {
 				group[id] = 1
 			default:
 				if n.Need <= 0 {
-					// Its only user is covered: nothing to buy.
 					continue
 				}
 				raw = true
@@ -817,6 +1026,22 @@ func (r *planRun) buildStages() []stageCol {
 					left += ", " + dur(int64(l.Seconds())) + " left"
 				}
 				facts = append(facts, left)
+			}
+			if parents := feedsMap[id]; len(parents) > 0 && id != target {
+				var pnames []string
+				for idx, pid := range parents {
+					if idx < 2 {
+						pnames = append(pnames, g.name(pid))
+					}
+				}
+				c.FeedsText = "Feeds " + strings.Join(pnames, ", ")
+				if len(parents) > 2 {
+					c.FeedsText += " (+" + strconv.Itoa(len(parents)-2) + ")"
+				}
+				c.FeedsIDs = joinIDs(parents)
+			}
+			if kids := usesMap[id]; len(kids) > 0 {
+				c.UsesIDs = joinIDs(kids)
 			}
 			c.Cost = "-"
 			switch {
@@ -846,9 +1071,13 @@ func (r *planRun) buildStages() []stageCol {
 			}
 			col.Cards[i].W = strconv.FormatFloat(w, 'f', 1, 64)
 		}
+		prefix := ""
+		if sn := stepNum[d]; sn > 0 {
+			prefix = "Step " + strconv.Itoa(sn) + ": "
+		}
 		switch {
 		case d == 0:
-			col.Label = "Target"
+			col.Label = prefix + "Target"
 		default:
 			var names []string
 			for _, c := range reactionplan.Categories {
@@ -858,11 +1087,11 @@ func (r *planRun) buildStages() []stageCol {
 			}
 			switch {
 			case len(names) > 0 && raw:
-				col.Label = strings.Join(names, ", ") + " and materials"
+				col.Label = prefix + strings.Join(names, ", ") + " and materials"
 			case len(names) > 0:
-				col.Label = strings.Join(names, ", ")
+				col.Label = prefix + strings.Join(names, ", ")
 			default:
-				col.Label = "Materials"
+				col.Label = "Raw materials"
 			}
 		}
 		col.Dense = len(col.Cards) > 8
@@ -990,12 +1219,327 @@ func (p *pageCtx) planHref(v *plannerView, set map[string]string) string {
 	m := map[string]string{
 		"target": itoa(v.TargetID), "mode": v.Mode, "runs": v.RunsText, "slots": v.SlotsText, "days": v.DaysText,
 		"maxjob": p.q.Get("maxjob"), "minsplit": p.q.Get("minsplit"), "stages": p.q.Get("stages"), "sub": p.q.Get("sub"), "hangar": p.q.Get("hangar"),
-		"buy": v.BuyCats, "o": v.Overrides,
+		"buy": v.BuyCats, "o": v.Overrides, "sched": p.q.Get("sched"),
 	}
 	for k, val := range set {
 		m[k] = val
 	}
 	return p.href(plannerPath, m)
+}
+
+func joinIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (r *planRun) buildSummary() {
+	p, v := r.p, r.v
+	var parts []string
+	parts = append(parts, p.Facility.Label)
+	if v.Mode == "fill" {
+		parts = append(parts, "fill "+plural(r.slots, "slot")+" for "+v.DaysText+"d")
+	} else {
+		parts = append(parts, plural(int(r.runs), "run")+" on "+plural(r.slots, "slot"))
+	}
+	for _, c := range v.MaxJobs {
+		if c.On {
+			if c.Key == "0" {
+				parts = append(parts, "no job cap")
+			} else {
+				parts = append(parts, c.Key+"h jobs")
+			}
+			break
+		}
+	}
+	inLbl := "Sell"
+	if p.InBasis == "bid" {
+		inLbl = "Buy"
+	}
+	outLbl := "Sell"
+	switch p.OutBasis {
+	case "bid":
+		outLbl = "Buy"
+	case "mark":
+		outLbl = "Est"
+	}
+	parts = append(parts, inLbl+" to "+outLbl+" ("+p.regionName+")")
+	if p.Haul > 0 {
+		parts = append(parts, p.HaulText+" ISK/m³ haul")
+	}
+	v.SettingsSummary = strings.Join(parts, " · ")
+	v.EditHref = p.planHref(v, map[string]string{"edit": "1"}) + "#rx-settings"
+}
+
+func (r *planRun) buildBreakdown(d db.ListReactionDemandRow, hasDemand bool) *profitBreakdown {
+	p, e := r.p, r.e
+	tone := "good"
+	if e.NetProfit < 0 {
+		tone = "bad"
+	}
+	b := &profitBreakdown{
+		Revenue:     isk(e.Revenue),
+		Inputs:      isk(e.InputCost),
+		JobFees:     isk(e.JobFees),
+		Hauling:     isk(e.Hauling),
+		SalesFees:   isk(e.SalesFees),
+		NetProfit:   isk(e.NetProfit) + " ISK",
+		NetMargin:   signedPct(e.NetMarginPct),
+		ExcessValue: isk(e.ExcessValue),
+		Tone:        tone,
+		HasHauling:  e.Hauling > 0,
+		HasExcess:   e.ExcessValue > 0,
+	}
+	totalCost := e.InputCost + e.JobFees + e.Hauling + e.SalesFees
+	base := math.Max(e.Revenue, totalCost)
+	if base > 0 {
+		addSeg := func(label string, val float64, cls string) {
+			if val <= 0 {
+				return
+			}
+			pVal := val / base * 100
+			b.Bars = append(b.Bars, breakdownSeg{
+				Label: label,
+				Value: isk(val),
+				Pct:   pct(pVal, 1),
+				W:     strconv.FormatFloat(pVal, 'f', 2, 64),
+				Cls:   cls,
+			})
+		}
+		addSeg("Inputs", e.InputCost, "rx-seg-in")
+		addSeg("Job fees", e.JobFees, "rx-seg-fee")
+		addSeg("Hauling", e.Hauling, "rx-seg-haul")
+		addSeg("Broker & tax", e.SalesFees, "rx-seg-tax")
+		if e.NetProfit > 0 {
+			addSeg("Net profit", e.NetProfit, "rx-seg-profit")
+		}
+	}
+	makeScenario := func(label string, unit float64, feeRate float64, note string, active bool) {
+		if unit <= 0 || e.OutputUnits <= 0 {
+			return
+		}
+		rev := float64(e.OutputUnits) * unit
+		sFees := rev * feeRate
+		net := rev - sFees - e.InputCost - e.JobFees - e.Hauling
+		netProceeds := rev - sFees
+		mPct := 0.0
+		if netProceeds > 0 {
+			mPct = net / netProceeds * 100
+		}
+		st := "good"
+		if net < 0 {
+			st = "bad"
+		}
+		b.Scenarios = append(b.Scenarios, saleScenario{
+			Label:     label,
+			UnitPrice: isk(unit),
+			Revenue:   isk(rev),
+			NetProfit: isk(net) + " ISK",
+			Margin:    signedPct(mPct),
+			Note:      note,
+			Tone:      st,
+			Active:    active,
+		})
+	}
+	ip := r.prices[r.target]
+	selLabel := "Best Sell (sell order)"
+	selFee := p.broker + p.salesTax
+	switch p.OutBasis {
+	case "bid":
+		selLabel = "Instant sale to buy orders"
+		selFee = p.salesTax
+	case "mark":
+		selLabel = "Estimated value"
+	}
+	makeScenario(selLabel, r.pr.Output[r.target], selFee, "Current setting", true)
+	if hasDemand && d.TradedAvg7d > 0 {
+		daysNote := ""
+		if d.AvgVol7d > 0 {
+			days := float64(e.OutputUnits) / d.AvgVol7d
+			daysNote = "~" + strconv.FormatFloat(days, 'f', 1, 64) + "d at 7d volume"
+		}
+		makeScenario("VWAP (7d)", d.TradedAvg7d, p.broker+p.salesTax, daysNote, false)
+	}
+	if p.OutBasis != "ask" && ip.Ask > 0 {
+		makeScenario("Best Sell (sell order)", ip.Ask, p.broker+p.salesTax, "Listed sell order", false)
+	}
+	if p.OutBasis != "bid" && ip.Bid > 0 {
+		makeScenario("Instant sale (Best Buy)", ip.Bid, p.salesTax, "No broker fee", false)
+	}
+	return b
+}
+
+type schedJobSpec struct {
+	name    string
+	catKey  string
+	depth   int
+	runs    int64
+	seconds int64
+}
+
+func (r *planRun) buildTimeline() {
+	p, g, v, plan := r.p, r.g, r.v, r.plan
+	byDepth := map[int][]schedJobSpec{}
+	maxDepth := 0
+	for _, id := range plan.Reacted {
+		n := plan.Nodes[id]
+		if n.Runs <= 0 {
+			continue
+		}
+		if n.Depth > maxDepth {
+			maxDepth = n.Depth
+		}
+		for _, j := range n.Jobs {
+			for range j.Count {
+				byDepth[n.Depth] = append(byDepth[n.Depth], schedJobSpec{
+					name: g.name(id), catKey: string(n.Category), depth: n.Depth, runs: j.Runs, seconds: j.Seconds,
+				})
+			}
+		}
+	}
+	for d := range byDepth {
+		sort.SliceStable(byDepth[d], func(i, j int) bool {
+			if byDepth[d][i].seconds != byDepth[d][j].seconds {
+				return byDepth[d][i].seconds > byDepth[d][j].seconds
+			}
+			return byDepth[d][i].name < byDepth[d][j].name
+		})
+	}
+
+	type placedBar struct {
+		spec  schedJobSpec
+		start int64
+		end   int64
+	}
+	type track struct {
+		laneIdx int
+		freeAt  int64
+		bars    []placedBar
+	}
+	type laneMeta struct {
+		name string
+		sub  string
+	}
+	var lanes []laneMeta
+	var tracks []track
+	if r.signedIn {
+		for _, c := range p.Chars {
+			if c.Free <= 0 {
+				continue
+			}
+			li := len(lanes)
+			lanes = append(lanes, laneMeta{name: c.Name, sub: plural(c.Free, "slot")})
+			for range c.Free {
+				tracks = append(tracks, track{laneIdx: li})
+			}
+		}
+	}
+	if len(tracks) < r.slots {
+		extra := r.slots - len(tracks)
+		if extra > 24 {
+			extra = 24
+		}
+		li := len(lanes)
+		name := "Refinery slots"
+		if len(lanes) > 0 {
+			name = "Additional slots"
+		}
+		lanes = append(lanes, laneMeta{name: name, sub: plural(extra, "slot")})
+		for range extra {
+			tracks = append(tracks, track{laneIdx: li})
+		}
+	}
+	if len(tracks) == 0 {
+		return
+	}
+
+	stageStart := int64(0)
+	makespan := int64(0)
+	for d := maxDepth; d >= 0; d-- {
+		jobs := byDepth[d]
+		if len(jobs) == 0 {
+			continue
+		}
+		stageEnd := stageStart
+		for _, jb := range jobs {
+			best := 0
+			for i := 1; i < len(tracks); i++ {
+				if tracks[i].freeAt < tracks[best].freeAt {
+					best = i
+				}
+			}
+			st := tracks[best].freeAt
+			if r.stages == reactionplan.InOrder && st < stageStart {
+				st = stageStart
+			}
+			en := st + jb.seconds
+			tracks[best].freeAt = en
+			tracks[best].bars = append(tracks[best].bars, placedBar{spec: jb, start: st, end: en})
+			if en > stageEnd {
+				stageEnd = en
+			}
+			if en > makespan {
+				makespan = en
+			}
+		}
+		if r.stages == reactionplan.InOrder {
+			stageStart = stageEnd
+		}
+	}
+	if makespan <= 0 {
+		return
+	}
+
+	tl := &ganttTimeline{TotalText: dur(makespan)}
+	for i := 0; i <= 4; i++ {
+		frac := float64(i) / 4.0
+		sec := int64(math.Round(float64(makespan) * frac))
+		lbl := "0h"
+		if sec > 0 {
+			lbl = dur(sec)
+		}
+		tl.Ticks = append(tl.Ticks, ganttTick{
+			Label: lbl,
+			Left:  strconv.FormatFloat(frac*100, 'f', 1, 64),
+		})
+	}
+	for li, lm := range lanes {
+		gl := ganttLane{Name: lm.name, Sub: lm.sub}
+		for _, tr := range tracks {
+			if tr.laneIdx != li || len(tr.bars) == 0 {
+				continue
+			}
+			var gr ganttRow
+			for _, b := range tr.bars {
+				leftPct := float64(b.start) / float64(makespan) * 100
+				wPct := float64(b.end-b.start) / float64(makespan) * 100
+				if wPct < 1.5 {
+					wPct = 1.5
+				}
+				if leftPct+wPct > 100 {
+					wPct = math.Max(1.0, 100-leftPct)
+				}
+				gr.Bars = append(gr.Bars, ganttBar{
+					Name:   b.spec.name,
+					CatKey: b.spec.catKey,
+					Runs:   plural(int(b.spec.runs), "run"),
+					Dur:    dur(b.spec.seconds),
+					Left:   strconv.FormatFloat(leftPct, 'f', 2, 64),
+					W:      strconv.FormatFloat(wPct, 'f', 2, 64),
+					Title:  b.spec.name + " (" + plural(int(b.spec.runs), "run") + ", " + dur(b.spec.seconds) + "): " + dur(b.start) + " to " + dur(b.end),
+				})
+			}
+			gl.Rows = append(gl.Rows, gr)
+		}
+		if len(gl.Rows) > 0 {
+			tl.Lanes = append(tl.Lanes, gl)
+		}
+	}
+	if len(tl.Lanes) > 0 {
+		v.Timeline = tl
+	}
 }
 
 func encodeOverrides(m map[int64]bool) string {

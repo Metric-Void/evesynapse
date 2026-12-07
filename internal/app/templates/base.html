@@ -361,6 +361,7 @@
 {{if eq .NavPage "home.html"}}<script src="/static/home.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .Section "fitting"}}<script src="/static/fittip.js?v={{.AssetVersion}}" defer></script><script src="/static/fitrange.js?v={{.AssetVersion}}" defer></script><script src="/static/fitramp.js?v={{.AssetVersion}}" defer></script><script src="/static/fit.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .NavPage "planner.html"}}<script src="/static/plan.js?v={{.AssetVersion}}" defer></script>{{end}}
+{{if eq .NavPage "reactions_plan.html"}}<script src="/static/reactions.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .NavPage "character.html"}}<script src="/static/overview.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if or (eq .NavPage "map.html") (eq .NavPage "intel_workbench.html")}}<script src="/static/map.js?v={{.AssetVersion}}" defer></script>{{end}}{{if or (eq .NavPage "battles.html") (eq .NavPage "battle.html") (eq .NavPage "fleet_report.html")}}<script src="/static/battle.js?v={{.AssetVersion}}" defer></script>{{end}}{{if eq .NavPage "intel_workbench.html"}}<script src="/static/dashboard.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if or (eq .NavPage "scan.html") (eq .NavPage "pilot.html")}}<script src="/static/scans.js?v={{.AssetVersion}}" defer></script>{{end}}{{if eq .NavPage "intel_workbench.html"}}<script src="/static/workbench.js?v={{.AssetVersion}}" defer></script>{{end}}

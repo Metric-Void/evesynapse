@@ -66,6 +66,34 @@ func (q *Queries) GetReactionUses(ctx context.Context, productTypeID int64) (Get
 	return i, err
 }
 
+const getUserReactionPrefs = `-- name: GetUserReactionPrefs :one
+SELECT user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+       max_job, stages, min_split, sub_running, sub_hangar, updated_at
+FROM user_reaction_prefs
+WHERE user_id = $1
+`
+
+func (q *Queries) GetUserReactionPrefs(ctx context.Context, userID int64) (UserReactionPref, error) {
+	row := q.db.QueryRow(ctx, getUserReactionPrefs, userID)
+	var i UserReactionPref
+	err := row.Scan(
+		&i.UserID,
+		&i.Facility,
+		&i.RegionID,
+		&i.InBasis,
+		&i.OutBasis,
+		&i.HaulIskM3,
+		&i.RxLevel,
+		&i.MaxJob,
+		&i.Stages,
+		&i.MinSplit,
+		&i.SubRunning,
+		&i.SubHangar,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertUserIndustryFacility = `-- name: InsertUserIndustryFacility :one
 INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
                                       me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)
@@ -280,6 +308,59 @@ func (q *Queries) UpdateUserIndustryFacility(ctx context.Context, arg UpdateUser
 		arg.FacilityTaxPct,
 		arg.SciOverridePct,
 		arg.IsDefault,
+	)
+	return err
+}
+
+const upsertUserReactionPrefs = `-- name: UpsertUserReactionPrefs :exec
+INSERT INTO user_reaction_prefs (
+    user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+    max_job, stages, min_split, sub_running, sub_hangar, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+ON CONFLICT (user_id) DO UPDATE SET
+    facility    = EXCLUDED.facility,
+    region_id   = EXCLUDED.region_id,
+    in_basis    = EXCLUDED.in_basis,
+    out_basis   = EXCLUDED.out_basis,
+    haul_isk_m3 = EXCLUDED.haul_isk_m3,
+    rx_level    = EXCLUDED.rx_level,
+    max_job     = EXCLUDED.max_job,
+    stages      = EXCLUDED.stages,
+    min_split   = EXCLUDED.min_split,
+    sub_running = EXCLUDED.sub_running,
+    sub_hangar  = EXCLUDED.sub_hangar,
+    updated_at  = now()
+`
+
+type UpsertUserReactionPrefsParams struct {
+	UserID     int64   `json:"user_id"`
+	Facility   string  `json:"facility"`
+	RegionID   int64   `json:"region_id"`
+	InBasis    string  `json:"in_basis"`
+	OutBasis   string  `json:"out_basis"`
+	HaulIskM3  float64 `json:"haul_isk_m3"`
+	RxLevel    int32   `json:"rx_level"`
+	MaxJob     string  `json:"max_job"`
+	Stages     string  `json:"stages"`
+	MinSplit   string  `json:"min_split"`
+	SubRunning bool    `json:"sub_running"`
+	SubHangar  bool    `json:"sub_hangar"`
+}
+
+func (q *Queries) UpsertUserReactionPrefs(ctx context.Context, arg UpsertUserReactionPrefsParams) error {
+	_, err := q.db.Exec(ctx, upsertUserReactionPrefs,
+		arg.UserID,
+		arg.Facility,
+		arg.RegionID,
+		arg.InBasis,
+		arg.OutBasis,
+		arg.HaulIskM3,
+		arg.RxLevel,
+		arg.MaxJob,
+		arg.Stages,
+		arg.MinSplit,
+		arg.SubRunning,
+		arg.SubHangar,
 	)
 	return err
 }

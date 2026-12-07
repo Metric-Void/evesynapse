@@ -6,51 +6,44 @@
 <div class="l-page rx">
 {{template "rx-head" $c}}
 
-<form method="get" action="/industry/reactions/plan/" class="l-panel rx-bar rx-planform l-root">
-  {{template "rx-fields" $c}}
-  <div class="rx-planrow">
-    <label class="rx-f rx-f-target"><small>Target</small>
-      <select name="target" data-autosubmit>
-        {{range $v.Targets}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
-      </select>
-    </label>
-    <label class="rx-f"><small>Mode</small>
-      <select name="mode" data-autosubmit>
-        <option value="fill"{{if eq $v.Mode "fill"}} selected{{end}}>Fill free slots</option>
-        <option value="runs"{{if eq $v.Mode "runs"}} selected{{end}}>Target runs</option>
-      </select>
-    </label>
-    {{if eq $v.Mode "runs"}}
-    <label class="rx-f rx-f-num"><small>Runs</small><input type="number" name="runs" min="1" step="1" value="{{$v.RunsText}}"></label>
-    {{else}}
-    <input type="hidden" name="runs" value="{{$v.RunsText}}">
-    <label class="rx-f rx-f-num"><small>Window (days)</small><input type="number" name="days" min="0.1" max="60" step="any" value="{{$v.DaysText}}"></label>
-    {{end}}
-    <label class="rx-f rx-f-num"><small>Free slots</small><input type="number" name="slots" min="1" max="500" step="1" value="{{$v.SlotsText}}"></label>
-    <label class="rx-f"><small>Max job</small>
-      <select name="maxjob" data-autosubmit>{{range $v.MaxJobs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    </label>
-    <label class="rx-f"><small>Stages</small>
-      <select name="stages" data-autosubmit>{{range $v.Stages}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    </label>
-    <label class="rx-f"><small>Split for free slots</small>
-      <select name="minsplit" data-autosubmit>{{range $v.MinSplits}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    </label>
+<form method="get" action="/industry/reactions/plan/" id="rx-plan-form" class="l-panel rx-bar rx-plancompact l-root">
+  <input type="hidden" name="save" value="1">
+  {{if $c.Scope}}<input type="hidden" name="scope" value="{{$c.Scope}}">{{end}}
+  {{if $v.BuyCats}}<input type="hidden" name="buy" value="{{$v.BuyCats}}">{{end}}
+  {{if $v.Overrides}}<input type="hidden" name="o" value="{{$v.Overrides}}">{{end}}
+  {{if eq $v.SchedView "timeline"}}<input type="hidden" name="sched" value="timeline">{{end}}
+  <label class="rx-f rx-f-target"><small>Target</small>
+    <select name="target" data-autosubmit>
+      {{range $v.Targets}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+    </select>
+  </label>
+  <div class="rx-compact-meta">
+    <span class="rx-summary-line">{{$v.SettingsSummary}}</span>
+    <span class="rx-compact-act">
+      <a class="btn btn-quiet small" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal">Edit settings</a>
+      {{if $v.OptimizeHref}}<a class="btn btn-quiet small" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
+      <button class="btn small" type="submit">Plan</button>
+    </span>
   </div>
-  <div class="rx-planrow">
-    <label class="rx-check"><input type="checkbox" name="sub" value="1"{{if $v.Sub}} checked{{end}} data-autosubmit><input type="hidden" name="sub" value="0"> Subtract running jobs</label>
-    {{if $c.Chars}}<label class="rx-check"><input type="checkbox" name="hangar" value="1"{{if $v.Hangar}} checked{{end}} data-autosubmit><input type="hidden" name="hangar" value="0"> Subtract hangar stock</label>{{end}}
-    <details class="rx-paste"{{if $v.Paste}} open{{end}}>
-      <summary>Paste stock</summary>
-      <label><small>Inventory lines (name and quantity)</small>
-        <textarea name="paste" rows="5" maxlength="8000" placeholder="Hexite&#9;2400">{{$v.Paste}}</textarea></label>
-    </details>
-    {{if $v.BuyCats}}<input type="hidden" name="buy" value="{{$v.BuyCats}}">{{end}}
-    {{if $v.Overrides}}<input type="hidden" name="o" value="{{$v.Overrides}}">{{end}}
-    <button class="btn" type="submit">Plan</button>
-    {{if $v.OptimizeHref}}<a class="btn btn-quiet" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
+  {{if not $v.EditOpen}}
+  <div class="modal-backdrop" id="rx-settings-modal" hidden>
+    <div class="modal rx-settings-modal" role="dialog" aria-modal="true" aria-labelledby="rx-settings-title">
+      <div class="modal-head"><h2 id="rx-settings-title">Reaction settings</h2><button type="button" class="modal-close" data-close-modal aria-label="Close">×</button></div>
+      <p class="field-hint rx-setnote">Facility, pricing basis, hauling cost and schedule rules. Signed-in accounts save these for future visits.</p>
+      {{template "rx-plan-settings-fields" .}}
+      <p class="rx-setactions"><button class="btn" type="submit" form="rx-plan-form">Apply settings</button></p>
+    </div>
   </div>
+  {{end}}
 </form>
+
+{{if $v.EditOpen}}
+<section class="l-panel rx-settings-inline" id="rx-settings" aria-labelledby="rx-settings-inline-h">
+  <div class="rx-panel-head"><h2 id="rx-settings-inline-h">Reaction settings</h2><a class="btn btn-quiet small" href="{{$v.SchedListHref}}">Done</a></div>
+  {{template "rx-plan-settings-fields" .}}
+  <p class="rx-setactions"><button class="btn" type="submit" form="rx-plan-form">Apply settings</button></p>
+</section>
+{{end}}
 
 {{template "rx-facsum" $c}}
 {{if $v.Warn}}<p class="warn-note">{{$v.Warn}}</p>{{end}}
@@ -59,31 +52,36 @@
 
 {{if $v.KPIs}}
 <div class="l-tiles rx-tiles">
-  {{range $v.KPIs}}<div class="l-stat{{if eq .Tone "good"}} ok{{else if eq .Tone "bad"}} hot{{else if eq .Tone "warn"}} warn{{end}}">
+  {{range $v.KPIs}}{{if .ModalID}}<a class="l-stat rx-stat-link{{if eq .Tone "good"}} ok{{else if eq .Tone "bad"}} hot{{else if eq .Tone "warn"}} warn{{end}}" href="{{.FallbackHref}}" data-open-modal="{{.ModalID}}">
+    <span class="l-stat-label">{{.Label}} <span class="rx-stat-cue">{{.ActionLabel}}</span></span>
+    <span class="l-stat-value">{{.Value}}</span>
+    <span class="l-stat-sub">{{.Sub}}</span>
+  </a>{{else}}<div class="l-stat{{if eq .Tone "good"}} ok{{else if eq .Tone "bad"}} hot{{else if eq .Tone "warn"}} warn{{end}}">
     <span class="l-stat-label">{{.Label}}</span>
     <span class="l-stat-value">{{.Value}}</span>
     <span class="l-stat-sub">{{.Sub}}</span>
-  </div>{{end}}
+  </div>{{end}}{{end}}
 </div>
 
 <section class="l-panel rx-chain" aria-labelledby="rx-chain-h">
   <div class="rx-panel-head">
     <h2 id="rx-chain-h">Reaction chain</h2>
-    {{if $v.Cats}}<div class="rx-cats">{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a> <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}</div>{{end}}
+    {{if $v.Cats}}<div class="rx-cats">{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a> <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}</div>{{end}}
   </div>
-  <div class="rx-map">
+  <div class="rx-map" data-rx-map>
     {{range $v.Map}}
     <section class="plan-stage{{if .Dense}} plan-stage-dense{{end}}" data-depth="{{.Depth}}" aria-label="{{.Label}}">
       <h3 class="rx-h rx-stage-h">{{.Label}}</h3>
       <div class="plan-stage-cards rx-stage-cards">
         {{range .Cards}}
-        <div class="plan-node {{if .Buy}}plan-buy{{else}}plan-build{{end}}{{if .Have}} plan-have{{end}}">
+        <div class="plan-node {{if .Buy}}plan-buy{{else}}plan-build{{end}}{{if .Have}} plan-have{{end}}{{if .CatKey}} rx-cat-card rx-cat-{{.CatKey}}{{end}}" data-rx-node="{{.TypeID}}"{{if .FeedsIDs}} data-rx-feeds="{{.FeedsIDs}}"{{end}}{{if .UsesIDs}} data-rx-uses="{{.UsesIDs}}"{{end}}>
           <div class="plan-node-main">
             <div class="plan-node-top">
               {{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}
               <span class="plan-chips">{{if .ToggleHref}}<a class="plan-chip plan-chipbtn" href="{{.ToggleHref}}" aria-label="Switch {{.Name}} to {{.ToggleTo}}">{{.Chip}}</a>{{else}}<span class="plan-chip">{{.Chip}}</span>{{end}}{{if .Running}}<span class="plan-flag rx-flag-run">{{.Running}}</span>{{end}}</span>
             </div>
             <div class="plan-node-meta"><span class="plan-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
+            {{if .FeedsText}}<div class="rx-feeds">{{.FeedsText}}</div>{{end}}
             <div class="plan-bar"><div class="plan-fill{{if .Buy}} plan-buy{{end}}" data-w="{{.W}}"></div></div>
           </div>
         </div>
@@ -92,7 +90,7 @@
     </section>
     {{end}}
   </div>
-  <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
+  <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch or click a card to highlight its path. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
 </section>
 
 <div class="l-switcher rx-cols">
@@ -131,20 +129,50 @@
 </div>
 
 <div class="l-stack">
-<section class="l-panel rx-sched" aria-labelledby="rx-sched-h">
-  <div class="rx-panel-head"><h2 id="rx-sched-h">Job schedule</h2><span class="field-hint">{{$v.SchedNote}}</span></div>
+<section class="l-panel rx-sched" aria-labelledby="rx-sched-h" data-rx-sched-root>
+  <div class="rx-panel-head">
+    <h2 id="rx-sched-h">Job schedule</h2>
+    <div class="rx-sched-head-r">
+      <span class="field-hint">{{$v.SchedNote}}</span>
+      {{if $v.Timeline}}<div class="rx-seg" role="tablist" aria-label="Schedule view">
+        <a class="chip{{if ne $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedListHref}}" data-rx-sched-tab="list" aria-selected="{{if ne $v.SchedView "timeline"}}true{{else}}false{{end}}">List</a>
+        <a class="chip{{if eq $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedTimelineHref}}" data-rx-sched-tab="timeline" aria-selected="{{if eq $v.SchedView "timeline"}}true{{else}}false{{end}}">Timeline</a>
+      </div>{{end}}
+    </div>
+  </div>
   {{if $v.Finish}}<p class="rx-finish">{{$v.Finish}}</p>{{end}}
-  {{if $v.Schedule}}
-  <ul class="rx-sched-list">
-    {{range $v.Schedule}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Category}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
-  </ul>
-  <p class="field-hint">Start the deepest stage first: its output feeds the stage above.</p>
-  {{else}}<p class="field-hint">No jobs to start.</p>{{end}}
-  {{if $v.Assign}}
-  <h3 class="rx-h">By pilot</h3>
-  <ul class="rx-sched-list">
-    {{range $v.Assign}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Slots}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
-  </ul>
+  <div class="rx-sched-pane-list" data-rx-sched-pane="list"{{if and $v.Timeline (eq $v.SchedView "timeline")}} hidden{{end}}>
+    {{if $v.Schedule}}
+    <ul class="rx-sched-list">
+      {{range $v.Schedule}}<li><span class="rx-sched-name">{{.Name}} <span class="rx-cat-tag rx-cat-{{.CatKey}}">{{.Category}}</span></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+    </ul>
+    <p class="field-hint">Start the deepest stage first: its output feeds the stage above.</p>
+    {{else}}<p class="field-hint">No jobs to start.</p>{{end}}
+    {{if $v.Assign}}
+    <h3 class="rx-h">By pilot</h3>
+    <ul class="rx-sched-list">
+      {{range $v.Assign}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Slots}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+    </ul>
+    {{end}}
+  </div>
+  {{if $v.Timeline}}
+  <div class="rx-sched-pane-tl" data-rx-sched-pane="timeline"{{if ne $v.SchedView "timeline"}} hidden{{end}}>
+    <div class="rx-gantt" role="region" aria-label="Job timeline">
+      <div class="rx-gantt-axis" aria-hidden="true">
+        <div class="rx-gantt-label"></div>
+        <div class="rx-gantt-scale">{{range $v.Timeline.Ticks}}<span class="rx-gantt-tick" data-left="{{.Left}}">{{.Label}}</span>{{end}}</div>
+      </div>
+      {{range $v.Timeline.Lanes}}
+      <div class="rx-gantt-lane">
+        <div class="rx-gantt-label"><span class="rx-gantt-lname">{{.Name}}</span><small>{{.Sub}}</small></div>
+        <div class="rx-gantt-tracks">
+          {{range .Rows}}<div class="rx-gantt-track">{{range .Bars}}<div class="rx-gantt-bar rx-cat-{{.CatKey}}" data-left="{{.Left}}" data-w="{{.W}}" title="{{.Title}}"><span>{{.Name}} · {{.Runs}}</span></div>{{end}}</div>{{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+    <p class="field-hint">Total makespan {{$v.Timeline.TotalText}}. Narrow screens show the list view instead.</p>
+  </div>
   {{end}}
 </section>
 
@@ -160,6 +188,21 @@
 {{end}}
 </div>
 </div>
+
+{{if $v.Breakdown}}
+<div class="modal-backdrop" id="rx-profit-modal" hidden>
+  <div class="modal rx-bd-modal" role="dialog" aria-modal="true" aria-labelledby="rx-bd-title">
+    <div class="modal-head"><h2 id="rx-bd-title">Profit breakdown</h2><button type="button" class="modal-close" data-close-modal aria-label="Close">×</button></div>
+    <p class="field-hint">Whole batch for {{$v.Target}} in {{$c.RegionName}}, before stock and running jobs.</p>
+    {{template "rx-breakdown-body" $v.Breakdown}}
+  </div>
+</div>
+
+<details class="l-panel rx-bd-fallback" id="rx-breakdown">
+  <summary>Profit breakdown &amp; sale scenarios</summary>
+  <div class="rx-bd-fallback-body">{{template "rx-breakdown-body" $v.Breakdown}}</div>
+</details>
+{{end}}
 {{end}}
 <p class="field-hint rx-foot">Profit is for the whole batch before stock and running jobs: inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}} in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}. Hauling loads assume 62,500 m³ per DST and 360,000 m³ per jump freighter.</p>
 </div>

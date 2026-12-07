@@ -54,3 +54,26 @@ SELECT
           JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id AND b.is_reaction
           JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
           WHERE m.material_type_id = $1) AS bigint) AS used_in;
+-- name: GetUserReactionPrefs :one
+SELECT user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+       max_job, stages, min_split, sub_running, sub_hangar, updated_at
+FROM user_reaction_prefs
+WHERE user_id = $1;
+-- name: UpsertUserReactionPrefs :exec
+INSERT INTO user_reaction_prefs (
+    user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+    max_job, stages, min_split, sub_running, sub_hangar, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+ON CONFLICT (user_id) DO UPDATE SET
+    facility    = EXCLUDED.facility,
+    region_id   = EXCLUDED.region_id,
+    in_basis    = EXCLUDED.in_basis,
+    out_basis   = EXCLUDED.out_basis,
+    haul_isk_m3 = EXCLUDED.haul_isk_m3,
+    rx_level    = EXCLUDED.rx_level,
+    max_job     = EXCLUDED.max_job,
+    stages      = EXCLUDED.stages,
+    min_split   = EXCLUDED.min_split,
+    sub_running = EXCLUDED.sub_running,
+    sub_hangar  = EXCLUDED.sub_hangar,
+    updated_at  = now();

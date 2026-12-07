@@ -1,6 +1,6 @@
 {{/* Shared by the Reactions pages: the pilot picker with each pilot's
-     reaction slots, and the facility and price fields every page's
-     form carries. Each takes the page's .Ctx. */}}
+     reaction slots, the shared facility/price fields, the planner
+     settings grid, and the profit breakdown body. */}}
 {{define "rx-head"}}
 <div class="l-head rx-head">
   {{with .Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
@@ -16,6 +16,7 @@
 {{end}}
 
 {{define "rx-fields"}}
+<input type="hidden" name="save" value="1">
 {{if .Scope}}<input type="hidden" name="scope" value="{{.Scope}}">{{end}}
 <label class="rx-f rx-f-fac"><small>Facility</small>
   <select name="fac" data-autosubmit>
@@ -47,8 +48,8 @@
     {{$lv := .Level}}{{$set := .LevelSet}}{{range .Levels}}<option value="{{.}}"{{if and $set (eq . $lv)}} selected{{end}}>Level {{.}}</option>{{end}}
   </select>
 </label>
-<label class="rx-f rx-f-num"><small>Haul ISK/m³</small>
-  <input type="number" name="haul" min="0" step="any" value="{{.HaulText}}" placeholder="0">
+<label class="rx-f rx-f-haul"><small>Hauling cost (ISK per m³)</small>
+  <input type="number" name="haul" min="0" step="any" value="{{.HaulText}}" placeholder="0" title="Jump freighter rate or your own fuel cost per m³ moved (inputs plus output).">
 </label>
 {{end}}
 
@@ -56,4 +57,108 @@
 <p class="rx-facsum"><span>{{.FacSummary}}</span>{{if .Facility.SCINote}} <small>SCI: {{.Facility.SCINote}}</small>{{end}}</p>
 {{if .Facility.Warn}}<p class="warn-note">{{.Facility.Warn}}.</p>{{end}}
 {{if .Facility.Note}}<p class="notice"><small>{{.Facility.Note}}{{if .Facility.SaveHref}} <a href="{{.Facility.SaveHref}}">Save it with rigs</a>{{end}}</small></p>{{end}}
+{{end}}
+
+{{define "rx-plan-settings-fields"}}
+{{$c := .Ctx}}{{$v := .Planner}}
+<div class="rx-setgrid">
+  <label class="rx-setcell"><span>Facility</span>
+    <select name="fac" form="rx-plan-form">
+      {{$g := ""}}{{range $c.Facilities}}{{if ne .Group $g}}{{if $g}}</optgroup>{{end}}<optgroup label="{{.Group}}">{{$g = .Group}}{{end}}
+      <option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{if $g}}</optgroup>{{end}}
+    </select>
+  </label>
+  <label class="rx-setcell"><span>Market</span>
+    <select name="region" form="rx-plan-form">
+      {{range $c.Regions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label class="rx-setcell"><span>Inputs</span>
+    <select name="in" form="rx-plan-form">
+      <option value="ask"{{if eq $c.InBasis "ask"}} selected{{end}}>Cost to buy (sell orders)</option>
+      <option value="bid"{{if eq $c.InBasis "bid"}} selected{{end}}>Best Buy (your buy order)</option>
+    </select>
+  </label>
+  <label class="rx-setcell"><span>Output</span>
+    <select name="out" form="rx-plan-form">
+      <option value="ask"{{if eq $c.OutBasis "ask"}} selected{{end}}>Best Sell (sell order)</option>
+      <option value="bid"{{if eq $c.OutBasis "bid"}} selected{{end}}>Instant sale to buy orders</option>
+      <option value="mark"{{if eq $c.OutBasis "mark"}} selected{{end}}>Estimated value</option>
+    </select>
+  </label>
+  <label class="rx-setcell"><span>Reactions skill</span>
+    <select name="rx" form="rx-plan-form">
+      <option value=""{{if not $c.LevelSet}} selected{{end}}>{{if $c.Chars}}From your pilots{{else}}V (assumed){{end}}</option>
+      {{$lv := $c.Level}}{{$set := $c.LevelSet}}{{range $c.Levels}}<option value="{{.}}"{{if and $set (eq . $lv)}} selected{{end}}>Level {{.}}</option>{{end}}
+    </select>
+  </label>
+  <label class="rx-setcell"><span>Hauling cost (ISK per m³)</span>
+    <input type="number" name="haul" form="rx-plan-form" min="0" step="any" value="{{$c.HaulText}}" placeholder="0">
+    <small class="field-hint">Jump freighter rate or your own fuel cost, multiplied by m³ moved (inputs plus output).</small>
+  </label>
+  <label class="rx-setcell"><span>Mode</span>
+    <select name="mode" form="rx-plan-form" data-rx-mode>
+      <option value="fill"{{if eq $v.Mode "fill"}} selected{{end}}>Fill free slots</option>
+      <option value="runs"{{if eq $v.Mode "runs"}} selected{{end}}>Target runs</option>
+    </select>
+  </label>
+  <label class="rx-setcell" data-rx-mode-for="runs"{{if ne $v.Mode "runs"}} hidden{{end}}><span>Runs</span>
+    <input type="number" name="runs" form="rx-plan-form" min="1" step="1" value="{{$v.RunsText}}">
+  </label>
+  <label class="rx-setcell" data-rx-mode-for="fill"{{if eq $v.Mode "runs"}} hidden{{end}}><span>Window (days)</span>
+    <input type="number" name="days" form="rx-plan-form" min="0.1" max="60" step="any" value="{{$v.DaysText}}">
+  </label>
+  <label class="rx-setcell"><span>Free slots</span>
+    <input type="number" name="slots" form="rx-plan-form" min="1" max="500" step="1" value="{{$v.SlotsText}}">
+  </label>
+  <label class="rx-setcell"><span>Max job</span>
+    <select name="maxjob" form="rx-plan-form">{{range $v.MaxJobs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  </label>
+  <label class="rx-setcell"><span>Stages</span>
+    <select name="stages" form="rx-plan-form">{{range $v.Stages}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  </label>
+  <label class="rx-setcell"><span>Split for free slots</span>
+    <select name="minsplit" form="rx-plan-form">{{range $v.MinSplits}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  </label>
+  <div class="rx-setcell rx-setwide rx-setchecks">
+    <label class="rx-check"><input type="checkbox" name="sub" form="rx-plan-form" value="1"{{if $v.Sub}} checked{{end}}><input type="hidden" name="sub" form="rx-plan-form" value="0"> Subtract running jobs</label>
+    {{if $c.Chars}}<label class="rx-check"><input type="checkbox" name="hangar" form="rx-plan-form" value="1"{{if $v.Hangar}} checked{{end}}><input type="hidden" name="hangar" form="rx-plan-form" value="0"> Subtract hangar stock</label>{{end}}
+  </div>
+  <label class="rx-setcell rx-setwide"><span>Paste stock (inventory lines: name and quantity)</span>
+    <textarea name="paste" form="rx-plan-form" rows="2" maxlength="8000" placeholder="Hexite&#9;2400">{{$v.Paste}}</textarea>
+  </label>
+</div>
+{{end}}
+
+{{define "rx-breakdown-body"}}
+{{if .Bars}}
+<div class="rx-bar-track" aria-hidden="true">
+  {{range .Bars}}<span class="rx-bar-seg {{.Cls}}" data-w="{{.W}}" title="{{.Label}}: {{.Value}} ({{.Pct}})"></span>{{end}}
+</div>
+<div class="rx-bar-legend">
+  {{range .Bars}}<span class="rx-bar-leg"><i class="rx-bar-dot {{.Cls}}"></i>{{.Label}} <small>{{.Pct}}</small></span>{{end}}
+</div>
+{{end}}
+<dl class="rx-bd-list">
+  <div><dt>Revenue</dt><dd>{{.Revenue}}</dd></div>
+  <div><dt>Inputs</dt><dd>{{.Inputs}}</dd></div>
+  <div><dt>Job fees</dt><dd>{{.JobFees}}</dd></div>
+  {{if .HasHauling}}<div><dt>Hauling</dt><dd>{{.Hauling}}</dd></div>{{end}}
+  <div><dt>Broker &amp; sales tax</dt><dd>{{.SalesFees}}</dd></div>
+  <div class="rx-bd-total"><dt>Net profit ({{.NetMargin}})</dt><dd class="{{if eq .Tone "good"}}pos{{else if eq .Tone "bad"}}neg{{end}}">{{.NetProfit}}</dd></div>
+  {{if .HasExcess}}<div><dt>Excess intermediates (not in profit)</dt><dd>{{.ExcessValue}}</dd></div>{{end}}
+</dl>
+{{if .Scenarios}}
+<h3 class="rx-h">Sale scenarios</h3>
+<div class="tw"><table class="rx-table rx-bd-table">
+  <thead><tr><th>Sale basis</th><th class="num">Unit</th><th class="num">Revenue</th><th class="num">Net profit</th><th class="num">Margin</th></tr></thead>
+  <tbody>{{range .Scenarios}}<tr{{if .Active}} class="rx-bd-active"{{end}}>
+    <td>{{.Label}}{{if .Note}}<small class="rx-sub">{{.Note}}</small>{{end}}</td>
+    <td class="num">{{.UnitPrice}}</td>
+    <td class="num">{{.Revenue}}</td>
+    <td class="num {{if eq .Tone "good"}}pos{{else if eq .Tone "bad"}}neg{{end}}">{{.NetProfit}}</td>
+    <td class="num {{if eq .Tone "good"}}pos{{else if eq .Tone "bad"}}neg{{end}}">{{.Margin}}</td>
+  </tr>{{end}}</tbody>
+</table></div>
+{{end}}
 {{end}}

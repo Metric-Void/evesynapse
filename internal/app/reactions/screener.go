@@ -2,6 +2,7 @@ package reactions
 
 import (
 	"context"
+	"html/template"
 	"math"
 	"net/http"
 	"slices"
@@ -42,34 +43,43 @@ type pill struct {
 
 // screenRow is one formula's slot-day.
 type screenRow struct {
-	TypeID      int64
-	Name        string
-	Category    string
-	CatKey      string
-	PerRun      string
-	Input       string
-	Fees        string
-	Output      string
-	Margin      string
-	MarginSort  float64
-	Profit      float64
-	ProfitText  string
-	SlotDay     string
-	SlotDaySort float64
-	Good        bool
-	Priced      bool
-	Traded      bool
-	Sellable    bool
-	Demand      string
-	DemandSort  float64
-	Share       string
-	Trend       string
-	TrendKey    string
-	Href        string
+	TypeID           int64
+	Name             string
+	Category         string
+	CatKey           string
+	PerRun           string
+	Input            string
+	Fees             string
+	Output           string
+	Margin           string
+	MarginSort       float64
+	Profit           float64
+	ProfitText       string
+	SlotDay          string
+	SlotDaySort      float64
+	Good             bool
+	ChainSlotDay     string
+	ChainSlotDaySort float64
+	ChainGood        bool
+	ChainPriced      bool
+	HasChain         bool
+	Priced           bool
+	Traded           bool
+	Sellable         bool
+	Demand           string
+	DemandSort       float64
+	Share            string
+	Trend            string
+	TrendKey         string
+	SparkCard        template.HTML
+	Href             string
+	uses             []int64
+	iskTraded7d      float64
 }
 
 var screenSorts = []pill{
 	{Key: "slotday", Label: "ISK / slot / day"},
+	{Key: "chain", Label: "Chain ISK / slot / day"},
 	{Key: "margin", Label: "Net Margin %"},
 	{Key: "profit", Label: "Net Profit"},
 	{Key: "demand", Label: "Daily ISK Traded (7d)"},
@@ -86,6 +96,7 @@ func handleScreener(deps module.Deps) http.HandlerFunc {
 }
 
 func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
+	p.savePrefs(ctx, "", "", "", false, false, false)
 	v := &screenerView{Formulas: len(p.g.formulas)}
 	cat := reactionplan.Category(p.q.Get("cat"))
 	if cat.Label() == "" {
@@ -110,20 +121,6 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 		v.Sorts = append(v.Sorts, s)
 	}
 
-	outputs := map[int64]bool{}
-	products := make([]int64, 0, len(p.g.formulas))
-	for _, f := range p.g.formulas {
-		outputs[f.ProductTypeID] = true
-		products = append(products, f.ProductTypeID)
-	}
-	in, out, prices := p.unitPrices(ctx, p.g.typeIDs(), outputs)
-	pr := p.pricing(ctx, in, out)
-	demand := map[int64]db.ListReactionDemandRow{}
-	if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: products}); err == nil {
-		for _, r := range rows {
-			demand[r.TypeID] = r
-		}
-	}
 	uses, _ := strconv.ParseInt(p.q.Get("uses"), 10, 64)
 	if p.g.names[uses] == "" {
 		uses = 0
@@ -131,77 +128,146 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 		v.Uses, v.UsesName = itoa(uses), p.g.name(uses)
 		v.UsesClear = p.href(screenerPath, map[string]string{"cat": p.q.Get("cat"), "minisk": p.q.Get("minisk"), "sort": p.q.Get("sort")})
 	}
-	tf := p.Facility.Fac.TimeFactor(p.Level)
-	for _, f := range p.g.formulas {
-		if cat != "" && f.Category != cat {
+
+	fac := p.Facility.Fac
+	ck := screenCacheKey{
+		deps: p.deps, regionID: p.RegionID, facKey: p.Facility.Key,
+		hull: fac.Hull, band: fac.Band, meRig: fac.MERig, teRig: fac.TERig, sci: fac.SCI, tax: fac.Tax,
+		inBasis: p.InBasis, outBasis: p.OutBasis, level: p.Level, haul: p.Haul,
+		broker: p.broker, salesTax: p.salesTax,
+	}
+	allRows := cachedScreenRows(ck, func() []screenRow {
+		outputs := map[int64]bool{}
+		products := make([]int64, 0, len(p.g.formulas))
+		for _, f := range p.g.formulas {
+			outputs[f.ProductTypeID] = true
+			products = append(products, f.ProductTypeID)
+		}
+		in, out, prices := p.unitPrices(ctx, p.g.typeIDs(), outputs)
+		pr := p.pricing(ctx, in, out)
+		demand := map[int64]db.ListReactionDemandRow{}
+		if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: products}); err == nil {
+			for _, r := range rows {
+				demand[r.TypeID] = r
+			}
+		}
+		tf := fac.TimeFactor(p.Level)
+		chainOpt := reactionplan.Options{Facility: fac, ReactionsLevel: p.Level, Slots: 1}
+		built := make([]screenRow, 0, len(p.g.formulas))
+		for _, f := range p.g.formulas {
+			d := demand[f.ProductTypeID]
+			e := reactionplan.Screen(f, fac, p.Level, pr)
+			runsInt := reactionplan.RunsPerDay(f, tf)
+			runs := float64(runsInt)
+			matIDs := make([]int64, 0, len(f.Materials))
+			hasSub := false
+			for _, m := range f.Materials {
+				matIDs = append(matIDs, m.TypeID)
+				if p.g.book[m.TypeID] != nil {
+					hasSub = true
+				}
+			}
+			row := screenRow{
+				TypeID:           f.ProductTypeID,
+				Name:             p.g.name(f.ProductTypeID),
+				Category:         f.Category.Label(),
+				CatKey:           string(f.Category),
+				PerRun:           "x" + esi.FormatInt(f.ProductQuantity) + " / run · " + dur(reactionplan.Seconds(f.TimeSeconds, 1, tf)),
+				Priced:           len(e.Missing) == 0 && e.FeesKnown,
+				ChainSlotDay:     "-",
+				ChainSlotDaySort: math.Inf(-1),
+				HasChain:         hasSub,
+				uses:             matIDs,
+				iskTraded7d:      d.IskTraded7d,
+			}
+			row.Input = isk(e.InputCost / runs)
+			row.Fees = "-"
+			if e.FeesKnown {
+				row.Fees = isk(e.JobFees / runs)
+			}
+			row.Output = "-"
+			if pr.Output[f.ProductTypeID] > 0 {
+				row.Output = isk(e.Revenue / runs)
+			}
+			row.Margin, row.SlotDay, row.ProfitText = "-", "-", "-"
+			row.MarginSort, row.SlotDaySort, row.Profit = math.Inf(-1), math.Inf(-1), math.Inf(-1)
+			if row.Priced {
+				row.Margin = signedPct(e.NetMarginPct)
+				row.MarginSort = e.NetMarginPct
+				row.SlotDay = isk(e.ISKPerSlotDay)
+				row.SlotDaySort = e.ISKPerSlotDay
+				row.Profit = e.NetProfit / runs
+				row.ProfitText = isk(row.Profit)
+				row.Good = e.NetProfit > 0
+			}
+			if hasSub {
+				if cplan, err := reactionplan.Build(p.g.book, f.ProductTypeID, runsInt, chainOpt); err == nil {
+					ce := reactionplan.Price(cplan, fac, pr)
+					if len(ce.Missing) == 0 && ce.FeesKnown {
+						row.ChainPriced = true
+						row.ChainSlotDay = isk(ce.ISKPerSlotDay)
+						row.ChainSlotDaySort = ce.ISKPerSlotDay
+						row.ChainGood = ce.NetProfit > 0
+					}
+				}
+			} else if row.Priced {
+				row.ChainSlotDaySort = row.SlotDaySort
+			}
+			row.Demand = "No trades"
+			if d.IskTraded7d > 0 {
+				row.Demand = isk(d.IskTraded7d) + "/d"
+				row.DemandSort = d.IskTraded7d
+				row.Traded = true
+			}
+			if dm := reactionplan.DemandOf(e.OutputUnits, d.AvgVol7d); dm.Known {
+				row.Share = groupedPct(dm.ShareOf7dPct) + " of 7d volume"
+				row.Sellable = dm.ShareOf7dPct <= 100
+			}
+			if ip, ok := prices[f.ProductTypeID]; ok {
+				if vt, ok := markethistory.ReadValueTrend(ip.Mark, d.TradedAvg7d, d.TradedAvg30d, d.MaTrendPct, d.Volatility30d); ok && vt.Label != "" {
+					row.Trend, row.TrendKey = vt.Label, trendKey(vt.Label)
+				}
+			}
+			built = append(built, row)
+		}
+		return built
+	})
+
+	var sparkKeys []module.SparkKey
+	for _, row := range allRows {
+		if cat != "" && row.CatKey != string(cat) {
 			continue
 		}
-		if uses != 0 && !slices.ContainsFunc(f.Materials, func(m reactionplan.Material) bool { return m.TypeID == uses }) {
+		if uses != 0 && !slices.Contains(row.uses, uses) {
 			continue
 		}
-		d := demand[f.ProductTypeID]
-		if minISK > 0 && d.IskTraded7d < float64(minISK) {
+		if minISK > 0 && row.iskTraded7d < float64(minISK) {
 			v.Hidden++
 			continue
 		}
-		e := reactionplan.Screen(f, p.Facility.Fac, p.Level, pr)
-		runs := float64(reactionplan.RunsPerDay(f, tf))
-		row := screenRow{
-			TypeID:   f.ProductTypeID,
-			Name:     p.g.name(f.ProductTypeID),
-			Category: f.Category.Label(),
-			CatKey:   string(f.Category),
-			PerRun:   "x" + esi.FormatInt(f.ProductQuantity) + " / run · " + dur(reactionplan.Seconds(f.TimeSeconds, 1, tf)),
-			Priced:   len(e.Missing) == 0 && e.FeesKnown,
-			Href:     p.href(plannerPath, map[string]string{"target": itoa(f.ProductTypeID)}),
-		}
-		row.Input = isk(e.InputCost / runs)
-		row.Fees = "-"
-		if e.FeesKnown {
-			row.Fees = isk(e.JobFees / runs)
-		}
-		row.Output = "-"
-		if pr.Output[f.ProductTypeID] > 0 {
-			row.Output = isk(e.Revenue / runs)
-		}
-		row.Margin, row.SlotDay, row.ProfitText = "-", "-", "-"
-		row.MarginSort, row.SlotDaySort, row.Profit = math.Inf(-1), math.Inf(-1), math.Inf(-1)
-		if row.Priced {
-			row.Margin = signedPct(e.NetMarginPct)
-			row.MarginSort = e.NetMarginPct
-			row.SlotDay = isk(e.ISKPerSlotDay)
-			row.SlotDaySort = e.ISKPerSlotDay
-			row.Profit = e.NetProfit / runs
-			row.ProfitText = isk(row.Profit)
-			row.Good = e.NetProfit > 0
-		} else {
+		if !row.Priced {
 			v.Unpriced++
-		}
-		row.Demand = "No trades"
-		if d.IskTraded7d > 0 {
-			row.Demand = isk(d.IskTraded7d) + "/d"
-			row.DemandSort = d.IskTraded7d
-			row.Traded = true
-		}
-		// Sellable: one slot-day of output fits in what the market
-		// trades in a week. A thinner market's price cannot be
-		// reached at that volume, so the row ranks after the rest.
-		if dm := reactionplan.DemandOf(e.OutputUnits, d.AvgVol7d); dm.Known {
-			row.Share = groupedPct(dm.ShareOf7dPct) + " of 7d volume"
-			row.Sellable = dm.ShareOf7dPct <= 100
-		}
-		if row.Priced && !row.Sellable {
+		} else if !row.Sellable {
 			v.Thin++
 		}
-		if ip, ok := prices[f.ProductTypeID]; ok {
-			if vt, ok := markethistory.ReadValueTrend(ip.Mark, d.TradedAvg7d, d.TradedAvg30d, d.MaTrendPct, d.Volatility30d); ok && vt.Label != "" {
-				row.Trend, row.TrendKey = vt.Label, trendKey(vt.Label)
+		row.Href = p.href(plannerPath, map[string]string{"target": itoa(row.TypeID)})
+		v.Rows = append(v.Rows, row)
+		if row.Trend != "" {
+			sparkKeys = append(sparkKeys, module.SparkKey{RegionID: p.RegionID, TypeID: row.TypeID})
+		}
+	}
+	if len(sparkKeys) > 0 {
+		sparks := p.deps.PriceSparks(ctx, sparkKeys)
+		for i := range v.Rows {
+			if card := sparks[module.SparkKey{RegionID: p.RegionID, TypeID: v.Rows[i].TypeID}]; card != "" {
+				v.Rows[i].SparkCard = card
 			}
 		}
-		v.Rows = append(v.Rows, row)
 	}
 	key := func(r screenRow) float64 {
 		switch sortKey {
+		case "chain":
+			return r.ChainSlotDaySort
 		case "margin":
 			return r.MarginSort
 		case "profit":

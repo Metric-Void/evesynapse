@@ -11,6 +11,7 @@ import (
 
 	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/pricing"
@@ -98,6 +99,8 @@ type pageCtx struct {
 	g        *graph
 	q        url.Values
 	userID   int64
+	prefs    db.UserReactionPref
+	hasPrefs bool
 	Path     string
 	Scope    string
 	Selector *module.ScopeSelector
@@ -132,15 +135,26 @@ type pageCtx struct {
 // newPageCtx resolves everything the three pages share.
 func newPageCtx(ctx context.Context, deps module.Deps, q url.Values, path string) *pageCtx {
 	p := &pageCtx{deps: deps, g: loadGraph(ctx, deps), q: q, userID: deps.UserID(ctx), Path: path, Scope: q.Get("scope"), Levels: []int{5, 4, 3, 2, 1, 0}}
+	if p.userID > 0 {
+		if pref, err := deps.DB().GetUserReactionPrefs(ctx, p.userID); err == nil {
+			p.prefs, p.hasPrefs = pref, true
+		}
+	}
 	pricer := deps.TradePricer(ctx, q, path)
 	p.Selector = pricer.ScopeControl()
 	p.loadChars(ctx)
 
 	p.RegionID = forgeRegionID
-	if n, err := strconv.ParseInt(q.Get("region"), 10, 64); err == nil {
+	wantRegion := int64(0)
+	if q.Has("region") {
+		wantRegion, _ = strconv.ParseInt(q.Get("region"), 10, 64)
+	} else if p.hasPrefs && p.prefs.RegionID > 0 {
+		wantRegion = p.prefs.RegionID
+	}
+	if wantRegion > 0 {
 		for _, r := range deps.MarketRegions() {
-			if r.ID == n {
-				p.RegionID = n
+			if r.ID == wantRegion {
+				p.RegionID = wantRegion
 			}
 		}
 	}
@@ -158,26 +172,48 @@ func newPageCtx(ctx context.Context, deps module.Deps, q url.Values, path string
 	}
 
 	p.InBasis = "ask"
-	if q.Get("in") == "bid" {
+	inVal := q.Get("in")
+	if !q.Has("in") && p.hasPrefs && p.prefs.InBasis != "" {
+		inVal = p.prefs.InBasis
+	}
+	if inVal == "bid" {
 		p.InBasis = "bid"
 	}
 	// The output sells on a sell order at the best Ask unless the
 	// reader picks the instant sale (Bid) or the Mark.
 	p.OutBasis = "ask"
-	switch q.Get("out") {
-	case "mark", "bid":
-		p.OutBasis = q.Get("out")
+	outVal := q.Get("out")
+	if !q.Has("out") && p.hasPrefs && p.prefs.OutBasis != "" {
+		outVal = p.prefs.OutBasis
 	}
-	if v, err := strconv.ParseFloat(strings.TrimSpace(q.Get("haul")), 64); err == nil && v > 0 && v < 1e6 {
-		p.Haul = v
-		p.HaulText = strconv.FormatFloat(v, 'f', -1, 64)
+	switch outVal {
+	case "mark", "bid":
+		p.OutBasis = outVal
+	}
+	if q.Has("haul") {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(q.Get("haul")), 64); err == nil && v > 0 && v < 1e6 {
+			p.Haul = v
+			p.HaulText = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+	} else if p.hasPrefs && p.prefs.HaulIskM3 > 0 && p.prefs.HaulIskM3 < 1e6 {
+		p.Haul = p.prefs.HaulIskM3
+		p.HaulText = strconv.FormatFloat(p.Haul, 'f', -1, 64)
 	}
 
 	p.Level = 5
 	p.LevelNote = "Reactions V assumed"
-	if n, err := strconv.Atoi(q.Get("rx")); err == nil && n >= 0 && n <= 5 {
-		p.Level, p.LevelSet = n, true
-		p.LevelNote = "Reactions " + roman(n)
+	rxSet := false
+	rxVal := -1
+	if q.Has("rx") {
+		if n, err := strconv.Atoi(q.Get("rx")); err == nil && n >= 0 && n <= 5 {
+			rxVal, rxSet = n, true
+		}
+	} else if p.hasPrefs && p.prefs.RxLevel >= 0 && p.prefs.RxLevel <= 5 {
+		rxVal, rxSet = int(p.prefs.RxLevel), true
+	}
+	if rxSet {
+		p.Level, p.LevelSet = rxVal, true
+		p.LevelNote = "Reactions " + roman(rxVal)
 	} else {
 		best, seen := 0, false
 		for _, c := range p.Chars {
@@ -282,7 +318,11 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 	if len(p.Facilities) == 0 {
 		return
 	}
-	pick := industryfac.Pick(p.refineries, p.q.Get("fac"))
+	facKey := p.q.Get("fac")
+	if !p.q.Has("fac") && p.hasPrefs && p.prefs.Facility != "" {
+		facKey = p.prefs.Facility
+	}
+	pick := industryfac.Pick(p.refineries, facKey)
 	p.Facilities[pick].Selected = true
 	p.Facility = p.Facilities[pick]
 	f := p.Facility.Fac
@@ -292,6 +332,42 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 	}
 	p.FacSummary = fmt.Sprintf("%s (%s) · Mat %s · Time %s · %s + Tax %s + 4%% SCC",
 		hullName(f.Hull), f.Band.Label(), pct(-(1-f.MaterialFactor())*100, 2), pct(-(1-f.TimeFactor(p.Level))*100, 1), sci, pct(f.Tax*100, 2))
+}
+
+func (p *pageCtx) savePrefs(ctx context.Context, maxJob, stages, minSplit string, sub, hangar bool, includePlanner bool) {
+	if p.userID <= 0 || p.q.Get("save") != "1" {
+		return
+	}
+	rx := int32(-1)
+	if p.LevelSet {
+		rx = int32(p.Level)
+	}
+	params := db.UpsertUserReactionPrefsParams{
+		UserID:     p.userID,
+		Facility:   p.Facility.Key,
+		RegionID:   p.RegionID,
+		InBasis:    p.InBasis,
+		OutBasis:   p.OutBasis,
+		HaulIskM3:  p.Haul,
+		RxLevel:    rx,
+		MaxJob:     p.prefs.MaxJob,
+		Stages:     p.prefs.Stages,
+		MinSplit:   p.prefs.MinSplit,
+		SubRunning: p.prefs.SubRunning,
+		SubHangar:  p.prefs.SubHangar,
+	}
+	if !p.hasPrefs {
+		params.SubRunning = true
+		params.SubHangar = true
+	}
+	if includePlanner {
+		params.MaxJob = maxJob
+		params.Stages = stages
+		params.MinSplit = minSplit
+		params.SubRunning = sub
+		params.SubHangar = hangar
+	}
+	_ = p.deps.DB().UpsertUserReactionPrefs(ctx, params)
 }
 
 // unitPrices picks each type's price on the chosen basis from the

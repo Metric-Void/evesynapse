@@ -3569,6 +3569,22 @@ type UserProfitPref struct {
 	LpIskValue     float64   `json:"lp_isk_value"`
 }
 
+type UserReactionPref struct {
+	UserID     int64     `json:"user_id"`
+	Facility   string    `json:"facility"`
+	RegionID   int64     `json:"region_id"`
+	InBasis    string    `json:"in_basis"`
+	OutBasis   string    `json:"out_basis"`
+	HaulIskM3  float64   `json:"haul_isk_m3"`
+	RxLevel    int32     `json:"rx_level"`
+	MaxJob     string    `json:"max_job"`
+	Stages     string    `json:"stages"`
+	MinSplit   string    `json:"min_split"`
+	SubRunning bool      `json:"sub_running"`
+	SubHangar  bool      `json:"sub_hangar"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type VerifiedPilot struct {
 	CharacterID   int64        `json:"character_id"`
 	Name          string       `json:"name"`
