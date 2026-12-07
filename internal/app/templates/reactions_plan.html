@@ -21,8 +21,8 @@
     <span class="rx-summary-line">{{$v.SettingsSummary}}</span>
     <span class="rx-compact-act">
       <a class="btn btn-quiet small" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal">Edit settings</a>
-      {{if $v.OptimizeHref}}<a class="btn btn-quiet small" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
-      <button class="btn small" type="submit">Plan</button>
+      {{if $v.OptimizeHref}}<a class="btn rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
+      <button class="btn btn-quiet small" type="submit">Plan</button>
     </span>
   </div>
   {{if not $v.EditOpen}}
@@ -180,10 +180,12 @@
   </div>
 </div>
 
-<details class="l-panel rx-bd-fallback" id="rx-breakdown">
+<noscript>
+<details class="l-panel rx-bd-fallback" id="rx-breakdown" open>
   <summary>Profit breakdown &amp; sale scenarios</summary>
   <div class="rx-bd-fallback-body">{{template "rx-breakdown-body" $v.Breakdown}}</div>
 </details>
+</noscript>
 {{end}}
 {{end}}
 <p class="field-hint rx-foot">Profit is for the whole batch before stock and running jobs: inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}} in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}. Hauling loads assume 62,500 m³ per DST and 360,000 m³ per jump freighter.</p>
