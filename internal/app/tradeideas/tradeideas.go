@@ -1,7 +1,8 @@
 // Package tradeideas is the Trade Ideas module: a model's read on the
 // Forge spread scanner, on its own page under Market. The worker asks
-// the configured model (Meta's Muse Wonder with MODEL_API_KEY, else
-// Gemma on Cloudflare Workers AI) about the top scanner rows every so
+// the configured model (Gemini with a Google AI Studio MODEL_API_KEY,
+// Meta's Muse Wonder with any other key, else Gemma on Cloudflare
+// Workers AI) about the top scanner rows every so
 // often and stores the answer; the page renders the stored answer only,
 // so the model is never on the render path. One model call per refresh:
 // the home module displays a smaller amount of the page's saved answer
@@ -115,13 +116,19 @@ func Refresh(ctx context.Context, deps module.Deps) (stored int) {
 	}
 	q := deps.DB()
 	now := time.Now().UTC()
-	// One model answers: Muse Wonder when its key is set, else
-	// Gemma. An answer another model gave counts as never answered,
-	// so switching models (setting or clearing MODEL_API_KEY) asks
-	// the new one on the next cycle instead of up to 12 hours later.
-	model := tradeIdeasModel
-	if cfg.UsesMeta() {
+	// One model answers: Gemini for a Google AI Studio key, Muse
+	// Wonder for any other key, else Gemma. An answer another model
+	// gave counts as never answered, so switching models (setting,
+	// swapping or clearing MODEL_API_KEY) asks the new one on the next
+	// cycle instead of up to 12 hours later.
+	var model string
+	switch {
+	case cfg.UsesGemini():
+		model = geminiModelFor(cfg)
+	case cfg.UsesMeta():
 		model = metaAIModel
+	default:
+		model = tradeIdeasModel
 	}
 	var pageAt, attemptedAt time.Time
 	failures := 0
@@ -146,13 +153,20 @@ func Refresh(ctx context.Context, deps module.Deps) (stored int) {
 	if client == nil {
 		client = &http.Client{Timeout: tradeIdeasTimeout}
 	}
-	if cfg.UsesMeta() {
+	switch {
+	case cfg.UsesGemini():
+		base := cfg.GeminiAPIBase
+		if base == "" {
+			base = geminiAIAPIBase
+		}
+		body, err = callGeminiAI(ctx, client, base, cfg.MetaKey, model, prompt, tradeIdeasPageBodyCap, geminiPageMaxTokens)
+	case cfg.UsesMeta():
 		base := cfg.MetaAPIBase
 		if base == "" {
 			base = metaAIAPIBase
 		}
 		body, err = callMetaAI(ctx, client, base, cfg.MetaKey, model, prompt, tradeIdeasPageBodyCap, metaAIPageMaxTokens)
-	} else {
+	default:
 		body, err = callCloudflareAIWith(ctx, client, tradeIdeasAPIBase,
 			cfg.CloudflareAccountID, cfg.CloudflareToken, model, prompt, tradeIdeasPageBodyCap, tradeIdeasPageMaxTokens)
 	}

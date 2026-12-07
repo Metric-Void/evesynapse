@@ -605,11 +605,12 @@ type Application struct {
 	// (unix seconds).
 	fleetLeadersAt atomic.Int64
 
-	// Trade ideas (tradeideas.go): the model client and the Meta API
-	// base, set in tests; production builds a timeout client per
-	// refresh and calls api.meta.ai.
+	// Trade ideas (tradeideas.go): the model client and the Meta and
+	// Gemini API bases, set in tests; production builds a timeout
+	// client per refresh and calls the real endpoints.
 	tradeIdeasHTTP *http.Client
 	metaAIAPIBase  string
+	geminiAPIBase  string
 	// moduleWG counts module goroutines started through Background;
 	// Close waits on it.
 	moduleWG sync.WaitGroup
@@ -1664,10 +1665,12 @@ func (app *Application) WarDetailWindow() int { return maxWarsShown }
 func (app *Application) ModelConfig() module.ModelConfig {
 	return module.ModelConfig{
 		MetaKey:             app.cfg.MetaAIKey(),
+		GeminiModel:         app.cfg.geminiModel,
 		CloudflareAccountID: app.cfg.cloudflareAccountID,
 		CloudflareToken:     app.cfg.cloudflareAuthToken,
 		HTTP:                app.tradeIdeasHTTP,
 		MetaAPIBase:         app.metaAIAPIBase,
+		GeminiAPIBase:       app.geminiAPIBase,
 	}
 }
 

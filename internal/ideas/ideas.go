@@ -73,6 +73,9 @@ const (
 	GemmaModel = "@cf/google/gemma-4-26b-a4b-it"
 	// MuseModel is Meta's Muse Wonder.
 	MuseModel = "muse-wonder-1.0"
+	// GeminiModel is Google's Gemini 4 Hydrogen, the default Gemini
+	// model (GEMINI_MODEL picks another).
+	GeminiModel = "gemini-4-hydrogen"
 )
 
 // ModelLabel names the model behind a stored answer for the page and
@@ -80,6 +83,16 @@ const (
 func ModelLabel(model string) string {
 	if strings.HasPrefix(model, "muse-") {
 		return "Muse Wonder"
+	}
+	if rest, ok := strings.CutPrefix(model, "gemini-"); ok {
+		// Named from the ID: gemini-4-neon is "Gemini 4 Neon".
+		label := "Gemini"
+		for _, word := range strings.Split(rest, "-") {
+			if word != "" {
+				label += " " + strings.ToUpper(word[:1]) + word[1:]
+			}
+		}
+		return label
 	}
 	return "Gemma"
 }
@@ -134,7 +147,7 @@ type Widget struct {
 	Groups     []Group
 	AsOf       string // "Jan 2, 3:04 PM", empty until an answer lands
 	HasIdeas   bool
-	Model      string // the model that answered, for the footer ("Muse Wonder", "Gemma")
+	Model      string // the model that answered, for the footer ("Gemini 4 Hydrogen", "Muse Wonder", "Gemma")
 	Configured bool   // a model is configured (Meta key or Cloudflare credentials)
 	Detailed   bool   // the page's own answer: each idea carries its figures
 }

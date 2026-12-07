@@ -63,3 +63,16 @@ func TestTradeIdeasAccentWrapsAfterSix(t *testing.T) {
 		t.Errorf("accents at the wrap: sixth = %d, seventh = %d, want 6 then 1", groups[5].Accent, groups[6].Accent)
 	}
 }
+
+func TestModelLabel(t *testing.T) {
+	for model, want := range map[string]string{
+		GeminiModel:     "Gemini 4 Hydrogen",
+		"gemini-4-neon": "Gemini 4 Neon",
+		MuseModel:       "Muse Wonder",
+		GemmaModel:      "Gemma",
+	} {
+		if got := ModelLabel(model); got != want {
+			t.Errorf("ModelLabel(%q) = %q, want %q", model, got, want)
+		}
+	}
+}
