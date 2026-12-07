@@ -1,0 +1,56 @@
+/* --- Search, characters, notifications and auth pages ----------------
+   Content-level styles built on layout.css (.l-page, .l-head, .l-panel).
+   Measures only its own container; no window media queries. */
+
+/* Panel header bar with title left and meta or action right. */
+.ac-panel-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3);
+}
+.ac-panel-head > h2, .ac-panel-head > h3 { margin: 0; }
+.ac-note { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.ac-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* Global search bar (/search/). */
+.sr-form {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-2) var(--space-3); margin: 0;
+}
+.sr-form .searchwrap { flex: 1 1 18rem; min-width: 0; }
+.sr-form .searchwrap > input { width: 100%; }
+.sr-field { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--fs-sm); }
+.sr-table { width: 100%; font-size: var(--fs-sm); }
+
+/* Characters management (/characters/). */
+.ch-who { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ch-who .portrait { border-radius: var(--r-xs); flex: none; }
+.ch-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; white-space: nowrap; font-size: var(--fs-sm); }
+.ch-confirm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* Notifications header actions (/notifications/). */
+.nt-mark-form { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
+.nt-mark-form > button {
+  min-height: 0; padding: 0.1rem 0.5rem; font-size: var(--fs-2xs);
+  background: transparent; color: var(--text);
+  border: 1px solid var(--box-edge); border-radius: var(--r-sm); box-shadow: none;
+}
+.nt-mark-form > button:hover { border-color: var(--accent); color: var(--text-bright); }
+.l-head-sum > small { font-size: inherit; color: inherit; }
+.notify-table { width: 100%; font-size: var(--fs-sm); }
+.notify-table td:last-child { white-space: nowrap; color: var(--muted); }
+
+/* Centered auth cards (enroll, webauthn device, recovery codes). */
+.ac-narrow { max-width: 40rem; margin: 0 auto; width: 100%; display: flex; flex-direction: column; gap: var(--space-4); }
+.ac-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0; }
+.ac-codes {
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  list-style-position: inside; padding: 0; margin: var(--space-3) 0;
+}
+.ac-codes li {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  font-family: var(--font-num); font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+}
+.ac-signout { margin: 0; }

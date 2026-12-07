@@ -2,63 +2,84 @@
 {{define "pagetitle"}}<h1><span class="gt">Characters</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
-<p class="prose">Every character linked to your account. Their data stays up to date in the background. Tags are your own labels for telling alts apart; EVE doesn't say which characters share a game account.</p>
-
+<div class="l-page">
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{if .CharactersPage}}
 {{with .CharactersPage}}
+<div class="l-head">
+  <p class="l-head-sum">Every character linked to your account. Their data stays up to date in the background. Tags are your own labels for telling alts apart; EVE doesn't say which characters share a game account.</p>
+  <div class="l-head-act">
+    <a class="btn" href="/auth/link">Link another character</a>
+  </div>
+</div>
 
 {{if .ConfirmUnlink}}
-<section class="card">
-<h2>Unlink {{.ConfirmUnlink.Name}}?</h2>
-<p class="prose">This removes the character from your account and deletes its saved login and all cached data for it (snapshots, wallet/order history views, corp data warmed through it). Data other characters warmed is untouched. This can't be undone, but you can link the character again with EVE sign-in at any time.</p>
-<form method="post" action="/characters/unlink">
-  <input type="hidden" name="character_id" value="{{.ConfirmUnlink.ID}}">
-  <p><label><input type="checkbox" name="revoke_token" value="1" checked> Also revoke this character's token with EVE Online (full disconnection)</label><br>
-  <small>Ticked: EVE is asked to revoke the token as well, so the grant ends there too. Unticked: the saved login is only deleted here, and the grant at EVE stays until it expires. If the revocation can't be completed, the unlink still goes ahead.</small></p>
-  <button class="btn" type="submit">Unlink {{.ConfirmUnlink.Name}}</button>
-  <a class="btn" href="/characters/">Cancel</a>
-</form>
+<section class="l-panel">
+  <h3>Unlink {{.ConfirmUnlink.Name}}?</h3>
+  <p class="prose">This removes the character from your account and deletes its saved login and all cached data for it (snapshots, wallet/order history views, corp data warmed through it). Data other characters warmed is untouched. This can't be undone, but you can link the character again with EVE sign-in at any time.</p>
+  <form method="post" action="/characters/unlink">
+    <input type="hidden" name="character_id" value="{{.ConfirmUnlink.ID}}">
+    <p><label><input type="checkbox" name="revoke_token" value="1" checked> Also revoke this character's token with EVE Online (full disconnection)</label><br>
+    <small class="muted">Ticked: EVE is asked to revoke the token as well, so the grant ends there too. Unticked: the saved login is only deleted here, and the grant at EVE stays until it expires. If the revocation can't be completed, the unlink still goes ahead.</small></p>
+    <div class="ch-confirm-acts">
+      <button class="btn btn-danger" type="submit">Unlink {{.ConfirmUnlink.Name}}</button>
+      <a class="btn btn-quiet" href="/characters/">Cancel</a>
+    </div>
+  </form>
 </section>
 {{end}}
 
 {{if .Chars}}
-<p><a class="btn" href="/auth/link">Link another character</a> <small>{{.Linked}} linked{{if .Relink}} · {{.Relink}} needing re-link{{end}}</small></p>
-<p><small>Have characters on another EveSynapse account? Link one of them here and you can bring that whole account over.</small></p>
-<div class="tw">
-<table class="chars-table">
-  <thead>
-    <tr><th>Character</th><th>Corporation</th><th>Link</th><th>Data</th><th>Tags</th><th></th></tr>
-  </thead>
-  <tbody>
-  {{range .Chars}}
-    <tr{{if .Active}} class="yours"{{end}}>
-      <td><img class="portrait" src="{{.PortraitURL}}" alt="" width="32" height="32"> <a href="/character/?character={{.ID}}">{{.Name}}</a>{{if .Active}} <small>· active</small>{{end}}<br><small>#{{.ID}}</small></td>
-      <td>{{if .CorpName}}{{corpLink .CorpID .CorpName}}{{else}}—{{end}}</td>
-      <td>{{.StateLabel}}{{if .StateDetail}}<br><small>{{.StateDetail}}</small>{{end}}{{if .Since}}<br><small>since {{.Since}}</small>{{end}}{{if .PINotEnabled}}<br><small>Planetary industry not enabled. <a href="/auth/eve?character={{.ID}}">Re-link to enable</a></small>{{end}}</td>
-      <td>{{if .Snapshots}}{{.Fresh}} of {{.Snapshots}} fresh{{with .Newest}}<br><small>updated {{.}}</small>{{end}}{{else}}—{{end}}</td>
-      <td>
-        <form method="post" action="/characters/tags">
-          <input type="hidden" name="character_id" value="{{.ID}}">
-          <input type="text" name="tags" value="{{.Tags}}" placeholder="e.g. PI alt, Trader" size="18">
-          <button class="btn" type="submit">Save</button>
-        </form>
-      </td>
-      <td>
-        {{if not .Active}}<a href="/characters/switch?character={{.ID}}">Make active</a><br>{{end}}
-        {{if ne .State "ok"}}<a href="/auth/eve?character={{.ID}}">Sign in again</a><br>{{end}}
-        <a href="/characters/?confirm_unlink={{.ID}}">Unlink</a>
-      </td>
-    </tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
+<section class="l-panel">
+  <div class="ac-panel-head">
+    <h3>Linked characters <small>{{.Linked}} linked{{if .Relink}} · {{.Relink}} needing re-link{{end}}</small></h3>
+  </div>
+  <div class="tw" role="region" aria-label="Linked characters" tabindex="0">
+    <table class="chars-table">
+      <thead>
+        <tr><th scope="col">Character</th><th scope="col">Corporation</th><th scope="col">Link</th><th scope="col">Data</th><th scope="col">Tags</th><th scope="col"></th></tr>
+      </thead>
+      <tbody>
+      {{range .Chars}}
+        <tr{{if .Active}} class="yours"{{end}}>
+          <td>
+            <div class="ch-who">
+              <img class="portrait" src="{{.PortraitURL}}" alt="" width="32" height="32">
+              <div><a href="/character/?character={{.ID}}">{{.Name}}</a>{{if .Active}} <small>· active</small>{{end}}<br><small class="muted">#{{.ID}}</small></div>
+            </div>
+          </td>
+          <td>{{if .CorpName}}{{corpLink .CorpID .CorpName}}{{else}}-{{end}}</td>
+          <td>{{.StateLabel}}{{if .StateDetail}}<br><small class="muted">{{.StateDetail}}</small>{{end}}{{if .Since}}<br><small class="muted">since {{.Since}}</small>{{end}}{{if .PINotEnabled}}<br><small>Planetary industry not enabled. <a href="/auth/eve?character={{.ID}}">Re-link to enable</a></small>{{end}}</td>
+          <td>{{if .Snapshots}}{{.Fresh}} of {{.Snapshots}} fresh{{with .Newest}}<br><small class="muted">updated {{.}}</small>{{end}}{{else}}-{{end}}</td>
+          <td>
+            <form method="post" action="/characters/tags">
+              <input type="hidden" name="character_id" value="{{.ID}}">
+              <input type="text" name="tags" value="{{.Tags}}" placeholder="e.g. PI alt, Trader" size="18">
+              <button class="btn btn-quiet small" type="submit">Save</button>
+            </form>
+          </td>
+          <td>
+            <div class="ch-acts">
+              {{if not .Active}}<a href="/characters/switch?character={{.ID}}">Make active</a>{{end}}
+              {{if ne .State "ok"}}<a href="/auth/eve?character={{.ID}}">Sign in again</a>{{end}}
+              <a href="/characters/?confirm_unlink={{.ID}}">Unlink</a>
+            </div>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="ac-note">Have characters on another EveSynapse account? Link one of them here and you can bring that whole account over.</p>
+</section>
 {{else}}
-<p class="prose">No characters linked yet. <a href="/auth/link">Sign in with EVE SSO</a> to link your first character. Add the rest the same way.</p>
+<section class="l-panel">
+  <p class="prose">No characters linked yet. <a href="/auth/link">Sign in with EVE SSO</a> to link your first character. Add the rest the same way.</p>
+</section>
 {{end}}
 
 {{end}}
 {{end}}
+</div>
 {{end}}

@@ -1,37 +1,46 @@
 {{define "title"}}Notifications{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Notifications</span></h1>{{end}}
 {{define "content"}}
-
-<p><a href="/settings#notifications">Notification settings</a></p>
-
+<div class="l-page">
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{with .Notifications}}
-{{if .Rows}}
-{{if .Unread}}
-<form method="post" action="/notifications/read">
-  <button type="submit">Mark all read</button>
-  <small>{{.Unread}} unread</small>
-</form>
-{{end}}
-<div class="tw">
-<table class="notify-table">
-  <thead>
-    <tr><th>What</th><th>Kind</th><th>When</th></tr>
-  </thead>
-  <tbody>
-    {{range .Rows}}
-    <tr{{if .Unread}} class="notify-unread"{{end}} data-notify-card data-kind="{{.Kind}}" data-url="{{.URL}}">
-      <td><a href="{{.URL}}">{{.Title}}</a>{{if .Unread}} <small>new</small>{{end}}</td>
-      <td>{{.Kind}}</td>
-      <td>{{.When}}</td>
-    </tr>
+<div class="l-head">
+  <h1 class="l-head-title"><span class="gt">Notifications</span></h1>
+  <p class="l-head-sum">{{if .Unread}}<small>{{.Unread}} unread</small>{{else if .Rows}}All caught up ({{len .Rows}} notifications){{else}}Alerts appear here as skills finish, mail arrives, or extractors stop.{{end}}</p>
+  <div class="l-head-act">
+    {{if .Unread}}
+    <form class="nt-mark-form" method="post" action="/notifications/read">
+      <button type="submit">Mark all read</button>
+    </form>
     {{end}}
-  </tbody>
-</table>
+    <a class="btn btn-quiet small" href="/settings#notifications">Notification settings</a>
+  </div>
 </div>
+
+{{if .Rows}}
+<section class="l-panel">
+  <div class="tw" role="region" aria-label="Notifications" tabindex="0">
+    <table class="notify-table">
+      <thead>
+        <tr><th scope="col">What</th><th scope="col">Kind</th><th scope="col">When</th></tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}
+        <tr{{if .Unread}} class="notify-unread"{{end}} data-notify-card data-kind="{{.Kind}}" data-url="{{.URL}}">
+          <td><a href="{{.URL}}">{{.Title}}</a>{{if .Unread}} <small>new</small>{{end}}</td>
+          <td>{{.Kind}}</td>
+          <td>{{.When}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
 {{else}}
-<p class="prose">Nothing yet. Notifications appear here as things happen: a skill finishes, mail arrives, an extractor stops.</p>
+<section class="l-panel">
+  <p class="ac-empty">Nothing yet. Notifications appear here as things happen: a skill finishes, mail arrives, an extractor stops.</p>
+</section>
 {{end}}
 {{end}}
+</div>
 {{end}}

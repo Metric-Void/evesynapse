@@ -995,7 +995,7 @@ func (r *planRun) buildStages() chainmap.Map {
 				over := cloneOverrides(choices.Override)
 				if n.Formula != nil {
 					c.Chip, c.Tone, c.BarTone, costVal = "REACT", "build", "", reactCost
-					have = n.Need > 0 && n.Runs == 0
+					have = n.Runs == 0
 					if n.Runs > 0 {
 						facts = append(facts, plural(int(n.Runs), "run"))
 					}
@@ -1005,7 +1005,7 @@ func (r *planRun) buildStages() chainmap.Map {
 					over[id], c.ToggleTo = false, "Buy"
 				} else {
 					costVal = buyCost
-					have = n.Need > 0 && n.ToBuy == 0
+					have = n.ToBuy == 0
 					over[id], c.ToggleTo = true, "React"
 				}
 				if n.FromStock > 0 {
@@ -1021,18 +1021,17 @@ func (r *planRun) buildStages() chainmap.Map {
 				c.ToggleHref = p.planHref(v, map[string]string{"o": encodeOverrides(over), "optimize": ""})
 				group[id] = 1
 			default:
-				if n.Need <= 0 {
-					continue
-				}
 				raw = true
-				if price := pr.Input[id]; price > 0 {
-					costVal = float64(n.ToBuy) * price * (1 + pr.InputBroker)
+				if n.Need > 0 {
+					if price := pr.Input[id]; price > 0 {
+						costVal = float64(n.ToBuy) * price * (1 + pr.InputBroker)
+					}
 				}
 				facts = append(facts, "need "+esi.FormatInt(n.Need))
 				if n.FromStock > 0 {
 					facts = append(facts, esi.FormatInt(n.FromStock)+" in stock")
 				}
-				have = n.Need > 0 && n.ToBuy == 0
+				have = n.ToBuy == 0
 				group[id] = 2
 			}
 			if have {

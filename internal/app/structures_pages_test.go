@@ -133,13 +133,33 @@ func TestStructurePageStates(t *testing.T) {
 		t.Error("ready structure page still carries a live region")
 	}
 
+	// Enriched stored data: market order book, host system industry
+	// cost indexes, and system activity render with zero outbound calls.
+	seedPlaceStatsRows(t, app)
+	for _, stmt := range []string{
+		`INSERT INTO industry_cost_indices (solar_system_id, activity, cost_index, fetched_at) VALUES (30000142, 'manufacturing', 0.1688, NOW())`,
+		`INSERT INTO market_station_leaderboard (region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, open_orders, open_value, trade_worth, updated_at)
+			VALUES (10000002, 1044752365771, 12000, 3000, 5000000000000, 1000000000000, 15000, 6000000000000, 900000000000, NOW())`,
+	} {
+		if _, err := app.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed structure enrichment: %v", err)
+		}
+	}
+	code, body = getPage(t, app, cookie, path)
+	if code != http.StatusOK {
+		t.Fatalf("GET /structure/ enriched: status %d", code)
+	}
+	mustContain(t, "/structure/ enriched", body,
+		"Open orders", "15,000", "Sell order book", "Buy order book", "Trade worth",
+		"Industry cost indexes", "16.88%", "System activity", "2,000")
+
 	// The fragment endpoint renders the same ready body for the
 	// poller.
 	code, body = getPage(t, app, cookie, fmt.Sprintf("/structure/fragment?structure=%d", fixtureStructureID))
 	if code != http.StatusOK {
 		t.Fatalf("GET /structure/fragment: status %d", code)
 	}
-	mustContain(t, "/structure/fragment", body, "Corp Home")
+	mustContain(t, "/structure/fragment", body, "Corp Home", "15,000", "16.88%")
 
 	if got := transport.calls.Load(); got != 0 {
 		t.Fatalf("handlers made %d outbound calls, want 0", got)
