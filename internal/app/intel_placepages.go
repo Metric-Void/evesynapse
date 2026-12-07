@@ -281,6 +281,18 @@ func sovSystemsLabel(n int64) string {
 	return esi.FormatInt(n) + " systems"
 }
 
+// regionHubLine is one top market hub (station or resolved structure)
+// in a region, read from market_station_leaderboard.
+type regionHubLine struct {
+	StationID   int64
+	StructureID int64
+	Name        string
+	OpenOrders  string
+	SellValue   string
+	BuyValue    string
+	OpenValue   string
+}
+
 // regionPageView is the /region/ page body.
 type regionPageView struct {
 	RegionID int64
@@ -297,6 +309,9 @@ type regionPageView struct {
 	// whether more holders exist beyond the list.
 	Sov          []regionSovLine
 	SovTruncated bool
+	// TopHubs are the region's busiest trading stations/structures,
+	// bounded to 5 rows from market_station_leaderboard.
+	TopHubs []regionHubLine
 }
 
 // handleRegionPage renders one region's SDE record: its systems.
@@ -392,6 +407,40 @@ func (app *Application) loadRegionView(ctx context.Context, id int64) *regionPag
 			continue
 		}
 		view.Sov = append(view.Sov, line)
+	}
+
+	if hubs, lberr := app.queries.ListMarketStationLeaderboardByValue(ctx, db.ListMarketStationLeaderboardByValueParams{
+		RegionIds: []int64{id}, RowLimit: 5,
+	}); lberr == nil {
+		for _, h := range hubs {
+			if h.OpenOrders <= 0 {
+				continue
+			}
+			line := regionHubLine{
+				OpenOrders: esi.FormatInt(h.OpenOrders),
+				SellValue:  iskCompact(h.SellValue),
+				BuyValue:   iskCompact(h.BuyValue),
+				OpenValue:  iskCompact(h.OpenValue),
+			}
+			if isStructureID(h.LocationID) {
+				if sn, serr := app.queries.GetStructureName(ctx, h.LocationID); serr == nil && sn.Name != "" {
+					line.Name = sn.Name
+					if app.structureLinkable(ctx, h.LocationID) {
+						line.StructureID = h.LocationID
+					}
+				} else {
+					line.Name = fmt.Sprintf("Player structure #%d", h.LocationID)
+				}
+			} else if st, serr := app.queries.GetSDEStation(ctx, h.LocationID); serr == nil && st.Name != "" {
+				line.StationID = h.LocationID
+				line.Name = st.Name
+			} else {
+				line.Name = fmt.Sprintf("Station #%d", h.LocationID)
+			}
+			view.TopHubs = append(view.TopHubs, line)
+		}
+	} else {
+		logging.Errorf("region page: top hubs for region %d: %v", id, lberr)
 	}
 	return view
 }

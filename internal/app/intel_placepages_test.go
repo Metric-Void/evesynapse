@@ -241,6 +241,14 @@ func TestSystemAndStationEnrichedPanels(t *testing.T) {
 		"System activity", "2,000",
 		"Other stations in Jita", "Jita 4 - Moon 10 - Hyasyoda Corporation Refinery")
 
+	code, body = getPage(t, app, cookie, "/region/?region=10000002")
+	if code != http.StatusOK {
+		t.Fatalf("GET /region/: status %d", code)
+	}
+	mustContain(t, "/region/ enriched", body,
+		"Top trade hubs", "Jita 4 - Moon 4 - Caldari Navy Assembly Plant", "341,314",
+		`href="/market/?region=10000002"`, `href="/intel/kills/?region=10000002"`)
+
 	if got := transport.calls.Load(); got != 0 {
 		t.Fatalf("handlers made %d outbound calls, want 0", got)
 	}

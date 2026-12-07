@@ -65,6 +65,19 @@
 .pl-table tbody th { text-align: left; font-weight: 500; color: var(--text); }
 .pl-table .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* Region systems table: right-align kills/jumps columns without adding
+   per-cell classes so existing markup pins stay intact. */
+.pl-systems th:nth-child(n+3),
+.pl-systems td:nth-child(n+3) {
+  text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pl-systems td:nth-child(2) { white-space: nowrap; }
+
+/* Region sovereignty breakdown table: holder left, count right. */
+.pl-sov td:last-child {
+  text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted);
+}
+
 /* Industry cost index tiles: balanced 2x3 on narrow, 3x2 on desktop. */
 .pl-indices {
   display: grid; gap: var(--space-2);
