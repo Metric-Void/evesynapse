@@ -117,7 +117,6 @@ type kpi struct {
 	ActionLabel             string
 }
 
-
 type shopRow struct {
 	TypeID int64
 	Name   string

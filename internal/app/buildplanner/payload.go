@@ -551,7 +551,7 @@ type planPayload struct {
 	RxSlotsFree  int    `json:"rxSlotsFree,omitempty"`
 	RxSlotsTotal int    `json:"rxSlotsTotal,omitempty"`
 	RxSlotsKnown bool   `json:"rxSlotsKnown,omitempty"`
-	TimeNote    string `json:"timeNote"`
+	TimeNote     string `json:"timeNote"`
 	// Owner is the one character the jobs are timed and slotted
 	// as (planOwner); OwnerNote is set when the plan spans more
 	// characters than that.
