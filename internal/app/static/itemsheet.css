@@ -6,9 +6,10 @@
    and the attribute sections go side by side once the page has the
    room. */
 /* The slot strip: eight small counts, as many across as fit. */
-.l-tiles.is-slots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); }
+.l-tiles.is-slots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .l-tiles.is-slots > .l-stat:first-child { grid-column: auto; }
-.is-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.is-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.is-side-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
 @container page (width >= 56rem) {
   .is-pair:has(> :nth-child(2)) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
@@ -71,3 +72,6 @@
 .is-mark { font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .is-ok .is-mark { color: var(--kept); }
 .is-short .is-mark { color: var(--lost); }
+.is-prereqs { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); }
+.is-prereqs > summary { cursor: pointer; color: var(--gold); font-size: var(--fs-sm); min-height: var(--tap); display: flex; align-items: center; }
+.is-prereqs[open] > summary { margin-block-end: var(--space-2); }

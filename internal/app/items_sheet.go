@@ -43,6 +43,29 @@ func (v *itemSheetView) ResistsView() itemsheet.ResistsView {
 	return itemsheet.ResistsView{Rows: v.Resists, Full: true}
 }
 
+// DirectSkills returns the item's own (depth 0) required skills.
+func (v *itemSheetView) DirectSkills() []itemSkillLine {
+	var out []itemSkillLine
+	for _, s := range v.Skills {
+		if s.Depth == 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// HasDeepSkills reports whether the prerequisite tree is large enough
+// to collapse under a disclosure toggle behind the direct skills.
+func (v *itemSheetView) HasDeepSkills() bool {
+	direct := 0
+	for _, s := range v.Skills {
+		if s.Depth == 0 {
+			direct++
+		}
+	}
+	return len(v.Skills) > direct && len(v.Skills) > 6
+}
+
 // itemFitsGroup is one line of "Fits to": the slot it takes, the
 // charges or launchers it is used with, or the hulls it is limited to.
 type itemFitsGroup struct {

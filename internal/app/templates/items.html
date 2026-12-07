@@ -212,7 +212,7 @@
 {{template "item-sheet" $d.Sheet}}
 
 {{if and (not $bpPairDesc) (or $desc $d.Hubs $insure)}}
-<div class="l-grid">
+<div class="l-grid ib-desc-hubs">
   {{if or $desc $insure}}<div class="{{if $d.Hubs}}s5{{else}}s12{{end}} ib-col-stack">
     {{if $desc}}<section class="l-panel ib-desc">
       <h3>Description</h3>
