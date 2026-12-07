@@ -102,6 +102,7 @@ var sectionNav = map[string][]navEntry{
 		{"/industry/", "Blueprints", []string{"industry.html"}},
 		{"/industry/jobs/", "My Jobs", []string{"industry_jobs.html"}},
 		{"/industry/mining/", "Mining Ledger", []string{"industry_mining.html"}},
+		{"/industry/structures/", "My Structures", []string{"industry_structures.html"}},
 		{"/planets/", "My Colonies", []string{"planets.html"}},
 	},
 	"market": {
@@ -225,8 +226,8 @@ var sectionGroups = map[string][]navGroup{
 		{"Comms", []string{"/mail/", "/calendar/", "/contacts/"}},
 	},
 	"industry": {
-		{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}},
-		{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/", "/industry/structures/"}},
+		{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/structures/"}},
+		{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
 		{"Planetary", []string{"/planets/", "/industry/pi/"}},
 	},
 	"market": {

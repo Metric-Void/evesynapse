@@ -292,39 +292,68 @@ func cloneValues(q url.Values) url.Values {
 	return out
 }
 
+// planStructurePick is the engineering complex chosen for a build
+// plan (a saved structure or a corporation complex) plus the dropdown
+// choices for both groups.
+type planStructurePick struct {
+	Name           string
+	MERig          string // "t1", "t2", or ""
+	TERig          string // "t1", "t2", or ""
+	HasOverride    bool
+	HasSCIOverride bool
+	SCIOverride    float64 // percent
+	SavedChoices   []plannerChoice
+	CorpChoices    []plannerChoice
+}
+
 // planSavedStructure turns structure=s:<id> (one of the viewer's
 // saved engineering complexes; with no structure picked, the default
-// one) into the planner's own fields: the hull, its rig tier, the
-// facility tax and the build system. It rewrites the query in place
-// and reports the saved name.
-func (app *planner) planSavedStructure(ctx context.Context, q url.Values) (string, []plannerChoice) {
-	rows := industryfac.Saved(ctx, app.deps, app.deps.UserID(ctx), "manufacturing")
+// one) or structure=c:<structure_id> (a corporation complex) into the
+// planner's own fields: the hull, its ME/TE rig tiers, facility tax,
+// build system and optional wormhole cost index override. It rewrites
+// the query in place and returns the resolved pick and choices.
+func (app *planner) planSavedStructure(ctx context.Context, q url.Values, characterIDs []int64) planStructurePick {
+	opts := industryfac.Complexes(ctx, app.deps, app.deps.UserID(ctx), characterIDs)
 	want := q.Get("structure")
 	if !q.Has("structure") {
 		// No pick yet: the viewer's default saved complex.
-		for _, r := range rows {
-			if r.IsDefault {
-				want = "s:" + strconv.FormatInt(r.ID, 10)
+		for _, o := range opts {
+			if o.Default {
+				want = o.Key
+				break
 			}
 		}
 	}
-	var choices []plannerChoice
-	name := ""
-	for _, r := range rows {
-		key := "s:" + strconv.FormatInt(r.ID, 10)
-		choices = append(choices, plannerChoice{Value: key, Label: r.Name, Selected: key == want})
-		if key != want {
+	var pick planStructurePick
+	for _, o := range opts {
+		ch := plannerChoice{Value: o.Key, Label: o.Label, Selected: o.Key == want}
+		if o.Group == industryfac.GroupCorpComplexes {
+			pick.CorpChoices = append(pick.CorpChoices, ch)
+		} else {
+			pick.SavedChoices = append(pick.SavedChoices, ch)
+		}
+		if o.Key != want {
 			continue
 		}
-		name = r.Name
-		q.Set("structure", strconv.FormatInt(r.HullTypeID, 10))
-		rig := r.MeRig
-		if rig == "none" {
-			rig = ""
+		pick.Name = o.Name
+		pick.HasOverride = true
+		me := string(o.Fac.MERig)
+		if me == "none" {
+			me = ""
 		}
-		q.Set("rig", rig)
-		q.Set("ftax", strconv.FormatFloat(r.FacilityTaxPct, 'f', -1, 64))
-		q.Set("system", strconv.FormatInt(r.SystemID, 10))
+		te := string(o.Fac.TERig)
+		if te == "none" {
+			te = ""
+		}
+		pick.MERig, pick.TERig = me, te
+		if o.SCIOverride.Valid {
+			pick.HasSCIOverride = true
+			pick.SCIOverride = o.SCIOverride.Float64
+		}
+		q.Set("structure", strconv.FormatInt(o.Fac.Hull, 10))
+		q.Set("rig", me)
+		q.Set("ftax", strconv.FormatFloat(o.Fac.Tax*100, 'f', -1, 64))
+		q.Set("system", strconv.FormatInt(o.SystemID, 10))
 	}
-	return name, choices
+	return pick
 }

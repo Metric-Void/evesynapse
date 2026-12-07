@@ -43,30 +43,24 @@ var Module = module.Module{
 		Entries: []module.NavEntry{
 			{Href: screenerPath, Label: "Reaction Screener", Pages: []string{"reactions.html"}, After: "/planner/"},
 			{Href: plannerPath, Label: "Reaction Planner", Pages: []string{"reactions_plan.html"}, After: screenerPath},
-			{Href: structuresPath, Label: "My Structures", Pages: []string{"reactions_structures.html"}, After: plannerPath},
 		},
 	}},
 	Routes: func(r chi.Router, deps module.Deps) {
 		r.With(deps.AnonPages()).Get(screenerPath, handleScreener(deps))
 		r.With(deps.AnonPages()).Get(plannerPath, handlePlanner(deps))
-		r.With(deps.AnonPages()).Get(structuresPath, handleStructures(deps))
-		r.With(deps.RequireAuth()).Post(structuresPath, handleStructureSave(deps))
-		r.With(deps.RequireAuth()).Post(structuresPath+"delete", handleStructureDelete(deps))
 	},
 	Pages: []module.Page{
 		{Template: "reactions.html", Section: "industry"},
 		{Template: "reactions_plan.html", Section: "industry"},
-		{Template: "reactions_structures.html", Section: "industry"},
 	},
 }
 
-// PageData is the view model the three Reactions pages share.
+// PageData is the view model the Reactions pages share.
 type PageData struct {
 	module.ShellData
-	Ctx        *pageCtx
-	Screener   *screenerView
-	Planner    *plannerView
-	Structures *structuresView
+	Ctx      *pageCtx
+	Screener *screenerView
+	Planner  *plannerView
 }
 
 // Shell returns the embedded ShellData pointer for render.

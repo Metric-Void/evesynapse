@@ -1,4 +1,4 @@
-/* EveSynapse: the Reactions pages (Screener, Planner, My Structures).
+/* EveSynapse: the Reactions pages (Screener and Planner).
    Where the regions go is the layout framework's (layout.css): the
    page head, a panel of fields, stat tiles and a switcher of panels.
    This sheet holds what is the pages' own: the slot chips, the field
@@ -205,17 +205,9 @@
   .rx-sched-pane-list[hidden] { display: block; }
 }
 
-/* My Structures. */
-.rx-st-name { color: var(--text-bright); }
-.rx-st-act { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-.rx-st-act form { margin: 0; }
-.rx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
-.rx-form .rx-f > input, .rx-form .rx-f > select { width: 100%; }
-.rx-f-wide { grid-column: 1 / -1; }
-.rx-form-act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Planner finish summary and multibuy. */
 .rx-finish { margin: 0 0 var(--space-2); color: var(--text-bright); }
 .rx-mb summary { cursor: pointer; color: var(--gold); min-height: var(--tap); display: flex; align-items: center; }
 .rx-multibuy { margin: 0; padding: var(--space-2); max-height: 14rem; overflow: auto; background: var(--surface-inset); border: 1px solid var(--hairline); border-radius: var(--r-sm); white-space: pre; user-select: all; }
-.rx-st { --l-side: 24rem; --l-main-min: 60%; align-items: start; }
 .rx-table .badge { white-space: nowrap; }
 .rx-sub.rx-thin { color: var(--gold); }

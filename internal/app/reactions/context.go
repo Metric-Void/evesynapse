@@ -67,29 +67,7 @@ type facilityOption struct {
 }
 
 func hullName(id int64) string {
-	switch id {
-	case reactionplan.AthanorTypeID:
-		return "Athanor"
-	case reactionplan.TataraTypeID:
-		return "Tatara"
-	case raitaruTypeID:
-		return "Raitaru"
-	case azbelTypeID:
-		return "Azbel"
-	case sotiyoTypeID:
-		return "Sotiyo"
-	}
-	return "Structure"
-}
-
-func rigLabel(r reactionplan.RigTier) string {
-	switch r {
-	case reactionplan.RigT1:
-		return "T1"
-	case reactionplan.RigT2:
-		return "T2"
-	}
-	return "no"
+	return industryfac.HullName(id)
 }
 
 // pageCtx is one render's shared state: the viewer, their characters

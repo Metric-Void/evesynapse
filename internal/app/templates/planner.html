@@ -97,6 +97,7 @@
           <option value="35826"{{if and (not $saved) (eq .StructureID 35826)}} selected{{end}}>Azbel</option>
           <option value="35827"{{if and (not $saved) (eq .StructureID 35827)}} selected{{end}}>Sotiyo</option>
           {{if .SavedStructures}}<optgroup label="My Structures">{{range .SavedStructures}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}
+          {{if .CorpStructures}}<optgroup label="Corp Structures">{{range .CorpStructures}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}
         </select></label>
         <label class="plan-setcell"><span>Rigs</span><select name="rig" form="plan-form"{{if .SavedStructure}} disabled{{end}}>
           <option value=""{{if eq .RigTier ""}} selected{{end}}>No rigs</option>

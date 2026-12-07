@@ -1,0 +1,127 @@
+{{define "title"}}My Structures{{end}}
+{{define "pagetitle"}}<h1><span class="gt">My Structures</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{$v := .IndustryStructures}}
+<div class="l-page st">
+<div class="l-sidebar l-sidebar--end st-layout">
+<div class="st-lists">
+  <section class="l-panel st-list" aria-labelledby="st-mfg-h">
+    <h2 id="st-mfg-h">Engineering complexes <small>Build Planner and Profit Analysis</small></h2>
+    {{if $v.ComplexRows}}
+    <div class="tw" tabindex="0" role="region" aria-labelledby="st-mfg-h"><table class="st-table">
+      <thead><tr>
+        <th scope="col" class="card-title">Structure</th>
+        <th scope="col">System</th>
+        <th scope="col">Hull and rigs</th>
+        <th scope="col" class="num">SCI / tax</th>
+        <th scope="col" class="num">Material / time</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {{range $v.ComplexRows}}
+        <tr>
+          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>{{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
+          <td>{{.System}} <small class="st-band st-band-{{.BandKey}}">{{.Band}}</small></td>
+          <td>{{.Hull}}<small class="st-sub">{{.Rigs}}</small></td>
+          <td class="num">{{.SCI}} / {{.Tax}}</td>
+          <td class="num pos">{{.Mat}} / {{.Time}}</td>
+          <td class="st-act">
+            {{if $v.SignedIn}}<a class="btn btn-quiet small" href="{{.EditHref}}">{{if .Saved}}Edit{{else}}Save with rigs{{end}}</a>{{end}}
+            {{if .Saved}}<form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>{{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    {{else}}
+    <p class="field-hint">{{if $v.SignedIn}}No saved engineering complexes yet, and no corporation complex with manufacturing online in your pilots' corporations.{{else}}Sign in to save engineering complexes and see your corporation's complexes.{{end}}</p>
+    {{end}}
+    <p class="field-hint">Material and time include the hull role bonus and rig security scaling (1.0x Highsec, 1.9x Lowsec, 2.1x Nullsec and wormholes). Linked structures also supply their material bonus to <a href="/profit/">Profit Analysis</a>.</p>
+  </section>
+
+  <section class="l-panel st-list" aria-labelledby="st-rx-h">
+    <h2 id="st-rx-h">Refineries <small>Reactions and Profit Analysis</small></h2>
+    {{if $v.RefineryRows}}
+    <div class="tw" tabindex="0" role="region" aria-labelledby="st-rx-h"><table class="st-table">
+      <thead><tr>
+        <th scope="col" class="card-title">Structure</th>
+        <th scope="col">System</th>
+        <th scope="col">Hull and rigs</th>
+        <th scope="col" class="num">SCI / tax</th>
+        <th scope="col" class="num">Material / time</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {{range $v.RefineryRows}}
+        <tr>
+          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>{{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
+          <td>{{.System}} <small class="st-band st-band-{{.BandKey}}">{{.Band}}</small></td>
+          <td>{{.Hull}}<small class="st-sub">{{.Rigs}}</small></td>
+          <td class="num">{{.SCI}} / {{.Tax}}</td>
+          <td class="num pos">{{.Mat}} / {{.Time}}</td>
+          <td class="st-act">
+            {{if $v.SignedIn}}<a class="btn btn-quiet small" href="{{.EditHref}}">{{if .Saved}}Edit{{else}}Save with rigs{{end}}</a>{{end}}
+            {{if .Saved}}<form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>{{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    {{else}}
+    <p class="field-hint">{{if $v.SignedIn}}No saved refineries yet, and no corporation refinery with a reactor online in your pilots' corporations.{{else}}Sign in to save refineries and see your corporation's refineries. The Reaction Planner uses presets until then.{{end}}</p>
+    {{end}}
+    <p class="field-hint">Refinery rig scaling is 1.0x in Lowsec and 1.1x in Nullsec and wormholes; Reactions skill further reduces reaction time by 4% per level. Corporation structures without asset access appear without rigs until saved.</p>
+  </section>
+</div>
+
+<section class="l-panel st-form-panel" id="st-form" aria-labelledby="st-form-h">
+  <h2 id="st-form-h">{{$v.Form.Title}}</h2>
+  {{if not $v.SignedIn}}
+  <p class="field-hint">Sign in to save structures.</p>
+  {{else if $v.Full}}
+  <p class="field-hint">You have the most saved structures one account keeps. Delete one to add another.</p>
+  {{else}}
+  <form method="post" action="/industry/structures/" class="st-form" aria-labelledby="st-form-h">
+    {{if $v.Form.ID}}<input type="hidden" name="id" value="{{$v.Form.ID}}">{{end}}
+    {{if $v.Form.StructureID}}<input type="hidden" name="structure_id" value="{{$v.Form.StructureID}}">{{end}}
+    <div class="st-f st-f-wide">
+      <label for="st-name"><small>Structure name</small></label>
+      <input id="st-name" type="text" name="name" maxlength="80" required value="{{$v.Form.Name}}" placeholder="Alliance Sotiyo or freeport Tatara">
+    </div>
+    <div class="st-f">
+      <label for="st-system"><small>System</small></label>
+      <input id="st-system" type="text" name="system" required value="{{$v.Form.System}}" placeholder="Jita or Obe" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="st-band-hint">
+    </div>
+    <div class="st-f">
+      <label for="st-hull"><small>Hull</small></label>
+      <select id="st-hull" name="hull">{{range $v.Hulls}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </div>
+    <div class="st-f">
+      <label for="st-me"><small>ME rig</small></label>
+      <select id="st-me" name="me">{{range $v.MERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </div>
+    <div class="st-f">
+      <label for="st-te"><small>TE rig</small></label>
+      <select id="st-te" name="te">{{range $v.TERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </div>
+    <div class="st-f st-f-num">
+      <label for="st-tax"><small>Facility tax %</small></label>
+      <input id="st-tax" type="number" name="tax" inputmode="decimal" min="0" max="50" step="any" value="{{$v.Form.Tax}}">
+    </div>
+    <div class="st-f st-f-num">
+      <label for="st-sci"><small>Cost index % (wormholes)</small></label>
+      <input id="st-sci" type="number" name="sci" inputmode="decimal" min="0" max="100" step="any" value="{{$v.Form.SCI}}" placeholder="From ESI">
+    </div>
+    <label class="st-check st-f-wide"><input type="checkbox" name="default" value="1"{{if $v.Form.Default}} checked{{end}}> Default for its planner</label>
+    <p id="st-band-hint" class="field-hint st-f-wide">The security band comes from the system. Engineering complexes run anywhere; refineries cannot be saved in Highsec. Saving a corporation or linked structure shares its material bonus with Build Planner, Reactions and Profit Analysis.</p>
+    <div class="st-f-wide st-form-act">
+      <button class="btn" type="submit">{{if $v.Form.ID}}Save changes{{else}}Save structure{{end}}</button>
+      {{if or $v.Form.ID $v.Form.StructureID}}<a class="btn btn-quiet" href="/industry/structures/">Cancel</a>{{end}}
+    </div>
+  </form>
+  {{end}}
+</section>
+</div>
+</div>
+{{end}}

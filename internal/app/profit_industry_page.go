@@ -43,9 +43,13 @@ type profitBlueprintRow struct {
 }
 
 type profitFacilityRow struct {
-	ID         int64
-	Name, Jobs string
-	Bonus      string
+	ID          int64
+	Name, Jobs  string
+	Bonus       string
+	Placeholder string
+	SourceNote  string
+	ManageHref  string
+	ManageLabel string
 }
 
 // profitPoolMembers resolves a pool key to the character ids in it,
@@ -148,17 +152,30 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 	}
 	if len(poolIDs) == 1 && (poolKind == poolAcct || poolKind == ownerChar) {
 		pool := app.profitPoolMembers(ctx, userID, poolKind, poolIDs[0])
-		bonuses := map[int64]float64{}
-		if rows, err := app.queries.ListUserFacilityBonuses(ctx, userID); err == nil {
-			for _, b := range rows {
-				bonuses[b.FacilityID] = b.MaterialBonus
-			}
-		}
+		bonuses := app.resolveFacilityBonuses(ctx, userID, pool.members)
 		if facs, err := app.queries.ListPoolFacilities(ctx, db.ListPoolFacilitiesParams{OwnerKind: ownerChar, OwnerIds: pool.members}); err == nil {
 			for _, f := range facs {
-				row := profitFacilityRow{ID: f.FacilityID, Name: app.econLocationTitle(ctx, f.FacilityID), Jobs: esi.FormatInt(f.Jobs)}
+				row := profitFacilityRow{ID: f.FacilityID, Name: app.econLocationTitle(ctx, f.FacilityID), Jobs: esi.FormatInt(f.Jobs), Placeholder: "0"}
 				if b, ok := bonuses[f.FacilityID]; ok {
-					row.Bonus = strconv.FormatFloat(b, 'f', -1, 64)
+					switch {
+					case b.Manual:
+						row.Bonus = strconv.FormatFloat(b.Bonus, 'f', -1, 64)
+						row.SourceNote = "manual override"
+						if b.EditHref != "" {
+							row.ManageHref, row.ManageLabel = b.EditHref, "Edit in My Structures"
+						}
+					case b.Source == "saved_structure":
+						row.Placeholder = fmt.Sprintf("%.2f", b.Bonus)
+						row.SourceNote = fmt.Sprintf("%.2f%% from My Structures (%s)", b.Bonus, b.Label)
+						row.ManageHref, row.ManageLabel = b.EditHref, "Edit in My Structures"
+					case b.Source == "corp_structure":
+						row.Placeholder = fmt.Sprintf("%.2f", b.Bonus)
+						row.SourceNote = fmt.Sprintf("%.2f%% from corp structure", b.Bonus)
+						row.ManageHref, row.ManageLabel = b.EditHref, "Save in My Structures"
+					}
+				} else if f.FacilityID >= 1_000_000_000_000 {
+					row.ManageHref = industryStructuresPath + "?structure_id=" + strconv.FormatInt(f.FacilityID, 10) + "#st-form"
+					row.ManageLabel = "Add to My Structures"
 				}
 				view.Facilities = append(view.Facilities, row)
 			}
@@ -242,8 +259,13 @@ func (app *Application) handleProfitBlueprint(w http.ResponseWriter, r *http.Req
 			me = fmt.Sprintf("ME %d", j.Me)
 		}
 		bonus := "no structure bonus assumed"
-		if j.BonusSource == "user_declared" {
+		switch j.BonusSource {
+		case "user_declared":
 			bonus = strconv.FormatFloat(j.MaterialBonus, 'f', -1, 64) + "% structure bonus"
+		case "saved_structure":
+			bonus = fmt.Sprintf("%.2f%% from My Structures", j.MaterialBonus)
+		case "corp_structure":
+			bonus = fmt.Sprintf("%.2f%% from corp structure", j.MaterialBonus)
 		}
 		row.Recipe = me + ", " + bonus
 		switch j.InputsSource {
@@ -386,7 +408,46 @@ func (app *Application) handleProfitFacility(w http.ResponseWriter, r *http.Requ
 		back("Couldn't save that right now.")
 		return
 	}
-	jobs, err := app.queries.ListJobsAtFacility(ctx, db.ListJobsAtFacilityParams{OwnerKind: ownerChar, OwnerIds: ids, FacilityID: facility})
+	if raw == "" {
+		if b, ok := app.resolveFacilityBonuses(ctx, userID, ids)[facility]; ok {
+			bonus, source = b.Bonus, b.Source
+		}
+	}
+	app.reapplyFacilityBonus(ctx, userID, ids, facility, bonus, source, true)
+	back("Saved. Industry figures are recomputed on the next sync.")
+}
+
+// reapplyFacilityBonusIfUnoverridden updates existing Profit jobs at
+// facilityID when a linked structure in My Structures is saved or
+// deleted, unless the pilot set a manual override on /profit/.
+func (app *Application) reapplyFacilityBonusIfUnoverridden(ctx context.Context, userID, facilityID int64) {
+	if userID == 0 || facilityID <= 0 {
+		return
+	}
+	if rows, err := app.queries.ListUserFacilityBonuses(ctx, userID); err == nil {
+		for _, b := range rows {
+			if b.FacilityID == facilityID {
+				return
+			}
+		}
+	}
+	chars, err := app.queries.ListCharactersByUser(ctx, userID)
+	if err != nil || len(chars) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(chars))
+	for _, c := range chars {
+		ids = append(ids, c.CharacterID)
+	}
+	bonus, source := 0.0, "none_assumed"
+	if b, ok := app.resolveFacilityBonuses(ctx, userID, ids)[facilityID]; ok {
+		bonus, source = b.Bonus, b.Source
+	}
+	app.reapplyFacilityBonus(ctx, userID, ids, facilityID, bonus, source, false)
+}
+
+func (app *Application) reapplyFacilityBonus(ctx context.Context, userID int64, charIDs []int64, facilityID int64, bonus float64, source string, alwaysClearPool bool) {
+	jobs, err := app.queries.ListJobsAtFacility(ctx, db.ListJobsAtFacilityParams{OwnerKind: ownerChar, OwnerIds: charIDs, FacilityID: facilityID})
 	if err == nil {
 		for _, j := range jobs {
 			mats, err := app.queries.ListSDEBlueprintMaterials(ctx, j.BlueprintTypeID)
@@ -403,11 +464,13 @@ func (app *Application) handleProfitFacility(w http.ResponseWriter, r *http.Requ
 			_ = app.queries.SetJobBonus(ctx, db.SetJobBonusParams{OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID, MaterialBonus: bonus, BonusSource: source})
 		}
 	}
+	if !alwaysClearPool && len(jobs) == 0 {
+		return
+	}
 	_ = app.queries.ClearLedgerPoolMembers(ctx, db.ClearLedgerPoolMembersParams{PoolKind: poolAcct, PoolID: userID})
-	for _, id := range ids {
+	for _, id := range charIDs {
 		_ = app.queries.ClearLedgerPoolMembers(ctx, db.ClearLedgerPoolMembersParams{PoolKind: ownerChar, PoolID: id})
 	}
-	back("Saved. Industry figures are recomputed on the next sync.")
 }
 
 // attachJobFallbacks adds what the blueprint page offers where FIFO

@@ -388,8 +388,8 @@ func TestNavGroupsMirror(t *testing.T) {
 			label string
 			hrefs []string
 		}{
-			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}},
-			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/", "/industry/structures/"}},
+			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/structures/"}},
+			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
 			{"Planetary", []string{"/planets/", "/industry/pi/"}},
 		}, 2, 0},
 		{"market", "market_tradeideas.html", []struct {

@@ -73,7 +73,8 @@
 {{if or (eq .NavPage "orders.html") (eq .NavPage "contracts.html")}}<link rel="stylesheet" href="/static/finances.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "profit.html") (eq .NavPage "profit_blueprint.html")}}<link rel="stylesheet" href="/static/profit.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "industry_mining.html"}}<link rel="stylesheet" href="/static/mining.css?v={{.AssetVersion}}">{{end}}
-{{if or (eq .NavPage "reactions.html") (eq .NavPage "reactions_plan.html") (eq .NavPage "reactions_structures.html")}}<link rel="stylesheet" href="/static/reactions.css?v={{.AssetVersion}}">{{end}}
+{{if eq .NavPage "industry_structures.html"}}<link rel="stylesheet" href="/static/structures.css?v={{.AssetVersion}}">{{end}}
+{{if or (eq .NavPage "reactions.html") (eq .NavPage "reactions_plan.html")}}<link rel="stylesheet" href="/static/reactions.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "planets.html"}}<link rel="stylesheet" href="/static/colonies.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "piplanner.html"}}<link rel="stylesheet" href="/static/pi.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "wallet.html"}}<link rel="stylesheet" href="/static/wallet.css?v={{.AssetVersion}}">{{end}}

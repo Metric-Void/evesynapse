@@ -79,6 +79,7 @@ type planView struct {
 	// SavedStructure the one in use ("" for the presets).
 	Reactions       planReactionView
 	SavedStructures []plannerChoice
+	CorpStructures  []plannerChoice
 	SavedStructure  string
 	HdrProfitCls    string
 	HdrLanded       string
@@ -388,10 +389,16 @@ func (app *planner) servePlannerCSV(w http.ResponseWriter, plan *planView) {
 // buildPlanView runs the engine for one product pick and shapes
 // the result for the template. notice is a user-safe dead-end.
 func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID int64) (*planView, string) {
-	// A saved structure stands in for the planner's own facility
-	// fields; work on a copy so the caller's query keeps its pick.
+	// A saved or corporation structure stands in for the planner's
+	// own facility fields; work on a copy so the caller's query keeps
+	// its pick.
 	q = cloneValues(q)
-	savedName, savedChoices := app.planSavedStructure(ctx, q)
+	userChars := app.plannerAccountChars(ctx)
+	allCharIDs := make([]int64, 0, len(userChars))
+	for _, c := range userChars {
+		allCharIDs = append(allCharIDs, c.CharacterID)
+	}
+	structPick := app.planSavedStructure(ctx, q, allCharIDs)
 	runs := int64(1)
 	if raw := q.Get("runs"); raw != "" {
 		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n >= 1 {
@@ -424,7 +431,6 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	// view, exactly like a stale widget scope on Home. No pick
 	// at all defaults to the acting character; an explicit
 	// empty pick is the way back to everyone together.
-	userChars := app.plannerAccountChars(ctx)
 	judgeParam := q.Get("judge")
 	if !q.Has("judge") {
 		judgeParam = defaultJudgeParam(userChars, app.deps.SessionCharacterID(ctx))
@@ -450,8 +456,15 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	prices, market, marketName, pricesNote := app.planMarket(ctx, q, closure, productID, app.planPriceMap(ctx, closure))
 	adjusted := planAdjustedMap(guide)
 	systemID, systemName, costIndex, indexKnown := app.planBuildSystem(ctx, q.Get("system"))
+	if structPick.HasSCIOverride {
+		costIndex, indexKnown = structPick.SCIOverride/100, true
+	}
 
-	facMat, facTime, facCost, facNote, facStructure, facRig := app.planFacility(ctx, q.Get("structure"), q.Get("rig"), systemID)
+	meRig, teRig := q.Get("rig"), q.Get("rig")
+	if structPick.HasOverride {
+		meRig, teRig = structPick.MERig, structPick.TERig
+	}
+	facMat, facTime, facCost, facNote, facStructure, facRig := app.planFacility(ctx, q.Get("structure"), meRig, teRig, systemID)
 	facTax, alphaClone, feeTerms := planJobTaxes(q, facStructure)
 	rxLevel, rxKnown := 5, false
 	if owner := planOwner(inputChars, app.deps.SessionCharacterID(ctx)); owner != nil {
@@ -590,7 +603,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	view.StructureID = facStructure
 	view.RigTier = facRig
 	view.Reactions = rxView
-	view.SavedStructures, view.SavedStructure = savedChoices, savedName
+	view.SavedStructures, view.CorpStructures, view.SavedStructure = structPick.SavedChoices, structPick.CorpChoices, structPick.Name
 	if meta.Optimized.ProfKnown {
 		switch {
 		case meta.Optimized.Profit > 0:

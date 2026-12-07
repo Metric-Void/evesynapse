@@ -224,12 +224,13 @@
 {{end}}
 {{if .Facilities}}
 <details class="pf-prefs"><summary><small>Structure material bonuses</small></summary>
-<p><small>ESI can't read a structure's rigs unless you own it. Set the material bonus each facility gives (in percent, blank for none); jobs there are recounted on the next sync.</small></p>
+<p><small>Linked structures in <a href="/industry/structures/">My Structures</a> and corporation structures with detected rigs apply automatically. Enter a percent below to override one facility, or leave blank to use its structure bonus.</small></p>
 {{range .Facilities}}
 <form method="post" action="/profit/facility" class="pf-basis-form">
   <input type="hidden" name="facility_id" value="{{.ID}}">
-  <label>{{.Name}} <small class="mt-reqs">({{.Jobs}} jobs)</small> <input name="bonus" inputmode="decimal" value="{{.Bonus}}" placeholder="0"></label>
+  <label>{{.Name}} <small class="mt-reqs">({{.Jobs}} jobs{{if .SourceNote}}, {{.SourceNote}}{{end}})</small> <input name="bonus" inputmode="decimal" value="{{.Bonus}}" placeholder="{{.Placeholder}}"></label>
   <button class="btn" type="submit">Save</button>
+  {{if .ManageHref}}<a class="btn btn-quiet small" href="{{.ManageHref}}">{{.ManageLabel}}</a>{{end}}
 </form>
 {{end}}
 </details>

@@ -30,12 +30,15 @@ import (
 	"fmt"
 	json "github.com/goccy/go-json"
 	"math"
+	"strconv"
 	"time"
 
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/reactionplan"
 )
 
 // jobMaterialQty is one recipe line for a job's runs: at least one
@@ -43,6 +46,69 @@ import (
 func jobMaterialQty(base, runs, me int64, bonusPct float64) int64 {
 	factor := (1 - float64(min(max(me, 0), 10))/100) * (1 - math.Min(math.Max(bonusPct, 0), 50)/100)
 	return max(runs, int64(math.Ceil(float64(base*runs)*factor)))
+}
+
+// resolvedFacilityBonus is the material reduction Profit applies at
+// one facility_id, resolving manual Profit overrides first, then
+// linked saved structures in My Structures, then detected corporation
+// structures with rigs on file.
+type resolvedFacilityBonus struct {
+	Bonus    float64 // percent (0..50)
+	Source   string  // "user_declared" | "saved_structure" | "corp_structure"
+	Label    string  // structure name when sourced from My Structures or corp
+	EditHref string  // /industry/structures/ edit or save link
+	Manual   bool    // true when backed by industry_facility_bonuses
+}
+
+func (app *Application) resolveFacilityBonuses(ctx context.Context, userID int64, charIDs []int64) map[int64]resolvedFacilityBonus {
+	out := map[int64]resolvedFacilityBonus{}
+	// Lowest priority: detected corporation structures with rigs on file.
+	if len(charIDs) > 0 {
+		for _, opt := range append(industryfac.CorpComplexes(ctx, app, charIDs), industryfac.CorpRefineries(ctx, app, charIDs)...) {
+			if !opt.RigsKnown || opt.StructureID <= 0 {
+				continue
+			}
+			out[opt.StructureID] = resolvedFacilityBonus{
+				Bonus:    industryfac.MaterialBonusPct(opt.Fac.Hull, opt.Fac.MERig, opt.Fac.Band),
+				Source:   "corp_structure",
+				Label:    opt.Name,
+				EditHref: industryStructuresPath + "?corp=" + strconv.FormatInt(opt.StructureID, 10) + "#st-form",
+			}
+		}
+	}
+	if userID == 0 {
+		return out
+	}
+	// Middle priority: linked saved structures in My Structures.
+	if saved, err := app.queries.ListUserIndustryFacilities(ctx, userID); err == nil {
+		for _, r := range saved {
+			if !r.StructureID.Valid || r.StructureID.Int64 <= 0 {
+				continue
+			}
+			f := reactionplan.Facility{Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig)}
+			io := industryfac.SystemForActivity(ctx, app, r.SystemID, r.Activity, f, r.SciOverridePct)
+			out[r.StructureID.Int64] = resolvedFacilityBonus{
+				Bonus:    industryfac.MaterialBonusPct(r.HullTypeID, f.MERig, io.Fac.Band),
+				Source:   "saved_structure",
+				Label:    r.Name,
+				EditHref: industryStructuresPath + "?edit=" + strconv.FormatInt(r.ID, 10) + "#st-form",
+			}
+		}
+	}
+	// Highest priority: explicit manual overrides in Profit Analysis.
+	if rows, err := app.queries.ListUserFacilityBonuses(ctx, userID); err == nil {
+		for _, b := range rows {
+			prev := out[b.FacilityID]
+			out[b.FacilityID] = resolvedFacilityBonus{
+				Bonus:    b.MaterialBonus,
+				Source:   "user_declared",
+				Label:    prev.Label,
+				EditHref: prev.EditHref,
+				Manual:   true,
+			}
+		}
+	}
+	return out
 }
 
 // landDeliveredJobs stores the owner's newly delivered manufacturing
@@ -85,12 +151,15 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 		}
 	}
 	prefs := app.profitPrefsFor(ctx, src.userID)
-	bonuses := map[int64]float64{}
-	if rows, err := app.queries.ListUserFacilityBonuses(ctx, src.userID); err == nil {
-		for _, b := range rows {
-			bonuses[b.FacilityID] = b.MaterialBonus
+	var charIDs []int64
+	if src.userID > 0 {
+		if chars, err := app.queries.ListCharactersByUser(ctx, src.userID); err == nil {
+			for _, c := range chars {
+				charIDs = append(charIDs, c.CharacterID)
+			}
 		}
 	}
+	bonuses := app.resolveFacilityBonuses(ctx, src.userID, charIDs)
 	priceNow := app.lazyHouseValueOf(ctx)
 
 	touched := map[int64]bool{}
@@ -126,7 +195,7 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 			p.Me, p.MeSource = v, "at_delivery"
 		}
 		if b, ok := bonuses[p.FacilityID]; ok {
-			p.MaterialBonus, p.BonusSource = b, "user_declared"
+			p.MaterialBonus, p.BonusSource = b.Bonus, b.Source
 		}
 		if j.ActivityID == 8 {
 			// Invention takes its datacores whole: no ME, no structure bonus.
