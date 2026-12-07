@@ -1,23 +1,25 @@
 {{define "title"}}Link a character{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Link a character</span></h1>{{end}}
 {{define "content"}}
-
+<div class="l-page">
+<div class="l-head">
+  <h1 class="l-head-title"><span class="gt">Link a character</span></h1>
+</div>
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
-{{with .Link}}{{with .Account}}<section class="card lk-adding" data-fold="never">
-  <h2>Adding to your account</h2>
+{{with .Link}}{{with .Account}}<section class="l-panel lk-adding" data-fold="never">
+  <h3>Adding to your account</h3>
   <ul class="lk-account">
     {{range .Chars}}<li><img class="portrait" src="{{.PortraitURL}}" alt="" width="24" height="24"> {{.Name}}</li>{{end}}
     {{if .More}}<li class="lk-more">and {{.More}} more</li>{{end}}
   </ul>
-  <p><small>The character you pick on EVE's login page joins this account. If EVE shows the characters of a different EVE account, switch EVE accounts there first. Not your account? <button class="linkbtn" type="submit" form="lk-signout">Sign out</button></small></p>
+  <p class="ac-note">The character you pick on EVE's login page joins this account. If EVE shows the characters of a different EVE account, switch EVE accounts there first. Not your account? <button class="linkbtn" type="submit" form="lk-signout">Sign out</button></p>
   <form id="lk-signout" method="post" action="/auth/logout" hidden></form>
-</section>{{else}}<p><small>Already have an EveSynapse account? <a href="/auth/login">Log in</a> first, then link more characters from inside it.</small></p>{{end}}{{end}}
+</section>{{else}}<p class="ac-note">Already have an EveSynapse account? <a href="/auth/login">Log in</a> first, then link more characters from inside it.</p>{{end}}{{end}}
 
 {{with .Link}}
 {{if eq .Step "cards"}}
-<section class="card" data-fold="never">
-  <h2>What do you want to do with EveSynapse?</h2>
+<section class="l-panel" data-fold="never">
+  <h3>What do you want to do with EveSynapse?</h3>
   <p class="prose">Pick as many as you like. EveSynapse asks EVE only for the permissions those need, and shows you the list before anything is sent. You can add more later.</p>
   <p class="prose">Sign-in goes through EVE Online's official secure login. Your login details, account details and personal information are never shared with EveSynapse.</p>
   <form method="get" action="/auth/link">
@@ -36,8 +38,8 @@
   </form>
 </section>
 {{else if eq .Step "theme"}}
-<section class="card" data-fold="never">
-  <h2>Pick your theme</h2>
+<section class="l-panel" data-fold="never">
+  <h3>Pick your theme</h3>
   <p class="prose">How EveSynapse looks, picked now and changeable later in Settings. Your theme is saved to your account and follows you across devices. First the type, then the look it applies to.</p>
   <form method="get" action="{{if .Axon}}/auth/link{{else}}/auth/eve{{end}}" data-su-theme>
     <input type="hidden" name="submitted" value="1">
@@ -66,11 +68,11 @@
   </form>
 </section>
 {{else if eq .Step "axon"}}
-<section class="card" data-fold="never">
-  <h2>Take intel with you: Axon</h2>
+<section class="l-panel" data-fold="never">
+  <h3>Take intel with you: Axon</h3>
   <p class="prose">Axon is the desktop companion for EveSynapse intel, and this sign-up turns on the character location it files reports by. It watches your EVE chat logs and sends new lines to your intel channels while you play, so sightings reach the map on their own. Its overlay puts reporting on a shortcut: a small translucent paste field where an empty send files what is on your clipboard, showing the report type and system it detected before anything is sent, either of them yours to override. A second shortcut opens the intel dashboard. Axon is still cooking and the overlay is on its way; the current release already covers the channel reporting.</p>
-  <p class="lk-axon-dl">{{range .AxonDownloads}}<a class="btn" href="{{.URL}}" rel="noopener">{{.Label}}</a>{{end}}</p>
-  <p><small>Axon is <a href="https://github.com/natemsz/axon" rel="noopener">open source</a>. Once you are in, pair it from your Intel Channels page.</small></p>
+  <p class="lk-axon-dl">{{range .AxonDownloads}}<a class="btn btn-quiet" href="{{.URL}}" rel="noopener">{{.Label}}</a>{{end}}</p>
+  <p class="ac-note">Axon is <a href="https://github.com/natemsz/axon" rel="noopener">open source</a>. Once you are in, pair it from your Intel Channels page.</p>
   <form method="get" action="/auth/eve">
     <input type="hidden" name="submitted" value="1">
     {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
@@ -79,10 +81,12 @@
   </form>
 </section>
 {{else}}
-<section class="card" data-fold="never">
-  <h2>This is what will be turned on</h2>
-  <p class="lk-top"><a href="#lk-actions">Jump to bottom <span aria-hidden="true">&darr;</span></a></p>
-  {{if .Remembered}}<p><small>These are the choices you made last time. Change anything, or continue as they are.</small></p>
+<section class="l-panel" data-fold="never">
+  <div class="ac-panel-head">
+    <h3>This is what will be turned on</h3>
+    <p class="lk-top"><a href="#lk-actions">Jump to bottom <span aria-hidden="true">&darr;</span></a></p>
+  </div>
+  {{if .Remembered}}<p class="ac-note">These are the choices you made last time. Change anything, or continue as they are.</p>
   {{if not .Signup}}<p class="lk-actions"><a class="btn" href="{{.Continue}}">Link with these permissions</a></p>{{end}}{{end}}
   <p class="lk-count">EVE will ask for <strong data-lk-count>{{.Count}}</strong> permission{{if ne .Count 1}}s{{end}}{{if .Count}}, <span data-lk-required>{{.Required}}</span> of them needed by the features below{{else}}: you only sign in, and nothing about your characters is read{{end}}.</p>
   <form method="get" action="{{if .Signup}}/auth/link{{else}}/auth/eve{{end}}" data-lk-form>
@@ -124,8 +128,8 @@
       <a href="{{.Full}}#lk-actions" data-tick-all>Tick every permission</a>
     </p>
   </form>
-
 </section>
 {{end}}
 {{end}}
+</div>
 {{end}}

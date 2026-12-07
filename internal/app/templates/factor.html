@@ -1,41 +1,44 @@
 {{define "title"}}Two Factor Authentication{{end}}
-{{define "pagetitle"}}<h1>Two Factor Authentication</h1>{{end}}
 {{define "content"}}
-
+<div class="l-page">
 {{with .Factor}}
 <div class="factor-wrap">
-<section class="card page-card factor-card" id="factor-assert" data-fold="never" data-begin="/auth/factor/begin" data-finish-url="/auth/factor/finish">
-  <p class="factor-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13V6h8v7"/><rect x="16" y="13" width="16" height="27" rx="7"/><circle cx="24" cy="26" r="4"/></svg></p>
-  <h2>Use your key</h2>
-  <p class="prose">Plug in your security key or use this device's passkey, then continue. The key asks for its PIN or biometric.</p>
-  {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
-  <p class="err" id="factor-status" role="alert" hidden></p>
-  <p><button type="button" class="btn factor-wide" id="factor-go">Continue with key</button></p>
-  <div class="factor-alt" data-webauthn-qr data-qr-for="factor" hidden>
-    <p class="prose">Press Continue with key to try this device or show a QR code for your phone.</p>
-    <div class="webauthn-qr-panel" data-qr-panel hidden>
-      <p class="prose">Scan with your phone's camera, then enter the code below on the phone.</p>
-      <img alt="Passkey handoff QR code" width="240" height="240" data-qr-img hidden>
-      <p class="prose">Pairing code</p>
-      <p class="webauthn-qr-code" data-qr-code></p>
-      <p class="prose">Only enter this code on the phone you are using now. Never share it with anyone.</p>
-      <p class="prose" role="status" aria-live="polite" data-qr-status></p>
-      <button type="button" class="btn" data-qr-cancel>Cancel</button>
-    </div>
+  <div class="l-head">
+    <h1 class="l-head-title"><span class="gt">Two Factor Authentication</span></h1>
   </div>
-{{if .HasCodes}}
-  <details class="factor-alt">
-    <summary>Sign in with recovery code</summary>
-    <p class="prose">A recovery code signs you in once. It burns on use.</p>
-    <form method="post" action="/auth/factor/recover">
-      <p><label><small>Recovery code</small> <input type="text" name="code" autocomplete="one-time-code" maxlength="11" required></label></p>
-      <p><button class="btn" type="submit">Sign in with code</button></p>
-    </form>
-  </details>
-{{end}}
-</section>
+  <section class="l-panel factor-card" id="factor-assert" data-fold="never" data-begin="/auth/factor/begin" data-finish-url="/auth/factor/finish">
+    <p class="factor-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13V6h8v7"/><rect x="16" y="13" width="16" height="27" rx="7"/><circle cx="24" cy="26" r="4"/></svg></p>
+    <h3>Use your key</h3>
+    <p class="prose">Plug in your security key or use this device's passkey, then continue. The key asks for its PIN or biometric.</p>
+    {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+    <p class="err" id="factor-status" role="alert" hidden></p>
+    <p><button type="button" class="btn factor-wide" id="factor-go">Continue with key</button></p>
+    <div class="factor-alt" data-webauthn-qr data-qr-for="factor" hidden>
+      <p class="prose">Press Continue with key to try this device or show a QR code for your phone.</p>
+      <div class="webauthn-qr-panel" data-qr-panel hidden>
+        <p class="prose">Scan with your phone's camera, then enter the code below on the phone.</p>
+        <img alt="Passkey handoff QR code" width="240" height="240" data-qr-img hidden>
+        <p class="prose">Pairing code</p>
+        <p class="webauthn-qr-code" data-qr-code></p>
+        <p class="prose">Only enter this code on the phone you are using now. Never share it with anyone.</p>
+        <p class="prose" role="status" aria-live="polite" data-qr-status></p>
+        <button type="button" class="btn btn-quiet" data-qr-cancel>Cancel</button>
+      </div>
+    </div>
+    {{if .HasCodes}}
+    <details class="factor-alt">
+      <summary>Sign in with recovery code</summary>
+      <p class="prose">A recovery code signs you in once. It burns on use.</p>
+      <form method="post" action="/auth/factor/recover">
+        <p><label class="sr-field"><span>Recovery code</span> <input type="text" name="code" autocomplete="one-time-code" maxlength="11" required></label></p>
+        <p><button class="btn" type="submit">Sign in with code</button></p>
+      </form>
+    </details>
+    {{end}}
+  </section>
 
-<form method="post" action="/auth/logout" class="factor-signout"><p><button class="btn" type="submit">Sign out</button></p></form>
+  <form method="post" action="/auth/logout" class="factor-signout"><button class="btn btn-quiet" type="submit">Sign out</button></form>
 </div>
 {{end}}
+</div>
 {{end}}

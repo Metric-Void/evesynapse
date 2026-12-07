@@ -1,40 +1,47 @@
 {{define "title"}}Set up two-factor sign-in{{end}}
-{{define "pagetitle"}}<h1>Set up two-factor sign-in</h1>{{end}}
 {{define "content"}}
-
+<div class="l-page">
 {{with .Enroll}}
-<section class="card page-card" id="enroll-root" data-begin="/auth/enroll/begin" data-finish-url="/auth/enroll/finish" data-confirm-url="/auth/enroll/confirm">
-  <h2>Admin accounts sign in with a key</h2>
-  <p class="prose">A security key is a small device you plug in or tap, and a passkey lives on your phone or computer; either one proves it is you when you sign in.</p>
-  <p class="prose">This is separate from your EVE account's own two-factor sign-in. Use a different key than the one guarding your EVE account, so the two share no single point of failure.</p>
-  <p class="prose">You get ten recovery codes. They are the only way back in short of the operator, so keep them somewhere safe.</p>
-  <p class="prose">Keys are per hostname: a key enrolled here ({{.Host}}) does not work on any other EveSynapse address.</p>
-  <p class="err" id="enroll-status" role="alert" hidden></p>
-  <div id="enroll-form">
-    <p><label><small>Key name</small> <input type="text" id="enroll-name" value="Security key" maxlength="64" autocomplete="off"></label></p>
-    <p><button type="button" class="btn" id="enroll-go">Enroll this key</button></p>
-    <div data-webauthn-qr data-qr-for="enroll" data-qr-name-from="enroll-name" hidden>
-      <p class="prose">This browser cannot invite your phone directly. Scan this code to enroll a passkey on your phone.</p>
-      <p><button type="button" class="btn" data-webauthn-qr-start>Enroll with my phone</button></p>
-      <div class="webauthn-qr-panel" data-qr-panel hidden>
-        <p class="prose">Scan with your phone's camera, then enter the code below on the phone.</p>
-        <img alt="Passkey enrollment QR code" width="240" height="240" data-qr-img hidden>
-        <p class="prose">Pairing code</p>
-        <p class="webauthn-qr-code" data-qr-code></p>
-        <p class="prose">Only enter this code on the phone you are using now. Never share it with anyone.</p>
-        <p class="prose" role="status" aria-live="polite" data-qr-status></p>
-        <button type="button" class="btn" data-qr-cancel>Cancel</button>
+<div class="ac-narrow">
+  <div class="l-head">
+    <h1 class="l-head-title"><span class="gt">Set up two-factor sign-in</span></h1>
+  </div>
+  <section class="l-panel" id="enroll-root" data-begin="/auth/enroll/begin" data-finish-url="/auth/enroll/finish" data-confirm-url="/auth/enroll/confirm">
+    <h3>Admin accounts sign in with a key</h3>
+    <p class="prose">A security key is a small device you plug in or tap, and a passkey lives on your phone or computer; either one proves it is you when you sign in.</p>
+    <p class="prose">This is separate from your EVE account's own two-factor sign-in. Use a different key than the one guarding your EVE account, so the two share no single point of failure.</p>
+    <p class="prose">You get ten recovery codes. They are the only way back in short of the operator, so keep them somewhere safe.</p>
+    <p class="prose">Keys are per hostname: a key enrolled here ({{.Host}}) does not work on any other EveSynapse address.</p>
+    <p class="err" id="enroll-status" role="alert" hidden></p>
+    <div id="enroll-form">
+      <div class="ac-form-row">
+        <label class="sr-field"><span>Key name</span> <input type="text" id="enroll-name" value="Security key" maxlength="64" autocomplete="off"></label>
+        <button type="button" class="btn" id="enroll-go">Enroll this key</button>
+      </div>
+      <div data-webauthn-qr data-qr-for="enroll" data-qr-name-from="enroll-name" hidden>
+        <p class="prose">This browser cannot invite your phone directly. Scan this code to enroll a passkey on your phone.</p>
+        <p><button type="button" class="btn btn-quiet" data-webauthn-qr-start>Enroll with my phone</button></p>
+        <div class="webauthn-qr-panel" data-qr-panel hidden>
+          <p class="prose">Scan with your phone's camera, then enter the code below on the phone.</p>
+          <img alt="Passkey enrollment QR code" width="240" height="240" data-qr-img hidden>
+          <p class="prose">Pairing code</p>
+          <p class="webauthn-qr-code" data-qr-code></p>
+          <p class="prose">Only enter this code on the phone you are using now. Never share it with anyone.</p>
+          <p class="prose" role="status" aria-live="polite" data-qr-status></p>
+          <button type="button" class="btn btn-quiet" data-qr-cancel>Cancel</button>
+        </div>
       </div>
     </div>
-  </div>
-  <div id="enroll-codes" hidden>
-    <h2>Recovery codes</h2>
-    <p class="prose">Write these down now. This is the only time they are shown. Each code signs you in once, then burns.</p>
-    <ol id="enroll-code-list"></ol>
-    <p><button type="button" class="btn" id="enroll-confirm">I saved the codes</button></p>
-  </div>
-</section>
+    <div id="enroll-codes" hidden>
+      <h3>Recovery codes</h3>
+      <p class="prose">Write these down now. This is the only time they are shown. Each code signs you in once, then burns.</p>
+      <ol class="ac-codes" id="enroll-code-list"></ol>
+      <p><button type="button" class="btn" id="enroll-confirm">I saved the codes</button></p>
+    </div>
+  </section>
 
-<form method="post" action="/auth/logout"><p><button class="btn" type="submit">Sign out</button></p></form>
+  <form method="post" action="/auth/logout" class="ac-signout"><button class="btn btn-quiet" type="submit">Sign out</button></form>
+</div>
 {{end}}
+</div>
 {{end}}

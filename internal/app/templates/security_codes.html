@@ -1,11 +1,18 @@
 {{define "title"}}Recovery codes{{end}}
-{{define "pagetitle"}}<h1>Recovery codes</h1>{{end}}
 {{define "content"}}
-
+<div class="l-page">
 {{with .SecurityCodes}}
-  <h2>{{.Title}}</h2>
-  <p class="prose">Write these down now. This page shows them once. Each code signs you in once, then burns.</p>
-  <ol>{{range .Codes}}<li><code>{{.}}</code></li>{{end}}</ol>
-  <p><a href="/settings#security">Back to settings</a></p>
+<div class="ac-narrow">
+  <div class="l-head">
+    <h1 class="l-head-title"><span class="gt">Recovery codes</span></h1>
+  </div>
+  <section class="l-panel">
+    <h3>{{.Title}}</h3>
+    <p class="prose">Write these down now. This page shows them once. Each code signs you in once, then burns.</p>
+    <ol class="ac-codes">{{range .Codes}}<li><code>{{.}}</code></li>{{end}}</ol>
+    <p><a class="btn btn-quiet" href="/settings#security">Back to settings</a></p>
+  </section>
+</div>
 {{end}}
+</div>
 {{end}}
