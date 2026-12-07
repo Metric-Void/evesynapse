@@ -184,7 +184,7 @@ func (app *Application) runWorker(ctx context.Context) {
 	// worker has stopped and Close may close the database handles
 	// without any pass still querying them.
 	var children sync.WaitGroup
-	children.Add(15)
+	children.Add(16)
 
 	// The public killmail stream (killfeed.go) is its own paced
 	// loop: one file every 100 ms while kills arrive, six seconds
@@ -299,6 +299,13 @@ func (app *Application) runWorker(ctx context.Context) {
 	go func() {
 		defer children.Done()
 		app.runFleetLane(ctx)
+	}()
+	// The heap watchdog (admin_memory.go): writes a pprof heap profile
+	// to disk if live heap use crosses the memory limit, before an OOM
+	// kill erases the evidence.
+	go func() {
+		defer children.Done()
+		runGuarded("heap watchdog", func() { app.runHeapWatchdog(ctx) })
 	}()
 	defer func() {
 		children.Wait()
