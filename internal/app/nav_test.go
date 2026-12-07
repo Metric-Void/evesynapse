@@ -266,13 +266,16 @@ func TestSectionGroups(t *testing.T) {
 		t.Errorf("pilot sub-row = %+v, want Assets and the active Wallet", psub)
 	}
 
-	// The industry strip: Production, Reactions and Planetary, the
-	// colonies page in Planetary's sub-row.
+	// The industry strip: Production, Reactions, Planetary and
+	// Settings. My Structures lives under Settings in the sidebar
+	// and appears as a cross-link in both Production's and
+	// Reactions' sub-rows.
 	itabs, isub := sectionTabsGrouped(navLinksFor("industry", "planets.html", 0), "industry")
 	wantITabs := []navLink{
 		{Href: "/industry/", Label: "Production"},
 		{Href: "/industry/reactions/", Label: "Reactions"},
 		{Href: "/planets/", Label: "Planetary", Active: true},
+		{Href: "/industry/structures/", Label: "Settings"},
 	}
 	if len(itabs) != len(wantITabs) {
 		t.Fatalf("industry strip has %d group tabs, want %d", len(itabs), len(wantITabs))
@@ -284,6 +287,18 @@ func TestSectionGroups(t *testing.T) {
 	}
 	if len(isub) != 2 || isub[0].Href != "/planets/" || isub[1].Href != "/industry/pi/" || !isub[0].Active {
 		t.Errorf("industry sub-row = %+v, want My Colonies (active) and the PI Planner", isub)
+	}
+	_, prodSub := sectionTabsGrouped(navLinksFor("industry", "industry_jobs.html", 0), "industry")
+	if len(prodSub) != 5 || prodSub[4].Href != "/industry/structures/" || prodSub[4].Active {
+		t.Errorf("production sub-row = %+v, want My Structures appended as a cross-link", prodSub)
+	}
+	_, rxSub := sectionTabsGrouped(navLinksFor("industry", "reactions.html", 0), "industry")
+	if len(rxSub) != 3 || rxSub[2].Href != "/industry/structures/" || rxSub[2].Active {
+		t.Errorf("reactions sub-row = %+v, want My Structures appended as a cross-link", rxSub)
+	}
+	stTabs, stSub := sectionTabsGrouped(navLinksFor("industry", "industry_structures.html", 0), "industry")
+	if len(stTabs) != 4 || !stTabs[3].Active || len(stSub) != 1 || stSub[0].Href != "/industry/structures/" || !stSub[0].Active {
+		t.Errorf("structures strip = %+v / %+v, want Settings active with My Structures", stTabs, stSub)
 	}
 
 	// The market strip: Browse, Tools & Analysis and My
@@ -388,9 +403,10 @@ func TestNavGroupsMirror(t *testing.T) {
 			label string
 			hrefs []string
 		}{
-			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/structures/"}},
+			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}},
 			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
 			{"Planetary", []string{"/planets/", "/industry/pi/"}},
+			{"Settings", []string{"/industry/structures/"}},
 		}, 2, 0},
 		{"market", "market_tradeideas.html", []struct {
 			label string

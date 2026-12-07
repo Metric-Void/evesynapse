@@ -178,8 +178,9 @@ func sectionTabsFor(links map[string][]navLink, section string) []navLink {
 // the order the group lists them, so the map is the one place a
 // cluster's shape is decided, not module registration order.
 type navGroup struct {
-	Label string
-	Hrefs []string
+	Label    string
+	Hrefs    []string // canonical members (sidebar and tab strip)
+	SubExtra []string // extra cross-links appended to the tab sub-row only (hidden from sidebar)
 }
 
 // orderGroup orders one group's links by the group's declared
@@ -221,30 +222,31 @@ func orderGroup(links []navLink, hrefs []string) []navLink {
 // No page's route changes.
 var sectionGroups = map[string][]navGroup{
 	"pilot": {
-		{"Character", []string{"/character/", "/characters/", "/skills/plans", "/killmails/"}},
-		{"Assets & Money", []string{"/assets/", "/wallet/"}},
-		{"Comms", []string{"/mail/", "/calendar/", "/contacts/"}},
+		{Label: "Character", Hrefs: []string{"/character/", "/characters/", "/skills/plans", "/killmails/"}},
+		{Label: "Assets & Money", Hrefs: []string{"/assets/", "/wallet/"}},
+		{Label: "Comms", Hrefs: []string{"/mail/", "/calendar/", "/contacts/"}},
 	},
 	"industry": {
-		{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/structures/"}},
-		{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
-		{"Planetary", []string{"/planets/", "/industry/pi/"}},
+		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}, SubExtra: []string{"/industry/structures/"}},
+		{Label: "Reactions", Hrefs: []string{"/industry/reactions/", "/industry/reactions/plan/"}, SubExtra: []string{"/industry/structures/"}},
+		{Label: "Planetary", Hrefs: []string{"/planets/", "/industry/pi/"}},
+		{Label: "Settings", Hrefs: []string{"/industry/structures/"}},
 	},
 	"market": {
-		{"Browse", []string{"/market/", "/contracts/search/", "/market/lp/"}},
-		{"Tools & Analysis", []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/leaderboard/"}},
-		{"My Finances", []string{"/orders/", "/contracts/", "/profit/"}},
+		{Label: "Browse", Hrefs: []string{"/market/", "/contracts/search/", "/market/lp/"}},
+		{Label: "Tools & Analysis", Hrefs: []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/leaderboard/"}},
+		{Label: "My Finances", Hrefs: []string{"/orders/", "/contracts/", "/profit/"}},
 	},
 	"intel": {
-		{"Killboard", []string{"/intel/kills/", "/intel/kills/top/", "/intel/battles/"}},
-		{"Live intel", []string{"/intel/feed/", "/intel/channels/", "/intel/workbench/", "/intel/scan/"}},
-		{"Territory", []string{"/intel/sov/", "/intel/fw/", "/intel/wars/", "/intel/incursions/"}},
+		{Label: "Killboard", Hrefs: []string{"/intel/kills/", "/intel/kills/top/", "/intel/battles/"}},
+		{Label: "Live intel", Hrefs: []string{"/intel/feed/", "/intel/channels/", "/intel/workbench/", "/intel/scan/"}},
+		{Label: "Territory", Hrefs: []string{"/intel/sov/", "/intel/fw/", "/intel/wars/", "/intel/incursions/"}},
 	},
 	"corporation": {
-		{"People", []string{"/corporations/", "/corporations/members/", "/corporations/killmails/", "/groups/"}},
-		{"Assets & Money", []string{"/corporations/wallets/", "/corporations/orders/", "/corporations/contracts/", "/corporations/assets/", "/corporations/structures/"}},
-		{"Programs", []string{"/doctrines/", "/doctrines/fits/", "/srp/"}},
-		{"Comms & Admin", []string{"/discord/servers", "/corporations/settings/"}},
+		{Label: "People", Hrefs: []string{"/corporations/", "/corporations/members/", "/corporations/killmails/", "/groups/"}},
+		{Label: "Assets & Money", Hrefs: []string{"/corporations/wallets/", "/corporations/orders/", "/corporations/contracts/", "/corporations/assets/", "/corporations/structures/"}},
+		{Label: "Programs", Hrefs: []string{"/doctrines/", "/doctrines/fits/", "/srp/"}},
+		{Label: "Comms & Admin", Hrefs: []string{"/discord/servers", "/corporations/settings/"}},
 	},
 }
 
@@ -260,6 +262,7 @@ var navGroupIcons = map[string]template.HTML{
 	"Production":       `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 21h17"/><path d="M5.5 21v-9.5l5.5 3.7v-3.7l5.5 3.7V6h2v15"/></g></svg>`,
 	"Reactions":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10.2 3.5v5.6L5 18.2A2 2 0 0 0 6.8 21h10.4A2 2 0 0 0 19 18.2l-5.2-9.1V3.5"/><path d="M7.8 15h8.4"/></g></svg>`,
 	"Planetary":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M3 16.8c5.8 2.8 12.2 2.8 18 0"/><path d="M3.8 8.6c1.9-.9 4-1.5 6.2-1.7"/></g></svg>`,
+	"Settings":         `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></g></svg>`,
 	"Browse":           `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></g></svg>`,
 	"Tools & Analysis": `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v15.5h16"/><path d="M7.5 15.5 11 10l3 2.5 4.5-5"/></g></svg>`,
 	"My Finances":      `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6.5" width="17" height="12" rx="2"/><path d="M3.5 10.5h17"/></g><circle cx="16.8" cy="14.5" r="1.4" fill="currentColor"/></svg>`,
@@ -293,9 +296,12 @@ func sectionTabsGrouped(links map[string][]navLink, section string) ([]navLink, 
 			member[h] = gi
 		}
 	}
+	byBase := make(map[string]navLink, len(tabs))
 	buckets := make([][]navLink, len(groups))
 	for _, t := range tabs {
-		gi, ok := member[baseHref(t.Href)]
+		b := baseHref(t.Href)
+		byBase[b] = t
+		gi, ok := member[b]
 		if !ok {
 			return tabs, nil
 		}
@@ -311,7 +317,7 @@ func sectionTabsGrouped(links map[string][]navLink, section string) ([]navLink, 
 		for _, p := range pages {
 			if p.Active {
 				gt.Active = true
-				sub = pages
+				sub = append(slices.Clone(pages), extraSubLinks(byBase, g.SubExtra)...)
 			}
 		}
 		groupTabs = append(groupTabs, gt)
@@ -320,6 +326,20 @@ func sectionTabsGrouped(links map[string][]navLink, section string) ([]navLink, 
 		return tabs, nil
 	}
 	return groupTabs, sub
+}
+
+func extraSubLinks(byBase map[string]navLink, hrefs []string) []navLink {
+	if len(hrefs) == 0 {
+		return nil
+	}
+	var out []navLink
+	for _, h := range hrefs {
+		if l, ok := byBase[h]; ok {
+			l.Active = false
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // navGroupsFor is the sidebar's view of sectionGroups: each
