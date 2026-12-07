@@ -20,7 +20,7 @@
   <div class="rx-compact-meta">
     <span class="rx-summary-line">{{$v.SettingsSummary}}</span>
     <span class="rx-compact-act">
-      <a class="btn btn-quiet small" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal">Edit settings</a>
+      <a class="btn btn-quiet rx-cog" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal" aria-haspopup="dialog" aria-label="Reaction settings" title="Reaction settings"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-settings"/></svg></a>
       {{if $v.OptimizeHref}}<a class="btn rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}
       <button class="btn btn-quiet small" type="submit">Plan</button>
     </span>
