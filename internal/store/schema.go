@@ -1357,6 +1357,12 @@ var pgCorpStructureRigsSchema string
 //go:embed schema_pg/231_industry_job_durations.sql
 var pgIndustryJobDurationsSchema string
 
+// Step 232: indexes for blueprint job lookups on ledger_jobs and
+// case-insensitive system name lookup on sde_systems.
+//
+//go:embed schema_pg/232_ledger_jobs_bp_idx.sql
+var pgLedgerJobsBPIdxSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1615,6 +1621,7 @@ func schemaSteps() []schemaStep {
 		{229, "user_reaction_prefs", pgUserReactionPrefsSchema, ""},
 		{230, "corp_structure_rigs", pgCorpStructureRigsSchema, ""},
 		{231, "industry_job_durations", pgIndustryJobDurationsSchema, ""},
+		{232, "ledger_jobs_bp_idx", pgLedgerJobsBPIdxSchema, ""},
 	}
 }
 

@@ -23,9 +23,8 @@
 
 .cmap-wires {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 0;
+  left: 0;
   pointer-events: none;
   overflow: visible;
   z-index: 0;
@@ -262,7 +261,7 @@
 
 .cmap-wire {
   fill: none;
-  stroke: var(--cmap-link);
+  stroke: var(--cmap-link, color-mix(in srgb, var(--muted) 58%, transparent));
   stroke-width: 1.25;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -274,14 +273,16 @@
 }
 
 .cmap-wire-dot {
-  fill: var(--cmap-link);
+  fill: var(--cmap-link, color-mix(in srgb, var(--muted) 58%, transparent));
   transition: opacity 120ms ease, fill 120ms ease;
 }
 
 .cmap.cmap-focus .cmap-wire { opacity: 0.16; }
 .cmap.cmap-focus .cmap-wire-dot { opacity: 0.16; }
 .cmap.cmap-focus .cmap-wire-skip { opacity: 0; }
+.cmap-wire.cmap-wire-hi,
 .cmap.cmap-focus .cmap-wire.cmap-wire-hi { opacity: 1; stroke: var(--gold); stroke-width: 1.75; }
+.cmap-wire-dot.cmap-wire-hi,
 .cmap.cmap-focus .cmap-wire-dot.cmap-wire-hi { opacity: 1; fill: var(--gold); }
 
 /* Interactive click-path highlighting (when data-cmap-interactive is set). */

@@ -10,7 +10,6 @@ import (
 	"strconv"
 
 	"evesynapse/internal/app/module"
-	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/markethistory"
 	"evesynapse/internal/reactionplan"
@@ -131,26 +130,19 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 
 	fac := p.Facility.Fac
 	ck := screenCacheKey{
-		deps: p.deps, regionID: p.RegionID, facKey: p.Facility.Key,
+		deps: p.deps, regionID: p.RegionID,
 		hull: fac.Hull, band: fac.Band, meRig: fac.MERig, teRig: fac.TERig, sci: fac.SCI, tax: fac.Tax,
 		inBasis: p.InBasis, outBasis: p.OutBasis, level: p.Level, haul: p.Haul,
 		broker: p.broker, salesTax: p.salesTax,
 	}
 	allRows := cachedScreenRows(ck, func() []screenRow {
 		outputs := map[int64]bool{}
-		products := make([]int64, 0, len(p.g.formulas))
 		for _, f := range p.g.formulas {
 			outputs[f.ProductTypeID] = true
-			products = append(products, f.ProductTypeID)
 		}
 		in, out, prices := p.unitPrices(ctx, p.g.typeIDs(), outputs)
 		pr := p.pricing(ctx, in, out)
-		demand := map[int64]db.ListReactionDemandRow{}
-		if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: products}); err == nil {
-			for _, r := range rows {
-				demand[r.TypeID] = r
-			}
-		}
+		demand := reactionDemand(ctx, p.deps, p.RegionID, p.g)
 		tf := fac.TimeFactor(p.Level)
 		chainOpt := reactionplan.Options{Facility: fac, ReactionsLevel: p.Level, Slots: 1}
 		built := make([]screenRow, 0, len(p.g.formulas))

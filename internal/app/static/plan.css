@@ -82,19 +82,26 @@ it, inactive tabs recessed and muted. */
 .plan-glyph { width: 1.3rem; height: 1.3rem; vertical-align: -0.25rem; }
 .plan-glyph-sm { width: 0.95rem; height: 0.95rem; vertical-align: -0.15rem; }
 /* Head icon buttons (settings, skills) are chrome, not actions:
-   no button fill, no orange border, a soft tint on hover only. */
+   standard solid currentColor outline cog matching other pages. */
 #plan-settings-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
   background: none;
-  border: 1px solid transparent;
+  border: 1px solid var(--box-edge);
   border-radius: var(--r-sm);
   box-shadow: none;
+  color: var(--muted);
   cursor: pointer;
   line-height: 0;
-  padding: 0.2rem;
+  padding: 0;
+  transition: color 120ms ease, border-color 120ms ease;
 }
-#plan-settings-toggle:hover { border-color: #3a3a3a; background: rgba(255, 255, 255, 0.05); }
+#plan-settings-toggle:hover,
+#plan-settings-toggle:focus-visible { border-color: var(--accent); color: var(--accent); }
 .plan-has-tip { position: relative; display: inline-flex; align-items: center; }
-#plan-settings-toggle .plan-glyph { width: 1.4rem; height: 1.4rem; vertical-align: 0; }
+#plan-settings-toggle .plan-glyph { width: 1.05rem; height: 1.05rem; vertical-align: 0; }
 /* Build Settings modal: a uniform grid of labeled cells, the
    same presentation as the Blueprint ME modal's cells. */
 .plan-setnote { margin: 0 0 0.7rem; color: var(--muted); }
@@ -221,6 +228,7 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
    shrink their cards. Narrow screens get the indented card stack
    instead (plan.js picks the renderer by viewport width). */
 .plan-map-cols {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(10.5rem, 1fr);
@@ -229,7 +237,10 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
   padding: 0.4rem 0.2rem 0.8rem;
   align-items: start;
 }
-.plan-stage { display: grid; gap: 0.5rem; align-content: start; position: relative; }
+.plan-stage { display: grid; gap: 0.5rem; align-content: start; position: relative; z-index: 1; }
+.plan-map-cols.cmap-wired .plan-stage + .plan-stage::before { display: none; }
+.plan-map-cols.cmap-wired .plan-stage-cards { padding-left: 0.1rem; }
+.plan-map-cols.cmap-wired .plan-stage:not([data-depth="0"]) .plan-node::before { display: none; }
 .plan-stage-label {
   margin: 0;
   color: var(--muted);

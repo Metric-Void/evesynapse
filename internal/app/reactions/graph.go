@@ -22,6 +22,7 @@ type graph struct {
 	names    map[int64]string
 	byName   map[string]int64 // lower-case name -> type ID
 	volumes  map[int64]float64
+	reqLevel map[int64]int // product type ID -> max required Reactions skill level
 	loadedAt time.Time
 }
 
@@ -49,7 +50,7 @@ func loadGraph(ctx context.Context, deps module.Deps) *graph {
 		if cached != nil {
 			return cached
 		}
-		return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}}
+		return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}, reqLevel: map[int64]int{}}
 	}
 	graphCache[deps] = g
 	return g
@@ -70,6 +71,7 @@ func readGraph(ctx context.Context, deps module.Deps) (*graph, error) {
 		names:    make(map[int64]string),
 		byName:   make(map[string]int64),
 		volumes:  make(map[int64]float64),
+		reqLevel: make(map[int64]int),
 		loadedAt: time.Now(),
 	}
 	byFormula := make(map[int64]*reactionplan.Formula, len(rows))
@@ -114,6 +116,17 @@ func readGraph(ctx context.Context, deps module.Deps) (*graph, error) {
 		}
 	} else {
 		logging.Errorf("reactions: read volumes: %v", err)
+	}
+	formulaIDs := make([]int64, 0, len(byFormula))
+	for fid := range byFormula {
+		formulaIDs = append(formulaIDs, fid)
+	}
+	if srows, err := q.ListSDEBlueprintSkillsForBlueprints(ctx, formulaIDs); err == nil {
+		for _, sr := range srows {
+			if f := byFormula[sr.BlueprintTypeID]; f != nil && int(sr.Level) > g.reqLevel[f.ProductTypeID] {
+				g.reqLevel[f.ProductTypeID] = int(sr.Level)
+			}
+		}
 	}
 	sort.SliceStable(g.formulas, func(i, j int) bool {
 		return g.names[g.formulas[i].ProductTypeID] < g.names[g.formulas[j].ProductTypeID]

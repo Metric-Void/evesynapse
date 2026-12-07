@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"evesynapse/internal/app/module"
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/pricing"
 	"evesynapse/internal/reactionplan"
 )
@@ -89,10 +90,47 @@ func reactionAdjusted(ctx context.Context, deps module.Deps, g *graph) map[int64
 // rows for one minute per app instance.
 const screenerTTL = time.Minute
 
+type demandEntry struct {
+	at   time.Time
+	rows map[int64]db.ListReactionDemandRow
+}
+
+var (
+	demandMu    sync.Mutex
+	demandCache = map[priceKey]demandEntry{}
+)
+
+// reactionDemand caches 7d/30d market demand rows for every reaction
+// product in one region for priceTTL so both the screener and planner
+// avoid repeated DB lookups on every render.
+func reactionDemand(ctx context.Context, deps module.Deps, regionID int64, g *graph) map[int64]db.ListReactionDemandRow {
+	key := priceKey{deps, regionID}
+	demandMu.Lock()
+	if e, ok := demandCache[key]; ok && time.Since(e.at) < priceTTL {
+		demandMu.Unlock()
+		return e.rows
+	}
+	demandMu.Unlock()
+
+	products := make([]int64, 0, len(g.formulas))
+	for _, f := range g.formulas {
+		products = append(products, f.ProductTypeID)
+	}
+	out := make(map[int64]db.ListReactionDemandRow, len(products))
+	if rows, err := deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: regionID, TypeIds: products}); err == nil {
+		for _, r := range rows {
+			out[r.TypeID] = r
+		}
+	}
+	demandMu.Lock()
+	demandCache[key] = demandEntry{at: time.Now(), rows: out}
+	demandMu.Unlock()
+	return out
+}
+
 type screenCacheKey struct {
 	deps     module.Deps
 	regionID int64
-	facKey   string
 	hull     int64
 	band     reactionplan.Band
 	meRig    reactionplan.RigTier

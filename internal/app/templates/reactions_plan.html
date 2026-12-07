@@ -14,6 +14,7 @@
   {{if $v.BuyCats}}<input type="hidden" name="buy" value="{{$v.BuyCats}}">{{end}}
   {{if $v.Overrides}}<input type="hidden" name="o" value="{{$v.Overrides}}">{{end}}
   {{if eq $v.SchedView "timeline"}}<input type="hidden" name="sched" value="timeline">{{end}}
+  <input type="hidden" name="tab" value="{{if ne $v.Tab "chain"}}{{$v.Tab}}{{end}}">
   <label class="rx-f rx-f-target"><small>Target</small>
     <select name="target" data-autosubmit>
       {{range $v.Targets}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
@@ -22,7 +23,9 @@
   <div class="rx-compact-meta">
     <span class="rx-summary-line">{{$v.SettingsSummary}}</span>
     <span class="rx-compact-act">
+      {{if $v.CSVHref}}<a class="btn btn-quiet rx-cog" href="{{$v.CSVHref}}" aria-label="Export CSV" title="Export CSV"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8L18.5 8v12.5h-12.5Z"/><path d="M14 3.5V8h4.5"/><text x="12.2" y="17.6" text-anchor="middle" font-size="5.2" font-weight="700" fill="currentColor" stroke="none">CSV</text></svg></a>{{end}}
       <a class="btn btn-quiet rx-cog" href="{{$v.EditHref}}" data-open-modal="rx-settings-modal" aria-haspopup="dialog" aria-label="Reaction settings" title="Reaction settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a>
+      {{with $v.SkillCheck}}<span class="rx-skillglyph {{if and .Known .CanRun}}ok{{else if .Known}}bad{{else}}unk{{end}} rx-has-tip" role="img" aria-label="{{.Heading}} {{if and .Known .CanRun}}All skills covered.{{else if .Known}}Missing skills.{{else}}Sign in to check skills.{{end}}" tabindex="0"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C10.1 4.4 7.1 3.7 4.3 4.1v13.6c2.8-.4 5.8.3 7.7 2.1 1.9-1.8 4.9-2.5 7.7-2.1V4.1c-2.8-.4-5.8.3-7.7 2.1Z"/><path d="M12 6.2v13.6"/></svg><span class="rx-skillbadge" aria-hidden="true">{{if and .Known .CanRun}}✓{{else if .Known}}✕{{else}}?{{end}}</span><span class="rx-tip" aria-hidden="true">{{if not .Known}}<span class="rx-tip-note">{{.Note}}</span>{{else if .CanRun}}<span class="rx-tip-note">{{.Tip}}</span>{{else}}{{if .Note}}<span class="rx-tip-note">{{.Note}}</span>{{end}}<span class="rx-tip-head">Missing skills</span><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}</span></span>{{end}}
       <button class="btn btn-quiet" type="submit">Plan</button>
     </span>
   </div>
@@ -40,7 +43,7 @@
 
 {{if $v.EditOpen}}
 <section class="l-panel rx-settings-inline" id="rx-settings" aria-labelledby="rx-settings-inline-h">
-  <div class="rx-panel-head"><h2 id="rx-settings-inline-h">Reaction settings</h2><a class="btn btn-quiet small" href="{{$v.SchedListHref}}">Done</a></div>
+  <div class="rx-panel-head"><h2 id="rx-settings-inline-h">Reaction settings</h2><a class="btn btn-quiet small" href="{{$v.TabChainHref}}">Done</a></div>
   {{template "rx-plan-settings-fields" .}}
   <p class="rx-setactions"><button class="btn" type="submit" form="rx-plan-form">Apply settings</button></p>
 </section>
@@ -63,113 +66,111 @@
   </div>{{end}}{{end}}
 </div>
 
-<section class="l-panel rx-chain" aria-labelledby="rx-chain-h">
-  <div class="rx-panel-head">
-    <h2 id="rx-chain-h">Reaction chain</h2>
-    {{if or $v.Cats $v.OptimizeHref}}<div class="rx-cats">{{$single := eq (len $v.Cats) 1}}{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a>{{if and $single $v.OptimizeHref}} <a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}} <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}{{if and (not $single) $v.OptimizeHref}}<a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}</div>{{end}}
+<section class="l-panel rx-work" data-rx-tabs-root>
+  <div class="rx-tabs" role="tablist" aria-label="Reaction plan views">
+    <a class="rx-tab" role="tab" href="{{$v.TabChainHref}}" data-rx-tab="chain" aria-selected="{{if eq $v.Tab "chain"}}true{{else}}false{{end}}"{{if eq $v.Tab "chain"}} data-active="1"{{end}}>Reaction chain</a>
+    <a class="rx-tab" role="tab" href="{{$v.TabSchedHref}}" data-rx-tab="sched" aria-selected="{{if eq $v.Tab "sched"}}true{{else}}false{{end}}"{{if eq $v.Tab "sched"}} data-active="1"{{end}}>Schedule</a>
+    <a class="rx-tab" role="tab" href="{{$v.TabShopHref}}" data-rx-tab="shop" aria-selected="{{if eq $v.Tab "shop"}}true{{else}}false{{end}}"{{if eq $v.Tab "shop"}} data-active="1"{{end}}>Shopping list{{if $v.Shop}} <small>({{len $v.Shop}})</small>{{end}}</a>
+    <a class="rx-tab" role="tab" href="{{$v.TabJobsHref}}" data-rx-tab="jobs" aria-selected="{{if eq $v.Tab "jobs"}}true{{else}}false{{end}}"{{if eq $v.Tab "jobs"}} data-active="1"{{end}}>Running jobs <small>({{len $v.Installed}})</small></a>
+    <span class="rx-legend"><small><i class="rx-dot rx-dot-build"></i> react <i class="rx-dot rx-dot-buy"></i> buy <i class="rx-dot rx-dot-gold"></i> selected path</small></span>
   </div>
-  {{template "chain-map" $v.Map}}
-  <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch or click a card to highlight its path. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
-</section>
 
-<div class="l-switcher rx-cols">
-<div class="l-stack">
-<section class="l-panel rx-installed" aria-labelledby="rx-inst-h">
-  <div class="rx-panel-head"><h2 id="rx-inst-h">Installed reaction jobs <small>{{len $v.Installed}}</small></h2>{{if $v.SignedIn}}<a class="btn btn-quiet small" href="/industry/jobs/">My Jobs</a>{{end}}</div>
-  {{if $v.Installed}}
-  <div class="tw"><table class="rx-table">
-    <thead><tr><th class="card-title">Product</th><th>Pilot</th><th class="num">Runs</th><th class="num">Output</th><th class="num card-figure">Ends in</th></tr></thead>
-    <tbody>{{range $v.Installed}}<tr>
-      <td>{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "sm").WithSub .Category)}}{{if .InChain}} <span class="badge rx-tone-info">In this chain</span>{{end}}</td>
-      <td>{{.Pilot}}</td>
-      <td class="num">{{.Runs}}</td>
-      <td class="num">{{.Units}}</td>
-      <td class="num">{{if .Until}}<span class="countdown" data-finish="{{.Until}}">{{.Ends}}</span>{{else}}{{.Ends}}{{end}}</td>
-    </tr>{{end}}</tbody>
-  </table></div>
-  {{end}}
-  <p class="field-hint">{{$v.InstalledNote}}</p>
-</section>
-
-<section class="l-panel rx-shop" aria-labelledby="rx-shop-h">
-  <div class="rx-panel-head">
-    <h2 id="rx-shop-h">Shopping list <small>{{$v.ShopTotal}}</small></h2>
-    {{if $v.Multibuy}}<div class="rx-shop-act">
-      <button type="button" class="btn small" data-copy data-copy-from="rx-multibuy">Copy multibuy</button>
-      {{if $v.SignedIn}}<form method="post" action="/market/baskets/" class="rx-basket-form"><input type="hidden" name="name" value="{{$v.BasketName}}"><input type="hidden" name="region" value="{{$c.RegionID}}"><input type="hidden" name="items" value="{{$v.Multibuy}}"><button type="submit" class="btn btn-quiet small">Save as Market Basket</button></form>{{end}}
-    </div>{{end}}
+  <div class="rx-pane rx-chain" role="tabpanel" data-rx-pane="chain"{{if ne $v.Tab "chain"}} hidden{{end}}>
+    {{if or $v.Cats $v.OptimizeHref}}<div class="rx-chain-bar">{{$single := eq (len $v.Cats) 1}}{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a>{{if and $single $v.OptimizeHref}} <a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}} <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}{{if and (not $single) $v.OptimizeHref}}<a class="chip rx-opt-btn" href="{{$v.OptimizeHref}}">Optimize chain</a>{{end}}</div>{{end}}
+    {{template "chain-map" $v.Map}}
+    <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch or click a card to highlight its path. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
   </div>
-  {{if $v.Shop}}
-  <div class="tw"><table class="rx-table">
-    <thead><tr><th class="card-title">Material</th><th class="num">Need</th><th class="num">In stock</th><th class="num">To buy</th><th class="num card-figure">Cost</th></tr></thead>
-    <tbody>{{range $v.Shop}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Need}}</td><td class="num">{{.Stock}}</td><td class="num">{{.ToBuy}}</td><td class="num">{{.Cost}}</td></tr>{{end}}</tbody>
-  </table></div>
-  {{if $v.Multibuy}}<details class="rx-mb"><summary>Multibuy text</summary><pre class="rx-multibuy" id="rx-multibuy">{{$v.Multibuy}}</pre></details>{{end}}
-  {{else}}<p class="field-hint">Nothing to buy: stock and running jobs cover the chain.</p>{{end}}
-  {{if $v.HangarNote}}<p class="field-hint">{{$v.HangarNote}}</p>{{end}}
-</section>
-</div>
 
-<div class="l-stack">
-<section class="l-panel rx-sched" aria-labelledby="rx-sched-h" data-rx-sched-root>
-  <div class="rx-panel-head">
-    <h2 id="rx-sched-h">Job schedule</h2>
-    <div class="rx-sched-head-r">
-      <span class="field-hint">{{$v.SchedNote}}</span>
-      {{if $v.Timeline}}<div class="rx-seg" role="tablist" aria-label="Schedule view">
-        <a class="chip{{if ne $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedListHref}}" data-rx-sched-tab="list" aria-selected="{{if ne $v.SchedView "timeline"}}true{{else}}false{{end}}">List</a>
-        <a class="chip{{if eq $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedTimelineHref}}" data-rx-sched-tab="timeline" aria-selected="{{if eq $v.SchedView "timeline"}}true{{else}}false{{end}}">Timeline</a>
-      </div>{{end}}
+  <div class="rx-pane rx-sched" role="tabpanel" data-rx-pane="sched" data-rx-sched-root{{if ne $v.Tab "sched"}} hidden{{end}}>
+    <div class="rx-panel-head">
+      <h2 id="rx-sched-h">Job schedule</h2>
+      <div class="rx-sched-head-r">
+        <span class="field-hint">{{$v.SchedNote}}</span>
+        {{if $v.Timeline}}<div class="rx-seg" role="tablist" aria-label="Schedule view">
+          <a class="chip{{if ne $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedListHref}}" data-rx-sched-tab="list" aria-selected="{{if ne $v.SchedView "timeline"}}true{{else}}false{{end}}">List</a>
+          <a class="chip{{if eq $v.SchedView "timeline"}} on{{end}}" role="tab" href="{{$v.SchedTimelineHref}}" data-rx-sched-tab="timeline" aria-selected="{{if eq $v.SchedView "timeline"}}true{{else}}false{{end}}">Timeline</a>
+        </div>{{end}}
+      </div>
     </div>
-  </div>
-  {{if $v.Finish}}<p class="rx-finish">{{$v.Finish}}</p>{{end}}
-  <div class="rx-sched-pane-list" data-rx-sched-pane="list"{{if and $v.Timeline (eq $v.SchedView "timeline")}} hidden{{end}}>
-    {{if $v.Schedule}}
-    <ul class="rx-sched-list">
-      {{range $v.Schedule}}<li><span class="rx-sched-name">{{.Name}} <span class="rx-cat-tag rx-cat-{{.CatKey}}">{{.Category}}</span></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
-    </ul>
-    <p class="field-hint">Start the deepest stage first: its output feeds the stage above.</p>
-    {{else}}<p class="field-hint">No jobs to start.</p>{{end}}
-    {{if $v.Assign}}
-    <h3 class="rx-h">By pilot</h3>
-    <ul class="rx-sched-list">
-      {{range $v.Assign}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Slots}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
-    </ul>
-    {{end}}
-  </div>
-  {{if $v.Timeline}}
-  <div class="rx-sched-pane-tl" data-rx-sched-pane="timeline"{{if ne $v.SchedView "timeline"}} hidden{{end}}>
-    <div class="rx-gantt" role="region" aria-label="Job timeline">
-      <div class="rx-gantt-axis" aria-hidden="true">
-        <div class="rx-gantt-label"></div>
-        <div class="rx-gantt-scale">{{range $v.Timeline.Ticks}}<span class="rx-gantt-tick" data-left="{{.Left}}">{{.Label}}</span>{{end}}</div>
-      </div>
-      {{range $v.Timeline.Lanes}}
-      <div class="rx-gantt-lane">
-        <div class="rx-gantt-label"><span class="rx-gantt-lname">{{.Name}}</span><small>{{.Sub}}</small></div>
-        <div class="rx-gantt-tracks">
-          {{range .Rows}}<div class="rx-gantt-track">{{range .Bars}}<div class="rx-gantt-bar rx-cat-{{.CatKey}}" data-left="{{.Left}}" data-w="{{.W}}" title="{{.Title}}"><span>{{.Name}} · {{.Runs}}</span></div>{{end}}</div>{{end}}
-        </div>
-      </div>
+    {{if $v.Finish}}<p class="rx-finish">{{$v.Finish}}</p>{{end}}
+    <div class="rx-sched-pane-list" data-rx-sched-pane="list"{{if and $v.Timeline (eq $v.SchedView "timeline")}} hidden{{end}}>
+      {{if $v.Schedule}}
+      <ul class="rx-sched-list">
+        {{range $v.Schedule}}<li><span class="rx-sched-name">{{.Name}} <span class="rx-cat-tag rx-cat-{{.CatKey}}">{{.Category}}</span></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+      </ul>
+      <p class="field-hint">Start the deepest stage first: its output feeds the stage above.</p>
+      {{else}}<p class="field-hint">No jobs to start.</p>{{end}}
+      {{if $v.Assign}}
+      <h3 class="rx-h">By pilot</h3>
+      <ul class="rx-sched-list">
+        {{range $v.Assign}}<li><span class="rx-sched-name">{{.Name}} <small>{{.Slots}}</small></span><span class="rx-sched-jobs">{{range .Jobs}}<span>{{.}}</span>{{end}}</span></li>{{end}}
+      </ul>
       {{end}}
     </div>
-    <p class="field-hint">Total makespan {{$v.Timeline.TotalText}}. Narrow screens show the list view instead.</p>
+    {{if $v.Timeline}}
+    <div class="rx-sched-pane-tl" data-rx-sched-pane="timeline"{{if ne $v.SchedView "timeline"}} hidden{{end}}>
+      <div class="rx-gantt" role="region" aria-label="Job timeline">
+        <div class="rx-gantt-axis" aria-hidden="true">
+          <div class="rx-gantt-label"></div>
+          <div class="rx-gantt-scale">{{range $v.Timeline.Ticks}}<span class="rx-gantt-tick" data-left="{{.Left}}">{{.Label}}</span>{{end}}</div>
+        </div>
+        {{range $v.Timeline.Lanes}}
+        <div class="rx-gantt-lane">
+          <div class="rx-gantt-label"><span class="rx-gantt-lname">{{.Name}}</span><small>{{.Sub}}</small></div>
+          <div class="rx-gantt-tracks">
+            {{range .Rows}}<div class="rx-gantt-track">{{range .Bars}}<div class="rx-gantt-bar rx-cat-{{.CatKey}}" data-left="{{.Left}}" data-w="{{.W}}" title="{{.Title}}"><span>{{.Name}} · {{.Runs}}</span></div>{{end}}</div>{{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      <p class="field-hint">Total makespan {{$v.Timeline.TotalText}}. Narrow screens show the list view instead.</p>
+    </div>
+    {{end}}
   </div>
-  {{end}}
-</section>
 
-{{if $v.Excess}}
-<section class="l-panel rx-excess" aria-labelledby="rx-excess-h">
-  <h2 id="rx-excess-h">Excess intermediates</h2>
-  <div class="tw"><table class="rx-table">
-    <thead><tr><th class="card-title">Product</th><th class="num">Units</th><th class="num card-figure">Value</th></tr></thead>
-    <tbody>{{range $v.Excess}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Units}}</td><td class="num">{{.Value}}</td></tr>{{end}}</tbody>
-  </table></div>
-  <p class="field-hint">Whole runs make more than the chain needs; the rest stays in your hangar for the next batch.</p>
+  <div class="rx-pane rx-shop" role="tabpanel" data-rx-pane="shop"{{if ne $v.Tab "shop"}} hidden{{end}}>
+    <div class="rx-panel-head">
+      <h2 id="rx-shop-h">Shopping list <small>{{$v.ShopTotal}}</small></h2>
+      {{if $v.Multibuy}}<div class="rx-shop-act">
+        <button type="button" class="btn small" data-copy data-copy-from="rx-multibuy">Copy multibuy</button>
+        {{if $v.SignedIn}}<form method="post" action="/market/baskets/" class="rx-basket-form"><input type="hidden" name="name" value="{{$v.BasketName}}"><input type="hidden" name="region" value="{{$c.RegionID}}"><input type="hidden" name="items" value="{{$v.Multibuy}}"><button type="submit" class="btn btn-quiet small">Save as Market Basket</button></form>{{end}}
+      </div>{{end}}
+    </div>
+    {{if $v.Shop}}
+    <div class="tw"><table class="rx-table">
+      <thead><tr><th class="card-title">Material</th><th class="num">Need</th><th class="num">In stock</th><th class="num">To buy</th><th class="num card-figure">Cost</th></tr></thead>
+      <tbody>{{range $v.Shop}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Need}}</td><td class="num">{{.Stock}}</td><td class="num">{{.ToBuy}}</td><td class="num">{{.Cost}}</td></tr>{{end}}</tbody>
+    </table></div>
+    {{if $v.Multibuy}}<details class="rx-mb"><summary>Multibuy text</summary><pre class="rx-multibuy" id="rx-multibuy">{{$v.Multibuy}}</pre></details>{{end}}
+    {{else}}<p class="field-hint">Nothing to buy: stock and running jobs cover the chain.</p>{{end}}
+    {{if $v.HangarNote}}<p class="field-hint">{{$v.HangarNote}}</p>{{end}}
+    {{if $v.Excess}}
+    <h3 class="rx-h">Excess intermediates</h3>
+    <div class="tw"><table class="rx-table">
+      <thead><tr><th class="card-title">Product</th><th class="num">Units</th><th class="num card-figure">Value</th></tr></thead>
+      <tbody>{{range $v.Excess}}<tr><td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).Sized "sm")}}</td><td class="num">{{.Units}}</td><td class="num">{{.Value}}</td></tr>{{end}}</tbody>
+    </table></div>
+    <p class="field-hint">Whole runs make more than the chain needs; the rest stays in your hangar for the next batch.</p>
+    {{end}}
+  </div>
+
+  <div class="rx-pane rx-installed" role="tabpanel" data-rx-pane="jobs"{{if ne $v.Tab "jobs"}} hidden{{end}}>
+    <div class="rx-panel-head"><h2 id="rx-inst-h">Installed reaction jobs <small>{{len $v.Installed}}</small></h2>{{if $v.SignedIn}}<a class="btn btn-quiet small" href="/industry/jobs/">My Jobs</a>{{end}}</div>
+    {{if $v.Installed}}
+    <div class="tw"><table class="rx-table">
+      <thead><tr><th class="card-title">Product</th><th>Pilot</th><th class="num">Runs</th><th class="num">Output</th><th class="num card-figure">Ends in</th></tr></thead>
+      <tbody>{{range $v.Installed}}<tr>
+        <td>{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "sm").WithSub .Category)}}{{if .InChain}} <span class="badge rx-tone-info">In this chain</span>{{end}}</td>
+        <td>{{.Pilot}}</td>
+        <td class="num">{{.Runs}}</td>
+        <td class="num">{{.Units}}</td>
+        <td class="num">{{if .Until}}<span class="countdown" data-finish="{{.Until}}">{{.Ends}}</span>{{else}}{{.Ends}}{{end}}</td>
+      </tr>{{end}}</tbody>
+    </table></div>
+    {{end}}
+    <p class="field-hint">{{$v.InstalledNote}}</p>
+  </div>
 </section>
-{{end}}
-</div>
-</div>
 
 {{if $v.Breakdown}}
 <div class="modal-backdrop" id="rx-profit-modal" hidden>

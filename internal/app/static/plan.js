@@ -244,6 +244,26 @@ function showTab(name) {
     if (on) btn.setAttribute("data-active", "1");
     else btn.removeAttribute("data-active");
   });
+  if (name === "tree" && window.EveSynapseChainMap) {
+    var cols = document.querySelector("#plan-map .plan-map-cols");
+    if (cols) {
+      requestAnimationFrame(function () {
+        window.EveSynapseChainMap.draw(cols, {
+          stageSel: ".plan-stage",
+          nodeSel: ".plan-node[data-path]",
+          idAttr: "data-path",
+          parentAttr: "data-parent",
+          scrollSel: ".plan-stage-cards",
+          isHi: function (pid, cid, pEl, cEl) {
+            if (selected === "0") return false;
+            var pOn = pEl.classList.contains("plan-onpath") || pEl.classList.contains("plan-sel");
+            var cOn = cEl.classList.contains("plan-onpath") || cEl.classList.contains("plan-sel");
+            return pOn && cOn;
+          },
+        });
+      });
+    }
+  }
 }
 
 function setPreset(name) {
@@ -511,6 +531,25 @@ function renderMap(t) {
   host.innerHTML = html;
   wireMap(host);
   finishRender(host, saved);
+  var cols = host.querySelector(".plan-map-cols");
+  if (cols && window.EveSynapseChainMap) {
+    var drawPlanWires = function () {
+      window.EveSynapseChainMap.draw(cols, {
+        stageSel: ".plan-stage",
+        nodeSel: ".plan-node[data-path]",
+        idAttr: "data-path",
+        parentAttr: "data-parent",
+        scrollSel: ".plan-stage-cards",
+        isHi: function (pid, cid, pEl, cEl) {
+          if (selected === "0") return false;
+          var pOn = pEl.classList.contains("plan-onpath") || pEl.classList.contains("plan-sel");
+          var cOn = cEl.classList.contains("plan-onpath") || cEl.classList.contains("plan-sel");
+          return pOn && cOn;
+        },
+      });
+    };
+    window.EveSynapseChainMap.bindAutoRedraw(cols, drawPlanWires, ".plan-stage-cards");
+  }
 }
 
 // Opening a branch selects it, so the column after it fills with
@@ -972,6 +1011,10 @@ function onRecalc(ev) {
       parked.remove();
     });
     window.history.replaceState(null, "", url);
+    var csv = document.getElementById("csv-export");
+    if (csv) {
+      csv.setAttribute("href", url + (url.indexOf("?") === -1 ? "?" : "&") + "format=csv");
+    }
     section = document.getElementById("plan");
     if (!section) throw new Error("recalc unavailable");
     wireStatic();

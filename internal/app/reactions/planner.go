@@ -79,6 +79,23 @@ type plannerView struct {
 	SignedIn      bool
 	Installed     []installedRow
 	InstalledNote string
+
+	CSVHref      string
+	SkillCheck   *skillCheck
+	Tab          string // chain | sched | shop | jobs
+	TabChainHref string
+	TabSchedHref string
+	TabShopHref  string
+	TabJobsHref  string
+}
+
+type skillCheck struct {
+	Known   bool
+	CanRun  bool
+	Heading string
+	Tip     string
+	Note    string
+	Lines   []string
 }
 
 // installedRow is one reaction job already running for a selected
@@ -238,9 +255,32 @@ func handlePlanner(deps module.Deps) http.HandlerFunc {
 		ctx := r.Context()
 		q := r.URL.Query()
 		p := newPageCtx(ctx, deps, q, plannerPath)
-		data := &PageData{ShellData: deps.PageShell(ctx), Ctx: p, Planner: buildPlanner(ctx, p)}
+		v := buildPlanner(ctx, p)
+		if q.Get("format") == "csv" && len(v.KPIs) > 0 {
+			serveReactionPlanCSV(w, deps, v)
+			return
+		}
+		data := &PageData{ShellData: deps.PageShell(ctx), Ctx: p, Planner: v}
 		deps.Render(ctx, w, http.StatusOK, "reactions_plan.html", data)
 	}
+}
+
+func serveReactionPlanCSV(w http.ResponseWriter, deps module.Deps, v *plannerView) {
+	header := []string{"Stage", "Item", "Action", "Cost", "Summary", "Feeds"}
+	var rows [][]string
+	for _, st := range v.Map.Stages {
+		for _, c := range st.Cards {
+			rows = append(rows, []string{st.Label, c.Name, c.Chip, c.Cost, c.Meta, c.Note})
+		}
+	}
+	if len(v.Shop) > 0 {
+		rows = append(rows, []string{"", "", "", "", "", ""})
+		rows = append(rows, []string{"Shopping list", "Need", "In stock", "To buy", "Cost", ""})
+		for _, s := range v.Shop {
+			rows = append(rows, []string{s.Name, s.Need, s.Stock, s.ToBuy, s.Cost, ""})
+		}
+	}
+	deps.ServeCSV(w, "reaction-plan", header, rows)
 }
 
 // planRun is one planner render, built in steps: the target and
@@ -295,6 +335,7 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	r.excess()
 	r.schedule()
 	r.installed()
+	r.buildSkillCheck()
 	r.buildSummary()
 	if p.Facility.Warn != "" {
 		v.Warn = p.Facility.Warn + "."
@@ -638,11 +679,8 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 	// sell at the output price: the profit tiles say so.
 	sellable := false
 	weekUnits := int64(0)
-	var demandRow db.ListReactionDemandRow
-	hasDemand := false
-	if rows, err := p.deps.DB().ListReactionDemand(ctx, db.ListReactionDemandParams{RegionID: p.RegionID, TypeIds: []int64{r.target}}); err == nil && len(rows) > 0 {
-		demandRow = rows[0]
-		hasDemand = true
+	demandRow, hasDemand := reactionDemand(ctx, p.deps, p.RegionID, r.g)[r.target]
+	if hasDemand {
 		weekUnits = int64(math.Round(demandRow.AvgVol7d * 7))
 		if dm := reactionplan.DemandOf(e.OutputUnits, demandRow.AvgVol7d); dm.Known {
 			sellable = dm.ShareOf7dPct <= 100
@@ -1219,7 +1257,7 @@ func (p *pageCtx) planHref(v *plannerView, set map[string]string) string {
 	m := map[string]string{
 		"target": itoa(v.TargetID), "mode": v.Mode, "runs": v.RunsText, "slots": v.SlotsText, "days": v.DaysText,
 		"maxjob": p.q.Get("maxjob"), "minsplit": p.q.Get("minsplit"), "stages": p.q.Get("stages"), "sub": p.q.Get("sub"), "hangar": p.q.Get("hangar"),
-		"buy": v.BuyCats, "o": v.Overrides, "sched": p.q.Get("sched"),
+		"buy": v.BuyCats, "o": v.Overrides, "sched": p.q.Get("sched"), "tab": p.q.Get("tab"),
 	}
 	for k, val := range set {
 		m[k] = val
@@ -1271,6 +1309,89 @@ func (r *planRun) buildSummary() {
 	}
 	v.SettingsSummary = strings.Join(parts, " · ")
 	v.EditHref = p.planHref(v, map[string]string{"edit": "1"}) + "#rx-settings"
+	v.CSVHref = p.planHref(v, map[string]string{"format": "csv", "tab": ""})
+	switch p.q.Get("tab") {
+	case "sched", "shop", "jobs":
+		v.Tab = p.q.Get("tab")
+	default:
+		v.Tab = "chain"
+	}
+	v.TabChainHref = p.planHref(v, map[string]string{"tab": ""})
+	v.TabSchedHref = p.planHref(v, map[string]string{"tab": "sched"})
+	v.TabShopHref = p.planHref(v, map[string]string{"tab": "shop"})
+	v.TabJobsHref = p.planHref(v, map[string]string{"tab": "jobs"})
+}
+
+func romanLevel(lv int) string {
+	switch lv {
+	case 1:
+		return "I"
+	case 2:
+		return "II"
+	case 3:
+		return "III"
+	case 4:
+		return "IV"
+	case 5:
+		return "V"
+	default:
+		return "0"
+	}
+}
+
+func (r *planRun) buildSkillCheck() {
+	p, g, v := r.p, r.g, r.v
+	need := 0
+	for _, id := range r.plan.Reacted {
+		if lv := g.reqLevel[id]; lv > need {
+			need = lv
+		}
+	}
+	if need == 0 && len(r.plan.Reacted) > 0 {
+		need = 1
+	}
+	if need == 0 {
+		return
+	}
+	sc := &skillCheck{Heading: "Reaction skills."}
+	if !r.signedIn {
+		sc.Note = "Sign in to check your pilots' Reactions skill (this chain needs Reactions " + romanLevel(need) + ")."
+		v.SkillCheck = sc
+		return
+	}
+	best := 0
+	skillsSeen := 0
+	var ready []string
+	for _, c := range p.Chars {
+		if !c.Skills {
+			continue
+		}
+		skillsSeen++
+		if c.Level > best {
+			best = c.Level
+		}
+		if c.Level >= need {
+			ready = append(ready, c.Name)
+		}
+	}
+	if skillsSeen == 0 {
+		sc.Note = "Skills not synced yet for your selected pilots (chain needs Reactions " + romanLevel(need) + ")."
+		v.SkillCheck = sc
+		return
+	}
+	sc.Known = true
+	if len(ready) > 0 {
+		sc.CanRun = true
+		if len(p.Chars) == 1 {
+			sc.Tip = "All skills covered: Reactions " + romanLevel(best) + " trained (chain needs " + romanLevel(need) + ")."
+		} else {
+			sc.Tip = strconv.Itoa(len(ready)) + " of " + strconv.Itoa(skillsSeen) + " pilots meet Reactions " + romanLevel(need) + " (" + strings.Join(ready, ", ") + ")."
+		}
+	} else {
+		sc.Note = "Selected pilots cannot start every step in this chain."
+		sc.Lines = []string{"Reactions: trained " + romanLevel(best) + " / needs " + romanLevel(need)}
+	}
+	v.SkillCheck = sc
 }
 
 func (r *planRun) buildBreakdown(d db.ListReactionDemandRow, hasDemand bool) *profitBreakdown {

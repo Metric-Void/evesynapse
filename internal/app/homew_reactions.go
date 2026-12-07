@@ -73,10 +73,16 @@ type reactionsHomeView struct {
 type rxWidgetCacheKey struct {
 	app      *Application
 	regionID int64
-	facKey   string
+	hull     int64
+	band     reactionplan.Band
+	meRig    reactionplan.RigTier
+	teRig    reactionplan.RigTier
+	sci      float64
+	tax      float64
 	level    int
 	inBasis  string
 	outBasis string
+	haul     float64
 }
 
 type rxWidgetCacheEntry struct {
@@ -84,10 +90,57 @@ type rxWidgetCacheEntry struct {
 	top []reactionHomeFormula
 }
 
+type rxWidgetSDE struct {
+	frows    []db.ListSDEReactionsRow
+	matsByBP map[int64][]reactionplan.Material
+	products []int64
+	allIDs   []int64
+}
+
 var (
-	rxWidgetMu    sync.Mutex
-	rxWidgetCache = map[rxWidgetCacheKey]rxWidgetCacheEntry{}
+	rxWidgetMu       sync.Mutex
+	rxWidgetCache    = map[rxWidgetCacheKey]rxWidgetCacheEntry{}
+	rxWidgetSDEMu    sync.Mutex
+	rxWidgetSDECache = map[*Application]*rxWidgetSDE{}
 )
+
+func (app *Application) cachedRxWidgetSDE(ctx context.Context) *rxWidgetSDE {
+	rxWidgetSDEMu.Lock()
+	if s, ok := rxWidgetSDECache[app]; ok {
+		rxWidgetSDEMu.Unlock()
+		return s
+	}
+	rxWidgetSDEMu.Unlock()
+
+	frows, err := app.queries.ListSDEReactions(ctx)
+	if err != nil || len(frows) == 0 {
+		return nil
+	}
+	mrows, err := app.queries.ListSDEReactionMaterials(ctx)
+	if err != nil {
+		return nil
+	}
+	matsByBP := make(map[int64][]reactionplan.Material, len(frows))
+	idSet := make(map[int64]bool, len(frows)*3)
+	products := make([]int64, 0, len(frows))
+	for _, r := range frows {
+		idSet[r.ProductTypeID] = true
+		products = append(products, r.ProductTypeID)
+	}
+	for _, m := range mrows {
+		matsByBP[m.BlueprintTypeID] = append(matsByBP[m.BlueprintTypeID], reactionplan.Material{TypeID: m.MaterialTypeID, Quantity: m.Quantity})
+		idSet[m.MaterialTypeID] = true
+	}
+	allIDs := make([]int64, 0, len(idSet))
+	for id := range idSet {
+		allIDs = append(allIDs, id)
+	}
+	s := &rxWidgetSDE{frows: frows, matsByBP: matsByBP, products: products, allIDs: allIDs}
+	rxWidgetSDEMu.Lock()
+	rxWidgetSDECache[app] = s
+	rxWidgetSDEMu.Unlock()
+	return s
+}
 
 func buildReactionsWidget(ctx context.Context, app *Application, in *widgetInput) any {
 	now := time.Now().UTC()
@@ -280,7 +333,12 @@ func (app *Application) topReactionFormulas(ctx context.Context, userID int64, c
 	}
 	picked := opts[industryfac.Pick(opts, facPref)]
 
-	ck := rxWidgetCacheKey{app: app, regionID: regionID, facKey: picked.Key, level: level, inBasis: inBasis, outBasis: outBasis}
+	f := picked.Fac
+	ck := rxWidgetCacheKey{
+		app: app, regionID: regionID,
+		hull: f.Hull, band: f.Band, meRig: f.MERig, teRig: f.TERig, sci: f.SCI, tax: f.Tax,
+		level: level, inBasis: inBasis, outBasis: outBasis, haul: haul,
+	}
 	rxWidgetMu.Lock()
 	if e, ok := rxWidgetCache[ck]; ok && time.Since(e.at) < 2*time.Minute {
 		rxWidgetMu.Unlock()
@@ -288,29 +346,11 @@ func (app *Application) topReactionFormulas(ctx context.Context, userID int64, c
 	}
 	rxWidgetMu.Unlock()
 
-	frows, err := app.queries.ListSDEReactions(ctx)
-	if err != nil || len(frows) == 0 {
+	sde := app.cachedRxWidgetSDE(ctx)
+	if sde == nil {
 		return nil, picked.Name
 	}
-	mrows, err := app.queries.ListSDEReactionMaterials(ctx)
-	if err != nil {
-		return nil, picked.Name
-	}
-	matsByBP := map[int64][]reactionplan.Material{}
-	idSet := map[int64]bool{}
-	var products []int64
-	for _, r := range frows {
-		idSet[r.ProductTypeID] = true
-		products = append(products, r.ProductTypeID)
-	}
-	for _, m := range mrows {
-		matsByBP[m.BlueprintTypeID] = append(matsByBP[m.BlueprintTypeID], reactionplan.Material{TypeID: m.MaterialTypeID, Quantity: m.Quantity})
-		idSet[m.MaterialTypeID] = true
-	}
-	allIDs := make([]int64, 0, len(idSet))
-	for id := range idSet {
-		allIDs = append(allIDs, id)
-	}
+	frows, matsByBP, products, allIDs := sde.frows, sde.matsByBP, sde.products, sde.allIDs
 	prices, err := app.GetItemPrices(ctx, regionID, allIDs)
 	if err != nil {
 		return nil, picked.Name

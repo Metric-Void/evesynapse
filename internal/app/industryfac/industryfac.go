@@ -80,21 +80,73 @@ func Medians(ctx context.Context, deps module.Deps) map[reactionplan.Band]float6
 	return out
 }
 
+const systemTTL = 15 * time.Minute
+
+type sysCacheKey struct {
+	deps     module.Deps
+	systemID int64
+}
+
+type sysCacheEntry struct {
+	at       time.Time
+	name     string
+	band     reactionplan.Band
+	sci      float64
+	sciKnown bool
+}
+
+var (
+	sysMu    sync.Mutex
+	sysCache = map[sysCacheKey]sysCacheEntry{}
+)
+
+func lookupSystem(ctx context.Context, deps module.Deps, systemID int64) sysCacheEntry {
+	key := sysCacheKey{deps: deps, systemID: systemID}
+	sysMu.Lock()
+	if e, ok := sysCache[key]; ok && time.Since(e.at) < systemTTL {
+		sysMu.Unlock()
+		return e
+	}
+	sysMu.Unlock()
+
+	e := sysCacheEntry{
+		at:   time.Now(),
+		name: "System " + strconv.FormatInt(systemID, 10),
+		band: reactionplan.BandOf(0, reactionplan.IsWormholeSystem(systemID)),
+	}
+	q := deps.DB()
+	if sys, err := q.GetSDESystem(ctx, systemID); err == nil {
+		e.name = sys.Name
+		e.band = reactionplan.BandOf(sys.Security, reactionplan.IsWormholeSystem(systemID))
+	}
+	if row, err := q.GetIndustryCostIndex(ctx, db.GetIndustryCostIndexParams{SolarSystemID: systemID, Activity: "reaction"}); err == nil {
+		e.sci, e.sciKnown = row.CostIndex, true
+	}
+
+	sysMu.Lock()
+	if len(sysCache) > 512 {
+		cutoff := time.Now().Add(-systemTTL)
+		for k, v := range sysCache {
+			if v.at.Before(cutoff) {
+				delete(sysCache, k)
+			}
+		}
+	}
+	sysCache[key] = e
+	sysMu.Unlock()
+	return e
+}
+
 // System fills a facility's band and reaction cost index from its
 // system; override (a percent) stands in for the index.
 func System(ctx context.Context, deps module.Deps, systemID int64, f reactionplan.Facility, override sql.NullFloat64) Option {
-	o := Option{System: "System " + strconv.FormatInt(systemID, 10), RigsKnown: true}
-	q := deps.DB()
-	if sys, err := q.GetSDESystem(ctx, systemID); err == nil {
-		o.System = sys.Name
-		f.Band = reactionplan.BandOf(sys.Security, reactionplan.IsWormholeSystem(systemID))
-	} else {
-		f.Band = reactionplan.BandOf(0, reactionplan.IsWormholeSystem(systemID))
-	}
+	e := lookupSystem(ctx, deps, systemID)
+	o := Option{System: e.name, RigsKnown: true}
+	f.Band = e.band
 	if override.Valid {
 		f.SCI, o.SCIKnown, o.SCINote = override.Float64/100, true, "entered by you"
-	} else if row, err := q.GetIndustryCostIndex(ctx, db.GetIndustryCostIndexParams{SolarSystemID: systemID, Activity: "reaction"}); err == nil {
-		f.SCI, o.SCIKnown, o.SCINote = row.CostIndex, true, o.System+" from ESI"
+	} else if e.sciKnown {
+		f.SCI, o.SCIKnown, o.SCINote = e.sci, true, o.System+" from ESI"
 	}
 	if err := f.Validate(); err != nil {
 		o.Warn = err.Error()

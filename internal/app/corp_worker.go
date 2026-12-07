@@ -92,6 +92,7 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 	refreshed := 0
 	granted := scopeSet(ch.Scopes)
 	walletsRefused := false
+	rigRefresh := false
 	for _, kind := range corpSnapshotKinds() {
 		if ctx.Err() != nil {
 			return refreshed
@@ -121,10 +122,10 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 				app.seedStructurePlaceNames(ctx, ch)
 				// And its Ansiblexes, for the whole alliance's map.
 				app.storeCorpBridges(ctx, ch, corpID)
-				app.storeCorpRefineryRigs(ctx, ch, corpID)
+				rigRefresh = true
 			}
 			if kind == esi.SnapCorpAssets {
-				app.storeCorpRefineryRigs(ctx, ch, corpID)
+				rigRefresh = true
 			}
 		case corpFetchLimited:
 			return refreshed
@@ -140,6 +141,10 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 				}
 			}
 		}
+	}
+
+	if rigRefresh {
+		app.storeCorpRefineryRigs(ctx, ch, corpID)
 	}
 
 	// Singleton names for the assets we just (or earlier) stored.
