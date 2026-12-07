@@ -1077,26 +1077,32 @@ type DiscordConfig struct {
 }
 
 // ModelConfig is the access a module has to the configured language
-// model (Meta's Muse Wonder with an API key, else Gemma on Cloudflare
-// Workers AI). HTTP and MetaAPIBase are test injections; nil and empty
-// mean the real endpoints.
+// model. MetaKey holds MODEL_API_KEY: a Google AI Studio key (AIza...)
+// selects Gemini, any other key Meta's Muse Wonder, and no key Gemma on
+// Cloudflare Workers AI. HTTP, MetaAPIBase and GeminiAPIBase are test
+// injections; nil and empty mean the real endpoints.
 type ModelConfig struct {
 	MetaKey             string
 	CloudflareAccountID string
 	CloudflareToken     string
 	HTTP                *http.Client
 	MetaAPIBase         string
+	GeminiAPIBase       string
 }
 
-// Configured reports whether a model can be asked at all: a Meta API
-// key, or both Cloudflare credentials.
+// Configured reports whether a model can be asked at all: a model API
+// key (Gemini or Meta), or both Cloudflare credentials.
 func (c ModelConfig) Configured() bool {
 	return c.MetaKey != "" || (c.CloudflareAccountID != "" && c.CloudflareToken != "")
 }
 
-// UsesMeta reports whether Muse Wonder (MODEL_API_KEY set) answers
-// rather than Gemma.
-func (c ModelConfig) UsesMeta() bool { return c.MetaKey != "" }
+// UsesGemini reports whether Gemini answers: MODEL_API_KEY is a Google
+// AI Studio key, free or paid tier, both of which start with AIza.
+func (c ModelConfig) UsesGemini() bool { return strings.HasPrefix(c.MetaKey, "AIza") }
+
+// UsesMeta reports whether Muse Wonder answers: MODEL_API_KEY is set
+// and is not a Google AI Studio key.
+func (c ModelConfig) UsesMeta() bool { return c.MetaKey != "" && !c.UsesGemini() }
 
 // SuggestPool represents a search or quick-jump suggestion pool.
 type SuggestPool struct {

@@ -160,11 +160,11 @@ type Config struct {
 	logFormat                  string       // LOG_FORMAT: text (default) or json
 
 	// Trade ideas (tradeideas.go): a model asked about the Forge
-	// spread-scanner rows every so often. Meta's Muse Wonder when
-	// MODEL_API_KEY is set (tradeideas_meta.go), else Gemma on
-	// Cloudflare Workers AI with the account ID and token. Neither
-	// configured means the feature stays off; a key or token never
-	// leaves the Authorization header or the logs.
+	// spread-scanner rows every so often. Gemini when MODEL_API_KEY is
+	// a Google AI Studio key (AIza...), Meta's Muse Wonder for any other
+	// key, else Gemma on Cloudflare Workers AI with the account ID and
+	// token. Neither configured means the feature stays off; a key or
+	// token never leaves its auth header or reaches the logs.
 	cloudflareAccountID string // CLOUDFLARE_ACCOUNT_ID
 	cloudflareAuthToken string // CLOUDFLARE_AUTH_TOKEN
 	metaAIKey           string // MODEL_API_KEY
@@ -176,7 +176,7 @@ type Config struct {
 }
 
 // TradeIdeasConfigured reports whether the trade-ideas refresh
-// can run: a Meta API key, or both the Cloudflare account ID (the
+// can run: a model API key (Gemini or Meta), or both the Cloudflare account ID (the
 // URL) and token (the Authorization header).
 func (c Config) TradeIdeasConfigured() bool {
 	return c.MetaAIKey() != "" || (c.cloudflareAccountID != "" && c.cloudflareAuthToken != "")

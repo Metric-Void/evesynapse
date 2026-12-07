@@ -281,3 +281,77 @@ func TestCallMetaAIFailures(t *testing.T) {
 		t.Errorf("output_text fallback = %q, %v", got, err)
 	}
 }
+
+const geminiReply = `{"candidates":[{"content":{"role":"model","parts":[{"text":"Weigh Jita depth first.","thought":true},{"text":"### Station Flips\n* **Tritanium** · Jita IV-4 — deep volume"}]},"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":40,"thoughtsTokenCount":900}}`
+
+func TestCallGeminiAIRequestAndAnswer(t *testing.T) {
+	stub := &cloudflareStub{reply: geminiReply}
+	got, err := callGeminiAI(context.Background(), &http.Client{Transport: stub}, geminiAIAPIBase,
+		"AIza-test-key", geminiAIModel, "Item,Station\nTritanium,Jita\n", tradeIdeasPageBodyCap, 2222)
+	if err != nil {
+		t.Fatalf("callGeminiAI: %v", err)
+	}
+	if !strings.Contains(got, "**Tritanium**") || strings.Contains(got, "Weigh Jita") {
+		t.Fatalf("answer = %q, want the visible part without the thought part", got)
+	}
+	// The key travels in its header only: no query string at all.
+	if u := stub.last.URL.String(); u != "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent" {
+		t.Fatalf("URL = %q", u)
+	}
+	if h := stub.last.Header.Get("x-goog-api-key"); h != "AIza-test-key" {
+		t.Fatalf("x-goog-api-key = %q", h)
+	}
+	if h := stub.last.Header.Get("Authorization"); h != "" {
+		t.Fatalf("Authorization = %q, want none", h)
+	}
+	if strings.Contains(string(stub.body), "thinkingBudget") {
+		t.Fatalf("request sends thinkingBudget, which Gemini 4 refuses: %s", stub.body)
+	}
+	var sent geminiRequest
+	if err := json.Unmarshal(stub.body, &sent); err != nil {
+		t.Fatalf("request body: %v", err)
+	}
+	gc := sent.GenerationConfig
+	if gc.MaxOutputTokens != 2222 || gc.ThinkingConfig.ThinkingLevel != "HIGH" {
+		t.Fatalf("generationConfig = %+v, want maxOutputTokens 2222 and thinkingLevel HIGH", gc)
+	}
+	if len(sent.SystemInstruction.Parts) != 1 || sent.SystemInstruction.Parts[0].Text != "You are a trade analyst for the video game EVE Online." ||
+		len(sent.Contents) != 1 || sent.Contents[0].Role != "user" || len(sent.Contents[0].Parts) != 1 ||
+		!strings.Contains(sent.Contents[0].Parts[0].Text, "Tritanium") {
+		t.Fatalf("request = %+v", sent)
+	}
+}
+
+func TestCallGeminiAIFailures(t *testing.T) {
+	ctx := context.Background()
+	if _, err := callGeminiAI(ctx, &http.Client{Transport: &cloudflareStub{reply: geminiReply}}, geminiAIAPIBase, "", geminiAIModel, "hi", 100, 100); err == nil {
+		t.Error("no key: want an error")
+	}
+	for name, stub := range map[string]*cloudflareStub{
+		"status":        {code: http.StatusTooManyRequests, reply: `{"error":{"code":429,"message":"quota exceeded"}}`},
+		"not json":      {reply: `<html>`},
+		"no candidates": {reply: `{"candidates":[],"promptFeedback":{"blockReason":"SAFETY"}}`},
+		"no reason":     {reply: `{"candidates":[{"content":{"parts":[{"text":"### Station Fl"}]}}]}`},
+		"safety":        {reply: `{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"SAFETY"}]}`},
+		"recitation":    {reply: `{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"RECITATION"}]}`},
+		"only thoughts": {reply: `{"candidates":[{"content":{"parts":[{"text":"hmm","thought":true}]},"finishReason":"STOP"}]}`},
+	} {
+		_, err := callGeminiAI(ctx, &http.Client{Transport: stub}, geminiAIAPIBase, "AIza-test-key", geminiAIModel, "hi", 100, 100)
+		if err == nil {
+			t.Errorf("%s: want an error", name)
+		} else if strings.Contains(err.Error(), "AIza-test-key") {
+			t.Errorf("%s: error carries the key: %v", name, err)
+		}
+	}
+	// Cut off at the token limit: some text, refused, with its counts.
+	cut := &cloudflareStub{reply: `{"candidates":[{"content":{"parts":[{"text":"### Station Fl"}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"candidatesTokenCount":1200,"thoughtsTokenCount":30800}}`}
+	_, err := callGeminiAI(ctx, &http.Client{Transport: cut}, geminiAIAPIBase, "AIza-test-key", geminiAIModel, "hi", 100, 100)
+	if err == nil {
+		t.Fatal("MAX_TOKENS: want an error")
+	}
+	for _, want := range []string{"finish reason MAX_TOKENS", "1200 output tokens", "30800 thinking"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("MAX_TOKENS error %q missing %q", err.Error(), want)
+		}
+	}
+}
