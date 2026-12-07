@@ -285,3 +285,22 @@ SELECT s.type_id,
 FROM market_region_stats s
 LEFT JOIN market_item_prices p ON p.region_id = s.region_id AND p.type_id = s.type_id
 WHERE s.region_id = $1 AND s.type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+
+-- name: ListLPOffersForType :many
+-- NPC loyalty store offers for one item type, joined with stored
+-- per-region valuation when available. Uses lp_offers_type_idx.
+SELECT o.corporation_id,
+       COALESCE(c.name, '')::text AS corporation_name,
+       o.offer_id, o.quantity, o.lp_cost, o.isk_cost, o.ak_cost,
+       COALESCE(v.required_cost, 0)::double precision AS required_cost,
+       v.isk_per_lp_sell, v.isk_per_lp_buy,
+       COALESCE(v.unpriced_reason, '')::text AS unpriced_reason
+FROM lp_offers o
+JOIN lp_store_corps c ON c.corporation_id = o.corporation_id
+LEFT JOIN lp_offer_values v
+  ON v.region_id = sqlc.arg(region_id)::bigint
+ AND v.corporation_id = o.corporation_id
+ AND v.offer_id = o.offer_id
+WHERE o.type_id = sqlc.arg(type_id)::bigint
+ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC
+LIMIT 26;

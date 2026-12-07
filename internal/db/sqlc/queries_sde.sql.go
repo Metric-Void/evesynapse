@@ -3409,6 +3409,51 @@ func (q *Queries) ListSDETypesInMarketGroupSubtree(ctx context.Context, arg List
 	return items, nil
 }
 
+const listSDETypesRequiringSkill = `-- name: ListSDETypesRequiringSkill :many
+SELECT r.type_id, t.name, r.level, g.category_id, c.name AS category_name
+FROM sde_requirements r
+JOIN sde_types t ON t.type_id = r.type_id
+JOIN sde_groups g ON g.group_id = t.group_id
+JOIN sde_categories c ON c.category_id = g.category_id
+WHERE r.skill_type_id = $1 AND t.published = 1
+ORDER BY r.level ASC, g.category_id ASC, t.name ASC
+LIMIT 51
+`
+
+type ListSDETypesRequiringSkillRow struct {
+	TypeID       int64  `json:"type_id"`
+	Name         string `json:"name"`
+	Level        int64  `json:"level"`
+	CategoryID   int64  `json:"category_id"`
+	CategoryName string `json:"category_name"`
+}
+
+func (q *Queries) ListSDETypesRequiringSkill(ctx context.Context, skillTypeID int64) ([]ListSDETypesRequiringSkillRow, error) {
+	rows, err := q.db.Query(ctx, listSDETypesRequiringSkill, skillTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDETypesRequiringSkillRow
+	for rows.Next() {
+		var i ListSDETypesRequiringSkillRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Name,
+			&i.Level,
+			&i.CategoryID,
+			&i.CategoryName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSearchIndexAllianceRecords = `-- name: ListSearchIndexAllianceRecords :many
 SELECT alliance_id, payload
 FROM alliance_records

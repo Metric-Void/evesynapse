@@ -260,6 +260,14 @@ type itemTypeDetail struct {
 	// skills and, for modules, the variation table. Nil when the
 	// static data has no sheet for it.
 	Sheet *itemSheetView
+
+	// Specialty item sections (items_specialty.go): industry structure
+	// onward link, skill training profile and unlocks, mutaplasmid roll
+	// ranges and compatibility, and NPC LP store availability.
+	StructuresURL string
+	SkillProfile  *itemSkillProfileView
+	Abyssal       *itemAbyssalView
+	LPOffers      *itemLPOffersView
 }
 
 type itemUsedInRow struct {
@@ -837,6 +845,10 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType) *
 
 	detail.IsShip = isShip
 	detail.Sheet = app.buildItemSheetView(ctx, typeID)
+	detail.StructuresURL = structureManageURL(typeID)
+	detail.SkillProfile = app.buildItemSkillProfile(ctx, t, artCategory)
+	detail.Abyssal = app.buildItemAbyssal(ctx, t, artCategory)
+	detail.LPOffers = app.buildItemLPOffers(ctx, t)
 
 	app.attachItemIndustry(ctx, detail, t)
 	return detail

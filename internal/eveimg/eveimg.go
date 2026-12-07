@@ -19,3 +19,9 @@ func TypeRender(typeID int64, size int) string {
 func TypeIcon(typeID int64, size int) string {
 	return base + strconv.FormatInt(typeID, 10) + "/icon?size=" + strconv.Itoa(size)
 }
+
+// TypeBlueprint is a blueprint or reaction formula's icon (category 9
+// types have no /icon or /render on the image server).
+func TypeBlueprint(typeID int64, size int) string {
+	return base + strconv.FormatInt(typeID, 10) + "/bp?size=" + strconv.Itoa(size)
+}

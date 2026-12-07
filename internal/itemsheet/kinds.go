@@ -192,6 +192,41 @@ var categoryKinds = map[int64]string{
 // own, "" when it takes its section's.
 func KindForAttribute(name string) string { return attributeKinds[name] }
 
+// KindForAttributeCategory resolves an attribute's glyph kind from its
+// name first, then its SDE attribute category, falling back to
+// KindMiscellaneous.
+func KindForAttributeCategory(name string, categoryID int64) string {
+	if k := KindForAttribute(name); k != "" {
+		return k
+	}
+	if k := categoryKinds[categoryID]; k != "" {
+		return k
+	}
+	switch categoryID {
+	case 1:
+		return KindFitting
+	case 2:
+		return KindShield
+	case 3:
+		return KindArmor
+	case 4:
+		return KindStructure
+	case 5:
+		return KindCapacitor
+	case 6:
+		return KindTargeting
+	case 10, 38:
+		return KindDrones
+	case 17:
+		return KindNavigation
+	case 29, 30:
+		return KindWeapon
+	case 37:
+		return KindBonus
+	}
+	return KindMiscellaneous
+}
+
 // FittingCostKind is the kind of a Fitting-section attribute that is a
 // fitting cost (CPU, powergrid, calibration), "" for any other.
 func FittingCostKind(name string) string {

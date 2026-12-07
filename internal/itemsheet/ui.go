@@ -22,6 +22,7 @@ type ItemRef struct {
 	NoIcon    bool // name only
 	Truncate  bool // one line, ellipsis past the cell's width
 	UseRender bool // the 3D render (ships, drones) instead of the icon
+	UseBP     bool // the blueprint image (/bp) for category 9 types
 	Qty       int64
 	QtyPrefix bool   // "5 x Name" instead of "Name x5"
 	Sub       string // a second line under the name
@@ -64,6 +65,9 @@ func (r ItemRef) Src() string {
 	size := 32
 	if r.Px() > 16 {
 		size = 64
+	}
+	if r.UseBP {
+		return eveimg.TypeBlueprint(r.TypeID, size)
 	}
 	if r.UseRender {
 		return eveimg.TypeRender(r.TypeID, size)
@@ -125,6 +129,9 @@ func (r ItemRef) Plain() ItemRef { r.NoIcon = true; return r }
 
 // Render uses the type's 3D render instead of its icon.
 func (r ItemRef) Render() ItemRef { r.UseRender = true; return r }
+
+// Blueprint uses the type's blueprint image (/bp) instead of /icon.
+func (r ItemRef) Blueprint() ItemRef { r.UseBP = true; return r }
 
 // Count sets the quantity, shown "x5" after the name.
 func (r ItemRef) Count(qty int64) ItemRef { r.Qty = qty; return r }

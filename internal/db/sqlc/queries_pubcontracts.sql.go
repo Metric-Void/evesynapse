@@ -1284,6 +1284,96 @@ func (q *Queries) ListAbyssalLadderTypes(ctx context.Context, sourceIds []int64)
 	return items, nil
 }
 
+const listAbyssalMappingsByApplicable = `-- name: ListAbyssalMappingsByApplicable :many
+SELECT m.mutator_type_id,
+       COALESCE(mt.name, '')::text AS mutator_name,
+       m.resulting_type_id,
+       COALESCE(rt.name, '')::text AS resulting_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types mt ON mt.type_id = m.mutator_type_id
+LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
+WHERE m.applicable_type_id = $1
+ORDER BY mt.name ASC, m.mutator_type_id ASC
+LIMIT 30
+`
+
+type ListAbyssalMappingsByApplicableRow struct {
+	MutatorTypeID   int64  `json:"mutator_type_id"`
+	MutatorName     string `json:"mutator_name"`
+	ResultingTypeID int64  `json:"resulting_type_id"`
+	ResultingName   string `json:"resulting_name"`
+}
+
+func (q *Queries) ListAbyssalMappingsByApplicable(ctx context.Context, applicableTypeID int64) ([]ListAbyssalMappingsByApplicableRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMappingsByApplicable, applicableTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalMappingsByApplicableRow
+	for rows.Next() {
+		var i ListAbyssalMappingsByApplicableRow
+		if err := rows.Scan(
+			&i.MutatorTypeID,
+			&i.MutatorName,
+			&i.ResultingTypeID,
+			&i.ResultingName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAbyssalMappingsByMutator = `-- name: ListAbyssalMappingsByMutator :many
+SELECT m.applicable_type_id,
+       COALESCE(at.name, '')::text AS applicable_name,
+       m.resulting_type_id,
+       COALESCE(rt.name, '')::text AS resulting_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
+LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
+WHERE m.mutator_type_id = $1
+ORDER BY at.name ASC, m.applicable_type_id ASC
+LIMIT 60
+`
+
+type ListAbyssalMappingsByMutatorRow struct {
+	ApplicableTypeID int64  `json:"applicable_type_id"`
+	ApplicableName   string `json:"applicable_name"`
+	ResultingTypeID  int64  `json:"resulting_type_id"`
+	ResultingName    string `json:"resulting_name"`
+}
+
+func (q *Queries) ListAbyssalMappingsByMutator(ctx context.Context, mutatorTypeID int64) ([]ListAbyssalMappingsByMutatorRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMappingsByMutator, mutatorTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalMappingsByMutatorRow
+	for rows.Next() {
+		var i ListAbyssalMappingsByMutatorRow
+		if err := rows.Scan(
+			&i.ApplicableTypeID,
+			&i.ApplicableName,
+			&i.ResultingTypeID,
+			&i.ResultingName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalMappingsByTypes = `-- name: ListAbyssalMappingsByTypes :many
 SELECT m.resulting_type_id, m.applicable_type_id,
     COALESCE(t.name, '')::text AS applicable_name
@@ -1315,6 +1405,41 @@ func (q *Queries) ListAbyssalMappingsByTypes(ctx context.Context, typeIds []int6
 	for rows.Next() {
 		var i ListAbyssalMappingsByTypesRow
 		if err := rows.Scan(&i.ResultingTypeID, &i.ApplicableTypeID, &i.ApplicableName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAbyssalMutatorsForResult = `-- name: ListAbyssalMutatorsForResult :many
+SELECT DISTINCT m.mutator_type_id,
+       COALESCE(mt.name, '')::text AS mutator_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types mt ON mt.type_id = m.mutator_type_id
+WHERE m.resulting_type_id = $1
+ORDER BY mutator_name ASC, m.mutator_type_id ASC
+LIMIT 30
+`
+
+type ListAbyssalMutatorsForResultRow struct {
+	MutatorTypeID int64  `json:"mutator_type_id"`
+	MutatorName   string `json:"mutator_name"`
+}
+
+func (q *Queries) ListAbyssalMutatorsForResult(ctx context.Context, resultingTypeID int64) ([]ListAbyssalMutatorsForResultRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMutatorsForResult, resultingTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalMutatorsForResultRow
+	for rows.Next() {
+		var i ListAbyssalMutatorsForResultRow
+		if err := rows.Scan(&i.MutatorTypeID, &i.MutatorName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1494,6 +1619,56 @@ func (q *Queries) ListAbyssalRangesForMutator(ctx context.Context, mutatorTypeID
 	return items, nil
 }
 
+const listAbyssalRangesWithAttrForMutator = `-- name: ListAbyssalRangesWithAttrForMutator :many
+SELECT r.attribute_id, r.min_mult, r.max_mult,
+       COALESCE(NULLIF(a.display_name, ''), a.name, '')::text AS attr_label,
+       COALESCE(a.name, '')::text AS attr_name,
+       COALESCE(a.high_is_good, 1)::bigint AS high_is_good,
+       COALESCE(a.category_id, 0)::bigint AS attr_category_id
+FROM abyssal_ranges r
+LEFT JOIN sde_attribute_types a ON a.attribute_id = r.attribute_id
+WHERE r.mutator_type_id = $1
+ORDER BY r.attribute_id
+`
+
+type ListAbyssalRangesWithAttrForMutatorRow struct {
+	AttributeID    int64   `json:"attribute_id"`
+	MinMult        float64 `json:"min_mult"`
+	MaxMult        float64 `json:"max_mult"`
+	AttrLabel      string  `json:"attr_label"`
+	AttrName       string  `json:"attr_name"`
+	HighIsGood     int64   `json:"high_is_good"`
+	AttrCategoryID int64   `json:"attr_category_id"`
+}
+
+func (q *Queries) ListAbyssalRangesWithAttrForMutator(ctx context.Context, mutatorTypeID int64) ([]ListAbyssalRangesWithAttrForMutatorRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalRangesWithAttrForMutator, mutatorTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalRangesWithAttrForMutatorRow
+	for rows.Next() {
+		var i ListAbyssalRangesWithAttrForMutatorRow
+		if err := rows.Scan(
+			&i.AttributeID,
+			&i.MinMult,
+			&i.MaxMult,
+			&i.AttrLabel,
+			&i.AttrName,
+			&i.HighIsGood,
+			&i.AttrCategoryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalRollAttributeIDs = `-- name: ListAbyssalRollAttributeIDs :many
 SELECT DISTINCT attribute_id FROM abyssal_ranges
 WHERE min_mult <> max_mult
@@ -1647,6 +1822,41 @@ func (q *Queries) ListAbyssalSourcesForMutator(ctx context.Context, mutatorTypeI
 			return nil, err
 		}
 		items = append(items, source_type_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAbyssalSourcesForResult = `-- name: ListAbyssalSourcesForResult :many
+SELECT DISTINCT m.applicable_type_id,
+       COALESCE(at.name, '')::text AS applicable_name
+FROM abyssal_mappings m
+LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
+WHERE m.resulting_type_id = $1
+ORDER BY applicable_name ASC, m.applicable_type_id ASC
+LIMIT 51
+`
+
+type ListAbyssalSourcesForResultRow struct {
+	ApplicableTypeID int64  `json:"applicable_type_id"`
+	ApplicableName   string `json:"applicable_name"`
+}
+
+func (q *Queries) ListAbyssalSourcesForResult(ctx context.Context, resultingTypeID int64) ([]ListAbyssalSourcesForResultRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalSourcesForResult, resultingTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalSourcesForResultRow
+	for rows.Next() {
+		var i ListAbyssalSourcesForResultRow
+		if err := rows.Scan(&i.ApplicableTypeID, &i.ApplicableName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
