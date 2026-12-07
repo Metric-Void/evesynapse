@@ -161,7 +161,7 @@
   <button type="button" role="tab" data-plan-tab="time" aria-selected="false">Timeline</button>
   <button type="button" role="tab" data-plan-tab="buy" aria-selected="false">Buy list</button>
   <button type="button" role="tab" data-plan-tab="cost" aria-selected="false">Cost flow</button>
-  <span class="plan-legend"><small><i class="plan-dot plan-build"></i> build <i class="plan-dot plan-buy"></i> buy <i class="plan-dot plan-risk"></i> bottleneck <i class="plan-dot plan-crit"></i> selected / critical</small></span>
+  <span class="plan-legend"><small><i class="plan-dot plan-build"></i> build <i class="plan-dot plan-buy"></i> buy <i class="plan-dot plan-have"></i> covered <i class="plan-dot plan-risk"></i> bottleneck <i class="plan-dot plan-crit"></i> selected / critical</small></span>
 </div>
 <div id="plan-tab-tree" role="tabpanel"><div class="plan-treecols"><div id="plan-map">{{if .ChainMap}}{{template "chain-map" .ChainMap}}{{else}}<p><small>Loading the decision map…</small></p>{{end}}</div><aside class="plan-insp" id="plan-insp-sheet" data-sheet data-sheet-title="Node inspector"><div id="plan-inspector" aria-live="polite"></div></aside></div></div>
 <div id="plan-tab-time" role="tabpanel" hidden><div id="plan-gantt"><p><small>Loading the schedule…</small></p></div></div>

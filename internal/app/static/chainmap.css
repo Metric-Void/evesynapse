@@ -6,6 +6,7 @@
 .cmap {
   --cmap-build: #3fce7a;
   --cmap-buy: #5eb8ff;
+  --cmap-have: #2dd4bf;
   --cmap-risk: #ff5a4e;
   --cmap-gap: 2.2rem;
   --cmap-card-gap: 0.5rem;
@@ -72,7 +73,12 @@
 
 .cmap-node.cmap-build { border-left-color: var(--cmap-build); }
 .cmap-node.cmap-buy { border-left-color: var(--cmap-buy); }
-.cmap-node.cmap-have { border-left-color: var(--muted); opacity: 0.78; }
+.cmap-node.cmap-have {
+  background: color-mix(in srgb, var(--cmap-have) 11%, var(--row));
+  border-color: color-mix(in srgb, var(--cmap-have) 42%, transparent);
+  border-left-color: var(--cmap-have);
+}
+.cmap-have .cmap-cost { color: var(--cmap-have); }
 .cmap-node.cmap-risk { border-left-color: var(--cmap-risk); }
 .cmap-node.cmap-cat-card { border-top: 2px solid color-mix(in srgb, var(--rx-cat, var(--hairline)) 65%, transparent); }
 
@@ -109,7 +115,11 @@
 
 .cmap-build .cmap-chip { color: var(--cmap-build); border-color: color-mix(in srgb, var(--cmap-build) 55%, transparent); }
 .cmap-buy .cmap-chip { color: var(--cmap-buy); border-color: color-mix(in srgb, var(--cmap-buy) 55%, transparent); }
-.cmap-have .cmap-chip { color: var(--muted); border-color: var(--hairline); }
+.cmap-have .cmap-chip {
+  color: var(--cmap-have);
+  border-color: color-mix(in srgb, var(--cmap-have) 50%, transparent);
+  background: color-mix(in srgb, var(--cmap-have) 12%, transparent);
+}
 .cmap-risk .cmap-chip { color: var(--cmap-risk); border-color: color-mix(in srgb, var(--cmap-risk) 55%, transparent); }
 
 .cmap-chipbtn { cursor: pointer; }

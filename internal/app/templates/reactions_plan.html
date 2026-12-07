@@ -72,7 +72,7 @@
     <a class="rx-tab" role="tab" href="{{$v.TabSchedHref}}" data-rx-tab="sched" aria-selected="{{if eq $v.Tab "sched"}}true{{else}}false{{end}}"{{if eq $v.Tab "sched"}} data-active="1"{{end}}>Schedule</a>
     <a class="rx-tab" role="tab" href="{{$v.TabShopHref}}" data-rx-tab="shop" aria-selected="{{if eq $v.Tab "shop"}}true{{else}}false{{end}}"{{if eq $v.Tab "shop"}} data-active="1"{{end}}>Shopping list{{if $v.Shop}} <small>({{len $v.Shop}})</small>{{end}}</a>
     <a class="rx-tab" role="tab" href="{{$v.TabJobsHref}}" data-rx-tab="jobs" aria-selected="{{if eq $v.Tab "jobs"}}true{{else}}false{{end}}"{{if eq $v.Tab "jobs"}} data-active="1"{{end}}>Running jobs <small>({{len $v.Installed}})</small></a>
-    <span class="rx-legend"><small><i class="rx-dot rx-dot-build"></i> react <i class="rx-dot rx-dot-buy"></i> buy <i class="rx-dot rx-dot-gold"></i> selected path</small></span>
+    <span class="rx-legend"><small><i class="rx-dot rx-dot-build"></i> react <i class="rx-dot rx-dot-buy"></i> buy <i class="rx-dot rx-dot-have"></i> covered <i class="rx-dot rx-dot-gold"></i> selected path</small></span>
   </div>
 
   <div class="rx-pane rx-chain" role="tabpanel" data-rx-pane="chain"{{if ne $v.Tab "chain"}} hidden{{end}}>

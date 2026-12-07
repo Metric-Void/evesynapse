@@ -2,7 +2,7 @@
    buy list and waterfall for /planner/. Data colors are fixed
    hues (build green, buy blue, risk red, critical ember) so the
    coding survives every scheme; surfaces reuse theme variables. */
-#plan { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
+#plan { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-have: #2dd4bf; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
 /* The planner page sits on the layout framework (layout.css): the
    search in the page head, the plan's figures on stat tiles. Width
    decisions here measure the page (@container page), never the
@@ -102,6 +102,7 @@ the title tooltip instead of pushing the input off. */
 .plan-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin: 0 0.15rem 0 0.5rem; }
 .plan-dot.plan-build { background: var(--plan-build); }
 .plan-dot.plan-buy { background: var(--plan-buy); }
+.plan-dot.plan-have { background: var(--plan-have); }
 .plan-dot.plan-risk { background: var(--plan-risk); }
 .plan-dot.plan-crit { background: var(--accent); }
 .plan-fbar.plan-crit { background: var(--accent); }
@@ -114,7 +115,12 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
 .plan-node { background: color-mix(in srgb, var(--row) 85%, transparent); border: 1px solid var(--box-edge, #262626); border-left-width: 3px; border-radius: var(--r-sm); padding: 0.55rem 0.6rem; margin-bottom: 0.45rem; cursor: pointer; }
 .plan-node.plan-build { border-left-color: var(--plan-build); }
 .plan-node.plan-buy { border-left-color: var(--plan-buy); }
-.plan-node.plan-have { border-left-color: var(--muted); opacity: 0.75; }
+.plan-node.plan-have {
+  background: color-mix(in srgb, var(--plan-have) 11%, var(--row));
+  border-color: color-mix(in srgb, var(--plan-have) 42%, transparent);
+  border-left-color: var(--plan-have);
+}
+.plan-have .plan-cost { color: var(--plan-have); }
 .plan-node.plan-risk { border-left-color: var(--plan-risk); }
 .plan-node.plan-sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-node-top { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
@@ -221,7 +227,7 @@ proportional bar under the text, colored by the decision. */
 }
 .plan-build .plan-chip { color: var(--plan-build); border: 1px solid var(--plan-build); }
 .plan-buy .plan-chip { color: var(--plan-buy); border: 1px solid var(--plan-buy); }
-.plan-have .plan-chip { color: var(--muted); border: 1px solid #3a3a3a; }
+.plan-have .plan-chip { color: var(--plan-have); border: 1px solid color-mix(in srgb, var(--plan-have) 50%, transparent); background: color-mix(in srgb, var(--plan-have) 12%, transparent); }
 .plan-flag { color: #ff8a75; border: 1px solid var(--plan-risk); background: rgba(214, 60, 20, 0.16); }
 .plan-node-meta { margin-top: 0.15rem; }
 .plan-cost { font-size: var(--fs-lg); font-weight: 700; }
