@@ -1,21 +1,125 @@
 {{define "title"}}{{if and .Station .Station.Name}}{{.Station.Name}}{{else}}Station{{end}}{{end}}
 {{define "content"}}
-{{if .Station}}
-{{if eq .Station.State "missing"}}
-<h1><span class="gt">Station</span></h1>
-<p><small>This station isn't in the star map data yet. It will show up after the next star map update.</small></p>
+<div class="l-page pl-page">
+{{with .Station}}
+{{if eq .State "missing"}}
+<section class="l-panel">
+  <h1><span class="gt">Station</span></h1>
+  <p class="pl-empty">This station isn't in the star map data yet. It will show up after the next star map update.</p>
+</section>
 {{else}}
-<h1><span class="gt">{{.Station.Name}}</span></h1>
+{{if or .Region .System}}
+<p class="pl-crumbs">{{if .Region}}{{regionLink .RegionID .Region}}{{end}}{{if .Constellation}} › <span>{{.Constellation}}</span>{{end}}{{if .System}} › {{systemLink .SystemID .System}}{{end}}</p>
+{{end}}
 
-<div class="tw">
-<table>
-  <tbody>
-    {{if .Station.System}}<tr><th>System</th><td>{{systemLink .Station.SystemID .Station.System}}</td></tr>{{end}}
-    {{if .Station.Region}}<tr><th>Region</th><td>{{regionLink .Station.RegionID .Station.Region}}</td></tr>{{end}}
-  </tbody>
-</table>
+<section class="l-panel pl-hero">
+  {{if .OwnerLogoURL}}<div class="pl-art"><img src="{{.OwnerLogoURL}}" alt="" width="96" height="96" loading="lazy"></div>{{end}}
+  <div class="pl-id">
+    <h1><span class="gt">{{.Name}}</span></h1>
+    <div class="l-cluster pl-tags">
+      {{if .HasSecurity}}{{secStatus .Security}}{{end}}
+      {{if .SecurityBand}}<span class="pl-tag">{{.SecurityBand}}</span>{{end}}
+      {{if .OwnerCorpName}}<span class="pl-tag">{{.OwnerCorpName}}</span>{{end}}
+      {{if .LPOfferCount}}<span class="pl-tag pl-tag-accent">{{.LPOfferCount}} LP offers</span>{{end}}
+      {{if .Market}}<span class="pl-tag ok">Active market</span>{{end}}
+    </div>
+    <div class="l-cluster pl-acts">
+      {{if .SystemID}}<a class="btn btn-quiet small" href="/map/?system={{.SystemID}}">Open system on map</a>{{end}}
+      {{if .RegionID}}<a class="btn btn-quiet small" href="/market/?region={{.RegionID}}">Regional market</a>{{end}}
+      {{if .LPStoreURL}}<a class="btn btn-quiet small" href="{{.LPStoreURL}}">Open LP Store</a>{{end}}
+      {{if .RegionID}}<a class="btn btn-quiet small" href="/contracts/search/?region={{.RegionID}}">Public contracts</a>{{end}}
+      {{if .SystemID}}<a class="btn btn-quiet small" href="/intel/kills/?system={{.SystemID}}">System killboard</a>{{end}}
+    </div>
+  </div>
+</section>
+
+{{with .Market}}
+<div class="l-tiles pl-tiles">
+  <div class="l-stat"><span class="l-stat-label">Open orders</span><span class="l-stat-value">{{.OpenOrders}}</span><span class="l-stat-sub">{{.SellOrders}} sell · {{.BuyOrders}} buy</span></div>
+  <div class="l-stat"><span class="l-stat-label">Sell order book</span><span class="l-stat-value">{{.SellValue}}</span><span class="l-stat-sub">ISK listed for sale</span></div>
+  <div class="l-stat"><span class="l-stat-label">Buy order book</span><span class="l-stat-value">{{.BuyValue}}</span><span class="l-stat-sub">ISK in buy orders</span></div>
+  {{if .TradeWorth}}<div class="l-stat"><span class="l-stat-label">Trade worth</span><span class="l-stat-value">{{.TradeWorth}}</span><span class="l-stat-sub">ISK total book value{{if .UpdatedAge}} · {{.UpdatedAge}}{{end}}</span></div>{{else}}<div class="l-stat"><span class="l-stat-label">Total book</span><span class="l-stat-value">{{.OpenValue}}</span><span class="l-stat-sub">ISK combined{{if .UpdatedAge}} · {{.UpdatedAge}}{{end}}</span></div>{{end}}
+</div>
+{{end}}
+
+<div class="l-grid">
+  <section class="l-panel{{if .CostIndices}} s5{{else}} s12{{end}}">
+    <h3>Station details</h3>
+    <div class="tw" role="region" aria-label="Station details" tabindex="0">
+      <table class="pl-facts">
+        <tbody>
+          {{if .System}}<tr><th>System</th><td>{{if .HasSecurity}}{{secStatus .Security}} {{end}}{{systemLink .SystemID .System}} · <a href="/map/?system={{.SystemID}}"><svg class="map-ic" aria-hidden="true"><use href="#ico-map-mini"/></svg>Map</a></td></tr>{{end}}
+          {{if .Constellation}}<tr><th>Constellation</th><td>{{.Constellation}}</td></tr>{{end}}
+          {{if .Region}}<tr><th>Region</th><td>{{regionLink .RegionID .Region}}</td></tr>{{end}}
+          {{if .OwnerCorpID}}<tr><th>Owner</th><td>{{if .OwnerCorpName}}{{corpLink .OwnerCorpID .OwnerCorpName}}{{else}}Corporation #{{.OwnerCorpID}}{{end}}</td></tr>{{end}}
+          {{if .LPOfferCount}}<tr><th>LP Store</th><td><a href="{{.LPStoreURL}}">{{.LPOfferCount}} offers</a></td></tr>{{end}}
+          {{with .Market}}{{if .UpdatedAge}}<tr><th>Market snapshot</th><td>Updated {{.UpdatedAge}}</td></tr>{{end}}{{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {{if .CostIndices}}
+  <section class="l-panel s7">
+    <div class="pl-panel-head">
+      <h3>Industry cost indexes{{if .System}} <small>{{.System}}</small>{{end}}</h3>
+      {{if .CostIndicesAge}}<small class="muted">Updated {{.CostIndicesAge}}</small>{{end}}
+    </div>
+    <div class="pl-indices">
+      {{range .CostIndices}}<div class="pl-index"><span class="pl-index-k">{{.Label}}</span><span class="pl-index-v">{{.Pct}}</span></div>{{end}}
+    </div>
+    <p class="pl-note">System cost index for jobs started at this station.</p>
+  </section>
+  {{end}}
 </div>
 
+{{with .SystemActivity}}
+<section class="l-panel">
+  <h3>System activity{{if $.Station.System}} <small>{{$.Station.System}}</small>{{end}}</h3>
+  <div class="tw" role="region" aria-label="Host system activity" tabindex="0">
+    <table class="pl-activity">
+      <thead><tr><th></th><th>Last hour</th><th>Last 24 hours</th><th>{{.AvgLabel}}</th></tr></thead>
+      <tbody>
+        <tr><th>Ship kills</th><td>{{.ShipKills1h}}</td><td>{{.ShipKills24h}}</td><td>{{.ShipKillsDay}}</td></tr>
+        <tr><th>Pod kills</th><td>{{.PodKills1h}}</td><td>{{.PodKills24h}}</td><td>{{.PodKillsDay}}</td></tr>
+        <tr><th>NPC kills</th><td>{{.NPCKills1h}}</td><td>{{.NPCKills24h}}</td><td>{{.NPCKillsDay}}</td></tr>
+        <tr><th>Jumps</th><td>{{.Jumps1h}}</td><td>{{.Jumps24h}}</td><td>{{.JumpsDay}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if .OtherStations}}
+<section class="l-panel">
+  <h3>Other stations in {{.System}} <small>{{len .OtherStations}}</small></h3>
+  <div class="tw" role="region" aria-label="Other stations in {{.System}}" tabindex="0">
+    <table class="pl-table">
+      <thead>
+        <tr>
+          <th scope="col">Station</th>
+          {{if .OtherHasOwner}}<th scope="col">Owner</th>{{end}}
+          {{if .OtherHasLP}}<th scope="col" class="num">LP Store</th>{{end}}
+          {{if .OtherHasMarket}}<th scope="col" class="num">Open orders</th><th scope="col" class="num">Order book</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{$hasOwner := .OtherHasOwner}}{{$hasLP := .OtherHasLP}}{{$hasMkt := .OtherHasMarket}}
+        {{range .OtherStations}}
+        <tr>
+          <th scope="row">{{stationLink .StationID .Name}}</th>
+          {{if $hasOwner}}<td>{{if .OwnerCorpName}}{{corpLink .OwnerCorpID .OwnerCorpName}}{{else}}-{{end}}</td>{{end}}
+          {{if $hasLP}}<td class="num">{{if .LPOfferCount}}<a href="{{.LPStoreURL}}">{{.LPOfferCount}} offers</a>{{else}}-{{end}}</td>{{end}}
+          {{if $hasMkt}}<td class="num">{{if .OpenOrders}}{{.OpenOrders}}{{else}}-{{end}}</td><td class="num">{{if .OpenValue}}{{.OpenValue}} ISK{{else}}-{{end}}</td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
 {{end}}
 {{end}}
+</div>
 {{end}}

@@ -1,0 +1,128 @@
+/* --- Solar system and station pages (system.html, station.html) ------
+   Fact-sheet layout built on layout.css (.l-page, .l-panel, .l-tiles,
+   .l-grid). Styles content only and measures its own container. */
+
+.pl-crumbs { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--fs-sm); }
+.pl-crumbs a { color: var(--muted); }
+.pl-crumbs a:hover { color: var(--text-bright); }
+
+/* Hero header: optional logo/icon, title, tags, and onward actions. */
+.pl-hero { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.pl-art {
+  flex: none; width: 96px; height: 96px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: var(--surface-inset);
+}
+.pl-art img { display: block; width: 96px; height: 96px; object-fit: cover; }
+.pl-id { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pl-id h1 { margin: 0; font-size: var(--fs-3xl); letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.pl-tags { --l-gap: var(--space-2); align-items: center; }
+.pl-acts { --l-gap: var(--space-2); }
+.pl-tag {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--hairline); border-radius: var(--r-xs);
+  color: var(--muted); font-size: var(--fs-xs); white-space: nowrap;
+}
+.pl-tag.ok { color: var(--kept); border-color: color-mix(in srgb, var(--kept) 40%, transparent); }
+.pl-tag-accent { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, transparent); }
+
+/* KPI tile strip: auto-fit so 3 to 4 tiles fill full container width. */
+.pl-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.pl-tiles > .l-stat:first-child { grid-column: auto; }
+
+/* Panel headers and notes. */
+.pl-panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3);
+}
+.pl-panel-head > h2, .pl-panel-head > h3 { margin: 0; }
+.pl-note { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.pl-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* Compact key-value fact tables inside overview panels. */
+.pl-facts { width: 100%; font-size: var(--fs-sm); }
+.pl-facts th {
+  width: 38%; text-align: left; color: var(--muted); font-weight: 400;
+  white-space: nowrap; padding-right: var(--space-3);
+}
+.pl-facts td { text-align: right; color: var(--text); overflow-wrap: anywhere; }
+
+/* Activity and industry cost-index tables: tabular right-aligned numbers
+   without needing per-cell classes (keeps legacy table pin structure). */
+.pl-activity, .pl-table { width: 100%; font-size: var(--fs-sm); }
+.pl-activity thead th, .pl-table thead th {
+  font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+  white-space: nowrap;
+}
+.pl-activity thead th:not(:first-child),
+.pl-activity tbody td {
+  text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pl-activity tbody th { text-align: left; font-weight: 500; color: var(--text); white-space: nowrap; }
+.pl-table tbody th { text-align: left; font-weight: 500; color: var(--text); }
+.pl-table .num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Region systems table: right-align kills/jumps columns without adding
+   per-cell classes so existing markup pins stay intact. */
+.pl-systems th:nth-child(n+3),
+.pl-systems td:nth-child(n+3) {
+  text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pl-systems td:nth-child(2) { white-space: nowrap; }
+
+/* Region sovereignty breakdown table: holder left, count right. */
+.pl-sov td:last-child {
+  text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted);
+}
+
+/* Industry cost index tiles: balanced 2x3 on narrow, 3x2 on desktop. */
+.pl-indices {
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container page (width >= 48rem) {
+  .pl-indices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.pl-index {
+  display: flex; flex-direction: column; gap: 0.2rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--surface-inset);
+}
+.pl-index-k {
+  color: var(--text-bright); font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.pl-index-v {
+  color: var(--gold); font-family: var(--font-num); font-weight: var(--fw-num-strong);
+  font-size: var(--fs-xl); font-variant-numeric: tabular-nums;
+}
+
+/* Stargate neighbor cards. */
+.pl-gates {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+}
+.pl-gate {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  min-height: var(--tap); padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--surface-inset); min-width: 0;
+}
+.pl-gate:hover { border-color: var(--sel-edge); background: var(--row-hover); }
+.pl-gate-main { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.pl-gate-main a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-gate-reg { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+
+/* Intel channel headings inside the system reports panel. */
+.pl-report-group + .pl-report-group { margin-top: var(--space-4); }
+.pl-report-group > h4 {
+  margin: 0 0 var(--space-2);
+  color: var(--text-bright); font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.pl-report-group > h4 a { color: inherit; }

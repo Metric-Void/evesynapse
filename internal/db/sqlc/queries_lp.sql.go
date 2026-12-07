@@ -75,6 +75,24 @@ func (q *Queries) DeleteOrphanLPOfferValuesByRegion(ctx context.Context, regionI
 	return err
 }
 
+const getLPStoreCorp = `-- name: GetLPStoreCorp :one
+SELECT corporation_id, name, offer_count FROM lp_store_corps
+WHERE corporation_id = $1
+`
+
+type GetLPStoreCorpRow struct {
+	CorporationID int64  `json:"corporation_id"`
+	Name          string `json:"name"`
+	OfferCount    int64  `json:"offer_count"`
+}
+
+func (q *Queries) GetLPStoreCorp(ctx context.Context, corporationID int64) (GetLPStoreCorpRow, error) {
+	row := q.db.QueryRow(ctx, getLPStoreCorp, corporationID)
+	var i GetLPStoreCorpRow
+	err := row.Scan(&i.CorporationID, &i.Name, &i.OfferCount)
+	return i, err
+}
+
 const insertLPOffer = `-- name: InsertLPOffer :exec
 INSERT INTO lp_offers (corporation_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -518,6 +536,38 @@ func (q *Queries) ListLPStoreCorps(ctx context.Context) ([]ListLPStoreCorpsRow, 
 	var items []ListLPStoreCorpsRow
 	for rows.Next() {
 		var i ListLPStoreCorpsRow
+		if err := rows.Scan(&i.CorporationID, &i.Name, &i.OfferCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLPStoreCorpsByIDs = `-- name: ListLPStoreCorpsByIDs :many
+SELECT corporation_id, name, offer_count FROM lp_store_corps
+WHERE corporation_id = ANY($1::bigint[])
+  AND offer_count > 0
+`
+
+type ListLPStoreCorpsByIDsRow struct {
+	CorporationID int64  `json:"corporation_id"`
+	Name          string `json:"name"`
+	OfferCount    int64  `json:"offer_count"`
+}
+
+func (q *Queries) ListLPStoreCorpsByIDs(ctx context.Context, corporationIds []int64) ([]ListLPStoreCorpsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listLPStoreCorpsByIDs, corporationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLPStoreCorpsByIDsRow
+	for rows.Next() {
+		var i ListLPStoreCorpsByIDsRow
 		if err := rows.Scan(&i.CorporationID, &i.Name, &i.OfferCount); err != nil {
 			return nil, err
 		}

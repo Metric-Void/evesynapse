@@ -1690,6 +1690,14 @@ LIMIT sqlc.arg(row_limit)::bigint;
 SELECT MAX(updated_at) AS stamp
 FROM market_station_leaderboard
 WHERE region_id = ANY(sqlc.arg(region_ids)::bigint[]);
+-- name: GetMarketStationLeaderboardByLocation :one
+SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
+FROM market_station_leaderboard
+WHERE region_id = $1 AND location_id = $2;
+-- name: ListMarketStationLeaderboardByLocations :many
+SELECT location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
+FROM market_station_leaderboard
+WHERE region_id = $1 AND location_id = ANY(sqlc.arg(location_ids)::bigint[]);
 
 -- Industry cost indices per (system, activity).
 -- name: UpsertIndustryCostIndex :exec
@@ -1702,6 +1710,11 @@ ON CONFLICT (solar_system_id, activity) DO UPDATE SET
 SELECT solar_system_id, activity, cost_index, fetched_at
 FROM industry_cost_indices
 ORDER BY activity, cost_index ASC;
+-- name: ListIndustryCostIndicesForSystem :many
+SELECT activity, cost_index, fetched_at
+FROM industry_cost_indices
+WHERE solar_system_id = $1
+ORDER BY activity ASC;
 -- name: GetIndustryCostIndex :one
 SELECT solar_system_id, activity, cost_index, fetched_at
 FROM industry_cost_indices

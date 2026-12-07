@@ -1,60 +1,131 @@
 {{define "title"}}{{if and .Region .Region.Name}}{{.Region.Name}}{{else}}Region{{end}}{{end}}
-{{define "pagetitle"}}{{if .Region}}{{if eq .Region.State "missing"}}<h1><span class="gt">Region</span></h1>{{else}}<h1 class="h-with-action"><span class="gt">{{.Region.Name}}</span><a class="h-action" href="/map/?region={{.Region.RegionID}}" title="Open {{.Region.Name}} on the universe map"><svg aria-hidden="true"><use href="#ico-map-mini"/></svg>Map</a></h1>{{end}}{{end}}{{end}}
 {{define "content"}}
-{{if .Region}}
-{{if eq .Region.State "missing"}}
-<p><small>This region isn't in the star map data yet. It will show up after the next star map update.</small></p>
+<div class="l-page pl-page">
+{{with .Region}}
+{{if eq .State "missing"}}
+<section class="l-panel">
+  <h1><span class="gt">Region</span></h1>
+  <p class="pl-empty">This region isn't in the star map data yet. It will show up after the next star map update.</p>
+</section>
 {{else}}
-
-{{if .Region.Systems}}
-<p>{{len .Region.Systems}} systems{{if .Region.High}} · {{.Region.High}} high-sec{{end}}{{if .Region.Low}} · {{.Region.Low}} low-sec{{end}}{{if .Region.Null}} · {{.Region.Null}} null-sec{{end}}</p>
-{{end}}
-
-<h2>Activity</h2>
-{{with .Region.Activity}}
-<div class="tw">
-<table>
-  <thead><tr><th></th><th>Last hour</th><th>Last 24 hours</th><th>{{.AvgLabel}}</th></tr></thead>
-  <tbody>
-    <tr><th>Ship kills</th><td>{{.ShipKills1h}}</td><td>{{.ShipKills24h}}</td><td>{{.ShipKillsDay}}</td></tr>
-    <tr><th>Pod kills</th><td>{{.PodKills1h}}</td><td>{{.PodKills24h}}</td><td>{{.PodKillsDay}}</td></tr>
-    <tr><th>NPC kills</th><td>{{.NPCKills1h}}</td><td>{{.NPCKills24h}}</td><td>{{.NPCKillsDay}}</td></tr>
-    <tr><th>Jumps</th><td>{{.Jumps1h}}</td><td>{{.Jumps24h}}</td><td>{{.JumpsDay}}</td></tr>
-  </tbody>
-</table>
-</div>
-{{else}}
-<p><small>No activity data collected yet.</small></p>
-{{end}}
-
-{{if .Region.Sov}}
-<h2>Sovereignty</h2>
-<div class="tw">
-<table>
-  <tbody>
-    {{range .Region.Sov}}
-    <tr><td>{{if .AllianceID}}{{allianceLink .AllianceID .AllianceName}}{{else if .CorpID}}{{corpLink .CorpID .CorpName}}{{else}}{{.FactionName}}{{end}}</td><td>{{.SystemsLabel}}</td></tr>
+<section class="l-panel pl-hero">
+  <div class="pl-id">
+    <h1 class="h-with-action"><span class="gt">{{.Name}}</span><a class="h-action" href="/map/?region={{.RegionID}}" title="Open {{.Name}} on the universe map"><svg aria-hidden="true"><use href="#ico-map-mini"/></svg>Map</a></h1>
+    {{if .Systems}}
+    <div class="l-cluster pl-tags">
+      <span class="pl-tag">{{len .Systems}} {{if eq (len .Systems) 1}}system{{else}}systems{{end}}</span>
+      {{if .High}}<span class="pl-tag ok">{{.High}} high-sec</span>{{end}}
+      {{if .Low}}<span class="pl-tag pl-tag-accent">{{.Low}} low-sec</span>{{end}}
+      {{if .Null}}<span class="pl-tag">{{.Null}} null-sec</span>{{end}}
+    </div>
     {{end}}
-  </tbody>
-</table>
+    <div class="l-cluster pl-acts">
+      <a class="btn btn-quiet small" href="/market/?region={{.RegionID}}">Regional market</a>
+      <a class="btn btn-quiet small" href="/contracts/search/?region={{.RegionID}}">Public contracts</a>
+      <a class="btn btn-quiet small" href="/intel/kills/?region={{.RegionID}}">Killboard</a>
+      {{if and .Null (moduleOn "intel")}}<a class="btn btn-quiet small" href="/intel/sov/?region={{.RegionID}}">Sovereignty</a>{{end}}
+    </div>
+  </div>
+</section>
+
+{{if .Activity}}
+<div class="l-tiles pl-tiles">
+  <div class="l-stat"><span class="l-stat-label">Jumps (24h)</span><span class="l-stat-value">{{.Activity.Jumps24h}}</span><span class="l-stat-sub">{{.Activity.Jumps1h}} last hour · {{.Activity.JumpsDay}}/day</span></div>
+  <div class="l-stat"><span class="l-stat-label">Ship kills (24h)</span><span class="l-stat-value">{{.Activity.ShipKills24h}}</span><span class="l-stat-sub">{{.Activity.ShipKills1h}} last hour · {{.Activity.ShipKillsDay}}/day</span></div>
+  <div class="l-stat"><span class="l-stat-label">Pod kills (24h)</span><span class="l-stat-value">{{.Activity.PodKills24h}}</span><span class="l-stat-sub">{{.Activity.PodKills1h}} last hour · {{.Activity.PodKillsDay}}/day</span></div>
+  <div class="l-stat"><span class="l-stat-label">NPC kills (24h)</span><span class="l-stat-value">{{.Activity.NPCKills24h}}</span><span class="l-stat-sub">{{.Activity.NPCKills1h}} last hour · {{.Activity.NPCKillsDay}}/day</span></div>
 </div>
-{{if .Region.SovTruncated}}<p><small>Largest holders shown.</small></p>{{end}}
 {{end}}
 
-{{if .Region.Systems}}
-<div class="tw">
-<table>
-  <thead><tr><th>System</th><th>Security</th><th>Kills (24h)</th><th>Jumps (24h)</th></tr></thead>
-  <tbody>
-    {{range .Region.Systems}}
-    <tr><td>{{systemLink .SystemID .Name}}</td><td>{{secStatus .Security}}</td><td>{{.Kills24h}}</td><td>{{.Jumps24h}}</td></tr>
+<div class="l-grid">
+  <section class="l-panel{{if .Sov}} s7{{else}} s12{{end}}">
+    <h3>Activity</h3>
+    {{with .Activity}}
+    <div class="tw" role="region" aria-label="Region activity" tabindex="0">
+      <table class="pl-activity">
+        <thead><tr><th></th><th>Last hour</th><th>Last 24 hours</th><th>{{.AvgLabel}}</th></tr></thead>
+        <tbody>
+          <tr><th>Ship kills</th><td>{{.ShipKills1h}}</td><td>{{.ShipKills24h}}</td><td>{{.ShipKillsDay}}</td></tr>
+          <tr><th>Pod kills</th><td>{{.PodKills1h}}</td><td>{{.PodKills24h}}</td><td>{{.PodKillsDay}}</td></tr>
+          <tr><th>NPC kills</th><td>{{.NPCKills1h}}</td><td>{{.NPCKills24h}}</td><td>{{.NPCKillsDay}}</td></tr>
+          <tr><th>Jumps</th><td>{{.Jumps1h}}</td><td>{{.Jumps24h}}</td><td>{{.JumpsDay}}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="pl-empty">No activity data collected yet.</p>
     {{end}}
-  </tbody>
-</table>
+  </section>
+
+  {{if .Sov}}
+  <section class="l-panel s5">
+    <h3>Sovereignty</h3>
+    <div class="tw" role="region" aria-label="Region sovereignty breakdown" tabindex="0">
+      <table class="pl-table pl-sov">
+        <tbody>
+          {{range .Sov}}
+          <tr><td>{{if .AllianceID}}{{allianceLink .AllianceID .AllianceName}}{{else if .CorpID}}{{corpLink .CorpID .CorpName}}{{else}}{{.FactionName}}{{end}}</td><td>{{.SystemsLabel}}</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if .SovTruncated}}<p class="pl-note">Largest holders shown.</p>{{end}}
+  </section>
+  {{end}}
 </div>
-{{else}}
-<p><small>No systems are listed for this region in the star map data.</small></p>
+
+{{if .TopHubs}}
+<section class="l-panel">
+  <div class="pl-panel-head">
+    <h3>Top trade hubs <small>{{len .TopHubs}}</small></h3>
+    <a class="btn btn-quiet small" href="/market/?region={{.RegionID}}">Open regional market</a>
+  </div>
+  <div class="tw" role="region" aria-label="Top trade hubs in {{.Name}}" tabindex="0">
+    <table class="pl-table">
+      <thead>
+        <tr>
+          <th scope="col">Location</th>
+          <th scope="col" class="num">Open orders</th>
+          <th scope="col" class="num">Sell book</th>
+          <th scope="col" class="num">Buy book</th>
+          <th scope="col" class="num">Total book</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .TopHubs}}
+        <tr>
+          <th scope="row">{{if .StationID}}{{stationLink .StationID .Name}}{{else if .StructureID}}{{structureLink .StructureID .Name}}{{else}}{{.Name}}{{end}}</th>
+          <td class="num">{{.OpenOrders}}</td>
+          <td class="num">{{.SellValue}} ISK</td>
+          <td class="num">{{.BuyValue}} ISK</td>
+          <td class="num">{{.OpenValue}} ISK</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+<section class="l-panel">
+  <h3>Systems{{if .Systems}} <small>{{len .Systems}}</small>{{end}}</h3>
+  {{if .Systems}}
+  <div class="tw" role="region" aria-label="Systems in {{.Name}}" tabindex="0">
+    <table class="pl-table pl-systems">
+      <thead><tr><th>System</th><th>Security</th><th>Kills (24h)</th><th>Jumps (24h)</th></tr></thead>
+      <tbody>
+        {{range .Systems}}
+        <tr><td>{{systemLink .SystemID .Name}}</td><td>{{secStatus .Security}}</td><td>{{.Kills24h}}</td><td>{{.Jumps24h}}</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="pl-empty">No systems are listed for this region in the star map data.</p>
+  {{end}}
+</section>
+
 {{end}}
 {{end}}
-{{end}}
+</div>
 {{end}}

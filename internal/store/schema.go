@@ -1369,6 +1369,12 @@ var pgLedgerJobsBPIdxSchema string
 //go:embed schema_pg/233_abyssal_mappings_applicable_idx.sql
 var pgAbyssalMappingsApplicableIdxSchema string
 
+// Step 234: index on sde_stations(system_id) so system and station
+// pages list a system's stations without scanning the table.
+//
+//go:embed schema_pg/234_sde_stations_system_idx.sql
+var pgSDEStationsSystemIdxSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1629,6 +1635,7 @@ func schemaSteps() []schemaStep {
 		{231, "industry_job_durations", pgIndustryJobDurationsSchema, ""},
 		{232, "ledger_jobs_bp_idx", pgLedgerJobsBPIdxSchema, ""},
 		{233, "abyssal_mappings_applicable_idx", pgAbyssalMappingsApplicableIdxSchema, ""},
+		{234, "sde_stations_system_idx", pgSDEStationsSystemIdxSchema, ""},
 	}
 }
 

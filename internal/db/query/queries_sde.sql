@@ -64,6 +64,10 @@ WHERE category_id = $1;
 SELECT station_id, name, system_id FROM sde_stations
 WHERE station_id = $1;
 
+-- name: GetSDEStationDetail :one
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+WHERE station_id = $1;
+
 -- name: ListCelestialNames :many
 SELECT item_id, name FROM sde_celestials
 WHERE item_id = ANY(sqlc.arg(ids)::bigint[]);
@@ -71,9 +75,26 @@ WHERE item_id = ANY(sqlc.arg(ids)::bigint[]);
 SELECT station_id, name, system_id FROM sde_stations
 WHERE system_id = $1
 ORDER BY name;
+-- name: ListSDEStationsWithOwnerBySystem :many
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+WHERE system_id = $1
+ORDER BY name;
 -- name: GetSDESystem :one
 SELECT system_id, name, region_id, security FROM sde_systems
 WHERE system_id = $1;
+-- name: GetSDESystemDetail :one
+SELECT system_id, name, region_id, constellation_id, security, security_class, faction_id
+FROM sde_systems
+WHERE system_id = $1;
+-- name: ListSDESystemNeighbors :many
+SELECT s.system_id, s.name, s.security, s.region_id,
+       COALESCE(r.name, '')::text AS region_name
+FROM sde_system_jumps j
+JOIN sde_systems s ON s.system_id = j.to_system_id
+LEFT JOIN sde_regions r ON r.region_id = s.region_id
+WHERE j.from_system_id = $1
+ORDER BY s.name ASC, s.system_id ASC
+LIMIT 30;
 -- name: GetSDESystemByName :one
 SELECT system_id, name, region_id, security FROM sde_systems
 WHERE LOWER(name) = LOWER($1);

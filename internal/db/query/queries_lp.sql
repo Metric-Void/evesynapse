@@ -62,6 +62,15 @@ SELECT corporation_id, name, offer_count FROM lp_store_corps
 WHERE offer_count > 0
 ORDER BY CASE WHEN name = '' THEN 1 ELSE 0 END, name, corporation_id;
 
+-- name: GetLPStoreCorp :one
+SELECT corporation_id, name, offer_count FROM lp_store_corps
+WHERE corporation_id = $1;
+
+-- name: ListLPStoreCorpsByIDs :many
+SELECT corporation_id, name, offer_count FROM lp_store_corps
+WHERE corporation_id = ANY(sqlc.arg(corporation_ids)::bigint[])
+  AND offer_count > 0;
+
 -- name: DeleteOrphanLPOfferValuesByRegion :exec
 DELETE FROM lp_offer_values v
 WHERE v.region_id = $1

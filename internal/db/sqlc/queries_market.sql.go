@@ -677,6 +677,35 @@ func (q *Queries) GetMarketRegionStatsStamp(ctx context.Context, regionID int64)
 	return i, err
 }
 
+const getMarketStationLeaderboardByLocation = `-- name: GetMarketStationLeaderboardByLocation :one
+SELECT region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
+FROM market_station_leaderboard
+WHERE region_id = $1 AND location_id = $2
+`
+
+type GetMarketStationLeaderboardByLocationParams struct {
+	RegionID   int64 `json:"region_id"`
+	LocationID int64 `json:"location_id"`
+}
+
+func (q *Queries) GetMarketStationLeaderboardByLocation(ctx context.Context, arg GetMarketStationLeaderboardByLocationParams) (MarketStationLeaderboard, error) {
+	row := q.db.QueryRow(ctx, getMarketStationLeaderboardByLocation, arg.RegionID, arg.LocationID)
+	var i MarketStationLeaderboard
+	err := row.Scan(
+		&i.RegionID,
+		&i.LocationID,
+		&i.SellOrders,
+		&i.BuyOrders,
+		&i.SellValue,
+		&i.BuyValue,
+		&i.UpdatedAt,
+		&i.OpenOrders,
+		&i.OpenValue,
+		&i.TradeWorth,
+	)
+	return i, err
+}
+
 const getMarketStationLeaderboardStamp = `-- name: GetMarketStationLeaderboardStamp :one
 SELECT MAX(updated_at) AS stamp
 FROM market_station_leaderboard
@@ -1704,6 +1733,39 @@ func (q *Queries) ListIndustryCostIndices(ctx context.Context) ([]IndustryCostIn
 			&i.CostIndex,
 			&i.FetchedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIndustryCostIndicesForSystem = `-- name: ListIndustryCostIndicesForSystem :many
+SELECT activity, cost_index, fetched_at
+FROM industry_cost_indices
+WHERE solar_system_id = $1
+ORDER BY activity ASC
+`
+
+type ListIndustryCostIndicesForSystemRow struct {
+	Activity  string    `json:"activity"`
+	CostIndex float64   `json:"cost_index"`
+	FetchedAt time.Time `json:"fetched_at"`
+}
+
+func (q *Queries) ListIndustryCostIndicesForSystem(ctx context.Context, solarSystemID int64) ([]ListIndustryCostIndicesForSystemRow, error) {
+	rows, err := q.db.Query(ctx, listIndustryCostIndicesForSystem, solarSystemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIndustryCostIndicesForSystemRow
+	for rows.Next() {
+		var i ListIndustryCostIndicesForSystemRow
+		if err := rows.Scan(&i.Activity, &i.CostIndex, &i.FetchedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3263,6 +3325,59 @@ func (q *Queries) ListMarketStationHeatByLocations(ctx context.Context, dollar_1
 			&i.IsBuyOrder,
 			&i.Beats12h,
 			&i.ComputedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketStationLeaderboardByLocations = `-- name: ListMarketStationLeaderboardByLocations :many
+SELECT location_id, sell_orders, buy_orders, sell_value, buy_value, updated_at, open_orders, open_value, trade_worth
+FROM market_station_leaderboard
+WHERE region_id = $1 AND location_id = ANY($2::bigint[])
+`
+
+type ListMarketStationLeaderboardByLocationsParams struct {
+	RegionID    int64   `json:"region_id"`
+	LocationIds []int64 `json:"location_ids"`
+}
+
+type ListMarketStationLeaderboardByLocationsRow struct {
+	LocationID int64     `json:"location_id"`
+	SellOrders int64     `json:"sell_orders"`
+	BuyOrders  int64     `json:"buy_orders"`
+	SellValue  float64   `json:"sell_value"`
+	BuyValue   float64   `json:"buy_value"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	OpenOrders int64     `json:"open_orders"`
+	OpenValue  float64   `json:"open_value"`
+	TradeWorth float64   `json:"trade_worth"`
+}
+
+func (q *Queries) ListMarketStationLeaderboardByLocations(ctx context.Context, arg ListMarketStationLeaderboardByLocationsParams) ([]ListMarketStationLeaderboardByLocationsRow, error) {
+	rows, err := q.db.Query(ctx, listMarketStationLeaderboardByLocations, arg.RegionID, arg.LocationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketStationLeaderboardByLocationsRow
+	for rows.Next() {
+		var i ListMarketStationLeaderboardByLocationsRow
+		if err := rows.Scan(
+			&i.LocationID,
+			&i.SellOrders,
+			&i.BuyOrders,
+			&i.SellValue,
+			&i.BuyValue,
+			&i.UpdatedAt,
+			&i.OpenOrders,
+			&i.OpenValue,
+			&i.TradeWorth,
 		); err != nil {
 			return nil, err
 		}
