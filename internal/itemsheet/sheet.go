@@ -95,6 +95,7 @@ type Row struct {
 	names    int64 // unitTypeID or unitGroupID: Value is named after the read
 	unitID   int64
 	unitName string
+	category int64 // the attribute's dump category, for RowKind
 }
 
 // SkillLine is one required skill; Depth 0 is the type's own
@@ -268,7 +269,7 @@ func (sh *Sheet) buildSections(ctx context.Context, q Querier, attrs []db.ListIt
 			continue
 		}
 		sh.values[a.AttributeID] = a.Value
-		row := Row{AttributeID: a.AttributeID, Name: a.Name, Label: a.DisplayName, Raw: a.Value, HighIsGood: a.HighIsGood != 0, unitID: a.UnitID, unitName: a.UnitName}
+		row := Row{AttributeID: a.AttributeID, Name: a.Name, Label: a.DisplayName, Raw: a.Value, HighIsGood: a.HighIsGood != 0, unitID: a.UnitID, unitName: a.UnitName, category: a.CategoryID}
 		switch a.UnitID {
 		case unitTypeID:
 			typeIDs = append(typeIDs, int64(a.Value))
