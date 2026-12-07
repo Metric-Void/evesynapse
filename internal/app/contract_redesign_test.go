@@ -334,8 +334,8 @@ func TestContractPanelAbyssal(t *testing.T) {
 		"Abyssal Test Damage", "[Roll 45/100]",
 		"Our abyssal estimate: 205.00\u00a0M ISK",
 		"Mutaplasmid Attributes", "Est Range: 180.00\u00a0M – 240.00\u00a0M ISK",
-		"Damage Multiplier", "&#43;18.0% (80%)",
-		"Capacitor Need", "CPU", `data-w="80"`, `data-w="2"`)
+		"Damage Multiplier", `attr-delta">&#43;18.0%`, `attr-pos">80%`,
+		"Capacitor Need", "CPU", `attr-rollbar-fill" width="80"`, `attr-rollbar-fill" width="2"`)
 }
 
 // TestContractPanelUnchangedRollsHidden pins the

@@ -375,6 +375,21 @@ off.
   row's `Fig` puts the workbench's `data-fit-fig` hook on its layer.
   The full grid takes its host's text size. Classes: `.attr-resists` (`--full`), `.attr-res`,
   `.attr-rc.res-<em|th|kin|exp>`, `.attr-rbar` (`data-w` width).
+- **`{{template "ui-rolls" .}}`** takes an `itemsheet.RollsView`: a
+  mutated (abyssal) item's rolls, each an `AttrRow` with its glyph,
+  short roll name (`itemsheet.RollLabel`, the names the contract roll
+  filters use), value, change and good or bad. Compact
+  (`Rolled.Compact`, `Rolled.Changed`) has no bars, for appraisal lines,
+  item rows and tooltips; full (`Rolled.Full`, `Rolled.DerivedView`)
+  adds where each roll landed in its mutaplasmid's band, as a figure
+  and an SVG bar filled with the `roll-bar-grad` gradient (base.html).
+  Build the view with `itemsheet.LoadRolled(ctx, queries, items,
+  name)`: stored `abyssal_items` rows in, `*itemsheet.Rolled` by item
+  id out (rolls, derived figures, score), each source module's sheet
+  read once. One parser (`ParseRolls`, `ParsePercentiles`,
+  `ParseDerived`) and one score text (`ScoreText` "84 / 100",
+  `ScoreTag` "Roll 84/100") serve every page. Classes: `.attr-rolls`
+  (`--full`), `.attr-delta`, `.attr-pos`, `.attr-rollbar`.
 - **`{{template "ui-item-stats" .}}`** takes an
   `itemsheet.ItemStatsView`: the inspectors' stats block (slot, slot
   counts, resists, top rows), built by `app.buildItemBasicStats(ctx,

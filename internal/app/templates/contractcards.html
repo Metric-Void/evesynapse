@@ -27,16 +27,11 @@
         {{if .EstRange}}<span class="cs-dhead-id">Est Range: {{.EstRange}}</span>{{end}}
       </div>
       {{if gt (len $p.Telemetry) 1}}<p class="cs-tel-name">{{.Name}}{{if .RollTag}} · {{.RollTag}}{{end}}</p>{{end}}
-      {{range .Rolls}}
-      <div class="cs-attr">
-        <div class="cs-attr-r"><span class="cs-attr-n">{{.Name}}</span><span class="cs-attr-v {{if .Good}}pos{{else}}neg{{end}}">{{.Figure}}{{if .HasPct}} ({{.Pct}}%){{end}}</span></div>
-        {{if .HasPct}}<div class="cs-telbar"><span data-w="{{.Pct}}"></span></div>{{end}}
-      </div>
-      {{end}}
+      {{template "ui-rolls" .Rolls}}
       {{if .Full}}{{with .Panel}}
       <div class="cd-abnotes">
         <p class="cd-abfrom">Mutated from {{itemLink .SourceTypeID .SourceName}} with {{itemLink .MutatorTypeID .MutatorName}}.</p>
-        {{range .Derived}}<div class="cs-attr"><div class="cs-attr-r"><span class="cs-attr-n">{{.Label}}</span><span class="cs-attr-v pos">{{.Value}} ({{.Pct}}%)</span></div><div class="cs-telbar"><span data-w="{{.Pct}}"></span></div></div>{{end}}
+        {{with .Rolled}}{{template "ui-rolls" .DerivedView}}{{end}}
         {{if .HasScore}}<p class="cd-abscore">Roll score <strong>{{.ScoreText}}</strong></p>{{end}}
         {{if .HasEstimate}}<p class="cd-abest">{{template "abyssal-howto" "Our estimate"}}: <strong>{{.Estimate}} ISK</strong>{{if .HasRange}}<span class="muted"> · likely {{.EstLow}} – {{.EstHigh}} ISK</span>{{end}}{{if .BasisLabel}}<span class="cd-abbasis">{{.BasisLabel}}</span>{{end}}</p>{{end}}
         {{if .NoEstimate}}<p class="muted">{{.NoEstimate}}</p>{{end}}

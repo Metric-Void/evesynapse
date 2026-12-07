@@ -31,6 +31,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
 
@@ -965,6 +966,9 @@ type resultLine struct {
 	// it reads from the line's tier.
 	Sell, Buy, Split, Mark modeFig
 	Fixed                  bool
+	// Rolls are a mutated item's rolls in compact form, loaded when
+	// the result is shown (rollsLineCap lines at most).
+	Rolls itemsheet.RollsView
 }
 
 // modeFig is one line's figures under one basis, formatted.
@@ -1275,6 +1279,10 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 			maxLine = ln.LineValue
 		}
 	}
+	rolled, moreRolls := app.lineRolls(ctx, snap.Lines)
+	if moreRolls {
+		v.Notes = append(v.Notes, fmt.Sprintf("Rolls are shown for the first %d mutated items.", rollsLineCap))
+	}
 	counts := map[string]int{}
 	globalCounts := map[string]int{}
 	for _, ln := range snap.Lines {
@@ -1323,6 +1331,9 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 				}
 			}
 		}
+		if ln.ItemID > 0 {
+			rl.Rolls = rolled[ln.ItemID].Compact()
+		}
 		v.Lines = append(v.Lines, rl)
 	}
 	var parts []string
@@ -1336,6 +1347,34 @@ func (app *page) buildResult(ctx context.Context, snap *snapshot) *resultView {
 	}
 	v.TierMix = strings.Join(parts, ", ")
 	return v
+}
+
+// lineRolls loads the rolls of the result's mutated lines: those that
+// name an item whose rolls have landed, the first rollsLineCap of them.
+// more reports that further such lines were left without a block.
+func (app *page) lineRolls(ctx context.Context, lines []snapLine) (rolled map[int64]*itemsheet.Rolled, more bool) {
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, ln := range lines {
+		if ln.ItemID <= 0 || ln.RollsPending || seen[ln.ItemID] {
+			continue
+		}
+		if len(ids) == rollsLineCap {
+			more = true
+			break
+		}
+		seen[ln.ItemID] = true
+		ids = append(ids, ln.ItemID)
+	}
+	if len(ids) == 0 {
+		return nil, false
+	}
+	rows, err := app.queries.ListAbyssalItemsByIDs(ctx, ids)
+	if err != nil {
+		logging.Errorf("appraisal: line rolls: %v", err)
+		return nil, false
+	}
+	return itemsheet.LoadRolled(ctx, app.queries, rows, nil), more
 }
 
 // --- storage ---------------------------------------------------------------
@@ -1681,6 +1720,10 @@ func (app *page) savedBasisText(ctx context.Context, row db.UserAppraisal) strin
 }
 
 const savedPageSize = 20
+
+// rollsLineCap bounds how many mutated lines of one result get their
+// rolls block, so a large paste costs a fixed number of queries.
+const rollsLineCap = 25
 
 func savedPageURL(activeID int64, param string, cursorID int64) string {
 	v := url.Values{}

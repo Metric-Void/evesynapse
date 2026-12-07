@@ -11,7 +11,10 @@
      ui-resists     an itemsheet.ResistsView: defense layers with four
                     resist cells, compact or Full.
      ui-item-stats  an itemsheet.ItemStatsView: the inspectors' stats
-                    block (slot, slot counts, resists, top rows). */}}
+                    block (slot, slot counts, resists, top rows).
+     ui-rolls       an itemsheet.RollsView: a mutated item's rolls, each
+                    with its glyph, value and change; Full adds where
+                    the roll landed in its mutaplasmid's band. */}}
 
 {{define "ui-item"}}{{with .}}<span class="itm itm--{{.SizeClass}}{{if .Truncate}} itm--trunc{{end}}{{if .NoIcon}} itm--noicon{{end}}">
   {{- if not .NoIcon}}<span class="itm-pic"><img class="itm-icon" src="{{.Src}}" alt="" width="{{.Px}}" height="{{.Px}}" loading="lazy" data-fallback-src="{{.Fallback}}">{{if .Pip}}<i class="itm-meta meta-{{.MetaTier}}" aria-hidden="true"></i>{{end}}</span>{{end -}}
@@ -62,3 +65,13 @@
   {{template "ui-resists" .ResistsView}}
   {{if .Lines}}<div class="attr-list attr-list--full">{{range .Lines}}{{template "ui-attr-row" .}}{{end}}</div>{{end}}
 </div>{{end}}{{end}}
+
+{{define "ui-rolls"}}{{with .}}{{if .Rows}}<div class="attr-list attr-rolls{{if .Full}} attr-rolls--full{{end}}">
+  {{$full := .Full}}{{range .Rows}}<div class="attr-row{{if .Kind}} k-{{.Kind}}{{end}}">
+    <svg class="attr-g" viewBox="0 0 16 16" aria-hidden="true">{{if .Kind}}<use href="#fg-{{.Kind}}"/>{{end}}</svg>
+    <span class="attr-k">{{.Label}}</span>
+    <span class="attr-v{{if .Changed}}{{if .Good}} good{{else}} bad{{end}}{{end}}"{{if .BaseValue}} title="Base {{.BaseValue}}"{{end}}>{{.Value}}{{if .Delta}} <small class="attr-delta">{{.Delta}}</small>{{end}}{{if and $full .HasRoll}} <small class="attr-pos">{{.RollPct}}%</small>{{end}}</span>
+    {{if and $full .HasRoll}}<svg class="attr-rollbar" viewBox="0 0 100 1" preserveAspectRatio="none" role="img" aria-label="{{.RollPct}}% of the way to the best roll"><rect class="attr-rollbar-bg" width="100" height="1"/><rect class="attr-rollbar-fill" width="{{.RollPct}}" height="1"/></svg>{{end}}
+  </div>{{end}}
+</div>{{end}}{{end}}{{end}}
+
