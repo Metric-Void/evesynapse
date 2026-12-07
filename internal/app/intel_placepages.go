@@ -28,10 +28,49 @@ import (
 // a not-in-the-star-map state.
 // ---------------------------------------------------------------------------
 
-// systemStationLine is one NPC station listed on a system page.
+// systemStationLine is one NPC station listed on a system or sibling
+// station page, enriched with its owning corporation, LP store offer
+// count, and swept market order-book figures when stored.
 type systemStationLine struct {
-	StationID int64
-	Name      string
+	StationID     int64
+	Name          string
+	OwnerCorpID   int64
+	OwnerCorpName string
+	LPOfferCount  int64
+	LPStoreURL    string
+	OpenOrders    string
+	OpenValue     string
+}
+
+// systemNeighborLine is one adjacent system connected by a stargate.
+type systemNeighborLine struct {
+	SystemID    int64
+	Name        string
+	Security    float64
+	RegionID    int64
+	Region      string
+	CrossRegion bool
+}
+
+// systemCostIndexRow is one stored industry cost index activity for a
+// solar system.
+type systemCostIndexRow struct {
+	Label string
+	Pct   string
+	Rate  float64
+}
+
+// stationMarketView is one station's stored order-book totals from
+// market_station_leaderboard.
+type stationMarketView struct {
+	OpenOrders string
+	SellOrders string
+	BuyOrders  string
+	OpenValue  string
+	SellValue  string
+	BuyValue   string
+	TradeWorth string
+	UpdatedAge string
 }
 
 // placeActivityView is one place's distilled activity figures,
@@ -92,13 +131,24 @@ func formatDayAvg(v float64) string {
 
 // systemPageView is the /system/ page body.
 type systemPageView struct {
-	SystemID int64
-	State    string // "ready" | "missing"
-	Name     string
-	Security float64 // shown EVE-style by secStatus
-	RegionID int64
-	Region   string
-	Stations []systemStationLine
+	SystemID        int64
+	State           string // "ready" | "missing"
+	Name            string
+	Security        float64 // shown EVE-style by secStatus
+	SecurityBand    string  // "High-sec" | "Low-sec" | "Null-sec" | "Wormhole"
+	ConstellationID int64
+	Constellation   string
+	RegionID        int64
+	Region          string
+	Neighbors       []systemNeighborLine
+	CostIndices     []systemCostIndexRow
+	CostIndicesAge  string
+	Stations        []systemStationLine
+	HasStationOwner bool
+	HasStationLP    bool
+	HasStationMkt   bool
+	MarketOrders    string
+	MarketValue     string
 	// Activity is the distilled activity block; nil until the
 	// collector has figures for the system.
 	Activity *placeActivityView
@@ -146,13 +196,32 @@ type systemReportGroup struct {
 
 // stationPageView is the /station/ page body.
 type stationPageView struct {
-	StationID int64
-	State     string // "ready" | "missing"
-	Name      string
-	SystemID  int64
-	System    string
-	RegionID  int64
-	Region    string
+	StationID       int64
+	State           string // "ready" | "missing"
+	Name            string
+	SystemID        int64
+	System          string
+	Security        float64
+	SecurityBand    string
+	HasSecurity     bool
+	ConstellationID int64
+	Constellation   string
+	RegionID        int64
+	Region          string
+	OwnerCorpID     int64
+	OwnerCorpName   string
+	OwnerLogoURL    string
+	LPOfferCount    int64
+	LPStoreURL      string
+	Market          *stationMarketView
+	CostIndices     []systemCostIndexRow
+	CostIndicesAge  string
+	SystemActivity  *placeActivityView
+	Camp            *systemCampView
+	OtherStations   []systemStationLine
+	OtherHasOwner   bool
+	OtherHasLP      bool
+	OtherHasMarket  bool
 }
 
 // handleSystemPage renders one solar system's SDE record.
@@ -350,11 +419,11 @@ func (app *Application) handleStationPage(w http.ResponseWriter, r *http.Request
 }
 
 // loadSystemView builds the render model for a system page from
-// the SDE tables. Cache-only; shared shape with loadStationView.
+// the SDE tables and stored activity/industry/market summaries. Cache-only.
 func (app *Application) loadSystemView(ctx context.Context, id int64) *systemPageView {
 	view := &systemPageView{SystemID: id, State: "missing"}
 
-	sys, err := app.queries.GetSDESystem(ctx, id)
+	sys, err := app.queries.GetSDESystemDetail(ctx, id)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logging.Errorf("system page: read system %d: %v", id, err)
@@ -365,18 +434,43 @@ func (app *Application) loadSystemView(ctx context.Context, id int64) *systemPag
 	view.State = "ready"
 	view.Name = sys.Name
 	view.Security = sys.Security
+	view.SecurityBand = securityBandLabel(sys.RegionID, sys.Security)
+	view.ConstellationID = sys.ConstellationID
 	view.RegionID = sys.RegionID
+	if sys.ConstellationID > 0 {
+		if c, cerr := app.queries.GetSDEConstellation(ctx, sys.ConstellationID); cerr == nil {
+			view.Constellation = c.Name
+		}
+	}
 	if region, rerr := app.queries.GetSDERegion(ctx, sys.RegionID); rerr == nil {
 		view.Region = region.Name
 	}
 
-	stations, serr := app.queries.ListSDEStationsBySystem(ctx, id)
-	if serr != nil {
-		logging.Errorf("system page: list stations for system %d: %v", id, serr)
-		return view
+	if neighbors, nerr := app.queries.ListSDESystemNeighbors(ctx, id); nerr == nil {
+		for _, n := range neighbors {
+			view.Neighbors = append(view.Neighbors, systemNeighborLine{
+				SystemID:    n.SystemID,
+				Name:        n.Name,
+				Security:    n.Security,
+				RegionID:    n.RegionID,
+				Region:      n.RegionName,
+				CrossRegion: n.RegionID > 0 && n.RegionID != sys.RegionID,
+			})
+		}
+	} else {
+		logging.Errorf("system page: neighbors for system %d: %v", id, nerr)
 	}
-	for _, st := range stations {
-		view.Stations = append(view.Stations, systemStationLine{StationID: st.StationID, Name: st.Name})
+
+	view.CostIndices, view.CostIndicesAge = app.loadSystemCostIndices(ctx, id)
+
+	var totalOrders int64
+	var totalValue float64
+	view.Stations, view.HasStationOwner, view.HasStationLP, view.HasStationMkt, totalOrders, totalValue = app.loadSystemStationLines(ctx, id, sys.RegionID, 0)
+	if totalOrders > 0 {
+		view.MarketOrders = esi.FormatInt(totalOrders)
+	}
+	if totalValue > 0 {
+		view.MarketValue = iskCompact(totalValue)
 	}
 
 	if stats, aerr := app.queries.GetSystemActivityStats(ctx, id); aerr == nil {
@@ -616,12 +710,12 @@ func (app *Application) systemIntelReports(ctx context.Context, names *killNames
 }
 
 // loadStationView builds the render model for a station page from
-// the SDE tables: the station, its system (linked), and the
-// region name as text. Cache-only.
+// stored SDE, LP store, market leaderboard, industry cost index, and
+// system activity tables. Cache-only (zero outbound ESI calls).
 func (app *Application) loadStationView(ctx context.Context, id int64) *stationPageView {
 	view := &stationPageView{StationID: id, State: "missing"}
 
-	st, err := app.queries.GetSDEStation(ctx, id)
+	st, err := app.queries.GetSDEStationDetail(ctx, id)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logging.Errorf("station page: read station %d: %v", id, err)
@@ -632,14 +726,228 @@ func (app *Application) loadStationView(ctx context.Context, id int64) *stationP
 	view.State = "ready"
 	view.Name = st.Name
 	view.SystemID = st.SystemID
-	if sys, serr := app.queries.GetSDESystem(ctx, st.SystemID); serr == nil {
+	view.OwnerCorpID = st.CorporationID
+	if st.CorporationID > 0 {
+		view.OwnerLogoURL = fmt.Sprintf("https://images.evetech.net/corporations/%d/logo?size=128", st.CorporationID)
+		if lp, lerr := app.queries.GetLPStoreCorp(ctx, st.CorporationID); lerr == nil {
+			if lp.Name != "" {
+				view.OwnerCorpName = lp.Name
+			}
+			if lp.OfferCount > 0 {
+				view.LPOfferCount = lp.OfferCount
+				view.LPStoreURL = "/market/lp/?corp=" + strconv.FormatInt(st.CorporationID, 10)
+			}
+		}
+		if view.OwnerCorpName == "" {
+			if name, ok := app.resolvedCorpName(ctx, st.CorporationID); ok && name != "" {
+				view.OwnerCorpName = name
+			}
+		}
+	}
+
+	if sys, serr := app.queries.GetSDESystemDetail(ctx, st.SystemID); serr == nil {
 		view.System = sys.Name
+		view.Security = sys.Security
+		view.SecurityBand = securityBandLabel(sys.RegionID, sys.Security)
+		view.HasSecurity = true
+		view.ConstellationID = sys.ConstellationID
 		view.RegionID = sys.RegionID
+		if sys.ConstellationID > 0 {
+			if c, cerr := app.queries.GetSDEConstellation(ctx, sys.ConstellationID); cerr == nil {
+				view.Constellation = c.Name
+			}
+		}
 		if region, rerr := app.queries.GetSDERegion(ctx, sys.RegionID); rerr == nil {
 			view.Region = region.Name
 		}
+		if lb, lerr := app.queries.GetMarketStationLeaderboardByLocation(ctx, db.GetMarketStationLeaderboardByLocationParams{
+			RegionID: sys.RegionID, LocationID: id,
+		}); lerr == nil && lb.OpenOrders > 0 {
+			view.Market = stationMarketViewOf(lb, time.Now().UTC())
+		} else if lerr != nil && !errors.Is(lerr, pgx.ErrNoRows) {
+			logging.Errorf("station page: market leaderboard %d: %v", id, lerr)
+		}
+		view.CostIndices, view.CostIndicesAge = app.loadSystemCostIndices(ctx, st.SystemID)
+		if stats, aerr := app.queries.GetSystemActivityStats(ctx, st.SystemID); aerr == nil {
+			view.SystemActivity = placeActivityViewOf(
+				stats.ShipKills1h, stats.PodKills1h, stats.NpcKills1h, stats.Jumps1h,
+				stats.ShipKills24h, stats.PodKills24h, stats.NpcKills24h, stats.Jumps24h,
+				stats.ShipKillsDay, stats.PodKillsDay, stats.NpcKillsDay, stats.JumpsDay,
+				stats.HoursCovered)
+		} else if !errors.Is(aerr, pgx.ErrNoRows) {
+			logging.Errorf("station page: system activity %d: %v", st.SystemID, aerr)
+		}
+		view.OtherStations, view.OtherHasOwner, view.OtherHasLP, view.OtherHasMarket, _, _ = app.loadSystemStationLines(ctx, st.SystemID, sys.RegionID, id)
 	}
 	return view
+}
+
+func securityBandLabel(regionID int64, sec float64) string {
+	if regionID >= 11000000 {
+		return "Wormhole"
+	}
+	_, tier := secRound(sec)
+	switch {
+	case tier >= 5:
+		return "High-sec"
+	case tier >= 1:
+		return "Low-sec"
+	default:
+		return "Null-sec"
+	}
+}
+
+var costIndexOrder = []struct {
+	key   string
+	label string
+}{
+	{"manufacturing", "Manufacturing"},
+	{"reaction", "Reactions"},
+	{"invention", "Invention"},
+	{"copying", "Copying"},
+	{"researching_material_efficiency", "Material efficiency"},
+	{"researching_time_efficiency", "Time efficiency"},
+}
+
+func (app *Application) loadSystemCostIndices(ctx context.Context, systemID int64) ([]systemCostIndexRow, string) {
+	rows, err := app.queries.ListIndustryCostIndicesForSystem(ctx, systemID)
+	if err != nil {
+		logging.Errorf("place page: cost indices for system %d: %v", systemID, err)
+		return nil, ""
+	}
+	if len(rows) == 0 {
+		return nil, ""
+	}
+	byAct := make(map[string]float64, len(rows))
+	var freshest time.Time
+	for _, r := range rows {
+		byAct[r.Activity] = r.CostIndex
+		if r.FetchedAt.After(freshest) {
+			freshest = r.FetchedAt
+		}
+	}
+	out := make([]systemCostIndexRow, 0, len(costIndexOrder))
+	for _, act := range costIndexOrder {
+		v, ok := byAct[act.key]
+		if !ok {
+			continue
+		}
+		out = append(out, systemCostIndexRow{
+			Label: act.label,
+			Pct:   fmt.Sprintf("%.2f%%", v*100),
+			Rate:  v,
+		})
+	}
+	age := ""
+	if !freshest.IsZero() {
+		age = ageText(time.Now().UTC(), freshest)
+	}
+	return out, age
+}
+
+func (app *Application) loadSystemStationLines(ctx context.Context, systemID, regionID, excludeStationID int64) (
+	lines []systemStationLine, hasOwner, hasLP, hasMarket bool, totalOrders int64, totalValue float64,
+) {
+	stations, err := app.queries.ListSDEStationsWithOwnerBySystem(ctx, systemID)
+	if err != nil {
+		logging.Errorf("place page: list stations for system %d: %v", systemID, err)
+		return nil, false, false, false, 0, 0
+	}
+	if len(stations) == 0 {
+		return nil, false, false, false, 0, 0
+	}
+	stationIDs := make([]int64, 0, len(stations))
+	corpIDs := make([]int64, 0, len(stations))
+	seenCorp := map[int64]bool{}
+	for _, st := range stations {
+		if st.StationID == excludeStationID {
+			continue
+		}
+		stationIDs = append(stationIDs, st.StationID)
+		if st.CorporationID > 0 && !seenCorp[st.CorporationID] {
+			seenCorp[st.CorporationID] = true
+			corpIDs = append(corpIDs, st.CorporationID)
+		}
+	}
+	if len(stationIDs) == 0 {
+		return nil, false, false, false, 0, 0
+	}
+
+	lpByCorp := map[int64]db.ListLPStoreCorpsByIDsRow{}
+	if len(corpIDs) > 0 {
+		if lpRows, lerr := app.queries.ListLPStoreCorpsByIDs(ctx, corpIDs); lerr == nil {
+			for _, r := range lpRows {
+				lpByCorp[r.CorporationID] = r
+			}
+		}
+	}
+
+	lbByStation := map[int64]db.ListMarketStationLeaderboardByLocationsRow{}
+	if regionID > 0 {
+		if lbRows, merr := app.queries.ListMarketStationLeaderboardByLocations(ctx, db.ListMarketStationLeaderboardByLocationsParams{
+			RegionID: regionID, LocationIds: stationIDs,
+		}); merr == nil {
+			for _, r := range lbRows {
+				lbByStation[r.LocationID] = r
+			}
+		}
+	}
+
+	for _, st := range stations {
+		if st.StationID == excludeStationID {
+			continue
+		}
+		line := systemStationLine{
+			StationID:   st.StationID,
+			Name:        st.Name,
+			OwnerCorpID: st.CorporationID,
+		}
+		if lp, ok := lpByCorp[st.CorporationID]; ok {
+			if lp.Name != "" {
+				line.OwnerCorpName = lp.Name
+			}
+			if lp.OfferCount > 0 {
+				line.LPOfferCount = lp.OfferCount
+				line.LPStoreURL = "/market/lp/?corp=" + strconv.FormatInt(st.CorporationID, 10)
+				hasLP = true
+			}
+		}
+		if line.OwnerCorpName == "" && st.CorporationID > 0 {
+			if name, ok := app.resolvedCorpName(ctx, st.CorporationID); ok && name != "" {
+				line.OwnerCorpName = name
+			}
+		}
+		if line.OwnerCorpName != "" {
+			hasOwner = true
+		}
+		if lb, ok := lbByStation[st.StationID]; ok && lb.OpenOrders > 0 {
+			line.OpenOrders = esi.FormatInt(lb.OpenOrders)
+			line.OpenValue = iskCompact(lb.OpenValue)
+			totalOrders += lb.OpenOrders
+			totalValue += lb.OpenValue
+			hasMarket = true
+		}
+		lines = append(lines, line)
+	}
+	return lines, hasOwner, hasLP, hasMarket, totalOrders, totalValue
+}
+
+func stationMarketViewOf(lb db.MarketStationLeaderboard, now time.Time) *stationMarketView {
+	v := &stationMarketView{
+		OpenOrders: esi.FormatInt(lb.OpenOrders),
+		SellOrders: esi.FormatInt(lb.SellOrders),
+		BuyOrders:  esi.FormatInt(lb.BuyOrders),
+		OpenValue:  iskCompact(lb.OpenValue),
+		SellValue:  iskCompact(lb.SellValue),
+		BuyValue:   iskCompact(lb.BuyValue),
+	}
+	if lb.TradeWorth > 0 {
+		v.TradeWorth = iskCompact(lb.TradeWorth)
+	}
+	if !lb.UpdatedAt.IsZero() {
+		v.UpdatedAge = ageText(now, lb.UpdatedAt)
+	}
+	return v
 }
 
 // linkPlace classifies a rendered location title for the name policy:

@@ -741,6 +741,23 @@ func (q *Queries) GetSDEStation(ctx context.Context, stationID int64) (GetSDESta
 	return i, err
 }
 
+const getSDEStationDetail = `-- name: GetSDEStationDetail :one
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+WHERE station_id = $1
+`
+
+func (q *Queries) GetSDEStationDetail(ctx context.Context, stationID int64) (SdeStation, error) {
+	row := q.db.QueryRow(ctx, getSDEStationDetail, stationID)
+	var i SdeStation
+	err := row.Scan(
+		&i.StationID,
+		&i.Name,
+		&i.SystemID,
+		&i.CorporationID,
+	)
+	return i, err
+}
+
 const getSDEStationOwner = `-- name: GetSDEStationOwner :one
 SELECT station_id, corporation_id FROM sde_stations WHERE station_id = $1
 `
@@ -806,6 +823,37 @@ func (q *Queries) GetSDESystemByName(ctx context.Context, lower string) (GetSDES
 		&i.Name,
 		&i.RegionID,
 		&i.Security,
+	)
+	return i, err
+}
+
+const getSDESystemDetail = `-- name: GetSDESystemDetail :one
+SELECT system_id, name, region_id, constellation_id, security, security_class, faction_id
+FROM sde_systems
+WHERE system_id = $1
+`
+
+type GetSDESystemDetailRow struct {
+	SystemID        int64   `json:"system_id"`
+	Name            string  `json:"name"`
+	RegionID        int64   `json:"region_id"`
+	ConstellationID int64   `json:"constellation_id"`
+	Security        float64 `json:"security"`
+	SecurityClass   string  `json:"security_class"`
+	FactionID       int64   `json:"faction_id"`
+}
+
+func (q *Queries) GetSDESystemDetail(ctx context.Context, systemID int64) (GetSDESystemDetailRow, error) {
+	row := q.db.QueryRow(ctx, getSDESystemDetail, systemID)
+	var i GetSDESystemDetailRow
+	err := row.Scan(
+		&i.SystemID,
+		&i.Name,
+		&i.RegionID,
+		&i.ConstellationID,
+		&i.Security,
+		&i.SecurityClass,
+		&i.FactionID,
 	)
 	return i, err
 }
@@ -2952,6 +3000,82 @@ func (q *Queries) ListSDEStationsBySystem(ctx context.Context, systemID int64) (
 	for rows.Next() {
 		var i ListSDEStationsBySystemRow
 		if err := rows.Scan(&i.StationID, &i.Name, &i.SystemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEStationsWithOwnerBySystem = `-- name: ListSDEStationsWithOwnerBySystem :many
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+WHERE system_id = $1
+ORDER BY name
+`
+
+func (q *Queries) ListSDEStationsWithOwnerBySystem(ctx context.Context, systemID int64) ([]SdeStation, error) {
+	rows, err := q.db.Query(ctx, listSDEStationsWithOwnerBySystem, systemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeStation
+	for rows.Next() {
+		var i SdeStation
+		if err := rows.Scan(
+			&i.StationID,
+			&i.Name,
+			&i.SystemID,
+			&i.CorporationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDESystemNeighbors = `-- name: ListSDESystemNeighbors :many
+SELECT s.system_id, s.name, s.security, s.region_id,
+       COALESCE(r.name, '')::text AS region_name
+FROM sde_system_jumps j
+JOIN sde_systems s ON s.system_id = j.to_system_id
+LEFT JOIN sde_regions r ON r.region_id = s.region_id
+WHERE j.from_system_id = $1
+ORDER BY s.name ASC, s.system_id ASC
+LIMIT 30
+`
+
+type ListSDESystemNeighborsRow struct {
+	SystemID   int64   `json:"system_id"`
+	Name       string  `json:"name"`
+	Security   float64 `json:"security"`
+	RegionID   int64   `json:"region_id"`
+	RegionName string  `json:"region_name"`
+}
+
+func (q *Queries) ListSDESystemNeighbors(ctx context.Context, fromSystemID int64) ([]ListSDESystemNeighborsRow, error) {
+	rows, err := q.db.Query(ctx, listSDESystemNeighbors, fromSystemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDESystemNeighborsRow
+	for rows.Next() {
+		var i ListSDESystemNeighborsRow
+		if err := rows.Scan(
+			&i.SystemID,
+			&i.Name,
+			&i.Security,
+			&i.RegionID,
+			&i.RegionName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

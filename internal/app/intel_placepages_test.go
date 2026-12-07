@@ -183,6 +183,69 @@ func TestSystemAndStationPages(t *testing.T) {
 	}
 }
 
+// TestSystemAndStationEnrichedPanels pins the enriched stored data on
+// /system/ and /station/ pages: constellation, stargate neighbors,
+// industry cost indexes, station owner/LP store, market leaderboard
+// totals, host system activity, and sibling stations, with zero
+// outbound ESI calls.
+func TestSystemAndStationEnrichedPanels(t *testing.T) {
+	transport := &countingTransport{}
+	app, conn, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Ceo")
+	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Ceo")
+	seedPlaceSDE(t, app)
+	seedPlaceStatsRows(t, app)
+
+	stmts := []string{
+		`INSERT INTO sde_constellations (constellation_id, name, region_id) VALUES (20000020, 'Kimotoro', 10000002) ON CONFLICT DO NOTHING`,
+		`UPDATE sde_systems SET constellation_id = 20000020 WHERE system_id IN (30000142, 30000143)`,
+		`UPDATE sde_stations SET corporation_id = 1000035 WHERE station_id = 60003760`,
+		`INSERT INTO sde_system_jumps (from_system_id, to_system_id) VALUES (30000142, 30000143)`,
+		`INSERT INTO industry_cost_indices (solar_system_id, activity, cost_index, fetched_at) VALUES
+			(30000142, 'manufacturing', 0.1688, NOW()),
+			(30000142, 'reaction', 0.0014, NOW())`,
+		`INSERT INTO lp_store_corps (corporation_id, name, state, offer_count) VALUES (1000035, 'Caldari Navy', 'ok', 310)`,
+		`INSERT INTO market_station_leaderboard (region_id, location_id, sell_orders, buy_orders, sell_value, buy_value, open_orders, open_value, trade_worth, updated_at)
+			VALUES (10000002, 60003760, 243548, 97766, 85340000000000, 14110000000000, 341314, 99450000000000, 10750000000000, NOW())`,
+	}
+	for _, stmt := range stmts {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed place enrichment: %v", err)
+		}
+	}
+
+	code, body := getPage(t, app, cookie, "/system/?system=30000142")
+	if code != http.StatusOK {
+		t.Fatalf("GET /system/: status %d", code)
+	}
+	mustContain(t, "/system/ enriched", body,
+		"Kimotoro", "Industry cost indexes", "Manufacturing", "16.88%", "Reactions", "0.14%",
+		"Stargate connections", `<a href="/system/?system=30000143">Perimeter</a>`,
+		"Caldari Navy", `href="/market/lp/?corp=1000035"`, "310 offers", "341,314")
+
+	code, body = getPage(t, app, cookie, "/station/?station=60003760")
+	if code != http.StatusOK {
+		t.Fatalf("GET /station/: status %d", code)
+	}
+	mustContain(t, "/station/ enriched", body,
+		"Kimotoro", "Caldari Navy", `corporations/1000035/logo?size=128`,
+		"310 LP offers", `href="/market/lp/?corp=1000035"`,
+		"Open orders", "341,314", "Sell order book", "Buy order book", "Trade worth",
+		"Industry cost indexes", "16.88%",
+		"System activity", "2,000",
+		"Other stations in Jita", "Jita 4 - Moon 10 - Hyasyoda Corporation Refinery")
+
+	if got := transport.calls.Load(); got != 0 {
+		t.Fatalf("handlers made %d outbound calls, want 0", got)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Swept surfaces.
 // ---------------------------------------------------------------------------
