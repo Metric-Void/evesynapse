@@ -83,14 +83,42 @@
   border: 1px solid var(--hairline); border-radius: var(--r-md); background: rgba(0, 0, 0, 0.35);
 }
 .item-art img { display: block; width: 128px; height: 128px; }
-.ib-id { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ib-id { flex: 1 1 18rem; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .ib-title { margin: 0; font-size: var(--fs-3xl); text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
-.ib-acts { --l-gap: var(--space-2) var(--space-4); }
+.ib-tags { flex-wrap: wrap; flex-wrap: balance; }
+.ib-tag-accent { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 50%, transparent); }
+.ib-tag-phys { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.ib-acts { --l-gap: var(--space-2); }
+.ib-col-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
+.ib-desc .mailbody { max-inline-size: 68ch; }
 .ib-desc .mailbody p { margin: 0 0 0.55rem; line-height: 1.55; }
 .ib-desc .mailbody p:last-child { margin-bottom: 0; }
 .ib-hubs { width: 100%; }
 .ib-hubs .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ib-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin-block-end: var(--space-3); }
+.ib-panel-head > h3 { margin: 0; }
+.ib-recipe-meta { display: grid; gap: 0; margin-block-end: var(--space-3); }
+.ib-meta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: 0.35rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm); }
+.ib-meta-k { color: var(--muted); }
+.ib-meta-v { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-inline-size: 0; }
+.ib-num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.ib-times { --l-gap: var(--space-2); margin-block-end: var(--space-3); }
+.ib-time-chip { display: inline-flex; align-items: baseline; gap: 0.45rem; padding: 0.25rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); font-size: var(--fs-sm); }
+.ib-time-chip small { color: var(--muted); }
+.ib-time-chip strong { color: var(--text-bright); font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: var(--fw-num); }
+.ib-mat-table { width: 100%; font-size: var(--fs-sm); }
+.ib-mat-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ib-mat-table tfoot th { text-align: left; color: var(--muted); font-weight: normal; padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); }
+.ib-mat-table tfoot td { padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); color: var(--text-bright); }
+.ib-sub-label { margin: var(--space-3) 0 var(--space-1); color: var(--muted); font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase; }
+.ib-sub-label:first-of-type { margin-top: 0; }
+.ib-linklist { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: 0; }
+.ib-linklist > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 0.3rem 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-sm); min-inline-size: 0; }
+.ib-linklist > li:last-child { border-bottom: 0; }
+.ib-icon-sm { width: 24px; height: 24px; }
+.ib-skill-chips { --l-gap: var(--space-1); }
 .ib-uses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0 var(--space-3); }
+.ib-uses > li { justify-content: space-between; }
 
 /* A hull's public fits: the shared fit cards, without a picture
    (every card is this hull). */

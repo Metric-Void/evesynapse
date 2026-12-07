@@ -12,6 +12,9 @@
 @container page (width >= 56rem) {
   .is-pair:has(> :nth-child(2)) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
+@container page (width >= 48rem) {
+  .is-pair--even:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {
   margin: var(--space-3) 0 var(--space-1);
 }
@@ -34,10 +37,15 @@
 .is-dl dt { color: var(--muted); min-width: 0; }
 .is-dl dd { margin: 0; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .is-fits .is-dl dd { --l-gap: var(--space-1); justify-content: flex-end; font-family: inherit; }
-.is-sections { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.is-sections { columns: 1; column-gap: var(--space-4); }
 @container page (width >= 48rem) {
-  .is-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .is-sections { columns: 2; }
 }
+@container page (width >= 68rem) {
+  .is-sections { columns: 3; }
+}
+.is-sec { break-inside: avoid; margin-block-end: var(--space-4); }
+.is-sec:last-child { margin-block-end: 0; }
 
 /* Variations: one row per member, this type marked. Headers wrap
    so the table fits a desktop page; narrower boxes get the shared

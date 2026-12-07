@@ -20,12 +20,20 @@
   </section>{{end}}
 </div>{{end}}
 
-{{if .FitsTo}}<section class="l-panel is-fits">
-  <h3>Fits to</h3>
-  <dl class="is-dl">
-    {{range .FitsTo}}<div><dt>{{.Label}}</dt><dd class="l-cluster">{{range .Tags}}{{if .Link}}<a class="ib-tag" href="{{.Link}}">{{.Label}}</a>{{else}}<span class="ib-tag">{{.Label}}</span>{{end}}{{end}}</dd></div>{{end}}
-  </dl>
-</section>{{end}}
+{{if or .FitsTo .Skills}}<div class="is-pair is-pair--even">
+  {{if .FitsTo}}<section class="l-panel is-fits">
+    <h3>Fits to</h3>
+    <dl class="is-dl">
+      {{range .FitsTo}}<div><dt>{{.Label}}</dt><dd class="l-cluster">{{range .Tags}}{{if .Link}}<a class="ib-tag" href="{{.Link}}">{{.Label}}</a>{{else}}<span class="ib-tag">{{.Label}}</span>{{end}}{{end}}</dd></div>{{end}}
+    </dl>
+  </section>{{end}}
+  {{if .Skills}}<section class="l-panel is-skills">
+    <h3>Required skills{{if .SkillPilot}} <small>checked against {{.SkillPilot}}</small>{{end}}</h3>
+    <ul class="is-tree">
+      {{range .Skills}}<li class="is-d{{.Depth}}{{if .Mark}} is-{{.Mark}}{{end}}"><a href="/items/type/{{.SkillID}}/">{{.Name}}</a> <span class="is-lvl">Level {{.Level}}</span>{{if eq .Mark "ok"}} <span class="is-mark">Trained</span>{{else if eq .Mark "short"}} <span class="is-mark">{{if .Trained}}At level {{.Trained}}{{else}}Not trained{{end}}</span>{{end}}</li>{{end}}
+    </ul>
+  </section>{{end}}
+</div>{{end}}
 
 {{if .Sections}}<section class="l-panel is-attrs">
   <h3>Attributes</h3>
@@ -40,13 +48,6 @@
 {{with .Variations}}<section class="l-panel is-vars">
   <h3>Variations <small>{{len .Rows}}</small></h3>
   {{template "item-compare" .}}
-</section>{{end}}
-
-{{if .Skills}}<section class="l-panel is-skills">
-  <h3>Required skills{{if .SkillPilot}} <small>checked against {{.SkillPilot}}</small>{{end}}</h3>
-  <ul class="is-tree">
-    {{range .Skills}}<li class="is-d{{.Depth}}{{if .Mark}} is-{{.Mark}}{{end}}"><a href="/items/type/{{.SkillID}}/">{{.Name}}</a> <span class="is-lvl">Level {{.Level}}</span>{{if eq .Mark "ok"}} <span class="is-mark">Trained</span>{{else if eq .Mark "short"}} <span class="is-mark">{{if .Trained}}At level {{.Trained}}{{else}}Not trained{{end}}</span>{{end}}</li>{{end}}
-  </ul>
 </section>{{end}}
 {{end}}{{end}}
 

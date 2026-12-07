@@ -605,12 +605,24 @@ ORDER BY priority DESC,
     noted_at DESC NULLS LAST, type_id
 LIMIT sqlc.arg(row_limit)::bigint;
 -- name: ListSDEBlueprintsUsingMaterial :many
-SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, m.quantity AS material_quantity
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, m.quantity AS material_quantity, b.is_reaction
 FROM sde_blueprint_materials m
 JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
 WHERE m.material_type_id = $1
-ORDER BY b.product_type_id
-LIMIT 50;
+ORDER BY b.is_reaction DESC, b.product_type_id
+LIMIT 80;
+-- name: ListSDEInventionFromBlueprint :many
+SELECT blueprint_type_id, product_type_id, runs
+FROM sde_invention
+WHERE blueprint_type_id = $1
+ORDER BY product_type_id
+LIMIT 30;
+-- name: ListSDEInventionToBlueprint :many
+SELECT blueprint_type_id, product_type_id, runs
+FROM sde_invention
+WHERE product_type_id = $1
+ORDER BY blueprint_type_id
+LIMIT 20;
 
 -- ---------------------------------------------------------------------
 -- Fitting simulator (schema 029): dogma attribute/effect reads for
