@@ -162,11 +162,11 @@
   <button type="button" role="tab" data-plan-tab="cost" aria-selected="false">Cost flow</button>
   <span class="plan-legend"><small><i class="plan-dot plan-build"></i> build <i class="plan-dot plan-buy"></i> buy <i class="plan-dot plan-risk"></i> bottleneck <i class="plan-dot plan-crit"></i> selected / critical</small></span>
 </div>
-<div id="plan-tab-tree" role="tabpanel"><div class="plan-treecols"><div id="plan-map"><p><small>Loading the decision map…</small></p></div><aside class="plan-insp" id="plan-insp-sheet" data-sheet data-sheet-title="Node inspector"><div id="plan-inspector" aria-live="polite"></div></aside></div></div>
+<div id="plan-tab-tree" role="tabpanel"><div class="plan-treecols"><div id="plan-map">{{if .ChainMap}}{{template "chain-map" .ChainMap}}{{else}}<p><small>Loading the decision map…</small></p>{{end}}</div><aside class="plan-insp" id="plan-insp-sheet" data-sheet data-sheet-title="Node inspector"><div id="plan-inspector" aria-live="polite"></div></aside></div></div>
 <div id="plan-tab-time" role="tabpanel" hidden><div id="plan-gantt"><p><small>Loading the schedule…</small></p></div></div>
 <div id="plan-tab-buy" role="tabpanel" hidden><div id="plan-buylist"></div><div id="plan-hubsplit"></div></div>
 <div id="plan-tab-cost" role="tabpanel" hidden><div id="plan-fall"></div></div>
-<noscript><p><small>The tree, timeline and cost views need JavaScript.</small></p></noscript>
+<noscript><p><small>The decision map above works without JavaScript; the interactive tabs, timeline and cost flow need JavaScript.</small></p></noscript>
 {{if .Payload}}<script type="application/json" id="plan-data">{{.Payload}}</script>{{end}}
 </section>
 {{end}}

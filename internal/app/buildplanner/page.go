@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/chainmap"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
@@ -57,6 +58,7 @@ type planView struct {
 	BlueprintName  string
 	Payload        template.JS // plan JSON for the interactive tabs; "" when none
 	Meta           *planPayload
+	ChainMap       *chainmap.Map
 	Market         string // "guide" (The Forge) | a region id
 	MarketName     string // "The Forge" | the picked region's name
 	SystemName     string
@@ -559,6 +561,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	})
 	view.Payload = payload
 	view.Meta = meta
+	view.ChainMap = buildPlanChainMap(meta)
 	view.Market = meta.Market
 	view.MarketName = meta.MarketName
 	view.SystemName = meta.SystemName

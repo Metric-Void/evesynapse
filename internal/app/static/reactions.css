@@ -66,7 +66,6 @@
 .rx-cat-chip::before { content: ""; display: inline-block; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--rx-cat); margin-right: 0.35rem; vertical-align: middle; }
 .rx-cat-tag { display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--fs-xs); color: var(--text); white-space: nowrap; }
 .rx-cat-tag::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--rx-cat, var(--muted)); flex: none; }
-.rx-cat-card { border-top: 2px solid color-mix(in srgb, var(--rx-cat, var(--hairline)) 65%, transparent); }
 
 /* Clickable profit KPI tile + breakdown modal/fallback. */
 .rx-stat-link { text-decoration: none; color: inherit; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
@@ -131,59 +130,6 @@
 .rx-cats { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
 .rx-cat { display: inline-flex; align-items: center; gap: 0.3rem; }
 .rx-cat .chip { text-decoration: none; }
-
-/* The chain map: the Build Planner's decision map (plan.css cards,
-   chips and bars), drawn on the server. Stages sit side by side,
-   the target first, while the page has room for them, and stack
-   with the target on top when it does not. */
-.rx-map { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2.4rem; align-items: start; padding: 0.4rem 0.2rem 0.8rem; }
-.rx-map .plan-stage, .rx-map .plan-stage-cards, .rx-map .plan-node, .rx-map .plan-node-main { min-width: 0; }
-.rx-stage-h { margin: 0 0 var(--space-2); }
-.rx-stage-cards { max-height: none; overflow: visible; padding-left: 0.45rem; }
-/* The links: a line from the previous stage's cards into each later
-   stage, then a spine down the stage through every card's dot, so
-   every input reads as linked. plan.css hangs its one connector off
-   the stage at a fixed height, which suits its map without stage
-   headings; here each card draws its own piece, so the heading and
-   the card heights never misplace them. The first card's piece is an
-   elbow: the line in, then the spine down from its middle. The dot
-   (plan.css ::before) sits on the spine. */
-.rx-map { --rx-link: color-mix(in srgb, var(--muted) 60%, transparent); --rx-gap: 0.5rem; }
-.rx-map .plan-stage + .plan-stage::before { display: none; }
-.rx-map .plan-stage + .plan-stage .plan-node::before { z-index: 1; }
-.rx-map .plan-stage + .plan-stage .plan-node::after {
-  content: "";
-  position: absolute;
-  left: calc(-0.23rem - 0.5px);
-  width: 1px;
-  top: calc(var(--rx-gap) / -2);
-  bottom: calc(var(--rx-gap) / -2);
-  background: var(--rx-link);
-}
-.rx-map .plan-stage + .plan-stage .plan-node:first-child::after {
-  left: -3.1rem;
-  width: calc(3.1rem - 0.23rem + 0.5px);
-  top: 50%;
-  background: none;
-  border-top: 1px solid var(--rx-link);
-  border-right: 1px solid var(--rx-link);
-}
-.rx-map .plan-stage + .plan-stage .plan-node:last-child::after { bottom: 50%; }
-.rx-map .plan-stage + .plan-stage .plan-node:first-child:last-child::after { border-right: 0; }
-@container page (max-width: 46rem) {
-  .rx-map { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
-  .rx-map .plan-stage + .plan-stage .plan-node::after, .rx-map .plan-stage .plan-node::before { display: none; }
-  .rx-stage-cards { padding-left: 0; }
-}
-
-/* Chain map feeds line and click-path highlight. */
-.rx-feeds { font-size: var(--fs-xs); color: var(--muted); margin-top: 0.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.rx-map [data-rx-node] { cursor: pointer; transition: opacity 120ms ease, box-shadow 120ms ease; }
-.rx-map.rx-map-focus [data-rx-node] { opacity: 0.28; }
-.rx-map.rx-map-focus [data-rx-node].rx-node-active,
-.rx-map.rx-map-focus [data-rx-node].rx-node-rel { opacity: 1; }
-.rx-map.rx-map-focus [data-rx-node].rx-node-active { box-shadow: 0 0 0 1px var(--gold); }
-.rx-map.rx-map-focus [data-rx-node].rx-node-rel { box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent); }
 
 /* Schedule and per-pilot lists + compact Gantt timeline. */
 .rx-sched { container-type: inline-size; container-name: rx-sched; }

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"evesynapse/internal/app/chainmap"
 	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
@@ -107,6 +108,179 @@ func (app *planner) planFreeReactionSlots(ctx context.Context, chars []db.Charac
 		free += max(0, capSlots-used)
 	}
 	return free, total, known
+}
+
+// buildPlanChainMap builds the shared server-rendered decision map for
+// the Build Planner (matching the Optimized preset). Readers without
+// JavaScript see the complete stage map, costs and cross-planner links;
+// plan.js upgrades #plan-map in place when JavaScript is on.
+func buildPlanChainMap(meta *planPayload) *chainmap.Map {
+	if meta == nil || meta.Root == nil {
+		return nil
+	}
+	type entry struct {
+		node *planNodeDTO
+		dec  string
+		cost int64
+	}
+	byDepth := map[int][]entry{}
+	maxDepth := 0
+	var walk func(n *planNodeDTO, depth int, isRoot bool)
+	walk = func(n *planNodeDTO, depth int, isRoot bool) {
+		if n == nil {
+			return
+		}
+		dec := "buy"
+		switch {
+		case n.Short <= 0:
+			dec = "have"
+		case isRoot && n.Build:
+			dec = "build"
+		case n.Build:
+			if !n.DeltaOn || n.Delta >= 0 {
+				dec = "build"
+			}
+		}
+		cost := n.Buy
+		if dec == "build" {
+			cost = n.BuildCost
+		} else if dec == "have" {
+			cost = 0
+		}
+		byDepth[depth] = append(byDepth[depth], entry{node: n, dec: dec, cost: cost})
+		if depth > maxDepth {
+			maxDepth = depth
+		}
+		if dec == "build" {
+			for _, k := range n.Kids {
+				walk(k, depth+1, false)
+			}
+		}
+	}
+	walk(meta.Root, 0, true)
+
+	rxLinkFor := func(n *planNodeDTO) (href, cls, title string) {
+		if !meta.RxEnabled {
+			return "", "", ""
+		}
+		href = "/industry/reactions/plan/?target=" + strconv.FormatInt(n.ID, 10)
+		if n.Runs > 0 {
+			href += "&mode=runs&runs=" + strconv.FormatInt(n.Runs, 10)
+		}
+		if meta.RxFacility != "" {
+			href += "&fac=" + url.QueryEscape(meta.RxFacility)
+		}
+		if meta.Market != "" && meta.Market != "guide" {
+			href += "&region=" + url.QueryEscape(meta.Market)
+		}
+		cls = "cmap-rx-link"
+		title = "Open chain in Reaction Planner"
+		if meta.RxSlotsKnown {
+			if meta.RxSlotsFree > 0 {
+				cls += " cmap-rx-free"
+				title = strconv.Itoa(meta.RxSlotsFree) + " of " + strconv.Itoa(meta.RxSlotsTotal) + " reaction slots free: open chain in Reaction Planner"
+			} else {
+				cls += " cmap-rx-full"
+				title = "All " + strconv.Itoa(meta.RxSlotsTotal) + " reaction slots in use: open chain in Reaction Planner"
+			}
+		}
+		return href, cls, title
+	}
+
+	var stages []chainmap.Stage
+	for d := 0; d <= maxDepth; d++ {
+		rows := byDepth[d]
+		if len(rows) == 0 {
+			continue
+		}
+		topCost := int64(0)
+		for _, e := range rows {
+			if e.cost > topCost {
+				topCost = e.cost
+			}
+		}
+		label := "Materials"
+		switch {
+		case d == 0:
+			label = "Final assembly"
+		case d == 1 && maxDepth > 1:
+			label = "Sub-assemblies"
+		case d < maxDepth:
+			label = "Components"
+		}
+		st := chainmap.Stage{Depth: d, Label: label, Dense: len(rows) > 8}
+		for _, e := range rows {
+			n := e.node
+			c := chainmap.Card{TypeID: n.ID, Name: n.Name}
+			switch e.dec {
+			case "have":
+				c.Chip, c.Tone, c.Cost, c.Meta, c.HideBar = "HAVE", "have", "Covered", "covered by stock", true
+			case "build":
+				c.Chip, c.Tone = "BUILD", "build"
+				if n.Reaction {
+					c.Chip = "REACT"
+				}
+				c.Cost = iskCompactCents(e.cost)
+				c.Meta = strconv.FormatInt(n.Runs, 10) + " runs · " + planShortDur(n.TimeSec)
+			default:
+				c.Chip, c.Tone, c.BarTone = "BUY", "buy", "buy"
+				if n.Known {
+					c.Cost = iskCompactCents(e.cost)
+					c.Meta = esi.FormatInt(n.Short) + " × " + iskCompactCents(n.Unit)
+				} else {
+					c.Cost = "-"
+					c.Meta = esi.FormatInt(n.Short) + " units"
+				}
+			}
+			if !n.Build && n.Origin == "pi" {
+				c.Note = "Planetary interaction"
+				if n.OriginTier != "" {
+					c.Note += " · " + n.OriginTier
+				}
+				c.LinkHref = "/industry/pi/?product=" + url.QueryEscape(n.Name)
+				c.LinkLabel = "PI planner"
+			} else if n.Reaction {
+				href, cls, title := rxLinkFor(n)
+				c.LinkHref, c.LinkLabel, c.LinkClass, c.LinkTitle = href, "Reaction Planner", cls, title
+			} else if !n.Build && n.Origin == "reaction" {
+				c.Note = "Reaction product"
+				href, cls, title := rxLinkFor(n)
+				c.LinkHref, c.LinkLabel, c.LinkClass, c.LinkTitle = href, "Reaction Planner", cls, title
+			}
+			w := 0.0
+			if topCost > 0 && e.cost > 0 {
+				w = float64(e.cost) / float64(topCost) * 100
+			}
+			c.W = strconv.FormatFloat(w, 'f', 1, 64)
+			st.Cards = append(st.Cards, c)
+		}
+		stages = append(stages, st)
+	}
+	return &chainmap.Map{Stages: stages}
+}
+
+func planShortDur(sec int64) string {
+	if sec < 60 {
+		return strconv.FormatInt(sec, 10) + "s"
+	}
+	mins := sec / 60
+	if mins < 60 {
+		return strconv.FormatInt(mins, 10) + "m"
+	}
+	h := mins / 60
+	m := mins % 60
+	if h < 24 {
+		if m == 0 {
+			return strconv.FormatInt(h, 10) + "h"
+		}
+		return strconv.FormatInt(h, 10) + "h " + strconv.FormatInt(m, 10) + "m"
+	}
+	d := h / 24
+	h = h % 24
+	if h == 0 {
+		return strconv.FormatInt(d, 10) + "d"
+	}
+	return strconv.FormatInt(d, 10) + "d " + strconv.FormatInt(h, 10) + "h"
 }
 
 // cloneValues copies a query so a render can rewrite it.

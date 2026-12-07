@@ -68,28 +68,7 @@
     <h2 id="rx-chain-h">Reaction chain</h2>
     {{if $v.Cats}}<div class="rx-cats">{{range $v.Cats}}<span class="rx-cat"><span class="rx-cat-l rx-cat-tag rx-cat-{{.CatKey}}">{{.Label}}</span> <a class="chip{{if not .Bought}} on{{end}}" href="{{.ReactHref}}">React all</a> <a class="chip{{if .Bought}} on{{end}}" href="{{.BuyHref}}">Buy all</a></span>{{end}}</div>{{end}}
   </div>
-  <div class="rx-map" data-rx-map>
-    {{range $v.Map}}
-    <section class="plan-stage{{if .Dense}} plan-stage-dense{{end}}" data-depth="{{.Depth}}" aria-label="{{.Label}}">
-      <h3 class="rx-h rx-stage-h">{{.Label}}</h3>
-      <div class="plan-stage-cards rx-stage-cards">
-        {{range .Cards}}
-        <div class="plan-node {{if .Buy}}plan-buy{{else}}plan-build{{end}}{{if .Have}} plan-have{{end}}{{if .CatKey}} rx-cat-card rx-cat-{{.CatKey}}{{end}}" data-rx-node="{{.TypeID}}"{{if .FeedsIDs}} data-rx-feeds="{{.FeedsIDs}}"{{end}}{{if .UsesIDs}} data-rx-uses="{{.UsesIDs}}"{{end}}>
-          <div class="plan-node-main">
-            <div class="plan-node-top">
-              {{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}
-              <span class="plan-chips">{{if .ToggleHref}}<a class="plan-chip plan-chipbtn" href="{{.ToggleHref}}" aria-label="Switch {{.Name}} to {{.ToggleTo}}">{{.Chip}}</a>{{else}}<span class="plan-chip">{{.Chip}}</span>{{end}}{{if .Running}}<span class="plan-flag rx-flag-run">{{.Running}}</span>{{end}}</span>
-            </div>
-            <div class="plan-node-meta"><span class="plan-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
-            {{if .FeedsText}}<div class="rx-feeds">{{.FeedsText}}</div>{{end}}
-            <div class="plan-bar"><div class="plan-fill{{if .Buy}} plan-buy{{end}}" data-w="{{.W}}"></div></div>
-          </div>
-        </div>
-        {{end}}
-      </div>
-    </section>
-    {{end}}
-  </div>
+  {{template "chain-map" $v.Map}}
   <p class="field-hint">REACT makes a product from its inputs, BUY buys it; click a chip to switch or click a card to highlight its path. Each card prices the need it shows, after stock and running jobs, with job fees; bars compare the cards in a stage.</p>
 </section>
 

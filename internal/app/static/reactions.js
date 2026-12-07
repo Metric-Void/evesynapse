@@ -12,18 +12,18 @@
   }
 
   function wireMap(root) {
-    var map = root.querySelector("[data-rx-map]");
+    var map = root.querySelector("[data-cmap-interactive]");
     if (!map || map.dataset.rxBound) return;
     map.dataset.rxBound = "1";
 
-    var nodes = Array.prototype.slice.call(map.querySelectorAll("[data-rx-node]"));
+    var nodes = Array.prototype.slice.call(map.querySelectorAll("[data-cmap-node]"));
     var byID = {};
-    nodes.forEach(function (el) { byID[el.getAttribute("data-rx-node")] = el; });
+    nodes.forEach(function (el) { byID[el.getAttribute("data-cmap-node")] = el; });
 
     function clear() {
-      map.classList.remove("rx-map-focus");
+      map.classList.remove("cmap-focus");
       nodes.forEach(function (el) {
-        el.classList.remove("rx-node-active", "rx-node-rel");
+        el.classList.remove("cmap-active", "cmap-rel");
       });
     }
 
@@ -44,30 +44,30 @@
 
     map.addEventListener("click", function (ev) {
       if (ev.target.closest("a, button, input, select")) return;
-      var card = ev.target.closest("[data-rx-node]");
+      var card = ev.target.closest("[data-cmap-node]");
       if (!card) {
         clear();
         return;
       }
-      if (card.classList.contains("rx-node-active")) {
+      if (card.classList.contains("cmap-active")) {
         clear();
         return;
       }
-      var id = card.getAttribute("data-rx-node");
+      var id = card.getAttribute("data-cmap-node");
       var rel = {};
       rel[id] = true;
-      walk(id, "data-rx-feeds", rel);
-      walk(id, "data-rx-uses", rel);
-      map.classList.add("rx-map-focus");
+      walk(id, "data-cmap-feeds", rel);
+      walk(id, "data-cmap-uses", rel);
+      map.classList.add("cmap-focus");
       nodes.forEach(function (el) {
-        var nid = el.getAttribute("data-rx-node");
-        el.classList.toggle("rx-node-active", nid === id);
-        el.classList.toggle("rx-node-rel", nid !== id && !!rel[nid]);
+        var nid = el.getAttribute("data-cmap-node");
+        el.classList.toggle("cmap-active", nid === id);
+        el.classList.toggle("cmap-rel", nid !== id && !!rel[nid]);
       });
     });
 
     function onKey(ev) {
-      if (ev.key === "Escape" && map.classList.contains("rx-map-focus")) {
+      if (ev.key === "Escape" && map.classList.contains("cmap-focus")) {
         clear();
       }
     }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/chainmap"
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -60,7 +61,7 @@ type plannerView struct {
 
 	KPIs              []kpi
 	Breakdown         *profitBreakdown
-	Map               []stageCol
+	Map               chainmap.Map
 	Shop              []shopRow
 	Multibuy          string
 	ShopTotal         string
@@ -116,38 +117,6 @@ type kpi struct {
 	ActionLabel             string
 }
 
-// stageCol is one column of the chain map: every product at one
-// depth, the target on the left and the inputs to the right, the way
-// the Build Planner's decision map lays out a build.
-type stageCol struct {
-	Depth int
-	Label string
-	Dense bool
-	Cards []mapCard
-}
-
-// mapCard is one product in the chain map, in the Build Planner's
-// card form: name, decision chip, cost and facts, and a bar scaled
-// against the dearest card in its stage.
-type mapCard struct {
-	TypeID     int64
-	Name       string
-	CatKey     string
-	CatLabel   string
-	Chip       string // REACT | BUY
-	Buy        bool
-	Have       bool // stock or running jobs cover it
-	ToggleHref string
-	ToggleTo   string
-	Cost       string
-	Meta       string
-	FeedsText  string
-	FeedsIDs   string
-	UsesIDs    string
-	Running    string
-	W          string // bar width, percent
-	cost       float64
-}
 
 type shopRow struct {
 	TypeID int64
@@ -888,7 +857,7 @@ func groupedPct(v float64) string {
 // buildStages lays the chain out as the Build Planner's decision map
 // does: one column per depth, the target first. Each card prices the
 // need it shows: what is left after stock and running jobs.
-func (r *planRun) buildStages() []stageCol {
+func (r *planRun) buildStages() chainmap.Map {
 	p, v, g, target, plan, opt, pr, e, priced, choices := r.p, r.v, r.g, r.target, r.plan, r.opt, r.pr, r.ne, r.priced, r.choices
 	runRuns, runEnd := r.runRuns, r.runEnd
 
@@ -926,9 +895,6 @@ func (r *planRun) buildStages() []stageCol {
 		deepest = max(deepest, d)
 	}
 
-	// Number reaction stages in execution order (Step 1 = deepest stage
-	// with reactable items, counting up to Target). Pure raw-material
-	// columns stay "Raw materials".
 	hasReactAt := map[int]bool{}
 	for d := 0; d <= deepest; d++ {
 		for _, id := range byDepth[d] {
@@ -948,25 +914,31 @@ func (r *planRun) buildStages() []stageCol {
 		}
 	}
 
-	var out []stageCol
+	type rawCard struct {
+		card chainmap.Card
+		cost float64
+	}
+	var out []chainmap.Stage
 	for d := 0; d <= deepest; d++ {
-		col := stageCol{Depth: d}
+		col := chainmap.Stage{Depth: d}
 		cats := map[reactionplan.Category]bool{}
 		raw := false
 		group := map[int64]int{}
+		var cards []rawCard
 		for _, id := range byDepth[d] {
 			n := plan.Nodes[id]
-			c := mapCard{TypeID: id, Name: g.name(id), Chip: "BUY", Buy: true, cost: math.NaN()}
+			c := chainmap.Card{TypeID: id, Name: g.name(id), Chip: "BUY", Tone: "buy", BarTone: "buy"}
+			costVal := math.NaN()
+			have := false
 			if n.Category != "" {
 				c.CatKey = string(n.Category)
-				c.CatLabel = n.Category.Label()
 			}
 			var facts []string
 			switch {
 			case id == target:
-				c.Chip, c.Buy = "REACT", false
+				c.Chip, c.Tone, c.BarTone = "REACT", "build", ""
 				if priced {
-					c.cost = e.InputCost + e.JobFees
+					costVal = e.InputCost + e.JobFees
 				}
 				facts = append(facts, "x"+esi.FormatInt(n.Need)+" in "+plural(int(plan.TargetRuns), "run"))
 				toStart := plural(int(n.Runs), "run") + " to start"
@@ -974,7 +946,7 @@ func (r *planRun) buildStages() []stageCol {
 					toStart += ", revenue " + isk(e.Revenue)
 				}
 				facts = append(facts, toStart)
-				c.Have = n.Runs == 0
+				have = n.Runs == 0
 				group[id] = 0
 			case n.Reactable:
 				cats[n.Category] = true
@@ -984,8 +956,8 @@ func (r *planRun) buildStages() []stageCol {
 				facts = append(facts, "need "+esi.FormatInt(n.Need))
 				over := cloneOverrides(choices.Override)
 				if n.Formula != nil {
-					c.Chip, c.Buy, c.cost = "REACT", false, reactCost
-					c.Have = n.Need > 0 && n.Runs == 0
+					c.Chip, c.Tone, c.BarTone, costVal = "REACT", "build", "", reactCost
+					have = n.Need > 0 && n.Runs == 0
 					if n.Runs > 0 {
 						facts = append(facts, plural(int(n.Runs), "run"))
 					}
@@ -994,8 +966,8 @@ func (r *planRun) buildStages() []stageCol {
 					}
 					over[id], c.ToggleTo = false, "Buy"
 				} else {
-					c.cost = buyCost
-					c.Have = n.Need > 0 && n.ToBuy == 0
+					costVal = buyCost
+					have = n.Need > 0 && n.ToBuy == 0
 					over[id], c.ToggleTo = true, "React"
 				}
 				if n.FromStock > 0 {
@@ -1016,17 +988,20 @@ func (r *planRun) buildStages() []stageCol {
 				}
 				raw = true
 				if price := pr.Input[id]; price > 0 {
-					c.cost = float64(n.ToBuy) * price * (1 + pr.InputBroker)
+					costVal = float64(n.ToBuy) * price * (1 + pr.InputBroker)
 				}
 				facts = append(facts, "need "+esi.FormatInt(n.Need))
 				if n.FromStock > 0 {
 					facts = append(facts, esi.FormatInt(n.FromStock)+" in stock")
 				}
-				c.Have = n.Need > 0 && n.ToBuy == 0
+				have = n.Need > 0 && n.ToBuy == 0
 				group[id] = 2
 			}
+			if have {
+				c.Tone = "have"
+			}
 			if r := runRuns[id]; r > 0 {
-				c.Running = "RUNNING"
+				c.Flag = "RUNNING"
 				left := plural(int(r), "run") + " running"
 				if l := time.Until(runEnd[id]); l > 0 {
 					left += ", " + dur(int64(l.Seconds())) + " left"
@@ -1040,9 +1015,9 @@ func (r *planRun) buildStages() []stageCol {
 						pnames = append(pnames, g.name(pid))
 					}
 				}
-				c.FeedsText = "Feeds " + strings.Join(pnames, ", ")
+				c.Note = "Feeds " + strings.Join(pnames, ", ")
 				if len(parents) > 2 {
-					c.FeedsText += " (+" + strconv.Itoa(len(parents)-2) + ")"
+					c.Note += " (+" + strconv.Itoa(len(parents)-2) + ")"
 				}
 				c.FeedsIDs = joinIDs(parents)
 			}
@@ -1051,31 +1026,32 @@ func (r *planRun) buildStages() []stageCol {
 			}
 			c.Cost = "-"
 			switch {
-			case c.Have:
+			case have:
 				c.Cost = "Covered"
-			case !math.IsNaN(c.cost):
-				c.Cost = isk(c.cost)
+			case !math.IsNaN(costVal):
+				c.Cost = isk(costVal)
 			}
 			c.Meta = strings.Join(facts, " · ")
-			col.Cards = append(col.Cards, c)
+			cards = append(cards, rawCard{card: c, cost: costVal})
 		}
-		sort.SliceStable(col.Cards, func(i, j int) bool {
-			a, b := col.Cards[i], col.Cards[j]
-			if group[a.TypeID] != group[b.TypeID] {
-				return group[a.TypeID] < group[b.TypeID]
+		sort.SliceStable(cards, func(i, j int) bool {
+			a, b := cards[i], cards[j]
+			if group[a.card.TypeID] != group[b.card.TypeID] {
+				return group[a.card.TypeID] < group[b.card.TypeID]
 			}
 			return nanLow(a.cost) > nanLow(b.cost)
 		})
 		top := 0.0
-		for _, c := range col.Cards {
+		for _, c := range cards {
 			top = math.Max(top, nanLow(c.cost))
 		}
-		for i := range col.Cards {
+		for i := range cards {
 			w := 0.0
 			if top > 0 {
-				w = math.Max(0, nanLow(col.Cards[i].cost)) / top * 100
+				w = math.Max(0, nanLow(cards[i].cost)) / top * 100
 			}
-			col.Cards[i].W = strconv.FormatFloat(w, 'f', 1, 64)
+			cards[i].card.W = strconv.FormatFloat(w, 'f', 1, 64)
+			col.Cards = append(col.Cards, cards[i].card)
 		}
 		prefix := ""
 		if sn := stepNum[d]; sn > 0 {
@@ -1103,7 +1079,7 @@ func (r *planRun) buildStages() []stageCol {
 		col.Dense = len(col.Cards) > 8
 		out = append(out, col)
 	}
-	return out
+	return chainmap.Map{Interactive: true, Stages: out}
 }
 
 func nanLow(v float64) float64 {

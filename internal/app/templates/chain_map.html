@@ -1,0 +1,29 @@
+{{/* Shared server-rendered chain map (templates/chain_map.html,
+     static/chainmap.css). Both the Reaction Planner and the Build
+     Planner render their stage columns through this partial so layout,
+     connector lines and card geometry live in one place and work
+     without JavaScript. */}}
+{{define "chain-map"}}
+<div class="cmap"{{if .Interactive}} data-cmap-interactive{{end}}>
+  {{range .Stages}}
+  <section class="cmap-stage{{if .Dense}} cmap-stage-dense{{end}}" data-depth="{{.Depth}}" aria-label="{{.Label}}">
+    <h3 class="cmap-stage-h">{{.Label}}</h3>
+    <div class="cmap-cards">
+      {{range .Cards}}
+      <div class="cmap-node cmap-{{.Tone}}{{if .CatKey}} cmap-cat-card rx-cat-{{.CatKey}}{{end}}"{{if $.Interactive}} data-cmap-node="{{.TypeID}}"{{if .FeedsIDs}} data-cmap-feeds="{{.FeedsIDs}}"{{end}}{{if .UsesIDs}} data-cmap-uses="{{.UsesIDs}}"{{end}}{{end}}>
+        <div class="cmap-node-main">
+          <div class="cmap-node-top">
+            {{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}
+            <span class="cmap-chips">{{if .ToggleHref}}<a class="cmap-chip cmap-chipbtn" href="{{.ToggleHref}}" aria-label="Switch {{.Name}} to {{.ToggleTo}}">{{.Chip}}</a>{{else}}<span class="cmap-chip">{{.Chip}}</span>{{end}}{{if .Flag}}<span class="cmap-flag">{{.Flag}}</span>{{end}}</span>
+          </div>
+          <div class="cmap-node-meta"><span class="cmap-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
+          {{if or .Note .LinkHref}}<div class="cmap-note">{{if .Note}}<span>{{.Note}}</span>{{end}}{{if and .Note .LinkHref}} {{end}}{{if .LinkHref}}<a class="cmap-link{{if .LinkClass}} {{.LinkClass}}{{end}}" href="{{.LinkHref}}"{{if .LinkTitle}} title="{{.LinkTitle}}"{{end}}>{{.LinkLabel}}</a>{{end}}</div>{{end}}
+          {{if not .HideBar}}<div class="cmap-bar"><div class="cmap-fill{{if .BarTone}} cmap-fill-{{.BarTone}}{{end}}" data-w="{{.W}}"></div></div>{{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+{{end}}
