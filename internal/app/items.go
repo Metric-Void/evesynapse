@@ -220,9 +220,19 @@ type itemTypeDetail struct {
 	DescriptionPending bool          // asked for; fills in on a coming sync cycle
 	DescState          string        // "ready" | "empty" | "pending", drives the live-region fragment
 
-	BlueprintID int64           // != 0: manufacturable, link the planner
-	UsedIn      []itemUsedInRow // blueprints consuming this type, capped
-	UsedInMore  bool            // more blueprints use it than are listed
+	PhysTags []string // compact physical metadata: volume, batch size, mass, cargo
+
+	BlueprintID        int64           // != 0: manufacturable product, link the planner
+	BuildPlanURL       string          // /planner/?product=... (for blueprints and manufacturable products)
+	ReactionPlanURL    string          // /industry/reactions/plan/?target=... (for formulas and reaction products)
+	PIPlanURL          string          // /industry/pi/?product=... (for P1-P4 commodities)
+	Recipe             *itemRecipeView // blueprint, reaction formula, reaction product or manufacturing BOM
+	Reprocess          *itemReprocessView
+	PI                 *itemPIView
+	UsedIn             []itemUsedInRow // manufacturing blueprints consuming this type, capped
+	UsedInMore         bool            // more manufacturing blueprints use it than are listed
+	UsedInReactions    []itemUsedInRow // reaction formulas consuming this type
+	UsedInReactionsURL string          // /industry/reactions/?uses=... when reactions module is compiled in
 
 	// ContractSearchURL is the onward link to Contract Search
 	// filtered to exactly this type: the trade path for types
@@ -828,36 +838,6 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType) *
 	detail.IsShip = isShip
 	detail.Sheet = app.buildItemSheetView(ctx, typeID)
 
-	if bp, berr := app.queries.GetSDEBlueprintForProduct(ctx, typeID); berr == nil {
-		detail.BlueprintID = bp.BlueprintTypeID
-	}
-
-	if rows, uerr := app.queries.ListSDEBlueprintsUsingMaterial(ctx, typeID); uerr == nil {
-		if len(rows) > 50 {
-			rows, detail.UsedInMore = rows[:50], true
-		}
-		ids := make([]int64, 0, len(rows))
-		for _, row := range rows {
-			ids = append(ids, row.ProductTypeID)
-		}
-		names := map[int64]string{}
-		if nrows, nerr := app.queries.ListSDETypeNamesByIDs(ctx, ids); nerr == nil {
-			for _, n := range nrows {
-				names[n.TypeID] = n.Name
-			}
-		}
-		for _, row := range rows {
-			if names[row.ProductTypeID] == "" {
-				continue
-			}
-			detail.UsedIn = append(detail.UsedIn, itemUsedInRow{
-				ProductID:   row.ProductTypeID,
-				ProductName: names[row.ProductTypeID],
-				PerRun:      esi.FormatInt(row.MaterialQuantity),
-			})
-		}
-	} else {
-		logging.Errorf("items: list blueprints using %d: %v", typeID, uerr)
-	}
+	app.attachItemIndustry(ctx, detail, t)
 	return detail
 }

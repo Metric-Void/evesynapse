@@ -129,7 +129,7 @@ func TestItemPageLinksToContractSearch(t *testing.T) {
 	mustContain(t, "kryos blueprint page", body,
 		"Kryos Blueprint",
 		"Not traded on the market",
-		`<a href="/contracts/search/?item_type=991">Find contracts for this item</a>`,
+		`href="/contracts/search/?item_type=991">Find contracts for this item</a>`,
 	)
 
 	// A market-traded type carries the contract link beside
@@ -139,8 +139,8 @@ func TestItemPageLinksToContractSearch(t *testing.T) {
 		t.Fatalf("GET tritanium page: status %d", code)
 	}
 	mustContain(t, "tritanium page", body,
-		`<a href="/market/?type=34">Orders &amp; price history</a>`,
-		`<a href="/contracts/search/?item_type=34">Find contracts for this item</a>`,
+		`href="/market/?type=34">Orders &amp; price history</a>`,
+		`href="/contracts/search/?item_type=34">Find contracts for this item</a>`,
 	)
 }
 

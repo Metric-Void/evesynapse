@@ -216,6 +216,16 @@ func RowKind(section string, row Row) string {
 	if k := categoryKinds[row.category]; k != "" {
 		return k
 	}
+	switch section {
+	case "Electronic Warfare":
+		return KindEwar
+	case "Jump Drive":
+		return KindNavigation
+	case "Overheating":
+		return KindHeat
+	case "Bonuses":
+		return KindBonus
+	}
 	return strings.ToLower(section)
 }
 

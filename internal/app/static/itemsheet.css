@@ -6,14 +6,23 @@
    and the attribute sections go side by side once the page has the
    room. */
 /* The slot strip: eight small counts, as many across as fit. */
-.l-tiles.is-slots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); }
+.l-tiles.is-slots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .l-tiles.is-slots > .l-stat:first-child { grid-column: auto; }
 .is-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.is-side-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
+.is-side-stack > .l-panel:last-child { flex: 1 1 auto; }
 @container page (width >= 56rem) {
   .is-pair:has(> :nth-child(2)) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
+@container page (width >= 48rem) {
+  .is-pair--even:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {
   margin: var(--space-3) 0 var(--space-1);
+}
+:is(.is-bonuses, .is-attrs) h4 {
+  color: var(--text-bright);
+  font-weight: var(--fw-display);
 }
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h3 + :is(h4, div > h4:first-child), .is-sec > h4:first-child { margin-top: 0; }
 
@@ -34,10 +43,15 @@
 .is-dl dt { color: var(--muted); min-width: 0; }
 .is-dl dd { margin: 0; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .is-fits .is-dl dd { --l-gap: var(--space-1); justify-content: flex-end; font-family: inherit; }
-.is-sections { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.is-sections { columns: 1; column-gap: var(--space-4); }
 @container page (width >= 48rem) {
-  .is-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .is-sections { columns: 2; }
 }
+@container page (width >= 68rem) {
+  .is-sections { columns: 3; }
+}
+.is-sec { break-inside: avoid; margin-block-end: var(--space-4); }
+.is-sec:last-child { margin-block-end: 0; }
 
 /* Variations: one row per member, this type marked. Headers wrap
    so the table fits a desktop page; narrower boxes get the shared
@@ -63,3 +77,6 @@
 .is-mark { font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .is-ok .is-mark { color: var(--kept); }
 .is-short .is-mark { color: var(--lost); }
+.is-prereqs { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); }
+.is-prereqs > summary { cursor: pointer; color: var(--gold); font-size: var(--fs-sm); min-height: var(--tap); display: flex; align-items: center; }
+.is-prereqs[open] > summary { margin-block-end: var(--space-2); }

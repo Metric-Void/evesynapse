@@ -2043,12 +2043,12 @@ func (q *Queries) ListSDEBlueprintSkillsForBlueprints(ctx context.Context, bluep
 }
 
 const listSDEBlueprintsUsingMaterial = `-- name: ListSDEBlueprintsUsingMaterial :many
-SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, m.quantity AS material_quantity
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, m.quantity AS material_quantity, b.is_reaction
 FROM sde_blueprint_materials m
 JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id
 WHERE m.material_type_id = $1
-ORDER BY b.product_type_id
-LIMIT 50
+ORDER BY b.is_reaction DESC, b.product_type_id
+LIMIT 80
 `
 
 type ListSDEBlueprintsUsingMaterialRow struct {
@@ -2056,6 +2056,7 @@ type ListSDEBlueprintsUsingMaterialRow struct {
 	ProductTypeID    int64 `json:"product_type_id"`
 	ProductQuantity  int64 `json:"product_quantity"`
 	MaterialQuantity int64 `json:"material_quantity"`
+	IsReaction       bool  `json:"is_reaction"`
 }
 
 func (q *Queries) ListSDEBlueprintsUsingMaterial(ctx context.Context, materialTypeID int64) ([]ListSDEBlueprintsUsingMaterialRow, error) {
@@ -2072,6 +2073,7 @@ func (q *Queries) ListSDEBlueprintsUsingMaterial(ctx context.Context, materialTy
 			&i.ProductTypeID,
 			&i.ProductQuantity,
 			&i.MaterialQuantity,
+			&i.IsReaction,
 		); err != nil {
 			return nil, err
 		}
@@ -2390,6 +2392,74 @@ func (q *Queries) ListSDEGroupsInCategory(ctx context.Context, categoryID int64)
 			&i.TypeCount,
 			&i.PublishedCount,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEInventionFromBlueprint = `-- name: ListSDEInventionFromBlueprint :many
+SELECT blueprint_type_id, product_type_id, runs
+FROM sde_invention
+WHERE blueprint_type_id = $1
+ORDER BY product_type_id
+LIMIT 30
+`
+
+type ListSDEInventionFromBlueprintRow struct {
+	BlueprintTypeID int64 `json:"blueprint_type_id"`
+	ProductTypeID   int64 `json:"product_type_id"`
+	Runs            int64 `json:"runs"`
+}
+
+func (q *Queries) ListSDEInventionFromBlueprint(ctx context.Context, blueprintTypeID int64) ([]ListSDEInventionFromBlueprintRow, error) {
+	rows, err := q.db.Query(ctx, listSDEInventionFromBlueprint, blueprintTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEInventionFromBlueprintRow
+	for rows.Next() {
+		var i ListSDEInventionFromBlueprintRow
+		if err := rows.Scan(&i.BlueprintTypeID, &i.ProductTypeID, &i.Runs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEInventionToBlueprint = `-- name: ListSDEInventionToBlueprint :many
+SELECT blueprint_type_id, product_type_id, runs
+FROM sde_invention
+WHERE product_type_id = $1
+ORDER BY blueprint_type_id
+LIMIT 20
+`
+
+type ListSDEInventionToBlueprintRow struct {
+	BlueprintTypeID int64 `json:"blueprint_type_id"`
+	ProductTypeID   int64 `json:"product_type_id"`
+	Runs            int64 `json:"runs"`
+}
+
+func (q *Queries) ListSDEInventionToBlueprint(ctx context.Context, productTypeID int64) ([]ListSDEInventionToBlueprintRow, error) {
+	rows, err := q.db.Query(ctx, listSDEInventionToBlueprint, productTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEInventionToBlueprintRow
+	for rows.Next() {
+		var i ListSDEInventionToBlueprintRow
+		if err := rows.Scan(&i.BlueprintTypeID, &i.ProductTypeID, &i.Runs); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

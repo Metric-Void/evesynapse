@@ -172,7 +172,11 @@ func (s *Sheet) WithValues(vals map[int64]float64) *Sheet {
 
 // Attribute categories from the dump's dgmAttributeCategories, mapped
 // to the sections the sheet shows, in display order.
-var sectionOrder = []string{"Fitting", "Structure", "Armor", "Shield", "Capacitor", "Targeting", "Navigation", "Drones", "Weapon", "Miscellaneous"}
+var sectionOrder = []string{
+	"Fitting", "Structure", "Armor", "Shield", "Capacitor", "Targeting",
+	"Navigation", "Drones", "Weapon", "Electronic Warfare", "Mining",
+	"Jump Drive", "Overheating", "Bonuses", "Miscellaneous",
+}
 
 var sectionOfCategory = map[int64]string{
 	1:  "Fitting",
@@ -183,12 +187,21 @@ var sectionOfCategory = map[int64]string{
 	6:  "Targeting",
 	10: "Drones",
 	17: "Navigation",
+	25: "Electronic Warfare",
+	26: "Electronic Warfare",
+	27: "Electronic Warfare",
+	28: "Electronic Warfare",
 	29: "Weapon",
 	30: "Weapon",
 	34: "Weapon",
+	36: "Electronic Warfare",
+	37: "Bonuses",
 	38: "Drones",
 	39: "Weapon",
 	40: "Structure",
+	41: "Weapon",
+	51: "Mining",
+	52: "Overheating",
 }
 
 // Categories the sheet never shows: required skills (shown as the
@@ -196,9 +209,21 @@ var sectionOfCategory = map[int64]string{
 // AI, loot, graphics, reward and behavior attributes.
 var hiddenCategory = map[int64]bool{8: true, 9: true, 12: true, 19: true, 31: true, 32: true, 33: true, 42: true}
 
-// Attributes shown although their category is hidden.
+// Attributes placed in a specific section regardless of their dump
+// category (hidden fitting caps, rig/calibration and jump drive stats).
 var shownAnyway = map[int64]string{
-	1544: "Fitting", // max modules of this group fitted
+	1544: "Fitting",    // max modules of this group fitted
+	1132: "Fitting",    // calibration (upgradeCapacity)
+	1547: "Fitting",    // rig size
+	866:  "Jump Drive", // jumpDriveConsumptionType
+	867:  "Jump Drive", // jumpDriveRange
+	868:  "Jump Drive", // jumpDriveConsumptionAmount
+	869:  "Jump Drive", // jumpDriveDuration
+	898:  "Jump Drive", // jumpDriveCapacitorNeed
+	1001: "Jump Drive", // jumpPortalConsumptionMassFactor
+	1005: "Jump Drive", // jumpPortalCapacitorNeed
+	1981: "Jump Drive", // jumpHarmonicsModifier
+	1982: "Jump Drive", // jumpFatigueMultiplier
 }
 
 // sectionOf names the section an attribute shows under; false means

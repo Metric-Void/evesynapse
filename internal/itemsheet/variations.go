@@ -23,7 +23,9 @@ type AttrInfo struct {
 // does comes before what it costs to run and fit.
 var headlineOrder = map[string]int{
 	"Weapon": 0, "Shield": 1, "Armor": 2, "Structure": 3, "Navigation": 4,
-	"Targeting": 5, "Drones": 6, "Miscellaneous": 7, "Capacitor": 8, "Fitting": 9,
+	"Electronic Warfare": 4, "Mining": 4, "Targeting": 5, "Bonuses": 5,
+	"Drones": 6, "Jump Drive": 6, "Overheating": 7, "Miscellaneous": 7,
+	"Capacitor": 8, "Fitting": 9,
 }
 
 // VariationColumns picks the attributes a variation family's compare
