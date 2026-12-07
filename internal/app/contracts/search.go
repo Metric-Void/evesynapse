@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	"evesynapse/internal/eveimg"
+	"evesynapse/internal/itemsheet"
 	"fmt"
 	json "github.com/goccy/go-json"
 	"math"
@@ -2112,7 +2113,7 @@ func (app *mod) rowAbyssalFor(ctx context.Context, ab db.AbyssalItem, data *page
 		out.Score = int(ab.Score.Float64*100 + 0.5)
 		out.HasScore = true
 	}
-	pcts := parseAbyssalPercentiles(ab.Percentiles)
+	pcts := itemsheet.ParsePercentiles(ab.Percentiles)
 	maxW := 0.0
 	for _, w := range data.weights[ab.Family] {
 		if !w.PenaltyOnly && w.Weight > maxW {
@@ -2135,82 +2136,6 @@ func (app *mod) rowAbyssalFor(ctx context.Context, ab db.AbyssalItem, data *page
 		}
 	}
 	return out
-}
-
-// parseAbyssalPercentiles reads the stored percentile map
-// (attribute id as text -> 0..1).
-func parseAbyssalPercentiles(raw []byte) map[int64]float64 {
-	out := map[int64]float64{}
-	var m map[string]float64
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return out
-	}
-	for k, v := range m {
-		if id, err := strconv.ParseInt(k, 10, 64); err == nil {
-			out[id] = v
-		}
-	}
-	return out
-}
-
-var rollAttrDisplayNames = map[int64]string{
-	6:    "Capacitor Need",
-	9:    "Structure HP",
-	20:   "Velocity Bonus",
-	30:   "Powergrid",
-	37:   "Max Velocity",
-	50:   "CPU",
-	54:   "Optimal Range",
-	64:   "Damage Multiplier",
-	67:   "Capacitor Capacity",
-	68:   "Shield Boost Amount",
-	72:   "Cargo Capacity Bonus",
-	73:   "Cycle Time",
-	77:   "Mining Yield",
-	84:   "Armor Repair Amount",
-	90:   "Energy Transfer Amount",
-	97:   "Energy Neutralized",
-	99:   "Smartbomb Range",
-	114:  "EM Damage",
-	116:  "Explosive Damage",
-	117:  "Kinetic Damage",
-	118:  "Thermal Damage",
-	158:  "Falloff",
-	160:  "Tracking Speed",
-	204:  "Rate of Fire Bonus",
-	213:  "Missile Damage Bonus",
-	263:  "Shield Capacity",
-	265:  "Armor HP",
-	349:  "Falloff Bonus",
-	351:  "Optimal Range Bonus",
-	459:  "Drone Control Range",
-	554:  "Signature Radius Bonus",
-	767:  "Tracking Speed Bonus",
-	796:  "Mass Addition",
-	847:  "Explosion Velocity Bonus",
-	848:  "Explosion Radius Bonus",
-	974:  "Hull EM Resistance",
-	975:  "Hull Explosive Resistance",
-	976:  "Hull Kinetic Resistance",
-	977:  "Hull Thermal Resistance",
-	983:  "Signature Radius Penalty",
-	1159: "Armor HP Bonus",
-	1255: "Drone Damage Bonus",
-	1795: "Reload Time",
-	2044: "Falloff Effectiveness",
-	2267: "Energy Warfare Resistance",
-	2306: "Siege Missile Damage",
-	2307: "Siege Turret Damage",
-	2335: "Fighter Shield Capacity",
-	2336: "Fighter Velocity",
-	2337: "Fighter Rate of Fire",
-	2338: "Fighter Shield Recharge",
-	2346: "Siege Duration Reduction",
-	2347: "Siege Repair Amount",
-	3153: "Mining Waste Volume",
-	3154: "Mining Waste Probability",
-	5967: "Mining Critical Chance",
-	5969: "Mining Critical Yield",
 }
 
 // abyssalFamilyLabel prettifies a family slug for the filter
@@ -2245,7 +2170,7 @@ func capAttrDisplayName(attrID int64, sdeName string) string {
 // keep their capitals ("cpu" -> "CPU"). Display only -- the
 // stored name, and everything keyed on it, is untouched.
 func attrDisplayName(attrID int64, sdeName string) string {
-	if name, ok := rollAttrDisplayNames[attrID]; ok && name != "" {
+	if name := itemsheet.ShortRollLabel(attrID); name != "" {
 		return name
 	}
 	if sdeName == "" {
@@ -2465,40 +2390,20 @@ type detailLine struct {
 	Abyssal *abyssalPanel
 }
 
-type abyssalRoll struct {
-	Name    string
-	Value   string
-	Base    string
-	Delta   string
-	Good    bool
-	HasBase bool
-	// Changed is the stored roll's own verdict that it
-	// moved the stat: the rolled value differs from the
-	// base module's, read where both figures are in hand.
-	Changed bool
-	Pct     int // percentile in the mutaplasmid's band, 0..100
-	HasPct  bool
-}
-
-type abyssalDerivedRow struct {
-	Label string
-	Value string
-	Pct   int
-}
-
 type abyssalPanel struct {
 	SourceName    string
 	SourceTypeID  int64
 	MutatorName   string
 	MutatorTypeID int64
-	Rolls         []abyssalRoll
-	Derived       []abyssalDerivedRow
-	HasScore      bool
-	ScoreText     string // "87 / 100"
-	HasEstimate   bool
-	Estimate      string
-	EstLow        string
-	EstHigh       string
+	// Rolled is the item's rolls, its derived figures and score as
+	// every surface shows them (itemsheet.Rolled, ui-rolls).
+	Rolled      *itemsheet.Rolled
+	HasScore    bool
+	ScoreText   string // "87 / 100"
+	HasEstimate bool
+	Estimate    string
+	EstLow      string
+	EstHigh     string
 	// The stored range as figures, for surfaces that
 	// format it themselves (the drawer's telemetry head).
 	EstLowNum    float64
@@ -2648,30 +2553,17 @@ type panelLine struct {
 	Matched bool
 }
 
-// telemetryRoll is one mutaplasmid attribute in the
-// drawer's telemetry card: its name, the headline figure
-// (the roll's change against the base module where a base
-// is stored, else the raw value), which way good lies,
-// and where the roll sits in its band.
-type telemetryRoll struct {
-	Name   string
-	Figure string
-	Good   bool
-	Pct    int
-	HasPct bool
-}
-
 // telemetryView is one abyssal line's mutaplasmid card in
 // the drawer: the item it belongs to, its stored estimate
 // range and every rolled attribute that moved. A contract
 // carries one per abyssal line; the line's roll tag picks
 // which one shows.
 type telemetryView struct {
-	ItemID   int64  // the physical item ID, 0 when unknown
-	Name     string // the mutated module's name
-	RollTag  string // "Roll 86/100", "" when unscored
-	EstRange string // "180.0M – 240.0M ISK", "" when no range is stored
-	Rolls    []telemetryRoll
+	ItemID   int64               // the physical item ID, 0 when unknown
+	Name     string              // the mutated module's name
+	RollTag  string              // "Roll 86/100", "" when unscored
+	EstRange string              // "180.0M – 240.0M ISK", "" when no range is stored
+	Rolls    itemsheet.RollsView // the rolls with their band bars
 	// Full is the contract page's card: every roll (not only
 	// the ones that moved) and the stored panel's words.
 	Full  bool
@@ -2804,11 +2696,11 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 				Priced: l.LineValue != "",
 			}
 			if l.Abyssal != nil && l.Abyssal.HasScore {
-				pl.RollTag = "Roll " + strings.Replace(l.Abyssal.ScoreText, " / ", "/", 1)
+				pl.RollTag = l.Abyssal.Rolled.ScoreTag()
 			}
 			// Each abyssal line with rolls or a range gets its
 			// own telemetry card, in line order.
-			if a := l.Abyssal; a != nil && (len(a.Rolls) > 0 || a.HasRange) {
+			if a := l.Abyssal; a != nil && ((a.Rolled != nil && len(a.Rolled.Rows) > 0) || a.HasRange) {
 				out.Telemetry = append(out.Telemetry, telemetryCard(l, pl.RollTag, full))
 				pl.AbItemID = l.ItemID
 			}
@@ -2969,16 +2861,11 @@ func telemetryCard(l detailLine, rollTag string, full bool) telemetryView {
 		low := strings.TrimSuffix(formatShortISK(a.EstLowNum), " ISK")
 		tv.EstRange = low + " – " + formatShortISK(a.EstHighNum)
 	}
-	for _, rl := range a.Rolls {
-		if rl.HasBase && !rl.Changed && !full {
-			continue
-		}
-		tr := telemetryRoll{Name: rl.Name, Good: rl.Good, Pct: rl.Pct, HasPct: rl.HasPct}
-		tr.Figure = rl.Value
-		if rl.HasBase && rl.Delta != "" {
-			tr.Figure = rl.Delta
-		}
-		tv.Rolls = append(tv.Rolls, tr)
+	if full {
+		tv.Rolls = a.Rolled.Full()
+	} else {
+		tv.Rolls = a.Rolled.Changed()
+		tv.Rolls.Full = true
 	}
 	return tv
 }
@@ -3434,90 +3321,29 @@ func (app *mod) abyssalPanel(ctx context.Context, ab db.AbyssalItem) *abyssalPan
 		MutatorName:   app.deps.TypeNameOrID(ctx, ab.MutatorTypeID),
 		MutatorTypeID: ab.MutatorTypeID,
 	}
-	var rolls []struct {
-		AttributeID int64   `json:"attribute_id"`
-		Value       float64 `json:"value"`
-	}
-	if err := json.Unmarshal(ab.Attributes, &rolls); err != nil {
-		logging.Errorf("contract detail: abyssal attributes %d: %v", ab.ItemID, err)
+	// The rolls, derived figures and score through the shared model
+	// (itemsheet.LoadRolled): only the attributes the mutaplasmid
+	// moves, or for an item not yet scored the ones that differ from
+	// its source module, each with its kind, base, change and band.
+	rolled := itemsheet.LoadRolled(ctx, app.queries, []db.AbyssalItem{ab}, nil)[ab.ItemID]
+	if rolled == nil {
+		logging.Errorf("contract detail: abyssal attributes %d could not be read", ab.ItemID)
 		return panel
 	}
-	attrIDs := make([]int64, 0, len(rolls)+1)
-	for _, rl := range rolls {
-		attrIDs = append(attrIDs, rl.AttributeID)
-	}
-	if ab.CapAttributeID > 0 {
-		attrIDs = append(attrIDs, ab.CapAttributeID)
-	}
-	names := map[int64]db.ListSDEAttributeTypesByIDsRow{}
-	if rows, err := app.queries.ListSDEAttributeTypesByIDs(ctx, attrIDs); err == nil {
-		for _, row := range rows {
-			names[row.AttributeID] = row
-		}
-	}
-	base := map[int64]float64{}
-	if rows, err := app.queries.ListSDETypeAttributes(ctx, ab.SourceTypeID); err == nil {
-		for _, row := range rows {
-			base[row.AttributeID] = row.Value
-		}
-	}
-	// ESI returns every dogma attribute of a mutated item, rolled
-	// or not. Only the ones its mutaplasmid moves are rolls: the
-	// scorer stores a percentile for exactly those (it is the
-	// same test pricing uses), so a row needs one. An item not
-	// yet scored has none, and shows the attributes that differ
-	// from its source module instead.
-	pcts := parseAbyssalPercentiles(ab.Percentiles)
-	for _, rl := range rolls {
-		if _, ok := pcts[rl.AttributeID]; !ok {
-			if len(pcts) > 0 {
-				continue
-			}
-			if bv, ok := base[rl.AttributeID]; !ok || bv == rl.Value {
-				continue
-			}
-		}
-		row := abyssalRoll{Value: formatAttrValue(rl.Value)}
-		sdeName := ""
-		if at, ok := names[rl.AttributeID]; ok {
-			sdeName = at.Name
-		}
-		row.Name = attrDisplayName(rl.AttributeID, sdeName)
-		if p, ok := pcts[rl.AttributeID]; ok {
-			row.Pct = int(p*100 + 0.5)
-			row.HasPct = true
-		}
-		if bv, ok := base[rl.AttributeID]; ok {
-			row.HasBase = true
-			row.Base = formatAttrValue(bv)
-			row.Changed = rl.Value != bv
-			if bv != 0 {
-				pct := (rl.Value - bv) / absf(bv) * 100
-				row.Delta = fmt.Sprintf("%+.1f%%", pct)
-				good := pct > 0
-				if at, ok := names[rl.AttributeID]; ok && at.HighIsGood == 0 {
-					good = pct < 0
-				}
-				row.Good = good
-			}
-		}
-		panel.Rolls = append(panel.Rolls, row)
-	}
-	var derived []struct {
-		Label string  `json:"label"`
-		Value float64 `json:"value"`
-		Pct   float64 `json:"pct"`
-	}
-	if err := json.Unmarshal(ab.DerivedStats, &derived); err == nil {
-		for _, d := range derived {
-			panel.Derived = append(panel.Derived, abyssalDerivedRow{
-				Label: d.Label, Value: formatAttrValue(d.Value), Pct: int(d.Pct*100 + 0.5),
-			})
-		}
-	}
-	if ab.Score.Valid {
+	rolled.SourceName, rolled.MutatorName = panel.SourceName, panel.MutatorName
+	panel.Rolled = rolled
+	if rolled.HasScore {
 		panel.HasScore = true
-		panel.ScoreText = fmt.Sprintf("%d / 100", int(ab.Score.Float64*100+0.5))
+		panel.ScoreText = rolled.ScoreText()
+	}
+	pcts := itemsheet.ParsePercentiles(ab.Percentiles)
+	names := map[int64]db.ListSDEAttributeTypesByIDsRow{}
+	if ab.CapAttributeID > 0 {
+		if rows, err := app.queries.ListSDEAttributeTypesByIDs(ctx, []int64{ab.CapAttributeID}); err == nil {
+			for _, row := range rows {
+				names[row.AttributeID] = row
+			}
+		}
 	}
 	if ab.ScoredAt.Valid {
 		panel.ScoredNote = "Scored " + app.deps.AgeText(ab.ScoredAt.Time)
@@ -3651,13 +3477,6 @@ func formatAttempts(v float64) string {
 		return fmt.Sprintf("%.0f", v)
 	}
 	return fmt.Sprintf("%.1f", v)
-}
-
-func absf(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // formatAttrValue renders a dogma attribute value compactly:

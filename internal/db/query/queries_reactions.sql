@@ -1,0 +1,45 @@
+-- ---------------------------------------------------------------------
+-- Reactions tool: demand figures for formula products and saved
+-- facilities (user_industry_facilities, schema 227).
+-- ---------------------------------------------------------------------
+-- name: ListReactionDemand :many
+-- The stored 7-day traded figures for a set of types in one region:
+-- daily volume and ISK traded, the VWAPs and trend for the value read.
+SELECT type_id, avg_vol_7d, isk_traded_7d, traded_avg_7d, traded_avg_30d, ma_trend_pct, volatility_30d
+FROM market_region_stats
+WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+-- name: ListUserIndustryFacilities :many
+SELECT id, user_id, name, structure_id, system_id, hull_type_id, activity, me_rig, te_rig,
+       facility_tax_pct, sci_override_pct, is_default, created_at, updated_at
+FROM user_industry_facilities
+WHERE user_id = $1
+ORDER BY activity, is_default DESC, name, id
+LIMIT 200;
+-- name: InsertUserIndustryFacility :one
+INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
+                                      me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id;
+-- name: UpdateUserIndustryFacility :exec
+UPDATE user_industry_facilities
+SET name = $3, structure_id = $4, system_id = $5, hull_type_id = $6, activity = $7, me_rig = $8, te_rig = $9,
+    facility_tax_pct = $10, sci_override_pct = $11, is_default = $12, updated_at = now()
+WHERE id = $1 AND user_id = $2;
+-- name: ClearUserIndustryFacilityDefault :exec
+-- One default per activity: setting a new one clears the others.
+UPDATE user_industry_facilities SET is_default = FALSE, updated_at = now()
+WHERE user_id = $1 AND activity = $2 AND id <> $3 AND is_default;
+-- name: DeleteUserIndustryFacility :exec
+DELETE FROM user_industry_facilities WHERE id = $1 AND user_id = $2;
+-- name: ListReactionCostIndexMedians :many
+-- The median reaction cost index per security band over the systems
+-- that run reactions (above the index floor every idle system sits
+-- on): the presets' SCI when no system is picked. Read once an hour.
+SELECT CAST(CASE WHEN s.system_id BETWEEN 31000000 AND 31999999 THEN 'wh'
+                 WHEN s.security <= 0 THEN 'null' ELSE 'low' END AS text) AS band,
+       CAST(percentile_cont(0.5) WITHIN GROUP (ORDER BY i.cost_index) AS float8) AS median
+FROM industry_cost_indices i
+JOIN sde_systems s ON s.system_id = i.solar_system_id
+WHERE i.activity = 'reaction' AND s.security < 0.45
+  AND i.cost_index > (SELECT MIN(f.cost_index) FROM industry_cost_indices f WHERE f.activity = 'reaction')
+GROUP BY 1;

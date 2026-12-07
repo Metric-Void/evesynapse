@@ -1,0 +1,58 @@
+{{/* Shared by the Reactions pages: the pilot picker with each pilot's
+     reaction slots, and the facility and price fields every page's
+     form carries. Each takes the page's .Ctx. */}}
+{{define "rx-head"}}
+<div class="l-head rx-head">
+  {{with .Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
+  <div class="l-head-sum rx-slots">
+    {{if .Chars}}
+      {{range .Chars}}<span class="lchip rx-chip{{if eq .Free 0}} full{{end}}"><span class="rx-chip-name">{{.Name}}</span> <span class="rx-chip-free">{{.Free}}/{{.Max}} free</span></span>{{end}}
+      <span class="rx-slot-sum"><b>{{.SlotsFree}}</b> free of {{.SlotsMax}} reaction slots (<a href="{{.RunningHref}}">{{.SlotsRunning}} running</a>)</span>
+    {{else}}
+      <span class="field-hint">Sign in to fill in your reaction slots, running jobs, stock and corporation refineries.</span>
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "rx-fields"}}
+{{if .Scope}}<input type="hidden" name="scope" value="{{.Scope}}">{{end}}
+<label class="rx-f rx-f-fac"><small>Facility</small>
+  <select name="fac" data-autosubmit>
+    {{$g := ""}}{{range .Facilities}}{{if ne .Group $g}}{{if $g}}</optgroup>{{end}}<optgroup label="{{.Group}}">{{$g = .Group}}{{end}}
+    <option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{if $g}}</optgroup>{{end}}
+  </select>
+</label>
+<label class="rx-f"><small>Inputs</small>
+  <select name="in" data-autosubmit>
+    <option value="ask"{{if eq .InBasis "ask"}} selected{{end}}>Cost to buy (sell orders)</option>
+    <option value="bid"{{if eq .InBasis "bid"}} selected{{end}}>Best Buy (your buy order)</option>
+  </select>
+</label>
+<label class="rx-f"><small>Output</small>
+  <select name="out" data-autosubmit>
+    <option value="ask"{{if eq .OutBasis "ask"}} selected{{end}}>Best Sell (sell order)</option>
+    <option value="bid"{{if eq .OutBasis "bid"}} selected{{end}}>Instant sale to buy orders</option>
+    <option value="mark"{{if eq .OutBasis "mark"}} selected{{end}}>Estimated value</option>
+  </select>
+</label>
+<label class="rx-f"><small>Market</small>
+  <select name="region" data-autosubmit>
+    {{range .Regions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+  </select>
+</label>
+<label class="rx-f"><small>Reactions skill</small>
+  <select name="rx" data-autosubmit>
+    <option value=""{{if not .LevelSet}} selected{{end}}>{{if .Chars}}From your pilots{{else}}V (assumed){{end}}</option>
+    {{$lv := .Level}}{{$set := .LevelSet}}{{range .Levels}}<option value="{{.}}"{{if and $set (eq . $lv)}} selected{{end}}>Level {{.}}</option>{{end}}
+  </select>
+</label>
+<label class="rx-f rx-f-num"><small>Haul ISK/m³</small>
+  <input type="number" name="haul" min="0" step="any" value="{{.HaulText}}" placeholder="0">
+</label>
+{{end}}
+
+{{define "rx-facsum"}}
+<p class="rx-facsum"><span>{{.FacSummary}}</span>{{if .Facility.SCINote}} <small>SCI: {{.Facility.SCINote}}</small>{{end}}</p>
+{{if .Facility.Warn}}<p class="warn-note">{{.Facility.Warn}}.</p>{{end}}
+{{end}}

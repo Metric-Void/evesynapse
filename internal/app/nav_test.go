@@ -266,11 +266,12 @@ func TestSectionGroups(t *testing.T) {
 		t.Errorf("pilot sub-row = %+v, want Assets and the active Wallet", psub)
 	}
 
-	// The industry strip: Production and Planetary, the
+	// The industry strip: Production, Reactions and Planetary, the
 	// colonies page in Planetary's sub-row.
 	itabs, isub := sectionTabsGrouped(navLinksFor("industry", "planets.html", 0), "industry")
 	wantITabs := []navLink{
 		{Href: "/industry/", Label: "Production"},
+		{Href: "/industry/reactions/", Label: "Reactions"},
 		{Href: "/planets/", Label: "Planetary", Active: true},
 	}
 	if len(itabs) != len(wantITabs) {
@@ -388,8 +389,9 @@ func TestNavGroupsMirror(t *testing.T) {
 			hrefs []string
 		}{
 			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/"}},
+			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/", "/industry/structures/"}},
 			{"Planetary", []string{"/planets/", "/industry/pi/"}},
-		}, 1, 0},
+		}, 2, 0},
 		{"market", "market_tradeideas.html", []struct {
 			label string
 			hrefs []string

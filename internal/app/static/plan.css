@@ -2,7 +2,7 @@
    buy list and waterfall for /planner/. Data colors are fixed
    hues (build green, buy blue, risk red, critical ember) so the
    coding survives every scheme; surfaces reuse theme variables. */
-#plan { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
+#plan, .rx-map { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
 /* The planner page sits on the layout framework (layout.css): the
    search in the page head, the plan's figures on stat tiles. Width
    decisions here measure the page (@container page), never the

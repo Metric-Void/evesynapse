@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"evesynapse/internal/eveimg"
 	"fmt"
 	"net/url"
@@ -224,29 +223,6 @@ func buildAssetSortHrefs(st assetPageState) map[string]string {
 	return out
 }
 
-// attachAssetInspectorLinks populates the onward links (Market Details,
-// Item Details, Contracts) and compact color-coded item stats on an
-// asset inspector panel.
-func parseAbyssalAttributes(raw json.RawMessage) map[int64]float64 {
-	if len(raw) == 0 {
-		return nil
-	}
-	var rolls []struct {
-		AttributeID int64   `json:"attribute_id"`
-		Value       float64 `json:"value"`
-	}
-	if err := json.Unmarshal(raw, &rolls); err != nil || len(rolls) == 0 {
-		return nil
-	}
-	out := make(map[int64]float64, len(rolls))
-	for _, r := range rolls {
-		if r.AttributeID > 0 {
-			out[r.AttributeID] = r.Value
-		}
-	}
-	return out
-}
-
 func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.AbyssalItem, sheets map[int64]*itemsheet.Sheet) *itemsheet.ItemStatsView {
 	baseTypeID := ab.SourceTypeID
 	if baseTypeID <= 0 {
@@ -259,9 +235,13 @@ func (app *Application) buildAbyssalBasicStats(ctx context.Context, ab db.Abyssa
 			sheets[baseTypeID] = sh
 		}
 	}
-	return app.buildItemBasicStatsFromSheet(ctx, baseTypeID, sh, parseAbyssalAttributes(ab.Attributes))
+	rolls, _ := itemsheet.ParseRolls(ab.Attributes)
+	return app.buildItemBasicStatsFromSheet(ctx, baseTypeID, sh, rolls)
 }
 
+// attachAssetInspectorLinks populates the onward links (Market Details,
+// Item Details, Contracts) and compact color-coded item stats on an
+// asset inspector panel.
 func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *assetInspector, itemID, typeID int64, isBPC bool) {
 	if insp == nil || typeID <= 0 {
 		return
@@ -310,7 +290,7 @@ func (app *Application) attachAssetInspectorLinks(ctx context.Context, insp *ass
 				insp.ContractsHref = "/contracts/search/?family=" + url.QueryEscape(ab.Family)
 			}
 			if ab.Score.Valid {
-				insp.RollScore = fmt.Sprintf("%d / 100", int(ab.Score.Float64*100+0.5))
+				insp.RollScore = itemsheet.ScoreText(ab.Score.Float64)
 			}
 			if ab.EstValue.Valid && ab.EstValue.Float64 > 0 && insp.ValueText == "" {
 				insp.ValueText = assetISK(ab.EstValue.Float64)
@@ -1025,7 +1005,7 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 						row.ContractsHref = "/contracts/search/?family=" + url.QueryEscape(ab.Family)
 					}
 					if ab.Score.Valid {
-						row.RollScore = fmt.Sprintf("Roll %d/100", int(ab.Score.Float64*100+0.5))
+						row.RollScore = itemsheet.ScoreTag(ab.Score.Float64)
 					}
 					row.Stats = app.buildAbyssalBasicStats(ctx, *ab, baseSheets)
 				}

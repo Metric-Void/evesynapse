@@ -144,6 +144,21 @@ span.itm-name { color: var(--text-bright, var(--text)); }
 .attr-list--lined .attr-g { align-self: center; }
 .attr-list--lined .attr-v { font-family: var(--font-num); overflow-wrap: anywhere; }
 
+/* Rolls (ui-rolls): a mutated item's rolls, the change beside the
+   value; full adds the band position, its figure and a bar under the
+   row filling toward the best end (the roll-bar gradient in base.html). */
+.attr-rolls .attr-row { align-items: baseline; }
+.attr-rolls .attr-g { align-self: center; }
+.attr-delta, .attr-pos { font-size: var(--fs-2xs); }
+.attr-pos { color: var(--muted); }
+.attr-rolls--full { gap: 0.45rem; }
+.attr-rolls--full .attr-row { row-gap: 0.25rem; font-size: var(--fs-sm); }
+.attr-rollbar { grid-column: 1 / -1; display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
+.attr-rollbar-bg { fill: rgb(255 255 255 / 0.10); }
+.attr-rollbar-fill { fill: url(#roll-bar-grad); }
+.roll-grad-a { stop-color: var(--v-info, #06b6d4); }
+.roll-grad-b { stop-color: var(--v-good, #34d399); }
+
 /* --- The stats block (ui-item-stats) ----------------------------- */
 .itm-stats { display: grid; gap: 0.5rem; }
 .itm-stats-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; }
