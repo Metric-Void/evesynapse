@@ -109,6 +109,7 @@ type Config struct {
 	ranviaCacheDir           string         // RANVIA_CACHE_DIR, else systemd's CACHE_DIRECTORY: where Ranvia keeps its encrypted engine between starts
 	ranviaLogRefusals        bool           // RANVIA_LOG_REFUSALS=1: log each request Ranvia refuses, checks or slows
 	hubBookDir               string         // systemd's CACHE_DIRECTORY: where hub order books wait across a restart; "" keeps them in memory only
+	heapProfileDir           string         // where automatic heap profiles are written when heap use crosses the memory limit
 	lowRAMMode               bool           // LOW_RAM_MODE=1: low-RAM installs serve search from SQL with no in-memory search index (search_index.go); the derived-pack snapshot joins it when built
 	sdeAPIURL                string         // CCP's SDE API base URL, tenant included
 	fuzzworkBaseURL          string         // Fuzzwork market aggregate base URL (fallback prices)
@@ -445,6 +446,7 @@ func LoadConfig() (Config, error) {
 		ranviaURL:                  strings.TrimSpace(os.Getenv("RANVIA_URL")),
 		ranviaCacheDir:             ranviaCacheDir(),
 		hubBookDir:                 hubBookDir(),
+		heapProfileDir:             heapProfileDir(),
 		ranviaLogRefusals:          os.Getenv("RANVIA_LOG_REFUSALS") == "1",
 		sdeAPIURL:                  getenvDefault("EVE_SDE_API_URL", defaultSDEAPIURL),
 		fuzzworkBaseURL:            getenvDefault("EVE_FUZZWORK_BASE_URL", defaultFuzzworkBaseURL),
@@ -733,6 +735,16 @@ func hubBookDir() string {
 		return filepath.Join(strings.SplitN(dir, ":", 2)[0], "market")
 	}
 	return ""
+}
+
+// heapProfileDir is the profiles folder in the cache directory systemd
+// gives the service (CacheDirectory=), or a folder under os.TempDir()
+// without one.
+func heapProfileDir() string {
+	if dir := strings.TrimSpace(os.Getenv("CACHE_DIRECTORY")); dir != "" {
+		return filepath.Join(strings.SplitN(dir, ":", 2)[0], "profiles")
+	}
+	return filepath.Join(os.TempDir(), "evesynapse-profiles")
 }
 
 // ranviaCacheDir is RANVIA_CACHE_DIR, else the cache directory

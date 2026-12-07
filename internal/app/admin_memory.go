@@ -8,10 +8,17 @@ package app
 // ---------------------------------------------------------------------------
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
+	"runtime/pprof"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -248,4 +255,164 @@ func (app *Application) refreshMemoryBreakdown(now time.Time) {
 		x += pct
 	}
 	app.memView.Store(v)
+}
+
+// Automatic heap profile dump: watches Go heap in-use bytes via
+// runtime/metrics (no stop-the-world pause) and writes a pprof heap
+// profile to disk if heap use crosses the configured soft memory limit.
+const (
+	heapWatchTick    = 5 * time.Second
+	heapDumpCooldown = 15 * time.Minute
+	heapDumpKeep     = 5
+)
+
+type heapWatchdog struct {
+	dir       string
+	cooldown  time.Duration
+	keep      int
+	lastDump  time.Time
+	readInuse func() int64
+	readLimit func() int64
+	writeProf func(io.Writer) error
+}
+
+func newHeapWatchdog(dir string) *heapWatchdog {
+	return &heapWatchdog{
+		dir:       dir,
+		cooldown:  heapDumpCooldown,
+		keep:      heapDumpKeep,
+		readInuse: readHeapInuseBytes,
+		readLimit: func() int64 { return debug.SetMemoryLimit(-1) },
+		writeProf: pprof.WriteHeapProfile,
+	}
+}
+
+// readHeapInuseBytes returns Go's current HeapInuse (live objects plus
+// unused span bytes) via runtime/metrics without a stop-the-world pause.
+func readHeapInuseBytes() int64 {
+	samples := []metrics.Sample{
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+	}
+	metrics.Read(samples)
+	var total uint64
+	for _, s := range samples {
+		if s.Value.Kind() == metrics.KindUint64 {
+			total += s.Value.Uint64()
+		}
+	}
+	if total > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(total)
+}
+
+// check inspects heap use at now and writes a heap profile when heap
+// in-use bytes reach or exceed the finite memory limit and the cooldown
+// has elapsed. Returns the written path when a profile was written.
+func (w *heapWatchdog) check(now time.Time) (string, error) {
+	if w.dir == "" {
+		return "", nil
+	}
+	limit := w.readLimit()
+	if limit <= 0 || limit == math.MaxInt64 {
+		return "", nil
+	}
+	inuse := w.readInuse()
+	if inuse < limit {
+		return "", nil
+	}
+	if !w.lastDump.IsZero() && now.Sub(w.lastDump) < w.cooldown {
+		return "", nil
+	}
+	path, err := w.dump(now)
+	if err != nil {
+		return "", err
+	}
+	w.lastDump = now
+	logging.Warnf("memory: heap in use %s crossed limit %s; wrote heap profile to %s (%d goroutines)",
+		humanBytes(inuse), humanBytes(limit), path, runtime.NumGoroutine())
+	return path, nil
+}
+
+func (w *heapWatchdog) dump(now time.Time) (string, error) {
+	if err := os.MkdirAll(w.dir, 0o750); err != nil {
+		return "", fmt.Errorf("create heap profile dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(w.dir, "heap-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create temp heap profile: %w", err)
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := w.writeProf(tmp); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("write heap profile: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("close heap profile: %w", err)
+	}
+	name := fmt.Sprintf("heap-%s.pprof", now.UTC().Format("20060102-150405"))
+	finalPath := filepath.Join(w.dir, name)
+	if err := os.Rename(tmpName, finalPath); err != nil {
+		return "", fmt.Errorf("rename heap profile: %w", err)
+	}
+	cleanup = false
+	pruneHeapProfiles(w.dir, w.keep)
+	return finalPath, nil
+}
+
+// pruneHeapProfiles removes the oldest heap-*.pprof files in dir beyond
+// keep so automatic dumps stay bounded on disk.
+func pruneHeapProfiles(dir string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if strings.HasPrefix(n, "heap-") && strings.HasSuffix(n, ".pprof") {
+			names = append(names, n)
+		}
+	}
+	if len(names) <= keep {
+		return
+	}
+	sort.Strings(names)
+	for _, n := range names[:len(names)-keep] {
+		_ = os.Remove(filepath.Join(dir, n))
+	}
+}
+
+// runHeapWatchdog polls heap use on heapWatchTick until ctx ends.
+func (app *Application) runHeapWatchdog(ctx context.Context) {
+	dir := app.cfg.heapProfileDir
+	if dir == "" {
+		dir = heapProfileDir()
+	}
+	w := newHeapWatchdog(dir)
+	tick := time.NewTicker(heapWatchTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			if _, err := w.check(now); err != nil {
+				logging.Warnf("memory: automatic heap profile failed: %v", err)
+			}
+		}
+	}
 }
