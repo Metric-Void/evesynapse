@@ -90,7 +90,7 @@
 .ib-tag-phys { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .ib-acts { --l-gap: var(--space-2); }
 .ib-col-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
-.ib-desc-hubs { align-items: start; }
+.ib-col-stack > .l-panel:last-child { flex: 1 1 auto; }
 .ib-desc .mailbody { max-inline-size: 68ch; }
 .ib-desc .mailbody p { margin: 0 0 0.55rem; line-height: 1.55; }
 .ib-desc .mailbody p:last-child { margin-bottom: 0; }
@@ -109,8 +109,9 @@
 .ib-time-chip strong { color: var(--text-bright); font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: var(--fw-num); }
 .ib-mat-table { width: 100%; font-size: var(--fs-sm); }
 .ib-mat-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ib-mat-table tfoot th { text-align: left; color: var(--muted); font-weight: normal; padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); }
-.ib-mat-table tfoot td { padding-block-start: var(--space-2); border-top: 1px solid var(--hairline); color: var(--text-bright); }
+.ib-mat-table tfoot th, .ib-mat-table tfoot td { background: var(--surface-inset); padding-block: var(--space-2); border-top: 1px solid var(--hairline); }
+.ib-mat-table tfoot th { text-align: left; color: var(--text); font-weight: normal; }
+.ib-mat-table tfoot td { color: var(--text-bright); }
 .ib-sub-label { margin: var(--space-3) 0 var(--space-1); color: var(--muted); font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase; }
 .ib-sub-label:first-of-type { margin-top: 0; }
 .ib-linklist { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: 0; }
