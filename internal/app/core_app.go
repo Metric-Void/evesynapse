@@ -1166,6 +1166,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		// only (a description not stored yet is not queued).
 		r.With(anonPages).Get("/", app.handleItems)
 		r.With(anonPages).Get("/type/{typeID}/", app.handleItemType)
+		r.With(anonPages).Get("/type/{typeID}/section/{section}", app.handleItemSectionFragment)
 		r.With(anonPages).Get("/type/{typeID}/card.png", app.handleItemCard)
 		r.With(anonPages).Get("/sheet/{file}", app.handleItemSheetJSON)
 		r.With(anonPages).Get("/compare/{file}", app.handleItemCompareJSON)

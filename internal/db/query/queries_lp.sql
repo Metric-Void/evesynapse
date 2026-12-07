@@ -302,5 +302,8 @@ LEFT JOIN lp_offer_values v
  AND v.corporation_id = o.corporation_id
  AND v.offer_id = o.offer_id
 WHERE o.type_id = sqlc.arg(type_id)::bigint
-ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC
-LIMIT 26;
+ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC, o.offer_id ASC
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+
+-- name: CountLPOffersForType :one
+SELECT COUNT(*) FROM lp_offers WHERE type_id = $1;

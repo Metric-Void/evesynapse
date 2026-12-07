@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -270,4 +271,17 @@ func TestItemPageSpecialtySections(t *testing.T) {
 		"LP Store offers", "Federal Defense Union",
 		"10,000", "4,000,000.00", "Warp Scrambler I", "495.00",
 		`href="/market/lp/?item=Federation&#43;Navy&#43;Warp&#43;Scrambler&amp;minvol=0"`)
+
+	// 8. Section fragment endpoint returns the data-frag-root panel with noindex header.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/items/type/3300/section/unlocks?page=1", nil)
+	app.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unlocks fragment: status %d", rec.Code)
+	}
+	if got := rec.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+		t.Errorf("unlocks fragment X-Robots-Tag = %q, want noindex, nofollow", got)
+	}
+	mustContain(t, "/items/type/3300/section/unlocks", rec.Body.String(),
+		`id="ib-unlocks" data-frag-root`, "Fixture Cruiser Blueprint")
 }

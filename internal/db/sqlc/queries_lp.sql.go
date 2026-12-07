@@ -32,6 +32,17 @@ func (q *Queries) CountLPOfferValuesUnpriced(ctx context.Context, arg CountLPOff
 	return count, err
 }
 
+const countLPOffersForType = `-- name: CountLPOffersForType :one
+SELECT COUNT(*) FROM lp_offers WHERE type_id = $1
+`
+
+func (q *Queries) CountLPOffersForType(ctx context.Context, typeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countLPOffersForType, typeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteLPOfferRequirementsByCorp = `-- name: DeleteLPOfferRequirementsByCorp :exec
 DELETE FROM lp_offer_requirements WHERE corporation_id = $1
 `
@@ -379,13 +390,15 @@ LEFT JOIN lp_offer_values v
  AND v.corporation_id = o.corporation_id
  AND v.offer_id = o.offer_id
 WHERE o.type_id = $2::bigint
-ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC
-LIMIT 26
+ORDER BY o.lp_cost ASC, o.isk_cost ASC, c.name ASC, o.corporation_id ASC, o.offer_id ASC
+LIMIT $4::bigint OFFSET $3::bigint
 `
 
 type ListLPOffersForTypeParams struct {
-	RegionID int64 `json:"region_id"`
-	TypeID   int64 `json:"type_id"`
+	RegionID  int64 `json:"region_id"`
+	TypeID    int64 `json:"type_id"`
+	RowOffset int64 `json:"row_offset"`
+	RowLimit  int64 `json:"row_limit"`
 }
 
 type ListLPOffersForTypeRow struct {
@@ -405,7 +418,12 @@ type ListLPOffersForTypeRow struct {
 // NPC loyalty store offers for one item type, joined with stored
 // per-region valuation when available. Uses lp_offers_type_idx.
 func (q *Queries) ListLPOffersForType(ctx context.Context, arg ListLPOffersForTypeParams) ([]ListLPOffersForTypeRow, error) {
-	rows, err := q.db.Query(ctx, listLPOffersForType, arg.RegionID, arg.TypeID)
+	rows, err := q.db.Query(ctx, listLPOffersForType,
+		arg.RegionID,
+		arg.TypeID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/go-chi/chi/v5"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -20,6 +23,12 @@ const (
 	sdeGroupMutaplasmid = 1964
 	sdeCategoryModule   = 7
 	sdeCategoryDrone    = 18
+
+	// Page sizes for in-place paginated item sections.
+	itemUnlocksPerPage       = 48
+	itemUsedInPerPage        = 48
+	itemLPOffersPerPage      = 25
+	itemAbyssalCompatPerPage = 24
 )
 
 // industryStructureIDs are the Upwell engineering complexes and
@@ -32,8 +41,74 @@ var industryStructureIDs = map[int64]bool{
 	35836: true, // Tatara
 }
 
-// itemSkillProfileView is the training profile and bounded unlock list
-// shown on a skill item page (category 16).
+// itemSectionPages holds the optional 1-based page numbers for the
+// item page's independently paginated sections.
+type itemSectionPages struct {
+	Unlocks int
+	LP      int
+	UsedIn  int
+	Compat  int
+	Sources int
+}
+
+func parseItemSectionPages(q url.Values) itemSectionPages {
+	return itemSectionPages{
+		Unlocks: parsePositivePage(q.Get("unlocks_page")),
+		LP:      parsePositivePage(q.Get("lp_page")),
+		UsedIn:  parsePositivePage(q.Get("used_page")),
+		Compat:  parsePositivePage(q.Get("compat_page")),
+		Sources: parsePositivePage(q.Get("sources_page")),
+	}
+}
+
+func (p itemSectionPages) anyPaginated() bool {
+	return p.Unlocks > 1 || p.LP > 1 || p.UsedIn > 1 || p.Compat > 1 || p.Sources > 1
+}
+
+func parsePositivePage(raw string) int {
+	if n, err := strconv.Atoi(raw); err == nil && n > 1 {
+		return n
+	}
+	return 1
+}
+
+// itemSectionPager builds a shared pageNav wired to both a plain-href
+// fallback (for JS off) and an in-place fragment URL (for app.js's
+// [data-frag-root] swapper).
+func itemSectionPager(typeID int64, section, param, domID string, page, pageSize, total int) *pageNav {
+	if total <= pageSize {
+		return nil
+	}
+	pages := (total + pageSize - 1) / pageSize
+	base := "/items/type/" + strconv.FormatInt(typeID, 10)
+	pageHref := func(p int) string {
+		if p <= 1 {
+			return base + "/#" + domID
+		}
+		return base + "/?" + param + "=" + strconv.Itoa(p) + "#" + domID
+	}
+	fragHref := func(p int) string {
+		return base + "/section/" + section + "?page=" + strconv.Itoa(p)
+	}
+	return buildPageNav(page, pages, total, domID, pageHref).withFragments(fragHref)
+}
+
+func clampSectionPage(page, pageSize, total int) int {
+	if total <= 0 {
+		return 1
+	}
+	pages := (total + pageSize - 1) / pageSize
+	if page < 1 {
+		return 1
+	}
+	if page > pages {
+		return pages
+	}
+	return page
+}
+
+// itemSkillProfileView is the training profile and paginated unlock
+// list shown on a skill item page (category 16).
 type itemSkillProfileView struct {
 	Rank          string
 	PrimaryAttr   string
@@ -46,8 +121,13 @@ type itemSkillProfileView struct {
 	TrainedSP     string
 	PlansURL      string
 	Levels        []itemSkillLevelRow
-	Unlocks       []itemSkillUnlockRow
-	UnlocksMore   bool
+	Unlocks       *itemSkillUnlocksView
+}
+
+type itemSkillUnlocksView struct {
+	Rows  []itemSkillUnlockRow
+	Total int
+	Pager *pageNav
 }
 
 type itemSkillLevelRow struct {
@@ -71,16 +151,27 @@ type itemSkillUnlockRow struct {
 // mutaplasmid page, source modules and mutaplasmids on an abyssal
 // item page, or applicable mutaplasmids on a base module page.
 type itemAbyssalView struct {
-	IsMutator      bool
-	IsResult       bool
-	IsSource       bool
-	Ranges         []itemAbyssalRangeRow
-	ResultItem     *itemsheet.ItemRef
-	Compatible     []itemsheet.ItemRef
-	CompatibleMore bool
-	Mutators       []itemsheet.ItemRef
-	Sources        []itemsheet.ItemRef
-	SourcesMore    bool
+	IsMutator  bool
+	IsResult   bool
+	IsSource   bool
+	Ranges     []itemAbyssalRangeRow
+	ResultItem *itemsheet.ItemRef
+	Compat     *itemAbyssalCompatView
+	Mutators   []itemsheet.ItemRef
+	Sources    *itemAbyssalSourcesView
+}
+
+type itemAbyssalCompatView struct {
+	ResultItem *itemsheet.ItemRef
+	Rows       []itemsheet.ItemRef
+	Total      int
+	Pager      *pageNav
+}
+
+type itemAbyssalSourcesView struct {
+	Rows  []itemsheet.ItemRef
+	Total int
+	Pager *pageNav
 }
 
 type itemAbyssalRangeRow struct {
@@ -100,7 +191,8 @@ type itemLPOffersView struct {
 	BrowseURL  string
 	HasAK      bool
 	HasReqs    bool
-	More       bool
+	Total      int
+	Pager      *pageNav
 	Rows       []itemLPOfferRow
 }
 
@@ -126,6 +218,13 @@ type itemLPOfferReq struct {
 	Href     string
 }
 
+// itemUsedInView is the paginated "Used in" panel for materials.
+type itemUsedInView struct {
+	Rows  []itemUsedInRow
+	Total int
+	Pager *pageNav
+}
+
 // structureManageURL returns the My Structures link for engineering
 // complexes and refineries, or "" for other types.
 func structureManageURL(typeID int64) string {
@@ -136,8 +235,8 @@ func structureManageURL(typeID int64) string {
 }
 
 // buildItemSkillProfile loads the training profile (rank, attributes,
-// SP per level, pilot status) and bounded unlock list for a skill type.
-func (app *Application) buildItemSkillProfile(ctx context.Context, t db.SdeType, categoryID int64) *itemSkillProfileView {
+// SP per level, pilot status) and paginated unlock list for a skill type.
+func (app *Application) buildItemSkillProfile(ctx context.Context, t db.SdeType, categoryID int64, unlocksPage int) *itemSkillProfileView {
 	if categoryID != itemsheet.CategorySkill {
 		return nil
 	}
@@ -197,24 +296,71 @@ func (app *Application) buildItemSkillProfile(ctx context.Context, t db.SdeType,
 		prev = cum
 	}
 
-	if rows, uerr := app.queries.ListSDETypesRequiringSkill(ctx, t.TypeID); uerr == nil {
-		if len(rows) > 50 {
-			rows, v.UnlocksMore = rows[:50], true
+	v.Unlocks = app.buildItemSkillUnlocks(ctx, t.TypeID, unlocksPage)
+	return v
+}
+
+func (app *Application) buildItemSkillUnlocks(ctx context.Context, typeID int64, page int) *itemSkillUnlocksView {
+	if page < 1 {
+		page = 1
+	}
+	var (
+		rows  []db.ListSDETypesRequiringSkillRow
+		total int
+		err   error
+	)
+	if page == 1 {
+		rows, err = app.queries.ListSDETypesRequiringSkill(ctx, db.ListSDETypesRequiringSkillParams{
+			SkillTypeID: typeID, RowLimit: itemUnlocksPerPage + 1, RowOffset: 0,
+		})
+		if err != nil {
+			logging.Errorf("items: skill unlocks %d: %v", typeID, err)
+			return nil
 		}
-		for _, r := range rows {
-			ref := itemsheet.NewItemRef(r.TypeID, r.Name).Sized("sm").ItemPage()
-			if r.CategoryID == itemsheet.CategoryBlueprint {
-				ref = ref.Blueprint()
+		if len(rows) == 0 {
+			return nil
+		}
+		total = len(rows)
+		if len(rows) > itemUnlocksPerPage {
+			rows = rows[:itemUnlocksPerPage]
+			if cnt, cerr := app.queries.CountSDETypesRequiringSkill(ctx, typeID); cerr == nil {
+				total = int(cnt)
 			}
-			v.Unlocks = append(v.Unlocks, itemSkillUnlockRow{
-				Item:       ref,
-				Level:      r.Level,
-				LevelRoman: esi.RomanLevel(int(r.Level)),
-				Category:   r.CategoryName,
-			})
 		}
 	} else {
-		logging.Errorf("items: skill unlocks %d: %v", t.TypeID, uerr)
+		cnt, cerr := app.queries.CountSDETypesRequiringSkill(ctx, typeID)
+		if cerr != nil || cnt == 0 {
+			if cerr != nil {
+				logging.Errorf("items: count skill unlocks %d: %v", typeID, cerr)
+			}
+			return nil
+		}
+		total = int(cnt)
+		page = clampSectionPage(page, itemUnlocksPerPage, total)
+		rows, err = app.queries.ListSDETypesRequiringSkill(ctx, db.ListSDETypesRequiringSkillParams{
+			SkillTypeID: typeID, RowLimit: itemUnlocksPerPage, RowOffset: int64((page - 1) * itemUnlocksPerPage),
+		})
+		if err != nil {
+			logging.Errorf("items: skill unlocks page %d for %d: %v", page, typeID, err)
+			return nil
+		}
+	}
+
+	v := &itemSkillUnlocksView{
+		Total: total,
+		Pager: itemSectionPager(typeID, "unlocks", "unlocks_page", "ib-unlocks", page, itemUnlocksPerPage, total),
+	}
+	for _, r := range rows {
+		ref := itemsheet.NewItemRef(r.TypeID, r.Name).Sized("sm").ItemPage()
+		if r.CategoryID == itemsheet.CategoryBlueprint {
+			ref = ref.Blueprint()
+		}
+		v.Rows = append(v.Rows, itemSkillUnlockRow{
+			Item:       ref,
+			Level:      r.Level,
+			LevelRoman: esi.RomanLevel(int(r.Level)),
+			Category:   r.CategoryName,
+		})
 	}
 	return v
 }
@@ -230,35 +376,20 @@ func skillAttrLabel(id int64) string {
 
 // buildItemAbyssal loads mutaplasmid roll bands and compatibility links
 // for mutaplasmids, abyssal result items, and mutable base modules.
-func (app *Application) buildItemAbyssal(ctx context.Context, t db.SdeType, categoryID int64) *itemAbyssalView {
+func (app *Application) buildItemAbyssal(ctx context.Context, t db.SdeType, categoryID int64, compatPage, sourcesPage int) *itemAbyssalView {
 	// Case 1: Mutaplasmid (group 1964).
 	if t.GroupID == sdeGroupMutaplasmid {
 		ranges, rerr := app.queries.ListAbyssalRangesWithAttrForMutator(ctx, t.TypeID)
 		if rerr != nil {
 			logging.Errorf("items: abyssal ranges %d: %v", t.TypeID, rerr)
 		}
-		mappings, merr := app.queries.ListAbyssalMappingsByMutator(ctx, t.TypeID)
-		if merr != nil {
-			logging.Errorf("items: abyssal mappings %d: %v", t.TypeID, merr)
-		}
-		if len(ranges) == 0 && len(mappings) == 0 {
+		compat := app.buildItemAbyssalCompat(ctx, t.TypeID, compatPage)
+		if len(ranges) == 0 && compat == nil {
 			return nil
 		}
-		v := &itemAbyssalView{IsMutator: true}
+		v := &itemAbyssalView{IsMutator: true, Compat: compat}
 		for _, r := range ranges {
 			v.Ranges = append(v.Ranges, buildAbyssalRangeRow(r))
-		}
-		if len(mappings) > 50 {
-			mappings, v.CompatibleMore = mappings[:50], true
-		}
-		for _, m := range mappings {
-			if v.ResultItem == nil && m.ResultingTypeID > 0 && m.ResultingName != "" {
-				ref := itemsheet.NewItemRef(m.ResultingTypeID, m.ResultingName).Sized("sm").ItemPage().Tier("abyssal")
-				v.ResultItem = &ref
-			}
-			if m.ApplicableTypeID > 0 && m.ApplicableName != "" {
-				v.Compatible = append(v.Compatible, itemsheet.NewItemRef(m.ApplicableTypeID, m.ApplicableName).Sized("sm").ItemPage())
-			}
 		}
 		return v
 	}
@@ -270,23 +401,14 @@ func (app *Application) buildItemAbyssal(ctx context.Context, t db.SdeType, cate
 
 	// Case 2: Abyssal result item (uses abyssal_mappings_resulting_idx).
 	if mutators, err := app.queries.ListAbyssalMutatorsForResult(ctx, t.TypeID); err == nil && len(mutators) > 0 {
-		v := &itemAbyssalView{IsResult: true}
+		v := &itemAbyssalView{
+			IsResult: true,
+			Sources:  app.buildItemAbyssalSources(ctx, t.TypeID, sourcesPage),
+		}
 		for _, m := range mutators {
 			if m.MutatorTypeID > 0 && m.MutatorName != "" {
 				v.Mutators = append(v.Mutators, itemsheet.NewItemRef(m.MutatorTypeID, m.MutatorName).Sized("sm").ItemPage())
 			}
-		}
-		if sources, serr := app.queries.ListAbyssalSourcesForResult(ctx, t.TypeID); serr == nil {
-			if len(sources) > 50 {
-				sources, v.SourcesMore = sources[:50], true
-			}
-			for _, s := range sources {
-				if s.ApplicableTypeID > 0 && s.ApplicableName != "" {
-					v.Sources = append(v.Sources, itemsheet.NewItemRef(s.ApplicableTypeID, s.ApplicableName).Sized("sm").ItemPage())
-				}
-			}
-		} else {
-			logging.Errorf("items: abyssal sources %d: %v", t.TypeID, serr)
 		}
 		return v
 	}
@@ -306,6 +428,120 @@ func (app *Application) buildItemAbyssal(ctx context.Context, t db.SdeType, cate
 		return v
 	}
 	return nil
+}
+
+func (app *Application) buildItemAbyssalCompat(ctx context.Context, typeID int64, page int) *itemAbyssalCompatView {
+	if page < 1 {
+		page = 1
+	}
+	var (
+		rows  []db.ListAbyssalMappingsByMutatorRow
+		total int
+		err   error
+	)
+	if page == 1 {
+		rows, err = app.queries.ListAbyssalMappingsByMutator(ctx, db.ListAbyssalMappingsByMutatorParams{
+			MutatorTypeID: typeID, RowLimit: itemAbyssalCompatPerPage + 1, RowOffset: 0,
+		})
+		if err != nil {
+			logging.Errorf("items: abyssal mappings %d: %v", typeID, err)
+			return nil
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		total = len(rows)
+		if len(rows) > itemAbyssalCompatPerPage {
+			rows = rows[:itemAbyssalCompatPerPage]
+			if cnt, cerr := app.queries.CountAbyssalMappingsByMutator(ctx, typeID); cerr == nil {
+				total = int(cnt)
+			}
+		}
+	} else {
+		cnt, cerr := app.queries.CountAbyssalMappingsByMutator(ctx, typeID)
+		if cerr != nil || cnt == 0 {
+			return nil
+		}
+		total = int(cnt)
+		page = clampSectionPage(page, itemAbyssalCompatPerPage, total)
+		rows, err = app.queries.ListAbyssalMappingsByMutator(ctx, db.ListAbyssalMappingsByMutatorParams{
+			MutatorTypeID: typeID, RowLimit: itemAbyssalCompatPerPage, RowOffset: int64((page - 1) * itemAbyssalCompatPerPage),
+		})
+		if err != nil {
+			logging.Errorf("items: abyssal mappings page %d for %d: %v", page, typeID, err)
+			return nil
+		}
+	}
+
+	v := &itemAbyssalCompatView{
+		Total: total,
+		Pager: itemSectionPager(typeID, "abyssal-compat", "compat_page", "ib-abyssal-compat", page, itemAbyssalCompatPerPage, total),
+	}
+	for _, m := range rows {
+		if v.ResultItem == nil && m.ResultingTypeID > 0 && m.ResultingName != "" {
+			ref := itemsheet.NewItemRef(m.ResultingTypeID, m.ResultingName).Sized("sm").ItemPage().Tier("abyssal")
+			v.ResultItem = &ref
+		}
+		if m.ApplicableTypeID > 0 && m.ApplicableName != "" {
+			v.Rows = append(v.Rows, itemsheet.NewItemRef(m.ApplicableTypeID, m.ApplicableName).Sized("sm").ItemPage())
+		}
+	}
+	return v
+}
+
+func (app *Application) buildItemAbyssalSources(ctx context.Context, typeID int64, page int) *itemAbyssalSourcesView {
+	if page < 1 {
+		page = 1
+	}
+	var (
+		rows  []db.ListAbyssalSourcesForResultRow
+		total int
+		err   error
+	)
+	if page == 1 {
+		rows, err = app.queries.ListAbyssalSourcesForResult(ctx, db.ListAbyssalSourcesForResultParams{
+			ResultingTypeID: typeID, RowLimit: itemAbyssalCompatPerPage + 1, RowOffset: 0,
+		})
+		if err != nil {
+			logging.Errorf("items: abyssal sources %d: %v", typeID, err)
+			return nil
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		total = len(rows)
+		if len(rows) > itemAbyssalCompatPerPage {
+			rows = rows[:itemAbyssalCompatPerPage]
+			if cnt, cerr := app.queries.CountAbyssalSourcesForResult(ctx, typeID); cerr == nil {
+				total = int(cnt)
+			}
+		}
+	} else {
+		cnt, cerr := app.queries.CountAbyssalSourcesForResult(ctx, typeID)
+		if cerr != nil || cnt == 0 {
+			return nil
+		}
+		total = int(cnt)
+		page = clampSectionPage(page, itemAbyssalCompatPerPage, total)
+		rows, err = app.queries.ListAbyssalSourcesForResult(ctx, db.ListAbyssalSourcesForResultParams{
+			ResultingTypeID: typeID, RowLimit: itemAbyssalCompatPerPage, RowOffset: int64((page - 1) * itemAbyssalCompatPerPage),
+		})
+		if err != nil {
+			logging.Errorf("items: abyssal sources page %d for %d: %v", page, typeID, err)
+			return nil
+		}
+	}
+
+	v := &itemAbyssalSourcesView{
+		Total: total,
+		Pager: itemSectionPager(typeID, "abyssal-sources", "sources_page", "ib-abyssal-sources", page, itemAbyssalCompatPerPage, total),
+	}
+	for _, s := range rows {
+		if s.ApplicableTypeID > 0 && s.ApplicableName != "" {
+			v.Rows = append(v.Rows, itemsheet.NewItemRef(s.ApplicableTypeID, s.ApplicableName).Sized("sm").ItemPage())
+		}
+	}
+	return v
 }
 
 func buildAbyssalRangeRow(r db.ListAbyssalRangesWithAttrForMutatorRow) itemAbyssalRangeRow {
@@ -349,21 +585,52 @@ func formatMultDelta(mult float64) string {
 	return sign + itemsheet.Number(pct) + "%"
 }
 
-// buildItemLPOffers loads bounded NPC loyalty store offers for one type
-// (using lp_offers_type_idx) with batch-loaded required items and stored
-// per-region ISK/LP figures.
-func (app *Application) buildItemLPOffers(ctx context.Context, t db.SdeType) *itemLPOffersView {
-	rows, err := app.queries.ListLPOffersForType(ctx, db.ListLPOffersForTypeParams{
-		RegionID: defaultMarketRegion,
-		TypeID:   t.TypeID,
-	})
-	if err != nil {
-		logging.Errorf("items: lp offers %d: %v", t.TypeID, err)
-		return nil
+// buildItemLPOffers loads paginated NPC loyalty store offers for one
+// type (using lp_offers_type_idx) with batch-loaded required items and
+// stored per-region ISK/LP figures.
+func (app *Application) buildItemLPOffers(ctx context.Context, t db.SdeType, page int) *itemLPOffersView {
+	if page < 1 {
+		page = 1
 	}
-	if len(rows) == 0 {
-		return nil
+	var (
+		rows  []db.ListLPOffersForTypeRow
+		total int
+		err   error
+	)
+	if page == 1 {
+		rows, err = app.queries.ListLPOffersForType(ctx, db.ListLPOffersForTypeParams{
+			RegionID: defaultMarketRegion, TypeID: t.TypeID, RowLimit: itemLPOffersPerPage + 1, RowOffset: 0,
+		})
+		if err != nil {
+			logging.Errorf("items: lp offers %d: %v", t.TypeID, err)
+			return nil
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		total = len(rows)
+		if len(rows) > itemLPOffersPerPage {
+			rows = rows[:itemLPOffersPerPage]
+			if cnt, cerr := app.queries.CountLPOffersForType(ctx, t.TypeID); cerr == nil {
+				total = int(cnt)
+			}
+		}
+	} else {
+		cnt, cerr := app.queries.CountLPOffersForType(ctx, t.TypeID)
+		if cerr != nil || cnt == 0 {
+			return nil
+		}
+		total = int(cnt)
+		page = clampSectionPage(page, itemLPOffersPerPage, total)
+		rows, err = app.queries.ListLPOffersForType(ctx, db.ListLPOffersForTypeParams{
+			RegionID: defaultMarketRegion, TypeID: t.TypeID, RowLimit: itemLPOffersPerPage, RowOffset: int64((page - 1) * itemLPOffersPerPage),
+		})
+		if err != nil {
+			logging.Errorf("items: lp offers page %d for %d: %v", page, t.TypeID, err)
+			return nil
+		}
 	}
+
 	regionName, _ := app.marketRegionName(ctx, defaultMarketRegion)
 	if regionName == "" {
 		regionName = "The Forge"
@@ -371,9 +638,8 @@ func (app *Application) buildItemLPOffers(ctx context.Context, t db.SdeType) *it
 	v := &itemLPOffersView{
 		RegionName: regionName,
 		BrowseURL:  "/market/lp/?item=" + url.QueryEscape(t.Name) + "&minvol=0",
-	}
-	if len(rows) > 25 {
-		rows, v.More = rows[:25], true
+		Total:      total,
+		Pager:      itemSectionPager(t.TypeID, "lp", "lp_page", "ib-lp", page, itemLPOffersPerPage, total),
 	}
 
 	corpIDs := make([]int64, 0, len(rows))
@@ -467,4 +733,107 @@ func (app *Application) buildItemLPOffers(ctx context.Context, t db.SdeType) *it
 		v.Rows = append(v.Rows, row)
 	}
 	return v
+}
+
+// buildItemUsedIn loads a paginated slice of products consuming typeID.
+func (app *Application) buildItemUsedIn(ctx context.Context, typeID int64, page int) *itemUsedInView {
+	if page < 1 {
+		page = 1
+	}
+	var (
+		rows  []db.ListSDEBlueprintsUsingMaterialPageRow
+		total int
+		err   error
+	)
+	if page == 1 {
+		rows, err = app.queries.ListSDEBlueprintsUsingMaterialPage(ctx, db.ListSDEBlueprintsUsingMaterialPageParams{
+			MaterialTypeID: typeID, RowLimit: itemUsedInPerPage + 1, RowOffset: 0,
+		})
+		if err != nil {
+			logging.Errorf("items: list blueprints using %d: %v", typeID, err)
+			return nil
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		total = len(rows)
+		if len(rows) > itemUsedInPerPage {
+			rows = rows[:itemUsedInPerPage]
+			if cnt, cerr := app.queries.CountSDEBlueprintsUsingMaterial(ctx, typeID); cerr == nil {
+				total = int(cnt)
+			}
+		}
+	} else {
+		cnt, cerr := app.queries.CountSDEBlueprintsUsingMaterial(ctx, typeID)
+		if cerr != nil || cnt == 0 {
+			return nil
+		}
+		total = int(cnt)
+		page = clampSectionPage(page, itemUsedInPerPage, total)
+		rows, err = app.queries.ListSDEBlueprintsUsingMaterialPage(ctx, db.ListSDEBlueprintsUsingMaterialPageParams{
+			MaterialTypeID: typeID, RowLimit: itemUsedInPerPage, RowOffset: int64((page - 1) * itemUsedInPerPage),
+		})
+		if err != nil {
+			logging.Errorf("items: list blueprints using %d page %d: %v", typeID, page, err)
+			return nil
+		}
+	}
+
+	v := &itemUsedInView{
+		Total: total,
+		Pager: itemSectionPager(typeID, "used-in", "used_page", "ib-used-in", page, itemUsedInPerPage, total),
+	}
+	for _, row := range rows {
+		if row.ProductName == "" {
+			continue
+		}
+		v.Rows = append(v.Rows, itemUsedInRow{
+			ProductID:   row.ProductTypeID,
+			ProductName: row.ProductName,
+			PerRun:      esi.FormatInt(row.MaterialQuantity),
+		})
+	}
+	return v
+}
+
+// handleItemSectionFragment serves a single paginated item-page panel
+// for in-place [data-frag-root] swapping without reloading the page.
+// Responses carry X-Robots-Tag: noindex, nofollow so crawlers skip
+// fragment endpoints.
+func (app *Application) handleItemSectionFragment(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+
+	typeID, err := strconv.ParseInt(chi.URLParam(r, "typeID"), 10, 64)
+	if err != nil || typeID <= 0 {
+		http.Error(w, "invalid type id", http.StatusBadRequest)
+		return
+	}
+	section := chi.URLParam(r, "section")
+	page := parsePositivePage(r.URL.Query().Get("page"))
+
+	switch section {
+	case "unlocks":
+		v := app.buildItemSkillUnlocks(ctx, typeID, page)
+		app.renderFragment(w, "items.html", "item-skill-unlocks", v)
+	case "lp":
+		t, err := app.queries.GetSDEType(ctx, typeID)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		v := app.buildItemLPOffers(ctx, t, page)
+		app.renderFragment(w, "items.html", "item-lp-offers", v)
+	case "used-in":
+		v := app.buildItemUsedIn(ctx, typeID, page)
+		app.renderFragment(w, "items.html", "item-used-in", v)
+	case "abyssal-compat":
+		v := app.buildItemAbyssalCompat(ctx, typeID, page)
+		app.renderFragment(w, "items.html", "item-abyssal-compat", v)
+	case "abyssal-sources":
+		v := app.buildItemAbyssalSources(ctx, typeID, page)
+		app.renderFragment(w, "items.html", "item-abyssal-sources", v)
+	default:
+		http.NotFound(w, r)
+	}
 }

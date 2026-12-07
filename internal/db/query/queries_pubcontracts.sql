@@ -1012,7 +1012,10 @@ LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
 LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
 WHERE m.mutator_type_id = $1
 ORDER BY at.name ASC, m.applicable_type_id ASC
-LIMIT 60;
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+
+-- name: CountAbyssalMappingsByMutator :one
+SELECT COUNT(*) FROM abyssal_mappings WHERE mutator_type_id = $1;
 
 -- name: ListAbyssalMutatorsForResult :many
 SELECT DISTINCT m.mutator_type_id,
@@ -1030,7 +1033,10 @@ FROM abyssal_mappings m
 LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
 WHERE m.resulting_type_id = $1
 ORDER BY applicable_name ASC, m.applicable_type_id ASC
-LIMIT 51;
+LIMIT sqlc.arg(row_limit)::bigint OFFSET sqlc.arg(row_offset)::bigint;
+
+-- name: CountAbyssalSourcesForResult :one
+SELECT COUNT(DISTINCT applicable_type_id) FROM abyssal_mappings WHERE resulting_type_id = $1;
 
 -- name: ListAbyssalMappingsByApplicable :many
 SELECT m.mutator_type_id,

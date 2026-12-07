@@ -229,8 +229,9 @@ type itemTypeDetail struct {
 	Recipe             *itemRecipeView // blueprint, reaction formula, reaction product or manufacturing BOM
 	Reprocess          *itemReprocessView
 	PI                 *itemPIView
-	UsedIn             []itemUsedInRow // manufacturing blueprints consuming this type, capped
+	UsedIn             []itemUsedInRow // manufacturing blueprints consuming this type (first slice)
 	UsedInMore         bool            // more manufacturing blueprints use it than are listed
+	UsedInSection      *itemUsedInView // paginated "Used in manufacturing" panel
 	UsedInReactions    []itemUsedInRow // reaction formulas consuming this type
 	UsedInReactionsURL string          // /industry/reactions/?uses=... when reactions module is compiled in
 
@@ -706,7 +707,11 @@ func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 		app.markGuessHit(ctx, pageWantTypeDescription, typeID, 0)
 	}
 
-	detail := app.buildItemTypeDetail(ctx, t)
+	pages := parseItemSectionPages(r.URL.Query())
+	if pages.anyPaginated() {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+	detail := app.buildItemTypeDetail(ctx, t, pages)
 	if data.LoggedIn && detail.DescState == "pending" {
 		app.notePageWant(ctx, pageWantTypeDescription, typeID, 0)
 	}
@@ -781,7 +786,11 @@ func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 // bulk materials feed thousands of blueprints. Shared by the
 // signed-in item page and the public one; callers own want
 // queueing (the public page queues nothing itself).
-func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType) *itemTypeDetail {
+func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType, pages ...itemSectionPages) *itemTypeDetail {
+	var pg itemSectionPages
+	if len(pages) > 0 {
+		pg = pages[0]
+	}
 	typeID := t.TypeID
 	detail := &itemTypeDetail{
 		ID:       typeID,
@@ -846,10 +855,15 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType) *
 	detail.IsShip = isShip
 	detail.Sheet = app.buildItemSheetView(ctx, typeID)
 	detail.StructuresURL = structureManageURL(typeID)
-	detail.SkillProfile = app.buildItemSkillProfile(ctx, t, artCategory)
-	detail.Abyssal = app.buildItemAbyssal(ctx, t, artCategory)
-	detail.LPOffers = app.buildItemLPOffers(ctx, t)
+	detail.SkillProfile = app.buildItemSkillProfile(ctx, t, artCategory, pg.Unlocks)
+	detail.Abyssal = app.buildItemAbyssal(ctx, t, artCategory, pg.Compat, pg.Sources)
+	detail.LPOffers = app.buildItemLPOffers(ctx, t, pg.LP)
 
 	app.attachItemIndustry(ctx, detail, t)
+	if used := app.buildItemUsedIn(ctx, typeID, pg.UsedIn); used != nil {
+		detail.UsedInSection = used
+		detail.UsedIn = used.Rows
+		detail.UsedInMore = used.Pager != nil
+	}
 	return detail
 }

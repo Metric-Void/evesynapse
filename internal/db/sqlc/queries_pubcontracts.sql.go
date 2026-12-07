@@ -23,12 +23,34 @@ func (q *Queries) CountAbyssalItems(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countAbyssalMappingsByMutator = `-- name: CountAbyssalMappingsByMutator :one
+SELECT COUNT(*) FROM abyssal_mappings WHERE mutator_type_id = $1
+`
+
+func (q *Queries) CountAbyssalMappingsByMutator(ctx context.Context, mutatorTypeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countAbyssalMappingsByMutator, mutatorTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAbyssalRanges = `-- name: CountAbyssalRanges :one
 SELECT COUNT(*) FROM abyssal_ranges
 `
 
 func (q *Queries) CountAbyssalRanges(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countAbyssalRanges)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countAbyssalSourcesForResult = `-- name: CountAbyssalSourcesForResult :one
+SELECT COUNT(DISTINCT applicable_type_id) FROM abyssal_mappings WHERE resulting_type_id = $1
+`
+
+func (q *Queries) CountAbyssalSourcesForResult(ctx context.Context, resultingTypeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countAbyssalSourcesForResult, resultingTypeID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1339,8 +1361,14 @@ LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
 LEFT JOIN sde_types rt ON rt.type_id = m.resulting_type_id
 WHERE m.mutator_type_id = $1
 ORDER BY at.name ASC, m.applicable_type_id ASC
-LIMIT 60
+LIMIT $3::bigint OFFSET $2::bigint
 `
+
+type ListAbyssalMappingsByMutatorParams struct {
+	MutatorTypeID int64 `json:"mutator_type_id"`
+	RowOffset     int64 `json:"row_offset"`
+	RowLimit      int64 `json:"row_limit"`
+}
 
 type ListAbyssalMappingsByMutatorRow struct {
 	ApplicableTypeID int64  `json:"applicable_type_id"`
@@ -1349,8 +1377,8 @@ type ListAbyssalMappingsByMutatorRow struct {
 	ResultingName    string `json:"resulting_name"`
 }
 
-func (q *Queries) ListAbyssalMappingsByMutator(ctx context.Context, mutatorTypeID int64) ([]ListAbyssalMappingsByMutatorRow, error) {
-	rows, err := q.db.Query(ctx, listAbyssalMappingsByMutator, mutatorTypeID)
+func (q *Queries) ListAbyssalMappingsByMutator(ctx context.Context, arg ListAbyssalMappingsByMutatorParams) ([]ListAbyssalMappingsByMutatorRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalMappingsByMutator, arg.MutatorTypeID, arg.RowOffset, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1836,16 +1864,22 @@ FROM abyssal_mappings m
 LEFT JOIN sde_types at ON at.type_id = m.applicable_type_id
 WHERE m.resulting_type_id = $1
 ORDER BY applicable_name ASC, m.applicable_type_id ASC
-LIMIT 51
+LIMIT $3::bigint OFFSET $2::bigint
 `
+
+type ListAbyssalSourcesForResultParams struct {
+	ResultingTypeID int64 `json:"resulting_type_id"`
+	RowOffset       int64 `json:"row_offset"`
+	RowLimit        int64 `json:"row_limit"`
+}
 
 type ListAbyssalSourcesForResultRow struct {
 	ApplicableTypeID int64  `json:"applicable_type_id"`
 	ApplicableName   string `json:"applicable_name"`
 }
 
-func (q *Queries) ListAbyssalSourcesForResult(ctx context.Context, resultingTypeID int64) ([]ListAbyssalSourcesForResultRow, error) {
-	rows, err := q.db.Query(ctx, listAbyssalSourcesForResult, resultingTypeID)
+func (q *Queries) ListAbyssalSourcesForResult(ctx context.Context, arg ListAbyssalSourcesForResultParams) ([]ListAbyssalSourcesForResultRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalSourcesForResult, arg.ResultingTypeID, arg.RowOffset, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

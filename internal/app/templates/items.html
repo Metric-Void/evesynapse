@@ -306,17 +306,22 @@
 </section>
 {{end}}
 
-{{if $d.UsedIn}}
-<section class="l-panel">
-  <h3>Used in manufacturing <small>{{len $d.UsedIn}}{{if $d.UsedInMore}}+{{end}} {{if and (eq (len $d.UsedIn) 1) (not $d.UsedInMore)}}product{{else}}products{{end}}</small></h3>
+{{template "item-used-in" $d.UsedInSection}}
+{{end}}
+
+{{define "item-used-in"}}{{with .}}
+<section class="l-panel" id="ib-used-in" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Used in manufacturing <small>{{.Total}} {{if eq .Total 1}}product{{else}}products{{end}}</small></h3>
+    {{template "pager" .Pager}}
+  </div>
   <ul class="ib-uses">
-  {{range $d.UsedIn}}<li>{{template "ui-item" (((itemRef .ProductID .ProductName).Sized "sm").ItemPage)}}<span class="ib-qty">{{.PerRun}} per run</span></li>
+  {{range .Rows}}<li>{{template "ui-item" (((itemRef .ProductID .ProductName).Sized "sm").ItemPage)}}<span class="ib-qty">{{.PerRun}} per run</span></li>
   {{end}}
   </ul>
-  {{if $d.UsedInMore}}<p class="ib-note">Showing the first 50; bulk materials feed many more.</p>{{end}}
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
 </section>
-{{end}}
-{{end}}
+{{end}}{{end}}
 
 {{define "item-recipe"}}{{with .}}
 <section class="l-panel ib-recipe">
@@ -459,18 +464,23 @@
   </div>
 </section>
 
-{{if .Unlocks}}
-<section class="l-panel ib-unlocks-panel">
-  <h3>Required by <small>{{len .Unlocks}}{{if .UnlocksMore}}+{{end}} items</small></h3>
+{{template "item-skill-unlocks" .Unlocks}}
+{{end}}{{end}}
+
+{{define "item-skill-unlocks"}}{{with .}}
+<section class="l-panel ib-unlocks-panel" id="ib-unlocks" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Required by <small>{{.Total}} items</small></h3>
+    {{template "pager" .Pager}}
+  </div>
   <ul class="ib-refgrid">
-    {{range .Unlocks}}<li class="ib-refrow">
+    {{range .Rows}}<li class="ib-refrow">
       {{template "ui-item" .Item}}
       <span class="ib-refmeta"><span class="ib-tag">Level {{.LevelRoman}}</span></span>
     </li>{{end}}
   </ul>
-  {{if .UnlocksMore}}<p class="ib-note">Showing the first 50 published items that require this skill.</p>{{end}}
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
 </section>
-{{end}}
 {{end}}{{end}}
 
 {{define "item-abyssal"}}{{with .Abyssal}}
@@ -502,26 +512,7 @@
     <p class="ib-note">Each attribute rolls independently within its multiplier band. Direction reflects whether higher or lower values improve the module.</p>
   </section>
   {{end}}
-  {{if or .ResultItem .Compatible}}
-  <section class="l-panel ib-abyssal-compat">
-    <h3>Compatible modules</h3>
-    {{with .ResultItem}}
-    <div class="ib-subblock">
-      <h4>Creates</h4>
-      <div class="ib-refsingle">{{template "ui-item" .}}</div>
-    </div>
-    {{end}}
-    {{if .Compatible}}
-    <div class="ib-subblock">
-      <h4>Base modules <small>{{len .Compatible}}{{if .CompatibleMore}}+{{end}}</small></h4>
-      <ul class="ib-refgrid ib-refgrid--tight">
-        {{range .Compatible}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
-      </ul>
-      {{if .CompatibleMore}}<p class="ib-note">Showing the first 50 compatible modules.</p>{{end}}
-    </div>
-    {{end}}
-  </section>
-  {{end}}
+  {{template "item-abyssal-compat" .Compat}}
 </div>
 {{else if .IsResult}}
 <div class="ib-spec-pair">
@@ -537,15 +528,7 @@
     </ul>
     {{end}}
   </section>
-  {{if .Sources}}
-  <section class="l-panel ib-abyssal-sources">
-    <h3>Compatible base modules <small>{{len .Sources}}{{if .SourcesMore}}+{{end}}</small></h3>
-    <ul class="ib-refgrid ib-refgrid--tight">
-      {{range .Sources}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
-    </ul>
-    {{if .SourcesMore}}<p class="ib-note">Showing the first 50 base modules.</p>{{end}}
-  </section>
-  {{end}}
+  {{template "item-abyssal-sources" .Sources}}
 </div>
 {{else if .IsSource}}
 <section class="l-panel ib-abyssal-source">
@@ -570,11 +553,51 @@
 {{end}}
 {{end}}{{end}}
 
-{{define "item-lp-offers"}}{{with .}}
-<section class="l-panel ib-lp">
+{{define "item-abyssal-compat"}}{{with .}}
+<section class="l-panel ib-abyssal-compat" id="ib-abyssal-compat" data-frag-root>
   <div class="ib-panel-head">
-    <h3>LP Store offers <small>{{len .Rows}}{{if .More}}+{{end}} offers</small></h3>
-    <a class="btn btn-quiet small" href="{{.BrowseURL}}">Open in LP Store</a>
+    <h3>Compatible modules</h3>
+    {{template "pager" .Pager}}
+  </div>
+  {{with .ResultItem}}
+  <div class="ib-subblock">
+    <h4>Creates</h4>
+    <div class="ib-refsingle">{{template "ui-item" .}}</div>
+  </div>
+  {{end}}
+  {{if .Rows}}
+  <div class="ib-subblock">
+    <h4>Base modules <small>{{.Total}}</small></h4>
+    <ul class="ib-refgrid ib-refgrid--tight">
+      {{range .Rows}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+    </ul>
+  </div>
+  {{end}}
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-abyssal-sources"}}{{with .}}
+<section class="l-panel ib-abyssal-sources" id="ib-abyssal-sources" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>Compatible base modules <small>{{.Total}}</small></h3>
+    {{template "pager" .Pager}}
+  </div>
+  <ul class="ib-refgrid ib-refgrid--tight">
+    {{range .Rows}}<li class="ib-refrow">{{template "ui-item" .}}</li>{{end}}
+  </ul>
+  {{if .Pager}}<div class="ib-panel-foot">{{template "pager" .Pager}}</div>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "item-lp-offers"}}{{with .}}
+<section class="l-panel ib-lp" id="ib-lp" data-frag-root>
+  <div class="ib-panel-head">
+    <h3>LP Store offers <small>{{.Total}} offers</small></h3>
+    <div class="l-cluster">
+      {{template "pager" .Pager}}
+      <a class="btn btn-quiet small" href="{{.BrowseURL}}">Open in LP Store</a>
+    </div>
   </div>
   <div class="tw" role="region" aria-label="LP store offers" tabindex="0">
     <table class="ib-spectable ib-lptable">
@@ -603,7 +626,10 @@
       </tbody>
     </table>
   </div>
-  <p class="ib-note">ISK / LP is valued in {{.RegionName}} from swept orders (instant buy when quoted, else sell). Blueprint copies and items without a live order book show a dash.{{if .More}} Showing the first 25 offers by LP cost.{{end}}</p>
+  <div class="ib-panel-foot">
+    <p class="ib-note">ISK / LP is valued in {{.RegionName}} from swept orders (instant buy when quoted, else sell). Blueprint copies and items without a live order book show a dash.</p>
+    {{template "pager" .Pager}}
+  </div>
 </section>
 {{end}}{{end}}
 
