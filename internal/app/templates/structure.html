@@ -1,40 +1,106 @@
 {{define "title"}}{{if and .Structure .Structure.Name}}{{.Structure.Name}}{{else}}Structure{{end}}{{end}}
-{{define "pagetitle"}}{{if .Structure}}{{template "structure-title" .Structure}}{{end}}{{end}}
 {{define "content"}}
+<div class="l-page pl-page">
 {{if .Structure}}{{template "structure-body" .Structure}}{{end}}
-{{end}}
-
-{{define "structure-title"}}
-{{if eq .State "missing"}}
-<h1><span class="gt">Structure</span></h1>
-{{else if eq .State "loading"}}
-<h1><span class="gt">Structure</span></h1>
-{{else}}
-<h1><span class="gt">{{.Name}}</span></h1>
-{{end}}
+</div>
 {{end}}
 
 {{define "structure-body"}}
-<div data-poll-state="{{.State}}"{{if eq .State "loading"}} data-live-region data-poll-url="/structure/fragment?structure={{.StructureID}}"{{end}}{{if eq .State "ready"}} data-title-text="{{.Name}}"{{end}}>
+<div class="pl-stack" data-poll-state="{{.State}}"{{if eq .State "loading"}} data-live-region data-poll-url="/structure/fragment?structure={{.StructureID}}"{{end}}{{if eq .State "ready"}} data-title-text="{{.Name}}"{{end}}>
 
-{{if eq .State "missing"}}
-<p><small>None of your characters can see this structure's name. It may be private, or it may have been destroyed.</small></p>
-{{else if eq .State "loading"}}
-<p><span class="loading-pulse" aria-hidden="true"></span><small>Looking up this structure…</small></p>
-{{else}}
-{{if .IconURL}}<p><img class="portrait" src="{{.IconURL}}" alt="" width="64" height="64"></p>{{end}}
+{{if or .Region .SystemName}}
+<p class="pl-crumbs">{{if .Region}}{{regionLink .RegionID .Region}}{{end}}{{if .Constellation}} › <span>{{.Constellation}}</span>{{end}}{{if .SystemName}} › {{systemLink .SystemID .SystemName}}{{end}}</p>
+{{end}}
+
+<section class="l-panel pl-hero">
+  {{if .IconURL}}<div class="pl-art"><img src="{{.IconURL}}"{{if .IconFallback}} data-fallback-src="{{.IconFallback}}"{{end}} alt="" width="96" height="96" loading="lazy"></div>{{end}}
+  <div class="pl-id">
+    {{if eq .State "ready"}}
+    <h1><span class="gt">{{.Name}}</span></h1>
+    {{else}}
+    <h1><span class="gt">Structure</span></h1>
+    {{end}}
+    {{if eq .State "missing"}}
+    <p class="pl-empty">None of your characters can see this structure's name. It may be private, or it may have been destroyed.</p>
+    {{else if eq .State "loading"}}
+    <p class="pl-empty"><span class="loading-pulse" aria-hidden="true"></span> Looking up this structure...</p>
+    {{end}}
+    {{if .HasContext}}
+    <div class="l-cluster pl-tags">
+      {{if .HasSecurity}}{{secStatus .Security}}{{end}}
+      {{if .SecurityBand}}<span class="pl-tag">{{.SecurityBand}}</span>{{end}}
+      {{if .TypeName}}<span class="pl-tag">{{.TypeName}}</span>{{end}}
+      {{if .OwnerCorpName}}<span class="pl-tag">{{.OwnerCorpName}}</span>{{end}}
+      {{if .Market}}<span class="pl-tag ok">Active market</span>{{end}}
+    </div>
+    <div class="l-cluster pl-acts">
+      {{if .SystemID}}<a class="btn btn-quiet small" href="/map/?system={{.SystemID}}">Open system on map</a>{{end}}
+      {{if .TypeID}}<a class="btn btn-quiet small" href="/items/type/{{.TypeID}}/">View hull stats</a>{{end}}
+      {{if .StructuresURL}}<a class="btn btn-quiet small" href="{{.StructuresURL}}">Manage in My Structures</a>{{end}}
+      {{if .RegionID}}<a class="btn btn-quiet small" href="/market/?region={{.RegionID}}">Regional market</a>{{end}}
+      {{if .SystemID}}<a class="btn btn-quiet small" href="/intel/kills/?system={{.SystemID}}">System killboard</a>{{end}}
+    </div>
+    {{end}}
+  </div>
+</section>
+
+{{with .Market}}
+<div class="l-tiles pl-tiles">
+  <div class="l-stat"><span class="l-stat-label">Open orders</span><span class="l-stat-value">{{.OpenOrders}}</span><span class="l-stat-sub">{{.SellOrders}} sell · {{.BuyOrders}} buy</span></div>
+  <div class="l-stat"><span class="l-stat-label">Sell order book</span><span class="l-stat-value">{{.SellValue}}</span><span class="l-stat-sub">ISK listed for sale</span></div>
+  <div class="l-stat"><span class="l-stat-label">Buy order book</span><span class="l-stat-value">{{.BuyValue}}</span><span class="l-stat-sub">ISK in buy orders</span></div>
+  {{if .TradeWorth}}<div class="l-stat"><span class="l-stat-label">Trade worth</span><span class="l-stat-value">{{.TradeWorth}}</span><span class="l-stat-sub">ISK total book value{{if .UpdatedAge}} · {{.UpdatedAge}}{{end}}</span></div>{{else}}<div class="l-stat"><span class="l-stat-label">Total book</span><span class="l-stat-value">{{.OpenValue}}</span><span class="l-stat-sub">ISK combined{{if .UpdatedAge}} · {{.UpdatedAge}}{{end}}</span></div>{{end}}
+</div>
 {{end}}
 
 {{if .HasContext}}
-<div class="tw">
-<table>
-  <tbody>
-    {{if .TypeID}}<tr><th>Type</th><td>{{itemLink .TypeID .TypeName}}</td></tr>{{end}}
-    {{if .OwnerCorpID}}<tr><th>Owner</th><td>{{corpLink .OwnerCorpID .OwnerCorpName}}</td></tr>{{end}}
-    {{if .SystemName}}<tr><th>System</th><td>{{systemLink .SystemID .SystemName}}</td></tr>{{end}}
-  </tbody>
-</table>
+<div class="l-grid">
+  <section class="l-panel{{if .CostIndices}} s5{{else}} s12{{end}}">
+    <h3>Structure details</h3>
+    <div class="tw" role="region" aria-label="Structure details" tabindex="0">
+      <table class="pl-facts">
+        <tbody>
+          {{if .TypeID}}<tr><th>Type</th><td>{{itemLink .TypeID .TypeName}}</td></tr>{{end}}
+          {{if .OwnerCorpID}}<tr><th>Owner</th><td>{{corpLink .OwnerCorpID .OwnerCorpName}}</td></tr>{{end}}
+          {{if .SystemName}}<tr><th>System</th><td>{{if .HasSecurity}}{{secStatus .Security}} {{end}}{{systemLink .SystemID .SystemName}} · <a href="/map/?system={{.SystemID}}"><svg class="map-ic" aria-hidden="true"><use href="#ico-map-mini"/></svg>Map</a></td></tr>{{end}}
+          {{if .Constellation}}<tr><th>Constellation</th><td>{{.Constellation}}</td></tr>{{end}}
+          {{if .Region}}<tr><th>Region</th><td>{{regionLink .RegionID .Region}}</td></tr>{{end}}
+          {{with .Market}}{{if .UpdatedAge}}<tr><th>Market snapshot</th><td>Updated {{.UpdatedAge}}</td></tr>{{end}}{{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {{if .CostIndices}}
+  <section class="l-panel s7">
+    <div class="pl-panel-head">
+      <h3>Industry cost indexes{{if .SystemName}} <small>{{.SystemName}}</small>{{end}}</h3>
+      {{if .CostIndicesAge}}<small class="muted">Updated {{.CostIndicesAge}}</small>{{end}}
+    </div>
+    <div class="pl-indices">
+      {{range .CostIndices}}<div class="pl-index"><span class="pl-index-k">{{.Label}}</span><span class="pl-index-v">{{.Pct}}</span></div>{{end}}
+    </div>
+    <p class="pl-note">System cost index for jobs started in this structure.</p>
+  </section>
+  {{end}}
 </div>
+{{end}}
+
+{{with .SystemActivity}}
+<section class="l-panel">
+  <h3>System activity{{if $.SystemName}} <small>{{$.SystemName}}</small>{{end}}</h3>
+  <div class="tw" role="region" aria-label="Host system activity" tabindex="0">
+    <table class="pl-activity">
+      <thead><tr><th></th><th>Last hour</th><th>Last 24 hours</th><th>{{.AvgLabel}}</th></tr></thead>
+      <tbody>
+        <tr><th>Ship kills</th><td>{{.ShipKills1h}}</td><td>{{.ShipKills24h}}</td><td>{{.ShipKillsDay}}</td></tr>
+        <tr><th>Pod kills</th><td>{{.PodKills1h}}</td><td>{{.PodKills24h}}</td><td>{{.PodKillsDay}}</td></tr>
+        <tr><th>NPC kills</th><td>{{.NPCKills1h}}</td><td>{{.NPCKills24h}}</td><td>{{.NPCKillsDay}}</td></tr>
+        <tr><th>Jumps</th><td>{{.Jumps1h}}</td><td>{{.Jumps24h}}</td><td>{{.JumpsDay}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 {{end}}
 
 </div>
