@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.8.0] - 2026-12-07
+## [v1.0.8.1] - 2026-12-07
+
+Automated build of EveSynapse v1.0.8.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Add Gemini as a Trade Ideas model by @natemsz in #788
+* Modernize solar system, station and region pages with stored market, industry and stargate data by @natemsz in #787
+* Item page views for structures, skills, abyssals and LP store offers by @natemsz in #786
+* Add industry recipes, reprocessing and PI panels and improve item page layout by @natemsz in #785
+* Promote My Structures to core Industry and share bonuses across Build Planner and Profit by @natemsz in #784
+
+## [v1.0.8.0]
 
 Automated build of EveSynapse v1.0.8.0. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
