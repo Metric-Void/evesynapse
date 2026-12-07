@@ -355,6 +355,14 @@ func (s *demoSeed) wipe(ctx context.Context) error {
 		func() error { return q.DeleteDemoPushSubscriptions(ctx, s.userID) },
 		func() error { return q.ResetDemoHomeLayout(ctx, s.userID) },
 		func() error { return q.DeleteDemoBlueprintPins(ctx, s.userID) },
+		func() error {
+			_, err := s.app.db.ExecContext(ctx, "DELETE FROM user_industry_facilities WHERE user_id = $1", s.userID)
+			return err
+		},
+		func() error {
+			_, err := s.app.db.ExecContext(ctx, "DELETE FROM corp_structure_rigs WHERE corp_id = $1", demoCorpID)
+			return err
+		},
 		func() error { return q.DeleteDemoRestockTargets(ctx, s.userID) },
 		func() error { return q.DeleteDemoBaskets(ctx, sql.NullInt64{Int64: s.userID, Valid: true}) },
 		// The demo corporation is invented (demoCorpID sits in the
@@ -2475,21 +2483,37 @@ func (s *demoSeed) writeCorpSnapshots(ctx context.Context, viewerID int64) error
 	// Structures so the Structures page shows its states: a healthy
 	// Astrahus, a Raitaru low on fuel with a service off, and a Tatara.
 	reinforceHour := int64(19)
+	raiID := s.typeID("Raitaru")
+	if raiID == 0 {
+		raiID = 35825
+	}
+	tatID := s.typeID("Tatara")
+	if tatID == 0 {
+		tatID = 35836
+	}
 	corpStructures := esi.CorpStructures{
 		{StructureID: 1035000000101, TypeID: s.typeID("Astrahus"), SystemID: s.tamaSystemID, CorporationID: demoCorpID,
 			Name: "Tama - TPC Staging", State: "shield_vulnerable", FuelExpires: s.rfc(now.Add(23 * day)), ReinforceHour: &reinforceHour,
 			Services: []esi.CorpStructureService{{Name: "Clone Bay", State: "online"}, {Name: "Market Hub", State: "online"}}},
-		{StructureID: 1035000000102, TypeID: s.typeID("Raitaru"), SystemID: s.jitaSystemID, CorporationID: demoCorpID,
+		{StructureID: 1035000000102, TypeID: raiID, SystemID: s.jitaSystemID, CorporationID: demoCorpID,
 			Name: "Jita - TPC Workshop", State: "shield_vulnerable", FuelExpires: s.rfc(now.Add(4*day + 6*hour)), ReinforceHour: &reinforceHour,
 			Services: []esi.CorpStructureService{{Name: "Manufacturing (Standard)", State: "online"}, {Name: "Invention", State: "offline"}}},
 		// A refinery with its reactors online: the Reactions pages
 		// offer it as a facility.
-		{StructureID: 1035000000103, TypeID: s.typeID("Tatara"), SystemID: s.tamaSystemID, CorporationID: demoCorpID,
+		{StructureID: 1035000000103, TypeID: tatID, SystemID: s.tamaSystemID, CorporationID: demoCorpID,
 			Name: "Tama - TPC Moon Forge", State: "shield_vulnerable", FuelExpires: s.rfc(now.Add(17 * day)), ReinforceHour: &reinforceHour,
 			Services: []esi.CorpStructureService{{Name: "Composite Reactions", State: "online"}, {Name: "Biochemical Reactions", State: "online"}, {Name: "Moon Drilling", State: "online"}}},
 	}
 	if err := s.snap(ctx, viewerID, esi.SnapCorpStructures, corpStructures); err != nil {
 		return err
+	}
+	for _, rig := range []db.UpsertCorpStructureRigParams{
+		{StructureID: 1035000000102, CorpID: demoCorpID, MeRig: "t1", TeRig: "t2", RigsKnown: true},
+		{StructureID: 1035000000103, CorpID: demoCorpID, MeRig: "t2", TeRig: "t2", RigsKnown: true},
+	} {
+		if err := s.app.queries.UpsertCorpStructureRig(ctx, rig); err != nil {
+			return err
+		}
 	}
 	if err := s.snap(ctx, viewerID, esi.SnapCorpKillmails, s.corpKillmails); err != nil {
 		return err
@@ -2641,6 +2665,27 @@ func (s *demoSeed) writeAccountRows(ctx context.Context) error {
 			}); err != nil {
 				return err
 			}
+		}
+	}
+	// Saved example structures so My Structures, Build Planner and
+	// Reactions show both saved and corporation facilities out of
+	// the box.
+	if s.jitaSystemID != 0 {
+		if _, err := q.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
+			UserID: s.userID, Name: "Jita - Alliance Sotiyo",
+			SystemID: s.jitaSystemID, HullTypeID: 35827, Activity: "manufacturing",
+			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true,
+		}); err != nil {
+			return err
+		}
+	}
+	if s.tamaSystemID != 0 {
+		if _, err := q.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
+			UserID: s.userID, Name: "Tama - Freeport Tatara",
+			SystemID: s.tamaSystemID, HullTypeID: 35836, Activity: "reaction",
+			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true,
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
