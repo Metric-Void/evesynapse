@@ -38,66 +38,6 @@
 .rx-plancompact { align-items: center; }
 .rx-compact-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex: 2 1 20rem; min-width: 0; }
 .rx-summary-line { color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
-.rx-compact-act { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-2); margin-left: auto; }
-.rx-cog { padding-inline: 0.65rem; }
-.rx-has-tip { position: relative; display: inline-flex; align-items: center; }
-.rx-skillglyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 0.65rem;
-  border: 1px solid var(--box-edge);
-  border-radius: var(--r-sm);
-  color: var(--text);
-  cursor: default;
-}
-.rx-skillglyph:hover, .rx-skillglyph:focus-visible { border-color: var(--accent); color: var(--text-bright); outline: none; }
-.rx-skillbadge {
-  position: absolute;
-  right: -0.35rem;
-  bottom: -0.35rem;
-  box-sizing: border-box;
-  min-width: 1rem;
-  height: 1rem;
-  padding: 0 0.2rem;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  line-height: 1;
-  color: #fff;
-  background: var(--muted);
-}
-.rx-skillglyph.ok .rx-skillbadge { background: var(--v-good-deep, #2e7d32); }
-.rx-skillglyph.bad .rx-skillbadge { background: var(--v-bad-deep, #d63c14); }
-.rx-tip {
-  position: absolute;
-  top: calc(100% + 0.45rem);
-  right: 0;
-  z-index: 30;
-  min-width: 14rem;
-  max-width: min(22rem, 85vw);
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--box-edge);
-  border-radius: var(--r-sm);
-  background: var(--panel);
-  color: var(--text);
-  font-size: var(--fs-xs);
-  line-height: 1.4;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.rx-has-tip:hover .rx-tip,
-.rx-has-tip:focus-visible .rx-tip,
-.rx-has-tip:focus-within .rx-tip { opacity: 1; visibility: visible; }
-.rx-tip-note { display: block; color: var(--text); }
-.rx-tip-head { display: block; margin-top: 0.35rem; color: var(--muted); font-family: var(--font-display); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.06em; }
-.rx-tip ul { margin: 0.2rem 0 0; padding-left: 1rem; }
 .rx-opt-btn { text-decoration: none; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); border-color: var(--accent); color: var(--text-bright); font-weight: var(--fw-display); }
 .rx-opt-btn:hover, .rx-opt-btn:focus-visible { background: color-mix(in srgb, var(--accent) 36%, var(--panel)); border-color: var(--gold); color: var(--text-bright); }
 .rx-settings-modal { max-width: 54rem; max-height: 90vh; overflow-y: auto; }

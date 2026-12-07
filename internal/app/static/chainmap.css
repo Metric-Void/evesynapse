@@ -304,3 +304,126 @@
   .cmap-stage + .cmap-stage .cmap-node::before,
   .cmap-stage + .cmap-stage .cmap-node::after { display: none; }
 }
+
+/* Shared planner toolbar action cluster (Build Planner & Reaction Planner):
+   bordered, uniform-height currentColor icon buttons, skill check badge,
+   and hover/focus tooltips. */
+.cmap-act {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.cmap-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.65rem;
+}
+
+.cmap-has-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.cmap-skillglyph,
+.cmap-skillglyph.ok,
+.cmap-skillglyph.bad,
+.cmap-skillglyph.unk {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.65rem;
+  border: 1px solid var(--box-edge);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.cmap-skillglyph:hover,
+.cmap-skillglyph:focus-visible {
+  border-color: var(--accent);
+  color: var(--text-bright);
+  outline: none;
+}
+
+.cmap-skillbadge {
+  position: absolute;
+  right: -0.35rem;
+  bottom: -0.35rem;
+  box-sizing: border-box;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--muted);
+}
+
+.cmap-skillglyph.ok .cmap-skillbadge { background: var(--v-good-deep, #2e7d32); }
+.cmap-skillglyph.bad .cmap-skillbadge { background: var(--v-bad-deep, #d63c14); }
+
+.cmap-tip {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 100;
+  min-width: 14rem;
+  max-width: min(22rem, 85vw);
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--box-edge);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel) 96%, black);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 120ms ease;
+}
+
+.cmap-tip-fit {
+  min-width: 0;
+  width: max-content;
+  max-width: 80vw;
+}
+
+.cmap-has-tip:hover .cmap-tip,
+.cmap-has-tip:focus-visible .cmap-tip,
+.cmap-has-tip:focus-within .cmap-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.cmap-tip-note { display: block; color: var(--text); }
+
+.cmap-tip-head {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.cmap-tip ul { margin: 0.2rem 0 0; padding-left: 1rem; }
+.cmap-tip li { margin: 0.12rem 0; }
