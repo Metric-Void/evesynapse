@@ -239,8 +239,8 @@ func TestPlannerJudgeCharacterBuildable(t *testing.T) {
 		`value="Fixture Ceo"`,
 		`plan-skillglyph ok`,
 		`aria-label="Can Fixture Ceo build this? All skills covered."`,
-		`class="plan-tip"`,
-		`plan-skillbadge" aria-hidden="true">✓`,
+		`class="cmap-tip"`,
+		`cmap-skillbadge" aria-hidden="true">✓`,
 		// 20 Tritanium needed, 15 on hand → 5 to buy at 5 ISK.
 		"<h3>Profit Analysis</h3>",
 		"25.00 ISK",
@@ -259,7 +259,7 @@ func TestPlannerJudgeCharacterShortSkill(t *testing.T) {
 	mustContain(t, path, body,
 		`plan-skillglyph bad`,
 		`<li>Industry: needs IV · trained III</li>`,
-		`plan-skillbadge" aria-hidden="true">✕`,
+		`cmap-skillbadge" aria-hidden="true">✕`,
 	)
 }
 
@@ -297,8 +297,8 @@ func TestPlannerJudgeTagBestOfAndCombinedStock(t *testing.T) {
 		`aria-current="true"`,
 		`plan-skillglyph ok`,
 		`aria-label="Can your &#34;indy&#34; characters build this? All skills covered."`,
-		`class="plan-tip"`,
-		`plan-skillbadge" aria-hidden="true">✓`,
+		`class="cmap-tip"`,
+		`cmap-skillbadge" aria-hidden="true">✓`,
 		"Every skill in the chain is covered.",
 	)
 }
@@ -317,7 +317,7 @@ func TestPlannerJudgeTagNobodyHasIt(t *testing.T) {
 		`aria-label="Can your &#34;indy&#34; characters build this? Some skills missing."`,
 		"Skills are on file for 1 of 2 tagged characters; the rest count as untrained until they sync.",
 		`<li>Industry: needs IV · best on the tag I</li>`,
-		`plan-skillbadge" aria-hidden="true">✕`,
+		`cmap-skillbadge" aria-hidden="true">✕`,
 	)
 }
 
