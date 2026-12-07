@@ -218,6 +218,10 @@ type marketItem struct {
 	TypeID      int64
 	Name        string
 	Breadcrumbs []marketBrowseCrumb
+	// Reactions links the item into the Reactions tools when a
+	// reaction makes it or consumes it; nil otherwise or when the
+	// module is not built in.
+	Reactions *marketReactions
 	// Anonymous: rendered for a visitor without a session. The page
 	// is read-only for them: no watch controls, and the order book
 	// comes from what is held -- a freshly fetched book, or the
@@ -1352,6 +1356,7 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 		}
 	}
 	item.RegionName, _ = app.marketRegionName(ctx, regionID)
+	item.Reactions = app.marketReactionsFor(ctx, typeID)
 	if c, ok := app.marketAggregateCoverage(regionID); ok && c.Used < c.Total {
 		item.Coverage = fmt.Sprintf("Prices from %d of %d regions, built %s.", c.Used, c.Total, ageText(time.Now(), c.At))
 	}
@@ -1653,6 +1658,34 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 // marketTypeBreadcrumbs walks an item's SDE market-group chain up
 // to the root category so the item header can render clickable
 // category breadcrumbs.
+// marketReactions is the market page's line into the Reactions tools.
+type marketReactions struct {
+	PlanHref string // set when a reaction formula makes the item
+	UsedIn   int64  // reaction formulas that consume it
+	UsesHref string
+}
+
+// marketReactionsFor reads whether a reaction makes the type and how
+// many consume it: one indexed read.
+func (app *Application) marketReactionsFor(ctx context.Context, typeID int64) *marketReactions {
+	if !app.ModuleEnabled("reactions") {
+		return nil
+	}
+	row, err := app.queries.GetReactionUses(ctx, typeID)
+	if err != nil || (!row.Reacted && row.UsedIn == 0) {
+		return nil
+	}
+	r := &marketReactions{UsedIn: row.UsedIn}
+	id := strconv.FormatInt(typeID, 10)
+	if row.Reacted {
+		r.PlanHref = "/industry/reactions/plan/?target=" + id
+	}
+	if row.UsedIn > 0 {
+		r.UsesHref = "/industry/reactions/?uses=" + id
+	}
+	return r
+}
+
 func (app *Application) marketTypeBreadcrumbs(ctx context.Context, marketGroupID int64) []marketBrowseCrumb {
 	if marketGroupID <= 0 {
 		return nil

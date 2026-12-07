@@ -23,10 +23,81 @@
 .rx-f-fac > select, .rx-f-target > select { width: 100%; }
 .rx-f-target { flex: 1 1 14rem; }
 .rx-f-num > input { width: 7rem; }
+.rx-f-haul > input { width: 10rem; }
 .rx-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--tap); }
 .rx-paste { flex: 1 1 16rem; min-width: 0; }
 .rx-paste summary { cursor: pointer; color: var(--gold); min-height: var(--tap); display: flex; align-items: center; }
 .rx-paste textarea { width: 100%; min-height: 6rem; }
+
+/* Compact planner bar + settings modal. */
+.rx-plan-facsum { text-align: right; }
+.rx-plan-facsum .warn-note, .rx-plan-facsum .notice { text-align: left; }
+@container page (max-width: 46rem) {
+  .rx-plan-facsum { text-align: left; }
+}
+.rx-plancompact { align-items: center; }
+.rx-compact-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex: 2 1 20rem; min-width: 0; }
+.rx-summary-line { color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
+.rx-opt-btn { text-decoration: none; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); border-color: var(--accent); color: var(--text-bright); font-weight: var(--fw-display); }
+.rx-opt-btn:hover, .rx-opt-btn:focus-visible { background: color-mix(in srgb, var(--accent) 36%, var(--panel)); border-color: var(--gold); color: var(--text-bright); }
+.rx-settings-modal { max-width: 54rem; max-height: 90vh; overflow-y: auto; }
+.rx-setnote { margin: 0 0 var(--space-3); }
+.rx-setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr)); gap: var(--space-2) var(--space-3); }
+.rx-setcell { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; font-size: var(--fs-sm); }
+.rx-setcell[hidden] { display: none; }
+.rx-setcell > span:first-child { color: var(--muted); font-size: var(--fs-xs); }
+.rx-setcell input:not([type="checkbox"]), .rx-setcell select, .rx-setcell textarea { width: 100%; box-sizing: border-box; }
+.rx-setwide { grid-column: 1 / -1; }
+.rx-setchecks { flex-direction: row; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.rx-setchecks input[type="checkbox"] { width: auto; flex: none; }
+.rx-setactions { margin: var(--space-3) 0 0; text-align: right; }
+
+/* Category accent hues (shared across screener chips, map cards, schedule and Gantt). */
+.rx {
+  --rx-cat-simple: #5eb8ff;
+  --rx-cat-unrefined: #c69cff;
+  --rx-cat-composite: #3fce7a;
+  --rx-cat-hybrid: #ffd27a;
+  --rx-cat-biochemical: #ff8f5e;
+  --rx-cat-molecular: #f472b6;
+}
+.rx-cat-simple { --rx-cat: var(--rx-cat-simple); }
+.rx-cat-unrefined { --rx-cat: var(--rx-cat-unrefined); }
+.rx-cat-composite { --rx-cat: var(--rx-cat-composite); }
+.rx-cat-hybrid { --rx-cat: var(--rx-cat-hybrid); }
+.rx-cat-biochemical { --rx-cat: var(--rx-cat-biochemical); }
+.rx-cat-molecular { --rx-cat: var(--rx-cat-molecular); }
+
+.rx-cat-chip { border-color: color-mix(in srgb, var(--rx-cat) 55%, var(--hairline)); }
+.rx-cat-chip::before { content: ""; display: inline-block; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--rx-cat); margin-right: 0.35rem; vertical-align: middle; }
+.rx-cat-tag { display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--fs-xs); color: var(--text); white-space: nowrap; }
+.rx-cat-tag::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--rx-cat, var(--muted)); flex: none; }
+
+/* Clickable profit KPI tile + breakdown modal/fallback. */
+.rx-stat-link { text-decoration: none; color: inherit; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+.rx-stat-link:hover, .rx-stat-link:focus-visible { border-color: var(--gold); }
+.rx-stat-cue { margin-left: auto; font-size: var(--fs-xs); color: var(--gold); text-transform: none; letter-spacing: 0; }
+.rx-stat-link .l-stat-label { display: flex; align-items: baseline; gap: 0.4rem; }
+.rx-bd-modal { max-width: 42rem; }
+.rx-bar-track { display: flex; height: 0.75rem; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-inset); border: 1px solid var(--hairline); margin: var(--space-2) 0; }
+.rx-bar-seg { display: block; height: 100%; }
+.rx-seg-in { background: #5eb8ff; }
+.rx-seg-fee { background: #ffd27a; }
+.rx-seg-haul { background: #c69cff; }
+.rx-seg-tax { background: #ff8f5e; }
+.rx-seg-profit { background: #3fce7a; }
+.rx-bar-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); font-size: var(--fs-xs); color: var(--muted); }
+.rx-bar-leg { display: inline-flex; align-items: center; gap: 0.3rem; }
+.rx-bar-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; display: inline-block; }
+.rx-bd-list { margin: 0 0 var(--space-3); display: grid; gap: 0.3rem; }
+.rx-bd-list > div { display: flex; justify-content: space-between; gap: var(--space-3); padding: 0.2rem 0; border-bottom: 1px solid var(--hairline); font-variant-numeric: tabular-nums; }
+.rx-bd-list dt { color: var(--muted); }
+.rx-bd-list dd { margin: 0; color: var(--text-bright); }
+.rx-bd-total { border-bottom-width: 0; padding-top: 0.4rem; }
+.rx-bd-table { width: 100%; }
+.rx-bd-active { background: color-mix(in srgb, var(--gold) 8%, transparent); }
+.rx-bd-fallback summary { cursor: pointer; color: var(--gold); min-height: var(--tap); display: flex; align-items: center; }
+.rx-bd-fallback-body { margin-top: var(--space-2); }
 
 /* The facility line under the fields. */
 .rx-facsum { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -55,40 +126,84 @@
 .rx-band-null, .rx-band-wh { color: var(--v-bad, #e5533d); }
 .rx-band-low { color: var(--gold); }
 
+/* Planner view tabs (matches Build Planner's .plan-tabs treatment). */
+.rx-work { display: flex; flex-direction: column; gap: var(--space-3); }
+.rx-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.25rem; border-bottom: 1px solid var(--box-edge); margin: 0; }
+.rx-tab {
+  background: var(--row);
+  border: 1px solid var(--box-edge);
+  border-bottom: none;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  color: var(--muted);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: -1px;
+  padding: 0.42rem 0.9rem;
+}
+.rx-tab:hover, .rx-tab:focus-visible { color: var(--text); border-color: var(--glass-edge); text-decoration: none; }
+.rx-tab[aria-selected="true"],
+.rx-tab[data-active="1"] {
+  background: var(--panel);
+  border-color: var(--box-edge);
+  color: var(--text-bright);
+  position: relative;
+  z-index: 1;
+}
+.rx-tab small { font-size: inherit; color: var(--muted); font-weight: 400; }
+.rx-legend { margin-left: auto; padding-bottom: 0.35rem; color: var(--muted); white-space: nowrap; }
+.rx-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin: 0 0.15rem 0 0.55rem; vertical-align: middle; }
+.rx-dot:first-child { margin-left: 0; }
+.rx-dot-build { background: #3fce7a; }
+.rx-dot-buy { background: #5eb8ff; }
+.rx-dot-gold { background: var(--gold); }
+.rx-pane[hidden] { display: none; }
+.rx-chain-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+
 /* Planner columns. */
 .rx-cols { --l-min: 30rem; align-items: start; }
 .rx-tiles { margin: 0; }
 .rx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .rx-panel-head h2 { margin: 0; }
+.rx-shop-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rx-basket-form { margin: 0; display: inline-flex; }
 .rx-cats { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
 .rx-cat { display: inline-flex; align-items: center; gap: 0.3rem; }
 .rx-cat .chip { text-decoration: none; }
 
-/* The chain map: the Build Planner's decision map (plan.css cards,
-   chips and bars), drawn on the server. Stages sit side by side,
-   the target first, while the page has room for them, and stack
-   with the target on top when it does not. */
-.rx-map { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); gap: 2.4rem; align-items: start; padding: 0.4rem 0.2rem 0.8rem; }
-.rx-stage-h { margin: 0 0 var(--space-2); }
-.rx-stage-cards { max-height: none; overflow: visible; padding-left: 0.45rem; }
-.rx-map .plan-node { cursor: default; }
-.rx-map .plan-node-top { align-items: center; min-width: 0; }
-.rx-map .plan-node-top .itm { min-width: 0; flex: 1 1 auto; }
-.rx-map a.plan-chip { text-decoration: none; }
-.rx-flag-run { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
-@container page (max-width: 46rem) {
-  .rx-map { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
-  .rx-map .plan-stage + .plan-stage::before, .rx-map .plan-stage .plan-node::before { display: none; }
-  .rx-stage-cards { padding-left: 0; }
-}
-
-/* Schedule and per-pilot lists. */
+/* Schedule and per-pilot lists + compact Gantt timeline. */
+.rx-sched { container-type: inline-size; container-name: rx-sched; }
+.rx-sched-head-r { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rx-seg { display: inline-flex; gap: 0.25rem; }
+.rx-seg .chip { text-decoration: none; }
 .rx-sched-list { list-style: none; margin: 0; padding: 0; }
 .rx-sched-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
 .rx-sched-list li:first-child { border-top: 0; }
+.rx-sched-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .rx-sched-name small { color: var(--muted); }
 .rx-sched-jobs { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .rx-h { margin: var(--space-4) 0 var(--space-1); }
+
+.rx-gantt { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
+.rx-gantt-axis, .rx-gantt-lane { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.rx-gantt-scale { position: relative; height: 1.25rem; border-bottom: 1px solid var(--hairline); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rx-gantt-tick { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.rx-gantt-tick:first-child { transform: none; }
+.rx-gantt-tick:last-child { transform: translateX(-100%); }
+.rx-gantt-label { display: flex; flex-direction: column; min-width: 0; }
+.rx-gantt-lname { color: var(--text-bright); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rx-gantt-label small { color: var(--muted); font-size: var(--fs-xs); }
+.rx-gantt-tracks { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.rx-gantt-track { position: relative; height: 1.55rem; background: var(--surface-inset); border: 1px solid var(--hairline); border-radius: var(--r-sm); overflow: hidden; }
+.rx-gantt-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; background: color-mix(in srgb, var(--rx-cat, var(--accent)) 32%, var(--surface-inset)); border: 1px solid color-mix(in srgb, var(--rx-cat, var(--accent)) 75%, transparent); padding: 0 0.35rem; display: flex; align-items: center; overflow: hidden; box-sizing: border-box; font-size: var(--fs-xs); color: var(--text-bright); white-space: nowrap; }
+.rx-gantt-bar span { overflow: hidden; text-overflow: ellipsis; }
+@container rx-sched (max-width: 28rem) {
+  .rx-seg, .rx-sched-pane-tl { display: none; }
+  .rx-sched-pane-list[hidden] { display: block; }
+}
 
 /* My Structures. */
 .rx-st-name { color: var(--text-bright); }

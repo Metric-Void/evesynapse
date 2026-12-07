@@ -1,0 +1,429 @@
+/* EveSynapse: shared server-rendered chain map (templates/chain_map.html).
+   Used by both the Reaction Planner and the Build Planner (no-JS map).
+   Connector geometry derives from CSS variables on .cmap so neither
+   planner can break the other's stage lines or dots. */
+
+.cmap {
+  --cmap-build: #3fce7a;
+  --cmap-buy: #5eb8ff;
+  --cmap-risk: #ff5a4e;
+  --cmap-gap: 2.2rem;
+  --cmap-card-gap: 0.5rem;
+  --cmap-pad: 0.55rem;
+  --cmap-dot: 0.44rem;
+  --cmap-link: color-mix(in srgb, var(--muted) 58%, transparent);
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--cmap-gap);
+  align-items: start;
+  padding: 0.4rem 0.2rem 0.8rem;
+}
+
+.cmap-wires {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 0;
+}
+
+.cmap-stage {
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+
+.cmap-stage-h {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cmap-cards {
+  display: grid;
+  gap: var(--cmap-card-gap);
+  padding-left: var(--cmap-pad);
+  min-width: 0;
+}
+
+.cmap-node {
+  position: relative;
+  min-width: 0;
+  background: color-mix(in srgb, var(--row) 85%, transparent);
+  border: 1px solid var(--box-edge, #262626);
+  border-left-width: 3px;
+  border-radius: var(--r-sm);
+  padding: 0.5rem 0.6rem;
+}
+
+.cmap-stage-dense .cmap-node {
+  padding: 0.35rem 0.5rem;
+}
+
+.cmap-node.cmap-build { border-left-color: var(--cmap-build); }
+.cmap-node.cmap-buy { border-left-color: var(--cmap-buy); }
+.cmap-node.cmap-have { border-left-color: var(--muted); opacity: 0.78; }
+.cmap-node.cmap-risk { border-left-color: var(--cmap-risk); }
+.cmap-node.cmap-cat-card { border-top: 2px solid color-mix(in srgb, var(--rx-cat, var(--hairline)) 65%, transparent); }
+
+.cmap-node-main { min-width: 0; }
+
+.cmap-node-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.cmap-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  white-space: nowrap;
+}
+
+.cmap-chip {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.cmap-build .cmap-chip { color: var(--cmap-build); border-color: color-mix(in srgb, var(--cmap-build) 55%, transparent); }
+.cmap-buy .cmap-chip { color: var(--cmap-buy); border-color: color-mix(in srgb, var(--cmap-buy) 55%, transparent); }
+.cmap-have .cmap-chip { color: var(--muted); border-color: var(--hairline); }
+.cmap-risk .cmap-chip { color: var(--cmap-risk); border-color: color-mix(in srgb, var(--cmap-risk) 55%, transparent); }
+
+.cmap-chipbtn { cursor: pointer; }
+.cmap-chipbtn:hover { filter: brightness(1.3); }
+
+.cmap-flag {
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.05em;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--r-xs);
+  color: var(--gold);
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent);
+}
+
+.cmap-node-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.4rem;
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmap-cost {
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-size: var(--fs-md);
+  color: var(--text-bright);
+  white-space: nowrap;
+}
+
+.cmap-node-meta small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.cmap-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  margin-top: 0.2rem;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  min-width: 0;
+}
+
+.cmap-note > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.cmap-link {
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cmap-link:hover { text-decoration: underline; }
+
+.cmap-rx-link {
+  display: inline-block;
+  padding: 0.06rem 0.42rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}
+
+.cmap-rx-link.cmap-rx-free {
+  border-color: color-mix(in srgb, var(--cmap-build) 70%, transparent);
+  color: var(--cmap-build);
+}
+
+.cmap-rx-link.cmap-rx-full {
+  border-color: color-mix(in srgb, var(--cmap-risk) 70%, transparent);
+  color: var(--cmap-risk);
+}
+
+.cmap-bar {
+  height: 0.28rem;
+  margin-top: 0.35rem;
+  border-radius: var(--r-xs);
+  background: var(--surface-inset);
+  overflow: hidden;
+}
+
+.cmap-fill {
+  height: 100%;
+  background: var(--cmap-build);
+  border-radius: var(--r-xs);
+}
+
+.cmap-fill-buy { background: var(--cmap-buy); }
+.cmap-fill-risk { background: var(--cmap-risk); }
+
+/* Stage connectors: computed directly from --cmap-gap, --cmap-pad and --cmap-dot.
+   Each card past the first stage draws a dot on the vertical spine and its
+   piece of the spine; the first card adds the horizontal elbow from the
+   previous stage. */
+.cmap-stage + .cmap-stage .cmap-node::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--cmap-pad) - var(--cmap-dot) / 2);
+  top: 50%;
+  width: var(--cmap-dot);
+  height: var(--cmap-dot);
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--cmap-link);
+  z-index: 1;
+}
+
+.cmap-stage + .cmap-stage .cmap-node::after {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--cmap-pad) - 0.5px);
+  width: 1px;
+  top: calc(var(--cmap-card-gap) / -2);
+  bottom: calc(var(--cmap-card-gap) / -2);
+  background: var(--cmap-link);
+}
+
+.cmap-stage + .cmap-stage .cmap-node:first-child::after {
+  left: calc(-1 * var(--cmap-gap) - var(--cmap-pad));
+  width: calc(var(--cmap-gap) + 0.5px);
+  top: 50%;
+  background: none;
+  border-top: 1px solid var(--cmap-link);
+  border-right: 1px solid var(--cmap-link);
+}
+
+.cmap-stage + .cmap-stage .cmap-node:last-child::after {
+  bottom: 50%;
+}
+
+.cmap-stage + .cmap-stage .cmap-node:first-child:last-child::after {
+  border-right: 0;
+}
+
+/* When JS draws exact parent-to-child L-angle SVG wires, hide the
+   static CSS spine fallback (which remains for JS-off readers). */
+.cmap.cmap-wired .cmap-cards { padding-left: 0; }
+.cmap.cmap-wired.cmap-has-skip { padding-bottom: 2.4rem; }
+.cmap.cmap-wired .cmap-stage + .cmap-stage .cmap-node::before,
+.cmap.cmap-wired .cmap-stage + .cmap-stage .cmap-node::after { display: none; }
+
+.cmap-wire {
+  fill: none;
+  stroke: var(--cmap-link, color-mix(in srgb, var(--muted) 58%, transparent));
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 120ms ease, stroke 120ms ease;
+}
+
+.cmap-wire-skip {
+  opacity: 0;
+}
+
+.cmap-wire-dot {
+  fill: var(--cmap-link, color-mix(in srgb, var(--muted) 58%, transparent));
+  transition: opacity 120ms ease, fill 120ms ease;
+}
+
+.cmap.cmap-focus .cmap-wire { opacity: 0.16; }
+.cmap.cmap-focus .cmap-wire-dot { opacity: 0.16; }
+.cmap.cmap-focus .cmap-wire-skip { opacity: 0; }
+.cmap-wire.cmap-wire-hi,
+.cmap.cmap-focus .cmap-wire.cmap-wire-hi { opacity: 1; stroke: var(--gold); stroke-width: 1.75; }
+.cmap-wire-dot.cmap-wire-hi,
+.cmap.cmap-focus .cmap-wire-dot.cmap-wire-hi { opacity: 1; fill: var(--gold); }
+
+/* Interactive click-path highlighting (when data-cmap-interactive is set). */
+.cmap[data-cmap-interactive] [data-cmap-node] {
+  cursor: pointer;
+  transition: opacity 120ms ease, box-shadow 120ms ease;
+}
+
+.cmap.cmap-focus [data-cmap-node] { opacity: 0.28; }
+.cmap.cmap-focus [data-cmap-node].cmap-active,
+.cmap.cmap-focus [data-cmap-node].cmap-rel { opacity: 1; }
+.cmap.cmap-focus [data-cmap-node].cmap-active { box-shadow: 0 0 0 1px var(--gold); }
+.cmap.cmap-focus [data-cmap-node].cmap-rel { box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent); }
+
+@container page (max-width: 46rem) {
+  .cmap { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-3); }
+  .cmap-cards { padding-left: 0; }
+  .cmap-wires { display: none; }
+  .cmap-stage + .cmap-stage .cmap-node::before,
+  .cmap-stage + .cmap-stage .cmap-node::after { display: none; }
+}
+
+/* Shared planner toolbar action cluster (Build Planner & Reaction Planner):
+   bordered, uniform-height currentColor icon buttons, skill check badge,
+   and hover/focus tooltips. */
+.cmap-act {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.cmap-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.65rem;
+}
+
+.cmap-has-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.cmap-skillglyph,
+.cmap-skillglyph.ok,
+.cmap-skillglyph.bad,
+.cmap-skillglyph.unk {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.65rem;
+  border: 1px solid var(--box-edge);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.cmap-skillglyph:hover,
+.cmap-skillglyph:focus-visible {
+  border-color: var(--accent);
+  color: var(--text-bright);
+  outline: none;
+}
+
+.cmap-skillbadge {
+  position: absolute;
+  right: -0.35rem;
+  bottom: -0.35rem;
+  box-sizing: border-box;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--muted);
+}
+
+.cmap-skillglyph.ok .cmap-skillbadge { background: var(--v-good-deep, #2e7d32); }
+.cmap-skillglyph.bad .cmap-skillbadge { background: var(--v-bad-deep, #d63c14); }
+
+.cmap-tip {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 100;
+  min-width: 14rem;
+  max-width: min(22rem, 85vw);
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--box-edge);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel) 96%, black);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 120ms ease;
+}
+
+.cmap-tip-fit {
+  min-width: 0;
+  width: max-content;
+  max-width: 80vw;
+}
+
+.cmap-has-tip:hover .cmap-tip,
+.cmap-has-tip:focus-visible .cmap-tip,
+.cmap-has-tip:focus-within .cmap-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.cmap-tip-note { display: block; color: var(--text); }
+
+.cmap-tip-head {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.cmap-tip ul { margin: 0.2rem 0 0; padding-left: 1rem; }
+.cmap-tip li { margin: 0.12rem 0; }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -61,22 +62,8 @@ type facilityOption struct {
 	SCINote  string
 	Selected bool
 	Warn     string
-}
-
-// preset is a built-in refinery when no structure is picked.
-type preset struct {
-	key  string
-	hull int64
-	rig  reactionplan.RigTier
-	band reactionplan.Band
-}
-
-var presets = []preset{
-	{"tatara-null", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.Null},
-	{"athanor-null", reactionplan.AthanorTypeID, reactionplan.RigT1, reactionplan.Null},
-	{"tatara-low", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.Low},
-	{"athanor-low", reactionplan.AthanorTypeID, reactionplan.RigT1, reactionplan.Low},
-	{"tatara-wh", reactionplan.TataraTypeID, reactionplan.RigT2, reactionplan.WH},
+	Note     string
+	SaveHref string
 }
 
 func hullName(id int64) string {
@@ -112,6 +99,8 @@ type pageCtx struct {
 	g        *graph
 	q        url.Values
 	userID   int64
+	prefs    db.UserReactionPref
+	hasPrefs bool
 	Path     string
 	Scope    string
 	Selector *module.ScopeSelector
@@ -122,6 +111,7 @@ type pageCtx struct {
 	SlotsRunning int
 
 	Facilities []facilityOption
+	refineries []industryfac.Option
 	Facility   facilityOption
 	FacSummary string
 
@@ -145,15 +135,26 @@ type pageCtx struct {
 // newPageCtx resolves everything the three pages share.
 func newPageCtx(ctx context.Context, deps module.Deps, q url.Values, path string) *pageCtx {
 	p := &pageCtx{deps: deps, g: loadGraph(ctx, deps), q: q, userID: deps.UserID(ctx), Path: path, Scope: q.Get("scope"), Levels: []int{5, 4, 3, 2, 1, 0}}
+	if p.userID > 0 {
+		if pref, err := deps.DB().GetUserReactionPrefs(ctx, p.userID); err == nil {
+			p.prefs, p.hasPrefs = pref, true
+		}
+	}
 	pricer := deps.TradePricer(ctx, q, path)
 	p.Selector = pricer.ScopeControl()
 	p.loadChars(ctx)
 
 	p.RegionID = forgeRegionID
-	if n, err := strconv.ParseInt(q.Get("region"), 10, 64); err == nil {
+	wantRegion := int64(0)
+	if q.Has("region") {
+		wantRegion, _ = strconv.ParseInt(q.Get("region"), 10, 64)
+	} else if p.hasPrefs && p.prefs.RegionID > 0 {
+		wantRegion = p.prefs.RegionID
+	}
+	if wantRegion > 0 {
 		for _, r := range deps.MarketRegions() {
-			if r.ID == n {
-				p.RegionID = n
+			if r.ID == wantRegion {
+				p.RegionID = wantRegion
 			}
 		}
 	}
@@ -171,26 +172,48 @@ func newPageCtx(ctx context.Context, deps module.Deps, q url.Values, path string
 	}
 
 	p.InBasis = "ask"
-	if q.Get("in") == "bid" {
+	inVal := q.Get("in")
+	if !q.Has("in") && p.hasPrefs && p.prefs.InBasis != "" {
+		inVal = p.prefs.InBasis
+	}
+	if inVal == "bid" {
 		p.InBasis = "bid"
 	}
 	// The output sells on a sell order at the best Ask unless the
 	// reader picks the instant sale (Bid) or the Mark.
 	p.OutBasis = "ask"
-	switch q.Get("out") {
-	case "mark", "bid":
-		p.OutBasis = q.Get("out")
+	outVal := q.Get("out")
+	if !q.Has("out") && p.hasPrefs && p.prefs.OutBasis != "" {
+		outVal = p.prefs.OutBasis
 	}
-	if v, err := strconv.ParseFloat(strings.TrimSpace(q.Get("haul")), 64); err == nil && v > 0 && v < 1e6 {
-		p.Haul = v
-		p.HaulText = strconv.FormatFloat(v, 'f', -1, 64)
+	switch outVal {
+	case "mark", "bid":
+		p.OutBasis = outVal
+	}
+	if q.Has("haul") {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(q.Get("haul")), 64); err == nil && v > 0 && v < 1e6 {
+			p.Haul = v
+			p.HaulText = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+	} else if p.hasPrefs && p.prefs.HaulIskM3 > 0 && p.prefs.HaulIskM3 < 1e6 {
+		p.Haul = p.prefs.HaulIskM3
+		p.HaulText = strconv.FormatFloat(p.Haul, 'f', -1, 64)
 	}
 
 	p.Level = 5
 	p.LevelNote = "Reactions V assumed"
-	if n, err := strconv.Atoi(q.Get("rx")); err == nil && n >= 0 && n <= 5 {
-		p.Level, p.LevelSet = n, true
-		p.LevelNote = "Reactions " + roman(n)
+	rxSet := false
+	rxVal := -1
+	if q.Has("rx") {
+		if n, err := strconv.Atoi(q.Get("rx")); err == nil && n >= 0 && n <= 5 {
+			rxVal, rxSet = n, true
+		}
+	} else if p.hasPrefs && p.prefs.RxLevel >= 0 && p.prefs.RxLevel <= 5 {
+		rxVal, rxSet = int(p.prefs.RxLevel), true
+	}
+	if rxSet {
+		p.Level, p.LevelSet = rxVal, true
+		p.LevelNote = "Reactions " + roman(rxVal)
 	} else {
 		best, seen := 0, false
 		for _, c := range p.Chars {
@@ -275,95 +298,33 @@ func (p *pageCtx) loadChars(ctx context.Context) {
 	}
 }
 
-// loadFacilities builds the facility selector: corp refineries with a
-// reactor online, the viewer's saved refineries, then the presets.
+// loadFacilities builds the facility selector from the shared
+// structures: saved refineries, corp refineries, then the presets.
 func (p *pageCtx) loadFacilities(ctx context.Context) {
-	q := p.deps.DB()
-	var corp, saved []facilityOption
-	if p.userID != 0 {
-		seen := map[int64]bool{}
-		for _, c := range p.Chars {
-			var structs esi.CorpStructures
-			if !p.deps.LoadCorpSnapshot(ctx, c.ID, esi.SnapCorpStructures, &structs) {
-				continue
-			}
-			for _, s := range structs {
-				if seen[s.StructureID] || (s.TypeID != reactionplan.AthanorTypeID && s.TypeID != reactionplan.TataraTypeID) || !reactorOnline(s) {
-					continue
-				}
-				seen[s.StructureID] = true
-				o := p.systemFacility(ctx, s.SystemID, reactionplan.Facility{Hull: s.TypeID}, nil)
-				o.Key, o.Group = "c:"+itoa(s.StructureID), "Corp refineries"
-				o.Label = s.Name
-				if o.Label == "" {
-					o.Label = hullName(s.TypeID) + " in " + o.System
-				}
-				o.Label += " (corp, rigs not on file)"
-				corp = append(corp, o)
-			}
-		}
-		if rows, err := q.ListUserIndustryFacilities(ctx, p.userID); err == nil {
-			for _, r := range rows {
-				if r.Activity != "reaction" {
-					continue
-				}
-				var override *float64
-				if r.SciOverridePct.Valid {
-					v := r.SciOverridePct.Float64 / 100
-					override = &v
-				}
-				o := p.systemFacility(ctx, r.SystemID, reactionplan.Facility{
-					Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig), Tax: r.FacilityTaxPct / 100,
-				}, override)
-				o.Key, o.Group, o.Label = "s:"+itoa(r.ID), "Saved", r.Name
-				if r.IsDefault {
-					o.Label += " (default)"
-				}
-				saved = append(saved, o)
-			}
-		}
+	ids := make([]int64, 0, len(p.Chars))
+	for _, c := range p.Chars {
+		ids = append(ids, c.ID)
 	}
-	var pre []facilityOption
-	for _, ps := range presets {
-		f := reactionplan.Facility{Hull: ps.hull, MERig: ps.rig, TERig: ps.rig, Band: ps.band}
-		o := facilityOption{Key: "p:" + ps.key, Group: "Presets", Fac: f}
-		o.Label = ps.band.Label() + " " + hullName(ps.hull) + ", " + rigLabel(ps.rig) + " rigs"
-		med, ok := p.g.medians[ps.band]
-		if !ok {
-			med, ok = p.g.medians[reactionplan.Null]
+	for _, o := range industryfac.Refineries(ctx, p.deps, p.userID, ids) {
+		fo := facilityOption{Key: o.Key, Group: o.Group, Label: o.Label, Fac: o.Fac, System: o.System,
+			SCIKnown: o.SCIKnown, SCINote: o.SCINote, Warn: o.Warn}
+		if o.Group == industryfac.GroupCorp && !o.RigsKnown {
+			fo.Note = "Rigs are not on file: EVE's corporation structure list does not include fittings. Save it in My Structures with its rigs and tax."
+			fo.SaveHref = p.href(structuresPath, map[string]string{"corp": itoa(o.StructureID)}) + "#st-form"
 		}
-		if ok {
-			o.Fac.SCI, o.SCIKnown = med, true
-			o.SCINote = "median " + ps.band.Label() + " system with reaction jobs"
-		}
-		pre = append(pre, o)
+		p.Facilities = append(p.Facilities, fo)
+		p.refineries = append(p.refineries, o)
 	}
-	p.Facilities = append(append(append(p.Facilities, saved...), corp...), pre...)
-
-	want := strings.TrimSpace(p.q.Get("fac"))
-	pick := -1
-	for i, o := range p.Facilities {
-		if o.Key == want {
-			pick = i
-		}
+	if len(p.Facilities) == 0 {
+		return
 	}
-	if pick < 0 {
-		// Default: the saved default, then any saved, then a corp
-		// refinery, then the Nullsec Tatara preset.
-		for i, o := range p.Facilities {
-			if o.Group == "Saved" && strings.HasSuffix(o.Label, "(default)") {
-				pick = i
-				break
-			}
-		}
-		if pick < 0 && len(p.Facilities) > 0 {
-			pick = 0
-		}
+	facKey := p.q.Get("fac")
+	if !p.q.Has("fac") && p.hasPrefs && p.prefs.Facility != "" {
+		facKey = p.prefs.Facility
 	}
-	if pick >= 0 {
-		p.Facilities[pick].Selected = true
-		p.Facility = p.Facilities[pick]
-	}
+	pick := industryfac.Pick(p.refineries, facKey)
+	p.Facilities[pick].Selected = true
+	p.Facility = p.Facilities[pick]
 	f := p.Facility.Fac
 	sci := "SCI not on file"
 	if p.Facility.SCIKnown {
@@ -373,41 +334,40 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 		hullName(f.Hull), f.Band.Label(), pct(-(1-f.MaterialFactor())*100, 2), pct(-(1-f.TimeFactor(p.Level))*100, 1), sci, pct(f.Tax*100, 2))
 }
 
-// systemFacility fills a facility's band, system name and reaction
-// cost index from its system; override stands in for the index.
-func (p *pageCtx) systemFacility(ctx context.Context, systemID int64, f reactionplan.Facility, override *float64) facilityOption {
-	o := facilityOption{System: "System " + itoa(systemID)}
-	q := p.deps.DB()
-	if sys, err := q.GetSDESystem(ctx, systemID); err == nil {
-		o.System = sys.Name
-		f.Band = reactionplan.BandOf(sys.Security, reactionplan.IsWormholeSystem(systemID))
-	} else {
-		f.Band = reactionplan.BandOf(0, reactionplan.IsWormholeSystem(systemID))
+func (p *pageCtx) savePrefs(ctx context.Context, maxJob, stages, minSplit string, sub, hangar bool, includePlanner bool) {
+	if p.userID <= 0 || p.q.Get("save") != "1" {
+		return
 	}
-	switch {
-	case override != nil:
-		f.SCI, o.SCIKnown, o.SCINote = *override, true, "entered by you"
-	default:
-		if row, err := q.GetIndustryCostIndex(ctx, db.GetIndustryCostIndexParams{SolarSystemID: systemID, Activity: reactionCostKey}); err == nil {
-			f.SCI, o.SCIKnown, o.SCINote = row.CostIndex, true, o.System+" from ESI"
-		}
+	rx := int32(-1)
+	if p.LevelSet {
+		rx = int32(p.Level)
 	}
-	if err := f.Validate(); err != nil {
-		o.Warn = err.Error()
+	params := db.UpsertUserReactionPrefsParams{
+		UserID:     p.userID,
+		Facility:   p.Facility.Key,
+		RegionID:   p.RegionID,
+		InBasis:    p.InBasis,
+		OutBasis:   p.OutBasis,
+		HaulIskM3:  p.Haul,
+		RxLevel:    rx,
+		MaxJob:     p.prefs.MaxJob,
+		Stages:     p.prefs.Stages,
+		MinSplit:   p.prefs.MinSplit,
+		SubRunning: p.prefs.SubRunning,
+		SubHangar:  p.prefs.SubHangar,
 	}
-	o.Fac = f
-	return o
-}
-
-// reactorOnline reports whether a corp structure has a reaction
-// service online.
-func reactorOnline(s esi.CorpStructure) bool {
-	for _, sv := range s.Services {
-		if strings.Contains(strings.ToLower(sv.Name), "reaction") && strings.EqualFold(sv.State, "online") {
-			return true
-		}
+	if !p.hasPrefs {
+		params.SubRunning = true
+		params.SubHangar = true
 	}
-	return false
+	if includePlanner {
+		params.MaxJob = maxJob
+		params.Stages = stages
+		params.MinSplit = minSplit
+		params.SubRunning = sub
+		params.SubHangar = hangar
+	}
+	_ = p.deps.DB().UpsertUserReactionPrefs(ctx, params)
 }
 
 // unitPrices picks each type's price on the chosen basis from the
@@ -417,7 +377,7 @@ func reactorOnline(s esi.CorpStructure) bool {
 // the engine cannot give is a gap.
 func (p *pageCtx) unitPrices(ctx context.Context, ids []int64, outputs map[int64]bool) (in, out map[int64]float64, prices map[int64]pricing.ItemPrice) {
 	in, out = map[int64]float64{}, map[int64]float64{}
-	prices, err := p.deps.GetItemPrices(ctx, p.RegionID, ids)
+	prices, err := reactionPrices(ctx, p.deps, p.RegionID, ids)
 	if err != nil {
 		return in, out, map[int64]pricing.ItemPrice{}
 	}
@@ -452,7 +412,7 @@ func (p *pageCtx) unitPrices(ctx context.Context, ids []int64, outputs map[int64
 
 // pricing assembles the engine's price inputs for the chosen basis.
 func (p *pageCtx) pricing(ctx context.Context, in, out map[int64]float64) reactionplan.Pricing {
-	pr := reactionplan.Pricing{Input: in, Output: out, Volume: p.g.volumes, Adjusted: p.adjusted(ctx), SalesTax: p.salesTax, ISKPerM3: p.Haul}
+	pr := reactionplan.Pricing{Input: in, Output: out, Volume: p.g.volumes, Adjusted: reactionAdjusted(ctx, p.deps, p.g), SalesTax: p.salesTax, ISKPerM3: p.Haul}
 	if p.InBasis == "bid" {
 		pr.InputBroker = p.broker
 	}
@@ -460,18 +420,6 @@ func (p *pageCtx) pricing(ctx context.Context, in, out map[int64]float64) reacti
 		pr.OutputBroker = p.broker
 	}
 	return pr
-}
-
-// adjusted is CCP's adjusted price per type: the job fee basis only.
-// A published 0 stays (the game charges nothing for that input).
-func (p *pageCtx) adjusted(ctx context.Context) map[int64]float64 {
-	out := map[int64]float64{}
-	for id, mp := range p.deps.ValuationPrices(ctx) {
-		if mp.AdjustedPrice >= 0 {
-			out[id] = mp.AdjustedPrice
-		}
-	}
-	return out
 }
 
 // RunningHref opens the planner's installed jobs panel.

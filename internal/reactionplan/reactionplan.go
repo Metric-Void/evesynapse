@@ -318,6 +318,61 @@ func JobFee(f *Formula, runs int64, fac Facility, adjusted map[int64]float64) (f
 }
 
 // Slots is a character's reaction slot count.
+// HullName names a refinery hull.
+func HullName(id int64) string {
+	switch id {
+	case AthanorTypeID:
+		return "Athanor"
+	case TataraTypeID:
+		return "Tatara"
+	}
+	return "Refinery"
+}
+
+// Preset is a built-in refinery for a pilot with no saved one.
+type Preset struct {
+	Key  string
+	Hull int64
+	Rig  RigTier
+	Band Band
+}
+
+// Presets are the built-in refineries, the first the default.
+var Presets = []Preset{
+	{"tatara-null", TataraTypeID, RigT2, Null},
+	{"athanor-null", AthanorTypeID, RigT1, Null},
+	{"tatara-low", TataraTypeID, RigT2, Low},
+	{"athanor-low", AthanorTypeID, RigT1, Low},
+	{"tatara-wh", TataraTypeID, RigT2, WH},
+}
+
+// PresetByKey finds a preset; ok is false for an unknown key.
+func PresetByKey(key string) (Preset, bool) {
+	for _, p := range Presets {
+		if p.Key == key {
+			return p, true
+		}
+	}
+	return Preset{}, false
+}
+
+// Facility is the preset as a facility, without its cost index.
+func (p Preset) Facility() Facility {
+	return Facility{Hull: p.Hull, MERig: p.Rig, TERig: p.Rig, Band: p.Band}
+}
+
+// Label names the preset ("Nullsec Tatara, T2 rigs").
+func (p Preset) Label() string {
+	rig := "no"
+	switch p.Rig {
+	case RigT1:
+		rig = "T1"
+	case RigT2:
+		rig = "T2"
+	}
+	return p.Band.Label() + " " + HullName(p.Hull) + ", " + rig + " rigs"
+}
+
 func Slots(massReactions, advancedMassReactions int) int {
 	clamp := func(n int) int { return max(0, min(5, n)) }
 	return 1 + clamp(massReactions) + clamp(advancedMassReactions)

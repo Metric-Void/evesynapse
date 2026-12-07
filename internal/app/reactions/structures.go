@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
@@ -104,13 +105,9 @@ func buildStructures(ctx context.Context, p *pageCtx) *structuresView {
 		}
 		saved = len(rows)
 		for _, r := range rows {
-			var override *float64
-			if r.SciOverridePct.Valid {
-				o := r.SciOverridePct.Float64 / 100
-				override = &o
-			}
 			f := reactionplan.Facility{Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig), Tax: r.FacilityTaxPct / 100}
-			o := p.systemFacility(ctx, r.SystemID, f, override)
+			io := industryfac.System(ctx, p.deps, r.SystemID, f, r.SciOverridePct)
+			o := facilityOption{Fac: io.Fac, System: io.System, SCIKnown: io.SCIKnown, SCINote: io.SCINote, Warn: io.Warn}
 			if !isRefinery(r.HullTypeID) {
 				o.Warn = ""
 			}
@@ -134,19 +131,23 @@ func buildStructures(ctx context.Context, p *pageCtx) *structuresView {
 			}
 		}
 	}
-	for _, o := range p.Facilities {
-		if o.Group != "Corp refineries" {
+	for i, ro := range p.refineries {
+		if ro.Group != industryfac.GroupCorp {
 			continue
 		}
-		sid, _ := strconv.ParseInt(strings.TrimPrefix(o.Key, "c:"), 10, 64)
-		name := strings.TrimSuffix(o.Label, " (corp, rigs not on file)")
+		o, sid, name := p.Facilities[i], ro.StructureID, ro.Name
 		row := p.structRow(o, name, true)
 		row.Badge, row.BadgeKey = "Corp", "corp"
-		row.Rigs = "Rigs not on file"
+		if !ro.RigsKnown {
+			row.Rigs = "Rigs not on file"
+		}
 		row.EditHref = p.href(structuresPath, map[string]string{"corp": itoa(sid)}) + "#st-form"
 		v.Rows = append(v.Rows, row)
 		if sid == fromCorp && editID == 0 {
 			formHull = o.Fac.Hull
+			if ro.RigsKnown {
+				formME, formTE = o.Fac.MERig, o.Fac.TERig
+			}
 			v.Form = structForm{StructureID: sid, Name: name, System: o.System, Tax: "0", Title: "Save " + name + " with its rigs and tax"}
 		}
 	}

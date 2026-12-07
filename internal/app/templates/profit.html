@@ -197,18 +197,20 @@
 {{if not .Corp}}
 <section class="foldable">
 <h3>Industry by blueprint<span class="info-tip" tabindex="0"><svg class="info-tip-dot" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M32 2 A30 30 0 1 1 32 62 A30 30 0 1 1 32 2 Z M34.6 12.8 Q34.6 12.8 35.7 12.9 Q36.7 12.9 37.2 13.2 Q37.8 13.4 38.4 14.2 Q39.0 14.9 39.3 16.2 Q39.6 17.5 39.3 18.4 Q39.0 19.4 38.2 20.4 Q37.4 21.3 36.3 21.9 Q35.2 22.4 34.1 22.4 Q33.1 22.4 32.2 21.9 Q31.2 21.5 30.8 21.0 Q30.5 20.6 30.2 20.0 Q29.9 19.4 29.9 18.1 Q29.9 16.8 30.8 15.5 Q31.6 14.1 32.6 13.5 Q33.6 12.9 34.1 12.9 Q34.6 12.8 34.6 12.8 Z M32.0 26.1 Q32.0 26.1 32.6 26.0 Q33.3 26.0 34.1 26.2 Q34.8 26.5 35.7 27.4 Q36.5 28.3 36.6 29.6 Q36.6 30.9 35.0 38.1 Q33.4 45.3 33.7 45.7 Q34.0 46.1 35.4 46.0 Q36.9 45.9 37.2 46.3 Q37.5 46.7 37.5 47.1 Q37.5 47.6 37.1 48.1 Q36.7 48.7 35.3 49.4 Q33.8 50.1 32.1 50.6 Q30.4 51.1 29.1 51.2 Q27.8 51.3 26.6 50.6 Q25.5 50.0 25.1 49.2 Q24.8 48.4 24.8 47.4 Q24.8 46.4 26.3 40.0 Q27.9 33.6 28.0 32.3 Q28.2 30.9 27.7 30.5 Q27.1 30.1 26.1 30.2 Q25.0 30.3 24.7 29.9 Q24.4 29.5 24.4 29.2 Q24.4 28.8 25.2 28.0 Q25.9 27.2 28.9 26.6 Q32.0 26.1 32.0 26.1 Z"/></svg><span class="info-tip-pop">All three figures cover the same runs. Realized is what sold units brought, less their sales tax and their share of the job: the materials as they came out of your stock (any you did not buy here at their install-day price) and the job cost. At the time prices the inputs on the day each job was installed and the output on the day it delivered, less the job cost paid. At today's prices reruns the same recipe in {{.IndustryRegion}} at {{if .IndustrySideBuy}}buy{{else}}sell{{end}} prices, less your usual sales tax{{if not .IndustrySideBuy}} and broker fees{{end}}, with the job cost scaled by how the inputs' value moved; it is what the recipe is worth now, not a profit you made. ESI does not report the materials a job used: they come from the recipe, the blueprint's ME and the structure bonus you set below.</span></span></h3>
+<nav class="mt-modes" aria-label="Industry jobs shown">{{range .IndustryLinks}}<a href="{{.Href}}"{{if .Active}} class="active" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 {{if .Blueprints}}
 <div class="tw">
 <table>
-  <thead><tr><th>Blueprint output</th><th class="mt-num">Runs</th><th class="mt-num">Built</th><th class="mt-num">Sold</th><th class="mt-num">Realized</th><th class="mt-num">At the time</th><th class="mt-num">At today's prices</th><th class="mt-num">Since then</th></tr></thead>
+  <thead><tr><th>Blueprint output</th><th class="mt-num">Runs</th><th class="mt-num">Built</th><th class="mt-num">Sold</th><th class="mt-num">Realized</th><th class="mt-num">ISK / slot / day</th><th class="mt-num">At the time</th><th class="mt-num">At today's prices</th><th class="mt-num">Since then</th></tr></thead>
   <tbody>
   {{range .Blueprints}}
     <tr>
-      <td><a href="{{.Href}}">{{.Name}}</a>{{range .RealizedNotes}}<br><small class="mt-reqs">{{.}}</small>{{end}}</td>
+      <td><a href="{{.Href}}">{{.Name}}</a>{{if .ReplanHref}} <small><a href="{{.ReplanHref}}">Re-plan</a></small>{{end}}{{range .RealizedNotes}}<br><small class="mt-reqs">{{.}}</small>{{end}}</td>
       <td class="mt-num">{{.Runs}}</td>
       <td class="mt-num">{{.Built}}</td>
       <td class="mt-num">{{.Sold}}{{if .Lost}}<br><small class="mt-reqs">{{.Lost}} lost</small>{{end}}{{if .Built}}<br><svg class="pf-prop" viewBox="0 0 120 8" width="120" height="8" aria-hidden="true"><rect class="pf-prop-track" x="0" y="0" width="120" height="8"/><rect class="sem-kept" x="0" y="0" width="{{printf "%.1f" .SoldW}}" height="8"/></svg>{{end}}{{if .Stock}}<br><small class="mt-reqs">{{if .StockHref}}<a href="{{.StockHref}}">{{.Stock}} still in stock</a>{{else}}{{.Stock}} still in stock{{end}}{{if .StockISK}}, worth {{.StockISK}} at the time{{end}}</small>{{end}}</td>
       <td class="mt-num">{{if .Realized}}<strong class="{{if eq .RealizedDir "up"}}sem-kept-tx{{else if eq .RealizedDir "down"}}sem-lost-tx{{end}}">{{.Realized}}</strong>{{else}}<small class="mt-reqs">nothing sold yet</small>{{end}}</td>
+      <td class="mt-num">{{if .SlotDay}}<span class="mt-chg {{.SlotDayDir}}">{{.SlotDay}}</span>{{else}}—{{end}}</td>
       <td class="mt-num">{{if .AtTime}}<span class="mt-chg {{.AtTimeDir}}">{{.AtTime}}</span>{{if .AtTimeNote}}<br><small class="mt-reqs">{{.AtTimeNote}}</small>{{end}}{{else}}<small class="mt-reqs">{{.AtTimeNo}}</small>{{end}}</td>
       <td class="mt-num">{{if .Today}}<span class="mt-chg {{.TodayDir}}">{{.Today}}</span><br><small class="mt-reqs">{{.TodayNote}}</small>{{else}}<small class="mt-reqs">{{.TodayNo}}</small>{{end}}</td>
       <td class="mt-num">{{if .Change}}<span class="mt-chg {{.ChangeDir}}">{{.Change}}</span>{{end}}</td>
@@ -218,7 +220,7 @@
 </table>
 </div>
 {{else}}
-<p><small>No delivered manufacturing or reaction jobs recorded yet.</small></p>
+<p><small>{{if eq .IndustryKind "reactions"}}No delivered reaction jobs recorded yet.{{else if eq .IndustryKind "manufacturing"}}No delivered manufacturing jobs recorded yet.{{else}}No delivered manufacturing or reaction jobs recorded yet.{{end}}</small></p>
 {{end}}
 {{if .Facilities}}
 <details class="pf-prefs"><summary><small>Structure material bonuses</small></summary>

@@ -1080,6 +1080,18 @@ for its page. Touch taps still follow the element's link. Keep a
 while the tooltip shows. Rows without a glyph kind drop the glyph
 column. The Sector HMAP's tiles are the worked example.
 
+### Chain map
+
+`templates/chain_map.html` (`{{template "chain-map" .}}`) and
+`static/chainmap.css` render multi-stage production and reaction
+chains on the server so both the Reaction Planner and the Build
+Planner share one card layout, stage spine and no-JS fallback.
+Pass a `chainmap.Map` (`internal/app/chainmap`): stages sit left
+to right (target first) on wide containers and stack vertically
+under `@container page (max-width: 46rem)`. Setting `Interactive`
+adds `data-cmap-node`, `data-cmap-feeds` and `data-cmap-uses`
+for click-path highlighting.
+
 ### ISK figures
 
 One compact form for ISK everywhere: two decimals, a no-break space,

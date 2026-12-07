@@ -376,6 +376,7 @@ func (app *Application) notifyIndustryEvents(ctx context.Context, c *notifyColle
 	}
 	id := b.ch.CharacterID
 	src := c.source(notifyIndustry, id)
+	rxEnabled := app.ModuleEnabled("reactions")
 	for _, j := range b.jobs {
 		done := j.Status == "ready"
 		if j.Status == "active" {
@@ -390,11 +391,18 @@ func (app *Application) notifyIndustryEvents(ctx context.Context, c *notifyColle
 		if nameID == 0 {
 			nameID = j.BlueprintTypeID
 		}
+		title := fmt.Sprintf("%s: the %s job has finished", b.ch.Name, app.typeNameOrID(ctx, nameID))
+		dest := fmt.Sprintf("/industry/jobs/?character=%d&view=1", id)
+		if j.ActivityID == 11 && rxEnabled && j.ProductTypeID > 0 {
+			runs := max(int64(1), j.Runs)
+			title = fmt.Sprintf("%s: %s reaction finished (%s runs)", b.ch.Name, app.typeNameOrID(ctx, nameID), esi.FormatInt(runs))
+			dest = fmt.Sprintf("/industry/reactions/plan/?target=%d&mode=runs&runs=%d", j.ProductTypeID, runs)
+		}
 		c.add(notifyEvent{
 			Kind: notifyIndustry, CharacterID: id, Source: src,
 			Key:   fmt.Sprintf("industry|%d|%d", id, j.JobID),
-			Title: fmt.Sprintf("%s: the %s job has finished", b.ch.Name, app.typeNameOrID(ctx, nameID)),
-			URL:   fmt.Sprintf("/industry/jobs/?character=%d&view=1", id),
+			Title: title,
+			URL:   dest,
 		})
 	}
 }

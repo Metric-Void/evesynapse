@@ -98,7 +98,7 @@
     {{if .BlueprintAt.Name}}<div><dt>Blueprint kept at</dt><dd>{{placeLink .BlueprintAt}}</dd></div>{{end}}
     {{if .OutputAt.Name}}<div><dt>Output goes to</dt><dd>{{placeLink .OutputAt}}</dd></div>{{end}}
   </dl>
-  {{if .Row.ProductTypeID}}<p class="insp-note"><a href="/planner/?product={{.Row.ProductTypeID}}">Plan this build</a></p>{{end}}
+  {{if .ReplanHref}}<p class="insp-note"><a href="{{.ReplanHref}}">Re-plan this batch in the Reaction Planner</a></p>{{else if .Row.ProductTypeID}}<p class="insp-note"><a href="/planner/?product={{.Row.ProductTypeID}}">Plan this build</a></p>{{end}}
 </aside>
 <a class="l-scrim" href="{{.CloseHref}}" aria-label="Close the job" tabindex="-1"></a>
 {{end}}

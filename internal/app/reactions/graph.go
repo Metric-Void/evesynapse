@@ -13,24 +13,24 @@ import (
 )
 
 // graph is every published reaction formula with the names, volumes
-// and categories the pages need, plus the reaction cost index medians
-// the presets fall back on. It is small (about 120 formulas and 200
+// and categories the pages need. It is small (about 120 formulas and 200
 // types), so it stays resident in every mode, LOW_RAM_MODE included,
-// and reloads hourly: the SDE changes at import, the medians with the
-// hourly cost index read.
+// and reloads hourly (the SDE changes at import).
 type graph struct {
 	book     reactionplan.Book
 	formulas []*reactionplan.Formula // by product name
 	names    map[int64]string
 	byName   map[string]int64 // lower-case name -> type ID
 	volumes  map[int64]float64
-	medians  map[reactionplan.Band]float64 // reaction SCI, fraction
+	reqLevel map[int64]int // product type ID -> max required Reactions skill level
 	loadedAt time.Time
 }
 
+// One graph per application (module.Deps): two apps in one process
+// (the tests) read their own databases.
 var (
 	graphMu    sync.Mutex
-	graphCache *graph
+	graphCache = map[module.Deps]*graph{}
 )
 
 const graphTTL = time.Hour
@@ -40,18 +40,19 @@ const graphTTL = time.Hour
 func loadGraph(ctx context.Context, deps module.Deps) *graph {
 	graphMu.Lock()
 	defer graphMu.Unlock()
-	if graphCache != nil && time.Since(graphCache.loadedAt) < graphTTL {
-		return graphCache
+	cached := graphCache[deps]
+	if cached != nil && time.Since(cached.loadedAt) < graphTTL {
+		return cached
 	}
 	g, err := readGraph(ctx, deps)
 	if err != nil {
 		logging.Errorf("reactions: read reaction graph: %v", err)
-		if graphCache != nil {
-			return graphCache
+		if cached != nil {
+			return cached
 		}
-		return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}, medians: map[reactionplan.Band]float64{}}
+		return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}, reqLevel: map[int64]int{}}
 	}
-	graphCache = g
+	graphCache[deps] = g
 	return g
 }
 
@@ -70,7 +71,7 @@ func readGraph(ctx context.Context, deps module.Deps) (*graph, error) {
 		names:    make(map[int64]string),
 		byName:   make(map[string]int64),
 		volumes:  make(map[int64]float64),
-		medians:  make(map[reactionplan.Band]float64),
+		reqLevel: make(map[int64]int),
 		loadedAt: time.Now(),
 	}
 	byFormula := make(map[int64]*reactionplan.Formula, len(rows))
@@ -116,12 +117,16 @@ func readGraph(ctx context.Context, deps module.Deps) (*graph, error) {
 	} else {
 		logging.Errorf("reactions: read volumes: %v", err)
 	}
-	if meds, err := q.ListReactionCostIndexMedians(ctx); err == nil {
-		for _, m := range meds {
-			g.medians[reactionplan.ParseBand(m.Band)] = m.Median
+	formulaIDs := make([]int64, 0, len(byFormula))
+	for fid := range byFormula {
+		formulaIDs = append(formulaIDs, fid)
+	}
+	if srows, err := q.ListSDEBlueprintSkillsForBlueprints(ctx, formulaIDs); err == nil {
+		for _, sr := range srows {
+			if f := byFormula[sr.BlueprintTypeID]; f != nil && int(sr.Level) > g.reqLevel[f.ProductTypeID] {
+				g.reqLevel[f.ProductTypeID] = int(sr.Level)
+			}
 		}
-	} else {
-		logging.Errorf("reactions: read cost index medians: %v", err)
 	}
 	sort.SliceStable(g.formulas, func(i, j int) bool {
 		return g.names[g.formulas[i].ProductTypeID] < g.names[g.formulas[j].ProductTypeID]

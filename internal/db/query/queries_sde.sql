@@ -502,6 +502,14 @@ JOIN sde_types t ON t.type_id = b.product_type_id
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 WHERE b.is_reaction
 ORDER BY t.name, b.blueprint_type_id;
+-- name: GetSDEReactionsForProducts :many
+-- The published reaction formulas that make a set of products: the
+-- Build Planner expands them when reaction chains are on.
+SELECT b.blueprint_type_id, b.product_type_id, b.product_quantity, b.max_production_limit, b.manufacturing_time_seconds
+FROM sde_blueprints b
+JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+WHERE b.is_reaction AND b.product_type_id = ANY(sqlc.arg(product_ids)::bigint[])
+ORDER BY b.product_type_id, b.blueprint_type_id;
 -- name: ListSDEReactionMaterials :many
 SELECT m.blueprint_type_id, m.material_type_id, m.quantity, COALESCE(t.name, '') AS material_name
 FROM sde_blueprint_materials m

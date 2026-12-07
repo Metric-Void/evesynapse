@@ -264,12 +264,30 @@ func (app *Application) fillBlueprints(ctx context.Context, r *http.Request, own
 		}
 	}
 
-	// Product categories: one lookup per product group, not per row.
+	// Batch type-name lookups once across all blueprint and product IDs
+	// so cold caches do not fall back to per-row SQL lookups.
+	nameIDs := make([]int64, 0, len(ownedIDs)+len(bpProducts))
+	nameIDs = append(nameIDs, ownedIDs...)
+	for _, pid := range bpProducts {
+		nameIDs = append(nameIDs, pid)
+	}
+	typeNames := app.esi.CachedTypeNames(ctx, nameIDs)
+	nameFor := func(id int64) string {
+		if name := typeNames[id]; name != "" {
+			return name
+		}
+		return app.typeNameOrID(ctx, id)
+	}
+
+	// Memoize product -> group and location -> placeRef per render so
+	// thousands of copies resolve each product and hangar once.
 	groupOf := map[int64]string{}
+	productCat := map[int64]string{}
+	placeMemo := map[int64]placeRef{}
 	rows := make([]blueprintRow, 0, len(blueprints))
 	for _, bp := range blueprints {
 		row := blueprintRow{
-			Name:   app.typeNameOrID(ctx, bp.TypeID),
+			Name:   nameFor(bp.TypeID),
 			TypeID: bp.TypeID,
 			ME:     fmt.Sprintf("%d%%", bp.MaterialEfficiency),
 			TE:     fmt.Sprintf("%d%%", bp.TimeEfficiency),
@@ -277,18 +295,22 @@ func (app *Application) fillBlueprints(ctx context.Context, r *http.Request, own
 		// Product info for categorization
 		if productID, ok := bpProducts[bp.TypeID]; ok {
 			row.ProductTypeID = productID
-			row.ProductName = app.typeNameOrID(ctx, productID)
-			// Get product group for categorization
-			if sdeType, err := app.queries.GetSDEType(ctx, productID); err == nil {
-				name, ok := groupOf[sdeType.GroupID]
-				if !ok {
-					if group, err := app.queries.GetSDEGroup(ctx, sdeType.GroupID); err == nil {
-						name = group.Name
+			row.ProductName = nameFor(productID)
+			cat, seen := productCat[productID]
+			if !seen {
+				if sdeType, err := app.queries.GetSDEType(ctx, productID); err == nil {
+					name, ok := groupOf[sdeType.GroupID]
+					if !ok {
+						if group, err := app.queries.GetSDEGroup(ctx, sdeType.GroupID); err == nil {
+							name = group.Name
+						}
+						groupOf[sdeType.GroupID] = name
 					}
-					groupOf[sdeType.GroupID] = name
+					cat = name
 				}
-				row.ProductCategory = name
+				productCat[productID] = cat
 			}
+			row.ProductCategory = cat
 		}
 		row.Pinned = pins[bp.TypeID]
 		row.OwnerID = ownerOf[bp.ItemID].CharacterID
@@ -311,7 +333,11 @@ func (app *Application) fillBlueprints(ctx context.Context, r *http.Request, own
 			row.Runs = esi.FormatInt(bp.Runs)
 		}
 		if bp.LocationID > 0 {
-			row.Location = app.linkPlace(ctx, bp.LocationID, app.econLocationTitle(ctx, bp.LocationID))
+			if ref, ok := placeMemo[bp.LocationID]; ok {
+				row.Location = ref
+			} else {
+				row.Location = app.linkPlaceMemo(ctx, placeMemo, bp.LocationID, app.econLocationTitle(ctx, bp.LocationID))
+			}
 		}
 		rows = append(rows, row)
 	}

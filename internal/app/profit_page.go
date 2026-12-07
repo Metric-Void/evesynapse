@@ -157,6 +157,8 @@ type profitView struct {
 	TrendLinks    []marketTrendChoice
 	EffLinks      []marketTrendChoice
 	BulLinks      []marketTrendChoice
+	IndustryLinks []marketTrendChoice
+	IndustryKind  string
 	ActivityLabel string // set when the activity filter is on
 	ClearActHref  string
 	UncoveredWhen string // "on Oct 14" under a bucket filter, "" for the whole span or no filter
@@ -212,6 +214,7 @@ type profitModes struct {
 	Bul       string // abs | pct
 	Activity  string // activity key filter, "" for all
 	Uncovered string // "" | "1" | a bucket start day
+	Industry  string // "" | manufacturing | reactions: the Industry table's filter
 }
 
 // profitItemGroup is a run of item rows under one subhead (the
@@ -251,7 +254,7 @@ func (app *Application) handleProfit(w http.ResponseWriter, r *http.Request) {
 		Split: module.QueryValue(q, "split"), Scale: module.QueryValue(q, "scale"),
 		Trend: module.QueryValue(q, "trend"), Eff: module.QueryValue(q, "eff"),
 		Bul: module.QueryValue(q, "bul"), Activity: module.QueryValue(q, "activity"),
-		Uncovered: module.QueryValue(q, "uncovered"),
+		Uncovered: module.QueryValue(q, "uncovered"), Industry: module.QueryValue(q, "industry"),
 	}
 	view, err := app.buildProfitView(ctx, userID, module.QueryValue(q, "owner"), module.QueryValue(q, "days"), module.QueryValue(q, "grain"), modes)
 	if err != nil {
@@ -331,6 +334,9 @@ func (app *Application) buildProfitView(ctx context.Context, userID int64, owner
 	}
 	if modes.Bul != "pct" {
 		modes.Bul = "abs"
+	}
+	if modes.Industry != "manufacturing" && modes.Industry != "reactions" {
+		modes.Industry = ""
 	}
 	if modes.Activity != "" {
 		ok := false
@@ -427,6 +433,9 @@ func (app *Application) buildProfitView(ctx context.Context, userID int64, owner
 		if m.Uncovered != "" {
 			q.Set("uncovered", m.Uncovered)
 		}
+		if m.Industry != "" {
+			q.Set("industry", m.Industry)
+		}
 		return "/profit/?" + q.Encode()
 	}
 	href := func(owner string, days int) string { return mkHref(owner, days, view.Grain, chosen, modes) }
@@ -450,6 +459,9 @@ func (app *Application) buildProfitView(ctx context.Context, userID int64, owner
 		[][2]string{{"efficiency", "Efficiency"}, {"fees", "Fee deep-dive"}}, modes.Eff)
 	view.BulLinks = modeLinks(func(m *profitModes, v string) { m.Bul = v },
 		[][2]string{{"abs", "Absolute ISK"}, {"pct", "Retention %"}}, modes.Bul)
+	view.IndustryLinks = modeLinks(func(m *profitModes, v string) { m.Industry = v },
+		[][2]string{{"", "All"}, {"manufacturing", "Manufacturing"}, {"reactions", "Reactions"}}, modes.Industry)
+	view.IndustryKind = modes.Industry
 	view.Owners = append(view.Owners, assetCharLink{Href: href("", view.Days), Name: "All your characters", Active: ownerParam == ""})
 	for _, ch := range chars {
 		o := strconv.FormatInt(ch.CharacterID, 10)

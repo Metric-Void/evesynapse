@@ -29,6 +29,7 @@ import (
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/piplan"
+	"evesynapse/internal/reactionplan"
 )
 
 const (
@@ -156,14 +157,17 @@ type planNodeDTO struct {
 	SaveKnown bool   `json:"saveKnown"`
 	// BuildCost is building this node's shortfall: its materials and
 	// its job fee, in cents (the card's build figure).
-	BuildCost  int64          `json:"buildCost"`
-	Delta      int64          `json:"delta"`
-	DeltaOn    bool           `json:"deltaOn"`
-	Cycle      bool           `json:"cycle"`
-	Capped     bool           `json:"capped"`
-	Origin     string         `json:"origin,omitempty"`
-	OriginTier string         `json:"originTier,omitempty"`
-	Kids       []*planNodeDTO `json:"kids,omitempty"`
+	BuildCost  int64  `json:"buildCost"`
+	Delta      int64  `json:"delta"`
+	DeltaOn    bool   `json:"deltaOn"`
+	Cycle      bool   `json:"cycle"`
+	Capped     bool   `json:"capped"`
+	Origin     string `json:"origin,omitempty"`
+	OriginTier string `json:"originTier,omitempty"`
+	// Reaction: a reaction formula made in the plan's refinery (the
+	// card's chip reads REACT).
+	Reaction bool           `json:"reaction,omitempty"`
+	Kids     []*planNodeDTO `json:"kids,omitempty"`
 }
 
 // planOriginClassifier classifies where a node comes from, for
@@ -175,9 +179,7 @@ func planOriginClassifier(groups map[int64]string) func(int64, string) (string, 
 		if tier := piplan.TierOf(name); tier != "" {
 			return "pi", string(tier)
 		}
-		switch groups[id] {
-		case "Advanced Materials", "Intermediate Materials", "Polymers",
-			"Composite Materials", "Molecular Materials", "Biochemical Materials":
+		if reactionplan.CategoryOfGroup(groups[id]) != "" {
 			return "reaction", ""
 		}
 		return "", ""
@@ -186,6 +188,16 @@ func planOriginClassifier(groups map[int64]string) func(int64, string) (string, 
 
 // planNodeToDTO converts one engine node. factor scales job
 // time (trained skills, manual override); money rounds to cents.
+// nodeTimeFactor is the skill factor a node's job time takes: the
+// manufacturing skills' factor, or 1 for a reaction, whose time
+// already carries the refinery and the Reactions skill.
+func nodeTimeFactor(n *buildplan.Node, factor float64) float64 {
+	if n.Blueprint != nil && n.Blueprint.Reaction {
+		return 1
+	}
+	return factor
+}
+
 func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64, originOf func(int64, string) (string, string)) *planNodeDTO {
 	d := &planNodeDTO{
 		ID: n.TypeID, Name: nameOf(n.TypeID),
@@ -194,7 +206,7 @@ func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64,
 		Need: n.RequiredQty, Have: n.Have, Short: n.Shortfall,
 		Runs: n.Runs, Produced: n.ProducedQty, Surplus: n.SurplusQty,
 		ME: n.ME, TE: n.TE, MESource: n.MESource,
-		TimeSec:   int64(math.Round(float64(n.TimeSeconds) * factor)),
+		TimeSec:   int64(math.Round(float64(n.TimeSeconds) * nodeTimeFactor(n, factor))),
 		Materials: planCents(n.LineCost), Complete: n.CostComplete,
 		Unit: planCents(n.UnitPrice), Known: n.PriceKnown,
 		Buy: planCents(n.BuyCost),
@@ -207,6 +219,7 @@ func planNodeToDTO(n *buildplan.Node, nameOf func(int64) string, factor float64,
 	if originOf != nil && n.Blueprint == nil {
 		d.Origin, d.OriginTier = originOf(n.TypeID, d.Name)
 	}
+	d.Reaction = n.Blueprint != nil && n.Blueprint.Reaction
 	for _, c := range n.Children {
 		d.Kids = append(d.Kids, planNodeToDTO(c, nameOf, factor, originOf))
 	}
@@ -249,6 +262,9 @@ type planJobSpan struct {
 	End      int64  `json:"end"`
 	Slot     int    `json:"slot"`
 	Critical bool   `json:"critical"`
+	// Reaction: the job runs on a reaction slot (Slot counts on from
+	// the manufacturing slots).
+	Reaction bool `json:"reaction,omitempty"`
 }
 
 // planPresetTotals is the canonical economics of one preset.
@@ -384,7 +400,7 @@ func (r *planRollup) add(n *buildplan.Node, path string, isRoot, built bool) *pl
 		}
 		return nil // bought: the subtree is pruned
 	}
-	sn := &planSchedNode{n: n, dur: int64(math.Round(float64(n.TimeSeconds) * r.factor))}
+	sn := &planSchedNode{n: n, dur: int64(math.Round(float64(n.TimeSeconds) * nodeTimeFactor(n, r.factor)))}
 	if n.JobKnown {
 		r.tot.Fees += planCents(n.JobCost)
 	} else {
@@ -404,10 +420,15 @@ func (r *planRollup) add(n *buildplan.Node, path string, isRoot, built bool) *pl
 // preset's jobs: post-order (children first), ties by type ID,
 // each job on the lowest free slot once its dependencies end.
 // It returns spans and the makespan.
-func planSchedule(jobs []*planSchedNode, slots int, nameOf func(int64) string) ([]planJobSpan, int64) {
-	if slots < 1 {
-		slots = 1
-	}
+// planSlotCount is the job slots a plan schedules on: manufacturing
+// (and science) slots, and reaction slots.
+type planSlotCount struct {
+	Mfg int
+	Rx  int
+}
+
+func planSchedule(jobs []*planSchedNode, slots planSlotCount, nameOf func(int64) string) ([]planJobSpan, int64) {
+	mfg, rx := max(1, slots.Mfg), max(1, slots.Rx)
 	ordered := append([]*planSchedNode(nil), jobs...)
 	sort.Slice(ordered, func(i, j int) bool {
 		if ordered[i].n.Depth != ordered[j].n.Depth {
@@ -415,7 +436,11 @@ func planSchedule(jobs []*planSchedNode, slots int, nameOf func(int64) string) (
 		}
 		return ordered[i].n.TypeID < ordered[j].n.TypeID
 	})
-	free := make([]int64, slots)
+	// Two queues: reaction jobs take reaction slots, every other job
+	// a manufacturing slot. Reaction slots number on from the
+	// manufacturing ones.
+	free := make([]int64, mfg)
+	rfree := make([]int64, rx)
 	end := make(map[*planSchedNode]int64, len(ordered))
 	at := make(map[*planSchedNode]int, len(ordered))
 	spans := make([]planJobSpan, 0, len(ordered))
@@ -427,15 +452,20 @@ func planSchedule(jobs []*planSchedNode, slots int, nameOf func(int64) string) (
 				ready = end[d]
 			}
 		}
+		reaction := sn.n.Blueprint != nil && sn.n.Blueprint.Reaction
+		pool, base := free, 0
+		if reaction {
+			pool, base = rfree, mfg
+		}
 		slot := 0
-		for s := 1; s < slots; s++ {
-			if free[s] < free[slot] {
+		for s := 1; s < len(pool); s++ {
+			if pool[s] < pool[slot] {
 				slot = s
 			}
 		}
-		start := max(free[slot], ready)
+		start := max(pool[slot], ready)
 		finish := start + sn.dur
-		free[slot] = finish
+		pool[slot] = finish
 		end[sn] = finish
 		if finish > makespan {
 			makespan = finish
@@ -443,7 +473,7 @@ func planSchedule(jobs []*planSchedNode, slots int, nameOf func(int64) string) (
 		at[sn] = len(spans)
 		spans = append(spans, planJobSpan{
 			TypeID: sn.n.TypeID, Name: nameOf(sn.n.TypeID),
-			Start: start, End: finish, Slot: slot,
+			Start: start, End: finish, Slot: base + slot, Reaction: reaction,
 		})
 	}
 	// Critical path: longest duration chain ending at the root
@@ -512,7 +542,16 @@ type planPayload struct {
 	PricesNote string  `json:"pricesNote"`
 	Slots      int     `json:"slots"`
 	SlotsNote  string  `json:"slotsNote"`
-	TimeNote   string  `json:"timeNote"`
+	// RxSlots and RxSlotsNote: the reaction slots reaction jobs
+	// queue on, beside the manufacturing Slots.
+	RxSlots      int    `json:"rxSlots"`
+	RxSlotsNote  string `json:"rxSlotsNote"`
+	RxEnabled    bool   `json:"rxEnabled,omitempty"`
+	RxFacility   string `json:"rxFac,omitempty"`
+	RxSlotsFree  int    `json:"rxSlotsFree,omitempty"`
+	RxSlotsTotal int    `json:"rxSlotsTotal,omitempty"`
+	RxSlotsKnown bool   `json:"rxSlotsKnown,omitempty"`
+	TimeNote     string `json:"timeNote"`
 	// Owner is the one character the jobs are timed and slotted
 	// as (planOwner); OwnerNote is set when the plan spans more
 	// characters than that.
@@ -642,7 +681,7 @@ func planSlots(raw string, ids map[string]int64, data plannerScopeData, owner *d
 // compute: change both) fills value/profit/shopping/schedule around
 // a rollup: product sell value, margin, stock value, buy lines,
 // and the slot-aware Gantt spans.
-func planFinishPreset(r *planRollup, root *buildplan.Node, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, slots int, nameOf func(int64) string, unitOf func(int64) (float64, bool)) {
+func planFinishPreset(r *planRollup, root *buildplan.Node, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, slots planSlotCount, nameOf func(int64) string, unitOf func(int64) (float64, bool)) {
 	t := &r.tot
 	ids := make([]int64, 0, len(r.shop))
 	for id := range r.shop {
@@ -845,7 +884,7 @@ func planStockValue(stock map[int64]int64, unitOf func(int64) (float64, bool)) i
 
 // planTotalsFor rolls one preset (with overrides, path -> buy, on top)
 // up into its canonical totals: the one compute path every view reads.
-func planTotalsFor(root *buildplan.Node, preset planPreset, overrides map[string]bool, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, unitOf func(int64) (float64, bool), factor float64, slots int, stock map[int64]int64, nameOf func(int64) string) planPresetTotals {
+func planTotalsFor(root *buildplan.Node, preset planPreset, overrides map[string]bool, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, unitOf func(int64) (float64, bool), factor float64, slots planSlotCount, stock map[int64]int64, nameOf func(int64) string) planPresetTotals {
 	r := &planRollup{preset: preset, overrides: overrides, factor: factor, shop: make(map[int64]int64), shopBought: make(map[int64]int64)}
 	r.tot.Complete = true
 	r.tot.FeesKnown = true
@@ -919,7 +958,7 @@ func planPathOK(path string) bool {
 // result: DTO tree, canonical preset totals with schedules,
 // and the run's inputs. prices selects the market source; the
 // unit function prices one type under it for shopping lines.
-func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, unitOf func(int64) (float64, bool), factor float64, slots int, stock map[int64]int64, nameOf func(int64) string, originOf func(int64, string) (string, string)) *planPayload {
+func buildPlanPayload(res *buildplan.Result, productID int64, prices map[int64]esi.MarketPrice, depth map[int64][][2]int64, unitOf func(int64) (float64, bool), factor float64, slots planSlotCount, stock map[int64]int64, nameOf func(int64) string, originOf func(int64, string) (string, string)) *planPayload {
 	root := res.Root
 	p := &planPayload{
 		Product: productID, Name: nameOf(productID),
@@ -1316,9 +1355,11 @@ func (app *planner) buildPlanPayloadView(ctx context.Context, a planPayloadArgs)
 	if !strings.EqualFold(strings.TrimSpace(q.Get("input_mode")), "buy") {
 		depth = app.planSellDepth(ctx, res.Root, walkRegion)
 	}
-	p := buildPlanPayload(res, productID, prices, depth, unitOf, factor, slots, stock, nameOf, app.planOriginOf(ctx, res.Root))
+	rxSlots, rxSlotsNote := planReactionSlots(q.Get("rslots"), scoped, owner)
+	counts := planSlotCount{Mfg: slots, Rx: rxSlots}
+	p := buildPlanPayload(res, productID, prices, depth, unitOf, factor, counts, stock, nameOf, app.planOriginOf(ctx, res.Root))
 	if preset, ov, ok := planMaskFromQuery(q); ok {
-		custom := planTotalsFor(res.Root, preset, ov, prices, depth, unitOf, factor, slots, stock, nameOf)
+		custom := planTotalsFor(res.Root, preset, ov, prices, depth, unitOf, factor, counts, stock, nameOf)
 		p.Custom = &custom
 	}
 	p.Market, p.MarketName = market, marketName
@@ -1329,6 +1370,10 @@ func (app *planner) buildPlanPayloadView(ctx context.Context, a planPayloadArgs)
 	}
 	p.PricesNote = pricesNote
 	p.Slots, p.SlotsNote = slots, slotsNote
+	p.RxSlots, p.RxSlotsNote = rxSlots, rxSlotsNote
+	p.RxEnabled = app.deps.ModuleEnabled("reactions")
+	p.RxFacility = strings.TrimSpace(q.Get("rfac"))
+	p.RxSlotsFree, p.RxSlotsTotal, p.RxSlotsKnown = app.planFreeReactionSlots(ctx, chars, scoped)
 	p.TimeNote = timeNote
 	if owner != nil {
 		p.Owner = owner.Name

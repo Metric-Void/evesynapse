@@ -22,7 +22,7 @@ func TestPlanCustomMaskOnServer(t *testing.T) {
 		t.Fatalf("buildPlan: %v", err)
 	}
 	unitOf := func(id int64) (float64, bool) { return buildplan.UnitPrice(planFixturePrices(), id) }
-	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, 2, nil, planFixtureName, nil)
+	p := buildPlanPayload(res, 1001, planFixturePrices(), nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName, nil)
 	comp := -1
 	for i, k := range p.Root.Kids {
 		if k.Build {
@@ -36,7 +36,7 @@ func TestPlanCustomMaskOnServer(t *testing.T) {
 	if !ok {
 		t.Fatal("mask did not parse")
 	}
-	got := planTotalsFor(res.Root, preset, ov, planFixturePrices(), nil, unitOf, 1, 2, nil, planFixtureName)
+	got := planTotalsFor(res.Root, preset, ov, planFixturePrices(), nil, unitOf, 1, planSlotCount{Mfg: 2, Rx: 1}, nil, planFixtureName)
 	if !reflect.DeepEqual(got, p.BuyComp) {
 		t.Errorf("full + buy the component = %+v, want the buy-components totals %+v", got, p.BuyComp)
 	}

@@ -41,6 +41,59 @@ func (q *Queries) DeleteUserIndustryFacility(ctx context.Context, arg DeleteUser
 	return err
 }
 
+const getReactionUses = `-- name: GetReactionUses :one
+SELECT
+    CAST(EXISTS (SELECT 1 FROM sde_blueprints b
+                 JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+                 WHERE b.is_reaction AND b.product_type_id = $1) AS boolean) AS reacted,
+    CAST((SELECT COUNT(DISTINCT m.blueprint_type_id) FROM sde_blueprint_materials m
+          JOIN sde_blueprints b ON b.blueprint_type_id = m.blueprint_type_id AND b.is_reaction
+          JOIN sde_types f ON f.type_id = b.blueprint_type_id AND f.published = 1
+          WHERE m.material_type_id = $1) AS bigint) AS used_in
+`
+
+type GetReactionUsesRow struct {
+	Reacted bool  `json:"reacted"`
+	UsedIn  int64 `json:"used_in"`
+}
+
+// Whether a published reaction formula makes the type, and how many
+// published reaction formulas consume it: the market page's line.
+func (q *Queries) GetReactionUses(ctx context.Context, productTypeID int64) (GetReactionUsesRow, error) {
+	row := q.db.QueryRow(ctx, getReactionUses, productTypeID)
+	var i GetReactionUsesRow
+	err := row.Scan(&i.Reacted, &i.UsedIn)
+	return i, err
+}
+
+const getUserReactionPrefs = `-- name: GetUserReactionPrefs :one
+SELECT user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+       max_job, stages, min_split, sub_running, sub_hangar, updated_at
+FROM user_reaction_prefs
+WHERE user_id = $1
+`
+
+func (q *Queries) GetUserReactionPrefs(ctx context.Context, userID int64) (UserReactionPref, error) {
+	row := q.db.QueryRow(ctx, getUserReactionPrefs, userID)
+	var i UserReactionPref
+	err := row.Scan(
+		&i.UserID,
+		&i.Facility,
+		&i.RegionID,
+		&i.InBasis,
+		&i.OutBasis,
+		&i.HaulIskM3,
+		&i.RxLevel,
+		&i.MaxJob,
+		&i.Stages,
+		&i.MinSplit,
+		&i.SubRunning,
+		&i.SubHangar,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertUserIndustryFacility = `-- name: InsertUserIndustryFacility :one
 INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
                                       me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)
@@ -79,6 +132,39 @@ func (q *Queries) InsertUserIndustryFacility(ctx context.Context, arg InsertUser
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listCorpStructureRigs = `-- name: ListCorpStructureRigs :many
+SELECT structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at
+FROM corp_structure_rigs
+WHERE structure_id = ANY($1::bigint[])
+`
+
+func (q *Queries) ListCorpStructureRigs(ctx context.Context, structureIds []int64) ([]CorpStructureRig, error) {
+	rows, err := q.db.Query(ctx, listCorpStructureRigs, structureIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorpStructureRig
+	for rows.Next() {
+		var i CorpStructureRig
+		if err := rows.Scan(
+			&i.StructureID,
+			&i.CorpID,
+			&i.MeRig,
+			&i.TeRig,
+			&i.RigsKnown,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listReactionCostIndexMedians = `-- name: ListReactionCostIndexMedians :many
@@ -255,6 +341,89 @@ func (q *Queries) UpdateUserIndustryFacility(ctx context.Context, arg UpdateUser
 		arg.FacilityTaxPct,
 		arg.SciOverridePct,
 		arg.IsDefault,
+	)
+	return err
+}
+
+const upsertCorpStructureRig = `-- name: UpsertCorpStructureRig :exec
+INSERT INTO corp_structure_rigs (structure_id, corp_id, me_rig, te_rig, rigs_known, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (structure_id) DO UPDATE SET
+    corp_id    = EXCLUDED.corp_id,
+    me_rig     = EXCLUDED.me_rig,
+    te_rig     = EXCLUDED.te_rig,
+    rigs_known = EXCLUDED.rigs_known,
+    updated_at = now()
+`
+
+type UpsertCorpStructureRigParams struct {
+	StructureID int64  `json:"structure_id"`
+	CorpID      int64  `json:"corp_id"`
+	MeRig       string `json:"me_rig"`
+	TeRig       string `json:"te_rig"`
+	RigsKnown   bool   `json:"rigs_known"`
+}
+
+func (q *Queries) UpsertCorpStructureRig(ctx context.Context, arg UpsertCorpStructureRigParams) error {
+	_, err := q.db.Exec(ctx, upsertCorpStructureRig,
+		arg.StructureID,
+		arg.CorpID,
+		arg.MeRig,
+		arg.TeRig,
+		arg.RigsKnown,
+	)
+	return err
+}
+
+const upsertUserReactionPrefs = `-- name: UpsertUserReactionPrefs :exec
+INSERT INTO user_reaction_prefs (
+    user_id, facility, region_id, in_basis, out_basis, haul_isk_m3, rx_level,
+    max_job, stages, min_split, sub_running, sub_hangar, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+ON CONFLICT (user_id) DO UPDATE SET
+    facility    = EXCLUDED.facility,
+    region_id   = EXCLUDED.region_id,
+    in_basis    = EXCLUDED.in_basis,
+    out_basis   = EXCLUDED.out_basis,
+    haul_isk_m3 = EXCLUDED.haul_isk_m3,
+    rx_level    = EXCLUDED.rx_level,
+    max_job     = EXCLUDED.max_job,
+    stages      = EXCLUDED.stages,
+    min_split   = EXCLUDED.min_split,
+    sub_running = EXCLUDED.sub_running,
+    sub_hangar  = EXCLUDED.sub_hangar,
+    updated_at  = now()
+`
+
+type UpsertUserReactionPrefsParams struct {
+	UserID     int64   `json:"user_id"`
+	Facility   string  `json:"facility"`
+	RegionID   int64   `json:"region_id"`
+	InBasis    string  `json:"in_basis"`
+	OutBasis   string  `json:"out_basis"`
+	HaulIskM3  float64 `json:"haul_isk_m3"`
+	RxLevel    int32   `json:"rx_level"`
+	MaxJob     string  `json:"max_job"`
+	Stages     string  `json:"stages"`
+	MinSplit   string  `json:"min_split"`
+	SubRunning bool    `json:"sub_running"`
+	SubHangar  bool    `json:"sub_hangar"`
+}
+
+func (q *Queries) UpsertUserReactionPrefs(ctx context.Context, arg UpsertUserReactionPrefsParams) error {
+	_, err := q.db.Exec(ctx, upsertUserReactionPrefs,
+		arg.UserID,
+		arg.Facility,
+		arg.RegionID,
+		arg.InBasis,
+		arg.OutBasis,
+		arg.HaulIskM3,
+		arg.RxLevel,
+		arg.MaxJob,
+		arg.Stages,
+		arg.MinSplit,
+		arg.SubRunning,
+		arg.SubHangar,
 	)
 	return err
 }

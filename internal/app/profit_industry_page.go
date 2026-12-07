@@ -30,12 +30,16 @@ type profitBlueprintRow struct {
 	SoldW                       float64 // sold share of built, as a bar width in a 120-wide plot
 	Stock, StockISK, StockHref  string  // built minus sold and lost, its at-the-time value, its Open positions anchor
 	Realized, RealizedDir       string
+	SlotDay, SlotDayDir         string
 	RealizedNotes               []string
 	AtTime, AtTimeDir, AtTimeNo string // AtTimeNo: why there is no figure
 	AtTimeNote                  string
 	Today, TodayDir, TodayNo    string
 	TodayNote                   string
 	Change, ChangeDir           string
+	// ReplanHref opens a reaction formula's output in the Reaction
+	// Planner; empty for blueprints or without the Reactions module.
+	ReplanHref string
 }
 
 type profitFacilityRow struct {
@@ -67,16 +71,20 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 		Picks: app.regionPicks(ctx, marketHubRegionIDs(), prefs.IndustryRegion, nil)}
 	view.IndustrySideBuy = prefs.IndustrySide == module.AppraisalModeBuy
 	view.IndustryRegion, _ = app.marketRegionName(ctx, prefs.IndustryRegion)
-	rows, err := app.queries.ListIndustrySummary(ctx, db.ListIndustrySummaryParams{PoolKind: poolKind, PoolIds: poolIDs, RowCap: industryRowCap})
+	rows, err := app.queries.ListIndustrySummary(ctx, db.ListIndustrySummaryParams{PoolKind: poolKind, PoolIds: poolIDs, Kind: view.IndustryKind, RowCap: industryRowCap})
 	if err != nil {
 		return err
 	}
+	reactions := app.ModuleEnabled("reactions")
 	for _, s := range rows {
 		row := profitBlueprintRow{
 			Name:   app.typeNameOrID(ctx, s.ProductTypeID),
 			TypeID: s.ProductTypeID,
 			Href:   fmt.Sprintf("/profit/blueprint/?pool=%s-%d&bp=%d", s.PoolKind, s.PoolID, s.BlueprintTypeID),
 			Runs:   esi.FormatInt(s.Runs), Built: esi.FormatInt(s.Units), Sold: esi.FormatInt(s.UnitsSold),
+		}
+		if s.IsReaction && reactions {
+			row.ReplanHref = fmt.Sprintf("/industry/reactions/plan/?target=%d&mode=runs&runs=%d", s.ProductTypeID, max(1, s.Runs))
 		}
 		if s.Units > 0 {
 			row.SoldW = float64(s.UnitsSold) / float64(s.Units) * 120
@@ -87,6 +95,10 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 		if s.UnitsSold+s.UnitsLost > 0 {
 			a := s.ARevenue - s.ATax - s.ACost
 			row.Realized, row.RealizedDir = signedISK(a), dirOf(a)
+			if s.SlotSeconds > 0 {
+				perDay := a / (float64(s.SlotSeconds) / 86400.0)
+				row.SlotDay, row.SlotDayDir = signedISK(perDay), dirOf(perDay)
+			}
 		}
 		if unsold := s.Units - s.UnitsSold - s.UnitsLost; unsold > 0 {
 			row.RealizedNotes = append(row.RealizedNotes, esi.FormatInt(unsold)+" units not sold yet")

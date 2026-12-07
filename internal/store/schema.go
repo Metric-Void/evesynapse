@@ -1336,6 +1336,33 @@ var pgMarketRegionStatsISKIndexSchema string
 //go:embed schema_pg/227_user_industry_facilities.sql
 var pgUserIndustryFacilitiesSchema string
 
+// Step 228: an index on blueprint materials by material, for the
+// lookups of the formulas and blueprints that consume a type.
+//
+//go:embed schema_pg/228_blueprint_materials_by_material.sql
+var pgBlueprintMaterialsByMaterialSchema string
+
+// Step 229: remembered reaction tool preferences per account.
+//
+//go:embed schema_pg/229_user_reaction_prefs.sql
+var pgUserReactionPrefsSchema string
+
+// Step 230: corporation refinery rig tiers detected during corp assets ingest.
+//
+//go:embed schema_pg/230_corp_structure_rigs.sql
+var pgCorpStructureRigsSchema string
+
+// Step 231: industry job duration and slot-seconds in profit summary.
+//
+//go:embed schema_pg/231_industry_job_durations.sql
+var pgIndustryJobDurationsSchema string
+
+// Step 232: indexes for blueprint job lookups on ledger_jobs and
+// case-insensitive system name lookup on sde_systems.
+//
+//go:embed schema_pg/232_ledger_jobs_bp_idx.sql
+var pgLedgerJobsBPIdxSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1590,6 +1617,11 @@ func schemaSteps() []schemaStep {
 		{225, "market_sector_heat", pgMarketSectorHeatSchema, ""},
 		{226, "market_region_stats_isk_index", pgMarketRegionStatsISKIndexSchema, ""},
 		{227, "user_industry_facilities", pgUserIndustryFacilitiesSchema, ""},
+		{228, "blueprint_materials_by_material", pgBlueprintMaterialsByMaterialSchema, ""},
+		{229, "user_reaction_prefs", pgUserReactionPrefsSchema, ""},
+		{230, "corp_structure_rigs", pgCorpStructureRigsSchema, ""},
+		{231, "industry_job_durations", pgIndustryJobDurationsSchema, ""},
+		{232, "ledger_jobs_bp_idx", pgLedgerJobsBPIdxSchema, ""},
 	}
 }
 

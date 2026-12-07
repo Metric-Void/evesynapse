@@ -244,6 +244,26 @@ function showTab(name) {
     if (on) btn.setAttribute("data-active", "1");
     else btn.removeAttribute("data-active");
   });
+  if (name === "tree" && window.EveSynapseChainMap) {
+    var cols = document.querySelector("#plan-map .plan-map-cols");
+    if (cols) {
+      requestAnimationFrame(function () {
+        window.EveSynapseChainMap.draw(cols, {
+          stageSel: ".plan-stage",
+          nodeSel: ".plan-node[data-path]",
+          idAttr: "data-path",
+          parentAttr: "data-parent",
+          scrollSel: ".plan-stage-cards",
+          isHi: function (pid, cid, pEl, cEl) {
+            if (selected === "0") return false;
+            var pOn = pEl.classList.contains("plan-onpath") || pEl.classList.contains("plan-sel");
+            var cOn = cEl.classList.contains("plan-onpath") || cEl.classList.contains("plan-sel");
+            return pOn && cOn;
+          },
+        });
+      });
+    }
+  }
 }
 
 function setPreset(name) {
@@ -277,7 +297,7 @@ function nodeTitle(n) {
   if (n.build && n.short > 0) {
     parts.push("build " + iskC(n.materials) + " + " + iskC(n.job) + " fees");
     parts.push(n.runs + " runs · " + dur(n.timeSec));
-    parts.push("ME" + n.me + "/TE" + n.te + " (" + n.meSrc + ")");
+    parts.push(n.reaction ? "reaction formula" : "ME" + n.me + "/TE" + n.te + " (" + n.meSrc + ")");
     if (n.deltaOn) parts.push(n.delta >= 0 ? "building saves " + iskC(n.delta) : "buying saves " + iskC(-n.delta));
     if (n.saveKnown && n.save > 0 && n.me < 10)
       parts.push("research to ME10 saves " + iskC(n.save));
@@ -304,10 +324,30 @@ function subtreeSize(n) {
   return c;
 }
 
+function reactionPlanLink(n, text) {
+  if (!P || !P.rxEnabled) return "";
+  var href = "/industry/reactions/plan/?target=" + encodeURIComponent(n.id);
+  if (n.runs && n.runs > 0) href += "&mode=runs&runs=" + encodeURIComponent(n.runs);
+  if (P.rxFac) href += "&fac=" + encodeURIComponent(P.rxFac);
+  if (P.market && /^\d+$/.test(String(P.market))) href += "&region=" + encodeURIComponent(P.market);
+  var cls = "plan-origin-link plan-rx-link";
+  var title = "Open chain in Reaction Planner";
+  if (P.rxSlotsKnown) {
+    if (P.rxSlotsFree > 0) {
+      cls += " plan-rx-free";
+      title = P.rxSlotsFree + " of " + P.rxSlotsTotal + " reaction slots free: open chain in Reaction Planner";
+    } else {
+      cls += " plan-rx-full";
+      title = "All " + P.rxSlotsTotal + " reaction slots in use: open chain in Reaction Planner";
+    }
+  }
+  return '<a class="' + cls + '" href="' + href + '" title="' + esc(title) + '">' + esc(text) + "</a>";
+}
+
 function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   var d = decide(n, n.path === "0", mask);
   var buying = !n.build || d === "buy";
-  var label = d === "have" ? "HAVE" : buying ? "BUY" : "BUILD";
+  var label = d === "have" ? "HAVE" : buying ? "BUY" : n.reaction ? "REACT" : "BUILD";
   var cost = nodeCost(n, mask);
   var pct = maxCost > 0 ? Math.round(cost / maxCost * 1000) / 10 : 0;
   var fold = "";
@@ -333,16 +373,20 @@ function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   } else if (n.short > 0 && n.known) {
     meta = "<small>" + intF(n.short) + " × " + iskC(n.unit) + "</small>";
   }
-  // Origin line: where an unbuildable node comes from. PI
-  // commodities link across to their recipe in the PI planner.
+  // Origin line: where an unbuildable node comes from, or a direct link
+  // into the Reaction Planner for reaction nodes.
   var origin = "";
   if (!n.build && n.origin === "pi") {
     origin = '<div class="plan-origin">Planetary interaction' +
       (n.originTier ? " · " + esc(n.originTier) : "") +
       ' <a class="plan-origin-link" href="/industry/pi/?product=' +
       encodeURIComponent(n.name) + '">Plan it in the PI planner</a></div>';
+  } else if (n.reaction) {
+    var rxLink = reactionPlanLink(n, "Reaction Planner");
+    if (rxLink) origin = '<div class="plan-origin">' + rxLink + "</div>";
   } else if (!n.build && n.origin === "reaction") {
-    origin = '<div class="plan-origin">Reaction product</div>';
+    var rxBuyLink = reactionPlanLink(n, "Open in Reaction Planner");
+    origin = '<div class="plan-origin">Reaction product' + (rxBuyLink ? " " + rxBuyLink : "") + "</div>";
   }
   var bar = "";
   if (d !== "have") {
@@ -487,6 +531,25 @@ function renderMap(t) {
   host.innerHTML = html;
   wireMap(host);
   finishRender(host, saved);
+  var cols = host.querySelector(".plan-map-cols");
+  if (cols && window.EveSynapseChainMap) {
+    var drawPlanWires = function () {
+      window.EveSynapseChainMap.draw(cols, {
+        stageSel: ".plan-stage",
+        nodeSel: ".plan-node[data-path]",
+        idAttr: "data-path",
+        parentAttr: "data-parent",
+        scrollSel: ".plan-stage-cards",
+        isHi: function (pid, cid, pEl, cEl) {
+          if (selected === "0") return false;
+          var pOn = pEl.classList.contains("plan-onpath") || pEl.classList.contains("plan-sel");
+          var cOn = cEl.classList.contains("plan-onpath") || cEl.classList.contains("plan-sel");
+          return pOn && cOn;
+        },
+      });
+    };
+    window.EveSynapseChainMap.bindAutoRedraw(cols, drawPlanWires, ".plan-stage-cards");
+  }
 }
 
 // Opening a branch selects it, so the column after it fills with
@@ -532,6 +595,7 @@ function wireMap(host) {
   });
   host.querySelectorAll(".plan-node").forEach(function (el) {
     function pick(ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest("a")) return;
       // Rows are siblings, so the closest card is always this
       // row's own; the guard below keeps that true if markup
       // ever nests again.
@@ -599,10 +663,12 @@ function renderInspector(t) {
     rows.push(["Branch cost", iskC(n.materials)]);
     rows.push(["Fees", n.jobKnown ? iskC(n.job) : "unknown"]);
     rows.push(["Duration", dur(n.timeSec)]);
-    rows.push(["Blueprint", "ME" + n.me + " / TE" + n.te + " (" + esc(n.meSrc) + ")"]);
-    if (n.saveKnown && n.save > 0 && n.me < 10)
+    if (n.reaction) rows.push(["Formula", "Reaction: runs in the plan's refinery, no ME or TE"]);
+    else rows.push(["Blueprint", "ME" + n.me + " / TE" + n.te + " (" + esc(n.meSrc) + ")"]);
+    // A reaction formula cannot be researched: no opportunity row.
+    if (!n.reaction && n.saveKnown && n.save > 0 && n.me < 10)
       rows.push(["Blueprint opportunity", "Research to ME10 saves " + iskC(n.save) + " on this build."]);
-    else if (n.me >= 10)
+    else if (!n.reaction && n.me >= 10)
       rows.push(["Blueprint opportunity", "Already at ME10: nothing left to research here."]);
     if (n.deltaOn)
       rows.push(["Buy vs build", n.delta >= 0 ? "Building saves " + iskC(n.delta) : "Buying saves " + iskC(-n.delta)]);
@@ -614,6 +680,9 @@ function renderInspector(t) {
   html += '<table class="stat-table"><tbody>' + rows.map(function (r) {
     return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>";
   }).join("") + "</tbody></table>";
+  if ((n.reaction || n.origin === "reaction") && P && P.rxEnabled) {
+    html += '<p class="plan-rx-insp">' + reactionPlanLink(n, "Open chain in Reaction Planner") + "</p>";
+  }
   host.innerHTML = html;
   host.querySelectorAll("[data-plan-make]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -642,14 +711,17 @@ function renderGantt(t) {
     return '<div class="plan-grow"><span class="plan-gname">' + esc(j.name) + "</span>" +
       '<div class="plan-gtrack"><div class="plan-gbar' + (j.critical ? " plan-crit" : "") +
       '" data-left="' + left + '" data-w="' + width +
-      '" title="' + esc(j.name + " · " + dur(j.end - j.start) + (j.critical ? " · critical path" : "")) + '">' +
+      '" title="' + esc(j.name + " · " + dur(j.end - j.start) + (j.reaction ? " · reaction slot" : "") + (j.critical ? " · critical path" : "")) + '">' +
       "<small>" + esc(j.name) + "</small></div></div></div>";
   }).join("");
-  var busy = {};
-  t.jobs.forEach(function (j) { busy[j.slot] = true; });
+  // Reaction jobs queue on their own slots: count each pool apart.
+  var busy = {}, rxBusy = {};
+  t.jobs.forEach(function (j) { (j.reaction ? rxBusy : busy)[j.slot] = true; });
+  var rxLine = Object.keys(rxBusy).length ?
+    " · Busy reaction slots " + Object.keys(rxBusy).length + " / " + (P.rxSlots || 1) : "";
   host.innerHTML = head + rows +
     "<p><small>Earliest completion " + esc(dur(t.elapsed)) +
-    " · Busy slots " + Object.keys(busy).length + " / " + P.slots + "</small></p>";
+    " · Busy manufacturing slots " + Object.keys(busy).length + " / " + P.slots + rxLine + "</small></p>";
 }
 
 // --- buy list and hub split ---
@@ -868,7 +940,24 @@ function wireME() {
 }
 
 function wirePlanSettings() {
-  wireModal($("plan-settings-toggle"), $("plan-settings-modal"), $("plan-settings-close"));
+  var modal = $("plan-settings-modal");
+  wireModal($("plan-settings-toggle"), modal, $("plan-settings-close"));
+  // A saved structure sets the build system, rigs and tax, so the
+  // server renders those fields locked; picking another structure
+  // unlocks them at once rather than after a recalculation.
+  var pick = modal && modal.querySelector('select[name="structure"]');
+  if (pick && !pick.dataset.savedWired) {
+    pick.dataset.savedWired = "1";
+    pick.addEventListener("change", function () {
+      var saved = pick.value.indexOf("s:") === 0;
+      ["system", "rig", "ftax"].forEach(function (name) {
+        var el = modal.querySelector('[name="' + name + '"]');
+        if (el) el.disabled = saved;
+      });
+      var note = modal.querySelector(".plan-setwide");
+      if (note) note.hidden = !saved;
+    });
+  }
 }
 
 // Recalculate without a page reload: the server re-renders the
@@ -922,6 +1011,10 @@ function onRecalc(ev) {
       parked.remove();
     });
     window.history.replaceState(null, "", url);
+    var csv = document.getElementById("csv-export");
+    if (csv) {
+      csv.setAttribute("href", url + (url.indexOf("?") === -1 ? "?" : "&") + "format=csv");
+    }
     section = document.getElementById("plan");
     if (!section) throw new Error("recalc unavailable");
     wireStatic();

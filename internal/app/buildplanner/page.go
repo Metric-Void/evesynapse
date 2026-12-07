@@ -13,12 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/chainmap"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/reactionplan"
 	"evesynapse/internal/tags"
 	"github.com/jackc/pgx/v5"
 )
@@ -56,6 +58,7 @@ type planView struct {
 	BlueprintName  string
 	Payload        template.JS // plan JSON for the interactive tabs; "" when none
 	Meta           *planPayload
+	ChainMap       *chainmap.Map
 	Market         string // "guide" (The Forge) | a region id
 	MarketName     string // "The Forge" | the picked region's name
 	SystemName     string
@@ -71,29 +74,35 @@ type planView struct {
 	AlphaClone     bool   // an Alpha clone installs the jobs
 	StructureID    int64
 	RigTier        string
-	HdrProfitCls   string
-	HdrLanded      string
-	HdrLandedSub   string
-	HdrValue       string
-	HdrMargin      string
-	HdrMarginSub   string
-	HdrElapsed     string
-	HdrElapsedSub  string
-	Runs           int64
-	ProducedLine   string // "1,200 units (12 runs × 100 per run)"
-	StockNote      string // "Requirements are netted against everything your characters hold."
-	MaxRunNote     string // blueprint max production limit, "" when unknown
-	Skills         []string
-	Rows           []planRowView
-	MEInputs       []planMEInput
-	MESummary      string        // one-line rollup of MEInputs; "" when none
-	Shopping       []planRowView // reuses the row shape; only name/qty/price cells fill
-	ShoppingTotal  string        // "" when some lines are unpriced
-	TotalTime      string
-	ProductValue   string
-	Margin         string
-	MarginNote     string
-	PricesNote     string
+	// Reactions is the reaction chain setting and its refinery;
+	// SavedStructures the viewer's saved engineering complexes, and
+	// SavedStructure the one in use ("" for the presets).
+	Reactions       planReactionView
+	SavedStructures []plannerChoice
+	SavedStructure  string
+	HdrProfitCls    string
+	HdrLanded       string
+	HdrLandedSub    string
+	HdrValue        string
+	HdrMargin       string
+	HdrMarginSub    string
+	HdrElapsed      string
+	HdrElapsedSub   string
+	Runs            int64
+	ProducedLine    string // "1,200 units (12 runs × 100 per run)"
+	StockNote       string // "Requirements are netted against everything your characters hold."
+	MaxRunNote      string // blueprint max production limit, "" when unknown
+	Skills          []string
+	Rows            []planRowView
+	MEInputs        []planMEInput
+	MESummary       string        // one-line rollup of MEInputs; "" when none
+	Shopping        []planRowView // reuses the row shape; only name/qty/price cells fill
+	ShoppingTotal   string        // "" when some lines are unpriced
+	TotalTime       string
+	ProductValue    string
+	Margin          string
+	MarginNote      string
+	PricesNote      string
 
 	// "Judge as" scoping (character or tag), empty/nil when the
 	// plan is judged generally: a skill check against the
@@ -379,6 +388,10 @@ func (app *planner) servePlannerCSV(w http.ResponseWriter, plan *planView) {
 // buildPlanView runs the engine for one product pick and shapes
 // the result for the template. notice is a user-safe dead-end.
 func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID int64) (*planView, string) {
+	// A saved structure stands in for the planner's own facility
+	// fields; work on a copy so the caller's query keeps its pick.
+	q = cloneValues(q)
+	savedName, savedChoices := app.planSavedStructure(ctx, q)
 	runs := int64(1)
 	if raw := q.Get("runs"); raw != "" {
 		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n >= 1 {
@@ -400,7 +413,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 		}
 	}
 
-	src := &sdePlannerSource{app: app, ctx: ctx, memo: make(map[int64]*buildplan.Blueprint), none: make(map[int64]bool)}
+	src := &sdePlannerSource{app: app, ctx: ctx, memo: make(map[int64]*buildplan.Blueprint), none: make(map[int64]bool), reactions: q.Get("react") == "1"}
 	// Warm the blueprint closure up front: expansion walks the
 	// same tree, and per-blueprint reads stall capital plans.
 	src.prefetch(productID)
@@ -440,6 +453,17 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 
 	facMat, facTime, facCost, facNote, facStructure, facRig := app.planFacility(ctx, q.Get("structure"), q.Get("rig"), systemID)
 	facTax, alphaClone, feeTerms := planJobTaxes(q, facStructure)
+	rxLevel, rxKnown := 5, false
+	if owner := planOwner(inputChars, app.deps.SessionCharacterID(ctx)); owner != nil {
+		if trained, ok := scoped.Skills[owner.CharacterID]; ok {
+			rxLevel, rxKnown = trained[reactionplan.ReactionsSkill], true
+		}
+	}
+	charIDs := make([]int64, 0, len(inputChars))
+	for _, c := range inputChars {
+		charIDs = append(charIDs, c.CharacterID)
+	}
+	rxView, rxFac := app.planReactions(ctx, q, charIDs, rxLevel, rxKnown)
 
 	res, err := buildplan.Build(src, productID, buildplan.Input{
 		Runs:               runs,
@@ -454,6 +478,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 		FacilityCostFactor: facCost,
 		FacilityTax:        facTax,
 		AlphaClone:         alphaClone,
+		Reaction:           rxFac,
 	})
 	if errors.Is(err, buildplan.ErrNotManufacturable) {
 		return nil, "That item has no manufacturing blueprint in the local data, so it can't be planned."
@@ -536,6 +561,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	})
 	view.Payload = payload
 	view.Meta = meta
+	view.ChainMap = buildPlanChainMap(meta)
 	view.Market = meta.Market
 	view.MarketName = meta.MarketName
 	view.SystemName = meta.SystemName
@@ -548,6 +574,12 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	if meta.Slots != 1 {
 		view.SlotsLine += "s"
 	}
+	if rxView.On {
+		view.SlotsLine += " · " + strconv.Itoa(meta.RxSlots) + " reaction slot"
+		if meta.RxSlots != 1 {
+			view.SlotsLine += "s"
+		}
+	}
 	view.TimeFactorNote = meta.TimeNote
 	view.OwnerNote = meta.OwnerNote
 	view.VerdictText, view.VerdictCls = planVerdictLine(meta)
@@ -557,6 +589,8 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	view.AlphaClone = alphaClone
 	view.StructureID = facStructure
 	view.RigTier = facRig
+	view.Reactions = rxView
+	view.SavedStructures, view.SavedStructure = savedChoices, savedName
 	if meta.Optimized.ProfKnown {
 		switch {
 		case meta.Optimized.Profit > 0:
@@ -729,6 +763,9 @@ type sdePlannerSource struct {
 	ctx  context.Context
 	memo map[int64]*buildplan.Blueprint
 	none map[int64]bool
+	// reactions: a product no blueprint makes falls back to the
+	// published reaction formula that makes it (reaction chains on).
+	reactions bool
 }
 
 // plannerPrefetchDepth bounds the closure warm below the
@@ -773,6 +810,34 @@ func (s *sdePlannerSource) prefetch(root int64) {
 				ProductQuantity:    row.ProductQuantity,
 				MaxProductionLimit: row.MaxProductionLimit,
 				TimeSeconds:        row.ManufacturingTimeSeconds,
+			}
+		}
+		if s.reactions {
+			var missing []int64
+			for _, id := range ids {
+				if _, ok := bpByProduct[id]; !ok {
+					missing = append(missing, id)
+				}
+			}
+			if len(missing) > 0 {
+				rx, err := s.app.queries.GetSDEReactionsForProducts(s.ctx, missing)
+				if err != nil {
+					logging.Errorf("planner: prefetch reaction formulas: %v", err)
+				}
+				for _, row := range rx {
+					if _, ok := bpByProduct[row.ProductTypeID]; ok {
+						continue
+					}
+					bpByProduct[row.ProductTypeID] = row.BlueprintTypeID
+					s.memo[row.ProductTypeID] = &buildplan.Blueprint{
+						BlueprintTypeID:    row.BlueprintTypeID,
+						ProductTypeID:      row.ProductTypeID,
+						ProductQuantity:    row.ProductQuantity,
+						MaxProductionLimit: row.MaxProductionLimit,
+						TimeSeconds:        row.ManufacturingTimeSeconds,
+						Reaction:           true,
+					}
+				}
 			}
 		}
 		for _, id := range ids {
@@ -847,34 +912,48 @@ func (s *sdePlannerSource) BlueprintForProduct(productTypeID int64) (*buildplan.
 	if s.none[productTypeID] {
 		return nil, false
 	}
+	var bp *buildplan.Blueprint
 	row, err := s.app.queries.GetSDEBlueprintForProduct(s.ctx, productTypeID)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			logging.Errorf("planner: blueprint for product %d: %v", productTypeID, err)
+	switch {
+	case err == nil:
+		bp = &buildplan.Blueprint{
+			BlueprintTypeID:    row.BlueprintTypeID,
+			ProductTypeID:      row.ProductTypeID,
+			ProductQuantity:    row.ProductQuantity,
+			MaxProductionLimit: row.MaxProductionLimit,
+			TimeSeconds:        row.ManufacturingTimeSeconds,
 		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		logging.Errorf("planner: blueprint for product %d: %v", productTypeID, err)
+	case s.reactions:
+		if rx, rerr := s.app.queries.GetSDEReactionsForProducts(s.ctx, []int64{productTypeID}); rerr == nil && len(rx) > 0 {
+			bp = &buildplan.Blueprint{
+				BlueprintTypeID:    rx[0].BlueprintTypeID,
+				ProductTypeID:      rx[0].ProductTypeID,
+				ProductQuantity:    rx[0].ProductQuantity,
+				MaxProductionLimit: rx[0].MaxProductionLimit,
+				TimeSeconds:        rx[0].ManufacturingTimeSeconds,
+				Reaction:           true,
+			}
+		}
+	}
+	if bp == nil {
 		s.none[productTypeID] = true
 		return nil, false
 	}
-	bp := &buildplan.Blueprint{
-		BlueprintTypeID:    row.BlueprintTypeID,
-		ProductTypeID:      row.ProductTypeID,
-		ProductQuantity:    row.ProductQuantity,
-		MaxProductionLimit: row.MaxProductionLimit,
-		TimeSeconds:        row.ManufacturingTimeSeconds,
-	}
-	if mats, err := s.app.queries.ListSDEBlueprintMaterials(s.ctx, row.BlueprintTypeID); err == nil {
+	if mats, err := s.app.queries.ListSDEBlueprintMaterials(s.ctx, bp.BlueprintTypeID); err == nil {
 		for _, m := range mats {
 			bp.Materials = append(bp.Materials, buildplan.Material{TypeID: m.MaterialTypeID, Quantity: m.Quantity})
 		}
 	} else {
-		logging.Errorf("planner: materials for blueprint %d: %v", row.BlueprintTypeID, err)
+		logging.Errorf("planner: materials for blueprint %d: %v", bp.BlueprintTypeID, err)
 	}
-	if skills, err := s.app.queries.ListSDEBlueprintSkills(s.ctx, row.BlueprintTypeID); err == nil {
+	if skills, err := s.app.queries.ListSDEBlueprintSkills(s.ctx, bp.BlueprintTypeID); err == nil {
 		for _, sk := range skills {
 			bp.Skills = append(bp.Skills, buildplan.SkillReq{TypeID: sk.SkillTypeID, Level: sk.Level})
 		}
 	} else {
-		logging.Errorf("planner: skills for blueprint %d: %v", row.BlueprintTypeID, err)
+		logging.Errorf("planner: skills for blueprint %d: %v", bp.BlueprintTypeID, err)
 	}
 	s.memo[productTypeID] = bp
 	return bp, true

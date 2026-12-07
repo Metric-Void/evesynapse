@@ -1146,3 +1146,12 @@ html.js .w-ti-tabs .ti-h { display: none; }
 
 /* Undo after a remove in Customize: one line above the grid. */
 .w-undo { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: var(--fs-sm); color: var(--text); }
+
+/* Reactions widget (templates/widgets/reactions.html). */
+.w-rx-side { display: flex; flex-direction: column; justify-content: center; gap: 0.25rem; min-width: 0; }
+.w-rx-best { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; margin: 0; font-size: var(--fs-sm); }
+.w-rx-best a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-rx-rate { color: var(--v-good-ink, #7fe0a3); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.w-rx-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--fs-sm); }
+.w-rx-top li { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.w-rx-top a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

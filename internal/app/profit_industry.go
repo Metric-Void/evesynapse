@@ -109,11 +109,15 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 		if err != nil {
 			installed = at
 		}
+		durSec := j.Duration
+		if durSec <= 0 && at.After(installed) {
+			durSec = int64(at.Sub(installed).Seconds())
+		}
 		p := db.UpsertLedgerJobParams{
 			OwnerKind: src.kind, OwnerID: src.ownerID, JobID: j.JobID, At: at, ActivityID: j.ActivityID,
 			ProductTypeID: j.ProductTypeID, BlueprintTypeID: j.BlueprintTypeID, Runs: j.Runs, MeSource: "unknown",
 			BonusSource: "none_assumed", FacilityID: j.FacilityID, InstalledAt: sql.NullTime{Time: installed, Valid: true},
-			JobCost: j.Cost, PriceRegion: prefs.IndustryRegion, InputsSource: "unpriced",
+			JobCost: j.Cost, PriceRegion: prefs.IndustryRegion, InputsSource: "unpriced", DurationSeconds: durSec,
 		}
 		if p.FacilityID == 0 {
 			p.FacilityID = j.StationID

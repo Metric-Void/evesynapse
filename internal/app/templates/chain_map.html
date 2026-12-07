@@ -1,0 +1,37 @@
+{{/* Shared server-rendered chain map (templates/chain_map.html,
+     static/chainmap.css). Both the Reaction Planner and the Build
+     Planner render their stage columns through this partial so layout,
+     connector lines and card geometry live in one place and work
+     without JavaScript. */}}
+{{define "chain-map"}}
+<div class="cmap"{{if .Interactive}} data-cmap-interactive{{end}}>
+  {{range .Stages}}
+  <section class="cmap-stage{{if .Dense}} cmap-stage-dense{{end}}" data-depth="{{.Depth}}" aria-label="{{.Label}}">
+    <h3 class="cmap-stage-h">{{.Label}}</h3>
+    <div class="cmap-cards">
+      {{range .Cards}}
+      <div class="cmap-node cmap-{{.Tone}}{{if .CatKey}} cmap-cat-card rx-cat-{{.CatKey}}{{end}}"{{if $.Interactive}} data-cmap-node="{{.TypeID}}"{{if .FeedsIDs}} data-cmap-feeds="{{.FeedsIDs}}"{{end}}{{if .UsesIDs}} data-cmap-uses="{{.UsesIDs}}"{{end}}{{end}}>
+        <div class="cmap-node-main">
+          <div class="cmap-node-top">
+            {{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}
+            <span class="cmap-chips">{{if .ToggleHref}}<a class="cmap-chip cmap-chipbtn" href="{{.ToggleHref}}" aria-label="Switch {{.Name}} to {{.ToggleTo}}">{{.Chip}}</a>{{else}}<span class="cmap-chip">{{.Chip}}</span>{{end}}{{if .Flag}}<span class="cmap-flag">{{.Flag}}</span>{{end}}</span>
+          </div>
+          <div class="cmap-node-meta"><span class="cmap-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
+          {{if or .Note .LinkHref}}<div class="cmap-note">{{if .Note}}<span>{{.Note}}</span>{{end}}{{if and .Note .LinkHref}} {{end}}{{if .LinkHref}}<a class="cmap-link{{if .LinkClass}} {{.LinkClass}}{{end}}" href="{{.LinkHref}}"{{if .LinkTitle}} title="{{.LinkTitle}}"{{end}}>{{.LinkLabel}}</a>{{end}}</div>{{end}}
+          {{if not .HideBar}}<div class="cmap-bar"><div class="cmap-fill{{if .BarTone}} cmap-fill-{{.BarTone}}{{end}}" data-w="{{.W}}"></div></div>{{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+{{end}}
+
+{{/* Shared planner toolbar glyphs: one 17x17 currentColor outline stroke
+     family across Build Planner and Reaction Planner. */}}
+{{define "cmap-ico-csv"}}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8L18.5 8v12.5h-12.5Z"/><path d="M14 3.5V8h4.5"/><text x="12.2" y="17.6" text-anchor="middle" font-size="5.2" font-weight="700" fill="currentColor" stroke="none">CSV</text></svg>{{end}}
+
+{{define "cmap-ico-cog"}}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>{{end}}
+
+{{define "cmap-ico-skills"}}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C10.1 4.4 7.1 3.7 4.3 4.1v13.6c2.8-.4 5.8.3 7.7 2.1 1.9-1.8 4.9-2.5 7.7-2.1V4.1c-2.8-.4-5.8.3-7.7 2.1Z"/><path d="M12 6.2v13.6"/></svg>{{end}}

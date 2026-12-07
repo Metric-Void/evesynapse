@@ -2,7 +2,7 @@
    buy list and waterfall for /planner/. Data colors are fixed
    hues (build green, buy blue, risk red, critical ember) so the
    coding survives every scheme; surfaces reuse theme variables. */
-#plan, .rx-map { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
+#plan { --plan-build: #3fce7a; --plan-buy: #5eb8ff; --plan-risk: #ff5a4e; --plan-fee: #ffd27a; }
 /* The planner page sits on the layout framework (layout.css): the
    search in the page head, the plan's figures on stat tiles. Width
    decisions here measure the page (@container page), never the
@@ -33,8 +33,6 @@
    box grows like .fit-searchwrap, same .searchwrap/.suggest. */
 .plan-searchrow { display: flex; gap: 0.5rem; align-items: flex-start; flex-wrap: wrap; }
 .plan-searchwrap { flex: 2 1 20rem; width: auto; }
-.plan-csvbtn { display: inline-block; line-height: 0; }
-.plan-csvbtn .plan-glyph { width: 1.45rem; height: 1.45rem; vertical-align: -0.4rem; }
 .plan-presets, .plan-tabs { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; margin: 0.5rem 0; }
 .plan-tools { display: flex; justify-content: flex-end; margin: 0.5rem 0 0; }
 /* Tab strip: the views read as tabs on the panel below, not
@@ -78,105 +76,19 @@ it, inactive tabs recessed and muted. */
 .plan-title { font-size: var(--fs-4xl); margin: 0 0 0.15rem; }
 .plan-fromrow { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; flex-wrap: wrap; }
 .plan-from { margin: 0.25rem 0; }
-.plan-headbtns { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; margin-left: auto; }
 .plan-glyph { width: 1.3rem; height: 1.3rem; vertical-align: -0.25rem; }
 .plan-glyph-sm { width: 0.95rem; height: 0.95rem; vertical-align: -0.15rem; }
-/* Head icon buttons (settings, skills) are chrome, not actions:
-   no button fill, no orange border, a soft tint on hover only. */
-#plan-settings-toggle {
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  box-shadow: none;
-  cursor: pointer;
-  line-height: 0;
-  padding: 0.2rem;
-}
-#plan-settings-toggle:hover { border-color: #3a3a3a; background: rgba(255, 255, 255, 0.05); }
-.plan-has-tip { position: relative; display: inline-flex; align-items: center; }
-#plan-settings-toggle .plan-glyph { width: 1.4rem; height: 1.4rem; vertical-align: 0; }
 /* Build Settings modal: a uniform grid of labeled cells, the
    same presentation as the Blueprint ME modal's cells. */
 .plan-setnote { margin: 0 0 0.7rem; color: var(--muted); }
 .plan-setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.6rem 1rem; }
+.plan-setgrid > .plan-setwide { grid-column: 1 / -1; margin: 0; }
+.plan-setcell :is(input, select):disabled { opacity: 0.6; cursor: not-allowed; }
 .plan-setcell { display: flex; flex-direction: column; gap: 0.25rem; position: relative; font-size: var(--fs-sm); }
 .plan-setcell > span:first-child { color: var(--muted); font-size: var(--fs-xs); }
 .plan-setcell input, .plan-setcell select { width: 100%; box-sizing: border-box; }
 .plan-setcell .market-wrap, .plan-setcell .sys-wrap { position: relative; display: block; }
 .plan-setactions { margin: 0.9rem 0 0; text-align: right; }
-/* Short tooltips (Export CSV, Build Settings) hug their text. */
-.plan-tip-fit { width: max-content; max-width: 80vw; }
-/* Skills glyph: a skill-book with a check/X badge. The badge
-copies the notification count badge; the hover bubble copies
-the rail tooltip treatment. */
-.plan-skillglyph { position: relative; display: inline-flex; align-items: center; cursor: default; }
-.plan-skillglyph.ok,
-.plan-skillglyph.bad {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.plan-skillglyph .plan-glyph { width: 1.6rem; height: 1.6rem; }
-.plan-skillbadge {
-  position: absolute;
-  right: -0.45rem;
-  bottom: -0.35rem;
-  box-sizing: border-box;
-  min-width: 1rem;
-  padding: 0 0.2rem;
-  border-radius: var(--r-xs);
-  color: #fff;
-  font-size: var(--fs-2xs);
-  line-height: 1rem;
-  text-align: center;
-}
-.plan-skillglyph.ok .plan-skillbadge { background: var(--v-good-deep, #2e7d32); }
-.plan-skillglyph.bad .plan-skillbadge { background: var(--v-bad-deep, #d63c14); }
-/* Glyph tooltips in the plan head: both glyphs carry the same
-.plan-tip panel, a one-line note for settings, the missing
-skills as a list for the skillbook. */
-.plan-tip {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  min-width: 16rem;
-  max-width: 24rem;
-  padding: 0.55rem 0.75rem;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--panel) 96%, black);
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-  color: var(--sch-hi, var(--gold));
-  font-size: var(--fs-xs);
-  line-height: 1.45;
-  text-align: left;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s ease, visibility 0.12s;
-  z-index: 100;
-}
-.plan-has-tip:hover .plan-tip,
-.plan-has-tip:focus-visible .plan-tip,
-.plan-has-tip:focus-within .plan-tip {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0.2s;
-}
-.plan-tip-head {
-  display: block;
-  margin-bottom: 0.3rem;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-.plan-tip ul { margin: 0; padding-left: 1.05rem; }
-.plan-tip li { margin: 0.12rem 0; }
-.plan-tip-note { display: block; }
 /* ME grid: each label + input pair is atomic and never splits;
 two pair-columns wide, one narrow. Long names truncate into
 the title tooltip instead of pushing the input off. */
@@ -219,6 +131,7 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
    shrink their cards. Narrow screens get the indented card stack
    instead (plan.js picks the renderer by viewport width). */
 .plan-map-cols {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(10.5rem, 1fr);
@@ -227,7 +140,10 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
   padding: 0.4rem 0.2rem 0.8rem;
   align-items: start;
 }
-.plan-stage { display: grid; gap: 0.5rem; align-content: start; position: relative; }
+.plan-stage { display: grid; gap: 0.5rem; align-content: start; position: relative; z-index: 1; }
+.plan-map-cols.cmap-wired .plan-stage + .plan-stage::before { display: none; }
+.plan-map-cols.cmap-wired .plan-stage-cards { padding-left: 0.1rem; }
+.plan-map-cols.cmap-wired .plan-stage:not([data-depth="0"]) .plan-node::before { display: none; }
 .plan-stage-label {
   margin: 0;
   color: var(--muted);
@@ -257,6 +173,10 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
 .plan-origin { margin-top: 0.2rem; font-size: var(--fs-xs); color: var(--muted); }
 .plan-origin-link { color: var(--accent); text-decoration: none; white-space: nowrap; }
 .plan-origin-link:hover { text-decoration: underline; }
+.plan-rx-link { display: inline-block; padding: 0.08rem 0.45rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); }
+.plan-rx-link.plan-rx-free { border-color: color-mix(in srgb, var(--plan-build) 70%, transparent); color: var(--plan-build); }
+.plan-rx-link.plan-rx-full { border-color: color-mix(in srgb, var(--plan-risk) 70%, transparent); color: var(--plan-risk); }
+.plan-rx-insp { margin: var(--space-2) 0 0; }
 /* Fitting is driven by vertical room: as the viewport gets
    shorter, every card compacts so more of the map fits before
    any stage has to scroll. */

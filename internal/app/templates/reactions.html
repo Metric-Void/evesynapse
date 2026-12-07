@@ -19,16 +19,18 @@
     </select>
   </label>
   {{range $s.Cats}}{{if and .On .Key}}<input type="hidden" name="cat" value="{{.Key}}">{{end}}{{end}}
+  {{if $s.UsesName}}<input type="hidden" name="uses" value="{{$s.Uses}}">{{end}}
   <button class="btn" type="submit">Apply</button>
 </form>
 
 <section class="l-panel rx-screen" aria-label="Reaction formulas">
   <div class="rx-screen-head">
     <nav class="rx-pills" aria-label="Formula families">
-      {{range $s.Cats}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+      {{range $s.Cats}}<a class="chip{{if .Key}} rx-cat-chip rx-cat-{{.Key}}{{end}}{{if .On}} on{{end}}" href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
     </nav>
     {{template "rx-facsum" $c}}
   </div>
+  {{if $s.UsesName}}<p class="notice"><small>Formulas that use {{$s.UsesName}}. <a href="{{$s.UsesClear}}">Show every formula</a></small></p>{{end}}
   {{if $s.Rows}}
   <div class="tw">
   <table class="rx-table">
@@ -40,6 +42,7 @@
       <th class="num opt">Output / run</th>
       <th class="num">Net Margin %</th>
       <th class="num card-figure">ISK / slot / day</th>
+      <th class="num opt" title="Full chain made in-house from raw inputs, counting extra reaction slots">Chain ISK / slot / day</th>
       <th class="num">Daily ISK Traded (7d)</th>
       <th>Trend (VWAP)</th>
       <th class="opt"><span class="visually-hidden">Plan</span></th>
@@ -48,14 +51,15 @@
     {{range $s.Rows}}
       <tr data-row-sel data-sel="{{.Href}}">
         <td>{{template "ui-item" (((itemRef .TypeID .Name).ItemPage).WithSub .PerRun)}}</td>
-        <td>{{.Category}}</td>
+        <td><span class="rx-cat-tag rx-cat-{{.CatKey}}">{{.Category}}</span></td>
         <td class="num">{{.Input}}</td>
         <td class="num">{{.Fees}}</td>
         <td class="num">{{.Output}}</td>
         <td class="num{{if .Priced}}{{if .Good}} pos{{else}} neg{{end}}{{end}}" data-sort="{{.MarginSort}}">{{.Margin}}</td>
         <td class="num rx-strong{{if .Priced}}{{if .Good}} pos{{else}} neg{{end}}{{end}}" data-sort="{{.SlotDaySort}}">{{.SlotDay}}</td>
+        <td class="num{{if .ChainPriced}}{{if .ChainGood}} pos{{else}} neg{{end}}{{else}} rx-gap{{end}}" data-sort="{{.ChainSlotDaySort}}">{{.ChainSlotDay}}</td>
         <td class="num{{if not .Traded}} rx-gap{{end}}" data-sort="{{.DemandSort}}">{{.Demand}}{{if .Share}}<small class="rx-sub{{if not .Sellable}} rx-thin{{end}}">Slot-day batch: {{.Share}}</small>{{end}}</td>
-        <td>{{if .Trend}}<span class="badge rx-tone-{{.TrendKey}}">{{.Trend}}</span>{{else}}<span class="rx-gap">-</span>{{end}}</td>
+        <td>{{if .Trend}}{{if .SparkCard}}<span class="spark-hover" tabindex="0"><span class="badge rx-tone-{{.TrendKey}}">{{.Trend}}</span>{{.SparkCard}}</span>{{else}}<span class="badge rx-tone-{{.TrendKey}}">{{.Trend}}</span>{{end}}{{else}}<span class="rx-gap">-</span>{{end}}</td>
         <td><a class="rx-plan" href="{{.Href}}">Plan</a></td>
       </tr>
     {{end}}
@@ -65,7 +69,7 @@
   {{else}}
   <p class="field-hint">No formula matches these filters.</p>
   {{end}}
-  <p class="field-hint rx-foot">One slot-day of each formula with every input bought: inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}}, in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}.{{if $s.Thin}} {{$s.Thin}} whose slot-day of output is more than their market trades in 7 days rank after the rest: their price will not hold at that volume.{{end}}{{if $s.Unpriced}} {{$s.Unpriced}} without a price or a job fee rank last.{{end}}{{if $s.Hidden}} {{$s.Hidden}} under the traded floor are hidden.{{end}}</p>
+  <p class="field-hint rx-foot">One slot-day of each formula with every input bought; Chain ISK / slot / day makes sub-reactions in-house and counts their extra slots. Inputs {{if eq $c.InBasis "bid"}}at Best Buy on your own buy orders{{else}}at the cost to buy from sell orders{{end}}, output {{if eq $c.OutBasis "ask"}}at Best Sell on a sell order{{else if eq $c.OutBasis "bid"}}sold instantly to buy orders{{else}}at its estimated value{{end}}, in {{$c.RegionName}}. Job fees use CCP adjusted prices. {{$c.FeesNote}}. {{$c.LevelNote}}.{{if $s.Thin}} {{$s.Thin}} whose slot-day of output is more than their market trades in 7 days rank after the rest: their price will not hold at that volume.{{end}}{{if $s.Unpriced}} {{$s.Unpriced}} without a price or a job fee rank last.{{end}}{{if $s.Hidden}} {{$s.Hidden}} under the traded floor are hidden.{{end}}</p>
 </section>
 </div>
 {{end}}

@@ -189,6 +189,51 @@ func TestPlanFacilityFactors(t *testing.T) {
 	}
 }
 
+// TestPlanReactionNodes pins a reaction formula inside a build: it
+// runs in the refinery (its own material and time factors, the
+// reaction cost index and tax), never takes ME, and saves nothing by
+// research, while the build structure's factors stay on the blueprint.
+func TestPlanReactionNodes(t *testing.T) {
+	src := fixturePlannerSource{
+		1001: {BlueprintTypeID: 2001, ProductTypeID: 1001, ProductQuantity: 1, TimeSeconds: 600,
+			Materials: []Material{{TypeID: 1003, Quantity: 2}}},
+		1003: {BlueprintTypeID: 2003, ProductTypeID: 1003, ProductQuantity: 200, TimeSeconds: 10800, Reaction: true,
+			Materials: []Material{{TypeID: 35, Quantity: 100}, {TypeID: 36, Quantity: 5}}},
+	}
+	res, err := Build(src, 1001, Input{
+		Runs:              100,
+		MEOverride:        map[int64]int{2003: 10},
+		FacilityMatFactor: 0.9702,
+		CostIndex:         0.02,
+		Adjusted:          map[int64]float64{35: 1000, 36: 10000, 1003: 50000},
+		Reaction:          ReactionFacility{MatFactor: 0.9736, TimeFactor: 0.4416, CostIndex: 0.05, Tax: 0.01},
+	})
+	if err != nil {
+		t.Fatalf("buildPlan: %v", err)
+	}
+	rx := findPlanNode(res.Root, 1003)
+	if rx == nil || rx.Blueprint == nil {
+		t.Fatal("reaction node not built")
+	}
+	// The widget needs ceil(2 x 100 x 0.9702) = 195 composites: one
+	// 200-unit run. Its inputs take the refinery's rounding.
+	if rx.RequiredQty != 195 || rx.Runs != 1 || rx.ME != 0 || rx.MESource != "reaction" {
+		t.Errorf("reaction node need/runs/ME/source = %d/%d/%d/%q, want 195/1/0/reaction", rx.RequiredQty, rx.Runs, rx.ME, rx.MESource)
+	}
+	if req, _ := leafQty(res.Root, 35); req != 98 {
+		t.Errorf("moon material = %d, want 98 (ceil 100 x 0.9736)", req)
+	}
+	if rx.TimeSeconds != 4770 {
+		t.Errorf("reaction time = %d, want 4770 (ceil 10800 x 0.4416)", rx.TimeSeconds)
+	}
+	if want := (100*1000.0 + 5*10000.0) * (0.05 + 0.01 + SCCSurcharge); math.Abs(rx.JobCost-want) > 1e-6 || !rx.JobKnown {
+		t.Errorf("reaction job cost = %v (known %v), want %v", rx.JobCost, rx.JobKnown, want)
+	}
+	if rx.ResearchSaving != 0 || !rx.ResearchKnown {
+		t.Errorf("reaction research saving = %v (known %v), want 0, known", rx.ResearchSaving, rx.ResearchKnown)
+	}
+}
+
 func TestPlanMEOverridesAtConsumingNode(t *testing.T) {
 	// ME 10 on the Widget blueprint: component need ceil(2×0.9)=2,
 	// mineral need ceil(10×0.9)=9, component branch unchanged.
