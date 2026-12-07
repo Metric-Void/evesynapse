@@ -3,9 +3,10 @@ package tradeideas
 // ---------------------------------------------------------------------------
 // Trade ideas through Google's Gemini API (generateContent at
 // generativelanguage.googleapis.com). MODEL_API_KEY picks the model by
-// its prefix: a Google AI Studio key (AIza..., free or paid tier, the
-// same endpoint for both) asks Gemini, any other key asks Meta's Muse
+// its prefix: a Google AI Studio key (AQ. or the older AIza, free or
+// paid tier, the same endpoint for all) asks Gemini, any other key asks Meta's Muse
 // Wonder, and no key falls back to Gemma on Cloudflare Workers AI.
+// GEMINI_MODEL picks the Gemini model (gemini-4-hydrogen when unset).
 // Same contract as the other calls: the key travels in the
 // x-goog-api-key header only, never a URL query, never a log line, and
 // the answer is capped before it is stored.
@@ -20,10 +21,12 @@ import (
 	"net/http"
 	"strings"
 
+	"evesynapse/internal/app/module"
 	"evesynapse/internal/ideas"
 )
 
 const (
+	// geminiAIModel is the model asked when GEMINI_MODEL is unset.
 	geminiAIModel   = ideas.GeminiModel
 	geminiAIAPIBase = "https://generativelanguage.googleapis.com/v1beta"
 	// geminiThinkingLevel bounds Gemini 4's hidden thinking. Gemini 4
@@ -100,6 +103,9 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 	if apiKey == "" {
 		return "", fmt.Errorf("gemini: no API key configured")
 	}
+	if !validGeminiModel(model) {
+		return "", fmt.Errorf("gemini: GEMINI_MODEL is malformed")
+	}
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(geminiRequest{
 		SystemInstruction: geminiContent{Parts: []geminiPart{{Text: "You are a trade analyst for the video game EVE Online."}}},
@@ -168,4 +174,27 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 		return "", fmt.Errorf("gemini: model call returned no answer")
 	}
 	return clip(text, bodyCap), nil
+}
+
+// geminiModelFor is the Gemini model a refresh asks: GEMINI_MODEL when
+// set, else geminiAIModel. A malformed value is passed through so the
+// call refuses it and the refresh logs and backs off.
+func geminiModelFor(cfg module.ModelConfig) string {
+	if cfg.GeminiModel == "" {
+		return geminiAIModel
+	}
+	return cfg.GeminiModel
+}
+
+// validGeminiModel checks a model ID before it becomes part of the URL
+// path: "gemini-" then lowercase letters, digits, dots and dashes, at
+// most 64 bytes.
+func validGeminiModel(model string) bool {
+	rest, ok := strings.CutPrefix(model, "gemini-")
+	if !ok || rest == "" || len(model) > 64 {
+		return false
+	}
+	return strings.IndexFunc(rest, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.')
+	}) < 0
 }

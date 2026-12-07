@@ -327,6 +327,13 @@ func TestCallGeminiAIFailures(t *testing.T) {
 	if _, err := callGeminiAI(ctx, &http.Client{Transport: &cloudflareStub{reply: geminiReply}}, geminiAIAPIBase, "", geminiAIModel, "hi", 100, 100); err == nil {
 		t.Error("no key: want an error")
 	}
+	// GEMINI_MODEL lands in the URL path: anything but a gemini-* ID is refused unsent.
+	for _, bad := range []string{"gemini-", "gemma-3", "gemini-4/../x", "gemini-4?key=x", "Gemini-4-Neon"} {
+		stub := &cloudflareStub{reply: geminiReply}
+		if _, err := callGeminiAI(ctx, &http.Client{Transport: stub}, geminiAIAPIBase, "AIza-test-key", bad, "hi", 100, 100); err == nil || stub.calls != 0 {
+			t.Errorf("model %q: err %v after %d calls, want refused unsent", bad, err, stub.calls)
+		}
+	}
 	for name, stub := range map[string]*cloudflareStub{
 		"status":        {code: http.StatusTooManyRequests, reply: `{"error":{"code":429,"message":"quota exceeded"}}`},
 		"not json":      {reply: `<html>`},

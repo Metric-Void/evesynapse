@@ -1665,6 +1665,7 @@ func (app *Application) WarDetailWindow() int { return maxWarsShown }
 func (app *Application) ModelConfig() module.ModelConfig {
 	return module.ModelConfig{
 		MetaKey:             app.cfg.MetaAIKey(),
+		GeminiModel:         app.cfg.geminiModel,
 		CloudflareAccountID: app.cfg.cloudflareAccountID,
 		CloudflareToken:     app.cfg.cloudflareAuthToken,
 		HTTP:                app.tradeIdeasHTTP,

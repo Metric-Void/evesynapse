@@ -66,10 +66,10 @@ func TestTradeIdeasAccentWrapsAfterSix(t *testing.T) {
 
 func TestModelLabel(t *testing.T) {
 	for model, want := range map[string]string{
-		GeminiModel:        "Gemini 4 Hydrogen",
-		"gemini-5-preview": "Gemini",
-		MuseModel:          "Muse Wonder",
-		GemmaModel:         "Gemma",
+		GeminiModel:     "Gemini 4 Hydrogen",
+		"gemini-4-neon": "Gemini 4 Neon",
+		MuseModel:       "Muse Wonder",
+		GemmaModel:      "Gemma",
 	} {
 		if got := ModelLabel(model); got != want {
 			t.Errorf("ModelLabel(%q) = %q, want %q", model, got, want)

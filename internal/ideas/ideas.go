@@ -73,7 +73,8 @@ const (
 	GemmaModel = "@cf/google/gemma-4-26b-a4b-it"
 	// MuseModel is Meta's Muse Wonder.
 	MuseModel = "muse-wonder-1.0"
-	// GeminiModel is Google's Gemini 4 Hydrogen.
+	// GeminiModel is Google's Gemini 4 Hydrogen, the default Gemini
+	// model (GEMINI_MODEL picks another).
 	GeminiModel = "gemini-4-hydrogen"
 )
 
@@ -83,11 +84,15 @@ func ModelLabel(model string) string {
 	if strings.HasPrefix(model, "muse-") {
 		return "Muse Wonder"
 	}
-	if model == GeminiModel {
-		return "Gemini 4 Hydrogen"
-	}
-	if strings.HasPrefix(model, "gemini-") {
-		return "Gemini"
+	if rest, ok := strings.CutPrefix(model, "gemini-"); ok {
+		// Named from the ID: gemini-4-neon is "Gemini 4 Neon".
+		label := "Gemini"
+		for _, word := range strings.Split(rest, "-") {
+			if word != "" {
+				label += " " + strings.ToUpper(word[:1]) + word[1:]
+			}
+		}
+		return label
 	}
 	return "Gemma"
 }

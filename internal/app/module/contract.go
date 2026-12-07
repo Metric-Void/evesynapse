@@ -1077,12 +1077,14 @@ type DiscordConfig struct {
 }
 
 // ModelConfig is the access a module has to the configured language
-// model. MetaKey holds MODEL_API_KEY: a Google AI Studio key (AIza...)
+// model. MetaKey holds MODEL_API_KEY: a Google AI Studio key (AQ. or AIza)
 // selects Gemini, any other key Meta's Muse Wonder, and no key Gemma on
-// Cloudflare Workers AI. HTTP, MetaAPIBase and GeminiAPIBase are test
-// injections; nil and empty mean the real endpoints.
+// Cloudflare Workers AI. GeminiModel holds GEMINI_MODEL, the Gemini
+// model to ask (empty means the default). HTTP, MetaAPIBase and
+// GeminiAPIBase are test injections; nil and empty mean the real endpoints.
 type ModelConfig struct {
 	MetaKey             string
+	GeminiModel         string
 	CloudflareAccountID string
 	CloudflareToken     string
 	HTTP                *http.Client
@@ -1097,8 +1099,11 @@ func (c ModelConfig) Configured() bool {
 }
 
 // UsesGemini reports whether Gemini answers: MODEL_API_KEY is a Google
-// AI Studio key, free or paid tier, both of which start with AIza.
-func (c ModelConfig) UsesGemini() bool { return strings.HasPrefix(c.MetaKey, "AIza") }
+// AI Studio key, free or paid tier. AI Studio issues AQ. keys since
+// May 2026; older keys start with AIza.
+func (c ModelConfig) UsesGemini() bool {
+	return strings.HasPrefix(c.MetaKey, "AQ.") || strings.HasPrefix(c.MetaKey, "AIza")
+}
 
 // UsesMeta reports whether Muse Wonder answers: MODEL_API_KEY is set
 // and is not a Google AI Studio key.

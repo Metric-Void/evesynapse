@@ -1,7 +1,8 @@
 package app
 
-// Gemini as the trade-ideas model: a Google AI Studio key (AIza...)
-// routes the refresh to Gemini instead of Muse Wonder or Gemma, and an
+// Gemini as the trade-ideas model: a Google AI Studio key (AQ. or AIza)
+// routes the refresh to Gemini instead of Muse Wonder or Gemma,
+// GEMINI_MODEL picks which Gemini model, and an
 // answer cut off at its token limit never replaces the stored one.
 
 import (
@@ -18,13 +19,15 @@ import (
 
 const geminiReply = `{"candidates":[{"content":{"role":"model","parts":[{"text":"Weigh Jita depth first.","thought":true},{"text":"### Station Flips\n* **Tritanium** · Jita IV-4 — deep volume"}]},"finishReason":"STOP"}]}`
 
-// TestTradeIdeasRefreshUsesGemini: an AIza key asks Gemini (never Meta
-// or Cloudflare, though Cloudflare is also configured), stores the
-// answer under Gemini's model name, and the page credits it.
+// TestTradeIdeasRefreshUsesGemini: an AQ. key asks Gemini (never Meta
+// or Cloudflare, though Cloudflare is also configured) for the model
+// GEMINI_MODEL names, stores the answer under that model, and the page
+// credits it.
 func TestTradeIdeasRefreshUsesGemini(t *testing.T) {
 	app, conn, q := buildCorpTestApp(t, &countingTransport{})
 	ctx := context.Background()
-	app.cfg.metaAIKey = "AIza-test-key"
+	app.cfg.metaAIKey = "AQ.Ab-test-key"
+	app.cfg.geminiModel = "gemini-4-neon"
 	app.cfg.cloudflareAccountID = "abcdef0123456789abcdef0123456789"
 	app.cfg.cloudflareAuthToken = "test-token-for-trade-ideas-only"
 	seedTradeIdeasScanner(t, conn, q)
@@ -34,14 +37,14 @@ func TestTradeIdeasRefreshUsesGemini(t *testing.T) {
 	if stored := tradeideas.Refresh(ctx, app); stored != 1 || stub.calls != 1 {
 		t.Fatalf("refresh stored %d with %d calls, want 1 and 1", stored, stub.calls)
 	}
-	if host := stub.last.URL.Host; host != "generativelanguage.googleapis.com" {
-		t.Fatalf("asked %q, want generativelanguage.googleapis.com", host)
+	if u := stub.last.URL; u.Host != "generativelanguage.googleapis.com" || u.Path != "/v1beta/models/gemini-4-neon:generateContent" {
+		t.Fatalf("asked %q, want gemini-4-neon on generativelanguage.googleapis.com", u)
 	}
 	if !strings.Contains(string(mustReadStub(t, stub)), `"maxOutputTokens":32000`) {
 		t.Fatalf("Gemini request lacks the page token cap: %s", stub.body)
 	}
 	page, err := q.GetTradeIdeasPage(ctx)
-	if err != nil || page.Model != ideas.GeminiModel || !strings.Contains(page.Body, "Tritanium") || strings.Contains(page.Body, "Weigh Jita") {
+	if err != nil || page.Model != "gemini-4-neon" || !strings.Contains(page.Body, "Tritanium") || strings.Contains(page.Body, "Weigh Jita") {
 		t.Fatalf("page row: %+v err %v", page, err)
 	}
 
@@ -49,7 +52,7 @@ func TestTradeIdeasRefreshUsesGemini(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
-	mustContain(t, "/market/ideas/", body, "Gemini 4 Hydrogen on the Forge spread scanner", "Station Flips")
+	mustContain(t, "/market/ideas/", body, "Gemini 4 Neon on the Forge spread scanner", "Station Flips")
 }
 
 // TestTradeIdeasGeminiCutOffKeepsAnswer: a due refresh whose answer

@@ -124,7 +124,7 @@ func Refresh(ctx context.Context, deps module.Deps) (stored int) {
 	var model string
 	switch {
 	case cfg.UsesGemini():
-		model = geminiAIModel
+		model = geminiModelFor(cfg)
 	case cfg.UsesMeta():
 		model = metaAIModel
 	default:
