@@ -59,12 +59,50 @@
 <section class="card">
 <div class="an-card-head">
   <h2>Accounts &amp; Access</h2>
-  <div class="an-card-links"><a class="btn small" href="/admin/accounts/">Open Accounts</a><a class="btn small" href="/admin/notices/">Notices</a></div>
+  <div class="an-card-links"><a class="btn small" href="/admin/accounts/">Open Accounts</a></div>
 </div>
 <div class="an-kv-grid">
 {{range .AccountMetrics}}<div class="an-kv"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
 {{end}}</div>
-<p class="an-note prose">Look up characters, remove accounts, review empty or newest accounts, and toggle anonymous market access on <a href="/admin/accounts/">Accounts</a>.</p>
+{{if .GrowthChart}}{{.GrowthChart}}{{end}}
+<p class="an-note prose">{{if .GrowthNote}}{{.GrowthNote}}{{else}}Look up characters, remove accounts, and toggle anonymous market access on <a href="/admin/accounts/">Accounts</a>.{{end}}</p>
+</section>
+
+<section class="card">
+<div class="an-card-head">
+  <h2>Notices</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/notices/">Manage Notices</a></div>
+</div>
+<div class="an-kv-grid">
+  <div class="an-kv"><div class="k-l">Live banners</div><div class="k-v">{{.NoticeLiveCount}} / {{.NoticeLiveMax}}</div><div class="k-s">active site-wide right now</div></div>
+</div>
+{{if .RecentNotices}}
+<ul class="an-mini-list">
+{{range .RecentNotices}}
+  <li>
+    <span class="an-mini-main"><span class="gn-chip gn-{{.Severity}}">{{.Label}}</span> <span class="an-mini-title">{{.Title}}</span></span>
+    <span class="an-mini-meta{{if .Live}} an-ok{{end}}">{{.State}} · {{.When}}</span>
+  </li>
+{{end}}
+</ul>
+{{else}}
+<p class="an-note prose">No global notices have been published yet. Post maintenance or incident banners from <a href="/admin/notices/">Notices</a>.</p>
+{{end}}
+</section>
+
+<section class="card">
+<div class="an-card-head">
+  <h2>Health &amp; Shield</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/system/">System</a><a class="btn small" href="/admin/sync/">Sync</a></div>
+</div>
+<ul class="an-mini-list">
+{{range .HealthChecks}}
+  <li>
+    <a class="an-mini-main" href="{{.Href}}">{{.Label}}</a>
+    <span class="an-mini-meta"><span class="an-mono">{{.Value}}</span> · <strong class="{{.Class}}">{{.Status}}</strong></span>
+  </li>
+{{end}}
+</ul>
 </section>
 </div>
 

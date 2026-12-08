@@ -28,6 +28,23 @@ type overviewMetric struct {
 	Sub   string
 }
 
+type overviewNoticeRow struct {
+	Title    string
+	Severity string
+	Label    string
+	State    string
+	Live     bool
+	When     string
+}
+
+type overviewHealthRow struct {
+	Label  string
+	Value  string
+	Status string // "OK", "Watch", "Alert"
+	Class  string // "an-ok", "an-warn-t", "an-bad-t"
+	Href   string
+}
+
 type adminOverviewView struct {
 	Range string
 	Word  string
@@ -54,7 +71,17 @@ type adminOverviewView struct {
 
 	// Accounts & Access card -> /admin/accounts/
 	AccountMetrics []overviewMetric
+	GrowthChart    template.HTML
+	GrowthNote     string
 	AnonMarketOff  bool
+
+	// Notices card -> /admin/notices/ (capped at 3 recent entries to match card height)
+	NoticeLiveCount int
+	NoticeLiveMax   int
+	RecentNotices   []overviewNoticeRow
+
+	// Health & Shield card (read-only triage checklist linking to each category)
+	HealthChecks []overviewHealthRow
 
 	Cost string
 }
@@ -262,6 +289,101 @@ func (app *Application) buildAdminOverview(ctx context.Context, rangeKey string,
 		{"Accounts", esi.FormatInt(totals.Accounts), fmt.Sprintf("%s active 24h · %s in 7d", esi.FormatInt(active24h), esi.FormatInt(active7d))},
 		{"Characters", esi.FormatInt(totals.Characters), fmt.Sprintf("%s not syncing", esi.FormatInt(totals.Parked))},
 		{"Anonymous market", anonText, anonSub},
+	}
+	tmpGrowth := &analyticsView{}
+	b.growth(tmpGrowth)
+	v.GrowthChart = tmpGrowth.GrowthChart
+	v.GrowthNote = tmpGrowth.GrowthNote
+
+	// 5. Notices summary (capped at 3 recent rows to keep card height balanced).
+	v.NoticeLiveMax = noticeLiveMax
+	b.queries++
+	if nrows, err := app.queries.ListRecentGlobalNotices(ctx, 20); err == nil {
+		nowUTC := b.now.UTC()
+		for _, row := range nrows {
+			label, _ := noticeSeverityLabel(row.Severity)
+			state := "Live"
+			live := false
+			switch {
+			case row.RetiredAt.Valid:
+				state = "Retired"
+			case !row.EndsAt.After(nowUTC):
+				state = "Ended"
+			case row.StartsAt.After(nowUTC):
+				state = "Scheduled"
+			default:
+				live = true
+				v.NoticeLiveCount++
+			}
+			if len(v.RecentNotices) < 3 {
+				v.RecentNotices = append(v.RecentNotices, overviewNoticeRow{
+					Title:    row.Title,
+					Severity: row.Severity,
+					Label:    label,
+					State:    state,
+					Live:     live,
+					When:     row.CreatedAt.UTC().Format("Jan 2, 15:04") + " UTC",
+				})
+			}
+		}
+	}
+
+	// 6. Health & Shield triage checklist (100% read-only).
+	errStatus, errClass := "OK", "an-ok"
+	if humanTotal > 0 {
+		errRate := float64(humanErrs) * 100 / float64(humanTotal)
+		if errRate >= 5 {
+			errStatus, errClass = "Alert", "an-bad-t"
+		} else if errRate >= 1 {
+			errStatus, errClass = "Watch", "an-warn-t"
+		}
+	}
+	heapStatus, heapClass := "OK", "an-ok"
+	if limit > 0 {
+		heapPct := float64(liveHeap) * 100 / float64(limit)
+		if heapPct >= 85 {
+			heapStatus, heapClass = "Alert", "an-bad-t"
+		} else if heapPct >= 70 {
+			heapStatus, heapClass = "Watch", "an-warn-t"
+		}
+	}
+	diskVal, diskStatus, diskClass := "waiting for sample", "Watch", "an-warn-t"
+	if hasHost && latest.DiskTotalBytes > 0 {
+		freeDisk := max(int64(0), latest.DiskTotalBytes-latest.DiskUsedBytes)
+		diskPctF := float64(latest.DiskUsedBytes) * 100 / float64(latest.DiskTotalBytes)
+		diskVal = fmt.Sprintf("%s used (%s free)", pctText(latest.DiskUsedBytes, latest.DiskTotalBytes), humanBytes(freeDisk))
+		diskStatus, diskClass = "OK", "an-ok"
+		if diskPctF >= 90 {
+			diskStatus, diskClass = "Alert", "an-bad-t"
+		} else if diskPctF >= 80 {
+			diskStatus, diskClass = "Watch", "an-warn-t"
+		}
+	}
+	esiStatus, esiClass := "OK", "an-ok"
+	if esi5m.Calls > 0 {
+		failPct := float64(esi5m.Errors) * 100 / float64(esi5m.Calls)
+		if failPct >= 10 {
+			esiStatus, esiClass = "Alert", "an-bad-t"
+		} else if failPct >= 3 {
+			esiStatus, esiClass = "Watch", "an-warn-t"
+		}
+	}
+	shieldName := "Built-in bot guard"
+	if app.cfg.ranviaKey != "" {
+		shieldName = "Ranvia active"
+	}
+	shieldVal := fmt.Sprintf("%s · %s blocked", shieldName, esi.FormatInt(botViews))
+	verText := appVersion
+	if verText == "" {
+		verText = "dev"
+	}
+	v.HealthChecks = []overviewHealthRow{
+		{"Real user error rate", fmt.Sprintf("%s (%s errors)", pctText(humanErrs, humanTotal), esi.FormatInt(humanErrs)), errStatus, errClass, "/admin/usage/?range=" + b.rng.Key},
+		{"Go heap vs limit", fmt.Sprintf("%s of %s (%s)", humanBytes(liveHeap), humanBytes(limit), pctText(liveHeap, limit)), heapStatus, heapClass, "/admin/system/?range=" + b.rng.Key},
+		{"Disk headroom", diskVal, diskStatus, diskClass, "/admin/system/?range=" + b.rng.Key},
+		{"ESI failures (5m)", fmt.Sprintf("%s failed of %s (%s)", esi.FormatInt(esi5m.Errors), esi.FormatInt(esi5m.Calls), pctText(esi5m.Errors, esi5m.Calls)), esiStatus, esiClass, "/admin/esi/?range=" + b.rng.Key},
+		{"Scraper shield", shieldVal, "OK", "an-ok", "/admin/usage/?range=" + b.rng.Key},
+		{"Build & uptime", fmt.Sprintf("%s · up %s", verText, uptimeText(app.startedAt)), "OK", "an-ok", "/admin/sync/"},
 	}
 
 	// Top 6 executive KPIs (one per domain).
