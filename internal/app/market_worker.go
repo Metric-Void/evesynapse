@@ -144,6 +144,9 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		dueNow := time.Now()
 		for i := range candidates {
 			state, ok := states[kinds[i]]
+			if ok && historyStateDeadHeld(state, dueNow) {
+				continue
+			}
 			if !ok || historyFetchStateDue(state, dueNow) {
 				due++
 			}
@@ -197,7 +200,8 @@ func (app *Application) warmMarketHistory(ctx context.Context, allowance *fetchB
 		}
 		kind := kinds[i]
 		if statesOK {
-			if state, ok := states[kind]; ok && !historyFetchStateDue(state, time.Now()) {
+			now := time.Now()
+			if state, ok := states[kind]; ok && (historyStateDeadHeld(state, now) || !historyFetchStateDue(state, now)) {
 				continue
 			}
 		} else if !app.historyFetchDue(ctx, key) {
@@ -1247,6 +1251,12 @@ func historyFetchStateDue(state db.MarketFetchState, now time.Time) bool {
 	return !module.HistoryCurrent(state.AttemptedAt, now)
 }
 
+// historyStateDeadHeld reports whether a permanently refused history pair
+// is still inside its historyDeadRetry hold window.
+func historyStateDeadHeld(state db.MarketFetchState, now time.Time) bool {
+	return state.State == fetchStateDead && now.Sub(state.AttemptedAt) < historyDeadRetry
+}
+
 // historyFetchDue is marketFetchDue for one history pair, under
 // historyFetchStateDue; a missing record is due.
 func (app *Application) historyFetchDue(ctx context.Context, key marketKey) bool {
@@ -1254,7 +1264,11 @@ func (app *Application) historyFetchDue(ctx context.Context, key marketKey) bool
 	if err != nil {
 		return true
 	}
-	return historyFetchStateDue(state, time.Now())
+	now := time.Now()
+	if historyStateDeadHeld(state, now) {
+		return false
+	}
+	return historyFetchStateDue(state, now)
 }
 
 // historyDueAmong returns, in candidate order, up to limit of the

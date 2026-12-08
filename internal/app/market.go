@@ -750,6 +750,9 @@ func (app *Application) vizSetup(ctx context.Context, item *marketItem, rangeKey
 // only writes rows, the urgent drain and the cycle do the
 // fetching, never this.
 func (app *Application) noteSearchHistoryWants(ctx context.Context, regionID int64, matches []marketMatch) {
+	if isBotRequest(ctx) {
+		return
+	}
 	now := time.Now().UTC()
 	noted := 0
 	for _, m := range matches {
@@ -844,8 +847,8 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 			}
 			return
 		}
-		if item != nil && item.Anonymous && app.anonMarketBlocked() {
-			return // the market switch is off: anonymous renders queue no work
+		if isBotRequest(ctx) || (item != nil && item.Anonymous && app.anonMarketBlocked()) {
+			return // bots and blocked anonymous renders queue no work
 		}
 		if err := app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 			RegionID: regionID, TypeID: typeID,
