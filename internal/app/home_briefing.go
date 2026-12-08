@@ -1266,13 +1266,16 @@ func (app *Application) briefingMarketLines(ctx context.Context, bundles []*char
 		if !m.Has7 || absFloat(pct) < e.ThresholdPct {
 			continue
 		}
-		line := template.HTML(fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch. <a href=\"/market/\">Watchlist</a>",
+		regionID := marketRegionForType(e.TypeID, e.RegionID)
+		target := fmt.Sprintf("/market/?type=%d&region=%d", e.TypeID, regionID)
+		line := template.HTML(fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch. <a href=%q>Open in Market</a>",
 			string(itemLink(e.TypeID, app.typeNameOrID(ctx, e.TypeID))),
 			markethistory.ChangeDirection(pct),
-			template.HTMLEscapeString(app.marketRegionLabel(ctx, marketRegionForType(e.TypeID, e.RegionID))),
-			markethistory.FormatChangePct(e.ThresholdPct)))
+			template.HTMLEscapeString(app.marketRegionLabel(ctx, regionID)),
+			markethistory.FormatChangePct(e.ThresholdPct),
+			target))
 		lines = append(lines, briefingLine{html: string(line), Rank: briefingWatchMove,
-			key: fmt.Sprintf("watch|%d|%d", e.TypeID, e.RegionID), href: "/market/"})
+			key: fmt.Sprintf("watch|%d|%d", e.TypeID, e.RegionID), href: target})
 	}
 	return lines
 }
