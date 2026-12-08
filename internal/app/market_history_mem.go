@@ -966,6 +966,8 @@ type historyRead struct {
 // without it each pair takes the per-read SQL path.
 func (app *Application) storeHistoryReads(ctx context.Context, reads []historyRead) (landed []marketKey, limited bool) {
 	var ok []historyRead
+	var limitedCount int
+	var firstLimited string
 	for _, r := range reads {
 		if r.err == nil {
 			ok = append(ok, r)
@@ -973,7 +975,10 @@ func (app *Application) storeHistoryReads(ctx context.Context, reads []historyRe
 		}
 		kind := marketFetchKind("history", r.key)
 		if errors.Is(r.err, esi.ErrErrorLimit) {
-			logging.Warnf("worker: market history: ESI error limit hit fetching %s; backing off", kind)
+			if limitedCount == 0 {
+				firstLimited = kind
+			}
+			limitedCount++
 			limited = true
 			continue
 		}
@@ -982,6 +987,9 @@ func (app *Application) storeHistoryReads(ctx context.Context, reads []historyRe
 		if historyTypeRefused(r.err) {
 			app.markHistoryUntradable(ctx, r.key.TypeID, r.err.Error())
 		}
+	}
+	if limitedCount > 0 {
+		logging.Warnf("worker: market history: ESI limit hit on %d/%d pair(s) (first %s); pacing", limitedCount, len(reads), firstLimited)
 	}
 	if len(ok) == 0 {
 		return nil, limited
