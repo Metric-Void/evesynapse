@@ -92,6 +92,19 @@ type pageWant struct {
 }
 
 type pageWantCtxKey struct{}
+type botRequestCtxKey struct{}
+
+func withBotRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, botRequestCtxKey{}, true)
+}
+
+func isBotRequest(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	b, _ := ctx.Value(botRequestCtxKey{}).(bool)
+	return b
+}
 
 func withPageScope(ctx context.Context, scope string) context.Context {
 	return context.WithValue(ctx, pageWantCtxKey{}, scope)
@@ -122,11 +135,12 @@ func pageScopeExemptPath(p string) bool {
 // they fail to resolve.
 func (app *Application) pageWantScopeMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && !pageScopeExemptPath(r.URL.Path) {
-			if userID := app.userID(r.Context()); userID != 0 {
-				scope := fmt.Sprintf("%d|%s", userID, r.URL.RequestURI())
-				r = r.WithContext(withPageScope(r.Context(), scope))
-			}
+		userID := app.userID(r.Context())
+		if userID == 0 && isBotUserAgent(r.UserAgent()) {
+			r = r.WithContext(withBotRequest(r.Context()))
+		} else if r.Method == http.MethodGet && !pageScopeExemptPath(r.URL.Path) && userID != 0 {
+			scope := fmt.Sprintf("%d|%s", userID, r.URL.RequestURI())
+			r = r.WithContext(withPageScope(r.Context(), scope))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -137,7 +151,7 @@ func (app *Application) pageWantScopeMiddleware(next http.Handler) http.Handler 
 // the page scope (when rendering a page) for the sync indicator.
 // Writes only; safe to call from any handler.
 func (app *Application) notePageWant(ctx context.Context, kind pageWantKind, id int64, regionID int64) {
-	if id <= 0 {
+	if id <= 0 || isBotRequest(ctx) {
 		return
 	}
 	switch kind {

@@ -162,12 +162,27 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		logging.Errorf("worker: history lane: list pairs: %v", err)
 		return false, nil
 	}
-	pairs := make([]marketKey, len(statPairs))
-	for i, p := range statPairs {
-		pairs[i] = marketKey{RegionID: p.RegionID, TypeID: p.TypeID}
+	seenPair := make(map[marketKey]bool, len(statPairs))
+	pairs := make([]marketKey, 0, len(statPairs))
+	addPair := func(k marketKey) {
+		if seenPair[k] {
+			return
+		}
+		seenPair[k] = true
+		pairs = append(pairs, k)
 	}
-	if held := app.historyHeldPairs(ctx, now, pairs); len(held) > 0 {
-		pairs = append(pairs, held...)
+	for _, p := range statPairs {
+		addPair(marketKey{RegionID: p.RegionID, TypeID: p.TypeID})
+	}
+	for _, k := range app.historyHeldPairs(ctx, now, pairs) {
+		addPair(k)
+	}
+	if candidates, _, err := app.collectHistoryCandidates(ctx); err != nil {
+		logging.Errorf("worker: history lane: collect candidates: %v", err)
+	} else {
+		for _, k := range candidates {
+			addPair(k)
+		}
 	}
 	// Prioritize hubs first, then highest recent daily trade worth
 	// (DailyVolume14d * HMid) so high-traffic items and Market Trends refresh
@@ -258,7 +273,7 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		}
 		for i, k := range keys {
 			st, seen := states[kinds[i]]
-			if seen && st.State == fetchStateDead && now.Sub(st.AttemptedAt) < historyDeadRetry {
+			if seen && historyStateDeadHeld(st, now) {
 				continue
 			}
 			if app.historyUnwritten(k) {
