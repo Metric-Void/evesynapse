@@ -28,18 +28,20 @@ import (
 // adminTabs is the Admin section's tab strip, fed by every
 // admin page's handler to the shared section-tabs band (the
 // pagetabs slot in the page frame, the same mechanism every
-// other section uses). Accounts and Access are anchors into
-// the Admin page's own sections; they are never the current
-// tab. active is the tab key the page belongs to ("analytics",
-// "esi", "sync" or "notices"); the anchors carry no key.
+// other section uses) and to the sidebar's Admin menu
+// (fillShell). active is the tab key the page belongs to
+// ("overview", "usage", "system", "esi", "sync", "accounts",
+// "notices" or "audit"); empty marks none.
 func adminTabs(active string) []module.NavLink {
 	defs := []struct{ key, href, label string }{
-		{"analytics", "/admin/", "Analytics"},
-		{"esi", "/admin/esi/", "ESI Details"},
-		{"", "/admin/#accounts", "Accounts"},
-		{"", "/admin/#access", "Access"},
+		{"overview", "/admin/", "Overview"},
+		{"usage", "/admin/usage/", "Usage"},
+		{"system", "/admin/system/", "System"},
+		{"esi", "/admin/esi/", "ESI & Worker"},
 		{"sync", "/admin/sync/", "Sync"},
+		{"accounts", "/admin/accounts/", "Accounts"},
 		{"notices", "/admin/notices/", "Notices"},
+		{"audit", "/admin/audit/", "Audit"},
 	}
 	tabs := make([]module.NavLink, len(defs))
 	for i, d := range defs {
@@ -80,7 +82,9 @@ type adminView struct {
 	// The anonymous-market switch (market_anon.go): its live
 	// state, and whether a stored setting (rather than the
 	// MARKET_ANON boot default) is what decides it.
-	AnonMarketOff    bool
+	AnonMarketOff bool
+	// Switches are the runtime switches (admin_switches.go).
+	Switches         []adminSwitchView
 	AnonMarketStored bool
 	Newest           []adminAccountRow
 	Empty            []adminAccountRow // accounts with no character linked
@@ -122,23 +126,48 @@ type adminCharacterRow struct {
 	Scopes      []string
 }
 
-// handleAdmin renders the Admin page: the totals, the newest accounts,
-// and the account of the character asked for (?q= a name or an id).
+// handleAdmin renders the Admin Overview tab (/admin/): a concise
+// summary of every admin category (Usage, System, ESI & Worker,
+// Accounts & Access) with direct links to each dedicated page.
+// Account lookup queries (?q= or ?account=) redirect to /admin/accounts/.
 func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("q") != "" || r.URL.Query().Get("account") != "" {
+		http.Redirect(w, r, "/admin/accounts/?"+r.URL.RawQuery, http.StatusFound)
+		return
+	}
+	ctx := r.Context()
+	data := app.page(ctx)
+	now := time.Now()
+	var anTotals analyticsTotals
+	if totals, err := app.queries.AdminTotals(ctx, db.AdminTotalsParams{DayAgo: now.Add(-24 * time.Hour), WeekAgo: now.Add(-7 * 24 * time.Hour)}); err != nil {
+		logging.Errorf("admin: totals: %v", err)
+		data.Error = "Could not load admin data; check the server log."
+	} else {
+		anTotals = analyticsTotals{Accounts: totals.Accounts, Characters: totals.Characters, Parked: totals.Parked, SeenToday: totals.SeenToday, OK: true}
+	}
+	anonOff := app.anonMarketBlocked()
+	data.AdminOverview = app.buildAdminOverview(ctx, r.URL.Query().Get("range"), anTotals, anonOff)
+	data.SectionTabs = adminTabs("overview")
+	data.SectionSubTabs = adminRangeTabs("/admin/", data.AdminOverview.Links)
+	app.render(ctx, w, http.StatusOK, "admin.html", data)
+}
+
+// handleAdminAccounts renders the Admin Accounts & Access tab
+// (/admin/accounts/): account totals, anonymous market switch,
+// character/account lookup, empty accounts, and newest accounts.
+func (app *Application) handleAdminAccounts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := app.page(ctx)
 	view := &adminView{}
 	data.Admin = view
 	now := time.Now()
 
-	var anTotals analyticsTotals
 	if totals, err := app.queries.AdminTotals(ctx, db.AdminTotalsParams{DayAgo: now.Add(-24 * time.Hour), WeekAgo: now.Add(-7 * 24 * time.Hour)}); err != nil {
 		logging.Errorf("admin: totals: %v", err)
 		data.Error = "Could not load admin data; check the server log."
 	} else {
 		view.Accounts, view.SeenToday, view.SeenThisWeek = esi.FormatInt(totals.Accounts), esi.FormatInt(totals.SeenToday), esi.FormatInt(totals.SeenThisWeek)
 		view.Characters, view.Parked, view.AnyParked = esi.FormatInt(totals.Characters), esi.FormatInt(totals.Parked), totals.Parked > 0
-		anTotals = analyticsTotals{Accounts: totals.Accounts, Characters: totals.Characters, Parked: totals.Parked, SeenToday: totals.SeenToday, OK: true}
 	}
 	if rows, err := app.queries.ListNewestUsers(ctx, adminNewest); err != nil {
 		logging.Errorf("admin: newest accounts: %v", err)
@@ -168,13 +197,13 @@ func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view.AnonMarketOff = app.anonMarketBlocked()
+	view.Switches = app.adminSwitchViews()
 	if _, err := app.queries.GetSiteSetting(ctx, siteSettingMarketAnon); err == nil {
 		view.AnonMarketStored = true
 	}
 
 	found, lookup := app.lookupCharacter(ctx, r.URL.Query().Get("q"))
 	view.Lookup = lookup
-	view.Sections = app.moduleSections(ctx, func(m module.Module) []module.PageSection { return m.AdminSections }, nil)
 	var accountID, foundID int64
 	if found != nil {
 		accountID, foundID = found.UserID, found.CharacterID
@@ -207,10 +236,8 @@ func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			view.Account = account
 		}
 	}
-	view.Analytics = app.buildAnalytics(ctx, r.URL.Query().Get("range"), anTotals)
-	data.SectionTabs = adminTabs("analytics")
-	data.SectionSubTabs = adminRangeTabs("/admin/", view.Analytics.Links)
-	app.render(ctx, w, http.StatusOK, "admin.html", data)
+	data.SectionTabs = adminTabs("accounts")
+	app.render(ctx, w, http.StatusOK, "admin_accounts.html", data)
 }
 
 // handleAdminMarketAnon flips the anonymous-market switch
@@ -223,7 +250,7 @@ func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
 // are never affected.
 func (app *Application) handleAdminMarketAnon(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	back := app.flashBack(w, r, "/admin/")
+	back := app.flashBack(w, r, "/admin/accounts/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -245,10 +272,12 @@ func (app *Application) handleAdminMarketAnon(w http.ResponseWriter, r *http.Req
 	}
 	by := app.userID(ctx)
 	if off {
+		app.recordAdminAudit(ctx, "market_anon.off", "Anonymous market access", "")
 		logging.Warnf("admin: account %d turned anonymous market access OFF", by)
 		back("Anonymous market access is now off: the stored book is not served to anonymous visitors and their market views queue no wants, until you turn it back on here.")
 		return
 	}
+	app.recordAdminAudit(ctx, "market_anon.on", "Anonymous market access", "")
 	logging.Warnf("admin: account %d turned anonymous market access ON", by)
 	back("Anonymous market access is now on: anonymous visitors get the stored sweep book and may queue market wants.")
 }
@@ -260,7 +289,7 @@ func (app *Application) handleAdminMarketAnon(w http.ResponseWriter, r *http.Req
 // administrator character.
 func (app *Application) handleAdminAccountRemove(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	back := app.flashBack(w, r, "/admin/")
+	back := app.flashBack(w, r, "/admin/accounts/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -293,6 +322,11 @@ func (app *Application) handleAdminAccountRemove(w http.ResponseWriter, r *http.
 	case n == 0:
 		back("There is no account with that number.")
 	default:
+		names := make([]string, 0, len(characters))
+		for _, ch := range characters {
+			names = append(names, ch.Name)
+		}
+		app.recordAdminAudit(ctx, "account.remove", "Account "+strconv.FormatInt(id, 10), strings.Join(names, ", "))
 		logging.Warnf("admin: account %d removed account %d and its %s", by, id, humanize.Plural(len(characters), "character"))
 		back("Account " + strconv.FormatInt(id, 10) + " was removed, with its " + humanize.Plural(len(characters), "character") + " and their stored data.")
 	}

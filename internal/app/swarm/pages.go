@@ -248,7 +248,7 @@ func (app *Mod) LoadSwarmAdmin(ctx context.Context) *SwarmAdminView {
 // /admin/swarm/approve). In open mode everything the secret
 // lets in is already approved; this is the allowlist's door.
 func (app *Mod) HandleSwarmApprove(w http.ResponseWriter, r *http.Request) {
-	back := app.Deps.FlashBack(w, r, "/admin/")
+	back := app.Deps.FlashBack(w, r, "/admin/esi/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -281,7 +281,7 @@ func (app *Mod) HandleSwarmApprove(w http.ResponseWriter, r *http.Request) {
 // never pulled from, and their staged entries are dropped. The
 // reputation ledger stays, so re-admitting keeps the history.
 func (app *Mod) HandleSwarmExclude(w http.ResponseWriter, r *http.Request) {
-	back := app.Deps.FlashBack(w, r, "/admin/")
+	back := app.Deps.FlashBack(w, r, "/admin/esi/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -309,7 +309,7 @@ func (app *Mod) HandleSwarmExclude(w http.ResponseWriter, r *http.Request) {
 // /admin/swarm/admit). Trust starts where the ledger left it,
 // admitting does not forgive, it only re-opens the door.
 func (app *Mod) HandleSwarmAdmit(w http.ResponseWriter, r *http.Request) {
-	back := app.Deps.FlashBack(w, r, "/admin/")
+	back := app.Deps.FlashBack(w, r, "/admin/esi/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -341,7 +341,7 @@ func (app *Mod) HandleSwarmAdmit(w http.ResponseWriter, r *http.Request) {
 // sharing is off, and refused for anything but an https origin
 // (http on loopback, for local testing).
 func (app *Mod) HandleSwarmAddPeer(w http.ResponseWriter, r *http.Request) {
-	back := app.Deps.FlashBack(w, r, "/admin/")
+	back := app.Deps.FlashBack(w, r, "/admin/esi/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return
@@ -383,7 +383,7 @@ func ApprovalNote(app *Mod) string {
 // it asks twice: the instance in the form, and typed out by
 // hand. Never the instance itself.
 func (app *Mod) HandleSwarmRemove(w http.ResponseWriter, r *http.Request) {
-	back := app.Deps.FlashBack(w, r, "/admin/")
+	back := app.Deps.FlashBack(w, r, "/admin/esi/")
 	if r.ParseForm() != nil {
 		back("That request could not be read.")
 		return

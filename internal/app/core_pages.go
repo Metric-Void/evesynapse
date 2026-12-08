@@ -48,9 +48,17 @@ type pageData struct {
 	Admin              *adminView
 	// NoticeAdmin is the Admin page's Notices tab (notices.go).
 	NoticeAdmin *noticesAdminView
+	// AdminAudit is the Admin page's Audit tab (admin_audit.go).
+	AdminAudit *adminAuditView
 	// ESIDetails is the Admin page's ESI Details tab
 	// (admin_esi.go).
 	ESIDetails *esiDetailsView
+	// AdminUsage is the Admin page's Usage tab (admin_usage.go).
+	AdminUsage *adminUsageView
+	// AdminOverview is the Admin page's Overview tab (admin_overview.go).
+	AdminOverview *adminOverviewView
+	// AdminSystem is the Admin page's System tab (admin_system.go).
+	AdminSystem *adminSystemView
 
 	// Legal is the /license/ page (license_page.go).
 	Legal *legalView
@@ -242,7 +250,7 @@ func sectionForPage(page string) string {
 		// The Sync page is a tab of the Admin page now; it
 		// reads as part of that section.
 		return "admin"
-	case "admin.html", "admin_notices.html", "admin_esi.html":
+	case "admin.html", "admin_notices.html", "admin_esi.html", "admin_usage.html", "admin_system.html", "admin_accounts.html", "admin_audit.html":
 		return "admin"
 	}
 	return ""
@@ -343,7 +351,7 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		}
 	}
 	// One read of the account's characters serves both the header
-	// switcher and the admin check behind the Admin/Sync nav links.
+	// switcher and the admin check behind the Admin nav menu.
 	if shell.LoggedIn && (shell.Switcher == nil || !shell.IsAdmin) {
 		characters := app.sessionCharacters(ctx)
 		if shell.Switcher == nil {
@@ -351,6 +359,15 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		}
 		if !shell.IsAdmin {
 			shell.IsAdmin = app.adminAmong(characters)
+		}
+	}
+	// The sidebar's Admin menu lists the Admin tabs; on an Admin
+	// page it is that page's own strip, so its tab is marked.
+	if shell.IsAdmin {
+		if shell.Section == "admin" && len(shell.SectionTabs) > 0 {
+			shell.AdminNav = shell.SectionTabs
+		} else {
+			shell.AdminNav = adminTabs("")
 		}
 	}
 	for _, entry := range shell.Switcher {
@@ -467,6 +484,10 @@ func friendlyLoginError(code string) string {
 		return "EVE SSO is not configured on this server yet."
 	case "notallowed":
 		return "This EveSynapse is limited to particular characters, corporations or alliances, and that character isn't among them. If you already have an account here, sign in with a character linked to it."
+	case "signuppaused":
+		return "New sign-ups are paused on this EveSynapse right now. If you already have an account here, sign in with a character linked to it."
+	case "busytool":
+		return "That tool is open to signed-in visitors only for now, to keep the server responsive. Sign in with EVE to use it."
 	case "allowcheck":
 		return "EveSynapse couldn't check whether that character may sign up here, because EVE's API didn't answer. Please try again in a minute."
 	default:

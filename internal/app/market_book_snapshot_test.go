@@ -207,7 +207,7 @@ func TestAnonymousMarketStoredBookAndLiveToggle(t *testing.T) {
 	seedCharacter(t, q, admin.ID, fixtureCharA, "Admin Main")
 	adminCookie := sessionCookie(t, app, admin.ID, fixtureCharA, "Admin Main")
 
-	_, adminBody := getPage(t, app, adminCookie, "/admin/")
+	_, adminBody := getPage(t, app, adminCookie, "/admin/accounts/")
 	mustContain(t, "/admin/ (switch on)", adminBody, "Anonymous market access", "stored order book")
 
 	if code, _ := postForm(t, app, adminCookie, "/admin/market-anon", url.Values{"state": {"off"}}); code != http.StatusSeeOther {

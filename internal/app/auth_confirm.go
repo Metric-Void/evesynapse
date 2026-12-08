@@ -258,6 +258,7 @@ type confirmView struct {
 	OtherCount  int              // characters on the other account ("move")
 	Account     *linkAccountView // the signed-in account ("move", "add")
 	CanCreate   bool             // "new": this server would create an account for it
+	Paused      bool             // "new": new sign-ups are paused (admin_switches.go)
 	Error       string
 }
 
@@ -335,7 +336,8 @@ func (app *Application) handleLinkConfirm(w http.ResponseWriter, r *http.Request
 		view.Account = app.linkAccount(ctx)
 	case "new":
 		err := app.mayCreateAccount(ctx, in.CharacterID, in.OwnerHash)
-		view.CanCreate = !errors.Is(err, errSignUpNotAllowed)
+		view.Paused = errors.Is(err, errSignUpPaused)
+		view.CanCreate = !errors.Is(err, errSignUpNotAllowed) && !view.Paused
 	}
 	data.Confirm = view
 	app.render(ctx, w, http.StatusOK, "link_confirm.html", data)
@@ -383,6 +385,9 @@ func (app *Application) handleLinkConfirmPost(w http.ResponseWriter, r *http.Req
 		userID, err := app.resolveSignInUser(ctx, 0, in.CharacterID, in.OwnerHash)
 		if err != nil {
 			switch {
+			case errors.Is(err, errSignUpPaused):
+				logging.Infof("confirm: new sign-ups are paused; no account created for character %d (%s)", in.CharacterID, in.Name)
+				http.Redirect(w, r, "/?error=signuppaused", http.StatusSeeOther)
 			case errors.Is(err, errSignUpNotAllowed):
 				logging.Infof("confirm: character %d (%s) is not on this instance's sign-up lists; no account created", in.CharacterID, in.Name)
 				http.Redirect(w, r, "/?error=notallowed", http.StatusSeeOther)

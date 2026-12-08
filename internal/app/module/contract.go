@@ -1232,6 +1232,9 @@ type ShellData struct {
 	NavGroups      map[string][]NavGroup
 	SectionTabs    []NavLink
 	SectionSubTabs []NavLink
+	// AdminNav is the sidebar's Admin menu, one link per Admin
+	// tab; set for administrators only.
+	AdminNav       []NavLink
 	BottomNav      []BottomNavItem
 	BottomSections []BottomSection
 	// SubTabNote is a quiet right-aligned readout a page

@@ -326,7 +326,7 @@ func TestSwarmAdminBuildColumn(t *testing.T) {
 	if got := byID["peer-quiet-1"].Build; got != "—" {
 		t.Errorf("claimless peer build cell %q, want —", got)
 	}
-	code, body := getPage(t, app, cookie, "/admin/")
+	code, body := getPage(t, app, cookie, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("/admin/: status %d", code)
 	}

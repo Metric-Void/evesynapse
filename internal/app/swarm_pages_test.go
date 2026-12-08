@@ -124,7 +124,7 @@ func TestSwarmAdminRoleColumn(t *testing.T) {
 	if err := app.queries.TouchSwarmPeerServed(ctx, db.TouchSwarmPeerServedParams{InstanceID: "seed-1", LastServed: timeSet(now)}); err != nil {
 		t.Fatalf("mark served: %v", err)
 	}
-	code, body := getPage(t, app, cookie, "/admin/")
+	code, body := getPage(t, app, cookie, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("/admin/: status %d", code)
 	}
@@ -146,7 +146,7 @@ func TestSwarmSyncCardOff(t *testing.T) {
 
 func TestSwarmAdminSectionOff(t *testing.T) {
 	app, cookie := swarmPageApp(t)
-	code, body := getPage(t, app, cookie, "/admin/")
+	code, body := getPage(t, app, cookie, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("/admin/: status %d", code)
 	}
@@ -209,7 +209,7 @@ func TestSwarmAdminActions(t *testing.T) {
 	if code, _ := postForm(t, app, cookie, "/admin/swarm/exclude", bad); code != http.StatusSeeOther {
 		t.Fatalf("exclude unknown: status %d, want 303", code)
 	}
-	_, body := getPage(t, app, cookie, "/admin/")
+	_, body := getPage(t, app, cookie, "/admin/esi/")
 	mustContain(t, "/admin/", body, "Nothing was excluded: that instance is not known.")
 	if _, err := app.queries.GetSwarmPeer(ctx, "peer-nope"); err == nil {
 		t.Fatalf("excluding an unknown instance created a row for it")
@@ -303,7 +303,7 @@ func TestSwarmSyncCardEnabled(t *testing.T) {
 	if strings.Contains(body, "127.0.0.1:9") {
 		t.Fatalf("/sync/: page leaks the peer address")
 	}
-	code, body = getPage(t, app, cookie, "/admin/")
+	code, body = getPage(t, app, cookie, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("/admin/: status %d", code)
 	}
@@ -327,7 +327,7 @@ func TestSwarmAdminShowsRefusedKey(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("upsert peer: %v", err)
 	}
-	_, body := getPage(t, app, cookie, "/admin/")
+	_, body := getPage(t, app, cookie, "/admin/esi/")
 	if strings.Contains(body, "another key was refused") {
 		t.Fatalf("/admin/ shows a refused key before one was refused")
 	}
@@ -336,6 +336,6 @@ func TestSwarmAdminShowsRefusedKey(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("flag peer: %v", err)
 	}
-	_, body = getPage(t, app, cookie, "/admin/")
+	_, body = getPage(t, app, cookie, "/admin/esi/")
 	mustContain(t, "/admin/", body, "another key was refused on 2026-10-13")
 }

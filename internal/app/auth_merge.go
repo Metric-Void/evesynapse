@@ -97,6 +97,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "webauthn_recovery_codes", Column: "user_id", Stay: true},
 	{Table: "webauthn_events", Column: "user_id", Stay: true},
 	{Table: "global_notice_audit", Column: "user_id", Stay: true},
+	{Table: "admin_audit", Column: "user_id", Stay: true},
 }
 
 // mergeResult is what a merge moved.

@@ -625,6 +625,11 @@ type Application struct {
 	// MARKET_ANON boot default at startup, flipped by the Admin
 	// page without a restart.
 	anonMarketOffState atomic.Bool
+	// The Admin page's runtime switches (admin_switches.go), seeded
+	// from their stored settings at startup.
+	signUpsPausedState atomic.Bool
+	heavyToolsOffState atomic.Bool
+	warmingPausedState atomic.Bool
 }
 
 // New opens the database (applying the embedded baseline schema
@@ -698,6 +703,7 @@ func New(cfg Config) (*Application, error) {
 	// Every stored name is in memory before the first request, and
 	// every name learned from here on is kept (entity_names.go).
 	app.loadAnonMarketSetting(context.Background())
+	app.loadAdminSwitches(context.Background())
 	app.loadBotGuardSecret(context.Background())
 	app.loadEntityNames(context.Background())
 	app.names = newNameWriter(app.db)
@@ -868,6 +874,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.sessions.LoadAndSave)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
+	r.Use(app.shedHeavyTools)
 	r.Use(app.trackActivity)
 	r.Use(app.pageWantScopeMiddleware)
 	// The demo account's write safeguards (demo.go): turns away
@@ -981,6 +988,16 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(app.requireAdmin)
 		r.Get("/", app.handleAdmin)
+		// The Usage tab (admin_usage.go): human-only usage analytics split by
+		// signed-up and public visitors, peak hours, sign-in entry pages,
+		// slow pages, and real user errors.
+		r.Get("/usage/", app.handleAdminUsage)
+		// The System tab (admin_system.go): host and process
+		// telemetry alongside EveSynapse's app-specific memory breakdown.
+		r.Get("/system/", app.handleAdminSystem)
+		// The Accounts tab (core_admin.go): account totals, lookup, removal,
+		// and the anonymous-market switch.
+		r.Get("/accounts/", app.handleAdminAccounts)
 		// The ESI Details tab (admin_esi.go): the instance's ESI
 		// traffic and the worker's backlogs, read-only like the rest.
 		r.Get("/esi/", app.handleAdminESI)
@@ -996,11 +1013,15 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.Get("/suggest", app.handleCharacterSuggest)
 		r.Post("/accounts/remove", app.handleAdminAccountRemove)
 		r.Post("/market-anon", app.handleAdminMarketAnon)
+		// The runtime switches (admin_switches.go).
+		r.Post("/switch", app.handleAdminSwitch)
 		// The Notices tab (notices.go): global banners and their audit trail.
 		r.Get("/notices/", app.handleAdminNotices)
 		r.Post("/notices/save", app.handleAdminNoticeSave)
 		r.Post("/notices/retire", app.handleAdminNoticeRetire)
 		r.Post("/notices/preview", app.handleAdminNoticePreview)
+		// The Audit tab (admin_audit.go): every admin write, filterable.
+		r.Get("/audit/", app.handleAdminAudit)
 		// The Go profiler (admin_pprof.go).
 		mountAdminPprof(r)
 	})
