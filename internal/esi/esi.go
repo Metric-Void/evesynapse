@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1940,6 +1941,10 @@ var sendRetryBackoffs = []time.Duration{500 * time.Millisecond, time.Second}
 func isTransportError(err error) bool {
 	var se *StatusError
 	if errors.As(err, &se) || errors.Is(err, ErrErrorLimit) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
 		return false
 	}
 	return true
