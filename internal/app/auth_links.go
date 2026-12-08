@@ -20,6 +20,7 @@ const (
 	linkStateOK           = "ok"
 	linkStateTokenDead    = "token_dead"
 	linkStateOwnerChanged = "owner_changed"
+	linkStateNotAllowed   = "not_allowed"
 )
 
 // linkCharacterInput is one verified EVE SSO sign-in to persist:
@@ -167,6 +168,33 @@ func (app *Application) resolveSignInUser(ctx context.Context, sessionUserID, ch
 	existing, err := app.queries.GetCharacter(ctx, characterID)
 	switch {
 	case err == nil && !ownerHashChanged(existing.OwnerHash, ownerHash):
+		if p := app.cfg.signUp; p.enforcing() && (p.enforce == enforceBlock || p.enforce == enforceRemove) && !app.isDemoUser(ctx, existing.UserID) {
+			chars, cerr := app.queries.ListCharactersByUser(ctx, existing.UserID)
+			if cerr != nil {
+				return 0, cerr
+			}
+			if !app.adminAmong(chars) {
+				switch app.checkAccountAffiliation(ctx, chars) {
+				case affiliationRevoked:
+					if p.enforce == enforceRemove {
+						_, _ = app.queries.DeleteUser(ctx, existing.UserID)
+					}
+					return 0, errSignUpNotAllowed
+				case affiliationUnverified:
+					return 0, errSignUpUnverified
+				case affiliationAllowed:
+					for _, ch := range chars {
+						if ch.LinkState == linkStateNotAllowed {
+							_ = app.queries.SetCharacterLinkState(ctx, db.SetCharacterLinkStateParams{
+								LinkState:   linkStateOK,
+								LinkStateAt: sql.NullTime{},
+								CharacterID: ch.CharacterID,
+							})
+						}
+					}
+				}
+			}
+		}
 		return existing.UserID, nil
 	case err == nil || errors.Is(err, pgx.ErrNoRows):
 		// The one place an account comes into being, and so the one

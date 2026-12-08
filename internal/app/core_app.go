@@ -182,6 +182,9 @@ type Application struct {
 	demoUserIDCached int64
 	demoUserKnown    bool
 
+	allowCheckMu   sync.Mutex
+	lastAllowCheck time.Time
+
 	// tokenLocks serializes access-token refreshes one character at a
 	// time: CCP rotates refresh tokens on every refresh, so two
 	// concurrent refreshes on the same stored token could invalidate
@@ -657,6 +660,9 @@ func New(cfg Config) (*Application, error) {
 	if cfg.signUp.err != nil {
 		return nil, cfg.signUp.err
 	}
+	if cfg.publicTools.err != nil {
+		return nil, cfg.publicTools.err
+	}
 	if p := cfg.signUp; p.restricted() {
 		logging.Infof("evesynapse: new accounts are limited to %d listed character(s), %d corporation(s) and %d alliance(s)",
 			len(p.characterIDs), len(p.corporationIDs), len(p.allianceIDs))
@@ -774,7 +780,10 @@ func New(cfg Config) (*Application, error) {
 	// account to open. A failure is a warning, not a boot
 	// failure: the sign-in route retries, and the worker's
 	// reset pass keeps retrying until the seed lands.
-	if err := app.ensureDemoAccount(context.Background()); err != nil {
+	// A closed demo (demoOpen) is not prepared at all.
+	if !app.demoOpen() {
+		logging.Infof("demo: closed on this install, not prepared")
+	} else if err := app.ensureDemoAccount(context.Background()); err != nil {
 		logging.Warnf("demo: prepare the demo account: %v", err)
 	}
 
@@ -874,6 +883,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.sessions.LoadAndSave)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
+	r.Use(app.gatePublicTools)
 	r.Use(app.shedHeavyTools)
 	r.Use(app.trackActivity)
 	r.Use(app.pageWantScopeMiddleware)
@@ -1478,6 +1488,11 @@ func (app *Application) requireAuth(next http.Handler) http.Handler {
 			// The page asked for waits for the sign-in (auth_return.go).
 			app.rememberReturnTo(r)
 			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if uid := app.userID(r.Context()); app.accountBlockedByPolicy(r.Context(), uid) {
+			_ = app.sessions.Destroy(r.Context())
+			http.Redirect(w, r, "/?error=notallowed", http.StatusSeeOther)
 			return
 		}
 		next.ServeHTTP(w, r)

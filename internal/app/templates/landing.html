@@ -23,44 +23,44 @@
 <div class="ld-stars" aria-hidden="true"></div>
 <header class="ld-header"><div class="ld-hbar">
   <a class="wordmark ld-wordmark" href="/" aria-label="EveSynapse home"><img class="wordmark-glyph" src="/static/logo.svg?v={{.AssetVersion}}" alt="" width="64" height="64"><span>{{template "wordmark-svg"}}</span></a>
-  <nav class="ld-nav"><div class="ld-menu-wrap" data-tools-menu>
+  {{if .PublicTools.AnyTools}}<nav class="ld-nav"><div class="ld-menu-wrap" data-tools-menu>
     <button type="button" class="ld-menu-btn" data-open-tools-menu aria-haspopup="true" aria-expanded="false">Tools</button>
     <div class="ld-menu" hidden>
-      <div class="ld-tm-group">
+      {{if .PublicTools.HasFittingGroup}}<div class="ld-tm-group">
         <h4>Fitting and industry</h4>
-        <a href="/fittings/"><strong>Fitting Simulator</strong></a>
-        <a href="/fittings/public/"><strong>Public Fits</strong></a>
-        <a href="/planner/"><strong>Build Planner</strong></a>
-        <a href="/industry/pi/"><strong>PI Planner</strong></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Fittings}}<a href="/fittings/"><strong>Fitting Simulator</strong></a>{{end}}
+        {{if .PublicTools.PublicFits}}<a href="/fittings/public/"><strong>Public Fits</strong></a>{{end}}
+        {{if .PublicTools.Planner}}<a href="/planner/"><strong>Build Planner</strong></a>{{end}}
+        {{if .PublicTools.PI}}<a href="/industry/pi/"><strong>PI Planner</strong></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasMarketGroup}}<div class="ld-tm-group">
         <h4>Market</h4>
-        <a href="/market/"><strong>Market Browser</strong></a>
-        <a href="/market/trends/"><strong>Market Trends</strong></a>
-        <a href="/market/appraise/"><strong>Appraisal</strong></a>
-        <a href="/market/baskets/"><strong>Market Baskets</strong></a>
-        <a href="/market/lp/"><strong>LP Store</strong></a>
-        <a href="/contracts/search/"><strong>Contract Search</strong></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Market}}<a href="/market/"><strong>Market Browser</strong></a>{{end}}
+        {{if .PublicTools.Trends}}<a href="/market/trends/"><strong>Market Trends</strong></a>{{end}}
+        {{if .PublicTools.Appraisal}}<a href="/market/appraise/"><strong>Appraisal</strong></a>{{end}}
+        {{if .PublicTools.Baskets}}<a href="/market/baskets/"><strong>Market Baskets</strong></a>{{end}}
+        {{if .PublicTools.LP}}<a href="/market/lp/"><strong>LP Store</strong></a>{{end}}
+        {{if .PublicTools.Contracts}}<a href="/contracts/search/"><strong>Contract Search</strong></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasTradingGroup}}<div class="ld-tm-group">
         <h4>Trading</h4>
-        <a href="/market/scanner/"><strong>Spread Scanner</strong></a>
-        <a href="/market/tradefinder/"><strong>Trade Finder</strong></a>
-        <a href="/market/ideas/"><strong>Trade Ideas</strong></a>
-        <a href="/market/leaderboard/"><strong>Top Stations</strong></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Scanner}}<a href="/market/scanner/"><strong>Spread Scanner</strong></a>{{end}}
+        {{if .PublicTools.Tradefinder}}<a href="/market/tradefinder/"><strong>Trade Finder</strong></a>{{end}}
+        {{if .PublicTools.Ideas}}<a href="/market/ideas/"><strong>Trade Ideas</strong></a>{{end}}
+        {{if .PublicTools.Leaderboard}}<a href="/market/leaderboard/"><strong>Top Stations</strong></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasIntelGroup}}<div class="ld-tm-group">
         <h4>Intel and reference</h4>
-        <a href="/intel/scan/"><strong>D-Scan Parser</strong></a>
-        <a href="/map/"><strong>Universe Map</strong></a>
-        <a href="/intel/wars/"><strong>Wars</strong></a>
-        <a href="/intel/incursions/"><strong>Incursions</strong></a>
-        <a href="/intel/fw/"><strong>Faction Warfare</strong></a>
-        <a href="/intel/kills/"><strong>Killboard</strong></a>
-        <a href="/items/"><strong>Item Database</strong></a>
-      </div>
+        {{if .PublicTools.Scan}}<a href="/intel/scan/"><strong>D-Scan Parser</strong></a>{{end}}
+        {{if .PublicTools.Map}}<a href="/map/"><strong>Universe Map</strong></a>{{end}}
+        {{if .PublicTools.Wars}}<a href="/intel/wars/"><strong>Wars</strong></a>{{end}}
+        {{if .PublicTools.Incursions}}<a href="/intel/incursions/"><strong>Incursions</strong></a>{{end}}
+        {{if .PublicTools.FW}}<a href="/intel/fw/"><strong>Faction Warfare</strong></a>{{end}}
+        {{if .PublicTools.Killboard}}<a href="/intel/kills/"><strong>Killboard</strong></a>{{end}}
+        {{if .PublicTools.Items}}<a href="/items/"><strong>Item Database</strong></a>{{end}}
+      </div>{{end}}
     </div>
-  </div></nav>
+  </div></nav>{{end}}
   <div class="ld-hsp"></div>
   <a class="ld-btn ld-btn-ghost" href="/auth/login">Sign in</a>
   <a class="ld-btn ld-btn-ember" href="/auth/link">Link your characters</a>
@@ -76,10 +76,10 @@
     <p class="ld-sub">Track markets, fittings, industry, intel, and corp operations in one place, all using the same shared data.</p>
     <div class="ld-ctas">
       <a class="ld-btn ld-btn-ember" href="/auth/link">Sign up free</a>
-      <a class="ld-btn ld-btn-ghost" href="/auth/demo">Try the demo</a>
-      <a class="ld-btn ld-btn-ghost" href="#" data-open-tools>Public tools</a>
+      {{if .PublicTools.Demo}}<a class="ld-btn ld-btn-ghost" href="/auth/demo">Try the demo</a>{{end}}
+      {{if .PublicTools.AnyTools}}<a class="ld-btn ld-btn-ghost" href="#" data-open-tools>Public tools</a>{{end}}
     </div>
-    <div class="ld-cta-note">The demo uses a sample fleet and needs no sign-in.</div>
+    {{if .PublicTools.Demo}}<div class="ld-cta-note">The demo uses a sample fleet and needs no sign-in.</div>{{end}}
   </div>
 
   <section class="ld-blk" id="tools">
@@ -154,7 +154,7 @@
     <div class="ld-trust">
       <div class="ld-glass ld-tcard"><h3>You pick the scopes</h3><p>Linking a character starts with the features you want: the sign-in asks for the scopes behind those features, and no more. Re-linking the same character never takes a permission away.</p></div>
       <div class="ld-glass ld-tcard"><h3>Encrypted at rest</h3><p>Refresh tokens are sealed with AES-256-GCM, the current standard for encryption at rest. The encryption keys are stored off-server, on secure hardware. Reading your data never means trusting us with the keys to it.</p></div>
-      <div class="ld-glass ld-tcard"><h3>Public data, no login</h3><p>Tools using public data require no login at all to use: the fitting simulator, planners, market and intel tools, and the universe map, are open to everyone. Sign in only when you want your own characters in the picture.</p></div>
+      {{if .PublicTools.AnyTools}}<div class="ld-glass ld-tcard"><h3>Public data, no login</h3><p>Tools using public data require no login at all to use: the fitting simulator, planners, market and intel tools, and the universe map, are open to everyone. Sign in only when you want your own characters in the picture.</p></div>{{end}}
       <div class="ld-glass ld-tcard"><h3>Or run it yourself</h3><p>Open source, one setup script, your own ESI application and your own data. The public site runs the same build you can download.</p></div>
       <div class="ld-glass ld-tcard"><h3>The Swarm</h3><p>Self-hosted copies of EveSynapse can pull public data from each other, so a new copy does not start from an empty database.</p></div>
       <div class="ld-glass ld-tcard"><h3>Two-factor sign-in</h3><p>Add a passkey or a security key to your account.</p></div>
@@ -432,7 +432,7 @@
   <div class="ld-finalcta">
     <div class="ld-ctas ld-ctas-center">
       <a class="ld-btn ld-btn-ember" href="/auth/link">Link your characters, free</a>
-      <a class="ld-btn ld-btn-ghost" href="#" data-open-tools>Browse the public tools</a>
+      {{if .PublicTools.AnyTools}}<a class="ld-btn ld-btn-ghost" href="#" data-open-tools>Browse the public tools</a>{{end}}
     </div>
   </div>
 
@@ -449,9 +449,9 @@
 </div></footer>
 <div class="ld-float">
   <button type="button" class="ld-btn ld-btn-ghost ld-topbtn" id="ldTop" hidden>&uarr; Back to top</button>
-  <a class="ld-btn ld-btn-ember" href="/auth/demo">Try the demo</a>
+  {{if .PublicTools.Demo}}<a class="ld-btn ld-btn-ember" href="/auth/demo">Try the demo</a>{{end}}
 </div>
-<div class="ld-modal" id="ldToolsModal" hidden>
+{{if .PublicTools.AnyTools}}<div class="ld-modal" id="ldToolsModal" hidden>
   <div class="ld-modal-backdrop" data-close-tools></div>
   <div class="ld-glass ld-modal-card" role="dialog" aria-modal="true" aria-labelledby="ldTmTitle">
     <button type="button" class="ld-modal-x" data-close-tools aria-label="Close">&times;</button>
@@ -459,42 +459,42 @@
     <h3 id="ldTmTitle">Public tools</h3>
     <p class="ld-tm-sub">Every tool that runs without linking a character, each one a direct link. Sign in only when you want your own pilots in the picture.</p>
     <div class="ld-tm-grid">
-      <div class="ld-tm-group">
+      {{if .PublicTools.HasFittingGroup}}<div class="ld-tm-group">
         <h4>Fitting and industry</h4>
-        <a href="/fittings/"><strong>Fitting Simulator</strong><span>Fits run on real skill math</span></a>
-        <a href="/fittings/public/"><strong>Public Fits</strong><span>Community fits, priced at the hub you pick</span></a>
-        <a href="/planner/"><strong>Build Planner</strong><span>Whole build trees, costed, hangars checked first</span></a>
-        <a href="/industry/pi/"><strong>PI Planner</strong><span>Colonies planned from raw planet goods to the product</span></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Fittings}}<a href="/fittings/"><strong>Fitting Simulator</strong><span>Fits run on real skill math</span></a>{{end}}
+        {{if .PublicTools.PublicFits}}<a href="/fittings/public/"><strong>Public Fits</strong><span>Community fits, priced at the hub you pick</span></a>{{end}}
+        {{if .PublicTools.Planner}}<a href="/planner/"><strong>Build Planner</strong><span>Whole build trees, costed, hangars checked first</span></a>{{end}}
+        {{if .PublicTools.PI}}<a href="/industry/pi/"><strong>PI Planner</strong><span>Colonies planned from raw planet goods to the product</span></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasMarketGroup}}<div class="ld-tm-group">
         <h4>Market</h4>
-        <a href="/market/"><strong>Market Browser</strong><span>Order books from stored sweeps</span></a>
-        <a href="/market/trends/"><strong>Market Trends</strong><span>Prices that swung or moved the most</span></a>
-        <a href="/market/appraise/"><strong>Appraisal</strong><span>Price a pile, a hangar or a contract</span></a>
-        <a href="/market/baskets/"><strong>Market Baskets</strong><span>Item lists priced together, tracked daily</span></a>
-        <a href="/market/lp/"><strong>LP Store</strong><span>What each loyalty point turns into</span></a>
-        <a href="/contracts/search/"><strong>Contract Search</strong><span>Across public contracts</span></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Market}}<a href="/market/"><strong>Market Browser</strong><span>Order books from stored sweeps</span></a>{{end}}
+        {{if .PublicTools.Trends}}<a href="/market/trends/"><strong>Market Trends</strong><span>Prices that swung or moved the most</span></a>{{end}}
+        {{if .PublicTools.Appraisal}}<a href="/market/appraise/"><strong>Appraisal</strong><span>Price a pile, a hangar or a contract</span></a>{{end}}
+        {{if .PublicTools.Baskets}}<a href="/market/baskets/"><strong>Market Baskets</strong><span>Item lists priced together, tracked daily</span></a>{{end}}
+        {{if .PublicTools.LP}}<a href="/market/lp/"><strong>LP Store</strong><span>What each loyalty point turns into</span></a>{{end}}
+        {{if .PublicTools.Contracts}}<a href="/contracts/search/"><strong>Contract Search</strong><span>Across public contracts</span></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasTradingGroup}}<div class="ld-tm-group">
         <h4>Trading</h4>
-        <a href="/market/scanner/"><strong>Spread Scanner</strong><span>Margins ranked across every hub</span></a>
-        <a href="/market/tradefinder/"><strong>Trade Finder</strong><span>Routes priced at both ends</span></a>
-        <a href="/market/ideas/"><strong>Trade Ideas</strong><span>Suggestions drawn from the scanner's top results</span></a>
-        <a href="/market/leaderboard/"><strong>Top Stations</strong><span>The station leaderboard</span></a>
-      </div>
-      <div class="ld-tm-group">
+        {{if .PublicTools.Scanner}}<a href="/market/scanner/"><strong>Spread Scanner</strong><span>Margins ranked across every hub</span></a>{{end}}
+        {{if .PublicTools.Tradefinder}}<a href="/market/tradefinder/"><strong>Trade Finder</strong><span>Routes priced at both ends</span></a>{{end}}
+        {{if .PublicTools.Ideas}}<a href="/market/ideas/"><strong>Trade Ideas</strong><span>Suggestions drawn from the scanner's top results</span></a>{{end}}
+        {{if .PublicTools.Leaderboard}}<a href="/market/leaderboard/"><strong>Top Stations</strong><span>The station leaderboard</span></a>{{end}}
+      </div>{{end}}
+      {{if .PublicTools.HasIntelGroup}}<div class="ld-tm-group">
         <h4>Intel and reference</h4>
-        <a href="/intel/scan/"><strong>D-Scan Parser</strong><span>Paste a scan for an instant breakdown</span></a>
-        <a href="/map/"><strong>Universe Map</strong><span>Threat, kill and sovereignty layers</span></a>
-        <a href="/intel/wars/"><strong>Wars</strong><span>Declared wars as they unfold</span></a>
-        <a href="/intel/incursions/"><strong>Incursions</strong><span>Sansha incursions, tracked live</span></a>
-        <a href="/intel/fw/"><strong>Faction Warfare</strong><span>87 systems in play this week</span></a>
-        <a href="/intel/kills/"><strong>Killboard</strong><span>Every public kill in the feed</span></a>
-        <a href="/items/"><strong>Item Database</strong><span>For all of New Eden</span></a>
-      </div>
+        {{if .PublicTools.Scan}}<a href="/intel/scan/"><strong>D-Scan Parser</strong><span>Paste a scan for an instant breakdown</span></a>{{end}}
+        {{if .PublicTools.Map}}<a href="/map/"><strong>Universe Map</strong><span>Threat, kill and sovereignty layers</span></a>{{end}}
+        {{if .PublicTools.Wars}}<a href="/intel/wars/"><strong>Wars</strong><span>Declared wars as they unfold</span></a>{{end}}
+        {{if .PublicTools.Incursions}}<a href="/intel/incursions/"><strong>Incursions</strong><span>Sansha incursions, tracked live</span></a>{{end}}
+        {{if .PublicTools.FW}}<a href="/intel/fw/"><strong>Faction Warfare</strong><span>87 systems in play this week</span></a>{{end}}
+        {{if .PublicTools.Killboard}}<a href="/intel/kills/"><strong>Killboard</strong><span>Every public kill in the feed</span></a>{{end}}
+        {{if .PublicTools.Items}}<a href="/items/"><strong>Item Database</strong><span>For all of New Eden</span></a>{{end}}
+      </div>{{end}}
     </div>
   </div>
-</div>
+</div>{{end}}
 <div class="ld-modal" id="ldGalleryModal" hidden>
   <div class="ld-modal-backdrop" data-gal-close></div>
   <div class="ld-glass ld-modal-card ld-gal-card" role="dialog" aria-modal="true" aria-labelledby="ldGalCap">

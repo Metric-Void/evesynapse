@@ -806,6 +806,8 @@ func (bb *briefingBuilder) linkLines(ctx context.Context, b *charSnaps, prefix s
 		reason := "the saved sign-in stopped working"
 		if b.ch.LinkState == linkStateOwnerChanged {
 			reason = "the character changed accounts"
+		} else if b.ch.LinkState == linkStateNotAllowed {
+			reason = "the account is no longer in an allowed corporation or alliance"
 		}
 		bb.add(briefingKey(b.ch.CharacterID, "relink"), briefingRelink, time.Time{},
 			template.HTML(fmt.Sprintf("%s needs re-linking: %s. <a href=\"/characters/\">Characters</a>", prefix, reason)),

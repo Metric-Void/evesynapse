@@ -20,11 +20,17 @@ type landingData struct {
 	module.ShellData
 	Error         string
 	SSOConfigured bool
+	PublicTools   landingPublicTools
 }
 
 // buildLanding assembles the landing page's data.
 func (app *Application) buildLanding() landingData {
-	return landingData{SSOConfigured: app.cfg.SSOConfigured()}
+	d := landingData{
+		SSOConfigured: app.cfg.SSOConfigured(),
+		PublicTools:   buildLandingPublicTools(app.cfg.publicTools),
+	}
+	d.PublicTools.Demo = app.demoOpen()
+	return d
 }
 
 func (app *Application) renderLanding(ctx context.Context, w http.ResponseWriter, data landingData) {

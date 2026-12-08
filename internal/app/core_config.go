@@ -154,11 +154,12 @@ type Config struct {
 	discordBotTokenWrapped     string
 	metaAIKeyOCIID             string
 	metaAIKeyWrapped           string
-	signUp                     signUpPolicy // EVE_ALLOWED_*_IDS: who may create an account (empty = anyone)
-	esiContact                 string       // ESI_CONTACT: how CCP can reach the operator, sent in the User-Agent
-	statusOrigin               string       // STATUS_PAGE_ORIGIN: the status page's origin, the one site a browser may read /status.json from (core_status.go)
-	logLevel                   string       // LOG_LEVEL: debug, info (default), warn or error
-	logFormat                  string       // LOG_FORMAT: text (default) or json
+	signUp                     signUpPolicy      // EVE_ALLOWED_*_IDS + EVE_ALLOWED_ENFORCE: who may create/keep an account
+	publicTools                publicToolsPolicy // PUBLIC_TOOLS / PUBLIC_TOOLS_DISABLED: anonymous tool lockdown
+	esiContact                 string            // ESI_CONTACT: how CCP can reach the operator, sent in the User-Agent
+	statusOrigin               string            // STATUS_PAGE_ORIGIN: the status page's origin, the one site a browser may read /status.json from (core_status.go)
+	logLevel                   string            // LOG_LEVEL: debug, info (default), warn or error
+	logFormat                  string            // LOG_FORMAT: text (default) or json
 
 	// Trade ideas (tradeideas.go): a model asked about the Forge
 	// spread-scanner rows every so often. Gemini when MODEL_API_KEY is
@@ -482,6 +483,7 @@ func LoadConfig() (Config, error) {
 		metaAIKeyOCIID:             os.Getenv("MODEL_API_KEY_OCI_SECRET_ID"),
 		metaAIKeyWrapped:           os.Getenv("MODEL_API_KEY_WRAPPED"),
 		signUp:                     loadSignUpPolicy(os.Getenv),
+		publicTools:                loadPublicToolsPolicy(os.Getenv),
 		esiContact:                 os.Getenv("ESI_CONTACT"),
 		statusOrigin:               parseStatusOrigin(os.Getenv("STATUS_PAGE_ORIGIN")),
 		cloudflareAccountID:        strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID")),
@@ -553,19 +555,33 @@ func (c Config) esiUserAgent() string {
 // three lists empty means anyone who can reach the site and sign in
 // with EVE; otherwise a new account needs a character that is
 // listed itself, or whose corporation or alliance is.
+const (
+	enforceOff    = ""
+	enforcePark   = "park"
+	enforceBlock  = "block"
+	enforceRemove = "remove"
+)
+
 type signUpPolicy struct {
 	characterIDs   map[int64]bool // EVE_ALLOWED_CHARACTER_IDS
 	corporationIDs map[int64]bool // EVE_ALLOWED_CORPORATION_IDS
 	allianceIDs    map[int64]bool // EVE_ALLOWED_ALLIANCE_IDS
-	// err is a list that was set but could not be read. A
-	// restriction the operator asked for must never quietly turn
-	// into "anyone", so New refuses to start on it.
+	enforce        string         // EVE_ALLOWED_ENFORCE: off, park, block, or remove
+	// err is a list or enforcement mode that was set but could not be
+	// read. A restriction the operator asked for must never quietly
+	// turn into "anyone", so New refuses to start on it.
 	err error
 }
 
 // restricted reports whether any list limits who may sign up.
 func (p signUpPolicy) restricted() bool {
 	return len(p.characterIDs)+len(p.corporationIDs)+len(p.allianceIDs) > 0
+}
+
+// enforcing reports whether ongoing membership checks run for
+// existing accounts (requires at least one EVE_ALLOWED_*_IDS list).
+func (p signUpPolicy) enforcing() bool {
+	return p.restricted() && p.enforce != enforceOff
 }
 
 func loadSignUpPolicy(getenv func(string) string) signUpPolicy {
@@ -583,6 +599,16 @@ func loadSignUpPolicy(getenv func(string) string) signUpPolicy {
 			p.err = fmt.Errorf("%s: %w", list.name, err)
 		}
 		*list.into = ids
+	}
+	switch mode := strings.ToLower(strings.TrimSpace(getenv("EVE_ALLOWED_ENFORCE"))); mode {
+	case "", "off":
+		p.enforce = enforceOff
+	case enforcePark, enforceBlock, enforceRemove:
+		p.enforce = mode
+	default:
+		if p.err == nil {
+			p.err = fmt.Errorf("EVE_ALLOWED_ENFORCE: invalid value %q (want off, park, block, or remove)", mode)
+		}
 	}
 	return p
 }

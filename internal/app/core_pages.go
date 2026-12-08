@@ -332,6 +332,9 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		shell.NavCharacter = navCharacterFrom(ctx)
 	}
 	shell.NavLinks = navLinksFor(shell.Section, navAs, shell.NavCharacter)
+	if !shell.LoggedIn {
+		shell.NavLinks = filterAnonNavLinks(shell.NavLinks, app.cfg.publicTools)
+	}
 	shell.NavGroups = navGroupsFor(shell.NavLinks)
 	// A handler that set its own tab strip (the Admin pages,
 	// whose strip is the Admin tabs) keeps it; every other
@@ -490,6 +493,8 @@ func friendlyLoginError(code string) string {
 		return "That tool is open to signed-in visitors only for now, to keep the server responsive. Sign in with EVE to use it."
 	case "allowcheck":
 		return "EveSynapse couldn't check whether that character may sign up here, because EVE's API didn't answer. Please try again in a minute."
+	case "demooff":
+		return "The public demo account is turned off on this instance. Sign in with EVE to continue."
 	default:
 		return ""
 	}

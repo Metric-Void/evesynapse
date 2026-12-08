@@ -269,6 +269,8 @@ func linkStateWords(state string) string {
 		return "its EVE sign-in has expired or was revoked; it has to sign in again"
 	case linkStateOwnerChanged:
 		return "the character changed hands; it has to sign in again"
+	case linkStateNotAllowed:
+		return "the account no longer meets this instance's corporation or alliance allowlist"
 	}
 	return "it has to sign in again (" + state + ")"
 }

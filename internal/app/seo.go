@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/xml"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -184,6 +185,17 @@ func (app *Application) buildSitemap(ctx context.Context, origin string) ([]byte
 			ChangeFreq: "weekly",
 			Priority:   "0.6",
 		})
+	}
+	if app.cfg.publicTools.Restricted() {
+		filtered := make([]sitemapURL, 0, len(urls))
+		for _, u := range urls {
+			path := strings.TrimPrefix(u.Loc, origin)
+			if tool := publicToolForPath(path); app.cfg.publicTools.Disabled(tool) {
+				continue
+			}
+			filtered = append(filtered, u)
+		}
+		urls = filtered
 	}
 	var buf bytes.Buffer
 	buf.WriteString(xml.Header)

@@ -333,6 +333,12 @@ func (app *Application) demoSeedPresent(ctx context.Context) bool {
 // account, one per visitor, with no EVE SSO involved.
 func (app *Application) handleDemoSignIn(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if !app.demoOpen() {
+		// Closed on this install (demoOpen): the route answers no
+		// matter who asks, not only the landing page's button.
+		http.Redirect(w, r, "/?error=demooff", http.StatusSeeOther)
+		return
+	}
 	if app.sessions.GetBool(ctx, sessionAuthenticated) && !app.sessionIsDemo(ctx) {
 		// A member's own session is never swapped for the demo.
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -463,7 +469,7 @@ func demoBackTarget(r *http.Request) string {
 // retried on a short fuse instead, so the account completes
 // itself once the data it resolves names from exists.
 func (app *Application) maybeResetDemo(ctx context.Context, now time.Time) {
-	if app.demoUserID(ctx) == 0 {
+	if !app.demoOpen() || app.demoUserID(ctx) == 0 {
 		return
 	}
 	last, err := app.queries.GetDemoLastReset(ctx)
