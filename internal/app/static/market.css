@@ -1207,9 +1207,9 @@ html[data-scheme] .pchart .chart-volbar, html[data-scheme] .legend-volume { fill
    with the category tree beside it, or a phone) the opening view is
    the most traded table alone. */
 .mb-heat { container: mb-heat / inline-size; }
-.mb-heat > :first-child { margin-top: 0.5rem; }
 .mb-heat > :last-child { margin-bottom: 1rem; }
 .mb-heat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.mb-heat-head .l-pane-title { margin-top: 0; }
 @container mb-heat (max-width: 40rem) {
   .mb-heat > * { display: none; }
 }

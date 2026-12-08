@@ -595,8 +595,6 @@
 {{if .Combined}}
 <p class="mb-filter-note"><small>{{.RegionName}} adds up the trade hubs' order books. The most traded list and the sector heatmap cover one region at a time: pick a hub, a category from the tree, or search by name above.</small></p>
 <p class="mb-hub-links">{{range .HubLinks}}<a class="btn btn-quiet" href="/market/?region={{.ID}}" data-browse-link>{{.Name}}</a> {{end}}</p>
-{{else}}
-<p class="mb-filter-note"><small>The most traded items in {{.RegionName}} over the last 7 days. Pick a category from the tree to see its items, or search by name above.</small></p>
 {{end}}
 {{with .Heat}}
 <div class="mb-heat">
@@ -604,6 +602,7 @@
   {{template "sectorheat-map" .}}
 </div>
 {{end}}
+{{if not .Combined}}<p class="mb-filter-note mb-top-note"><small>The most traded items in {{.RegionName}} over the last 7 days. Pick a category from the tree to see its items, or search by name above.</small></p>{{end}}
 {{if .Top}}
 <div class="tw">
 <table class="mb-top">
