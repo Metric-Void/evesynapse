@@ -26,7 +26,7 @@
         {{range $c := .Cards}}
         {{if $c.HasRow}}
         <article class="ti-card">
-          <header class="ti-card-head">
+          <div class="ti-card-head">
             <span class="ti-rank">{{$c.Rank}}</span>
             <div class="ti-card-title">
               <h5 class="ti-item">{{if gt $c.TypeID 0}}<a href="/market/?type={{$c.TypeID}}">{{$c.Item}}</a>{{else}}<strong>{{$c.Item}}</strong>{{end}}</h5>
@@ -36,7 +36,7 @@
               <span class="ti-spread">{{$c.Spread}}</span>
               <span class="ti-profit">{{$c.Profit}} ISK/d</span>
             </div>
-          </header>
+          </div>
           <dl class="ti-metrics">
             <div><dt>Best Buy</dt><dd>{{$c.Buy}}</dd></div>
             <div><dt>Best Sell</dt><dd>{{$c.Sell}}</dd></div>
@@ -56,10 +56,10 @@
         </article>
         {{else}}
         <article class="ti-card ti-card-plain">
-          <header class="ti-card-head">
+          <div class="ti-card-head">
             <span class="ti-rank">{{$c.Rank}}</span>
             {{with $c.Item}}<h5 class="ti-item"><strong>{{.}}</strong></h5>{{end}}
-          </header>
+          </div>
           {{with $c.Reason}}<p class="ti-reason">{{.}}</p>{{end}}
         </article>
         {{end}}
