@@ -3153,18 +3153,30 @@ type StatsEventsMinute struct {
 }
 
 type StatsHostHourly struct {
-	Hour           time.Time `json:"hour"`
-	Samples        int64     `json:"samples"`
-	Load1Sum       float64   `json:"load1_sum"`
-	Load5Sum       float64   `json:"load5_sum"`
-	Load15Sum      float64   `json:"load15_sum"`
-	MemUsedSum     int64     `json:"mem_used_sum"`
-	MemUsedMax     int64     `json:"mem_used_max"`
-	MemTotalBytes  int64     `json:"mem_total_bytes"`
-	AppRssSum      int64     `json:"app_rss_sum"`
-	GoroutinesMax  int64     `json:"goroutines_max"`
-	DiskUsedBytes  int64     `json:"disk_used_bytes"`
-	DiskTotalBytes int64     `json:"disk_total_bytes"`
+	Hour            time.Time `json:"hour"`
+	Samples         int64     `json:"samples"`
+	Load1Sum        float64   `json:"load1_sum"`
+	Load5Sum        float64   `json:"load5_sum"`
+	Load15Sum       float64   `json:"load15_sum"`
+	MemUsedSum      int64     `json:"mem_used_sum"`
+	MemUsedMax      int64     `json:"mem_used_max"`
+	MemTotalBytes   int64     `json:"mem_total_bytes"`
+	AppRssSum       int64     `json:"app_rss_sum"`
+	GoroutinesMax   int64     `json:"goroutines_max"`
+	DiskUsedBytes   int64     `json:"disk_used_bytes"`
+	DiskTotalBytes  int64     `json:"disk_total_bytes"`
+	Load1Max        float64   `json:"load1_max"`
+	CpuPctSum       float64   `json:"cpu_pct_sum"`
+	CpuPctMax       float64   `json:"cpu_pct_max"`
+	AppCpuPctSum    float64   `json:"app_cpu_pct_sum"`
+	MemCacheSum     int64     `json:"mem_cache_sum"`
+	SwapUsedSum     int64     `json:"swap_used_sum"`
+	SwapTotalBytes  int64     `json:"swap_total_bytes"`
+	HeapInuseSum    int64     `json:"heap_inuse_sum"`
+	NetRxBpsSum     float64   `json:"net_rx_bps_sum"`
+	NetTxBpsSum     float64   `json:"net_tx_bps_sum"`
+	DiskReadBpsSum  float64   `json:"disk_read_bps_sum"`
+	DiskWriteBpsSum float64   `json:"disk_write_bps_sum"`
 }
 
 type StatsHostMinute struct {
@@ -3178,6 +3190,16 @@ type StatsHostMinute struct {
 	Goroutines     int64     `json:"goroutines"`
 	DiskUsedBytes  int64     `json:"disk_used_bytes"`
 	DiskTotalBytes int64     `json:"disk_total_bytes"`
+	CpuPct         float64   `json:"cpu_pct"`
+	AppCpuPct      float64   `json:"app_cpu_pct"`
+	MemCacheBytes  int64     `json:"mem_cache_bytes"`
+	SwapUsedBytes  int64     `json:"swap_used_bytes"`
+	SwapTotalBytes int64     `json:"swap_total_bytes"`
+	HeapInuseBytes int64     `json:"heap_inuse_bytes"`
+	NetRxBps       float64   `json:"net_rx_bps"`
+	NetTxBps       float64   `json:"net_tx_bps"`
+	DiskReadBps    float64   `json:"disk_read_bps"`
+	DiskWriteBps   float64   `json:"disk_write_bps"`
 }
 
 type StatsInventory struct {
@@ -3199,6 +3221,22 @@ type StatsRequestsMinute struct {
 	RouteGroup  string    `json:"route_group"`
 	StatusClass int16     `json:"status_class"`
 	Requests    int64     `json:"requests"`
+}
+
+type StatsUsageHourly struct {
+	Hour       time.Time `json:"hour"`
+	RouteGroup string    `json:"route_group"`
+	Audience   string    `json:"audience"`
+	Requests   int64     `json:"requests"`
+	Errors     int64     `json:"errors"`
+}
+
+type StatsUsageMinute struct {
+	Minute     time.Time `json:"minute"`
+	RouteGroup string    `json:"route_group"`
+	Audience   string    `json:"audience"`
+	Requests   int64     `json:"requests"`
+	Errors     int64     `json:"errors"`
 }
 
 type StructureContext struct {

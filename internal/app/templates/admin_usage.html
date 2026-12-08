@@ -1,0 +1,95 @@
+{{define "title"}}Admin{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+
+{{with .AdminUsage}}
+<div class="l-cluster">
+  <nav class="pilltabs" aria-label="Audience">{{range .Audiences}}<a class="pilltab{{if .Active}} on{{end}}" href="{{.Href}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+</div>
+<p class="an-note prose">{{.BotExcluded}} Audience view: <strong>{{.AudienceLbl}}</strong>.</p>
+
+<div class="an-kpis">
+{{range .KPIs}}<div class="an-kpi"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
+{{end}}</div>
+
+<section class="card spanall">
+<h2>Human traffic · {{.Word}}</h2>
+{{if .TrafficChart}}{{.TrafficChart}}
+<div class="an-legend"><span><i class="an-s2"></i>Signed up</span><span><i class="an-ph-warming"></i>Public</span><span class="an-mix">{{.AudienceLbl}}</span></div>
+{{else}}<p class="an-note prose">{{.TrafficNote}}</p>{{end}}
+</section>
+
+<div class="an-grid2">
+<section class="card">
+<h2>Peak hours (UTC / EVE time) · {{.Word}}</h2>
+{{if .HourChart}}{{.HourChart}}
+<div class="an-legend"><span><i class="an-s2"></i>Signed up</span><span><i class="an-ph-warming"></i>Public</span></div>
+{{end}}
+<p class="an-note prose">{{.HourNote}}</p>
+</section>
+<section class="card">
+<h2>Sign-in entry pages · {{.Word}}</h2>
+{{range .SignInBars}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
+{{end}}<p class="an-note prose">{{.SignInNote}}</p>
+</section>
+</div>
+
+<section class="card spanall">
+<h2>Top pages and features · {{.Word}}</h2>
+{{if .TopRoutes}}<div class="tw">
+<table>
+  <thead><tr><th>Feature</th><th>Route</th><th class="mt-num">Signed up</th><th class="mt-num">Public</th><th class="mt-num">Total</th><th class="mt-num">Public share</th></tr></thead>
+  <tbody>
+  {{range .TopRoutes}}<tr><td>{{.Area}}</td><td class="an-mono">{{.Route}}</td><td class="mt-num" data-sort="{{.SignedRaw}}">{{.Signed}}</td><td class="mt-num" data-sort="{{.PublicRaw}}">{{.Public}}</td><td class="mt-num" data-sort="{{.TotalRaw}}">{{.Total}}</td><td class="mt-num">{{.PublicPct}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>
+<p class="an-note prose">Human page views on matched routes, excluding static assets, background API polls, prefetches, bots, and Ranvia blocks. High public share with few sign-in starts points to pages where visitors browse without creating an account.</p>
+{{else}}<p class="an-note prose">{{.TopNote}}</p>{{end}}
+</section>
+
+<div class="an-grid2">
+<section class="card">
+<h2>Slowest pages · {{.Word}}</h2>
+{{if .SlowRoutes}}<div class="tw">
+<table>
+  <thead><tr><th>Feature</th><th>Route</th><th class="mt-num">Median (p50)</th><th class="mt-num">p95</th><th class="mt-num">Hits</th></tr></thead>
+  <tbody>
+  {{range .SlowRoutes}}<tr><td>{{.Area}}</td><td class="an-mono">{{.Route}}</td><td class="mt-num">{{.P50}}</td><td class="mt-num" data-sort="{{.P95Raw}}">{{.P95}}</td><td class="mt-num" data-sort="{{.HitsN}}">{{.Hits}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>{{end}}
+<p class="an-note prose">{{.SlowNote}}</p>
+</section>
+<section class="card">
+<h2>Real user errors · {{.Word}}</h2>
+{{if .ErrorRoutes}}<div class="tw">
+<table>
+  <thead><tr><th>Feature</th><th>Route</th><th class="mt-num">Signed up</th><th class="mt-num">Public</th><th class="mt-num">Total</th><th class="mt-num">Error rate</th></tr></thead>
+  <tbody>
+  {{range .ErrorRoutes}}<tr><td>{{.Area}}</td><td class="an-mono">{{.Route}}</td><td class="mt-num" data-sort="{{.SignedRaw}}">{{.Signed}}</td><td class="mt-num" data-sort="{{.PublicRaw}}">{{.Public}}</td><td class="mt-num" data-sort="{{.TotalRaw}}">{{.Total}}</td><td class="mt-num">{{.Rate}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>{{end}}
+<p class="an-note prose">{{.ErrorNote}}</p>
+</section>
+</div>
+
+<div class="an-grid2">
+<section class="card">
+<h2>Account growth</h2>
+{{if .GrowthChart}}{{.GrowthChart}}{{end}}
+<p class="an-note prose">{{.GrowthNote}}</p>
+</section>
+<section class="card">
+<h2>Feature activity · {{.Word}}</h2>
+{{range .ActivityBars}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
+{{end}}<p class="an-note prose">Completed actions recorded in the database during this window (fittings, plans, appraisals, battles, killmails, and mail).</p>
+</section>
+</div>
+
+<p class="an-note prose">{{.Cost}}</p>
+{{end}}
+{{end}}

@@ -35,10 +35,12 @@ import (
 func adminTabs(active string) []module.NavLink {
 	defs := []struct{ key, href, label string }{
 		{"analytics", "/admin/", "Analytics"},
+		{"usage", "/admin/usage/", "Usage"},
+		{"system", "/admin/system/", "System"},
 		{"esi", "/admin/esi/", "ESI Details"},
+		{"sync", "/admin/sync/", "Sync"},
 		{"", "/admin/#accounts", "Accounts"},
 		{"", "/admin/#access", "Access"},
-		{"sync", "/admin/sync/", "Sync"},
 		{"notices", "/admin/notices/", "Notices"},
 	}
 	tabs := make([]module.NavLink, len(defs))

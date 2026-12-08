@@ -157,6 +157,7 @@ type Config struct {
 	signUp                     signUpPolicy // EVE_ALLOWED_*_IDS: who may create an account (empty = anyone)
 	esiContact                 string       // ESI_CONTACT: how CCP can reach the operator, sent in the User-Agent
 	statusOrigin               string       // STATUS_PAGE_ORIGIN: the status page's origin, the one site a browser may read /status.json from (core_status.go)
+	beszelURL                  string       // BESZEL_URL: optional external Beszel dashboard URL linked from /admin/system/
 	logLevel                   string       // LOG_LEVEL: debug, info (default), warn or error
 	logFormat                  string       // LOG_FORMAT: text (default) or json
 
@@ -175,6 +176,20 @@ type Config struct {
 	// one-shot commands (-populate-names) that share the database
 	// with a running server must not run a second worker beside it.
 	noWorker bool
+}
+
+// parseBeszelURL accepts an http:// or https:// dashboard URL from
+// BESZEL_URL, returning "" if unset or malformed.
+func parseBeszelURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return strings.TrimRight(u.String(), "/")
 }
 
 // TradeIdeasConfigured reports whether the trade-ideas refresh
@@ -484,6 +499,7 @@ func LoadConfig() (Config, error) {
 		signUp:                     loadSignUpPolicy(os.Getenv),
 		esiContact:                 os.Getenv("ESI_CONTACT"),
 		statusOrigin:               parseStatusOrigin(os.Getenv("STATUS_PAGE_ORIGIN")),
+		beszelURL:                  parseBeszelURL(os.Getenv("BESZEL_URL")),
 		cloudflareAccountID:        strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID")),
 		cloudflareAuthToken:        strings.TrimSpace(os.Getenv("CLOUDFLARE_AUTH_TOKEN")),
 		metaAIKey:                  strings.TrimSpace(os.Getenv("MODEL_API_KEY")),

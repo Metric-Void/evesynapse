@@ -1375,6 +1375,12 @@ var pgAbyssalMappingsApplicableIdxSchema string
 //go:embed schema_pg/234_sde_stations_system_idx.sql
 var pgSDEStationsSystemIdxSchema string
 
+// Step 235: human usage analytics tables (signed vs public vs bot vs
+// sign-in entry pages) and Beszel-parity host telemetry columns.
+//
+//go:embed schema_pg/235_admin_usage_and_host_telemetry.sql
+var pgAdminUsageAndHostTelemetrySchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1636,6 +1642,7 @@ func schemaSteps() []schemaStep {
 		{232, "ledger_jobs_bp_idx", pgLedgerJobsBPIdxSchema, ""},
 		{233, "abyssal_mappings_applicable_idx", pgAbyssalMappingsApplicableIdxSchema, ""},
 		{234, "sde_stations_system_idx", pgSDEStationsSystemIdxSchema, ""},
+		{235, "admin_usage_and_host_telemetry", pgAdminUsageAndHostTelemetrySchema, ""},
 	}
 }
 

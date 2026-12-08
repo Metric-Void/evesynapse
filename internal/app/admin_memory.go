@@ -88,9 +88,15 @@ type memoryPart struct {
 type memoryView struct {
 	Parts      []memoryPart
 	Heap       string // Go heap in use
+	HeapAlloc  string // Go live allocated heap
+	Stack      string // Go stack memory in use
+	AppRSS     string // OS process resident set size (/proc/self/statm), sampled alongside MemStats
 	Limit      string // the runtime's soft memory limit
 	FromOS     string // what the runtime holds from the OS
 	Collection string // garbage collections so far
+	HeapBytes  int64
+	RSSBytes   int64
+	LimitBytes int64
 	At         time.Time
 	Age        string // how long ago At was, set per render
 }
@@ -237,9 +243,17 @@ func (app *Application) refreshMemoryBreakdown(now time.Time) {
 		parts = append(parts, surface{"free", "Room under the limit", "the collector works harder as the heap nears the limit", room})
 	}
 
+	rss := sampleProcessRSS()
+	rssText := ""
+	if rss > 0 {
+		rssText = humanBytes(rss)
+	}
 	v := &memoryView{
-		Heap: humanBytes(heap), Limit: humanBytes(limit), FromOS: humanBytes(int64(ms.Sys)),
-		Collection: esi.FormatInt(int64(ms.NumGC)), At: now,
+		Heap: humanBytes(heap), HeapAlloc: humanBytes(int64(ms.HeapAlloc)),
+		Stack: humanBytes(int64(ms.StackInuse)), AppRSS: rssText,
+		Limit: humanBytes(limit), FromOS: humanBytes(int64(ms.Sys)),
+		Collection: esi.FormatInt(int64(ms.NumGC)),
+		HeapBytes:  heap, RSSBytes: rss, LimitBytes: limit, At: now,
 	}
 	x := 0.0
 	for _, p := range parts {

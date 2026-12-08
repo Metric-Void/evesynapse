@@ -40,11 +40,12 @@
 {{end}}
 {{with .Memory}}
 <div class="an-mem" aria-label="Held in memory">
-<p class="an-mem-head"><span>Held in memory</span> <b>{{.Heap}}</b> <small>of a {{.Limit}} limit · {{.FromOS}} from the OS · {{.Collection}} collections · measured <time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></p>
+<p class="an-mem-head"><span>Held in memory</span> <b>{{.Heap}}</b> <small>of a {{.Limit}} limit{{if .AppRSS}} · {{.AppRSS}} process RSS{{end}} · {{.FromOS}} from the OS · {{.Collection}} collections · measured <time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></p>
 <svg class="an-mem-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Memory by surface">{{range .Parts}}<rect class="an-mem-{{.Key}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"><title>{{.Label}}: {{.Size}}</title></rect>{{end}}</svg>
 <ul class="an-mem-parts">{{range .Parts}}<li class="an-mem-{{.Key}}" title="{{.Detail}}"><span>{{.Label}}</span> <b>{{.Size}}</b> <small>{{.Share}}</small></li>{{end}}</ul>
 </div>
 {{end}}
+<p class="an-note prose">Full host CPU, RAM, disk, network, and memory reconciliation live on <a href="/admin/system/">System</a>.</p>
 </section>
 
 <div class="an-grid2">
@@ -60,6 +61,7 @@
 <h2>Top pages · {{.Word}}</h2>
 {{range .TopBars}}<div class="an-bar-row"><span class="an-bar-name{{if .Mono}} an-mono{{end}}">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
 {{end}}{{if .TopNote}}<p class="an-note prose">{{.TopNote}}</p>{{end}}
+<p class="an-note prose">Bot-free human usage split by signed-up and public visitors, peak hours, slowest pages, and real user errors live on <a href="/admin/usage/">Usage</a>.</p>
 </section>
 <section class="card">
 <h2>Activity · {{.Word}}</h2>

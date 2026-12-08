@@ -628,16 +628,20 @@ func (b *analyticsBuild) host(v *analyticsView) {
 		return
 	}
 	type hpt struct {
-		load float64
-		mem  float64
-		mtot int64
+		load    float64
+		loadMax float64
+		cpu     float64
+		cpuMax  float64
+		mem     float64
+		memMax  int64
+		mtot    int64
 	}
 	var pts []hpt
 	b.queries++
 	if b.rng.Hourly {
 		if rs, err := b.app.queries.StatsHostSeriesHours(b.ctx, db.StatsHostSeriesHoursParams{FromTs: b.from, ToTs: b.to}); err == nil {
 			for _, r := range rs {
-				pts = append(pts, hpt{r.Load1, r.MemUsedBytes, r.MemTotalBytes})
+				pts = append(pts, hpt{r.Load1, r.Load1Max, r.CpuPct, r.CpuPctMax, r.MemUsedBytes, r.MemUsedMax, r.MemTotalBytes})
 			}
 		} else {
 			logging.Errorf("admin analytics: host series: %v", err)
@@ -645,7 +649,7 @@ func (b *analyticsBuild) host(v *analyticsView) {
 	} else {
 		if rs, err := b.app.queries.StatsHostSeries(b.ctx, db.StatsHostSeriesParams{FromTs: b.from, ToTs: b.to, StepSeconds: float64(b.rng.Step)}); err == nil {
 			for _, r := range rs {
-				pts = append(pts, hpt{r.Load1, r.MemUsedBytes, r.MemTotalBytes})
+				pts = append(pts, hpt{r.Load1, r.Load1Max, r.CpuPct, r.CpuPctMax, r.MemUsedBytes, r.MemUsedMax, r.MemTotalBytes})
 			}
 		} else {
 			logging.Errorf("admin analytics: host series: %v", err)
@@ -653,39 +657,75 @@ func (b *analyticsBuild) host(v *analyticsView) {
 	}
 	if len(pts) > 0 {
 		loads := make([]float64, len(pts))
+		cpus := make([]float64, len(pts))
 		mems := make([]float64, len(pts))
-		peak, memMax := 0.0, 0.0
+		peakLoad := latest.Load1
+		peakCPU := latest.CpuPct
+		hasCPU := latest.CpuPct > 0
+		memCap := float64(latest.MemTotalBytes)
+		peakMem := latest.MemUsedBytes
 		for i, p := range pts {
 			loads[i] = p.load
-			if p.load > peak {
-				peak = p.load
+			if p.loadMax > peakLoad {
+				peakLoad = p.loadMax
 			}
-			mems[i] = p.mem / 1e9
-			if float64(p.mtot)/1e9 > memMax {
-				memMax = float64(p.mtot) / 1e9
+			if p.load > peakLoad {
+				peakLoad = p.load
+			}
+			cpus[i] = p.cpu
+			if p.cpu > 0 || p.cpuMax > 0 {
+				hasCPU = true
+			}
+			if p.cpuMax > peakCPU {
+				peakCPU = p.cpuMax
+			}
+			if p.cpu > peakCPU {
+				peakCPU = p.cpu
+			}
+			mems[i] = p.mem
+			if p.memMax > peakMem {
+				peakMem = p.memMax
+			}
+			if float64(p.mtot) > memCap {
+				memCap = float64(p.mtot)
 			}
 		}
-		capacity := float64(runtime.NumCPU())
-		loadMax := capacity
-		if peak*1.1 > loadMax {
-			loadMax = peak * 1.1
+		if hasCPU {
+			ref := 80.0
+			v.HostLoadChart = areaChartSVG(cpus, 100, "an-line-a", 560, 130, &ref, "80% CPU", "100%", fmt.Sprintf("%d cores", runtime.NumCPU()))
+			v.HostLoadNote = fmt.Sprintf("CPU · now %.1f%% (app %.1f%%) · peak %.1f%% · load %.2f / %.2f / %.2f.",
+				latest.CpuPct, latest.AppCpuPct, peakCPU, latest.Load1, latest.Load5, latest.Load15)
+		} else {
+			capacity := float64(runtime.NumCPU())
+			loadMax := capacity
+			if peakLoad*1.1 > loadMax {
+				loadMax = peakLoad * 1.1
+			}
+			v.HostLoadChart = areaChartSVG(loads, loadMax, "an-line-a", 560, 130, &capacity,
+				fmt.Sprintf("capacity %d cores", runtime.NumCPU()), fmt.Sprintf("%.1f", loadMax), "")
+			v.HostLoadNote = fmt.Sprintf("Load average · 1m now %.2f · peak %.2f in the window.", latest.Load1, peakLoad)
 		}
-		v.HostLoadChart = areaChartSVG(loads, loadMax, "an-line-a", 560, 130, &capacity,
-			fmt.Sprintf("capacity %d OCPU", runtime.NumCPU()), fmt.Sprintf("%.1f", loadMax), "")
-		if memMax > 0 {
-			v.HostMemChart = areaChartSVG(mems, memMax, "an-line-b", 560, 130, nil, "", fmt.Sprintf("%.0f GB", memMax), "")
+		if memCap > 0 {
+			v.HostMemChart = areaChartSVG(mems, memCap, "an-line-b", 560, 130, nil, "", humanBytes(int64(memCap)), "")
 		}
-		v.HostLoadNote = fmt.Sprintf("Load average · 1m. Now %.2f · peak %.2f in the window.", latest.Load1, peak)
-		v.HostMemNote = fmt.Sprintf("Memory used · of %s. Now %s · app process %s.",
-			humanBytes(latest.MemTotalBytes), humanBytes(latest.MemUsedBytes), humanBytes(latest.AppRssBytes))
+		heapText := ""
+		if latest.HeapInuseBytes > 0 {
+			heapText = fmt.Sprintf(" (Go heap %s)", humanBytes(latest.HeapInuseBytes))
+		}
+		v.HostMemNote = fmt.Sprintf("Host memory · %s of %s (peak %s) · app RSS %s%s.",
+			humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(peakMem),
+			humanBytes(latest.AppRssBytes), heapText)
 	}
 	v.HostFacts = append(v.HostFacts, fmt.Sprintf("Goroutines %s", esi.FormatInt(latest.Goroutines)))
 	if latest.DiskTotalBytes > 0 {
 		v.HostFacts = append(v.HostFacts, fmt.Sprintf("Disk %s of %s", humanBytes(latest.DiskUsedBytes), humanBytes(latest.DiskTotalBytes)))
 	}
+	if latest.SwapTotalBytes > 0 {
+		v.HostFacts = append(v.HostFacts, fmt.Sprintf("Swap %s of %s", humanBytes(latest.SwapUsedBytes), humanBytes(latest.SwapTotalBytes)))
+	}
 	v.HostFacts = append(v.HostFacts,
 		"Uptime "+uptimeText(b.app.startedAt),
-		"Sampled once a minute by the worker, read from /proc")
+		"Sampled once a minute from /proc and runtime.MemStats")
 }
 
 // --- ESI + Activity --------------------------------------------------------------

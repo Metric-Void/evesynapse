@@ -981,6 +981,13 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(app.requireAdmin)
 		r.Get("/", app.handleAdmin)
+		// The Usage tab (admin_usage.go): human-only usage analytics split by
+		// signed-up and public visitors, peak hours, sign-in entry pages,
+		// slow pages, and real user errors.
+		r.Get("/usage/", app.handleAdminUsage)
+		// The System tab (admin_system.go): Beszel-parity host and process
+		// telemetry alongside EveSynapse's app-specific memory breakdown.
+		r.Get("/system/", app.handleAdminSystem)
 		// The ESI Details tab (admin_esi.go): the instance's ESI
 		// traffic and the worker's backlogs, read-only like the rest.
 		r.Get("/esi/", app.handleAdminESI)
