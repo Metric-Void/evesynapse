@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -54,6 +55,19 @@ type esiDetailsView struct {
 	Routes    []esiRouteRow
 	RouteNote string
 
+	CycleChart   template.HTML
+	PhaseBar     template.HTML
+	PhaseSegs    []analyticsPhaseSeg
+	CycleSummary string
+	CycleNote    string
+
+	Fresh     []analyticsFresh
+	FreshNote string
+
+	SwarmPeers []analyticsBar
+	SwarmNote  string
+	Sections   []template.HTML
+
 	Cost string
 }
 
@@ -80,7 +94,26 @@ func (app *Application) buildESIDetails(ctx context.Context, rangeKey string) *e
 	b.esiData = b.esiWindow()
 	v.ESIBars, v.ESINote = b.esiSection()
 	b.routeSection(v)
-	v.Cost = fmt.Sprintf("ESI details: %d queries, %d ms to build. Counts are this instance's own records.",
+
+	// Worker cycles, data freshness, and swarm live alongside ESI telemetry.
+	tmp := &analyticsView{}
+	sum := b.cycleSummary()
+	b.cycleSection(tmp, sum)
+	b.freshness(tmp)
+	b.swarmPanel(tmp)
+	tmp.finishBars()
+	v.CycleChart = tmp.CycleChart
+	v.PhaseBar = tmp.PhaseBar
+	v.PhaseSegs = tmp.PhaseSegs
+	v.CycleSummary = tmp.CycleSummary
+	v.CycleNote = tmp.CycleNote
+	v.Fresh = tmp.Fresh
+	v.FreshNote = tmp.FreshNote
+	v.SwarmPeers = tmp.SwarmPeers
+	v.SwarmNote = tmp.SwarmNote
+	v.Sections = app.moduleSections(ctx, func(m module.Module) []module.PageSection { return m.AdminSections }, nil)
+
+	v.Cost = fmt.Sprintf("ESI & Worker: %d queries, %d ms to build. Counts are this instance's own records.",
 		b.queries, time.Since(b.started).Milliseconds())
 	return v
 }
@@ -237,7 +270,19 @@ func (b *analyticsBuild) nowStrip(v *esiDetailsView) {
 		any = true
 	}
 	if any {
-		v.NowChart = stackedBarsSVG([][]int64{okSeries, errSeries}, []string{"an-s2", "an-s5"}, 1180, 150)
+		nDates := make([]string, 60)
+		for i := 0; i < 60; i++ {
+			nDates[i] = adminTipDate(from.Add(time.Duration(i) * time.Minute))
+		}
+		nTicks := [3]string{
+			adminTimeTick(from, false),
+			adminTimeTick(from.Add(30*time.Minute), false),
+			adminTimeTick(to, false),
+		}
+		v.NowChart = stackedBarsChartSVG([]adminBarSeries{
+			{Label: "Successful", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: okSeries},
+			{Label: "Failed", BarClass: "an-s5", SwatchClass: "an-sw-d", Values: errSeries},
+		}, 1180, 155, nDates, nTicks, "Per minute · last 60 minutes", esi.FormatInt)
 	} else {
 		v.NowNote = "No ESI calls recorded in the last hour yet."
 	}

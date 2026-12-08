@@ -163,9 +163,13 @@ type statPackView struct {
 	// The estimated value's change against its daily close 1, 7 and 30
 	// days back (market_value_moves).
 	ValueChg1, ValueChg7, ValueChg30 trendFigure
-	Volatility                       string // "3.2%": the one volatility figure (swing_30d), "" when none
-	ValueNow                         string // the estimated value, ISK, "" when none
-	Read                             string // a short rule-based read of trend, value and risk (marketRead), "" when too little data
+	MATrend                          trendFigure // VWAP (7d) against VWAP (30d)
+	HoldDays                         int64       // days of the last 7 that 7d VWAP held on that side of 30d
+	Signal                           string      // momentum against the value anchor (markethistory.ReadValueTrend)
+	VsValue                          trendFigure // estimated value against VWAP (7d)
+	Volatility                       string      // "3.2%": the one volatility figure (swing_30d), "" when none
+	ValueNow                         string      // the estimated value, ISK, "" when none
+	Read                             string      // a short rule-based read of trend, value and risk (marketRead), "" when too little data
 	HistoryDays                      int64
 	TradedPerDay                     string // 30-day average traded volume, "" when none recorded
 	Chart                            *bookTrendChart
@@ -234,8 +238,14 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 			view.Volatility = fmt.Sprintf("%.1f%%", swing.Float64)
 		}
 	}
+	view.MATrend = newTrendFigure(own.MaTrendPct)
+	view.HoldDays = own.MoverHoldDays
 	if hasIP && ip.Mark > 0 {
 		view.ValueNow = esi.FormatISK(ip.Mark)
+		if vt, ok := markethistory.ReadValueTrend(ip.Mark, own.TradedAvg7d, own.TradedAvg30d, own.MaTrendPct, swing); ok {
+			view.Signal = vt.Label
+			view.VsValue = newTrendFigure(sql.NullFloat64{Float64: vt.Gap, Valid: true})
+		}
 		view.Read = marketRead(ip.Mark, own.TradedAvg7d, own.TradedAvg30d, ip.AskBest, own.MaTrendPct, swing,
 			pricing.BuySideEmpty(ip), own.AvgDailyVolume30d)
 	}
@@ -561,7 +571,7 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 	}
 	ids := make([]int64, 0, len(ipByRegion))
 	for id := range ipByRegion {
-		if id != globalMarketRegion && !isMadeUpMarketRegion(id) {
+		if id != globalMarketRegion && !isMadeUpMarketRegion(id) && !nonMarketRegion(id) {
 			ids = append(ids, id)
 		}
 	}

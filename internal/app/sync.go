@@ -350,6 +350,7 @@ func (app *Application) handleSyncWarm(w http.ResponseWriter, r *http.Request) {
 		}
 		if ch, err := app.queries.GetCharacter(ctx, want); err == nil {
 			app.markCharacterPriority(ch.CharacterID)
+			app.recordAdminAudit(ctx, "sync.warm", ch.Name, "")
 			back = "/admin/sync/?character=" + strconv.FormatInt(ch.CharacterID, 10)
 		}
 		http.Redirect(w, r, back, http.StatusSeeOther)
@@ -364,6 +365,7 @@ func (app *Application) handleSyncWarm(w http.ResponseWriter, r *http.Request) {
 		for _, ch := range characters {
 			app.markCharacterPriority(ch.CharacterID)
 		}
+		app.recordAdminAudit(ctx, "sync.warm", "Own characters", strconv.Itoa(len(characters))+" characters")
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
@@ -374,6 +376,7 @@ func (app *Application) handleSyncWarm(w http.ResponseWriter, r *http.Request) {
 // runs after each downtime in the worker; this is its manual trigger.
 func (app *Application) handleSyncSDE(w http.ResponseWriter, r *http.Request) {
 	app.startSDECheck("manual")
+	app.recordAdminAudit(r.Context(), "sde.check", "SDE", "")
 	http.Redirect(w, r, "/admin/sync/", http.StatusSeeOther)
 }
 

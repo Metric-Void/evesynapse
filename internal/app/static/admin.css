@@ -59,17 +59,96 @@
    and ink; the note layout around it stays. */
 .an-note.prose { font-size: var(--fs-sm); color: var(--prose); }
 
-/* Chart series: SVG fills and strokes by class, never hex. */
+/* Chart series: SVG fills and strokes by class, never hex.
+   Admin charts ride the site's shared .pchart frame (style.css +
+   app.js) so axis labels scale uniformly, gridlines knock out
+   behind text, and hover/scrub tooltips + synced crosshairs match
+   Market History and Profit Analysis. */
+.an-chart .cdot.pf-hit { fill: var(--accent); fill-opacity: 0; stroke: none; }
+.an-chart .cdot.pf-hit:hover,
+.an-chart .cdot.pf-hit:focus,
+.an-chart .cdot.pf-hit.is-selected { fill-opacity: 0.12; stroke: none; outline: none; }
 .an-s2 { fill: var(--accent); opacity: .95; }
 .an-s3 { fill: var(--muted-2); opacity: .85; }
 .an-s4 { fill: var(--gold); opacity: .85; }
 .an-s5 { fill: var(--danger); opacity: .85; }
-.an-grid { stroke: var(--box-edge); }
-.an-line-a { stroke: var(--accent); stroke-width: 1.6; }
-.an-line-b { stroke: var(--gold); stroke-width: 1.6; }
+.an-grid { stroke: var(--box-edge); stroke-width: 1; }
+.an-line-a { stroke: var(--accent); stroke-width: 1.7; fill: none; }
+.an-line-a-fill { fill: var(--accent); fill-opacity: .16; stroke: none; }
+.an-line-b { stroke: var(--gold); stroke-width: 1.7; fill: none; }
+.an-line-b-fill { fill: var(--gold); fill-opacity: .16; stroke: none; }
+.an-line-c { stroke: var(--success); stroke-width: 1.7; fill: none; }
+.an-line-c-fill { fill: var(--success); fill-opacity: .16; stroke: none; }
+.an-line-d { stroke: var(--danger); stroke-width: 1.7; fill: none; }
+.an-line-d-fill { fill: var(--danger); fill-opacity: .14; stroke: none; }
 .an-ref { stroke: var(--gold); stroke-width: 1; stroke-dasharray: 5 4; }
 .an-svg-note { fill: var(--muted); font-size: var(--fs-2xs); }
 .an-ref-t { fill: var(--gold); }
+
+/* Color swatches shared by chart legends, hover tooltips (.ctip-sw),
+   memory bars, and color keys beside memory table rows. */
+.an-sw-a { background: var(--accent); fill: var(--accent); }
+.an-sw-b { background: var(--gold); fill: var(--gold); }
+.an-sw-c { background: var(--success); fill: var(--success); }
+.an-sw-d { background: var(--danger); fill: var(--danger); }
+.an-sw-cache { background: var(--k-shield); fill: var(--k-shield); }
+.an-sw-muted { background: var(--muted-2); fill: var(--muted-2); }
+.an-sw-free { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); fill: transparent; }
+
+.an-key {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  vertical-align: middle;
+  margin-right: 0.45rem;
+  flex-shrink: 0;
+}
+.an-key.an-mem-key { background: var(--mc); }
+.an-key.an-mem-free { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
+
+/* Overview summary cards: heading with right-aligned link to the
+   category page, plus compact summary metric pairs. */
+.an-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.an-card-head h2 { margin: 0; }
+.an-card-links { display: flex; flex-wrap: wrap; gap: 0.45rem; font-size: var(--fs-xs); }
+.an-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem 0.9rem;
+  margin-bottom: 0.65rem;
+}
+.an-kv .k-l { font-size: var(--fs-2xs); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.an-kv .k-v { font-family: var(--font-num); font-size: var(--fs-xl); color: var(--text-bright); }
+.an-kv .k-s { font-size: var(--fs-xs); color: var(--muted); }
+.an-seg-bar { display: block; width: 100%; height: 0.55rem; border-radius: var(--r-xs); overflow: hidden; background: rgb(255 255 255 / 0.05); margin: 0.45rem 0 0.65rem; }
+
+/* Compact list rows for Overview's Notices and Health & Shield cards so
+   row 3 cards stay crisp, scannable, and matched in height. */
+.an-mini-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.an-mini-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding: 0.38rem 0.5rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-sm);
+  background: var(--glass);
+  font-size: var(--fs-xs);
+}
+.an-mini-main { display: inline-flex; align-items: baseline; gap: 0.4rem; min-width: 0; color: var(--text); text-decoration: none; }
+a.an-mini-main:hover { color: var(--accent); }
+.an-mini-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 19rem; }
+.an-mini-meta { color: var(--muted); font-size: var(--fs-xs); margin-left: auto; }
 
 /* Legend swatches for the traffic classes (the SVG rect fills
    are the .an-sN rules above; an HTML swatch needs a background). */
@@ -161,3 +240,29 @@
 .an-mem-books { --mc: var(--k-tracking); }
 .an-mem-free { --mc: transparent; }
 .an-mem-parts li.an-mem-free::before { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
+
+/* The Audit tab's filter row and paging links (admin_audit.html). */
+.au-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem 0.9rem;
+  margin-bottom: 0.9rem;
+}
+.au-filters :is(select, input) {
+  box-sizing: border-box;
+  height: 2.2rem;
+}
+.au-filters .btn { align-self: flex-end; }
+.au-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.au-pages {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}

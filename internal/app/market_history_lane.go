@@ -12,6 +12,7 @@ package app
 
 import (
 	"context"
+	"net/http"
 	"sort"
 	"time"
 
@@ -23,12 +24,26 @@ import (
 const (
 	// historyLaneTick is how often the history lane runs a pass.
 	historyLaneTick = time.Minute
-	// historyLaneWindow is how many history reads the lane's walk of
-	// every pair runs at once. ESI answers far more (measured: 40k a
-	// minute at 128 at once, flat latency); with history in memory a
-	// window is stored in three statements whatever its size, and at
-	// 64 the dev lane read 8,500 pairs a minute with no errors.
+	// historyLaneWindow is the maximum number of history reads the
+	// lane's walk runs concurrently when ESI answers unthrottled.
 	historyLaneWindow = 64
+	// historyLaneMinWindow is the floor AIMD concurrency drops to when
+	// ESI rate-limits history reads (e.g. post-downtime cache misses).
+	historyLaneMinWindow = 4
+	// historyLaneInitPace and historyLaneMaxPace bound the per-request
+	// pacing delay engaged when ESI returns 429 without bucket headers.
+	historyLaneInitPace = 200 * time.Millisecond
+	historyLaneMaxPace  = time.Second
+	// historyPairRateRetries caps per-pair retries after 429 within a
+	// single walk so a persistently rejected pair cannot loop forever.
+	historyPairRateRetries = 3
+	// historyWalkFlushEvery flushes touched regions mid-walk so Market
+	// Trends and hub confirmations update progressively while a full
+	// post-downtime refresh runs steadily to completion.
+	historyWalkFlushEvery = 2000
+	// historyRouteSample is the normalized path used to query the
+	// market-history route's rate-limit bucket and Retry-After hold.
+	historyRouteSample = "/markets/0/history/"
 	// historyPoolConns caps the history client's connections: the
 	// walk's window, plus room for the waited-on pass and the urgent
 	// drain reading beside it.
@@ -89,6 +104,16 @@ func (app *Application) runHistoryLane(ctx context.Context) {
 func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 	app.pruneMarketHistory(ctx, now)
 	if _, limited := app.warmMarketHistory(ctx, &fetchBudget{left: maxHistoryFetchesPerCycle}); limited {
+		// Only a hard application error limit (420 / ErrorBudgetLow)
+		// aborts the pass; a per-route rate limit lets walkHistoryPairs
+		// pace smoothly past the hold and finish the day's refresh.
+		if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
+			return
+		}
+	}
+	// Paused warming (admin_switches.go) skips the walk of every pair;
+	// the pairs visitors wait on above still fetch.
+	if app.warmingPaused() {
 		return
 	}
 	published := module.HistoryPublishedAt(now)
@@ -167,6 +192,29 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			types = append(types, t)
 		}
 	}()
+	// Adaptive AIMD window and smooth pacing carried across chunks:
+	// when ESI has headroom, run up to historyLaneWindow concurrently;
+	// when a bucket nears its reserve or ESI returns 429 after
+	// downtime, shrink the batch, wait out the refill/Retry-After,
+	// retry the limited pairs, and stream steadily to completion
+	// instead of aborting.
+	win := historyLaneWindow
+	var pacePerReq time.Duration
+	cleanStreak := 0
+	landedSinceFlush := 0
+	sleepCtx := func(d time.Duration) bool {
+		if d <= 0 {
+			return true
+		}
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return true
+		}
+	}
 	for start := 0; start < len(pairs); start += historyLaneStateChunk {
 		end := min(start+historyLaneStateChunk, len(pairs))
 		var due []marketKey
@@ -197,26 +245,114 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 				due = append(due, k)
 			}
 		}
-		for w := 0; w < len(due); w += historyLaneWindow {
+		retries := map[marketKey]int{}
+		var retryQueue []marketKey
+		nextIdx := 0
+		for nextIdx < len(due) || len(retryQueue) > 0 {
 			if ctx.Err() != nil || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
 				return false, nil
 			}
-			window := app.stillFetchable(ctx, due[w:min(w+historyLaneWindow, len(due))])
+			batchCap := app.esi.RouteBurstCap(http.MethodGet, historyRouteSample, win, time.Now())
+			if batchCap < 1 {
+				batchCap = 1
+			}
+			if wait := app.esi.RoutePaceWait(http.MethodGet, historyRouteSample, batchCap*2, time.Now()); wait > 0 {
+				if !sleepCtx(wait) {
+					return false, nil
+				}
+				if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
+					return false, nil
+				}
+				batchCap = app.esi.RouteBurstCap(http.MethodGet, historyRouteSample, win, time.Now())
+				if batchCap < 1 {
+					batchCap = 1
+				}
+			}
+			var rawBatch []marketKey
+			if len(retryQueue) > 0 {
+				take := min(batchCap, len(retryQueue))
+				rawBatch = append(rawBatch, retryQueue[:take]...)
+				retryQueue = retryQueue[take:]
+			}
+			if rem := batchCap - len(rawBatch); rem > 0 && nextIdx < len(due) {
+				take := min(rem, len(due)-nextIdx)
+				rawBatch = append(rawBatch, due[nextIdx:nextIdx+take]...)
+				nextIdx += take
+			}
+			window := app.stillFetchable(ctx, rawBatch)
 			if len(window) == 0 {
 				continue
 			}
+			batchStart := time.Now()
 			app.histFetchMu.Lock()
-			landed, limited := app.fetchHistoryWindow(ctx, window)
+			landed, rateLimited, hardLimited := app.fetchHistoryWindowDetailed(ctx, window)
 			app.histFetchMu.Unlock()
 			for _, k := range landed {
 				touched[k.RegionID] = true
 				landedTypes[k.TypeID] = true
 			}
-			if limited {
+			landedSinceFlush += len(landed)
+			if landedSinceFlush >= historyWalkFlushEvery {
+				app.refreshHistoryRegions(ctx, touched)
+				clear(touched)
+				landedSinceFlush = 0
+			}
+			if hardLimited {
 				return false, nil
+			}
+			if len(rateLimited) > 0 {
+				cleanStreak = 0
+				if win > historyLaneMinWindow {
+					win = max(historyLaneMinWindow, win/2)
+				}
+				for _, k := range rateLimited {
+					if retries[k] < historyPairRateRetries {
+						retries[k]++
+						retryQueue = append(retryQueue, k)
+					} else {
+						missed = true
+					}
+				}
+				wait := app.esi.RoutePaceWait(http.MethodGet, historyRouteSample, win*2, time.Now())
+				if wait == 0 {
+					// Throttled without X-Ratelimit-* headers: engage smooth
+					// per-request pacing so subsequent batches stay under the
+					// origin cap instead of bursting into another 429.
+					if pacePerReq == 0 {
+						pacePerReq = historyLaneInitPace
+					} else {
+						pacePerReq = min(historyLaneMaxPace, pacePerReq*2)
+					}
+					wait = time.Duration(win) * pacePerReq
+				}
+				if !sleepCtx(wait) {
+					return false, nil
+				}
+				continue
 			}
 			if len(landed) < len(window) {
 				missed = true
+			}
+			cleanStreak++
+			if cleanStreak >= 5 {
+				cleanStreak = 0
+				if win < historyLaneWindow {
+					win = min(historyLaneWindow, win+2)
+				}
+				if pacePerReq > 0 {
+					pacePerReq /= 2
+					if pacePerReq < 25*time.Millisecond {
+						pacePerReq = 0
+					}
+				}
+			}
+			if pacePerReq > 0 {
+				target := time.Duration(len(window)) * pacePerReq
+				if rem := target - time.Since(batchStart); rem > 0 {
+					if !sleepCtx(rem) {
+						return false, nil
+					}
+				}
 			}
 		}
 	}

@@ -40,7 +40,8 @@ RETURNING id;
 -- one's text and address. This is the top-bar icon's whole read.
 -- name: ListUnreadNotificationSummary :many
 SELECT DISTINCT ON (kind) kind, title, url,
-       (COUNT(*) OVER (PARTITION BY kind))::bigint AS unread
+       (COUNT(*) OVER (PARTITION BY kind))::bigint AS unread,
+       (MIN(url) OVER (PARTITION BY kind) = MAX(url) OVER (PARTITION BY kind))::boolean AS same_url
 FROM notifications
 WHERE user_id = $1 AND read_at IS NULL
 ORDER BY kind, id DESC;
@@ -50,6 +51,17 @@ SELECT id, user_id, character_id, kind, title, url, created_at, read_at FROM not
 WHERE user_id = $1
 ORDER BY id DESC
 LIMIT $2;
+
+-- name: ListNotificationsByKind :many
+SELECT id, user_id, character_id, kind, title, url, created_at, read_at FROM notifications
+WHERE user_id = $1 AND kind = $2
+ORDER BY id DESC
+LIMIT $3;
+
+-- name: ListNotificationKindsByUser :many
+SELECT DISTINCT kind FROM notifications
+WHERE user_id = $1
+ORDER BY kind;
 
 -- The character sheet's trained-since-last-visit banner: this
 -- pilot's skill rows that are unread, or were read within the

@@ -59,6 +59,15 @@ func (app *Application) probeContractExits(ctx context.Context, now time.Time) {
 	}
 	probed, sold := 0, 0
 	for _, d := range due {
+		// A contract past its expiry can neither confirm as a sale
+		// nor count as a vanish before expiry; drop it locally
+		// instead of spending an ESI 403/404.
+		if !d.ExpiresAt.IsZero() && !now.Before(d.ExpiresAt) {
+			if err := app.queries.DeleteTVContractObservation(ctx, d.ContractID); err != nil {
+				logging.Errorf("true values: exit probes: forget expired %d: %v", d.ContractID, err)
+			}
+			continue
+		}
 		if app.esi.ErrorBudgetLow() || !allowance.Take() {
 			break
 		}

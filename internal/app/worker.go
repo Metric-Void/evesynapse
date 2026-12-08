@@ -536,6 +536,9 @@ func (app *Application) refreshCycle(ctx context.Context) {
 	// worth first, from what is left of the allowance (foresight.go).
 	app.foreseeWars(ctx, time.Now())
 	c.pass("warming ahead of a page view", func() (int, bool) {
+		if app.warmingPaused() {
+			return 0, false
+		}
 		return app.foresightSpend(ctx, c.allowance, time.Now())
 	})
 	clock.mark("foresight", time.Now())

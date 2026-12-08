@@ -44,10 +44,10 @@ const (
 	// corp data by the mapping).
 	corpMappingMaxAge = 24 * time.Hour
 	// roleMissingBackoff is how long a recorded 403 keeps a kind
-	// out of the fetch rotation. Roles change slowly, and every
-	// retry of a role-gated endpoint without the role costs ESI
-	// error budget, so a missing role is asked again once a day.
-	roleMissingBackoff = 24 * time.Hour
+	// out of the fetch rotation when a character's roles snapshot is
+	// not available. Roles change slowly, and every retry without the
+	// role costs ESI error budget, so fallback retries wait a week.
+	roleMissingBackoff = 7 * 24 * time.Hour
 	// fetchErrorBackoff is how long a transient failure of a
 	// name lookup waits before it is tried again.
 	fetchErrorBackoff = 6 * time.Hour
@@ -152,6 +152,51 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 	return refreshed
 }
 
+// corpKindRequiredRoles lists the in-game corporation roles that
+// satisfy kind (Director satisfies every role-gated corp endpoint).
+// Empty for kinds any corporation member can read.
+func corpKindRequiredRoles(kind string) []string {
+	switch kind {
+	case esi.SnapCorpMemberTracking, esi.SnapCorpAssets, esi.SnapCorpKillmails:
+		return []string{"Director"}
+	case esi.SnapCorpOrders:
+		return []string{"Director", "Accountant", "Trader"}
+	case esi.SnapCorpStructures:
+		return []string{"Director", "Station_Manager"}
+	case esi.SnapCorpWallets:
+		return []string{"Director", "Accountant", "Junior_Accountant"}
+	}
+	if _, ok := divisionOfKind(kind); ok {
+		return []string{"Director", "Accountant", "Junior_Accountant"}
+	}
+	return nil
+}
+
+// corpKindRolePermitted checks whether ch can hold the in-game role
+// required for kind before asking ESI: NPC corporations never grant
+// player roles, and a stored SnapCorpRoles snapshot tells us directly
+// whether the character holds any required role. known is false when
+// no roles snapshot is stored yet (callers then fall back to ESI).
+func (app *Application) corpKindRolePermitted(ctx context.Context, characterID, corpID int64, kind string) (permitted, known bool) {
+	req := corpKindRequiredRoles(kind)
+	if len(req) == 0 {
+		return true, true
+	}
+	if npcCorporation(corpID) {
+		return false, true
+	}
+	var roles esi.CharacterRoles
+	if !app.loadCorpSnapshot(ctx, characterID, esi.SnapCorpRoles, &roles) {
+		return true, false
+	}
+	for _, held := range roles.Roles {
+		if slices.Contains(req, held) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
 // fetchCorpKind refreshes one corporation snapshot kind when it is
 // due, recording the outcome. A fresh snapshot or a recorded
 // refusal still in its window skips the ESI call entirely.
@@ -164,11 +209,24 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 		logging.Errorf("worker: read %s snapshot for character %d: %v", kind, ch.CharacterID, serr)
 	}
 
+	permitted, rolesKnown := app.corpKindRolePermitted(ctx, ch.CharacterID, corpID, kind)
+	if !permitted {
+		app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateRoleMissing, corpKindRole(kind))
+		return corpFetchRoleMissing
+	}
+
 	// A recorded refusal backs this kind off instead of retrying
 	// every minute; the pages keep showing the refusal state from
-	// the record in the meantime (fetch_refusal.go).
+	// the record in the meantime (fetch_refusal.go). When the stored
+	// roles snapshot confirms the character now holds the role, clear
+	// a prior role_missing backoff immediately.
 	if app.refusalSettled(ctx, ch.CharacterID, kind) {
-		return corpFetchSkipped
+		if !rolesKnown || len(corpKindRequiredRoles(kind)) == 0 {
+			return corpFetchSkipped
+		}
+		if st, err := app.queries.GetSnapshotFetchState(ctx, db.GetSnapshotFetchStateParams{CharacterID: ch.CharacterID, Kind: kind}); err != nil || st.State != fetchStateRoleMissing {
+			return corpFetchSkipped
+		}
 	}
 
 	// Another member of the corporation may already hold this
@@ -370,6 +428,10 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	if kindExcludedByGrants(scopeSet(ch.Scopes), esi.SnapCorpAssets) {
 		return // the login never granted the corp assets scope: not planned
 	}
+	if permitted, _ := app.corpKindRolePermitted(ctx, ch.CharacterID, corpID, esi.SnapCorpAssets); !permitted {
+		app.recordCorpFetchState(ctx, ch.CharacterID, corpAssetNamesKind, fetchStateRoleMissing, corpKindRole(esi.SnapCorpAssets))
+		return
+	}
 	// Respect a recent refusal or failure on the names endpoint
 	// itself. A 403 means the Director role is missing; a 404
 	// (ESI rejects the whole batch when even one submitted item
@@ -421,11 +483,29 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	}
 
 	splits := corpAssetNameSplitCalls
-	names, invalid, err := app.fetchCorpAssetNamesIsolating(ctx, ch, corpID, missing, &splits)
-	// An item ESI rejects on its own is settled with an empty name,
-	// the unnamed marker every reader of item_names already skips
-	// (the character pass stores unnamed items the same way): its
-	// batch stops failing whole on every pass.
+	names, resolvedIDs, invalid, err := app.fetchCorpAssetNamesIsolating(ctx, ch, corpID, missing, &splits)
+	// Persist every resolved batch (named and unnamed alike) plus any
+	// isolated invalid item before handling a trailing split error, so
+	// successful halves are never re-queried on the next pass.
+	answered := make(map[int64]string, len(names))
+	for _, n := range names {
+		name := n.Name
+		if name == "None" {
+			name = "" // CCP's placeholder for an unnamed item
+		}
+		answered[n.ItemID] = name
+	}
+	stored := 0
+	for _, id := range resolvedIDs {
+		name := answered[id] // absent or "None" settles as unnamed
+		if serr := app.queries.UpsertItemName(ctx, db.UpsertItemNameParams{ItemID: id, Name: name}); serr != nil {
+			logging.Errorf("worker: store item name %d: %v", id, serr)
+			continue
+		}
+		if name != "" {
+			stored++
+		}
+	}
 	for _, id := range invalid {
 		if serr := app.queries.UpsertItemName(ctx, db.UpsertItemNameParams{ItemID: id, Name: ""}); serr != nil {
 			logging.Errorf("worker: settle invalid item %d: %v", id, serr)
@@ -433,6 +513,9 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 	}
 	if len(invalid) > 0 {
 		logging.Infof("worker: corp asset names for corporation %d: %d item(s) ESI no longer resolves, settled as unnamed", corpID, len(invalid))
+	}
+	if stored > 0 {
+		logging.Infof("worker: stored %d corp asset name(s) for corporation %d", stored, corpID)
 	}
 	if err != nil {
 		switch {
@@ -450,21 +533,6 @@ func (app *Application) warmCorpAssetNames(ctx context.Context, ch db.Character,
 		return
 	}
 	app.recordCorpFetchState(ctx, ch.CharacterID, corpAssetNamesKind, fetchStateOK, "")
-
-	stored := 0
-	for _, n := range names {
-		if n.Name == "" || n.Name == "None" {
-			continue // CCP's placeholder for an unnamed item
-		}
-		if err := app.queries.UpsertItemName(ctx, db.UpsertItemNameParams{ItemID: n.ItemID, Name: n.Name}); err != nil {
-			logging.Errorf("worker: store item name %d: %v", n.ItemID, err)
-			continue
-		}
-		stored++
-	}
-	if stored > 0 {
-		logging.Infof("worker: stored %d corp asset name(s) for corporation %d", stored, corpID)
-	}
 }
 
 // storeCorpIndustryRigs records the reaction or manufacturing rig
@@ -623,30 +691,32 @@ const corpAssetNameSplitCalls = 24
 // again, down to the items that fail alone, which come back in
 // invalid. The splitting spends from *splits; once that is gone the
 // rejection is returned as it came.
-func (app *Application) fetchCorpAssetNamesIsolating(ctx context.Context, ch db.Character, corpID int64, ids []int64, splits *int) (names []esi.AssetName, invalid []int64, err error) {
+func (app *Application) fetchCorpAssetNamesIsolating(ctx context.Context, ch db.Character, corpID int64, ids []int64, splits *int) (names []esi.AssetName, resolvedIDs []int64, invalid []int64, err error) {
 	names, err = app.esi.FetchCorpAssetNames(ctx, ch, corpID, ids)
 	if err == nil {
-		return names, nil, nil
+		return names, ids, nil, nil
 	}
 	if code, ok := esi.StatusCode(err); !ok || code != http.StatusNotFound {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(ids) == 1 {
-		return nil, ids, nil
+		return nil, nil, ids, nil
 	}
 	if *splits < 2 {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	*splits -= 2
 	mid := len(ids) / 2
 	for _, half := range [][]int64{ids[:mid], ids[mid:]} {
-		n, bad, herr := app.fetchCorpAssetNamesIsolating(ctx, ch, corpID, half, splits)
-		names, invalid = append(names, n...), append(invalid, bad...)
+		n, okIDs, bad, herr := app.fetchCorpAssetNamesIsolating(ctx, ch, corpID, half, splits)
+		names = append(names, n...)
+		resolvedIDs = append(resolvedIDs, okIDs...)
+		invalid = append(invalid, bad...)
 		if herr != nil {
-			return names, invalid, herr
+			return names, resolvedIDs, invalid, herr
 		}
 	}
-	return names, invalid, nil
+	return names, resolvedIDs, invalid, nil
 }
 
 // warmCorpKillmailDetails warms killmail detail payloads for the

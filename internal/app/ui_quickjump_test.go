@@ -144,11 +144,15 @@ func TestQuickJumpPagesMatchNav(t *testing.T) {
 		}
 		navURLs[href] = true
 	}
-	// The category menus render from sectionNav (nav.go).
+	// The category menus render from sectionNav (nav.go), and the
+	// Admin menu from the Admin tabs (core_admin.go).
 	for _, entries := range sectionNav {
 		for _, e := range entries {
 			navURLs[e.Href] = true
 		}
+	}
+	for _, l := range adminTabs("") {
+		navURLs[l.Href] = true
 	}
 	if len(navURLs) == 0 {
 		t.Fatal("no nav links extracted from base.html")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -112,12 +113,31 @@ type statsEventKey struct {
 	kind   string
 }
 
+type statsUsageKey struct {
+	minute   int64
+	group    string
+	audience string // "signed", "public", "bot", or "signin"
+}
+
+type statsUsageCount struct {
+	requests int64
+	errors   int64
+}
+
+const (
+	usageAudienceSigned = "signed"
+	usageAudiencePublic = "public"
+	usageAudienceBot    = "bot"
+	usageAudienceSignIn = "signin"
+)
+
 // statsRecorder is the in-memory side of the analytics pipeline.
 type statsRecorder struct {
 	mu     sync.Mutex
 	reqs   map[statsReqKey]int64
 	durs   map[statsDurKey]int64
 	events map[statsEventKey]int64
+	usage  map[statsUsageKey]statsUsageCount
 	// backlogs holds the latest measured depth per backlog kind
 	// for the kinds a worker pass counts (the market history
 	// pass); the flush writes the latest value each cycle.
@@ -132,6 +152,7 @@ func newStatsRecorder() *statsRecorder {
 		reqs:     make(map[statsReqKey]int64),
 		durs:     make(map[statsDurKey]int64),
 		events:   make(map[statsEventKey]int64),
+		usage:    make(map[statsUsageKey]statsUsageCount),
 		backlogs: make(map[string]int64),
 	}
 }
@@ -210,6 +231,26 @@ func (app *Application) NoteActivityN(kind string, n int64) { app.recorder().tic
 
 // drain swaps the accumulated counters out; the caller owns the
 // returned maps.
+func (r *statsRecorder) countUsage(group, audience string, isErr bool) {
+	if audience == "" {
+		return
+	}
+	if group == "" {
+		group = "unmatched"
+	}
+	minute := time.Now().Unix() / 60
+	r.mu.Lock()
+	c := r.usage[statsUsageKey{minute, group, audience}]
+	c.requests++
+	if isErr {
+		c.errors++
+	}
+	r.usage[statsUsageKey{minute, group, audience}] = c
+	r.mu.Unlock()
+}
+
+// drain swaps the accumulated counters out; the caller owns the
+// returned maps.
 func (r *statsRecorder) drain() (map[statsReqKey]int64, map[statsDurKey]int64, map[statsEventKey]int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -220,21 +261,181 @@ func (r *statsRecorder) drain() (map[statsReqKey]int64, map[statsDurKey]int64, m
 	return reqs, durs, events
 }
 
+// drainUsage swaps the accumulated audience usage counters out.
+func (r *statsRecorder) drainUsage() map[statsUsageKey]statsUsageCount {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.usage
+	r.usage = make(map[statsUsageKey]statsUsageCount)
+	return u
+}
+
 // countRequestMiddleware counts every request the router serves.
 // It runs after routing, so the route pattern (the route group)
 // is known; the counting itself is two map bumps under a short
 // lock, with no I/O and no allocation beyond the pattern string
 // chi already built.
+type reqUsageTagKey struct{}
+
+// reqUsageTag is attached to each request by countRequests and
+// stamped by trackActivity once the session and prefetch state are
+// known, so usage classification runs without extra middleware or
+// session reads.
+type reqUsageTag struct {
+	signedIn bool
+	prefetch bool
+}
+
+func noteRequestUsageMeta(ctx context.Context, signedIn, prefetch bool) {
+	if tag, ok := ctx.Value(reqUsageTagKey{}).(*reqUsageTag); ok && tag != nil {
+		tag.signedIn = signedIn
+		tag.prefetch = prefetch
+	}
+}
+
+// isUsageNoisePath filters out static assets, background polling,
+// autocomplete JSON, health checks, and admin pages so Usage reports
+// how players actually use the site.
+func isUsageNoisePath(group, rawPath string) bool {
+	p := group
+	if p == "" {
+		p = rawPath
+	}
+	switch {
+	case strings.HasPrefix(p, "/static/"),
+		strings.HasPrefix(p, "/api/"),
+		strings.HasPrefix(p, "/live/"),
+		strings.HasPrefix(p, "/admin/"),
+		strings.HasPrefix(p, "/.well-known/"),
+		strings.HasPrefix(p, "/auth/"),
+		strings.HasPrefix(p, "/sitemap"),
+		strings.HasSuffix(p, "/card.png"),
+		strings.HasSuffix(p, ".json"),
+		strings.Contains(p, "-fragment"),
+		strings.Contains(p, "/suggest"):
+		return true
+	}
+	switch p {
+	case "/favicon.ico", "/sw.js", "/robots.txt", "/healthz", "/status", "/status.json",
+		"/status/freshness", "/notifications/badge", "/sync/page-status",
+		"/home/widgets", "/home/widget/{key}":
+		return true
+	}
+	return false
+}
+
+// isBotUserAgent catches automated clients, crawlers, monitors, and
+// empty User-Agents so public usage reflects real browsers.
+func isBotUserAgent(ua string) bool {
+	u := strings.ToLower(strings.TrimSpace(ua))
+	if u == "" {
+		return true
+	}
+	for _, needle := range []string{
+		"bot", "crawler", "spider", "scraper", "slurp", "headless", "phantomjs",
+		"curl/", "wget/", "python-requests", "python-urllib", "go-http-client",
+		"libwww-perl", "httpclient", "axios/", "node-fetch", "undici",
+		"bingpreview", "facebookexternalhit", "twitterbot", "discordbot",
+		"whatsapp", "telegrambot", "slackbot", "applebot", "semrush",
+		"ahrefs", "mj12bot", "dotbot", "petalbot", "bytespider", "gptbot",
+		"claudebot", "anthropic-ai", "ccbot", "yandex", "baiduspider",
+		"duckduckbot", "uptime", "monitoring", "probe", "check",
+	} {
+		if strings.Contains(u, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeFeaturePath maps a referring URL path (e.g. from ?next= or
+// Referer when starting EVE SSO login) to its feature section.
+func normalizeFeaturePath(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		raw = u.Path
+	} else if idx := strings.IndexByte(raw, '?'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "/auth/") || strings.HasPrefix(raw, "/admin/") || strings.HasPrefix(raw, "/static/") {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(raw, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		return "/"
+	}
+	if len(parts) >= 2 && (parts[0] == "market" || parts[0] == "intel" || parts[0] == "fittings" || parts[0] == "industry" || parts[0] == "contracts" || parts[0] == "corporations") {
+		if parts[1] != "" && strings.Trim(parts[1], "0123456789") != "" {
+			return "/" + parts[0] + "/" + parts[1] + "/"
+		}
+	}
+	return "/" + parts[0] + "/"
+}
+
+// classifyUsageAudience returns ("signed"|"public"|"bot", isRealError)
+// or ("", false) when the request is non-page noise or a prefetch.
+func classifyUsageAudience(r *http.Request, group string, status int, tag *reqUsageTag) (string, bool) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return "", false
+	}
+	if tag != nil && tag.prefetch {
+		return "", false
+	}
+	if isUsageNoisePath(group, r.URL.Path) {
+		return "", false
+	}
+	if group == "" {
+		return usageAudienceBot, false
+	}
+	if tag != nil && tag.signedIn {
+		return usageAudienceSigned, status >= 400
+	}
+	if status == http.StatusForbidden || status == http.StatusTooManyRequests {
+		return usageAudienceBot, false
+	}
+	if isBotUserAgent(r.UserAgent()) {
+		return usageAudienceBot, false
+	}
+	return usageAudiencePublic, status >= 400
+}
+
 func (app *Application) countRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		tag := &reqUsageTag{}
+		r = r.WithContext(context.WithValue(r.Context(), reqUsageTagKey{}, tag))
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		next.ServeHTTP(ww, r)
 		group := ""
 		if rc := chi.RouteContext(r.Context()); rc != nil {
 			group = rc.RoutePattern()
 		}
-		app.recorder().countRequest(group, ww.Status(), time.Since(start))
+		status := ww.Status()
+		if status == 0 {
+			status = http.StatusOK
+		}
+		rec := app.recorder()
+		rec.countRequest(group, status, time.Since(start))
+		if (group == "/auth/login" || r.URL.Path == "/auth/login") && status >= 200 && status < 400 && !isBotUserAgent(r.UserAgent()) {
+			src := normalizeFeaturePath(r.URL.Query().Get("next"))
+			if src == "" {
+				src = normalizeFeaturePath(r.Referer())
+			}
+			if src == "" {
+				src = "/"
+			}
+			rec.countUsage(src, usageAudienceSignIn, false)
+		}
+		if aud, isErr := classifyUsageAudience(r, group, status, tag); aud != "" {
+			rec.countUsage(group, aud, isErr)
+		}
 	})
 }
 
@@ -247,10 +448,150 @@ func (app *Application) countRequests(next http.Handler) http.Handler {
 
 type statsHostSample struct {
 	load1, load5, load15 float64
+	cpuPct, appCPUPct    float64
 	memUsed, memTotal    int64
-	appRSS               int64
+	memCache             int64
+	swapUsed, swapTotal  int64
+	appRSS, heapInuse    int64
 	goroutines           int
 	diskUsed, diskTotal  int64
+	netRxBps, netTxBps   float64
+	diskReadBps          float64
+	diskWriteBps         float64
+}
+
+type hostDeltaPrev struct {
+	mu            sync.Mutex
+	have          bool
+	at            time.Time
+	cpuTotal      uint64
+	cpuIdle       uint64
+	appCPUTicks   uint64
+	netRx, netTx  uint64
+	diskRdSectors uint64
+	diskWrSectors uint64
+}
+
+var hostPrev hostDeltaPrev
+
+// sampleProcessRSS reads this process's resident set size in bytes
+// from /proc/self/statm (0 when unavailable). Shared by sampleHost
+// and refreshMemoryBreakdown so both report the same figure.
+func sampleProcessRSS() int64 {
+	statm, err := os.ReadFile("/proc/self/statm")
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(statm))
+	if len(f) < 2 {
+		return 0
+	}
+	pages, _ := strconv.ParseInt(f[1], 10, 64)
+	return pages * int64(os.Getpagesize())
+}
+
+func readProcCPUTimes() (total, idle uint64, ok bool) {
+	raw, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "cpu ") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			return 0, 0, false
+		}
+		var vals [10]uint64
+		for i := 1; i < len(fields) && i <= len(vals); i++ {
+			v, _ := strconv.ParseUint(fields[i], 10, 64)
+			vals[i-1] = v
+			total += v
+		}
+		idle = vals[3] + vals[4]
+		return total, idle, true
+	}
+	return 0, 0, false
+}
+
+func readSelfCPUTicks() (uint64, bool) {
+	raw, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return 0, false
+	}
+	s := string(raw)
+	closeIdx := strings.LastIndexByte(s, ')')
+	if closeIdx < 0 || closeIdx+2 >= len(s) {
+		return 0, false
+	}
+	fields := strings.Fields(s[closeIdx+2:])
+	if len(fields) <= 12 {
+		return 0, false
+	}
+	utime, _ := strconv.ParseUint(fields[11], 10, 64)
+	stime, _ := strconv.ParseUint(fields[12], 10, 64)
+	return utime + stime, true
+}
+
+func readProcNetDev() (rx, tx uint64, ok bool) {
+	raw, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		iface, rest, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+		iface = strings.TrimSpace(iface)
+		if iface == "" || iface == "lo" {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) < 10 {
+			continue
+		}
+		r, _ := strconv.ParseUint(fields[0], 10, 64)
+		t, _ := strconv.ParseUint(fields[8], 10, 64)
+		rx += r
+		tx += t
+		ok = true
+	}
+	return rx, tx, ok
+}
+
+func isWholeBlockDevice(name string) bool {
+	if name == "" || strings.HasPrefix(name, "loop") || strings.HasPrefix(name, "ram") || strings.HasPrefix(name, "dm-") || strings.HasPrefix(name, "sr") {
+		return false
+	}
+	if strings.HasPrefix(name, "nvme") {
+		return !strings.Contains(name, "p")
+	}
+	last := name[len(name)-1]
+	return last < '0' || last > '9'
+}
+
+func readProcDiskStats() (rdSectors, wrSectors uint64, ok bool) {
+	raw, err := os.ReadFile("/proc/diskstats")
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 10 {
+			continue
+		}
+		if !isWholeBlockDevice(fields[2]) {
+			continue
+		}
+		r, _ := strconv.ParseUint(fields[5], 10, 64)
+		w, _ := strconv.ParseUint(fields[9], 10, 64)
+		rdSectors += r
+		wrSectors += w
+		ok = true
+	}
+	return rdSectors, wrSectors, ok
 }
 
 func sampleHost() (statsHostSample, bool) {
@@ -271,7 +612,7 @@ func sampleHost() (statsHostSample, bool) {
 		*dst = v
 	}
 	if mem, err := os.ReadFile("/proc/meminfo"); err == nil {
-		var total, available int64
+		var total, available, buffers, cached, sreclaim, swapTotal, swapFree int64
 		for _, line := range strings.Split(string(mem), "\n") {
 			f := strings.Fields(line)
 			if len(f) < 2 {
@@ -283,19 +624,86 @@ func sampleHost() (statsHostSample, bool) {
 				total = kb * 1024
 			case "MemAvailable:":
 				available = kb * 1024
+			case "Buffers:":
+				buffers = kb * 1024
+			case "Cached:":
+				cached = kb * 1024
+			case "SReclaimable:":
+				sreclaim = kb * 1024
+			case "SwapTotal:":
+				swapTotal = kb * 1024
+			case "SwapFree:":
+				swapFree = kb * 1024
 			}
 		}
-		s.memTotal, s.memUsed = total, total-available
+		s.memTotal, s.memUsed = total, max(0, total-available)
+		s.memCache = buffers + cached + sreclaim
+		s.swapTotal, s.swapUsed = swapTotal, max(0, swapTotal-swapFree)
 	}
-	if statm, err := os.ReadFile("/proc/self/statm"); err == nil {
-		f := strings.Fields(string(statm))
-		if len(f) >= 2 {
-			pages, _ := strconv.ParseInt(f[1], 10, 64)
-			s.appRSS = pages * int64(os.Getpagesize())
-		}
-	}
+	s.appRSS = sampleProcessRSS()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	s.heapInuse = int64(ms.HeapInuse)
 	s.goroutines = runtime.NumGoroutine()
 	s.diskUsed, s.diskTotal = diskUsage(".")
+
+	now := time.Now()
+	cpuTotal, cpuIdle, hasCPU := readProcCPUTimes()
+	appTicks, hasAppCPU := readSelfCPUTicks()
+	netRx, netTx, hasNet := readProcNetDev()
+	rdSec, wrSec, hasDisk := readProcDiskStats()
+
+	hostPrev.mu.Lock()
+	if hostPrev.have {
+		dt := now.Sub(hostPrev.at).Seconds()
+		if dt > 0.5 {
+			if hasCPU && cpuTotal > hostPrev.cpuTotal {
+				dTot := float64(cpuTotal - hostPrev.cpuTotal)
+				dIdle := float64(0)
+				if cpuIdle >= hostPrev.cpuIdle {
+					dIdle = float64(cpuIdle - hostPrev.cpuIdle)
+				}
+				pct := (dTot - dIdle) / dTot * 100
+				if pct < 0 {
+					pct = 0
+				} else if pct > 100 {
+					pct = 100
+				}
+				s.cpuPct = pct
+			}
+			if hasAppCPU && appTicks >= hostPrev.appCPUTicks {
+				cores := float64(max(1, runtime.NumCPU()))
+				pct := float64(appTicks-hostPrev.appCPUTicks) / (dt * 100.0 * cores) * 100.0
+				if pct > 100 {
+					pct = 100
+				}
+				s.appCPUPct = pct
+			}
+			if hasNet && netRx >= hostPrev.netRx && netTx >= hostPrev.netTx {
+				s.netRxBps = float64(netRx-hostPrev.netRx) / dt
+				s.netTxBps = float64(netTx-hostPrev.netTx) / dt
+			}
+			if hasDisk && rdSec >= hostPrev.diskRdSectors && wrSec >= hostPrev.diskWrSectors {
+				s.diskReadBps = float64(rdSec-hostPrev.diskRdSectors) * 512 / dt
+				s.diskWriteBps = float64(wrSec-hostPrev.diskWrSectors) * 512 / dt
+			}
+		}
+	}
+	hostPrev.have = true
+	hostPrev.at = now
+	if hasCPU {
+		hostPrev.cpuTotal, hostPrev.cpuIdle = cpuTotal, cpuIdle
+	}
+	if hasAppCPU {
+		hostPrev.appCPUTicks = appTicks
+	}
+	if hasNet {
+		hostPrev.netRx, hostPrev.netTx = netRx, netTx
+	}
+	if hasDisk {
+		hostPrev.diskRdSectors, hostPrev.diskWrSectors = rdSec, wrSec
+	}
+	hostPrev.mu.Unlock()
 	return s, true
 }
 
@@ -308,6 +716,7 @@ func sampleHost() (statsHostSample, bool) {
 func (app *Application) flushStats(ctx context.Context, t workerTiming) {
 	rec := app.recorder()
 	reqs, durs, events := rec.drain()
+	usage := rec.drainUsage()
 	families := app.esi.TakeFamilyCounts()
 	routeCounts := app.esi.TakeRouteCounts()
 	now := time.Now().UTC()
@@ -387,12 +796,26 @@ func (app *Application) flushStats(ctx context.Context, t workerTiming) {
 			return
 		}
 	}
+	for k, c := range usage {
+		if err := q.UpsertStatsUsage(ctx, db.UpsertStatsUsageParams{
+			Minute: time.Unix(k.minute*60, 0).UTC(), RouteGroup: k.group, Audience: k.audience,
+			Requests: c.requests, Errors: c.errors,
+		}); err != nil {
+			logging.Errorf("stats: flush usage: %v", err)
+			return
+		}
+	}
 	if hasHost {
 		if err := q.UpsertStatsHost(ctx, db.UpsertStatsHostParams{
 			Minute: minute, Load1: host.load1, Load5: host.load5, Load15: host.load15,
 			MemUsedBytes: host.memUsed, MemTotalBytes: host.memTotal,
 			AppRssBytes: host.appRSS, Goroutines: int64(host.goroutines),
 			DiskUsedBytes: host.diskUsed, DiskTotalBytes: host.diskTotal,
+			CpuPct: host.cpuPct, AppCpuPct: host.appCPUPct,
+			MemCacheBytes: host.memCache, SwapUsedBytes: host.swapUsed,
+			SwapTotalBytes: host.swapTotal, HeapInuseBytes: host.heapInuse,
+			NetRxBps: host.netRxBps, NetTxBps: host.netTxBps,
+			DiskReadBps: host.diskReadBps, DiskWriteBps: host.diskWriteBps,
 		}); err != nil {
 			logging.Errorf("stats: flush host: %v", err)
 			return
@@ -499,7 +922,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 
 	rollCutoff := now.Add(-7 * 24 * time.Hour).Truncate(time.Hour)
 	roll := []func(context.Context, time.Time) error{
-		q.RollupStatsRequests, q.RollupStatsDurations, q.RollupStatsESI, q.RollupStatsESIRoutes,
+		q.RollupStatsRequests, q.RollupStatsUsage, q.RollupStatsDurations, q.RollupStatsESI, q.RollupStatsESIRoutes,
 		q.RollupStatsEvents, q.RollupStatsHost, q.RollupStatsCycles, q.RollupStatsCyclePhases,
 		q.RollupStatsBacklogs,
 	}
@@ -509,7 +932,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 		}
 	}
 	del := []func(context.Context, time.Time) error{
-		q.DeleteStatsRequestsRolled, q.DeleteStatsDurationsRolled, q.DeleteStatsESIRolled, q.DeleteStatsESIRoutesRolled,
+		q.DeleteStatsRequestsRolled, q.DeleteStatsUsageRolled, q.DeleteStatsDurationsRolled, q.DeleteStatsESIRolled, q.DeleteStatsESIRoutesRolled,
 		q.DeleteStatsEventsRolled, q.DeleteStatsHostRolled, q.DeleteStatsCyclesRolled,
 		q.DeleteStatsCyclePhasesRolled, q.DeleteStatsBacklogsRolled,
 	}
@@ -520,7 +943,7 @@ func (app *Application) statsHousekeep(ctx context.Context, q *db.Queries, rec *
 	}
 	pruneCutoff := now.Add(-90 * 24 * time.Hour).Truncate(time.Hour)
 	prune := []func(context.Context, time.Time) error{
-		q.PruneStatsRequestsHourly, q.PruneStatsDurationsHourly, q.PruneStatsESIHourly, q.PruneStatsESIRoutesHourly,
+		q.PruneStatsRequestsHourly, q.PruneStatsUsageHourly, q.PruneStatsDurationsHourly, q.PruneStatsESIHourly, q.PruneStatsESIRoutesHourly,
 		q.PruneStatsEventsHourly, q.PruneStatsHostHourly, q.PruneStatsCyclesHourly,
 		q.PruneStatsCyclePhasesHourly, q.PruneStatsInventory, q.PruneStatsBacklogsHourly,
 	}

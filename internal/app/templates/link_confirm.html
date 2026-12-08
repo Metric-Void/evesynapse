@@ -25,7 +25,7 @@
       <a class="btn{{if .CanCreate}} btn-quiet{{end}}" href="/auth/login">Sign in to my account</a>
     </div>
   </div>
-  {{if not .CanCreate}}<p class="ac-note">This server creates new accounts only for the characters, corporations and alliances its admins list. A character outside them can still join an account that already exists.</p>{{end}}
+  {{if .Paused}}<p class="ac-note">New sign-ups are paused on this server right now. A character can still join an account that already exists.</p>{{else if not .CanCreate}}<p class="ac-note">This server creates new accounts only for the characters, corporations and alliances its admins list. A character outside them can still join an account that already exists.</p>{{end}}
 
   {{else if eq .Kind "move"}}
   <h3>{{.Name}} is linked to a different EveSynapse account</h3>

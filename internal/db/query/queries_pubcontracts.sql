@@ -186,7 +186,7 @@ WHERE contract_id = $1 AND departed_at IS NULL;
 -- selection for good.
 -- name: ListPublicContractsPendingItems :many
 SELECT contract_id, type FROM pub_contracts
-WHERE items_state = 'pending' AND departed_at IS NULL
+WHERE items_state = 'pending' AND departed_at IS NULL AND date_expired > now()
 ORDER BY date_issued DESC, contract_id DESC
 LIMIT $1;
 
@@ -976,6 +976,9 @@ ON CONFLICT (structure_id) DO UPDATE SET refreshed_at = EXCLUDED.refreshed_at;
 
 -- Check which of the given player structure IDs appear in the
 -- mirrored public_structures set (schema 068), in one batched read.
+-- name: HasPublicStructures :one
+SELECT EXISTS (SELECT 1 FROM public_structures)::boolean;
+
 -- name: ListPublicStructureIDsIn :many
 SELECT structure_id
 FROM public_structures

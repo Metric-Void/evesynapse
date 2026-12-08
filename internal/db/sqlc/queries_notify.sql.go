@@ -183,6 +183,32 @@ func (q *Queries) ListBriefingDismissals(ctx context.Context, userID int64) ([]s
 	return items, nil
 }
 
+const listNotificationKindsByUser = `-- name: ListNotificationKindsByUser :many
+SELECT DISTINCT kind FROM notifications
+WHERE user_id = $1
+ORDER BY kind
+`
+
+func (q *Queries) ListNotificationKindsByUser(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, listNotificationKindsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			return nil, err
+		}
+		items = append(items, kind)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationSeenKeys = `-- name: ListNotificationSeenKeys :many
 
 SELECT event_key FROM notification_seen
@@ -233,6 +259,48 @@ type ListNotificationsParams struct {
 
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]Notification, error) {
 	rows, err := q.db.Query(ctx, listNotifications, arg.UserID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Notification
+	for rows.Next() {
+		var i Notification
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CharacterID,
+			&i.Kind,
+			&i.Title,
+			&i.Url,
+			&i.CreatedAt,
+			&i.ReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotificationsByKind = `-- name: ListNotificationsByKind :many
+SELECT id, user_id, character_id, kind, title, url, created_at, read_at FROM notifications
+WHERE user_id = $1 AND kind = $2
+ORDER BY id DESC
+LIMIT $3
+`
+
+type ListNotificationsByKindParams struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+	Limit  int32  `json:"limit"`
+}
+
+func (q *Queries) ListNotificationsByKind(ctx context.Context, arg ListNotificationsByKindParams) ([]Notification, error) {
+	rows, err := q.db.Query(ctx, listNotificationsByKind, arg.UserID, arg.Kind, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -382,17 +450,19 @@ func (q *Queries) ListTrainedBannerDismissals(ctx context.Context, arg ListTrain
 
 const listUnreadNotificationSummary = `-- name: ListUnreadNotificationSummary :many
 SELECT DISTINCT ON (kind) kind, title, url,
-       (COUNT(*) OVER (PARTITION BY kind))::bigint AS unread
+       (COUNT(*) OVER (PARTITION BY kind))::bigint AS unread,
+       (MIN(url) OVER (PARTITION BY kind) = MAX(url) OVER (PARTITION BY kind))::boolean AS same_url
 FROM notifications
 WHERE user_id = $1 AND read_at IS NULL
 ORDER BY kind, id DESC
 `
 
 type ListUnreadNotificationSummaryRow struct {
-	Kind   string `json:"kind"`
-	Title  string `json:"title"`
-	Url    string `json:"url"`
-	Unread int64  `json:"unread"`
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	Url     string `json:"url"`
+	Unread  int64  `json:"unread"`
+	SameUrl bool   `json:"same_url"`
 }
 
 // One row per kind with something unread: how many, and the newest
@@ -411,6 +481,7 @@ func (q *Queries) ListUnreadNotificationSummary(ctx context.Context, userID int6
 			&i.Title,
 			&i.Url,
 			&i.Unread,
+			&i.SameUrl,
 		); err != nil {
 			return nil, err
 		}

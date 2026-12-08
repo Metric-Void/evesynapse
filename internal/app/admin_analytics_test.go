@@ -9,7 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"strings"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -206,7 +206,7 @@ func TestAdminAnalyticsRenders(t *testing.T) {
 		t.Fatalf("GET /admin/: status %d, want 200", code)
 	}
 	mustContain(t, "/admin/ (empty)", body,
-		"Analytics", "No analytics yet", "Data freshness", "Analytics section:", "Held in memory", "Hub order books", "an-mem-bar")
+		"Overview", "Usage", "System", "ESI &amp; Worker", "Accounts &amp; Access", "Held in memory", "an-mem-bar")
 
 	// Seed the stored aggregates the section reads.
 	now := time.Now().UTC()
@@ -260,33 +260,41 @@ func TestAdminAnalyticsRenders(t *testing.T) {
 		t.Fatalf("GET /admin/ (seeded): status %d, want 200", code)
 	}
 	mustContain(t, "/admin/ (seeded)", body,
-		"Traffic", "Worker cycles", "Host", "Growth",
-		"Top pages · 24h", "Activity · 24h", "Data freshness", "Swarm",
-		"Data inventory", "market_orders", "Requests · 24h", "120", "Bot traffic")
-	if strings.Contains(body, "unmatched") {
-		t.Errorf("/admin/ (seeded): the unmatched route group shows under its stored name; want the Bot traffic label")
-	}
-	if strings.Contains(body, "ESI calls ·") {
-		t.Errorf("/admin/ (seeded): the per-family ESI section is still on Analytics; it belongs to the ESI Details tab")
-	}
+		"Overview", "Open Usage", "Open System", "Open ESI &amp; Worker", "Open Accounts")
 
-	// The ESI section lives on the ESI Details tab, with the
-	// right-now strip and the backlog tiles above it.
+	// Full HTTP traffic, growth, and activity live on /admin/usage/.
+	code, body = getPage(t, app, asAdmin, "/admin/usage/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/usage/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/usage/", body,
+		"All HTTP traffic by status", "Account growth", "Feature activity")
+
+	// Host metrics, reconciled memory, and data inventory live on /admin/system/.
+	code, body = getPage(t, app, asAdmin, "/admin/system/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/system/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/system/", body,
+		"CPU: Host vs EveSynapse", "Memory: Host RAM vs EveSynapse", "Data inventory", "market_orders")
+
+	// ESI traffic, worker cycles, data freshness, and swarm live on /admin/esi/.
 	code, body = getPage(t, app, asAdmin, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("GET /admin/esi/: status %d, want 200", code)
 	}
 	mustContain(t, "/admin/esi/", body,
-		"ESI Details", "ESI right now", "Worker backlogs", "ESI calls · 24h",
+		"ESI &amp; Worker", "ESI right now", "Worker backlogs", "Worker cycles · 24h",
+		"Data freshness", "Swarm", "ESI calls · 24h",
 		"No ESI calls recorded in this window yet", "No backlog readings yet")
 
 	// The 30-day range reads the hourly rollups; with none
 	// seeded it answers with the honest notes, not an error.
-	code, body = getPage(t, app, asAdmin, "/admin/?range=30d")
+	code, body = getPage(t, app, asAdmin, "/admin/usage/?range=30d")
 	if code != http.StatusOK {
-		t.Fatalf("GET /admin/?range=30d: status %d, want 200", code)
+		t.Fatalf("GET /admin/usage/?range=30d: status %d, want 200", code)
 	}
-	mustContain(t, "/admin/?range=30d", body, "No requests recorded in this window yet")
+	mustContain(t, "/admin/usage/?range=30d", body, "No HTTP traffic recorded in this window yet")
 	code, body = getPage(t, app, asAdmin, "/admin/esi/?range=30d")
 	if code != http.StatusOK {
 		t.Fatalf("GET /admin/esi/?range=30d: status %d, want 200", code)
@@ -409,4 +417,118 @@ func TestESIDetailsBacklogTiles(t *testing.T) {
 		"Market history pairs due", "7",
 		"Pilot and corporation records to resolve", "3",
 		"995", "&#43;505", "-5")
+}
+
+// classifyUsageAudience separates signed-up humans, public humans, and
+// bots/Ranvia blocks while excluding static, API, admin, and prefetch noise.
+func TestUsageAudienceClassification(t *testing.T) {
+	req := func(path, ua string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		if ua != "" {
+			r.Header.Set("User-Agent", ua)
+		}
+		return r
+	}
+
+	if aud, isErr := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusOK, &reqUsageTag{signedIn: true}); aud != usageAudienceSigned || isErr {
+		t.Errorf("signed-in OK: got (%q, %v), want (signed, false)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusInternalServerError, &reqUsageTag{signedIn: true}); aud != usageAudienceSigned || !isErr {
+		t.Errorf("signed-in 500: got (%q, %v), want (signed, true)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/corporations/1/wallets/", "Mozilla/5.0"), "/corporations/{id}/wallets/", http.StatusForbidden, &reqUsageTag{signedIn: true}); aud != usageAudienceSigned || !isErr {
+		t.Errorf("signed-in 403 on matched route: got (%q, %v), want (signed, true)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusOK, &reqUsageTag{}); aud != usageAudiencePublic || isErr {
+		t.Errorf("public OK: got (%q, %v), want (public, false)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusForbidden, &reqUsageTag{}); aud != usageAudienceBot || isErr {
+		t.Errorf("unauthenticated Ranvia 403: got (%q, %v), want (bot, false)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusTooManyRequests, &reqUsageTag{}); aud != usageAudienceBot || isErr {
+		t.Errorf("unauthenticated 429: got (%q, %v), want (bot, false)", aud, isErr)
+	}
+	if aud, isErr := classifyUsageAudience(req("/market/", "Googlebot/2.1"), "/market/", http.StatusOK, &reqUsageTag{}); aud != usageAudienceBot || isErr {
+		t.Errorf("crawler UA: got (%q, %v), want (bot, false)", aud, isErr)
+	}
+	if aud, _ := classifyUsageAudience(req("/wp-login.php", "Mozilla/5.0"), "", http.StatusNotFound, &reqUsageTag{}); aud != usageAudienceBot {
+		t.Errorf("unmatched probe: got %q, want bot", aud)
+	}
+	if aud, _ := classifyUsageAudience(req("/static/app.js", "Mozilla/5.0"), "/static/*", http.StatusOK, &reqUsageTag{}); aud != "" {
+		t.Errorf("static noise: got %q, want empty", aud)
+	}
+	if aud, _ := classifyUsageAudience(req("/market/", "Mozilla/5.0"), "/market/", http.StatusOK, &reqUsageTag{prefetch: true}); aud != "" {
+		t.Errorf("prefetch noise: got %q, want empty", aud)
+	}
+}
+
+// The Usage and System admin tabs render human-only usage analytics,
+// host metrics, and reconciled CPU/memory tables.
+func TestAdminUsageAndSystemPages(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &countingTransport{})
+	grantTestAdmin(app, fixtureCharA)
+	ctx := context.Background()
+	admin, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create admin account: %v", err)
+	}
+	seedCharacter(t, q, admin.ID, fixtureCharA, "Admin Main")
+	asAdmin := sessionCookie(t, app, admin.ID, fixtureCharA, "Admin Main")
+
+	min := time.Now().UTC().Add(-15 * time.Minute).Truncate(time.Minute)
+	usageRows := []db.UpsertStatsUsageParams{
+		{Minute: min, RouteGroup: "/market/", Audience: usageAudienceSigned, Requests: 80, Errors: 2},
+		{Minute: min, RouteGroup: "/market/", Audience: usageAudiencePublic, Requests: 120, Errors: 1},
+		{Minute: min, RouteGroup: "/market/", Audience: usageAudienceBot, Requests: 5000, Errors: 0},
+		{Minute: min, RouteGroup: "/market/trends/", Audience: usageAudienceSignIn, Requests: 14, Errors: 0},
+		{Minute: min, RouteGroup: "/planner/", Audience: usageAudienceSigned, Requests: 40, Errors: 0},
+	}
+	for _, r := range usageRows {
+		if err := q.UpsertStatsUsage(ctx, r); err != nil {
+			t.Fatalf("seed stats_usage_minute: %v", err)
+		}
+	}
+	if err := q.UpsertStatsDuration(ctx, db.UpsertStatsDurationParams{
+		Minute: min, RouteGroup: "/market/trends/", Bucket: 6, Hits: 25,
+	}); err != nil {
+		t.Fatalf("seed stats_duration_minute: %v", err)
+	}
+	if err := q.UpsertStatsHost(ctx, db.UpsertStatsHostParams{
+		Minute: min, Load1: 0.72, Load5: 0.55, Load15: 0.41,
+		MemUsedBytes: 4 << 30, MemTotalBytes: 16 << 30, AppRssBytes: 420 << 20,
+		DiskUsedBytes: 25 << 30, DiskTotalBytes: 100 << 30, Goroutines: 95,
+		CpuPct: 18.4, AppCpuPct: 6.2, MemCacheBytes: 3 << 30,
+		SwapUsedBytes: 0, SwapTotalBytes: 2 << 30, HeapInuseBytes: 280 << 20,
+		NetRxBps: 512000, NetTxBps: 256000, DiskReadBps: 1048576, DiskWriteBps: 524288,
+	}); err != nil {
+		t.Fatalf("seed stats_host_minute: %v", err)
+	}
+
+	code, body := getPage(t, app, asAdmin, "/admin/usage/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/usage/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/usage/", body,
+		"Human page views · 24h", "240",
+		"Bots &amp; blocked excluded", "5,000",
+		"Peak hours (UTC / EVE time)", "Sign-in entry pages", "Market Trends",
+		"Top pages and features", "Market Browser", "Build Planner",
+		"Slowest pages", "Real user errors")
+
+	for _, aud := range []string{"signed", "public"} {
+		code, _ = getPage(t, app, asAdmin, "/admin/usage/?audience="+aud)
+		if code != http.StatusOK {
+			t.Fatalf("GET /admin/usage/?audience=%s: status %d, want 200", aud, code)
+		}
+	}
+
+	code, body = getPage(t, app, asAdmin, "/admin/system/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/system/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/system/", body,
+		"Host CPU", "18.4%", "Host Memory", "App Memory (RSS)",
+		"Network throughput", "Disk I/O", "Memory reconciliation",
+		"Host RAM", "EveSynapse process and Go runtime",
+		"Runtime and database pool")
 }

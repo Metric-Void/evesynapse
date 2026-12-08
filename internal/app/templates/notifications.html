@@ -10,12 +10,17 @@
   <div class="l-head-act">
     {{if .Unread}}
     <form class="nt-mark-form" method="post" action="/notifications/read">
-      <button type="submit">Mark all read</button>
+      {{if .Kind}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="return" value="/notifications/?kind={{.Kind}}">{{end}}
+      <button type="submit">{{if .Kind}}Mark shown read{{else}}Mark all read{{end}}</button>
     </form>
     {{end}}
     <a class="btn btn-quiet small" href="/settings#notifications">Notification settings</a>
   </div>
 </div>
+
+{{if .Filters}}
+<nav class="pilltabs" aria-label="Filter notifications by type">{{range .Filters}}<a class="pilltab{{if .Active}} on{{end}}" href="{{.Href}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{end}}
 
 {{if .Rows}}
 <section class="l-panel">
@@ -38,7 +43,7 @@
 </section>
 {{else}}
 <section class="l-panel">
-  <p class="ac-empty">Nothing yet. Notifications appear here as things happen: a skill finishes, mail arrives, an extractor stops.</p>
+  {{if .Kind}}<p class="ac-empty">No {{.KindTitle}} notifications yet. <a href="/notifications/">Show all notifications</a>.</p>{{else}}<p class="ac-empty">Nothing yet. Notifications appear here as things happen: a skill finishes, mail arrives, an extractor stops.</p>{{end}}
 </section>
 {{end}}
 {{end}}

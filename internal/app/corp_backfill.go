@@ -52,7 +52,10 @@ func (app *Application) runCorpBackfill(ctx context.Context) {
 		return
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
-	app.corpBackfill.drain(ctx, func(id int64) { app.backfillCorp(ctx, client, id) })
+	app.corpBackfill.drain(ctx, func(id int64) {
+		app.waitWhileWarmingPaused(ctx)
+		app.backfillCorp(ctx, client, id)
+	})
 }
 
 // backfillCorp ingests a corporation's recent kill history from

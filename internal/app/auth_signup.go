@@ -35,6 +35,9 @@ var (
 	// alliance could not be looked up, so the lists could not be
 	// checked. The sign-up is refused rather than waved through.
 	errSignUpUnverified = errors.New("the character's corporation could not be checked")
+	// errSignUpPaused: an admin has paused new sign-ups from the
+	// Admin page (admin_switches.go).
+	errSignUpPaused = errors.New("new sign-ups are paused on this instance")
 )
 
 type esiAffiliation struct {
@@ -174,9 +177,12 @@ func (app *Application) checkAccountAffiliation(ctx context.Context, chars []db.
 }
 
 // mayCreateAccount reports whether a sign-in by characterID may
-// create a new account: nil when it may, errSignUpNotAllowed or
-// errSignUpUnverified when it may not.
+// create a new account: nil when it may, errSignUpPaused,
+// errSignUpNotAllowed or errSignUpUnverified when it may not.
 func (app *Application) mayCreateAccount(ctx context.Context, characterID int64, ownerHash string) error {
+	if app.signUpsPaused() && !app.adminMaySignUp(characterID, ownerHash) {
+		return errSignUpPaused
+	}
 	policy := app.cfg.signUp
 	if !policy.restricted() {
 		return nil
