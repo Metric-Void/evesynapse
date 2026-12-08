@@ -247,6 +247,9 @@ func (app *Application) degradedRouteAreas(ctx context.Context, now time.Time) [
 	seen := map[string]bool{}
 	var areas []string
 	for _, r := range meta.Routes {
+		if !routeAffectsApp(r.Path) {
+			continue
+		}
 		if area := routeAreaName(r.Path); area != "" && !seen[area] {
 			seen[area] = true
 			areas = append(areas, area)
@@ -254,6 +257,34 @@ func (app *Application) degradedRouteAreas(ctx context.Context, now time.Time) [
 	}
 	sort.Strings(areas)
 	return areas
+}
+
+// usedCorpESIRoutes lists the /corporations/ routes EveSynapse reads
+// for core corporation data (normalized without a trailing slash).
+// CCP's /meta/status lists ~49 /corporations/ routes; unused or
+// optional endpoints (starbases, projects, freelance-jobs, medals,
+// skyhooks, asset names, etc.) should not mark corporations degraded.
+var usedCorpESIRoutes = map[string]bool{
+	"/corporations/{corporation_id}":                                 true,
+	"/corporations/{corporation_id}/members":                         true,
+	"/corporations/{corporation_id}/membertracking":                  true,
+	"/corporations/{corporation_id}/wallets":                         true,
+	"/corporations/{corporation_id}/wallets/{division}/journal":      true,
+	"/corporations/{corporation_id}/wallets/{division}/transactions": true,
+	"/corporations/{corporation_id}/orders":                          true,
+	"/corporations/{corporation_id}/assets":                          true,
+	"/corporations/{corporation_id}/structures":                      true,
+	"/corporations/{corporation_id}/contracts":                       true,
+	"/corporations/{corporation_id}/contracts/{contract_id}/items":   true,
+	"/corporations/{corporation_id}/killmails/recent":                true,
+}
+
+func routeAffectsApp(path string) bool {
+	norm := "/" + strings.Trim(path, "/")
+	if strings.HasPrefix(norm, "/corporations/") {
+		return usedCorpESIRoutes[norm]
+	}
+	return true
 }
 
 // routeAreaName names the area a route belongs to in ordinary
