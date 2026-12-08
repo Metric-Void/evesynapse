@@ -48,6 +48,8 @@ type pageData struct {
 	Admin              *adminView
 	// NoticeAdmin is the Admin page's Notices tab (notices.go).
 	NoticeAdmin *noticesAdminView
+	// AdminAudit is the Admin page's Audit tab (admin_audit.go).
+	AdminAudit *adminAuditView
 	// ESIDetails is the Admin page's ESI Details tab
 	// (admin_esi.go).
 	ESIDetails *esiDetailsView
@@ -248,7 +250,7 @@ func sectionForPage(page string) string {
 		// The Sync page is a tab of the Admin page now; it
 		// reads as part of that section.
 		return "admin"
-	case "admin.html", "admin_notices.html", "admin_esi.html", "admin_usage.html", "admin_system.html", "admin_accounts.html":
+	case "admin.html", "admin_notices.html", "admin_esi.html", "admin_usage.html", "admin_system.html", "admin_accounts.html", "admin_audit.html":
 		return "admin"
 	}
 	return ""
@@ -349,7 +351,7 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		}
 	}
 	// One read of the account's characters serves both the header
-	// switcher and the admin check behind the Admin/Sync nav links.
+	// switcher and the admin check behind the Admin nav menu.
 	if shell.LoggedIn && (shell.Switcher == nil || !shell.IsAdmin) {
 		characters := app.sessionCharacters(ctx)
 		if shell.Switcher == nil {
@@ -357,6 +359,15 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		}
 		if !shell.IsAdmin {
 			shell.IsAdmin = app.adminAmong(characters)
+		}
+	}
+	// The sidebar's Admin menu lists the Admin tabs; on an Admin
+	// page it is that page's own strip, so its tab is marked.
+	if shell.IsAdmin {
+		if shell.Section == "admin" && len(shell.SectionTabs) > 0 {
+			shell.AdminNav = shell.SectionTabs
+		} else {
+			shell.AdminNav = adminTabs("")
 		}
 	}
 	for _, entry := range shell.Switcher {

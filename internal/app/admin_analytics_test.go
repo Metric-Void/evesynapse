@@ -463,12 +463,10 @@ func TestUsageAudienceClassification(t *testing.T) {
 }
 
 // The Usage and System admin tabs render human-only usage analytics,
-// Beszel-parity host metrics, reconciled CPU/memory tables, and the
-// optional Beszel link when configured.
+// host metrics, and reconciled CPU/memory tables.
 func TestAdminUsageAndSystemPages(t *testing.T) {
 	app, _, q := buildCorpTestApp(t, &countingTransport{})
 	grantTestAdmin(app, fixtureCharA)
-	app.cfg.beszelURL = "https://beszel.example.com"
 	ctx := context.Background()
 	admin, err := q.CreateUser(ctx)
 	if err != nil {
@@ -532,5 +530,5 @@ func TestAdminUsageAndSystemPages(t *testing.T) {
 		"Host CPU", "18.4%", "Host Memory", "App Memory (RSS)",
 		"Network throughput", "Disk I/O", "Memory reconciliation",
 		"Host RAM", "EveSynapse process and Go runtime",
-		"Runtime and database pool", "Open Beszel", "https://beszel.example.com")
+		"Runtime and database pool")
 }

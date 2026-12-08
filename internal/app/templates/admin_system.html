@@ -5,7 +5,7 @@
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{with .AdminSystem}}
-<p class="an-note prose">Host and EveSynapse process telemetry from /proc and Go runtime readings, sampled together so CPU and memory figures agree. Hover or drag any chart to compare timestamps across panels. Read-only.{{if .BeszelURL}} <a class="btn small" href="{{.BeszelURL}}" target="_blank" rel="noopener">Open Beszel</a>{{end}} <a class="btn small" href="/admin/debug/pprof/">Go pprof</a></p>
+<p class="an-note prose">Host and EveSynapse process telemetry from /proc and Go runtime readings, sampled together so CPU and memory figures agree. Hover or drag any chart to compare timestamps across panels. Read-only. <a class="btn small" href="/admin/debug/pprof/">Go pprof</a></p>
 
 <div class="an-kpis">
 {{range .KPIs}}<div class="an-kpi"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>

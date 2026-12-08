@@ -711,8 +711,8 @@
   }
 
   // The current section, read off the sidebar's synced state:
-  // the marked branch's category, or the marked top-level link's
-  // own section (Home, and the admin utility pair).
+  // the marked branch's category (Admin included), or the marked
+  // top-level link's own section (Home).
   function phoneCurrentSection() {
     var branches = document.querySelectorAll(".sidenav details.branch"), i;
     for (i = 0; i < branches.length; i++) {
@@ -3204,8 +3204,9 @@
     { name: "Admin", url: "/admin/" }
   ];
 
-  // Sync and Admin are for administrators: the menu only has them for
-  // one (base.html), and the palette offers them on the same terms.
+  // Sync and Admin are for administrators: the sidebar's Admin menu is
+  // only there for one (base.html), and the palette offers them on the
+  // same terms.
   // The server refuses the pages to anyone else either way.
   var adminOnlyPages = { "/admin/sync/": true, "/admin/": true };
   var isAdmin = !!document.querySelector(".sidenav-utility");

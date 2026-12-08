@@ -28,10 +28,10 @@ import (
 // adminTabs is the Admin section's tab strip, fed by every
 // admin page's handler to the shared section-tabs band (the
 // pagetabs slot in the page frame, the same mechanism every
-// other section uses). Accounts and Access are anchors into
-// the Admin page's own sections; they are never the current
-// tab. active is the tab key the page belongs to ("analytics",
-// "esi", "sync" or "notices"); the anchors carry no key.
+// other section uses) and to the sidebar's Admin menu
+// (fillShell). active is the tab key the page belongs to
+// ("overview", "usage", "system", "esi", "sync", "accounts",
+// "notices" or "audit"); empty marks none.
 func adminTabs(active string) []module.NavLink {
 	defs := []struct{ key, href, label string }{
 		{"overview", "/admin/", "Overview"},
@@ -41,6 +41,7 @@ func adminTabs(active string) []module.NavLink {
 		{"sync", "/admin/sync/", "Sync"},
 		{"accounts", "/admin/accounts/", "Accounts"},
 		{"notices", "/admin/notices/", "Notices"},
+		{"audit", "/admin/audit/", "Audit"},
 	}
 	tabs := make([]module.NavLink, len(defs))
 	for i, d := range defs {
@@ -268,10 +269,12 @@ func (app *Application) handleAdminMarketAnon(w http.ResponseWriter, r *http.Req
 	}
 	by := app.userID(ctx)
 	if off {
+		app.recordAdminAudit(ctx, "market_anon.off", "Anonymous market access", "")
 		logging.Warnf("admin: account %d turned anonymous market access OFF", by)
 		back("Anonymous market access is now off: the stored book is not served to anonymous visitors and their market views queue no wants, until you turn it back on here.")
 		return
 	}
+	app.recordAdminAudit(ctx, "market_anon.on", "Anonymous market access", "")
 	logging.Warnf("admin: account %d turned anonymous market access ON", by)
 	back("Anonymous market access is now on: anonymous visitors get the stored sweep book and may queue market wants.")
 }
@@ -316,6 +319,11 @@ func (app *Application) handleAdminAccountRemove(w http.ResponseWriter, r *http.
 	case n == 0:
 		back("There is no account with that number.")
 	default:
+		names := make([]string, 0, len(characters))
+		for _, ch := range characters {
+			names = append(names, ch.Name)
+		}
+		app.recordAdminAudit(ctx, "account.remove", "Account "+strconv.FormatInt(id, 10), strings.Join(names, ", "))
 		logging.Warnf("admin: account %d removed account %d and its %s", by, id, humanize.Plural(len(characters), "character"))
 		back("Account " + strconv.FormatInt(id, 10) + " was removed, with its " + humanize.Plural(len(characters), "character") + " and their stored data.")
 	}

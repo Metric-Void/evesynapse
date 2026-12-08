@@ -129,6 +129,17 @@ type AccountLinkChoice struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type AdminAudit struct {
+	ID            int64     `json:"id"`
+	At            time.Time `json:"at"`
+	Action        string    `json:"action"`
+	UserID        int64     `json:"user_id"`
+	CharacterID   int64     `json:"character_id"`
+	CharacterName string    `json:"character_name"`
+	Target        string    `json:"target"`
+	Detail        string    `json:"detail"`
+}
+
 type AdminOwner struct {
 	CharacterID int64     `json:"character_id"`
 	OwnerHash   string    `json:"owner_hash"`

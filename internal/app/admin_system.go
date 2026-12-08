@@ -17,7 +17,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// The Admin System tab (/admin/system/): Beszel-parity host and process
+// The Admin System tab (/admin/system/): host and process
 // monitoring alongside EveSynapse's app-specific memory makeup, DB
 // inventory, DB pool, and Go runtime diagnostics. Host and app resource
 // series are plotted together on the same charts so EveSynapse's share
@@ -110,10 +110,9 @@ func (app *Application) sampleDBHealth(ctx context.Context) dbHealthSnapshot {
 }
 
 type adminSystemView struct {
-	Range     string
-	Word      string
-	Links     []analyticsRangeLink
-	BeszelURL string
+	Range string
+	Word  string
+	Links []analyticsRangeLink
 
 	KPIs []analyticsKPI
 
@@ -178,9 +177,8 @@ func (app *Application) handleAdminSystem(w http.ResponseWriter, r *http.Request
 func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *adminSystemView {
 	b := app.newAnalyticsBuild(ctx, rangeKey, analyticsTotals{})
 	v := &adminSystemView{
-		Range:     b.rng.Key,
-		Word:      b.rng.Word,
-		BeszelURL: app.cfg.beszelURL,
+		Range: b.rng.Key,
+		Word:  b.rng.Word,
 	}
 	for _, r := range analyticsRanges {
 		v.Links = append(v.Links, analyticsRangeLink{Key: r.Key, Label: r.Label, Active: r.Key == b.rng.Key})
@@ -339,7 +337,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 			maxDisk = latest.DiskWriteBps
 		}
 
-		// Top Beszel-parity KPIs.
+		// Top host KPIs.
 		memPct := pctText(latest.MemUsedBytes, latest.MemTotalBytes)
 		diskPct := pctText(latest.DiskUsedBytes, latest.DiskTotalBytes)
 		rssShown := latest.AppRssBytes

@@ -1376,10 +1376,16 @@ var pgAbyssalMappingsApplicableIdxSchema string
 var pgSDEStationsSystemIdxSchema string
 
 // Step 235: human usage analytics tables (signed vs public vs bot vs
-// sign-in entry pages) and Beszel-parity host telemetry columns.
+// sign-in entry pages) and host telemetry columns.
 //
 //go:embed schema_pg/235_admin_usage_and_host_telemetry.sql
 var pgAdminUsageAndHostTelemetrySchema string
+
+// Step 236: the admin audit log (admin_audit), read beside the notice
+// trail on /admin/audit/.
+//
+//go:embed schema_pg/236_admin_audit.sql
+var pgAdminAuditSchema string
 
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
@@ -1643,6 +1649,7 @@ func schemaSteps() []schemaStep {
 		{233, "abyssal_mappings_applicable_idx", pgAbyssalMappingsApplicableIdxSchema, ""},
 		{234, "sde_stations_system_idx", pgSDEStationsSystemIdxSchema, ""},
 		{235, "admin_usage_and_host_telemetry", pgAdminUsageAndHostTelemetrySchema, ""},
+		{236, "admin_audit", pgAdminAuditSchema, ""},
 	}
 }
 

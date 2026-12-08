@@ -240,3 +240,24 @@ a.an-mini-main:hover { color: var(--accent); }
 .an-mem-books { --mc: var(--k-tracking); }
 .an-mem-free { --mc: transparent; }
 .an-mem-parts li.an-mem-free::before { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
+
+/* The Audit tab's filter row and paging links (admin_audit.html). */
+.au-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 0.9rem;
+  margin-bottom: 0.9rem;
+}
+.au-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.au-pages {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}

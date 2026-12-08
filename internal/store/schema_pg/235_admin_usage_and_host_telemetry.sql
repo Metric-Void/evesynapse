@@ -1,5 +1,5 @@
 -- Admin usage split (public vs signed-up minus bots/blocked, real user
--- errors, and sign-in entry pages) and Beszel-parity host telemetry
+-- errors, and sign-in entry pages) and host telemetry
 -- columns on stats_host_minute / stats_host_hourly.
 
 CREATE TABLE IF NOT EXISTS stats_usage_minute (

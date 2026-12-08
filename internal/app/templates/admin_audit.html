@@ -1,0 +1,32 @@
+{{define "title"}}Audit{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<p class="prose">Every change an admin made from these pages: account removals, the anonymous market switch, notices, sync warming and SDE updates. Times are UTC.</p>
+
+{{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+
+{{with .AdminAudit}}
+<section class="card spanall" id="audit">
+<form class="au-filters" method="get" action="/admin/audit/">
+  <label>Action <select name="action" data-autosubmit>{{range .Actions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>Admin <select name="admin" data-autosubmit>{{range .Admins}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>From <input type="date" name="from" value="{{.From}}"></label>
+  <label>To <input type="date" name="to" value="{{.To}}"></label>
+  <button class="btn" type="submit">Filter</button>
+  {{if .Filtered}}<a class="btn btn-quiet" href="/admin/audit/">Clear</a>{{end}}
+</form>
+{{if .Rows}}
+<div class="tw">
+<table class="stat-table">
+  <thead><tr><th>When</th><th>Action</th><th>Target</th><th>Detail</th><th>Admin</th></tr></thead>
+  <tbody>
+  {{range .Rows}}<tr><td>{{.At}}</td><td>{{.Action}}</td><td>{{.Target}}</td><td>{{.Detail}}</td><td>{{if .Character}}{{.Character}}, {{end}}<a href="/admin/accounts/?account={{.Account}}">account {{.Account}}</a></td></tr>
+  {{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="gn-muted">{{if .Filtered}}Nothing matches these filters.{{else}}No admin actions recorded yet.{{end}}</p>{{end}}
+{{if or .Newest .Older}}<p class="au-pages">{{if .Newest}}<a class="btn btn-quiet" href="{{.Newest}}">Newest</a>{{end}}{{if .Older}}<a class="btn btn-quiet" href="{{.Older}}">Older entries</a>{{end}}</p>{{end}}
+</section>
+{{end}}
+{{end}}

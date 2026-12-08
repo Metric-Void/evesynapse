@@ -239,6 +239,7 @@ func (app *Application) handleSDEOverrideUpload(w http.ResponseWriter, r *http.R
 		return
 	}
 	logging.Infof("sde: dump %q uploaded by user %d (%d files, sha256 %s)", label, app.userID(ctx), len(arc.files), arc.sha[:12])
+	app.recordAdminAudit(ctx, "sde.upload", label, fmt.Sprintf("%d files, sha256 %s", len(arc.files), arc.sha[:12]))
 	if !app.startSDEImport("uploaded dump") {
 		app.updateSDEStatus(func(s *sdeStatus) {
 			s.Message = "Upload stored. Another import is running; the next one reads the upload."
@@ -254,6 +255,7 @@ func (app *Application) handleSDEOverrideClear(w http.ResponseWriter, r *http.Re
 		logging.Errorf("sde: clear uploaded dump: %v", err)
 	} else {
 		logging.Infof("sde: uploaded dump removed by user %d", app.userID(r.Context()))
+		app.recordAdminAudit(r.Context(), "sde.clear", "Uploaded SDE dump", "")
 		if !app.startSDEImport("upload removed") {
 			app.updateSDEStatus(func(s *sdeStatus) {
 				s.Message = "Upload removed. Another import is running; run a check afterwards to load the regular dump."

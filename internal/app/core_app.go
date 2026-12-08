@@ -985,7 +985,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		// signed-up and public visitors, peak hours, sign-in entry pages,
 		// slow pages, and real user errors.
 		r.Get("/usage/", app.handleAdminUsage)
-		// The System tab (admin_system.go): Beszel-parity host and process
+		// The System tab (admin_system.go): host and process
 		// telemetry alongside EveSynapse's app-specific memory breakdown.
 		r.Get("/system/", app.handleAdminSystem)
 		// The Accounts tab (core_admin.go): account totals, lookup, removal,
@@ -1011,6 +1011,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.Post("/notices/save", app.handleAdminNoticeSave)
 		r.Post("/notices/retire", app.handleAdminNoticeRetire)
 		r.Post("/notices/preview", app.handleAdminNoticePreview)
+		// The Audit tab (admin_audit.go): every admin write, filterable.
+		r.Get("/audit/", app.handleAdminAudit)
 		// The Go profiler (admin_pprof.go).
 		mountAdminPprof(r)
 	})
