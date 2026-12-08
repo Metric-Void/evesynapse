@@ -65,7 +65,17 @@ func (app *Application) nameableAssets(ctx context.Context, items []esi.Asset) [
 	}
 	var out []int64
 	for _, it := range items {
-		if it.IsSingleton && it.Quantity == 1 && (ships[it.TypeID] || hasContents[it.ItemID]) {
+		if !it.IsSingleton || it.Quantity != 1 {
+			continue
+		}
+		// Corporation offices (type 27, OfficeFolder) and anchored
+		// non-ship space objects (structures, starbases, customs
+		// offices) hold contents but cannot be named via assets/names:
+		// ESI rejects the batch with 404 when they are included.
+		if it.TypeID == 27 || it.LocationFlag == "OfficeFolder" {
+			continue
+		}
+		if ships[it.TypeID] || (hasContents[it.ItemID] && it.LocationType != "solar_system") {
 			out = append(out, it.ItemID)
 		}
 	}

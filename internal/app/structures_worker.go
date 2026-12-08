@@ -85,7 +85,7 @@ func (app *Application) corpStructureIndex(ctx context.Context) corpStructureInd
 // corporation go first, then most recently active; a login
 // predating the scope simply doesn't qualify, the queue waits
 // for a re-link, and pages keep the "#<id>" fallback meanwhile.
-func (app *Application) structureResolverCandidates(pool structureResolverPool, ownerCorpID int64) []db.Character {
+func (app *Application) structureResolverCandidates(pool structureResolverPool, ownerCorpID int64, fallbackCap int) []db.Character {
 	var mates, others []db.Character
 	for _, ch := range pool.characters {
 		if ownerCorpID > 0 && pool.corpOf[ch.CharacterID] == ownerCorpID {
@@ -95,10 +95,10 @@ func (app *Application) structureResolverCandidates(pool structureResolverPool, 
 		}
 	}
 	// Corp-mates of the owner can plausibly see it; anyone else is a
-	// long shot that costs ESI error budget, so at most
-	// maxStructureFallbackResolvers of them are asked.
-	if len(others) > maxStructureFallbackResolvers {
-		others = others[:maxStructureFallbackResolvers]
+	// long shot that costs ESI error budget, so at most fallbackCap of
+	// them are asked.
+	if len(others) > fallbackCap {
+		others = others[:fallbackCap]
 	}
 	return append(mates, others...)
 }
@@ -171,6 +171,15 @@ func (app *Application) resolveStructureNames(ctx context.Context, characters []
 	}
 	corpIdx := app.corpStructureIndex(ctx)
 	resolvers := app.structureResolvers(ctx, characters)
+	hasPub, _ := app.queries.HasPublicStructures(ctx)
+	pubSet := map[int64]bool{}
+	if hasPub {
+		if pubIDs, perr := app.queries.ListPublicStructureIDsIn(ctx, ids); perr == nil {
+			for _, pid := range pubIDs {
+				pubSet[pid] = true
+			}
+		}
+	}
 	refusals, unreachable := 0, 0
 	defer func() {
 		if refusals > 0 || unreachable > 0 {
@@ -207,7 +216,13 @@ idsLoop:
 		// for this structure is not asked again within the
 		// missing window, so each cycle moves on to the next
 		// ones; every refusal costs ESI error budget.
-		candidates := app.structureResolverCandidates(resolvers, corpIdx.owner[id])
+		fallbackCap := maxStructureFallbackResolvers
+		if hasPub && !pubSet[id] && fallbackCap > 1 {
+			// A structure absent from CCP's public list is private;
+			// asking a second stranger only spends another 403.
+			fallbackCap = 1
+		}
+		candidates := app.structureResolverCandidates(resolvers, corpIdx.owner[id], fallbackCap)
 		if len(candidates) == 0 {
 			continue
 		}
