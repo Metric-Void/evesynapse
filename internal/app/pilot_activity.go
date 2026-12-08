@@ -133,7 +133,10 @@ func (app *Application) runPilotBackfill(ctx context.Context) {
 		return
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
-	app.pilotBackfill.drain(ctx, func(id int64) { app.backfillPilot(ctx, client, id) })
+	app.pilotBackfill.drain(ctx, func(id int64) {
+		app.waitWhileWarmingPaused(ctx)
+		app.backfillPilot(ctx, client, id)
+	})
 }
 
 // killInvolvementCutoff returns the moment kill involvement

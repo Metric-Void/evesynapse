@@ -41,6 +41,19 @@
 </form>
 </section>
 
+<section class="card spanall" id="switches">
+<h2>Switches</h2>
+<p class="an-note prose">Each switch takes effect on the next request, needs no restart, stays as set after a restart, and is written to the <a href="/admin/audit/">audit log</a>.</p>
+<div class="tw">
+<table class="stat-table">
+  <thead><tr><th>Switch</th><th>Now</th><th><span class="visually-hidden">Change</span></th></tr></thead>
+  <tbody>
+  {{range .Switches}}<tr><td>{{.Title}}</td><td>{{if .On}}{{.OnText}}{{else}}{{.OffText}}{{end}}</td><td><form method="post" action="/admin/switch"><input type="hidden" name="switch" value="{{.Key}}">{{if .On}}<input type="hidden" name="state" value="off"><button type="submit" class="btn">{{.OffLabel}}</button>{{else}}<input type="hidden" name="state" value="on"><button type="submit" class="btn btn-danger">{{.OnLabel}}</button>{{end}}</form></td></tr>
+  {{end}}</tbody>
+</table>
+</div>
+</section>
+
 <section class="card spanall">
 <h2>Find an account</h2>
 <p class="an-note prose">Type a character's name or id to see the account it belongs to.</p>

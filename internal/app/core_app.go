@@ -625,6 +625,11 @@ type Application struct {
 	// MARKET_ANON boot default at startup, flipped by the Admin
 	// page without a restart.
 	anonMarketOffState atomic.Bool
+	// The Admin page's runtime switches (admin_switches.go), seeded
+	// from their stored settings at startup.
+	signUpsPausedState atomic.Bool
+	heavyToolsOffState atomic.Bool
+	warmingPausedState atomic.Bool
 }
 
 // New opens the database (applying the embedded baseline schema
@@ -698,6 +703,7 @@ func New(cfg Config) (*Application, error) {
 	// Every stored name is in memory before the first request, and
 	// every name learned from here on is kept (entity_names.go).
 	app.loadAnonMarketSetting(context.Background())
+	app.loadAdminSwitches(context.Background())
 	app.loadBotGuardSecret(context.Background())
 	app.loadEntityNames(context.Background())
 	app.names = newNameWriter(app.db)
@@ -868,6 +874,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.sessions.LoadAndSave)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
+	r.Use(app.shedHeavyTools)
 	r.Use(app.trackActivity)
 	r.Use(app.pageWantScopeMiddleware)
 	// The demo account's write safeguards (demo.go): turns away
@@ -1006,6 +1013,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.Get("/suggest", app.handleCharacterSuggest)
 		r.Post("/accounts/remove", app.handleAdminAccountRemove)
 		r.Post("/market-anon", app.handleAdminMarketAnon)
+		// The runtime switches (admin_switches.go).
+		r.Post("/switch", app.handleAdminSwitch)
 		// The Notices tab (notices.go): global banners and their audit trail.
 		r.Get("/notices/", app.handleAdminNotices)
 		r.Post("/notices/save", app.handleAdminNoticeSave)

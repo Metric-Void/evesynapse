@@ -91,6 +91,11 @@ func (app *Application) historyLanePass(ctx context.Context, now time.Time) {
 	if _, limited := app.warmMarketHistory(ctx, &fetchBudget{left: maxHistoryFetchesPerCycle}); limited {
 		return
 	}
+	// Paused warming (admin_switches.go) skips the walk of every pair;
+	// the pairs visitors wait on above still fetch.
+	if app.warmingPaused() {
+		return
+	}
 	published := module.HistoryPublishedAt(now)
 	app.historyLaneMu.Lock()
 	done := app.historyLaneDone.Equal(published)

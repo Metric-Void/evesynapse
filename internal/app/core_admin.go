@@ -82,7 +82,9 @@ type adminView struct {
 	// The anonymous-market switch (market_anon.go): its live
 	// state, and whether a stored setting (rather than the
 	// MARKET_ANON boot default) is what decides it.
-	AnonMarketOff    bool
+	AnonMarketOff bool
+	// Switches are the runtime switches (admin_switches.go).
+	Switches         []adminSwitchView
 	AnonMarketStored bool
 	Newest           []adminAccountRow
 	Empty            []adminAccountRow // accounts with no character linked
@@ -195,6 +197,7 @@ func (app *Application) handleAdminAccounts(w http.ResponseWriter, r *http.Reque
 	}
 
 	view.AnonMarketOff = app.anonMarketBlocked()
+	view.Switches = app.adminSwitchViews()
 	if _, err := app.queries.GetSiteSetting(ctx, siteSettingMarketAnon); err == nil {
 		view.AnonMarketStored = true
 	}
