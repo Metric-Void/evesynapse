@@ -988,6 +988,9 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		// The System tab (admin_system.go): Beszel-parity host and process
 		// telemetry alongside EveSynapse's app-specific memory breakdown.
 		r.Get("/system/", app.handleAdminSystem)
+		// The Accounts tab (core_admin.go): account totals, lookup, removal,
+		// and the anonymous-market switch.
+		r.Get("/accounts/", app.handleAdminAccounts)
 		// The ESI Details tab (admin_esi.go): the instance's ESI
 		// traffic and the worker's backlogs, read-only like the rest.
 		r.Get("/esi/", app.handleAdminESI)

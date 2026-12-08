@@ -102,6 +102,9 @@ type adminUsageView struct {
 	GrowthNote   string
 	ActivityBars []analyticsBar
 
+	RawTraffic     template.HTML
+	RawTrafficNote string
+
 	BotExcluded string
 	Cost        string
 }
@@ -411,7 +414,24 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 			}
 		}
 		if anySeries {
-			v.TrafficChart = stackedBarsSVG(series, []string{"an-s2", "an-ph-warming"}, 1180, 200)
+			dates := make([]string, buckets)
+			for i := 0; i < buckets; i++ {
+				ts := b.from.Add(time.Duration(i) * time.Duration(b.rng.Step) * time.Second)
+				dates[i] = adminTipDate(ts)
+			}
+			xTicks := [3]string{
+				adminTimeTick(b.from, b.rng.Hourly),
+				adminTimeTick(b.from.Add(b.to.Sub(b.from)/2), b.rng.Hourly),
+				adminTimeTick(b.to, b.rng.Hourly),
+			}
+			var barSeries []adminBarSeries
+			if audKey == usageViewTogether || audKey == usageViewSigned {
+				barSeries = append(barSeries, adminBarSeries{Label: "Signed up", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: series[0]})
+			}
+			if audKey == usageViewTogether || audKey == usageViewPublic {
+				barSeries = append(barSeries, adminBarSeries{Label: "Public", BarClass: "an-ph-warming", SwatchClass: "an-sw-c", Values: series[1]})
+			}
+			v.TrafficChart = stackedBarsChartSVG(barSeries, 1180, 200, dates, xTicks, audLbl, esi.FormatInt)
 		} else {
 			v.TrafficNote = "No human page views recorded in this window yet. Counts fill in within a minute as people browse the site."
 		}
@@ -447,7 +467,18 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 		}
 	}
 	if anyHour {
-		v.HourChart = stackedBarsSVG(hourSeries, []string{"an-s2", "an-ph-warming"}, 560, 140)
+		hDates := make([]string, 24)
+		for h := 0; h < 24; h++ {
+			hDates[h] = fmt.Sprintf("%02d:00 UTC (EVE time)", h)
+		}
+		var hSeries []adminBarSeries
+		if audKey == usageViewTogether || audKey == usageViewSigned {
+			hSeries = append(hSeries, adminBarSeries{Label: "Signed up", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: hourSeries[0]})
+		}
+		if audKey == usageViewTogether || audKey == usageViewPublic {
+			hSeries = append(hSeries, adminBarSeries{Label: "Public", BarClass: "an-ph-warming", SwatchClass: "an-sw-c", Values: hourSeries[1]})
+		}
+		v.HourChart = stackedBarsChartSVG(hSeries, 560, 155, hDates, [3]string{"00:00", "12:00 UTC", "23:00"}, "by hour of day", esi.FormatInt)
 		peakH, peakN := 0, int64(0)
 		for h := 0; h < 24; h++ {
 			if n := hourSeries[0][h] + hourSeries[1][h]; n > peakN {
@@ -646,7 +677,7 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 		v.ErrorNote = "4xx and 5xx answers served to real human visitors on matched routes (excludes bot blocks, crawlers, and unmatched probes)."
 	}
 
-	// 8. Reuse Growth chart and Feature Activity counts.
+	// 8. Account growth, feature activity, and full raw HTTP status traffic.
 	tmp := &analyticsView{}
 	b.growth(tmp)
 	b.activitySection(tmp)
@@ -654,6 +685,33 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 	v.GrowthChart = tmp.GrowthChart
 	v.GrowthNote = tmp.GrowthNote
 	v.ActivityBars = tmp.ActivityBars
+
+	raw := b.traffic()
+	if raw.total > 0 && raw.buckets > 0 {
+		rDates := make([]string, raw.buckets)
+		for i := 0; i < raw.buckets; i++ {
+			ts := b.from.Add(time.Duration(i) * time.Duration(b.rng.Step) * time.Second)
+			rDates[i] = adminTipDate(ts)
+		}
+		rTicks := [3]string{
+			adminTimeTick(b.from, b.rng.Hourly),
+			adminTimeTick(b.from.Add(b.to.Sub(b.from)/2), b.rng.Hourly),
+			adminTimeTick(b.to, b.rng.Hourly),
+		}
+		mix := fmt.Sprintf("Total %s · 2xx %s · 3xx %s · 4xx %s · 5xx %s",
+			esi.FormatInt(raw.total),
+			pctText(raw.byClass[2], raw.total), pctText(raw.byClass[3], raw.total),
+			pctText(raw.byClass[4], raw.total), pctText(raw.byClass[5], raw.total))
+		v.RawTraffic = stackedBarsChartSVG([]adminBarSeries{
+			{Label: "2xx served", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: raw.series[0]},
+			{Label: "3xx redirect", BarClass: "an-s3", SwatchClass: "an-sw-muted", Values: raw.series[1]},
+			{Label: "4xx client", BarClass: "an-s4", SwatchClass: "an-sw-b", Values: raw.series[2]},
+			{Label: "5xx server", BarClass: "an-s5", SwatchClass: "an-sw-d", Values: raw.series[3]},
+		}, 1180, 175, rDates, rTicks, mix, esi.FormatInt)
+		v.RawTrafficNote = "All HTTP responses served by the instance (including static assets, API calls, bots, and Ranvia 403/429 blocks), separated from human usage above."
+	} else {
+		v.RawTrafficNote = "No HTTP traffic recorded in this window yet."
+	}
 
 	v.Cost = fmt.Sprintf("Usage tab: %d queries, %d ms to build.", b.queries, time.Since(b.started).Milliseconds())
 	return v

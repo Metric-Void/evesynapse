@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -178,36 +177,6 @@ func (app *Application) newAnalyticsBuild(ctx context.Context, rangeKey string, 
 	return b
 }
 
-func (app *Application) buildAnalytics(ctx context.Context, rangeKey string, totals analyticsTotals) *analyticsView {
-	b := app.newAnalyticsBuild(ctx, rangeKey, totals)
-
-	v := &analyticsView{Range: b.rng.Key, Word: b.rng.Word}
-	for _, r := range analyticsRanges {
-		v.Links = append(v.Links, analyticsRangeLink{Key: r.Key, Label: r.Label, Active: r.Key == b.rng.Key})
-	}
-
-	traffic := b.traffic()
-	b.esiData = b.esiWindow()
-	sum := b.cycleSummary()
-	if traffic.total == 0 && sum.count == 0 {
-		v.EmptyNote = "No analytics yet. The recorder writes its first rows within a minute of the worker running, and this section fills in from there."
-	}
-	b.kpis(v, traffic, sum)
-	b.cycleSection(v, sum)
-	b.host(v)
-	b.activitySection(v)
-	b.growth(v)
-	b.topPages(v)
-	b.freshness(v)
-	b.swarmPanel(v)
-	b.inventory(v)
-	v.finishBars()
-
-	v.Cost = fmt.Sprintf("Analytics section: %d queries, %d ms to build. Counts are this instance's own records.",
-		b.queries, time.Since(b.started).Milliseconds())
-	return v
-}
-
 // finishBars prebuilds the SVG meter for every bar row and the
 // phase split for the cycle section: bar widths are SVG geometry,
 // never an inline style (the CSP allows none).
@@ -266,8 +235,6 @@ type trafficData struct {
 }
 
 var trafficClasses = []int16{2, 3, 4, 5}
-var trafficClassCSS = []string{"an-s2", "an-s3", "an-s4", "an-s5"}
-var trafficClassLabel = []string{"2xx served", "3xx redirect", "4xx client error", "5xx server error"}
 
 func (b *analyticsBuild) traffic() trafficData {
 	out := trafficData{byClass: map[int16]int64{}}
@@ -321,33 +288,6 @@ func (b *analyticsBuild) traffic() trafficData {
 
 // durationsAll reads the whole-site response histogram for the
 // window, in bucket-index order.
-func (b *analyticsBuild) durationsAll() []int64 {
-	hits := make([]int64, len(statsDurationEdgesMs)+1)
-	b.queries++
-	add := func(bucket int16, n int64) {
-		if bucket >= 0 && int(bucket) < len(hits) {
-			hits[bucket] += n
-		}
-	}
-	if b.rng.Hourly {
-		if rs, err := b.app.queries.StatsDurationsAllHours(b.ctx, db.StatsDurationsAllHoursParams{FromTs: b.from, ToTs: b.to}); err == nil {
-			for _, r := range rs {
-				add(r.Bucket, r.Hits)
-			}
-		} else {
-			logging.Errorf("admin analytics: durations: %v", err)
-		}
-	} else {
-		if rs, err := b.app.queries.StatsDurationsAllMinutes(b.ctx, db.StatsDurationsAllMinutesParams{FromTs: b.from, ToTs: b.to}); err == nil {
-			for _, r := range rs {
-				add(r.Bucket, r.Hits)
-			}
-		} else {
-			logging.Errorf("admin analytics: durations: %v", err)
-		}
-	}
-	return hits
-}
 
 // --- Cycles ------------------------------------------------------------------
 
@@ -395,11 +335,13 @@ func (b *analyticsBuild) cycleSection(v *analyticsView, sum cycleSummaryData) {
 		step = 7200
 	}
 	var values []float64
+	var times []time.Time
 	b.queries++
 	if b.rng.Hourly {
 		if rs, err := b.app.queries.StatsCycleSeriesHours(b.ctx, db.StatsCycleSeriesHoursParams{FromTs: b.from, ToTs: b.to}); err == nil {
 			for _, r := range rs {
 				values = append(values, r.AvgMs/1000)
+				times = append(times, r.Bucket)
 			}
 		} else {
 			logging.Errorf("admin analytics: cycle series: %v", err)
@@ -408,21 +350,38 @@ func (b *analyticsBuild) cycleSection(v *analyticsView, sum cycleSummaryData) {
 		if rs, err := b.app.queries.StatsCycleSeries(b.ctx, db.StatsCycleSeriesParams{FromTs: b.from, ToTs: b.to, StepSeconds: float64(step)}); err == nil {
 			for _, r := range rs {
 				values = append(values, r.AvgMs/1000)
+				times = append(times, r.Bucket)
 			}
 		} else {
 			logging.Errorf("admin analytics: cycle series: %v", err)
 		}
 	}
 	if len(values) > 0 {
-		max := 72.0 // seconds; leaves headroom over the cadence line
+		maxVal := 72.0 // seconds; leaves headroom over the cadence line
 		for _, val := range values {
-			if val*1.1 > max {
-				max = val * 1.1
+			if val*1.15 > maxVal {
+				maxVal = val * 1.15
 			}
 		}
+		dates := make([]string, len(times))
+		buckets := make([]string, len(times))
+		for i, ts := range times {
+			dates[i] = adminTipDate(ts)
+			buckets[i] = ts.UTC().Format(time.RFC3339)
+		}
+		xTicks := [3]string{
+			adminTimeTick(times[0], b.rng.Hourly),
+			adminTimeTick(times[len(times)/2], b.rng.Hourly),
+			adminTimeTick(times[len(times)-1], b.rng.Hourly),
+		}
 		ref := 60.0
-		v.CycleChart = areaChartSVG(values, max, "an-line-a", 1180, 200, &ref, "1m cadence",
-			fmt.Sprintf("%ds", int(max+0.5)), "cycle average · "+b.rng.Word)
+		secFmt := func(s float64) string { return fmt.Sprintf("%.1fs", s) }
+		v.CycleChart = multiAreaChartSVG(
+			[]adminChartSeries{{Label: "Cycle average", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: values, Format: secFmt, Fill: true}},
+			maxVal, 1180, 185, &ref, "60s cadence",
+			func(s float64) string { return fmt.Sprintf("%.0fs", s) },
+			buckets, dates, xTicks, "worker cycle duration · "+b.rng.Word,
+		)
 	}
 	b.phases(v)
 	summary := "avg " + shortDuration(time.Duration(sum.avgMs)*time.Millisecond)
@@ -518,84 +477,6 @@ func (b *analyticsBuild) phases(v *analyticsView) {
 
 // --- KPIs --------------------------------------------------------------------
 
-func (b *analyticsBuild) kpis(v *analyticsView, traffic trafficData, sum cycleSummaryData) {
-	if traffic.total > 0 {
-		v.Traffic = stackedBarsSVG(traffic.series, trafficClassCSS, 1180, 240)
-		for i := range trafficClasses {
-			v.Legend = append(v.Legend, analyticsLegendItem{Class: trafficClassCSS[i], Label: trafficClassLabel[i]})
-		}
-		parts := make([]string, 0, len(trafficClasses))
-		for _, class := range trafficClasses {
-			parts = append(parts, fmt.Sprintf("%dxx %s", class, pctText(traffic.byClass[class], traffic.total)))
-		}
-		v.Mix = "Status mix · " + strings.Join(parts, " · ")
-	} else {
-		v.TrafficNote = "No requests recorded in this window yet."
-	}
-
-	hits := b.durationsAll()
-	median, hasMedian := statsPercentileMs(hits, 50)
-	p95, _ := statsPercentileMs(hits, 95)
-
-	rate := float64(traffic.total) / b.rng.Window.Hours()
-	rateText := fmt.Sprintf("about %s an hour", esi.FormatInt(int64(rate+0.5)))
-	if b.rng.Window >= 7*24*time.Hour {
-		rateText = fmt.Sprintf("about %s a day", esi.FormatInt(int64(rate*24+0.5)))
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{
-		Label: "Requests · " + b.rng.Word,
-		Value: esi.FormatInt(traffic.total),
-		Sub:   template.HTML(template.HTMLEscapeString(rateText)),
-	})
-
-	medianText, medianSub := "—", "no requests timed yet"
-	if hasMedian {
-		medianText = msText(median)
-		medianSub = "p95 " + msText(p95)
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{Label: "Median page response", Value: medianText, Sub: template.HTML(template.HTMLEscapeString(medianSub))})
-
-	cycleText, cycleSub := "—", "no cycles recorded yet"
-	if sum.count > 0 {
-		cycleText = shortDuration(time.Duration(sum.avgMs) * time.Millisecond)
-		if sum.avgMs > 60000 {
-			over := time.Duration(sum.avgMs-60000) * time.Millisecond
-			cycleSub = fmt.Sprintf(`<span class="warn">%s over the 1m cadence</span>`, shortDuration(over))
-		} else {
-			cycleSub = "inside the 1m cadence"
-		}
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{Label: "Worker cycle · avg", Value: cycleText, Sub: template.HTML(cycleSub)})
-
-	budget := "error budget healthy"
-	if b.app.esi.HardLimitActive(b.now) {
-		budget = `<span class="warn">error budget limited</span>`
-	} else if b.app.esi.ErrorBudgetLow() {
-		budget = `<span class="warn">error budget low</span>`
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{Label: "ESI errors · " + b.rng.Word, Value: esi.FormatInt(b.esiData.totalErrs), Sub: template.HTML(budget)})
-
-	sessions := int64(0)
-	b.queries++
-	if n, err := b.app.queries.StatsActiveSessions(b.ctx); err == nil {
-		sessions = n
-	} else {
-		logging.Errorf("admin analytics: sessions: %v", err)
-	}
-	seenText := ""
-	if b.totals.OK {
-		seenText = fmt.Sprintf("%s accounts seen today", esi.FormatInt(b.totals.SeenToday))
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{Label: "Active sessions", Value: esi.FormatInt(sessions), Sub: template.HTML(template.HTMLEscapeString(seenText))})
-
-	dbText, dbSub := "—", "no snapshot yet"
-	if size, ok := b.inventoryDB(); ok {
-		dbText = humanBytes(size)
-		dbSub = "from the hourly snapshot"
-	}
-	v.KPIs = append(v.KPIs, analyticsKPI{Label: "Database", Value: dbText, Sub: template.HTML(template.HTMLEscapeString(dbSub))})
-}
-
 // --- Host ----------------------------------------------------------------------
 
 func uptimeText(since time.Time) string {
@@ -610,122 +491,6 @@ func uptimeText(since time.Time) string {
 		return fmt.Sprintf("%dd %dh", days, int(d.Hours())%24)
 	}
 	return shortDuration(d)
-}
-
-func (b *analyticsBuild) host(v *analyticsView) {
-	if m := b.app.memoryBreakdown(); m != nil {
-		view := *m // the stored view is shared; the age is this render's
-		view.Age = ageText(time.Now(), m.At)
-		v.Memory = &view
-	}
-	b.queries++
-	latest, err := b.app.queries.StatsHostLatest(b.ctx)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			logging.Errorf("admin analytics: host latest: %v", err)
-		}
-		v.HostNote = "No host samples yet. The worker samples this host once a minute; where /proc is unavailable this panel stays empty."
-		return
-	}
-	type hpt struct {
-		load    float64
-		loadMax float64
-		cpu     float64
-		cpuMax  float64
-		mem     float64
-		memMax  int64
-		mtot    int64
-	}
-	var pts []hpt
-	b.queries++
-	if b.rng.Hourly {
-		if rs, err := b.app.queries.StatsHostSeriesHours(b.ctx, db.StatsHostSeriesHoursParams{FromTs: b.from, ToTs: b.to}); err == nil {
-			for _, r := range rs {
-				pts = append(pts, hpt{r.Load1, r.Load1Max, r.CpuPct, r.CpuPctMax, r.MemUsedBytes, r.MemUsedMax, r.MemTotalBytes})
-			}
-		} else {
-			logging.Errorf("admin analytics: host series: %v", err)
-		}
-	} else {
-		if rs, err := b.app.queries.StatsHostSeries(b.ctx, db.StatsHostSeriesParams{FromTs: b.from, ToTs: b.to, StepSeconds: float64(b.rng.Step)}); err == nil {
-			for _, r := range rs {
-				pts = append(pts, hpt{r.Load1, r.Load1Max, r.CpuPct, r.CpuPctMax, r.MemUsedBytes, r.MemUsedMax, r.MemTotalBytes})
-			}
-		} else {
-			logging.Errorf("admin analytics: host series: %v", err)
-		}
-	}
-	if len(pts) > 0 {
-		loads := make([]float64, len(pts))
-		cpus := make([]float64, len(pts))
-		mems := make([]float64, len(pts))
-		peakLoad := latest.Load1
-		peakCPU := latest.CpuPct
-		hasCPU := latest.CpuPct > 0
-		memCap := float64(latest.MemTotalBytes)
-		peakMem := latest.MemUsedBytes
-		for i, p := range pts {
-			loads[i] = p.load
-			if p.loadMax > peakLoad {
-				peakLoad = p.loadMax
-			}
-			if p.load > peakLoad {
-				peakLoad = p.load
-			}
-			cpus[i] = p.cpu
-			if p.cpu > 0 || p.cpuMax > 0 {
-				hasCPU = true
-			}
-			if p.cpuMax > peakCPU {
-				peakCPU = p.cpuMax
-			}
-			if p.cpu > peakCPU {
-				peakCPU = p.cpu
-			}
-			mems[i] = p.mem
-			if p.memMax > peakMem {
-				peakMem = p.memMax
-			}
-			if float64(p.mtot) > memCap {
-				memCap = float64(p.mtot)
-			}
-		}
-		if hasCPU {
-			ref := 80.0
-			v.HostLoadChart = areaChartSVG(cpus, 100, "an-line-a", 560, 130, &ref, "80% CPU", "100%", fmt.Sprintf("%d cores", runtime.NumCPU()))
-			v.HostLoadNote = fmt.Sprintf("CPU · now %.1f%% (app %.1f%%) · peak %.1f%% · load %.2f / %.2f / %.2f.",
-				latest.CpuPct, latest.AppCpuPct, peakCPU, latest.Load1, latest.Load5, latest.Load15)
-		} else {
-			capacity := float64(runtime.NumCPU())
-			loadMax := capacity
-			if peakLoad*1.1 > loadMax {
-				loadMax = peakLoad * 1.1
-			}
-			v.HostLoadChart = areaChartSVG(loads, loadMax, "an-line-a", 560, 130, &capacity,
-				fmt.Sprintf("capacity %d cores", runtime.NumCPU()), fmt.Sprintf("%.1f", loadMax), "")
-			v.HostLoadNote = fmt.Sprintf("Load average · 1m now %.2f · peak %.2f in the window.", latest.Load1, peakLoad)
-		}
-		if memCap > 0 {
-			v.HostMemChart = areaChartSVG(mems, memCap, "an-line-b", 560, 130, nil, "", humanBytes(int64(memCap)), "")
-		}
-		heapText := ""
-		if latest.HeapInuseBytes > 0 {
-			heapText = fmt.Sprintf(" (Go heap %s)", humanBytes(latest.HeapInuseBytes))
-		}
-		v.HostMemNote = fmt.Sprintf("Host memory · %s of %s (peak %s) · app RSS %s%s.",
-			humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(peakMem),
-			humanBytes(latest.AppRssBytes), heapText)
-	}
-	v.HostFacts = append(v.HostFacts, fmt.Sprintf("Goroutines %s", esi.FormatInt(latest.Goroutines)))
-	if latest.DiskTotalBytes > 0 {
-		v.HostFacts = append(v.HostFacts, fmt.Sprintf("Disk %s of %s", humanBytes(latest.DiskUsedBytes), humanBytes(latest.DiskTotalBytes)))
-	}
-	if latest.SwapTotalBytes > 0 {
-		v.HostFacts = append(v.HostFacts, fmt.Sprintf("Swap %s of %s", humanBytes(latest.SwapUsedBytes), humanBytes(latest.SwapTotalBytes)))
-	}
-	v.HostFacts = append(v.HostFacts,
-		"Uptime "+uptimeText(b.app.startedAt),
-		"Sampled once a minute from /proc and runtime.MemStats")
 }
 
 // --- ESI + Activity --------------------------------------------------------------
@@ -899,89 +664,6 @@ func (b *analyticsBuild) growth(v *analyticsView) {
 }
 
 // --- Top pages ------------------------------------------------------------------------
-
-func (b *analyticsBuild) topPages(v *analyticsView) {
-	type grow struct {
-		RouteGroup string
-		Requests   int64
-	}
-	var groups []grow
-	b.queries++
-	if b.rng.Hourly {
-		if rs, err := b.app.queries.StatsTopGroupsHours(b.ctx, db.StatsTopGroupsHoursParams{FromTs: b.from, ToTs: b.to, Lim: 10}); err == nil {
-			for _, r := range rs {
-				groups = append(groups, grow{r.RouteGroup, r.Requests})
-			}
-		} else {
-			logging.Errorf("admin analytics: top groups: %v", err)
-		}
-	} else {
-		if rs, err := b.app.queries.StatsTopGroupsMinutes(b.ctx, db.StatsTopGroupsMinutesParams{FromTs: b.from, ToTs: b.to, Lim: 10}); err == nil {
-			for _, r := range rs {
-				groups = append(groups, grow{r.RouteGroup, r.Requests})
-			}
-		} else {
-			logging.Errorf("admin analytics: top groups: %v", err)
-		}
-	}
-	if len(groups) == 0 {
-		v.TopNote = "No page traffic recorded in this window yet."
-		return
-	}
-	groupNames := make([]string, 0, len(groups))
-	for _, g := range groups {
-		groupNames = append(groupNames, g.RouteGroup)
-	}
-	acc := map[string][]int64{}
-	b.queries++
-	collect := func(group string, bucket int16, hits int64) {
-		h := acc[group]
-		if h == nil {
-			h = make([]int64, len(statsDurationEdgesMs)+1)
-			acc[group] = h
-		}
-		if bucket >= 0 && int(bucket) < len(h) {
-			h[bucket] += hits
-		}
-	}
-	if b.rng.Hourly {
-		if rs, err := b.app.queries.StatsDurationsForGroupsHours(b.ctx, db.StatsDurationsForGroupsHoursParams{FromTs: b.from, ToTs: b.to, Groups: groupNames}); err == nil {
-			for _, r := range rs {
-				collect(r.RouteGroup, r.Bucket, r.Hits)
-			}
-		} else {
-			logging.Errorf("admin analytics: group durations: %v", err)
-		}
-	} else {
-		if rs, err := b.app.queries.StatsDurationsForGroupsMinutes(b.ctx, db.StatsDurationsForGroupsMinutesParams{FromTs: b.from, ToTs: b.to, Groups: groupNames}); err == nil {
-			for _, r := range rs {
-				collect(r.RouteGroup, r.Bucket, r.Hits)
-			}
-		} else {
-			logging.Errorf("admin analytics: group durations: %v", err)
-		}
-	}
-	var max int64
-	for _, g := range groups {
-		if g.Requests > max {
-			max = g.Requests
-		}
-	}
-	for _, g := range groups {
-		val := esi.FormatInt(g.Requests)
-		if m, ok := statsPercentileMs(acc[g.RouteGroup], 50); ok {
-			val += " · " + msText(m)
-		}
-		name := g.RouteGroup
-		if name == "unmatched" {
-			// Requests that matched no route: probes and scans
-			// asking for pages the app does not have.
-			name = "Bot traffic"
-		}
-		v.TopBars = append(v.TopBars, analyticsBar{Name: name, Mono: true, Pct: barPct(g.Requests, max), Value: val})
-	}
-	v.TopNote = "Route template, requests, median response."
-}
 
 // --- Freshness ---------------------------------------------------------------------------
 

@@ -150,12 +150,12 @@ func TestCharacterSuggest(t *testing.T) {
 // Nobody's scopes or datasets are printed unasked.
 func TestAdminShowsOneAccount(t *testing.T) {
 	f := newLookupFixture(t)
-	code, body := getPage(t, f.app, f.cookie, "/admin/")
+	code, body := getPage(t, f.app, f.cookie, "/admin/accounts/")
 	if code != http.StatusOK {
-		t.Fatalf("GET /admin/: %d", code)
+		t.Fatalf("GET /admin/accounts/: %d", code)
 	}
-	mustContain(t, "/admin/", body, "<h2>Overview</h2>", "<tr><td>Accounts</td><td>2</td></tr>", "<tr><td>Linked characters</td><td>3</td></tr>",
-		`<a href="/admin/" class="active" aria-current="page">Analytics</a>`, `<a href="/admin/sync/">Sync</a>`,
+	mustContain(t, "/admin/accounts/", body, "<h2>Overview</h2>", "<tr><td>Accounts</td><td>2</td></tr>", "<tr><td>Linked characters</td><td>3</td></tr>",
+		`<a href="/admin/accounts/" class="active" aria-current="page">Accounts</a>`, `<a href="/admin/sync/">Sync</a>`,
 		"<h2>Find an account</h2>", `<input type="search" name="q" id="admin-q"`, "<h2>Newest accounts</h2>", `href="/admin/sync/"`)
 	for _, gone := range []string{"Zed Hauler", "Fixture Alpha</td>", "esi-", "Snapshot cache", "Background jobs"} {
 		if strings.Contains(body, gone) {
@@ -166,7 +166,7 @@ func TestAdminShowsOneAccount(t *testing.T) {
 	if _, err := f.app.db.ExecContext(context.Background(), `UPDATE characters SET scopes = 'esi-skills.read_skills.v1 esi-wallet.read_character_wallet.v1' WHERE character_id = 90000003`); err != nil {
 		t.Fatal(err)
 	}
-	_, body = getPage(t, f.app, f.cookie, "/admin/?q=90000003")
+	_, body = getPage(t, f.app, f.cookie, "/admin/accounts/?q=90000003")
 	mustContain(t, "an account", body, "<h3>Account ", "<strong>Zed Hauler II</strong>", "<td>Zed Hauler</td>",
 		`<a href="/admin/sync/?character=90000002">Sync</a>`,
 		// What a character granted is there, folded away until asked for.
@@ -180,9 +180,9 @@ func TestAdminShowsOneAccount(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, body = getPage(t, f.app, f.cookie, "/admin/?account="+strconv.FormatInt(f.other.ID, 10))
+	_, body = getPage(t, f.app, f.cookie, "/admin/accounts/?account="+strconv.FormatInt(f.other.ID, 10))
 	mustContain(t, "by account id", body, "No: its EVE sign-in has expired or was revoked", "<tr><td>Not syncing (have to sign in again)</td><td><strong>1</strong></td></tr>")
-	_, body = getPage(t, f.app, f.cookie, "/admin/?account=999999")
+	_, body = getPage(t, f.app, f.cookie, "/admin/accounts/?account=999999")
 	mustContain(t, "no such account", body, "No account has that id.")
 }
 
@@ -237,11 +237,11 @@ func TestAdminRemovesAnAccount(t *testing.T) {
 		return newFormRequest(t, f.app, cookie, "/admin/accounts/remove", url.Values{"account": {account}, "confirm": {confirm}}).Code
 	}
 
-	_, body := getPage(t, f.app, f.cookie, "/admin/")
-	mustContain(t, "/admin/", body, "<h2>Accounts with no characters</h2>", `<a href="/admin/?account=`+id(empty.ID)+`">`)
-	_, body = getPage(t, f.app, f.cookie, "/admin/?account="+id(f.other.ID))
+	_, body := getPage(t, f.app, f.cookie, "/admin/accounts/")
+	mustContain(t, "/admin/accounts/", body, "<h2>Accounts with no characters</h2>", `<a href="/admin/accounts/?account=`+id(empty.ID)+`">`)
+	_, body = getPage(t, f.app, f.cookie, "/admin/accounts/?account="+id(f.other.ID))
 	mustContain(t, "another account", body, `action="/admin/accounts/remove"`, "Remove this account")
-	_, body = getPage(t, f.app, f.cookie, "/admin/?account="+id(f.admin.ID))
+	_, body = getPage(t, f.app, f.cookie, "/admin/accounts/?account="+id(f.admin.ID))
 	if strings.Contains(body, `action="/admin/accounts/remove"`) {
 		t.Fatal("the reader's own account is offered for removal")
 	}

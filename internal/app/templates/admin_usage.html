@@ -17,16 +17,13 @@
 <section class="card spanall">
 <h2>Human traffic · {{.Word}}</h2>
 {{if .TrafficChart}}{{.TrafficChart}}
-<div class="an-legend"><span><i class="an-s2"></i>Signed up</span><span><i class="an-ph-warming"></i>Public</span><span class="an-mix">{{.AudienceLbl}}</span></div>
 {{else}}<p class="an-note prose">{{.TrafficNote}}</p>{{end}}
 </section>
 
 <div class="an-grid2">
 <section class="card">
 <h2>Peak hours (UTC / EVE time) · {{.Word}}</h2>
-{{if .HourChart}}{{.HourChart}}
-<div class="an-legend"><span><i class="an-s2"></i>Signed up</span><span><i class="an-ph-warming"></i>Public</span></div>
-{{end}}
+{{if .HourChart}}{{.HourChart}}{{end}}
 <p class="an-note prose">{{.HourNote}}</p>
 </section>
 <section class="card">
@@ -89,6 +86,12 @@
 {{end}}<p class="an-note prose">Completed actions recorded in the database during this window (fittings, plans, appraisals, battles, killmails, and mail).</p>
 </section>
 </div>
+
+<section class="card spanall">
+<h2>All HTTP traffic by status · {{.Word}}</h2>
+{{if .RawTraffic}}{{.RawTraffic}}{{end}}
+<p class="an-note prose">{{.RawTrafficNote}}</p>
+</section>
 
 <p class="an-note prose">{{.Cost}}</p>
 {{end}}

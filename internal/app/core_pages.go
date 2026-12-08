@@ -53,6 +53,8 @@ type pageData struct {
 	ESIDetails *esiDetailsView
 	// AdminUsage is the Admin page's Usage tab (admin_usage.go).
 	AdminUsage *adminUsageView
+	// AdminOverview is the Admin page's Overview tab (admin_overview.go).
+	AdminOverview *adminOverviewView
 	// AdminSystem is the Admin page's System tab (admin_system.go).
 	AdminSystem *adminSystemView
 
@@ -246,7 +248,7 @@ func sectionForPage(page string) string {
 		// The Sync page is a tab of the Admin page now; it
 		// reads as part of that section.
 		return "admin"
-	case "admin.html", "admin_notices.html", "admin_esi.html", "admin_usage.html", "admin_system.html":
+	case "admin.html", "admin_notices.html", "admin_esi.html", "admin_usage.html", "admin_system.html", "admin_accounts.html":
 		return "admin"
 	}
 	return ""

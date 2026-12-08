@@ -5,7 +5,7 @@
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{with .AdminSystem}}
-<p class="an-note prose">Host and process telemetry from this server's own /proc and Go runtime readings, sampled together so CPU and memory numbers agree. Read-only.{{if .BeszelURL}} <a class="btn small" href="{{.BeszelURL}}" target="_blank" rel="noopener">Open Beszel</a>{{end}} <a class="btn small" href="/admin/debug/pprof/">Go pprof</a></p>
+<p class="an-note prose">Host and EveSynapse process telemetry from /proc and Go runtime readings, sampled together so CPU and memory figures agree. Hover or drag any chart to compare timestamps across panels. Read-only.{{if .BeszelURL}} <a class="btn small" href="{{.BeszelURL}}" target="_blank" rel="noopener">Open Beszel</a>{{end}} <a class="btn small" href="/admin/debug/pprof/">Go pprof</a></p>
 
 <div class="an-kpis">
 {{range .KPIs}}<div class="an-kpi"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
@@ -19,7 +19,7 @@
 {{else}}
 <div class="an-grid2">
 <section class="card">
-<h2>Host CPU · {{.Word}}</h2>
+<h2>CPU: Host vs EveSynapse · {{.Word}}</h2>
 {{if .CPUChart}}{{.CPUChart}}{{end}}
 <p class="an-note prose">{{.CPUNote}}</p>
 </section>
@@ -32,12 +32,12 @@
 
 <div class="an-grid2">
 <section class="card">
-<h2>Host memory · {{.Word}}</h2>
+<h2>Memory: Host RAM vs EveSynapse · {{.Word}}</h2>
 {{if .MemChart}}{{.MemChart}}{{end}}
 <p class="an-note prose">{{.MemNote}}</p>
 </section>
 <section class="card">
-<h2>App memory (RSS) · {{.Word}}</h2>
+<h2>App memory: RSS vs Go heap · {{.Word}}</h2>
 {{if .AppMemChart}}{{.AppMemChart}}{{end}}
 <p class="an-note prose">{{.AppMemNote}}</p>
 </section>
@@ -59,26 +59,28 @@
 
 <section class="card spanall">
 <h2>Memory reconciliation</h2>
-<p class="an-note prose">Host RAM is the whole machine (including Postgres and OS page cache). Process RSS is what Linux keeps resident for the EveSynapse binary. Go Heap in use is the managed Go memory inside that process against GOMEMLIMIT.</p>
+<p class="an-note prose">Host RAM is the whole server (including Postgres and OS page cache). Process RSS is what Linux keeps resident for EveSynapse. Go Heap in use is managed Go memory against GOMEMLIMIT.</p>
 <div class="an-grid2">
 {{if .HostMemRows}}<div>
 <h3>Host RAM</h3>
+{{if .HostMemBar}}<svg class="an-seg-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Host RAM split">{{range .HostMemBar}}<rect class="{{.SwatchClass}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"><title>{{.Label}}: {{.Value}} ({{.Share}})</title></rect>{{end}}</svg>{{end}}
 <div class="tw">
 <table>
   <thead><tr><th>Metric</th><th class="mt-num">Value</th><th>Source</th></tr></thead>
   <tbody>
-  {{range .HostMemRows}}<tr><td>{{.Label}}</td><td class="mt-num an-mono">{{.Value}}</td><td class="an-note">{{.Detail}}</td></tr>
+  {{range .HostMemRows}}<tr><td>{{if .Swatch}}<span class="an-key {{.Swatch}}" aria-hidden="true"></span>{{end}}{{.Label}}</td><td class="mt-num an-mono">{{.Value}}</td><td class="an-note">{{.Detail}}</td></tr>
   {{end}}</tbody>
 </table>
 </div>
 </div>{{end}}
 <div>
 <h3>EveSynapse process and Go runtime</h3>
+{{if .AppMemBar}}<svg class="an-seg-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="EveSynapse memory split">{{range .AppMemBar}}<rect class="{{.SwatchClass}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"><title>{{.Label}}: {{.Value}} ({{.Share}})</title></rect>{{end}}</svg>{{end}}
 <div class="tw">
 <table>
   <thead><tr><th>Metric</th><th class="mt-num">Value</th><th>Source</th></tr></thead>
   <tbody>
-  {{range .AppMemRows}}<tr><td>{{.Label}}</td><td class="mt-num an-mono">{{.Value}}</td><td class="an-note">{{.Detail}}</td></tr>
+  {{range .AppMemRows}}<tr><td>{{if .Swatch}}<span class="an-key {{.Swatch}}" aria-hidden="true"></span>{{end}}{{.Label}}</td><td class="mt-num an-mono">{{.Value}}</td><td class="an-note">{{.Detail}}</td></tr>
   {{end}}</tbody>
 </table>
 </div>
@@ -89,12 +91,25 @@
 <div class="an-mem" aria-label="Held in memory">
 <p class="an-mem-head"><span>Held in memory</span> <b>{{.Heap}}</b> <small>Go heap of {{.Limit}} limit{{if .AppRSS}} · {{.AppRSS}} process RSS{{end}} · {{.FromOS}} from the OS · {{.Collection}} collections · measured <time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></p>
 <svg class="an-mem-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Memory by surface">{{range .Parts}}<rect class="an-mem-{{.Key}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"><title>{{.Label}}: {{.Size}}</title></rect>{{end}}</svg>
-<ul class="an-mem-parts">{{range .Parts}}<li class="an-mem-{{.Key}}" title="{{.Detail}}"><span>{{.Label}}</span> <b>{{.Size}}</b> <small>{{.Share}}</small></li>{{end}}</ul>
+<div class="tw">
+<table>
+  <thead><tr><th>In-memory surface</th><th class="mt-num">Size</th><th class="mt-num">Share</th><th>Contents</th></tr></thead>
+  <tbody>
+  {{range .Parts}}<tr><td><span class="an-key an-mem-key an-mem-{{.Key}}" aria-hidden="true"></span>{{.Label}}</td><td class="mt-num an-mono">{{.Size}}</td><td class="mt-num an-mono">{{.Share}}</td><td class="an-note">{{.Detail}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>
 </div>
 {{end}}
 </section>
 
-<section class="card spanall">
+<div class="an-grid2">
+<section class="card">
+<h2>Data inventory</h2>
+{{range .InvBars}}<div class="an-bar-row"><span class="an-bar-name{{if .Mono}} an-mono{{end}}">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
+{{end}}<p class="an-note prose">{{.InvNote}}</p>
+</section>
+<section class="card">
 <h2>Runtime and database pool</h2>
 <div class="tw">
 <table>
@@ -106,6 +121,7 @@
 </div>
 <p class="an-note prose">Live Go profiles: <a href="/admin/debug/pprof/heap?debug=1">heap</a> · <a href="/admin/debug/pprof/goroutine?debug=1">goroutines</a> · <a href="/admin/debug/pprof/allocs?debug=1">allocs</a></p>
 </section>
+</div>
 
 <p class="an-note prose">{{.Cost}}</p>
 {{end}}

@@ -17,7 +17,7 @@ import (
 func TestSyncLinksAreAdminGated(t *testing.T) {
 	for _, path := range templateFiles(t) {
 		name := strings.TrimPrefix(path, "templates/")
-		if name == "admin.html" || name == "sync.html" {
+		if name == "admin.html" || strings.HasPrefix(name, "admin_") || name == "sync.html" {
 			continue
 		}
 		raw, err := fs.ReadFile(templatesFS, path)

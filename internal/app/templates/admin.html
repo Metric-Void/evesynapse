@@ -4,222 +4,70 @@
 {{define "content"}}
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
-{{with .Admin}}
-<p class="an-note prose">First-party numbers only, from this instance's own records. This page reports; it cannot restart, deploy, or change anything on the host.</p>
+{{with .AdminOverview}}
+<p class="an-note prose">High-level summary across every admin area. Open any category below for full charts, breakdowns, and controls.</p>
 
-{{with .Analytics}}
-{{if .EmptyNote}}<p class="an-note prose">{{.EmptyNote}}</p>{{end}}
 <div class="an-kpis">
 {{range .KPIs}}<div class="an-kpi"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
 {{end}}</div>
 
-<section class="card spanall">
-<h2>Traffic</h2>
-{{if .Traffic}}{{.Traffic}}
-<div class="an-legend">{{range .Legend}}<span><i class="{{.Class}}"></i>{{.Label}}</span>{{end}}{{if .Mix}}<span class="an-mix">{{.Mix}}</span>{{end}}</div>
-{{else}}<p class="an-note prose">{{.TrafficNote}}</p>{{end}}
-</section>
-
-<section class="card spanall">
-<h2>Worker cycles</h2>
-{{if .CycleNote}}<p class="an-note prose">{{.CycleNote}}</p>{{else}}
-{{if .CycleChart}}{{.CycleChart}}{{end}}
-{{if .PhaseBar}}{{.PhaseBar}}{{end}}
-{{if or .PhaseSegs .CycleSummary}}<div class="an-legend">{{range .PhaseSegs}}<span><i class="{{.Class}}"></i>{{.Label}}</span>{{end}}{{if .CycleSummary}}<span class="an-mix">{{.CycleSummary}}</span>{{end}}</div>{{end}}
-{{end}}
-</section>
-
-<section class="card spanall">
-<h2>Host</h2>
-{{if .HostNote}}<p class="an-note prose">{{.HostNote}}</p>{{else}}
 <div class="an-grid2">
-<div><p class="an-note prose">{{.HostLoadNote}}</p>{{.HostLoadChart}}</div>
-<div><p class="an-note prose">{{.HostMemNote}}</p>{{.HostMemChart}}</div>
+<section class="card">
+<div class="an-card-head">
+  <h2>Usage</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/usage/?range={{.Range}}">Open Usage</a></div>
 </div>
-{{if .HostFacts}}<div class="an-legend">{{range .HostFacts}}<span>{{.}}</span>{{end}}</div>{{end}}
+<div class="an-kv-grid">
+{{range .UsageMetrics}}<div class="an-kv"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
+{{end}}</div>
+{{if .TopFeatures}}
+{{range .TopFeatures}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
 {{end}}
+{{else if .UsageNote}}<p class="an-note prose">{{.UsageNote}}</p>{{end}}
+</section>
+
+<section class="card">
+<div class="an-card-head">
+  <h2>System</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/system/?range={{.Range}}">Open System</a></div>
+</div>
+<div class="an-kv-grid">
+{{range .SystemMetrics}}<div class="an-kv"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
+{{end}}</div>
 {{with .Memory}}
 <div class="an-mem" aria-label="Held in memory">
-<p class="an-mem-head"><span>Held in memory</span> <b>{{.Heap}}</b> <small>of a {{.Limit}} limit{{if .AppRSS}} · {{.AppRSS}} process RSS{{end}} · {{.FromOS}} from the OS · {{.Collection}} collections · measured <time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></p>
+<p class="an-mem-head"><span>Held in memory</span> <b>{{.Heap}}</b> <small>of {{.Limit}} limit{{if .AppRSS}} · {{.AppRSS}} process RSS{{end}} · measured <time datetime="{{rfc3339 .At}}" data-live-ago>{{.Age}}</time></small></p>
 <svg class="an-mem-bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Memory by surface">{{range .Parts}}<rect class="an-mem-{{.Key}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"><title>{{.Label}}: {{.Size}}</title></rect>{{end}}</svg>
-<ul class="an-mem-parts">{{range .Parts}}<li class="an-mem-{{.Key}}" title="{{.Detail}}"><span>{{.Label}}</span> <b>{{.Size}}</b> <small>{{.Share}}</small></li>{{end}}</ul>
 </div>
 {{end}}
-<p class="an-note prose">Full host CPU, RAM, disk, network, and memory reconciliation live on <a href="/admin/system/">System</a>.</p>
+{{if .SystemNote}}<p class="an-note prose">{{.SystemNote}}</p>{{end}}
 </section>
 
-<div class="an-grid2">
 <section class="card">
-<h2>Growth</h2>
-{{if .GrowthChart}}{{.GrowthChart}}{{end}}
-<p class="an-note prose">{{.GrowthNote}}</p>
-</section>
+<div class="an-card-head">
+  <h2>ESI &amp; Worker</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/esi/?range={{.Range}}">Open ESI &amp; Worker</a><a class="btn small" href="/admin/sync/">Open Sync</a></div>
 </div>
+<div class="an-kv-grid">
+{{range .ESIMetrics}}<div class="an-kv"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
+{{end}}</div>
+{{if .PhaseBar}}{{.PhaseBar}}
+<div class="an-legend">{{range .PhaseSegs}}<span><i class="{{.Class}}"></i>{{.Label}}</span>{{end}}{{if .CycleSummary}}<span class="an-mix">{{.CycleSummary}}</span>{{end}}</div>
+{{end}}
+</section>
 
-<div class="an-grid2">
 <section class="card">
-<h2>Top pages · {{.Word}}</h2>
-{{range .TopBars}}<div class="an-bar-row"><span class="an-bar-name{{if .Mono}} an-mono{{end}}">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
-{{end}}{{if .TopNote}}<p class="an-note prose">{{.TopNote}}</p>{{end}}
-<p class="an-note prose">Bot-free human usage split by signed-up and public visitors, peak hours, slowest pages, and real user errors live on <a href="/admin/usage/">Usage</a>.</p>
-</section>
-<section class="card">
-<h2>Activity · {{.Word}}</h2>
-{{range .ActivityBars}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
-{{end}}<p class="an-note prose">What the site actually did in the window, counted from the tables and counters that own each kind.</p>
-</section>
+<div class="an-card-head">
+  <h2>Accounts &amp; Access</h2>
+  <div class="an-card-links"><a class="btn small" href="/admin/accounts/">Open Accounts</a><a class="btn small" href="/admin/notices/">Notices</a></div>
 </div>
-
-<section class="card spanall">
-<h2>Data freshness</h2>
-<div class="an-fresh">{{range .Fresh}}<div class="an-feed"><span class="f-n">{{.Name}}</span><span class="f-a {{.Class}}">{{.Age}}</span></div>{{end}}</div>
-<p class="an-note prose">{{.FreshNote}}</p>
-</section>
-
-<div class="an-grid2">
-<section class="card">
-<h2>Swarm</h2>
-{{range .SwarmPeers}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
-{{end}}<p class="an-note prose">{{.SwarmNote}}</p>
-</section>
-<section class="card">
-<h2>Data inventory</h2>
-{{range .InvBars}}<div class="an-bar-row"><span class="an-bar-name{{if .Mono}} an-mono{{end}}">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
-{{end}}<p class="an-note prose">{{.InvNote}}</p>
+<div class="an-kv-grid">
+{{range .AccountMetrics}}<div class="an-kv"><div class="k-l">{{.Label}}</div><div class="k-v">{{.Value}}</div><div class="k-s">{{.Sub}}</div></div>
+{{end}}</div>
+<p class="an-note prose">Look up characters, remove accounts, review empty or newest accounts, and toggle anonymous market access on <a href="/admin/accounts/">Accounts</a>.</p>
 </section>
 </div>
 
 <p class="an-note prose">{{.Cost}}</p>
-{{end}}
-
-<p class="prose" id="accounts">Accounts and the characters linked to them. What the background worker is doing, and how fresh anyone's data is, are on <a href="/admin/sync/">Sync</a>.</p>
-
-<section class="card spanall">
-<h2>Overview</h2>
-<div class="stat-grid">
-  <div>
-    <h3>Accounts</h3>
-    <table class="stat-table">
-      <tbody>
-        <tr><td>Accounts</td><td>{{.Accounts}}</td></tr>
-        <tr><td>Seen in the last day</td><td>{{.SeenToday}}</td></tr>
-        <tr><td>Seen in the last week</td><td>{{.SeenThisWeek}}</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <div>
-    <h3>Characters</h3>
-    <table class="stat-table">
-      <tbody>
-        <tr><td>Linked characters</td><td>{{.Characters}}</td></tr>
-        <tr><td>Not syncing (have to sign in again)</td><td>{{if .AnyParked}}<strong>{{.Parked}}</strong>{{else}}{{.Parked}}{{end}}</td></tr>
-      </tbody>
-    </table>
-  </div>
-</div>
-</section>
-
-<section class="card spanall" id="access">
-<h2>Anonymous market access</h2>
-<p class="prose">Anonymous visitors {{if .AnonMarketOff}}currently get <strong>no order book</strong> on the Market page (the live book loads for signed-in visitors only) and their market views queue no wants{{else}}currently get the Market page's <strong>stored order book</strong> from the latest region sweep, and their market views may queue <strong>market wants only</strong> (price history){{end}}. Signed-in visitors are never affected.</p>
-<p class="an-note prose">{{if .AnonMarketStored}}This state is the saved setting, flipped from this page.{{else}}This state is the MARKET_ANON boot default; flipping it here saves the setting, which then wins over the environment.{{end}} Flipping takes effect immediately, with no restart -- turn it off here if anonymous market traffic is loading the server.</p>
-<form method="post" action="/admin/market-anon" class="lookup-form">
-  {{if .AnonMarketOff}}<input type="hidden" name="state" value="on"><button type="submit">Turn anonymous market access on</button>{{else}}<input type="hidden" name="state" value="off"><button type="submit" class="btn btn-danger">Turn anonymous market access off</button>{{end}}
-</form>
-</section>
-
-<section class="card spanall">
-<h2>Find an account</h2>
-<p class="an-note prose">Type a character's name or id to see the account it belongs to.</p>
-<form method="get" action="/admin/" class="lookup-form">
-  <span class="searchwrap">
-    <input type="search" name="q" id="admin-q" value="{{.Lookup.Query}}" placeholder="Character name or id" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="admin-suggest" aria-autocomplete="list" aria-label="Find an account by one of its characters">
-    <ul class="suggest" id="admin-suggest" role="listbox" hidden></ul>
-  </span>
-  <button type="submit">Find</button>
-</form>
-{{if .Lookup.NotFound}}<p class="err">No character is called that, or has that id.</p>{{end}}
-{{if .NoAccount}}<p class="err">No account has that id.</p>{{end}}
-{{if .Lookup.Matches}}
-<p>More than one character fits. Which one?</p>
-<ul class="lookup-matches">
-  {{range .Lookup.Matches}}<li><a href="/admin/?q={{.ID}}">{{.Name}}</a> <small>account {{.UserID}}</small></li>
-  {{end}}
-</ul>
-{{if .Lookup.More}}<p><small>There are more; type more of the name.</small></p>{{end}}
-{{end}}
-
-{{with .Account}}
-<h3>Account {{.ID}}</h3>
-<table class="stat-table">
-  <tbody>
-    <tr><td>Created</td><td>{{.Created}}</td></tr>
-    <tr><td>Last seen</td><td>{{.LastSeen}} <small>(recorded at most once an hour)</small></td></tr>
-    <tr><td>Characters</td><td>{{len .Characters}}</td></tr>
-  </tbody>
-</table>
-<div class="tw">
-<table>
-  <thead><tr><th>Character</th><th>Character id</th><th>Syncing</th><th>Token expires</th><th>Granted</th><th>Data</th></tr></thead>
-  <tbody>
-  {{range .Characters}}
-    <tr>
-      <td>{{if .Found}}<strong>{{.Name}}</strong>{{else}}{{.Name}}{{end}}</td>
-      <td>{{.ID}}</td>
-      <td>{{if .Parked}}No: {{.Parked}}{{else}}{{.Tier}}{{end}}</td>
-      <td>{{.TokenExpiry}}</td>
-      <td>{{if .Scopes}}<details class="scope-details"><summary>{{len .Scopes}} scope{{if ne (len .Scopes) 1}}s{{end}}</summary><ul class="scope-list">{{range .Scopes}}<li>{{.}}</li>{{end}}</ul></details>{{else}}none recorded{{end}}</td>
-      <td><a href="/admin/sync/?character={{.ID}}">Sync</a></td>
-    </tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
-{{if .Own}}<p class="an-note prose">This is your own account; it cannot be removed from here.</p>
-{{else if .Admin}}<p class="an-note prose">This account holds an administrator character and cannot be removed while it does.</p>
-{{else}}<form method="post" action="/admin/accounts/remove" class="lookup-form">
-  <input type="hidden" name="account" value="{{.ID}}">
-  <label>To remove this account, type its number ({{.ID}}): <input type="text" name="confirm" inputmode="numeric" autocomplete="off" size="8" required></label>
-  <button type="submit" class="btn btn-danger">Remove this account</button>
-</form>
-<p class="an-note prose">Removing an account deletes its characters' links and tokens, their stored data, and the account's settings, plans and notifications. Ship replacement claims and fleet attendance stay on record for the group that runs them, without the pilot's note. It cannot be undone. The people behind it can sign in again and start a new account.</p>
-{{end}}
-{{end}}
-</section>
-
-{{if .Empty}}<section class="card spanall">
-<h2>Accounts with no characters</h2>
-<p class="an-note prose">Left behind when every character was unlinked, by a merge into another account, or by an older build. Open one to remove it. Merged accounts are removed on their own on the date shown.</p>
-<div class="tw">
-<table>
-  <thead><tr><th>Account</th><th>Created</th><th>Last seen</th><th>Removed on</th></tr></thead>
-  <tbody>
-  {{range .Empty}}
-    <tr><td><a href="/admin/?account={{.ID}}">{{.ID}}</a></td><td>{{.Created}}</td><td>{{.LastSeen}}</td><td>{{if .DeleteAfter}}{{.DeleteAfter}}{{else}}-{{end}}</td></tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
-{{if .EmptyMore}}<p><small>There are more; this lists the first 25.</small></p>{{end}}
-</section>
-{{end}}
-
-<section class="card spanall">
-<h2>Newest accounts</h2>
-<div class="tw">
-<table>
-  <thead><tr><th>Account</th><th>Created</th><th>Last seen</th><th>Characters</th></tr></thead>
-  <tbody>
-  {{range .Newest}}
-    <tr><td><a href="/admin/?account={{.ID}}">{{.ID}}</a></td><td>{{.Created}}</td><td>{{.LastSeen}}</td><td>{{.Characters}}</td></tr>
-  {{else}}
-    <tr><td colspan="4">No accounts yet.</td></tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
-</section>
-
-{{range .Sections}}{{.}}{{end}}
 {{end}}
 {{end}}

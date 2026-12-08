@@ -18,15 +18,17 @@ import (
 
 // ---------------------------------------------------------------------------
 // The Admin System tab (/admin/system/): Beszel-parity host and process
-// monitoring alongside EveSynapse's app-specific memory makeup, DB pool,
-// and Go runtime diagnostics. Every CPU and memory figure comes from one
-// synchronized sample so numbers on the page always agree.
+// monitoring alongside EveSynapse's app-specific memory makeup, DB
+// inventory, DB pool, and Go runtime diagnostics. Host and app resource
+// series are plotted together on the same charts so EveSynapse's share
+// of CPU and memory reads directly against the host.
 // ---------------------------------------------------------------------------
 
 type systemFactRow struct {
 	Label  string
 	Value  string
 	Detail string
+	Swatch string // optional color swatch class matching the segmented bar
 }
 
 type adminSystemView struct {
@@ -51,9 +53,14 @@ type adminSystemView struct {
 	DiskIONote   string
 	HostEmptyMsg string
 
+	HostMemBar  []adminSegPart
 	HostMemRows []systemFactRow
+	AppMemBar   []adminSegPart
 	AppMemRows  []systemFactRow
 	RuntimeRows []systemFactRow
+
+	InvBars []analyticsBar
+	InvNote string
 
 	Memory *memoryView
 	Cost   string
@@ -64,6 +71,18 @@ func humanRate(bps float64) string {
 		return fmt.Sprintf("%.0f B/s", bps)
 	}
 	return humanBytes(int64(bps+0.5)) + "/s"
+}
+
+func adminTimeTick(ts time.Time, hourly bool) string {
+	t := ts.UTC()
+	if hourly {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
+}
+
+func adminTipDate(ts time.Time) string {
+	return ts.UTC().Format("Jan 2, 15:04 UTC")
 }
 
 func (app *Application) handleAdminSystem(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +130,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 	}
 
 	type hpt struct {
+		ts                time.Time
 		load, loadMax     float64
 		cpu, cpuMax       float64
 		appCPU            float64
@@ -127,6 +147,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 			if rs, serr := app.queries.StatsHostSeriesHours(ctx, db.StatsHostSeriesHoursParams{FromTs: b.from, ToTs: b.to}); serr == nil {
 				for _, r := range rs {
 					pts = append(pts, hpt{
+						ts:   r.Bucket,
 						load: r.Load1, loadMax: r.Load1Max,
 						cpu: r.CpuPct, cpuMax: r.CpuPctMax, appCPU: r.AppCpuPct,
 						mem: int64(r.MemUsedBytes), memMax: r.MemUsedMax, memTotal: r.MemTotalBytes,
@@ -140,6 +161,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 			if rs, serr := app.queries.StatsHostSeries(ctx, db.StatsHostSeriesParams{FromTs: b.from, ToTs: b.to, StepSeconds: float64(b.rng.Step)}); serr == nil {
 				for _, r := range rs {
 					pts = append(pts, hpt{
+						ts:   r.Bucket,
 						load: r.Load1, loadMax: r.Load1Max,
 						cpu: r.CpuPct, cpuMax: r.CpuPctMax, appCPU: r.AppCpuPct,
 						mem: int64(r.MemUsedBytes), memMax: r.MemUsedMax, memTotal: r.MemTotalBytes,
@@ -154,23 +176,38 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 
 	if hasLatest {
 		peakCPU := latest.CpuPct
+		peakAppCPU := latest.AppCpuPct
 		peakLoad := latest.Load1
 		peakMem := latest.MemUsedBytes
 		peakRSS := latest.AppRssBytes
 		var maxNet, maxDisk float64
+
 		cpus := make([]float64, len(pts))
+		appCPUs := make([]float64, len(pts))
 		loads := make([]float64, len(pts))
 		mems := make([]float64, len(pts))
 		rsses := make([]float64, len(pts))
-		nets := make([]float64, len(pts))
-		disks := make([]float64, len(pts))
+		heaps := make([]float64, len(pts))
+		netRxs := make([]float64, len(pts))
+		netTxs := make([]float64, len(pts))
+		diskRds := make([]float64, len(pts))
+		diskWrs := make([]float64, len(pts))
+		buckets := make([]string, len(pts))
+		dates := make([]string, len(pts))
+
 		for i, p := range pts {
+			buckets[i] = p.ts.UTC().Format(time.RFC3339)
+			dates[i] = adminTipDate(p.ts)
 			cpus[i] = p.cpu
+			appCPUs[i] = p.appCPU
 			if p.cpuMax > peakCPU {
 				peakCPU = p.cpuMax
 			}
 			if p.cpu > peakCPU {
 				peakCPU = p.cpu
+			}
+			if p.appCPU > peakAppCPU {
+				peakAppCPU = p.appCPU
 			}
 			loads[i] = p.load
 			if p.loadMax > peakLoad {
@@ -184,26 +221,41 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 				peakMem = p.memMax
 			}
 			rsses[i] = p.appRSS
+			heaps[i] = p.heapInuse
 			if int64(p.appRSS) > peakRSS {
 				peakRSS = int64(p.appRSS)
 			}
-			nets[i] = p.netRx + p.netTx
-			if nets[i] > maxNet {
-				maxNet = nets[i]
+			netRxs[i] = p.netRx
+			netTxs[i] = p.netTx
+			if p.netRx > maxNet {
+				maxNet = p.netRx
 			}
-			disks[i] = p.diskRd + p.diskWr
-			if disks[i] > maxDisk {
-				maxDisk = disks[i]
+			if p.netTx > maxNet {
+				maxNet = p.netTx
+			}
+			diskRds[i] = p.diskRd
+			diskWrs[i] = p.diskWr
+			if p.diskRd > maxDisk {
+				maxDisk = p.diskRd
+			}
+			if p.diskWr > maxDisk {
+				maxDisk = p.diskWr
 			}
 		}
 		if liveRSS > peakRSS {
 			peakRSS = liveRSS
 		}
-		if latest.NetRxBps+latest.NetTxBps > maxNet {
-			maxNet = latest.NetRxBps + latest.NetTxBps
+		if latest.NetRxBps > maxNet {
+			maxNet = latest.NetRxBps
 		}
-		if latest.DiskReadBps+latest.DiskWriteBps > maxDisk {
-			maxDisk = latest.DiskReadBps + latest.DiskWriteBps
+		if latest.NetTxBps > maxNet {
+			maxNet = latest.NetTxBps
+		}
+		if latest.DiskReadBps > maxDisk {
+			maxDisk = latest.DiskReadBps
+		}
+		if latest.DiskWriteBps > maxDisk {
+			maxDisk = latest.DiskWriteBps
 		}
 
 		// Top Beszel-parity KPIs.
@@ -222,7 +274,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 			analyticsKPI{
 				Label: "Host Memory",
 				Value: memPct,
-				Sub:   template.HTML(template.HTMLEscapeString(fmt.Sprintf("%s of %s (peak %s)", humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(peakMem)))),
+				Sub:   template.HTML(template.HTMLEscapeString(fmt.Sprintf("%s of %s · app %s", humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(rssShown)))),
 			},
 			analyticsKPI{
 				Label: "App Memory (RSS)",
@@ -247,52 +299,124 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 		)
 
 		if len(pts) > 0 {
+			xTicks := [3]string{
+				adminTimeTick(pts[0].ts, b.rng.Hourly),
+				adminTimeTick(pts[len(pts)/2].ts, b.rng.Hourly),
+				adminTimeTick(pts[len(pts)-1].ts, b.rng.Hourly),
+			}
+			pctFmt := func(v float64) string { return fmt.Sprintf("%.1f%%", v) }
+			byteFmt := func(v float64) string { return humanBytes(int64(v + 0.5)) }
+			loadFmt := func(v float64) string { return fmt.Sprintf("%.2f", v) }
+
+			// 1. CPU: Host CPU % vs EveSynapse App CPU % on the same chart.
 			cpuRef := 80.0
-			v.CPUChart = areaChartSVG(cpus, 100, "an-line-a", 560, 140, &cpuRef, "80%", "100%", fmt.Sprintf("%d cores", runtime.NumCPU()))
-			v.CPUNote = fmt.Sprintf("Host CPU usage. Now %.1f%% (EveSynapse %.1f%%) · peak %.1f%% in %s.", latest.CpuPct, latest.AppCpuPct, peakCPU, b.rng.Word)
+			v.CPUChart = multiAreaChartSVG(
+				[]adminChartSeries{
+					{Label: "Host CPU", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: cpus, Format: pctFmt, Fill: true},
+					{Label: "EveSynapse CPU", LineClass: "an-line-b", SwatchClass: "an-sw-b", Values: appCPUs, Format: pctFmt, Fill: true},
+				},
+				100, 560, 155, &cpuRef, "80%",
+				func(v float64) string { return fmt.Sprintf("%.0f%%", v) },
+				buckets, dates, xTicks, fmt.Sprintf("%d logical cores", runtime.NumCPU()),
+			)
+			v.CPUNote = fmt.Sprintf("Now: host %.1f%%, EveSynapse %.1f%% · peak host %.1f%%, app %.1f%% in %s.",
+				latest.CpuPct, latest.AppCpuPct, peakCPU, peakAppCPU, b.rng.Word)
 
+			// 2. Load average against core count.
 			capLoad := float64(runtime.NumCPU())
-			loadMax := capLoad
-			if peakLoad*1.1 > loadMax {
-				loadMax = peakLoad * 1.1
+			loadMax := capLoad * 1.15
+			if peakLoad*1.15 > loadMax {
+				loadMax = peakLoad * 1.15
 			}
-			v.LoadChart = areaChartSVG(loads, loadMax, "an-line-b", 560, 140, &capLoad, fmt.Sprintf("%d cores", runtime.NumCPU()), fmt.Sprintf("%.1f", loadMax), "load average 1m")
-			v.LoadNote = fmt.Sprintf("Load average. Now %.2f / %.2f / %.2f · peak %.2f in %s.", latest.Load1, latest.Load5, latest.Load15, peakLoad, b.rng.Word)
+			v.LoadChart = multiAreaChartSVG(
+				[]adminChartSeries{
+					{Label: "Load 1m", LineClass: "an-line-b", SwatchClass: "an-sw-b", Values: loads, Format: loadFmt, Fill: true},
+				},
+				loadMax, 560, 155, &capLoad, fmt.Sprintf("%d cores", runtime.NumCPU()),
+				loadFmt, buckets, dates, xTicks, "1-minute run queue",
+			)
+			v.LoadNote = fmt.Sprintf("Now %.2f / %.2f / %.2f (1m / 5m / 15m) · peak %.2f in %s.", latest.Load1, latest.Load5, latest.Load15, peakLoad, b.rng.Word)
 
+			// 3. Host RAM vs EveSynapse Process RSS on the same chart.
 			if latest.MemTotalBytes > 0 {
-				v.MemChart = areaChartSVG(mems, float64(latest.MemTotalBytes), "an-line-a", 560, 140, nil, "", humanBytes(latest.MemTotalBytes), "host RAM")
-				v.MemNote = fmt.Sprintf("Host RAM used (excluding reclaimable cache). Now %s of %s · peak %s.",
-					humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(peakMem))
+				v.MemChart = multiAreaChartSVG(
+					[]adminChartSeries{
+						{Label: "Host RAM used", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: mems, Format: byteFmt, Fill: true},
+						{Label: "EveSynapse RSS", LineClass: "an-line-b", SwatchClass: "an-sw-b", Values: rsses, Format: byteFmt, Fill: true},
+					},
+					float64(latest.MemTotalBytes), 560, 155, nil, "",
+					byteFmt, buckets, dates, xTicks, "of "+humanBytes(latest.MemTotalBytes)+" host RAM",
+				)
+				v.MemNote = fmt.Sprintf("Host RAM used (excluding reclaimable cache) %s of %s (peak %s) · EveSynapse RSS %s (%s of host).",
+					humanBytes(latest.MemUsedBytes), humanBytes(latest.MemTotalBytes), humanBytes(peakMem),
+					humanBytes(rssShown), pctText(rssShown, latest.MemTotalBytes))
 			}
 
-			appCap := float64(max(limit, peakRSS)) * 1.05
+			// 4. EveSynapse Process RSS vs Go Heap in use against GOMEMLIMIT.
+			appCap := float64(max(limit, peakRSS)) * 1.15
 			if appCap > 0 {
 				refLim := float64(limit)
-				v.AppMemChart = areaChartSVG(rsses, appCap, "an-line-b", 560, 140, &refLim, "GOMEMLIMIT", humanBytes(int64(appCap)), "app RSS")
-				v.AppMemNote = fmt.Sprintf("EveSynapse process RSS. Now %s · peak %s · Go heap %s of %s limit.",
+				v.AppMemChart = multiAreaChartSVG(
+					[]adminChartSeries{
+						{Label: "Process RSS", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: rsses, Format: byteFmt, Fill: true},
+						{Label: "Go Heap in use", LineClass: "an-line-c", SwatchClass: "an-sw-c", Values: heaps, Format: byteFmt, Fill: true},
+					},
+					appCap, 560, 155, &refLim, "GOMEMLIMIT "+humanBytes(limit),
+					byteFmt, buckets, dates, xTicks, "process vs Go heap",
+				)
+				v.AppMemNote = fmt.Sprintf("Process RSS %s (peak %s) · Go heap in use %s of %s soft limit.",
 					humanBytes(rssShown), humanBytes(peakRSS), humanBytes(liveHeap), humanBytes(limit))
 			}
 
-			netCap := max(maxNet*1.15, 1024)
-			v.NetChart = areaChartSVG(nets, netCap, "an-line-a", 560, 130, nil, "", humanRate(netCap), "RX + TX")
-			v.NetNote = fmt.Sprintf("Network throughput (excluding loopback). Now RX %s · TX %s.", humanRate(latest.NetRxBps), humanRate(latest.NetTxBps))
+			// 5. Network throughput: RX vs TX.
+			netCap := max(maxNet*1.18, 1024)
+			v.NetChart = multiAreaChartSVG(
+				[]adminChartSeries{
+					{Label: "RX (in)", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: netRxs, Format: humanRate, Fill: true},
+					{Label: "TX (out)", LineClass: "an-line-c", SwatchClass: "an-sw-c", Values: netTxs, Format: humanRate, Fill: true},
+				},
+				netCap, 560, 145, nil, "",
+				humanRate, buckets, dates, xTicks, "non-loopback interfaces",
+			)
+			v.NetNote = fmt.Sprintf("Now RX %s · TX %s.", humanRate(latest.NetRxBps), humanRate(latest.NetTxBps))
 
-			diskCap := max(maxDisk*1.15, 1024)
-			v.DiskIOChart = areaChartSVG(disks, diskCap, "an-line-b", 560, 130, nil, "", humanRate(diskCap), "read + write")
-			v.DiskIONote = fmt.Sprintf("Disk I/O throughput. Now read %s · write %s.", humanRate(latest.DiskReadBps), humanRate(latest.DiskWriteBps))
+			// 6. Disk I/O: Read vs Write.
+			diskCap := max(maxDisk*1.18, 1024)
+			v.DiskIOChart = multiAreaChartSVG(
+				[]adminChartSeries{
+					{Label: "Read", LineClass: "an-line-a", SwatchClass: "an-sw-a", Values: diskRds, Format: humanRate, Fill: true},
+					{Label: "Write", LineClass: "an-line-b", SwatchClass: "an-sw-b", Values: diskWrs, Format: humanRate, Fill: true},
+				},
+				diskCap, 560, 145, nil, "",
+				humanRate, buckets, dates, xTicks, "whole block devices",
+			)
+			v.DiskIONote = fmt.Sprintf("Now read %s · write %s.", humanRate(latest.DiskReadBps), humanRate(latest.DiskWriteBps))
 		}
 
-		avail := max(int64(0), latest.MemTotalBytes-latest.MemUsedBytes)
+		// Color-coded Host RAM bar + matching keyed table.
+		used := max(int64(0), latest.MemUsedBytes)
+		cache := max(int64(0), latest.MemCacheBytes)
+		free := max(int64(0), latest.MemTotalBytes-used-cache)
+		avail := max(int64(0), latest.MemTotalBytes-used)
+		v.HostMemBar = buildSegParts(latest.MemTotalBytes, []struct {
+			label, detail, swatch string
+			n                     int64
+		}{
+			{"Active used", "MemTotal - MemAvailable", "an-sw-a", used},
+			{"Page cache & buffers", "Reclaimable OS and Postgres cache", "an-sw-cache", cache},
+			{"Free", "Unallocated RAM", "an-sw-free", free},
+		})
 		v.HostMemRows = []systemFactRow{
-			{"Used (active)", humanBytes(latest.MemUsedBytes), memPct + " of total (MemTotal - MemAvailable)"},
-			{"Page cache & buffers", humanBytes(latest.MemCacheBytes), "reclaimable OS cache (Postgres pages, filesystem)"},
-			{"Available", humanBytes(avail), pctText(avail, latest.MemTotalBytes) + " immediately free or reclaimable"},
-			{"Total RAM", humanBytes(latest.MemTotalBytes), "from /proc/meminfo"},
+			{"Used (active)", humanBytes(used), memPct + " of total (MemTotal - MemAvailable)", "an-sw-a"},
+			{"Page cache & buffers", humanBytes(cache), "reclaimable OS cache (Postgres pages, filesystem)", "an-sw-cache"},
+			{"Free (unallocated)", humanBytes(free), pctText(free, latest.MemTotalBytes) + " completely unallocated", "an-sw-free"},
+			{"Available", humanBytes(avail), pctText(avail, latest.MemTotalBytes) + " immediately free or reclaimable", ""},
+			{"Total RAM", humanBytes(latest.MemTotalBytes), "from /proc/meminfo", ""},
 		}
 		if latest.SwapTotalBytes > 0 {
 			v.HostMemRows = append(v.HostMemRows, systemFactRow{
 				"Swap", humanBytes(latest.SwapUsedBytes) + " / " + humanBytes(latest.SwapTotalBytes),
-				pctText(latest.SwapUsedBytes, latest.SwapTotalBytes) + " used",
+				pctText(latest.SwapUsedBytes, latest.SwapTotalBytes) + " used", "an-sw-b",
 			})
 		}
 	} else {
@@ -311,19 +435,34 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 		)
 	}
 
+	// Color-coded App Process & Go Runtime bar + matching keyed table.
+	heapSlack := max(int64(0), liveHeap-liveAlloc)
+	nonGoRSS := max(int64(0), liveRSS-liveHeap-liveStack)
+	appBarTotal := max(liveRSS, liveHeap+liveStack)
+	v.AppMemBar = buildSegParts(appBarTotal, []struct {
+		label, detail, swatch string
+		n                     int64
+	}{
+		{"Go live objects", "Reachable heap allocations (HeapAlloc)", "an-sw-c", liveAlloc},
+		{"Go heap span slack", "Held in Go heap spans awaiting reuse or GC", "an-sw-a", heapSlack},
+		{"Go stacks", "Goroutine stack spans (StackInuse)", "an-sw-b", liveStack},
+		{"Runtime / OS overhead", "Executable text, C/runtime metadata, and OS mappings in RSS", "an-sw-cache", nonGoRSS},
+	})
 	v.AppMemRows = []systemFactRow{
-		{"Process RSS (OS)", humanBytes(liveRSS), "resident pages in /proc/self/statm right now"},
-		{"Go Heap in use", humanBytes(liveHeap), "spans in use by Go allocator (HeapInuse)"},
-		{"Go Live objects", humanBytes(liveAlloc), "reachable heap allocations (HeapAlloc)"},
-		{"Go Stacks", humanBytes(liveStack), "goroutine stack spans (StackInuse)"},
-		{"Go Sys (reserved)", humanBytes(liveSys), "virtual address space obtained from OS (runtime.Sys)"},
-		{"GOMEMLIMIT", humanBytes(limit), "soft GC ceiling (" + esi.FormatInt(int64(ms.NumGC)) + " GC cycles)"},
+		{"Go live objects", humanBytes(liveAlloc), "reachable heap allocations (HeapAlloc)", "an-sw-c"},
+		{"Go heap span slack", humanBytes(heapSlack), "unused space inside Go HeapInuse spans", "an-sw-a"},
+		{"Go stacks", humanBytes(liveStack), "goroutine stack spans (StackInuse)", "an-sw-b"},
+		{"Runtime / OS overhead", humanBytes(nonGoRSS), "binary text, runtime tables, and non-heap resident pages", "an-sw-cache"},
+		{"Process RSS (OS total)", humanBytes(liveRSS), "resident pages in /proc/self/statm right now", ""},
+		{"Go Heap in use", humanBytes(liveHeap), "spans in use by Go allocator (HeapInuse)", ""},
+		{"Go Sys (reserved)", humanBytes(liveSys), "virtual address space obtained from OS (runtime.Sys)", ""},
+		{"GOMEMLIMIT", humanBytes(limit), "soft GC ceiling (" + esi.FormatInt(int64(ms.NumGC)) + " GC cycles)", ""},
 	}
 
 	v.RuntimeRows = []systemFactRow{
-		{"Goroutines", esi.FormatInt(int64(runtime.NumGoroutine())), fmt.Sprintf("%d logical CPUs", runtime.NumCPU())},
-		{"Uptime", uptimeText(app.startedAt), "started " + app.startedAt.UTC().Format("Jan 2, 15:04") + " UTC"},
-		{"Go version", runtime.Version(), runtime.GOOS + "/" + runtime.GOARCH},
+		{"Goroutines", esi.FormatInt(int64(runtime.NumGoroutine())), fmt.Sprintf("%d logical CPUs", runtime.NumCPU()), ""},
+		{"Uptime", uptimeText(app.startedAt), "started " + app.startedAt.UTC().Format("Jan 2, 15:04") + " UTC", ""},
+		{"Go version", runtime.Version(), runtime.GOOS + "/" + runtime.GOARCH, ""},
 	}
 	if app.pool != nil {
 		st := app.pool.Stat()
@@ -331,8 +470,16 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 			"Postgres pool",
 			fmt.Sprintf("%d active / %d idle (max %d)", st.AcquiredConns(), st.IdleConns(), st.MaxConns()),
 			fmt.Sprintf("%s total acquires", esi.FormatInt(st.AcquireCount())),
+			"",
 		})
 	}
+
+	// Data inventory (Postgres tables & sizes) lives on System alongside disk & DB pool.
+	invTmp := &analyticsView{}
+	b.inventory(invTmp)
+	invTmp.finishBars()
+	v.InvBars = invTmp.InvBars
+	v.InvNote = invTmp.InvNote
 
 	v.Cost = fmt.Sprintf("System tab: %d queries, %d ms to build.", b.queries, time.Since(b.started).Milliseconds())
 	return v

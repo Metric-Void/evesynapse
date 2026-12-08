@@ -5,7 +5,7 @@
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{with .ESIDetails}}
-<p class="an-note prose">This instance's own ESI traffic and the worker's backlogs, from its own records. This page reports; it cannot restart, deploy, or change anything on the host.</p>
+<p class="an-note prose">This instance's ESI traffic, worker cycle history, data freshness, backlogs, and shared-cache swarm. Live worker cycle details and character sync controls are on <a href="/admin/sync/">Sync</a>.</p>
 
 <section class="card spanall">
 <h2>ESI right now</h2>
@@ -14,7 +14,6 @@
 <div class="an-kpi"><div class="k-l">Failed ESI calls · last 5 minutes</div><div class="k-v">{{.NowErr}}</div><div class="k-s">{{.NowErrDelta}} on the previous 5 minutes</div></div>
 </div>
 {{if .NowChart}}{{.NowChart}}
-<div class="an-legend"><span><i class="an-s2"></i>Successful</span><span><i class="an-s5"></i>Failed</span><span class="an-mix">Per minute · last 60 minutes</span></div>
 {{else}}<p class="an-note prose">{{.NowNote}}</p>{{end}}
 </section>
 
@@ -26,6 +25,28 @@
 <p class="an-note prose">Depths at the end of each worker cycle; each sparkline is the last 30 cycles.</p>
 {{else}}<p class="an-note prose">{{.BacklogNote}}</p>{{end}}
 </section>
+
+<section class="card spanall">
+<h2>Worker cycles · {{.Word}}</h2>
+{{if .CycleNote}}<p class="an-note prose">{{.CycleNote}}</p>{{else}}
+{{if .CycleChart}}{{.CycleChart}}{{end}}
+{{if .PhaseBar}}{{.PhaseBar}}{{end}}
+{{if or .PhaseSegs .CycleSummary}}<div class="an-legend">{{range .PhaseSegs}}<span><i class="{{.Class}}"></i>{{.Label}}</span>{{end}}{{if .CycleSummary}}<span class="an-mix">{{.CycleSummary}}</span>{{end}}</div>{{end}}
+{{end}}
+</section>
+
+<div class="an-grid2">
+<section class="card">
+<h2>Data freshness</h2>
+<div class="an-fresh">{{range .Fresh}}<div class="an-feed"><span class="f-n">{{.Name}}</span><span class="f-a {{.Class}}">{{.Age}}</span></div>{{end}}</div>
+<p class="an-note prose">{{.FreshNote}}</p>
+</section>
+<section class="card">
+<h2>Swarm</h2>
+{{range .SwarmPeers}}<div class="an-bar-row"><span class="an-bar-name">{{.Name}}</span>{{.Bar}}<span class="an-bar-val">{{.Value}}</span></div>
+{{end}}<p class="an-note prose">{{.SwarmNote}}</p>
+</section>
+</div>
 
 <section class="card spanall">
 <h2>ESI calls · {{.Word}}</h2>
@@ -49,5 +70,6 @@
 </section>
 
 <p class="an-note prose">{{.Cost}}</p>
+{{range .Sections}}{{.}}{{end}}
 {{end}}
 {{end}}

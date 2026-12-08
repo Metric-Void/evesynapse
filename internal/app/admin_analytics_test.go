@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -207,7 +206,7 @@ func TestAdminAnalyticsRenders(t *testing.T) {
 		t.Fatalf("GET /admin/: status %d, want 200", code)
 	}
 	mustContain(t, "/admin/ (empty)", body,
-		"Analytics", "No analytics yet", "Data freshness", "Analytics section:", "Held in memory", "Hub order books", "an-mem-bar")
+		"Overview", "Usage", "System", "ESI &amp; Worker", "Accounts &amp; Access", "Held in memory", "an-mem-bar")
 
 	// Seed the stored aggregates the section reads.
 	now := time.Now().UTC()
@@ -261,33 +260,41 @@ func TestAdminAnalyticsRenders(t *testing.T) {
 		t.Fatalf("GET /admin/ (seeded): status %d, want 200", code)
 	}
 	mustContain(t, "/admin/ (seeded)", body,
-		"Traffic", "Worker cycles", "Host", "Growth",
-		"Top pages · 24h", "Activity · 24h", "Data freshness", "Swarm",
-		"Data inventory", "market_orders", "Requests · 24h", "120", "Bot traffic")
-	if strings.Contains(body, "unmatched") {
-		t.Errorf("/admin/ (seeded): the unmatched route group shows under its stored name; want the Bot traffic label")
-	}
-	if strings.Contains(body, "ESI calls ·") {
-		t.Errorf("/admin/ (seeded): the per-family ESI section is still on Analytics; it belongs to the ESI Details tab")
-	}
+		"Overview", "Open Usage", "Open System", "Open ESI &amp; Worker", "Open Accounts")
 
-	// The ESI section lives on the ESI Details tab, with the
-	// right-now strip and the backlog tiles above it.
+	// Full HTTP traffic, growth, and activity live on /admin/usage/.
+	code, body = getPage(t, app, asAdmin, "/admin/usage/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/usage/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/usage/", body,
+		"All HTTP traffic by status", "Account growth", "Feature activity")
+
+	// Host metrics, reconciled memory, and data inventory live on /admin/system/.
+	code, body = getPage(t, app, asAdmin, "/admin/system/")
+	if code != http.StatusOK {
+		t.Fatalf("GET /admin/system/: status %d, want 200", code)
+	}
+	mustContain(t, "/admin/system/", body,
+		"CPU: Host vs EveSynapse", "Memory: Host RAM vs EveSynapse", "Data inventory", "market_orders")
+
+	// ESI traffic, worker cycles, data freshness, and swarm live on /admin/esi/.
 	code, body = getPage(t, app, asAdmin, "/admin/esi/")
 	if code != http.StatusOK {
 		t.Fatalf("GET /admin/esi/: status %d, want 200", code)
 	}
 	mustContain(t, "/admin/esi/", body,
-		"ESI Details", "ESI right now", "Worker backlogs", "ESI calls · 24h",
+		"ESI &amp; Worker", "ESI right now", "Worker backlogs", "Worker cycles · 24h",
+		"Data freshness", "Swarm", "ESI calls · 24h",
 		"No ESI calls recorded in this window yet", "No backlog readings yet")
 
 	// The 30-day range reads the hourly rollups; with none
 	// seeded it answers with the honest notes, not an error.
-	code, body = getPage(t, app, asAdmin, "/admin/?range=30d")
+	code, body = getPage(t, app, asAdmin, "/admin/usage/?range=30d")
 	if code != http.StatusOK {
-		t.Fatalf("GET /admin/?range=30d: status %d, want 200", code)
+		t.Fatalf("GET /admin/usage/?range=30d: status %d, want 200", code)
 	}
-	mustContain(t, "/admin/?range=30d", body, "No requests recorded in this window yet")
+	mustContain(t, "/admin/usage/?range=30d", body, "No HTTP traffic recorded in this window yet")
 	code, body = getPage(t, app, asAdmin, "/admin/esi/?range=30d")
 	if code != http.StatusOK {
 		t.Fatalf("GET /admin/esi/?range=30d: status %d, want 200", code)
