@@ -7,8 +7,6 @@ import (
 
 	"fmt"
 	"github.com/klauspost/compress/gzip"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -220,311 +218,27 @@ func TestKillDetailRawReadsGzipAndZstd(t *testing.T) {
 	}
 }
 
-// TestKillFeedBackfillWalksToTheEndOnce pins the legacy feed
-// sweep: a kill stored before the feed existed gets its rows from
-// the cursor walk, the walk records that it reached the end of the
-// table, and from then on it never runs again.
-func TestKillFeedBackfillWalksToTheEndOnce(t *testing.T) {
-	app, conn, _ := buildCorpTestApp(t, nil)
-	ctx := context.Background()
-	if _, err := conn.Exec(`INSERT INTO sde_systems (system_id, name, region_id, security) VALUES (30000142, 'Jita', 10000002, 0.9)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge')`); err != nil {
-		t.Fatal(err)
-	}
-	ts := time.Now().Add(-time.Hour).UTC().Format("2006-01-02T15:04:05Z")
-	raw := fmt.Sprintf(`{"killmail_id":720001,"killmail_time":%q,"solar_system_id":30000142,
-"victim":{"character_id":9001,"corporation_id":98000001,"alliance_id":99000001,"ship_type_id":587,"damage_taken":900,"items":[]},
-"attackers":[{"character_id":9002,"corporation_id":98000002,"alliance_id":99000002,"ship_type_id":11371,"weapon_type_id":2873,"damage_done":900,"final_blow":true}]}`, ts)
-	if _, err := app.ingestKill(ctx, json.RawMessage(raw), "h", &killZKB{}, "zkill", true, false); err != nil {
-		t.Fatal(err)
-	}
-	feedRows := func() int {
-		var n int
-		if err := conn.QueryRow(`SELECT COUNT(*) FROM kill_entity_feed WHERE killmail_id = 720001`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if feedRows() == 0 {
-		t.Fatal("ingest wrote no feed rows")
-	}
-	// Legacy state: the kill exists, its feed rows do not.
-	if _, err := conn.Exec(`DELETE FROM kill_entity_feed WHERE killmail_id = 720001`); err != nil {
-		t.Fatal(err)
-	}
-	app.backfillMissingKillFeeds(ctx)
-	if feedRows() == 0 {
-		t.Fatal("backfill restored no feed rows")
-	}
-	var done bool
-	if err := conn.QueryRow(`SELECT done_at IS NOT NULL FROM kill_feed_backfill_state WHERE id = 1`).Scan(&done); err != nil {
-		t.Fatal(err)
-	}
-	if !done || !app.killFeedBackfillDone {
-		t.Fatal("a walk that reached the end of the table did not record it was done")
-	}
-	// Done: the walk never reads the table again, even after a
-	// restart (the stored flag, not the in-memory one, decides).
-	if _, err := conn.Exec(`DELETE FROM kill_entity_feed WHERE killmail_id = 720001`); err != nil {
-		t.Fatal(err)
-	}
-	app.killFeedBackfillDone = false
-	app.backfillMissingKillFeeds(ctx)
-	if feedRows() != 0 {
-		t.Fatal("a finished walk ran again")
-	}
-}
-
 // countStoredKills brings kills a test wrote straight into the kills
-// table onto the pages, as production does for kills stored before
-// the counting queue: the feed sweep writes their feed rows and the
-// one time rebuild counts them into the daily aggregates.
+// table onto the pages the way the live path does: each is queued for
+// its stats fold and the maintenance sweep folds it, writing its feed
+// rows and counting it into the daily aggregates. It stops when the
+// queue stops shrinking (a private kill stays queued).
 func countStoredKills(t *testing.T, app *Application, ctx context.Context) {
 	t.Helper()
-	app.backfillMissingKillFeeds(ctx)
-	if err := app.rebuildKillStats(ctx); err != nil {
-		t.Fatalf("rebuild kill stats: %v", err)
+	if _, err := app.pool.Exec(ctx, `INSERT INTO kill_stats_pending (killmail_id, killmail_time)
+		SELECT killmail_id, killmail_time FROM kills ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("queue stored kills: %v", err)
 	}
-}
-
-// TestKillArchiveRestore: kills the rebuild counted without attacker
-// rows get their ships flown added from the day's archive. A kill
-// past retention keeps only the count, its attacker rows dropped
-// again; a kill inside retention keeps its rows and its killmail.
-// The retention prune waits for the archive walk.
-func TestKillArchiveRestore(t *testing.T) {
-	app, _, _ := buildCorpTestApp(t, &countingTransport{})
-	ctx := context.Background()
-	srv := httptest.NewServer(http.FileServer(http.Dir("testdata/killarchive")))
-	defer srv.Close()
-	app.cfg.killArchiveBaseURL = srv.URL
-
-	seed := func(id int64, at time.Time, attackers bool) {
-		t.Helper()
-		if _, err := app.db.ExecContext(ctx, `
-			INSERT INTO kills (killmail_id, killmail_time, system_id, victim_character_id, victim_corporation_id,
-				ship_type_id, attacker_count, fb_character_id, source, ingested_at, value_ours)
-			VALUES ($1, $2, 30000142, 93000001, 98000009, 587, 1, 90000001, 'zkill', $2, 1000000)`, id, at); err != nil {
-			t.Fatalf("seed kill %d: %v", id, err)
+	last := -1
+	for {
+		app.backfillKillStats(ctx)
+		var left int
+		if err := app.pool.QueryRow(ctx, `SELECT COUNT(*) FROM kill_stats_pending`).Scan(&left); err != nil {
+			t.Fatalf("count queued kills: %v", err)
 		}
-		if _, err := app.db.ExecContext(ctx, `
-			INSERT INTO kill_involvement (killmail_id, character_id, corporation_id) VALUES ($1, 90000001, 98000002)`, id); err != nil {
-			t.Fatalf("seed involvement %d: %v", id, err)
+		if left == 0 || left == last {
+			return
 		}
-		if attackers {
-			if _, err := app.db.ExecContext(ctx, `
-				INSERT INTO kill_attackers (killmail_id, seq, character_id, corporation_id, ship_type_id, final_blow)
-				VALUES ($1, 0, 90000001, 98000002, 587, true)`, id); err != nil {
-				t.Fatalf("seed attackers %d: %v", id, err)
-			}
-		}
-	}
-	oldDay := time.Date(2020, 1, 15, 0, 0, 0, 0, time.UTC)
-	newDay := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
-	seed(960001, oldDay.Add(10*time.Hour), false) // past retention, rows pruned
-	seed(960003, oldDay.Add(11*time.Hour), true)  // complete
-	seed(960002, newDay.Add(10*time.Hour), false) // inside retention, rows missing
-	count := func(query string, args ...any) int64 {
-		t.Helper()
-		var n int64
-		if err := app.db.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	flown := func() int64 {
-		return count(`SELECT COALESCE(SUM(flown), 0) FROM kill_entity_daily_ships WHERE kind = 'character' AND entity_id = 90000001`)
-	}
-
-	app.runKillStatsRebuild(ctx)
-	if k := count(`SELECT COALESCE(SUM(kills), 0) FROM kill_entity_daily WHERE kind = 'character' AND entity_id = 90000001`); k != 3 {
-		t.Fatalf("rebuild counted %d kills, want 3", k)
-	}
-	if f := flown(); f != 1 {
-		t.Fatalf("rebuild counted %d ships flown, want 1", f)
-	}
-	if app.killArchiveRestoreDone(ctx) {
-		t.Fatal("the archive walk read as done before it ran")
-	}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	if n, _, err := app.restoreArchiveDay(ctx, client, app.cfg.KillArchiveBaseURL(), oldDay); err != nil || n != 1 {
-		t.Fatalf("old day: %d kills, %v; want 1", n, err)
-	}
-	if f := flown(); f != 2 {
-		t.Fatalf("after the old day: %d ships flown, want 2", f)
-	}
-	if n := count(`SELECT count(*) FROM kill_attackers WHERE killmail_id = 960001`); n != 0 {
-		t.Fatalf("a kill past retention kept %d attacker rows", n)
-	}
-	if n, _, err := app.restoreArchiveDay(ctx, client, app.cfg.KillArchiveBaseURL(), newDay); err != nil || n != 1 {
-		t.Fatalf("new day: %d kills, %v; want 1", n, err)
-	}
-	if f := flown(); f != 3 {
-		t.Fatalf("after the new day: %d ships flown, want 3", f)
-	}
-	if n := count(`SELECT count(*) FROM kill_attackers WHERE killmail_id = 960002`); n != 1 {
-		t.Fatalf("a kill inside retention has %d attacker rows, want 1", n)
-	}
-	if n := count(`SELECT count(*) FROM kill_details WHERE killmail_id = 960002`); n != 1 {
-		t.Fatalf("a kill inside retention has %d stored killmails, want 1", n)
-	}
-
-	if err := app.queries.MarkKillArchiveRestoreDone(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !app.killArchiveRestoreDone(ctx) {
-		t.Fatal("the archive walk did not read as done")
-	}
-}
-
-func TestKillRestoreWalkReadsOneWindowAtATime(t *testing.T) {
-	app, _, _ := buildCorpTestApp(t, &countingTransport{})
-	ctx := context.Background()
-	at := time.Now().UTC().Add(-time.Hour)
-	for _, id := range []int64{970001, 970002, 970003} {
-		if _, err := app.db.ExecContext(ctx, `
-			INSERT INTO kills (killmail_id, hash, killmail_time, system_id, victim_character_id, victim_corporation_id,
-				ship_type_id, attacker_count, fb_character_id, source, ingested_at, value_ours)
-			VALUES ($1, 'h', $2, 30000142, 93000001, 98000009, 587, 1, 90000001, 'zkill', $2, 1000000)`, id, at); err != nil {
-			t.Fatalf("seed kill %d: %v", id, err)
-		}
-	}
-	for _, id := range []int64{970002, 970003} {
-		if _, err := app.db.ExecContext(ctx, `
-			INSERT INTO kill_attackers (killmail_id, seq, character_id, corporation_id, ship_type_id, final_blow)
-			VALUES ($1, 0, 90000001, 98000002, 587, true)`, id); err != nil {
-			t.Fatalf("seed attackers %d: %v", id, err)
-		}
-	}
-	read := func(before int64) (int64, []int64) {
-		t.Helper()
-		floor, err := app.queries.KillRestoreWindowFloor(ctx, db.KillRestoreWindowFloorParams{BeforeID: before, WindowSize: 2})
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows, err := app.queries.ListKillsMissingAttackers(ctx, db.ListKillsMissingAttackersParams{
-			BeforeID: before, FloorID: floor, Since: at.Add(-time.Hour), MaxRows: 10,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids := make([]int64, 0, len(rows))
-		for _, r := range rows {
-			ids = append(ids, r.KillmailID)
-		}
-		return floor, ids
-	}
-	floor, ids := read(970004)
-	if floor != 970002 || len(ids) != 0 {
-		t.Fatalf("first window: floor %d, missing %v", floor, ids)
-	}
-	floor, ids = read(floor)
-	if floor != 0 || len(ids) != 1 || ids[0] != 970001 {
-		t.Fatalf("last window: floor %d, missing %v", floor, ids)
-	}
-}
-
-// TestKillStatsRebuildPrimaryKeyOrder pins the entity-first primary key
-// order created by the kill stats rebuild and swapped into the live
-// daily aggregate tables, both when the _rebuild tables already exist
-// and when they are created fresh after a prior swap.
-func TestKillStatsRebuildPrimaryKeyOrder(t *testing.T) {
-	app, conn, q := buildCorpTestApp(t, nil)
-	ctx := context.Background()
-	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-
-	if _, err := conn.Exec(`
-		INSERT INTO kills (killmail_id, killmail_time, system_id, victim_character_id, victim_corporation_id,
-			ship_type_id, attacker_count, fb_character_id, source, ingested_at, value_ours)
-		VALUES (980001, $1, 30000142, 93000001, 98000009, 587, 1, 90000001, 'zkill', $1, 1000000)`, at); err != nil {
-		t.Fatalf("seed kill: %v", err)
-	}
-	if _, err := conn.Exec(`
-		INSERT INTO kill_involvement (killmail_id, character_id, corporation_id)
-		VALUES (980001, 90000001, 98000002)`); err != nil {
-		t.Fatalf("seed involvement: %v", err)
-	}
-	if _, err := conn.Exec(`
-		INSERT INTO kill_attackers (killmail_id, seq, character_id, corporation_id, ship_type_id, final_blow)
-		VALUES (980001, 0, 90000001, 98000002, 11371, true)`); err != nil {
-		t.Fatalf("seed attacker: %v", err)
-	}
-
-	wantPKs := []struct {
-		table      string
-		constraint string
-		columns    string
-	}{
-		{"kill_entity_daily", "kill_entity_daily_pkey", "kind,entity_id,day"},
-		{"kill_entity_daily_ships", "kill_entity_daily_ships_pkey", "kind,entity_id,day,ship_type_id"},
-		{"kill_entity_daily_systems", "kill_entity_daily_systems_pkey", "kind,entity_id,day,system_id"},
-	}
-	assertPKs := func(pass string) {
-		t.Helper()
-		for _, w := range wantPKs {
-			var conname, cols string
-			err := conn.QueryRow(`
-				SELECT c.conname, string_agg(a.attname, ',' ORDER BY k.ord)
-				FROM pg_constraint c
-				CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-				JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-				WHERE c.conrelid = $1::regclass AND c.contype = 'p'
-				GROUP BY c.conname`, w.table).Scan(&conname, &cols)
-			if err != nil {
-				t.Fatalf("%s: read PK for %s: %v", pass, w.table, err)
-			}
-			if conname != w.constraint || cols != w.columns {
-				t.Errorf("%s: %s PK = %s (%s), want %s (%s)", pass, w.table, conname, cols, w.constraint, w.columns)
-			}
-		}
-	}
-
-	// First pass: _rebuild tables exist before the rebuild starts.
-	if err := app.rebuildKillStats(ctx); err != nil {
-		t.Fatalf("first rebuild: %v", err)
-	}
-	assertPKs("first rebuild")
-
-	// Second pass: _rebuild tables do not exist after the swap.
-	if _, err := conn.Exec(`UPDATE kill_stats_rebuild_state SET cursor = 0, started_at = NULL, done_at = NULL WHERE id = 1`); err != nil {
-		t.Fatalf("reset rebuild state: %v", err)
-	}
-	if err := app.rebuildKillStats(ctx); err != nil {
-		t.Fatalf("second rebuild: %v", err)
-	}
-	assertPKs("second rebuild")
-
-	// Verify live ON CONFLICT writes and entity reads work on the reordered PKs.
-	day := at.Truncate(24 * time.Hour)
-	if err := q.ApplyKillEntityDaily(ctx, db.ApplyKillEntityDailyParams{
-		Day: day, Kind: "character", EntityID: 90000001, Kills: 1, IskKilled: 500000, BiggestKillmailID: 980002, BiggestValue: 500000,
-	}); err != nil {
-		t.Fatalf("ApplyKillEntityDaily: %v", err)
-	}
-	if err := q.ApplyKillEntityDailyShip(ctx, db.ApplyKillEntityDailyShipParams{
-		Day: day, Kind: "character", EntityID: 90000001, ShipTypeID: 11371, Flown: 1,
-	}); err != nil {
-		t.Fatalf("ApplyKillEntityDailyShip: %v", err)
-	}
-	if err := q.ApplyKillEntityDailySystem(ctx, db.ApplyKillEntityDailySystemParams{
-		Day: day, Kind: "character", EntityID: 90000001, SystemID: 30000142,
-	}); err != nil {
-		t.Fatalf("ApplyKillEntityDailySystem: %v", err)
-	}
-	since := at.Add(-24 * time.Hour)
-	st, err := q.GetKillEntityStats(ctx, db.GetKillEntityStatsParams{Kind: "character", EntityID: 90000001, Since: since})
-	if err != nil || st.Kills != 2 {
-		t.Fatalf("GetKillEntityStats = %+v, %v; want kills=2", st, err)
-	}
-	ships, err := q.ListKillEntityTopShips(ctx, db.ListKillEntityTopShipsParams{Kind: "character", EntityID: 90000001, Since: since, MaxRows: 5})
-	if err != nil || len(ships) != 1 || ships[0].ShipTypeID != 11371 || ships[0].Flown != 2 {
-		t.Fatalf("ListKillEntityTopShips = %+v, %v; want ship 11371 flown=2", ships, err)
-	}
-	systems, err := q.ListKillEntityTopSystems(ctx, db.ListKillEntityTopSystemsParams{Kind: "character", EntityID: 90000001, Since: since, MaxRows: 5})
-	if err != nil || len(systems) != 1 || systems[0].SystemID != 30000142 || systems[0].N != 2 {
-		t.Fatalf("ListKillEntityTopSystems = %+v, %v; want system 30000142 n=2", systems, err)
+		last = left
 	}
 }

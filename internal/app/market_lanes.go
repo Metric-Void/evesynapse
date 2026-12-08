@@ -29,6 +29,13 @@ const (
 // runMarketLane runs the hub sweep until ctx ends; a pass that
 // panics is recovered and the next tick runs again.
 func (app *Application) runMarketLane(ctx context.Context) {
+	// Wait for the in-memory history load to finish (or fall back
+	// to SQL) before sweeping, so boot sweeps compute history
+	// figures in memory instead of running the slow SQL fallback.
+	app.waitHistoryMem(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	tick := time.NewTicker(marketLaneTick)
 	defer tick.Stop()
 	for {

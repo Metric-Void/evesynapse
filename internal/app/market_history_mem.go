@@ -63,6 +63,10 @@ type historyMem struct {
 	// writeMu keeps one write at a time; wake starts the writer early.
 	writeMu sync.Mutex
 	wake    chan struct{}
+	// done closes once the startup load finishes (ready or failed),
+	// waking lanes waiting to avoid the SQL fallback during boot.
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 // histUnwritten is one pair's landed change the table does not have.
@@ -77,6 +81,29 @@ func newHistoryMem() *historyMem {
 	return &historyMem{
 		series: map[marketKey][]histDay{}, pending: map[marketKey]bool{},
 		unwritten: map[marketKey]*histUnwritten{}, wake: make(chan struct{}, 1),
+		done: make(chan struct{}),
+	}
+}
+
+// markDone closes done once, waking any lane waiting on the boot load.
+func (m *historyMem) markDone() {
+	m.doneOnce.Do(func() {
+		if m.done != nil {
+			close(m.done)
+		}
+	})
+}
+
+// waitHistoryMem blocks until the startup load of in-memory history
+// finishes (either ready or fallen back to SQL), or ctx ends. In
+// low-RAM mode (histMem is nil) it returns at once.
+func (app *Application) waitHistoryMem(ctx context.Context) {
+	if app.histMem == nil || app.histMem.done == nil {
+		return
+	}
+	select {
+	case <-app.histMem.done:
+	case <-ctx.Done():
 	}
 }
 
@@ -157,10 +184,11 @@ func (m *historyMem) notePending(key marketKey) bool {
 // giveUp leaves the in-memory history off after a failed load.
 func (m *historyMem) giveUp() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.failed = true
 	m.pending = nil
 	m.series = map[marketKey][]histDay{}
+	m.mu.Unlock()
+	m.markDone()
 }
 
 // histDate turns a stored date ("2006-01-02") into whole days since
@@ -316,6 +344,7 @@ func (app *Application) loadHistoryMem(ctx context.Context) error {
 	for k := range pending {
 		app.reloadHistoryPair(ctx, k)
 	}
+	m.markDone()
 	logging.Infof("market history: %d rows (one item, one region, one date each) of %d pairs in memory in %s", n, len(series), time.Since(start).Round(time.Millisecond))
 	return nil
 }

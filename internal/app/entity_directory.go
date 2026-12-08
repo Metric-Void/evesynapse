@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"evesynapse/internal/logging"
 )
 
 const entityDirectoryMaxAge = 24 * time.Hour
@@ -30,7 +33,11 @@ func (app *Application) entityDirectorySnapshot() *entityDirectorySnapshot {
 	}
 	snap, due := app.entityDir.current(entityDirectoryMaxAge)
 	if due {
-		app.kickEntityDirectoryBuild()
+		if _, searchDue := app.searchIdx.current(searchIndexMaxAge); searchDue {
+			app.kickSearchAndDirectoryBuild()
+		} else {
+			app.kickEntityDirectoryBuild()
+		}
 	}
 	return snap
 }
@@ -39,6 +46,179 @@ func (app *Application) kickEntityDirectoryBuild() {
 	if ctx, ok := app.snapshotBuildContext(); ok {
 		app.entityDir.kick(ctx, "entity directory", app.buildEntityDirectory)
 	}
+}
+
+// kickSearchAndDirectoryBuild builds both the search index and the
+// entity directory in one background pass so the pilot, corporation
+// and alliance tables are read and decoded once at startup (and when
+// both expire together) instead of twice.
+func (app *Application) kickSearchAndDirectoryBuild() {
+	ctx, ok := app.snapshotBuildContext()
+	if !ok {
+		return
+	}
+	app.searchIdx.mu.Lock()
+	if app.searchIdx.building {
+		app.searchIdx.mu.Unlock()
+		app.kickEntityDirectoryBuild()
+		return
+	}
+	app.searchIdx.building = true
+	app.searchIdx.mu.Unlock()
+
+	app.entityDir.mu.Lock()
+	if app.entityDir.building {
+		app.entityDir.mu.Unlock()
+		go func() {
+			defer func() {
+				app.searchIdx.mu.Lock()
+				app.searchIdx.building = false
+				app.searchIdx.mu.Unlock()
+			}()
+			if err := app.buildSearchIndex(ctx); err != nil {
+				logging.Warnf("search index: build: %v", err)
+			}
+		}()
+		return
+	}
+	app.entityDir.building = true
+	app.entityDir.mu.Unlock()
+
+	go func() {
+		defer func() {
+			app.searchIdx.mu.Lock()
+			app.searchIdx.building = false
+			app.searchIdx.mu.Unlock()
+			app.entityDir.mu.Lock()
+			app.entityDir.building = false
+			app.entityDir.mu.Unlock()
+		}()
+		if err := app.buildSearchAndEntityDirectory(ctx); err != nil {
+			logging.Warnf("search index and entity directory: build: %v", err)
+		}
+	}()
+}
+
+// buildSearchAndEntityDirectory reads the SDE search tables, entity
+// records and resolved structure names once in one read-only
+// transaction and installs both snapshots from the same rows.
+func (app *Application) buildSearchAndEntityDirectory(ctx context.Context) error {
+	tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '60s'"); err != nil {
+		return err
+	}
+	q := app.queries.WithTx(tx)
+	typeRows, err := q.ListSearchIndexTypes(ctx)
+	if err != nil {
+		return err
+	}
+	systemRows, err := q.ListSearchIndexSystems(ctx)
+	if err != nil {
+		return err
+	}
+	regionRows, err := q.ListSearchIndexRegions(ctx)
+	if err != nil {
+		return err
+	}
+	pilotRows, err := q.ListSearchIndexPilotRecords(ctx)
+	if err != nil {
+		return err
+	}
+	corpRows, err := q.ListSearchIndexCorporationRecords(ctx)
+	if err != nil {
+		return err
+	}
+	allianceRows, err := q.ListSearchIndexAllianceRecords(ctx)
+	if err != nil {
+		return err
+	}
+	structRows, err := q.ListResolvedStructureNames(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+
+	searchSnap := &searchSnapshot{
+		corps:     make(map[int64]searchIndexOrg, len(corpRows)),
+		alliances: make(map[int64]searchIndexOrg, len(allianceRows)),
+		pilots:    make(map[int64]searchIndexPilot, len(pilotRows)),
+	}
+	for _, row := range typeRows {
+		searchSnap.types = append(searchSnap.types, searchIndexType{
+			id: row.TypeID, name: row.Name, lower: strings.ToLower(row.Name),
+			group: row.GroupName, category: row.CategoryName, categoryID: row.CategoryID,
+			market: row.MarketGroupID > 0, blueprint: row.HasBlueprint, skill: row.HasSkillMeta,
+		})
+	}
+	for _, row := range systemRows {
+		searchSnap.systems = append(searchSnap.systems, searchIndexSystem{
+			id: row.SystemID, name: row.Name, lower: strings.ToLower(row.Name),
+			regionID: row.RegionID, regionName: row.RegionName, security: row.Security,
+		})
+	}
+	for _, row := range regionRows {
+		searchSnap.regions = append(searchSnap.regions, searchIndexRegion{id: row.RegionID, name: row.Name, lower: strings.ToLower(row.Name)})
+	}
+	searchSnap.vocab = buildSearchVocab(searchSnap)
+
+	dirSnap := &entityDirectorySnapshot{
+		entities: make(map[int64]entityDirectoryEntry, len(pilotRows)+len(corpRows)+len(allianceRows)+len(structRows)),
+	}
+	for _, row := range pilotRows {
+		if name, corpName, ok := searchPilotEntry(row.Payload); ok {
+			searchSnap.pilots[row.CharacterID] = searchIndexPilot{name: name, lower: strings.ToLower(name), corpName: corpName}
+			dirSnap.entities[row.CharacterID] = entityDirectoryEntry{
+				ID:   row.CharacterID,
+				Name: name,
+				Kind: "pilot",
+			}
+		}
+	}
+	for _, row := range corpRows {
+		if name, ticker, ok := searchCorpEntry(row.Payload); ok {
+			searchSnap.corps[row.CorporationID] = searchIndexOrg{name: name, lower: strings.ToLower(name), ticker: ticker}
+			if name != "" {
+				dirSnap.entities[row.CorporationID] = entityDirectoryEntry{
+					ID:     row.CorporationID,
+					Name:   name,
+					Ticker: ticker,
+					Kind:   "corporation",
+				}
+			}
+		}
+	}
+	for _, row := range allianceRows {
+		if name, ticker, ok := searchAllianceEntry(row.Payload); ok {
+			searchSnap.alliances[row.AllianceID] = searchIndexOrg{name: name, lower: strings.ToLower(name), ticker: ticker}
+			if name != "" {
+				dirSnap.entities[row.AllianceID] = entityDirectoryEntry{
+					ID:     row.AllianceID,
+					Name:   name,
+					Ticker: ticker,
+					Kind:   "alliance",
+				}
+			}
+		}
+	}
+	for _, row := range structRows {
+		if row.Name != "" {
+			dirSnap.entities[row.StructureID] = entityDirectoryEntry{
+				ID:   row.StructureID,
+				Name: row.Name,
+				Kind: "structure",
+			}
+		}
+	}
+
+	app.installSearchIndex(searchSnap)
+	app.entityDir.swap(dirSnap)
+	return nil
 }
 
 func (app *Application) buildEntityDirectory(ctx context.Context) error {

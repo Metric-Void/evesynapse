@@ -415,25 +415,14 @@ type Application struct {
 	// The killboard (killfeed.go): each system's region, loaded
 	// once from the SDE for kill ingest, and when retention last
 	// pruned the year-old details.
-	killRegionsMu  sync.Mutex
-	killRegions    map[int64]int64
-	killLastPruned time.Time
+	killRegionsMu sync.Mutex
+	killRegions   map[int64]int64
 	// killSDEIndex is the SDE in memory for the killboard's stream
 	// filters and the sov fight correlation (killboard_filter.go).
 	killSDEIndex killSDEIndex
 	// sovFights indexes the open sov fights for the kill ingest
 	// (sov_fights.go).
 	sovFights sovFightState
-	// killStatsRebuilding is set while the one time stats rebuild
-	// (killboard_rebuild.go) runs: the fold writes feed rows only
-	// and leaves kills queued until the swap.
-	killStatsRebuilding atomic.Bool
-	// killStatsRebuildMu keeps two rebuild runs from overlapping.
-	killStatsRebuildMu sync.Mutex
-	// When the legacy kill-feed backfill last found less than a
-	// batch to do: it is drained, and rechecked only rarely
-	// (killboard_stats.go).
-	killFeedBackfillDone bool
 	// memView is the last measured memory breakdown for the admin
 	// page (admin_memory.go), written by the stats flush.
 	memView atomic.Pointer[memoryView]

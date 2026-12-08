@@ -154,13 +154,12 @@ func (app *Application) runWorker(ctx context.Context) {
 	// the market lane's first sweep compares against them.
 	app.restoreHubBooks(ctx)
 
-	// The search index builds once here, at startup, so the
-	// first search after a restart reads memory instead of
-	// waiting for a user to trigger the build. The build runs
-	// in the background; searches before it lands serve SQL.
-	// Low-RAM mode skips it (kickSearchIndexBuild returns at
-	// once there).
-	app.kickSearchIndexBuild()
+	// The search index and entity directory build together once
+	// at startup so the pilot, corporation and alliance tables are
+	// read and decoded once instead of twice. The build runs in
+	// the background; lookups before it lands serve SQL, and
+	// low-RAM mode skips it.
+	app.kickSearchAndDirectoryBuild()
 
 	// The market stat pack builds in the background at startup as
 	// well (market_stat_pack.go): renders before it lands serve
@@ -175,16 +174,12 @@ func (app *Application) runWorker(ctx context.Context) {
 	// (sde_memory.go).
 	app.kickSDETopologyBuild()
 
-	// Entity directory builds in the background at startup as well
-	// (entity_directory.go).
-	app.kickEntityDirectoryBuild()
-
 	// The two loops below run beside the minute cycle. runWorker
 	// waits for them on the way out, so when it returns the whole
 	// worker has stopped and Close may close the database handles
 	// without any pass still querying them.
 	var children sync.WaitGroup
-	children.Add(16)
+	children.Add(13)
 
 	// The public killmail stream (killfeed.go) is its own paced
 	// loop: one file every 100 ms while kills arrive, six seconds
@@ -208,30 +203,6 @@ func (app *Application) runWorker(ctx context.Context) {
 	go func() {
 		defer children.Done()
 		runGuarded("corp backfill", func() { app.runCorpBackfill(ctx) })
-	}()
-
-	// The attacker restore (killboard_restore.go) reads back from
-	// ESI the attacker rows pruned before the stats fold counted
-	// their ships.
-	go func() {
-		defer children.Done()
-		runGuarded("killboard restore", func() { app.runKillAttackerRestore(ctx) })
-	}()
-
-	// The stats rebuild (killboard_rebuild.go) runs at once: kills,
-	// losses, ISK and systems need only the permanent involvement
-	// record.
-	go func() {
-		defer children.Done()
-		runGuarded("killboard stats rebuild", func() { app.runKillStatsRebuild(ctx) })
-	}()
-
-	// The archive restore (killboard_archive.go) adds the ships flown
-	// of kills counted without attacker rows, from the daily killmail
-	// archives, after the rebuild.
-	go func() {
-		defer children.Done()
-		runGuarded("killboard archive", func() { app.runKillArchiveRestore(ctx) })
 	}()
 
 	// The residue step (residue_model.go) reads what settled
