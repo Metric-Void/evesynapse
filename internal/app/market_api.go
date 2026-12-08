@@ -136,7 +136,7 @@ func (app *Application) apiRegion(ctx context.Context, raw string) (int64, bool)
 		return defaultMarketRegion, true
 	}
 	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 {
+	if err != nil || id <= 0 || nonMarketRegion(id) {
 		return 0, false
 	}
 	if _, ok := app.marketRegionName(ctx, id); ok {
