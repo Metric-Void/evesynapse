@@ -1114,3 +1114,39 @@ func TestDemoReseedsBattlesWithoutAnExplorer(t *testing.T) {
 		t.Error("seeding again left a demo battle without an explorer")
 	}
 }
+
+// TestClosedDemoEndsOpenSessions: once the demo is closed (here by an
+// EVE_ALLOWED_*_IDS private install), a demo session opened earlier
+// ends on its next request and the sign-in route opens no new one.
+func TestClosedDemoEndsOpenSessions(t *testing.T) {
+	app, _, _ := demoTestApp(t)
+	signIn := get(app, nil, "/auth/demo")
+	var cookie *http.Cookie
+	for _, c := range signIn.Result().Cookies() {
+		if c.Name == "evesynapse_session" {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("demo sign-in set no session cookie")
+	}
+	if rec := get(app, cookie, "/characters/"); rec.Code != http.StatusOK {
+		t.Fatalf("open demo: GET /characters/ = %d, want 200", rec.Code)
+	}
+
+	app.cfg.signUp = loadSignUpPolicy(func(k string) string {
+		if k == "EVE_ALLOWED_ALLIANCE_IDS" {
+			return "99000001"
+		}
+		return ""
+	})
+	if rec := get(app, cookie, "/characters/"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/?error=demooff" {
+		t.Fatalf("closed demo: GET /characters/ = %d to %q, want 303 to /?error=demooff", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := get(app, cookie, "/characters/"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("ended demo session: GET /characters/ = %d to %q, want 303 to / (signed out)", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := get(app, nil, "/auth/demo"); rec.Header().Get("Location") != "/?error=demooff" {
+		t.Fatalf("closed demo: GET /auth/demo went to %q, want /?error=demooff", rec.Header().Get("Location"))
+	}
+}

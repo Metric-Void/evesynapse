@@ -155,6 +155,14 @@ func (p publicToolsPolicy) Restricted() bool {
 	return p.allOff || len(p.disabled) > 0
 }
 
+// demoOpen reports whether the shared demo account may be used on
+// this install. It is closed when PUBLIC_TOOLS turns the demo off,
+// and on any install whose sign-ups are limited by EVE_ALLOWED_*_IDS:
+// a private install lets no outsider in, the demo door included.
+func (app *Application) demoOpen() bool {
+	return app.cfg.publicTools.Enabled(pubToolDemo) && !app.cfg.signUp.restricted()
+}
+
 // publicToolForPath maps an HTTP request path to its public tool key,
 // or "" when the path is not a public tool (landing, auth, static,
 // info pages, signed-in-only routes, or API).
@@ -225,6 +233,15 @@ func publicToolForPath(path string) string {
 // anonymous requests while leaving signed-in sessions untouched.
 func (app *Application) gatePublicTools(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A demo session opened before the demo was closed ends
+		// here, on its next request, instead of living on.
+		if !app.demoOpen() && app.sessions.GetBool(r.Context(), sessionAuthenticated) && app.sessionIsDemo(r.Context()) {
+			_ = app.sessions.Destroy(r.Context())
+			if isPageRequest(r) {
+				http.Redirect(w, r, "/?error=demooff", http.StatusSeeOther)
+				return
+			}
+		}
 		if !app.cfg.publicTools.Restricted() {
 			next.ServeHTTP(w, r)
 			return
@@ -242,14 +259,20 @@ func (app *Application) gatePublicTools(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/?error=demooff", http.StatusSeeOther)
 			return
 		}
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") ||
-			(r.Method == http.MethodGet && r.Header.Get("Accept") == "") {
+		if isPageRequest(r) {
 			app.rememberReturnTo(r)
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		http.Error(w, "Sign in required", http.StatusUnauthorized)
 	})
+}
+
+// isPageRequest reports whether a request is a browser page load,
+// which can follow a redirect, rather than a fetch or a form post.
+func isPageRequest(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") ||
+		(r.Method == http.MethodGet && r.Header.Get("Accept") == "")
 }
 
 // filterAnonNavLinks removes disabled public tools from anonymous

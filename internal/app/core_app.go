@@ -774,7 +774,10 @@ func New(cfg Config) (*Application, error) {
 	// account to open. A failure is a warning, not a boot
 	// failure: the sign-in route retries, and the worker's
 	// reset pass keeps retrying until the seed lands.
-	if err := app.ensureDemoAccount(context.Background()); err != nil {
+	// A closed demo (demoOpen) is not prepared at all.
+	if !app.demoOpen() {
+		logging.Infof("demo: closed on this install, not prepared")
+	} else if err := app.ensureDemoAccount(context.Background()); err != nil {
 		logging.Warnf("demo: prepare the demo account: %v", err)
 	}
 
