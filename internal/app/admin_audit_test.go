@@ -53,7 +53,6 @@ func TestAdminAuditRecordsAdminWrites(t *testing.T) {
 	}
 }
 
-
 // TestAdminSwitchesTakeEffectLive: pausing sign-ups refuses a new
 // account while an existing one still signs in, closing the heavy
 // tools turns away a visitor but not a signed-in account, and each
