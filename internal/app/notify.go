@@ -169,13 +169,25 @@ const notifyTitleMax = 200
 // still recorded, so that its baseline is taken now and not when its
 // first event arrives.
 type notifyCollector struct {
-	events  []notifyEvent
-	sources map[string]bool
-	keys    map[string]bool
+	events   []notifyEvent
+	sources  map[string]bool
+	keys     map[string]bool
+	preserve map[string][]string // standing keys kept across a pass without announcing
 }
 
 func newNotifyCollector() *notifyCollector {
-	return &notifyCollector{sources: map[string]bool{}, keys: map[string]bool{}}
+	return &notifyCollector{
+		sources:  map[string]bool{},
+		keys:     map[string]bool{},
+		preserve: map[string][]string{},
+	}
+}
+
+// preserveKey keeps a standing seen key from being forgotten on this
+// pass without announcing it (for example when a reading is stale or
+// inside the hysteresis band).
+func (c *notifyCollector) preserveKey(kind, key string) {
+	c.preserve[kind] = append(c.preserve[kind], key)
 }
 
 // source names one readable source and returns its baseline key.
@@ -572,9 +584,15 @@ func (app *Application) notifyCampEvents(ctx context.Context, c *notifyCollector
 	}
 }
 
+// watchRearmRatio is how far back inside a watch threshold the move
+// must settle before a standing watch alert clears and can fire again,
+// preventing repeat messages when a price hovers around the threshold.
+const watchRearmRatio = 0.8
+
 // notifyWatchEvents: watched prices past their threshold, the same
 // test the home briefing applies. A standing state: its key carries
-// the direction, and it is forgotten when the price comes back inside.
+// the direction, and it is forgotten only when a fresh reading settles
+// back below the re-arm band.
 func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollector, userID int64) {
 	entries, err := app.queries.ListWatchlistByUser(ctx, userID)
 	if err != nil {
@@ -586,7 +604,12 @@ func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollecto
 		regionID := marketRegionForType(e.TypeID, e.RegionID)
 		m := app.watchMove(ctx, e.TypeID, regionID)
 		pct, ok := m.Chg7, m.Has7
-		if !ok || absFloat(pct) < e.ThresholdPct {
+		if !ok {
+			// Stale or missing sweep data is not proof the price
+			// returned inside the threshold: keep any standing keys
+			// so the next recalculation does not re-fire.
+			c.preserveKey(notifyWatch, fmt.Sprintf("watch|%d|%d|up", e.TypeID, regionID))
+			c.preserveKey(notifyWatch, fmt.Sprintf("watch|%d|%d|down", e.TypeID, regionID))
 			continue
 		}
 		// The key carries only which way it moved. The size of the move
@@ -595,9 +618,16 @@ func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollecto
 		if pct < 0 {
 			way = "down"
 		}
+		key := fmt.Sprintf("watch|%d|%d|%s", e.TypeID, regionID, way)
+		if absFloat(pct) < e.ThresholdPct {
+			if absFloat(pct) >= e.ThresholdPct*watchRearmRatio {
+				c.preserveKey(notifyWatch, key)
+			}
+			continue
+		}
 		c.add(notifyEvent{
 			Kind: notifyWatch, Source: src,
-			Key: fmt.Sprintf("watch|%d|%d|%s", e.TypeID, regionID, way),
+			Key: key,
 			Title: fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch",
 				app.typeNameOrID(ctx, e.TypeID), markethistory.ChangeDirection(pct), app.marketRegionLabel(ctx, regionID),
 				markethistory.FormatChangePct(e.ThresholdPct)),
@@ -1008,7 +1038,8 @@ func (app *Application) notifyUser(ctx context.Context, userID int64, chars []db
 		if !kind.Standing || !c.sources[fmt.Sprintf("base|%s|%d", kind.ID, userID)] {
 			continue
 		}
-		keep := []string{} // never nil: an empty list must still mean "forget them all"
+		keep := make([]string, 0, len(c.preserve[kind.ID])) // never nil: an empty list must still mean "forget them all"
+		keep = append(keep, c.preserve[kind.ID]...)
 		for _, ev := range c.events {
 			if ev.Kind == kind.ID {
 				keep = append(keep, ev.Key)
