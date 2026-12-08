@@ -128,8 +128,18 @@ func (app *Application) notifyBadgeFor(ctx context.Context, userID int64) *notif
 
 // notificationsView is the /notifications/ page.
 type notificationsView struct {
-	Rows   []notificationRow
-	Unread int
+	Rows      []notificationRow
+	Unread    int
+	Kind      string // active kind filter id, "" for all
+	KindTitle string // active kind's human title when filtered
+	Filters   []notifyFilterChoice
+}
+
+type notifyFilterChoice struct {
+	ID     string
+	Label  string
+	Href   string
+	Active bool
 }
 
 type notificationRow struct {
@@ -148,14 +158,60 @@ func (app *Application) handleNotifications(w http.ResponseWriter, r *http.Reque
 	ctx := r.Context()
 	data := app.page(ctx)
 	userID := app.userID(ctx)
-	rows, err := app.queries.ListNotifications(ctx, db.ListNotificationsParams{UserID: userID, Limit: notificationsPageSize})
+	var activeKind notifyKind
+	var filtered bool
+	if raw := strings.TrimSpace(r.URL.Query().Get("kind")); raw != "" {
+		if k, ok := notifyKindByID(raw); ok {
+			activeKind, filtered = k, true
+		}
+	}
+	var (
+		rows []db.Notification
+		err  error
+	)
+	if filtered {
+		rows, err = app.queries.ListNotificationsByKind(ctx, db.ListNotificationsByKindParams{
+			UserID: userID, Kind: activeKind.ID, Limit: notificationsPageSize,
+		})
+	} else {
+		rows, err = app.queries.ListNotifications(ctx, db.ListNotificationsParams{UserID: userID, Limit: notificationsPageSize})
+	}
 	if err != nil {
 		logging.Errorf("notifications: list for user %d: %v", userID, err)
 		data.Error = "Could not load notifications; check the server log."
 		app.render(ctx, w, http.StatusOK, "notifications.html", data)
 		return
 	}
+	present := map[string]bool{}
+	if kinds, kerr := app.queries.ListNotificationKindsByUser(ctx, userID); kerr == nil {
+		for _, k := range kinds {
+			present[k] = true
+		}
+	}
+	if filtered {
+		present[activeKind.ID] = true
+	}
 	view := &notificationsView{}
+	if filtered {
+		view.Kind = activeKind.ID
+		view.KindTitle = activeKind.Title
+	}
+	if len(present) > 1 || filtered {
+		view.Filters = append(view.Filters, notifyFilterChoice{
+			Label: "All", Href: "/notifications/", Active: !filtered,
+		})
+		for _, k := range notifyKindList() {
+			if !present[k.ID] {
+				continue
+			}
+			view.Filters = append(view.Filters, notifyFilterChoice{
+				ID:     k.ID,
+				Label:  k.Title,
+				Href:   "/notifications/?kind=" + url.QueryEscape(k.ID),
+				Active: filtered && k.ID == activeKind.ID,
+			})
+		}
+	}
 	for _, row := range rows {
 		name := row.Kind
 		if kind, ok := notifyKindByID(row.Kind); ok {
@@ -213,7 +269,8 @@ func (app *Application) handleNotificationsRead(w http.ResponseWriter, r *http.R
 
 // handleNotificationsOpen is a row of the top-bar list being
 // followed: that kind is marked read and the visitor is sent to
-// where its newest notification points. A POST, because it changes
+// where the notification points, or to /notifications/ when the row
+// groups multiple items or destinations. A POST, because it changes
 // what is unread.
 func (app *Application) handleNotificationsOpen(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -224,7 +281,11 @@ func (app *Application) handleNotificationsOpen(w http.ResponseWriter, r *http.R
 			if rows, err := app.queries.ListUnreadNotificationSummary(ctx, userID); err == nil {
 				for _, row := range rows {
 					if row.Kind == kind.ID {
-						target = notifyViewTarget(row.Url)
+						if row.Unread == 1 || (row.Kind != notifyWatch && row.Kind != notifyMarket && row.SameUrl) {
+							target = notifyViewTarget(row.Url)
+						} else {
+							target = "/notifications/?kind=" + url.QueryEscape(kind.ID)
+						}
 					}
 				}
 			}
