@@ -128,6 +128,30 @@ func niceStep(raw float64) float64 {
 	return 10 * mag
 }
 
+// maxAxisTicks caps the values tickRange returns.
+const maxAxisTicks = 32
+
+// tickRange is from, from+step, from+2*step and so on while the value
+// stays at or under to, at most maxAxisTicks of them. Each value is
+// from plus a multiple of step, never a running sum: on a span lost in
+// float rounding (to a few units in the last place above from), step
+// is smaller than the precision of from, a running v += step would
+// never move, and the loop would grow without end.
+func tickRange(from, to, step float64) []float64 {
+	if step <= 0 || math.IsNaN(step) || math.IsInf(step, 0) || math.IsNaN(from) || math.IsNaN(to) {
+		return nil
+	}
+	var out []float64
+	for i := 0; i < maxAxisTicks; i++ {
+		v := from + float64(i)*step
+		if v > to {
+			break
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // wScale is a value axis from lo to hi with round ticks between them.
 type wScale struct {
 	lo, hi float64
@@ -149,9 +173,7 @@ func wNiceScale(lo, hi float64, n int) wScale {
 	}
 	step := niceStep((hi - lo) / float64(n-1))
 	s := wScale{lo: math.Floor(lo/step) * step, hi: math.Ceil(hi/step) * step}
-	for v := s.lo; v <= s.hi+step/2; v += step {
-		s.ticks = append(s.ticks, v)
-	}
+	s.ticks = append(s.ticks, tickRange(s.lo, s.hi+step/2, step)...)
 	return s
 }
 

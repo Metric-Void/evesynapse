@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -318,5 +319,24 @@ func TestVizBookChartSet(t *testing.T) {
 
 	if buildBookChart(rows[:1], true, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax()) != nil {
 		t.Fatal("one row built a chart")
+	}
+}
+
+// TestBookChartEndsOnARoundingSpan: an item whose prices differ only
+// by float rounding once grew the price-axis ticks without end, until
+// the server ran out of memory (2026-12-08). The chart now comes back
+// with a handful of ticks.
+func TestBookChartEndsOnARoundingSpan(t *testing.T) {
+	hi := math.Nextafter(4, 5)
+	rows := []bookDay{
+		{Day: "2026-12-01", Value: 4, Sell: 4, Buy: 4},
+		{Day: "2026-12-02", Value: hi, Sell: hi, Buy: 4},
+	}
+	chart := buildBookChart(rows, false, tradefees.PerfectBrokerFee(), tradefees.PerfectSalesTax())
+	if chart == nil {
+		t.Fatal("no chart for a near-flat series")
+	}
+	if n := len(chart.PriceTicks); n == 0 || n > maxAxisTicks {
+		t.Fatalf("price ticks: %d, want between 1 and %d", n, maxAxisTicks)
 	}
 }
