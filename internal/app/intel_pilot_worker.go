@@ -273,7 +273,12 @@ func (app *Application) drainPilotRecord(ctx context.Context, id int64, allowanc
 	// first; the worker spends a few extra fetches on the rest.
 	stints := make([]esi.CorpHistoryEntry, len(history))
 	copy(stints, history)
-	sort.SliceStable(stints, func(i, j int) bool { return stints[i].StartDate < stints[j].StartDate })
+	sort.SliceStable(stints, func(i, j int) bool {
+		if stints[i].StartDate != stints[j].StartDate {
+			return stints[i].StartDate < stints[j].StartDate
+		}
+		return stints[i].RecordID < stints[j].RecordID
+	})
 	historyNameFetches := 0
 	for i, stint := range stints {
 		row := pilotHistoryRow{CorpID: stint.CorporationID, Start: stint.StartDate}

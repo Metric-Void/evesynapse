@@ -263,7 +263,68 @@ func buildPilotView(id int64, payload string) (*pilotView, bool) {
 		view.HasDescription = true
 		view.Description = htmlsanitize.SanitizeLinked(htmlsanitize.DecodeEVEEscapes(p.Profile.Description), htmlsanitize.EVELinkPath)
 	}
-	for _, stint := range p.History {
+	view.History = buildPilotHistoryViews(p)
+	return view, true
+}
+
+// reconcilePilotHistory repairs two real-world ESI quirks on stored
+// employment histories so a pilot's previous corporation never appears
+// as their current ("Present") stint:
+//
+//  1. Same-minute corp switches stored before RecordID tie-breaking:
+//     when the final stints share an identical Start timestamp and one
+//     of them matches Profile.CorporationID, place the current corp last.
+//  2. Independent ESI cache lag between /characters/{id}/ and
+//     /characters/{id}/corporationhistory/: when the final stint still
+//     differs from Profile.CorporationID, mark that stale stint as ended
+//     and append the current corporation from the profile.
+func reconcilePilotHistory(p pilotPayload) []pilotHistoryRow {
+	if len(p.History) == 0 {
+		return nil
+	}
+	stints := make([]pilotHistoryRow, len(p.History))
+	copy(stints, p.History)
+	curCorp := p.Profile.CorporationID
+	if curCorp <= 0 {
+		return stints
+	}
+	last := len(stints) - 1
+	if stints[last].CorpID == curCorp {
+		return stints
+	}
+
+	// Case 1: repair already-stored same-minute tie-break inversions.
+	lastStart := stints[last].Start
+	if lastStart != "" {
+		for i := last - 1; i >= 0 && stints[i].Start == lastStart; i-- {
+			if stints[i].CorpID == curCorp {
+				cur := stints[i]
+				copy(stints[i:last], stints[i+1:last+1])
+				stints[last] = cur
+				stints[last-1].End = lastStart
+				stints[last].End = ""
+				return stints
+			}
+		}
+	}
+
+	// Case 2: ESI corporationhistory has not caught up to the profile's
+	// current corporation yet. Close the previous stint honestly and
+	// append the current corporation so history agrees with the profile.
+	stints[last].End = "ended"
+	stints = append(stints, pilotHistoryRow{
+		CorpID:   curCorp,
+		CorpName: p.Corp.Name,
+		Start:    "",
+		End:      "",
+	})
+	return stints
+}
+
+func buildPilotHistoryViews(p pilotPayload) []pilotHistoryView {
+	stints := reconcilePilotHistory(p)
+	out := make([]pilotHistoryView, 0, len(stints))
+	for _, stint := range stints {
 		row := pilotHistoryView{CorpID: stint.CorpID, CorpName: stint.CorpName, To: "Present"}
 		if row.CorpName == "" {
 			// An unresolved stint stays plain text rather than
@@ -271,15 +332,22 @@ func buildPilotView(id int64, payload string) (*pilotView, bool) {
 			row.CorpName = "Unknown corporation"
 			row.CorpID = 0
 		}
-		if t, err := time.Parse(time.RFC3339, stint.Start); err == nil {
+		if stint.Start == "" {
+			row.From = "Recent"
+		} else if t, err := time.Parse(time.RFC3339, stint.Start); err == nil {
 			row.From = t.UTC().Format("2006-01-02")
 		}
-		if stint.End != "" {
+		switch stint.End {
+		case "":
+			row.To = "Present"
+		case "ended":
+			row.To = "Ended"
+		default:
 			if t, err := time.Parse(time.RFC3339, stint.End); err == nil {
 				row.To = t.UTC().Format("2006-01-02")
 			}
 		}
-		view.History = append(view.History, row)
+		out = append(out, row)
 	}
-	return view, true
+	return out
 }
