@@ -3200,15 +3200,23 @@
     { name: "Incursions", url: "/intel/incursions/" },
     { name: "Faction Warfare", url: "/intel/fw/" },
     { name: "Sovereignty", url: "/intel/sov/" },
+    { name: "Admin", url: "/admin/" },
+    { name: "Admin Usage", url: "/admin/usage/" },
+    { name: "Admin System", url: "/admin/system/" },
+    { name: "ESI & Worker", url: "/admin/esi/" },
     { name: "Sync", url: "/admin/sync/" },
-    { name: "Admin", url: "/admin/" }
+    { name: "Admin Accounts", url: "/admin/accounts/" },
+    { name: "Notices", url: "/admin/notices/" },
+    { name: "Audit Log", url: "/admin/audit/" }
   ];
 
-  // Sync and Admin are for administrators: the sidebar's Admin menu is
-  // only there for one (base.html), and the palette offers them on the
-  // same terms.
-  // The server refuses the pages to anyone else either way.
-  var adminOnlyPages = { "/admin/sync/": true, "/admin/": true };
+  // The Admin pages are for administrators: the sidebar's Admin menu
+  // is only there for one (base.html), and the palette offers them on
+  // the same terms. The server refuses the pages to anyone else.
+  var adminOnlyPages = {};
+  for (var ai = 0; ai < quickJumpPages.length; ai++) {
+    if (quickJumpPages[ai].url.indexOf("/admin/") === 0) adminOnlyPages[quickJumpPages[ai].url] = true;
+  }
   var isAdmin = !!document.querySelector(".sidenav-utility");
 
   // Result groups, in display order; server hits carry these
