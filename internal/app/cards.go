@@ -390,7 +390,7 @@ var cardHTTP = &http.Client{Timeout: 8 * time.Second}
 // could not be had: the card then draws without it and is not
 // cached, so a later request tries again.
 func (app *Application) cardPicture(ctx context.Context, url string) (image.Image, bool) {
-	if url == "" || (!strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://")) {
+	if url == "" {
 		return nil, true
 	}
 	st := app.cardsState()

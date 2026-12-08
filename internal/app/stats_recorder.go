@@ -332,7 +332,7 @@ func isBotUserAgent(ua string) bool {
 		return true
 	}
 	for _, needle := range []string{
-		"bot", "crawler", "spider", "scraper", "slurp", "headless", "phantomjs", "webindexer",
+		"bot", "crawler", "spider", "scraper", "slurp", "headless", "phantomjs",
 		"curl/", "wget/", "python-requests", "python-urllib", "go-http-client",
 		"libwww-perl", "httpclient", "axios/", "node-fetch", "undici",
 		"bingpreview", "facebookexternalhit", "twitterbot", "discordbot",

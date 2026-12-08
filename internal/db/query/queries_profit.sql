@@ -522,13 +522,9 @@ INSERT INTO profit_daily (owner_kind, owner_id, day, activity, income, costs)
 SELECT 'char', sqlc.arg(character_id)::bigint, w.day, 'unattributed',
        GREATEST(w.change - COALESCE(a.net, 0), 0), GREATEST(COALESCE(a.net, 0) - w.change, 0)
 FROM (
-    SELECT d.day, d.net_worth - LAG(d.net_worth) OVER (ORDER BY d.day) AS change
-    FROM (
-        SELECT DISTINCT ON (h.day) h.day, h.net_worth
-        FROM wallet_history h
-        WHERE h.character_id = sqlc.arg(character_id)
-        ORDER BY h.day, h.sampled_at DESC, h.user_id DESC
-    ) d
+    SELECT h.day, h.net_worth - LAG(h.net_worth) OVER (ORDER BY h.day) AS change
+    FROM wallet_history h
+    WHERE h.character_id = sqlc.arg(character_id)
 ) w
 LEFT JOIN (
     -- Summed in activity order: float8 sums in scan order move the

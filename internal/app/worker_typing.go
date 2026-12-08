@@ -209,9 +209,6 @@ func (app *Application) noteTypingAllianceGuess(ctx context.Context, box string,
 
 // noteTypingHistoryGuess queues a price history a box guessed.
 func (app *Application) noteTypingHistoryGuess(ctx context.Context, box string, regionID, typeID int64, now time.Time) {
-	if isBotRequest(ctx) {
-		return
-	}
 	app.noteTypingGuess(ctx, box, pageWantHistory, typeID, regionID, now)
 	if err := app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 		RegionID: regionID, TypeID: typeID, LastRequestedAt: now, Priority: wantTyping,
