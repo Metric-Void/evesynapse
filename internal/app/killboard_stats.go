@@ -23,10 +23,6 @@ import (
 
 const killStatsSweepBatch = 200
 
-// killFeedWalkBatch is how many kills one pass of the list backfill
-// walks past its cursor; at most killStatsSweepBatch of them fold.
-const killFeedWalkBatch = 2000
-
 type killEntityRef struct {
 	kind string
 	id   int64
@@ -44,9 +40,7 @@ func killValueOf(k db.Kill) float64 {
 // kill_stats_pending in the same transaction as the aggregates, so
 // the ingest fold, the pricing pass and the maintenance sweep can
 // never count a kill twice, and a kill no one queued is never
-// counted here (the rebuild counted it). Feed rows land either way.
-// While the one time rebuild runs, the fold writes feed rows only
-// and leaves the kill queued for after the swap.
+// counted here. Feed rows land either way.
 func (app *Application) foldKillStats(ctx context.Context, killmailID int64) error {
 	k, err := app.queries.GetKill(ctx, killmailID)
 	if err != nil {
@@ -112,7 +106,7 @@ func (app *Application) foldKillStats(ctx context.Context, killmailID int64) err
 	if len(deltas) == 0 {
 		// Nothing to count (no character, corporation or alliance
 		// on either side): the kill leaves the queue all the same.
-		if k.Public && !app.killStatsRebuilding.Load() {
+		if k.Public {
 			if _, err := app.queries.ClaimKillStatsPending(ctx, killmailID); err != nil {
 				return err
 			}
@@ -126,15 +120,8 @@ func (app *Application) foldKillStats(ctx context.Context, killmailID int64) err
 	}
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
-	// The fold holds the stats lock shared while it decides to
-	// count: the rebuild takes it once, exclusively, after raising
-	// its flag, so no fold that missed the flag is still running
-	// when the rebuild starts counting (killboard_rebuild.go).
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1)", killStatsLockKey); err != nil {
-		return err
-	}
 	counting := false
-	if k.Public && !app.killStatsRebuilding.Load() {
+	if k.Public {
 		n, err := q.ClaimKillStatsPending(ctx, killmailID)
 		if err != nil {
 			return err
@@ -221,7 +208,7 @@ func (app *Application) foldKillStats(ctx context.Context, killmailID int64) err
 // value. A raised value can also become the day's biggest kill.
 func (app *Application) adjustKillStatsValue(ctx context.Context, k db.Kill, oldValue, newValue float64) error {
 	delta := newValue - oldValue
-	if delta == 0 || !k.Public || app.killStatsRebuilding.Load() {
+	if delta == 0 || !k.Public {
 		return nil
 	}
 	tx, err := app.pool.Begin(ctx)
@@ -229,9 +216,6 @@ func (app *Application) adjustKillStatsValue(ctx context.Context, k db.Kill, old
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1)", killStatsLockKey); err != nil {
-		return err
-	}
 	q := db.New(tx)
 	if queued, err := q.KillStatsQueued(ctx, k.KillmailID); err != nil || queued {
 		return err
@@ -274,11 +258,8 @@ func (app *Application) adjustKillStatsValue(ctx context.Context, k db.Kill, old
 // backfillKillStats is the maintenance sweep: queued public kills
 // whose fold did not run at ingest (pricing failed, or the kill
 // turned public later) are folded here, in the background, never at
-// render. It waits while the one time rebuild runs.
+// render.
 func (app *Application) backfillKillStats(ctx context.Context) {
-	if app.killStatsRebuilding.Load() {
-		return
-	}
 	ids, err := app.queries.ListKillStatsPending(ctx, killStatsSweepBatch)
 	if err != nil {
 		logging.Errorf("killboard stats: list queued kills: %v", err)
@@ -305,59 +286,6 @@ func (app *Application) backfillKillStats(ctx context.Context) {
 // forever. When the walk reaches the end of the table it records
 // that it is done and never runs again: newer kills get their feed
 // rows when they are priced.
-func (app *Application) backfillMissingKillFeeds(ctx context.Context) {
-	if app.killFeedBackfillDone {
-		return
-	}
-	st, err := app.queries.GetKillFeedBackfillState(ctx)
-	if err != nil {
-		logging.Errorf("killboard stats: read feed backfill state: %v", err)
-		return
-	}
-	if st.DoneAt.Valid {
-		app.killFeedBackfillDone = true
-		return
-	}
-	rows, err := app.queries.ListKillsAfterFeedCursor(ctx, db.ListKillsAfterFeedCursorParams{
-		CursorTime: st.CursorTime, CursorID: st.CursorID, MaxRows: killFeedWalkBatch,
-	})
-	if err != nil {
-		logging.Errorf("killboard stats: walk kills for feed: %v", err)
-		return
-	}
-	fed, walked := 0, 0
-	for _, r := range rows {
-		if !r.HasFeed {
-			if fed == killStatsSweepBatch {
-				break // the rest waits for the next pass
-			}
-			if err := app.foldKillStats(ctx, r.KillmailID); err != nil {
-				logging.Warnf("killboard stats: fold kill %d for feed: %v", r.KillmailID, err)
-			}
-			fed++
-		}
-		walked++
-		st.CursorTime, st.CursorID = r.KillmailTime, r.KillmailID
-	}
-	if walked > 0 {
-		if err := app.queries.SetKillFeedBackfillCursor(ctx, db.SetKillFeedBackfillCursorParams{CursorTime: st.CursorTime, CursorID: st.CursorID}); err != nil {
-			logging.Errorf("killboard stats: store feed backfill cursor: %v", err)
-			return
-		}
-	}
-	if fed > 0 {
-		logging.Infof("killboard stats: fed %d stored kills (walk at kill %d)", fed, st.CursorID)
-	}
-	if len(rows) < killFeedWalkBatch && walked == len(rows) {
-		if err := app.queries.MarkKillFeedBackfillDone(ctx, time.Now()); err != nil {
-			logging.Errorf("killboard stats: mark feed backfill done: %v", err)
-			return
-		}
-		app.killFeedBackfillDone = true
-		logging.Infof("killboard stats: feed backfill finished")
-	}
-}
-
 // refreshKillboardHeadline recomputes the board headline and its
 // top lists from the last day of kills, in the worker pass. The
 // render path reads only the stored rows this writes.

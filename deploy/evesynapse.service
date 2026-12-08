@@ -45,6 +45,12 @@ RuntimeDirectoryMode=0755
 # between starts.
 CacheDirectory=evesynapse
 
+# Hard memory ceiling at half the host's RAM (twice the default
+# quarter-RAM GOMEMLIMIT soft target), so a memory runaway is
+# contained to this service instead of crowding PostgreSQL or
+# triggering a host-wide OOM kill.
+MemoryMax=50%
+
 # Sandbox. The server reads its program and its .env, writes its
 # cache, talks to PostgreSQL, CCP and ranvia.io over the network, and
 # needs nothing else:

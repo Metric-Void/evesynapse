@@ -61,6 +61,9 @@ const (
 // runHistoryLane runs history passes until ctx ends; a pass that
 // panics is recovered and the next tick runs again.
 func (app *Application) runHistoryLane(ctx context.Context) {
+	if app.histMem != nil {
+		defer app.histMem.markDone()
+	}
 	// Load resident Layer 2 anchors and Layer 3 prices (no-op in LOW_RAM_MODE).
 	app.loadPricingStores(ctx)
 	// Reconcile thin/buy-only market rows against stored contract estimates

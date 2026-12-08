@@ -11,44 +11,6 @@ import (
 	"time"
 )
 
-const addKillShipsFlown = `-- name: AddKillShipsFlown :exec
-WITH k AS MATERIALIZED (
-    SELECT kl.killmail_id, (kl.killmail_time AT TIME ZONE 'UTC')::date AS day,
-        kl.victim_character_id AS vc, kl.victim_corporation_id AS vco, kl.victim_alliance_id AS val
-    FROM kills kl
-    WHERE kl.killmail_id = ANY($1::bigint[]) AND kl.public AND NOT kl.npc
-), src AS (
-    SELECT k.killmail_id, k.day, k.vc, k.vco, k.val, a.character_id, a.corporation_id, a.alliance_id, a.ship_type_id
-    FROM k JOIN kill_attackers a ON a.killmail_id = k.killmail_id
-    WHERE a.ship_type_id > 0
-), flown AS (
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'character'::text AS kind, x.character_id AS id FROM src x
-    WHERE x.character_id > 0 AND x.character_id <> x.vc
-    UNION
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'corporation'::text AS kind, x.corporation_id AS id FROM src x
-    WHERE x.corporation_id > 0 AND x.corporation_id <> x.vco
-    UNION
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'alliance'::text AS kind, x.alliance_id AS id FROM src x
-    WHERE x.alliance_id > 0 AND x.alliance_id <> x.val
-)
-INSERT INTO kill_entity_daily_ships (day, kind, entity_id, ship_type_id, flown, lost)
-SELECT f.day, f.kind, f.id, f.ship_type_id, COUNT(*)::bigint, 0::bigint
-FROM flown f
-GROUP BY f.day, f.kind, f.id, f.ship_type_id
-ON CONFLICT (day, kind, entity_id, ship_type_id) DO UPDATE SET
-    flown = kill_entity_daily_ships.flown + EXCLUDED.flown
-`
-
-// Ships flown for kills whose attacker rows were just written back,
-// added to the live daily aggregate under the rebuild's rules
-// (RebuildKillEntityDailyShipsChunk): public non-NPC kills, hulls
-// known, the victim's own character, corporation or alliance not
-// credited. Losses were counted from the kill row already.
-func (q *Queries) AddKillShipsFlown(ctx context.Context, killmailIds []int64) error {
-	_, err := q.db.Exec(ctx, addKillShipsFlown, killmailIds)
-	return err
-}
-
 const applyKillEntityDaily = `-- name: ApplyKillEntityDaily :exec
 INSERT INTO kill_entity_daily (day, kind, entity_id, kills, solo, losses, isk_killed, isk_lost, biggest_killmail_id, biggest_value)
 VALUES ($1::date, $2::text, $3::bigint,
@@ -158,18 +120,6 @@ func (q *Queries) ClaimKillStatsPending(ctx context.Context, killmailID int64) (
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteKillAttackersFor = `-- name: DeleteKillAttackersFor :exec
-DELETE FROM kill_attackers WHERE killmail_id = ANY($1::bigint[])
-`
-
-// Attacker rows written back only to count a kill past retention go
-// again in the same transaction: past retention a kill keeps its
-// counted stats, not its detail.
-func (q *Queries) DeleteKillAttackersFor(ctx context.Context, killmailIds []int64) error {
-	_, err := q.db.Exec(ctx, deleteKillAttackersFor, killmailIds)
-	return err
 }
 
 const deleteSystemCamps = `-- name: DeleteSystemCamps :exec
@@ -290,23 +240,6 @@ func (q *Queries) GetKill(ctx context.Context, killmailID int64) (Kill, error) {
 	return i, err
 }
 
-const getKillArchiveRestoreState = `-- name: GetKillArchiveRestoreState :one
-SELECT day, done_at FROM kill_archive_restore_state WHERE id = 1
-`
-
-type GetKillArchiveRestoreStateRow struct {
-	Day    sql.NullTime `json:"day"`
-	DoneAt sql.NullTime `json:"done_at"`
-}
-
-// The archive restore's walk (killboard_archive.go).
-func (q *Queries) GetKillArchiveRestoreState(ctx context.Context) (GetKillArchiveRestoreStateRow, error) {
-	row := q.db.QueryRow(ctx, getKillArchiveRestoreState)
-	var i GetKillArchiveRestoreStateRow
-	err := row.Scan(&i.Day, &i.DoneAt)
-	return i, err
-}
-
 const getKillDetail = `-- name: GetKillDetail :one
 SELECT payload FROM kill_details WHERE killmail_id = $1
 `
@@ -373,25 +306,6 @@ func (q *Queries) GetKillEntityStats(ctx context.Context, arg GetKillEntityStats
 		&i.IskKilled,
 		&i.IskLost,
 	)
-	return i, err
-}
-
-const getKillFeedBackfillState = `-- name: GetKillFeedBackfillState :one
-SELECT cursor_time, cursor_id, done_at FROM kill_feed_backfill_state WHERE id = 1
-`
-
-type GetKillFeedBackfillStateRow struct {
-	CursorTime time.Time    `json:"cursor_time"`
-	CursorID   int64        `json:"cursor_id"`
-	DoneAt     sql.NullTime `json:"done_at"`
-}
-
-// The list backfill's state: where its walk stands, and whether
-// it has finished.
-func (q *Queries) GetKillFeedBackfillState(ctx context.Context) (GetKillFeedBackfillStateRow, error) {
-	row := q.db.QueryRow(ctx, getKillFeedBackfillState)
-	var i GetKillFeedBackfillStateRow
-	err := row.Scan(&i.CursorTime, &i.CursorID, &i.DoneAt)
 	return i, err
 }
 
@@ -466,23 +380,6 @@ func (q *Queries) GetKillStats(ctx context.Context, arg GetKillStatsParams) (Get
 	row := q.db.QueryRow(ctx, getKillStats, arg.HourAgo, arg.DayAgo)
 	var i GetKillStatsRow
 	err := row.Scan(&i.KillsHour, &i.KillsDay, &i.IskDay)
-	return i, err
-}
-
-const getKillStatsRebuildState = `-- name: GetKillStatsRebuildState :one
-SELECT cursor, started_at, done_at FROM kill_stats_rebuild_state WHERE id = 1
-`
-
-type GetKillStatsRebuildStateRow struct {
-	Cursor    int64        `json:"cursor"`
-	StartedAt sql.NullTime `json:"started_at"`
-	DoneAt    sql.NullTime `json:"done_at"`
-}
-
-func (q *Queries) GetKillStatsRebuildState(ctx context.Context) (GetKillStatsRebuildStateRow, error) {
-	row := q.db.QueryRow(ctx, getKillStatsRebuildState)
-	var i GetKillStatsRebuildStateRow
-	err := row.Scan(&i.Cursor, &i.StartedAt, &i.DoneAt)
 	return i, err
 }
 
@@ -779,29 +676,6 @@ func (q *Queries) InsertSystemCamp(ctx context.Context, arg InsertSystemCampPara
 	return err
 }
 
-const killRestoreWindowFloor = `-- name: KillRestoreWindowFloor :one
-SELECT COALESCE((
-    SELECT k.killmail_id FROM kills k
-    WHERE k.killmail_id < $1::bigint
-    ORDER BY k.killmail_id DESC
-    OFFSET $2::bigint - 1 LIMIT 1
-), 0)::bigint AS floor_id
-`
-
-type KillRestoreWindowFloorParams struct {
-	BeforeID   int64 `json:"before_id"`
-	WindowSize int64 `json:"window_size"`
-}
-
-// The lowest kill id in the next window of the restore's walk, the
-// window_size kills below before_id. 0 when fewer than that remain.
-func (q *Queries) KillRestoreWindowFloor(ctx context.Context, arg KillRestoreWindowFloorParams) (int64, error) {
-	row := q.db.QueryRow(ctx, killRestoreWindowFloor, arg.BeforeID, arg.WindowSize)
-	var floor_id int64
-	err := row.Scan(&floor_id)
-	return floor_id, err
-}
-
 const killStatsQueued = `-- name: KillStatsQueued :one
 SELECT EXISTS (SELECT 1 FROM kill_stats_pending WHERE killmail_id = $1::bigint) AS queued
 `
@@ -811,77 +685,6 @@ func (q *Queries) KillStatsQueued(ctx context.Context, killmailID int64) (bool, 
 	var queued bool
 	err := row.Scan(&queued)
 	return queued, err
-}
-
-const killStatsRebuildChunkEnd = `-- name: KillStatsRebuildChunkEnd :one
-
-SELECT COALESCE(MAX(c.killmail_id), 0)::bigint AS through_id FROM (
-    SELECT killmail_id FROM kills
-    WHERE killmail_id > $1::bigint
-    ORDER BY killmail_id
-    LIMIT $2::bigint
-) c
-`
-
-type KillStatsRebuildChunkEndParams struct {
-	AfterID int64 `json:"after_id"`
-	MaxRows int64 `json:"max_rows"`
-}
-
-// The one time rebuild (killboard_rebuild.go): the daily aggregates
-// counted again from complete kill rows, a chunk of killmail ids at
-// a time, into the _rebuild tables. Each chunk applies exactly the
-// fold's rules (foldKillStats): public kills only; attackers from
-// the involvement record, minus the victim's own character,
-// corporation or alliance, and none on an NPC kill; ships flown
-// from the attacker rows; value_ours, else zKillboard's value. A
-// kill waiting in kill_stats_pending is left for the live fold.
-func (q *Queries) KillStatsRebuildChunkEnd(ctx context.Context, arg KillStatsRebuildChunkEndParams) (int64, error) {
-	row := q.db.QueryRow(ctx, killStatsRebuildChunkEnd, arg.AfterID, arg.MaxRows)
-	var through_id int64
-	err := row.Scan(&through_id)
-	return through_id, err
-}
-
-const listDayKillsMissingAttackers = `-- name: ListDayKillsMissingAttackers :many
-SELECT k.killmail_id, k.killmail_time FROM kills k
-WHERE k.killmail_time >= $1::timestamptz AND k.killmail_time < $2::timestamptz
-  AND k.attacker_count > 0
-  AND NOT EXISTS (SELECT 1 FROM kill_attackers a WHERE a.killmail_id = k.killmail_id)
-  AND NOT EXISTS (SELECT 1 FROM kill_stats_pending p WHERE p.killmail_id = k.killmail_id)
-`
-
-type ListDayKillsMissingAttackersParams struct {
-	DayStart time.Time `json:"day_start"`
-	DayEnd   time.Time `json:"day_end"`
-}
-
-type ListDayKillsMissingAttackersRow struct {
-	KillmailID   int64     `json:"killmail_id"`
-	KillmailTime time.Time `json:"killmail_time"`
-}
-
-// One UTC day's counted kills that have no attacker rows: the
-// archive restore reads that day's file for them. Kills still
-// waiting in kill_stats_pending are the live fold's.
-func (q *Queries) ListDayKillsMissingAttackers(ctx context.Context, arg ListDayKillsMissingAttackersParams) ([]ListDayKillsMissingAttackersRow, error) {
-	rows, err := q.db.Query(ctx, listDayKillsMissingAttackers, arg.DayStart, arg.DayEnd)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDayKillsMissingAttackersRow
-	for rows.Next() {
-		var i ListDayKillsMissingAttackersRow
-		if err := rows.Scan(&i.KillmailID, &i.KillmailTime); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listESIKillsToMerge = `-- name: ListESIKillsToMerge :many
@@ -1200,51 +1003,6 @@ func (q *Queries) ListKillboardTop(ctx context.Context, arg ListKillboardTopPara
 	return items, nil
 }
 
-const listKillsAfterFeedCursor = `-- name: ListKillsAfterFeedCursor :many
-SELECT k.killmail_id, k.killmail_time,
-    EXISTS (SELECT 1 FROM kill_entity_feed f WHERE f.killmail_id = k.killmail_id) AS has_feed
-FROM kills k
-WHERE k.killmail_time >= $1::timestamptz
-  AND (k.killmail_time, k.killmail_id) > ($1::timestamptz, $2::bigint)
-ORDER BY k.killmail_time, k.killmail_id
-LIMIT $3::bigint
-`
-
-type ListKillsAfterFeedCursorParams struct {
-	CursorTime time.Time `json:"cursor_time"`
-	CursorID   int64     `json:"cursor_id"`
-	MaxRows    int64     `json:"max_rows"`
-}
-
-type ListKillsAfterFeedCursorRow struct {
-	KillmailID   int64     `json:"killmail_id"`
-	KillmailTime time.Time `json:"killmail_time"`
-	HasFeed      bool      `json:"has_feed"`
-}
-
-// The next kills after the backfill's cursor, in (time, id) order
-// through the time index, each with whether it already has feed
-// rows: one bounded batch per pass, never a scan of the table.
-func (q *Queries) ListKillsAfterFeedCursor(ctx context.Context, arg ListKillsAfterFeedCursorParams) ([]ListKillsAfterFeedCursorRow, error) {
-	rows, err := q.db.Query(ctx, listKillsAfterFeedCursor, arg.CursorTime, arg.CursorID, arg.MaxRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListKillsAfterFeedCursorRow
-	for rows.Next() {
-		var i ListKillsAfterFeedCursorRow
-		if err := rows.Scan(&i.KillmailID, &i.KillmailTime, &i.HasFeed); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listKillsByEntityFeed = `-- name: ListKillsByEntityFeed :many
 SELECT k.killmail_id, k.hash, k.killmail_time, k.system_id, k.region_id, k.location_id, k.victim_character_id, k.victim_corporation_id, k.victim_alliance_id, k.victim_faction_id, k.ship_type_id, k.damage_taken, k.attacker_count, k.fb_character_id, k.fb_corporation_id, k.fb_alliance_id, k.fb_ship_type_id, k.npc, k.solo, k.awox, k.points, k.value_zkill, k.value_ours, k.value_dropped_ours, k.value_coverage, k.priced_at, k.source, k.public, k.ingested_at FROM (
     SELECT f.killmail_id, f.killmail_time FROM kill_entity_feed f
@@ -1550,60 +1308,6 @@ func (q *Queries) ListKillsBySystem(ctx context.Context, arg ListKillsBySystemPa
 			&i.Public,
 			&i.IngestedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listKillsMissingAttackers = `-- name: ListKillsMissingAttackers :many
-SELECT k.killmail_id, k.hash, k.killmail_time FROM kills k
-WHERE k.killmail_id < $1::bigint
-  AND k.killmail_id >= $2::bigint
-  AND k.killmail_time >= $3::timestamptz
-  AND k.attacker_count > 0 AND k.hash <> ''
-  AND NOT EXISTS (SELECT 1 FROM kill_attackers a WHERE a.killmail_id = k.killmail_id)
-ORDER BY k.killmail_id DESC
-LIMIT $4::bigint
-`
-
-type ListKillsMissingAttackersParams struct {
-	BeforeID int64     `json:"before_id"`
-	FloorID  int64     `json:"floor_id"`
-	Since    time.Time `json:"since"`
-	MaxRows  int64     `json:"max_rows"`
-}
-
-type ListKillsMissingAttackersRow struct {
-	KillmailID   int64     `json:"killmail_id"`
-	Hash         string    `json:"hash"`
-	KillmailTime time.Time `json:"killmail_time"`
-}
-
-// Kills inside retention whose attacker rows are gone (pruned before
-// the stats fold counted their ships) and that the archive restore
-// could not serve, newest first within one window of ids, for the
-// restorer to read back from ESI by hash. The window keeps each read
-// short when almost every kill still has its attackers.
-func (q *Queries) ListKillsMissingAttackers(ctx context.Context, arg ListKillsMissingAttackersParams) ([]ListKillsMissingAttackersRow, error) {
-	rows, err := q.db.Query(ctx, listKillsMissingAttackers,
-		arg.BeforeID,
-		arg.FloorID,
-		arg.Since,
-		arg.MaxRows,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListKillsMissingAttackersRow
-	for rows.Next() {
-		var i ListKillsMissingAttackersRow
-		if err := rows.Scan(&i.KillmailID, &i.Hash, &i.KillmailTime); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2099,24 +1803,6 @@ func (q *Queries) MarkCorpKillCoverage(ctx context.Context, arg MarkCorpKillCove
 	return err
 }
 
-const markKillArchiveRestoreDone = `-- name: MarkKillArchiveRestoreDone :exec
-UPDATE kill_archive_restore_state SET done_at = now() WHERE id = 1
-`
-
-func (q *Queries) MarkKillArchiveRestoreDone(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, markKillArchiveRestoreDone)
-	return err
-}
-
-const markKillFeedBackfillDone = `-- name: MarkKillFeedBackfillDone :exec
-UPDATE kill_feed_backfill_state SET done_at = $1::timestamptz WHERE id = 1
-`
-
-func (q *Queries) MarkKillFeedBackfillDone(ctx context.Context, doneAt time.Time) error {
-	_, err := q.db.Exec(ctx, markKillFeedBackfillDone, doneAt)
-	return err
-}
-
 const pruneKillAttackers = `-- name: PruneKillAttackers :execrows
 DELETE FROM kill_attackers WHERE killmail_id = ANY($1::bigint[])
 `
@@ -2153,172 +1839,6 @@ func (q *Queries) PruneKillLinePrices(ctx context.Context, killmailIds []int64) 
 	return result.RowsAffected(), nil
 }
 
-const rebuildKillEntityDailyChunk = `-- name: RebuildKillEntityDailyChunk :exec
-WITH k AS MATERIALIZED (
-    SELECT kl.killmail_id, (kl.killmail_time AT TIME ZONE 'UTC')::date AS day, kl.npc, kl.solo,
-        kl.victim_character_id AS vc, kl.victim_corporation_id AS vco, kl.victim_alliance_id AS val,
-        COALESCE(kl.value_ours, 0)::double precision AS v
-    FROM kills kl
-    WHERE kl.public AND kl.killmail_id > $1::bigint AND kl.killmail_id <= $2::bigint
-      AND NOT EXISTS (SELECT 1 FROM kill_stats_pending p WHERE p.killmail_id = kl.killmail_id)
-), src AS MATERIALIZED (
-    SELECT k.killmail_id, k.vc, k.vco, k.val, t.character_id, t.corporation_id, t.alliance_id
-    FROM k CROSS JOIN LATERAL (
-        SELECT i.character_id, i.corporation_id, i.alliance_id FROM kill_involvement i WHERE i.killmail_id = k.killmail_id OFFSET 0
-    ) t
-    WHERE NOT k.npc
-), att AS (
-    SELECT x.killmail_id, 'character'::text AS kind, x.character_id AS id FROM src x
-    WHERE x.character_id > 0 AND x.character_id <> x.vc
-    UNION
-    SELECT x.killmail_id, 'corporation'::text AS kind, x.corporation_id AS id FROM src x
-    WHERE x.corporation_id > 0 AND x.corporation_id <> x.vco
-    UNION
-    SELECT x.killmail_id, 'alliance'::text AS kind, x.alliance_id AS id FROM src x
-    WHERE x.alliance_id > 0 AND x.alliance_id <> x.val
-), r AS (
-    SELECT k.day, a.kind, a.id AS entity_id, 1::bigint AS kills,
-        (CASE WHEN k.solo THEN 1 ELSE 0 END)::bigint AS solo, 0::bigint AS losses,
-        k.v AS isk_killed, 0::double precision AS isk_lost, k.killmail_id AS bid, k.v AS bval
-    FROM att a JOIN k ON k.killmail_id = a.killmail_id
-    UNION ALL
-    SELECT k.day, 'character'::text, k.vc, 0::bigint, 0::bigint, 1::bigint, 0::double precision, k.v, 0::bigint, 0::double precision
-    FROM k
-    WHERE k.vc > 0
-    UNION ALL
-    SELECT k.day, 'corporation'::text, k.vco, 0::bigint, 0::bigint, 1::bigint, 0::double precision, k.v, 0::bigint, 0::double precision
-    FROM k
-    WHERE k.vco > 0
-    UNION ALL
-    SELECT k.day, 'alliance'::text, k.val, 0::bigint, 0::bigint, 1::bigint, 0::double precision, k.v, 0::bigint, 0::double precision
-    FROM k
-    WHERE k.val > 0
-)
-INSERT INTO kill_entity_daily_rebuild (day, kind, entity_id, kills, solo, losses, isk_killed, isk_lost, biggest_killmail_id, biggest_value)
-SELECT r.day, r.kind, r.entity_id, SUM(r.kills)::bigint, SUM(r.solo)::bigint, SUM(r.losses)::bigint,
-    SUM(r.isk_killed)::double precision, SUM(r.isk_lost)::double precision,
-    COALESCE((ARRAY_AGG(r.bid ORDER BY r.bval DESC) FILTER (WHERE r.kills = 1))[1], 0)::bigint,
-    COALESCE(MAX(r.bval) FILTER (WHERE r.kills = 1), 0)::double precision
-FROM r
-GROUP BY r.day, r.kind, r.entity_id
-ON CONFLICT (day, kind, entity_id) DO UPDATE SET
-    kills = kill_entity_daily_rebuild.kills + EXCLUDED.kills,
-    solo = kill_entity_daily_rebuild.solo + EXCLUDED.solo,
-    losses = kill_entity_daily_rebuild.losses + EXCLUDED.losses,
-    isk_killed = kill_entity_daily_rebuild.isk_killed + EXCLUDED.isk_killed,
-    isk_lost = kill_entity_daily_rebuild.isk_lost + EXCLUDED.isk_lost,
-    biggest_killmail_id = CASE WHEN EXCLUDED.biggest_value > kill_entity_daily_rebuild.biggest_value THEN EXCLUDED.biggest_killmail_id ELSE kill_entity_daily_rebuild.biggest_killmail_id END,
-    biggest_value = GREATEST(kill_entity_daily_rebuild.biggest_value, EXCLUDED.biggest_value)
-`
-
-type RebuildKillEntityDailyChunkParams struct {
-	AfterID   int64 `json:"after_id"`
-	ThroughID int64 `json:"through_id"`
-}
-
-func (q *Queries) RebuildKillEntityDailyChunk(ctx context.Context, arg RebuildKillEntityDailyChunkParams) error {
-	_, err := q.db.Exec(ctx, rebuildKillEntityDailyChunk, arg.AfterID, arg.ThroughID)
-	return err
-}
-
-const rebuildKillEntityDailyShipsChunk = `-- name: RebuildKillEntityDailyShipsChunk :exec
-WITH k AS MATERIALIZED (
-    SELECT kl.killmail_id, (kl.killmail_time AT TIME ZONE 'UTC')::date AS day, kl.npc, kl.ship_type_id,
-        kl.victim_character_id AS vc, kl.victim_corporation_id AS vco, kl.victim_alliance_id AS val
-    FROM kills kl
-    WHERE kl.public AND kl.killmail_id > $1::bigint AND kl.killmail_id <= $2::bigint
-      AND NOT EXISTS (SELECT 1 FROM kill_stats_pending p WHERE p.killmail_id = kl.killmail_id)
-), src AS MATERIALIZED (
-    SELECT k.killmail_id, k.vc, k.vco, k.val, k.day, t.character_id, t.corporation_id, t.alliance_id, t.ship_type_id
-    FROM k CROSS JOIN LATERAL (
-        SELECT a.character_id, a.corporation_id, a.alliance_id, a.ship_type_id FROM kill_attackers a WHERE a.killmail_id = k.killmail_id OFFSET 0
-    ) t
-    WHERE NOT k.npc AND t.ship_type_id > 0
-), flown AS (
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'character'::text AS kind, x.character_id AS id FROM src x
-    WHERE x.character_id > 0 AND x.character_id <> x.vc
-    UNION
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'corporation'::text AS kind, x.corporation_id AS id FROM src x
-    WHERE x.corporation_id > 0 AND x.corporation_id <> x.vco
-    UNION
-    SELECT x.killmail_id, x.day, x.ship_type_id, 'alliance'::text AS kind, x.alliance_id AS id FROM src x
-    WHERE x.alliance_id > 0 AND x.alliance_id <> x.val
-), r AS (
-    SELECT f.day, f.kind, f.id AS entity_id, f.ship_type_id, 1::bigint AS flown, 0::bigint AS lost FROM flown f
-    UNION ALL
-    SELECT k.day, 'character'::text, k.vc, k.ship_type_id, 0::bigint, 1::bigint
-    FROM k
-    WHERE k.vc > 0 AND k.ship_type_id > 0
-    UNION ALL
-    SELECT k.day, 'corporation'::text, k.vco, k.ship_type_id, 0::bigint, 1::bigint
-    FROM k
-    WHERE k.vco > 0 AND k.ship_type_id > 0
-    UNION ALL
-    SELECT k.day, 'alliance'::text, k.val, k.ship_type_id, 0::bigint, 1::bigint
-    FROM k
-    WHERE k.val > 0 AND k.ship_type_id > 0
-)
-INSERT INTO kill_entity_daily_ships_rebuild (day, kind, entity_id, ship_type_id, flown, lost)
-SELECT r.day, r.kind, r.entity_id, r.ship_type_id, SUM(r.flown)::bigint, SUM(r.lost)::bigint
-FROM r
-GROUP BY r.day, r.kind, r.entity_id, r.ship_type_id
-ON CONFLICT (day, kind, entity_id, ship_type_id) DO UPDATE SET
-    flown = kill_entity_daily_ships_rebuild.flown + EXCLUDED.flown,
-    lost = kill_entity_daily_ships_rebuild.lost + EXCLUDED.lost
-`
-
-type RebuildKillEntityDailyShipsChunkParams struct {
-	AfterID   int64 `json:"after_id"`
-	ThroughID int64 `json:"through_id"`
-}
-
-func (q *Queries) RebuildKillEntityDailyShipsChunk(ctx context.Context, arg RebuildKillEntityDailyShipsChunkParams) error {
-	_, err := q.db.Exec(ctx, rebuildKillEntityDailyShipsChunk, arg.AfterID, arg.ThroughID)
-	return err
-}
-
-const rebuildKillEntityDailySystemsChunk = `-- name: RebuildKillEntityDailySystemsChunk :exec
-WITH k AS MATERIALIZED (
-    SELECT kl.killmail_id, (kl.killmail_time AT TIME ZONE 'UTC')::date AS day, kl.npc, kl.system_id,
-        kl.victim_character_id AS vc, kl.victim_corporation_id AS vco, kl.victim_alliance_id AS val
-    FROM kills kl
-    WHERE kl.public AND kl.killmail_id > $1::bigint AND kl.killmail_id <= $2::bigint
-      AND kl.system_id > 0 AND NOT kl.npc
-      AND NOT EXISTS (SELECT 1 FROM kill_stats_pending p WHERE p.killmail_id = kl.killmail_id)
-), src AS MATERIALIZED (
-    SELECT k.killmail_id, k.vc, k.vco, k.val, k.day, k.system_id, t.character_id, t.corporation_id, t.alliance_id
-    FROM k CROSS JOIN LATERAL (
-        SELECT i.character_id, i.corporation_id, i.alliance_id FROM kill_involvement i WHERE i.killmail_id = k.killmail_id OFFSET 0
-    ) t
-    WHERE TRUE
-), att AS (
-    SELECT x.killmail_id, x.day, x.system_id, 'character'::text AS kind, x.character_id AS id FROM src x
-    WHERE x.character_id > 0 AND x.character_id <> x.vc
-    UNION
-    SELECT x.killmail_id, x.day, x.system_id, 'corporation'::text AS kind, x.corporation_id AS id FROM src x
-    WHERE x.corporation_id > 0 AND x.corporation_id <> x.vco
-    UNION
-    SELECT x.killmail_id, x.day, x.system_id, 'alliance'::text AS kind, x.alliance_id AS id FROM src x
-    WHERE x.alliance_id > 0 AND x.alliance_id <> x.val
-)
-INSERT INTO kill_entity_daily_systems_rebuild (day, kind, entity_id, system_id, events)
-SELECT att.day, att.kind, att.id, att.system_id, COUNT(*)::bigint
-FROM att
-GROUP BY att.day, att.kind, att.id, att.system_id
-ON CONFLICT (day, kind, entity_id, system_id) DO UPDATE SET
-    events = kill_entity_daily_systems_rebuild.events + EXCLUDED.events
-`
-
-type RebuildKillEntityDailySystemsChunkParams struct {
-	AfterID   int64 `json:"after_id"`
-	ThroughID int64 `json:"through_id"`
-}
-
-func (q *Queries) RebuildKillEntityDailySystemsChunk(ctx context.Context, arg RebuildKillEntityDailySystemsChunkParams) error {
-	_, err := q.db.Exec(ctx, rebuildKillEntityDailySystemsChunk, arg.AfterID, arg.ThroughID)
-	return err
-}
-
 const replaceKillboardTop = `-- name: ReplaceKillboardTop :execrows
 WITH del AS (DELETE FROM killboard_top WHERE kind = $1::text)
 INSERT INTO killboard_top (kind, entity_id, kills, isk)
@@ -2345,39 +1865,6 @@ func (q *Queries) ReplaceKillboardTop(ctx context.Context, arg ReplaceKillboardT
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const setKillArchiveRestoreDay = `-- name: SetKillArchiveRestoreDay :exec
-UPDATE kill_archive_restore_state SET day = $1::date WHERE id = 1
-`
-
-func (q *Queries) SetKillArchiveRestoreDay(ctx context.Context, day time.Time) error {
-	_, err := q.db.Exec(ctx, setKillArchiveRestoreDay, day)
-	return err
-}
-
-const setKillFeedBackfillCursor = `-- name: SetKillFeedBackfillCursor :exec
-UPDATE kill_feed_backfill_state SET cursor_time = $1::timestamptz,
-    cursor_id = $2::bigint WHERE id = 1
-`
-
-type SetKillFeedBackfillCursorParams struct {
-	CursorTime time.Time `json:"cursor_time"`
-	CursorID   int64     `json:"cursor_id"`
-}
-
-func (q *Queries) SetKillFeedBackfillCursor(ctx context.Context, arg SetKillFeedBackfillCursorParams) error {
-	_, err := q.db.Exec(ctx, setKillFeedBackfillCursor, arg.CursorTime, arg.CursorID)
-	return err
-}
-
-const setKillStatsRebuildCursor = `-- name: SetKillStatsRebuildCursor :exec
-UPDATE kill_stats_rebuild_state SET cursor = $1::bigint WHERE id = 1
-`
-
-func (q *Queries) SetKillStatsRebuildCursor(ctx context.Context, cursor int64) error {
-	_, err := q.db.Exec(ctx, setKillStatsRebuildCursor, cursor)
-	return err
 }
 
 const setKillValue = `-- name: SetKillValue :exec
@@ -2420,15 +1907,6 @@ type SetKillfeedStateParams struct {
 
 func (q *Queries) SetKillfeedState(ctx context.Context, arg SetKillfeedStateParams) error {
 	_, err := q.db.Exec(ctx, setKillfeedState, arg.Sequence, arg.UpdatedAt)
-	return err
-}
-
-const startKillStatsRebuild = `-- name: StartKillStatsRebuild :exec
-UPDATE kill_stats_rebuild_state SET cursor = 0, started_at = $1::timestamptz, done_at = NULL WHERE id = 1
-`
-
-func (q *Queries) StartKillStatsRebuild(ctx context.Context, startedAt time.Time) error {
-	_, err := q.db.Exec(ctx, startKillStatsRebuild, startedAt)
 	return err
 }
 

@@ -647,7 +647,6 @@ func (app *Application) killboardMaintenance(ctx context.Context) {
 		logging.Errorf("killboard: list ESI killmails: %v", err)
 	}
 	app.backfillKillStats(ctx)
-	app.backfillMissingKillFeeds(ctx)
 	app.refreshKillboardHeadline(ctx)
 	app.refreshKillLeaders(ctx)
 	app.syncSovFights(ctx)
@@ -661,13 +660,9 @@ func (app *Application) killboardMaintenance(ctx context.Context) {
 		logging.Infof("killboard: priced %d kills", n)
 	}
 	app.publishKillboardStats(ctx)
-	// The retention prune waits for the rebuild and the archive
-	// restore's one walk (killboard_archive.go): until the walk has
-	// passed a day, a kill there without attacker rows may be one
-	// whose ships were never counted, and a pruned kill would look
-	// the same.
-	if time.Since(app.killLastPruned) >= 24*time.Hour && app.killStatsRebuilt(ctx) && app.killArchiveRestoreDone(ctx) {
-		app.killLastPruned = time.Now()
+	// The retention prune, once a day by its stored clock, so a
+	// restart does not make it due (killPruneDue).
+	if app.killPruneDue(ctx, time.Now()) {
 		before := time.Now().UTC().Add(-killDetailRetention)
 		d, a, l, err1 := app.pruneKillDetail(ctx, before)
 		_, err2 := app.queries.PrunePilotActivityApplied(ctx, before)
@@ -683,7 +678,18 @@ func (app *Application) killboardMaintenance(ctx context.Context) {
 // short batch at a time so no statement scans the whole kill tables.
 // It returns how many killmails, attacker rows and priced lines went.
 func (app *Application) pruneKillDetail(ctx context.Context, before time.Time) (details, attackers, lines int64, err error) {
-	var after int64
+	// The walk starts after the newest kill a past run pruned, so a
+	// run reads only the kills that crossed the line since, not the
+	// years of kills already pruned. Killmail ids rise with time, so
+	// nothing newly old sits below the cursor. A kill still queued
+	// for its stats fold when the walk passes it keeps its detail.
+	after := app.siteSettingInt(ctx, siteSettingKillPruneCursor)
+	defer func() {
+		if err == nil {
+			app.putSiteSetting(ctx, siteSettingKillPruneCursor, strconv.FormatInt(after, 10))
+			app.putSiteSetting(ctx, siteSettingKillPruneAt, time.Now().UTC().Format(time.RFC3339))
+		}
+	}()
 	for {
 		ids, err := app.queries.ListPrunableKillIDs(ctx, db.ListPrunableKillIDsParams{
 			AfterID: after, Before: before, MaxRows: killPruneBatch,
@@ -704,10 +710,46 @@ func (app *Application) pruneKillDetail(ctx context.Context, before time.Time) (
 			return details + d, attackers + a, lines, err
 		}
 		details, attackers, lines = details+d, attackers+a, lines+l
+		after = ids[len(ids)-1]
 		if len(ids) < killPruneBatch {
 			return details, attackers, lines, nil
 		}
-		after = ids[len(ids)-1]
+	}
+}
+
+// The retention prune's stored state, in site_settings: the newest
+// kill id it has pruned through and when it last ran.
+const (
+	siteSettingKillPruneCursor = "kill_prune_cursor"
+	siteSettingKillPruneAt     = "kill_prune_at"
+)
+
+// killPruneDue reports whether a day has passed since the prune last
+// ran, by its stored clock; a prune that never ran is due.
+func (app *Application) killPruneDue(ctx context.Context, now time.Time) bool {
+	row, err := app.queries.GetSiteSetting(ctx, siteSettingKillPruneAt)
+	if err != nil {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339, row.Value)
+	return err != nil || now.Sub(at) >= 24*time.Hour
+}
+
+// siteSettingInt reads a stored integer setting, 0 when unset or
+// unreadable.
+func (app *Application) siteSettingInt(ctx context.Context, key string) int64 {
+	row, err := app.queries.GetSiteSetting(ctx, key)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseInt(row.Value, 10, 64)
+	return n
+}
+
+// putSiteSetting stores a setting; a failed write is logged.
+func (app *Application) putSiteSetting(ctx context.Context, key, value string) {
+	if err := app.queries.UpsertSiteSetting(ctx, db.UpsertSiteSettingParams{Key: key, Value: value, UpdatedAt: time.Now().UTC()}); err != nil {
+		logging.Errorf("site setting %s: %v", key, err)
 	}
 }
 
@@ -855,12 +897,6 @@ func killValue(lines []killLine, price map[int64]float64) (total, dropped float6
 // priceKills prices one batch of unpriced kills with our own
 // appraisal, one AppraiseLines call for every type in the batch.
 func (app *Application) priceKills(ctx context.Context) (int, error) {
-	// A repriced kill's stats move by the difference, which the
-	// one time rebuild would miss for a chunk it already counted:
-	// the pass waits the few minutes the rebuild runs.
-	if app.killStatsRebuilding.Load() {
-		return 0, nil
-	}
 	rows, err := app.queries.ListUnpricedKills(ctx, killPriceBatch)
 	if err != nil || len(rows) == 0 {
 		return 0, err
