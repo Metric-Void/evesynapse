@@ -392,7 +392,10 @@ func buildBookChart(rows []bookDay, extended bool, broker, salesTax float64) *bo
 	if math.IsInf(lo, 0) {
 		return nil
 	}
-	if hi == lo {
+	// A flat series, or one whose ends differ only by float rounding
+	// (an averaged value a unit in the last place apart), gets a
+	// visible band around it.
+	if hi-lo <= math.Abs(hi)*1e-9 {
 		hi, lo = hi*1.01+1, lo*0.99
 	}
 	n := len(rows)
@@ -665,7 +668,7 @@ func decorateBookChart(c *bookTrendChart, rows []bookDay, x func(int) float64, y
 		c.Hits = append(c.Hits, pfHit{X: left, W: right - left, Date: heading, Label: heading, Rows: string(js)})
 	}
 	step := niceStep((hi - lo) / 4)
-	for v := math.Ceil(lo/step) * step; v <= hi+step*1e-9; v += step {
+	for _, v := range tickRange(math.Ceil(lo/step)*step, hi+step*1e-9, step) {
 		yy := y(v)
 		c.PriceTicks = append(c.PriceTicks, bookTick{Y: yy, LabelY: yy - 3, Label: pfShortISK(v)})
 	}

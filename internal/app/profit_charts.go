@@ -335,7 +335,7 @@ func pfShortISK(v float64) string {
 func pfTicksFor(lo, hi float64, y func(float64) float64, h int, format func(float64) string) []pfTick {
 	var out []pfTick
 	step := niceStep((hi - lo) / 4)
-	for v := math.Ceil(lo/step) * step; v <= hi+step*1e-9; v += step {
+	for _, v := range tickRange(math.Ceil(lo/step)*step, hi+step*1e-9, step) {
 		yy := y(v)
 		out = append(out, pfTick{Y: yy, Pos: strconv.Itoa(int(math.Round(yy / float64(h) * 100))), Label: format(v)})
 	}
