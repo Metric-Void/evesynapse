@@ -27,9 +27,21 @@ const (
 	// historyLaneWindow is the maximum number of history reads the
 	// lane's walk runs concurrently when ESI answers unthrottled.
 	historyLaneWindow = 64
+	// historyLaneStartWindow is the initial concurrency a walk opens
+	// with before AIMD ramps up, avoiding a 64-connection cold burst
+	// straight into post-downtime origin throttling.
+	historyLaneStartWindow = 16
 	// historyLaneMinWindow is the floor AIMD concurrency drops to when
-	// ESI rate-limits history reads (e.g. post-downtime cache misses).
+	// ESI rate-limits or times out history reads.
 	historyLaneMinWindow = 4
+	// historyWalkPassBudget bounds one walkHistoryPairs pass so the
+	// history lane yields periodically to warmMarketHistory, aggregate
+	// history refreshes, ranked movers, and daily snapshots.
+	historyWalkPassBudget = 10 * time.Minute
+	// historyMaxFailedBatches is how many consecutive all-failed
+	// batches (e.g. HTTP timeouts) abort the pass so the lane stops
+	// hammering ESI and holding histFetchMu.
+	historyMaxFailedBatches = 3
 	// historyLaneInitPace and historyLaneMaxPace bound the per-request
 	// pacing delay engaged when ESI returns 429 without bucket headers.
 	historyLaneInitPace = 200 * time.Millisecond
@@ -201,13 +213,18 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 	// downtime, shrink the batch, wait out the refill/Retry-After,
 	// retry the limited pairs, and stream steadily to completion
 	// instead of aborting.
-	win := historyLaneWindow
+	win := historyLaneStartWindow
 	var pacePerReq time.Duration
 	cleanStreak := 0
+	failedBatches := 0
 	landedSinceFlush := 0
+	passDeadline := time.Now().Add(historyWalkPassBudget)
 	sleepCtx := func(d time.Duration) bool {
 		if d <= 0 {
 			return true
+		}
+		if time.Now().Add(d).After(passDeadline) {
+			return false
 		}
 		t := time.NewTimer(d)
 		defer t.Stop()
@@ -219,6 +236,9 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		}
 	}
 	for start := 0; start < len(pairs); start += historyLaneStateChunk {
+		if time.Now().After(passDeadline) {
+			return false, nil
+		}
 		end := min(start+historyLaneStateChunk, len(pairs))
 		var due []marketKey
 		kinds := make([]string, 0, end-start)
@@ -252,23 +272,24 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 		var retryQueue []marketKey
 		nextIdx := 0
 		for nextIdx < len(due) || len(retryQueue) > 0 {
-			if ctx.Err() != nil || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
+			if ctx.Err() != nil || time.Now().After(passDeadline) || app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
 				return false, nil
 			}
-			batchCap := app.esi.RouteBurstCap(http.MethodGet, historyRouteSample, win, time.Now())
-			if batchCap < 1 {
-				batchCap = 1
-			}
-			if wait := app.esi.RoutePaceWait(http.MethodGet, historyRouteSample, batchCap*2, time.Now()); wait > 0 {
+			var batchCap int
+			for {
+				batchCap = app.esi.RouteBurstCap(http.MethodGet, historyRouteSample, win, time.Now())
+				if batchCap < 1 {
+					batchCap = 1
+				}
+				wait := app.esi.RoutePaceWait(http.MethodGet, historyRouteSample, batchCap*2, time.Now())
+				if wait <= 0 {
+					break
+				}
 				if !sleepCtx(wait) {
 					return false, nil
 				}
 				if app.esi.HardLimitActive(time.Now()) || app.esi.ErrorBudgetLow() {
 					return false, nil
-				}
-				batchCap = app.esi.RouteBurstCap(http.MethodGet, historyRouteSample, win, time.Now())
-				if batchCap < 1 {
-					batchCap = 1
 				}
 			}
 			var rawBatch []marketKey
@@ -305,6 +326,7 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			}
 			if len(rateLimited) > 0 {
 				cleanStreak = 0
+				failedBatches = 0
 				if win > historyLaneMinWindow {
 					win = max(historyLaneMinWindow, win/2)
 				}
@@ -317,16 +339,19 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 					}
 				}
 				wait := app.esi.RoutePaceWait(http.MethodGet, historyRouteSample, win*2, time.Now())
-				if wait == 0 {
-					// Throttled without X-Ratelimit-* headers: engage smooth
-					// per-request pacing so subsequent batches stay under the
-					// origin cap instead of bursting into another 429.
+				if _, known := app.esi.RouteHeadroom(http.MethodGet, historyRouteSample, time.Now()); !known {
+					// Route sends no X-Ratelimit-* headers: engage smooth
+					// per-request pacing even when a 429 Retry-After hold is
+					// active, so subsequent batches stay under the origin cap
+					// instead of bursting into another 429.
 					if pacePerReq == 0 {
 						pacePerReq = historyLaneInitPace
 					} else {
 						pacePerReq = min(historyLaneMaxPace, pacePerReq*2)
 					}
-					wait = time.Duration(win) * pacePerReq
+					if paceWait := time.Duration(win) * pacePerReq; paceWait > wait {
+						wait = paceWait
+					}
 				}
 				if !sleepCtx(wait) {
 					return false, nil
@@ -335,17 +360,42 @@ func (app *Application) walkHistoryPairs(ctx context.Context, now time.Time) (co
 			}
 			if len(landed) < len(window) {
 				missed = true
-			}
-			cleanStreak++
-			if cleanStreak >= 5 {
 				cleanStreak = 0
-				if win < historyLaneWindow {
-					win = min(historyLaneWindow, win+2)
+				if len(landed) == 0 {
+					failedBatches++
+					if win > historyLaneMinWindow {
+						win = max(historyLaneMinWindow, win/2)
+					}
+					if pacePerReq == 0 {
+						pacePerReq = historyLaneInitPace
+					} else {
+						pacePerReq = min(historyLaneMaxPace, pacePerReq*2)
+					}
+					if failedBatches >= historyMaxFailedBatches {
+						return false, nil
+					}
+					if !sleepCtx(time.Duration(win) * pacePerReq) {
+						return false, nil
+					}
+					continue
 				}
-				if pacePerReq > 0 {
-					pacePerReq /= 2
-					if pacePerReq < 25*time.Millisecond {
-						pacePerReq = 0
+				failedBatches = 0
+				if len(landed)*2 < len(window) && win > historyLaneMinWindow {
+					win = max(historyLaneMinWindow, win/2)
+				}
+			} else {
+				failedBatches = 0
+				cleanStreak++
+				if cleanStreak >= 5 {
+					cleanStreak = 0
+					if win < historyLaneWindow {
+						win = min(historyLaneWindow, win+2)
+					}
+					if pacePerReq > 0 {
+						pacePerReq /= 2
+						if pacePerReq < 25*time.Millisecond {
+							pacePerReq = 0
+						}
 					}
 				}
 			}
