@@ -156,6 +156,63 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
+.mkt-kpi-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.mkt-kpi-trend,
+.mkt-kpi-chg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.mkt-chg-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+.mkt-chg-p {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-display);
+  text-transform: uppercase;
+}
+.mkt-kpi-chg b {
+  font-weight: var(--fw-num);
+}
+
+/* Trend vs value (markethistory.ReadValueTrend): momentum paired with
+   the estimated value as its anchor. Shared by market item KPIs and
+   /market/trends/. */
+.tr-sig {
+  display: inline-block;
+  padding: 0 0.35rem;
+  border-radius: var(--r-xs);
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tr-sig-Supported { color: var(--v-good-ink, #7fe0a3); }
+.tr-sig-Stretched { color: var(--v-warn, #e8b04a); }
+.tr-sig-Discount { color: var(--v-info, #8ac8ff); }
+.tr-sig-Pullback { color: var(--v-info, #8ac8ff); }
+.tr-sig-Rebound { color: var(--v-warn, #e8b04a); }
+.tr-sig-Falling { color: var(--v-bad, #f07a7a); }
+.tr-sig-Range { color: var(--muted-2); }
+
 .kpi .mkt-kpi-meta {
   margin-top: auto;
   padding-top: 0.25rem;

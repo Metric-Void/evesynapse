@@ -141,7 +141,10 @@
     {{end}}
     {{end}}
     <div class="kpi">
-      <span class="kpi-k">VWAP (7d)</span>
+      <span class="mkt-kpi-head">
+        <span class="kpi-k">VWAP (7d)</span>
+        {{if and $item.Pack (or $item.Pack.MATrend.Text $item.Pack.Signal)}}<span class="mkt-kpi-trend">{{if $item.Pack.MATrend.Text}}<span class="mt-chg {{$item.Pack.MATrend.Dir}}" title="VWAP (7d) vs VWAP (30d){{if $item.Pack.HoldDays}} ({{$item.Pack.HoldDays}}/7 days held){{end}}">{{$item.Pack.MATrend.Text}}</span>{{end}}{{if $item.Pack.Signal}}<span class="tr-sig tr-sig-{{$item.Pack.Signal}}" title="Trend vs value: {{$item.Pack.Signal}}{{if $item.Pack.VsValue.Text}} (estimated value {{$item.Pack.VsValue.Text}} against VWAP 7d){{end}}">{{$item.Pack.Signal}}</span>{{end}}</span>{{end}}
+      </span>
       <span class="kpi-v">{{if and $item.Trader $item.Trader.Avg7}}{{$item.Trader.Avg7}} <small>ISK</small>{{else}}—{{end}}</span>
       <span class="kpi-sub">volume-weighted{{if $item.Trader}}{{if $item.Trader.WeekChange}} · vs last week <b class="mt-chg {{$item.Trader.WeekDir}}">{{$item.Trader.WeekChange}}</b>{{else if $item.Trader.WeekThin}} · too few trades for a weekly change{{end}}{{end}}</span>
       {{if $item.AvgSparkPoints}}
@@ -666,7 +669,10 @@
      (livefeed.go) renders the same defines when a region sweep lands,
      so a streamed update matches the page exactly. */}}
 {{define "mkt-kpi-value"}}{{$item := .}}
-      <span class="kpi-k">Estimated value</span>
+      <span class="mkt-kpi-head">
+        <span class="kpi-k">Estimated value</span>
+        {{if and $item.Pack (or $item.Pack.ValueChg1.Text $item.Pack.ValueChg7.Text $item.Pack.ValueChg30.Text)}}<span class="mkt-kpi-chg" title="Estimated value change against its daily close">{{if $item.Pack.ValueChg1.Text}}<span class="mkt-chg-pair"><span class="mkt-chg-p">1d</span> <b class="mt-chg {{$item.Pack.ValueChg1.Dir}}">{{$item.Pack.ValueChg1.Text}}</b></span>{{end}}{{if $item.Pack.ValueChg7.Text}}<span class="mkt-chg-pair"><span class="mkt-chg-p">7d</span> <b class="mt-chg {{$item.Pack.ValueChg7.Dir}}">{{$item.Pack.ValueChg7.Text}}</b></span>{{end}}{{if and (not $item.Pack.ValueChg1.Text) $item.Pack.ValueChg30.Text}}<span class="mkt-chg-pair"><span class="mkt-chg-p">30d</span> <b class="mt-chg {{$item.Pack.ValueChg30.Dir}}">{{$item.Pack.ValueChg30.Text}}</b></span>{{end}}</span>{{end}}
+      </span>
       <span class="kpi-v" data-raw="{{$item.ValueRaw}}">{{if $item.EstimatedSellFig}}{{$item.EstimatedSellFig}} <small>ISK</small>{{else if $item.EstimatedSell}}{{$item.EstimatedSell}} <small>ISK</small>{{else}}-{{end}}</span>
       <span class="kpi-sub">{{if $item.EstimatedSellNote}}{{$item.EstimatedSellNote}}{{else}}No house estimate available{{end}}{{if $item.FlowBadge}} · <span class="tr-warn">{{$item.FlowBadge}}</span>{{end}}</span>
 {{end}}
@@ -733,8 +739,8 @@
         {{if .BuySideEmpty}}<p><small>No real buy orders at the hub: the best buy is under a tenth of the estimated value.</small></p>{{end}}
         <div class="tw">
         <table class="mt-stats">
-          <thead><tr><th>Volatility (30d)</th><th>Daily Volume (30d)</th><th>Book days (30d)</th></tr></thead>
-          <tbody><tr><td>{{if .Volatility}}{{.Volatility}}{{else}}—{{end}}</td><td>{{if .TradedPerDay}}{{.TradedPerDay}}{{else}}—{{end}}</td><td>{{.HistoryDays}}</td></tr></tbody>
+          <thead><tr><th>Trend vs value</th><th>VWAP 7d vs 30d</th><th>Value vs VWAP (7d)</th><th>Volatility (30d)</th><th>Daily Volume (30d)</th><th>Book days (30d)</th></tr></thead>
+          <tbody><tr><td>{{if .Signal}}<span class="tr-sig tr-sig-{{.Signal}}">{{.Signal}}</span>{{else}}—{{end}}</td><td>{{if .MATrend.Text}}{{template "mkt-chg" .MATrend}}{{if .HoldDays}} <small>({{.HoldDays}}/7d)</small>{{end}}{{else}}—{{end}}</td><td>{{template "mkt-chg" .VsValue}}</td><td>{{if .Volatility}}{{.Volatility}}{{else}}—{{end}}</td><td>{{if .TradedPerDay}}{{.TradedPerDay}}{{else}}—{{end}}</td><td>{{.HistoryDays}}</td></tr></tbody>
         </table>
         </div>
         <p><small>Best, 1d to 30d and Depth at {{if .HubScope}}{{.HubScope}}{{else}}the region's hub{{end}} from our pricing engine; orders and units across {{$item.RegionName}} from the latest sweep{{if .Source}} ({{.Source}}){{end}}, {{.Age}}.</small></p>

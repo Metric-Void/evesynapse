@@ -77,27 +77,8 @@
 .tr-line.up polyline { stroke: var(--success); }
 .tr-line.down polyline { stroke: var(--danger); }
 
-/* Trend vs value (markethistory.ReadValueTrend): momentum paired with
-   the estimated value as its anchor. */
-.tr-sig {
-  display: inline-block;
-  padding: 0 0.35rem;
-  border-radius: var(--r-xs);
-  border: 1px solid currentColor;
-  font-family: var(--font-display);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.tr-sig-Supported { color: var(--v-good-ink, #7fe0a3); }
-.tr-sig-Stretched { color: var(--v-warn, #e8b04a); }
-.tr-sig-Discount { color: var(--v-info, #8ac8ff); }
-.tr-sig-Pullback { color: var(--v-info, #8ac8ff); }
-.tr-sig-Rebound { color: var(--v-warn, #e8b04a); }
-.tr-sig-Falling { color: var(--v-bad, #f07a7a); }
-.tr-sig-Range { color: var(--muted-2); }
-/* In the ranking's trend cell the badge sits under the figure, so the
+/* Trend vs value badge (.tr-sig) lives in market.css so market item
+   KPIs and trends share one definition.
+   In the ranking's trend cell the badge sits under the figure, so the
    column stays narrow and item names keep their line. */
 .tr-ma .tr-sig { display: block; width: fit-content; margin: 0.15rem 0 0 auto; }
