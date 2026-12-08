@@ -136,7 +136,7 @@ func pageScopeExemptPath(p string) bool {
 func (app *Application) pageWantScopeMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID := app.userID(r.Context())
-		if userID == 0 && isBotUserAgent(r.UserAgent()) {
+		if userID == 0 && strings.TrimSpace(r.UserAgent()) != "" && isBotUserAgent(r.UserAgent()) {
 			r = r.WithContext(withBotRequest(r.Context()))
 		} else if r.Method == http.MethodGet && !pageScopeExemptPath(r.URL.Path) && userID != 0 {
 			scope := fmt.Sprintf("%d|%s", userID, r.URL.RequestURI())
