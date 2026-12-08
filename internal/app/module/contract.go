@@ -724,7 +724,7 @@ const (
 	HistoryPublishHourUTC  = 11 // ESI publishes a day of market history at downtime, about 11:05 UTC
 	HistoryPublishMinute   = 30 // asked after 11:30 UTC, the new day is in the answer
 	StructureRenameWindow  = 30 * 24 * time.Hour
-	StructureMissingWindow = 7 * 24 * time.Hour // a 403/404 structure is asked again after a week
+	StructureMissingWindow = 30 * 24 * time.Hour // a 403/404 structure is asked again after a month
 	StructureScope         = "esi-universe.read_structures.v1"
 	// WantViewed is the priority of a want a page view noted.
 	WantViewed int64 = 3

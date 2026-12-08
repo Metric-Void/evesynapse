@@ -662,6 +662,19 @@ func (q *Queries) GetPublicContractSweepState(ctx context.Context, regionID int6
 	return i, err
 }
 
+const hasPublicStructures = `-- name: HasPublicStructures :one
+SELECT EXISTS (SELECT 1 FROM public_structures)::boolean
+`
+
+// Check which of the given player structure IDs appear in the
+// mirrored public_structures set (schema 068), in one batched read.
+func (q *Queries) HasPublicStructures(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPublicStructures)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertAbyssalProbe = `-- name: InsertAbyssalProbe :exec
 INSERT INTO abyssal_probes (item_id, type_id, is_dynamic, probed_at)
 VALUES ($1, $2, $3, $4)
@@ -2280,7 +2293,7 @@ func (q *Queries) ListPublicContractsDueAppraisal(ctx context.Context, arg ListP
 const listPublicContractsPendingItems = `-- name: ListPublicContractsPendingItems :many
 
 SELECT contract_id, type FROM pub_contracts
-WHERE items_state = 'pending' AND departed_at IS NULL
+WHERE items_state = 'pending' AND departed_at IS NULL AND date_expired > now()
 ORDER BY date_issued DESC, contract_id DESC
 LIMIT $1
 `
@@ -2326,8 +2339,6 @@ FROM public_structures
 WHERE structure_id = ANY($1::bigint[])
 `
 
-// Check which of the given player structure IDs appear in the
-// mirrored public_structures set (schema 068), in one batched read.
 func (q *Queries) ListPublicStructureIDsIn(ctx context.Context, ids []int64) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listPublicStructureIDsIn, ids)
 	if err != nil {
