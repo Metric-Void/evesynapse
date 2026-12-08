@@ -240,6 +240,16 @@ const historyFetchWindow = 6
 // window together (storeHistoryReads), reporting the keys that landed
 // and whether ESI's error limit stopped any of them.
 func (app *Application) fetchHistoryWindow(ctx context.Context, keys []marketKey) (landed []marketKey, limited bool) {
+	landed, rateLimited, hardLimited := app.fetchHistoryWindowDetailed(ctx, keys)
+	return landed, hardLimited || len(rateLimited) > 0
+}
+
+// fetchHistoryWindowDetailed reads keys from ESI concurrently, stores
+// the successful answers, and separates per-route rate limits
+// (ErrRateLimited, which the walk paces past and retries) from hard
+// application-wide error limits (420 / ErrorBudgetLow, which stop the
+// pass).
+func (app *Application) fetchHistoryWindowDetailed(ctx context.Context, keys []marketKey) (landed, rateLimited []marketKey, hardLimited bool) {
 	reads := make([]historyRead, len(keys))
 	var wg sync.WaitGroup
 	for i, key := range keys {
@@ -254,7 +264,18 @@ func (app *Application) fetchHistoryWindow(ctx context.Context, keys []marketKey
 		}()
 	}
 	wg.Wait()
-	return app.storeHistoryReads(ctx, reads)
+	for _, r := range reads {
+		if r.err == nil {
+			continue
+		}
+		if errors.Is(r.err, esi.ErrRateLimited) {
+			rateLimited = append(rateLimited, r.key)
+		} else if errors.Is(r.err, esi.ErrErrorLimit) {
+			hardLimited = true
+		}
+	}
+	landed, _ = app.storeHistoryReads(ctx, reads)
+	return landed, rateLimited, hardLimited
 }
 
 // errHistoryReadStopped marks a history read that ended without an

@@ -329,6 +329,68 @@ func (c *Client) RouteHeadroom(method, path string, now time.Time) (tokens int, 
 	return b.estimate(now) - b.reserve(), true
 }
 
+// RoutePaceWait reports how long an unauthenticated caller should wait
+// before spending tokens on (method, path) so it stays above the route's
+// reserve and honors any active 429 Retry-After hold. Returns 0 when
+// the caller can proceed immediately.
+func (c *Client) RoutePaceWait(method, path string, tokens int, now time.Time) time.Duration {
+	if tokens < 1 {
+		tokens = 1
+	}
+	route := routeOf(method, path)
+	c.rates.mu.Lock()
+	defer c.rates.mu.Unlock()
+	var holdWait time.Duration
+	if until, held := c.rates.routeHold[bucketKey{route, 0}]; held {
+		if now.Before(until) {
+			holdWait = until.Sub(now)
+		} else {
+			delete(c.rates.routeHold, bucketKey{route, 0})
+		}
+	}
+	var bucketWait time.Duration
+	if group, ok := c.rates.routeGroup[route]; ok {
+		if b, seen := c.rates.buckets[bucketKey{group, 0}]; seen && b.limit > 0 && b.window > 0 {
+			avail := b.estimate(now) - b.reserve()
+			if avail < tokens {
+				need := tokens - avail
+				bucketWait = time.Duration(float64(b.window) * float64(need) / float64(b.limit))
+				if bucketWait < 250*time.Millisecond {
+					bucketWait = 250 * time.Millisecond
+				}
+				if bucketWait > 30*time.Second {
+					bucketWait = 30 * time.Second
+				}
+			}
+		}
+	}
+	if holdWait > bucketWait {
+		return holdWait
+	}
+	return bucketWait
+}
+
+// RouteBurstCap bounds a concurrent batch of unauthenticated requests
+// on (method, path) to what the route's bucket can absorb right now
+// without crossing its reserve (assuming 2 tokens per 200 OK). Returns
+// maxPairs unchanged when no bucket limit has been reported yet.
+func (c *Client) RouteBurstCap(method, path string, maxPairs int, now time.Time) int {
+	if maxPairs <= 1 {
+		return maxPairs
+	}
+	headroom, known := c.RouteHeadroom(method, path, now)
+	if !known {
+		return maxPairs
+	}
+	if headroom <= 2 {
+		return 1
+	}
+	if fit := headroom / 2; fit < maxPairs {
+		return fit
+	}
+	return maxPairs
+}
+
 // trackRateHeaders reads the rate-limit headers ESI sends with a
 // response (X-Ratelimit-Group, -Limit, -Remaining) and keeps the
 // tightest budget seen. Headers that are missing or not as expected
