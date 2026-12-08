@@ -708,7 +708,7 @@
 {{define "mkt-stat-box"}}{{$item := .}}{{with .Pack}}{{if .HasData}}
         {{if .Read}}<p class="prose mt-read">{{.Read}}</p>{{end}}
         <div class="tw">
-        <table class="mt-stats">
+        <table class="mt-stats" data-cards="off">
           <thead><tr><th>Side</th><th>Best</th><th>1d</th><th>7d</th><th>30d</th><th title="Units and orders within 5% of the best order at the hub">Depth</th><th>Orders (region)</th><th>Units (region)</th></tr></thead>
           <tbody>
             {{range .Sides}}
@@ -725,14 +725,14 @@
         </table>
         </div>
         <div class="tw">
-        <table class="mt-stats">
+        <table class="mt-stats" data-cards="off">
           <thead><tr><th>Estimated value</th><th>1d</th><th>7d</th><th>30d</th></tr></thead>
           <tbody><tr><td>{{if .ValueNow}}{{.ValueNow}}{{else}}—{{end}}</td><td>{{template "mkt-chg" .ValueChg1}}</td><td>{{template "mkt-chg" .ValueChg7}}</td><td>{{template "mkt-chg" .ValueChg30}}</td></tr></tbody>
         </table>
         </div>
         {{if .BuySideEmpty}}<p><small>No real buy orders at the hub: the best buy is under a tenth of the estimated value.</small></p>{{end}}
         <div class="tw">
-        <table class="mt-stats">
+        <table class="mt-stats" data-cards="off">
           <thead><tr><th>Volatility (30d)</th><th>Daily Volume (30d)</th><th>Book days (30d)</th></tr></thead>
           <tbody><tr><td>{{if .Volatility}}{{.Volatility}}{{else}}—{{end}}</td><td>{{if .TradedPerDay}}{{.TradedPerDay}}{{else}}—{{end}}</td><td>{{.HistoryDays}}</td></tr></tbody>
         </table>

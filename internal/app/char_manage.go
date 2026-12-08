@@ -180,6 +180,9 @@ func (app *Application) managedCharacterRow(ctx context.Context, ch db.Character
 	case linkStateOwnerChanged:
 		row.StateLabel = "Re-link needed"
 		row.StateDetail = "This character changed EVE accounts since it was linked. Sign it in again to confirm you control it; syncing is paused until then."
+	case linkStateNotAllowed:
+		row.StateLabel = "Sync paused"
+		row.StateDetail = "No character on this account belongs to an allowed corporation or alliance for this instance."
 	default:
 		row.StateLabel = "Linked"
 	}

@@ -182,6 +182,9 @@ type Application struct {
 	demoUserIDCached int64
 	demoUserKnown    bool
 
+	allowCheckMu   sync.Mutex
+	lastAllowCheck time.Time
+
 	// tokenLocks serializes access-token refreshes one character at a
 	// time: CCP rotates refresh tokens on every refresh, so two
 	// concurrent refreshes on the same stored token could invalidate
@@ -652,6 +655,9 @@ func New(cfg Config) (*Application, error) {
 	if cfg.signUp.err != nil {
 		return nil, cfg.signUp.err
 	}
+	if cfg.publicTools.err != nil {
+		return nil, cfg.publicTools.err
+	}
 	if p := cfg.signUp; p.restricted() {
 		logging.Infof("evesynapse: new accounts are limited to %d listed character(s), %d corporation(s) and %d alliance(s)",
 			len(p.characterIDs), len(p.corporationIDs), len(p.allianceIDs))
@@ -868,6 +874,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.sessions.LoadAndSave)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
+	r.Use(app.gatePublicTools)
 	r.Use(app.trackActivity)
 	r.Use(app.pageWantScopeMiddleware)
 	// The demo account's write safeguards (demo.go): turns away
@@ -1457,6 +1464,11 @@ func (app *Application) requireAuth(next http.Handler) http.Handler {
 			// The page asked for waits for the sign-in (auth_return.go).
 			app.rememberReturnTo(r)
 			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if uid := app.userID(r.Context()); app.accountBlockedByPolicy(r.Context(), uid) {
+			_ = app.sessions.Destroy(r.Context())
+			http.Redirect(w, r, "/?error=notallowed", http.StatusSeeOther)
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -353,6 +353,7 @@ func (app *Application) refreshCycle(ctx context.Context) {
 	// the banner's own count only ever settles the scope it is
 	// asked about (worker_pagewants.go).
 	app.sweepPageWants(time.Now())
+	app.maybeEnforceAllowedMemberships(ctx)
 
 	clock := newPhaseClock(time.Now())
 	app.updateWorkerStatus(func(s *workerStatus) {
