@@ -970,6 +970,7 @@ func (app *Application) wbDossiers(ctx context.Context, ids []int64) map[int64]*
 		if json.Unmarshal([]byte(r.Payload), &p) != nil || p.Profile.Name == "" {
 			continue
 		}
+		p.History = reconcilePilotHistory(p)
 		d := &wbDossier{payload: p, sec: p.Profile.SecurityStatus, joinDays: -1}
 		if t, err := time.Parse(time.RFC3339, p.Profile.Birthday); err == nil {
 			d.ageDays = int(now.Sub(t).Hours() / 24)
@@ -1266,22 +1267,7 @@ func (app *Application) wbPilotDrawers(v *workbenchView, sightings []localPilot,
 				dr.Warn = strings.Join(parts, " and ") + ". Frequently indicates a dedicated Cyno, dictor, or eyes alt."
 			}
 		}
-		for _, stint := range d.payload.History {
-			row := pilotHistoryView{CorpID: stint.CorpID, CorpName: stint.CorpName, To: "Present"}
-			if row.CorpName == "" {
-				row.CorpName = "Unknown corporation"
-				row.CorpID = 0
-			}
-			if t, err := time.Parse(time.RFC3339, stint.Start); err == nil {
-				row.From = t.UTC().Format("2006-01-02")
-			}
-			if stint.End != "" {
-				if t, err := time.Parse(time.RFC3339, stint.End); err == nil {
-					row.To = t.UTC().Format("2006-01-02")
-				}
-			}
-			dr.History = append(dr.History, row)
-		}
+		dr.History = buildPilotHistoryViews(d.payload)
 		if lp, ok := sight[p.ID]; ok && lp.Kills > 0 {
 			dr.Sighting = fmt.Sprintf("%d kills on the board", lp.Kills)
 			if lp.LastSystem > 0 {
