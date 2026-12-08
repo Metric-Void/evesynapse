@@ -40,6 +40,22 @@ const (
 	outerRegionLateBy = 2 * time.Minute
 )
 
+// nonMarketRegion reports whether id is a CCP-only or Jove region
+// where players cannot trade, or a non-K-space region outside the
+// global market.
+func nonMarketRegion(id int64) bool {
+	if id >= 11000000 && id != globalMarketRegion {
+		return true
+	}
+	switch id {
+	case 10000004, // UUA-F4 (Jove / Polaris / CCP)
+		10000017, // J7HZ-F (Jove / CCP)
+		10000019: // A821-A (Jove / CCP)
+		return true
+	}
+	return false
+}
+
 // marketOuterRegions lists the K-space regions outside the trade hubs,
 // by id. The global market is not among them: it sweeps with the
 // hubs.
@@ -56,7 +72,7 @@ func (app *Application) marketOuterRegions(ctx context.Context) []int64 {
 	}
 	var ids []int64
 	for _, r := range rows {
-		if !marketHubRegion(r.RegionID) {
+		if !marketHubRegion(r.RegionID) && !nonMarketRegion(r.RegionID) {
 			ids = append(ids, r.RegionID)
 		}
 	}

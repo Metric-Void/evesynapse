@@ -561,7 +561,7 @@ func (app *Application) attachAllRegionStats(ctx context.Context, item *marketIt
 	}
 	ids := make([]int64, 0, len(ipByRegion))
 	for id := range ipByRegion {
-		if id != globalMarketRegion && !isMadeUpMarketRegion(id) {
+		if id != globalMarketRegion && !isMadeUpMarketRegion(id) && !nonMarketRegion(id) {
 			ids = append(ids, id)
 		}
 	}
