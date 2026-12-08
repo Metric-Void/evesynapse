@@ -7,7 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.8.3] - 2026-12-07
+## [v1.0.8.4] - 2026-12-08
+
+Automated build of EveSynapse v1.0.8.4. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Move the market browse instructions under the heatmap by @natemsz in #818
+* Group Trade Ideas by proven strategies with full market data and card layout by @natemsz in #817
+* Add alliance membership enforcement, public tools lockdown, and fixed-table market summary by @natemsz in #816
+* Overhaul the admin pages with Usage, System and Audit tabs and an Admin nav menu by @natemsz in #814
+
+### 🐛 Bug Fixes
+* Fix pilot employment history tie-breaking and stale ESI reconciliation by @natemsz in #815
+* Pace market history lane smoothly instead of bursting and aborting by @natemsz in #813
+* Eliminate recurring ESI 403 and 404 loops across workers by @natemsz in #812
+* Filter unused corporation ESI routes from degraded status by @natemsz in #811
+* Keep standing watch alerts quiet until price settles back inside threshold by @natemsz in #810
+* Filter notifications by type and link multi-item alerts to filtered list by @natemsz in #809
+* Show trend verdict and value changes on market item KPIs by @natemsz in #808
+* Show global PLEX market best buy and best sell on item page by @natemsz in #805
+* Exclude CCP-only and Jove regions from market by @natemsz in #804
+
+## [v1.0.8.3]
 
 Automated build of EveSynapse v1.0.8.3. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
