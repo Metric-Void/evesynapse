@@ -25,8 +25,22 @@ import (
 // beside its body (trade_ideas.rows), and Parse composes each idea's
 // figure segment from them, so the model never transcribes, and
 // never slips on, the figures it used to copy out of the CSV.
+// CanonicalStrategies lists the fixed EVE Online trade strategies
+// Trade Ideas organizes opportunities into. Strategy headings matching
+// one of these titles normalize to its canonical label, order, and
+// accent slot; legacy answers with other headings still render verbatim.
+var CanonicalStrategies = []string{
+	"Station Trading",
+	"Margin & Niche Flips",
+	"Supply Gaps & Thin Books",
+	"Undervalued & Pullbacks",
+	"Regional Arbitrage",
+	"Momentum & Breakouts",
+}
+
 type Row struct {
 	N       int    `json:"n"`
+	TypeID  int64  `json:"type_id,omitempty"`
 	Item    string `json:"item"`
 	Station string `json:"station"`
 	Buy     string `json:"buy"`
@@ -34,6 +48,16 @@ type Row struct {
 	Spread  string `json:"spread"` // as sent, with its "%" (e.g. "12.3%")
 	Sold    string `json:"sold"`   // sold per day, as sent
 	Profit  string `json:"profit"` // estimated daily profit, as sent
+	// Order-book depth, liquidity, volatility, and cross-market anchors;
+	// empty on rows stored before these columns were sent.
+	Turnover    string `json:"turnover,omitempty"`     // 7-day daily ISK traded (compact, e.g. "4.2B")
+	Orders      string `json:"orders,omitempty"`       // station order counts (e.g. "14B / 9S")
+	Heat        string `json:"heat,omitempty"`         // 12h undercut beats at station (e.g. "4/12h" or "quiet")
+	SupplyDays  string `json:"supply_days,omitempty"`  // station sell volume / daily volume (e.g. "0.8d")
+	VolSurge    string `json:"vol_surge,omitempty"`    // 7d vs 30d daily volume ratio (e.g. "1.8x")
+	Volatility  string `json:"volatility,omitempty"`   // 30-day price volatility % (e.g. "6.4%")
+	HubArb      string `json:"hub_arb,omitempty"`      // best net inter-hub arb (e.g. "Amarr +14.2%")
+	ContractGap string `json:"contract_gap,omitempty"` // contract true value vs station best sell (e.g. "+18.4%")
 	// Momentum against the value anchor (markethistory.ReadValueTrend),
 	// as sent; empty on rows stored before they were sent.
 	Value   string `json:"value,omitempty"`      // estimated value, ISK
@@ -152,18 +176,62 @@ type Widget struct {
 	Detailed   bool   // the page's own answer: each idea carries its figures
 }
 
+// Card is one structured trade idea for the Trade Ideas page: the
+// referenced row's verified market figures plus the analyst's one-line
+// judgment. When HasRow is false, the page renders Reason as fallback.
+type Card struct {
+	Rank        int
+	TypeID      int64
+	Item        string
+	Station     string
+	Buy         string
+	Sell        string
+	Spread      string
+	Sold        string
+	Profit      string
+	Turnover    string
+	Orders      string
+	Heat        string
+	SupplyDays  string
+	VolSurge    string
+	Volatility  string
+	HubArb      string
+	Value       string
+	Value7      string
+	True        string
+	ContractGap string
+	Trend       string
+	VsValue     string
+	Signal      string
+	Reason      template.HTML
+	HasRow      bool
+}
+
+// SignalClass returns the safe CSS class suffix for Card.Signal, or
+// empty when Signal is not one of the known value-trend labels.
+func (c Card) SignalClass() string {
+	switch c.Signal {
+	case "Supported", "Stretched", "Pullback", "Discount", "Rebound", "Falling", "Range":
+		return c.Signal
+	default:
+		return ""
+	}
+}
+
 // Group is one strategy: a tab on the page and the module.
 type Group struct {
 	ID     string // "ti-1", ...: the tab's panel id, unique on a page
-	Accent int    // 1-6, rotating by place: the group's color (tradeideas.css)
+	Accent int    // 1-6, fixed per canonical strategy or rotating by place
 	Title  template.HTML
 	Desc   template.HTML   // the one-line description, if any
 	Ideas  []template.HTML // one bullet each, best first
 	// Briefs parallel Ideas: the item and its first short detail, for
 	// the home module at its resting size (a verbose model's full
 	// line is too much there; More and the page show Ideas).
-	Briefs []template.HTML
-	Notes  []template.HTML // plain lines under the heading
+	Briefs   []template.HTML
+	Cards    []Card          // structured cards parallel to Ideas when rows exist
+	HasCards bool            // true when at least one card resolved against a stored row
+	Notes    []template.HTML // plain lines under the heading
 }
 
 // More is how many ideas a list capped at n leaves out.
@@ -195,11 +263,20 @@ const maxOutLines = 400
 // headers at all, land in a group titled "Ideas"; a group with
 // nothing in it is dropped.
 func Parse(body string, rows []Row) []Group {
-	var groups []Group
+	rowByN := make(map[int]Row, len(rows))
+	for _, r := range rows {
+		rowByN[r.N] = r
+	}
+	type parsedGroup struct {
+		group    Group
+		canonIdx int // 0..len(CanonicalStrategies)-1, or -1 for non-canonical
+	}
+	var groups []parsedGroup
+	canonSlot := make(map[int]int, len(CanonicalStrategies))
 	cur := -1
 	ensure := func() {
 		if cur < 0 {
-			groups = append(groups, Group{Title: "Ideas"})
+			groups = append(groups, parsedGroup{group: Group{Title: "Ideas"}, canonIdx: -1})
 			cur = len(groups) - 1
 		}
 	}
@@ -215,98 +292,196 @@ func Parse(body string, rows []Row) []Group {
 		used++
 		switch content, isList := stripMarker(line); {
 		case strings.HasPrefix(line, "#"):
-			title := Inline(strings.TrimSpace(strings.TrimLeft(line, "#")))
+			rawTitle := strings.TrimSpace(strings.TrimLeft(line, "#"))
+			if rawTitle == "" {
+				continue
+			}
+			if canon, idx, ok := canonicalStrategy(rawTitle); ok {
+				if existing, seen := canonSlot[idx]; seen {
+					cur = existing
+					continue
+				}
+				groups = append(groups, parsedGroup{
+					group:    Group{Title: Inline(canon)},
+					canonIdx: idx,
+				})
+				cur = len(groups) - 1
+				canonSlot[idx] = cur
+				continue
+			}
+			title := stripStrong(Inline(rawTitle))
 			if title == "" {
 				continue
 			}
-			groups = append(groups, Group{Title: stripStrong(title)})
+			groups = append(groups, parsedGroup{group: Group{Title: title}, canonIdx: -1})
 			cur = len(groups) - 1
 		case isList:
-			content = composeIdea(content, rows)
-			if item := Inline(content); item != "" {
+			composed, card := composeIdeaCard(content, rowByN)
+			if item := Inline(composed); item != "" {
 				ensure()
-				groups[cur].Ideas = append(groups[cur].Ideas, item)
-				groups[cur].Briefs = append(groups[cur].Briefs, Inline(brief(content)))
+				g := &groups[cur].group
+				g.Ideas = append(g.Ideas, item)
+				g.Briefs = append(g.Briefs, Inline(brief(composed)))
+				if card.HasRow {
+					g.HasCards = true
+				}
+				g.Cards = append(g.Cards, card)
 			}
 		case len(line) > 2 && strings.HasPrefix(line, "*") && strings.HasSuffix(line, "*"):
 			if desc := Inline(strings.Trim(line, "*")); desc != "" {
 				ensure()
-				if groups[cur].Desc == "" {
-					groups[cur].Desc = desc
+				if groups[cur].group.Desc == "" {
+					groups[cur].group.Desc = desc
 				} else {
-					groups[cur].Notes = append(groups[cur].Notes, desc)
+					groups[cur].group.Notes = append(groups[cur].group.Notes, desc)
 				}
 			}
 		default:
 			if para := Inline(line); para != "" {
 				ensure()
-				groups[cur].Notes = append(groups[cur].Notes, para)
+				groups[cur].group.Notes = append(groups[cur].group.Notes, para)
 			}
 		}
 	}
-	out := groups[:0]
-	for _, g := range groups {
+	// Order canonical strategies in their fixed CanonicalStrategies order,
+	// then any non-canonical (legacy) groups in their original order.
+	ordered := make([]parsedGroup, 0, len(groups))
+	for idx := range CanonicalStrategies {
+		if pos, ok := canonSlot[idx]; ok {
+			ordered = append(ordered, groups[pos])
+		}
+	}
+	for _, pg := range groups {
+		if pg.canonIdx < 0 {
+			ordered = append(ordered, pg)
+		}
+	}
+	out := make([]Group, 0, len(ordered))
+	for _, pg := range ordered {
+		g := pg.group
 		if len(g.Ideas) == 0 && len(g.Notes) == 0 {
 			continue
 		}
+		for i := range g.Cards {
+			g.Cards[i].Rank = i + 1
+		}
 		g.ID = fmt.Sprintf("ti-%d", len(out)+1)
-		g.Accent = len(out)%6 + 1
+		if pg.canonIdx >= 0 {
+			g.Accent = pg.canonIdx%6 + 1
+		} else {
+			g.Accent = len(out)%6 + 1
+		}
 		out = append(out, g)
 	}
 	return out
 }
 
-// composeIdea resolves one idea bullet against the answer's stored
-// row set. The current shape is "**Item** (#n), reason": the
-// reference is extracted (never rendered), and a reference that
-// lands composes the display line from the ROW, its item name, not
-// the model's, and its figure strings in the format the model used
-// to transcribe. No row set, no reference, an unparseable reference,
-// or one out of range leaves the model's own item and reason with
-// no figure segment; nothing here can break a line.
-func composeIdea(content string, rows []Row) string {
-	if len(rows) == 0 {
-		return content
+// canonicalStrategy normalizes a markdown heading against
+// CanonicalStrategies (case-insensitive, stripping bold markers,
+// leading numbering, and "&" vs "and" wording differences).
+func canonicalStrategy(raw string) (string, int, bool) {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "*", ""))
+	// Strip optional leading numbering like "1. " or "1) ".
+	if i := strings.IndexAny(s, ".)"); i > 0 && i < 4 {
+		digits := true
+		for j := range i {
+			if s[j] < '0' || s[j] > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits {
+			s = strings.TrimSpace(s[i+1:])
+		}
+	}
+	s = strings.TrimRight(s, ".:-")
+	norm := normalizeStrategyKey(s)
+	for i, c := range CanonicalStrategies {
+		if norm == normalizeStrategyKey(c) {
+			return c, i, true
+		}
+	}
+	return "", -1, false
+}
+
+func normalizeStrategyKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.ReplaceAll(s, " & ", " and ")
+	s = strings.ReplaceAll(s, "&", " and ")
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// composeIdeaCard resolves one idea bullet against the answer's stored
+// row set, returning both the legacy single-line string (for home
+// widgets and backward-compatible rendering) and a structured Card for
+// the Trade Ideas page.
+func composeIdeaCard(content string, rowByN map[int]Row) (string, Card) {
+	if len(rowByN) == 0 {
+		return content, Card{Reason: Inline(content)}
 	}
 	n, valid, cleaned, present := splitRowRef(content)
 	if !present {
-		return content
+		return content, Card{Reason: Inline(content)}
 	}
 	head, reason := splitItemReason(cleaned)
 	if valid {
-		for _, r := range rows {
-			if r.N == n {
-				line := "**" + r.Item + "** · " + r.Station +
-					" · Best buy " + r.Buy +
-					" · Best sell " + r.Sell +
-					" · Spread " + r.Spread +
-					" · " + r.Sold + " sold per day" +
-					" · Estimated daily profit " + r.Profit
-				if r.Value != "" {
-					line += " · Estimated value " + r.Value
-					if r.Value7 != "" {
-						line += " (7d " + r.Value7 + ")"
-					}
+		if r, ok := rowByN[n]; ok {
+			line := "**" + r.Item + "** · " + r.Station +
+				" · Best buy " + r.Buy +
+				" · Best sell " + r.Sell +
+				" · Spread " + r.Spread +
+				" · " + r.Sold + " sold per day" +
+				" · Estimated daily profit " + r.Profit
+			if r.Value != "" {
+				line += " · Estimated value " + r.Value
+				if r.Value7 != "" {
+					line += " (7d " + r.Value7 + ")"
 				}
-				if r.True != "" {
-					line += " · True value " + r.True
-				}
-				if r.Signal != "" {
-					line += " · Trend vs value " + r.Signal + " (VWAP 7d vs 30d " + r.Trend + ", value vs VWAP 7d " + r.VsValue + ")"
-				}
-				if reason != "" {
-					line += " — " + reason
-				}
-				return line
 			}
+			if r.True != "" {
+				line += " · True value " + r.True
+			}
+			if r.Signal != "" {
+				line += " · Trend vs value " + r.Signal + " (VWAP 7d vs 30d " + r.Trend + ", value vs VWAP 7d " + r.VsValue + ")"
+			}
+			if reason != "" {
+				line += " — " + reason
+			}
+			card := Card{
+				TypeID:      r.TypeID,
+				Item:        r.Item,
+				Station:     r.Station,
+				Buy:         r.Buy,
+				Sell:        r.Sell,
+				Spread:      r.Spread,
+				Sold:        r.Sold,
+				Profit:      r.Profit,
+				Turnover:    r.Turnover,
+				Orders:      r.Orders,
+				Heat:        r.Heat,
+				SupplyDays:  r.SupplyDays,
+				VolSurge:    r.VolSurge,
+				Volatility:  r.Volatility,
+				HubArb:      r.HubArb,
+				Value:       r.Value,
+				Value7:      r.Value7,
+				True:        r.True,
+				ContractGap: r.ContractGap,
+				Trend:       r.Trend,
+				VsValue:     r.VsValue,
+				Signal:      r.Signal,
+				Reason:      Inline(reason),
+				HasRow:      true,
+			}
+			return line, card
 		}
 	}
 	// The reference named nothing: the model's item and reason,
 	// with no figure segment and no reference.
 	if reason == "" {
-		return head
+		return head, Card{Reason: Inline(head)}
 	}
-	return head + " — " + reason
+	return head + " — " + reason, Card{Item: strings.TrimSpace(strings.ReplaceAll(head, "*", "")), Reason: Inline(reason)}
 }
 
 // splitRowRef removes a "(#n)" reference from a bullet and reports

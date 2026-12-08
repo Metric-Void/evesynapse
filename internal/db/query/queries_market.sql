@@ -2405,3 +2405,93 @@ LEFT JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.t
 LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
 LEFT JOIN true_values tv ON tv.type_id = p.type_id AND tv.sell_source <> ''
 WHERE p.region_id = sqlc.arg(region_id) AND p.type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+
+-- name: ListTradeIdeasSupplement :many
+-- Wide-margin and thin-book Forge station opportunities passing the same
+-- depth, liquidity, and outlier guards as ListScannerOpportunities,
+-- ranked by gross spread % so niche flips and supply-gap candidates
+-- reach Trade Ideas alongside the highest raw-ISK-profit items.
+SELECT type_id, location_id, best_sell, best_buy, sell_volume, buy_volume, daily_volume
+FROM (
+    SELECT ss.type_id, ss.location_id,
+           ss.best_sell::double precision AS best_sell,
+           ss.best_buy::double precision AS best_buy,
+           ss.sell_volume,
+           ss.buy_volume,
+           COALESCE(rs.avg_daily_volume, 0)::double precision AS daily_volume,
+           (ss.best_sell - ss.best_buy) / ss.best_buy * 100.0 AS spread_pct
+    FROM market_station_stats ss
+    LEFT JOIN market_region_stats rs ON rs.region_id = ss.region_id AND rs.type_id = ss.type_id
+    LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
+    WHERE ss.region_id = $1
+      AND ss.best_buy > 0
+      AND ss.best_sell > ss.best_buy
+      AND ss.sell_orders >= 3
+      AND ss.buy_orders >= 3
+      AND (ss.best_sell - ss.best_buy) / ss.best_buy * 100.0 >= sqlc.arg(min_spread)
+      AND COALESCE(rs.avg_daily_volume, 0) > 0
+      AND (sqlc.arg(min_isk)::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= sqlc.arg(min_isk)::double precision)
+      AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) > 0
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_sell <= p.mark * 10)
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_buy >= 0.1 * p.mark)
+      AND (COALESCE(p.sell, 0) <= 0 OR ss.best_buy <= p.sell)
+      AND (COALESCE(rs.sell_far, 0) & 2) = 0
+      AND (COALESCE(rs.buy_far, 0) & 2) = 0
+      AND (p.type_id IS NULL OR (
+          p.sell_near_orders >= 2 AND p.buy_near_orders >= 2
+          AND p.sell_trust >= 0.25 AND p.buy_trust >= 0.25
+          AND (p.sell <= 0 OR ABS(p.raw_best_sell - p.sell) / p.sell <= 0.25)
+          AND (p.buy <= 0 OR ABS(p.raw_best_buy - p.buy) / p.buy <= 0.25)
+      ))
+) ranked
+ORDER BY spread_pct DESC, type_id, location_id
+LIMIT sqlc.arg(row_cap)::bigint;
+
+-- name: ListTradeIdeasEnrichment :many
+-- Precomputed station-book depth, 12-hour undercut heat, regional
+-- turnover, volume acceleration, volatility, fair value, momentum,
+-- and contract true value for a bounded candidate set in one region.
+SELECT ss.location_id, ss.type_id,
+       ss.sell_orders, ss.buy_orders,
+       COALESCE((SELECT SUM(h.beats_12h) FROM market_station_heat h
+                 WHERE h.location_id = ss.location_id AND h.type_id = ss.type_id), 0)::bigint AS beats_12h,
+       COALESCE(s.isk_traded_7d, 0)::double precision AS isk_traded_7d,
+       COALESCE(s.avg_orders_7d, 0)::double precision AS avg_orders_7d,
+       COALESCE(s.avg_vol_7d, 0)::double precision AS avg_vol_7d,
+       COALESCE(s.avg_vol_30d, 0)::double precision AS avg_vol_30d,
+       COALESCE(s.traded_avg_7d, 0)::double precision AS traded_avg_7d,
+       COALESCE(s.traded_avg_30d, 0)::double precision AS traded_avg_30d,
+       s.ma_trend_pct,
+       COALESCE(p.mark, 0)::double precision AS mark,
+       v.chg_7d, v.chg_30d, v.swing_30d,
+       tv.est_sell AS true_value
+FROM market_station_stats ss
+LEFT JOIN market_region_stats s ON s.region_id = ss.region_id AND s.type_id = ss.type_id
+LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
+LEFT JOIN market_value_moves v ON v.region_id = ss.region_id AND v.type_id = ss.type_id
+LEFT JOIN true_values tv ON tv.type_id = ss.type_id AND tv.sell_source <> ''
+WHERE ss.region_id = sqlc.arg(region_id)
+  AND ss.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND ss.location_id = ANY(sqlc.arg(location_ids)::bigint[]);
+
+-- name: ListTradeIdeasHubArb :many
+-- Fresh, liquid destination-hub sell prices for a bounded list of
+-- candidate types, using the same trust and liquidity floors as
+-- ListTradefinderRoutes so Trade Ideas can spot real inter-hub spreads.
+SELECT dp.type_id, dp.region_id,
+       dp.ask_best::double precision AS ask_best,
+       ds.avg_daily_volume::double precision AS avg_daily_volume,
+       ds.isk_traded_7d::double precision AS isk_traded_7d
+FROM market_item_prices dp
+JOIN market_region_stats ds ON ds.region_id = dp.region_id AND ds.type_id = dp.type_id
+WHERE dp.region_id = ANY(sqlc.arg(dest_regions)::bigint[])
+  AND dp.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND dp.ask_best > 0
+  AND ds.updated_at >= sqlc.arg(cutoff)
+  AND (ds.sell_far & 2) = 0
+  AND dp.sell_near_orders >= 2
+  AND dp.sell_trust >= 0.25
+  AND (dp.sell <= 0 OR ABS(dp.raw_best_sell - dp.sell) / dp.sell <= 0.25)
+  AND ds.avg_daily_volume > 0
+  AND ds.isk_traded_7d >= sqlc.arg(min_isk)::double precision
+  AND ds.avg_orders_7d >= sqlc.arg(min_trades)::double precision;

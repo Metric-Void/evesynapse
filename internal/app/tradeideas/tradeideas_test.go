@@ -203,6 +203,30 @@ func TestTradeIdeasPromptFencesData(t *testing.T) {
 	}
 }
 
+func TestTradeIdeasPromptUsesCanonicalStrategies(t *testing.T) {
+	if strings.Contains(tradeIdeasPagePrompt, "—") {
+		t.Error("tradeIdeasPagePrompt must not contain em dashes")
+	}
+	for _, want := range []string{
+		"### Station Trading",
+		"### Margin & Niche Flips",
+		"### Supply Gaps & Thin Books",
+		"### Undervalued & Pullbacks",
+		"### Regional Arbitrage",
+		"### Momentum & Breakouts",
+		"Daily ISK turnover",
+		"Orders (B/S)",
+		"Order heat (12h)",
+		"Sell supply days",
+		"Best hub arb",
+		"Contract vs sell",
+	} {
+		if !strings.Contains(tradeIdeasPagePrompt, want) {
+			t.Errorf("tradeIdeasPagePrompt missing %q", want)
+		}
+	}
+}
+
 func TestCallMetaAIRequestAndAnswer(t *testing.T) {
 	stub := &cloudflareStub{reply: metaReply}
 	got, err := callMetaAI(context.Background(), &http.Client{Transport: stub}, metaAIAPIBase,

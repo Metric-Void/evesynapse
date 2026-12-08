@@ -61,7 +61,7 @@ func TestTradeIdeasRefreshUsesMeta(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
-	mustContain(t, "/market/ideas/", body, "Muse Wonder on the Forge spread scanner", "Station Flips")
+	mustContain(t, "/market/ideas/", body, "Muse Wonder on Forge market data", "Station Flips")
 }
 
 func TestTradeIdeasConfiguredWithMetaKey(t *testing.T) {

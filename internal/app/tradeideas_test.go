@@ -121,8 +121,10 @@ func TestTradeIdeasCSVBounded(t *testing.T) {
 	if rows[1][1] != "Tritanium" || rows[0][1] != "Item" {
 		t.Fatalf("CSV shifted by the new column: header %q, first row %q", rows[0][1], rows[1][1])
 	}
-	if !strings.Contains(text, "Tritanium") || !strings.Contains(text, "136.7%") {
-		t.Fatalf("CSV lacks the seeded opportunity:\n%s", text)
+	for _, want := range []string{"Tritanium", "136.7%", "Orders (B/S)", "Sell supply days", "Best hub arb", "Contract vs sell", "5B / 5S", "5.0d"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("CSV missing %q:\n%s", want, text)
+		}
 	}
 	if got := transport.calls.Load(); got != 0 {
 		t.Fatalf("CSV build made %d outbound calls, want 0", got)
@@ -374,7 +376,7 @@ func TestTradeIdeasPageRendersStored(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
-	mustContain(t, "/market/ideas/", body, "Trade Ideas", "Station flips", "Gemma on the Forge spread scanner", "ti-a1")
+	mustContain(t, "/market/ideas/", body, "Trade Ideas", "Station flips", "Gemma on Forge market data", "ti-a1")
 	if strings.Contains(body, "<script>alert(1)</script>") {
 		t.Fatalf("model text rendered unescaped")
 	}
@@ -419,9 +421,9 @@ func TestTradeIdeasPageRendersStored(t *testing.T) {
 	}
 }
 
-// TestTradeIdeasPageComposesFromRows: a new-format answer and its
-// stored row set render the composed line, figures from the rows,
-// in the legacy format, no reference shown.
+// TestTradeIdeasPageComposesFromRows: a row-backed answer renders
+// structured strategy cards with verified metrics, item links, and no
+// raw (#n) references.
 func TestTradeIdeasPageComposesFromRows(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
@@ -433,13 +435,18 @@ func TestTradeIdeasPageComposesFromRows(t *testing.T) {
 	seedCharacter(t, q, user.ID, fixtureCharA, "Fixture Alpha")
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Fixture Alpha")
 	raw, err := ideas.EncodeRows([]ideas.Row{
-		{N: 1, Item: "Tritanium", Station: "Jita IV - Moon 4", Buy: "4.00", Sell: "10.00", Spread: "150.0%", Sold: "20", Profit: "120.00"},
+		{
+			N: 1, TypeID: 34, Item: "Tritanium", Station: "Jita IV - Moon 4",
+			Buy: "4.00", Sell: "10.00", Spread: "150.0%", Sold: "20", Profit: "120.00",
+			Turnover: "4.2B", Orders: "14B / 9S", Heat: "quiet", SupplyDays: "0.8d",
+			HubArb: "Amarr +14.2%", Signal: "Supported",
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := q.PutTradeIdeasPage(ctx, db.PutTradeIdeasPageParams{
-		Body:  "### Station Flips\n* **Tritanium** (#1) — deep volume at the hub",
+		Body:  "### Station Trading\n*Active hub spreads.*\n* **Tritanium** (#1) - deep volume at the hub",
 		Rows:  sql.NullString{String: raw, Valid: true},
 		AsOf:  time.Now().UTC(),
 		Model: ideas.GemmaModel,
@@ -450,9 +457,10 @@ func TestTradeIdeasPageComposesFromRows(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
-	mustContain(t, "/market/ideas/ (composed)", body,
-		"<strong>Tritanium</strong>", "Best buy 4.00", "Best sell 10.00",
-		"Spread 150.0%", "20 sold per day", "Estimated daily profit 120.00", "deep volume at the hub")
+	mustContain(t, "/market/ideas/ (cards)", body,
+		"Station Trading", "ti-card", `href="/market/?type=34"`, "Tritanium",
+		"150.0%", "120.00 ISK/d", "4.00", "10.00", "14B / 9S", "Amarr &#43;14.2%",
+		"ti-sig-Supported", "deep volume at the hub")
 	if strings.Contains(body, "(#1)") {
 		t.Error("the row reference is rendered on the page")
 	}

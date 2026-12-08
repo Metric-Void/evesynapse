@@ -8,7 +8,7 @@
 {{with .TradeIdeas}}
 <div class="l-page">
 <div class="l-head">
-  <p class="prose">AI-generated ideas based on the <a href="/market/scanner/">spread scanner</a>'s top Forge results, refreshed at most twice a day. They're suggestions, not advice: check the numbers on the scanner before trading.</p>
+  <p class="prose">AI trade analyst review of Forge market data (spreads, order book depth, competition, supply, contract values, and hub arbitrage), refreshed at most twice a day. Suggestions only: check the live order book before trading.</p>
   <div class="l-head-act"><a class="btn btn-quiet" href="/market/scanner/">Spread Scanner</a></div>
 </div>
   {{if .HasIdeas}}
@@ -21,12 +21,56 @@
     <div class="ti-panel ti-acc ti-a{{.Accent}}" role="tabpanel" id="{{.ID}}" aria-labelledby="{{.ID}}-tab">
       <h4 class="ti-h">{{.Title}}</h4>
       {{with .Desc}}<p class="ti-desc"><small>{{.}}</small></p>{{end}}
-      {{if .Ideas}}<ol class="ti-list ti-full{{if $.TradeIdeas.Detailed}} ti-detail{{end}}">{{range .Ideas}}<li>{{.}}</li>{{end}}</ol>{{end}}
+      {{if .HasCards}}
+      <div class="ti-cards">
+        {{range $c := .Cards}}
+        {{if $c.HasRow}}
+        <article class="ti-card">
+          <header class="ti-card-head">
+            <span class="ti-rank">{{$c.Rank}}</span>
+            <div class="ti-card-title">
+              <h5 class="ti-item">{{if gt $c.TypeID 0}}<a href="/market/?type={{$c.TypeID}}">{{$c.Item}}</a>{{else}}<strong>{{$c.Item}}</strong>{{end}}</h5>
+              <span class="ti-station">{{$c.Station}}</span>
+            </div>
+            <div class="ti-card-edge">
+              <span class="ti-spread">{{$c.Spread}}</span>
+              <span class="ti-profit">{{$c.Profit}} ISK/d</span>
+            </div>
+          </header>
+          <dl class="ti-metrics">
+            <div><dt>Best Buy</dt><dd>{{$c.Buy}}</dd></div>
+            <div><dt>Best Sell</dt><dd>{{$c.Sell}}</dd></div>
+            <div><dt>Daily Volume</dt><dd>{{$c.Sold}}</dd></div>
+            {{with $c.Turnover}}<div><dt>Daily ISK Traded</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.Orders}}<div><dt>Orders</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.Heat}}<div><dt>Order Heat (12h)</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.SupplyDays}}<div><dt>Supply Days</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.VolSurge}}<div><dt>Volume 7d / 30d</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.Volatility}}<div><dt>Volatility (30d)</dt><dd>{{.}}</dd></div>{{end}}
+            {{with $c.HubArb}}<div><dt>Hub Arb</dt><dd class="ti-hi">{{.}}</dd></div>{{end}}
+            {{with $c.Value}}<div><dt>Estimated Value</dt><dd>{{.}}{{with $c.Value7}} <small>({{.}})</small>{{end}}</dd></div>{{end}}
+            {{with $c.True}}<div><dt>True Value</dt><dd>{{.}}{{with $c.ContractGap}} <small>({{.}})</small>{{end}}</dd></div>{{end}}
+            {{with $c.Signal}}<div><dt>Trend vs Value</dt><dd><span class="ti-sig{{with $c.SignalClass}} ti-sig-{{.}}{{end}}">{{.}}</span>{{with $c.Trend}} <small>{{.}}</small>{{end}}</dd></div>{{end}}
+          </dl>
+          {{with $c.Reason}}<p class="ti-reason">{{.}}</p>{{end}}
+        </article>
+        {{else}}
+        <article class="ti-card ti-card-plain">
+          <header class="ti-card-head">
+            <span class="ti-rank">{{$c.Rank}}</span>
+            {{with $c.Item}}<h5 class="ti-item"><strong>{{.}}</strong></h5>{{end}}
+          </header>
+          {{with $c.Reason}}<p class="ti-reason">{{.}}</p>{{end}}
+        </article>
+        {{end}}
+        {{end}}
+      </div>
+      {{else if .Ideas}}<ol class="ti-list ti-full{{if $.TradeIdeas.Detailed}} ti-detail{{end}}">{{range .Ideas}}<li>{{.}}</li>{{end}}</ol>{{end}}
       {{range .Notes}}<p><small>{{.}}</small></p>{{end}}
     </div>
     {{end}}
   </div>
-  <p class="mk-note"><small>As of {{.AsOf}} · {{.Model}} on the Forge spread scanner.</small></p>
+  <p class="mk-note"><small>As of {{.AsOf}} · {{.Model}} on Forge market data.</small></p>
   </section>
   {{else if .Configured}}<p><small>No ideas yet. They're generated after the next Forge market sweep.</small></p>
   {{else}}<p><small>Trade Ideas are not set up. Set <code>MODEL_API_KEY</code>, or <code>CLOUDFLARE_ACCOUNT_ID</code> / <code>CLOUDFLARE_AUTH_TOKEN</code> (see <code>.env.example</code>).</small></p>{{end}}

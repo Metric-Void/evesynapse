@@ -11,7 +11,7 @@ func init() {
 		ID: widgetTradeIdeas, Title: "Trade Ideas", Category: wcatMarket, Feature: "tradeideas",
 		Requires:    "tradeideas",
 		Href:        "/market/ideas/",
-		Description: "A model's read on the Forge spread scanner, one tab per trade strategy. Refreshed twice a day; the Trade Ideas page has the full list.",
+		Description: "AI trade analyst review of Forge market data across six EVE Online trade strategies. Refreshed twice a day; the Trade Ideas page has the full cards.",
 		Default:     wSize{2, 2},
 		Forms: []homeWidgetForm{
 			{Name: "small", Sizes: "1x1", Says: "The top idea in short."},
@@ -33,7 +33,7 @@ func init() {
 			v.Groups, v.HasIdeas = kept, len(kept) > 0
 			switch {
 			case v.HasIdeas:
-				v.Note = "As of " + v.AsOf + ", " + v.Model + " on the Forge spread scanner."
+				v.Note = "As of " + v.AsOf + ", " + v.Model + " on Forge market data."
 			case v.Configured:
 				v.Empty = wEmpty{Text: "No ideas yet. They are written after the next Forge market sweep."}
 			default:
