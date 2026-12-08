@@ -57,9 +57,13 @@ func (app *Application) publicTypeMarket(ctx context.Context, typeID int64) (hub
 	for _, row := range rows {
 		region := row.RegionName
 		if region == "" {
-			region = "Region #" + idString(row.RegionID)
+			if name, ok := marketStaticRegionName(row.RegionID); ok {
+				region = name
+			} else {
+				region = "Region #" + idString(row.RegionID)
+			}
 		}
-		if !want[region] {
+		if !want[region] && row.RegionID != globalMarketRegion {
 			continue
 		}
 		hub := publicHubPrice{Region: region, sell: row.BestSell, buy: row.BestBuy}

@@ -732,7 +732,7 @@ func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 			// No swept stats anywhere yet: chart the default
 			// region like the Market page does, so the section
 			// can ask for its history and fill in when it lands.
-			forge = defaultMarketRegion
+			forge = marketRegionForType(typeID, defaultMarketRegion)
 		}
 		regionName, _ := app.marketRegionName(ctx, forge)
 		history := &marketItem{
