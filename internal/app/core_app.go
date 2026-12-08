@@ -1909,6 +1909,9 @@ func (app *Application) RegionPicks(ctx context.Context, ids []int64, current in
 }
 
 func (app *Application) QueueHistoryWant(ctx context.Context, regionID, typeID int64) error {
+	if isBotRequest(ctx) {
+		return nil
+	}
 	return app.queries.UpsertMarketHistoryWant(ctx, db.UpsertMarketHistoryWantParams{
 		RegionID: regionID, TypeID: typeID, LastRequestedAt: time.Now().UTC(), Priority: wantOrbit,
 	})
