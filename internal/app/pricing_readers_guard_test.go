@@ -38,6 +38,8 @@ func TestPriceReadersUseTheirFigure(t *testing.T) {
 		"ListScannerOpportunities":     "joke-order guard: the best order against the blended reference",
 		"ListTradefinderRoutes":        "joke-order guard: the best order against the blended reference",
 		"ListTradefinderPendingRoutes": "joke-order guard: the best order against the blended reference",
+		"ListTradeIdeasSupplement":     "joke-order guard: the best order against the blended reference",
+		"ListTradeIdeasHubArb":         "joke-order guard: the best order against the blended reference",
 	}
 
 	root := filepath.Join("..", "..")
