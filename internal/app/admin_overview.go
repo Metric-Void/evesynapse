@@ -377,13 +377,24 @@ func (app *Application) buildAdminOverview(ctx context.Context, rangeKey string,
 	if verText == "" {
 		verText = "dev"
 	}
+	dbVal, dbStatus, dbClass := "unavailable", "Watch", "an-warn-t"
+	b.queries += 3
+	if dbh := app.sampleDBHealth(ctx); dbh.OK {
+		dbVal = fmt.Sprintf("%.1f%% cache hit · %d active · %d lock waits", dbh.CacheHitPct, dbh.ActiveQueries, dbh.WaitingLocks)
+		dbStatus, dbClass = "OK", "an-ok"
+		if dbh.WaitingLocks > 0 || dbh.IdleInTx >= 5 || dbh.CacheHitPct < 85 {
+			dbStatus, dbClass = "Alert", "an-bad-t"
+		} else if dbh.IdleInTx > 0 || dbh.CacheHitPct < 92 {
+			dbStatus, dbClass = "Watch", "an-warn-t"
+		}
+	}
 	v.HealthChecks = []overviewHealthRow{
 		{"Real user error rate", fmt.Sprintf("%s (%s errors)", pctText(humanErrs, humanTotal), esi.FormatInt(humanErrs)), errStatus, errClass, "/admin/usage/?range=" + b.rng.Key},
 		{"Go heap vs limit", fmt.Sprintf("%s of %s (%s)", humanBytes(liveHeap), humanBytes(limit), pctText(liveHeap, limit)), heapStatus, heapClass, "/admin/system/?range=" + b.rng.Key},
 		{"Disk headroom", diskVal, diskStatus, diskClass, "/admin/system/?range=" + b.rng.Key},
+		{"Postgres health", dbVal, dbStatus, dbClass, "/admin/system/?range=" + b.rng.Key},
 		{"ESI failures (5m)", fmt.Sprintf("%s failed of %s (%s)", esi.FormatInt(esi5m.Errors), esi.FormatInt(esi5m.Calls), pctText(esi5m.Errors, esi5m.Calls)), esiStatus, esiClass, "/admin/esi/?range=" + b.rng.Key},
-		{"Scraper shield", shieldVal, "OK", "an-ok", "/admin/usage/?range=" + b.rng.Key},
-		{"Build & uptime", fmt.Sprintf("%s · up %s", verText, uptimeText(app.startedAt)), "OK", "an-ok", "/admin/sync/"},
+		{"Scraper shield & build", fmt.Sprintf("%s · %s", shieldVal, verText), "OK", "an-ok", "/admin/usage/?range=" + b.rng.Key},
 	}
 
 	// Top 6 executive KPIs (one per domain).

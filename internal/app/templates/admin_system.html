@@ -123,6 +123,36 @@
 </section>
 </div>
 
+{{if .DBHealthRows}}
+<section class="card spanall">
+<h2>Postgres health</h2>
+<div class="an-grid2">
+<div>
+<h3>Activity and cache</h3>
+<div class="tw">
+<table>
+  <thead><tr><th>Metric</th><th class="mt-num">Value</th><th>Details</th></tr></thead>
+  <tbody>
+  {{range .DBHealthRows}}<tr><td>{{.Label}}</td><td class="mt-num an-mono">{{.Value}}</td><td class="an-note">{{.Detail}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>
+</div>
+<div>
+<h3>Top tables by dead tuples</h3>
+{{if .DBBloatRows}}<div class="tw">
+<table>
+  <thead><tr><th>Table</th><th class="mt-num">Live</th><th class="mt-num">Dead</th><th class="mt-num">Dead %</th><th class="mt-num">Last vacuum</th></tr></thead>
+  <tbody>
+  {{range .DBBloatRows}}<tr><td class="an-mono">{{.Table}}</td><td class="mt-num an-mono">{{.LiveRows}}</td><td class="mt-num an-mono">{{.DeadRows}}</td><td class="mt-num an-mono">{{.DeadPct}}</td><td class="mt-num">{{.LastVacuum}}</td></tr>
+  {{end}}</tbody>
+</table>
+</div>{{else}}<p class="an-note prose">No dead tuples reported across user tables.</p>{{end}}
+</div>
+</div>
+</section>
+{{end}}
+
 <p class="an-note prose">{{.Cost}}</p>
 {{end}}
 {{end}}

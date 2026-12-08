@@ -31,6 +31,84 @@ type systemFactRow struct {
 	Swatch string // optional color swatch class matching the segmented bar
 }
 
+type dbBloatRow struct {
+	Table      string
+	LiveRows   string
+	DeadRows   string
+	DeadPct    string
+	LastVacuum string
+}
+
+type dbHealthSnapshot struct {
+	OK            bool
+	CacheHitPct   float64
+	ActiveQueries int64
+	IdleInTx      int64
+	WaitingLocks  int64
+	Deadlocks     int64
+	TempBytes     int64
+	TopBloat      []dbBloatRow
+}
+
+func (app *Application) sampleDBHealth(ctx context.Context) dbHealthSnapshot {
+	var out dbHealthSnapshot
+	if app.pool == nil {
+		return out
+	}
+	var blksHit, blksRead int64
+	err := app.pool.QueryRow(ctx, `
+		SELECT COALESCE(blks_hit, 0), COALESCE(blks_read, 0), COALESCE(deadlocks, 0), COALESCE(temp_bytes, 0)
+		FROM pg_stat_database
+		WHERE datname = current_database()`).Scan(&blksHit, &blksRead, &out.Deadlocks, &out.TempBytes)
+	if err != nil {
+		return out
+	}
+	if blksHit+blksRead > 0 {
+		out.CacheHitPct = float64(blksHit) * 100 / float64(blksHit+blksRead)
+	} else {
+		out.CacheHitPct = 100
+	}
+	_ = app.pool.QueryRow(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE state = 'active' AND pid <> pg_backend_pid()),
+			COUNT(*) FILTER (WHERE state = 'idle in transaction'),
+			COUNT(*) FILTER (WHERE wait_event_type = 'Lock')
+		FROM pg_stat_activity
+		WHERE datname = current_database()`).Scan(&out.ActiveQueries, &out.IdleInTx, &out.WaitingLocks)
+
+	rows, qerr := app.pool.Query(ctx, `
+		SELECT relname, COALESCE(n_live_tup, 0), COALESCE(n_dead_tup, 0), GREATEST(last_vacuum, last_autovacuum)
+		FROM pg_stat_user_tables
+		WHERE n_dead_tup > 0
+		ORDER BY n_dead_tup DESC
+		LIMIT 8`)
+	if qerr == nil {
+		defer rows.Close()
+		now := time.Now()
+		for rows.Next() {
+			var name string
+			var live, dead int64
+			var lastVac *time.Time
+			if rows.Scan(&name, &live, &dead, &lastVac) != nil {
+				continue
+			}
+			vacText := "never"
+			if lastVac != nil && !lastVac.IsZero() {
+				vacText = ageText(now, *lastVac)
+			}
+			out.TopBloat = append(out.TopBloat, dbBloatRow{
+				Table:      name,
+				LiveRows:   esi.FormatInt(live),
+				DeadRows:   esi.FormatInt(dead),
+				DeadPct:    pctText(dead, live+dead),
+				LastVacuum: vacText,
+			})
+		}
+	}
+	out.OK = true
+	return out
+}
+
 type adminSystemView struct {
 	Range     string
 	Word      string
@@ -61,6 +139,9 @@ type adminSystemView struct {
 
 	InvBars []analyticsBar
 	InvNote string
+
+	DBHealthRows []systemFactRow
+	DBBloatRows  []dbBloatRow
 
 	Memory *memoryView
 	Cost   string
@@ -480,6 +561,18 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 	invTmp.finishBars()
 	v.InvBars = invTmp.InvBars
 	v.InvNote = invTmp.InvNote
+
+	// Read-only Postgres catalog health (cache hit, active/waiting queries, dead tuples).
+	b.queries += 3
+	if dbh := app.sampleDBHealth(ctx); dbh.OK {
+		v.DBHealthRows = []systemFactRow{
+			{"Buffer cache hit ratio", fmt.Sprintf("%.1f%%", dbh.CacheHitPct), "shared buffer hits vs disk reads (pg_stat_database)", ""},
+			{"Active queries", esi.FormatInt(dbh.ActiveQueries), fmt.Sprintf("%s idle in transaction · %s waiting on locks", esi.FormatInt(dbh.IdleInTx), esi.FormatInt(dbh.WaitingLocks)), ""},
+			{"Deadlocks (since stats reset)", esi.FormatInt(dbh.Deadlocks), "from pg_stat_database", ""},
+			{"Temp disk spill", humanBytes(dbh.TempBytes), "sort/hash temp files written since stats reset", ""},
+		}
+		v.DBBloatRows = dbh.TopBloat
+	}
 
 	v.Cost = fmt.Sprintf("System tab: %d queries, %d ms to build.", b.queries, time.Since(b.started).Milliseconds())
 	return v
