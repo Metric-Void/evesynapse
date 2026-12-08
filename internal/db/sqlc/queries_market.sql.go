@@ -4774,6 +4774,261 @@ func (q *Queries) ListStructureResolutions(ctx context.Context, arg ListStructur
 	return items, nil
 }
 
+const listTradeIdeasEnrichment = `-- name: ListTradeIdeasEnrichment :many
+SELECT ss.location_id, ss.type_id,
+       ss.sell_orders, ss.buy_orders,
+       COALESCE((SELECT SUM(h.beats_12h) FROM market_station_heat h
+                 WHERE h.location_id = ss.location_id AND h.type_id = ss.type_id), 0)::bigint AS beats_12h,
+       COALESCE(s.isk_traded_7d, 0)::double precision AS isk_traded_7d,
+       COALESCE(s.avg_orders_7d, 0)::double precision AS avg_orders_7d,
+       COALESCE(s.avg_vol_7d, 0)::double precision AS avg_vol_7d,
+       COALESCE(s.avg_vol_30d, 0)::double precision AS avg_vol_30d,
+       COALESCE(s.traded_avg_7d, 0)::double precision AS traded_avg_7d,
+       COALESCE(s.traded_avg_30d, 0)::double precision AS traded_avg_30d,
+       s.ma_trend_pct,
+       COALESCE(p.mark, 0)::double precision AS mark,
+       v.chg_7d, v.chg_30d, v.swing_30d,
+       tv.est_sell AS true_value
+FROM market_station_stats ss
+LEFT JOIN market_region_stats s ON s.region_id = ss.region_id AND s.type_id = ss.type_id
+LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
+LEFT JOIN market_value_moves v ON v.region_id = ss.region_id AND v.type_id = ss.type_id
+LEFT JOIN true_values tv ON tv.type_id = ss.type_id AND tv.sell_source <> ''
+WHERE ss.region_id = $1
+  AND ss.type_id = ANY($2::bigint[])
+  AND ss.location_id = ANY($3::bigint[])
+`
+
+type ListTradeIdeasEnrichmentParams struct {
+	RegionID    int64   `json:"region_id"`
+	TypeIds     []int64 `json:"type_ids"`
+	LocationIds []int64 `json:"location_ids"`
+}
+
+type ListTradeIdeasEnrichmentRow struct {
+	LocationID   int64           `json:"location_id"`
+	TypeID       int64           `json:"type_id"`
+	SellOrders   int64           `json:"sell_orders"`
+	BuyOrders    int64           `json:"buy_orders"`
+	Beats12h     int64           `json:"beats_12h"`
+	IskTraded7d  float64         `json:"isk_traded_7d"`
+	AvgOrders7d  float64         `json:"avg_orders_7d"`
+	AvgVol7d     float64         `json:"avg_vol_7d"`
+	AvgVol30d    float64         `json:"avg_vol_30d"`
+	TradedAvg7d  float64         `json:"traded_avg_7d"`
+	TradedAvg30d float64         `json:"traded_avg_30d"`
+	MaTrendPct   sql.NullFloat64 `json:"ma_trend_pct"`
+	Mark         float64         `json:"mark"`
+	Chg7d        sql.NullFloat64 `json:"chg_7d"`
+	Chg30d       sql.NullFloat64 `json:"chg_30d"`
+	Swing30d     sql.NullFloat64 `json:"swing_30d"`
+	TrueValue    sql.NullFloat64 `json:"true_value"`
+}
+
+// Precomputed station-book depth, 12-hour undercut heat, regional
+// turnover, volume acceleration, volatility, fair value, momentum,
+// and contract true value for a bounded candidate set in one region.
+func (q *Queries) ListTradeIdeasEnrichment(ctx context.Context, arg ListTradeIdeasEnrichmentParams) ([]ListTradeIdeasEnrichmentRow, error) {
+	rows, err := q.db.Query(ctx, listTradeIdeasEnrichment, arg.RegionID, arg.TypeIds, arg.LocationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTradeIdeasEnrichmentRow
+	for rows.Next() {
+		var i ListTradeIdeasEnrichmentRow
+		if err := rows.Scan(
+			&i.LocationID,
+			&i.TypeID,
+			&i.SellOrders,
+			&i.BuyOrders,
+			&i.Beats12h,
+			&i.IskTraded7d,
+			&i.AvgOrders7d,
+			&i.AvgVol7d,
+			&i.AvgVol30d,
+			&i.TradedAvg7d,
+			&i.TradedAvg30d,
+			&i.MaTrendPct,
+			&i.Mark,
+			&i.Chg7d,
+			&i.Chg30d,
+			&i.Swing30d,
+			&i.TrueValue,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTradeIdeasHubArb = `-- name: ListTradeIdeasHubArb :many
+SELECT dp.type_id, dp.region_id,
+       dp.ask_best::double precision AS ask_best,
+       ds.avg_daily_volume::double precision AS avg_daily_volume,
+       ds.isk_traded_7d::double precision AS isk_traded_7d
+FROM market_item_prices dp
+JOIN market_region_stats ds ON ds.region_id = dp.region_id AND ds.type_id = dp.type_id
+WHERE dp.region_id = ANY($1::bigint[])
+  AND dp.type_id = ANY($2::bigint[])
+  AND dp.ask_best > 0
+  AND ds.updated_at >= $3
+  AND (ds.sell_far & 2) = 0
+  AND dp.sell_near_orders >= 2
+  AND dp.sell_trust >= 0.25
+  AND (dp.sell <= 0 OR ABS(dp.raw_best_sell - dp.sell) / dp.sell <= 0.25)
+  AND ds.avg_daily_volume > 0
+  AND ds.isk_traded_7d >= $4::double precision
+  AND ds.avg_orders_7d >= $5::double precision
+`
+
+type ListTradeIdeasHubArbParams struct {
+	DestRegions []int64   `json:"dest_regions"`
+	TypeIds     []int64   `json:"type_ids"`
+	Cutoff      time.Time `json:"cutoff"`
+	MinIsk      float64   `json:"min_isk"`
+	MinTrades   float64   `json:"min_trades"`
+}
+
+type ListTradeIdeasHubArbRow struct {
+	TypeID         int64   `json:"type_id"`
+	RegionID       int64   `json:"region_id"`
+	AskBest        float64 `json:"ask_best"`
+	AvgDailyVolume float64 `json:"avg_daily_volume"`
+	IskTraded7d    float64 `json:"isk_traded_7d"`
+}
+
+// Fresh, liquid destination-hub sell prices for a bounded list of
+// candidate types, using the same trust and liquidity floors as
+// ListTradefinderRoutes so Trade Ideas can spot real inter-hub spreads.
+func (q *Queries) ListTradeIdeasHubArb(ctx context.Context, arg ListTradeIdeasHubArbParams) ([]ListTradeIdeasHubArbRow, error) {
+	rows, err := q.db.Query(ctx, listTradeIdeasHubArb,
+		arg.DestRegions,
+		arg.TypeIds,
+		arg.Cutoff,
+		arg.MinIsk,
+		arg.MinTrades,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTradeIdeasHubArbRow
+	for rows.Next() {
+		var i ListTradeIdeasHubArbRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.RegionID,
+			&i.AskBest,
+			&i.AvgDailyVolume,
+			&i.IskTraded7d,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTradeIdeasSupplement = `-- name: ListTradeIdeasSupplement :many
+SELECT type_id, location_id, best_sell, best_buy, sell_volume, buy_volume, daily_volume
+FROM (
+    SELECT ss.type_id, ss.location_id,
+           ss.best_sell::double precision AS best_sell,
+           ss.best_buy::double precision AS best_buy,
+           ss.sell_volume,
+           ss.buy_volume,
+           COALESCE(rs.avg_daily_volume, 0)::double precision AS daily_volume,
+           (ss.best_sell - ss.best_buy) / ss.best_buy * 100.0 AS spread_pct
+    FROM market_station_stats ss
+    LEFT JOIN market_region_stats rs ON rs.region_id = ss.region_id AND rs.type_id = ss.type_id
+    LEFT JOIN market_item_prices p ON p.region_id = ss.region_id AND p.type_id = ss.type_id
+    WHERE ss.region_id = $1
+      AND ss.best_buy > 0
+      AND ss.best_sell > ss.best_buy
+      AND ss.sell_orders >= 3
+      AND ss.buy_orders >= 3
+      AND (ss.best_sell - ss.best_buy) / ss.best_buy * 100.0 >= $2
+      AND COALESCE(rs.avg_daily_volume, 0) > 0
+      AND ($3::double precision <= 0 OR COALESCE(rs.isk_traded_7d, 0) >= $3::double precision)
+      AND LEAST(COALESCE(rs.avg_daily_volume, 0), ss.sell_volume::double precision, ss.buy_volume::double precision) > 0
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_sell <= p.mark * 10)
+      AND (COALESCE(p.mark, 0) <= 0 OR ss.best_buy >= 0.1 * p.mark)
+      AND (COALESCE(p.sell, 0) <= 0 OR ss.best_buy <= p.sell)
+      AND (COALESCE(rs.sell_far, 0) & 2) = 0
+      AND (COALESCE(rs.buy_far, 0) & 2) = 0
+      AND (p.type_id IS NULL OR (
+          p.sell_near_orders >= 2 AND p.buy_near_orders >= 2
+          AND p.sell_trust >= 0.25 AND p.buy_trust >= 0.25
+          AND (p.sell <= 0 OR ABS(p.raw_best_sell - p.sell) / p.sell <= 0.25)
+          AND (p.buy <= 0 OR ABS(p.raw_best_buy - p.buy) / p.buy <= 0.25)
+      ))
+) ranked
+ORDER BY spread_pct DESC, type_id, location_id
+LIMIT $4::bigint
+`
+
+type ListTradeIdeasSupplementParams struct {
+	RegionID  int64   `json:"region_id"`
+	MinSpread float64 `json:"min_spread"`
+	MinIsk    float64 `json:"min_isk"`
+	RowCap    int64   `json:"row_cap"`
+}
+
+type ListTradeIdeasSupplementRow struct {
+	TypeID      int64   `json:"type_id"`
+	LocationID  int64   `json:"location_id"`
+	BestSell    float64 `json:"best_sell"`
+	BestBuy     float64 `json:"best_buy"`
+	SellVolume  int64   `json:"sell_volume"`
+	BuyVolume   int64   `json:"buy_volume"`
+	DailyVolume float64 `json:"daily_volume"`
+}
+
+// Wide-margin and thin-book Forge station opportunities passing the same
+// depth, liquidity, and outlier guards as ListScannerOpportunities,
+// ranked by gross spread % so niche flips and supply-gap candidates
+// reach Trade Ideas alongside the highest raw-ISK-profit items.
+func (q *Queries) ListTradeIdeasSupplement(ctx context.Context, arg ListTradeIdeasSupplementParams) ([]ListTradeIdeasSupplementRow, error) {
+	rows, err := q.db.Query(ctx, listTradeIdeasSupplement,
+		arg.RegionID,
+		arg.MinSpread,
+		arg.MinIsk,
+		arg.RowCap,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTradeIdeasSupplementRow
+	for rows.Next() {
+		var i ListTradeIdeasSupplementRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.LocationID,
+			&i.BestSell,
+			&i.BestBuy,
+			&i.SellVolume,
+			&i.BuyVolume,
+			&i.DailyVolume,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTradefinderPendingRoutes = `-- name: ListTradefinderPendingRoutes :many
 SELECT o.type_id,
        op.ask_best AS origin_price,

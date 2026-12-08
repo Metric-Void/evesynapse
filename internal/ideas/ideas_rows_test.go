@@ -100,3 +100,57 @@ func TestParseLegacyBodyWithoutRows(t *testing.T) {
 		t.Errorf("the row set did not round-trip: %v (%q)", err, raw)
 	}
 }
+
+func TestParseCanonicalStrategiesAndCards(t *testing.T) {
+	rows := []Row{
+		{
+			N: 1, TypeID: 34, Item: "Tritanium", Station: "Jita IV - Moon 4",
+			Buy: "4.00", Sell: "10.00", Spread: "150.0%", Sold: "20", Profit: "120.00",
+			Turnover: "4.2B", Orders: "14B / 9S", Heat: "quiet", SupplyDays: "0.8d",
+			VolSurge: "1.6x", Volatility: "5.2%", HubArb: "Amarr +14.2%",
+			Value: "7.50", Value7: "+3.2%", True: "11.50", ContractGap: "+15.0%",
+			Trend: "+4.1%", VsValue: "-1.2%", Signal: "Supported",
+		},
+		{
+			N: 2, TypeID: 35, Item: "Pyerite", Station: "Jita IV - Moon 4",
+			Buy: "90.10", Sell: "100.40", Spread: "11.4%", Sold: "2,000", Profit: "20,600.00",
+			Turnover: "200M", Orders: "8B / 6S", Heat: "3/12h", SupplyDays: "2.5d",
+		},
+	}
+	// Out-of-order headings with numbering and "and" wording normalize to
+	// CanonicalStrategies order with fixed accents.
+	body := "### 5. Regional Arbitrage\n" +
+		"*Haul to higher-priced hubs.*\n" +
+		"* **Tritanium** (#1) - strong post-fee spread into Amarr with steady daily demand.\n\n" +
+		"### 1. Station Trading\n" +
+		"*Liquid hub spreads with manageable undercut heat.*\n" +
+		"* **Pyerite** (#2) - calm order book and clean daily turnover.\n\n" +
+		"### Margin and Niche Flips\n" +
+		"*Wider spreads on quieter books.*\n" +
+		"* **Tritanium** (#1) - wide margin with low competition.\n"
+
+	groups := Parse(body, rows)
+	if len(groups) != 3 {
+		t.Fatalf("groups = %d, want 3", len(groups))
+	}
+	wantTitles := []string{"Station Trading", "Margin &amp; Niche Flips", "Regional Arbitrage"}
+	wantAccents := []int{1, 2, 5}
+	for i, want := range wantTitles {
+		if string(groups[i].Title) != want {
+			t.Errorf("group %d title = %q, want %q", i, groups[i].Title, want)
+		}
+		if groups[i].Accent != wantAccents[i] {
+			t.Errorf("group %d accent = %d, want %d", i, groups[i].Accent, wantAccents[i])
+		}
+		if !groups[i].HasCards || len(groups[i].Cards) != 1 {
+			t.Fatalf("group %d cards = %+v, want 1 row-backed card", i, groups[i].Cards)
+		}
+	}
+	c := groups[2].Cards[0]
+	if !c.HasRow || c.Rank != 1 || c.TypeID != 34 || c.HubArb != "Amarr +14.2%" || c.Orders != "14B / 9S" || c.SignalClass() != "Supported" {
+		t.Errorf("unexpected card fields: %+v", c)
+	}
+	if strings.Contains(string(c.Reason), "(#") || !strings.Contains(string(c.Reason), "Amarr") {
+		t.Errorf("unexpected card reason: %q", c.Reason)
+	}
+}

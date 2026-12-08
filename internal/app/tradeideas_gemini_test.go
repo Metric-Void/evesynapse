@@ -52,7 +52,7 @@ func TestTradeIdeasRefreshUsesGemini(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /market/ideas/: status %d", code)
 	}
-	mustContain(t, "/market/ideas/", body, "Gemini 4 Neon on the Forge spread scanner", "Station Flips")
+	mustContain(t, "/market/ideas/", body, "Gemini 4 Neon on Forge market data", "Station Flips")
 }
 
 // TestTradeIdeasGeminiCutOffKeepsAnswer: a due refresh whose answer

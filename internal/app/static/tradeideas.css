@@ -36,3 +36,203 @@ html[data-vision="blueyellow"] .ti-a6 { --ti-accent: #e8e0f0; }
   background-image: linear-gradient(color-mix(in srgb, var(--ti-accent) 6%, transparent), color-mix(in srgb, var(--ti-accent) 6%, transparent));
 }
 .ti-panel.ti-acc .ti-list li::before { color: var(--ti-accent); }
+
+/* Structured trade idea cards on /market/ideas/. Each card is its own
+   inline-size container so narrow cards stack their header and tighten
+   the metric grid without viewport media queries. */
+.ti-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr));
+  gap: 0.7rem;
+}
+
+.ti-card {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--row);
+}
+
+.ti-panel.ti-acc .ti-card {
+  border-left: 3px solid var(--ti-accent);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--ti-accent) 5%, transparent),
+    color-mix(in srgb, var(--ti-accent) 5%, transparent)
+  );
+}
+
+.ti-card:hover {
+  background-color: var(--row-hover);
+}
+
+.ti-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem 0.65rem;
+}
+
+.ti-rank {
+  font-family: var(--font-num);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ti-accent, var(--accent));
+  min-width: 1.35rem;
+  padding-top: 0.12rem;
+}
+
+.ti-card-title {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.ti-item {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+
+.ti-item a {
+  color: var(--gold);
+  text-decoration: none;
+}
+
+.ti-item a:hover {
+  text-decoration: underline;
+}
+
+.ti-station {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ti-card-edge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ti-spread {
+  font-family: var(--font-num);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ti-accent, var(--text-bright));
+}
+
+.ti-profit {
+  font-family: var(--font-num);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.ti-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr));
+  gap: 0.4rem 0.65rem;
+  margin: 0;
+  padding: 0.5rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.ti-metrics > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+
+.ti-metrics dt {
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.ti-metrics dd {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ti-metrics dd small {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+}
+
+.ti-metrics dd.ti-hi {
+  color: var(--v-good-ink, #7fe0a3);
+}
+
+.ti-sig {
+  display: inline-block;
+  padding: 0 0.35rem;
+  border-radius: var(--r-xs);
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ti-sig-Supported { color: var(--v-good-ink, #7fe0a3); }
+.ti-sig-Stretched { color: var(--v-warn, #e8b04a); }
+.ti-sig-Discount { color: var(--v-info, #8ac8ff); }
+.ti-sig-Pullback { color: var(--v-info, #8ac8ff); }
+.ti-sig-Rebound { color: var(--v-warn, #e8b04a); }
+.ti-sig-Falling { color: var(--v-bad, #f07a7a); }
+.ti-sig-Range { color: var(--muted-2); }
+
+.ti-reason {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.ti-card-plain .ti-card-head {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+@container (max-width: 22rem) {
+  .ti-card-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .ti-card-edge {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    text-align: left;
+  }
+  .ti-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
