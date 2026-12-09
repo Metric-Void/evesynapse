@@ -109,6 +109,11 @@ var FitCap = (function () {
   }
 
   function summary(r) {
+    if (r.key === "recharge") {
+      var i90 = -1;
+      for (var i = 0; i < r.lo.length; i++) if (r.lo[i] >= 90) { i90 = i; break; }
+      return "Nothing on the fit uses capacitor. From empty it recharges past 90% after " + (i90 >= 0 ? secs(data.t[i90]) : secs(data.end)) + ".";
+    }
     if (!r.stable) return "Not stable: after " + secs(r.dryAt) + " a module first finds too little capacitor to start its cycle.";
     return "Holds: settles around " + pct(r.settle) + ", lowest " + pct(r.lowest) + ".";
   }

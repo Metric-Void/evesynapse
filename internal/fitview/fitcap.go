@@ -39,12 +39,26 @@ type FitCapRun struct {
 	Lowest float64   `json:"lowest"`
 }
 
-// FitCap simulates the capacitor from full and returns the chart's
-// data and its JSON; both are empty for a fit with nothing that uses
-// or injects capacitor.
+// FitCap simulates the capacitor and returns the chart's data and its
+// JSON; both are empty for a ship without a capacitor. With nothing
+// that uses or injects capacitor, the one run is the recharge from
+// empty over the ship's recharge time.
 func FitCap(res *fit.Result) (*FitCapData, string) {
-	if res == nil || res.CapacitorCapacity <= 0 || res.CapacitorRechargeSecs <= 0 || len(res.CapCycles) == 0 {
+	if res == nil || res.CapacitorCapacity <= 0 || res.CapacitorRechargeSecs <= 0 {
 		return nil, ""
+	}
+	if len(res.CapCycles) == 0 {
+		end := math.Min(math.Max(res.CapacitorRechargeSecs, 60), 1800)
+		data := &FitCapData{End: end, Capacity: res.CapacitorCapacity, Peak: res.CapacitorPeakRecharge}
+		for i := 1; i <= fitCapSamples; i++ {
+			data.T = append(data.T, round1(end*float64(i)/fitCapSamples))
+		}
+		data.Runs = []FitCapRun{fitCapRunFrom("recharge", "Recharge from empty", res, nil, end, 0)}
+		b, err := json.Marshal(data)
+		if err != nil {
+			return nil, ""
+		}
+		return data, string(b)
 	}
 	boosted := false
 	passive := make([]fit.CapCycle, 0, len(res.CapCycles))
@@ -95,6 +109,11 @@ func fitCapHorizon(res *fit.Result, net float64) float64 {
 // full and pauses to reload after a clip, and a module that finds too
 // little capacitor waits until there is enough.
 func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end float64) FitCapRun {
+	return fitCapRunFrom(key, label, res, cycles, end, 1)
+}
+
+// fitCapRunFrom is fitCapRun from a starting level (a share of full).
+func fitCapRunFrom(key, label string, res *fit.Result, cycles []fit.CapCycle, end, start float64) FitCapRun {
 	capMax := res.CapacitorCapacity
 	tau := res.CapacitorRechargeSecs
 	dt := 0.1
@@ -108,7 +127,7 @@ func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end fl
 	for i := range run.Lo {
 		run.Lo[i], run.Hi[i] = 100, 0
 	}
-	level := capMax
+	level := capMax * start
 	decay := math.Exp(-5 * dt / tau)
 	settleFrom := end * 0.8
 	settleSum, settleN := 0.0, 0
