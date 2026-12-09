@@ -89,10 +89,14 @@
 
   {{template "theme-picker" .}}
 
-  <h2>Ship Workbench</h2>
-  <form method="post" action="/settings/fitting">
-    <p><label><input type="checkbox" name="hologram" value="1"{{if and .NotifySettings .NotifySettings.FitHologram}} checked{{end}}> Show the ship as a 3D hologram <small>(off, the ring shows its line drawing)</small></label>
-    <button class="btn" type="submit">Save</button></p>
+  {{$holo := and .NotifySettings .NotifySettings.FitHologram}}
+  <p class="scheme-group-label">Ship Workbench</p>
+  <form method="post" action="/settings/fitting" class="scheme-row holo-row" data-holo-row>
+    <div class="scheme-swatch holo-swatch" aria-hidden="true"></div>
+    <div class="scheme-meta"><div class="scheme-name">3D ship</div><div class="scheme-sub">Shows the ship in the fitting tool as a 3D hologram you can turn. Off, the ring shows its line drawing.</div></div>
+    <div class="tier-seg" role="group" aria-label="3D ship">
+      <button type="submit" name="hologram" value=""{{if not $holo}} class="on"{{end}} aria-pressed="{{if $holo}}false{{else}}true{{end}}">Off</button><button type="submit" name="hologram" value="1"{{if $holo}} class="on"{{end}} aria-pressed="{{if $holo}}true{{else}}false{{end}}">On</button>
+    </div>
   </form>
 </section>
 

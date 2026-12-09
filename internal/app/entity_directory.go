@@ -108,8 +108,10 @@ func (app *Application) buildSearchAndEntityDirectory(ctx context.Context) error
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '60s'"); err != nil {
-		return err
+	for _, set := range []string{"SET LOCAL statement_timeout = '60s'", setLocalSortMem} {
+		if _, err := tx.Exec(ctx, set); err != nil {
+			return err
+		}
 	}
 	q := app.queries.WithTx(tx)
 	typeRows, err := q.ListSearchIndexTypes(ctx)
@@ -231,8 +233,10 @@ func (app *Application) buildEntityDirectory(ctx context.Context) error {
 		return fmt.Errorf("entity directory: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '60s'"); err != nil {
-		return fmt.Errorf("entity directory: %w", err)
+	for _, set := range []string{"SET LOCAL statement_timeout = '60s'", setLocalSortMem} {
+		if _, err := tx.Exec(ctx, set); err != nil {
+			return fmt.Errorf("entity directory: %w", err)
+		}
 	}
 	q := app.queries.WithTx(tx)
 	pilotRows, err := q.ListSearchIndexPilotRecords(ctx)

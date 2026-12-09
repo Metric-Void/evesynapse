@@ -572,7 +572,9 @@ body:has(main .suggest:not([hidden])) main {
 /* Inline charge drawer on the slot row. */
 .fit-charge-btn { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: auto; }
 .fit-charge-btn img { width: 18px; height: 18px; display: block; }
-.fit-charge-btn-empty { font-size: var(--fs-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+/* "Charge" with nothing loaded reads in the badge role, the same
+   face and size as the module state beside it (style.css). */
+.fit-charge-btn-empty { display: inline-block; color: var(--muted); }
 .fit-charge-drawer {
   flex: 1 1 100%; border: 1px solid rgba(255, 110, 0, 0.25); border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.3); padding: 0.5rem 0.6rem;
@@ -582,7 +584,19 @@ body:has(main .suggest:not([hidden])) main {
 /* One row per charge: icon, name, then its figures in the fit, the
    figures lined up across rows; a narrow drawer puts them under the
    name. */
-.fit-charge-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.3rem; }
+.fit-charge-list {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.3rem;
+  max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+/* The drawer's search: typing narrows the list (fit.js). */
+.fit-charge-find {
+  display: block; width: 100%; margin: 0 0 0.45rem; padding: 0.35rem 0.5rem;
+  border: 1px solid #333; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.3);
+  color: inherit; font: inherit; font-size: var(--fs-xs);
+}
+.fit-charge-find:focus { border-color: var(--accent); outline: none; }
+.fit-charge-opt[hidden], .fit-charge-none[hidden] { display: none; }
+.fit-charge-none { grid-column: 1 / -1; margin: 0.2rem 0; color: var(--muted); font-size: var(--fs-xs); }
 .fit-charge-opt {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
   gap: 0.2rem 0.5rem; padding: 0.25rem 0.55rem; text-align: left;
@@ -1175,6 +1189,10 @@ html[data-vision="blueyellow"] .map {
    page and Minimalistic mode untouched. */
 .stars-only-row.is-disabled .scheme-swatch,
 .stars-only-row.is-disabled .scheme-meta { opacity: .55; }
+/* The 3D ship row (Settings, Interface): a ring with a glowing hull
+   line, the fitting tool's look in miniature. */
+.holo-row { margin: 0; }
+.holo-swatch { background: radial-gradient(ellipse 38% 14% at 50% 52%, var(--holo-hi, #ffb070) 0 18%, transparent 60%), radial-gradient(circle at 50% 50%, transparent 0 46%, var(--holo, #ff6a1a) 48% 52%, transparent 54%), #0d0a08; }
 .stars-only-swatch {
   background-color: #020203;
   background-image: url("/static/stars-minimal.webp?v=abe974ddcae1b29e");

@@ -735,17 +735,18 @@ var FitHolo = (function () {
     this.box = this.canvas.closest(".fit-vship-holo");
     this.button = this.canvas.closest(".fit-vship-info");
     if (this.button) this.bindButton(this.button);
+    // Live before anything reads layout: a style pass without the
+    // class would fade the rest-pose still back in for a moment.
+    if (this.geom && this.box) this.box.classList.add("holo-live");
     this.resize();
     if (data !== this.data) {
       this.data = data;
       this.canvas.setAttribute("data-holo", data);
-      var cfg = JSON.parse(data);
-      // A changed config keeps the turn and assembles the new parts.
-      if (this.geom && this.box) this.box.classList.add("holo-live");
-      this.load(cfg);
+      // A changed config (a subsystem swapped) keeps the turn and
+      // assembles the new parts.
+      this.load(JSON.parse(data));
       return;
     }
-    if (this.geom && this.box) this.box.classList.add("holo-live");
     this.kick();
   };
 

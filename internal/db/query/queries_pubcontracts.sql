@@ -295,6 +295,30 @@ WHERE i.item_id IS NOT NULL AND p.item_id IS NULL
 ORDER BY c.date_issued DESC, c.contract_id DESC, i.item_id DESC
 LIMIT $1;
 
+-- name: ListAbyssalProbeCandidatesSince :many
+-- ListAbyssalProbeCandidates for the listings whose items were stored
+-- at or after stored_since: new candidates only appear when a
+-- contract's items are stored, so the probe pass reads these between
+-- its full reads (pub_contracts_warm.go). The full read walks every
+-- live listing (430 ms on prod, usually to find nothing); this one
+-- reads the few contracts stored since, through
+-- pub_contracts_items_stored_idx. Run it with custom plans: a cached
+-- generic plan walks every live listing by issue date instead.
+SELECT i.item_id, i.type_id, i.contract_id,
+    c.type, c.price, c.region_id, c.start_location_id,
+    c.date_expired, c.first_seen
+FROM pub_contract_items i
+JOIN pub_contracts c ON c.contract_id = i.contract_id
+LEFT JOIN abyssal_probes p ON p.item_id = i.item_id
+    AND (p.is_dynamic OR p.type_id = i.type_id)
+WHERE i.item_id IS NOT NULL AND p.item_id IS NULL
+  AND c.departed_at IS NULL
+  AND c.items_stored_at >= sqlc.arg(stored_since)::timestamptz
+  AND EXISTS (SELECT 1 FROM abyssal_mappings m
+              WHERE m.resulting_type_id = i.type_id)
+ORDER BY c.date_issued DESC, c.contract_id DESC, i.item_id DESC
+LIMIT sqlc.arg(max_rows)::bigint;
+
 -- name: InsertAbyssalProbe :exec
 -- One row per item: a hit always wins, and a miss replaces an earlier
 -- miss (a pasted link can name the wrong type for a real item, so a
@@ -502,13 +526,27 @@ WHERE items_state = 'stored' AND departed_at IS NULL
 ORDER BY priced_at ASC NULLS FIRST, contract_id ASC
 LIMIT sqlc.arg(max_rows)::bigint;
 
--- name: UpdatePublicContractItemAppraisal :exec
-UPDATE pub_contract_items
-SET unit_price = sqlc.narg(unit_price)::double precision,
-    line_value = sqlc.narg(line_value)::double precision,
-    price_tier = sqlc.arg(price_tier)::text,
-    price_asof = sqlc.narg(price_asof)::timestamptz
-WHERE record_id = sqlc.arg(record_id)::bigint;
+-- name: UpdatePublicContractItemAppraisals :exec
+-- One contract's priced lines in one statement (a statement per line
+-- was millions of calls a day). An unpriced line (priced false)
+-- stores no price; a line already stored as priced is not written.
+UPDATE pub_contract_items i
+SET unit_price = n.unit_price, line_value = n.line_value,
+    price_tier = n.price_tier, price_asof = n.price_asof
+FROM (
+    SELECT u.record_id, u.price_tier,
+        CASE WHEN u.priced THEN u.unit_price END AS unit_price,
+        CASE WHEN u.priced THEN u.line_value END AS line_value,
+        CASE WHEN u.priced THEN u.price_asof END AS price_asof
+    FROM (
+        SELECT unnest(sqlc.arg(record_ids)::bigint[]) AS record_id, unnest(sqlc.arg(priced)::boolean[]) AS priced,
+            unnest(sqlc.arg(unit_prices)::float8[]) AS unit_price, unnest(sqlc.arg(line_values)::float8[]) AS line_value,
+            unnest(sqlc.arg(price_asofs)::timestamptz[]) AS price_asof, unnest(sqlc.arg(price_tiers)::text[]) AS price_tier
+    ) u
+) n
+WHERE i.record_id = n.record_id
+  AND (i.unit_price, i.line_value, i.price_tier, i.price_asof)
+      IS DISTINCT FROM (n.unit_price, n.line_value, n.price_tier, n.price_asof);
 
 -- name: UpdatePublicContractAppraisal :exec
 UPDATE pub_contracts
@@ -1207,10 +1245,21 @@ WHERE item_id = sqlc.arg(item_id)::bigint;
 -- A fresh score or estimate makes the contracts holding the
 -- item due for repricing on the next appraisal pass.
 -- name: TouchPublicContractsForItemIDs :exec
-UPDATE pub_contracts SET priced_at = NULL
-WHERE departed_at IS NULL AND contract_id IN (
-    SELECT contract_id FROM pub_contract_items
-    WHERE item_id = ANY(sqlc.arg(item_ids)::bigint[]));
+-- Rows are locked in contract id order, the order the sweep's page
+-- upsert writes them in (publicContractPageParams), so the two cannot
+-- deadlock; a contract already waiting for appraisal is left alone.
+WITH target AS (
+    SELECT c.contract_id FROM pub_contracts c
+    WHERE c.departed_at IS NULL AND c.priced_at IS NOT NULL
+      AND c.contract_id IN (
+        SELECT i.contract_id FROM pub_contract_items i
+        WHERE i.item_id = ANY(sqlc.arg(item_ids)::bigint[]))
+    ORDER BY c.contract_id
+    FOR UPDATE OF c
+)
+UPDATE pub_contracts p SET priced_at = NULL
+FROM target t
+WHERE p.contract_id = t.contract_id;
 
 -- name: ListAbyssalFamilies :many
 SELECT DISTINCT family FROM abyssal_items

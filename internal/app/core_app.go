@@ -456,6 +456,8 @@ type Application struct {
 	pilotBackfill backfillQueue
 	// New pilots signed-out views may queue (intel_pilot_guard.go).
 	pilotWants pilotWantBudget
+	// Where the abyssal probe pass reads from (pub_contracts_warm.go).
+	abyssalProbeScan abyssalProbeScan
 	// When kill involvement became permanent (schema step
 	// 127's applied_at), read once and cached: profiles
 	// backfilled before it are offered one restoration walk

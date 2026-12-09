@@ -326,9 +326,9 @@ func TestFitLocalSaveListDelete(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("page status = %d", code)
 	}
-	// The editor does not embed the your-fits list; the search bar
-	// above finds saved fits through mine.json.
-	mustContain(t, "/fittings/", body, "My Loadouts", "fit-yourfits-search")
+	// The editor does not embed the your-fits list; the ship search
+	// finds saved fits too, through mine.json.
+	mustContain(t, "/fittings/", body, "Search ships or your fits", "data-fit-search-fits")
 	if strings.Contains(body, "Saved One") {
 		t.Errorf("editor embeds the saved fit list; it should only offer the search bar")
 	}

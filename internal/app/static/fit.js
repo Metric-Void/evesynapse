@@ -186,7 +186,14 @@ if (typeof module !== "undefined" && module.exports) {
       if (!fresh || !current) { simDone(); return; }
       var before = readFigures(current);
       var beforeShip = shipOf(current);
+      var openWins = [];
+      current.querySelectorAll(".fit-win").forEach(function (w) {
+        if (w.matches && w.matches(":popover-open")) openWins.push(w.id);
+      });
       current.replaceWith(fresh);
+      // The live hologram moves in first, before anything reads layout.
+      if (window.FitHolo) window.FitHolo.refresh(fresh);
+      reopenWins(openWins);
       var next = readState();
       if (next) {
         next.items = next.items || [];
@@ -195,7 +202,6 @@ if (typeof module !== "undefined" && module.exports) {
         normItems();
       }
       reanchorTip();
-      if (window.FitHolo) window.FitHolo.refresh(fresh);
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
       if (window.FitCap) window.FitCap.refresh();
@@ -537,6 +543,18 @@ if (typeof module !== "undefined" && module.exports) {
   var savedAtEl = document.getElementById("fit-saved-at");
   var descInput = document.getElementById("fit-desc");
   var tagsInput = document.getElementById("fit-tags");
+  // The Tags button beside Save fit opens #fit-about (a declarative
+  // popover); it shows how many tags there are and lights up when the
+  // fit has a description or tags.
+  var aboutBtn = document.querySelector("[data-fit-about-btn]");
+  function aboutSummary() {
+    if (!aboutBtn) return;
+    var desc = descInput ? descInput.value.trim() : "";
+    var tags = (tagsInput ? tagsInput.value : "").split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+    var count = aboutBtn.querySelector("[data-fit-about-count]");
+    if (count) count.textContent = tags.length ? String(tags.length) : "";
+    aboutBtn.classList.toggle("has-about", !!(desc || tags.length));
+  }
   function markDirty() {
     dirty = true;
     if (saveBtn) {
@@ -1120,8 +1138,8 @@ if (typeof module !== "undefined" && module.exports) {
       state.name = nameInput.value;
     });
   }
-  if (descInput) descInput.addEventListener("input", markDirty);
-  if (tagsInput) tagsInput.addEventListener("input", markDirty);
+  if (descInput) descInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
+  if (tagsInput) tagsInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
   var pubChkInit = document.getElementById("fit-public");
   if (pubChkInit) pubChkInit.addEventListener("change", function () {
     // The public flag persists through the save path.
@@ -1472,11 +1490,83 @@ if (typeof module !== "undefined" && module.exports) {
     setCharge(weapons[0], it.id);
   }
 
+  // Signed in, the ship search also finds fits: your saved ones and
+  // your in-game ones first, then other people's public fits, then
+  // ships. A fit row draws its ship's icon; picking one opens it
+  // (a public fit as your own copy), asking first when the fit on
+  // the bench has unsaved changes.
+  var searchFits = !!(shipInput && shipInput.hasAttribute("data-fit-search-fits"));
+  var shipBefore = shipInput ? shipInput.value : "";
+  if (shipInput) shipInput.addEventListener("focus", function () {
+    shipBefore = shipInput.value;
+    if (searchFits) showRecentFits();
+  });
+  // Focusing the ship search, or Open fit beside Import, lists your
+  // most recent saved fits; the ship's name is selected, so typing
+  // searches ships and fits at once. Without JS, Open fit is a link
+  // to My Loadouts.
+  function showRecentFits() {
+    fitsRecent = true;
+    window.setTimeout(function () { if (document.activeElement === shipInput) shipInput.select(); }, 0);
+    shipSearch.query(true);
+  }
+  editor.addEventListener("click", function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest("[data-fit-open-fit]") : null;
+    if (!a || !shipInput || !searchFits) return;
+    ev.preventDefault();
+    if (document.activeElement === shipInput) showRecentFits();
+    else shipInput.focus();
+  });
+  function openSavedFit(fit) {
+    if (fit.mine) {
+      window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) + "#fit-editor" : "/fittings/?local=" + fit.id + "#fit-editor";
+      return;
+    }
+    fetch("/fittings/fork/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: fit.id })
+    }).then(function (resp) {
+      return resp.ok ? resp.json() : null;
+    }).then(function (data) {
+      if (data && data.id) window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
+    }).catch(function () {});
+  }
+  function fitRow(f) {
+    var by = f.author ? " · by " + f.author : "";
+    return { kind: f.mine ? "fit" : "public", id: f.shipTypeId || 0, name: f.name || "Unnamed fit", label: (f.shipName || "") + by + (f.isESI ? " · in game" : ""), fit: f };
+  }
+  // fitsRecent asks the next load for your most recent saved fits
+  // instead of a search: what focusing the field or Open fit shows.
+  var fitsRecent = false;
+  function loadShipsAndFits(q) {
+    var json = function (resp) { return resp.ok ? resp.json() : []; };
+    if (fitsRecent) {
+      fitsRecent = false;
+      return fetch("/fittings/mine.json?q=", { headers: { "Accept": "application/json" } })
+        .then(json).catch(function () { return []; })
+        .then(function (rows) { return (rows || []).map(fitRow); });
+    }
+    var ships = fetch(pickerURL("ship", q), { cache: "no-store", headers: { "Accept": "application/json" } })
+      .then(json).then(function (rows) { return applyFittable(rows || []); });
+    var fits = fetch("/fittings/mine.json?community=1&q=" + encodeURIComponent(q), { headers: { "Accept": "application/json" } })
+      .then(json).catch(function () { return []; });
+    return Promise.all([fits, ships]).then(function (both) {
+      return (both[0] || []).map(fitRow).concat(both[1] || []);
+    });
+  }
   var shipSearch = makeSuggester(shipInput, shipList, {
     family: function () { return "ship"; },
-    kinds: ["ship"],
-    labels: { ship: "Ships" },
+    kinds: searchFits ? ["fit", "public", "ship"] : ["ship"],
+    labels: { fit: "Your fits", public: "Public fits", ship: "Ships" },
+    load: searchFits ? loadShipsAndFits : undefined,
     pick: function (it) {
+      if (it.fit) {
+        shipSearch.close();
+        if (shipInput) shipInput.value = shipBefore;
+        askLeave("replace", function () { openSavedFit(it.fit); });
+        return;
+      }
       pushHistory();
       state.shipTypeId = it.id;
       state.items = [];
@@ -1846,6 +1936,23 @@ if (typeof module !== "undefined" && module.exports) {
     head.className = "fit-charge-drawer-head";
     head.textContent = "Charges: " + (chip.getAttribute("data-tip-name") || "module");
     drawer.appendChild(head);
+    // A search over the weapon's charges: typing narrows the list,
+    // Enter loads the first match, Escape closes the drawer.
+    var find = document.createElement("input");
+    find.type = "search";
+    find.className = "fit-charge-find";
+    find.placeholder = "Search charges";
+    find.setAttribute("autocomplete", "off");
+    find.setAttribute("aria-label", "Search charges for " + (chip.getAttribute("data-tip-name") || "this module"));
+    find.addEventListener("input", function () { filterChargeDrawer(drawer); });
+    find.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); closeChargeDrawer(); btn.focus(); return; }
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var first = drawer.querySelector(".fit-charge-opt:not([hidden]):not(.fit-charge-unload)");
+      if (first) first.click();
+    });
+    drawer.appendChild(find);
     var list = document.createElement("div");
     list.className = "fit-charge-list";
     list.textContent = "Loading…";
@@ -1855,9 +1962,24 @@ if (typeof module !== "undefined" && module.exports) {
       if (chip.nextSibling) parent.insertBefore(drawer, chip.nextSibling);
       else parent.appendChild(drawer);
     }
+    find.focus();
     chargeStats(weapon).then(function (rows) {
       fillChargeDrawer(drawer, weapon, rows);
+      filterChargeDrawer(drawer);
     }, function () { fillChargeDrawer(drawer, weapon, null); });
+  }
+  function filterChargeDrawer(drawer) {
+    var find = drawer.querySelector(".fit-charge-find");
+    var needle = find ? find.value.trim().toLowerCase() : "";
+    var shown = 0;
+    drawer.querySelectorAll(".fit-charge-opt:not(.fit-charge-unload)").forEach(function (b) {
+      var nm = b.querySelector(".fit-charge-name");
+      var hit = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) >= 0);
+      b.hidden = !hit;
+      if (hit) shown++;
+    });
+    var none = drawer.querySelector(".fit-charge-none");
+    if (none) none.hidden = shown > 0;
   }
   // chargeStats asks the server what each charge the weapon takes
   // does in this fit (POST /fittings/charge-stats/): the rows of the
@@ -1923,6 +2045,11 @@ if (typeof module !== "undefined" && module.exports) {
       }
       list.appendChild(b);
     });
+    var none = document.createElement("p");
+    none.className = "fit-charge-none";
+    none.textContent = "No charge matches.";
+    none.hidden = true;
+    list.appendChild(none);
     if (loaded) {
       var un = document.createElement("button");
       un.type = "button";
@@ -2092,109 +2219,6 @@ if (typeof module !== "undefined" && module.exports) {
   // editor. With "Include community fits" checked, other users'
   // public fits appear too (labeled with the author's character
   // name); loading one forks it as the user's own draft.
-  var yourfitsInput = document.getElementById("fit-yourfits-search");
-  var yourfitsList = document.getElementById("fit-yourfits-suggest");
-  var communityChk = document.getElementById("fit-community");
-  if (yourfitsInput && yourfitsList) {
-    var yfTimer = null;
-    var yfRows = [];
-    var yfActive = -1;
-    function yfClose() {
-      yourfitsList.hidden = true;
-      yourfitsInput.setAttribute("aria-expanded", "false");
-      yfActive = -1;
-    }
-    function yfLoad(it) {
-      yfClose();
-      yourfitsInput.value = "";
-      askLeave("replace", function () { yfOpen(it); });
-    }
-    function yfOpen(it) {
-      if (it.mine) {
-        if (it.isESI) {
-          // ESI fit: negative ID, load via ?esi= parameter
-          window.location.href = "/fittings/?esi=" + (-it.id) + "#fit-editor";
-        } else {
-          window.location.href = "/fittings/?local=" + it.id + "#fit-editor";
-        }
-        return;
-      }
-      fetch("/fittings/fork/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: it.id })
-      }).then(function (resp) {
-        return resp.ok ? resp.json() : null;
-      }).then(function (data) {
-        if (data && data.id) {
-          window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
-        }
-      }).catch(function () {});
-    }
-    function yfRender() {
-      yourfitsList.innerHTML = "";
-      yfActive = -1;
-      if (!yfRows.length) { yfClose(); return; }
-      yfRows.forEach(function (it, i) {
-        var li = document.createElement("li");
-        li.setAttribute("role", "option");
-        li.id = "yf-sug-" + i;
-        var name = document.createElement("span");
-        name.textContent = it.name || "Unnamed fit";
-        li.appendChild(name);
-        var lab = document.createElement("span");
-        lab.className = "sug-label";
-        lab.textContent = (it.shipName || "") + (it.author ? " · by " + it.author : "") + (it.isPublic && !it.mine ? " · public" : "");
-        li.appendChild(lab);
-        li.addEventListener("mousedown", function (ev) {
-          ev.preventDefault();
-          yfLoad(it);
-        });
-        yourfitsList.appendChild(li);
-      });
-      yourfitsList.hidden = false;
-      yourfitsInput.setAttribute("aria-expanded", "true");
-    }
-    function yfQuery() {
-      var q = yourfitsInput.value.trim();
-      if (q.length < 2) { yfClose(); return; }
-      var url = "/fittings/mine.json?q=" + encodeURIComponent(q) +
-        (communityChk && communityChk.checked ? "&community=1" : "");
-      fetch(url, { headers: { "Accept": "application/json" } }).then(function (resp) {
-        return resp.ok ? resp.json() : [];
-      }).then(function (rows) {
-        yfRows = rows || [];
-        yfRender();
-      }).catch(function () {});
-    }
-    yourfitsInput.addEventListener("input", function () {
-      if (yfTimer) clearTimeout(yfTimer);
-      yfTimer = setTimeout(yfQuery, 180);
-    });
-    yourfitsInput.addEventListener("keydown", function (ev) {
-      var items = yourfitsList.querySelectorAll("li");
-      if (ev.key === "Escape") { yfClose(); return; }
-      if (!items.length) return;
-      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-        ev.preventDefault();
-        yfActive = ev.key === "ArrowDown"
-          ? (yfActive + 1) % items.length
-          : (yfActive - 1 + items.length) % items.length;
-        for (var i = 0; i < items.length; i++) {
-          items[i].classList.toggle("active", i === yfActive);
-          items[i].setAttribute("aria-selected", i === yfActive ? "true" : "false");
-        }
-        yourfitsInput.setAttribute("aria-activedescendant", "yf-sug-" + yfActive);
-      } else if (ev.key === "Enter" && yfActive >= 0 && yfRows[yfActive]) {
-        ev.preventDefault();
-        yfLoad(yfRows[yfActive]);
-      }
-    });
-    yourfitsInput.addEventListener("blur", function () {
-      setTimeout(yfClose, 150);
-    });
-    if (communityChk) communityChk.addEventListener("change", yfQuery);
-  }
 
   // --- your-fits list search + sort (anchor section) ---------------
   (function () {
@@ -3447,21 +3471,49 @@ if (typeof module !== "undefined" && module.exports) {
   }, true);
 
   // --- fit head fold --------------------------------------------
-  // The fit head's secondary controls fold behind its Fit details
-  // toggle: at phone width every secondary control folds; on
-  // desktop the strip controls (fit name, Save to EVE) stay on
-  // the bar and the rest fold. fit.css hides them only while the
-  // editor carries fit-armed, which is added here, without JS
-  // the toggle never renders and nothing is ever hidden.
+  // At phone width the fit head's secondary controls (fit name, the
+  // public switch, the save and share buttons) fold behind its Name
+  // and save toggle; wider, nothing folds. fit.css hides them only
+  // while the editor carries fit-armed, which is added here, so
+  // without JS the toggle never renders and nothing is hidden.
   var headEl = editor.querySelector(".fit-head");
   var headToggle = editor.querySelector("[data-fit-head-toggle]");
   if (headEl && headToggle) {
     editor.classList.add("fit-armed");
     headToggle.addEventListener("click", function () {
+      if (openHeadSheet()) return;
       var open = headEl.classList.toggle("fit-open");
       headToggle.setAttribute("aria-expanded", open ? "true" : "false");
     });
   }
+  // On a phone Name and save opens a modal: the head's secondary
+  // controls move into it while it is open, each back to its place
+  // when it closes, so their ids and listeners stay as they are.
+  function openHeadSheet() {
+    var sheet = document.getElementById("fit-headsheet");
+    var body = sheet && sheet.querySelector("[data-fit-headsheet-body]");
+    if (!body || !window.EveSynapseModal || !window.matchMedia("(max-width: 45rem)").matches) return false;
+    var moved = [];
+    headEl.querySelectorAll(".fit-head-sec").forEach(function (el) {
+      var mark = document.createComment("fit-head-sec");
+      el.parentNode.insertBefore(mark, el);
+      moved.push([el, mark]);
+      body.appendChild(el);
+    });
+    headToggle.setAttribute("aria-expanded", "true");
+    window.EveSynapseModal.open(sheet, { onClose: function () {
+      moved.forEach(function (p) { if (p[1].parentNode) p[1].parentNode.replaceChild(p[0], p[1]); });
+      headToggle.setAttribute("aria-expanded", "false");
+    } });
+    return true;
+  }
+  // Open fit lists the saved fits under the ship search on the bar,
+  // so the sheet steps aside first.
+  editor.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-headsheet-body] [data-fit-open-fit]") : null;
+    var sheet = document.getElementById("fit-headsheet");
+    if (t && sheet && window.EveSynapseModal && window.EveSynapseModal.isOpen(sheet)) window.EveSynapseModal.close(sheet);
+  }, true);
   // --- paste to import ---------------------------------------------
   // EFT text pasted anywhere on the page outside a text field opens
   // as the fit, through the Import form's own route. Replacing a
@@ -3558,13 +3610,111 @@ if (typeof module !== "undefined" && module.exports) {
       if (!req) { fullTopLayer(true); return; }
       try {
         var pr = req.call(editor);
-        if (pr && pr.catch) pr.catch(function () { fullTopLayer(true); });
+        if (pr && pr.then) pr.then(lockEscape, function () { fullTopLayer(true); });
+        else lockEscape();
       } catch (e) { fullTopLayer(true); }
     } else {
       fullTopLayer(false);
+      unlockEscape();
       if (fullscreenElement() === editor) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     }
   }
+  // In the browser's full screen the browser takes Escape for itself
+  // and leaves full screen, so an open modal or inspector would stay
+  // behind. Where the browser lets a page hold the key (Keyboard
+  // Lock), a short Escape reaches the page and closes the topmost
+  // layer first; holding it still leaves full screen.
+  function lockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.lock) kb.lock(["Escape"]).catch(function () { /* not allowed here */ });
+  }
+  function unlockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.unlock) kb.unlock();
+  }
+  // openLayer is a modal, drawer, inspector, card or tooltip open
+  // over the editor: Escape closes that before it leaves full screen.
+  // --- the bay windows (cargo, implants, fleet boosts) --------------
+  // Each opens from a corner of the ring (popovertarget, so it works
+  // without script) and sits under its button, scrolling inside the
+  // room below it; above the button only when that room is small. The button shows the
+  // window is open. A re-render reopens what was open, so the cargo
+  // window stays up while modules are dragged into it.
+  function winButton(win) {
+    return editor.querySelector('.fit-vcorner[popovertarget="' + win.id + '"]');
+  }
+  function placeWin(win) {
+    var btn = winButton(win);
+    if (!btn) return;
+    var b = btn.getBoundingClientRect();
+    win.style.maxHeight = "";
+    var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
+    var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    var right = btn.classList.contains("fit-vc-tr") || btn.classList.contains("fit-vc-br");
+    var left = right ? b.right - w : b.left;
+    var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
+    var top = b.bottom + gap;
+    if (h > below) {
+      if (below >= 240 || below >= above) {
+        // Under the button, scrolling inside what room there is.
+        win.style.maxHeight = Math.floor(below) + "px";
+        h = Math.floor(below);
+      } else {
+        h = Math.min(h, above);
+        win.style.maxHeight = Math.floor(above) + "px";
+        top = b.top - gap - h;
+      }
+    }
+    left = Math.max(pad, Math.min(left, vw - w - pad));
+    top = Math.max(pad, Math.min(top, vh - h - pad));
+    win.style.inset = "auto";
+    win.style.margin = "0";
+    win.style.left = Math.round(left) + "px";
+    win.style.top = Math.round(top) + "px";
+  }
+  function reopenWins(ids) {
+    ids.forEach(function (id) {
+      var w = document.getElementById(id);
+      if (w && w.showPopover && !w.matches(":popover-open")) {
+        try { w.showPopover(); } catch (e) { return; /* not a popover here */ }
+        placeWin(w);
+        w.classList.add("is-placed");
+      }
+    });
+  }
+  editor.addEventListener("toggle", function (ev) {
+    var win = ev.target;
+    if (!win || !win.classList || !win.classList.contains("fit-win")) return;
+    var open = ev.newState === "open";
+    var btn = winButton(win);
+    if (btn) btn.classList.toggle("is-open", open);
+    if (open) placeWin(win);
+    win.classList.toggle("is-placed", open);
+  }, true);
+  // Escape closes the cargo window too (it stays open on its own).
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    var win = editor.querySelector(".fit-win[popover=manual]:popover-open");
+    if (!win) return;
+    win.hidePopover();
+    ev.preventDefault();
+  });
+
+  function openLayer() {
+    var sel = "dialog[open], .fit-tip, #fit-modsearch.fit-collapsible.open";
+    try { return document.querySelector(sel + ", :popover-open:not(#fit-editor)"); } catch (e) { return document.querySelector(sel); }
+  }
+  // The layers close on their own Escape handlers, some before this
+  // file's full screen handler runs, so what was open is read first,
+  // in the capture phase on window. Escape in a field (a search box,
+  // its suggestion list) stays with the field too.
+  var escClosesLayer = false;
+  if (window.addEventListener) window.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || !isFull()) return;
+    var t = ev.target;
+    var typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""));
+    escClosesLayer = !!(typing || openLayer());
+  }, true);
   function onFullChange() {
     if (fullscreenElement() === editor) { fullViaAPI = true; return; }
     if (fullViaAPI) { fullViaAPI = false; if (isFull()) toggleFull(false); }
@@ -3575,9 +3725,8 @@ if (typeof module !== "undefined" && module.exports) {
     var b = ev.target && ev.target.closest ? ev.target.closest("[data-fit-full]") : null;
     if (b) toggleFull();
   });
-  // Shift F toggles it; Escape leaves the popover fallback (the
-  // browser's own full screen handles Escape itself). Typing in a
-  // field never toggles.
+  // Shift F toggles it; Escape closes any layer open over the editor
+  // first, then leaves full screen. Typing in a field never toggles.
   document.addEventListener("keydown", function (ev) {
     if (!document.body.contains(editor)) return;
     var t = ev.target;
@@ -3588,10 +3737,7 @@ if (typeof module !== "undefined" && module.exports) {
       toggleFull();
       return;
     }
-    if (ev.key === "Escape" && isFull() && !fullscreenElement() && !ev.defaultPrevented) {
-      try { if (document.querySelector(":popover-open:not(#fit-editor)")) return; } catch (e) { /* no popovers here */ }
-      toggleFull(false);
-    }
+    if (ev.key === "Escape" && isFull() && !ev.defaultPrevented && !escClosesLayer) toggleFull(false);
   });
   // A page swap that takes the editor away leaves full screen.
   document.addEventListener("evesynapse:content-ready", function () {

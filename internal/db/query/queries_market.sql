@@ -1995,6 +1995,14 @@ fresh AS (
 -- the table ends exactly as a full rebuild would leave it while an
 -- unchanged region writes nothing. updated_at is when the row last
 -- changed; the region's ranking time is market_movers_stamps.
+-- The region's stored ranks are read once and hash-joined: a join
+-- against the table probed its primary key once per fresh row (150k
+-- probes for The Forge, a fifth of the run).
+cur AS MATERIALIZED (
+    SELECT sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d
+    FROM market_movers_ranked
+    WHERE region_id = sqlc.arg(region_id)
+),
 upserted AS (
     INSERT INTO market_movers_ranked AS m (region_id, sort_by, mode, period, rank, type_id, score, isk_traded_7d, avg_orders_7d, updated_at)
     SELECT sqlc.arg(region_id), f.sort_by, f.mode, f.period, f.rank, f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d, sqlc.arg(now)
@@ -2002,10 +2010,10 @@ upserted AS (
     -- Unchanged rows are filtered out here, not by the conflict
     -- clause: ON CONFLICT locks every row it meets, and each lock is
     -- written to the WAL even when the update is skipped.
-    LEFT JOIN market_movers_ranked cur
-      ON cur.region_id = sqlc.arg(region_id) AND cur.sort_by = f.sort_by AND cur.mode = f.mode
+    LEFT JOIN cur
+      ON cur.sort_by = f.sort_by AND cur.mode = f.mode
      AND cur.period = f.period AND cur.rank = f.rank
-    WHERE cur.region_id IS NULL
+    WHERE cur.sort_by IS NULL
        OR (cur.type_id, cur.score, cur.isk_traded_7d, cur.avg_orders_7d)
           IS DISTINCT FROM (f.type_id, f.score, f.isk_traded_7d, f.avg_orders_7d)
     ON CONFLICT (region_id, sort_by, mode, period, rank) DO UPDATE SET

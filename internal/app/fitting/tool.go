@@ -30,8 +30,9 @@ type fitEditorView struct {
 	Clones      []fitview.FitCloneOption
 	EVECharID   int64 // active character: the Save-to-EVE target (0 = none)
 	EVECharName string
-	Description string // fit metadata, editable in the header, autosaved
-	Tags        string // comma-separated for the header field; stored as an array
+	Description string   // fit metadata, editable in the header, autosaved
+	Tags        string   // comma-separated for the header field; stored as an array
+	TagList     []string // the same tags one by one, shown as chips
 	TagsList    []string
 	IsPublic    bool
 	Sim         *fitview.FitSimView
@@ -917,11 +918,13 @@ type fitMineRow struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	ShipName string `json:"shipName"`
-	Mine     bool   `json:"mine"`
-	IsPublic bool   `json:"isPublic"`
-	IsDraft  bool   `json:"isDraft"`
-	IsESI    bool   `json:"isESI,omitempty"`
-	Author   string `json:"author,omitempty"`
+	// ShipTypeID draws the ship's icon beside the fit in the search.
+	ShipTypeID int64  `json:"shipTypeId"`
+	Mine       bool   `json:"mine"`
+	IsPublic   bool   `json:"isPublic"`
+	IsDraft    bool   `json:"isDraft"`
+	IsESI      bool   `json:"isESI,omitempty"`
+	Author     string `json:"author,omitempty"`
 }
 
 // handleFitMineJSON serves GET /fittings/mine.json: the user's
@@ -936,7 +939,10 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if len(q) < 2 {
+	// No query is the editor's Open fit list: the most recently
+	// changed saved fits, nothing else.
+	recent := q == ""
+	if len(q) < 2 && !recent {
 		writeFitJSON(w, []fitMineRow{})
 		return
 	}
@@ -949,9 +955,13 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 	out := make([]fitMineRow, 0, len(rows)+20)
 	for _, row := range rows {
 		out = append(out, fitMineRow{
-			ID: row.ID, Name: row.Name, ShipName: row.ShipName,
+			ID: row.ID, Name: row.Name, ShipName: row.ShipName, ShipTypeID: row.ShipTypeID,
 			Mine: true, IsPublic: row.IsPublic, IsDraft: row.IsDraft,
 		})
+	}
+	if recent {
+		writeFitJSON(w, out)
+		return
 	}
 	// ESI fittings for the active character
 	// These are the in-game fittings from the character's ESI snapshot.
@@ -965,7 +975,7 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 					if strings.Contains(strings.ToLower(f.Name), qLower) || strings.Contains(strings.ToLower(shipName), qLower) {
 						out = append(out, fitMineRow{
 							ID:   -f.FittingID, // negative ID marks ESI fit
-							Name: f.Name, ShipName: shipName,
+							Name: f.Name, ShipName: shipName, ShipTypeID: f.ShipTypeID,
 							Mine: true, IsESI: true,
 						})
 					}
@@ -981,7 +991,7 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 			for _, row := range pub {
 				author := row.AuthorName
 				out = append(out, fitMineRow{
-					ID: row.ID, Name: row.Name, ShipName: row.ShipName,
+					ID: row.ID, Name: row.Name, ShipName: row.ShipName, ShipTypeID: row.ShipTypeID,
 					Mine: false, IsPublic: true, Author: author,
 				})
 			}
@@ -1214,6 +1224,7 @@ func (app *tool) attachFitEditor(ctx context.Context, r *http.Request, data *Pag
 	editor.Description = doc.Description
 	editor.TagsList = doc.Tags
 	editor.Tags = strings.Join(doc.Tags, ", ")
+	editor.TagList = doc.Tags
 	// The editor does not embed the your-fits list (the search bar
 	// above loads fits through /fittings/mine.json), so the whole fits
 	// table is not pulled for this page.

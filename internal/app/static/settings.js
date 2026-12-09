@@ -65,6 +65,42 @@
       showTab(hash === '#interface' ? 'interface' : hash === '#security' ? 'security' : hash === '#api' ? 'api' : 'notifications');
     }
 
+    // --- 3D ship switch ------------------------------------------
+    // Off and On submit the form without script; with it, the pick
+    // posts in place (the server answers 204) and the row shows it.
+    var holoRow = document.querySelector('[data-holo-row]');
+    if (holoRow && window.fetch && wire(holoRow)) {
+      holoRow.addEventListener('submit', function (ev) {
+        var btn = ev.submitter;
+        if (!btn) return;
+        ev.preventDefault();
+        var body = new URLSearchParams();
+        body.set('hologram', btn.value);
+        var seg = holoRow.querySelectorAll('.tier-seg button');
+        for (var b = 0; b < seg.length; b++) {
+          seg[b].classList.toggle('on', seg[b] === btn);
+          seg[b].setAttribute('aria-pressed', seg[b] === btn ? 'true' : 'false');
+        }
+        fetch(holoRow.action, {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: body,
+          credentials: 'same-origin'
+        }).then(function (resp) {
+          if (!resp.ok) plain();
+        }, plain);
+        // A failed post goes the plain way, which shows why.
+        function plain() {
+          var field = document.createElement('input');
+          field.type = 'hidden';
+          field.name = 'hologram';
+          field.value = btn.value;
+          holoRow.appendChild(field);
+          holoRow.submit();
+        }
+      });
+    }
+
     // --- theme picker ---------------------------------------------
     var rows = document.querySelectorAll('[data-scheme-row]');
     if (!rows.length) return;

@@ -1592,6 +1592,78 @@ func (q *Queries) ListAbyssalProbeCandidates(ctx context.Context, limit int32) (
 	return items, nil
 }
 
+const listAbyssalProbeCandidatesSince = `-- name: ListAbyssalProbeCandidatesSince :many
+SELECT i.item_id, i.type_id, i.contract_id,
+    c.type, c.price, c.region_id, c.start_location_id,
+    c.date_expired, c.first_seen
+FROM pub_contract_items i
+JOIN pub_contracts c ON c.contract_id = i.contract_id
+LEFT JOIN abyssal_probes p ON p.item_id = i.item_id
+    AND (p.is_dynamic OR p.type_id = i.type_id)
+WHERE i.item_id IS NOT NULL AND p.item_id IS NULL
+  AND c.departed_at IS NULL
+  AND c.items_stored_at >= $1::timestamptz
+  AND EXISTS (SELECT 1 FROM abyssal_mappings m
+              WHERE m.resulting_type_id = i.type_id)
+ORDER BY c.date_issued DESC, c.contract_id DESC, i.item_id DESC
+LIMIT $2::bigint
+`
+
+type ListAbyssalProbeCandidatesSinceParams struct {
+	StoredSince time.Time `json:"stored_since"`
+	MaxRows     int64     `json:"max_rows"`
+}
+
+type ListAbyssalProbeCandidatesSinceRow struct {
+	ItemID          sql.NullInt64 `json:"item_id"`
+	TypeID          int64         `json:"type_id"`
+	ContractID      int64         `json:"contract_id"`
+	Type            string        `json:"type"`
+	Price           float64       `json:"price"`
+	RegionID        int64         `json:"region_id"`
+	StartLocationID int64         `json:"start_location_id"`
+	DateExpired     time.Time     `json:"date_expired"`
+	FirstSeen       time.Time     `json:"first_seen"`
+}
+
+// ListAbyssalProbeCandidates for the listings whose items were stored
+// at or after stored_since: new candidates only appear when a
+// contract's items are stored, so the probe pass reads these between
+// its full reads (pub_contracts_warm.go). The full read walks every
+// live listing (430 ms on prod, usually to find nothing); this one
+// reads the few contracts stored since, through
+// pub_contracts_items_stored_idx. Run it with custom plans: a cached
+// generic plan walks every live listing by issue date instead.
+func (q *Queries) ListAbyssalProbeCandidatesSince(ctx context.Context, arg ListAbyssalProbeCandidatesSinceParams) ([]ListAbyssalProbeCandidatesSinceRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalProbeCandidatesSince, arg.StoredSince, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalProbeCandidatesSinceRow
+	for rows.Next() {
+		var i ListAbyssalProbeCandidatesSinceRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.TypeID,
+			&i.ContractID,
+			&i.Type,
+			&i.Price,
+			&i.RegionID,
+			&i.StartLocationID,
+			&i.DateExpired,
+			&i.FirstSeen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalProbesByItems = `-- name: ListAbyssalProbesByItems :many
 SELECT item_id, type_id, is_dynamic, probed_at
 FROM abyssal_probes
@@ -3093,14 +3165,25 @@ func (q *Queries) StampAbyssalSightingsDeparted(ctx context.Context, arg StampAb
 }
 
 const touchPublicContractsForItemIDs = `-- name: TouchPublicContractsForItemIDs :exec
-UPDATE pub_contracts SET priced_at = NULL
-WHERE departed_at IS NULL AND contract_id IN (
-    SELECT contract_id FROM pub_contract_items
-    WHERE item_id = ANY($1::bigint[]))
+WITH target AS (
+    SELECT c.contract_id FROM pub_contracts c
+    WHERE c.departed_at IS NULL AND c.priced_at IS NOT NULL
+      AND c.contract_id IN (
+        SELECT i.contract_id FROM pub_contract_items i
+        WHERE i.item_id = ANY($1::bigint[]))
+    ORDER BY c.contract_id
+    FOR UPDATE OF c
+)
+UPDATE pub_contracts p SET priced_at = NULL
+FROM target t
+WHERE p.contract_id = t.contract_id
 `
 
 // A fresh score or estimate makes the contracts holding the
 // item due for repricing on the next appraisal pass.
+// Rows are locked in contract id order, the order the sweep's page
+// upsert writes them in (publicContractPageParams), so the two cannot
+// deadlock; a contract already waiting for appraisal is left alone.
 func (q *Queries) TouchPublicContractsForItemIDs(ctx context.Context, itemIds []int64) error {
 	_, err := q.db.Exec(ctx, touchPublicContractsForItemIDs, itemIds)
 	return err
@@ -3240,30 +3323,46 @@ func (q *Queries) UpdatePublicContractAppraisal(ctx context.Context, arg UpdateP
 	return err
 }
 
-const updatePublicContractItemAppraisal = `-- name: UpdatePublicContractItemAppraisal :exec
-UPDATE pub_contract_items
-SET unit_price = $1::double precision,
-    line_value = $2::double precision,
-    price_tier = $3::text,
-    price_asof = $4::timestamptz
-WHERE record_id = $5::bigint
+const updatePublicContractItemAppraisals = `-- name: UpdatePublicContractItemAppraisals :exec
+UPDATE pub_contract_items i
+SET unit_price = n.unit_price, line_value = n.line_value,
+    price_tier = n.price_tier, price_asof = n.price_asof
+FROM (
+    SELECT u.record_id, u.price_tier,
+        CASE WHEN u.priced THEN u.unit_price END AS unit_price,
+        CASE WHEN u.priced THEN u.line_value END AS line_value,
+        CASE WHEN u.priced THEN u.price_asof END AS price_asof
+    FROM (
+        SELECT unnest($1::bigint[]) AS record_id, unnest($2::boolean[]) AS priced,
+            unnest($3::float8[]) AS unit_price, unnest($4::float8[]) AS line_value,
+            unnest($5::timestamptz[]) AS price_asof, unnest($6::text[]) AS price_tier
+    ) u
+) n
+WHERE i.record_id = n.record_id
+  AND (i.unit_price, i.line_value, i.price_tier, i.price_asof)
+      IS DISTINCT FROM (n.unit_price, n.line_value, n.price_tier, n.price_asof)
 `
 
-type UpdatePublicContractItemAppraisalParams struct {
-	UnitPrice sql.NullFloat64 `json:"unit_price"`
-	LineValue sql.NullFloat64 `json:"line_value"`
-	PriceTier string          `json:"price_tier"`
-	PriceAsof sql.NullTime    `json:"price_asof"`
-	RecordID  int64           `json:"record_id"`
+type UpdatePublicContractItemAppraisalsParams struct {
+	RecordIds  []int64     `json:"record_ids"`
+	Priced     []bool      `json:"priced"`
+	UnitPrices []float64   `json:"unit_prices"`
+	LineValues []float64   `json:"line_values"`
+	PriceAsofs []time.Time `json:"price_asofs"`
+	PriceTiers []string    `json:"price_tiers"`
 }
 
-func (q *Queries) UpdatePublicContractItemAppraisal(ctx context.Context, arg UpdatePublicContractItemAppraisalParams) error {
-	_, err := q.db.Exec(ctx, updatePublicContractItemAppraisal,
-		arg.UnitPrice,
-		arg.LineValue,
-		arg.PriceTier,
-		arg.PriceAsof,
-		arg.RecordID,
+// One contract's priced lines in one statement (a statement per line
+// was millions of calls a day). An unpriced line (priced false)
+// stores no price; a line already stored as priced is not written.
+func (q *Queries) UpdatePublicContractItemAppraisals(ctx context.Context, arg UpdatePublicContractItemAppraisalsParams) error {
+	_, err := q.db.Exec(ctx, updatePublicContractItemAppraisals,
+		arg.RecordIds,
+		arg.Priced,
+		arg.UnitPrices,
+		arg.LineValues,
+		arg.PriceAsofs,
+		arg.PriceTiers,
 	)
 	return err
 }

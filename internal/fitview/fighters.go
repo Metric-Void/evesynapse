@@ -163,7 +163,7 @@ func FitFighterLimits(res *fit.Result) []FitFighterLimit {
 			Full: c.max > 0 && c.used >= c.max, Over: c.max == 0})
 	}
 	out = append(out, FitFighterLimit{Label: "Hangar",
-		Value: FitFmt0(res.FighterHangarUsed) + " / " + FitFmt0(res.FighterHangarCapacity) + " m³",
+		Value: FitFmt1(res.FighterHangarUsed) + " / " + FitFmt1(res.FighterHangarCapacity) + " m³",
 		Over:  res.FighterHangarUsed > res.FighterHangarCapacity})
 	return out
 }

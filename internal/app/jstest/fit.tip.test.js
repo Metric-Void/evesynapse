@@ -684,8 +684,8 @@ Object.defineProperty(EEl.prototype, "nextSibling", {
 });
 
 // polishExtend dresses a fixture workbench the way the real
-// template does for these features: the stats panel's drone
-// rows, the Doesn't-fit ribbon with the solver action, a slot
+// template does for these features: the stats panel, the
+// Doesn't-fit ribbon with the solver action, a slot
 // row chip for the charge-taking module 100 with its ammunition
 // input, and a Drones card.
 function polishExtend(env, wb) {
@@ -696,16 +696,7 @@ function polishExtend(env, wb) {
     if (text != null) el.textContent = text;
     return el;
   };
-  const stats = mk("section", "fit-stats");
-  const dl = mk("dl", "fit-kv");
-  [["Drone bandwidth", "25 / 50 Mbit/s"], ["Drone bay", "75 / 100 m³"]].forEach(function (pair) {
-    const wrap = mk("div");
-    wrap.appendChild(mk("dt", "", null, pair[0]));
-    wrap.appendChild(mk("dd", "", null, pair[1]));
-    dl.appendChild(wrap);
-  });
-  stats.appendChild(dl);
-  wb.appendChild(stats);
+  wb.appendChild(mk("section", "fit-stats"));
 
   const problems = mk("div", "fit-problems");
   const solve = mk("div", "fit-solve");

@@ -418,9 +418,9 @@ LEFT JOIN LATERAL (
     ORDER BY x.final_blow DESC LIMIT 1
 ) a ON true
 WHERE k.killmail_id IN (
-        SELECT x.killmail_id FROM kill_attackers x WHERE x.character_id = $1::bigint
+        SELECT x.killmail_id FROM kill_attackers x WHERE x.character_id = $1::bigint AND x.character_id > 0
         UNION
-        SELECT v.killmail_id FROM kills v WHERE v.victim_character_id = $1::bigint)
+        SELECT v.killmail_id FROM kills v WHERE v.victim_character_id = $1::bigint AND v.victim_character_id > 0)
   AND (k.killmail_time, k.killmail_id) > ($2::timestamptz, $3::bigint)
 ORDER BY k.killmail_time, k.killmail_id
 LIMIT $4::bigint
@@ -491,7 +491,7 @@ WITH pilot_kills AS (
             true AS lost,
             COALESCE((SELECT a.ship_type_id FROM kill_attackers a WHERE a.killmail_id = k.killmail_id AND a.character_id = $2 LIMIT 1), 0)::bigint AS flew
      FROM kills k
-     WHERE k.victim_character_id = $2 AND k.public AND NOT k.npc
+     WHERE k.victim_character_id = $2 AND k.victim_character_id > 0 AND k.public AND NOT k.npc
      ORDER BY k.killmail_time DESC LIMIT $1::int)
     UNION ALL
     (SELECT k.killmail_id, k.killmail_time, k.system_id, k.ship_type_id, k.victim_character_id,
@@ -537,6 +537,10 @@ type ListPilotRecentKillsRow struct {
 // newest kills. Ordering it by killmail_time instead lets the
 // planner walk every kill by time probing for the pilot, which for
 // a pilot with no kills reads the whole table (5 s on prod).
+// The losses half names victim_character_id > 0 for the same reason
+// the kills half names character_id > 0: both indexes are partial,
+// and a cached generic plan can only use them when the query repeats
+// their condition (without it, 22 s on prod for a pilot with no losses).
 func (q *Queries) ListPilotRecentKills(ctx context.Context, arg ListPilotRecentKillsParams) ([]ListPilotRecentKillsRow, error) {
 	rows, err := q.db.Query(ctx, listPilotRecentKills, arg.MaxRows, arg.CharacterID)
 	if err != nil {
@@ -741,7 +745,7 @@ func (q *Queries) ListReportsNaming(ctx context.Context, arg ListReportsNamingPa
 const listScansWithPilot = `-- name: ListScansWithPilot :many
 SELECT id, system_id, created_at FROM scans
 WHERE kind = 'local'
-  AND (($1::bigint > 0 AND user_id = $1::bigint) OR id = ANY($2::text[]))
+  AND (($1::bigint > 0 AND user_id = $1::bigint AND user_id > 0) OR id = ANY($2::text[]))
   AND result::jsonb -> 'local' -> 'pilots' @> jsonb_build_array(jsonb_build_object('id', $3::bigint))
 ORDER BY created_at DESC LIMIT 10
 `

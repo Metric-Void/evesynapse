@@ -76,11 +76,20 @@ func (app *Application) sampleDBHealth(ctx context.Context) dbHealthSnapshot {
 		FROM pg_stat_activity
 		WHERE datname = current_database()`).Scan(&out.ActiveQueries, &out.IdleInTx, &out.WaitingLocks)
 
+	// Live rows come from pg_class.reltuples, the planner's count as of
+	// the last vacuum or analyze. n_live_tup is a running counter that
+	// starts over whenever the server loses its statistics (an unclean
+	// restart), and then read 213k rows for a 23.8M-row table, a dead
+	// share of 60% where the real one was near 1%; it stands in only
+	// for a table never vacuumed or analyzed (reltuples -1).
 	rows, qerr := app.pool.Query(ctx, `
-		SELECT relname, COALESCE(n_live_tup, 0), COALESCE(n_dead_tup, 0), GREATEST(last_vacuum, last_autovacuum)
-		FROM pg_stat_user_tables
-		WHERE n_dead_tup > 0
-		ORDER BY n_dead_tup DESC
+		SELECT s.relname,
+			COALESCE(NULLIF(GREATEST(c.reltuples, 0), 0)::bigint, s.n_live_tup, 0),
+			COALESCE(s.n_dead_tup, 0), GREATEST(s.last_vacuum, s.last_autovacuum)
+		FROM pg_stat_user_tables s
+		JOIN pg_class c ON c.oid = s.relid
+		WHERE s.n_dead_tup > 0
+		ORDER BY s.n_dead_tup DESC
 		LIMIT 8`)
 	if qerr == nil {
 		defer rows.Close()

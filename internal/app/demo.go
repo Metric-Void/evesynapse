@@ -382,6 +382,11 @@ func demoPostAllowed(path string) bool {
 	if path == "/notifications/prompt" || path == "/home/customize-prompt" {
 		return true
 	}
+	// The fitting tool's 3D switch: for demo the handler keeps it in
+	// the visitor's session, never on the shared account.
+	if path == "/settings/fitting" {
+		return true
+	}
 	for _, prefix := range []string{
 		"/fittings/simulate/",
 		"/fittings/solve-implants/",

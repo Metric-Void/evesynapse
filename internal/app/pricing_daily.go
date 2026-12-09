@@ -46,16 +46,36 @@ const (
 	valueDailyBackfillKind = "value_daily_backfill_v1"
 )
 
+// dailySnapshotTimeout is the daily price snapshot's statement ceiling.
+const dailySnapshotTimeout = "5min"
+
 // snapshotItemPricesDaily writes one UTC date's immutable snapshot from
 // market_item_prices into market_item_price_daily (ON CONFLICT DO NOTHING).
 // Scoped to the five hubs, Global PLEX (19000001), and aggregates when RAM
 // mode is on.
 func (app *Application) snapshotItemPricesDaily(ctx context.Context, priceDate time.Time) (int64, error) {
 	day := time.Date(priceDate.UTC().Year(), priceDate.UTC().Month(), priceDate.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	return app.queries.SnapshotMarketItemPricesDaily(ctx, db.SnapshotMarketItemPricesDailyParams{
+	// About 116k rows into a table of millions: near 20 s on a quiet
+	// minute, and it runs at 00:05 while the day's rollover writes
+	// are still landing, so the server-wide 30 s statement timeout
+	// cancelled the first attempt most nights. It gets its own
+	// ceiling, in its own transaction.
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // nothing to keep on failure
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+dailySnapshotTimeout+"'"); err != nil {
+		return 0, err
+	}
+	n, err := app.queries.WithTx(tx).SnapshotMarketItemPricesDaily(ctx, db.SnapshotMarketItemPricesDailyParams{
 		PriceDate: day,
 		RegionIds: app.pricingIndexRegionIDs(),
 	})
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
 }
 
 // maybeSnapshotItemPricesDaily triggers today's immutable daily snapshot once

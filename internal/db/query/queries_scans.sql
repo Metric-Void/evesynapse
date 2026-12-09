@@ -23,7 +23,7 @@ LIMIT sqlc.arg(max_rows)::int;
 -- reading page's related-scans rail.
 -- name: ListRelatedScans :many
 SELECT id, kind, system_id, user_id, group_id, created_at, result FROM scans
-WHERE system_id = sqlc.arg(system_id)::bigint
+WHERE system_id = sqlc.arg(system_id)::bigint AND system_id > 0
   AND id <> sqlc.arg(exclude_id)
   AND (sqlc.arg(exclude_group)::text = '' OR (group_id <> sqlc.arg(exclude_group) AND id <> sqlc.arg(exclude_group)))
   AND created_at > sqlc.arg(since)::timestamptz
@@ -39,7 +39,7 @@ UPDATE scans SET system_id = sqlc.arg(system_id), result = sqlc.arg(result) WHER
 -- and those this session pasted (by id).
 -- name: ListOwnScans :many
 SELECT id, kind, system_id, created_at FROM scans
-WHERE (sqlc.arg(user_id)::bigint > 0 AND user_id = sqlc.arg(user_id)::bigint)
+WHERE (sqlc.arg(user_id)::bigint > 0 AND user_id = sqlc.arg(user_id)::bigint AND user_id > 0)
    OR id = ANY(sqlc.arg(ids)::text[])
 ORDER BY created_at DESC
 LIMIT sqlc.arg(max_rows)::int;

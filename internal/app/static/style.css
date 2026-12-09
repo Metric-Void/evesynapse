@@ -1655,7 +1655,7 @@ footer .hash-pop {
    rule. */
 .badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
 .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok,
-.iw-state, .co-state, .cs-type, .cs-wants, .cs-deal-est, .cd-estbadge, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
+.iw-state, .co-state, .cs-type, .cs-wants, .cs-deal-est, .cd-estbadge, .cd-struct-tag, .fit-chip-state, .fit-chip-btn.fit-charge-btn-empty, .ov-tag-warn,
 .jb-state, .ct-flag, .ov-live, .pc-type {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
@@ -1673,7 +1673,7 @@ footer .hash-pop {
 @supports (text-box: trim-both cap alphabetic) {
   :is(.badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
       .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok, .ov-tag-warn,
-      .iw-state, .co-state, .fit-chip-state, .pc-type) {
+      .iw-state, .co-state, .fit-chip-state, .fit-chip-btn.fit-charge-btn-empty, .pc-type) {
     text-box: trim-both cap alphabetic;
     padding-top: 0.42em !important;
     padding-bottom: 0.42em !important;
@@ -1745,7 +1745,7 @@ tbody th { font-weight: 400; }
 /* Kicker: a sub-section inside a panel, under the panel's title.
    Every h4 is one; a smaller heading of another level joins here. */
 h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .rx-h, .sov-h3, .wl-h, .lp-h, .ib-sub, .bt-sub,
-.kp-fit h3, .pi h3, .fit-vkeys h2, .slotsec h4, .pi-col h4,
+.kp-fit h3, .pi h3, .fit-vkeys h2, .fit-about h2, .slotsec h4, .pi-col h4,
 .wb-rail-head h3, .wb-box h3, .kb-top h2, .fit-group > h4,
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {
   font-family: var(--font-display);
@@ -2095,7 +2095,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
    is too heavy for table figures at this size, so it is kept only
    for the larger standalone figures below. */
 td { font-family: var(--font-body); }
-dd, .kpi-v, .fit-gl > b, .fit-bar-nums, .fit-count, .fit-chip-qty, .attr-rc > b, .fl-clock {
+dd, .kpi-v, .fit-gl > b, .fit-vcorner > b, .fit-win-fig, .fit-bar-nums, .fit-count, .fit-chip-qty, .attr-rc > b, .fl-clock {
   /* Standalone figures: monospaced digits, Eve Sans Neue for any letters. */
   font-family: var(--font-num);
 }
@@ -4191,7 +4191,6 @@ the page sideways. */
 }
 /* Save and its public flag wrap as one unit. */
 .fit-head .fit-saverow { display: inline-flex; align-items: center; gap: 0.6rem; }
-.fit-head .fit-publicchk { display: inline-flex; }
 .fit-head select {
   background: var(--input-bg);
   border: 1px solid var(--glass-edge);
@@ -4206,6 +4205,9 @@ the page sideways. */
 }
 .fit-cols { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .fit-slots { flex: 1 1 20rem; min-width: min(18rem, 100%); }
+/* Below the three-column grid the bays take a full row of their own
+   under the slots, as wide as them. */
+.fit-bays { flex: 1 1 100%; min-width: 0; }
 .fit-stats {
   flex: 1 1 22rem;
   min-width: min(18rem, 100%);
@@ -4962,7 +4964,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
   box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
 }
 
-/* Fit metadata + your-fits search in the editor header. */
+/* Fit description and tags (the about line in the stats). */
 .fit-meta {
   display: flex;
   flex-wrap: wrap;
@@ -4974,15 +4976,6 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-meta-tags { flex: 1 1 10rem; }
 .fit-meta label { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--fs-xs); color: var(--muted); }
 .fit-meta input[type="text"] { width: 100%; }
-.fit-yourfits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
-  align-items: center;
-  margin-top: 0.6rem;
-}
-.fit-yourfitswrap { flex: 1 1 18rem; position: relative; }
-.fit-yourfitswrap .suggest { position: absolute; z-index: 50; }
 .fit-saved { font-size: var(--fs-xs); color: var(--muted); }
 .fit-tag {
   display: inline-block;

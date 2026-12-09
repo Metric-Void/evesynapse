@@ -64,8 +64,9 @@ var FitSheet = (function () {
     head.className = "fit-info-head";
     var close = document.createElement("button");
     close.type = "button";
-    close.className = "fit-info-close";
-    close.textContent = "Back";
+    close.className = "modal-close";
+    close.textContent = "\u00d7";
+    close.setAttribute("aria-label", "Close");
     close.addEventListener("click", function () { hide(true); });
     var names = document.createElement("div");
     names.className = "fit-info-names";
@@ -78,9 +79,9 @@ var FitSheet = (function () {
     link = document.createElement("a");
     link.className = "fit-info-link";
     link.textContent = "Item page";
-    head.appendChild(close);
     head.appendChild(names);
     head.appendChild(link);
+    head.appendChild(close);
     tabs = document.createElement("div");
     tabs.className = "fit-info-tabs";
     tabs.setAttribute("role", "tablist");
@@ -252,7 +253,7 @@ var FitSheet = (function () {
       body.innerHTML = d.html;
       tabs.hidden = !d.compare;
       showTab(keepSwap && d.compare ? "compare" : "details");
-      try { drawer.querySelector(keepSwap && d.compare ? '[data-fit-info-tab="compare"]' : ".fit-info-close").focus({ preventScroll: true }); } catch (e) {}
+      try { drawer.querySelector(keepSwap && d.compare ? '[data-fit-info-tab="compare"]' : ".modal-close").focus({ preventScroll: true }); } catch (e) {}
     });
   }
   // setSwapper registers the page's swapper: fn(opener) returns null,
