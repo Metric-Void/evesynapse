@@ -48,16 +48,20 @@
    keeps fit-noship on the editor in step with the state. */
 .fw-bar { display: flex; flex-direction: column; gap: var(--space-3); }
 .fw-bar .fit-head { margin: 0; gap: var(--space-2) var(--space-3); align-items: center; }
-.fw-bar .fit-head .fit-searchwrap { flex: 1 1 16rem; max-width: none; }
-.fw-bar .fit-head label:has(> #fit-name) { flex: 1 1 12rem; min-width: 0; }
+/* The fields give way before the buttons do: their bases are small
+   and they grow into what the save row leaves, so the bar stays one
+   line on a desktop screen. */
+.fw-bar .fit-head .fit-searchwrap { flex: 1 1 11rem; max-width: none; }
+.fw-bar .fit-head label:has(> #fit-name) { flex: 1 1 8rem; min-width: 0; }
 .fw-bar .fit-head #fit-name { width: 100%; }
-.fw-bar .fit-head .fit-saverow { flex-wrap: wrap; }
+.fw-bar .fit-head .fit-saverow { flex-wrap: wrap; gap: 0.4rem; }
+.fw-bar .fit-head .fit-saverow .btn { padding-inline: 0.7rem; }
 /* Who flies the fit: pilot and clone as one joined control beside
    the ship search, never folded, since every figure on the page
    is calculated with them. Each half carries its small caps
    label inside the frame. */
 .fw-bar .fit-pilotrow {
-  flex: 1 1 24rem; min-width: 0; display: flex; align-items: stretch;
+  flex: 1 1 20rem; min-width: 0; display: flex; align-items: stretch;
   border: 1px solid var(--glass-edge); border-radius: var(--r-sm);
   background: var(--input-bg);
 }
@@ -67,8 +71,8 @@
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-2);
 }
-.fw-bar .fit-head .fit-pilotrow .fit-pilotpick { flex: 0 1 13rem; }
-.fw-bar .fit-head .fit-pilotrow .fit-clonepick { flex: 1 1 14rem; border-left: 1px solid var(--glass-edge); }
+.fw-bar .fit-head .fit-pilotrow .fit-pilotpick { flex: 0 1 11rem; }
+.fw-bar .fit-head .fit-pilotrow .fit-clonepick { flex: 1 1 11rem; border-left: 1px solid var(--glass-edge); }
 .fw-bar .fit-head .fit-pilotrow select {
   flex: 1 1 auto; min-width: 0; width: 100%;
   border: 0; background: transparent; padding: 0.3rem 0.5rem 0.3rem 0;
