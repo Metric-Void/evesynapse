@@ -91,9 +91,9 @@ func fitCapHorizon(res *fit.Result, net float64) float64 {
 // fitCapRun steps the capacitor from full: the recharge curve between
 // steps is solved exactly (the root of the level moves toward full by
 // e^(-5 dt / recharge time)), every module starts its first cycle at
-// once, a booster injects at each cycle start and pauses to reload
-// after a clip, and a module that finds too little capacitor waits
-// until there is enough.
+// once, a booster injects at a cycle start once its charge fits under
+// full and pauses to reload after a clip, and a module that finds too
+// little capacitor waits until there is enough.
 func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end float64) FitCapRun {
 	capMax := res.CapacitorCapacity
 	tau := res.CapacitorRechargeSecs
@@ -125,6 +125,12 @@ func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end fl
 		for pass := 0; pass < 2; pass++ {
 			for i, c := range cycles {
 				if (pass == 0) != (c.Inject > 0) || t+1e-9 < next[i] {
+					continue
+				}
+				// A booster holds its charge until it fits rather than
+				// spilling it over a full capacitor, as a pilot flies it.
+				if c.Inject > 0 && level+c.Inject-c.Need > capMax {
+					next[i] = t + dt
 					continue
 				}
 				if c.Need > level {
