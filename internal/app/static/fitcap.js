@@ -170,7 +170,6 @@ var FitCap = (function () {
       bottom.unshift(X(data.t[i]).toFixed(1) + "," + Y(r.lo[i]).toFixed(1), X(t0).toFixed(1) + "," + Y(r.lo[i]).toFixed(1));
     }
     root.appendChild(svg("polygon", { points: top.concat(bottom).join(" "), "class": "fit-cap-band" }));
-    root.appendChild(svg("polyline", { points: bottom.slice().reverse().join(" "), "class": "fit-range-line fit-cap-low" }));
     if (!r.stable && r.dryAt > 0) {
       root.appendChild(svg("line", { x1: X(r.dryAt), x2: X(r.dryAt), y1: T, y2: H - B, "class": "fit-ramp-full fit-cap-dry" }));
     }

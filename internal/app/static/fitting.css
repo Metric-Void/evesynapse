@@ -829,11 +829,10 @@ span.fit-ftr-ab { cursor: default; }
 }
 .fit-ramp-sum { margin: 0; font-size: var(--fs-sm); color: var(--muted-2); }
 .fit-ramp-full { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
-/* Capacitor over time (fitcap.js): the level's swing as a band with
-   its low edge drawn, the 25% line where recharge is fastest, the
+/* Capacitor over time (fitcap.js): the level's swing as a band, the
+   25% line where recharge is fastest, the
    moment a module first runs dry. */
-.fit-cap-band { fill: color-mix(in srgb, var(--k-capacitor) 28%, transparent); stroke: none; }
-.fit-cap-low { stroke: var(--k-capacitor); }
+.fit-cap-band { fill: color-mix(in srgb, var(--k-capacitor) 45%, transparent); stroke: none; }
 .fit-cap-peak { stroke: var(--k-capacitor); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
 .fit-cap-dry { stroke: var(--danger); }
 .fit-ramp-sum.fit-over { color: var(--danger); }
