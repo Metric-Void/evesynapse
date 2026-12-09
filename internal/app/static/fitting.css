@@ -1032,8 +1032,16 @@ span.fit-ftr-ab { cursor: default; }
 }
 /* A DPS tile with a spool-up weapon reads start to full and opens
    the damage-over-time chart. */
-.fit-gl-btn { font: inherit; text-align: left; color: inherit; cursor: pointer; }
-.fit-gl-btn:hover, .fit-gl-btn:focus-visible { border-color: var(--k, var(--accent)); }
+/* A tile that opens a chart says so: a small chart mark in its top
+   right corner, in its kind's colour, brighter on hover. */
+.fit-gl-btn { position: relative; font: inherit; text-align: left; color: inherit; cursor: pointer; padding-right: 1.4rem; }
+.fit-gl-btn::after {
+  content: ""; position: absolute; top: 0.4rem; right: 0.4rem; width: 0.8rem; height: 0.8rem;
+  background: var(--k, var(--accent)); opacity: 0.55;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2v12h12'/%3E%3Cpath d='M4.5 10.5l3-3.5 2.5 2 4-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.fit-gl-btn:hover, .fit-gl-btn:focus-visible { border-color: var(--k, var(--accent)); background-color: color-mix(in srgb, var(--k, var(--accent)) 8%, var(--row-alt)); }
+.fit-gl-btn:hover::after, .fit-gl-btn:focus-visible::after { opacity: 1; }
 .fit-gl-to strong { font-family: var(--font-num); font-weight: var(--fw-num); color: var(--text); font-variant-numeric: tabular-nums; }
 .fit-ramp-chart { display: grid; gap: var(--space-2); }
 .fit-ramp-chart + .fit-ramp-chart { padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
@@ -1043,6 +1051,23 @@ span.fit-ftr-ab { cursor: default; }
 }
 .fit-ramp-sum { margin: 0; font-size: var(--fs-sm); color: var(--muted-2); }
 .fit-ramp-full { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+/* Capacitor over time (fitcap.js): the level's swing as a band, the
+   25% line where recharge is fastest, the
+   moment a module first runs dry. */
+.fit-cap-band { fill: color-mix(in srgb, var(--k-capacitor) 45%, transparent); stroke: none; }
+.fit-cap-peak { stroke: var(--k-capacitor); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
+.fit-cap-dry { stroke: var(--danger); }
+.fit-ramp-sum.fit-over { color: var(--danger); }
+.fit-cap-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.fit-cap-picks { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+/* A panel heading's Details button opens its chart; it needs JS. */
+.fit-panel-more {
+  margin-left: 0.5rem; padding: 0.1rem 0.45rem; cursor: pointer;
+  background: none; border: 1px solid var(--box-edge); border-radius: var(--r-sm);
+  font-size: var(--fs-2xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold);
+}
+.fit-panel-more:hover, .fit-panel-more:focus-visible { border-color: var(--accent); color: var(--text-bright); }
+html:not(.js) .fit-panel-more { display: none; }
 .fit-gl-dmg { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; }
 .fit-gl-dmg p { margin: 0; font-size: var(--fs-xs); color: var(--muted-2); }
 .fit-gl-dmg .fit-range-spark { margin-top: 0; }

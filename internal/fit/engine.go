@@ -852,6 +852,21 @@ func (c ChargeClip) Uptime() float64 {
 	return c.ActiveSecs / (c.ActiveSecs + c.ReloadSecs)
 }
 
+// CapCycle is one cycling module's capacitor use, all its instances
+// together: what each cycle takes (Need, GJ) or gives (Inject, GJ, a
+// capacitor booster's charge), how long a cycle runs, and for a
+// module that reloads, the cycles a clip lasts and the reload's
+// length (Clip 0 never reloads).
+type CapCycle struct {
+	TypeID int64
+	Count  int
+	Need   float64
+	Inject float64
+	Cycle  float64
+	Clip   int
+	Reload float64
+}
+
 // EHPProfile is effective HP against a damage profile.
 type EHPProfile struct {
 	Omni      float64
@@ -963,6 +978,12 @@ type Result struct {
 	CapacitorCapacity     float64
 	CapacitorPeakRecharge float64 // GJ/s at the curve's peak
 	CapacitorDraw         float64 // GJ/s with everything cycling
+	// CapacitorRechargeSecs is the ship's full recharge time, the
+	// recharge curve's time constant. CapCycles is every cycling
+	// module's capacitor use cycle by cycle, for simulating the
+	// capacitor over time (fitview's capacitor chart).
+	CapacitorRechargeSecs float64
+	CapCycles             []CapCycle
 	// CapacitorInjection is what fitted capacitor boosters put back,
 	// GJ/s sustained over their reloads. Stability reads the draw
 	// less this.

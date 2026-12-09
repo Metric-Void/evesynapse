@@ -990,6 +990,7 @@ func (f *fitting) capacitor() {
 	snap, res := f.snap, f.res
 	res.CapacitorCapacity = f.shipAttr(AttrCapacitorCapacity)
 	capRechargeSecs := f.shipAttr(AttrCapacitorRecharge) / 1000
+	res.CapacitorRechargeSecs = capRechargeSecs
 	if res.CapacitorCapacity > 0 && capRechargeSecs > 0 {
 		res.CapacitorPeakRecharge = 2.5 * res.CapacitorCapacity / capRechargeSecs
 	}
@@ -1000,29 +1001,34 @@ func (f *fitting) capacitor() {
 		n := float64(maxInt(ent.instances, 1))
 		need := ent.get(snap, AttrCapacitorNeed)
 		cycle := cycleSeconds(ent, snap)
+		cc := CapCycle{TypeID: ent.typeID, Count: int(n), Cycle: cycle}
 		if need > 0 && cycle > 0 {
 			res.CapacitorDraw += need / cycle * n
+			cc.Need = need * n
 		}
-		charge := ent.charge
-		if charge == nil || cycle <= 0 {
-			continue
-		}
-		clip, uses := f.chargeClip(ent, charge, cycle)
-		if uses {
-			if res.ChargeClips == nil {
-				res.ChargeClips = make(map[string]ChargeClip)
+		if charge := ent.charge; charge != nil && cycle > 0 {
+			clip, uses := f.chargeClip(ent, charge, cycle)
+			if uses {
+				if res.ChargeClips == nil {
+					res.ChargeClips = make(map[string]ChargeClip)
+				}
+				res.ChargeClips[StateAttrKey(ent.typeID, ent.state)] = clip
+				res.ChargeClips[ChargeAttrKey(ent.typeID, ent.state, charge.typeID)] = clip
 			}
-			res.ChargeClips[StateAttrKey(ent.typeID, ent.state)] = clip
-			res.ChargeClips[ChargeAttrKey(ent.typeID, ent.state, charge.typeID)] = clip
-		}
-		// Only a capacitor booster injects: an ancillary shield
-		// booster loads the same Cap Booster charges and burns
-		// them in place of capacitor (the charge's capNeedBonus).
-		if bonus := charge.get(snap, AttrCapacitorBonus); bonus > 0 && snap.HasEffect(ent.typeID, EffectPowerBooster) {
-			if !uses {
-				clip = ChargeClip{Cycles: 1, ActiveSecs: cycle, ReloadSecs: ent.get(snap, AttrReloadTime) / 1000}
+			// Only a capacitor booster injects: an ancillary shield
+			// booster loads the same Cap Booster charges and burns
+			// them in place of capacitor (the charge's capNeedBonus).
+			if bonus := charge.get(snap, AttrCapacitorBonus); bonus > 0 && snap.HasEffect(ent.typeID, EffectPowerBooster) {
+				if !uses {
+					clip = ChargeClip{Cycles: 1, ActiveSecs: cycle, ReloadSecs: ent.get(snap, AttrReloadTime) / 1000}
+				}
+				res.CapacitorInjection += n * bonus / cycle * clip.Uptime()
+				cc.Inject = n * bonus
+				cc.Clip, cc.Reload = clip.Cycles, clip.ReloadSecs
 			}
-			res.CapacitorInjection += n * bonus / cycle * clip.Uptime()
+		}
+		if cc.Cycle > 0 && (cc.Need > 0 || cc.Inject > 0) {
+			res.CapCycles = append(res.CapCycles, cc)
 		}
 	}
 	net := res.CapacitorDraw - res.CapacitorInjection

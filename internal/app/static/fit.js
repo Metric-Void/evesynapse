@@ -204,6 +204,7 @@ if (typeof module !== "undefined" && module.exports) {
       reanchorTip();
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
+      if (window.FitCap) window.FitCap.refresh();
       syncFold();
       syncImpFold();
       syncChargeButtons();
