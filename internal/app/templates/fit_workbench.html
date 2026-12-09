@@ -238,13 +238,14 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   {{with .Stats}}
   <div class="fit-stats" data-fit-figures="{{.Figures}}"{{if .RangeJSON}} data-fit-range="{{.RangeJSON}}"{{end}}{{if .RampJSON}} data-fit-ramp="{{.RampJSON}}"{{end}}>
     <h4>{{$.ShipName}} <small>with {{$.PilotLabel}}'s skills</small></h4>
+    <div class="fit-stats-flow">
     <div class="fit-glance">
       {{if .SpooledDPS}}<button type="button" class="fit-gl k-weapon fit-gl-btn"{{if .RampJSON}} data-fit-ramp-open aria-haspopup="dialog"{{end}} title="Damage over time"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small class="fit-gl-to">to <strong>{{.SpooledDPS}}</strong> spooled</small><small data-fit-fig="volley">{{.TotalVolley}} to {{.SpoolVolley}} volley</small></button>{{else}}<div class="fit-gl k-weapon"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small></div>{{end}}
       <div class="fit-gl k-armor"><span class="fit-gl-k">{{template "fit-g" "armor"}}<abbr title="Effective hit points">EHP</abbr></span><b data-fit-fig="ehp">{{.EHPOmni}}</b><small>{{.TankLine}}</small></div>
       <div class="fit-gl k-capacitor{{if not .CapStable}} fit-over{{end}}"><span class="fit-gl-k">{{template "fit-g" "capacitor"}}{{.CapChipLabel}}</span><b>{{.CapChip}}</b><small>{{.CapDraw}} use</small></div>
       <div class="fit-gl k-navigation"><span class="fit-gl-k">{{template "fit-g" "navigation"}}Speed</span><b data-fit-fig="speed">{{.Velocity}}</b><small data-fit-fig="align">align {{.Align}}</small></div>
-      <div class="fit-gl k-targeting"><span class="fit-gl-k">{{template "fit-g" "targeting"}}Lock range</span><b data-fit-fig="range">{{.TargetRng}}</b><small>{{.LockedTgts}} targets, {{.ScanRes}}</small></div>
-      <div class="fit-gl k-navigation"><span class="fit-gl-k">{{template "fit-g" "navigation"}}Signature</span><b data-fit-fig="sig">{{.Signature}}</b><small>sensor strength {{.Sensor}}</small></div>
+      <div class="fit-gl k-targeting"><span class="fit-gl-k">{{template "fit-g" "targeting"}}Lock range</span><b data-fit-fig="range">{{.TargetRng}}</b><small><span data-fit-fig="locks">{{.LockedTgts}} targets</span>, scan res <span data-fit-fig="scanres">{{.ScanRes}}</span></small></div>
+      <div class="fit-gl k-navigation"><span class="fit-gl-k">{{template "fit-g" "navigation"}}Signature</span><b data-fit-fig="sig">{{.Signature}}</b><small>sensor strength <span data-fit-fig="sensor">{{.Sensor}}</span></small></div>
     </div>
     {{if or .DamageFrom .SpooledDPS .RangeSpark .RampSpark}}<div class="fit-gl-dmg">
       {{if .DamageFrom}}<p>{{.DamageFrom}}</p>{{end}}
@@ -258,13 +259,25 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         <span>Damage at range, out to {{.RangeEnd}}</span>
       </button>{{end}}
     </div>{{end}}
-    {{if or .NeutDrain .NosDrain .Breacher .Bomb .Doomsday}}<dl class="fit-kv fit-kv-drain">
+    {{if or .NeutDrain .NosDrain .Breacher .Bomb .Doomsday .FighterSalvo}}<dl class="fit-kv fit-kv-drain">
       {{if .Breacher}}<div><dt>Breacher pod</dt><dd>{{.Breacher}}</dd></div>{{end}}
       {{if .Bomb}}<div><dt>Bomb</dt><dd>{{.Bomb}}</dd></div>{{end}}
       {{if .Doomsday}}<div><dt>Doomsday</dt><dd>{{.Doomsday}}</dd></div>{{end}}
+      {{if .FighterSalvo}}<div><dt>Fighter missile salvo</dt><dd>{{.FighterSalvo}}</dd></div>{{end}}
       {{if .NeutDrain}}<div><dt>Neutralizer drain</dt><dd>{{.NeutDrain}}</dd></div>{{end}}
       {{if .NosDrain}}<div><dt>Nosferatu drain</dt><dd>{{.NosDrain}}</dd></div>{{end}}
     </dl>{{end}}
+
+    <section class="fit-panel" aria-label="Defense">
+      <h5>Defense <span class="fit-panel-side"><span class="fit-ehp">{{.EHPOmni}}</span> <abbr title="Effective hit points">EHP</abbr></span></h5>
+      {{template "ui-resists" .TankView}}
+      <dl class="fit-kv fit-kv-2">
+        <div><dt class="k-shield">{{template "fit-g" "shield"}}Shield recharge</dt><dd data-fit-fig="shieldreg">{{.ShieldReg}} at peak</dd></div>
+        <div><dt class="k-shieldboost">{{template "fit-g" "shieldboost"}}Shield boosting</dt><dd data-fit-fig="shieldboost">{{.ShieldBoost}}</dd></div>
+        <div><dt class="k-repair">{{template "fit-g" "repair"}}Armor repair</dt><dd data-fit-fig="armorrep">{{.ArmorRep}}</dd></div>
+        <div><dt class="k-repair">{{template "fit-g" "repair"}}Hull repair</dt><dd data-fit-fig="hullrep">{{.HullRep}}</dd></div>
+      </dl>
+    </section>
 
     <section class="fit-panel" aria-label="Fitting">
       <h5>Fitting</h5>
@@ -285,17 +298,6 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       </div>{{end}}
       <dl class="fit-kv">
         <div><dt>Slots</dt><dd class="prose-figs {{if .SlotsOver}}fit-over{{else}}fit-good{{end}}">{{.SlotLine}}</dd></div>
-      </dl>
-    </section>
-
-    <section class="fit-panel" aria-label="Defense">
-      <h5>Defense <span class="fit-panel-side"><span class="fit-ehp">{{.EHPOmni}}</span> <abbr title="Effective hit points">EHP</abbr></span></h5>
-      {{template "ui-resists" .TankView}}
-      <dl class="fit-kv fit-kv-2">
-        <div><dt class="k-shield">{{template "fit-g" "shield"}}Shield recharge</dt><dd data-fit-fig="shieldreg">{{.ShieldReg}} at peak</dd></div>
-        <div><dt class="k-shieldboost">{{template "fit-g" "shieldboost"}}Shield boosting</dt><dd data-fit-fig="shieldboost">{{.ShieldBoost}}</dd></div>
-        <div><dt class="k-repair">{{template "fit-g" "repair"}}Armor repair</dt><dd data-fit-fig="armorrep">{{.ArmorRep}}</dd></div>
-        <div><dt class="k-repair">{{template "fit-g" "repair"}}Hull repair</dt><dd data-fit-fig="hullrep">{{.HullRep}}</dd></div>
       </dl>
     </section>
 
@@ -336,31 +338,6 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       </dl>
     </section>{{end}}
 
-    <section class="fit-panel" aria-label="Navigation and targeting">
-      <h5>Navigation &amp; targeting</h5>
-      <dl class="fit-kv fit-kv-3">
-        <div><dt>Speed</dt><dd>{{.Velocity}}</dd></div>
-        <div><dt>Align time</dt><dd>{{.Align}}</dd></div>
-        <div><dt>Signature radius</dt><dd>{{.Signature}}</dd></div>
-        <div><dt>Targeting range</dt><dd>{{.TargetRng}}</dd></div>
-        <div><dt>Scan resolution</dt><dd data-fit-fig="scanres">{{.ScanRes}}</dd></div>
-        <div><dt>Sensor strength</dt><dd data-fit-fig="sensor">{{.Sensor}}</dd></div>
-        <div><dt>Locked targets</dt><dd data-fit-fig="locks">up to {{.LockedTgts}}</dd></div>
-      </dl>
-    </section>
-
-    <section class="fit-panel" aria-label="Drones and cargo">
-      <h5>Drones &amp; cargo</h5>
-      <dl class="fit-kv fit-kv-3">
-        <div><dt>Drone bandwidth</dt><dd>{{.DroneBW}}</dd></div>
-        <div><dt>Drone bay</dt><dd>{{.DroneBay}}</dd></div>
-        <div><dt>Drones</dt><dd>{{.DronesUp}}</dd></div>
-        {{if .Fighters}}<div><dt>Fighters</dt><dd>{{.Fighters}}</dd></div>
-        <div><dt>Fighter hangar</dt><dd>{{.FighterHangar}}</dd></div>{{end}}
-        {{if .FighterSalvo}}<div><dt>Fighter missile salvo</dt><dd>{{.FighterSalvo}}</dd></div>{{end}}
-        <div><dt>Cargo hold</dt><dd data-fit-fig="cargo">{{.Cargo}}</dd></div>
-      </dl>
-    </section>
     {{with $.Cost}}{{if .Known}}
     <section class="fit-panel" aria-label="Value">
       <h5>Value <span class="fit-panel-side"><strong class="fit-cost-total">{{.Total}}{{if .BuildPriced}}*{{end}} ISK</strong></span></h5>
@@ -397,6 +374,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       {{range $.Notes}}<li>{{.}}</li>{{end}}
     </ul>
     {{end}}
+    </div>
   </div>
   {{end}}
 </div>
@@ -412,7 +390,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{$group := .}}
     {{$fold := and (eq $group.Key "cargo") (gt (len $group.Chips) 5)}}
     <div class="fit-group{{if $fold}} fit-fold{{end}}" data-fit-group="{{$group.Key}}" data-fit-used="{{$group.Used}}" data-fit-max="{{$group.Max}}">
-      <h4><span>{{.Label}}</span>{{if .HasMax}} <small class="fit-count{{if .Over}} fit-over{{end}}">{{.Used}}/{{.Max}}{{if .Over}}, doesn't fit{{end}}</small>{{end}}</h4>
+      <h4><span>{{.Label}}</span>{{if .HasMax}} <small class="fit-count{{if .Over}} fit-over{{end}}">{{.Used}}/{{.Max}}{{if .Over}}, doesn't fit{{end}}</small>{{end}}{{with .Note}} <small class="fit-count fit-bay-note"{{with $group.NoteFig}} data-fit-fig="{{.}}"{{end}}>{{.}}</small>{{end}}</h4>
       {{with .Gauges}}<div class="fit-drone-gauges">{{range .}}<div class="fit-bar-row fit-gauge-row{{if .Over}} over{{else}} good{{end}}"><span class="fit-bar-label">{{.Label}}</span><span class="fit-bar"><span class="{{geo "w" .Pct}}"></span></span><span class="fit-bar-nums">{{.Used}} / {{.Max}}</span></div>{{end}}</div>{{end}}
       {{with .Limits}}<div class="fit-ftr-limits">{{range .}}<span class="fit-ftr-limit{{if .Full}} full{{end}}{{if .Over}} over{{end}}">{{.Label}} <b>{{.Value}}</b></span>{{end}}</div>{{end}}
       <div class="fit-chips">

@@ -93,11 +93,20 @@
 .fit-shipblock[hidden] { display: none; }
 /* Full screen: the editor over everything (the browser's full
    screen or, without it, a popover in the top layer: fit.js), on
-   the page's solid ground, scrolling inside itself. The ring may
-   grow past its usual 34rem, and its slots and captions grow with
-   it instead of stopping at their usual caps. */
+   the page's solid ground. Where it has room for the three columns
+   it is exactly one screen tall: the bars above the workbench keep
+   their height, the workbench takes the rest, and the module list,
+   the bays under the ring and the stats each scroll on their own,
+   so the ring never scrolls away and a long list never pushes the
+   others down. The ring is sized from the screen's height so the
+   bays keep room under it, and its slots and captions grow with
+   it. Narrower, the editor scrolls as one page. */
 html.fit-full-open { overflow: hidden; }
 #fit-editor.fit-full {
+  container: fiteditor / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--l-gap, var(--space-3));
   inset: 0;
   width: auto;
   height: auto;
@@ -111,11 +120,30 @@ html.fit-full-open { overflow: hidden; }
   background: var(--panel);
   padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
 }
+#fit-editor.fit-full > * { flex: none; margin-block: 0; }
 #fit-editor.fit-full::backdrop { background: var(--panel); }
-#fit-editor.fit-full .fit-visual { width: min(46rem, 100%, calc(100dvh - 5.5rem)); }
-#fit-editor.fit-full .fit-vhistory { width: min(46rem, 100%, calc(100dvh - 5.5rem)); }
 #fit-editor.fit-full .fit-vlabel { font-size: clamp(var(--fs-2xs), 2cqi, var(--fs-sm)); }
 #fit-editor.fit-full .fit-vslot { width: 8.5cqi; height: 8.5cqi; }
+@container fiteditor (min-width: 60rem) {
+  #fit-editor.fit-full > .fit-shipblock { flex: 1 1 0; min-height: 0; }
+  #fit-editor.fit-full .fit-shipblock > .fit-modsearch { flex: none; margin: 0; }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb {
+    --fit-ring-w: clamp(20rem, min(100dvh - 36rem, 36cqi), 46rem);
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-columns: minmax(22rem, 0.7fr) var(--fit-ring-w) minmax(24rem, 1.35fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+  }
+  #fit-editor.fit-full .fit-wb:has(> .fit-top) { grid-template-rows: auto auto minmax(0, 1fr); }
+  #fit-editor.fit-full .fit-wb > .fit-center { align-self: start; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > :is(.fit-slots, .fit-bays, .fit-stats) {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
 .fit-vfull-btn { display: inline-flex; align-items: center; justify-content: center; }
 .fit-vfull-btn svg { width: 45%; height: 45%; }
 .fit-vfull-btn[aria-pressed="true"] { border-color: var(--success); color: var(--gold); }
@@ -170,6 +198,22 @@ html.fit-full-open { overflow: hidden; }
   .fit-wb:has(> .fit-top) > .fit-cols > .fit-bays { grid-row: 3; }
   /* No ship picked: the stats panel spans columns 2-3. */
   .fit-wb:not(:has(> .fit-center)) > .fit-cols > .fit-stats { grid-column: 2 / 4; }
+}
+/* The bands above the workbench take one row each where the page
+   has room, so the ring starts higher: the module search beside its
+   kind filter, the doesn't-fit chips beside their solve button, the
+   signed-out line beside its buttons. Each wraps back to stacked
+   rows when its pieces do not fit side by side. */
+@container page (min-width: 60rem) {
+  .fit-modsearch { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .fit-modsearch > .fit-modsearchwrap { flex: 1 1 16rem; width: auto; }
+  .fit-modsearch > .fit-searchrow { flex: 0 1 auto; margin: 0; }
+  .fit-problems .fit-solve { flex: 0 1 auto; margin-top: 0; }
+  .fit-problems .fit-solve:has(> .fit-solve-out:not([hidden])) { flex-basis: 100%; }
+  .fw-anon { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
+  .fw-anon > .prose { flex: 1 1 24rem; }
+  .fw-anon > .l-cluster { flex: 0 0 auto; }
+  .fw-anon > .fit-anonfits { flex: 1 1 100%; }
 }
 /* The stats column is a solid panel like the rest of the page. */
 .l-page .fit-stats { background: var(--surface-inset); border-color: var(--hairline); }
@@ -777,6 +821,13 @@ span.fit-ftr-ab { cursor: default; }
    sections can be found at a glance. On the editor's phone layout
    the ship header carries the same figures (fit.css). */
 .fit-stats { container: fitstats / inline-size; }
+/* A wide stats column (full screen) runs its panels in two columns
+   under the glance tiles, each panel kept whole. */
+@container fitstats (min-width: 44rem) {
+  .fit-stats-flow { columns: 2; column-gap: var(--space-4); }
+  .fit-stats-flow > * { break-inside: avoid; }
+  .fit-stats-flow > .fit-glance { column-span: all; }
+}
 .fit-glance {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem;
   margin: 0.5rem 0 0.6rem;

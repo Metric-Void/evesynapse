@@ -542,6 +542,12 @@ type FitSlotGroup struct {
 	// Gauges are the Drones bay's bandwidth and bay bars; nil for
 	// every other group.
 	Gauges []FitBarRow
+	// Note is a bay's own figure beside its heading: the drones in
+	// space, the fighters carried, the cargo hold's size. NoteFig is
+	// its figure key (data-fit-fig), so an edit's change chip lands
+	// on it.
+	Note    string
+	NoteFig string
 	// ReadOnly mirrors the workbench's, so the shared group template
 	// (fit_workbench.html "fit-group") can drop editing controls.
 	ReadOnly bool
@@ -1552,14 +1558,8 @@ type FitStatsView struct {
 	ScanRes        string
 	Sensor         string
 	LockedTgts     string
-	Cargo          string
-	DroneBW        string
-	DroneBay       string
-	DronesUp       string
 	FighterDPS     string // "" on a hull without fighter tubes
 	FighterVolley  string
-	Fighters       string // squadrons launched and tubes
-	FighterHangar  string
 	FighterSalvo   string // "" without a salvo ability launched
 	Calibration    string
 	CalibOver      bool
@@ -2375,14 +2375,19 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 	}
 	drones := mk(FitFamilyDrone, "Drones", droneUsed, 0, false)
 	drones.Gauges = FitDroneGauges(res)
+	drones.Note = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
 	groups = append(groups, drones)
 	// Fighters only on carriers (or when a fit already lists some).
 	if res.FighterTubes > 0 || fighterCount > 0 {
 		g := mk(FitFamilyFighter, "Fighters", fighterCount, 0, false)
 		g.Limits = FitFighterLimits(res)
+		g.Note = fmt.Sprintf("%d fighters carried", res.FightersCarried)
 		groups = append(groups, g)
 	}
-	groups = append(groups, mk(FitFamilyCargo, "Cargo", cargoCount, 0, false))
+	cargo := mk(FitFamilyCargo, "Cargo", cargoCount, 0, false)
+	cargo.Note = "hold " + FitFmt1(res.CargoCapacity) + " m³"
+	cargo.NoteFig = "cargo"
+	groups = append(groups, cargo)
 	return groups
 }
 
@@ -2891,16 +2896,10 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.ScanRes = FitFmt0(res.ScanResolution) + " mm"
 	st.Sensor = FitFmt1(res.SensorStrength)
 	st.LockedTgts = FitFmt0(res.MaxLockedTargets)
-	st.Cargo = FitFmt1(res.CargoCapacity) + " m³"
 
-	st.DroneBW = fmt.Sprintf("%s / %s Mbit/s", FitFmt1(res.DroneBandwidthUsed), FitFmt1(res.DroneBandwidth))
-	st.DroneBay = fmt.Sprintf("%s / %s m³", FitFmt1(res.DroneBayUsed), FitFmt1(res.DroneBayCapacity))
-	st.DronesUp = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
 	if res.FighterTubes > 0 || res.FightersCarried > 0 {
 		st.FighterDPS = FitFmt1(res.FighterDPS)
 		st.FighterVolley = FitFmt1(res.FighterVolley)
-		st.Fighters = fmt.Sprintf("%d of %d squadrons launched, %d fighters carried", res.SquadronsLaunched, res.FighterTubes, res.FightersCarried)
-		st.FighterHangar = fmt.Sprintf("%s / %s m³", FitFmt1(res.FighterHangarUsed), FitFmt1(res.FighterHangarCapacity))
 		if res.FighterSalvo > 0 {
 			st.FighterSalvo = fmt.Sprintf("%s damage every %s while their charges last", FitFmt0(res.FighterSalvo), FitSeconds(res.FighterSalvoSeconds))
 		}
