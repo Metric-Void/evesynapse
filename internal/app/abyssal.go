@@ -76,6 +76,8 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -1614,7 +1616,7 @@ func (app *Application) scoreAbyssalRows(ctx context.Context, due []db.ListAbyss
 			names = append(names, n)
 		}
 		if len(names) > 0 {
-			rows, err := q.ListAbyssalCorpusByGroupNames(ctx, names)
+			rows, err := app.abyssalCorpus(ctx, names)
 			if err != nil {
 				logging.Errorf("worker: abyssal scoring: corpus: %v", err)
 			}
@@ -2032,4 +2034,20 @@ func (app *Application) scoreAbyssalRows(ctx context.Context, due []db.ListAbyss
 		}
 	}
 	return scored
+}
+
+// abyssalCorpus reads the calibration corpora of some families (by
+// SDE group name) in a read-only transaction with room to sort in
+// memory: the read sorts every exchange sighting of the families,
+// tens of megabytes, which spilled to disk on every scoring batch.
+func (app *Application) abyssalCorpus(ctx context.Context, names []string) ([]db.ListAbyssalCorpusByGroupNamesRow, error) {
+	tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // read-only, nothing to keep
+	if _, err := tx.Exec(ctx, setLocalSortMem); err != nil {
+		return nil, err
+	}
+	return app.queries.WithTx(tx).ListAbyssalCorpusByGroupNames(ctx, names)
 }

@@ -83,7 +83,7 @@ func (q *Queries) InsertScan(ctx context.Context, arg InsertScanParams) error {
 
 const listOwnScans = `-- name: ListOwnScans :many
 SELECT id, kind, system_id, created_at FROM scans
-WHERE ($1::bigint > 0 AND user_id = $1::bigint)
+WHERE ($1::bigint > 0 AND user_id = $1::bigint AND user_id > 0)
    OR id = ANY($2::text[])
 ORDER BY created_at DESC
 LIMIT $3::int
@@ -184,7 +184,7 @@ func (q *Queries) ListPilotKillActivity(ctx context.Context, arg ListPilotKillAc
 
 const listRelatedScans = `-- name: ListRelatedScans :many
 SELECT id, kind, system_id, user_id, group_id, created_at, result FROM scans
-WHERE system_id = $1::bigint
+WHERE system_id = $1::bigint AND system_id > 0
   AND id <> $2
   AND ($3::text = '' OR (group_id <> $3 AND id <> $3))
   AND created_at > $4::timestamptz

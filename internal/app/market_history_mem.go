@@ -911,6 +911,12 @@ func (app *Application) setRegionHistoryFigures(ctx context.Context, qtx *db.Que
 // otherwise runs a cached generic plan that reads the whole region.
 const setLocalCustomPlans = "SET LOCAL plan_cache_mode = force_custom_plan"
 
+// setLocalSortMem lets one transaction's large reads sort and hash in
+// memory: the search index builds and the abyssal calibration corpus
+// sort tens of megabytes of rows, which at the server's 4 MB work_mem
+// spilled to temp files on every run (100+ GB a week).
+const setLocalSortMem = "SET LOCAL work_mem = '128MB'"
+
 // refreshAvgVolumesFromTable sets the figures from market history of a
 // region's items (empty means every item) from the table, outside a
 // sweep: in its own transaction, with its own statement ceiling.

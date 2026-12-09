@@ -1186,6 +1186,39 @@ func (q *Queries) ListContractDetailPayloadsByCharacter(ctx context.Context, cha
 	return items, nil
 }
 
+const listContractDetailPayloadsForContracts = `-- name: ListContractDetailPayloadsForContracts :many
+SELECT contract_id, payload FROM contract_details
+WHERE contract_id = ANY($1::bigint[])
+`
+
+type ListContractDetailPayloadsForContractsRow struct {
+	ContractID int64  `json:"contract_id"`
+	Payload    string `json:"payload"`
+}
+
+// The stored item lists of some contracts in one read, for passes
+// that walk a character's contracts; a contract whose items are not
+// fetched yet has no row.
+func (q *Queries) ListContractDetailPayloadsForContracts(ctx context.Context, ids []int64) ([]ListContractDetailPayloadsForContractsRow, error) {
+	rows, err := q.db.Query(ctx, listContractDetailPayloadsForContracts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContractDetailPayloadsForContractsRow
+	for rows.Next() {
+		var i ListContractDetailPayloadsForContractsRow
+		if err := rows.Scan(&i.ContractID, &i.Payload); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContractDetailStampsForCharacters = `-- name: ListContractDetailStampsForCharacters :many
 SELECT character_id, COUNT(*)::bigint AS lists, MAX(fetched_at)::timestamptz AS newest
 FROM contract_details

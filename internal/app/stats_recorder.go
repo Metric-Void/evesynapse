@@ -294,8 +294,13 @@ func noteRequestUsageMeta(ctx context.Context, signedIn, prefetch bool) {
 }
 
 // isUsageNoisePath filters out static assets, background polling,
-// autocomplete JSON, health checks, and admin pages so Usage reports
-// how players actually use the site.
+// live streams, autocomplete JSON, health checks, and admin pages so
+// Usage reports how players actually use the site. A live stream
+// (/intel/kills/stream, /market/stream, /market/stream/heat,
+// /contracts/search/stream) or live poll (.../live) is opened by a
+// page that was already counted as a view, and a stream's duration is
+// how long the page stayed open, so neither belongs in page views or
+// response times.
 func isUsageNoisePath(group, rawPath string) bool {
 	p := group
 	if p == "" {
@@ -304,7 +309,9 @@ func isUsageNoisePath(group, rawPath string) bool {
 	switch {
 	case strings.HasPrefix(p, "/static/"),
 		strings.HasPrefix(p, "/api/"),
-		strings.HasPrefix(p, "/live/"),
+		strings.HasSuffix(p, "/stream"),
+		strings.Contains(p, "/stream/"),
+		strings.HasSuffix(p, "/live"),
 		strings.HasPrefix(p, "/admin/"),
 		strings.HasPrefix(p, "/.well-known/"),
 		strings.HasPrefix(p, "/auth/"),
@@ -316,7 +323,7 @@ func isUsageNoisePath(group, rawPath string) bool {
 		return true
 	}
 	switch p {
-	case "/favicon.ico", "/sw.js", "/robots.txt", "/healthz", "/status", "/status.json",
+	case "/admin", "/favicon.ico", "/sw.js", "/robots.txt", "/healthz", "/status", "/status.json",
 		"/status/freshness", "/notifications/badge", "/sync/page-status",
 		"/home/widgets", "/home/widget/{key}":
 		return true

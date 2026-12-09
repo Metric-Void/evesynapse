@@ -33,10 +33,12 @@ package app
 // ---------------------------------------------------------------------------
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
+	"slices"
 	"sort"
 	"time"
 
@@ -381,6 +383,10 @@ func publicContractPageParams(regionID, cycle int64, now time.Time, rows []esi.P
 		at[row.ContractID] = len(kept)
 		kept = append(kept, r)
 	}
+	// Rows go in contract id order: the upsert locks them in this
+	// order, the same order TouchPublicContractsForItemIDs locks
+	// them in, so the two cannot deadlock.
+	slices.SortFunc(kept, func(a, b contractRow) int { return cmp.Compare(a.ContractID, b.ContractID) })
 	for _, r := range kept {
 		p.ContractIds = append(p.ContractIds, r.ContractID)
 		p.Types = append(p.Types, r.Type)

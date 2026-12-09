@@ -43,7 +43,7 @@ ORDER BY killmail_id DESC;
 -- name: ListVictimLossesBetween :many
 SELECT killmail_id, hash, killmail_time, system_id, victim_character_id, victim_corporation_id, ship_type_id, value_ours
 FROM kills
-WHERE victim_character_id = ANY(sqlc.arg(character_ids)::bigint[])
+WHERE victim_character_id = ANY(sqlc.arg(character_ids)::bigint[]) AND victim_character_id > 0
   AND killmail_time >= sqlc.arg(from_time) AND killmail_time <= sqlc.arg(to_time)
 ORDER BY killmail_time DESC, killmail_id DESC
 LIMIT 50;

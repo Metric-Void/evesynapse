@@ -721,18 +721,25 @@ func (app *Application) appraiseOnePublicContract(ctx context.Context, contractI
 	}
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
+	linesP := db.UpdatePublicContractItemAppraisalsParams{
+		RecordIds:  make([]int64, len(items)),
+		Priced:     make([]bool, len(items)),
+		UnitPrices: make([]float64, len(items)),
+		LineValues: make([]float64, len(items)),
+		PriceAsofs: make([]time.Time, len(items)),
+		PriceTiers: make([]string, len(items)),
+	}
 	for i, it := range items {
 		al := res.Lines[i]
-		params := db.UpdatePublicContractItemAppraisalParams{
-			RecordID: it.RecordID, PriceTier: al.Tier,
-		}
+		linesP.RecordIds[i], linesP.PriceTiers[i] = it.RecordID, al.Tier
 		if al.Priced {
-			params.UnitPrice = sql.NullFloat64{Float64: al.UnitPrice, Valid: true}
-			params.LineValue = sql.NullFloat64{Float64: al.LineValue, Valid: true}
-			params.PriceAsof = sql.NullTime{Time: al.AsOf, Valid: true}
+			linesP.Priced[i] = true
+			linesP.UnitPrices[i], linesP.LineValues[i], linesP.PriceAsofs[i] = al.UnitPrice, al.LineValue, al.AsOf
 		}
-		if err := q.UpdatePublicContractItemAppraisal(ctx, params); err != nil {
-			return fmt.Errorf("store line %d: %w", it.RecordID, err)
+	}
+	if len(items) > 0 {
+		if err := q.UpdatePublicContractItemAppraisals(ctx, linesP); err != nil {
+			return fmt.Errorf("store %d lines: %w", len(items), err)
 		}
 	}
 	// Deal score compares the ask against the cost to buy the same items

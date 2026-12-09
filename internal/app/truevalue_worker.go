@@ -2245,6 +2245,14 @@ func (app *Application) harvestFulfilledSamples(ctx context.Context, thinCosts m
 		if err := json.Unmarshal([]byte(snap.Payload), &contracts); err != nil {
 			continue
 		}
+		// Fulfilled sales whose items to read: one query per
+		// snapshot reads them all.
+		type fulfilledSale struct {
+			c         esi.Contract
+			completed time.Time
+		}
+		var due []fulfilledSale
+		var dueIDs []int64
 		for _, c := range contracts {
 			completed := tvContractCompletedAt(c)
 			if !completed.IsZero() && !completed.After(now) && now.Sub(completed) < tvBPEvidenceRetention &&
@@ -2262,12 +2270,22 @@ func (app *Application) harvestFulfilledSamples(ctx context.Context, thinCosts m
 			if completed.IsZero() || now.Sub(completed) >= tvEvidenceRetention || completed.After(now) {
 				continue
 			}
-			detail, err := app.queries.GetContractDetail(ctx, c.ContractID)
-			if err != nil {
+			due = append(due, fulfilledSale{c, completed})
+			dueIDs = append(dueIDs, c.ContractID)
+		}
+		payloads, err := app.contractDetailPayloads(ctx, dueIDs)
+		if err != nil {
+			logging.Errorf("true values: fulfilled harvest: contract items: %v", err)
+			continue
+		}
+		for _, d := range due {
+			c, completed := d.c, d.completed
+			payload, ok := payloads[c.ContractID]
+			if !ok {
 				continue // items not warmed yet; a later snapshot vintage retries
 			}
 			var stored esi.ContractItems
-			if err := json.Unmarshal([]byte(detail.Payload), &stored); err != nil {
+			if err := json.Unmarshal([]byte(payload), &stored); err != nil {
 				continue
 			}
 			items := make([]tvPublicContractItem, 0, len(stored))
