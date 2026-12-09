@@ -1519,8 +1519,11 @@ type FitStatsView struct {
 	SpoolAvg     string // average DPS from the first shot to full spool
 	// The figures-over-time chart (FitRamp): its data and the inline
 	// sparkline's points; empty without anything that ramps.
-	RampJSON      string
-	RampSpark     string
+	RampJSON  string
+	RampSpark string
+	// CapJSON is the capacitor chart's data (FitCap); empty when
+	// nothing on the fit uses or injects capacitor.
+	CapJSON       string
 	Breacher      string // "" without a breacher pod loaded
 	TurretVolley  string
 	MissileVolley string
@@ -2756,6 +2759,7 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	if _, js, spark := FitRamp(res); js != "" {
 		st.RampJSON, st.RampSpark = js, spark
 	}
+	_, st.CapJSON = FitCap(res)
 
 	st.TurretVolley = FitFmt1(res.TurretVolley)
 	st.MissileVolley = FitFmt1(res.MissileVolley)

@@ -236,7 +236,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{end}}
   </div>
   {{with .Stats}}
-  <div class="fit-stats" data-fit-figures="{{.Figures}}"{{if .RangeJSON}} data-fit-range="{{.RangeJSON}}"{{end}}{{if .RampJSON}} data-fit-ramp="{{.RampJSON}}"{{end}}>
+  <div class="fit-stats" data-fit-figures="{{.Figures}}"{{if .RangeJSON}} data-fit-range="{{.RangeJSON}}"{{end}}{{if .RampJSON}} data-fit-ramp="{{.RampJSON}}"{{end}}{{if .CapJSON}} data-fit-cap="{{.CapJSON}}"{{end}}>
     <h4>{{$.ShipName}} <small>with {{$.PilotLabel}}'s skills</small></h4>
     <div class="fit-glance">
       {{if .SpooledDPS}}<button type="button" class="fit-gl k-weapon fit-gl-btn"{{if .RampJSON}} data-fit-ramp-open aria-haspopup="dialog"{{end}} title="Damage over time"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small class="fit-gl-to">to <strong>{{.SpooledDPS}}</strong> spooled</small><small data-fit-fig="volley">{{.TotalVolley}} to {{.SpoolVolley}} volley</small></button>{{else}}<div class="fit-gl k-weapon"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small></div>{{end}}
@@ -300,7 +300,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     </section>
 
     <section class="fit-panel" aria-label="Capacitor">
-      <h5>Capacitor <span class="fit-panel-side {{if .CapStable}}fit-good{{else}}fit-over{{end}}">{{.CapState}}</span></h5>
+      <h5>Capacitor <span class="fit-panel-side {{if .CapStable}}fit-good{{else}}fit-over{{end}}">{{.CapState}}{{if .CapJSON}} <button type="button" class="fit-panel-more" data-fit-cap-open aria-haspopup="dialog" title="The capacitor over time, with and without boosters">Details</button>{{end}}</span></h5>
       <dl class="fit-kv fit-kv-3">
         <div><dt>Capacity</dt><dd data-fit-fig="cap">{{.Capacitor}}</dd></div>
         <div><dt>Peak recharge</dt><dd data-fit-fig="cappeak">{{.CapPeak}}</dd></div>

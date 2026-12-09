@@ -829,6 +829,24 @@ span.fit-ftr-ab { cursor: default; }
 }
 .fit-ramp-sum { margin: 0; font-size: var(--fs-sm); color: var(--muted-2); }
 .fit-ramp-full { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+/* Capacitor over time (fitcap.js): the level's swing as a band with
+   its low edge drawn, the 25% line where recharge is fastest, the
+   moment a module first runs dry. */
+.fit-cap-band { fill: color-mix(in srgb, var(--k-capacitor) 28%, transparent); stroke: none; }
+.fit-cap-low { stroke: var(--k-capacitor); }
+.fit-cap-peak { stroke: var(--k-capacitor); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
+.fit-cap-dry { stroke: var(--danger); }
+.fit-ramp-sum.fit-over { color: var(--danger); }
+.fit-cap-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.fit-cap-picks { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+/* A panel heading's Details button opens its chart; it needs JS. */
+.fit-panel-more {
+  margin-left: 0.5rem; padding: 0.1rem 0.45rem; cursor: pointer;
+  background: none; border: 1px solid var(--box-edge); border-radius: var(--r-sm);
+  font-size: var(--fs-2xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold);
+}
+.fit-panel-more:hover, .fit-panel-more:focus-visible { border-color: var(--accent); color: var(--text-bright); }
+html:not(.js) .fit-panel-more { display: none; }
 .fit-gl-dmg { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; }
 .fit-gl-dmg p { margin: 0; font-size: var(--fs-xs); color: var(--muted-2); }
 .fit-gl-dmg .fit-range-spark { margin-top: 0; }

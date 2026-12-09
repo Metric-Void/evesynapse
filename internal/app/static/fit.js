@@ -198,6 +198,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (window.FitHolo) window.FitHolo.refresh(fresh);
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
+      if (window.FitCap) window.FitCap.refresh();
       syncFold();
       syncImpFold();
       syncChargeButtons();
