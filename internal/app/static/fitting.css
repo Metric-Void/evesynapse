@@ -93,25 +93,24 @@
 .fit-switch input:checked::before { transform: translateX(0.88rem); background: var(--success); }
 .fit-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fit-switch:has(input:checked) { color: var(--text); }
-/* Description and tags: one line under the ship's name in the stats
-   (fit.js places it there; with JS on it stays hidden until then).
-   Empty, it offers itself; filled, it reads as the description and
-   tag chips; opening it shows the two fields. */
-html.js #fit-about:not(.is-placed) { display: none; }
-.fit-about { margin: 0 0 var(--space-3); }
-.fit-about > summary {
-  display: flex; align-items: center; gap: 0.4rem; min-width: 0; cursor: pointer;
-  list-style: none; font-size: var(--fs-xs); color: var(--muted);
+/* Description and tags: a centred popover from the Tags button beside
+   Save fit. The button carries the tag count and turns gold once the
+   fit has a description or tags. */
+.fit-about {
+  margin: auto; width: min(34rem, 92vw); padding: 0.8rem 1rem;
+  border: 1px solid var(--box-edge); border-radius: var(--r-md);
+  background: var(--surface-pane); color: var(--text);
 }
-.fit-about > summary::-webkit-details-marker { display: none; }
-.fit-about-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; min-width: 0; }
-.fit-about-desc { color: var(--text); overflow-wrap: anywhere; }
-.fit-about-add::before { content: "+ "; }
-.fit-about-add { color: var(--gold); }
-.fit-about > summary:hover .fit-about-add, .fit-about > summary:focus-visible .fit-about-add { text-decoration: underline; }
-.fit-about[open] > summary .fit-about-sum { display: none; }
-.fit-about[open] > summary::before { content: "Description and tags"; color: var(--gold); }
-.fit-about .fit-meta { margin-top: 0.4rem; }
+.fit-about::backdrop { background: rgb(0 0 0 / 0.35); }
+.fit-about h2 { margin: 0 0 0.6rem; }
+.fit-about-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.7rem 0 0; font-size: var(--fs-xs); color: var(--muted); }
+.fit-tagsbtn.has-about { color: var(--gold); }
+.fit-tagcount:empty { display: none; }
+.fit-tagcount {
+  margin-left: 0.35rem; padding: 0 0.3rem; border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+  font-family: var(--font-mono); font-size: var(--fs-xs);
+}
 #fit-editor.fit-noship .fit-shiponly { display: none !important; }
 .fit-shipblock { display: flex; flex-direction: column; gap: var(--l-gap, var(--space-3)); }
 .fit-shipblock[hidden] { display: none; }

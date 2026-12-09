@@ -186,7 +186,6 @@ if (typeof module !== "undefined" && module.exports) {
       if (!fresh || !current) { simDone(); return; }
       var before = readFigures(current);
       var beforeShip = shipOf(current);
-      placeAbout(fresh);
       current.replaceWith(fresh);
       var next = readState();
       if (next) {
@@ -537,43 +536,18 @@ if (typeof module !== "undefined" && module.exports) {
   var savedAtEl = document.getElementById("fit-saved-at");
   var descInput = document.getElementById("fit-desc");
   var tagsInput = document.getElementById("fit-tags");
-  // Description and tags are one block (#fit-about) shown in the
-  // stats header's slot. A re-render swaps the workbench, so the
-  // block moves into the fresh slot each time, keeping what was
-  // typed and the caret. Its summary line follows the two fields.
-  var aboutEl = document.getElementById("fit-about");
-  function placeAbout(wb) {
-    var slot = aboutEl && wb ? wb.querySelector("[data-fit-about-slot]") : null;
-    if (!slot) return;
-    var had = document.activeElement && aboutEl.contains(document.activeElement) ? document.activeElement : null;
-    var caret = had && typeof had.selectionStart === "number" ? had.selectionStart : null;
-    slot.appendChild(aboutEl);
-    aboutEl.classList.add("is-placed");
-    if (had) {
-      had.focus();
-      if (caret !== null) { try { had.setSelectionRange(caret, caret); } catch (e) { /* not a text field */ } }
-    }
-  }
-  function aboutPart(cls, text) {
-    var e = document.createElement("span");
-    e.className = cls;
-    e.textContent = text;
-    return e;
-  }
+  // The Tags button beside Save fit opens #fit-about (a declarative
+  // popover); it shows how many tags there are and lights up when the
+  // fit has a description or tags.
+  var aboutBtn = document.querySelector("[data-fit-about-btn]");
   function aboutSummary() {
-    var sum = aboutEl ? aboutEl.querySelector("[data-fit-about-sum]") : null;
-    if (!sum) return;
+    if (!aboutBtn) return;
     var desc = descInput ? descInput.value.trim() : "";
     var tags = (tagsInput ? tagsInput.value : "").split(",").map(function (t) { return t.trim(); }).filter(Boolean);
-    sum.textContent = "";
-    if (desc) sum.appendChild(aboutPart("fit-about-desc", desc));
-    tags.forEach(function (t) { sum.appendChild(aboutPart("fit-tag", t)); });
-    var empty = !desc && !tags.length;
-    if (empty) sum.appendChild(aboutPart("fit-about-add", "Add a description and tags"));
-    if (empty) aboutEl.setAttribute("data-fit-about-empty", "");
-    else aboutEl.removeAttribute("data-fit-about-empty");
+    var count = aboutBtn.querySelector("[data-fit-about-count]");
+    if (count) count.textContent = tags.length ? String(tags.length) : "";
+    aboutBtn.classList.toggle("has-about", !!(desc || tags.length));
   }
-  placeAbout(workbench());
   function markDirty() {
     dirty = true;
     if (saveBtn) {

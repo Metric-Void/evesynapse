@@ -1745,7 +1745,7 @@ tbody th { font-weight: 400; }
 /* Kicker: a sub-section inside a panel, under the panel's title.
    Every h4 is one; a smaller heading of another level joins here. */
 h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .rx-h, .sov-h3, .wl-h, .lp-h, .ib-sub, .bt-sub,
-.kp-fit h3, .pi h3, .fit-vkeys h2, .slotsec h4, .pi-col h4,
+.kp-fit h3, .pi h3, .fit-vkeys h2, .fit-about h2, .slotsec h4, .pi-col h4,
 .wb-rail-head h3, .wb-box h3, .kb-top h2, .fit-group > h4,
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {
   font-family: var(--font-display);
