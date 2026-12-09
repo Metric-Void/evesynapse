@@ -57,7 +57,7 @@
   {{if not .FitEditor.Anonymous}}<button type="button" class="btn" id="fit-save" data-fit-local-id="{{.FitEditor.LocalID}}" title="Save this fit in EveSynapse. Your in-game fittings change only when you press Save to EVE.">Save fit</button>{{end}}
   {{if moduleOn "publicfits"}}<label class="fit-switch fit-head-sec" title="A public fit shows in the public loadouts browser"><input type="checkbox" id="fit-public" role="switch"{{if .FitEditor.IsPublic}} checked{{end}}><span>Public</span></label>{{end}}
   {{if .FitEditor.EVECharID}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-save-eve" data-fit-eve-char="{{.FitEditor.EVECharID}}" title="Save this fit to {{.FitEditor.EVECharName}}'s in-game fittings">Save to EVE</button>{{end}}
-  {{if not .FitEditor.Anonymous}}<button type="button" class="btn btn-quiet fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
+  {{if not .FitEditor.Anonymous}}<a class="btn btn-quiet fit-head-sec fit-stripsec" href="/fittings/saved/" data-fit-open-fit title="Open one of your saved fits">Open fit</a><button type="button" class="btn btn-quiet fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
   <button type="button" class="btn fit-head-sec fit-stripsec" id="fit-export-btn" title="Copy this fit as EFT text, ready to paste into EVE or any fitting tool">Copy EFT</button>
   {{with .FitEditor.ShareCard}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-share-btn" data-share-card="{{.ID}}" aria-haspopup="dialog" title="Preview this fit's share card and pass it on"{{if not .Image}} hidden{{end}}>Share</button>{{end}}
   <span class="fit-saved" id="fit-saved-at" hidden></span>

@@ -1516,7 +1516,26 @@ if (typeof module !== "undefined" && module.exports) {
   // the bench has unsaved changes.
   var searchFits = !!(shipInput && shipInput.hasAttribute("data-fit-search-fits"));
   var shipBefore = shipInput ? shipInput.value : "";
-  if (shipInput) shipInput.addEventListener("focus", function () { shipBefore = shipInput.value; });
+  if (shipInput) shipInput.addEventListener("focus", function () {
+    shipBefore = shipInput.value;
+    if (searchFits) showRecentFits();
+  });
+  // Focusing the ship search, or Open fit beside Import, lists your
+  // most recent saved fits; the ship's name is selected, so typing
+  // searches ships and fits at once. Without JS, Open fit is a link
+  // to My Loadouts.
+  function showRecentFits() {
+    fitsRecent = true;
+    window.setTimeout(function () { if (document.activeElement === shipInput) shipInput.select(); }, 0);
+    shipSearch.query(true);
+  }
+  editor.addEventListener("click", function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest("[data-fit-open-fit]") : null;
+    if (!a || !shipInput || !searchFits) return;
+    ev.preventDefault();
+    if (document.activeElement === shipInput) showRecentFits();
+    else shipInput.focus();
+  });
   function openSavedFit(fit) {
     if (fit.mine) {
       window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) + "#fit-editor" : "/fittings/?local=" + fit.id + "#fit-editor";
@@ -1532,18 +1551,27 @@ if (typeof module !== "undefined" && module.exports) {
       if (data && data.id) window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
     }).catch(function () {});
   }
+  function fitRow(f) {
+    var by = f.author ? " · by " + f.author : "";
+    return { kind: f.mine ? "fit" : "public", id: f.shipTypeId || 0, name: f.name || "Unnamed fit", label: (f.shipName || "") + by + (f.isESI ? " · in game" : ""), fit: f };
+  }
+  // fitsRecent asks the next load for your most recent saved fits
+  // instead of a search: what focusing the field or Open fit shows.
+  var fitsRecent = false;
   function loadShipsAndFits(q) {
     var json = function (resp) { return resp.ok ? resp.json() : []; };
+    if (fitsRecent) {
+      fitsRecent = false;
+      return fetch("/fittings/mine.json?q=", { headers: { "Accept": "application/json" } })
+        .then(json).catch(function () { return []; })
+        .then(function (rows) { return (rows || []).map(fitRow); });
+    }
     var ships = fetch(pickerURL("ship", q), { cache: "no-store", headers: { "Accept": "application/json" } })
       .then(json).then(function (rows) { return applyFittable(rows || []); });
     var fits = fetch("/fittings/mine.json?community=1&q=" + encodeURIComponent(q), { headers: { "Accept": "application/json" } })
       .then(json).catch(function () { return []; });
     return Promise.all([fits, ships]).then(function (both) {
-      var out = (both[0] || []).map(function (f) {
-        var by = f.author ? " · by " + f.author : "";
-        return { kind: f.mine ? "fit" : "public", id: f.shipTypeId || 0, name: f.name || "Unnamed fit", label: (f.shipName || "") + by + (f.isESI ? " · in game" : ""), fit: f };
-      });
-      return out.concat(both[1] || []);
+      return (both[0] || []).map(fitRow).concat(both[1] || []);
     });
   }
   var shipSearch = makeSuggester(shipInput, shipList, {

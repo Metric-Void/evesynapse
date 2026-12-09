@@ -939,7 +939,10 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if len(q) < 2 {
+	// No query is the editor's Open fit list: the most recently
+	// changed saved fits, nothing else.
+	recent := q == ""
+	if len(q) < 2 && !recent {
 		writeFitJSON(w, []fitMineRow{})
 		return
 	}
@@ -955,6 +958,10 @@ func (app *tool) handleFitMineJSON(w http.ResponseWriter, r *http.Request) {
 			ID: row.ID, Name: row.Name, ShipName: row.ShipName, ShipTypeID: row.ShipTypeID,
 			Mine: true, IsPublic: row.IsPublic, IsDraft: row.IsDraft,
 		})
+	}
+	if recent {
+		writeFitJSON(w, out)
+		return
 	}
 	// ESI fittings for the active character
 	// These are the in-game fittings from the character's ESI snapshot.
