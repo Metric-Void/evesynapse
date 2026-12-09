@@ -1708,6 +1708,9 @@ type Deps interface {
 	// FitBuilder builds fit views (document, EFT, simulation) from the
 	// foundation package, over core's stored state.
 	FitBuilder() *fitview.Builder
+	// FitHologram says whether the viewer wants the fitting hologram in
+	// 3D; off, the ring shows the hull's line drawing only.
+	FitHologram(ctx context.Context) bool
 
 	// --- public fit upkeep: the work that keeps anonymous renders stored-only ---
 

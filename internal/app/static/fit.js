@@ -59,82 +59,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { FitPhoneViews: FitPhoneViews };
 }
 
-// --- drone gauges ------------------------------------------------
-// The Drones card carries a micro-stat header: active bandwidth
-// used / the ship's bandwidth, and bay volume used / capacity.
-// The numbers already ride the workbench in the stats panel's
-// "Drone bandwidth" / "Drone bay" rows ("25 / 50 Mbit/s"), which
-// the server formats; the gauges parse the pair back out and
-// restyle it as bars at the top of the drone group. Shared by the
-// editor (re-applied after every re-render) and read-only
-// workbenches (applied once on load).
-var FitGauges = (function () {
-  function parsePair(text) {
-    var m = /([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)/.exec(text || "");
-    if (!m) return null;
-    return {
-      used: parseFloat(m[1].replace(/,/g, "")),
-      max: parseFloat(m[2].replace(/,/g, "")),
-      text: (text || "").replace(/\s+/g, " ").trim()
-    };
-  }
-  function statPair(wb, label) {
-    var dts = wb.querySelectorAll(".fit-stats dt");
-    for (var i = 0; i < dts.length; i++) {
-      if ((dts[i].textContent || "").replace(/\s+/g, " ").trim() !== label) continue;
-      var wrap = dts[i].parentNode;
-      if (!wrap || !wrap.children) return null;
-      for (var j = 0; j < wrap.children.length; j++) {
-        if (wrap.children[j].tagName === "DD") {
-          return parsePair(wrap.children[j].textContent || "");
-        }
-      }
-      return null;
-    }
-    return null;
-  }
-  function gaugeRow(label, pair) {
-    var row = document.createElement("div");
-    row.className = "fit-bar-row fit-gauge-row" + (pair.used > pair.max ? " over" : " good");
-    var lab = document.createElement("span");
-    lab.className = "fit-bar-label";
-    lab.textContent = label;
-    row.appendChild(lab);
-    var bar = document.createElement("span");
-    bar.className = "fit-bar";
-    var fill = document.createElement("span");
-    var pct = pair.max > 0 ? Math.min(100, (pair.used / pair.max) * 100) : 0;
-    fill.setAttribute("data-w", pct.toFixed(1));
-    bar.appendChild(fill);
-    row.appendChild(bar);
-    var nums = document.createElement("span");
-    nums.className = "fit-bar-nums";
-    nums.textContent = pair.text;
-    row.appendChild(nums);
-    return row;
-  }
-  function apply(wb) {
-    if (!wb || !wb.querySelector) return;
-    var group = wb.querySelector('.fit-group[data-fit-group="drone"]');
-    if (!group) return;
-    var old = group.querySelector(".fit-drone-gauges");
-    if (old && old.parentNode) old.parentNode.removeChild(old);
-    var bw = statPair(wb, "Drone bandwidth");
-    var bay = statPair(wb, "Drone bay");
-    if (!bw && !bay) return;
-    var box = document.createElement("div");
-    box.className = "fit-drone-gauges";
-    if (bw) box.appendChild(gaugeRow("Bandwidth", bw));
-    if (bay) box.appendChild(gaugeRow("Bay", bay));
-    var h4 = group.querySelector("h4");
-    if (h4 && h4.nextSibling) group.insertBefore(box, h4.nextSibling);
-    else if (h4) group.appendChild(box);
-    else if (group.firstChild) group.insertBefore(box, group.firstChild);
-    else group.appendChild(box);
-  }
-  return { apply: apply, parsePair: parsePair };
-})();
-
 (function () {
   var editor = document.getElementById("fit-editor");
   if (!editor || !window.fetch) return;
@@ -280,11 +204,11 @@ var FitGauges = (function () {
         normItems();
       }
       reanchorTip();
+      if (window.FitHolo) window.FitHolo.refresh(fresh);
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
       syncFold();
       syncImpFold();
-      syncDroneGauges();
       syncChargeButtons();
       syncSplitRows();
       syncFilterUI();
@@ -1228,7 +1152,6 @@ var FitGauges = (function () {
   });
   syncFilterUI();
   syncSubsystemUI();
-  syncDroneGauges();
   syncChargeButtons();
   syncSplitRows();
   // Populate the clone dropdown for the initially-selected pilot
@@ -1862,11 +1785,6 @@ var FitGauges = (function () {
   function splitShown(weapon) {
     var box = editor.querySelector('[data-fit-ammo-each="' + weapon + '"]');
     return !!box && !box.hidden;
-  }
-  // --- drone gauges: the shared FitGauges pass, on this editor's
-  // workbench.
-  function syncDroneGauges() {
-    FitGauges.apply(workbench());
   }
   // --- inline charge drawer --------------------------------------
   // A fitted module that takes charges (it has an ammunition row)
@@ -4186,10 +4104,6 @@ var FitGauges = (function () {
   var hoverEl = null;
   var closeTimer = null;
   var pinned = false;
-  // Drone gauges on every workbench already on the page (the
-  // editor re-applies its own after each re-render).
-  var gaugeWbs = document.querySelectorAll(".fit-wb");
-  for (var gi = 0; gi < gaugeWbs.length; gi++) FitGauges.apply(gaugeWbs[gi]);
   function closeTip() {
     if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
     if (tipEl && tipEl.parentNode) tipEl.parentNode.removeChild(tipEl);

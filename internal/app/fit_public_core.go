@@ -56,7 +56,11 @@ func (app *Application) PublicFitBody(ctx context.Context, fitID int64, updatedA
 			sim := *stored.Sim
 			sim.ReadOnly = true
 			sim.Cost = app.fitBuilder().FitCost(ctx, &doc, sim.FamilyOf())
-			body.Sim = &sim
+			view := &sim
+			if !app.FitHologram(ctx) {
+				view = view.WithStaticHologram()
+			}
+			body.Sim = view
 		}
 	} else {
 		body.Preparing = true

@@ -259,8 +259,8 @@ release:
     - VERSION="$(tr -d '[:space:]' < internal/app/version.txt)"
     - |
       mkdir -p dist
-      CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o dist/evesynapse-arm64 ./cmd/evesynapse
-      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/evesynapse-amd64 ./cmd/evesynapse
+      CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags='-s -w' -o dist/evesynapse-arm64 ./cmd/evesynapse
+      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags='-s -w' -o dist/evesynapse-amd64 ./cmd/evesynapse
       cd dist
       for a in arm64 amd64; do
         sha=$(sha256sum "evesynapse-$a" | cut -d' ' -f1)

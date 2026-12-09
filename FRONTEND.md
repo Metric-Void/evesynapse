@@ -37,7 +37,12 @@ bearing ones.
   toggle, search suggestions, the modal implementation, the
   content-ready bus itself) plus the generic widget kit.
 - Per-surface files, loaded only where they belong (base.html
-  gates them on section/page): `fit.js` (fitting), `plan.js`
+  gates them on section/page): `fit.js` (fitting), `fitholo.js`
+  (the hull hologram in the fitting ring: WebGL 2 over the server's
+  line still, meshes and stills baked offline (format in
+  `internal/holo`) and served
+  from the binary at `/holo/`; fit.js calls `FitHolo.refresh` after
+  a re-simulate), `plan.js`
   (build planner), `pi.js` (PI planner), `push.js` (notification
   settings), `home.js` (the home grid: placement, list fitting,
   Customize, the fleet filter, the Briefing pager), `map.js` (the universe map: a canvas drawn from the
@@ -1158,6 +1163,11 @@ holds it for every page on the framework.
   content), `--surface-inset` (a box inside a pane), `--hairline`.
 - Selection: `--sel-bg`, `--sel-edge` and `--sel-row`, all from the
   theme's accent, so every scheme highlights in its own colour. Never a fixed colour for "selected".
+- Hologram: `--holo`, `--holo-hi` and `--holo-lo` (bg.css), the
+  fitting hologram's glow, line and shadow colours, by default the
+  scheme's ring colours. fitholo.js reads them resolved from its
+  canvas and again when `<html>` changes scheme, so a scheme
+  re-tones the hologram by setting these three.
 - `--tap`: the smallest touch target (2.75rem).
 
 ### Type roles

@@ -182,8 +182,10 @@ func TestVizChartMathAndPrefs(t *testing.T) {
 	if code != http.StatusSeeOther {
 		t.Fatalf("save prefs: status %d, want 303", code)
 	}
-	if got := app.vizPrefsFor(ctx, user.ID); got != (vizPrefs{MAChannel: true}) {
-		t.Fatalf("round trip: got %+v, want only ma_channel on", got)
+	// The chart form sets the chart switches only; the settings page's
+	// hologram switch keeps its default.
+	if got := app.vizPrefsFor(ctx, user.ID); got != (vizPrefs{MAChannel: true, Hologram: true}) {
+		t.Fatalf("round trip: got %+v, want only ma_channel of the charts on", got)
 	}
 	code, _ = postForm(t, app, cookie, "/settings/visualizations", url.Values{
 		"ma_channel": {"1"}, "wicks": {"1"}, "volume_strip": {"1"}, "spark_hover": {"1"},
@@ -200,7 +202,7 @@ func TestVizChartMathAndPrefs(t *testing.T) {
 	if code != http.StatusSeeOther {
 		t.Fatalf("save book depth prefs: status %d, want 303", code)
 	}
-	if got := app.vizPrefsFor(ctx, user.ID); got != (vizPrefs{MAChannel: true, Wicks: true, VolumeStrip: true, BookDepth: true}) {
+	if got := app.vizPrefsFor(ctx, user.ID); got != (vizPrefs{MAChannel: true, Wicks: true, VolumeStrip: true, BookDepth: true, Hologram: true}) {
 		t.Fatalf("round trip book depth: got %+v, want every switch on", got)
 	}
 }
