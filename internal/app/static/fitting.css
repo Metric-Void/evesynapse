@@ -144,6 +144,28 @@ html.fit-full-open { overflow: hidden; }
     scrollbar-width: thin;
   }
 }
+/* A wide full screen gives the bays (drones, cargo, implants, fleet
+   effects) a column of their own right of the stats, so the middle
+   holds only the ring, which grows to the height left under the bars
+   or the width the other three columns leave, whichever is smaller.
+   The ship block measures that height (size container). */
+@container fiteditor (min-width: 106rem) {
+  #fit-editor.fit-full > .fit-shipblock { container: fitship / size; }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb {
+    --fit-ring-chrome: 12rem;
+    --fit-ring-w: clamp(24rem, min(100cqb - var(--fit-ring-chrome), 100cqi - 78rem - 3 * var(--space-4)), 52rem);
+    grid-template-columns: minmax(24rem, 0.8fr) var(--fit-ring-w) minmax(32rem, 1fr) minmax(22rem, 0.8fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) {
+    --fit-ring-chrome: 15rem;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #fit-editor.fit-full .fit-wb > .fit-center,
+  #fit-editor.fit-full .fit-wb > .fit-cols > :is(.fit-slots, .fit-bays, .fit-stats) { grid-row: -2; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-stats { grid-column: 3; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays { grid-column: 4; }
+}
 .fit-vfull-btn { display: inline-flex; align-items: center; justify-content: center; }
 .fit-vfull-btn svg { width: 45%; height: 45%; }
 .fit-vfull-btn[aria-pressed="true"] { border-color: var(--success); color: var(--gold); }
@@ -855,6 +877,7 @@ span.fit-ftr-ab { cursor: default; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .fit-gl > small { font-size: var(--fs-xs); color: var(--muted-2); overflow-wrap: anywhere; }
+.fit-gl > small > .fit-g { margin-right: 0.3rem; }
 .fit-gl.fit-over > b { color: var(--danger); }
 /* A narrow column steps the figures down a size, then to two
    tiles a row. */

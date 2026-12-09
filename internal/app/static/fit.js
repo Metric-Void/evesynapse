@@ -3557,13 +3557,45 @@ if (typeof module !== "undefined" && module.exports) {
       if (!req) { fullTopLayer(true); return; }
       try {
         var pr = req.call(editor);
-        if (pr && pr.catch) pr.catch(function () { fullTopLayer(true); });
+        if (pr && pr.then) pr.then(lockEscape, function () { fullTopLayer(true); });
+        else lockEscape();
       } catch (e) { fullTopLayer(true); }
     } else {
       fullTopLayer(false);
+      unlockEscape();
       if (fullscreenElement() === editor) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     }
   }
+  // In the browser's full screen the browser takes Escape for itself
+  // and leaves full screen, so an open modal or inspector would stay
+  // behind. Where the browser lets a page hold the key (Keyboard
+  // Lock), a short Escape reaches the page and closes the topmost
+  // layer first; holding it still leaves full screen.
+  function lockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.lock) kb.lock(["Escape"]).catch(function () { /* not allowed here */ });
+  }
+  function unlockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.unlock) kb.unlock();
+  }
+  // openLayer is a modal, drawer, inspector, card or tooltip open
+  // over the editor: Escape closes that before it leaves full screen.
+  function openLayer() {
+    var sel = "dialog[open], .fit-tip, #fit-modsearch.fit-collapsible.open";
+    try { return document.querySelector(sel + ", :popover-open:not(#fit-editor)"); } catch (e) { return document.querySelector(sel); }
+  }
+  // The layers close on their own Escape handlers, some before this
+  // file's full screen handler runs, so what was open is read first,
+  // in the capture phase on window. Escape in a field (a search box,
+  // its suggestion list) stays with the field too.
+  var escClosesLayer = false;
+  window.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || !isFull()) return;
+    var t = ev.target;
+    var typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""));
+    escClosesLayer = !!(typing || openLayer());
+  }, true);
   function onFullChange() {
     if (fullscreenElement() === editor) { fullViaAPI = true; return; }
     if (fullViaAPI) { fullViaAPI = false; if (isFull()) toggleFull(false); }
@@ -3574,9 +3606,8 @@ if (typeof module !== "undefined" && module.exports) {
     var b = ev.target && ev.target.closest ? ev.target.closest("[data-fit-full]") : null;
     if (b) toggleFull();
   });
-  // Shift F toggles it; Escape leaves the popover fallback (the
-  // browser's own full screen handles Escape itself). Typing in a
-  // field never toggles.
+  // Shift F toggles it; Escape closes any layer open over the editor
+  // first, then leaves full screen. Typing in a field never toggles.
   document.addEventListener("keydown", function (ev) {
     if (!document.body.contains(editor)) return;
     var t = ev.target;
@@ -3587,10 +3618,7 @@ if (typeof module !== "undefined" && module.exports) {
       toggleFull();
       return;
     }
-    if (ev.key === "Escape" && isFull() && !fullscreenElement() && !ev.defaultPrevented) {
-      try { if (document.querySelector(":popover-open:not(#fit-editor)")) return; } catch (e) { /* no popovers here */ }
-      toggleFull(false);
-    }
+    if (ev.key === "Escape" && isFull() && !ev.defaultPrevented && !escClosesLayer) toggleFull(false);
   });
   // A page swap that takes the editor away leaves full screen.
   document.addEventListener("evesynapse:content-ready", function () {
