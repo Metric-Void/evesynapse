@@ -18,7 +18,7 @@
           </div>
           <div class="cmap-node-meta"><span class="cmap-cost">{{.Cost}}</span> <small>{{.Meta}}</small></div>
           {{if or .Note .LinkHref}}<div class="cmap-note">{{if .Note}}<span>{{.Note}}</span>{{end}}{{if and .Note .LinkHref}} {{end}}{{if .LinkHref}}<a class="cmap-link{{if .LinkClass}} {{.LinkClass}}{{end}}" href="{{.LinkHref}}"{{if .LinkTitle}} title="{{.LinkTitle}}"{{end}}>{{.LinkLabel}}</a>{{end}}</div>{{end}}
-          {{if not .HideBar}}<div class="cmap-bar"><div class="cmap-fill{{if .BarTone}} cmap-fill-{{.BarTone}}{{end}}" data-w="{{.W}}"></div></div>{{end}}
+          {{if not .HideBar}}<div class="cmap-bar"><div class="cmap-fill{{if .BarTone}} cmap-fill-{{.BarTone}}{{end}} {{geo "w" .W}}"></div></div>{{end}}
         </div>
       </div>
       {{end}}

@@ -42,11 +42,11 @@
   </section>
   {{if $.Scan.StripComp}}<div class="sc-strips">
     <div>
-      <div class="sc-strip" role="img" aria-label="Composition by hull class">{{range $.Scan.StripComp}}<span class="sc-seg sc-tone-{{.Tone}}" data-n="{{.N}}" title="{{.Name}} · {{.N}}"></span>{{end}}</div>
+      <div class="sc-strip" role="img" aria-label="Composition by hull class">{{range $.Scan.StripComp}}<span class="sc-seg sc-tone-{{.Tone}} {{geo "w" (or .W .Pct)}}" title="{{.Name}} · {{.N}}"></span>{{end}}</div>
       <ul class="sc-strip-legend">{{range $.Scan.StripComp}}<li><span class="sc-dot sc-tone-{{.Tone}}"></span>{{.Name}} <strong>{{.N}}</strong> <span class="muted">{{.Pct}}%</span></li>{{end}}</ul>
     </div>
     <div>
-      <div class="sc-strip" role="img" aria-label="On grid against off grid">{{range $.Scan.StripGrid}}<span class="sc-seg sc-tone-{{.Tone}}" data-n="{{.N}}" title="{{.Name}} · {{.N}}"></span>{{end}}</div>
+      <div class="sc-strip" role="img" aria-label="On grid against off grid">{{range $.Scan.StripGrid}}<span class="sc-seg sc-tone-{{.Tone}} {{geo "w" (or .W .Pct)}}" title="{{.Name}} · {{.N}}"></span>{{end}}</div>
       <ul class="sc-strip-legend">{{range $.Scan.StripGrid}}<li><span class="sc-dot sc-tone-{{.Tone}}"></span>{{.Name}} <strong>{{.N}}</strong> <span class="muted">{{.Pct}}%</span></li>{{end}}</ul>
     </div>
   </div>{{end}}
@@ -62,12 +62,12 @@
   <div class="sc-cols">
     <section class="sc-panel">
       <h2>Ship classes</h2>
-      {{if .Classes}}<ol class="sc-bars">{{range .Classes}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
+      {{if .Classes}}<ol class="sc-bars">{{range .Classes}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
       {{else}}<p class="muted">No ships.</p>{{end}}
     </section>
     <section class="sc-panel">
       <h2>Ships on grid</h2>
-      {{if $.Scan.TypesGrid}}<ol class="sc-bars">{{range $.Scan.TypesGrid}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol>
+      {{if $.Scan.TypesGrid}}<ol class="sc-bars">{{range $.Scan.TypesGrid}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol>
       {{else}}<p class="muted">No ships on grid.</p>{{end}}
     </section>
   </div>
@@ -75,13 +75,13 @@
     {{if .Hulls}}<section class="sc-panel">
       <h2>Composition</h2>
       <p class="sc-sub">Hull classes</p>
-      <ol class="sc-bars">{{range .Hulls}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
+      <ol class="sc-bars">{{range .Hulls}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
       <p class="sc-sub">Fleet roles</p>
-      <ol class="sc-bars">{{range .Roles}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
+      <ol class="sc-bars">{{range .Roles}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Grid}} <span class="sc-grid" title="on grid">{{.Grid}} on grid</span>{{end}}</span></li>{{end}}</ol>
     </section>{{end}}
     {{if $.Scan.TypesOff}}<section class="sc-panel">
       <h2>Ships off grid</h2>
-      <ol class="sc-bars">{{range $.Scan.TypesOff}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol>
+      <ol class="sc-bars">{{range $.Scan.TypesOff}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol>
     </section>{{end}}
   </div>
   {{if or .Structures .Deployables}}<div class="sc-cols">
@@ -125,7 +125,7 @@
       <ol class="sc-bars sc-orgs">
         {{range .Alliances}}<li>
           <details>
-            <summary><span class="sc-bar" data-w="{{.Pct}}"></span><img src="https://images.evetech.net/{{if .Corp}}corporations{{else}}alliances{{end}}/{{.ID}}/logo?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Kills}} <span class="sc-kills" title="kills in 30 days">{{.Kills}} kills</span>{{end}}</span></summary>
+            <summary><span class="sc-bar {{geo "w" .Pct}}"></span><img src="https://images.evetech.net/{{if .Corp}}corporations{{else}}alliances{{end}}/{{.ID}}/logo?size=32" alt="" width="20" height="20" loading="lazy"><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}{{if .Kills}} <span class="sc-kills" title="kills in 30 days">{{.Kills}} kills</span>{{end}}</span></summary>
             {{if .Corps}}<ul class="sc-corps">{{range .Corps}}<li><div class="sc-corp-row"><a href="/intel/kills/?corporation={{.ID}}">{{.Name}}</a><span class="sc-bar-c">{{.N}}{{if .Kills}} <span class="sc-kills">{{.Kills}} kills</span>{{end}}</span></div>{{if .Pilots}}<p class="sc-pilots">{{range $i, $p := .Pilots}}{{if $i}}, {{end}}<a href="/intel/kills/?character={{$p.ID}}">{{$p.Name}}</a>{{end}}{{if .MorePilots}} <span class="muted">…and {{.MorePilots}} more</span>{{end}}</p>{{end}}</li>{{end}}</ul>{{end}}
             {{if and .Corp .Pilots}}<p class="sc-pilots">{{range $i, $p := .Pilots}}{{if $i}}, {{end}}<a href="/intel/kills/?character={{$p.ID}}">{{$p.Name}}</a>{{end}}{{if .MorePilots}} <span class="muted">…and {{.MorePilots}} more</span>{{end}}</p>{{end}}
             <p class="sc-org-link"><a href="/intel/kills/?{{if .Corp}}corporation{{else}}alliance{{end}}={{.ID}}">Killboard</a></p>
@@ -156,12 +156,12 @@
     <div class="sc-stat"><span class="sc-stat-v">{{len .Systems}}</span><span class="sc-stat-l">{{if eq (len .Systems) 1}}system{{else}}systems{{end}}</span></div>
   </section>
   <div class="sc-cols">
-    <section class="sc-panel"><h2>Ship classes</h2><ol class="sc-bars">{{range .Classes}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
-    <section class="sc-panel"><h2>Ships</h2><ol class="sc-bars">{{range .Types}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
+    <section class="sc-panel"><h2>Ship classes</h2><ol class="sc-bars">{{range .Classes}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
+    <section class="sc-panel"><h2>Ships</h2><ol class="sc-bars">{{range .Types}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}} <span class="muted">{{.Class}}</span></span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
   </div>
   <div class="sc-cols">
-    <section class="sc-panel"><h2>Where</h2><ol class="sc-bars">{{range .Systems}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
-    {{if .Wings}}<section class="sc-panel"><h2>Wings</h2><ol class="sc-bars">{{range .Wings}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>{{end}}
+    <section class="sc-panel"><h2>Where</h2><ol class="sc-bars">{{range .Systems}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
+    {{if .Wings}}<section class="sc-panel"><h2>Wings</h2><ol class="sc-bars">{{range .Wings}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>{{end}}
   </div>
   <details class="sc-panel sc-fold"><summary>Members ({{len .Members}})</summary>
     <div class="sc-table-wrap"><table class="sc-table">
@@ -177,12 +177,12 @@
     <div class="sc-stat{{if .Unresolved}} hot{{end}}"><span class="sc-stat-v">{{.Unresolved}}</span><span class="sc-stat-l">not fully scanned</span></div>
   </section>
   <div class="sc-cols sc-cols-wide">
-    <section class="sc-panel"><h2>By type</h2><ol class="sc-bars">{{range .Groups}}<li><span class="sc-bar" data-w="{{.Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
+    <section class="sc-panel"><h2>By type</h2><ol class="sc-bars">{{range .Groups}}<li><span class="sc-bar {{geo "w" .Pct}}"></span><span class="sc-bar-n">{{.Name}}</span><span class="sc-bar-c">{{.N}}</span></li>{{end}}</ol></section>
     <section class="sc-panel">
       <h2>Signatures</h2>
       <div class="sc-table-wrap"><table class="sc-table sc-sigs">
         <thead><tr><th>ID</th><th>Type</th><th>Name</th><th>Signal</th><th>Distance</th></tr></thead>
-        <tbody>{{range $.Scan.Sigs}}<tr{{if lt .Pct 100}} class="partial"{{end}}><td class="sc-sig-id">{{.ID}}</td><td>{{if .Type}}{{.Type}}{{else}}<span class="muted">{{.Group}}</span>{{end}}</td><td>{{.Name}}</td><td><span class="sc-signal" data-w="{{.Pct}}"><span>{{.Pct}}%</span></span></td><td class="sc-num">{{.Dist}}</td></tr>{{end}}</tbody>
+        <tbody>{{range $.Scan.Sigs}}<tr{{if lt .Pct 100}} class="partial"{{end}}><td class="sc-sig-id">{{.ID}}</td><td>{{if .Type}}{{.Type}}{{else}}<span class="muted">{{.Group}}</span>{{end}}</td><td>{{.Name}}</td><td><span class="sc-signal {{geo "w" .Pct}}"><span>{{.Pct}}%</span></span></td><td class="sc-num">{{.Dist}}</td></tr>{{end}}</tbody>
       </table></div>
     </section>
   </div>

@@ -379,7 +379,7 @@ off.
   fitting workbench's Defense panel show (`FitStatsView.TankView`); a
   row's `Fig` puts the workbench's `data-fit-fig` hook on its layer.
   The full grid takes its host's text size. Classes: `.attr-resists` (`--full`), `.attr-res`,
-  `.attr-rc.res-<em|th|kin|exp>`, `.attr-rbar` (`data-w` width).
+  `.attr-rc.res-<em|th|kin|exp>`, `.attr-rbar` (an SVG bar sized in its viewBox).
 - **`{{template "ui-rolls" .}}`** takes an `itemsheet.RollsView`: a
   mutated (abyssal) item's rolls, each an `AttrRow` with its glyph,
   short roll name (`itemsheet.RollLabel`, the names the contract roll
@@ -623,7 +623,7 @@ column of parts:
   `preserveAspectRatio="none"`, lines that keep 2px through
   `vector-effect`, a legend for two or more series, value labels
   in a gutter (hidden on a chart under 6rem tall), dates placed by
-  `data-left`, hover columns for the shared chart tooltip
+  `geo "l"`, hover columns for the shared chart tooltip
   (`data-date`, `data-tip-rows`), and a visually hidden table twin
   (`w-twin`). Where rows are fixed a chart claims more than half
   its body, so a later part that no longer fits is not drawn.
@@ -1048,17 +1048,23 @@ Sticky in-page bars offset from `--l-top` (or `--sticky-top` on a
 page without a sub-nav), never a literal header height. On short landscape screens the top bar scrolls
 away, and the token follows it.
 
-### Geometry through data attributes
+### Geometry through classes
 
-CSP forbids inline `style`, so per-element numbers ride
-attributes and app.js applies them through the CSSOM:
-`data-w` (bar fill width, %), `data-h` (height, %; with
-`data-w`, `data-left` and `data-top` it places a treemap tile),
-`data-left` / `data-top` (position, %), `data-rot` (rotation, deg, the element is also
-centered on its point), `data-pad-left` (indent, px). Applied
-at load and again for injected markup. If a number describes
-an element, it goes in one of these, never in a style
-attribute.
+CSP forbids inline `style`, and the page must lay out with
+JavaScript off, so a server-rendered element's numbers ride
+classes from the `geo` template function (ui_geometry.go) that
+geo.css turns back into the value, one class per digit, to a
+tenth: `{{geo "w" .Pct}}` (width, %, held to 0 to 100), `"h"`
+(height, %, same), `"l"` / `"t"` (left / top, %), `"r"`
+(rotation, deg, the element centred on its left/top point).
+Put it in the element's `class` attribute, beside its other
+classes. The value is any Go number or numeric string. If a
+number describes an element, it goes through `geo`, never a
+style attribute or a script.
+
+Markup that script builds writes the same classes: plan.js
+carries a `geo(prop, v)` twin of the template function. Nothing
+sets geometry from data attributes any more.
 
 ### Tooltips
 

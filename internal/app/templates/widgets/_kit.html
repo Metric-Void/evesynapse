@@ -33,9 +33,9 @@
 {{range .Series}}<polyline class="w-line w-s{{.Slot}}" points="{{.Line}}" vector-effect="non-scaling-stroke"/>{{end}}
 {{range .Hits}}<rect class="cdot w-hit" x="{{printf "%.1f" .X}}" y="0" width="{{printf "%.1f" .W}}" height="{{printf "%.0f" $.H}}" tabindex="0" aria-label="{{.Label}}" data-date="{{.Date}}" data-tip-rows="{{.Rows}}"/>{{end}}
 </svg>
-<div class="w-yticks" aria-hidden="true">{{range .YTicks}}<span data-top="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="w-yticks" aria-hidden="true">{{range .YTicks}}<span class="{{geo "t" .Pos}}">{{.Label}}</span>{{end}}</div>
 </div>
-<div class="w-xticks" aria-hidden="true">{{range .XTicks}}<span class="w-x-{{.Anchor}}" data-left="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="w-xticks" aria-hidden="true">{{range .XTicks}}<span class="w-x-{{.Anchor}} {{geo "l" .Pos}}">{{.Label}}</span>{{end}}</div>
 <div class="ctip" hidden></div>
 {{template "w-twin" .Table}}
 </figure>{{end}}
@@ -58,25 +58,25 @@
 {{/* w-segbar (*wSegbar): one whole split into its parts, a thin bar
      with each part's name and figure under it. */}}
 {{define "w-segbar"}}<div class="w-segbar">
-<div class="w-segs" role="img" aria-label="{{.Label}}: {{range $i, $p := .Parts}}{{if $i}}, {{end}}{{$p.Name}} {{$p.Full}} ({{$p.ShareText}}){{end}}">{{range .Parts}}{{if gt .Share 0.0}}<span class="w-seg w-s{{.Slot}}" data-w="{{printf "%.2f" .Share}}" title="{{.Name}}: {{.Full}}, {{.ShareText}}"></span>{{end}}{{end}}</div>
+<div class="w-segs" role="img" aria-label="{{.Label}}: {{range $i, $p := .Parts}}{{if $i}}, {{end}}{{$p.Name}} {{$p.Full}} ({{$p.ShareText}}){{end}}">{{range .Parts}}{{if gt .Share 0.0}}<span class="w-seg w-s{{.Slot}} {{geo "w" .Share}}" title="{{.Name}}: {{.Full}}, {{.ShareText}}"></span>{{end}}{{end}}</div>
 <ul class="w-segkeys" aria-hidden="true">{{range .Parts}}<li><span class="w-sw w-s{{.Slot}}"></span><span class="w-segname">{{.Name}}</span><span class="w-segval" title="{{.Full}}">{{if .Short}}<span class="w-full">{{.Text}}</span><span class="w-short">{{.Short}}</span>{{else}}{{.Text}}{{end}}</span></li>{{end}}</ul>
 </div>{{end}}
 
 {{/* w-segbar-share: w-segbar whose key lines also give each part's
      share of the whole ("78.7%"), for splits read by proportion. */}}
 {{define "w-segbar-share"}}<div class="w-segbar">
-<div class="w-segs" role="img" aria-label="{{.Label}}: {{range $i, $p := .Parts}}{{if $i}}, {{end}}{{$p.Name}} {{$p.Full}} ({{$p.ShareText}}){{end}}">{{range .Parts}}{{if gt .Share 0.0}}<span class="w-seg w-s{{.Slot}}" data-w="{{printf "%.2f" .Share}}" title="{{.Name}}: {{.Full}}, {{.ShareText}}"></span>{{end}}{{end}}</div>
+<div class="w-segs" role="img" aria-label="{{.Label}}: {{range $i, $p := .Parts}}{{if $i}}, {{end}}{{$p.Name}} {{$p.Full}} ({{$p.ShareText}}){{end}}">{{range .Parts}}{{if gt .Share 0.0}}<span class="w-seg w-s{{.Slot}} {{geo "w" .Share}}" title="{{.Name}}: {{.Full}}, {{.ShareText}}"></span>{{end}}{{end}}</div>
 <ul class="w-segkeys" aria-hidden="true">{{range .Parts}}<li><span class="w-sw w-s{{.Slot}}"></span><span class="w-segname" title="{{.Name}}">{{.Name}}</span><span class="w-segshare">{{.ShareText}}</span><span class="w-segval" title="{{.Full}}">{{if .Short}}<span class="w-full">{{.Text}}</span><span class="w-short">{{.Short}}</span>{{else}}{{.Text}}{{end}}</span></li>{{end}}</ul>
 </div>{{end}}
 
 {{/* w-rank (*wRanked): ranked bars, largest first. The list fits its
      card like any list (data-w-fit) and ends in "N more". */}}
-{{define "w-rank"}}<ol class="w-rank" data-w-fit aria-label="{{.Label}}">{{range .Rows}}<li><span class="w-rank-name">{{if .Link}}{{.Link}}{{else}}{{.Name}}{{end}}</span><span class="w-rank-val" title="{{.Full}}">{{.Text}}</span><span class="w-rank-bar" aria-hidden="true"><span class="w-s1" data-w="{{printf "%.1f" .Pct}}"></span></span></li>{{end}}</ol>{{end}}
+{{define "w-rank"}}<ol class="w-rank" data-w-fit aria-label="{{.Label}}">{{range .Rows}}<li><span class="w-rank-name">{{if .Link}}{{.Link}}{{else}}{{.Name}}{{end}}</span><span class="w-rank-val" title="{{.Full}}">{{.Text}}</span><span class="w-rank-bar" aria-hidden="true"><span class="w-s1 {{geo "w" .Pct}}"></span></span></li>{{end}}</ol>{{end}}
 
 {{/* w-meters: name, bar and figure rows (slots used of available,
      queue length, fuel days). Each row has .Name, .Pct (0 to 100),
      .Text and .Tone ("", "warn" or "bad"); the rows fit like a list. */}}
-{{define "w-meters"}}<ul class="w-meters" data-w-fit>{{range .}}<li class="{{.Tone}}"><span class="w-meter-name">{{.Name}}</span><span class="w-meter-val">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span></li>{{end}}</ul>{{end}}
+{{define "w-meters"}}<ul class="w-meters" data-w-fit>{{range .}}<li class="{{.Tone}}"><span class="w-meter-name">{{.Name}}</span><span class="w-meter-val">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span></li>{{end}}</ul>{{end}}
 
 {{/* w-more is not a partial: home.js writes the "3 more on the Jobs
      page" line after every data-w-fit list that has rows it does not
@@ -100,9 +100,9 @@
 {{template "w-bar-marks" .}}
 {{range .Hits}}<rect class="cdot w-hit" x="{{printf "%.1f" .X}}" y="0" width="{{printf "%.1f" .W}}" height="{{printf "%.0f" $.H}}" tabindex="0" aria-label="{{.Label}}" data-date="{{.Date}}" data-tip-rows="{{.Rows}}"/>{{end}}
 </svg>
-<div class="w-yticks" aria-hidden="true">{{range .YTicks}}<span data-top="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="w-yticks" aria-hidden="true">{{range .YTicks}}<span class="{{geo "t" .Pos}}">{{.Label}}</span>{{end}}</div>
 </div>
-<div class="w-xticks" aria-hidden="true">{{range .XTicks}}<span class="w-x-{{.Anchor}}" data-left="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="w-xticks" aria-hidden="true">{{range .XTicks}}<span class="w-x-{{.Anchor}} {{geo "l" .Pos}}">{{.Label}}</span>{{end}}</div>
 <div class="ctip" hidden></div>
 {{template "w-twin" .Table}}
 </figure>{{end}}

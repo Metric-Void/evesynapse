@@ -275,6 +275,9 @@ type reportSeg struct {
 	N     int    `json:"n"`
 	Pct   int    `json:"pct"`
 	Class string `json:"class"`
+	// W is the exact share the strip draws, in percent; a card stored
+	// before it existed draws from Pct.
+	W float64 `json:"w,omitempty"`
 }
 
 type channelView struct {

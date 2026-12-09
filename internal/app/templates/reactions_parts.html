@@ -133,7 +133,7 @@
 {{define "rx-breakdown-body"}}
 {{if .Bars}}
 <div class="rx-bar-track" aria-hidden="true">
-  {{range .Bars}}<span class="rx-bar-seg {{.Cls}}" data-w="{{.W}}" title="{{.Label}}: {{.Value}} ({{.Pct}})"></span>{{end}}
+  {{range .Bars}}<span class="rx-bar-seg {{.Cls}} {{geo "w" .W}}" title="{{.Label}}: {{.Value}} ({{.Pct}})"></span>{{end}}
 </div>
 <div class="rx-bar-legend">
   {{range .Bars}}<span class="rx-bar-leg"><i class="rx-bar-dot {{.Cls}}"></i>{{.Label}} <small>{{.Pct}}</small></span>{{end}}

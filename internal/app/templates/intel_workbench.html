@@ -100,7 +100,7 @@
           <div><span class="wb-num wb-dep">{{.Deploy}}</span><span class="wb-num-l">Deployables</span></div>
         </div>
         <div class="wb-bar" role="img" aria-label="On grid {{.OnGrid}}, off grid {{.OffGrid}}, deployables {{.Deploy}}">
-          <span class="wb-bar-on" data-w="{{.BarOn}}"></span><span class="wb-bar-off" data-w="{{.BarOff}}"></span><span class="wb-bar-dep" data-w="{{.BarDep}}"></span>
+          <span class="wb-bar-on {{geo "w" .BarOn}}"></span><span class="wb-bar-off {{geo "w" .BarOff}}"></span><span class="wb-bar-dep {{geo "w" .BarDep}}"></span>
         </div>
         <p class="wb-box-foot">Point-Blank (&lt;50 km): <strong>{{.PointBlank}} hulls</strong>
           <button type="button" class="wb-mini" data-wb-grid="all">Show all</button></p>

@@ -47,12 +47,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   <div class="fit-mhead-bars">
     <div class="fit-bar-row{{if .CPU.Over}} over{{else}} good{{end}}">
       <span class="fit-bar-label">CPU</span>
-      <span class="fit-bar"><span data-w="{{printf "%.1f" .CPU.Pct}}"></span></span>
+      <span class="fit-bar"><span class="{{geo "w" .CPU.Pct}}"></span></span>
       <span class="fit-bar-nums" data-fit-fig="cpu">{{.CPU.Used}} / {{.CPU.Max}}</span>
     </div>
     <div class="fit-bar-row{{if .Powergrid.Over}} over{{else}} good{{end}}">
       <span class="fit-bar-label">Powergrid</span>
-      <span class="fit-bar"><span data-w="{{printf "%.1f" .Powergrid.Pct}}"></span></span>
+      <span class="fit-bar"><span class="{{geo "w" .Powergrid.Pct}}"></span></span>
       <span class="fit-bar-nums" data-fit-fig="pg">{{.Powergrid.Used}} / {{.Powergrid.Max}}</span>
     </div>
   </div>
@@ -93,14 +93,14 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   {{with .Visual.Holo}}<div class="fit-vship fit-vship-holo"><button type="button" class="fit-vship-info" data-fit-info="{{$.Visual.ShipID}}" title="Ship details{{if not .Static}}. Drag to turn it{{end}}"><svg class="fit-holo-still" viewBox="{{.ViewBox}}" role="img" aria-label="{{$.Visual.ShipName}} details">{{range .Parts}}<use href="{{.Still}}" transform="{{.Translate}}"/>{{end}}</svg>{{if not .Static}}<canvas class="fit-holo" data-holo="{{.Data}}" aria-hidden="true"></canvas>{{end}}</button></div>
   {{else}}<div class="fit-vship"><button type="button" class="fit-vship-info" data-fit-info="{{.Visual.ShipID}}" title="Ship details"><img src="{{typeRender .Visual.ShipID 512}}" alt="{{.Visual.ShipName}} details" draggable="false"></button></div>{{end}}
   {{range .Visual.Labels}}
-  <div class="fit-vlabel" data-left="{{printf "%.1f" .X}}" data-top="{{printf "%.1f" .Y}}" aria-hidden="true">{{.Text}}</div>
+  <div class="fit-vlabel {{geo "l" .X}} {{geo "t" .Y}}" aria-hidden="true">{{.Text}}</div>
   {{end}}
   {{range .Visual.Separators}}
-  <div class="fit-vsep" data-left="{{printf "%.1f" .X}}" data-top="{{printf "%.1f" .Y}}" data-rot="{{printf "%.0f" .Rot}}" aria-hidden="true"></div>
+  <div class="fit-vsep {{geo "l" .X}} {{geo "t" .Y}} {{geo "r" .Rot}}" aria-hidden="true"></div>
   {{end}}
   {{range .Visual.Slots}}
-  {{if $.ReadOnly}}{{if .Filled}}<span class="fit-vslot filled{{if .State}} st-{{.State}}{{end}}" data-left="{{printf "%.1f" .X}}" data-top="{{printf "%.1f" .Y}}" data-tip-type="{{.TypeID}}" data-tip-name="{{.Name}}" data-tip-sub="{{.GroupLabel}}" data-tip-meta="{{.Meta}}" data-tip-lines="{{.TipLines}}"{{if .ChargeName}} data-tip-charge="Loaded: {{.ChargeName}}"{{end}}><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="{{.Name}}" draggable="false">{{if .ChargeID}}<span class="fit-vammo"><img src="https://images.evetech.net/types/{{.ChargeID}}/icon?size=32" alt="{{.ChargeName}}" draggable="false"></span>{{end}}</span>{{else}}<span class="fit-vslot" data-left="{{printf "%.1f" .X}}" data-top="{{printf "%.1f" .Y}}" aria-hidden="true"></span>{{end}}{{else}}
-  <button type="button" class="fit-vslot{{if .Filled}} filled{{end}}{{if .State}} st-{{.State}}{{end}}" data-left="{{printf "%.1f" .X}}" data-top="{{printf "%.1f" .Y}}"{{if .Filled}} data-fit-vslot="{{.TypeID}}" data-v-index="{{.Index}}" data-v-ordinal="{{.Ordinal}}" data-v-family="{{.GroupKey}}" data-tip-key="{{.TipKey}}" data-tip-type="{{.TypeID}}" data-tip-name="{{.Name}}" data-tip-sub="{{.GroupLabel}}" data-tip-meta="{{.Meta}}" data-tip-cpu="{{.CPU}}" data-tip-pg="{{.PG}}" data-tip-stat="{{.Stat}}" data-tip-lines="{{.TipLines}}"{{if .State}} data-tip-state="{{.State}}"{{end}}{{if .StatesCSV}} data-tip-states="{{.StatesCSV}}"{{end}}{{if .ChargeName}} data-tip-charge="Loaded: {{.ChargeName}}"{{end}}{{else}}data-fit-add="{{.GroupKey}}" data-v-index="{{.Index}}" data-v-family="{{.GroupKey}}" title="Add {{.GroupLabel}}"{{end}}>
+  {{if $.ReadOnly}}{{if .Filled}}<span class="fit-vslot filled{{if .State}} st-{{.State}}{{end}} {{geo "l" .X}} {{geo "t" .Y}}" data-tip-type="{{.TypeID}}" data-tip-name="{{.Name}}" data-tip-sub="{{.GroupLabel}}" data-tip-meta="{{.Meta}}" data-tip-lines="{{.TipLines}}"{{if .ChargeName}} data-tip-charge="Loaded: {{.ChargeName}}"{{end}}><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="{{.Name}}" draggable="false">{{if .ChargeID}}<span class="fit-vammo"><img src="https://images.evetech.net/types/{{.ChargeID}}/icon?size=32" alt="{{.ChargeName}}" draggable="false"></span>{{end}}</span>{{else}}<span class="fit-vslot {{geo "l" .X}} {{geo "t" .Y}}" aria-hidden="true"></span>{{end}}{{else}}
+  <button type="button" class="fit-vslot{{if .Filled}} filled{{end}}{{if .State}} st-{{.State}}{{end}} {{geo "l" .X}} {{geo "t" .Y}}"{{if .Filled}} data-fit-vslot="{{.TypeID}}" data-v-index="{{.Index}}" data-v-ordinal="{{.Ordinal}}" data-v-family="{{.GroupKey}}" data-tip-key="{{.TipKey}}" data-tip-type="{{.TypeID}}" data-tip-name="{{.Name}}" data-tip-sub="{{.GroupLabel}}" data-tip-meta="{{.Meta}}" data-tip-cpu="{{.CPU}}" data-tip-pg="{{.PG}}" data-tip-stat="{{.Stat}}" data-tip-lines="{{.TipLines}}"{{if .State}} data-tip-state="{{.State}}"{{end}}{{if .StatesCSV}} data-tip-states="{{.StatesCSV}}"{{end}}{{if .ChargeName}} data-tip-charge="Loaded: {{.ChargeName}}"{{end}}{{else}}data-fit-add="{{.GroupKey}}" data-v-index="{{.Index}}" data-v-family="{{.GroupKey}}" title="Add {{.GroupLabel}}"{{end}}>
     {{if .Filled}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="{{.Name}}" draggable="false">{{if .ChargeID}}<span class="fit-vammo" data-fit-ammo="{{.TypeID}}" data-fit-ammo-index="{{.Ordinal}}" title="Loaded: {{.ChargeName}}. Click to change it"><img src="https://images.evetech.net/types/{{.ChargeID}}/icon?size=32" alt="{{.ChargeName}}" draggable="false"></span>{{end}}{{else}}<span aria-hidden="true">+</span>{{end}}
   </button>
   {{end}}
@@ -270,17 +270,17 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       <h5>Fitting</h5>
       <div class="fit-bar-row{{if .Powergrid.Over}} over{{else}} good{{end}}">
         <span class="fit-bar-label k-powergrid">{{template "fit-g" "powergrid"}}Powergrid</span>
-        <span class="fit-bar"><span data-w="{{printf "%.1f" .Powergrid.Pct}}"></span></span>
+        <span class="fit-bar"><span class="{{geo "w" .Powergrid.Pct}}"></span></span>
         <span class="fit-bar-nums" data-fit-fig="pg">{{.Powergrid.Used}} of {{.Powergrid.Max}} ({{.Powergrid.Left}} left)</span>
       </div>
       <div class="fit-bar-row{{if .CPU.Over}} over{{else}} good{{end}}">
         <span class="fit-bar-label k-cpu">{{template "fit-g" "cpu"}}CPU</span>
-        <span class="fit-bar"><span data-w="{{printf "%.1f" .CPU.Pct}}"></span></span>
+        <span class="fit-bar"><span class="{{geo "w" .CPU.Pct}}"></span></span>
         <span class="fit-bar-nums" data-fit-fig="cpu">{{.CPU.Used}} of {{.CPU.Max}} ({{.CPU.Left}} left)</span>
       </div>
       {{if ne .Calib.Max "0"}}<div class="fit-bar-row{{if .Calib.Over}} over{{else}} good{{end}}">
         <span class="fit-bar-label k-calibration">{{template "fit-g" "calibration"}}Calibration</span>
-        <span class="fit-bar"><span data-w="{{printf "%.1f" .Calib.Pct}}"></span></span>
+        <span class="fit-bar"><span class="{{geo "w" .Calib.Pct}}"></span></span>
         <span class="fit-bar-nums" data-fit-fig="cal">{{.Calib.Used}} of {{.Calib.Max}} ({{.Calib.Left}} left)</span>
       </div>{{end}}
       <dl class="fit-kv">
@@ -413,7 +413,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{$fold := and (eq $group.Key "cargo") (gt (len $group.Chips) 5)}}
     <div class="fit-group{{if $fold}} fit-fold{{end}}" data-fit-group="{{$group.Key}}" data-fit-used="{{$group.Used}}" data-fit-max="{{$group.Max}}">
       <h4><span>{{.Label}}</span>{{if .HasMax}} <small class="fit-count{{if .Over}} fit-over{{end}}">{{.Used}}/{{.Max}}{{if .Over}}, doesn't fit{{end}}</small>{{end}}</h4>
-      {{with .Gauges}}<div class="fit-drone-gauges">{{range .}}<div class="fit-bar-row fit-gauge-row{{if .Over}} over{{else}} good{{end}}"><span class="fit-bar-label">{{.Label}}</span><span class="fit-bar"><span data-w="{{printf "%.1f" .Pct}}"></span></span><span class="fit-bar-nums">{{.Used}} / {{.Max}}</span></div>{{end}}</div>{{end}}
+      {{with .Gauges}}<div class="fit-drone-gauges">{{range .}}<div class="fit-bar-row fit-gauge-row{{if .Over}} over{{else}} good{{end}}"><span class="fit-bar-label">{{.Label}}</span><span class="fit-bar"><span class="{{geo "w" .Pct}}"></span></span><span class="fit-bar-nums">{{.Used}} / {{.Max}}</span></div>{{end}}</div>{{end}}
       {{with .Limits}}<div class="fit-ftr-limits">{{range .}}<span class="fit-ftr-limit{{if .Full}} full{{end}}{{if .Over}} over{{end}}">{{.Label}} <b>{{.Value}}</b></span>{{end}}</div>{{end}}
       <div class="fit-chips">
         {{range .Chips}}

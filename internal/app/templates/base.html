@@ -48,6 +48,7 @@
 <link rel="stylesheet" href="/static/bg.css?v={{.AssetVersion}}">
 {{if assetsBase}}<link rel="stylesheet" href="/static/wallpapers-cdn.css?v={{.AssetVersion}}"><script src="/static/assets-probe.js?v={{.AssetVersion}}"></script>{{end}}
 <link rel="stylesheet" href="/static/layout.css?v={{.AssetVersion}}">
+<link rel="stylesheet" href="/static/geo.css?v={{.AssetVersion}}">
 {{if eq .NavPage "home.html"}}<link rel="stylesheet" href="/static/home.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "planner.html") (eq .NavPage "industry.html")}}<link rel="stylesheet" href="/static/plan.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "planner.html") (eq .NavPage "reactions_plan.html")}}<link rel="stylesheet" href="/static/chainmap.css?v={{.AssetVersion}}">{{end}}

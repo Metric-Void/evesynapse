@@ -39,14 +39,14 @@
   <span class="w-lead-value"{{if .Efficiency}} title="{{.Killed}} ISK destroyed, {{.Lost}} ISK lost"{{end}}>{{if .Efficiency}}{{.Efficiency}}{{else}}<small>No ISK valued yet</small>{{end}}</span>
   <span class="w-lead-sub">{{.Kills}} {{.KillWord}}, {{.Losses}} {{.LossWord}}{{if .Unpriced}}, {{.Unpriced}} not valued yet{{end}}</span>
 </div>
-{{if .Efficiency}}<span class="l-meter w-meter kl-meter {{.Tone}}" title="{{.Killed}} ISK destroyed, {{.Lost}} ISK lost"><span data-w="{{printf "%.1f" .Pct}}"></span></span>{{end}}
+{{if .Efficiency}}<span class="l-meter w-meter kl-meter {{.Tone}}" title="{{.Killed}} ISK destroyed, {{.Lost}} ISK lost"><span class="{{geo "w" .Pct}}"></span></span>{{end}}
 </div>{{end}}
 
 {{define "w-kills-tile"}}<div class="l-stat w-tile">
   <span class="l-stat-label">Last {{.Window}}</span>
   <span class="l-stat-value">{{if .Efficiency}}{{.Efficiency}} <small>ISK efficiency</small>{{else}}<small>No ISK valued yet</small>{{end}}</span>
   <span class="l-stat-sub">{{.Kills}} {{.KillWord}}{{with .Killed}} ({{.}} ISK){{end}}, {{.Losses}} {{.LossWord}}{{with .Lost}} ({{.}} ISK){{end}}{{if .Unpriced}}, {{.Unpriced}} not valued yet{{end}}</span>
-  {{if .Efficiency}}<span class="l-meter w-meter kl-meter {{.Tone}}" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span>{{end}}
+  {{if .Efficiency}}<span class="l-meter w-meter kl-meter {{.Tone}}" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span>{{end}}
 </div>{{end}}
 
 {{/* The latest kills and losses (given the card); losses carry the bad

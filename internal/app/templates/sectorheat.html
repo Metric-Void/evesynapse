@@ -17,11 +17,11 @@
 
 {{define "sectorheat-boxes"}}
   {{range .Sectors}}
-  <section class="hm-sector" role="listitem" data-left="{{.Left}}" data-top="{{.Top}}" data-w="{{.W}}" data-h="{{.H}}" aria-label="{{.Label}}">
+  <section class="hm-sector {{geo "l" .Left}} {{geo "t" .Top}} {{geo "w" .W}} {{geo "h" .H}}" role="listitem" aria-label="{{.Label}}">
     <div class="hm-sector-head">{{if .Href}}<a href="{{.Href}}" title="Zoom into {{.Label}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}{{if .Change}}<span class="mt-chg {{.Dir}}">{{.Change}}</span>{{end}}</div>
     <div class="hm-tiles">
       {{range .Tiles}}
-      <a class="hm-tile {{.Heat}}{{if .Shock}} hm-shock{{end}}{{if .Picked}} on{{end}}" href="{{.Href}}" data-type-id="{{.TypeID}}" data-v="{{printf "%.2f" .SortMark}}"{{if $.Pick}} data-l-step="in"{{end}} data-left="{{.Left}}" data-top="{{.Top}}" data-w="{{.W}}" data-h="{{.H}}" data-search="{{.Name}} {{.Sector}}" data-tip-hover data-tip-name="{{.Name}}" data-tip-sub="{{.Sector}}" data-tip-lines="{{.TipLines}}"{{if .Shock}} data-tip-note="{{.ShockText}}"{{end}} title="{{.Name}}: {{if .Value}}{{.Value}} ({{$.ColorLabel}}), {{end}}estimated value {{.Mark}} ISK, {{.ISKTraded}} ISK traded in 7 days{{if .Shock}}. {{.ShockText}}{{end}}">
+      <a class="hm-tile {{.Heat}}{{if .Shock}} hm-shock{{end}}{{if .Picked}} on{{end}} {{geo "l" .Left}} {{geo "t" .Top}} {{geo "w" .W}} {{geo "h" .H}}" href="{{.Href}}" data-type-id="{{.TypeID}}" data-v="{{printf "%.2f" .SortMark}}"{{if $.Pick}} data-l-step="in"{{end}} data-search="{{.Name}} {{.Sector}}" data-tip-hover data-tip-name="{{.Name}}" data-tip-sub="{{.Sector}}" data-tip-lines="{{.TipLines}}"{{if .Shock}} data-tip-note="{{.ShockText}}"{{end}} title="{{.Name}}: {{if .Value}}{{.Value}} ({{$.ColorLabel}}), {{end}}estimated value {{.Mark}} ISK, {{.ISKTraded}} ISK traded in 7 days{{if .Shock}}. {{.ShockText}}{{end}}">
         {{if .ShowName}}<span class="hm-name">{{.Name}}</span>{{end}}
         {{if .ShowFigures}}<span class="hm-val">{{if .Value}}{{.Value}}{{else}}no change yet{{end}}</span>{{if .ShowName}}<span class="hm-mark">{{.MarkShort}} ISK</span>{{end}}{{end}}
         {{if and .Shock .ShowName}}<span class="hm-badge">{{.ShockBadge}}</span>{{end}}

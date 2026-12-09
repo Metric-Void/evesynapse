@@ -37,7 +37,7 @@
 {{/* One planet: its name, how many extractors stop together, when,
      and how far the run has gone (when the layout says when it
      started). */}}
-{{define "w-pi-row"}}<span class="w-pi-planet">{{.Planet}}{{if gt .Count 1}} <small>{{.Count}} extractors</small>{{end}}</span>{{if .Expired}}<span class="w-pi-when bad" title="Stopped {{.Expires}}">Stopped</span>{{else}}<span class="w-pi-when {{.Tone}} countdown" data-finish="{{.ExpiresRaw}}" title="Stops {{.Expires}}">{{.Left}}</span>{{end}}{{if .HasCycle}}<span class="l-meter w-meter w-pi-cycle {{.Tone}}" title="{{printf "%.0f" .CyclePct}}% of this run done"><span data-w="{{printf "%.1f" .CyclePct}}"></span></span>{{end}}{{end}}
+{{define "w-pi-row"}}<span class="w-pi-planet">{{.Planet}}{{if gt .Count 1}} <small>{{.Count}} extractors</small>{{end}}</span>{{if .Expired}}<span class="w-pi-when bad" title="Stopped {{.Expires}}">Stopped</span>{{else}}<span class="w-pi-when {{.Tone}} countdown" data-finish="{{.ExpiresRaw}}" title="Stops {{.Expires}}">{{.Left}}</span>{{end}}{{if .HasCycle}}<span class="l-meter w-meter w-pi-cycle {{.Tone}}" title="{{printf "%.0f" .CyclePct}}% of this run done"><span class="{{geo "w" .CyclePct}}"></span></span>{{end}}{{end}}
 
 {{/* The live summary: colonies, stopped extractors, and the way to the
      Planetary Industry page. */}}
@@ -49,7 +49,7 @@
      left edge, a legend for the states it shows, and its table twin. */}}
 {{define "w-pi-track"}}<figure class="w-pi-track">
 <figcaption class="w-legend">{{range .Tones}}<span class="w-key"><span class="w-pi-dot w-pi-{{or .Tone "ok"}}" aria-hidden="true"></span>{{.Name}}</span>{{end}}</figcaption>
-<div class="w-pi-line" aria-hidden="true"><span class="w-pi-day" data-left="33.3"></span><span class="w-pi-day" data-left="66.7"></span>{{range .Marks}}<span class="w-pi-mark w-pi-{{or .Tone "ok"}}" data-left="{{printf "%.1f" .Left}}" data-top="{{printf "%.0f" .Top}}" title="{{.Label}}"></span>{{end}}</div>
-<div class="w-xticks w-pi-ticks" aria-hidden="true">{{range .Ticks}}<span class="w-x-{{.Anchor}}" data-left="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="w-pi-line" aria-hidden="true"><span class="w-pi-day {{geo "l" 33.3}}"></span><span class="w-pi-day {{geo "l" 66.7}}"></span>{{range .Marks}}<span class="w-pi-mark w-pi-{{or .Tone "ok"}} {{geo "l" .Left}} {{geo "t" .Top}}" title="{{.Label}}"></span>{{end}}</div>
+<div class="w-xticks w-pi-ticks" aria-hidden="true">{{range .Ticks}}<span class="w-x-{{.Anchor}} {{geo "l" .Pos}}">{{.Label}}</span>{{end}}</div>
 {{template "w-twin" .Table}}
 </figure>{{end}}

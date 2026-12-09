@@ -59,12 +59,12 @@
   {{if .Any}}
   {{template "pilot-tiles" .}}
   <div class="pi-cols">
-    {{if .Ships}}<div class="l-panel pi-panel"><h3>Flies</h3><ol class="pi-bars">{{range .Ships}}<li><span class="pi-bar" data-w="{{.Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="pi-n">{{.Name}}</span><span class="pi-c">{{if .Text}}{{.Text}}{{else}}{{.N}}{{end}}</span></li>{{end}}</ol></div>{{end}}
-    {{if .Systems}}<div class="l-panel pi-panel"><h3>Hunts in</h3><ol class="pi-bars">{{range .Systems}}<li><span class="pi-bar" data-w="{{.Pct}}"></span><span class="pi-n"><span class="sec sec-{{.SecTier}}">{{.SecText}}</span> <a href="/map/?system={{.ID}}">{{.Name}}</a></span><span class="pi-c">{{.N}} <small class="muted">{{.Ago}}</small></span></li>{{end}}</ol></div>{{end}}
+    {{if .Ships}}<div class="l-panel pi-panel"><h3>Flies</h3><ol class="pi-bars">{{range .Ships}}<li><span class="pi-bar {{geo "w" .Pct}}"></span><img src="https://images.evetech.net/types/{{.ID}}/icon?size=32" alt="" width="20" height="20" loading="lazy"><span class="pi-n">{{.Name}}</span><span class="pi-c">{{if .Text}}{{.Text}}{{else}}{{.N}}{{end}}</span></li>{{end}}</ol></div>{{end}}
+    {{if .Systems}}<div class="l-panel pi-panel"><h3>Hunts in</h3><ol class="pi-bars">{{range .Systems}}<li><span class="pi-bar {{geo "w" .Pct}}"></span><span class="pi-n"><span class="sec sec-{{.SecTier}}">{{.SecText}}</span> <a href="/map/?system={{.ID}}">{{.Name}}</a></span><span class="pi-c">{{.N}} <small class="muted">{{.Ago}}</small></span></li>{{end}}</ol></div>{{end}}
   </div>
   {{if .Hours}}<div class="l-panel pi-panel">
     <h3>Active hours <small class="muted">{{.Peak}}</small></h3>
-    <ol class="pi-hours" aria-label="Kills by hour, EVE time">{{range .Hours}}<li title="{{printf "%02d" .Hour}}:00 EVE · {{.N}}"><span class="pi-hour" data-w="{{.Pct}}"></span></li>{{end}}</ol>
+    <ol class="pi-hours" aria-label="Kills by hour, EVE time">{{range .Hours}}<li title="{{printf "%02d" .Hour}}:00 EVE · {{.N}}"><span class="pi-hour {{geo "h" .Pct}}"></span></li>{{end}}</ol>
     <p class="pi-hours-axis muted"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></p>
   </div>{{end}}
   {{if .Companions}}<div class="l-panel pi-panel">

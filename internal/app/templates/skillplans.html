@@ -189,7 +189,7 @@
 {{with .Timeline}}
 <figure class="sp-timeline">
   <svg class="sp-tl-bar" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">{{range .Segments}}<rect class="sp-seg{{if not .Direct}} pre{{end}}" x="{{.X}}" y="0" width="{{.W}}" height="18"><title>{{.Title}}</title></rect>{{end}}</svg>
-  <div class="sp-tl-ticks" aria-hidden="true">{{range .Ticks}}<span class="sp-tick" data-left="{{.Left}}">{{.Label}}</span>{{end}}</div>
+  <div class="sp-tl-ticks" aria-hidden="true">{{range .Ticks}}<span class="sp-tick {{geo "l" .Left}}">{{.Label}}</span>{{end}}</div>
   <figcaption class="visually-hidden">The plan's training order drawn to scale, {{.Total}} in all.</figcaption>
 </figure>
 {{end}}

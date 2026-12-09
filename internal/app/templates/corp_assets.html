@@ -40,7 +40,7 @@
         <a class="diritem{{if eq .ID $pick}} on{{end}}" href="/corporations/assets/?character={{$ca.CharacterID}}&amp;loc={{.ID}}" data-name="{{.Title}}" data-l-step="in"{{if eq .ID $pick}} aria-current="true"{{end}}>
           <span class="dir-top"><span class="dir-name">{{.Title}}</span></span>
           <span class="dir-sub">{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}</span>
-          <span class="sharebar"><span class="fill" data-w="{{.Share}}"></span></span>
+          <span class="sharebar"><span class="fill {{geo "w" .Share}}"></span></span>
         </a>
         {{end}}
       </div>

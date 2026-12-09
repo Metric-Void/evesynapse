@@ -1010,7 +1010,7 @@ func TestDemoFleetReportOpensAsAnExplorer(t *testing.T) {
 	body := rec.Body.String()
 	mustContain(t, "explorer", body, `data-fleet-zoom`, `id="fl-zoom-data"`, `id="bt-hover-data" data-side="fleet"`,
 		`class="bt-ev bt-ev-`, `id="bt-moment-h"`, "Kills and losses", "Weapons and how they landed",
-		`class="bt-who spark-hover bt-tipped"`, `class="fl-x-pin spark-hover"`, `class="bt-mspark`, `class="bt-find-k"`)
+		`class="bt-who spark-hover bt-tipped"`, `class="fl-x-pin spark-hover gl`, `class="bt-mspark`, `class="bt-find-k"`)
 	if strings.Contains(body, "/intel/kill/") {
 		t.Error("the demo's invented killmails link to killboard pages")
 	}

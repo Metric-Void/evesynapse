@@ -42,7 +42,7 @@
 .pi-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
 .pi-bars { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.2rem; }
 .pi-bars li { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.28rem 0.5rem; border-radius: var(--r-xs); overflow: hidden; font-size: var(--fs-sm); }
-.pi-bar { position: absolute; inset: 0 auto 0 0; width: var(--w, 0%); background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
+.pi-bar { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
 .pi-bars img { position: relative; flex: none; border-radius: var(--r-xs); }
 .pi-n { position: relative; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pi-c { position: relative; flex: none; color: var(--text-bright); font-variant-numeric: tabular-nums; }
@@ -50,7 +50,7 @@
 /* Active hours: 24 columns, the busiest full height. */
 .pi-hours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 2px; height: 3.5rem; margin: 0; padding: 0; list-style: none; }
 .pi-hours li { position: relative; height: 100%; border-radius: 2px; background: var(--row-alt); }
-.pi-hour { position: absolute; inset: auto 0 0 0; height: var(--w, 0%); border-radius: 2px; background: var(--accent); }
+.pi-hour { position: absolute; inset: auto 0 0 0; border-radius: 2px; background: var(--accent); }
 .pi-hours-axis { display: flex; justify-content: space-between; margin: 0.2rem 0 0; font-size: var(--fs-2xs); }
 
 .pi-mates, .pi-kills { margin: 0; padding: 0; list-style: none; }

@@ -1,6 +1,6 @@
 /* Sector HMAP (/market/heatmap/): a hub region's market as a treemap of
-   sectors. Tiles are placed by data-left / data-top / data-w / data-h
-   (percent, applied by app.js); this sheet styles what they look like.
+   sectors. Tiles are placed by geo classes (percent, geo.css); this
+   sheet styles what they look like.
    Colors step from the status tokens, so the colorblind schemes carry
    over: --kept for a rise, --lost for a fall. */
 

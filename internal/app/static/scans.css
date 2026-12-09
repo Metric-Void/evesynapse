@@ -319,7 +319,7 @@ details > .sc-pilots { margin-left: 2.2rem; }
    proportional segments of the stored totals. */
 .sc-strips { display: flex; flex-direction: column; gap: 0.6rem; }
 .sc-strip { display: flex; height: 1.05rem; border-radius: var(--r-xs); overflow: hidden; background: var(--row-alt); }
-.sc-seg { display: block; min-width: 2px; flex: var(--n, 1) 1 0; }
+.sc-seg { display: block; min-width: 2px; flex: none; }
 .sc-tone-0 { background: #ff6a1a; }
 .sc-tone-1 { background: #e0301c; }
 .sc-tone-2 { background: #ff9a3c; }

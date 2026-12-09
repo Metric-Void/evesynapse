@@ -197,5 +197,5 @@ func TestFitPolishSimRender(t *testing.T) {
 	mustContain(t, "/fittings/simulate/ (drones)", body,
 		`data-fit-group="drone"`, "Drone bandwidth", "20 / 25 Mbit/s",
 		"Drone bay", "10 / 30 m³",
-		`class="fit-drone-gauges"`, `data-w="80.0"`, `data-w="33.3"`)
+		`class="fit-drone-gauges"`, `class="gw gw-t8"`, `class="gw gw-t3 gw-u3 gw-d3"`)
 }

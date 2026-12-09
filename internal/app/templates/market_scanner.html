@@ -56,9 +56,9 @@
         <td><span class="sc-station">{{if .SecKnown}}<span class="sec sec-{{.SecTier}} dir-sec">{{.SecText}}</span>{{end}}{{placeLink .Station}}</span></td>
         <td class="mt-num">{{.BestBuy}}</td>
         <td class="mt-num">{{.BestSell}}</td>
-        <td class="mt-num"><span class="sc-val">{{.SpreadPct}}</span>{{if .SpreadEst}} <small title="Broker fee estimated: this station's fee is not on file">est.</small>{{end}}<span class="sc-meter"><i data-w="{{.SpreadW}}"></i></span></td>
+        <td class="mt-num"><span class="sc-val">{{.SpreadPct}}</span>{{if .SpreadEst}} <small title="Broker fee estimated: this station's fee is not on file">est.</small>{{end}}<span class="sc-meter"><i class="{{geo "w" .SpreadW}}"></i></span></td>
         <td class="mt-num">{{.DailyVolume}}</td>
-        <td class="mt-num mk-gold"><span class="sc-val">{{.DailyProfit}}</span><span class="sc-meter sc-profit"><i data-w="{{.ProfitW}}"></i></span></td>
+        <td class="mt-num mk-gold"><span class="sc-val">{{.DailyProfit}}</span><span class="sc-meter sc-profit"><i class="{{geo "w" .ProfitW}}"></i></span></td>
       </tr>
     {{end}}
     </tbody>
