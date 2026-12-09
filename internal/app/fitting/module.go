@@ -61,6 +61,7 @@ var Module = module.Module{
 		r.With(deps.AnonSim()).Post("/fittings/export/", h((*tool).handleFitExport))
 		r.With(deps.AnonPages()).Get("/fittings/picker.json", h((*tool).handleFitPickerJSON))
 		r.With(deps.AnonPages()).Get("/fittings/browse.json", h((*tool).handleFitBrowseJSON))
+		r.With(deps.AnonPages()).Get("/fittings/ship-stats.json", h((*tool).handleFitShipStatsJSON))
 		auth := r.With(deps.RequireAuth())
 		auth.Get("/fittings/saved/", h((*tool).handleFittingsSaved))
 		auth.Get("/fittings/clones.json", h((*tool).handleFitClonesJSON))

@@ -1125,3 +1125,12 @@ html:not(.js) .fit-panel-more { display: none; }
 .fit-stats .fit-kv-2 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 0.35rem 1rem; }
 .fit-stats .fit-kv-2 > div { flex-direction: column; justify-content: flex-start; gap: 0; border-bottom: 0; }
 .fit-stats .fit-kv-2 dd { text-align: left; }
+/* --- time to lock ---
+   The Lock range tile's chart: lock time against signature on a log
+   scale, with the targets it points out marked on the curve. */
+.fit-lock-line { stroke: var(--k-targeting); }
+.fit-lock-dot { fill: var(--k-targeting); stroke: var(--input-bg); stroke-width: 1; }
+.fit-lock-label { fill: var(--text); }
+.fit-lock-form { grid-template-columns: minmax(0, 20rem); }
+.fit-lock-form .searchwrap { position: relative; display: block; }
+.fit-lock-table td:nth-child(n+2), .fit-lock-table th:nth-child(n+2) { text-align: right; }
