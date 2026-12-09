@@ -572,7 +572,9 @@ body:has(main .suggest:not([hidden])) main {
 /* Inline charge drawer on the slot row. */
 .fit-charge-btn { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: auto; }
 .fit-charge-btn img { width: 18px; height: 18px; display: block; }
-.fit-charge-btn-empty { font-size: var(--fs-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+/* "Charge" with nothing loaded reads in the badge role, the same
+   face and size as the module state beside it (style.css). */
+.fit-charge-btn-empty { display: inline-block; color: var(--muted); }
 .fit-charge-drawer {
   flex: 1 1 100%; border: 1px solid rgba(255, 110, 0, 0.25); border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.3); padding: 0.5rem 0.6rem;
