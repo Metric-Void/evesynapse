@@ -1851,6 +1851,23 @@ if (typeof module !== "undefined" && module.exports) {
     head.className = "fit-charge-drawer-head";
     head.textContent = "Charges: " + (chip.getAttribute("data-tip-name") || "module");
     drawer.appendChild(head);
+    // A search over the weapon's charges: typing narrows the list,
+    // Enter loads the first match, Escape closes the drawer.
+    var find = document.createElement("input");
+    find.type = "search";
+    find.className = "fit-charge-find";
+    find.placeholder = "Search charges";
+    find.setAttribute("autocomplete", "off");
+    find.setAttribute("aria-label", "Search charges for " + (chip.getAttribute("data-tip-name") || "this module"));
+    find.addEventListener("input", function () { filterChargeDrawer(drawer); });
+    find.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); closeChargeDrawer(); btn.focus(); return; }
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var first = drawer.querySelector(".fit-charge-opt:not([hidden]):not(.fit-charge-unload)");
+      if (first) first.click();
+    });
+    drawer.appendChild(find);
     var list = document.createElement("div");
     list.className = "fit-charge-list";
     list.textContent = "Loading…";
@@ -1860,9 +1877,24 @@ if (typeof module !== "undefined" && module.exports) {
       if (chip.nextSibling) parent.insertBefore(drawer, chip.nextSibling);
       else parent.appendChild(drawer);
     }
+    find.focus();
     chargeStats(weapon).then(function (rows) {
       fillChargeDrawer(drawer, weapon, rows);
+      filterChargeDrawer(drawer);
     }, function () { fillChargeDrawer(drawer, weapon, null); });
+  }
+  function filterChargeDrawer(drawer) {
+    var find = drawer.querySelector(".fit-charge-find");
+    var needle = find ? find.value.trim().toLowerCase() : "";
+    var shown = 0;
+    drawer.querySelectorAll(".fit-charge-opt:not(.fit-charge-unload)").forEach(function (b) {
+      var nm = b.querySelector(".fit-charge-name");
+      var hit = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) >= 0);
+      b.hidden = !hit;
+      if (hit) shown++;
+    });
+    var none = drawer.querySelector(".fit-charge-none");
+    if (none) none.hidden = shown > 0;
   }
   // chargeStats asks the server what each charge the weapon takes
   // does in this fit (POST /fittings/charge-stats/): the rows of the
@@ -1928,6 +1960,11 @@ if (typeof module !== "undefined" && module.exports) {
       }
       list.appendChild(b);
     });
+    var none = document.createElement("p");
+    none.className = "fit-charge-none";
+    none.textContent = "No charge matches.";
+    none.hidden = true;
+    list.appendChild(none);
     if (loaded) {
       var un = document.createElement("button");
       un.type = "button";
@@ -3603,7 +3640,7 @@ if (typeof module !== "undefined" && module.exports) {
     win.style.maxHeight = "";
     var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
     var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    var right = btn.classList.contains("fit-vc-tr");
+    var right = btn.classList.contains("fit-vc-tr") || btn.classList.contains("fit-vc-br");
     var left = right ? b.right - w : b.left;
     var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
     var top = b.bottom + gap;

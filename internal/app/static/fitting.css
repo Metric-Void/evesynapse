@@ -143,13 +143,13 @@ html.fit-full-open { overflow: hidden; }
     overscroll-behavior: contain;
     scrollbar-width: thin;
   }
+  #fit-editor.fit-full .fit-browse-tree { max-height: none; overflow: visible; }
 }
 /* A wide full screen keeps the ring in the middle with the slots
    left of it and the stats right, each in its own scrolling column.
-   The bays left on the page (drones or fighters, and charges) sit
-   side by side under the ring, each scrolling in its own box past a
-   share of the height; cargo, implants and fleet boosts open from
-   the ring's corners. The middle cell measures itself (size
+   The drone or fighter bay sits under the ring, scrolling in its
+   own box past a share of the height; cargo, charges, implants and
+   fleet boosts open from the ring's corners. The middle cell measures itself (size
    container), and the ring takes its width or its height less the
    buttons above and the counts below, whichever is smaller. */
 @container fiteditor (min-width: 106rem) {
@@ -191,8 +191,8 @@ html.fit-full-open { overflow: hidden; }
     scrollbar-width: thin;
   }
 }
-/* --- the ring's corners: cargo, implants, fleet boosts ---
-   Three buttons in the corners the ring leaves free: a glyph and a
+/* --- the ring's corners: implants, fleet boosts, cargo, charges ---
+   Four buttons in the corners the ring leaves free: a glyph and a
    small caps name over the figure (cargo with a fill gauge under
    it, as the game shows it), small enough to stay outside the ring
    down to a 30rem ring. A smaller ring keeps the glyphs alone. */
@@ -201,11 +201,12 @@ html.fit-full-open { overflow: hidden; }
   position: absolute; z-index: 2;
   display: flex; flex-direction: column; align-items: flex-start; gap: 0;
   min-width: 6.125rem; padding: 0.25rem 0.4rem 0.4rem; line-height: 1.25;
-  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  border: 0; border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--panel) 82%, transparent);
   color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
-.fit-vcorner:hover, .fit-vcorner:focus-visible, .fit-vcorner.is-open { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.fit-vcorner:hover, .fit-vcorner:focus-visible, .fit-vcorner.is-open { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.fit-vcorner:hover .fit-vc-k, .fit-vcorner:focus-visible .fit-vc-k, .fit-vcorner.is-open .fit-vc-k { color: var(--accent); }
 .fit-vc-head { display: flex; align-items: center; gap: 0.35rem; }
 .fit-vc-head > .fit-g { flex: none; width: 0.9rem; height: 0.9rem; color: var(--gold); }
 .fit-vc-k {
@@ -214,6 +215,7 @@ html.fit-full-open { overflow: hidden; }
 }
 .fit-vcorner > b { font-size: var(--fs-xs); color: var(--text-bright); white-space: nowrap; }
 .fit-vcorner.fit-over > b { color: var(--v-bad, #ff7a5c); }
+.fit-vcorner.fit-vc-short > b { color: var(--v-warn); }
 .fit-vc-gauge { position: absolute; left: 0.4rem; right: 0.4rem; bottom: 0.2rem; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
 .fit-vc-gauge > span { display: block; height: 100%; background: var(--gold); }
 .fit-vcorner.fit-over .fit-vc-gauge > span { background: var(--v-bad, #ff7a5c); }
@@ -221,15 +223,18 @@ html.fit-full-open { overflow: hidden; }
 .fit-vc-tr { top: 0; right: 0; align-items: flex-end; text-align: right; }
 .fit-vc-tr .fit-vc-head { flex-direction: row-reverse; }
 .fit-vc-bl { bottom: 0; left: 0; }
+.fit-vc-br { bottom: 0; right: 0; align-items: flex-end; text-align: right; }
+.fit-vc-br .fit-vc-head { flex-direction: row-reverse; }
 @container (max-width: 29rem) {
   .fit-vcorner { min-width: 0; padding: 0.35rem; }
   .fit-vc-k, .fit-vcorner > b, .fit-vc-gauge { display: none; }
 }
 
-/* --- the bay windows: cargo, implants, fleet boosts ---
+/* --- the bay windows: cargo, charges, implants, fleet boosts ---
    Opened from the corner buttons, beside them (fit.js), centred
-   without JS. Cargo stays open while the page is used, so items can
-   be dragged in; implants and boosts close on a click outside. */
+   without JS. Cargo and charges stay open while the page is used, so
+   items can be dragged in; implants and boosts close on a click
+   outside. */
 .fit-win {
   margin: auto; padding: 0;
   width: min(26rem, calc(100vw - 2rem)); max-height: min(36rem, calc(100vh - 2rem));
@@ -633,7 +638,7 @@ dialog.lo-delete-modal::backdrop {
 .fit-browse-hint { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .fit-browse-tree, .fit-browse-tree ul { list-style: none; margin: 0; padding: 0; }
 .fit-browse-tree {
-  max-height: 34rem; overflow-y: auto; overscroll-behavior: contain;
+  max-height: max(20rem, 100dvh - 10rem); overflow-y: auto; overscroll-behavior: contain;
   border-top: 1px solid var(--hairline); padding-top: 0.25rem;
 }
 .fit-browse-tree ul { padding-left: 0.85rem; border-left: 1px solid var(--hairline); margin-left: 0.45rem; }

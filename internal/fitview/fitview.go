@@ -585,6 +585,33 @@ func (v *FitSimView) ActiveEffects() int {
 	return n
 }
 
+// ChargesLoaded and ChargeModules count the fitted modules that
+// take charges and how many of them have one loaded, for the ring's
+// charges corner ("4/6").
+func (v *FitSimView) ChargesLoaded() int { n, _ := v.chargeCounts(); return n }
+
+// ChargeModules counts the fitted modules that take charges.
+func (v *FitSimView) ChargeModules() int { _, n := v.chargeCounts(); return n }
+
+func (v *FitSimView) chargeCounts() (loaded, total int) {
+	for _, c := range v.ChargeSets {
+		if len(c.Each) == 0 {
+			total++
+			if c.Loaded().ID != 0 {
+				loaded++
+			}
+			continue
+		}
+		for _, e := range c.Each {
+			total++
+			if e.ID != 0 {
+				loaded++
+			}
+		}
+	}
+	return loaded, total
+}
+
 // ImplantsUsed counts the filled implant slots.
 func (v *FitSimView) ImplantsUsed() int {
 	n := 0

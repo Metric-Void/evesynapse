@@ -105,13 +105,14 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   </button>
   {{end}}
   {{end}}
-  {{/* Cargo, implants and fleet boosts open as windows from the
-       ring's corners (fit.js places them by their button; without JS
-       they open centred). */}}
+  {{/* Cargo, charges, implants and fleet boosts open as windows from
+       the ring's corners (fit.js places them by their button; without
+       JS they open centred). */}}
   <div class="fit-vcorners">
     {{if or (not .ReadOnly) .ImplantsUsed}}<button type="button" class="fit-vcorner fit-vc-tl" popovertarget="fit-win-implant" aria-haspopup="dialog" title="Implants: {{.ImplantsUsed}} of 10 slots filled" data-tip-hover data-tip-name="Implants" data-tip-sub="The clone's implants and this fit's changes" data-tip-lines="Slots filled|{{.ImplantsUsed}} of 10"><span class="fit-vc-head">{{template "fit-g" "implant"}}<span class="fit-vc-k">Implants</span></span><b>{{.ImplantsUsed}}/10</b></button>{{end}}
     {{if or (not .ReadOnly) .Boosts .BuffsActing .EnvName}}<button type="button" class="fit-vcorner fit-vc-tr" popovertarget="fit-win-boosts" aria-haspopup="dialog" title="{{.ActiveEffects}} Active Effect{{if ne .ActiveEffects 1}}s{{end}}: fleet boosts and the system effect" data-tip-hover data-tip-name="Fleet boosts" data-tip-sub="Fleet boosts and the system effect acting on this fit" data-tip-lines="Fleet boosts|{{len .Boosts}};System effect|{{if .EnvName}}{{.EnvName}}{{else}}none{{end}}"><span class="fit-vc-head">{{template "fit-g" "boost"}}<span class="fit-vc-k">Effects</span></span><b>{{.ActiveEffects}} active</b></button>{{end}}
     {{range .BayGroups}}{{if eq .Key "cargo"}}<button type="button" class="fit-vcorner fit-vc-bl{{if .Over}} fit-over{{end}}" popovertarget="fit-win-cargo" aria-haspopup="dialog" title="Cargo hold: {{.Note}}" data-tip-hover data-tip-name="Cargo hold" data-tip-sub="Opens beside the ring; drag items in" data-tip-lines="In use|{{.Note}}{{if .Over}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "cargo"}}<span class="fit-vc-k">Cargo</span></span><b>{{.Short}}</b><span class="fit-vc-gauge"><span class="{{geo "w" .Fill}}"></span></span></button>{{end}}{{end}}
+    {{if .ChargeSets}}<button type="button" class="fit-vcorner fit-vc-br{{if lt .ChargesLoaded .ChargeModules}} fit-vc-short{{end}}" popovertarget="fit-win-ammo" aria-haspopup="dialog" title="Charges: {{.ChargesLoaded}} of {{.ChargeModules}} modules loaded" data-tip-hover data-tip-name="Charges" data-tip-sub="What each weapon and module loads" data-tip-lines="Loaded|{{.ChargesLoaded}} of {{.ChargeModules}}{{if lt .ChargesLoaded .ChargeModules}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "charge"}}<span class="fit-vc-k">Charges</span></span><b>{{.ChargesLoaded}}/{{.ChargeModules}} loaded</b></button>{{end}}
   </div>
 </div>
 {{with .Stats}}<div class="fit-tiles">{{range .Tiles}}<div class="fit-tile{{if .Over}} over{{end}}"><span>{{.Label}}</span><strong>{{.Value}}</strong></div>{{end}}</div>{{end}}
@@ -139,6 +140,8 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   <div class="fit-bays">
     {{range .BayGroups}}{{if or (eq .Key "drone") (eq .Key "fighter")}}{{template "fit-group" .}}{{end}}{{end}}
     {{if .ChargeSets}}
+    <section class="fit-win" id="fit-win-ammo" popover="manual" aria-labelledby="fit-win-ammo-h">
+    <div class="fit-win-head">{{template "fit-g" "charge"}}<h2 id="fit-win-ammo-h">Charges</h2><span class="fit-win-fig">{{.ChargesLoaded}}/{{.ChargeModules}} loaded</span><button type="button" class="modal-close" popovertarget="fit-win-ammo" popovertargetaction="hide" aria-label="Close">&#215;</button></div>
     <div class="fit-group fit-ammo-group" data-fit-group="ammo">
       <h4><span>Charges</span></h4>
       <div class="fit-chips">
@@ -181,6 +184,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         {{end}}
       </div>
     </div>
+    </section>
     {{end}}
     {{range .BayGroups}}{{if eq .Key "cargo"}}<section class="fit-win" id="fit-win-cargo" popover="manual" aria-labelledby="fit-win-cargo-h">
       <div class="fit-win-head">{{template "fit-g" "cargo"}}<h2 id="fit-win-cargo-h">Cargo hold</h2><span class="fit-win-fig{{if .Over}} fit-over{{end}}">{{.Note}}</span><button type="button" class="modal-close" popovertarget="fit-win-cargo" popovertargetaction="hide" aria-label="Close">&#215;</button></div>

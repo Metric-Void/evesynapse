@@ -582,7 +582,19 @@ body:has(main .suggest:not([hidden])) main {
 /* One row per charge: icon, name, then its figures in the fit, the
    figures lined up across rows; a narrow drawer puts them under the
    name. */
-.fit-charge-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.3rem; }
+.fit-charge-list {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.3rem;
+  max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+/* The drawer's search: typing narrows the list (fit.js). */
+.fit-charge-find {
+  display: block; width: 100%; margin: 0 0 0.45rem; padding: 0.35rem 0.5rem;
+  border: 1px solid #333; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.3);
+  color: inherit; font: inherit; font-size: var(--fs-xs);
+}
+.fit-charge-find:focus { border-color: var(--accent); outline: none; }
+.fit-charge-opt[hidden], .fit-charge-none[hidden] { display: none; }
+.fit-charge-none { grid-column: 1 / -1; margin: 0.2rem 0; color: var(--muted); font-size: var(--fs-xs); }
 .fit-charge-opt {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
   gap: 0.2rem 0.5rem; padding: 0.25rem 0.55rem; text-align: left;

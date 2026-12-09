@@ -4206,6 +4206,9 @@ the page sideways. */
 }
 .fit-cols { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .fit-slots { flex: 1 1 20rem; min-width: min(18rem, 100%); }
+/* Below the three-column grid the bays take a full row of their own
+   under the slots, as wide as them. */
+.fit-bays { flex: 1 1 100%; min-width: 0; }
 .fit-stats {
   flex: 1 1 22rem;
   min-width: min(18rem, 100%);
