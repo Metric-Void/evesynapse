@@ -1592,6 +1592,78 @@ func (q *Queries) ListAbyssalProbeCandidates(ctx context.Context, limit int32) (
 	return items, nil
 }
 
+const listAbyssalProbeCandidatesSince = `-- name: ListAbyssalProbeCandidatesSince :many
+SELECT i.item_id, i.type_id, i.contract_id,
+    c.type, c.price, c.region_id, c.start_location_id,
+    c.date_expired, c.first_seen
+FROM pub_contract_items i
+JOIN pub_contracts c ON c.contract_id = i.contract_id
+LEFT JOIN abyssal_probes p ON p.item_id = i.item_id
+    AND (p.is_dynamic OR p.type_id = i.type_id)
+WHERE i.item_id IS NOT NULL AND p.item_id IS NULL
+  AND c.departed_at IS NULL
+  AND c.items_stored_at >= $1::timestamptz
+  AND EXISTS (SELECT 1 FROM abyssal_mappings m
+              WHERE m.resulting_type_id = i.type_id)
+ORDER BY c.date_issued DESC, c.contract_id DESC, i.item_id DESC
+LIMIT $2::bigint
+`
+
+type ListAbyssalProbeCandidatesSinceParams struct {
+	StoredSince time.Time `json:"stored_since"`
+	MaxRows     int64     `json:"max_rows"`
+}
+
+type ListAbyssalProbeCandidatesSinceRow struct {
+	ItemID          sql.NullInt64 `json:"item_id"`
+	TypeID          int64         `json:"type_id"`
+	ContractID      int64         `json:"contract_id"`
+	Type            string        `json:"type"`
+	Price           float64       `json:"price"`
+	RegionID        int64         `json:"region_id"`
+	StartLocationID int64         `json:"start_location_id"`
+	DateExpired     time.Time     `json:"date_expired"`
+	FirstSeen       time.Time     `json:"first_seen"`
+}
+
+// ListAbyssalProbeCandidates for the listings whose items were stored
+// at or after stored_since: new candidates only appear when a
+// contract's items are stored, so the probe pass reads these between
+// its full reads (pub_contracts_warm.go). The full read walks every
+// live listing (430 ms on prod, usually to find nothing); this one
+// reads the few contracts stored since, through
+// pub_contracts_items_stored_idx. Run it with custom plans: a cached
+// generic plan walks every live listing by issue date instead.
+func (q *Queries) ListAbyssalProbeCandidatesSince(ctx context.Context, arg ListAbyssalProbeCandidatesSinceParams) ([]ListAbyssalProbeCandidatesSinceRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalProbeCandidatesSince, arg.StoredSince, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalProbeCandidatesSinceRow
+	for rows.Next() {
+		var i ListAbyssalProbeCandidatesSinceRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.TypeID,
+			&i.ContractID,
+			&i.Type,
+			&i.Price,
+			&i.RegionID,
+			&i.StartLocationID,
+			&i.DateExpired,
+			&i.FirstSeen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalProbesByItems = `-- name: ListAbyssalProbesByItems :many
 SELECT item_id, type_id, is_dynamic, probed_at
 FROM abyssal_probes
