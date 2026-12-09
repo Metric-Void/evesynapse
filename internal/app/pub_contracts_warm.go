@@ -41,6 +41,8 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -375,12 +377,98 @@ func (app *Application) storePublicContractBids(ctx context.Context, contractID 
 // opens the instance's corpus row and its sighting for the
 // listing that surfaced it; a 404 means the instance is
 // gone or was never dynamic, and is never asked about again.
+// abyssalProbeFullEvery is how often the probe pass reads every live
+// listing. Between full reads it reads only the listings whose items
+// were stored since its last read, the only place a new candidate can
+// come from; the full read retries probes that failed in passing and
+// picks up types a new mutaplasmid mapping made probeable.
+const abyssalProbeFullEvery = time.Hour
+
+// abyssalProbeOverlap is how far back each read reaches past the last
+// one: items_stored_at is stamped at its transaction's start, so a
+// listing can commit after a read that began later than its stamp.
+const abyssalProbeOverlap = 10 * time.Minute
+
+// abyssalProbeScan is where the probe pass reads from: since, the
+// start of its last finished read, and fullAt, when a full read last
+// finished. The zero value makes the first pass a full read.
+type abyssalProbeScan struct {
+	mu     sync.Mutex
+	since  time.Time
+	fullAt time.Time
+}
+
+// fullDue reports whether the pass at now reads every live listing.
+func (s *abyssalProbeScan) fullDue(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.since.IsZero() || now.Sub(s.fullAt) >= abyssalProbeFullEvery
+}
+
+// readFrom is the items_stored_at the next partial read starts at.
+func (s *abyssalProbeScan) readFrom() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.since.Add(-abyssalProbeOverlap)
+}
+
+// done records a read that began at start and left no candidate
+// behind.
+func (s *abyssalProbeScan) done(start time.Time, full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.since = start
+	if full {
+		s.fullAt = start
+	}
+}
+
+// abyssalProbeCandidates reads the probe pass's candidates: every
+// live listing's when full, else the listings stored since the last
+// read, with custom plans so the stored-at index serves it.
+func (app *Application) abyssalProbeCandidates(ctx context.Context, full bool) ([]db.ListAbyssalProbeCandidatesRow, error) {
+	if full {
+		return app.queries.ListAbyssalProbeCandidates(ctx, pubContractProbesPerCycle)
+	}
+	tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // read-only, nothing to keep
+	if _, err := tx.Exec(ctx, setLocalCustomPlans); err != nil {
+		return nil, err
+	}
+	rows, err := app.queries.WithTx(tx).ListAbyssalProbeCandidatesSince(ctx, db.ListAbyssalProbeCandidatesSinceParams{
+		StoredSince: app.abyssalProbeScan.readFrom(),
+		MaxRows:     pubContractProbesPerCycle,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]db.ListAbyssalProbeCandidatesRow, len(rows))
+	for i, r := range rows {
+		out[i] = db.ListAbyssalProbeCandidatesRow(r)
+	}
+	return out, nil
+}
+
 func (app *Application) warmAbyssalProbes(ctx context.Context, allowance *fetchBudget) (stored int, limited bool) {
-	candidates, err := app.queries.ListAbyssalProbeCandidates(ctx, pubContractProbesPerCycle)
+	start := time.Now()
+	full := app.abyssalProbeScan.fullDue(start)
+	candidates, err := app.abyssalProbeCandidates(ctx, full)
 	if err != nil {
 		logging.Errorf("worker: public contracts: probe candidates: %v", err)
 		return 0, false
 	}
+	// The pass only moves its read forward once it has handled every
+	// candidate: a full page or a stop for budget leaves the rest for
+	// the next pass to read again.
+	finished := false
+	defer func() {
+		if finished && len(candidates) < pubContractProbesPerCycle {
+			app.abyssalProbeScan.done(start, full)
+		}
+	}()
 	now := time.Now().UTC()
 	for _, cand := range candidates {
 		if !cand.ItemID.Valid {
@@ -405,7 +493,7 @@ func (app *Application) warmAbyssalProbes(ctx context.Context, allowance *fetchB
 				}
 				stored++
 			}
-			continue // anything else is transient: no probe row, retried later
+			continue // anything else is transient: no probe row, retried by the next full read
 		}
 		var dyn esi.DynamicItem
 		if err := json.Unmarshal(body, &dyn); err != nil {
@@ -423,6 +511,7 @@ func (app *Application) warmAbyssalProbes(ctx context.Context, allowance *fetchB
 		}
 		stored++
 	}
+	finished = true
 	return stored, false
 }
 

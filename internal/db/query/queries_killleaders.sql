@@ -34,26 +34,39 @@ WHERE k.public AND NOT k.npc
   AND NOT (k.victim_character_id > 0 AND f.own_pilot)
   AND NOT (k.victim_corporation_id >= 2000000 AND f.any_pilot AND NOT f.outside_pilot);
 
+-- The window's attackers. The id range repeats what the join already
+-- implies: without it the planner hash-joins a seq scan of all of
+-- kill_attackers (3.5 GB, 6 s on prod); with it, it probes the
+-- primary key once per window kill (65 ms).
 -- name: FillKillLeadersAtt :exec
 INSERT INTO kill_leaders_att (killmail_id, character_id, corporation_id, alliance_id, ship_type_id)
 SELECT DISTINCT a.killmail_id, a.character_id, a.corporation_id, a.alliance_id, a.ship_type_id
 FROM kill_leaders_win w
 JOIN kill_attackers a ON a.killmail_id = w.killmail_id
-WHERE a.character_id > 0 OR a.corporation_id > 0;
+WHERE (a.character_id > 0 OR a.corporation_id > 0)
+  AND a.killmail_id BETWEEN (SELECT min(killmail_id) FROM kill_leaders_win)
+                        AND (SELECT max(killmail_id) FROM kill_leaders_win);
 
 -- A day's totals are staged (kill_leaders_totals_stage, schema 218)
 -- and merged: a total that did not change is not written again, and
 -- only totals that left the day are deleted, so the day ends exactly
 -- as deleting and re-inserting it would leave it.
+-- The day's stored totals are read once, by the day, and hash-joined;
+-- joined to the whole table the merge read every day's totals.
 -- name: MergeKillLeadersTotalsDay :exec
-WITH upserted AS (
+WITH cur AS MATERIALIZED (
+    SELECT day, board, scope, scope_id, entity_id, kills, solo, isk
+    FROM kill_leaders_totals
+    WHERE day = sqlc.arg(day)::date
+),
+upserted AS (
     INSERT INTO kill_leaders_totals AS t (day, board, scope, scope_id, entity_id, kills, solo, isk)
     SELECT st.day, st.board, st.scope, st.scope_id, st.entity_id, st.kills, st.solo, st.isk
     FROM kill_leaders_totals_stage st
     -- Unchanged totals are filtered out here, not by the conflict
     -- clause: ON CONFLICT locks every row it meets, and each lock is
     -- written to the WAL even when the update is skipped.
-    LEFT JOIN kill_leaders_totals cur
+    LEFT JOIN cur
       ON cur.day = st.day AND cur.board = st.board AND cur.scope = st.scope
      AND cur.scope_id = st.scope_id AND cur.entity_id = st.entity_id
     WHERE cur.day IS NULL
@@ -178,15 +191,22 @@ TRUNCATE kill_leaders_stage;
 -- merged: a row that did not change is not written again, and only
 -- rows that left the period are deleted, so the period ends exactly
 -- as deleting and re-ranking it would leave it.
+-- The period's stored ranks are read once and hash-joined, as in
+-- MergeKillLeadersTotalsDay.
 -- name: MergeKillLeadersPeriod :exec
-WITH upserted AS (
+WITH cur AS MATERIALIZED (
+    SELECT period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk
+    FROM kill_leaders
+    WHERE period = sqlc.arg(period)::text
+),
+upserted AS (
     INSERT INTO kill_leaders AS k (period, scope_kind, scope_id, board, entity_id, kills, solo, isk, rank_kills, rank_isk)
     SELECT st.period, st.scope_kind, st.scope_id, st.board, st.entity_id, st.kills, st.solo, st.isk, st.rank_kills, st.rank_isk
     FROM kill_leaders_stage st
     -- Unchanged rows are filtered out here, not by the conflict
     -- clause: ON CONFLICT locks every row it meets, and each lock is
     -- written to the WAL even when the update is skipped.
-    LEFT JOIN kill_leaders cur
+    LEFT JOIN cur
       ON cur.period = st.period AND cur.scope_kind = st.scope_kind AND cur.scope_id = st.scope_id
      AND cur.board = st.board AND cur.entity_id = st.entity_id
     WHERE cur.period IS NULL
