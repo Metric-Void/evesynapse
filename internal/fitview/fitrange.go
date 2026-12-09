@@ -1,6 +1,7 @@
 package fitview
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -18,14 +19,14 @@ type fitRangeTarget struct {
 	Key    string      `json:"key"`
 	Label  string      `json:"label"`
 	Note   string      `json:"note"`
-	target *fit.Target // nil: a target every weapon fully hits
+	Target *fit.Target `json:"target,omitempty"` // nil: a target every weapon fully hits
 }
 
 var fitRangeTargets = []fitRangeTarget{
 	{Key: "any", Label: "Any target", Note: "Reach only: every hit lands in full"},
-	{Key: "frigate", Label: "Frigate", Note: "35 m signature, crossing at 400 m/s, 1,300 hit points", target: &fit.Target{Signature: 35, Velocity: 400, HP: 1300}},
-	{Key: "cruiser", Label: "Cruiser", Note: "130 m signature, crossing at 250 m/s, 4,700 hit points", target: &fit.Target{Signature: 130, Velocity: 250, HP: 4700}},
-	{Key: "battleship", Label: "Battleship", Note: "400 m signature, crossing at 120 m/s, 22,000 hit points", target: &fit.Target{Signature: 400, Velocity: 120, HP: 22000}},
+	{Key: "frigate", Label: "Frigate", Note: "35 m signature, crossing at 400 m/s, 1,300 hit points", Target: &fit.Target{Signature: 35, Velocity: 400, HP: 1300, Heading: 90}},
+	{Key: "cruiser", Label: "Cruiser", Note: "130 m signature, crossing at 250 m/s, 4,700 hit points", Target: &fit.Target{Signature: 130, Velocity: 250, HP: 4700, Heading: 90}},
+	{Key: "battleship", Label: "Battleship", Note: "400 m signature, crossing at 120 m/s, 22,000 hit points", Target: &fit.Target{Signature: 400, Velocity: 120, HP: 22000, Heading: 90}},
 }
 
 // fitRangeSeries is the most weapon groups the chart draws on their
@@ -42,9 +43,14 @@ const fitRangeSamples = 60
 type FitRangeData struct {
 	EndKm   float64                `json:"end"`
 	Km      []float64              `json:"km"`
-	Targets []fitRangeTarget       `json:"targets"`
+	Targets []fitRangeTarget       `json:"targets,omitempty"`
 	Groups  []FitRangeGroup        `json:"groups"`
 	Curves  map[string][][]float64 `json:"curves"` // target key -> [total, group...]
+	// Speed is the fit's top speed (m/s), offered as its own speed
+	// in the custom target; Breacher is set when a Breacher pod is
+	// fitted, the one weapon the target's hit points change.
+	Speed    float64 `json:"speed"`
+	Breacher bool    `json:"breacher,omitempty"`
 }
 
 // FitRangeGroup is one weapon group line: what it is and how far it
@@ -64,30 +70,85 @@ type fitRangeGroup struct {
 // (any target, in a 120 x 28 box). All three are empty for a fit that
 // does no damage.
 func FitRange(res *fit.Result, nameOf func(int64) string) (data *FitRangeData, js, spark string) {
-	if res == nil || res.DPS <= 0 || len(res.Weapons) == 0 {
+	data, groups := fitRangeBase(res, nameOf, 0)
+	if data == nil {
 		return nil, "", ""
 	}
-	groups := fitRangeGroups(res.Weapons, nameOf)
+	data.Targets = fitRangeTargets
+	for _, tg := range fitRangeTargets {
+		data.Curves[tg.Key] = fitRangeCurves(data.Km, groups, tg.Target)
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		return nil, "", ""
+	}
+	return data, string(b), fitRangeSpark(data.Km, data.Curves["any"][0], data.EndKm)
+}
+
+// FitRangeCustom is the chart's data for one target the visitor
+// describes (the "custom" curve), on the same axis and weapon lines
+// as FitRange plus a point at atKm, where the reading starts. Nil for
+// a fit that does no damage.
+func FitRangeCustom(res *fit.Result, nameOf func(int64) string, t fit.Target, atKm float64) *FitRangeData {
+	data, groups := fitRangeBase(res, nameOf, atKm)
+	if data == nil {
+		return nil
+	}
+	data.Curves["custom"] = fitRangeCurves(data.Km, groups, &t)
+	return data
+}
+
+// FitDamageCustom simulates the posted fit and returns FitRangeCustom
+// for its target: the damage modeler's curve. Nil when the fit has no
+// ship or does no damage.
+func (app *Builder) FitDamageCustom(ctx context.Context, doc *FitDoc, pilotID, cloneID int64, t fit.Target, atKm float64) *FitRangeData {
+	if doc.ShipTypeID <= 0 {
+		return nil
+	}
+	run, _ := app.LoadFitRun(ctx, doc, pilotID, cloneID)
+	if run.Snap == nil {
+		return nil
+	}
+	res := run.Compute(doc, doc.Charges)
+	names := app.env.CachedTypeNames(ctx, run.TypeIDs)
+	nameOf := func(id int64) string {
+		if n, ok := names[id]; ok && n != "" {
+			return n
+		}
+		return fmt.Sprintf("Type #%d", id)
+	}
+	return FitRangeCustom(res, nameOf, t, atKm)
+}
+
+// fitRangeBase lays out the chart for a fit: the weapon lines, and a
+// distance axis ending on the gridline past the longest reach, in
+// even steps plus both sides of every hard edge and atKm when it
+// falls on the axis. Curves is empty for the caller to fill.
+func fitRangeBase(res *fit.Result, nameOf func(int64) string, atKm float64) (*FitRangeData, []fitRangeGroup) {
+	if res == nil || res.DPS <= 0 || len(res.Weapons) == 0 {
+		return nil, nil
+	}
 	end := 0.0
 	unbounded := false
+	breacher := false
 	for _, w := range res.Weapons {
 		e := w.ReachEnd()
 		if e <= 0 {
 			unbounded = true
 		}
 		end = math.Max(end, e)
+		breacher = breacher || w.Kind == fit.ReachBreacher
 	}
 	if unbounded {
 		end = math.Max(end, 60000)
 	}
-	// The axis ends on the gridline past the longest reach.
 	reachKm := math.Max(end*1.02, 5000) / 1000
 	step := fitNiceStep(reachKm / 4)
 	endKm := math.Min(math.Ceil(reachKm/step)*step, 300)
 
-	// Even steps plus both sides of every hard edge, so a missile's
-	// cut-off draws as a cliff rather than a slope.
-	xs := make([]float64, 0, fitRangeSamples+1+2*len(res.Weapons))
+	// Both sides of every hard edge, so a missile's cut-off draws as
+	// a cliff rather than a slope.
+	xs := make([]float64, 0, fitRangeSamples+2+2*len(res.Weapons))
 	for i := 0; i <= fitRangeSamples; i++ {
 		xs = append(xs, endKm*float64(i)/fitRangeSamples)
 	}
@@ -107,37 +168,40 @@ func FitRange(res *fit.Result, nameOf func(int64) string) (data *FitRangeData, j
 			xs = append(xs, edge/1000, edge/1000+endKm/2000)
 		}
 	}
+	if atKm > 0 && atKm <= endKm {
+		xs = append(xs, atKm)
+	}
 	sort.Float64s(xs)
 	xs = dedupeKm(xs)
 
-	data = &FitRangeData{EndKm: endKm, Km: xs, Targets: fitRangeTargets, Curves: map[string][][]float64{}}
+	data := &FitRangeData{EndKm: endKm, Km: xs, Curves: map[string][][]float64{}, Speed: math.Round(res.Velocity), Breacher: breacher}
+	groups := fitRangeGroups(res.Weapons, nameOf)
 	for _, g := range groups {
 		data.Groups = append(data.Groups, g.FitRangeGroup)
 	}
-	for _, tg := range fitRangeTargets {
-		rows := make([][]float64, len(groups)+1)
-		for i := range rows {
-			rows[i] = make([]float64, len(xs))
-		}
-		for xi, km := range xs {
-			total := 0.0
-			for gi, g := range groups {
-				v := 0.0
-				for _, w := range g.weapons {
-					v += w.DamageAt(km*1000, tg.target)
-				}
-				rows[gi+1][xi] = round1(v)
-				total += v
+	return data, groups
+}
+
+// fitRangeCurves is the total and each weapon line's damage per
+// second at each distance against t.
+func fitRangeCurves(xs []float64, groups []fitRangeGroup, t *fit.Target) [][]float64 {
+	rows := make([][]float64, len(groups)+1)
+	for i := range rows {
+		rows[i] = make([]float64, len(xs))
+	}
+	for xi, km := range xs {
+		total := 0.0
+		for gi, g := range groups {
+			v := 0.0
+			for _, w := range g.weapons {
+				v += w.DamageAt(km*1000, t)
 			}
-			rows[0][xi] = round1(total)
+			rows[gi+1][xi] = round1(v)
+			total += v
 		}
-		data.Curves[tg.Key] = rows
+		rows[0][xi] = round1(total)
 	}
-	b, err := json.Marshal(data)
-	if err != nil {
-		return nil, "", ""
-	}
-	return data, string(b), fitRangeSpark(xs, data.Curves["any"][0], endKm)
+	return rows
 }
 
 // fitRangeGroups merges the engine's weapon entries by type and kind

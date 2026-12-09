@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -118,6 +119,57 @@ func (app *tool) handleFitChargeStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeFitJSON(w, app.fv.FitChargeStats(ctx, &req.FitDoc, req.Pilot, req.Clone, weapon))
+}
+
+// fitDamageRequest is POST /fittings/damage/'s body: the fit, as the
+// simulator posts it, and the damage modeler's target.
+type fitDamageRequest struct {
+	fitSimRequest
+	Target struct {
+		fit.Target
+		AtKm float64 `json:"at"` // where the reading starts
+	} `json:"target"`
+}
+
+// handleFitDamage serves POST /fittings/damage/: the damage-at-range
+// chart's curve against a target the visitor describes (signature,
+// speeds and headings, hit points), for the posted fit.
+func (app *tool) handleFitDamage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req fitDamageRequest
+	body := http.MaxBytesReader(w, r.Body, 256<<10)
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		http.Error(w, "That fitting couldn't be read.", http.StatusBadRequest)
+		return
+	}
+	fitview.SanitizeFitDoc(&req.FitDoc)
+	if req.Pilot != 0 {
+		if _, owned := app.fitPilotLabel(ctx, app.deps.UserID(ctx), req.Pilot); !owned {
+			http.Error(w, "That pilot isn't one of your characters.", http.StatusBadRequest)
+			return
+		}
+	}
+	in := req.Target
+	clamp := func(v, lo, hi float64) float64 {
+		if math.IsNaN(v) {
+			return lo
+		}
+		return math.Max(lo, math.Min(hi, v))
+	}
+	t := fit.Target{
+		Signature:    clamp(in.Signature, 1, 100000),
+		Velocity:     clamp(in.Velocity, 0, 100000),
+		Heading:      clamp(in.Heading, -360, 360),
+		SelfVelocity: clamp(in.SelfVelocity, 0, 100000),
+		SelfHeading:  clamp(in.SelfHeading, -360, 360),
+		HP:           clamp(in.HP, 0, 1e9),
+	}
+	data := app.fv.FitDamageCustom(ctx, &req.FitDoc, req.Pilot, req.Clone, t, clamp(in.AtKm, 0, 300))
+	if data == nil {
+		writeFitJSON(w, struct{}{})
+		return
+	}
+	writeFitJSON(w, data)
 }
 
 // handleFitClonesJSON serves GET /fittings/clones.json: the
