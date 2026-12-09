@@ -109,7 +109,7 @@ var FitCap = (function () {
   }
 
   function summary(r) {
-    if (!r.stable) return "Runs dry after " + secs(r.dryAt) + ": a module finds too little capacitor to start its cycle.";
+    if (!r.stable) return "Not stable: after " + secs(r.dryAt) + " a module first finds too little capacitor to start its cycle.";
     return "Holds: settles around " + pct(r.settle) + ", lowest " + pct(r.lowest) + ".";
   }
 
