@@ -355,16 +355,29 @@ var demoFleetTypeNames = []string{
 	"Data Analyzer II", "Relic Analyzer II", "Inertial Stabilizers II", "Multispectral ECM II", "Signal Distortion Amplifier II",
 	"Heavy Neutron Blaster II", "Heavy Pulse Laser II", "720mm Howitzer Artillery II", "800mm Repeating Cannon II",
 	"Mega Pulse Laser II", "Heavy Energy Neutralizer II",
+	// The fits' charges and drones.
+	"Scourge Heavy Missile", "Republic Fleet EMP M", "Republic Fleet EMP S", "Barrage M", "Warp Disrupt Probe",
+	"Shield Harmonizing Charge", "Rapid Deployment Charge", "Core Scanner Probe I",
+	"Hobgoblin II", "Warrior II", "Hammerhead II", "Scourge Light Missile",
+	"Rapid Light Missile Launcher II", "Small Energy Neutralizer II", "Medium Energy Neutralizer II",
+	"10MN Afterburner II", "1MN Afterburner II", "Power Diagnostic System II", "Reactor Control Unit II",
+	"Medium Ancillary Current Router I", "Small Ancillary Current Router I", "Large Remote Capacitor Transmitter II",
+	"150mm Light AutoCannon II", "Salvager I", "Ship Scanner II", "Cargo Scanner II",
+	"Small Gravity Capacitor Upgrade I", "Medium Particle Dispersion Augmentor I",
 }
 
 type demoDoctrineFit struct {
 	Name, Ship, Role, Note string
 	Items                  []fitview.FitDocItem
+	// Charges is each weapon's or burst's loaded charge, by name.
+	Charges map[string]string
 }
 
-// demoNanoFits is the doctrine. Slot counts match each hull, and the
-// strategic cruisers' with the subsystems listed. No pilot flies the
-// Falcon, so the Composition tab has a real gap to show.
+// demoNanoFits is the doctrine. Every fit fills its hull's slots (the
+// strategic cruisers' with the subsystems listed) and stays inside its
+// CPU, power grid and calibration at all skills V; weapons and bursts
+// load a charge, and hulls with a drone bay carry drones. No pilot
+// flies the Falcon, so the Composition tab has a real gap to show.
 func (s *demoSeed) demoNanoFits() []demoDoctrineFit {
 	t := s.typeID
 	item := func(name string, qty int) fitview.FitDocItem { return fitview.FitDocItem{TypeID: t(name), Qty: qty} }
@@ -372,59 +385,76 @@ func (s *demoSeed) demoNanoFits() []demoDoctrineFit {
 		{"Nano Tengu", "Tengu", "DPS", "Main damage. Keep range, stay aligned, follow the anchor.", []fitview.FitDocItem{
 			item("Tengu Core - Electronic Efficiency Gate", 1), item("Tengu Defensive - Supplemental Screening", 1),
 			item("Tengu Offensive - Accelerated Ejection Bay", 1), item("Tengu Propulsion - Chassis Optimization", 1),
-			item("Heavy Missile Launcher II", 6),
+			item("Rapid Light Missile Launcher II", 6), item("Small Energy Neutralizer II", 1),
 			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 2), item("Multispectrum Shield Hardener II", 1),
 			item("Warp Disruptor II", 1), item("Stasis Webifier II", 1),
 			item("Ballistic Control System II", 2), item("Nanofiber Internal Structure II", 1), item("Damage Control II", 1),
 			item("Medium Core Defense Field Extender I", 3),
-		}},
+			item("Scourge Light Missile", 4000),
+		}, map[string]string{"Rapid Light Missile Launcher II": "Scourge Light Missile"}},
 		{"Nano Loki", "Loki", "DPS", "Damage and heavy webs. Web whatever the FC calls for tackle.", []fitview.FitDocItem{
 			item("Loki Core - Immobility Drivers", 1), item("Loki Defensive - Adaptive Defense Node", 1),
 			item("Loki Offensive - Projectile Scoping Array", 1), item("Loki Propulsion - Intercalated Nanofibers", 1),
-			item("425mm AutoCannon II", 5),
+			item("425mm AutoCannon II", 5), item("Medium Energy Neutralizer II", 1), item("Small Energy Neutralizer II", 1),
 			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 1), item("Multispectrum Shield Hardener II", 1), item("Stasis Webifier II", 2),
 			item("Gyrostabilizer II", 2), item("Nanofiber Internal Structure II", 2), item("Damage Control II", 1),
 			item("Medium Core Defense Field Extender I", 3),
-		}},
+			item("Republic Fleet EMP M", 3000), item("Barrage M", 2000),
+		}, map[string]string{"425mm AutoCannon II": "Republic Fleet EMP M"}},
 		{"Shield Scimitar", "Scimitar", "Logistics", "Stay on the logi anchor. Broadcast for reps, never chase.", []fitview.FitDocItem{
 			item("Large Remote Shield Booster II", 4),
-			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 2), item("Multispectrum Shield Hardener II", 1), item("Sensor Booster II", 1),
-			item("Nanofiber Internal Structure II", 2), item("Damage Control II", 1), item("Co-Processor II", 1),
-			item("Medium Core Defense Field Extender I", 2),
-		}},
+			item("10MN Afterburner II", 1), item("Large Shield Extender II", 1), item("Medium Shield Extender II", 1),
+			item("Multispectrum Shield Hardener II", 1), item("Sensor Booster II", 1),
+			item("Power Diagnostic System II", 1), item("Reactor Control Unit II", 1), item("Damage Control II", 1), item("Co-Processor II", 1),
+			item("Medium Ancillary Current Router I", 2),
+			item("Hobgoblin II", 5), item("Warrior II", 4),
+		}, nil},
 		{"Shield Basilisk", "Basilisk", "Logistics", "Cap chain with the other Basilisk, then shield reps.", []fitview.FitDocItem{
-			item("Large Remote Shield Booster II", 4),
-			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 2), item("Multispectrum Shield Hardener II", 1), item("Cap Recharger II", 1),
-			item("Damage Control II", 1), item("Nanofiber Internal Structure II", 1),
-			item("Medium Core Defense Field Extender I", 2),
-		}},
+			item("Large Remote Shield Booster II", 4), item("Large Remote Capacitor Transmitter II", 2),
+			item("10MN Afterburner II", 1), item("Large Shield Extender II", 1), item("Medium Shield Extender II", 1),
+			item("Multispectrum Shield Hardener II", 1), item("Cap Recharger II", 1),
+			item("Damage Control II", 1), item("Power Diagnostic System II", 1),
+			item("Medium Ancillary Current Router I", 2),
+			item("Hobgoblin II", 5),
+		}, nil},
 		{"Bubble Sabre", "Sabre", "Tackle", "First on grid. Bubble on the FC's call and burn out.", []fitview.FitDocItem{
-			item("Interdiction Sphere Launcher I", 1), item("200mm AutoCannon II", 6),
-			item("5MN Microwarpdrive II", 1), item("Warp Disruptor II", 1), item("Medium Shield Extender II", 2),
-			item("Damage Control II", 1), item("Nanofiber Internal Structure II", 1),
-		}},
+			item("Interdiction Sphere Launcher I", 1), item("150mm Light AutoCannon II", 7),
+			item("5MN Microwarpdrive II", 1), item("Warp Disruptor II", 1), item("Medium Shield Extender II", 1), item("Sensor Booster II", 1),
+			item("Co-Processor II", 1), item("Nanofiber Internal Structure II", 1),
+			item("Small Ancillary Current Router I", 2),
+			item("Republic Fleet EMP S", 2000), item("Warp Disrupt Probe", 8),
+		}, map[string]string{"150mm Light AutoCannon II": "Republic Fleet EMP S", "Interdiction Sphere Launcher I": "Warp Disrupt Probe"}},
 		{"Web Huginn", "Huginn", "Tackle", "Long webs on anything trying to leave.", []fitview.FitDocItem{
-			item("425mm AutoCannon II", 4),
+			item("425mm AutoCannon II", 4), item("Small Energy Neutralizer II", 1),
 			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 1), item("Multispectrum Shield Hardener II", 1), item("Stasis Webifier II", 3),
 			item("Gyrostabilizer II", 2), item("Nanofiber Internal Structure II", 1), item("Damage Control II", 1),
 			item("Medium Core Defense Field Extender I", 2),
-		}},
+			item("Hobgoblin II", 5), item("Warrior II", 3),
+			item("Republic Fleet EMP M", 2000), item("Barrage M", 2000),
+		}, map[string]string{"425mm AutoCannon II": "Republic Fleet EMP M"}},
 		{"Link Claymore", "Claymore", "Command", "Shield and skirmish links, on grid with the fleet.", []fitview.FitDocItem{
 			item("Shield Command Burst II", 1), item("Skirmish Command Burst II", 1), item("Heavy Missile Launcher II", 5),
 			item("50MN Microwarpdrive II", 1), item("Large Shield Extender II", 2), item("Multispectrum Shield Hardener II", 1), item("Warp Disruptor II", 1), item("Stasis Webifier II", 1),
-			item("Ballistic Control System II", 2), item("Nanofiber Internal Structure II", 1), item("Damage Control II", 1),
+			item("Ballistic Control System II", 1), item("Co-Processor II", 1), item("Nanofiber Internal Structure II", 1), item("Damage Control II", 1),
 			item("Medium Core Defense Field Extender I", 2),
-		}},
+			item("Hammerhead II", 5), item("Hobgoblin II", 5),
+			item("Scourge Heavy Missile", 2000), item("Shield Harmonizing Charge", 100), item("Rapid Deployment Charge", 100),
+		}, map[string]string{"Heavy Missile Launcher II": "Scourge Heavy Missile",
+			"Shield Command Burst II": "Shield Harmonizing Charge", "Skirmish Command Burst II": "Rapid Deployment Charge"}},
 		{"Scout Buzzard", "Buzzard", "Scout", "Scan the chain and call every new signature.", []fitview.FitDocItem{
-			item("Covert Ops Cloaking Device II", 1), item("Core Probe Launcher II", 1),
-			item("5MN Microwarpdrive II", 1), item("Data Analyzer II", 1), item("Relic Analyzer II", 1),
+			item("Covert Ops Cloaking Device II", 1), item("Core Probe Launcher II", 1), item("Salvager I", 1),
+			item("1MN Afterburner II", 1), item("Data Analyzer II", 1), item("Relic Analyzer II", 1), item("Ship Scanner II", 1), item("Cargo Scanner II", 1),
 			item("Inertial Stabilizers II", 2), item("Nanofiber Internal Structure II", 1),
-		}},
+			item("Small Gravity Capacitor Upgrade I", 1), item("Small Ancillary Current Router I", 1),
+			item("Core Scanner Probe I", 16),
+		}, map[string]string{"Core Probe Launcher II": "Core Scanner Probe I"}},
 		{"ECM Falcon", "Falcon", "EWAR", "Jam enemy logi first. Cloak up if you get pointed.", []fitview.FitDocItem{
-			item("Covert Ops Cloaking Device II", 1),
+			item("Covert Ops Cloaking Device II", 1), item("Rapid Light Missile Launcher II", 1), item("Medium Energy Neutralizer II", 2),
 			item("50MN Microwarpdrive II", 1), item("Multispectral ECM II", 5), item("Sensor Booster II", 1),
 			item("Signal Distortion Amplifier II", 2), item("Nanofiber Internal Structure II", 1),
-		}},
+			item("Medium Particle Dispersion Augmentor I", 2),
+			item("Warrior II", 2), item("Scourge Light Missile", 1000),
+		}, map[string]string{"Rapid Light Missile Launcher II": "Scourge Light Missile"}},
 	}
 }
 
@@ -610,7 +640,13 @@ func (s *demoSeed) writeDemoDoctrine(ctx context.Context) (int64, error) {
 				kept = append(kept, it)
 			}
 		}
-		raw, err := json.Marshal(fitview.FitDoc{Name: f.Name, ShipTypeID: ship, Items: kept, Charges: map[int64]int64{}})
+		charges := map[int64]int64{}
+		for weapon, charge := range f.Charges {
+			if w, c := s.typeID(weapon), s.typeID(charge); w != 0 && c != 0 {
+				charges[w] = c
+			}
+		}
+		raw, err := json.Marshal(fitview.FitDoc{Name: f.Name, ShipTypeID: ship, Items: kept, Charges: charges})
 		if err != nil {
 			return 0, err
 		}

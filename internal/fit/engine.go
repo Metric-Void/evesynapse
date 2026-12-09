@@ -856,7 +856,9 @@ func (c ChargeClip) Uptime() float64 {
 // together: what each cycle takes (Need, GJ) or gives (Inject, GJ, a
 // capacitor booster's charge), how long a cycle runs, and for a
 // module that reloads, the cycles a clip lasts and the reload's
-// length (Clip 0 never reloads).
+// length (Clip 0 never reloads). A local repairer also carries the
+// layer it repairs and the hit points each cycle restores (Repair),
+// and is listed even when it uses no capacitor.
 type CapCycle struct {
 	TypeID int64
 	Count  int
@@ -865,7 +867,21 @@ type CapCycle struct {
 	Cycle  float64
 	Clip   int
 	Reload float64
+	Layer  RepairLayer
+	Repair float64
 }
+
+// RepairLayer is the layer a local repairer works on.
+type RepairLayer int
+
+// The layers a local repairer can work on; RepairNone is anything
+// that repairs nothing on the ship itself.
+const (
+	RepairNone RepairLayer = iota
+	RepairShield
+	RepairArmor
+	RepairHull
+)
 
 // EHPProfile is effective HP against a damage profile.
 type EHPProfile struct {
@@ -875,6 +891,30 @@ type EHPProfile struct {
 	Kinetic   float64
 	Explosive float64
 }
+
+// DamageMix is damage per second split by damage type.
+type DamageMix struct {
+	EM        float64 `json:"em"`
+	Thermal   float64 `json:"th"`
+	Kinetic   float64 `json:"kin"`
+	Explosive float64 `json:"exp"`
+}
+
+// Total is the mix's damage per second over all four types.
+func (m DamageMix) Total() float64 { return m.EM + m.Thermal + m.Kinetic + m.Explosive }
+
+// add puts scale times a damage source's four type figures into the
+// mix; attrs are its EM, thermal, kinetic and explosive attributes.
+func (m *DamageMix) add(get func(int64) float64, attrs [4]int64, scale float64) {
+	m.EM += get(attrs[0]) * scale
+	m.Thermal += get(attrs[1]) * scale
+	m.Kinetic += get(attrs[2]) * scale
+	m.Explosive += get(attrs[3]) * scale
+}
+
+// typedDamage is a charge's, drone's or smartbomb's EM, thermal,
+// kinetic and explosive damage attributes, in DamageMix order.
+var typedDamage = [4]int64{AttrDamageEM, AttrDamageThermal, AttrDamageKinetic, AttrDamageExplosive}
 
 // RampKind says what a ramping module puts out.
 type RampKind string
@@ -1007,6 +1047,10 @@ type Result struct {
 	// the full cap only with enough hit points (Weapons has the share).
 	BreacherDPS float64
 	DPS         float64
+	// DPSByType splits the typed part of DPS (every source but
+	// Breacher pods, whose damage has no type) by damage type, at
+	// the weapons' resting figures.
+	DPSByType DamageMix
 	// SpooledDPS is DPS with every spool-up weapon (entropic
 	// disintegrators) at its full damage bonus, reached after
 	// SpoolSeconds of continuous fire; both 0 without one.

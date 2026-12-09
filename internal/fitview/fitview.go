@@ -1571,7 +1571,10 @@ type FitStatsView struct {
 	RampSpark string
 	// CapJSON is the capacitor chart's data (FitCap); empty when
 	// nothing on the fit uses or injects capacitor.
-	CapJSON       string
+	CapJSON string
+	// TankJSON is the tank-under-fire chart's starting data (FitTank:
+	// an even mix at the fit's own damage); empty without hit points.
+	TankJSON      string
 	Breacher      string // "" without a breacher pod loaded
 	TurretVolley  string
 	MissileVolley string
@@ -2839,6 +2842,7 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 		st.RampJSON, st.RampSpark = js, spark
 	}
 	_, st.CapJSON = FitCap(res)
+	st.TankJSON = FitTankJSON(res)
 
 	st.TurretVolley = FitFmt1(res.TurretVolley)
 	st.MissileVolley = FitFmt1(res.MissileVolley)
