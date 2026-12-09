@@ -7,7 +7,7 @@
    class resets every digit, so a value never inherits a parent's.
    Widths and heights hold to 0 to 100%. !important stands in for the
    inline style these replace, which no stylesheet rule could override.
-   Script-built markup keeps data-w and its kin, applied by app.js. */
+   Script-built markup writes the same classes (geo in plan.js). */
 .gw { --gw-s: 1; --gw-h: 0%; --gw-t: 0%; --gw-u: 0%; --gw-d: 0%; width: clamp(0%, calc(var(--gw-s) * (var(--gw-h) + var(--gw-t) + var(--gw-u) + var(--gw-d))), 100%) !important; }
 .gw-n { --gw-s: -1; }
 .gw-h1 { --gw-h: 100%; }

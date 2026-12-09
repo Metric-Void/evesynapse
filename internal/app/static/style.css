@@ -5253,7 +5253,7 @@ button.charselector-option { background: none; border: none; width: 100%; text-a
 
 /* --- utilities that stand in for inline styles --- The
    Content-Security-Policy allows no style="…"; per-row numbers ride
-   data-* attributes that app.js applies. */
+   geo classes (geo.css). */
 form.inline-form { display: inline; }
 .meter { background: #241407; height: 8px; max-width: 420px; }
 .meter > span {

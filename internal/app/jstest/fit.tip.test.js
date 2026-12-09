@@ -612,51 +612,26 @@ test("a state change re-anchors the open tooltip and leaves none orphaned", asyn
   assert.equal(env.tips().length, 0, "nothing is left stuck on screen after the pointer leaves");
 });
 
-test("a state change re-anchors onto the swapped workbench's real slot positions", async function () {
+test("a state change re-anchors onto the swapped workbench's slot positions", async function () {
+  // Slots are placed by their geo classes, so a swapped-in
+  // workbench's slots sit on the ring the moment it is inserted
+  // and the re-anchor measures the new slot, not the old one.
   const env = makeEditorEnv();
-  // Production geometry: a swapped-in workbench's slots carry
-  // data-left / data-top and sit at the visual's top-left corner
-  // until the geometry pass applies them; the stub pass below
-  // restores each slot's ring position the way app.js does.
-  const real = new Map();
-  env.html.SIM = function () {
-    const wb = buildWorkbench(env, false);
-    for (const s of wb.querySelectorAll(".fit-vslot")) {
-      const key = s.getAttribute("data-tip-key") || s.getAttribute("data-v-index");
-      real.set(key, { left: s.rect.left, top: s.rect.top, width: s.rect.width, height: s.rect.height });
-      s.rect = { left: 0, top: 0, width: s.rect.width, height: s.rect.height };
-    }
-    return wb;
-  };
-  global.EveSynapseContent = {
-    applyDataGeometry(root) {
-      for (const s of root.querySelectorAll(".fit-vslot")) {
-        const r = real.get(s.getAttribute("data-tip-key") || s.getAttribute("data-v-index"));
-        if (r) s.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
-      }
-    },
-  };
-  try {
-    env.hover(null, env.slot("Alpha Blaster"));
-    const overheat = env.tips()[0].querySelectorAll(".fit-tip-state").filter(function (b) {
-      return b.textContent === "Overheat";
-    })[0];
-    env.dispatch(overheat, "click");
-    await env.release();
-    assert.equal(env.tips().length, 1, "one tooltip after the re-render");
-    // Alpha's real position puts its tooltip above the slot:
-    // top edge at the slot's top minus the gap and the tip's
-    // height (the stub's 110 fallback). Measured against the
-    // un-geometried corner rect it would land far from there,
-    // at the workbench's top-left.
-    const placedTop = parseFloat(env.tips()[0].style.top);
-    const wantTop = Math.round(real.get("100:0").top - 8 - 110);
-    assert.ok(Math.abs(placedTop - wantTop) <= 1,
-      "the tooltip is placed from the slot's real position, got top " +
-      env.tips()[0].style.top + ", want about " + wantTop);
-  } finally {
-    delete global.EveSynapseContent;
-  }
+  env.hover(null, env.slot("Alpha Blaster"));
+  const overheat = env.tips()[0].querySelectorAll(".fit-tip-state").filter(function (b) {
+    return b.textContent === "Overheat";
+  })[0];
+  env.dispatch(overheat, "click");
+  await env.release();
+  assert.equal(env.tips().length, 1, "one tooltip after the re-render");
+  // Alpha's position puts its tooltip above the slot: top edge at
+  // the slot's top minus the gap and the tip's height (the stub's
+  // 110 fallback).
+  const placedTop = parseFloat(env.tips()[0].style.top);
+  const wantTop = Math.round(env.slot("Alpha Blaster").rect.top - 8 - 110);
+  assert.ok(Math.abs(placedTop - wantTop) <= 1,
+    "the tooltip is placed from the slot's position, got top " +
+    env.tips()[0].style.top + ", want about " + wantTop);
 });
 
 function overlaps(a, b) {
@@ -848,9 +823,9 @@ test("fitting polish: drone gauges land on the Drones card", async function () {
   const rows = box.querySelectorAll(".fit-gauge-row");
   assert.equal(rows.length, 2, "bandwidth and bay rows");
   assert.equal(rows[0].querySelector(".fit-bar-nums").textContent, "25 / 50 Mbit/s");
-  assert.equal(rows[0].querySelector("[data-w]").getAttribute("data-w"), "50.0");
+  assert.equal(rows[0].querySelector(".gw").className, "gw gw-t5");
   assert.equal(rows[1].querySelector(".fit-bar-nums").textContent, "75 / 100 m³");
-  assert.equal(rows[1].querySelector("[data-w]").getAttribute("data-w"), "75.0");
+  assert.equal(rows[1].querySelector(".gw").className, "gw gw-t7 gw-u5");
 });
 
 test("fitting polish: the charge drawer swaps charges from the slot row", async function () {

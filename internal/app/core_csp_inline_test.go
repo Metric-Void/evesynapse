@@ -13,8 +13,8 @@ import (
 // markup it injects) is silently dead in the browser, a missing
 // meter, a button that does nothing. This reads every embedded
 // template and script, so a page the other tests never render is
-// still covered. Dynamic geometry goes through data-* attributes
-// that app.js applies (applyDataGeometry), not through style="…".
+// still covered. Dynamic geometry goes through geo classes
+// (ui_geometry.go, geo.css), not through style="…".
 // A <script type="application/json"> is a data block: the browser
 // never runs it and the policy does not apply to it.
 func TestNoInlineCodeInTemplatesOrScripts(t *testing.T) {

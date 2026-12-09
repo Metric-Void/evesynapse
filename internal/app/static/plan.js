@@ -19,11 +19,27 @@
 // an invented number.
 //
 // Markup rules (CSP): no inline styles or handlers anywhere.
-// Geometry rides data-w / data-left attributes that app.js
-// applies; all listeners attach here.
+// Geometry rides geo classes (geo.css); all listeners attach here.
 
 (function () {
 "use strict";
+
+// geo: the classes that size or place an element (geo.css), the
+// same as the server's geo template function (ui_geometry.go): prop
+// is w or h (percent, held to 0 to 100 by the sheet), l or t
+// (percent), or r (degrees); v is kept to a tenth.
+function geo(prop, v) {
+  var n = Number(v);
+  if (!isFinite(n) || prop.length !== 1 || "whltr".indexOf(prop) < 0) return "";
+  var t = Math.min(Math.round(Math.abs(n) * 10), 9999);
+  var b = "g" + prop, out = b;
+  if (n < 0 && t > 0) out += " " + b + "-n";
+  [["h", 1000], ["t", 100], ["u", 10], ["d", 1]].forEach(function (p) {
+    var d = Math.floor(t / p[1]) % 10;
+    if (d) out += " " + b + "-" + p[0] + d;
+  });
+  return out;
+}
 
 // The plan section is looked up on every init, never kept from the
 // first run: the script loads with any planner page, including the
@@ -392,18 +408,17 @@ function nodeCard(n, mask, elapsed, maxCost, parentPath) {
   if (d !== "have") {
     bar = '<div class="plan-bar"><div class="plan-fill' +
       (risk ? " plan-risk" : buying ? " plan-buy" : "") +
-      '" data-w="' + pct + '"></div></div>';
+      " " + geo("w", pct) + '"></div></div>';
   }
   var cls = nodeClass(n, mask, elapsed);
   if (pathAnc[n.path] || pathDesc[n.path]) cls += " plan-onpath";
   // Depth reads from the layout, never from padding inside the
   // card: the stage column in map mode, the indented card box
   // (the .plan-kids wrapper) in list mode.
-  var pad = 0;
   return '<div class="' + cls + '" data-path="' + esc(n.path) +
     (parentPath != null ? '" data-parent="' + esc(parentPath) : "") +
     '" title="' + esc(nodeTitle(n)) + '" role="button" tabindex="0">' +
-    '<div class="plan-node-main"' + (pad ? ' data-pad-left="' + pad + '"' : "") + '>' +
+    '<div class="plan-node-main">' +
     '<div class="plan-node-top"><strong>' + esc(n.name) + "</strong>" +
     '<span class="plan-chips">' +
     (n.build && n.short > 0 && n.path !== "0"
@@ -710,7 +725,7 @@ function renderGantt(t) {
     var width = Math.max(Math.round((j.end - j.start) / span * 1000) / 10, j.end > j.start ? 0.5 : 0);
     return '<div class="plan-grow"><span class="plan-gname">' + esc(j.name) + "</span>" +
       '<div class="plan-gtrack"><div class="plan-gbar' + (j.critical ? " plan-crit" : "") +
-      '" data-left="' + left + '" data-w="' + width +
+      " " + geo("l", left) + " " + geo("w", width) +
       '" title="' + esc(j.name + " · " + dur(j.end - j.start) + (j.reaction ? " · reaction slot" : "") + (j.critical ? " · critical path" : "")) + '">' +
       "<small>" + esc(j.name) + "</small></div></div></div>";
   }).join("");
@@ -766,8 +781,8 @@ function renderHubSplit(hub, t) {
   if (t.splitKnown) {
     html += "<p><small>" + P.marketName + " buy " + t.buyPctRound + "% · " +
       "Local stock " + t.stockPctRound + "%</small></p>";
-    html += '<div class="plan-bar"><div class="plan-fill plan-buy" data-w="' +
-      t.buyPct + '"></div></div>';
+    html += '<div class="plan-bar"><div class="plan-fill plan-buy ' +
+      geo("w", t.buyPct) + '"></div></div>';
   } else {
     html += "<p><small>No priced value to split yet.</small></p>";
   }
@@ -820,7 +835,7 @@ function renderFall(t) {
     var width = Math.round(s.value / scale * 1000) / 10;
     html += '<div class="plan-frow"><span class="plan-fname">' + esc(s.name) + "</span>" +
       '<div class="plan-ftrack"><div class="plan-fbar ' + s.cls +
-      '" data-left="' + left + '" data-w="' + width + '"></div></div>' +
+      " " + geo("l", left) + " " + geo("w", width) + '"></div></div>' +
       "<span>" + (s.unknown ? "unknown" : iskC(s.value)) + "</span></div>";
     at += s.value;
   });
@@ -828,8 +843,8 @@ function renderFall(t) {
     var left = Math.round(at / scale * 1000) / 10;
     var width = Math.max(Math.round(t.profit / scale * 1000) / 10, 0);
     html += '<div class="plan-frow"><span class="plan-fname">Market margin</span>' +
-      '<div class="plan-ftrack"><div class="plan-fbar plan-crit' +
-      '" data-left="' + left + '" data-w="' + width + '"></div></div>' +
+      '<div class="plan-ftrack"><div class="plan-fbar plan-crit ' +
+      geo("l", left) + " " + geo("w", width) + '"></div></div>' +
       "<span>" + (t.profit > 0 ? "+" : "") + iskC(t.profit) + "</span></div>";
   } else {
     html += "<p><small>Margin needs full prices.</small></p>";

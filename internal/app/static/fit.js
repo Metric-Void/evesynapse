@@ -69,6 +69,17 @@ if (typeof module !== "undefined" && module.exports) {
 // editor (re-applied after every re-render) and read-only
 // workbenches (applied once on load).
 var FitGauges = (function () {
+  // The fill's width as geo classes (geo.css), the same as the
+  // server's geo template function for a width (ui_geometry.go).
+  function geoWidth(pct) {
+    var t = Math.min(Math.round(Math.max(pct, 0) * 10), 1000);
+    var out = "gw";
+    [["h", 1000], ["t", 100], ["u", 10], ["d", 1]].forEach(function (p) {
+      var d = Math.floor(t / p[1]) % 10;
+      if (d) out += " gw-" + p[0] + d;
+    });
+    return out;
+  }
   function parsePair(text) {
     var m = /([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)/.exec(text || "");
     if (!m) return null;
@@ -104,7 +115,7 @@ var FitGauges = (function () {
     bar.className = "fit-bar";
     var fill = document.createElement("span");
     var pct = pair.max > 0 ? Math.min(100, (pair.used / pair.max) * 100) : 0;
-    fill.setAttribute("data-w", pct.toFixed(1));
+    fill.className = geoWidth(pct);
     bar.appendChild(fill);
     row.appendChild(bar);
     var nums = document.createElement("span");
@@ -263,15 +274,6 @@ var FitGauges = (function () {
       var before = readFigures(current);
       var beforeShip = shipOf(current);
       current.replaceWith(fresh);
-      // The fresh fragment's slot positions ride data-left /
-      // data-top until app.js's geometry pass applies them; its
-      // MutationObserver runs after this handler, and the
-      // re-anchor below measures slot rects, so apply the pass
-      // here first or every fresh slot still sits at the
-      // visual's top-left corner when it is measured.
-      if (window.EveSynapseContent && window.EveSynapseContent.applyDataGeometry) {
-        window.EveSynapseContent.applyDataGeometry(fresh);
-      }
       var next = readState();
       if (next) {
         next.items = next.items || [];

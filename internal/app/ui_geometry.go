@@ -16,8 +16,8 @@ import (
 // tenth; it may be any Go number or a numeric string. "gw gw-t3 gw-u7
 // gw-d4" is a width of 37.4%.
 //
-// Markup that script builds keeps the data-w family of attributes,
-// which app.js applies (the build planner's bars).
+// Markup that script builds writes the same classes (plan.js has a
+// geo twin).
 func geoClass(prop string, v any) string {
 	switch prop {
 	case "w", "h", "l", "t", "r":

@@ -1057,11 +1057,9 @@ classes. The value is any Go number or numeric string. If a
 number describes an element, it goes through `geo`, never a
 style attribute or a script.
 
-Markup that script builds (the build planner) keeps the data
-attributes, which app.js applies through the CSSOM at load and
-for injected markup: `data-w`, `data-h`, `data-left`,
-`data-top`, `data-rot` (same meanings) and `data-pad-left`
-(indent, px).
+Markup that script builds writes the same classes: plan.js
+carries a `geo(prop, v)` twin of the template function. Nothing
+sets geometry from data attributes any more.
 
 ### Tooltips
 
