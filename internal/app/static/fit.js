@@ -150,6 +150,7 @@ if (typeof module !== "undefined" && module.exports) {
       charges: state.charges,
       implants: state.implants || {},
       boosts: state.boosts || [],
+      projected: state.projected || [],
       env: state.env || 0,
       pilot: pilotID(),
       clone: cloneID()
@@ -493,6 +494,7 @@ if (typeof module !== "undefined" && module.exports) {
       charges: JSON.parse(JSON.stringify(state.charges || {})),
       implants: JSON.parse(JSON.stringify(state.implants || {})),
       boosts: JSON.parse(JSON.stringify(state.boosts || [])),
+      projected: JSON.parse(JSON.stringify(state.projected || [])),
       env: state.env || 0
     };
   }
@@ -502,6 +504,7 @@ if (typeof module !== "undefined" && module.exports) {
     state.charges = JSON.parse(JSON.stringify(s.charges || {}));
     state.implants = JSON.parse(JSON.stringify(s.implants || {}));
     state.boosts = JSON.parse(JSON.stringify(s.boosts || []));
+    state.projected = JSON.parse(JSON.stringify(s.projected || []));
     state.env = s.env || 0;
     if (shipInput) shipInput.value = s.shipName || "";
     markDirty();
@@ -985,6 +988,8 @@ if (typeof module !== "undefined" && module.exports) {
       if (boostAdd) { addBoost(parseInt(boostAdd.getAttribute("data-fit-boost-add"), 10) || 0); return; }
       var boostRemove = t.closest("[data-fit-boost-remove]");
       if (boostRemove) { removeBoost(parseInt(boostRemove.getAttribute("data-fit-boost-remove"), 10)); return; }
+      var projRemove = t.closest("[data-fit-proj-remove]");
+      if (projRemove) { removeProjected(parseInt(projRemove.getAttribute("data-fit-proj-remove"), 10)); return; }
       if (t.closest("[data-fit-redo]")) { redo(); return; }
       var doctrineBtn = t.closest("[data-fit-doctrine-boosts]");
       if (doctrineBtn) { toggleDoctrineBoosts(doctrineBtn); return; }
@@ -1086,6 +1091,9 @@ if (typeof module !== "undefined" && module.exports) {
       setItemQty(parseInt(qtyFor, 10) || 0, parseInt(t.value, 10) || 0);
     }
     if (t.hasAttribute("data-fit-env")) { setEnv(parseInt(t.value, 10) || 0); return; }
+    if (t.hasAttribute("data-fit-proj-add")) { addProjected(parseInt(t.value, 10) || 0); return; }
+    var projCount = t.getAttribute("data-fit-proj-count");
+    if (projCount !== null) { setProjectedCount(parseInt(projCount, 10), parseInt(t.value, 10) || 0); return; }
     var boostField = t.getAttribute("data-fit-boost-field");
     var boostRow = boostField && t.closest("[data-fit-boost]");
     if (boostRow) {
@@ -1720,6 +1728,40 @@ if (typeof module !== "undefined" && module.exports) {
     markDirty();
     simulate();
   }
+  // Fleet effects: modules other ships run on the fit, friendly or
+  // hostile, and how many. The server checks each type.
+  function addProjected(type) {
+    if (!type) return;
+    pushHistory();
+    var list = (state.projected || []).slice();
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].type === type) { list[i] = { type: type, count: list[i].count + 1 }; found = true; }
+    }
+    if (!found) list.push({ type: type, count: 1 });
+    state.projected = list;
+    pendingFlash = { type: "group", family: "boosts" };
+    markDirty();
+    simulate();
+  }
+  function setProjectedCount(index, count) {
+    var list = (state.projected || []).slice();
+    if (!list[index] || count < 1 || list[index].count === count) return;
+    pushHistory();
+    list[index] = { type: list[index].type, count: Math.min(count, 50) };
+    state.projected = list;
+    markDirty();
+    simulate();
+  }
+  function removeProjected(index) {
+    var list = (state.projected || []).slice();
+    if (!list[index]) return;
+    pushHistory();
+    list.splice(index, 1);
+    state.projected = list;
+    markDirty();
+    simulate();
+  }
   // The system the fit flies in: a wormhole, incursion or abyssal
   // weather type, 0 for normal space.
   function setEnv(id) {
@@ -2088,6 +2130,7 @@ if (typeof module !== "undefined" && module.exports) {
       charges: state.charges,
       implants: state.implants || {},
       boosts: state.boosts || [],
+      projected: state.projected || [],
       env: state.env || 0,
       pilot: pilotID(),
       clone: cloneID()
@@ -3851,6 +3894,7 @@ if (typeof module !== "undefined" && module.exports) {
           charges: state.charges,
           implants: state.implants || {},
           boosts: state.boosts || [],
+          projected: state.projected || [],
           env: state.env || 0
         }
       };
@@ -3904,6 +3948,7 @@ if (typeof module !== "undefined" && module.exports) {
             charges: state.charges,
             implants: state.implants || {},
             boosts: state.boosts || [],
+            projected: state.projected || [],
           env: state.env || 0
           }
         })

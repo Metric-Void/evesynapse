@@ -33,6 +33,11 @@
   /* fit.js hides the sections outside the current view with
      this class; it only ever applies at phone widths. */
   .fit-wb .fv-off { display: none !important; }
+  /* The ring's corner windows (charges, cargo, implants, effects)
+     live in the bays but open from the Radial view: hide the bays'
+     own contents, never the windows. */
+  .fit-wb .fit-bays.fv-off { display: contents !important; }
+  .fit-wb .fit-bays.fv-off > :not(.fit-win) { display: none !important; }
   /* The view tab bar carries Browse here, and Browse is a view
      of its own: the tree flows with the page instead of
      scrolling inside it. */
