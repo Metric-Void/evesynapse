@@ -186,7 +186,14 @@ if (typeof module !== "undefined" && module.exports) {
       if (!fresh || !current) { simDone(); return; }
       var before = readFigures(current);
       var beforeShip = shipOf(current);
+      var openWins = [];
+      current.querySelectorAll(".fit-win").forEach(function (w) {
+        if (w.matches && w.matches(":popover-open")) openWins.push(w.id);
+      });
       current.replaceWith(fresh);
+      // The live hologram moves in first, before anything reads layout.
+      if (window.FitHolo) window.FitHolo.refresh(fresh);
+      reopenWins(openWins);
       var next = readState();
       if (next) {
         next.items = next.items || [];
@@ -195,7 +202,6 @@ if (typeof module !== "undefined" && module.exports) {
         normItems();
       }
       reanchorTip();
-      if (window.FitHolo) window.FitHolo.refresh(fresh);
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
       syncFold();
@@ -1845,6 +1851,23 @@ if (typeof module !== "undefined" && module.exports) {
     head.className = "fit-charge-drawer-head";
     head.textContent = "Charges: " + (chip.getAttribute("data-tip-name") || "module");
     drawer.appendChild(head);
+    // A search over the weapon's charges: typing narrows the list,
+    // Enter loads the first match, Escape closes the drawer.
+    var find = document.createElement("input");
+    find.type = "search";
+    find.className = "fit-charge-find";
+    find.placeholder = "Search charges";
+    find.setAttribute("autocomplete", "off");
+    find.setAttribute("aria-label", "Search charges for " + (chip.getAttribute("data-tip-name") || "this module"));
+    find.addEventListener("input", function () { filterChargeDrawer(drawer); });
+    find.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); closeChargeDrawer(); btn.focus(); return; }
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var first = drawer.querySelector(".fit-charge-opt:not([hidden]):not(.fit-charge-unload)");
+      if (first) first.click();
+    });
+    drawer.appendChild(find);
     var list = document.createElement("div");
     list.className = "fit-charge-list";
     list.textContent = "Loading…";
@@ -1854,9 +1877,24 @@ if (typeof module !== "undefined" && module.exports) {
       if (chip.nextSibling) parent.insertBefore(drawer, chip.nextSibling);
       else parent.appendChild(drawer);
     }
+    find.focus();
     chargeStats(weapon).then(function (rows) {
       fillChargeDrawer(drawer, weapon, rows);
+      filterChargeDrawer(drawer);
     }, function () { fillChargeDrawer(drawer, weapon, null); });
+  }
+  function filterChargeDrawer(drawer) {
+    var find = drawer.querySelector(".fit-charge-find");
+    var needle = find ? find.value.trim().toLowerCase() : "";
+    var shown = 0;
+    drawer.querySelectorAll(".fit-charge-opt:not(.fit-charge-unload)").forEach(function (b) {
+      var nm = b.querySelector(".fit-charge-name");
+      var hit = !needle || (nm && nm.textContent.toLowerCase().indexOf(needle) >= 0);
+      b.hidden = !hit;
+      if (hit) shown++;
+    });
+    var none = drawer.querySelector(".fit-charge-none");
+    if (none) none.hidden = shown > 0;
   }
   // chargeStats asks the server what each charge the weapon takes
   // does in this fit (POST /fittings/charge-stats/): the rows of the
@@ -1922,6 +1960,11 @@ if (typeof module !== "undefined" && module.exports) {
       }
       list.appendChild(b);
     });
+    var none = document.createElement("p");
+    none.className = "fit-charge-none";
+    none.textContent = "No charge matches.";
+    none.hidden = true;
+    list.appendChild(none);
     if (loaded) {
       var un = document.createElement("button");
       un.type = "button";
@@ -3557,13 +3600,111 @@ if (typeof module !== "undefined" && module.exports) {
       if (!req) { fullTopLayer(true); return; }
       try {
         var pr = req.call(editor);
-        if (pr && pr.catch) pr.catch(function () { fullTopLayer(true); });
+        if (pr && pr.then) pr.then(lockEscape, function () { fullTopLayer(true); });
+        else lockEscape();
       } catch (e) { fullTopLayer(true); }
     } else {
       fullTopLayer(false);
+      unlockEscape();
       if (fullscreenElement() === editor) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     }
   }
+  // In the browser's full screen the browser takes Escape for itself
+  // and leaves full screen, so an open modal or inspector would stay
+  // behind. Where the browser lets a page hold the key (Keyboard
+  // Lock), a short Escape reaches the page and closes the topmost
+  // layer first; holding it still leaves full screen.
+  function lockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.lock) kb.lock(["Escape"]).catch(function () { /* not allowed here */ });
+  }
+  function unlockEscape() {
+    var kb = navigator.keyboard;
+    if (kb && kb.unlock) kb.unlock();
+  }
+  // openLayer is a modal, drawer, inspector, card or tooltip open
+  // over the editor: Escape closes that before it leaves full screen.
+  // --- the bay windows (cargo, implants, fleet boosts) --------------
+  // Each opens from a corner of the ring (popovertarget, so it works
+  // without script) and sits under its button, scrolling inside the
+  // room below it; above the button only when that room is small. The button shows the
+  // window is open. A re-render reopens what was open, so the cargo
+  // window stays up while modules are dragged into it.
+  function winButton(win) {
+    return editor.querySelector('.fit-vcorner[popovertarget="' + win.id + '"]');
+  }
+  function placeWin(win) {
+    var btn = winButton(win);
+    if (!btn) return;
+    var b = btn.getBoundingClientRect();
+    win.style.maxHeight = "";
+    var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
+    var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    var right = btn.classList.contains("fit-vc-tr") || btn.classList.contains("fit-vc-br");
+    var left = right ? b.right - w : b.left;
+    var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
+    var top = b.bottom + gap;
+    if (h > below) {
+      if (below >= 240 || below >= above) {
+        // Under the button, scrolling inside what room there is.
+        win.style.maxHeight = Math.floor(below) + "px";
+        h = Math.floor(below);
+      } else {
+        h = Math.min(h, above);
+        win.style.maxHeight = Math.floor(above) + "px";
+        top = b.top - gap - h;
+      }
+    }
+    left = Math.max(pad, Math.min(left, vw - w - pad));
+    top = Math.max(pad, Math.min(top, vh - h - pad));
+    win.style.inset = "auto";
+    win.style.margin = "0";
+    win.style.left = Math.round(left) + "px";
+    win.style.top = Math.round(top) + "px";
+  }
+  function reopenWins(ids) {
+    ids.forEach(function (id) {
+      var w = document.getElementById(id);
+      if (w && w.showPopover && !w.matches(":popover-open")) {
+        try { w.showPopover(); } catch (e) { return; /* not a popover here */ }
+        placeWin(w);
+        w.classList.add("is-placed");
+      }
+    });
+  }
+  editor.addEventListener("toggle", function (ev) {
+    var win = ev.target;
+    if (!win || !win.classList || !win.classList.contains("fit-win")) return;
+    var open = ev.newState === "open";
+    var btn = winButton(win);
+    if (btn) btn.classList.toggle("is-open", open);
+    if (open) placeWin(win);
+    win.classList.toggle("is-placed", open);
+  }, true);
+  // Escape closes the cargo window too (it stays open on its own).
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    var win = editor.querySelector(".fit-win[popover=manual]:popover-open");
+    if (!win) return;
+    win.hidePopover();
+    ev.preventDefault();
+  });
+
+  function openLayer() {
+    var sel = "dialog[open], .fit-tip, #fit-modsearch.fit-collapsible.open";
+    try { return document.querySelector(sel + ", :popover-open:not(#fit-editor)"); } catch (e) { return document.querySelector(sel); }
+  }
+  // The layers close on their own Escape handlers, some before this
+  // file's full screen handler runs, so what was open is read first,
+  // in the capture phase on window. Escape in a field (a search box,
+  // its suggestion list) stays with the field too.
+  var escClosesLayer = false;
+  if (window.addEventListener) window.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || !isFull()) return;
+    var t = ev.target;
+    var typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""));
+    escClosesLayer = !!(typing || openLayer());
+  }, true);
   function onFullChange() {
     if (fullscreenElement() === editor) { fullViaAPI = true; return; }
     if (fullViaAPI) { fullViaAPI = false; if (isFull()) toggleFull(false); }
@@ -3574,9 +3715,8 @@ if (typeof module !== "undefined" && module.exports) {
     var b = ev.target && ev.target.closest ? ev.target.closest("[data-fit-full]") : null;
     if (b) toggleFull();
   });
-  // Shift F toggles it; Escape leaves the popover fallback (the
-  // browser's own full screen handles Escape itself). Typing in a
-  // field never toggles.
+  // Shift F toggles it; Escape closes any layer open over the editor
+  // first, then leaves full screen. Typing in a field never toggles.
   document.addEventListener("keydown", function (ev) {
     if (!document.body.contains(editor)) return;
     var t = ev.target;
@@ -3587,10 +3727,7 @@ if (typeof module !== "undefined" && module.exports) {
       toggleFull();
       return;
     }
-    if (ev.key === "Escape" && isFull() && !fullscreenElement() && !ev.defaultPrevented) {
-      try { if (document.querySelector(":popover-open:not(#fit-editor)")) return; } catch (e) { /* no popovers here */ }
-      toggleFull(false);
-    }
+    if (ev.key === "Escape" && isFull() && !ev.defaultPrevented && !escClosesLayer) toggleFull(false);
   });
   // A page swap that takes the editor away leaves full screen.
   document.addEventListener("evesynapse:content-ready", function () {

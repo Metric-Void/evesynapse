@@ -93,11 +93,20 @@
 .fit-shipblock[hidden] { display: none; }
 /* Full screen: the editor over everything (the browser's full
    screen or, without it, a popover in the top layer: fit.js), on
-   the page's solid ground, scrolling inside itself. The ring may
-   grow past its usual 34rem, and its slots and captions grow with
-   it instead of stopping at their usual caps. */
+   the page's solid ground. Where it has room for the three columns
+   it is exactly one screen tall: the bars above the workbench keep
+   their height, the workbench takes the rest, and the module list,
+   the bays under the ring and the stats each scroll on their own,
+   so the ring never scrolls away and a long list never pushes the
+   others down. The ring is sized from the screen's height so the
+   bays keep room under it, and its slots and captions grow with
+   it. Narrower, the editor scrolls as one page. */
 html.fit-full-open { overflow: hidden; }
 #fit-editor.fit-full {
+  container: fiteditor / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--l-gap, var(--space-3));
   inset: 0;
   width: auto;
   height: auto;
@@ -111,11 +120,156 @@ html.fit-full-open { overflow: hidden; }
   background: var(--panel);
   padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
 }
+#fit-editor.fit-full > * { flex: none; margin-block: 0; }
 #fit-editor.fit-full::backdrop { background: var(--panel); }
-#fit-editor.fit-full .fit-visual { width: min(46rem, 100%, calc(100dvh - 5.5rem)); }
-#fit-editor.fit-full .fit-vhistory { width: min(46rem, 100%, calc(100dvh - 5.5rem)); }
 #fit-editor.fit-full .fit-vlabel { font-size: clamp(var(--fs-2xs), 2cqi, var(--fs-sm)); }
 #fit-editor.fit-full .fit-vslot { width: 8.5cqi; height: 8.5cqi; }
+@container fiteditor (min-width: 60rem) {
+  #fit-editor.fit-full > .fit-shipblock { flex: 1 1 0; min-height: 0; }
+  #fit-editor.fit-full .fit-shipblock > .fit-modsearch { flex: none; margin: 0; }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb {
+    --fit-ring-w: clamp(20rem, min(100dvh - 36rem, 36cqi), 46rem);
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-columns: minmax(22rem, 0.7fr) var(--fit-ring-w) minmax(24rem, 1.35fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+  }
+  #fit-editor.fit-full .fit-wb:has(> .fit-top) { grid-template-rows: auto auto minmax(0, 1fr); }
+  #fit-editor.fit-full .fit-wb > .fit-center { align-self: start; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > :is(.fit-slots, .fit-bays, .fit-stats) {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  #fit-editor.fit-full .fit-browse-tree { max-height: none; overflow: visible; }
+}
+/* A wide full screen keeps the ring in the middle with the slots
+   left of it and the stats right, each in its own scrolling column.
+   The drone or fighter bay sits under the ring, scrolling in its
+   own box past a share of the height; cargo, charges, implants and
+   fleet boosts open from the ring's corners. The middle cell measures itself (size
+   container), and the ring takes its width or its height less the
+   buttons above and the counts below, whichever is smaller. */
+@container fiteditor (min-width: 106rem) {
+  #fit-editor.fit-full > .fit-shipblock { container: fitship / size; }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb {
+    --fit-bay-h: clamp(9rem, 20cqb, 12rem);
+    grid-template-columns: minmax(22rem, 24rem) minmax(0, 1fr) minmax(30rem, 34rem);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  #fit-editor.fit-full .fit-wb > .fit-center {
+    container: fitcenter / size;
+    grid-column: 2; grid-row: -3;
+    align-self: stretch; min-height: 0;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  #fit-editor.fit-full .fit-wb > .fit-center > :not([popover]) { flex: none; width: min(100cqi, 100cqb - 7rem); }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-slots { grid-column: 1; grid-row: -3 / -1; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-stats { grid-column: 3; grid-row: -3 / -1; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays {
+    grid-column: 2;
+    grid-row: -2;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    max-height: var(--fit-bay-h);
+    overflow: hidden;
+  }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > :not([popover]) {
+    max-height: var(--fit-bay-h);
+    min-height: 0;
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+/* --- the ring's corners: implants, fleet boosts, cargo, charges ---
+   Four buttons in the corners the ring leaves free: a glyph and a
+   small caps name over the figure (cargo with a fill gauge under
+   it, as the game shows it), small enough to stay outside the ring
+   down to a 30rem ring. A smaller ring keeps the glyphs alone. */
+.fit-vcorners { display: contents; }
+.fit-vcorner {
+  position: absolute; z-index: 2;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+  min-width: 6.125rem; padding: 0.25rem 0.4rem 0.4rem; line-height: 1.25;
+  border: 0; border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.fit-vcorner:hover, .fit-vcorner:focus-visible, .fit-vcorner.is-open { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.fit-vcorner:hover .fit-vc-k, .fit-vcorner:focus-visible .fit-vc-k, .fit-vcorner.is-open .fit-vc-k { color: var(--accent); }
+.fit-vc-head { display: flex; align-items: center; gap: 0.35rem; }
+.fit-vc-head > .fit-g { flex: none; width: 0.9rem; height: 0.9rem; color: var(--gold); }
+.fit-vc-k {
+  font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap;
+}
+.fit-vcorner > b { font-size: var(--fs-xs); color: var(--text-bright); white-space: nowrap; }
+.fit-vcorner.fit-over > b { color: var(--v-bad, #ff7a5c); }
+.fit-vcorner.fit-vc-short > b { color: var(--v-warn); }
+.fit-vc-gauge { position: absolute; left: 0.4rem; right: 0.4rem; bottom: 0.2rem; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.fit-vc-gauge > span { display: block; height: 100%; background: var(--gold); }
+.fit-vcorner.fit-over .fit-vc-gauge > span { background: var(--v-bad, #ff7a5c); }
+.fit-vc-tl { top: 0; left: 0; }
+.fit-vc-tr { top: 0; right: 0; align-items: flex-end; text-align: right; }
+.fit-vc-tr .fit-vc-head { flex-direction: row-reverse; }
+.fit-vc-bl { bottom: 0; left: 0; }
+.fit-vc-br { bottom: 0; right: 0; align-items: flex-end; text-align: right; }
+.fit-vc-br .fit-vc-head { flex-direction: row-reverse; }
+@container (max-width: 29rem) {
+  .fit-vcorner { min-width: 0; padding: 0.35rem; }
+  .fit-vc-k, .fit-vcorner > b, .fit-vc-gauge { display: none; }
+}
+
+/* --- the bay windows: cargo, charges, implants, fleet boosts ---
+   Opened from the corner buttons, beside them (fit.js), centred
+   without JS. Cargo and charges stay open while the page is used, so
+   items can be dragged in; implants and boosts close on a click
+   outside. */
+.fit-win {
+  margin: auto; padding: 0;
+  width: min(26rem, calc(100vw - 2rem)); max-height: min(36rem, calc(100vh - 2rem));
+  overflow-y: auto; overscroll-behavior: contain;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--flyout-edge); border-radius: var(--r-lg);
+  box-shadow: var(--flyout-shadow);
+  -webkit-backdrop-filter: var(--flyout-frost);
+  backdrop-filter: var(--flyout-frost);
+}
+.fit-win-wide { width: min(34rem, calc(100vw - 2rem)); }
+/* With script on, a window shows once it sits beside its button. */
+html.js .fit-win:not(.is-placed) { visibility: hidden; }
+.fit-win-head {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--hairline);
+  background: var(--panel);
+}
+.fit-win-head > .fit-g { flex: none; width: 1.15rem; height: 1.15rem; color: var(--gold); }
+.fit-win-head h2 {
+  flex: 1 1 auto; min-width: 0; margin: 0;
+  font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-sm);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-bright);
+}
+.fit-win-fig { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.fit-win-fig.fit-over { color: var(--v-bad, #ff7a5c); }
+.fit-win > .fit-group { margin: 0; padding: 0.6rem 0.75rem 0.8rem; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.fit-win > .fit-group > h4 { display: none; }
+/* In its window the implant list shows at once: the fold is for a
+   crowded column. */
+.fit-win .fit-imp-fold { display: none; }
+.fit-win .fit-imp-folded:not(.fit-imp-open) > .fit-chips { display: flex; }
+
 .fit-vfull-btn { display: inline-flex; align-items: center; justify-content: center; }
 .fit-vfull-btn svg { width: 45%; height: 45%; }
 .fit-vfull-btn[aria-pressed="true"] { border-color: var(--success); color: var(--gold); }
@@ -170,6 +324,22 @@ html.fit-full-open { overflow: hidden; }
   .fit-wb:has(> .fit-top) > .fit-cols > .fit-bays { grid-row: 3; }
   /* No ship picked: the stats panel spans columns 2-3. */
   .fit-wb:not(:has(> .fit-center)) > .fit-cols > .fit-stats { grid-column: 2 / 4; }
+}
+/* The bands above the workbench take one row each where the page
+   has room, so the ring starts higher: the module search beside its
+   kind filter, the doesn't-fit chips beside their solve button, the
+   signed-out line beside its buttons. Each wraps back to stacked
+   rows when its pieces do not fit side by side. */
+@container page (min-width: 60rem) {
+  .fit-modsearch { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .fit-modsearch > .fit-modsearchwrap { flex: 1 1 16rem; width: auto; }
+  .fit-modsearch > .fit-searchrow { flex: 0 1 auto; margin: 0; }
+  .fit-problems .fit-solve { flex: 0 1 auto; margin-top: 0; }
+  .fit-problems .fit-solve:has(> .fit-solve-out:not([hidden])) { flex-basis: 100%; }
+  .fw-anon { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
+  .fw-anon > .prose { flex: 1 1 24rem; }
+  .fw-anon > .l-cluster { flex: 0 0 auto; }
+  .fw-anon > .fit-anonfits { flex: 1 1 100%; }
 }
 /* The stats column is a solid panel like the rest of the page. */
 .l-page .fit-stats { background: var(--surface-inset); border-color: var(--hairline); }
@@ -438,14 +608,13 @@ dialog.lo-delete-modal::backdrop {
 .fit-info-names { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .fit-info-names h2 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
 .fit-info-sub { color: var(--muted); font-size: var(--fs-sm); }
-.fit-info-close, .fit-info-link {
+.fit-info-link {
   flex: none; padding: 0.3rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm);
   background: transparent; color: var(--muted); cursor: pointer; text-decoration: none;
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
-.fit-info-close:hover, .fit-info-close:focus-visible, .fit-info-link:hover, .fit-info-link:focus-visible { border-color: var(--accent); color: var(--text); }
-.fit-info-close::before { content: "\2039\00a0"; }
+.fit-info-link:hover, .fit-info-link:focus-visible { border-color: var(--accent); color: var(--text); }
 .fit-info-body { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-5); }
 .fit-info-body > .l-panel, .fit-info-body .is-pair > .l-panel { margin: 0; }
 
@@ -469,7 +638,7 @@ dialog.lo-delete-modal::backdrop {
 .fit-browse-hint { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .fit-browse-tree, .fit-browse-tree ul { list-style: none; margin: 0; padding: 0; }
 .fit-browse-tree {
-  max-height: 34rem; overflow-y: auto; overscroll-behavior: contain;
+  max-height: max(20rem, 100dvh - 10rem); overflow-y: auto; overscroll-behavior: contain;
   border-top: 1px solid var(--hairline); padding-top: 0.25rem;
 }
 .fit-browse-tree ul { padding-left: 0.85rem; border-left: 1px solid var(--hairline); margin-left: 0.45rem; }
@@ -777,6 +946,13 @@ span.fit-ftr-ab { cursor: default; }
    sections can be found at a glance. On the editor's phone layout
    the ship header carries the same figures (fit.css). */
 .fit-stats { container: fitstats / inline-size; }
+/* A wide stats column (full screen) runs its panels in two columns
+   under the glance tiles, each panel kept whole. */
+@container fitstats (min-width: 44rem) {
+  .fit-stats-flow { columns: 2; column-gap: var(--space-4); }
+  .fit-stats-flow > * { break-inside: avoid; }
+  .fit-stats-flow > .fit-glance { column-span: all; }
+}
 .fit-glance {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem;
   margin: 0.5rem 0 0.6rem;
@@ -804,6 +980,7 @@ span.fit-ftr-ab { cursor: default; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .fit-gl > small { font-size: var(--fs-xs); color: var(--muted-2); overflow-wrap: anywhere; }
+.fit-gl > small > .fit-g { margin-right: 0.3rem; }
 .fit-gl.fit-over > b { color: var(--danger); }
 /* A narrow column steps the figures down a size, then to two
    tiles a row. */

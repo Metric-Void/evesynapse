@@ -542,6 +542,17 @@ type FitSlotGroup struct {
 	// Gauges are the Drones bay's bandwidth and bay bars; nil for
 	// every other group.
 	Gauges []FitBarRow
+	// Note is a bay's own figure beside its heading: the drones in
+	// space, the fighters carried, the cargo hold's size. NoteFig is
+	// its figure key (data-fit-fig), so an edit's change chip lands
+	// on it.
+	Note    string
+	NoteFig string
+	// Fill is the cargo hold's share in use, 0 to 100, for its gauge,
+	// and Short its fill in few characters for the ring's corner
+	// ("281.5/465 m³", "12.3k/435k m³"); empty for every other group.
+	Fill  float64
+	Short string
 	// ReadOnly mirrors the workbench's, so the shared group template
 	// (fit_workbench.html "fit-group") can drop editing controls.
 	ReadOnly bool
@@ -562,6 +573,43 @@ func (v *FitSimView) ImplantsEdited() bool {
 		}
 	}
 	return false
+}
+
+// ActiveEffects counts what acts on the fit from outside it: each
+// fleet boost, and the system effect when one is picked.
+func (v *FitSimView) ActiveEffects() int {
+	n := len(v.Boosts)
+	if v.Env != 0 {
+		n++
+	}
+	return n
+}
+
+// ChargesLoaded and ChargeModules count the fitted modules that
+// take charges and how many of them have one loaded, for the ring's
+// charges corner ("4/6").
+func (v *FitSimView) ChargesLoaded() int { n, _ := v.chargeCounts(); return n }
+
+// ChargeModules counts the fitted modules that take charges.
+func (v *FitSimView) ChargeModules() int { _, n := v.chargeCounts(); return n }
+
+func (v *FitSimView) chargeCounts() (loaded, total int) {
+	for _, c := range v.ChargeSets {
+		if len(c.Each) == 0 {
+			total++
+			if c.Loaded().ID != 0 {
+				loaded++
+			}
+			continue
+		}
+		for _, e := range c.Each {
+			total++
+			if e.ID != 0 {
+				loaded++
+			}
+		}
+	}
+	return loaded, total
 }
 
 // ImplantsUsed counts the filled implant slots.
@@ -1552,14 +1600,8 @@ type FitStatsView struct {
 	ScanRes        string
 	Sensor         string
 	LockedTgts     string
-	Cargo          string
-	DroneBW        string
-	DroneBay       string
-	DronesUp       string
 	FighterDPS     string // "" on a hull without fighter tubes
 	FighterVolley  string
-	Fighters       string // squadrons launched and tubes
-	FighterHangar  string
 	FighterSalvo   string // "" without a salvo ability launched
 	Calibration    string
 	CalibOver      bool
@@ -1573,11 +1615,17 @@ type FitStatsView struct {
 	Figures string
 	// DamageFrom is where the damage comes from, only the sources
 	// that deal any ("missiles 33.1 DPS, 205 volley"); "" without
-	// damage. TankLine is the EHP tile's second line: the strongest
-	// active repair ("repairs 49.1 HP/s"), or the shield's passive
-	// recharge without one.
+	// damage. The EHP tile's second line is the layer that repairs
+	// the most per second, shield by default since every ship
+	// recharges it: TankRate is its rate ("49.1 HP/s"), TankGlyph its
+	// glyph name and TankName its name ("armor repair"), for the
+	// tooltip and screen readers. HullRepOn says the fit repairs its
+	// hull at all, so the row shows only then.
 	DamageFrom string
-	TankLine   string
+	TankRate   string
+	TankGlyph  string
+	TankName   string
+	HullRepOn  bool
 }
 
 // TankView is the Defense panel's layers in the shared full resist
@@ -2375,15 +2423,46 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 	}
 	drones := mk(FitFamilyDrone, "Drones", droneUsed, 0, false)
 	drones.Gauges = FitDroneGauges(res)
+	drones.Note = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
 	groups = append(groups, drones)
 	// Fighters only on carriers (or when a fit already lists some).
 	if res.FighterTubes > 0 || fighterCount > 0 {
 		g := mk(FitFamilyFighter, "Fighters", fighterCount, 0, false)
 		g.Limits = FitFighterLimits(res)
+		g.Note = fmt.Sprintf("%d fighters carried", res.FightersCarried)
 		groups = append(groups, g)
 	}
-	groups = append(groups, mk(FitFamilyCargo, "Cargo", cargoCount, 0, false))
+	// The hold's fill, as the game shows it: volume used of capacity.
+	cargoUsed := 0.0
+	if snap != nil {
+		for _, c := range chips[FitFamilyCargo] {
+			cargoUsed += snap.Physics[c.TypeID].Volume * float64(c.Qty)
+		}
+	}
+	cargo := mk(FitFamilyCargo, "Cargo", cargoCount, 0, false)
+	cargo.Note = FitFmt1(cargoUsed) + " / " + FitFmt1(res.CargoCapacity) + " m³"
+	cargo.Over = cargoUsed > res.CargoCapacity
+	if res.CargoCapacity > 0 {
+		cargo.Fill = math.Min(100, cargoUsed/res.CargoCapacity*100)
+	}
+	cargo.Short = fitShortVol(cargoUsed) + "/" + fitShortVol(res.CargoCapacity) + " m³"
+	cargo.NoteFig = "cargo"
+	groups = append(groups, cargo)
 	return groups
+}
+
+// fitShortVol is a volume in few characters: one decimal under a
+// thousand, then thousands (k) and millions (M) to one decimal, a
+// trailing ".0" dropped.
+func fitShortVol(v float64) string {
+	unit := ""
+	switch {
+	case v >= 1e6:
+		v, unit = v/1e6, "M"
+	case v >= 1e3:
+		v, unit = v/1e3, "k"
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + unit
 }
 
 // FitChargeCandidates lists the charge types a weapon can load:
@@ -2867,17 +2946,8 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.ShieldBoost = FitFmt1(res.ShieldBoostRate) + " HP/s"
 	st.ArmorRep = FitFmt1(res.ArmorRepairRate) + " HP/s"
 	st.HullRep = FitFmt1(res.HullRepairRate) + " HP/s"
-	st.TankLine = "recharge " + FitFmt1(res.ShieldRegenPeak) + " HP/s"
-	best := 0.0
-	for _, r := range []struct {
-		v    float64
-		what string
-	}{{res.ShieldBoostRate, "boosts "}, {res.ArmorRepairRate, "repairs "}, {res.HullRepairRate, "hull repairs "}} {
-		if r.v > best {
-			best = r.v
-			st.TankLine = r.what + FitFmt1(r.v) + " HP/s"
-		}
-	}
+	st.HullRepOn = res.HullRepairRate > 0
+	st.TankName, st.TankRate, st.TankGlyph = tankLine(res)
 
 	st.Velocity = FitFmt0(res.Velocity) + " m/s"
 	st.Align = FitFmt1(res.AlignSeconds) + " s"
@@ -2891,16 +2961,10 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.ScanRes = FitFmt0(res.ScanResolution) + " mm"
 	st.Sensor = FitFmt1(res.SensorStrength)
 	st.LockedTgts = FitFmt0(res.MaxLockedTargets)
-	st.Cargo = FitFmt1(res.CargoCapacity) + " m³"
 
-	st.DroneBW = fmt.Sprintf("%s / %s Mbit/s", FitFmt1(res.DroneBandwidthUsed), FitFmt1(res.DroneBandwidth))
-	st.DroneBay = fmt.Sprintf("%s / %s m³", FitFmt1(res.DroneBayUsed), FitFmt1(res.DroneBayCapacity))
-	st.DronesUp = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
 	if res.FighterTubes > 0 || res.FightersCarried > 0 {
 		st.FighterDPS = FitFmt1(res.FighterDPS)
 		st.FighterVolley = FitFmt1(res.FighterVolley)
-		st.Fighters = fmt.Sprintf("%d of %d squadrons launched, %d fighters carried", res.SquadronsLaunched, res.FighterTubes, res.FightersCarried)
-		st.FighterHangar = fmt.Sprintf("%s / %s m³", FitFmt1(res.FighterHangarUsed), FitFmt1(res.FighterHangarCapacity))
 		if res.FighterSalvo > 0 {
 			st.FighterSalvo = fmt.Sprintf("%s damage every %s while their charges last", FitFmt0(res.FighterSalvo), FitSeconds(res.FighterSalvoSeconds))
 		}
@@ -2938,6 +3002,25 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 		st.Figures = string(b)
 	}
 	return st
+}
+
+// tankLine names the layer that repairs the most per second, with its
+// rate and glyph. Shield counts its passive recharge and its boosting
+// together and wins ties, since every ship recharges its shield.
+func tankLine(res *fit.Result) (name, rate, glyph string) {
+	shield := res.ShieldRegenPeak + res.ShieldBoostRate
+	name, glyph = "shield recharge", "shield"
+	if res.ShieldBoostRate > 0 {
+		name, glyph = "shield repair", "shieldboost"
+	}
+	best := shield
+	if res.ArmorRepairRate > best {
+		best, name, glyph = res.ArmorRepairRate, "armor repair", "repair"
+	}
+	if res.HullRepairRate > best {
+		best, name, glyph = res.HullRepairRate, "hull repair", "structure"
+	}
+	return name, FitFmt1(best) + " HP/s", glyph
 }
 
 // FitResistCellOf is one resist chip from a layer resonance.

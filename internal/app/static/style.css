@@ -1655,7 +1655,7 @@ footer .hash-pop {
    rule. */
 .badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
 .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok,
-.iw-state, .co-state, .cs-type, .cs-wants, .cs-deal-est, .cd-estbadge, .cd-struct-tag, .fit-chip-state, .ov-tag-warn,
+.iw-state, .co-state, .cs-type, .cs-wants, .cs-deal-est, .cd-estbadge, .cd-struct-tag, .fit-chip-state, .fit-chip-btn.fit-charge-btn-empty, .ov-tag-warn,
 .jb-state, .ct-flag, .ov-live, .pc-type {
   font-family: var(--font-display);
   font-size: var(--fs-2xs);
@@ -1673,7 +1673,7 @@ footer .hash-pop {
 @supports (text-box: trim-both cap alphabetic) {
   :is(.badge, .fo-state, .kb-tag, .bk-badge, .bt-result, .bt-chip, .ib-tag,
       .prodline-chip, .lo-src, .asmbadge, .ov-tag, .ov-tag-ok, .ov-tag-warn,
-      .iw-state, .co-state, .fit-chip-state, .pc-type) {
+      .iw-state, .co-state, .fit-chip-state, .fit-chip-btn.fit-charge-btn-empty, .pc-type) {
     text-box: trim-both cap alphabetic;
     padding-top: 0.42em !important;
     padding-bottom: 0.42em !important;
@@ -2095,7 +2095,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
    is too heavy for table figures at this size, so it is kept only
    for the larger standalone figures below. */
 td { font-family: var(--font-body); }
-dd, .kpi-v, .fit-gl > b, .fit-bar-nums, .fit-count, .fit-chip-qty, .attr-rc > b, .fl-clock {
+dd, .kpi-v, .fit-gl > b, .fit-vcorner > b, .fit-win-fig, .fit-bar-nums, .fit-count, .fit-chip-qty, .attr-rc > b, .fl-clock {
   /* Standalone figures: monospaced digits, Eve Sans Neue for any letters. */
   font-family: var(--font-num);
 }
@@ -4206,6 +4206,9 @@ the page sideways. */
 }
 .fit-cols { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .fit-slots { flex: 1 1 20rem; min-width: min(18rem, 100%); }
+/* Below the three-column grid the bays take a full row of their own
+   under the slots, as wide as them. */
+.fit-bays { flex: 1 1 100%; min-width: 0; }
 .fit-stats {
   flex: 1 1 22rem;
   min-width: min(18rem, 100%);
