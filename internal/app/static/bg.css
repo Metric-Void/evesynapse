@@ -1175,6 +1175,10 @@ html[data-vision="blueyellow"] .map {
    page and Minimalistic mode untouched. */
 .stars-only-row.is-disabled .scheme-swatch,
 .stars-only-row.is-disabled .scheme-meta { opacity: .55; }
+/* The 3D ship row (Settings, Interface): a ring with a glowing hull
+   line, the fitting tool's look in miniature. */
+.holo-row { margin: 0; }
+.holo-swatch { background: radial-gradient(ellipse 38% 14% at 50% 52%, var(--holo-hi, #ffb070) 0 18%, transparent 60%), radial-gradient(circle at 50% 50%, transparent 0 46%, var(--holo, #ff6a1a) 48% 52%, transparent 54%), #0d0a08; }
 .stars-only-swatch {
   background-color: #020203;
   background-image: url("/static/stars-minimal.webp?v=abe974ddcae1b29e");

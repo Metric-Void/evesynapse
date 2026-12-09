@@ -132,9 +132,16 @@ func (app *Application) handleSettingsVisualizationsSave(w http.ResponseWriter, 
 	http.Redirect(w, r, vizReturnPath(r), http.StatusSeeOther)
 }
 
+// sessionHoloOff is a demo visitor's 3D switch: the demo account is
+// shared, so the choice lives in the visitor's own session instead.
+const sessionHoloOff = "fit_holo_off"
+
 // handleSettingsFittingSave stores the settings page's fitting switch
-// (POST /settings/fitting): field hologram, "1" for the 3D hull, absent
-// for the line drawing. The chart switches keep what is stored.
+// (POST /settings/fitting): field hologram, "1" for the 3D hull, empty
+// or absent for the line drawing. The chart switches keep what is
+// stored. A demo visitor's choice goes in their session. The Interface
+// tab posts it from script (204) or as a plain form, which lands back
+// on that tab.
 func (app *Application) handleSettingsFittingSave(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := app.userID(ctx)
@@ -146,21 +153,37 @@ func (app *Application) handleSettingsFittingSave(w http.ResponseWriter, r *http
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	prefs := app.vizPrefsFor(ctx, userID)
-	prefs.Hologram = r.FormValue("hologram") == "1"
-	if err := app.storeVizPrefs(ctx, userID, prefs); err != nil {
-		logging.Errorf("viz: save fitting prefs for user %d: %v", userID, err)
-		http.Error(w, "save failed", http.StatusInternalServerError)
+	on := r.FormValue("hologram") == "1"
+	if app.isDemoUser(ctx, userID) {
+		app.sessions.Put(ctx, sessionHoloOff, !on)
+	} else {
+		prefs := app.vizPrefsFor(ctx, userID)
+		prefs.Hologram = on
+		if err := app.storeVizPrefs(ctx, userID, prefs); err != nil {
+			logging.Errorf("viz: save fitting prefs for user %d: %v", userID, err)
+			http.Error(w, "save failed", http.StatusInternalServerError)
+			return
+		}
+	}
+	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	http.Redirect(w, r, "/settings#interface", http.StatusSeeOther)
 }
 
 // FitHologram says whether the viewer wants the fitting hologram in
-// 3D. Signed out, it is on.
+// 3D. Signed out, it is on; a demo visitor's choice is in their
+// session.
 func (app *Application) FitHologram(ctx context.Context) bool {
 	userID := app.userID(ctx)
-	return userID == 0 || app.vizPrefsFor(ctx, userID).Hologram
+	if userID == 0 {
+		return true
+	}
+	if app.isDemoUser(ctx, userID) {
+		return !app.sessions.GetBool(ctx, sessionHoloOff)
+	}
+	return app.vizPrefsFor(ctx, userID).Hologram
 }
 
 // vizReturnPath is where a settings post lands: the Referer's
