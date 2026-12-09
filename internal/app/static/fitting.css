@@ -191,11 +191,26 @@ html.fit-full-open { overflow: hidden; }
    buttons above and the counts below, whichever is smaller. */
 @container fiteditor (min-width: 106rem) {
   #fit-editor.fit-full > .fit-shipblock { container: fitship / size; }
+  /* The stats keep their 34rem first. Past that, the middle column
+     holds the ring's own size (its cell's height under the module
+     search, less the bay row and the notice row when there are any,
+     and the 7rem of buttons and counts), and the slots grow from
+     24rem toward the stats' width with whatever the ring leaves.
+     A tight screen lays out as it always did. */
   #fit-editor.fit-full .fit-shipblock > .fit-wb {
     --fit-bay-h: clamp(9rem, 20cqb, 12rem);
-    grid-template-columns: minmax(22rem, 24rem) minmax(0, 1fr) minmax(30rem, 34rem);
+    --fit-ring-h: calc(100cqb - 11rem - var(--fit-bay-cut, 0rem) - var(--fit-top-cut, 0rem));
+    --fit-mid-min: clamp(0rem, var(--fit-ring-h), 100cqi - 60.5rem);
+    grid-template-columns:
+      minmax(22rem, clamp(24rem, 100cqi - var(--fit-mid-min) - 36.5rem, 34rem))
+      minmax(var(--fit-mid-min), 1fr)
+      minmax(30rem, 34rem);
     grid-template-rows: minmax(0, 1fr) auto;
   }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-cols > .fit-bays > .fit-group) {
+    --fit-bay-cut: calc(var(--fit-bay-h) + 1.25rem);
+  }
+  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) { --fit-top-cut: 4.5rem; }
   #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) {
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
