@@ -113,6 +113,13 @@ func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end fl
 	settleFrom := end * 0.8
 	settleSum, settleN := 0.0, 0
 	for t := 0.0; t <= end; t += dt {
+		slot := int(t / end * fitCapSamples)
+		if slot >= fitCapSamples {
+			slot = fitCapSamples - 1
+		}
+		// The level just before this instant's activations is the
+		// top of a sawtooth tooth.
+		run.Hi[slot] = math.Max(run.Hi[slot], level/capMax*100)
 		// Boosters first: a module starting in the same instant sees
 		// the injected capacitor.
 		for pass := 0; pass < 2; pass++ {
@@ -137,10 +144,6 @@ func fitCapRun(key, label string, res *fit.Result, cycles []fit.CapCycle, end fl
 			}
 		}
 		pct := level / capMax * 100
-		slot := int(t / end * fitCapSamples)
-		if slot >= fitCapSamples {
-			slot = fitCapSamples - 1
-		}
 		run.Lo[slot] = math.Min(run.Lo[slot], pct)
 		run.Hi[slot] = math.Max(run.Hi[slot], pct)
 		run.Lowest = math.Min(run.Lowest, pct)
