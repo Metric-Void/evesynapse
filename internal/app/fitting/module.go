@@ -56,6 +56,7 @@ var Module = module.Module{
 		r.With(deps.AnonSim()).Post("/fittings/simulate/", h((*tool).handleFitSimulate))
 		r.With(deps.AnonSim()).Post("/fittings/solve-implants/", h((*tool).handleFitSolveImplants))
 		r.With(deps.AnonSim()).Post("/fittings/charge-stats/", h((*tool).handleFitChargeStats))
+		r.With(deps.AnonSim()).Post("/fittings/damage/", h((*tool).handleFitDamage))
 		r.With(deps.AnonSim()).Post("/fittings/import/", h((*tool).handleFitImport))
 		r.With(deps.AnonSim()).Post("/fittings/export/", h((*tool).handleFitExport))
 		r.With(deps.AnonPages()).Get("/fittings/picker.json", h((*tool).handleFitPickerJSON))

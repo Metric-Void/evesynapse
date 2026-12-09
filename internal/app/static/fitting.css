@@ -839,6 +839,23 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .fit-range-target small { font-size: var(--fs-xs); }
 .fit-range-target:hover, .fit-range-target:focus-visible { border-color: var(--accent); }
 .fit-range-target[aria-pressed="true"] { border-color: var(--accent); background: var(--row-hover); color: var(--text); }
+.fit-range-custom { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-3); }
+.fit-range-custom[hidden] { display: none; }
+.fit-range-custom fieldset {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); gap: 0.5rem 0.75rem; align-content: start;
+  margin: 0; padding: 0.5rem 0.75rem 0.75rem; border: 1px solid var(--hairline); border-radius: var(--r-sm);
+}
+.fit-range-custom legend, .fit-range-field > span {
+  font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-2);
+}
+.fit-range-custom legend { padding: 0 0.3rem; }
+.fit-range-field { display: grid; gap: 0.2rem; align-content: start; min-width: 0; }
+.fit-range-field[hidden] { display: none; }
+.fit-range-field input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.fit-range-top { justify-self: start; }
+.fit-range-hint { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+.fit-range-hint:empty { display: none; }
 .fit-range-readout { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0; font-size: var(--fs-sm); min-height: 1.4em; }
 .fit-range-at { color: var(--muted); }
 .fit-range-val { display: inline-flex; align-items: center; gap: 0.35rem; }

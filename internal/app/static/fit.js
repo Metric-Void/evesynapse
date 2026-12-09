@@ -155,6 +155,8 @@ if (typeof module !== "undefined" && module.exports) {
       clone: cloneID()
     };
   }
+  // The damage chart's custom target posts the fit as it stands.
+  if (window.FitRange) window.FitRange.source(function () { return simPayload(state.items); });
 
   function simulate() {
     syncShipGate();

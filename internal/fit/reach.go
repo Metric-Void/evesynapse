@@ -79,13 +79,35 @@ type WeaponReach struct {
 }
 
 // Target is what the weapons shoot at: its signature radius (m), its
-// speed (m/s), taken as moving straight across the shooter's line of
-// fire, and its hit points (shield, armor and structure; 0 when not
+// speed (m/s) and heading, the ship's own motion, and its hit points (shield, armor and structure; 0 when not
 // known, which leaves a Breacher pod at its cap).
 type Target struct {
-	Signature float64
-	Velocity  float64
-	HP        float64
+	Signature float64 `json:"sig"`
+	Velocity  float64 `json:"speed"`
+	HP        float64 `json:"hp"`
+	// Heading is the target's direction of travel in degrees from the
+	// line of fire: 0 flies straight away from the ship, 90 crosses
+	// it, 180 flies straight at it.
+	Heading float64 `json:"heading"`
+	// SelfVelocity and SelfHeading are the shooting ship's own speed
+	// (m/s) and direction, measured the same way: 0 flies straight
+	// at the target. Motion on the same side as the target's cancels
+	// out its crossing speed.
+	SelfVelocity float64 `json:"selfSpeed"`
+	SelfHeading  float64 `json:"selfHeading"`
+}
+
+// Crossing is the target's speed across the line of fire (m/s): its
+// own sideways speed less the ship's when withShip (turrets fitted to
+// the ship), its own alone otherwise (a sentry sits still in space,
+// a drone flies its own course).
+func (t *Target) Crossing(withShip bool) float64 {
+	rad := math.Pi / 180
+	v := t.Velocity * math.Sin(t.Heading*rad)
+	if withShip {
+		v -= t.SelfVelocity * math.Sin(t.SelfHeading*rad)
+	}
+	return math.Abs(v)
 }
 
 // DamageAt is the group's expected damage per second at distance d
@@ -94,12 +116,12 @@ type Target struct {
 func (w WeaponReach) DamageAt(d float64, t *Target) float64 {
 	switch w.Kind {
 	case ReachTurret:
-		return w.DPS * turretDamageMult(turretHitChance(d, d, w, t))
+		return w.DPS * turretDamageMult(turretHitChance(d, d, w, t, true))
 	case ReachSentry:
 		if d > w.Range {
 			return 0
 		}
-		return w.DPS * turretDamageMult(turretHitChance(d, d, w, t))
+		return w.DPS * turretDamageMult(turretHitChance(d, d, w, t, false))
 	case ReachMissile:
 		if d > w.Range {
 			return 0
@@ -125,7 +147,7 @@ func (w WeaponReach) DamageAt(d float64, t *Target) float64 {
 		// The drones fight from their own optimal range,
 		// wherever the target sits.
 		at := math.Max(w.Optimal, 1)
-		return w.DPS * turretDamageMult(turretHitChance(at, at, w, t))
+		return w.DPS * turretDamageMult(turretHitChance(at, at, w, t, false))
 	case ReachFighter:
 		return w.DPS * explosionApplication(w, t)
 	case ReachBreacher:
@@ -142,8 +164,9 @@ func (w WeaponReach) DamageAt(d float64, t *Target) float64 {
 
 // turretHitChance is the game's chance to hit: 0.5 to the power of
 // the tracking term plus the range term. rangeD sets the range term,
-// angularD the distance the target's speed turns into angular speed.
-func turretHitChance(rangeD, angularD float64, w WeaponReach, t *Target) float64 {
+// angularD the distance the crossing speed turns into angular speed;
+// withShip takes the ship's own motion off the target's (Crossing).
+func turretHitChance(rangeD, angularD float64, w WeaponReach, t *Target, withShip bool) float64 {
 	rangeTerm := 0.0
 	if rangeD > w.Optimal {
 		if w.Falloff <= 0 {
@@ -153,13 +176,15 @@ func turretHitChance(rangeD, angularD float64, w WeaponReach, t *Target) float64
 		rangeTerm = x * x
 	}
 	trackTerm := 0.0
-	if t != nil && t.Velocity > 0 {
-		if w.Tracking <= 0 || t.Signature <= 0 {
-			return 0
+	if t != nil {
+		if crossing := t.Crossing(withShip); crossing > 0 {
+			if w.Tracking <= 0 || t.Signature <= 0 {
+				return 0
+			}
+			angular := crossing / math.Max(angularD, 1)
+			x := angular * w.SigResolution / (w.Tracking * t.Signature)
+			trackTerm = x * x
 		}
-		angular := t.Velocity / math.Max(angularD, 1)
-		x := angular * w.SigResolution / (w.Tracking * t.Signature)
-		trackTerm = x * x
 	}
 	return math.Pow(0.5, rangeTerm+trackTerm)
 }
