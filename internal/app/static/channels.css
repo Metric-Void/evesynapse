@@ -115,7 +115,7 @@ a.ch-tag:hover { border-color: var(--accent); }
  * --n custom property by channels.js (the CSP keeps style
  * attributes out of the markup). */
 .ch-strip { display: flex; height: 0.65rem; border-radius: var(--r-xs); overflow: hidden; background: var(--row-alt); margin-top: 0.35rem; max-width: 34rem; }
-.ch-seg { display: block; min-width: 2px; flex: var(--n, 1) 1 0; }
+.ch-seg { display: block; min-width: 2px; flex: none; }
 .ch-seg.hostile { background: var(--v-bad, #e0301c); }
 .ch-seg.friendly { background: var(--v-good, #ffb84d); }
 .ch-seg.neutral { background: #7d8ca3; }

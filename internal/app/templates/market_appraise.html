@@ -247,7 +247,7 @@ Pyerite 250000</pre>
     <tbody>
     {{range $r.Lines}}
       <tr{{if $r.HasModes}} data-ap-row data-u-sell="{{.Sell.Unit}}" data-v-sell="{{.Sell.Value}}" data-t-sell="{{.Sell.Tier}}" data-u-buy="{{.Buy.Unit}}" data-v-buy="{{.Buy.Value}}" data-t-buy="{{.Buy.Tier}}" data-u-split="{{.Split.Unit}}" data-v-split="{{.Split.Value}}" data-t-split="{{.Split.Tier}}" data-u-mark="{{.Mark.Unit}}" data-v-mark="{{.Mark.Value}}" data-t-mark="{{.Mark.Tier}}"{{end}}>
-        <td><a href="/market/?type={{.TypeID}}">{{.Name}}</a>{{if and .Note (not .Priced)}}<br><small>{{.Note}}</small>{{end}}{{if .SharePct}}<div class="ap-bar" data-w="{{.SharePct}}"></div>{{end}}</td>
+        <td><a href="/market/?type={{.TypeID}}">{{.Name}}</a>{{if and .Note (not .Priced)}}<br><small>{{.Note}}</small>{{end}}{{if .SharePct}}<div class="ap-bar {{geo "w" .SharePct}}"></div>{{end}}</td>
         <td class="ap-r" data-th="Qty">{{.Qty}}</td>
         {{if .Priced}}<td class="ap-r" data-th="Unit price"><span class="ap-num" data-ap-unit>{{.UnitFig}}</span></td><td class="ap-r" data-th="Line total"><span class="ap-num strong" data-ap-value>{{.LineValue}}</span></td>{{else}}<td class="ap-r" data-th="Unit price"><span class="ap-num" data-ap-unit>—</span></td><td class="ap-r" data-th="Line total"><span class="ap-num strong" data-ap-value>—</span></td>{{end}}
         <td class="ap-r" data-th="Volume">{{if .LineVol}}{{.LineVol}} m³{{if .UnitVol}}<br><small>{{.UnitVol}} m³ each</small>{{end}}{{else}}—{{end}}</td>

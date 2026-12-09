@@ -1253,6 +1253,7 @@ func standingSplit(c *intelanalyze.StandingCounts) []reportSeg {
 	for _, s := range all {
 		if s.N > 0 {
 			s.Pct = s.N * 100 / total
+			s.W = float64(s.N) * 100 / float64(total)
 			out = append(out, s)
 		}
 	}

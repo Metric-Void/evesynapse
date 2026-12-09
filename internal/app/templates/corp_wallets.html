@@ -44,7 +44,7 @@
         <a class="diritem{{if .Active}} on{{end}}" href="/corporations/wallets/?character={{$cw.CharacterID}}&amp;division={{.Division}}" data-l-step="in"{{if .Active}} aria-current="true"{{end}}>
           <span class="dir-top"><span class="dir-name">{{.Label}}</span><span class="dir-val">{{.Balance}}</span></span>
           {{if .Share}}<span class="dir-sub">{{.Share}}% of the corporation's ISK</span>{{end}}
-          <span class="sharebar"><span class="fill" data-w="{{.Share}}"></span></span>
+          <span class="sharebar"><span class="fill {{geo "w" .Share}}"></span></span>
         </a>
         {{end}}
       </div>

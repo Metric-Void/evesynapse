@@ -4247,8 +4247,11 @@
   initPlanPicker(document);
 
   // --- Data-driven geometry ------------------------------------
+  // For markup that script builds (the build planner's bars). The
+  // server sizes and places its own markup with geo classes
+  // (ui_geometry.go, geo.css), so pages lay out without JavaScript.
   // The content security policy forbids inline style attributes, so
-  // per-element numbers ride data-* attributes and are applied here
+  // script-built numbers ride data-* attributes and are applied here
   // through the CSSOM (which the policy allows):
   //   data-w         fill width of a bar, percent
   //   data-h         height, percent (a treemap tile beside data-w)
@@ -4260,8 +4263,7 @@
   //                  transform: translate(-50%,-50%) rotate(<n>deg)
   //   data-pad-left  left padding (indent), px
   // applyGeometry is the rule for one element; the code below only
-  // finds elements: at load, and again for markup injected later
-  // (fit.js swaps whole server-rendered fragments into the page).
+  // finds elements: at load, and again for markup injected later.
   // A missing, empty, or non-numeric value sets nothing (never
   // "NaNpx"). Widths clamp to 0–100: a bar over capacity arrives as
   // e.g. 123.4 and its track hides the overflow anyway. Positions

@@ -28,7 +28,7 @@
      rest wait behind Show all (open without script). */}}
 {{define "bt-party-row"}}<tr>
     <td>{{template "bt-who" .}}</td>
-    <td class="bt-share"><span class="bt-bar"><span class="bt-bar-fill" data-w="{{.BarW}}"></span></span><span class="bt-share-n">{{.Share}}</span></td>
+    <td class="bt-share"><span class="bt-bar"><span class="bt-bar-fill {{geo "w" .BarW}}"></span></span><span class="bt-share-n">{{.Share}}</span></td>
     <td class="num">{{.Amount}}</td>
   </tr>{{end}}
 {{define "bt-party-table"}}
@@ -142,7 +142,7 @@
       <div class="bt-lane bt-lane-{{.Key}}">
         <span class="bt-lane-label">{{.Label}}</span>
         <div class="bt-lane-track">
-          {{range .Marks}}<a class="bt-ev bt-ev-{{.Kind}} spark-hover{{if .Current}} on{{end}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-band-x="{{.BandX}}" data-band-w="{{.BandW}}" data-left="{{.Left}}" data-w="{{.Width}}"{{if .Current}} aria-current="true"{{end}}><span class="bt-sr">{{.When}}: {{.Title}}</span>{{template "bt-moment-card" .}}</a>{{end}}
+          {{range .Marks}}<a class="bt-ev bt-ev-{{.Kind}} spark-hover{{if .Current}} on{{end}} {{geo "l" .Left}} {{geo "w" .Width}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-band-x="{{.BandX}}" data-band-w="{{.BandW}}"{{if .Current}} aria-current="true"{{end}}><span class="bt-sr">{{.When}}: {{.Title}}</span>{{template "bt-moment-card" .}}</a>{{end}}
         </div>
       </div>
       {{end}}

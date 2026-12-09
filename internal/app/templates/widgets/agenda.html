@@ -39,7 +39,7 @@
      and its table twin. */}}
 {{define "w-agenda-track"}}<figure class="ag-track">
 <figcaption class="w-legend">{{range .Legend}}<span class="w-key"><span class="ag-dot w-s{{.Slot}}" aria-hidden="true"></span>{{.Label}}</span>{{end}}</figcaption>
-<div class="ag-line" aria-hidden="true">{{range .Marks}}<span class="ag-mark w-s{{.Slot}}" data-left="{{printf "%.1f" .Left}}" data-top="{{printf "%.0f" .Top}}" title="{{.Label}}"></span>{{end}}</div>
-<div class="w-xticks" aria-hidden="true">{{range .Ticks}}<span class="w-x-{{.Anchor}}" data-left="{{printf "%.1f" .Pos}}">{{.Label}}</span>{{end}}</div>
+<div class="ag-line" aria-hidden="true">{{range .Marks}}<span class="ag-mark w-s{{.Slot}} {{geo "l" .Left}} {{geo "t" .Top}}" title="{{.Label}}"></span>{{end}}</div>
+<div class="w-xticks" aria-hidden="true">{{range .Ticks}}<span class="w-x-{{.Anchor}} {{geo "l" .Pos}}">{{.Label}}</span>{{end}}</div>
 {{template "w-twin" .Table}}
 </figure>{{end}}

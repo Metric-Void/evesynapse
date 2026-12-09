@@ -15,7 +15,7 @@
 <div class="w-rest"><ul class="dr-list" data-w-fit>{{range .Doctrines}}<li class="{{.Tone}}">
   <a class="dr-name" href="{{.Href}}">{{.Name}}</a>
   <span class="dr-ready">{{.ReadyText}}</span>
-  <span class="l-meter w-meter dr-meter {{.Tone}}" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span>
+  <span class="l-meter w-meter dr-meter {{.Tone}}" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span>
 </li>{{end}}</ul></div>
 <div class="w-aside"><h4 class="w-sub">Closest to flying one</h4>{{if .Nearest}}<ul class="dr-list dr-near" data-w-fit>{{range .Nearest}}<li>
   <span class="dr-name">{{.Pilot}}</span>
@@ -41,6 +41,6 @@
 {{define "w-doctrines-row"}}<li class="{{.Tone}}">
   <a class="dr-name" href="{{.Href}}">{{.Name}}</a>
   <span class="dr-ready">{{.ReadyText}}</span>
-  <span class="l-meter w-meter dr-meter {{.Tone}}" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span>
+  <span class="l-meter w-meter dr-meter {{.Tone}}" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span>
   {{with .Near}}<small class="dr-sub dr-missing" title="{{.Fit}}: {{.Text}}">{{.Pilot}} needs {{.Missing}}{{if .More}} and {{.More}} more{{end}}</small>{{end}}
 </li>{{end}}

@@ -112,13 +112,13 @@
       <div class="rx-gantt" role="region" aria-label="Job timeline">
         <div class="rx-gantt-axis" aria-hidden="true">
           <div class="rx-gantt-label"></div>
-          <div class="rx-gantt-scale">{{range $v.Timeline.Ticks}}<span class="rx-gantt-tick" data-left="{{.Left}}">{{.Label}}</span>{{end}}</div>
+          <div class="rx-gantt-scale">{{range $v.Timeline.Ticks}}<span class="rx-gantt-tick {{geo "l" .Left}}">{{.Label}}</span>{{end}}</div>
         </div>
         {{range $v.Timeline.Lanes}}
         <div class="rx-gantt-lane">
           <div class="rx-gantt-label"><span class="rx-gantt-lname">{{.Name}}</span><small>{{.Sub}}</small></div>
           <div class="rx-gantt-tracks">
-            {{range .Rows}}<div class="rx-gantt-track">{{range .Bars}}<div class="rx-gantt-bar rx-cat-{{.CatKey}}" data-left="{{.Left}}" data-w="{{.W}}" title="{{.Title}}"><span>{{.Name}} · {{.Runs}}</span></div>{{end}}</div>{{end}}
+            {{range .Rows}}<div class="rx-gantt-track">{{range .Bars}}<div class="rx-gantt-bar rx-cat-{{.CatKey}} {{geo "l" .Left}} {{geo "w" .W}}" title="{{.Title}}"><span>{{.Name}} · {{.Runs}}</span></div>{{end}}</div>{{end}}
           </div>
         </div>
         {{end}}

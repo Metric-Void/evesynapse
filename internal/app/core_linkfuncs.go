@@ -360,6 +360,9 @@ func linkFuncMap() template.FuncMap {
 		// (sparkline.go) when it has one, the bare figure otherwise.
 		"sparkFig":         sparkFig,
 		"sparkFigFallback": sparkFigFallback,
+		// Not a link: the classes that size or place an element
+		// without script (ui_geometry.go, geo.css).
+		"geo": geoClass,
 		// Not a link: an amount's sign as a class, "neg" or "pos".
 		"signClass": signClass,
 		// Not a link: how a stored time is written out (core_timestamps.go).

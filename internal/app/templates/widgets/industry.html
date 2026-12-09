@@ -27,7 +27,7 @@
 <div class="w-cols w-ind-cols">
 <div class="w-ind-col">{{if .Jobs}}{{template "w-industry-jobs" $}}{{else}}{{template "w-empty" .Empty}}{{end}}</div>
 {{with .Pilots}}<div class="w-aside"><h4 class="w-sub">Slots by character</h4>
-<ul class="w-ind-pilots" data-w-fit>{{range .}}<li><span class="w-ind-pilot">{{charLink $.ViewerChars .CharID .Name}}</span>{{range .Meters}}<span class="w-ind-pm {{.Tone}}" title="{{.Name}}: {{.Text}} slots in use"><span class="w-ind-pk">{{.Name}}</span><span class="w-ind-pv">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span></span>{{end}}</li>{{end}}</ul></div>{{end}}
+<ul class="w-ind-pilots" data-w-fit>{{range .}}<li><span class="w-ind-pilot">{{charLink $.ViewerChars .CharID .Name}}</span>{{range .Meters}}<span class="w-ind-pm {{.Tone}}" title="{{.Name}}: {{.Text}} slots in use"><span class="w-ind-pk">{{.Name}}</span><span class="w-ind-pv">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span></span>{{end}}</li>{{end}}</ul></div>{{end}}
 </div>
 {{template "w-note" .Note}}
 {{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
@@ -44,5 +44,5 @@
 {{/* The job list (given the card): ready jobs first, then by finish.
      The large form also draws each job's progress. */}}
 {{define "w-industry-jobs"}}{{$w := .}}{{$bars := eq .Form "large"}}<ul class="w-ind-jobs" data-w-fit>
-{{range $i, $j := .Data.Jobs}}<li{{if ge $i $w.Cap}} data-w-over{{end}}><img class="w-ind-icon" src="{{.Icon}}" alt="" width="32" height="32" loading="lazy"><span class="w-ind-main"><span class="w-ind-prod">{{itemLink .TypeID .Product}}</span><small class="w-ind-sub">{{charLink $w.ViewerChars .CharID .Char}} · {{.Activity}}</small>{{if and $bars .HasBar}}<span class="l-meter w-meter" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span>{{end}}</span>{{if .Ready}}<span class="w-ind-ready" title="Finished {{.Ends}}">Ready</span>{{else}}<span class="w-ind-left countdown" data-finish="{{.EndRaw}}" title="{{.Ends}}">{{.Left}}</span>{{end}}</li>{{end}}
+{{range $i, $j := .Data.Jobs}}<li{{if ge $i $w.Cap}} data-w-over{{end}}><img class="w-ind-icon" src="{{.Icon}}" alt="" width="32" height="32" loading="lazy"><span class="w-ind-main"><span class="w-ind-prod">{{itemLink .TypeID .Product}}</span><small class="w-ind-sub">{{charLink $w.ViewerChars .CharID .Char}} · {{.Activity}}</small>{{if and $bars .HasBar}}<span class="l-meter w-meter" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span>{{end}}</span>{{if .Ready}}<span class="w-ind-ready" title="Finished {{.Ends}}">Ready</span>{{else}}<span class="w-ind-left countdown" data-finish="{{.EndRaw}}" title="{{.Ends}}">{{.Left}}</span>{{end}}</li>{{end}}
 </ul>{{end}}

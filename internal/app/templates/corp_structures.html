@@ -48,7 +48,7 @@
     {{if .Fuel}}
     <div class="co-fuel{{if .FuelTone}} co-{{.FuelTone}}{{end}}">
       <span class="co-fuel-l">Fuel</span><span class="co-fuel-v">{{if .FuelLeft}}{{.FuelLeft}}{{end}}</span>
-      <span class="sharebar"><span class="fill" data-w="{{.FuelPct}}"></span></span>
+      <span class="sharebar"><span class="fill {{geo "w" .FuelPct}}"></span></span>
       <small class="co-dim">Runs out {{.Fuel}}</small>
     </div>
     {{else}}

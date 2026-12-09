@@ -35,7 +35,7 @@
     {{if .Top}}<h4 class="w-sub">Top for {{.FacLabel}}</h4>{{template "w-reactions-top" .Top}}{{end}}
   </div>
   {{with .Pilots}}<div class="w-aside"><h4 class="w-sub">Slots by pilot</h4>
-    <ul class="w-ind-pilots" data-w-fit>{{range .}}<li><span class="w-ind-pilot">{{charLink $.ViewerChars .CharID .Name}}</span>{{range .Meters}}<span class="w-ind-pm {{.Tone}}" title="{{.Name}}: {{.Text}} slots in use"><span class="w-ind-pk">{{.Name}}</span><span class="w-ind-pv">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span data-w="{{printf "%.1f" .Pct}}"></span></span></span>{{end}}</li>{{end}}</ul>
+    <ul class="w-ind-pilots" data-w-fit>{{range .}}<li><span class="w-ind-pilot">{{charLink $.ViewerChars .CharID .Name}}</span>{{range .Meters}}<span class="w-ind-pm {{.Tone}}" title="{{.Name}}: {{.Text}} slots in use"><span class="w-ind-pk">{{.Name}}</span><span class="w-ind-pv">{{.Text}}</span><span class="l-meter w-meter" aria-hidden="true"><span class="{{geo "w" .Pct}}"></span></span></span>{{end}}</li>{{end}}</ul>
   </div>{{end}}
 </div>
 {{template "w-note" .Note}}

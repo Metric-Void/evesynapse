@@ -189,7 +189,7 @@
   <div class="fl-x-rail" aria-label="Kills and losses">
     <span class="bt-lane-label">Deaths</span>
     <div class="fl-x-rail-track" data-zoom-track>
-      {{range .Rail}}<a class="fl-x-pin{{if .Loss}} is-loss{{end}}{{if .Kill}} spark-hover{{end}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-left="{{.Left}}" data-at="{{.Left}}"{{if not .Kill}} title="{{.Label}}"{{end}}><img src="{{typeRender .Ship 64}}" width="24" height="24" alt="{{.Label}}" loading="lazy">{{with .Kill}}{{template "fl-pin-card" .}}{{end}}</a>{{end}}
+      {{range .Rail}}<a class="fl-x-pin{{if .Loss}} is-loss{{end}}{{if .Kill}} spark-hover{{end}} {{geo "l" .Left}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-at="{{.Left}}"{{if not .Kill}} title="{{.Label}}"{{end}}><img src="{{typeRender .Ship 64}}" width="24" height="24" alt="{{.Label}}" loading="lazy">{{with .Kill}}{{template "fl-pin-card" .}}{{end}}</a>{{end}}
     </div>
   </div>
   {{end}}
@@ -216,7 +216,7 @@
     <div class="bt-lane bt-lane-{{.Key}}">
       <span class="bt-lane-label">{{with index $x.LaneIcons .Key}}<img class="fl-x-lane-icon" src="{{typeIcon . 32}}" alt="" width="18" height="18" loading="lazy">{{end}}{{.Label}}</span>
       <div class="bt-lane-track" data-zoom-track>
-        {{range .Marks}}<a class="bt-ev bt-ev-{{.Kind}} spark-hover{{if .Current}} on{{end}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-band-x="{{.BandX}}" data-band-w="{{.BandW}}" data-left="{{.Left}}" data-w="{{.Width}}" data-at="{{.Left}}" data-span="{{.Width}}"{{if .Current}} aria-current="true"{{end}}><span class="bt-sr">{{.When}}: {{.Title}}</span>{{template "fl-moment-card" .}}</a>{{end}}
+        {{range .Marks}}<a class="bt-ev bt-ev-{{.Kind}} spark-hover{{if .Current}} on{{end}} {{geo "l" .Left}} {{geo "w" .Width}}" href="{{.Href}}" data-moment="{{.Fragment}}" data-band-x="{{.BandX}}" data-band-w="{{.BandW}}" data-at="{{.Left}}" data-span="{{.Width}}"{{if .Current}} aria-current="true"{{end}}><span class="bt-sr">{{.When}}: {{.Title}}</span>{{template "fl-moment-card" .}}</a>{{end}}
       </div>
     </div>
     {{end}}
@@ -381,7 +381,7 @@
 {{if .Hands}}
 <h3 class="bt-h">On the killmail</h3>
 <ul class="fl-x-hands">
-  {{range .Hands}}<li{{if .Ours}} class="ours"{{end}}>{{template "fl-who-icon" .Who}}<span class="fl-x-hn{{if .Who.Card}} spark-hover bt-tipped{{end}}"{{if .Who.Card}} tabindex="0"{{end}}><span class="bt-who-n">{{.Who.Link}}</span>{{with .Who.Hull}} <span class="bt-dim">{{.}}</span>{{end}}{{if .Who.FinalBlow}} <span class="kb-tag">final blow</span>{{end}}{{if .Who.Group}}<span class="fl-x-hg">{{if .Who.GroupLogo}}<img src="{{.Who.GroupLogo}}" alt="" width="16" height="16" loading="lazy">{{end}}{{.Who.Group}}</span>{{end}}{{if .Who.Card}}{{template "fl-card" .Who}}{{end}}</span>{{if .Who.Weapon}}<img class="fl-x-hw" src="{{typeIcon .Who.Weapon 32}}" alt="" width="20" height="20" loading="lazy" title="{{.Who.WeaponName}}">{{else}}<span class="fl-x-hw"></span>{{end}}<span class="bt-bar"><span class="bt-bar-fill" data-w="{{.BarW}}"></span></span><span class="fl-x-hd">{{.Damage}} <span class="bt-dim">{{.Pct}}%</span></span></li>{{end}}
+  {{range .Hands}}<li{{if .Ours}} class="ours"{{end}}>{{template "fl-who-icon" .Who}}<span class="fl-x-hn{{if .Who.Card}} spark-hover bt-tipped{{end}}"{{if .Who.Card}} tabindex="0"{{end}}><span class="bt-who-n">{{.Who.Link}}</span>{{with .Who.Hull}} <span class="bt-dim">{{.}}</span>{{end}}{{if .Who.FinalBlow}} <span class="kb-tag">final blow</span>{{end}}{{if .Who.Group}}<span class="fl-x-hg">{{if .Who.GroupLogo}}<img src="{{.Who.GroupLogo}}" alt="" width="16" height="16" loading="lazy">{{end}}{{.Who.Group}}</span>{{end}}{{if .Who.Card}}{{template "fl-card" .Who}}{{end}}</span>{{if .Who.Weapon}}<img class="fl-x-hw" src="{{typeIcon .Who.Weapon 32}}" alt="" width="20" height="20" loading="lazy" title="{{.Who.WeaponName}}">{{else}}<span class="fl-x-hw"></span>{{end}}<span class="bt-bar"><span class="bt-bar-fill {{geo "w" .BarW}}"></span></span><span class="fl-x-hd">{{.Damage}} <span class="bt-dim">{{.Pct}}%</span></span></li>{{end}}
 </ul>
 {{end}}
 <div class="l-switcher bt-mtables">
@@ -438,7 +438,7 @@
 {{define "fl-mtable"}}
 <div class="tw">
 <table class="bt-ptable">
-  <tbody>{{range .Top}}<tr><td>{{template "fl-who" .Who}}</td><td class="bt-share"><span class="bt-bar"><span class="bt-bar-fill" data-w="{{.AW}}"></span></span><span class="bt-share-n">{{.Note}}</span></td><td class="num">{{.A}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Top}}<tr><td>{{template "fl-who" .Who}}</td><td class="bt-share"><span class="bt-bar"><span class="bt-bar-fill {{geo "w" .AW}}"></span></span><span class="bt-share-n">{{.Note}}</span></td><td class="num">{{.A}}</td></tr>{{end}}</tbody>
 </table>
 </div>
 {{end}}
@@ -455,9 +455,9 @@
 {{end}}
 {{define "fl-table-row"}}<tr{{if .Muted}} class="fl-x-muted"{{end}}>
   <td>{{template "fl-who" .Who}}{{with .Note}}<span class="bt-who-s fl-x-note">{{.}}</span>{{end}}{{if .Who.Died}}{{with .Who.MailHref}} <a class="fl-x-km" href="{{.}}">Killmail</a>{{end}}{{end}}</td>
-  <td class="num fl-x-fig{{if or (eq .A "0") (eq .A "-")}} fl-zero{{end}}">{{.A}}{{if .AW}}<span class="bt-bar fl-x-bar-out"><span class="bt-bar-fill" data-w="{{.AW}}"></span></span>{{end}}</td>
-  <td class="num fl-x-fig{{if or (eq .B "0") (eq .B "-")}} fl-zero{{end}}">{{.B}}{{if .BW}}<span class="bt-bar fl-x-bar-in"><span class="bt-bar-fill" data-w="{{.BW}}"></span></span>{{end}}</td>
-  <td class="num fl-x-fig{{if or (eq .C "0") (eq .C "-")}} fl-zero{{end}}">{{.C}}{{if .CW}}<span class="bt-bar fl-x-bar-rep"><span class="bt-bar-fill" data-w="{{.CW}}"></span></span>{{end}}</td>
+  <td class="num fl-x-fig{{if or (eq .A "0") (eq .A "-")}} fl-zero{{end}}">{{.A}}{{if .AW}}<span class="bt-bar fl-x-bar-out"><span class="bt-bar-fill {{geo "w" .AW}}"></span></span>{{end}}</td>
+  <td class="num fl-x-fig{{if or (eq .B "0") (eq .B "-")}} fl-zero{{end}}">{{.B}}{{if .BW}}<span class="bt-bar fl-x-bar-in"><span class="bt-bar-fill {{geo "w" .BW}}"></span></span>{{end}}</td>
+  <td class="num fl-x-fig{{if or (eq .C "0") (eq .C "-")}} fl-zero{{end}}">{{.C}}{{if .CW}}<span class="bt-bar fl-x-bar-rep"><span class="bt-bar-fill {{geo "w" .CW}}"></span></span>{{end}}</td>
 </tr>{{end}}
 
 {{define "fl-weapons"}}

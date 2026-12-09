@@ -20,11 +20,6 @@
     if (!root || root === wiredRoot) return;
     wiredRoot = root;
 
-    // Stacked-bar widths ride data attributes; the CSP keeps
-    // style attributes out of the markup (the scans.js pattern).
-    root.querySelectorAll("[data-w]").forEach(function (b) {
-      b.style.setProperty("--w", Math.max(0, Math.min(100, +b.getAttribute("data-w") || 0)) + "%");
-    });
 
     function qsa(sel, el) { return Array.prototype.slice.call((el || root).querySelectorAll(sel)); }
 

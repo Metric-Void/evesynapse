@@ -43,7 +43,7 @@
 
 {{/* Income and spend as bars on one scale, a row each: name, bar,
      figure. */}}
-{{define "w-walletflow-io"}}<ul class="wf-io">{{range .}}<li><span class="wf-io-name">{{.Name}}</span><span class="wf-io-bar" aria-hidden="true"><span class="{{.Tone}}" data-w="{{printf "%.1f" .Pct}}"></span></span><span class="wf-io-val">{{.Text}}</span></li>{{end}}</ul>{{end}}
+{{define "w-walletflow-io"}}<ul class="wf-io">{{range .}}<li><span class="wf-io-name">{{.Name}}</span><span class="wf-io-bar" aria-hidden="true"><span class="{{.Tone}} {{geo "w" .Pct}}"></span></span><span class="wf-io-val">{{.Text}}</span></li>{{end}}</ul>{{end}}
 
 {{/* In, out and net over 7 and 30 days, short, with the whole
      figures as titles. */}}
