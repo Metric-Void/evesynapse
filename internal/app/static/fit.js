@@ -3590,7 +3590,7 @@ if (typeof module !== "undefined" && module.exports) {
   // in the capture phase on window. Escape in a field (a search box,
   // its suggestion list) stays with the field too.
   var escClosesLayer = false;
-  window.addEventListener("keydown", function (ev) {
+  if (window.addEventListener) window.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape" || !isFull()) return;
     var t = ev.target;
     var typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""));
