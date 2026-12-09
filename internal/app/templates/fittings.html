@@ -33,7 +33,7 @@
 <h2 class="visually-hidden" id="fw-bar-h">Build a fitting</h2>
 <div class="fit-head" id="fit-head">
   <span class="searchwrap fit-searchwrap">
-    <input type="text" id="fit-ship-search" value="{{.FitEditor.Sim.ShipName}}" placeholder="Search ships…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fit-ship-suggest" aria-autocomplete="list" aria-label="Ship">
+    <input type="text" id="fit-ship-search" value="{{.FitEditor.Sim.ShipName}}" placeholder="{{if .FitEditor.Anonymous}}Search ships…{{else}}Search ships or your fits…{{end}}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fit-ship-suggest" aria-autocomplete="list" aria-label="{{if .FitEditor.Anonymous}}Ship{{else}}Ship or saved fit{{end}}"{{if not .FitEditor.Anonymous}} data-fit-search-fits{{end}}>
     <ul class="suggest" id="fit-ship-suggest" role="listbox" hidden></ul>
   </span>
   <div class="fit-pilotrow fit-shiponly" role="group" aria-label="Who flies this fit">
@@ -54,14 +54,23 @@
   </label>
   <input type="hidden" id="fit-local-id" value="{{.FitEditor.LocalID}}">
   <span class="fit-saverow fit-shiponly">
-  {{if not .FitEditor.Anonymous}}<button type="button" class="btn" id="fit-save" data-fit-local-id="{{.FitEditor.LocalID}}">Save fit</button>{{end}}
+  {{if not .FitEditor.Anonymous}}<button type="button" class="btn" id="fit-save" data-fit-local-id="{{.FitEditor.LocalID}}" title="Save this fit in EveSynapse. Your in-game fittings change only when you press Save to EVE.">Save fit</button>{{end}}
+  {{if moduleOn "publicfits"}}<label class="fit-switch fit-head-sec" title="A public fit shows in the public loadouts browser"><input type="checkbox" id="fit-public" role="switch"{{if .FitEditor.IsPublic}} checked{{end}}><span>Public</span></label>{{end}}
   {{if .FitEditor.EVECharID}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-save-eve" data-fit-eve-char="{{.FitEditor.EVECharID}}" title="Save this fit to {{.FitEditor.EVECharName}}'s in-game fittings">Save to EVE</button>{{end}}
+  {{if not .FitEditor.Anonymous}}<button type="button" class="btn btn-quiet fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
   <button type="button" class="btn fit-head-sec fit-stripsec" id="fit-export-btn" title="Copy this fit as EFT text, ready to paste into EVE or any fitting tool">Copy EFT</button>
   {{with .FitEditor.ShareCard}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-share-btn" data-share-card="{{.ID}}" aria-haspopup="dialog" title="Preview this fit's share card and pass it on"{{if not .Image}} hidden{{end}}>Share</button>{{end}}
   <span class="fit-saved" id="fit-saved-at" hidden></span>
   </span>
-  <button type="button" class="fit-head-toggle fit-shiponly" data-fit-head-toggle aria-expanded="false" aria-controls="fit-head">Fit details</button>
-  <div class="fit-meta fit-head-sec fit-shiponly">
+  <button type="button" class="fit-head-toggle fit-shiponly" data-fit-head-toggle aria-expanded="false" aria-controls="fit-head">Name and save</button>
+</div>
+</section>
+{{/* Description and tags: one line in the stats header (fit.js moves
+   this block into the workbench's slot after every render); without
+   JS it stays here under the fit bar. */}}
+<details class="fit-about fit-shiponly" id="fit-about"{{if not (or .FitEditor.Description .FitEditor.Tags)}} data-fit-about-empty{{end}}>
+  <summary><span class="fit-about-sum" data-fit-about-sum>{{if .FitEditor.Description}}<span class="fit-about-desc">{{.FitEditor.Description}}</span>{{end}}{{range .FitEditor.TagList}}<span class="fit-tag">{{.}}</span>{{end}}{{if not (or .FitEditor.Description .FitEditor.Tags)}}<span class="fit-about-add">Add a description and tags</span>{{end}}</span></summary>
+  <div class="fit-meta">
     <label class="fit-meta-desc">Description
       <input type="text" id="fit-desc" value="{{.FitEditor.Description}}" placeholder="What is this fit for?" autocomplete="off" maxlength="280">
     </label>
@@ -69,19 +78,7 @@
       <input type="text" id="fit-tags" value="{{.FitEditor.Tags}}" placeholder="pvp, kiting, …" autocomplete="off">
     </label>
   </div>
-  {{if moduleOn "publicfits"}}<label class="fit-check fit-publicchk fit-head-sec fit-shiponly"><input type="checkbox" id="fit-public"{{if .FitEditor.IsPublic}} checked{{end}}> Make public</label>{{end}}
-  {{if not .FitEditor.Anonymous}}<p class="fw-hint fit-head-sec fit-shiponly prose">Fits you save are stored in EveSynapse. Your in-game fittings are only read, never changed, unless you press Save to EVE.</p>
-  <div class="fit-yourfits fit-head-sec">
-    <span class="searchwrap fit-yourfitswrap">
-      <input type="text" id="fit-yourfits-search" placeholder="Open a saved fit" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fit-yourfits-suggest" aria-autocomplete="list" aria-label="Search your loadouts">
-      <ul class="suggest" id="fit-yourfits-suggest" role="listbox" hidden></ul>
-    </span>
-    <label class="fit-check"><input type="checkbox" id="fit-community"> Include community fits</label>
-    <button type="button" class="btn btn-quiet" data-fit-import-open>Import EFT</button>
-    <button type="button" class="btn btn-quiet" id="fit-loadouts-btn" data-href="/fittings/saved/">My Loadouts</button>
-  </div>{{end}}
-</div>
-</section>
+</details>
 {{if .FitEditor.Notes}}
 <ul class="fit-notes">
   {{range .FitEditor.Notes}}<li>{{.}}</li>{{end}}

@@ -729,7 +729,7 @@ func TestPublicSimulatorAnon(t *testing.T) {
 		"/auth/link",
 		"All V",
 	)
-	for _, leaked := range []string{`id="fit-save"`, `id="fit-yourfits-search"`, "Alpha Pilot", "Beta Pilot"} {
+	for _, leaked := range []string{`id="fit-save"`, `data-fit-search-fits`, "Alpha Pilot", "Beta Pilot"} {
 		if strings.Contains(body, leaked) {
 			t.Errorf("anonymous simulator leaks %q", leaked)
 		}

@@ -8,20 +8,17 @@
 
 /* The fragment always renders the phone tab bar and header (a
    re-simulation has to carry them); they exist only at phone
-   widths. The search panel's title bar is phone-only too; the
-   Fit details toggle is armed at every width and folds the
-   head's secondary controls (see the shared rule below). */
+   widths. So do the search panel's title bar and the fit head's
+   Name and save toggle (see the phone rule below). */
 .fit-mhead, .fit-mtabs { display: none; }
 .fit-head-toggle { display: none; }
 .fit-modsearch-bar { display: none; }
 
-/* The fit head's details toggle, armed by fit.js at every width:
-   the button lives in the head's utility row (fitting.css). The
-   fold itself is width-specific: the phone block below folds
-   every .fit-head-sec control; the desktop fold spares the strip
-   controls (.fit-stripsec: fit name, Save to EVE), which stay on
-   the bar beside the ship search and Save fit. With no ship
-   picked nothing folds: the saved-fit search is the way in. */
+/* The fit head's Name and save toggle, phones only: it folds every
+   .fit-head-sec control (fit name, the public switch, the save and
+   share buttons) behind it. fit.js arms it by classing the editor;
+   with no ship picked nothing folds. Wider, nothing folds at all. */
+@media (max-width: 45rem) {
 #fit-editor.fit-armed .fit-head-toggle {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 2.5rem; padding: 0.45rem 0.6rem;
@@ -30,8 +27,6 @@
   font-family: var(--font-display); font-weight: var(--fw-display);
   text-transform: uppercase; letter-spacing: 0.05em; font-size: var(--fs-xs);
 }
-@media (min-width: 45.01rem) {
-  #fit-editor.fit-armed:not(.fit-noship) .fit-head:not(.fit-open) .fit-head-sec:not(.fit-stripsec) { display: none; }
 }
 
 @media (max-width: 45rem) {
@@ -132,10 +127,6 @@
   #fit-editor.fit-armed:not(.fit-noship) .fit-head:not(.fit-open) .fit-head-sec { display: none; }
   #fit-editor .fit-head { row-gap: 0.5rem; }
   #fit-editor .fit-head .fit-searchwrap { flex: 1 1 9rem; min-width: 0; }
-
-  /* The loadouts panel compacts: its search shares a row with
-     the My Loadouts button instead of taking a row of its own. */
-  #fit-editor .fit-yourfits .fit-yourfitswrap { flex: 1 1 10rem; min-width: 0; }
 
   /* --- slot racks: the fitted lines as cards --- */
   .fit-slots .fit-group, .fit-bays .fit-group { margin-bottom: 1rem; }

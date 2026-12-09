@@ -77,7 +77,7 @@ func TestPublicFitPageMirrorsTool(t *testing.T) {
 	for _, editable := range []string{
 		"data-fit-dec", "data-fit-inc", "data-fit-add", "data-fit-qty",
 		"data-fit-charge", "fit-slot-empty", `id="fit-mod-search"`,
-		`id="fit-pilot"`, `id="fit-save"`, `id="fit-yourfits-search"`,
+		`id="fit-pilot"`, `id="fit-save"`, `data-fit-search-fits`,
 	} {
 		if strings.Contains(body, editable) {
 			t.Errorf("public fit page exposes editor control %q", editable)

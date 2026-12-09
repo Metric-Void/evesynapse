@@ -4191,7 +4191,6 @@ the page sideways. */
 }
 /* Save and its public flag wrap as one unit. */
 .fit-head .fit-saverow { display: inline-flex; align-items: center; gap: 0.6rem; }
-.fit-head .fit-publicchk { display: inline-flex; }
 .fit-head select {
   background: var(--input-bg);
   border: 1px solid var(--glass-edge);
@@ -4962,7 +4961,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
   box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
 }
 
-/* Fit metadata + your-fits search in the editor header. */
+/* Fit description and tags (the about line in the stats). */
 .fit-meta {
   display: flex;
   flex-wrap: wrap;
@@ -4974,15 +4973,6 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-meta-tags { flex: 1 1 10rem; }
 .fit-meta label { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--fs-xs); color: var(--muted); }
 .fit-meta input[type="text"] { width: 100%; }
-.fit-yourfits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
-  align-items: center;
-  margin-top: 0.6rem;
-}
-.fit-yourfitswrap { flex: 1 1 18rem; position: relative; }
-.fit-yourfitswrap .suggest { position: absolute; z-index: 50; }
 .fit-saved { font-size: var(--fs-xs); color: var(--muted); }
 .fit-tag {
   display: inline-block;

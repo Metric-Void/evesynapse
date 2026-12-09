@@ -186,6 +186,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (!fresh || !current) { simDone(); return; }
       var before = readFigures(current);
       var beforeShip = shipOf(current);
+      placeAbout(fresh);
       current.replaceWith(fresh);
       var next = readState();
       if (next) {
@@ -536,6 +537,43 @@ if (typeof module !== "undefined" && module.exports) {
   var savedAtEl = document.getElementById("fit-saved-at");
   var descInput = document.getElementById("fit-desc");
   var tagsInput = document.getElementById("fit-tags");
+  // Description and tags are one block (#fit-about) shown in the
+  // stats header's slot. A re-render swaps the workbench, so the
+  // block moves into the fresh slot each time, keeping what was
+  // typed and the caret. Its summary line follows the two fields.
+  var aboutEl = document.getElementById("fit-about");
+  function placeAbout(wb) {
+    var slot = aboutEl && wb ? wb.querySelector("[data-fit-about-slot]") : null;
+    if (!slot) return;
+    var had = document.activeElement && aboutEl.contains(document.activeElement) ? document.activeElement : null;
+    var caret = had && typeof had.selectionStart === "number" ? had.selectionStart : null;
+    slot.appendChild(aboutEl);
+    aboutEl.classList.add("is-placed");
+    if (had) {
+      had.focus();
+      if (caret !== null) { try { had.setSelectionRange(caret, caret); } catch (e) { /* not a text field */ } }
+    }
+  }
+  function aboutPart(cls, text) {
+    var e = document.createElement("span");
+    e.className = cls;
+    e.textContent = text;
+    return e;
+  }
+  function aboutSummary() {
+    var sum = aboutEl ? aboutEl.querySelector("[data-fit-about-sum]") : null;
+    if (!sum) return;
+    var desc = descInput ? descInput.value.trim() : "";
+    var tags = (tagsInput ? tagsInput.value : "").split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+    sum.textContent = "";
+    if (desc) sum.appendChild(aboutPart("fit-about-desc", desc));
+    tags.forEach(function (t) { sum.appendChild(aboutPart("fit-tag", t)); });
+    var empty = !desc && !tags.length;
+    if (empty) sum.appendChild(aboutPart("fit-about-add", "Add a description and tags"));
+    if (empty) aboutEl.setAttribute("data-fit-about-empty", "");
+    else aboutEl.removeAttribute("data-fit-about-empty");
+  }
+  placeAbout(workbench());
   function markDirty() {
     dirty = true;
     if (saveBtn) {
@@ -1119,8 +1157,8 @@ if (typeof module !== "undefined" && module.exports) {
       state.name = nameInput.value;
     });
   }
-  if (descInput) descInput.addEventListener("input", markDirty);
-  if (tagsInput) tagsInput.addEventListener("input", markDirty);
+  if (descInput) descInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
+  if (tagsInput) tagsInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
   var pubChkInit = document.getElementById("fit-public");
   if (pubChkInit) pubChkInit.addEventListener("change", function () {
     // The public flag persists through the save path.
@@ -1471,11 +1509,55 @@ if (typeof module !== "undefined" && module.exports) {
     setCharge(weapons[0], it.id);
   }
 
+  // Signed in, the ship search also finds fits: your saved ones and
+  // your in-game ones first, then other people's public fits, then
+  // ships. A fit row draws its ship's icon; picking one opens it
+  // (a public fit as your own copy), asking first when the fit on
+  // the bench has unsaved changes.
+  var searchFits = !!(shipInput && shipInput.hasAttribute("data-fit-search-fits"));
+  var shipBefore = shipInput ? shipInput.value : "";
+  if (shipInput) shipInput.addEventListener("focus", function () { shipBefore = shipInput.value; });
+  function openSavedFit(fit) {
+    if (fit.mine) {
+      window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) + "#fit-editor" : "/fittings/?local=" + fit.id + "#fit-editor";
+      return;
+    }
+    fetch("/fittings/fork/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: fit.id })
+    }).then(function (resp) {
+      return resp.ok ? resp.json() : null;
+    }).then(function (data) {
+      if (data && data.id) window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
+    }).catch(function () {});
+  }
+  function loadShipsAndFits(q) {
+    var json = function (resp) { return resp.ok ? resp.json() : []; };
+    var ships = fetch(pickerURL("ship", q), { cache: "no-store", headers: { "Accept": "application/json" } })
+      .then(json).then(function (rows) { return applyFittable(rows || []); });
+    var fits = fetch("/fittings/mine.json?community=1&q=" + encodeURIComponent(q), { headers: { "Accept": "application/json" } })
+      .then(json).catch(function () { return []; });
+    return Promise.all([fits, ships]).then(function (both) {
+      var out = (both[0] || []).map(function (f) {
+        var by = f.author ? " · by " + f.author : "";
+        return { kind: f.mine ? "fit" : "public", id: f.shipTypeId || 0, name: f.name || "Unnamed fit", label: (f.shipName || "") + by + (f.isESI ? " · in game" : ""), fit: f };
+      });
+      return out.concat(both[1] || []);
+    });
+  }
   var shipSearch = makeSuggester(shipInput, shipList, {
     family: function () { return "ship"; },
-    kinds: ["ship"],
-    labels: { ship: "Ships" },
+    kinds: searchFits ? ["fit", "public", "ship"] : ["ship"],
+    labels: { fit: "Your fits", public: "Public fits", ship: "Ships" },
+    load: searchFits ? loadShipsAndFits : undefined,
     pick: function (it) {
+      if (it.fit) {
+        shipSearch.close();
+        if (shipInput) shipInput.value = shipBefore;
+        askLeave("replace", function () { openSavedFit(it.fit); });
+        return;
+      }
       pushHistory();
       state.shipTypeId = it.id;
       state.items = [];
@@ -2091,109 +2173,6 @@ if (typeof module !== "undefined" && module.exports) {
   // editor. With "Include community fits" checked, other users'
   // public fits appear too (labeled with the author's character
   // name); loading one forks it as the user's own draft.
-  var yourfitsInput = document.getElementById("fit-yourfits-search");
-  var yourfitsList = document.getElementById("fit-yourfits-suggest");
-  var communityChk = document.getElementById("fit-community");
-  if (yourfitsInput && yourfitsList) {
-    var yfTimer = null;
-    var yfRows = [];
-    var yfActive = -1;
-    function yfClose() {
-      yourfitsList.hidden = true;
-      yourfitsInput.setAttribute("aria-expanded", "false");
-      yfActive = -1;
-    }
-    function yfLoad(it) {
-      yfClose();
-      yourfitsInput.value = "";
-      askLeave("replace", function () { yfOpen(it); });
-    }
-    function yfOpen(it) {
-      if (it.mine) {
-        if (it.isESI) {
-          // ESI fit: negative ID, load via ?esi= parameter
-          window.location.href = "/fittings/?esi=" + (-it.id) + "#fit-editor";
-        } else {
-          window.location.href = "/fittings/?local=" + it.id + "#fit-editor";
-        }
-        return;
-      }
-      fetch("/fittings/fork/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: it.id })
-      }).then(function (resp) {
-        return resp.ok ? resp.json() : null;
-      }).then(function (data) {
-        if (data && data.id) {
-          window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
-        }
-      }).catch(function () {});
-    }
-    function yfRender() {
-      yourfitsList.innerHTML = "";
-      yfActive = -1;
-      if (!yfRows.length) { yfClose(); return; }
-      yfRows.forEach(function (it, i) {
-        var li = document.createElement("li");
-        li.setAttribute("role", "option");
-        li.id = "yf-sug-" + i;
-        var name = document.createElement("span");
-        name.textContent = it.name || "Unnamed fit";
-        li.appendChild(name);
-        var lab = document.createElement("span");
-        lab.className = "sug-label";
-        lab.textContent = (it.shipName || "") + (it.author ? " · by " + it.author : "") + (it.isPublic && !it.mine ? " · public" : "");
-        li.appendChild(lab);
-        li.addEventListener("mousedown", function (ev) {
-          ev.preventDefault();
-          yfLoad(it);
-        });
-        yourfitsList.appendChild(li);
-      });
-      yourfitsList.hidden = false;
-      yourfitsInput.setAttribute("aria-expanded", "true");
-    }
-    function yfQuery() {
-      var q = yourfitsInput.value.trim();
-      if (q.length < 2) { yfClose(); return; }
-      var url = "/fittings/mine.json?q=" + encodeURIComponent(q) +
-        (communityChk && communityChk.checked ? "&community=1" : "");
-      fetch(url, { headers: { "Accept": "application/json" } }).then(function (resp) {
-        return resp.ok ? resp.json() : [];
-      }).then(function (rows) {
-        yfRows = rows || [];
-        yfRender();
-      }).catch(function () {});
-    }
-    yourfitsInput.addEventListener("input", function () {
-      if (yfTimer) clearTimeout(yfTimer);
-      yfTimer = setTimeout(yfQuery, 180);
-    });
-    yourfitsInput.addEventListener("keydown", function (ev) {
-      var items = yourfitsList.querySelectorAll("li");
-      if (ev.key === "Escape") { yfClose(); return; }
-      if (!items.length) return;
-      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-        ev.preventDefault();
-        yfActive = ev.key === "ArrowDown"
-          ? (yfActive + 1) % items.length
-          : (yfActive - 1 + items.length) % items.length;
-        for (var i = 0; i < items.length; i++) {
-          items[i].classList.toggle("active", i === yfActive);
-          items[i].setAttribute("aria-selected", i === yfActive ? "true" : "false");
-        }
-        yourfitsInput.setAttribute("aria-activedescendant", "yf-sug-" + yfActive);
-      } else if (ev.key === "Enter" && yfActive >= 0 && yfRows[yfActive]) {
-        ev.preventDefault();
-        yfLoad(yfRows[yfActive]);
-      }
-    });
-    yourfitsInput.addEventListener("blur", function () {
-      setTimeout(yfClose, 150);
-    });
-    if (communityChk) communityChk.addEventListener("change", yfQuery);
-  }
 
   // --- your-fits list search + sort (anchor section) ---------------
   (function () {
@@ -3446,12 +3425,11 @@ if (typeof module !== "undefined" && module.exports) {
   }, true);
 
   // --- fit head fold --------------------------------------------
-  // The fit head's secondary controls fold behind its Fit details
-  // toggle: at phone width every secondary control folds; on
-  // desktop the strip controls (fit name, Save to EVE) stay on
-  // the bar and the rest fold. fit.css hides them only while the
-  // editor carries fit-armed, which is added here, without JS
-  // the toggle never renders and nothing is ever hidden.
+  // At phone width the fit head's secondary controls (fit name, the
+  // public switch, the save and share buttons) fold behind its Name
+  // and save toggle; wider, nothing folds. fit.css hides them only
+  // while the editor carries fit-armed, which is added here, so
+  // without JS the toggle never renders and nothing is hidden.
   var headEl = editor.querySelector(".fit-head");
   var headToggle = editor.querySelector("[data-fit-head-toggle]");
   if (headEl && headToggle) {
