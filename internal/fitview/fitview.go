@@ -1573,14 +1573,16 @@ type FitStatsView struct {
 	Figures string
 	// DamageFrom is where the damage comes from, only the sources
 	// that deal any ("missiles 33.1 DPS, 205 volley"); "" without
-	// damage. TankLine is the EHP tile's second line: the layer
-	// that repairs the most per second and its rate ("armor repair
-	// 49.1 HP/s"), shield by default since every ship recharges it.
-	// TankGlyph is that layer's glyph name, and HullRepOn says the
-	// fit repairs its hull at all, so the row shows only then.
+	// damage. The EHP tile's second line is the layer that repairs
+	// the most per second, shield by default since every ship
+	// recharges it: TankRate is its rate ("49.1 HP/s"), TankGlyph its
+	// glyph name and TankName its name ("armor repair"), for the
+	// tooltip and screen readers. HullRepOn says the fit repairs its
+	// hull at all, so the row shows only then.
 	DamageFrom string
-	TankLine   string
+	TankRate   string
 	TankGlyph  string
+	TankName   string
 	HullRepOn  bool
 }
 
@@ -2877,7 +2879,7 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.ArmorRep = FitFmt1(res.ArmorRepairRate) + " HP/s"
 	st.HullRep = FitFmt1(res.HullRepairRate) + " HP/s"
 	st.HullRepOn = res.HullRepairRate > 0
-	st.TankLine, st.TankGlyph = tankLine(res)
+	st.TankName, st.TankRate, st.TankGlyph = tankLine(res)
 
 	st.Velocity = FitFmt0(res.Velocity) + " m/s"
 	st.Align = FitFmt1(res.AlignSeconds) + " s"
@@ -2937,20 +2939,20 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 // tankLine names the layer that repairs the most per second, with its
 // rate and glyph. Shield counts its passive recharge and its boosting
 // together and wins ties, since every ship recharges its shield.
-func tankLine(res *fit.Result) (string, string) {
+func tankLine(res *fit.Result) (name, rate, glyph string) {
 	shield := res.ShieldRegenPeak + res.ShieldBoostRate
-	line, glyph := "shield recharge ", "shield"
+	name, glyph = "shield recharge", "shield"
 	if res.ShieldBoostRate > 0 {
-		line, glyph = "shield repair ", "shieldboost"
+		name, glyph = "shield repair", "shieldboost"
 	}
 	best := shield
 	if res.ArmorRepairRate > best {
-		best, line, glyph = res.ArmorRepairRate, "armor repair ", "repair"
+		best, name, glyph = res.ArmorRepairRate, "armor repair", "repair"
 	}
 	if res.HullRepairRate > best {
-		best, line, glyph = res.HullRepairRate, "hull repair ", "structure"
+		best, name, glyph = res.HullRepairRate, "hull repair", "structure"
 	}
-	return line + FitFmt1(best) + " HP/s", glyph
+	return name, FitFmt1(best) + " HP/s", glyph
 }
 
 // FitResistCellOf is one resist chip from a layer resonance.

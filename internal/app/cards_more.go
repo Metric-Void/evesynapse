@@ -136,7 +136,7 @@ func fitGlanceTiles(st *fitview.FitStatsView) []card.Tile {
 	}
 	return []card.Tile{
 		dps,
-		{Label: "EHP", Value: st.EHPOmni, Sub: st.TankLine, Color: card.KindArmor},
+		{Label: "EHP", Value: st.EHPOmni, Sub: st.TankName + " " + st.TankRate, Color: card.KindArmor},
 		{Label: strings.ToUpper(st.CapChipLabel), Value: st.CapChip, Sub: st.CapDraw + " use", Color: card.KindCapacitor, Warn: !st.CapStable},
 		{Label: "SPEED", Value: st.Velocity, Sub: "align " + st.Align, Color: card.KindNavigation},
 		{Label: "LOCK RANGE", Value: st.TargetRng, Sub: st.LockedTgts + " targets, " + st.ScanRes, Color: card.KindTargeting},

@@ -144,27 +144,50 @@ html.fit-full-open { overflow: hidden; }
     scrollbar-width: thin;
   }
 }
-/* A wide full screen gives the bays (drones, cargo, implants, fleet
-   effects) a column of their own right of the stats, so the middle
-   holds only the ring, which grows to the height left under the bars
-   or the width the other three columns leave, whichever is smaller.
-   The ship block measures that height (size container). */
+/* A wide full screen keeps the ring in the middle with the slots
+   left of it and the stats right, each in its own scrolling column.
+   The bays (drones, charges, cargo, implants, fleet boosts) line up
+   side by side in a strip along the bottom under the slots and the
+   ring; a long bay scrolls in its own box. The middle cell measures
+   itself (size container), and the ring takes its width or its
+   height less the buttons above and the counts below, whichever is
+   smaller. */
 @container fiteditor (min-width: 106rem) {
   #fit-editor.fit-full > .fit-shipblock { container: fitship / size; }
   #fit-editor.fit-full .fit-shipblock > .fit-wb {
-    --fit-ring-chrome: 12rem;
-    --fit-ring-w: clamp(24rem, min(100cqb - var(--fit-ring-chrome), 100cqi - 78rem - 3 * var(--space-4)), 52rem);
-    grid-template-columns: minmax(24rem, 0.8fr) var(--fit-ring-w) minmax(32rem, 1fr) minmax(22rem, 0.8fr);
-    grid-template-rows: minmax(0, 1fr);
+    --fit-bay-h: clamp(10rem, 24cqb, 15rem);
+    grid-template-columns: minmax(22rem, 24rem) minmax(0, 1fr) minmax(30rem, 34rem);
+    grid-template-rows: minmax(0, 1fr) var(--fit-bay-h);
   }
   #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) {
-    --fit-ring-chrome: 15rem;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) var(--fit-bay-h);
   }
-  #fit-editor.fit-full .fit-wb > .fit-center,
-  #fit-editor.fit-full .fit-wb > .fit-cols > :is(.fit-slots, .fit-bays, .fit-stats) { grid-row: -2; }
-  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-stats { grid-column: 3; }
-  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays { grid-column: 4; }
+  #fit-editor.fit-full .fit-wb > .fit-center {
+    container: fitcenter / size;
+    grid-column: 2; grid-row: -3;
+    align-self: stretch; min-height: 0;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  #fit-editor.fit-full .fit-wb > .fit-center > :not([popover]) { flex: none; width: min(100cqi, 100cqb - 7rem); }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-slots { grid-column: 1; grid-row: -3; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-stats { grid-column: 3; grid-row: -3 / -1; }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays {
+    grid-column: 1 / 3;
+    grid-row: -2;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(13rem, 1fr);
+    gap: var(--space-3);
+    align-items: stretch;
+    overflow: hidden;
+  }
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > * {
+    min-height: 0;
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
 }
 .fit-vfull-btn { display: inline-flex; align-items: center; justify-content: center; }
 .fit-vfull-btn svg { width: 45%; height: 45%; }
@@ -504,14 +527,13 @@ dialog.lo-delete-modal::backdrop {
 .fit-info-names { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .fit-info-names h2 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
 .fit-info-sub { color: var(--muted); font-size: var(--fs-sm); }
-.fit-info-close, .fit-info-link {
+.fit-info-link {
   flex: none; padding: 0.3rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm);
   background: transparent; color: var(--muted); cursor: pointer; text-decoration: none;
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
-.fit-info-close:hover, .fit-info-close:focus-visible, .fit-info-link:hover, .fit-info-link:focus-visible { border-color: var(--accent); color: var(--text); }
-.fit-info-close::before { content: "\2039\00a0"; }
+.fit-info-link:hover, .fit-info-link:focus-visible { border-color: var(--accent); color: var(--text); }
 .fit-info-body { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-5); }
 .fit-info-body > .l-panel, .fit-info-body .is-pair > .l-panel { margin: 0; }
 

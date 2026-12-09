@@ -187,6 +187,8 @@ if (typeof module !== "undefined" && module.exports) {
       var before = readFigures(current);
       var beforeShip = shipOf(current);
       current.replaceWith(fresh);
+      // The live hologram moves in first, before anything reads layout.
+      if (window.FitHolo) window.FitHolo.refresh(fresh);
       var next = readState();
       if (next) {
         next.items = next.items || [];
@@ -195,7 +197,6 @@ if (typeof module !== "undefined" && module.exports) {
         normItems();
       }
       reanchorTip();
-      if (window.FitHolo) window.FitHolo.refresh(fresh);
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
       syncFold();
