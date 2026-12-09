@@ -186,9 +186,14 @@ if (typeof module !== "undefined" && module.exports) {
       if (!fresh || !current) { simDone(); return; }
       var before = readFigures(current);
       var beforeShip = shipOf(current);
+      var openWins = [];
+      current.querySelectorAll(".fit-win").forEach(function (w) {
+        if (w.matches && w.matches(":popover-open")) openWins.push(w.id);
+      });
       current.replaceWith(fresh);
       // The live hologram moves in first, before anything reads layout.
       if (window.FitHolo) window.FitHolo.refresh(fresh);
+      reopenWins(openWins);
       var next = readState();
       if (next) {
         next.items = next.items || [];
@@ -3582,6 +3587,72 @@ if (typeof module !== "undefined" && module.exports) {
   }
   // openLayer is a modal, drawer, inspector, card or tooltip open
   // over the editor: Escape closes that before it leaves full screen.
+  // --- the bay windows (cargo, implants, fleet boosts) --------------
+  // Each opens from a corner of the ring (popovertarget, so it works
+  // without script) and sits under its button, scrolling inside the
+  // room below it; above the button only when that room is small. The button shows the
+  // window is open. A re-render reopens what was open, so the cargo
+  // window stays up while modules are dragged into it.
+  function winButton(win) {
+    return editor.querySelector('.fit-vcorner[popovertarget="' + win.id + '"]');
+  }
+  function placeWin(win) {
+    var btn = winButton(win);
+    if (!btn) return;
+    var b = btn.getBoundingClientRect();
+    win.style.maxHeight = "";
+    var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
+    var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    var right = btn.classList.contains("fit-vc-tr");
+    var left = right ? b.right - w : b.left;
+    var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
+    var top = b.bottom + gap;
+    if (h > below) {
+      if (below >= 240 || below >= above) {
+        // Under the button, scrolling inside what room there is.
+        win.style.maxHeight = Math.floor(below) + "px";
+        h = Math.floor(below);
+      } else {
+        h = Math.min(h, above);
+        win.style.maxHeight = Math.floor(above) + "px";
+        top = b.top - gap - h;
+      }
+    }
+    left = Math.max(pad, Math.min(left, vw - w - pad));
+    top = Math.max(pad, Math.min(top, vh - h - pad));
+    win.style.inset = "auto";
+    win.style.margin = "0";
+    win.style.left = Math.round(left) + "px";
+    win.style.top = Math.round(top) + "px";
+  }
+  function reopenWins(ids) {
+    ids.forEach(function (id) {
+      var w = document.getElementById(id);
+      if (w && w.showPopover && !w.matches(":popover-open")) {
+        try { w.showPopover(); } catch (e) { return; /* not a popover here */ }
+        placeWin(w);
+        w.classList.add("is-placed");
+      }
+    });
+  }
+  editor.addEventListener("toggle", function (ev) {
+    var win = ev.target;
+    if (!win || !win.classList || !win.classList.contains("fit-win")) return;
+    var open = ev.newState === "open";
+    var btn = winButton(win);
+    if (btn) btn.classList.toggle("is-open", open);
+    if (open) placeWin(win);
+    win.classList.toggle("is-placed", open);
+  }, true);
+  // Escape closes the cargo window too (it stays open on its own).
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    var win = editor.querySelector(".fit-win[popover=manual]:popover-open");
+    if (!win) return;
+    win.hidePopover();
+    ev.preventDefault();
+  });
+
   function openLayer() {
     var sel = "dialog[open], .fit-tip, #fit-modsearch.fit-collapsible.open";
     try { return document.querySelector(sel + ", :popover-open:not(#fit-editor)"); } catch (e) { return document.querySelector(sel); }

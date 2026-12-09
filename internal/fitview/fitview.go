@@ -548,6 +548,11 @@ type FitSlotGroup struct {
 	// on it.
 	Note    string
 	NoteFig string
+	// Fill is the cargo hold's share in use, 0 to 100, for its gauge,
+	// and Short its fill in few characters for the ring's corner
+	// ("281.5/465 m³", "12.3k/435k m³"); empty for every other group.
+	Fill  float64
+	Short string
 	// ReadOnly mirrors the workbench's, so the shared group template
 	// (fit_workbench.html "fit-group") can drop editing controls.
 	ReadOnly bool
@@ -568,6 +573,16 @@ func (v *FitSimView) ImplantsEdited() bool {
 		}
 	}
 	return false
+}
+
+// ActiveEffects counts what acts on the fit from outside it: each
+// fleet boost, and the system effect when one is picked.
+func (v *FitSimView) ActiveEffects() int {
+	n := len(v.Boosts)
+	if v.Env != 0 {
+		n++
+	}
+	return n
 }
 
 // ImplantsUsed counts the filled implant slots.
@@ -2390,11 +2405,37 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 		g.Note = fmt.Sprintf("%d fighters carried", res.FightersCarried)
 		groups = append(groups, g)
 	}
+	// The hold's fill, as the game shows it: volume used of capacity.
+	cargoUsed := 0.0
+	if snap != nil {
+		for _, c := range chips[FitFamilyCargo] {
+			cargoUsed += snap.Physics[c.TypeID].Volume * float64(c.Qty)
+		}
+	}
 	cargo := mk(FitFamilyCargo, "Cargo", cargoCount, 0, false)
-	cargo.Note = "hold " + FitFmt1(res.CargoCapacity) + " m³"
+	cargo.Note = FitFmt1(cargoUsed) + " / " + FitFmt1(res.CargoCapacity) + " m³"
+	cargo.Over = cargoUsed > res.CargoCapacity
+	if res.CargoCapacity > 0 {
+		cargo.Fill = math.Min(100, cargoUsed/res.CargoCapacity*100)
+	}
+	cargo.Short = fitShortVol(cargoUsed) + "/" + fitShortVol(res.CargoCapacity) + " m³"
 	cargo.NoteFig = "cargo"
 	groups = append(groups, cargo)
 	return groups
+}
+
+// fitShortVol is a volume in few characters: one decimal under a
+// thousand, then thousands (k) and millions (M) to one decimal, a
+// trailing ".0" dropped.
+func fitShortVol(v float64) string {
+	unit := ""
+	switch {
+	case v >= 1e6:
+		v, unit = v/1e6, "M"
+	case v >= 1e3:
+		v, unit = v/1e3, "k"
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + unit
 }
 
 // FitChargeCandidates lists the charge types a weapon can load:
