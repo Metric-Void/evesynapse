@@ -33,6 +33,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/holo"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/store"
 	"evesynapse/internal/webpush"
@@ -917,6 +918,9 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	} else {
 		r.Handle("/static/*", assets)
 	}
+	// The fitting hologram's baked meshes and stills (internal/holo),
+	// named by content and cached for good.
+	r.Handle("/holo/*", holo.Handler())
 	// The About page (about, contact, privacy policy) is public:
 	// the footer on every page links into its anchored sections.
 	r.Get("/about", app.handleAbout)
@@ -1065,6 +1069,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.With(app.requireAuth).Get("/status/freshness", app.handleStatusFreshness)
 	r.With(app.requireAuth).Post("/settings/theme", app.handleSettingsThemeSave)
 	r.With(app.requireAuth).Post("/settings/visualizations", app.handleSettingsVisualizationsSave)
+	r.With(app.requireAuth).Post("/settings/fitting", app.handleSettingsFittingSave)
 	r.With(app.requireAuth).Post("/settings/api-keys", app.handleAPIKeyCreate)
 	r.With(app.requireAuth).Post("/settings/api-keys/revoke", app.handleAPIKeyRevoke)
 	// A signed-in visitor dismissing a global notice (notices.go);

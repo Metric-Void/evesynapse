@@ -400,6 +400,9 @@ type notifySettingsView struct {
 	// a section below it (module.SettingsSection).
 	ChannelSections []template.HTML
 	AccountSections []template.HTML
+	// FitHologram is the Interface tab's fitting switch: the hull in
+	// 3D, or its line drawing only.
+	FitHologram bool
 }
 
 type notifySettingRow struct {
@@ -637,6 +640,7 @@ func (app *Application) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	view.FitHologram = app.vizPrefsFor(ctx, userID).Hologram
 	data.NotifySettings = view
 	data.Security = app.securityViewFor(ctx, r, userID)
 	app.attachAPIKeys(ctx, &data, userID)

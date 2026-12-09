@@ -90,6 +90,9 @@ func (app *tool) handleFitSimulate(w http.ResponseWriter, r *http.Request) {
 		pilotLabel = label
 	}
 	view := app.deps.FitBuilder().BuildFitSimView(ctx, &req.FitDoc, req.Pilot, pilotLabel, req.Clone)
+	if !app.deps.FitHologram(ctx) {
+		view = view.WithStaticHologram()
+	}
 	app.deps.RenderFragment(w, "fittings.html", "fit-workbench", view)
 }
 
@@ -1195,6 +1198,9 @@ func (app *tool) attachFitEditor(ctx context.Context, r *http.Request, data *Pag
 	}
 	cloneID, _ := strconv.ParseInt(q.Get("clone"), 10, 64)
 	editor.Sim = app.deps.FitBuilder().BuildFitSimView(ctx, doc, pilotID, pilotLabel, cloneID)
+	if !app.deps.FitHologram(ctx) {
+		editor.Sim = editor.Sim.WithStaticHologram()
+	}
 	sharePath := ""
 	if editor.LocalID > 0 && editor.IsPublic {
 		sharePath = module.PublicFitsPath + "fit/" + strconv.FormatInt(editor.LocalID, 10) + "/"

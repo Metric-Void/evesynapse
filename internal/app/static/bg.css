@@ -770,6 +770,15 @@ html[data-scheme="minmatar"], html[data-scheme="minmatar-v3"] {
   --ring-hi: var(--sch-hi);
   --ring-lo: var(--sch-end);
 }
+/* The fitting hologram's colours (fitholo.js reads them, the line
+   still wears them): the ring's, so every scheme lights its hulls in
+   its own colours. --holo is the hull's glow, --holo-hi its lines and
+   rim, --holo-lo its depth. A scheme may set its own. */
+:root {
+  --holo: var(--ring);
+  --holo-hi: var(--ring-hi);
+  --holo-lo: var(--ring-lo);
+}
 :root {
   --ring-rim: color-mix(in srgb, var(--ring-hi) 30%, #3a3a3a);
   --ring-rim-dim: color-mix(in srgb, var(--ring-hi) 14%, #333);

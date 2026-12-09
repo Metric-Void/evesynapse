@@ -839,20 +839,6 @@ async function polishEnv(solveJSON) {
   return { env: env, records: records };
 }
 
-test("fitting polish: drone gauges land on the Drones card", async function () {
-  const { env } = await polishEnv({ ok: true, solved: false, note: "" });
-  const dg = env.wb().querySelector('.fit-group[data-fit-group="drone"]');
-  assert.ok(dg, "drone group present");
-  const box = dg.querySelector(".fit-drone-gauges");
-  assert.ok(box, "gauges injected into the Drones card");
-  const rows = box.querySelectorAll(".fit-gauge-row");
-  assert.equal(rows.length, 2, "bandwidth and bay rows");
-  assert.equal(rows[0].querySelector(".fit-bar-nums").textContent, "25 / 50 Mbit/s");
-  assert.equal(rows[0].querySelector("[data-w]").getAttribute("data-w"), "50.0");
-  assert.equal(rows[1].querySelector(".fit-bar-nums").textContent, "75 / 100 m³");
-  assert.equal(rows[1].querySelector("[data-w]").getAttribute("data-w"), "75.0");
-});
-
 test("fitting polish: the charge drawer swaps charges from the slot row", async function () {
   const { env, records } = await polishEnv({ ok: true, solved: false, note: "" });
   const chip = env.wb().querySelector('.fit-chip[data-fit-rowtype="100"]');

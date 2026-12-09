@@ -16,6 +16,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/fit"
+	"evesynapse/internal/holo"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
@@ -538,6 +539,9 @@ type FitSlotGroup struct {
 	// Limits are the Fighters bay's launch tubes, squadron slots and
 	// hangar; nil for every other group.
 	Limits []FitFighterLimit
+	// Gauges are the Drones bay's bandwidth and bay bars; nil for
+	// every other group.
+	Gauges []FitBarRow
 	// ReadOnly mirrors the workbench's, so the shared group template
 	// (fit_workbench.html "fit-group") can drop editing controls.
 	ReadOnly bool
@@ -625,6 +629,7 @@ type FitVisualView struct {
 	Separators []FitVisualSep   // ember divider ticks between slot groups
 	Labels     []FitVisualLabel // in-ring group captions (HIGH / MID / ...)
 	Segs       []FitVisualSeg   // bordered arc segments, one per rendered group
+	Holo       *holo.View       // the hull's hologram; nil when not baked
 }
 
 // FitVisualSeg is one bordered arc segment behind a slot group: an
@@ -1297,6 +1302,15 @@ func FitBuildVisual(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 			})
 		}
 	}
+	// The hologram in the ring, picked here so a T3 shows the parts
+	// it has fitted, with or without the page's script.
+	var subsystems []int64
+	for _, it := range doc.Items {
+		if !it.Cargo && familyOf[it.TypeID] == FitFamilySubsystem {
+			subsystems = append(subsystems, it.TypeID)
+		}
+	}
+	v.Holo = holo.For(doc.ShipTypeID, subsystems)
 	return v
 }
 
@@ -1712,6 +1726,21 @@ type FitSimView struct {
 	Stats          *FitStatsView
 	Missing        []FitMissingSkill
 	Notes          []string // plain-language modeling notes
+}
+
+// WithStaticHologram is the view with its hologram as the line still
+// only, for a viewer who turned the 3D view off. It copies what it
+// changes, so a view shared between requests (a stored public fit
+// page) is never touched.
+func (v *FitSimView) WithStaticHologram() *FitSimView {
+	if v == nil || v.Visual == nil || v.Visual.Holo == nil {
+		return v
+	}
+	out, vis, h := *v, *v.Visual, *v.Visual.Holo
+	h.Static = true
+	vis.Holo = &h
+	out.Visual = &vis
+	return &out
 }
 
 // fitTypeIDs collects every type a fit document touches.
@@ -2344,7 +2373,9 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 		// kinds (core, defensive, offensive, propulsion).
 		groups = append(groups, mk(FitFamilySubsystem, "Subsystems", subsystemCount(chips[FitFamilySubsystem]), FitSubsystemSlots, true))
 	}
-	groups = append(groups, mk(FitFamilyDrone, "Drones", droneUsed, 0, false))
+	drones := mk(FitFamilyDrone, "Drones", droneUsed, 0, false)
+	drones.Gauges = FitDroneGauges(res)
+	groups = append(groups, drones)
 	// Fighters only on carriers (or when a fit already lists some).
 	if res.FighterTubes > 0 || fighterCount > 0 {
 		g := mk(FitFamilyFighter, "Fighters", fighterCount, 0, false)
@@ -2649,6 +2680,19 @@ func FitBar(label string, used, max float64) FitBarRow {
 		}
 	}
 	return row
+}
+
+// FitDroneGauges are the Drones card's two bars: active bandwidth of
+// the ship's, and bay volume of its capacity. Past the limit, even a
+// limit of zero, is over.
+func FitDroneGauges(res *fit.Result) []FitBarRow {
+	bw := FitBar("Bandwidth", res.DroneBandwidthUsed, res.DroneBandwidth)
+	bw.Over = res.DroneBandwidthUsed > res.DroneBandwidth
+	bw.Max += " Mbit/s"
+	bay := FitBar("Bay", res.DroneBayUsed, res.DroneBayCapacity)
+	bay.Over = res.DroneBayUsed > res.DroneBayCapacity
+	bay.Max += " m³"
+	return []FitBarRow{bw, bay}
 }
 
 // FitBuildStats preformats the fitting stat panel.
