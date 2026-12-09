@@ -3437,10 +3437,39 @@ if (typeof module !== "undefined" && module.exports) {
   if (headEl && headToggle) {
     editor.classList.add("fit-armed");
     headToggle.addEventListener("click", function () {
+      if (openHeadSheet()) return;
       var open = headEl.classList.toggle("fit-open");
       headToggle.setAttribute("aria-expanded", open ? "true" : "false");
     });
   }
+  // On a phone Name and save opens a modal: the head's secondary
+  // controls move into it while it is open, each back to its place
+  // when it closes, so their ids and listeners stay as they are.
+  function openHeadSheet() {
+    var sheet = document.getElementById("fit-headsheet");
+    var body = sheet && sheet.querySelector("[data-fit-headsheet-body]");
+    if (!body || !window.EveSynapseModal || !window.matchMedia("(max-width: 45rem)").matches) return false;
+    var moved = [];
+    headEl.querySelectorAll(".fit-head-sec").forEach(function (el) {
+      var mark = document.createComment("fit-head-sec");
+      el.parentNode.insertBefore(mark, el);
+      moved.push([el, mark]);
+      body.appendChild(el);
+    });
+    headToggle.setAttribute("aria-expanded", "true");
+    window.EveSynapseModal.open(sheet, { onClose: function () {
+      moved.forEach(function (p) { if (p[1].parentNode) p[1].parentNode.replaceChild(p[0], p[1]); });
+      headToggle.setAttribute("aria-expanded", "false");
+    } });
+    return true;
+  }
+  // Open fit lists the saved fits under the ship search on the bar,
+  // so the sheet steps aside first.
+  editor.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-headsheet-body] [data-fit-open-fit]") : null;
+    var sheet = document.getElementById("fit-headsheet");
+    if (t && sheet && window.EveSynapseModal && window.EveSynapseModal.isOpen(sheet)) window.EveSynapseModal.close(sheet);
+  }, true);
   // --- paste to import ---------------------------------------------
   // EFT text pasted anywhere on the page outside a text field opens
   // as the fit, through the Import form's own route. Replacing a

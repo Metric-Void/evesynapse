@@ -108,7 +108,17 @@
 .fit-about::backdrop { background: rgb(0 0 0 / 0.35); }
 .fit-about h2 { margin: 0 0 0.6rem; }
 .fit-about-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.7rem 0 0; font-size: var(--fs-xs); color: var(--muted); }
-.fit-tagsbtn.has-about { color: var(--gold); }
+/* The phone Name and save modal: the fit name across the top, the
+   buttons two to a row under it, every one the same height. */
+.fit-headsheet { width: min(28rem, calc(100vw - 1.5rem)); }
+.fit-headsheet-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.fit-headsheet-body > .fit-namefield, .fit-headsheet-body > .fit-switch { grid-column: 1 / -1; }
+/* The public switch under the name, then the six buttons in three
+   full rows. */
+.fit-headsheet-body > .fit-switch { order: -1; }
+.fit-headsheet-body > .fit-namefield { order: -2; }
+.fit-headsheet-body > .fit-namefield input { width: 100%; min-height: 2.75rem; }
+.fit-headsheet-body > .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 2.75rem; margin: 0; }
 .fit-tagcount:empty { display: none; }
 .fit-tagcount {
   margin-left: 0.35rem; padding: 0 0.3rem; border-radius: var(--r-sm);

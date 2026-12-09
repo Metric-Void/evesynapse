@@ -55,15 +55,24 @@
   <input type="hidden" id="fit-local-id" value="{{.FitEditor.LocalID}}">
   <span class="fit-saverow fit-shiponly">
   {{if not .FitEditor.Anonymous}}<button type="button" class="btn" id="fit-save" data-fit-local-id="{{.FitEditor.LocalID}}" title="Save this fit in EveSynapse. Your in-game fittings change only when you press Save to EVE.">Save fit</button>{{end}}
-  <button type="button" class="btn btn-quiet fit-head-sec fit-tagsbtn{{if or .FitEditor.Description .FitEditor.Tags}} has-about{{end}}" popovertarget="fit-about" data-fit-about-btn title="Add a description and tags to this fit">Tags<span class="fit-tagcount" data-fit-about-count>{{with .FitEditor.TagList}}{{len .}}{{end}}</span></button>
+  <button type="button" class="btn fit-head-sec fit-tagsbtn{{if or .FitEditor.Description .FitEditor.Tags}} has-about{{end}}" popovertarget="fit-about" data-fit-about-btn title="Add a description and tags to this fit">Tags<span class="fit-tagcount" data-fit-about-count>{{with .FitEditor.TagList}}{{len .}}{{end}}</span></button>
   {{if moduleOn "publicfits"}}<label class="fit-switch fit-head-sec" title="A public fit shows in the public loadouts browser"><input type="checkbox" id="fit-public" role="switch"{{if .FitEditor.IsPublic}} checked{{end}}><span>Public</span></label>{{end}}
   {{if .FitEditor.EVECharID}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-save-eve" data-fit-eve-char="{{.FitEditor.EVECharID}}" title="Save this fit to {{.FitEditor.EVECharName}}'s in-game fittings">Save to EVE</button>{{end}}
-  {{if not .FitEditor.Anonymous}}<a class="btn btn-quiet fit-head-sec fit-stripsec" href="/fittings/saved/" data-fit-open-fit title="Open one of your saved fits">Open fit</a><button type="button" class="btn btn-quiet fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
+  {{if not .FitEditor.Anonymous}}<a class="btn fit-head-sec fit-stripsec" href="/fittings/saved/" data-fit-open-fit title="Open one of your saved fits">Open fit</a><button type="button" class="btn fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
   <button type="button" class="btn fit-head-sec fit-stripsec" id="fit-export-btn" title="Copy this fit as EFT text, ready to paste into EVE or any fitting tool">Copy EFT</button>
   {{with .FitEditor.ShareCard}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-share-btn" data-share-card="{{.ID}}" aria-haspopup="dialog" title="Preview this fit's share card and pass it on"{{if not .Image}} hidden{{end}}>Share</button>{{end}}
   <span class="fit-saved" id="fit-saved-at" hidden></span>
   </span>
-  <button type="button" class="fit-head-toggle fit-shiponly" data-fit-head-toggle aria-expanded="false" aria-controls="fit-head">Name and save</button>
+  <button type="button" class="fit-head-toggle fit-shiponly" data-fit-head-toggle aria-expanded="false" aria-haspopup="dialog" aria-controls="fit-headsheet">Name and save</button>
+</div>
+{{/* Phones: Name and save opens this modal, and fit.js moves the
+   head's secondary controls (fit name, tags, the public switch, the
+   save, open, import and share buttons) into it while it is open. */}}
+<div class="modal-backdrop" id="fit-headsheet" hidden>
+  <div class="modal fit-headsheet" role="dialog" aria-modal="true" aria-labelledby="fit-headsheet-h">
+    <div class="modal-head"><h2 id="fit-headsheet-h">Name and save</h2><button type="button" class="modal-close" data-close-modal aria-label="Close">&#215;</button></div>
+    <div class="fit-headsheet-body" data-fit-headsheet-body></div>
+  </div>
 </div>
 </section>
 {{/* Description and tags: a popover from the Tags button beside
