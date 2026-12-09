@@ -88,6 +88,12 @@
   <p><small>Preferences are saved to your account automatically.</small></p>
 
   {{template "theme-picker" .}}
+
+  <h2>Ship Workbench</h2>
+  <form method="post" action="/settings/fitting">
+    <p><label><input type="checkbox" name="hologram" value="1"{{if and .NotifySettings .NotifySettings.FitHologram}} checked{{end}}> Show the ship as a 3D hologram <small>(off, the ring shows its line drawing)</small></label>
+    <button class="btn" type="submit">Save</button></p>
+  </form>
 </section>
 
 <section class="card page-card" data-tabpanel="security" hidden>

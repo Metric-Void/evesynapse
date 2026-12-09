@@ -20,10 +20,10 @@ check: ## Everything CI checks: formatting, vet, and the tests under the race de
 	go test -race ./...
 
 build-arm64: ## Cross-compile the release server for linux/arm64 (ARM servers)
-	GOOS=linux GOARCH=arm64 go build -o bin/evesynapse-arm64 ./cmd/evesynapse
+	GOOS=linux GOARCH=arm64 go build -ldflags='-s -w' -o bin/evesynapse-arm64 ./cmd/evesynapse
 
 build-amd64: ## Cross-compile the release server for linux/amd64 (Intel/AMD servers)
-	GOOS=linux GOARCH=amd64 go build -o bin/evesynapse-amd64 ./cmd/evesynapse
+	GOOS=linux GOARCH=amd64 go build -ldflags='-s -w' -o bin/evesynapse-amd64 ./cmd/evesynapse
 
 assets: ## Decode the fonts/wallpaper from ci-assets/ into the embedded asset dir
 	mkdir -p internal/app/static/fonts

@@ -188,8 +188,7 @@ func TestFitPolishSimRender(t *testing.T) {
 	}
 
 	// Drones: two fixture drones use 20 of 25 Mbit/s and 10 of
-	// 30 m3 of bay, the gauge source rows, with the drone group
-	// the gauges attach to.
+	// 30 m3 of bay, in the stats and as the Drones card's gauges.
 	code, body = postFitJSON(t, app, cookie, "/fittings/simulate/",
 		`{"shipTypeId":1001,"items":[{"typeId":5001,"qty":2}],"charges":{},"pilot":90000001}`)
 	if code != http.StatusOK {
@@ -197,5 +196,6 @@ func TestFitPolishSimRender(t *testing.T) {
 	}
 	mustContain(t, "/fittings/simulate/ (drones)", body,
 		`data-fit-group="drone"`, "Drone bandwidth", "20 / 25 Mbit/s",
-		"Drone bay", "10 / 30 m³")
+		"Drone bay", "10 / 30 m³",
+		`class="fit-drone-gauges"`, `class="gw gw-t8"`, `class="gw gw-t3 gw-u3 gw-d3"`)
 }

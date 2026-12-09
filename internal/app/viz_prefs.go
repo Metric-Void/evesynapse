@@ -26,10 +26,13 @@ type vizPrefs struct {
 	VolumeStrip bool `json:"volume_strip"`
 	BookDepth   bool `json:"book_depth"`
 	SparkHover  bool `json:"spark_hover"`
+	// Hologram draws the fitting tool's hull in 3D; off, the ring shows
+	// the hull's line drawing only.
+	Hologram bool `json:"hologram"`
 }
 
 func defaultVizPrefs() vizPrefs {
-	return vizPrefs{MAChannel: true, Wicks: true, VolumeStrip: true, SparkHover: true}
+	return vizPrefs{MAChannel: true, Wicks: true, VolumeStrip: true, SparkHover: true, Hologram: true}
 }
 
 // parseVizPrefs reads a stored blob over the defaults: a switch
@@ -47,6 +50,7 @@ func parseVizPrefs(blob string) vizPrefs {
 		VolumeStrip *bool `json:"volume_strip"`
 		BookDepth   *bool `json:"book_depth"`
 		SparkHover  *bool `json:"spark_hover"`
+		Hologram    *bool `json:"hologram"`
 	}
 	if err := json.Unmarshal([]byte(blob), &raw); err != nil {
 		return defaultVizPrefs()
@@ -65,6 +69,9 @@ func parseVizPrefs(blob string) vizPrefs {
 	}
 	if raw.SparkHover != nil {
 		prefs.SparkHover = *raw.SparkHover
+	}
+	if raw.Hologram != nil {
+		prefs.Hologram = *raw.Hologram
 	}
 	return prefs
 }
@@ -109,19 +116,51 @@ func (app *Application) handleSettingsVisualizationsSave(w http.ResponseWriter, 
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	prefs := vizPrefs{
-		MAChannel:   r.FormValue("ma_channel") == "1",
-		Wicks:       r.FormValue("wicks") == "1",
-		VolumeStrip: r.FormValue("volume_strip") == "1",
-		BookDepth:   r.FormValue("book_depth") == "1",
-		SparkHover:  r.FormValue("spark_hover") == "1",
-	}
+	// The chart switches only: the settings page's own switches keep
+	// what is stored.
+	prefs := app.vizPrefsFor(ctx, userID)
+	prefs.MAChannel = r.FormValue("ma_channel") == "1"
+	prefs.Wicks = r.FormValue("wicks") == "1"
+	prefs.VolumeStrip = r.FormValue("volume_strip") == "1"
+	prefs.BookDepth = r.FormValue("book_depth") == "1"
+	prefs.SparkHover = r.FormValue("spark_hover") == "1"
 	if err := app.storeVizPrefs(ctx, userID, prefs); err != nil {
 		logging.Errorf("viz: save prefs for user %d: %v", userID, err)
 		http.Error(w, "save failed", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, vizReturnPath(r), http.StatusSeeOther)
+}
+
+// handleSettingsFittingSave stores the settings page's fitting switch
+// (POST /settings/fitting): field hologram, "1" for the 3D hull, absent
+// for the line drawing. The chart switches keep what is stored.
+func (app *Application) handleSettingsFittingSave(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := app.userID(ctx)
+	if userID == 0 {
+		http.Error(w, "not signed in", http.StatusUnauthorized)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	prefs := app.vizPrefsFor(ctx, userID)
+	prefs.Hologram = r.FormValue("hologram") == "1"
+	if err := app.storeVizPrefs(ctx, userID, prefs); err != nil {
+		logging.Errorf("viz: save fitting prefs for user %d: %v", userID, err)
+		http.Error(w, "save failed", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/settings#interface", http.StatusSeeOther)
+}
+
+// FitHologram says whether the viewer wants the fitting hologram in
+// 3D. Signed out, it is on.
+func (app *Application) FitHologram(ctx context.Context) bool {
+	userID := app.userID(ctx)
+	return userID == 0 || app.vizPrefsFor(ctx, userID).Hologram
 }
 
 // vizReturnPath is where a settings post lands: the Referer's

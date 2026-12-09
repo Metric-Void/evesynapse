@@ -86,7 +86,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
   <div class="fit-vring-outer" aria-hidden="true"></div>
   <div class="fit-vring" aria-hidden="true"></div>
   {{if .Visual.Segs}}<svg class="fit-vsegs" viewBox="0 0 100 100" aria-hidden="true">{{range .Visual.Segs}}<path d="{{.D}}" class="fit-vseg"/>{{end}}</svg>{{end}}
-  <div class="fit-vship"><button type="button" class="fit-vship-info" data-fit-info="{{.Visual.ShipID}}" title="Ship details"><img src="{{typeRender .Visual.ShipID 512}}" alt="{{.Visual.ShipName}} details" draggable="false"></button></div>
+  {{/* The hull as a hologram: a line still the server picks (a T3
+       shows the subsystems it has fitted), drawn by the theme's
+       --holo colours; fitholo.js lights the canvas over it when the
+       browser has WebGL 2. A hull newer than the bake shows its render. */}}
+  {{with .Visual.Holo}}<div class="fit-vship fit-vship-holo"><button type="button" class="fit-vship-info" data-fit-info="{{$.Visual.ShipID}}" title="Ship details{{if not .Static}}. Drag to turn it{{end}}"><svg class="fit-holo-still" viewBox="{{.ViewBox}}" role="img" aria-label="{{$.Visual.ShipName}} details">{{range .Parts}}<use href="{{.Still}}" transform="{{.Translate}}"/>{{end}}</svg>{{if not .Static}}<canvas class="fit-holo" data-holo="{{.Data}}" aria-hidden="true"></canvas>{{end}}</button></div>
+  {{else}}<div class="fit-vship"><button type="button" class="fit-vship-info" data-fit-info="{{.Visual.ShipID}}" title="Ship details"><img src="{{typeRender .Visual.ShipID 512}}" alt="{{.Visual.ShipName}} details" draggable="false"></button></div>{{end}}
   {{range .Visual.Labels}}
   <div class="fit-vlabel {{geo "l" .X}} {{geo "t" .Y}}" aria-hidden="true">{{.Text}}</div>
   {{end}}
@@ -408,6 +413,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{$fold := and (eq $group.Key "cargo") (gt (len $group.Chips) 5)}}
     <div class="fit-group{{if $fold}} fit-fold{{end}}" data-fit-group="{{$group.Key}}" data-fit-used="{{$group.Used}}" data-fit-max="{{$group.Max}}">
       <h4><span>{{.Label}}</span>{{if .HasMax}} <small class="fit-count{{if .Over}} fit-over{{end}}">{{.Used}}/{{.Max}}{{if .Over}}, doesn't fit{{end}}</small>{{end}}</h4>
+      {{with .Gauges}}<div class="fit-drone-gauges">{{range .}}<div class="fit-bar-row fit-gauge-row{{if .Over}} over{{else}} good{{end}}"><span class="fit-bar-label">{{.Label}}</span><span class="fit-bar"><span class="{{geo "w" .Pct}}"></span></span><span class="fit-bar-nums">{{.Used}} / {{.Max}}</span></div>{{end}}</div>{{end}}
       {{with .Limits}}<div class="fit-ftr-limits">{{range .}}<span class="fit-ftr-limit{{if .Full}} full{{end}}{{if .Over}} over{{end}}">{{.Label}} <b>{{.Value}}</b></span>{{end}}</div>{{end}}
       <div class="fit-chips">
         {{range .Chips}}
