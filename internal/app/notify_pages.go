@@ -640,7 +640,7 @@ func (app *Application) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	view.FitHologram = app.vizPrefsFor(ctx, userID).Hologram
+	view.FitHologram = app.FitHologram(ctx)
 	data.NotifySettings = view
 	data.Security = app.securityViewFor(ctx, r, userID)
 	app.attachAPIKeys(ctx, &data, userID)
