@@ -3093,14 +3093,25 @@ func (q *Queries) StampAbyssalSightingsDeparted(ctx context.Context, arg StampAb
 }
 
 const touchPublicContractsForItemIDs = `-- name: TouchPublicContractsForItemIDs :exec
-UPDATE pub_contracts SET priced_at = NULL
-WHERE departed_at IS NULL AND contract_id IN (
-    SELECT contract_id FROM pub_contract_items
-    WHERE item_id = ANY($1::bigint[]))
+WITH target AS (
+    SELECT c.contract_id FROM pub_contracts c
+    WHERE c.departed_at IS NULL AND c.priced_at IS NOT NULL
+      AND c.contract_id IN (
+        SELECT i.contract_id FROM pub_contract_items i
+        WHERE i.item_id = ANY($1::bigint[]))
+    ORDER BY c.contract_id
+    FOR UPDATE OF c
+)
+UPDATE pub_contracts p SET priced_at = NULL
+FROM target t
+WHERE p.contract_id = t.contract_id
 `
 
 // A fresh score or estimate makes the contracts holding the
 // item due for repricing on the next appraisal pass.
+// Rows are locked in contract id order, the order the sweep's page
+// upsert writes them in (publicContractPageParams), so the two cannot
+// deadlock; a contract already waiting for appraisal is left alone.
 func (q *Queries) TouchPublicContractsForItemIDs(ctx context.Context, itemIds []int64) error {
 	_, err := q.db.Exec(ctx, touchPublicContractsForItemIDs, itemIds)
 	return err
@@ -3240,30 +3251,46 @@ func (q *Queries) UpdatePublicContractAppraisal(ctx context.Context, arg UpdateP
 	return err
 }
 
-const updatePublicContractItemAppraisal = `-- name: UpdatePublicContractItemAppraisal :exec
-UPDATE pub_contract_items
-SET unit_price = $1::double precision,
-    line_value = $2::double precision,
-    price_tier = $3::text,
-    price_asof = $4::timestamptz
-WHERE record_id = $5::bigint
+const updatePublicContractItemAppraisals = `-- name: UpdatePublicContractItemAppraisals :exec
+UPDATE pub_contract_items i
+SET unit_price = n.unit_price, line_value = n.line_value,
+    price_tier = n.price_tier, price_asof = n.price_asof
+FROM (
+    SELECT u.record_id, u.price_tier,
+        CASE WHEN u.priced THEN u.unit_price END AS unit_price,
+        CASE WHEN u.priced THEN u.line_value END AS line_value,
+        CASE WHEN u.priced THEN u.price_asof END AS price_asof
+    FROM (
+        SELECT unnest($1::bigint[]) AS record_id, unnest($2::boolean[]) AS priced,
+            unnest($3::float8[]) AS unit_price, unnest($4::float8[]) AS line_value,
+            unnest($5::timestamptz[]) AS price_asof, unnest($6::text[]) AS price_tier
+    ) u
+) n
+WHERE i.record_id = n.record_id
+  AND (i.unit_price, i.line_value, i.price_tier, i.price_asof)
+      IS DISTINCT FROM (n.unit_price, n.line_value, n.price_tier, n.price_asof)
 `
 
-type UpdatePublicContractItemAppraisalParams struct {
-	UnitPrice sql.NullFloat64 `json:"unit_price"`
-	LineValue sql.NullFloat64 `json:"line_value"`
-	PriceTier string          `json:"price_tier"`
-	PriceAsof sql.NullTime    `json:"price_asof"`
-	RecordID  int64           `json:"record_id"`
+type UpdatePublicContractItemAppraisalsParams struct {
+	RecordIds  []int64     `json:"record_ids"`
+	Priced     []bool      `json:"priced"`
+	UnitPrices []float64   `json:"unit_prices"`
+	LineValues []float64   `json:"line_values"`
+	PriceAsofs []time.Time `json:"price_asofs"`
+	PriceTiers []string    `json:"price_tiers"`
 }
 
-func (q *Queries) UpdatePublicContractItemAppraisal(ctx context.Context, arg UpdatePublicContractItemAppraisalParams) error {
-	_, err := q.db.Exec(ctx, updatePublicContractItemAppraisal,
-		arg.UnitPrice,
-		arg.LineValue,
-		arg.PriceTier,
-		arg.PriceAsof,
-		arg.RecordID,
+// One contract's priced lines in one statement (a statement per line
+// was millions of calls a day). An unpriced line (priced false)
+// stores no price; a line already stored as priced is not written.
+func (q *Queries) UpdatePublicContractItemAppraisals(ctx context.Context, arg UpdatePublicContractItemAppraisalsParams) error {
+	_, err := q.db.Exec(ctx, updatePublicContractItemAppraisals,
+		arg.RecordIds,
+		arg.Priced,
+		arg.UnitPrices,
+		arg.LineValues,
+		arg.PriceAsofs,
+		arg.PriceTiers,
 	)
 	return err
 }

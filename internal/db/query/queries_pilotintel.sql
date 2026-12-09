@@ -11,6 +11,10 @@
 -- newest kills. Ordering it by killmail_time instead lets the
 -- planner walk every kill by time probing for the pilot, which for
 -- a pilot with no kills reads the whole table (5 s on prod).
+-- The losses half names victim_character_id > 0 for the same reason
+-- the kills half names character_id > 0: both indexes are partial,
+-- and a cached generic plan can only use them when the query repeats
+-- their condition (without it, 22 s on prod for a pilot with no losses).
 -- name: ListPilotRecentKills :many
 WITH pilot_kills AS (
     (SELECT k.killmail_id, k.killmail_time, k.system_id, k.ship_type_id, k.victim_character_id,
@@ -18,7 +22,7 @@ WITH pilot_kills AS (
             true AS lost,
             COALESCE((SELECT a.ship_type_id FROM kill_attackers a WHERE a.killmail_id = k.killmail_id AND a.character_id = sqlc.arg(character_id) LIMIT 1), 0)::bigint AS flew
      FROM kills k
-     WHERE k.victim_character_id = sqlc.arg(character_id) AND k.public AND NOT k.npc
+     WHERE k.victim_character_id = sqlc.arg(character_id) AND k.victim_character_id > 0 AND k.public AND NOT k.npc
      ORDER BY k.killmail_time DESC LIMIT sqlc.arg(max_rows)::int)
     UNION ALL
     (SELECT k.killmail_id, k.killmail_time, k.system_id, k.ship_type_id, k.victim_character_id,
@@ -58,7 +62,7 @@ ORDER BY seen_at DESC LIMIT 10;
 -- name: ListScansWithPilot :many
 SELECT id, system_id, created_at FROM scans
 WHERE kind = 'local'
-  AND ((sqlc.arg(user_id)::bigint > 0 AND user_id = sqlc.arg(user_id)::bigint) OR id = ANY(sqlc.arg(ids)::text[]))
+  AND ((sqlc.arg(user_id)::bigint > 0 AND user_id = sqlc.arg(user_id)::bigint AND user_id > 0) OR id = ANY(sqlc.arg(ids)::text[]))
   AND result::jsonb -> 'local' -> 'pilots' @> jsonb_build_array(jsonb_build_object('id', sqlc.arg(character_id)::bigint))
 ORDER BY created_at DESC LIMIT 10;
 
@@ -235,9 +239,9 @@ LEFT JOIN LATERAL (
     ORDER BY x.final_blow DESC LIMIT 1
 ) a ON true
 WHERE k.killmail_id IN (
-        SELECT x.killmail_id FROM kill_attackers x WHERE x.character_id = sqlc.arg(character_id)::bigint
+        SELECT x.killmail_id FROM kill_attackers x WHERE x.character_id = sqlc.arg(character_id)::bigint AND x.character_id > 0
         UNION
-        SELECT v.killmail_id FROM kills v WHERE v.victim_character_id = sqlc.arg(character_id)::bigint)
+        SELECT v.killmail_id FROM kills v WHERE v.victim_character_id = sqlc.arg(character_id)::bigint AND v.victim_character_id > 0)
   AND (k.killmail_time, k.killmail_id) > (sqlc.arg(after_time)::timestamptz, sqlc.arg(after_id)::bigint)
 ORDER BY k.killmail_time, k.killmail_id
 LIMIT sqlc.arg(max_rows)::bigint;

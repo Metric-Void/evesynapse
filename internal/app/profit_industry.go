@@ -577,9 +577,12 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 	if json.Unmarshal([]byte(src.contracts.Payload), &contracts) != nil {
 		return nil, time.Time{}, nil
 	}
-	priceOf := app.lazyHouseValueOf(ctx)
-	touched := map[int64]bool{}
-	var earliest time.Time
+	type sale struct {
+		c  esi.Contract
+		at time.Time
+	}
+	var sales []sale
+	ids := make([]int64, 0, len(contracts))
 	for _, c := range contracts {
 		if c.Type != "item_exchange" || c.Status != "finished" || c.IssuerID != src.ownerID || c.ForCorporation || c.Price <= 0 {
 			continue
@@ -588,12 +591,27 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 		if err != nil {
 			continue
 		}
-		detail, err := app.queries.GetContractDetail(ctx, c.ContractID)
-		if err != nil {
+		sales = append(sales, sale{c, at})
+		ids = append(ids, c.ContractID)
+	}
+	if len(sales) == 0 {
+		return nil, time.Time{}, nil
+	}
+	payloads, err := app.contractDetailPayloads(ctx, ids)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	priceOf := app.lazyHouseValueOf(ctx)
+	touched := map[int64]bool{}
+	var earliest time.Time
+	for _, s := range sales {
+		c, at := s.c, s.at
+		payload, ok := payloads[c.ContractID]
+		if !ok {
 			continue // its items have not been fetched yet
 		}
 		var items []esi.ContractItem
-		if json.Unmarshal([]byte(detail.Payload), &items) != nil {
+		if json.Unmarshal([]byte(payload), &items) != nil {
 			continue
 		}
 		qty := map[int64]int64{}
@@ -643,4 +661,22 @@ func (app *Application) landContractSales(ctx context.Context, src ledgerSource)
 		types = append(types, t)
 	}
 	return types, earliest, nil
+}
+
+// contractDetailPayloads reads the stored item lists of some
+// contracts in one query, keyed by contract id. A contract whose
+// items are not fetched yet is absent.
+func (app *Application) contractDetailPayloads(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := app.queries.ListContractDetailPayloadsForContracts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.ContractID] = r.Payload
+	}
+	return out, nil
 }

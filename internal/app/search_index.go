@@ -217,8 +217,10 @@ func (app *Application) buildSearchIndex(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '60s'"); err != nil {
-		return err
+	for _, set := range []string{"SET LOCAL statement_timeout = '60s'", setLocalSortMem} {
+		if _, err := tx.Exec(ctx, set); err != nil {
+			return err
+		}
 	}
 	q := app.queries.WithTx(tx)
 	typeRows, err := q.ListSearchIndexTypes(ctx)

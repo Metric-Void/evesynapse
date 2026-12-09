@@ -187,6 +187,12 @@ ORDER BY contract_id;
 SELECT contract_id FROM contract_details
 WHERE contract_id = ANY(sqlc.arg(ids)::bigint[])
 ORDER BY contract_id;
+-- name: ListContractDetailPayloadsForContracts :many
+-- The stored item lists of some contracts in one read, for passes
+-- that walk a character's contracts; a contract whose items are not
+-- fetched yet has no row.
+SELECT contract_id, payload FROM contract_details
+WHERE contract_id = ANY(sqlc.arg(ids)::bigint[]);
 -- name: UpsertContractDetail :exec
 INSERT INTO contract_details (contract_id, character_id, payload, fetched_at)
 VALUES ($1, $2, $3, $4)
