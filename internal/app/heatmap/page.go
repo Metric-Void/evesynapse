@@ -101,7 +101,6 @@ func choiceKey(q map[string][]string, name, fallback string, allowed func(string
 	return fallback
 }
 
-
 // hideParams is what links carry for a set of hidden keys: nothing for
 // the default (both hidden), else the keys, or "none" to show both.
 func hideParams(keys []string) []string {
