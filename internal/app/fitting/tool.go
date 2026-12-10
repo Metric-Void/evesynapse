@@ -775,6 +775,39 @@ func (app *tool) handleFitSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeFitJSON answers a fitting-editor JSON endpoint.
+// handleFitShipStatsJSON answers the lock time modeler's ship pick: a
+// ship type's own signature and scan resolution from the static data,
+// with no fit on it. A type without both reads as not found.
+func (app *tool) handleFitShipStatsJSON(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.URL.Query().Get("ship"), 10, 64)
+	if id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	rows, err := app.queries.ListSDETypeAttributes(ctx, id)
+	if err != nil {
+		logging.Errorf("fittings ship stats %d: %v", id, err)
+		http.Error(w, "ship data unavailable", http.StatusInternalServerError)
+		return
+	}
+	var sig, scan float64
+	for _, a := range rows {
+		switch a.AttributeID {
+		case fit.AttrSignatureRadius:
+			sig = a.Value
+		case fit.AttrScanResolution:
+			scan = a.Value
+		}
+	}
+	if sig <= 0 || scan <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	name := app.deps.CachedTypeNames(ctx, []int64{id})[id]
+	writeFitJSON(w, map[string]any{"id": id, "name": name, "sig": sig, "scanRes": scan})
+}
+
 func writeFitJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(v)

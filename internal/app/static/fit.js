@@ -209,6 +209,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (window.FitRamp) window.FitRamp.refresh();
       if (window.FitCap) window.FitCap.refresh();
       if (window.FitTank) window.FitTank.refresh();
+      if (window.FitLock) window.FitLock.refresh();
       syncFold();
       syncImpFold();
       syncChargeButtons();
@@ -1566,6 +1567,17 @@ if (typeof module !== "undefined" && module.exports) {
       return (both[0] || []).map(fitRow).concat(both[1] || []);
     });
   }
+  // The lock time modeler's ship pick: ship types only, no fits.
+  if (window.FitLock) window.FitLock.source({
+    ships: function (input, list, pick) {
+      return makeSuggester(input, list, {
+        url: function (q) { return "/fittings/picker.json?family=ship&q=" + encodeURIComponent(q); },
+        kinds: ["ship"],
+        labels: { ship: "Ships" },
+        pick: pick
+      });
+    }
+  });
   var shipSearch = makeSuggester(shipInput, shipList, {
     family: function () { return "ship"; },
     kinds: searchFits ? ["fit", "public", "ship"] : ["ship"],
