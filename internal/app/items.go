@@ -269,6 +269,12 @@ type itemTypeDetail struct {
 	SkillProfile  *itemSkillProfileView
 	Abyssal       *itemAbyssalView
 	LPOffers      *itemLPOffersView
+
+	// Kind and Tabs lay the page out (items_tabs.go): Kind says
+	// which sections Overview leads with, Tabs which tabs exist and
+	// which one shows.
+	Kind string
+	Tabs *pageTabs
 }
 
 type itemUsedInRow struct {
@@ -774,6 +780,7 @@ func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	detail.layoutTabs(r.URL.Query())
 	view.TypeDetail = detail
 	data.Items = view
 	data.HeadMeta = app.itemsHeadMeta(view)

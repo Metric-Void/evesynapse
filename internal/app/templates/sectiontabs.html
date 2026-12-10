@@ -3,3 +3,18 @@
 </nav>{{end}}{{with .SectionSubTabs}}<nav class="section-subtabs" aria-label="Pages in this group">
   {{range .}}<a href="{{.Href}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{.Label}}</a>{{end}}<span class="tabs-more" hidden><button type="button" class="tabs-more-btn" aria-expanded="false" aria-haspopup="true">More</button><span class="tabs-more-panel" hidden></span></span>{{if $.SubTabNote}}<span class="subtab-note"><span class="subtab-dot" aria-hidden="true"></span>{{$.SubTabNote}}</span>{{end}}
 </nav>{{end}}{{end}}
+
+{{/* A page's own tab bar (FRONTEND.md "Tabs", link tabs). Takes a
+     *pageTabs (core_pagetabs.go); renders nothing for one tab or
+     none. Each tab is a link to ?<param>=<key>, so it works with
+     JavaScript off and can be shared; app.js switches the panels in
+     place and keeps the address in step. The page renders every
+     panel, all but the active one hidden. */}}
+{{define "ui-tabbar"}}{{if .Bar}}<nav class="l-tabbar" role="tablist" aria-label="{{.Label}}" data-tabs data-tabs-param="{{.Param}}">
+  {{range .Tabs}}<a role="tab" id="{{.Panel}}-tab" href="{{.Href}}" aria-controls="{{.Panel}}" aria-selected="{{if .On}}true{{else}}false{{end}}"{{if not .On}} tabindex="-1"{{end}} data-no-swap>{{.Label}}</a>{{end}}
+</nav>{{end}}{{end}}
+
+{{/* A tab's panel attributes, for <div {{template "ui-tabpanel" .}}>
+     with a *pageTab from pageTabs.Panel. Without a tab bar the panel
+     is plain page content. */}}
+{{define "ui-tabpanel"}}{{if and . (not .Solo)}}id="{{.Panel}}" role="tabpanel" aria-labelledby="{{.Panel}}-tab"{{if not .On}} hidden{{end}}{{end}}{{end}}

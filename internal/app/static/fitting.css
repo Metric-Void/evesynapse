@@ -749,21 +749,11 @@ dialog.lo-delete-modal::backdrop {
 .fit-info-body > .l-panel, .fit-info-body .is-pair > .l-panel { margin: 0; }
 
 /* --- the left column: Fit / Browse ---
-   Two tabs over the racks; Browse is the market tree of one slot
-   family with a search on top. Phones use the view tab bar
+   Two tabs over the racks (the shared .l-tabbar, style.css); Browse
+   is the market tree of one slot family with a search on top. Phones use the view tab bar
    instead (fit.css hides these tabs there). */
-.fit-lefttabs {
-  display: flex; gap: 0; margin-bottom: 0.6rem;
-  border-bottom: 1px solid var(--hairline);
-}
-.fit-lefttabs > button {
-  flex: 1 1 0; padding: 0.45rem 0.6rem; background: none; border: 0;
-  border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer;
-  color: var(--muted); font-family: var(--font-display); font-weight: var(--fw-display);
-  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em;
-}
-.fit-lefttabs > button:hover { color: var(--text); }
-.fit-lefttabs > button.on { color: var(--text-bright); border-bottom-color: var(--accent); }
+.fit-lefttabs { margin-bottom: 0.6rem; }
+.fit-lefttabs > button { flex: 1 1 0; padding-inline: 0.6rem; }
 .fit-browse { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .fit-browse-hint { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .fit-browse-tree, .fit-browse-tree ul { list-style: none; margin: 0; padding: 0; }

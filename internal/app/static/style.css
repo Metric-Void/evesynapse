@@ -1786,13 +1786,35 @@ h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .rx-h, .sov-h3, .wl-h, .lp
    every panel until app.js sorts them: the tab strip shows, only the
    first panel does, and the per-panel headings stay down. */
 html.js .ti-tabs[data-tabs]:not([data-tabs-ready]) { display: flex; }
-html.js [data-tabs]:not([data-tabs-ready]) ~ [role="tabpanel"] { display: none; }
-html.js [data-tabs]:not([data-tabs-ready]) + [role="tabpanel"] { display: block; }
+html.js [data-tabs]:not([data-tabs-param]):not([data-tabs-ready]) ~ [role="tabpanel"] { display: none; }
+html.js [data-tabs]:not([data-tabs-param]):not([data-tabs-ready]) + [role="tabpanel"] { display: block; }
 html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
 .ti-tabs button { flex: none; display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.3rem 0.7rem; border: 1px solid var(--border, #333); border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
 .ti-tabs button:hover { color: var(--text-bright); border-color: #555; }
 .ti-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--text-bright); background: var(--row-hover); }
 .ti-tabs button small { color: var(--accent); font-size: var(--fs-xs); }
+/* Link tabs (FRONTEND.md "Tabs"): a page's own tab bar, the
+   "ui-tabbar" partial. The fitting tool's Fit / Browse tabs wear it
+   too. Capitals in the display face over a hairline, the shown tab
+   underlined in the accent; a row too long for the page scrolls
+   sideways. The hairline is an inset shadow so the scroller does not
+   clip the underline. */
+.l-tabbar {
+  display: flex; gap: 0; min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--hairline);
+  overflow-x: auto; scrollbar-width: none;
+}
+.l-tabbar > a, .l-tabbar > button {
+  flex: 0 0 auto; padding: 0.45rem 0.9rem; background: none; border: 0;
+  border-bottom: 2px solid transparent; cursor: pointer;
+  color: var(--muted); text-decoration: none; white-space: nowrap;
+  font-family: var(--font-display); font-weight: var(--fw-display);
+  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em;
+}
+.l-tabbar > :hover { color: var(--text); }
+.l-tabbar > .on, .l-tabbar > [aria-selected="true"] { color: var(--text-bright); border-bottom-color: var(--accent); }
+.l-tabbar > :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@container page (max-width: 30rem) { .l-tabbar > a, .l-tabbar > button { padding-inline: 0.6rem; } }
 .ti-h { margin: 0.6rem 0 0.25rem; }
 .tabs-on .ti-h { display: none; }
 .ti-desc { margin: 0 0 0.5rem; }

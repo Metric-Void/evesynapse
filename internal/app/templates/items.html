@@ -175,122 +175,95 @@
 {{end}}
 
 {{$desc := or (eq $d.DescState "ready") (eq $d.DescState "pending")}}
-{{$insure := and $d.IsShip (or $d.AveragePrice $d.AdjustedPrice)}}
-{{$recipePrimary := and $d.Recipe $d.Recipe.IsPrimary}}
-{{$bpPairDesc := and $recipePrimary (not $d.Hubs) $desc}}
-{{$recipeHasSide := and $recipePrimary (or $bpPairDesc $d.Recipe.Skills $d.Recipe.InventsTo $d.Recipe.InventedFrom)}}
+{{$k := $d.Kind}}
+{{$tabs := $d.Tabs}}
+{{template "ui-tabbar" $tabs}}
 
-{{if $recipeHasSide}}
-<div class="l-grid">
-  <div class="s7 ib-col-stack">{{template "item-recipe" $d.Recipe}}</div>
-  <div class="s5 ib-col-stack">
-    {{if $bpPairDesc}}<section class="l-panel ib-desc">
-      <h3>Description</h3>
-      {{template "type-description" $d}}
-    </section>{{end}}
-    {{if $d.Recipe.Skills}}<section class="l-panel">
-      <h3>Required skills</h3>
-      <ul class="is-tree">
-        {{range $d.Recipe.Skills}}<li><a href="/items/type/{{.SkillID}}/">{{.Name}}</a> <span class="is-lvl">Level {{.Level}}</span></li>{{end}}
-      </ul>
-    </section>{{end}}
-    {{if or $d.Recipe.InventsTo $d.Recipe.InventedFrom}}<section class="l-panel">
-      <h3>Invention</h3>
-      {{if $d.Recipe.InventedFrom}}<p class="ib-sub-label">Invented from</p>
-      <ul class="ib-linklist">{{range $d.Recipe.InventedFrom}}<li><img class="ib-icon ib-icon-sm" src="https://images.evetech.net/types/{{.TypeID}}/bp?size=32" alt="" width="24" height="24" loading="lazy"><a class="ib-name" href="/items/type/{{.TypeID}}/">{{.Name}}</a><span class="ib-qty">{{.Runs}} runs</span></li>{{end}}</ul>{{end}}
-      {{if $d.Recipe.InventsTo}}<p class="ib-sub-label">Invents into</p>
-      <ul class="ib-linklist">{{range $d.Recipe.InventsTo}}<li><img class="ib-icon ib-icon-sm" src="https://images.evetech.net/types/{{.TypeID}}/bp?size=32" alt="" width="24" height="24" loading="lazy"><a class="ib-name" href="/items/type/{{.TypeID}}/">{{.Name}}</a><span class="ib-qty">{{.Runs}} runs</span></li>{{end}}</ul>{{end}}
-      {{if $d.Recipe.InventionMaterials}}<p class="ib-sub-label">Datacores per attempt</p>
-      <ul class="ib-linklist">{{range $d.Recipe.InventionMaterials}}<li>{{template "ui-item" (((itemRef .TypeID .Name).Sized "sm").ItemPage)}}<span class="ib-qty">{{.Qty}}</span></li>{{end}}</ul>{{end}}
-    </section>{{end}}
-  </div>
-</div>
-{{else if $recipePrimary}}
-{{template "item-recipe" $d.Recipe}}
-{{end}}
-
-{{if $d.PI}}{{template "item-pi" $d.PI}}{{end}}
-{{if and $d.Reprocess $d.Reprocess.IsPrimary}}{{template "item-reprocess" $d.Reprocess}}{{end}}
-
-{{template "item-skill-profile" $d.SkillProfile}}
-
-{{if and $d.Abyssal (or $d.Abyssal.IsMutator $d.Abyssal.IsResult)}}{{template "item-abyssal" $d}}{{end}}
-
-{{template "item-sheet" $d.Sheet}}
-
-{{if and $d.Abyssal $d.Abyssal.IsSource}}{{template "item-abyssal" $d}}{{end}}
-
-{{template "item-lp-offers" $d.LPOffers}}
-
-{{if and (not $bpPairDesc) (or $desc $d.Hubs $insure)}}
-<div class="l-grid ib-desc-hubs">
-  {{if or $desc $insure}}<div class="{{if $d.Hubs}}s5{{else}}s12{{end}} ib-col-stack">
-    {{if $desc}}<section class="l-panel ib-desc">
-      <h3>Description</h3>
-      {{template "type-description" $d}}
-    </section>{{end}}
-    {{if $insure}}<section class="l-panel ib-insure">
-      <h3>Insurance</h3>
-      <dl class="is-dl">
-        {{if $d.AveragePrice}}<div><dt>CCP average price</dt><dd>{{$d.AveragePrice}}</dd></div>{{end}}
-        {{if $d.AdjustedPrice}}<div><dt>CCP adjusted price</dt><dd>{{$d.AdjustedPrice}}</dd></div>{{end}}
-      </dl>
-      <p class="ib-note">CCP's published figures for this hull, the rates insurance pays against. They are not market prices.</p>
-    </section>{{end}}
-  </div>{{end}}
-  {{if $d.Hubs}}<section class="l-panel{{if or $desc $insure}} s7{{else}} s12{{end}}">
-    <h3>Hub prices</h3>
-    <div class="tw" tabindex="0" role="region" aria-label="Hub prices">
-    <table class="ib-hubs">
-      <thead><tr><th scope="col">Hub</th><th scope="col" class="num">Best sell</th><th scope="col" class="num">Best buy</th><th scope="col" class="num">Spread</th></tr></thead>
-      <tbody>
-      {{range $d.Hubs}}<tr>
-        <td>{{.Region}}</td>
-        <td class="num">{{if .BestSell}}{{.BestSell}}{{if .CheapestSell}} <span class="ib-tag ok">Lowest</span>{{end}}{{else}}-{{end}}</td>
-        <td class="num">{{if .BestBuy}}{{.BestBuy}}{{if .TopBuy}} <span class="ib-tag ok">Highest</span>{{end}}{{else}}-{{end}}</td>
-        <td class="num">{{if .Spread}}{{.Spread}}{{else}}-{{end}}</td>
-      </tr>{{end}}
-      </tbody>
-    </table>
+{{/* Overview: what someone looking this kind of item up came for
+     (itemTypeDetail.pageKind), then its description. */}}
+{{with $tabs.Panel "overview"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+{{if eq $k "blueprint"}}
+  {{if or $desc $d.Recipe.Skills $d.Recipe.InventsTo $d.Recipe.InventedFrom}}
+  <div class="l-grid">
+    <div class="s7 ib-col-stack">{{template "item-recipe" $d.Recipe}}</div>
+    <div class="s5 ib-col-stack">
+      {{if $desc}}<section class="l-panel ib-desc">
+        <h3>Description</h3>
+        {{template "type-description" $d}}
+      </section>{{end}}
+      {{if $d.Recipe.Skills}}<section class="l-panel">
+        <h3>Required skills</h3>
+        <ul class="is-tree">
+          {{range $d.Recipe.Skills}}<li><a href="/items/type/{{.SkillID}}/">{{.Name}}</a> <span class="is-lvl">Level {{.Level}}</span></li>{{end}}
+        </ul>
+      </section>{{end}}
+      {{if or $d.Recipe.InventsTo $d.Recipe.InventedFrom}}<section class="l-panel">
+        <h3>Invention</h3>
+        {{if $d.Recipe.InventedFrom}}<p class="ib-sub-label">Invented from</p>
+        <ul class="ib-linklist">{{range $d.Recipe.InventedFrom}}<li><img class="ib-icon ib-icon-sm" src="https://images.evetech.net/types/{{.TypeID}}/bp?size=32" alt="" width="24" height="24" loading="lazy"><a class="ib-name" href="/items/type/{{.TypeID}}/">{{.Name}}</a><span class="ib-qty">{{.Runs}} runs</span></li>{{end}}</ul>{{end}}
+        {{if $d.Recipe.InventsTo}}<p class="ib-sub-label">Invents into</p>
+        <ul class="ib-linklist">{{range $d.Recipe.InventsTo}}<li><img class="ib-icon ib-icon-sm" src="https://images.evetech.net/types/{{.TypeID}}/bp?size=32" alt="" width="24" height="24" loading="lazy"><a class="ib-name" href="/items/type/{{.TypeID}}/">{{.Name}}</a><span class="ib-qty">{{.Runs}} runs</span></li>{{end}}</ul>{{end}}
+        {{if $d.Recipe.InventionMaterials}}<p class="ib-sub-label">Datacores per attempt</p>
+        <ul class="ib-linklist">{{range $d.Recipe.InventionMaterials}}<li>{{template "ui-item" (((itemRef .TypeID .Name).Sized "sm").ItemPage)}}<span class="ib-qty">{{.Qty}}</span></li>{{end}}</ul>{{end}}
+      </section>{{end}}
     </div>
-    <p class="prose">Best orders in each hub region, in ISK. Spread is the gap between them as a share of the sell.</p>
+  </div>
+  {{else}}{{template "item-recipe" $d.Recipe}}{{end}}
+{{else if eq $k "abyssal"}}{{template "item-abyssal" $d}}
+{{else if eq $k "skill"}}{{template "item-skill-profile" $d.SkillProfile}}
+{{else if eq $k "pi"}}{{template "item-pi" $d.PI}}
+{{else if eq $k "ore"}}{{template "item-reprocess" $d.Reprocess}}
+{{else if eq $k "hull"}}{{template "item-sheet-head" $d.Sheet}}
+{{else if eq $k "gear"}}{{template "item-sheet" $d.Sheet}}{{if and $d.Abyssal $d.Abyssal.IsSource}}{{template "item-abyssal" $d}}{{end}}
+{{end}}
+{{if eq $k "market"}}
+  {{if or $desc $d.Hubs}}<div class="l-grid ib-desc-hubs">
+    {{if $desc}}<div class="{{if $d.Hubs}}s5{{else}}s12{{end}} ib-col-stack"><section class="l-panel ib-desc">
+      <h3>Description</h3>
+      {{template "type-description" $d}}
+    </section></div>{{end}}
+    {{if $d.Hubs}}<section class="l-panel{{if $desc}} s7{{else}} s12{{end}}">{{template "item-hubs" $d.Hubs}}</section>{{end}}
+  </div>{{end}}
+  {{template "item-history" $d}}
+{{else if and $desc (ne $k "blueprint")}}<section class="l-panel ib-desc">
+  <h3>Description</h3>
+  {{template "type-description" $d}}
+</section>{{end}}
+</div>{{end}}
+
+{{with $tabs.Panel "attributes"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+{{if eq $k "hull"}}{{template "item-sheet-attrs" $d.Sheet}}
+{{else}}{{template "item-sheet" $d.Sheet}}{{if and $d.Abyssal $d.Abyssal.IsSource (ne $k "abyssal")}}{{template "item-abyssal" $d}}{{end}}
+{{end}}
+</div>{{end}}
+
+{{with $tabs.Panel "market"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+{{if or $d.Hubs $d.Insured}}<div class="l-grid">
+  {{if $d.Hubs}}<section class="l-panel{{if $d.Insured}} s7{{else}} s12{{end}}">{{template "item-hubs" $d.Hubs}}</section>{{end}}
+  {{if $d.Insured}}<section class="l-panel ib-insure{{if $d.Hubs}} s5{{else}} s12{{end}}">
+    <h3>Insurance</h3>
+    <dl class="is-dl">
+      {{if $d.AveragePrice}}<div><dt>CCP average price</dt><dd>{{$d.AveragePrice}}</dd></div>{{end}}
+      {{if $d.AdjustedPrice}}<div><dt>CCP adjusted price</dt><dd>{{$d.AdjustedPrice}}</dd></div>{{end}}
+    </dl>
+    <p class="ib-note">CCP's published figures for this hull, the rates insurance pays against. They are not market prices.</p>
   </section>{{end}}
-</div>
-{{end}}
+</div>{{end}}
+{{template "item-history" $d}}
+</div>{{end}}
 
-{{if $d.HistoryView}}
-<section class="l-panel ib-history">
-  <h3>Price history, {{$d.HistoryView.RegionName}}</h3>
-  {{template "history-section" $d.HistoryView}}
-</section>
-{{end}}
-
-{{$secondaryRecipe := and $d.Recipe (not $d.Recipe.IsPrimary)}}
-{{$secondaryReproc := and $d.Reprocess (not $d.Reprocess.IsPrimary)}}
-{{if and $secondaryRecipe $secondaryReproc}}
+{{with $tabs.Panel "industry"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+{{$recipe := and $d.Recipe (ne $k "blueprint")}}
+{{$reproc := and $d.Reprocess (ne $k "ore")}}
+{{if and $recipe $reproc}}
 <div class="l-grid">
   <div class="s7 ib-col-stack">{{template "item-recipe" $d.Recipe}}</div>
   <div class="s5 ib-col-stack">{{template "item-reprocess" $d.Reprocess}}</div>
 </div>
-{{else if $secondaryRecipe}}
+{{else if $recipe}}
 {{template "item-recipe" $d.Recipe}}
-{{else if $secondaryReproc}}
+{{else if $reproc}}
 {{template "item-reprocess" $d.Reprocess}}
-{{end}}
-
-{{if $d.ShipFitsURL}}
-<section class="l-panel">
-  <h3>Public fits for this hull{{if $d.ShipFits}} <small>{{len $d.ShipFits}}</small>{{end}}</h3>
-  {{if $d.ShipFits}}<div class="fit-cards">
-  {{range $d.ShipFits}}<article class="fit-card ib-fit">
-    <div class="fit-card-body">
-      <h4><a href="{{.FitURL}}">{{.Name}}</a></h4>
-      <p class="fit-card-line">{{if .StarCount}}<span class="badge wait">{{printf "%.1f" .Stars}} ★ ({{.StarCount}})</span> {{end}}<small>{{.Views}} views</small>{{if .PriceKnown}} <small>{{.PriceLine}}</small>{{end}}{{if .Mine}} <small>Yours</small>{{else if .Author}} <small>by {{.Author}}</small>{{end}}</p>
-    </div>
-  </article>{{end}}
-  </div>{{else}}<p class="ib-empty">No public fits for this hull yet.</p>{{end}}
-  <p class="ib-note"><a href="{{$d.ShipFitsURL}}">All {{$d.Name}} fits in the fit browser</a></p>
-</section>
 {{end}}
 
 {{if $d.UsedInReactions}}
@@ -307,7 +280,54 @@
 {{end}}
 
 {{template "item-used-in" $d.UsedInSection}}
+</div>{{end}}
+
+{{with $tabs.Panel "fits"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+<section class="l-panel">
+  <h3>Public fits for this hull{{if $d.ShipFits}} <small>{{len $d.ShipFits}}</small>{{end}}</h3>
+  {{if $d.ShipFits}}<div class="fit-cards">
+  {{range $d.ShipFits}}<article class="fit-card ib-fit">
+    <div class="fit-card-body">
+      <h4><a href="{{.FitURL}}">{{.Name}}</a></h4>
+      <p class="fit-card-line">{{if .StarCount}}<span class="badge wait">{{printf "%.1f" .Stars}} ★ ({{.StarCount}})</span> {{end}}<small>{{.Views}} views</small>{{if .PriceKnown}} <small>{{.PriceLine}}</small>{{end}}{{if .Mine}} <small>Yours</small>{{else if .Author}} <small>by {{.Author}}</small>{{end}}</p>
+    </div>
+  </article>{{end}}
+  </div>{{else}}<p class="ib-empty">No public fits for this hull yet.</p>{{end}}
+  <p class="ib-note"><a href="{{$d.ShipFitsURL}}">All {{$d.Name}} fits in the fit browser</a></p>
+</section>
+</div>{{end}}
+
+{{with $tabs.Panel "lp"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
+{{template "item-lp-offers" $d.LPOffers}}
+</div>{{end}}
 {{end}}
+
+{{/* The hub price table of an item page. Takes []publicHubPrice. */}}
+{{define "item-hubs"}}
+    <h3>Hub prices</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Hub prices">
+    <table class="ib-hubs">
+      <thead><tr><th scope="col">Hub</th><th scope="col" class="num">Best sell</th><th scope="col" class="num">Best buy</th><th scope="col" class="num">Spread</th></tr></thead>
+      <tbody>
+      {{range .}}<tr>
+        <td>{{.Region}}</td>
+        <td class="num">{{if .BestSell}}{{.BestSell}}{{if .CheapestSell}} <span class="ib-tag ok">Lowest</span>{{end}}{{else}}-{{end}}</td>
+        <td class="num">{{if .BestBuy}}{{.BestBuy}}{{if .TopBuy}} <span class="ib-tag ok">Highest</span>{{end}}{{else}}-{{end}}</td>
+        <td class="num">{{if .Spread}}{{.Spread}}{{else}}-{{end}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    </div>
+    <p class="prose">Best orders in each hub region, in ISK. Spread is the gap between them as a share of the sell.</p>
+{{end}}
+
+{{/* An item page's price history panel. Takes the *itemTypeDetail. */}}
+{{define "item-history"}}{{if .HistoryView}}
+<section class="l-panel ib-history">
+  <h3>Price history, {{.HistoryView.RegionName}}</h3>
+  {{template "history-section" .HistoryView}}
+</section>
+{{end}}{{end}}
 
 {{define "item-used-in"}}{{with .}}
 <section class="l-panel" id="ib-used-in" data-frag-root>

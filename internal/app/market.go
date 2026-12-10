@@ -804,7 +804,7 @@ func (app *Application) attachHistory(ctx context.Context, item *marketItem, typ
 				fragURL += "&scope=" + url.QueryEscape(item.ScopeParam)
 			}
 			if item.HistoryPage == "item" {
-				pillURL = fmt.Sprintf("/items/type/%d/?range=%s", typeID, r.key)
+				pillURL = fmt.Sprintf("/items/type/%d/?tab=market&range=%s", typeID, r.key)
 				fragURL += "&page=item"
 			}
 			item.RangePills = append(item.RangePills, vizRangePill{
