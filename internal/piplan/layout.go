@@ -261,6 +261,10 @@ func linkAndRoute(c *Colony) {
 	// Prim-style tree from the hub: each pin joins the nearest pin
 	// already in the tree that is closer to the hub than it is.
 	parent := map[int]int{hub: -1}
+	// joined is the tree in the order pins joined it: the parent search
+	// walks it, never the map, so equal distances (common on the hex
+	// grid) always settle the same way and a layout always links alike.
+	joined := []int{hub}
 	order := append([]int(nil), live...)
 	sort.SliceStable(order, func(a, b int) bool {
 		return Angle(c.Pins[order[a]].pos(), c.Pins[hub].pos()) < Angle(c.Pins[order[b]].pos(), c.Pins[hub].pos())
@@ -270,7 +274,7 @@ func linkAndRoute(c *Colony) {
 			continue
 		}
 		best, bestD := hub, math.Inf(1)
-		for j := range parent {
+		for _, j := range joined {
 			// Keep paths short: a pin may only hang off the hub or a
 			// pin hanging off the hub directly or one step out.
 			if depth(parent, j) >= 2 {
@@ -282,6 +286,7 @@ func linkAndRoute(c *Colony) {
 			}
 		}
 		parent[i] = best
+		joined = append(joined, i)
 		c.Links = append(c.Links, Link{A: best, B: i})
 	}
 	pathTo := func(i int) []int { // hub ... i
