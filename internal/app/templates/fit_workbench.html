@@ -384,7 +384,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
 
     {{with $.Cost}}{{if .Known}}
     <section class="fit-panel" aria-label="Value">
-      <h5>Value <span class="fit-panel-side"><strong class="fit-cost-total">{{.Total}}{{if .BuildPriced}}*{{end}} ISK</strong></span></h5>
+      <h5>Value <span class="fit-panel-side"><strong class="fit-cost-total">{{.Total}}{{if .BuildPriced}}*{{end}} ISK</strong>{{with .Multibuy}} <button type="button" class="fit-panel-more" data-copy data-copy-text="{{.}}" title="Copy the hull and everything on it as a list for the game's multibuy window">Multibuy</button>{{end}}</span></h5>
       <div class="fit-cost" data-fit-cost="{{.TotalRaw}}">
         {{if .Lines}}<svg class="fit-cost-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">{{range .Lines}}<rect class="fc-{{.Key}}" x="{{printf "%.2f" .X}}" y="0" width="{{printf "%.2f" .Pct}}" height="4"/>{{end}}</svg>
         <ul class="fit-cost-parts">{{range .Lines}}<li class="fc-{{.Key}}"><span>{{.Label}}</span> <b>{{.Value}}{{if .Build}}*{{end}}</b> <small>{{printf "%.0f" .Pct}}%</small></li>{{end}}</ul>{{end}}

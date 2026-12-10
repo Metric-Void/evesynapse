@@ -277,8 +277,14 @@ html.fit-full-open { overflow: hidden; }
 .fit-vc-bl { bottom: 0; left: 0; }
 .fit-vc-br { bottom: 0; right: 0; align-items: flex-end; text-align: right; }
 .fit-vc-br .fit-vc-head { flex-direction: row-reverse; }
+/* A smaller ring keeps the names and figures on tighter buttons;
+   only the smallest keeps the glyphs alone. */
 @container (max-width: 29rem) {
-  .fit-vcorner { min-width: 0; padding: 0.35rem; }
+  .fit-vcorner { min-width: 0; padding: 0.15rem 0.3rem 0.35rem; }
+  .fit-vc-gauge { left: 0.3rem; right: 0.3rem; bottom: 0.12rem; }
+}
+@container (max-width: 19rem) {
+  .fit-vcorner { padding: 0.35rem; }
   .fit-vc-k, .fit-vcorner > b, .fit-vc-gauge { display: none; }
 }
 
@@ -885,6 +891,8 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .fit-range-plot { min-width: 0; }
 .fit-range-svg { display: block; max-width: 100%; height: auto; touch-action: pan-y; }
 .fit-range-svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A tap focuses the chart too: no browser ring then, only for keys. */
+.fit-range-svg:focus:not(:focus-visible) { outline: none; }
 .fit-range-grid { stroke: var(--hairline); stroke-width: 1; }
 .fit-range-tick { fill: var(--muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 .fit-range-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -1145,7 +1153,13 @@ span.fit-ftr-ab { cursor: default; }
 .fit-tank-layers tbody th.k-armor { color: var(--tk-armor); }
 .fit-tank-layers tbody th.k-structure { color: var(--tk-hull); }
 .fit-tank-layers td.fit-over { color: var(--danger); }
+/* Tank under fire's incoming damage: the rate and the one search
+   share the width (each label on one line, an ammunition name in
+   full), stacking where the window is narrow. */
+.fit-tank .fit-range-custom { grid-template-columns: 1fr; }
+.fit-tank .fit-range-custom fieldset { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .fit-tank-search .searchwrap { display: block; width: 100%; }
+.fit-tank-search .suggest { max-height: 18rem; overflow-y: auto; }
 .fit-tank-search[hidden], .fit-tank-mix[hidden] { display: none; }
 /* A panel heading's Details button opens its chart; it needs JS. */
 .fit-panel-more {
