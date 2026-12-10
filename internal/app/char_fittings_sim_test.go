@@ -361,7 +361,7 @@ func TestFitLocalSaveListDelete(t *testing.T) {
 func TestFitShareLinkStaysUnlisted(t *testing.T) {
 	app, cookie := fitTestApp(t)
 	code, body := postFitJSON(t, app, cookie, "/fittings/save/",
-		`{"name":"Linked Only","shareLink":true,"fit":{"name":"Linked Only","shipTypeId":1001,"items":[{"typeId":3001,"qty":1}]}}`)
+		`{"name":"Linked Only","promote":true,"shareLink":true,"fit":{"name":"Linked Only","shipTypeId":1001,"items":[{"typeId":3001,"qty":1}]}}`)
 	if code != http.StatusOK {
 		t.Fatalf("save status = %d, body %q", code, body)
 	}
