@@ -896,7 +896,10 @@ F4 or Alt+Down open it, the arrows, Home and End move, Escape closes
 it back to the select, a letter jumps in a short list.
 
 The closed select wears the selector's accent chevron
-(`select:not([multiple]):not([size])` in style.css). Touch screens
+(`select:not([multiple]):not([size])` in style.css). The chevron and
+the select's right padding are marked important, so a page sheet's
+`background` or `padding` shorthand cannot wipe the arrow; a page
+sets only the select's colours, border and other sides. Touch screens
 keep the system picker; `data-native` on a select keeps the browser's
 popup for that one. Multiple and sized selects are left alone.
 Without JavaScript the select is the browser's own, so the fallback

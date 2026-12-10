@@ -5225,16 +5225,20 @@ input.charselector-input.selectlist-search { width: 100%; }
 .selectlist-group { padding: 0.45rem 0.6rem 0.2rem; }
 .selectlist-group[hidden] { display: none; }
 /* The closed select wears the selector's accent chevron in place of
-   the browser's arrow, so it reads as the same kind of control. */
+   the browser's arrow, so it reads as the same kind of control. The
+   chevron and its room are important: page sheets load later and
+   style their selects with background and padding shorthands, which
+   would otherwise wipe the arrow and run the text under it. A page
+   still sets the select's background colour. */
 select:not([multiple]):not([size]) {
   appearance: none;
-  padding-right: 1.9rem;
+  padding-right: 1.9rem !important;
   background-image:
     linear-gradient(to top right, transparent calc(50% - 1px), var(--accent) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
-    linear-gradient(to bottom right, transparent calc(50% - 1px), var(--accent) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
-  background-position: calc(100% - 1.1rem) 50%, calc(100% - 0.75rem) 50%;
-  background-size: 0.35rem 0.35rem, 0.35rem 0.35rem;
-  background-repeat: no-repeat;
+    linear-gradient(to bottom right, transparent calc(50% - 1px), var(--accent) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) !important;
+  background-position: calc(100% - 1.1rem) 50%, calc(100% - 0.75rem) 50% !important;
+  background-size: 0.35rem 0.35rem, 0.35rem 0.35rem !important;
+  background-repeat: no-repeat !important;
 }
 .charselector-tags {
   font-size: var(--fs-2xs);
