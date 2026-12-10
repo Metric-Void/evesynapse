@@ -133,6 +133,11 @@ wrapping a `.modal`, rendered hidden. Drive it through
   closes the topmost. Dialogs inside swapped-out content close
   with the swap.
 
+A window with no backdrop (the fitting modelers, manual popovers)
+closes on a click outside it and stops that click, so a missed
+close never also presses what lies behind. On touch screens
+`.modal-close` is a 2.75rem tap target (phone.css, touch band).
+
 ### Share dialog
 
 One dialog for passing a card image on: `templates/sharecard.html`
