@@ -239,7 +239,10 @@
               </span>
               {{if or .Out .In}}<span class="pi-card-rates">{{range .Out}}<span class="pi-rate out">{{.Name}} {{.Rate}}</span>{{end}}{{range .In}}<span class="pi-rate in">{{.Name}} {{.Rate}}</span>{{end}}</span>{{end}}
             </button>
-            {{if .Template}}<textarea class="pi-template" readonly hidden data-template="{{.Index}}" aria-label="Game template for {{.Planet}}">{{.Template}}</textarea>{{end}}
+            {{if .Template}}<details class="pi-card-tpl"><summary>Game template</summary>
+              <textarea class="pi-template" readonly data-template="{{.Index}}" aria-label="Game template for {{.Planet}}">{{.Template}}</textarea>
+              <span class="pi-card-tpl-act"><button type="button" class="btn small" data-copy-card-template="{{.Index}}">Copy</button><small>In game: open the planet, Templates, Import, Load from clipboard.</small></span>
+            </details>{{end}}
           </li>
         {{end}}
         </ul>

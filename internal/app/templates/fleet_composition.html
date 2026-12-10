@@ -6,7 +6,7 @@
 <div class="l-page fl-page">
 <div class="l-head">
   <h2 class="l-head-title">{{.Title}}</h2>
-  <p class="l-head-sum">Who is in the fleet now, read from EVE every minute.</p>
+  <p class="l-head-sum">Who is in the fleet now, read from EVE every minute.{{if .Live}} <span class="badge kill" data-live-pill role="status" hidden>Live</span>{{end}}</p>
 </div>
 <p class="visually-hidden" role="status" id="fl-live-said"></p>
 {{template "fleet-live" .}}
@@ -15,11 +15,11 @@
 {{end}}
 
 {{define "fleet-live"}}
-<div class="fl-live" id="fl-live"{{if .Polling}} data-fleet-live="{{.LiveURL}}" data-revision="{{.Revision}}" data-every="{{.PollSeconds}}"{{end}}{{with .TryURL}} data-fleet-try="{{.}}"{{end}}>
+<div class="fl-live" id="fl-live"{{if .Live}} data-fleet-live="{{.LiveURL}}" data-fleet-stream="{{.StreamURL}}" data-revision="{{.Revision}}"{{end}}{{with .TryURL}} data-fleet-try="{{.}}"{{end}}>
 {{$v := .}}
 {{if .TryURL}}<p class="fl-try-note">This is a sample fleet. Set roles and tags under Roles and tags to try the commander tools. Nothing is saved: your changes reset when you leave the page.</p>{{end}}
 {{if .Has}}
-<p class="fl-asof{{if .Stale}} is-stale{{end}}">{{if .Stale}}Out of date: last read {{.AsOf}}.{{else}}Last read {{.AsOf}}.{{end}}{{with .Running}} Running for {{.}}.{{end}}{{if .CanManage}} {{.Status}}{{end}}</p>
+<p class="fl-asof{{if .Stale}} is-stale{{end}}">{{if .Stale}}Out of date: last read <time datetime="{{.AsOfRaw}}" data-fl-asof>{{.AsOf}}</time>.{{else}}Last read <time datetime="{{.AsOfRaw}}" data-fl-asof>{{.AsOf}}</time>.{{end}}{{with .Running}} Running for {{.}}.{{end}}{{if .CanManage}} {{.Status}}{{end}}</p>
 {{if .Notes}}<ul class="fl-notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{with .Comp}}
 <div class="l-tiles">
@@ -172,7 +172,7 @@
   <tbody>
   {{range $v.Members}}
   {{$m := .}}
-  <tr>
+  <tr data-pilot="{{.ID}}">
     <td data-label="Pilot">{{charLink $v.ViewerChars .ID .Name}}{{if .Commands}} <span class="badge fl-rank">{{.PositionText}}</span>{{end}}</td>
     <td data-label="Ship">{{if .Hidden}}<span aria-hidden="true">-</span><span class="visually-hidden">Not shown</span>{{else}}{{template "fleet-shipcell" .}}{{if and $v.Comp.HasDoctrine (not .OnDoctrine)}} <span class="fl-off">not in doctrine</span>{{end}}{{end}}</td>
     <td data-label="System">{{if .Hidden}}<span aria-hidden="true">-</span><span class="visually-hidden">Not shown</span>{{else}}{{.System}}{{end}}</td>

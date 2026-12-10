@@ -6,9 +6,12 @@ import "sort"
 // where its links cost the least CPU and power. The busiest
 // structures go nearest the launchpad hub first, then single moves
 // and swaps are tried until none helps. Structures the colony already
-// has (kept, retooled or being removed), the hub and the command
-// center stay where they stand. The colony keeps its old layout when
-// no arrangement beats it. True when the layout changed.
+// has (kept, retooled or being removed), the hub, the command center
+// and the extractors (their heads sit on the resources) stay where
+// they stand. Where the movable structures start plays no part: the
+// same fixed structures always give the same layout. The colony keeps
+// its old layout only when it beats every arrangement tried. True when
+// the layout changed.
 func OptimizeLayout(c *Colony) bool {
 	linkAndRoute(c)
 	hub := -1
@@ -24,7 +27,7 @@ func OptimizeLayout(c *Colony) bool {
 	var movable []int
 	isMovable := map[int]bool{}
 	for i, p := range c.Pins {
-		if i != hub && p.Kind != PinCommandCenter && (p.Keep == "" || p.Keep == ChangeAdd) {
+		if i != hub && p.Kind != PinCommandCenter && p.Kind != PinExtractor && (p.Keep == "" || p.Keep == ChangeAdd) {
 			movable = append(movable, i)
 			isMovable[i] = true
 		}
@@ -113,8 +116,9 @@ func OptimizeLayout(c *Colony) bool {
 	}
 	best := cost()
 
-	// Moves and swaps while any helps.
-	for range 4 {
+	// Moves and swaps while any helps (bounded, for a colony that
+	// keeps finding hair-thin gains).
+	for range 32 {
 		improved := false
 		for _, i := range order {
 			for k := range cells {
@@ -144,7 +148,9 @@ func OptimizeLayout(c *Colony) bool {
 			break
 		}
 	}
-	if best >= start-1e-12 {
+	// A tie goes to the arranged layout, so Arrange always lands on the
+	// same layout; only a strictly better starting one is kept.
+	if best > start+1e-12 {
 		for i := range c.Pins {
 			p := &c.Pins[i]
 			dLat, dLon := orig[i].Lat-p.Lat, orig[i].Lon-p.Lon

@@ -79,6 +79,7 @@
 <p><small>Still syncing.{{if $.IsAdmin}} Progress is on the <a href="/admin/sync/">Sync page</a>.{{end}}</small></p>
 {{else}}
 <div class="wl-bar">
+<div class="fchips wl-chips" role="group" aria-label="Period">{{range .JournalRanges}}<a class="fchip{{if .On}} on{{end}}" href="{{.Href}}">{{.Label}}</a>{{end}}</div>
 <div class="fchips wl-chips" role="group" aria-label="Show">{{range .Chips}}<a class="fchip{{if .On}} on{{end}}" href="{{.Href}}">{{.Label}} {{.Count}}</a>{{end}}{{if .RefLabel}}<a class="fchip on wl-ref" href="{{.RefClear}}" aria-label="Stop showing only {{.RefLabel}}">{{.RefLabel}} &#10005;</a>{{end}}</div>
 <a class="btn small" href="{{.JournalCSV}}" download>Export CSV</a>
 </div>
@@ -98,7 +99,7 @@
   </tbody>
 </table>
 </div>
-{{if .JournalCut}}<p><small>+ {{.JournalCut}} older entries in this snapshot. The CSV has all of them.</small></p>{{end}}
+{{template "pager" .JournalPager}}
 {{else}}
 <p><small>{{if .Filtered}}No journal entries match these filters. <a href="{{.ClearHref}}">Clear filters</a>{{else}}No journal entries in this range.{{end}}</small></p>
 {{end}}
@@ -131,7 +132,7 @@
   </tbody>
 </table>
 </div>
-{{if .TxnsCut}}<p><small>+ {{.TxnsCut}} older transactions in this snapshot. The CSV has all of them.</small></p>{{end}}
+{{template "pager" .TxnsPager}}
 {{else}}
 <p><small>No transactions in this range.</small></p>
 {{end}}

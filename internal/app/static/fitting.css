@@ -401,7 +401,7 @@ html.js .fit-win-drone:not(:popover-open) { visibility: visible; }
    left column adds no height of its own (size containment), takes
    the rows the ring and the stats set, and the market tree scrolls
    inside it. */
-@container page (min-width: 88rem) {
+@container page (min-width: 64rem) {
   #fit-editor:not(.fit-full):not(.fit-noship) .fit-wb > .fit-cols > .fit-slots:has(> .fit-browse-slot:not([hidden])) {
     align-self: stretch; contain: size; min-height: 20rem;
     display: flex; flex-direction: column;
@@ -418,10 +418,20 @@ html.js .fit-win-drone:not(:popover-open) { visibility: visible; }
    beside undo (fit.js keeps fit-stats-open on the editor). Without
    script the stats stay in the page's flow. */
 .fit-vstats-btn { display: none; }
-.fit-vstats-btn > .fit-g { width: 55%; height: 55%; }
-.fit-vstats-btn[aria-expanded="true"] { border-color: var(--success); color: var(--gold); }
-@container page (min-width: 60rem) and (max-width: 87.99rem) {
-  html.js #fit-editor:not(.fit-full) .fit-wb { grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 1.35fr); }
+/* The Stats button is the only way to the stats at this width, so it
+   reads as a labelled button, not one more round glyph: a pill with
+   the accent fill, its icon and the word. */
+.fit-vstats-btn {
+  width: auto; height: 1.9rem; gap: 0.35rem; padding: 0 0.85rem 0 0.65rem; border-radius: 999px;
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, rgba(12, 10, 8, 0.85));
+  color: var(--text-bright); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent);
+  font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-display); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.fit-vstats-btn > .fit-g { width: 1rem; height: 1rem; flex: none; }
+.fit-vstats-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.fit-vstats-btn[aria-expanded="true"] { border-color: var(--success); background: color-mix(in srgb, var(--success) 18%, rgba(12, 10, 8, 0.85)); color: var(--gold); }
+@container page (min-width: 60rem) and (max-width: 63.99rem) {
+  html.js #fit-editor:not(.fit-full) .fit-wb { grid-template-columns: minmax(16rem, 20rem) minmax(20rem, 1fr); }
   html.js #fit-editor:not(.fit-full) .fit-wb > .fit-center > .fit-visual { width: min(100%, 34rem); margin-inline: auto; }
   html.js #fit-editor:not(.fit-full) .fit-vstats-btn { display: inline-flex; align-items: center; justify-content: center; }
   html.js #fit-editor:not(.fit-full) .fit-wb > .fit-cols > .fit-stats {
@@ -1327,8 +1337,8 @@ html:not(.js) .fit-panel-more { display: none; }
 /* The × that empties a slot or closes a window: the glyph sits small
    in the display face, so it draws larger in its target. */
 .fw :is([data-fit-imp-clear], [data-fit-ammo-clear]),
-.fit-win .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
-.fit-win .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
+.fit-win .modal-close, .fit-range .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
+.fit-win .modal-close, .fit-range .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
 /* A weapon group's damage by type sits on its own line in the range
    chart's legend. */
 .fit-range-legend .fit-dmg-mix { font-size: var(--fs-xs); color: var(--muted-2); }

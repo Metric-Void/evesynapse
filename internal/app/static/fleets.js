@@ -1,11 +1,16 @@
-// The live fleet: refreshes the Composition tab from stored data while
-// the fleet runs. The server answers 204 when nothing changed. A refresh
-// waits while a commander is editing a pilot, so it never takes their
-// typing away. Without JavaScript the page is complete as loaded.
+// The live fleet: the Composition tab holds the fleet's live stream
+// (window.esLive) until the fleet closes. A "fleet" event says the
+// stored read changed, and the page fetches its own render of it (the
+// server answers 204 when this page already shows that revision); a
+// "read" event says a read found nothing new and only moves the
+// last-read time. Pilots who joined glow in. A refresh waits while a
+// commander is editing a pilot, so it never takes their typing away.
+// Without JavaScript the page is complete as loaded.
 (function () {
   "use strict";
 
-  var timer = null;
+  var source = null, sourceURL = "";
+  var fetching = false, again = false, waitTimer = null;
 
   function region() {
     var el = document.getElementById("fl-live");
@@ -33,23 +38,23 @@
     return false;
   }
 
-  function schedule() {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    var el = region();
-    if (!el) return;
-    var every = parseInt(el.getAttribute("data-every"), 10) || 20;
-    timer = window.setTimeout(poll, every * 1000);
+  function pilots(root) {
+    var out = {};
+    root.querySelectorAll("[data-pilot]").forEach(function (r) { out[r.getAttribute("data-pilot")] = true; });
+    return out;
   }
 
-  function poll() {
-    timer = null;
+  // fetchFleet asks for this viewer's render of the fleet and swaps it
+  // in. One request at a time; a change that lands meanwhile asks again.
+  function fetchFleet() {
     var el = region();
     if (!el) return;
-    if (document.visibilityState !== "visible" || editing(el)) {
-      schedule();
+    if (fetching) { again = true; return; }
+    if (editing(el)) {
+      if (waitTimer === null) waitTimer = window.setTimeout(function () { waitTimer = null; fetchFleet(); }, 5000);
       return;
     }
+    fetching = true;
     var url = new URL(el.getAttribute("data-fleet-live"), window.location.href);
     url.searchParams.set("rev", el.getAttribute("data-revision") || "0");
     window.fetch(url, {
@@ -62,25 +67,64 @@
         window.location.reload();
         throw new Error("stop");
       }
-      if (!resp.ok) throw new Error("stop");
+      if (!resp.ok) throw new Error("failed");
       return resp.text();
     }).then(function (html) {
-      if (html !== null && document.contains(el) && !editing(el)) {
-        var holder = document.createElement("template");
-        holder.innerHTML = html;
-        var fresh = holder.content.getElementById("fl-live");
-        if (fresh) {
-          el.replaceWith(fresh);
-          var said = document.getElementById("fl-live-said");
-          if (said) said.textContent = "Fleet updated.";
-        }
+      if (html === null || !document.contains(el)) return;
+      if (editing(el)) { again = true; return; }
+      var holder = document.createElement("template");
+      holder.innerHTML = html;
+      var fresh = holder.content.getElementById("fl-live");
+      if (!fresh) return;
+      var had = pilots(el);
+      el.replaceWith(fresh);
+      if (window.esLive) {
+        fresh.querySelectorAll("[data-pilot]").forEach(function (r) {
+          if (!had[r.getAttribute("data-pilot")]) window.esLive.mark(r);
+        });
       }
-      schedule();
-    }).catch(function (err) {
-      // The fleet is no longer open to this viewer, or the request was
-      // refused: stop asking.
-      if (err && err.message === "stop") return;
-      schedule();
+      var said = document.getElementById("fl-live-said");
+      if (said) said.textContent = "Fleet updated.";
+      document.dispatchEvent(new CustomEvent("evesynapse:content-ready", {
+        detail: { root: fresh, url: window.location.href }
+      }));
+    }).catch(function () {
+      // A failed fetch is not news: the next change asks again.
+    }).then(function () {
+      fetching = false;
+      if (again) { again = false; fetchFleet(); }
+    });
+  }
+
+  // readAt moves the last-read time after a read that found nothing new.
+  function readAt(data) {
+    var t = document.querySelector("#fl-live [data-fl-asof]");
+    var at = data && data.at ? new Date(data.at) : null;
+    if (!t || !at || isNaN(at)) return;
+    t.setAttribute("datetime", data.at);
+    var hh = String(at.getUTCHours()).padStart(2, "0"), mm = String(at.getUTCMinutes()).padStart(2, "0");
+    t.textContent = hh + ":" + mm + " EVE";
+  }
+
+  function closeLive() {
+    if (source) source.close();
+    source = null;
+    sourceURL = "";
+  }
+  function openLive() {
+    var el = region();
+    var url = el && el.getAttribute("data-fleet-stream");
+    if (!url || !window.esLive) { closeLive(); return; }
+    if (source && sourceURL === url) return;
+    closeLive();
+    sourceURL = url;
+    source = window.esLive.stream(url, document.querySelector(".fl-page [data-live-pill]"), { fleet: fetchFleet, read: readAt });
+    if (!source) return;
+    // A dropped stream may have missed a change: ask once on reconnect.
+    var first = true;
+    source.addEventListener("open", function () {
+      if (first) { first = false; return; }
+      fetchFleet();
     });
   }
 
@@ -137,14 +181,9 @@
   }
 
   document.addEventListener("submit", trySave, true);
-  document.addEventListener("evesynapse:content-ready", schedule);
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && region()) {
-      if (timer !== null) window.clearTimeout(timer);
-      poll();
-    }
-  });
-  schedule();
+  document.addEventListener("evesynapse:content-ready", openLive);
+  document.addEventListener("evesynapse:content-will-swap", closeLive);
+  openLive();
 })();
 
 // The planner: its start is written in EVE time (UTC) while the

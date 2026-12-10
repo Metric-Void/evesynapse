@@ -136,6 +136,10 @@ func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	rev, done := app.adminLivePoll(w, r)
+	if done {
+		return
+	}
 	data := app.page(ctx)
 	now := time.Now()
 	var anTotals analyticsTotals
@@ -147,6 +151,12 @@ func (app *Application) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	anonOff := app.anonMarketBlocked()
 	data.AdminOverview = app.buildAdminOverview(ctx, r.URL.Query().Get("range"), anTotals, anonOff)
+	data.AdminOverview.Live = newAdminLive("/admin/", data.AdminOverview.Range, rev)
+	if isAdminLivePoll(r) {
+		w.Header().Set("Cache-Control", "no-store")
+		app.renderFragment(w, "admin.html", "admin-overview-live", data)
+		return
+	}
 	data.SectionTabs = adminTabs("overview")
 	data.SectionSubTabs = adminRangeTabs("/admin/", data.AdminOverview.Links)
 	app.render(ctx, w, http.StatusOK, "admin.html", data)

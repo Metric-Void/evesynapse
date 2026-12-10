@@ -54,6 +54,7 @@
     {{if .Updated}}<div><dt>Updated</dt><dd>{{.Updated}}</dd></div>{{end}}
   </dl>
   {{if .LayoutWarming}}<p class="insp-note">Colony layout is still loading.</p>{{else}}
+  <p class="pc-sim"><a class="btn small" href="{{.SimHref}}">View in PI Planner</a></p>
   {{if .Extractors}}
   <h4 class="pc-h">Extractors</h4>
   <div class="tw">

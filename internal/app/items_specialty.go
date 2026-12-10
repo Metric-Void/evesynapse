@@ -90,7 +90,7 @@ func itemSectionPager(typeID int64, section, param, domID string, page, pageSize
 	fragHref := func(p int) string {
 		return base + "/section/" + section + "?page=" + strconv.Itoa(p)
 	}
-	return buildPageNav(page, pages, total, domID, pageHref).withFragments(fragHref)
+	return buildPageNav(page, pages, total, domID, pageHref).WithFragments(fragHref)
 }
 
 func clampSectionPage(page, pageSize, total int) int {

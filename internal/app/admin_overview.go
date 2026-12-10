@@ -49,6 +49,7 @@ type adminOverviewView struct {
 	Range string
 	Word  string
 	Links []analyticsRangeLink
+	Live  adminLive
 
 	KPIs []analyticsKPI
 

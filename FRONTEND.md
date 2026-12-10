@@ -133,6 +133,11 @@ wrapping a `.modal`, rendered hidden. Drive it through
   closes the topmost. Dialogs inside swapped-out content close
   with the swap.
 
+A window with no backdrop (the fitting modelers, manual popovers)
+closes on a click outside it and stops that click, so a missed
+close never also presses what lies behind. On touch screens
+`.modal-close` is a 2.75rem tap target (phone.css, touch band).
+
 ### Share dialog
 
 One dialog for passing a card image on: `templates/sharecard.html`
@@ -308,8 +313,10 @@ Spread Scanner, Industry Jobs, Assets, and the LP Store use it.
 ### Pagination (`pager`)
 
 Reusable pagination controls live in `templates/pager.html`
-(`{{template "pager" .}}` with a `*pageNav` from `core_pager.go`,
-styled by `.l-pager` in `layout.css`): first (`«`), previous (`‹`),
+(`{{template "pager" .}}` with a `*module.PageNav` from
+`module/pager.go`, styled by `.l-pager` in `layout.css`; inside
+package app it is `pageNav`/`buildPageNav`, and module pages call
+`module.BuildPageNav`, with `module.PageWindow` for the slice bounds): first (`«`), previous (`‹`),
 `Page X of Y`, next (`›`), and last (`»`). Links carrying
 `data-land-target="<id>"` tell `swap.js` to swap the new page in place
 without a full reload and scroll straight to `#<id>` cleanly below any
@@ -317,7 +324,7 @@ sticky pane bar (Assets is the worked example).
 
 To swap only one part of the page instead (a feed under its own
 filters), give the part an `id` and `data-frag-root`, serve the part
-from a fragment endpoint, and call `withFragments(fragFor)` on the
+from a fragment endpoint, and call `WithFragments(fragFor)` on the
 `*pageNav`: each link then carries `data-frag-url`, and `app.js`
 fetches it and replaces the `[data-frag-root]` element with the same
 `id` from the response, keeping the address bar on the plain link,
@@ -558,6 +565,14 @@ marks a value that changed in place (`.live-changed`, `data-dir`
 up or down), `pill` drives the `[data-live-pill]` stream state, and
 `retime` keeps `time[data-live-ago]` ages current. A new live page
 uses it rather than its own stream or glow.
+
+A page whose render differs per viewer, or is too big to send in
+an event, takes an event that only says something changed and
+fetches its own render: the fragment endpoint gets the revision the
+page holds and answers 204 when it is still current. The Sector
+HMAP (`sweep`), the fleet Composition tab (`fleet`, with `read` for
+a read that found nothing new) and the admin Overview and System
+tabs (`sample`, admin_live.go) work this way.
 
 ### First-run cards
 
@@ -1348,7 +1363,14 @@ properties as knobs and no media queries:
   Cells take `.s3` to `.s9` (full width otherwise); under 52rem it
   is 6 tracks with every cell at least half, under 34rem one
   column.
-- `.l-panel`: the standard solid block on the page.
+- `.l-panel`: the standard solid block on the page. A block that
+  stands on its own in the page body is raised: hairline edge, a
+  top highlight and the lift. That holds for the older `.card`,
+  `.foldable`, `.panel` and `.searchpanel` too (style.css, "A block
+  standing on its own"). A block inside another one flattens to a
+  cell, with no shadow and no highlight, because the outer block
+  carries the depth. Nest a block only when it really sits in
+  another; a lone section is never drawn as an inner cell.
 - `.l-focus`: the page's focus, the block at the top that holds what
   the page is about (the item page's name and picture, the market
   item's head, the fitting tool's ship bar). Once per page, never

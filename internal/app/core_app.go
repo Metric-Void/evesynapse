@@ -99,6 +99,9 @@ type Application struct {
 	// heatLive tells open Sector HMAP pages (/market/stream/heat) that
 	// a hub sweep rewrote their region's tiles (livefeed.go).
 	heatLive heatLiveHub
+	// fleetLive tells open Composition tabs that their fleet's stored
+	// read changed (fleet_live.go).
+	fleetLive fleetLiveHub
 
 	// webauthnQR holds short-lived cross-device passkey handoffs
 	// for browsers without the WebAuthn hybrid transport.
@@ -1000,6 +1003,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		// The System tab (admin_system.go): host and process
 		// telemetry alongside EveSynapse's app-specific memory breakdown.
 		r.Get("/system/", app.handleAdminSystem)
+		// The live feed the Overview and System tabs hold (admin_live.go).
+		r.Get("/stream", app.handleAdminStream)
 		// The Accounts tab (core_admin.go): account totals, lookup, removal,
 		// and the anonymous-market switch.
 		r.Get("/accounts/", app.handleAdminAccounts)
@@ -1118,6 +1123,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	fleets.Post("/fleets/{opID:[0-9]+}/share", app.handleFleetShareReset)
 	fleets.Get("/fleets/{opID:[0-9]+}/composition", app.handleFleetComposition)
 	fleets.Get("/fleets/{opID:[0-9]+}/composition/live", app.handleFleetLive)
+	fleets.Get("/fleets/{opID:[0-9]+}/composition/stream", app.handleFleetStream)
 	fleets.Post("/fleets/{opID:[0-9]+}/composition/try", app.handleFleetTry)
 	fleets.Post("/fleets/{opID:[0-9]+}/pilot", app.handleFleetPilot)
 	fleets.Post("/fleets/{opID:[0-9]+}/invite", app.handleFleetInvite)
