@@ -36,6 +36,7 @@ type fitEditorView struct {
 	TagList     []string // the same tags one by one, shown as chips
 	TagsList    []string
 	IsPublic    bool
+	ShareToken  string // the saved fit's link-only share token, "" for none
 	Sim         *fitview.FitSimView
 	LocalID     int64    // saved fit currently open (0 = unsaved)
 	Notes       []string // import notes ("couldn't place ..."), shown once
@@ -479,6 +480,11 @@ pick:
 					out = append(out, it)
 				}
 			}
+		case family == "module":
+			// The explorer's Modules filter: the five slot families.
+			for _, sk := range slotKinds {
+				out = append(out, querySlotFamily(sk.family, sk.kind, sk.lim)...)
+			}
 		case family == "ship":
 			rows, err := app.queries.SuggestSDEShips(ctx, db.SuggestSDEShipsParams{Q: query, Lim: 12})
 			if err != nil {
@@ -497,6 +503,14 @@ pick:
 			for _, row := range rows {
 				out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "drone"})
 			}
+			// The Drones filter holds fighters too.
+			if rows, err := app.queries.ListFitFighterTypes(ctx, db.ListFitFighterTypesParams{Q: query, Lim: 10, Meta: meta}); err == nil {
+				for _, row := range rows {
+					out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "fighter"})
+				}
+			} else {
+				logging.Errorf("fittings picker: fighters: %v", err)
+			}
 		case family == fitview.FitFamilyFighter:
 			rows, err := app.queries.ListFitFighterTypes(ctx, db.ListFitFighterTypesParams{Q: query, Lim: 25, Meta: meta})
 			if err != nil {
@@ -510,6 +524,18 @@ pick:
 			// One slot's implants. Every one lists; those the pilot
 			// can't use yet are marked rather than hidden.
 			slot, _ := strconv.ParseInt(q.Get("slot"), 10, 64)
+			if slot == 0 && strings.TrimSpace(query) != "" {
+				// No slot named: implants by name, for the explorer's
+				// Implants filter (each row carries its slot).
+				rows, err := app.queries.SearchFitBrowseTypes(ctx, db.SearchFitBrowseTypesParams{Family: "implant", Q: query, Meta: meta, Lim: 40})
+				if err != nil {
+					logging.Errorf("fittings picker: implants: %v", err)
+				}
+				for _, row := range rows {
+					out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "implant"})
+				}
+				break
+			}
 			if slot < 1 || slot > fitview.FitImplantSlots {
 				break
 			}
@@ -616,11 +642,13 @@ type browseGroup struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int32  `json:"count"`
+	Icon  int64  `json:"icon,omitempty"` // the type whose icon stands for the group
 }
 
 // handleFitBrowseJSON serves GET /fittings/browse.json: one level of
-// a slot family's Browse tree (schema 142; family "all" is the tree
-// with no family filter), the subgroups of
+// a family's Browse tree (schema 142: a slot family, drones with
+// fighters, charges, hulls or implants; "module" joins the slot
+// families and "all" every one but hulls and implants), the subgroups of
 // ?group= (0 = the top) and the types listed directly in it, each
 // with the picker's facts. Two keyed reads, at most 200 rows each.
 func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
@@ -638,7 +666,7 @@ func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
 		logging.Errorf("fittings browse: groups: %v", err)
 	}
 	for _, g := range groups {
-		out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount})
+		out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount, Icon: g.IconTypeID})
 	}
 	if group > 0 {
 		rows, err := app.queries.ListFitBrowseTypes(ctx, db.ListFitBrowseTypesParams{Family: family, MarketGroupID: group, Meta: meta})
@@ -671,13 +699,16 @@ func (app *tool) handleFitSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID          int64          `json:"id"`
-		Name        string         `json:"name"`
-		Description string         `json:"description"`
-		Tags        string         `json:"tags"`
-		IsPublic    bool           `json:"isPublic"`
-		Promote     bool           `json:"promote"`
-		Fit         fitview.FitDoc `json:"fit"`
+		ID          int64  `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Tags        string `json:"tags"`
+		IsPublic    bool   `json:"isPublic"`
+		Promote     bool   `json:"promote"`
+		// ShareLink gives the saved fit a link-only page: anyone
+		// with the link sees it, the public browser never lists it.
+		ShareLink bool           `json:"shareLink"`
+		Fit       fitview.FitDoc `json:"fit"`
 	}
 	body := http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
@@ -780,12 +811,28 @@ func (app *tool) handleFitSave(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		logging.Errorf("fittings save: price %d: %v", id, err)
 	}
-	// A public fit's page is built now, on its owner's request,
-	// never on a visitor's.
-	if isPublic && !isDraft && app.deps.ModuleEnabled("publicfits") {
+	shareToken := ""
+	if req.ShareLink && !isDraft && app.deps.ModuleEnabled("publicfits") {
+		token, err := newFitShareToken()
+		if err == nil {
+			shareToken, err = app.queries.EnsureFittingShareToken(ctx, db.EnsureFittingShareTokenParams{Token: token, ID: id, UserID: userID})
+		}
+		if err != nil {
+			logging.Errorf("fittings save: share link %d: %v", id, err)
+			http.Error(w, "That fit couldn't be shared.", http.StatusInternalServerError)
+			return
+		}
+	}
+	// A public or link-shared fit's page is built now, on its
+	// owner's request, never on a visitor's.
+	if (isPublic || shareToken != "") && !isDraft && app.deps.ModuleEnabled("publicfits") {
 		app.deps.StorePublicFitPageNow(ctx, id)
 	}
-	writeFitJSON(w, map[string]any{"id": id, "savedAt": rfc3339(now), "isDraft": isDraft})
+	out := map[string]any{"id": id, "savedAt": rfc3339(now), "isDraft": isDraft}
+	if shareToken != "" {
+		out["shareUrl"] = "/fittings/share/" + shareToken + "/"
+	}
+	writeFitJSON(w, out)
 }
 
 // writeFitJSON answers a fitting-editor JSON endpoint.
@@ -1060,7 +1107,7 @@ func (app *tool) handleFitDelete(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/fittings/", http.StatusSeeOther)
 		return
 	}
-	dest := "/fittings/#fit-editor"
+	dest := "/fittings/"
 	if err := r.ParseForm(); err == nil {
 		if id, perr := strconv.ParseInt(r.FormValue("id"), 10, 64); perr == nil && id > 0 {
 			if err := app.queries.DeleteLocalFitting(ctx, db.DeleteLocalFittingParams{ID: id, UserID: userID}); err != nil {
@@ -1241,7 +1288,7 @@ func (app *tool) handleFitImport(w http.ResponseWriter, r *http.Request) {
 	// little more, and nothing past that is read.
 	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/fittings/#fit-editor", http.StatusSeeOther)
+		http.Redirect(w, r, "/fittings/", http.StatusSeeOther)
 		return
 	}
 	doc, notes := app.deps.FitBuilder().ParseEFT(ctx, r.FormValue("eft"))
@@ -1250,7 +1297,7 @@ func (app *tool) handleFitImport(w http.ResponseWriter, r *http.Request) {
 		Notes []string        `json:"notes"`
 	}{Doc: doc, Notes: notes})
 	app.deps.Sessions().Put(ctx, sessionFitStash, string(stash))
-	http.Redirect(w, r, "/fittings/#fit-editor", http.StatusSeeOther)
+	http.Redirect(w, r, "/fittings/", http.StatusSeeOther)
 }
 
 // handleFitExport serves POST /fittings/export/: the posted fit
@@ -1289,6 +1336,7 @@ func (app *tool) attachFitEditor(ctx context.Context, r *http.Request, data *Pag
 				doc = &stored
 				editor.LocalID = row.ID
 				editor.IsPublic = row.IsPublic
+				editor.ShareToken = row.ShareToken
 			}
 		}
 	case esiID > 0:
@@ -1372,9 +1420,14 @@ func (app *tool) attachFitEditor(ctx context.Context, r *http.Request, data *Pag
 	if !app.deps.FitHologram(ctx) {
 		editor.Sim = editor.Sim.WithStaticHologram()
 	}
+	// Share points at the fit's own page: its public one, or its
+	// link-only one; with neither it offers the two (fitting.html).
 	sharePath := ""
-	if editor.LocalID > 0 && editor.IsPublic {
+	switch {
+	case editor.LocalID > 0 && editor.IsPublic:
 		sharePath = module.PublicFitsPath + "fit/" + strconv.FormatInt(editor.LocalID, 10) + "/"
+	case editor.LocalID > 0 && editor.ShareToken != "":
+		sharePath = "/fittings/share/" + editor.ShareToken + "/"
 	}
 	if editor.Sim != nil {
 		editor.ShareCard = module.FitShareCard(sharePath, editor.Sim.FitName, editor.Sim.ShipName)

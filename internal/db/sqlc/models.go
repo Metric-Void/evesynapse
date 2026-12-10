@@ -694,6 +694,7 @@ type FitBrowseGroup struct {
 	ParentGroupID int64  `json:"parent_group_id"`
 	Name          string `json:"name"`
 	TypeCount     int32  `json:"type_count"`
+	IconTypeID    int64  `json:"icon_type_id"`
 }
 
 type FitBrowseType struct {

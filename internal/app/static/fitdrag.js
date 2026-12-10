@@ -99,8 +99,12 @@
     if (face) return inRing(face, x, y) ? { el: face, ring: true } : { el: face, none: true };
     return { off: true };
   }
+  // The closed cargo and drone windows take drops on their corner
+  // buttons; the drone one takes fighters too (one window holds both).
   function cornerTarget(corner) {
-    if (corner.getAttribute("popovertarget") === "fit-win-cargo") return { el: corner, group: true, family: "cargo" };
+    var win = corner.getAttribute("popovertarget");
+    if (win === "fit-win-cargo") return { el: corner, group: true, family: "cargo" };
+    if (win === "fit-win-drone") return { el: corner, group: true, family: "drone", bays: true };
     return { el: corner, none: true };
   }
   function inRing(face, x, y) {
@@ -113,6 +117,7 @@
   // it, or { why } saying why not ("" when there is nothing to
   // say). copy is Ctrl held: a fitted module dropped on an empty
   // slot of its rack is copied there.
+  var entryKinds = { ship: 1, fit: 1, public: 1, implant: 1 };
   function dropAction(d, t, copy) {
     var id = d.typeID;
     if (t.off) {
@@ -121,13 +126,19 @@
       return { why: "" };
     }
     if (t.none) return { why: "" };
+    // A hull, a fit or an implant from the explorer is not fitted to
+    // a slot: dropped on the ring it does what a tap does.
+    if (entryKinds[d.kind]) {
+      if (!t.ring) return { why: "" };
+      return { act: function () { B.pickRow(id, d.kind, "", d.el._fitRow); } };
+    }
     if (t.ring) return ringDrop(d);
     if (d.kind === "charge") {
       if (t.slot && t.filled) return { act: function () { loadChargeOn(id, t); } };
       if (t.group && t.family === "cargo") return { act: function () { B.addItem(id, 1, "cargo", true); } };
       return { why: "Drop it on a module that loads it" };
     }
-    var fam = t.family;
+    var fam = t.bays && d.family === "fighter" ? "fighter" : t.family;
     if (t.group && fam === "cargo") {
       if (d.origin === "fit") return { act: function () { B.moveToCargo(id); } };
       if (d.origin === "new") return { act: function () { B.addItem(id, 1, "cargo", true); } };
@@ -390,7 +401,7 @@
       return;
     }
     var it = d.el._fitRow || {};
-    B.pickRow(parseInt(d.el.getAttribute("data-fit-pick"), 10) || 0, d.el.getAttribute("data-kind") || "", it.name || "");
+    B.pickRow(parseInt(d.el.getAttribute("data-fit-pick"), 10) || 0, d.el.getAttribute("data-kind") || "", it.name || "", it);
   }
   // Rack rows and module search rows answer taps with their own
   // click handlers; the controller only takes their drags.

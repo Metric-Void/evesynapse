@@ -896,7 +896,7 @@ func (app *mod) corpFitBrowser(ctx context.Context, owner standing.Owner, chosen
 			cards = append(cards, fitCard{
 				ID: fit.ID, Name: fit.Name, Ship: app.deps.TypeNameOrID(ctx, fit.ShipTypeID), ShipTypeID: fit.ShipTypeID,
 				Role: fit.FleetRole, DoctrineID: d.ID, Doctrine: d.Name, DoctrineURL: module.DoctrineURL(d.ID), Category: d.Category,
-				OpenURL: "/fittings/?doctrine=" + idString(fit.ID) + "#fit-editor", AddField: "copy", Updated: fit.AddedAt, tags: tags,
+				OpenURL: "/fittings/?doctrine=" + idString(fit.ID), AddField: "copy", Updated: fit.AddedAt, tags: tags,
 				moduleHay: search,
 			})
 		}

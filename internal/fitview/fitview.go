@@ -552,9 +552,10 @@ type FitSlotGroup struct {
 	// on it.
 	Note    string
 	NoteFig string
-	// Fill is the cargo hold's share in use, 0 to 100, for its gauge,
-	// and Short its fill in few characters for the ring's corner
-	// ("281.5/465 m³", "12.3k/435k m³"); empty for every other group.
+	// Fill is a bay's share in use, 0 to 100, for its corner's gauge
+	// (the cargo hold's volume, the drones' bandwidth), and Short its
+	// fill in few characters for the ring's corner ("281.5/465 m³",
+	// "25/25 Mbit"); empty for the racks.
 	Fill  float64
 	Short string
 	// ReadOnly mirrors the workbench's, so the shared group template
@@ -671,6 +672,9 @@ type FitVisualSlot struct {
 	TipLines   string  // serialized FitTipLine rows for the rich tooltip
 	ChargeID   int64   // loaded charge type, 0 when the weapon is unloaded
 	ChargeName string  // loaded charge name for the badge + tooltip
+	// TakesCharge marks a module that loads charges, so the ring
+	// offers one on an unloaded slot too.
+	TakesCharge bool
 	// State is the module's resolved state ("" for stateless
 	// kinds); ValidStates the states the tooltip may offer;
 	// StatesCSV the comma-joined valid list for the data
@@ -1440,6 +1444,27 @@ type FitImplantEffect struct {
 // (base) to the fit with them, stat by stat, keeping the stats
 // that changed.
 func FitImplantEffects(base, with *fit.Result) []FitImplantEffect {
+	// The fit's main weapon group (turrets or launchers, the most
+	// DPS) carries the reach and application figures: hardwirings for
+	// range, tracking and explosions change those, not paper DPS.
+	var mainKind string
+	var mainType int64
+	best := 0.0
+	for _, w := range with.Weapons {
+		if (w.Kind == fit.ReachTurret || w.Kind == fit.ReachMissile) && w.DPS > best {
+			mainKind, mainType, best = w.Kind, w.TypeID, w.DPS
+		}
+	}
+	weapon := func(get func(fit.WeaponReach) float64) func(*fit.Result) float64 {
+		return func(r *fit.Result) float64 {
+			for _, w := range r.Weapons {
+				if w.Kind == mainKind && w.TypeID == mainType {
+					return get(w)
+				}
+			}
+			return 0
+		}
+	}
 	km := func(v float64) string {
 		if v >= 1000 {
 			return FitFmt1(v/1000) + " km"
@@ -1469,6 +1494,14 @@ func FitImplantEffects(base, with *fit.Result) []FitImplantEffect {
 		{"Cap use", func(r *fit.Result) float64 { return r.CapacitorDraw }, unit(FitFmt1, " GJ/s"), true},
 		{"Powergrid", func(r *fit.Result) float64 { return r.PowergridMax }, unit(FitFmt1, " MW"), false},
 		{"CPU", func(r *fit.Result) float64 { return r.CPUMax }, unit(FitFmt1, " tf"), false},
+		{"Powergrid used", func(r *fit.Result) float64 { return r.PowergridUsed }, unit(FitFmt1, " MW"), true},
+		{"CPU used", func(r *fit.Result) float64 { return r.CPUUsed }, unit(FitFmt1, " tf"), true},
+		{"Weapon optimal", weapon(func(w fit.WeaponReach) float64 { return w.Optimal }), km, false},
+		{"Weapon falloff", weapon(func(w fit.WeaponReach) float64 { return w.Falloff }), km, false},
+		{"Tracking", weapon(func(w fit.WeaponReach) float64 { return w.Tracking }), func(v float64) string { return fmt.Sprintf("%.4f rad/s", v) }, false},
+		{"Missile range", weapon(func(w fit.WeaponReach) float64 { return w.Range }), km, false},
+		{"Explosion radius", weapon(func(w fit.WeaponReach) float64 { return w.ExplosionRadius }), unit(FitFmt0, " m"), true},
+		{"Explosion velocity", weapon(func(w fit.WeaponReach) float64 { return w.ExplosionVelocity }), unit(FitFmt0, " m/s"), false},
 		{"Speed", func(r *fit.Result) float64 { return r.Velocity }, unit(FitFmt0, " m/s"), false},
 		{"Align time", func(r *fit.Result) float64 { return r.AlignSeconds }, unit(FitFmt1, " s"), true},
 		{"Signature radius", func(r *fit.Result) float64 { return r.SignatureRadius }, unit(FitFmt0, " m"), true},
@@ -1545,6 +1578,14 @@ type FitTile struct {
 	Label string
 	Value string
 	Over  bool
+}
+
+// FitGauge is one bar of the Fitting card: its glyph (fit-g), the
+// figure key an edit's change chip lands on ("" for none), the bar.
+type FitGauge struct {
+	Glyph string
+	Fig   string
+	Row   FitBarRow
 }
 
 // FitStatsView is the fitting stat panel, preformatted.
@@ -1636,9 +1677,11 @@ type FitStatsView struct {
 	CalibOver      bool
 	SlotLine       string // "High 3/3 · Medium 2/3 · Low 1/2 · Rigs 0/3"
 	SlotsOver      bool
-	Calib          FitBarRow // calibration as a bar beside powergrid and CPU
 	Tiles          []FitTile // turrets, launchers, calibration under the ring
-	Problems       []string  // why the fit doesn't fit, one short line each
+	// Gauges are the Fitting card's bars under the tiles: powergrid
+	// and CPU.
+	Gauges   []FitGauge
+	Problems []string // why the fit doesn't fit, one short line each
 	// Figures is the headline stats as numbers (JSON), so the
 	// editor can show what an edit moved and preview a candidate.
 	Figures string
@@ -2050,6 +2093,13 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 	view.PGLeftNum = res.PowergridMax - res.PowergridUsed
 	view.CalLeftNum = res.CalibrationMax - res.CalibrationUsed
 	view.ChargeSets = app.FitBuildChargeSets(ctx, doc, snap, nameOf)
+	takes := make(map[int64]bool, len(view.ChargeSets))
+	for _, cs := range view.ChargeSets {
+		takes[cs.WeaponID] = true
+	}
+	for i := range view.Visual.Slots {
+		view.Visual.Slots[i].TakesCharge = view.Visual.Slots[i].Filled && takes[view.Visual.Slots[i].TypeID]
+	}
 	view.Stats = FitBuildStats(res)
 	if rd, js, spark := FitRange(res, nameOf); rd != nil {
 		view.Stats.RangeJSON, view.Stats.RangeSpark = js, spark
@@ -2473,6 +2523,17 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 	drones := mk(FitFamilyDrone, "Drones", droneUsed, 0, false)
 	drones.Gauges = FitDroneGauges(res)
 	drones.Note = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
+	// The ring's Drones corner shows the bandwidth in use, or on a
+	// hull without any, the fighters carried.
+	if res.DroneBandwidth > 0 {
+		drones.Fill = math.Min(100, res.DroneBandwidthUsed/res.DroneBandwidth*100)
+		drones.Short = fitShortVol(res.DroneBandwidthUsed) + "/" + fitShortVol(res.DroneBandwidth) + " Mbit"
+		drones.Over = res.DroneBandwidthUsed > res.DroneBandwidth || res.DroneBayUsed > res.DroneBayCapacity
+	} else if res.FighterTubes > 0 || fighterCount > 0 {
+		drones.Short = fmt.Sprintf("%d fighters", res.FightersCarried)
+	} else if droneUsed > 0 {
+		drones.Short = fmt.Sprintf("%d carried", droneUsed)
+	}
 	groups = append(groups, drones)
 	// Fighters only on carriers (or when a fit already lists some).
 	if res.FighterTubes > 0 || fighterCount > 0 {
@@ -3046,15 +3107,15 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.SlotsOver = res.HighSlotsUsed > res.HighSlots || res.MediumSlotsUsed > res.MediumSlots ||
 		res.LowSlotsUsed > res.LowSlots || res.RigSlotsUsed > res.RigSlots
 
-	st.Calib = FitBar("Calibration", res.CalibrationUsed, res.CalibrationMax)
-	st.Calib.Used = FitFmt0(res.CalibrationUsed)
-	st.Calib.Max = FitFmt0(res.CalibrationMax)
-	st.Calib.Left = FitFmt0(res.CalibrationMax - res.CalibrationUsed)
 	st.Tiles = []FitTile{
 		{"Turrets", fmt.Sprintf("%d / %d", res.TurretHardpointsUsed, res.TurretHardpoints), res.TurretHardpointsUsed > res.TurretHardpoints},
 		{"Launchers", fmt.Sprintf("%d / %d", res.LauncherHardpointsUsed, res.LauncherHardpoints), res.LauncherHardpointsUsed > res.LauncherHardpoints},
 		{"Calibration", st.Calibration, st.CalibOver},
 	}
+	// The card's bars read "used / max unit", the unit said once.
+	pg, cpu := st.Powergrid, st.CPU
+	pg.Used, cpu.Used = FitFmt1(res.PowergridUsed), FitFmt1(res.CPUUsed)
+	st.Gauges = []FitGauge{{"powergrid", "pg", pg}, {"cpu", "cpu", cpu}}
 	layers := [][4]float64{
 		{ResistOf(res, 0, true), ResistOf(res, 1, true), ResistOf(res, 2, true), ResistOf(res, 3, true)},
 		{ResistOf(res, 0, false), ResistOf(res, 1, false), ResistOf(res, 2, false), ResistOf(res, 3, false)},

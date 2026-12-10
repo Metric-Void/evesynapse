@@ -9,14 +9,14 @@
 /* The fragment always renders the phone tab bar and header (a
    re-simulation has to carry them); they exist only at phone
    widths. So do the search panel's title bar and the fit head's
-   Name and save toggle (see the phone rule below). */
+   Tags and sharing toggle (see the phone rule below). */
 .fit-mhead, .fit-mtabs { display: none; }
 .fit-head-toggle { display: none; }
 .fit-modsearch-bar { display: none; }
 
-/* The fit head's Name and save toggle, phones only: it folds every
-   .fit-head-sec control (fit name, the public switch, the save and
-   share buttons) behind it. fit.js arms it by classing the editor;
+/* The fit head's Tags and sharing toggle, phones only: it folds
+   every .fit-head-sec control (tags, description, the public switch
+   and the share buttons) behind it. fit.js arms it by classing the editor;
    with no ship picked nothing folds. Wider, nothing folds at all. */
 @media (max-width: 45rem) {
 #fit-editor.fit-armed .fit-head-toggle {
@@ -38,6 +38,10 @@
      own contents, never the windows. */
   .fit-wb .fit-bays.fv-off { display: contents !important; }
   .fit-wb .fit-bays.fv-off > :not(.fit-win) { display: none !important; }
+  /* The racks view lists the drone bays in place under the racks,
+     and the Radial view's Fitting card carries the header's bars. */
+  .fit-wb:has(> .fit-center:not(.fv-off)) .fit-mhead-bars { display: none; }
+  .fit-wb .fit-bays:not(.fv-off) > .fit-win-drone:not(:popover-open) { display: block; }
   /* The view tab bar carries Browse here, and Browse is a view
      of its own: the tree flows with the page instead of
      scrolling inside it. */
@@ -131,7 +135,7 @@
   #fit-editor.fit-armed .fit-head-toggle { flex: 1 1 100%; }
   #fit-editor.fit-armed:not(.fit-noship) .fit-head:not(.fit-open) .fit-head-sec { display: none; }
   #fit-editor .fit-head { row-gap: 0.5rem; }
-  #fit-editor .fit-head .fit-searchwrap { flex: 1 1 9rem; min-width: 0; }
+  #fit-editor .fit-head .fit-namefield { flex: 1 1 100%; }
 
   /* --- slot racks: the fitted lines as cards --- */
   .fit-slots .fit-group, .fit-bays .fit-group { margin-bottom: 1rem; }

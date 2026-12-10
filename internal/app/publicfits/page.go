@@ -548,7 +548,7 @@ func (app *page) handlePublicFitPage(w http.ResponseWriter, r *http.Request) {
 	body := app.deps.PublicFitBody(ctx, fitID, row.UpdatedAt, row.ItemsJson, row.ShipTypeID)
 	card := module.PublicFitCard{
 		ID: row.ID, Name: row.Name, Ship: ship, ShipTypeID: row.ShipTypeID,
-		Author: author, Mine: userID > 0 && row.UserID == userID,
+		Author: author, AuthorID: row.AuthorID, Mine: userID > 0 && row.UserID == userID,
 		Views: views, Price: body.PriceRaw, PriceKnown: body.PriceKnown,
 		Updated: row.UpdatedAt, FitURL: module.PublicFitsPath + "fit/" + idString(row.ID) + "/",
 		Tags: doc.Tags,

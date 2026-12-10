@@ -524,7 +524,7 @@ func (q *Queries) GetKillmailDetail(ctx context.Context, killmailID int64) (Kill
 }
 
 const getLocalFitting = `-- name: GetLocalFitting :one
-SELECT id, user_id, name, ship_type_id, items_json, is_public, is_draft, created_at, updated_at FROM local_fittings
+SELECT id, user_id, name, ship_type_id, items_json, is_public, is_draft, created_at, updated_at, share_token FROM local_fittings
 WHERE id = $1 AND user_id = $2
 `
 
@@ -543,6 +543,7 @@ type GetLocalFittingRow struct {
 	IsDraft    bool      `json:"is_draft"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+	ShareToken string    `json:"share_token"`
 }
 
 func (q *Queries) GetLocalFitting(ctx context.Context, arg GetLocalFittingParams) (GetLocalFittingRow, error) {
@@ -558,6 +559,7 @@ func (q *Queries) GetLocalFitting(ctx context.Context, arg GetLocalFittingParams
 		&i.IsDraft,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShareToken,
 	)
 	return i, err
 }
@@ -565,7 +567,8 @@ func (q *Queries) GetLocalFitting(ctx context.Context, arg GetLocalFittingParams
 const getPublicFitting = `-- name: GetPublicFitting :one
 SELECT lf.id, lf.user_id, lf.name, lf.ship_type_id, lf.items_json, lf.updated_at,
        lf.view_count, lf.total_price, lf.rating_count, lf.rating_sum,
-       COALESCE((SELECT c.name FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), '')::text AS author_name
+       COALESCE((SELECT c.name FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), '')::text AS author_name,
+       COALESCE((SELECT c.character_id FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), 0)::bigint AS author_id
 FROM local_fittings lf
 WHERE lf.id = $1 AND lf.is_public AND NOT lf.is_draft
 `
@@ -582,6 +585,7 @@ type GetPublicFittingRow struct {
 	RatingCount int64     `json:"rating_count"`
 	RatingSum   int64     `json:"rating_sum"`
 	AuthorName  string    `json:"author_name"`
+	AuthorID    int64     `json:"author_id"`
 }
 
 func (q *Queries) GetPublicFitting(ctx context.Context, id int64) (GetPublicFittingRow, error) {
@@ -599,6 +603,7 @@ func (q *Queries) GetPublicFitting(ctx context.Context, id int64) (GetPublicFitt
 		&i.RatingCount,
 		&i.RatingSum,
 		&i.AuthorName,
+		&i.AuthorID,
 	)
 	return i, err
 }

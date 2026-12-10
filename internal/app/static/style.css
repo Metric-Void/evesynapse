@@ -1745,7 +1745,7 @@ tbody th { font-weight: 400; }
 /* Kicker: a sub-section inside a panel, under the panel's title.
    Every h4 is one; a smaller heading of another level joins here. */
 h4, h5, .box-title, .km-h, .bt-h, .cs-dhead-t, .jb-h, .rx-h, .sov-h3, .wl-h, .lp-h, .ib-sub, .bt-sub,
-.kp-fit h3, .pi h3, .fit-vkeys h2, .fit-about h2, .slotsec h4, .pi-col h4,
+.kp-fit h3, .pi h3, .fit-vkeys h2, .slotsec h4, .pi-col h4,
 .wb-rail-head h3, .wb-box h3, .kb-top h2, .fit-group > h4,
 :is(.is-bonuses, .is-fits, .is-attrs, .is-skills) h4 {
   font-family: var(--font-display);
@@ -4249,12 +4249,18 @@ the page sideways. */
 .fit-problems ul { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
 .fit-problems li { padding: 0.1rem 0.5rem; border: 1px solid color-mix(in srgb, var(--v-bad, #c62f10) 50%, transparent); border-radius: var(--r-sm); font-size: var(--fs-xs); color: var(--v-bad-ink, #ffb09c); }
 /* Hardpoint tiles under the slot ring. */
-.fit-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; width: min(34rem, 100%); margin: 0.6rem auto 1rem; }
+.fit-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; width: min(34rem, 100%); margin: 0.6rem auto 0; }
 .fit-tile { border: 1px solid #2a2a2a; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.25); padding: 0.35rem 0.5rem; text-align: center; }
 .fit-tile span { display: block; font-size: var(--fs-2xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .fit-tile strong { font-variant-numeric: tabular-nums; color: var(--text-bright); }
 .fit-tile.over { border-color: color-mix(in srgb, var(--v-bad, #c62f10) 60%, transparent); }
 .fit-tile.over strong { color: var(--v-bad, #ff7a5c); }
+/* The Fitting card under the tiles: a rack card of powergrid and
+   CPU bars, as wide as the tiles. */
+.fit-fitting-group { width: min(34rem, 100%); margin: 0.6rem auto 1rem; }
+.fit-fitting-group > h4 { flex-wrap: wrap; row-gap: 0.15rem; }
+.fit-fitting-group .fit-gauge-row .fit-bar-label { flex-basis: 7.25rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+.fit-fitting-group .fit-gauge-row .fit-bar-label > .fit-g { flex: none; width: 0.85rem; height: 0.85rem; }
 .fit-group { margin-bottom: 0.7rem; padding: 0.5rem 0.6rem 0.6rem; border: 1px solid #242424; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.18); }
 /* Slot group titles take the stat cards' title ink, so both sides
    of the workbench open their sections in one color. */
@@ -4642,6 +4648,13 @@ look, none of its affordances. */
   padding: 0;
 }
 .fit-vslot .fit-vammo img { width: 100%; height: 100%; pointer-events: none; }
+/* An unloaded weapon's badge: a plus to load one from the ring. */
+.fit-vslot .fit-vammo-empty {
+  display: flex; align-items: center; justify-content: center;
+  border-style: dashed; box-shadow: none;
+  color: var(--muted); font-size: var(--fs-2xs); line-height: 1;
+}
+.fit-vslot .fit-vammo-empty:hover { color: var(--accent); border-color: var(--accent); }
 /* Every add/remove flashes its target. */
 @keyframes fit-flash {
   0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring-hi) 95%, transparent), 0 0 20px color-mix(in srgb, var(--ring) 85%, transparent); }
@@ -4855,7 +4868,6 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 }
 .fit-notice.err { border-color: var(--danger); background: rgba(198, 47, 16, 0.08); }
 /* Unified search row: family chips + filters. */
-.fit-searchwrap { flex: 2 1 20rem; }
 .fit-searchrow {
   display: flex;
   flex-wrap: wrap;

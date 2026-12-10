@@ -6,12 +6,22 @@ UPDATE local_fittings
 SET share_token = $2, is_anonymous = true, last_viewed_at = now()
 WHERE id = $1;
 
+-- GetFittingByShareToken reads a link-only fit: an anonymous one, or
+-- a signed-in pilot's saved fit they shared by link.
 -- name: GetFittingByShareToken :one
 SELECT lf.id, lf.user_id, lf.name, lf.ship_type_id, lf.items_json, lf.updated_at,
        lf.view_count, lf.total_price, lf.rating_count, lf.rating_sum,
        ''::text AS author_name
 FROM local_fittings lf
-WHERE lf.share_token = $1 AND lf.is_anonymous = true AND NOT lf.is_draft;
+WHERE lf.share_token = $1 AND lf.share_token <> '' AND NOT lf.is_draft;
+
+-- EnsureFittingShareToken gives a pilot's saved fit its share link
+-- token, once: a fit that has one keeps it. Returns the token.
+-- name: EnsureFittingShareToken :one
+UPDATE local_fittings
+SET share_token = CASE WHEN share_token = '' THEN sqlc.arg(token)::text ELSE share_token END
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND NOT is_draft
+RETURNING share_token;
 
 -- name: ListFittingsByShareTokens :many
 SELECT id, user_id, name, ship_type_id, items_json, is_public, is_draft, created_at, updated_at, share_token, is_anonymous

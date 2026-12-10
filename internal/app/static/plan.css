@@ -29,8 +29,8 @@
 #plan .neg { color: var(--plan-risk); }
 .plan-chipbtn { font: inherit; background: none; cursor: pointer; padding: 0 0.45rem; }
 .plan-chipbtn:hover { filter: brightness(1.35); }
-/* Product search matches the ship-fit search: a flex row whose
-   box grows like .fit-searchwrap, same .searchwrap/.suggest. */
+/* Product search: a flex row whose box grows, with the shared
+   .searchwrap/.suggest. */
 .plan-searchrow { display: flex; gap: 0.5rem; align-items: flex-start; flex-wrap: wrap; }
 .plan-searchwrap { flex: 2 1 20rem; width: auto; }
 .plan-presets, .plan-tabs { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; margin: 0.5rem 0; }

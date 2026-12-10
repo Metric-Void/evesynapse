@@ -31,7 +31,7 @@
 <article class="l-panel co-card co-fit">
   {{if .ShipTypeID}}<img class="fit-card-ship" src="{{typeRender .ShipTypeID 64}}" width="64" height="64" alt="" loading="lazy">{{end}}
   <div class="co-fit-body">
-    <h3><a href="/fittings/?doctrine={{.ID}}#fit-editor">{{.Name}}</a></h3>
+    <h3><a href="/fittings/?doctrine={{.ID}}">{{.Name}}</a></h3>
     <p class="fit-card-line">{{itemSublink .ShipTypeID .Ship}}</p>
     {{if or .Role .Note}}<p class="fit-card-line">{{if .Role}}<span class="doctrine-role"><span class="fl-swatch {{roleClass .Role}}" aria-hidden="true"></span>{{.Role}}</span> {{end}}{{.Note}}</p>{{end}}
   </div>
@@ -42,7 +42,7 @@
   </details>
   {{end}}
   <div class="co-card-foot form-actions">
-    <a class="btn" href="/fittings/?doctrine={{.ID}}#fit-editor">Open in fitting tool</a>
+    <a class="btn" href="/fittings/?doctrine={{.ID}}">Open in fitting tool</a>
     {{if .EFT}}<button type="button" class="btn btn-quiet" data-copy data-copy-from="doctrine-eft-{{.ID}}">Copy fit text</button>{{end}}
   </div>
 </article>
