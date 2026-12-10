@@ -9,14 +9,14 @@
 /* The fragment always renders the phone tab bar and header (a
    re-simulation has to carry them); they exist only at phone
    widths. So do the search panel's title bar and the fit head's
-   Name and save toggle (see the phone rule below). */
+   Tags and sharing toggle (see the phone rule below). */
 .fit-mhead, .fit-mtabs { display: none; }
 .fit-head-toggle { display: none; }
 .fit-modsearch-bar { display: none; }
 
-/* The fit head's Name and save toggle, phones only: it folds every
-   .fit-head-sec control (fit name, the public switch, the save and
-   share buttons) behind it. fit.js arms it by classing the editor;
+/* The fit head's Tags and sharing toggle, phones only: it folds
+   every .fit-head-sec control (tags, description, the public switch
+   and the share buttons) behind it. fit.js arms it by classing the editor;
    with no ship picked nothing folds. Wider, nothing folds at all. */
 @media (max-width: 45rem) {
 #fit-editor.fit-armed .fit-head-toggle {

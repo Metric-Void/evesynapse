@@ -1544,7 +1544,6 @@ type FitResistCell struct {
 	Pct  float64
 }
 
-// FitTile is one hardpoint tile under the slot ring.
 // FitGauge is one bar of the Fitting card: its glyph (fit-g), the
 // figure key an edit's change chip lands on ("" for none), the bar.
 type FitGauge struct {

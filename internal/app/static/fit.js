@@ -3080,7 +3080,7 @@ if (typeof module !== "undefined" && module.exports) {
       headToggle.setAttribute("aria-expanded", open ? "true" : "false");
     });
   }
-  // On a phone Name and save opens a modal: the head's secondary
+  // On a phone Tags and sharing opens a modal: the head's secondary
   // controls move into it while it is open, each back to its place
   // when it closes, so their ids and listeners stay as they are.
   function openHeadSheet() {

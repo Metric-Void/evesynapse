@@ -268,7 +268,6 @@ html.fit-full-open { overflow: hidden; }
 }
 .fit-vcorner > b { font-size: var(--fs-xs); color: var(--text-bright); white-space: nowrap; }
 .fit-vcorner.fit-over > b { color: var(--v-bad, #ff7a5c); }
-.fit-vcorner.fit-vc-short > b { color: var(--v-warn); }
 .fit-vc-gauge { position: absolute; left: 0.4rem; right: 0.4rem; bottom: 0.2rem; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
 .fit-vc-gauge > span { display: block; height: 100%; background: var(--gold); }
 .fit-vcorner.fit-over .fit-vc-gauge > span { background: var(--v-bad, #ff7a5c); }
@@ -344,7 +343,6 @@ html.js .fit-win-drone:not(:popover-open) { visibility: visible; }
 .fit-vfull-btn { display: inline-flex; align-items: center; justify-content: center; }
 .fit-vfull-btn svg { width: 45%; height: 45%; }
 .fit-vfull-btn[aria-pressed="true"] { border-color: var(--success); color: var(--gold); }
-.fit-emptystate p { margin: 0; padding: var(--space-3); text-align: center; color: var(--muted); }
 .fw-anon { display: flex; flex-direction: column; gap: var(--space-2); }
 .fw-anon > p { margin: 0; }
 /* The share link is one long token: it wraps anywhere rather than
@@ -826,11 +824,6 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .suggest .sug-text > .sug-figs { justify-content: flex-start; margin-left: 0; flex-wrap: wrap; overflow: visible; white-space: normal; }
 
 /* The fit's value, split by part: a proportion bar and a legend. */
-.fit-cost { display: grid; gap: 0.35rem; margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px solid var(--hairline); }
-.fit-cost-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0; }
-.fit-cost-head > span {
-  font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
 .fit-cost-total { font-family: var(--font-num); font-variant-numeric: tabular-nums; color: var(--gold); }
 .fit-cost-bar { display: block; width: 100%; height: 0.4rem; border-radius: var(--r-xs); overflow: hidden; background: rgb(255 255 255 / 0.05); }
