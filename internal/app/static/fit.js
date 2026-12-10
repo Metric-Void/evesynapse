@@ -3221,6 +3221,24 @@ if (typeof module !== "undefined" && module.exports) {
   }
   // openLayer is a modal, drawer, inspector, card or tooltip open
   // over the editor: Escape closes that before it leaves full screen.
+  // --- the stats drawer ---------------------------------------------
+  // On a mid-size page the stats open over the ring from the Stats
+  // button beside undo (fitting.css); the state lives on the editor,
+  // so a re-render keeps it. Escape closes it.
+  function setStatsOpen(open) {
+    editor.classList.toggle("fit-stats-open", open);
+    editor.querySelectorAll("[data-fit-stats-toggle]").forEach(function (b) {
+      b.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  editor.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("[data-fit-stats-toggle]") : null;
+    if (b) setStatsOpen(!editor.classList.contains("fit-stats-open"));
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.defaultPrevented || !editor.classList.contains("fit-stats-open")) return;
+    setStatsOpen(false);
+  });
   // --- the bay windows (cargo, implants, fleet boosts) --------------
   // Each opens from a corner of the ring (popovertarget, so it works
   // without script) and sits under its button, scrolling inside the

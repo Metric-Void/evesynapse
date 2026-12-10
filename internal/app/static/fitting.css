@@ -188,12 +188,13 @@ html.fit-full-open { overflow: hidden; }
   /* The stats keep their 34rem first. Past that, the middle column
      holds the ring's own size (its cell's height under the module
      search, less the bay row and the notice row when there are any,
-     and the 7rem of buttons and counts), and the slots grow from
+     and the 14.5rem of buttons and the Fitting card under it), and
+     the slots grow from
      24rem toward the stats' width with whatever the ring leaves.
      A tight screen lays out as it always did. */
   #fit-editor.fit-full .fit-shipblock > .fit-wb {
     --fit-bay-h: clamp(9rem, 20cqb, 12rem);
-    --fit-ring-h: calc(100cqb - 11rem - var(--fit-bay-cut, 0rem) - var(--fit-top-cut, 0rem));
+    --fit-ring-h: calc(100cqb - 18.5rem - var(--fit-bay-cut, 0rem) - var(--fit-top-cut, 0rem));
     --fit-mid-min: clamp(0rem, var(--fit-ring-h), 100cqi - 60.5rem);
     grid-template-columns:
       minmax(22rem, clamp(24rem, 100cqi - var(--fit-mid-min) - 36.5rem, 34rem))
@@ -214,7 +215,13 @@ html.fit-full-open { overflow: hidden; }
     align-self: stretch; min-height: 0;
     display: flex; flex-direction: column; align-items: center;
   }
-  #fit-editor.fit-full .fit-wb > .fit-center > :not([popover]) { flex: none; width: min(100cqi, 100cqb - 7rem); }
+  #fit-editor.fit-full .fit-wb > .fit-center > :not([popover]) { flex: none; width: min(100cqi, 100cqb - 14.5rem); }
+  /* The Fitting card's bars take one line each here, so it stays
+     short enough to sit under the ring. */
+  #fit-editor.fit-full .fit-fitting-group { margin: 0.4rem auto 0; }
+  #fit-editor.fit-full .fit-fitting-group .fit-bar-row { grid-template-columns: 7.25rem minmax(0, 1fr) auto; align-items: center; }
+  #fit-editor.fit-full .fit-fitting-group .fit-bar-row .fit-bar { grid-column: 2; grid-row: 1; }
+  #fit-editor.fit-full .fit-fitting-group .fit-bar-row .fit-bar-nums { grid-column: 3; }
   #fit-editor.fit-full .fit-wb > .fit-cols > .fit-slots { grid-column: 1; grid-row: -3 / -1; }
   #fit-editor.fit-full .fit-wb > .fit-cols > .fit-stats { grid-column: 3; grid-row: -3 / -1; }
   #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays {
@@ -328,6 +335,7 @@ html.js .fit-win:not(.is-placed) { visibility: hidden; }
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 .fit-win-drone:not(:popover-open) > .fit-win-head { display: none; }
+html.js .fit-win-drone:not(:popover-open) { visibility: visible; }
 /* In its window the implant list shows at once: the fold is for a
    crowded column. */
 .fit-win .fit-imp-fold { display: none; }
@@ -387,6 +395,29 @@ html.js .fit-win:not(.is-placed) { visibility: hidden; }
   .fit-wb:has(> .fit-top) > .fit-cols > .fit-bays { grid-row: 3; }
   /* No ship picked: the stats panel spans columns 2-3. */
   .fit-wb:not(:has(> .fit-center)) > .fit-cols > .fit-stats { grid-column: 2 / 4; }
+}
+/* A mid-size page (a laptop, a tablet, a folding phone open) keeps
+   the explorer and the ring side by side, and the stats become a
+   drawer over the ring's right side, opened from the Stats button
+   beside undo (fit.js keeps fit-stats-open on the editor). Without
+   script the stats stay in the page's flow. */
+.fit-vstats-btn { display: none; }
+.fit-vstats-btn > .fit-g { width: 55%; height: 55%; }
+.fit-vstats-btn[aria-expanded="true"] { border-color: var(--success); color: var(--gold); }
+@container page (min-width: 60rem) and (max-width: 87.99rem) {
+  html.js #fit-editor:not(.fit-full) .fit-wb { grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 1.35fr); }
+  html.js #fit-editor:not(.fit-full) .fit-wb > .fit-center > .fit-visual { width: min(100%, 34rem); margin-inline: auto; }
+  html.js #fit-editor:not(.fit-full) .fit-vstats-btn { display: inline-flex; align-items: center; justify-content: center; }
+  html.js #fit-editor:not(.fit-full) .fit-wb > .fit-cols > .fit-stats {
+    grid-column: 2; justify-self: end; z-index: 6;
+    /* Under the ring's buttons, so Stats stays in reach. */
+    margin-top: 2.4rem;
+    position: sticky; top: calc(var(--l-top, var(--sticky-top, 0px)) + var(--space-2));
+    width: min(30rem, 100%); max-height: calc(100dvh - var(--l-top, var(--sticky-top, 0px)) - var(--space-4) - 2.4rem);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    background: var(--panel); box-shadow: var(--flyout-shadow);
+  }
+  html.js #fit-editor:not(.fit-full):not(.fit-stats-open) .fit-wb > .fit-cols > .fit-stats { display: none; }
 }
 /* The bands above the workbench take one row each where the page
    has room, so the ring starts higher: the module search beside its

@@ -66,6 +66,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     <button type="button" class="fit-vhist" data-fit-undo title="Undo" aria-label="Undo" disabled>↩</button>
     <button type="button" class="fit-vhist" data-fit-redo title="Redo" aria-label="Redo" disabled>↪</button>
     <button type="button" class="fit-vhist fit-vfull-btn" data-fit-full aria-pressed="false" aria-label="Full screen" title="Full screen (Shift F)"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="fit-vhist fit-vstats-btn" data-fit-stats-toggle aria-expanded="false" aria-controls="fit-stats" title="Stats" aria-label="Stats">{{template "fit-g" "fitting"}}</button>
     <button type="button" class="fit-vhist fit-vkeys-btn" popovertarget="fit-vkeys" title="Mouse and keyboard" aria-label="Mouse and keyboard">?</button>
   </div>
   <section class="fit-vkeys" id="fit-vkeys" popover aria-label="Mouse and keyboard">
@@ -284,7 +285,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{end}}
   </div>
   {{with .Stats}}
-  <div class="fit-stats" data-fit-figures="{{.Figures}}"{{if .RangeJSON}} data-fit-range="{{.RangeJSON}}"{{end}}{{if .RampJSON}} data-fit-ramp="{{.RampJSON}}"{{end}}{{if .CapJSON}} data-fit-cap="{{.CapJSON}}"{{end}}{{if .TankJSON}} data-fit-tank="{{.TankJSON}}"{{end}}{{if .LockJSON}} data-fit-lock="{{.LockJSON}}"{{end}}>
+  <div class="fit-stats" id="fit-stats" data-fit-figures="{{.Figures}}"{{if .RangeJSON}} data-fit-range="{{.RangeJSON}}"{{end}}{{if .RampJSON}} data-fit-ramp="{{.RampJSON}}"{{end}}{{if .CapJSON}} data-fit-cap="{{.CapJSON}}"{{end}}{{if .TankJSON}} data-fit-tank="{{.TankJSON}}"{{end}}{{if .LockJSON}} data-fit-lock="{{.LockJSON}}"{{end}}>
     <h4>{{$.ShipName}} <small>with {{$.PilotLabel}}'s skills</small></h4>
     <div class="fit-stats-flow">
     <div class="fit-glance">
