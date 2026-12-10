@@ -1572,6 +1572,9 @@ type FitStatsView struct {
 	// CapJSON is the capacitor chart's data (FitCap); empty when
 	// nothing on the fit uses or injects capacitor.
 	CapJSON string
+	// TankJSON is the tank-under-fire chart's starting data (FitTank:
+	// an even mix at the fit's own damage); empty without hit points.
+	TankJSON string
 	// LockJSON is the lock time modeler's data (FitLock); empty for a
 	// fit that cannot lock.
 	LockJSON      string
@@ -2842,6 +2845,7 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 		st.RampJSON, st.RampSpark = js, spark
 	}
 	_, st.CapJSON = FitCap(res)
+	st.TankJSON = FitTankJSON(res)
 	st.LockJSON = FitLock(res)
 
 	st.TurretVolley = FitFmt1(res.TurretVolley)
