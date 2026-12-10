@@ -876,6 +876,32 @@ option as a plain link; the box and its chevron hide
 (`html:not(.js)`). A new picker on the markup carries the same
 fallback.
 
+### Select lists
+
+Write a plain single-choice `<select>` with a label; never build a
+dropdown of your own. app.js ("Select lists") gives every one, on
+every page and in markup a script builds, the selector's styled list
+in place of the browser's popup: one delegated handler, nothing to
+wire. The select stays the control. Its box, label, form field and
+value are untouched; a pick sets the value and fires `input` and
+`change`, so `data-autosubmit` and a script's change handler work as
+before, and a script that sets `.value` or rebuilds the options needs
+nothing more (the list is built from the options on each open). The
+list sits beside the select in the top layer (`popover="auto"`,
+placed under it, or over it when there is more room), so a window
+around the select stays open and no overflow clips it. Optgroups
+show as Label-role headings. Eight or more choices get a box that
+filters them; Enter there takes the first match. Keys: Enter, Space,
+F4 or Alt+Down open it, the arrows, Home and End move, Escape closes
+it back to the select, a letter jumps in a short list.
+
+The closed select wears the selector's accent chevron
+(`select:not([multiple]):not([size])` in style.css). Touch screens
+keep the system picker; `data-native` on a select keeps the browser's
+popup for that one. Multiple and sized selects are left alone.
+Without JavaScript the select is the browser's own, so the fallback
+is free.
+
 ### Region picker
 
 Every page that picks a market region renders the `regionselector`
