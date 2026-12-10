@@ -1346,7 +1346,10 @@ properties as knobs and no media queries:
   item's head, the fitting tool's ship bar). Once per page, never
   lower down: it adds the accent corner wash, an accent top edge and
   the card shadow. Add it beside the block's own classes; the wash
-  is a pseudo-element, so the block's own background stays.
+  is a pseudo-element, so the block's own background stays. The
+  block is its own layer, so while something in it has focus or a
+  search list is open it comes forward (z-index 20, zero
+  specificity), and its lists draw over the blocks below.
 - `.l-root`: page content that belongs to the top level (summary
   cards, overview tables, banners). On a narrow page it steps
   aside once the reader goes below the console's top level (the
