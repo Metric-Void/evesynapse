@@ -4862,7 +4862,6 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 }
 .fit-notice.err { border-color: var(--danger); background: rgba(198, 47, 16, 0.08); }
 /* Unified search row: family chips + filters. */
-.fit-searchwrap { flex: 2 1 20rem; }
 .fit-searchrow {
   display: flex;
   flex-wrap: wrap;

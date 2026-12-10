@@ -117,6 +117,7 @@
   // it, or { why } saying why not ("" when there is nothing to
   // say). copy is Ctrl held: a fitted module dropped on an empty
   // slot of its rack is copied there.
+  var entryKinds = { ship: 1, fit: 1, public: 1, implant: 1 };
   function dropAction(d, t, copy) {
     var id = d.typeID;
     if (t.off) {
@@ -125,6 +126,12 @@
       return { why: "" };
     }
     if (t.none) return { why: "" };
+    // A hull, a fit or an implant from the explorer is not fitted to
+    // a slot: dropped on the ring it does what a tap does.
+    if (entryKinds[d.kind]) {
+      if (!t.ring) return { why: "" };
+      return { act: function () { B.pickRow(id, d.kind, "", d.el._fitRow); } };
+    }
     if (t.ring) return ringDrop(d);
     if (d.kind === "charge") {
       if (t.slot && t.filled) return { act: function () { loadChargeOn(id, t); } };
@@ -394,7 +401,7 @@
       return;
     }
     var it = d.el._fitRow || {};
-    B.pickRow(parseInt(d.el.getAttribute("data-fit-pick"), 10) || 0, d.el.getAttribute("data-kind") || "", it.name || "");
+    B.pickRow(parseInt(d.el.getAttribute("data-fit-pick"), 10) || 0, d.el.getAttribute("data-kind") || "", it.name || "", it);
   }
   // Rack rows and module search rows answer taps with their own
   // click handlers; the controller only takes their drags.

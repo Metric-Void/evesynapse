@@ -133,7 +133,7 @@
   #fit-editor.fit-armed .fit-head-toggle { flex: 1 1 100%; }
   #fit-editor.fit-armed:not(.fit-noship) .fit-head:not(.fit-open) .fit-head-sec { display: none; }
   #fit-editor .fit-head { row-gap: 0.5rem; }
-  #fit-editor .fit-head .fit-searchwrap { flex: 1 1 9rem; min-width: 0; }
+  #fit-editor .fit-head .fit-namefield { flex: 1 1 100%; }
 
   /* --- slot racks: the fitted lines as cards --- */
   .fit-slots .fit-group, .fit-bays .fit-group { margin-bottom: 1rem; }

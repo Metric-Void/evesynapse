@@ -66,8 +66,6 @@ if (typeof module !== "undefined" && module.exports) {
   var pilotSel = document.getElementById("fit-pilot");
   var cloneSel = document.getElementById("fit-clone");
   var nameInput = document.getElementById("fit-name");
-  var shipInput = document.getElementById("fit-ship-search");
-  var shipList = document.getElementById("fit-ship-suggest");
   var modInput = document.getElementById("fit-mod-search");
   var modList = document.getElementById("fit-mod-suggest");
   var famChips = document.getElementById("fit-famchips");
@@ -130,19 +128,14 @@ if (typeof module !== "undefined" && module.exports) {
   // The pending or active pointer drag (fitdrag.js runs it); the
   // tooltips stay closed while one is active.
   var dragState = null;
-  // The head's arrangement follows the ship: with no ship picked
-  // the editor carries fit-noship (the bar shows only the doors)
-  // and the fit's working surfaces stay hidden behind the empty
-  // state. Derived from state.shipTypeId, the editor's own truth;
-  // called wherever a simulation is kicked off, which is every
-  // path that changes the ship.
+  // The page follows the ship: with no ship picked the editor
+  // carries fit-noship, and fitting.css shows the explorer alone
+  // (on its hulls) with nothing of the fit's own. Derived from
+  // state.shipTypeId, the editor's own truth; called wherever a
+  // simulation is kicked off, which is every path that changes the
+  // ship.
   function syncShipGate() {
-    var hasShip = !!state.shipTypeId;
-    editor.classList.toggle("fit-noship", !hasShip);
-    var blocks = editor.querySelectorAll("[data-fit-shipblock]");
-    for (var i = 0; i < blocks.length; i++) blocks[i].hidden = !hasShip;
-    var empty = editor.querySelector("[data-fit-emptystate]");
-    if (empty) empty.hidden = hasShip;
+    editor.classList.toggle("fit-noship", !state.shipTypeId);
   }
 
   function simPayload(items) {
@@ -494,7 +487,6 @@ if (typeof module !== "undefined" && module.exports) {
   function snapState() {
     return {
       shipTypeId: state.shipTypeId,
-      shipName: shipInput ? shipInput.value : "",
       items: JSON.parse(JSON.stringify(state.items || [])),
       charges: JSON.parse(JSON.stringify(state.charges || {})),
       implants: JSON.parse(JSON.stringify(state.implants || {})),
@@ -511,7 +503,6 @@ if (typeof module !== "undefined" && module.exports) {
     state.boosts = JSON.parse(JSON.stringify(s.boosts || []));
     state.projected = JSON.parse(JSON.stringify(s.projected || []));
     state.env = s.env || 0;
-    if (shipInput) shipInput.value = s.shipName || "";
     markDirty();
     simulate();
     syncUndoButtons();
@@ -553,18 +544,6 @@ if (typeof module !== "undefined" && module.exports) {
   var savedAtEl = document.getElementById("fit-saved-at");
   var descInput = document.getElementById("fit-desc");
   var tagsInput = document.getElementById("fit-tags");
-  // The Tags button beside Save fit opens #fit-about (a declarative
-  // popover); it shows how many tags there are and lights up when the
-  // fit has a description or tags.
-  var aboutBtn = document.querySelector("[data-fit-about-btn]");
-  function aboutSummary() {
-    if (!aboutBtn) return;
-    var desc = descInput ? descInput.value.trim() : "";
-    var tags = (tagsInput ? tagsInput.value : "").split(",").map(function (t) { return t.trim(); }).filter(Boolean);
-    var count = aboutBtn.querySelector("[data-fit-about-count]");
-    if (count) count.textContent = tags.length ? String(tags.length) : "";
-    aboutBtn.classList.toggle("has-about", !!(desc || tags.length));
-  }
   function markDirty() {
     dirty = true;
     if (saveBtn) {
@@ -971,12 +950,19 @@ if (typeof module !== "undefined" && module.exports) {
       return { label: "Fit", apply: swapType };
     });
   }
-  function setShip(typeID, name) {
+  // pickShip puts a new hull on the bench, empty (undo brings the
+  // last one back). The first hull of a fresh bench turns the
+  // explorer to modules.
+  function pickShip(it) {
+    var first = !state.shipTypeId;
     pushHistory();
-    state.shipTypeId = typeID;
-    if (shipInput && typeof name === "string") shipInput.value = name;
+    state.shipTypeId = it.id;
+    state.items = [];
+    state.charges = {};
     markDirty();
     simulate();
+    syncUndoButtons();
+    if (first) setFamChip("module");
   }
 
   // --- workbench clicks (delegated: the workbench re-renders) --
@@ -1153,8 +1139,8 @@ if (typeof module !== "undefined" && module.exports) {
       state.name = nameInput.value;
     });
   }
-  if (descInput) descInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
-  if (tagsInput) tagsInput.addEventListener("input", function () { markDirty(); aboutSummary(); });
+  if (descInput) descInput.addEventListener("input", markDirty);
+  if (tagsInput) tagsInput.addEventListener("input", markDirty);
   var pubChkInit = document.getElementById("fit-public");
   if (pubChkInit) pubChkInit.addEventListener("change", function () {
     // The public flag persists through the save path.
@@ -1186,12 +1172,16 @@ if (typeof module !== "undefined" && module.exports) {
   // --- split searches: ships at the top, modules above the workbench --
   // Ship search: ships only. Module search: modules/drones/rigs/subs
   // only, with the kind-labeled suggestions and the filter row.
-  var modFamily = "all";
-  var kindOrder = ["high", "medium", "low", "rig", "subsystem", "drone", "fighter", "charge", "cargo"];
+  // What the explorer and the search list (the filter chips): a
+  // fresh bench starts on hulls and fits.
+  var modFamily = state.shipTypeId ? "module" : "ship";
+  var moduleFams = { module: 1, high: 1, medium: 1, low: 1, rig: 1, subsystem: 1 };
+  var kindOrder = ["fit", "public", "ship", "high", "medium", "low", "rig", "subsystem", "drone", "fighter", "charge", "implant", "cargo"];
   var kindLabels = {
+    fit: "Your fits", public: "Public fits", ship: "Hulls",
     high: "High slots", medium: "Mid slots", low: "Low slots",
     rig: "Rigs", subsystem: "Subsystems", drone: "Drones", fighter: "Fighters", charge: "Charges",
-    cargo: "Cargo"
+    implant: "Implants", cargo: "Cargo"
   };
 
   function filterQuery() {
@@ -1341,10 +1331,10 @@ if (typeof module !== "undefined" && module.exports) {
     return img;
   }
 
-  // One suggestion engine drives both inputs. cfg: family() returns
-  // the endpoint family; kinds limits the groups shown (null =
-  // whatever the endpoint returned); dropShips strips ship rows
-  // (the module search's "all" chip); pick handles the choice.
+  // One suggestion engine drives every search box. cfg: family()
+  // returns the endpoint family; load (when loadIf allows) reads rows
+  // its own way instead; kinds limits the groups shown (null =
+  // whatever the endpoint returned); pick handles the choice.
   function makeSuggester(input, list, cfg) {
     var timer = null;
     var rows = [];
@@ -1360,16 +1350,14 @@ if (typeof module !== "undefined" && module.exports) {
       var q = input.value.trim();
       if (cfg.elsewhere && cfg.elsewhere()) { close(); return; }
       if (q.length < 2 && !force) { close(); return; }
-      var rowsFor = cfg.load ? cfg.load(q) : fetch(cfg.url ? cfg.url(q) : pickerURL(cfg.family(), q), {
+      var load = cfg.load && (!cfg.loadIf || cfg.loadIf()) ? cfg.load : null;
+      var rowsFor = load ? load(q) : fetch(cfg.url ? cfg.url(q) : pickerURL(cfg.family(), q), {
         cache: "no-store", headers: { "Accept": "application/json" }
       }).then(function (resp) {
         return resp.ok ? resp.json() : [];
       });
       rowsFor.then(function (data) {
-        var filtered = cfg.url || cfg.load ? (data || []) : applyFittable(data || []);
-        if (cfg.dropShips) {
-          filtered = filtered.filter(function (it) { return (it.kind || "") !== "ship"; });
-        }
+        var filtered = cfg.url || load ? (data || []) : applyFittable(data || []);
         render(filtered);
       }).catch(close);
     }
@@ -1431,7 +1419,7 @@ if (typeof module !== "undefined" && module.exports) {
           li.appendChild(text);
           li.appendChild(rowFacts(it));
           rows.push({ it: it, li: li });
-          if (cfg.dragRows && it.kind && it.kind !== "ship") {
+          if (cfg.dragRows && it.kind) {
             // A drag source too (the editor's pointer controller):
             // the press keeps focus in the field, the click picks.
             li.setAttribute("data-fit-pick", String(it.id));
@@ -1505,33 +1493,12 @@ if (typeof module !== "undefined" && module.exports) {
     setCharge(weapons[0], it.id);
   }
 
-  // Signed in, the ship search also finds fits: your saved ones and
-  // your in-game ones first, then other people's public fits, then
-  // ships. A fit row draws its ship's icon; picking one opens it
-  // (a public fit as your own copy), asking first when the fit on
-  // the bench has unsaved changes.
-  var searchFits = !!(shipInput && shipInput.hasAttribute("data-fit-search-fits"));
-  var shipBefore = shipInput ? shipInput.value : "";
-  if (shipInput) shipInput.addEventListener("focus", function () {
-    shipBefore = shipInput.value;
-    if (searchFits) showRecentFits();
-  });
-  // Focusing the ship search, or Open fit beside Import, lists your
-  // most recent saved fits; the ship's name is selected, so typing
-  // searches ships and fits at once. Without JS, Open fit is a link
-  // to My Loadouts.
-  function showRecentFits() {
-    fitsRecent = true;
-    window.setTimeout(function () { if (document.activeElement === shipInput) shipInput.select(); }, 0);
-    shipSearch.query(true);
-  }
-  editor.addEventListener("click", function (ev) {
-    var a = ev.target && ev.target.closest ? ev.target.closest("[data-fit-open-fit]") : null;
-    if (!a || !shipInput || !searchFits) return;
-    ev.preventDefault();
-    if (document.activeElement === shipInput) showRecentFits();
-    else shipInput.focus();
-  });
+  // Signed in, the explorer's Hulls and fits filter also finds
+  // fits: your saved ones and your in-game ones first, then other
+  // people's public fits, then hulls. A fit row draws its ship's
+  // icon; picking one opens it (a public fit as your own copy),
+  // asking first when the fit on the bench has unsaved changes.
+  var searchFits = editor.hasAttribute("data-fit-search-fits");
   function openSavedFit(fit) {
     if (fit.mine) {
       window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) + "#fit-editor" : "/fittings/?local=" + fit.id + "#fit-editor";
@@ -1551,16 +1518,19 @@ if (typeof module !== "undefined" && module.exports) {
     var by = f.author ? " · by " + f.author : "";
     return { kind: f.mine ? "fit" : "public", id: f.shipTypeId || 0, name: f.name || "Unnamed fit", label: (f.shipName || "") + by + (f.isESI ? " · in game" : ""), fit: f };
   }
-  // fitsRecent asks the next load for your most recent saved fits
-  // instead of a search: what focusing the field or Open fit shows.
-  var fitsRecent = false;
-  function loadShipsAndFits(q) {
+  // loadRecentFits lists your most recent saved fits (the explorer's
+  // Your fits branch); loadShipsAndFits searches fits and hulls.
+  function loadRecentFits() {
     var json = function (resp) { return resp.ok ? resp.json() : []; };
-    if (fitsRecent) {
-      fitsRecent = false;
-      return fetch("/fittings/mine.json?q=", { headers: { "Accept": "application/json" } })
+    return fetch("/fittings/mine.json?q=", { headers: { "Accept": "application/json" } })
         .then(json).catch(function () { return []; })
         .then(function (rows) { return (rows || []).map(fitRow); });
+  }
+  function loadShipsAndFits(q) {
+    var json = function (resp) { return resp.ok ? resp.json() : []; };
+    if (!searchFits) {
+      return fetch(pickerURL("ship", q), { cache: "no-store", headers: { "Accept": "application/json" } })
+        .then(json).catch(function () { return []; });
     }
     var ships = fetch(pickerURL("ship", q), { cache: "no-store", headers: { "Accept": "application/json" } })
       .then(json).then(function (rows) { return applyFittable(rows || []); });
@@ -1579,29 +1549,6 @@ if (typeof module !== "undefined" && module.exports) {
         labels: { ship: "Ships" },
         pick: pick
       });
-    }
-  });
-  var shipSearch = makeSuggester(shipInput, shipList, {
-    family: function () { return "ship"; },
-    kinds: searchFits ? ["fit", "public", "ship"] : ["ship"],
-    labels: { fit: "Your fits", public: "Public fits", ship: "Ships" },
-    load: searchFits ? loadShipsAndFits : undefined,
-    pick: function (it) {
-      if (it.fit) {
-        shipSearch.close();
-        if (shipInput) shipInput.value = shipBefore;
-        askLeave("replace", function () { openSavedFit(it.fit); });
-        return;
-      }
-      pushHistory();
-      state.shipTypeId = it.id;
-      state.items = [];
-      state.charges = {};
-      if (shipInput) shipInput.value = it.name;
-      markDirty();
-      simulate();
-      syncUndoButtons();
-      shipSearch.close();
     }
   });
   // The tank chart's damage sources post the fit as it stands and
@@ -1639,7 +1586,8 @@ if (typeof module !== "undefined" && module.exports) {
       renderBrowse();
       return true;
     },
-    dropShips: true,
+    load: loadShipsAndFits,
+    loadIf: function () { return modFamily === "ship"; },
     dragRows: true,
     // A pick closes the list (and the phone search panel, a no-op
     // above the band) so the fit is in view; Shift+click or
@@ -1655,7 +1603,23 @@ if (typeof module !== "undefined" && module.exports) {
       if (it) startPreview(it, li); else endPreview();
     }
   });
+  // pickEntry takes what is not fitted as a module: a hull, a saved
+  // or public fit, an implant (into its own slot). False for the rest.
+  function pickEntry(it) {
+    if (!it) return false;
+    if (it.fit) {
+      askLeave("replace", function () { openSavedFit(it.fit); });
+      return true;
+    }
+    if (it.kind === "ship") { pickShip(it); return true; }
+    if (it.kind === "implant") {
+      if (it.islot > 0) setImplant(String(it.islot), it.id);
+      return true;
+    }
+    return false;
+  }
   function pickModule(it) {
+    if (pickEntry(it)) return;
     var kind = it.kind || "";
     if (kind === "charge") { pickCharge(it); return; }
     if (kind === "high" || kind === "medium" || kind === "low" ||
@@ -1668,26 +1632,33 @@ if (typeof module !== "undefined" && module.exports) {
     addItem(it.id, 1, "cargo", true);
   }
 
-  if (famChips) {
-    famChips.addEventListener("click", function (ev) {
+  var slotChips = document.getElementById("fit-slotchips");
+  [famChips, slotChips].forEach(function (row) {
+    if (!row) return;
+    row.addEventListener("click", function (ev) {
       var b = ev.target && ev.target.closest ? ev.target.closest("button[data-fam]") : null;
       if (!b) return;
       setFamChip(b.getAttribute("data-fam"));
     });
-  }
-  // One kind filter drives the search and the Browse pane: All
-  // lists every family (the search leaves out charges, which need
-  // a weapon to land), Cargo searches any marketable item.
+  });
+  // One filter drives the search and the explorer, like the game's
+  // fitting browser: hulls and fits, modules (all, or one slot on the
+  // row under it), charges, drones with fighters, implants, or any
+  // marketable item for the cargo hold.
   function setFamChip(fam) {
-    if (!famNames[fam]) fam = "all";
+    if (!famNames[fam]) fam = "module";
     modFamily = fam;
-    if (famChips) {
-      var btns = famChips.querySelectorAll("button[data-fam]");
-      for (var i = 0; i < btns.length; i++) {
-        var on = btns[i].getAttribute("data-fam") === fam;
-        btns[i].classList.toggle("on", on);
-        btns[i].setAttribute("aria-pressed", on ? "true" : "false");
-      }
+    var mark = function (btn, on) {
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    if (famChips) famChips.querySelectorAll("button[data-fam]").forEach(function (b) {
+      var bf = b.getAttribute("data-fam");
+      mark(b, bf === fam || (bf === "module" && !!moduleFams[fam]));
+    });
+    if (slotChips) {
+      slotChips.hidden = !moduleFams[fam];
+      slotChips.querySelectorAll("button[data-fam]").forEach(function (b) { mark(b, b.getAttribute("data-fam") === fam); });
     }
     syncSearchPlaceholder();
     browseScroll = 0;
@@ -2344,17 +2315,20 @@ if (typeof module !== "undefined" && module.exports) {
   // fresh workbench, so open branches and the search survive edits.
   // Rows that will not fit now list dimmed with the reason (the
   // module search's rowReason); "Fittable only" hides them.
-  var leftPane = "fit";
+  var leftPane = "browse";
   var browseCache = {};
   var browseOpen = {};
   var browseScroll = 0;
-  var browseRackFams = { high: 1, medium: 1, low: 1, rig: 1, subsystem: 1, drone: 1, fighter: 1 };
+  var browseRackFams = { module: 1, high: 1, medium: 1, low: 1, rig: 1, subsystem: 1, drone: 1, fighter: 1 };
   var famNames = {
-    all: "modules, drones, cargo", high: "high slot modules", medium: "mid slot modules",
-    low: "low slot modules", rig: "rigs", subsystem: "subsystems", drone: "drones",
-    fighter: "fighters", charge: "ammunition and charges", any: "any item for the cargo hold"
+    ship: searchFits ? "hulls and fits" : "hulls", module: "modules", high: "high slot modules",
+    medium: "mid slot modules", low: "low slot modules", rig: "rigs", subsystem: "subsystems",
+    drone: "drones and fighters", charge: "ammunition and charges", implant: "implants",
+    any: "any item for the cargo hold"
   };
+  // With no hull on the bench the explorer is all there is.
   function browseShown() {
+    if (!state.shipTypeId) return true;
     return phoneOn() ? fitView === "browse" : leftPane === "browse";
   }
   function mountBrowse() {
@@ -2438,6 +2412,7 @@ if (typeof module !== "undefined" && module.exports) {
   // slot family, "charge", or "cargo" for anything else.
   function browseRowKind(it) {
     var k = it.kind || "";
+    if (k === "ship" || k === "fit" || k === "public" || k === "implant") return k;
     if (browseRackFams[k] || k === "charge") return k;
     return "cargo";
   }
@@ -2495,7 +2470,7 @@ if (typeof module !== "undefined" && module.exports) {
   // Rows whose kind is a rack or bay family answer to Fittable
   // only; charges and cargo never do.
   function browseFittable(rows) {
-    return (browseRackFams[modFamily] || modFamily === "all") ? applyFittable(rows) : rows;
+    return browseRackFams[modFamily] ? applyFittable(rows) : rows;
   }
   function fillLevel(ul, data) {
     ul.innerHTML = "";
@@ -2509,12 +2484,17 @@ if (typeof module !== "undefined" && module.exports) {
       btn.type = "button";
       btn.className = "fbt-toggle";
       btn.setAttribute("data-browse-group", String(g.id));
+      if (g.icon) {
+        var ic = suggestIcon(g.icon);
+        ic.classList.add("fbt-icon");
+        btn.appendChild(ic);
+      }
       var nm = document.createElement("span");
       nm.className = "fbt-name";
       nm.textContent = g.name;
       var n = document.createElement("span");
       n.className = "fbt-count";
-      n.textContent = String(g.count);
+      n.textContent = g.count ? String(g.count) : "";
       btn.appendChild(nm);
       btn.appendChild(n);
       li.appendChild(btn);
@@ -2533,7 +2513,8 @@ if (typeof module !== "undefined" && module.exports) {
     var btn = li.querySelector(".fbt-toggle");
     var sub = li.querySelector("ul");
     if (!btn || !sub) return;
-    var id = parseInt(btn.getAttribute("data-browse-group"), 10) || 0;
+    var key = btn.getAttribute("data-browse-group");
+    var id = key === "fits" ? key : parseInt(key, 10) || 0;
     var open = browseOpen[modFamily] || (browseOpen[modFamily] = {});
     var on = want === undefined ? li.getAttribute("aria-expanded") !== "true" : want;
     li.setAttribute("aria-expanded", on ? "true" : "false");
@@ -2541,7 +2522,10 @@ if (typeof module !== "undefined" && module.exports) {
     if (on) open[id] = true; else delete open[id];
     if (on && !sub.firstChild) {
       var fam = modFamily;
-      fetchBrowse(id).then(function (data) {
+      var level = id === "fits"
+        ? loadRecentFits().then(function (rows) { return { groups: [], types: rows }; })
+        : fetchBrowse(id);
+      level.then(function (data) {
         if (fam !== modFamily) return;
         fillLevel(sub, data);
         if (want === undefined) revealBranch(li);
@@ -2571,23 +2555,27 @@ if (typeof module !== "undefined" && module.exports) {
     var q = browseQuery();
     var fam = modFamily;
     if (browseHint) {
-      browseHint.textContent = fam === "any"
-        ? "Search any item to carry in the cargo hold."
+      browseHint.textContent = fam === "ship"
+        ? (state.shipTypeId ? "Tap a hull to start a new fit on it, or a fit to open it." : "Pick a hull to start fitting, or open one of your fits.")
+        : fam === "any" ? "Search any item to carry in the cargo hold."
         : fam === "charge" ? "Tap to load every weapon that takes it, or drag onto a weapon."
+        : fam === "implant" ? "Tap to plug it into its slot."
         : "Tap to fit, or drag onto an empty slot.";
     }
     if (q.length >= 2 || fam === "any") {
       browseTree.setAttribute("role", "listbox");
       browseTree.innerHTML = "";
       if (q.length < 2) return;
-      fetch(pickerURL(fam, q), { headers: { "Accept": "application/json" } }).then(function (resp) {
-        return resp.ok ? resp.json() : [];
-      }).then(function (rows) {
+      var found = fam === "ship" ? loadShipsAndFits(q)
+        : fetch(pickerURL(fam, q), { headers: { "Accept": "application/json" } }).then(function (resp) {
+          return resp.ok ? resp.json() : [];
+        });
+      found.then(function (rows) {
         if (fam !== modFamily || browseQuery() !== q) return;
         browseTree.innerHTML = "";
         rows = browseFittable(rows || []);
         rows.forEach(function (it) {
-          if (it.kind === "ship") return;
+          if (it.kind === "ship" && fam !== "ship") return;
           browseTree.appendChild(browseRow(it));
         });
         if (!browseTree.firstChild) browseEmpty(browseTree, "Nothing found. Try a different search.");
@@ -2597,6 +2585,8 @@ if (typeof module !== "undefined" && module.exports) {
     browseTree.setAttribute("role", "tree");
     fetchBrowse(0).then(function (data) {
       if (fam !== modFamily || browseQuery().length >= 2) return;
+      // Signed in, your recent fits head the hulls.
+      if (fam === "ship" && searchFits) data = { groups: [{ id: "fits", name: "Your fits" }].concat(data.groups || []), types: data.types };
       fillLevel(browseTree, data);
       browseTree.scrollTop = browseScroll;
     }).catch(function () {});
@@ -2605,7 +2595,11 @@ if (typeof module !== "undefined" && module.exports) {
   // module or drone to its rack or bay, a charge into the weapons
   // that take it, anything else to the cargo hold. On a phone the
   // pick goes back to the racks so the change is in view.
-  function pickRow(typeID, kind, name) {
+  function pickRow(typeID, kind, name, it) {
+    if (it && pickEntry(it)) {
+      if (phoneOn() && fitView === "browse" && it.kind !== "implant" && !it.fit) setFitView("radial");
+      return;
+    }
     if (kind === "charge") pickCharge({ id: typeID, name: name });
     else if (kind === "cargo") addItem(typeID, 1, "cargo", true);
     else if (!checkRestricted(typeID, name, kind)) addItem(typeID, 1, kind);
@@ -2626,7 +2620,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (!row) return;
       ev.preventDefault();
       var it = row._fitRow || {};
-      pickRow(it.id, row.getAttribute("data-kind") || "", it.name || "");
+      pickRow(it.id, row.getAttribute("data-kind") || "", it.name || "", it);
     });
   }
   // The Fit / Browse tabs ride the re-rendered fragment: one
@@ -3107,13 +3101,6 @@ if (typeof module !== "undefined" && module.exports) {
     } });
     return true;
   }
-  // Open fit lists the saved fits under the ship search on the bar,
-  // so the sheet steps aside first.
-  editor.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-headsheet-body] [data-fit-open-fit]") : null;
-    var sheet = document.getElementById("fit-headsheet");
-    if (t && sheet && window.EveSynapseModal && window.EveSynapseModal.isOpen(sheet)) window.EveSynapseModal.close(sheet);
-  }, true);
   // --- paste to import ---------------------------------------------
   // EFT text pasted anywhere on the page outside a text field opens
   // as the fit, through the Import form's own route. Replacing a
@@ -3377,9 +3364,9 @@ if (typeof module !== "undefined" && module.exports) {
   function syncSubsystemUI() {
     var wb = workbench();
     var ok = wb && wb.getAttribute("data-fit-subsystems") === "1";
-    var chip = document.querySelector('#fit-famchips button[data-fam="subsystem"]');
+    var chip = document.querySelector('#fit-slotchips button[data-fam="subsystem"]');
     if (chip) chip.hidden = !ok;
-    if (!ok && modFamily === "subsystem") setFamChip("all");
+    if (!ok && modFamily === "subsystem") setFamChip("module");
   }
 
   function fitNotice(msg, isErr, relink) {

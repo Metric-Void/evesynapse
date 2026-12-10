@@ -40,24 +40,27 @@
 
 /* --- Ship Workbench --- */
 .fw-editor { --l-gap: var(--space-3); }
-/* The fit bar: one strip (ship, fit name, the saves), the fit's
-   secondary controls folded behind the Fit details toggle, and
-   Make public on the utility row under the strip beside the
-   toggle, then opening a saved fit. Until a ship is picked the
-   bar shows only the doors (ship search, saved fits); fit.js
-   keeps fit-noship on the editor in step with the state. */
+/* The fit bar: the fit's name, who flies it, its tags and
+   description, then the saves, wrapping to a second row where they
+   do not fit on one. Hulls and saved fits open from the explorer
+   (its Hulls and fits filter), so until a ship is picked the bar
+   is empty and hides; fit.js keeps fit-noship on the editor in
+   step with the state. */
 .fw-bar { display: flex; flex-direction: column; gap: var(--space-3); }
 .fw-bar .fit-head { margin: 0; gap: var(--space-2) var(--space-3); align-items: center; }
 /* The fields give way before the buttons do: their bases are small
    and they grow into what the save row leaves, so the bar stays one
    line on a desktop screen. */
-.fw-bar .fit-head .fit-searchwrap { flex: 1 1 11rem; max-width: none; }
-.fw-bar .fit-head label:has(> #fit-name) { flex: 1 1 8rem; min-width: 0; }
-.fw-bar .fit-head #fit-name { width: 100%; }
+.fw-bar .fit-head :is(.fit-namefield, .fit-tagsfield, .fit-descfield) { min-width: 0; }
+.fw-bar .fit-head .fit-namefield { flex: 1 1 12rem; }
+.fw-bar .fit-head .fit-tagsfield { flex: 1 1 10rem; }
+.fw-bar .fit-head .fit-descfield { flex: 2 1 14rem; }
+.fw-bar .fit-head :is(.fit-namefield, .fit-tagsfield, .fit-descfield) input { width: 100%; }
+#fit-editor.fit-noship > .fw-bar { display: none; }
 .fw-bar .fit-head .fit-saverow { flex-wrap: wrap; gap: 0.4rem; }
 .fw-bar .fit-head .fit-saverow .btn { padding-inline: 0.7rem; }
 /* Who flies the fit: pilot and clone as one joined control beside
-   the ship search, never folded, since every figure on the page
+   the name, never folded, since every figure on the page
    is calculated with them. Each half carries its small caps
    label inside the frame. */
 .fw-bar .fit-pilotrow {
@@ -97,35 +100,26 @@
 .fit-switch input:checked::before { transform: translateX(0.88rem); background: var(--success); }
 .fit-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fit-switch:has(input:checked) { color: var(--text); }
-/* Description and tags: a centred popover from the Tags button beside
-   Save fit. The button carries the tag count and turns gold once the
-   fit has a description or tags. */
-.fit-about {
-  margin: auto; width: min(34rem, 92vw); padding: 0.8rem 1rem;
-  border: 1px solid var(--box-edge); border-radius: var(--r-md);
-  background: var(--surface-pane); color: var(--text);
-}
-.fit-about::backdrop { background: rgb(0 0 0 / 0.35); }
-.fit-about h2 { margin: 0 0 0.6rem; }
-.fit-about-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.7rem 0 0; font-size: var(--fs-xs); color: var(--muted); }
-/* The phone Name and save modal: the fit name across the top, the
-   buttons two to a row under it, every one the same height. */
+/* The phone Tags and sharing modal: the tags and description across
+   the top, the public switch, then the buttons two to a row, every
+   one the same height. */
 .fit-headsheet { width: min(28rem, calc(100vw - 1.5rem)); }
 .fit-headsheet-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
-.fit-headsheet-body > .fit-namefield, .fit-headsheet-body > .fit-switch { grid-column: 1 / -1; }
-/* The public switch under the name, then the six buttons in three
-   full rows. */
+.fit-headsheet-body > :is(.fit-tagsfield, .fit-descfield, .fit-switch) { grid-column: 1 / -1; }
 .fit-headsheet-body > .fit-switch { order: -1; }
-.fit-headsheet-body > .fit-namefield { order: -2; }
-.fit-headsheet-body > .fit-namefield input { width: 100%; min-height: 2.75rem; }
+.fit-headsheet-body > :is(.fit-tagsfield, .fit-descfield) { order: -2; }
+.fit-headsheet-body > :is(.fit-tagsfield, .fit-descfield) input { width: 100%; min-height: 2.75rem; }
 .fit-headsheet-body > .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 2.75rem; margin: 0; }
-.fit-tagcount:empty { display: none; }
-.fit-tagcount {
-  margin-left: 0.35rem; padding: 0 0.3rem; border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--gold) 22%, transparent);
-  font-family: var(--font-mono); font-size: var(--fs-xs);
-}
 #fit-editor.fit-noship .fit-shiponly { display: none !important; }
+/* No hull yet: the explorer alone, on its hulls, nothing of the
+   fit's own (fit.js shows the explorer pane whatever the tab). */
+#fit-editor.fit-noship .fit-wb { display: block; }
+#fit-editor.fit-noship .fit-wb > :not(.fit-cols),
+#fit-editor.fit-noship .fit-wb > .fit-cols > :not(.fit-slots),
+#fit-editor.fit-noship .fit-slots > :not(.fit-browse-slot) { display: none; }
+#fit-editor.fit-noship .fit-slots { max-width: 44rem; }
+/* The slot chips show under Modules only (fit.js). */
+.fit-slotchips[hidden] { display: none; }
 .fit-shipblock { display: flex; flex-direction: column; gap: var(--l-gap, var(--space-3)); }
 .fit-shipblock[hidden] { display: none; }
 /* Full screen: the editor over everything (the browser's full
@@ -728,6 +722,10 @@ dialog.lo-delete-modal::backdrop {
 .fbt-node[aria-expanded="true"] > .fbt-toggle::before { transform: rotate(90deg); }
 .fbt-toggle:hover { background: var(--row-hover); }
 .fbt-name { flex: 1 1 auto; min-width: 0; }
+/* A group's picture: the icon of a type under it, as the game's
+   market tree draws one. */
+.fbt-toggle { align-items: center; }
+.fbt-toggle > .fbt-icon { flex: none; width: 1.5rem; height: 1.5rem; border-radius: var(--r-xs); }
 .fbt-count { color: var(--muted); font-family: var(--font-num); font-size: var(--fs-xs); }
 /* A row is the icon beside its name and group, the facts on a line
    of their own beneath: the column is narrow. */
