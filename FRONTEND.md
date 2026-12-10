@@ -1204,6 +1204,12 @@ holds it for every page on the framework.
   canvas and again when `<html>` changes scheme, so a scheme
   re-tones the hologram by setting these three.
 - `--tap`: the smallest touch target (2.75rem).
+- Depth: `--lift` and `--focus-wash` (layout.css). `--lift` is a
+  light drop shadow for the tinted inset boxes (`.l-panel`,
+  `.l-stat`, `.kpi`), lighter than a card's because the boxes already
+  contrast with the page; a new tile class adds `box-shadow:
+  var(--lift)`. `--focus-wash` is the killboard hero's corner light,
+  used only by `.l-focus` (Page parts).
 
 ### Type roles
 
@@ -1323,6 +1329,12 @@ properties as knobs and no media queries:
   is 6 tracks with every cell at least half, under 34rem one
   column.
 - `.l-panel`: the standard solid block on the page.
+- `.l-focus`: the page's focus, the block at the top that holds what
+  the page is about (the item page's name and picture, the market
+  item's head, the fitting tool's ship bar). Once per page, never
+  lower down: it adds the accent corner wash, an accent top edge and
+  the card shadow. Add it beside the block's own classes; the wash
+  is a pseudo-element, so the block's own background stays.
 - `.l-root`: page content that belongs to the top level (summary
   cards, overview tables, banners). On a narrow page it steps
   aside once the reader goes below the console's top level (the
