@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -45,7 +46,9 @@ const (
 	fleetTagMaxLen      = 24
 	fleetTagsPerPilot   = 5
 	fleetLiveStaleAfter = 3 * time.Minute
-	fleetPollSeconds    = 20
+	// fleetLiveMaxSubs caps the open fleet streams across every fleet:
+	// a whole fleet may sit on the Composition tab at once.
+	fleetLiveMaxSubs = 2000
 )
 
 type fleetHull struct {
@@ -515,9 +518,107 @@ func (app *Application) saveFleetRead(ctx context.Context, op db.Op, comp *fleet
 	if _, err := app.queries.UpsertFleetAttendance(ctx, params); err != nil {
 		return err
 	}
-	return app.queries.UpsertOpComposition(ctx, db.UpsertOpCompositionParams{
+	rev, err := app.queries.UpsertOpComposition(ctx, db.UpsertOpCompositionParams{
 		OpID: op.ID, Payload: string(payload), ComputedAt: now.UTC(),
 	})
+	if err != nil {
+		return err
+	}
+	app.fleetLive.publish(op.ID, rev, now)
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// The fleet's live stream (livefeed.go's treatment). Every viewer sees
+// the fleet through their own rank, so an event carries no fleet: a
+// "fleet" event says the stored read changed (its revision), and the
+// page fetches its own render from the live endpoint, which applies the
+// viewer's sight; a "read" event says a read found nothing new, and the
+// page only moves its as-of time. Fleets with no open page cost nothing.
+// ---------------------------------------------------------------------------
+
+type fleetLiveSub struct {
+	ch   chan []byte
+	opID int64
+}
+
+type fleetLiveHub struct {
+	mu   sync.Mutex
+	subs map[*fleetLiveSub]struct{}
+	// last is the revision each fleet's streams were last told of.
+	last map[int64]int64
+}
+
+func (h *fleetLiveHub) subscribe(opID int64) (*fleetLiveSub, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.subs) >= fleetLiveMaxSubs {
+		return nil, false
+	}
+	if h.subs == nil {
+		h.subs = make(map[*fleetLiveSub]struct{})
+	}
+	sub := &fleetLiveSub{ch: make(chan []byte, liveFeedChanCap), opID: opID}
+	h.subs[sub] = struct{}{}
+	return sub, true
+}
+
+func (h *fleetLiveHub) unsubscribe(sub *fleetLiveSub) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.subs, sub)
+}
+
+// publish tells a fleet's open pages about a stored read: a "fleet"
+// event when its revision moved, else a "read" event with its time. A
+// full channel drops the event instead of blocking the worker.
+func (h *fleetLiveHub) publish(opID, rev int64, at time.Time) {
+	h.mu.Lock()
+	if h.last == nil {
+		h.last = make(map[int64]int64)
+	}
+	changed := h.last[opID] != rev
+	h.last[opID] = rev
+	var subs []*fleetLiveSub
+	for sub := range h.subs {
+		if sub.opID == opID {
+			subs = append(subs, sub)
+		}
+	}
+	if len(subs) == 0 {
+		delete(h.last, opID) // a page that opens later fetches on its own
+	}
+	h.mu.Unlock()
+	if len(subs) == 0 {
+		return
+	}
+	event, payload := "read", fmt.Sprintf(`{"at":%q}`, at.UTC().Format(time.RFC3339))
+	if changed {
+		event, payload = "fleet", fmt.Sprintf(`{"rev":%d}`, rev)
+	}
+	frame := sseFrame(event, []byte(payload))
+	for _, sub := range subs {
+		select {
+		case sub.ch <- frame:
+		default:
+		}
+	}
+}
+
+// handleFleetStream is GET /fleets/{id}/composition/stream: the fleet's
+// live stream, for a viewer who may see its Composition tab.
+func (app *Application) handleFleetStream(w http.ResponseWriter, r *http.Request) {
+	op, _, _, _, ok := app.liveFleetFromURL(w, r, true)
+	if !ok {
+		return
+	}
+	sub, ok := app.fleetLive.subscribe(op.ID)
+	if !ok {
+		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
+		return
+	}
+	defer app.fleetLive.unsubscribe(sub)
+	serveSSE(w, r, sub.ch)
 }
 
 // ---------------------------------------------------------------------------
@@ -544,12 +645,11 @@ type fleetLiveView struct {
 	CanEdit     bool // runs this fleet and is in it: sets roles and tags
 	Reading     bool // a read of the fleet exists, whether or not the viewer is in it
 	Stale       bool
-	Polling     bool
+	Live        bool // the page holds the fleet's stream open until the fleet closes
 	AsOf        string
 	AsOfRaw     string
 	Status      string
 	Notes       []string
-	PollSeconds int
 	Comp        *fleetComposition
 	RoleBar     []fleetRoleSegment
 	RoleSummary string
@@ -572,7 +672,8 @@ type fleetLiveView struct {
 	InviteGrant  string
 	InviteAction string
 	Roles        []string
-	LiveURL      string
+	LiveURL      string // the viewer's own render of the fleet (fragment)
+	StreamURL    string // the fleet's live stream: says when to fetch LiveURL again
 	// TryURL is set on the demo's live fleet: the commander tools answer
 	// from there and store nothing.
 	TryURL      string
@@ -1035,9 +1136,13 @@ func (app *Application) fleetLiveFor(ctx context.Context, op db.Op, v fleetViewe
 	view := &fleetLiveView{
 		ID: op.ID, Title: op.Title, Full: live.sight.All, CanManage: a.Manage,
 		CanEdit: a.Manage && live.sight.In, Reading: live.row != nil, Roles: opFleetRoles,
-		Polling: fleetLiveOpen(op, now),
-		LiveURL: fleetCompositionPath(op.ID) + "/live", PollSeconds: fleetPollSeconds,
-		Page: 1, Pages: 1,
+		// The stream stays open until the fleet closes, not only inside its
+		// read window: a commander who opens the tab early sees the fleet
+		// arrive with its first read.
+		Live:      !op.CancelledAt.Valid && now.Before(opEnd(op).Add(opCaptureTail)),
+		LiveURL:   fleetCompositionPath(op.ID) + "/live",
+		StreamURL: fleetCompositionPath(op.ID) + "/stream",
+		Page:      1, Pages: 1,
 		ViewerChars: make(map[int64]bool, len(v.Characters)),
 	}
 	for _, c := range v.Characters {
@@ -1049,7 +1154,7 @@ func (app *Application) fleetLiveFor(ctx context.Context, op db.Op, v fleetViewe
 	}
 	// A refresh would take a demo visitor's changes off the page.
 	if isDemoFleet(op) && app.sessionIsDemo(ctx) {
-		view.Polling, view.TryURL = false, fleetCompositionPath(op.ID)+"/try"+q.query()
+		view.Live, view.TryURL = false, fleetCompositionPath(op.ID)+"/try"+q.query()
 	}
 	if a.Manage {
 		view.Status, view.Notes = app.fleetCaptureStatus(ctx, op, now, live.comp.Pilots, live.sight)
@@ -1314,10 +1419,13 @@ func (app *Application) handleFleetPilot(w http.ResponseWriter, r *http.Request)
 		logging.Errorf("fleets: composition of %d: %v", op.ID, err)
 		return
 	}
-	if _, err := app.queries.UpdateOpCompositionAt(ctx, db.UpdateOpCompositionAtParams{
+	if n, err := app.queries.UpdateOpCompositionAt(ctx, db.UpdateOpCompositionAtParams{
 		OpID: op.ID, Payload: string(payload), Revision: row.Revision,
 	}); err != nil {
 		logging.Errorf("fleets: update composition of %d: %v", op.ID, err)
+	} else if n > 0 {
+		// The other commanders' pages show the change.
+		app.fleetLive.publish(op.ID, row.Revision+1, row.ComputedAt)
 	}
 	app.flash(ctx, "Saved "+comp.Members[at].Name+".")
 }

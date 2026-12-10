@@ -1580,13 +1580,16 @@ func (q *Queries) UpsertFleetAttendance(ctx context.Context, arg UpsertFleetAtte
 	return result.RowsAffected(), nil
 }
 
-const upsertOpComposition = `-- name: UpsertOpComposition :exec
+const upsertOpComposition = `-- name: UpsertOpComposition :one
 INSERT INTO op_composition (op_id, payload, revision, computed_at)
 VALUES ($1, $2, 1, $3)
 ON CONFLICT (op_id) DO UPDATE SET
     payload     = excluded.payload,
-    revision    = op_composition.revision + 1,
+    revision    = CASE WHEN op_composition.payload = excluded.payload
+                       THEN op_composition.revision
+                       ELSE op_composition.revision + 1 END,
     computed_at = excluded.computed_at
+RETURNING revision
 `
 
 type UpsertOpCompositionParams struct {
@@ -1595,9 +1598,13 @@ type UpsertOpCompositionParams struct {
 	ComputedAt time.Time `json:"computed_at"`
 }
 
-func (q *Queries) UpsertOpComposition(ctx context.Context, arg UpsertOpCompositionParams) error {
-	_, err := q.db.Exec(ctx, upsertOpComposition, arg.OpID, arg.Payload, arg.ComputedAt)
-	return err
+// The revision moves only when the fleet changed, so an open page
+// refetches only then; computed_at moves with every read.
+func (q *Queries) UpsertOpComposition(ctx context.Context, arg UpsertOpCompositionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertOpComposition, arg.OpID, arg.Payload, arg.ComputedAt)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const upsertOpSignup = `-- name: UpsertOpSignup :exec

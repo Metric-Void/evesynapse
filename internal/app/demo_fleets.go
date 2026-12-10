@@ -1278,7 +1278,7 @@ func (app *Application) handleFleetExample(w http.ResponseWriter, r *http.Reques
 	}
 	live.sight = live.comp.sightFor([]int64{op.FcCharacterID})
 	view := app.fleetLiveFor(ctx, op, fleetViewer{}, fleetAccess{}, live, fleetListQuery{}, now)
-	view.Polling, view.TryURL, view.CanEdit, view.CanManage = false, "", false, false
+	view.Live, view.TryURL, view.CanEdit, view.CanManage = false, "", false, false
 	for i := range view.Structure {
 		plainFleetUnit(&view.Structure[i])
 	}
