@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.8.8] - 2026-12-08
+## [v1.0.8.9] - 2026-12-10
+
+Automated build of EveSynapse v1.0.8.9. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Run fleet remote repairs in the tank under fire by @natemsz in #843
+* Give the page's focus block the killboard glow and tiles a lift by @natemsz in #842
+* Show the hull, its fighters and its specialty bays in the info drawer by @natemsz in #841
+* Open every select's choices in the styled list, filterable when long by @natemsz in #840
+* Chart time to lock from the Lock range tile by @natemsz in #838
+* Model fleet effects acting on a fit, friendly and hostile by @natemsz in #837
+* Chart the tank under fire, repairs running on the capacitor by @natemsz in #836
+* Let the slots column grow to the stats' width in wide full screen by @natemsz in #835
+* Model damage against a custom target in Damage at range by @natemsz in #834
+* Chart the capacitor over time from the Capacitor panel by @natemsz in #832
+* Put fit details where people look by @natemsz in #831
+* Fit more of the fitting tool on one screen by @natemsz in #830
+* Size and place server markup with classes so pages lay out with JS off by @natemsz in #829
+* Fitting hologram: the hull in the ring, drawn from an embedded bake by @natemsz in #828
+* Update Go to 1.27.5 and refresh dependencies by @miko in #824
+
+### 🐛 Bug Fixes
+* Draw the accent from the theme token instead of fixed ember values by @natemsz in #845
+* Make the 3D ship switch a settings row that saves on click, demo included by @natemsz in #833
+* Cut the kill leaderboard, movers ranking and abyssal probe read costs by @natemsz in #826
+* Fix slow pilot kill lookups, a contract deadlock and query hot spots by @natemsz in #825
+
+### 🧰 Maintenance & Dependencies
+* Move the fitting tool's drag and drop and save buttons out of fit.js by @natemsz in #844
+
+## [v1.0.8.8]
 
 Automated build of EveSynapse v1.0.8.8. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
