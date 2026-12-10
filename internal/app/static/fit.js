@@ -2329,7 +2329,7 @@ if (typeof module !== "undefined" && module.exports) {
     ship: searchFits ? "hulls and fits" : "hulls", module: "modules", high: "high slot modules",
     medium: "mid slot modules", low: "low slot modules", rig: "rigs", subsystem: "subsystems",
     drone: "drones and fighters", charge: "ammunition and charges", implant: "implants",
-    any: "any item for the cargo hold"
+    any: "cargo: ammo, drones, refits, fuel"
   };
   // With no hull on the bench the explorer is all there is.
   function browseShown() {
@@ -2562,15 +2562,14 @@ if (typeof module !== "undefined" && module.exports) {
     if (browseHint) {
       browseHint.textContent = fam === "ship"
         ? (state.shipTypeId ? "Tap a hull to start a new fit on it, or a fit to open it." : "Pick a hull to start fitting, or open one of your fits.")
-        : fam === "any" ? "Search any item to carry in the cargo hold."
+        : fam === "any" ? "Tap to put it in the cargo hold, or search."
         : fam === "charge" ? "Tap to load every weapon that takes it, or drag onto a weapon."
         : fam === "implant" ? "Tap to plug it into its slot."
         : "Tap to fit, or drag onto an empty slot.";
     }
-    if (q.length >= 2 || fam === "any") {
+    if (q.length >= 2) {
       browseTree.setAttribute("role", "listbox");
       browseTree.innerHTML = "";
-      if (q.length < 2) return;
       var found = fam === "ship" ? loadShipsAndFits(q)
         : fetch(pickerURL(fam, q), { headers: { "Accept": "application/json" } }).then(function (resp) {
           return resp.ok ? resp.json() : [];
