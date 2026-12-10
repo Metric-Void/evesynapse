@@ -1249,3 +1249,13 @@ html:not(.js) .fit-panel-more { display: none; }
 .fit-share-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; height: auto; padding: var(--space-2) var(--space-3); text-align: left; white-space: normal; }
 .fit-share-opt small { font-size: var(--fs-xs); text-transform: none; letter-spacing: 0; color: var(--muted); }
 .fit-share-err { margin: var(--space-2) 0 0; color: var(--v-bad, #ff7a5c); font-size: var(--fs-sm); }
+
+/* The chip buttons (remove, info, steps) are tap and click targets
+   first: a 1.75rem floor with the glyph centered and readable. The
+   phone racks raise it further (fit.css). */
+.fw .fit-chip-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; font-size: var(--fs-md); }
+/* The × that empties a slot or closes a window: the glyph sits small
+   in the display face, so it draws larger in its target. */
+.fw :is([data-fit-imp-clear], [data-fit-ammo-clear]),
+.fit-win .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
+.fit-win .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
