@@ -116,9 +116,10 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{range .BayGroups}}{{if and (eq .Key "drone") .Short}}<button type="button" class="fit-vcorner fit-vc-br{{if .Over}} fit-over{{end}}" popovertarget="fit-win-drone" aria-haspopup="dialog" title="Drones: {{.Short}}" data-tip-hover data-tip-name="Drones" data-tip-sub="{{.Note}}" data-tip-lines="In use|{{.Short}}{{if .Over}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "drones"}}<span class="fit-vc-k">Drones</span></span><b>{{.Short}}</b>{{if .Fill}}<span class="fit-vc-gauge"><span class="{{geo "w" .Fill}}"></span></span>{{end}}</button>{{end}}{{end}}
   </div>
 </div>
-{{/* Fitting under the ring, as a rack card: powergrid, CPU,
-     calibration and the hardpoints as bars, the slots in use beside
-     the heading. */}}
+{{/* Under the ring: the hardpoint and calibration tiles, then the
+     Fitting card, a rack card of powergrid and CPU bars with the
+     slots in use beside its heading. */}}
+{{with .Stats}}<div class="fit-tiles">{{range .Tiles}}<div class="fit-tile{{if .Over}} over{{end}}"><span>{{.Label}}</span><strong>{{.Value}}</strong></div>{{end}}</div>{{end}}
 {{with .Stats}}<section class="fit-group fit-fitting-group" aria-label="Fitting">
   <h4><span>Fitting</span> <small class="fit-count prose-figs{{if .SlotsOver}} fit-over{{end}}">{{.SlotLine}}</small></h4>
   <div class="fit-drone-gauges">

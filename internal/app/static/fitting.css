@@ -188,7 +188,7 @@ html.fit-full-open { overflow: hidden; }
   /* The stats keep their 34rem first. Past that, the middle column
      holds the ring's own size (its cell's height under the module
      search, less the bay row and the notice row when there are any,
-     and the 14.5rem of buttons and the Fitting card under it), and
+     and the 14.5rem of buttons, tiles and Fitting card), and
      the slots grow from
      24rem toward the stats' width with whatever the ring leaves.
      A tight screen lays out as it always did. */
