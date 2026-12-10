@@ -99,8 +99,12 @@
     if (face) return inRing(face, x, y) ? { el: face, ring: true } : { el: face, none: true };
     return { off: true };
   }
+  // The closed cargo and drone windows take drops on their corner
+  // buttons; the drone one takes fighters too (one window holds both).
   function cornerTarget(corner) {
-    if (corner.getAttribute("popovertarget") === "fit-win-cargo") return { el: corner, group: true, family: "cargo" };
+    var win = corner.getAttribute("popovertarget");
+    if (win === "fit-win-cargo") return { el: corner, group: true, family: "cargo" };
+    if (win === "fit-win-drone") return { el: corner, group: true, family: "drone", bays: true };
     return { el: corner, none: true };
   }
   function inRing(face, x, y) {
@@ -127,7 +131,7 @@
       if (t.group && t.family === "cargo") return { act: function () { B.addItem(id, 1, "cargo", true); } };
       return { why: "Drop it on a module that loads it" };
     }
-    var fam = t.family;
+    var fam = t.bays && d.family === "fighter" ? "fighter" : t.family;
     if (t.group && fam === "cargo") {
       if (d.origin === "fit") return { act: function () { B.moveToCargo(id); } };
       if (d.origin === "new") return { act: function () { B.addItem(id, 1, "cargo", true); } };

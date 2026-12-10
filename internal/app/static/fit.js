@@ -2713,8 +2713,9 @@ if (typeof module !== "undefined" && module.exports) {
   function tipToggleKey(slot) {
     return slot.getAttribute("data-v-index") + ":" + (slot.getAttribute("data-v-family") || "");
   }
-  // Jumps to a weapon's ammunition search (from its slot badge),
-  // which opens on everything the weapon takes.
+  // Jumps to a weapon's ammunition search (from its slot badge on
+  // the ring or its rack row), which opens on everything the weapon
+  // takes. The charges window opens beside that slot.
   function jumpToCharge(weaponID, index) {
     var input = editor.querySelector('[data-fit-ammo-for="' + weaponID + '"]');
     if (index >= 0 && splitShown(String(weaponID))) {
@@ -2722,7 +2723,17 @@ if (typeof module !== "undefined" && module.exports) {
     }
     if (!input) return;
     closeTip();
-    if (input.scrollIntoView) input.scrollIntoView({ block: "center" });
+    var win = input.closest ? input.closest(".fit-win") : null;
+    if (win && win.showPopover) {
+      winAnchor[win.id] = '.fit-vslot[data-fit-vslot="' + weaponID + '"][data-v-ordinal="' + Math.max(0, index) + '"]';
+      if (!win.matches(":popover-open")) {
+        try { win.showPopover(); } catch (e) { /* not a popover here */ }
+      }
+      // Placed now, not on the toggle event, so the field can take focus.
+      placeWin(win);
+      win.classList.add("is-placed");
+    }
+    if (input.scrollIntoView) input.scrollIntoView({ block: "nearest" });
     try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (e2) {} }
     var row = input.closest ? input.closest(".fit-imp") : null;
     if (!row) return;
@@ -3229,16 +3240,22 @@ if (typeof module !== "undefined" && module.exports) {
   // room below it; above the button only when that room is small. The button shows the
   // window is open. A re-render reopens what was open, so the cargo
   // window stays up while modules are dragged into it.
+  // The charges window has no corner: it opens beside the slot whose
+  // badge was clicked (winAnchor holds that slot's selector, so a
+  // re-render finds the new one).
+  var winAnchor = {};
   function winButton(win) {
     return editor.querySelector('.fit-vcorner[popovertarget="' + win.id + '"]');
   }
   function placeWin(win) {
-    var btn = winButton(win);
+    var slot = winAnchor[win.id] ? editor.querySelector(winAnchor[win.id]) : null;
+    var btn = slot || winButton(win);
     if (!btn) return;
     var b = btn.getBoundingClientRect();
     win.style.maxHeight = "";
     var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
     var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    if (slot && placeBeside(win, b, w, h, vw, vh, gap, pad)) return;
     var right = btn.classList.contains("fit-vc-tr") || btn.classList.contains("fit-vc-br");
     var left = right ? b.right - w : b.left;
     var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
@@ -3260,6 +3277,24 @@ if (typeof module !== "undefined" && module.exports) {
     win.style.margin = "0";
     win.style.left = Math.round(left) + "px";
     win.style.top = Math.round(top) + "px";
+  }
+  // placeBeside puts a window level with a ring slot, outward from
+  // the ring (right of a slot on its right half), when that side has
+  // the room; false leaves it to the corner rule (under the slot).
+  function placeBeside(win, b, w, h, vw, vh, gap, pad) {
+    var face = editor.querySelector(".fit-visual");
+    var f = face ? face.getBoundingClientRect() : b;
+    var rightSide = b.left + b.width / 2 >= f.left + f.width / 2;
+    var left = rightSide ? b.right + gap : b.left - gap - w;
+    if (left < pad || left + w > vw - pad) return false;
+    h = Math.min(h, vh - 2 * pad);
+    win.style.maxHeight = Math.floor(h) + "px";
+    var top = Math.max(pad, Math.min(b.top + b.height / 2 - h / 2, vh - h - pad));
+    win.style.inset = "auto";
+    win.style.margin = "0";
+    win.style.left = Math.round(left) + "px";
+    win.style.top = Math.round(top) + "px";
+    return true;
   }
   function reopenWins(ids) {
     ids.forEach(function (id) {

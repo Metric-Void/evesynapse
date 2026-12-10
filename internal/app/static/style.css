@@ -4642,6 +4642,13 @@ look, none of its affordances. */
   padding: 0;
 }
 .fit-vslot .fit-vammo img { width: 100%; height: 100%; pointer-events: none; }
+/* An unloaded weapon's badge: a plus to load one from the ring. */
+.fit-vslot .fit-vammo-empty {
+  display: flex; align-items: center; justify-content: center;
+  border-style: dashed; box-shadow: none;
+  color: var(--muted); font-size: var(--fs-2xs); line-height: 1;
+}
+.fit-vslot .fit-vammo-empty:hover { color: var(--accent); border-color: var(--accent); }
 /* Every add/remove flashes its target. */
 @keyframes fit-flash {
   0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring-hi) 95%, transparent), 0 0 20px color-mix(in srgb, var(--ring) 85%, transparent); }
