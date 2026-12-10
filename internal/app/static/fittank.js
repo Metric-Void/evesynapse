@@ -328,6 +328,14 @@ var FitTank = (function () {
       var cap = el("p", "fit-ramp-sum fit-over", "The capacitor runs too low for a repairer after " + secs(data.capDryAt) + "; from then the repairs only run as the capacitor allows.");
       sum.appendChild(cap);
     }
+    // Fleet effects' remote repairers, in the figures and the run.
+    var fleet = data.layers.filter(function (l) { return l.remote > 0; }).map(function (l) {
+      return one(l.remote) + " EHP/s to the " + l.label.toLowerCase();
+    });
+    if (fleet.length) {
+      var last = fleet.pop();
+      sum.appendChild(el("p", "fit-ramp-sum", "Fleet repairs add " + (fleet.length ? fleet.join(", ") + " and " : "") + last + "."));
+    }
   }
 
   function layerRows() {

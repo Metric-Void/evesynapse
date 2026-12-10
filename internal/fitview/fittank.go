@@ -19,9 +19,11 @@ const (
 // FitTankLayer is one layer of the ship under fire: its hit points,
 // its effective hit points against the damage mix, what repairs it a
 // second at best (shield: the recharge's peak plus boosters, every
-// repairer cycling) in hit points and in effective hit points, what
-// the repairers keep up over a long fight on the capacitor (Held,
-// effective hit points a second), and when it broke (0: it held).
+// repairer cycling, fleet repairs included) in hit points and in
+// effective hit points, the part of that the fleet's remote repairers
+// give (Remote, effective hit points a second), what the repairers
+// keep up over a long fight on the capacitor (Held, effective hit
+// points a second), and when it broke (0: it held).
 type FitTankLayer struct {
 	Key     string  `json:"key"`
 	Label   string  `json:"label"`
@@ -29,6 +31,7 @@ type FitTankLayer struct {
 	EHP     float64 `json:"ehp"`
 	Rep     float64 `json:"rep"`
 	Tank    float64 `json:"tank"`
+	Remote  float64 `json:"remote"`
 	Held    float64 `json:"held"`
 	BrokeAt float64 `json:"brokeAt"`
 }
@@ -76,7 +79,10 @@ var fitOmni = fit.DamageMix{EM: 1, Thermal: 1, Kinetic: 1, Explosive: 1}
 // FitTank simulates the fit under a steady stream of damage of the
 // given mix (any scale) at dps raw damage a second. Damage takes the
 // shield, then the armor, then the hull; the shield's own recharge
-// (peaking at a quarter full) works on the shield. The repairers run
+// (peaking at a quarter full) works on the shield. Fleet effects act
+// as they would in the fight: remote repairers cycle from the start,
+// each repair landing as its cycle ends, and neutralizers and
+// transmitters drain or fill the capacitor. The repairers run
 // on the capacitor alongside every other cycling module, as the cap
 // chart flies them: each starts a cycle once its layer is missing a
 // cycle's repair and the capacitor holds what the cycle needs, a shield booster's repair
@@ -111,7 +117,8 @@ func FitTank(res *fit.Result, mix fit.DamageMix, dps float64) *FitTankData {
 	}
 	full := [3]float64{res.ShieldHP, res.ArmorHP, res.HullHP}
 	k := [3]float64{share(res.ShieldHP, res.ShieldEHP), share(res.ArmorHP, res.ArmorEHP), share(res.HullHP, res.HullEHP)}
-	rep := [3]float64{res.ShieldBoostRate, res.ArmorRepairRate, res.HullRepairRate}
+	remote := [3]float64{res.IncomingShieldRate, res.IncomingArmorRate, res.IncomingHullRate}
+	rep := [3]float64{res.ShieldBoostRate + remote[0], res.ArmorRepairRate + remote[1], res.HullRepairRate + remote[2]}
 	labels := [3][2]string{{"shield", "Shield"}, {"armor", "Armor"}, {"hull", "Hull"}}
 	held := fitTankSim(res, k, full, 0, fitTankHorizon, true).held
 	for i := range full {
@@ -120,8 +127,11 @@ func FitTank(res *fit.Result, mix fit.DamageMix, dps float64) *FitTankData {
 			best += res.ShieldRegenPeak
 			kept += res.ShieldRegenPeak
 		}
+		// The run's steps can land a cycle a step early; what is kept
+		// never beats the best.
+		kept = math.Min(kept, best)
 		data.Layers = append(data.Layers, FitTankLayer{Key: labels[i][0], Label: labels[i][1], HP: math.Round(full[i]),
-			EHP: math.Round(full[i] / k[i]), Rep: round1(best), Tank: round1(best / k[i]), Held: round1(kept / k[i])})
+			EHP: math.Round(full[i] / k[i]), Rep: round1(best), Tank: round1(best / k[i]), Remote: round1(remote[i] / k[i]), Held: round1(kept / k[i])})
 	}
 
 	run := fitTankSim(res, k, full, data.DPS, fitTankHorizon, false)
@@ -267,6 +277,16 @@ func fitTankSim(res *fit.Result, k, full [3]float64, dps, end float64, sustained
 		for pass := 0; pass < 2; pass++ {
 			for i, c := range cycles {
 				if (pass == 0) != (c.Inject > 0) || t+1e-9 < next[i] {
+					continue
+				}
+				// A fleet mate's remote repairer cycles on its own
+				// capacitor from the start, its repair landing as each
+				// cycle ends.
+				if c.Remote {
+					if c.Repair > 0 {
+						due[i] = t + c.Cycle
+					}
+					next[i] += c.Cycle
 					continue
 				}
 				// Another ship's neutralizer or transmitter cycles on
