@@ -1175,12 +1175,10 @@ holds it for every page on the framework.
   canvas and again when `<html>` changes scheme, so a scheme
   re-tones the hologram by setting these three.
 - `--tap`: the smallest touch target (2.75rem).
-- Depth: `--lift`, `--top-glow` and `--focus-wash` (layout.css).
-  `--lift` is a light drop shadow for the tinted inset boxes
-  (`.l-panel`, `.l-stat`, `.kpi`), lighter than a card's because
-  the boxes already contrast with the page. `--top-glow` is a 1px
-  accent highlight along a tile's top inner edge, on `.l-stat` and
-  `.kpi`. A new tile class adds both: `box-shadow: var(--top-glow),
+- Depth: `--lift` and `--focus-wash` (layout.css). `--lift` is a
+  light drop shadow for the tinted inset boxes (`.l-panel`,
+  `.l-stat`, `.kpi`), lighter than a card's because the boxes already
+  contrast with the page; a new tile class adds `box-shadow:
   var(--lift)`. `--focus-wash` is the killboard hero's corner light,
   used only by `.l-focus` (Page parts).
 

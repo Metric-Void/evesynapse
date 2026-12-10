@@ -50,14 +50,12 @@
   --hairline: var(--box-edge);
   --sel-bg: color-mix(in srgb, var(--accent) 13%, transparent);
   --sel-edge: var(--accent);
-  /* Depth (FRONTEND.md "Depth and glow"). --lift raises a light
+  /* Depth (FRONTEND.md Tokens, "Depth"). --lift raises a light
      inset box off the page: the cards' drop shadow at a fraction of
-     its weight, since the tinted boxes already contrast. --top-glow
-     is a 1px accent highlight along a tile's top inner edge.
+     its weight, since the tinted boxes already contrast.
      --focus-wash is the killboard hero's corner light, for the one
      .l-focus block at the top of a page. */
   --lift: 0 1px 1px rgba(0, 0, 0, 0.18), 0 6px 14px -8px rgba(0, 0, 0, 0.55);
-  --top-glow: inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent);
   --focus-wash: radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%);
   /* The sub-nav's height, and the line in-page sticky bars park
      on: under the top bar and the sub-nav together. */
@@ -469,7 +467,7 @@ html[data-scheme] .subnav a.active { color: var(--sch-hi); }
 /* Stat tile: a labelled figure with a line under it. A tile that
    links filters the page; .on marks the filter in force. Rows of
    them sit in .l-tiles. */
-.l-stat { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-inset); box-shadow: var(--top-glow), var(--lift); color: var(--text); text-decoration: none; container-type: inline-size; }
+.l-stat { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-inset); box-shadow: var(--lift); color: var(--text); text-decoration: none; container-type: inline-size; }
 a.l-stat:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); text-decoration: none; }
 .l-stat.on { border-color: var(--sel-edge); background: var(--sel-bg); }
 
