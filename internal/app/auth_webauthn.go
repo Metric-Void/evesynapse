@@ -145,8 +145,11 @@ func (app *Application) webauthnUserFor(ctx context.Context, userID int64, name 
 	}
 	for _, row := range rows {
 		u.credentials = append(u.credentials, webauthn.Credential{
-			ID:        row.CredentialID,
-			PublicKey: row.PublicKey,
+			ID:                row.CredentialID,
+			PublicKey:         row.PublicKey,
+			Flags:             webauthn.NewCredentialFlags(protocol.AuthenticatorFlags(row.CredentialFlags)),
+			Transport:         splitTransports(row.Transports),
+			AttestationFormat: row.AttestationFormat,
 			Authenticator: webauthn.Authenticator{
 				SignCount: uint32(row.SignCount),
 			},
@@ -369,6 +372,18 @@ func joinTransports(transports []protocol.AuthenticatorTransport) string {
 		parts = append(parts, string(t))
 	}
 	return strings.Join(parts, ",")
+}
+
+func splitTransports(value string) []protocol.AuthenticatorTransport {
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	transports := make([]protocol.AuthenticatorTransport, len(parts))
+	for i, part := range parts {
+		transports[i] = protocol.AuthenticatorTransport(part)
+	}
+	return transports
 }
 
 // signCountOK rejects a cloned-key signal: an assertion whose
@@ -687,6 +702,7 @@ func (app *Application) handleFactorFinish(w http.ResponseWriter, r *http.Reques
 	}
 	cred, err := rp.FinishLogin(user, session, r)
 	if err != nil {
+		logging.Warnf("2fa: verify assertion for user %d: %v", userID, err)
 		fail()
 		return
 	}
@@ -702,10 +718,11 @@ func (app *Application) handleFactorFinish(w http.ResponseWriter, r *http.Reques
 		fail()
 		return
 	}
-	if err := app.queries.UpdateWebAuthnCredentialSignCount(ctx, db.UpdateWebAuthnCredentialSignCountParams{
+	if err := app.queries.UpdateWebAuthnCredentialState(ctx, db.UpdateWebAuthnCredentialStateParams{
 		CredentialID: cred.ID, SignCount: int64(cred.Authenticator.SignCount),
+		CredentialFlags: int32(cred.Flags.ProtocolValue()),
 	}); err != nil {
-		logging.Errorf("2fa: store sign count for user %d: %v", userID, err)
+		logging.Errorf("2fa: store credential state for user %d: %v", userID, err)
 	}
 	app.logFactorEvent(ctx, userID, factorEventAssertOK)
 	app.satisfyFactor(ctx)
@@ -852,6 +869,7 @@ func (app *Application) finishRegistrationFor(ctx context.Context, r *http.Reque
 		SignCount:         int64(cred.Authenticator.SignCount),
 		Transports:        joinTransports(cred.Transport),
 		AttestationFormat: cred.AttestationFormat,
+		CredentialFlags:   int32(cred.Flags.ProtocolValue()),
 		Name:              name,
 	}); err != nil {
 		return false, err

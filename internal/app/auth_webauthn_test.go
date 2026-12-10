@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	db "evesynapse/internal/db/sqlc"
@@ -110,6 +111,7 @@ type virtualKey struct {
 	priv      *ecdsa.PrivateKey
 	credID    []byte
 	signCount uint32
+	flags     byte // Additional authenticator flags (BE/BS for synced passkeys).
 }
 
 func newVirtualKey(t *testing.T) *virtualKey {
@@ -149,7 +151,7 @@ func (k *virtualKey) attestationObject(t *testing.T, rpID string) []byte {
 	t.Helper()
 	rpHash := sha256.Sum256([]byte(rpID))
 	authData := append([]byte{}, rpHash[:]...)
-	authData = append(authData, 0x45) // UP, UV, AT
+	authData = append(authData, 0x45|k.flags) // UP, UV, AT, optional BE/BS
 	authData = append(authData, 0, 0, 0, 0)
 	authData = append(authData, make([]byte, 16)...) // AAGUID
 	var l [2]byte
@@ -188,7 +190,7 @@ func (k *virtualKey) assertionBody(t *testing.T, challengeB64, rpID, origin stri
 	k.signCount = count
 	rpHash := sha256.Sum256([]byte(rpID))
 	authData := append([]byte{}, rpHash[:]...)
-	authData = append(authData, 0x05) // UP, UV
+	authData = append(authData, 0x05|k.flags) // UP, UV, optional BE/BS
 	var c [4]byte
 	binary.BigEndian.PutUint32(c[:], count)
 	authData = append(authData, c[:]...)
@@ -634,6 +636,103 @@ func TestFactorFailuresEndSession(t *testing.T) {
 		if alive[i] != want {
 			t.Fatalf("failure %d: alive %v, want %v", i+1, alive[i], want)
 		}
+	}
+}
+
+// Synced passkeys set BE/BS, unlike device-bound security keys.
+// Each assertion reloads the credential from the database, not the
+// registration result held in memory.
+func TestFactorBackupEligiblePasskeys(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags byte
+		qr    bool
+	}{
+		{"device-bound", 0, false},
+		{"backup-eligible", 0x08, false},
+		{"backed-up", 0x18, false},
+		{"qr-backed-up", 0x18, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			app, _, q := buildCorpTestApp(t, &countingTransport{})
+			userID := factorTestUser(t, q)
+			var jar factorJar
+			factorAuthedSession(t, app, &jar, userID, nil)
+			key := newVirtualKey(t)
+			key.flags = tc.flags
+			rr := serveFactor(t, app, &jar, app.handleSecurityKeysBegin, factorJSONRequest("/settings/security/keys/begin", map[string]string{"name": tc.name}))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("register begin: %d %s", rr.Code, rr.Body.String())
+			}
+			rr = serveFactor(t, app, &jar, app.handleSecurityKeysFinish, factorJSONRequest("/settings/security/keys/finish", key.registrationBody(t, decodeChallenge(t, rr.Body.Bytes()), "example.com", "https://example.com")))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("register finish: %d %s", rr.Code, rr.Body.String())
+			}
+			stored, err := q.GetWebAuthnCredential(ctx, key.credID)
+			if err != nil || byte(stored.CredentialFlags) != 0x45|tc.flags {
+				t.Fatalf("registration flags not stored: %+v, %v", stored, err)
+			}
+			assert := func() *httptest.ResponseRecorder {
+				t.Helper()
+				if tc.qr {
+					user, err := app.webauthnUserFor(ctx, userID, tc.name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					rp, err := webauthnFor(factorJSONRequest("/", nil))
+					if err != nil {
+						t.Fatal(err)
+					}
+					options, session, err := rp.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationRequired))
+					if err != nil {
+						t.Fatal(err)
+					}
+					const token, code = "test-qr-token-for-passkey-flags", "123456"
+					app.webauthnQR.put(qrDigest(token), &webauthnQRHandoff{
+						userID: userID, mode: "factor", stage: "assert",
+						code: code, codeOK: true, session: session,
+						expires: time.Now().Add(time.Minute),
+					}, time.Now())
+					req := factorJSONRequest("/auth/factor/qr/device/verify", key.assertionBody(t, options.Response.Challenge.String(), "example.com", "https://example.com", 0))
+					req.Header.Set("X-Evesynapse-QR-Token", token)
+					req.Header.Set("X-Evesynapse-QR-Code", code)
+					return serveFactor(t, app, &jar, app.handleWebAuthnQRDeviceVerify, req)
+				}
+				rr := serveFactor(t, app, &jar, app.handleFactorBegin, factorJSONRequest("/auth/factor/begin", nil))
+				if rr.Code != http.StatusOK {
+					t.Fatalf("assert begin: %d %s", rr.Code, rr.Body.String())
+				}
+				return serveFactor(t, app, &jar, app.handleFactorFinish, factorJSONRequest("/auth/factor/finish", key.assertionBody(t, decodeChallenge(t, rr.Body.Bytes()), "example.com", "https://example.com", 0)))
+			}
+			for range 2 {
+				// Backup state may change, but eligibility must not.
+				if tc.flags&0x08 != 0 {
+					key.flags ^= 0x10
+				}
+				// Synced passkeys commonly do not implement a counter.
+				rr = assert()
+				if rr.Code != http.StatusOK {
+					t.Fatalf("assert finish: %d %s", rr.Code, rr.Body.String())
+				}
+				stored, err = q.GetWebAuthnCredential(ctx, key.credID)
+				if err != nil || byte(stored.CredentialFlags) != 0x05|key.flags || !stored.LastUsedAt.Valid {
+					t.Fatalf("assertion flags not stored: %+v, %v", stored, err)
+				}
+			}
+			// A valid signature must not let a credential change its
+			// immutable backup eligibility, nor overwrite the stored flags.
+			before := stored.CredentialFlags
+			key.flags = (key.flags ^ 0x08) &^ 0x10
+			rr = assert()
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("changed backup eligibility accepted: %d %s", rr.Code, rr.Body.String())
+			}
+			stored, err = q.GetWebAuthnCredential(ctx, key.credID)
+			if err != nil || stored.CredentialFlags != before {
+				t.Fatalf("failed assertion changed flags: %+v, %v", stored, err)
+			}
+		})
 	}
 }
 

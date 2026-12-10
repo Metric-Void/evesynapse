@@ -1,8 +1,8 @@
 -- WebAuthn two-factor queries (auth_webauthn.go).
 
 -- name: CreateWebAuthnCredential :one
-INSERT INTO webauthn_credentials (user_id, credential_id, public_key, sign_count, transports, attestation_format, name)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO webauthn_credentials (user_id, credential_id, public_key, sign_count, transports, attestation_format, name, credential_flags)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: ListWebAuthnCredentialsByUser :many
@@ -11,8 +11,8 @@ SELECT * FROM webauthn_credentials WHERE user_id = $1 ORDER BY created_at, id;
 -- name: GetWebAuthnCredential :one
 SELECT * FROM webauthn_credentials WHERE credential_id = $1;
 
--- name: UpdateWebAuthnCredentialSignCount :exec
-UPDATE webauthn_credentials SET sign_count = $2, last_used_at = now() WHERE credential_id = $1;
+-- name: UpdateWebAuthnCredentialState :exec
+UPDATE webauthn_credentials SET sign_count = $2, credential_flags = $3, last_used_at = now() WHERE credential_id = $1;
 
 -- name: DeleteWebAuthnCredential :exec
 DELETE FROM webauthn_credentials WHERE id = $1 AND user_id = $2;
