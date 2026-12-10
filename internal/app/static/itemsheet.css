@@ -8,6 +8,18 @@
 /* The slot strip: eight small counts, as many across as fit. */
 .l-tiles.is-slots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .l-tiles.is-slots > .l-stat:first-child { grid-column: auto; }
+/* Every tile in the strip has the same width, so the labels shrink
+   together with it (container units, down to the smallest step) and
+   stay on one line: "Fighter squadrons" and "Maintenance bay" never
+   wrap. A rare longer name ends in an ellipsis, whole in its title. */
+.l-tiles.is-slots > .l-stat { padding-inline: var(--space-3); }
+.l-tiles.is-slots .l-stat-label {
+  font-size: clamp(var(--fs-2xs), 10.4cqw, var(--fs-xs));
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* A hull's picture in the info drawer (items_sheet.go ShipPic): the
    first tile, two rows tall, so the counts beside it even out. The
    render shows, or the line drawing in the hologram colours where the

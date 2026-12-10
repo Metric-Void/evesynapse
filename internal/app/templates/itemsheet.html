@@ -4,7 +4,7 @@
 {{define "item-sheet"}}{{with .}}
 {{if .Slots}}<div class="l-tiles is-slots" aria-label="Slots">
   {{with .ShipPic}}<div class="l-stat is-ship-pic" aria-hidden="true"><img src="{{.Render}}" alt="" width="128" height="128" loading="lazy">{{with .Still}}<svg class="is-ship-still" viewBox="{{.ViewBox}}">{{range .Parts}}<use href="{{.Still}}" transform="{{.Translate}}"/>{{end}}</svg>{{end}}</div>{{end}}
-  {{range .Slots}}<div class="l-stat"><span class="l-stat-label">{{.Label}}</span><span class="l-stat-value">{{.Value}}</span></div>{{end}}
+  {{range .Slots}}<div class="l-stat"><span class="l-stat-label" title="{{.Label}}">{{.Label}}</span><span class="l-stat-value">{{.Value}}</span></div>{{end}}
 </div>{{end}}
 
 {{$skillsBesideBonuses := and .Bonuses .Resists .Skills (not .FitsTo)}}
