@@ -133,7 +133,7 @@ func TestDoctrines(t *testing.T) {
 		"?tag=frigate": {"Public Rifter", "Fleet Guardian"},
 		"?tag=LOGI":    {"Fleet Guardian", "Public Rifter"},
 		"?q=guardian":  {"Fleet Guardian", "Public Rifter"},
-		"?doctrine=" + strconv.FormatInt(d.ID+1000, 10): {"No fit matches", "fit-editor\">Fleet Guardian"},
+		"?doctrine=" + strconv.FormatInt(d.ID+1000, 10): {"No fit matches", "\">Fleet Guardian</a>"},
 	} {
 		body := browse(member, doctrineFitsPath+query)
 		if !strings.Contains(body, want[0]) || strings.Contains(body, want[1]) {
