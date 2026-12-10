@@ -873,6 +873,10 @@ type CapCycle struct {
 	Reload   float64
 	Layer    RepairLayer
 	Repair   float64
+	// Remote marks another ship's repairer working on this one (a
+	// fleet effect): it runs on its own capacitor from the start, and
+	// each cycle's Repair lands as the cycle ends.
+	Remote bool
 }
 
 // RepairLayer is the layer a local repairer works on.

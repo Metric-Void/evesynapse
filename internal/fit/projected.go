@@ -201,7 +201,7 @@ func (f *fitting) bindProjected() {
 
 // projectedFlows totals what the projected modules move each second:
 // remote repair into each layer, capacitor transferred in and drained
-// out, and lists their cycles for the capacitor chart.
+// out, and lists their cycles for the capacitor and tank charts.
 func (f *fitting) projectedFlows() {
 	snap, res := f.snap, f.res
 	for _, src := range f.projected {
@@ -213,11 +213,14 @@ func (f *fitting) projectedFlows() {
 		cc := CapCycle{TypeID: src.typeID, Count: src.instances, Cycle: cycle}
 		switch ProjectedKind(snap, src.typeID) {
 		case "shield":
-			res.IncomingShieldRate += n * src.get(snap, AttrShieldBonus) / cycle
+			cc.Layer, cc.Repair, cc.Remote = RepairShield, n*src.get(snap, AttrShieldBonus), true
+			res.IncomingShieldRate += cc.Repair / cycle
 		case "armor":
-			res.IncomingArmorRate += n * src.get(snap, AttrArmorDamageAmount) / cycle
+			cc.Layer, cc.Repair, cc.Remote = RepairArmor, n*src.get(snap, AttrArmorDamageAmount), true
+			res.IncomingArmorRate += cc.Repair / cycle
 		case "hull":
-			res.IncomingHullRate += n * src.get(snap, AttrStructureDamageAmt) / cycle
+			cc.Layer, cc.Repair, cc.Remote = RepairHull, n*src.get(snap, AttrStructureDamageAmt), true
+			res.IncomingHullRate += cc.Repair / cycle
 		case "captransfer":
 			amt := n * src.get(snap, attrPowerTransferAmount)
 			res.CapTransferRate += amt / cycle
@@ -231,7 +234,7 @@ func (f *fitting) projectedFlows() {
 			res.CapDrainRate += amt / cycle
 			cc.Drain = amt
 		}
-		if cc.Transfer > 0 || cc.Drain > 0 {
+		if cc.Transfer > 0 || cc.Drain > 0 || cc.Repair > 0 {
 			res.CapCycles = append(res.CapCycles, cc)
 		}
 	}
