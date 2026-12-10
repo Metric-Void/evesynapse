@@ -1289,5 +1289,5 @@ html:not(.js) .fit-panel-more { display: none; }
 /* The × that empties a slot or closes a window: the glyph sits small
    in the display face, so it draws larger in its target. */
 .fw :is([data-fit-imp-clear], [data-fit-ammo-clear]),
-.fit-win .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
-.fit-win .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
+.fit-win .modal-close, .fit-range .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
+.fit-win .modal-close, .fit-range .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
