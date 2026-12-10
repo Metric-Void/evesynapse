@@ -394,6 +394,21 @@ html.js .fit-win-drone:not(:popover-open) { visibility: visible; }
   /* No ship picked: the stats panel spans columns 2-3. */
   .fit-wb:not(:has(> .fit-center)) > .fit-cols > .fit-stats { grid-column: 2 / 4; }
 }
+/* With the stats beside it, Browse ends where the stats end: the
+   left column adds no height of its own (size containment), takes
+   the rows the ring and the stats set, and the market tree scrolls
+   inside it. */
+@container page (min-width: 88rem) {
+  #fit-editor:not(.fit-full):not(.fit-noship) .fit-wb > .fit-cols > .fit-slots:has(> .fit-browse-slot:not([hidden])) {
+    align-self: stretch; contain: size; min-height: 20rem;
+    display: flex; flex-direction: column;
+  }
+  #fit-editor:not(.fit-full):not(.fit-noship) .fit-slots > .fit-browse-slot:not([hidden]),
+  #fit-editor:not(.fit-full):not(.fit-noship) .fit-slots .fit-browse {
+    flex: 1 1 0; min-height: 0; display: flex; flex-direction: column;
+  }
+  #fit-editor:not(.fit-full):not(.fit-noship) .fit-slots .fit-browse-tree { flex: 1 1 0; min-height: 0; max-height: none; }
+}
 /* A mid-size page (a laptop, a tablet, a folding phone open) keeps
    the explorer and the ring side by side, and the stats become a
    drawer over the ring's right side, opened from the Stats button
@@ -532,10 +547,18 @@ dialog.lo-delete-modal::backdrop {
 /* The author: their portrait and their pilot page. */
 .fp-author { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); }
 .fp-author-pic { flex: none; width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--glass-edge); }
-/* Share sits at the head's top right, beside the hull. */
-.fp-sharebtn { order: 3; margin-left: auto; align-self: flex-start; }
+/* Share sits at the head's top right, beside the hull, and the
+   details run under it, so the rating lines up with its right edge. */
+.fp-id > .fp-sharebtn { float: right; margin: 0 0 var(--space-2) var(--space-3); }
 .fp-desc { color: var(--text); }
-.fp .fit-pubrate { background: var(--surface-inset); border-color: var(--hairline); border-left: 3px solid var(--accent); }
+/* Views and price at the left; the rating with the stars to give and
+   Rate at the right, on one line, wrapping under the figures as one
+   row when the card is narrow. */
+.fp-numsrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4); }
+.fp-numsrow .pb-nums { margin: 0; }
+.fp-rate { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: var(--space-3); margin-left: auto; }
+.fp-rateform { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); margin: 0; }
+.fp-rateform select { width: auto; }
 .fp-mods ul { margin: 0 0 var(--space-3); }
 .fp-share .share-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .fp-share pre {

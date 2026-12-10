@@ -4571,32 +4571,9 @@ the page sideways. */
   touch-action: none;
 }
 .fit-vslot:hover { border-color: var(--accent); color: var(--text); }
-/* Public fit page header: the fit's details beside its rating,
-the rating as a small ember panel rather than a loose form. */
+/* Public fit page header: the fit's picture, details and rating. */
 .fit-pubhead { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
 .fit-pubmeta { flex: 1 1 22rem; min-width: 0; }
-.fit-pubrate {
-  flex: 0 1 19rem;
-  padding: 0.7rem 0.9rem;
-  background: var(--panel);
-  border: 1px solid #4a2408;
-  border-left: 3px solid var(--accent);
-  border-radius: var(--r-sm);
-}
-.fit-pubstars { margin: 0 0 0.5rem; }
-.fit-pubstars-num { font-size: var(--fs-2xl); font-weight: 600; color: var(--gold); }
-.fit-rateform { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin: 0; }
-.fit-rateform label { display: grid; gap: 0.25rem; font-size: var(--fs-xs); color: var(--muted); }
-.fit-rateform select {
-  background: var(--input-bg);
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--r-sm);
-  color: var(--text);
-  padding: 0.38rem 0.55rem;
-  font: inherit;
-}
-.fit-rateform select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent); }
-.fit-pubrate .hint { margin: 0; }
 /* What a fit costs, in the stats panel on every page that shows it. */
 .fit-cost { margin: 0.4rem 0 0.6rem; }
 .fit-cost-total { font-weight: var(--fw-num); color: var(--gold); font-variant-numeric: tabular-nums; }
