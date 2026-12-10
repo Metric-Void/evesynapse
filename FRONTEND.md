@@ -308,8 +308,10 @@ Spread Scanner, Industry Jobs, Assets, and the LP Store use it.
 ### Pagination (`pager`)
 
 Reusable pagination controls live in `templates/pager.html`
-(`{{template "pager" .}}` with a `*pageNav` from `core_pager.go`,
-styled by `.l-pager` in `layout.css`): first (`«`), previous (`‹`),
+(`{{template "pager" .}}` with a `*module.PageNav` from
+`module/pager.go`, styled by `.l-pager` in `layout.css`; inside
+package app it is `pageNav`/`buildPageNav`, and module pages call
+`module.BuildPageNav`, with `module.PageWindow` for the slice bounds): first (`«`), previous (`‹`),
 `Page X of Y`, next (`›`), and last (`»`). Links carrying
 `data-land-target="<id>"` tell `swap.js` to swap the new page in place
 without a full reload and scroll straight to `#<id>` cleanly below any
@@ -317,7 +319,7 @@ sticky pane bar (Assets is the worked example).
 
 To swap only one part of the page instead (a feed under its own
 filters), give the part an `id` and `data-frag-root`, serve the part
-from a fragment endpoint, and call `withFragments(fragFor)` on the
+from a fragment endpoint, and call `WithFragments(fragFor)` on the
 `*pageNav`: each link then carries `data-frag-url`, and `app.js`
 fetches it and replaces the `[data-frag-root]` element with the same
 `id` from the response, keeping the address bar on the plain link,

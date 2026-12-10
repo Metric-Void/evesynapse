@@ -386,7 +386,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		// Paging swaps only the feed (trends-changes) from its fragment
 		// endpoint; with JS off the links load the page.
 		view.ChangesPager = buildPageNav(page, (total+marketChangesPerPage-1)/marketChangesPerPage, total, "tr-changes", pageHref).
-			withFragments(func(p int) string {
+			WithFragments(func(p int) string {
 				return strings.Replace(pageHref(p), "/market/trends/?", "/market/trends/changes-fragment?", 1)
 			})
 		return view

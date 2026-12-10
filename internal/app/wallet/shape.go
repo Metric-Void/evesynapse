@@ -29,19 +29,22 @@ const walletBigISK = 50_000_000
 // walletChoice is the page's parsed query.
 type walletChoice struct {
 	character string
-	rng       string // "7d" | "30d"
+	rng       string // "24h" | "7d" | "30d"
 	exact     bool   // ISK in full; false is compact
 	cat       string // "" | market | fees | industry | income | big
 	ref       string // one ref_type, from a source or sink
 	txn       int64  // the open trade
+	jpage     int    // the journal's page (1-based)
+	tpage     int    // the transactions' page (1-based)
 	cutoff    time.Time
 }
 
 func parseWalletChoice(r *http.Request, now time.Time) walletChoice {
 	q := r.URL.Query()
 	c := walletChoice{character: q.Get("character"), rng: "30d", exact: q.Get("isk") != "short"}
-	if q.Get("range") == "7d" {
-		c.rng = "7d"
+	switch q.Get("range") {
+	case "24h", "7d":
+		c.rng = q.Get("range")
 	}
 	switch q.Get("cat") {
 	case "market", "fees", "industry", "income", "big":
@@ -52,12 +55,32 @@ func parseWalletChoice(r *http.Request, now time.Time) walletChoice {
 		c.ref = ""
 	}
 	c.txn, _ = strconv.ParseInt(q.Get("txn"), 10, 64)
-	days := 30
-	if c.rng == "7d" {
-		days = 7
-	}
-	c.cutoff = now.Add(-time.Duration(days) * 24 * time.Hour)
+	c.jpage, _ = strconv.Atoi(q.Get("jp"))
+	c.tpage, _ = strconv.Atoi(q.Get("tp"))
+	c.cutoff = now.Add(-walletRangeSpan(c.rng))
 	return c
+}
+
+// walletRangeSpan is how far back a range reaches.
+func walletRangeSpan(rng string) time.Duration {
+	switch rng {
+	case "24h":
+		return 24 * time.Hour
+	case "7d":
+		return 7 * 24 * time.Hour
+	}
+	return 30 * 24 * time.Hour
+}
+
+// walletRangeLabel names a range in words.
+func walletRangeLabel(rng string) string {
+	switch rng {
+	case "24h":
+		return "24 hours"
+	case "7d":
+		return "7 days"
+	}
+	return "30 days"
 }
 
 // href is the page with the current choices and the given changes
@@ -186,10 +209,7 @@ func (app *mod) shapeTiles(view *walletView, c walletChoice, journal esi.WalletJ
 			}
 		}
 	}
-	span := "30 days"
-	if c.rng == "7d" {
-		span = "7 days"
-	}
+	span := walletRangeLabel(c.rng)
 	if balanceOK {
 		view.Tiles = append(view.Tiles, walletTile{Label: "Balance", Value: humanize.ISKCompact(balance), Sub: esi.FormatISK(balance) + " ISK"})
 	}
@@ -312,12 +332,13 @@ func (app *mod) shapeChips(view *walletView, c walletChoice, journal esi.WalletJ
 		view.RefLabel = app.deps.HumanizeEnum(c.ref)
 		view.RefClear = c.href("/wallet/", map[string]string{"ref": ""}) + "#wl-journal"
 	}
-	for _, rg := range []struct{ key, label string }{{"30d", "30 days"}, {"7d", "7 days"}} {
-		set := rg.key
+	for _, key := range []string{"30d", "7d", "24h"} {
+		set := key
 		if set == "30d" {
 			set = ""
 		}
-		view.Ranges = append(view.Ranges, walletChip{Label: rg.label, Href: c.href("/wallet/", map[string]string{"range": set}), On: c.rng == rg.key})
+		view.Ranges = append(view.Ranges, walletChip{Label: walletRangeLabel(key), Href: c.href("/wallet/", map[string]string{"range": set}), On: c.rng == key})
+		view.JournalRanges = append(view.JournalRanges, walletChip{Label: walletRangeLabel(key), Href: c.href("/wallet/", map[string]string{"range": set}) + "#wl-journal", On: c.rng == key})
 	}
 	exact := ""
 	if c.exact {

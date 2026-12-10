@@ -59,10 +59,11 @@ type walletView struct {
 	Flow          any // the home Wallet Flow module, for this character alone
 	Journal       module.EconSectionState
 	JournalRows   []walletJournalRow
-	JournalCut    int
+	JournalPager  *module.PageNav
+	JournalRanges []walletChip // the time range, again in the journal's bar
 	Txns          module.EconSectionState
 	TxnRows       []walletTxnRow
-	TxnsCut       int
+	TxnsPager     *module.PageNav
 
 	// The summary, the flow, the filters and the open trade
 	// (shape.go).
@@ -123,14 +124,17 @@ func (app *mod) handleWallet(w http.ResponseWriter, r *http.Request) {
 	var journal esi.WalletJournal
 	view.Journal = app.deps.EconSection(ctx, active.CharacterID, esi.SnapWalletJournal, &journal)
 	if view.Journal.Loaded {
+		var shown esi.WalletJournal
 		for _, e := range journal {
-			if !inRange(e.Date, choice.cutoff) || !journalMatches(e, choice.cat, choice.ref) {
-				continue
+			if inRange(e.Date, choice.cutoff) && journalMatches(e, choice.cat, choice.ref) {
+				shown = append(shown, e)
 			}
-			if len(view.JournalRows) >= maxLedgerRows {
-				view.JournalCut++
-				continue
-			}
+		}
+		lo, hi, pages := module.PageWindow(choice.jpage, len(shown), maxLedgerRows)
+		view.JournalPager = module.BuildPageNav(choice.jpage, pages, len(shown), "wl-journal", func(p int) string {
+			return choice.href("/wallet/", map[string]string{"jp": module.PageParam(p), "tp": module.PageParam(choice.tpage)})
+		})
+		for _, e := range shown[lo:hi] {
 			row := walletJournalRow{
 				Date:    humanize.Finish(e.Date),
 				Type:    app.deps.HumanizeEnum(e.RefType),
@@ -159,14 +163,17 @@ func (app *mod) handleWallet(w http.ResponseWriter, r *http.Request) {
 	var txns esi.WalletTransactions
 	view.Txns = app.deps.EconSection(ctx, active.CharacterID, esi.SnapWalletTxns, &txns)
 	if view.Txns.Loaded {
+		var shown esi.WalletTransactions
 		for _, t := range txns {
-			if !inRange(t.Date, choice.cutoff) || choice.cat == "big" && t.UnitPrice*float64(t.Quantity) < walletBigISK {
-				continue
+			if inRange(t.Date, choice.cutoff) && (choice.cat != "big" || t.UnitPrice*float64(t.Quantity) >= walletBigISK) {
+				shown = append(shown, t)
 			}
-			if len(view.TxnRows) >= maxLedgerRows {
-				view.TxnsCut++
-				continue
-			}
+		}
+		lo, hi, pages := module.PageWindow(choice.tpage, len(shown), maxLedgerRows)
+		view.TxnsPager = module.BuildPageNav(choice.tpage, pages, len(shown), "wl-txns", func(p int) string {
+			return choice.href("/wallet/", map[string]string{"tp": module.PageParam(p), "jp": module.PageParam(choice.jpage)})
+		})
+		for _, t := range shown[lo:hi] {
 			side := "Sell"
 			if t.IsBuy {
 				side = "Buy"
@@ -174,7 +181,7 @@ func (app *mod) handleWallet(w http.ResponseWriter, r *http.Request) {
 			with, clientIsChar, clientIsCorp := app.deps.TxnCounterparty(ctx, t.ClientID)
 			row := walletTxnRow{
 				ID:           t.TransactionID,
-				Href:         choice.href("/wallet/", map[string]string{"txn": strconv.FormatInt(t.TransactionID, 10)}) + "#wl-txns",
+				Href:         choice.href("/wallet/", map[string]string{"txn": strconv.FormatInt(t.TransactionID, 10), "tp": module.PageParam(choice.tpage), "jp": module.PageParam(choice.jpage)}) + "#wl-txns",
 				On:           t.TransactionID == choice.txn,
 				Date:         humanize.Finish(t.Date),
 				Item:         app.deps.TypeNameOrID(ctx, t.TypeID),
@@ -277,7 +284,7 @@ func (app *mod) handleWalletGraphFragment(w http.ResponseWriter, r *http.Request
 		app.deps.AttachWalletGraph(ctx, active.UserID, active.CharacterID, journal, loaded, r.URL.Query().Get("range")))
 }
 
-// maxLedgerRows caps the journal and transaction tables; the snapshot
-// holds the newest page (up to 1,000 entries) but a page wants headlines,
-// not a ledger dump.
-const maxLedgerRows = 100
+// maxLedgerRows is one page of the journal and transaction tables; the
+// snapshot holds up to 1,000 entries, read a page at a time with the
+// shared pager (jp and tp in the address).
+const maxLedgerRows = 50
