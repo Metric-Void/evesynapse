@@ -2085,6 +2085,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 110, 0, 0.16);
   border-radius: var(--r-md);
+  box-shadow: var(--floor-glow), var(--lift);
 }
 /* The live feed swaps a tile part by its data-kpi name; its lines
    stay the tile's own flex items. */

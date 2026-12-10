@@ -132,7 +132,7 @@
 {{$d := .}}
 <p class="ib-crumbs"><a href="/items/">Item Database</a>{{if $d.Category}} › <a href="/items/category/{{$d.Category.ID}}/">{{$d.Category.Name}}</a>{{end}}{{if $d.Group}} › <a href="/items/group/{{$d.Group.ID}}/">{{$d.Group.Name}}</a>{{end}}</p>
 
-<section class="l-panel ib-hero">
+<section class="l-panel l-focus ib-hero">
   <div class="item-art"><img src="{{$d.ArtURL}}"{{if $d.ArtFallback}} data-fallback-src="{{$d.ArtFallback}}"{{end}} alt="" width="128" height="128" loading="lazy"></div>
   <div class="ib-id">
     <h2 class="ib-title">{{$d.Name}}</h2>
