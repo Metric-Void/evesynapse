@@ -8,6 +8,28 @@
 /* The slot strip: eight small counts, as many across as fit. */
 .l-tiles.is-slots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .l-tiles.is-slots > .l-stat:first-child { grid-column: auto; }
+/* A hull's picture in the info drawer (items_sheet.go ShipPic): the
+   first tile, two rows tall, so the counts beside it even out. The
+   render shows, or the line drawing in the hologram colours where the
+   page's fitting tool has the 3D ship off (fit-wb[data-ship-stills]). */
+.l-tiles.is-slots > .is-ship-pic {
+  grid-row: span 2;
+  position: relative;
+  min-block-size: 7rem;
+  padding: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--holo-lo) 14%, #0a0d11) 0%, #050608 80%);
+}
+.is-ship-pic > img, .is-ship-pic > .is-ship-still {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.is-ship-still { display: none; color: var(--holo-hi); }
+body:has(.fit-wb[data-ship-stills]) .is-ship-pic > .is-ship-still { display: block; }
+body:has(.fit-wb[data-ship-stills]) .is-ship-pic:has(> .is-ship-still) > img { display: none; }
 .is-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
 .is-side-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
 .is-side-stack > .l-panel:last-child { flex: 1 1 auto; }

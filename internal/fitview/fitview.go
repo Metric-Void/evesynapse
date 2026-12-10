@@ -1726,9 +1726,13 @@ type FitImplantSlot struct {
 type FitSimView struct {
 	// ReadOnly renders the workbench as a mirror (public fit pages):
 	// same look, no editing affordances (fit_workbench.html).
-	ReadOnly   bool
-	Cost       *FitCostView
-	HasShip    bool
+	ReadOnly bool
+	Cost     *FitCostView
+	HasShip  bool
+	// ShipStills: the viewer turned the 3D ship off (WithStaticHologram),
+	// so pictures of ships on the page, the info drawer's included, are
+	// line drawings.
+	ShipStills bool
 	DataNote   string // ship data still downloading, skills still warming, ...
 	ShipID     int64
 	ShipName   string
@@ -1780,17 +1784,21 @@ type FitSimView struct {
 }
 
 // WithStaticHologram is the view with its hologram as the line still
-// only, for a viewer who turned the 3D view off. It copies what it
+// only, and ShipStills set, for a viewer who turned the 3D view off. It copies what it
 // changes, so a view shared between requests (a stored public fit
 // page) is never touched.
 func (v *FitSimView) WithStaticHologram() *FitSimView {
-	if v == nil || v.Visual == nil || v.Visual.Holo == nil {
+	if v == nil {
 		return v
 	}
-	out, vis, h := *v, *v.Visual, *v.Visual.Holo
-	h.Static = true
-	vis.Holo = &h
-	out.Visual = &vis
+	out := *v
+	out.ShipStills = true
+	if v.Visual != nil && v.Visual.Holo != nil {
+		vis, h := *v.Visual, *v.Visual.Holo
+		h.Static = true
+		vis.Holo = &h
+		out.Visual = &vis
+	}
 	return &out
 }
 

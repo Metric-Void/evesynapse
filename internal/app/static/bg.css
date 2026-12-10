@@ -285,16 +285,14 @@ html[data-backdrop="glow"] body::before {
    wrong for the open list floating over page content, where the
    text underneath (a wallet balance, say) bleeds straight
    through and the names turn unreadable. It gets the .suggest
-   treatment, verbatim: near-opaque paint does the legibility
-   work, the blur is a bonus where it can sample. Kept in this
+   treatment, verbatim: solid panel paint, since a blur nested in
+   the page glass cannot sample what lies behind. Kept in this
    file, which loads after style.css, so the override needs no
    specificity games. */
 .charselector-dropdown {
-  background-color: color-mix(in srgb, var(--panel) 88%, transparent);
+  background-color: var(--panel);
   border-color: color-mix(in srgb, var(--accent) 25%, transparent);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
-  -webkit-backdrop-filter: blur(30px) saturate(1.45);
-  backdrop-filter: blur(30px) saturate(1.45);
 }
 
 /* The flyout glass: one recipe for every panel that floats over

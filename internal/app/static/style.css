@@ -1286,18 +1286,14 @@ input:not([type]):focus, input[type="text"]:focus, input[type="search"]:focus, i
   margin: 0;
   padding: 0.3rem;
   list-style: none;
-  /* The landing flyout's frost (blur 30px, saturate 1.45), with
-     the tint deepened to the top bar's panel colour: nested
-     inside the page's glass wrapper (itself a backdrop layer),
-     the dropdown's own blur cannot always reach the content
-     behind it, so legibility comes from the paint, with the
-     blur as a bonus where it can sample. */
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  /* Solid panel paint: nested inside the page's glass wrapper
+     (itself a backdrop layer), a blur here cannot sample the content
+     behind the list, and any see-through paint lets the rows under
+     it bleed into the names. */
+  background: var(--panel);
   border: 1px solid rgba(255, 110, 0, 0.25);
   border-radius: var(--r-md);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
-  -webkit-backdrop-filter: blur(30px) saturate(1.45);
-  backdrop-filter: blur(30px) saturate(1.45);
 }
 /* An open dropdown sits above everything after it: the panel or form
    that holds it (each can be its own stacking layer) is lifted while
