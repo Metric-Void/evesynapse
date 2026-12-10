@@ -474,9 +474,8 @@ pick:
 			for _, it := range out {
 				seen[it.ID] = true
 			}
-			for _, it := range app.deps.SuggestTypes(ctx, query, "market", 8) {
+			for _, it := range app.cargoRows(ctx, query, 0, 8) {
 				if !seen[it.ID] {
-					it.Kind = "cargo"
 					out = append(out, it)
 				}
 			}
@@ -583,6 +582,10 @@ pick:
 			for _, row := range rows {
 				out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "charge"})
 			}
+		case family == "any":
+			// The Cargo filter: what a combat pilot carries (the cargo
+			// Browse tree's types), never blueprints, skills or ore.
+			out = append(out, app.cargoRows(ctx, query, meta, 25)...)
 		default:
 			if _, isSlot := fitview.FitSlotEffectByFamily[family]; isSlot {
 				out = append(out, querySlotFamily(family, family, 25)...)
@@ -597,6 +600,21 @@ pick:
 		break
 	}
 	app.writePickRows(w, r, usableByPilot(out))
+}
+
+// cargoRows searches the cargo Browse tree's types by name: the cargo
+// hold's search, in the Cargo filter and in the unified search.
+func (app *tool) cargoRows(ctx context.Context, query string, meta, lim int64) []module.SuggestItem {
+	rows, err := app.queries.SearchFitBrowseTypes(ctx, db.SearchFitBrowseTypesParams{Family: "cargo", Q: query, Meta: meta, Lim: lim})
+	if err != nil {
+		logging.Errorf("fittings picker: cargo: %v", err)
+		return nil
+	}
+	out := make([]module.SuggestItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "cargo"})
+	}
+	return out
 }
 
 // pickRow is one row of the editor's item feeds: the suggestion
@@ -655,6 +673,9 @@ func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	family := q.Get("family")
+	if family == "any" {
+		family = "cargo" // the Cargo filter reads the cargo tree
+	}
 	group, _ := strconv.ParseInt(q.Get("group"), 10, 64)
 	meta, _ := strconv.ParseInt(q.Get("meta"), 10, 64)
 	out := struct {

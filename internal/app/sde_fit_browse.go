@@ -61,6 +61,44 @@ const (
 	fitBrowseModule  = "module"
 	fitBrowseShip    = "ship"
 	fitBrowseImplant = "implant"
+	// fitBrowseCargo is the cargo hold's tree: what a combat pilot
+	// carries (fitBrowseCargoType), not every item on the market.
+	fitBrowseCargo = "cargo"
+)
+
+// The cargo tree's reach: whole categories of what a combat ship
+// carries, the fuel and filament groups among commodities and
+// materials, and a few trade goods kept for the joke.
+var (
+	fitCargoCategories = map[int64]bool{
+		7:  true, // modules, for refits
+		8:  true, // charges: ammunition, scripts, cap boosters, nanite paste, probes
+		18: true, // drones
+		20: true, // implants and boosters
+		22: true, // deployables: depots, tractor units, bubbles, cyno beacons
+		87: true, // fighters (not the structure fighter groups below)
+	}
+	fitCargoGroups = map[int64]bool{
+		423:  true, // ice products: strontium, liquid ozone, heavy water
+		1979: true, // abyssal filaments
+		4041: true, // jump filaments
+		4087: true, // Triglavian space filaments
+		4145: true, // warp matrix filaments
+	}
+	// Left out of those categories: structure fighters, and mining,
+	// survey and hacking gear (no part of a fight).
+	fitCargoSkipGroups = map[int64]bool{
+		4777: true, 4778: true, 4779: true, // structure fighters
+		49: true, 54: true, 464: true, 483: true, 546: true, 737: true, 4138: true, 4174: true, // mining and harvesting modules
+		482: true, 663: true, 1771: true, 101: true, // mining crystals, mining burst charges, mining drones
+		1226: true, 492: true, 538: true, // survey probes and launchers, data miners
+	}
+	fitCargoTypes = map[int64]bool{
+		4358:  true, // Exotic Dancers, Male
+		17765: true, // Exotic Dancers, Female
+		3721:  true, // Slaves
+		9852:  true, // Tobacco
+	}
 )
 
 // fitBrowseTrees names the trees a family's types list under: its
@@ -68,6 +106,8 @@ const (
 func fitBrowseTrees(fam string) []string {
 	switch fam {
 	case fitBrowseShip, fitBrowseImplant:
+		return []string{fam}
+	case fitBrowseCargo:
 		return []string{fam}
 	case fitview.FitFamilyFighter:
 		return []string{fam, fitview.FitFamilyDrone, fitBrowseAll}
@@ -80,7 +120,7 @@ func fitBrowseTrees(fam string) []string {
 // fitBrowseVersion marks the tree builder below. When it moves on,
 // ensureFitBrowse rebuilds the stored tree from the stored static
 // data, so a change here needs no new import.
-const fitBrowseVersion = "3"
+const fitBrowseVersion = "4"
 
 // The dump's categories of ammunition and other charges, implants
 // and boosters, and structure modules and rigs (not for ships, so
@@ -191,34 +231,41 @@ func buildFitBrowse(parsed *parsedSDE) ([]fitBrowseGroup, []fitBrowseType) {
 		if _, ok := mg[t.marketGroupID]; !ok {
 			continue
 		}
-		fam := familyOf(t)
-		if fam == "" {
-			continue
+		// A type lists under its slot family, and also in the cargo
+		// tree when a combat pilot would carry it.
+		var fams []string
+		if fam := familyOf(t); fam != "" {
+			fams = append(fams, fam)
 		}
-		types = append(types, fitBrowseType{family: fam, typeID: t.typeID, marketGroupID: t.marketGroupID, name: t.name})
-		// Walk to the top; the guard stops a malformed parent loop.
-		// A type also counts toward the joined trees it lists in.
-		for _, into := range fitBrowseTrees(fam) {
-			if counts[into] == nil {
-				counts[into] = map[int64]int{}
-				icons[into] = map[int64]int64{}
-			}
-			for id, hops := t.marketGroupID, 0; id != 0 && hops < 16; hops++ {
-				g, ok := mg[id]
-				if !ok {
-					break
+		if cat := groupCat[t.groupID]; fitCargoTypes[t.typeID] || fitCargoGroups[t.groupID] || fitCargoCategories[cat] && !fitCargoSkipGroups[t.groupID] {
+			fams = append(fams, fitBrowseCargo)
+		}
+		for _, fam := range fams {
+			types = append(types, fitBrowseType{family: fam, typeID: t.typeID, marketGroupID: t.marketGroupID, name: t.name})
+			// Walk to the top; the guard stops a malformed parent loop.
+			// A type also counts toward the joined trees it lists in.
+			for _, into := range fitBrowseTrees(fam) {
+				if counts[into] == nil {
+					counts[into] = map[int64]int{}
+					icons[into] = map[int64]int64{}
 				}
-				counts[into][id]++
-				if cur := icons[into][id]; cur == 0 || t.typeID < cur {
-					icons[into][id] = t.typeID
+				for id, hops := t.marketGroupID, 0; id != 0 && hops < 16; hops++ {
+					g, ok := mg[id]
+					if !ok {
+						break
+					}
+					counts[into][id]++
+					if cur := icons[into][id]; cur == 0 || t.typeID < cur {
+						icons[into][id] = t.typeID
+					}
+					id = g.parentGroupID
 				}
-				id = g.parentGroupID
 			}
 		}
 	}
 
 	var groups []fitBrowseGroup
-	trees := append(append([]string{}, fitBrowseFamilies...), fitBrowseModule, fitBrowseAll)
+	trees := append(append([]string{}, fitBrowseFamilies...), fitBrowseModule, fitBrowseAll, fitBrowseCargo)
 	for _, fam := range trees {
 		c := counts[fam]
 		if len(c) == 0 {
