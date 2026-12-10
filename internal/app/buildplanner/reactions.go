@@ -88,25 +88,33 @@ func planReactionSlots(raw string, data plannerScopeData, owner *db.Character) (
 // free across the scoped characters, so REACT node links can show
 // free vs full slot availability.
 func (app *planner) planFreeReactionSlots(ctx context.Context, chars []db.Character, data plannerScopeData) (free, total int, known bool) {
+	if len(chars) == 0 {
+		return 0, 0, false
+	}
+	ids := make([]int64, 0, len(chars))
+	for _, ch := range chars {
+		ids = append(ids, ch.CharacterID)
+	}
+	jobs := app.deps.IndustryJobs(ctx, ids)
+	allJobsLoaded := true
 	for _, ch := range chars {
 		trained, ok := data.Skills[ch.CharacterID]
 		if !ok {
 			continue
 		}
 		known = true
+		allJobsLoaded = allJobsLoaded && jobs.Loaded[ch.CharacterID]
 		capSlots := reactionplan.Slots(trained[reactionplan.MassReactionsSkill], trained[reactionplan.AdvancedMassReactionSkill])
 		total += capSlots
 		used := 0
-		var jobs esi.IndustryJobs
-		if app.deps.LoadCorpSnapshot(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs) {
-			for _, j := range jobs {
-				if (j.ActivityID == 9 || j.ActivityID == 11) && j.InstallerID == ch.CharacterID && (j.Status == "active" || j.Status == "ready" || j.Status == "paused") {
-					used++
-				}
+		for _, j := range jobs.ByCharacter[ch.CharacterID] {
+			if (j.ActivityID == 9 || j.ActivityID == 11) && j.InstallerID == ch.CharacterID && j.OccupiesSlot() {
+				used++
 			}
 		}
 		free += max(0, capSlots-used)
 	}
+	known = known && allJobsLoaded && len(jobs.Notes) == 0
 	return free, total, known
 }
 

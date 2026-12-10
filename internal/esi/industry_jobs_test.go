@@ -11,3 +11,13 @@ func TestCorporationIndustryJobsSnapshotPath(t *testing.T) {
 		t.Fatalf("completed-jobs flag lost while paginating: %q", got)
 	}
 }
+
+func TestIndustryJobOccupiesSlot(t *testing.T) {
+	for _, status := range []string{"active", "paused", "ready", "delivered", "cancelled", "reverted"} {
+		job := IndustryJob{Status: status}
+		want := status == "active" || status == "paused" || status == "ready"
+		if job.OccupiesSlot() != want {
+			t.Errorf("status %q occupies slot = %v, want %v", status, job.OccupiesSlot(), want)
+		}
+	}
+}

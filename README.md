@@ -208,6 +208,13 @@ too. The worker fetches all pages, including completed jobs available from ESI
 ESI data. Missing access or a pending sync is shown rather than silently
 presenting slot counts as complete.
 
+Reaction Screener, Reaction Planner, and Build Planner's reaction-slot
+indicator use the same account-scoped, deduplicated job source as My Jobs.
+Active, paused, and ready-to-deliver reactions occupy slots; delivered,
+cancelled, and reverted jobs do not. A linked corporation reader need not
+be selected as an installer. Missing job sources are shown as warnings
+rather than silently treating every slot as free.
+
 ## Fork-specific two-factor policy
 
 In this fork, EveSynapse two-factor sign-in is optional for every account,

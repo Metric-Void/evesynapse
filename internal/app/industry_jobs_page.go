@@ -257,9 +257,15 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 	})
 
 	now := time.Now()
-	var all []scopedJob
-	seenJobs := map[int64]int{}
 	selected := map[int64]db.Character{}
+	for _, ch := range characters {
+		if jq.scope.has(ch.CharacterID) {
+			selected[ch.CharacterID] = ch
+		}
+	}
+	merged := app.myIndustryJobs(ctx, characters, selected)
+	all := merged.jobs
+	view.Notes = append(view.Notes, merged.notes...)
 	var slotMax = map[int64][3]int{}
 	var slotKnown = map[int64]bool{}
 	var scoped []db.Character
@@ -268,18 +274,13 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 			continue
 		}
 		scoped = append(scoped, ch)
-		selected[ch.CharacterID] = ch
-		var jobs esi.IndustryJobs
-		st := app.econSection(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs)
+		st := merged.personal[ch.CharacterID]
 		if !st.Loaded {
 			if st.Note != "" {
 				view.Notes = append(view.Notes, ch.Name+": "+st.Note)
 			} else {
 				view.Warming = append(view.Warming, ch.Name)
 			}
-		}
-		for _, j := range jobs {
-			all = appendMyJob(all, seenJobs, scopedJob{IndustryJob: j, owner: ch, fetchedAt: st.FetchedAt})
 		}
 		var skills esi.Skills
 		if app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapSkills, &skills) {
@@ -290,11 +291,6 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 			slotMax[ch.CharacterID] = slotMaxFor(levels)
 			slotKnown[ch.CharacterID] = true
 		}
-	}
-	corpJobs, notes := app.myCorporationJobs(ctx, characters, selected)
-	view.Notes = append(view.Notes, notes...)
-	for _, job := range corpJobs {
-		all = appendMyJob(all, seenJobs, job)
 	}
 	for i := range all {
 		all[i].state = jobState(all[i].IndustryJob, now)

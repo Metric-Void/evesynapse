@@ -87,6 +87,7 @@ type pageCtx struct {
 	SlotsFree    int
 	SlotsMax     int
 	SlotsRunning int
+	JobNotes     []string
 
 	Facilities []facilityOption
 	refineries []industryfac.Option
@@ -229,6 +230,14 @@ func (p *pageCtx) loadChars(ctx context.Context) {
 			picked[c.ID] = true
 		}
 	}
+	ids := make([]int64, 0, len(picked))
+	for _, ch := range chars {
+		if picked[ch.CharacterID] {
+			ids = append(ids, ch.CharacterID)
+		}
+	}
+	jobState := p.deps.IndustryJobs(ctx, ids)
+	p.JobNotes = jobState.Notes
 	for _, ch := range chars {
 		if !picked[ch.CharacterID] {
 			continue
@@ -250,23 +259,19 @@ func (p *pageCtx) loadChars(ctx context.Context) {
 			}
 			cs.Max = reactionplan.Slots(mass, adv)
 		}
-		var jobs esi.IndustryJobs
-		if p.deps.LoadCorpSnapshot(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs) {
-			cs.JobsSeen = true
-			for _, j := range jobs {
-				if (j.ActivityID != 9 && j.ActivityID != 11) || j.InstallerID != ch.CharacterID {
-					continue
-				}
-				if j.Status != "active" && j.Status != "paused" {
-					continue
-				}
-				// A job past its end stays active until delivered: it
-				// still holds its slot and its output is not in a
-				// hangar yet, so it counts as running.
-				end, _ := time.Parse(time.RFC3339, j.EndDate)
-				cs.Running++
-				cs.Jobs = append(cs.Jobs, runningJob{CharacterID: ch.CharacterID, CharName: ch.Name, ProductID: j.ProductTypeID, Runs: j.Runs, End: end, Paused: j.Status == "paused"})
+		cs.JobsSeen = jobState.Loaded[ch.CharacterID]
+		for _, j := range jobState.ByCharacter[ch.CharacterID] {
+			if (j.ActivityID != 9 && j.ActivityID != 11) || j.InstallerID != ch.CharacterID {
+				continue
 			}
+			if !j.OccupiesSlot() {
+				continue
+			}
+			// A finished or explicitly ready job stays in its slot
+			// until delivery; the output is not in a hangar yet.
+			end, _ := time.Parse(time.RFC3339, j.EndDate)
+			cs.Running++
+			cs.Jobs = append(cs.Jobs, runningJob{CharacterID: ch.CharacterID, CharName: ch.Name, ProductID: j.ProductTypeID, Runs: j.Runs, End: end, Paused: j.Status == "paused"})
 		}
 		cs.Free = max(0, cs.Max-cs.Running)
 		p.Chars = append(p.Chars, cs)

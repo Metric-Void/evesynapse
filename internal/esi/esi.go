@@ -1283,6 +1283,12 @@ type IndustryJob struct {
 // IndustryJobs is GET /characters/{id}/industry/jobs/.
 type IndustryJobs []IndustryJob
 
+// OccupiesSlot reports whether a job still holds its installer's slot.
+// Finishing the timer does not release it: ready jobs await delivery.
+func (j IndustryJob) OccupiesSlot() bool {
+	return j.Status == "active" || j.Status == "paused" || j.Status == "ready"
+}
+
 // Blueprint is one entry of GET /characters/{id}/blueprints/ (all
 // pages merged). ESI semantics: Quantity -1 marks an original
 // (BPO), -2 a copy (BPC); Runs -1 means unlimited (originals).

@@ -30,6 +30,7 @@ var Module = module.Module{
 	EnhanceScopes: []module.Scope{
 		{Scope: "esi-skills.read_skills.v1", Unlocks: "Your reaction slots and Reactions skill set job counts and times."},
 		{Scope: "esi-industry.read_character_jobs.v1", Unlocks: "Running reaction jobs are netted out of the plan."},
+		{Scope: "esi-industry.read_corporation_jobs.v1", Unlocks: "Corporation reaction jobs count toward your pilots' occupied slots and running output; needs Factory Manager or Director."},
 		{Scope: "esi-assets.read_assets.v1", Unlocks: "Your stock is netted against the shopping list."},
 		{Scope: "esi-corporations.read_structures.v1", Unlocks: "Your corporation's refineries appear as facilities."},
 	},

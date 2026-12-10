@@ -1368,6 +1368,9 @@ type Deps interface {
 	// stored estimate (sample count and source), or "" when none.
 	EstimateBasis(ctx context.Context, typeID int64) string
 	LoadCorpSnapshot(ctx context.Context, characterID int64, kind string, out any) bool
+	// IndustryJobs reads selected linked pilots' personal and corporation
+	// jobs using the current account's access. It never calls ESI.
+	IndustryJobs(ctx context.Context, characterIDs []int64) IndustryJobsState
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData
 	PickCharacter(ctx context.Context, r *http.Request, path string) ([]db.Character, db.Character, []CharLink, error)
