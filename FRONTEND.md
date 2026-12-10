@@ -1340,7 +1340,14 @@ properties as knobs and no media queries:
   Cells take `.s3` to `.s9` (full width otherwise); under 52rem it
   is 6 tracks with every cell at least half, under 34rem one
   column.
-- `.l-panel`: the standard solid block on the page.
+- `.l-panel`: the standard solid block on the page. A block that
+  stands on its own in the page body is raised: hairline edge, a
+  top highlight and the lift. That holds for the older `.card`,
+  `.foldable`, `.panel` and `.searchpanel` too (style.css, "A block
+  standing on its own"). A block inside another one flattens to a
+  cell, with no shadow and no highlight, because the outer block
+  carries the depth. Nest a block only when it really sits in
+  another; a lone section is never drawn as an inner cell.
 - `.l-focus`: the page's focus, the block at the top that holds what
   the page is about (the item page's name and picture, the market
   item's head, the fitting tool's ship bar). Once per page, never

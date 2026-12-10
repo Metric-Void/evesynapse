@@ -661,12 +661,24 @@ func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
 		Groups []browseGroup `json:"groups"`
 		Types  []pickRow     `json:"types"`
 	}{Groups: []browseGroup{}, Types: []pickRow{}}
-	groups, err := app.queries.ListFitBrowseGroups(ctx, db.ListFitBrowseGroupsParams{Family: family, ParentGroupID: group})
-	if err != nil {
-		logging.Errorf("fittings browse: groups: %v", err)
-	}
-	for _, g := range groups {
-		out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount, Icon: g.IconTypeID})
+	// kinds (Fittable only) names the slot families with a free slot:
+	// the groups then count only those and drop out when they hold none.
+	if raw := q.Get("kinds"); raw != "" {
+		groups, err := app.queries.ListFitBrowseGroupsFor(ctx, db.ListFitBrowseGroupsForParams{Families: browseKinds(raw), Family: family, ParentGroupID: group})
+		if err != nil {
+			logging.Errorf("fittings browse: fittable groups: %v", err)
+		}
+		for _, g := range groups {
+			out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount, Icon: g.IconTypeID})
+		}
+	} else {
+		groups, err := app.queries.ListFitBrowseGroups(ctx, db.ListFitBrowseGroupsParams{Family: family, ParentGroupID: group})
+		if err != nil {
+			logging.Errorf("fittings browse: groups: %v", err)
+		}
+		for _, g := range groups {
+			out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount, Icon: g.IconTypeID})
+		}
 	}
 	if group > 0 {
 		rows, err := app.queries.ListFitBrowseTypes(ctx, db.ListFitBrowseTypesParams{Family: family, MarketGroupID: group, Meta: meta})
@@ -682,6 +694,21 @@ func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=30")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// browseKinds reads the Browse tree's kinds parameter: the slot
+// families, comma separated, that Fittable only keeps. Unknown names
+// are dropped.
+func browseKinds(raw string) []string {
+	var out []string
+	for _, k := range strings.Split(raw, ",") {
+		switch k {
+		case fitview.FitFamilyHigh, fitview.FitFamilyMedium, fitview.FitFamilyLow, fitview.FitFamilyRig,
+			fitview.FitFamilySubsystem, fitview.FitFamilyDrone, fitview.FitFamilyFighter:
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // handleFitSave serves POST /fittings/save/: create or update one

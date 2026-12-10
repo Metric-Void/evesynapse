@@ -1150,6 +1150,60 @@ func (q *Queries) ListFitBrowseGroups(ctx context.Context, arg ListFitBrowseGrou
 	return items, nil
 }
 
+const listFitBrowseGroupsFor = `-- name: ListFitBrowseGroupsFor :many
+SELECT market_group_id, name, type_count, icon_type_id FROM (
+    SELECT g.market_group_id, g.name, g.icon_type_id,
+           (SELECT COALESCE(SUM(c.value::int), 0) FROM jsonb_each_text(g.family_counts) c
+            WHERE c.key = ANY($1::text[]))::int AS type_count
+    FROM fit_browse_groups g
+    WHERE g.family = $2 AND g.parent_group_id = $3
+) f
+WHERE type_count > 0
+ORDER BY name
+LIMIT 200
+`
+
+type ListFitBrowseGroupsForParams struct {
+	Families      []string `json:"families"`
+	Family        string   `json:"family"`
+	ParentGroupID int64    `json:"parent_group_id"`
+}
+
+type ListFitBrowseGroupsForRow struct {
+	MarketGroupID int64  `json:"market_group_id"`
+	Name          string `json:"name"`
+	TypeCount     int32  `json:"type_count"`
+	IconTypeID    int64  `json:"icon_type_id"`
+}
+
+// ListFitBrowseGroupsFor: one level of a Browse tree counting only the
+// types of the given slot families (Fittable only: the families with a
+// free slot on the hull). A group with none of them drops out.
+func (q *Queries) ListFitBrowseGroupsFor(ctx context.Context, arg ListFitBrowseGroupsForParams) ([]ListFitBrowseGroupsForRow, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseGroupsFor, arg.Families, arg.Family, arg.ParentGroupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFitBrowseGroupsForRow
+	for rows.Next() {
+		var i ListFitBrowseGroupsForRow
+		if err := rows.Scan(
+			&i.MarketGroupID,
+			&i.Name,
+			&i.TypeCount,
+			&i.IconTypeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFitBrowseSourceAttributes = `-- name: ListFitBrowseSourceAttributes :many
 SELECT type_id, attribute_id, value FROM sde_type_attributes
 WHERE attribute_id = ANY($1::bigint[]) AND value > 0
