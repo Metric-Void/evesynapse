@@ -258,9 +258,9 @@
 @media (hover: hover) and (pointer: fine) {
   #ap-panel-items tr:has(+ .ap-rolls:hover) > td,
   #ap-panel-items tr:hover + .ap-rolls > td,
-  #ap-panel-items .ap-rolls:hover > td { background: var(--row-hover, rgba(255, 106, 0, 0.045)); }
+  #ap-panel-items .ap-rolls:hover > td { background: var(--row-hover, color-mix(in srgb, var(--accent) 4.5%, transparent)); }
   #ap-panel-items tr:has(+ .ap-rolls:hover) > td:first-child {
-    background: color-mix(in srgb, var(--panel) 25%, var(--row-hover, rgba(255, 106, 0, 0.045)));
+    background: color-mix(in srgb, var(--panel) 25%, var(--row-hover, color-mix(in srgb, var(--accent) 4.5%, transparent)));
   }
   html[data-scheme] #ap-panel-items tr:has(+ .ap-rolls:hover) > td:not(:first-child),
   html[data-scheme] #ap-panel-items tr:hover + .ap-rolls > td,

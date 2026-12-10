@@ -584,8 +584,8 @@ header .topbar {
 .wordmark-svg .p-s1 { fill: #ffc36c; }
 .wordmark-svg .p-s2 { fill: #ffa551; }
 .wordmark-svg .p-s3 { fill: #ff8835; }
-.wordmark-svg .p-s4 { fill: #ff6a1a; }
-.wordmark-svg .p-s5 { fill: #f35d18; }
+.wordmark-svg .p-s4 { fill: var(--accent); }
+.wordmark-svg .p-s5 { fill: var(--accent); }
 .wordmark-svg .p-s6 { fill: #e85017; }
 .wordmark-svg .p-s7 { fill: #dc4315; }
 .wordmark:hover { text-decoration: none; }
@@ -621,7 +621,7 @@ header a.navlink.utility { font-size: var(--fs-xs); color: var(--muted); }
 .branch > summary::-webkit-details-marker { display: none; }
 .branch > summary:focus-visible {
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.55);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .branch > summary::after {
   content: "▾";
@@ -642,7 +642,7 @@ header a.navlink.utility { font-size: var(--fs-xs); color: var(--muted); }
   flex-direction: column;
   padding: 0.35rem;
   background: rgba(14, 11, 9, 0.82);
-  border: 1px solid rgba(255, 110, 0, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   border-radius: var(--r-md);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
@@ -656,7 +656,7 @@ header a.navlink.utility { font-size: var(--fs-xs); color: var(--muted); }
   white-space: nowrap;
 }
 .branch .menu a:hover, .switcher-menu a:hover { color: var(--text-bright); background: #1b1b1b; text-decoration: none; }
-.branch .menu a.active, .switcher-menu a.active { color: var(--gold); background: rgba(255, 106, 26, 0.18); }
+.branch .menu a.active, .switcher-menu a.active { color: var(--gold); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 /* A subcategory heading inside a nav menu: painted in the scheme's
    nav header tone, a step up in size from a muted micro-label, with
    a hairline trailing from the text to the menu's edge and the
@@ -1107,7 +1107,7 @@ td, .isk, dd, .kpi-v, .kpi-sub, .fleet-foot, .flow-figs { font-variant-numeric: 
    ember border between rows, and the glow mockup's hover wash
    (rgba(255, 106, 0, 0.045)) across the whole row. */
 tbody tr { background: transparent; }
-tbody tr:hover td, tbody tr:hover th { background: var(--row-hover, rgba(255, 106, 0, 0.045)); }
+tbody tr:hover td, tbody tr:hover th { background: var(--row-hover, color-mix(in srgb, var(--accent) 4.5%, transparent)); }
 
 /* Inside a .tw scroll container the first column stays pinned.
    Backgrounds are restated per cell: a pinned cell cannot rely on
@@ -1129,7 +1129,7 @@ tbody tr:hover td, tbody tr:hover th { background: var(--row-hover, rgba(255, 10
   background: color-mix(in srgb, var(--panel) 25%, transparent);
 }
 .tw tbody tr:hover td:first-child {
-  background: color-mix(in srgb, var(--panel) 25%, var(--row-hover, rgba(255, 106, 0, 0.045)));
+  background: color-mix(in srgb, var(--panel) 25%, var(--row-hover, color-mix(in srgb, var(--accent) 4.5%, transparent)));
 }
 .tw thead th:first-child { z-index: 2; }
 
@@ -1141,7 +1141,7 @@ tbody tr:hover td, tbody tr:hover th { background: var(--row-hover, rgba(255, 10
   background: transparent;
 }
 .home-grid .tw thead th { background: transparent; }
-.home-grid .tw tbody tr:hover td:first-child { background: rgba(255, 106, 0, 0.045); }
+.home-grid .tw tbody tr:hover td:first-child { background: color-mix(in srgb, var(--accent) 4.5%, transparent); }
 
 /* A category header cell spans the whole table, so it has no room to
    travel and the pinned-column rule cannot hold its label in view.
@@ -1269,7 +1269,7 @@ select option, select optgroup {
 input:not([type]):focus, input[type="text"]:focus, input[type="search"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .searchwrap {
   position: relative;
@@ -1291,7 +1291,7 @@ input:not([type]):focus, input[type="text"]:focus, input[type="search"]:focus, i
      behind the list, and any see-through paint lets the rows under
      it bleed into the names. */
   background: var(--panel);
-  border: 1px solid rgba(255, 110, 0, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   border-radius: var(--r-md);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
 }
@@ -1313,7 +1313,7 @@ body:has(main .suggest:not([hidden])) main { position: relative; z-index: 70; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.suggest li.sel { background: rgba(255, 106, 26, 0.18); color: var(--text-bright); }
+.suggest li.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text-bright); }
 .suggest li.pending {
   color: var(--note);
   cursor: default;
@@ -1420,7 +1420,7 @@ input[type="search"]:not(.topsearch input),
 .badge.kill { color: var(--gold); border-color: var(--success); background: var(--v-good-bg, rgba(255, 184, 77, 0.14)); }
 .badge.loss { color: var(--v-bad-ink, #ffab8f); border-color: var(--danger); background: var(--v-bad-bg, rgba(120, 26, 6, 0.38)); }
 .badge.wait { color: var(--muted); border-color: currentColor; }
-.badge.demo { color: var(--accent); border-color: var(--accent); background: rgba(255, 106, 26, 0.12); }
+.badge.demo { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .countdown { font-variant-numeric: tabular-nums; color: var(--accent); }
 /* The live pill: a badge with a pulsing dot that says a page's feed
    is streaming. Hidden until its script connects; data-state="retry"
@@ -1521,7 +1521,7 @@ footer .hash-pop {
   overflow-wrap: anywhere;
   color: var(--text-bright);
   background: rgba(14, 11, 9, 0.82);
-  border: 1px solid rgba(255, 110, 0, 0.25);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   border-radius: var(--r-md);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
@@ -1545,7 +1545,7 @@ footer .hash-pop {
   header a.navlink, .branch > summary { padding: 0.5rem 0.65rem; }
   .branch .menu, .switcher-menu { padding: 0.4rem; }
   .branch .menu a, .switcher-menu a { padding: 0.65rem 0.8rem; }
-  .branch[open] > summary { background: rgba(255, 106, 26, 0.15); }
+  .branch[open] > summary { background: color-mix(in srgb, var(--accent) 15%, transparent); }
   .searchwrap { width: calc(100vw - 9.5rem); }
   th, td { padding: 0.35rem 0.45rem; }
 }
@@ -1847,7 +1847,7 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
 .cardbtn:hover, .cardbtn:focus-visible {
   color: var(--text-bright);
   border-color: var(--accent);
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.4);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent);
   outline: none;
 }
 .cardremove:hover, .cardremove:focus-visible { border-color: var(--danger); box-shadow: 0 0 8px rgba(198, 47, 16, 0.5); }
@@ -1887,7 +1887,7 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
   background: #0e0e0e;
   border: 1px solid var(--accent);
   border-radius: var(--r-sm);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55), 0 0 12px rgba(255, 106, 26, 0.18);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55), 0 0 12px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .sizepick[hidden] { display: none; }
 .sizepick .sizecell {
@@ -1904,7 +1904,7 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
   cursor: pointer;
   transition: background-color 90ms ease, border-color 90ms ease;
 }
-.sizepick .sizecell.on { background: rgba(255, 106, 26, 0.45); border-color: var(--accent); }
+.sizepick .sizecell.on { background: color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
 /* A size the widget has no form for: the picker offers no cell there. */
 .sizepick .sizecell.over { opacity: 0.25; cursor: not-allowed; }
 .sizepick .sizecell.refused { animation: cell-refuse 650ms ease-out; }
@@ -1941,24 +1941,24 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
   will-change: transform;
   background: #101010;
   border-color: var(--accent);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 106, 26, 0.35), 0 0 18px rgba(255, 106, 26, 0.5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 50%, transparent);
   opacity: 0.96;
 }
-.grid.home-grid > .card.dragging.landing { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), 0 0 10px rgba(255, 106, 26, 0.35); transition: box-shadow 200ms ease; }
+.grid.home-grid > .card.dragging.landing { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow 200ms ease; }
 /* The slot the card will drop into: a glowing ember fill. */
 .grid.home-grid > .drag-placeholder {
   background:
-    radial-gradient(ellipse at 50% 40%, rgba(255, 106, 26, 0.2), rgba(255, 106, 26, 0.06) 70%),
+    radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 6%, transparent) 70%),
     #120b07;
   border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  box-shadow: inset 0 0 26px rgba(255, 106, 26, 0.22), 0 0 16px rgba(255, 106, 26, 0.28);
+  box-shadow: inset 0 0 26px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .grid.home-grid > .drag-placeholder::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 40px rgba(255, 140, 50, 0.35), 0 0 26px rgba(255, 106, 26, 0.4);
+  box-shadow: inset 0 0 40px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 26px color-mix(in srgb, var(--accent) 40%, transparent);
   opacity: 0;
   animation: slot-glow 1.6s ease-in-out infinite;
   pointer-events: none;
@@ -2003,7 +2003,7 @@ html.js :has(> [data-tabs]:not([data-tabs-ready])) .ti-h { display: none; }
 @keyframes slot-hold { to { background-size: 100% 100%; } }
 /* The card a drop would swap with, already in the dragged card's old
    place: its edge lit so the trade reads at a glance. */
-.grid.home-grid > .card.w-swap-with { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px rgba(255, 106, 26, 0.3); }
+.grid.home-grid > .card.w-swap-with { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent); }
 body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-resize; }
 /* The grip's frame: follows the pointer exactly while the widget
@@ -2015,8 +2015,8 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   box-sizing: border-box;
   border: 1px dashed var(--accent);
   border-radius: var(--r-md);
-  background: rgba(255, 106, 26, 0.06);
-  box-shadow: 0 0 14px rgba(255, 106, 26, 0.35);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .resize-frame-label {
   position: absolute;
@@ -2029,7 +2029,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   color: var(--text-bright);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
-.card.resizing { border-color: var(--accent); box-shadow: 0 0 12px rgba(255, 106, 26, 0.3); }
+.card.resizing { border-color: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* A refused size: the module blinks red, then stands as it was. */
 .card.refused { animation: card-refuse 650ms ease-out; }
 @keyframes card-refuse {
@@ -2079,7 +2079,7 @@ body.resize-active { user-select: none; -webkit-user-select: none; cursor: nwse-
   min-width: 0;
   padding: 0.7rem 0.8rem;
   background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 110, 0, 0.16);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: var(--r-md);
   box-shadow: var(--lift);
 }
@@ -2269,7 +2269,7 @@ ul.brief-cards::-webkit-scrollbar { display: none; }
      severity color, darker and quieter than its text: the glass
      itself carries the alert's color family. */
   background: color-mix(in srgb, var(--brief-tint, var(--panel)) 45%, var(--panel) 17%, transparent);
-  border: 1px solid rgba(255, 110, 0, 0.16);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-left: 3px solid var(--muted);
   border-radius: var(--r-md);
   font-size: var(--fs-md);
@@ -2305,7 +2305,7 @@ ul.brief-cards::-webkit-scrollbar { display: none; }
 .brief-icon-market { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffa25e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m22 7-8.5 8.5-5-5L2 17'/><path d='M16 7h6v6'/></svg>"); }
 .brief-icon-link { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffa25e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/></svg>"); }
 .brief-card.sev-critical { border-left-color: var(--danger); border-color: color-mix(in srgb, var(--v-bad, #ef4444) 35%, transparent); --sev-glow: var(--v-bad, #ef4444); --brief-tint: #50302e; }
-.brief-card.sev-warning { border-left-color: var(--v-warn, var(--accent)); --sev-glow: var(--v-warn, var(--accent)); --brief-tint: #52402a; }
+.brief-card.sev-warning { border-left-color: var(--v-warn, #ff6a1a); --sev-glow: var(--v-warn, #ff6a1a); --brief-tint: #52402a; }
 .brief-card.sev-info { border-left-color: var(--v-info, #38bdf8); border-color: color-mix(in srgb, var(--v-info, #38bdf8) 30%, transparent); --sev-glow: var(--v-info, #38bdf8); --brief-tint: #2f3d48; }
 /* Theme glow on the KPI and briefing cards: the theme accent
    pools subtly at the card's base and fades to clear by 40% of its
@@ -2343,7 +2343,7 @@ ul.brief-cards::-webkit-scrollbar { display: none; }
    --brief-tint and border edge onto the deck as --brief-tint
    and --brief-edge whenever the face changes. */
 .brief-deck.has-stack { perspective: 900px; }
-.brief-deck.has-stack::before, .brief-deck.has-stack::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--brief-edge, rgba(255, 110, 0, 0.16)) 35%, transparent); border-left: 3px solid var(--brief-edge, var(--muted)); background: color-mix(in srgb, var(--brief-tint, var(--panel)) 45%, var(--panel) 17%, transparent); pointer-events: none; }
+.brief-deck.has-stack::before, .brief-deck.has-stack::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--brief-edge, color-mix(in srgb, var(--accent) 16%, transparent)) 35%, transparent); border-left: 3px solid var(--brief-edge, var(--muted)); background: color-mix(in srgb, var(--brief-tint, var(--panel)) 45%, var(--panel) 17%, transparent); pointer-events: none; }
 .brief-deck.has-stack::before { transform: translate(5px, 5px); z-index: 2; }
 .brief-deck.has-stack::after { transform: translate(10px, 10px); z-index: 1; }
 .brief-flip-card.brief-off { display: none !important; }
@@ -2498,7 +2498,7 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
 .card[data-widget="prodline"] .prodline-main { flex: 1; min-width: 0; }
 .card[data-widget="prodline"] .prodline-top { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .card[data-widget="prodline"] .prodline-chip { padding: 0.1em 0.5em; border-radius: var(--r-sm); border: 1px solid; white-space: nowrap; }
-.card[data-widget="prodline"] .prodline-due { color: var(--accent); border-color: var(--accent); background: rgba(255, 106, 26, 0.12); }
+.card[data-widget="prodline"] .prodline-due { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .card[data-widget="prodline"] .prodline-restart { color: #ffab8f; border-color: var(--danger); background: rgba(120, 26, 6, 0.38); }
 .card[data-widget="prodline"] .prodline-healthy { color: var(--kept); border-color: var(--kept); background: color-mix(in srgb, var(--kept) 12%, transparent); }
 .card[data-widget="prodline"] .prodline-meter { max-width: none; height: 6px; margin-top: 0.35rem; border-radius: var(--r-xs); overflow: hidden; }
@@ -2524,7 +2524,7 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
 .grid.home-grid > .card[data-widget="fleet"] { min-height: 0; overflow: hidden; }
 .grid.home-grid > .card[data-widget="fleet"] > .card-body { display: flex; flex-direction: column; min-height: 0; }
 .grid.home-grid > .card[data-widget="fleet"] > .card-body > .tw { flex: 1 1 auto; min-height: 0; overflow: auto; }
-.grid.home-grid > .card[data-widget="fleet"] .fleet-foot { flex: none; position: sticky; bottom: 0; padding-top: 0.3rem; background: transparent; border-top: 1px solid rgba(255, 110, 0, 0.14); }
+.grid.home-grid > .card[data-widget="fleet"] .fleet-foot { flex: none; position: sticky; bottom: 0; padding-top: 0.3rem; background: transparent; border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* Wallet flow donuts: income and spend by type. Slice colours
    are a fixed palette, the same order in both donuts and their
@@ -3150,7 +3150,7 @@ tr.fleet-detail > td { background: #120d09; border-bottom: 1px solid color-mix(i
      backdrop's blur and painted pixelated, and a dark high-alpha
      box-shadow shows its blur's edge as a hard halo; at low alpha
      there is no edge to see. */
-  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 22px rgba(255, 106, 26, 0.14);
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent);
   width: min(34rem, 100%);
   max-height: 82vh;
   overflow-y: auto;
@@ -3403,12 +3403,12 @@ html.js[data-nav="hidden"] .nav-reopen { display: inline-flex; }
 .nav-expand-btn[aria-expanded="true"] .expand-icon-minus { display: block; }
 #nav-collapse .nav-control-svg { transition: transform 0.15s ease; }
 html[data-nav="rail"] #nav-collapse .nav-control-svg { transform: scaleX(-1); }
-.nav-reopen:hover { color: var(--text-bright); background: rgba(255, 106, 26, 0.14); }
+.nav-reopen:hover { color: var(--text-bright); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .nav-state-btn:hover,
 .nav-drawer-close:hover,
 .nav-expand-btn:hover {
   color: var(--text-bright);
-  background: rgba(255, 106, 26, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-color: transparent;
 }
 .sidenav {
@@ -3796,7 +3796,7 @@ html[data-nav="rail"] { --nav-axis: calc(2.5rem - 0.5px); }
 }
 /* The phone-bar hamburger has no resting box, like the sidebar glyph
    controls. */
-.nav-hamburger:hover { background: rgba(255, 106, 26, 0.14); }
+.nav-hamburger:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .topsearch { flex: 0 1 28rem; min-width: 0; margin-left: 0; }
 .searchwrap.topsearch-wrap { flex: 1 1 auto; width: 100%; }
 .nav-hamburger:focus-visible,
@@ -3807,7 +3807,7 @@ html[data-nav="rail"] { --nav-axis: calc(2.5rem - 0.5px); }
 .sidebar .branch > summary:focus-visible {
   outline: 2px solid #ffb84d;
   outline-offset: 2px;
-  box-shadow: 0 0 0 3px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .nav-backdrop { display: none; }
 .tw table {
@@ -4198,7 +4198,7 @@ the page sideways. */
 .fit-head select:focus {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .fit-cols { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .fit-slots { flex: 1 1 20rem; min-width: min(18rem, 100%); }
@@ -4209,14 +4209,14 @@ the page sideways. */
   flex: 1 1 22rem;
   min-width: min(18rem, 100%);
   background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 110, 0, 0.14);
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
   border-radius: var(--r-md);
   padding: 0.8rem 1rem;
 }
 .fit-stats > h4:first-child { margin-top: 0; color: var(--success); }
 /* Stats come in small panels (fitting, capacitor, defense,
    navigation, drones), stacked in the stats column. */
-.fit-panel { border: 1px solid rgba(255, 110, 0, 0.14); border-radius: var(--r-md); background: rgba(255, 255, 255, 0.02); padding: 0.55rem 0.75rem 0.6rem; margin: 0 0 0.6rem; }
+.fit-panel { border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--r-md); background: rgba(255, 255, 255, 0.02); padding: 0.55rem 0.75rem 0.6rem; margin: 0 0 0.6rem; }
 .fit-panel h5 { display: flex; align-items: baseline; gap: 0.6rem; margin: 0 0 0.5rem; font-size: var(--fs-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
 .fit-panel-side { margin-left: auto; font-size: var(--fs-xs); letter-spacing: 0; text-transform: none; color: var(--muted); }
 .fit-panel-side abbr { text-decoration: none; }
@@ -4585,7 +4585,7 @@ the rating as a small ember panel rather than a loose form. */
   padding: 0.38rem 0.55rem;
   font: inherit;
 }
-.fit-rateform select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 8px rgba(255, 106, 26, 0.35); }
+.fit-rateform select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent); }
 .fit-pubrate .hint { margin: 0; }
 /* What a fit costs, in the stats panel on every page that shows it. */
 .fit-cost { margin: 0.4rem 0 0.6rem; }
@@ -4788,8 +4788,8 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 }
 .fit-tip-state:hover { border-color: var(--accent); }
 .fit-tip-state.on {
-  border-color: #ff6a1a; color: #ffd9a8;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  border-color: var(--accent); color: #ffd9a8;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 /* What follows the pointer mid-drag: the module's icon, its name
    and fitting cost, and why the spot under it will not take it. */
@@ -4804,7 +4804,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
   border: 2px solid #ffb84d;
   border-radius: var(--r-sm);
   background: rgba(10, 10, 10, 0.92);
-  box-shadow: 0 0 16px rgba(255, 106, 26, 0.7);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent);
   pointer-events: none;
   color: var(--text);
 }
@@ -4842,7 +4842,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-notice {
   border: 1px solid var(--accent);
   border-radius: var(--r-md);
-  background: rgba(255, 106, 26, 0.08);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   padding: 0.5rem 0.7rem;
   margin: 0.6rem 0;
 }
@@ -4958,7 +4958,7 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-eftmodal textarea:focus {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 /* Fit description and tags (the about line in the stats). */
@@ -5106,7 +5106,7 @@ input.charselector-input {
 input.charselector-input:focus {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 /* Under a colour scheme the magnifiers above are served in the
    scheme's highlight instead of the ember tint. */
@@ -5166,7 +5166,7 @@ html[data-scheme="soe"] .searchwrap input[type="text"] { background-image: url("
   color: var(--text-bright);
 }
 .charselector-option.active {
-  background: rgba(255, 106, 26, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--gold);
 }
 .charselector-option[hidden] { display: none; }
@@ -5343,7 +5343,7 @@ form.inline-form { display: inline; }
 }
 .plan-btn svg { width: 1rem; height: 1rem; }
 .plan-btn:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text-bright); border-color: var(--accent); background: var(--row-hover); }
-.plan-btn:focus-visible { outline: none; box-shadow: 0 0 8px rgba(255, 106, 26, 0.55); border-color: var(--accent); }
+.plan-btn:focus-visible { outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
 .plan-btn:disabled, .plan-btn[aria-disabled="true"] { opacity: 0.35; cursor: not-allowed; }
 .plan-btn-danger:hover:not(:disabled) { color: #fff3ec; border-color: var(--danger); background: #5a1a0c; }
 .plan-live:empty { display: none; }
@@ -5380,7 +5380,7 @@ form.inline-form { display: inline; }
 .plan-item.is-current .plan-name { color: var(--accent); }
 .plan-name { overflow-wrap: anywhere; }
 .plan-meta { color: var(--muted); }
-.plan-open:focus-visible { outline: none; box-shadow: 0 0 8px rgba(255, 106, 26, 0.55); }
+.plan-open:focus-visible { outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); }
 /* The delete confirmation takes the row over. */
 .plan-confirm { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
 .plan-item.is-confirming .plan-open, .plan-item.is-confirming > .plan-btn { display: none; }
@@ -5410,8 +5410,8 @@ tr.asset-inside p { margin: 0.25rem 0.6rem 0.5rem; }
   border-radius: var(--r-sm);
 }
 .notify > summary::-webkit-details-marker { display: none; }
-.notify > summary:hover, .notify[open] > summary { background: rgba(255, 106, 26, 0.12); }
-.notify > summary:focus-visible { outline: none; box-shadow: 0 0 8px rgba(255, 106, 26, 0.55); }
+.notify > summary:hover, .notify[open] > summary { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.notify > summary:focus-visible { outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); }
 .notify-icon { width: 1.3rem; height: 1.3rem; opacity: 0.5; }
 .notify.has-unread .notify-icon { opacity: 1; }
 .notify-dot { fill: var(--v-bad, #ff3b1f); }
@@ -5581,7 +5581,7 @@ input[type="datetime-local"], .op-form select, .op-signup select, .notify-minute
 input[type="datetime-local"]:focus, .op-form select:focus, .op-signup select:focus, .notify-minutes select:focus, .op-form textarea:focus {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .notify-minutes { margin-left: 0.6rem; white-space: nowrap; color: var(--muted); }
 .notify-minutes select { margin-right: 0.3rem; }
@@ -5891,16 +5891,16 @@ a.badge { text-decoration: none; }
 .facet-title { flex: 0 0 6.5rem; }
 .facet-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
 a.chip { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text); text-decoration: none; white-space: nowrap; }
-a.chip.on { color: var(--accent); background: rgba(255, 106, 26, 0.12); }
+a.chip.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 a.chip small { color: var(--muted); }
 a.chip:hover { border-color: var(--accent); }
 .browse-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin: 0 0 0.75rem; color: var(--muted); }
 .browse-head strong { color: var(--text-bright); }
 .browse-sorts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
-.browse-for { margin: 0 0 0.9rem; padding: 0.6rem 0.9rem; border-left: 3px solid var(--accent); background: rgba(255, 106, 26, 0.08); }
+.browse-for { margin: 0 0 0.9rem; padding: 0.6rem 0.9rem; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .fit-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 0.75rem; }
 .fit-card { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.85rem; align-items: start; padding: 0.85rem; border: 1px solid var(--glass-edge); border-radius: var(--r-md); background: rgba(255, 255, 255, 0.02); }
-.fit-card:hover { border-color: rgba(255, 130, 20, 0.45); }
+.fit-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .fit-card-ship { width: 64px; height: 64px; border-radius: var(--r-md); border: 1px solid #2a2a2a; background: #0e0e0e; }
 .fit-card-body { min-width: 0; }
 .fit-card h4 { margin: 0 0 0.2rem; font-size: var(--fs-md); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
@@ -5963,14 +5963,14 @@ thead th {
   font-size: var(--fs-xs);
 
   background: rgba(23, 17, 13, 0.55);
-  border-color: rgba(255, 110, 0, 0.22);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .chip {
   background: rgba(23, 17, 13, 0.55);
 }
 .ti-tabs button.active {
-  background: rgba(255, 106, 0, 0.20);
-  border-color: rgba(255, 106, 0, 0.40);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 /* Hover states in the site's own vocabulary (accent edge, bright
    text) for the interactive surfaces that had none: chips, filter
@@ -5981,12 +5981,12 @@ thead th {
 }
 input[type="text"]:hover, input[type="search"]:hover, input[type="number"]:hover,
 input[type="url"]:hover, select:hover, textarea:hover {
-  border-color: rgba(255, 140, 50, 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 /* Top search results: the suggestion rows glow like the mockup's
    interactive rows (kind headers and the empty row stay plain). */
-.suggest li:not(.sug-kind):not(.sug-empty):hover, .suggest li.sel { background: rgba(255, 110, 0, 0.13); box-shadow: inset 0 0 0 1px rgba(255, 130, 20, 0.45), 0 0 14px rgba(255, 95, 0, 0.18); color: var(--text-bright); }
+.suggest li:not(.sug-kind):not(.sug-empty):hover, .suggest li.sel { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text-bright); }
 
 /* The page wrapper (my ruling, 2026-10-16): normal pages sit inside
    ONE large glass surface instead of a scatter of floating items
@@ -6035,7 +6035,7 @@ input[type="url"]:hover, select:hover, textarea:hover {
   background: rgba(255, 255, 255, 0.03);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-color: rgba(255, 110, 0, 0.14);
+  border-color: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow: none;
 }
 /* The alert bars flatten the same way inside the panel: their
@@ -6066,7 +6066,7 @@ input[type="url"]:hover, select:hover, textarea:hover {
 .page-body:not(:has(.home-grid)) .kpi,
 .page-body:not(:has(.home-grid)) .brief-card {
   background: rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 110, 0, 0.14);
+  border-color: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .page-body:not(:has(.home-grid)) .panel > h1:first-child {
   background: none;
