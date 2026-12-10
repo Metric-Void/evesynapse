@@ -2093,6 +2093,68 @@
   });
 })();
 
+// Refreshing regions: a region whose data keeps changing (the admin
+// Overview and System tabs) asks its data-refresh-url again every
+// data-refresh-every seconds while the tab is visible, sending the
+// data-refresh-rev it holds. The server answers 204 while nothing is
+// newer; otherwise the fresh region replaces this one, keeps which of
+// its expanders were open, and gets content-ready so its charts wire
+// up. A field being used inside waits the refresh out. Without
+// JavaScript the page is complete as loaded.
+(function () {
+  if (!window.fetch || !window.URL) return;
+
+  function arm(region) {
+    if (region._esRefresh) return;
+    region._esRefresh = true;
+    var every = (parseInt(region.getAttribute("data-refresh-every"), 10) || 60) * 1000;
+    function schedule() { window.setTimeout(poll, every); }
+    function busy() {
+      var a = document.activeElement;
+      return !!a && region.contains(a) && a.matches("input, select, textarea");
+    }
+    function poll() {
+      if (!document.contains(region)) return;
+      if (document.visibilityState !== "visible" || busy()) { schedule(); return; }
+      var url = new URL(region.getAttribute("data-refresh-url"), window.location.href);
+      url.searchParams.set("rev", region.getAttribute("data-refresh-rev") || "");
+      window.fetch(url, {
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "XMLHttpRequest" }
+      }).then(function (resp) {
+        if (resp.status === 204) return null;
+        if (!resp.ok) throw new Error("refresh " + resp.status);
+        return resp.text();
+      }).then(function (html) {
+        if (!document.contains(region)) return;
+        var holder = document.createElement("template");
+        if (html !== null) holder.innerHTML = html;
+        var fresh = html === null ? null : holder.content.querySelector("[data-refresh-url]");
+        if (!fresh || busy()) { schedule(); return; }
+        var was = region.querySelectorAll("details"), now = fresh.querySelectorAll("details");
+        if (was.length === now.length) {
+          for (var i = 0; i < was.length; i++) now[i].open = was[i].open;
+        }
+        region.replaceWith(fresh);
+        document.dispatchEvent(new CustomEvent("evesynapse:content-ready", {
+          detail: { root: fresh, url: window.location.href }
+        }));
+      }).catch(function () {
+        if (document.contains(region)) schedule();
+      });
+    }
+    schedule();
+  }
+
+  function armAll(root) {
+    if (root.matches && root.matches("[data-refresh-url]")) arm(root);
+    var found = root.querySelectorAll ? root.querySelectorAll("[data-refresh-url]") : [];
+    for (var i = 0; i < found.length; i++) arm(found[i]);
+  }
+  window.EveSynapseContent.onReady(armAll);
+  armAll(document);
+})();
+
 // --- Market history chart: day-point tooltips ---------------
 // Hover (mouse) or focus (keyboard) follows the point; a tap
 // pins the tip so it can be read, and the next tap, the same

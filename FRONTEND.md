@@ -991,6 +991,19 @@ reduced-motion readers, and dies on swap-away, swaps *onto*
 an auto-refresh page fall back to a full load, so the chain
 only ever starts on first paint. Sync is the worked example.
 
+A page whose figures keep changing refreshes a region instead of
+reloading: the region carries `data-refresh-url` (its fragment),
+`data-refresh-rev` (the revision it holds) and
+`data-refresh-every` (seconds). app.js asks the URL with
+`?rev=` while the tab is visible; the server answers 204 while
+the revision is current, otherwise the fresh region, which
+replaces the old one (keeping which `<details>` were open) and
+gets content-ready. A field in use inside waits the refresh out.
+The handler checks the revision before building anything, so an
+idle poll costs one cheap read. The admin Overview and System
+tabs are the worked example (`admin_live.go`, revision = the
+newest host sample's minute).
+
 ### Tables
 
 A data table with a header row fits its box at every width with

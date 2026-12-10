@@ -419,11 +419,7 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 				ts := b.from.Add(time.Duration(i) * time.Duration(b.rng.Step) * time.Second)
 				dates[i] = adminTipDate(ts)
 			}
-			xTicks := [3]string{
-				adminTimeTick(b.from, b.rng.Hourly),
-				adminTimeTick(b.from.Add(b.to.Sub(b.from)/2), b.rng.Hourly),
-				adminTimeTick(b.to, b.rng.Hourly),
-			}
+			xTicks := adminTimeTicks(b.from, b.from.Add(b.to.Sub(b.from)/2), b.to, b.rng.Hourly)
 			var barSeries []adminBarSeries
 			if audKey == usageViewTogether || audKey == usageViewSigned {
 				barSeries = append(barSeries, adminBarSeries{Label: "Signed up", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: series[0]})
@@ -693,11 +689,7 @@ func (app *Application) buildAdminUsage(ctx context.Context, rangeKey, rawAudien
 			ts := b.from.Add(time.Duration(i) * time.Duration(b.rng.Step) * time.Second)
 			rDates[i] = adminTipDate(ts)
 		}
-		rTicks := [3]string{
-			adminTimeTick(b.from, b.rng.Hourly),
-			adminTimeTick(b.from.Add(b.to.Sub(b.from)/2), b.rng.Hourly),
-			adminTimeTick(b.to, b.rng.Hourly),
-		}
+		rTicks := adminTimeTicks(b.from, b.from.Add(b.to.Sub(b.from)/2), b.to, b.rng.Hourly)
 		mix := fmt.Sprintf("Total %s · 2xx %s · 3xx %s · 4xx %s · 5xx %s",
 			esi.FormatInt(raw.total),
 			pctText(raw.byClass[2], raw.total), pctText(raw.byClass[3], raw.total),
