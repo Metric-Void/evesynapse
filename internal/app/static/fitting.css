@@ -965,9 +965,25 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .fr-s1 { stroke: var(--fr-1); } .fr-s2 { stroke: var(--fr-2); } .fr-s3 { stroke: var(--fr-3); } .fr-s4 { stroke: var(--fr-4); }
 .fit-range-key { flex: none; width: 1rem; height: 0.3rem; }
 .fit-range-key line { stroke-width: 3; stroke-linecap: round; }
-.fit-range-legend { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
-.fit-range-legend li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.5rem; }
-.fit-range-legend .fit-range-key { align-self: center; }
+/* The legend: the total, then the weapon groups as tiles in a grid,
+   each with a switch that takes it out of the chart. */
+.fit-range-legend {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.4rem;
+  margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm);
+}
+.fit-range-legend > li {
+  display: grid; align-content: start; gap: 0.15rem; min-width: 0;
+  padding: 0.4rem 0.55rem; border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--row-alt);
+}
+.fit-range-legend > .fit-range-total { grid-column: 1 / -1; padding: 0; border: 0; background: none; }
+.fit-range-wpn-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+label.fit-range-wpn-head { cursor: pointer; }
+.fit-range-wpn-head input { flex: none; margin: 0; accent-color: var(--accent); }
+.fit-range-wpn-head .fit-range-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-range-legend .fit-range-key { flex: none; }
+.fit-range-wpn.is-off { opacity: 0.55; }
+.fit-range-wpn.is-off .fit-range-name { text-decoration: line-through; }
 .fit-range-legend small { color: var(--muted); font-size: var(--fs-xs); }
 .fit-range-tablewrap summary {
   cursor: pointer; color: var(--muted);
@@ -1315,4 +1331,4 @@ html:not(.js) .fit-panel-more { display: none; }
 .fit-win .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
 /* A weapon group's damage by type sits on its own line in the range
    chart's legend. */
-.fit-range-legend .fit-dmg-mix { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted-2); }
+.fit-range-legend .fit-dmg-mix { font-size: var(--fs-xs); color: var(--muted-2); }
