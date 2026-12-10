@@ -169,6 +169,13 @@ html[data-vision="blueyellow"] .pi { --pi-k-ecu: #33d6b4; --pi-k-basic: #7ce4f0;
 .pi-pt-plasma .pi-planet-dot { background: var(--pi-surface-plasma); }
 .pi-pt-storm .pi-planet-dot { background: var(--pi-surface-storm); }
 .pi-pt-temperate .pi-planet-dot { background: var(--pi-surface-temperate); }
+/* A card's game template: a disclosure under the card, the text
+   selectable with JS off and a Copy button with it on. */
+.pi-card-tpl { padding: 0 var(--space-3) var(--space-2); }
+.pi-card-tpl > summary { cursor: pointer; width: max-content; color: var(--gold); font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-display); letter-spacing: 0.04em; text-transform: uppercase; }
+.pi-card-tpl .pi-template { display: block; width: 100%; height: 4.5rem; margin: var(--space-2) 0; resize: vertical; font-family: var(--font-num); font-size: var(--fs-2xs); }
+.pi-card-tpl-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--muted); }
+html:not(.js) .pi-card-tpl [data-copy-card-template] { display: none; }
 .pi-flows h3 { margin-top: 0; }
 
 /* The colony view: the canvas fills its panel's width. */

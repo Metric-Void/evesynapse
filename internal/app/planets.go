@@ -209,6 +209,9 @@ type colonyRow struct {
 	On         bool
 	Soonest    *extractorRow // the extractor whose program ends first
 	Schematics string        // what the factories make, joined
+	// SimHref opens the colony as it runs now in the PI Planner's
+	// colony view (piplanner.HandleViewColony).
+	SimHref string
 }
 
 // planetsView is the Planets page body for one character.
@@ -348,6 +351,7 @@ func (app *Application) colonyRowsFor(ctx context.Context, ch db.Character, now 
 			Owner:   ch.Name,
 			OwnerID: ch.CharacterID,
 			Key:     strconv.FormatInt(ch.CharacterID, 10) + "-" + strconv.FormatInt(colony.PlanetID, 10),
+			SimHref: "/industry/pi/colony-view?character=" + strconv.FormatInt(ch.CharacterID, 10) + "&planet=" + strconv.FormatInt(colony.PlanetID, 10),
 		}
 		if id, ok := planetTypeIDs[colony.PlanetType]; ok {
 			row.Image = "https://images.evetech.net/types/" + strconv.FormatInt(id, 10) + "/icon?size=64"
