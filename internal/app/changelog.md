@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.9.1] - 2026-12-10
+## [v1.0.9.2] - 2026-12-10
+
+Automated build of EveSynapse v1.0.9.2. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Split item pages into tabs led by what each kind of item is looked up for by @natemsz in #860
+* Make the admin Overview and System tabs live pages and date the admin charts by @natemsz in #858
+* Show the fit's damage by type and open the Charges window taller by @natemsz in #857
+* Give the fitting tool's cargo hold a combat Browse tree and search by @natemsz in #853
+* Open a colony in the PI Planner from My Colonies and show each card's game template by @natemsz in #852
+* Page the wallet journal and transactions and add a 24 hour range by @natemsz in #851
+
+### 🐛 Bug Fixes
+* Refuse a live stream address opened as a page by @natemsz in #859
+* Make the fleet Composition tab a live page on the shared stream by @natemsz in #856
+* Stop a tap outside a fitting modeler from pressing what lies behind it by @natemsz in #855
+* Make the PI colony layout optimizer land on the same layout every time by @natemsz in #854
+* Raise standalone panels, show a labelled Stats button, and tidy the fitting layout by @natemsz in #850
+
+## [v1.0.9.1]
 
 Automated build of EveSynapse v1.0.9.1. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
