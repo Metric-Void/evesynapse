@@ -47,7 +47,14 @@ func FitCap(res *fit.Result) (*FitCapData, string) {
 	if res == nil || res.CapacitorCapacity <= 0 || res.CapacitorRechargeSecs <= 0 {
 		return nil, ""
 	}
-	if len(res.CapCycles) == 0 {
+	// Repairers that run on charges alone use no capacitor.
+	cycles := make([]fit.CapCycle, 0, len(res.CapCycles))
+	for _, c := range res.CapCycles {
+		if c.Need > 0 || c.Inject > 0 || c.Drain > 0 || c.Transfer > 0 {
+			cycles = append(cycles, c)
+		}
+	}
+	if len(cycles) == 0 {
 		end := math.Min(math.Max(res.CapacitorRechargeSecs, 60), 1800)
 		data := &FitCapData{End: end, Capacity: res.CapacitorCapacity, Peak: res.CapacitorPeakRecharge}
 		for i := 1; i <= fitCapSamples; i++ {
@@ -61,8 +68,8 @@ func FitCap(res *fit.Result) (*FitCapData, string) {
 		return data, string(b)
 	}
 	boosted := false
-	passive := make([]fit.CapCycle, 0, len(res.CapCycles))
-	for _, c := range res.CapCycles {
+	passive := make([]fit.CapCycle, 0, len(cycles))
+	for _, c := range cycles {
 		if c.Inject > 0 {
 			boosted = true
 			continue
@@ -80,7 +87,7 @@ func FitCap(res *fit.Result) (*FitCapData, string) {
 		data.T = append(data.T, round1(end*float64(i)/fitCapSamples))
 	}
 	if boosted {
-		data.Runs = append(data.Runs, fitCapRun("boost", "With capacitor boosters", res, res.CapCycles, end))
+		data.Runs = append(data.Runs, fitCapRun("boost", "With capacitor boosters", res, cycles, end))
 	}
 	data.Runs = append(data.Runs, fitCapRun("passive", "Recharge alone", res, passive, end))
 	b, err := json.Marshal(data)

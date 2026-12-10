@@ -1014,6 +1014,7 @@ func (f *fitting) capacitor() {
 		need := ent.get(snap, AttrCapacitorNeed)
 		cycle := cycleSeconds(ent, snap)
 		cc := CapCycle{TypeID: ent.typeID, Count: int(n), Cycle: cycle}
+		layer, repair := f.localRepair(ent)
 		if need > 0 && cycle > 0 {
 			res.CapacitorDraw += need / cycle * n
 			cc.Need = need * n
@@ -1037,9 +1038,15 @@ func (f *fitting) capacitor() {
 				res.CapacitorInjection += n * bonus / cycle * clip.Uptime()
 				cc.Inject = n * bonus
 				cc.Clip, cc.Reload = clip.Cycles, clip.ReloadSecs
+			} else if uses && repair > 0 {
+				// An ancillary repairer stops to reload its charges.
+				cc.Clip, cc.Reload = clip.Cycles, clip.ReloadSecs
 			}
 		}
-		if cc.Cycle > 0 && (cc.Need > 0 || cc.Inject > 0) {
+		if repair > 0 {
+			cc.Layer, cc.Repair = layer, repair*n
+		}
+		if cc.Cycle > 0 && (cc.Need > 0 || cc.Inject > 0 || cc.Repair > 0) {
 			res.CapCycles = append(res.CapCycles, cc)
 		}
 	}
@@ -1138,6 +1145,7 @@ func (f *fitting) offense() {
 				volley += charge.get(snap, a)
 			}
 			volley *= ent.get(snap, AttrDamageMultiplier)
+			res.DPSByType.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage, n*ent.get(snap, AttrDamageMultiplier)/cycle)
 			res.TurretVolley += n * volley
 			res.TurretDPS += n * volley / cycle
 			if maxBonus, step := ent.get(snap, AttrSpoolBonusMax), ent.get(snap, AttrSpoolBonusPerCycle); maxBonus > 0 && step > 0 {
@@ -1186,6 +1194,8 @@ func (f *fitting) offense() {
 			}
 			volley *= charge.get(snap, AttrDamageMultiplier)
 			volley *= f.char.get(snap, AttrMissileDamageMult)
+			res.DPSByType.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage,
+				n*charge.get(snap, AttrDamageMultiplier)*f.char.get(snap, AttrMissileDamageMult)/cycle)
 			res.MissileVolley += n * volley
 			res.MissileDPS += n * volley / cycle
 			f.weaponFigures(ent, volley, cycle)
@@ -1204,6 +1214,7 @@ func (f *fitting) offense() {
 			if volley <= 0 {
 				continue
 			}
+			res.DPSByType.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, n/cycle)
 			res.SmartbombVolley += n * volley
 			res.SmartbombDPS += n * volley / cycle
 			res.Weapons = append(res.Weapons, WeaponReach{TypeID: ent.typeID, Kind: ReachSmartbomb, Count: int(n),
@@ -1274,6 +1285,7 @@ func (f *fitting) droneStats() {
 				volley += ent.get(snap, a)
 			}
 			volley *= ent.get(snap, AttrDamageMultiplier)
+			res.DPSByType.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, float64(fly)*ent.get(snap, AttrDamageMultiplier)/cycle)
 			res.DroneVolley += float64(fly) * volley
 			res.DroneDPS += float64(fly) * volley / cycle
 			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachDrone, Count: fly, DPS: float64(fly) * volley / cycle,
@@ -1322,32 +1334,47 @@ func (f *fitting) tank() {
 		res.ShieldRegenPeak = 2.5 * res.ShieldHP / shieldRechargeSecs
 	}
 	for _, ent := range f.fitted {
-		if ent.kind != entModule || ent.instances < 1 || !ent.cycling() {
-			continue
-		}
-		// Remote repairers carry the same amounts but repair
-		// someone else (support).
-		if remoteKind(snap, ent.typeID) != "" {
+		if ent.instances < 1 || !ent.cycling() {
 			continue
 		}
 		cycle := cycleSeconds(ent, snap)
 		if cycle <= 0 {
 			continue
 		}
-		n := float64(ent.instances)
-		if amt := ent.get(snap, AttrShieldBonus); amt > 0 {
-			res.ShieldBoostRate += n * amt / cycle
-		}
-		if amt := ent.get(snap, AttrArmorDamageAmount); amt > 0 {
-			if mult := ent.get(snap, AttrChargedArmorDamageMult); mult > 0 && ent.charge != nil {
-				amt *= mult // paste loaded
-			}
-			res.ArmorRepairRate += n * amt / cycle
-		}
-		if amt := ent.get(snap, AttrStructureDamageAmt); amt > 0 {
-			res.HullRepairRate += n * amt / cycle
+		layer, amt := f.localRepair(ent)
+		rate := float64(ent.instances) * amt / cycle
+		switch layer {
+		case RepairShield:
+			res.ShieldBoostRate += rate
+		case RepairArmor:
+			res.ArmorRepairRate += rate
+		case RepairHull:
+			res.HullRepairRate += rate
 		}
 	}
+}
+
+// localRepair is what one instance of a module repairs on the ship
+// itself each cycle, and on which layer. Remote repairers carry the
+// same amounts but repair someone else, so they repair nothing here.
+func (f *fitting) localRepair(ent *entity) (RepairLayer, float64) {
+	snap := f.snap
+	if ent.kind != entModule || remoteKind(snap, ent.typeID) != "" {
+		return RepairNone, 0
+	}
+	if amt := ent.get(snap, AttrShieldBonus); amt > 0 {
+		return RepairShield, amt
+	}
+	if amt := ent.get(snap, AttrArmorDamageAmount); amt > 0 {
+		if mult := ent.get(snap, AttrChargedArmorDamageMult); mult > 0 && ent.charge != nil {
+			amt *= mult // paste loaded
+		}
+		return RepairArmor, amt
+	}
+	if amt := ent.get(snap, AttrStructureDamageAmt); amt > 0 {
+		return RepairHull, amt
+	}
+	return RepairNone, 0
 }
 
 // mobilityAndTargeting reads off how the ship flies and locks:

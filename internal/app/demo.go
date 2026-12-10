@@ -392,6 +392,7 @@ func demoPostAllowed(path string) bool {
 		"/fittings/solve-implants/",
 		"/fittings/charge-stats/",
 		"/fittings/damage/",
+		"/fittings/tank/",
 		"/fittings/export/",
 		"/fittings/import/",
 		"/fittings/save-anonymous/",

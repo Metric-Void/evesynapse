@@ -1112,6 +1112,34 @@ span.fit-ftr-ab { cursor: default; }
 .fit-ramp-sum.fit-over { color: var(--danger); }
 .fit-cap-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 .fit-cap-picks { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+/* Tank under fire (fittank.js): shield, armor and hull stacked in
+   effective hit points, the capacitor as a line on its own scale, the
+   layer table under the chart. */
+.fit-tank { --tk-shield: var(--k-shield); --tk-armor: var(--k-armor); --tk-hull: var(--k-structure); }
+.fit-tank-area { stroke: none; }
+.fit-tank-area.fit-tank-shield { fill: color-mix(in srgb, var(--tk-shield) 40%, transparent); }
+.fit-tank-area.fit-tank-armor { fill: color-mix(in srgb, var(--tk-armor) 40%, transparent); }
+.fit-tank-area.fit-tank-hull { fill: color-mix(in srgb, var(--tk-hull) 40%, transparent); }
+.fit-tank-edge { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.fit-tank-edge.fit-tank-shield { stroke: var(--tk-shield); }
+.fit-tank-edge.fit-tank-armor { stroke: var(--tk-armor); }
+.fit-tank-edge.fit-tank-hull { stroke: var(--tk-hull); }
+.fit-tank-cap { fill: none; stroke: var(--k-capacitor); stroke-width: 1.5; stroke-dasharray: 5 3; stroke-linejoin: round; }
+.fit-tank-captick { fill: var(--k-capacitor); }
+.fit-tank-key { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 2px; }
+.fit-tank-key.fit-tank-shield { background: var(--tk-shield); }
+.fit-tank-key.fit-tank-armor { background: var(--tk-armor); }
+.fit-tank-key.fit-tank-hull { background: var(--tk-hull); }
+.fit-tank-key.fit-tank-capkey { height: 0.2rem; background: var(--k-capacitor); }
+.fit-tank-sum { display: grid; gap: 0.2rem; }
+.fit-tank-layers { margin-top: 0; }
+.fit-tank-layers tbody th { text-align: left; }
+.fit-tank-layers tbody th.k-shield { color: var(--tk-shield); }
+.fit-tank-layers tbody th.k-armor { color: var(--tk-armor); }
+.fit-tank-layers tbody th.k-structure { color: var(--tk-hull); }
+.fit-tank-layers td.fit-over { color: var(--danger); }
+.fit-tank-search .searchwrap { display: block; width: 100%; }
+.fit-tank-search[hidden], .fit-tank-mix[hidden] { display: none; }
 /* A panel heading's Details button opens its chart; it needs JS. */
 .fit-panel-more {
   margin-left: 0.5rem; padding: 0.1rem 0.45rem; cursor: pointer;

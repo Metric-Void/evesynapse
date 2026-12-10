@@ -255,12 +255,15 @@ func (f *fitting) fighterStats() {
 		}
 
 		var attackVolley, attackCycle, salvo, salvoCycle, bomb, bombCycle float64
+		attackDamage, attackMult := fighterAttackMissileDamage, int64(AttrFighterAttackMissileMult)
 		if on[FighterAbilityAttack] {
 			attackVolley, attackCycle = fighterAbility(ent, snap, fighterAttackMissileDamage, AttrFighterAttackMissileMult, AttrFighterAttackMissileDuration)
 			if attackVolley == 0 {
+				attackDamage, attackMult = fighterAttackTurretDamage, AttrFighterAttackTurretMult
 				attackVolley, attackCycle = fighterAbility(ent, snap, fighterAttackTurretDamage, AttrFighterAttackTurretMult, AttrFighterAttackTurretDuration)
 			}
 		}
+		get := func(a int64) float64 { return ent.get(snap, a) }
 		if on[FighterAbilityMissiles] {
 			salvo, salvoCycle = fighterAbility(ent, snap, fighterMissilesDamage, AttrFighterMissilesMult, AttrFighterMissilesDuration)
 		}
@@ -306,6 +309,7 @@ func (f *fitting) fighterStats() {
 		}
 		if attackCycle > 0 && attackVolley > 0 {
 			dps := members * attackVolley / attackCycle
+			res.DPSByType.add(get, [4]int64(attackDamage), members*ent.get(snap, attackMult)/attackCycle)
 			line.DPS += dps
 			line.Volley += members * attackVolley
 			reach(dps, ent.get(snap, attrFighterAttackExpRadius), ent.get(snap, attrFighterAttackExpVel),
@@ -313,6 +317,7 @@ func (f *fitting) fighterStats() {
 		}
 		if salvoCycle > 0 && salvo > 0 {
 			dps := members * salvo / salvoCycle
+			res.DPSByType.add(get, [4]int64(fighterMissilesDamage), members*ent.get(snap, AttrFighterMissilesMult)/salvoCycle)
 			line.DPS += dps
 			line.Volley += members * salvo
 			res.FighterSalvo += members * salvo
@@ -325,6 +330,7 @@ func (f *fitting) fighterStats() {
 			// signature against the blast's size; speed does not
 			// matter.
 			dps := members * bomb / bombCycle
+			res.DPSByType.add(func(a int64) float64 { return snap.Attrs[bombType][a] }, [4]int64(bombDamage), members/bombCycle)
 			line.DPS += dps
 			line.Volley += members * bomb
 			reach(dps, snap.Attrs[bombType][attrAoeCloudSize], 0, 0, 0)
