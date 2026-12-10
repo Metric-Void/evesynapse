@@ -43,9 +43,9 @@ func (q *Queries) CountWebAuthnCredentialsByUser(ctx context.Context, userID int
 
 const createWebAuthnCredential = `-- name: CreateWebAuthnCredential :one
 
-INSERT INTO webauthn_credentials (user_id, credential_id, public_key, sign_count, transports, attestation_format, name)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at
+INSERT INTO webauthn_credentials (user_id, credential_id, public_key, sign_count, transports, attestation_format, name, credential_flags)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at, credential_flags
 `
 
 type CreateWebAuthnCredentialParams struct {
@@ -56,6 +56,7 @@ type CreateWebAuthnCredentialParams struct {
 	Transports        string `json:"transports"`
 	AttestationFormat string `json:"attestation_format"`
 	Name              string `json:"name"`
+	CredentialFlags   int32  `json:"credential_flags"`
 }
 
 // WebAuthn two-factor queries (auth_webauthn.go).
@@ -68,6 +69,7 @@ func (q *Queries) CreateWebAuthnCredential(ctx context.Context, arg CreateWebAut
 		arg.Transports,
 		arg.AttestationFormat,
 		arg.Name,
+		arg.CredentialFlags,
 	)
 	var i WebauthnCredential
 	err := row.Scan(
@@ -81,6 +83,7 @@ func (q *Queries) CreateWebAuthnCredential(ctx context.Context, arg CreateWebAut
 		&i.Name,
 		&i.CreatedAt,
 		&i.LastUsedAt,
+		&i.CredentialFlags,
 	)
 	return i, err
 }
@@ -131,7 +134,7 @@ func (q *Queries) DeleteWebAuthnRecoveryCodesByUser(ctx context.Context, userID 
 }
 
 const getWebAuthnCredential = `-- name: GetWebAuthnCredential :one
-SELECT id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at FROM webauthn_credentials WHERE credential_id = $1
+SELECT id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at, credential_flags FROM webauthn_credentials WHERE credential_id = $1
 `
 
 func (q *Queries) GetWebAuthnCredential(ctx context.Context, credentialID []byte) (WebauthnCredential, error) {
@@ -148,6 +151,7 @@ func (q *Queries) GetWebAuthnCredential(ctx context.Context, credentialID []byte
 		&i.Name,
 		&i.CreatedAt,
 		&i.LastUsedAt,
+		&i.CredentialFlags,
 	)
 	return i, err
 }
@@ -197,7 +201,7 @@ func (q *Queries) ListUnusedWebAuthnRecoveryCodesByUser(ctx context.Context, use
 }
 
 const listWebAuthnCredentialsByUser = `-- name: ListWebAuthnCredentialsByUser :many
-SELECT id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at FROM webauthn_credentials WHERE user_id = $1 ORDER BY created_at, id
+SELECT id, user_id, credential_id, public_key, sign_count, transports, attestation_format, name, created_at, last_used_at, credential_flags FROM webauthn_credentials WHERE user_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListWebAuthnCredentialsByUser(ctx context.Context, userID int64) ([]WebauthnCredential, error) {
@@ -220,6 +224,7 @@ func (q *Queries) ListWebAuthnCredentialsByUser(ctx context.Context, userID int6
 			&i.Name,
 			&i.CreatedAt,
 			&i.LastUsedAt,
+			&i.CredentialFlags,
 		); err != nil {
 			return nil, err
 		}
@@ -272,16 +277,17 @@ func (q *Queries) PruneWebAuthnEvents(ctx context.Context, dollar_1 time.Time) (
 	return result.RowsAffected(), nil
 }
 
-const updateWebAuthnCredentialSignCount = `-- name: UpdateWebAuthnCredentialSignCount :exec
-UPDATE webauthn_credentials SET sign_count = $2, last_used_at = now() WHERE credential_id = $1
+const updateWebAuthnCredentialState = `-- name: UpdateWebAuthnCredentialState :exec
+UPDATE webauthn_credentials SET sign_count = $2, credential_flags = $3, last_used_at = now() WHERE credential_id = $1
 `
 
-type UpdateWebAuthnCredentialSignCountParams struct {
-	CredentialID []byte `json:"credential_id"`
-	SignCount    int64  `json:"sign_count"`
+type UpdateWebAuthnCredentialStateParams struct {
+	CredentialID    []byte `json:"credential_id"`
+	SignCount       int64  `json:"sign_count"`
+	CredentialFlags int32  `json:"credential_flags"`
 }
 
-func (q *Queries) UpdateWebAuthnCredentialSignCount(ctx context.Context, arg UpdateWebAuthnCredentialSignCountParams) error {
-	_, err := q.db.Exec(ctx, updateWebAuthnCredentialSignCount, arg.CredentialID, arg.SignCount)
+func (q *Queries) UpdateWebAuthnCredentialState(ctx context.Context, arg UpdateWebAuthnCredentialStateParams) error {
+	_, err := q.db.Exec(ctx, updateWebAuthnCredentialState, arg.CredentialID, arg.SignCount, arg.CredentialFlags)
 	return err
 }

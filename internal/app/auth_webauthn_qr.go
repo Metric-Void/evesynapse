@@ -569,6 +569,7 @@ func (app *Application) handleWebAuthnQRDeviceVerify(w http.ResponseWriter, r *h
 		}
 		cred, err := rp.FinishLogin(user, *session, r)
 		if err != nil {
+			logging.Warnf("2fa: QR verify assertion for user %d: %v", h.userID, err)
 			app.logFactorEvent(ctx, h.userID, factorEventAssertBad)
 			app.webauthnQR.fail(id, time.Now())
 			qrJSONError(w, http.StatusBadRequest, "verify")
@@ -581,8 +582,11 @@ func (app *Application) handleWebAuthnQRDeviceVerify(w http.ResponseWriter, r *h
 			qrJSONError(w, http.StatusBadRequest, "verify")
 			return
 		}
-		if err := app.queries.UpdateWebAuthnCredentialSignCount(ctx, db.UpdateWebAuthnCredentialSignCountParams{CredentialID: cred.ID, SignCount: int64(cred.Authenticator.SignCount)}); err != nil {
-			logging.Errorf("2fa: QR update sign count for user %d: %v", h.userID, err)
+		if err := app.queries.UpdateWebAuthnCredentialState(ctx, db.UpdateWebAuthnCredentialStateParams{
+			CredentialID: cred.ID, SignCount: int64(cred.Authenticator.SignCount),
+			CredentialFlags: int32(cred.Flags.ProtocolValue()),
+		}); err != nil {
+			logging.Errorf("2fa: QR update credential state for user %d: %v", h.userID, err)
 		}
 		app.logFactorEvent(ctx, h.userID, factorEventAssertOK)
 		if h.mode == "settings" && h.needsStepUp {

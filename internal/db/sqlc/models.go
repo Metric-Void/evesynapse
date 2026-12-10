@@ -3682,6 +3682,7 @@ type WebauthnCredential struct {
 	Name              string       `json:"name"`
 	CreatedAt         time.Time    `json:"created_at"`
 	LastUsedAt        sql.NullTime `json:"last_used_at"`
+	CredentialFlags   int32        `json:"credential_flags"`
 }
 
 type WebauthnEvent struct {

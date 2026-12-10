@@ -1387,6 +1387,12 @@ var pgAdminUsageAndHostTelemetrySchema string
 //go:embed schema_pg/236_admin_audit.sql
 var pgAdminAuditSchema string
 
+// Step 237: preserve WebAuthn credential flags, including immutable
+// backup eligibility, across registration and assertion.
+//
+//go:embed schema_pg/237_webauthn_credential_flags.sql
+var pgWebAuthnCredentialFlagsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1650,6 +1656,7 @@ func schemaSteps() []schemaStep {
 		{234, "sde_stations_system_idx", pgSDEStationsSystemIdxSchema, ""},
 		{235, "admin_usage_and_host_telemetry", pgAdminUsageAndHostTelemetrySchema, ""},
 		{236, "admin_audit", pgAdminAuditSchema, ""},
+		{237, "webauthn_credential_flags", pgWebAuthnCredentialFlagsSchema, ""},
 	}
 }
 
