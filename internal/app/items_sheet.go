@@ -167,8 +167,7 @@ var (
 		{1154, "Rig slots", "", false}, {102, "Turrets", "", false}, {101, "Launchers", "", false},
 		{283, "Drone bay", " m3", false}, {1271, "Bandwidth", " Mbit/s", false},
 		// Carriers' fighters and every specialty bay and hold a hull can have.
-		{2216, "Fighter tubes", "", true}, {2217, "Light squadrons", "", true},
-		{2218, "Support squadrons", "", true}, {2219, "Heavy squadrons", "", true},
+		{2216, "Fighter tubes", "", true}, {0, "Fighter squadrons", "", true},
 		{2055, "Fighter hangar", " m3", true}, {912, "Fleet hangar", " m3", true},
 		{908, "Maintenance bay", " m3", true}, {3020, "Frigate escape bay", " m3", true},
 		{1549, "Fuel bay", " m3", true}, {1556, "Mining hold", " m3", true}, {3136, "Ice hold", " m3", true},
@@ -182,6 +181,13 @@ var (
 		{2657, "Booster hold", " m3", true}, {2467, "Corpse hold", " m3", true},
 		{1804, "Quafe hold", " m3", true}, {5944, "Expedition hold", " m3", true},
 	}
+	// fighterSquadAttrs are a carrier's squadron limits by size, shown
+	// together in the ship sheet's one Fighter squadrons tile (the
+	// id 0 entry above), as "4 Heavy / 3 Light".
+	fighterSquadAttrs = []struct {
+		id   int64
+		size string
+	}{{2219, "Heavy"}, {2217, "Light"}, {2218, "Support"}}
 	structureSlotAttrs = []struct {
 		id    int64
 		label string
@@ -250,6 +256,19 @@ func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64
 	if v.IsShip {
 		v.WorkbenchURL = "/fittings/?ship=" + strconv.FormatInt(typeID, 10) + "#fit-editor"
 		for _, s := range shipSlotAttrs {
+			if s.id == 0 {
+				var parts []string
+				for _, q := range fighterSquadAttrs {
+					moved[q.id] = true
+					if n, ok := sh.Value(q.id); ok && n > 0 {
+						parts = append(parts, itemsheet.Number(n)+" "+q.size)
+					}
+				}
+				if len(parts) > 0 {
+					v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: strings.Join(parts, " / ")})
+				}
+				continue
+			}
 			val, ok := sh.Value(s.id)
 			if !ok {
 				continue
