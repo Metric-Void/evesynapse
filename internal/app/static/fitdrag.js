@@ -88,11 +88,26 @@
       if (rackFams[fam] && empty) return { el: empty, slot: true, family: fam, filled: false, typeID: 0, index: -1 };
       return { el: group, group: true, family: fam };
     }
-    // The ring's face: a new module lands in its own rack there; a
-    // short drag of a fitted one that ends on it changes nothing.
+    // The ring's corner buttons: the cargo hold's takes what the
+    // hold takes, closed or open; the others take nothing.
+    var corner = wb && wb.contains(el) ? el.closest(".fit-vcorner") : null;
+    if (corner) return cornerTarget(corner);
+    // The ring's face, inside its circle: a new module lands in its
+    // own rack there; a short drag of a fitted one that ends on it
+    // changes nothing. The square around the circle takes nothing.
     var face = wb && wb.contains(el) ? el.closest(".fit-visual") : null;
-    if (face) return { el: face, ring: true };
+    if (face) return inRing(face, x, y) ? { el: face, ring: true } : { el: face, none: true };
     return { off: true };
+  }
+  function cornerTarget(corner) {
+    if (corner.getAttribute("popovertarget") === "fit-win-cargo") return { el: corner, group: true, family: "cargo" };
+    return { el: corner, none: true };
+  }
+  function inRing(face, x, y) {
+    var r = face.getBoundingClientRect();
+    var rad = Math.min(r.width, r.height) / 2;
+    var dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+    return dx * dx + dy * dy <= rad * rad;
   }
   // dropAction decides what a drop of d on t does: { act } to do
   // it, or { why } saying why not ("" when there is nothing to
@@ -244,7 +259,11 @@
     why.hidden = true;
     txt.appendChild(why);
     g.appendChild(txt);
+    // A manual popover, so it rides above the cargo and charge
+    // windows (they are in the top layer too, opened before it).
+    g.setAttribute("popover", "manual");
     document.body.appendChild(g);
+    if (g.showPopover) { try { g.showPopover(); } catch (e) { /* drawn in place */ } }
     d.ghostWhy = why;
     return g;
   }
@@ -253,7 +272,7 @@
     d.ghost.style.left = (x - 22) + "px";
     d.ghost.style.top = (y - 22) + "px";
   }
-  var dropCandidates = ".fit-vslot, .fit-visual, .fit-group[data-fit-group], .fit-slots .fit-chip[data-fit-rowtype], .fit-slot-empty";
+  var dropCandidates = ".fit-vslot, .fit-visual, .fit-vcorner, .fit-group[data-fit-group], .fit-slots .fit-chip[data-fit-rowtype], .fit-slot-empty";
   function clearDragMarks() {
     var marks = B.editor.querySelectorAll(".drop-ok, .drop-dim, .drop-over");
     for (var i = 0; i < marks.length; i++) {
@@ -280,6 +299,10 @@
   // elementTarget is targetAt for one element.
   function elementTarget(el) {
     if (el.classList.contains("fit-visual")) return { el: el, ring: true };
+    if (el.classList.contains("fit-vcorner")) {
+      var ct = cornerTarget(el);
+      return ct.none ? null : ct;
+    }
     if (el.classList.contains("fit-vslot")) {
       var filled = el.classList.contains("filled");
       return { el: el, slot: true, family: el.getAttribute("data-v-family") || "", filled: filled,

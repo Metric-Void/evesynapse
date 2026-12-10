@@ -439,8 +439,9 @@ pick:
 		switch {
 		case family == "all":
 			// Unified search: ships plus every module family, grouped
-			// by kind client-side. Charges are deliberately excluded:
-			// without a fitted weapon they cannot be placed.
+			// by kind client-side, then other market items for the
+			// cargo hold. Charges go to the hold here: without a
+			// fitted weapon they cannot be placed.
 			if rows, err := app.queries.SuggestSDEShips(ctx, db.SuggestSDEShipsParams{Q: query, Lim: 6}); err == nil {
 				for _, row := range rows {
 					out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "ship"})
@@ -464,6 +465,19 @@ pick:
 				}
 			} else {
 				logging.Errorf("fittings picker: fighters: %v", err)
+			}
+			// Anything else on the market goes in the cargo hold:
+			// boosters, paste, cap charges. Items listed above stay
+			// in their own group.
+			seen := make(map[int64]bool, len(out))
+			for _, it := range out {
+				seen[it.ID] = true
+			}
+			for _, it := range app.deps.SuggestTypes(ctx, query, "market", 8) {
+				if !seen[it.ID] {
+					it.Kind = "cargo"
+					out = append(out, it)
+				}
 			}
 		case family == "ship":
 			rows, err := app.queries.SuggestSDEShips(ctx, db.SuggestSDEShipsParams{Q: query, Lim: 12})

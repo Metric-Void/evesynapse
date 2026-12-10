@@ -2041,6 +2041,7 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 
 	view.Groups = FitBuildGroups(res, doc, snap, familyOf, nameOf, view.SupportsSubsystems)
 	view.Cost = app.FitCost(ctx, doc, func(id int64) string { return familyOf[id] })
+	view.Cost.Multibuy = FitMultibuy(doc, func(id int64) string { return names[id] })
 	view.Visual = FitBuildVisual(res, doc, snap, familyOf, nameOf, view.SupportsSubsystems)
 	view.DroneBWNum = res.DroneBandwidth
 	view.DroneBayNum = res.DroneBayCapacity
@@ -3742,6 +3743,9 @@ type FitCostView struct {
 	// drones, cargo), each with its share of the total; empty
 	// parts are left out.
 	Lines []FitCostLine
+	// Multibuy is the fit as the game's multibuy window takes it
+	// (FitMultibuy).
+	Multibuy string
 }
 
 // FitCostLine is one part of a fit's cost.
@@ -3854,6 +3858,34 @@ func (app *Builder) FitCost(ctx context.Context, doc *FitDoc, familyOf func(int6
 		line("module", "Fittings", part["other"], partBuild["other"])
 	}
 	return c
+}
+
+// FitMultibuy is the fit as the game's multibuy window takes it: one
+// "name<TAB>quantity" line per type, the hull first, then every item
+// on or in the ship in fit order, a type's lines summed (cargo
+// included). Types without a known name are left out.
+func FitMultibuy(doc *FitDoc, nameOf func(int64) string) string {
+	if doc == nil || doc.ShipTypeID == 0 {
+		return ""
+	}
+	qty := map[int64]int{doc.ShipTypeID: 1}
+	order := []int64{doc.ShipTypeID}
+	for _, it := range doc.Items {
+		if it.Qty <= 0 {
+			continue
+		}
+		if _, seen := qty[it.TypeID]; !seen {
+			order = append(order, it.TypeID)
+		}
+		qty[it.TypeID] += it.Qty
+	}
+	var b strings.Builder
+	for _, id := range order {
+		if name := nameOf(id); name != "" {
+			b.WriteString(name + "\t" + strconv.Itoa(qty[id]) + "\n")
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // fitCostPart is the cost part a line counts toward.

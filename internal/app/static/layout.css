@@ -506,6 +506,10 @@ a.l-stat:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent
    page sheet's background on the block keeps it; position is
    zero-specificity, so a sticky block stays sticky. */
 :where(.l-focus) { position: relative; }
+/* isolation makes the block its own layer, so a search list opened
+   inside it would sit under the blocks below; while it is in use the
+   block comes forward. */
+:where(.l-focus:focus-within, .l-focus:has(.suggest:not([hidden]))) { z-index: 20; }
 .l-focus {
   isolation: isolate;
   border-color: color-mix(in srgb, var(--accent) 24%, transparent);

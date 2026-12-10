@@ -2350,7 +2350,7 @@ if (typeof module !== "undefined" && module.exports) {
   var browseScroll = 0;
   var browseRackFams = { high: 1, medium: 1, low: 1, rig: 1, subsystem: 1, drone: 1, fighter: 1 };
   var famNames = {
-    all: "modules, drones, rigs", high: "high slot modules", medium: "mid slot modules",
+    all: "modules, drones, cargo", high: "high slot modules", medium: "mid slot modules",
     low: "low slot modules", rig: "rigs", subsystem: "subsystems", drone: "drones",
     fighter: "fighters", charge: "ammunition and charges", any: "any item for the cargo hold"
   };
@@ -2675,6 +2675,7 @@ if (typeof module !== "undefined" && module.exports) {
   }
   function closeTip() {
     cancelTipClose();
+    cancelTipOpen();
     if (tipEl && tipEl.parentNode) tipEl.parentNode.removeChild(tipEl);
     tipEl = null;
     tipAnchor = null;
@@ -2734,10 +2735,25 @@ if (typeof module !== "undefined" && module.exports) {
   // so it stays after the pointer leaves, until a second click on
   // the module, a click elsewhere, its close button or Escape.
   // Hovering another module shows that one instead.
-  function tipAnchorAt(node) {
+  // A rack row opens it from its icon and name only, so the pointer
+  // can cross the row's buttons without a tooltip in the way.
+  function anchorOf(node) {
     return node && node.closest ? node.closest(".fit-vslot[data-tip-name], .fit-chip[data-tip-name]") : null;
   }
+  function tipAnchorAt(node) {
+    var a = anchorOf(node);
+    if (a && a.classList.contains("fit-chip") && !node.closest(".fit-chip-icon, .fit-chip-name")) return null;
+    return a;
+  }
   function tipPinned() { return !!(tipEl && tipEl.getAttribute("data-for")); }
+  // It opens after a short rest on the module (longer on a rack
+  // row); once one shows, the next module's shows at once.
+  var TIP_OPEN_RING_MS = 300, TIP_OPEN_ROW_MS = 500;
+  var tipOpenTimer = null;
+  function cancelTipOpen() {
+    if (tipOpenTimer) clearTimeout(tipOpenTimer);
+    tipOpenTimer = null;
+  }
   editor.addEventListener("mouseover", function (ev) {
     if (dragState && dragState.active) return; // no tooltips mid-drag
     var slot = tipAnchorAt(ev.target);
@@ -2747,7 +2763,15 @@ if (typeof module !== "undefined" && module.exports) {
     if (slot === tipHoverSlot) { cancelTipClose(); return; }
     tipHoverSlot = slot;
     if (tipEl && tipAnchor === slot) { cancelTipClose(); return; }
-    showTip(slot, { x: ev.clientX, y: ev.clientY });
+    var at = { x: ev.clientX, y: ev.clientY };
+    cancelTipOpen();
+    if (tipEl && !tipPinned()) { showTip(slot, at); return; }
+    tipOpenTimer = setTimeout(function () {
+      tipOpenTimer = null;
+      // A re-render in between clears tipHoverSlot (reanchorTip).
+      if (tipHoverSlot !== slot || (dragState && dragState.active)) return;
+      showTip(slot, at);
+    }, slot.classList.contains("fit-vslot") ? TIP_OPEN_RING_MS : TIP_OPEN_ROW_MS);
   });
   // The close timer belongs to the tooltip it was armed for:
   // showTip cancels it, and it never closes a later tooltip
@@ -2769,11 +2793,12 @@ if (typeof module !== "undefined" && module.exports) {
     }, TIP_CLOSE_MS);
   }
   editor.addEventListener("mouseout", function (ev) {
-    var slot = tipAnchorAt(ev.target);
+    var slot = anchorOf(ev.target);
     if (!slot || slot !== tipHoverSlot) return;
     var to = ev.relatedTarget;
     if (to && slot.contains(to)) return;
     tipHoverSlot = null;
+    cancelTipOpen();
     scheduleTipClose();
   });
   // Keep tooltip open when hovering over it
