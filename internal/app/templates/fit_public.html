@@ -16,31 +16,34 @@
       {{if .Card.Author}}<p class="fp-author">{{if .Card.AuthorID}}<img class="fp-author-pic" src="{{portrait .Card.AuthorID 64}}" width="32" height="32" alt="" loading="lazy">{{end}}<span>Fit by {{charLink $.ViewerChars .Card.AuthorID .Card.Author}}</span></p>{{end}}
       {{if .Description}}<p class="fp-desc">{{.Description}}</p>{{end}}
       {{if .Card.Tags}}<p class="tag-row">{{range .Card.Tags}}<a href="/fittings/public/?tag={{.}}">#{{.}}</a> {{end}}</p>{{end}}
-      <dl class="pb-nums">
-        <div><dt>Views</dt><dd>{{.Card.Views}}</dd></div>
-        {{if .Card.PriceKnown}}<div><dt>Price</dt><dd>{{.Card.PriceLine}}</dd></div>{{end}}
-      </dl>
+      {{/* The rating is one more figure beside views and price, with
+           the stars to give and Rate on the same line. */}}
+      <div class="fp-numsrow">
+        <dl class="pb-nums">
+          <div><dt>Views</dt><dd>{{.Card.Views}}</dd></div>
+          {{if .Card.PriceKnown}}<div><dt>Price</dt><dd>{{.Card.PriceLine}}</dd></div>{{end}}
+          <div><dt>Rating</dt><dd>{{if .StarCount}}<span class="pb-stars">{{printf "%.1f" .AvgStars}} ★</span> <small>{{.StarCount}} rating{{if ne .StarCount 1}}s{{end}}{{if .MyStars}} · you rated {{.MyStars}} ★{{end}}</small>{{else}}<small>No ratings yet</small>{{end}}</dd></div>
+        </dl>
+        {{if and (not .Shared) $.LoggedIn}}
+        <form method="post" action="{{.Card.FitURL}}rate" class="fp-rateform">
+          <select name="stars" aria-label="Your rating">
+            <option value="5">5 ★</option>
+            <option value="4">4 ★</option>
+            <option value="3">3 ★</option>
+            <option value="2">2 ★</option>
+            <option value="1">1 ★</option>
+          </select>
+          <button type="submit" class="btn">{{if $.PublicFit.MyStars}}Update rating{{else}}Rate{{end}}</button>
+        </form>
+        {{end}}
+      </div>
+      {{if .Shared}}
+      <p class="hint">Shared by link. Anyone with the link can view this fit; it is not listed in the public browser.</p>
+      {{if .CanDelete}}<form method="post" action="{{.DeleteURL}}"><button type="submit" class="btn">Delete this fit</button></form>{{end}}
+      {{else if not $.LoggedIn}}
+      <p class="hint"><a href="/auth/link">Sign in with EVE SSO</a> to rate this fit.</p>
+      {{end}}
     </div>
-  </section>
-  <section class="l-panel fit-pubrate" aria-label="Rating">
-    {{if .StarCount}}<p class="fit-pubstars"><span class="fit-pubstars-num">{{printf "%.1f" .AvgStars}} ★</span> <small>{{.StarCount}} rating{{if ne .StarCount 1}}s{{end}}{{if .MyStars}} · you rated {{.MyStars}}★{{end}}</small></p>{{else}}<p class="fit-pubstars"><small>No ratings yet.</small></p>{{end}}
-    {{if .Shared}}
-    <p class="hint">Shared by link. Anyone with the link can view this fit; it is not listed in the public browser.</p>
-    {{if .CanDelete}}<form method="post" action="{{.DeleteURL}}"><button type="submit" class="btn">Delete this fit</button></form>{{end}}
-    {{else if $.LoggedIn}}
-    <form method="post" action="{{.Card.FitURL}}rate" class="fit-rateform">
-      <label><small>Rate this fit</small> <select name="stars" aria-label="Stars">
-        <option value="5">5 ★</option>
-        <option value="4">4 ★</option>
-        <option value="3">3 ★</option>
-        <option value="2">2 ★</option>
-        <option value="1">1 ★</option>
-      </select></label>
-      <button type="submit" class="btn">{{if $.PublicFit.MyStars}}Update rating{{else}}Rate{{end}}</button>
-    </form>
-    {{else}}
-    <p class="hint"><a href="/auth/link">Sign in with EVE SSO</a> to rate this fit.</p>
-    {{end}}
   </section>
 </div>
 
