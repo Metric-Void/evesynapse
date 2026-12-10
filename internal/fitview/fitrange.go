@@ -56,8 +56,47 @@ type FitRangeData struct {
 // FitRangeGroup is one weapon group line: what it is and how far it
 // reaches.
 type FitRangeGroup struct {
+	Label string           `json:"label"`
+	Reach string           `json:"reach"`
+	Mix   []FitDamageShare `json:"mix,omitempty"`
+}
+
+// FitDamageShare is one damage type's part of a mix as shown: Kind
+// names its glyph (fg-<kind>), Class its colour, Pct its share of the
+// typed damage and DPS its damage per second.
+type FitDamageShare struct {
+	Kind  string `json:"kind"`
+	Class string `json:"class"`
 	Label string `json:"label"`
-	Reach string `json:"reach"`
+	Pct   string `json:"pct"`
+	DPS   string `json:"dps"`
+}
+
+// FitDamageShares splits a mix into the types it deals, in game order
+// (EM, thermal, kinetic, explosive). Nil for a mix with no damage.
+func FitDamageShares(m fit.DamageMix) []FitDamageShare {
+	total := m.Total()
+	if total <= 0 {
+		return nil
+	}
+	var out []FitDamageShare
+	for _, d := range []struct {
+		kind, class, label string
+		v                  float64
+	}{
+		{"em", "res-em", "EM", m.EM},
+		{"thermal", "res-th", "Thermal", m.Thermal},
+		{"kinetic", "res-kin", "Kinetic", m.Kinetic},
+		{"explosive", "res-exp", "Explosive", m.Explosive},
+	} {
+		pct := math.Round(d.v / total * 100)
+		if pct < 1 {
+			continue
+		}
+		out = append(out, FitDamageShare{Kind: d.kind, Class: d.class, Label: d.label,
+			Pct: fmt.Sprintf("%.0f%%", pct), DPS: FitFmt1(d.v)})
+	}
+	return out
 }
 
 type fitRangeGroup struct {
@@ -230,11 +269,18 @@ func fitRangeGroups(weapons []fit.WeaponReach, nameOf func(int64) string) []fitR
 		groups[i].Label = name
 	}
 	if len(groups) > fitRangeSeries {
-		other := fitRangeGroup{Label: "Other weapons", Reach: "Their lines summed"}
+		other := fitRangeGroup{FitRangeGroup: FitRangeGroup{Label: "Other weapons", Reach: "Their lines summed"}}
 		for _, g := range groups[fitRangeSeries-1:] {
 			other.weapons = append(other.weapons, g.weapons...)
 		}
 		groups = append(groups[:fitRangeSeries-1], other)
+	}
+	for i := range groups {
+		var mix fit.DamageMix
+		for _, w := range groups[i].weapons {
+			mix.Plus(w.Mix)
+		}
+		groups[i].Mix = FitDamageShares(mix)
 	}
 	return groups
 }

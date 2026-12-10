@@ -435,6 +435,14 @@ and Browse rows, the charge rows, the item sheet and the inspectors.
   `<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-<kind>"/></svg>`:
   `{{template "fit-g" "<kind>"}}` in the workbench templates,
   `FitTipUI.glyph(kind)` in JS (class `fit-tip-g`, the same rule).
+- **Damage types:** `#fg-em`, `#fg-thermal`, `#fg-kinetic` and
+  `#fg-explosive` are glyphs, not kinds: they wear the resist colours
+  (`res-em`, `res-th`, `res-kin`, `res-exp`). `fitview.FitDamageShares`
+  turns a `fit.DamageMix` into the types dealt, in game order, each
+  with its glyph, class, share and DPS. The `fit-dmg-mix` partial
+  draws one in a line (glyph, bold share, DPS in brackets, a slash
+  between types); the range chart's legend draws the same line in JS
+  (`mixLine` in fitrange.js) from each weapon group's `mix`.
 - **Where a kind comes from:** the server, never a template's own
   pick, and always the one registry in `internal/itemsheet/kinds.go`.
   A fitted figure's is `itemsheet.KindForLabel(label)` (the tooltip

@@ -299,8 +299,9 @@ func (f *fitting) fighterStats() {
 			res.FighterLines = append(res.FighterLines, line)
 			continue
 		}
-		reach := func(dps float64, radius, velocity, reduction, sensitivity float64) {
-			w := WeaponReach{TypeID: ent.typeID, Kind: ReachFighter, Count: line.Launched, DPS: dps,
+		reach := func(dps float64, dmix DamageMix, radius, velocity, reduction, sensitivity float64) {
+			res.DPSByType.Plus(dmix)
+			w := WeaponReach{TypeID: ent.typeID, Kind: ReachFighter, Count: line.Launched, DPS: dps, Mix: dmix,
 				ExplosionRadius: radius, ExplosionVelocity: velocity}
 			if reduction > 0 && sensitivity > 1 {
 				w.DamageReduction = math.Log(reduction) / math.Log(sensitivity)
@@ -309,20 +310,22 @@ func (f *fitting) fighterStats() {
 		}
 		if attackCycle > 0 && attackVolley > 0 {
 			dps := members * attackVolley / attackCycle
-			res.DPSByType.add(get, [4]int64(attackDamage), members*ent.get(snap, attackMult)/attackCycle)
+			var dmix DamageMix
+			dmix.add(get, [4]int64(attackDamage), members*ent.get(snap, attackMult)/attackCycle)
 			line.DPS += dps
 			line.Volley += members * attackVolley
-			reach(dps, ent.get(snap, attrFighterAttackExpRadius), ent.get(snap, attrFighterAttackExpVel),
+			reach(dps, dmix, ent.get(snap, attrFighterAttackExpRadius), ent.get(snap, attrFighterAttackExpVel),
 				ent.get(snap, attrFighterAttackReduction), ent.get(snap, attrFighterAttackSensitivity))
 		}
 		if salvoCycle > 0 && salvo > 0 {
 			dps := members * salvo / salvoCycle
-			res.DPSByType.add(get, [4]int64(fighterMissilesDamage), members*ent.get(snap, AttrFighterMissilesMult)/salvoCycle)
+			var dmix DamageMix
+			dmix.add(get, [4]int64(fighterMissilesDamage), members*ent.get(snap, AttrFighterMissilesMult)/salvoCycle)
 			line.DPS += dps
 			line.Volley += members * salvo
 			res.FighterSalvo += members * salvo
 			res.FighterSalvoSeconds = math.Max(res.FighterSalvoSeconds, salvoCycle)
-			reach(dps, ent.get(snap, attrFighterMissilesExpRadius), ent.get(snap, attrFighterMissilesExpVel),
+			reach(dps, dmix, ent.get(snap, attrFighterMissilesExpRadius), ent.get(snap, attrFighterMissilesExpVel),
 				ent.get(snap, attrFighterMissilesReduction), ent.get(snap, attrFighterMissilesSensitivity))
 		}
 		if bombCycle > 0 && bomb > 0 {
@@ -330,10 +333,11 @@ func (f *fitting) fighterStats() {
 			// signature against the blast's size; speed does not
 			// matter.
 			dps := members * bomb / bombCycle
-			res.DPSByType.add(func(a int64) float64 { return snap.Attrs[bombType][a] }, [4]int64(bombDamage), members/bombCycle)
+			var dmix DamageMix
+			dmix.add(func(a int64) float64 { return snap.Attrs[bombType][a] }, [4]int64(bombDamage), members/bombCycle)
 			line.DPS += dps
 			line.Volley += members * bomb
-			reach(dps, snap.Attrs[bombType][attrAoeCloudSize], 0, 0, 0)
+			reach(dps, dmix, snap.Attrs[bombType][attrAoeCloudSize], 0, 0, 0)
 		}
 		res.FighterDPS += line.DPS
 		res.FighterVolley += line.Volley

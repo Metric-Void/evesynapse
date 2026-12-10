@@ -276,7 +276,7 @@ var FitRange = (function () {
 
   function series() {
     var out = [{ label: "Total", reach: "", cls: "fr-total" }];
-    ax().groups.forEach(function (g, i) { out.push({ label: g.label, reach: g.reach, cls: "fr-s" + (i + 1) }); });
+    ax().groups.forEach(function (g, i) { out.push({ label: g.label, reach: g.reach, mix: g.mix, cls: "fr-s" + (i + 1) }); });
     return out;
   }
 
@@ -284,6 +284,32 @@ var FitRange = (function () {
     var k = svg("svg", { "class": "fit-range-key", viewBox: "0 0 16 4", "aria-hidden": "true" });
     k.appendChild(svg("line", { x1: 0, y1: 2, x2: 16, y2: 2, "class": cls }));
     return k;
+  }
+
+  // mixLine is a weapon group's damage by type, as the stats block's
+  // fit-dmg-mix line draws it: glyph, share, DPS.
+  function mixLine(mix) {
+    var line = el("span", "fit-dmg-mix");
+    line.appendChild(el("span", "visually-hidden", "Damage by type: "));
+    mix.forEach(function (d, i) {
+      if (i) {
+        var sep = el("span", "fit-dmg-sep", "/");
+        sep.setAttribute("aria-hidden", "true");
+        line.appendChild(sep);
+      }
+      var part = el("span", "fit-dmg " + d["class"]);
+      part.title = d.label;
+      var g = svg("svg", { "class": "fit-g", viewBox: "0 0 16 16", "aria-hidden": "true" });
+      g.appendChild(svg("use", { href: "#fg-" + d.kind }));
+      part.appendChild(g);
+      part.appendChild(el("span", "visually-hidden", d.label));
+      part.appendChild(document.createTextNode(" "));
+      part.appendChild(el("b", null, d.pct));
+      part.appendChild(document.createTextNode(" "));
+      part.appendChild(el("span", "fit-dmg-dps", "(" + d.dps + ")"));
+      line.appendChild(part);
+    });
+    return line;
   }
 
   function legendRows() {
@@ -295,6 +321,7 @@ var FitRange = (function () {
       li.appendChild(lineKey(s.cls));
       li.appendChild(el("span", "fit-range-name", s.label));
       if (s.reach) li.appendChild(el("small", null, s.reach));
+      if (s.mix && s.mix.length) li.appendChild(mixLine(s.mix));
       legend.appendChild(li);
     });
   }

@@ -55,6 +55,9 @@ type WeaponReach struct {
 	Kind   string
 	Count  int
 	DPS    float64 // the group's paper DPS
+	// Mix splits DPS by damage type (zero for a Breacher pod, whose
+	// damage has no type).
+	Mix DamageMix
 
 	Optimal       float64
 	Falloff       float64
