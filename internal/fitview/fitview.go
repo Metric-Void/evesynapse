@@ -552,9 +552,10 @@ type FitSlotGroup struct {
 	// on it.
 	Note    string
 	NoteFig string
-	// Fill is the cargo hold's share in use, 0 to 100, for its gauge,
-	// and Short its fill in few characters for the ring's corner
-	// ("281.5/465 m³", "12.3k/435k m³"); empty for every other group.
+	// Fill is a bay's share in use, 0 to 100, for its corner's gauge
+	// (the cargo hold's volume, the drones' bandwidth), and Short its
+	// fill in few characters for the ring's corner ("281.5/465 m³",
+	// "25/25 Mbit"); empty for the racks.
 	Fill  float64
 	Short string
 	// ReadOnly mirrors the workbench's, so the shared group template
@@ -671,6 +672,9 @@ type FitVisualSlot struct {
 	TipLines   string  // serialized FitTipLine rows for the rich tooltip
 	ChargeID   int64   // loaded charge type, 0 when the weapon is unloaded
 	ChargeName string  // loaded charge name for the badge + tooltip
+	// TakesCharge marks a module that loads charges, so the ring
+	// offers one on an unloaded slot too.
+	TakesCharge bool
 	// State is the module's resolved state ("" for stateless
 	// kinds); ValidStates the states the tooltip may offer;
 	// StatesCSV the comma-joined valid list for the data
@@ -2050,6 +2054,13 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 	view.PGLeftNum = res.PowergridMax - res.PowergridUsed
 	view.CalLeftNum = res.CalibrationMax - res.CalibrationUsed
 	view.ChargeSets = app.FitBuildChargeSets(ctx, doc, snap, nameOf)
+	takes := make(map[int64]bool, len(view.ChargeSets))
+	for _, cs := range view.ChargeSets {
+		takes[cs.WeaponID] = true
+	}
+	for i := range view.Visual.Slots {
+		view.Visual.Slots[i].TakesCharge = view.Visual.Slots[i].Filled && takes[view.Visual.Slots[i].TypeID]
+	}
 	view.Stats = FitBuildStats(res)
 	if rd, js, spark := FitRange(res, nameOf); rd != nil {
 		view.Stats.RangeJSON, view.Stats.RangeSpark = js, spark
@@ -2473,6 +2484,17 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 	drones := mk(FitFamilyDrone, "Drones", droneUsed, 0, false)
 	drones.Gauges = FitDroneGauges(res)
 	drones.Note = fmt.Sprintf("%d in space of %d carried", res.DronesActive, res.DronesFitted)
+	// The ring's Drones corner shows the bandwidth in use, or on a
+	// hull without any, the fighters carried.
+	if res.DroneBandwidth > 0 {
+		drones.Fill = math.Min(100, res.DroneBandwidthUsed/res.DroneBandwidth*100)
+		drones.Short = fitShortVol(res.DroneBandwidthUsed) + "/" + fitShortVol(res.DroneBandwidth) + " Mbit"
+		drones.Over = res.DroneBandwidthUsed > res.DroneBandwidth || res.DroneBayUsed > res.DroneBayCapacity
+	} else if res.FighterTubes > 0 || fighterCount > 0 {
+		drones.Short = fmt.Sprintf("%d fighters", res.FightersCarried)
+	} else if droneUsed > 0 {
+		drones.Short = fmt.Sprintf("%d carried", droneUsed)
+	}
 	groups = append(groups, drones)
 	// Fighters only on carriers (or when a fit already lists some).
 	if res.FighterTubes > 0 || fighterCount > 0 {
