@@ -3860,7 +3860,6 @@ func (app *Builder) FitCost(ctx context.Context, doc *FitDoc, familyOf func(int6
 	return c
 }
 
-
 // FitMultibuy is the fit as the game's multibuy window takes it: one
 // "name<TAB>quantity" line per type, the hull first, then every item
 // on or in the ship in fit order, a type's lines summed (cargo
