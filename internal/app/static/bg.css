@@ -557,7 +557,7 @@ body:has(main .suggest:not([hidden])) main {
   border-radius: var(--r-sm); background: transparent; color: var(--accent);
   font-size: var(--fs-xs); cursor: pointer;
 }
-.fit-solve-apply:hover { background: rgba(255, 110, 0, 0.14); }
+.fit-solve-apply:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .fit-solve-note { margin-top: 0.3rem; color: var(--muted); font-size: var(--fs-xs); }
 /* Drone gauges: the micro-stat header on the Drones card. Rows
    reuse the fitting bars (.fit-bar-row) at a tighter rhythm. */
@@ -574,7 +574,7 @@ body:has(main .suggest:not([hidden])) main {
    face and size as the module state beside it (style.css). */
 .fit-charge-btn-empty { display: inline-block; color: var(--muted); }
 .fit-charge-drawer {
-  flex: 1 1 100%; border: 1px solid rgba(255, 110, 0, 0.25); border-radius: var(--r-sm);
+  flex: 1 1 100%; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.3); padding: 0.5rem 0.6rem;
   container: charge-drawer / inline-size;
 }
@@ -608,8 +608,8 @@ body:has(main .suggest:not([hidden])) main {
   .fit-charge-opt > .fit-charge-figs { grid-column: 2; justify-content: flex-start; margin-left: 0; flex-wrap: wrap; }
 }
 .fit-charge-opt img { width: 20px; height: 20px; display: block; }
-.fit-charge-opt:hover { border-color: rgba(255, 130, 20, 0.5); }
-.fit-charge-opt.on { border-color: var(--accent); background: rgba(255, 110, 0, 0.14); }
+.fit-charge-opt:hover { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.fit-charge-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .fit-charge-unload { color: var(--muted); display: block; justify-self: start; }
 
 /* --- The first-run notification prompt --------------------------------
@@ -810,41 +810,15 @@ html[data-scheme="minmatar"][data-tier="full"],
 html[data-scheme="minmatar-v3"][data-tier="full"] {
   --glass: color-mix(in srgb, var(--panel) 78%, transparent);
 }
-/* Neutral chrome borders and text-box effects whose base rules
-   carry a literal ember value take the scheme colour at the
-   alpha the base rule already uses. The default look keeps the
-   literals; only a scheme reroutes the colour source. */
-html[data-scheme] .branch .menu,
-html[data-scheme] .suggest { border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
-html[data-scheme] .kpi,
-html[data-scheme] .brief-card { border-color: color-mix(in srgb, var(--accent) 16%, transparent); }
-html[data-scheme] .page-body:not(:has(.home-grid)) .card,
-html[data-scheme] .page-body:not(:has(.home-grid)) .foldable,
-html[data-scheme] .page-body:not(:has(.home-grid)) .panel,
-html[data-scheme] .page-body:not(:has(.home-grid)) .searchpanel,
-html[data-scheme] .page-body:not(:has(.home-grid)) .kpi,
-html[data-scheme] .page-body:not(:has(.home-grid)) .brief-card { border-color: color-mix(in srgb, var(--accent) 14%, transparent); }
-html[data-scheme] .fit-stats,
-html[data-scheme] .fit-panel { border-color: color-mix(in srgb, var(--accent) 14%, transparent); }
-html[data-scheme] .fit-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-html[data-scheme] .ti-tabs button { border-color: color-mix(in srgb, var(--accent) 22%, transparent); }
-html[data-scheme] .ti-tabs button.active { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-html[data-scheme] input[type="text"]:hover, html[data-scheme] input[type="search"]:hover,
-html[data-scheme] input[type="number"]:hover, html[data-scheme] input[type="url"]:hover,
-html[data-scheme] select:hover, html[data-scheme] textarea:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-html[data-scheme] input[type="text"]:focus, html[data-scheme] input[type="search"]:focus,
-html[data-scheme] input[type="number"]:focus, html[data-scheme] select:focus,
-html[data-scheme] textarea:focus,
-html[data-scheme] .fit-head select:focus { box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent); }
-html[data-scheme] .branch > summary:focus-visible { box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); }
-html[data-scheme] .sidebar .branch > summary:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-html[data-scheme] .cardbtn:hover, html[data-scheme] .cardbtn:focus-visible { box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent); }
-html[data-scheme] .grid.home-grid > .card[data-widget="fleet"] .fleet-foot { border-top-color: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Borders whose default colour is not the accent itself (a
+   lighter or darker ember) take the scheme colour at the alpha
+   the base rule uses. Base rules whose colour is the accent name
+   var(--accent) and need no line here. */
 html[data-scheme] .cs-dcard { border-color: color-mix(in srgb, var(--accent) 22%, transparent); }
 html[data-scheme] .cs-aline { border-bottom-color: color-mix(in srgb, var(--accent) 5%, transparent); }
 html[data-scheme] .plan-tip { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 html[data-scheme] .foldbtn { border-color: color-mix(in srgb, var(--accent) 30%, black); }
-html[data-scheme] .modal { border-color: color-mix(in srgb, var(--accent) 42%, black); box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent); }
+html[data-scheme] .modal { border-color: color-mix(in srgb, var(--accent) 42%, black); }
 /* Hover and selected rows in the lists that float (quick jump,
    search suggestions, the menus) and the chrome buttons beside
    them: the base rules bake the ember wash. #2a1a0c is the
@@ -854,13 +828,6 @@ html[data-scheme] .quickjump-results li.sel,
 html[data-scheme] .sidebar .branch .menu a.active { background-color: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 html[data-scheme] .suggest li:not(.sug-kind):not(.sug-empty):hover,
 html[data-scheme] .suggest li.sel { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 18%, transparent); }
-html[data-scheme] .branch .menu a.active,
-html[data-scheme] .switcher-menu a.active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-html[data-scheme] .nav-reopen:hover,
-html[data-scheme] .nav-hamburger:hover,
-html[data-scheme] .fit-solve-apply:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-html[data-scheme] .notify > summary:hover,
-html[data-scheme] .notify[open] > summary { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 html[data-scheme] tbody tr:hover td,
 html[data-scheme] tbody tr:hover th { background: color-mix(in srgb, var(--accent) 4.5%, transparent); }
 /* Card title links (fit names, ship names) sit one shade
@@ -1022,7 +989,7 @@ html[data-scheme] .pchart .chart-volbar { fill: var(--sch-end); }
    modal width the rows squeeze their text into a ribbon. */
 .modal.theme-modal { width: min(46rem, 100%); }
 .theme-default, .scheme-row { display: flex; align-items: center; gap: 1rem; padding: .7rem .9rem; border: 1px solid rgba(255,255,255,.10); border-radius: var(--r-md); background: rgba(255,255,255,.03); }
-.theme-default.current, .scheme-row.current { border-color: var(--sch-accent, #ff6a1a); box-shadow: 0 0 0 1px var(--sch-accent, #ff6a1a) inset, 0 0 18px -6px var(--sch-accent, #ff6a1a); }
+.theme-default.current, .scheme-row.current { border-color: var(--sch-accent, var(--accent)); box-shadow: 0 0 0 1px var(--sch-accent, var(--accent)) inset, 0 0 18px -6px var(--sch-accent, var(--accent)); }
 .scheme-list { display: flex; flex-direction: column; gap: .55rem; }
 .scheme-swatch { flex: 0 0 92px; height: 44px; border-radius: var(--r-xs); border: 1px solid rgba(255,255,255,.14); }
 .sw-default { background: radial-gradient(ellipse 130% 190% at 100% 0, rgba(255,152,61,.95) 0%, rgba(242,102,25,.50) 42%, rgba(21,19,18,.95) 80%), linear-gradient(180deg,#191513,#0f0d0c); }
@@ -1038,12 +1005,12 @@ html[data-scheme] .pchart .chart-volbar { fill: var(--sch-end); }
 .scheme-meta { flex: 1 1 auto; min-width: 0; }
 .scheme-name { font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-lg); letter-spacing: .05em; text-transform: uppercase; }
 .scheme-sub { font-size: var(--fs-xs); opacity: .72; }
-.current-badge { font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-xs); letter-spacing: .12em; text-transform: uppercase; padding: .18rem .5rem; border-radius: var(--r-xs); border: 1px solid var(--sch-accent, #ff6a1a); color: var(--sch-hi, #ffd27a); visibility: hidden; }
+.current-badge { font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-xs); letter-spacing: .12em; text-transform: uppercase; padding: .18rem .5rem; border-radius: var(--r-xs); border: 1px solid var(--sch-accent, var(--accent)); color: var(--sch-hi, #ffd27a); visibility: hidden; }
 .current .current-badge { visibility: visible; }
 .tier-seg { display: inline-flex; border: 1px solid rgba(255,255,255,.16); border-radius: var(--r-sm); overflow: hidden; flex: 0 0 auto; }
 .tier-seg button { appearance: none; border: 0; background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: var(--fs-xs); padding: .42rem .8rem; cursor: pointer; min-height: 0; text-transform: uppercase; letter-spacing: .06em; }
 .tier-seg button + button { border-left: 1px solid rgba(255,255,255,.12); }
-.tier-seg button.on { background: var(--sch-accent, #ff6a1a); color: #fff; }
+.tier-seg button.on { background: var(--sch-accent, var(--accent)); color: #fff; }
 .tier-seg button:disabled { opacity: .38; cursor: not-allowed; }
 html[data-scheme="amarr"] .tier-seg button.on, html[data-scheme="edencom"] .tier-seg button.on { color: #20180a; }
 

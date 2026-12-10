@@ -1203,6 +1203,13 @@ holds it for every page on the framework.
   content), `--surface-inset` (a box inside a pane), `--hairline`.
 - Selection: `--sel-bg`, `--sel-edge` and `--sel-row`, all from the
   theme's accent, so every scheme highlights in its own colour. Never a fixed colour for "selected".
+- Accent: anything in the theme's colour names `var(--accent)`,
+  and a wash, edge or glow mixes it to strength with
+  `color-mix(in srgb, var(--accent) N%, transparent)`. Never a
+  literal ember (`#ff6a1a`, `rgba(255, 106, 26, …)`): a scheme
+  cannot reach it, so it stays orange on every scheme. bg.css
+  re-tints only the few rules whose default is a lighter or darker
+  ember than the accent.
 - Hologram: `--holo`, `--holo-hi` and `--holo-lo` (bg.css), the
   fitting hologram's glow, line and shadow colours, by default the
   scheme's ring colours. fitholo.js reads them resolved from its

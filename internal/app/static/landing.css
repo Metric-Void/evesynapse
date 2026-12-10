@@ -65,7 +65,7 @@ body::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height
    generates for the bar's exact size, and the rim light riding
    the same layer. Browsers without backdrop-filter url()
    support keep the frost and the rim, un-displaced. */
-.ld-hbar { display: flex; align-items: center; gap: 22px; height: 56px; padding: 0 16px; position: relative; isolation: isolate; background: rgb(8 13 22 / 0.48); backdrop-filter: blur(30px) saturate(1.45); -webkit-backdrop-filter: blur(30px) saturate(1.45); border-bottom: 1px solid rgba(255, 110, 0, 0.18); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+.ld-hbar { display: flex; align-items: center; gap: 22px; height: 56px; padding: 0 16px; position: relative; isolation: isolate; background: rgb(8 13 22 / 0.48); backdrop-filter: blur(30px) saturate(1.45); -webkit-backdrop-filter: blur(30px) saturate(1.45); border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
 .ld-hbar::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 46%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.10), inset 1px 0 0 rgb(255 255 255 / 0.12), inset -1px 0 0 rgb(255 255 255 / 0.12); backdrop-filter: url(#ld-liquid) saturate(1.35); -webkit-backdrop-filter: url(#ld-liquid) saturate(1.35); }
 .ld-hbar > * { position: relative; z-index: 1; }
 .ld-wordmark { display: inline-flex; align-items: center; flex: none; margin: 0; text-decoration: none; }
@@ -87,7 +87,7 @@ body::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height
    it under the Tools button on open), never nested in the
    bar, so the bar's own backdrop-filter cannot take the
    panel's backdrop down with it. */
-.ld-menu { position: fixed; top: 0; left: 0; z-index: 50; display: grid; grid-template-columns: repeat(4, minmax(148px, 1fr)); gap: 20px 28px; width: min(880px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 24px; border-radius: var(--r-md); isolation: isolate; background: rgb(8 13 22 / 0.48); backdrop-filter: blur(30px) saturate(1.45); -webkit-backdrop-filter: blur(30px) saturate(1.45); border: 1px solid rgba(255, 106, 0, 0.16); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
+.ld-menu { position: fixed; top: 0; left: 0; z-index: 50; display: grid; grid-template-columns: repeat(4, minmax(148px, 1fr)); gap: 20px 28px; width: min(880px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 24px; border-radius: var(--r-md); isolation: isolate; background: rgb(8 13 22 / 0.48); backdrop-filter: blur(30px) saturate(1.45); -webkit-backdrop-filter: blur(30px) saturate(1.45); border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
 .ld-menu[hidden] { display: none; }
 .ld-menu::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0) 46%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18); }
 .ld-menu > * { position: relative; z-index: 1; }
@@ -109,7 +109,7 @@ body::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height
 .ld-btn-ember { background: #f25f00; color: #fff; }
 .ld-btn-ember:hover { background: #ff7d1f; }
 .ld-btn-ghost { background: rgba(19, 14, 10, 0.5); color: var(--text); border-color: rgba(255, 255, 255, 0.07); }
-.ld-btn-ghost:hover { border-color: rgba(255, 106, 0, 0.45); }
+.ld-btn-ghost:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .ld-btn-lg { padding: 12px 24px; font-size: var(--fs-xl); }
 /* The hero's ghost calls to action carry the v2 glass: the
    spec frost and tint, the rim light as inset hairlines, and
@@ -117,7 +117,7 @@ body::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height
    button elsewhere (the bar's sign-in, the back-to-top pill)
    keeps its flat tint. */
 .ld-hero .ld-btn-ghost { background: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 46%), rgb(8 13 22 / 0.48); backdrop-filter: blur(30px) saturate(1.45); -webkit-backdrop-filter: blur(30px) saturate(1.45); border-color: rgb(255 255 255 / 0.14); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.10), inset 1px 0 0 rgb(255 255 255 / 0.12), inset -1px 0 0 rgb(255 255 255 / 0.12); }
-.ld-hero .ld-btn-ghost:hover { border-color: rgba(255, 106, 0, 0.45); }
+.ld-hero .ld-btn-ghost:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 
 .ld-main { display: block; }
 /* Notices open the main column, and the fixed header (56px)
@@ -144,7 +144,7 @@ body::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height
 .ld-ctas { display: flex; gap: 14px; margin: 28px 0 12px; flex-wrap: wrap; }
 .ld-cta-note { color: #cdbca6; font-size: var(--fs-sm); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); }
 
-.ld-glass { background: linear-gradient(180deg, rgba(12, 8, 6, 0.58), rgba(12, 8, 6, 0) 52%), rgba(19, 14, 10, 0.84); backdrop-filter: blur(9px) saturate(1.15); -webkit-backdrop-filter: blur(9px) saturate(1.15); border: 1px solid rgba(255, 106, 0, 0.16); border-radius: var(--r-lg); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45); }
+.ld-glass { background: linear-gradient(180deg, rgba(12, 8, 6, 0.58), rgba(12, 8, 6, 0) 52%), rgba(19, 14, 10, 0.84); backdrop-filter: blur(9px) saturate(1.15); -webkit-backdrop-filter: blur(9px) saturate(1.15); border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); border-radius: var(--r-lg); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45); }
 
 /* The preview reuses the home KPI and briefing markup; the site
    sheet gives .kpis its own glass surface with the full-strength
@@ -287,7 +287,7 @@ div.ld-gal-ambient > video, div.ld-gal-ambient > img { display: block; width: 10
 .ld-gal-arrow { display: none; position: absolute; top: 50%; transform: translateY(-50%); width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(19, 14, 10, 0.82); color: var(--text); font-size: var(--fs-2xl); line-height: 1; cursor: pointer; z-index: 2; align-items: center; justify-content: center; padding: 0; }
 .ld-gallery.ld-gal-on .ld-gal-arrow { display: flex; }
 .ld-gal-arrow svg { display: block; }
-.ld-gal-arrow:hover { border-color: rgba(255, 106, 0, 0.45); }
+.ld-gal-arrow:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .ld-gal-prev { left: 12px; }
 .ld-gal-next { right: 12px; }
 .ld-modal .ld-gal-arrow { display: flex; }
