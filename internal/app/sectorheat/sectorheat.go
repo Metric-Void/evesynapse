@@ -233,6 +233,35 @@ func Hidden(in Input, hidePLEX, hideInjectors bool) bool {
 	return hideInjectors && in.SectorKey == "plex"
 }
 
+// ParseHide reads the map's hide settings (hide=plex, hide=injectors,
+// repeated or comma-joined; hide=none shows both): what is hidden, and
+// the known keys in a fixed order. With no hide at all both are hidden:
+// PLEX and the skill injectors trade over half of a hub's ISK. The page
+// and its share card read it alike.
+func ParseHide(q map[string][]string) (plex, injectors bool, keys []string) {
+	raws, named := q["hide"]
+	if !named {
+		return true, true, []string{"plex", "injectors"}
+	}
+	for _, raw := range raws {
+		for _, key := range strings.Split(raw, ",") {
+			switch strings.TrimSpace(key) {
+			case "plex":
+				plex = true
+			case "injectors":
+				injectors = true
+			}
+		}
+	}
+	if plex {
+		keys = append(keys, "plex")
+	}
+	if injectors {
+		keys = append(keys, "injectors")
+	}
+	return plex, injectors, keys
+}
+
 // NewTile makes one item display-ready for a coloring and a sizing
 // (isk, depth or equal).
 func NewTile(in Input, m Metric, size string) Tile {

@@ -1207,6 +1207,12 @@
       same = new URL(url).origin === window.location.origin;
     } catch (e) { same = false; }
     if (!same) return;
+    // A page that always loads whole (the fitting simulator) also
+    // comes back whole: a restored copy would sit inert.
+    if (deniedTarget(new URL(url).pathname)) {
+      window.location.reload();
+      return;
+    }
     var hit = cacheGet(url);
     if (hit) {
       // A cached restore still runs the full swap: the page's

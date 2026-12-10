@@ -23,6 +23,9 @@ type heatmapCardParams struct {
 	regionName       string
 	color, size, set string
 	sector           string
+	// hidePLEX and hideInjectors follow the page's hide setting, so
+	// the card leaves out what the map left out.
+	hidePLEX, hideInjectors bool
 }
 
 func (app *Application) heatmapCardParamsFrom(q url.Values) heatmapCardParams {
@@ -44,6 +47,7 @@ func (app *Application) heatmapCardParamsFrom(q url.Values) heatmapCardParams {
 	if sectorheat.Label(q.Get("sector")) != "Other" {
 		p.sector = q.Get("sector")
 	}
+	p.hidePLEX, p.hideInjectors, _ = sectorheat.ParseHide(q)
 	return p
 }
 
@@ -67,7 +71,7 @@ func (app *Application) handleHeatmapCard(w http.ResponseWriter, r *http.Request
 			asOf = row.UpdatedAt
 		}
 	}
-	key := fmt.Sprintf("hmap:%d:%s:%s:%s:%s", p.region, p.color, p.size, p.set, p.sector)
+	key := fmt.Sprintf("hmap:%d:%s:%s:%s:%s:%t:%t", p.region, p.color, p.size, p.set, p.sector, p.hidePLEX, p.hideInjectors)
 	sum := sha256.Sum256([]byte(key + "|" + asOf.UTC().Format(time.RFC3339Nano)))
 	version := hex.EncodeToString(sum[:12])
 	app.serveDrawn(w, r, key, version, 5*time.Minute, func(context.Context) ([]byte, bool, error) {
@@ -88,7 +92,11 @@ func heatmapCard(rows []db.ListMarketSectorHeatRow, p heatmapCardParams, asOf ti
 		if (len(keep) > 0 && !keep[row.Sector]) || (p.sector != "" && row.Sector != p.sector) {
 			continue
 		}
-		tiles = append(tiles, sectorheat.NewTile(sectorheat.FromRow(row), metric, p.size))
+		in := sectorheat.FromRow(row)
+		if sectorheat.Hidden(in, p.hidePLEX, p.hideInjectors) {
+			continue
+		}
+		tiles = append(tiles, sectorheat.NewTile(in, metric, p.size))
 	}
 	order := sectorheat.Sectors
 	per := 12

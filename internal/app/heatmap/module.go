@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"evesynapse/internal/app/module"
+	"evesynapse/internal/app/sectorheat"
 	db "evesynapse/internal/db/sqlc"
 )
 
@@ -71,7 +72,7 @@ func (p *page) handleHeatmap(w http.ResponseWriter, r *http.Request) {
 	// whose link names none reads them back (else both are hidden). A link that names them shows
 	// them without saving, so a shared link never changes a reader's own.
 	if q.Get("hs") == "1" {
-		_, _, keys := parseHide(q)
+		_, _, keys := sectorheat.ParseHide(q)
 		params := hideParams(keys)
 		cookie := &http.Cookie{Name: hideCookie, Value: strings.Join(params, "."), Path: "/market/", MaxAge: hideCookieAge, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 		if params == nil {

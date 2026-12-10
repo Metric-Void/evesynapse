@@ -101,33 +101,6 @@ func choiceKey(q map[string][]string, name, fallback string, allowed func(string
 	return fallback
 }
 
-// parseHide reads the map's hide settings (hide=plex, hide=injectors,
-// repeated or comma-joined; hide=none shows both): what is hidden, and
-// the known keys in a fixed order. With no hide at all both are hidden:
-// PLEX and the skill injectors trade over half of a hub's ISK.
-func parseHide(q map[string][]string) (plex, injectors bool, keys []string) {
-	raws, named := q["hide"]
-	if !named {
-		return true, true, []string{"plex", "injectors"}
-	}
-	for _, raw := range raws {
-		for _, key := range strings.Split(raw, ",") {
-			switch strings.TrimSpace(key) {
-			case "plex":
-				plex = true
-			case "injectors":
-				injectors = true
-			}
-		}
-	}
-	if plex {
-		keys = append(keys, "plex")
-	}
-	if injectors {
-		keys = append(keys, "injectors")
-	}
-	return plex, injectors, keys
-}
 
 // hideParams is what links carry for a set of hidden keys: nothing for
 // the default (both hidden), else the keys, or "none" to show both.
@@ -165,7 +138,7 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 	v.ViewMode = choiceKey(q, "view", "map", func(s string) bool { return s == "map" || s == "table" })
 	v.ZoomKey = choiceKey(q, "sector", "", func(s string) bool { return sectorheat.Label(s) != "Other" })
 	v.Query = strings.TrimSpace(module.QueryValue(q, "q"))
-	v.HidePLEX, v.HideInjectors, v.Hide = parseHide(q)
+	v.HidePLEX, v.HideInjectors, v.Hide = sectorheat.ParseHide(q)
 	switch {
 	case v.HidePLEX && v.HideInjectors:
 		v.HideLabel = "PLEX and injectors hidden"

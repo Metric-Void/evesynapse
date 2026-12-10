@@ -2350,7 +2350,7 @@ if (typeof module !== "undefined" && module.exports) {
   var browseScroll = 0;
   var browseRackFams = { high: 1, medium: 1, low: 1, rig: 1, subsystem: 1, drone: 1, fighter: 1 };
   var famNames = {
-    all: "modules, drones, rigs", high: "high slot modules", medium: "mid slot modules",
+    all: "modules, drones, cargo", high: "high slot modules", medium: "mid slot modules",
     low: "low slot modules", rig: "rigs", subsystem: "subsystems", drone: "drones",
     fighter: "fighters", charge: "ammunition and charges", any: "any item for the cargo hold"
   };

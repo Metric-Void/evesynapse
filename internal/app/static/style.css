@@ -1008,6 +1008,10 @@ h3 + .tw > table, h3 + table {
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
 }
+/* The rule above sets display, which beats the hidden attribute:
+   a hidden button stays hidden. */
+.btn[hidden],
+:where(button:not([class]), input[type="submit"]:not([class]), input[type="button"]:not([class]))[hidden] { display: none; }
 /* Compact variant for inline actions beside body text (copy-link buttons). */
 .btn.small {
   min-height: 0;
