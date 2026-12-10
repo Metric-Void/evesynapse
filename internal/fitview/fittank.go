@@ -269,6 +269,15 @@ func fitTankSim(res *fit.Result, k, full [3]float64, dps, end float64, sustained
 				if (pass == 0) != (c.Inject > 0) || t+1e-9 < next[i] {
 					continue
 				}
+				// Another ship's neutralizer or transmitter cycles on
+				// its own capacitor: it never waits for this one.
+				if c.Drain > 0 || c.Transfer > 0 {
+					if hasCap {
+						level = math.Max(0, math.Min(capMax, level-c.Drain+c.Transfer))
+					}
+					next[i] += c.Cycle
+					continue
+				}
 				// A pilot starts a repairer once its layer is missing a
 				// cycle's repair (half the layer at most), not on the
 				// first point of damage, so no cycle is wasted on a
