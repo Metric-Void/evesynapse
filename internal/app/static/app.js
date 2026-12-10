@@ -3585,6 +3585,222 @@
   document.addEventListener('evesynapse:content-will-swap', pruneSelectors);
   initCharselectors(document);
 
+  // --- Select lists -------------------------------------------
+  // A single-choice <select> opens the selector's styled list instead
+  // of the browser's own popup, on every page and in markup scripts
+  // build: one delegated handler, nothing to wire per page. The select
+  // stays the control: its box, its value, its label and its form
+  // field are untouched, a pick sets it and fires input and change,
+  // and a script that sets its value needs nothing more. The list is
+  // built fresh from the options on each open and lives in the top
+  // layer beside the select, so a window around it stays open and its
+  // overflow cannot clip it. A list of eight or more choices gets a
+  // box to type in that filters them. Touch screens keep the system
+  // picker, and so does a select marked data-native. Without
+  // JavaScript the select is the browser's own, as before.
+  var SELECT_SEARCH_FROM = 8;
+  var finePointer = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
+  var openList = null;
+  var listSeq = 0;
+  var lastClosed = { select: null, at: 0 };
+  function listable(sel) {
+    return sel && sel.tagName === 'SELECT' && !sel.multiple && !(sel.size > 1) && !sel.disabled &&
+      !sel.hasAttribute('data-native') && typeof HTMLElement.prototype.showPopover === 'function' &&
+      (!finePointer || finePointer.matches);
+  }
+  function selectLabel(sel) {
+    var own = sel.getAttribute('aria-label');
+    if (own) return own;
+    var lab = sel.labels && sel.labels[0];
+    if (!lab) return '';
+    // A label around its select: its own words, not the choices.
+    var copy = lab.cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll('select'), function (s) { s.remove(); });
+    return (copy.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  function buildList(sel) {
+    var list = document.createElement('div');
+    list.className = 'charselector-dropdown selectlist';
+    list.id = 'selectlist-' + (++listSeq);
+    list.setAttribute('popover', 'auto');
+    list.setAttribute('role', 'listbox');
+    var label = selectLabel(sel);
+    if (label) list.setAttribute('aria-label', label);
+    var search = null;
+    if (sel.options.length >= SELECT_SEARCH_FROM) {
+      search = document.createElement('input');
+      search.type = 'search';
+      search.className = 'charselector-input selectlist-search';
+      search.autocomplete = 'off';
+      search.placeholder = 'Type to filter';
+      search.setAttribute('aria-label', label ? 'Filter ' + label : 'Filter the choices');
+      list.appendChild(search);
+    }
+    var items = [];
+    function add(opt, head) {
+      if (opt.hidden) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.className = 'charselector-option selectlist-option';
+      b.setAttribute('role', 'option');
+      b.textContent = opt.label || opt.textContent;
+      b.disabled = opt.disabled;
+      b.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+      if (opt.selected) b.classList.add('active');
+      list.appendChild(b);
+      items.push({ button: b, option: opt, head: head });
+    }
+    Array.prototype.forEach.call(sel.children, function (node) {
+      if (node.tagName === 'OPTGROUP') {
+        var head = document.createElement('div');
+        head.className = 'field-label selectlist-group';
+        head.setAttribute('role', 'presentation');
+        head.textContent = node.label;
+        list.appendChild(head);
+        Array.prototype.forEach.call(node.children, function (opt) {
+          if (opt.tagName === 'OPTION') add(opt, head);
+        });
+      } else if (node.tagName === 'OPTION') {
+        add(node, null);
+      }
+    });
+    return { select: sel, list: list, search: search, items: items };
+  }
+  // placeList sets the list under the select, or over it when there is
+  // more room above, and keeps it inside the window.
+  function placeList(o) {
+    var r = o.select.getBoundingClientRect();
+    if (!r.width && !r.height) { closeList(false); return; }
+    var l = o.list, gap = 4, edge = 8;
+    l.style.minWidth = Math.round(r.width) + 'px';
+    var h = l.offsetHeight, w = l.offsetWidth;
+    var below = window.innerHeight - r.bottom - gap - edge;
+    var top = h <= below || below >= r.top - gap - edge ? r.bottom + gap : r.top - gap - h;
+    var left = Math.max(edge, Math.min(r.left, window.innerWidth - w - edge));
+    l.style.top = Math.round(Math.max(edge, top)) + 'px';
+    l.style.left = Math.round(left) + 'px';
+  }
+  function shownItems(o) {
+    return o.items.filter(function (it) { return !it.button.hidden && !it.button.disabled; });
+  }
+  function filterList(o) {
+    var q = o.search.value.toLowerCase().trim();
+    o.items.forEach(function (it) {
+      it.button.hidden = !!q && it.button.textContent.toLowerCase().indexOf(q) < 0;
+    });
+    Array.prototype.forEach.call(o.list.querySelectorAll('.selectlist-group'), function (head) {
+      head.hidden = !o.items.some(function (it) { return it.head === head && !it.button.hidden; });
+    });
+    placeList(o);
+  }
+  function closeList(refocus) {
+    var o = openList;
+    if (!o) return;
+    openList = null;
+    lastClosed = { select: o.select, at: Date.now() };
+    window.removeEventListener('scroll', o.place, true);
+    window.removeEventListener('resize', o.place);
+    try { o.list.hidePopover(); } catch (err) { /* already closed */ }
+    if (o.list.parentNode) o.list.parentNode.removeChild(o.list);
+    if (refocus) o.select.focus();
+  }
+  function pickItem(o, it) {
+    var sel = o.select;
+    closeList(true);
+    if (it.option.selected) return;
+    it.option.selected = true;
+    sel.dispatchEvent(new Event('input', { bubbles: true }));
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function openListFor(sel) {
+    closeList(false);
+    var o = buildList(sel);
+    o.place = function () { placeList(o); };
+    sel.insertAdjacentElement('afterend', o.list);
+    o.list.addEventListener('toggle', function (e) {
+      if (e.newState === 'closed' && openList === o) closeList(false);
+    });
+    o.list.addEventListener('click', function (e) {
+      var b = e.target.closest('.selectlist-option');
+      if (!b) return;
+      o.items.forEach(function (it) { if (it.button === b) pickItem(o, it); });
+    });
+    o.list.addEventListener('keydown', function (e) {
+      var list = shownItems(o);
+      var at = -1;
+      list.forEach(function (it, i) { if (it.button === document.activeElement) at = i; });
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeList(true);
+      } else if (e.key === 'Tab') {
+        closeList(true);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var next = at + (e.key === 'ArrowDown' ? 1 : -1);
+        if (next < 0 && o.search) o.search.focus();
+        else if (list.length) list[Math.max(0, Math.min(next, list.length - 1))].button.focus();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        if (document.activeElement === o.search || !list.length) return;
+        e.preventDefault();
+        list[e.key === 'Home' ? 0 : list.length - 1].button.focus();
+      } else if (e.key === 'Enter' && document.activeElement === o.search) {
+        // Enter in the filter takes the first choice left, and never
+        // submits the form around the select.
+        e.preventDefault();
+        if (list.length) pickItem(o, list[0]);
+      } else if (!o.search && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // A short list jumps to the next choice starting with the key.
+        var k = e.key.toLowerCase();
+        for (var i = 1; i <= list.length; i++) {
+          var it = list[(at + i) % list.length];
+          if (it.button.textContent.trim().toLowerCase().indexOf(k) === 0) { it.button.focus(); break; }
+        }
+      }
+    });
+    if (o.search) o.search.addEventListener('input', function () { filterList(o); });
+    o.list.showPopover();
+    openList = o;
+    placeList(o);
+    window.addEventListener('scroll', o.place, true);
+    window.addEventListener('resize', o.place);
+    var current = null;
+    o.items.forEach(function (it) { if (it.option.selected) current = it; });
+    if (o.search) o.search.focus();
+    else if (current && !current.button.disabled) current.button.focus();
+    else if (shownItems(o).length) shownItems(o)[0].button.focus();
+    if (current && current.button.scrollIntoView) current.button.scrollIntoView({ block: 'nearest' });
+  }
+  // The press keeps the browser's popup shut; the click that follows
+  // opens the list, after light dismiss has had its say on the press,
+  // so a click on the select while its list is open just closes it.
+  document.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    var sel = e.target.closest && e.target.closest('select');
+    if (!listable(sel)) return;
+    e.preventDefault();
+    sel.focus();
+  });
+  document.addEventListener('click', function (e) {
+    if (e.button !== 0) return;
+    var sel = e.target.closest && e.target.closest('select');
+    if (!listable(sel)) return;
+    if (openList && openList.select === sel) { closeList(true); return; }
+    if (lastClosed.select === sel && Date.now() - lastClosed.at < 400) return;
+    openListFor(sel);
+  });
+  document.addEventListener('keydown', function (e) {
+    var sel = e.target;
+    if (!listable(sel)) return;
+    var opens = e.key === 'Enter' || e.key === ' ' || e.key === 'F4' ||
+      ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey);
+    if (!opens) return;
+    e.preventDefault();
+    openListFor(sel);
+  });
+  document.addEventListener('evesynapse:content-will-swap', function () { closeList(false); });
+
   // --- CSV export links ---------------------------------------
   // Market/planner pages carry an "Export CSV" link whose href is
   // the current URL plus format=csv, set here. The address bar
