@@ -121,17 +121,13 @@
       {{end}}
     </tbody>
   </table>
-  {{if .IsAdmin}}
-  <p class="prose">Admin accounts keep at least one key. Removing the last one is refused.</p>
-  {{else}}
-  <p class="prose">Removing the last key turns two-factor sign-in off.</p>
-  {{end}}
+  <p class="prose">Removing the last key turns two-factor sign-in off, including for admin accounts. You must verify with a key or recovery code recently before removing keys.</p>
   <p><small>{{.CodesLeft}} recovery codes left.</small></p>
   <form method="post" action="/settings/security/codes/regenerate" data-needs-fresh>
     <p><button class="btn" type="submit">New recovery codes</button> <small>The old set stops working.</small></p>
   </form>
   {{else}}
-  <p><small>Off. Add a key to ask for it after EVE SSO at every sign-in.</small></p>
+  <p><small>Off. Add a key to ask for it after EVE SSO at every sign-in. Two-factor sign-in is optional for all accounts, including admins, but strongly recommended.</small></p>
   <p class="prose">A security key is a small device you plug in or tap, and a passkey lives on your phone or computer. This is separate from your EVE account's own two-factor sign-in: use a different key than the one guarding your EVE account. Keys are per hostname: a key enrolled here ({{.Host}}) does not work on any other EveSynapse address.</p>
   {{end}}
   <div id="security-register" data-begin="/settings/security/keys/begin" data-finish-url="/settings/security/keys/finish" data-fresh="{{.Fresh}}" data-enabled="{{.Enabled}}">

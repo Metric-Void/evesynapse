@@ -192,6 +192,21 @@ go run ./cmd/modbuild -all -write                     # back to the default, eve
 
 To install a custom build or build from source on a server, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) or follow the [Installation](https://natems.dev/EveSynapse/evesynapse/wiki/Installation) guide.
 
+## Fork-specific two-factor policy
+
+In this fork, EveSynapse two-factor sign-in is optional for every account,
+including administrators. Under **Settings → Security**, adding the first
+key enables it; removing the last key disables it and clears the recovery
+codes. Removing keys still requires recent verification with a key or a
+recovery code. Administrator privileges are unchanged.
+
+Accounts with enrolled keys still require a second factor after EVE SSO.
+There is no automatic bypass for administrators, and this does not change
+your EVE account's own two-factor settings. Two-factor protection is strongly
+recommended, especially for administrators. Existing enrolled accounts
+remain enabled after upgrading. If an old session is stuck at mandatory
+enrollment, sign out and sign in again.
+
 ## Command-line modes
 
 ```sh

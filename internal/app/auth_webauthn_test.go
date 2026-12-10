@@ -367,8 +367,8 @@ func TestFactorPendingGate(t *testing.T) {
 }
 
 // Sign-in arms the factor from the account's state: a plain
-// account signs straight in, an enrolled one asserts, and an
-// admin with no key is sent to forced enrollment.
+// account signs straight in and an enrolled one asserts.
+// Administrator status does not force enrollment.
 func TestArmSecondFactor(t *testing.T) {
 	ctx := context.Background()
 	app, _, q := buildCorpTestApp(t, &countingTransport{})
@@ -407,13 +407,21 @@ func TestArmSecondFactor(t *testing.T) {
 	if pending, enroll := arm(enrolled); !pending || enroll {
 		t.Fatalf("enrolled account arms: pending %v enroll %v", pending, enroll)
 	}
-	if pending, enroll := arm(admin); !pending || !enroll {
+	if pending, enroll := arm(admin); pending || enroll {
 		t.Fatalf("unenrolled admin arms: pending %v enroll %v", pending, enroll)
 	}
-	if _, err := q.CreateWebAuthnCredential(ctx, db.CreateWebAuthnCredentialParams{
-		UserID: admin, CredentialID: []byte("cred-admin"), PublicKey: []byte("pub-admin"), Name: "Key",
-	}); err != nil {
-		t.Fatalf("seed admin credential: %v", err)
+	// An administrator without 2FA can opt in through the same
+	// registration endpoints as any other account.
+	var adminJar factorJar
+	factorAuthedSession(t, app, &adminJar, admin, nil)
+	key := newVirtualKey(t)
+	rr := serveFactor(t, app, &adminJar, app.handleSecurityKeysBegin, factorJSONRequest("/settings/security/keys/begin", map[string]string{"name": "Admin key"}))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin registration begin: %d %s", rr.Code, rr.Body.String())
+	}
+	rr = serveFactor(t, app, &adminJar, app.handleSecurityKeysFinish, factorJSONRequest("/settings/security/keys/finish", key.registrationBody(t, decodeChallenge(t, rr.Body.Bytes()), "example.com", "https://example.com")))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin registration finish: %d %s", rr.Code, rr.Body.String())
 	}
 	if pending, enroll := arm(admin); !pending || enroll {
 		t.Fatalf("enrolled admin arms: pending %v enroll %v", pending, enroll)
@@ -537,8 +545,8 @@ func TestSignCountRegressionRefused(t *testing.T) {
 }
 
 // Key management needs a fresh factor: a stale session is
-// sent to assert first, and only a non-admin may drop the
-// last key (which disables 2FA and clears the codes).
+// sent to assert first. Any account, including an admin, may
+// drop its last key (which disables 2FA and clears the codes).
 func TestSecurityManagementNeedsFreshFactor(t *testing.T) {
 	ctx := context.Background()
 	app, _, q := buildCorpTestApp(t, &countingTransport{})
@@ -605,14 +613,46 @@ func TestSecurityManagementNeedsFreshFactor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed admin credential: %v", err)
 	}
-	var adminJar factorJar
-	factorAuthedSession(t, app, &adminJar, adminID, func(ctx context.Context) {
-		app.satisfyFactor(ctx)
-	})
-	form = url.Values{"id": {factorItoa(adminCred.ID)}}
-	if rr := serveFactor(t, app, &adminJar, app.handleSecurityKeysRemove, factorFormRequest("/settings/security/keys/remove", form)); rr.Code != http.StatusForbidden {
-		t.Fatalf("admin last remove: status %d, want 403", rr.Code)
+	if _, err := app.mintRecoveryCodes(ctx, adminID); err != nil {
+		t.Fatalf("mint admin codes: %v", err)
 	}
+	var adminJar factorJar
+	factorAuthedSession(t, app, &adminJar, adminID, nil)
+	form = url.Values{"id": {factorItoa(adminCred.ID)}}
+	if rr := serveFactor(t, app, &adminJar, app.handleSecurityKeysRemove, factorFormRequest("/settings/security/keys/remove", form)); rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/auth/factor" {
+		t.Fatalf("stale admin last remove: status %d, location %q", rr.Code, rr.Header().Get("Location"))
+	}
+	if n, _ := q.CountWebAuthnCredentialsByUser(ctx, adminID); n != 1 {
+		t.Fatalf("stale admin remove changed credentials: %d, want 1", n)
+	}
+	serveFactor(t, app, &adminJar, func(w http.ResponseWriter, r *http.Request) {
+		app.satisfyFactor(r.Context())
+	}, getFactorTestRequest())
+	if rr := serveFactor(t, app, &adminJar, app.handleSecurityKeysRemove, factorFormRequest("/settings/security/keys/remove", form)); rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/settings#security" {
+		t.Fatalf("admin last remove: status %d, location %q", rr.Code, rr.Header().Get("Location"))
+	}
+	if n, _ := q.CountWebAuthnCredentialsByUser(ctx, adminID); n != 0 {
+		t.Fatalf("admin credentials after disabling: %d, want 0", n)
+	}
+	if n, _ := q.CountUnusedWebAuthnRecoveryCodesByUser(ctx, adminID); n != 0 {
+		t.Fatalf("admin codes after disabling: %d, want 0", n)
+	}
+	// A new SSO sign-in must not force the administrator to enroll again.
+	serveFactor(t, app, &adminJar, func(w http.ResponseWriter, r *http.Request) {
+		app.armSecondFactor(r.Context(), adminID)
+		if app.sessions.GetBool(r.Context(), session2FAPending) || app.sessions.GetBool(r.Context(), session2FAMustEnroll) {
+			t.Error("admin 2FA was re-enabled after removing the last key")
+		}
+		if !app.isAdmin(r.Context()) {
+			t.Error("disabling 2FA removed administrator access")
+		}
+	}, getFactorTestRequest())
+}
+
+func getFactorTestRequest() *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	req.TLS = &tls.ConnectionState{}
+	return req
 }
 
 // Five failed attempts end the pending session.

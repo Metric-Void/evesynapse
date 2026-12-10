@@ -28,8 +28,8 @@ import (
 // EVE account's own 2FA: the enrollment copy recommends a key
 // separate from the one guarding the EVE account.
 //
-// Admin accounts must enroll and assert at every sign-in;
-// everyone else opts in from Settings. Recovery is ten one-time
+// All accounts, including administrators, opt in from Settings.
+// Enrolled accounts assert at every sign-in. Recovery is ten one-time
 // codes shown once at enrollment. Losing every key and the codes
 // is an operator-side fix: there is deliberately no in-page
 // recovery path, matching the admin surface's no-host-control
@@ -43,7 +43,7 @@ const (
 	// not yet through the second factor. Only /auth/* is
 	// reachable until the ceremony completes (factorGate).
 	session2FAPending = "2fa_pending"
-	// session2FAMustEnroll marks a pending admin session with no
+	// session2FAMustEnroll preserves legacy forced-enrollment sessions with no
 	// credential yet: it lands on forced enrollment.
 	session2FAMustEnroll = "2fa_enroll"
 	// session2FASatisfiedAt is the unix time the factor was
@@ -212,7 +212,7 @@ func (app *Application) popCeremony(ctx context.Context, key string) (webauthn.S
 // the static files those pages load and the health check. The
 // link chooser and demo sign-in wait for a full session.
 // Blocked requests are sent to the factor page, or to forced
-// enrollment for an admin with no credential yet. A session
+// enrollment for a legacy forced-enrollment session. A session
 // that is not pending is never gated.
 func (app *Application) factorGate(r *http.Request) (target string, blocked bool) {
 	ctx := r.Context()
@@ -240,10 +240,9 @@ func (app *Application) factorGate(r *http.Request) (target string, blocked bool
 
 // armSecondFactor runs at the end of every SSO sign-in. An
 // account with 2FA enabled (any credential stored) gets a
-// pending session until it asserts; an admin account with no
-// credential yet gets forced enrollment. Anything else signs
-// straight in. A read the decision depends on fails shut: the
-// session waits at the factor (armPendingHold) rather than
+// pending session until it asserts. An account without credentials
+// signs straight in, including an administrator. A read the decision
+// depends on fails shut: the session waits at the factor (armPendingHold) rather than
 // through, because a session is never let in on a decision
 // that could not be made.
 func (app *Application) armSecondFactor(ctx context.Context, userID int64) {
@@ -258,25 +257,10 @@ func (app *Application) armSecondFactor(ctx context.Context, userID int64) {
 		app.armPendingHold(ctx)
 		return
 	}
-	admin := false
-	if chars, err := app.queries.ListCharactersByUser(ctx, userID); err != nil {
-		logging.Errorf("2fa: list characters for user %d: %v", userID, err)
-		if n == 0 {
-			// Admin status unproven: the account may owe
-			// forced enrollment, so it waits at the factor
-			// too. With a credential enrolled the count
-			// alone already sets the pending state.
-			app.armPendingHold(ctx)
-			return
-		}
-	} else {
-		admin = app.adminAmong(chars)
-	}
-	if n == 0 && !admin {
+	if n == 0 {
 		return
 	}
 	app.armPendingHold(ctx)
-	app.sessions.Put(ctx, session2FAMustEnroll, n == 0 && admin)
 }
 
 // armPendingHold sets the pending state with no enrollment
@@ -496,8 +480,8 @@ type factorView struct {
 	Deadlocked bool // expired or exhausted: sign in again
 }
 
-// enrollView is the forced-enrollment page for admins with no
-// credential yet (templates/enroll.html).
+// enrollView is the enrollment page retained for legacy pending
+// sessions (templates/enroll.html). New sign-ins never force enrollment.
 type enrollView struct {
 	Error string
 	Host  string
@@ -521,7 +505,6 @@ type securityEventView struct {
 // securityView is the settings Security section.
 type securityView struct {
 	Enabled     bool
-	IsAdmin     bool
 	Fresh       bool
 	Host        string
 	Credentials []securityCredentialView
@@ -1020,7 +1003,7 @@ type securityCodesView struct {
 // securityViewFor builds the settings Security section: the
 // key list, the codes remaining, and the recent audit trail.
 func (app *Application) securityViewFor(ctx context.Context, r *http.Request, userID int64) *securityView {
-	view := &securityView{Host: r.Host, Fresh: app.factorFresh(ctx), IsAdmin: app.isAdmin(ctx)}
+	view := &securityView{Host: r.Host, Fresh: app.factorFresh(ctx)}
 	rows, err := app.queries.ListWebAuthnCredentialsByUser(ctx, userID)
 	if err != nil {
 		logging.Errorf("2fa: list credentials for user %d: %v", userID, err)
@@ -1141,8 +1124,8 @@ func (app *Application) handleSecurityKeysFinish(w http.ResponseWriter, r *http.
 }
 
 // handleSecurityKeysRemove drops one key. Dropping the last
-// one disables 2FA, which only non-admin accounts may do;
-// admin accounts replace but never drop below one.
+// one disables 2FA for any account, including administrators.
+// Recent factor verification is still required.
 func (app *Application) handleSecurityKeysRemove(w http.ResponseWriter, r *http.Request) {
 	ctx, userID, ok := app.securityAuthed(w, r, false)
 	if !ok {
@@ -1166,10 +1149,6 @@ func (app *Application) handleSecurityKeysRemove(w http.ResponseWriter, r *http.
 	n, err := app.queries.CountWebAuthnCredentialsByUser(ctx, userID)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-	if n <= 1 && app.isAdmin(ctx) {
-		http.Error(w, "Admin accounts keep at least one key.", http.StatusForbidden)
 		return
 	}
 	if err := app.queries.DeleteWebAuthnCredential(ctx, db.DeleteWebAuthnCredentialParams{ID: id, UserID: userID}); err != nil {
