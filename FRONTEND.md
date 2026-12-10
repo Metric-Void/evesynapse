@@ -558,6 +558,14 @@ up or down), `pill` drives the `[data-live-pill]` stream state, and
 `retime` keeps `time[data-live-ago]` ages current. A new live page
 uses it rather than its own stream or glow.
 
+A page whose render differs per viewer, or is too big to send in
+an event, takes an event that only says something changed and
+fetches its own render: the fragment endpoint gets the revision the
+page holds and answers 204 when it is still current. The Sector
+HMAP (`sweep`), the fleet Composition tab (`fleet`, with `read` for
+a read that found nothing new) and the admin Overview and System
+tabs (`sample`, admin_live.go) work this way.
+
 ### First-run cards
 
 A small card that drops from a control the first time it matters

@@ -122,6 +122,7 @@ type adminSystemView struct {
 	Range string
 	Word  string
 	Links []analyticsRangeLink
+	Live  adminLive
 
 	KPIs []analyticsKPI
 
@@ -162,12 +163,22 @@ func humanRate(bps float64) string {
 	return humanBytes(int64(bps+0.5)) + "/s"
 }
 
-func adminTimeTick(ts time.Time, hourly bool) string {
-	t := ts.UTC()
-	if hourly {
-		return t.Format("Jan 2 15:04")
+// adminTimeTicks labels a chart's left, middle and right time ticks. The
+// first carries its date, a later one its date when the day changes (an
+// hourly range dates every one), and the last says UTC, the zone every
+// admin time is in.
+func adminTimeTicks(left, mid, right time.Time, hourly bool) [3]string {
+	ts := [3]time.Time{left.UTC(), mid.UTC(), right.UTC()}
+	var out [3]string
+	for i, t := range ts {
+		if hourly || i == 0 || t.YearDay() != ts[i-1].YearDay() || t.Year() != ts[i-1].Year() {
+			out[i] = t.Format("Jan 2 15:04")
+		} else {
+			out[i] = t.Format("15:04")
+		}
 	}
-	return t.Format("15:04")
+	out[2] += " UTC"
+	return out
 }
 
 func adminTipDate(ts time.Time) string {
@@ -176,8 +187,18 @@ func adminTipDate(ts time.Time) string {
 
 func (app *Application) handleAdminSystem(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	rev, done := app.adminLivePoll(w, r)
+	if done {
+		return
+	}
 	data := app.page(ctx)
 	data.AdminSystem = app.buildAdminSystem(ctx, r.URL.Query().Get("range"))
+	data.AdminSystem.Live = newAdminLive("/admin/system/", data.AdminSystem.Range, rev)
+	if isAdminLivePoll(r) {
+		w.Header().Set("Cache-Control", "no-store")
+		app.renderFragment(w, "admin_system.html", "admin-system-live", data)
+		return
+	}
 	data.SectionTabs = adminTabs("system")
 	data.SectionSubTabs = adminRangeTabs("/admin/system/", data.AdminSystem.Links)
 	app.render(ctx, w, http.StatusOK, "admin_system.html", data)
@@ -387,11 +408,7 @@ func (app *Application) buildAdminSystem(ctx context.Context, rangeKey string) *
 		)
 
 		if len(pts) > 0 {
-			xTicks := [3]string{
-				adminTimeTick(pts[0].ts, b.rng.Hourly),
-				adminTimeTick(pts[len(pts)/2].ts, b.rng.Hourly),
-				adminTimeTick(pts[len(pts)-1].ts, b.rng.Hourly),
-			}
+			xTicks := adminTimeTicks(pts[0].ts, pts[len(pts)/2].ts, pts[len(pts)-1].ts, b.rng.Hourly)
 			pctFmt := func(v float64) string { return fmt.Sprintf("%.1f%%", v) }
 			byteFmt := func(v float64) string { return humanBytes(int64(v + 0.5)) }
 			loadFmt := func(v float64) string { return fmt.Sprintf("%.2f", v) }

@@ -1,10 +1,14 @@
 {{define "title"}}Admin{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Admin</span> <span class="badge kill" data-live-pill role="status" hidden>Live</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+{{template "admin-overview-live" .}}
+{{end}}
 
-{{with .AdminOverview}}
+{{/* The page body, alone as the live page's fragment (admin_live.go). */}}
+{{define "admin-overview-live"}}{{with .AdminOverview}}
+<div class="admin-live" id="admin-live" data-admin-live="{{.Live.URL}}" data-admin-stream="/admin/stream" data-revision="{{.Live.Rev}}">
 <p class="an-note prose">High-level summary across every admin area. Open any category below for full charts, breakdowns, and controls.</p>
 
 <div class="an-kpis">
@@ -107,5 +111,5 @@
 </div>
 
 <p class="an-note prose">{{.Cost}}</p>
-{{end}}
-{{end}}
+</div>
+{{end}}{{end}}
