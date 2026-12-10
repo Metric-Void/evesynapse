@@ -207,6 +207,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (window.FitRange) window.FitRange.refresh();
       if (window.FitRamp) window.FitRamp.refresh();
       if (window.FitCap) window.FitCap.refresh();
+      if (window.FitTank) window.FitTank.refresh();
       syncFold();
       syncImpFold();
       syncChargeButtons();
@@ -1579,6 +1580,32 @@ if (typeof module !== "undefined" && module.exports) {
       syncUndoButtons();
       shipSearch.close();
     }
+  });
+  // The tank chart's damage sources post the fit as it stands and
+  // search with the editor's suggester: charges by name, and saved
+  // or public fits when signed in (in-game fits have no saved copy).
+  if (window.FitTank) window.FitTank.source({
+    payload: function () { return simPayload(state.items); },
+    ammo: function (input, list, picked) {
+      var s = makeSuggester(input, list, {
+        url: function (q) { return "/fittings/picker.json?family=charge&q=" + encodeURIComponent(q); },
+        kinds: ["charge"],
+        labels: { charge: "Charges" },
+        pick: function (it) { s.close(); picked(it.id, it.name); }
+      });
+    },
+    fits: searchFits ? function (input, list, picked) {
+      var s = makeSuggester(input, list, {
+        load: function (q) {
+          return fetch("/fittings/mine.json?community=1&q=" + encodeURIComponent(q), { headers: { "Accept": "application/json" } })
+            .then(function (resp) { return resp.ok ? resp.json() : []; }).catch(function () { return []; })
+            .then(function (rows) { return (rows || []).filter(function (f) { return !f.isESI && f.id > 0; }).map(fitRow); });
+        },
+        kinds: ["fit", "public"],
+        labels: { fit: "Your fits", public: "Public fits" },
+        pick: function (it) { s.close(); picked(it.fit.id, it.name); }
+      });
+    } : null
   });
   var modSearch = makeSuggester(modInput, modList, {
     family: function () { return modFamily; },

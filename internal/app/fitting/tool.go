@@ -172,6 +172,68 @@ func (app *tool) handleFitDamage(w http.ResponseWriter, r *http.Request) {
 	writeFitJSON(w, data)
 }
 
+// fitTankRequest is POST /fittings/tank/'s body: the fit, as the
+// simulator posts it, and the damage it is put under.
+type fitTankRequest struct {
+	fitSimRequest
+	Tank struct {
+		Source string        `json:"source"` // omni, ammo, fit or custom
+		Ammo   int64         `json:"ammo"`
+		Fit    int64         `json:"fit"` // a saved fit: the visitor's own, or a public one
+		Mix    fit.DamageMix `json:"mix"`
+		DPS    float64       `json:"dps"` // 0: the attacking fit's own, or this fit's
+	} `json:"tank"`
+}
+
+// handleFitTank serves POST /fittings/tank/: the tank-under-fire
+// chart's data for the posted fit against an even mix, an ammo type,
+// a saved fit's damage or a custom mix.
+func (app *tool) handleFitTank(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req fitTankRequest
+	body := http.MaxBytesReader(w, r.Body, 256<<10)
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		http.Error(w, "That fitting couldn't be read.", http.StatusBadRequest)
+		return
+	}
+	fitview.SanitizeFitDoc(&req.FitDoc)
+	userID := app.deps.UserID(ctx)
+	if req.Pilot != 0 {
+		if _, owned := app.fitPilotLabel(ctx, userID, req.Pilot); !owned {
+			http.Error(w, "That pilot isn't one of your characters.", http.StatusBadRequest)
+			return
+		}
+	}
+	in := req.Tank
+	clamp := func(v float64) float64 {
+		if math.IsNaN(v) || v < 0 {
+			return 0
+		}
+		return math.Min(v, 1e6)
+	}
+	input := fitview.FitTankInput{Source: in.Source, Ammo: in.Ammo, DPS: clamp(in.DPS),
+		Mix: fit.DamageMix{EM: clamp(in.Mix.EM), Thermal: clamp(in.Mix.Thermal), Kinetic: clamp(in.Mix.Kinetic), Explosive: clamp(in.Mix.Explosive)}}
+	if in.Source == "fit" && in.Fit > 0 {
+		var raw, name string
+		if row, err := app.queries.GetLocalFitting(ctx, db.GetLocalFittingParams{ID: in.Fit, UserID: userID}); userID > 0 && err == nil {
+			raw, name = row.ItemsJson, row.Name
+		} else if row, err := app.queries.GetPublicFitting(ctx, in.Fit); err == nil {
+			raw, name = row.ItemsJson, row.Name
+		}
+		var other fitview.FitDoc
+		if raw != "" && json.Unmarshal([]byte(raw), &other) == nil {
+			fitview.SanitizeFitDoc(&other)
+			input.Fit, input.FitName = &other, name
+		}
+	}
+	data, why := app.fv.FitTankCustom(ctx, &req.FitDoc, req.Pilot, req.Clone, input)
+	if data == nil {
+		writeFitJSON(w, map[string]string{"error": why})
+		return
+	}
+	writeFitJSON(w, data)
+}
+
 // handleFitClonesJSON serves GET /fittings/clones.json: the
 // Clone dropdown options for one pilot (active clone plus jump
 // clones). Lets the editor refresh the dropdown when the pilot

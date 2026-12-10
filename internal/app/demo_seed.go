@@ -37,7 +37,6 @@ import (
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
-	"evesynapse/internal/fitview"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/piplan"
 	"github.com/jackc/pgx/v5"
@@ -240,6 +239,7 @@ func (s *demoSeed) resolve(ctx context.Context) error {
 		// The corp refinery and its running reactions.
 		"Tatara", "Hexite", "Hexite Reaction Formula", "Ferrogel", "Ferrogel Reaction Formula",
 	}
+	wanted = append(wanted, demoFitTypeNames()...)
 	// Every wanted type in two queries (the SDE table, then
 	// the name cache for what it lacks) instead of up to two
 	// queries per name.
@@ -1528,35 +1528,11 @@ func (s *demoSeed) writePilotOneAssets(ctx context.Context) error {
 		return err
 	}
 
-	rifterItems := []esi.FittingItem{
-		{TypeID: s.typeID("200mm AutoCannon II"), Quantity: 1, Flag: "HiSlot0"},
-		{TypeID: s.typeID("200mm AutoCannon II"), Quantity: 1, Flag: "HiSlot1"},
-		{TypeID: s.typeID("125mm Gatling AutoCannon II"), Quantity: 1, Flag: "HiSlot2"},
-		{TypeID: s.typeID("1MN Afterburner II"), Quantity: 1, Flag: "MedSlot0"},
-		{TypeID: s.typeID("Medium Shield Extender II"), Quantity: 1, Flag: "MedSlot1"},
-		{TypeID: s.typeID("Warp Scrambler II"), Quantity: 1, Flag: "MedSlot2"},
-		{TypeID: s.typeID("Damage Control II"), Quantity: 1, Flag: "LowSlot0"},
-		{TypeID: s.typeID("Gyrostabilizer II"), Quantity: 1, Flag: "LowSlot1"},
-		{TypeID: s.typeID("Gyrostabilizer II"), Quantity: 1, Flag: "LowSlot2"},
-		{TypeID: s.typeID("Hobgoblin II"), Quantity: 4, Flag: "DroneBay"},
-		{TypeID: s.typeID("Republic Fleet EMP S"), Quantity: 1200, Flag: "Cargo"},
-	}
-	drakeItems := []esi.FittingItem{
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot0"},
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot1"},
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot2"},
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot3"},
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot4"},
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Quantity: 1, Flag: "HiSlot5"},
-		{TypeID: s.typeID("Medium Shield Extender II"), Quantity: 1, Flag: "MedSlot0"},
-		{TypeID: s.typeID("Damage Control II"), Quantity: 1, Flag: "LowSlot0"},
-		{TypeID: s.typeID("Ballistic Control System II"), Quantity: 1, Flag: "LowSlot1"},
-		{TypeID: s.typeID("Ballistic Control System II"), Quantity: 1, Flag: "LowSlot2"},
-		{TypeID: s.typeID("Scourge Heavy Missile"), Quantity: 3000, Flag: "Cargo"},
-	}
-	fittings := esi.Fittings{
-		{FittingID: 1, Name: "Tama Rifter", ShipTypeID: s.typeID("Rifter"), Items: rifterItems},
-		{FittingID: 2, Name: "Mission Drake", ShipTypeID: s.typeID("Drake"), Items: drakeItems},
+	fittings := esi.Fittings{}
+	for i, name := range []string{"Tama Rifter", "Mission Drake"} {
+		if f, ok := s.demoFitESI(int64(i+1), name); ok {
+			fittings = append(fittings, f)
+		}
 	}
 	if err := s.snap(ctx, id, esi.SnapFittings, fittings); err != nil {
 		return err
@@ -2532,46 +2508,25 @@ func (s *demoSeed) writeAccountRows(ctx context.Context) error {
 	day := 24 * hour
 	q := s.app.queries
 
-	fitDoc := func(name string, shipName string, items []fitview.FitDocItem, charges map[int64]int64) (string, int64, error) {
-		ship := s.typeID(shipName)
-		doc := fitview.FitDoc{Name: name, ShipTypeID: ship, Items: items, Charges: charges}
+	// The two saved fits, defined with the rest in demo_fits.go.
+	for _, saved := range []struct {
+		name            string
+		created, edited time.Duration
+	}{
+		{"Tama Rifter", 12 * day, 2 * day},
+		{"Mission Drake", 20 * day, 6 * day},
+	} {
+		doc, ok := s.demoFitDoc(saved.name)
+		if !ok {
+			continue
+		}
 		raw, err := json.Marshal(doc)
-		return string(raw), ship, err
-	}
-	rifterDoc, rifterShip, err := fitDoc("Tama Rifter", "Rifter", []fitview.FitDocItem{
-		{TypeID: s.typeID("200mm AutoCannon II"), Qty: 2},
-		{TypeID: s.typeID("125mm Gatling AutoCannon II"), Qty: 1},
-		{TypeID: s.typeID("1MN Afterburner II"), Qty: 1},
-		{TypeID: s.typeID("Medium Shield Extender II"), Qty: 1},
-		{TypeID: s.typeID("Warp Scrambler II"), Qty: 1},
-		{TypeID: s.typeID("Damage Control II"), Qty: 1},
-		{TypeID: s.typeID("Gyrostabilizer II"), Qty: 2},
-		{TypeID: s.typeID("Hobgoblin II"), Qty: 4},
-	}, map[int64]int64{})
-	if err != nil {
-		return err
-	}
-	drakeDoc, drakeShip, err := fitDoc("Mission Drake", "Drake", []fitview.FitDocItem{
-		{TypeID: s.typeID("Heavy Missile Launcher II"), Qty: 6},
-		{TypeID: s.typeID("Medium Shield Extender II"), Qty: 1},
-		{TypeID: s.typeID("Damage Control II"), Qty: 1},
-		{TypeID: s.typeID("Ballistic Control System II"), Qty: 2},
-	}, map[int64]int64{})
-	if err != nil {
-		return err
-	}
-	if rifterShip != 0 {
-		if _, err := q.CreateLocalFitting(ctx, db.CreateLocalFittingParams{
-			UserID: s.userID, Name: "Tama Rifter", ShipTypeID: rifterShip,
-			ItemsJson: rifterDoc, CreatedAt: now.Add(-12 * day), UpdatedAt: now.Add(-2 * day),
-		}); err != nil {
+		if err != nil {
 			return err
 		}
-	}
-	if drakeShip != 0 {
 		if _, err := q.CreateLocalFitting(ctx, db.CreateLocalFittingParams{
-			UserID: s.userID, Name: "Mission Drake", ShipTypeID: drakeShip,
-			ItemsJson: drakeDoc, CreatedAt: now.Add(-20 * day), UpdatedAt: now.Add(-6 * day),
+			UserID: s.userID, Name: saved.name, ShipTypeID: doc.ShipTypeID,
+			ItemsJson: string(raw), CreatedAt: now.Add(-saved.created), UpdatedAt: now.Add(-saved.edited),
 		}); err != nil {
 			return err
 		}
@@ -2703,41 +2658,22 @@ func (s *demoSeed) writeOrgRows(ctx context.Context) error {
 	day := 24 * hour
 	t := s.typeID
 
-	fit := func(name, ship string, items []fitview.FitDocItem) (string, int64, bool) {
-		shipID := t(ship)
-		var kept []fitview.FitDocItem
-		for _, it := range items {
-			if it.TypeID != 0 {
-				kept = append(kept, it)
-			}
+	// The fits themselves are defined in demo_fits.go.
+	fit := func(name string) (string, int64, bool) {
+		doc, ok := s.demoFitDoc(name)
+		if !ok {
+			return "", 0, false
 		}
-		raw, err := json.Marshal(fitview.FitDoc{Name: name, ShipTypeID: shipID, Items: kept, Charges: map[int64]int64{}})
-		return string(raw), shipID, err == nil && shipID != 0
+		raw, err := json.Marshal(doc)
+		return string(raw), doc.ShipTypeID, err == nil
 	}
 	type docFit struct {
-		name, ship, role, note string
-		items                  []fitview.FitDocItem
+		name, role, note string
 	}
-	tamaRifter := docFit{"Tama Rifter", "Rifter", "Tackle", "Scram first, then web if you fit one. Burn to the gate ahead of the gang.", []fitview.FitDocItem{
-		{TypeID: t("200mm AutoCannon II"), Qty: 2}, {TypeID: t("125mm Gatling AutoCannon II"), Qty: 1},
-		{TypeID: t("1MN Afterburner II"), Qty: 1}, {TypeID: t("Medium Shield Extender II"), Qty: 1}, {TypeID: t("Warp Scrambler II"), Qty: 1},
-		{TypeID: t("Damage Control II"), Qty: 1}, {TypeID: t("Gyrostabilizer II"), Qty: 2},
-	}}
-	brawlThrasher := docFit{"Brawl Thrasher", "Thrasher", "DPS", "Stay inside scram range and keep your transversal low. Load EMP for shields, Fusion for armor.", []fitview.FitDocItem{
-		{TypeID: t("200mm AutoCannon II"), Qty: 7},
-		{TypeID: t("1MN Afterburner II"), Qty: 1}, {TypeID: t("Warp Scrambler II"), Qty: 1}, {TypeID: t("Stasis Webifier II"), Qty: 1},
-		{TypeID: t("Damage Control II"), Qty: 1}, {TypeID: t("Gyrostabilizer II"), Qty: 2},
-	}}
-	fleetDrake := docFit{"Fleet Drake", "Drake", "DPS", "Shield brick. Primary what the FC calls, reload between targets.", []fitview.FitDocItem{
-		{TypeID: t("Heavy Missile Launcher II"), Qty: 6},
-		{TypeID: t("Medium Shield Extender II"), Qty: 2},
-		{TypeID: t("Damage Control II"), Qty: 1}, {TypeID: t("Ballistic Control System II"), Qty: 2},
-	}}
-	webVexor := docFit{"Web Vexor", "Vexor", "Tackle", "Drones on the tackled target, web whatever burns for the gate.", []fitview.FitDocItem{
-		{TypeID: t("Stasis Webifier II"), Qty: 1}, {TypeID: t("Warp Scrambler II"), Qty: 1},
-		{TypeID: t("Damage Control II"), Qty: 1}, {TypeID: t("Energized Adaptive Nano Membrane II"), Qty: 1},
-		{TypeID: t("Hobgoblin II"), Qty: 5},
-	}}
+	tamaRifter := docFit{"Tama Rifter", "Tackle", "Scram first, then web. Burn to the gate ahead of the gang."}
+	brawlThrasher := docFit{"Brawl Thrasher", "DPS", "Stay inside scram range and keep your transversal low. Load EMP for shields, Fusion for armor."}
+	fleetDrake := docFit{"Fleet Drake", "DPS", "Shield brick. Primary what the FC calls, reload between targets."}
+	webVexor := docFit{"Web Vexor", "Tackle", "Drones on the tackled target, web whatever burns for the gate."}
 
 	doctrines := []struct {
 		name, category, tags, description string
@@ -2762,7 +2698,7 @@ func (s *demoSeed) writeOrgRows(ctx context.Context) error {
 		}
 		doctrineIDs[d.name] = docID
 		for _, f := range d.fits {
-			raw, ship, ok := fit(f.name, f.ship, f.items)
+			raw, ship, ok := fit(f.name)
 			if !ok {
 				continue
 			}
@@ -2919,7 +2855,7 @@ func (s *demoSeed) writeOrgRows(ctx context.Context) error {
 			logging.Warnf("demo seed: basket history: %v", err)
 		}
 	}
-	if raw, ship, ok := fit(brawlThrasher.name, brawlThrasher.ship, brawlThrasher.items); ok {
+	if raw, ship, ok := fit(brawlThrasher.name); ok {
 		if _, err := q.CreateLocalFitting(ctx, db.CreateLocalFittingParams{
 			UserID: s.userID, Name: brawlThrasher.name, ShipTypeID: ship, ItemsJson: raw,
 			IsPublic: true, CreatedAt: now.Add(-30 * day), UpdatedAt: now.Add(-4 * day),
