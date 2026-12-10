@@ -689,12 +689,13 @@ type EsiUnnamedID struct {
 }
 
 type FitBrowseGroup struct {
-	Family        string `json:"family"`
-	MarketGroupID int64  `json:"market_group_id"`
-	ParentGroupID int64  `json:"parent_group_id"`
-	Name          string `json:"name"`
-	TypeCount     int32  `json:"type_count"`
-	IconTypeID    int64  `json:"icon_type_id"`
+	Family        string          `json:"family"`
+	MarketGroupID int64           `json:"market_group_id"`
+	ParentGroupID int64           `json:"parent_group_id"`
+	Name          string          `json:"name"`
+	TypeCount     int32           `json:"type_count"`
+	IconTypeID    int64           `json:"icon_type_id"`
+	FamilyCounts  json.RawMessage `json:"family_counts"`
 }
 
 type FitBrowseType struct {

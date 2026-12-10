@@ -980,6 +980,20 @@ FROM fit_browse_groups
 WHERE family = @family AND parent_group_id = @parent_group_id
 ORDER BY name
 LIMIT 200;
+-- ListFitBrowseGroupsFor: one level of a Browse tree counting only the
+-- types of the given slot families (Fittable only: the families with a
+-- free slot on the hull). A group with none of them drops out.
+-- name: ListFitBrowseGroupsFor :many
+SELECT market_group_id, name, type_count, icon_type_id FROM (
+    SELECT g.market_group_id, g.name, g.icon_type_id,
+           (SELECT COALESCE(SUM(c.value::int), 0) FROM jsonb_each_text(g.family_counts) c
+            WHERE c.key = ANY(sqlc.arg(families)::text[]))::int AS type_count
+    FROM fit_browse_groups g
+    WHERE g.family = @family AND g.parent_group_id = @parent_group_id
+) f
+WHERE type_count > 0
+ORDER BY name
+LIMIT 200;
 -- SearchFitBrowseTypes: one family's Browse types by name (the
 -- charge search when no weapon is named), with the picker's meta
 -- filter.

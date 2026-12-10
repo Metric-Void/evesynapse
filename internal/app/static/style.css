@@ -6024,13 +6024,19 @@ input[type="url"]:hover, select:hover, textarea:hover {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-.page-body:not(:has(.home-grid)) .card,
-.page-body:not(:has(.home-grid)) .foldable,
-.page-body:not(:has(.home-grid)) .panel,
-.page-body:not(:has(.home-grid)) .searchpanel {
-  background: rgba(255, 255, 255, 0.03);
+/* A block standing on its own in the page body is a raised panel,
+   the same surface as .l-panel: hairline edge, top highlight and the
+   lift. Inside another block it flattens to a cell: no shadow, no
+   highlight (the outer block already carries the depth). */
+.page-body:not(:has(.home-grid)) :is(.card, .foldable, .panel, .searchpanel) {
+  background: var(--surface-inset);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  border-color: var(--hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), var(--lift);
+}
+.page-body:not(:has(.home-grid)) :is(.l-panel, .card, .foldable, .panel, .searchpanel) :is(.card, .foldable, .panel, .searchpanel) {
+  background: rgba(255, 255, 255, 0.03);
   border-color: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow: none;
 }

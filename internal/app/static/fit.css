@@ -69,18 +69,24 @@
   .fit-mhead-bars .fit-bar-row:last-child { margin-bottom: 0; }
 
   /* --- view tabs: always on screen while the workbench is --- */
+  /* The bar floats over the stats as they scroll, so it carries one
+     frost of its own and a dense tint; the tabs inside take none (the
+     site's tab rule frosts each one, which left the bar patchy). */
   .fit-mtabs {
     display: flex; align-items: stretch; overflow: hidden;
-    background: var(--row-alt);
+    background: color-mix(in srgb, var(--panel) 84%, transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
     border: 1px solid var(--box-edge);
     border-radius: var(--r-md);
-    position: sticky; top: calc(var(--sticky-top) + 0.15rem); z-index: 9;
+    position: sticky; top: calc(var(--l-top, var(--sticky-top)) + 0.15rem); z-index: 9;
     margin-bottom: 0.7rem;
   }
   .fit-mtabs > button {
     flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center;
     padding: 0.55rem 0.3rem; min-height: 2.5rem;
     background: none; border: 0; cursor: pointer;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
     color: var(--muted); font-family: var(--font-display);
     font-weight: var(--fw-display); text-transform: uppercase; letter-spacing: normal;
     font-size: var(--fs-xs); min-width: 0; text-align: center; line-height: 1.15;
