@@ -549,7 +549,7 @@
         if (self.edited[idx]) self.edited[idx] = clone(self.colony);
       }
       self.show(ans);
-      if (arrange) self.say(ans.arranged ? "Layout optimized: structures moved to where their links cost the least." : "This layout already costs the least; nothing moved.");
+      if (arrange) self.say(ans.arranged ? "Layout optimized: factories and storage moved to where their links cost the least. The launchpad, command center and extractors stay where you put them." : "This layout already costs the least; nothing moved.");
     }).catch(function () { self.say("The colony could not be checked. Try again."); });
   };
 
