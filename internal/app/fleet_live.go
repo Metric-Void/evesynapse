@@ -1035,7 +1035,10 @@ func (app *Application) fleetLiveFor(ctx context.Context, op db.Op, v fleetViewe
 	view := &fleetLiveView{
 		ID: op.ID, Title: op.Title, Full: live.sight.All, CanManage: a.Manage,
 		CanEdit: a.Manage && live.sight.In, Reading: live.row != nil, Roles: opFleetRoles,
-		Polling: fleetLiveOpen(op, now),
+		// The page asks until the fleet closes, not only inside its read
+		// window: a commander who opens the tab early sees the fleet
+		// arrive. Before the first read the answer is an empty 204.
+		Polling: !op.CancelledAt.Valid && now.Before(opEnd(op).Add(opCaptureTail)),
 		LiveURL: fleetCompositionPath(op.ID) + "/live", PollSeconds: fleetPollSeconds,
 		Page: 1, Pages: 1,
 		ViewerChars: make(map[int64]bool, len(v.Characters)),

@@ -73,6 +73,11 @@
           el.replaceWith(fresh);
           var said = document.getElementById("fl-live-said");
           if (said) said.textContent = "Fleet updated.";
+          // Wire what the fresh fleet holds (names still loading, the
+          // pickers); its handler also books the next poll.
+          document.dispatchEvent(new CustomEvent("evesynapse:content-ready", {
+            detail: { root: fresh, url: window.location.href }
+          }));
         }
       }
       schedule();
