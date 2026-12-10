@@ -37,7 +37,12 @@ bearing ones.
   toggle, search suggestions, the modal implementation, the
   content-ready bus itself) plus the generic widget kit.
 - Per-surface files, loaded only where they belong (base.html
-  gates them on section/page): `fit.js` (fitting), `fitholo.js`
+  gates them on section/page): `fit.js` (fitting; its drag and
+  drop is `fitdrag.js` and its save, share and EFT buttons are
+  `fitsave.js`, which load after it and reach the editor's state and
+  helpers only through `window.FitBench`, so a name they need is
+  added there, and a jstest checks every name they read is
+  published), `fitholo.js`
   (the hull hologram in the fitting ring: WebGL 2 over the server's
   line still, meshes and stills baked offline (format in
   `internal/holo`) and served

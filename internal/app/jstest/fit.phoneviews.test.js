@@ -592,3 +592,21 @@ test("desktop widths: no view is hidden and the search stays home", async () => 
   assert.equal(page.modsearch.classList.contains("fit-collapsible"), false, "collapse disarmed off the band");
   assert.equal(page.modsearch.parentNode, page.editor, "search home throughout");
 });
+
+// fitdrag.js and fitsave.js run after fit.js and reach the editor
+// only through window.FitBench; a name fit.js stops publishing would
+// fail only when that drag or button is used.
+test("split scripts: every FitBench name they read is published", async () => {
+  bootEditor(false);
+  await tick();
+  const bench = global.FitBench;
+  assert.ok(bench, "fit.js publishes FitBench when the page has an editor");
+  for (const name of ["fitdrag.js", "fitsave.js"]) {
+    const f = path.join(__dirname, "..", "static", name);
+    const src = fs.readFileSync(f, "utf8");
+    const used = new Set([...src.matchAll(/(?<![\w$.])B\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
+    assert.ok(used.size > 0, name + " reads FitBench");
+    for (const n of used) assert.ok(n in bench, name + " reads FitBench." + n + ", which fit.js does not publish");
+    assert.doesNotThrow(() => vm.runInThisContext(src, { filename: f }), name + " loads");
+  }
+});
