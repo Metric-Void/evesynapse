@@ -53,12 +53,11 @@
   /* Depth (FRONTEND.md "Depth and glow"). --lift raises a light
      inset box off the page: the cards' drop shadow at a fraction of
      its weight, since the tinted boxes already contrast. --top-glow
-     is a faint accent light spilling down from a tile's top edge,
-     wide and soft so it blends into the tile.
+     is a 1px accent highlight along a tile's top inner edge.
      --focus-wash is the killboard hero's corner light, for the one
      .l-focus block at the top of a page. */
   --lift: 0 1px 1px rgba(0, 0, 0, 0.18), 0 6px 14px -8px rgba(0, 0, 0, 0.55);
-  --top-glow: inset 0 22px 26px -24px color-mix(in srgb, var(--accent) 24%, transparent);
+  --top-glow: inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent);
   --focus-wash: radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%);
   /* The sub-nav's height, and the line in-page sticky bars park
      on: under the top bar and the sub-nav together. */

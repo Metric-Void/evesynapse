@@ -1178,9 +1178,9 @@ holds it for every page on the framework.
 - Depth: `--lift`, `--top-glow` and `--focus-wash` (layout.css).
   `--lift` is a light drop shadow for the tinted inset boxes
   (`.l-panel`, `.l-stat`, `.kpi`), lighter than a card's because
-  the boxes already contrast with the page. `--top-glow` is a faint,
-  soft accent light spilling down from a tile's top edge, on `.l-stat`
-  and `.kpi`. A new tile class adds both: `box-shadow: var(--top-glow),
+  the boxes already contrast with the page. `--top-glow` is a 1px
+  accent highlight along a tile's top inner edge, on `.l-stat` and
+  `.kpi`. A new tile class adds both: `box-shadow: var(--top-glow),
   var(--lift)`. `--focus-wash` is the killboard hero's corner light,
   used only by `.l-focus` (Page parts).
 

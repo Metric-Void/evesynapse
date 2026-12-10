@@ -6010,7 +6010,7 @@ input[type="url"]:hover, select:hover, textarea:hover {
    flattened tint alone lets text and buttons passing under the bar show
    through the search field unblurred. */
 .page-body:not(:has(.home-grid)) .fit-modsearch {
-  background: linear-gradient(180deg, rgba(255, 122, 26, 0.05), rgba(255, 122, 26, 0) 55%), var(--glass);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 55%), var(--glass);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(0.9);
   backdrop-filter: blur(var(--glass-blur)) saturate(0.9);
   border-color: var(--glass-edge);
