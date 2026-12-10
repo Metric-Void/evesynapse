@@ -34,7 +34,7 @@ func (d *itemTypeDetail) pageKind() string {
 		return itemKindOre
 	case d.IsShip || (d.Sheet != nil && d.Sheet.IsStructure):
 		return itemKindHull
-	case d.Sheet != nil && (d.Sheet.gearLike() || !d.OnMarket):
+	case d.Sheet.hasRows() && (d.Sheet.gearLike() || !d.OnMarket):
 		return itemKindGear
 	}
 	return itemKindMarket
@@ -46,6 +46,13 @@ func (d *itemTypeDetail) pageKind() string {
 func (v *itemSheetView) gearLike() bool {
 	return len(v.Slots) > 0 || len(v.Bonuses) > 0 || len(v.Resists) > 0 ||
 		len(v.FitsTo) > 0 || len(v.Skills) > 0 || v.Variations != nil
+}
+
+// hasRows reports whether a sheet renders anything at all: the
+// static data gives some types (blueprints, many commodities) a
+// sheet with nothing in it.
+func (v *itemSheetView) hasRows() bool {
+	return v != nil && (v.gearLike() || len(v.Sections) > 0)
 }
 
 // HullAttrs reports whether a hull's sheet has rows for the
@@ -61,7 +68,8 @@ func (d *itemTypeDetail) Insured() bool {
 }
 
 // layoutTabs sets the page's kind and its tabs, each present only
-// when it has something to show. The tab comes from ?tab=; a link
+// when its panel has rows to show: an item group a section does not
+// apply to gets no tab for it. The tab comes from ?tab=; a link
 // that pages one section, or picks a chart range, without naming a
 // tab opens the tab that section sits in, so those links keep
 // working with JavaScript off.
@@ -75,9 +83,9 @@ func (d *itemTypeDetail) layoutTabs(q url.Values) {
 		attrs = d.HullAttrs()
 	case itemKindGear:
 	case itemKindAbyssal:
-		attrs = d.Sheet != nil
+		attrs = d.Sheet.hasRows()
 	default:
-		attrs = d.Sheet != nil || abyssalSource
+		attrs = d.Sheet.hasRows() || abyssalSource
 	}
 	if attrs {
 		defs = append(defs, pageTabDef{"attributes", "Attributes"})
@@ -91,7 +99,7 @@ func (d *itemTypeDetail) layoutTabs(q url.Values) {
 		len(d.UsedInReactions) > 0 || d.UsedInSection != nil {
 		defs = append(defs, pageTabDef{"industry", "Industry"})
 	}
-	if d.ShipFitsURL != "" {
+	if len(d.ShipFits) > 0 {
 		defs = append(defs, pageTabDef{"fits", "Fits"})
 	}
 	if d.LPOffers != nil {
