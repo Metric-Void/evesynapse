@@ -1000,6 +1000,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		// The System tab (admin_system.go): host and process
 		// telemetry alongside EveSynapse's app-specific memory breakdown.
 		r.Get("/system/", app.handleAdminSystem)
+		// The live feed the Overview and System tabs hold (admin_live.go).
+		r.Get("/stream", app.handleAdminStream)
 		// The Accounts tab (core_admin.go): account totals, lookup, removal,
 		// and the anonymous-market switch.
 		r.Get("/accounts/", app.handleAdminAccounts)

@@ -8,23 +8,22 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// The Overview and System tabs keep themselves current. Each wraps its
-// body in a refreshing region (data-refresh-url, FRONTEND.md "Refreshing
-// regions") whose revision is the newest host sample's minute. The worker
-// writes one a minute and the usage rollups land on the same beat, so a
-// poll between samples costs one indexed row and an empty 204, and the
-// page is rebuilt only when there is something new to show.
+// The Overview and System tabs are live pages on the shared live stream
+// (livefeed.go, window.esLive). The stats flush publishes one "sample"
+// event on the admin feed each minute, once that minute's rows are
+// committed. An open page then fetches its own render of the body with
+// the revision it holds, the newest host sample's minute: the handler
+// answers 204 when that is still current, before building anything.
 // ---------------------------------------------------------------------------
 
-// adminRefreshSeconds is how often an open admin page asks.
-const adminRefreshSeconds = 30
+// adminLiveFeed names the admin pages' broadcast feed.
+const adminLiveFeed = "admin"
 
-// adminLive is what a refreshing admin page carries: where it asks, the
-// revision it holds and how often it asks.
+// adminLive is what a live admin page carries: where it fetches its
+// body and the revision it holds.
 type adminLive struct {
-	URL   string
-	Rev   string
-	Every int
+	URL string
+	Rev string
 }
 
 func (app *Application) adminLiveRev(ctx context.Context) string {
@@ -35,8 +34,8 @@ func (app *Application) adminLiveRev(ctx context.Context) string {
 	return strconv.FormatInt(row.Minute.Unix(), 10)
 }
 
-// adminLivePoll reads the current revision. A refreshing region's poll
-// that still holds it is answered with 204 here, and done is true.
+// adminLivePoll reads the current revision. A live page's fetch that
+// still holds it is answered with 204 here, and done is true.
 func (app *Application) adminLivePoll(w http.ResponseWriter, r *http.Request) (rev string, done bool) {
 	rev = app.adminLiveRev(r.Context())
 	q := r.URL.Query()
@@ -48,10 +47,16 @@ func (app *Application) adminLivePoll(w http.ResponseWriter, r *http.Request) (r
 	return rev, false
 }
 
-// isAdminLivePoll: the request is a refreshing region's poll, answered
-// with the region alone.
+// isAdminLivePoll: the request is a live page's fetch, answered with the
+// page body alone.
 func isAdminLivePoll(r *http.Request) bool { return r.URL.Query().Has("rev") }
 
 func newAdminLive(path, rangeKey, rev string) adminLive {
-	return adminLive{URL: path + "?range=" + url.QueryEscape(rangeKey), Rev: rev, Every: adminRefreshSeconds}
+	return adminLive{URL: path + "?range=" + url.QueryEscape(rangeKey), Rev: rev}
+}
+
+// handleAdminStream is GET /admin/stream: the admin feed, one event a
+// minute.
+func (app *Application) handleAdminStream(w http.ResponseWriter, r *http.Request) {
+	app.LiveFeed(adminLiveFeed).Serve(w, r, nil)
 }

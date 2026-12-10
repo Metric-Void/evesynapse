@@ -1,14 +1,14 @@
 {{define "title"}}Admin{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Admin</span> <span class="badge kill" data-live-pill role="status" hidden>Live</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 {{template "admin-system-live" .}}
 {{end}}
 
-{{/* The page body, alone as the refreshing region's fragment. */}}
+{{/* The page body, alone as the live page's fragment (admin_live.go). */}}
 {{define "admin-system-live"}}{{with .AdminSystem}}
-<div class="admin-live" data-refresh-url="{{.Live.URL}}" data-refresh-rev="{{.Live.Rev}}" data-refresh-every="{{.Live.Every}}">
+<div class="admin-live" id="admin-live" data-admin-live="{{.Live.URL}}" data-admin-stream="/admin/stream" data-revision="{{.Live.Rev}}">
 <p class="an-note prose">Host and EveSynapse process telemetry from /proc and Go runtime readings, sampled together so CPU and memory figures agree. Hover or drag any chart to compare timestamps across panels. Read-only. <a class="btn small" href="/admin/debug/pprof/">Go pprof</a></p>
 
 <div class="an-kpis">
