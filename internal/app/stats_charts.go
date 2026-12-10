@@ -488,7 +488,7 @@ func phaseBarSVG(segs []analyticsPhaseSeg) template.HTML {
 
 // barsSVG renders simple vertical bars (growth) inside the native
 // .pchart frame.
-func barsSVG(values []int64, class string, width, height float64) template.HTML {
+func barsSVG(values []int64, class string, width, height float64, dates []string, xTicks [3]string) template.HTML {
 	if len(values) == 0 {
 		return ""
 	}
@@ -497,5 +497,5 @@ func barsSVG(values []int64, class string, width, height float64) template.HTML 
 		BarClass:    class,
 		SwatchClass: "an-sw-a",
 		Values:      values,
-	}}, width, height, nil, [3]string{}, "", nil)
+	}}, width, height, dates, xTicks, "per day", nil)
 }

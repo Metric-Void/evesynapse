@@ -369,11 +369,7 @@ func (b *analyticsBuild) cycleSection(v *analyticsView, sum cycleSummaryData) {
 			dates[i] = adminTipDate(ts)
 			buckets[i] = ts.UTC().Format(time.RFC3339)
 		}
-		xTicks := [3]string{
-			adminTimeTick(times[0], b.rng.Hourly),
-			adminTimeTick(times[len(times)/2], b.rng.Hourly),
-			adminTimeTick(times[len(times)-1], b.rng.Hourly),
-		}
+		xTicks := adminTimeTicks(times[0], times[len(times)/2], times[len(times)-1], b.rng.Hourly)
 		ref := 60.0
 		secFmt := func(s float64) string { return fmt.Sprintf("%.1fs", s) }
 		v.CycleChart = multiAreaChartSVG(
@@ -652,11 +648,21 @@ func (b *analyticsBuild) growth(v *analyticsView) {
 		byDay[r.Day.Format("2006-01-02")] = r.Signups
 	}
 	values := make([]int64, 14)
+	dates := make([]string, 14)
+	var some bool
 	for i := 0; i < 14; i++ {
-		values[i] = byDay[from.Add(time.Duration(i)*24*time.Hour).Format("2006-01-02")]
+		day := from.Add(time.Duration(i) * 24 * time.Hour)
+		values[i] = byDay[day.Format("2006-01-02")]
+		dates[i] = day.UTC().Format("Mon Jan 2") + " UTC"
+		some = some || values[i] > 0
 	}
-	v.GrowthChart = barsSVG(values, "an-s2", 520, 120)
+	last := from.Add(13 * 24 * time.Hour).UTC()
+	ticks := [3]string{from.UTC().Format("Jan 2"), from.Add(7 * 24 * time.Hour).UTC().Format("Jan 2"), last.Format("Jan 2") + " UTC"}
+	v.GrowthChart = barsSVG(values, "an-s2", 520, 120, dates, ticks)
 	note := "New accounts per day, last 14 days."
+	if !some {
+		note = "No new accounts in the last 14 days."
+	}
 	if b.totals.OK {
 		note += fmt.Sprintf(" %s accounts, %s linked characters in total.", esi.FormatInt(b.totals.Accounts), esi.FormatInt(b.totals.Characters))
 	}

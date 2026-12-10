@@ -869,7 +869,10 @@ func (app *Application) flushStats(ctx context.Context, t workerTiming) {
 	}
 	if err := tx.Commit(ctx); err != nil {
 		logging.Errorf("stats: commit flush: %v", err)
+		return
 	}
+	// Open admin Overview and System pages fetch their render again.
+	app.LiveFeed(adminLiveFeed).Publish("sample", []byte(fmt.Sprintf(`{"at":%q}`, minute.UTC().Format(time.RFC3339))))
 }
 
 // statsHousekeep runs once an hour inside a flush transaction:

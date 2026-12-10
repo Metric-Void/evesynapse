@@ -855,6 +855,7 @@ var Module = module.Module{
 		r.With(deps.AnonSim()).Post("/industry/pi/solve", HandleSolve(deps))
 		r.With(deps.AnonPages()).Get("/industry/pi/plan.json", HandlePlanJSON(deps))
 		r.With(deps.AnonSim()).Post("/industry/pi/colony", HandleColony(deps))
+		r.Get("/industry/pi/colony-view", HandleViewColony(deps))
 		r.With(deps.AnonPages()).Get("/industry/pi/systems", HandleSystemSuggest(deps))
 	},
 	Pages: []module.Page{

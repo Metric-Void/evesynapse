@@ -502,7 +502,9 @@
 .cs-counthint { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 /* The live pill sits beside the count; the hint keeps the far end. */
 .cs-live-pill { margin-right: auto; margin-left: -0.5rem; }
-.cs-results { padding: 0 0 0.4rem; }
+/* The results table runs edge to edge: clip it to the box's rounded
+   corners, or the header's square fill notches them. */
+.cs-results { padding: 0 0 0.4rem; overflow: clip; }
 .cs-none { margin: 0; padding: 0.7rem 0.85rem 0.6rem; }
 .cs-active { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.7rem 0.85rem 0; }
 .cs-fchip {

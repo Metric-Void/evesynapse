@@ -214,7 +214,13 @@ var FitCap = (function () {
   document.addEventListener("click", function (ev) {
     if (!isOpen()) return;
     if (ev.target && ev.target.closest && ev.target.closest("[data-fit-cap-open]")) return;
-    if (outside(dlg, ev)) hide(false);
+    // A tap outside only closes the window: it never also presses
+    // what lies behind it (a missed close on a touch screen).
+    if (outside(dlg, ev)) {
+      hide(false);
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
   }, true);
   document.addEventListener("click", function (ev) {
     var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-cap-open]") : null;

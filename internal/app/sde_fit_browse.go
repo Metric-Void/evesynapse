@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	db "evesynapse/internal/db/sqlc"
@@ -24,6 +26,10 @@ type fitBrowseGroup struct {
 	// iconTypeID is the type whose icon stands for the group in the
 	// explorer: the lowest type ID under it (schema 237).
 	iconTypeID int64
+	// familyCounts is how many types under the group each slot family
+	// has (schema 238): Fittable only keeps the groups whose families
+	// have a free slot.
+	familyCounts map[string]int
 }
 
 // fitBrowseType is one type listed in a family's Browse tree.
@@ -302,7 +308,13 @@ func buildFitBrowse(parsed *parsedSDE) ([]fitBrowseGroup, []fitBrowseType) {
 			kids := children[parent]
 			sort.Slice(kids, func(i, j int) bool { return mg[kids[i]].name < mg[kids[j]].name })
 			for _, id := range kids {
-				groups = append(groups, fitBrowseGroup{family: fam, marketGroupID: id, parentGroupID: as, name: mg[id].name, typeCount: c[id], iconTypeID: icons[fam][id]})
+				fc := map[string]int{}
+				for _, f := range fitBrowseFamilies {
+					if n := counts[f][id]; n > 0 && slices.Contains(fitBrowseTrees(f), fam) {
+						fc[f] = n
+					}
+				}
+				groups = append(groups, fitBrowseGroup{family: fam, marketGroupID: id, parentGroupID: as, name: mg[id].name, typeCount: c[id], iconTypeID: icons[fam][id], familyCounts: fc})
 				walk(id, id)
 			}
 		}
@@ -322,8 +334,12 @@ func writeFitBrowse(ctx context.Context, tx pgx.Tx, groups []fitBrowseGroup, typ
 	}
 	batch := &pgx.Batch{}
 	for _, g := range groups {
-		batch.Queue("INSERT INTO fit_browse_groups (family, market_group_id, parent_group_id, name, type_count, icon_type_id) VALUES ($1, $2, $3, $4, $5, $6)",
-			g.family, g.marketGroupID, g.parentGroupID, g.name, g.typeCount, g.iconTypeID)
+		fc, err := json.Marshal(g.familyCounts)
+		if err != nil {
+			return fmt.Errorf("browse group %d counts: %w", g.marketGroupID, err)
+		}
+		batch.Queue("INSERT INTO fit_browse_groups (family, market_group_id, parent_group_id, name, type_count, icon_type_id, family_counts) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+			g.family, g.marketGroupID, g.parentGroupID, g.name, g.typeCount, g.iconTypeID, string(fc))
 	}
 	for _, t := range types {
 		batch.Queue("INSERT INTO fit_browse_types (family, type_id, market_group_id, name) VALUES ($1, $2, $3, $4)",

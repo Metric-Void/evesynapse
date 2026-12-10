@@ -243,13 +243,18 @@ ON CONFLICT (op_id, character_id) DO UPDATE SET
 -- name: GetOpComposition :one
 SELECT op_id, payload, revision, computed_at FROM op_composition WHERE op_id = $1;
 
--- name: UpsertOpComposition :exec
+-- The revision moves only when the fleet changed, so an open page
+-- refetches only then; computed_at moves with every read.
+-- name: UpsertOpComposition :one
 INSERT INTO op_composition (op_id, payload, revision, computed_at)
 VALUES (sqlc.arg(op_id), sqlc.arg(payload), 1, sqlc.arg(computed_at))
 ON CONFLICT (op_id) DO UPDATE SET
     payload     = excluded.payload,
-    revision    = op_composition.revision + 1,
-    computed_at = excluded.computed_at;
+    revision    = CASE WHEN op_composition.payload = excluded.payload
+                       THEN op_composition.revision
+                       ELSE op_composition.revision + 1 END,
+    computed_at = excluded.computed_at
+RETURNING revision;
 
 -- Stores a commander's change on the composition it was made against.
 -- No row changes if the worker wrote a newer one meanwhile; its next

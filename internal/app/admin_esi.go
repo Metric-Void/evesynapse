@@ -274,11 +274,7 @@ func (b *analyticsBuild) nowStrip(v *esiDetailsView) {
 		for i := 0; i < 60; i++ {
 			nDates[i] = adminTipDate(from.Add(time.Duration(i) * time.Minute))
 		}
-		nTicks := [3]string{
-			adminTimeTick(from, false),
-			adminTimeTick(from.Add(30*time.Minute), false),
-			adminTimeTick(to, false),
-		}
+		nTicks := adminTimeTicks(from, from.Add(30*time.Minute), to, false)
 		v.NowChart = stackedBarsChartSVG([]adminBarSeries{
 			{Label: "Successful", BarClass: "an-s2", SwatchClass: "an-sw-a", Values: okSeries},
 			{Label: "Failed", BarClass: "an-s5", SwatchClass: "an-sw-d", Values: errSeries},

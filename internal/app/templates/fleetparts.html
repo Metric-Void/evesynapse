@@ -37,7 +37,7 @@
 {{define "fleet-hulls"}}{{if or .Hulls .Unseen}}<span class="fl-hullmix">{{range .Hulls}}<span class="fl-hullmix-item"><img src="{{typeRender .TypeID 64}}" width="20" height="20" alt="" loading="lazy">{{itemLink .TypeID .Name}} <b>{{.Count}}</b></span>{{end}}{{with .Unseen}}<span class="fl-hullmix-item is-unseen">{{.}} not shown</span>{{end}}</span>{{end}}{{end}}
 
 {{define "fleet-seat"}}
-<li class="fl-seat{{if .Commands}} is-lead{{end}}{{if .Hidden}} is-unseen{{end}}">
+<li class="fl-seat{{if .Commands}} is-lead{{end}}{{if .Hidden}} is-unseen{{end}}" data-pilot="{{.ID}}">
   {{if .ShipTypeID}}<img class="fl-seat-ship" src="{{typeRender .ShipTypeID 64}}" width="32" height="32" alt="" loading="lazy">{{else}}<span class="fl-seat-ship" aria-hidden="true"></span>{{end}}
   <span class="fl-seat-who">
     <span class="fl-seat-name">{{if .Plain}}{{.Name}}{{else if .Mine}}<a href="/character/?character={{.ID}}">{{.Name}}</a>{{else}}{{charLink nil .ID .Name}}{{end}}{{if .Commands}} <span class="badge fl-rank">{{.PositionText}}</span>{{end}}</span>

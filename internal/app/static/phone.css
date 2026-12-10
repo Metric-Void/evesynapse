@@ -85,6 +85,13 @@
   html dialog.share-modal.share-card { box-shadow: none; }
   .share-modal .btn { transition: none; }
   .share-modal .btn:active { transform: none; filter: none; }
+  /* A window's close button is a full tap target: a missed tap on a
+     small one lands on the page around the window. */
+  .modal-close, .fit-win .modal-close, .fit-range .modal-close {
+    width: 2.75rem; height: 2.75rem;
+    min-width: 2.75rem; min-height: 2.75rem;
+    font-size: var(--fs-xl);
+  }
 }
 @media ((hover: none), (pointer: coarse)) and (min-width: 861px) {
   body { padding-top: calc(3.75rem + 1px + env(safe-area-inset-top, 0px)); }

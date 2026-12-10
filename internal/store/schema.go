@@ -1392,6 +1392,11 @@ var pgAdminAuditSchema string
 //go:embed schema_pg/237_fit_browse_icons.sql
 var pgFitBrowseIconsSchema string
 
+// Step 238: the Browse tree's per-family type counts (fit_browse_groups.family_counts).
+//
+//go:embed schema_pg/238_fit_browse_family_counts.sql
+var pgFitBrowseFamilyCountsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1656,6 +1661,7 @@ func schemaSteps() []schemaStep {
 		{235, "admin_usage_and_host_telemetry", pgAdminUsageAndHostTelemetrySchema, ""},
 		{236, "admin_audit", pgAdminAuditSchema, ""},
 		{237, "fit_browse_icons", pgFitBrowseIconsSchema, ""},
+		{238, "fit_browse_family_counts", pgFitBrowseFamilyCountsSchema, ""},
 	}
 }
 

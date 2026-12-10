@@ -509,6 +509,110 @@ func HandleColony(deps module.Deps) http.HandlerFunc {
 	}
 }
 
+// HandleViewColony serves GET /industry/pi/colony-view: one of the
+// player's own colonies, as it runs now (from its synced layout), stored
+// as a one-colony plan and opened in the colony view. Its figures sell
+// what leaves the planet and buy what arrives, with the same customs tax
+// the planner uses; editing it there re-plans like any other colony.
+func HandleViewColony(deps module.Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		charID, _ := strconv.ParseInt(r.URL.Query().Get("character"), 10, 64)
+		planetID, _ := strconv.ParseInt(r.URL.Query().Get("planet"), 10, 64)
+		back := "/planets/"
+		if deps.UserID(ctx) == 0 || charID == 0 || planetID == 0 {
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		chars, _, _, err := deps.PickCharacter(ctx, r, "/industry/pi/")
+		if err != nil {
+			logging.Errorf("piplanner: view colony: characters: %v", err)
+		}
+		var cand *piplan.Candidate
+		for _, ch := range chars {
+			if ch.CharacterID != charID {
+				continue
+			}
+			for _, c := range existingColonies(ctx, deps, []db.Character{ch}) {
+				if c.PlanetID == planetID {
+					cand = &c
+					break
+				}
+			}
+			if cand != nil {
+				cand.OwnerID = ch.CharacterID
+				break
+			}
+		}
+		if cand == nil || cand.Existing == nil {
+			deps.Flash(ctx, "That colony's layout is not synced yet.")
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		f := defaultForm()
+		f.CharIDs = []int64{charID}
+		col := cand.Existing
+		fit := col.Fit()
+		out, in := piplan.ColonyRates(col)
+		prices, _, priceLine, _ := piPricesByName(ctx, deps, time.Now())
+		// The colony's product is what leaves it fastest.
+		target, best := "", 0.0
+		for item, q := range out {
+			if q > best || q == best && item < target {
+				target, best = item, q
+			}
+		}
+		if _, ok := piplan.Schematics[target]; ok {
+			f.Product = target
+		}
+		sol := &piplan.Solution{Target: target, PerDay: best * 24, PricesKnown: true, SlotsUsed: 1, SlotsTotal: 1, Exact: true, ProgramHours: f.ResetHours}
+		for item, q := range out {
+			if p := prices[item]; p > 0 {
+				sol.RevenueDay += q * 24 * p
+			} else {
+				sol.PricesKnown = false
+			}
+			sol.TaxDay += q * 24 * piplan.AllCommodities[item].TaxValue * f.TaxPct / 100
+		}
+		for item, q := range in {
+			sol.BuyDay += q * 24 * prices[item]
+			sol.TaxDay += q * 24 * piplan.AllCommodities[item].TaxValue * f.TaxPct / 100 * 0.5
+		}
+		sol.ProfitDay = sol.RevenueDay - sol.BuyDay - sol.TaxDay
+		var charName string
+		for _, ch := range chars {
+			if ch.CharacterID == charID {
+				charName = ch.Name
+			}
+		}
+		sol.Colonies = []piplan.PlannedColony{{
+			Role: "Your colony", Summary: "As it runs now, from its last sync.",
+			PlanetID: cand.PlanetID, PlanetName: cand.Name, PlanetType: cand.Type, System: cand.System,
+			CharID: charID, CharName: charName, Existing: true, Colony: col, Fit: fit, Out: out, In: in,
+		}}
+		plan := storedPlan{Solution: sol, Prices: priceLine, MadeAt: time.Now().UTC()}
+		if t, terr := col.Template(); terr == nil {
+			plan.Templates = []string{t}
+		} else {
+			plan.Templates = []string{""}
+		}
+		reqJSON, _ := json.Marshal(f)
+		solJSON, err := json.Marshal(plan)
+		if err != nil {
+			logging.Errorf("piplanner: view colony: encode: %v", err)
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		token := newToken()
+		if err := deps.DB().InsertPIPlan(ctx, db.InsertPIPlanParams{Token: token, UserID: deps.UserID(ctx), Request: reqJSON, Solution: solJSON}); err != nil {
+			logging.Errorf("piplanner: view colony: store: %v", err)
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/industry/pi/?plan="+token+"#colony-0", http.StatusSeeOther)
+	}
+}
+
 // recomputeColony checks a colony the player shaped; with arrange set
 // it first moves the structures to where their links cost least.
 func recomputeColony(c *piplan.Colony, arrange bool) colonyAnswer {

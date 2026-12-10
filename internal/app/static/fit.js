@@ -221,6 +221,12 @@ if (typeof module !== "undefined" && module.exports) {
       }
       applyFitView();
       refreshBrowseRows();
+      // Fittable only: a rack that filled or freed changes which
+      // groups the tree keeps, so the tree reloads.
+      if (browseTree && browseKindsQuery() !== lastBrowseKinds && browseShown() && browseQuery().length < 2) {
+        browseTree.innerHTML = "";
+        renderBrowse();
+      }
       runPendingFlash();
       // Same hull: show what the edit moved. A new hull is a new
       // fit, so nothing is compared.
@@ -2398,9 +2404,18 @@ if (typeof module !== "undefined" && module.exports) {
       try { modInput.focus({ preventScroll: true }); } catch (e) { modInput.focus(); }
     }
   }
+  // With Fittable only on, the tree asks for the slot families that
+  // have room, so its groups count only those and empty ones drop out.
+  var lastBrowseKinds = "";
+  function browseKindsQuery() {
+    var ok = browseRackFams[modFamily] ? fittableKinds() : null;
+    if (!ok) return "";
+    var kinds = Object.keys(ok).filter(function (k) { return k !== "ship" && k !== "charge"; }).sort();
+    return "&kinds=" + encodeURIComponent(kinds.join(",") || "none");
+  }
   function browseURL(group) {
     return "/fittings/browse.json?family=" + encodeURIComponent(modFamily) +
-      "&group=" + group + filterQuery() +
+      "&group=" + group + filterQuery() + browseKindsQuery() +
       (state.shipTypeId ? "&ship=" + state.shipTypeId : "");
   }
   function fetchBrowse(group) {
@@ -2587,6 +2602,7 @@ if (typeof module !== "undefined" && module.exports) {
       return;
     }
     browseTree.setAttribute("role", "tree");
+    lastBrowseKinds = browseKindsQuery();
     fetchBrowse(0).then(function (data) {
       if (fam !== modFamily || browseQuery().length >= 2) return;
       // Signed in, your recent fits head the hulls.

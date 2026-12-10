@@ -142,6 +142,8 @@
       var add = ev.target.closest("[data-add]");
       if (add) { self.addPin(add.getAttribute("data-add")); return; }
       if (ev.target.closest("[data-copy-template]")) { self.copyTemplate(); return; }
+      var cardCopy = ev.target.closest("[data-copy-card-template]");
+      if (cardCopy) { self.copyCardTemplate(cardCopy); return; }
       if (ev.target.closest("[data-replan]")) { self.replan(); return; }
       if (ev.target.closest("[data-colony-reset]")) { self.reset(); return; }
       if (ev.target.closest("[data-arrange]")) { self.arrange(); return; }
@@ -549,7 +551,7 @@
         if (self.edited[idx]) self.edited[idx] = clone(self.colony);
       }
       self.show(ans);
-      if (arrange) self.say(ans.arranged ? "Layout optimized: structures moved to where their links cost the least." : "This layout already costs the least; nothing moved.");
+      if (arrange) self.say(ans.arranged ? "Layout optimized: factories and storage moved to where their links cost the least. The launchpad, command center and extractors stay where you put them." : "This layout already costs the least; nothing moved.");
     }).catch(function () { self.say("The colony could not be checked. Try again."); });
   };
 
@@ -723,6 +725,19 @@
     if (!t) { this.say("No template for this colony."); return; }
     var self = this;
     var done = function () { self.say("Copied. In game: Templates, Import, Load from clipboard."); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, function () { self.fallbackCopy(t); done(); });
+    } else { this.fallbackCopy(t); done(); }
+  };
+
+  // copyCardTemplate copies a plan card's game template (the card's
+  // Game template disclosure) and says so on the button.
+  View.prototype.copyCardTemplate = function (btn) {
+    var ta = this.root.querySelector('[data-template="' + btn.getAttribute("data-copy-card-template") + '"]');
+    var t = ta ? ta.value : "";
+    if (!t) return;
+    var self = this;
+    var done = function () { btn.textContent = "Copied"; };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(t).then(done, function () { self.fallbackCopy(t); done(); });
     } else { this.fallbackCopy(t); done(); }
