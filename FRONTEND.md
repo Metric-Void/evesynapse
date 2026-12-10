@@ -165,8 +165,28 @@ render stacked under their own headings. That's the no-JS page.
 JS unhides the list, shows one panel at a time, and adds
 `.tabs-on` to the container so CSS can drop the per-panel
 headings. Arrow keys move along the list; a URL hash naming a
-panel opens it. The trade-ideas page and home module are the
-worked example.
+panel, or anything inside one, opens it. The trade-ideas page and
+home module are the worked example.
+
+**Link tabs** split one page into tabs that can be shared. Build a
+`*pageTabs` with `buildPageTabs` (core_pagetabs.go): the tabs in
+order, each present only when it has something to show, the first
+being the page's default. Render the bar with
+`{{template "ui-tabbar" $tabs}}` (sectiontabs.html) and each panel
+as `{{with $tabs.Panel "key"}}<div {{template "ui-tabpanel" .}}>…</div>{{end}}`.
+Each tab is a link to `?tab=<key>` (the first has no parameter), the
+server renders every panel and hides all but the chosen one, so the
+page works with JS off and a shared link opens on its tab. app.js
+switches panels in place with no reload and writes the tab's address
+into the location bar. A page with one tab renders no bar and plain
+panels. Links that page a section inside a tab, or change its chart
+range, should name the tab or let the server infer it (the item
+page's `layoutTabs` does both). The bar is `.l-tabbar` (style.css):
+display-face capitals over a hairline, the shown tab underlined in
+the accent, scrolling sideways when it overflows. The fitting tool's
+Fit / Browse tabs wear the same class. The item page
+(`itemTypeDetail.layoutTabs`, items_tabs.go) is the worked example:
+its Overview leads with what that kind of item is looked up for.
 
 ### Expanders (More / Less)
 

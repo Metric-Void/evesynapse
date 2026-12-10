@@ -82,9 +82,8 @@ func itemSectionPager(typeID int64, section, param, domID string, page, pageSize
 	pages := (total + pageSize - 1) / pageSize
 	base := "/items/type/" + strconv.FormatInt(typeID, 10)
 	pageHref := func(p int) string {
-		if p <= 1 {
-			return base + "/#" + domID
-		}
+		// Page 1 names its parameter too, so the page opens on
+		// the tab this section sits in (itemTypeDetail.layoutTabs).
 		return base + "/?" + param + "=" + strconv.Itoa(p) + "#" + domID
 	}
 	fragHref := func(p int) string {

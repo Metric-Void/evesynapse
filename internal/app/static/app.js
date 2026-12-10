@@ -1070,18 +1070,42 @@
   // Here the list appears, one panel shows at a time, and the
   // container gets .tabs-on so the CSS can drop the per-panel
   // headings the tabs now carry. Arrow keys move along the list; a
-  // URL hash naming a panel opens it.
+  // URL hash naming a panel, or anything inside one, opens it.
+  //
+  // Link tabs (data-tabs-param, the "ui-tabbar" partial) render
+  // visible with the server's choice of panel already showing, each
+  // tab a link to ?<param>=<key>, so they work without JavaScript.
+  // Here a plain click switches the panel in place and writes the
+  // tab's address into the location bar, so the tab can be shared,
+  // with no reload. A modified click still opens the link.
+  var tabLists = [];
   function initTabs(root) {
     var lists = root.querySelectorAll("[data-tabs]");
     for (var i = 0; i < lists.length; i++) setupTabs(lists[i]);
+  }
+  // tabForTarget finds, in every live tab list, the tab whose panel
+  // is or holds the element with this id.
+  function tabForTarget(id) {
+    var el = id ? document.getElementById(id) : null;
+    var panel = el && el.closest ? el.closest('[role="tabpanel"]') : null;
+    if (!panel || !panel.id) return null;
+    for (var i = 0; i < tabLists.length; i++) {
+      var l = tabLists[i];
+      if (!l.list.isConnected) continue;
+      for (var j = 0; j < l.tabs.length; j++) {
+        if (l.tabs[j].getAttribute("aria-controls") === panel.id) return { tab: l.tabs[j], select: l.select };
+      }
+    }
+    return null;
   }
   function setupTabs(list) {
     if (list.getAttribute("data-tabs-ready")) return;
     list.setAttribute("data-tabs-ready", "1");
     var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
     if (!tabs.length) return;
+    var linked = list.hasAttribute("data-tabs-param");
     function panelOf(tab) { return document.getElementById(tab.getAttribute("aria-controls")); }
-    function select(tab, focus) {
+    function select(tab, focus, share) {
       tabs.forEach(function (t) {
         var on = t === tab;
         t.setAttribute("aria-selected", on ? "true" : "false");
@@ -1090,9 +1114,19 @@
         if (p) p.hidden = !on;
       });
       if (focus) tab.focus();
+      if (linked && share && window.history && window.history.replaceState) {
+        var u = new URL(tab.getAttribute("href"), window.location.href);
+        window.history.replaceState(window.history.state, "", u.pathname + u.search);
+      }
     }
+    tabLists = tabLists.filter(function (l) { return l.list.isConnected; });
+    tabLists.push({ list: list, tabs: tabs, select: select });
     tabs.forEach(function (t, n) {
-      t.addEventListener("click", function () { select(t, false); });
+      t.addEventListener("click", function (ev) {
+        if (linked && (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) return;
+        if (linked) ev.preventDefault();
+        select(t, false, true);
+      });
       t.addEventListener("keydown", function (ev) {
         var k = ev.key, to = -1;
         if (k === "ArrowRight") to = (n + 1) % tabs.length;
@@ -1101,17 +1135,26 @@
         else if (k === "End") to = tabs.length - 1;
         if (to < 0) return;
         ev.preventDefault();
-        select(tabs[to], true);
+        select(tabs[to], true, true);
       });
     });
-    var start = tabs[0];
-    var hash = window.location.hash ? window.location.hash.slice(1) : "";
-    tabs.forEach(function (t) {
-      if (t.getAttribute("aria-controls") === hash) start = t;
-    });
+    var start = null;
+    var hit = tabForTarget(window.location.hash ? window.location.hash.slice(1) : "");
+    if (hit && tabs.indexOf(hit.tab) >= 0) start = hit.tab;
+    if (!start) {
+      tabs.forEach(function (t) {
+        if (!start && t.getAttribute("aria-selected") === "true") start = t;
+      });
+    }
+    if (!start) start = tabs[0];
     list.hidden = false;
     if (list.parentElement) list.parentElement.classList.add("tabs-on");
-    select(start, false);
+    select(start, false, false);
+    // A row that scrolls sideways brings the shown tab into view.
+    if (linked && list.scrollWidth > list.clientWidth) {
+      var over = start.getBoundingClientRect().right - list.getBoundingClientRect().right;
+      if (over > 0) list.scrollLeft += over;
+    }
   }
   onContentReady(initTabs);
   initTabs(document);
@@ -1142,15 +1185,17 @@
   }
   onContentReady(initChartText);
   initChartText(document);
-  // A same-page link to a panel (a stat tile pointing at its
-  // section) opens that panel too. Shell code: app.js runs once, so
+  // A same-page link to a panel, or to anything inside one (a stat
+  // tile pointing at its section), opens that panel too. Shell code: app.js runs once, so
   // this binds once, and it looks the tab up at the time, so
   // swapped-in pages need nothing.
   window.addEventListener("hashchange", function () {
     var id = window.location.hash ? window.location.hash.slice(1) : "";
-    if (!id) return;
-    var tab = document.querySelector('[data-tabs] [role="tab"][aria-controls="' + id.replace(/"/g, "") + '"]');
-    if (tab) tab.click();
+    var hit = tabForTarget(id);
+    if (!hit || hit.tab.getAttribute("aria-selected") === "true") return;
+    hit.select(hit.tab, false, false);
+    var el = document.getElementById(id);
+    if (el && el.scrollIntoView) el.scrollIntoView();
   });
 
   // --- Expanders -------------------------------------------------

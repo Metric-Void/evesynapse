@@ -91,6 +91,10 @@
 .ib-acts { --l-gap: var(--space-2); }
 .ib-col-stack { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
 .ib-col-stack > .l-panel:last-child { flex: 1 1 auto; }
+/* One tab's panel (items.html, itemTypeDetail.layoutTabs): the
+   page's sections stacked at the page's own gap. */
+.ib-tab { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ib-tab[hidden] { display: none; }
 .ib-desc .mailbody { max-inline-size: 68ch; }
 .ib-desc .mailbody p { margin: 0 0 0.55rem; line-height: 1.55; }
 .ib-desc .mailbody p:last-child { margin-bottom: 0; }

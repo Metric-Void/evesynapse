@@ -57,7 +57,7 @@ func TestItemPageHistoryChart(t *testing.T) {
 		"Last recorded days",
 		"2026-10-15",
 		"Hub prices",
-		`href="/items/type/34/?range=7d"`,
+		`href="/items/type/34/?tab=market&amp;range=7d"`,
 		`data-history-fragment="/market/history-fragment?region=10000002&amp;type=34&amp;range=7d&amp;page=item"`,
 		`>7D</a>`,
 	)
@@ -71,7 +71,7 @@ func TestItemPageHistoryChart(t *testing.T) {
 		t.Fatalf("history fragment status = %d", code)
 	}
 	apptest.MustContain(t, "/market/history-fragment (item page)", frag,
-		`href="/items/type/34/?range=7d" data-no-swap data-history-fragment="/market/history-fragment?region=10000002&amp;type=34&amp;range=7d&amp;page=item" data-range="7d" class="active" aria-current="true"`,
+		`href="/items/type/34/?tab=market&amp;range=7d" data-no-swap data-history-fragment="/market/history-fragment?region=10000002&amp;type=34&amp;range=7d&amp;page=item" data-range="7d" class="active" aria-current="true"`,
 	)
 	// The page reads as a fact sheet: the hub prices panel, then
 	// the price history in its own panel below it.
