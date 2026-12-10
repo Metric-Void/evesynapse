@@ -479,6 +479,11 @@ pick:
 					out = append(out, it)
 				}
 			}
+		case family == "module":
+			// The explorer's Modules filter: the five slot families.
+			for _, sk := range slotKinds {
+				out = append(out, querySlotFamily(sk.family, sk.kind, sk.lim)...)
+			}
 		case family == "ship":
 			rows, err := app.queries.SuggestSDEShips(ctx, db.SuggestSDEShipsParams{Q: query, Lim: 12})
 			if err != nil {
@@ -497,6 +502,14 @@ pick:
 			for _, row := range rows {
 				out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "drone"})
 			}
+			// The Drones filter holds fighters too.
+			if rows, err := app.queries.ListFitFighterTypes(ctx, db.ListFitFighterTypesParams{Q: query, Lim: 10, Meta: meta}); err == nil {
+				for _, row := range rows {
+					out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "fighter"})
+				}
+			} else {
+				logging.Errorf("fittings picker: fighters: %v", err)
+			}
 		case family == fitview.FitFamilyFighter:
 			rows, err := app.queries.ListFitFighterTypes(ctx, db.ListFitFighterTypesParams{Q: query, Lim: 25, Meta: meta})
 			if err != nil {
@@ -510,6 +523,18 @@ pick:
 			// One slot's implants. Every one lists; those the pilot
 			// can't use yet are marked rather than hidden.
 			slot, _ := strconv.ParseInt(q.Get("slot"), 10, 64)
+			if slot == 0 && strings.TrimSpace(query) != "" {
+				// No slot named: implants by name, for the explorer's
+				// Implants filter (each row carries its slot).
+				rows, err := app.queries.SearchFitBrowseTypes(ctx, db.SearchFitBrowseTypesParams{Family: "implant", Q: query, Meta: meta, Lim: 40})
+				if err != nil {
+					logging.Errorf("fittings picker: implants: %v", err)
+				}
+				for _, row := range rows {
+					out = append(out, module.SuggestItem{ID: row.TypeID, Name: row.Name, Label: row.GroupName, Kind: "implant"})
+				}
+				break
+			}
 			if slot < 1 || slot > fitview.FitImplantSlots {
 				break
 			}
@@ -616,11 +641,13 @@ type browseGroup struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int32  `json:"count"`
+	Icon  int64  `json:"icon,omitempty"` // the type whose icon stands for the group
 }
 
 // handleFitBrowseJSON serves GET /fittings/browse.json: one level of
-// a slot family's Browse tree (schema 142; family "all" is the tree
-// with no family filter), the subgroups of
+// a family's Browse tree (schema 142: a slot family, drones with
+// fighters, charges, hulls or implants; "module" joins the slot
+// families and "all" every one but hulls and implants), the subgroups of
 // ?group= (0 = the top) and the types listed directly in it, each
 // with the picker's facts. Two keyed reads, at most 200 rows each.
 func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
@@ -638,7 +665,7 @@ func (app *tool) handleFitBrowseJSON(w http.ResponseWriter, r *http.Request) {
 		logging.Errorf("fittings browse: groups: %v", err)
 	}
 	for _, g := range groups {
-		out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount})
+		out.Groups = append(out.Groups, browseGroup{ID: g.MarketGroupID, Name: g.Name, Count: g.TypeCount, Icon: g.IconTypeID})
 	}
 	if group > 0 {
 		rows, err := app.queries.ListFitBrowseTypes(ctx, db.ListFitBrowseTypesParams{Family: family, MarketGroupID: group, Meta: meta})

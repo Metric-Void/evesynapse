@@ -201,6 +201,9 @@ func (app *Application) sdeMaintenance(ctx context.Context) {
 		app.startSDEImport("column backfill")
 		return
 	}
+	// The workbench's Browse tree rebuilds from the stored static data
+	// when its builder moved on (a no-op otherwise).
+	app.ensureFitBrowse(ctx)
 	// Even with a current marker, an empty planner table (say the
 	// tables were cleared by hand) refills here rather than
 	// waiting for the next check.
@@ -1220,21 +1223,7 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 	// the import carried the dogma effects it sorts types by.
 	if len(parsed.typeEffects) > 0 {
 		browseGroups, browseTypes := buildFitBrowse(parsed)
-		for _, table := range []string{"fit_browse_groups", "fit_browse_types"} {
-			if _, err := tx.Exec(ctx, "DELETE FROM "+table); err != nil {
-				return 0, fmt.Errorf("clear %s: %w", table, err)
-			}
-		}
-		if err := insert("INSERT INTO fit_browse_groups (family, market_group_id, parent_group_id, name, type_count) VALUES ($1, $2, $3, $4, $5)", len(browseGroups), func(i int) []any {
-			g := browseGroups[i]
-			return []any{g.family, g.marketGroupID, g.parentGroupID, g.name, g.typeCount}
-		}); err != nil {
-			return 0, err
-		}
-		if err := insert("INSERT INTO fit_browse_types (family, type_id, market_group_id, name) VALUES ($1, $2, $3, $4)", len(browseTypes), func(i int) []any {
-			t := browseTypes[i]
-			return []any{t.family, t.typeID, t.marketGroupID, t.name}
-		}); err != nil {
+		if err := writeFitBrowse(ctx, tx, browseGroups, browseTypes); err != nil {
 			return 0, err
 		}
 	}

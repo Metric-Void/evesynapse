@@ -1387,6 +1387,11 @@ var pgAdminUsageAndHostTelemetrySchema string
 //go:embed schema_pg/236_admin_audit.sql
 var pgAdminAuditSchema string
 
+// Step 237: the Browse tree's group icons (fit_browse_groups.icon_type_id).
+//
+//go:embed schema_pg/237_fit_browse_icons.sql
+var pgFitBrowseIconsSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1650,6 +1655,7 @@ func schemaSteps() []schemaStep {
 		{234, "sde_stations_system_idx", pgSDEStationsSystemIdxSchema, ""},
 		{235, "admin_usage_and_host_telemetry", pgAdminUsageAndHostTelemetrySchema, ""},
 		{236, "admin_audit", pgAdminAuditSchema, ""},
+		{237, "fit_browse_icons", pgFitBrowseIconsSchema, ""},
 	}
 }
 

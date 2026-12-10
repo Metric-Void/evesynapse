@@ -975,7 +975,7 @@ WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 -- ListFitBrowseGroups: one level of a family's Browse tree (schema
 -- 142); parent 0 is the top.
 -- name: ListFitBrowseGroups :many
-SELECT market_group_id, name, type_count
+SELECT market_group_id, name, type_count, icon_type_id
 FROM fit_browse_groups
 WHERE family = @family AND parent_group_id = @parent_group_id
 ORDER BY name
@@ -995,17 +995,42 @@ ORDER BY CASE WHEN strpos(lower(b.name), lower(@q)) = 1 THEN 0 ELSE 1 END, b.nam
 LIMIT @lim::bigint;
 -- ListFitBrowseTypes: the types a family lists directly in one
 -- market group, with the meta filter the picker search uses. The
--- family 'all' lists every family's types in the group.
+-- tree 'all' lists every slot, drone and charge family's types in
+-- the group, 'module' the five slot families', and 'drone' takes
+-- fighters too.
 -- name: ListFitBrowseTypes :many
 SELECT b.type_id, b.name, b.family, COALESCE(g.name, '') AS group_name
 FROM fit_browse_types b
 JOIN sde_types t ON t.type_id = b.type_id
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_type_attributes meta ON meta.type_id = b.type_id AND meta.attribute_id = 1692
-WHERE (@family::text = 'all' OR b.family = @family::text) AND b.market_group_id = @market_group_id
+WHERE (CASE @family::text
+    WHEN 'all' THEN b.family NOT IN ('ship', 'implant')
+    WHEN 'module' THEN b.family IN ('high', 'medium', 'low', 'rig', 'subsystem')
+    WHEN 'drone' THEN b.family IN ('drone', 'fighter')
+    ELSE b.family = @family::text END)
+  AND b.market_group_id = @market_group_id
   AND (@meta::bigint = 0 OR (@meta::bigint = 1 AND (meta.value IS NULL OR meta.value = 1)) OR (@meta::bigint > 1 AND meta.value = @meta::bigint))
 ORDER BY b.name
 LIMIT 200;
+
+-- The Browse tree rebuild from stored static data (app.ensureFitBrowse):
+-- the inputs buildFitBrowse reads from the dump, read once per builder
+-- change.
+-- name: ListFitBrowseSourceTypes :many
+SELECT type_id, name, group_id, market_group_id
+FROM sde_types
+WHERE published = 1 AND market_group_id > 0;
+-- name: ListFitBrowseSourceGroups :many
+SELECT group_id, category_id FROM sde_groups;
+-- name: ListFitBrowseSourceMarketGroups :many
+SELECT market_group_id, parent_group_id, name FROM sde_market_groups;
+-- name: ListFitBrowseSourceEffects :many
+SELECT type_id, effect_id FROM sde_type_effects
+WHERE effect_id = ANY(sqlc.arg(effect_ids)::bigint[]);
+-- name: ListFitBrowseSourceAttributes :many
+SELECT type_id, attribute_id, value FROM sde_type_attributes
+WHERE attribute_id = ANY(sqlc.arg(attribute_ids)::bigint[]) AND value > 0;
 
 -- name: ListSDEDbuffs :many
 -- Every buff collection: what a command burst's buff id means. Read

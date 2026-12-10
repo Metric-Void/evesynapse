@@ -1104,7 +1104,7 @@ func (q *Queries) ListCelestialNames(ctx context.Context, ids []int64) ([]ListCe
 }
 
 const listFitBrowseGroups = `-- name: ListFitBrowseGroups :many
-SELECT market_group_id, name, type_count
+SELECT market_group_id, name, type_count, icon_type_id
 FROM fit_browse_groups
 WHERE family = $1 AND parent_group_id = $2
 ORDER BY name
@@ -1120,6 +1120,7 @@ type ListFitBrowseGroupsRow struct {
 	MarketGroupID int64  `json:"market_group_id"`
 	Name          string `json:"name"`
 	TypeCount     int32  `json:"type_count"`
+	IconTypeID    int64  `json:"icon_type_id"`
 }
 
 // ListFitBrowseGroups: one level of a family's Browse tree (schema
@@ -1133,7 +1134,167 @@ func (q *Queries) ListFitBrowseGroups(ctx context.Context, arg ListFitBrowseGrou
 	var items []ListFitBrowseGroupsRow
 	for rows.Next() {
 		var i ListFitBrowseGroupsRow
-		if err := rows.Scan(&i.MarketGroupID, &i.Name, &i.TypeCount); err != nil {
+		if err := rows.Scan(
+			&i.MarketGroupID,
+			&i.Name,
+			&i.TypeCount,
+			&i.IconTypeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFitBrowseSourceAttributes = `-- name: ListFitBrowseSourceAttributes :many
+SELECT type_id, attribute_id, value FROM sde_type_attributes
+WHERE attribute_id = ANY($1::bigint[]) AND value > 0
+`
+
+func (q *Queries) ListFitBrowseSourceAttributes(ctx context.Context, attributeIds []int64) ([]SdeTypeAttribute, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseSourceAttributes, attributeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeTypeAttribute
+	for rows.Next() {
+		var i SdeTypeAttribute
+		if err := rows.Scan(&i.TypeID, &i.AttributeID, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFitBrowseSourceEffects = `-- name: ListFitBrowseSourceEffects :many
+SELECT type_id, effect_id FROM sde_type_effects
+WHERE effect_id = ANY($1::bigint[])
+`
+
+type ListFitBrowseSourceEffectsRow struct {
+	TypeID   int64 `json:"type_id"`
+	EffectID int64 `json:"effect_id"`
+}
+
+func (q *Queries) ListFitBrowseSourceEffects(ctx context.Context, effectIds []int64) ([]ListFitBrowseSourceEffectsRow, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseSourceEffects, effectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFitBrowseSourceEffectsRow
+	for rows.Next() {
+		var i ListFitBrowseSourceEffectsRow
+		if err := rows.Scan(&i.TypeID, &i.EffectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFitBrowseSourceGroups = `-- name: ListFitBrowseSourceGroups :many
+SELECT group_id, category_id FROM sde_groups
+`
+
+type ListFitBrowseSourceGroupsRow struct {
+	GroupID    int64 `json:"group_id"`
+	CategoryID int64 `json:"category_id"`
+}
+
+func (q *Queries) ListFitBrowseSourceGroups(ctx context.Context) ([]ListFitBrowseSourceGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseSourceGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFitBrowseSourceGroupsRow
+	for rows.Next() {
+		var i ListFitBrowseSourceGroupsRow
+		if err := rows.Scan(&i.GroupID, &i.CategoryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFitBrowseSourceMarketGroups = `-- name: ListFitBrowseSourceMarketGroups :many
+SELECT market_group_id, parent_group_id, name FROM sde_market_groups
+`
+
+type ListFitBrowseSourceMarketGroupsRow struct {
+	MarketGroupID int64  `json:"market_group_id"`
+	ParentGroupID int64  `json:"parent_group_id"`
+	Name          string `json:"name"`
+}
+
+func (q *Queries) ListFitBrowseSourceMarketGroups(ctx context.Context) ([]ListFitBrowseSourceMarketGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseSourceMarketGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFitBrowseSourceMarketGroupsRow
+	for rows.Next() {
+		var i ListFitBrowseSourceMarketGroupsRow
+		if err := rows.Scan(&i.MarketGroupID, &i.ParentGroupID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFitBrowseSourceTypes = `-- name: ListFitBrowseSourceTypes :many
+SELECT type_id, name, group_id, market_group_id
+FROM sde_types
+WHERE published = 1 AND market_group_id > 0
+`
+
+type ListFitBrowseSourceTypesRow struct {
+	TypeID        int64  `json:"type_id"`
+	Name          string `json:"name"`
+	GroupID       int64  `json:"group_id"`
+	MarketGroupID int64  `json:"market_group_id"`
+}
+
+// The Browse tree rebuild from stored static data (app.ensureFitBrowse):
+// the inputs buildFitBrowse reads from the dump, read once per builder
+// change.
+func (q *Queries) ListFitBrowseSourceTypes(ctx context.Context) ([]ListFitBrowseSourceTypesRow, error) {
+	rows, err := q.db.Query(ctx, listFitBrowseSourceTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFitBrowseSourceTypesRow
+	for rows.Next() {
+		var i ListFitBrowseSourceTypesRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Name,
+			&i.GroupID,
+			&i.MarketGroupID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1150,7 +1311,12 @@ FROM fit_browse_types b
 JOIN sde_types t ON t.type_id = b.type_id
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_type_attributes meta ON meta.type_id = b.type_id AND meta.attribute_id = 1692
-WHERE ($1::text = 'all' OR b.family = $1::text) AND b.market_group_id = $2
+WHERE (CASE $1::text
+    WHEN 'all' THEN b.family NOT IN ('ship', 'implant')
+    WHEN 'module' THEN b.family IN ('high', 'medium', 'low', 'rig', 'subsystem')
+    WHEN 'drone' THEN b.family IN ('drone', 'fighter')
+    ELSE b.family = $1::text END)
+  AND b.market_group_id = $2
   AND ($3::bigint = 0 OR ($3::bigint = 1 AND (meta.value IS NULL OR meta.value = 1)) OR ($3::bigint > 1 AND meta.value = $3::bigint))
 ORDER BY b.name
 LIMIT 200
@@ -1171,7 +1337,9 @@ type ListFitBrowseTypesRow struct {
 
 // ListFitBrowseTypes: the types a family lists directly in one
 // market group, with the meta filter the picker search uses. The
-// family 'all' lists every family's types in the group.
+// tree 'all' lists every slot, drone and charge family's types in
+// the group, 'module' the five slot families', and 'drone' takes
+// fighters too.
 func (q *Queries) ListFitBrowseTypes(ctx context.Context, arg ListFitBrowseTypesParams) ([]ListFitBrowseTypesRow, error) {
 	rows, err := q.db.Query(ctx, listFitBrowseTypes, arg.Family, arg.MarketGroupID, arg.Meta)
 	if err != nil {
