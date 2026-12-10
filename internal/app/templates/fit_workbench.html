@@ -153,7 +153,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       {{range $.BayGroups}}{{if or (eq .Key "drone") (eq .Key "fighter")}}{{template "fit-group" .}}{{end}}{{end}}
     </section>{{end}}{{end}}
     {{if .ChargeSets}}
-    <section class="fit-win" id="fit-win-ammo" popover="manual" aria-labelledby="fit-win-ammo-h">
+    <section class="fit-win fit-win-ammo" id="fit-win-ammo" popover="manual" aria-labelledby="fit-win-ammo-h">
     <div class="fit-win-head">{{template "fit-g" "charge"}}<h2 id="fit-win-ammo-h">Charges</h2><span class="fit-win-fig">{{.ChargesLoaded}}/{{.ChargeModules}} loaded</span><button type="button" class="modal-close" popovertarget="fit-win-ammo" popovertargetaction="hide" aria-label="Close">&#215;</button></div>
     <div class="fit-group fit-ammo-group" data-fit-group="ammo">
       <h4><span>Charges</span></h4>
@@ -290,7 +290,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     <h4>{{$.ShipName}} <small>with {{$.PilotLabel}}'s skills</small></h4>
     <div class="fit-stats-flow">
     <div class="fit-glance">
-      {{if .SpooledDPS}}<button type="button" class="fit-gl k-weapon fit-gl-btn"{{if .RampJSON}} data-fit-ramp-open aria-haspopup="dialog"{{end}} title="Damage over time"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small class="fit-gl-to">to <strong>{{.SpooledDPS}}</strong> spooled</small><small data-fit-fig="volley">{{.TotalVolley}} to {{.SpoolVolley}} volley</small></button>{{else if .RangeJSON}}<button type="button" class="fit-gl k-weapon fit-gl-btn" data-fit-range-open aria-haspopup="dialog" title="Damage at range"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small></button>{{else}}<div class="fit-gl k-weapon"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small></div>{{end}}
+      {{if .SpooledDPS}}<button type="button" class="fit-gl k-weapon fit-gl-btn"{{if .RampJSON}} data-fit-ramp-open aria-haspopup="dialog"{{end}} title="Damage over time"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small class="fit-gl-to">to <strong>{{.SpooledDPS}}</strong> spooled</small><small data-fit-fig="volley">{{.TotalVolley}} to {{.SpoolVolley}} volley</small>{{with .DamageMix}}<span class="fit-gl-mix" aria-hidden="true">{{range .}}<span class="{{.Class}}">{{template "fit-g" .Kind}}</span>{{end}}</span>{{end}}</button>{{else if .RangeJSON}}<button type="button" class="fit-gl k-weapon fit-gl-btn" data-fit-range-open aria-haspopup="dialog" title="Damage at range"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small>{{with .DamageMix}}<span class="fit-gl-mix" aria-hidden="true">{{range .}}<span class="{{.Class}}">{{template "fit-g" .Kind}}</span>{{end}}</span>{{end}}</button>{{else}}<div class="fit-gl k-weapon"><span class="fit-gl-k">{{template "fit-g" "weapon"}}<abbr title="Damage per second">DPS</abbr></span><b data-fit-fig="dps">{{.TotalDPS}}</b><small data-fit-fig="volley">{{.TotalVolley}} volley</small>{{with .DamageMix}}<span class="fit-gl-mix" aria-hidden="true">{{range .}}<span class="{{.Class}}">{{template "fit-g" .Kind}}</span>{{end}}</span>{{end}}</div>{{end}}
       {{if .TankJSON}}<button type="button" class="fit-gl k-armor fit-gl-btn" data-fit-tank-open aria-haspopup="dialog" title="Tank under fire"><span class="fit-gl-k">{{template "fit-g" "armor"}}<abbr title="Effective hit points">EHP</abbr></span><b data-fit-fig="ehp">{{.EHPOmni}}</b><small class="k-{{.TankGlyph}}" title="{{.TankName}}">{{template "fit-g" .TankGlyph}}<span class="visually-hidden">{{.TankName}} </span>{{.TankRate}}</small></button>{{else}}<div class="fit-gl k-armor"><span class="fit-gl-k">{{template "fit-g" "armor"}}<abbr title="Effective hit points">EHP</abbr></span><b data-fit-fig="ehp">{{.EHPOmni}}</b><small class="k-{{.TankGlyph}}" title="{{.TankName}}">{{template "fit-g" .TankGlyph}}<span class="visually-hidden">{{.TankName}} </span>{{.TankRate}}</small></div>{{end}}
       {{if .CapJSON}}<button type="button" class="fit-gl k-capacitor fit-gl-btn{{if not .CapStable}} fit-over{{end}}" data-fit-cap-open aria-haspopup="dialog" title="Capacitor over time"><span class="fit-gl-k">{{template "fit-g" "capacitor"}}{{.CapChipLabel}}</span><b>{{.CapChip}}</b><small>{{.CapDraw}} use</small></button>{{else}}<div class="fit-gl k-capacitor{{if not .CapStable}} fit-over{{end}}"><span class="fit-gl-k">{{template "fit-g" "capacitor"}}{{.CapChipLabel}}</span><b>{{.CapChip}}</b><small>{{.CapDraw}} use</small></div>{{end}}
       <div class="fit-gl k-navigation"><span class="fit-gl-k">{{template "fit-g" "navigation"}}Speed</span><b data-fit-fig="speed">{{.Velocity}}</b><small data-fit-fig="align">align {{.Align}}</small></div>
@@ -308,6 +308,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         <svg viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{.RangeSpark}}"/></svg>
         <span>Damage at range, out to {{.RangeEnd}}</span>
       </button>{{end}}
+      {{with .DamageMix}}{{template "fit-dmg-mix" .}}{{end}}
     </div>{{end}}
     {{if or .NeutDrain .NosDrain .Breacher .Bomb .Doomsday .FighterSalvo}}<dl class="fit-kv fit-kv-drain">
       {{if .Breacher}}<div><dt>Breacher pod</dt><dd>{{.Breacher}}</dd></div>{{end}}
@@ -487,6 +488,9 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
 {{define "fit-chip-sub"}}<span class="fit-chip-sub">{{range .}}<span class="fit-fig{{if .Kind}} k-{{.Kind}}{{end}}">{{if .Kind}}{{template "fit-g" .Kind}}{{end}}{{.Label}} <b class="{{.Class}}">{{.Value}}</b></span>{{end}}</span>{{end}}
 
 {{/* One figure glyph from the shared defs (base.html, fg-*). */}}
+{{/* fit-dmg-mix: damage by type in one line, each type its glyph, its
+   share and its DPS (fitview.FitDamageShare). */}}
+{{define "fit-dmg-mix"}}<p class="fit-dmg-mix"><span class="visually-hidden">Damage by type: </span>{{range $i, $d := .}}{{if $i}}<span class="fit-dmg-sep" aria-hidden="true">/</span>{{end}}<span class="fit-dmg {{$d.Class}}" title="{{$d.Label}}">{{template "fit-g" $d.Kind}}<span class="visually-hidden">{{$d.Label}}</span> <b>{{$d.Pct}}</b> <span class="fit-dmg-dps">({{$d.DPS}})</span></span>{{end}}</p>{{end}}
 {{define "fit-g"}}<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.}}"/></svg>{{end}}
 
 {{/* One bar of the Fitting card: its glyph and label, the bar, and

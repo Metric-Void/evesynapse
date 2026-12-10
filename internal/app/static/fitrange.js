@@ -127,9 +127,25 @@ var FitRange = (function () {
   // ax is the distance axis in use: the custom answer carries its
   // own (the presets' plus the typed distance).
   function ax() { return target === "custom" && customData ? customData : data; }
-  function curves() {
+  function rawCurves() {
     if (target === "custom") return customData ? customData.curves.custom : data.curves.any;
     return (data.curves && data.curves[target]) || data.curves.any;
+  }
+  // off holds the weapon groups switched out of the chart, by label;
+  // it outlives a fresh simulation while the group is still there.
+  var off = {};
+  function isOff(i) { var g = ax().groups[i - 1]; return i > 0 && !!g && !!off[g.label]; }
+  // curves is the chart's lines with the switched-off groups left out
+  // of the total (the total is the groups' sum).
+  function curves() {
+    var c = rawCurves();
+    if (c.length <= 2) return c;
+    var total = c[0].map(function (_, x) {
+      var t = 0;
+      for (var g = 1; g < c.length; g++) if (!isOff(g)) t += c[g][x];
+      return Math.round(t * 10) / 10;
+    });
+    return [total].concat(c.slice(1));
   }
 
   function render() {
@@ -276,7 +292,7 @@ var FitRange = (function () {
 
   function series() {
     var out = [{ label: "Total", reach: "", cls: "fr-total" }];
-    ax().groups.forEach(function (g, i) { out.push({ label: g.label, reach: g.reach, cls: "fr-s" + (i + 1) }); });
+    ax().groups.forEach(function (g, i) { out.push({ label: g.label, reach: g.reach, mix: g.mix, cls: "fr-s" + (i + 1) }); });
     return out;
   }
 
@@ -286,15 +302,61 @@ var FitRange = (function () {
     return k;
   }
 
+  // mixLine is a weapon group's damage by type, as the stats block's
+  // fit-dmg-mix line draws it: glyph, share, DPS.
+  function mixLine(mix) {
+    var line = el("span", "fit-dmg-mix");
+    line.appendChild(el("span", "visually-hidden", "Damage by type: "));
+    mix.forEach(function (d, i) {
+      if (i) {
+        var sep = el("span", "fit-dmg-sep", "/");
+        sep.setAttribute("aria-hidden", "true");
+        line.appendChild(sep);
+      }
+      var part = el("span", "fit-dmg " + d["class"]);
+      part.title = d.label;
+      var g = svg("svg", { "class": "fit-g", viewBox: "0 0 16 16", "aria-hidden": "true" });
+      g.appendChild(svg("use", { href: "#fg-" + d.kind }));
+      part.appendChild(g);
+      part.appendChild(el("span", "visually-hidden", d.label));
+      part.appendChild(document.createTextNode(" "));
+      part.appendChild(el("b", null, d.pct));
+      part.appendChild(document.createTextNode(" "));
+      part.appendChild(el("span", "fit-dmg-dps", "(" + d.dps + ")"));
+      line.appendChild(part);
+    });
+    return line;
+  }
+
+  // legendRows: the total, then a tile per weapon group, each with a
+  // switch that takes it out of the chart (one group has none: its
+  // line is the total).
   function legendRows() {
     legend.textContent = "";
-    var rows = series();
-    if (rows.length === 2) rows = rows.slice(1); // one weapon group: its line is the total
-    rows.forEach(function (s) {
-      var li = el("li");
-      li.appendChild(lineKey(s.cls));
-      li.appendChild(el("span", "fit-range-name", s.label));
+    var rows = series(), one = rows.length === 2;
+    rows.forEach(function (s, i) {
+      if (one && i === 0) return;
+      var li = el("li", i === 0 ? "fit-range-total" : "fit-range-wpn");
+      var head = el(i === 0 || one ? "span" : "label", "fit-range-wpn-head");
+      if (i > 0 && !one) {
+        var box = el("input");
+        box.type = "checkbox";
+        box.checked = !isOff(i);
+        box.setAttribute("aria-label", "Count " + s.label + " in the chart");
+        box.addEventListener("change", function () {
+          off[ax().groups[i - 1].label] = !box.checked;
+          li.classList.toggle("is-off", !box.checked);
+          draw();
+          tableRows();
+        });
+        head.appendChild(box);
+        li.classList.toggle("is-off", isOff(i));
+      }
+      head.appendChild(lineKey(s.cls));
+      head.appendChild(el("span", "fit-range-name", i === 0 && !one ? "Total of the weapons on" : s.label));
+      li.appendChild(head);
       if (s.reach) li.appendChild(el("small", null, s.reach));
+      if (s.mix && s.mix.length) li.appendChild(mixLine(s.mix));
       legend.appendChild(li);
     });
   }
@@ -304,7 +366,7 @@ var FitRange = (function () {
     var rows = series(), c = curves();
     var thead = el("thead"), tr = el("tr");
     tr.appendChild(el("th", null, "Distance"));
-    rows.forEach(function (s) { tr.appendChild(el("th", null, s.label)); });
+    rows.forEach(function (s, i) { if (!isOff(i)) tr.appendChild(el("th", null, s.label)); });
     thead.appendChild(tr);
     table.appendChild(thead);
     var tbody = el("tbody");
@@ -313,7 +375,7 @@ var FitRange = (function () {
       var i = nearest(t * step);
       var r = el("tr");
       r.appendChild(el("td", null, km(ax().km[i])));
-      c.forEach(function (line) { r.appendChild(el("td", null, fmt(line[i]))); });
+      c.forEach(function (line, g) { if (!isOff(g)) r.appendChild(el("td", null, fmt(line[i]))); });
       tbody.appendChild(r);
     }
     table.appendChild(tbody);
@@ -366,6 +428,7 @@ var FitRange = (function () {
     var rows = series();
     for (var s = c.length - 1; s >= 0; s--) {
       if (s > 0 && c.length === 2) continue; // one group: draw only the total
+      if (isOff(s)) continue;
       var pts = A.km.map(function (km, i) { return X(km).toFixed(1) + "," + Y(c[s][i]).toFixed(1); }).join(" ");
       root.appendChild(svg("polyline", { points: pts, "class": "fit-range-line " + rows[s].cls }));
     }
@@ -407,6 +470,7 @@ var FitRange = (function () {
     readout.appendChild(el("span", "fit-range-at", "At " + km(ax().km[at])));
     rows.forEach(function (s, i) {
       if (i > 0 && c.length === 2) return;
+      if (isOff(i)) return;
       var item = el("span", "fit-range-val");
       item.appendChild(lineKey(s.cls));
       item.appendChild(el("b", null, fmt(c[i][at])));

@@ -911,6 +911,14 @@ type DamageMix struct {
 // Total is the mix's damage per second over all four types.
 func (m DamageMix) Total() float64 { return m.EM + m.Thermal + m.Kinetic + m.Explosive }
 
+// Plus adds another mix into this one.
+func (m *DamageMix) Plus(o DamageMix) {
+	m.EM += o.EM
+	m.Thermal += o.Thermal
+	m.Kinetic += o.Kinetic
+	m.Explosive += o.Explosive
+}
+
 // add puts scale times a damage source's four type figures into the
 // mix; attrs are its EM, thermal, kinetic and explosive attributes.
 func (m *DamageMix) add(get func(int64) float64, attrs [4]int64, scale float64) {

@@ -305,6 +305,9 @@ html.fit-full-open { overflow: hidden; }
   backdrop-filter: var(--flyout-frost);
 }
 .fit-win-wide { width: min(34rem, calc(100vw - 2rem)); }
+/* The charges window opens tall enough to show a search's first few
+   results under its boxes; a short one hid them below its fold. */
+.fit-win-ammo { min-height: min(25rem, calc(100vh - 2rem)); }
 /* With script on, a window shows once it sits beside its button. */
 html.js .fit-win:not(.is-placed) { visibility: hidden; }
 .fit-win-head {
@@ -972,9 +975,25 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 .fr-s1 { stroke: var(--fr-1); } .fr-s2 { stroke: var(--fr-2); } .fr-s3 { stroke: var(--fr-3); } .fr-s4 { stroke: var(--fr-4); }
 .fit-range-key { flex: none; width: 1rem; height: 0.3rem; }
 .fit-range-key line { stroke-width: 3; stroke-linecap: round; }
-.fit-range-legend { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
-.fit-range-legend li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.5rem; }
-.fit-range-legend .fit-range-key { align-self: center; }
+/* The legend: the total, then the weapon groups as tiles in a grid,
+   each with a switch that takes it out of the chart. */
+.fit-range-legend {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.4rem;
+  margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm);
+}
+.fit-range-legend > li {
+  display: grid; align-content: start; gap: 0.15rem; min-width: 0;
+  padding: 0.4rem 0.55rem; border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--row-alt);
+}
+.fit-range-legend > .fit-range-total { grid-column: 1 / -1; padding: 0; border: 0; background: none; }
+.fit-range-wpn-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+label.fit-range-wpn-head { cursor: pointer; }
+.fit-range-wpn-head input { flex: none; margin: 0; accent-color: var(--accent); }
+.fit-range-wpn-head .fit-range-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-range-legend .fit-range-key { flex: none; }
+.fit-range-wpn.is-off { opacity: 0.55; }
+.fit-range-wpn.is-off .fit-range-name { text-decoration: line-through; }
 .fit-range-legend small { color: var(--muted); font-size: var(--fs-xs); }
 .fit-range-tablewrap summary {
   cursor: pointer; color: var(--muted);
@@ -1156,10 +1175,32 @@ span.fit-ftr-ab { cursor: default; }
 .fit-gl > small { font-size: var(--fs-xs); color: var(--muted-2); overflow-wrap: anywhere; }
 .fit-gl > small > .fit-g { margin-right: 0.3rem; }
 .fit-gl.fit-over > b { color: var(--danger); }
+/* The DPS tile's damage types, a glyph each in the bottom right
+   corner: out of flow, so the tile never grows or wraps for them. */
+.fit-gl:has(> .fit-gl-mix) { position: relative; }
+.fit-gl-mix {
+  position: absolute; right: 0.35rem; bottom: 0.35rem;
+  display: flex; gap: 0.1rem; pointer-events: none;
+}
+.fit-gl-mix .fit-g { display: block; width: 0.75rem; height: 0.75rem; }
+.fit-gl:has(> .fit-gl-mix) > small:last-of-type {
+  padding-right: 1rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fit-gl:has(> .fit-gl-mix > :nth-child(2)) > small:last-of-type { padding-right: 1.85rem; }
+.fit-gl:has(> .fit-gl-mix > :nth-child(3)) > small:last-of-type { padding-right: 2.7rem; }
+.fit-gl:has(> .fit-gl-mix > :nth-child(4)) > small:last-of-type { padding-right: 3.55rem; }
 /* A narrow column steps the figures down a size, then to two
    tiles a row. */
 @container fitstats (max-width: 24rem) {
   .fit-gl > b { font-size: var(--fs-lg); }
+  /* Too narrow for the damage types beside the volley: they move up
+     beside the short DPS label, left of the chart mark. */
+  .fit-gl-mix { bottom: auto; top: 0.45rem; right: 1.45rem; }
+  .fit-gl:has(> .fit-gl-mix) > small:last-of-type,
+  .fit-gl:has(> .fit-gl-mix > :nth-child(2)) > small:last-of-type,
+  .fit-gl:has(> .fit-gl-mix > :nth-child(3)) > small:last-of-type,
+  .fit-gl:has(> .fit-gl-mix > :nth-child(4)) > small:last-of-type { padding-right: 0; }
 }
 @container fitstats (max-width: 21rem) {
   .fit-gl > b { font-size: var(--fs-md); }
@@ -1242,6 +1283,13 @@ html:not(.js) .fit-panel-more { display: none; }
 .fit-gl-dmg { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; }
 .fit-gl-dmg p { margin: 0; font-size: var(--fs-xs); color: var(--muted-2); }
 .fit-gl-dmg .fit-range-spark { margin-top: 0; }
+/* Damage by type under the chart, one line: glyph, share, DPS. */
+.fit-dmg-mix { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.4rem; font-variant-numeric: tabular-nums; }
+.fit-dmg { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
+.fit-dmg .fit-g { width: 0.85rem; height: 0.85rem; }
+.fit-dmg b { font-weight: var(--fw-num); color: var(--text-bright); }
+.fit-dmg-dps { color: var(--muted-2); }
+.fit-dmg-sep { color: var(--muted-2); }
 
 /* Section header bands: the panel's heading bleeds to its edges on
    a wash of the accent that fades out to the right. */
@@ -1291,3 +1339,6 @@ html:not(.js) .fit-panel-more { display: none; }
 .fw :is([data-fit-imp-clear], [data-fit-ammo-clear]),
 .fit-win .modal-close, .fit-range .modal-close, .fw .fit-modsearch-close { font-family: var(--font-prose); font-size: var(--fs-xl); line-height: 1; }
 .fit-win .modal-close, .fit-range .modal-close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; min-height: 1.75rem; }
+/* A weapon group's damage by type sits on its own line in the range
+   chart's legend. */
+.fit-range-legend .fit-dmg-mix { font-size: var(--fs-xs); color: var(--muted-2); }

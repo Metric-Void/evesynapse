@@ -1145,7 +1145,9 @@ func (f *fitting) offense() {
 				volley += charge.get(snap, a)
 			}
 			volley *= ent.get(snap, AttrDamageMultiplier)
-			res.DPSByType.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage, n*ent.get(snap, AttrDamageMultiplier)/cycle)
+			var dmix DamageMix
+			dmix.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage, n*ent.get(snap, AttrDamageMultiplier)/cycle)
+			res.DPSByType.Plus(dmix)
 			res.TurretVolley += n * volley
 			res.TurretDPS += n * volley / cycle
 			if maxBonus, step := ent.get(snap, AttrSpoolBonusMax), ent.get(snap, AttrSpoolBonusPerCycle); maxBonus > 0 && step > 0 {
@@ -1156,7 +1158,7 @@ func (f *fitting) offense() {
 					Amount: volley, Cycle: cycle, Step: step, Max: maxBonus})
 			}
 			f.weaponFigures(ent, volley, cycle)
-			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachTurret, Count: int(n), DPS: n * volley / cycle,
+			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachTurret, Count: int(n), DPS: n * volley / cycle, Mix: dmix,
 				Optimal: ent.get(snap, AttrMaxRange), Falloff: ent.get(snap, AttrFalloff),
 				Tracking: ent.get(snap, AttrTrackingSpeed), SigResolution: ent.get(snap, attrOptimalSigRadius)}
 			if r := ent.get(snap, attrAoeCloudSize); r > 0 {
@@ -1194,12 +1196,14 @@ func (f *fitting) offense() {
 			}
 			volley *= charge.get(snap, AttrDamageMultiplier)
 			volley *= f.char.get(snap, AttrMissileDamageMult)
-			res.DPSByType.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage,
+			var dmix DamageMix
+			dmix.add(func(a int64) float64 { return charge.get(snap, a) }, typedDamage,
 				n*charge.get(snap, AttrDamageMultiplier)*f.char.get(snap, AttrMissileDamageMult)/cycle)
+			res.DPSByType.Plus(dmix)
 			res.MissileVolley += n * volley
 			res.MissileDPS += n * volley / cycle
 			f.weaponFigures(ent, volley, cycle)
-			res.Weapons = append(res.Weapons, WeaponReach{TypeID: ent.typeID, Kind: ReachMissile, Count: int(n), DPS: n * volley / cycle,
+			res.Weapons = append(res.Weapons, WeaponReach{TypeID: ent.typeID, Kind: ReachMissile, Count: int(n), DPS: n * volley / cycle, Mix: dmix,
 				Range:             charge.get(snap, AttrMaxVelocity) * charge.get(snap, attrExplosionDelay) / 1000,
 				ExplosionRadius:   charge.get(snap, attrAoeCloudSize),
 				ExplosionVelocity: charge.get(snap, attrAoeVelocity),
@@ -1214,11 +1218,13 @@ func (f *fitting) offense() {
 			if volley <= 0 {
 				continue
 			}
-			res.DPSByType.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, n/cycle)
+			var dmix DamageMix
+			dmix.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, n/cycle)
+			res.DPSByType.Plus(dmix)
 			res.SmartbombVolley += n * volley
 			res.SmartbombDPS += n * volley / cycle
 			res.Weapons = append(res.Weapons, WeaponReach{TypeID: ent.typeID, Kind: ReachSmartbomb, Count: int(n),
-				DPS: n * volley / cycle, Range: ent.get(snap, attrEmpFieldRange)})
+				DPS: n * volley / cycle, Mix: dmix, Range: ent.get(snap, attrEmpFieldRange)})
 			f.weaponFigures(ent, volley, cycle)
 		}
 	}
@@ -1285,10 +1291,12 @@ func (f *fitting) droneStats() {
 				volley += ent.get(snap, a)
 			}
 			volley *= ent.get(snap, AttrDamageMultiplier)
-			res.DPSByType.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, float64(fly)*ent.get(snap, AttrDamageMultiplier)/cycle)
+			var dmix DamageMix
+			dmix.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, float64(fly)*ent.get(snap, AttrDamageMultiplier)/cycle)
+			res.DPSByType.Plus(dmix)
 			res.DroneVolley += float64(fly) * volley
 			res.DroneDPS += float64(fly) * volley / cycle
-			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachDrone, Count: fly, DPS: float64(fly) * volley / cycle,
+			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachDrone, Count: fly, DPS: float64(fly) * volley / cycle, Mix: dmix,
 				Optimal: ent.get(snap, AttrMaxRange), Falloff: ent.get(snap, AttrFalloff),
 				Tracking: ent.get(snap, AttrTrackingSpeed), SigResolution: ent.get(snap, attrOptimalSigRadius),
 				Range: f.char.get(snap, attrDroneControlDistance), Speed: ent.get(snap, AttrMaxVelocity)}

@@ -1694,10 +1694,13 @@ type FitStatsView struct {
 	// tooltip and screen readers. HullRepOn says the fit repairs its
 	// hull at all, so the row shows only then.
 	DamageFrom string
-	TankRate   string
-	TankGlyph  string
-	TankName   string
-	HullRepOn  bool
+	// DamageMix is the damage by type, the four types in game order,
+	// only those the fit deals.
+	DamageMix []FitDamageShare
+	TankRate  string
+	TankGlyph string
+	TankName  string
+	HullRepOn bool
 }
 
 // TankView is the Defense panel's layers in the shared full resist
@@ -2991,6 +2994,7 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 		from = append(from, line)
 	}
 	st.DamageFrom = strings.Join(from, " · ")
+	st.DamageMix = FitDamageShares(res.DPSByType)
 
 	if res.NeutDrainPerSec > 0 {
 		st.NeutDrain = fmt.Sprintf("%s GJ/s (%s GJ per cycle)",
