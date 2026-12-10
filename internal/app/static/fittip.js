@@ -548,12 +548,26 @@ var FitTipUI = (function () {
       if (uy > lean) top = sr.bottom + gap;
       else if (uy < -lean) top = sr.top - gap - th;
       else top = sy - th / 2;
-      // Kept inside the window's width only: past a side it would be
-      // cut off, while above or below the page simply scrolls, and a
-      // vertical clamp would push it back onto the slots.
+      // Where the outward side runs past the window (or under the
+      // site's header) it flips to the slot's other side, toward the
+      // ring's hole; then it is kept inside the window.
       var docEl = document.documentElement;
       var vw = (docEl && docEl.clientWidth) || window.innerWidth || Infinity;
+      var vh = (docEl && docEl.clientHeight) || window.innerHeight || Infinity;
+      // The site header and the section tabs stay stuck at the top.
+      var topEdge = 0;
+      var bars = document.querySelectorAll("body > header, nav.section-tabs");
+      for (var b = 0; b < bars.length; b++) {
+        var br = bars[b].getBoundingClientRect();
+        if (br.top <= 1) topEdge = Math.max(topEdge, br.bottom);
+      }
+      topEdge += edge;
+      if (ux > lean && left + tw > vw - edge) left = sr.left - gap - tw;
+      else if (ux < -lean && left < edge) left = sr.right + gap;
+      if (uy < -lean && top < topEdge) top = sr.bottom + gap;
+      else if (uy > lean && top + th > vh - edge) top = sr.top - gap - th;
       left = Math.max(edge, Math.min(left, vw - tw - edge));
+      if (th < vh - topEdge - edge) top = Math.max(topEdge, Math.min(top, vh - th - edge));
       tipEl.style.left = Math.round(left - wr.left) + "px";
       tipEl.style.top = Math.round(top - wr.top) + "px";
       return;

@@ -440,11 +440,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       <div class="fit-chips">
         {{range .Chips}}
         <span class="fit-chip{{if .State}} st-{{.State}}{{end}}" data-fit-rowtype="{{.TypeID}}"{{if .Home}} data-fit-cargo="1" data-fit-home="{{.Home}}"{{end}}{{if .SubSlot}} data-fit-subslot="{{.SubSlot}}"{{end}} data-tip-type="{{.TypeID}}" data-tip-name="{{.Name}}" data-tip-lines="{{.TipLines}}"{{if and (not $group.ReadOnly) .StatesCSV}} data-fit-states="{{.StatesCSV}}" data-fit-state="{{.State}}"{{end}}>
-          {{if $group.ReadOnly}}<button type="button" class="fit-chip-name" data-fit-info="{{.TypeID}}" title="Details of {{.Name}}">{{.Name}}</button>
+          {{if $group.ReadOnly}}<img class="fit-chip-icon" src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="20" height="20" loading="lazy" draggable="false"><button type="button" class="fit-chip-name" data-fit-info="{{.TypeID}}" title="Details of {{.Name}}">{{.Name}}</button>
           {{if gt .Qty 1}}<span class="fit-chip-qty">×{{.Qty}}</span>{{end}}
           {{if .State}}<span class="fit-chip-state">{{.State}}</span>{{end}}
           {{if .Sub}}{{template "fit-chip-sub" .Sub}}{{end}}{{with .Fighter}}{{template "fit-fighter-ro" .}}{{end}}{{else}}
           <span class="fit-chip-main">
+            <img class="fit-chip-icon" src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="20" height="20" loading="lazy" draggable="false">
             <button type="button" class="fit-chip-name" data-fit-info="{{.TypeID}}" title="Details of {{.Name}}">{{.Name}}</button>
             {{if gt .Qty 1}}<span class="fit-chip-qty">×{{.Qty}}</span>{{end}}
             {{if or (eq $group.Key "drone") (eq $group.Key "fighter")}}<input type="number" class="fit-qty" data-fit-qty="{{.TypeID}}" value="{{.Qty}}" min="0" max="10000" title="How many">{{end}}

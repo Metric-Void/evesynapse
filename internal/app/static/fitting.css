@@ -757,6 +757,9 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
 }
 .fit-chip .fit-chip-name:hover, .fit-chip .fit-chip-name:focus-visible { color: var(--gold); text-decoration: underline; text-underline-offset: 0.15em; }
 .fit-chip[data-fit-rowtype] .fit-chip-name { cursor: pointer; }
+/* The module's icon leads the row; it and the name open the
+   tooltip. */
+.fit-chip-icon { flex: none; width: 1.25rem; height: 1.25rem; border-radius: var(--r-xs); }
 /* Its stat line: each figure behind its glyph. */
 .fit-chip-sub { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; }
 .fit-fig { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
