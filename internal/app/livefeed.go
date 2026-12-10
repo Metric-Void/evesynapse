@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -521,7 +522,24 @@ func (h *marketLiveHub) publish(regionID, typeID int64, payload []byte) {
 // the blank line); the loop only frames the heartbeat comments.
 // Compression is off for the stream: a compressor would buffer a
 // trickle that must arrive as it is written.
+// refuseStreamNavigation turns away a stream address opened as a page
+// (typed into the address bar or followed as a link): the browser would
+// print the raw events and never finish loading. A page's EventSource
+// always asks for text/event-stream and is never a navigation. True when
+// the request was answered here.
+func refuseStreamNavigation(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Mode") != "navigate" && strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "This address is a live data stream for a page on this site, not a page itself.", http.StatusNotAcceptable)
+	return true
+}
+
 func serveSSE(w http.ResponseWriter, r *http.Request, ch <-chan []byte) {
+	if refuseStreamNavigation(w, r) {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "Streaming is not supported here.", http.StatusInternalServerError)
@@ -900,6 +918,9 @@ func (h *broadcastHub) Publish(event string, payload []byte) {
 
 // Serve holds one stream open until the browser leaves.
 func (h *broadcastHub) Serve(w http.ResponseWriter, r *http.Request, onOpen func()) {
+	if refuseStreamNavigation(w, r) {
+		return
+	}
 	ch, ok := h.subscribe()
 	if !ok {
 		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
