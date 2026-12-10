@@ -80,6 +80,7 @@ var kindScopes = map[string]string{
 	esi.SnapCorpStructures:     "esi-corporations.read_structures.v1",
 	esi.SnapCorpKillmails:      "esi-killmails.read_corporation_killmails.v1",
 	esi.SnapCorpContracts:      "esi-contracts.read_corporation_contracts.v1",
+	esi.SnapCorpIndustryJobs:   "esi-industry.read_corporation_jobs.v1",
 }
 
 // kindScopePrefixes resolves the suffix-keyed kind families

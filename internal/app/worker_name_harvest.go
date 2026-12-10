@@ -90,7 +90,7 @@ func (h *nameHarvest) snapshot(ctx context.Context, snap db.CharacterSnapshot) {
 	case esi.SnapContracts, esi.SnapCorpContracts:
 		// Corporation contracts share the character payload's shape.
 		h.contracts(snap.Payload)
-	case esi.SnapIndustryJobs:
+	case esi.SnapIndustryJobs, esi.SnapCorpIndustryJobs:
 		h.industryJobs(snap.Payload)
 	case esi.SnapBlueprints:
 		h.blueprints(snap.Payload)
@@ -305,8 +305,8 @@ func (h *nameHarvest) industryJobs(payload string) {
 		if j.ProductTypeID > 0 {
 			h.wants.types[j.ProductTypeID] = true
 		}
-		if isStructureID(j.FacilityID) {
-			h.wants.structures[j.FacilityID] = true
+		if id := industryJobFacility(j); isStructureID(id) {
+			h.wants.structures[id] = true
 		}
 	}
 }

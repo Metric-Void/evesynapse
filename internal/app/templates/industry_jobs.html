@@ -11,6 +11,7 @@
   <div class="l-head-pick">{{template "charselectormulti" .Selector}}</div>
   <div class="l-head-act"><a class="btn btn-quiet" href="/planner/">Build planner</a></div>
 </div>
+<p><small>Personal and corporation jobs installed by the selected pilots. Corporation jobs require a linked reader with the corporation jobs scope and Factory Manager or Director access.</small></p>
 {{range .Notes}}<p class="notice"><small>{{.}}</small></p>{{end}}
 {{if .Warming}}<p><small>Still syncing jobs for {{range $i, $n := .Warming}}{{if $i}}, {{end}}{{$n}}{{end}}.{{if $.IsAdmin}} Progress is on the <a href="/admin/sync/">Sync page</a>.{{end}}</small></p>{{end}}
 
@@ -62,7 +63,7 @@
     <thead><tr><th>Activity</th><th class="card-title">Blueprint</th><th>Product</th><th class="opt">Installer</th><th>Facility</th><th>Runs</th><th>State</th><th>Ends</th><th>Cost</th></tr></thead>
     <tbody>
     {{range .Rows}}
-      <tr class="jb-{{.State}}{{if .On}} yours{{end}}" data-row-sel data-sel="{{.Href}}"><td>{{.Activity}}</td><td><a href="{{.Href}}" data-l-step="in">{{.Blueprint}}</a></td><td>{{if .Product}}{{itemLink .ProductTypeID .Product}}{{end}}</td><td>{{charLink $.ViewerChars .InstallerID .Installer}}</td><td>{{placeLink .Facility}}</td><td>{{.Runs}}</td><td><span class="jb-state">{{.StateText}}</span></td><td>{{.Ends}}</td><td>{{.Cost}} ISK</td></tr>
+      <tr class="jb-{{.State}}{{if .On}} yours{{end}}" data-row-sel data-sel="{{.Href}}"><td>{{.Activity}}{{if .Corporation}} <small>· Corporation</small>{{end}}</td><td><a href="{{.Href}}" data-l-step="in">{{.Blueprint}}</a></td><td>{{if .Product}}{{itemLink .ProductTypeID .Product}}{{end}}</td><td>{{charLink $.ViewerChars .InstallerID .Installer}}</td><td>{{placeLink .Facility}}</td><td>{{.Runs}}</td><td><span class="jb-state">{{.StateText}}</span></td><td>{{.Ends}}</td><td>{{.Cost}} ISK</td></tr>
     {{end}}
     </tbody>
   </table>
@@ -86,6 +87,7 @@
   </div>
   <dl class="insp-facts">
     <div><dt>Installer</dt><dd>{{charLink $.ViewerChars .Row.InstallerID .Row.Installer}}</dd></div>
+    <div><dt>Installed for</dt><dd>{{if .Row.Corporation}}Corporation{{else}}Personal{{end}}</dd></div>
     {{if .Row.Facility.Name}}<div><dt>Facility</dt><dd>{{placeLink .Row.Facility}}</dd></div>{{end}}
     <div><dt>Runs</dt><dd>{{.Row.Runs}}</dd></div>
     {{if .Licensed}}<div><dt>Licensed runs</dt><dd>{{.Licensed}}</dd></div>{{end}}

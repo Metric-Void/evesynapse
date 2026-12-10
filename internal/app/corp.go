@@ -75,6 +75,7 @@ func corpSnapshotKinds() []string {
 		esi.SnapCorpStructures,
 		esi.SnapCorpKillmails,
 		esi.SnapCorpContracts,
+		esi.SnapCorpIndustryJobs,
 	)
 }
 
@@ -88,6 +89,8 @@ func corpKindRole(kind string) string {
 		return "Director"
 	case esi.SnapCorpOrders:
 		return "Accountant or Trader"
+	case esi.SnapCorpIndustryJobs:
+		return "Factory Manager or Director"
 	case esi.SnapCorpStructures:
 		return "Station Manager"
 	case esi.SnapCorpWallets:

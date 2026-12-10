@@ -145,6 +145,7 @@ var moduleManifest = []moduleDef{
 		Activities: []string{"industry"},
 		Scopes: []scopeUse{
 			req("esi-industry.read_character_jobs.v1", "Active and finished jobs."),
+			opt("esi-industry.read_corporation_jobs.v1", "Jobs installed for a corporation; requires Factory Manager or Director."),
 			opt("esi-characters.read_blueprints.v1", "Owned blueprints and their research levels."),
 		},
 		Snapshots: []string{esi.SnapIndustryJobs, esi.SnapBlueprints}},
@@ -233,7 +234,8 @@ var moduleManifest = []moduleDef{
 			opt("esi-industry.read_corporation_mining.v1", "Corporation mining observers."),
 			req("esi-corporations.read_blueprints.v1", "Corporation blueprints."),
 			opt("esi-corporations.read_container_logs.v1", "Container access logs."),
-		}},
+		},
+		Snapshots: []string{esi.SnapCorpIndustryJobs}},
 	{ID: "corp_market", Title: "Corporation orders", Layer: layerCorp,
 		Activities: []string{"corporation"},
 		Scopes: []scopeUse{

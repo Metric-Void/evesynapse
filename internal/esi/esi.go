@@ -147,8 +147,9 @@ const (
 	SnapCorpOrders         = "corp_orders"
 	SnapCorpAssets         = "corp_assets"
 	SnapCorpStructures     = "corp_structures"
-	SnapCorpContracts      = "corp_contracts" // the corporation's contracts; items warm into contract_details
-	SnapCorpKillmails      = "corp_killmails" // recent list (id+hash pairs); details share killmail_details
+	SnapCorpContracts      = "corp_contracts"     // the corporation's contracts; items warm into contract_details
+	SnapCorpIndustryJobs   = "corp_industry_jobs" // all pages, including completed jobs
+	SnapCorpKillmails      = "corp_killmails"     // recent list (id+hash pairs); details share killmail_details
 
 	// Snapshot-kind prefixes for the per-division wallet kinds.
 	SnapCorpJournalPrefix = "corp_journal_"
@@ -1261,7 +1262,8 @@ type IndustryJob struct {
 	BlueprintLocationID  int64   `json:"blueprint_location_id"`
 	OutputLocationID     int64   `json:"output_location_id"`
 	FacilityID           int64   `json:"facility_id"`
-	StationID            int64   `json:"station_id"` // facility's NPC station, when one
+	StationID            int64   `json:"station_id"`  // facility's NPC station, when one
+	LocationID           int64   `json:"location_id"` // corporation endpoint's facility location
 	InstallerID          int64   `json:"installer_id"`
 	Runs                 int64   `json:"runs"`
 	LicensedRuns         int64   `json:"licensed_runs"`
@@ -2519,6 +2521,8 @@ func corpSnapshotPath(corporationID int64, kind string) (path string, paginated 
 		return fmt.Sprintf("/corporations/%d/structures/", corporationID), true, true
 	case SnapCorpContracts:
 		return fmt.Sprintf("/corporations/%d/contracts/", corporationID), true, true
+	case SnapCorpIndustryJobs:
+		return fmt.Sprintf("/corporations/%d/industry/jobs/?include_completed=true", corporationID), true, true
 	case SnapCorpKillmails:
 		return fmt.Sprintf("/corporations/%d/killmails/recent/", corporationID), false, true
 	}

@@ -192,6 +192,22 @@ go run ./cmd/modbuild -all -write                     # back to the default, eve
 
 To install a custom build or build from source on a server, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) or follow the [Installation](https://natems.dev/EveSynapse/evesynapse/wiki/Installation) guide.
 
+## Fork-specific corporation jobs
+
+**Industry → Production → My Jobs** includes personal jobs and corporation
+jobs installed by the selected linked pilots. It does not show jobs installed
+by other corporation members. Jobs are deduplicated by job ID and count toward
+the installer's slot usage, including jobs ready for delivery.
+
+At least one linked character on the same account must grant
+`esi-industry.read_corporation_jobs.v1` and have the **Factory Manager** or
+**Director** role for that corporation. If the scope is missing, re-link the
+character and grant it; the EVE developer application must permit the scope
+too. The worker fetches all pages, including completed jobs available from ESI
+(up to 90 days), and respects ESI's cache window. The page never fetches live
+ESI data. Missing access or a pending sync is shown rather than silently
+presenting slot counts as complete.
+
 ## Fork-specific two-factor policy
 
 In this fork, EveSynapse two-factor sign-in is optional for every account,

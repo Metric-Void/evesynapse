@@ -161,6 +161,8 @@ func corpKindRequiredRoles(kind string) []string {
 		return []string{"Director"}
 	case esi.SnapCorpOrders:
 		return []string{"Director", "Accountant", "Trader"}
+	case esi.SnapCorpIndustryJobs:
+		return []string{"Director", "Factory_Manager"}
 	case esi.SnapCorpStructures:
 		return []string{"Director", "Station_Manager"}
 	case esi.SnapCorpWallets:

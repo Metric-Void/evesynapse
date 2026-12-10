@@ -14,7 +14,7 @@ import (
 )
 
 // The My Jobs page: every industry job across the characters in
-// scope, read from each character's stored job snapshot, with the
+// scope, read from stored personal and authorized corporation job snapshots, with the
 // facilities they run in, each pilot's slot use against the slots
 // their skills give them, and one job open in the inspector.
 
@@ -155,11 +155,12 @@ type jobPilot struct {
 
 type jobListRow struct {
 	industryJobRow
-	JobID     int64
-	State     string
-	StateText string
-	Href      string
-	On        bool
+	Corporation bool
+	JobID       int64
+	State       string
+	StateText   string
+	Href        string
+	On          bool
 }
 
 type jobInspector struct {
@@ -234,8 +235,10 @@ func (q jobsQuery) href(mut map[string]string) string {
 
 type scopedJob struct {
 	esi.IndustryJob
-	owner db.Character
-	state string
+	owner       db.Character
+	state       string
+	corporation bool
+	fetchedAt   time.Time
 }
 
 // buildJobsView reads the jobs and skills of every character in
@@ -255,6 +258,8 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 
 	now := time.Now()
 	var all []scopedJob
+	seenJobs := map[int64]int{}
+	selected := map[int64]db.Character{}
 	var slotMax = map[int64][3]int{}
 	var slotKnown = map[int64]bool{}
 	var scoped []db.Character
@@ -263,8 +268,10 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 			continue
 		}
 		scoped = append(scoped, ch)
+		selected[ch.CharacterID] = ch
 		var jobs esi.IndustryJobs
-		if st := app.econSection(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs); !st.Loaded {
+		st := app.econSection(ctx, ch.CharacterID, esi.SnapIndustryJobs, &jobs)
+		if !st.Loaded {
 			if st.Note != "" {
 				view.Notes = append(view.Notes, ch.Name+": "+st.Note)
 			} else {
@@ -272,7 +279,7 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 			}
 		}
 		for _, j := range jobs {
-			all = append(all, scopedJob{IndustryJob: j, owner: ch, state: jobState(j, now)})
+			all = appendMyJob(all, seenJobs, scopedJob{IndustryJob: j, owner: ch, fetchedAt: st.FetchedAt})
 		}
 		var skills esi.Skills
 		if app.loadCorpSnapshot(ctx, ch.CharacterID, esi.SnapSkills, &skills) {
@@ -283,6 +290,14 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 			slotMax[ch.CharacterID] = slotMaxFor(levels)
 			slotKnown[ch.CharacterID] = true
 		}
+	}
+	corpJobs, notes := app.myCorporationJobs(ctx, characters, selected)
+	view.Notes = append(view.Notes, notes...)
+	for _, job := range corpJobs {
+		all = appendMyJob(all, seenJobs, job)
+	}
+	for i := range all {
+		all[i].state = jobState(all[i].IndustryJob, now)
 	}
 	view.ScopeCount = len(scoped)
 	view.Any = len(all) > 0
@@ -342,10 +357,7 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 	byFac := map[int64]*jobFacility{}
 	var facOrder []int64
 	for _, j := range all {
-		id := j.FacilityID
-		if id == 0 {
-			id = j.StationID
-		}
+		id := industryJobFacility(j.IndustryJob)
 		f := byFac[id]
 		if f == nil {
 			title := app.econLocationTitle(ctx, id)
@@ -363,10 +375,7 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 	}
 	facCost := map[int64]float64{}
 	for _, j := range all {
-		id := j.FacilityID
-		if id == 0 {
-			id = j.StationID
-		}
+		id := industryJobFacility(j.IndustryJob)
 		facCost[id] += j.Cost
 	}
 	sort.SliceStable(facOrder, func(a, b int) bool {
@@ -431,10 +440,7 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 		if jq.facility == 0 {
 			return true
 		}
-		id := j.FacilityID
-		if id == 0 {
-			id = j.StationID
-		}
+		id := industryJobFacility(j.IndustryJob)
 		return id == jq.facility
 	}
 	activityOf := func(id int64) string {
@@ -504,7 +510,7 @@ func (app *Application) buildJobsView(ctx context.Context, r *http.Request, char
 	stateText["active"] = "Running"
 	stateText["ready"] = "Ready"
 	for _, j := range picked {
-		row := jobListRow{industryJobRow: app.jobRow(ctx, j.IndustryJob), JobID: j.JobID, State: j.state, StateText: stateText[j.state]}
+		row := jobListRow{industryJobRow: app.jobRow(ctx, j.IndustryJob), Corporation: j.corporation, JobID: j.JobID, State: j.state, StateText: stateText[j.state]}
 		row.Href = jq.href(map[string]string{"job": strconv.FormatInt(j.JobID, 10)})
 		row.On = j.JobID == jq.job
 		view.Rows = append(view.Rows, row)
@@ -554,10 +560,7 @@ func (app *Application) jobRow(ctx context.Context, j esi.IndustryJob) industryJ
 	if j.ProductTypeID > 0 {
 		row.Product = app.typeNameOrID(ctx, j.ProductTypeID)
 	}
-	facilityID := j.FacilityID
-	if facilityID == 0 {
-		facilityID = j.StationID
-	}
+	facilityID := industryJobFacility(j)
 	if facilityID > 0 {
 		row.Facility = app.linkPlace(ctx, facilityID, app.econLocationTitle(ctx, facilityID))
 	}
@@ -572,7 +575,7 @@ func (app *Application) jobRow(ctx context.Context, j esi.IndustryJob) industryJ
 
 func (app *Application) jobInspectorFor(ctx context.Context, j scopedJob, stateText, closeHref string, now time.Time) *jobInspector {
 	in := &jobInspector{
-		Row:       jobListRow{industryJobRow: app.jobRow(ctx, j.IndustryJob), JobID: j.JobID, State: j.state, StateText: stateText},
+		Row:       jobListRow{industryJobRow: app.jobRow(ctx, j.IndustryJob), Corporation: j.corporation, JobID: j.JobID, State: j.state, StateText: stateText},
 		Start:     formatFinish(j.StartDate),
 		End:       formatFinish(j.EndDate),
 		EndRaw:    j.EndDate,

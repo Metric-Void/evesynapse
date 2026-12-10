@@ -174,7 +174,7 @@ func (app *Application) handleIndustry(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleIndustryJobs is the My Jobs page: the character's industry
-// jobs alone.
+// personal jobs plus corporation jobs installed by selected linked pilots.
 func (app *Application) handleIndustryJobs(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := app.page(ctx)
