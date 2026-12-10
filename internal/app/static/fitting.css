@@ -528,7 +528,12 @@ dialog.lo-delete-modal::backdrop {
 .fp-id > * { margin: 0 0 var(--space-2); }
 .fp-id > :last-child { margin-bottom: 0; }
 .fp-ship-line { font-size: var(--fs-xl); overflow-wrap: anywhere; }
-.fp-ship-line small, .fp-by { color: var(--muted); font-size: var(--fs-md); }
+.fp-ship-line small { color: var(--muted); font-size: var(--fs-md); }
+/* The author: their portrait and their pilot page. */
+.fp-author { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); }
+.fp-author-pic { flex: none; width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--glass-edge); }
+/* Share sits at the head's top right, beside the hull. */
+.fp-sharebtn { order: 3; margin-left: auto; align-self: flex-start; }
 .fp-desc { color: var(--text); }
 .fp .fit-pubrate { background: var(--surface-inset); border-color: var(--hairline); border-left: 3px solid var(--accent); }
 .fp-mods ul { margin: 0 0 var(--space-3); }
@@ -1236,3 +1241,11 @@ html:not(.js) .fit-panel-more { display: none; }
 .fit-lock-form { grid-template-columns: minmax(0, 20rem); }
 .fit-lock-form .searchwrap { position: relative; display: block; }
 .fit-lock-table td:nth-child(n+2), .fit-lock-table th:nth-child(n+2) { text-align: right; }
+
+/* Share on a fit with no page yet: two choices, a label and a line
+   on who can find it under each. */
+.fit-share-choose { width: min(30rem, 100%); }
+.fit-share-opts { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.fit-share-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; height: auto; padding: var(--space-2) var(--space-3); text-align: left; white-space: normal; }
+.fit-share-opt small { font-size: var(--fs-xs); text-transform: none; letter-spacing: 0; color: var(--muted); }
+.fit-share-err { margin: var(--space-2) 0 0; color: var(--v-bad, #ff7a5c); font-size: var(--fs-sm); }

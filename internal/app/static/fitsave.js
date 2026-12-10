@@ -46,7 +46,7 @@
           B.clearDirty();
           B.fitNotice("Saved \u201c" + row.name + "\u201d to EVE. Loading your in-game fitting…", false, false);
           window.setTimeout(function () {
-            window.location.href = "/fittings/?character=" + row.characterId + "&esi=" + row.fittingId + "#fit-editor";
+            window.location.href = "/fittings/?character=" + row.characterId + "&esi=" + row.fittingId;
           }, 1200);
         } else if (row) {
           B.fitNotice(row.error || "EVE refused the fitting.", true, !!row.relink);
@@ -59,46 +59,87 @@
       });
     });
   }
+  // saveFit saves the fit as the Save button does and resolves with
+  // the saved row (null when it failed); shareLink also gives it a
+  // link-only page.
+  function saveFit(shareLink) {
+    B.state.name = B.nameInput ? B.nameInput.value : B.state.name;
+    var pubChk = document.getElementById("fit-public");
+    var payload = {
+      id: parseInt(B.saveBtn.getAttribute("data-fit-local-id") || "0", 10) || 0,
+      name: B.state.name,
+      description: B.descInput ? B.descInput.value : "",
+      tags: B.tagsInput ? B.tagsInput.value : "",
+      isPublic: !!(pubChk && pubChk.checked),
+      promote: true,
+      shareLink: !!shareLink,
+      fit: {
+        name: B.state.name,
+        shipTypeId: B.state.shipTypeId,
+        items: B.state.items,
+        charges: B.state.charges,
+        implants: B.state.implants || {},
+        boosts: B.state.boosts || [],
+        projected: B.state.projected || [],
+        env: B.state.env || 0
+      }
+    };
+    return fetch("/fittings/save/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      if (resp.status === 404) {
+        B.fitNotice("That saved fit couldn't be found.", true, false);
+        return null;
+      }
+      return resp.ok ? resp.json() : null;
+    }).catch(function () { return null; });
+  }
+  // Opening the saved fit reloads the page; a share pick leaves a
+  // note to open its share card once it has.
+  function openSaved(row, thenShare) {
+    B.clearDirty();
+    try {
+      if (thenShare) window.sessionStorage.setItem("fit-share-open", String(row.id));
+    } catch (e) { /* private mode: the card just doesn't open */ }
+    window.location.href = "/fittings/?local=" + row.id;
+  }
   if (B.saveBtn) {
     B.saveBtn.addEventListener("click", function () {
       if (!B.state.shipTypeId) return;
-      B.state.name = B.nameInput ? B.nameInput.value : B.state.name;
-      var pubChk = document.getElementById("fit-public");
-      var payload = {
-        id: parseInt(B.saveBtn.getAttribute("data-fit-local-id") || "0", 10) || 0,
-        name: B.state.name,
-        description: B.descInput ? B.descInput.value : "",
-        tags: B.tagsInput ? B.tagsInput.value : "",
-        isPublic: !!(pubChk && pubChk.checked),
-        promote: true,
-        fit: {
-          name: B.state.name,
-          shipTypeId: B.state.shipTypeId,
-          items: B.state.items,
-          charges: B.state.charges,
-          implants: B.state.implants || {},
-          boosts: B.state.boosts || [],
-          projected: B.state.projected || [],
-          env: B.state.env || 0
-        }
-      };
-      fetch("/fittings/save/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify(payload)
-      }).then(function (resp) {
-        if (resp.status === 404) {
-          B.fitNotice("That saved fit couldn't be found.", true, false);
-          return null;
-        }
-        return resp.ok ? resp.json() : null;
-      }).then(function (row) {
-        if (row && row.id) {
-          B.clearDirty();
-          window.location.href = "/fittings/?local=" + row.id + "#fit-editor";
-        }
-      }).catch(function () {});
+      saveFit(false).then(function (row) {
+        if (row && row.id) openSaved(row, false);
+      });
     });
+    // Share on a fit with no page yet (fittings.html): list it in
+    // the public fits or give it a link-only page, then open its
+    // share card.
+    var chooser = document.getElementById("fit-share-choose");
+    if (chooser) chooser.addEventListener("click", function (ev) {
+      var opt = ev.target && ev.target.closest ? ev.target.closest("[data-fit-share-as]") : null;
+      if (!opt || !B.state.shipTypeId) return;
+      var err = chooser.querySelector("[data-fit-share-err]");
+      var asPublic = opt.getAttribute("data-fit-share-as") === "public";
+      var pubChk = document.getElementById("fit-public");
+      if (asPublic && pubChk) pubChk.checked = true;
+      chooser.querySelectorAll("[data-fit-share-as]").forEach(function (b) { b.disabled = true; });
+      saveFit(!asPublic).then(function (row) {
+        if (row && row.id && !row.isDraft) { openSaved(row, true); return; }
+        chooser.querySelectorAll("[data-fit-share-as]").forEach(function (b) { b.disabled = false; });
+        if (err) {
+          err.textContent = row && row.isDraft ? "Name the fit before sharing it." : "That fit couldn't be shared.";
+          err.hidden = false;
+        }
+      });
+    });
+    var shareNote = null;
+    try { shareNote = window.sessionStorage.getItem("fit-share-open"); } catch (e) { /* none */ }
+    if (shareNote) {
+      try { window.sessionStorage.removeItem("fit-share-open"); } catch (e) { /* none */ }
+      var shareBtn = document.getElementById("fit-share-btn");
+      if (shareBtn && shareBtn.hasAttribute("data-share-card") && shareNote === B.saveBtn.getAttribute("data-fit-local-id")) shareBtn.click();
+    }
   }
   var shareAnonBtn = document.getElementById("fit-share-anon");
   if (shareAnonBtn) {

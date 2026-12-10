@@ -139,15 +139,21 @@ ON CONFLICT (fit_id) DO UPDATE SET
   fit_updated_at = EXCLUDED.fit_updated_at, sde_stamp = EXCLUDED.sde_stamp,
   complete = EXCLUDED.complete, built_at = now(), body = EXCLUDED.body;
 
--- ListPublicFitsNeedingPages lists public fits whose stored page is
--- missing, built from an older version of the fit or of the static
--- data, or built incomplete more than ten minutes ago. Missing pages
--- come first, then the most recently updated fits.
+-- GetFittingPageSource reads what a public or link-shared fit's page
+-- is built from.
+-- name: GetFittingPageSource :one
+SELECT id, items_json, updated_at FROM local_fittings
+WHERE id = $1 AND (is_public OR share_token <> '') AND NOT is_draft;
+
+-- ListPublicFitsNeedingPages lists public and link-shared fits whose
+-- stored page is missing, built from an older version of the fit or
+-- of the static data, or built incomplete more than ten minutes ago.
+-- Missing pages come first, then the most recently updated fits.
 -- name: ListPublicFitsNeedingPages :many
 SELECT lf.id, lf.items_json, lf.updated_at
 FROM local_fittings lf
 LEFT JOIN public_fit_pages p ON p.fit_id = lf.id
-WHERE (lf.is_public OR lf.is_anonymous) AND NOT lf.is_draft
+WHERE (lf.is_public OR lf.share_token <> '') AND NOT lf.is_draft
   AND (p.fit_id IS NULL
     OR p.fit_updated_at <> lf.updated_at
     OR p.sde_stamp <> sqlc.arg(sde_stamp)::text

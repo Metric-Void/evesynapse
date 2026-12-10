@@ -37,6 +37,28 @@ func (q *Queries) DeleteExpiredAnonymousFittings(ctx context.Context, lastViewed
 	return result.RowsAffected(), nil
 }
 
+const ensureFittingShareToken = `-- name: EnsureFittingShareToken :one
+UPDATE local_fittings
+SET share_token = CASE WHEN share_token = '' THEN $1::text ELSE share_token END
+WHERE id = $2 AND user_id = $3 AND NOT is_draft
+RETURNING share_token
+`
+
+type EnsureFittingShareTokenParams struct {
+	Token  string `json:"token"`
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+}
+
+// EnsureFittingShareToken gives a pilot's saved fit its share link
+// token, once: a fit that has one keeps it. Returns the token.
+func (q *Queries) EnsureFittingShareToken(ctx context.Context, arg EnsureFittingShareTokenParams) (string, error) {
+	row := q.db.QueryRow(ctx, ensureFittingShareToken, arg.Token, arg.ID, arg.UserID)
+	var share_token string
+	err := row.Scan(&share_token)
+	return share_token, err
+}
+
 const getFittingAnonymousOwner = `-- name: GetFittingAnonymousOwner :one
 SELECT user_id FROM fitting_anonymous_owner WHERE id = 1
 `
@@ -53,7 +75,7 @@ SELECT lf.id, lf.user_id, lf.name, lf.ship_type_id, lf.items_json, lf.updated_at
        lf.view_count, lf.total_price, lf.rating_count, lf.rating_sum,
        ''::text AS author_name
 FROM local_fittings lf
-WHERE lf.share_token = $1 AND lf.is_anonymous = true AND NOT lf.is_draft
+WHERE lf.share_token = $1 AND lf.share_token <> '' AND NOT lf.is_draft
 `
 
 type GetFittingByShareTokenRow struct {
@@ -70,6 +92,8 @@ type GetFittingByShareTokenRow struct {
 	AuthorName  string    `json:"author_name"`
 }
 
+// GetFittingByShareToken reads a link-only fit: an anonymous one, or
+// a signed-in pilot's saved fit they shared by link.
 func (q *Queries) GetFittingByShareToken(ctx context.Context, shareToken string) (GetFittingByShareTokenRow, error) {
 	row := q.db.QueryRow(ctx, getFittingByShareToken, shareToken)
 	var i GetFittingByShareTokenRow

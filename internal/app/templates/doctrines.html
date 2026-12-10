@@ -42,7 +42,7 @@
   {{if .Description}}<p class="co-dim doctrine-clip">{{.Description}}</p>{{end}}
   {{if .Fits}}
   <ul class="row-list doctrine-fits">
-    {{range .Fits}}<li><span><a href="/fittings/?doctrine={{.ID}}#fit-editor">{{.Name}}</a> <small>{{.Ship}}</small></span>{{if .Role}}<span class="doctrine-role"><span class="fl-swatch {{roleClass .Role}}" aria-hidden="true"></span>{{.Role}}</span>{{end}}</li>
+    {{range .Fits}}<li><span><a href="/fittings/?doctrine={{.ID}}">{{.Name}}</a> <small>{{.Ship}}</small></span>{{if .Role}}<span class="doctrine-role"><span class="fl-swatch {{roleClass .Role}}" aria-hidden="true"></span>{{.Role}}</span>{{end}}</li>
     {{end}}
   </ul>
   {{else}}

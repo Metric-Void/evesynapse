@@ -61,11 +61,25 @@
   {{if .FitEditor.EVECharID}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-save-eve" data-fit-eve-char="{{.FitEditor.EVECharID}}" title="Save this fit to {{.FitEditor.EVECharName}}'s in-game fittings">Save to EVE</button>{{end}}
   {{if not .FitEditor.Anonymous}}<button type="button" class="btn fit-head-sec fit-stripsec" data-fit-import-open title="Paste a fit as EFT text">Import</button>{{end}}
   <button type="button" class="btn fit-head-sec fit-stripsec" id="fit-export-btn" title="Copy this fit as EFT text, ready to paste into EVE or any fitting tool">Copy EFT</button>
-  {{with .FitEditor.ShareCard}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-share-btn" data-share-card="{{.ID}}" aria-haspopup="dialog" title="Preview this fit's share card and pass it on"{{if not .Image}} hidden{{end}}>Share</button>{{end}}
+  {{$choose := and (not .FitEditor.Anonymous) (moduleOn "publicfits")}}{{with .FitEditor.ShareCard}}<button type="button" class="btn fit-head-sec fit-stripsec" id="fit-share-btn"{{if .Image}} data-share-card="{{.ID}}"{{else if $choose}} data-open-modal="fit-share-choose"{{end}} data-fit-share-id="{{.ID}}"{{with $.FitEditor.ShareToken}} data-fit-link-page="/fittings/share/{{.}}/"{{end}} aria-haspopup="dialog" title="Share this fit"{{if not (or .Image $choose)}} hidden{{end}}>Share</button>{{end}}
   <span class="fit-saved" id="fit-saved-at" hidden></span>
   </span>
   <button type="button" class="fit-head-toggle fit-shiponly" data-fit-head-toggle aria-expanded="false" aria-haspopup="dialog" aria-controls="fit-headsheet">Tags and sharing</button>
 </div>
+{{/* Share on a fit with no page of its own yet: list it in the
+   public fits, or give it a link only its holders can open
+   (fitsave.js saves it either way, then shows its share card). */}}
+{{if and (not .FitEditor.Anonymous) (moduleOn "publicfits")}}<div class="modal-backdrop" id="fit-share-choose" hidden>
+  <div class="modal fit-share-choose" role="dialog" aria-modal="true" aria-labelledby="fit-share-choose-h">
+    <div class="modal-head"><h2 id="fit-share-choose-h">Share this fit</h2><button type="button" class="modal-close" data-close-modal aria-label="Close">&#215;</button></div>
+    <p class="prose">Sharing saves the fit and gives it a page. Choose who can find it.</p>
+    <div class="fit-share-opts">
+      <button type="button" class="btn fit-share-opt" data-fit-share-as="public"><b>List in public fits</b><small>Anyone can find it in the public loadouts browser.</small></button>
+      <button type="button" class="btn fit-share-opt" data-fit-share-as="link"><b>Only people with the link</b><small>The public browser never lists it.</small></button>
+    </div>
+    <p class="fit-share-err" data-fit-share-err role="status" hidden></p>
+  </div>
+</div>{{end}}
 {{/* Phones: Tags and sharing opens this modal, and fit.js moves the
    head's secondary controls (tags, description, the public switch,
    the save to EVE, import, copy and share buttons) into it while it

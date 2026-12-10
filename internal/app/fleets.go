@@ -999,7 +999,7 @@ func (app *Application) renderFleet(w http.ResponseWriter, r *http.Request, op d
 			}
 			for i := range fits {
 				if open[fits[i].id] {
-					fits[i].Href = "/fittings/?doctrine=" + strconv.FormatInt(fits[i].id, 10) + "#fit-editor"
+					fits[i].Href = "/fittings/?doctrine=" + strconv.FormatInt(fits[i].id, 10)
 				}
 			}
 		}

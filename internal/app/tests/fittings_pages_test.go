@@ -72,7 +72,7 @@ func TestFittingsPagesSplit(t *testing.T) {
 	apptest.MustContain(t, "/fittings/saved/", body,
 		`id="fit-esi-list"`, "Alpha Rifter", "Rifter",
 		"Medium Shield Extender I", "Medium slots",
-		"esi=42#fit-editor", "Training plan for this fit",
+		`esi=42"`, "Training plan for this fit",
 	)
 	if strings.Contains(body, `id="fit-editor"`) {
 		t.Errorf("saved-fits page embeds the simulator")

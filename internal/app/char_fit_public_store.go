@@ -84,7 +84,7 @@ func (app *Application) storePublicFitPage(ctx context.Context, fitID int64, ite
 // the fit public: the work lands on the owner's request, and the
 // page is ready for its first visitor.
 func (app *Application) storePublicFitPageNow(ctx context.Context, fitID int64) {
-	row, err := app.queries.GetPublicFitting(ctx, fitID)
+	row, err := app.queries.GetFittingPageSource(ctx, fitID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logging.Errorf("public fit %d: load for its page: %v", fitID, err)

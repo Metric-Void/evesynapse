@@ -254,7 +254,7 @@ func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64
 	moved := map[int64]bool{}
 
 	if v.IsShip {
-		v.WorkbenchURL = "/fittings/?ship=" + strconv.FormatInt(typeID, 10) + "#fit-editor"
+		v.WorkbenchURL = "/fittings/?ship=" + strconv.FormatInt(typeID, 10)
 		for _, s := range shipSlotAttrs {
 			if s.id == 0 {
 				var parts []string

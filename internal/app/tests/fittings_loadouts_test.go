@@ -73,7 +73,7 @@ func TestMyLoadoutsSourcesAndOwnerEdit(t *testing.T) {
 	apptest.MustContain(t, "/fittings/saved/", body,
 		"Harbor Public Rifter", "Harbor Private Rifter", "Alpha Rifter",
 		`<span class="l-stat-label">Public</span><span class="l-stat-value">1</span>`, `<span class="l-stat-label">EveSynapse</span><span class="l-stat-value">2</span>`, `<span class="l-stat-label">EVE account</span><span class="l-stat-value">1</span>`,
-		fmt.Sprintf("/fittings/?local=%d#fit-editor", publicFit.ID),
+		fmt.Sprintf(`/fittings/?local=%d"`, publicFit.ID),
 		fmt.Sprintf("/fittings/public/fit/%d/", publicFit.ID),
 		// The training-plan glyph rides on both fit sources.
 		fmt.Sprintf("/skills/plans/fit?character=90000001&amp;local=%d", publicFit.ID),
@@ -116,7 +116,7 @@ func TestMyLoadoutsSourcesAndOwnerEdit(t *testing.T) {
 	// path, and tells a visitor the copy story instead.
 	_, body = apptest.GetPage(t, rig, cookie, fmt.Sprintf("/fittings/public/fit/%d/", publicFit.ID))
 	apptest.MustContain(t, "own public page", body,
-		"This is your fit", fmt.Sprintf("/fittings/?local=%d#fit-editor", publicFit.ID))
+		"This is your fit", fmt.Sprintf(`/fittings/?local=%d"`, publicFit.ID))
 	_, body = apptest.GetPage(t, rig, cookie, fmt.Sprintf("/fittings/public/fit/%d/", strangerFit.ID))
 	apptest.MustContain(t, "stranger public page", body, "make your own copy")
 }
@@ -217,8 +217,8 @@ func TestMyLoadoutsDeleteSavedFit(t *testing.T) {
 			"id":   {"0"},
 			"next": {bad},
 		})
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/fittings/#fit-editor" {
-			t.Errorf("unsafe next %q: status %d location %q, want /fittings/#fit-editor", bad, rec.Code, rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/fittings/" {
+			t.Errorf("unsafe next %q: status %d location %q, want /fittings/", bad, rec.Code, rec.Header().Get("Location"))
 		}
 	}
 

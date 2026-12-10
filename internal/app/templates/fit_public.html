@@ -9,9 +9,11 @@
 {{if not .Shared}}<p class="browse-back"><a href="/fittings/public/">← Public fits</a></p>{{end}}
 <div class="fit-pubhead">
   <section class="l-panel fit-pubmeta" aria-label="About this fit">
+    {{with .ShareCard}}<button type="button" class="btn fp-sharebtn" data-share-card="{{.ID}}" aria-haspopup="dialog">Share</button>{{end}}
     {{if .Card.ShipTypeID}}<img class="fp-ship" src="{{typeRender .Card.ShipTypeID 128}}" width="96" height="96" alt="">{{end}}
     <div class="fp-id">
-      <p class="fp-ship-line">{{publicItemLink .Card.ShipTypeID .Card.Ship}}{{if .Card.Hull}} <small>{{.Card.Hull}}</small>{{end}}{{if .Card.Author}} <span class="fp-by">by {{.Card.Author}}</span>{{end}}</p>
+      <p class="fp-ship-line">{{publicItemLink .Card.ShipTypeID .Card.Ship}}{{if .Card.Hull}} <small>{{.Card.Hull}}</small>{{end}}</p>
+      {{if .Card.Author}}<p class="fp-author">{{if .Card.AuthorID}}<img class="fp-author-pic" src="{{portrait .Card.AuthorID 64}}" width="32" height="32" alt="" loading="lazy">{{end}}<span>Fit by {{charLink $.ViewerChars .Card.AuthorID .Card.Author}}</span></p>{{end}}
       {{if .Description}}<p class="fp-desc">{{.Description}}</p>{{end}}
       {{if .Card.Tags}}<p class="tag-row">{{range .Card.Tags}}<a href="/fittings/public/?tag={{.}}">#{{.}}</a> {{end}}</p>{{end}}
       <dl class="pb-nums">
@@ -78,7 +80,7 @@
 
 </section>
 
-{{if .Shared}}<p class="hint">This fit was shared by link and is read-only here.</p>{{else if .Card.Mine}}<p class="hint">This is your fit. Open it in the <a href="/fittings/?local={{.Card.ID}}#fit-editor">fitting tool</a> to edit it; saving updates this page.</p>{{else}}<p class="hint">Open in the <a href="/fittings/?public={{.Card.ID}}#fit-editor">fitting tool</a> to simulate it with your skills or make your own copy.</p>{{end}}
+{{if .Shared}}<p class="hint">This fit was shared by link and is read-only here.</p>{{else if .Card.Mine}}<p class="hint">This is your fit. Open it in the <a href="/fittings/?local={{.Card.ID}}">fitting tool</a> to edit it; saving updates this page.</p>{{else}}<p class="hint">Open in the <a href="/fittings/?public={{.Card.ID}}">fitting tool</a> to simulate it with your skills or make your own copy.</p>{{end}}
 {{end}}
 </div>
 {{end}}

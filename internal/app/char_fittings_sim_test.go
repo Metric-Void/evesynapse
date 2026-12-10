@@ -356,6 +356,31 @@ func TestFitLocalSaveListDelete(t *testing.T) {
 	}
 }
 
+// TestFitShareLinkStaysUnlisted: a saved fit shared by link opens
+// at its link and never shows in the public fits browser.
+func TestFitShareLinkStaysUnlisted(t *testing.T) {
+	app, cookie := fitTestApp(t)
+	code, body := postFitJSON(t, app, cookie, "/fittings/save/",
+		`{"name":"Linked Only","shareLink":true,"fit":{"name":"Linked Only","shipTypeId":1001,"items":[{"typeId":3001,"qty":1}]}}`)
+	if code != http.StatusOK {
+		t.Fatalf("save status = %d, body %q", code, body)
+	}
+	var saved struct {
+		ShareURL string `json:"shareUrl"`
+	}
+	if err := json.Unmarshal([]byte(body), &saved); err != nil || !strings.HasPrefix(saved.ShareURL, "/fittings/share/") {
+		t.Fatalf("save response = %q, want a share link", body)
+	}
+	code, body = getPage(t, app, cookie, saved.ShareURL)
+	if code != http.StatusOK || !strings.Contains(body, "Linked Only") {
+		t.Fatalf("share link status = %d, fit missing from the page", code)
+	}
+	_, body = getPage(t, app, cookie, "/fittings/public/?q=Linked")
+	if strings.Contains(body, "Linked Only") {
+		t.Error("a link-only fit is listed in the public fits browser")
+	}
+}
+
 // TestFitBuildVisual: the visual fit precomputes one circle per
 // slot on arcs around the ship, filled circles carrying modules,
 // positions inside the box with highs on top and lows below.

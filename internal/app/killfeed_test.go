@@ -271,7 +271,7 @@ func TestKillboardPages(t *testing.T) {
 
 	// The lost fitting opens in the workbench from the kill page;
 	// a private kill's fitting is never handed out.
-	if !strings.Contains(page, `href="/fittings/?kill=700001#fit-editor"`) {
+	if !strings.Contains(page, `href="/fittings/?kill=700001"`) {
 		t.Errorf("the kill page offers no link that opens its fitting in the workbench")
 	}
 	if eft, ok := app.KillFitEFT(ctx, 700001); !ok || !strings.HasPrefix(eft, "[") {

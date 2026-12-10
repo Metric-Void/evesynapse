@@ -153,6 +153,7 @@ type PublicFitCard struct {
 	ShipTypeID  int64
 	Hull        string
 	Author      string
+	AuthorID    int64 // the author's character, 0 where the page doesn't show it
 	Mine        bool
 	Stars       float64
 	StarCount   int64
@@ -187,10 +188,10 @@ func PublicFitCardOf(row db.ListPublicFitsRow, userID int64) PublicFitCard {
 	if card.Mine {
 		// A public fit is a saved fit made public: the author's own
 		// adds to a doctrine as one of their saved fits.
-		card.OpenToolURL = "/fittings/?local=" + id + "#fit-editor"
+		card.OpenToolURL = "/fittings/?local=" + id
 		card.AddField = "fit"
 	} else {
-		card.OpenToolURL = "/fittings/?public=" + id + "#fit-editor"
+		card.OpenToolURL = "/fittings/?public=" + id
 		card.AddField = "public"
 	}
 	if card.PriceKnown {

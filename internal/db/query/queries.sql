@@ -495,7 +495,7 @@ WHERE user_id = $1
 ORDER BY updated_at DESC, id DESC
 LIMIT 100;
 -- name: GetLocalFitting :one
-SELECT id, user_id, name, ship_type_id, items_json, is_public, is_draft, created_at, updated_at FROM local_fittings
+SELECT id, user_id, name, ship_type_id, items_json, is_public, is_draft, created_at, updated_at, share_token FROM local_fittings
 WHERE id = $1 AND user_id = $2;
 -- name: UpdateLocalFitting :exec
 UPDATE local_fittings
@@ -511,7 +511,8 @@ LIMIT 1;
 -- name: GetPublicFitting :one
 SELECT lf.id, lf.user_id, lf.name, lf.ship_type_id, lf.items_json, lf.updated_at,
        lf.view_count, lf.total_price, lf.rating_count, lf.rating_sum,
-       COALESCE((SELECT c.name FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), '')::text AS author_name
+       COALESCE((SELECT c.name FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), '')::text AS author_name,
+       COALESCE((SELECT c.character_id FROM characters c WHERE c.user_id = lf.user_id ORDER BY c.character_id LIMIT 1), 0)::bigint AS author_id
 FROM local_fittings lf
 WHERE lf.id = $1 AND lf.is_public AND NOT lf.is_draft;
 -- name: SearchLocalFittings :many

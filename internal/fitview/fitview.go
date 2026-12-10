@@ -1444,6 +1444,27 @@ type FitImplantEffect struct {
 // (base) to the fit with them, stat by stat, keeping the stats
 // that changed.
 func FitImplantEffects(base, with *fit.Result) []FitImplantEffect {
+	// The fit's main weapon group (turrets or launchers, the most
+	// DPS) carries the reach and application figures: hardwirings for
+	// range, tracking and explosions change those, not paper DPS.
+	var mainKind string
+	var mainType int64
+	best := 0.0
+	for _, w := range with.Weapons {
+		if (w.Kind == fit.ReachTurret || w.Kind == fit.ReachMissile) && w.DPS > best {
+			mainKind, mainType, best = w.Kind, w.TypeID, w.DPS
+		}
+	}
+	weapon := func(get func(fit.WeaponReach) float64) func(*fit.Result) float64 {
+		return func(r *fit.Result) float64 {
+			for _, w := range r.Weapons {
+				if w.Kind == mainKind && w.TypeID == mainType {
+					return get(w)
+				}
+			}
+			return 0
+		}
+	}
 	km := func(v float64) string {
 		if v >= 1000 {
 			return FitFmt1(v/1000) + " km"
@@ -1473,6 +1494,14 @@ func FitImplantEffects(base, with *fit.Result) []FitImplantEffect {
 		{"Cap use", func(r *fit.Result) float64 { return r.CapacitorDraw }, unit(FitFmt1, " GJ/s"), true},
 		{"Powergrid", func(r *fit.Result) float64 { return r.PowergridMax }, unit(FitFmt1, " MW"), false},
 		{"CPU", func(r *fit.Result) float64 { return r.CPUMax }, unit(FitFmt1, " tf"), false},
+		{"Powergrid used", func(r *fit.Result) float64 { return r.PowergridUsed }, unit(FitFmt1, " MW"), true},
+		{"CPU used", func(r *fit.Result) float64 { return r.CPUUsed }, unit(FitFmt1, " tf"), true},
+		{"Weapon optimal", weapon(func(w fit.WeaponReach) float64 { return w.Optimal }), km, false},
+		{"Weapon falloff", weapon(func(w fit.WeaponReach) float64 { return w.Falloff }), km, false},
+		{"Tracking", weapon(func(w fit.WeaponReach) float64 { return w.Tracking }), func(v float64) string { return fmt.Sprintf("%.4f rad/s", v) }, false},
+		{"Missile range", weapon(func(w fit.WeaponReach) float64 { return w.Range }), km, false},
+		{"Explosion radius", weapon(func(w fit.WeaponReach) float64 { return w.ExplosionRadius }), unit(FitFmt0, " m"), true},
+		{"Explosion velocity", weapon(func(w fit.WeaponReach) float64 { return w.ExplosionVelocity }), unit(FitFmt0, " m/s"), false},
 		{"Speed", func(r *fit.Result) float64 { return r.Velocity }, unit(FitFmt0, " m/s"), false},
 		{"Align time", func(r *fit.Result) float64 { return r.AlignSeconds }, unit(FitFmt1, " s"), true},
 		{"Signature radius", func(r *fit.Result) float64 { return r.SignatureRadius }, unit(FitFmt0, " m"), true},

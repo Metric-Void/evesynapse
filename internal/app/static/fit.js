@@ -1320,14 +1320,19 @@ if (typeof module !== "undefined" && module.exports) {
     return r;
   }
 
-  // The type icon a suggestion or Browse row leads with.
-  function suggestIcon(id) {
+  // The type icon a suggestion or Browse row leads with. A
+  // blueprint (its label's category, "Blueprint · ...") serves /bp,
+  // not /icon; a type with no picture at all (a SKIN) falls back to
+  // the item placeholder (swap.js trades data-fallback-src in).
+  function suggestIcon(id, label) {
     var img = document.createElement("img");
     img.className = "sug-icon";
     img.alt = "";
     img.loading = "lazy";
     img.draggable = false;
-    img.src = "https://images.evetech.net/types/" + id + "/icon?size=32";
+    img.setAttribute("data-fallback-src", "/static/img/item.svg");
+    var bp = /^Blueprint\b/.test(label || "");
+    img.src = "https://images.evetech.net/types/" + id + (bp ? "/bp" : "/icon") + "?size=32";
     return img;
   }
 
@@ -1389,7 +1394,7 @@ if (typeof module !== "undefined" && module.exports) {
         items.forEach(function (it) {
           var li = document.createElement("li");
           li.setAttribute("role", "option");
-          li.appendChild(suggestIcon(it.id));
+          li.appendChild(suggestIcon(it.id, it.label));
           var text = document.createElement("span");
           text.className = "sug-text";
           var name = document.createElement("span");
@@ -1501,7 +1506,7 @@ if (typeof module !== "undefined" && module.exports) {
   var searchFits = editor.hasAttribute("data-fit-search-fits");
   function openSavedFit(fit) {
     if (fit.mine) {
-      window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) + "#fit-editor" : "/fittings/?local=" + fit.id + "#fit-editor";
+      window.location.href = fit.isESI ? "/fittings/?esi=" + (-fit.id) : "/fittings/?local=" + fit.id;
       return;
     }
     fetch("/fittings/fork/", {
@@ -1511,7 +1516,7 @@ if (typeof module !== "undefined" && module.exports) {
     }).then(function (resp) {
       return resp.ok ? resp.json() : null;
     }).then(function (data) {
-      if (data && data.id) window.location.href = "/fittings/?local=" + data.id + "#fit-editor";
+      if (data && data.id) window.location.href = "/fittings/?local=" + data.id;
     }).catch(function () {});
   }
   function fitRow(f) {
@@ -2426,7 +2431,7 @@ if (typeof module !== "undefined" && module.exports) {
     if (it.cpu) li.setAttribute("data-cpu", fmtNum(it.cpu));
     if (it.pg) li.setAttribute("data-pg", fmtNum(it.pg));
     li._fitRow = it;
-    li.appendChild(suggestIcon(it.id));
+    li.appendChild(suggestIcon(it.id, it.label));
     var text = document.createElement("span");
     text.className = "sug-text";
     var name = document.createElement("span");
@@ -3406,12 +3411,23 @@ if (typeof module !== "undefined" && module.exports) {
     p.scrollIntoView({ block: "nearest" });
   }
   // The Share button opens the shared share dialog on the fit's
-  // card. It shows once the fit has a page of its own: saved and
-  // public, or shared by link; pointShare aims it at that page.
+  // card once the fit has a page of its own: public, or shared by
+  // link (data-fit-link-page). Until then a signed-in pilot's opens
+  // the chooser (fit-share-choose) and a signed-out visitor's hides.
+  // pointShare aims it at a page ("" for the link page or none).
   function pointShare(pagePath) {
     var btn = document.getElementById("fit-share-btn");
     if (!btn) return;
-    if (!pagePath) { btn.hidden = true; return; }
+    if (!pagePath) pagePath = btn.getAttribute("data-fit-link-page") || "";
+    if (!pagePath) {
+      btn.removeAttribute("data-share-card");
+      var chooser = document.getElementById("fit-share-choose");
+      if (chooser) btn.setAttribute("data-open-modal", "fit-share-choose");
+      btn.hidden = !chooser;
+      return;
+    }
+    btn.removeAttribute("data-open-modal");
+    btn.setAttribute("data-share-card", btn.getAttribute("data-fit-share-id") || "fit-share");
     btn.setAttribute("data-share-image", pagePath + "card.png");
     btn.setAttribute("data-share-download", pagePath + "card.png?download=1");
     btn.setAttribute("data-share-link", pagePath);

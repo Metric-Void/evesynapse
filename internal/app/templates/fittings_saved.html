@@ -37,11 +37,11 @@
     {{if .ShipTypeID}}<img class="fit-card-ship" src="{{typeRender .ShipTypeID 64}}" width="64" height="64" alt="" loading="lazy">{{end}}
     <div class="fit-card-body">
       {{if eq .Source "local"}}
-      <h4><a href="/fittings/?local={{.LocalID}}#fit-editor">{{.Name}}</a></h4>
+      <h4><a href="/fittings/?local={{.LocalID}}">{{.Name}}</a></h4>
       <p class="fit-card-line">{{itemSublink .ShipTypeID .ShipType}}</p>
       <p class="fit-card-line">{{if .IsPublic}}<span class="lo-src lo-src-public">Public</span>{{else}}<span class="lo-src">EveSynapse</span>{{end}}</p>
       {{else}}
-      <h4><a href="/fittings/?character={{$.Fittings.CharacterID}}&esi={{.FittingID}}#fit-editor">{{.Name}}</a></h4>
+      <h4><a href="/fittings/?character={{$.Fittings.CharacterID}}&esi={{.FittingID}}">{{.Name}}</a></h4>
       <p class="fit-card-line">{{itemSublink .ShipTypeID .ShipType}}</p>
       <p class="fit-card-line"><span class="lo-src lo-src-eve">EVE account</span></p>
       {{end}}
@@ -64,7 +64,7 @@
     </div>
     <div class="fit-card-actions">
       {{if eq .Source "local"}}
-      <a class="btn" href="/fittings/?local={{.LocalID}}#fit-editor">Open in fitting tool</a>
+      <a class="btn" href="/fittings/?local={{.LocalID}}">Open in fitting tool</a>
       <a href="/fittings/shopping/{{.LocalID}}/">Shopping list</a>
       {{if .IsPublic}}<a href="/fittings/public/fit/{{.LocalID}}/">Public page</a>{{end}}
       {{if and (moduleOn "skillplans") $.Fittings.CharacterID}}<a class="fit-plan-icon" href="/skills/plans/fit?character={{$.Fittings.CharacterID}}&amp;local={{.LocalID}}" title="Training plan for this fit" aria-label="Training plan for this fit">{{template "fitplanicon"}}</a>{{end}}
@@ -74,7 +74,7 @@
         <button type="submit" class="fit-delete-icon" title="Delete this fit" aria-label="Delete {{.Name}}">{{template "fitdeleteicon"}}</button>
       </form>
       {{else}}
-      <a class="btn" href="/fittings/?character={{$.Fittings.CharacterID}}&esi={{.FittingID}}#fit-editor">Open in fitting tool</a>
+      <a class="btn" href="/fittings/?character={{$.Fittings.CharacterID}}&esi={{.FittingID}}">Open in fitting tool</a>
       {{if moduleOn "skillplans"}}<a class="fit-plan-icon" href="/skills/plans/fit?character={{$.Fittings.CharacterID}}&amp;fitting={{.FittingID}}" title="Training plan for this fit" aria-label="Training plan for this fit">{{template "fitplanicon"}}</a>{{end}}
       {{end}}
     </div>
