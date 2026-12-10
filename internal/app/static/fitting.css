@@ -735,6 +735,10 @@ dialog.lo-delete-modal::backdrop {
 .fit-chip.drop-ok, .fit-slot-empty.drop-ok { border-color: var(--success); }
 .fit-chip.drop-dim, .fit-slot-empty.drop-dim { opacity: 0.45; }
 .fit-vslot.drop-over { box-shadow: 0 0 16px rgba(255, 184, 77, 0.9); }
+/* The closed cargo hold's corner button takes a drop like the open
+   window does. */
+.fit-vcorner.drop-ok { outline: 1px dashed var(--success); outline-offset: 2px; }
+.fit-vcorner.drop-over { outline: 2px solid var(--success); outline-offset: 1px; background: color-mix(in srgb, var(--success) 14%, var(--panel)); box-shadow: 0 0 18px color-mix(in srgb, var(--success) 35%, transparent); }
 /* A new module over the ring's face: it lands in its own rack. */
 /* A figure's glyph before its label in the stats column's lists. */
 .fit-kv dt > .fit-g { margin-right: 0.35rem; }

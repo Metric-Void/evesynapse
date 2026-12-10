@@ -4797,9 +4797,12 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 }
 /* What follows the pointer mid-drag: the module's icon, its name
    and fitting cost, and why the spot under it will not take it. */
+/* A manual popover in the top layer (fitdrag.js), placed at the
+   pointer. */
 .fit-drag-ghost {
-  position: fixed;
-  z-index: 200;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
   display: flex;
   align-items: center;
   gap: 0.5rem;
