@@ -16,7 +16,9 @@ import (
 
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/eveimg"
 	"evesynapse/internal/fitview"
+	"evesynapse/internal/holo"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
@@ -36,6 +38,18 @@ type itemSheetView struct {
 	SkillPilot   string // the signed-in pilot the marks are for; "" when none
 	WorkbenchURL string
 	Variations   *itemVariationsView
+	// ShipPic is a hull's picture for the first slot tile: set only for
+	// the info drawer (handleItemSheetJSON), since the item page shows
+	// the ship in its own head.
+	ShipPic *itemShipPic
+}
+
+// itemShipPic is a hull's render and, where the hull has one, its line
+// drawing; the page shows the drawing when its viewer turned the 3D
+// ship off (itemsheet.css).
+type itemShipPic struct {
+	Render string
+	Still  *holo.View
 }
 
 // ResistsView is the sheet's defense layers in the full layout, for
@@ -146,10 +160,34 @@ var (
 	shipSlotAttrs = []struct {
 		id    int64
 		label string
+		unit  string
+		bay   bool // shown only when the hull has one
 	}{
-		{14, "High slots"}, {13, "Mid slots"}, {12, "Low slots"}, {1154, "Rig slots"},
-		{102, "Turrets"}, {101, "Launchers"}, {283, "Drone bay"}, {1271, "Bandwidth"},
+		{14, "High slots", "", false}, {13, "Mid slots", "", false}, {12, "Low slots", "", false},
+		{1154, "Rig slots", "", false}, {102, "Turrets", "", false}, {101, "Launchers", "", false},
+		{283, "Drone bay", " m3", false}, {1271, "Bandwidth", " Mbit/s", false},
+		// Carriers' fighters and every specialty bay and hold a hull can have.
+		{2216, "Fighter tubes", "", true}, {0, "Fighter squadrons", "", true},
+		{2055, "Fighter hangar", " m3", true}, {912, "Fleet hangar", " m3", true},
+		{908, "Maintenance bay", " m3", true}, {3020, "Frigate escape bay", " m3", true},
+		{1549, "Fuel bay", " m3", true}, {1556, "Mining hold", " m3", true}, {3136, "Ice hold", " m3", true},
+		{1557, "Gas hold", " m3", true}, {1558, "Mineral hold", " m3", true}, {3227, "Asteroid hold", " m3", true},
+		{1559, "Salvage hold", " m3", true}, {1573, "Ammo hold", " m3", true},
+		{1653, "Planetary commodities hold", " m3", true}, {1646, "Command center hold", " m3", true},
+		{5646, "Colony resources hold", " m3", true}, {1560, "Ship hold", " m3", true},
+		{1561, "Small ship hold", " m3", true}, {1562, "Medium ship hold", " m3", true},
+		{1563, "Large ship hold", " m3", true}, {1564, "Industrial ship hold", " m3", true},
+		{5325, "Mobile depot hold", " m3", true}, {2675, "Subsystem hold", " m3", true},
+		{2657, "Booster hold", " m3", true}, {2467, "Corpse hold", " m3", true},
+		{1804, "Quafe hold", " m3", true}, {5944, "Expedition hold", " m3", true},
 	}
+	// fighterSquadAttrs are a carrier's squadron limits by size, shown
+	// together in the ship sheet's one Fighter squadrons tile (the
+	// id 0 entry above), as "4 Heavy / 3 Light".
+	fighterSquadAttrs = []struct {
+		id   int64
+		size string
+	}{{2219, "Heavy"}, {2217, "Light"}, {2218, "Support"}}
 	structureSlotAttrs = []struct {
 		id    int64
 		label string
@@ -218,19 +256,28 @@ func (app *Application) itemSheetViewFromSheet(ctx context.Context, typeID int64
 	if v.IsShip {
 		v.WorkbenchURL = "/fittings/?ship=" + strconv.FormatInt(typeID, 10) + "#fit-editor"
 		for _, s := range shipSlotAttrs {
+			if s.id == 0 {
+				var parts []string
+				for _, q := range fighterSquadAttrs {
+					moved[q.id] = true
+					if n, ok := sh.Value(q.id); ok && n > 0 {
+						parts = append(parts, itemsheet.Number(n)+" "+q.size)
+					}
+				}
+				if len(parts) > 0 {
+					v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: strings.Join(parts, " / ")})
+				}
+				continue
+			}
 			val, ok := sh.Value(s.id)
 			if !ok {
 				continue
 			}
 			moved[s.id] = true
-			text := itemsheet.Number(val)
-			switch s.id {
-			case 283:
-				text += " m3"
-			case 1271:
-				text += " Mbit/s"
+			if s.bay && val <= 0 {
+				continue
 			}
-			v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: text})
+			v.Slots = append(v.Slots, itemsheet.SlotTile{Label: s.label, Value: itemsheet.Number(val) + s.unit})
 		}
 	}
 	if v.IsStructure {
@@ -504,6 +551,9 @@ func (app *Application) handleItemSheetJSON(w http.ResponseWriter, r *http.Reque
 		w.Header().Del("ETag")
 		http.NotFound(w, r)
 		return
+	}
+	if v.IsShip {
+		v.ShipPic = &itemShipPic{Render: eveimg.TypeRender(typeID, 256), Still: holo.For(typeID, nil)}
 	}
 	out := itemSheetJSON{ID: sh.TypeID, Name: sh.Name, Group: sh.GroupName, URL: "/items/type/" + strconv.FormatInt(sh.TypeID, 10) + "/", Top: sheetTopRows(v)}
 	html, err := app.Fragment("itemsheet.html", "item-sheet", v)

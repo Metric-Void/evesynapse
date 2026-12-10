@@ -4,7 +4,7 @@ drift. ReadOnly keeps the look and drops every affordance: slots
 are plain spans with their tooltips, nothing adds, removes or
 retunes, and the root carries fit-ro for the read-only tooltips. */}}
 {{define "fit-workbench"}}
-{{if .ReadOnly}}<div class="fit-wb fit-ro">{{else}}<div class="fit-wb" data-fit-state="{{.StateJSON}}" data-fit-bandwidth="{{.DroneBWNum}}" data-fit-bay="{{.DroneBayNum}}" data-fit-tubes="{{.FighterTubesNum}}" data-fit-left="{{printf "%.2f" .CPULeftNum}},{{printf "%.2f" .PGLeftNum}},{{printf "%.0f" .CalLeftNum}}" data-fit-subsystems="{{if .SupportsSubsystems}}1{{else}}0{{end}}" data-fit-restricted='{{.RestrictedJSON}}'>{{end}}
+{{if .ReadOnly}}<div class="fit-wb fit-ro"{{if .ShipStills}} data-ship-stills{{end}}>{{else}}<div class="fit-wb"{{if .ShipStills}} data-ship-stills{{end}} data-fit-state="{{.StateJSON}}" data-fit-bandwidth="{{.DroneBWNum}}" data-fit-bay="{{.DroneBayNum}}" data-fit-tubes="{{.FighterTubesNum}}" data-fit-left="{{printf "%.2f" .CPULeftNum}},{{printf "%.2f" .PGLeftNum}},{{printf "%.0f" .CalLeftNum}}" data-fit-subsystems="{{if .SupportsSubsystems}}1{{else}}0{{end}}" data-fit-restricted='{{.RestrictedJSON}}'>{{end}}
 {{$problems := false}}{{if and .HasShip .Stats}}{{if .Stats.Problems}}{{$problems = true}}{{end}}{{end}}
 {{if or .DataNote $problems}}
 <div class="fit-top">
