@@ -2768,7 +2768,8 @@ if (typeof module !== "undefined" && module.exports) {
     if (tipEl && !tipPinned()) { showTip(slot, at); return; }
     tipOpenTimer = setTimeout(function () {
       tipOpenTimer = null;
-      if (tipHoverSlot !== slot || !slot.isConnected || (dragState && dragState.active)) return;
+      // A re-render in between clears tipHoverSlot (reanchorTip).
+      if (tipHoverSlot !== slot || (dragState && dragState.active)) return;
       showTip(slot, at);
     }, slot.classList.contains("fit-vslot") ? TIP_OPEN_RING_MS : TIP_OPEN_ROW_MS);
   });

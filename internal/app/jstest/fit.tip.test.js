@@ -361,13 +361,16 @@ class EEl {
 // A ring of slots like the workbench renders: a 544px visual,
 // slots 46px across on a 239px radius around its center.
 const RING = { size: 544, radius: 239, slot: 46 };
+// The workbench sits this far down the window, so a tooltip above a
+// top slot has room there (one past the window's top flips below).
+const PAGE_TOP = 160;
 
 function ringSlot(env, angleDeg, attrs) {
   const s = new EEl("button", env);
   const a = (angleDeg * Math.PI) / 180;
   const cx = RING.size / 2 + RING.radius * Math.cos(a);
   const cy = RING.size / 2 + RING.radius * Math.sin(a);
-  s.rect = { left: cx - RING.slot / 2, top: cy - RING.slot / 2, width: RING.slot, height: RING.slot };
+  s.rect = { left: cx - RING.slot / 2, top: PAGE_TOP + cy - RING.slot / 2, width: RING.slot, height: RING.slot };
   for (const k of Object.keys(attrs)) s.setAttribute(k, attrs[k]);
   return s;
 }
@@ -375,14 +378,14 @@ function ringSlot(env, angleDeg, attrs) {
 function buildWorkbench(env, ro) {
   const wb = new EEl("div", env);
   wb.className = ro ? "fit-wb fit-ro" : "fit-wb";
-  wb.rect = { left: 0, top: 0, width: 900, height: 700 };
+  wb.rect = { left: 0, top: PAGE_TOP, width: 900, height: 700 };
   wb.setAttribute("data-fit-state", JSON.stringify({
     name: "Fixture", shipTypeId: 1,
     items: [{ typeId: 100, qty: 1 }, { typeId: 200, qty: 1 }], charges: {},
   }));
   const visual = new EEl("div", env);
   visual.className = "fit-visual";
-  visual.rect = { left: 0, top: 0, width: RING.size, height: RING.size };
+  visual.rect = { left: 0, top: PAGE_TOP, width: RING.size, height: RING.size };
   wb.appendChild(visual);
   const filled = function (angle, typeID, name, idx) {
     const s = ringSlot(env, angle, {
@@ -520,6 +523,10 @@ function makeEditorEnv() {
 
 // Longer than the editor's tooltip close delay.
 const PAST_CLOSE = 480;
+// Longer than the editor's tooltip open delays: a ring slot's, and
+// a rack row's (its icon or name).
+const PAST_OPEN = 340;
+const PAST_ROW_OPEN = 540;
 
 test("an empty slot opens the Browse pane from anywhere on it, not just its border", function () {
   const env = makeEditorEnv();
@@ -578,9 +585,11 @@ test("moving from one module to the next keeps the next module's tooltip up", as
   const a = env.slot("Alpha Blaster");
   const b = env.slot("Beta Blaster");
   env.hover(null, a);
+  assert.equal(env.tips().length, 0, "the tooltip waits for the pointer to rest");
+  await delay(PAST_OPEN);
   assert.equal(env.tipName(), "Alpha Blaster");
   env.hover(a, b);
-  assert.equal(env.tipName(), "Beta Blaster");
+  assert.equal(env.tipName(), "Beta Blaster", "with one showing, the next shows at once");
   await delay(PAST_CLOSE);
   assert.equal(env.tips().length, 1, "A's close timer must not take B's tooltip down");
   assert.equal(env.tipName(), "Beta Blaster");
@@ -592,6 +601,7 @@ test("moving from one module to the next keeps the next module's tooltip up", as
 test("a state change re-anchors the open tooltip and leaves none orphaned", async function () {
   const env = makeEditorEnv();
   env.hover(null, env.slot("Alpha Blaster"));
+  await delay(PAST_OPEN);
   const overheat = env.tips()[0].querySelectorAll(".fit-tip-state").filter(function (b) {
     return b.textContent === "Overheat";
   })[0];
@@ -618,6 +628,7 @@ test("a state change re-anchors onto the swapped workbench's slot positions", as
   // and the re-anchor measures the new slot, not the old one.
   const env = makeEditorEnv();
   env.hover(null, env.slot("Alpha Blaster"));
+  await delay(PAST_OPEN);
   const overheat = env.tips()[0].querySelectorAll(".fit-tip-state").filter(function (b) {
     return b.textContent === "Overheat";
   })[0];
@@ -628,7 +639,7 @@ test("a state change re-anchors onto the swapped workbench's slot positions", as
   // the slot's top minus the gap and the tip's height (the stub's
   // 110 fallback).
   const placedTop = parseFloat(env.tips()[0].style.top);
-  const wantTop = Math.round(env.slot("Alpha Blaster").rect.top - 8 - 110);
+  const wantTop = Math.round(env.slot("Alpha Blaster").rect.top - PAGE_TOP - 8 - 110);
   assert.ok(Math.abs(placedTop - wantTop) <= 1,
     "the tooltip is placed from the slot's position, got top " +
     env.tips()[0].style.top + ", want about " + wantTop);
@@ -639,17 +650,18 @@ function overlaps(a, b) {
     a.top < b.top + b.height && b.top < a.top + a.height;
 }
 
-test("a ring tooltip covers no module, in the editor and on a public fit", function () {
+test("a ring tooltip covers no module, in the editor and on a public fit", async function () {
   const env = makeEditorEnv();
   const check = function (wb, slot, where) {
     const tip = findByClass(wb, "fit-tip")[0];
     assert.ok(tip, where + ": a tooltip is open");
-    const box = { left: parseFloat(tip.style.left), top: parseFloat(tip.style.top), width: 190, height: 110 };
+    const box = { left: parseFloat(tip.style.left), top: PAGE_TOP + parseFloat(tip.style.top), width: 190, height: 110 };
     for (const s of wb.querySelectorAll(".fit-vslot")) {
       assert.ok(!overlaps(box, s.rect), where + ": the tooltip for " + slot + " covers a slot at " + JSON.stringify(s.rect));
     }
   };
   env.hover(null, env.slot("Alpha Blaster"));
+  await delay(PAST_OPEN);
   check(env.wb(), "Alpha Blaster", "editor");
 
   // The public page: same workbench, read-only, no editor.
@@ -898,7 +910,11 @@ test("editor chips: clicking the row shows its tooltip and removes nothing", asy
   env.dispatch(name, "click");
   assert.equal(env.tips().length, 0, "a second click on the row hides the tooltip");
   env.dispatch(chip, "mouseover");
-  assert.equal(env.tips().length, 1, "hover shows the tooltip too");
+  await delay(PAST_ROW_OPEN);
+  assert.equal(env.tips().length, 0, "hovering the row's controls shows nothing");
+  env.dispatch(name, "mouseover");
+  await delay(PAST_ROW_OPEN);
+  assert.equal(env.tips().length, 1, "resting on the name shows the tooltip too");
   assert.equal(env.tipName(), "Alpha Blaster");
   env.dispatch(chip, "mouseout");
   await delay(PAST_CLOSE);
