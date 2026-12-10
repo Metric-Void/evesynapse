@@ -863,12 +863,16 @@ type CapCycle struct {
 	TypeID int64
 	Count  int
 	Need   float64
-	Inject float64
-	Cycle  float64
-	Clip   int
-	Reload float64
-	Layer  RepairLayer
-	Repair float64
+	// Drain and Transfer are another ship's neutralizer or nosferatu
+	// taking capacitor, and its transmitter giving it, each cycle.
+	Drain    float64
+	Transfer float64
+	Inject   float64
+	Cycle    float64
+	Clip     int
+	Reload   float64
+	Layer    RepairLayer
+	Repair   float64
 }
 
 // RepairLayer is the layer a local repairer works on.
@@ -1159,6 +1163,14 @@ type Result struct {
 	ShieldBoostRate float64 // HP/s from fitted shield boosters
 	ArmorRepairRate float64 // HP/s from fitted armor repairers
 	HullRepairRate  float64 // HP/s from fitted hull repairers
+	// Fleet effects: what other ships' remote repairers restore to
+	// each layer (HP/s), and capacitor their transmitters give and
+	// their neutralizers and nosferatus take (GJ/s).
+	IncomingShieldRate float64
+	IncomingArmorRate  float64
+	IncomingHullRate   float64
+	CapTransferRate    float64
+	CapDrainRate       float64
 
 	Velocity        float64 // m/s, with a fitted propulsion module running
 	Mass            float64 // kg, including plate mass additions

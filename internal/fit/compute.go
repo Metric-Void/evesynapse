@@ -35,6 +35,12 @@ func ComputeFleet(snap *Snapshot, shipTypeID int64, items []ItemInput, levels ma
 // as the system's; any other (a wormhole or incursion effect beacon)
 // acts through its own system effects.
 func ComputeEnv(snap *Snapshot, shipTypeID int64, items []ItemInput, levels map[int64]int, charges map[int64]int64, implants []int64, fleet []BuffValue, env int64) *Result {
+	return ComputeProjected(snap, shipTypeID, items, levels, charges, implants, fleet, env, nil)
+}
+
+// ComputeProjected is ComputeEnv with modules other ships run on the
+// fit (fleet effects, friendly and hostile; see projected.go).
+func ComputeProjected(snap *Snapshot, shipTypeID int64, items []ItemInput, levels map[int64]int, charges map[int64]int64, implants []int64, fleet []BuffValue, env int64, projected []ProjectedInput) *Result {
 	f := newFitting(snap, shipTypeID, levels)
 
 	// What is being computed: the hull, the pilot, and everything
@@ -43,6 +49,7 @@ func ComputeEnv(snap *Snapshot, shipTypeID int64, items []ItemInput, levels map[
 	f.addCharges(charges)
 	f.addSkills()
 	f.addImplants(implants)
+	f.addProjected(projected)
 	if weather := EnvBuffs(snap, env); len(weather) > 0 {
 		fleet = append(append([]BuffValue{}, fleet...), weather...)
 	} else {
@@ -54,6 +61,7 @@ func ComputeEnv(snap *Snapshot, shipTypeID int64, items []ItemInput, levels map[
 	// Every effect is bound to the attributes it modifies, and the
 	// attributes are folded to their final values.
 	f.bindModifiers()
+	f.bindProjected()
 	f.foldAttributes()
 	f.applyBuffs(fleet)
 	f.adaptReactiveHardeners()
@@ -62,6 +70,7 @@ func ComputeEnv(snap *Snapshot, shipTypeID int64, items []ItemInput, levels map[
 	// The statistics are read off the folded attributes.
 	f.resources()
 	f.slotsAndHardpoints()
+	f.projectedFlows()
 	f.capacitor()
 	f.offense()
 	f.fighterStats()
@@ -106,6 +115,9 @@ type fitting struct {
 	skills   map[int64]*entity
 	implants []*entity
 	beacon   *entity // the system effect beacon, nil when none
+	// projected is the modules other ships run on the fit (fleet
+	// effects); they are never fitted.
+	projected []*entity
 
 	// apps is every modifier bound to a target (bindModifiers).
 	apps []application
@@ -1038,7 +1050,9 @@ func (f *fitting) capacitor() {
 			res.CapCycles = append(res.CapCycles, cc)
 		}
 	}
-	net := res.CapacitorDraw - res.CapacitorInjection
+	// Other ships' neutralizers and transfers count like the fit's
+	// own draw and boosters.
+	net := res.CapacitorDraw - res.CapacitorInjection + res.CapDrainRate - res.CapTransferRate
 	if res.CapacitorCapacity > 0 && net > 0 {
 		if net <= res.CapacitorPeakRecharge {
 			res.CapacitorStable = true

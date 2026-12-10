@@ -145,6 +145,9 @@ type FitDoc struct {
 	Implants map[int]int64 `json:"implants,omitempty"`
 	// Boosts are fleet boosts acting on the fit (FitFleetBoosts).
 	Boosts []FitBoost `json:"boosts,omitempty"`
+	// Projected is the modules other ships run on the fit, friendly
+	// and hostile (fleet effects, FitProjectedRows).
+	Projected []FitProjected `json:"projected,omitempty"`
 	// Env is the system the fit is simulated in: a wormhole or
 	// incursion effect beacon, or an abyssal weather (FitEnvGroups);
 	// 0 for none.
@@ -183,6 +186,7 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		return
 	}
 	sanitizeBoosts(doc)
+	sanitizeProjected(doc)
 	if FitEnvName(doc.Env) == "" {
 		doc.Env = 0
 	}
@@ -575,10 +579,20 @@ func (v *FitSimView) ImplantsEdited() bool {
 	return false
 }
 
+// ProjectedModules counts the modules other ships run on the fit.
+func (v *FitSimView) ProjectedModules() int {
+	n := 0
+	for _, p := range v.Projected {
+		n += p.Count
+	}
+	return n
+}
+
 // ActiveEffects counts what acts on the fit from outside it: each
-// fleet boost, and the system effect when one is picked.
+// fleet boost, each fleet effect module, and the system effect when
+// one is picked.
 func (v *FitSimView) ActiveEffects() int {
-	n := len(v.Boosts)
+	n := len(v.Boosts) + v.ProjectedModules()
 	if v.Env != 0 {
 		n++
 	}
@@ -1544,6 +1558,12 @@ type FitStatsView struct {
 	CapPeak   string
 	CapDraw   string
 	CapInject string // capacitor boosters, empty without one
+	// CapDrained and CapGiven are other ships' neutralizers and
+	// nosferatus taking capacitor and their transmitters giving it;
+	// RemoteRep is their remote repair by layer. Each is "" without.
+	CapDrained string
+	CapGiven   string
+	RemoteRep  string
 	// The damage-at-range chart (FitRange): its data, the inline
 	// sparkline's points and the axis end; empty without damage.
 	RangeJSON  string
@@ -1745,6 +1765,10 @@ type FitSimView struct {
 	BuffsActing []string
 	// BoostDefault is the charge a new fleet boost starts with.
 	BoostDefault int64
+	// Projected is the fleet effect rows (modules other ships run on
+	// the fit) and ProjectedChoices the picker that adds one.
+	Projected        []FitProjectedRow
+	ProjectedChoices []FitProjectedGroup
 	// EnvGroups feeds the system effect picker; Env is the chosen
 	// environment, EnvName its label, and EnvEffects what it changes
 	// on this fit (empty when nothing).
@@ -1804,6 +1828,9 @@ func FitDocTypeIDs(doc *FitDoc) []int64 {
 		ids = append(ids, it.TypeID)
 	}
 	ids = append(ids, doc.LoadedCharges()...)
+	for _, p := range doc.Projected {
+		ids = append(ids, p.Type)
+	}
 	if doc.Env > 0 {
 		ids = append(ids, doc.Env)
 	}
@@ -1955,8 +1982,8 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 	if bursts != nil && len(bursts.Charges) > 0 {
 		view.BoostDefault = bursts.Charges[0].TypeID
 	}
-	if len(doc.Boosts) > 0 {
-		state, _ := json.Marshal(doc) // checked boosts
+	if len(doc.Boosts) > 0 || len(doc.Projected) > 0 {
+		state, _ := json.Marshal(doc) // checked boosts and fleet effects
 		view.StateJSON = string(state)
 	}
 	res := run.Compute(doc, doc.Charges)
@@ -1971,13 +1998,13 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 		view.BuffsActing = append(view.BuffsActing, w)
 	}
 	if len(implantIDs) > 0 {
-		base := fit.ComputeEnv(snap, doc.ShipTypeID, engineItems, levels, doc.Charges, nil, fleet, doc.Env)
+		base := fit.ComputeProjected(snap, doc.ShipTypeID, engineItems, levels, doc.Charges, nil, fleet, doc.Env, run.Projected)
 		view.ImplantEffects = FitImplantEffects(base, res)
 	}
 	view.EnvGroups, view.Env = FitEnvGroups(), doc.Env
 	if doc.Env > 0 {
 		view.EnvName = FitEnvName(doc.Env)
-		outside := fit.ComputeFleet(snap, doc.ShipTypeID, engineItems, levels, doc.Charges, implantIDs, fleet)
+		outside := fit.ComputeProjected(snap, doc.ShipTypeID, engineItems, levels, doc.Charges, implantIDs, fleet, 0, run.Projected)
 		view.EnvEffects = FitImplantEffects(outside, res)
 	}
 
@@ -1991,6 +2018,8 @@ func (app *Builder) BuildFitSimView(ctx context.Context, doc *FitDoc, pilotID in
 	}
 	view.ShipID = doc.ShipTypeID
 	view.ShipName = nameOf(doc.ShipTypeID)
+	view.Projected = FitProjectedRows(snap, doc, nameOf)
+	view.ProjectedChoices = app.FitProjectedChoices(ctx)
 	for _, s := range slots {
 		if s.TypeID > 0 {
 			s.Name = nameOf(s.TypeID)
@@ -2065,6 +2094,7 @@ type FitRun struct {
 	Bursts      *fit.BurstData
 	Fleet       []fit.BuffValue
 	BoostRows   []FitBoostRow
+	Projected   []fit.ProjectedInput // the fleet effects acting on the fit
 }
 
 // Compute runs the engine over the prepared fit with charges loaded
@@ -2076,7 +2106,7 @@ func (r *FitRun) Compute(doc *FitDoc, charges map[int64]int64) *fit.Result {
 // ComputeItems is Compute over other engine inputs for the same fit
 // (the run's own, changed).
 func (r *FitRun) ComputeItems(doc *FitDoc, items []fit.ItemInput, charges map[int64]int64) *fit.Result {
-	return fit.ComputeEnv(r.Snap, doc.ShipTypeID, items, r.Levels, charges, r.Implants, r.Fleet, doc.Env)
+	return fit.ComputeProjected(r.Snap, doc.ShipTypeID, items, r.Levels, charges, r.Implants, r.Fleet, doc.Env, r.Projected)
 }
 
 // LoadFitRun prepares doc for the engine, loading extra types into
@@ -2145,6 +2175,7 @@ func (app *Builder) LoadFitRun(ctx context.Context, doc *FitDoc, pilotID, cloneI
 	snap.Bursts = bursts
 	run.Bursts = bursts
 	run.Fleet, run.BoostRows = FitFleetBoosts(snap, doc, app.fitAllSkillIDs(ctx, snap))
+	run.Projected = fitProjectedInputs(snap, doc)
 	run.Snap = snap
 	return run, ""
 }
@@ -2798,6 +2829,22 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	if res.CapacitorInjection > 0 {
 		st.CapInject = "+" + FitFmt1(res.CapacitorInjection) + " GJ/s"
 	}
+	if res.CapDrainRate > 0 {
+		st.CapDrained = "-" + FitFmt1(res.CapDrainRate) + " GJ/s"
+	}
+	if res.CapTransferRate > 0 {
+		st.CapGiven = "+" + FitFmt1(res.CapTransferRate) + " GJ/s"
+	}
+	var reps []string
+	for _, r := range []struct {
+		layer string
+		rate  float64
+	}{{"Shield", res.IncomingShieldRate}, {"Armor", res.IncomingArmorRate}, {"Hull", res.IncomingHullRate}} {
+		if r.rate > 0 {
+			reps = append(reps, r.layer+" "+FitFmt1(r.rate)+" HP/s")
+		}
+	}
+	st.RemoteRep = strings.Join(reps, ", ")
 	if res.CapacitorStable {
 		st.CapStable = true
 		st.CapChipLabel = "Cap stable"
@@ -3025,8 +3072,18 @@ func tankLine(res *fit.Result) (name, rate, glyph string) {
 	if res.ArmorRepairRate > best {
 		best, name, glyph = res.ArmorRepairRate, "armor repair", "repair"
 	}
+	remote := res.IncomingShieldRate
 	if res.HullRepairRate > best {
 		best, name, glyph = res.HullRepairRate, "hull repair", "structure"
+		remote = res.IncomingHullRate
+	} else if res.ArmorRepairRate > shield {
+		remote = res.IncomingArmorRate
+	}
+	// Remote repair counts only on the layer the fit tanks with; on
+	// another layer it shows in the Defense panel alone.
+	if remote > 0 {
+		best += remote
+		name += " with remote repair"
 	}
 	return name, FitFmt1(best) + " HP/s", glyph
 }

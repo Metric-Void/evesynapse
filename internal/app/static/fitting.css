@@ -955,6 +955,26 @@ html.fit-dragging, html.fit-dragging * { -webkit-user-select: none; user-select:
   color: var(--text); background: var(--input-bg); border: 1px solid var(--glass-edge); border-radius: var(--r-sm);
 }
 .fit-env-effects { margin-top: 0.4rem; }
+/* Fleet effects: modules other ships run on the fit, one row each
+   (icon, name, how many, what they do, remove), then the picker. */
+.fit-proj { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--hairline); display: grid; gap: 0.35rem; }
+.fit-proj h5 {
+  margin: 0; font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.fit-proj-row {
+  display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto auto; align-items: center; gap: 0.2rem 0.5rem;
+  padding: 0.35rem 0.5rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--row-alt);
+  font-size: var(--fs-sm);
+}
+.fit-proj-row img { width: 1.5rem; height: 1.5rem; }
+.fit-proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-proj-n input {
+  width: 3.5rem; padding: 0.2rem 0.3rem; font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+  color: var(--text); background: var(--input-bg); border: 1px solid var(--glass-edge); border-radius: var(--r-sm);
+}
+.fit-proj-effect { grid-column: 2 / -1; grid-row: 2; font-size: var(--fs-xs); }
+.fit-proj-row.is-hostile { border-left: 2px solid var(--danger); }
 
 /* --- fighters ---
    The Fighters bay states its limits under the heading (launch

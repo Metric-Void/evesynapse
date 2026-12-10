@@ -110,7 +110,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
        JS they open centred). */}}
   <div class="fit-vcorners">
     {{if or (not .ReadOnly) .ImplantsUsed}}<button type="button" class="fit-vcorner fit-vc-tl" popovertarget="fit-win-implant" aria-haspopup="dialog" title="Implants: {{.ImplantsUsed}} of 10 slots filled" data-tip-hover data-tip-name="Implants" data-tip-sub="The clone's implants and this fit's changes" data-tip-lines="Slots filled|{{.ImplantsUsed}} of 10"><span class="fit-vc-head">{{template "fit-g" "implant"}}<span class="fit-vc-k">Implants</span></span><b>{{.ImplantsUsed}}/10</b></button>{{end}}
-    {{if or (not .ReadOnly) .Boosts .BuffsActing .EnvName}}<button type="button" class="fit-vcorner fit-vc-tr" popovertarget="fit-win-boosts" aria-haspopup="dialog" title="{{.ActiveEffects}} Active Effect{{if ne .ActiveEffects 1}}s{{end}}: fleet boosts and the system effect" data-tip-hover data-tip-name="Fleet boosts" data-tip-sub="Fleet boosts and the system effect acting on this fit" data-tip-lines="Fleet boosts|{{len .Boosts}};System effect|{{if .EnvName}}{{.EnvName}}{{else}}none{{end}}"><span class="fit-vc-head">{{template "fit-g" "boost"}}<span class="fit-vc-k">Effects</span></span><b>{{.ActiveEffects}} active</b></button>{{end}}
+    {{if or (not .ReadOnly) .Boosts .Projected .BuffsActing .EnvName}}<button type="button" class="fit-vcorner fit-vc-tr" popovertarget="fit-win-boosts" aria-haspopup="dialog" title="{{.ActiveEffects}} Active Effect{{if ne .ActiveEffects 1}}s{{end}}: fleet boosts, other ships' modules and the system effect" data-tip-hover data-tip-name="Fleet boosts and effects" data-tip-sub="Fleet boosts, other ships' modules and the system effect acting on this fit" data-tip-lines="Fleet boosts|{{len .Boosts}};Fleet effects|{{.ProjectedModules}};System effect|{{if .EnvName}}{{.EnvName}}{{else}}none{{end}}"><span class="fit-vc-head">{{template "fit-g" "boost"}}<span class="fit-vc-k">Effects</span></span><b>{{.ActiveEffects}} active</b></button>{{end}}
     {{range .BayGroups}}{{if eq .Key "cargo"}}<button type="button" class="fit-vcorner fit-vc-bl{{if .Over}} fit-over{{end}}" popovertarget="fit-win-cargo" aria-haspopup="dialog" title="Cargo hold: {{.Note}}" data-tip-hover data-tip-name="Cargo hold" data-tip-sub="Opens beside the ring; drag items in" data-tip-lines="In use|{{.Note}}{{if .Over}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "cargo"}}<span class="fit-vc-k">Cargo</span></span><b>{{.Short}}</b><span class="fit-vc-gauge"><span class="{{geo "w" .Fill}}"></span></span></button>{{end}}{{end}}
     {{if .ChargeSets}}<button type="button" class="fit-vcorner fit-vc-br{{if lt .ChargesLoaded .ChargeModules}} fit-vc-short{{end}}" popovertarget="fit-win-ammo" aria-haspopup="dialog" title="Charges: {{.ChargesLoaded}} of {{.ChargeModules}} modules loaded" data-tip-hover data-tip-name="Charges" data-tip-sub="What each weapon and module loads" data-tip-lines="Loaded|{{.ChargesLoaded}} of {{.ChargeModules}}{{if lt .ChargesLoaded .ChargeModules}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "charge"}}<span class="fit-vc-k">Charges</span></span><b>{{.ChargesLoaded}}/{{.ChargeModules}} loaded</b></button>{{end}}
   </div>
@@ -216,9 +216,9 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     </div>
     </section>
     {{end}}
-    {{if or (not .ReadOnly) .Boosts .BuffsActing .EnvName}}
+    {{if or (not .ReadOnly) .Boosts .Projected .BuffsActing .EnvName}}
     <section class="fit-win fit-win-wide" id="fit-win-boosts" popover aria-labelledby="fit-win-boosts-h">
-    <div class="fit-win-head">{{template "fit-g" "boost"}}<h2 id="fit-win-boosts-h">Fleet boosts</h2><span class="fit-win-fig">{{.ActiveEffects}} Active Effect{{if ne .ActiveEffects 1}}s{{end}}</span><button type="button" class="modal-close" popovertarget="fit-win-boosts" popovertargetaction="hide" aria-label="Close">&#215;</button></div>
+    <div class="fit-win-head">{{template "fit-g" "boost"}}<h2 id="fit-win-boosts-h">Fleet boosts and effects</h2><span class="fit-win-fig">{{.ActiveEffects}} Active Effect{{if ne .ActiveEffects 1}}s{{end}}</span><button type="button" class="modal-close" popovertarget="fit-win-boosts" popovertargetaction="hide" aria-label="Close">&#215;</button></div>
     <div class="fit-group fit-boost-group" data-fit-group="boosts">
       <h4><span>Fleet boosts</span></h4>
       {{range .Boosts}}
@@ -240,6 +240,22 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         {{if moduleOn "doctrines"}}<button type="button" class="fit-slot-empty fit-boost-add" data-fit-doctrine-boosts aria-expanded="false" aria-controls="fit-doctrine-boosts">+ Use a doctrine's boosts</button>{{end}}
       </div>
       {{if moduleOn "doctrines"}}<div class="fit-doctrine-boosts" id="fit-doctrine-boosts" data-fit-doctrine-list hidden></div>{{end}}{{end}}
+      {{if or (not $.ReadOnly) .Projected}}<div class="fit-proj">
+        <h5>Fleet effects</h5>
+        {{range .Projected}}
+        <div class="fit-proj-row{{if .Hostile}} is-hostile{{end}}">
+          <img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" draggable="false">
+          <a class="fit-proj-name" href="/items/type/{{.TypeID}}/">{{.Name}}</a>
+          {{if $.ReadOnly}}<span class="fit-proj-n">{{.Count}}x</span>{{else}}<label class="fit-proj-n"><span class="visually-hidden">How many {{.Name}}</span><input type="number" min="1" max="50" step="1" value="{{.Count}}" data-fit-proj-count="{{.Index}}"></label>{{end}}
+          <span class="fit-proj-effect {{if .Hostile}}fit-over{{else}}fit-good{{end}}">{{.Effect}}</span>
+          {{if not $.ReadOnly}}<button type="button" class="fit-chip-btn" data-fit-proj-remove="{{.Index}}" title="Remove {{.Name}}" aria-label="Remove {{.Name}}">×</button>{{end}}
+        </div>
+        {{end}}
+        {{if not $.ReadOnly}}<label class="fit-env-pick"><span>Modules other ships run on this fit, at their own figures</span><select data-fit-proj-add>
+          <option value="0">Add a module</option>
+          {{range .ProjectedChoices}}<optgroup label="{{.Name}}">{{range .Choices}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</optgroup>{{end}}
+        </select></label>{{end}}
+      </div>{{end}}
       {{if .BuffsActing}}<div class="fit-boost-acting"><h5>Acting on this fit</h5><ul>{{range .BuffsActing}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
       {{if $.ReadOnly}}{{if .EnvName}}<p class="fit-boost-ro"><b>System effect</b> {{.EnvName}}</p>{{end}}{{else}}
       <div class="fit-env">
@@ -297,6 +313,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         <div><dt class="k-shieldboost">{{template "fit-g" "shieldboost"}}Shield boosting</dt><dd data-fit-fig="shieldboost">{{.ShieldBoost}}</dd></div>
         <div><dt class="k-repair">{{template "fit-g" "repair"}}Armor repair</dt><dd data-fit-fig="armorrep">{{.ArmorRep}}</dd></div>
         {{if .HullRepOn}}<div><dt class="k-repair">{{template "fit-g" "repair"}}Hull repair</dt><dd data-fit-fig="hullrep">{{.HullRep}}</dd></div>{{end}}
+        {{if .RemoteRep}}<div><dt class="k-repair">{{template "fit-g" "repair"}}Remote repair</dt><dd>{{.RemoteRep}}</dd></div>{{end}}
       </dl>
     </section>
 
@@ -330,6 +347,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         <div><dt>Use</dt><dd data-fit-fig="capuse">{{.CapDraw}}</dd></div>
         {{- if .CapInject}}
         <div><dt>Boosters</dt><dd data-fit-fig="capinject">{{.CapInject}}</dd></div>
+        {{- end}}
+        {{- if .CapDrained}}
+        <div><dt>Neutralized</dt><dd class="fit-over">{{.CapDrained}}</dd></div>
+        {{- end}}
+        {{- if .CapGiven}}
+        <div><dt>Transferred in</dt><dd class="fit-good">{{.CapGiven}}</dd></div>
         {{- end}}
         {{- if .CapNosState}}
         <div><dt>With nosferatu</dt><dd>{{.CapNosState}}</dd></div>

@@ -50,7 +50,7 @@ func FitCap(res *fit.Result) (*FitCapData, string) {
 	// Repairers that run on charges alone use no capacitor.
 	cycles := make([]fit.CapCycle, 0, len(res.CapCycles))
 	for _, c := range res.CapCycles {
-		if c.Need > 0 || c.Inject > 0 {
+		if c.Need > 0 || c.Inject > 0 || c.Drain > 0 || c.Transfer > 0 {
 			cycles = append(cycles, c)
 		}
 	}
@@ -76,9 +76,11 @@ func FitCap(res *fit.Result) (*FitCapData, string) {
 		}
 		passive = append(passive, c)
 	}
-	end := fitCapHorizon(res, res.CapacitorDraw)
+	// Other ships' neutralizers and transfers act on both runs.
+	outside := res.CapDrainRate - res.CapTransferRate
+	end := fitCapHorizon(res, res.CapacitorDraw+outside)
 	if boosted {
-		end = math.Max(end, fitCapHorizon(res, res.CapacitorDraw-res.CapacitorInjection))
+		end = math.Max(end, fitCapHorizon(res, res.CapacitorDraw-res.CapacitorInjection+outside))
 	}
 	data := &FitCapData{End: end, Capacity: res.CapacitorCapacity, Peak: res.CapacitorPeakRecharge}
 	for i := 1; i <= fitCapSamples; i++ {
@@ -151,6 +153,13 @@ func fitCapRunFrom(key, label string, res *fit.Result, cycles []fit.CapCycle, en
 		for pass := 0; pass < 2; pass++ {
 			for i, c := range cycles {
 				if (pass == 0) != (c.Inject > 0) || t+1e-9 < next[i] {
+					continue
+				}
+				// Another ship's neutralizer or transmitter cycles on
+				// its own capacitor: it never waits for this one.
+				if c.Drain > 0 || c.Transfer > 0 {
+					level = math.Max(0, math.Min(capMax, level-c.Drain+c.Transfer))
+					next[i] += c.Cycle
 					continue
 				}
 				// A booster holds its charge until it fits rather than
