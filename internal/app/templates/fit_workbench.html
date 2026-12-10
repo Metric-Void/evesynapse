@@ -115,7 +115,15 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     {{range .BayGroups}}{{if and (eq .Key "drone") .Short}}<button type="button" class="fit-vcorner fit-vc-br{{if .Over}} fit-over{{end}}" popovertarget="fit-win-drone" aria-haspopup="dialog" title="Drones: {{.Short}}" data-tip-hover data-tip-name="Drones" data-tip-sub="{{.Note}}" data-tip-lines="In use|{{.Short}}{{if .Over}}|bad{{end}}"><span class="fit-vc-head">{{template "fit-g" "drones"}}<span class="fit-vc-k">Drones</span></span><b>{{.Short}}</b>{{if .Fill}}<span class="fit-vc-gauge"><span class="{{geo "w" .Fill}}"></span></span>{{end}}</button>{{end}}{{end}}
   </div>
 </div>
-{{with .Stats}}<div class="fit-tiles">{{range .Tiles}}<div class="fit-tile{{if .Over}} over{{end}}"><span>{{.Label}}</span><strong>{{.Value}}</strong></div>{{end}}</div>{{end}}
+{{/* Fitting under the ring, as a rack card: powergrid, CPU,
+     calibration and the hardpoints as bars, the slots in use beside
+     the heading. */}}
+{{with .Stats}}<section class="fit-group fit-fitting-group" aria-label="Fitting">
+  <h4><span>Fitting</span> <small class="fit-count prose-figs{{if .SlotsOver}} fit-over{{end}}">{{.SlotLine}}</small></h4>
+  <div class="fit-drone-gauges">
+    {{range .Gauges}}{{template "fit-gauge" .}}{{end}}
+  </div>
+</section>{{end}}
 </div>
 {{end}}
 <div class="fit-cols">
@@ -320,28 +328,6 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       </dl>
     </section>
 
-    <section class="fit-panel" aria-label="Fitting">
-      <h5>Fitting</h5>
-      <div class="fit-bar-row{{if .Powergrid.Over}} over{{else}} good{{end}}">
-        <span class="fit-bar-label k-powergrid">{{template "fit-g" "powergrid"}}Powergrid</span>
-        <span class="fit-bar"><span class="{{geo "w" .Powergrid.Pct}}"></span></span>
-        <span class="fit-bar-nums" data-fit-fig="pg">{{.Powergrid.Used}} of {{.Powergrid.Max}} ({{.Powergrid.Left}} left)</span>
-      </div>
-      <div class="fit-bar-row{{if .CPU.Over}} over{{else}} good{{end}}">
-        <span class="fit-bar-label k-cpu">{{template "fit-g" "cpu"}}CPU</span>
-        <span class="fit-bar"><span class="{{geo "w" .CPU.Pct}}"></span></span>
-        <span class="fit-bar-nums" data-fit-fig="cpu">{{.CPU.Used}} of {{.CPU.Max}} ({{.CPU.Left}} left)</span>
-      </div>
-      {{if ne .Calib.Max "0"}}<div class="fit-bar-row{{if .Calib.Over}} over{{else}} good{{end}}">
-        <span class="fit-bar-label k-calibration">{{template "fit-g" "calibration"}}Calibration</span>
-        <span class="fit-bar"><span class="{{geo "w" .Calib.Pct}}"></span></span>
-        <span class="fit-bar-nums" data-fit-fig="cal">{{.Calib.Used}} of {{.Calib.Max}} ({{.Calib.Left}} left)</span>
-      </div>{{end}}
-      <dl class="fit-kv">
-        <div><dt>Slots</dt><dd class="prose-figs {{if .SlotsOver}}fit-over{{else}}fit-good{{end}}">{{.SlotLine}}</dd></div>
-      </dl>
-    </section>
-
     <section class="fit-panel" aria-label="Capacitor">
       <h5>Capacitor <span class="fit-panel-side {{if .CapStable}}fit-good{{else}}fit-over{{end}}">{{.CapState}}{{if .CapJSON}} <button type="button" class="fit-panel-more" data-fit-cap-open aria-haspopup="dialog" title="The capacitor over time, with and without boosters">Details</button>{{end}}</span></h5>
       <dl class="fit-kv fit-kv-3">
@@ -500,3 +486,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
 
 {{/* One figure glyph from the shared defs (base.html, fg-*). */}}
 {{define "fit-g"}}<svg class="fit-g" viewBox="0 0 16 16" aria-hidden="true"><use href="#fg-{{.}}"/></svg>{{end}}
+
+{{/* One bar of the Fitting card: its glyph and label, the bar, and
+     used of max (the left over in its title). Fig is the figure key
+     an edit's change chip lands on. */}}
+{{define "fit-gauge"}}<div class="fit-bar-row fit-gauge-row{{if .Row.Over}} over{{else}} good{{end}}" title="{{.Row.Left}} left">
+  <span class="fit-bar-label k-{{.Glyph}}">{{template "fit-g" .Glyph}}{{.Row.Label}}</span>
+  <span class="fit-bar"><span class="{{geo "w" .Row.Pct}}"></span></span>
+  <span class="fit-bar-nums"{{if .Fig}} data-fit-fig="{{.Fig}}"{{end}}>{{.Row.Used}} / {{.Row.Max}}</span>
+</div>{{end}}

@@ -201,7 +201,7 @@ html.fit-full-open { overflow: hidden; }
       minmax(30rem, 34rem);
     grid-template-rows: minmax(0, 1fr) auto;
   }
-  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-cols > .fit-bays > :is(.fit-group, .fit-win-drone)) {
+  #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-cols > .fit-bays > .fit-group) {
     --fit-bay-cut: calc(var(--fit-bay-h) + 1.25rem);
   }
   #fit-editor.fit-full .fit-shipblock > .fit-wb:has(> .fit-top) { --fit-top-cut: 4.5rem; }
@@ -228,10 +228,7 @@ html.fit-full-open { overflow: hidden; }
     max-height: var(--fit-bay-h);
     overflow: hidden;
   }
-  /* In place, the drone window's bays take a column each. */
-  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > .fit-win-drone:not(:popover-open) { display: contents; }
-  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > :not([popover]),
-  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > .fit-win-drone:not(:popover-open) > .fit-group {
+  #fit-editor.fit-full .fit-wb > .fit-cols > .fit-bays > :not([popover]) {
     max-height: var(--fit-bay-h);
     min-height: 0;
     margin: 0;
@@ -320,10 +317,9 @@ html.js .fit-win:not(.is-placed) { visibility: hidden; }
 .fit-win-fig.fit-over { color: var(--v-bad, #ff7a5c); }
 .fit-win:popover-open > .fit-group { margin: 0; padding: 0.6rem 0.75rem 0.8rem; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .fit-win:popover-open > .fit-group > h4 { display: none; }
-/* The drone window (drones and fighters) also shows in place while
-   closed, as the bays under the ring always did, where the page
-   lists the bays: the three-column page and the phone's racks view
-   (fit.css). Elsewhere it opens only from its corner. */
+/* The drone window (drones and fighters) opens from its corner; on
+   the phone's racks view it also shows in place while closed, under
+   the racks (fit.css). */
 .fit-win-drone:not(:popover-open) {
   display: none; position: static; inset: auto;
   width: auto; height: auto; max-height: none; margin: 0; padding: 0;
@@ -384,7 +380,6 @@ html.js .fit-win:not(.is-placed) { visibility: hidden; }
   .fit-wb > .fit-cols > .fit-slots { grid-column: 1; grid-row: 1 / span 2; }
   .fit-wb > .fit-cols > .fit-stats { grid-column: 3; grid-row: 1 / span 2; }
   .fit-wb > .fit-cols > .fit-bays { grid-column: 2; grid-row: 2; }
-  .fit-wb > .fit-cols > .fit-bays > .fit-win-drone:not(:popover-open) { display: block; }
   .fit-wb:has(> .fit-top) { grid-template-rows: auto auto 1fr; }
   .fit-wb:has(> .fit-top) > .fit-center { grid-row: 2; }
   .fit-wb:has(> .fit-top) > .fit-cols > .fit-slots,

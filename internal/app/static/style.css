@@ -4248,13 +4248,12 @@ the page sideways. */
 .fit-problems strong { color: var(--v-bad, #ff7a5c); letter-spacing: 0.06em; text-transform: uppercase; font-size: var(--fs-xs); }
 .fit-problems ul { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
 .fit-problems li { padding: 0.1rem 0.5rem; border: 1px solid color-mix(in srgb, var(--v-bad, #c62f10) 50%, transparent); border-radius: var(--r-sm); font-size: var(--fs-xs); color: var(--v-bad-ink, #ffb09c); }
-/* Hardpoint tiles under the slot ring. */
-.fit-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; width: min(34rem, 100%); margin: 0.6rem auto 1rem; }
-.fit-tile { border: 1px solid #2a2a2a; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.25); padding: 0.35rem 0.5rem; text-align: center; }
-.fit-tile span { display: block; font-size: var(--fs-2xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-.fit-tile strong { font-variant-numeric: tabular-nums; color: var(--text-bright); }
-.fit-tile.over { border-color: color-mix(in srgb, var(--v-bad, #c62f10) 60%, transparent); }
-.fit-tile.over strong { color: var(--v-bad, #ff7a5c); }
+/* The Fitting card under the ring: a rack card of bars, as wide as
+   the ring's tiles were. */
+.fit-fitting-group { width: min(34rem, 100%); margin: 0.6rem auto 1rem; }
+.fit-fitting-group > h4 { flex-wrap: wrap; row-gap: 0.15rem; }
+.fit-fitting-group .fit-gauge-row .fit-bar-label { flex-basis: 7.25rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+.fit-fitting-group .fit-gauge-row .fit-bar-label > .fit-g { flex: none; width: 0.85rem; height: 0.85rem; }
 .fit-group { margin-bottom: 0.7rem; padding: 0.5rem 0.6rem 0.6rem; border: 1px solid #242424; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.18); }
 /* Slot group titles take the stat cards' title ink, so both sides
    of the workbench open their sections in one color. */

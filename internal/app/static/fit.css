@@ -38,7 +38,9 @@
      own contents, never the windows. */
   .fit-wb .fit-bays.fv-off { display: contents !important; }
   .fit-wb .fit-bays.fv-off > :not(.fit-win) { display: none !important; }
-  /* The racks view lists the drone bays in place under the racks. */
+  /* The racks view lists the drone bays in place under the racks,
+     and the Radial view's Fitting card carries the header's bars. */
+  .fit-wb:has(> .fit-center:not(.fv-off)) .fit-mhead-bars { display: none; }
   .fit-wb .fit-bays:not(.fv-off) > .fit-win-drone:not(:popover-open) { display: block; }
   /* The view tab bar carries Browse here, and Browse is a view
      of its own: the tree flows with the page instead of

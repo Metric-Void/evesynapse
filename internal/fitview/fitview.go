@@ -1545,10 +1545,12 @@ type FitResistCell struct {
 }
 
 // FitTile is one hardpoint tile under the slot ring.
-type FitTile struct {
-	Label string
-	Value string
-	Over  bool
+// FitGauge is one bar of the Fitting card: its glyph (fit-g), the
+// figure key an edit's change chip lands on ("" for none), the bar.
+type FitGauge struct {
+	Glyph string
+	Fig   string
+	Row   FitBarRow
 }
 
 // FitStatsView is the fitting stat panel, preformatted.
@@ -1641,8 +1643,11 @@ type FitStatsView struct {
 	SlotLine       string // "High 3/3 · Medium 2/3 · Low 1/2 · Rigs 0/3"
 	SlotsOver      bool
 	Calib          FitBarRow // calibration as a bar beside powergrid and CPU
-	Tiles          []FitTile // turrets, launchers, calibration under the ring
-	Problems       []string  // why the fit doesn't fit, one short line each
+	// Gauges are the Fitting card's bars under the ring: powergrid,
+	// CPU, then calibration and the turret and launcher hardpoints
+	// where the hull has any.
+	Gauges   []FitGauge
+	Problems []string // why the fit doesn't fit, one short line each
 	// Figures is the headline stats as numbers (JSON), so the
 	// editor can show what an edit moved and preview a candidate.
 	Figures string
@@ -3072,10 +3077,18 @@ func FitBuildStats(res *fit.Result) *FitStatsView {
 	st.Calib.Used = FitFmt0(res.CalibrationUsed)
 	st.Calib.Max = FitFmt0(res.CalibrationMax)
 	st.Calib.Left = FitFmt0(res.CalibrationMax - res.CalibrationUsed)
-	st.Tiles = []FitTile{
-		{"Turrets", fmt.Sprintf("%d / %d", res.TurretHardpointsUsed, res.TurretHardpoints), res.TurretHardpointsUsed > res.TurretHardpoints},
-		{"Launchers", fmt.Sprintf("%d / %d", res.LauncherHardpointsUsed, res.LauncherHardpoints), res.LauncherHardpointsUsed > res.LauncherHardpoints},
-		{"Calibration", st.Calibration, st.CalibOver},
+	// The card's bars read "used / max unit", the unit said once.
+	pg, cpu := st.Powergrid, st.CPU
+	pg.Used, cpu.Used = FitFmt1(res.PowergridUsed), FitFmt1(res.CPUUsed)
+	st.Gauges = []FitGauge{{"powergrid", "pg", pg}, {"cpu", "cpu", cpu}}
+	if res.CalibrationMax > 0 {
+		st.Gauges = append(st.Gauges, FitGauge{"calibration", "cal", st.Calib})
+	}
+	if res.TurretHardpoints > 0 || res.TurretHardpointsUsed > 0 {
+		st.Gauges = append(st.Gauges, FitGauge{"weapon", "", FitBar("Turrets", float64(res.TurretHardpointsUsed), float64(res.TurretHardpoints))})
+	}
+	if res.LauncherHardpoints > 0 || res.LauncherHardpointsUsed > 0 {
+		st.Gauges = append(st.Gauges, FitGauge{"charge", "", FitBar("Launchers", float64(res.LauncherHardpointsUsed), float64(res.LauncherHardpoints))})
 	}
 	layers := [][4]float64{
 		{ResistOf(res, 0, true), ResistOf(res, 1, true), ResistOf(res, 2, true), ResistOf(res, 3, true)},
