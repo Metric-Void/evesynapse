@@ -19,6 +19,13 @@
       </div>
       {{end}}
     </div>
+    {{template "contract-telemetry" .}}
+{{end}}
+
+{{/* The cards after the line appraisal: one mutaplasmid card per
+     abyssal line, or in the drawer the deal summary. The contract
+     page draws its own item list and then these. */}}
+{{define "contract-telemetry"}}{{$p := .}}
     {{if .Telemetry}}
     {{range .Telemetry}}
     <div class="cs-dcard cs-tel" id="cs-tel-{{$p.ContractID}}-{{.ItemID}}" data-ab-tel="{{.ItemID}}">

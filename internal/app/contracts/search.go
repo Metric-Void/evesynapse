@@ -683,7 +683,10 @@ func blueprintNote(it db.PubContractItem) string {
 	}
 	note := fmt.Sprintf("%s · ME %d · TE %d", kind, it.MaterialEfficiency.Int64, it.TimeEfficiency.Int64)
 	if it.Runs.Valid && it.Runs.Int64 > 0 {
-		note += fmt.Sprintf(" · %d runs", it.Runs.Int64)
+		note += fmt.Sprintf(" · %d run", it.Runs.Int64)
+		if it.Runs.Int64 != 1 {
+			note += "s"
+		}
 	}
 	return note
 }
@@ -2367,15 +2370,18 @@ func variantShortLabel(name string) string {
 // --- detail page -----------------------------------------------------------
 
 type detailLine struct {
-	Name      string
-	TypeID    int64
-	ItemID    int64 // the physical item's ID, 0 when the line is not a singleton
-	Qty       string
-	QtyNum    int64  // the raw quantity, for surfaces that print it unseparated
-	Group     string // the type's SDE group name, for the appraisal drawer's chip
-	Note      string // blueprint facts
-	UnitPrice string
-	LineValue string
+	Name   string
+	TypeID int64
+	ItemID int64 // the physical item's ID, 0 when the line is not a singleton
+	Qty    string
+	QtyNum int64  // the raw quantity, for surfaces that print it unseparated
+	Group  string // the type's SDE group name, for the appraisal drawer's chip
+	Note   string // blueprint facts
+	// Blueprint marks a blueprint line (its icon is the /bp
+	// picture: blueprints have no /icon), BPCopy a copy.
+	Blueprint, BPCopy bool
+	UnitPrice         string
+	LineValue         string
 	// Tier is the line's stored appraisal tier key and
 	// LineValueNum its stored figure: the expansion drawer
 	// phrases the basis from these, the detail page from
@@ -2524,13 +2530,17 @@ func (app *mod) handleContractDetail(w http.ResponseWriter, r *http.Request) {
 // chip, and the basis phrase the drawer prints at the
 // line's right.
 type panelLine struct {
-	Name    string
-	TypeID  int64
-	Qty     string // raw, unseparated, as the drawer prints it
-	Side    string // "Offered" | "Wanted"
-	Group   string // SDE group name for the chip, "" when unknown
-	BPNote  string // blueprint facts ("Copy · ME 10 · TE 20 · 40 runs"), "" for non-blueprints
-	RollTag string // "Roll 94/100" for a scored abyssal line
+	Name   string
+	TypeID int64
+	Qty    string // raw, unseparated, as the drawer prints it
+	Side   string // "Offered" | "Wanted"
+	Group  string // SDE group name for the chip, "" when unknown
+	BPNote string // blueprint facts ("Copy · ME 10 · TE 20 · 40 runs"), "" for non-blueprints
+	// QtyText is Qty with separators for the contract page;
+	// Blueprint and BPCopy pick the line's icon and tier pip.
+	QtyText           string
+	Blueprint, BPCopy bool
+	RollTag           string // "Roll 94/100" for a scored abyssal line
 	// AbItemID is an abyssal line's item ID when the drawer
 	// carries a telemetry card for it: the roll tag picks it.
 	AbItemID int64
@@ -2545,8 +2555,18 @@ type panelLine struct {
 	BasisText  string
 	BasisNote  string
 	BasisAmber bool
-	Priced     bool
-	Abyssal    *abyssalPanel
+	// Basis and Value are BasisText's two halves, the source's
+	// words and the figure, for the contract page's columns.
+	Basis, Value string
+	// ValueNum and QtyNum are the figures behind Value and
+	// QtyText, so the page can merge repeated lines.
+	ValueNum float64
+	QtyNum   int64
+	// ShowBasis is false on the contract page when the line's
+	// source is the list's common one, named once in its head.
+	ShowBasis bool
+	Priced    bool
+	Abyssal   *abyssalPanel
 	// Matched marks the line the reader's item search
 	// matched, pinned to the head of the drawer's list
 	// (see pinMatchedLines).
@@ -2558,6 +2578,80 @@ type panelLine struct {
 // range and every rolled attribute that moved. A contract
 // carries one per abyssal line; the line's roll tag picks
 // which one shows.
+// panelSide is one side of a contract's item list on its page.
+type panelSide struct {
+	Key, Heading string
+	Lines        []panelLine
+	Count        int // the contract's lines on this side, before merging
+}
+
+// panelSides splits the lines into what the reader gets and what
+// they give; a contract that wants nothing has one list, Items.
+func panelSides(lines []panelLine, wants bool) ([]panelSide, string) {
+	got := panelSide{Key: "offered", Heading: "Items"}
+	give := panelSide{Key: "wanted", Heading: "You give"}
+	if wants {
+		got.Heading = "You get"
+	}
+	// The source most priced lines share is named once, in the
+	// list head, and only the lines priced another way say so.
+	count, priced, common := map[string]int{}, 0, ""
+	for _, l := range lines {
+		if l.Priced {
+			priced++
+			count[l.Basis]++
+			if count[l.Basis] > count[common] {
+				common = l.Basis
+			}
+		}
+	}
+	if count[common]*2 < priced || priced < 2 {
+		common = ""
+	}
+	for _, l := range lines {
+		l.ShowBasis = l.Basis != common
+		side := &got
+		if l.Side == "Wanted" {
+			side = &give
+		}
+		side.Lines = mergeRepeatedLine(side.Lines, l)
+		side.Count++
+	}
+	var out []panelSide
+	for _, s := range []panelSide{got, give} {
+		if len(s.Lines) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out, common
+}
+
+// mergeRepeatedLine adds l to lines, folding it into an earlier
+// line of the same item priced the same way (a fitted ship's five
+// launchers read as one line of five; ten copies with the same ME,
+// TE and runs as one line of ten). Abyssal items, each its own
+// roll, and the reader's matched line keep their own rows.
+func mergeRepeatedLine(lines []panelLine, l panelLine) []panelLine {
+	plain := func(x panelLine) bool {
+		return x.Abyssal == nil && x.AbItemID == 0 && !x.Matched
+	}
+	if plain(l) {
+		for i := range lines {
+			m := &lines[i]
+			if plain(*m) && m.TypeID == l.TypeID && m.BPNote == l.BPNote && m.Basis == l.Basis && m.BasisNote == l.BasisNote && m.Priced == l.Priced {
+				m.QtyNum += l.QtyNum
+				m.QtyText = esi.FormatInt(m.QtyNum)
+				if m.Priced {
+					m.ValueNum += l.ValueNum
+					m.Value = formatShortISK(m.ValueNum)
+				}
+				return lines
+			}
+		}
+	}
+	return append(lines, l)
+}
+
 type telemetryView struct {
 	ItemID   int64               // the physical item ID, 0 when unknown
 	Name     string              // the mutated module's name
@@ -2581,6 +2675,12 @@ type panelView struct {
 	SourceLabel string // the valuation source the appraisal stands on
 	StateNote   string
 	Lines       []panelLine
+	// Sides is the contract page's item list: the offered lines,
+	// then the wanted ones, each under its heading.
+	Sides []panelSide
+	// CommonBasis is the value source most of the page's priced
+	// lines share, named once in the list head; "" when none does.
+	CommonBasis string
 	Telemetry   []telemetryView // one per abyssal line that carries rolls or a range
 	// Full marks the contract page's use of the cards (every
 	// roll and the estimate's words on each telemetry card).
@@ -2693,7 +2793,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			pl := panelLine{
 				Name: l.Name, TypeID: l.TypeID, Qty: strconv.FormatInt(l.QtyNum, 10),
 				Side: side, Group: l.Group, BPNote: l.Note, Abyssal: l.Abyssal,
-				Priced: l.LineValue != "",
+				Priced: l.LineValue != "", QtyText: l.Qty, QtyNum: l.QtyNum, Blueprint: l.Blueprint, BPCopy: l.BPCopy,
 			}
 			if l.Abyssal != nil && l.Abyssal.HasScore {
 				pl.RollTag = l.Abyssal.Rolled.ScoreTag()
@@ -2751,6 +2851,12 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			default:
 				pl.BasisText = module.TierLabel(l.Tier, "Forge") + ": " + formatShortISK(l.LineValueNum)
 			}
+			if pl.Priced {
+				pl.Value, pl.ValueNum = formatShortISK(l.LineValueNum), l.LineValueNum
+				pl.Basis = strings.TrimSuffix(pl.BasisText, ": "+pl.Value)
+			} else {
+				pl.Basis = pl.BasisText
+			}
 			if l.Tier != "" && l.Tier != module.AppraisalTierUnpriced {
 				tiers[l.Tier] = true
 			}
@@ -2761,6 +2867,7 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 	addLines(dv.Wanted, "Wanted")
 	out.SingleCol = full && len(out.Telemetry) == 0
 	out.Lines = pinMatchedLines(out.Lines, pin)
+	out.Sides, out.CommonBasis = panelSides(out.Lines, len(dv.Wanted) > 0)
 	out.SourceLabel = drawerSourceLabel(row.Type, tiers)
 
 	// The execution summary: the effective cost (the reward
@@ -3251,6 +3358,7 @@ func (app *mod) detailLine(ctx context.Context, it db.PubContractItem, abyssal m
 		Group:  groups[it.TypeID],
 		Note:   blueprintNote(it),
 	}
+	line.Blueprint, line.BPCopy = it.MaterialEfficiency.Valid, it.IsBlueprintCopy
 	if it.ItemID.Valid {
 		line.ItemID = it.ItemID.Int64
 	}
