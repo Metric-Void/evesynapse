@@ -571,6 +571,12 @@ func TestAbyssalScoringPassEndToEnd(t *testing.T) {
 	if ab.EstValue.Float64 <= 300e6 || ab.EstValue.Float64 >= 2e9 {
 		t.Errorf("estimate = %v, want between the faction (300m) and officer (2b) rungs", ab.EstValue.Float64)
 	}
+	// The estimate lands in the item's value history as today's row.
+	var histValue float64
+	if err := app.pool.QueryRow(ctx, `SELECT value FROM abyssal_item_values_daily WHERE item_id = $1 AND day = $2::date`,
+		int64(900001), ab.ScoredAt.Time.UTC().Format("2006-01-02")).Scan(&histValue); err != nil || histValue != ab.EstValue.Float64 {
+		t.Errorf("value history = %v (%v), want today's row at the estimate %v", histValue, err, ab.EstValue.Float64)
+	}
 	if ab.MarketCalib < abyssalCalibMin || ab.MarketCalib > abyssalCalibMax {
 		t.Errorf("market factor %v outside its bounds", ab.MarketCalib)
 	}
