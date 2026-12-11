@@ -3388,6 +3388,33 @@ if (typeof module !== "undefined" && module.exports) {
     }
     if (ev.key === "Escape" && isFull() && !ev.defaultPrevented && !escClosesLayer) toggleFull(false);
   });
+  // Keys on the page while the bench is up, never while typing in a
+  // field or with a dialog or the details drawer open: Ctrl Z (Cmd Z
+  // on a Mac) undoes, Ctrl Shift Z or Ctrl Y redoes, and any other
+  // printable key starts a module search with that key typed in.
+  // Registered after Shift F, which claims its key first.
+  document.addEventListener("keydown", function (ev) {
+    if (ev.defaultPrevented || ev.altKey || !document.body.contains(editor) || !workbench()) return;
+    var t = ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""))) return;
+    if (document.querySelector("dialog[open]")) return;
+    try { if (document.querySelector(".fit-info:popover-open")) return; } catch (e) {}
+    var k = String(ev.key || "");
+    if (ev.ctrlKey || ev.metaKey) {
+      var lk = k.toLowerCase();
+      if ((lk !== "z" && lk !== "y") || !editor.querySelector("[data-fit-undo]")) return;
+      ev.preventDefault();
+      if (lk === "y" || ev.shiftKey) redo(); else undo();
+      return;
+    }
+    if (k.length !== 1 || k === " " || !modInput) return;
+    ev.preventDefault();
+    if (phoneOn() && searchButton() && fitView !== "browse") setSearchOpen(true);
+    try { modInput.focus({ preventScroll: true }); } catch (e) { modInput.focus(); }
+    modInput.value = k;
+    modInput.setSelectionRange(1, 1);
+    modInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   // A page swap that takes the editor away leaves full screen.
   document.addEventListener("evesynapse:content-ready", function () {
     if (!document.body.contains(editor) && document.documentElement.classList.contains("fit-full-open")) {
