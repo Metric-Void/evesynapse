@@ -752,7 +752,7 @@ dialog.lo-delete-modal::backdrop {
 .fit-info-body > .l-panel, .fit-info-body .is-pair > .l-panel { margin: 0; }
 /* About: the physical facts, then the item's own description in the
    body face, as the item page shows it. */
-.fit-info-body .is-desc { font-size: var(--fs-sm); line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
+.fit-info-body .is-desc { font-family: var(--font-body); font-size: var(--fs-sm); line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
 .fit-info-body .is-about .attr-list + .is-desc { margin-top: var(--space-3); }
 .fit-info-body .is-desc p { margin: 0 0 0.55rem; }
 .fit-info-body .is-desc p:last-child { margin-bottom: 0; }
