@@ -3,7 +3,9 @@
      renders nothing for nil. The item page can show it in two
      parts: item-sheet-head (slots, bonuses, defense, fitting rules,
      skills) and item-sheet-attrs (the attribute list and the
-     variation table); item-sheet is both. */}}
+     variation table); item-sheet is both. item-sheet-about is the
+     info drawer's last panel (itemSheetAbout): physical facts and
+     the description. */}}
 {{define "item-sheet"}}{{template "item-sheet-head" .}}{{template "item-sheet-attrs" .}}{{end}}
 
 {{define "item-sheet-head"}}{{with .}}
@@ -61,6 +63,12 @@
   {{template "item-compare" .}}
 </section>{{end}}
 {{end}}{{end}}
+
+{{define "item-sheet-about"}}<section class="l-panel is-about">
+  <h3>About</h3>
+  {{if .Facts}}<div class="attr-list attr-list--lined">{{range .Facts}}{{template "ui-attr-row" .}}{{end}}</div>{{end}}
+  {{with .Description}}<div class="mailbody is-desc">{{.}}</div>{{end}}
+</section>{{end}}
 
 {{define "item-skills"}}<section class="l-panel is-skills">
   <h3>Required skills{{if .SkillPilot}} <small>checked against {{.SkillPilot}}</small>{{end}}</h3>

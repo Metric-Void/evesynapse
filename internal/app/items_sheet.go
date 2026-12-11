@@ -19,6 +19,7 @@ import (
 	"evesynapse/internal/eveimg"
 	"evesynapse/internal/fitview"
 	"evesynapse/internal/holo"
+	"evesynapse/internal/htmlsanitize"
 	"evesynapse/internal/humanize"
 	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
@@ -530,6 +531,14 @@ type itemSheetTopRow struct {
 // sheet comes from the static data only, so it is the same for every
 // reader until the next SDE import or release: the ETag names both,
 // and browsers keep it a day.
+// itemSheetAbout is the info drawer's last panel: a type's physical
+// facts and its description, so a type with no stats still says
+// what it is.
+type itemSheetAbout struct {
+	Facts       []itemsheet.AttrRow
+	Description template.HTML
+}
+
 func (app *Application) handleItemSheetJSON(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	typeID, err := strconv.ParseInt(strings.TrimSuffix(chi.URLParam(r, "file"), ".json"), 10, 64)
@@ -561,6 +570,19 @@ func (app *Application) handleItemSheetJSON(w http.ResponseWriter, r *http.Reque
 		logging.Errorf("items: sheet json %d: %v", typeID, err)
 		http.Error(w, "That item's details couldn't be read.", http.StatusInternalServerError)
 		return
+	}
+	about := itemSheetAbout{Description: htmlsanitize.Sanitize(app.sdeTypeDescription(ctx, typeID))}
+	if ph, err := app.queries.ListSDETypePhysicsByIDs(ctx, []int64{typeID}); err == nil && len(ph) > 0 {
+		for _, f := range itemPhysFacts(ph[0], sh.CategoryID, v.IsShip) {
+			about.Facts = append(about.Facts, itemsheet.AttrRow{Label: f.Label, Value: f.Value})
+		}
+	}
+	if len(about.Facts) > 0 || about.Description != "" {
+		more, err := app.Fragment("itemsheet.html", "item-sheet-about", about)
+		if err != nil {
+			logging.Errorf("items: sheet json %d about: %v", typeID, err)
+		}
+		html += more
 	}
 	out.HTML = html
 	if !v.IsShip {
