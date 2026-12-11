@@ -4,10 +4,11 @@
      Image (the image's path; loaded only when the dialog opens),
      Width and Height (its pixel size), Alt, Download (the image with
      a download disposition), Link (the page the image stands for),
-     FileName, Note (one line under the actions) and URL (optional:
-     the page's full address in a box with its own Copy button). An opener is
-     any element with data-share-card="{ID}"; app.js wires the
-     actions. */}}
+     FileName and Note (one line under the actions). The page's full
+     address shows in a read-only box over the actions, filled by
+     app.js from Link when the dialog opens, and hidden while there
+     is no link. An opener is any element with
+     data-share-card="{ID}"; app.js wires the actions. */}}
 {{define "sharecard"}}
 <dialog class="modal share-card share-modal" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
   <div class="share-card-body">
@@ -20,8 +21,8 @@
       <img data-share-src="{{.Image}}" alt="{{.Alt}}" width="{{.Width}}" height="{{.Height}}">
       <figcaption class="share-wait" aria-live="polite">Drawing the card…</figcaption>
     </figure>
-    {{if .URL}}<div class="field share-url"><label class="field-label" for="{{.ID}}-url">Link</label>
-      <div class="share-url-row"><input id="{{.ID}}-url" type="text" value="{{.URL}}" readonly><button type="button" class="btn btn-quiet" data-copy data-copy-text="{{.URL}}">Copy URL</button></div></div>{{end}}
+    <div class="field share-url" hidden><label class="field-label" for="{{.ID}}-url">Link</label>
+      <input id="{{.ID}}-url" type="text" readonly data-share-url></div>
     <div class="share-actions">
       <button type="button" class="btn" data-share-copy-link="{{.Link}}">Copy link</button>
       <button type="button" class="btn" data-share-copy-image hidden>Copy image</button>

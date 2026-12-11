@@ -5440,6 +5440,17 @@
     if (dl && opener.getAttribute("data-share-download")) dl.setAttribute("href", opener.getAttribute("data-share-download"));
     if (dl && opener.getAttribute("data-share-name")) dl.setAttribute("download", opener.getAttribute("data-share-name"));
   }
+  // syncURLBox shows the link's full address in the dialog's box,
+  // the same one Copy link copies; no link, no box.
+  function syncURLBox(modal) {
+    var input = modal.querySelector("[data-share-url]");
+    if (!input) return;
+    var btn = modal.querySelector("[data-share-copy-link]");
+    var link = btn ? btn.getAttribute("data-share-copy-link") : "";
+    var field = input.closest ? input.closest(".share-url") : input.parentNode;
+    if (field) field.hidden = !link;
+    input.value = link ? absolute(link) : "";
+  }
   function showDialog(modal) {
     if (typeof modal.showModal === "function") {
       if (!modal.open) modal.showModal();
@@ -5463,6 +5474,7 @@
     }
   }
   function open(modal) {
+    syncURLBox(modal);
     if (modal.open) return;
     if (typeof document !== "undefined" && document.body && modal.parentNode !== document.body && typeof document.body.appendChild === "function") {
       modal.setAttribute("data-hoisted", "1");
@@ -5653,6 +5665,7 @@
         closeDialog(box);
         return;
       }
+      if (t.matches && t.matches("[data-share-url]")) { t.select(); return; }
       var img = box.querySelector("img[data-share-src]");
       var linkBtn = t.closest("[data-share-copy-link]");
       if (linkBtn) {

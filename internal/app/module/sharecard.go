@@ -11,9 +11,6 @@ type ShareCard struct {
 	Width, Height   int
 	Alt, Link       string
 	FileName, Note  string
-	// URL, when set, is the page's full address, shown in a box with
-	// its own Copy button above the dialog's actions.
-	URL string
 }
 
 // FitShareCard is a fit page's share dialog: the fit's summary card
