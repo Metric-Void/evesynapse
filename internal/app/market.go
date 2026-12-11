@@ -226,6 +226,7 @@ type marketItem struct {
 	// item, the Industry tab's "Used in manufacturing" total;
 	// ManufacturedHref opens that panel on the item page.
 	Manufactured     int64
+	ManufacturedText string
 	ManufacturedHref string
 	// Anonymous: rendered for a visitor without a session. The page
 	// is read-only for them: no watch controls, and the order book
@@ -1366,7 +1367,7 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	item.RegionName, _ = app.marketRegionName(ctx, regionID)
 	item.Reactions = app.marketReactionsFor(ctx, typeID)
 	if n, err := app.queries.CountSDEBlueprintsUsingMaterial(ctx, typeID); err == nil && n > 0 {
-		item.Manufactured = n
+		item.Manufactured, item.ManufacturedText = n, esi.FormatInt(n)
 		item.ManufacturedHref = "/items/type/" + strconv.FormatInt(typeID, 10) + "/?tab=industry#ib-used-in"
 	}
 	if c, ok := app.marketAggregateCoverage(regionID); ok && c.Used < c.Total {
