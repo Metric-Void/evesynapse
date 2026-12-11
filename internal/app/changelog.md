@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.9.2] - 2026-12-10
+## [v1.0.9.3] - 2026-12-11
+
+Automated build of EveSynapse v1.0.9.3. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Add a page for each rolled abyssal item by @natemsz in #872
+* Keep a year of each rolled item's estimated value by @natemsz in #871
+* Label the contract's ask and our estimate plainly by @natemsz in #869
+* Redesign the contract page around its side column by @natemsz in #868
+* Keep a contract's price and details beside its items on a wide page by @natemsz in #867
+* Missing skills as a skill book button in the fitting tool's corner by @natemsz in #866
+* Show the manufacturing use count on the market item header by @natemsz in #865
+* One link box in every share dialog, and no Reddit share by @natemsz in #864
+* Keyboard undo and redo, and type to search, in the fitting tool by @natemsz in #863
+
+### 🐛 Bug Fixes
+* Alert on a watched price once a week per direction by @natemsz in #870
+* Show an item's physical facts and description in the details drawer by @natemsz in #862
+* Show an item page tab only when it has rows, and drop sheet filler by @natemsz in #861
+
+## [v1.0.9.2]
 
 Automated build of EveSynapse v1.0.9.2. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
