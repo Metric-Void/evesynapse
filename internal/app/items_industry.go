@@ -119,17 +119,8 @@ func (app *Application) attachItemIndustry(ctx context.Context, detail *itemType
 		if ph.PortionSize > 1 {
 			portionSize = ph.PortionSize
 		}
-		if ph.Volume > 0 && catID != 9 {
-			detail.PhysTags = append(detail.PhysTags, formatItemVolume(ph.Volume))
-		}
-		if ph.PortionSize > 1 {
-			detail.PhysTags = append(detail.PhysTags, "Batch "+esi.FormatInt(ph.PortionSize))
-		}
-		if ph.Mass > 0 && (detail.IsShip || catID == 65 || catID == 18 || catID == 22 || catID == 23) {
-			detail.PhysTags = append(detail.PhysTags, formatItemMass(ph.Mass))
-		}
-		if ph.Capacity > 0 && !detail.IsShip && catID != 9 {
-			detail.PhysTags = append(detail.PhysTags, "Cargo "+formatItemVolume(ph.Capacity))
+		for _, f := range itemPhysFacts(ph, catID, detail.IsShip) {
+			detail.PhysTags = append(detail.PhysTags, f.Tag)
 		}
 	}
 
@@ -612,6 +603,38 @@ func piTierLabel(t piplan.Tier) string {
 	default:
 		return string(t)
 	}
+}
+
+// itemPhysFact is one physical fact of a type: its label and value
+// for a fact list, and Tag, the short form the item page header
+// shows.
+type itemPhysFact struct {
+	Label, Value, Tag string
+}
+
+// itemPhysFacts lists a type's physical facts as the item page shows
+// them: volume (not for blueprints), batch size, mass for hulls,
+// structures, drones, deployables and starbases, and cargo capacity
+// for anything but hulls and blueprints.
+func itemPhysFacts(ph db.SdeTypePhysic, catID int64, isShip bool) []itemPhysFact {
+	var out []itemPhysFact
+	if ph.Volume > 0 && catID != 9 {
+		v := formatItemVolume(ph.Volume)
+		out = append(out, itemPhysFact{"Volume", v, v})
+	}
+	if ph.PortionSize > 1 {
+		v := esi.FormatInt(ph.PortionSize)
+		out = append(out, itemPhysFact{"Batch size", v, "Batch " + v})
+	}
+	if ph.Mass > 0 && (isShip || catID == 65 || catID == 18 || catID == 22 || catID == 23) {
+		v := formatItemMass(ph.Mass)
+		out = append(out, itemPhysFact{"Mass", v, v})
+	}
+	if ph.Capacity > 0 && !isShip && catID != 9 {
+		v := formatItemVolume(ph.Capacity)
+		out = append(out, itemPhysFact{"Cargo capacity", v, "Cargo " + v})
+	}
+	return out
 }
 
 func formatItemVolume(v float64) string {
