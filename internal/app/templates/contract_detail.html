@@ -41,7 +41,7 @@
   </div>
   {{with $d.Panel}}{{if or .SumValue .SumSpread}}
   <dl class="cd-vs">
-    {{if .SumValue}}<div><dt class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Cost to buy{{end}}</dt><dd class="cd-vs-fig">{{.SumValue}}</dd></div>{{end}}
+    {{if .SumValue}}<div><dt class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Our estimated price{{end}}</dt><dd class="cd-vs-fig">{{.SumValue}}</dd></div>{{end}}
     {{if .SumSpread}}<div><dt class="l-stat-label">Spread</dt><dd class="cd-vs-fig cd-spread{{if .SumSpreadNeg}} neg{{end}}">{{.SumSpread}}</dd></div>{{end}}
   </dl>
   {{if or $d.CoverageNote .SumEstValue $d.OfferedBuy}}<ul class="cd-vs-notes">
