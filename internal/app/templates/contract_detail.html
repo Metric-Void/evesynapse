@@ -10,25 +10,47 @@
 <div class="cd-page" data-ab-scope>
 <p class="cd-back"><a href="/contracts/search/">← Contract search</a></p>
 
-{{/* Wide, the ask and the contract's details ride a sticky column
-     beside the item list (contracts.css, cd-layout); narrow, the
-     column dissolves and they stack around the list as before. */}}
+{{/* Wide, the deal (what it is, who, the ask against our value, the
+     way to open it) and the contract's details ride a sticky column
+     beside the item list (contracts.css, cd-layout). Narrow, the
+     column dissolves: the deal leads, the items follow, the details
+     close the page. */}}
 <div class="cd-layout">
 <div class="cd-side">
-{{/* The head: what it is, who and where, and the three figures
-     that decide it -- the ask, our value, the spread. */}}
-<section class="cs-dcard cd-hero">
+
+<section class="l-panel l-focus cd-hero" aria-labelledby="cd-title">
   <div class="cd-hero-tags">
     <span class="cs-type {{if eq $d.TypeLabel "Item exchange"}}t-exchange{{else if eq $d.TypeLabel "Auction"}}t-auction{{else}}t-courier{{end}}">{{$d.TypeLabel}}</span>
-    {{if $d.DealNote}}{{if $d.IsDeal}}<span class="cd-dealbadge">{{$d.DealNote}}</span>{{else if $d.IsEstimatedDeal}}<span class="cd-estbadge" title="{{$d.DealEvidenceNote}}">Estimated deal</span><span class="cd-dealnote">{{$d.DealNote}}. {{$d.DealEvidenceNote}}.</span>{{else}}<span class="cd-dealnote">{{$d.DealNote}}</span>{{end}}{{end}}
+    {{if $d.DealNote}}{{if $d.IsDeal}}<span class="cd-dealbadge">{{$d.DealNote}}</span>{{else if $d.IsEstimatedDeal}}<span class="cd-estbadge" title="{{$d.DealEvidenceNote}}">Estimated deal</span>{{end}}{{end}}
   </div>
-  <h2 class="cd-title">{{if $d.Title}}{{$d.Title}}{{else}}{{$d.TypeLabel}} contract{{end}}</h2>
-  <p class="cd-sub">{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{if $d.HasCorp}} for {{corpLink $d.CorpID $d.CorpName}}{{end}} · {{$d.RegionName}} · issued {{$d.IssuedNote}}</p>
-  <div class="cd-figs">
-    <div class="cd-fig"><span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Reward{{else}}{{$d.PriceLabel}}{{end}}</span><span class="cs-cell-value">{{$d.Price}} ISK</span>{{if $d.Buyout}}<span class="cd-figsub">Buyout {{$d.Buyout}} ISK</span>{{end}}{{if $d.TopBid}}<span class="cd-figsub">Top bid {{$d.TopBid}} ISK · {{$d.BidCount}} bid{{if ne $d.BidCount 1}}s{{end}}</span>{{end}}</div>
-    {{with $d.Panel}}{{if .SumValue}}<div class="cd-fig"><span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Cost to buy{{end}}</span><span class="cs-cell-value">{{.SumValue}}</span>{{if $d.CoverageNote}}<span class="cd-figsub">{{$d.CoverageNote}}</span>{{end}}{{if .SumEstValue}}<span class="cd-figsub">Estimated value {{.SumEstValue}}</span>{{end}}{{if $d.OfferedBuy}}<span class="cd-figsub">Instant sale {{$d.OfferedBuy}} ISK</span>{{end}}</div>{{end}}
-    {{if .SumSpread}}<div class="cd-fig"><span class="l-stat-label">Spread vs cost to buy</span><span class="cs-cell-value cd-spread{{if .SumSpreadNeg}} neg{{end}}">{{.SumSpread}}</span></div>{{end}}{{end}}
+  <h2 class="cd-title" id="cd-title">{{if $d.Title}}{{$d.Title}}{{else}}{{$d.TypeLabel}} contract{{end}}</h2>
+  <div class="cd-issuer">
+    {{if $d.IssuerCorp}}<img class="cd-issuer-pic" src="https://images.evetech.net/corporations/{{$d.IssuerID}}/logo?size=64" alt="" width="44" height="44" loading="lazy">{{else}}<img class="cd-issuer-pic is-pilot" src="{{portrait $d.IssuerID 64}}" alt="" width="44" height="44" loading="lazy">{{end}}
+    <div class="cd-issuer-text">
+      <p class="cd-issuer-name">{{if $d.IssuerCorp}}{{corpLink $d.IssuerID $d.IssuerName}}{{else}}{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{end}}</p>
+      <p class="cd-issuer-sub">{{if $d.HasCorp}}for {{corpLink $d.CorpID $d.CorpName}} · {{end}}{{$d.RegionName}}</p>
+    </div>
   </div>
+  {{if and $d.DealNote (not $d.IsDeal)}}<p class="cd-dealnote">{{$d.DealNote}}.{{if $d.IsEstimatedDeal}} {{$d.DealEvidenceNote}}.{{end}}</p>{{end}}
+
+  <div class="cd-ask">
+    <span class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Reward{{else}}{{$d.PriceLabel}}{{end}}</span>
+    <span class="cd-ask-fig">{{$d.Price}} <small>ISK</small></span>
+    {{if $d.Buyout}}<span class="cd-figsub">Buyout {{$d.Buyout}} ISK</span>{{end}}
+    {{if $d.TopBid}}<span class="cd-figsub">Top bid {{$d.TopBid}} ISK · {{$d.BidCount}} bid{{if ne $d.BidCount 1}}s{{end}}</span>{{end}}
+  </div>
+  {{with $d.Panel}}{{if or .SumValue .SumSpread}}
+  <dl class="cd-vs">
+    {{if .SumValue}}<div><dt class="l-stat-label">{{if eq $d.TypeLabel "Courier"}}Collateral{{else}}Cost to buy{{end}}</dt><dd class="cd-vs-fig">{{.SumValue}}</dd></div>{{end}}
+    {{if .SumSpread}}<div><dt class="l-stat-label">Spread</dt><dd class="cd-vs-fig cd-spread{{if .SumSpreadNeg}} neg{{end}}">{{.SumSpread}}</dd></div>{{end}}
+  </dl>
+  {{if or $d.CoverageNote .SumEstValue $d.OfferedBuy}}<ul class="cd-vs-notes">
+    {{if $d.CoverageNote}}<li>{{$d.CoverageNote}}</li>{{end}}
+    {{if .SumEstValue}}<li>Estimated value {{.SumEstValue}}</li>{{end}}
+    {{if $d.OfferedBuy}}<li>Instant sale {{$d.OfferedBuy}} ISK</li>{{end}}
+  </ul>{{end}}
+  {{end}}{{end}}
+
   <div class="cd-actions">
     {{if $d.ViewInGame.Visible}}{{if $d.ViewInGame.Enabled}}
     <form method="post" action="/ui/openwindow/contract/{{$d.ContractID}}"><button class="btn" type="submit">View in game</button></form>
@@ -40,19 +62,18 @@
   {{if and $d.ViewInGame.Visible (not $d.ViewInGame.Enabled)}}<p class="cd-note">{{$d.ViewInGame.Note}}{{if $d.ViewInGame.Relink}} <a href="{{$d.ViewInGame.Relink}}">Sign in again</a> to enable it.{{end}}</p>{{end}}
 </section>
 
-<section class="cs-dcard cd-detailcard">
-  <div class="cs-dhead"><span class="cs-dhead-t dim">Contract details</span><span class="cs-dhead-id">ID {{$d.ContractID}}</span></div>
+<section class="l-panel cd-detailcard" aria-labelledby="cd-details-h">
+  <div class="cd-card-head"><h3 id="cd-details-h">Details</h3><span class="cd-card-id">ID {{$d.ContractID}}</span></div>
   <dl class="cd-kv">
     {{if $d.HasRoute}}
-    <div><dt>Route</dt><dd>{{placeLink $d.Location}} → {{placeLink $d.Dropoff}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure on this route. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
+    <div class="cd-kv-wide"><dt>Route</dt><dd>{{placeLink $d.Location}} → {{placeLink $d.Dropoff}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure on this route. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
     <div><dt>Collateral</dt><dd>{{$d.Collateral}} ISK</dd></div>
     <div><dt>Volume</dt><dd>{{$d.Volume}}</dd></div>
     <div><dt>Days to complete</dt><dd>{{$d.Days}}</dd></div>
     {{else}}
-    <div><dt>Location</dt><dd>{{placeLink $d.Location}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
+    <div class="cd-kv-wide"><dt>Location</dt><dd>{{placeLink $d.Location}}{{if $d.LocationIsStructure}}<p class="cd-struct-notice{{if $d.LocationNotPublic}} warn{{end}}">{{if $d.LocationNotPublic}}<span class="cd-struct-tag">Not public</span> {{end}}Player structure. Docking is controlled by the structure's corporation, so check you can dock before you accept.</p>{{end}}</dd></div>
     {{end}}
     <div><dt>Region</dt><dd>{{$d.RegionName}}</dd></div>
-    <div><dt>Issuer</dt><dd>{{charLink $.ViewerChars $d.IssuerID $d.IssuerName}}{{if $d.HasCorp}} for {{corpLink $d.CorpID $d.CorpName}}{{end}}</dd></div>
     <div><dt>Issued</dt><dd>{{$d.IssuedNote}}</dd></div>
     <div><dt>Expires</dt><dd>{{$d.ExpiresNote}}</dd></div>
     <div><dt>Seen</dt><dd>{{$d.LastSeenNote}}</dd></div>
@@ -61,8 +82,8 @@
 </section>
 
 {{if $d.Bids}}
-<section class="cs-dcard cd-bidcard">
-  <div class="cs-dhead"><span class="cs-dhead-t dim">Bids</span><span class="cs-dhead-id">{{len $d.Bids}} placed</span></div>
+<section class="l-panel cd-bidcard" aria-labelledby="cd-bids-h">
+  <div class="cd-card-head"><h3 id="cd-bids-h">Bids</h3><span class="cd-card-id">{{len $d.Bids}} placed</span></div>
   {{range $d.Bids}}<div class="cs-srow"><span class="cs-sk">{{.When}}</span><span class="cs-sv">{{.Amount}} ISK</span></div>{{end}}
   <p class="prose">Bids are public in the game; bidder names are not published, so none are shown.</p>
 </section>
@@ -70,13 +91,41 @@
 </div>
 
 <div class="cd-main">
-{{if $d.StateNote}}<p class="cd-note">{{$d.StateNote}}</p>{{end}}
-
-{{with $d.Panel}}{{if .Lines}}
-<div class="cs-pgrid cd-cards{{if .SingleCol}} cd-cards-single{{end}}">
-{{template "contract-cards" .}}
-</div>
-{{end}}{{end}}
+{{$listed := false}}{{with $d.Panel}}{{if .Sides}}{{$listed = true}}{{end}}{{end}}
+{{if $listed}}{{if $d.StateNote}}<p class="cd-note">{{$d.StateNote}}</p>{{end}}
+{{else}}<section class="l-panel cd-items cd-items-empty" aria-labelledby="cd-items-none">
+  <div class="cd-card-head"><h3 id="cd-items-none">{{if eq $d.TypeLabel "Courier"}}Cargo{{else}}Items{{end}}</h3></div>
+  <p class="cd-empty">{{if $d.StateNote}}{{$d.StateNote}}{{else}}No contents list is stored for this contract. Open it in the game to see what it holds.{{end}}</p>
+</section>{{end}}
+{{with $d.Panel}}{{$p := .}}
+{{if .Sides}}
+{{range $i, $side := .Sides}}
+<section class="l-panel cd-items" aria-labelledby="cd-items-{{$side.Key}}">
+  <div class="cd-card-head">
+    <h3 id="cd-items-{{$side.Key}}">{{$side.Heading}} <small>{{$side.Count}} {{if eq $side.Count 1}}line{{else}}lines{{end}}</small></h3>
+    {{if eq $i 0}}{{if $p.CommonBasis}}<span class="cd-card-id">Values: {{$p.CommonBasis}} unless noted</span>{{else if $p.SourceLabel}}<span class="cd-card-id">Valued by {{$p.SourceLabel}}</span>{{end}}{{end}}
+  </div>
+  <ul class="cd-lines">
+    {{range $side.Lines}}
+    <li class="cd-line{{if .Matched}} matched{{end}}">
+      <span class="cd-line-qty"><span class="visually-hidden">Quantity </span>×{{.QtyText}}</span>
+      <div class="cd-line-item">
+        {{$r := ((itemRef .TypeID .Name).ItemPage)}}{{if .Group}}{{$r = $r.WithSub .Group}}{{end}}{{if .Blueprint}}{{$r = $r.Blueprint}}{{if .BPCopy}}{{$r = $r.Tier "bpc"}}{{end}}{{end}}{{if .AbItemID}}{{$r = $r.Tier "abyssal"}}{{end}}
+        {{template "ui-item" $r}}
+        {{if or .BPNote .RollTag}}<span class="cd-line-tags">{{with .BPNote}}<span class="cs-gchip">{{.}}</span>{{end}}{{if .RollTag}}<a class="cs-gchip cd-roll" href="#cs-tel-{{$p.ContractID}}-{{.AbItemID}}">{{.RollTag}}</a>{{end}}</span>{{end}}
+      </div>
+      <span class="cd-line-val">
+        {{if .Value}}<span class="cd-line-fig">{{.Value}}</span>{{end}}
+        {{if or .ShowBasis .BasisNote}}<span class="cd-line-basis{{if .BasisAmber}} un{{end}}">{{if .ShowBasis}}{{if .AbTier}}{{template "abyssal-howto" .Basis}}{{else}}{{.Basis}}{{end}}{{end}}{{if and .ShowBasis .BasisNote}} · {{end}}{{.BasisNote}}</span>{{end}}
+      </span>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}
+{{if .Telemetry}}<div class="cs-pgrid cd-cards cd-cards-single">{{template "contract-telemetry" .}}</div>{{end}}
+{{end}}
 </div>
 </div>
 </div>

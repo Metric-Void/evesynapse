@@ -738,50 +738,99 @@
    a contract, the appraisal and mutaplasmid cards, then the quiet
    details. Emphasis is spent once per block: labels stay muted
    and regular, one figure per column carries the weight. */
-.cd-page { display: flex; flex-direction: column; gap: 0.9rem; max-width: 100rem; }
-/* Narrow: the side column dissolves, so the head leads, the item
-   list follows and the details and bids close the page. Wide: the
-   list takes the room and the head, details and bids stay in view
-   beside it while a long list scrolls. */
-.cd-layout { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+/* --- The contract page (contract_detail.html) ---
+   Narrow, the side column dissolves (display: contents) so the
+   deal leads, the item list follows and the details close the page.
+   From 64rem the list takes the room and the deal, details and bids
+   ride a sticky column beside it, scrolling on their own when taller
+   than the screen. */
+.cd-page { display: flex; flex-direction: column; gap: var(--space-3); max-width: 100rem; }
+.cd-back { margin: 0; font-size: var(--fs-xs); }
+.cd-layout { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.cd-layout .l-panel { margin: 0; }
 .cd-side { display: contents; }
 .cd-hero { order: 0; }
-.cd-main { order: 1; display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.cd-main { order: 1; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .cd-detailcard { order: 2; }
 .cd-bidcard { order: 3; }
 @container page (min-width: 64rem) {
-  .cd-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem); align-items: start; }
+  .cd-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(21rem, 30%, 27rem); align-items: start; }
   .cd-main { grid-column: 1; grid-row: 1; }
   .cd-side {
-    display: flex; flex-direction: column; gap: 0.9rem; grid-column: 2; grid-row: 1;
+    display: flex; flex-direction: column; gap: var(--space-4); grid-column: 2; grid-row: 1; min-width: 0;
     position: sticky; top: calc(var(--l-top) + var(--space-3));
-    max-height: calc(100dvh - var(--l-top) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100dvh - var(--l-top) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
-  /* Two figures and two detail fields to a row in the column. */
-  .cd-side .cd-figs { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-  .cd-side .cd-kv { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
 }
-.cd-back { margin: 0; font-size: var(--fs-xs); }
+
+/* The deal: what it is, who offers it, the ask against what the
+   items cost to buy, and the way to open it in the game. */
+.cd-hero { display: flex; flex-direction: column; gap: var(--space-3); }
 .cd-hero-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.cd-title { margin: 0.35rem 0 0.15rem; }
-.cd-sub { margin: 0 0 0.8rem; color: var(--muted); font-size: var(--fs-sm); }
-.cd-figs {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 0.75rem 1.4rem;
-  padding: 0.8rem 0 0.2rem; border-top: 1px solid var(--box-edge);
+.cd-title { margin: 0; overflow-wrap: anywhere; }
+.cd-issuer { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.cd-issuer-pic { flex: none; width: 2.75rem; height: 2.75rem; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: var(--panel); object-fit: cover; }
+.cd-issuer-pic.is-pilot { border-radius: 50%; }
+.cd-issuer-text { min-width: 0; }
+.cd-issuer-name, .cd-issuer-sub { margin: 0; overflow-wrap: anywhere; }
+.cd-issuer-name { font-size: var(--fs-sm); }
+.cd-issuer-sub { font-size: var(--fs-xs); color: var(--muted); }
+.cd-ask { display: flex; flex-direction: column; gap: 0.2rem; padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
+.cd-ask-fig {
+  font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2xl); line-height: 1.1; color: var(--text-bright); overflow-wrap: anywhere;
 }
-.cd-fig { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; container-type: inline-size; }
-.cd-fig .cs-cell-value {
-  font-size: var(--fs-xl);
-  font-size: clamp(var(--fs-md), 8cqi, var(--fs-2xl));
-  line-height: 1.15; margin-top: 0;
-}
+.cd-ask-fig small { font-size: var(--fs-sm); color: var(--muted); }
 .cd-figsub { font-size: var(--fs-xs); color: var(--muted); }
+.cd-vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.cd-vs > div { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.cd-vs dd { margin: 0; }
+.cd-vs-fig { font-family: var(--font-num); font-weight: var(--fw-num); font-variant-numeric: tabular-nums; font-size: var(--fs-lg); color: var(--text); }
 .cd-spread { color: var(--deal); }
 .cd-spread.neg { color: var(--neg); }
-.cd-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+.cd-vs-notes li::first-letter { text-transform: uppercase; }
+.cd-vs-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--fs-xs); color: var(--muted); }
+.cd-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .cd-actions form { margin: 0; }
 .cd-note { margin: 0.6rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
+.cd-hero .cd-note, .cd-hero .cd-dealnote { margin: 0; }
+
+/* A card's head: its title, and an ID or count at the far end. */
+.cd-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
+.cd-card-head h3 { margin: 0; }
+.cd-card-id { font-size: var(--fs-xs); color: var(--muted-2); text-align: right; }
+
+/* The item list: each line its item, quantity and our value, the
+   value's source under it. Narrow, the item takes its own row. */
+.cd-items { container: cd-items / inline-size; }
+.cd-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
+/* One grid for the whole list, each line a subgrid row, so the
+   quantity, the item and the value sit in the same columns on every
+   line and the eye runs straight down each. */
+.cd-lines {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-3);
+}
+.cd-line {
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: var(--space-1);
+  padding: 0.55rem var(--space-2); margin: 0 calc(-1 * var(--space-2));
+  border-top: 1px solid var(--hairline); border-radius: var(--r-xs);
+}
+.cd-line:first-child { border-top: 0; }
+.cd-line:hover { background: var(--row-hover); }
+.cd-line.matched { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.cd-line-item { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.cd-line-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-left: calc(1.75rem + 0.45rem); }
+.cd-roll { text-decoration: none; }
+.cd-line-qty { align-self: start; padding-top: 0.3rem; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text); text-align: right; white-space: nowrap; }
+.cd-line-val { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; min-width: 0; text-align: right; }
+.cd-line-fig { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text); white-space: nowrap; }
+.cd-line-basis { font-size: var(--fs-xs); color: var(--muted); }
+.cd-line-basis.un { color: var(--v-warn, #fbbf24); }
+@container cd-items (max-width: 32rem) {
+  .cd-line-tags { padding-left: 0; }
+  .cd-line-basis { max-width: 9rem; }
+}
 .cd-dealbadge {
   color: var(--deal); border: 1px solid var(--deal); border-radius: var(--r-xs);
   padding: 0.05rem 0.5rem;
@@ -795,12 +844,19 @@
 }
 .cd-dealnote { color: var(--muted); font-size: var(--fs-xs); }
 .cd-cards { margin: 0; }
-.cd-kv {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.55rem 1.4rem; margin: 0.2rem 0 0;
+/* Details read as a spec sheet: the label at the left, the value at
+   the right; a place, which can be long and carry a notice, takes
+   the full width under its label. */
+.cd-kv { display: flex; flex-direction: column; margin: 0; }
+.cd-kv > div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3);
+  min-width: 0; padding: 0.45rem 0; border-top: 1px solid var(--hairline);
 }
-.cd-kv > div { min-width: 0; }
-.cd-kv dd { margin: 0.15rem 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cd-kv > div:first-child { border-top: 0; padding-top: 0; }
+.cd-kv dt { flex: none; }
+.cd-kv dd { margin: 0; font-size: var(--fs-sm); text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.cd-kv > .cd-kv-wide { flex-direction: column; align-items: stretch; gap: 0.2rem; }
+.cd-kv-wide dd { text-align: left; }
 .cd-struct-notice {
   margin: 0.35rem 0 0; font-family: var(--font-body);
   font-size: var(--fs-xs); color: var(--v-warn, #fbbf24); line-height: 1.4;
