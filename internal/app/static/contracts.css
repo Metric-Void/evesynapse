@@ -757,6 +757,9 @@
     position: sticky; top: calc(var(--l-top) + var(--space-3));
     max-height: calc(100dvh - var(--l-top) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain;
   }
+  /* Two figures and two detail fields to a row in the column. */
+  .cd-side .cd-figs { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+  .cd-side .cd-kv { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
 }
 .cd-back { margin: 0; font-size: var(--fs-xs); }
 .cd-hero-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
