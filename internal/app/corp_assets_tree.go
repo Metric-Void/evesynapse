@@ -110,6 +110,13 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 			// "Structure #<id>" when the name is not resolved.
 			title = app.corpLocationTitle(ctx, id, structures)
 		}
+		// Queue real player structures the corporation's own structure
+		// list does not name (rented offices, allied and public
+		// structures): a linked character with docking access can
+		// resolve the name through /universe/structures.
+		if isStructureID(id) && structures[id] == "" {
+			app.noteStructureIDs(ctx, id)
+		}
 		node := newNode(key, title, nil)
 		node.Location = true
 		node.Place = app.linkPlaceMemo(ctx, memo, id, title)

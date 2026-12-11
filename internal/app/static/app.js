@@ -2813,6 +2813,41 @@
   });
 })();
 
+// A console directory marked data-keep-scroll holds its own scroll
+// position (the pane scrolls inside the page, not the page itself)
+// across same-page swaps and full loads. The saved value is keyed by
+// pathname, so returning to the page puts the reader back where they
+// were. Bound once: the box is looked up at the time.
+(function () {
+  "use strict";
+  function boxes() {
+    return document.querySelectorAll("[data-keep-scroll]");
+  }
+  function key(box) {
+    return "evesynapse-scroll:" + box.getAttribute("data-keep-scroll") + ":" + window.location.pathname;
+  }
+  function save() {
+    boxes().forEach(function (box) {
+      try { window.sessionStorage.setItem(key(box), String(box.scrollTop)); } catch (e) { /* private mode */ }
+    });
+  }
+  function restore() {
+    boxes().forEach(function (box) {
+      try {
+        var v = window.sessionStorage.getItem(key(box));
+        if (v !== null) box.scrollTop = parseInt(v, 10) || 0;
+      } catch (e) { /* private mode */ }
+    });
+  }
+  document.addEventListener("evesynapse:content-will-swap", save);
+  document.addEventListener("evesynapse:content-ready", function (ev) {
+    if (ev.detail && ev.detail.part) return; // a card swapped in, not the page
+    restore();
+  });
+  window.addEventListener("pagehide", save);
+  restore();
+})();
+
 // The menu section the reader is in, kept for the server
 // (ui_navstate.go): a page listed under two sections, such as
 // Doctrines under Corporation and Fleets, opens in the one the

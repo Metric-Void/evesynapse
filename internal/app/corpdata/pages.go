@@ -649,7 +649,16 @@ func (app *mod) handleCorpAssets(w http.ResponseWriter, r *http.Request) {
 	view.ItemsText = esi.FormatInt(view.TotalItems)
 	var divisions esi.CorpDivisions
 	app.deps.CorpSection(ctx, sel.Active.CharacterID, esi.SnapCorpDivisions, &divisions)
-	structureTitles := app.deps.CorpStructureNames(ctx, sel.Active.CharacterID)
+	// Structures can be named by any linked character's corporation
+	// snapshot, not only the one the page is viewed as.
+	structureTitles := map[int64]string{}
+	for _, link := range sel.Links {
+		for id, name := range app.deps.CorpStructureNames(ctx, link.ID) {
+			if name != "" {
+				structureTitles[id] = name
+			}
+		}
+	}
 	query := r.URL.Query()
 	page, _ := strconv.Atoi(query.Get("page"))
 	view.CorpAssetBrowser = app.deps.CorpAssetTree(ctx, items, structureTitles, divisions.Hangar, sel.Active.CharacterID, query.Get("loc"), page)
