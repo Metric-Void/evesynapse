@@ -738,7 +738,26 @@
    a contract, the appraisal and mutaplasmid cards, then the quiet
    details. Emphasis is spent once per block: labels stay muted
    and regular, one figure per column carries the weight. */
-.cd-page { display: flex; flex-direction: column; gap: 0.9rem; max-width: 72rem; }
+.cd-page { display: flex; flex-direction: column; gap: 0.9rem; max-width: 100rem; }
+/* Narrow: the side column dissolves, so the head leads, the item
+   list follows and the details and bids close the page. Wide: the
+   list takes the room and the head, details and bids stay in view
+   beside it while a long list scrolls. */
+.cd-layout { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.cd-side { display: contents; }
+.cd-hero { order: 0; }
+.cd-main { order: 1; display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.cd-detailcard { order: 2; }
+.cd-bidcard { order: 3; }
+@container page (min-width: 64rem) {
+  .cd-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem); align-items: start; }
+  .cd-main { grid-column: 1; grid-row: 1; }
+  .cd-side {
+    display: flex; flex-direction: column; gap: 0.9rem; grid-column: 2; grid-row: 1;
+    position: sticky; top: calc(var(--l-top) + var(--space-3));
+    max-height: calc(100dvh - var(--l-top) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain;
+  }
+}
 .cd-back { margin: 0; font-size: var(--fs-xs); }
 .cd-hero-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .cd-title { margin: 0.35rem 0 0.15rem; }

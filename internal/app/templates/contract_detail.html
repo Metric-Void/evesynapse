@@ -10,6 +10,11 @@
 <div class="cd-page" data-ab-scope>
 <p class="cd-back"><a href="/contracts/search/">← Contract search</a></p>
 
+{{/* Wide, the ask and the contract's details ride a sticky column
+     beside the item list (contracts.css, cd-layout); narrow, the
+     column dissolves and they stack around the list as before. */}}
+<div class="cd-layout">
+<div class="cd-side">
 {{/* The head: what it is, who and where, and the three figures
      that decide it -- the ask, our value, the spread. */}}
 <section class="cs-dcard cd-hero">
@@ -34,14 +39,6 @@
   </div>
   {{if and $d.ViewInGame.Visible (not $d.ViewInGame.Enabled)}}<p class="cd-note">{{$d.ViewInGame.Note}}{{if $d.ViewInGame.Relink}} <a href="{{$d.ViewInGame.Relink}}">Sign in again</a> to enable it.{{end}}</p>{{end}}
 </section>
-
-{{if $d.StateNote}}<p class="cd-note">{{$d.StateNote}}</p>{{end}}
-
-{{with $d.Panel}}{{if .Lines}}
-<div class="cs-pgrid cd-cards{{if .SingleCol}} cd-cards-single{{end}}">
-{{template "contract-cards" .}}
-</div>
-{{end}}{{end}}
 
 <section class="cs-dcard cd-detailcard">
   <div class="cs-dhead"><span class="cs-dhead-t dim">Contract details</span><span class="cs-dhead-id">ID {{$d.ContractID}}</span></div>
@@ -70,6 +67,18 @@
   <p class="prose">Bids are public in the game; bidder names are not published, so none are shown.</p>
 </section>
 {{end}}
+</div>
+
+<div class="cd-main">
+{{if $d.StateNote}}<p class="cd-note">{{$d.StateNote}}</p>{{end}}
+
+{{with $d.Panel}}{{if .Lines}}
+<div class="cs-pgrid cd-cards{{if .SingleCol}} cd-cards-single{{end}}">
+{{template "contract-cards" .}}
+</div>
+{{end}}{{end}}
+</div>
+</div>
 </div>
 
 {{else}}
