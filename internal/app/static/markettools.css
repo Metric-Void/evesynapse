@@ -40,6 +40,31 @@
 .mk-profile-card h3 { margin: 0; }
 .mk-profile-card p { margin: var(--space-1) 0 0; }
 .mk-profile-delete { margin-inline-start: auto; }
+.mk-multibuy { margin-top: var(--space-3); }
+.mk-multibuy pre { overflow: auto; }
+.mk-export-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mk-export-actions .btn.copied { color: var(--success); border-color: var(--success); }
+.mk-import-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(34rem, calc(100% - 2rem));
+  color: var(--text);
+  z-index: 10;
+}
+.mk-import-dialog::backdrop { background: rgb(0 0 0 / 0.65); }
+.mk-import-dialog textarea { display: block; width: 100%; margin-top: var(--space-2); }
+.mk-maintenance [data-sort-header] {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.mk-maintenance [data-sort-header]:hover { text-decoration: underline; }
 .mk-order-units { display: block; white-space: nowrap; }
 .mk-price-chip { display: inline-block; white-space: nowrap; cursor: default; }
 .mk-price-warn { color: var(--gold); }

@@ -71,6 +71,7 @@ func TestMarketMaintenanceProfilesAndBooks(t *testing.T) {
 	exec(`INSERT INTO sde_systems (system_id, name, region_id) VALUES (30000142, 'Jita', 10000002)`)
 	exec(`INSERT INTO sde_stations (station_id, name, system_id) VALUES (60003760, 'Fixture Station', 30000142)`)
 	exec(`INSERT INTO sde_types (type_id, name) VALUES (34, 'Tritanium') ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO sde_types (type_id, name) VALUES (35, 'Pyerite') ON CONFLICT DO NOTHING`)
 	user, err := q.CreateUser(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -139,22 +140,53 @@ func TestMarketMaintenanceProfilesAndBooks(t *testing.T) {
 		{OrderID: 210, TypeID: 34, LocationID: 60003760, SystemID: 30000142, Price: 9, VolumeRemain: 5},
 		{OrderID: 220, TypeID: 34, LocationID: 60003760, SystemID: 30000142, Price: 8, VolumeRemain: 8},
 		{OrderID: 230, TypeID: 34, LocationID: 60003761, SystemID: 30000143, Price: 1, VolumeRemain: 99},
+		{OrderID: 240, TypeID: 35, LocationID: 60003760, SystemID: 30000142, Price: 10, VolumeRemain: 5},
 	}})
 	book.sweptAt = time.Now()
 	if err := app.storeMaintenancePublicBooks(ctx, 10000002, book); err != nil {
 		t.Fatal(err)
 	}
 	mustContain(t, "structure market", bodyAt(structure), "Fixture Market",
-		`2 (1/1)<small class="mk-order-units muted">11 units (4/7)</small>`, `<td class="mt-num">9</td>`,
+		`data-sort="2">2 (1/1)<small class="mk-order-units muted">11 units (4/7)</small>`, `<td class="mt-num" data-sort="9">9</td>`,
 		"10.00 ISK", "mk-price-warn", "Beaten in system", "Delete profile", "All profiles")
 	mustContain(t, "station market", bodyAt(station), "Fixture Station",
-		`2 (1/1)<small class="mk-order-units muted">13 units (5/8)</small>`, `<td class="mt-num">7</td>`,
+		`2 (1/1)<small class="mk-order-units muted">13 units (5/8)</small>`, `<td class="mt-num" data-sort="7">7</td>`,
 		"8.00 ISK", "Beaten in station")
 	overview := bodyAt("")
 	mustContain(t, "profile overview", overview, "Create a profile", "Fixture Station", "Fixture Market",
 		"?profile="+structure, "?profile="+station, "11 listed units", "20 target units", "1 item type", "1 below target", "1 undercut")
 	if strings.Contains(overview, `class="mk-table"`) || strings.Contains(bodyAt(structure), "Create a profile") {
 		t.Fatal("profile overview and detail are not separate")
+	}
+
+	multibuy := func(text string) url.Values {
+		return url.Values{"action": {"import"}, "profile_id": {station}, "multibuy": {text}}
+	}
+	if status, _ := postForm(t, app, otherCookie, path, multibuy("Tritanium\t2")); status != http.StatusNotFound {
+		t.Fatalf("non-owner import: %d", status)
+	}
+	post(303, multibuy("Tritanium\t2\r\ntritanium 3\r\n\r\nPyerite\t5"))
+	const wantTargets = "<pre id=\"maintenance-export-targets\" hidden>Pyerite\t5\nTritanium\t25</pre>"
+	const wantShortfall = "<pre id=\"maintenance-export-shortfall\" hidden>Tritanium\t12</pre>"
+	mustContain(t, "export without market data for one type", bodyAt(station), wantTargets, wantShortfall,
+		"Items without market data are omitted")
+
+	book.sweptAt = time.Now()
+	if err := app.storeMaintenancePublicBooks(ctx, 10000002, book); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "export omits zero shortfall", bodyAt(station), wantTargets, wantShortfall)
+
+	for _, tc := range []struct{ input, message string }{
+		{"Tritanium 3\nUnknown item 1", "unknown item"},
+		{"Pyerite 2\nTritanium\t9223372036854775807", "make a saved target too large"},
+	} {
+		code, body := postForm(t, app, cookie, path, multibuy(tc.input))
+		if code != http.StatusBadRequest {
+			t.Fatalf("invalid Multibuy %q: status %d", tc.input, code)
+		}
+		mustContain(t, "invalid import leaves all quantities unchanged", body, tc.message, wantTargets, wantShortfall,
+			`aria-labelledby="maintenance-import-title" open`)
 	}
 
 	due := `UPDATE market_maintenance_books SET next_fetch = now() WHERE character_id <> 0`

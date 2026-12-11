@@ -244,6 +244,22 @@ func (q *Queries) ListMarketMaintenanceTargets(ctx context.Context, arg ListMark
 	return items, nil
 }
 
+const lockMarketMaintenanceProfile = `-- name: LockMarketMaintenanceProfile :one
+SELECT id FROM market_maintenance_profiles WHERE id = $1 AND user_id = $2 FOR UPDATE
+`
+
+type LockMarketMaintenanceProfileParams struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+}
+
+func (q *Queries) LockMarketMaintenanceProfile(ctx context.Context, arg LockMarketMaintenanceProfileParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockMarketMaintenanceProfile, arg.ID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const nextMarketMaintenanceSource = `-- name: NextMarketMaintenanceSource :one
 SELECT s.user_id::bigint, s.character_id::bigint, s.market_id::bigint, s.type_id::bigint
 FROM market_maintenance_sources s

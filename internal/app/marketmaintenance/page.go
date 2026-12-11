@@ -29,19 +29,25 @@ type page struct {
 
 type marketPage struct {
 	module.ShellData
-	Profiles []profileCard
-	Profile  *profileView
-	Pilots   []pilotOption
-	Notice   string
+	Profiles   []profileCard
+	Profile    *profileView
+	Pilots     []pilotOption
+	Notice     string
+	ImportText string
+	ImportOpen bool
 }
 
 type profileView struct {
 	db.MarketMaintenanceProfile
-	Location   string
-	Structure  bool
-	BookNote   string
-	OrdersNote string
-	Rows       []marketRow
+	Location          string
+	Structure         bool
+	BookNote          string
+	OrdersNote        string
+	Rows              []marketRow
+	MultibuyTargets   string
+	MultibuyShortfall string
+	StaleShortfall    bool
+	MissingShortfall  bool
 }
 
 type profileCard struct {
@@ -59,12 +65,16 @@ type pilotOption struct {
 }
 
 type marketRow struct {
-	TypeID, TargetQty, ListedQty int64
-	Name, URL                    string
-	Orders, Units, Shortfall     string
-	Price, PriceStatus, OwnPrice string
-	SnapshotTimestamp            string
-	Beaten, Short, MarketPending bool
+	TypeID, TargetQty, ListedQty, ShortfallQty int64
+	SellOrderCount                             int64
+	LowestPrice                                float64
+	MarketAt                                   time.Time
+	Name, URL                                  string
+	Orders, Units, Shortfall                   string
+	Price, PriceStatus, OwnPrice               string
+	SnapshotTimestamp                          string
+	Beaten, Short, MarketPending               bool
+	ItemKnown, MarketKnown                     bool
 }
 
 func profileURL(id int64) string {
@@ -91,6 +101,12 @@ func (p *page) render(w http.ResponseWriter, r *http.Request, id int64, status i
 	ctx := r.Context()
 	user := p.deps.UserID(ctx)
 	data := &marketPage{ShellData: p.deps.PageShell(ctx), Notice: notice}
+	if r.PostForm.Get("action") == "import" {
+		data.ImportOpen = true
+		if text := r.PostForm.Get("multibuy"); len(text) <= maxMultibuyBytes {
+			data.ImportText = text
+		}
+	}
 	profiles, err := p.queries.ListMarketMaintenanceProfiles(ctx, user)
 	if err != nil {
 		p.failed(w, r, err)
@@ -118,6 +134,7 @@ func (p *page) render(w http.ResponseWriter, r *http.Request, id int64, status i
 			p.failed(w, r, err)
 			return
 		}
+		data.Profile.multibuyExports()
 	} else {
 		for _, profile := range profiles {
 			view := profileView{MarketMaintenanceProfile: profile}
@@ -225,7 +242,7 @@ func (p *page) loadProfile(ctx context.Context, data *profileView, pilots []pilo
 			name = fmt.Sprintf("Type #%d", target.TypeID)
 		}
 		row := marketRow{
-			TypeID: target.TypeID, TargetQty: target.TargetQty, Name: name,
+			TypeID: target.TypeID, TargetQty: target.TargetQty, Name: name, ItemKnown: target.Name != "",
 			URL: fmt.Sprintf("/items/type/%d/", target.TypeID),
 		}
 		publicBook := publicBooks[target.TypeID]
@@ -340,7 +357,9 @@ func (row *marketRow) fill(locationID, systemID int64, book, public db.MarketMai
 		}
 		return
 	}
-	row.SnapshotTimestamp = book.FetchedAt.Time.UTC().Format("Jan 2, 15:04 UTC")
+	row.MarketKnown = true
+	row.MarketAt = book.FetchedAt.Time.UTC()
+	row.SnapshotTimestamp = row.MarketAt.Format("Jan 2, 15:04 UTC")
 	stale := book.FetchError != "" || (book.CharacterID > 0 && time.Since(book.FetchedAt.Time) > bookStale) ||
 		(book.CharacterID == 0 && time.Now().After(book.NextFetch))
 	if stale {
@@ -352,11 +371,13 @@ func (row *marketRow) fill(locationID, systemID int64, book, public db.MarketMai
 	}
 	stock := Calculate(row.TypeID, locationID, systemID, row.TargetQty, locationOrders, publicOrders, ownIDs)
 	totalOrders := stock.OurOrders + stock.OtherOrders
+	row.SellOrderCount = totalOrders
 	totalUnits := stock.Ours + stock.Others
 	row.ListedQty = totalUnits
 	row.Orders = esi.FormatInt(totalOrders)
 	row.Units = esi.FormatInt(totalUnits) + " units"
-	row.Shortfall = esi.FormatInt(stock.Shortfall)
+	row.ShortfallQty = stock.Shortfall
+	row.Shortfall = esi.FormatInt(row.ShortfallQty)
 	row.Short = !stale && stock.Shortfall > 0
 	if ownershipKnown && !stale || totalOrders == 0 {
 		row.Orders += fmt.Sprintf(" (%s/%s)", esi.FormatInt(stock.OurOrders), esi.FormatInt(stock.OtherOrders))
@@ -366,7 +387,8 @@ func (row *marketRow) fill(locationID, systemID int64, book, public db.MarketMai
 		row.Price = "No sell orders"
 		return
 	}
-	row.Price = esi.FormatISK(stock.Lowest) + " ISK"
+	row.LowestPrice = stock.Lowest
+	row.Price = esi.FormatISK(row.LowestPrice) + " ISK"
 	if stale || !ownershipKnown || stock.OurOrders == 0 {
 		return
 	}
@@ -402,6 +424,7 @@ func (p *page) suggestStations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *page) save(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form.", http.StatusBadRequest)
 		return
@@ -480,6 +503,13 @@ func (p *page) save(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 		err = p.queries.DeleteMarketMaintenanceProfile(ctx, db.DeleteMarketMaintenanceProfileParams{ID: id, UserID: user})
 		id = 0
+	case "import":
+		err = p.importMultibuy(ctx, id, user, r.PostForm.Get("multibuy"))
+		var input importError
+		if errors.As(err, &input) {
+			invalid(input.Error())
+			return
+		}
 	case "target":
 		typeID := positiveID(r.PostForm.Get("type_id"))
 		if typeID == 0 {
@@ -499,19 +529,29 @@ func (p *page) save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var changed int64
-		changed, err = p.queries.SaveMarketMaintenanceTarget(ctx, db.SaveMarketMaintenanceTargetParams{
-			ProfileID: id, UserID: user, TypeID: typeID, TargetQty: qty,
+		err = p.editTargets(ctx, id, user, func(q *db.Queries) error {
+			var saveErr error
+			changed, saveErr = q.SaveMarketMaintenanceTarget(ctx, db.SaveMarketMaintenanceTargetParams{
+				ProfileID: id, UserID: user, TypeID: typeID, TargetQty: qty,
+			})
+			return saveErr
 		})
 		if err == nil && changed == 0 {
 			invalid("Could not save the target. Check the item and the limit of 100 items per profile.")
 			return
 		}
 	case "remove":
-		err = p.queries.DeleteMarketMaintenanceTarget(ctx, db.DeleteMarketMaintenanceTargetParams{
-			ProfileID: id, UserID: user, TypeID: positiveID(r.PostForm.Get("type_id")),
+		err = p.editTargets(ctx, id, user, func(q *db.Queries) error {
+			return q.DeleteMarketMaintenanceTarget(ctx, db.DeleteMarketMaintenanceTargetParams{
+				ProfileID: id, UserID: user, TypeID: positiveID(r.PostForm.Get("type_id")),
+			})
 		})
 	default:
 		http.Error(w, "Unknown profile action.", http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
 		return
 	}
 	if err != nil {

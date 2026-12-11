@@ -1103,7 +1103,7 @@ tbody th {
 }
 td, .isk, dd, .kpi-v, .kpi-sub, .fleet-foot, .flow-figs { font-variant-numeric: tabular-nums; }
 /* Sortable headers (app.js): a pointer, and the direction once sorted. */
-#main-content table:not([data-nosort]) > thead th:not(:empty) { cursor: pointer; user-select: none; }
+#main-content table:not([data-nosort]) > thead th:not(:empty, [data-nosort]) { cursor: pointer; user-select: none; }
 #main-content table > thead th[aria-sort="ascending"]::after { content: " ▲"; font-size: var(--fs-rel-glyph); }
 #main-content table > thead th[aria-sort="descending"]::after { content: " ▼"; font-size: var(--fs-rel-glyph); }
 /* Tables sit directly on the glass: no zebra striping (the

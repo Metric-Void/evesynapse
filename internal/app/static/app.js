@@ -4067,7 +4067,7 @@
   }
   document.addEventListener("click", function (ev) {
     var th = ev.target && ev.target.closest ? ev.target.closest("#main-content table > thead th") : null;
-    if (!th || ev.target.closest("a, button, input, select")) return;
+    if (!th || th.hasAttribute("data-nosort") || ev.target.closest("a, button:not([data-sort-header]), input, select")) return;
     var table = th.closest("table");
     if (!table || table.hasAttribute("data-nosort") || !th.textContent.trim()) return;
     var body = table.tBodies[0];
@@ -5274,6 +5274,7 @@
 // [data-copy-from], or the full address of its data-copy-url (a
 // path on this site, for share buttons); the label flips to Copied
 // (or the button's data-copied-label) briefly, with the copied class.
+// A button with data-copy-status announces success in that element instead.
 // Server-rendered share blocks use it so no page needs its own
 // clipboard code.
 (function () {
@@ -5281,11 +5282,12 @@
   function flash(btn) {
     if (btn.dataset.copyBusy) return;
     btn.dataset.copyBusy = "1";
-    var prior = btn.textContent;
-    btn.textContent = btn.getAttribute("data-copied-label") || "Copied";
+    var feedback = document.getElementById(btn.getAttribute("data-copy-status") || "") || btn;
+    var prior = feedback.textContent;
+    feedback.textContent = btn.getAttribute("data-copied-label") || "Copied";
     btn.classList.add("copied");
     setTimeout(function () {
-      btn.textContent = prior;
+      feedback.textContent = prior;
       btn.classList.remove("copied");
       delete btn.dataset.copyBusy;
     }, 1500);

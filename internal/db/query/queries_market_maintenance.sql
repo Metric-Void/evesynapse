@@ -26,6 +26,9 @@ AND (sqlc.narg(character_id)::bigint IS NULL OR EXISTS (
 -- name: DeleteMarketMaintenanceProfile :exec
 DELETE FROM market_maintenance_profiles WHERE id = $1 AND user_id = $2;
 
+-- name: LockMarketMaintenanceProfile :one
+SELECT id FROM market_maintenance_profiles WHERE id = $1 AND user_id = $2 FOR UPDATE;
+
 -- name: ListMarketMaintenanceTargets :many
 SELECT t.type_id, t.target_qty, COALESCE(s.name, '')::text AS name
 FROM market_maintenance_targets t

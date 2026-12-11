@@ -3,7 +3,7 @@
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 <div class="l-page mk-maintenance">
-  {{if .Notice}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
+  {{if and .Notice (not .ImportOpen)}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
   {{$profile := .Profile}}
   {{if not $profile}}
   <section class="l-panel" aria-labelledby="maintenance-create">
@@ -86,18 +86,37 @@
     </form>
   </section>
   <section class="l-panel mk-results" aria-labelledby="maintenance-targets">
-    <h2 id="maintenance-targets" class="mk-title">Stock targets</h2>
+    <div class="mk-bar">
+      <h2 id="maintenance-targets" class="mk-title">Stock targets</h2>
+      <div class="mk-export-actions">
+        <button class="btn btn-quiet" type="button" commandfor="maintenance-import-dialog" command="show-modal" aria-haspopup="dialog">Import Multibuy</button>
+        <button class="btn btn-quiet" type="button" data-copy data-copy-from="maintenance-export-targets" data-copy-status="maintenance-targets-copied"{{if not $profile.MultibuyTargets}} disabled title="No positive targets to copy"{{end}}>Copy targets as Multibuy</button>
+        <button class="btn btn-quiet" type="button" data-copy data-copy-from="maintenance-export-shortfall" data-copy-status="maintenance-shortfall-copied"{{if not $profile.MultibuyShortfall}} disabled title="No positive shortfall to copy"{{end}}>Copy shortfall as Multibuy</button>
+        <span id="maintenance-targets-copied" class="visually-hidden" role="status"></span>
+        <span id="maintenance-shortfall-copied" class="visually-hidden" role="status"></span>
+      </div>
+    </div>
     {{if $profile.Rows}}
     {{if $profile.OrdersNote}}<p class="muted">{{$profile.OrdersNote}}</p>{{end}}
+    {{if $profile.MissingShortfall}}<p class="muted">Items without market data are omitted from the shortfall export.</p>{{end}}
+    {{if $profile.StaleShortfall}}<p class="muted">Some exported shortfalls use stale market data. Check the market before buying.</p>{{end}}
     <div class="tw">
-      <table class="mk-table" data-nosort>
+      <table class="mk-table">
         <caption class="visually-hidden">Stock and sell prices at {{$profile.Location}}</caption>
-        <thead><tr><th scope="col" class="card-title">Item</th><th scope="col" class="mt-num">Target units</th><th scope="col" class="mt-num">Sell orders</th><th scope="col" class="mt-num">Shortfall</th><th scope="col">Price</th><th scope="col">Market as of</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
+        <thead><tr>
+          <th scope="col" class="card-title"><button type="button" data-sort-header>Item</button></th>
+          <th scope="col" class="mt-num"><button type="button" data-sort-header>Target units</button></th>
+          <th scope="col" class="mt-num"><button type="button" data-sort-header>Sell orders</button></th>
+          <th scope="col" class="mt-num"><button type="button" data-sort-header>Shortfall</button></th>
+          <th scope="col"><button type="button" data-sort-header>Price</button></th>
+          <th scope="col"><button type="button" data-sort-header>Market as of</button></th>
+          <th scope="col" data-nosort><span class="visually-hidden">Remove</span></th>
+        </tr></thead>
         <tbody>
         {{range $profile.Rows}}
           <tr>
-            <td>{{template "ui-item" ((itemRef .TypeID .Name).Link .URL)}}</td>
-            <td class="mt-num">
+            <td data-sort="{{.Name}}">{{template "ui-item" ((itemRef .TypeID .Name).Link .URL)}}</td>
+            <td class="mt-num" data-sort="{{.TargetQty}}">
               <form method="post" action="/market/maintenance/" class="inline-form">
                 <input type="hidden" name="action" value="target">
                 <input type="hidden" name="profile_id" value="{{$profile.ID}}">
@@ -106,10 +125,10 @@
                 <button class="btn btn-quiet" type="submit">Save</button>
               </form>
             </td>
-            <td class="mt-num">{{.Orders}}<small class="mk-order-units muted">{{.Units}}</small></td>
-            <td class="mt-num">{{.Shortfall}}</td>
-            <td>{{.Price}}{{if .PriceStatus}} <span class="fchip mk-price-chip {{if .Beaten}}mk-price-warn{{else}}mk-price-ok{{end}}" title="Your lowest sell order here: {{.OwnPrice}}">{{.PriceStatus}}</span>{{end}}</td>
-            <td>{{.SnapshotTimestamp}}</td>
+            <td class="mt-num" data-sort="{{if .MarketKnown}}{{.SellOrderCount}}{{else}}—{{end}}">{{.Orders}}<small class="mk-order-units muted">{{.Units}}</small></td>
+            <td class="mt-num" data-sort="{{if .MarketKnown}}{{.ShortfallQty}}{{else}}—{{end}}">{{.Shortfall}}</td>
+            <td data-sort="{{if .SellOrderCount}}{{.LowestPrice}}{{else}}—{{end}}">{{.Price}}{{if .PriceStatus}} <span class="fchip mk-price-chip {{if .Beaten}}mk-price-warn{{else}}mk-price-ok{{end}}" title="Your lowest sell order here: {{.OwnPrice}}">{{.PriceStatus}}</span>{{end}}</td>
+            <td data-sort="{{if .MarketKnown}}{{.MarketAt.Unix}}{{else}}—{{end}}">{{.SnapshotTimestamp}}</td>
             <td>
               <form method="post" action="/market/maintenance/" class="inline-form">
                 <input type="hidden" name="action" value="remove">
@@ -124,10 +143,27 @@
       </table>
     </div>
     <p class="mk-note">Counts are shown as total (yours/others). Price is the lowest sell price here. The chip compares your cheapest local order against orders here first, then public orders in the system and region when available. Other locations never count toward stock.</p>
+    <pre id="maintenance-export-targets" hidden>{{$profile.MultibuyTargets}}</pre>
+    <pre id="maintenance-export-shortfall" hidden>{{$profile.MultibuyShortfall}}</pre>
     {{else}}
     <p class="prose">Add a target to start tracking stock at this location.</p>
     {{end}}
   </section>
+  <dialog id="maintenance-import-dialog" class="modal mk-import-dialog" aria-labelledby="maintenance-import-title"{{if .ImportOpen}} open{{end}}>
+    <div class="modal-head">
+      <h2 id="maintenance-import-title">Import Multibuy</h2>
+      <button type="button" class="modal-close" commandfor="maintenance-import-dialog" command="close" aria-label="Close">×</button>
+    </div>
+    {{if .ImportOpen}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
+    <form method="post" action="/market/maintenance/">
+      <input type="hidden" name="action" value="import">
+      <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+      <label for="maintenance-multibuy">Item name and quantity, one per line</label>
+      <textarea id="maintenance-multibuy" name="multibuy" rows="5" maxlength="24576" placeholder="Tritanium 1000" required autofocus>{{.ImportText}}</textarea>
+      <p class="muted">Imported quantities are added to existing targets.</p>
+      <button class="btn" type="submit">Import items</button>
+    </form>
+  </dialog>
   {{end}}
 </div>
 {{end}}
