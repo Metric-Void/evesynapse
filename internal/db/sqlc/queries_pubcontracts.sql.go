@@ -108,52 +108,39 @@ WHERE c.departed_at IS NULL
         SELECT 1 FROM pub_contract_items i
         JOIN sde_types st ON st.type_id = i.type_id
         WHERE i.contract_id = c.contract_id
-          AND st.name ILIKE '%' || $4::text || '%'
-          AND ($5::text = 'either'
-               OR ($5::text = 'offered' AND i.is_included)
-               OR ($5::text = 'wanted' AND NOT i.is_included))))
-  AND ($6::bigint <= 0 OR EXISTS (
+          AND ((NOT $5::boolean
+                AND st.name ILIKE '%' || $4::text || '%')
+               OR ($5::boolean
+                   AND st.name ~ $4::text))
+          AND ($6::text = 'either'
+               OR ($6::text = 'offered' AND i.is_included)
+               OR ($6::text = 'wanted' AND NOT i.is_included))))
+  AND ($7::bigint <= 0 OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         WHERE i.contract_id = c.contract_id
-          AND i.type_id = $6::bigint
-          AND ($5::text = 'either'
-               OR ($5::text = 'offered' AND i.is_included)
-               OR ($5::text = 'wanted' AND NOT i.is_included))))
-  AND ($7::text = ''
+          AND i.type_id = $7::bigint
+          AND ($6::text = 'either'
+               OR ($6::text = 'offered' AND i.is_included)
+               OR ($6::text = 'wanted' AND NOT i.is_included))))
+  AND ($8::text = ''
        OR c.issuer_id IN (SELECT id FROM entity_names
                           WHERE kind = 'character'
-                            AND name ILIKE '%' || $7::text || '%')
+                            AND name ILIKE '%' || $8::text || '%')
        OR c.issuer_corporation_id IN (SELECT id FROM entity_names
                           WHERE kind = 'corporation'
-                            AND name ILIKE '%' || $7::text || '%'))
-  AND ($8::bigint = -1
-       OR c.for_corporation = ($8::bigint = 1))
-  AND ($9::double precision < 0
-       OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
-            >= $9::double precision)
+                            AND name ILIKE '%' || $8::text || '%'))
+  AND ($9::bigint = -1
+       OR c.for_corporation = ($9::bigint = 1))
   AND ($10::double precision < 0
        OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
-            <= $10::double precision)
+            >= $10::double precision)
   AND ($11::double precision < 0
-       OR c.buyout <= $11::double precision)
-  AND ($12::text = ''
-       OR c.start_location_id IN (
-            SELECT station_id FROM sde_stations
-            WHERE name ILIKE '%' || $12::text || '%'
-            UNION
-            SELECT structure_id FROM structure_names
-            WHERE state = 'resolved'
-              AND name ILIKE '%' || $12::text || '%'
-            UNION
-            SELECT station_id FROM sde_stations
-            WHERE system_id IN (SELECT system_id FROM sde_systems
-                                WHERE name ILIKE '%' || $12::text || '%')
-            UNION
-            SELECT structure_id FROM structure_context
-            WHERE system_id IN (SELECT system_id FROM sde_systems
-                                WHERE name ILIKE '%' || $12::text || '%')))
+       OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
+            <= $11::double precision)
+  AND ($12::double precision < 0
+       OR c.buyout <= $12::double precision)
   AND ($13::text = ''
-       OR c.end_location_id IN (
+       OR c.start_location_id IN (
             SELECT station_id FROM sde_stations
             WHERE name ILIKE '%' || $13::text || '%'
             UNION
@@ -168,62 +155,78 @@ WHERE c.departed_at IS NULL
             SELECT structure_id FROM structure_context
             WHERE system_id IN (SELECT system_id FROM sde_systems
                                 WHERE name ILIKE '%' || $13::text || '%')))
-  AND ($14::double precision < 0
-       OR c.reward >= $14::double precision)
+  AND ($14::text = ''
+       OR c.end_location_id IN (
+            SELECT station_id FROM sde_stations
+            WHERE name ILIKE '%' || $14::text || '%'
+            UNION
+            SELECT structure_id FROM structure_names
+            WHERE state = 'resolved'
+              AND name ILIKE '%' || $14::text || '%'
+            UNION
+            SELECT station_id FROM sde_stations
+            WHERE system_id IN (SELECT system_id FROM sde_systems
+                                WHERE name ILIKE '%' || $14::text || '%')
+            UNION
+            SELECT structure_id FROM structure_context
+            WHERE system_id IN (SELECT system_id FROM sde_systems
+                                WHERE name ILIKE '%' || $14::text || '%')))
   AND ($15::double precision < 0
-       OR c.reward <= $15::double precision)
+       OR c.reward >= $15::double precision)
   AND ($16::double precision < 0
-       OR c.collateral <= $16::double precision)
+       OR c.reward <= $16::double precision)
   AND ($17::double precision < 0
-       OR c.volume >= $17::double precision)
+       OR c.collateral <= $17::double precision)
   AND ($18::double precision < 0
-       OR c.volume <= $18::double precision)
-  AND ($19::bigint < 0
-       OR c.days_to_complete <= $19::bigint)
-  AND (NOT $20::boolean OR c.type = 'courier')
-  AND (NOT $21::boolean OR EXISTS (
+       OR c.volume >= $18::double precision)
+  AND ($19::double precision < 0
+       OR c.volume <= $19::double precision)
+  AND ($20::bigint < 0
+       OR c.days_to_complete <= $20::bigint)
+  AND (NOT $21::boolean OR c.type = 'courier')
+  AND (NOT $22::boolean OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         WHERE i.contract_id = c.contract_id AND i.is_included
           AND i.material_efficiency IS NOT NULL
-          AND ($22::text = 'any'
-               OR ($22::text = 'bpo' AND NOT i.is_blueprint_copy)
-               OR ($22::text = 'bpc' AND i.is_blueprint_copy))
-          AND ($23::bigint < 0
-               OR i.material_efficiency >= $23::bigint)
+          AND ($23::text = 'any'
+               OR ($23::text = 'bpo' AND NOT i.is_blueprint_copy)
+               OR ($23::text = 'bpc' AND i.is_blueprint_copy))
           AND ($24::bigint < 0
-               OR i.time_efficiency >= $24::bigint)
+               OR i.material_efficiency >= $24::bigint)
           AND ($25::bigint < 0
-               OR COALESCE(i.runs, 0) >= $25::bigint)))
-  AND ($26::timestamptz IS NULL
-       OR c.date_issued >= $26::timestamptz)
+               OR i.time_efficiency >= $25::bigint)
+          AND ($26::bigint < 0
+               OR COALESCE(i.runs, 0) >= $26::bigint)))
   AND ($27::timestamptz IS NULL
-       OR c.date_expired <= $27::timestamptz)
-  AND (NOT $28::boolean OR EXISTS (
+       OR c.date_issued >= $27::timestamptz)
+  AND ($28::timestamptz IS NULL
+       OR c.date_expired <= $28::timestamptz)
+  AND (NOT $29::boolean OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         JOIN abyssal_items a ON a.item_id = i.item_id
         WHERE i.contract_id = c.contract_id AND i.is_included
-          AND ($29::text = ''
-               OR a.family = $29::text)
-          AND ($30::double precision < 0
-               OR a.score >= $30::double precision)
-          AND ($31::text = '' OR EXISTS (
+          AND ($30::text = ''
+               OR a.family = $30::text)
+          AND ($31::double precision < 0
+               OR a.score >= $31::double precision)
+          AND ($32::text = '' OR EXISTS (
                 SELECT 1 FROM sde_types st
                 WHERE st.type_id = a.source_type_id
-                  AND st.name ILIKE '%' || $31::text || '%'))
-          AND ($32::double precision < 0
-               OR a.est_value >= $32::double precision)
+                  AND st.name ILIKE '%' || $32::text || '%'))
           AND ($33::double precision < 0
-               OR a.est_value <= $33::double precision)
-          AND ($34::text = ''
-               OR COALESCE((a.percentiles ->> $34::text)::double precision, -1)
-                    >= $35::double precision)
-          AND ($36::jsonb = '{}'::jsonb OR NOT EXISTS (
-                SELECT 1 FROM jsonb_each($36::jsonb) AS rb(attr_key, band)
+               OR a.est_value >= $33::double precision)
+          AND ($34::double precision < 0
+               OR a.est_value <= $34::double precision)
+          AND ($35::text = ''
+               OR COALESCE((a.percentiles ->> $35::text)::double precision, -1)
+                    >= $36::double precision)
+          AND ($37::jsonb = '{}'::jsonb OR NOT EXISTS (
+                SELECT 1 FROM jsonb_each($37::jsonb) AS rb(attr_key, band)
                 WHERE COALESCE((a.percentiles ->> rb.attr_key)::double precision, -1)
                         < (rb.band ->> 0)::double precision
                    OR COALESCE((a.percentiles ->> rb.attr_key)::double precision, -1)
                         > (rb.band ->> 1)::double precision))
-          AND ($37::double precision < 0
+          AND ($38::double precision < 0
                OR EXISTS (
                      SELECT 1 FROM abyssal_family_weights w
                      WHERE w.family = a.family AND NOT w.penalty_only
@@ -231,19 +234,19 @@ WHERE c.departed_at IS NULL
                              SELECT MAX(w2.weight) FROM abyssal_family_weights w2
                              WHERE w2.family = a.family AND NOT w2.penalty_only)
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
-                             >= $37::double precision))))
-  AND (NOT $38::boolean
+                             >= $38::double precision))))
+  AND (NOT $39::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
            AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
-  AND (NOT $39::boolean
+  AND (NOT $40::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
-  AND (NOT $40::boolean
+  AND (NOT $41::boolean
        OR c.type = 'courier'
        OR (SELECT COUNT(DISTINCT i.type_id) FROM pub_contract_items i
            WHERE i.contract_id = c.contract_id AND i.is_included) <= 1)
-  AND ($41::double precision <= -1
+  AND ($42::double precision <= -1
        OR COALESCE((
             SELECT ROUND(sys.security::numeric, 1)::double precision
             FROM sde_systems sys
@@ -255,7 +258,7 @@ WHERE c.departed_at IS NULL
               CASE WHEN EXISTS (SELECT 1 FROM sde_systems s2
                                 WHERE s2.system_id = c.start_location_id)
                    THEN c.start_location_id END)
-       ), -1) >= $41::double precision)
+       ), -1) >= $42::double precision)
 `
 
 type CountPublicContractsSearchParams struct {
@@ -263,6 +266,7 @@ type CountPublicContractsSearchParams struct {
 	RegionIds         []int64         `json:"region_ids"`
 	TitleQ            string          `json:"title_q"`
 	ItemQ             string          `json:"item_q"`
+	ItemRegex         bool            `json:"item_regex"`
 	ItemDir           string          `json:"item_dir"`
 	ItemType          int64           `json:"item_type"`
 	IssuerQ           string          `json:"issuer_q"`
@@ -308,6 +312,7 @@ func (q *Queries) CountPublicContractsSearch(ctx context.Context, arg CountPubli
 		arg.RegionIds,
 		arg.TitleQ,
 		arg.ItemQ,
+		arg.ItemRegex,
 		arg.ItemDir,
 		arg.ItemType,
 		arg.IssuerQ,
@@ -2791,52 +2796,39 @@ WHERE c.departed_at IS NULL
         SELECT 1 FROM pub_contract_items i
         JOIN sde_types st ON st.type_id = i.type_id
         WHERE i.contract_id = c.contract_id
-          AND st.name ILIKE '%' || $4::text || '%'
-          AND ($5::text = 'either'
-               OR ($5::text = 'offered' AND i.is_included)
-               OR ($5::text = 'wanted' AND NOT i.is_included))))
-  AND ($6::bigint <= 0 OR EXISTS (
+          AND ((NOT $5::boolean
+                AND st.name ILIKE '%' || $4::text || '%')
+               OR ($5::boolean
+                   AND st.name ~ $4::text))
+          AND ($6::text = 'either'
+               OR ($6::text = 'offered' AND i.is_included)
+               OR ($6::text = 'wanted' AND NOT i.is_included))))
+  AND ($7::bigint <= 0 OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         WHERE i.contract_id = c.contract_id
-          AND i.type_id = $6::bigint
-          AND ($5::text = 'either'
-               OR ($5::text = 'offered' AND i.is_included)
-               OR ($5::text = 'wanted' AND NOT i.is_included))))
-  AND ($7::text = ''
+          AND i.type_id = $7::bigint
+          AND ($6::text = 'either'
+               OR ($6::text = 'offered' AND i.is_included)
+               OR ($6::text = 'wanted' AND NOT i.is_included))))
+  AND ($8::text = ''
        OR c.issuer_id IN (SELECT id FROM entity_names
                           WHERE kind = 'character'
-                            AND name ILIKE '%' || $7::text || '%')
+                            AND name ILIKE '%' || $8::text || '%')
        OR c.issuer_corporation_id IN (SELECT id FROM entity_names
                           WHERE kind = 'corporation'
-                            AND name ILIKE '%' || $7::text || '%'))
-  AND ($8::bigint = -1
-       OR c.for_corporation = ($8::bigint = 1))
-  AND ($9::double precision < 0
-       OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
-            >= $9::double precision)
+                            AND name ILIKE '%' || $8::text || '%'))
+  AND ($9::bigint = -1
+       OR c.for_corporation = ($9::bigint = 1))
   AND ($10::double precision < 0
        OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
-            <= $10::double precision)
+            >= $10::double precision)
   AND ($11::double precision < 0
-       OR c.buyout <= $11::double precision)
-  AND ($12::text = ''
-       OR c.start_location_id IN (
-            SELECT station_id FROM sde_stations
-            WHERE name ILIKE '%' || $12::text || '%'
-            UNION
-            SELECT structure_id FROM structure_names
-            WHERE state = 'resolved'
-              AND name ILIKE '%' || $12::text || '%'
-            UNION
-            SELECT station_id FROM sde_stations
-            WHERE system_id IN (SELECT system_id FROM sde_systems
-                                WHERE name ILIKE '%' || $12::text || '%')
-            UNION
-            SELECT structure_id FROM structure_context
-            WHERE system_id IN (SELECT system_id FROM sde_systems
-                                WHERE name ILIKE '%' || $12::text || '%')))
+       OR (CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END)
+            <= $11::double precision)
+  AND ($12::double precision < 0
+       OR c.buyout <= $12::double precision)
   AND ($13::text = ''
-       OR c.end_location_id IN (
+       OR c.start_location_id IN (
             SELECT station_id FROM sde_stations
             WHERE name ILIKE '%' || $13::text || '%'
             UNION
@@ -2851,62 +2843,78 @@ WHERE c.departed_at IS NULL
             SELECT structure_id FROM structure_context
             WHERE system_id IN (SELECT system_id FROM sde_systems
                                 WHERE name ILIKE '%' || $13::text || '%')))
-  AND ($14::double precision < 0
-       OR c.reward >= $14::double precision)
+  AND ($14::text = ''
+       OR c.end_location_id IN (
+            SELECT station_id FROM sde_stations
+            WHERE name ILIKE '%' || $14::text || '%'
+            UNION
+            SELECT structure_id FROM structure_names
+            WHERE state = 'resolved'
+              AND name ILIKE '%' || $14::text || '%'
+            UNION
+            SELECT station_id FROM sde_stations
+            WHERE system_id IN (SELECT system_id FROM sde_systems
+                                WHERE name ILIKE '%' || $14::text || '%')
+            UNION
+            SELECT structure_id FROM structure_context
+            WHERE system_id IN (SELECT system_id FROM sde_systems
+                                WHERE name ILIKE '%' || $14::text || '%')))
   AND ($15::double precision < 0
-       OR c.reward <= $15::double precision)
+       OR c.reward >= $15::double precision)
   AND ($16::double precision < 0
-       OR c.collateral <= $16::double precision)
+       OR c.reward <= $16::double precision)
   AND ($17::double precision < 0
-       OR c.volume >= $17::double precision)
+       OR c.collateral <= $17::double precision)
   AND ($18::double precision < 0
-       OR c.volume <= $18::double precision)
-  AND ($19::bigint < 0
-       OR c.days_to_complete <= $19::bigint)
-  AND (NOT $20::boolean OR c.type = 'courier')
-  AND (NOT $21::boolean OR EXISTS (
+       OR c.volume >= $18::double precision)
+  AND ($19::double precision < 0
+       OR c.volume <= $19::double precision)
+  AND ($20::bigint < 0
+       OR c.days_to_complete <= $20::bigint)
+  AND (NOT $21::boolean OR c.type = 'courier')
+  AND (NOT $22::boolean OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         WHERE i.contract_id = c.contract_id AND i.is_included
           AND i.material_efficiency IS NOT NULL
-          AND ($22::text = 'any'
-               OR ($22::text = 'bpo' AND NOT i.is_blueprint_copy)
-               OR ($22::text = 'bpc' AND i.is_blueprint_copy))
-          AND ($23::bigint < 0
-               OR i.material_efficiency >= $23::bigint)
+          AND ($23::text = 'any'
+               OR ($23::text = 'bpo' AND NOT i.is_blueprint_copy)
+               OR ($23::text = 'bpc' AND i.is_blueprint_copy))
           AND ($24::bigint < 0
-               OR i.time_efficiency >= $24::bigint)
+               OR i.material_efficiency >= $24::bigint)
           AND ($25::bigint < 0
-               OR COALESCE(i.runs, 0) >= $25::bigint)))
-  AND ($26::timestamptz IS NULL
-       OR c.date_issued >= $26::timestamptz)
+               OR i.time_efficiency >= $25::bigint)
+          AND ($26::bigint < 0
+               OR COALESCE(i.runs, 0) >= $26::bigint)))
   AND ($27::timestamptz IS NULL
-       OR c.date_expired <= $27::timestamptz)
-  AND (NOT $28::boolean OR EXISTS (
+       OR c.date_issued >= $27::timestamptz)
+  AND ($28::timestamptz IS NULL
+       OR c.date_expired <= $28::timestamptz)
+  AND (NOT $29::boolean OR EXISTS (
         SELECT 1 FROM pub_contract_items i
         JOIN abyssal_items a ON a.item_id = i.item_id
         WHERE i.contract_id = c.contract_id AND i.is_included
-          AND ($29::text = ''
-               OR a.family = $29::text)
-          AND ($30::double precision < 0
-               OR a.score >= $30::double precision)
-          AND ($31::text = '' OR EXISTS (
+          AND ($30::text = ''
+               OR a.family = $30::text)
+          AND ($31::double precision < 0
+               OR a.score >= $31::double precision)
+          AND ($32::text = '' OR EXISTS (
                 SELECT 1 FROM sde_types st
                 WHERE st.type_id = a.source_type_id
-                  AND st.name ILIKE '%' || $31::text || '%'))
-          AND ($32::double precision < 0
-               OR a.est_value >= $32::double precision)
+                  AND st.name ILIKE '%' || $32::text || '%'))
           AND ($33::double precision < 0
-               OR a.est_value <= $33::double precision)
-          AND ($34::text = ''
-               OR COALESCE((a.percentiles ->> $34::text)::double precision, -1)
-                    >= $35::double precision)
-          AND ($36::jsonb = '{}'::jsonb OR NOT EXISTS (
-                SELECT 1 FROM jsonb_each($36::jsonb) AS rb(attr_key, band)
+               OR a.est_value >= $33::double precision)
+          AND ($34::double precision < 0
+               OR a.est_value <= $34::double precision)
+          AND ($35::text = ''
+               OR COALESCE((a.percentiles ->> $35::text)::double precision, -1)
+                    >= $36::double precision)
+          AND ($37::jsonb = '{}'::jsonb OR NOT EXISTS (
+                SELECT 1 FROM jsonb_each($37::jsonb) AS rb(attr_key, band)
                 WHERE COALESCE((a.percentiles ->> rb.attr_key)::double precision, -1)
                         < (rb.band ->> 0)::double precision
                    OR COALESCE((a.percentiles ->> rb.attr_key)::double precision, -1)
                         > (rb.band ->> 1)::double precision))
-          AND ($37::double precision < 0
+          AND ($38::double precision < 0
                OR EXISTS (
                      SELECT 1 FROM abyssal_family_weights w
                      WHERE w.family = a.family AND NOT w.penalty_only
@@ -2914,19 +2922,19 @@ WHERE c.departed_at IS NULL
                              SELECT MAX(w2.weight) FROM abyssal_family_weights w2
                              WHERE w2.family = a.family AND NOT w2.penalty_only)
                        AND COALESCE((a.percentiles ->> CAST(w.attribute_id AS text))::double precision, -1)
-                             >= $37::double precision))))
-  AND (NOT $38::boolean
+                             >= $38::double precision))))
+  AND (NOT $39::boolean
        OR (c.deal_ratio IS NOT NULL
            AND c.deal_ratio <= 0.85
            AND c.deal_evidence IN ('order_book', 'confirmed_sale', 'likely_sale', 'abyssal')))
-  AND (NOT $39::boolean
+  AND (NOT $40::boolean
        OR c.start_location_id IN (SELECT station_id FROM sde_stations)
        OR c.start_location_id IN (SELECT structure_id FROM public_structures))
-  AND (NOT $40::boolean
+  AND (NOT $41::boolean
        OR c.type = 'courier'
        OR (SELECT COUNT(DISTINCT i.type_id) FROM pub_contract_items i
            WHERE i.contract_id = c.contract_id AND i.is_included) <= 1)
-  AND ($41::double precision <= -1
+  AND ($42::double precision <= -1
        OR COALESCE((
             SELECT ROUND(sys.security::numeric, 1)::double precision
             FROM sde_systems sys
@@ -2938,28 +2946,28 @@ WHERE c.departed_at IS NULL
               CASE WHEN EXISTS (SELECT 1 FROM sde_systems s2
                                 WHERE s2.system_id = c.start_location_id)
                    THEN c.start_location_id END)
-       ), -1) >= $41::double precision)
+       ), -1) >= $42::double precision)
 ORDER BY
-  CASE WHEN $42::text = 'price_asc' THEN
+  CASE WHEN $43::text = 'price_asc' THEN
        CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END END ASC NULLS LAST,
-  CASE WHEN $42::text = 'price_desc' THEN
+  CASE WHEN $43::text = 'price_desc' THEN
        CASE WHEN c.type = 'courier' THEN c.reward ELSE c.price END END DESC NULLS LAST,
-  CASE WHEN $42::text = 'margin_desc' THEN
+  CASE WHEN $43::text = 'margin_desc' THEN
        CASE WHEN c.type = 'courier' THEN c.offered_value - c.reward
             ELSE COALESCE(c.offered_cost, c.offered_value) - c.price END
        END DESC NULLS LAST,
-  CASE WHEN $42::text = 'value_desc' THEN COALESCE(c.offered_cost, c.offered_value) END DESC NULLS LAST,
-  CASE WHEN $42::text = 'deal_asc' THEN c.deal_ratio END ASC NULLS LAST,
-  CASE WHEN $42::text = 'expiry_asc' THEN c.date_expired END ASC NULLS LAST,
-  CASE WHEN $42::text = 'reward_desc' THEN c.reward END DESC NULLS LAST,
-  CASE WHEN $42::text = 'reward_m3_desc' THEN
+  CASE WHEN $43::text = 'value_desc' THEN COALESCE(c.offered_cost, c.offered_value) END DESC NULLS LAST,
+  CASE WHEN $43::text = 'deal_asc' THEN c.deal_ratio END ASC NULLS LAST,
+  CASE WHEN $43::text = 'expiry_asc' THEN c.date_expired END ASC NULLS LAST,
+  CASE WHEN $43::text = 'reward_desc' THEN c.reward END DESC NULLS LAST,
+  CASE WHEN $43::text = 'reward_m3_desc' THEN
        CASE WHEN c.volume > 0 THEN c.reward / c.volume END END DESC NULLS LAST,
-  CASE WHEN $42::text = 'score_desc' THEN
+  CASE WHEN $43::text = 'score_desc' THEN
        (SELECT MAX(a.score) FROM pub_contract_items i
         JOIN abyssal_items a ON a.item_id = i.item_id
         WHERE i.contract_id = c.contract_id AND i.is_included) END DESC NULLS LAST,
   c.date_issued DESC, c.contract_id DESC
-LIMIT $44::bigint OFFSET $43::bigint
+LIMIT $45::bigint OFFSET $44::bigint
 `
 
 type SearchPublicContractsParams struct {
@@ -2967,6 +2975,7 @@ type SearchPublicContractsParams struct {
 	RegionIds         []int64         `json:"region_ids"`
 	TitleQ            string          `json:"title_q"`
 	ItemQ             string          `json:"item_q"`
+	ItemRegex         bool            `json:"item_regex"`
 	ItemDir           string          `json:"item_dir"`
 	ItemType          int64           `json:"item_type"`
 	IssuerQ           string          `json:"issuer_q"`
@@ -3058,6 +3067,7 @@ func (q *Queries) SearchPublicContracts(ctx context.Context, arg SearchPublicCon
 		arg.RegionIds,
 		arg.TitleQ,
 		arg.ItemQ,
+		arg.ItemRegex,
 		arg.ItemDir,
 		arg.ItemType,
 		arg.IssuerQ,

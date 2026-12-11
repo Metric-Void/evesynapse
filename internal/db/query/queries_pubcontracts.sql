@@ -643,7 +643,10 @@ WHERE c.departed_at IS NULL
         SELECT 1 FROM pub_contract_items i
         JOIN sde_types st ON st.type_id = i.type_id
         WHERE i.contract_id = c.contract_id
-          AND st.name ILIKE '%' || sqlc.arg(item_q)::text || '%'
+          AND ((NOT sqlc.arg(item_regex)::boolean
+                AND st.name ILIKE '%' || sqlc.arg(item_q)::text || '%')
+               OR (sqlc.arg(item_regex)::boolean
+                   AND st.name ~ sqlc.arg(item_q)::text))
           AND (sqlc.arg(item_dir)::text = 'either'
                OR (sqlc.arg(item_dir)::text = 'offered' AND i.is_included)
                OR (sqlc.arg(item_dir)::text = 'wanted' AND NOT i.is_included))))
@@ -826,7 +829,10 @@ WHERE c.departed_at IS NULL
         SELECT 1 FROM pub_contract_items i
         JOIN sde_types st ON st.type_id = i.type_id
         WHERE i.contract_id = c.contract_id
-          AND st.name ILIKE '%' || sqlc.arg(item_q)::text || '%'
+          AND ((NOT sqlc.arg(item_regex)::boolean
+                AND st.name ILIKE '%' || sqlc.arg(item_q)::text || '%')
+               OR (sqlc.arg(item_regex)::boolean
+                   AND st.name ~ sqlc.arg(item_q)::text))
           AND (sqlc.arg(item_dir)::text = 'either'
                OR (sqlc.arg(item_dir)::text = 'offered' AND i.is_included)
                OR (sqlc.arg(item_dir)::text = 'wanted' AND NOT i.is_included))))

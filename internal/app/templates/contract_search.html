@@ -21,9 +21,10 @@
   <div class="cs-tier1">
     <div class="cs-searchbox">
       <span class="cs-searchwrap">
-        <input type="search" name="q_item" id="cs-item-q" value="{{$s.Echo.q_item}}" placeholder="Search for item name (e.g. Damage Control II, Gila, Rifter)…" aria-label="Item name contains" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="cs-item-suggest" aria-autocomplete="list" data-suggest="/items/search.json?pool=all">
+        <input type="search" name="q_item" id="cs-item-q" value="{{$s.Echo.q_item}}" placeholder="{{if $s.Filters.ItemRegex}}PostgreSQL regex (case-sensitive; (?i) for case-insensitive)…{{else}}Search for item name (e.g. Damage Control II, Gila, Rifter)…{{end}}" data-ph-plain="Search for item name (e.g. Damage Control II, Gila, Rifter)…" data-ph-regex="PostgreSQL regex (case-sensitive; (?i) for case-insensitive)…" aria-label="Item name {{if $s.Filters.ItemRegex}}regular expression{{else}}contains{{end}}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="cs-item-suggest" aria-autocomplete="list" data-suggest="/items/search.json?pool=all">
         <ul class="suggest" id="cs-item-suggest" role="listbox" hidden></ul>
       </span>
+      <label class="cs-regex" title="PostgreSQL regular expression, case-sensitive unless it uses (?i)"><input type="checkbox" name="item_regex" value="1" id="cs-item-regex"{{if $s.Filters.ItemRegex}} checked{{end}}> regex</label>
       <select name="item_dir" aria-label="Which side of the contract">
         <option value="either"{{if eq $s.Filters.ItemDir "either"}} selected{{end}}>Either side</option>
         <option value="offered"{{if eq $s.Filters.ItemDir "offered"}} selected{{end}}>Offered</option>
@@ -233,6 +234,12 @@
   </div>
 </form>
 
+{{if $s.RegexError}}
+<div class="box cs-regex-error" role="alert">
+  <p><b>Invalid regular expression.</b> <code>{{$s.RegexError}}</code></p>
+  <p class="muted">Use PostgreSQL's regular expression syntax. Patterns are case-sensitive unless they use <code>(?i)</code>.</p>
+</div>
+{{else}}
 <div class="cs-countbar">
   <p class="cs-count"><strong>{{$s.TotalText}}</strong> contracts match • Page {{$s.Page}} of {{$s.Pages}}</p>
   {{if $s.Live}}<span class="badge kill cs-live-pill" data-live-pill role="status" hidden>Live</span>{{end}}
@@ -259,6 +266,7 @@
 <p class="cs-none">No public contracts match those filters right now. Our sweepers cover every region on the game's own cadence, so newly listed contracts appear within the hour.</p>
 {{end}}
 </section>
+{{end}}
 </div>
 
 {{end}}

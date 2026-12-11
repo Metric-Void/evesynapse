@@ -73,6 +73,20 @@
   if (!form || form === wiredForm) return;
   wiredForm = form;
 
+  // The item box switches to a regex placeholder with the regex
+  // checkbox, naming the dialect the server matches with.
+  (function () {
+    var q = form.querySelector("#cs-item-q");
+    var re = form.querySelector("#cs-item-regex");
+    if (!q || !re) return;
+    var sync = function () {
+      var ph = re.checked ? q.getAttribute("data-ph-regex") : q.getAttribute("data-ph-plain");
+      if (ph) q.placeholder = ph;
+    };
+    sync();
+    re.addEventListener("change", sync);
+  })();
+
   // ---- drawer slot -------------------------------------------------
   // One slot, three spec sets. The tabs control visibility
   // only: hidden drawers keep their values and still apply

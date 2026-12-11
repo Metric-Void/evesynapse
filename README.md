@@ -215,6 +215,16 @@ where resolved and a distinguishing item ID otherwise. Contents whose division
 cannot be determined appear under **Other / Unresolved** rather than being
 hidden.
 
+## Fork-specific contract item regex
+
+The public contract search's item box has a **regex** checkbox. Off, it is the
+usual case-insensitive substring. On, the term is a PostgreSQL regular
+expression matched against the item type name: case-sensitive unless the
+pattern uses `(?i)`, and anchored with `^`/`$` when an exact name is wanted
+(for example `^Lif$` rather than `Lif`, which also matches `Amplifier`). Invalid
+patterns show an inline error instead of results; the mode persists in the URL
+as `item_regex=1`.
+
 ## Fork-specific corporation jobs
 
 **Industry → Production → My Jobs** includes personal jobs and corporation

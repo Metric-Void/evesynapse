@@ -60,6 +60,11 @@
 .cs-searchwrap { position: relative; flex: 1; min-width: 0; display: flex; }
 .cs-searchbox input[type="search"] { flex: 1; min-width: 0; border: 0; border-radius: var(--r-xs) 0 0 var(--r-xs); background: transparent; }
 .cs-searchbox select { border: 0; border-left: 1px solid var(--box-edge); border-radius: 0 var(--r-xs) var(--r-xs) 0; background: transparent; max-width: 9.5rem; }
+.cs-regex { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0 0.55rem; border-left: 1px solid var(--box-edge); color: var(--muted); font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.cs-regex input { width: auto; margin: 0; accent-color: var(--accent); }
+.cs-regex-error { margin-bottom: 0.7rem; }
+.cs-regex-error p { margin: 0; }
+.cs-regex-error p + p { margin-top: 0.35rem; }
 /* The type selector is the shared .seg segmented control;
    the checkboxes inside keep the form semantics. A checked
    segment takes the accent fill, like .seg > .on. */

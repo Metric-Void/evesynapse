@@ -30,6 +30,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -37,6 +38,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
@@ -67,6 +69,7 @@ type searchFilters struct {
 	RegionIDs  []int64
 	TitleQ     string
 	ItemQ      string
+	ItemRegex  bool   // ItemQ is a PostgreSQL regular expression
 	ItemTypeID int64  // 0 off, else contracts holding exactly this type (item pages deep-link it)
 	ItemDir    string // offered | wanted | either
 	IssuerQ    string
@@ -230,6 +233,7 @@ func parseSearchFilters(q url.Values) searchFilters {
 	}
 	f.TitleQ = strings.TrimSpace(q.Get("q_title"))
 	f.ItemQ = strings.TrimSpace(q.Get("q_item"))
+	f.ItemRegex = strings.TrimSpace(q.Get("item_regex")) == "1"
 	if v := intOr(q, "item_type", 0); v > 0 {
 		f.ItemTypeID = v
 	}
@@ -428,7 +432,7 @@ func (f searchFilters) params(now time.Time) (sp db.SearchPublicContractsParams,
 	}
 	sp = db.SearchPublicContractsParams{
 		Types: f.Types, RegionIds: f.RegionIDs, TitleQ: f.TitleQ,
-		ItemQ: f.ItemQ, ItemType: f.ItemTypeID, ItemDir: f.ItemDir, IssuerQ: f.IssuerQ, ForCorp: f.ForCorp,
+		ItemQ: f.ItemQ, ItemRegex: f.ItemRegex, ItemType: f.ItemTypeID, ItemDir: f.ItemDir, IssuerQ: f.IssuerQ, ForCorp: f.ForCorp,
 		PriceMin: f.PriceMin, PriceMax: f.PriceMax, BuyoutMax: f.BuyoutMax,
 		PlaceQ: f.PlaceQ, PlaceEndQ: f.PlaceEndQ,
 		RewardMin: f.RewardMin, RewardMax: f.RewardMax, CollateralMax: f.CollatMax,
@@ -451,7 +455,7 @@ func (f searchFilters) params(now time.Time) (sp db.SearchPublicContractsParams,
 	}
 	cp = db.CountPublicContractsSearchParams{
 		Types: sp.Types, RegionIds: sp.RegionIds, TitleQ: sp.TitleQ,
-		ItemQ: sp.ItemQ, ItemType: sp.ItemType, ItemDir: sp.ItemDir, IssuerQ: sp.IssuerQ, ForCorp: sp.ForCorp,
+		ItemQ: sp.ItemQ, ItemRegex: sp.ItemRegex, ItemType: sp.ItemType, ItemDir: sp.ItemDir, IssuerQ: sp.IssuerQ, ForCorp: sp.ForCorp,
 		PriceMin: sp.PriceMin, PriceMax: sp.PriceMax, BuyoutMax: sp.BuyoutMax,
 		PlaceQ: sp.PlaceQ, PlaceEndQ: sp.PlaceEndQ,
 		RewardMin: sp.RewardMin, RewardMax: sp.RewardMax, CollateralMax: sp.CollateralMax,
@@ -466,6 +470,17 @@ func (f searchFilters) params(now time.Time) (sp db.SearchPublicContractsParams,
 		AbRollBands: sp.AbRollBands,
 	}
 	return sp, cp
+}
+
+// invalidItemRegex reports PostgreSQL's invalid-regular-expression
+// error (SQLSTATE 2201B), which Go's parser may not have caught because
+// the two dialects differ.
+func invalidItemRegex(err error) (string, bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "2201B" {
+		return pgErr.Message, true
+	}
+	return "", false
 }
 
 // effectiveSourceQ returns the search query string for the source module name.
@@ -892,6 +907,7 @@ type searchView struct {
 	RollCatalogURL string
 	Sorts          []struct{ Key, Label string }
 	Rows           []searchRow
+	RegexError     string // item regex failed to compile; no search ran
 	Total          int64
 	TotalText      string
 	Page           int
@@ -968,6 +984,13 @@ func (app *mod) buildSearchView(ctx context.Context, q url.Values) *searchView {
 	}
 	for _, t := range f.Types {
 		view.TypeSet[t] = true
+	}
+	if f.ItemRegex && f.ItemQ != "" {
+		// Fail fast on a pattern Go cannot parse; PostgreSQL's ARE is
+		// checked again below if it rejects a dialect Go accepted.
+		if _, err := regexp.Compile(f.ItemQ); err != nil {
+			view.RegexError = err.Error()
+		}
 	}
 	if f.ItemTypeID > 0 {
 		// The filter names an SDE type: the SDE row is the
@@ -1471,9 +1494,16 @@ func (app *mod) buildSearchView(ctx context.Context, q url.Values) *searchView {
 	view.ValueSortURL = sortURL(valueNext)
 	view.SecMinText = fmt.Sprintf("%.1f", f.SecMin)
 
+	if view.RegexError != "" {
+		return view
+	}
 	sp, cp := f.params(now)
 	total, err := app.queries.CountPublicContractsSearch(ctx, cp)
 	if err != nil {
+		if msg, ok := invalidItemRegex(err); ok {
+			view.RegexError = msg
+			return view
+		}
 		logging.Errorf("contract search: count: %v", err)
 		return view
 	}
@@ -1489,6 +1519,10 @@ func (app *mod) buildSearchView(ctx context.Context, q url.Values) *searchView {
 
 	rows, err := app.queries.SearchPublicContracts(ctx, sp)
 	if err != nil {
+		if msg, ok := invalidItemRegex(err); ok {
+			view.RegexError = msg
+			return view
+		}
 		logging.Errorf("contract search: rows: %v", err)
 		return view
 	}
@@ -1580,7 +1614,11 @@ func (app *mod) buildSearchFurniture(view *searchView, f searchFilters, q url.Va
 		add("Type: "+typeLabels[t], false, map[string]string{"type": t})
 	}
 	if f.ItemQ != "" {
-		add(fmt.Sprintf("Item: %q", f.ItemQ), false, map[string]string{"q_item": ""})
+		label := fmt.Sprintf("Item: %q", f.ItemQ)
+		if f.ItemRegex {
+			label = fmt.Sprintf("Item regex: %q", f.ItemQ)
+		}
+		add(label, false, map[string]string{"q_item": "", "item_regex": ""})
 	}
 	if f.ItemTypeID > 0 {
 		name := view.ItemTypeName
