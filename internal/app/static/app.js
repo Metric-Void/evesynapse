@@ -2824,7 +2824,13 @@
     return document.querySelectorAll("[data-keep-scroll]");
   }
   function key(box) {
-    return "evesynapse-scroll:" + box.getAttribute("data-keep-scroll") + ":" + window.location.pathname;
+    // A new search term is a new result set: start the directory at the
+    // top rather than restoring where the previous term was read.
+    var params = window.URLSearchParams ? new window.URLSearchParams(window.location.search) : null;
+    var q = params ? (params.get("q") || "") : "";
+    var re = params && params.get("re") === "1" ? "1" : "";
+    return "evesynapse-scroll:" + box.getAttribute("data-keep-scroll") + ":" +
+      window.location.pathname + "?q=" + q + "&re=" + re;
   }
   function save() {
     boxes().forEach(function (box) {

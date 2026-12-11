@@ -47,7 +47,22 @@
 .co-side-Sell { color: var(--success); }
 .co-side-Buy { color: var(--accent); }
 
-/* Assets. */
+/* Assets. The picker and the corporation summary share the first
+   line; the item search takes the second. */
+.co-asset-head { display: grid; grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); grid-template-areas: "pick sum" "search search"; align-items: center; gap: var(--space-2) var(--space-4); }
+.co-asset-head > .l-head-pick { grid-area: pick; }
+.co-asset-head > .l-head-sum { grid-area: sum; }
+.co-asset-head > .co-asset-search { grid-area: search; width: 100%; }
+.co-asset-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; width: 100%; }
+.co-asset-search input[type="search"] { flex: 1 1 20rem; min-width: 0; min-height: var(--tap); }
+.co-asset-search .btn { flex: 0 0 auto; min-width: 7rem; justify-content: center; }
+.co-regex { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: var(--fs-sm); }
+.co-regex input { width: auto; accent-color: var(--accent); }
+.co-asset-empty p { margin: 0; }
+.co-asset-empty p + p { margin-top: var(--space-2); }
+@media (max-width: 46rem) {
+  .co-asset-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pick" "sum" "search"; }
+}
 .co-assets .l-panes { --l-dir: 20rem; }
 .co-assets .l-pane-bar .co-filter { flex-basis: 12rem; }
 .co-asset-tree, .co-asset-tree ul { list-style: none; margin: 0; padding: 0; }

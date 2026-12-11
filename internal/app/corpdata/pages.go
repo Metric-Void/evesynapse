@@ -661,7 +661,8 @@ func (app *mod) handleCorpAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	page, _ := strconv.Atoi(query.Get("page"))
-	view.CorpAssetBrowser = app.deps.CorpAssetTree(ctx, items, structureTitles, divisions.Hangar, sel.Active.CharacterID, query.Get("loc"), page)
+	view.CorpAssetBrowser = app.deps.CorpAssetTree(ctx, items, structureTitles, divisions.Hangar,
+		sel.Active.CharacterID, query.Get("loc"), query.Get("q"), query.Get("re") == "1", page)
 	if view.Selected != nil && !view.Selected.Location {
 		view.Depth = 1
 	}

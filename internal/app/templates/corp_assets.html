@@ -18,9 +18,18 @@
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 <div class="l-page">
-<div class="l-head">
+<div class="l-head co-asset-head">
   <div class="l-head-pick">{{template "charselector" .CorpChars}}</div>
-  {{with .CorpAssets}}<p class="l-head-sum"><b>{{corpLink .CorpID .CorpTitle}}</b>{{if .Loaded}} · {{.Stacks}} stacks · {{.ItemsText}} items · {{len .Locations}} locations{{end}}</p>{{end}}
+  {{with .CorpAssets}}<p class="l-head-sum"><b>{{corpLink .CorpID .CorpTitle}}</b>{{if .Loaded}}{{if .Searching}} · {{.MatchStacks}} matching {{if eq .MatchStacks 1}}stack{{else}}stacks{{end}} · {{len .Locations}} {{if eq (len .Locations) 1}}location{{else}}locations{{end}}{{else}} · {{.Stacks}} stacks · {{.ItemsText}} items · {{len .Locations}} locations{{end}}{{end}}</p>{{end}}
+  {{with .CorpAssets}}
+  <form class="co-asset-search" method="get" action="/corporations/assets/" role="search">
+    <input type="hidden" name="character" value="{{.CharacterID}}">
+    <input type="search" name="q" value="{{.Search}}" placeholder="Search items..." aria-label="Search items by name" autocomplete="off" spellcheck="false">
+    <label class="co-regex"><input type="checkbox" name="re" value="1"{{if .Regex}} checked{{end}}> regex</label>
+    <button type="submit" class="btn">Search</button>
+    <a class="btn btn-quiet" href="{{.ClearHref}}">Clear</a>
+  </form>
+  {{end}}
 </div>
 
 {{with .CorpAssets}}
@@ -53,8 +62,8 @@
     <section class="l-pane l-pane--main" aria-label="Assets at the picked location">
       {{with .Selected}}
       <div class="l-pane-bar">
-        <a class="l-back" data-l-step="out" href="{{with .Parent}}{{.Href}}{{else}}/corporations/assets/?character={{$ca.CharacterID}}{{end}}">Back to locations</a>
-        <h2 class="l-pane-title">{{if .Location}}{{placeLink .Place}}{{else}}{{.Title}} <small>{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}</small>{{end}}</h2>
+        <a class="l-back" data-l-step="out" href="{{with .Parent}}{{.Href}}{{else}}{{$ca.OverviewHref}}{{end}}">Back to locations</a>
+        <h2 class="l-pane-title">{{if .Location}}{{placeLink .Place}}{{else}}{{.Title}} <small>{{if $ca.Searching}}{{.Hit}} matching {{if eq .Hit 1}}stack{{else}}stacks{{end}}{{else}}{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}{{end}}</small>{{end}}</h2>
         {{if $ca.Contents}}
         <input type="search" class="co-filter" data-table-filter="ca-table" data-row-class="ca-row" placeholder="Filter items on this page" aria-label="Filter items on this page">
         {{end}}
@@ -77,11 +86,16 @@
         <span>Page {{$ca.Page}} of {{$ca.Pages}}</span>
         {{with $ca.Next}}<a class="btn btn-quiet" href="{{.}}">Next</a>{{end}}
       </nav>{{end}}
+      {{else if $ca.Searching}}<p class="prose">No items match “{{$ca.Search}}” here.</p>
       {{else}}<p class="prose">No items here.</p>{{end}}
       {{else}}<p class="prose">Select a division or container to view its contents.</p>{{end}}
     </section>
   </div>
   </div>
+  {{else if .RegexError}}
+  <div class="l-panel co-gate co-asset-empty"><p><b>Invalid regular expression.</b> <code>{{.RegexError}}</code></p><p><a class="btn btn-quiet" href="{{.ClearHref}}">Clear search</a></p></div>
+  {{else if .Searching}}
+  <div class="l-panel co-gate co-asset-empty"><p><b>No items match “{{.Search}}”.</b> Nothing is shown because no structure holds an item with that name.</p><p><a class="btn btn-quiet" href="{{.ClearHref}}">Clear search</a></p></div>
   {{else}}
   <div class="l-panel co-gate"><p>This corporation owns no assets in its latest snapshot.</p></div>
   {{end}}

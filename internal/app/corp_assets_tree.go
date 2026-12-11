@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,9 +55,34 @@ func corpAssetDivision(flag string, divisions []esi.CorpDivision) (key, title st
 	}
 }
 
+// corpAssetMatches is the item-name search: a case-insensitive substring
+// in plain mode, or a case-sensitive user pattern in regex mode.
+func corpAssetMatches(ix *assetIndex, item esi.Asset, needle string, pattern *regexp.Regexp) bool {
+	name, typeName := ix.label(item)
+	if pattern != nil {
+		return pattern.MatchString(name) || (typeName != "" && pattern.MatchString(typeName))
+	}
+	return strings.Contains(strings.ToLower(name), needle) ||
+		strings.Contains(strings.ToLower(typeName), needle)
+}
+
 // CorpAssetTree follows item IDs through offices and containers. Location and
 // division keys are distinct, so seven hangars can share the same office ID.
-func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, structures map[int64]string, divisions []esi.CorpDivision, characterID int64, pick string, page int) module.CorpAssetBrowser {
+// search filters by item name: the tree keeps only branches holding a match,
+// and the selected division or container lists only direct matches.
+func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, structures map[int64]string, divisions []esi.CorpDivision, characterID int64, pick, search string, useRegex bool, page int) module.CorpAssetBrowser {
+	search = strings.TrimSpace(search)
+	if r := []rune(search); len(r) > 80 {
+		search = string(r[:80])
+	}
+	needle := strings.ToLower(search)
+	var pattern *regexp.Regexp
+	var regexErr error
+	if useRegex && search != "" {
+		// The pattern is the user's own: case sensitivity is theirs to
+		// choose with (?i), and anchors mean what they say.
+		pattern, regexErr = regexp.Compile(search)
+	}
 	ix := app.newAssetIndex(ctx, items)
 	var typeIDs []int64
 	seenTypes := map[int64]bool{}
@@ -80,15 +107,36 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 		}
 	}
 
-	var view module.CorpAssetBrowser
+	view := module.CorpAssetBrowser{Search: search, Searching: search != "", Regex: useRegex}
+	assetHref := func(key string, withSearch bool) string {
+		v := url.Values{}
+		v.Set("character", strconv.FormatInt(characterID, 10))
+		if key != "" {
+			v.Set("loc", key)
+		}
+		if withSearch && search != "" {
+			v.Set("q", search)
+		}
+		if useRegex {
+			v.Set("re", "1")
+		}
+		return "/corporations/assets/?" + v.Encode()
+	}
+	view.OverviewHref = assetHref("", true)
+	view.ClearHref = assetHref(pick, false)
+	if regexErr != nil {
+		view.RegexError = regexErr.Error()
+		return view
+	}
 	nodes := map[string]*module.CorpAssetNode{}
 	direct := map[*module.CorpAssetNode][]esi.Asset{}
 	itemNodes := map[int64]*module.CorpAssetNode{}
+	destinations := map[int64]*module.CorpAssetNode{}
 	memo := map[int64]placeRef{}
 	newNode := func(key, title string, parent *module.CorpAssetNode) *module.CorpAssetNode {
 		node := &module.CorpAssetNode{
 			Title: title, Parent: parent,
-			Href: fmt.Sprintf("/corporations/assets/?character=%d&loc=%s", characterID, key),
+			Href: assetHref(key, true),
 		}
 		nodes[key] = node
 		return node
@@ -157,7 +205,6 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 		return node
 	}
 
-	destinations := map[int64]*module.CorpAssetNode{}
 	visiting := map[int64]bool{}
 	var destination func(esi.Asset, int) *module.CorpAssetNode
 	destination = func(item esi.Asset, depth int) *module.CorpAssetNode {
@@ -202,6 +249,35 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 		}
 	}
 
+	// Mark every matching stack, and every ancestor that then has a match.
+	// A container is marked through its own node, so a match on a renamed
+	// container keeps it and its parent branch visible.
+	if needle != "" {
+		mark := func(node *module.CorpAssetNode) {
+			for ; node != nil; node = node.Parent {
+				node.Hit++
+			}
+		}
+		for _, item := range items {
+			if corpAssetOffice(item) || !corpAssetMatches(ix, item, needle, pattern) {
+				continue
+			}
+			view.MatchStacks++
+			if node := itemNodes[item.ItemID]; node != nil {
+				mark(node)
+			} else if node := destinations[item.ItemID]; node != nil {
+				mark(node)
+			}
+		}
+		// A search with no matching stack must never fall through to the
+		// unfiltered view, whatever the tree turned out to hold.
+		if view.MatchStacks == 0 {
+			view.Locations = nil
+			view.Selected = nil
+			return view
+		}
+	}
+
 	sortNodes := func(nodes []*module.CorpAssetNode) {
 		sort.Slice(nodes, func(i, j int) bool {
 			a, b := nodes[i], nodes[j]
@@ -215,6 +291,27 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 	for _, node := range nodes {
 		sortNodes(node.Children)
 	}
+	if needle != "" {
+		// Keep only branches with a matching stack somewhere beneath.
+		var prune func(*module.CorpAssetNode) bool
+		prune = func(node *module.CorpAssetNode) bool {
+			children := node.Children[:0]
+			for _, child := range node.Children {
+				if prune(child) {
+					children = append(children, child)
+				}
+			}
+			node.Children = children
+			return node.Hit > 0
+		}
+		locations := view.Locations[:0]
+		for _, loc := range view.Locations {
+			if prune(loc) {
+				locations = append(locations, loc)
+			}
+		}
+		view.Locations = locations
+	}
 	view.Selected = nodes[pick]
 	if view.Selected == nil {
 		// Old ?loc=<item or office ID> links still lead to their contents.
@@ -225,6 +322,11 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 			}
 		}
 	}
+	if view.Selected != nil && needle != "" && view.Selected.Hit == 0 {
+		// The searched pick has no matching stack of its own; the tree
+		// keeps its matching siblings, but this pane has nothing to show.
+		view.Selected = nil
+	}
 	if view.Selected == nil {
 		return view
 	}
@@ -233,6 +335,15 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 		node.Open = true
 	}
 	entries := direct[view.Selected]
+	if needle != "" {
+		kept := entries[:0]
+		for _, item := range entries {
+			if corpAssetMatches(ix, item, needle, pattern) {
+				kept = append(kept, item)
+			}
+		}
+		entries = kept
+	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].Quantity != entries[j].Quantity {
 			return entries[i].Quantity > entries[j].Quantity

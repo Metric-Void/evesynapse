@@ -200,6 +200,14 @@ Projects holders, and nested containers. It never lists ordinary item stacks.
 Divisions use the corporation's own hangar names when the character has granted
 `esi-corporations.read_divisions.v1`; otherwise they are numbered.
 
+A search box under the character picker filters by item name (case-insensitive
+substring, matching type names and player-given names). Ticking **regex** treats
+the term as a regular expression exactly as typed: case-sensitive unless the
+pattern opts in with `(?i)`, anchored with `^`/`$` when wanted. The tree keeps only
+structures, divisions and containers holding a match, and the right pane lists
+only matching direct contents; the term stays in the URL. Empty divisions or
+containers inside a matching branch are hidden. Clear removes the search.
+
 Selecting a division or container shows its direct contents in the right pane,
 paginated and filterable. Selecting a station or structure shows only a prompt
 because assets are grouped under their divisions. Containers keep their names

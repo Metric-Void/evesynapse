@@ -9,6 +9,16 @@ type CorpAssetBrowser struct {
 	Next      string
 	Page      int
 	Pages     int
+	// Search is the item-name query in force; Searching is true when it
+	// is non-empty. OverviewHref keeps the query but drops the pick,
+	// ClearHref drops both.
+	Search       string
+	Searching    bool
+	Regex        bool
+	RegexError   string
+	MatchStacks  int
+	OverviewHref string
+	ClearHref    string
 }
 
 type CorpAssetNode struct {
@@ -17,6 +27,7 @@ type CorpAssetNode struct {
 	Children    []*CorpAssetNode
 	Parent      *CorpAssetNode
 	Stacks      int
+	Hit         int // matching stacks in this subtree while searching
 	Location    bool
 	Open        bool
 	Selected    bool
