@@ -83,6 +83,8 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "foresight_targets", Column: "user_id", Key: []string{"event_key", "target_kind", "subject_id", "region_id", "detail"}},
 	{Table: "global_notice_dismissals", Column: "user_id", Key: []string{"notice_id"}},
 	{Table: "industry_facility_bonuses", Column: "user_id", Key: []string{"facility_id"}},
+	{Table: "market_maintenance_profiles", Column: "user_id"},
+	{Table: "market_maintenance_books", Column: "user_id", Key: []string{"character_id", "market_id", "type_id"}},
 	{Table: "market_watchlist", Column: "user_id", Key: []string{"type_id", "region_id"}},
 	{Table: "market_watchlist_baskets", Column: "user_id", Key: []string{"basket_id"}},
 	{Table: "notification_seen", Column: "user_id", Key: []string{"event_key"}},

@@ -153,8 +153,9 @@ func TestModuleNavKeepsItsPlace(t *testing.T) {
 	follows("market", "/market/scanner/", "/market/ideas/")
 	follows("market", "/market/tradefinder/", "/market/scanner/")
 	follows("market", "/market/restock/", "/market/tradefinder/")
+	follows("market", "/market/maintenance/", "/market/restock/")
 	follows("market", "/market/leaderboard/", "/profit/")
-	follows("market", "/profit/", "/market/restock/")
+	follows("market", "/profit/", "/market/maintenance/")
 	follows("market", "/contracts/", "/orders/")
 
 	// The whole pilot, market and tools menus, in their
@@ -162,7 +163,7 @@ func TestModuleNavKeepsItsPlace(t *testing.T) {
 	follows("tools", "/market/appraise/", "/items/")
 	for section, want := range map[string][]string{
 		"pilot":  {"/character/", "/characters/", "/skills/plans", "/assets/", "/wallet/", "/mail/", "/calendar/", "/contacts/", "/killmails/"},
-		"market": {"/market/", "/contracts/search/", "/market/trends/", "/market/heatmap/", "/market/lp/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/profit/", "/market/leaderboard/", "/orders/", "/contracts/"},
+		"market": {"/market/", "/contracts/search/", "/market/trends/", "/market/heatmap/", "/market/lp/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/maintenance/", "/profit/", "/market/leaderboard/", "/orders/", "/contracts/"},
 		"tools":  {"/items/", "/market/appraise/"},
 	} {
 		var got []string

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// TestAccountMergeRulesCoverEveryAccountColumn: every column that holds
+// TestAccountMergeRulesCoverEveryAccountColumn: every stored column that holds
 // an account id (a foreign key to users, or a user id by name) has a
 // merge rule, and every rule names a real column. A new account table
 // without a rule would be silently left behind by a merge and deleted
@@ -18,8 +18,10 @@ SELECT c.conrelid::regclass::text, a.attname FROM pg_constraint c
 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
 WHERE c.contype = 'f' AND c.confrelid = 'users'::regclass
 UNION
-SELECT table_name, column_name FROM information_schema.columns
-WHERE table_schema = 'public' AND table_name <> 'users' AND column_name LIKE '%user_id'`)
+SELECT c.table_name, c.column_name FROM information_schema.columns c
+JOIN information_schema.tables t USING (table_catalog, table_schema, table_name)
+WHERE c.table_schema = 'public' AND c.table_name <> 'users' AND c.column_name LIKE '%user_id'
+  AND t.table_type = 'BASE TABLE'`)
 	if err != nil {
 		t.Fatalf("read schema: %v", err)
 	}
@@ -64,6 +66,10 @@ func TestMergeAccountsMovesEverythingKeptAccountWins(t *testing.T) {
 	}
 	exec(`INSERT INTO market_watchlist (user_id, type_id, region_id, created_at) VALUES ($1, 34, 1, now()), ($2, 34, 1, now()), ($2, 35, 1, now())`, kept.ID, from.ID)
 	exec(`INSERT INTO widget_configs (user_id, widget_id, config, updated_at) VALUES ($1, 'theme', 'kept', now()), ($2, 'theme', 'source', now()), ($2, 'skills', 'source', now())`, kept.ID, from.ID)
+	exec(`INSERT INTO market_maintenance_profiles (user_id, name, location_id, character_id)
+	      VALUES ($1, 'Home market', 1049873423001, $2)`, from.ID, fixtureCharB)
+	exec(`INSERT INTO market_maintenance_books (user_id, character_id, market_id, type_id, next_fetch)
+	      VALUES ($1, $2, 1049873423001, 0, now())`, from.ID, fixtureCharB)
 
 	res, err := app.mergeAccounts(ctx, from.ID, kept.ID)
 	if err != nil {
@@ -91,6 +97,11 @@ func TestMergeAccountsMovesEverythingKeptAccountWins(t *testing.T) {
 	}
 	if n := count(`SELECT count(*) FROM widget_configs WHERE user_id = $1 AND widget_id = 'skills'`, kept.ID); n != 1 {
 		t.Error("the source's widget the kept account did not have was not moved")
+	}
+	if n := count(`SELECT count(*) FROM market_maintenance_profiles p JOIN market_maintenance_books b
+	               ON b.user_id = p.user_id AND b.market_id = p.location_id AND b.character_id = p.character_id
+	               WHERE p.user_id = $1 AND p.character_id = $2`, kept.ID, fixtureCharB); n != 1 {
+		t.Error("the source's market profile and its authenticated book did not move together")
 	}
 
 	src, err := q.GetUser(ctx, from.ID)

@@ -1,0 +1,133 @@
+{{define "title"}}Market Maintenance{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Market Maintenance</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page mk-maintenance">
+  {{if .Notice}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
+  {{$profile := .Profile}}
+  {{if not $profile}}
+  <section class="l-panel" aria-labelledby="maintenance-create">
+    <h2 id="maintenance-create" class="mk-title">Create a profile</h2>
+    <form method="post" action="/market/maintenance/" class="mk-filters mk-add">
+      <input type="hidden" name="action" value="create">
+      <label><small>Profile name</small><input name="name" required maxlength="80" placeholder="e.g. Home market"></label>
+      <label class="mk-wide"><small>NPC station name or location ID</small>
+        <span class="searchwrap">
+          <input type="search" name="location" required placeholder="NPC station or structure ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="maintenance-station-suggest" aria-autocomplete="list" data-suggest="/market/maintenance/stations">
+          <ul class="suggest" id="maintenance-station-suggest" role="listbox" hidden></ul>
+        </span>
+      </label>
+      <label><small>Fetching character (structures only)</small>
+        <select name="character_id"><option value="">Choose a character</option>
+          {{range .Pilots}}<option value="{{.CharacterID}}">{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <button class="btn" type="submit">Create profile</button>
+    </form>
+    <p class="muted">For a player-owned structure, enter its numeric ID and select a linked character who can access its market. NPC stations use public data.</p>
+  </section>
+  <section aria-labelledby="maintenance-profiles">
+    <h2 id="maintenance-profiles" class="mk-title">Profiles</h2>
+    {{if .Profiles}}
+    <div class="mk-profile-grid">
+      {{range .Profiles}}
+      <a class="l-panel mk-profile-card" href="{{.URL}}">
+        <h3>{{.Name}}</h3>
+        <p>{{.Location}}</p>
+        <p class="muted">{{if .ListedUnits}}{{.ListedUnits}} listed units · {{end}}{{.TargetUnits}} target units · {{.Types}} item {{if eq .Types 1}}type{{else}}types{{end}}</p>
+        <p class="{{if .NeedsAttention}}mk-price-warn{{else}}muted{{end}}">{{.Attention}}</p>
+      </a>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="prose">Create a profile to set stock targets for a station or structure.</p>
+    {{end}}
+  </section>
+  {{else}}
+  <a href="/market/maintenance/" class="btn btn-quiet">← All profiles</a>
+  <section class="l-panel mk-results">
+    <div class="mk-bar">
+      <h2 class="mk-title">{{$profile.Name}} <small>{{$profile.Location}}</small></h2>
+      <form method="post" action="/market/maintenance/" class="inline-form mk-profile-delete" data-confirm="Delete {{$profile.Name}} and all its targets?">
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+        <button class="btn btn-quiet btn-danger" type="submit">Delete profile</button>
+      </form>
+    </div>
+    {{if $profile.BookNote}}<p class="muted" role="status">{{$profile.BookNote}}</p>{{end}}
+    <details>
+      <summary>Profile settings</summary>
+      <form method="post" action="/market/maintenance/" class="mk-filters mk-add">
+        <input type="hidden" name="action" value="update">
+        <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+        <label><small>Profile name</small><input name="name" value="{{$profile.Name}}" required maxlength="80"></label>
+        {{if $profile.Structure}}
+        <label><small>Fetching character</small>
+          <select name="character_id" required><option value="">Choose a character</option>
+            {{range .Pilots}}<option value="{{.CharacterID}}"{{if eq .CharacterID $profile.CharacterID.Int64}} selected{{end}}>{{.Name}}</option>{{end}}
+          </select>
+        </label>
+        {{end}}
+        <button class="btn" type="submit">Save profile</button>
+      </form>
+    </details>
+    <form method="post" action="/market/maintenance/" class="mk-filters mk-add">
+      <input type="hidden" name="action" value="target">
+      <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+      <input type="hidden" name="type_id" id="maintenance-type">
+      <label class="mk-wide"><small>Item</small>
+        <span class="searchwrap">
+          <input type="search" name="item" required placeholder="Item name or type ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="maintenance-item-suggest" aria-autocomplete="list" data-suggest="/market/suggest" data-suggest-target="maintenance-type">
+          <ul class="suggest" id="maintenance-item-suggest" role="listbox" hidden></ul>
+        </span>
+      </label>
+      <label><small>Target quantity</small><input type="number" name="target_qty" min="0" step="1" required></label>
+      <button class="btn" type="submit">Save target</button>
+    </form>
+  </section>
+  <section class="l-panel mk-results" aria-labelledby="maintenance-targets">
+    <h2 id="maintenance-targets" class="mk-title">Stock targets</h2>
+    {{if $profile.Rows}}
+    {{if $profile.OrdersNote}}<p class="muted">{{$profile.OrdersNote}}</p>{{end}}
+    <div class="tw">
+      <table class="mk-table" data-nosort>
+        <caption class="visually-hidden">Stock and sell prices at {{$profile.Location}}</caption>
+        <thead><tr><th scope="col" class="card-title">Item</th><th scope="col" class="mt-num">Target units</th><th scope="col" class="mt-num">Sell orders</th><th scope="col" class="mt-num">Shortfall</th><th scope="col">Price</th><th scope="col">Market as of</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
+        <tbody>
+        {{range $profile.Rows}}
+          <tr>
+            <td>{{template "ui-item" ((itemRef .TypeID .Name).Link .URL)}}</td>
+            <td class="mt-num">
+              <form method="post" action="/market/maintenance/" class="inline-form">
+                <input type="hidden" name="action" value="target">
+                <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+                <input type="hidden" name="type_id" value="{{.TypeID}}">
+                <input class="mk-target-quantity" type="number" name="target_qty" min="0" step="1" value="{{.TargetQty}}" required aria-label="Target for {{.Name}}">
+                <button class="btn btn-quiet" type="submit">Save</button>
+              </form>
+            </td>
+            <td class="mt-num">{{.Orders}}<small class="mk-order-units muted">{{.Units}}</small></td>
+            <td class="mt-num">{{.Shortfall}}</td>
+            <td>{{.Price}}{{if .PriceStatus}} <span class="fchip mk-price-chip {{if .Beaten}}mk-price-warn{{else}}mk-price-ok{{end}}" title="Your lowest sell order here: {{.OwnPrice}}">{{.PriceStatus}}</span>{{end}}</td>
+            <td>{{.SnapshotTimestamp}}</td>
+            <td>
+              <form method="post" action="/market/maintenance/" class="inline-form">
+                <input type="hidden" name="action" value="remove">
+                <input type="hidden" name="profile_id" value="{{$profile.ID}}">
+                <input type="hidden" name="type_id" value="{{.TypeID}}">
+                <button class="btn btn-quiet" type="submit" aria-label="Remove target for {{.Name}}">Remove</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="mk-note">Counts are shown as total (yours/others). Price is the lowest sell price here. The chip compares your cheapest local order against orders here first, then public orders in the system and region when available. Other locations never count toward stock.</p>
+    {{else}}
+    <p class="prose">Add a target to start tracking stock at this location.</p>
+    {{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}

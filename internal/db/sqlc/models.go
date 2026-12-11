@@ -1966,6 +1966,40 @@ type MarketItemPriceDaily struct {
 	Source      string    `json:"source"`
 }
 
+type MarketMaintenanceBook struct {
+	UserID       int64        `json:"user_id"`
+	CharacterID  int64        `json:"character_id"`
+	MarketID     int64        `json:"market_id"`
+	TypeID       int64        `json:"type_id"`
+	SystemID     int64        `json:"system_id"`
+	LocationName string       `json:"location_name"`
+	Orders       string       `json:"orders"`
+	FetchedAt    sql.NullTime `json:"fetched_at"`
+	NextFetch    time.Time    `json:"next_fetch"`
+	FetchError   string       `json:"fetch_error"`
+}
+
+type MarketMaintenanceProfile struct {
+	ID          int64         `json:"id"`
+	UserID      int64         `json:"user_id"`
+	Name        string        `json:"name"`
+	LocationID  int64         `json:"location_id"`
+	CharacterID sql.NullInt64 `json:"character_id"`
+}
+
+type MarketMaintenanceSource struct {
+	UserID      int64 `json:"user_id"`
+	CharacterID int64 `json:"character_id"`
+	MarketID    int64 `json:"market_id"`
+	TypeID      int64 `json:"type_id"`
+}
+
+type MarketMaintenanceTarget struct {
+	ProfileID int64 `json:"profile_id"`
+	TypeID    int64 `json:"type_id"`
+	TargetQty int64 `json:"target_qty"`
+}
+
 type MarketMoversRanked struct {
 	RegionID    int64     `json:"region_id"`
 	SortBy      string    `json:"sort_by"`

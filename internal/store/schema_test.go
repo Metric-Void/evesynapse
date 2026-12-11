@@ -74,6 +74,42 @@ func TestSchemaStepsRecordedOnce(t *testing.T) {
 	}
 }
 
+func TestSchemaReconcilesForkMigrationNumbers(t *testing.T) {
+	ctx := context.Background()
+	dsn := pgtest.FreshDSN(t)
+	conn, pool, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the collision on a database that already ran the fork steps.
+	_, err = conn.Exec(`ALTER TABLE fit_browse_groups DROP COLUMN icon_type_id, DROP COLUMN family_counts;
+		DELETE FROM schema_migrations WHERE version IN (237, 238);
+		UPDATE schema_migrations SET version = version - 4, applied_at = '2025-01-01 00:00:00+00'
+		WHERE version IN (241, 242)`)
+	pool.Close()
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		conn, pool, err = Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = conn.QueryRow(`SELECT count(*) FROM schema_migrations
+			WHERE (version, name) IN ((237, 'fit_browse_icons'), (238, 'fit_browse_family_counts'))
+			OR ((version, name) IN ((241, 'webauthn_credential_flags'), (242, 'market_maintenance'))
+				AND applied_at = '2025-01-01 00:00:00+00')`).Scan(&count)
+		pool.Close()
+		conn.Close()
+		if err != nil || count != 4 {
+			t.Fatalf("found %d of 4 expected migration records: %v", count, err)
+		}
+	}
+}
+
 // TestSchemaAdoptsDatabaseWithoutRecord: a database created before
 // schema_migrations existed has its tables but no record of them.
 // Opening it must record the steps whose objects are already there

@@ -21,6 +21,7 @@ import (
 	"evesynapse/internal/app/intel"
 	"evesynapse/internal/app/leaderboard"
 	"evesynapse/internal/app/mail"
+	"evesynapse/internal/app/marketmaintenance"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/app/orders"
 	"evesynapse/internal/app/piplanner"
@@ -61,6 +62,7 @@ var All = []Entry{
 	{"tradefinder", tradefinder.Module},
 	{"leaderboard", leaderboard.Module},
 	{"restock", restock.Module},
+	{"marketmaintenance", marketmaintenance.Module},
 	{"orders", orders.Module},
 	{"contracts", contracts.Module},
 	{"appraise", appraise.Module},

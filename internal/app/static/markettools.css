@@ -26,6 +26,26 @@
 .mk-gold { color: var(--gold); font-weight: 600; }
 
 .mk-table td:first-child { white-space: normal; min-width: 11rem; }
+.mk-target-quantity { width: 8rem; }
+.mk-maintenance .mk-add { margin-top: var(--space-3); }
+.mk-maintenance .mk-results > .tw { margin-top: var(--space-3); }
+.mk-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.mk-profile-card { display: block; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.mk-profile-card:is(:hover, :focus-visible) { border-color: var(--accent); text-decoration: none; }
+.mk-profile-card h3 { margin: 0; }
+.mk-profile-card p { margin: var(--space-1) 0 0; }
+.mk-profile-delete { margin-inline-start: auto; }
+.mk-order-units { display: block; white-space: nowrap; }
+.mk-price-chip { display: inline-block; white-space: nowrap; cursor: default; }
+.mk-price-warn { color: var(--gold); }
+.mk-price-ok { color: var(--success); }
+.mk-price-chip.mk-price-warn { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+.mk-price-chip.mk-price-ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 .mk-item { display: inline-flex; align-items: center; gap: 0.55rem; min-width: 0; }
 .mk-item > img { flex: none; border-radius: var(--r-xs); }
 .mk-item-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }

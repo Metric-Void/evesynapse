@@ -234,7 +234,7 @@ var sectionGroups = map[string][]navGroup{
 	},
 	"market": {
 		{Label: "Browse", Hrefs: []string{"/market/", "/contracts/search/", "/market/lp/"}},
-		{Label: "Tools & Analysis", Hrefs: []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/leaderboard/"}},
+		{Label: "Tools & Analysis", Hrefs: []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/maintenance/", "/market/leaderboard/"}},
 		{Label: "My Finances", Hrefs: []string{"/orders/", "/contracts/", "/profit/"}},
 	},
 	"intel": {

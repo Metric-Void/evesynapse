@@ -1415,6 +1415,11 @@ var pgAbyssalValueHistorySchema string
 //go:embed schema_pg/241_webauthn_credential_flags.sql
 var pgWebAuthnCredentialFlagsSchema string
 
+// Step 242: market maintenance profiles, targets, and stored books.
+//
+//go:embed schema_pg/242_market_maintenance.sql
+var pgMarketMaintenanceSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1683,6 +1688,7 @@ func schemaSteps() []schemaStep {
 		{239, "watch_alert_state", pgWatchAlertStateSchema, ""},
 		{240, "abyssal_value_history", pgAbyssalValueHistorySchema, ""},
 		{241, "webauthn_credential_flags", pgWebAuthnCredentialFlagsSchema, ""},
+		{242, "market_maintenance", pgMarketMaintenanceSchema, ""},
 	}
 }
 
@@ -1734,6 +1740,20 @@ func applySchemaStep(ctx context.Context, conn *sql.DB, step schemaStep) error {
 	// key this app alone takes.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(1165387091)`); err != nil {
 		return err
+	}
+	// The fork previously used 237 and 238 for different migrations.
+	// Move those records before checking the first reused version, under
+	// the same lock, so neither the fork nor upstream steps are skipped.
+	if step.version == 237 {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE schema_migrations AS m
+			SET version = renumbered.new_version
+			FROM (VALUES (237, 'webauthn_credential_flags', 241),
+			             (238, 'market_maintenance', 242)) AS renumbered(old_version, name, new_version)
+			WHERE m.version = renumbered.old_version AND m.name = renumbered.name
+		`); err != nil {
+			return fmt.Errorf("renumber fork migrations: %w", err)
+		}
 	}
 	var recorded int
 	if err := tx.QueryRowContext(ctx,

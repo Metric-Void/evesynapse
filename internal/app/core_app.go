@@ -2160,6 +2160,17 @@ func (app *Application) ESIGet(ctx context.Context, path string, out any) error 
 	return app.esi.Get(ctx, "", path, out)
 }
 
+func (app *Application) FetchStructureSellOrders(ctx context.Context, ch db.Character, structureID int64) ([]esi.MarketOrder, time.Time, error) {
+	if !app.characterMaySync(ctx, ch) {
+		return nil, time.Time{}, &esi.StatusError{Code: http.StatusForbidden, Detail: "character is not syncing"}
+	}
+	token, err := app.validAccessToken(ctx, ch)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return app.esi.FetchStructureSellOrders(ctx, token, structureID)
+}
+
 func (app *Application) FetchStructure(ctx context.Context, ch db.Character, id int64) (esi.UniverseStructure, error) {
 	return app.esi.FetchStructure(ctx, ch, id)
 }

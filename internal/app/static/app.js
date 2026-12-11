@@ -3282,6 +3282,7 @@
     { name: "Spread Scanner", url: "/market/scanner/" },
     { name: "Trade Finder", url: "/market/tradefinder/" },
     { name: "Restock Planner", url: "/market/restock/" },
+    { name: "Market Maintenance", url: "/market/maintenance/" },
     { name: "Top Stations", url: "/market/leaderboard/" },
     { name: "My Orders", url: "/orders/" },
     { name: "My Contracts", url: "/contracts/" },

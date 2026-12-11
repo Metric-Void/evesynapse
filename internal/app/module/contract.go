@@ -1536,6 +1536,7 @@ type Deps interface {
 	// AccessToken is a valid access token for one of the account's
 	// characters, refreshed if it was about to lapse.
 	AccessToken(ctx context.Context, ch db.Character) (string, error)
+	FetchStructureSellOrders(ctx context.Context, ch db.Character, structureID int64) ([]esi.MarketOrder, time.Time, error)
 	// PostESI posts JSON to an authenticated game API path and decodes
 	// the answer into out; a refusal is an *esi.StatusError.
 	PostESI(ctx context.Context, token, path string, body, out any) error

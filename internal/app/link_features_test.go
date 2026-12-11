@@ -510,8 +510,8 @@ func TestCorporationScopesAreRoleOptIns(t *testing.T) {
 }
 
 // TestSharedCacheIsNotAFeature: the shared cache is never a switch in the
-// chooser. Its one extra, the structures permission, is offered only on a
-// server that has the cache on (SHARED_CACHE open or allowlist).
+// chooser. Its structures permission is offered as a server extra only
+// with the cache on; Market Maintenance can offer it as a feature extra.
 func TestSharedCacheIsNotAFeature(t *testing.T) {
 	app := linkApp(t)
 	const structures = "esi-universe.read_structures.v1"
@@ -525,8 +525,11 @@ func TestSharedCacheIsNotAFeature(t *testing.T) {
 	if strings.Contains(off, "This server") || strings.Contains(off, structures) {
 		t.Error("the structures extra is offered on a server with the shared cache off")
 	}
-	if rec := get(app, nil, "/auth/eve?feature=skills&enhance="+structures); rec.Code != http.StatusBadRequest {
-		t.Errorf("the structures extra was accepted with the cache off (status %d)", rec.Code)
+	if got := eveScopeParam(t, get(app, nil, "/auth/eve?feature=skills&enhance="+structures)); contains(got, structures) {
+		t.Errorf("skills requested the structures extra with the cache off: %v", got)
+	}
+	if got := eveScopeParam(t, get(app, nil, "/auth/eve?feature=marketmaintenance&enhance="+structures)); !contains(got, structures) {
+		t.Errorf("Market Maintenance did not request the selected structures permission: %v", got)
 	}
 
 	swarm.StateFor(app).Cfg = swarm.SwarmConfig{Mode: swarm.SwarmOpen, Secret: swarmTestSecret, GossipHours: swarm.DefaultSwarmGossipHours}
