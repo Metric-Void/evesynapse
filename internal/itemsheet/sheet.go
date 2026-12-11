@@ -287,6 +287,22 @@ func Load(ctx context.Context, q Querier, typeID int64) (*Sheet, error) {
 	return sh, nil
 }
 
+// Attribute ids the sheet treats as filler or shows in words.
+const (
+	attrHP     = 9
+	attrGender = 1773
+)
+
+// genderNames are the words for the apparel gender codes.
+var genderNames = map[int64]string{1: "Male", 2: "Unisex", 3: "Female"}
+
+// fillerAttribute reports a row the static data carries with no
+// meaning for the reader: a hit point total of 1 (a placeholder on
+// charges and blueprints) and a blueprint's own tech level.
+func (sh *Sheet) fillerAttribute(id int64, v float64) bool {
+	return (id == attrHP && v <= 1) || (id == attrTechLevel && sh.CategoryID == CategoryBlueprint)
+}
+
 func (sh *Sheet) buildSections(ctx context.Context, q Querier, attrs []db.ListItemSheetAttributesRow) error {
 	bySection := map[string][]Row{}
 	var typeIDs, groupIDs []int64
@@ -299,6 +315,9 @@ func (sh *Sheet) buildSections(ctx context.Context, q Querier, attrs []db.ListIt
 			continue
 		}
 		sh.values[a.AttributeID] = a.Value
+		if sh.fillerAttribute(a.AttributeID, a.Value) {
+			continue
+		}
 		row := Row{AttributeID: a.AttributeID, Name: a.Name, Label: a.DisplayName, Raw: a.Value, HighIsGood: a.HighIsGood != 0, unitID: a.UnitID, unitName: a.UnitName, category: a.CategoryID}
 		switch a.UnitID {
 		case unitTypeID:
@@ -309,6 +328,9 @@ func (sh *Sheet) buildSections(ctx context.Context, q Querier, attrs []db.ListIt
 			row.names = unitGroupID
 		default:
 			row.Value = FormatValue(a.UnitID, a.UnitName, a.Value)
+			if g, ok := genderNames[int64(a.Value)]; ok && a.AttributeID == attrGender {
+				row.Value = g
+			}
 		}
 		bySection[section] = append(bySection[section], row)
 	}
