@@ -1274,7 +1274,7 @@ func (app *Application) briefingMarketLines(ctx context.Context, bundles []*char
 			string(itemLink(e.TypeID, app.typeNameOrID(ctx, e.TypeID))),
 			markethistory.ChangeDirection(pct),
 			template.HTMLEscapeString(app.marketRegionLabel(ctx, regionID)),
-			markethistory.FormatChangePct(e.ThresholdPct),
+			watchThresholdText(e.ThresholdPct),
 			target))
 		lines = append(lines, briefingLine{html: string(line), Rank: briefingWatchMove,
 			key: fmt.Sprintf("watch|%d|%d", e.TypeID, e.RegionID), href: target})

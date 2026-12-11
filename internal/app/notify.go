@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"evesynapse/internal/app/module"
 	"fmt"
@@ -169,25 +170,19 @@ const notifyTitleMax = 200
 // still recorded, so that its baseline is taken now and not when its
 // first event arrives.
 type notifyCollector struct {
-	events   []notifyEvent
-	sources  map[string]bool
-	keys     map[string]bool
-	preserve map[string][]string // standing keys kept across a pass without announcing
+	events  []notifyEvent
+	sources map[string]bool
+	keys    map[string]bool
+	// watchAlerts: the watches that alert on this pass, whose last
+	// alert is saved with the seen keys (notifyWatchEvents).
+	watchAlerts []db.SetWatchlistAlertParams
 }
 
 func newNotifyCollector() *notifyCollector {
 	return &notifyCollector{
-		sources:  map[string]bool{},
-		keys:     map[string]bool{},
-		preserve: map[string][]string{},
+		sources: map[string]bool{},
+		keys:    map[string]bool{},
 	}
-}
-
-// preserveKey keeps a standing seen key from being forgotten on this
-// pass without announcing it (for example when a reading is stale or
-// inside the hysteresis band).
-func (c *notifyCollector) preserveKey(kind, key string) {
-	c.preserve[kind] = append(c.preserve[kind], key)
 }
 
 // source names one readable source and returns its baseline key.
@@ -234,7 +229,7 @@ func (app *Application) collectNotifyEvents(ctx context.Context, userID int64, b
 			app.notifyRelinkEvents(c, b)
 		}
 	}
-	app.notifyWatchEvents(ctx, c, userID)
+	app.notifyWatchEvents(ctx, c, userID, now)
 	app.notifyMarketEvents(ctx, c, userID)
 	if _, ok := notifyKindByID(notifyCamp); ok {
 		app.notifyCampEvents(ctx, c, userID, bundles, now)
@@ -584,16 +579,39 @@ func (app *Application) notifyCampEvents(ctx context.Context, c *notifyCollector
 	}
 }
 
-// watchRearmRatio is how far back inside a watch threshold the move
-// must settle before a standing watch alert clears and can fire again,
-// preventing repeat messages when a price hovers around the threshold.
-const watchRearmRatio = 0.8
+// watchAlertCooldown is how long a watch's alert holds in its
+// direction. A 7-day move hovers around a threshold for days, and
+// every crossing used to alert again; now the same direction alerts
+// again inside the week only when the value has moved a further full
+// threshold past where it alerted. A reversal alerts at once.
+const watchAlertCooldown = 7 * 24 * time.Hour
+
+// watchAlertDue reports whether a watch whose 7-day move is past its
+// threshold in direction dir (1 up, -1 down) alerts now, at estimated
+// value price, given its last alert.
+func watchAlertDue(e db.MarketWatchlist, dir int16, price float64, now time.Time) bool {
+	if !e.AlertAt.Valid || e.AlertDir == 0 || now.Sub(e.AlertAt.Time) >= watchAlertCooldown {
+		return true
+	}
+	if dir != e.AlertDir {
+		return true
+	}
+	if e.AlertPrice <= 0 || price <= 0 {
+		return false
+	}
+	further := (price - e.AlertPrice) / e.AlertPrice * 100 * float64(dir)
+	return further >= e.ThresholdPct
+}
+
+// watchThresholdText is a watch's threshold as the alerts word it,
+// "5.0%": a threshold has no sign, it applies both ways.
+func watchThresholdText(pct float64) string { return fmt.Sprintf("%.1f%%", pct) }
 
 // notifyWatchEvents: watched prices past their threshold, the same
-// test the home briefing applies. A standing state: its key carries
-// the direction, and it is forgotten only when a fresh reading settles
-// back below the re-arm band.
-func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollector, userID int64) {
+// test the home briefing applies, alerting at most once a week per
+// direction unless the move reverses or runs a further threshold
+// (watchAlertDue).
+func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollector, userID int64, now time.Time) {
 	entries, err := app.queries.ListWatchlistByUser(ctx, userID)
 	if err != nil {
 		logging.Errorf("notify: watch list for user %d: %v", userID, err)
@@ -603,34 +621,32 @@ func (app *Application) notifyWatchEvents(ctx context.Context, c *notifyCollecto
 	for _, e := range entries {
 		regionID := marketRegionForType(e.TypeID, e.RegionID)
 		m := app.watchMove(ctx, e.TypeID, regionID)
-		pct, ok := m.Chg7, m.Has7
-		if !ok {
-			// Stale or missing sweep data is not proof the price
-			// returned inside the threshold: keep any standing keys
-			// so the next recalculation does not re-fire.
-			c.preserveKey(notifyWatch, fmt.Sprintf("watch|%d|%d|up", e.TypeID, regionID))
-			c.preserveKey(notifyWatch, fmt.Sprintf("watch|%d|%d|down", e.TypeID, regionID))
+		pct := m.Chg7
+		// Stale or missing sweep data says nothing: no alert, and the
+		// last alert stands as it was.
+		if !m.Has7 || absFloat(pct) < e.ThresholdPct {
 			continue
 		}
-		// The key carries only which way it moved. The size of the move
-		// changes daily and must not make the same alert look new.
-		way := "up"
+		dir, way := int16(1), "up"
 		if pct < 0 {
-			way = "down"
+			dir, way = -1, "down"
 		}
-		key := fmt.Sprintf("watch|%d|%d|%s", e.TypeID, regionID, way)
-		if absFloat(pct) < e.ThresholdPct {
-			if absFloat(pct) >= e.ThresholdPct*watchRearmRatio {
-				c.preserveKey(notifyWatch, key)
-			}
+		if !watchAlertDue(e, dir, m.Current, now) {
 			continue
 		}
+		// Each alert is its own event: the key carries when it fired,
+		// and the watch remembers it (written with the seen keys, in
+		// the same transaction, so a failed pass loses nothing).
+		c.watchAlerts = append(c.watchAlerts, db.SetWatchlistAlertParams{
+			UserID: userID, TypeID: e.TypeID, RegionID: e.RegionID,
+			AlertAt: sql.NullTime{Time: now, Valid: true}, AlertDir: dir, AlertPrice: m.Current,
+		})
 		c.add(notifyEvent{
 			Kind: notifyWatch, Source: src,
-			Key: key,
+			Key: fmt.Sprintf("watch|%d|%d|%s|%d", e.TypeID, regionID, way, now.Unix()),
 			Title: fmt.Sprintf("%s's estimated value moved %s over 7 days in %s, past your %s watch",
 				app.typeNameOrID(ctx, e.TypeID), markethistory.ChangeDirection(pct), app.marketRegionLabel(ctx, regionID),
-				markethistory.FormatChangePct(e.ThresholdPct)),
+				watchThresholdText(e.ThresholdPct)),
 			URL: fmt.Sprintf("/market/?type=%d&region=%d", e.TypeID, regionID),
 		})
 	}
@@ -1026,6 +1042,11 @@ func (app *Application) notifyUser(ctx context.Context, userID int64, chars []db
 			}
 		}
 	}
+	for _, a := range c.watchAlerts {
+		if err := q.SetWatchlistAlert(ctx, a); err != nil {
+			return 0, fmt.Errorf("save watch alert: %w", err)
+		}
+	}
 	if err := q.TouchNotificationSeen(ctx, db.TouchNotificationSeenParams{
 		UserID: userID, EventKeys: current, SeenAt: now, StaleBefore: now.Add(-notifySeenTouch),
 	}); err != nil {
@@ -1038,8 +1059,7 @@ func (app *Application) notifyUser(ctx context.Context, userID int64, chars []db
 		if !kind.Standing || !c.sources[fmt.Sprintf("base|%s|%d", kind.ID, userID)] {
 			continue
 		}
-		keep := make([]string, 0, len(c.preserve[kind.ID])) // never nil: an empty list must still mean "forget them all"
-		keep = append(keep, c.preserve[kind.ID]...)
+		keep := []string{} // never nil: an empty list must still mean "forget them all"
 		for _, ev := range c.events {
 			if ev.Kind == kind.ID {
 				keep = append(keep, ev.Key)
