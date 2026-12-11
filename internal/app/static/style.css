@@ -3220,6 +3220,7 @@ body:has(dialog.share-modal[open]) :is(.ov-pips i.train, [data-live-pill]::befor
 .share-url { margin-top: 0.9rem; }
 .share-url-row { display: flex; gap: 0.5rem; }
 .share-url-row input { flex: 1; min-width: 0; }
+.share-url[hidden] { display: none; }
 .share-note { margin: 0.6rem 0 0; font-size: var(--fs-xs); color: var(--muted-2); }
 
 .modal-head h2 { margin: 0.1rem 0 0.6rem; }

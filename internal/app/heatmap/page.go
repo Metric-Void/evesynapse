@@ -240,7 +240,6 @@ func (p *page) buildView(ctx context.Context, q map[string][]string) *View {
 		Lead:  "The map as it is set now: region, coloring, size and preset. The link opens the same view.",
 		Image: v.CardPath, Download: v.CardPath + "&download=1", Width: 1200, Height: 630,
 		Alt: "Sector heatmap of " + regionName, Link: sharePath, FileName: "evesynapse-hmap-" + slug + ".png",
-		URL: p.deps.SiteURL(sharePath),
 	}
 
 	inputs, asOf := p.readInputs(ctx, regionID, userID, v)
