@@ -1140,7 +1140,7 @@ func (q *Queries) GetStructureName(ctx context.Context, structureID int64) (Stru
 }
 
 const getWatchlistEntry = `-- name: GetWatchlistEntry :one
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 WHERE user_id = $1 AND type_id = $2 AND region_id = $3
 `
@@ -1160,6 +1160,9 @@ func (q *Queries) GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryPa
 		&i.RegionID,
 		&i.ThresholdPct,
 		&i.CreatedAt,
+		&i.AlertAt,
+		&i.AlertDir,
+		&i.AlertPrice,
 	)
 	return i, err
 }
@@ -1223,7 +1226,7 @@ func (q *Queries) InsertPilotOrbitWant(ctx context.Context, arg InsertPilotOrbit
 }
 
 const listAllWatchlistEntries = `-- name: ListAllWatchlistEntries :many
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 ORDER BY type_id, region_id
 `
@@ -1243,6 +1246,9 @@ func (q *Queries) ListAllWatchlistEntries(ctx context.Context) ([]MarketWatchlis
 			&i.RegionID,
 			&i.ThresholdPct,
 			&i.CreatedAt,
+			&i.AlertAt,
+			&i.AlertDir,
+			&i.AlertPrice,
 		); err != nil {
 			return nil, err
 		}
@@ -5336,7 +5342,7 @@ func (q *Queries) ListValueTrendForTypes(ctx context.Context, arg ListValueTrend
 }
 
 const listWatchlistByUser = `-- name: ListWatchlistByUser :many
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 WHERE user_id = $1
 ORDER BY type_id, region_id
@@ -5357,6 +5363,9 @@ func (q *Queries) ListWatchlistByUser(ctx context.Context, userID int64) ([]Mark
 			&i.RegionID,
 			&i.ThresholdPct,
 			&i.CreatedAt,
+			&i.AlertAt,
+			&i.AlertDir,
+			&i.AlertPrice,
 		); err != nil {
 			return nil, err
 		}
@@ -6619,6 +6628,35 @@ func (q *Queries) SetStructureName(ctx context.Context, arg SetStructureNamePara
 		arg.State,
 		arg.ResolvedAt,
 		arg.Source,
+	)
+	return err
+}
+
+const setWatchlistAlert = `-- name: SetWatchlistAlert :exec
+UPDATE market_watchlist
+SET alert_at = $1, alert_dir = $2, alert_price = $3
+WHERE user_id = $4 AND type_id = $5 AND region_id = $6
+`
+
+type SetWatchlistAlertParams struct {
+	AlertAt    sql.NullTime `json:"alert_at"`
+	AlertDir   int16        `json:"alert_dir"`
+	AlertPrice float64      `json:"alert_price"`
+	UserID     int64        `json:"user_id"`
+	TypeID     int64        `json:"type_id"`
+	RegionID   int64        `json:"region_id"`
+}
+
+// A watch's last alert: when, which way (1 up, -1 down) and the
+// item's estimated value then (schema 239).
+func (q *Queries) SetWatchlistAlert(ctx context.Context, arg SetWatchlistAlertParams) error {
+	_, err := q.db.Exec(ctx, setWatchlistAlert,
+		arg.AlertAt,
+		arg.AlertDir,
+		arg.AlertPrice,
+		arg.UserID,
+		arg.TypeID,
+		arg.RegionID,
 	)
 	return err
 }

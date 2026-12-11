@@ -1397,6 +1397,12 @@ var pgFitBrowseIconsSchema string
 //go:embed schema_pg/238_fit_browse_family_counts.sql
 var pgFitBrowseFamilyCountsSchema string
 
+// Step 239: each watch's last alert (market_watchlist.alert_at,
+// alert_dir, alert_price), backfilled from the standing alert keys.
+//
+//go:embed schema_pg/239_watch_alert_state.sql
+var pgWatchAlertStateSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1662,6 +1668,7 @@ func schemaSteps() []schemaStep {
 		{236, "admin_audit", pgAdminAuditSchema, ""},
 		{237, "fit_browse_icons", pgFitBrowseIconsSchema, ""},
 		{238, "fit_browse_family_counts", pgFitBrowseFamilyCountsSchema, ""},
+		{239, "watch_alert_state", pgWatchAlertStateSchema, ""},
 	}
 }
 

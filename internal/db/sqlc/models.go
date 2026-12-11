@@ -2163,11 +2163,14 @@ type MarketValueMove struct {
 }
 
 type MarketWatchlist struct {
-	UserID       int64     `json:"user_id"`
-	TypeID       int64     `json:"type_id"`
-	RegionID     int64     `json:"region_id"`
-	ThresholdPct float64   `json:"threshold_pct"`
-	CreatedAt    time.Time `json:"created_at"`
+	UserID       int64        `json:"user_id"`
+	TypeID       int64        `json:"type_id"`
+	RegionID     int64        `json:"region_id"`
+	ThresholdPct float64      `json:"threshold_pct"`
+	CreatedAt    time.Time    `json:"created_at"`
+	AlertAt      sql.NullTime `json:"alert_at"`
+	AlertDir     int16        `json:"alert_dir"`
+	AlertPrice   float64      `json:"alert_price"`
 }
 
 type MarketWatchlistBasket struct {

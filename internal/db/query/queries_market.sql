@@ -258,16 +258,16 @@ ON CONFLICT (kind) DO UPDATE SET
     detail       = excluded.detail,
     attempted_at = excluded.attempted_at;
 -- name: ListWatchlistByUser :many
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 WHERE user_id = $1
 ORDER BY type_id, region_id;
 -- name: ListAllWatchlistEntries :many
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 ORDER BY type_id, region_id;
 -- name: GetWatchlistEntry :one
-SELECT user_id, type_id, region_id, threshold_pct, created_at
+SELECT user_id, type_id, region_id, threshold_pct, created_at, alert_at, alert_dir, alert_price
 FROM market_watchlist
 WHERE user_id = $1 AND type_id = $2 AND region_id = $3;
 -- name: UpsertWatchlistEntry :exec
@@ -275,6 +275,12 @@ INSERT INTO market_watchlist (user_id, type_id, region_id, threshold_pct, create
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (user_id, type_id, region_id) DO UPDATE SET
     threshold_pct = excluded.threshold_pct;
+-- name: SetWatchlistAlert :exec
+-- A watch's last alert: when, which way (1 up, -1 down) and the
+-- item's estimated value then (schema 239).
+UPDATE market_watchlist
+SET alert_at = sqlc.arg(alert_at), alert_dir = sqlc.arg(alert_dir), alert_price = sqlc.arg(alert_price)
+WHERE user_id = sqlc.arg(user_id) AND type_id = sqlc.arg(type_id) AND region_id = sqlc.arg(region_id);
 -- name: DeleteWatchlistEntry :exec
 DELETE FROM market_watchlist
 WHERE user_id = $1 AND type_id = $2 AND region_id = $3;
