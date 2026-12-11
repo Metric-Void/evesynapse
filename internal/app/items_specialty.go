@@ -219,9 +219,10 @@ type itemLPOfferReq struct {
 
 // itemUsedInView is the paginated "Used in" panel for materials.
 type itemUsedInView struct {
-	Rows  []itemUsedInRow
-	Total int
-	Pager *pageNav
+	Rows      []itemUsedInRow
+	Total     int
+	TotalText string // Total with thousands separators
+	Pager     *pageNav
 }
 
 // structureManageURL returns the My Structures link for engineering
@@ -779,8 +780,9 @@ func (app *Application) buildItemUsedIn(ctx context.Context, typeID int64, page 
 	}
 
 	v := &itemUsedInView{
-		Total: total,
-		Pager: itemSectionPager(typeID, "used-in", "used_page", "ib-used-in", page, itemUsedInPerPage, total),
+		Total:     total,
+		TotalText: esi.FormatInt(int64(total)),
+		Pager:     itemSectionPager(typeID, "used-in", "used_page", "ib-used-in", page, itemUsedInPerPage, total),
 	}
 	for _, row := range rows {
 		if row.ProductName == "" {

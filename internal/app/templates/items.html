@@ -332,7 +332,7 @@
 {{define "item-used-in"}}{{with .}}
 <section class="l-panel" id="ib-used-in" data-frag-root>
   <div class="ib-panel-head">
-    <h3>Used in manufacturing <small>{{.Total}} {{if eq .Total 1}}product{{else}}products{{end}}</small></h3>
+    <h3>Used in manufacturing <small>{{.TotalText}} {{if eq .Total 1}}product{{else}}products{{end}}</small></h3>
     {{template "pager" .Pager}}
   </div>
   <ul class="ib-uses">
