@@ -14,7 +14,7 @@
       {{if .StateNote}}<p class="cs-dnote">{{.StateNote}}</p>{{end}}
       {{range .Lines}}
       <div class="cs-aline{{if .Matched}} matched{{end}}">
-        <span class="cs-aline-l">{{if eq .Side "Wanted"}}<span class="cs-gchip want">Wants</span>{{else if .Group}}<span class="cs-gchip">{{.Group}}</span>{{end}} {{itemLink .TypeID .Name}}{{if .BPNote}} <span class="cs-gchip">{{.BPNote}}</span>{{end}}{{if and .RollTag .AbItemID}} <button type="button" class="cs-rolltag" data-ab-pick="{{.AbItemID}}" aria-controls="cs-tel-{{$p.ContractID}}-{{.AbItemID}}" aria-pressed="false">[{{.RollTag}}]</button>{{else if .RollTag}} [{{.RollTag}}]{{end}}&nbsp;<span class="cs-aq">×{{.Qty}}</span></span>
+        <span class="cs-aline-l">{{if eq .Side "Wanted"}}<span class="cs-gchip want">Wants</span>{{else if .Group}}<span class="cs-gchip">{{.Group}}</span>{{end}} {{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{itemLink .TypeID .Name}}{{end}}{{if .BPNote}} <span class="cs-gchip">{{.BPNote}}</span>{{end}}{{if and .RollTag .AbItemID}} <button type="button" class="cs-rolltag" data-ab-pick="{{.AbItemID}}" aria-controls="cs-tel-{{$p.ContractID}}-{{.AbItemID}}" aria-pressed="false">[{{.RollTag}}]</button>{{else if .RollTag}} [{{.RollTag}}]{{end}}&nbsp;<span class="cs-aq">×{{.Qty}}</span></span>
         <span class="cs-tp{{if .BasisAmber}} un{{end}}">{{if .AbTier}}{{template "abyssal-howto" .BasisText}}{{else}}{{.BasisText}}{{end}}{{if .BasisNote}}<span class="cs-tnote">{{.BasisNote}}</span>{{end}}</span>
       </div>
       {{end}}
@@ -49,7 +49,7 @@
         {{if .ScoredNote}}<p class="muted">{{.ScoredNote}}.</p>{{end}}
       </div>
       {{end}}{{end}}
-      {{if .ItemID}}<div class="cs-tel-id"><span>Item ID <code>{{.ItemID}}</code></span><button type="button" class="btn small cs-copy" data-copied-label="Copied" data-copy data-copy-text="{{.ItemID}}" aria-label="Copy item ID {{.ItemID}}">⧉ Copy ID</button></div>{{end}}
+      {{if .ItemID}}<div class="cs-tel-id"><span>Item ID <code>{{.ItemID}}</code> · <a href="/items/abyssal/{{.ItemID}}/">Item page</a></span><button type="button" class="btn small cs-copy" data-copied-label="Copied" data-copy data-copy-text="{{.ItemID}}" aria-label="Copy item ID {{.ItemID}}">⧉ Copy ID</button></div>{{end}}
       {{if not $p.Full}}<div class="cs-dfoot"><div class="cs-dfoot-in"><a class="cs-dfoot-full" href="/contracts/search/{{$p.ContractID}}/">Full contract page →</a>
         <button type="button" class="btn small cs-copy" data-copied-label="Copied Link!" data-copy data-copy-text="{{$p.CopyText}}">⧉ Copy Contract Link</button></div></div>{{end}}
     </div>

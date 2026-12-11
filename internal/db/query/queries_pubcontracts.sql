@@ -1257,6 +1257,28 @@ ON CONFLICT (item_id, day) DO UPDATE SET
     range_high = excluded.range_high,
     updated_at = excluded.updated_at;
 
+-- One rolled item's value history since a day, oldest first: at
+-- most a year of rows (the table keeps no more).
+-- name: ListAbyssalItemValuesDaily :many
+SELECT day, value, low, high, range_low, range_high
+FROM abyssal_item_values_daily
+WHERE item_id = sqlc.arg(item_id)::bigint AND day >= sqlc.arg(since)::date
+ORDER BY day;
+
+-- One rolled item's listings for its page, newest first: every
+-- contract it was seen in, how each ended, and whether the
+-- contract is still stored (its page exists).
+-- name: ListAbyssalItemListings :many
+SELECT s.contract_id, s.contract_type, s.price, s.region_id, s.location_id,
+    s.first_seen_at, s.last_seen_at, s.departed_at, s.depart_kind, s.sold_at,
+    s.bid_count, s.top_bid,
+    (c.contract_id IS NOT NULL)::boolean AS stored
+FROM abyssal_sightings s
+LEFT JOIN pub_contracts c ON c.contract_id = s.contract_id
+WHERE s.item_id = sqlc.arg(item_id)::bigint
+ORDER BY s.first_seen_at DESC, s.contract_id DESC
+LIMIT 100;
+
 -- name: PruneAbyssalItemValuesDaily :exec
 DELETE FROM abyssal_item_values_daily WHERE day < sqlc.arg(before)::date;
 

@@ -2536,6 +2536,9 @@ type panelLine struct {
 	Side   string // "Offered" | "Wanted"
 	Group  string // SDE group name for the chip, "" when unknown
 	BPNote string // blueprint facts ("Copy · ME 10 · TE 20 · 40 runs"), "" for non-blueprints
+	// Href is a rolled (abyssal) line's own item page, "" for a line
+	// whose name links to its type's page.
+	Href string
 	// QtyText is Qty with separators for the contract page;
 	// Blueprint and BPCopy pick the line's icon and tier pip.
 	QtyText           string
@@ -2797,6 +2800,9 @@ func (app *mod) panelFromDetail(dv *detailView, row db.PubContract, pin pinSearc
 			}
 			if l.Abyssal != nil && l.Abyssal.HasScore {
 				pl.RollTag = l.Abyssal.Rolled.ScoreTag()
+			}
+			if l.Abyssal != nil && l.ItemID > 0 {
+				pl.Href = fmt.Sprintf("/items/abyssal/%d/", l.ItemID)
 			}
 			// Each abyssal line with rolls or a range gets its
 			// own telemetry card, in line order.
