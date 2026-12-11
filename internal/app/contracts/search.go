@@ -3113,7 +3113,7 @@ func (app *mod) buildDetailView(ctx context.Context, contractID int64) (*detailV
 		v.PriceLabel = "Reward"
 		v.Price = esi.FormatISK(c.Reward)
 	default:
-		v.PriceLabel = "Price"
+		v.PriceLabel = "Asking price"
 		v.Price = esi.FormatISK(c.Price)
 	}
 
