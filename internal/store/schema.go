@@ -1403,6 +1403,12 @@ var pgFitBrowseFamilyCountsSchema string
 //go:embed schema_pg/239_watch_alert_state.sql
 var pgWatchAlertStateSchema string
 
+// Step 240: each rolled item's estimated value per day, a year
+// (abyssal_item_values_daily), backfilled from the current estimates.
+//
+//go:embed schema_pg/240_abyssal_value_history.sql
+var pgAbyssalValueHistorySchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1669,6 +1675,7 @@ func schemaSteps() []schemaStep {
 		{237, "fit_browse_icons", pgFitBrowseIconsSchema, ""},
 		{238, "fit_browse_family_counts", pgFitBrowseFamilyCountsSchema, ""},
 		{239, "watch_alert_state", pgWatchAlertStateSchema, ""},
+		{240, "abyssal_value_history", pgAbyssalValueHistorySchema, ""},
 	}
 }
 

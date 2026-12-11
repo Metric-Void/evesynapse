@@ -1466,7 +1466,17 @@ func (app *Application) scoreAbyssalItems(ctx context.Context) int {
 	return app.scoreAbyssalItemsAt(ctx, time.Now().UTC())
 }
 
+// abyssalValueHistoryDays is how long each rolled item's daily
+// estimated value is kept (abyssal_item_values_daily).
+const abyssalValueHistoryDays = 365
+
 func (app *Application) scoreAbyssalItemsAt(ctx context.Context, now time.Time) int {
+	// The value history the estimates below write keeps a year; the
+	// delete reads the day index, so a pass with nothing past it is
+	// nearly free.
+	if err := app.queries.PruneAbyssalItemValuesDaily(ctx, now.AddDate(0, 0, -abyssalValueHistoryDays)); err != nil {
+		logging.Errorf("worker: abyssal scoring: prune value history: %v", err)
+	}
 	due, err := app.queries.ListAbyssalItemsDueScoring(ctx, db.ListAbyssalItemsDueScoringParams{
 		Cutoff:  now.Add(-abyssalRescoreAge),
 		MaxRows: abyssalScoreBatch,

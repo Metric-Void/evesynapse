@@ -64,6 +64,17 @@ type AbyssalItem struct {
 	MarketBasis        string          `json:"market_basis"`
 }
 
+type AbyssalItemValuesDaily struct {
+	ItemID    int64           `json:"item_id"`
+	Day       time.Time       `json:"day"`
+	Value     float64         `json:"value"`
+	Low       float64         `json:"low"`
+	High      float64         `json:"high"`
+	RangeLow  sql.NullFloat64 `json:"range_low"`
+	RangeHigh sql.NullFloat64 `json:"range_high"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
 type AbyssalMapping struct {
 	MutatorTypeID    int64  `json:"mutator_type_id"`
 	ApplicableTypeID int64  `json:"applicable_type_id"`

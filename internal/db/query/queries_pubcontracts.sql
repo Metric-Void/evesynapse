@@ -1216,7 +1216,10 @@ SELECT DISTINCT source_type_id FROM abyssal_items
 WHERE mutator_type_id = $1 AND source_type_id > 0
 ORDER BY source_type_id;
 
+-- The item's estimate, and its day in the value history (schema
+-- 240): the day's last value, low and high, and the last range.
 -- name: UpdateAbyssalItemEstimate :exec
+WITH u AS (
 UPDATE abyssal_items SET
     family              = sqlc.arg(family)::text,
     score               = sqlc.narg(score)::double precision,
@@ -1240,7 +1243,22 @@ UPDATE abyssal_items SET
     market_calib        = sqlc.arg(market_calib)::double precision,
     market_basis        = sqlc.arg(market_basis)::text,
     scored_at           = sqlc.arg(scored_at)::timestamptz
-WHERE item_id = sqlc.arg(item_id)::bigint;
+WHERE item_id = sqlc.arg(item_id)::bigint
+RETURNING item_id, est_value, est_low, est_high, scored_at
+)
+INSERT INTO abyssal_item_values_daily AS d (item_id, day, value, low, high, range_low, range_high, updated_at)
+SELECT u.item_id, (u.scored_at AT TIME ZONE 'UTC')::date, u.est_value, u.est_value, u.est_value, u.est_low, u.est_high, u.scored_at
+FROM u WHERE u.est_value IS NOT NULL
+ON CONFLICT (item_id, day) DO UPDATE SET
+    value      = excluded.value,
+    low        = LEAST(d.low, excluded.value),
+    high       = GREATEST(d.high, excluded.value),
+    range_low  = excluded.range_low,
+    range_high = excluded.range_high,
+    updated_at = excluded.updated_at;
+
+-- name: PruneAbyssalItemValuesDaily :exec
+DELETE FROM abyssal_item_values_daily WHERE day < sqlc.arg(before)::date;
 
 -- A fresh score or estimate makes the contracts holding the
 -- item due for repricing on the next appraisal pass.

@@ -2584,6 +2584,15 @@ func (q *Queries) OpenAbyssalSightingsForContract(ctx context.Context, arg OpenA
 	return err
 }
 
+const pruneAbyssalItemValuesDaily = `-- name: PruneAbyssalItemValuesDaily :exec
+DELETE FROM abyssal_item_values_daily WHERE day < $1::date
+`
+
+func (q *Queries) PruneAbyssalItemValuesDaily(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, pruneAbyssalItemValuesDaily, before)
+	return err
+}
+
 const refreshAbyssalSightingsForRegionCycle = `-- name: RefreshAbyssalSightingsForRegionCycle :exec
 INSERT INTO abyssal_sightings (
     item_id, contract_id, contract_type, price, region_id,
@@ -3190,6 +3199,7 @@ func (q *Queries) TouchPublicContractsForItemIDs(ctx context.Context, itemIds []
 }
 
 const updateAbyssalItemEstimate = `-- name: UpdateAbyssalItemEstimate :exec
+WITH u AS (
 UPDATE abyssal_items SET
     family              = $1::text,
     score               = $2::double precision,
@@ -3214,6 +3224,18 @@ UPDATE abyssal_items SET
     market_basis        = $21::text,
     scored_at           = $22::timestamptz
 WHERE item_id = $23::bigint
+RETURNING item_id, est_value, est_low, est_high, scored_at
+)
+INSERT INTO abyssal_item_values_daily AS d (item_id, day, value, low, high, range_low, range_high, updated_at)
+SELECT u.item_id, (u.scored_at AT TIME ZONE 'UTC')::date, u.est_value, u.est_value, u.est_value, u.est_low, u.est_high, u.scored_at
+FROM u WHERE u.est_value IS NOT NULL
+ON CONFLICT (item_id, day) DO UPDATE SET
+    value      = excluded.value,
+    low        = LEAST(d.low, excluded.value),
+    high       = GREATEST(d.high, excluded.value),
+    range_low  = excluded.range_low,
+    range_high = excluded.range_high,
+    updated_at = excluded.updated_at
 `
 
 type UpdateAbyssalItemEstimateParams struct {
@@ -3242,6 +3264,8 @@ type UpdateAbyssalItemEstimateParams struct {
 	ItemID             int64           `json:"item_id"`
 }
 
+// The item's estimate, and its day in the value history (schema
+// 240): the day's last value, low and high, and the last range.
 func (q *Queries) UpdateAbyssalItemEstimate(ctx context.Context, arg UpdateAbyssalItemEstimateParams) error {
 	_, err := q.db.Exec(ctx, updateAbyssalItemEstimate,
 		arg.Family,
