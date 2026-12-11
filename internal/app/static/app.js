@@ -5441,7 +5441,7 @@
     if (dl && opener.getAttribute("data-share-name")) dl.setAttribute("download", opener.getAttribute("data-share-name"));
   }
   // syncURLBox shows the link's full address in the dialog's box,
-  // the same one Copy link copies; no link, no box.
+  // the one its Copy URL button copies; no link, no box.
   function syncURLBox(modal) {
     var input = modal.querySelector("[data-share-url]");
     if (!input) return;

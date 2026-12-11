@@ -143,16 +143,16 @@ close never also presses what lies behind. On touch screens
 One dialog for passing a card image on: `templates/sharecard.html`
 (`{{template "sharecard" .}}` with a `module.ShareCard`). It shows
 the card's preview, loaded only when the dialog first opens, with
-Copy link, Copy image, Download and the device's own share sheet
-(the last two copy and share buttons show only where the browser
-supports them). Any element with `data-share-card="{id}"` opens
+the link's full address in a read-only box with its Copy URL button,
+then Copy image, Download and the device's own share sheet (the
+copy image and share buttons show only where the browser supports
+them). Any element with `data-share-card="{id}"` opens
 it through `EveSynapseModal`; an opener may carry
 `data-share-image`, `data-share-link`, `data-share-download` and
 `data-share-name` to point the dialog at another card (the
-fitting tool does, once a fit has a page). Every dialog shows the
-link's full address in a read-only box above the actions, filled
-from the link when the dialog opens or is pointed at another card
-and hidden while it has none; Copy link copies the same address.
+fitting tool does, once a fit has a page). The address box is
+filled from the link when the dialog opens or is pointed at another
+card, and hidden while it has none.
 Card routes answer
 `?download=1` with an attachment disposition.
 
