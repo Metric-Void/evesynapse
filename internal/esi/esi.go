@@ -146,6 +146,7 @@ const (
 	SnapCorpWallets        = "corp_wallets"
 	SnapCorpOrders         = "corp_orders"
 	SnapCorpAssets         = "corp_assets"
+	SnapCorpDivisions      = "corp_divisions"
 	SnapCorpStructures     = "corp_structures"
 	SnapCorpContracts      = "corp_contracts"     // the corporation's contracts; items warm into contract_details
 	SnapCorpIndustryJobs   = "corp_industry_jobs" // all pages, including completed jobs
@@ -2523,6 +2524,8 @@ func corpSnapshotPath(corporationID int64, kind string) (path string, paginated 
 		return fmt.Sprintf("/corporations/%d/orders/", corporationID), true, true
 	case SnapCorpAssets:
 		return fmt.Sprintf("/corporations/%d/assets/", corporationID), true, true
+	case SnapCorpDivisions:
+		return fmt.Sprintf("/corporations/%d/divisions/", corporationID), false, true
 	case SnapCorpStructures:
 		return fmt.Sprintf("/corporations/%d/structures/", corporationID), true, true
 	case SnapCorpContracts:

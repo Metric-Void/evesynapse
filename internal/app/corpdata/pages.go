@@ -611,11 +611,7 @@ type corpAssetsView struct {
 	Stacks     int
 	TotalItems int64
 	ItemsText  string // TotalItems, thousands-separated
-	Locations  any
-	// Pick is the location asked for (?loc=), 0 for none: the main
-	// pane then shows the biggest place, and on a phone the directory
-	// is the reader's place (Depth 0).
-	Pick  int64
+	module.CorpAssetBrowser
 	Depth int
 }
 
@@ -651,30 +647,15 @@ func (app *mod) handleCorpAssets(w http.ResponseWriter, r *http.Request) {
 		view.TotalItems += it.Quantity
 	}
 	view.ItemsText = esi.FormatInt(view.TotalItems)
-	if loc, err := strconv.ParseInt(r.URL.Query().Get("loc"), 10, 64); err == nil && loc > 0 {
-		view.Pick, view.Depth = loc, 1
-	}
-
-	// Player-given singleton names (worker-warmed) override type
-	// names; the corp's own structures title their locations.
-	// The lookup is batched over this page's item IDs only.
-	overrides := make(map[int64]string)
-	if len(items) > 0 {
-		itemIDs := make([]int64, 0, len(items))
-		for _, it := range items {
-			itemIDs = append(itemIDs, it.ItemID)
-		}
-		if rows, err := app.queries.ListItemNamesByIDs(ctx, itemIDs); err != nil {
-			logging.Errorf("corp assets: list item names: %v", err)
-		} else {
-			for _, row := range rows {
-				overrides[row.ItemID] = row.Name
-			}
-		}
-	}
+	var divisions esi.CorpDivisions
+	app.deps.CorpSection(ctx, sel.Active.CharacterID, esi.SnapCorpDivisions, &divisions)
 	structureTitles := app.deps.CorpStructureNames(ctx, sel.Active.CharacterID)
-
-	view.Locations = app.deps.AssetLocations(ctx, items, structureTitles, overrides)
+	query := r.URL.Query()
+	page, _ := strconv.Atoi(query.Get("page"))
+	view.CorpAssetBrowser = app.deps.CorpAssetTree(ctx, items, structureTitles, divisions.Hangar, sel.Active.CharacterID, query.Get("loc"), page)
+	if view.Selected != nil && !view.Selected.Location {
+		view.Depth = 1
+	}
 
 	app.deps.Render(ctx, w, http.StatusOK, "corp_assets.html", data)
 }

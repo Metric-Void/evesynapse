@@ -72,6 +72,7 @@ func corpSnapshotKinds() []string {
 	return append(kinds,
 		esi.SnapCorpOrders,
 		esi.SnapCorpAssets,
+		esi.SnapCorpDivisions,
 		esi.SnapCorpStructures,
 		esi.SnapCorpKillmails,
 		esi.SnapCorpContracts,
@@ -85,7 +86,7 @@ func corpSnapshotKinds() []string {
 // kinds any corp member can read.
 func corpKindRole(kind string) string {
 	switch kind {
-	case esi.SnapCorpMemberTracking, esi.SnapCorpAssets, esi.SnapCorpKillmails:
+	case esi.SnapCorpMemberTracking, esi.SnapCorpAssets, esi.SnapCorpDivisions, esi.SnapCorpKillmails:
 		return "Director"
 	case esi.SnapCorpOrders:
 		return "Accountant or Trader"

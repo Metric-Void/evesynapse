@@ -1752,6 +1752,37 @@
       var filter = root.querySelector("#assets-dirfilter, [data-dir-filter]");
       if (!filter) return;
       var pane = filter.closest(".l-pane") || root;
+      var tree = pane.querySelector("[data-asset-tree]");
+      if (tree) {
+        var expanded = new Map();
+        function filterBranch(branch, needle, inherited) {
+          var details = branch.querySelector(":scope > details");
+          var link = branch.querySelector(":scope > a, :scope > details > summary > a");
+          var matches = inherited || link.dataset.name.toLowerCase().includes(needle);
+          var childMatches = false;
+          if (details) {
+            details.querySelectorAll(":scope > ul > li").forEach(function (child) {
+              if (filterBranch(child, needle, matches)) childMatches = true;
+            });
+            if (needle) {
+              if (!expanded.has(details)) expanded.set(details, details.open);
+              details.open = childMatches;
+            } else if (expanded.has(details)) {
+              details.open = expanded.get(details);
+            }
+          }
+          branch.hidden = !matches && !childMatches;
+          return !branch.hidden;
+        }
+        filter.addEventListener("input", function () {
+          var needle = filter.value.trim().toLowerCase();
+          tree.querySelectorAll(":scope > li").forEach(function (branch) {
+            filterBranch(branch, needle, false);
+          });
+          if (!needle) expanded.clear();
+        });
+        return;
+      }
       var items = pane.querySelectorAll(".diritem");
       filter.addEventListener("input", function () {
         var needle = filter.value.trim().toLowerCase();

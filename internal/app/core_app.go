@@ -2037,10 +2037,6 @@ func (app *Application) TxnCounterparty(ctx context.Context, id int64) (string, 
 	return app.txnCounterparty(ctx, id)
 }
 
-func (app *Application) AssetLocations(ctx context.Context, items []esi.Asset, extraTitles, nameOverrides map[int64]string) any {
-	return app.buildAssetLocationsWith(ctx, items, extraTitles, nameOverrides)
-}
-
 func (app *Application) OrderHealthText(myPrice float64, status string, stationBest, regionBest float64) (string, bool) {
 	return orderHealthText(myPrice, status, stationBest, regionBest)
 }

@@ -50,6 +50,11 @@
 /* Assets. */
 .co-assets .l-panes { --l-dir: 20rem; }
 .co-assets .l-pane-bar .co-filter { flex-basis: 12rem; }
+.co-asset-tree, .co-asset-tree ul { list-style: none; margin: 0; padding: 0; }
+.co-asset-tree ul { margin-inline-start: var(--space-3); border-inline-start: 1px solid var(--hairline); padding-inline-start: var(--space-2); }
+.co-asset-tree summary { cursor: pointer; }
+.co-asset-tree summary > .diritem { display: inline-flex; vertical-align: middle; max-width: calc(100% - 1.5rem); }
+.co-asset-tree .dir-name { white-space: normal; overflow-wrap: anywhere; }
 .co-item { display: inline-flex; align-items: center; gap: var(--space-2); }
 .co-item img { flex: none; border-radius: var(--r-xs); }
 

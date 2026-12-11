@@ -28,6 +28,7 @@ var Module = module.Module{
 		{Scope: "esi-wallet.read_corporation_wallets.v1", Unlocks: "The Wallets page: division balances, journals and transactions."},
 		{Scope: "esi-markets.read_corporation_orders.v1", Unlocks: "The Orders page: the corporation's market orders."},
 		{Scope: "esi-assets.read_corporation_assets.v1", Unlocks: "The Assets page: corporation hangars and assets."},
+		{Scope: "esi-corporations.read_divisions.v1", Unlocks: "The Assets tree uses your corporation's hangar division names."},
 		{Scope: "esi-corporations.read_structures.v1", Unlocks: "The Structures page: structures and their fuel and state."},
 	},
 	Activities: []string{"corporation"},

@@ -1,6 +1,18 @@
 {{define "title"}}Corporation Assets{{end}}
 {{define "pagetitle"}}<h1><span class="gt">Corporation Assets</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "corp-asset-node"}}
+<li data-asset-branch>
+  {{if .Children}}<details{{if .Open}} open{{end}}><summary aria-label="Toggle {{.Title}}">{{template "corp-asset-node-link" .}}</summary>
+    <ul>{{range .Children}}{{template "corp-asset-node" .}}{{end}}</ul>
+  </details>{{else}}{{template "corp-asset-node-link" .}}{{end}}
+</li>
+{{end}}
+{{define "corp-asset-node-link"}}
+<a class="diritem{{if .Selected}} on{{end}}" href="{{.Href}}" data-name="{{.Title}}"{{if not .Location}} data-l-step="in"{{end}}{{if .Selected}} aria-current="true"{{end}}>
+  <span class="dir-name">{{.Title}}</span>
+</a>
+{{end}}
 {{define "content"}}
 
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
@@ -26,45 +38,47 @@
   <div class="l-panel co-gate"><p>Still syncing.{{if $.IsAdmin}} Progress is on the <a href="/admin/sync/">Sync page</a>.{{end}}</p></div>
   {{else if .Loaded}}
   {{$ca := .}}
-  {{$pick := .Pick}}{{if not $pick}}{{range $i, $l := .Locations}}{{if eq $i 0}}{{$pick = $l.ID}}{{end}}{{end}}{{end}}
   {{if .Locations}}
   <div class="l-console co-assets" data-depth="{{.Depth}}" data-land-top>
   <div class="l-panes">
     <nav class="l-pane l-pane--dir" aria-label="Locations">
       <div class="l-pane-bar">
         <h2 class="l-pane-title">Locations <small>{{len .Locations}}</small></h2>
-        <input type="search" data-dir-filter placeholder="Filter locations..." aria-label="Filter the locations">
+        <input type="search" data-dir-filter placeholder="Filter locations..." aria-label="Filter locations, divisions, and containers">
       </div>
-      <div class="dirlist">
-        {{range .Locations}}
-        <a class="diritem{{if eq .ID $pick}} on{{end}}" href="/corporations/assets/?character={{$ca.CharacterID}}&amp;loc={{.ID}}" data-name="{{.Title}}" data-l-step="in"{{if eq .ID $pick}} aria-current="true"{{end}}>
-          <span class="dir-top"><span class="dir-name">{{.Title}}</span></span>
-          <span class="dir-sub">{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}</span>
-          <span class="sharebar"><span class="fill {{geo "w" .Share}}"></span></span>
-        </a>
-        {{end}}
-      </div>
+      <ul class="dirlist co-asset-tree" data-asset-tree>
+        {{range .Locations}}{{template "corp-asset-node" .}}{{end}}
+      </ul>
     </nav>
     <section class="l-pane l-pane--main" aria-label="Assets at the picked location">
-      {{range .Locations}}{{if eq .ID $pick}}
+      {{with .Selected}}
       <div class="l-pane-bar">
-        <a class="l-back" data-l-step="out" href="/corporations/assets/?character={{$ca.CharacterID}}">Locations</a>
-        <h2 class="l-pane-title">{{placeLink .Loc}} <small>{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}</small></h2>
-        <input type="search" class="co-filter" data-table-filter="ca-table" data-row-class="ca-row" placeholder="Filter items here" aria-label="Filter the items at this location">
+        <a class="l-back" data-l-step="out" href="{{with .Parent}}{{.Href}}{{else}}/corporations/assets/?character={{$ca.CharacterID}}{{end}}">Back to locations</a>
+        <h2 class="l-pane-title">{{if .Location}}{{placeLink .Place}}{{else}}{{.Title}} <small>{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}</small>{{end}}</h2>
+        {{if $ca.Contents}}
+        <input type="search" class="co-filter" data-table-filter="ca-table" data-row-class="ca-row" placeholder="Filter items on this page" aria-label="Filter items on this page">
+        {{end}}
       </div>
+      {{if .Location}}
+      <p class="prose">Select a division or container to view its contents.</p>
+      {{else if $ca.Contents}}
       <div class="tw">
       <table id="ca-table">
         <thead><tr><th class="card-title">Item</th><th class="mt-num">Quantity</th><th>Note</th></tr></thead>
         <tbody>
-        {{range .Items}}
-          <tr class="ca-row" data-search="{{.Name}} {{.TypeName}}"><td><span class="co-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="32" height="32" loading="lazy" data-fallback-src="/static/img/item.svg"> {{itemLink .TypeID .Name}}</span></td><td class="mt-num">{{.Quantity}}</td><td>{{.Note}}</td></tr>
+        {{range $ca.Contents}}
+          <tr class="ca-row" data-search="{{.Name}} {{.TypeName}}"><td><span class="co-item"><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="32" height="32" loading="lazy" data-fallback-src="/static/img/item.svg"> {{itemLink .TypeID .Name}}{{with .ContentsHref}} <a href="{{.}}" data-l-step="in">Contents</a>{{end}}</span></td><td class="mt-num">{{.Quantity}}</td><td>{{.Note}}</td></tr>
         {{end}}
         </tbody>
       </table>
       </div>
-      {{if .MoreStacks}}<p class="co-note"><small>+ {{.MoreStacks}} more stacks here; the largest are shown.</small></p>{{end}}
-      {{end}}{{end}}
-      <p class="prose">Ships and renamed containers show their player-given names once the worker has resolved them; other items show their type names.</p>
+      {{if gt $ca.Pages 1}}<nav class="co-bar" aria-label="Contents pages">
+        {{with $ca.Previous}}<a class="btn btn-quiet" href="{{.}}">Previous</a>{{end}}
+        <span>Page {{$ca.Page}} of {{$ca.Pages}}</span>
+        {{with $ca.Next}}<a class="btn btn-quiet" href="{{.}}">Next</a>{{end}}
+      </nav>{{end}}
+      {{else}}<p class="prose">No items here.</p>{{end}}
+      {{else}}<p class="prose">Select a division or container to view its contents.</p>{{end}}
     </section>
   </div>
   </div>

@@ -1600,9 +1600,8 @@ type Deps interface {
 	ResolvedStructureTitle(ctx context.Context, structureID int64) string
 	// TxnCounterparty names the other side of a wallet transaction.
 	TxnCounterparty(ctx context.Context, id int64) (name string, isChar, isCorp bool)
-	// AssetLocations groups assets by location for the assets pages; the
-	// result is the pages’ own location view, read by the template only.
-	AssetLocations(ctx context.Context, items []esi.Asset, extraTitles, nameOverrides map[int64]string) any
+	// CorpAssetTree groups stored corporate assets for the two-pane browser.
+	CorpAssetTree(ctx context.Context, items []esi.Asset, structures map[int64]string, divisions []esi.CorpDivision, characterID int64, pick string, page int) CorpAssetBrowser
 	// OrderHealthText says how an order’s price stands against the market.
 	OrderHealthText(myPrice float64, status string, stationBest, regionBest float64) (string, bool)
 	// CorpDisplayName and OwnerPermits are the access model the

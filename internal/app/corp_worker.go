@@ -157,7 +157,7 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 // Empty for kinds any corporation member can read.
 func corpKindRequiredRoles(kind string) []string {
 	switch kind {
-	case esi.SnapCorpMemberTracking, esi.SnapCorpAssets, esi.SnapCorpKillmails:
+	case esi.SnapCorpMemberTracking, esi.SnapCorpAssets, esi.SnapCorpDivisions, esi.SnapCorpKillmails:
 		return []string{"Director"}
 	case esi.SnapCorpOrders:
 		return []string{"Director", "Accountant", "Trader"}

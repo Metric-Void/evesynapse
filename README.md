@@ -192,6 +192,21 @@ go run ./cmd/modbuild -all -write                     # back to the default, eve
 
 To install a custom build or build from source on a server, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) or follow the [Installation](https://natems.dev/EveSynapse/evesynapse/wiki/Installation) guide.
 
+## Fork-specific corporation assets tree
+
+**Corporation → Assets** keeps its two panes. The left pane is a tree of
+locations (stations and player structures), hangar divisions, Delivery and
+Projects holders, and nested containers. It never lists ordinary item stacks.
+Divisions use the corporation's own hangar names when the character has granted
+`esi-corporations.read_divisions.v1`; otherwise they are numbered.
+
+Selecting a division or container shows its direct contents in the right pane,
+paginated and filterable. Selecting a station or structure shows only a prompt
+because assets are grouped under their divisions. Containers keep their names
+where resolved and a distinguishing item ID otherwise. Contents whose division
+cannot be determined appear under **Other / Unresolved** rather than being
+hidden.
+
 ## Fork-specific corporation jobs
 
 **Industry → Production → My Jobs** includes personal jobs and corporation

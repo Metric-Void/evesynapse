@@ -452,8 +452,10 @@ func TestCorpPagesRenderFromSnapshots(t *testing.T) {
 		t.Fatalf("assets page: status %d", code)
 	}
 	mustContain(t, "/corporations/assets/", body,
-		"Fixture Flagship", "Tritanium", "Fixture Astra",
+		"Select a division or container", "Division 1", "Fixture Astra",
 		"Jita 4 - Moon 4 - Caldari Navy Assembly Plant")
+	_, body = getPage(t, app, cookie, "/corporations/assets/?character=90000001&loc=60003760-1")
+	mustContain(t, "station division", body, "Fixture Flagship", "Tritanium")
 
 	code, body = getPage(t, app, cookie, "/corporations/structures/?character=90000001")
 	if code != http.StatusOK {
@@ -534,6 +536,8 @@ func (s *corpStubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return respond(http.StatusOK, `[90000001,93300001]`)
 	case strings.HasSuffix(path, "/wallets/"):
 		return respond(http.StatusOK, `[{"division":1,"balance":1000.5}]`)
+	case strings.HasSuffix(path, "/divisions/"):
+		return respond(http.StatusOK, `{"hangar":[{"division":1,"name":"Production"}],"wallet":[]}`)
 	case strings.Contains(path, "/journal/"):
 		return respond(http.StatusOK, `[]`)
 	case strings.Contains(path, "/transactions/"):
