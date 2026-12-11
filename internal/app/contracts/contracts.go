@@ -9,6 +9,7 @@ import (
 	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -64,6 +65,8 @@ type contractRow struct {
 	RouteStart      module.PlaceRef // couriers only: pickup location
 	RouteEnd        module.PlaceRef // couriers only: drop-off location
 	HasRoute        bool            // couriers: either end known
+	Location        module.PlaceRef // non-courier contract's start location
+	HasLocation     bool
 	Issued          string
 	Expires         string
 	Items           []contractItemRow
@@ -125,9 +128,10 @@ type contractsView struct {
 
 	// Kinds and Whose are the filter chips (?kind=, ?whose=); Total
 	// is every contract shown before a filter.
-	Kinds []contractFilter
-	Whose []contractFilter
-	Total int
+	Kinds      []contractFilter
+	Whose      []contractFilter
+	Total      int
+	Incomplete string
 }
 
 // maxContractsShown caps the contract list; details warm into the
@@ -242,7 +246,7 @@ func (app *mod) handleContracts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := &PageData{ShellData: app.deps.PageShell(ctx)}
 
-	_, active, links, err := app.deps.PickCharacter(ctx, r, "/contracts/")
+	characters, _, links, err := app.deps.PickCharacter(ctx, r, "/contracts/")
 	if err != nil {
 		logging.Errorf("contracts: list characters: %v", err)
 		data.Error = "Could not load contract data; check the server log."
@@ -255,8 +259,31 @@ func (app *mod) handleContracts(w http.ResponseWriter, r *http.Request) {
 	}
 	data.ContractsChars = links
 
-	view := &contractsView{CharacterName: active.Name, Depth: 1}
-	base := "/contracts/?character=" + strconv.FormatInt(active.CharacterID, 10)
+	rawScope := r.URL.Query().Get("scope")
+	if rawScope == "" && r.URL.Query().Get("character") != "" {
+		rawScope = r.URL.Query().Get("character")
+	}
+	selector, ids := app.deps.CharacterScope(characters, rawScope, func(scope string) string {
+		q := url.Values{}
+		if scope != "" {
+			q.Set("scope", scope)
+		}
+		if show := r.URL.Query().Get("show"); validContractShow(show) {
+			q.Set("show", show)
+		}
+		if len(q) == 0 {
+			return "/contracts/"
+		}
+		return "/contracts/?" + q.Encode()
+	})
+	data.Selector = &selector
+	view := &contractsView{CharacterName: selector.Label, Depth: 1}
+	baseParams := url.Values{}
+	if rawScope == "" {
+		rawScope = "all"
+	}
+	baseParams.Set("scope", rawScope)
+	base := "/contracts/?" + baseParams.Encode()
 	if r.URL.Query().Get("view") == "1" {
 		base += "&view=1"
 	}
@@ -272,13 +299,33 @@ func (app *mod) handleContracts(w http.ResponseWriter, r *http.Request) {
 	data.Contracts = view
 
 	var contracts esi.Contracts
-	view.Contracts = app.deps.EconSection(ctx, active.CharacterID, esi.SnapContracts, &contracts)
-	if !view.Contracts.Loaded {
-		app.deps.Render(ctx, w, http.StatusOK, "contracts.html", data)
-		return
+	seen := map[int64]bool{}
+	missing := 0
+	for _, id := range ids {
+		var one esi.Contracts
+		state := app.deps.EconSection(ctx, id, esi.SnapContracts, &one)
+		if !state.Loaded {
+			missing++
+			continue
+		}
+		view.Contracts.Loaded = true
+		if view.Contracts.FetchedAt.IsZero() || state.FetchedAt.Before(view.Contracts.FetchedAt) {
+			view.Contracts.FetchedAt = state.FetchedAt
+		}
+		for _, c := range one {
+			if !seen[c.ContractID] {
+				contracts = append(contracts, c)
+				seen[c.ContractID] = true
+			}
+		}
 	}
-
-	app.fillContracts(ctx, view, contracts, contractParty{CharacterID: active.CharacterID}, base, show, picked)
+	if missing > 0 {
+		view.Incomplete = fmt.Sprintf("%d selected character(s) have unavailable or syncing contract data.", missing)
+	}
+	if !view.Contracts.Loaded && len(ids) > 0 {
+		view.Contracts.Warming = true
+	}
+	app.fillContracts(ctx, view, contracts, contractParty{CharacterIDs: ids}, base, show, picked)
 	app.deps.Render(ctx, w, http.StatusOK, "contracts.html", data)
 }
 
@@ -338,8 +385,9 @@ func (app *mod) handleCorpContracts(w http.ResponseWriter, r *http.Request) {
 // contractParty is whose contracts a page lists: one pilot's
 // (CharacterID) or their corporation's (CorpID).
 type contractParty struct {
-	CharacterID int64
-	CorpID      int64
+	CharacterID  int64
+	CharacterIDs []int64
+	CorpID       int64
 }
 
 // whose reads a contract from the party's side: issued by it,
@@ -349,7 +397,8 @@ func (p contractParty) whose(c esi.Contract) (mine, toMe, forCorp bool) {
 	if p.CorpID > 0 {
 		return c.ForCorporation && c.IssuerCorporationID == p.CorpID, c.AssigneeID == p.CorpID, false
 	}
-	return c.IssuerID == p.CharacterID, c.AssigneeID == p.CharacterID || c.AcceptorID == p.CharacterID, c.ForCorporation
+	has := func(id int64) bool { return id > 0 && (id == p.CharacterID || slices.Contains(p.CharacterIDs, id)) }
+	return has(c.IssuerID), has(c.AssigneeID) || has(c.AcceptorID), c.ForCorporation
 }
 
 // fillContracts builds a contracts console from one stored contracts
@@ -443,6 +492,9 @@ func (app *mod) fillContracts(ctx context.Context, view *contractsView, contract
 			row.HasRoute = true
 			row.RouteStart = app.deps.LinkPlace(ctx, c.StartLocationID, app.deps.EconLocationTitle(ctx, c.StartLocationID))
 			row.RouteEnd = app.deps.LinkPlace(ctx, c.EndLocationID, app.deps.EconLocationTitle(ctx, c.EndLocationID))
+		} else if c.StartLocationID > 0 {
+			row.HasLocation = true
+			row.Location = app.deps.LinkPlace(ctx, c.StartLocationID, app.deps.EconLocationTitle(ctx, c.StartLocationID))
 		}
 
 		for _, key := range contractShows(row) {

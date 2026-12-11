@@ -755,6 +755,29 @@
   }
 
   function applySwapped(url, entry, push) {
+    // Inspector navigation must not rebuild a sorted/filtered contract list.
+    var contractTable = null, contractFilter = "";
+    try {
+      var before = new URL(docURL, window.location.href), after = new URL(url, window.location.href);
+      var beforePicked = before.searchParams.get("contract"), afterPicked = after.searchParams.get("contract");
+      before.searchParams.delete("contract"); after.searchParams.delete("contract");
+      if (!before.searchParams.has("scope") && before.searchParams.has("character")) {
+        before.searchParams.set("scope", before.searchParams.get("character"));
+        before.searchParams.delete("character");
+      }
+      if (!after.searchParams.has("scope") && after.searchParams.has("character")) {
+        after.searchParams.set("scope", after.searchParams.get("character"));
+        after.searchParams.delete("character");
+      }
+      if (before.searchParams.get("scope") === "all") before.searchParams.delete("scope");
+      if (after.searchParams.get("scope") === "all") after.searchParams.delete("scope");
+      before.searchParams.sort(); after.searchParams.sort();
+      if (before.pathname === "/contracts/" && before.href === after.href && beforePicked !== afterPicked) {
+        contractTable = main.querySelector("#contracts-table");
+        var input = main.querySelector(".ct-filter");
+        contractFilter = input ? input.value : "";
+      }
+    } catch (e) { /* leave the normal swap intact */ }
     docURL = String(url).split("#")[0];
     document.dispatchEvent(new CustomEvent("evesynapse:content-will-swap", {
       detail: { url: url }
@@ -773,6 +796,20 @@
     var paint = function () {
       dropHoistedModals();
       main.innerHTML = entry.main;
+      if (contractTable) {
+        var freshTable = main.querySelector("#contracts-table");
+        if (freshTable) {
+          var selected = freshTable.querySelector("tr.ct-row.yours a.ct-title");
+          var selectedHref = selected && selected.getAttribute("href");
+          contractTable.querySelectorAll("tr.ct-row").forEach(function (row) {
+            var link = row.querySelector("a.ct-title");
+            row.classList.toggle("yours", !!selectedHref && !!link && link.getAttribute("href") === selectedHref);
+          });
+          freshTable.replaceWith(contractTable);
+          var nextInput = main.querySelector(".ct-filter");
+          if (nextInput) nextInput.value = contractFilter;
+        }
+      }
       var bars = document.querySelectorAll(".page-shell > .subnav");
       var bar = bars && bars.length ? bars[0] : null;
       if (bar && entry.subnav != null) bar.innerHTML = entry.subnav;
@@ -946,6 +983,8 @@
       document.dispatchEvent(new CustomEvent("evesynapse:content-ready", {
         detail: { root: main, url: url }
       }));
+      var filter = main.querySelector(".ct-filter");
+      if (filter && filter.value) filter.dispatchEvent(new Event("input", { bubbles: true }));
       restoreAfterReady(push, anchor);
       return true;
     }).catch(function () {

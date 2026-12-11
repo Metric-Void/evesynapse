@@ -7,11 +7,12 @@
 
 <div class="l-page">
 <div class="l-head">
-  <div class="l-head-pick">{{template "charselector" .ContractsChars}}</div>
-  {{if .Contracts}}<p class="l-head-sum">{{.Contracts.CharacterName}}'s contracts, newest first.{{with .Contracts.Contracts.SnapshotAge}} <span class="fo-age">{{.}}</span>{{end}}</p>{{end}}
+  {{with .Selector}}<div class="l-head-pick">{{template "charselectormulti" .}}</div>{{end}}
+  {{if .Contracts}}<p class="l-head-sum">{{.Contracts.CharacterName}} · contracts, newest first.{{with .Contracts.Contracts.SnapshotAge}} <span class="fo-age">{{.}}</span>{{end}}</p>{{end}}
 </div>
 
 {{if .Contracts}}
+{{if .Contracts.Incomplete}}<p><small>{{.Contracts.Incomplete}}</small></p>{{end}}
 {{if .Contracts.Contracts.Note}}
 <p><small>{{.Contracts.Contracts.Note}}</small></p>
 {{else if .Contracts.Contracts.Warming}}

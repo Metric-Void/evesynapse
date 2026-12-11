@@ -91,6 +91,7 @@ type PageData struct {
 	module.ShellData
 	Contracts      *contractsView
 	ContractsChars []module.CharLink
+	Selector       *module.ScopeSelector
 	ContractSearch *searchView
 	ContractDetail *detailView
 	ContractPanel  *panelView

@@ -1374,6 +1374,7 @@ type Deps interface {
 	PINotEnabled(ctx context.Context, ch db.Character) bool
 	PublicShell(ctx context.Context) ShellData
 	PickCharacter(ctx context.Context, r *http.Request, path string) ([]db.Character, db.Character, []CharLink, error)
+	CharacterScope(characters []db.Character, raw string, href func(string) string) (ScopeSelector, []int64)
 	Render(ctx context.Context, w http.ResponseWriter, status int, page string, data any)
 	AnonPages() func(http.Handler) http.Handler
 	// AnonSim is the tighter per-address allowance for pages whose

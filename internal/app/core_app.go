@@ -2160,6 +2160,25 @@ func (app *Application) ESIGet(ctx context.Context, path string, out any) error 
 	return app.esi.Get(ctx, "", path, out)
 }
 
+func (app *Application) CharacterScope(characters []db.Character, raw string, href func(string) string) (module.ScopeSelector, []int64) {
+	scope := parseCharScope(raw, characters)
+	selector := buildScopeSelector(characters, scope, href)
+	out := module.ScopeSelector{Label: selector.Label, All: selector.All, AllHref: selector.AllHref}
+	for _, ch := range selector.Chars {
+		out.Chars = append(out.Chars, module.ScopeSelectorChar{
+			ID: ch.ID, Name: ch.Name, Image: ch.Image, Tags: ch.Tags, TagsText: ch.TagsText,
+			Checked: ch.Checked, ToggleHref: ch.ToggleHref, OnlyHref: ch.OnlyHref,
+		})
+	}
+	var ids []int64
+	for _, ch := range characters {
+		if scope.has(ch.CharacterID) {
+			ids = append(ids, ch.CharacterID)
+		}
+	}
+	return out, ids
+}
+
 func (app *Application) FetchStructureSellOrders(ctx context.Context, ch db.Character, structureID int64) ([]esi.MarketOrder, time.Time, error) {
 	if !app.characterMaySync(ctx, ch) {
 		return nil, time.Time{}, &esi.StatusError{Code: http.StatusForbidden, Detail: "character is not syncing"}

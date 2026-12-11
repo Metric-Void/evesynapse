@@ -74,6 +74,9 @@
     {{if .Volume}}<div><dt>Volume</dt><dd>{{.Volume}}</dd></div>{{end}}
     {{if .Days}}<div><dt>Time to deliver</dt><dd>{{.Days}} days</dd></div>{{end}}
   </dl>
+  {{else}}
+  <h4 class="ct-h">Location</h4>
+  <dl class="insp-facts"><div><dt>Set up at</dt><dd>{{if .HasLocation}}{{placeLink .Location}}{{else}}Not provided{{end}}</dd></div></dl>
   {{end}}
   {{if .Items}}
   <h4 class="ct-h">Items <small>{{len .Items}}</small></h4>
