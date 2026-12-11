@@ -41,7 +41,7 @@ var Module = module.Module{
 		{
 			Section: "market",
 			Entries: []module.NavEntry{
-				{Href: "/contracts/search/", Label: "Contract Search", Pages: []string{"contract_search.html", "contract_detail.html"}, After: "/market/"},
+				{Href: "/contracts/search/", Label: "Contract Search", Pages: []string{"contract_search.html", "contract_detail.html", "abyssal_item.html"}, After: "/market/"},
 			},
 		},
 		{
@@ -67,6 +67,9 @@ var Module = module.Module{
 		anon.Get("/contracts/search/rolls.json", h((*mod).handleRollCatalog))
 		anon.Get("/contracts/search/{contractID}/", h((*mod).handleContractDetail))
 		anon.Get("/contracts/search/{contractID}/panel", h((*mod).handleContractPanel))
+		// A rolled (abyssal) item's own page: the exact roll, read
+		// from the same stored corpus as the contract pages.
+		anon.Get("/items/abyssal/{itemID}/", h((*mod).handleAbyssalItem))
 		// View in game acts as one of the reader's characters,
 		// so it is signed-in only.
 		auth.Post("/ui/openwindow/contract/{contractID}", h((*mod).handleOpenContractInGame))
@@ -78,6 +81,7 @@ var Module = module.Module{
 		{Template: "contracts.html", Section: "market"},
 		{Template: "contract_search.html", Section: "market"},
 		{Template: "contract_detail.html", Section: "market"},
+		{Template: "abyssal_item.html", Section: "market"},
 		{Template: "corp_contracts.html", Section: "corporation"},
 	},
 }
@@ -90,6 +94,7 @@ type PageData struct {
 	ContractSearch *searchView
 	ContractDetail *detailView
 	ContractPanel  *panelView
+	AbyssalItem    *abyssalItemView
 	// The corporation's contracts: the page head and gates in
 	// CorpContracts, the list itself in Contracts like the pilot page.
 	CorpContracts *corpContractsView

@@ -1083,7 +1083,7 @@
   /* Appraisal lines: the group chip gives its width to the item
      name (the Wants chip stays: it names the side), the quantity
      never breaks, and the price reads a step larger. */
-  .cs-gchip:not(.want) { display: none; }
+  .cs-aline .cs-gchip:not(.want) { display: none; }
   .cs-aq { white-space: nowrap; }
   .cs-aline-l { flex: 1 1 55%; }
   .cs-tp { flex: 0 1 45%; }
@@ -1111,3 +1111,36 @@
    sub-nav drops it, it shows over the results instead. */
 .cs-sweepnote { display: none; margin: 0.2rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
 @media (max-width: 45rem) { .cs-sweepnote { display: block; } }
+
+/* --- The rolled item page (abyssal_item.html) ---
+   It shares the contract page's side column (cd-layout, cd-hero,
+   cd-kv); these are its own parts: the item head, the value chart's
+   marks and the listing status chips. */
+.ai-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.ai-pic { flex: none; width: 3.5rem; height: 3.5rem; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: var(--panel); }
+.ai-head-text { min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.ai-from { margin: 0; font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.ai-state { font-size: var(--fs-xs); color: var(--muted); }
+.ai-state.is-open { color: var(--deal); }
+.ai-vs-sub { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+
+/* The value chart: our estimate as a line over its likely range,
+   each ask a dot, a sold ask filled in the deal colour. The swatch
+   classes also paint the shared tooltip's rows. */
+.ai-band { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: none; }
+.ai-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ai-est-dot { fill: var(--accent); }
+.ai-whisker { stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-width: 6; stroke-linecap: round; }
+.ai-ask { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.ai-sale { fill: var(--deal); stroke: none; }
+.pchart .cdot.ai-hit { fill: var(--text); fill-opacity: 0; stroke: none; }
+.pchart .cdot.ai-hit:hover, .pchart .cdot.ai-hit:focus { fill-opacity: 0.05; }
+.legend-swatch.ai-sw-est, .ctip-sw.ai-sw-est { background: var(--accent); }
+.legend-swatch.ai-sw-range { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.legend-swatch.ai-sw-ask, .ctip-sw.ai-sw-ask { background: var(--muted); }
+.legend-swatch.ai-sw-sold, .ctip-sw.ai-sw-sold { background: var(--deal); }
+
+/* A listing's status: still listed, sold, left early, expired. */
+.ai-status { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.ai-status.is-open { color: var(--deal); }
+.ai-status.is-sold { color: var(--gold); }

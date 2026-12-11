@@ -1,0 +1,146 @@
+{{define "title"}}{{with .AbyssalItem}}{{if .Found}}{{.Name}} #{{.ItemID}}{{else}}Rolled item{{end}}{{else}}Rolled item{{end}}{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Rolled item</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page">
+{{with .AbyssalItem}}{{$v := .}}
+{{if .Found}}
+<div class="cd-page ai-page">
+<p class="cd-back"><a href="/contracts/search/">← Contract search</a></p>
+
+{{/* One mutated item, the exact roll. Wide, what it is worth and
+     where to find it ride a sticky column beside its value chart,
+     rolls and listings (the contract page's cd-layout); narrow, the
+     column dissolves and the value leads. */}}
+<div class="cd-layout">
+<div class="cd-side">
+
+<section class="l-panel l-focus cd-hero ai-hero" aria-labelledby="ai-title">
+  <div class="ai-head">
+    <img class="ai-pic" src="https://images.evetech.net/types/{{.TypeID}}/icon?size=64" alt="" width="56" height="56" data-fallback-src="/static/img/item.svg">
+    <div class="ai-head-text">
+      <h2 class="cd-title" id="ai-title">{{.Name}}</h2>
+      {{with .Panel}}<p class="ai-from">From <a href="/items/type/{{.SourceTypeID}}/">{{.SourceName}}</a> with <a href="/items/type/{{.MutatorTypeID}}/">{{.MutatorName}}</a></p>{{end}}
+    </div>
+  </div>
+  <div class="cd-hero-tags">
+    {{with .Panel}}{{if .HasScore}}<span class="cs-gchip ai-score">Roll {{.ScoreText}}</span>{{end}}{{end}}
+    {{if .Open}}<span class="ai-state is-open">Listed now</span>{{else if .Listings}}<span class="ai-state">Not listed now</span>{{end}}
+  </div>
+
+  {{with .Panel}}
+  <div class="cd-ask">
+    <span class="l-stat-label">Our estimate</span>
+    {{if .HasEstimate}}<span class="cd-ask-fig">{{.Estimate}} <small>ISK</small></span>
+    {{if .HasRange}}<span class="cd-figsub">Likely {{.EstLow}} to {{.EstHigh}} ISK</span>{{end}}
+    {{else}}<span class="cd-figsub">{{if .NoEstimate}}{{.NoEstimate}}{{else}}Not estimated yet.{{end}}</span>{{end}}
+  </div>
+  {{end}}
+  {{if or .LastAsk .LastSold}}
+  <dl class="cd-vs">
+    {{with .LastAsk}}<div><dt class="l-stat-label">Last listed at</dt><dd class="cd-vs-fig">{{.Price}}</dd><dd class="ai-vs-sub">{{.Listed}}</dd></div>{{end}}
+    <div><dt class="l-stat-label">Last sold</dt>{{with .LastSold}}<dd class="cd-vs-fig">{{.Price}}</dd><dd class="ai-vs-sub">{{.Ended}}</dd>{{else}}<dd class="ai-vs-sub">No confirmed sale</dd>{{end}}</div>
+  </dl>
+  {{end}}
+
+  <div class="cd-actions">
+    {{range .Open}}<a class="btn" href="{{.Href}}">Open its contract{{if gt (len $v.Open) 1}} ({{.Price}}){{end}}</a>{{end}}
+    <a class="btn btn-quiet" href="{{.SimilarHref}}">Find this module in contracts</a>
+  </div>
+  {{if not .Open}}{{if .Listings}}<p class="cd-note">Not on a contract we can see now. Last seen {{.LastSeen}}.</p>{{end}}{{end}}
+</section>
+
+<section class="l-panel cd-detailcard" aria-labelledby="ai-details-h">
+  <div class="cd-card-head"><h3 id="ai-details-h">Details</h3></div>
+  <dl class="cd-kv">
+    <div><dt>Item ID</dt><dd><code>{{.ItemID}}</code> <button type="button" class="btn small cs-copy" data-copied-label="Copied" data-copy data-copy-text="{{.ItemID}}" aria-label="Copy item ID {{.ItemID}}">⧉ Copy</button></dd></div>
+    <div><dt>Module</dt><dd><a href="/items/type/{{.TypeID}}/">{{.Name}}</a></dd></div>
+    {{if .FirstSeen}}<div><dt>First listed</dt><dd>{{.FirstSeen}}</dd></div>
+    <div><dt>Last seen</dt><dd>{{.LastSeen}}</dd></div>
+    <div><dt>Contracts</dt><dd>{{len .Listings}}</dd></div>{{end}}
+    {{with .Panel}}{{if .ScoredNote}}<div><dt>Estimate</dt><dd>{{.ScoredNote}}</dd></div>{{end}}{{end}}
+  </dl>
+</section>
+</div>
+
+<div class="cd-main">
+<section class="l-panel ai-value" aria-labelledby="ai-value-h">
+  <div class="cd-card-head"><h3 id="ai-value-h">Value over time</h3>{{with .Chart}}{{if .LogScale}}<span class="cd-card-id">Log scale: the figures are far apart</span>{{end}}{{end}}</div>
+  {{with .Chart}}
+  <div class="pchart ai-chart" data-chart-scrub="true">
+    <div class="chart-legend">
+      {{if .HasEst}}<span class="legend-item"><span class="legend-swatch ai-sw-est" aria-hidden="true"></span>Our estimate</span>{{end}}
+      {{if .HasRange}}<span class="legend-item"><span class="legend-swatch ai-sw-range" aria-hidden="true"></span>Likely range</span>{{end}}
+      {{if .HasAsks}}<span class="legend-item"><span class="legend-swatch ai-sw-ask" aria-hidden="true"></span>Listed at</span>{{end}}
+      {{if .HasSales}}<span class="legend-item"><span class="legend-swatch ai-sw-sold" aria-hidden="true"></span>Listed, sold</span>{{end}}
+    </div>
+    <svg viewBox="0 0 {{.Width}} {{.Height}}" width="100%" role="img" aria-label="{{.Label}}">
+      {{range .Ticks}}<line class="chart-gridline price-gridline {{.Class}}" x1="0" y1="{{.Y}}" x2="{{$.AbyssalItem.Chart.Width}}" y2="{{.Y}}"/>{{end}}
+      {{if .Band}}<polygon class="ai-band" points="{{.Band}}"/>{{end}}
+      {{if .Line}}<polyline class="ai-line" points="{{.Line}}"/>{{end}}
+      {{with .Whisker}}<line class="ai-whisker" x1="{{.X}}" y1="{{.Y1}}" x2="{{.X}}" y2="{{.Y2}}"/>{{end}}
+      {{range .EstDots}}<circle class="ai-est-dot" cx="{{.X}}" cy="{{.Y}}" r="4"/>{{end}}
+      {{range .Asks}}<circle class="ai-ask" cx="{{.X}}" cy="{{.Y}}" r="3.5"/>{{end}}
+      {{range .Sales}}<circle class="ai-sale" cx="{{.X}}" cy="{{.Y}}" r="4.5"/>{{end}}
+      {{range .Hits}}<rect class="cdot ai-hit" x="{{.X}}" y="0" width="{{.W}}" height="{{$.AbyssalItem.Chart.Height}}" tabindex="0" aria-label="{{.Label}}" data-date="{{.Date}}" data-tip-rows="{{.Rows}}"/>{{end}}
+      {{range .Ticks}}<text class="chart-axis-label price-axis {{.Class}}" x="2" y="{{.LabelY}}">{{.Label}}</text>{{end}}
+      {{range .DateTicks}}<text class="chart-axis-label chart-date-tick {{.Class}}" x="{{.X}}" y="{{$.AbyssalItem.Chart.Height}}" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}
+    </svg>
+    <div class="ctip" hidden></div>
+  </div>
+  <table class="visually-hidden">
+    <caption>{{.Label}}</caption>
+    <thead><tr><th>Date</th><th>Figure</th><th>ISK</th></tr></thead>
+    <tbody>{{range .Table}}<tr><td>{{index . 0}}</td><td>{{index . 1}}</td><td>{{index . 2}}</td></tr>{{end}}</tbody>
+  </table>
+  {{if and .HasEst (not .Line)}}<p class="cd-note">We started keeping our daily estimate on this item recently, so the line grows a point a day. Its asks go back to its first listing.</p>{{end}}
+  {{else}}
+  <p class="cd-empty">No estimate and no listing price to chart yet.</p>
+  {{end}}
+</section>
+
+{{with .Panel}}
+<section class="l-panel ai-rolls" aria-labelledby="ai-rolls-h">
+  <div class="cd-card-head"><h3 id="ai-rolls-h">Rolls</h3>{{if .HasScore}}<span class="cd-card-id">Roll score {{.ScoreText}}</span>{{end}}</div>
+  {{with .Rolled}}{{template "ui-rolls" .Full}}{{end}}
+  <div class="cd-abnotes">
+    {{with .Rolled}}{{template "ui-rolls" .DerivedView}}{{end}}
+    {{if .HasEstimate}}<p class="cd-abest">{{template "abyssal-howto" "Our estimate"}}: <strong>{{.Estimate}} ISK</strong>{{if .HasRange}}<span class="muted"> · likely {{.EstLow}} to {{.EstHigh}} ISK</span>{{end}}{{if .BasisLabel}}<span class="cd-abbasis">{{.BasisLabel}}</span>{{end}}</p>{{end}}
+    {{if .CapNote}}<p class="cd-abcap">{{.CapNote}}</p>{{end}}
+    {{if .Recreation}}<p class="muted">{{.Recreation}}</p>{{end}}
+    {{if .Accuracy}}<p class="muted">{{.Accuracy}}</p>{{end}}
+    {{if .ContextPrice}}<p class="muted">The unmutated module prices at {{.ContextPrice}} ISK ({{.ContextTier}}), shown for context.</p>{{end}}
+  </div>
+</section>
+{{end}}
+
+<section class="l-panel ai-listings" aria-labelledby="ai-listings-h">
+  <div class="cd-card-head"><h3 id="ai-listings-h">Listings</h3>{{if .Listings}}<span class="cd-card-id">{{len .Listings}} {{if eq (len .Listings) 1}}contract{{else}}contracts{{end}}</span>{{end}}</div>
+  {{if .Listings}}
+  <table class="ai-ltable">
+    <thead><tr><th>Listed</th><th class="card-figure">Price</th><th>Status</th><th>Region</th><th class="opt">Type</th><th class="opt">Contract</th></tr></thead>
+    <tbody>
+    {{range .Listings}}<tr{{if .Open}} class="yours"{{end}}>
+      <td>{{.Listed}}</td>
+      <td class="mt-num">{{.Price}}</td>
+      <td><span class="ai-status is-{{.StatusKey}}">{{.Status}}</span>{{with .Ended}} <small class="muted">{{.}}</small>{{end}}</td>
+      <td>{{.Region}}</td>
+      <td>{{.Kind}}</td>
+      <td>{{if .Href}}<a href="{{.Href}}">{{.ContractID}}</a>{{else}}<span class="muted">{{.ContractID}}</span>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+  {{if .LeftEarly}}<p class="cd-note">Left early means the contract ended before its term without a confirmed sale: it may have been accepted, or withdrawn.</p>{{end}}
+  {{else}}
+  <p class="cd-empty">We have not seen this item on a public contract.</p>
+  {{end}}
+</section>
+</div>
+</div>
+</div>
+{{else}}
+<p class="prose">That item is not in our stored corpus of rolled items. <a href="/contracts/search/">Search contracts</a>.</p>
+{{end}}
+{{end}}
+</div>
+{{end}}

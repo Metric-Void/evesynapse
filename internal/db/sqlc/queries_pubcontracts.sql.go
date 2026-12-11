@@ -1093,6 +1093,121 @@ func (q *Queries) ListAbyssalFamilyWeightsByFamilies(ctx context.Context, famili
 	return items, nil
 }
 
+const listAbyssalItemListings = `-- name: ListAbyssalItemListings :many
+SELECT s.contract_id, s.contract_type, s.price, s.region_id, s.location_id,
+    s.first_seen_at, s.last_seen_at, s.departed_at, s.depart_kind, s.sold_at,
+    s.bid_count, s.top_bid,
+    (c.contract_id IS NOT NULL)::boolean AS stored
+FROM abyssal_sightings s
+LEFT JOIN pub_contracts c ON c.contract_id = s.contract_id
+WHERE s.item_id = $1::bigint
+ORDER BY s.first_seen_at DESC, s.contract_id DESC
+LIMIT 100
+`
+
+type ListAbyssalItemListingsRow struct {
+	ContractID   int64           `json:"contract_id"`
+	ContractType string          `json:"contract_type"`
+	Price        float64         `json:"price"`
+	RegionID     int64           `json:"region_id"`
+	LocationID   int64           `json:"location_id"`
+	FirstSeenAt  time.Time       `json:"first_seen_at"`
+	LastSeenAt   time.Time       `json:"last_seen_at"`
+	DepartedAt   sql.NullTime    `json:"departed_at"`
+	DepartKind   sql.NullString  `json:"depart_kind"`
+	SoldAt       sql.NullTime    `json:"sold_at"`
+	BidCount     sql.NullInt64   `json:"bid_count"`
+	TopBid       sql.NullFloat64 `json:"top_bid"`
+	Stored       bool            `json:"stored"`
+}
+
+// One rolled item's listings for its page, newest first: every
+// contract it was seen in, how each ended, and whether the
+// contract is still stored (its page exists).
+func (q *Queries) ListAbyssalItemListings(ctx context.Context, itemID int64) ([]ListAbyssalItemListingsRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalItemListings, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalItemListingsRow
+	for rows.Next() {
+		var i ListAbyssalItemListingsRow
+		if err := rows.Scan(
+			&i.ContractID,
+			&i.ContractType,
+			&i.Price,
+			&i.RegionID,
+			&i.LocationID,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.DepartedAt,
+			&i.DepartKind,
+			&i.SoldAt,
+			&i.BidCount,
+			&i.TopBid,
+			&i.Stored,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAbyssalItemValuesDaily = `-- name: ListAbyssalItemValuesDaily :many
+SELECT day, value, low, high, range_low, range_high
+FROM abyssal_item_values_daily
+WHERE item_id = $1::bigint AND day >= $2::date
+ORDER BY day
+`
+
+type ListAbyssalItemValuesDailyParams struct {
+	ItemID int64     `json:"item_id"`
+	Since  time.Time `json:"since"`
+}
+
+type ListAbyssalItemValuesDailyRow struct {
+	Day       time.Time       `json:"day"`
+	Value     float64         `json:"value"`
+	Low       float64         `json:"low"`
+	High      float64         `json:"high"`
+	RangeLow  sql.NullFloat64 `json:"range_low"`
+	RangeHigh sql.NullFloat64 `json:"range_high"`
+}
+
+// One rolled item's value history since a day, oldest first: at
+// most a year of rows (the table keeps no more).
+func (q *Queries) ListAbyssalItemValuesDaily(ctx context.Context, arg ListAbyssalItemValuesDailyParams) ([]ListAbyssalItemValuesDailyRow, error) {
+	rows, err := q.db.Query(ctx, listAbyssalItemValuesDaily, arg.ItemID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbyssalItemValuesDailyRow
+	for rows.Next() {
+		var i ListAbyssalItemValuesDailyRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Value,
+			&i.Low,
+			&i.High,
+			&i.RangeLow,
+			&i.RangeHigh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbyssalItemsByIDs = `-- name: ListAbyssalItemsByIDs :many
 SELECT item_id, type_id, source_type_id, mutator_type_id, created_by,
     attributes, fetched_at, first_seen_at, last_seen_at,
