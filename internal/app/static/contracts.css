@@ -804,10 +804,15 @@
    value's source under it. Narrow, the item takes its own row. */
 .cd-items { container: cd-items / inline-size; }
 .cd-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
-.cd-lines { list-style: none; margin: 0; padding: 0; }
+/* One grid for the whole list, each line a subgrid row, so the
+   quantity, the item and the value sit in the same columns on every
+   line and the eye runs straight down each. */
+.cd-lines {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-3);
+}
 .cd-line {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(8rem, auto);
-  align-items: center; gap: var(--space-1) var(--space-4);
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: var(--space-1);
   padding: 0.55rem var(--space-2); margin: 0 calc(-1 * var(--space-2));
   border-top: 1px solid var(--hairline); border-radius: var(--r-xs);
 }
@@ -817,16 +822,13 @@
 .cd-line-item { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .cd-line-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-left: calc(1.75rem + 0.45rem); }
 .cd-roll { text-decoration: none; }
-.cd-line-qty { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--muted); text-align: right; white-space: nowrap; }
+.cd-line-qty { align-self: start; padding-top: 0.3rem; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text); text-align: right; white-space: nowrap; }
 .cd-line-val { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; min-width: 0; text-align: right; }
 .cd-line-fig { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text); white-space: nowrap; }
 .cd-line-basis { font-size: var(--fs-xs); color: var(--muted); }
 .cd-line-basis.un { color: var(--v-warn, #fbbf24); }
 @container cd-items (max-width: 32rem) {
-  .cd-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; align-items: start; }
-  .cd-line-item { grid-column: 1; grid-row: 1 / span 2; }
-  .cd-line-val { grid-column: 2; grid-row: 1; }
-  .cd-line-qty { grid-column: 2; grid-row: 2; font-size: var(--fs-xs); }
+  .cd-line-tags { padding-left: 0; }
   .cd-line-basis { max-width: 9rem; }
 }
 .cd-dealbadge {

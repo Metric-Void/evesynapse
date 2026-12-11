@@ -108,12 +108,12 @@
   <ul class="cd-lines">
     {{range $side.Lines}}
     <li class="cd-line{{if .Matched}} matched{{end}}">
+      <span class="cd-line-qty"><span class="visually-hidden">Quantity </span>×{{.QtyText}}</span>
       <div class="cd-line-item">
         {{$r := ((itemRef .TypeID .Name).ItemPage)}}{{if .Group}}{{$r = $r.WithSub .Group}}{{end}}{{if .Blueprint}}{{$r = $r.Blueprint}}{{if .BPCopy}}{{$r = $r.Tier "bpc"}}{{end}}{{end}}{{if .AbItemID}}{{$r = $r.Tier "abyssal"}}{{end}}
         {{template "ui-item" $r}}
         {{if or .BPNote .RollTag}}<span class="cd-line-tags">{{with .BPNote}}<span class="cs-gchip">{{.}}</span>{{end}}{{if .RollTag}}<a class="cs-gchip cd-roll" href="#cs-tel-{{$p.ContractID}}-{{.AbItemID}}">{{.RollTag}}</a>{{end}}</span>{{end}}
       </div>
-      <span class="cd-line-qty"><span class="visually-hidden">Quantity </span>×{{.QtyText}}</span>
       <span class="cd-line-val">
         {{if .Value}}<span class="cd-line-fig">{{.Value}}</span>{{end}}
         {{if or .ShowBasis .BasisNote}}<span class="cd-line-basis{{if .BasisAmber}} un{{end}}">{{if .ShowBasis}}{{if .AbTier}}{{template "abyssal-howto" .Basis}}{{else}}{{.Basis}}{{end}}{{end}}{{if and .ShowBasis .BasisNote}} · {{end}}{{.BasisNote}}</span>{{end}}
