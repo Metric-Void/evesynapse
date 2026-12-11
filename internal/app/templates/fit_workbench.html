@@ -66,6 +66,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
     <button type="button" class="fit-vhist" data-fit-undo title="Undo" aria-label="Undo" disabled>↩</button>
     <button type="button" class="fit-vhist" data-fit-redo title="Redo" aria-label="Redo" disabled>↪</button>
     <button type="button" class="fit-vhist fit-vfull-btn" data-fit-full aria-pressed="false" aria-label="Full screen" title="Full screen (Shift F)"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    {{with $.Missing}}<button type="button" class="fit-vhist fit-vskills-btn" popovertarget="fit-vskills" title="Skills you're missing" aria-label="Skills you're missing: {{len .}}" data-tip-hover data-tip-name="Skills you're missing" data-tip-sub="{{$.PilotLabel}}" data-tip-lines="{{range $i, $m := .}}{{if $i}};{{end}}{{$m.Name}}|{{$m.Have}} → {{$m.Need}}|bad{{end}}">{{template "cmap-ico-skills"}}</button>{{end}}
     <button type="button" class="fit-vhist fit-vstats-btn" data-fit-stats-toggle aria-expanded="false" aria-controls="fit-stats" title="Show the fit's stats">{{template "fit-g" "fitting"}}<span>Stats</span></button>
     <button type="button" class="fit-vhist fit-vkeys-btn" popovertarget="fit-vkeys" title="Mouse and keyboard" aria-label="Mouse and keyboard">?</button>
   </div>
@@ -82,7 +83,12 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       <div><dt>Delete</dt><dd>Remove one</dd></div>
       <div><dt>Shift F</dt><dd>Full screen on or off</dd></div>
     </dl>
-  </section>{{end}}
+  </section>
+  {{with $.Missing}}<section class="fit-vkeys fit-vskills" id="fit-vskills" popover aria-label="Skills you're missing">
+    <h2>Skills you're missing</h2>
+    <p class="fit-vskills-sub">{{$.PilotLabel}}, trained level → needed level</p>
+    <dl>{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Have}} → {{.Need}}</dd></div>{{end}}</dl>
+  </section>{{end}}{{end}}
 <div class="fit-visual"{{if not .ReadOnly}} id="fit-visual"{{end}} role="group" aria-label="Visual fitting">
   <div class="fit-vring-outer" aria-hidden="true"></div>
   <div class="fit-vring" aria-hidden="true"></div>
@@ -397,7 +403,9 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
       {{end}}
     </section>
     {{end}}
-    {{if $.Missing}}
+    {{/* The editor's ring corner carries the list as its skill book
+         button; read-only and ring-less views keep it here. */}}
+    {{if and $.Missing (or $.ReadOnly (not $.Visual))}}
     <div class="fit-missing">
       <h4>Skills you're missing</h4>
       <ul>

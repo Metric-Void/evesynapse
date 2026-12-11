@@ -1762,7 +1762,7 @@ func (app *Application) PageShell(ctx context.Context) module.ShellData {
 }
 
 func (app *Application) Fragment(page, define string, data any) (template.HTML, error) {
-	ts, err := parsedTemplate(&fragmentTemplates, "fragment", page, "templates/balancechart.html", "templates/walletflow.html", "templates/charselector.html", "templates/fit_workbench.html", "templates/item_components.html", "templates/locked.html", "templates/sectiontabs.html")
+	ts, err := parsedTemplate(&fragmentTemplates, "fragment", page, "templates/balancechart.html", "templates/walletflow.html", "templates/charselector.html", "templates/fit_workbench.html", "templates/item_components.html", "templates/locked.html", "templates/sectiontabs.html", "templates/chain_map.html")
 	if err != nil {
 		return "", err
 	}

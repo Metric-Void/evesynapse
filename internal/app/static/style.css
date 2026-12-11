@@ -4513,6 +4513,12 @@ the page sideways. */
 /* The mouse and keyboard card: a light-dismiss popover in the top
    layer. Touch has its own taps, so phones never show the button. */
 .fit-vkeys-btn { font-family: var(--font-display); font-weight: var(--fw-display); }
+/* Missing skills: the shared skill book (cmap-ico-skills) in the
+   danger tone, shown only while the pilot lacks a skill; hover lists
+   them (data-tip-hover), a click or tap opens the same list as a card. */
+.fit-vskills-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--danger); }
+.fit-vskills-btn svg { width: 1rem; height: 1rem; }
+.fit-vskills-sub { margin: 0 0 0.45rem; color: var(--muted); font-size: var(--fs-xs); }
 .fit-vkeys { margin: auto; min-width: min(22rem, 92vw); padding: 0.8rem 1rem; border: 1px solid var(--box-edge); border-radius: var(--r-md); background: var(--surface-pane); color: var(--text); }
 .fit-vkeys::backdrop { background: rgb(0 0 0 / 0.35); }
 .fit-vkeys h2 { margin: 0 0 0.45rem; }
