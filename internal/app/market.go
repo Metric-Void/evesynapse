@@ -222,6 +222,11 @@ type marketItem struct {
 	// reaction makes it or consumes it; nil otherwise or when the
 	// module is not built in.
 	Reactions *marketReactions
+	// Manufactured counts the products whose blueprints consume the
+	// item, the Industry tab's "Used in manufacturing" total;
+	// ManufacturedHref opens that panel on the item page.
+	Manufactured     int64
+	ManufacturedHref string
 	// Anonymous: rendered for a visitor without a session. The page
 	// is read-only for them: no watch controls, and the order book
 	// comes from what is held -- a freshly fetched book, or the
@@ -1360,6 +1365,10 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	}
 	item.RegionName, _ = app.marketRegionName(ctx, regionID)
 	item.Reactions = app.marketReactionsFor(ctx, typeID)
+	if n, err := app.queries.CountSDEBlueprintsUsingMaterial(ctx, typeID); err == nil && n > 0 {
+		item.Manufactured = n
+		item.ManufacturedHref = "/items/type/" + strconv.FormatInt(typeID, 10) + "/?tab=industry#ib-used-in"
+	}
 	if c, ok := app.marketAggregateCoverage(regionID); ok && c.Used < c.Total {
 		item.Coverage = fmt.Sprintf("Prices from %d of %d regions, built %s.", c.Used, c.Total, ageText(time.Now(), c.At))
 	}
