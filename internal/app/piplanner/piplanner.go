@@ -378,7 +378,7 @@ func piOwnedPlanetTypes(ctx context.Context, deps module.Deps, ch db.Character) 
 	seen := map[string]bool{}
 	var out []string
 	for _, c := range colonies {
-		t := displayPlanetType(c.PlanetType)
+		t := module.DisplayPlanetType(c.PlanetType)
 		if t != "" && !seen[t] {
 			seen[t] = true
 			out = append(out, t)
@@ -821,13 +821,6 @@ func piProducedOn(name string, selected []string) string {
 		on = piplan.RawSources[raw]
 	}
 	return "on " + strings.Join(on, ", ")
-}
-
-func displayPlanetType(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	return strings.ToUpper(raw[:1]) + raw[1:]
 }
 
 // Module exposes the PI planner module registration contract.

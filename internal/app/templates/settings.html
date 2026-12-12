@@ -4,6 +4,7 @@
   <a href="#notifications" data-tab="notifications" class="active" aria-current="page">Notifications</a><a href="#interface" data-tab="interface">Interface</a><a href="#security" data-tab="security">Security</a><a href="#api" data-tab="api">API</a>
 </nav>{{end}}
 {{define "content"}}
+<div class="l-page">
 
 <div data-tabpanel="notifications">
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
@@ -226,4 +227,5 @@
   </ul>
 {{end}}
 </section>
+</div>
 {{end}}

@@ -183,19 +183,12 @@ button[data-active="1"] { outline: 2px solid var(--accent); outline-offset: 1px;
 .plan-rx-link.plan-rx-free { border-color: color-mix(in srgb, var(--plan-build) 70%, transparent); color: var(--plan-build); }
 .plan-rx-link.plan-rx-full { border-color: color-mix(in srgb, var(--plan-risk) 70%, transparent); color: var(--plan-risk); }
 .plan-rx-insp { margin: var(--space-2) 0 0; }
-/* Fitting is driven by vertical room: as the viewport gets
-   shorter, every card compacts so more of the map fits before
-   any stage has to scroll. */
-@media (max-height: 52rem) {
-  .plan-stage-cards .plan-node { padding: 0.35rem 0.5rem; }
-  .plan-stage-cards .plan-cost { font-size: var(--fs-md); }
-  .plan-stage-cards .plan-node .plan-bar { height: 0.5rem; margin-top: 0.25rem; }
-}
-@media (max-height: 40rem) {
-  .plan-stage-cards .plan-node { padding: 0.25rem 0.45rem; }
-  .plan-stage-cards .plan-origin { font-size: var(--fs-xs); }
-  .plan-stage-cards { gap: 0.35rem; }
-}
+/* Fitting is driven by vertical room: fluid dvh clamping compacts
+   cards on shorter viewports so more of the map fits before any
+   stage has to scroll, without window media queries. */
+.plan-stage-cards { gap: clamp(0.35rem, 0.8dvh, 0.5rem); }
+.plan-stage-cards .plan-node { padding: clamp(0.25rem, 0.7dvh, 0.45rem) clamp(0.45rem, 0.9dvh, 0.6rem); }
+.plan-stage-cards .plan-node .plan-bar { height: clamp(0.5rem, 1dvh, 0.65rem); margin-top: clamp(0.25rem, 0.5dvh, 0.35rem); }
 .plan-stage-cards .plan-node { margin-bottom: 0; position: relative; }
 .plan-stage:not([data-depth="0"]) .plan-node::before {
   content: "";

@@ -8,23 +8,12 @@
 // a custom signature. fit.js hands over the ship search
 // (FitLock.source) and calls FitLock.refresh() after each re-simulate.
 var FitLock = (function () {
-  var SVGNS = "http://www.w3.org/2000/svg";
+  var C = window.FitChart;
+  var el = C.el, svg = C.svg;
   var SIG_MIN = 10, SIG_MAX = 30000, SAMPLES = 160;
-  var dlg = null, body = null, opener = null, data = null;
+  var pop = null, dlg = null, body = null, data = null;
   var mode = "typical", ship = null, custom = 100, at = -1, hand = null;
   var shipInput = null, shipList = null, customInput = null, shipNote = null;
-
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  function svg(tag, attrs) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
   function lockSecs(scanRes, sig) {
     var a = Math.asinh(Math.max(sig, 1));
     return 40000 / (scanRes * a * a);
@@ -39,27 +28,16 @@ var FitLock = (function () {
   function metres(v) { return Math.round(v).toLocaleString() + " m"; }
 
   function build() {
-    dlg = el("dialog", "fit-range fit-lock");
-    dlg.setAttribute("popover", "manual");
-    dlg.setAttribute("aria-labelledby", "fit-lock-title");
-    var head = el("div", "fit-info-head");
-    var close = el("button", "modal-close", "×");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", function () { hide(true); });
-    var names = el("div", "fit-info-names");
-    var h = el("h2", null, "Time to lock");
-    h.id = "fit-lock-title";
-    names.appendChild(h);
-    names.appendChild(el("span", "fit-info-sub fit-lock-sub"));
-    head.appendChild(names);
-    head.appendChild(close);
-    body = el("div", "fit-range-body");
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
+    pop = C.createPopover({
+      className: "fit-range fit-lock",
+      titleId: "fit-lock-title",
+      title: "Time to lock",
+      subClass: "fit-info-sub fit-lock-sub",
+      onResize: drawOnly
+    });
+    dlg = pop.dlg;
+    body = pop.body;
     buildForms();
-    if (window.ResizeObserver) new ResizeObserver(function () { if (isOpen()) drawOnly(); }).observe(body);
   }
 
   // The two forms live across renders so the ship search keeps its
@@ -122,40 +100,15 @@ var FitLock = (function () {
       .catch(function () { ship = null; shipNote.textContent = "Could not load that ship."; update(); });
   }
 
-  function isOpen() { return !!dlg && dlg.matches(":popover-open"); }
-  function hide(refocus) {
-    if (!isOpen()) return;
-    dlg.hidePopover();
-    if (refocus !== false && opener && opener.isConnected && opener.focus) {
-      try { opener.focus({ preventScroll: true }); } catch (e) {}
-    }
-    opener = null;
-  }
-  function outside(box, ev) {
-    var t = ev.target;
-    if (!t || !box) return false;
-    if (t === box) {
-      if (typeof ev.clientX !== "number" || !box.getBoundingClientRect) return false;
-      var r = box.getBoundingClientRect();
-      if (!r.width && !r.height) return false;
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    }
-    // The ship suggestions sit inside the dialog; anything else is out.
-    return !box.contains(t);
-  }
-  function read() {
-    var stats = document.querySelector(".fit-stats[data-fit-lock]");
-    if (!stats) return null;
-    try { return JSON.parse(stats.getAttribute("data-fit-lock")); } catch (e) { return null; }
-  }
+  function isOpen() { return !!pop && pop.isOpen(); }
+  function hide(refocus) { if (pop) pop.hide(refocus); }
+  function read() { return C.readData("data-fit-lock"); }
   function open(from) {
     data = read();
     if (!data || !(data.scanRes > 0)) return;
     if (!dlg) build();
-    if (!dlg.showPopover) return;
-    opener = from || document.activeElement;
     at = -1;
-    if (!isOpen()) dlg.showPopover();
+    if (!pop.show(from)) return;
     render();
     var first = body.querySelector(".fit-range-target[aria-pressed=true]");
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
@@ -361,25 +314,6 @@ var FitLock = (function () {
   // suggester on the input and calls pick with the chosen row.
   function source(s) { hand = s; wireShips(); }
 
-  document.addEventListener("click", function (ev) {
-    if (!isOpen()) return;
-    if (ev.target && ev.target.closest && ev.target.closest("[data-fit-lock-open]")) return;
-    // A tap outside only closes the window: it never also presses
-    // what lies behind it (a missed close on a touch screen).
-    if (outside(dlg, ev)) {
-      hide(false);
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-  }, true);
-  document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-lock-open]") : null;
-    if (!t) return;
-    ev.preventDefault();
-    open(t);
-  });
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && isOpen()) hide(true);
-  });
+  C.bindTriggers("[data-fit-lock-open]", function () { return dlg; }, isOpen, open, hide);
   return { open: open, refresh: refresh, close: hide, source: source };
 })();

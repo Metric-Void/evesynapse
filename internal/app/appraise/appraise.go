@@ -11,7 +11,6 @@ package appraise
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -1406,14 +1405,6 @@ func appraisalKeyHash(input string, snap *snapshot) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func newShareToken() (string, error) {
-	buf := make([]byte, 24)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf), nil
-}
-
 // saveAppraisal stores one computed appraisal for its owner
 // and returns the row id and its share token. A snapshot with
 // no resolved item lines is refused here as well as in the
@@ -1429,7 +1420,7 @@ func (app *page) saveAppraisal(ctx context.Context, userID int64, anonymous bool
 	// Every save is its own row, a repeat save included: an earlier
 	// appraisal and its share link keep the prices they were made at.
 	hash := appraisalKeyHash(input, snap)
-	token, err := newShareToken()
+	token, err := module.NewShareToken(24)
 	if err != nil {
 		return 0, "", err
 	}

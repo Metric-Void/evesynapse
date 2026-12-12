@@ -11,34 +11,18 @@
 // copies keep the even mix. fit.js calls FitTank.refresh() after each
 // re-simulate.
 var FitTank = (function () {
-  var SVGNS = "http://www.w3.org/2000/svg";
+  var C = window.FitChart;
+  var el = C.el, svg = C.svg, secs = C.secs, timeStep = C.timeStep;
   var LAYERS = ["shield", "armor", "hull"];
-  var dlg = null, body = null, picks = null, form = null, status = null, sum = null, readout = null, plot = null, rows = null, opener = null;
+  var pop = null, dlg = null, body = null, picks = null, form = null, status = null, sum = null, readout = null, plot = null, rows = null;
   var data = null, base = null, at = 0, src = null, seq = 0, timer = 0;
   // pick is what the visitor asked for: the damage's source and its
   // details, and the incoming damage (0: the default).
   var pick = { source: "omni", ammo: 0, ammoName: "", fit: 0, fitName: "", mix: { em: 25, th: 25, kin: 25, exp: 25 }, dps: 0 };
   var fields = {};
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  function svg(tag, attrs) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
   function num(v) { return Math.round(v).toLocaleString(); }
   function one(v) { return (Math.round(v * 10) / 10).toLocaleString(); }
-  function secs(v) {
-    v = Math.round(v);
-    if (v < 60) return v + "s";
-    var s = v % 60;
-    return Math.floor(v / 60) + "m " + (s < 10 ? "0" : "") + s + "s";
-  }
 
   function field(name, label, min, max, step) {
     var l = el("label", "fit-range-field");
@@ -80,21 +64,14 @@ var FitTank = (function () {
   }
 
   function build() {
-    dlg = el("dialog", "fit-range fit-tank");
-    dlg.setAttribute("popover", "manual");
-    dlg.setAttribute("aria-labelledby", "fit-tank-title");
-    var head = el("div", "fit-info-head");
-    var close = el("button", "modal-close", "×");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", function () { hide(true); });
-    var names = el("div", "fit-info-names");
-    var h = el("h2", null, "Tank under fire");
-    h.id = "fit-tank-title";
-    names.appendChild(h);
-    names.appendChild(el("span", "fit-info-sub", "From full, under a steady stream of damage, repairs running on the capacitor"));
-    head.appendChild(names);
-    head.appendChild(close);
+    pop = C.createPopover({
+      className: "fit-range fit-tank",
+      titleId: "fit-tank-title",
+      title: "Tank under fire",
+      subtitle: "From full, under a steady stream of damage, repairs running on the capacitor"
+    });
+    dlg = pop.dlg;
+    body = pop.body;
     picks = el("div", "fit-range-targets");
     picks.setAttribute("role", "group");
     picks.setAttribute("aria-label", "Incoming damage");
@@ -104,16 +81,12 @@ var FitTank = (function () {
     readout.setAttribute("aria-live", "polite");
     plot = el("div", "fit-range-plot");
     rows = el("table", "fit-range-table fit-tank-layers");
-    body = el("div", "fit-range-body");
     body.appendChild(picks);
     body.appendChild(form);
     body.appendChild(sum);
     body.appendChild(readout);
     body.appendChild(plot);
     body.appendChild(rows);
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
     if (window.ResizeObserver) new ResizeObserver(function () { if (isOpen()) draw(); }).observe(plot);
   }
 
@@ -174,31 +147,9 @@ var FitTank = (function () {
     });
   }
 
-  function isOpen() { return !!dlg && dlg.matches(":popover-open"); }
-  function hide(refocus) {
-    if (!isOpen()) return;
-    dlg.hidePopover();
-    if (refocus !== false && opener && opener.isConnected && opener.focus) {
-      try { opener.focus({ preventScroll: true }); } catch (e) {}
-    }
-    opener = null;
-  }
-  function outside(box, ev) {
-    var t = ev.target;
-    if (!t || !box) return false;
-    if (t === box) {
-      if (typeof ev.clientX !== "number" || !box.getBoundingClientRect) return false;
-      var r = box.getBoundingClientRect();
-      if (!r.width && !r.height) return false;
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    }
-    return !box.contains(t);
-  }
-  function read() {
-    var stats = document.querySelector(".fit-stats[data-fit-tank]");
-    if (!stats) return null;
-    try { return JSON.parse(stats.getAttribute("data-fit-tank")); } catch (e) { return null; }
-  }
+  function isOpen() { return !!pop && pop.isOpen(); }
+  function hide(refocus) { if (pop) pop.hide(refocus); }
+  function read() { return C.readData("data-fit-tank"); }
   // asked is true when the visitor's pick differs from the stats
   // block's starting run, which then needs the server.
   function asked() { return !!src && (pick.source !== "omni" || pick.dps > 0); }
@@ -207,12 +158,10 @@ var FitTank = (function () {
     base = read();
     if (!base || !base.layers) return;
     if (!dlg) build();
-    if (!dlg.showPopover) return;
     wire();
-    opener = from || document.activeElement;
     if (!asked()) data = base;
     at = 0;
-    if (!isOpen()) dlg.showPopover();
+    if (!pop.show(from)) return;
     render();
     if (asked()) fetchRun();
     var first = picks.querySelector("[aria-pressed=true]");
@@ -486,26 +435,7 @@ var FitTank = (function () {
     place(Math.min(at, n - 1));
   }
 
-  document.addEventListener("click", function (ev) {
-    if (!isOpen()) return;
-    if (ev.target && ev.target.closest && ev.target.closest("[data-fit-tank-open]")) return;
-    // A tap outside only closes the window: it never also presses
-    // what lies behind it (a missed close on a touch screen).
-    if (outside(dlg, ev)) {
-      hide(false);
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-  }, true);
-  document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-tank-open]") : null;
-    if (!t) return;
-    ev.preventDefault();
-    open(t);
-  });
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && isOpen()) hide(true);
-  });
+  C.bindTriggers("[data-fit-tank-open]", function () { return dlg; }, isOpen, open, hide);
   // source is fit.js's hand-over: the fit payload and the search
   // boxes for charges and fits (fits only when signed in).
   return { open: open, refresh: refresh, close: hide, source: function (s) { src = s; } };

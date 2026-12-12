@@ -3200,38 +3200,6 @@ func (q *Queries) ListSDESkillRanks(ctx context.Context, typeIds []int64) ([]Lis
 	return items, nil
 }
 
-const listSDEStationsBySystem = `-- name: ListSDEStationsBySystem :many
-SELECT station_id, name, system_id FROM sde_stations
-WHERE system_id = $1
-ORDER BY name
-`
-
-type ListSDEStationsBySystemRow struct {
-	StationID int64  `json:"station_id"`
-	Name      string `json:"name"`
-	SystemID  int64  `json:"system_id"`
-}
-
-func (q *Queries) ListSDEStationsBySystem(ctx context.Context, systemID int64) ([]ListSDEStationsBySystemRow, error) {
-	rows, err := q.db.Query(ctx, listSDEStationsBySystem, systemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSDEStationsBySystemRow
-	for rows.Next() {
-		var i ListSDEStationsBySystemRow
-		if err := rows.Scan(&i.StationID, &i.Name, &i.SystemID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSDEStationsWithOwnerBySystem = `-- name: ListSDEStationsWithOwnerBySystem :many
 SELECT station_id, name, system_id, corporation_id FROM sde_stations
 WHERE system_id = $1

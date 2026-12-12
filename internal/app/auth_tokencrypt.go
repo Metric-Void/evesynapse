@@ -24,7 +24,6 @@ package app
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/rand"
@@ -35,6 +34,7 @@ import (
 	"strings"
 	"sync"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 )
@@ -128,11 +128,7 @@ func newTokenBox(secret string) (*tokenBox, error) {
 }
 
 func gcmForKey(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
+	return module.GCMForKey(key)
 }
 
 // The v2 key derivation inputs (HKDF-SHA256 from the standard

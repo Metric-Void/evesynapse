@@ -876,7 +876,7 @@ func (app *tool) handleFitSave(w http.ResponseWriter, r *http.Request) {
 	if (isPublic || shareToken != "") && !isDraft && app.deps.ModuleEnabled("publicfits") {
 		app.deps.StorePublicFitPageNow(ctx, id)
 	}
-	out := map[string]any{"id": id, "savedAt": rfc3339(now), "isDraft": isDraft}
+	out := map[string]any{"id": id, "savedAt": module.RFC3339(now), "isDraft": isDraft}
 	if shareToken != "" {
 		out["shareUrl"] = "/fittings/share/" + shareToken + "/"
 	}
@@ -1494,4 +1494,3 @@ func (app *tool) attachFitEditor(ctx context.Context, r *http.Request, data *Pag
 }
 
 // rfc3339 is a timestamp as the front end reads it.
-func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }

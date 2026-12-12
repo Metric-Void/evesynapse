@@ -2,6 +2,7 @@ package app
 
 import (
 	"database/sql"
+	"evesynapse/internal/app/module"
 	"time"
 )
 
@@ -13,7 +14,7 @@ import (
 // rfc3339 writes a time the way the app shows and exports one: RFC
 // 3339, in UTC, to the second.
 func rfc3339(t time.Time) string {
-	return t.UTC().Format(time.RFC3339)
+	return module.RFC3339(t)
 }
 
 // rfc3339Or is rfc3339 for a nullable column, with fallback standing
@@ -27,5 +28,5 @@ func rfc3339Or(t sql.NullTime, fallback string) string {
 
 // timeSet wraps t for a nullable column.
 func timeSet(t time.Time) sql.NullTime {
-	return sql.NullTime{Time: t, Valid: true}
+	return module.TimeSet(t)
 }

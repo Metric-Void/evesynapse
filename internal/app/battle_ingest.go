@@ -23,8 +23,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
@@ -37,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/gamelog"
 	"evesynapse/internal/logging"
@@ -508,11 +507,7 @@ func peakIncoming(in []int64) (int64, int) {
 }
 
 func newShareToken() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
+	return module.NewShareToken(16)
 }
 
 // storeFight writes the fight, its series and its tallies in one

@@ -12,9 +12,6 @@ package discord
 
 import (
 	"context"
-	"crypto/rand"
-	"database/sql"
-	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
@@ -257,21 +254,3 @@ func opPath(id int64) string { return module.OpURL(id) }
 
 // newOAuthState returns 32 random bytes hex-encoded (64 chars): the
 // single-use state of a sign-in.
-func newOAuthState() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
-// timeSet is a set sql.NullTime.
-func timeSet(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: true} }
-
-// clip shortens s to at most max bytes without splitting a character.
-func clip(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return strings.ToValidUTF8(s[:max], "")
-}

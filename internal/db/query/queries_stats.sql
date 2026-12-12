@@ -349,44 +349,6 @@ FROM stats_requests_hourly
 WHERE hour >= sqlc.arg(from_ts)::timestamptz AND hour < sqlc.arg(to_ts)::timestamptz
 GROUP BY 1, 2 ORDER BY 1, 2;
 
--- name: StatsTopGroupsMinutes :many
-SELECT route_group, sum(requests)::bigint AS requests
-FROM stats_requests_minute
-WHERE minute >= sqlc.arg(from_ts)::timestamptz AND minute < sqlc.arg(to_ts)::timestamptz
-GROUP BY 1 ORDER BY 2 DESC LIMIT sqlc.arg(lim);
-
--- name: StatsTopGroupsHours :many
-SELECT route_group, sum(requests)::bigint AS requests
-FROM stats_requests_hourly
-WHERE hour >= sqlc.arg(from_ts)::timestamptz AND hour < sqlc.arg(to_ts)::timestamptz
-GROUP BY 1 ORDER BY 2 DESC LIMIT sqlc.arg(lim);
-
--- name: StatsDurationsForGroupsMinutes :many
-SELECT route_group, bucket, sum(hits)::bigint AS hits
-FROM stats_durations_minute
-WHERE minute >= sqlc.arg(from_ts)::timestamptz AND minute < sqlc.arg(to_ts)::timestamptz
-  AND route_group = ANY(sqlc.arg(groups)::text[])
-GROUP BY 1, 2;
-
--- name: StatsDurationsForGroupsHours :many
-SELECT route_group, bucket, sum(hits)::bigint AS hits
-FROM stats_durations_hourly
-WHERE hour >= sqlc.arg(from_ts)::timestamptz AND hour < sqlc.arg(to_ts)::timestamptz
-  AND route_group = ANY(sqlc.arg(groups)::text[])
-GROUP BY 1, 2;
-
--- name: StatsDurationsAllMinutes :many
-SELECT bucket, sum(hits)::bigint AS hits
-FROM stats_durations_minute
-WHERE minute >= sqlc.arg(from_ts)::timestamptz AND minute < sqlc.arg(to_ts)::timestamptz
-GROUP BY 1;
-
--- name: StatsDurationsAllHours :many
-SELECT bucket, sum(hits)::bigint AS hits
-FROM stats_durations_hourly
-WHERE hour >= sqlc.arg(from_ts)::timestamptz AND hour < sqlc.arg(to_ts)::timestamptz
-GROUP BY 1;
-
 -- name: StatsESIWindowMinutes :many
 SELECT family, sum(calls)::bigint AS calls, sum(errors)::bigint AS errors
 FROM stats_esi_minute
@@ -673,9 +635,6 @@ SELECT date_trunc('day', created_at)::timestamptz AS day, count(*)::bigint AS si
 FROM users
 WHERE created_at >= sqlc.arg(from_ts)::timestamptz
 GROUP BY 1 ORDER BY 1;
-
--- name: StatsActiveSessions :one
-SELECT count(*)::bigint AS active FROM sessions WHERE expiry > now();
 
 -- name: CountIntelReportsWindow :one
 SELECT count(*)::bigint AS n FROM intel_reports

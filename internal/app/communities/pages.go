@@ -117,7 +117,7 @@ func (app *mod) handleDirectory(w http.ResponseWriter, r *http.Request) {
 		PilotName: v.pilot.Name, SignIn: signInHref(basePath), Account: accountHref,
 		LedMost: ledPerAccount, Policies: policyOptions(policyApproval),
 	}
-	rows, err := app.queries.ListDirectoryCommunities(ctx, likePattern(view.Find))
+	rows, err := app.queries.ListDirectoryCommunities(ctx, module.LikePattern(view.Find))
 	if err != nil {
 		logging.Errorf("communities: directory: %v", err)
 		data.Error = "Could not load the communities. Try again in a moment."

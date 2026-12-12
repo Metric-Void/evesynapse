@@ -2442,23 +2442,6 @@ SELECT type_id, chg_1d, chg_7d, chg_30d, swing_30d,
 FROM market_value_moves
 WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 
--- name: ListValueTrendForTypes :many
--- The estimated value (Mark), the stored VWAP (7d) / VWAP (30d) and
--- their trend (schema 220), the value's 7-day move and Volatility (30d)
--- (schema 214) and the stored true value (contract evidence; NULL with none) for a bounded
--- list of types in one region: Trade Ideas pairs momentum
--- with the value anchor (markethistory.ReadValueTrend) on its rows.
-SELECT p.type_id, p.mark,
-       COALESCE(NULLIF(p.mark_unconstrained, 0), p.mark)::double precision AS mark_unconstrained,
-       COALESCE(s.traded_avg_7d, 0)::double precision AS traded_avg_7d,
-       COALESCE(s.traded_avg_30d, 0)::double precision AS traded_avg_30d,
-       s.ma_trend_pct, v.chg_7d, v.swing_30d, COALESCE(v.signal, '')::text AS signal, v.vs_value_pct, v.value_band, tv.est_sell AS true_value
-FROM market_item_prices p
-LEFT JOIN market_region_stats s ON s.region_id = p.region_id AND s.type_id = p.type_id
-LEFT JOIN market_value_moves v ON v.region_id = p.region_id AND v.type_id = p.type_id
-LEFT JOIN true_values tv ON tv.type_id = p.type_id AND tv.sell_source <> ''
-WHERE p.region_id = sqlc.arg(region_id) AND p.type_id = ANY(sqlc.arg(type_ids)::bigint[]);
-
 -- name: ListTradeIdeasSupplement :many
 -- Wide-margin and thin-book Forge station opportunities passing the same
 -- depth, liquidity, and outlier guards as ListScannerOpportunities,

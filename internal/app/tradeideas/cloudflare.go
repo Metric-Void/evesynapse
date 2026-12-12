@@ -3,6 +3,7 @@ package tradeideas
 import (
 	"bytes"
 	"context"
+	"evesynapse/internal/app/module"
 	"fmt"
 	json "github.com/goccy/go-json"
 	"io"
@@ -98,7 +99,7 @@ func callCloudflareAIWith(ctx context.Context, client *http.Client, apiBase, acc
 	if answer == "" {
 		return "", fmt.Errorf("cloudflare: model call returned no answer")
 	}
-	return clip(answer, bodyCap), nil
+	return module.Clip(answer, bodyCap), nil
 }
 
 // validCloudflareAccountID checks the account ID before it
@@ -111,12 +112,4 @@ func validCloudflareAccountID(id string) bool {
 	return strings.IndexFunc(id, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
 	}) < 0
-}
-
-// clip shortens s to at most max bytes without splitting a character.
-func clip(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return strings.ToValidUTF8(s[:max], "")
 }

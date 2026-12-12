@@ -50,14 +50,11 @@ function $(id) { return document.getElementById(id); }
 
 // --- formatting (mirrors Go: iskCompactCents, humanDuration) ---
 function iskC(cents) {
-  var neg = cents < 0;
-  var f = Math.abs(cents) / 100;
-  var s;
-  if (f >= 1e9) s = (f / 1e9).toFixed(2) + "\u00a0B";
-  else if (f >= 1e6) s = (f / 1e6).toFixed(2) + "\u00a0M";
-  else if (f >= 1e3) s = (f / 1e3).toFixed(2) + "\u00a0K";
-  else s = f.toFixed(2);
-  return (neg ? "-" : "") + s + " ISK";
+  var v = cents / 100;
+  if (window.EveSynapseContent && window.EveSynapseContent.iskCompact) {
+    return window.EveSynapseContent.iskCompact(v) + " ISK";
+  }
+  return (v < 0 ? "-" : "") + Math.abs(v).toFixed(2) + " ISK";
 }
 
 function intF(n) { return n.toLocaleString("en-US"); }
@@ -798,18 +795,12 @@ function copyMultibuy() {
     if (btn) btn.textContent = s;
   }
   var btn = $("plan-copy");
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(function () { done(btn, "Copied"); },
-      function () { done(btn, "Copy failed"); });
+  if (window.EveSynapseContent && window.EveSynapseContent.copyText) {
+    window.EveSynapseContent.copyText(text, function () { done(btn, "Copied"); }, function () { done(btn, "Copy failed"); });
+  } else if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { done(btn, "Copied"); }, function () { done(btn, "Copy failed"); });
   } else {
-    var ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      done(btn, document.execCommand("copy") ? "Copied" : "Copy failed");
-    } catch (e) { done(btn, "Copy failed"); }
-    document.body.removeChild(ta);
+    done(btn, "Copy failed");
   }
 }
 

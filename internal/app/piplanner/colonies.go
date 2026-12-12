@@ -366,7 +366,7 @@ func existingColonies(ctx context.Context, deps module.Deps, chars []db.Characte
 	}
 	var out []piplan.Candidate
 	for _, o := range all {
-		pt := displayPlanetType(o.colony.PlanetType)
+		pt := module.DisplayPlanetType(o.colony.PlanetType)
 		if _, ok := piplan.PlanetTypeIDs[pt]; !ok {
 			continue
 		}

@@ -2,7 +2,6 @@ package srp
 
 import (
 	"context"
-	"database/sql"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/humanize"
 	"fmt"
@@ -372,7 +371,7 @@ func (app *mod) handleSRP(w http.ResponseWriter, r *http.Request) {
 		}
 		handled, _ := app.queries.ListHandledSRPRequests(ctx, db.ListHandledSRPRequestsParams{OwnerKind: owner.Kind, OwnerID: owner.ID, RowLimit: srpHandledShown})
 		cv.Handled = app.srpRows(ctx, handled, ops)
-		if paid, err := app.queries.SumSRPPaid(ctx, db.SumSRPPaidParams{OwnerKind: owner.Kind, OwnerID: owner.ID, Since: timeSet(now.AddDate(0, 0, -srpPaidStatDays))}); err == nil {
+		if paid, err := app.queries.SumSRPPaid(ctx, db.SumSRPPaidParams{OwnerKind: owner.Kind, OwnerID: owner.ID, Since: module.TimeSet(now.AddDate(0, 0, -srpPaidStatDays))}); err == nil {
 			cv.PaidCount, cv.PaidValue = paid.Requests, srpISK(paid.Paid)
 		}
 		for _, ch := range characters {
@@ -570,4 +569,3 @@ func (app *mod) handleSRPWithdraw(w http.ResponseWriter, r *http.Request) {
 const permSRP = "srp"
 
 // timeSet is a valid timestamp for a nullable column.
-func timeSet(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: true} }

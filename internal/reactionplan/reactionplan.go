@@ -317,7 +317,6 @@ func JobFee(f *Formula, runs int64, fac Facility, adjusted map[int64]float64) (f
 	return eiv * fac.FeeRate(), ok
 }
 
-// Slots is a character's reaction slot count.
 // HullName names a refinery hull.
 func HullName(id int64) string {
 	switch id {

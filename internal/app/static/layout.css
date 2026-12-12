@@ -31,8 +31,8 @@
    Surfaces: the frame is glass (top bar, sub-nav, bottom bar,
    sidebar, menus, sheets); the page body and everything dense on
    it is solid, so text renders on an opaque ground. Selection
-   reads from the theme's accent, so every scheme and the light
-   theme get a highlight in their own colour. */
+   reads from the theme's accent, so every scheme gets a highlight
+   in its own colour. */
 :root {
   --space-1: clamp(0.25rem, 0.2rem + 0.15vw, 0.35rem);
   --space-2: clamp(0.4rem, 0.32rem + 0.25vw, 0.6rem);
@@ -207,6 +207,7 @@ html:not(.js) .subnav a { flex: none; }
   border-radius: 0;
 }
 .subnav .subtab-note { margin-left: auto; }
+.l-subtab-note-fallback { display: none; }
 /* More: tabs that stop fitting fold into this disclosure (app.js);
    its button speaks the row's tab language and takes the active
    treatment when the current page is folded inside it. */
@@ -977,6 +978,7 @@ tbody tr[data-row-sel] { cursor: pointer; }
   /* The sub-nav is one row of tabs here: a page's note steps out
      of it (a page that has one repeats it in its own body). */
   .subnav .subtab-note { display: none; }
+  .l-subtab-note-fallback { display: block; }
   .subnav .section-subtabs > a { min-height: var(--tap); }
   .l-panes { border-radius: 0; border-left: 0; border-right: 0; }
   .l-panes > .l-pane > .l-pane-bar { border-top-left-radius: 0; border-top-right-radius: 0; }

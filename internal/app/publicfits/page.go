@@ -470,7 +470,7 @@ func (app *page) handlePublicFitSuggest(w http.ResponseWriter, r *http.Request) 
 		}
 		out = append(out, module.SuggestItem{
 			Name: row.Name, Label: label,
-			URL: module.PublicFitsPath + "fit/" + idString(row.ID) + "/",
+			URL: module.PublicFitsPath + "fit/" + module.IDString(row.ID) + "/",
 		})
 	}
 	app.deps.WriteSuggest(w, out)
@@ -549,7 +549,7 @@ func (app *page) handlePublicFitPage(w http.ResponseWriter, r *http.Request) {
 		ID: row.ID, Name: row.Name, Ship: ship, ShipTypeID: row.ShipTypeID,
 		Author: author, AuthorID: row.AuthorID, Mine: userID > 0 && row.UserID == userID,
 		Views: views, Price: body.PriceRaw, PriceKnown: body.PriceKnown,
-		Updated: row.UpdatedAt, FitURL: module.PublicFitsPath + "fit/" + idString(row.ID) + "/",
+		Updated: row.UpdatedAt, FitURL: module.PublicFitsPath + "fit/" + module.IDString(row.ID) + "/",
 		Tags: doc.Tags,
 	}
 	if body.PriceKnown {
@@ -728,7 +728,7 @@ func (app *page) handlePublicFitRate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "That rating couldn't be saved.", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, module.PublicFitsPath+"fit/"+idString(fitID)+"/", http.StatusSeeOther)
+	http.Redirect(w, r, module.PublicFitsPath+"fit/"+module.IDString(fitID)+"/", http.StatusSeeOther)
 }
 
 // fitDoc is the part of a stored fit document this module reads: the
@@ -739,5 +739,3 @@ type fitDoc struct {
 	Tags        []string `json:"tags,omitempty"`
 	ShipTypeID  int64    `json:"shipTypeId"`
 }
-
-func idString(id int64) string { return strconv.FormatInt(id, 10) }
