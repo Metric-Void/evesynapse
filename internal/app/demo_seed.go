@@ -143,6 +143,27 @@ func (s *demoSeed) snap(ctx context.Context, characterID int64, kind string, pay
 	if err != nil {
 		return fmt.Errorf("demo seed: marshal %s: %w", kind, err)
 	}
+	if esi.CorpSnapshotNeedsProvenance(kind) {
+		mapping, err := s.app.queries.GetCharacterCorporation(ctx, characterID)
+		if err != nil {
+			return fmt.Errorf("demo seed: corporation mapping: %w", err)
+		}
+		n, err := s.app.queries.UpsertVerifiedCorpSnapshot(ctx, db.UpsertVerifiedCorpSnapshotParams{
+			CharacterID: characterID, CorporationID: sql.NullInt64{Int64: mapping.CorporationID, Valid: true},
+			MembershipGeneration: mapping.MembershipGeneration, Kind: kind, Payload: string(raw), FetchedAt: s.now,
+			CachedUntil: sql.NullTime{Time: s.now.Add(30 * 24 * time.Hour), Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("demo seed: verified %s: %w", kind, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("demo seed: corporation changed while storing %s", kind)
+		}
+		return s.app.queries.SetCorpSnapshotAccess(ctx, db.SetCorpSnapshotAccessParams{
+			CharacterID: characterID, CorporationID: mapping.CorporationID, MembershipGeneration: mapping.MembershipGeneration,
+			Kind: kind, Allowed: true, CheckedAt: s.now,
+		})
+	}
 	return s.app.queries.UpsertSnapshot(ctx, db.UpsertSnapshotParams{
 		CharacterID: characterID,
 		Kind:        kind,
