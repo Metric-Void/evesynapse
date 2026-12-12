@@ -231,6 +231,7 @@ func (app *page) rememberBasis(ctx context.Context, w http.ResponseWriter, r *ht
 		Path:     "/",
 		MaxAge:   int(anonAppraisalTTL / time.Second),
 		HttpOnly: true,
+		Secure:   module.RequestIsSecure(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }

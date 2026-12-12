@@ -1149,7 +1149,7 @@ func pruneColumns(classes []*planetClass, slots int) {
 			}
 		search:
 			for ck, other := range classes {
-				if ck != ci && (cl.existing != nil || other.existing != nil || other.count < slots) {
+				if ck != ci && (cl.existing != nil || other.existing != nil || other.cc != cl.cc || other.count < slots) {
 					continue
 				}
 				for k := range other.cols {

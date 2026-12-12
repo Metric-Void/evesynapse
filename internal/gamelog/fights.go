@@ -218,7 +218,7 @@ func (b *fightBuilder) add(ev CombatEvent) {
 		if (moved || capOut != 0) && !ev.At.Before(b.start) {
 			b.addAligned(ev.At, key, d, capOut)
 		}
-		if !moved {
+		if !moved || sec < 0 {
 			return
 		}
 		step := sec / SliceSeconds
@@ -325,6 +325,9 @@ func (b *fightBuilder) fight(listener string, charID int64, session string) Figh
 	}
 	slices.Sort(steps)
 	for _, st := range steps {
+		if st < 0 {
+			continue
+		}
 		sl := Slice{At: int(st) * SliceSeconds}
 		for key, v := range b.slices[st] {
 			sl.Rows = append(sl.Rows, [6]int64{index[key], v[0], v[1], v[2], v[3], v[4]})

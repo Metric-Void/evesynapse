@@ -387,3 +387,14 @@ func TestRefusalNamesTheHost(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckRedirectRevalidatesAllowedEndpoint(t *testing.T) {
+	okReq, _ := http.NewRequest(http.MethodPost, "https://fcm.googleapis.com/fcm/send/abc", nil)
+	if err := CheckRedirect(okReq, []*http.Request{okReq}); err != nil {
+		t.Fatalf("CheckRedirect rejected valid push endpoint: %v", err)
+	}
+	badReq, _ := http.NewRequest(http.MethodPost, "http://169.254.169.254/latest/meta-data/", nil)
+	if err := CheckRedirect(badReq, []*http.Request{okReq}); err == nil {
+		t.Fatal("CheckRedirect allowed redirect to disallowed host")
+	}
+}

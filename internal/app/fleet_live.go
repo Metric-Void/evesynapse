@@ -539,34 +539,59 @@ func (app *Application) saveFleetRead(ctx context.Context, op db.Op, comp *fleet
 
 type fleetLiveSub struct {
 	ch   chan []byte
+	ip   string
 	opID int64
 }
 
 type fleetLiveHub struct {
 	mu   sync.Mutex
 	subs map[*fleetLiveSub]struct{}
+	byIP map[string]int
 	// last is the revision each fleet's streams were last told of.
 	last map[int64]int64
 }
 
 func (h *fleetLiveHub) subscribe(opID int64) (*fleetLiveSub, bool) {
+	return h.subscribeFrom("", opID)
+}
+
+func (h *fleetLiveHub) subscribeFrom(ip string, opID int64) (*fleetLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.subs) >= fleetLiveMaxSubs {
 		return nil, false
 	}
+	if ip != "" && h.byIP[ip] >= maxLiveFeedPerIP {
+		return nil, false
+	}
 	if h.subs == nil {
 		h.subs = make(map[*fleetLiveSub]struct{})
 	}
-	sub := &fleetLiveSub{ch: make(chan []byte, liveFeedChanCap), opID: opID}
+	sub := &fleetLiveSub{ch: make(chan []byte, liveFeedChanCap), ip: ip, opID: opID}
 	h.subs[sub] = struct{}{}
+	if ip != "" {
+		if h.byIP == nil {
+			h.byIP = make(map[string]int)
+		}
+		h.byIP[ip]++
+	}
 	return sub, true
 }
 
 func (h *fleetLiveHub) unsubscribe(sub *fleetLiveSub) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, ok := h.subs[sub]; !ok {
+		return
+	}
 	delete(h.subs, sub)
+	if sub.ip != "" {
+		if n := h.byIP[sub.ip] - 1; n <= 0 {
+			delete(h.byIP, sub.ip)
+		} else {
+			h.byIP[sub.ip] = n
+		}
+	}
 }
 
 // publish tells a fleet's open pages about a stored read: a "fleet"
@@ -612,7 +637,7 @@ func (app *Application) handleFleetStream(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	sub, ok := app.fleetLive.subscribe(op.ID)
+	sub, ok := app.fleetLive.subscribeFrom(clientAddr(r), op.ID)
 	if !ok {
 		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
 		return

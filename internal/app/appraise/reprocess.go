@@ -137,6 +137,7 @@ func (app *page) rememberRefine(ctx context.Context, w http.ResponseWriter, r *h
 		Path:     "/",
 		MaxAge:   int(anonAppraisalTTL / time.Second),
 		HttpOnly: true,
+		Secure:   module.RequestIsSecure(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }

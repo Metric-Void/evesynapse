@@ -28,7 +28,8 @@ import (
 
 const (
 	webauthnQRLifetime    = 3 * time.Minute
-	webauthnQRMaxPending  = 128
+	webauthnQRMaxPending  = 256
+	webauthnQRMaxPerUser  = 4
 	webauthnQRMaxAttempts = 3
 )
 
@@ -105,15 +106,46 @@ func (q *webauthnQRHandoffs) put(id string, h *webauthnQRHandoff, now time.Time)
 			delete(q.m, key)
 		}
 	}
+	if h != nil && h.userID > 0 {
+		var userOldestKey string
+		var userOldest time.Time
+		userCount := 0
+		for key, old := range q.m {
+			if old.userID == h.userID {
+				userCount++
+				if userOldestKey == "" || old.expires.Before(userOldest) {
+					userOldestKey, userOldest = key, old.expires
+				}
+			}
+		}
+		if userCount >= webauthnQRMaxPerUser && userOldestKey != "" {
+			delete(q.m, userOldestKey)
+		}
+	}
 	if len(q.m) >= webauthnQRMaxPending {
+		// Prefer evicting the oldest handoff from the user holding the
+		// most pending handoffs so one session cannot clear other users.
+		counts := make(map[int64]int)
+		maxCount := 0
+		for _, old := range q.m {
+			counts[old.userID]++
+			if counts[old.userID] > maxCount {
+				maxCount = counts[old.userID]
+			}
+		}
 		oldestKey := ""
 		var oldest time.Time
 		for key, old := range q.m {
+			if counts[old.userID] != maxCount {
+				continue
+			}
 			if oldestKey == "" || old.expires.Before(oldest) {
 				oldestKey, oldest = key, old.expires
 			}
 		}
-		delete(q.m, oldestKey)
+		if oldestKey != "" {
+			delete(q.m, oldestKey)
+		}
 	}
 	q.m[id] = h
 }
@@ -227,6 +259,9 @@ func qrCookieName(secure bool) string {
 func requestIsSecure(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
+	}
+	if !isLoopbackPeer(r) {
+		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]), "https")
 }
@@ -542,6 +577,7 @@ func (app *Application) handleWebAuthnQRDeviceOptions(w http.ResponseWriter, r *
 }
 
 func (app *Application) handleWebAuthnQRDeviceVerify(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, webauthnMaxBodyBytes)
 	token, code := deviceQRInputs(r)
 	id := qrDigest(token)
 	h := app.webauthnQR.get(id, time.Now())

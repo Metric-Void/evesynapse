@@ -71,3 +71,18 @@ func TestDefaultModel(t *testing.T) {
 		t.Fatalf("the embedded model read nothing")
 	}
 }
+
+func TestLoadRejectsInvalidDimensions(t *testing.T) {
+	bad := &Model{
+		Labels: []string{"O", "B-system"},
+		Trans:  [][]float32{{0, 0}}, // want len(Labels)+1 == 3 rows
+		W:      map[string][]float32{"b": {1}},
+	}
+	var buf bytes.Buffer
+	if err := bad.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bytes.NewReader(buf.Bytes())); err == nil {
+		t.Fatal("Load accepted model with mismatched Trans/W dimensions")
+	}
+}

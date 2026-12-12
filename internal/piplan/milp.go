@@ -764,6 +764,8 @@ type bbSearch struct {
 	lo, hi   []float64 // scratch
 	up       []int     // columns the rounding search rounds up
 	rs       *simplex  // the rounding search's own tableau
+	stalled  int
+	rejected int
 }
 
 func solveMILP(m *lpModel, opt milpOptions) milpResult {
@@ -999,7 +1001,7 @@ func (b *bbSearch) run() bool {
 		}
 		if st == lpStalled {
 			b.exact = false
-			dbgStat["stalled"]++
+			b.stalled++
 		}
 		if st != lpOptimal {
 			cur = nil
@@ -1014,7 +1016,7 @@ func (b *bbSearch) run() bool {
 					return true
 				}
 			} else if obj < b.cut {
-				dbgStat["rejected"]++
+				b.rejected++
 				b.exact = false // whole but rejected on a closer look
 			}
 			cur = nil
@@ -1186,5 +1188,3 @@ func (b *bbSearch) tighten() bool {
 var dbgNoRC, dbgNoEarly, dbgNoCutRow, dbgTrace bool
 
 var dbgCheck func(lo, hi []float64, st lpStatus, obj, cut float64)
-
-var dbgStat = map[string]int{}

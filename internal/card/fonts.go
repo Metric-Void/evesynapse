@@ -71,6 +71,7 @@ type text struct {
 	size     float64
 	faces    []font.Face
 	tracking float64
+	buf      sfnt.Buffer
 }
 
 // newText sizes a family by its cap height in pixels; tracking is
@@ -89,9 +90,8 @@ func newText(fam *family, capPx, tracking float64) *text {
 
 // faceFor picks the first file of the chain carrying the rune.
 func (t *text) faceFor(r rune) int {
-	var buf sfnt.Buffer
 	for i, f := range t.fam.fonts {
-		if g, err := f.GlyphIndex(&buf, r); err == nil && g != 0 {
+		if g, err := f.GlyphIndex(&t.buf, r); err == nil && g != 0 {
 			return i
 		}
 	}
@@ -145,15 +145,48 @@ func (t *text) width(s string) float64 {
 
 // fit shortens a string with an ellipsis until it fits maxW.
 func (t *text) fit(s string, maxW float64) string {
-	if t.width(s) <= maxW {
+	rs := []rune(s)
+	if len(rs) == 0 {
 		return s
 	}
-	rs := []rune(s)
-	for len(rs) > 0 {
-		rs = rs[:len(rs)-1]
-		cut := strings.TrimRight(string(rs), " ") + "…"
-		if t.width(cut) <= maxW {
-			return cut
+	prefixW := make([]float64, len(rs)+1)
+	lastR := make([]rune, len(rs)+1)
+	lastFi := make([]int, len(rs)+1)
+	lastFi[0] = -1
+	w := 0.0
+	var prev rune
+	pf := -1
+	for i, orig := range rs {
+		r := cardRune(orig)
+		fi := t.faceFor(r)
+		w += t.kern(prev, pf, r, fi) + t.advance(r, fi)
+		if i > 0 {
+			w += t.tracking
+		}
+		prefixW[i+1] = w
+		lastR[i+1] = r
+		lastFi[i+1] = fi
+		prev, pf = r, fi
+	}
+	if prefixW[len(rs)] <= maxW {
+		return s
+	}
+	ellFi := t.faceFor('…')
+	ellAdv := t.advance('…', ellFi)
+	for n := len(rs) - 1; n >= 0; n-- {
+		k := n
+		for k > 0 && rs[k-1] == ' ' {
+			k--
+		}
+		wCut := ellAdv
+		if k > 0 {
+			wCut += prefixW[k] + t.kern(lastR[k], lastFi[k], '…', ellFi) + t.tracking
+		}
+		if wCut <= maxW {
+			return string(rs[:k]) + "…"
+		}
+		if k < n {
+			n = k
 		}
 	}
 	return ""

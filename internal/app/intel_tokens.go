@@ -430,17 +430,33 @@ func (app *Application) intelTokenAuthGate(limit int64, gate intelTokenGate) fun
 	}
 }
 
+var intelTokenBadRate = newAnonThrottle(marketAPIBadPerMin, marketAPIBadBurst)
+
 func (app *Application) intelTokenCheck(next http.Handler, limit int64, gate intelTokenGate) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientAddr(r)
+		if ok, wait := intelTokenBadRate.peek(ip); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			intelAPIError(w, http.StatusTooManyRequests, "too many invalid token requests")
+			return
+		}
+		badToken := func(msg string) {
+			if ok, wait := intelTokenBadRate.allow(ip); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				intelAPIError(w, http.StatusTooManyRequests, "too many invalid token requests")
+				return
+			}
+			intelAPIError(w, http.StatusUnauthorized, msg)
+		}
 		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		bearer = strings.TrimSpace(bearer)
 		if !ok || !strings.HasPrefix(bearer, intelTokenPrefix) || len(bearer) > 64 {
-			intelAPIError(w, http.StatusUnauthorized, "missing or malformed token")
+			badToken("missing or malformed token")
 			return
 		}
 		tok, err := app.queries.GetIntelTokenByHash(r.Context(), hashIntelToken(bearer))
 		if err != nil {
-			intelAPIError(w, http.StatusUnauthorized, "unknown or revoked token")
+			badToken("unknown or revoked token")
 			return
 		}
 		pub, err := base64.StdEncoding.DecodeString(tok.PublicKey)

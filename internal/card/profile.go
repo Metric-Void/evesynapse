@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"sync"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -81,20 +82,44 @@ const (
 	pTileGap  = 18.0
 )
 
+var profileBases struct {
+	mu sync.Mutex
+	m  map[string]*image.RGBA
+}
+
+func profileBaseFor(theme string, pal Palette) *image.RGBA {
+	if !KnownTheme(theme) {
+		theme = ""
+	}
+	profileBases.mu.Lock()
+	defer profileBases.mu.Unlock()
+	if b := profileBases.m[theme]; b != nil {
+		return b
+	}
+	const right = ProfileW - pMargin
+	b := image.NewRGBA(image.Rect(0, 0, ProfileW, ProfileH))
+	field(b, pal)
+	drawMark(b, pMargin, pHeadMid-30, 60, pal)
+	drawWordmark(b, pMargin+80, pHeadMid, 22, pal)
+	fill(b, rect(pMargin, pRuleY, right, pRuleY+2), linear(pMargin, 0, right, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
+	if profileBases.m == nil {
+		profileBases.m = map[string]*image.RGBA{}
+	}
+	profileBases.m[theme] = b
+	return b
+}
+
 // RenderProfile draws a share sheet.
 func RenderProfile(p Profile) *image.RGBA {
 	pal := PaletteFor(p.Theme)
 	img := image.NewRGBA(image.Rect(0, 0, ProfileW, ProfileH))
-	field(img, pal)
+	copy(img.Pix, profileBaseFor(p.Theme, pal).Pix)
 	const right = ProfileW - pMargin
 
-	drawMark(img, pMargin, pHeadMid-30, 60, pal)
-	drawWordmark(img, pMargin+80, pHeadMid, 22, pal)
 	if p.Kind != "" {
 		tag := newText(display, 17, 5)
 		tag.draw(img, right-tag.width(p.Kind), pHeadMid+17.0/2, p.Kind, pal.Hi)
 	}
-	fill(img, rect(pMargin, pRuleY, right, pRuleY+2), linear(pMargin, 0, right, 0, alpha(pal.Rule0, .6), alpha(pal.Rule1, .6)))
 
 	// Hero: the portrait panel and the identity column.
 	drawFramedPicture(img, p.Picture, pMargin, pHeroY, pHeroSide, 16, pal)

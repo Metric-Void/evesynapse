@@ -159,6 +159,19 @@ func (app *Application) webauthnUserFor(ctx context.Context, userID int64, name 
 // RP ID and origins derive from the deployment's own hostname,
 // never from configuration: a key enrolled on one hostname does
 // not assert on another, and the enrollment copy says so.
+const webauthnMaxBodyBytes = 64 << 10
+
+var factorRecoverRate = newAnonThrottle(10, 5)
+
+func isLoopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer := net.ParseIP(host)
+	return peer != nil && peer.IsLoopback()
+}
+
 func webauthnFor(r *http.Request) (*webauthn.WebAuthn, error) {
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
@@ -167,8 +180,13 @@ func webauthnFor(r *http.Request) (*webauthn.WebAuthn, error) {
 	scheme := "https"
 	if r.TLS == nil {
 		scheme = "http"
-		if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-			scheme = strings.ToLower(strings.TrimSpace(strings.Split(proto, ",")[0]))
+		if isLoopbackPeer(r) {
+			if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
+				p := strings.ToLower(strings.TrimSpace(strings.Split(proto, ",")[0]))
+				if p == "http" || p == "https" {
+					scheme = p
+				}
+			}
 		}
 	}
 	return webauthn.New(&webauthn.Config{
@@ -685,6 +703,7 @@ func (app *Application) handleFactorFinish(w http.ResponseWriter, r *http.Reques
 		writeFactorJSON(w, http.StatusInternalServerError, map[string]string{"error": "rp"})
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, webauthnMaxBodyBytes)
 	cred, err := rp.FinishLogin(user, session, r)
 	if err != nil {
 		fail()
@@ -724,6 +743,11 @@ func (app *Application) handleFactorRecover(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	if allowed, wait := factorRecoverRate.allow(clientAddr(r)); !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		http.Error(w, "Too many recovery attempts. Try again shortly.", http.StatusTooManyRequests)
+		return
+	}
 	pending := app.sessions.GetBool(ctx, session2FAPending)
 	if pending && !app.pendingAlive(ctx) {
 		app.endPendingSession(ctx)
@@ -734,17 +758,21 @@ func (app *Application) handleFactorRecover(w http.ResponseWriter, r *http.Reque
 		http.Redirect(w, r, "/auth/enroll", http.StatusSeeOther)
 		return
 	}
-	fail := func() {
+	recordFail := func() string {
 		app.logFactorEvent(ctx, userID, factorEventAssertBad)
 		if !app.noteFactorFailure(ctx, userID, "recovery code failed") {
 			app.endPendingSession(ctx)
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
+			return "/"
 		}
-		http.Redirect(w, r, "/auth/factor?error=code", http.StatusSeeOther)
+		// Persist the failure count while ctx is still live so a client abort
+		// during the 500ms backoff cannot prevent scs from committing it.
+		if _, _, err := app.sessions.Commit(ctx); err != nil {
+			logging.Errorf("2fa: commit failure count for user %d: %v", userID, err)
+		}
+		return "/auth/factor?error=code"
 	}
 	if err := r.ParseForm(); err != nil {
-		fail()
+		http.Redirect(w, r, recordFail(), http.StatusSeeOther)
 		return
 	}
 	spent, err := app.burnRecoveryCode(ctx, userID, r.Form.Get("code"))
@@ -754,8 +782,13 @@ func (app *Application) handleFactorRecover(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !spent {
-		time.Sleep(500 * time.Millisecond)
-		fail()
+		target := recordFail()
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
 	app.logFactorEvent(ctx, userID, factorEventRecover)
@@ -948,6 +981,7 @@ func (app *Application) handleEnrollFinish(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, webauthnMaxBodyBytes)
 	first, err := app.finishRegistration(ctx, r, userID)
 	switch {
 	case err == errFactorStale:
@@ -1095,6 +1129,7 @@ func (app *Application) handleSecurityKeysFinish(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, webauthnMaxBodyBytes)
 	first, err := app.finishRegistration(ctx, r, userID)
 	switch {
 	case err == errFactorStale:
