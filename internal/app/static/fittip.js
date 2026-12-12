@@ -108,6 +108,7 @@ var FitSheet = (function () {
   function isOpen() { return !!drawer && drawer.matches(":popover-open"); }
   function hide(refocus) {
     if (!isOpen()) return;
+    want = "";
     drawer.hidePopover();
     if (refocus !== false && opener && opener.isConnected && opener.focus) {
       try { opener.focus({ preventScroll: true }); } catch (e) {}
@@ -273,6 +274,12 @@ var FitSheet = (function () {
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && isOpen()) hide(true);
+  });
+  // Close the top-layer drawer when swap.js navigates to another page
+  // (e.g. clicking "Item page" or a linked item inside the sheet) before
+  // fitting.css is pruned and leaves the popover unstyled over <main>.
+  document.addEventListener("evesynapse:content-will-swap", function () {
+    hide(false);
   });
   return { get: get, open: function (id, from) { open(id, from, false); }, close: hide, setSwapper: setSwapper };
 })();
@@ -702,4 +709,5 @@ var FitTipUI = (function () {
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") closeTip();
   });
+  document.addEventListener("evesynapse:content-will-swap", closeTip);
 })();

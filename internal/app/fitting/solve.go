@@ -183,6 +183,7 @@ func solveEngineItems(snap *fit.Snapshot, doc *fitview.FitDoc) []fit.ItemInput {
 		}
 		engineItems = append(engineItems, fitview.FitLineEngineItems(snap, it)...)
 	}
+	fitview.ApplyFighterTubes(engineItems, snap, doc.FighterTubes)
 	return engineItems
 }
 

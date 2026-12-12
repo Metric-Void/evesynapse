@@ -488,10 +488,8 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		if r.TradedAvg30d > 0 {
 			row.MA30 = esi.FormatISK(r.TradedAvg30d)
 		}
-		if vt, ok := markethistory.ReadValueTrend(r.Value, r.TradedAvg7d, r.TradedAvg30d, r.MaTrendPct, r.Swing30d); ok {
-			row.Signal = vt.Label
-			row.VsValue = newTrendFigure(sql.NullFloat64{Float64: vt.Gap, Valid: true})
-		}
+		row.Signal = r.Signal
+		row.VsValue = newTrendFigure(r.VsValuePct)
 		if r.TrueValue.Valid && r.TrueValue.Float64 > 0 {
 			row.TrueValue, row.TrueValueShort = esi.FormatISK(r.TrueValue.Float64), iskCompact(r.TrueValue.Float64)
 		}

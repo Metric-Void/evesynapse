@@ -1292,6 +1292,7 @@ func (app *Application) storeRegionBook(ctx context.Context, regionID int64, nb,
 		}
 		if _, err := qtx.RefreshMarketValueMoves(ctx, db.RefreshMarketValueMovesParams{
 			RegionID: regionID, Today: now, TypeIds: scope, Now: now,
+			TrendMin: markethistory.ValueTrendMinimum, BandFloor: markethistory.ValueBandFloor, BandNoVol: markethistory.ValueBandNoVol,
 		}); err != nil {
 			return res, fmt.Errorf("value moves: %w", err)
 		}

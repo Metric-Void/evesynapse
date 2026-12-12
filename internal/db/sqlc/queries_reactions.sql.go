@@ -207,9 +207,12 @@ func (q *Queries) ListReactionCostIndexMedians(ctx context.Context) ([]ListReact
 }
 
 const listReactionDemand = `-- name: ListReactionDemand :many
-SELECT type_id, avg_vol_7d, isk_traded_7d, traded_avg_7d, traded_avg_30d, ma_trend_pct, volatility_30d
-FROM market_region_stats
-WHERE region_id = $1 AND type_id = ANY($2::bigint[])
+SELECT s.type_id, s.avg_vol_7d, s.isk_traded_7d, s.traded_avg_7d, s.traded_avg_30d, s.ma_trend_pct,
+       COALESCE(v.swing_30d, s.volatility_30d) AS volatility_30d,
+       COALESCE(v.signal, '')::text AS signal, v.vs_value_pct, v.value_band
+FROM market_region_stats s
+LEFT JOIN market_value_moves v ON v.region_id = s.region_id AND v.type_id = s.type_id
+WHERE s.region_id = $1 AND s.type_id = ANY($2::bigint[])
 `
 
 type ListReactionDemandParams struct {
@@ -225,6 +228,9 @@ type ListReactionDemandRow struct {
 	TradedAvg30d  float64         `json:"traded_avg_30d"`
 	MaTrendPct    sql.NullFloat64 `json:"ma_trend_pct"`
 	Volatility30d sql.NullFloat64 `json:"volatility_30d"`
+	Signal        string          `json:"signal"`
+	VsValuePct    sql.NullFloat64 `json:"vs_value_pct"`
+	ValueBand     sql.NullFloat64 `json:"value_band"`
 }
 
 // ---------------------------------------------------------------------
@@ -250,6 +256,9 @@ func (q *Queries) ListReactionDemand(ctx context.Context, arg ListReactionDemand
 			&i.TradedAvg30d,
 			&i.MaTrendPct,
 			&i.Volatility30d,
+			&i.Signal,
+			&i.VsValuePct,
+			&i.ValueBand,
 		); err != nil {
 			return nil, err
 		}

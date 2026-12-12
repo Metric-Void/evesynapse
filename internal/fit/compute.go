@@ -287,7 +287,26 @@ func (f *fitting) addItems(items []ItemInput) {
 			if isRack && ent.instances > 16 {
 				ent.instances = 16
 			}
+			if it.Active != nil {
+				v := *it.Active
+				if ent.active != nil {
+					v += *ent.active
+				}
+				ent.active = &v
+			}
+			if len(it.Tubes) > 0 {
+				ent.tubes = append(ent.tubes, it.Tubes...)
+			}
 			continue
+		}
+		var activeCopy *int
+		if it.Active != nil {
+			v := *it.Active
+			activeCopy = &v
+		}
+		var tubesCopy []int
+		if len(it.Tubes) > 0 {
+			tubesCopy = append([]int(nil), it.Tubes...)
 		}
 		ent = &entity{
 			key:        fmt.Sprintf("fit:%d:%s:%s:%d", it.TypeID, state, abilityKey, chargeType),
@@ -296,6 +315,8 @@ func (f *fitting) addItems(items []ItemInput) {
 			instances:  qty,
 			state:      state,
 			abilities:  abilities,
+			active:     activeCopy,
+			tubes:      tubesCopy,
 			chargeType: chargeType,
 			base:       cloneAttrMap(snap.Attrs[it.TypeID]),
 			calc:       map[int64]float64{},
@@ -1258,19 +1279,33 @@ func (f *fitting) droneStats() {
 	res.DroneBandwidth = f.shipAttr(AttrDroneBandwidth)
 	res.DroneBayCapacity = f.shipAttr(AttrDroneCapacity)
 	maxActive := f.levels[AttrDronesSkill]
-	var activeBudget = maxActive
-	for _, ent := range f.drones {
+	activeBudget := maxActive
+	bwBudget := res.DroneBandwidth
+
+	// Count bay usage and decide how many of each line fly: explicit
+	// deployments first, then auto-fill lines (active == nil).
+	flying := make([]int, len(f.drones))
+	perBW := make([]float64, len(f.drones))
+	for i, ent := range f.drones {
 		carried := ent.instances
 		res.DronesFitted += carried
 		if phys, ok := snap.Physics[ent.typeID]; ok {
 			res.DroneBayUsed += phys.Volume * float64(carried)
 		}
-		perDroneBW := ent.get(snap, AttrDroneBandwidthUsed)
-		fly := carried
-		if perDroneBW > 0 && res.DroneBandwidth > 0 {
-			if maxByBW := int(res.DroneBandwidth / perDroneBW); fly > maxByBW {
+		perBW[i] = ent.get(snap, AttrDroneBandwidthUsed)
+	}
+	allocate := func(i int, want int) {
+		fly := want
+		if fly > f.drones[i].instances {
+			fly = f.drones[i].instances
+		}
+		if perBW[i] > 0 && res.DroneBandwidth > 0 {
+			maxByBW := int((bwBudget + 1e-9) / perBW[i])
+			if fly > maxByBW {
 				fly = maxByBW
 			}
+		} else if perBW[i] > 0 && res.DroneBandwidth <= 0 {
+			fly = 0
 		}
 		if fly > activeBudget {
 			fly = activeBudget
@@ -1278,12 +1313,32 @@ func (f *fitting) droneStats() {
 		if fly < 0 {
 			fly = 0
 		}
+		flying[i] = fly
 		activeBudget -= fly
+		bwBudget -= perBW[i] * float64(fly)
+		if bwBudget < 0 {
+			bwBudget = 0
+		}
+	}
+	for i, ent := range f.drones {
+		if ent.active != nil && *ent.active > 0 {
+			allocate(i, *ent.active)
+		}
+	}
+	for i, ent := range f.drones {
+		if ent.active == nil {
+			allocate(i, ent.instances)
+		}
+	}
+
+	for i, ent := range f.drones {
+		fly := flying[i]
 		res.DronesActive += fly
 		if fly > 0 {
 			f.droneFlying = append(f.droneFlying, droneLaunch{ent: ent, n: fly})
 		}
-		res.DroneBandwidthUsed += perDroneBW * float64(fly)
+		res.DroneBandwidthUsed += perBW[i] * float64(fly)
+		line := DroneLine{TypeID: ent.typeID, Carried: ent.instances, Active: fly, Bandwidth: perBW[i]}
 		cycle := cycleSeconds(ent, snap)
 		if fly > 0 && cycle > 0 {
 			volley := 0.0
@@ -1294,9 +1349,10 @@ func (f *fitting) droneStats() {
 			var dmix DamageMix
 			dmix.add(func(a int64) float64 { return ent.get(snap, a) }, typedDamage, float64(fly)*ent.get(snap, AttrDamageMultiplier)/cycle)
 			res.DPSByType.Plus(dmix)
+			line.DPS = float64(fly) * volley / cycle
 			res.DroneVolley += float64(fly) * volley
-			res.DroneDPS += float64(fly) * volley / cycle
-			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachDrone, Count: fly, DPS: float64(fly) * volley / cycle, Mix: dmix,
+			res.DroneDPS += line.DPS
+			reach := WeaponReach{TypeID: ent.typeID, Kind: ReachDrone, Count: fly, DPS: line.DPS, Mix: dmix,
 				Optimal: ent.get(snap, AttrMaxRange), Falloff: ent.get(snap, AttrFalloff),
 				Tracking: ent.get(snap, AttrTrackingSpeed), SigResolution: ent.get(snap, attrOptimalSigRadius),
 				Range: f.char.get(snap, attrDroneControlDistance), Speed: ent.get(snap, AttrMaxVelocity)}
@@ -1305,6 +1361,7 @@ func (f *fitting) droneStats() {
 			}
 			res.Weapons = append(res.Weapons, reach)
 		}
+		res.DroneLines = append(res.DroneLines, line)
 	}
 	res.DPS = res.TurretDPS + res.MissileDPS + res.DroneDPS + res.SmartbombDPS + res.FighterDPS + res.BreacherDPS
 	if f.spoolExtra > 0 {

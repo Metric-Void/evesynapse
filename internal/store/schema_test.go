@@ -110,6 +110,39 @@ func TestSchemaReconcilesForkMigrationNumbers(t *testing.T) {
 	}
 }
 
+func TestSchemaReconcilesUpstreamMigration241(t *testing.T) {
+	ctx := context.Background()
+	dsn := pgtest.FreshDSN(t)
+	conn, pool, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(`DELETE FROM schema_migrations WHERE version BETWEEN 241 AND 244;
+		UPDATE schema_migrations SET version = 241, applied_at = '2025-01-01 00:00:00+00'
+		WHERE version = 245`)
+	pool.Close()
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		conn, pool, err = Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = conn.QueryRow(`SELECT count(*) FROM schema_migrations
+			WHERE (version = 241 AND name = 'webauthn_credential_flags')
+			OR (version = 245 AND name = 'mark_unconstrained'
+				AND applied_at = '2025-01-01 00:00:00+00')`).Scan(&count)
+		pool.Close()
+		conn.Close()
+		if err != nil || count != 2 {
+			t.Fatalf("found %d of 2 expected migration records: %v", count, err)
+		}
+	}
+}
+
 // TestSchemaAdoptsDatabaseWithoutRecord: a database created before
 // schema_migrations existed has its tables but no record of them.
 // Opening it must record the steps whose objects are already there

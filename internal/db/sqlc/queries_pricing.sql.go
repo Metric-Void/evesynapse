@@ -12,7 +12,8 @@ import (
 
 const clearBuyOnlyUnbackedMarks = `-- name: ClearBuyOnlyUnbackedMarks :exec
 UPDATE market_item_prices
-SET mark = 0
+SET mark = 0,
+    mark_unconstrained = 0
 WHERE region_id = $1::bigint
   AND source IN ('region_microstructure', 'hub_microstructure')
   AND sell <= 0
@@ -31,6 +32,7 @@ const clearExpiredHistoryOnlyPrices = `-- name: ClearExpiredHistoryOnlyPrices :e
 UPDATE market_item_prices p
 SET sell   = 0,
     mark   = 0,
+    mark_unconstrained = 0,
     buy    = CASE WHEN p.raw_best_buy > 0 THEN p.raw_best_buy ELSE 0 END,
     h_sell = 0,
     h_buy  = 0,
@@ -62,6 +64,7 @@ const clearStaleContractHistoryPrices = `-- name: ClearStaleContractHistoryPrice
 UPDATE market_item_prices p
 SET sell       = CASE WHEN p.raw_best_sell > 0 THEN p.raw_best_sell ELSE 0 END,
     mark       = CASE WHEN p.raw_best_sell > 0 THEN p.raw_best_sell ELSE 0 END,
+    mark_unconstrained = CASE WHEN p.raw_best_sell > 0 THEN p.raw_best_sell ELSE 0 END,
     buy        = CASE WHEN p.raw_best_buy > 0 THEN p.raw_best_buy ELSE 0 END,
     source     = 'region_microstructure',
     confidence = 'low'
@@ -576,7 +579,7 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
     ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
+    no_market, seeded, mark_unconstrained
 FROM market_item_prices
 WHERE region_id = $1
 `
@@ -620,6 +623,7 @@ func (q *Queries) ListMarketItemPricesByRegion(ctx context.Context, regionID int
 			&i.BidNearOrders,
 			&i.NoMarket,
 			&i.Seeded,
+			&i.MarkUnconstrained,
 		); err != nil {
 			return nil, err
 		}
@@ -637,7 +641,7 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
     ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
+    no_market, seeded, mark_unconstrained
 FROM market_item_prices
 WHERE type_id = $1
 ORDER BY region_id
@@ -682,6 +686,7 @@ func (q *Queries) ListMarketItemPricesByType(ctx context.Context, typeID int64) 
 			&i.BidNearOrders,
 			&i.NoMarket,
 			&i.Seeded,
+			&i.MarkUnconstrained,
 		); err != nil {
 			return nil, err
 		}
@@ -699,7 +704,7 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
     ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
+    no_market, seeded, mark_unconstrained
 FROM market_item_prices
 WHERE region_id = ANY($1::bigint[])
 `
@@ -743,6 +748,7 @@ func (q *Queries) ListMarketItemPricesForRegions(ctx context.Context, regionIds 
 			&i.BidNearOrders,
 			&i.NoMarket,
 			&i.Seeded,
+			&i.MarkUnconstrained,
 		); err != nil {
 			return nil, err
 		}
@@ -760,7 +766,7 @@ SELECT region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
     ask_best, bid_best, ask, bid, ask_near_vol, bid_near_vol, ask_near_orders, bid_near_orders,
-    no_market, seeded
+    no_market, seeded, mark_unconstrained
 FROM market_item_prices
 WHERE region_id = $1::bigint
   AND type_id = ANY($2::bigint[])
@@ -810,6 +816,7 @@ func (q *Queries) ListMarketItemPricesForTypes(ctx context.Context, arg ListMark
 			&i.BidNearOrders,
 			&i.NoMarket,
 			&i.Seeded,
+			&i.MarkUnconstrained,
 		); err != nil {
 			return nil, err
 		}
@@ -937,7 +944,7 @@ func (q *Queries) UpsertMarketHistoryAnchors(ctx context.Context, arg UpsertMark
 
 const upsertMarketItemPrices = `-- name: UpsertMarketItemPrices :exec
 INSERT INTO market_item_prices (
-    region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+    region_id, type_id, buy, sell, mark, mark_unconstrained, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at,
@@ -958,22 +965,23 @@ SELECT
     unnest($11::float8[]),
     unnest($12::float8[]),
     unnest($13::float8[]),
-    unnest($14::integer[]),
+    unnest($14::float8[]),
     unnest($15::integer[]),
-    unnest($16::float8[]),
-    unnest($17::text[]),
+    unnest($16::integer[]),
+    unnest($17::float8[]),
     unnest($18::text[]),
-    $19::timestamptz,
-    unnest($20::float8[]),
+    unnest($19::text[]),
+    $20::timestamptz,
     unnest($21::float8[]),
     unnest($22::float8[]),
     unnest($23::float8[]),
-    unnest($24::bigint[]),
+    unnest($24::float8[]),
     unnest($25::bigint[]),
-    unnest($26::integer[]),
+    unnest($26::bigint[]),
     unnest($27::integer[]),
-    unnest($28::boolean[]),
-    unnest($29::boolean[])
+    unnest($28::integer[]),
+    unnest($29::boolean[]),
+    unnest($30::boolean[])
 ON CONFLICT (region_id, type_id) DO UPDATE SET
     buy              = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
                              AND market_item_prices.sell > 0 AND excluded.buy > market_item_prices.sell
@@ -987,6 +995,9 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
                             -- no-market value (a joke ask cannot drag it).
                             THEN market_item_prices.mark
                             ELSE excluded.mark END,
+    mark_unconstrained = CASE WHEN market_item_prices.source = 'contract_history' AND excluded.no_market
+                              THEN COALESCE(NULLIF(market_item_prices.mark_unconstrained, 0), market_item_prices.mark)
+                              ELSE COALESCE(NULLIF(excluded.mark_unconstrained, 0), excluded.mark) END,
     raw_best_buy     = excluded.raw_best_buy,
     raw_best_sell    = excluded.raw_best_sell,
     ask_best         = excluded.ask_best,
@@ -1017,35 +1028,36 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
 `
 
 type UpsertMarketItemPricesParams struct {
-	RegionID       int64     `json:"region_id"`
-	TypeIds        []int64   `json:"type_ids"`
-	Buys           []float64 `json:"buys"`
-	Sells          []float64 `json:"sells"`
-	Marks          []float64 `json:"marks"`
-	RawBestBuys    []float64 `json:"raw_best_buys"`
-	RawBestSells   []float64 `json:"raw_best_sells"`
-	HSells         []float64 `json:"h_sells"`
-	HBuys          []float64 `json:"h_buys"`
-	HMids          []float64 `json:"h_mids"`
-	FlowAlphas     []float64 `json:"flow_alphas"`
-	SellTrusts     []float64 `json:"sell_trusts"`
-	BuyTrusts      []float64 `json:"buy_trusts"`
-	SellNearOrders []int32   `json:"sell_near_orders"`
-	BuyNearOrders  []int32   `json:"buy_near_orders"`
-	DailyVolumes   []float64 `json:"daily_volumes"`
-	Confidences    []string  `json:"confidences"`
-	Sources        []string  `json:"sources"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	AskBests       []float64 `json:"ask_bests"`
-	BidBests       []float64 `json:"bid_bests"`
-	Asks           []float64 `json:"asks"`
-	Bids           []float64 `json:"bids"`
-	AskNearVols    []int64   `json:"ask_near_vols"`
-	BidNearVols    []int64   `json:"bid_near_vols"`
-	AskNearOrders  []int32   `json:"ask_near_orders"`
-	BidNearOrders  []int32   `json:"bid_near_orders"`
-	NoMarkets      []bool    `json:"no_markets"`
-	Seededs        []bool    `json:"seededs"`
+	RegionID           int64     `json:"region_id"`
+	TypeIds            []int64   `json:"type_ids"`
+	Buys               []float64 `json:"buys"`
+	Sells              []float64 `json:"sells"`
+	Marks              []float64 `json:"marks"`
+	MarkUnconstraineds []float64 `json:"mark_unconstraineds"`
+	RawBestBuys        []float64 `json:"raw_best_buys"`
+	RawBestSells       []float64 `json:"raw_best_sells"`
+	HSells             []float64 `json:"h_sells"`
+	HBuys              []float64 `json:"h_buys"`
+	HMids              []float64 `json:"h_mids"`
+	FlowAlphas         []float64 `json:"flow_alphas"`
+	SellTrusts         []float64 `json:"sell_trusts"`
+	BuyTrusts          []float64 `json:"buy_trusts"`
+	SellNearOrders     []int32   `json:"sell_near_orders"`
+	BuyNearOrders      []int32   `json:"buy_near_orders"`
+	DailyVolumes       []float64 `json:"daily_volumes"`
+	Confidences        []string  `json:"confidences"`
+	Sources            []string  `json:"sources"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	AskBests           []float64 `json:"ask_bests"`
+	BidBests           []float64 `json:"bid_bests"`
+	Asks               []float64 `json:"asks"`
+	Bids               []float64 `json:"bids"`
+	AskNearVols        []int64   `json:"ask_near_vols"`
+	BidNearVols        []int64   `json:"bid_near_vols"`
+	AskNearOrders      []int32   `json:"ask_near_orders"`
+	BidNearOrders      []int32   `json:"bid_near_orders"`
+	NoMarkets          []bool    `json:"no_markets"`
+	Seededs            []bool    `json:"seededs"`
 }
 
 func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketItemPricesParams) error {
@@ -1055,6 +1067,7 @@ func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketIt
 		arg.Buys,
 		arg.Sells,
 		arg.Marks,
+		arg.MarkUnconstraineds,
 		arg.RawBestBuys,
 		arg.RawBestSells,
 		arg.HSells,
@@ -1085,12 +1098,12 @@ func (q *Queries) UpsertMarketItemPrices(ctx context.Context, arg UpsertMarketIt
 
 const upsertMarketItemPricesFallback = `-- name: UpsertMarketItemPricesFallback :exec
 INSERT INTO market_item_prices (
-    region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+    region_id, type_id, buy, sell, mark, mark_unconstrained, raw_best_buy, raw_best_sell,
     h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
     sell_near_orders, buy_near_orders, daily_volume_14d,
     confidence, source, updated_at, no_market
 )
-SELECT region_id, type_id, buy, sell, mark, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8,
+SELECT region_id, type_id, buy, sell, mark, mark, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8,
     0.5::float8, 0::float8, 0::float8, 0::integer, 0::integer, 0::float8,
     confidence, source, updated_at, source = 'contract_history'
 FROM (SELECT
@@ -1114,6 +1127,7 @@ ON CONFLICT (region_id, type_id) DO UPDATE SET
     -- A contract Mark stands as it is: the book never bounds a
     -- no-market value.
     mark             = excluded.mark,
+    mark_unconstrained = excluded.mark,
     no_market        = market_item_prices.no_market OR excluded.source = 'contract_history',
     confidence       = excluded.confidence,
     source           = excluded.source,

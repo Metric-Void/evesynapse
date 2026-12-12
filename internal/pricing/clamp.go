@@ -164,6 +164,8 @@ func ComputeItemPrice(
 		}
 	}
 
+	markUnconstrained := mark
+
 	// Worth never sits above what the item can be bought for at the hub
 	// or below what it sells for there right now.
 	mark = ClampMarkToBook(mark, bidBest, askBest)
@@ -171,35 +173,36 @@ func ComputeItemPrice(
 	conf := deriveConfidence(sellTrust, buyTrust, sellNear, buyNear, dailyVol, anchorAgeDays)
 
 	out := ItemPrice{
-		RegionID:       regionID,
-		TypeID:         typeID,
-		BuyRef:         buy,
-		SellRef:        sell,
-		Mark:           mark,
-		RawBestBuy:     rawBestBuy,
-		RawBestSell:    rawBestSell,
-		AskBest:        askBest,
-		BidBest:        bidBest,
-		Ask:            ask,
-		Bid:            bid,
-		AskNearVol:     askNearVol,
-		BidNearVol:     bidNearVol,
-		AskNearOrders:  askNearOrders,
-		BidNearOrders:  bidNearOrders,
-		HSell:          hSell,
-		HBuy:           hBuy,
-		HMid:           hMid,
-		FlowAlpha:      flowAlpha,
-		SellTrust:      sellTrust,
-		BuyTrust:       buyTrust,
-		SellNearOrders: sellNear,
-		BuyNearOrders:  buyNear,
-		DailyVolume14d: dailyVol,
-		Confidence:     conf,
-		Source:         SourceRegionMicrostructure,
-		Evidence:       EvidenceOrderBook,
-		UpdatedAt:      now.UTC(),
-		Seeded:         bestSellSeeded(sellsAsc),
+		RegionID:          regionID,
+		TypeID:            typeID,
+		BuyRef:            buy,
+		SellRef:           sell,
+		Mark:              mark,
+		MarkUnconstrained: markUnconstrained,
+		RawBestBuy:        rawBestBuy,
+		RawBestSell:       rawBestSell,
+		AskBest:           askBest,
+		BidBest:           bidBest,
+		Ask:               ask,
+		Bid:               bid,
+		AskNearVol:        askNearVol,
+		BidNearVol:        bidNearVol,
+		AskNearOrders:     askNearOrders,
+		BidNearOrders:     bidNearOrders,
+		HSell:             hSell,
+		HBuy:              hBuy,
+		HMid:              hMid,
+		FlowAlpha:         flowAlpha,
+		SellTrust:         sellTrust,
+		BuyTrust:          buyTrust,
+		SellNearOrders:    sellNear,
+		BuyNearOrders:     buyNear,
+		DailyVolume14d:    dailyVol,
+		Confidence:        conf,
+		Source:            SourceRegionMicrostructure,
+		Evidence:          EvidenceOrderBook,
+		UpdatedAt:         now.UTC(),
+		Seeded:            bestSellSeeded(sellsAsc),
 	}
 	out.NoMarket = NoRealMarket(out)
 	return out, true

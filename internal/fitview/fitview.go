@@ -86,6 +86,9 @@ type FitDocItem struct {
 	// hold instead of on the hull (a refit set). Items that only
 	// ever sit in cargo leave it false.
 	Cargo bool `json:"cargo,omitempty"`
+	// Active is how many drones of this line are deployed in space
+	// (nil = automatic; 0 = recalled to bay).
+	Active *int `json:"active,omitempty"`
 	// AbilitiesOn and AbilitiesOff switch a fighter line's
 	// abilities away from the type's defaults (damage and
 	// electronic warfare on, movement off). Empty on anything else.
@@ -148,6 +151,9 @@ type FitDoc struct {
 	// Projected is the modules other ships run on the fit, friendly
 	// and hostile (fleet effects, FitProjectedRows).
 	Projected []FitProjected `json:"projected,omitempty"`
+	// FighterTubes is the ordered list of fighter type IDs loaded into
+	// each launch tube (0 = empty tube). nil uses automatic launch order.
+	FighterTubes []int64 `json:"fighterTubes,omitempty"`
 	// Env is the system the fit is simulated in: a wormhole or
 	// incursion effect beacon, or an abyssal weather (FitEnvGroups);
 	// 0 for none.
@@ -201,6 +207,7 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		}
 		if it.Cargo {
 			it.States = nil // nothing in the hold is active
+			it.Active = nil
 		}
 		sanitizeFighterAbilities(&it)
 		if it.Qty < 1 {
@@ -208,6 +215,16 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		}
 		if it.Qty > 10000 {
 			it.Qty = 10000
+		}
+		if it.Active != nil {
+			a := *it.Active
+			if a < 0 {
+				a = 0
+			}
+			if a > it.Qty {
+				a = it.Qty
+			}
+			it.Active = &a
 		}
 		var bpVal FitBlueprintFacts
 		if it.Blueprint != nil {
@@ -236,6 +253,24 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		}
 	}
 	doc.Items = merged
+	if len(doc.FighterTubes) > 0 {
+		if len(doc.FighterTubes) > 16 {
+			doc.FighterTubes = doc.FighterTubes[:16]
+		}
+		carried := make(map[int64]bool, len(merged))
+		for _, it := range merged {
+			if !it.Cargo {
+				carried[it.TypeID] = true
+			}
+		}
+		cleanTubes := make([]int64, len(doc.FighterTubes))
+		for i, tid := range doc.FighterTubes {
+			if tid > 0 && carried[tid] {
+				cleanTubes[i] = tid
+			}
+		}
+		doc.FighterTubes = cleanTubes
+	}
 	if len(snap) > 0 && snap[0] != nil {
 		fittedTotal := 0
 		kept := merged[:0]
@@ -456,7 +491,7 @@ func FitLineEngineItems(snap *fit.Snapshot, it FitDocItem) []fit.ItemInput {
 	out := make([]fit.ItemInput, 0, len(order))
 	abilities := FitFighterAbilitiesOf(snap, it)
 	for _, k := range order {
-		out = append(out, fit.ItemInput{TypeID: it.TypeID, Quantity: count[k], State: k.state, Charge: k.charge, Abilities: abilities})
+		out = append(out, fit.ItemInput{TypeID: it.TypeID, Quantity: count[k], State: k.state, Charge: k.charge, Abilities: abilities, Active: it.Active})
 	}
 	return out
 }
@@ -505,6 +540,9 @@ type FitSlotChip struct {
 	TipLines  string       // serialized FitTipLine rows for the tooltip
 	StatesCSV string
 	SubSlot   int64 // a subsystem's slot kind (subSystemSlot), 0 for anything else
+	// Drone is a drone line's active-in-space deployment state; nil
+	// for anything else.
+	Drone *FitDroneChip
 	// Fighter is a fighter line's launch report and ability
 	// switches; nil for anything else.
 	Fighter *FitFighterChip
@@ -530,6 +568,15 @@ func (g FitSlotGroup) EmptyLine() string {
 	return fmt.Sprintf("%d free, add %s", len(g.Empty), what)
 }
 
+// FitDroneChip is one drone line's deployment controls and active DPS.
+type FitDroneChip struct {
+	Active    int
+	Carried   int
+	Bandwidth string
+	DPS       string
+	CanInc    bool
+}
+
 // FitSlotGroup is one row of the slot grid.
 type FitSlotGroup struct {
 	Key    string
@@ -543,6 +590,9 @@ type FitSlotGroup struct {
 	// Limits are the Fighters bay's launch tubes, squadron slots and
 	// hangar; nil for every other group.
 	Limits []FitFighterLimit
+	// FighterDeck is the specialized launch-tube console for the
+	// Fighters bay; nil for every other group or hulls without tubes.
+	FighterDeck *FitFighterDeck
 	// Gauges are the Drones bay's bandwidth and bay bars; nil for
 	// every other group.
 	Gauges []FitBarRow
@@ -649,6 +699,11 @@ func (v *FitSimView) GroupsWhere(bays bool) []FitSlotGroup {
 	for _, g := range v.Groups {
 		if FitBayGroup(g.Key) == bays {
 			g.ReadOnly = v.ReadOnly
+			if g.FighterDeck != nil {
+				deckCopy := *g.FighterDeck
+				deckCopy.ReadOnly = v.ReadOnly
+				g.FighterDeck = &deckCopy
+			}
 			out = append(out, g)
 		}
 	}
@@ -2237,6 +2292,7 @@ func (app *Builder) LoadFitRun(ctx context.Context, doc *FitDoc, pilotID, cloneI
 		}
 		run.Items = append(run.Items, FitLineEngineItems(snap, it)...)
 	}
+	ApplyFighterTubes(run.Items, snap, doc.FighterTubes)
 	snap.Bursts = bursts
 	run.Bursts = bursts
 	run.Fleet, run.BoostRows = FitFleetBoosts(snap, doc, app.fitAllSkillIDs(ctx, snap))
@@ -2470,6 +2526,25 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 				chip.StatesCSV = strings.Join(vs, ",")
 			}
 		}
+		if fam == FitFamilyDrone && res != nil {
+			for _, dl := range res.DroneLines {
+				if dl.TypeID == it.TypeID {
+					bwLeft := res.DroneBandwidth - res.DroneBandwidthUsed
+					canInc := dl.Active < dl.Carried && res.DronesActive < 5 && (dl.Bandwidth <= 0 || dl.Bandwidth <= bwLeft+1e-9)
+					dc := &FitDroneChip{
+						Active:    dl.Active,
+						Carried:   dl.Carried,
+						Bandwidth: FitFmt0(dl.Bandwidth*float64(dl.Active)) + " Mbit",
+						CanInc:    canInc,
+					}
+					if dl.DPS > 0 {
+						dc.DPS = FitFmt0(dl.DPS) + " DPS"
+					}
+					chip.Drone = dc
+					break
+				}
+			}
+		}
 		if fam == FitFamilyFighter {
 			chip.Fighter = fitFighterChip(res, snap, it.TypeID)
 		}
@@ -2532,7 +2607,11 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 		drones.Fill = math.Min(100, res.DroneBandwidthUsed/res.DroneBandwidth*100)
 		drones.Short = fitShortVol(res.DroneBandwidthUsed) + "/" + fitShortVol(res.DroneBandwidth) + " Mbit"
 		drones.Over = res.DroneBandwidthUsed > res.DroneBandwidth || res.DroneBayUsed > res.DroneBayCapacity
-	} else if res.FighterTubes > 0 || fighterCount > 0 {
+	} else if res.FighterTubes > 0 {
+		drones.Fill = math.Min(100, float64(res.SquadronsLaunched)/float64(res.FighterTubes)*100)
+		drones.Short = fmt.Sprintf("%d/%d tubes", res.SquadronsLaunched, res.FighterTubes)
+		drones.Over = res.FighterHangarUsed > res.FighterHangarCapacity
+	} else if fighterCount > 0 {
 		drones.Short = fmt.Sprintf("%d fighters", res.FightersCarried)
 	} else if droneUsed > 0 {
 		drones.Short = fmt.Sprintf("%d carried", droneUsed)
@@ -2542,7 +2621,8 @@ func FitBuildGroups(res *fit.Result, doc *FitDoc, snap *fit.Snapshot, familyOf m
 	if res.FighterTubes > 0 || fighterCount > 0 {
 		g := mk(FitFamilyFighter, "Fighters", fighterCount, 0, false)
 		g.Limits = FitFighterLimits(res)
-		g.Note = fmt.Sprintf("%d fighters carried", res.FightersCarried)
+		g.FighterDeck = FitFighterDeckView(res, snap, nameOf, false)
+		g.Note = fmt.Sprintf("%d/%d tubes · %d carried", res.SquadronsLaunched, res.FighterTubes, res.FightersCarried)
 		groups = append(groups, g)
 	}
 	// The hold's fill, as the game shows it: volume used of capacity.

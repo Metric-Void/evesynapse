@@ -226,7 +226,19 @@ func (f *fitting) fighterStats() {
 		res.FighterLightSlots, res.FighterSupportSlots, res.FighterHeavySlots = standupSlots[0], standupSlots[1], standupSlots[2]
 	}
 	res.FighterHangarCapacity = f.shipAttr(AttrFighterCapacity)
+	tubeSlots := make([]FighterTube, res.FighterTubes)
+	for i := range tubeSlots {
+		tubeSlots[i].Tube = i + 1
+	}
+	explicitMode := false
+	for _, ent := range f.fighters {
+		if ent.active != nil || len(ent.tubes) > 0 {
+			explicitMode = true
+			break
+		}
+	}
 	tubes := res.FighterTubes
+	nextAutoTube := 0
 	for _, ent := range f.fighters {
 		carried := ent.instances
 		res.FightersCarried += carried
@@ -275,25 +287,93 @@ func (f *fitting) fighterStats() {
 			bombCycle = ent.get(snap, AttrFighterBombDuration) / 1000
 		}
 
-		for left := carried; left > 0; left -= size {
-			switch {
-			case slots == 0:
-				line.Held = FighterNoSlots
-			case *used >= slots:
-				line.Held = FighterSlotsFull
-			case tubes <= 0:
-				line.Held = FighterTubesFull
-			}
-			if line.Held != "" {
-				break
-			}
-			members := min(size, left)
-			line.Launched += members
-			line.Squadrons++
-			tubes--
-			*used++
-			res.SquadronsLaunched++
+		perMemberDPS := 0.0
+		perMemberVolley := 0.0
+		if attackCycle > 0 && attackVolley > 0 {
+			perMemberDPS += attackVolley / attackCycle
+			perMemberVolley += attackVolley
 		}
+		if salvoCycle > 0 && salvo > 0 {
+			perMemberDPS += salvo / salvoCycle
+			perMemberVolley += salvo
+		}
+		if bombCycle > 0 && bomb > 0 {
+			perMemberDPS += bomb / bombCycle
+			perMemberVolley += bomb
+		}
+
+		if explicitMode {
+			left := carried
+			if slots == 0 && carried > 0 {
+				line.Held = FighterNoSlots
+			} else if len(ent.tubes) > 0 {
+				for _, tNum := range ent.tubes {
+					if left <= 0 || tNum < 1 || tNum > len(tubeSlots) {
+						continue
+					}
+					if tubeSlots[tNum-1].TypeID != 0 {
+						continue
+					}
+					if *used >= slots {
+						line.Held = FighterSlotsFull
+						break
+					}
+					members := min(size, left)
+					left -= members
+					line.Launched += members
+					line.Squadrons++
+					*used++
+					res.SquadronsLaunched++
+					tubeSlots[tNum-1] = FighterTube{
+						Tube:         tNum,
+						TypeID:       ent.typeID,
+						Class:        class,
+						SquadronSize: size,
+						Launched:     members,
+						Abilities:    ent.abilities,
+						DPS:          float64(members) * perMemberDPS,
+						Volley:       float64(members) * perMemberVolley,
+					}
+				}
+			}
+		} else {
+			for left := carried; left > 0; left -= size {
+				switch {
+				case slots == 0:
+					line.Held = FighterNoSlots
+				case *used >= slots:
+					line.Held = FighterSlotsFull
+				case tubes <= 0:
+					line.Held = FighterTubesFull
+				}
+				if line.Held != "" {
+					break
+				}
+				members := min(size, left)
+				line.Launched += members
+				line.Squadrons++
+				tubes--
+				*used++
+				res.SquadronsLaunched++
+				for nextAutoTube < len(tubeSlots) && tubeSlots[nextAutoTube].TypeID != 0 {
+					nextAutoTube++
+				}
+				if nextAutoTube < len(tubeSlots) {
+					tubeSlots[nextAutoTube] = FighterTube{
+						Tube:         nextAutoTube + 1,
+						TypeID:       ent.typeID,
+						Class:        class,
+						SquadronSize: size,
+						Launched:     members,
+						Abilities:    ent.abilities,
+						DPS:          float64(members) * perMemberDPS,
+						Volley:       float64(members) * perMemberVolley,
+					}
+					nextAutoTube++
+				}
+			}
+		}
+
 		members := float64(line.Launched)
 		if members == 0 {
 			res.FighterLines = append(res.FighterLines, line)
@@ -343,6 +423,7 @@ func (f *fitting) fighterStats() {
 		res.FighterVolley += line.Volley
 		res.FighterLines = append(res.FighterLines, line)
 	}
+	res.FighterTubesList = tubeSlots
 }
 
 // fighterAbility is one fighter's damage per activation of an

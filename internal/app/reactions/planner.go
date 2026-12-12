@@ -14,7 +14,6 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
-	"evesynapse/internal/markethistory"
 	"evesynapse/internal/pricing"
 	"evesynapse/internal/reactionplan"
 )
@@ -686,10 +685,8 @@ func (r *planRun) kpisAndShopping(ctx context.Context) {
 			sellable = dm.ShareOf7dPct <= 100
 			depth = groupedPct(dm.ShareOf7dPct)
 			depthSub = esi.FormatInt(e.OutputUnits) + " of " + esi.FormatInt(weekUnits) + " units traded in 7 days in " + p.regionName
-			if ip, ok := r.prices[r.target]; ok {
-				if vt, ok := markethistory.ReadValueTrend(ip.Mark, demandRow.TradedAvg7d, demandRow.TradedAvg30d, demandRow.MaTrendPct, demandRow.Volatility30d); ok && vt.Label != "" {
-					depthSub += " · " + vt.Label
-				}
+			if demandRow.Signal != "" {
+				depthSub += " · " + demandRow.Signal
 			}
 		}
 	}

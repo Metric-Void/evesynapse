@@ -39,6 +39,7 @@ import (
 	"evesynapse/internal/logging"
 	"evesynapse/internal/markethistory"
 	"evesynapse/internal/marketwire"
+	"evesynapse/internal/pricing"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -227,8 +228,14 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			tp.BestBuy = ip.BidBest
 			tp.BestSell = ip.AskBest
 			tp.FlowAlpha = ip.FlowAlpha
+			tp.DailyVolume14d = ip.DailyVolume14d
 			tp.Confidence = ip.Confidence
 			tp.Source = ip.Source
+			tp.Evidence = ip.Evidence
+			tp.Samples = ip.Samples
+			tp.NoMarket = ip.NoMarket
+			tp.Seeded = ip.Seeded
+			tp.BuySideEmpty = pricing.BuySideEmpty(ip)
 			var srcReg int64
 			if int64(ip.RegionID) != 0 && int64(ip.RegionID) != region {
 				srcReg = int64(ip.RegionID)
@@ -243,6 +250,9 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			}
 			if ip.Mark > 0 {
 				tp.Mark = &marketwire.Price{Value: ip.Mark, Tier: pricingTierForItemPrice(ip, module.AppraisalModeMark), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
+			}
+			if um := ip.UnconstrainedMark(); um > 0 {
+				tp.MarkUnconstrained = &marketwire.Price{Value: um, Tier: pricingTierForItemPrice(ip, module.AppraisalModeMark), AsOf: ip.UpdatedAt.UTC(), SourceRegionID: srcReg}
 			}
 		}
 		if p := packs[id]; p != nil && p.Own != nil {
@@ -262,13 +272,17 @@ func (app *Application) handleMarketAPIPrices(w http.ResponseWriter, r *http.Req
 			mv := moves[id]
 			tp.Trend = &marketwire.Trend{
 				ValueChange1d: nullPtr(mv.Chg1d), ValueChange7d: nullPtr(mv.Chg7d), ValueChange30d: nullPtr(mv.Chg30d),
-				Volatility30d: nullPtr(mv.Swing30d), TradedAvg7d: s.TradedAvg7d, TradedAvg30d: s.TradedAvg30d,
+				AskChange1d: nullPtr(mv.AskChg1d), AskChange7d: nullPtr(mv.AskChg7d), AskChange30d: nullPtr(mv.AskChg30d),
+				BidChange1d: nullPtr(mv.BidChg1d), BidChange7d: nullPtr(mv.BidChg7d), BidChange30d: nullPtr(mv.BidChg30d),
+				Volatility30d: nullPtr(mv.Swing30d), MATrendPct: nullPtr(s.MaTrendPct), HoldDays: s.MoverHoldDays,
+				Signal: mv.Signal, VsValuePct: nullPtr(mv.VsValuePct), ValueBandPct: nullPtr(mv.ValueBand),
+				TradedAvg7d: s.TradedAvg7d, TradedAvg30d: s.TradedAvg30d,
 				HistoryDays: s.HistoryDays, TradedPerDay30d: s.AvgDailyVolume30d,
 			}
 		}
 		out = append(out, tp)
 	}
-	writeMarketAPIData(w, out, "Prices resolve from our unified microstructure engine: region microstructure, hub microstructure, contract history, labeled 48h outside fallback, or build cost.")
+	writeMarketAPIData(w, out, "Prices resolve from our unified microstructure engine (region microstructure, hub microstructure, contract history, labeled 48h outside fallback, or build cost). Trends use the unconstrained estimated value (mark_unconstrained).")
 }
 
 func (app *Application) handleMarketAPIHistory(w http.ResponseWriter, r *http.Request) {
@@ -299,8 +313,13 @@ func (app *Application) handleMarketAPIHistory(w http.ResponseWriter, r *http.Re
 	}
 	out := make([]marketwire.HistoryDay, 0, len(rows))
 	for _, d := range rows {
+		unconstrained := d.MarkUnconstrained
+		if unconstrained <= 0 {
+			unconstrained = d.Mark
+		}
 		out = append(out, marketwire.HistoryDay{Day: d.Day, HubBestSell: d.AskBest, HubBestBuy: d.BidBest, Value: d.Mark,
-			SellOrders: d.SellOrders, BuyOrders: d.BuyOrders, SellUnits: d.SellVolume, BuyUnits: d.BuyVolume})
+			ValueUnconstrained: unconstrained,
+			SellOrders:         d.SellOrders, BuyOrders: d.BuyOrders, SellUnits: d.SellVolume, BuyUnits: d.BuyVolume})
 	}
 	writeMarketAPIData(w, out, "Daily rows from our own sweeps: the hub's best sell and buy at the day's last sweep (recorded from December 2026 on), the estimated value's daily close, and the region's orders and units; at most 90 rows per request.")
 }
@@ -323,7 +342,7 @@ func (app *Application) handleMarketAPIChanges(w http.ResponseWriter, r *http.Re
 		valid = valid || k.key == kind
 	}
 	if !valid {
-		writeMarketAPIError(w, http.StatusBadRequest, "bad_kind", "kind is one of price_up, price_down, supply_down, spread_wide, or empty.")
+		writeMarketAPIError(w, http.StatusBadRequest, "bad_kind", "kind is one of price_up, price_down, supply_down, spread_wide, buy_gap, or empty.")
 		return
 	}
 	rows, err := app.queries.ListMarketChangesForRegion(ctx, db.ListMarketChangesForRegionParams{
@@ -371,9 +390,9 @@ func (app *Application) handleMarketAPIAppraise(w http.ResponseWriter, r *http.R
 	switch mode {
 	case "", module.AppraisalModeSell:
 		mode = module.AppraisalModeSell
-	case module.AppraisalModeBuy, module.AppraisalModeSplit:
+	case module.AppraisalModeBuy, module.AppraisalModeSplit, module.AppraisalModeMark:
 	default:
-		writeMarketAPIError(w, http.StatusBadRequest, "bad_mode", "mode is sell, buy or split.")
+		writeMarketAPIError(w, http.StatusBadRequest, "bad_mode", "mode is sell, buy, split or mark.")
 		return
 	}
 	lines := make([]module.AppraisalLine, 0, len(req.Lines))

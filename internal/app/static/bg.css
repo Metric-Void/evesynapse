@@ -165,6 +165,23 @@ html:not([data-stars-only])[data-scheme="minmatar-v3"][data-tier="full"] body:wh
     background-image: image-set(url("/static/bg-nebula-mobile.avif?v=dc9ea763dfb4016c") type("image/avif"), url("/static/bg-nebula-mobile.jpg?v=e94a3ed18a3b6c06") type("image/jpeg")), url("/static/bg-nebula-thumb.jpg?v=efdf93ec8f7c3212");
   }
 }
+/* Stars only: the pure black tiled starfield replaces every
+   interior backdrop. Landing has no .page-body and Minimalistic
+   keeps its flat ground, so both stay untouched. */
+html[data-stars-only]:not([data-tier="minimalistic"]) body:where(:has(.page-body))::before {
+  background-color: #020203;
+  background-image: url("/static/stars-minimal.webp?v=abe974ddcae1b29e");
+  background-image: image-set(
+    url("/static/stars-minimal.avif?v=963518d4ac13c96a") type("image/avif") 1x,
+    url("/static/stars-minimal-2x.avif?v=0b8475f664569d43") type("image/avif") 2x,
+    url("/static/stars-minimal.webp?v=abe974ddcae1b29e") type("image/webp") 1x,
+    url("/static/stars-minimal-2x.webp?v=cb3159ba31115bd8") type("image/webp") 2x
+  );
+  background-repeat: repeat;
+  background-size: 768px 768px;
+  background-position: 0 0;
+}
+
 html[data-backdrop="glow"] body::before {
   background-color: #0b0806;
   background-image:

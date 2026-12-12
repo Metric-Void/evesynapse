@@ -15,6 +15,7 @@ import (
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
+	"evesynapse/internal/holo"
 	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/logging"
 )
@@ -192,6 +193,12 @@ type itemTypeDetail struct {
 	// IsShip marks a hull: the page adds its Insurance figures and
 	// its public fits.
 	IsShip bool
+
+	// Holo is the ship's base-hull 3D hologram (base T3 hull only, no
+	// subsystems), used lazily when the viewer opens the 3D Simulation
+	// modal on a ship item page.
+	Holo       *holo.View
+	HoloScript string
 
 	// CCP's published prices, shown for ships only, under
 	// Insurance: the rates insurance is paid against. Never a
@@ -860,6 +867,12 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType, p
 	detail.Value, detail.ValueNote = app.houseValue(ctx, typeID, 0, 0)
 
 	detail.IsShip = isShip
+	if isShip {
+		if h := holo.For(typeID, nil); h != nil {
+			detail.Holo = h
+			detail.HoloScript = "/static/fitholo.js?v=" + staticAssetVersion()
+		}
+	}
 	detail.Sheet = app.buildItemSheetView(ctx, typeID)
 	detail.StructuresURL = structureManageURL(typeID)
 	detail.SkillProfile = app.buildItemSkillProfile(ctx, t, artCategory, pg.Unlocks)

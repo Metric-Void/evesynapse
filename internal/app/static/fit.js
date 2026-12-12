@@ -107,6 +107,10 @@ if (typeof module !== "undefined" && module.exports) {
       if (!it.states || !it.states.length) it.states = [];
       while (it.states.length < it.qty) it.states.push("");
       if (it.states.length > it.qty) it.states.length = it.qty;
+      if (typeof it.active === "number") {
+        if (it.active < 0) it.active = 0;
+        if (it.active > it.qty) it.active = it.qty;
+      }
     }
   }
   normItems();
@@ -187,11 +191,19 @@ if (typeof module !== "undefined" && module.exports) {
       var beforeShip = shipOf(current);
       var openWins = [];
       current.querySelectorAll(".fit-win").forEach(function (w) {
-        if (w.matches && w.matches(":popover-open")) openWins.push(w.id);
+        if (w.matches && w.matches(":popover-open")) {
+          openWins.push({ id: w.id, scroll: w.scrollTop });
+        }
       });
+      var prevRacks = current.querySelector(".fit-racks");
+      var racksScroll = prevRacks ? prevRacks.scrollTop : 0;
       current.replaceWith(fresh);
       // The live hologram moves in first, before anything reads layout.
       if (window.FitHolo) window.FitHolo.refresh(fresh);
+      if (racksScroll) {
+        var freshRacks = fresh.querySelector(".fit-racks");
+        if (freshRacks) freshRacks.scrollTop = racksScroll;
+      }
       reopenWins(openWins);
       var next = readState();
       if (next) {
@@ -786,6 +798,126 @@ if (typeof module !== "undefined" && module.exports) {
     markDirty();
     simulate();
   }
+  // Drone deployment: snapshot rendered active counts on any auto
+  // drone lines before mutating one line so sibling flights stay put.
+  function materializeDroneActive() {
+    var wb = workbench();
+    if (!wb) return;
+    var chips = wb.querySelectorAll(".fit-chip[data-fit-drone-active]");
+    var activeByID = {};
+    for (var c = 0; c < chips.length; c++) {
+      var id = parseInt(chips[c].getAttribute("data-fit-rowtype"), 10) || 0;
+      var act = parseInt(chips[c].getAttribute("data-fit-drone-active"), 10) || 0;
+      if (id > 0) activeByID[id] = act;
+    }
+    for (var i = 0; i < state.items.length; i++) {
+      var it = state.items[i];
+      if (!it.cargo && it.typeId in activeByID && typeof it.active !== "number") {
+        it.active = activeByID[it.typeId];
+      }
+    }
+  }
+  function setDroneActive(typeID, nextVal) {
+    var i = findItem(typeID);
+    if (i < 0) return;
+    pushHistory();
+    materializeDroneActive();
+    var it = state.items[i];
+    var v = Math.max(0, Math.min(it.qty || 1, nextVal));
+    it.active = v;
+    markDirty();
+    simulate();
+  }
+  function stepDroneActive(typeID, delta) {
+    var i = findItem(typeID);
+    if (i < 0) return;
+    var wb = workbench();
+    var chip = wb ? wb.querySelector('.fit-chip[data-fit-rowtype="' + typeID + '"][data-fit-drone-active]') : null;
+    var cur = typeof state.items[i].active === "number"
+      ? state.items[i].active
+      : (chip ? (parseInt(chip.getAttribute("data-fit-drone-active"), 10) || 0) : 0);
+    setDroneActive(typeID, cur + delta);
+  }
+  function toggleDroneActive(typeID) {
+    var i = findItem(typeID);
+    if (i < 0) return;
+    var wb = workbench();
+    var chip = wb ? wb.querySelector('.fit-chip[data-fit-rowtype="' + typeID + '"][data-fit-drone-active]') : null;
+    var cur = typeof state.items[i].active === "number"
+      ? state.items[i].active
+      : (chip ? (parseInt(chip.getAttribute("data-fit-drone-active"), 10) || 0) : 0);
+    setDroneActive(typeID, cur > 0 ? 0 : (state.items[i].qty || 1));
+  }
+
+  // Fighter launch tubes: snapshot current rendered tubes on first
+  // explicit edit so loading/recalling a single tube keeps the others.
+  function currentTubeState() {
+    var wb = workbench();
+    var tubeCount = wb ? (parseInt(wb.getAttribute("data-fit-tubes") || "0", 10) || 0) : 0;
+    if (Array.isArray(state.fighterTubes) && state.fighterTubes.length > 0) {
+      var out = state.fighterTubes.slice();
+      while (out.length < tubeCount) out.push(0);
+      return out;
+    }
+    var arr = [];
+    if (wb) {
+      var els = wb.querySelectorAll(".fit-tube[data-fit-tube]");
+      for (var i = 0; i < els.length; i++) {
+        arr.push(parseInt(els[i].getAttribute("data-fit-tube-type") || "0", 10) || 0);
+      }
+    }
+    while (arr.length < tubeCount) arr.push(0);
+    return arr;
+  }
+  function loadFighterTube(tubeNum, typeID) {
+    if (tubeNum < 1 || !typeID) return;
+    pushHistory();
+    var tubes = currentTubeState();
+    while (tubes.length < tubeNum) tubes.push(0);
+    tubes[tubeNum - 1] = typeID;
+    state.fighterTubes = tubes;
+    markDirty();
+    simulate();
+  }
+  function clearFighterTube(tubeNum) {
+    if (tubeNum < 1) return;
+    pushHistory();
+    var tubes = currentTubeState();
+    if (tubeNum <= tubes.length) tubes[tubeNum - 1] = 0;
+    state.fighterTubes = tubes;
+    markDirty();
+    simulate();
+  }
+  function launchFighterNext(typeID) {
+    if (!typeID) return;
+    var tubes = currentTubeState();
+    var idx = tubes.indexOf(0);
+    if (idx < 0) return;
+    loadFighterTube(idx + 1, typeID);
+  }
+  function recallFighterLast(typeID) {
+    if (!typeID) return;
+    var tubes = currentTubeState();
+    var idx = tubes.lastIndexOf(typeID);
+    if (idx < 0) return;
+    clearFighterTube(idx + 1);
+  }
+  function clearAllFighterTubes() {
+    var tubes = currentTubeState();
+    if (!tubes.length) return;
+    pushHistory();
+    for (var i = 0; i < tubes.length; i++) tubes[i] = 0;
+    state.fighterTubes = tubes;
+    markDirty();
+    simulate();
+  }
+  function autoFighterTubes() {
+    pushHistory();
+    delete state.fighterTubes;
+    markDirty();
+    simulate();
+  }
+
   function setItemQty(typeID, qty) {
     pushHistory();
     var i = findItem(typeID);
@@ -965,6 +1097,7 @@ if (typeof module !== "undefined" && module.exports) {
     state.shipTypeId = it.id;
     state.items = [];
     state.charges = {};
+    delete state.fighterTubes;
     markDirty();
     simulate();
     syncUndoButtons();
@@ -975,6 +1108,10 @@ if (typeof module !== "undefined" && module.exports) {
   editor.addEventListener("click", function (ev) {
     var t = ev.target;
     if (!t || !t.getAttribute) return;
+    var searchBtn = t.closest("[data-fit-search-btn]");
+    if (searchBtn) { setSearchOpen(!searchOpen); return; }
+    var viewBtn = t.closest("[data-fit-view]");
+    if (viewBtn) { setFitView(viewBtn.getAttribute("data-fit-view")); return; }
     var wb = workbench();
     if (wb && wb.contains(t)) {
       // A module's name opens its details (fittip.js's drawer);
@@ -990,10 +1127,6 @@ if (typeof module !== "undefined" && module.exports) {
       if (t.closest("[data-fit-redo]")) { redo(); return; }
       var doctrineBtn = t.closest("[data-fit-doctrine-boosts]");
       if (doctrineBtn) { toggleDoctrineBoosts(doctrineBtn); return; }
-      var searchBtn = t.closest("[data-fit-search-btn]");
-      if (searchBtn) { setSearchOpen(!searchOpen); return; }
-      var viewBtn = t.closest("[data-fit-view]");
-      if (viewBtn) { setFitView(viewBtn.getAttribute("data-fit-view")); return; }
       // Resolve the control from the nearest carrier, never the raw
       // target: a click on a slot's inner glyph must count as a
       // click on the slot (only the border used to respond).
@@ -1041,6 +1174,25 @@ if (typeof module !== "undefined" && module.exports) {
       if (impReset) { setImplant(impReset.getAttribute("data-fit-imp-reset"), null); return; }
       var impClear = t.closest("[data-fit-imp-clear]");
       if (impClear) { setImplant(impClear.getAttribute("data-fit-imp-clear"), 0); return; }
+      var drTog = t.closest("[data-fit-drone-toggle]");
+      if (drTog) { toggleDroneActive(parseInt(drTog.getAttribute("data-fit-drone-toggle"), 10) || 0); return; }
+      var drDec = t.closest("[data-fit-drone-dec]");
+      if (drDec) { stepDroneActive(parseInt(drDec.getAttribute("data-fit-drone-dec"), 10) || 0, -1); return; }
+      var drInc = t.closest("[data-fit-drone-inc]");
+      if (drInc) { stepDroneActive(parseInt(drInc.getAttribute("data-fit-drone-inc"), 10) || 0, 1); return; }
+      var tbLoad = t.closest("[data-fit-tube-load]");
+      if (tbLoad) {
+        loadFighterTube(parseInt(tbLoad.getAttribute("data-fit-tube-load"), 10) || 0, parseInt(tbLoad.getAttribute("data-fit-tube-type"), 10) || 0);
+        return;
+      }
+      var tbClr = t.closest("[data-fit-tube-clear]");
+      if (tbClr) { clearFighterTube(parseInt(tbClr.getAttribute("data-fit-tube-clear"), 10) || 0); return; }
+      var ftrLaunch = t.closest("[data-fit-fighter-launch]");
+      if (ftrLaunch) { launchFighterNext(parseInt(ftrLaunch.getAttribute("data-fit-fighter-launch"), 10) || 0); return; }
+      var ftrRecall = t.closest("[data-fit-fighter-recall]");
+      if (ftrRecall) { recallFighterLast(parseInt(ftrRecall.getAttribute("data-fit-fighter-recall"), 10) || 0); return; }
+      if (t.closest("[data-fit-tubes-clear]")) { clearAllFighterTubes(); return; }
+      if (t.closest("[data-fit-tubes-auto]")) { autoFighterTubes(); return; }
       var abEl = t.closest("[data-fit-ability]");
       if (abEl) {
         var abRow = abEl.closest("[data-fit-rowtype]");
@@ -2976,8 +3128,19 @@ if (typeof module !== "undefined" && module.exports) {
   var searchOpen = false;
   function phoneOn() { return !!(phoneMQ && phoneMQ.matches); }
   function searchButton() {
-    var wb = workbench();
-    return wb ? wb.querySelector("[data-fit-search-btn]") : null;
+    return editor.querySelector("[data-fit-search-btn]");
+  }
+  // Keep the mobile view selector (.fit-mtabs) above #fit-modsearch so
+  // tapping filters in mobile Browse view never shifts the tab bar.
+  function mountPhoneTabs(wb) {
+    var ms = document.getElementById("fit-modsearch");
+    if (!ms || !ms.parentNode) return;
+    var tabs = wb.querySelector(".fit-mtabs");
+    if (!tabs) return;
+    var host = ms.parentNode;
+    var prev = host.querySelector(".fit-mtabs");
+    if (prev && prev !== tabs && prev.parentNode === host) prev.parentNode.removeChild(prev);
+    host.insertBefore(tabs, ms);
   }
   // The open panel rides the top layer (a manual popover) where
   // the browser has one: the page is a size container, so a fixed
@@ -3042,7 +3205,8 @@ if (typeof module !== "undefined" && module.exports) {
     vis(wb.querySelector(".fit-bays"), show.bays);
     vis(wb.querySelector(".fit-stats"), show.stats);
     mountBrowse();
-    var tabs = wb.querySelectorAll("[data-fit-view]");
+    mountPhoneTabs(wb);
+    var tabs = editor.querySelectorAll("[data-fit-view]");
     for (var i = 0; i < tabs.length; i++) {
       var active = on && tabs[i].getAttribute("data-fit-view") === fitView;
       tabs[i].classList.toggle("on", !!active);
@@ -3208,22 +3372,24 @@ if (typeof module !== "undefined" && module.exports) {
   }
   function toggleFull(force) {
     var on = force === undefined ? !isFull() : force;
+    var fsRoot = document.documentElement;
     editor.classList.toggle("fit-full", on);
-    document.documentElement.classList.toggle("fit-full-open", on);
+    fsRoot.classList.toggle("fit-full-open", on);
     syncFullButton();
     closeTip();
     if (on) {
-      var req = editor.requestFullscreen || editor.webkitRequestFullscreen;
-      if (!req) { fullTopLayer(true); return; }
+      fullTopLayer(true);
+      var req = fsRoot.requestFullscreen || fsRoot.webkitRequestFullscreen;
+      if (!req) return;
       try {
-        var pr = req.call(editor);
-        if (pr && pr.then) pr.then(lockEscape, function () { fullTopLayer(true); });
+        var pr = req.call(fsRoot);
+        if (pr && pr.then) pr.then(lockEscape, function () { /* top-layer popover stays active */ });
         else lockEscape();
-      } catch (e) { fullTopLayer(true); }
+      } catch (e) { /* top-layer popover stays active */ }
     } else {
       fullTopLayer(false);
       unlockEscape();
-      if (fullscreenElement() === editor) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      if (fullscreenElement() === fsRoot) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     }
   }
   // In the browser's full screen the browser takes Escape for itself
@@ -3272,6 +3438,17 @@ if (typeof module !== "undefined" && module.exports) {
   function winButton(win) {
     return editor.querySelector('.fit-vcorner[popovertarget="' + win.id + '"]');
   }
+  function statsRightLimit(b, vw, gap, pad) {
+    var stats = editor.querySelector(".fit-stats");
+    if (!stats) return vw - pad;
+    var sr = stats.getBoundingClientRect();
+    // On desktop when stats sits to the right of the anchor, never
+    // overlap the stats column.
+    if (sr.width > 0 && sr.left > b.left) {
+      return Math.min(vw - pad, sr.left - gap);
+    }
+    return vw - pad;
+  }
   function placeWin(win) {
     var slot = winAnchor[win.id] ? editor.querySelector(winAnchor[win.id]) : null;
     var btn = slot || winButton(win);
@@ -3280,38 +3457,59 @@ if (typeof module !== "undefined" && module.exports) {
     win.style.maxHeight = "";
     var w = win.offsetWidth, h = win.offsetHeight, gap = 6, pad = 8;
     var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    if (slot && placeBeside(win, b, w, h, vw, vh, gap, pad)) return;
+    var maxRight = statsRightLimit(b, vw, gap, pad);
+    if (slot && placeBeside(win, b, w, h, vw, vh, gap, pad, maxRight)) return;
     var right = btn.classList.contains("fit-vc-tr") || btn.classList.contains("fit-vc-br");
     var left = right ? b.right - w : b.left;
-    var below = vh - pad - (b.bottom + gap), above = b.top - gap - pad;
-    var top = b.bottom + gap;
-    if (h > below) {
-      if (below >= 240 || below >= above) {
-        // Under the button, scrolling inside what room there is.
-        win.style.maxHeight = Math.floor(below) + "px";
-        h = Math.floor(below);
-      } else {
-        h = Math.min(h, above);
-        win.style.maxHeight = Math.floor(above) + "px";
-        top = b.top - gap - h;
-      }
+    var below = Math.max(0, vh - pad - (b.bottom + gap));
+    var above = Math.max(0, b.top - gap - pad);
+    var sideH = Math.max(0, vh - 2 * pad);
+    var sideLeft = b.left - gap - w;
+    var top;
+
+    if (h <= below) {
+      // Fits cleanly below the button with no scrolling needed.
+      top = b.bottom + gap;
+    } else if (h <= above) {
+      // Fits cleanly above the button with no scrolling needed.
+      top = b.top - gap - h;
+    } else if (sideLeft >= pad && Math.min(h, sideH) > Math.max(below, above) + 40) {
+      // Neither below nor above fits the whole drawer; open to the left
+      // (never to the right over stats) to use the full viewport height.
+      left = sideLeft;
+      h = Math.min(h, sideH);
+      win.style.maxHeight = Math.floor(sideH) + "px";
+      top = Math.max(pad, Math.min(b.top + b.height / 2 - h / 2, vh - h - pad));
+    } else if (above > below) {
+      h = Math.min(h, above);
+      win.style.maxHeight = Math.floor(above) + "px";
+      top = b.top - gap - h;
+    } else {
+      h = Math.min(h, below);
+      win.style.maxHeight = Math.floor(below) + "px";
+      top = b.bottom + gap;
     }
-    left = Math.max(pad, Math.min(left, vw - w - pad));
+    var maxLeft = Math.max(pad, maxRight - w);
+    left = Math.max(pad, Math.min(left, maxLeft));
     top = Math.max(pad, Math.min(top, vh - h - pad));
     win.style.inset = "auto";
     win.style.margin = "0";
     win.style.left = Math.round(left) + "px";
     win.style.top = Math.round(top) + "px";
   }
-  // placeBeside puts a window level with a ring slot, outward from
-  // the ring (right of a slot on its right half), when that side has
-  // the room; false leaves it to the corner rule (under the slot).
-  function placeBeside(win, b, w, h, vw, vh, gap, pad) {
+  // placeBeside puts a window level with a ring slot, preferring the
+  // left side when opening right would overlap the stats column.
+  function placeBeside(win, b, w, h, vw, vh, gap, pad, maxRight) {
     var face = editor.querySelector(".fit-visual");
     var f = face ? face.getBoundingClientRect() : b;
     var rightSide = b.left + b.width / 2 >= f.left + f.width / 2;
     var left = rightSide ? b.right + gap : b.left - gap - w;
-    if (left < pad || left + w > vw - pad) return false;
+    if (left + w > maxRight || left < pad) {
+      // Try the left side before giving up so we never cover stats.
+      var alt = b.left - gap - w;
+      if (alt >= pad && alt + w <= maxRight) left = alt;
+      else return false;
+    }
     h = Math.min(h, vh - 2 * pad);
     win.style.maxHeight = Math.floor(h) + "px";
     var top = Math.max(pad, Math.min(b.top + b.height / 2 - h / 2, vh - h - pad));
@@ -3321,13 +3519,16 @@ if (typeof module !== "undefined" && module.exports) {
     win.style.top = Math.round(top) + "px";
     return true;
   }
-  function reopenWins(ids) {
-    ids.forEach(function (id) {
+  function reopenWins(entries) {
+    entries.forEach(function (entry) {
+      var id = typeof entry === "string" ? entry : entry.id;
+      var scroll = typeof entry === "object" && entry ? (entry.scroll || 0) : 0;
       var w = document.getElementById(id);
       if (w && w.showPopover && !w.matches(":popover-open")) {
         try { w.showPopover(); } catch (e) { return; /* not a popover here */ }
         placeWin(w);
         w.classList.add("is-placed");
+        if (scroll) w.scrollTop = scroll;
       }
     });
   }
@@ -3365,7 +3566,7 @@ if (typeof module !== "undefined" && module.exports) {
     escClosesLayer = !!(typing || openLayer());
   }, true);
   function onFullChange() {
-    if (fullscreenElement() === editor) { fullViaAPI = true; return; }
+    if (fullscreenElement() === document.documentElement) { fullViaAPI = true; return; }
     if (fullViaAPI) { fullViaAPI = false; if (isFull()) toggleFull(false); }
   }
   document.addEventListener("fullscreenchange", onFullChange);
@@ -3419,7 +3620,11 @@ if (typeof module !== "undefined" && module.exports) {
   document.addEventListener("evesynapse:content-ready", function () {
     if (!document.body.contains(editor) && document.documentElement.classList.contains("fit-full-open")) {
       document.documentElement.classList.remove("fit-full-open");
-      if (fullscreenElement() === editor) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      unlockEscape();
+      var fe = fullscreenElement();
+      if (fe === editor || fe === document.documentElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      }
     }
   });
 

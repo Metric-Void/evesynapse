@@ -442,13 +442,15 @@ func BuildCSVRows(ctx context.Context, deps module.Deps, limit int) ([]ideas.Row
 			if e.TrueValue.Valid && e.TrueValue.Float64 > 0 && c.s.BestSell > 0 {
 				c.contractGapPct = (e.TrueValue.Float64 - c.s.BestSell) / c.s.BestSell * 100
 			}
-			if e.Mark > 0 {
-				if vt, ok := markethistory.ReadValueTrend(e.Mark, e.TradedAvg7d, e.TradedAvg30d, e.MaTrendPct, e.Swing30d); ok && vt.HasTrend {
-					c.signal = vt.Label
-					c.trendPct = vt.Trend
-					c.vsValuePct = vt.Gap
-					c.hasTrend = true
+			if e.Signal != "" && e.VsValuePct.Valid {
+				c.signal = e.Signal
+				if e.MaTrendPct.Valid {
+					c.trendPct = e.MaTrendPct.Float64
+				} else if e.TradedAvg7d > 0 && e.TradedAvg30d > 0 {
+					c.trendPct = (e.TradedAvg7d - e.TradedAvg30d) / e.TradedAvg30d * 100
 				}
+				c.vsValuePct = e.VsValuePct.Float64
+				c.hasTrend = true
 			}
 		}
 		if c.s.BestSell > 0 {

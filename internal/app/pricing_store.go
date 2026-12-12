@@ -169,6 +169,7 @@ func (s *priceStore) patchMicrostructure(regionID int64, items []pricing.ItemPri
 			merged := p
 			merged.SellRef = existing.SellRef
 			merged.Mark = existing.Mark
+			merged.MarkUnconstrained = existing.UnconstrainedMark()
 			if merged.SellRef > 0 && merged.BuyRef > merged.SellRef {
 				if merged.RawBestBuy > 0 && merged.RawBestBuy <= merged.SellRef {
 					merged.BuyRef = merged.RawBestBuy
@@ -207,6 +208,7 @@ func (s *priceStore) patchFallback(items []pricing.ItemPrice, ownStaleCutoff tim
 				}
 				merged.SellRef = p.SellRef
 				merged.Mark = p.Mark
+				merged.MarkUnconstrained = p.UnconstrainedMark()
 				merged.NoMarket = true
 				merged.Evidence = p.Evidence
 				merged.Samples = p.Samples
@@ -1403,41 +1405,43 @@ func upsertItemPricesTx(ctx context.Context, qtx *db.Queries, regionID int64, it
 		chunk := items[start:min(start+sweepBatchSize, len(items))]
 		n := len(chunk)
 		p := db.UpsertMarketItemPricesParams{
-			RegionID:       regionID,
-			TypeIds:        make([]int64, n),
-			Buys:           make([]float64, n),
-			Sells:          make([]float64, n),
-			Marks:          make([]float64, n),
-			RawBestBuys:    make([]float64, n),
-			RawBestSells:   make([]float64, n),
-			AskBests:       make([]float64, n),
-			BidBests:       make([]float64, n),
-			Asks:           make([]float64, n),
-			Bids:           make([]float64, n),
-			AskNearVols:    make([]int64, n),
-			BidNearVols:    make([]int64, n),
-			AskNearOrders:  make([]int32, n),
-			BidNearOrders:  make([]int32, n),
-			HSells:         make([]float64, n),
-			HBuys:          make([]float64, n),
-			HMids:          make([]float64, n),
-			FlowAlphas:     make([]float64, n),
-			SellTrusts:     make([]float64, n),
-			BuyTrusts:      make([]float64, n),
-			SellNearOrders: make([]int32, n),
-			BuyNearOrders:  make([]int32, n),
-			DailyVolumes:   make([]float64, n),
-			Confidences:    make([]string, n),
-			Sources:        make([]string, n),
-			NoMarkets:      make([]bool, n),
-			Seededs:        make([]bool, n),
-			UpdatedAt:      now.UTC(),
+			RegionID:           regionID,
+			TypeIds:            make([]int64, n),
+			Buys:               make([]float64, n),
+			Sells:              make([]float64, n),
+			Marks:              make([]float64, n),
+			MarkUnconstraineds: make([]float64, n),
+			RawBestBuys:        make([]float64, n),
+			RawBestSells:       make([]float64, n),
+			AskBests:           make([]float64, n),
+			BidBests:           make([]float64, n),
+			Asks:               make([]float64, n),
+			Bids:               make([]float64, n),
+			AskNearVols:        make([]int64, n),
+			BidNearVols:        make([]int64, n),
+			AskNearOrders:      make([]int32, n),
+			BidNearOrders:      make([]int32, n),
+			HSells:             make([]float64, n),
+			HBuys:              make([]float64, n),
+			HMids:              make([]float64, n),
+			FlowAlphas:         make([]float64, n),
+			SellTrusts:         make([]float64, n),
+			BuyTrusts:          make([]float64, n),
+			SellNearOrders:     make([]int32, n),
+			BuyNearOrders:      make([]int32, n),
+			DailyVolumes:       make([]float64, n),
+			Confidences:        make([]string, n),
+			Sources:            make([]string, n),
+			NoMarkets:          make([]bool, n),
+			Seededs:            make([]bool, n),
+			UpdatedAt:          now.UTC(),
 		}
 		for i, it := range chunk {
 			p.TypeIds[i] = int64(it.TypeID)
 			p.Buys[i] = it.BuyRef
 			p.Sells[i] = it.SellRef
 			p.Marks[i] = it.Mark
+			p.MarkUnconstraineds[i] = it.UnconstrainedMark()
 			p.RawBestBuys[i] = it.RawBestBuy
 			p.RawBestSells[i] = it.RawBestSell
 			p.AskBests[i] = it.AskBest
@@ -1559,36 +1563,37 @@ func dbItemPriceToPricing(r db.MarketItemPrice) pricing.ItemPrice {
 		evidence = pricing.EvidenceEstimate
 	}
 	return pricing.ItemPrice{
-		RegionID:       int32(r.RegionID),
-		TypeID:         int32(r.TypeID),
-		BuyRef:         r.Buy,
-		SellRef:        r.Sell,
-		Mark:           r.Mark,
-		RawBestBuy:     r.RawBestBuy,
-		RawBestSell:    r.RawBestSell,
-		AskBest:        r.AskBest,
-		BidBest:        r.BidBest,
-		Ask:            r.Ask,
-		Bid:            r.Bid,
-		AskNearVol:     r.AskNearVol,
-		BidNearVol:     r.BidNearVol,
-		AskNearOrders:  int(r.AskNearOrders),
-		BidNearOrders:  int(r.BidNearOrders),
-		HSell:          r.HSell,
-		HBuy:           r.HBuy,
-		HMid:           r.HMid,
-		FlowAlpha:      r.FlowAlpha,
-		SellTrust:      r.SellTrust,
-		BuyTrust:       r.BuyTrust,
-		SellNearOrders: int(r.SellNearOrders),
-		BuyNearOrders:  int(r.BuyNearOrders),
-		DailyVolume14d: r.DailyVolume14d,
-		Confidence:     r.Confidence,
-		Source:         r.Source,
-		Evidence:       evidence,
-		NoMarket:       r.NoMarket || r.Source == pricing.SourceContractHistory,
-		Seeded:         r.Seeded,
-		UpdatedAt:      r.UpdatedAt.UTC(),
+		RegionID:          int32(r.RegionID),
+		TypeID:            int32(r.TypeID),
+		BuyRef:            r.Buy,
+		SellRef:           r.Sell,
+		Mark:              r.Mark,
+		MarkUnconstrained: r.MarkUnconstrained,
+		RawBestBuy:        r.RawBestBuy,
+		RawBestSell:       r.RawBestSell,
+		AskBest:           r.AskBest,
+		BidBest:           r.BidBest,
+		Ask:               r.Ask,
+		Bid:               r.Bid,
+		AskNearVol:        r.AskNearVol,
+		BidNearVol:        r.BidNearVol,
+		AskNearOrders:     int(r.AskNearOrders),
+		BidNearOrders:     int(r.BidNearOrders),
+		HSell:             r.HSell,
+		HBuy:              r.HBuy,
+		HMid:              r.HMid,
+		FlowAlpha:         r.FlowAlpha,
+		SellTrust:         r.SellTrust,
+		BuyTrust:          r.BuyTrust,
+		SellNearOrders:    int(r.SellNearOrders),
+		BuyNearOrders:     int(r.BuyNearOrders),
+		DailyVolume14d:    r.DailyVolume14d,
+		Confidence:        r.Confidence,
+		Source:            r.Source,
+		Evidence:          evidence,
+		NoMarket:          r.NoMarket || r.Source == pricing.SourceContractHistory,
+		Seeded:            r.Seeded,
+		UpdatedAt:         r.UpdatedAt.UTC(),
 	}
 }
 

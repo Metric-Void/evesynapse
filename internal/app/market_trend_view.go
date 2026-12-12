@@ -224,7 +224,12 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 		view.BuySideEmpty = pricing.BuySideEmpty(ip)
 	}
 	view.Sides = []statSideRow{sell, buy}
-	var swing sql.NullFloat64
+	var (
+		swing   sql.NullFloat64
+		sig     string
+		vsValue sql.NullFloat64
+		valBand sql.NullFloat64
+	)
 	if mv, err := app.queries.ListMarketValueMovesForTypes(ctx, db.ListMarketValueMovesForTypesParams{
 		RegionID: own.RegionID, TypeIds: []int64{item.TypeID},
 	}); err != nil {
@@ -232,6 +237,7 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 	} else if len(mv) > 0 {
 		view.ValueChg1, view.ValueChg7, view.ValueChg30 = newTrendFigure(mv[0].Chg1d), newTrendFigure(mv[0].Chg7d), newTrendFigure(mv[0].Chg30d)
 		swing = mv[0].Swing30d
+		sig, vsValue, valBand = mv[0].Signal, mv[0].VsValuePct, mv[0].ValueBand
 		view.Sides[0].Chg1, view.Sides[0].Chg7, view.Sides[0].Chg30 = newTrendFigure(mv[0].AskChg1d), newTrendFigure(mv[0].AskChg7d), newTrendFigure(mv[0].AskChg30d)
 		view.Sides[1].Chg1, view.Sides[1].Chg7, view.Sides[1].Chg30 = newTrendFigure(mv[0].BidChg1d), newTrendFigure(mv[0].BidChg7d), newTrendFigure(mv[0].BidChg30d)
 		if swing.Valid {
@@ -242,12 +248,10 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 	view.HoldDays = own.MoverHoldDays
 	if hasIP && ip.Mark > 0 {
 		view.ValueNow = esi.FormatISK(ip.Mark)
-		if vt, ok := markethistory.ReadValueTrend(ip.Mark, own.TradedAvg7d, own.TradedAvg30d, own.MaTrendPct, swing); ok {
-			view.Signal = vt.Label
-			view.VsValue = newTrendFigure(sql.NullFloat64{Float64: vt.Gap, Valid: true})
-		}
-		view.Read = marketRead(ip.Mark, own.TradedAvg7d, own.TradedAvg30d, ip.AskBest, own.MaTrendPct, swing,
-			pricing.BuySideEmpty(ip), own.AvgDailyVolume30d)
+		view.Signal = sig
+		view.VsValue = newTrendFigure(vsValue)
+		view.Read = marketRead(ip.UnconstrainedMark(), own.TradedAvg7d, own.TradedAvg30d, ip.AskBest, own.MaTrendPct, swing,
+			sig, vsValue, valBand, pricing.BuySideEmpty(ip), own.AvgDailyVolume30d)
 	}
 	view.HistoryDays = own.HistoryDays
 	if own.AvgDailyVolume30d > 0 {
@@ -293,11 +297,15 @@ func (app *Application) attachStatPack(ctx context.Context, item *marketItem, vi
 // (30d)), the estimated value as the anchor (recent trades against
 // it), the Best Sell against both, and the risk (volatility, buyers,
 // volume). "" when there is no trade history to read.
-func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFloat64, noBuyers bool, dailyVol float64) string {
-	vt, ok := markethistory.ReadValueTrend(value, vwap7, vwap30, trend, swing)
-	if !ok {
+func marketRead(value, vwap7, vwap30, bestSell float64, trend, swing sql.NullFloat64, signal string, vsValue, valueBand sql.NullFloat64, noBuyers bool, dailyVol float64) string {
+	if !vsValue.Valid || !valueBand.Valid {
 		return ""
 	}
+	tr := trend.Float64
+	if !trend.Valid && vwap7 > 0 && vwap30 > 0 {
+		tr = (vwap7 - vwap30) / vwap30 * 100
+	}
+	vt := markethistory.ValueTrend{Label: signal, Trend: tr, Gap: vsValue.Float64, Band: valueBand.Float64, HasTrend: signal != ""}
 	anchor := "the estimated value is in line with VWAP (7d)"
 	switch {
 	case vt.Gap > vt.Band:

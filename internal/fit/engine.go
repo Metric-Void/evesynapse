@@ -830,6 +830,38 @@ type ItemInput struct {
 	// whole set (FighterAbilitiesOn resolves one); nil is the
 	// fighter type's defaults. Ignored for anything else.
 	Abilities []string
+	// Active is how many instances are explicitly deployed (drones in
+	// space, or fighter squadrons launched). nil means automatic:
+	// launch as many as bandwidth/tubes/slots allow.
+	Active *int
+	// Tubes lists the 1-based fighter launch tube numbers assigned to
+	// this fighter type. Empty uses automatic tube order.
+	Tubes []int
+}
+
+// DroneLine is one drone type's deployment report: how many are
+// carried, how many are flying in space, per-drone bandwidth, and
+// the DPS the active drones deal.
+type DroneLine struct {
+	TypeID    int64
+	Carried   int
+	Active    int
+	Bandwidth float64
+	DPS       float64
+}
+
+// FighterTube is one launch tube on a carrier, supercarrier, or
+// structure: 1-based Tube number, the fighter type loaded (0 when
+// empty), squadron class/size/launched count, abilities, and DPS.
+type FighterTube struct {
+	Tube         int
+	TypeID       int64
+	Class        string
+	SquadronSize int
+	Launched     int
+	Abilities    []string
+	DPS          float64
+	Volley       float64
 }
 
 // ChargeClip is one module's loaded clip: the charge, how many
@@ -1030,6 +1062,7 @@ type Result struct {
 	DroneBandwidth     float64
 	DroneBayUsed       float64 // m3 of fitted drones
 	DroneBayCapacity   float64 // m3
+	DroneLines         []DroneLine
 
 	CapacitorCapacity     float64
 	CapacitorPeakRecharge float64 // GJ/s at the curve's peak
@@ -1117,6 +1150,7 @@ type Result struct {
 	FighterSalvoSeconds   float64 // the longest salvo cycle among them
 	FighterStandup        bool    // the slots are a structure's standup slots
 	FighterLines          []FighterLine
+	FighterTubesList      []FighterTube
 
 	// Capacitor warfare: neutralizer and nosferatu drain, per
 	// cycle and per second, from fitted modules.
@@ -1289,6 +1323,8 @@ type entity struct {
 	instances int
 	state     string   // module state, "" for other kinds
 	abilities []string // a fighter's switched-on abilities
+	active    *int     // explicit deployed count (nil = auto)
+	tubes     []int    // explicit 1-based fighter launch tubes
 	// chargeType is a module line's own charge (ItemInput.Charge);
 	// charge is the charge entity it loads, nil when none.
 	chargeType int64

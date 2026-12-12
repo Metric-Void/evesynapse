@@ -1429,6 +1429,11 @@ var pgSDEBlueprintActivitiesSchema string
 //
 //go:embed schema_pg/244_skill_templates.sql
 var pgSkillTemplatesSchema string
+// Step 245: unconstrained Estimated Value (mark_unconstrained) on
+// market_item_prices and market_region_stats_daily for Trends.
+//
+//go:embed schema_pg/245_mark_unconstrained.sql
+var pgMarkUnconstrainedSchema string
 
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
@@ -1701,6 +1706,7 @@ func schemaSteps() []schemaStep {
 		{242, "market_maintenance", pgMarketMaintenanceSchema, ""},
 		{243, "sde_blueprint_activities", pgSDEBlueprintActivitiesSchema, ""},
 		{244, "skill_templates", pgSkillTemplatesSchema, ""},
+		{245, "mark_unconstrained", pgMarkUnconstrainedSchema, ""},
 	}
 }
 
@@ -1757,6 +1763,14 @@ func applySchemaStep(ctx context.Context, conn *sql.DB, step schemaStep) error {
 	// Move those records before checking the first reused version, under
 	// the same lock, so neither the fork nor upstream steps are skipped.
 	if step.version == 237 {
+		// Upstream also used 241; relocate its record before the fork's
+		// older records are moved into their current slots.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE schema_migrations SET version = 245
+			WHERE version = 241 AND name = 'mark_unconstrained'
+		`); err != nil {
+			return fmt.Errorf("renumber upstream migration: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE schema_migrations AS m
 			SET version = renumbered.new_version

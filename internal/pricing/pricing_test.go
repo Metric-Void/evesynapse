@@ -602,3 +602,42 @@ func TestSupercapAndATShipThinBookContractHandoff(t *testing.T) {
 		t.Fatalf("Erebus resolved = %+v, want contract_history Sell=142.58B Buy=1.36B", erebusResolved)
 	}
 }
+
+func TestMarkUnconstrainedBeforeBookClamp(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	anchor := &HistoryAnchor{
+		RegionID:        10000002,
+		TypeID:          34,
+		HSell:           120,
+		HBuy:            110,
+		HMid:            115,
+		MadLogSell:      0.03,
+		MadLogBuy:       0.03,
+		DailyVolume14d:  500,
+		FlowAlpha:       0.5,
+		LastHistoryDate: now.AddDate(0, 0, -1),
+	}
+	// A single thin live ask at 100 sits below the 115 history midpoint:
+	// Mark clamps to AskBest (100), while MarkUnconstrained preserves the
+	// pre-clamp value above 100 for Trends.
+	hub := BuyTarget{StationID: HubStations[10000002], SystemID: 30000142, Systems: HubScope(10000002)}
+	sells := []Order{{Price: 100, VolumeRemain: 5, LocationID: HubStations[10000002], SystemID: 30000142, Duration: 90}}
+	buys := []Order{{Price: 95, VolumeRemain: 500, LocationID: HubStations[10000002], SystemID: 30000142, Duration: 90, IsBuy: true, Range: "station"}}
+
+	got, ok := ComputeItemPrice(10000002, 34, sells, buys, anchor, nil, hub, now)
+	if !ok {
+		t.Fatal("ComputeItemPrice returned !ok")
+	}
+	if got.Mark != 100 {
+		t.Fatalf("Mark = %.4f, want 100 (clamped to AskBest)", got.Mark)
+	}
+	if got.MarkUnconstrained <= got.Mark {
+		t.Fatalf("MarkUnconstrained = %.4f, want > Mark (%.4f)", got.MarkUnconstrained, got.Mark)
+	}
+	if got.UnconstrainedMark() != got.MarkUnconstrained {
+		t.Fatalf("UnconstrainedMark() = %.4f, want %.4f", got.UnconstrainedMark(), got.MarkUnconstrained)
+	}
+	if fallback := (ItemPrice{Mark: 42}).UnconstrainedMark(); fallback != 42 {
+		t.Fatalf("zero MarkUnconstrained fallback = %.4f, want 42", fallback)
+	}
+}

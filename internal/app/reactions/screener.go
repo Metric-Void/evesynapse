@@ -140,7 +140,7 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 		for _, f := range p.g.formulas {
 			outputs[f.ProductTypeID] = true
 		}
-		in, out, prices := p.unitPrices(ctx, p.g.typeIDs(), outputs)
+		in, out, _ := p.unitPrices(ctx, p.g.typeIDs(), outputs)
 		pr := p.pricing(ctx, in, out)
 		demand := reactionDemand(ctx, p.deps, p.RegionID, p.g)
 		tf := fac.TimeFactor(p.Level)
@@ -215,10 +215,8 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 				row.Share = groupedPct(dm.ShareOf7dPct) + " of 7d volume"
 				row.Sellable = dm.ShareOf7dPct <= 100
 			}
-			if ip, ok := prices[f.ProductTypeID]; ok {
-				if vt, ok := markethistory.ReadValueTrend(ip.Mark, d.TradedAvg7d, d.TradedAvg30d, d.MaTrendPct, d.Volatility30d); ok && vt.Label != "" {
-					row.Trend, row.TrendKey = vt.Label, trendKey(vt.Label)
-				}
+			if d.Signal != "" {
+				row.Trend, row.TrendKey = d.Signal, trendKey(d.Signal)
 			}
 			built = append(built, row)
 		}

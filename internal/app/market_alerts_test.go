@@ -400,7 +400,7 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 	// own value-moves pass.
 	one := func(v float64) []float64 { return []float64{v} }
 	if err := q.UpsertMarketItemPrices(ctx, db.UpsertMarketItemPricesParams{
-		RegionID: 10000002, TypeIds: []int64{34}, Buys: one(10.6), Sells: one(10.8), Marks: one(10.8),
+		RegionID: 10000002, TypeIds: []int64{34}, Buys: one(10.6), Sells: one(10.8), Marks: one(10.8), MarkUnconstraineds: one(10.8),
 		RawBestBuys: one(10.6), RawBestSells: one(10.8), HSells: one(10.8), HBuys: one(10.6), HMids: one(10.7),
 		FlowAlphas: one(0.5), SellTrusts: one(0.5), BuyTrusts: one(0.5), SellNearOrders: []int32{3}, BuyNearOrders: []int32{3},
 		DailyVolumes: one(5000), Confidences: []string{"medium"}, Sources: []string{"region_microstructure"}, UpdatedAt: now,
@@ -412,6 +412,7 @@ func seedMarketSignals(t *testing.T, q *db.Queries, userID int64, undercutOrders
 	}
 	if _, err := q.RefreshMarketValueMoves(ctx, db.RefreshMarketValueMovesParams{
 		RegionID: 10000002, Today: now, TypeIds: []int64{34}, Now: now,
+		TrendMin: markethistory.ValueTrendMinimum, BandFloor: markethistory.ValueBandFloor, BandNoVol: markethistory.ValueBandNoVol,
 	}); err != nil {
 		t.Fatalf("seed value moves: %v", err)
 	}

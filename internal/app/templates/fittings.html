@@ -114,6 +114,7 @@
     <div class="fit-famchips" id="fit-famchips" role="group" aria-label="What to list">
       {{$ship := .FitEditor.Sim.HasShip}}<button type="button" data-fam="ship"{{if not $ship}} class="on"{{end}} aria-pressed="{{if $ship}}false{{else}}true{{end}}">{{if .FitEditor.Anonymous}}Hulls{{else}}Hulls and fits{{end}}</button><button type="button" data-fam="module"{{if $ship}} class="on"{{end}} aria-pressed="{{if $ship}}true{{else}}false{{end}}">Modules</button><button type="button" data-fam="charge" aria-pressed="false">Charges</button><button type="button" data-fam="drone" aria-pressed="false">Drones</button><button type="button" data-fam="implant" aria-pressed="false">Implants</button><button type="button" data-fam="any" aria-pressed="false">Cargo</button>
     </div>
+    <span class="fit-filter-sep" aria-hidden="true"></span>
     <div class="fit-famchips fit-slotchips" id="fit-slotchips" role="group" aria-label="Slot"{{if not .FitEditor.Sim.HasShip}} hidden{{end}}>
       <button type="button" data-fam="module" class="on" aria-pressed="true">All</button><button type="button" data-fam="high" aria-pressed="false">High</button><button type="button" data-fam="medium" aria-pressed="false">Mid</button><button type="button" data-fam="low" aria-pressed="false">Low</button><button type="button" data-fam="rig" aria-pressed="false">Rigs</button><button type="button" data-fam="subsystem" aria-pressed="false" hidden>Subs</button>
     </div>

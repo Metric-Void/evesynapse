@@ -5,9 +5,12 @@
 -- name: ListReactionDemand :many
 -- The stored 7-day traded figures for a set of types in one region:
 -- daily volume and ISK traded, the VWAPs and trend for the value read.
-SELECT type_id, avg_vol_7d, isk_traded_7d, traded_avg_7d, traded_avg_30d, ma_trend_pct, volatility_30d
-FROM market_region_stats
-WHERE region_id = sqlc.arg(region_id) AND type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+SELECT s.type_id, s.avg_vol_7d, s.isk_traded_7d, s.traded_avg_7d, s.traded_avg_30d, s.ma_trend_pct,
+       COALESCE(v.swing_30d, s.volatility_30d) AS volatility_30d,
+       COALESCE(v.signal, '')::text AS signal, v.vs_value_pct, v.value_band
+FROM market_region_stats s
+LEFT JOIN market_value_moves v ON v.region_id = s.region_id AND v.type_id = s.type_id
+WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 -- name: ListUserIndustryFacilities :many
 SELECT id, user_id, name, structure_id, system_id, hull_type_id, activity, me_rig, te_rig,
        facility_tax_pct, sci_override_pct, is_default, created_at, updated_at

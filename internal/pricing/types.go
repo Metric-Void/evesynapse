@@ -167,9 +167,15 @@ type ItemPrice struct {
 	// Mark is the value (worth): the book and history midpoint, leaning
 	// toward trades on wide books, then held inside the live hub spread
 	// [BidBest, AskBest] (ClampMarkToBook).
-	Mark        float64
-	RawBestBuy  float64 // Filtered live highest buy, whole region (trap checks)
-	RawBestSell float64 // Filtered live lowest sell, whole region (trap checks)
+	Mark float64
+	// MarkUnconstrained is Mark before ClampMarkToBook holds it inside
+	// the live hub spread [BidBest, AskBest]. Trends and value-move
+	// tracking read this so thin live orders on the hub book do not
+	// distort daily closes or trend calculations. Zero on legacy or
+	// fallback rows means equal to Mark (see UnconstrainedMark).
+	MarkUnconstrained float64
+	RawBestBuy        float64 // Filtered live highest buy, whole region (trap checks)
+	RawBestSell       float64 // Filtered live lowest sell, whole region (trap checks)
 	// The executable prices, from the hub scope (HubSystems) with bait
 	// buy orders removed (min_volume above the fill target, or a range
 	// that does not reach the hub). AskBest and BidBest are the best
@@ -208,6 +214,14 @@ type ItemPrice struct {
 	Seeded    bool
 	Note      string // plain-English basis (e.g. "from 14 likely sales", "estimated from BPO + research time")
 	UpdatedAt time.Time
+}
+
+// UnconstrainedMark returns MarkUnconstrained when set, else Mark.
+func (p ItemPrice) UnconstrainedMark() float64 {
+	if p.MarkUnconstrained > 0 {
+		return p.MarkUnconstrained
+	}
+	return p.Mark
 }
 
 // BlueprintKey identifies one blueprint variant for valuation.

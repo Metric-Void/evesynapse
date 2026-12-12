@@ -9,10 +9,51 @@ import (
 // FitFighterChip is a fighter line's launch report and its ability
 // switches, shown under the line in the Fighters bay.
 type FitFighterChip struct {
-	Note      string // how many squadrons launch, and why any stay behind
-	Held      bool   // some of the line stays in the hangar
-	DPS       string // the launched squadrons' damage, "" when none
-	Abilities []FitFighterAbility
+	Class      string // "light", "support" or "heavy"
+	ClassLabel string // "Light", "Support" or "Heavy"
+	Squadrons  int    // squadrons currently in launch tubes
+	Reserve    int    // fighters remaining in the hangar
+	CanLaunch  bool   // an open tube + class slot + spare fighters are available
+	Note       string // how many squadrons launch, and why any stay behind
+	Held       bool   // some of the line stays in the hangar
+	DPS        string // the launched squadrons' damage, "" when none
+	Abilities  []FitFighterAbility
+}
+
+// FitFighterDeck is the specialized launch-tube console shown above
+// the fighter hangar on carriers, supercarriers, and structures.
+type FitFighterDeck struct {
+	Tubes    []FitFighterTube
+	Options  []FitFighterOption // hangar squadrons ready to load into an empty tube
+	Launched int
+	Total    int
+	ReadOnly bool
+}
+
+// FitFighterTube is one numbered launch tube in FitFighterDeck.
+type FitFighterTube struct {
+	Tube         int
+	Label        string // "01", "02", ...
+	TypeID       int64
+	Name         string
+	Class        string // "light", "support", "heavy"
+	ClassLabel   string // "Light", "Support", "Heavy"
+	Launched     int
+	SquadronSize int
+	Partial      bool
+	DPS          string
+	Abilities    []FitFighterAbility
+}
+
+// FitFighterOption is a hangar fighter type that can still launch at
+// least one more squadron into an open tube.
+type FitFighterOption struct {
+	TypeID     int64
+	Name       string
+	Class      string
+	ClassLabel string
+	Avail      int
+	SquadSize  int
 }
 
 // FitFighterAbility is one ability switch on a fighter line.
@@ -76,6 +117,59 @@ func sanitizeFighterAbilities(it *FitDocItem) {
 }
 
 var fitFighterClassNames = map[string]string{"light": "light", "support": "support", "heavy": "heavy"}
+var fitFighterClassLabels = map[string]string{"light": "Light", "support": "Support", "heavy": "Heavy"}
+
+// ApplyFighterTubes attaches explicit 1-based launch tube assignments
+// from FitDoc.FighterTubes onto the fighter ItemInputs. When tubes is
+// empty/nil, items stay in auto-launch mode.
+func ApplyFighterTubes(items []fit.ItemInput, snap *fit.Snapshot, tubes []int64) {
+	if snap == nil || len(tubes) == 0 {
+		return
+	}
+	byType := make(map[int64][]int, len(tubes))
+	for i, tid := range tubes {
+		if tid > 0 {
+			byType[tid] = append(byType[tid], i+1)
+		}
+	}
+	for i := range items {
+		if FitSlotFamilyOf(snap, items[i].TypeID) != FitFamilyFighter {
+			continue
+		}
+		ts := byType[items[i].TypeID]
+		items[i].Tubes = ts
+		n := len(ts)
+		items[i].Active = &n
+	}
+}
+
+func fighterClassHasRoom(res *fit.Result, class string) bool {
+	if res == nil || res.SquadronsLaunched >= res.FighterTubes {
+		return false
+	}
+	switch class {
+	case "heavy":
+		return res.FighterHeavyUsed < res.FighterHeavySlots
+	case "support":
+		return res.FighterSupportUsed < res.FighterSupportSlots
+	default:
+		return res.FighterLightUsed < res.FighterLightSlots
+	}
+}
+
+func fighterAbilityViews(snap *fit.Snapshot, typeID int64, active []string) []FitFighterAbility {
+	on := map[string]bool{}
+	for _, k := range active {
+		on[k] = true
+	}
+	var out []FitFighterAbility
+	for _, a := range fit.FighterAbilities(snap, typeID) {
+		out = append(out, FitFighterAbility{
+			Key: a.Key, Name: a.Name, On: on[a.Key], Default: a.Default, Damage: a.Damage, Prop: fitFighterProp[a.Key],
+		})
+	}
+	return out
+}
 
 // fitFighterChip builds a fighter line's report from the engine's
 // launch report; nil when the engine has no line for the type.
@@ -93,7 +187,18 @@ func fitFighterChip(res *fit.Result, snap *fit.Snapshot, typeID int64) *FitFight
 	if line == nil {
 		return nil
 	}
-	chip := &FitFighterChip{Held: line.Held != ""}
+	reserve := line.Carried - line.Launched
+	if reserve < 0 {
+		reserve = 0
+	}
+	chip := &FitFighterChip{
+		Class:      line.Class,
+		ClassLabel: fitFighterClassLabels[line.Class],
+		Squadrons:  line.Squadrons,
+		Reserve:    reserve,
+		CanLaunch:  reserve > 0 && line.Held != fit.FighterNoSlots && fighterClassHasRoom(res, line.Class),
+		Held:       line.Held != "",
+	}
 	class := fitFighterClassNames[line.Class]
 	squads := "squadrons"
 	if line.Squadrons == 1 {
@@ -109,11 +214,15 @@ func fitFighterChip(res *fit.Result, snap *fit.Snapshot, typeID int64) *FitFight
 		why = "every launch tube is in use"
 	}
 	switch {
-	case line.Squadrons == 0:
+	case line.Squadrons == 0 && why != "":
 		chip.Note = "Stays in the hangar: " + why
+	case line.Squadrons == 0:
+		chip.Note = fmt.Sprintf("In hangar (%d per squadron)", line.SquadronSize)
 	case line.Held != "":
-		chip.Note = fmt.Sprintf("%d %s of %d launched, %d stay in the hangar: %s",
-			line.Squadrons, squads, line.SquadronSize, line.Carried-line.Launched, why)
+		chip.Note = fmt.Sprintf("%d %s of %d launched, %d in hangar: %s",
+			line.Squadrons, squads, line.SquadronSize, reserve, why)
+	case reserve > 0:
+		chip.Note = fmt.Sprintf("%d %s in tubes · %d in reserve", line.Squadrons, squads, reserve)
 	default:
 		chip.Note = fmt.Sprintf("%d %s of %d launched", line.Squadrons, squads, line.SquadronSize)
 		if rem := line.Launched % line.SquadronSize; rem != 0 {
@@ -123,16 +232,58 @@ func fitFighterChip(res *fit.Result, snap *fit.Snapshot, typeID int64) *FitFight
 	if line.DPS > 0 {
 		chip.DPS = FitFmt0(line.DPS) + " DPS"
 	}
-	on := map[string]bool{}
-	for _, k := range line.Abilities {
-		on[k] = true
-	}
-	for _, a := range fit.FighterAbilities(snap, typeID) {
-		chip.Abilities = append(chip.Abilities, FitFighterAbility{
-			Key: a.Key, Name: a.Name, On: on[a.Key], Default: a.Default, Damage: a.Damage, Prop: fitFighterProp[a.Key],
-		})
-	}
+	chip.Abilities = fighterAbilityViews(snap, typeID, line.Abilities)
 	return chip
+}
+
+// FitFighterDeckView builds the launch-tube console model from the
+// engine result; nil when the hull has no fighter tubes.
+func FitFighterDeckView(res *fit.Result, snap *fit.Snapshot, nameOf func(int64) string, readOnly bool) *FitFighterDeck {
+	if res == nil || res.FighterTubes <= 0 {
+		return nil
+	}
+	deck := &FitFighterDeck{
+		Launched: res.SquadronsLaunched,
+		Total:    res.FighterTubes,
+		ReadOnly: readOnly,
+	}
+	for _, t := range res.FighterTubesList {
+		ft := FitFighterTube{
+			Tube:         t.Tube,
+			Label:        fmt.Sprintf("%02d", t.Tube),
+			TypeID:       t.TypeID,
+			Class:        t.Class,
+			ClassLabel:   fitFighterClassLabels[t.Class],
+			Launched:     t.Launched,
+			SquadronSize: t.SquadronSize,
+			Partial:      t.TypeID > 0 && t.Launched < t.SquadronSize,
+		}
+		if t.TypeID > 0 {
+			ft.Name = nameOf(t.TypeID)
+			if t.DPS > 0 {
+				ft.DPS = FitFmt0(t.DPS) + " DPS"
+			}
+			ft.Abilities = fighterAbilityViews(snap, t.TypeID, t.Abilities)
+		}
+		deck.Tubes = append(deck.Tubes, ft)
+	}
+	if !readOnly {
+		for _, l := range res.FighterLines {
+			avail := l.Carried - l.Launched
+			if avail <= 0 || l.Held == fit.FighterNoSlots || !fighterClassHasRoom(res, l.Class) {
+				continue
+			}
+			deck.Options = append(deck.Options, FitFighterOption{
+				TypeID:     l.TypeID,
+				Name:       nameOf(l.TypeID),
+				Class:      l.Class,
+				ClassLabel: fitFighterClassLabels[l.Class],
+				Avail:      avail,
+				SquadSize:  l.SquadronSize,
+			})
+		}
+	}
+	return deck
 }
 
 // FitFighterLimits lists the Fighters bay's limits: launch tubes,

@@ -43,6 +43,7 @@ func ResolveFallback(in FallbackInputs, now time.Time) (ItemPrice, bool) {
 	applyContractHandoff := func(p *ItemPrice, est ItemPrice) {
 		p.SellRef = est.SellRef
 		p.Mark = est.Mark
+		p.MarkUnconstrained = est.UnconstrainedMark()
 		if p.SellRef > 0 && p.BuyRef > p.SellRef {
 			if p.RawBestBuy > 0 && p.RawBestBuy <= p.SellRef {
 				p.BuyRef = p.RawBestBuy
@@ -143,16 +144,17 @@ func hasUsablePrice(p ItemPrice) bool {
 // (thin hull/module, abyssal roll, BPC copy median, or researched BPO median).
 func FromContractHistory(regionID, typeID int32, estSell float64, updatedAt time.Time) ItemPrice {
 	return ItemPrice{
-		RegionID:   regionID,
-		TypeID:     typeID,
-		BuyRef:     0,
-		SellRef:    estSell,
-		Mark:       estSell,
-		FlowAlpha:  0.5,
-		Confidence: ConfidenceFallback,
-		Source:     SourceContractHistory,
-		NoMarket:   true,
-		UpdatedAt:  updatedAt.UTC(),
+		RegionID:          regionID,
+		TypeID:            typeID,
+		BuyRef:            0,
+		SellRef:           estSell,
+		Mark:              estSell,
+		MarkUnconstrained: estSell,
+		FlowAlpha:         0.5,
+		Confidence:        ConfidenceFallback,
+		Source:            SourceContractHistory,
+		NoMarket:          true,
+		UpdatedAt:         updatedAt.UTC(),
 	}
 }
 
@@ -170,16 +172,17 @@ func FromOutsideFallback(regionID, typeID int32, sell, buy float64, sourceAsOf t
 		mark = buy
 	}
 	return ItemPrice{
-		RegionID:   regionID,
-		TypeID:     typeID,
-		BuyRef:     buy,
-		SellRef:    sell,
-		Mark:       mark,
-		FlowAlpha:  0.5,
-		Confidence: ConfidenceFallback,
-		Source:     SourceOutsideFallback,
-		Evidence:   EvidenceEstimate,
-		UpdatedAt:  sourceAsOf.UTC(),
+		RegionID:          regionID,
+		TypeID:            typeID,
+		BuyRef:            buy,
+		SellRef:           sell,
+		Mark:              mark,
+		MarkUnconstrained: mark,
+		FlowAlpha:         0.5,
+		Confidence:        ConfidenceFallback,
+		Source:            SourceOutsideFallback,
+		Evidence:          EvidenceEstimate,
+		UpdatedAt:         sourceAsOf.UTC(),
 	}
 }
 
@@ -187,15 +190,16 @@ func FromOutsideFallback(regionID, typeID int32, sell, buy float64, sourceAsOf t
 // market or contract estimate exists.
 func FromBuildCost(regionID, typeID int32, buildCost float64, updatedAt time.Time) ItemPrice {
 	return ItemPrice{
-		RegionID:   regionID,
-		TypeID:     typeID,
-		BuyRef:     0,
-		SellRef:    buildCost,
-		Mark:       buildCost,
-		FlowAlpha:  0.5,
-		Confidence: ConfidenceFallback,
-		Source:     SourceBuildCost,
-		Evidence:   EvidenceEstimate,
-		UpdatedAt:  updatedAt.UTC(),
+		RegionID:          regionID,
+		TypeID:            typeID,
+		BuyRef:            0,
+		SellRef:           buildCost,
+		Mark:              buildCost,
+		MarkUnconstrained: buildCost,
+		FlowAlpha:         0.5,
+		Confidence:        ConfidenceFallback,
+		Source:            SourceBuildCost,
+		Evidence:          EvidenceEstimate,
+		UpdatedAt:         updatedAt.UTC(),
 	}
 }

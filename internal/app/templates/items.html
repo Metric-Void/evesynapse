@@ -154,6 +154,14 @@
       {{if $d.LPOffers}}<a class="btn btn-quiet small" href="{{$d.LPOffers.BrowseURL}}">View in LP Store</a>{{end}}
       {{with $d.Sheet}}{{if .WorkbenchURL}}<a class="btn btn-quiet small" href="{{.WorkbenchURL}}">Open in the workbench</a>{{end}}{{end}}
     </div>
+    {{with $d.Holo}}
+    <div class="l-cluster ib-acts-sim">
+      <button class="btn small ib-sim-btn" type="button" data-open-ship-sim data-holo="{{.Data}}" data-holo-script="{{$d.HoloScript}}">
+        <svg class="ib-sim-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.6 13.8 4.8v6.4L8 14.4 2.2 11.2V4.8Z"/><path d="M2.2 4.8 8 8l5.8-3.2M8 8v6.4"/></svg>
+        3D Simulation
+      </button>
+    </div>
+    {{end}}
   </div>
 </section>
 
@@ -300,6 +308,36 @@
 {{with $tabs.Panel "lp"}}<div class="ib-tab" {{template "ui-tabpanel" .}}>
 {{template "item-lp-offers" $d.LPOffers}}
 </div>{{end}}
+{{with $d.Holo}}
+<div class="modal-backdrop" id="ship-sim-modal" hidden>
+  <section class="modal ib-sim-modal" role="dialog" aria-modal="true" aria-labelledby="ship-sim-title">
+    <div class="modal-head ib-sim-head">
+      <div class="ib-sim-titlewrap">
+        <h2 id="ship-sim-title">{{$d.Name}}</h2>
+        {{if $d.Group}}<span class="ib-tag">{{$d.Group.Name}}</span>{{end}}
+        <span class="ib-tag ib-sim-badge">3D Simulation</span>
+      </div>
+      <button class="modal-close" type="button" data-close-modal aria-label="Close">×</button>
+    </div>
+    <div class="ib-sim-stage" data-sim-stage>
+      <div class="ib-sim-loading" data-sim-loading>
+        <span class="ib-sim-spinner" aria-hidden="true"></span>
+        <span data-sim-status>Loading 3D simulation…</span>
+      </div>
+      <canvas class="fit-holo ib-sim-canvas" data-holo-mode="inspect" aria-label="Interactive 3D ship simulation"></canvas>
+      <div class="ib-sim-hud">
+        <span class="ib-sim-hint">Drag to orbit · Scroll, pinch, or + / − to zoom</span>
+        <div class="ib-sim-ctrls" role="group" aria-label="Simulation zoom controls">
+          <button class="btn btn-quiet small ib-sim-ctrl" type="button" data-sim-zoom="out" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <span class="ib-sim-zoomval" data-sim-zoom-val>100%</span>
+          <button class="btn btn-quiet small ib-sim-ctrl" type="button" data-sim-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button class="btn btn-quiet small ib-sim-ctrl" type="button" data-sim-reset title="Reset view (0)">Reset</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+{{end}}
 {{end}}
 
 {{/* The hub price table of an item page. Takes []publicHubPrice. */}}

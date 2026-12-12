@@ -29,12 +29,14 @@ var FitHolo = (function () {
   var CREASE_COS = Math.cos(40 * Math.PI / 180);
   var AUTO_TURN = 2 * Math.PI / 90; // radians a second
   var REVEAL_S = 1.2;
-  var SETTLE_MS = 45000; // the turn and scan rest this long after the last change
   var IDLE_MS = 2500; // after a drag, this long before the idle turn returns
   var MAX_SPIN = 6; // radians a second a release can throw
   var DRIFT = 1.1; // how fast a thrown turn settles, per second
   var FOLLOW = 14; // how fast the view catches the hand, per second
   var PITCH_MIN = -0.35, PITCH_MAX = 1.25;
+  var INSPECT_PITCH_MIN = -1.35, INSPECT_PITCH_MAX = 1.35;
+  var ZOOM_MIN = 0.55, ZOOM_MAX = 3.8;
+  var RING_PITCH = 0.36;
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   var meshes = new Map(); // URL -> Promise of a decoded mesh
   var holos = new Set();
@@ -252,8 +254,8 @@ var FitHolo = (function () {
   // --- shaders ------------------------------------------------------
 
   var PLACE = [
-    "uniform mat3 uRot; uniform vec3 uCenter; uniform float uScale;",
-    "vec4 place(vec3 p, out vec3 r) { r = uRot * (p - uCenter); return vec4(r.xy * uScale, -r.z * uScale * 0.8, 1.0); }"
+    "uniform mat3 uRot; uniform vec3 uCenter; uniform vec2 uScaleXY; uniform float uScaleZ; uniform vec2 uOffset;",
+    "vec4 place(vec3 p, out vec3 r) { r = uRot * (p - uCenter); return vec4(r.xy * uScaleXY + uOffset, -r.z * uScaleZ, 1.0); }"
   ].join("\n");
 
   var SURF_VS = "#version 300 es\n" + PLACE + [
@@ -298,7 +300,7 @@ var FitHolo = (function () {
 
   var LINE_VS = "#version 300 es\n" + PLACE + [
     "in vec3 aPos; out vec3 vP; out float vNear;",
-    "void main() { vec3 r; gl_Position = place(aPos, r); vP = aPos; vNear = clamp(0.5 + r.z * uScale * 0.5, 0.0, 1.0); }"
+    "void main() { vec3 r; gl_Position = place(aPos, r); vP = aPos; vNear = clamp(0.5 + r.z * uScaleZ * 0.625, 0.0, 1.0); }"
   ].join("\n");
 
   var LINE_FS = "#version 300 es\nprecision highp float;\n" + COMMON_FS + [
@@ -312,8 +314,8 @@ var FitHolo = (function () {
   ].join("\n");
 
   var GRID_VS = "#version 300 es\n" + PLACE + [
-    "in vec2 aXZ; uniform float uFloor; uniform float uRadius; out vec2 vL;",
-    "void main() { vec3 r; vL = aXZ; gl_Position = place(vec3(uCenter.x + aXZ.x * uRadius, uFloor, uCenter.z + aXZ.y * uRadius), r); }"
+    "in vec2 aXZ; uniform float uFloor; uniform float uRadius; uniform mat3 uGridRot; uniform vec3 uGridShift; out vec2 vL;",
+    "void main() { vL = aXZ; vec3 r = uGridRot * vec3(aXZ.x * uRadius, uFloor, aXZ.y * uRadius) + uGridShift; gl_Position = vec4(r.xy * uScaleXY + uOffset, -r.z * uScaleZ, 1.0); }"
   ].join("\n");
 
   var GRID_FS = "#version 300 es\nprecision highp float;\n" + [
@@ -372,14 +374,20 @@ var FitHolo = (function () {
 
   // --- one hologram --------------------------------------------------
 
-  function Holo(canvas) {
+  function Holo(canvas, opts) {
     this.canvas = canvas;
-    this.box = canvas.closest(".fit-vship-holo");
-    this.button = canvas.closest(".fit-vship-info");
+    this.opts = opts || {};
+    this.inspect = canvas.getAttribute("data-holo-mode") === "inspect";
+    this.box = canvas.closest(this.inspect ? "[data-sim-stage]" : ".fit-vship-holo");
+    this.button = this.inspect ? this.box : canvas.closest(".fit-vship-info");
     this.data = canvas.getAttribute("data-holo");
     this.cfg = JSON.parse(this.data);
     this.yaw = this.tyaw = this.cfg.r[0];
     this.pitch = this.tpitch = this.cfg.r[1];
+    this.pitchMin = this.inspect ? INSPECT_PITCH_MIN : PITCH_MIN;
+    this.pitchMax = this.inspect ? INSPECT_PITCH_MAX : PITCH_MAX;
+    this.zoom = this.tzoom = 1;
+    this.maxR = 1;
     this.spin = 0;
     this.pitchSpin = 0;
     this.raf = 0;
@@ -387,12 +395,13 @@ var FitHolo = (function () {
     this.clock = 0;
     this.reveal = reduced.matches ? 1 : 0;
     this.idleUntil = 0;
-    this.awakeUntil = 0;
     this.visible = true;
     this.geom = null;
     this.colours = { glow: [1, 0.42, 0.1], hi: [1, 0.82, 0.48], lo: [0.84, 0.24, 0.08] };
     this.drag = null;
     this.dragged = false;
+    this.pointers = new Map();
+    this.pinch = null;
     var gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: "low-power" });
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
@@ -427,11 +436,18 @@ var FitHolo = (function () {
       self.geom = geom;
       self.upload(self.geom);
       self.readColours();
+      self.resize();
       if (!reduced.matches) self.reveal = 0;
       self.wake();
       // Fade the canvas in over the still once a frame is up.
-      requestAnimationFrame(function () { if (!self.dead && self.box) self.box.classList.add("holo-live"); });
-    }).catch(function () { /* the still stays */ });
+      requestAnimationFrame(function () {
+        if (self.dead) return;
+        if (self.box) self.box.classList.add("holo-live");
+        if (self.opts.onReady) self.opts.onReady();
+      });
+    }).catch(function (err) {
+      if (!self.dead && self.opts.onError) self.opts.onError(err);
+    });
   };
 
   Holo.prototype.upload = function (g) {
@@ -446,6 +462,15 @@ var FitHolo = (function () {
     gl.bufferData(gl.ARRAY_BUFFER, g.lines, gl.STATIC_DRAW);
     this.nIdx = g.idx.length;
     this.nLine = g.lines.length / 3;
+    var b = this.cfg.b;
+    var cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2;
+    var r2 = 0, pos = g.pos;
+    for (var i = 0; i < pos.length; i += 3) {
+      var dx = pos[i] - cx, dy = pos[i + 1] - cy, dz = pos[i + 2] - cz;
+      var d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r2) r2 = d2;
+    }
+    this.maxR = Math.sqrt(r2) || (Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5) || 1;
   };
 
   Holo.prototype.readColours = function () {
@@ -466,7 +491,8 @@ var FitHolo = (function () {
     this.resizer.observe(canvas);
     this.seen = new IntersectionObserver(function (es) {
       self.visible = es[es.length - 1].isIntersecting;
-      self.kick();
+      if (self.visible) self.kick();
+      else self.stop();
     });
     this.seen.observe(canvas);
     if (btn) this.bindButton(btn);
@@ -474,27 +500,90 @@ var FitHolo = (function () {
 
   // A drag on the hull turns it; a click without one still opens the
   // ship's details (fit.js), so the click after a drag is swallowed.
+  Holo.prototype.setZoom = function (z) {
+    if (!this.inspect) return;
+    var next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+    this.tzoom = next;
+    if (reduced.matches) this.zoom = next;
+    if (this.opts.onZoom) this.opts.onZoom(next);
+    this.idleUntil = performance.now() + IDLE_MS;
+    this.wake();
+  };
+
+  Holo.prototype.zoomBy = function (factor) {
+    this.setZoom(this.tzoom * factor);
+  };
+
+  Holo.prototype.resetView = function () {
+    this.tyaw = this.cfg.r[0];
+    this.tpitch = this.cfg.r[1];
+    this.spin = 0;
+    this.pitchSpin = 0;
+    if (reduced.matches) {
+      this.yaw = this.tyaw;
+      this.pitch = this.tpitch;
+    }
+    this.setZoom(1);
+  };
+
   Holo.prototype.bindButton = function (btn) {
     var self = this;
     this.btn = btn;
+    function pinchDist() {
+      var pts = Array.from(self.pointers.values());
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    }
     this.onDown = function (e) {
-      if (e.button !== 0 || !self.geom) return;
+      if (!self.geom) return;
+      if (self.inspect) {
+        if (e.target && e.target.closest && e.target.closest("button, a, input, .ib-sim-ctrls")) return;
+        if (e.pointerType !== "touch" && e.button !== 0) return;
+        self.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (e.pointerType === "touch") {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+        }
+        if (self.pointers.size >= 2) {
+          self.drag = null;
+          self.dragged = true;
+          if (self.box) self.box.classList.remove("holo-turning");
+          self.pinch = { dist: Math.max(pinchDist(), 1), zoom: self.tzoom };
+          return;
+        }
+      } else {
+        if (e.isPrimary === false || (e.pointerType !== "touch" && e.button !== 0)) return;
+        if (e.pointerType === "touch") {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+        }
+      }
       self.drag = { x: e.clientX, y: e.clientY, yaw: self.tyaw, pitch: self.tpitch, id: e.pointerId, t: e.timeStamp, vy: 0, vp: 0 };
       self.dragged = false;
     };
+    this.onTouchMove = function (e) {
+      if (self.drag || self.pinch || self.inspect) e.preventDefault();
+    };
     this.onMove = function (e) {
+      if (self.inspect && self.pointers.has(e.pointerId)) {
+        self.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (self.pinch && self.pointers.size >= 2) {
+          if (e.pointerType === "touch") e.preventDefault();
+          var dist = pinchDist();
+          if (dist > 0) self.setZoom(self.pinch.zoom * (dist / self.pinch.dist));
+          return;
+        }
+      }
       var d = self.drag;
       if (!d || e.pointerId !== d.id) return;
+      if (e.pointerType === "touch") e.preventDefault();
       var dx = e.clientX - d.x, dy = e.clientY - d.y;
       if (!self.dragged && Math.hypot(dx, dy) < 5) return;
       if (!self.dragged) {
         self.dragged = true;
-        btn.setPointerCapture(d.id);
+        try { btn.setPointerCapture(d.id); } catch (_) { /* already captured */ }
         if (self.box) self.box.classList.add("holo-turning");
       }
       var w = btn.clientWidth || 200;
       var yaw = d.yaw + dx / w * Math.PI;
-      var pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, d.pitch + dy / w * 1.6));
+      var pitch = Math.max(self.pitchMin, Math.min(self.pitchMax, d.pitch + dy / w * 1.6));
       // The turn's speed, smoothed over the last few moves, is what a
       // release throws.
       var step = Math.max(e.timeStamp - d.t, 1) / 1000;
@@ -510,6 +599,17 @@ var FitHolo = (function () {
       self.wake();
     };
     this.onUp = function (e) {
+      if (self.inspect) {
+        self.pointers.delete(e.pointerId);
+        if (self.pinch) {
+          if (self.pointers.size < 2) self.pinch = null;
+          if (self.pointers.size === 1) {
+            var rem = self.pointers.entries().next().value;
+            self.drag = { x: rem[1].x, y: rem[1].y, yaw: self.tyaw, pitch: self.tpitch, id: rem[0], t: e.timeStamp, vy: 0, vp: 0 };
+          }
+          return;
+        }
+      }
       var d = self.drag;
       if (!d || e.pointerId !== d.id) return;
       self.drag = null;
@@ -522,6 +622,15 @@ var FitHolo = (function () {
       self.idleUntil = performance.now() + IDLE_MS;
       self.wake();
     };
+    this.onWheel = function (e) {
+      if (!self.inspect || !self.geom) return;
+      e.preventDefault();
+      var dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 24;
+      else if (e.deltaMode === 2) dy *= 320;
+      var rate = e.ctrlKey ? 0.008 : 0.0022;
+      self.zoomBy(Math.exp(-dy * rate));
+    };
     this.onClick = function (e) {
       if (!self.dragged) return;
       self.dragged = false;
@@ -532,6 +641,8 @@ var FitHolo = (function () {
     btn.addEventListener("pointermove", this.onMove);
     btn.addEventListener("pointerup", this.onUp);
     btn.addEventListener("pointercancel", this.onUp);
+    btn.addEventListener("touchmove", this.onTouchMove, { passive: false });
+    if (this.inspect) btn.addEventListener("wheel", this.onWheel, { passive: false });
     btn.addEventListener("click", this.onClick, true);
   };
 
@@ -542,32 +653,40 @@ var FitHolo = (function () {
     btn.removeEventListener("pointermove", this.onMove);
     btn.removeEventListener("pointerup", this.onUp);
     btn.removeEventListener("pointercancel", this.onUp);
+    btn.removeEventListener("touchmove", this.onTouchMove);
+    if (this.onWheel) btn.removeEventListener("wheel", this.onWheel);
     btn.removeEventListener("click", this.onClick, true);
+    this.pointers.clear();
+    this.pinch = null;
     this.btn = null;
   };
 
   Holo.prototype.resize = function () {
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var side = Math.max(1, Math.round(Math.min(this.canvas.clientWidth, this.canvas.clientHeight) * dpr));
-    side = Math.min(side, 2048);
-    if (this.canvas.width !== side || this.canvas.height !== side) {
-      this.canvas.width = side;
-      this.canvas.height = side;
+    var w, h;
+    if (this.inspect) {
+      w = Math.min(2048, Math.max(1, Math.round(this.canvas.clientWidth * dpr)));
+      h = Math.min(2048, Math.max(1, Math.round(this.canvas.clientHeight * dpr)));
+    } else {
+      var side = Math.min(2048, Math.max(1, Math.round(Math.min(this.canvas.clientWidth, this.canvas.clientHeight) * dpr)));
+      w = side;
+      h = side;
+    }
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
     }
     this.kick();
   };
 
-  // animating says whether frames keep coming: the assembly, then the
-  // turn and the scan until it settles; with reduced motion only a drag
-  // moves it. A settled hologram draws nothing until something changes.
-  Holo.prototype.animating = function (now) {
-    if (reduced.matches) return false;
-    return this.reveal < 1 || now < this.awakeUntil;
+  // animating says whether frames keep coming: continuously while
+  // visible; with reduced motion only a drag or zoom moves it.
+  Holo.prototype.animating = function () {
+    return !reduced.matches;
   };
 
-  // wake restarts the motion after a change or a drag.
+  // wake restarts the loop after a change, drag, or zoom.
   Holo.prototype.wake = function () {
-    this.awakeUntil = performance.now() + SETTLE_MS;
     this.kick();
   };
 
@@ -599,8 +718,8 @@ var FitHolo = (function () {
         this.pitchSpin *= Math.exp(-dt * DRIFT * 2);
         this.tyaw += this.spin * dt;
         this.tpitch += this.pitchSpin * dt;
-        if (this.tpitch < PITCH_MIN || this.tpitch > PITCH_MAX) {
-          this.tpitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.tpitch));
+        if (this.tpitch < this.pitchMin || this.tpitch > this.pitchMax) {
+          this.tpitch = Math.max(this.pitchMin, Math.min(this.pitchMax, this.tpitch));
           this.pitchSpin = 0;
         }
       }
@@ -608,6 +727,7 @@ var FitHolo = (function () {
       var k = 1 - Math.exp(-dt * FOLLOW);
       this.yaw += (this.tyaw - this.yaw) * k;
       this.pitch += (this.tpitch - this.pitch) * k;
+      this.zoom += (this.tzoom - this.zoom) * k;
     }
     this.draw();
     if (moving) this.kick();
@@ -623,7 +743,38 @@ var FitHolo = (function () {
     // Rows: x' = (cy, 0, sy); y' = (sp sy, cp, -sp cy); z' = (-cp sy, sp, cp cy).
     // GL takes columns. The same turn as holo.Rotate.
     var rot = new Float32Array([cyw, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cyw, cp * cyw]);
-    var scale = 2 / diag;
+    var scaleX, scaleY, scaleZ, offX = 0, offY = 0;
+    var gridRot, gridFloor, gridRadius, gridShiftX = 0, gridShiftY = 0, gridShiftZ = 0;
+    if (this.inspect) {
+      var maxR = Math.max(this.maxR, 1e-3);
+      var baseScale = 0.58 / maxR;
+      var aspect = this.canvas.width / Math.max(this.canvas.height, 1);
+      if (aspect >= 1) {
+        scaleX = (baseScale * this.zoom) / aspect;
+        scaleY = baseScale * this.zoom;
+      } else {
+        scaleX = baseScale * this.zoom;
+        scaleY = (baseScale * this.zoom) * aspect;
+      }
+      // Keep clip Z scale independent of zoom so zooming in never clips depth.
+      scaleZ = 0.45 / maxR;
+      offY = 0.18 / Math.max(this.zoom, 1);
+      // Stationary tilted projector ring strictly below the ship's bounding
+      // sphere (1.18 * cos(0.36) = 1.104 > 1.0), so the hull never intersects it.
+      var cpG = Math.cos(RING_PITCH), spG = Math.sin(RING_PITCH);
+      gridRot = new Float32Array([1, 0, 0, 0, cpG, spG, 0, -spG, cpG]);
+      gridFloor = 0;
+      gridRadius = maxR * 1.12;
+      gridShiftY = -maxR * 1.18;
+    } else {
+      var scale = 2 / diag;
+      scaleX = scale;
+      scaleY = scale;
+      scaleZ = scale * 0.8;
+      gridRot = rot;
+      gridFloor = b[1] - diag * 0.04 - cy;
+      gridRadius = diag * 0.5 * 0.97;
+    }
     // The assembly sweeps the time on, the scan runs every eight seconds.
     var scan = -1;
     if (!reduced.matches && this.reveal >= 1) {
@@ -641,9 +792,11 @@ var FitHolo = (function () {
     function common(pr) {
       gl.useProgram(pr.p);
       var u = pr.u;
-      gl.uniformMatrix3fv(u.uRot, false, rot);
-      gl.uniform3f(u.uCenter, cx, cy, cz);
-      gl.uniform1f(u.uScale, scale);
+      if (u.uRot) gl.uniformMatrix3fv(u.uRot, false, rot);
+      if (u.uCenter) gl.uniform3f(u.uCenter, cx, cy, cz);
+      if (u.uScaleXY) gl.uniform2f(u.uScaleXY, scaleX, scaleY);
+      if (u.uScaleZ) gl.uniform1f(u.uScaleZ, scaleZ);
+      if (u.uOffset) gl.uniform2f(u.uOffset, offX, offY);
       if (u.uGlow) gl.uniform3fv(u.uGlow, c.glow);
       if (u.uHi) gl.uniform3fv(u.uHi, c.hi);
       if (u.uLo) gl.uniform3fv(u.uLo, c.lo);
@@ -681,8 +834,10 @@ var FitHolo = (function () {
 
     // 2. The projector grid under the hull, hidden where the hull is.
     common(this.grid);
-    gl.uniform1f(this.grid.u.uFloor, b[1] - diag * 0.04);
-    gl.uniform1f(this.grid.u.uRadius, diag * 0.5 * 0.97);
+    gl.uniformMatrix3fv(this.grid.u.uGridRot, false, gridRot);
+    gl.uniform3f(this.grid.u.uGridShift, gridShiftX, gridShiftY, gridShiftZ);
+    gl.uniform1f(this.grid.u.uFloor, gridFloor);
+    gl.uniform1f(this.grid.u.uRadius, gridRadius);
     gl.uniform1f(this.grid.u.uAppear, Math.min(1, this.reveal * 2));
     attrib(this.grid.xz, this.bufGrid, 2);
     gl.disableVertexAttribArray(this.surf.nrm);
@@ -800,5 +955,49 @@ var FitHolo = (function () {
     init(document);
   }
 
-  return { refresh: refresh };
+  function mount(canvas, opts) {
+    if (!canvas || !window.WebGL2RenderingContext) return null;
+    if (canvas.fitHolo) {
+      var data = canvas.getAttribute("data-holo");
+      canvas = unmount(canvas) || canvas;
+      if (data) canvas.setAttribute("data-holo", data);
+    }
+    try {
+      var h = new Holo(canvas, opts);
+      canvas.fitHolo = h;
+      holos.add(h);
+      return h;
+    } catch (e) {
+      if (opts && opts.onError) opts.onError(e);
+      return null;
+    }
+  }
+
+  function unmount(canvas) {
+    if (!canvas) return null;
+    var h = canvas.fitHolo;
+    if (h) {
+      h.destroy();
+      canvas.fitHolo = null;
+    }
+    var box = canvas.closest("[data-sim-stage]");
+    if (box) {
+      box.classList.remove("holo-live", "holo-turning");
+    }
+    canvas.removeAttribute("data-holo");
+    // destroy() loses the WebGL context to free GPU memory, which leaves
+    // that canvas element permanently lost. Swap in a fresh clone so
+    // reopening the modal gets a live WebGL 2 context.
+    if (canvas.parentNode) {
+      var fresh = canvas.cloneNode(false);
+      fresh.removeAttribute("width");
+      fresh.removeAttribute("height");
+      fresh.removeAttribute("data-holo");
+      canvas.replaceWith(fresh);
+      return fresh;
+    }
+    return canvas;
+  }
+
+  return { refresh: refresh, mount: mount, unmount: unmount };
 })();

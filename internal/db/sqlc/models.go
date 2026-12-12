@@ -1921,35 +1921,36 @@ type MarketHistoryWant struct {
 }
 
 type MarketItemPrice struct {
-	RegionID       int64     `json:"region_id"`
-	TypeID         int64     `json:"type_id"`
-	Buy            float64   `json:"buy"`
-	Sell           float64   `json:"sell"`
-	Mark           float64   `json:"mark"`
-	RawBestBuy     float64   `json:"raw_best_buy"`
-	RawBestSell    float64   `json:"raw_best_sell"`
-	HSell          float64   `json:"h_sell"`
-	HBuy           float64   `json:"h_buy"`
-	HMid           float64   `json:"h_mid"`
-	FlowAlpha      float64   `json:"flow_alpha"`
-	SellTrust      float64   `json:"sell_trust"`
-	BuyTrust       float64   `json:"buy_trust"`
-	SellNearOrders int32     `json:"sell_near_orders"`
-	BuyNearOrders  int32     `json:"buy_near_orders"`
-	DailyVolume14d float64   `json:"daily_volume_14d"`
-	Confidence     string    `json:"confidence"`
-	Source         string    `json:"source"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	AskBest        float64   `json:"ask_best"`
-	BidBest        float64   `json:"bid_best"`
-	Ask            float64   `json:"ask"`
-	Bid            float64   `json:"bid"`
-	AskNearVol     int64     `json:"ask_near_vol"`
-	BidNearVol     int64     `json:"bid_near_vol"`
-	AskNearOrders  int32     `json:"ask_near_orders"`
-	BidNearOrders  int32     `json:"bid_near_orders"`
-	NoMarket       bool      `json:"no_market"`
-	Seeded         bool      `json:"seeded"`
+	RegionID          int64     `json:"region_id"`
+	TypeID            int64     `json:"type_id"`
+	Buy               float64   `json:"buy"`
+	Sell              float64   `json:"sell"`
+	Mark              float64   `json:"mark"`
+	RawBestBuy        float64   `json:"raw_best_buy"`
+	RawBestSell       float64   `json:"raw_best_sell"`
+	HSell             float64   `json:"h_sell"`
+	HBuy              float64   `json:"h_buy"`
+	HMid              float64   `json:"h_mid"`
+	FlowAlpha         float64   `json:"flow_alpha"`
+	SellTrust         float64   `json:"sell_trust"`
+	BuyTrust          float64   `json:"buy_trust"`
+	SellNearOrders    int32     `json:"sell_near_orders"`
+	BuyNearOrders     int32     `json:"buy_near_orders"`
+	DailyVolume14d    float64   `json:"daily_volume_14d"`
+	Confidence        string    `json:"confidence"`
+	Source            string    `json:"source"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	AskBest           float64   `json:"ask_best"`
+	BidBest           float64   `json:"bid_best"`
+	Ask               float64   `json:"ask"`
+	Bid               float64   `json:"bid"`
+	AskNearVol        int64     `json:"ask_near_vol"`
+	BidNearVol        int64     `json:"bid_near_vol"`
+	AskNearOrders     int32     `json:"ask_near_orders"`
+	BidNearOrders     int32     `json:"bid_near_orders"`
+	NoMarket          bool      `json:"no_market"`
+	Seeded            bool      `json:"seeded"`
+	MarkUnconstrained float64   `json:"mark_unconstrained"`
 }
 
 type MarketItemPriceDaily struct {
@@ -2063,18 +2064,19 @@ type MarketRegionStat struct {
 }
 
 type MarketRegionStatsDaily struct {
-	RegionID   int64   `json:"region_id"`
-	TypeID     int64   `json:"type_id"`
-	Day        string  `json:"day"`
-	BestSell   float64 `json:"best_sell"`
-	BestBuy    float64 `json:"best_buy"`
-	SellOrders int64   `json:"sell_orders"`
-	BuyOrders  int64   `json:"buy_orders"`
-	SellVolume int64   `json:"sell_volume"`
-	BuyVolume  int64   `json:"buy_volume"`
-	Mark       float64 `json:"mark"`
-	AskBest    float64 `json:"ask_best"`
-	BidBest    float64 `json:"bid_best"`
+	RegionID          int64   `json:"region_id"`
+	TypeID            int64   `json:"type_id"`
+	Day               string  `json:"day"`
+	BestSell          float64 `json:"best_sell"`
+	BestBuy           float64 `json:"best_buy"`
+	SellOrders        int64   `json:"sell_orders"`
+	BuyOrders         int64   `json:"buy_orders"`
+	SellVolume        int64   `json:"sell_volume"`
+	BuyVolume         int64   `json:"buy_volume"`
+	Mark              float64 `json:"mark"`
+	AskBest           float64 `json:"ask_best"`
+	BidBest           float64 `json:"bid_best"`
+	MarkUnconstrained float64 `json:"mark_unconstrained"`
 }
 
 type MarketRegionSweep struct {
@@ -2188,23 +2190,26 @@ type MarketSweepState struct {
 }
 
 type MarketValueMove struct {
-	RegionID  int64           `json:"region_id"`
-	TypeID    int64           `json:"type_id"`
-	Chg1d     sql.NullFloat64 `json:"chg_1d"`
-	Chg7d     sql.NullFloat64 `json:"chg_7d"`
-	Chg30d    sql.NullFloat64 `json:"chg_30d"`
-	Swing30d  sql.NullFloat64 `json:"swing_30d"`
-	Spark30d  string          `json:"spark_30d"`
-	Low30d    float64         `json:"low_30d"`
-	High30d   float64         `json:"high_30d"`
-	Mean30d   float64         `json:"mean_30d"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	AskChg1d  sql.NullFloat64 `json:"ask_chg_1d"`
-	AskChg7d  sql.NullFloat64 `json:"ask_chg_7d"`
-	AskChg30d sql.NullFloat64 `json:"ask_chg_30d"`
-	BidChg1d  sql.NullFloat64 `json:"bid_chg_1d"`
-	BidChg7d  sql.NullFloat64 `json:"bid_chg_7d"`
-	BidChg30d sql.NullFloat64 `json:"bid_chg_30d"`
+	RegionID   int64           `json:"region_id"`
+	TypeID     int64           `json:"type_id"`
+	Chg1d      sql.NullFloat64 `json:"chg_1d"`
+	Chg7d      sql.NullFloat64 `json:"chg_7d"`
+	Chg30d     sql.NullFloat64 `json:"chg_30d"`
+	Swing30d   sql.NullFloat64 `json:"swing_30d"`
+	Spark30d   string          `json:"spark_30d"`
+	Low30d     float64         `json:"low_30d"`
+	High30d    float64         `json:"high_30d"`
+	Mean30d    float64         `json:"mean_30d"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+	AskChg1d   sql.NullFloat64 `json:"ask_chg_1d"`
+	AskChg7d   sql.NullFloat64 `json:"ask_chg_7d"`
+	AskChg30d  sql.NullFloat64 `json:"ask_chg_30d"`
+	BidChg1d   sql.NullFloat64 `json:"bid_chg_1d"`
+	BidChg7d   sql.NullFloat64 `json:"bid_chg_7d"`
+	BidChg30d  sql.NullFloat64 `json:"bid_chg_30d"`
+	Signal     string          `json:"signal"`
+	VsValuePct sql.NullFloat64 `json:"vs_value_pct"`
+	ValueBand  sql.NullFloat64 `json:"value_band"`
 }
 
 type MarketWatchlist struct {

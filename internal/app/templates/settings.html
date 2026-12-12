@@ -213,10 +213,10 @@
   <h2>Using it</h2>
   <p class="prose">Send the key in a header: <code>Authorization: Bearer esk_…</code>. Each key gets {{.PerMinute}} requests a minute with a short burst, a daily allowance, and up to {{.MaxBatch}} items per request.</p>
   <ul class="api-endpoints">
-    <li><code>GET {{.BaseURL}}/prices?region=10000002&amp;types=34,35</code><br><small>Prices with where each came from, the full order book statistics, and trends.</small></li>
+    <li><code>GET {{.BaseURL}}/prices?region=10000002&amp;types=34,35</code><br><small>Executable hub prices, constrained and unconstrained estimated values, evidence and market flags, order book depth, and trends.</small></li>
     <li><code>GET {{.BaseURL}}/history?region=10000002&amp;type=34&amp;days=90</code><br><small>A type's daily figures from our sweeps.</small></li>
-    <li><code>GET {{.BaseURL}}/changes?region=10000002&amp;days=1</code><br><small>Sharp price moves, supply drops and spreads widening.</small></li>
-    <li><code>POST {{.BaseURL}}/appraise</code><br><small>Price a list: <code>{"lines":[{"type_id":23919,"quantity":1,"me":10,"te":20},{"type_id":47781,"quantity":1,"item_id":1040000000000}]}</code>. Abyssal modules by item id, blueprint copies with <code>"copy":true</code> and runs, researched blueprints by ME and TE.</small></li>
+    <li><code>GET {{.BaseURL}}/changes?region=10000002&amp;days=1</code><br><small>Sharp price moves, supply drops, spreads widening, and empty buy sides (<code>buy_gap</code>).</small></li>
+    <li><code>POST {{.BaseURL}}/appraise</code><br><small>Price a list in <code>sell</code>, <code>buy</code>, <code>split</code>, or <code>mark</code> mode: <code>{"lines":[{"type_id":23919,"quantity":1,"me":10,"te":20},{"type_id":47781,"quantity":1,"item_id":1040000000000}]}</code>. Abyssal modules by item id, blueprint copies with <code>"copy":true</code> and runs, researched blueprints by ME and TE.</small></li>
     <li><code>GET {{.BaseURL}}/abyssal/{type_id}/{item_id}</code><br><small>One abyssal module's estimate. A module we haven't seen yet is queued and priced within a few minutes.</small></li>
     <li><code>GET {{.BaseURL}}/key</code><br><small>Your key's allowance and today's use.</small></li>
   </ul>

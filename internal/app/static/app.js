@@ -248,6 +248,11 @@
       if (campModal) EveSynapseModal.open(campModal);
       return;
     }
+    var simOpener = t.closest && t.closest("[data-open-ship-sim]");
+    if (simOpener) {
+      openShipSim(simOpener);
+      return;
+    }
     if (t.classList.contains("modal-backdrop")) { EveSynapseModal.close(t); return; }
     var closer = t.closest && t.closest("[data-close-modal]");
     var box = closer && closer.closest(".modal-backdrop");
@@ -258,11 +263,110 @@
     ev.preventDefault();
     EveSynapseModal.close(modalStack[modalStack.length - 1].el);
   });
+  // Lazy-loaded 3D ship simulation modal on ship item pages: fitholo.js
+  // and the ship mesh are never fetched until the viewer clicks the button.
+  var holoScriptPromise = null;
+  function loadHoloScript(url) {
+    if (window.FitHolo && typeof window.FitHolo.mount === "function") return Promise.resolve();
+    if (!holoScriptPromise) {
+      holoScriptPromise = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = url;
+        s.async = true;
+        s.onload = function () { resolve(); };
+        s.onerror = function () { holoScriptPromise = null; reject(new Error("script failed")); };
+        document.head.appendChild(s);
+      });
+    }
+    return holoScriptPromise;
+  }
+  function openShipSim(opener) {
+    var modal = document.getElementById("ship-sim-modal");
+    if (!modal) return;
+    var stage = modal.querySelector("[data-sim-stage]");
+    var canvas = modal.querySelector("canvas.ib-sim-canvas");
+    var status = modal.querySelector("[data-sim-status]");
+    var zoomVal = modal.querySelector("[data-sim-zoom-val]");
+    var data = opener.getAttribute("data-holo") || "";
+    var scriptURL = opener.getAttribute("data-holo-script") || "/static/fitholo.js";
+    if (!canvas || !data) return;
+
+    var active = true;
+    var holoCtrl = null;
+    if (stage) stage.classList.remove("holo-live", "holo-turning");
+    if (status) status.textContent = "Loading 3D simulation…";
+    if (zoomVal) zoomVal.textContent = "100%";
+
+    function onKey(ev) {
+      if (!active || !holoCtrl || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var tag = ev.target && ev.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (ev.key === "+" || ev.key === "=") {
+        ev.preventDefault();
+        holoCtrl.zoomBy(1.18);
+      } else if (ev.key === "-" || ev.key === "_") {
+        ev.preventDefault();
+        holoCtrl.zoomBy(1 / 1.18);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        holoCtrl.resetView();
+      }
+    }
+    function onCtrlClick(ev) {
+      if (!holoCtrl) return;
+      var zbtn = ev.target && ev.target.closest && ev.target.closest("[data-sim-zoom]");
+      if (zbtn) {
+        holoCtrl.zoomBy(zbtn.getAttribute("data-sim-zoom") === "in" ? 1.2 : 1 / 1.2);
+        return;
+      }
+      if (ev.target && ev.target.closest && ev.target.closest("[data-sim-reset]")) {
+        holoCtrl.resetView();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    modal.addEventListener("click", onCtrlClick);
+
+    EveSynapseModal.open(modal, {
+      onClose: function () {
+        active = false;
+        holoCtrl = null;
+        document.removeEventListener("keydown", onKey);
+        modal.removeEventListener("click", onCtrlClick);
+        if (window.FitHolo && typeof window.FitHolo.unmount === "function") {
+          window.FitHolo.unmount(canvas);
+        } else {
+          canvas.removeAttribute("data-holo");
+        }
+      }
+    });
+
+    loadHoloScript(scriptURL).then(function () {
+      if (!active) return;
+      if (!window.WebGL2RenderingContext || !window.FitHolo || typeof window.FitHolo.mount !== "function") {
+        if (status) status.textContent = "3D simulation requires WebGL 2.";
+        return;
+      }
+      canvas.setAttribute("data-holo", data);
+      holoCtrl = window.FitHolo.mount(canvas, {
+        onZoom: function (z) {
+          if (zoomVal) zoomVal.textContent = Math.round(z * 100) + "%";
+        },
+        onError: function () {
+          if (status) status.textContent = "Could not load 3D simulation.";
+        }
+      });
+    }).catch(function () {
+      if (active && status) status.textContent = "Could not load 3D simulation.";
+    });
+  }
+
   // A dialog in content that is being swapped out closes with it.
   document.addEventListener("evesynapse:content-will-swap", function () {
     var main = document.getElementById("main-content");
     for (var i = modalStack.length - 1; i >= 0; i--) {
-      if (main && main.contains(modalStack[i].el)) EveSynapseModal.close(modalStack[i].el);
+      if ((main && main.contains(modalStack[i].el)) || modalStack[i].el.id === "ship-sim-modal") {
+        EveSynapseModal.close(modalStack[i].el);
+      }
     }
   });
 

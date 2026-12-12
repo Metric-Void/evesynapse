@@ -4887,6 +4887,10 @@ select.flash { animation: fit-flash 0.7s ease-out; }
 .fit-famchips { display: flex; flex-wrap: nowrap; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; }
 .fit-famchips::-webkit-scrollbar { display: none; }
 .fit-famchips button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h);
   background: #141414;
   border: 1px solid #2c2c2c;
   border-radius: var(--r-sm);
@@ -6722,3 +6726,6 @@ html[data-vision="blueyellow"] .pip-t2 { background: #6b5280; color: #f5ecff; }
 .chars-table form input[name="tags"] { flex: 1 1 8rem; min-width: 0; width: auto; }
 .chars-table form .btn { flex: none; white-space: nowrap; }
 #main-content table.cards-on.chars-table > tbody > tr > td:has(> form) { grid-column: 1 / -1; }
+
+/* Fullscreen fitting editor fallback when Popover API is absent. */
+#fit-editor.fit-full:not([popover]) { position: fixed; z-index: 120; }
