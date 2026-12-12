@@ -176,9 +176,13 @@ func buildNearWidget(ctx context.Context, app *Application, in *widgetInput) any
 		return v
 	}
 
+	hasIntel := moduleCompiledIn("intel")
 	for id, c := range app.standingCamps(ctx, order, in.Now) {
 		camp := &nearCamp{Group: c.GroupName, Kills: c.Kills, Began: agoText(in.Now.Sub(c.Since)),
-			Href: "/intel/kills/?" + c.GroupKind + "=" + strconv.FormatInt(c.GroupID, 10), Crew: strings.Join(c.Crew, ", ")}
+			Crew: strings.Join(c.Crew, ", ")}
+		if hasIntel {
+			camp.Href = "/intel/kills/?" + c.GroupKind + "=" + strconv.FormatInt(c.GroupID, 10)
+		}
 		switch {
 		case c.Celestial != "":
 			camp.Where = "at " + c.Celestial

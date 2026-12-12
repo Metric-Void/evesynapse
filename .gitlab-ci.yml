@@ -132,12 +132,15 @@ test:
       internal/app/jstest/pi.test.js
       internal/app/jstest/fit.tip.test.js
       internal/app/jstest/fit.loadoutpreview.test.js
+      internal/app/jstest/fit.loadoutdelete.test.js
       internal/app/jstest/fit.phoneviews.test.js
       internal/app/jstest/tabs.more.test.js
       internal/app/jstest/phonebar.test.js
       internal/app/jstest/map.test.js
       internal/app/jstest/dashboard.test.js
+      internal/app/jstest/home.grid.test.js
       internal/app/jstest/assets.rows.test.js
+      internal/app/jstest/sharecard.test.js
       internal/app/jstest/isk.test.js
 
 # The same suite under the race detector, as its own job so

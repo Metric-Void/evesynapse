@@ -179,105 +179,91 @@ func (app *Application) runWorker(ctx context.Context) {
 	// worker has stopped and Close may close the database handles
 	// without any pass still querying them.
 	var children sync.WaitGroup
-	children.Add(13)
 
 	// The public killmail stream (killfeed.go) is its own paced
 	// loop: one file every 100 ms while kills arrive, six seconds
 	// while it waits for the next.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("killfeed", func() { app.runKillfeed(ctx) })
-	}()
+	})
 
 	// The pilot activity backfill (pilot_activity.go) works
 	// through the pilots intel readings have met, one at a time,
 	// at zKillboard's pace.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("pilot backfill", func() { app.runPilotBackfill(ctx) })
-	}()
+	})
 
 	// The corporation killboard backfill (corp_backfill.go)
 	// works through the corporations profiles and killmail pages
 	// have met, one at a time, at the same pace.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("corp backfill", func() { app.runCorpBackfill(ctx) })
-	}()
+	})
 
 	// The residue step (residue_model.go) reads what settled
 	// reports left unparsed, one report at a time, on the local
 	// reader, so a slow pass never competes with the web tier.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("residue step", func() { app.runResidueWorker(ctx) })
-	}()
+	})
 
 	// The game log readers (battle_queue.go) read the logs the
 	// upload form and Axon queue for battle reports.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		n := battleLogReaders(app.cfg.battleLogReaders)
 		runGuarded("battle log readers", func() { app.battleQueue().run(ctx, n, app.readBattleJob) })
-	}()
+	})
 
 	// SDE maintenance runs alongside the ESI cycle: a first import
 	// when the static-data tables are empty, then update checks
 	// after each downtime, see sdeMaintenance in sde.go. It
 	// only ever starts background operations, so it never delays
 	// snapshot refreshes.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("SDE maintenance", func() { app.sdeMaintenance(ctx) })
-	}()
+	})
 
 	// The urgent want drain polls the want queues every few
 	// seconds so a click that outruns proactive coverage fills in
 	// within seconds instead of waiting for the minute cycle.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		app.runUrgentDrain(ctx)
-	}()
+	})
 
 	// The Tranquility status refresh (intel.go) keeps the stored
 	// server status on its own minute ticker, off the cycle, so
 	// the status verdict recovers with ESI instead of with the
 	// next completed cycle.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("server status refresh", func() { app.runServerStatusRefresh(ctx) })
-	}()
+	})
 
 	// The public sweep lanes (market_lanes.go): hub order books and
 	// public contracts, each on ESI's own cache windows and off the
 	// cycle, so a long sweep never holds the cycle behind it.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		app.runMarketLane(ctx)
-	}()
-	go func() {
-		defer children.Done()
+	})
+	children.Go(func() {
 		app.runContractLane(ctx)
-	}()
+	})
 	// The history lane (market_history_lane.go): every swept pair's
 	// daily history, kept current beside the sweeps.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		app.runHistoryLane(ctx)
-	}()
+	})
 	// Running fleets (fleet_read.go), read every minute whatever the
 	// character pass is doing.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		app.runFleetLane(ctx)
-	}()
+	})
 	// The heap watchdog (admin_memory.go): writes a pprof heap profile
 	// to disk if live heap use crosses the memory limit, before an OOM
 	// kill erases the evidence.
-	go func() {
-		defer children.Done()
+	children.Go(func() {
 		runGuarded("heap watchdog", func() { app.runHeapWatchdog(ctx) })
-	}()
+	})
 	defer func() {
 		children.Wait()
 		logging.Infof("worker: stopped")

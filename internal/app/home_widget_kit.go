@@ -91,17 +91,18 @@ type homeWidgetForm struct {
 
 // homeWidgetDef is a widget's whole declaration.
 type homeWidgetDef struct {
-	ID          string // persisted in users.home_layout; never rename one
-	Title       string
-	Description string // the Add a widget line
-	Category    string // one of the wcat* constants
-	Feature     string // the manifest feature whose scopes power it (module_manifest.go)
-	Requires    string // a module id that must be built in; "" for core widgets
-	Href        string // the page with all of it; "" when there is none
-	Default     wSize  // must be one of the forms' sizes
-	Forms       []homeWidgetForm
-	Needs       []string // snapshot kinds the builder reads (esi.Snap*), needPlanetLayouts for colony layouts
-	Options     []widgetOption
+	ID           string // persisted in users.home_layout; never rename one
+	Title        string
+	Description  string // the Add a widget line
+	Category     string // one of the wcat* constants
+	Feature      string // the manifest feature whose scopes power it (module_manifest.go)
+	Requires     string // a module id that must be built in; "" for core widgets
+	Href         string // the page with all of it; "" when there is none
+	HrefRequires string // a module id that must be built in for Href to link; "" when core
+	Default      wSize  // must be one of the forms' sizes
+	Forms        []homeWidgetForm
+	Needs        []string // snapshot kinds the builder reads (esi.Snap*), needPlanetLayouts for colony layouts
+	Options      []widgetOption
 	// Multi lets the widget stand on the home more than once, each copy
 	// with its own settings. Every widget with a scope option may.
 	Multi bool
@@ -785,8 +786,12 @@ func (w homeWidget) Uid(name string) string {
 func (app *Application) buildHomeWidget(ctx context.Context, ts *template.Template, def *homeWidgetDef, item homeLayoutItem, shared *homeShared, customize, expanded bool, viewer map[int64]bool) (homeWidget, bool) {
 	size := def.sizeOf(item)
 	form := def.FormFor(size)
+	href := def.Href
+	if def.HrefRequires != "" && !moduleCompiledIn(def.HrefRequires) {
+		href = ""
+	}
 	w := homeWidget{
-		ID: def.ID, Key: item.LayoutKey(), Title: def.Title, Href: def.Href, HrefName: navLabelFor(def.Href),
+		ID: def.ID, Key: item.LayoutKey(), Title: def.Title, Href: href, HrefName: navLabelFor(href),
 		Size: size, Form: form.Name, Sizes: def.sizesText, SizeNames: def.sizeNamesText,
 		Grow: def.growText, GrowRows: form.GrowRows,
 		SizeClass:   fmt.Sprintf("gw%d gh%d", size.W, size.H),

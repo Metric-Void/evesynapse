@@ -33,9 +33,9 @@ bearing ones.
   fetches the next page, replaces `#main-content`, and fires the
   lifecycle events below. The sidebar, top bar and shell survive
   across pages.
-- `app.js`, shell behavior that binds once (quick jump, theme
-  toggle, search suggestions, the modal implementation, the
-  content-ready bus itself) plus the generic widget kit.
+- `app.js`, shell behavior that binds once (quick jump, search
+  suggestions, the modal implementation, the content-ready bus
+  itself) plus the generic widget kit.
 - Per-surface files, loaded only where they belong (base.html
   gates them on section/page): `fit.js` (fitting; its drag and
   drop is `fitdrag.js` and its save, share and EFT buttons are
@@ -1082,7 +1082,7 @@ on the markup:
   as cards, so it never lands beside a control.
 
 KPI tiles (`.kpis` > `.kpi`) wrap as many across as fit, each at
-least `--kpi-min` wide (13rem, 11rem on `.kpis-small`); tiles on a
+least `--kpi-min` wide (13rem); tiles on a
 short last row grow to fill it, so a lone tile never leaves a hole.
 For two across, set the tiles' `flex-basis: 40%`, not an exact half.
 A live-updated part of a tile sits in `.kpi-live` (`display: contents`,
@@ -1535,8 +1535,13 @@ Reusable UI is a shared template with a documented data shape,
 rendered by the server, `templates/fit_workbench.html` is the
 model (the simulator and the read-only public copies render the
 same markup). The shared set lives in `pageSharedTemplates`
-(core_pages.go): base, notifybell, balancechart, walletflow,
-charselector, fitbrowser, fit_workbench, locked, sectiontabs.
+(core_pages.go), currently 29 files: base, wordmark, notifybell,
+balancechart, walletflow, charselector, fitbrowser, fit_workbench,
+locked, sectiontabs, historysection, abyssalhowto, contractcards,
+contractlist, reportcard, mapview, themepicker, noticebanners,
+yourorders, reqicons, itemsheet, item_components, sharecard,
+fleetboard, fleetparts, pager, sectorheat, reactions_parts,
+chain_map.
 Before building a new pattern, check whether a partial already
 does it; before changing a partial, check every page that
 renders it.
@@ -1587,7 +1592,8 @@ to it:
   will-swap for anything global, and a node test in
   `internal/app/jstest/` if it carries logic worth pinning,
   the pipeline's JS step names its files explicitly, so add new
-  test files to `.github/workflows/heavy-gates.yml` too.
+  test files to `.github/workflows/heavy-gates.yml` and
+  `.gitlab-ci.yml` too.
 - **A home widget:** follow "Defining a home widget" (under Home
   widgets above): one declaration, one template file, and its own
   rules in home.css when it needs any.
@@ -1605,9 +1611,13 @@ package only; run the full gate once, on the final tree.
 
 - No bundler, TypeScript, or npm dependency for the shipped
   front end (see "The model"). Native language features only.
-- No new global namespace. `window.EveSynapseContent` and
-  `window.EveSynapseModal` are the existing surface; extend
-  those patterns rather than minting another.
+- No new global namespace. The existing surface is
+  `window.EveSynapseContent`, `window.EveSynapseModal`,
+  `window.esLive`, `window.FitHolo`, `window.FitTipUI`,
+  `window.EveSynapseSheets`, `window.EveSynapseHitLabel`, and
+  `window.EveSynapseChainMap` (plus `window.FitBench` for the
+  fitting editor); extend those patterns rather than minting
+  another.
 - No document-level listener or timer without a will-swap
   teardown or a bind-once guard.
 - No fetching at render what ingest could have stored.
