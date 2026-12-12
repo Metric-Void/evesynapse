@@ -60,13 +60,21 @@ type searchIndexType struct {
 	market     bool // market_group_id > 0
 	blueprint  bool // a blueprint builds it
 	skill      bool // it carries skill meta
+	bpActivity bool // the SDE gives it a blueprint activity
 }
 
 // inPool applies the shared feed's floor and pool filters (see
-// SuggestSDETypesShared): the market floor for every pool, the
-// broad pool's contract-only blueprint widening, then the
-// planner and skills pools' own facts.
+// SuggestSDETypesShared): the market floor for the floor pools,
+// the broad pool's contract-only blueprint widening, the planner
+// and skills pools' own facts, and the items and blueprints
+// pools' own scope (published is the snapshot's own gate).
 func (e searchIndexType) inPool(pool string) bool {
+	switch pool {
+	case suggestPoolBlueprints:
+		return e.bpActivity
+	case suggestPoolItems:
+		return !e.skill && e.categoryID != 9
+	}
 	if !e.market && !(pool == suggestPoolAll && e.categoryID == 9) {
 		return false
 	}
@@ -261,6 +269,7 @@ func (app *Application) buildSearchIndex(ctx context.Context) error {
 			id: row.TypeID, name: row.Name, lower: strings.ToLower(row.Name),
 			group: row.GroupName, category: row.CategoryName, categoryID: row.CategoryID,
 			market: row.MarketGroupID > 0, blueprint: row.HasBlueprint, skill: row.HasSkillMeta,
+			bpActivity: row.HasBpActivity,
 		})
 	}
 	for _, row := range systemRows {

@@ -1420,6 +1420,16 @@ var pgWebAuthnCredentialFlagsSchema string
 //go:embed schema_pg/242_market_maintenance.sql
 var pgMarketMaintenanceSchema string
 
+// Step 243: blueprint skill requirements keyed by activity.
+//
+//go:embed schema_pg/243_sde_blueprint_activities.sql
+var pgSDEBlueprintActivitiesSchema string
+
+// Step 244: account-owned skill templates.
+//
+//go:embed schema_pg/244_skill_templates.sql
+var pgSkillTemplatesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1689,6 +1699,8 @@ func schemaSteps() []schemaStep {
 		{240, "abyssal_value_history", pgAbyssalValueHistorySchema, ""},
 		{241, "webauthn_credential_flags", pgWebAuthnCredentialFlagsSchema, ""},
 		{242, "market_maintenance", pgMarketMaintenanceSchema, ""},
+		{243, "sde_blueprint_activities", pgSDEBlueprintActivitiesSchema, ""},
+		{244, "skill_templates", pgSkillTemplatesSchema, ""},
 	}
 }
 

@@ -48,6 +48,15 @@ func (q *Queries) AdminTotals(ctx context.Context, arg AdminTotalsParams) (Admin
 	return i, err
 }
 
+const bumpSkillTemplateRevision = `-- name: BumpSkillTemplateRevision :exec
+UPDATE skill_templates SET revision = revision + 1 WHERE id = $1
+`
+
+func (q *Queries) BumpSkillTemplateRevision(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, bumpSkillTemplateRevision, id)
+	return err
+}
+
 const corpHasRegisteredCharacter = `-- name: CorpHasRegisteredCharacter :one
 SELECT EXISTS(SELECT 1 FROM character_corporations WHERE corporation_id = $1)
 `
@@ -162,6 +171,38 @@ func (q *Queries) CreateSkillPlan(ctx context.Context, arg CreateSkillPlanParams
 		&i.UserID,
 		&i.CharacterID,
 		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createSkillTemplate = `-- name: CreateSkillTemplate :one
+INSERT INTO skill_templates (user_id, name)
+VALUES ($1, $2)
+RETURNING id, user_id, name, revision, created_at
+`
+
+type CreateSkillTemplateParams struct {
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+}
+
+// ---------------------------------------------------------------------
+// Skill templates (schema 244): account-owned, ordered skill lists
+// shared by all its pilots. Edits lock the template row (FOR UPDATE)
+// and check the revision the editor was rendered with, so two open
+// editors cannot silently overwrite each other; every committed edit
+// bumps the revision. Positions are dense 0..n-1, rewritten by the
+// reorder handler as one set.
+// ---------------------------------------------------------------------
+func (q *Queries) CreateSkillTemplate(ctx context.Context, arg CreateSkillTemplateParams) (SkillTemplate, error) {
+	row := q.db.QueryRow(ctx, createSkillTemplate, arg.UserID, arg.Name)
+	var i SkillTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Revision,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -285,6 +326,49 @@ type DeleteSkillPlanItemParams struct {
 
 func (q *Queries) DeleteSkillPlanItem(ctx context.Context, arg DeleteSkillPlanItemParams) error {
 	_, err := q.db.Exec(ctx, deleteSkillPlanItem, arg.PlanID, arg.SkillTypeID)
+	return err
+}
+
+const deleteSkillTemplate = `-- name: DeleteSkillTemplate :exec
+DELETE FROM skill_templates WHERE id = $1 AND user_id = $2
+`
+
+type DeleteSkillTemplateParams struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+}
+
+func (q *Queries) DeleteSkillTemplate(ctx context.Context, arg DeleteSkillTemplateParams) error {
+	_, err := q.db.Exec(ctx, deleteSkillTemplate, arg.ID, arg.UserID)
+	return err
+}
+
+const deleteSkillTemplateItem = `-- name: DeleteSkillTemplateItem :exec
+DELETE FROM skill_template_items WHERE template_id = $1 AND skill_type_id = $2
+`
+
+type DeleteSkillTemplateItemParams struct {
+	TemplateID  int64 `json:"template_id"`
+	SkillTypeID int64 `json:"skill_type_id"`
+}
+
+func (q *Queries) DeleteSkillTemplateItem(ctx context.Context, arg DeleteSkillTemplateItemParams) error {
+	_, err := q.db.Exec(ctx, deleteSkillTemplateItem, arg.TemplateID, arg.SkillTypeID)
+	return err
+}
+
+const deleteSkillTemplateItems = `-- name: DeleteSkillTemplateItems :exec
+DELETE FROM skill_template_items
+WHERE template_id = $1 AND skill_type_id = ANY($2::bigint[])
+`
+
+type DeleteSkillTemplateItemsParams struct {
+	TemplateID   int64   `json:"template_id"`
+	SkillTypeIds []int64 `json:"skill_type_ids"`
+}
+
+func (q *Queries) DeleteSkillTemplateItems(ctx context.Context, arg DeleteSkillTemplateItemsParams) error {
+	_, err := q.db.Exec(ctx, deleteSkillTemplateItems, arg.TemplateID, arg.SkillTypeIds)
 	return err
 }
 
@@ -631,6 +715,29 @@ func (q *Queries) GetSkillPlan(ctx context.Context, arg GetSkillPlanParams) (Ski
 	return i, err
 }
 
+const getSkillTemplate = `-- name: GetSkillTemplate :one
+SELECT id, user_id, name, revision, created_at FROM skill_templates
+WHERE id = $1 AND user_id = $2
+`
+
+type GetSkillTemplateParams struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+}
+
+func (q *Queries) GetSkillTemplate(ctx context.Context, arg GetSkillTemplateParams) (SkillTemplate, error) {
+	row := q.db.QueryRow(ctx, getSkillTemplate, arg.ID, arg.UserID)
+	var i SkillTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Revision,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getSnapshot = `-- name: GetSnapshot :one
 SELECT character_id, kind, payload, fetched_at, cached_until, etag FROM character_snapshots
 WHERE character_id = $1 AND kind = $2
@@ -895,6 +1002,53 @@ type InsertAdminOwnerParams struct {
 
 func (q *Queries) InsertAdminOwner(ctx context.Context, arg InsertAdminOwnerParams) error {
 	_, err := q.db.Exec(ctx, insertAdminOwner, arg.CharacterID, arg.OwnerHash)
+	return err
+}
+
+const insertSkillTemplateItem = `-- name: InsertSkillTemplateItem :exec
+INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level
+`
+
+type InsertSkillTemplateItemParams struct {
+	TemplateID  int64 `json:"template_id"`
+	SkillTypeID int64 `json:"skill_type_id"`
+	TargetLevel int64 `json:"target_level"`
+	Position    int64 `json:"position"`
+}
+
+func (q *Queries) InsertSkillTemplateItem(ctx context.Context, arg InsertSkillTemplateItemParams) error {
+	_, err := q.db.Exec(ctx, insertSkillTemplateItem,
+		arg.TemplateID,
+		arg.SkillTypeID,
+		arg.TargetLevel,
+		arg.Position,
+	)
+	return err
+}
+
+const insertSkillTemplateItems = `-- name: InsertSkillTemplateItems :exec
+INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
+SELECT $1::bigint, unnest($2::bigint[]),
+    unnest($3::bigint[]), unnest($4::bigint[])
+ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level
+`
+
+type InsertSkillTemplateItemsParams struct {
+	TemplateID   int64   `json:"template_id"`
+	SkillTypeIds []int64 `json:"skill_type_ids"`
+	TargetLevels []int64 `json:"target_levels"`
+	Positions    []int64 `json:"positions"`
+}
+
+func (q *Queries) InsertSkillTemplateItems(ctx context.Context, arg InsertSkillTemplateItemsParams) error {
+	_, err := q.db.Exec(ctx, insertSkillTemplateItems,
+		arg.TemplateID,
+		arg.SkillTypeIds,
+		arg.TargetLevels,
+		arg.Positions,
+	)
 	return err
 }
 
@@ -1807,6 +1961,82 @@ func (q *Queries) ListSkillPlans(ctx context.Context, arg ListSkillPlansParams) 
 	return items, nil
 }
 
+const listSkillTemplateItems = `-- name: ListSkillTemplateItems :many
+SELECT template_id, skill_type_id, target_level, position FROM skill_template_items
+WHERE template_id = $1
+ORDER BY position, skill_type_id
+`
+
+func (q *Queries) ListSkillTemplateItems(ctx context.Context, templateID int64) ([]SkillTemplateItem, error) {
+	rows, err := q.db.Query(ctx, listSkillTemplateItems, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SkillTemplateItem
+	for rows.Next() {
+		var i SkillTemplateItem
+		if err := rows.Scan(
+			&i.TemplateID,
+			&i.SkillTypeID,
+			&i.TargetLevel,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillTemplates = `-- name: ListSkillTemplates :many
+SELECT t.id, t.name, t.revision, t.created_at,
+       COUNT(i.skill_type_id)::int AS items
+FROM skill_templates t
+LEFT JOIN skill_template_items i ON i.template_id = t.id
+WHERE t.user_id = $1
+GROUP BY t.id
+ORDER BY t.created_at, t.id
+`
+
+type ListSkillTemplatesRow struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Revision  int64     `json:"revision"`
+	CreatedAt time.Time `json:"created_at"`
+	Items     int32     `json:"items"`
+}
+
+// The account's templates with how many skills each holds.
+func (q *Queries) ListSkillTemplates(ctx context.Context, userID int64) ([]ListSkillTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listSkillTemplates, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillTemplatesRow
+	for rows.Next() {
+		var i ListSkillTemplatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Revision,
+			&i.CreatedAt,
+			&i.Items,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSnapshotFetchStatesByCharacter = `-- name: ListSnapshotFetchStatesByCharacter :many
 SELECT character_id, kind, state, detail, attempted_at FROM snapshot_fetch_state
 WHERE character_id = $1
@@ -2357,6 +2587,32 @@ func (q *Queries) ListWidgetConfigs(ctx context.Context, userID int64) ([]ListWi
 	return items, nil
 }
 
+const lockSkillTemplate = `-- name: LockSkillTemplate :one
+SELECT id, user_id, name, revision, created_at FROM skill_templates
+WHERE id = $1 AND user_id = $2
+FOR UPDATE
+`
+
+type LockSkillTemplateParams struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+}
+
+// The edit path's lock: the row is held until the transaction
+// commits, so two concurrent edits serialize on it.
+func (q *Queries) LockSkillTemplate(ctx context.Context, arg LockSkillTemplateParams) (SkillTemplate, error) {
+	row := q.db.QueryRow(ctx, lockSkillTemplate, arg.ID, arg.UserID)
+	var i SkillTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Revision,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const markUserForDeletion = `-- name: MarkUserForDeletion :exec
 UPDATE users SET delete_after = $1::timestamptz WHERE id = $2
 `
@@ -2383,6 +2639,17 @@ func (q *Queries) NextSkillPlanPosition(ctx context.Context, planID int64) (int6
 	return column_1, err
 }
 
+const nextSkillTemplatePosition = `-- name: NextSkillTemplatePosition :one
+SELECT CAST(COALESCE(MAX(position), -1) + 1 AS BIGINT) FROM skill_template_items WHERE template_id = $1
+`
+
+func (q *Queries) NextSkillTemplatePosition(ctx context.Context, templateID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, nextSkillTemplatePosition, templateID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const pinBlueprint = `-- name: PinBlueprint :exec
 INSERT INTO blueprint_pins (user_id, blueprint_type_id)
 VALUES ($1, $2)
@@ -2398,6 +2665,43 @@ type PinBlueprintParams struct {
 // has pinned from its Blueprints page.
 func (q *Queries) PinBlueprint(ctx context.Context, arg PinBlueprintParams) error {
 	_, err := q.db.Exec(ctx, pinBlueprint, arg.UserID, arg.BlueprintTypeID)
+	return err
+}
+
+const renameSkillTemplate = `-- name: RenameSkillTemplate :exec
+UPDATE skill_templates SET name = $1::text
+WHERE id = $2::bigint AND user_id = $3::bigint
+`
+
+type RenameSkillTemplateParams struct {
+	Name   string `json:"name"`
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+}
+
+func (q *Queries) RenameSkillTemplate(ctx context.Context, arg RenameSkillTemplateParams) error {
+	_, err := q.db.Exec(ctx, renameSkillTemplate, arg.Name, arg.ID, arg.UserID)
+	return err
+}
+
+const repositionSkillTemplateItems = `-- name: RepositionSkillTemplateItems :exec
+UPDATE skill_template_items AS i
+SET position = s.new_position
+FROM (SELECT unnest($2::bigint[]) AS skill_type_id,
+             unnest($3::bigint[]) AS new_position) AS s
+WHERE i.template_id = $1::bigint AND i.skill_type_id = s.skill_type_id
+`
+
+type RepositionSkillTemplateItemsParams struct {
+	TemplateID   int64   `json:"template_id"`
+	SkillTypeIds []int64 `json:"skill_type_ids"`
+	Positions    []int64 `json:"positions"`
+}
+
+// One set rewrite of an order-changing edit: the handler supplies
+// the complete new order as parallel arrays.
+func (q *Queries) RepositionSkillTemplateItems(ctx context.Context, arg RepositionSkillTemplateItemsParams) error {
+	_, err := q.db.Exec(ctx, repositionSkillTemplateItems, arg.TemplateID, arg.SkillTypeIds, arg.Positions)
 	return err
 }
 
@@ -2766,6 +3070,21 @@ type UpdateSkillPlanItemPositionParams struct {
 
 func (q *Queries) UpdateSkillPlanItemPosition(ctx context.Context, arg UpdateSkillPlanItemPositionParams) error {
 	_, err := q.db.Exec(ctx, updateSkillPlanItemPosition, arg.Position, arg.PlanID, arg.SkillTypeID)
+	return err
+}
+
+const updateSkillTemplateItemLevel = `-- name: UpdateSkillTemplateItemLevel :exec
+UPDATE skill_template_items SET target_level = $1 WHERE template_id = $2 AND skill_type_id = $3
+`
+
+type UpdateSkillTemplateItemLevelParams struct {
+	TargetLevel int64 `json:"target_level"`
+	TemplateID  int64 `json:"template_id"`
+	SkillTypeID int64 `json:"skill_type_id"`
+}
+
+func (q *Queries) UpdateSkillTemplateItemLevel(ctx context.Context, arg UpdateSkillTemplateItemLevelParams) error {
+	_, err := q.db.Exec(ctx, updateSkillTemplateItemLevel, arg.TargetLevel, arg.TemplateID, arg.SkillTypeID)
 	return err
 }
 

@@ -17,6 +17,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -103,6 +104,79 @@ func TestIndustryImportJoinsBlueprints(t *testing.T) {
 	}
 	if len(skills) != 2 || skills[[2]int64{2001, 3380}] != 1 || skills[[2]int64{2002, 3380}] != 4 {
 		t.Errorf("skills wrong: %v", skills)
+	}
+}
+
+// TestBlueprintActivityImport pins the schema-243 tables: an activity
+// the dump lists is supported even when it carries no skills (a Bantam
+// copying line), an activity it omits never becomes a row (a Miner II
+// never invents a reaction), per-activity skill lists stay distinct,
+// a repeated skill merges to the higher level, and the flattened rows
+// are ordered blueprint first in the SDE's own activity order.
+func TestBlueprintActivityImport(t *testing.T) {
+	const bps = `{"blueprintTypeID":784,"maxProductionLimit":100,"activities":{"manufacturing":{"time":1800,"products":[{"typeID":785,"quantity":1}],"skills":[{"typeID":3415,"level":3}]},"copying":{"time":360,"skills":[{"typeID":3415,"level":3}]},"research_material":{"time":120,"skills":[{"typeID":3413,"level":1},{"typeID":3415,"level":3}]},"research_time":{"time":130,"skills":[{"typeID":3413,"level":1},{"typeID":3415,"level":3},{"typeID":3416,"level":2}]}}}
+{"blueprintTypeID":683,"maxProductionLimit":30,"activities":{"manufacturing":{"time":60,"products":[{"typeID":621,"quantity":1}]},"copying":{"time":12},"research_material":{"time":4},"research_time":{"time":4}}}
+{"blueprintTypeID":46157,"maxProductionLimit":1,"activities":{"reaction":{"time":900,"materials":[{"typeID":34,"quantity":450}],"products":[{"typeID":46158,"quantity":1}],"skills":[{"typeID":3415,"level":5},{"typeID":3415,"level":3}]}}}
+{"blueprintTypeID":999,"maxProductionLimit":0,"activities":{}}
+`
+	parsed := parseFixtureSDE(t, map[string]string{"blueprints": bps})
+
+	acts := map[[2]any]int64{} // {bp, activity} -> time
+	var order []string
+	for _, r := range parsed.bpActivities {
+		acts[[2]any{r.blueprintTypeID, r.activity}] = r.time
+		order = append(order, fmt.Sprintf("%d/%s", r.blueprintTypeID, r.activity))
+	}
+	// 784: four activities, no reaction; 683: four with zero skills;
+	// 46157: reaction only; 999: nothing.
+	if len(parsed.bpActivities) != 9 {
+		t.Fatalf("activity rows = %d, want 9 (%v)", len(parsed.bpActivities), order)
+	}
+	if _, ok := acts[[2]any{int64(784), "reaction"}]; ok {
+		t.Error("784 lists a reaction it never had")
+	}
+	if acts[[2]any{int64(784), "copying"}] != 360 || acts[[2]any{int64(46157), "reaction"}] != 900 {
+		t.Errorf("activity times wrong: %v", acts)
+	}
+	// Supported with no skills still reads as a row (683's copying).
+	if _, ok := acts[[2]any{int64(683), "copying"}]; !ok {
+		t.Error("683 copying (no skills) must still read as supported")
+	}
+	wantOrder := []string{
+		"683/manufacturing", "683/copying", "683/research_material", "683/research_time",
+		"784/manufacturing", "784/copying", "784/research_material", "784/research_time",
+		"46157/reaction",
+	}
+	for i := range wantOrder {
+		if i >= len(order) || order[i] != wantOrder[i] {
+			t.Fatalf("row order = %v, want %v", order, wantOrder)
+		}
+	}
+
+	sk := map[[3]any]int64{}
+	for _, r := range parsed.bpActivitySkillRows {
+		if _, dup := sk[[3]any{r.blueprintTypeID, r.activity, r.skillTypeID}]; dup {
+			t.Fatalf("duplicate skill row %v", r)
+		}
+		sk[[3]any{r.blueprintTypeID, r.activity, r.skillTypeID}] = r.level
+	}
+	// Per-activity lists stay distinct: TE carries the level-2
+	// Calibration (3416) that Copying does not.
+	if sk[[3]any{int64(784), "research_time", int64(3416)}] != 2 {
+		t.Error("784 TE calibration missing")
+	}
+	if _, ok := sk[[3]any{int64(784), "copying", int64(3416)}]; ok {
+		t.Error("3416 leaked from TE into copying")
+	}
+	// A repeated skill inside one activity keeps the higher level.
+	if sk[[3]any{int64(46157), "reaction", int64(3415)}] != 5 {
+		t.Error("reaction skill did not merge to the higher level")
+	}
+	// 683 supports four activities and requires none of them.
+	for _, r := range parsed.bpActivitySkillRows {
+		if r.blueprintTypeID == 683 {
+			t.Fatalf("683 gained a skill requirement it never had: %+v", r)
+		}
 	}
 }
 

@@ -222,7 +222,8 @@ func orderGroup(links []navLink, hrefs []string) []navLink {
 // No page's route changes.
 var sectionGroups = map[string][]navGroup{
 	"pilot": {
-		{Label: "Character", Hrefs: []string{"/character/", "/characters/", "/skills/plans", "/killmails/"}},
+		{Label: "Character", Hrefs: []string{"/character/", "/characters/", "/killmails/"}},
+		{Label: "Skills", Hrefs: []string{"/skills/plans", "/skills/templates", "/skills/check"}},
 		{Label: "Assets & Money", Hrefs: []string{"/assets/", "/wallet/"}},
 		{Label: "Comms", Hrefs: []string{"/mail/", "/calendar/", "/contacts/"}},
 	},
@@ -257,6 +258,7 @@ var sectionGroups = map[string][]navGroup{
 // A label with no entry renders its heading plain.
 var navGroupIcons = map[string]template.HTML{
 	"Character":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.8 20.2c1.1-3.2 3.9-4.9 7.2-4.9s6.1 1.7 7.2 4.9"/></g></svg>`,
+	"Skills":           `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.8C10.4 5.2 7.9 4.6 4 4.9v13.3c3.9-.3 6.4.3 8 1.9 1.6-1.6 4.1-2.2 8-1.9V4.9c-3.9-.3-6.4.3-8 1.9z"/><path d="M12 6.8v13.3"/></g></svg>`,
 	"Assets & Money":   `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></svg>`,
 	"Comms":            `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7.5 8 6 8-6"/></g></svg>`,
 	"Production":       `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 21h17"/><path d="M5.5 21v-9.5l5.5 3.7v-3.7l5.5 3.7V6h2v15"/></g></svg>`,

@@ -1,0 +1,129 @@
+{{define "title"}}Skill Check{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Skill Check</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+
+<div class="l-page">
+{{with .Check}}
+
+<section class="ck-pick">
+  <p class="muted">Measure every pilot on your account against one requirement
+    set: a saved template, an item or ship’s listed requirements, or one
+    blueprint operation. Times come from your pilots’ stored snapshots —
+    remaining skill points at their recorded attributes, Omega speed, training
+    starting now.</p>
+  <form method="get" action="/skills/check" class="ck-form">
+    <label>Check against
+      <select name="source" data-ck-source>
+        <option value="">Choose a requirement source…</option>
+        <option value="template"{{if eq .Source "template"}} selected{{end}}>Skill template</option>
+        <option value="item"{{if eq .Source "item"}} selected{{end}}>Item type</option>
+        <option value="ship"{{if eq .Source "ship"}} selected{{end}}>Ship type</option>
+        <option value="blueprint"{{if eq .Source "blueprint"}} selected{{end}}>Blueprint or formula operation</option>
+      </select>
+    </label>
+    <label data-ck-field="template"{{if ne .Source "template"}} hidden{{end}}>Template
+      <select name="template">
+        {{if not .Templates}}<option value="">no templates yet</option>{{end}}
+        {{range .Templates}}
+        <option value="{{.ID}}"{{if and (eq $.Check.Source "template") (eq $.Check.TemplateID .ID)}} selected{{end}}>{{.Name}} ({{.Items}} skills)</option>
+        {{end}}
+      </select>
+    </label>
+    <label data-ck-field="search"{{if not (or (eq .Source "item") (eq .Source "ship") (eq .Source "blueprint"))}} hidden{{end}}>Name
+      <span class="searchwrap">
+        <input type="search" name="sq" id="ck-q" value="{{.SearchQuery}}" placeholder="Item, ship, blueprint or formula name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ck-suggest" aria-autocomplete="list">
+        <ul class="suggest" id="ck-suggest" role="listbox" hidden></ul>
+      </span>
+    </label>
+    <button type="submit">Check</button>
+  </form>
+</section>
+
+{{if and (not .Source) .Note}}<p>{{.Note}}</p>{{end}}
+
+{{if .Source}}
+<section class="ck-body">
+
+  {{if .SearchResults}}
+  <div class="tw">
+    <table>
+      <caption class="visually-hidden">Search results — pick one to check</caption>
+      <thead><tr><th>Name</th><th></th><th></th></tr></thead>
+      <tbody>
+      {{range .SearchResults}}
+        <tr>
+          <td>{{itemLink .SkillID .Name}}</td>
+          <td><small class="muted">{{.RankLabel}}</small></td>
+          <td>
+            {{$ck := $.Check}}
+            <form method="get" action="/skills/check">
+              <input type="hidden" name="source" value="{{$ck.Source}}">
+              {{if eq $ck.Source "blueprint"}}<input type="hidden" name="blueprint" value="{{.SkillID}}">{{else}}<input type="hidden" name="{{$ck.Source}}" value="{{.SkillID}}">{{end}}
+              <button type="submit">Check this</button>
+            </form>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+
+  {{if .BlueprintID}}
+  <form method="get" action="/skills/check" class="ck-activity">
+    <input type="hidden" name="source" value="blueprint">
+    <input type="hidden" name="blueprint" value="{{.BlueprintID}}">
+    <label>Operation
+      <select name="activity" data-ck-submit>
+        {{range .Activities}}
+        <option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+        {{end}}
+      </select>
+    </label>
+    <button type="submit">Switch operation</button>
+  </form>
+  {{end}}
+
+  {{if .Subject}}<h2 class="ck-subject">{{.Subject}}</h2>{{end}}
+  {{if .Note}}<p>{{.Note}}</p>{{end}}
+
+  {{if .NoPilots}}
+  <p>No pilots are linked to this account yet — link one and the check will
+    cover it.</p>
+  {{end}}
+
+  {{if .Rows}}
+  <div class="tw">
+    <table class="ck-table">
+      <caption class="visually-hidden">Your pilots, ready first, then by training time</caption>
+      <thead><tr><th>Pilot</th><th>Verdict</th><th>Time left</th><th>What is missing</th></tr></thead>
+      <tbody>
+      {{range .Rows}}
+        <tr class="ck-{{.State}}">
+          <td><a href="/pilot/?character={{.CharacterID}}">{{.Name}}</a></td>
+          <td>{{.StateLabel}}</td>
+          <td>{{.Time}}</td>
+          <td>
+            {{if .Gaps}}
+            <small>{{range .Gaps}}{{.}}<br>{{end}}{{if .MoreGaps}}… and {{.MoreGaps}} more{{end}}</small>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted"><small>Estimates keep attributes as they are now and ignore anything already in a
+    training queue. “Trained, not active” means the level is trained but not
+    installed on the pilot — remap or respec it, there is nothing to train.</small></p>
+  {{end}}
+
+</section>
+{{end}}
+
+{{else}}
+<p>Sign in to run a skill check.</p>
+{{end}}
+</div>
+{{end}}

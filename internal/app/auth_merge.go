@@ -53,6 +53,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "op_signups", Column: "user_id"},
 	{Table: "push_subscriptions", Column: "user_id"},
 	{Table: "skill_plans", Column: "user_id"},
+	{Table: "skill_templates", Column: "user_id"},
 	{Table: "srp_requests", Column: "user_id"},
 	{Table: "user_appraisals", Column: "user_id"},
 	{Table: "intel_channels", Column: "owner_user_id"},

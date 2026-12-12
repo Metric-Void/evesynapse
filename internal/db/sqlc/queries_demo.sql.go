@@ -306,6 +306,15 @@ func (q *Queries) DeleteDemoSkillPlans(ctx context.Context, userID int64) error 
 	return err
 }
 
+const deleteDemoSkillTemplates = `-- name: DeleteDemoSkillTemplates :exec
+DELETE FROM skill_templates WHERE user_id = $1
+`
+
+func (q *Queries) DeleteDemoSkillTemplates(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteDemoSkillTemplates, userID)
+	return err
+}
+
 const deleteDemoSnapshots = `-- name: DeleteDemoSnapshots :exec
 DELETE FROM character_snapshots WHERE character_id = $1
 `

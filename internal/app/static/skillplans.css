@@ -69,3 +69,75 @@
 /* The plan's totals beside its copy for the game's import. */
 .sp-sumrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .sp-sumrow .plan-summary { margin: 0; }
+
+/* =========================================================================
+   Skill Templates (Epic 1): the account's shared ordered skill lists, and
+   the Skill Check results. The template list is a side rail; the editor
+   holds the add bar, the drag-reorderable rows, and the import/export
+   dialogs. */
+
+.tmpl-start { max-width: 44rem; }
+.tmpl-create { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.tmpl-create label { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 10rem; min-width: 0; color: var(--muted); font-size: var(--fs-xs); }
+.tmpl-create input[type="text"] { width: 100%; }
+
+.tmpl-layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@container page (width < 46rem) { .tmpl-layout { grid-template-columns: minmax(0, 1fr); } }
+
+.tmpl-side h2 { margin: 0 0 var(--space-2); font-size: var(--fs-lg); }
+.tmpl-side .tmpl-list { display: flex; flex-direction: column; gap: 0.35rem; margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.tmpl-list-item a { display: flex; flex-direction: column; gap: 0.1rem; min-height: var(--tap); padding: 0.45rem 0.75rem; border: 1px solid transparent; border-radius: var(--r-sm); text-decoration: none; color: inherit; }
+.tmpl-list-item a:hover { background: var(--row-hover); }
+.tmpl-list-item.is-current { background: var(--sel-bg); border-color: var(--sel-edge); }
+.tmpl-list-name { font-weight: 600; }
+.tmpl-list-item small { color: var(--muted); font-size: var(--fs-xs); }
+
+.tmpl-rename { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; margin: 0; }
+.tmpl-rename input[type="text"] { flex: 1 1 10rem; min-width: 0; max-width: 20rem; }
+.tmpl-editor .tmpl-add { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.tmpl-editor .tmpl-add label { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.tmpl-editor .tmpl-add .searchwrap { flex: 1 1 auto; min-width: 0; }
+.tmpl-editor .tmpl-add input[type="search"] { width: 100%; }
+.tmpl-results { margin: 0 0 var(--space-4); }
+.tmpl-confirm { margin: 0 0 var(--space-3); color: var(--muted); }
+
+/* ---- The template rows ----
+   One row per skill: grip, name, level pips, rank, its own
+   prerequisites, and the no-JS move/remove buttons. Dragging a row
+   (or a shift-picked range) shows an insertion line between rows —
+   white where the drop keeps the order legal, red where a single row
+   would land before something it depends on. */
+.tmpl-rows { list-style: none; display: flex; flex-direction: column; gap: 0.3rem; margin: 0 0 var(--space-2); padding: 0; }
+.tmpl-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-height: var(--tap); padding: 0.45rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); }
+.tmpl-row.is-selected { background: var(--sel-bg); border-color: var(--sel-edge); }
+.tmpl-grip { color: var(--muted); cursor: grab; user-select: none; }
+.tmpl-name { font-weight: 600; overflow-wrap: anywhere; }
+.tmpl-level { display: inline-flex; align-items: center; }
+.tmpl-rank, .tmpl-pre { color: var(--muted); font-size: var(--fs-xs); }
+.tmpl-acts { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); }
+.tmpl-move, .tmpl-remove { display: inline-flex; margin: 0; }
+.tmpl-msg { margin: var(--space-2) 0; padding: 0.4rem 0.6rem; border-radius: var(--r-sm); background: var(--sel-bg); color: var(--text-bright); }
+.tmpl-problems { margin: var(--space-2) 0; padding-left: 1.2rem; }
+.tmpl-empty { color: var(--muted); }
+.tmpl-insert { list-style: none; height: 0; margin: 0; border-top: 2px solid #fff; border-radius: 1px; }
+.tmpl-insert.bad { border-top-color: var(--danger, #e5484d); }
+
+/* ---- Folds (import / export) ---- */
+.tmpl-fold { margin: var(--space-3) 0; }
+.tmpl-fold summary { cursor: pointer; font-weight: 600; }
+.tmpl-fold textarea { width: 100%; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.tmpl-export { white-space: pre; }
+
+/* ---- Skill Check ---- */
+.ck-pick { max-width: 52rem; }
+.ck-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); }
+.ck-form label { display: flex; flex-direction: column; gap: 0.25rem; color: var(--muted); font-size: var(--fs-xs); }
+.ck-form .searchwrap { min-width: 16rem; }
+.ck-activity { display: flex; align-items: flex-end; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.ck-activity label { display: flex; flex-direction: column; gap: 0.25rem; color: var(--muted); font-size: var(--fs-xs); }
+.ck-subject { margin: 0 0 var(--space-2); font-size: var(--fs-xl); }
+.ck-table td:nth-child(4) { white-space: normal; }
+tr.ck-ready td:nth-child(2) { color: var(--success); }
+tr.ck-inactive td:nth-child(2),
+tr.ck-untimed td:nth-child(2) { color: var(--accent); }
+tr.ck-unknown td { color: var(--muted); }

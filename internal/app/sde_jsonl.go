@@ -758,6 +758,10 @@ func parseJSONLBlueprints(r io.Reader, parsed *parsedSDE) error {
 		parsed.indMats = make(map[[2]int64]int64)
 		parsed.indSkills = make(map[[2]int64]int64)
 	}
+	if parsed.bpActivityTimes == nil {
+		parsed.bpActivityTimes = make(map[sdeBPActivityKey]int64)
+		parsed.bpActivitySkills = make(map[sdeBPActivitySkillKey]int64)
+	}
 	if parsed.invProduct == nil {
 		parsed.invProduct = make(map[[2]int64]int64)
 		parsed.invProb = make(map[[2]int64]float64)
@@ -777,6 +781,32 @@ func parseJSONLBlueprints(r io.Reader, parsed *parsedSDE) error {
 	}) error {
 		id := b.BlueprintTypeID
 		parsed.indMaxLimit[id] = b.MaxProductionLimit
+		// Activities (schema 243): a present activity object is a
+		// supported operation, whether or not it lists skills or a
+		// time. The planner rows below read only the main activity;
+		// these maps keep every activity's own skills.
+		for _, a := range []struct {
+			name string
+			act  *jlActivity
+		}{
+			{"manufacturing", b.Activities.Manufacturing},
+			{"copying", b.Activities.Copying},
+			{"research_material", b.Activities.ResearchMaterial},
+			{"research_time", b.Activities.ResearchTime},
+			{"invention", b.Activities.Invention},
+			{"reaction", b.Activities.Reaction},
+		} {
+			if a.act == nil {
+				continue
+			}
+			parsed.bpActivityTimes[sdeBPActivityKey{blueprintTypeID: id, activity: a.name}] = a.act.Time
+			for _, sk := range a.act.Skills {
+				key := sdeBPActivitySkillKey{blueprintTypeID: id, activity: a.name, skillTypeID: sk.TypeID}
+				if sk.TypeID != 0 && sk.Level > parsed.bpActivitySkills[key] {
+					parsed.bpActivitySkills[key] = sk.Level
+				}
+			}
+		}
 		var mainAct *jlActivity
 		if m := b.Activities.Manufacturing; m != nil {
 			mainAct = m

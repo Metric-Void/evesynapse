@@ -32,6 +32,9 @@ DELETE FROM local_fittings WHERE user_id = $1;
 -- name: DeleteDemoSkillPlans :exec
 DELETE FROM skill_plans WHERE user_id = $1;
 
+-- name: DeleteDemoSkillTemplates :exec
+DELETE FROM skill_templates WHERE user_id = $1;
+
 -- name: DeleteDemoNotifications :exec
 DELETE FROM notifications WHERE user_id = $1;
 

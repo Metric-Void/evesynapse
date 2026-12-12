@@ -347,6 +347,10 @@ WHERE strpos(lower(t.name), lower(@q)) > 0
 -- they change hands through contracts alone, and the floor's
 -- promise covers items obtainable through contracts too. The
 -- narrower pools keep the market floor alone.
+-- 'items' and 'blueprints' replace the floor with their own
+-- scope (Epic 1, Skill Check): an item or ship to use needs no
+-- market listing, and a blueprint's own scope is the activities
+-- the SDE imported for it.
 -- name: SuggestSDETypesShared :many
 SELECT t.type_id, t.name,
        COALESCE(g.name, '') AS group_name,
@@ -356,12 +360,18 @@ LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
 WHERE strpos(lower(t.name), lower(@q)) > 0
   AND t.published = 1
-  AND (t.market_group_id > 0
+  AND (CAST(@pool AS TEXT) IN ('items', 'blueprints')
+       OR t.market_group_id > 0
        OR (CAST(@pool AS TEXT) = 'all' AND COALESCE(g.category_id, 0) = 9))
   AND (CAST(@pool AS TEXT) != 'planner' OR EXISTS (
         SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction))
   AND (CAST(@pool AS TEXT) != 'skills' OR EXISTS (
         SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id))
+  AND (CAST(@pool AS TEXT) != 'items'
+       OR (COALESCE(g.category_id, 0) != 9 AND NOT EXISTS (
+            SELECT 1 FROM sde_skill_meta m2 WHERE m2.type_id = t.type_id)))
+  AND (CAST(@pool AS TEXT) != 'blueprints' OR EXISTS (
+        SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id))
 ORDER BY CASE WHEN strpos(lower(t.name), lower(@q)) = 1 THEN 0 ELSE 1 END, lower(t.name), t.type_id
 LIMIT @lim::bigint;
 
@@ -418,7 +428,8 @@ SELECT t.type_id, t.name,
        t.market_group_id,
        COALESCE(g.category_id, 0) AS category_id,
        EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction) AS has_blueprint,
-       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta
+       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta,
+       EXISTS (SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id) AS has_bp_activity
 FROM sde_types t
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
@@ -540,6 +551,30 @@ WHERE b.is_reaction
 ORDER BY m.blueprint_type_id, m.material_type_id;
 
 -- ---------------------------------------------------------------------
+-- Blueprint activities (schema 243): every operation a blueprint or
+-- formula supports, keyed by the SDE's own activity key, with that
+-- operation's own skill requirements. An activity row means supported
+-- even with no skills; a missing row means the blueprint never
+-- supports that operation.
+-- ---------------------------------------------------------------------
+-- name: CountSDEBlueprintActivities :one
+SELECT COUNT(*) FROM sde_blueprint_activities;
+-- name: ListSDEBlueprintActivities :many
+-- One blueprint's supported operations, in the SDE's activity order.
+SELECT activity, time FROM sde_blueprint_activities
+WHERE blueprint_type_id = $1
+ORDER BY CASE activity
+    WHEN 'manufacturing' THEN 0 WHEN 'copying' THEN 1
+    WHEN 'research_material' THEN 2 WHEN 'research_time' THEN 3
+    WHEN 'invention' THEN 4 WHEN 'reaction' THEN 5 ELSE 6 END, activity;
+-- name: ListSDEBlueprintActivitySkills :many
+-- One activity's skill requirements, highest level first (the shape
+-- the blueprint skills list pages use).
+SELECT skill_type_id, level FROM sde_blueprint_activity_skills
+WHERE blueprint_type_id = $1 AND activity = $2
+ORDER BY level DESC, skill_type_id;
+
+-- ---------------------------------------------------------------------
 -- Skill graph reads and user skill plans.
 -- The dogma bulk inserts stay hand-rolled in the SDE importer
 -- alongside the other sde_* tables; only reads live here. Plans
@@ -590,6 +625,17 @@ JOIN sde_types t ON t.type_id = m.type_id
 WHERE strpos(lower(t.name), lower($1)) > 0
 ORDER BY CASE WHEN strpos(lower(t.name), lower($2)) = 1 THEN 0 ELSE 1 END, t.name
 LIMIT 25;
+
+-- Exact skill-name lookups for template import: every published
+-- skill whose name matches (case-insensitively) one of the given
+-- lower-cased names. Two rows sharing a name make that name
+-- ambiguous; the importer reports it instead of guessing.
+-- name: ListSDESkillsByExactNames :many
+SELECT m.type_id, t.name
+FROM sde_skill_meta m
+JOIN sde_types t ON t.type_id = m.type_id
+WHERE lower(t.name) = ANY(sqlc.arg(names)::text[])
+ORDER BY lower(t.name), m.type_id;
 
 -- Name-to-type-ID lookups for the plan templates (Magic 14 &
 -- friends), which name their skills the way the wiki does.

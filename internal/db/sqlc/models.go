@@ -2714,6 +2714,19 @@ type SdeBlueprint struct {
 	IsReaction               bool  `json:"is_reaction"`
 }
 
+type SdeBlueprintActivity struct {
+	BlueprintTypeID int64  `json:"blueprint_type_id"`
+	Activity        string `json:"activity"`
+	Time            int64  `json:"time"`
+}
+
+type SdeBlueprintActivitySkill struct {
+	BlueprintTypeID int64  `json:"blueprint_type_id"`
+	Activity        string `json:"activity"`
+	SkillTypeID     int64  `json:"skill_type_id"`
+	Level           int64  `json:"level"`
+}
+
 type SdeBlueprintMaterial struct {
 	BlueprintTypeID int64 `json:"blueprint_type_id"`
 	MaterialTypeID  int64 `json:"material_type_id"`
@@ -2986,6 +2999,21 @@ type SkillPlan struct {
 
 type SkillPlanItem struct {
 	PlanID      int64 `json:"plan_id"`
+	SkillTypeID int64 `json:"skill_type_id"`
+	TargetLevel int64 `json:"target_level"`
+	Position    int64 `json:"position"`
+}
+
+type SkillTemplate struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Name      string    `json:"name"`
+	Revision  int64     `json:"revision"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type SkillTemplateItem struct {
+	TemplateID  int64 `json:"template_id"`
 	SkillTypeID int64 `json:"skill_type_id"`
 	TargetLevel int64 `json:"target_level"`
 	Position    int64 `json:"position"`

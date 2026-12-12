@@ -346,6 +346,7 @@ func (s *demoSeed) wipe(ctx context.Context) error {
 	userSteps := []func() error{
 		func() error { return q.DeleteDemoFittings(ctx, s.userID) },
 		func() error { return q.DeleteDemoSkillPlans(ctx, s.userID) },
+		func() error { return q.DeleteDemoSkillTemplates(ctx, s.userID) },
 		func() error { return q.DeleteDemoNotifications(ctx, s.userID) },
 		func() error { return q.DeleteDemoNotificationSeen(ctx, s.userID) },
 		func() error { return q.DeleteDemoWidgetConfigs(ctx, s.userID) },

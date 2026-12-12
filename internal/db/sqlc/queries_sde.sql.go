@@ -22,6 +22,24 @@ func (q *Queries) CountSDEAttributeTypes(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countSDEBlueprintActivities = `-- name: CountSDEBlueprintActivities :one
+SELECT COUNT(*) FROM sde_blueprint_activities
+`
+
+// ---------------------------------------------------------------------
+// Blueprint activities (schema 243): every operation a blueprint or
+// formula supports, keyed by the SDE's own activity key, with that
+// operation's own skill requirements. An activity row means supported
+// even with no skills; a missing row means the blueprint never
+// supports that operation.
+// ---------------------------------------------------------------------
+func (q *Queries) CountSDEBlueprintActivities(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countSDEBlueprintActivities)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSDEBlueprints = `-- name: CountSDEBlueprints :one
 SELECT COUNT(*) FROM sde_blueprints
 `
@@ -2166,6 +2184,79 @@ func (q *Queries) ListSDEAttributeTypesByIDs(ctx context.Context, attributeIds [
 	return items, nil
 }
 
+const listSDEBlueprintActivities = `-- name: ListSDEBlueprintActivities :many
+SELECT activity, time FROM sde_blueprint_activities
+WHERE blueprint_type_id = $1
+ORDER BY CASE activity
+    WHEN 'manufacturing' THEN 0 WHEN 'copying' THEN 1
+    WHEN 'research_material' THEN 2 WHEN 'research_time' THEN 3
+    WHEN 'invention' THEN 4 WHEN 'reaction' THEN 5 ELSE 6 END, activity
+`
+
+type ListSDEBlueprintActivitiesRow struct {
+	Activity string `json:"activity"`
+	Time     int64  `json:"time"`
+}
+
+// One blueprint's supported operations, in the SDE's activity order.
+func (q *Queries) ListSDEBlueprintActivities(ctx context.Context, blueprintTypeID int64) ([]ListSDEBlueprintActivitiesRow, error) {
+	rows, err := q.db.Query(ctx, listSDEBlueprintActivities, blueprintTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEBlueprintActivitiesRow
+	for rows.Next() {
+		var i ListSDEBlueprintActivitiesRow
+		if err := rows.Scan(&i.Activity, &i.Time); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEBlueprintActivitySkills = `-- name: ListSDEBlueprintActivitySkills :many
+SELECT skill_type_id, level FROM sde_blueprint_activity_skills
+WHERE blueprint_type_id = $1 AND activity = $2
+ORDER BY level DESC, skill_type_id
+`
+
+type ListSDEBlueprintActivitySkillsParams struct {
+	BlueprintTypeID int64  `json:"blueprint_type_id"`
+	Activity        string `json:"activity"`
+}
+
+type ListSDEBlueprintActivitySkillsRow struct {
+	SkillTypeID int64 `json:"skill_type_id"`
+	Level       int64 `json:"level"`
+}
+
+// One activity's skill requirements, highest level first (the shape
+// the blueprint skills list pages use).
+func (q *Queries) ListSDEBlueprintActivitySkills(ctx context.Context, arg ListSDEBlueprintActivitySkillsParams) ([]ListSDEBlueprintActivitySkillsRow, error) {
+	rows, err := q.db.Query(ctx, listSDEBlueprintActivitySkills, arg.BlueprintTypeID, arg.Activity)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEBlueprintActivitySkillsRow
+	for rows.Next() {
+		var i ListSDEBlueprintActivitySkillsRow
+		if err := rows.Scan(&i.SkillTypeID, &i.Level); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDEBlueprintMaterials = `-- name: ListSDEBlueprintMaterials :many
 SELECT material_type_id, quantity FROM sde_blueprint_materials
 WHERE blueprint_type_id = $1
@@ -3200,6 +3291,43 @@ func (q *Queries) ListSDESkillRanks(ctx context.Context, typeIds []int64) ([]Lis
 	return items, nil
 }
 
+const listSDESkillsByExactNames = `-- name: ListSDESkillsByExactNames :many
+SELECT m.type_id, t.name
+FROM sde_skill_meta m
+JOIN sde_types t ON t.type_id = m.type_id
+WHERE lower(t.name) = ANY($1::text[])
+ORDER BY lower(t.name), m.type_id
+`
+
+type ListSDESkillsByExactNamesRow struct {
+	TypeID int64  `json:"type_id"`
+	Name   string `json:"name"`
+}
+
+// Exact skill-name lookups for template import: every published
+// skill whose name matches (case-insensitively) one of the given
+// lower-cased names. Two rows sharing a name make that name
+// ambiguous; the importer reports it instead of guessing.
+func (q *Queries) ListSDESkillsByExactNames(ctx context.Context, names []string) ([]ListSDESkillsByExactNamesRow, error) {
+	rows, err := q.db.Query(ctx, listSDESkillsByExactNames, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDESkillsByExactNamesRow
+	for rows.Next() {
+		var i ListSDESkillsByExactNamesRow
+		if err := rows.Scan(&i.TypeID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDEStationsBySystem = `-- name: ListSDEStationsBySystem :many
 SELECT station_id, name, system_id FROM sde_stations
 WHERE system_id = $1
@@ -4056,7 +4184,8 @@ SELECT t.type_id, t.name,
        t.market_group_id,
        COALESCE(g.category_id, 0) AS category_id,
        EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction) AS has_blueprint,
-       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta
+       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta,
+       EXISTS (SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id) AS has_bp_activity
 FROM sde_types t
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
@@ -4073,6 +4202,7 @@ type ListSearchIndexTypesRow struct {
 	CategoryID    int64  `json:"category_id"`
 	HasBlueprint  bool   `json:"has_blueprint"`
 	HasSkillMeta  bool   `json:"has_skill_meta"`
+	HasBpActivity bool   `json:"has_bp_activity"`
 }
 
 // ---------------------------------------------------------------------
@@ -4101,6 +4231,7 @@ func (q *Queries) ListSearchIndexTypes(ctx context.Context) ([]ListSearchIndexTy
 			&i.CategoryID,
 			&i.HasBlueprint,
 			&i.HasSkillMeta,
+			&i.HasBpActivity,
 		); err != nil {
 			return nil, err
 		}
@@ -4999,12 +5130,18 @@ LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
 WHERE strpos(lower(t.name), lower($1)) > 0
   AND t.published = 1
-  AND (t.market_group_id > 0
+  AND (CAST($2 AS TEXT) IN ('items', 'blueprints')
+       OR t.market_group_id > 0
        OR (CAST($2 AS TEXT) = 'all' AND COALESCE(g.category_id, 0) = 9))
   AND (CAST($2 AS TEXT) != 'planner' OR EXISTS (
         SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction))
   AND (CAST($2 AS TEXT) != 'skills' OR EXISTS (
         SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id))
+  AND (CAST($2 AS TEXT) != 'items'
+       OR (COALESCE(g.category_id, 0) != 9 AND NOT EXISTS (
+            SELECT 1 FROM sde_skill_meta m2 WHERE m2.type_id = t.type_id)))
+  AND (CAST($2 AS TEXT) != 'blueprints' OR EXISTS (
+        SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id))
 ORDER BY CASE WHEN strpos(lower(t.name), lower($1)) = 1 THEN 0 ELSE 1 END, lower(t.name), t.type_id
 LIMIT $3::bigint
 `
@@ -5029,6 +5166,10 @@ type SuggestSDETypesSharedRow struct {
 // they change hands through contracts alone, and the floor's
 // promise covers items obtainable through contracts too. The
 // narrower pools keep the market floor alone.
+// 'items' and 'blueprints' replace the floor with their own
+// scope (Epic 1, Skill Check): an item or ship to use needs no
+// market listing, and a blueprint's own scope is the activities
+// the SDE imported for it.
 func (q *Queries) SuggestSDETypesShared(ctx context.Context, arg SuggestSDETypesSharedParams) ([]SuggestSDETypesSharedRow, error) {
 	rows, err := q.db.Query(ctx, suggestSDETypesShared, arg.Q, arg.Pool, arg.Lim)
 	if err != nil {

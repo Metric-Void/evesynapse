@@ -162,7 +162,7 @@ func TestModuleNavKeepsItsPlace(t *testing.T) {
 	// order. Appraisal sits under Tools, after the Item Browser.
 	follows("tools", "/market/appraise/", "/items/")
 	for section, want := range map[string][]string{
-		"pilot":  {"/character/", "/characters/", "/skills/plans", "/assets/", "/wallet/", "/mail/", "/calendar/", "/contacts/", "/killmails/"},
+		"pilot":  {"/character/", "/characters/", "/skills/plans", "/skills/templates", "/skills/check", "/assets/", "/wallet/", "/mail/", "/calendar/", "/contacts/", "/killmails/"},
 		"market": {"/market/", "/contracts/search/", "/market/trends/", "/market/heatmap/", "/market/lp/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/maintenance/", "/profit/", "/market/leaderboard/", "/orders/", "/contracts/"},
 		"tools":  {"/items/", "/market/appraise/"},
 	} {

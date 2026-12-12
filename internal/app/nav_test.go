@@ -246,11 +246,12 @@ func TestSectionGroups(t *testing.T) {
 		}
 	}
 
-	// The pilot strip: three clusters, the wallet in Assets &
+	// The pilot strip: four clusters, the wallet in Assets &
 	// Money's sub-row.
 	ptabs, psub := sectionTabsGrouped(navLinksFor("pilot", "wallet.html", 0), "pilot")
 	wantPTabs := []navLink{
 		{Href: "/character/", Label: "Character"},
+		{Href: "/skills/plans", Label: "Skills"},
 		{Href: "/assets/", Label: "Assets & Money", Active: true},
 		{Href: "/mail/", Label: "Comms"},
 	}
@@ -395,10 +396,11 @@ func TestNavGroupsMirror(t *testing.T) {
 			label string
 			hrefs []string
 		}{
-			{"Character", []string{"/character/", "/characters/", "/skills/plans", "/killmails/"}},
+			{"Character", []string{"/character/", "/characters/", "/killmails/"}},
+			{"Skills", []string{"/skills/plans", "/skills/templates", "/skills/check"}},
 			{"Assets & Money", []string{"/assets/", "/wallet/"}},
 			{"Comms", []string{"/mail/", "/calendar/", "/contacts/"}},
-		}, 1, 1},
+		}, 2, 1},
 		{"industry", "planets.html", []struct {
 			label string
 			hrefs []string

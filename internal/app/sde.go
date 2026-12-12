@@ -225,7 +225,8 @@ func (app *Application) sdeMaintenance(ctx context.Context) {
 
 // sdeImportVersion is the importer's column-set marker (see
 // sdeMaintenance): an import stored under an older one re-imports.
-const sdeImportVersion = "23"
+// 24 adds the blueprint activity tables (schema 243).
+const sdeImportVersion = "24"
 
 // sdeMeta reads one sde_meta value ("" when absent).
 func (app *Application) sdeMeta(ctx context.Context, key string) (string, error) {
@@ -447,6 +448,16 @@ type parsedSDE struct {
 	blueprints   []sdeBlueprintRow
 	bpMaterials  []sdeBlueprintMaterialRow
 	bpSkills     []sdeBlueprintSkillRow
+
+	// Blueprint activities (schema 243): every activity the dump
+	// carries per blueprint, keyed by the SDE's own activity key,
+	// derived from the activity objects themselves rather than the
+	// planner's main activity. A present activity is supported even
+	// when it lists no skills; its skills are kept per activity.
+	bpActivityTimes     map[sdeBPActivityKey]int64      // present activity -> base seconds
+	bpActivitySkills    map[sdeBPActivitySkillKey]int64 // (bp, activity, skill) -> level
+	bpActivities        []sdeBlueprintActivityRow
+	bpActivitySkillRows []sdeBlueprintActivitySkillRow
 
 	// Invention (schema 117, probability schema 211): activityID 8 in the
 	// same files, the T2 blueprint copy an invention makes (runs per copy),
@@ -712,6 +723,43 @@ type sdeBlueprintSkillRow struct {
 	level           int64
 }
 
+// sdeBPActivityKey names one blueprint's one activity.
+type sdeBPActivityKey struct {
+	blueprintTypeID int64
+	activity        string
+}
+
+// sdeBPActivitySkillKey names one skill of one blueprint activity.
+type sdeBPActivitySkillKey struct {
+	blueprintTypeID int64
+	activity        string
+	skillTypeID     int64
+}
+
+// sdeActivityOrder lists the SDE's activity keys in canonical order:
+// the order rows are flattened and the order a page offers them.
+var sdeActivityOrder = map[string]int{
+	"manufacturing":     0,
+	"copying":           1,
+	"research_material": 2,
+	"research_time":     3,
+	"invention":         4,
+	"reaction":          5,
+}
+
+type sdeBlueprintActivityRow struct {
+	blueprintTypeID int64
+	activity        string
+	time            int64
+}
+
+type sdeBlueprintActivitySkillRow struct {
+	blueprintTypeID int64
+	activity        string
+	skillTypeID     int64
+	level           int64
+}
+
 type sdeTypeRow struct {
 	typeID        int64
 	name          string
@@ -870,6 +918,51 @@ func (parsed *parsedSDE) buildIndustryRows() {
 		}
 		return parsed.bpSkills[i].skillTypeID < parsed.bpSkills[j].skillTypeID
 	})
+
+	// Activities (schema 243): one row per (blueprint, activity) the
+	// dump carried, present or not listing skills; the skills keep
+	// their activity key. Blueprint first, then the SDE's own activity
+	// order, then skill id, so a stored dump is deterministic.
+	parsed.bpActivities = parsed.bpActivities[:0]
+	for key, secs := range parsed.bpActivityTimes {
+		parsed.bpActivities = append(parsed.bpActivities, sdeBlueprintActivityRow{
+			blueprintTypeID: key.blueprintTypeID, activity: key.activity, time: secs,
+		})
+	}
+	lessActivity := func(a, b sdeBlueprintActivityRow) bool {
+		if a.blueprintTypeID != b.blueprintTypeID {
+			return a.blueprintTypeID < b.blueprintTypeID
+		}
+		ra, rb := sdeActivityOrder[a.activity], sdeActivityOrder[b.activity]
+		if ra != rb {
+			return ra < rb
+		}
+		return a.activity < b.activity
+	}
+	sort.Slice(parsed.bpActivities, func(i, j int) bool { return lessActivity(parsed.bpActivities[i], parsed.bpActivities[j]) })
+
+	parsed.bpActivitySkillRows = parsed.bpActivitySkillRows[:0]
+	for key, lvl := range parsed.bpActivitySkills {
+		if lvl <= 0 {
+			continue
+		}
+		parsed.bpActivitySkillRows = append(parsed.bpActivitySkillRows, sdeBlueprintActivitySkillRow{
+			blueprintTypeID: key.blueprintTypeID, activity: key.activity, skillTypeID: key.skillTypeID, level: lvl,
+		})
+	}
+	sort.Slice(parsed.bpActivitySkillRows, func(i, j int) bool {
+		a, b := parsed.bpActivitySkillRows[i], parsed.bpActivitySkillRows[j]
+		if a.blueprintTypeID != b.blueprintTypeID {
+			return a.blueprintTypeID < b.blueprintTypeID
+		}
+		if ra, rb := sdeActivityOrder[a.activity], sdeActivityOrder[b.activity]; ra != rb {
+			return ra < rb
+		}
+		if a.activity != b.activity {
+			return a.activity < b.activity
+		}
+		return a.skillTypeID < b.skillTypeID
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1021,7 +1114,8 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 	defer tx.Rollback(ctx)
 
 	for _, table := range []string{"sde_types", "sde_type_physics", "sde_reprocessing", "sde_groups", "sde_categories", "sde_market_groups", "sde_stations", "sde_npc_corporations", "sde_systems", "sde_regions",
-		"sde_blueprints", "sde_blueprint_materials", "sde_blueprint_skills", "sde_invention", "sde_invention_materials",
+		"sde_blueprints", "sde_blueprint_materials", "sde_blueprint_skills", "sde_blueprint_activities", "sde_blueprint_activity_skills",
+		"sde_invention", "sde_invention_materials",
 		"sde_skill_meta", "sde_requirements",
 		"sde_type_attributes", "sde_attribute_types", "sde_effects", "sde_effect_modifiers", "sde_type_effects"} {
 		if _, err := tx.Exec(ctx, "DELETE FROM "+table); err != nil {
@@ -1265,6 +1359,18 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 	}); err != nil {
 		return 0, err
 	}
+	if err := insert("INSERT INTO sde_blueprint_activities (blueprint_type_id, activity, time) VALUES ($1, $2, $3)", len(parsed.bpActivities), func(i int) []any {
+		r := parsed.bpActivities[i]
+		return []any{r.blueprintTypeID, r.activity, r.time}
+	}); err != nil {
+		return 0, err
+	}
+	if err := insert("INSERT INTO sde_blueprint_activity_skills (blueprint_type_id, activity, skill_type_id, level) VALUES ($1, $2, $3, $4)", len(parsed.bpActivitySkillRows), func(i int) []any {
+		r := parsed.bpActivitySkillRows[i]
+		return []any{r.blueprintTypeID, r.activity, r.skillTypeID, r.level}
+	}); err != nil {
+		return 0, err
+	}
 	if err := insert("INSERT INTO sde_invention (blueprint_type_id, product_type_id, runs, probability) VALUES ($1, $2, $3, $4)", len(parsed.invention), func(i int) []any {
 		r := parsed.invention[i]
 		return []any{r.blueprintTypeID, r.productTypeID, r.runs, r.probability}
@@ -1359,6 +1465,7 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 		len(parsed.marketGroups) +
 		len(parsed.stations) + len(parsed.systems) + len(parsed.regions) +
 		len(parsed.blueprints) + len(parsed.bpMaterials) + len(parsed.bpSkills) +
+		len(parsed.bpActivities) + len(parsed.bpActivitySkillRows) +
 		len(parsed.skillMeta) + len(parsed.skillReqs) +
 		len(parsed.typeAttrs) + len(parsed.attrTypes) + len(parsed.effects) +
 		len(parsed.modifiers) + len(parsed.typeEffects) + len(parsed.dynRanges) +
@@ -1387,7 +1494,8 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 		// (schema 140) from 15, and the variation compare tables
 		// (schema 141) from 16, and the buff tables (schema 145)
 		// from 20 (sdeMaintenance backfills once when
-		// it's behind).
+		// it's behind), and the blueprint activities keyed by
+		// activity (schema 243) from 24.
 		{Key: "sde_import_version", Value: sdeImportVersion},
 	}
 	if rel := parsed.release; rel != nil {

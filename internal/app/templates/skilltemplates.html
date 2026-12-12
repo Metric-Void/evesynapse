@@ -1,0 +1,192 @@
+{{define "title"}}Skill Templates{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Skill Templates</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+
+{{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+
+<div class="l-page">
+{{with .Templates}}
+
+{{if not .Templates}}
+<section class="tmpl-start">
+  <p>A skill template is one ordered skill list your whole account shares:
+    add skills by name, import a list from EVEMon or the in-game planner,
+    and keep the order legal as prerequisites pull rows along.</p>
+  <form method="post" action="/skills/templates/create" class="tmpl-create">
+    <label>New template
+      <input type="text" name="name" maxlength="80" placeholder="Template name" required>
+    </label>
+    <button type="submit">Create template</button>
+  </form>
+</section>
+{{else}}
+
+{{if not .GraphReady}}
+<p>Skill data is still loading. Templates can be created, but skills appear
+  once the static data import finishes{{if $.IsAdmin}}; progress is on the
+  <a href="/admin/sync/">Sync page</a>{{end}}.</p>
+{{end}}
+
+<div class="tmpl-layout">
+
+<nav class="tmpl-side" aria-label="Your templates">
+  <h2 class="l-pane-title">Templates</h2>
+  <ul class="tmpl-list">
+    {{range .Templates}}
+    <li class="tmpl-list-item{{if .Active}} is-current{{end}}">
+      <a href="/skills/templates?template={{.ID}}"{{if .Active}} aria-current="page"{{end}}>
+        <span class="tmpl-list-name">{{.Name}}</span>
+        <small>{{.Items}} skill(s)</small>
+      </a>
+    </li>
+    {{end}}
+  </ul>
+  <form method="post" action="/skills/templates/create" class="tmpl-create">
+    <label><small>New template</small>
+      <input type="text" name="name" maxlength="80" placeholder="Template name">
+    </label>
+    <button type="submit">Create</button>
+  </form>
+</nav>
+
+<section class="tmpl-editor" data-tmpl-editor>
+  <div class="sp-titlerow">
+    <h2 class="sp-title">{{.Name}}</h2>
+    <form method="post" action="/skills/templates/rename" class="tmpl-rename">
+      <input type="hidden" name="template" value="{{.ID}}">
+      <input type="hidden" name="revision" value="{{.Revision}}" data-revision-input>
+      <label class="visually-hidden" for="tmpl-rename">Template name</label>
+      <input type="text" id="tmpl-rename" name="name" maxlength="80" value="{{.Name}}">
+      <button type="submit">Rename</button>
+    </form>
+    <button type="button" class="btn btn-quiet" data-tmpl-open="tmpl-import-fold">Import…</button>
+    <button type="button" class="btn btn-quiet" data-tmpl-open="tmpl-export-fold">Export…</button>
+    <a class="btn btn-quiet" href="/skills/check?source=template&amp;template={{.ID}}">Check pilots against it</a>
+  </div>
+
+  <details id="tmpl-delete-details" class="tmpl-confirm">
+    <summary>Delete this template</summary>
+    <form method="post" action="/skills/templates/delete">
+      <input type="hidden" name="template" value="{{.ID}}">
+      <p>Delete “{{.Name}}” and its list? This cannot be undone.
+        <button type="submit" class="btn btn-danger">Delete template</button>
+      </p>
+    </form>
+  </details>
+
+  <form method="get" action="/skills/templates" class="tmpl-add">
+    <input type="hidden" name="template" value="{{.ID}}">
+    <label>Add skill
+      <span class="searchwrap">
+        <input type="search" name="tq" id="tmpl-q" value="{{.SearchQuery}}" placeholder="Skill name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="tmpl-suggest" aria-autocomplete="list">
+        <ul class="suggest" id="tmpl-suggest" role="listbox" hidden></ul>
+      </span>
+    </label>
+    <button type="submit">Search</button>
+  </form>
+
+  {{if .SearchFix}}<p class="muted"><small>Nothing matches “{{.SearchQuery}}”. Showing skills for “{{.SearchFix}}”.</small></p>{{end}}
+  {{if .SearchResults}}
+  <div class="tw tmpl-results">
+    <table>
+      <caption class="visually-hidden">Skills matching “{{.SearchQuery}}”</caption>
+      <thead><tr><th>Skill</th><th>Rank</th><th></th></tr></thead>
+      <tbody>
+      {{range .SearchResults}}
+        <tr>
+          <td>{{itemLink .SkillID .Name}}</td>
+          <td>{{.RankLabel}}</td>
+          <td>
+            <form method="post" action="/skills/templates/add" data-tmpl-ajax>
+              <input type="hidden" name="template" value="{{$.Templates.ID}}">
+              <input type="hidden" name="revision" value="{{$.Templates.Revision}}" data-revision-input>
+              <input type="hidden" name="skill" value="{{.SkillID}}">
+              <label>Level
+                <select name="level" aria-label="Target level for {{.Name}}">
+                  <option value="1">I</option><option value="2">II</option><option value="3" selected>III</option><option value="4">IV</option><option value="5">V</option>
+                </select>
+              </label>
+              <button type="submit">Add</button>
+            </form>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+
+  {{template "template_rows" .}}
+
+  <details class="tmpl-fold" id="tmpl-import-fold">
+    <summary>Import a skill list</summary>
+    <p class="muted"><small>One skill per line, “Skill Name 4” — EVEMon’s Roman
+      numerals (“Skill Name IV”) read too. Prerequisites the list leaves out are
+      added for you; nothing changes until every line resolves.</small></p>
+    <form method="post" action="/skills/templates/import" data-tmpl-ajax>
+      <input type="hidden" name="template" value="{{.ID}}">
+      <input type="hidden" name="revision" value="{{.Revision}}" data-revision-input>
+      <label class="visually-hidden" for="tmpl-import-text">Skill list</label>
+      <textarea id="tmpl-import-text" name="text" rows="14" spellcheck="false" placeholder="Amarr Frigate 5&#10;Assault Frigates 4&#10;Warp Drive Operation 1"></textarea>
+      <p><button type="submit">Import into “{{.Name}}”</button></p>
+    </form>
+  </details>
+
+  <details class="tmpl-fold" id="tmpl-export-fold">
+    <summary>Export “{{.Name}}”</summary>
+    {{range .Formats}}
+    <h4>{{.Label}}</h4>
+    <textarea class="tmpl-export" rows="8" readonly spellcheck="false" aria-label="{{.Label}} text">{{.Text}}</textarea>
+    <p><button type="button" class="btn small" data-copy data-copy-text="{{.Text}}">Copy</button></p>
+    {{end}}
+    <p class="muted"><small>The in-game planner’s “Export to clipboard” text reads back here in the same shape; the Condensed format is this list minus rows.</small></p>
+  </details>
+</section>
+
+</div>
+{{end}}
+
+{{else}}
+{{if not $.Error}}<p>Sign in to manage your skill templates.</p>{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "template_rows"}}
+<div class="tmpl-edited" id="tmpl-rows-block" data-tmpl-edited data-revision="{{.Revision}}" data-template="{{.ID}}" tabindex="-1">
+  {{if .Message}}<p class="tmpl-msg" role="status">{{.Message}}</p>{{end}}
+  {{if .Problems}}<ul class="tmpl-problems err" role="alert">{{range .Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .HasRows}}
+  <ol class="tmpl-rows" data-tmpl-rows>
+    {{range .Rows}}
+    <li class="tmpl-row" draggable="false" data-skill="{{.SkillID}}" data-prereq="{{.PreAttr}}">
+      <span class="tmpl-grip" aria-hidden="true">⠿</span>
+      <span class="tmpl-name">{{itemLink .SkillID .Name}}</span>
+      <span class="tmpl-level">{{.LevelHTML}}</span>
+      {{if .Rank}}<small class="tmpl-rank">{{.Rank}}</small>{{end}}
+      {{if .Prereqs}}<small class="tmpl-pre">Needs {{range $i, $p := .Prereqs}}{{if $i}},{{end}} {{$p.Name}} {{$p.Level}}{{end}}</small>{{end}}
+      <span class="tmpl-acts">
+        <form method="post" action="/skills/templates/reorder" class="tmpl-move" data-tmpl-ajax>
+          <input type="hidden" name="template" value="{{$.ID}}">
+          <input type="hidden" name="revision" value="{{$.Revision}}" data-revision-input>
+          <input type="hidden" name="skill" value="{{.SkillID}}">
+          <button type="submit" name="dir" value="up" class="plan-btn" aria-label="Move {{.Name}} earlier" title="Move earlier"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5L8 6l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="submit" name="dir" value="down" class="plan-btn" aria-label="Move {{.Name}} later" title="Move later"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.5L8 10l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </form>
+        <form method="post" action="/skills/templates/remove" class="tmpl-remove" data-tmpl-ajax>
+          <input type="hidden" name="template" value="{{$.ID}}">
+          <input type="hidden" name="revision" value="{{$.Revision}}" data-revision-input>
+          <input type="hidden" name="skill" value="{{.SkillID}}">
+          <button type="submit" class="plan-btn plan-btn-danger" aria-label="Remove {{.Name}} from the template" title="Remove"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        </form>
+      </span>
+    </li>
+    {{end}}
+  </ol>
+  <p class="muted"><small>Drag rows to reorder (Shift-click to drag a range); a skill never sits before one of its prerequisites.</small></p>
+  {{else}}
+  <p class="tmpl-empty">This template has no skills yet — search above to add one, or import a list.</p>
+  {{end}}
+</div>
+{{end}}

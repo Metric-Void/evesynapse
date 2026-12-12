@@ -27,6 +27,8 @@ var Module = module.Module{
 		Section: "pilot",
 		Entries: []module.NavEntry{
 			{Href: "/skills/plans", Label: "Skill Plans", Pages: []string{"skillplans.html"}, After: "/characters/"},
+			{Href: "/skills/templates", Label: "Skill Templates", Pages: []string{"skilltemplates.html"}, After: "/skills/plans"},
+			{Href: "/skills/check", Label: "Skill Check", Pages: []string{"skillcheck.html"}, After: "/skills/templates"},
 		},
 	}},
 	Routes: func(r chi.Router, deps module.Deps) {
@@ -44,9 +46,22 @@ var Module = module.Module{
 		r.Post("/skills/plans/item-move", h((*plans).handleSkillPlanItemMove))
 		r.Post("/skills/plans/delete", h((*plans).handleSkillPlanDelete))
 		r.Post("/skills/plans/from-fit", h((*plans).handleSkillPlanFromFit))
+		// Skill templates (Epic 1): the account's shared lists.
+		r.Get("/skills/templates", h((*plans).handleSkillTemplates))
+		r.Post("/skills/templates/create", h((*plans).handleSkillTemplateCreate))
+		r.Post("/skills/templates/rename", h((*plans).handleSkillTemplateRename))
+		r.Post("/skills/templates/delete", h((*plans).handleSkillTemplateDelete))
+		r.Post("/skills/templates/add", h((*plans).handleSkillTemplateAdd))
+		r.Post("/skills/templates/remove", h((*plans).handleSkillTemplateRemove))
+		r.Post("/skills/templates/reorder", h((*plans).handleSkillTemplateReorder))
+		r.Post("/skills/templates/import", h((*plans).handleSkillTemplateImport))
+		// Skill Check: the whole roster against one requirement set.
+		r.Get("/skills/check", h((*plans).handleSkillCheck))
 	},
 	Pages: []module.Page{
 		{Template: "skillplans.html", Section: "pilot"},
+		{Template: "skilltemplates.html", Section: "pilot", Scripts: []string{"/static/skilltemplates.js"}},
+		{Template: "skillcheck.html", Section: "pilot", Scripts: []string{"/static/skilltemplates.js"}},
 	},
 }
 

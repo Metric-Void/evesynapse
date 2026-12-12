@@ -481,6 +481,74 @@ UPDATE skill_plan_items SET position = $1 WHERE plan_id = $2 AND skill_type_id =
 DELETE FROM skill_plan_items WHERE plan_id = $1 AND skill_type_id = $2;
 
 -- ---------------------------------------------------------------------
+-- Skill templates (schema 244): account-owned, ordered skill lists
+-- shared by all its pilots. Edits lock the template row (FOR UPDATE)
+-- and check the revision the editor was rendered with, so two open
+-- editors cannot silently overwrite each other; every committed edit
+-- bumps the revision. Positions are dense 0..n-1, rewritten by the
+-- reorder handler as one set.
+-- ---------------------------------------------------------------------
+-- name: CreateSkillTemplate :one
+INSERT INTO skill_templates (user_id, name)
+VALUES ($1, $2)
+RETURNING id, user_id, name, revision, created_at;
+-- name: ListSkillTemplates :many
+-- The account's templates with how many skills each holds.
+SELECT t.id, t.name, t.revision, t.created_at,
+       COUNT(i.skill_type_id)::int AS items
+FROM skill_templates t
+LEFT JOIN skill_template_items i ON i.template_id = t.id
+WHERE t.user_id = $1
+GROUP BY t.id
+ORDER BY t.created_at, t.id;
+-- name: GetSkillTemplate :one
+SELECT id, user_id, name, revision, created_at FROM skill_templates
+WHERE id = $1 AND user_id = $2;
+-- name: LockSkillTemplate :one
+-- The edit path's lock: the row is held until the transaction
+-- commits, so two concurrent edits serialize on it.
+SELECT id, user_id, name, revision, created_at FROM skill_templates
+WHERE id = $1 AND user_id = $2
+FOR UPDATE;
+-- name: RenameSkillTemplate :exec
+UPDATE skill_templates SET name = sqlc.arg(name)::text
+WHERE id = sqlc.arg(id)::bigint AND user_id = sqlc.arg(user_id)::bigint;
+-- name: DeleteSkillTemplate :exec
+DELETE FROM skill_templates WHERE id = $1 AND user_id = $2;
+-- name: BumpSkillTemplateRevision :exec
+UPDATE skill_templates SET revision = revision + 1 WHERE id = $1;
+-- name: ListSkillTemplateItems :many
+SELECT template_id, skill_type_id, target_level, position FROM skill_template_items
+WHERE template_id = $1
+ORDER BY position, skill_type_id;
+-- name: InsertSkillTemplateItem :exec
+INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level;
+-- name: InsertSkillTemplateItems :exec
+INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
+SELECT sqlc.arg(template_id)::bigint, unnest(sqlc.arg(skill_type_ids)::bigint[]),
+    unnest(sqlc.arg(target_levels)::bigint[]), unnest(sqlc.arg(positions)::bigint[])
+ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level;
+-- name: UpdateSkillTemplateItemLevel :exec
+UPDATE skill_template_items SET target_level = $1 WHERE template_id = $2 AND skill_type_id = $3;
+-- name: DeleteSkillTemplateItem :exec
+DELETE FROM skill_template_items WHERE template_id = $1 AND skill_type_id = $2;
+-- name: DeleteSkillTemplateItems :exec
+DELETE FROM skill_template_items
+WHERE template_id = $1 AND skill_type_id = ANY(sqlc.arg(skill_type_ids)::bigint[]);
+-- name: NextSkillTemplatePosition :one
+SELECT CAST(COALESCE(MAX(position), -1) + 1 AS BIGINT) FROM skill_template_items WHERE template_id = $1;
+-- name: RepositionSkillTemplateItems :exec
+-- One set rewrite of an order-changing edit: the handler supplies
+-- the complete new order as parallel arrays.
+UPDATE skill_template_items AS i
+SET position = s.new_position
+FROM (SELECT unnest(sqlc.arg(skill_type_ids)::bigint[]) AS skill_type_id,
+             unnest(sqlc.arg(positions)::bigint[]) AS new_position) AS s
+WHERE i.template_id = sqlc.arg(template_id)::bigint AND i.skill_type_id = s.skill_type_id;
+
+-- ---------------------------------------------------------------------
 -- Fitting simulator (schema 030): fits built in the editor, stored
 -- per user. items_json is the whole fit document (ship, item lines,
 -- charge choices); reads/writes always scope to the owning user.
