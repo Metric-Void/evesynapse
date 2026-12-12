@@ -639,6 +639,8 @@ type netWorthWidget struct {
 	Escrow          string
 	AsOf            string
 	HistoryBuilding bool // history recording, not yet chartable
+	CorpIncluded    bool // live totals include corporation sources; history does not
+	CorpIncomplete  bool // a selected corporation source has not synced
 	// WalletPct is the wallets' share of the total, "48.1%", and
 	// WalletBar the same share for a data-w bar; both empty when
 	// the total is not positive.
@@ -953,6 +955,20 @@ func (app *Application) buildNetWorth(ctx context.Context, userID int64, bundles
 		}
 	}
 
+	if charIDs == nil {
+		corp := app.corpHomeAmounts(ctx, userID)
+		w.CorpIncluded, w.CorpIncomplete = corp.included, corp.incomplete
+		walletSum += corp.wallet
+		assetSum += corp.assets
+		walletOK = walletOK || corp.walletKnown
+		assetsSeen = assetsSeen || corp.assetsKnown
+		pricedItems += corp.priced
+		totalItems += corp.stacks
+		if !corp.asOf.IsZero() && (asOf.IsZero() || corp.asOf.Before(asOf)) {
+			asOf = corp.asOf
+		}
+	}
+
 	total := walletSum + assetSum + escrowSum
 	w.totalNow, w.walletNow, w.assetsNow, w.escrowNow = total, walletSum, assetSum+escrowSum, escrowSum
 	w.pricedItems, w.totalItems = pricedItems, totalItems
@@ -990,6 +1006,12 @@ func (app *Application) buildNetWorth(ctx context.Context, userID int64, bundles
 	// the last month of days, a "building" note before two exist.
 	// Stored rows only, no fetching here.
 	app.attachNetWorthHistory(ctx, w, userID, charIDs)
+	if w.CorpIncluded {
+		// Existing daily rows are personal-character history only.
+		w.TotalTrend, w.WalletTrend, w.AssetsTrend = nil, nil, nil
+		w.days = nil
+		w.HistoryBuilding = true
+	}
 	attachNetWorthSpark(w)
 	return w
 }

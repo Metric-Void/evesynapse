@@ -35,7 +35,8 @@ type assetSavedFilter struct {
 	// Scopes is the character set the scope selector picks; it
 	// supersedes Scope when present. Filters saved before the
 	// selector carried only Scope.
-	Scopes []int64 `json:"scopes,omitempty"`
+	Scopes     []int64 `json:"scopes,omitempty"`
+	OwnerScope string  `json:"owner_scope,omitempty"`
 }
 
 // scopeSet is the filter's character scope as a set: the saved
@@ -59,10 +60,36 @@ type assetFiltersBlob struct {
 func (f assetSavedFilter) href() string {
 	set := f.scopeSet()
 	st := assetPageState{tab: "all", sort: "value", scopeAll: len(set) == 0, scopeIDs: set, query: f.Query}
+	if f.OwnerScope != "" {
+		st.scopeAll, st.scopeIDs = false, nil
+		if f.OwnerScope != "none" {
+			for _, token := range strings.Split(f.OwnerScope, ",") {
+				if raw, ok := strings.CutPrefix(token, "corp:"); ok {
+					if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+						st.corpIDs = append(st.corpIDs, id)
+					}
+				} else if id, err := strconv.ParseInt(token, 10, 64); err == nil && id > 0 {
+					st.scopeIDs = append(st.scopeIDs, id)
+				}
+			}
+		}
+	}
 	if f.Tab != "" {
 		st.tab = f.Tab
 	}
 	return st.href(nil)
+}
+
+func validAssetOwnerScope(ctx context.Context, app *Application, userID int64, raw string) string {
+	if raw == "" || raw == "all" {
+		return ""
+	}
+	characters, err := app.queries.ListCharactersByUser(ctx, userID)
+	if err != nil {
+		return "none"
+	}
+	owners := append(characterAssetOwners(characters), app.enabledCorpAssetOwners(ctx, userID)...)
+	return parseOwnerScope(raw, owners).param(owners)
 }
 
 // assetFiltersFor reads and validates the account's saved
@@ -149,10 +176,10 @@ func (app *Application) handleAssetsFilterSave(w http.ResponseWriter, r *http.Re
 		return
 	}
 	f := assetSavedFilter{
-		Name:   strings.TrimSpace(r.FormValue("name")),
-		Query:  strings.TrimSpace(r.FormValue("q")),
-		Tab:    r.FormValue("tab"),
-		Scopes: validFilterScope(ctx, app, userID, r.FormValue("scope")),
+		Name:       strings.TrimSpace(r.FormValue("name")),
+		Query:      strings.TrimSpace(r.FormValue("q")),
+		Tab:        r.FormValue("tab"),
+		OwnerScope: validAssetOwnerScope(ctx, app, userID, r.FormValue("scope")),
 	}
 	if len(f.Name) > 40 {
 		f.Name = f.Name[:40]
@@ -217,8 +244,8 @@ func (app *Application) handleAssetsFilterDelete(w http.ResponseWriter, r *http.
 	if tab := r.FormValue("tab"); validAssetTab(tab) && tab != "all" {
 		back.Set("tab", tab)
 	}
-	if set := validFilterScope(ctx, app, userID, r.FormValue("scope")); len(set) > 0 {
-		back.Set("scope", joinIDList(set))
+	if scope := validAssetOwnerScope(ctx, app, userID, r.FormValue("scope")); scope != "" {
+		back.Set("scope", scope)
 	}
 	target := "/assets/"
 	if len(back) > 0 {

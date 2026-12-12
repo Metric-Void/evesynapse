@@ -1041,6 +1041,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.Get("/", app.handleCorporations)
 		r.Get("/settings/", app.handleCorpSettings)
 		r.Post("/settings/save", app.handleCorpSettingsSave)
+		r.Get("/asset-settings/", app.handleCorpAssetSettings)
+		r.Post("/asset-settings/save", app.handleCorpAssetSettingsSave)
 		r.Get("/killmails/", app.handleCorpKillmails)
 	})
 

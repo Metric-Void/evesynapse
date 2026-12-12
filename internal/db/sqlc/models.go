@@ -465,18 +465,20 @@ type Character struct {
 }
 
 type CharacterCorporation struct {
-	CharacterID   int64     `json:"character_id"`
-	CorporationID int64     `json:"corporation_id"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	CharacterID          int64     `json:"character_id"`
+	CorporationID        int64     `json:"corporation_id"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	MembershipGeneration int64     `json:"membership_generation"`
 }
 
 type CharacterSnapshot struct {
-	CharacterID int64        `json:"character_id"`
-	Kind        string       `json:"kind"`
-	Payload     string       `json:"payload"`
-	FetchedAt   time.Time    `json:"fetched_at"`
-	CachedUntil sql.NullTime `json:"cached_until"`
-	Etag        string       `json:"etag"`
+	CharacterID   int64         `json:"character_id"`
+	Kind          string        `json:"kind"`
+	Payload       string        `json:"payload"`
+	FetchedAt     time.Time     `json:"fetched_at"`
+	CachedUntil   sql.NullTime  `json:"cached_until"`
+	Etag          string        `json:"etag"`
+	CorporationID sql.NullInt64 `json:"corporation_id"`
 }
 
 type CloneName struct {
@@ -519,6 +521,26 @@ type ContractDetail struct {
 	FetchedAt   time.Time `json:"fetched_at"`
 }
 
+type CorpAssetFold struct {
+	CharacterID   int64     `json:"character_id"`
+	CorporationID int64     `json:"corporation_id"`
+	PayloadHash   string    `json:"payload_hash"`
+	ComputedAt    time.Time `json:"computed_at"`
+}
+
+type CorpAssetLocationValue struct {
+	CharacterID   int64   `json:"character_id"`
+	CorporationID int64   `json:"corporation_id"`
+	LocationID    int64   `json:"location_id"`
+	LocationType  string  `json:"location_type"`
+	Division      string  `json:"division"`
+	EstValue      float64 `json:"est_value"`
+	ValueBuy      float64 `json:"value_buy"`
+	PricedStacks  int64   `json:"priced_stacks"`
+	TotalStacks   int64   `json:"total_stacks"`
+	TotalItems    int64   `json:"total_items"`
+}
+
 type CorpKillCoverage struct {
 	CorporationID int64     `json:"corporation_id"`
 	BackfilledAt  time.Time `json:"backfilled_at"`
@@ -531,6 +553,14 @@ type CorpPermission struct {
 	Ref           string    `json:"ref"`
 	UpdatedBy     int64     `json:"updated_by"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type CorpSnapshotAccess struct {
+	CharacterID   int64     `json:"character_id"`
+	CorporationID int64     `json:"corporation_id"`
+	Kind          string    `json:"kind"`
+	Allowed       bool      `json:"allowed"`
+	CheckedAt     time.Time `json:"checked_at"`
 }
 
 type CorpStructureRig struct {
@@ -3683,6 +3713,15 @@ type UserAppraisalPref struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 	RefineRate float64   `json:"refine_rate"`
 	PruneOres  bool      `json:"prune_ores"`
+}
+
+type UserCorpAssetSetting struct {
+	UserID        int64           `json:"user_id"`
+	CorporationID int64           `json:"corporation_id"`
+	Enabled       bool            `json:"enabled"`
+	Settings      json.RawMessage `json:"settings"`
+	Revision      int64           `json:"revision"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 type UserIndustryFacility struct {

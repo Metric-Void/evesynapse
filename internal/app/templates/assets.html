@@ -110,7 +110,7 @@
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 {{with .Assets}}
 <div class="l-page">
-{{if not .Loaded}}<div class="l-head"><div class="l-head-pick">{{template "charselectormulti" .Selector}}</div></div>{{end}}
+{{if not .Loaded}}<div class="l-head"><div class="l-head-pick">{{if .MixedSelector}}{{template "ownerselectormulti" .Selector}}{{else}}{{template "charselectormulti" .Selector}}{{end}}</div></div>{{end}}
 {{if .Syncing}}<p><small>Not included yet: still waiting on the first sync for {{range $i, $n := .Syncing}}{{if $i}}, {{end}}{{$n}}{{end}}.</small></p>{{end}}
 {{if .Warming}}
 <p>Still syncing.{{if $.IsAdmin}} Progress is on the <a href="/admin/sync/">Sync page</a>.{{end}}</p>
@@ -122,7 +122,7 @@
     <div class="l-pane-bar pane-dir-bar">
       <div class="pane-dir-bar-top">
         <h2 class="l-pane-title pane-h">Stations <small>{{.Places}}</small></h2>
-        <div class="pane-dir-scope">{{template "charselectormulti" .Selector}}</div>
+        <div class="pane-dir-scope">{{if .MixedSelector}}{{template "ownerselectormulti" .Selector}}{{else}}{{template "charselectormulti" .Selector}}{{end}}</div>
       </div>
       <input id="assets-dirfilter" type="search" placeholder="Filter stations..." aria-label="Filter the station directory">
     </div>
@@ -135,10 +135,10 @@
   <div class="l-pane-bar amx-pane-bar">
     <a class="l-back" data-l-step="out" href="{{with .Matrix}}{{if .ListHref}}{{.ListHref}}{{else}}/assets/{{end}}{{else}}/assets/{{end}}">Stations</a>
     {{template "assets-tools" $.Assets}}
-    <div class="amx-scope">{{template "charselectormulti" $.Assets.Selector}}</div>
+    <div class="amx-scope">{{if $.Assets.MixedSelector}}{{template "ownerselectormulti" $.Assets.Selector}}{{else}}{{template "charselectormulti" $.Assets.Selector}}{{end}}</div>
   </div>
   {{with .Search}}
-    <h2 class="amx-h">{{.TotalStacks}} {{if eq .TotalStacks 1}}stack{{else}}stacks{{end}} matching "{{.Query}}"{{if .Only}} on this character{{else}} across {{.Characters}} {{if eq .Characters 1}}character{{else}}characters{{end}}{{end}}</h2>
+    <h2 class="amx-h">{{.TotalStacks}} {{if eq .TotalStacks 1}}stack{{else}}stacks{{end}} matching "{{.Query}}"{{if $.Assets.MixedSelector}} across {{.Characters}} {{if eq .Characters 1}}owner{{else}}owners{{end}}{{else}}{{if .Only}} on this character{{else}} across {{.Characters}} {{if eq .Characters 1}}character{{else}}characters{{end}}{{end}}{{end}}</h2>
     {{template "assets-fchips" $.Assets}}
     {{if .Rows}}
     <div class="amx-list-head" id="assets-list-top">{{if .Pager}}{{template "pager" .Pager}}{{end}}</div>
@@ -147,7 +147,7 @@
       <tbody>{{range .Rows}}{{template "assets-trow" .}}{{end}}</tbody>
     </table>
     {{if .Pager}}<div class="amx-list-foot">{{template "pager" .Pager}}</div>{{end}}
-    {{else}}<p>No stacks matching "{{.Query}}"{{if .Only}} on this character{{else}} on any character{{end}}.</p>{{end}}
+    {{else}}<p>No stacks matching "{{.Query}}"{{if $.Assets.MixedSelector}} in the selected scope{{else}}{{if .Only}} on this character{{else}} on any character{{end}}{{end}}.</p>{{end}}
   {{else with .Matrix}}
     <nav class="crumbs" aria-label="Breadcrumb">
       {{if .ListHref}}<a href="{{.ListHref}}">Assets</a>{{else}}<span>Assets</span>{{end}}<span class="crumb-sep">›</span>
@@ -167,7 +167,7 @@
         </span>
       </div>
       <div class="cangrid" id="assets-cangrid">
-        {{range .Cans}}<a class="amx-can {{.HueClass}}" href="{{.Href}}" data-name="{{.Name}} {{.TypeName}}"><span class="can-box">▦</span><span class="can-main"><span class="can-name">{{.Name}}{{if .TypeName}} <small>{{.TypeName}}</small>{{end}}</span><span class="can-sub">{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}} · {{if .ValueText}}{{.ValueText}} ISK{{else}}no price{{end}}</span></span><span class="can-go">›</span></a>{{end}}
+        {{range .Cans}}<a class="amx-can {{.HueClass}}" href="{{.Href}}" data-name="{{.Name}} {{.TypeName}}"><span class="can-box">▦</span><span class="can-main"><span class="can-name">{{.Name}}{{if .TypeName}} <small>{{.TypeName}}</small>{{end}}</span><span class="can-sub">{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}} · {{if .ValueText}}{{.ValueText}} ISK{{else}}no price{{end}}{{if .OwnerName}} · {{.OwnerName}}{{end}}</span></span><span class="can-go">›</span></a>{{end}}
       </div>
     </div>
     {{end}}
@@ -176,7 +176,7 @@
     <div class="mships">
       <h3 class="mships-h">Assembled ships</h3>
       <div class="mships-grid">
-        {{range .Rows}}{{if .Assembled}}<a class="mship" href="{{.ShipHref}}"><img src="{{.IconURL}}" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg"><span class="mship-n">{{.Name}}</span><span class="mship-t">{{if .TypeName}}{{.TypeName}}{{else}}{{.GroupName}}{{end}}</span>{{if .ValueText}}<span class="mship-v">{{.ValueText}} ISK</span>{{end}}</a>{{end}}{{end}}
+        {{range .Rows}}{{if .Assembled}}<a class="mship" href="{{.ShipHref}}"><img src="{{.IconURL}}" alt="" width="56" height="56" loading="lazy" data-fallback-src="/static/img/item.svg"><span class="mship-n">{{.Name}}</span><span class="mship-t">{{if .TypeName}}{{.TypeName}}{{else}}{{.GroupName}}{{end}}{{if .OwnerName}} · {{.OwnerName}}{{end}}</span>{{if .ValueText}}<span class="mship-v">{{.ValueText}} ISK</span>{{end}}</a>{{end}}{{end}}
       </div>
     </div>
     {{end}}

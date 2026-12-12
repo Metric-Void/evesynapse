@@ -110,6 +110,40 @@ func TestSchemaReconcilesForkMigrationNumbers(t *testing.T) {
 	}
 }
 
+func TestSchemaReconcilesCorpAssetMigrationNumbers(t *testing.T) {
+	ctx := context.Background()
+	dsn := pgtest.FreshDSN(t)
+	conn, pool, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(`DELETE FROM schema_migrations WHERE version = 245;
+		UPDATE schema_migrations SET version = 245, applied_at = '2025-01-01 00:00:00+00' WHERE version = 246;
+		UPDATE schema_migrations SET version = 246, applied_at = '2025-01-01 00:00:00+00' WHERE version = 247;
+		UPDATE schema_migrations SET version = 247, applied_at = '2025-01-01 00:00:00+00' WHERE version = 248`)
+	pool.Close()
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		conn, pool, err = Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = conn.QueryRow(`SELECT count(*) FROM schema_migrations
+			WHERE (version = 245 AND name = 'mark_unconstrained')
+			OR ((version, name) IN ((246, 'corp_asset_settings'), (247, 'corp_snapshot_provenance'), (248, 'corp_asset_values'))
+				AND applied_at = '2025-01-01 00:00:00+00')`).Scan(&count)
+		pool.Close()
+		conn.Close()
+		if err != nil || count != 4 {
+			t.Fatalf("found %d of 4 expected migration records: %v", count, err)
+		}
+	}
+}
+
 func TestSchemaReconcilesUpstreamMigration241(t *testing.T) {
 	ctx := context.Background()
 	dsn := pgtest.FreshDSN(t)

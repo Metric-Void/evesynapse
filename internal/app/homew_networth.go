@@ -76,6 +76,12 @@ func buildNetWorthWidget(ctx context.Context, app *Application, in *widgetInput)
 		v.Note += " as of " + nw.AsOf
 	}
 	v.Note += "."
+	if nw.CorpIncluded {
+		v.Note += " Corporation history is not yet available."
+	}
+	if nw.CorpIncomplete {
+		v.Note += " Some selected corporation data is still unavailable."
+	}
 	if nw.totalItems > 0 && nw.pricedItems < nw.totalItems {
 		v.Note += fmt.Sprintf(" %d of %d items priced.", nw.pricedItems, nw.totalItems)
 	}
@@ -124,7 +130,7 @@ func buildNetWorthWidget(ctx context.Context, app *Application, in *widgetInput)
 	}
 	if in.Draws("wide") || in.Draws("tall") || in.Draws("medium") || in.Draws("large") {
 		span, hist := 30, month
-		if n, err := strconv.Atoi(in.Opts.Get("range")); err == nil && n > 30 {
+		if n, err := strconv.Atoi(in.Opts.Get("range")); err == nil && n > 30 && !nw.CorpIncluded {
 			span = n
 			if more, err := app.netWorthDays(ctx, in.UserID, n, ids); err != nil {
 				logging.Errorf("net worth history for user %d: %v", in.UserID, err)
@@ -145,7 +151,7 @@ func buildNetWorthWidget(ctx context.Context, app *Application, in *widgetInput)
 				[]wLayer{{Name: "Wallets", Slot: 1}, {Name: "Assets and orders", Slot: 2}}, days)
 		}
 	}
-	if in.Draws("large") {
+	if in.Draws("large") && !nw.CorpIncluded {
 		if in.Opts.Get("split") == "places" {
 			// Always the linked characters, scoped or not: an unlinked
 			// character's rows stay in the table but are not the

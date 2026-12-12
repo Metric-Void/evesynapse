@@ -10,7 +10,7 @@
 {{end}}
 {{define "corp-asset-node-link"}}
 <a class="diritem{{if .Selected}} on{{end}}" href="{{.Href}}" data-name="{{.Title}}"{{if not .Location}} data-l-step="in"{{end}}{{if .Selected}} aria-current="true"{{end}}>
-  <span class="dir-name">{{.Title}}</span>
+  {{if .SecKnown}}<span class="sec sec-{{.SecTier}} dir-sec">{{.SecText}}</span> {{end}}<span class="dir-name">{{.Title}}</span>
 </a>
 {{end}}
 {{define "content"}}

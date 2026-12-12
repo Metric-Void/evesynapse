@@ -29,6 +29,9 @@ type CorpAssetNode struct {
 	Stacks      int
 	Hit         int // matching stacks in this subtree while searching
 	Location    bool
+	SecKnown    bool
+	SecText     string
+	SecTier     int
 	Open        bool
 	Selected    bool
 }

@@ -77,7 +77,8 @@ type pageData struct {
 	Merge *mergeView
 
 	// CorpSettings is the /corporations/settings/ page (corp_select.go).
-	CorpSettings *corpSettingsView
+	CorpSettings      *corpSettingsView
+	CorpAssetSettings *corpAssetSettingsView
 
 	// Fleets (fleets.go): the board, one fleet's page, the planner,
 	// history, and the answer for a fleet the viewer cannot see.
@@ -238,7 +239,7 @@ func sectionForPage(page string) string {
 		return "market"
 	case "items.html":
 		return "tools"
-	case "corporations.html", "corp_settings.html":
+	case "corporations.html", "corp_settings.html", "corp_asset_settings.html":
 		return "corporation"
 	case "map.html":
 		return "map"

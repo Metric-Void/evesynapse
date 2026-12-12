@@ -3409,6 +3409,7 @@
     { name: "Discord Server", url: "/discord/servers" },
     { name: "Groups", url: "/groups/" },
     { name: "Corporation Settings", url: "/corporations/settings/" },
+    { name: "Corporation Asset Settings", url: "/corporations/asset-settings/" },
     { name: "Fleets", url: "/fleets/" },
     { name: "Fleet History", url: "/fleets/history/" },
     { name: "Fleet Leaderboards", url: "/fleets/leaderboard/" },
@@ -5145,6 +5146,38 @@
     window.EveSynapseContent.onReady(wireCheckSelectors);
   }
   wireCheckSelectors();
+})();
+
+// Corporation asset settings: All overrides change only the effective state.
+// The hidden inputs preserve raw checked values while controls are disabled.
+(function () {
+  "use strict";
+  function wire(scope) {
+    (scope || document).querySelectorAll("[data-corp-asset-settings]").forEach(function (form) {
+      if (form.dataset.casWired) return;
+      form.dataset.casWired = "1";
+      var cells = Array.prototype.slice.call(form.querySelectorAll("[data-cas-cell]"));
+      function refresh() {
+        cells.forEach(function (cell) {
+          var row = form.querySelector('[data-cas-row="' + cell.dataset.location + '"]');
+          var col = form.querySelector('[data-cas-column="' + cell.dataset.division + '"]');
+          var overridden = !!((row && row.checked) || (col && col.checked));
+          cell.disabled = overridden;
+          cell.checked = overridden || cell.dataset.raw === "1";
+          var preserve = cell.closest("td").querySelector("[data-cas-preserve]");
+          if (preserve) preserve.disabled = !overridden || cell.dataset.raw !== "1";
+        });
+      }
+      form.addEventListener("change", function (event) {
+        var target = event.target;
+        if (target.matches("[data-cas-cell]")) target.dataset.raw = target.checked ? "1" : "0";
+        if (target.matches("[data-cas-cell], [data-cas-row], [data-cas-column]")) refresh();
+      });
+      refresh();
+    });
+  }
+  if (window.EveSynapseContent && window.EveSynapseContent.onReady) window.EveSynapseContent.onReady(wire);
+  wire(document);
 })();
 
 // Assets: the character scope selector, the character

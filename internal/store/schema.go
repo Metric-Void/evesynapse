@@ -1429,11 +1429,27 @@ var pgSDEBlueprintActivitiesSchema string
 //
 //go:embed schema_pg/244_skill_templates.sql
 var pgSkillTemplatesSchema string
+
 // Step 245: unconstrained Estimated Value (mark_unconstrained) on
 // market_item_prices and market_region_stats_daily for Trends.
 //
 //go:embed schema_pg/245_mark_unconstrained.sql
 var pgMarkUnconstrainedSchema string
+
+// Step 246: account-specific corporation asset accounting.
+//
+//go:embed schema_pg/246_corp_asset_settings.sql
+var pgCorpAssetSettingsSchema string
+
+// Step 247: identify the corporation a snapshot was fetched for.
+//
+//go:embed schema_pg/247_corp_snapshot_provenance.sql
+var pgCorpSnapshotProvenanceSchema string
+
+// Step 248: corporation asset valuation by physical hangar.
+//
+//go:embed schema_pg/248_corp_asset_values.sql
+var pgCorpAssetValuesSchema string
 
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
@@ -1707,6 +1723,9 @@ func schemaSteps() []schemaStep {
 		{243, "sde_blueprint_activities", pgSDEBlueprintActivitiesSchema, ""},
 		{244, "skill_templates", pgSkillTemplatesSchema, ""},
 		{245, "mark_unconstrained", pgMarkUnconstrainedSchema, ""},
+		{246, "corp_asset_settings", pgCorpAssetSettingsSchema, ""},
+		{247, "corp_snapshot_provenance", pgCorpSnapshotProvenanceSchema, ""},
+		{248, "corp_asset_values", pgCorpAssetValuesSchema, ""},
 	}
 }
 
@@ -1763,6 +1782,22 @@ func applySchemaStep(ctx context.Context, conn *sql.DB, step schemaStep) error {
 	// Move those records before checking the first reused version, under
 	// the same lock, so neither the fork nor upstream steps are skipped.
 	if step.version == 237 {
+		// Move feature-branch records in descending order to free each slot.
+		for _, migration := range []struct {
+			oldVersion, newVersion int
+			name                   string
+		}{
+			{247, 248, "corp_asset_values"},
+			{246, 247, "corp_snapshot_provenance"},
+			{245, 246, "corp_asset_settings"},
+		} {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE schema_migrations SET version = $1 WHERE version = $2 AND name = $3`,
+				migration.newVersion, migration.oldVersion, migration.name,
+			); err != nil {
+				return fmt.Errorf("renumber corporation asset migrations: %w", err)
+			}
+		}
 		// Upstream also used 241; relocate its record before the fork's
 		// older records are moved into their current slots.
 		if _, err := tx.ExecContext(ctx, `

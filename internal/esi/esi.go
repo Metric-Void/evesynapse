@@ -2544,6 +2544,18 @@ func corpSnapshotPath(corporationID int64, kind string) (path string, paginated 
 	return "", false, false
 }
 
+// CorpSnapshotNeedsProvenance identifies the corp datasets used by personal
+// accounting. Old per-character snapshots cannot establish which corporation
+// supplied their payload and must be refreshed before these uses read them.
+func CorpSnapshotNeedsProvenance(kind string) bool {
+	switch kind {
+	case SnapCorpAssets, SnapCorpWallets, SnapCorpDivisions, SnapCorpStructures, SnapCorpInfo:
+		return true
+	default:
+		return false
+	}
+}
+
 // parseDivisionKind extracts the wallet division (1..7) from a
 // per-division snapshot kind ("corp_journal_3"); anything outside
 // 1..7 or unparseable is not a division kind.
@@ -2565,7 +2577,7 @@ func parseDivisionKind(kind, prefix string) (int64, bool) {
 // see the SnapCorp* kind comments). A 403 comes back as a
 // StatusError (see IsForbidden): the caller records the missing
 // in-game role and leaves the cache untouched.
-func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character, corporationID int64, kind string) error {
+func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character, corporationID, membershipGeneration int64, kind string) error {
 	path, paginated, known := corpSnapshotPath(corporationID, kind)
 	if !known {
 		return fmt.Errorf("unknown corp snapshot kind %q", kind)
@@ -2582,7 +2594,19 @@ func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character,
 	var header http.Header
 	notModified := false
 	etag := ""
-	stored := c.storedSnapshotETag(ctx, ch.CharacterID, kind)
+	started := time.Now().UTC()
+	stored := ""
+	verified := CorpSnapshotNeedsProvenance(kind)
+	corp := sql.NullInt64{Int64: corporationID, Valid: true}
+	if verified {
+		if snap, err := c.queries.GetVerifiedCorpSnapshot(ctx, db.GetVerifiedCorpSnapshotParams{
+			CharacterID: ch.CharacterID, Kind: kind, CorporationID: corp,
+		}); err == nil {
+			stored = snap.Etag
+		}
+	} else {
+		stored = c.storedSnapshotETag(ctx, ch.CharacterID, kind)
+	}
 	if paginated {
 		body, header, etag, notModified, err = c.fetchAllPagesIfChanged(ctx, token, path, stored)
 	} else {
@@ -2598,7 +2622,37 @@ func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character,
 	now := time.Now().UTC()
 	cachedUntil := cacheWindowEnd(header).UTC()
 	if notModified {
+		if verified {
+			n, err := c.queries.TouchVerifiedCorpSnapshot(ctx, db.TouchVerifiedCorpSnapshotParams{
+				CharacterID: ch.CharacterID, Kind: kind, CorporationID: corp, Etag: stored,
+				MembershipGeneration: membershipGeneration, FetchedAt: started, CachedUntil: sql.NullTime{Time: cachedUntil, Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("renew verified %s snapshot: %w", kind, err)
+			}
+			if n == 0 {
+				return fmt.Errorf("renew verified %s snapshot: source changed", kind)
+			}
+			return nil
+		}
 		return c.keepSnapshot(ctx, ch.CharacterID, kind, now, cachedUntil)
+	}
+
+	if verified {
+		n, err := c.queries.UpsertVerifiedCorpSnapshot(ctx, db.UpsertVerifiedCorpSnapshotParams{
+			CharacterID: ch.CharacterID, Kind: kind, CorporationID: corp,
+			MembershipGeneration: membershipGeneration,
+			Payload:              string(body), FetchedAt: started,
+			CachedUntil: sql.NullTime{Time: cachedUntil, Valid: true}, Etag: etag,
+		})
+		if err != nil {
+			return fmt.Errorf("store verified %s snapshot for character %d: %w", kind, ch.CharacterID, err)
+		}
+		if n == 0 {
+			return fmt.Errorf("store verified %s snapshot for character %d: source changed", kind, ch.CharacterID)
+		}
+		c.changes.note(ch.CharacterID)
+		return nil
 	}
 
 	if err := c.queries.UpsertSnapshot(ctx, db.UpsertSnapshotParams{

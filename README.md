@@ -194,6 +194,24 @@ To install a custom build or build from source on a server, use the [EveSynapse 
 
 ## Fork-specific corporation assets tree
 
+### Counting corporation assets as yours
+
+Under **Corporation → Comms & Admin → Asset Settings**, an account can opt a
+linked player corporation into its own asset and net-worth views. Select wallet
+divisions and hangars by location; the row and column **All** checkboxes
+override (but do not erase) individual hangar choices. Column-wide choices
+also apply to newly discovered locations. The master switch defaults to off and
+preserves the choices when turned off.
+
+The combined **Assets** page can filter by characters and enabled corporations.
+Home includes selected corporation wallets and priced hangar assets, once their
+snapshots and valuations have synced. These choices are private to the account:
+they do not change in-game corporation permissions or another account's view.
+The data is read through a linked character with the appropriate ESI grant and
+in-game role; separate characters may supply wallets and assets. Existing
+personal-character net-worth history is not used to calculate changes against
+the combined live total.
+
 **Corporation → Assets** keeps its two panes. The left pane is a tree of
 locations (stations and player structures), hangar divisions, Delivery and
 Projects holders, and nested containers. It never lists ordinary item stacks.
