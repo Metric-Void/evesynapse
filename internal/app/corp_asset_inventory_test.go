@@ -38,7 +38,7 @@ func TestCorpAssetInventoryOnAssetsPage(t *testing.T) {
 		{ItemID: 100, TypeID: 36, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar", Quantity: 1},
 	})
 	for kind, payload := range map[string]string{
-		esi.SnapCorpAssets:    `[{"item_id":1,"type_id":27,"location_id":60003760,"location_type":"station","location_flag":"OfficeFolder","quantity":1},{"item_id":2,"type_id":34,"location_id":1,"location_type":"item","location_flag":"CorpSAG1","quantity":2},{"item_id":3,"type_id":35,"location_id":1,"location_type":"item","location_flag":"CorpSAG2","quantity":4}]`,
+		esi.SnapCorpAssets:    `[{"item_id":1,"type_id":27,"location_id":60003760,"location_type":"station","location_flag":"OfficeFolder","quantity":1},{"item_id":2,"type_id":34,"location_id":1,"location_type":"item","location_flag":"CorpSAG1","quantity":2},{"item_id":3,"type_id":35,"location_id":1,"location_type":"item","location_flag":"CorpSAG2","quantity":4},{"item_id":4,"type_id":34,"location_id":1022734985671,"location_type":"item","location_flag":"CorpSAG1","quantity":3}]`,
 		esi.SnapCorpDivisions: `{"hangar":[{"division":1,"name":"Production"}]}`,
 		esi.SnapCorpInfo:      `{"name":"Example Corp","ticker":"EX"}`,
 	} {
@@ -51,7 +51,7 @@ func TestCorpAssetInventoryOnAssetsPage(t *testing.T) {
 		}
 		app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corp, 0, kind, true, now)
 	}
-	settings := corpAssetSettings{Enabled: true, Cells: map[int64]map[string]bool{60003760: {"1": true}}}
+	settings := corpAssetSettings{Enabled: true, Cells: map[int64]map[string]bool{60003760: {"1": true}, 1022734985671: {"1": true}}}
 	if _, err := app.saveCorpAssetSettings(ctx, user.ID, corp, 0, settings); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestCorpAssetInventoryOnAssetsPage(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("corp page status %d", code)
 	}
-	mustContain(t, "corp inventory", body, "Tritanium", "EX · Production", "All owners")
+	mustContain(t, "corp inventory", body, "Tritanium", "EX · Production", "All owners", "Structure #1022734985671")
 	if strings.Contains(body, "Pyerite") || strings.Contains(body, "Mexallon") {
 		t.Fatal("corporation-only scope showed a personal or excluded item")
 	}

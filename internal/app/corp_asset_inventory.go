@@ -45,6 +45,10 @@ func (app *Application) corpAssetInventory(ctx context.Context, userID int64, ow
 		}
 		if parent, exists := byID[item.LocationID]; exists && corpAssetOffice(parent) {
 			item.LocationID, item.LocationType = place.LocationID, place.LocationType
+		} else if item.LocationID == place.LocationID {
+			// Corporate structure roots can be reported as "item" even
+			// when their physical location is the structure itself.
+			item.LocationType = place.LocationType
 		}
 		title := place.Division
 		switch place.Division {
