@@ -7,6 +7,15 @@ WHERE s.character_id = sqlc.arg(character_id)
   AND s.corporation_id = sqlc.arg(corporation_id)
   AND m.corporation_id = sqlc.arg(corporation_id);
 
+-- name: GetVerifiedCorpSnapshotStamp :one
+SELECT s.fetched_at
+FROM character_snapshots s
+JOIN character_corporations m ON m.character_id = s.character_id
+WHERE s.character_id = sqlc.arg(character_id)
+  AND s.kind = sqlc.arg(kind)
+  AND s.corporation_id = sqlc.arg(corporation_id)
+  AND m.corporation_id = sqlc.arg(corporation_id);
+
 -- Writes are rejected if the character moved while ESI was in flight, or
 -- if a later response already won. The payload and its provenance are one
 -- atomic row. Legacy unlabelled snapshots are deliberately not trusted.

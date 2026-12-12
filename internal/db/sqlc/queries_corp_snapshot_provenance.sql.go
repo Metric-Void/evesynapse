@@ -117,6 +117,29 @@ func (q *Queries) GetVerifiedCorpSnapshot(ctx context.Context, arg GetVerifiedCo
 	return i, err
 }
 
+const getVerifiedCorpSnapshotStamp = `-- name: GetVerifiedCorpSnapshotStamp :one
+SELECT s.fetched_at
+FROM character_snapshots s
+JOIN character_corporations m ON m.character_id = s.character_id
+WHERE s.character_id = $1
+  AND s.kind = $2
+  AND s.corporation_id = $3
+  AND m.corporation_id = $3
+`
+
+type GetVerifiedCorpSnapshotStampParams struct {
+	CharacterID   int64         `json:"character_id"`
+	Kind          string        `json:"kind"`
+	CorporationID sql.NullInt64 `json:"corporation_id"`
+}
+
+func (q *Queries) GetVerifiedCorpSnapshotStamp(ctx context.Context, arg GetVerifiedCorpSnapshotStampParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getVerifiedCorpSnapshotStamp, arg.CharacterID, arg.Kind, arg.CorporationID)
+	var fetched_at time.Time
+	err := row.Scan(&fetched_at)
+	return fetched_at, err
+}
+
 const setCorpSnapshotAccess = `-- name: SetCorpSnapshotAccess :exec
 INSERT INTO corp_snapshot_access (character_id, corporation_id, kind, allowed, checked_at)
 SELECT $1, $2, $3, $4, $5

@@ -3305,6 +3305,7 @@
     { name: "Discord Server", url: "/discord/servers" },
     { name: "Groups", url: "/groups/" },
     { name: "Corporation Settings", url: "/corporations/settings/" },
+    { name: "Corporation Asset Settings", url: "/corporations/asset-settings/" },
     { name: "Fleets", url: "/fleets/" },
     { name: "Fleet History", url: "/fleets/history/" },
     { name: "Fleet Leaderboards", url: "/fleets/leaderboard/" },

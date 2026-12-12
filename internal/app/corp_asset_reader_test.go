@@ -70,6 +70,15 @@ func TestAccountCorpSnapshotReader(t *testing.T) {
 	if got := get(esi.SnapCorpWallets); got.CharacterID != b.CharacterID {
 		t.Fatalf("wallet reader = %d, want accountant", got.CharacterID)
 	}
+	if _, err := conn.ExecContext(ctx, `UPDATE characters SET scopes = '' WHERE character_id = $1`, a.CharacterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := app.accountCorpSnapshotFor(ctx, user.ID, corp, esi.SnapCorpAssets); err != nil || ok {
+		t.Fatalf("assets visible without scope: ok %v, err %v", ok, err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE characters SET scopes = $1 WHERE character_id = $2`, "esi-assets.read_corporation_assets.v1", a.CharacterID); err != nil {
+		t.Fatal(err)
+	}
 	app.recordCorpSnapshotAccess(ctx, a.CharacterID, corp, 0, esi.SnapCorpAssets, false, now.Add(3*time.Second))
 	if _, ok, err := app.accountCorpSnapshotFor(ctx, user.ID, corp, esi.SnapCorpAssets); err != nil || ok {
 		t.Fatalf("refused assets: ok %v, err %v", ok, err)

@@ -521,6 +521,26 @@ type ContractDetail struct {
 	FetchedAt   time.Time `json:"fetched_at"`
 }
 
+type CorpAssetFold struct {
+	CharacterID   int64     `json:"character_id"`
+	CorporationID int64     `json:"corporation_id"`
+	PayloadHash   string    `json:"payload_hash"`
+	ComputedAt    time.Time `json:"computed_at"`
+}
+
+type CorpAssetLocationValue struct {
+	CharacterID   int64   `json:"character_id"`
+	CorporationID int64   `json:"corporation_id"`
+	LocationID    int64   `json:"location_id"`
+	LocationType  string  `json:"location_type"`
+	Division      string  `json:"division"`
+	EstValue      float64 `json:"est_value"`
+	ValueBuy      float64 `json:"value_buy"`
+	PricedStacks  int64   `json:"priced_stacks"`
+	TotalStacks   int64   `json:"total_stacks"`
+	TotalItems    int64   `json:"total_items"`
+}
+
 type CorpKillCoverage struct {
 	CorporationID int64     `json:"corporation_id"`
 	BackfilledAt  time.Time `json:"backfilled_at"`

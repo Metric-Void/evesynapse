@@ -23,9 +23,9 @@
     <p>All overrides apply to new locations too. Individual choices are retained beneath an override.</p>
     <div class="cas-table-wrap"><table class="cas-table">
       <thead><tr><th scope="col">Station or structure</th><th scope="col">All</th>{{range .Divisions}}<th scope="col">{{.Name}}</th>{{end}}</tr>
-      <tr><th scope="row">All locations</th><td></td>{{range .Divisions}}<td><label><input type="checkbox" name="all_division" value="{{.Key}}" data-cas-column="{{.Key}}"{{if .Checked}} checked{{end}}><span class="sr-only">All locations, {{.Name}}</span></label></td>{{end}}</tr></thead>
-      <tbody>{{range .Locations}}{{$loc := .}}<tr><th scope="row">{{.Name}}</th><td><label><input type="checkbox" name="all_location" value="{{.ID}}" data-cas-row="{{.ID}}"{{if .All}} checked{{end}}><span class="sr-only">All hangars at {{.Name}}</span></label></td>
-      {{range .Cells}}<td><label><input type="checkbox" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-cell data-location="{{$loc.ID}}" data-division="{{.Key}}" data-raw="{{if .Raw}}1{{else}}0{{end}}"{{if .Checked}} checked{{end}}{{if .Disabled}} disabled{{end}}><span class="sr-only">{{$loc.Name}}, division {{.Key}}</span></label><input type="hidden" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-preserve{{if not (and .Disabled .Raw)}} disabled{{end}}></td>{{end}}
+      <tr><th scope="row">All locations</th><td></td>{{range .Divisions}}<td><label><input type="checkbox" name="all_division" value="{{.Key}}" data-cas-column="{{.Key}}"{{if .Checked}} checked{{end}}><span class="visually-hidden">All locations, {{.Name}}</span></label></td>{{end}}</tr></thead>
+      <tbody>{{range .Locations}}{{$loc := .}}<tr><th scope="row">{{.Name}}</th><td><label><input type="checkbox" name="all_location" value="{{.ID}}" data-cas-row="{{.ID}}"{{if .All}} checked{{end}}><span class="visually-hidden">All hangars at {{.Name}}</span></label></td>
+      {{range .Cells}}<td><label><input type="checkbox" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-cell data-location="{{$loc.ID}}" data-division="{{.Key}}" data-raw="{{if .Raw}}1{{else}}0{{end}}"{{if .Checked}} checked{{end}}{{if .Disabled}} disabled{{end}}><span class="visually-hidden">{{$loc.Name}}, division {{.Key}}</span></label><input type="hidden" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-preserve{{if not (and .Disabled .Raw)}} disabled{{end}}></td>{{end}}
       </tr>{{end}}</tbody>
     </table></div>
   </section>

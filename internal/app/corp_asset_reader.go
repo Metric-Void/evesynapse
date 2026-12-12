@@ -22,6 +22,14 @@ type accountCorpSnapshot struct {
 // accountCorpSnapshotFor picks one verified snapshot for a corporation, not
 // one per linked character. A different character may feed each kind.
 func (app *Application) accountCorpSnapshotFor(ctx context.Context, userID, corpID int64, kind string) (accountCorpSnapshot, bool, error) {
+	return app.pickAccountCorpSnapshot(ctx, userID, corpID, kind, true)
+}
+
+func (app *Application) accountCorpSnapshotStamp(ctx context.Context, userID, corpID int64, kind string) (accountCorpSnapshot, bool, error) {
+	return app.pickAccountCorpSnapshot(ctx, userID, corpID, kind, false)
+}
+
+func (app *Application) pickAccountCorpSnapshot(ctx context.Context, userID, corpID int64, kind string, payload bool) (accountCorpSnapshot, bool, error) {
 	if !esi.CorpSnapshotNeedsProvenance(kind) || userID <= 0 || corpID <= 0 {
 		return accountCorpSnapshot{}, false, nil
 	}
@@ -64,21 +72,33 @@ func (app *Application) accountCorpSnapshotFor(ctx context.Context, userID, corp
 		if !access.Allowed {
 			continue
 		}
-		snap, err := app.queries.GetVerifiedCorpSnapshot(ctx, db.GetVerifiedCorpSnapshotParams{
-			CharacterID: ch.CharacterID, CorporationID: sql.NullInt64{Int64: corpID, Valid: true}, Kind: kind,
-		})
+		var candidate accountCorpSnapshot
+		candidate.CharacterID = ch.CharacterID
+		arg := db.GetVerifiedCorpSnapshotParams{CharacterID: ch.CharacterID, CorporationID: sql.NullInt64{Int64: corpID, Valid: true}, Kind: kind}
+		if payload {
+			snap, err := app.queries.GetVerifiedCorpSnapshot(ctx, arg)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return accountCorpSnapshot{}, false, err
+			}
+			if !validAccountCorpPayload(kind, []byte(snap.Payload)) {
+				continue
+			}
+			candidate.Payload, candidate.FetchedAt = []byte(snap.Payload), snap.FetchedAt
+		} else {
+			candidate.FetchedAt, err = app.queries.GetVerifiedCorpSnapshotStamp(ctx, db.GetVerifiedCorpSnapshotStampParams(arg))
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return accountCorpSnapshot{}, false, err
 		}
-		if !validAccountCorpPayload(kind, []byte(snap.Payload)) {
-			continue
-		}
-		if best.CharacterID == 0 || snap.FetchedAt.After(best.FetchedAt) ||
-			(snap.FetchedAt.Equal(best.FetchedAt) && ch.CharacterID < best.CharacterID) {
-			best = accountCorpSnapshot{CharacterID: ch.CharacterID, Payload: []byte(snap.Payload), FetchedAt: snap.FetchedAt}
+		if best.CharacterID == 0 || candidate.FetchedAt.After(best.FetchedAt) ||
+			(candidate.FetchedAt.Equal(best.FetchedAt) && ch.CharacterID < best.CharacterID) {
+			best = candidate
 		}
 	}
 	return best, best.CharacterID != 0, nil

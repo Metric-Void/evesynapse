@@ -1,11 +1,15 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
+	"evesynapse/internal/logging"
 	"evesynapse/internal/tags"
 )
 
@@ -17,6 +21,37 @@ type assetOwner struct {
 	Name  string
 	Tags  string
 	Image string
+}
+
+func (app *Application) enabledCorpAssetOwners(ctx context.Context, userID int64) []assetOwner {
+	rows, err := app.queries.ListUserCorpAssetSettings(ctx, userID)
+	if err != nil {
+		logging.Errorf("assets: corporation settings for user %d: %v", userID, err)
+		return nil
+	}
+	mine := make(map[int64]bool)
+	for _, id := range app.playerCorps(ctx, userID) {
+		mine[id] = true
+	}
+	var owners []assetOwner
+	for _, row := range rows {
+		if !row.Enabled || !mine[row.CorporationID] {
+			continue
+		}
+		name := app.corpDisplayName(ctx, row.CorporationID)
+		var ticker string
+		if snap, ok, _ := app.accountCorpSnapshotFor(ctx, userID, row.CorporationID, esi.SnapCorpInfo); ok {
+			var info esi.Corporation
+			if json.Unmarshal(snap.Payload, &info) == nil {
+				ticker = info.Ticker
+			}
+		}
+		owners = append(owners, assetOwner{
+			Kind: "corp", ID: row.CorporationID, Name: name, Tags: ticker,
+			Image: fmt.Sprintf("https://images.evetech.net/corporations/%d/logo?size=64", row.CorporationID),
+		})
+	}
+	return owners
 }
 
 func (o assetOwner) token() string {

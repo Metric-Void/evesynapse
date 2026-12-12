@@ -1440,6 +1440,11 @@ var pgCorpAssetSettingsSchema string
 //go:embed schema_pg/246_corp_snapshot_provenance.sql
 var pgCorpSnapshotProvenanceSchema string
 
+// Step 247: corporation asset valuation by physical hangar.
+//
+//go:embed schema_pg/247_corp_asset_values.sql
+var pgCorpAssetValuesSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1713,6 +1718,7 @@ func schemaSteps() []schemaStep {
 		{244, "skill_templates", pgSkillTemplatesSchema, ""},
 		{245, "corp_asset_settings", pgCorpAssetSettingsSchema, ""},
 		{246, "corp_snapshot_provenance", pgCorpSnapshotProvenanceSchema, ""},
+		{247, "corp_asset_values", pgCorpAssetValuesSchema, ""},
 	}
 }
 

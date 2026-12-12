@@ -181,7 +181,7 @@ func TestModuleNavKeepsItsPlace(t *testing.T) {
 	// place it by the section's groups (nav.go), after Orders.
 	want := []string{"/corporations/", "/corporations/members/", "/corporations/wallets/", "/corporations/orders/",
 		"/corporations/assets/", "/corporations/structures/", "/corporations/killmails/", "/doctrines/", "/doctrines/fits/",
-		"/srp/", "/discord/servers", "/groups/", "/corporations/settings/", "/corporations/contracts/"}
+		"/srp/", "/discord/servers", "/groups/", "/corporations/settings/", "/corporations/asset-settings/", "/corporations/contracts/"}
 	var got []string
 	for _, e := range sectionNav["corporation"] {
 		got = append(got, e.Href)

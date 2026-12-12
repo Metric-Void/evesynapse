@@ -240,6 +240,9 @@ func glanceNetWorth(ctx context.Context, g *glanceBuild) glanceTile {
 		parts = append(parts, "Assets "+string(iskFig(nw.Assets)))
 	}
 	t.SubHTML = template.HTML(strings.Join(parts, " · "))
+	if nw.CorpIncomplete {
+		t.SubHTML += " · Some corporation data is unavailable"
+	}
 	t.days = glanceMonth(nw, netWorthDay.Total)
 	return t
 }
@@ -254,6 +257,12 @@ func glanceWallets(ctx context.Context, g *glanceBuild) glanceTile {
 	glanceTrend(&t, nw.WalletTrend)
 	if nw.WalletPct != "" {
 		t.Sub = nw.WalletPct + " of net worth"
+	}
+	if nw.CorpIncomplete {
+		if t.Sub != "" {
+			t.Sub += " · "
+		}
+		t.Sub += "Some corporation data is unavailable"
 	}
 	t.Meter = glanceBar(nw.WalletBar, "Share of net worth in wallets")
 	t.days = glanceMonth(nw, func(d netWorthDay) float64 { return d.ISK })
@@ -274,6 +283,12 @@ func glanceAssets(ctx context.Context, g *glanceBuild) glanceTile {
 		t.Sub = nw.AssetsNote
 	case nw.AssetsPct != "":
 		t.Sub = nw.AssetsPct + " of items priced"
+	}
+	if nw.CorpIncomplete {
+		if t.Sub != "" {
+			t.Sub += " · "
+		}
+		t.Sub += "Some corporation data is unavailable"
 	}
 	t.Meter = glanceBar(nw.AssetsBar, "Share of items priced")
 	t.days = glanceMonth(nw, func(d netWorthDay) float64 { return d.Assets })

@@ -98,6 +98,7 @@ type assetTab struct {
 // folder: what is inside it is one click down.
 type assetCanCard struct {
 	ItemID    int64
+	OwnerName string
 	Name      string
 	TypeName  string
 	Stacks    int // stacks inside, at any depth
@@ -254,22 +255,23 @@ type assetFilterChip struct {
 
 // assetsPageView is the Assets page body.
 type assetsPageView struct {
-	Loaded     bool
-	Deep       bool // a place, container or search is picked, so a phone shows the main pane instead of the directory
-	Warming    bool
-	Syncing    []string // characters in scope whose first sync has not landed
-	Stacks     int64
-	TotalItems int64
-	Places     int
-	TotalText  string // the account's total estimated value, from the stored fold
-	HasTotal   bool
-	ActingName string
-	ScopeAll   bool
-	Selector   assetScopeSelector
-	Directory  []assetDirEntry
-	Matrix     *assetMatrix
-	Search     *assetSearch
-	Filters    []assetFilterChip
+	Loaded        bool
+	Deep          bool // a place, container or search is picked, so a phone shows the main pane instead of the directory
+	Warming       bool
+	Syncing       []string // characters in scope whose first sync has not landed
+	Stacks        int64
+	TotalItems    int64
+	Places        int
+	TotalText     string // the account's total estimated value, from the stored fold
+	HasTotal      bool
+	ActingName    string
+	ScopeAll      bool
+	MixedSelector bool
+	Selector      assetScopeSelector
+	Directory     []assetDirEntry
+	Matrix        *assetMatrix
+	Search        *assetSearch
+	Filters       []assetFilterChip
 	// The state the save-filter form carries.
 	FormQuery     string
 	FormTab       string
@@ -283,6 +285,7 @@ type assetsPageView struct {
 type assetPageState struct {
 	scopeAll bool
 	scopeIDs []int64 // the selected characters, in account order, when not scopeAll
+	corpIDs  []int64 // selected corporations, separate from character IDs
 	loc      string  // "", "all", or a location id
 	tab      string
 	can      int64
@@ -331,10 +334,24 @@ func joinIDList(ids []int64) string {
 // set. The explicit empty scope (nothing selected) spells
 // itself "none", so links built from it keep the state.
 func (st assetPageState) scopeParam() string {
-	if !st.scopeAll && len(st.scopeIDs) == 0 {
+	if !st.scopeAll && len(st.scopeIDs) == 0 && len(st.corpIDs) == 0 {
 		return "none"
 	}
-	return joinIDList(st.scopeIDs)
+	var parts []string
+	for _, id := range st.scopeIDs {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	for _, id := range st.corpIDs {
+		parts = append(parts, "corp:"+strconv.FormatInt(id, 10))
+	}
+	return strings.Join(parts, ",")
+}
+
+func (st assetPageState) scopeParamForSelector() string {
+	if st.scopeAll {
+		return ""
+	}
+	return st.scopeParam()
 }
 
 var assetTabs = []struct{ id, label string }{
@@ -355,38 +372,34 @@ func validAssetTab(id string) bool {
 
 // parseAssetPageState reads the page's query-string state,
 // defaulting anything unrecognized to the plain view.
-func parseAssetPageState(q url.Values, characters []db.Character, active db.Character) assetPageState {
+func parseAssetPageState(q url.Values, characters []db.Character, active db.Character, corps []assetOwner) assetPageState {
 	st := assetPageState{tab: "all", sort: "value", scopeAll: true}
-	if s := q.Get("scope"); s == "none" {
-		// An explicit empty scope: every character unselected.
-		// The selector's All row unselects into it, and it is a
-		// real state of its own; an absent scope means all.
-		st.scopeAll, st.scopeIDs = false, []int64{}
-	} else if s != "" && s != "all" {
-		// The scope is a set of character IDs, comma-separated;
-		// a lone ID is the one-character case. Unknown IDs drop out, and a set covering the
-		// whole account (or nothing valid) reads as all.
-		picked := make(map[int64]bool)
-		for _, part := range strings.Split(s, ",") {
-			if id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil {
-				picked[id] = true
+	owners := append(characterAssetOwners(characters), corps...)
+	scope := parseOwnerScope(q.Get("scope"), owners)
+	if !scope.all {
+		st.scopeAll = false
+		for _, owner := range owners {
+			if scope.has(owner) {
+				if owner.Kind == "corp" {
+					st.corpIDs = append(st.corpIDs, owner.ID)
+				} else {
+					st.scopeIDs = append(st.scopeIDs, owner.ID)
+				}
 			}
 		}
-		for _, ch := range characters {
-			if picked[ch.CharacterID] {
-				st.scopeIDs = append(st.scopeIDs, ch.CharacterID)
-			}
-		}
-		if len(st.scopeIDs) > 0 && len(st.scopeIDs) < len(characters) {
-			st.scopeAll = false
-		} else {
-			st.scopeIDs = nil
+		// Preserve the old canonical character-only URLs when no mixed
+		// owners are offered; a stale corporate token must not widen.
+		raw := q.Get("scope")
+		if len(corps) == 0 && raw != "none" && !strings.Contains(raw, "corp:") &&
+			(len(st.scopeIDs) == 0 || len(st.scopeIDs) == len(characters)) {
+			st.scopeAll, st.scopeIDs = true, nil
 		}
 	}
 	// The search form's Only box, kept from the old page: it
 	// narrows the scope to the acting character.
 	if q.Get("only") == "1" {
 		st.scopeAll, st.scopeIDs = false, []int64{active.CharacterID}
+		st.corpIDs = nil
 	}
 	st.loc = q.Get("loc")
 	if tab := q.Get("tab"); validAssetTab(tab) {
@@ -513,9 +526,37 @@ func (st assetPageState) href(mut map[string]string) string {
 // assetCharData is one character's prepared snapshot: the flat
 // list plus its containment index.
 type assetCharData struct {
-	ch    db.Character
-	items []esi.Asset
-	ix    *assetIndex
+	ch     db.Character
+	items  []esi.Asset
+	ix     *assetIndex
+	owner  *assetOwner
+	labels map[int64]string
+}
+
+func (cd *assetCharData) ownerID() int64 {
+	if cd.owner != nil {
+		return cd.owner.ID
+	}
+	return cd.ch.CharacterID
+}
+
+func (cd *assetCharData) ownerName(itemID int64) string {
+	if cd.owner != nil {
+		return cd.labels[itemID]
+	}
+	return cd.ch.Name
+}
+
+func (st assetPageState) corpInScope(id int64) bool {
+	if st.scopeAll {
+		return true
+	}
+	for _, selected := range st.corpIDs {
+		if selected == id {
+			return true
+		}
+	}
+	return false
 }
 
 // handleAssets renders the Assets page. Asset data comes through
@@ -580,7 +621,8 @@ func (app *Application) handleAssets(w http.ResponseWriter, r *http.Request) {
 
 // buildAssetsPage assembles the whole page body for one state.
 func (app *Application) buildAssetsPage(ctx context.Context, userID int64, characters []db.Character, active db.Character, q url.Values) *assetsPageView {
-	st := parseAssetPageState(q, characters, active)
+	corps := app.enabledCorpAssetOwners(ctx, userID)
+	st := parseAssetPageState(q, characters, active, corps)
 	view := &assetsPageView{
 		ActingName: active.Name, ScopeAll: st.scopeAll,
 		Deep:          st.loc != "" || st.can != 0 || st.ship != 0 || st.item != 0 || st.query != "",
@@ -623,11 +665,32 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	}
 	view.Loaded = len(syncedChars) > 0
 	view.Warming = !view.Loaded
+	var corpDatas []*assetCharData
+	for _, corp := range corps {
+		if !st.corpInScope(corp.ID) {
+			continue
+		}
+		if data, ok := app.corpAssetInventory(ctx, userID, corp); ok {
+			corpDatas = append(corpDatas, data)
+		} else {
+			view.Syncing = append(view.Syncing, corp.Name)
+		}
+	}
+	if len(corpDatas) > 0 {
+		view.Loaded, view.Warming = true, false
+	}
 
 	// The scope selector and saved quick filters work in every mode.
-	view.Selector = buildScopeSelector(characters, charScope{all: st.scopeAll, ids: st.scopeIDs}, func(scope string) string {
+	makeHref := func(scope string) string {
 		return st.href(map[string]string{"scope": scope, "can": "", "ship": "", "item": ""})
-	})
+	}
+	if len(corps) == 0 {
+		view.Selector = buildScopeSelector(characters, charScope{all: st.scopeAll, ids: st.scopeIDs}, makeHref)
+	} else {
+		view.MixedSelector = true
+		owners := append(characterAssetOwners(characters), corps...)
+		view.Selector = buildOwnerScopeSelector(owners, parseOwnerScope(st.scopeParamForSelector(), owners), makeHref)
+	}
 	for _, f := range app.assetFiltersFor(ctx, userID) {
 		view.Filters = append(view.Filters, assetFilterChip{Name: f.Name, Href: f.href()})
 	}
@@ -644,7 +707,7 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 	// render directory and matrix directly from Postgres without
 	// unmarshaling asset snapshots or pricing items on render.
 	useStoredRows := false
-	if st.query == "" && len(syncedChars) > 0 {
+	if st.query == "" && len(syncedChars) > 0 && len(corpDatas) == 0 {
 		syncedIDs := make([]int64, len(syncedChars))
 		for i, ch := range syncedChars {
 			syncedIDs[i] = ch.CharacterID
@@ -707,6 +770,10 @@ func (app *Application) buildAssetsPage(ctx context.Context, userID int64, chara
 		}
 		allItems = append(allItems, items...)
 		datas = append(datas, &assetCharData{ch: ch, items: items, ix: app.newAssetIndex(ctx, items)})
+	}
+	for _, data := range corpDatas {
+		datas = append(datas, data)
+		allItems = append(allItems, data.items...)
 	}
 	view.Loaded = len(datas) > 0
 	view.Warming = !view.Loaded
@@ -904,7 +971,9 @@ func (app *Application) buildAssetDirectory(ctx context.Context, userID int64, d
 	} else {
 		inScope := make(map[int64]bool)
 		for _, cd := range datas {
-			inScope[cd.ch.CharacterID] = true
+			if cd.owner == nil {
+				inScope[cd.ch.CharacterID] = true
+			}
 		}
 		for _, row := range rows {
 			if !inScope[row.CharacterID] {
@@ -925,10 +994,14 @@ func (app *Application) buildAssetDirectory(ctx context.Context, userID int64, d
 	}
 	noPrice := func(esi.Asset) (float64, bool) { return 0, false }
 	for _, cd := range datas {
-		if foldedChars[cd.ch.CharacterID] {
+		if cd.owner == nil && foldedChars[cd.ch.CharacterID] {
 			continue
 		}
-		for _, v := range foldAssetLocationValues(cd.items, func(id int64) bool { return lk.shipTypes[id] }, noPrice, lk.volumeOf) {
+		price := noPrice
+		if cd.owner != nil {
+			price = lk.itemPrice
+		}
+		for _, v := range foldAssetLocationValues(cd.items, func(id int64) bool { return lk.shipTypes[id] }, price, lk.volumeOf) {
 			add(v.LocationID, v.LocationType, v)
 		}
 	}

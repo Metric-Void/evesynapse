@@ -274,12 +274,40 @@ func (app *Application) handleAssetsSuggest(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
-	st := parseAssetPageState(r.URL.Query(), characters, active)
+	corps := app.enabledCorpAssetOwners(ctx, userID)
+	st := parseAssetPageState(r.URL.Query(), characters, active, corps)
 	scopeChars := make([]db.Character, 0, len(characters))
 	for _, ch := range characters {
 		if st.inScope(ch.CharacterID) {
 			scopeChars = append(scopeChars, ch)
 		}
 	}
-	writeSuggestJSON(w, app.suggestOwnedAssets(ctx, scopeChars, r.URL.Query().Get("q")))
+	suggestions := app.suggestOwnedAssets(ctx, scopeChars, r.URL.Query().Get("q"))
+	needle := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if len(needle) >= 2 {
+		for _, corp := range corps {
+			if !st.corpInScope(corp.ID) {
+				continue
+			}
+			data, ok := app.corpAssetInventory(ctx, userID, corp)
+			if !ok {
+				continue
+			}
+			seen := map[string]bool{}
+			for _, item := range data.items {
+				name, typeName := data.ix.label(item)
+				if !strings.Contains(strings.ToLower(name), needle) && !strings.Contains(strings.ToLower(typeName), needle) {
+					continue
+				}
+				label := data.ownerName(item.ItemID)
+				key := fmt.Sprintf("%d:%s:%s", item.TypeID, name, label)
+				if seen[key] || len(suggestions) >= assetSuggestLimit {
+					continue
+				}
+				seen[key] = true
+				suggestions = append(suggestions, suggestItem{ID: item.TypeID, Name: name, Label: label})
+			}
+		}
+	}
+	writeSuggestJSON(w, suggestions)
 }

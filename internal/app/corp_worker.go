@@ -147,6 +147,7 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 	if rigRefresh {
 		app.storeCorpIndustryRigs(ctx, ch, corpID)
 	}
+	app.refreshCorpAssetValues(ctx, ch, corpID)
 
 	// Singleton names for the assets we just (or earlier) stored.
 	app.warmCorpAssetNames(ctx, ch, corpID)

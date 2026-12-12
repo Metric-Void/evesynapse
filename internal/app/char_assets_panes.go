@@ -707,7 +707,7 @@ func collectCharRows(cd *assetCharData, locFilter, canFilter int64, st assetPage
 	base := func(it esi.Asset) assetMatrixRow {
 		name, typeName := cd.ix.label(it)
 		row := assetMatrixRow{
-			ItemID: it.ItemID, OwnerID: cd.ch.CharacterID,
+			ItemID: it.ItemID, OwnerID: cd.ownerID(),
 			Name: name, TypeName: typeName, TypeID: it.TypeID,
 			GroupName: lk.groupOf(it.TypeID),
 			Quantity:  esi.FormatInt(it.Quantity),
@@ -719,8 +719,8 @@ func collectCharRows(cd *assetCharData, locFilter, canFilter int64, st assetPage
 		}
 		row.Pip, row.PipClass = assetPip(lk, it.TypeID, row.GroupName)
 		row.IconURL = assetRowIconURL(lk, it.TypeID)
-		if showOwner {
-			row.OwnerName = cd.ch.Name
+		if showOwner || cd.owner != nil {
+			row.OwnerName = cd.ownerName(it.ItemID)
 		}
 		return row
 	}
@@ -764,6 +764,9 @@ func collectCharRows(cd *assetCharData, locFilter, canFilter int64, st assetPage
 					ItemID: it.ItemID, Name: name, TypeName: typeName,
 					Stacks: cd.ix.inside(it, 0),
 					Href:   st.href(map[string]string{"can": strconv.FormatInt(it.ItemID, 10), "ship": "", "loc": strconv.FormatInt(locID, 10)}),
+				}
+				if showOwner || cd.owner != nil {
+					card.OwnerName = cd.ownerName(it.ItemID)
 				}
 				if inside := val - own; inside > 0 {
 					card.ValueText = assetISK(inside)
@@ -866,7 +869,7 @@ func (app *Application) buildAssetInspector(ctx context.Context, cd *assetCharDa
 		TypeName:  typeName,
 		GroupName: lk.groupOf(ship.TypeID),
 		IconURL:   eveimg.TypeRender(ship.TypeID, 128),
-		OwnerName: cd.ch.Name,
+		OwnerName: cd.ownerName(ship.ItemID),
 		CloseHref: st.href(map[string]string{"ship": "", "item": ""}),
 	}
 	insp.Pip, insp.PipClass = assetPip(lk, ship.TypeID, insp.GroupName)
@@ -1108,7 +1111,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 			if !assetSearchHit(cd, it, needle) {
 				continue
 			}
-			hitChars[cd.ch.CharacterID] = true
+			hitChars[cd.ownerID()] = true
 			_, _, containers := cd.ix.place(it)
 			var outerShip esi.Asset
 			for _, c := range containers {
@@ -1130,7 +1133,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 			}
 			name, typeName := cd.ix.label(it)
 			row := assetMatrixRow{
-				ItemID: it.ItemID, OwnerID: cd.ch.CharacterID, OwnerName: cd.ch.Name,
+				ItemID: it.ItemID, OwnerID: cd.ownerID(), OwnerName: cd.ownerName(it.ItemID),
 				Name: name, TypeName: typeName, TypeID: it.TypeID,
 				GroupName: lk.groupOf(it.TypeID),
 				Quantity:  esi.FormatInt(it.Quantity),
