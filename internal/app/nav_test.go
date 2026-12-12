@@ -347,7 +347,7 @@ func TestNavGroupsMirror(t *testing.T) {
 		{"People", []string{"/corporations/", "/corporations/members/", "/corporations/killmails/", "/groups/"}},
 		{"Assets & Money", []string{"/corporations/wallets/", "/corporations/orders/", "/corporations/contracts/", "/corporations/assets/", "/corporations/structures/"}},
 		{"Programs", []string{"/doctrines/", "/doctrines/fits/", "/srp/"}},
-		{"Comms & Admin", []string{"/discord/servers", "/corporations/settings/"}},
+		{"Comms & Admin", []string{"/discord/servers", "/corporations/settings/", "/corporations/asset-settings/"}},
 	}
 	if len(groups) != len(want) {
 		t.Fatalf("sidebar has %d corporation groups, want %d", len(groups), len(want))

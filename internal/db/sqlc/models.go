@@ -465,18 +465,20 @@ type Character struct {
 }
 
 type CharacterCorporation struct {
-	CharacterID   int64     `json:"character_id"`
-	CorporationID int64     `json:"corporation_id"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	CharacterID          int64     `json:"character_id"`
+	CorporationID        int64     `json:"corporation_id"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	MembershipGeneration int64     `json:"membership_generation"`
 }
 
 type CharacterSnapshot struct {
-	CharacterID int64        `json:"character_id"`
-	Kind        string       `json:"kind"`
-	Payload     string       `json:"payload"`
-	FetchedAt   time.Time    `json:"fetched_at"`
-	CachedUntil sql.NullTime `json:"cached_until"`
-	Etag        string       `json:"etag"`
+	CharacterID   int64         `json:"character_id"`
+	Kind          string        `json:"kind"`
+	Payload       string        `json:"payload"`
+	FetchedAt     time.Time     `json:"fetched_at"`
+	CachedUntil   sql.NullTime  `json:"cached_until"`
+	Etag          string        `json:"etag"`
+	CorporationID sql.NullInt64 `json:"corporation_id"`
 }
 
 type CloneName struct {
@@ -531,6 +533,14 @@ type CorpPermission struct {
 	Ref           string    `json:"ref"`
 	UpdatedBy     int64     `json:"updated_by"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type CorpSnapshotAccess struct {
+	CharacterID   int64     `json:"character_id"`
+	CorporationID int64     `json:"corporation_id"`
+	Kind          string    `json:"kind"`
+	Allowed       bool      `json:"allowed"`
+	CheckedAt     time.Time `json:"checked_at"`
 }
 
 type CorpStructureRig struct {
@@ -3678,6 +3688,15 @@ type UserAppraisalPref struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 	RefineRate float64   `json:"refine_rate"`
 	PruneOres  bool      `json:"prune_ores"`
+}
+
+type UserCorpAssetSetting struct {
+	UserID        int64           `json:"user_id"`
+	CorporationID int64           `json:"corporation_id"`
+	Enabled       bool            `json:"enabled"`
+	Settings      json.RawMessage `json:"settings"`
+	Revision      int64           `json:"revision"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 type UserIndustryFacility struct {

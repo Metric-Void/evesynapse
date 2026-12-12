@@ -116,6 +116,7 @@ var sectionNav = map[string][]navEntry{
 		{"/corporations/", "Overview", []string{"corporations.html"}},
 		{"/corporations/killmails/", "Killmails", []string{"killmails.html"}},
 		{"/corporations/settings/", "Settings", []string{"corp_settings.html"}},
+		{"/corporations/asset-settings/", "Asset Settings", []string{"corp_asset_settings.html"}},
 	},
 	"tools": {
 		{"/items/", "Item Browser", []string{"items.html"}},
@@ -247,7 +248,7 @@ var sectionGroups = map[string][]navGroup{
 		{Label: "People", Hrefs: []string{"/corporations/", "/corporations/members/", "/corporations/killmails/", "/groups/"}},
 		{Label: "Assets & Money", Hrefs: []string{"/corporations/wallets/", "/corporations/orders/", "/corporations/contracts/", "/corporations/assets/", "/corporations/structures/"}},
 		{Label: "Programs", Hrefs: []string{"/doctrines/", "/doctrines/fits/", "/srp/"}},
-		{Label: "Comms & Admin", Hrefs: []string{"/discord/servers", "/corporations/settings/"}},
+		{Label: "Comms & Admin", Hrefs: []string{"/discord/servers", "/corporations/settings/", "/corporations/asset-settings/"}},
 	},
 }
 

@@ -68,7 +68,8 @@ ON CONFLICT (character_id, kind) DO UPDATE SET
     payload      = excluded.payload,
     fetched_at   = excluded.fetched_at,
     cached_until = excluded.cached_until,
-    etag         = excluded.etag;
+    etag         = excluded.etag,
+    corporation_id = NULL;
 -- name: GetFreshSiblingCorpSnapshot :one
 -- A corporation dataset another member of the same corporation
 -- holds inside its ESI cache window: the corp pass copies it

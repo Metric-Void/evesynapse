@@ -211,3 +211,8 @@ form.co-card > label { flex: none !important; }
 .doctrine-out-list img { flex: none; border-radius: var(--r-xs); }
 .doctrine-out-name { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-sm); }
 .doctrine-out-name small { color: var(--muted); font-size: var(--fs-xs); }
+.cas-wallets { display: flex; flex-wrap: wrap; gap: .8rem 1.5rem; }
+.cas-table-wrap { overflow-x: auto; }
+.cas-table { border-collapse: collapse; width: 100%; }
+.cas-table th, .cas-table td { padding: .5rem; text-align: center; }
+.cas-table th:first-child { text-align: left; min-width: 14rem; }

@@ -14,6 +14,30 @@
 {{end}}
 {{end}}
 
+{{/* Mixed-owner variants leave the character-only controls unchanged. */}}
+{{define "ownerselector"}}
+{{if .}}
+<div class="charselector" data-charselector>
+  <input type="text" class="charselector-input" placeholder="Select owner..." autocomplete="off" aria-label="Select character or corporation">
+  <noscript><details class="selector-nojs"><summary>Select owner</summary><ul>{{range .}}<li><a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Name}}</a></li>{{end}}</ul></details></noscript>
+  <div class="charselector-dropdown" hidden>{{range .}}<a href="{{.Href}}" class="charselector-option{{if .Active}} active{{end}}" data-name="{{.Name}}" data-tags="{{.Tags}}" data-id="{{.ID}}"><span class="charselector-name">{{.Name}}</span>{{if .Image}} <img class="charselector-portrait" src="{{.Image}}" alt="" width="26" height="26" loading="lazy">{{end}}</a>{{end}}</div>
+</div>
+{{end}}
+{{end}}
+
+{{define "ownerselectormulti"}}
+<div class="charselector asset-scope" data-assetscope>
+  <button type="button" class="asset-scope-btn" data-assetscope-btn aria-haspopup="true" aria-expanded="false"><span class="asset-scope-label">{{.Label}}</span></button>
+  <noscript><details class="selector-nojs"><summary>{{.Label}}</summary><ul><li><a href="{{.AllHref}}"{{if .All}} aria-current="true"{{end}}>All owners</a></li>{{range .Chars}}<li><a href="{{.ToggleHref}}"{{if .Checked}} aria-current="true"{{end}}>{{if .Checked}}✓ {{end}}{{.Name}}</a> <a class="selector-nojs-only" href="{{.OnlyHref}}">Only</a></li>{{end}}</ul></details></noscript>
+  <div class="charselector-dropdown asset-scope-panel" data-assetscope-panel hidden>
+    <input type="search" class="charselector-input asset-scope-search" data-assetscope-q placeholder="Search names or tags..." autocomplete="off" aria-label="Search owners by name or tag">
+    <a class="charselector-option asset-scope-all{{if .All}} on{{end}}" href="{{.AllHref}}" data-assetscope-allrow><span class="asset-scope-box{{if .All}} on{{end}}" aria-hidden="true">✓</span><span class="charselector-name">All owners</span></a>
+    {{range .Chars}}<div class="asset-scope-rowwrap"><a class="charselector-option asset-scope-row{{if .Checked}} on{{end}}" href="{{.ToggleHref}}" data-name="{{.Name}}" data-tags="{{.TagsText}}" data-id="{{.ID}}"><span class="asset-scope-box{{if .Checked}} on{{end}}" aria-hidden="true">✓</span>{{if .Image}}<img class="asset-scope-portrait" src="{{.Image}}" alt="" width="26" height="26" loading="lazy">{{end}}<span class="asset-scope-main"><span class="charselector-name">{{.Name}}</span></span></a><a class="asset-scope-only" href="{{.OnlyHref}}" data-assetscope-only>Only</a></div>{{end}}
+    <p class="asset-scope-none" data-assetscope-none hidden>No owners match that search.</p>
+  </div>
+</div>
+{{end}}
+
 {{define "charselectormulti"}}
 <div class="charselector asset-scope" data-assetscope>
   <button type="button" class="asset-scope-btn" data-assetscope-btn aria-haspopup="true" aria-expanded="false">

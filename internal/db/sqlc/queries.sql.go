@@ -465,14 +465,19 @@ func (q *Queries) GetCharacter(ctx context.Context, characterID int64) (Characte
 }
 
 const getCharacterCorporation = `-- name: GetCharacterCorporation :one
-SELECT character_id, corporation_id, updated_at FROM character_corporations
+SELECT character_id, corporation_id, updated_at, membership_generation FROM character_corporations
 WHERE character_id = $1
 `
 
 func (q *Queries) GetCharacterCorporation(ctx context.Context, characterID int64) (CharacterCorporation, error) {
 	row := q.db.QueryRow(ctx, getCharacterCorporation, characterID)
 	var i CharacterCorporation
-	err := row.Scan(&i.CharacterID, &i.CorporationID, &i.UpdatedAt)
+	err := row.Scan(
+		&i.CharacterID,
+		&i.CorporationID,
+		&i.UpdatedAt,
+		&i.MembershipGeneration,
+	)
 	return i, err
 }
 
@@ -719,7 +724,7 @@ func (q *Queries) GetSkillTemplate(ctx context.Context, arg GetSkillTemplatePara
 }
 
 const getSnapshot = `-- name: GetSnapshot :one
-SELECT character_id, kind, payload, fetched_at, cached_until, etag FROM character_snapshots
+SELECT character_id, kind, payload, fetched_at, cached_until, etag, corporation_id FROM character_snapshots
 WHERE character_id = $1 AND kind = $2
 `
 
@@ -738,6 +743,7 @@ func (q *Queries) GetSnapshot(ctx context.Context, arg GetSnapshotParams) (Chara
 		&i.FetchedAt,
 		&i.CachedUntil,
 		&i.Etag,
+		&i.CorporationID,
 	)
 	return i, err
 }
@@ -2105,7 +2111,7 @@ func (q *Queries) ListSnapshotMetaForCharacters(ctx context.Context, characterId
 }
 
 const listSnapshotsByCharacter = `-- name: ListSnapshotsByCharacter :many
-SELECT character_id, kind, payload, fetched_at, cached_until, etag FROM character_snapshots
+SELECT character_id, kind, payload, fetched_at, cached_until, etag, corporation_id FROM character_snapshots
 WHERE character_id = $1
 ORDER BY kind
 `
@@ -2126,6 +2132,7 @@ func (q *Queries) ListSnapshotsByCharacter(ctx context.Context, characterID int6
 			&i.FetchedAt,
 			&i.CachedUntil,
 			&i.Etag,
+			&i.CorporationID,
 		); err != nil {
 			return nil, err
 		}
@@ -2138,7 +2145,7 @@ func (q *Queries) ListSnapshotsByCharacter(ctx context.Context, characterID int6
 }
 
 const listSnapshotsByKind = `-- name: ListSnapshotsByKind :many
-SELECT character_id, kind, payload, fetched_at, cached_until, etag FROM character_snapshots
+SELECT character_id, kind, payload, fetched_at, cached_until, etag, corporation_id FROM character_snapshots
 WHERE kind = $1
 ORDER BY character_id
 `
@@ -2159,6 +2166,7 @@ func (q *Queries) ListSnapshotsByKind(ctx context.Context, kind string) ([]Chara
 			&i.FetchedAt,
 			&i.CachedUntil,
 			&i.Etag,
+			&i.CorporationID,
 		); err != nil {
 			return nil, err
 		}
@@ -2171,7 +2179,7 @@ func (q *Queries) ListSnapshotsByKind(ctx context.Context, kind string) ([]Chara
 }
 
 const listSnapshotsForKinds = `-- name: ListSnapshotsForKinds :many
-SELECT character_id, kind, payload, fetched_at, cached_until, etag FROM character_snapshots
+SELECT character_id, kind, payload, fetched_at, cached_until, etag, corporation_id FROM character_snapshots
 WHERE character_id = $1 AND kind = ANY($2::text[])
 ORDER BY kind
 `
@@ -2199,6 +2207,7 @@ func (q *Queries) ListSnapshotsForKinds(ctx context.Context, arg ListSnapshotsFo
 			&i.FetchedAt,
 			&i.CachedUntil,
 			&i.Etag,
+			&i.CorporationID,
 		); err != nil {
 			return nil, err
 		}
@@ -3290,7 +3299,8 @@ ON CONFLICT (character_id, kind) DO UPDATE SET
     payload      = excluded.payload,
     fetched_at   = excluded.fetched_at,
     cached_until = excluded.cached_until,
-    etag         = excluded.etag
+    etag         = excluded.etag,
+    corporation_id = NULL
 `
 
 type UpsertSnapshotParams struct {

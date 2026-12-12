@@ -1,0 +1,37 @@
+{{define "title"}}Corporation Asset Settings{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Corporation Asset Settings</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page">
+{{with .CorpAssetSettings}}
+{{if not .ID}}
+<div class="l-panel"><p>Link a character in a player corporation to configure its assets.</p></div>
+{{else}}
+<div class="l-head"><div class="l-head-pick">{{template "corpselector" .CorpOptions}}</div><p class="l-head-sum"><b>{{.Name}}</b></p></div>
+<p class="prose">These are your personal accounting choices. They do not change corporation permissions or another account's settings.</p>
+<form method="post" action="/corporations/asset-settings/save" data-corp-asset-settings>
+  <input type="hidden" name="corporation" value="{{.ID}}">
+  <input type="hidden" name="revision" value="{{.Revision}}">
+  <p><label class="cs-deals"><input type="checkbox" name="enabled"{{if .Enabled}} checked{{end}}><span class="cs-switch" aria-hidden="true"></span> Count this corporation</label></p>
+  <section class="l-panel">
+    <h2>Wallet divisions</h2>
+    <div class="cas-wallets">{{range .Wallets}}<label><input type="checkbox" name="wallet" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>{{end}}</div>
+  </section>
+  <section class="l-panel">
+    <h2>Hangars</h2>
+    {{if not .AssetsReady}}<p>Corporation assets are unavailable or still syncing. Existing locations remain editable.</p>{{end}}
+    <p>All overrides apply to new locations too. Individual choices are retained beneath an override.</p>
+    <div class="cas-table-wrap"><table class="cas-table">
+      <thead><tr><th scope="col">Station or structure</th><th scope="col">All</th>{{range .Divisions}}<th scope="col">{{.Name}}</th>{{end}}</tr>
+      <tr><th scope="row">All locations</th><td></td>{{range .Divisions}}<td><label><input type="checkbox" name="all_division" value="{{.Key}}" data-cas-column="{{.Key}}"{{if .Checked}} checked{{end}}><span class="sr-only">All locations, {{.Name}}</span></label></td>{{end}}</tr></thead>
+      <tbody>{{range .Locations}}{{$loc := .}}<tr><th scope="row">{{.Name}}</th><td><label><input type="checkbox" name="all_location" value="{{.ID}}" data-cas-row="{{.ID}}"{{if .All}} checked{{end}}><span class="sr-only">All hangars at {{.Name}}</span></label></td>
+      {{range .Cells}}<td><label><input type="checkbox" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-cell data-location="{{$loc.ID}}" data-division="{{.Key}}" data-raw="{{if .Raw}}1{{else}}0{{end}}"{{if .Checked}} checked{{end}}{{if .Disabled}} disabled{{end}}><span class="sr-only">{{$loc.Name}}, division {{.Key}}</span></label><input type="hidden" name="cell" value="{{$loc.ID}}:{{.Key}}" data-cas-preserve{{if not (and .Disabled .Raw)}} disabled{{end}}></td>{{end}}
+      </tr>{{end}}</tbody>
+    </table></div>
+  </section>
+  <div class="form-actions"><button type="submit">Save settings</button></div>
+</form>
+{{end}}
+{{end}}
+</div>
+{{end}}

@@ -1430,6 +1430,16 @@ var pgSDEBlueprintActivitiesSchema string
 //go:embed schema_pg/244_skill_templates.sql
 var pgSkillTemplatesSchema string
 
+// Step 245: account-specific corporation asset accounting.
+//
+//go:embed schema_pg/245_corp_asset_settings.sql
+var pgCorpAssetSettingsSchema string
+
+// Step 246: identify the corporation a snapshot was fetched for.
+//
+//go:embed schema_pg/246_corp_snapshot_provenance.sql
+var pgCorpSnapshotProvenanceSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1701,6 +1711,8 @@ func schemaSteps() []schemaStep {
 		{242, "market_maintenance", pgMarketMaintenanceSchema, ""},
 		{243, "sde_blueprint_activities", pgSDEBlueprintActivitiesSchema, ""},
 		{244, "skill_templates", pgSkillTemplatesSchema, ""},
+		{245, "corp_asset_settings", pgCorpAssetSettingsSchema, ""},
+		{246, "corp_snapshot_provenance", pgCorpSnapshotProvenanceSchema, ""},
 	}
 }
 

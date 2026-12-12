@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -203,9 +204,18 @@ func (app *Application) corpKindRolePermitted(ctx context.Context, characterID, 
 // due, recording the outcome. A fresh snapshot or a recorded
 // refusal still in its window skips the ESI call entirely.
 func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corpID int64, kind string) corpFetchOutcome {
+	var generation int64
+	if esi.CorpSnapshotNeedsProvenance(kind) {
+		mapping, err := app.queries.GetCharacterCorporation(ctx, ch.CharacterID)
+		if err != nil || mapping.CorporationID != corpID {
+			return corpFetchFailed
+		}
+		generation = mapping.MembershipGeneration
+	}
 	snap, serr := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: kind})
 	switch {
-	case serr == nil && esi.SnapshotFresh(snap):
+	case serr == nil && esi.SnapshotFresh(snap) && (!esi.CorpSnapshotNeedsProvenance(kind) ||
+		(snap.CorporationID.Valid && snap.CorporationID.Int64 == corpID)):
 		return corpFetchSkipped
 	case serr != nil && !errors.Is(serr, pgx.ErrNoRows):
 		logging.Errorf("worker: read %s snapshot for character %d: %v", kind, ch.CharacterID, serr)
@@ -213,6 +223,7 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 
 	permitted, rolesKnown := app.corpKindRolePermitted(ctx, ch.CharacterID, corpID, kind)
 	if !permitted {
+		app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, false, time.Now().UTC())
 		app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateRoleMissing, corpKindRole(kind))
 		return corpFetchRoleMissing
 	}
@@ -237,7 +248,8 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 		return corpFetchOK
 	}
 
-	if err := app.esi.FetchAndStoreCorpSnapshot(ctx, ch, corpID, kind); err != nil {
+	started := time.Now().UTC()
+	if err := app.esi.FetchAndStoreCorpSnapshot(ctx, ch, corpID, generation, kind); err != nil {
 		switch {
 		case errors.Is(err, esi.ErrErrorLimit):
 			logging.Warnf("worker: ESI error limit hit refreshing %s for character %d; backing off until next cycle", kind, ch.CharacterID)
@@ -246,9 +258,11 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 			// A 401 (or a 403 naming the scope) is the login's
 			// grant, not an in-game role: it settles under the
 			// shared refusal policy.
+			app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, false, started)
 			app.recordFetchRefusal(ctx, ch.CharacterID, kind, err)
 			return corpFetchFailed
 		case esi.IsForbidden(err):
+			app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, false, started)
 			role := corpKindRole(kind)
 			if role == "" {
 				role = "corporation membership"
@@ -262,8 +276,22 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 			return corpFetchFailed
 		}
 	}
+	app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, true, started)
 	app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateOK, "")
 	return corpFetchOK
+}
+
+// recordCorpSnapshotAccess keeps definitive access outcomes separate from
+// transient errors and associates them with the corporation actually asked.
+func (app *Application) recordCorpSnapshotAccess(ctx context.Context, characterID, corporationID, generation int64, kind string, allowed bool, checkedAt time.Time) {
+	if !esi.CorpSnapshotNeedsProvenance(kind) {
+		return
+	}
+	if err := app.queries.SetCorpSnapshotAccess(ctx, db.SetCorpSnapshotAccessParams{
+		CharacterID: characterID, CorporationID: corporationID, MembershipGeneration: generation, Kind: kind, Allowed: allowed, CheckedAt: checkedAt,
+	}); err != nil {
+		logging.Errorf("worker: record corporation snapshot access %d/%d/%s: %v", characterID, corporationID, kind, err)
+	}
 }
 
 // copySiblingCorpSnapshot stores, as ch's own, a corporation dataset
@@ -288,6 +316,38 @@ func (app *Application) copySiblingCorpSnapshot(ctx context.Context, ch db.Chara
 		}
 	}
 	now := time.Now().UTC()
+	if esi.CorpSnapshotNeedsProvenance(kind) {
+		mapping, err := app.queries.GetCharacterCorporation(ctx, ch.CharacterID)
+		if err != nil || mapping.CorporationID != corpID {
+			return false
+		}
+		// An old successful fetch of a different corporation must not
+		// authorize this copy, even if the generic fetch state says ok.
+		access, err := app.queries.GetCorpSnapshotAccess(ctx, db.GetCorpSnapshotAccessParams{
+			CharacterID: ch.CharacterID, CorporationID: corpID, Kind: kind,
+		})
+		if err != nil || !access.Allowed || now.Sub(access.CheckedAt) >= corpOwnFetchMaxAge {
+			return false
+		}
+		sib, err := app.queries.GetFreshVerifiedSiblingCorpSnapshot(ctx, db.GetFreshVerifiedSiblingCorpSnapshotParams{
+			CorporationID: corpID, Kind: kind, CharacterID: ch.CharacterID, Now: sql.NullTime{Time: now, Valid: true},
+		})
+		if err != nil {
+			return false
+		}
+		// The sibling's answer is within the current ESI cache window;
+		// this copy is the recipient's newly checked snapshot.
+		n, err := app.queries.UpsertVerifiedCorpSnapshot(ctx, db.UpsertVerifiedCorpSnapshotParams{
+			CharacterID: ch.CharacterID, CorporationID: sql.NullInt64{Int64: corpID, Valid: true},
+			MembershipGeneration: mapping.MembershipGeneration, Kind: kind, Payload: sib.Payload,
+			FetchedAt: now, CachedUntil: sib.CachedUntil, Etag: sib.Etag,
+		})
+		if err != nil || n == 0 {
+			return false
+		}
+		app.esi.NoteCharacterChanged(ch.CharacterID)
+		return true
+	}
 	sib, err := app.queries.GetFreshSiblingCorpSnapshot(ctx, db.GetFreshSiblingCorpSnapshotParams{
 		CorporationID: corpID, Kind: kind, CharacterID: ch.CharacterID, Now: now,
 	})
