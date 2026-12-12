@@ -62,8 +62,10 @@
       <input type="text" id="tmpl-rename" name="name" maxlength="80" value="{{.Name}}">
       <button type="submit">Rename</button>
     </form>
-    <button type="button" class="btn btn-quiet" data-tmpl-open="tmpl-import-fold">Import…</button>
-    <button type="button" class="btn btn-quiet" data-tmpl-open="tmpl-export-fold">Export…</button>
+    <button type="button" class="btn btn-quiet" data-tmpl-dialog="tmpl-import-dialog"
+      commandfor="tmpl-import-dialog" command="show-modal">Import…</button>
+    <button type="button" class="btn btn-quiet" data-tmpl-dialog="tmpl-export-dialog"
+      commandfor="tmpl-export-dialog" command="show-modal">Export…</button>
     <a class="btn btn-quiet" href="/skills/check?source=template&amp;template={{.ID}}">Check pilots against it</a>
   </div>
 
@@ -121,8 +123,11 @@
 
   {{template "template_rows" .}}
 
-  <details class="tmpl-fold" id="tmpl-import-fold">
-    <summary>Import a skill list</summary>
+  <dialog id="tmpl-import-dialog" class="modal tmpl-io-modal" closedby="any" aria-labelledby="tmpl-import-title">
+    <div class="modal-head">
+      <h2 id="tmpl-import-title">Import a skill list</h2>
+      <button type="button" class="modal-close" commandfor="tmpl-import-dialog" command="close" aria-label="Close">×</button>
+    </div>
     <p class="muted"><small>One skill and level per line, “Skill Name 4” — EVEMon’s Roman
       numerals (“Skill Name IV”) read too. Paste a plan that spells out every level,
       or just the top levels: earlier levels and prerequisites are added for you.
@@ -132,21 +137,31 @@
       <input type="hidden" name="revision" value="{{.Revision}}" data-revision-input>
       <label class="visually-hidden" for="tmpl-import-text">Skill list</label>
       <textarea id="tmpl-import-text" name="text" rows="14" spellcheck="false" placeholder="Amarr Frigate 5&#10;Assault Frigates 4&#10;Warp Drive Operation 1"></textarea>
-      <p><button type="submit">Import into “{{.Name}}”</button></p>
+      <p class="tmpl-io-actions">
+        <button type="submit">Import into “{{.Name}}”</button>
+        <button type="button" class="btn btn-quiet" commandfor="tmpl-import-dialog" command="close">Cancel</button>
+      </p>
     </form>
-  </details>
+  </dialog>
 
-  <details class="tmpl-fold" id="tmpl-export-fold">
-    <summary>Export “{{.Name}}”</summary>
-    {{range .Formats}}
-    <h4>{{.Label}}</h4>
-    <textarea class="tmpl-export" rows="8" readonly spellcheck="false" aria-label="{{.Label}} text">{{.Text}}</textarea>
-    <p><button type="button" class="btn small" data-copy data-copy-text="{{.Text}}">Copy</button></p>
-    {{end}}
+  <dialog id="tmpl-export-dialog" class="modal tmpl-io-modal" closedby="any" aria-labelledby="tmpl-export-title">
+    <div class="modal-head">
+      <h2 id="tmpl-export-title">Export “{{.Name}}”</h2>
+      <button type="button" class="modal-close" commandfor="tmpl-export-dialog" command="close" aria-label="Close">×</button>
+    </div>
+    <div class="tmpl-io-row">
+      <label class="visually-hidden" for="tmpl-export-fmt">Format</label>
+      <select id="tmpl-export-fmt">
+        <option value="default" selected>Default format</option>
+        <option value="evemon">EVEMon format</option>
+      </select>
+      <button type="button" class="btn" id="tmpl-export-copy" data-copy data-copy-text="">Copy</button>
+    </div>
+    <textarea id="tmpl-export-text" class="tmpl-export" rows="14" readonly spellcheck="false" aria-label="Export text"></textarea>
     <p class="muted"><small>Both formats spell out every level, one line per row — the shape the
       in-game planner’s “Export to clipboard” writes. The Condensed format drops implied lower
       levels and prerequisites; pasting it back adds them again.</small></p>
-  </details>
+  </dialog>
 </section>
 
 </div>
@@ -167,10 +182,8 @@
     {{range .Rows}}
     <li class="tmpl-row" draggable="false" data-skill="{{.SkillID}}" data-level="{{.Level}}" data-prereq="{{.PreAttr}}">
       <span class="tmpl-grip" aria-hidden="true">⠿</span>
-      <span class="tmpl-name">{{itemLink .SkillID .Name}} <span class="tmpl-rowlvl">{{.LevelRoman}}</span></span>
+      <span class="tmpl-name">{{itemLink .SkillID .Name}} <span class="tmpl-rowlvl">{{.LevelRoman}}</span>{{if .RankTag}} <span class="tmpl-rank">{{.RankTag}}</span>{{end}}</span>
       <span class="tmpl-level">{{.LevelHTML}}</span>
-      {{if .Rank}}<small class="tmpl-rank">{{.Rank}}</small>{{end}}
-      {{if .Prereqs}}<small class="tmpl-pre">Needs {{range $i, $p := .Prereqs}}{{if $i}},{{end}} {{$p.Name}} {{$p.Level}}{{end}}</small>{{end}}
       <span class="tmpl-acts">
         <form method="post" action="/skills/templates/reorder" class="tmpl-move" data-tmpl-ajax>
           <input type="hidden" name="template" value="{{$.ID}}">

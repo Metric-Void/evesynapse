@@ -102,30 +102,36 @@
 .tmpl-confirm { margin: 0 0 var(--space-3); color: var(--muted); }
 
 /* ---- The template rows ----
-   One row per skill: grip, name, level pips, rank, its own
-   prerequisites, and the no-JS move/remove buttons. Dragging a row
-   (or a shift-picked range) shows an insertion line between rows —
+   One row per skill level: grip, name (level and rank tag), level
+   pips, slack, and the no-JS move/remove buttons. The list is one
+   shared column grid — each row subgrids into it — so every row's
+   pip bar starts at the same x, table-like. Hovering a row dims the
+   rows it needs earlier. Dragging a row (or a shift-picked range)
+   draws an insertion line — an overlay, so nothing below it shifts —
    white where the drop keeps the order legal, red where a single row
    would land before something it depends on. */
-.tmpl-rows { list-style: none; display: flex; flex-direction: column; gap: 0.3rem; margin: 0 0 var(--space-2); padding: 0; }
-.tmpl-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-height: var(--tap); padding: 0.45rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); }
-.tmpl-row.is-selected { background: var(--sel-bg); border-color: var(--sel-edge); }
+.tmpl-rows { list-style: none; display: grid; grid-template-columns: auto minmax(0, max-content) auto 1fr auto; column-gap: var(--space-3); row-gap: 0.3rem; margin: 0 0 var(--space-2); padding: 0; position: relative; }
+.tmpl-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; min-height: var(--tap); padding: 0.45rem 0.6rem; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface-inset); }
+.tmpl-row:hover, .tmpl-row.is-selected { background: var(--sel-bg); border-color: var(--sel-edge); }
+.tmpl-row.is-pre { background: color-mix(in srgb, var(--sel-bg) 45%, var(--surface-inset)); border-color: var(--sel-edge); }
 .tmpl-grip { color: var(--muted); cursor: grab; user-select: none; }
-.tmpl-name { font-weight: 600; overflow-wrap: anywhere; }
+.tmpl-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
 .tmpl-level { display: inline-flex; align-items: center; }
-.tmpl-rank, .tmpl-pre { color: var(--muted); font-size: var(--fs-xs); }
-.tmpl-acts { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); }
+.tmpl-rank { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.tmpl-acts { display: inline-flex; align-items: center; gap: var(--space-1); }
 .tmpl-move, .tmpl-remove { display: inline-flex; margin: 0; }
 .tmpl-msg { margin: var(--space-2) 0; padding: 0.4rem 0.6rem; border-radius: var(--r-sm); background: var(--sel-bg); color: var(--text-bright); }
 .tmpl-problems { margin: var(--space-2) 0; padding-left: 1.2rem; }
 .tmpl-empty { color: var(--muted); }
-.tmpl-insert { list-style: none; height: 0; margin: 0; border-top: 2px solid #fff; border-radius: 1px; }
+.tmpl-insert { list-style: none; position: absolute; left: 0; right: 0; height: 0; margin: 0; border-top: 2px solid #fff; border-radius: 1px; pointer-events: none; }
 .tmpl-insert.bad { border-top-color: var(--danger, #e5484d); }
 
-/* ---- Folds (import / export) ---- */
-.tmpl-fold { margin: var(--space-3) 0; }
-.tmpl-fold summary { cursor: pointer; font-weight: 600; }
-.tmpl-fold textarea { width: 100%; font-family: var(--font-mono); font-size: var(--fs-sm); }
+/* ---- Import / export dialogs ---- */
+.tmpl-io-modal { width: min(34rem, 100%); }
+.tmpl-io-modal textarea { width: 100%; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.tmpl-io-row { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.tmpl-io-row select { flex: 1 1 auto; min-width: 0; }
+.tmpl-io-actions { display: flex; gap: var(--space-2); }
 .tmpl-export { white-space: pre; }
 
 /* ---- Skill Check ---- */

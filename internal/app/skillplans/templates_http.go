@@ -43,32 +43,26 @@ type tmplSummaryView struct {
 	Active bool
 }
 
-// tmplPrereqView is one requirement line under a row.
-type tmplPrereqView struct {
-	Name  string
-	Level string // Roman, as players read skill levels
-}
-
 // tmplRowView is one saved row as the editor shows it: one level of
-// one skill. Prereqs holds what must sit earlier in the list (the
-// same skill's previous level, or the level-1 prerequisites) with
-// names resolved, and PreAttr the same list as "id:level" tokens —
-// the enhancement script's preview data for dependency-aware drop
-// lines.
+// one skill. RankTag reads "(1x)" beside the name; the rows a row
+// needs earlier (the same skill's previous level, or the level-1
+// prerequisites) travel as PreAttr, "id:level" tokens — the
+// enhancement script's data for hover highlighting and
+// dependency-aware drop lines.
 type tmplRowView struct {
 	SkillID    int64
 	Name       string
-	Rank       string // "Rank 2", blank without skill meta
+	RankTag    string // "(1x)", blank without skill meta
 	Level      int
 	LevelRoman string
 	LevelHTML  template.HTML
-	Prereqs    []tmplPrereqView
 	PreAttr    string
 }
 
-// skillTemplatesView is the editor's data: the account's list, the
-// selected template's rows, and both export flavours ready for the
-// dialog's copy boxes.
+// skillTemplatesView is the editor's data: the account's list and
+// the selected template's rows. Export text is assembled in the
+// browser from the rows, so a swapped-in fragment never leaves a
+// stale copy behind.
 type skillTemplatesView struct {
 	Templates  []tmplSummaryView
 	ID         int64
@@ -76,8 +70,6 @@ type skillTemplatesView struct {
 	Revision   int64
 	Rows       []tmplRowView
 	HasRows    bool
-	ExportText map[string]string // format key -> text, in render order
-	Formats    []tmplExportFormat
 	GraphReady bool
 	Message    string
 	// Add-search state (the page's GET form): the query as typed,
@@ -88,12 +80,6 @@ type skillTemplatesView struct {
 	// Problems holds a refusal's lines (import reports one per bad
 	// line); Message carries the same text joined for flashes.
 	Problems []string
-}
-
-type tmplExportFormat struct {
-	Key   string
-	Label string
-	Text  string
 }
 
 // tmplSearchView is one skill in the add-search results table.
@@ -148,7 +134,7 @@ func requestedTemplateID(r *http.Request) int64 {
 // With no selection the newest template opens; with none at all the
 // page shows the create form.
 func (app *plans) templatesPageView(ctx context.Context, userID, want int64) (*skillTemplatesView, error) {
-	view := &skillTemplatesView{ExportText: map[string]string{}}
+	view := &skillTemplatesView{}
 	rows, err := app.queries.ListSkillTemplates(ctx, userID)
 	if err != nil {
 		return view, err
@@ -184,18 +170,6 @@ func (app *plans) templatesPageView(ctx context.Context, userID, want int64) (*s
 	g := module.NewSDESkillGraph(ctx, app.queries, "skill templates")
 	view.Rows = app.tmplRowViews(ctx, g, trs)
 	view.HasRows = len(view.Rows) > 0
-	rowNames := make(map[int64]string, len(view.Rows))
-	for _, rv := range view.Rows {
-		rowNames[rv.SkillID] = rv.Name
-	}
-	nameOf := func(id int64) string { return nameOrID(rowNames, id) }
-	view.Formats = []tmplExportFormat{
-		{Key: exportDefault, Label: "Default format", Text: exportText(trs, nameOf, exportDefault)},
-		{Key: exportEVEMon, Label: "EVEMon format", Text: exportText(trs, nameOf, exportEVEMon)},
-	}
-	for _, f := range view.Formats {
-		view.ExportText[f.Key] = f.Text
-	}
 	return view, nil
 }
 
@@ -286,12 +260,11 @@ func (app *plans) tmplRowViews(ctx context.Context, g skillplan.Graph, rows []tm
 			LevelHTML:  planLevels(0, row.Level),
 		}
 		if meta, ok := g.Meta(row.SkillID); ok {
-			rv.Rank = fmt.Sprintf("Rank %d", int(meta.Rank))
+			rv.RankTag = fmt.Sprintf("(%dx)", int(meta.Rank))
 		}
 		var pre []string
 		for _, req := range rowReqs(g, row) {
 			need := rowFromKey(req)
-			rv.Prereqs = append(rv.Prereqs, tmplPrereqView{Name: nameOrID(names, need.SkillID), Level: esi.RomanLevel(need.Level)})
 			pre = append(pre, fmt.Sprintf("%d:%d", need.SkillID, need.Level))
 		}
 		rv.PreAttr = strings.Join(pre, " ")
