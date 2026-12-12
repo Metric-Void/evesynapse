@@ -14,14 +14,16 @@ CREATE TABLE IF NOT EXISTS skill_templates (
 
 CREATE INDEX IF NOT EXISTS idx_skill_templates_user ON skill_templates (user_id, id);
 
--- One row per skill per template; positions are dense 0..n-1, rewritten
--- by every order-changing edit.
+-- One row per skill LEVEL per template: the list spells levels out
+-- ("Mechanics III" is three rows), so a skill recurs, each level a
+-- separate orderable row. Positions are dense 0..n-1, rewritten by
+-- every order-changing edit.
 CREATE TABLE IF NOT EXISTS skill_template_items (
     template_id BIGINT NOT NULL REFERENCES skill_templates (id) ON DELETE CASCADE,
     skill_type_id BIGINT NOT NULL,
     target_level BIGINT NOT NULL CHECK (target_level BETWEEN 1 AND 5),
     position BIGINT NOT NULL,
-    PRIMARY KEY (template_id, skill_type_id)
+    PRIMARY KEY (template_id, skill_type_id, target_level)
 );
 
 CREATE INDEX IF NOT EXISTS idx_skill_template_items_order ON skill_template_items (template_id, position);

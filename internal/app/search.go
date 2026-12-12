@@ -39,21 +39,17 @@ import (
 //   all, the floor plus contract-only blueprint types,
 //             broadly labelled (Items DB, top banner)
 // Two pools replace the floor with their own scope (Epic 1):
-//   items, published items and ships that are not skills or
-//          blueprints (the skill check's item picker: needing
-//          no market listing to be used)
-//   blueprints, published types the SDE gives a blueprint
-//          activity (the skill check's blueprint picker; empty
-//          until the activity import lands)
+//   items, every published type that is not a skill (the skill
+//          check's item picker: needing no market listing to be
+//          used, ships and blueprints alike)
 // ---------------------------------------------------------------------------
 
 const (
-	suggestPoolMarket     = "market"
-	suggestPoolPlanner    = "planner"
-	suggestPoolSkills     = "skills"
-	suggestPoolAll        = "all"
-	suggestPoolItems      = "items"
-	suggestPoolBlueprints = "blueprints"
+	suggestPoolMarket  = "market"
+	suggestPoolPlanner = "planner"
+	suggestPoolSkills  = "skills"
+	suggestPoolAll     = "all"
+	suggestPoolItems   = "items"
 )
 
 // normalizeSuggestPool folds an unknown pool to the full feed, so
@@ -64,7 +60,7 @@ const (
 func normalizeSuggestPool(pool string) string {
 	switch pool {
 	case suggestPoolMarket, suggestPoolPlanner, suggestPoolSkills, suggestPoolAll,
-		suggestPoolItems, suggestPoolBlueprints:
+		suggestPoolItems:
 		return pool
 	default:
 		return suggestPoolAll

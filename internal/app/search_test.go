@@ -281,11 +281,13 @@ func TestSharedSuggestPools(t *testing.T) {
 		t.Errorf("pool=planner = %v, want only the published product", planner)
 	}
 
-	// Items pool (Epic 1): published things that are neither skills
-	// nor blueprints, with no market-group floor. "Secret Tritanium"
-	// carries no market group but is a published plain item, so it
-	// reads here while the market pool hides it; the skill book does
-	// not, and neither does a blueprint-category type.
+	// Items pool (Epic 1): every published type that is not a skill,
+	// with no market-group floor — the Skill Check's single item
+	// box. "Secret Tritanium" carries no market group but is a
+	// published plain item, so it reads here while the market pool
+	// hides it; a published blueprint does too (the page switches
+	// to its operations when one is picked); the skill book and
+	// unpublished types do not.
 	if _, err := conn.ExecContext(ctx,
 		`INSERT INTO sde_types (type_id, name, group_id, market_group_id, published) VALUES
 		   (7001, 'Tritanium Blueprint', 950, 0, 1),
@@ -297,34 +299,14 @@ func TestSharedSuggestPools(t *testing.T) {
 		t.Fatalf("seed pool group: %v", err)
 	}
 	itemsPool := ids(get("/items/search.json?q=trit&pool=items"))
-	for _, id := range []int64{34, 35, 42, 37} {
+	for _, id := range []int64{34, 35, 42, 37, 7001} {
 		if !itemsPool[id] {
 			t.Errorf("pool=items missing type %d", id)
 		}
 	}
-	for _, id := range []int64{1001, 7001, 7002, 41, 38} {
+	for _, id := range []int64{1001, 7002, 41, 38} {
 		if itemsPool[id] {
 			t.Errorf("pool=items must exclude type %d", id)
-		}
-	}
-
-	// Blueprints pool: exactly the types the SDE gives an activity
-	// (schema 243), market group or not. Seeding one activity row for
-	// blueprint 5000 (itself absent from sde_types: the pool follows
-	// the type table, so a bare blueprint id only surfaces once it is
-	// a published type).
-	if _, err := conn.ExecContext(ctx,
-		`INSERT INTO sde_blueprint_activities (blueprint_type_id, activity, time) VALUES
-		   (7001, 'manufacturing', 600), (5000, 'copying', 60)`); err != nil {
-		t.Fatalf("seed activities: %v", err)
-	}
-	bpPool := ids(get("/items/search.json?q=trit&pool=blueprints"))
-	if !bpPool[7001] {
-		t.Errorf("pool=blueprints missing the activity-backed type: %v", bpPool)
-	}
-	for _, id := range []int64{34, 1001, 35} {
-		if bpPool[id] {
-			t.Errorf("pool=blueprints must exclude type %d", id)
 		}
 	}
 

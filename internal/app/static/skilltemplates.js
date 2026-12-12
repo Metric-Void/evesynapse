@@ -8,8 +8,6 @@
 (function () {
   "use strict";
 
-  function onReady(fn) { window.EveSynapseContent.onReady(fn); }
-
   // --- A compact suggest box, same feed and shape as the app's ----
   function attachSuggest(input, list, urlFor, onPick) {
     if (!input || !list || !window.fetch) return;
@@ -138,8 +136,10 @@
   }
 
   // --- Drag reorder with a dependency-aware insertion line ---------
-  // Rows carry data-skill and data-prereq ("id:lvl id:…", the skill's
-  // direct prerequisites). A single row may only drop where every
+  // A row is one skill level, identified by "skill:level". Rows carry
+  // data-skill, data-level and data-prereq ("id:lvl id:…", the rows
+  // that must sit earlier: the same skill's previous level, or the
+  // level-1 prerequisites). A single row may only drop where every
   // prerequisite stays earlier and every dependent later: the line
   // says red where it would break, and the server refuses it too.
   // A dragged range always lands: the server moves each row to its
@@ -154,11 +154,17 @@
     return out;
   }
 
+  function rowId(li) {
+    return li.getAttribute("data-skill") + ":" + (li.getAttribute("data-level") || "1");
+  }
+
+  // prereqsOf returns the "id:level" tokens of the rows that must
+  // precede this one, in the same notation rowId produces.
   function prereqsOf(li) {
     var out = [];
     (li.getAttribute("data-prereq") || "").split(/\s+/).forEach(function (tok) {
       var at = tok.indexOf(":");
-      if (at > 0) out.push({ id: tok.slice(0, at), level: parseInt(tok.slice(at + 1), 10) || 1 });
+      if (at > 0) out.push(tok.slice(0, at) + ":" + (parseInt(tok.slice(at + 1), 10) || 1));
     });
     return out;
   }
@@ -173,8 +179,7 @@
     var rows = rowsOf(listEl);
     var rest = [], moved = [], gapPos = 0;
     for (var i = 0; i < rows.length; i++) {
-      var id = rows[i].getAttribute("data-skill");
-      if (movedSet[id]) {
+      if (movedSet[rowId(rows[i])]) {
         moved.push(rows[i]);
         continue;
       }
@@ -183,11 +188,11 @@
     }
     var cand = rest.slice(0, gapPos).concat(moved, rest.slice(gapPos));
     var pos = {};
-    for (i = 0; i < cand.length; i++) pos[cand[i].getAttribute("data-skill")] = i;
+    for (i = 0; i < cand.length; i++) pos[rowId(cand[i])] = i;
     for (i = 0; i < cand.length; i++) {
       var ps = prereqsOf(cand[i]);
       for (var j = 0; j < ps.length; j++) {
-        var p = pos[ps[j].id];
+        var p = pos[ps[j]];
         if (p !== undefined && p >= i) return false;
       }
     }
@@ -213,6 +218,8 @@
   }
 
   function initTemplates(editor) {
+    if (editor.dataset.tmplBound) return;
+    editor.dataset.tmplBound = "1";
     var listEl = editor.querySelector("[data-tmpl-rows]");
 
     // Suggest in the add box: a pick runs the page's own search,
@@ -300,7 +307,7 @@
       var sel = selectionRows(listEl);
       var ids = [], set = {};
       for (var i = 0; i < sel.length; i++) {
-        var id = sel[i].getAttribute("data-skill");
+        var id = rowId(sel[i]);
         ids.push(id);
         set[id] = true;
       }
@@ -323,7 +330,11 @@
     listEl.addEventListener("dragover", function (ev) {
       if (!drag) return;
       ev.preventDefault();
-      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+      if (ev.dataTransfer) {
+        // The dropEffect setter is protected to trusted drag events:
+        // a synthetic dragover (tests, some assistive tech) throws.
+        try { ev.dataTransfer.dropEffect = "move"; } catch (e) {}
+      }
       var gap = gapAt(ev.clientY);
       var ok = drag.ids.length === 1 ? gapLegal(listEl, drag.set, gap) : true;
       if (gap !== shownGap || line.classList.contains("bad") !== !ok) showLine(gap, ok);
@@ -397,18 +408,17 @@
     var form = root.querySelector(".ck-form");
     var source = form && form.querySelector("[data-ck-source]");
     if (!source) return;
+    if (form.dataset.ckBound) return;
+    form.dataset.ckBound = "1";
 
-    function poolFor(value) {
-      return value === "blueprint" ? "blueprints" : "items";
-    }
+    // The source select answers with exactly one more control: the
+    // template dropdown or the item search box. (A picked blueprint
+    // adds the operation dropdown below, server-rendered.)
     function toggleFields() {
       var v = source.value;
       var fields = form.querySelectorAll("[data-ck-field]");
       for (var i = 0; i < fields.length; i++) {
-        var which = fields[i].getAttribute("data-ck-field");
-        var on = (which === "template" && v === "template") ||
-          (which === "search" && (v === "item" || v === "ship" || v === "blueprint"));
-        fields[i].hidden = v === "" ? true : !on;
+        fields[i].hidden = fields[i].getAttribute("data-ck-field") !== v;
       }
     }
     source.addEventListener("change", toggleFields);
@@ -418,12 +428,10 @@
       root.querySelector("#ck-q"),
       root.querySelector("#ck-suggest"),
       function (q) {
-        return "/items/search.json?pool=" + encodeURIComponent(poolFor(source.value)) + "&q=" + encodeURIComponent(q);
+        return "/items/search.json?pool=items&q=" + encodeURIComponent(q);
       },
       function (it) {
-        var src = source.value || "item";
-        var key = src === "blueprint" ? "blueprint" : src;
-        window.location.href = "/skills/check?source=" + encodeURIComponent(src) + "&" + key + "=" + encodeURIComponent(it.id);
+        window.location.href = "/skills/check?source=item&item=" + encodeURIComponent(it.id);
       });
 
     var act = root.querySelector("[data-ck-submit]");
@@ -432,9 +440,22 @@
     }
   }
 
-  onReady(function (root) {
+  // --- Boot --------------------------------------------------------
+  // A full page load never dispatches content-ready (only swaps
+  // do), so run once for the document as it stands, then for every
+  // swap that brings these pages back. The per-page init guards
+  // keep a swap reboot and the initial run from binding twice.
+  function boot(root) {
     var editor = root.querySelector("[data-tmpl-editor]");
     if (editor) initTemplates(editor);
     initCheck(root);
-  });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { boot(document); });
+  } else {
+    boot(document);
+  }
+  if (window.EveSynapseContent && window.EveSynapseContent.onReady) {
+    window.EveSynapseContent.onReady(boot);
+  }
 })();

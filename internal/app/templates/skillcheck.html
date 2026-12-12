@@ -8,18 +8,16 @@
 
 <section class="ck-pick">
   <p class="muted">Measure every pilot on your account against one requirement
-    set: a saved template, an item or ship’s listed requirements, or one
-    blueprint operation. Times come from your pilots’ stored snapshots —
-    remaining skill points at their recorded attributes, Omega speed, training
-    starting now.</p>
+    set: a saved template, or any item — what a ship or module asks of its
+    user, or one operation of a blueprint. Times come from your pilots’ stored
+    snapshots — remaining skill points at their recorded attributes, Omega
+    speed, training starting now.</p>
   <form method="get" action="/skills/check" class="ck-form">
     <label>Check against
       <select name="source" data-ck-source>
         <option value="">Choose a requirement source…</option>
         <option value="template"{{if eq .Source "template"}} selected{{end}}>Skill template</option>
-        <option value="item"{{if eq .Source "item"}} selected{{end}}>Item type</option>
-        <option value="ship"{{if eq .Source "ship"}} selected{{end}}>Ship type</option>
-        <option value="blueprint"{{if eq .Source "blueprint"}} selected{{end}}>Blueprint or formula operation</option>
+        <option value="item"{{if eq .Source "item"}} selected{{end}}>Item</option>
       </select>
     </label>
     <label data-ck-field="template"{{if ne .Source "template"}} hidden{{end}}>Template
@@ -30,12 +28,22 @@
         {{end}}
       </select>
     </label>
-    <label data-ck-field="search"{{if not (or (eq .Source "item") (eq .Source "ship") (eq .Source "blueprint"))}} hidden{{end}}>Name
+    <label data-ck-field="item"{{if ne .Source "item"}} hidden{{end}}>Item
       <span class="searchwrap">
         <input type="search" name="sq" id="ck-q" value="{{.SearchQuery}}" placeholder="Item, ship, blueprint or formula name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ck-suggest" aria-autocomplete="list">
         <ul class="suggest" id="ck-suggest" role="listbox" hidden></ul>
       </span>
     </label>
+    {{if .Activities}}
+    <input type="hidden" name="item" value="{{.ItemID}}">
+    <label>Operation
+      <select name="activity" data-ck-submit>
+        {{range .Activities}}
+        <option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+        {{end}}
+      </select>
+    </label>
+    {{end}}
     <button type="submit">Check</button>
   </form>
 </section>
@@ -56,10 +64,9 @@
           <td>{{itemLink .SkillID .Name}}</td>
           <td><small class="muted">{{.RankLabel}}</small></td>
           <td>
-            {{$ck := $.Check}}
             <form method="get" action="/skills/check">
-              <input type="hidden" name="source" value="{{$ck.Source}}">
-              {{if eq $ck.Source "blueprint"}}<input type="hidden" name="blueprint" value="{{.SkillID}}">{{else}}<input type="hidden" name="{{$ck.Source}}" value="{{.SkillID}}">{{end}}
+              <input type="hidden" name="source" value="item">
+              <input type="hidden" name="item" value="{{.SkillID}}">
               <button type="submit">Check this</button>
             </form>
           </td>
@@ -68,21 +75,6 @@
       </tbody>
     </table>
   </div>
-  {{end}}
-
-  {{if .BlueprintID}}
-  <form method="get" action="/skills/check" class="ck-activity">
-    <input type="hidden" name="source" value="blueprint">
-    <input type="hidden" name="blueprint" value="{{.BlueprintID}}">
-    <label>Operation
-      <select name="activity" data-ck-submit>
-        {{range .Activities}}
-        <option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
-        {{end}}
-      </select>
-    </label>
-    <button type="submit">Switch operation</button>
-  </form>
   {{end}}
 
   {{if .Subject}}<h2 class="ck-subject">{{.Subject}}</h2>{{end}}

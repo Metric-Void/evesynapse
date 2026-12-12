@@ -10,9 +10,11 @@
 
 {{if not .Templates}}
 <section class="tmpl-start">
-  <p>A skill template is one ordered skill list your whole account shares:
-    add skills by name, import a list from EVEMon or the in-game planner,
-    and keep the order legal as prerequisites pull rows along.</p>
+  <p>A skill template is one ordered skill list your whole account shares.
+    Every level is its own row — “Gunnery IV” is four rows, I through IV —
+    so the list interleaves skills the way a training queue does. Import a
+    plan exported from the in-game planner or EVEMon, and the order stays
+    legal as prerequisites and earlier levels pull rows along.</p>
   <form method="post" action="/skills/templates/create" class="tmpl-create">
     <label>New template
       <input type="text" name="name" maxlength="80" placeholder="Template name" required>
@@ -37,7 +39,7 @@
     <li class="tmpl-list-item{{if .Active}} is-current{{end}}">
       <a href="/skills/templates?template={{.ID}}"{{if .Active}} aria-current="page"{{end}}>
         <span class="tmpl-list-name">{{.Name}}</span>
-        <small>{{.Items}} skill(s)</small>
+        <small>{{.Items}} row(s)</small>
       </a>
     </li>
     {{end}}
@@ -102,7 +104,7 @@
               <input type="hidden" name="template" value="{{$.Templates.ID}}">
               <input type="hidden" name="revision" value="{{$.Templates.Revision}}" data-revision-input>
               <input type="hidden" name="skill" value="{{.SkillID}}">
-              <label>Level
+              <label>Train to
                 <select name="level" aria-label="Target level for {{.Name}}">
                   <option value="1">I</option><option value="2">II</option><option value="3" selected>III</option><option value="4">IV</option><option value="5">V</option>
                 </select>
@@ -121,9 +123,10 @@
 
   <details class="tmpl-fold" id="tmpl-import-fold">
     <summary>Import a skill list</summary>
-    <p class="muted"><small>One skill per line, “Skill Name 4” — EVEMon’s Roman
-      numerals (“Skill Name IV”) read too. Prerequisites the list leaves out are
-      added for you; nothing changes until every line resolves.</small></p>
+    <p class="muted"><small>One skill and level per line, “Skill Name 4” — EVEMon’s Roman
+      numerals (“Skill Name IV”) read too. Paste a plan that spells out every level,
+      or just the top levels: earlier levels and prerequisites are added for you.
+      Nothing changes until every line resolves.</small></p>
     <form method="post" action="/skills/templates/import" data-tmpl-ajax>
       <input type="hidden" name="template" value="{{.ID}}">
       <input type="hidden" name="revision" value="{{.Revision}}" data-revision-input>
@@ -140,7 +143,9 @@
     <textarea class="tmpl-export" rows="8" readonly spellcheck="false" aria-label="{{.Label}} text">{{.Text}}</textarea>
     <p><button type="button" class="btn small" data-copy data-copy-text="{{.Text}}">Copy</button></p>
     {{end}}
-    <p class="muted"><small>The in-game planner’s “Export to clipboard” text reads back here in the same shape; the Condensed format is this list minus rows.</small></p>
+    <p class="muted"><small>Both formats spell out every level, one line per row — the shape the
+      in-game planner’s “Export to clipboard” writes. The Condensed format drops implied lower
+      levels and prerequisites; pasting it back adds them again.</small></p>
   </details>
 </section>
 
@@ -160,9 +165,9 @@
   {{if .HasRows}}
   <ol class="tmpl-rows" data-tmpl-rows>
     {{range .Rows}}
-    <li class="tmpl-row" draggable="false" data-skill="{{.SkillID}}" data-prereq="{{.PreAttr}}">
+    <li class="tmpl-row" draggable="false" data-skill="{{.SkillID}}" data-level="{{.Level}}" data-prereq="{{.PreAttr}}">
       <span class="tmpl-grip" aria-hidden="true">⠿</span>
-      <span class="tmpl-name">{{itemLink .SkillID .Name}}</span>
+      <span class="tmpl-name">{{itemLink .SkillID .Name}} <span class="tmpl-rowlvl">{{.LevelRoman}}</span></span>
       <span class="tmpl-level">{{.LevelHTML}}</span>
       {{if .Rank}}<small class="tmpl-rank">{{.Rank}}</small>{{end}}
       {{if .Prereqs}}<small class="tmpl-pre">Needs {{range $i, $p := .Prereqs}}{{if $i}},{{end}} {{$p.Name}} {{$p.Level}}{{end}}</small>{{end}}
@@ -171,20 +176,22 @@
           <input type="hidden" name="template" value="{{$.ID}}">
           <input type="hidden" name="revision" value="{{$.Revision}}" data-revision-input>
           <input type="hidden" name="skill" value="{{.SkillID}}">
-          <button type="submit" name="dir" value="up" class="plan-btn" aria-label="Move {{.Name}} earlier" title="Move earlier"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5L8 6l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button type="submit" name="dir" value="down" class="plan-btn" aria-label="Move {{.Name}} later" title="Move later"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.5L8 10l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <input type="hidden" name="level" value="{{.Level}}">
+          <button type="submit" name="dir" value="up" class="plan-btn" aria-label="Move {{.Name}} {{.LevelRoman}} earlier" title="Move earlier"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5L8 6l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="submit" name="dir" value="down" class="plan-btn" aria-label="Move {{.Name}} {{.LevelRoman}} later" title="Move later"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.5L8 10l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </form>
         <form method="post" action="/skills/templates/remove" class="tmpl-remove" data-tmpl-ajax>
           <input type="hidden" name="template" value="{{$.ID}}">
           <input type="hidden" name="revision" value="{{$.Revision}}" data-revision-input>
           <input type="hidden" name="skill" value="{{.SkillID}}">
-          <button type="submit" class="plan-btn plan-btn-danger" aria-label="Remove {{.Name}} from the template" title="Remove"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+          <input type="hidden" name="level" value="{{.Level}}">
+          <button type="submit" class="plan-btn plan-btn-danger" aria-label="Remove {{.Name}} {{.LevelRoman}} from the template" title="Remove"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </form>
       </span>
     </li>
     {{end}}
   </ol>
-  <p class="muted"><small>Drag rows to reorder (Shift-click to drag a range); a skill never sits before one of its prerequisites.</small></p>
+  <p class="muted"><small>Every level is its own row, trainable in any legal order: drag rows to interleave them (Shift-click to drag a range); a row never sits before the level or the prerequisites it needs.</small></p>
   {{else}}
   <p class="tmpl-empty">This template has no skills yet — search above to add one, or import a list.</p>
   {{end}}

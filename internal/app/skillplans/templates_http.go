@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,24 +43,27 @@ type tmplSummaryView struct {
 	Active bool
 }
 
-// tmplPrereqView is one prerequisite line under a row.
+// tmplPrereqView is one requirement line under a row.
 type tmplPrereqView struct {
 	Name  string
 	Level string // Roman, as players read skill levels
 }
 
-// tmplRowView is one saved row as the editor shows it. Prereqs holds
-// the skill's direct prerequisites (names resolved) and PreAttr the
-// same list as "id:level" tokens, the enhancement script's preview
-// data for dependency-aware drop lines.
+// tmplRowView is one saved row as the editor shows it: one level of
+// one skill. Prereqs holds what must sit earlier in the list (the
+// same skill's previous level, or the level-1 prerequisites) with
+// names resolved, and PreAttr the same list as "id:level" tokens —
+// the enhancement script's preview data for dependency-aware drop
+// lines.
 type tmplRowView struct {
-	SkillID   int64
-	Name      string
-	Rank      string // "Rank 2", blank without skill meta
-	Level     int
-	LevelHTML template.HTML
-	Prereqs   []tmplPrereqView
-	PreAttr   string
+	SkillID    int64
+	Name       string
+	Rank       string // "Rank 2", blank without skill meta
+	Level      int
+	LevelRoman string
+	LevelHTML  template.HTML
+	Prereqs    []tmplPrereqView
+	PreAttr    string
 }
 
 // skillTemplatesView is the editor's data: the account's list, the
@@ -261,32 +265,34 @@ func (app *plans) typeNamesResolved(ctx context.Context, ids []int64) map[int64]
 	return names
 }
 
-// tmplRowViews resolves names, ranks and prerequisite lines for a
+// tmplRowViews resolves names, ranks and requirement lines for a
 // display order through the caches only.
 func (app *plans) tmplRowViews(ctx context.Context, g skillplan.Graph, rows []tmplRow) []tmplRowView {
-	ids := make([]int64, 0, len(rows))
+	ids := make([]int64, 0, len(rows)*2)
 	for _, row := range rows {
 		ids = append(ids, row.SkillID)
-		for _, r := range g.Requirements(row.SkillID) {
-			ids = append(ids, r.SkillID)
+		for _, req := range rowReqs(g, row) {
+			ids = append(ids, rowFromKey(req).SkillID)
 		}
 	}
 	names := app.typeNamesResolved(ctx, ids)
 	out := make([]tmplRowView, 0, len(rows))
 	for _, row := range rows {
 		rv := tmplRowView{
-			SkillID:   row.SkillID,
-			Name:      nameOrID(names, row.SkillID),
-			Level:     row.Level,
-			LevelHTML: planLevels(0, row.Level),
+			SkillID:    row.SkillID,
+			Name:       nameOrID(names, row.SkillID),
+			Level:      row.Level,
+			LevelRoman: esi.RomanLevel(row.Level),
+			LevelHTML:  planLevels(0, row.Level),
 		}
 		if meta, ok := g.Meta(row.SkillID); ok {
 			rv.Rank = fmt.Sprintf("Rank %d", int(meta.Rank))
 		}
 		var pre []string
-		for _, r := range g.Requirements(row.SkillID) {
-			rv.Prereqs = append(rv.Prereqs, tmplPrereqView{Name: nameOrID(names, r.SkillID), Level: esi.RomanLevel(r.Level)})
-			pre = append(pre, fmt.Sprintf("%d:%d", r.SkillID, r.Level))
+		for _, req := range rowReqs(g, row) {
+			need := rowFromKey(req)
+			rv.Prereqs = append(rv.Prereqs, tmplPrereqView{Name: nameOrID(names, need.SkillID), Level: esi.RomanLevel(need.Level)})
+			pre = append(pre, fmt.Sprintf("%d:%d", need.SkillID, need.Level))
 		}
 		rv.PreAttr = strings.Join(pre, " ")
 		out = append(out, rv)
@@ -442,65 +448,67 @@ func (app *plans) templateEdited(w http.ResponseWriter, r *http.Request, userID,
 // runTemplateEdit is the transaction: lock, revision-check, apply,
 // rewrite, bump. It fills the out parameters on success (and on a
 // revision mismatch, where it returns the current rows instead).
+// runTemplateEdit is the transaction: lock, revision-check, apply,
+// rewrite, bump, commit. It fills the out parameters on success (and
+// on a revision mismatch, where it returns the current rows instead).
+// Refusals roll the transaction back with it — nothing an apply
+// touched may survive a denied edit.
 func (app *plans) runTemplateEdit(ctx context.Context, userID, id, revision int64, apply tmplApply,
 	newRev *int64, newRows *[]tmplRow, msg *string, tmpl *db.SkillTemplate) *tmplEditFailure {
-	fail := &tmplEditFailure{http.StatusInternalServerError, "The edit did not save; check the server log."}
+	internal := &tmplEditFailure{http.StatusInternalServerError, "The edit did not save; check the server log."}
 	tx, err := app.deps.PGPool().Begin(ctx)
 	if err != nil {
-		fail = &tmplEditFailure{http.StatusInternalServerError, "Could not open the template; try again."}
-		return fail
+		return &tmplEditFailure{http.StatusInternalServerError, "Could not open the template; try again."}
 	}
-	err = pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error {
-		q := app.queries.WithTx(tx)
-		locked, err := q.LockSkillTemplate(ctx, db.LockSkillTemplateParams{ID: id, UserID: userID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			fail = &tmplEditFailure{http.StatusNotFound, "No such template (or it belongs to another account). Reload the page."}
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		*tmpl = locked
-		items, err := q.ListSkillTemplateItems(ctx, locked.ID)
-		if err != nil {
-			return err
-		}
-		rows := tmplRowsFromItems(items)
-		if revision != locked.Revision {
-			fail = &tmplEditFailure{http.StatusConflict, "This template changed in another tab or by another edit; the list shown is the current one."}
-			*newRev = locked.Revision
-			*newRows = rows
-			return nil
-		}
-		g := module.NewSDESkillGraph(ctx, q, "skill templates")
-		got, applyMsg, refusal := apply(ctx, q, locked, rows, g)
-		if refusal != nil {
-			fail = refusal
-			*newRev = locked.Revision
-			*newRows = rows
-			return nil
-		}
-		if got != nil {
-			if err := writeTemplateRows(ctx, q, locked.ID, got); err != nil {
-				return err
-			}
-			*newRows = got
-		} else {
-			*newRows = rows
-		}
-		if err := q.BumpSkillTemplateRevision(ctx, locked.ID); err != nil {
-			return err
-		}
-		*newRev = locked.Revision + 1
-		*msg = applyMsg
-		fail = nil
-		return nil
-	})
+	defer tx.Rollback(ctx) //nolint:errcheck // a Commit above makes this a no-op
+	q := app.queries.WithTx(tx)
+	locked, err := q.LockSkillTemplate(ctx, db.LockSkillTemplateParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &tmplEditFailure{http.StatusNotFound, "No such template (or it belongs to another account). Reload the page."}
+	}
 	if err != nil {
-		logging.Errorf("skill templates: edit template %d for user %d: %v", id, userID, err)
-		return &tmplEditFailure{http.StatusInternalServerError, "The edit did not save; check the server log."}
+		logging.Errorf("skill templates: lock template %d for user %d: %v", id, userID, err)
+		return internal
 	}
-	return fail
+	*tmpl = locked
+	items, err := q.ListSkillTemplateItems(ctx, locked.ID)
+	if err != nil {
+		logging.Errorf("skill templates: rows of template %d: %v", locked.ID, err)
+		return internal
+	}
+	rows := tmplRowsFromItems(items)
+	if revision != locked.Revision {
+		*newRev = locked.Revision
+		*newRows = rows
+		return &tmplEditFailure{http.StatusConflict, "This template changed in another tab or by another edit; the list shown is the current one."}
+	}
+	g := module.NewSDESkillGraph(ctx, q, "skill templates")
+	got, applyMsg, refusal := apply(ctx, q, locked, rows, g)
+	if refusal != nil {
+		*newRev = locked.Revision
+		*newRows = rows
+		return refusal
+	}
+	if got != nil {
+		if err := writeTemplateRows(ctx, q, locked.ID, got); err != nil {
+			logging.Errorf("skill templates: write rows of template %d: %v", locked.ID, err)
+			return internal
+		}
+		*newRows = got
+	} else {
+		*newRows = rows
+	}
+	if err := q.BumpSkillTemplateRevision(ctx, locked.ID); err != nil {
+		logging.Errorf("skill templates: bump revision of template %d: %v", locked.ID, err)
+		return internal
+	}
+	*newRev = locked.Revision + 1
+	*msg = applyMsg
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("skill templates: commit edit of template %d: %v", locked.ID, err)
+		return internal
+	}
+	return nil
 }
 
 // problemsOf splits a refusal into display lines (empty for a
@@ -525,9 +533,17 @@ func tmplRowsFromItems(items []db.SkillTemplateItem) []tmplRow {
 	return rows
 }
 
-// writeTemplateRows stores a merged list: one upsert carries levels
-// and new rows' positions, one set rewrite fixes every row's place.
+// writeTemplateRows stores a complete list in display order: the
+// template's rows are cleared and re-inserted with dense positions.
+// The same skill's rows differ by level, so a pair-keyed upsert buys
+// nothing a delete-and-insert does not.
 func writeTemplateRows(ctx context.Context, q *db.Queries, templateID int64, rows []tmplRow) error {
+	if err := q.DeleteSkillTemplateItemsAll(ctx, templateID); err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
 	ids := make([]int64, len(rows))
 	levels := make([]int64, len(rows))
 	positions := make([]int64, len(rows))
@@ -536,13 +552,8 @@ func writeTemplateRows(ctx context.Context, q *db.Queries, templateID int64, row
 		levels[i] = int64(row.Level)
 		positions[i] = int64(i)
 	}
-	if err := q.InsertSkillTemplateItems(ctx, db.InsertSkillTemplateItemsParams{
+	return q.InsertSkillTemplateItems(ctx, db.InsertSkillTemplateItemsParams{
 		TemplateID: templateID, SkillTypeIds: ids, TargetLevels: levels, Positions: positions,
-	}); err != nil {
-		return err
-	}
-	return q.RepositionSkillTemplateItems(ctx, db.RepositionSkillTemplateItemsParams{
-		TemplateID: templateID, SkillTypeIds: ids, Positions: positions,
 	})
 }
 
@@ -552,9 +563,29 @@ func formSkill(r *http.Request) int64 {
 	return id
 }
 
+// formRow reads the (skill, level) pair one row's form carries.
+func formRow(r *http.Request) (tmplRow, bool) {
+	id, err := strconv.ParseInt(r.FormValue("skill"), 10, 64)
+	level, err2 := strconv.Atoi(r.FormValue("level"))
+	if err != nil || err2 != nil || id <= 0 || level < 1 || level > 5 {
+		return tmplRow{}, false
+	}
+	return tmplRow{SkillID: id, Level: level}, true
+}
+
 func formRevision(r *http.Request) int64 {
 	rev, _ := strconv.ParseInt(r.FormValue("revision"), 10, 64)
 	return rev
+}
+
+// rowsByKeys maps a list back from row keys after a reorder, keeping
+// each row's own level next to its name.
+func rowsByKeys(keys []int64, byKey map[int64]tmplRow) []tmplRow {
+	out := make([]tmplRow, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, byKey[k])
+	}
+	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -574,37 +605,52 @@ func (app *plans) handleSkillTemplateAdd(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	apply := func(ctx context.Context, q *db.Queries, tmpl db.SkillTemplate, rows []tmplRow, g skillplan.Graph) ([]tmplRow, string, *tmplEditFailure) {
-		merged, _, err := mergeTemplate(g, rows, []tmplRow{{SkillID: skillID, Level: level}})
+		merged, added, err := mergeTemplate(g, rows, []tmplRow{{SkillID: skillID, Level: level}})
 		if err != nil {
 			return nil, "", &tmplEditFailure{http.StatusConflict, err.Error()}
 		}
-		return merged, "", nil
+		msg := "Already in the list."
+		if len(added) > 0 {
+			msg = fmt.Sprintf("Added %d row%s (earlier levels and prerequisites included).", len(added), plural(len(added)))
+		}
+		return merged, msg, nil
 	}
 	app.templateEdited(w, r, userID, id, formRevision(r), apply, "")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 func (app *plans) handleSkillTemplateRemove(w http.ResponseWriter, r *http.Request) {
 	userID := app.deps.UserID(r.Context())
 	id, _ := strconv.ParseInt(r.FormValue("template"), 10, 64)
-	skillID := formSkill(r)
-	if skillID <= 0 {
-		app.templateEdited(w, r, userID, id, formRevision(r), nil, "No skill to remove.")
+	victim, ok := formRow(r)
+	if !ok {
+		app.templateEdited(w, r, userID, id, formRevision(r), nil, "No row to remove.")
 		return
 	}
 	apply := func(ctx context.Context, q *db.Queries, tmpl db.SkillTemplate, rows []tmplRow, g skillplan.Graph) ([]tmplRow, string, *tmplEditFailure) {
-		blocked := removalBlockers(g, rows, skillID)
+		blocked := removalBlockers(g, rows, victim)
 		if len(blocked) > 0 {
-			names := app.typeNamesResolved(ctx, blocked)
+			ids := make([]int64, 0, len(blocked))
+			for _, b := range blocked {
+				ids = append(ids, b.SkillID)
+			}
+			names := app.typeNamesResolved(ctx, ids)
 			parts := make([]string, 0, len(blocked))
-			for _, id := range blocked {
-				parts = append(parts, nameOrID(names, id))
+			for _, b := range blocked {
+				parts = append(parts, fmt.Sprintf("%s %s", nameOrID(names, b.SkillID), esi.RomanLevel(b.Level)))
 			}
 			return nil, "", &tmplEditFailure{http.StatusConflict,
 				fmt.Sprintf("Still needed by: %s. Remove those first.", strings.Join(parts, ", "))}
 		}
 		out := make([]tmplRow, 0, len(rows))
 		for _, row := range rows {
-			if row.SkillID != skillID {
+			if rowKey(row) != rowKey(victim) {
 				out = append(out, row)
 			}
 		}
@@ -621,89 +667,83 @@ func (app *plans) handleSkillTemplateReorder(w http.ResponseWriter, r *http.Requ
 	userID := app.deps.UserID(r.Context())
 	id, _ := strconv.ParseInt(r.FormValue("template"), 10, 64)
 
-	// The no-JS arrows name a single skill and a direction; the drag
-	// script names the dragged block and the gap it lands at.
+	// The no-JS arrows name one row (skill + level) and a direction;
+	// the drag script names the dragged rows and the gap it lands at.
 	var (
 		moved []int64
 		gap   int
 		bad   string
 	)
 	if r.FormValue("skill") != "" {
-		skillID := formSkill(r)
-		if skillID <= 0 {
-			bad = "No skill to move."
+		victim, ok := formRow(r)
+		if !ok {
+			bad = "No row to move."
 		}
 		dir := r.FormValue("dir")
 		apply := func(ctx context.Context, q *db.Queries, tmpl db.SkillTemplate, rows []tmplRow, g skillplan.Graph) ([]tmplRow, string, *tmplEditFailure) {
-			ids := make([]int64, 0, len(rows))
-			for _, row := range rows {
-				ids = append(ids, row.SkillID)
-			}
-			at := -1
-			for i, id := range ids {
-				if id == skillID {
-					at = i
-					break
-				}
-			}
+			keys := rowKeys(rows)
+			at := slices.Index(keys, rowKey(victim))
 			if at < 0 {
-				return nil, "", &tmplEditFailure{http.StatusConflict, "That skill is no longer in the list."}
+				return nil, "", &tmplEditFailure{http.StatusConflict, "That row is no longer in the list."}
 			}
-			gap := at
+			// Gap semantics (shared with the drag script): a gap
+			// indexes every row, and the moved row lands after as
+			// many rows as precede the gap. One earlier is the gap
+			// just before its upper neighbour; one later is the gap
+			// just past its lower one.
+			gap := at - 1
+			if gap < 0 {
+				gap = 0
+			}
 			if dir == "down" {
 				gap = at + 2
 			}
-			placed, why, ok := dropOrder(g, ids, []int64{skillID}, gap)
+			placed, why, ok := dropOrder(g, keys, []int64{rowKey(victim)}, gap)
 			if !ok {
 				return nil, "", &tmplEditFailure{http.StatusConflict, why}
 			}
-			byID := map[int64]tmplRow{}
-			for _, row := range rows {
-				byID[row.SkillID] = row
-			}
-			out := make([]tmplRow, 0, len(placed))
-			for _, pid := range placed {
-				out = append(out, byID[pid])
-			}
-			return out, "", nil
+			return rowsByKeys(placed, rowsByKeyMap(rows)), "", nil
 		}
 		app.templateEdited(w, r, userID, id, formRevision(r), apply, bad)
 		return
 	}
 
 	for _, part := range strings.Split(r.FormValue("moved"), ",") {
-		v, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
-		if err != nil || v <= 0 {
+		skillTok, levelTok, has := strings.Cut(strings.TrimSpace(part), ":")
+		if !has {
 			bad = "That move arrived malformed; reload the page and try again."
 			break
 		}
-		moved = append(moved, v)
+		skillID, err := strconv.ParseInt(skillTok, 10, 64)
+		level, err2 := strconv.Atoi(levelTok)
+		if err != nil || err2 != nil || skillID <= 0 || level < 1 || level > 5 {
+			bad = "That move arrived malformed; reload the page and try again."
+			break
+		}
+		moved = append(moved, rowKey(tmplRow{SkillID: skillID, Level: level}))
 	}
 	if bad == "" {
 		gap, _ = strconv.Atoi(r.FormValue("gap"))
 		apply := func(ctx context.Context, q *db.Queries, tmpl db.SkillTemplate, rows []tmplRow, g skillplan.Graph) ([]tmplRow, string, *tmplEditFailure) {
-			ids := make([]int64, 0, len(rows))
-			for _, row := range rows {
-				ids = append(ids, row.SkillID)
-			}
-			placed, why, ok := dropOrder(g, ids, moved, gap)
+			keys := rowKeys(rows)
+			placed, why, ok := dropOrder(g, keys, moved, gap)
 			if !ok {
 				return nil, "", &tmplEditFailure{http.StatusConflict, why}
 			}
-			byID := map[int64]tmplRow{}
-			for _, row := range rows {
-				byID[row.SkillID] = row
-			}
-			out := make([]tmplRow, 0, len(placed))
-			for _, pid := range placed {
-				out = append(out, byID[pid])
-			}
-			return out, "", nil
+			return rowsByKeys(placed, rowsByKeyMap(rows)), "", nil
 		}
 		app.templateEdited(w, r, userID, id, formRevision(r), apply, "")
 		return
 	}
 	app.templateEdited(w, r, userID, id, formRevision(r), nil, bad)
+}
+
+func rowsByKeyMap(rows []tmplRow) map[int64]tmplRow {
+	byKey := make(map[int64]tmplRow, len(rows))
+	for _, row := range rows {
+		byKey[rowKey(row)] = row
+	}
+	return byKey
 }
 
 // ---------------------------------------------------------------------------
@@ -747,12 +787,16 @@ func (app *plans) handleSkillTemplateImport(w http.ResponseWriter, r *http.Reque
 	app.templateEdited(w, r, userID, id, formRevision(r), apply, "")
 }
 
-// importSummary words what an import did, count included.
-func importSummary(lines, added int) string {
+// importSummary words what an import did, count included: lines read
+// and rows the list gained (a line spelling a level the list already
+// had adds nothing; lower levels and prerequisites add rows of their
+// own).
+func importSummary(lines, addedRows int) string {
 	switch {
-	case added == 0:
-		return fmt.Sprintf("Imported %d lines; every skill was already listed (levels merged to the higher).", lines)
+	case addedRows == 0:
+		return fmt.Sprintf("Imported %d lines; every row was already in the list.", lines)
 	default:
-		return fmt.Sprintf("Imported %d skills, adding %d the list was missing (prerequisites included).", lines, added)
+		return fmt.Sprintf("Imported %d lines, adding %d row%s the list was missing (earlier levels and prerequisites).",
+			lines, addedRows, plural(addedRows))
 	}
 }

@@ -521,32 +521,15 @@ UPDATE skill_templates SET revision = revision + 1 WHERE id = $1;
 SELECT template_id, skill_type_id, target_level, position FROM skill_template_items
 WHERE template_id = $1
 ORDER BY position, skill_type_id;
--- name: InsertSkillTemplateItem :exec
-INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level;
 -- name: InsertSkillTemplateItems :exec
+-- Whole-list write: the editor stores the complete list per edit,
+-- one row per skill level, in display order.
 INSERT INTO skill_template_items (template_id, skill_type_id, target_level, position)
 SELECT sqlc.arg(template_id)::bigint, unnest(sqlc.arg(skill_type_ids)::bigint[]),
     unnest(sqlc.arg(target_levels)::bigint[]), unnest(sqlc.arg(positions)::bigint[])
-ON CONFLICT(template_id, skill_type_id) DO UPDATE SET target_level = excluded.target_level;
--- name: UpdateSkillTemplateItemLevel :exec
-UPDATE skill_template_items SET target_level = $1 WHERE template_id = $2 AND skill_type_id = $3;
--- name: DeleteSkillTemplateItem :exec
-DELETE FROM skill_template_items WHERE template_id = $1 AND skill_type_id = $2;
--- name: DeleteSkillTemplateItems :exec
-DELETE FROM skill_template_items
-WHERE template_id = $1 AND skill_type_id = ANY(sqlc.arg(skill_type_ids)::bigint[]);
--- name: NextSkillTemplatePosition :one
-SELECT CAST(COALESCE(MAX(position), -1) + 1 AS BIGINT) FROM skill_template_items WHERE template_id = $1;
--- name: RepositionSkillTemplateItems :exec
--- One set rewrite of an order-changing edit: the handler supplies
--- the complete new order as parallel arrays.
-UPDATE skill_template_items AS i
-SET position = s.new_position
-FROM (SELECT unnest(sqlc.arg(skill_type_ids)::bigint[]) AS skill_type_id,
-             unnest(sqlc.arg(positions)::bigint[]) AS new_position) AS s
-WHERE i.template_id = sqlc.arg(template_id)::bigint AND i.skill_type_id = s.skill_type_id;
+ON CONFLICT(template_id, skill_type_id, target_level) DO NOTHING;
+-- name: DeleteSkillTemplateItemsAll :exec
+DELETE FROM skill_template_items WHERE template_id = $1;
 
 -- ---------------------------------------------------------------------
 -- Fitting simulator (schema 030): fits built in the editor, stored

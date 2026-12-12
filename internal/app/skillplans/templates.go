@@ -1,12 +1,21 @@
 package skillplans
 
-// Skill templates: account-owned, ordered lists of skills at target
-// levels (Epic 1). The order is the account's own, not a computed
-// training order, but it is kept dependency-legal: every skill's
-// prerequisites sit earlier in the list at a sufficient level. The
-// functions here are pure over a skillplan.Graph; the handlers load
-// the graph, apply the result, and name the skills through the
-// regular caches.
+// Skill templates: account-owned, ordered lists of skill levels
+// (Epic 1). The list spells levels out, the way the in-game planner
+// and EVEMon export them: “Assault Frigates IV” is four rows, I
+// through IV, and a plan may interleave them the way live training
+// does — Frigate I, Logistics Frigate I, Frigate II, … Two rules order the
+// list, and nothing else does:
+//
+//   - a skill's level N trains after its own level N-1;
+//   - a skill's level 1 requires its listed prerequisites at the
+//     stated levels — EVE attaches requirement edges to the moment a
+//     skill is entered, never to a higher level.
+//
+// Higher levels inherit prerequisites only through the level chain.
+// The order is the account's own inside those rules. The functions
+// here are pure over a skillplan.Graph; the handlers load the graph,
+// apply the result, and name the skills through the regular caches.
 
 import (
 	"fmt"
@@ -18,14 +27,48 @@ import (
 	"evesynapse/internal/skillplan"
 )
 
-// tmplRow is one saved template row: a skill at its target level.
+// tmplRow is one saved template row: one level of one skill. The
+// same skill appears once per level the list trains it to.
 type tmplRow struct {
 	SkillID int64
 	Level   int
 }
 
+// rowKey packs a row into one int64 (levels run 1..5, the packing
+// leaves room to spare). Row identity — in orders, in the drag
+// script's payload, in the moved/gap language — is this key.
+func rowKey(r tmplRow) int64 { return r.SkillID*8 + int64(r.Level) }
+
+func rowFromKey(k int64) tmplRow { return tmplRow{SkillID: k / 8, Level: int(k % 8)} }
+
+func rowKeys(rows []tmplRow) []int64 {
+	out := make([]int64, len(rows))
+	for i, r := range rows {
+		out[i] = rowKey(r)
+	}
+	return out
+}
+
+// rowReqs are the rows that must sit earlier in the list than r: the
+// skill's previous level, or — for level 1 — its listed prerequisites
+// at the levels they ask for.
+func rowReqs(g skillplan.Graph, r tmplRow) []int64 {
+	if r.Level > 1 {
+		return []int64{rowKey(tmplRow{SkillID: r.SkillID, Level: r.Level - 1})}
+	}
+	reqs := g.Requirements(r.SkillID)
+	if len(reqs) == 0 {
+		return nil
+	}
+	out := make([]int64, 0, len(reqs))
+	for _, q := range reqs {
+		out = append(out, rowKey(tmplRow{SkillID: q.SkillID, Level: q.Level}))
+	}
+	return out
+}
+
 // closureLevels is the level every skill must reach for the seeds to
-// be trainable: each seed's own target level and, recursively, every
+// be listable: each seed's own level and, recursively, every
 // prerequisite's required level (the highest any dependent asks
 // for). A prerequisite loop in the SDE graph is an error naming the
 // skills around it, since no order of the list could ever satisfy it.
@@ -60,88 +103,79 @@ func closureLevels(g skillplan.Graph, seeds []tmplRow) (map[int64]int, error) {
 }
 
 // mergeTemplate adds the seeds to the current order, dependency-safe:
-// levels merge to the maximum anyone needs, a missing seed is appended
-// and every prerequisite it pulls in is inserted (or moved) before the
-// skill that needs it, and rows the edit does not touch keep their
-// relative order. added names the skills newly in the list.
-func mergeTemplate(g skillplan.Graph, order []tmplRow, seeds []tmplRow) (merged []tmplRow, added []int64, err error) {
+// a missing row is appended, its earlier levels and level-1
+// prerequisites are inserted before the row that needs them, and rows
+// the edit does not touch keep their relative order. Rows already in
+// the list are not moved or duplicated; the list stays spelled out
+// level by level. added names the rows newly in the list.
+func mergeTemplate(g skillplan.Graph, order []tmplRow, seeds []tmplRow) (merged []tmplRow, added []tmplRow, err error) {
 	for _, s := range seeds {
 		if s.Level < 1 || s.Level > 5 {
-			return nil, nil, fmt.Errorf("target levels run from I to V")
+			return nil, nil, fmt.Errorf("levels run from I to V")
 		}
 		if _, ok := g.Meta(s.SkillID); !ok {
 			return nil, nil, fmt.Errorf("that is not a known skill")
 		}
 	}
 	// The closure spans the existing rows too: an SDE update that
-	// added a prerequisite repairs the list on the next edit.
-	need, err := closureLevels(g, append(slices.Clone(order), seeds...))
-	if err != nil {
+	// added a prerequisite fails the next edit loudly instead of
+	// quietly storing an order nothing could train.
+	if _, err := closureLevels(g, append(slices.Clone(order), seeds...)); err != nil {
 		return nil, nil, err
 	}
-	levels := make(map[int64]int, len(need))
-	for id, lvl := range need {
-		levels[id] = lvl
-	}
+
+	inList := make(map[int64]bool, len(order)+len(seeds)*5)
+	seq := make([]int64, 0, len(order)+len(seeds)*5)
+	var addedNew []tmplRow
 	for _, r := range order {
-		if r.Level > levels[r.SkillID] {
-			levels[r.SkillID] = r.Level
+		k := rowKey(r)
+		if !inList[k] {
+			inList[k] = true
+			seq = append(seq, k)
 		}
 	}
 	for _, s := range seeds {
-		if s.Level > levels[s.SkillID] {
-			levels[s.SkillID] = s.Level
+		k := rowKey(s)
+		if !inList[k] {
+			inList[k] = true
+			seq = append(seq, k)
+			addedNew = append(addedNew, s)
 		}
 	}
 
-	inList := make(map[int64]bool, len(order))
-	seq := make([]int64, 0, len(order)+len(need))
-	for _, r := range order {
-		if !inList[r.SkillID] {
-			inList[r.SkillID] = true
-			seq = append(seq, r.SkillID)
-		}
-	}
-	var addedNew []int64
-	for _, s := range seeds {
-		if !inList[s.SkillID] {
-			inList[s.SkillID] = true
-			addedNew = append(addedNew, s.SkillID)
-			seq = append(seq, s.SkillID)
-		}
-	}
-
-	// Place every prerequisite before the rows that need it. A missing
-	// prerequisite is inserted directly before the row that needs it;
+	// Place every required row before the rows that need it. A
+	// missing one is inserted directly before the row that needs it;
 	// one that sits too late is picked up and moved. Each pass only
-	// moves rows that are provably too late, and the closure proved no
+	// adds rows that must exist or moves rows provably too late,
+	// every skill has at most five levels, and the closure proved no
 	// loop exists, so this settles.
-	for pass := 0; pass <= len(need)+1; pass++ {
+	limit := 5*len(seq) + 10
+	for pass := 0; pass <= limit; pass++ {
 		changed := false
 		for i := 0; i < len(seq); i++ {
-			s := seq[i]
-			for _, r := range g.Requirements(s) {
-				p := slices.Index(seq, r.SkillID)
+			row := rowFromKey(seq[i])
+			for _, req := range rowReqs(g, row) {
+				p := slices.Index(seq, req)
 				switch {
 				case p == i: // impossible: a skill requiring itself
-					return nil, nil, fmt.Errorf("the skill data has a prerequisite loop through skill %d; it cannot be listed", s)
+					return nil, nil, fmt.Errorf("the skill data has a prerequisite loop through skill %d; it cannot be listed", row.SkillID)
 				case p < 0:
-					seq = slices.Insert(seq, i, r.SkillID)
-					addedNew = append(addedNew, r.SkillID)
+					seq = slices.Insert(seq, i, req)
+					addedNew = append(addedNew, rowFromKey(req))
+					// continue scanning at the row the requirements belong to
+					i = slices.Index(seq, rowKey(row))
 					changed = true
-					// continue scanning after the inserted prerequisite
-					i = slices.Index(seq, s)
 				case p > i:
-					seq = slices.Insert(slices.Delete(seq, p, p+1), i, r.SkillID)
+					seq = slices.Insert(slices.Delete(seq, p, p+1), i, req)
+					i = slices.Index(seq, rowKey(row))
 					changed = true
-					i = slices.Index(seq, s)
 				}
 			}
 		}
 		if !changed {
 			rows := make([]tmplRow, 0, len(seq))
-			for _, id := range seq {
-				rows = append(rows, tmplRow{SkillID: id, Level: levels[id]})
+			for _, k := range seq {
+				rows = append(rows, rowFromKey(k))
 			}
 			return rows, addedNew, nil
 		}
@@ -149,35 +183,49 @@ func mergeTemplate(g skillplan.Graph, order []tmplRow, seeds []tmplRow) (merged 
 	return nil, nil, fmt.Errorf("the skill data has a prerequisite loop; the list cannot be ordered")
 }
 
-// removalBlockers names the rows that still need the skill: removing
-// it would leave them untrainable. Removal is allowed once the
-// naming rows are gone.
-func removalBlockers(g skillplan.Graph, order []tmplRow, skillID int64) []int64 {
-	var blockers []int64
-	for _, r := range order {
-		if r.SkillID == skillID {
+// removalBlockers names the rows that still need the victim: removing
+// it would leave them untrainable. Three kinds name themselves: the
+// skill's next level (which trains directly after it), a level-1 row
+// whose listed prerequisite is the victim at exactly its level, and —
+// covering lists older data may not have spelled out — a level-1 row
+// whose prerequisite asks for the skill at a level above the victim.
+// Removal is allowed once the naming rows are gone.
+func removalBlockers(g skillplan.Graph, rows []tmplRow, victim tmplRow) []tmplRow {
+	var out []tmplRow
+	for _, r := range rows {
+		k := rowKey(r)
+		if k == rowKey(victim) {
 			continue
 		}
-		for _, req := range g.Requirements(r.SkillID) {
-			if req.SkillID == skillID {
-				blockers = append(blockers, r.SkillID)
+		if r.SkillID == victim.SkillID {
+			if r.Level == victim.Level+1 {
+				out = append(out, r) // the chain above it
+			}
+			continue
+		}
+		if r.Level != 1 {
+			continue // its own level-1 row, if listed, names the blocker
+		}
+		for _, q := range g.Requirements(r.SkillID) {
+			if q.SkillID == victim.SkillID && q.Level >= victim.Level {
+				out = append(out, r)
 				break
 			}
 		}
 	}
-	return blockers
+	return out
 }
 
-// orderViolations checks a candidate order: every skill's
-// prerequisites inside the list must precede it.
-func orderViolations(g skillplan.Graph, ids []int64) bool {
-	pos := make(map[int64]int, len(ids))
-	for i, id := range ids {
-		pos[id] = i
+// orderViolations checks a candidate order: every row's required
+// rows inside the list must precede it.
+func orderViolations(g skillplan.Graph, keys []int64) bool {
+	pos := make(map[int64]int, len(keys))
+	for i, k := range keys {
+		pos[k] = i
 	}
-	for i, id := range ids {
-		for _, r := range g.Requirements(id) {
-			if p, ok := pos[r.SkillID]; ok && p >= i {
+	for i, k := range keys {
+		for _, req := range rowReqs(g, rowFromKey(k)) {
+			if p, ok := pos[req]; ok && p >= i {
 				return true
 			}
 		}
@@ -185,13 +233,13 @@ func orderViolations(g skillplan.Graph, ids []int64) bool {
 	return false
 }
 
-// dropOrder places the dragged skills at the requested gap of the
+// dropOrder places the dragged rows at the requested gap of the
 // current order and repairs what the drag cannot satisfy: the first
-// skill takes the earliest legal gap at or after the requested one
-// when its own gap would break a dependency, and every later dragged
-// skill takes the earliest legal gap at or after the preceding placed
+// row takes the earliest legal gap at or after the requested one when
+// its own gap would break a dependency, and every later dragged row
+// takes the earliest legal gap at or after the preceding placed
 // one — after its prerequisites and before any row that still needs
-// it. A single dragged skill is never relocated: a move that breaks a
+// it. A single dragged row is never relocated: a move that breaks a
 // dependency is refused outright, as the live insertion line warned.
 // ok is false (with the reason) when no legal list exists and the
 // whole edit must be refused.
@@ -200,8 +248,8 @@ func dropOrder(g skillplan.Graph, current []int64, moved []int64, gap int) (plac
 		return nil, "That move no longer matches the list; reload the page and try again.", false
 	}
 	movedSet := make(map[int64]bool, len(moved))
-	for _, id := range moved {
-		movedSet[id] = true
+	for _, k := range moved {
+		movedSet[k] = true
 	}
 	// The rest keep their order. The gap counts the rows of the
 	// current list before the drop point; the dragged rows lift out
@@ -209,39 +257,39 @@ func dropOrder(g skillplan.Graph, current []int64, moved []int64, gap int) (plac
 	// dragged rows it spans.
 	insertAt := -1
 	var rest []int64
-	for i, id := range current {
-		if movedSet[id] {
+	for i, k := range current {
+		if movedSet[k] {
 			continue
 		}
 		if insertAt < 0 && i >= gap {
 			insertAt = len(rest)
 		}
-		rest = append(rest, id)
+		rest = append(rest, k)
 	}
 	if insertAt < 0 {
 		insertAt = len(rest)
 	}
 	seq := rest
-	for k, id := range moved {
+	for n, k := range moved {
 		from := insertAt
-		if k > 0 {
-			from = slices.Index(seq, moved[k-1]) + 1
+		if n > 0 {
+			from = slices.Index(seq, moved[n-1]) + 1
 		}
 		if len(moved) == 1 {
-			if to, legal := legalGapAt(g, seq, id, from); legal {
-				seq = slices.Insert(seq, to, id)
+			if to, legal := legalGapAt(g, seq, k, from); legal {
+				seq = slices.Insert(seq, to, k)
 				continue
 			}
-			return nil, "That move would put a skill before something it depends on.", false
+			return nil, "That move would put a row before something it depends on.", false
 		}
-		to, legal := earliestLegalGap(g, seq, id, min(from, len(seq)))
+		to, legal := earliestLegalGap(g, seq, k, min(from, len(seq)))
 		if !legal {
-			return nil, "That move would put a skill before something it depends on; the list was left as it was.", false
+			return nil, "That move would put a row before something it depends on; the list was left as it was.", false
 		}
-		seq = slices.Insert(seq, to, id)
+		seq = slices.Insert(seq, to, k)
 	}
 	if orderViolations(g, seq) {
-		return nil, "That move would put a skill before something it depends on; the list was left as it was.", false
+		return nil, "That move would put a row before something it depends on; the list was left as it was.", false
 	}
 	return seq, "", true
 }
@@ -251,15 +299,15 @@ func dropOrder(g skillplan.Graph, current []int64, moved []int64, gap int) (plac
 // them (which is what a drag of one or more selected rows sends).
 func subsetOrdered(current, moved []int64) bool {
 	seen := make(map[int64]bool, len(moved))
-	for _, id := range moved {
-		if seen[id] {
+	for _, k := range moved {
+		if seen[k] {
 			return false // repeats
 		}
-		seen[id] = true
+		seen[k] = true
 	}
 	at := 0
-	for _, id := range current {
-		if at < len(moved) && moved[at] == id {
+	for _, k := range current {
+		if at < len(moved) && moved[at] == k {
 			at++
 		}
 	}
@@ -268,46 +316,46 @@ func subsetOrdered(current, moved []int64) bool {
 
 // legalGapAt checks only the requested gap (clamped): a single move
 // is allowed exactly where it is legal, never relocated. At gap `at`
-// the skill lands before every row from `at` on, so its own
+// the row lands before every row from `at` on, so its own
 // prerequisites must all sit before `at`, and no row that needs it
 // may sit before `at` either.
-func legalGapAt(g skillplan.Graph, seq []int64, id int64, at int) (int, bool) {
+func legalGapAt(g skillplan.Graph, seq []int64, key int64, at int) (int, bool) {
 	at = min(at, len(seq))
-	for _, r := range g.Requirements(id) {
-		if p := slices.Index(seq, r.SkillID); p >= at {
+	for _, req := range rowReqs(g, rowFromKey(key)) {
+		if p := slices.Index(seq, req); p >= at {
 			return 0, false // a prerequisite would sit at or after it
 		}
 	}
 	for i := 0; i < at; i++ {
-		if seq[i] == id {
+		if seq[i] == key {
 			continue
 		}
-		for _, r := range g.Requirements(seq[i]) {
-			if r.SkillID == id {
-				return 0, false // a row before the drop needs the skill, so it must stay after
+		for _, req := range rowReqs(g, rowFromKey(seq[i])) {
+			if req == key {
+				return 0, false // a row before the drop needs it, so it must stay after
 			}
 		}
 	}
 	return at, true
 }
 
-// earliestLegalGap finds the first gap at or after `from` where id
-// sits after every prerequisite in the list and before every row of
-// the list that still needs it.
-func earliestLegalGap(g skillplan.Graph, seq []int64, id int64, from int) (int, bool) {
+// earliestLegalGap finds the first gap at or after `from` where the
+// row sits after every prerequisite in the list and before every row
+// of the list that still needs it.
+func earliestLegalGap(g skillplan.Graph, seq []int64, key int64, from int) (int, bool) {
 	lo := 0
-	for _, r := range g.Requirements(id) {
-		if p := slices.Index(seq, r.SkillID); p >= 0 {
+	for _, req := range rowReqs(g, rowFromKey(key)) {
+		if p := slices.Index(seq, req); p >= 0 {
 			lo = max(lo, p+1)
 		}
 	}
 	hi := len(seq)
 	for i, other := range seq {
-		if other == id {
+		if other == key {
 			continue
 		}
-		for _, r := range g.Requirements(other) {
-			if r.SkillID == id {
+		for _, req := range rowReqs(g, rowFromKey(other)) {
+			if req == key {
 				hi = min(hi, i)
 				break
 			}
@@ -325,7 +373,7 @@ func earliestLegalGap(g skillplan.Graph, seq []int64, id int64, from int) (int, 
 // ---------------------------------------------------------------------------
 
 // importEntry is one parsed import line: the skill name as written,
-// its target level and the line it came from (1-based, for reporting).
+// its level and the line it came from (1-based, for reporting).
 type importEntry struct {
 	Line  int
 	Name  string // trimmed, original case
@@ -383,17 +431,19 @@ func parseImportLevel(tok string) (int, bool) {
 }
 
 // Export formats. Default writes the digits the plain format reads;
-// EVEMon reads and writes Roman numerals. The Condensed format is the
-// Default one minus rows, so exporting Default covers it: the
-// prerequisite resolver adds the omitted rows back on import.
+// EVEMon reads and writes Roman numerals. Both spell out every level
+// the list trains, one line per row, which is what the in-game
+// planner's own export looks like. The Condensed format drops the
+// implied lower levels and prerequisite rows, so no Condensed export
+// is offered — importing it adds the dropped rows back.
 const (
 	exportDefault = "default"
 	exportEVEMon  = "evemon"
 )
 
 // exportText writes the saved list in display order, one line per
-// skill at its target level, as re-import input. names resolves the
-// display names (the caller supplies them from the caches).
+// row at its level, as re-import input. names resolves the display
+// names (the caller supplies them from the caches).
 func exportText(rows []tmplRow, nameOf func(int64) string, format string) string {
 	var b strings.Builder
 	for _, r := range rows {

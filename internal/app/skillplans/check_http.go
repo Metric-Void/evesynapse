@@ -1,11 +1,13 @@
 package skillplans
 
 // The Skill Check page (/skills/check, Epic 1): pick a requirement
-// source — a saved template, an item or ship type, or one blueprint
-// activity — and judge every pilot on the account against it from
-// the stored snapshots. Nothing here calls ESI; a pilot without a
-// skills snapshot reads as unknown, and missing attributes leave an
-// estimate untimed rather than invented.
+// source — a saved template or one item — and judge every pilot on
+// the account against it from the stored snapshots. An item is
+// whatever the picked type asks of its user: a hull's or module's
+// listed requirements, or, for a blueprint or reaction formula,
+// one operation's skills. Nothing here calls ESI; a pilot without
+// a skills snapshot reads as unknown, and missing attributes leave
+// an estimate untimed rather than invented.
 
 import (
 	"context"
@@ -63,25 +65,21 @@ type checkRowView struct {
 // skillCheckView carries the picker state, the resolved subject, and
 // the verdict rows.
 type skillCheckView struct {
-	Source        string // template | item | ship | blueprint, "" until chosen
-	Templates     []tmplSummaryView
-	TemplateID    int64
-	ItemID        int64
-	ItemName      string
-	ShipID        int64
-	ShipName      string
-	BlueprintID   int64
-	BlueprintName string
-	Activity      string
-	Activities    []tmplActivityView
-	Subject       string // what was measured, one line
-	Note          string // an explanation (unsupported activity, no requirements)
-	Rows          []checkRowView
-	Asked         bool // a source resolved; Rows are the answer
-	NoPilots      bool
-	// Type search (the item/ship/blueprint pickers work without
-	// JavaScript: the search renders a result table whose Check links
-	// carry the chosen id).
+	Source     string // template | item, "" until chosen
+	Templates  []tmplSummaryView
+	TemplateID int64
+	ItemID     int64
+	ItemName   string
+	Activity   string
+	Activities []tmplActivityView
+	Subject    string // what was measured, one line
+	Note       string // an explanation (unsupported activity, no requirements)
+	Rows       []checkRowView
+	Asked      bool // a source resolved; Rows are the answer
+	NoPilots   bool
+	// Type search (the item picker works without JavaScript: the
+	// search renders a result table whose Check links carry the
+	// chosen id).
 	SearchQuery   string
 	SearchResults []tmplSearchView
 }
@@ -120,10 +118,17 @@ func (app *plans) skillCheckView(ctx context.Context, r *http.Request) *skillChe
 	switch source {
 	case "template":
 		targets, subject, view.Note = app.checkFromTemplate(ctx, userID, q, view)
-	case "item", "ship":
-		targets, subject, view.Note = app.checkFromItemType(ctx, q, view)
-	case "blueprint":
-		targets, subject, view.Note = app.checkFromBlueprint(ctx, q, view)
+	case "item", "ship", "blueprint":
+		// Ships and blueprints are items: old links naming those
+		// sources still resolve, reading their id from the field
+		// the old page carried.
+		if source != "item" {
+			view.Source = "item"
+			if v := firstVal(q[source]); v != "" && firstVal(q["item"]) == "" {
+				q = map[string][]string{"item": {v}, "activity": q["activity"], "sq": q["sq"]}
+			}
+		}
+		targets, subject, view.Note = app.checkFromItem(ctx, q, view)
 	default:
 		view.Source = ""
 	}
@@ -260,8 +265,20 @@ func (app *plans) checkFromTemplate(ctx context.Context, userID int64, q map[str
 		return nil, "", "Could not read that template; check the server log."
 	}
 	targets := make([]checkTarget, 0, len(items))
+	// The template spells levels out, several rows per skill; a
+	// pilot is measured against the highest level listed.
+	maxAt := make(map[int64]int, len(items))
+	var seqIDs []int64
 	for _, it := range items {
-		targets = append(targets, checkTarget{SkillID: it.SkillTypeID, Level: int(it.TargetLevel)})
+		if _, seen := maxAt[it.SkillTypeID]; !seen {
+			seqIDs = append(seqIDs, it.SkillTypeID)
+		}
+		if lvl := int(it.TargetLevel); lvl > maxAt[it.SkillTypeID] {
+			maxAt[it.SkillTypeID] = lvl
+		}
+	}
+	for _, id := range seqIDs {
+		targets = append(targets, checkTarget{SkillID: id, Level: maxAt[id]})
 	}
 	view.TemplateID = t.ID
 	view.Asked = true
@@ -271,37 +288,46 @@ func (app *plans) checkFromTemplate(ctx context.Context, userID int64, q map[str
 	return targets, fmt.Sprintf("Template “%s” — %d skills", t.Name, len(targets)), ""
 }
 
-func (app *plans) checkFromItemType(ctx context.Context, q map[string][]string, view *skillCheckView) ([]checkTarget, string, string) {
-	field := "item"
-	if view.Source == "ship" {
-		field = "ship"
-	}
-	id, _ := strconv.ParseInt(firstVal(q[field]), 10, 64)
-	if id <= 0 {
+// checkFromItem resolves the single item source: any picked type
+// (hull, module, blueprint, formula) is checked against what it
+// asks of its user. A type the SDE gives blueprint operations is
+// an operation question: the page grows an operation dropdown and
+// the picked (or first) operation's skills become the targets.
+// Everything else answers with the type's own listed requirements.
+func (app *plans) checkFromItem(ctx context.Context, q map[string][]string, view *skillCheckView) ([]checkTarget, string, string) {
+	id, _ := strconv.ParseInt(firstVal(q["item"]), 10, 64)
+	// The search box wins when it carries text: once an item is
+	// resolved the picker row still holds it, and typing a new name
+	// must search instead of silently re-checking the old pick.
+	if strings.TrimSpace(firstVal(q["sq"])) != "" || id <= 0 {
 		view.SearchQuery = firstVal(q["sq"])
 		if view.SearchQuery != "" {
 			view.SearchResults = app.tmplTypeSearch(ctx, view.SearchQuery, "items")
 		}
 		view.Asked = false
 		if view.SearchQuery == "" {
-			return nil, "", "Type an item or ship name and pick it from the list."
+			return nil, "", "Type an item, ship, blueprint or formula name and pick it from the list."
 		}
 		return nil, "", ""
 	}
 	names := app.typeNamesResolved(ctx, []int64{id})
 	label := nameOrID(names, id)
+	view.ItemID = id
+	view.ItemName = label
+	acts, err := app.queries.ListSDEBlueprintActivities(ctx, id)
+	if err != nil {
+		logging.Errorf("skill check: activities for type %d: %v", id, err)
+		view.Asked = false
+		return nil, "", "Could not read that type's operations; check the server log."
+	}
+	if len(acts) > 0 {
+		return app.checkBlueprintActivity(ctx, id, label, q, view, acts)
+	}
 	reqs, err := app.queries.ListSDERequirementsByType(ctx, id)
 	if err != nil {
 		logging.Errorf("skill check: requirements for type %d: %v", id, err)
 		view.Asked = false
 		return nil, "", "Could not read that type's requirements; check the server log."
-	}
-	if view.Source == "ship" {
-		view.ShipID = id
-		view.ShipName = label
-	} else {
-		view.ItemID = id
-		view.ItemName = label
 	}
 	view.Asked = true
 	targets := make([]checkTarget, 0, len(reqs))
@@ -314,33 +340,10 @@ func (app *plans) checkFromItemType(ctx context.Context, q map[string][]string, 
 	return targets, fmt.Sprintf("%s — %d requirements", label, len(targets)), ""
 }
 
-func (app *plans) checkFromBlueprint(ctx context.Context, q map[string][]string, view *skillCheckView) ([]checkTarget, string, string) {
-	id, _ := strconv.ParseInt(firstVal(q["blueprint"]), 10, 64)
-	if id <= 0 {
-		view.SearchQuery = firstVal(q["sq"])
-		if view.SearchQuery != "" {
-			view.SearchResults = app.tmplTypeSearch(ctx, view.SearchQuery, "blueprints")
-		}
-		view.Asked = false
-		if view.SearchQuery == "" {
-			return nil, "", "Type a blueprint or reaction formula name and pick it from the list."
-		}
-		return nil, "", ""
-	}
-	names := app.typeNamesResolved(ctx, []int64{id})
-	label := nameOrID(names, id)
-	view.BlueprintID = id
-	view.BlueprintName = label
-	acts, err := app.queries.ListSDEBlueprintActivities(ctx, id)
-	if err != nil {
-		logging.Errorf("skill check: activities for blueprint %d: %v", id, err)
-		view.Asked = false
-		return nil, "", "Could not read that blueprint's operations; check the server log."
-	}
-	if len(acts) == 0 {
-		view.Asked = false
-		return nil, label, "That type is not a blueprint or reaction formula in the static data, so it has no operations to check."
-	}
+// checkBlueprintActivity answers the picked item as a blueprint:
+// the operation dropdown's selection (manufacturing by default,
+// since that is what a blueprint is for) names the requirement set.
+func (app *plans) checkBlueprintActivity(ctx context.Context, id int64, label string, q map[string][]string, view *skillCheckView, acts []db.ListSDEBlueprintActivitiesRow) ([]checkTarget, string, string) {
 	want := firstVal(q["activity"])
 	view.Activity = want
 	view.Activities = make([]tmplActivityView, 0, len(acts))

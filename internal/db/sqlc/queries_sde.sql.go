@@ -4184,8 +4184,7 @@ SELECT t.type_id, t.name,
        t.market_group_id,
        COALESCE(g.category_id, 0) AS category_id,
        EXISTS (SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction) AS has_blueprint,
-       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta,
-       EXISTS (SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id) AS has_bp_activity
+       EXISTS (SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id) AS has_skill_meta
 FROM sde_types t
 LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
@@ -4202,7 +4201,6 @@ type ListSearchIndexTypesRow struct {
 	CategoryID    int64  `json:"category_id"`
 	HasBlueprint  bool   `json:"has_blueprint"`
 	HasSkillMeta  bool   `json:"has_skill_meta"`
-	HasBpActivity bool   `json:"has_bp_activity"`
 }
 
 // ---------------------------------------------------------------------
@@ -4231,7 +4229,6 @@ func (q *Queries) ListSearchIndexTypes(ctx context.Context) ([]ListSearchIndexTy
 			&i.CategoryID,
 			&i.HasBlueprint,
 			&i.HasSkillMeta,
-			&i.HasBpActivity,
 		); err != nil {
 			return nil, err
 		}
@@ -5130,18 +5127,15 @@ LEFT JOIN sde_groups g ON g.group_id = t.group_id
 LEFT JOIN sde_categories c ON c.category_id = g.category_id
 WHERE strpos(lower(t.name), lower($1)) > 0
   AND t.published = 1
-  AND (CAST($2 AS TEXT) IN ('items', 'blueprints')
+  AND (CAST($2 AS TEXT) = 'items'
        OR t.market_group_id > 0
        OR (CAST($2 AS TEXT) = 'all' AND COALESCE(g.category_id, 0) = 9))
   AND (CAST($2 AS TEXT) != 'planner' OR EXISTS (
         SELECT 1 FROM sde_blueprints b WHERE b.product_type_id = t.type_id AND NOT b.is_reaction))
   AND (CAST($2 AS TEXT) != 'skills' OR EXISTS (
         SELECT 1 FROM sde_skill_meta m WHERE m.type_id = t.type_id))
-  AND (CAST($2 AS TEXT) != 'items'
-       OR (COALESCE(g.category_id, 0) != 9 AND NOT EXISTS (
-            SELECT 1 FROM sde_skill_meta m2 WHERE m2.type_id = t.type_id)))
-  AND (CAST($2 AS TEXT) != 'blueprints' OR EXISTS (
-        SELECT 1 FROM sde_blueprint_activities a WHERE a.blueprint_type_id = t.type_id))
+  AND (CAST($2 AS TEXT) != 'items' OR NOT EXISTS (
+        SELECT 1 FROM sde_skill_meta m2 WHERE m2.type_id = t.type_id))
 ORDER BY CASE WHEN strpos(lower(t.name), lower($1)) = 1 THEN 0 ELSE 1 END, lower(t.name), t.type_id
 LIMIT $3::bigint
 `
@@ -5166,10 +5160,11 @@ type SuggestSDETypesSharedRow struct {
 // they change hands through contracts alone, and the floor's
 // promise covers items obtainable through contracts too. The
 // narrower pools keep the market floor alone.
-// 'items' and 'blueprints' replace the floor with their own
-// scope (Epic 1, Skill Check): an item or ship to use needs no
-// market listing, and a blueprint's own scope is the activities
-// the SDE imported for it.
+// 'items' replaces the floor with its own scope (Epic 1, Skill
+// Check): an item, ship, or blueprint to use needs no market
+// listing. The check page's one box resolves every published
+// non-skill type; a blueprint answer switches the page to that
+// blueprint's operations.
 func (q *Queries) SuggestSDETypesShared(ctx context.Context, arg SuggestSDETypesSharedParams) ([]SuggestSDETypesSharedRow, error) {
 	rows, err := q.db.Query(ctx, suggestSDETypesShared, arg.Q, arg.Pool, arg.Lim)
 	if err != nil {
