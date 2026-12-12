@@ -1082,7 +1082,7 @@ func (app *Application) buildAssetDirectory(ctx context.Context, userID int64, d
 // system is itself, a station reads its SDE row, a structure
 // reads its stored context. Anything else has no known system.
 func (app *Application) assetLocationSystem(ctx context.Context, locID int64, locType string) (int64, bool) {
-	switch locType {
+	switch assetPlaceKind(locID, locType) {
 	case "solar_system":
 		return locID, true
 	case "station":

@@ -168,6 +168,9 @@ func (app *Application) CorpAssetTree(ctx context.Context, items []esi.Asset, st
 		node := newNode(key, title, nil)
 		node.Location = true
 		node.Place = app.linkPlaceMemo(ctx, memo, id, title)
+		if systemID, ok := app.assetLocationSystem(ctx, id, kind); ok {
+			node.SecText, node.SecTier, node.SecKnown = app.SystemSecurity(ctx, systemID)
+		}
 		view.Locations = append(view.Locations, node)
 		return node
 	}

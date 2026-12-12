@@ -453,6 +453,16 @@ func (app *Application) buildAssetMatrix(ctx context.Context, datas []*assetChar
 	var cans []assetCanCard
 	for _, cd := range datas {
 		r, c := collectCharRows(cd, locFilter, st.can, st, lk, showOwner)
+		if global {
+			for i := range r {
+				loc, _, _ := cd.ix.place(cd.ix.byID[r[i].row.ItemID])
+				r[i].row.OwnerName = assetOwnerLocation(r[i].row.OwnerName, titles[loc], cd.owner != nil)
+			}
+			for i := range c {
+				loc, _, _ := cd.ix.place(cd.ix.byID[c[i].ItemID])
+				c[i].OwnerName = assetOwnerLocation(c[i].OwnerName, titles[loc], cd.owner != nil)
+			}
+		}
 		cands = append(cands, r...)
 		cans = append(cans, c...)
 	}
@@ -632,6 +642,22 @@ func (app *Application) buildAssetMatrix(ctx context.Context, datas []*assetChar
 		}
 	}
 	return m
+}
+
+// assetOwnerLocation keeps a corporation's division after the location.
+func assetOwnerLocation(owner, location string, corporation bool) string {
+	if location == "" {
+		return owner
+	}
+	if corporation {
+		if name, division, ok := strings.Cut(owner, " · "); ok {
+			return name + " · " + location + " · " + division
+		}
+	}
+	if owner != "" {
+		return owner + " · " + location
+	}
+	return location
 }
 
 // sortAssetRows orders matrix candidates by the state's sort and
@@ -1112,7 +1138,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 				continue
 			}
 			hitChars[cd.ownerID()] = true
-			_, _, containers := cd.ix.place(it)
+			locID, _, containers := cd.ix.place(it)
 			var outerShip esi.Asset
 			for _, c := range containers {
 				if lk.shipTypes[c.TypeID] && c.IsSingleton {
@@ -1133,7 +1159,7 @@ func (app *Application) buildAssetSearch(datas []*assetCharData, st assetPageSta
 			}
 			name, typeName := cd.ix.label(it)
 			row := assetMatrixRow{
-				ItemID: it.ItemID, OwnerID: cd.ownerID(), OwnerName: cd.ownerName(it.ItemID),
+				ItemID: it.ItemID, OwnerID: cd.ownerID(), OwnerName: assetOwnerLocation(cd.ownerName(it.ItemID), titles[locID], cd.owner != nil),
 				Name: name, TypeName: typeName, TypeID: it.TypeID,
 				GroupName: lk.groupOf(it.TypeID),
 				Quantity:  esi.FormatInt(it.Quantity),
@@ -1345,6 +1371,11 @@ func (app *Application) buildAssetMatrixFromStore(ctx context.Context, userID in
 				HueClass: fmt.Sprintf("can-h%d", i%4),
 				Href:     st.href(map[string]string{"can": strconv.FormatInt(c.ItemID, 10), "ship": "", "loc": strconv.FormatInt(c.LocationID, 10)}),
 			}
+			if global {
+				if entry := entries[c.LocationID]; entry != nil {
+					card.OwnerName = entry.Title
+				}
+			}
 			inside := c.InsideEstValue
 			if st.buyBasis {
 				inside = c.InsideValueBuy
@@ -1518,6 +1549,11 @@ func (app *Application) buildAssetMatrixFromStore(ctx context.Context, userID in
 		row.Pip, row.PipClass = assetPipFromMeta(int(r.MetaGroup), gname)
 		if showOwner {
 			row.OwnerName = charByID[r.CharacterID].Name
+		}
+		if global {
+			if entry := entries[r.LocationID]; entry != nil {
+				row.OwnerName = assetOwnerLocation(row.OwnerName, entry.Title, false)
+			}
 		}
 		if r.IsShip && r.InsideStacks > 0 {
 			row.HasLoadout = true
