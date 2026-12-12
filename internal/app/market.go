@@ -1352,15 +1352,21 @@ func (app *Application) loadMarketItem(ctx context.Context, typeID, regionID int
 	if anon {
 		// Names from the local SDE: an anonymous view never asks
 		// ESI, so a type the SDE doesn't carry has no page.
-		t, err := app.queries.GetSDEType(ctx, typeID)
-		if err != nil {
-			return nil, fmt.Errorf("market: type %d is not in the local data", typeID)
+		t, ok := app.sdeType(typeID)
+		if !ok {
+			var err error
+			t, err = app.queries.GetSDEType(ctx, typeID)
+			if err != nil {
+				return nil, fmt.Errorf("market: type %d is not in the local data", typeID)
+			}
 		}
 		item.Name = t.Name
 		item.Breadcrumbs = app.marketTypeBreadcrumbs(ctx, t.MarketGroupID)
 	} else {
 		item.Name = app.esi.TypeName(ctx, typeID)
-		if t, err := app.queries.GetSDEType(ctx, typeID); err == nil {
+		if t, ok := app.sdeType(typeID); ok {
+			item.Breadcrumbs = app.marketTypeBreadcrumbs(ctx, t.MarketGroupID)
+		} else if t, err := app.queries.GetSDEType(ctx, typeID); err == nil {
 			item.Breadcrumbs = app.marketTypeBreadcrumbs(ctx, t.MarketGroupID)
 		}
 	}
@@ -1707,9 +1713,13 @@ func (app *Application) marketTypeBreadcrumbs(ctx context.Context, marketGroupID
 	seen := make(map[int64]bool, 8)
 	for gid := marketGroupID; gid > 0 && !seen[gid] && len(crumbs) < 16; {
 		seen[gid] = true
-		g, err := app.queries.GetSDEMarketGroup(ctx, gid)
-		if err != nil {
-			break
+		g, ok := app.sdeMarketGroup(gid)
+		if !ok {
+			var err error
+			g, err = app.queries.GetSDEMarketGroup(ctx, gid)
+			if err != nil {
+				break
+			}
 		}
 		crumbs = append([]marketBrowseCrumb{{ID: g.MarketGroupID, Name: g.Name}}, crumbs...)
 		gid = g.ParentGroupID

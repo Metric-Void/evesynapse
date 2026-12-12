@@ -2,10 +2,13 @@ package reactions
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/logging"
@@ -29,31 +32,45 @@ type graph struct {
 // One graph per application (module.Deps): two apps in one process
 // (the tests) read their own databases.
 var (
-	graphMu    sync.Mutex
+	graphMu    sync.RWMutex
 	graphCache = map[module.Deps]*graph{}
+	graphSF    singleflight.Group
 )
 
 const graphTTL = time.Hour
 
 // loadGraph returns the resident graph, reading it on first use and
-// after an hour. A failed read keeps the last good graph.
+// after an hour without holding graphMu across DB I/O. A failed read
+// keeps the last good graph.
 func loadGraph(ctx context.Context, deps module.Deps) *graph {
-	graphMu.Lock()
-	defer graphMu.Unlock()
+	graphMu.RLock()
 	cached := graphCache[deps]
+	graphMu.RUnlock()
 	if cached != nil && time.Since(cached.loadedAt) < graphTTL {
 		return cached
 	}
-	g, err := readGraph(ctx, deps)
-	if err != nil {
-		logging.Errorf("reactions: read reaction graph: %v", err)
-		if cached != nil {
-			return cached
+	key := fmt.Sprintf("%p", deps)
+	res, _, _ := graphSF.Do(key, func() (any, error) {
+		graphMu.RLock()
+		cur := graphCache[deps]
+		graphMu.RUnlock()
+		if cur != nil && time.Since(cur.loadedAt) < graphTTL {
+			return cur, nil
 		}
-		return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}, reqLevel: map[int64]int{}}
-	}
-	graphCache[deps] = g
-	return g
+		g, err := readGraph(ctx, deps)
+		if err != nil {
+			logging.Errorf("reactions: read reaction graph: %v", err)
+			if cur != nil {
+				return cur, nil
+			}
+			return &graph{book: reactionplan.Book{}, names: map[int64]string{}, byName: map[string]int64{}, volumes: map[int64]float64{}, reqLevel: map[int64]int{}}, nil
+		}
+		graphMu.Lock()
+		graphCache[deps] = g
+		graphMu.Unlock()
+		return g, nil
+	})
+	return res.(*graph)
 }
 
 func readGraph(ctx context.Context, deps module.Deps) (*graph, error) {

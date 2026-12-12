@@ -25,11 +25,13 @@ type sdeSystemEntry struct {
 }
 
 type sdeTopologySnapshot struct {
-	systems   map[int64]sdeSystemEntry
-	bySysName map[string]sdeSystemEntry
-	regions   map[int64]string
-	types     map[int64]db.SdeType
-	typeNames map[int64]string
+	systems      map[int64]sdeSystemEntry
+	bySysName    map[string]sdeSystemEntry
+	regions      map[int64]string
+	types        map[int64]db.SdeType
+	groups       map[int64]db.SdeGroup
+	marketGroups map[int64]db.SdeMarketGroup
+	stations     map[int64]db.SdeStation
 }
 
 type sdeTopologyState = memSnapshot[sdeTopologySnapshot]
@@ -52,6 +54,7 @@ func (app *Application) kickSDETopologyBuild() {
 }
 
 func (app *Application) invalidateSDETopology() {
+	app.invalidateRxWidgetSDE()
 	app.sdeTopology.markStale()
 	app.kickSDETopologyBuild()
 }
@@ -69,13 +72,27 @@ func (app *Application) buildSDETopology(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("sde topology: types: %w", err)
 	}
+	groupRows, err := app.queries.ListSDETopologyGroups(ctx)
+	if err != nil {
+		return fmt.Errorf("sde topology: groups: %w", err)
+	}
+	mgRows, err := app.queries.ListSDETopologyMarketGroups(ctx)
+	if err != nil {
+		return fmt.Errorf("sde topology: market groups: %w", err)
+	}
+	stationRows, err := app.queries.ListSDETopologyStations(ctx)
+	if err != nil {
+		return fmt.Errorf("sde topology: stations: %w", err)
+	}
 
 	snap := &sdeTopologySnapshot{
-		systems:   make(map[int64]sdeSystemEntry, len(sysRows)),
-		bySysName: make(map[string]sdeSystemEntry, len(sysRows)),
-		regions:   make(map[int64]string, len(regRows)),
-		types:     make(map[int64]db.SdeType, len(typeRows)),
-		typeNames: make(map[int64]string, len(typeRows)),
+		systems:      make(map[int64]sdeSystemEntry, len(sysRows)),
+		bySysName:    make(map[string]sdeSystemEntry, len(sysRows)),
+		regions:      make(map[int64]string, len(regRows)),
+		types:        make(map[int64]db.SdeType, len(typeRows)),
+		groups:       make(map[int64]db.SdeGroup, len(groupRows)),
+		marketGroups: make(map[int64]db.SdeMarketGroup, len(mgRows)),
+		stations:     make(map[int64]db.SdeStation, len(stationRows)),
 	}
 
 	for _, r := range regRows {
@@ -99,7 +116,15 @@ func (app *Application) buildSDETopology(ctx context.Context) error {
 
 	for _, t := range typeRows {
 		snap.types[t.TypeID] = t
-		snap.typeNames[t.TypeID] = t.Name
+	}
+	for _, g := range groupRows {
+		snap.groups[g.GroupID] = g
+	}
+	for _, mg := range mgRows {
+		snap.marketGroups[mg.MarketGroupID] = mg
+	}
+	for _, st := range stationRows {
+		snap.stations[st.StationID] = st
 	}
 
 	app.sdeTopology.swap(snap)
@@ -147,6 +172,33 @@ func (app *Application) sdeTypeName(id int64) (string, bool) {
 	if snap == nil {
 		return "", false
 	}
-	name, ok := snap.typeNames[id]
-	return name, ok
+	t, ok := snap.types[id]
+	return t.Name, ok
+}
+
+func (app *Application) sdeGroup(id int64) (db.SdeGroup, bool) {
+	snap := app.sdeTopologySnapshot()
+	if snap == nil {
+		return db.SdeGroup{}, false
+	}
+	g, ok := snap.groups[id]
+	return g, ok
+}
+
+func (app *Application) sdeMarketGroup(id int64) (db.SdeMarketGroup, bool) {
+	snap := app.sdeTopologySnapshot()
+	if snap == nil {
+		return db.SdeMarketGroup{}, false
+	}
+	g, ok := snap.marketGroups[id]
+	return g, ok
+}
+
+func (app *Application) sdeStation(id int64) (db.SdeStation, bool) {
+	snap := app.sdeTopologySnapshot()
+	if snap == nil {
+		return db.SdeStation{}, false
+	}
+	s, ok := snap.stations[id]
+	return s, ok
 }

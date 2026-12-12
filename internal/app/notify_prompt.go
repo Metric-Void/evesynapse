@@ -80,7 +80,13 @@ func (app *Application) notifyPromptFor(ctx context.Context, userID int64) *noti
 	if userID <= 0 {
 		return nil
 	}
-	prefs := app.notifyPrefsFor(ctx, userID)
+	return app.notifyPromptForWith(ctx, userID, app.notifyPrefsFor(ctx, userID))
+}
+
+func (app *Application) notifyPromptForWith(ctx context.Context, userID int64, prefs notifyPrefs) *notifyPromptView {
+	if userID <= 0 {
+		return nil
+	}
 	view := &notifyPromptView{
 		Answered:       prefs.PromptAnswered,
 		InApp:          !prefs.channelOff(notifyChannelInApp),

@@ -728,6 +728,34 @@ func (q *Queries) InsertPublicContractBid(ctx context.Context, arg InsertPublicC
 	return err
 }
 
+const insertPublicContractBidsBatch = `-- name: InsertPublicContractBidsBatch :exec
+INSERT INTO pub_contract_bids (bid_id, contract_id, amount, date_bid)
+SELECT u.bid_id, $1::bigint, u.amount, u.date_bid
+FROM (
+    SELECT unnest($2::bigint[]) AS bid_id,
+           unnest($3::float8[]) AS amount,
+           unnest($4::timestamptz[]) AS date_bid
+) u
+ON CONFLICT (bid_id) DO NOTHING
+`
+
+type InsertPublicContractBidsBatchParams struct {
+	ContractID int64       `json:"contract_id"`
+	BidIds     []int64     `json:"bid_ids"`
+	Amounts    []float64   `json:"amounts"`
+	DateBids   []time.Time `json:"date_bids"`
+}
+
+func (q *Queries) InsertPublicContractBidsBatch(ctx context.Context, arg InsertPublicContractBidsBatchParams) error {
+	_, err := q.db.Exec(ctx, insertPublicContractBidsBatch,
+		arg.ContractID,
+		arg.BidIds,
+		arg.Amounts,
+		arg.DateBids,
+	)
+	return err
+}
+
 const insertPublicContractItem = `-- name: InsertPublicContractItem :exec
 INSERT INTO pub_contract_items (
     record_id, contract_id, type_id, item_id, quantity, is_included,
@@ -761,6 +789,67 @@ func (q *Queries) InsertPublicContractItem(ctx context.Context, arg InsertPublic
 		arg.Runs,
 		arg.MaterialEfficiency,
 		arg.TimeEfficiency,
+	)
+	return err
+}
+
+const insertPublicContractItemsBatch = `-- name: InsertPublicContractItemsBatch :exec
+INSERT INTO pub_contract_items (
+    record_id, contract_id, type_id, item_id, quantity, is_included,
+    is_blueprint_copy, runs, material_efficiency, time_efficiency)
+SELECT u.record_id, $1::bigint, u.type_id,
+       NULLIF(u.item_id, 0), u.quantity, u.is_included, u.is_blueprint_copy,
+       CASE WHEN u.has_runs THEN u.runs END,
+       CASE WHEN u.has_me THEN u.me END,
+       CASE WHEN u.has_te THEN u.te END
+FROM (
+    SELECT unnest($2::bigint[]) AS record_id,
+           unnest($3::bigint[]) AS type_id,
+           unnest($4::bigint[]) AS item_id,
+           unnest($5::bigint[]) AS quantity,
+           unnest($6::boolean[]) AS is_included,
+           unnest($7::boolean[]) AS is_blueprint_copy,
+           unnest($8::boolean[]) AS has_runs,
+           unnest($9::bigint[]) AS runs,
+           unnest($10::boolean[]) AS has_me,
+           unnest($11::bigint[]) AS me,
+           unnest($12::boolean[]) AS has_te,
+           unnest($13::bigint[]) AS te
+) u
+ON CONFLICT (record_id) DO NOTHING
+`
+
+type InsertPublicContractItemsBatchParams struct {
+	ContractID        int64   `json:"contract_id"`
+	RecordIds         []int64 `json:"record_ids"`
+	TypeIds           []int64 `json:"type_ids"`
+	ItemIds           []int64 `json:"item_ids"`
+	Quantities        []int64 `json:"quantities"`
+	IsIncludeds       []bool  `json:"is_includeds"`
+	IsBlueprintCopies []bool  `json:"is_blueprint_copies"`
+	HasRuns           []bool  `json:"has_runs"`
+	Runs              []int64 `json:"runs"`
+	HasMes            []bool  `json:"has_mes"`
+	Mes               []int64 `json:"mes"`
+	HasTes            []bool  `json:"has_tes"`
+	Tes               []int64 `json:"tes"`
+}
+
+func (q *Queries) InsertPublicContractItemsBatch(ctx context.Context, arg InsertPublicContractItemsBatchParams) error {
+	_, err := q.db.Exec(ctx, insertPublicContractItemsBatch,
+		arg.ContractID,
+		arg.RecordIds,
+		arg.TypeIds,
+		arg.ItemIds,
+		arg.Quantities,
+		arg.IsIncludeds,
+		arg.IsBlueprintCopies,
+		arg.HasRuns,
+		arg.Runs,
+		arg.HasMes,
+		arg.Mes,
+		arg.HasTes,
+		arg.Tes,
 	)
 	return err
 }

@@ -298,10 +298,18 @@ func (app *Application) fillBlueprints(ctx context.Context, r *http.Request, own
 			row.ProductName = nameFor(productID)
 			cat, seen := productCat[productID]
 			if !seen {
-				if sdeType, err := app.queries.GetSDEType(ctx, productID); err == nil {
+				sdeType, tok := app.sdeType(productID)
+				if !tok {
+					if row, err := app.queries.GetSDEType(ctx, productID); err == nil {
+						sdeType, tok = row, true
+					}
+				}
+				if tok {
 					name, ok := groupOf[sdeType.GroupID]
 					if !ok {
-						if group, err := app.queries.GetSDEGroup(ctx, sdeType.GroupID); err == nil {
+						if g, gok := app.sdeGroup(sdeType.GroupID); gok {
+							name = g.Name
+						} else if group, err := app.queries.GetSDEGroup(ctx, sdeType.GroupID); err == nil {
 							name = group.Name
 						}
 						groupOf[sdeType.GroupID] = name

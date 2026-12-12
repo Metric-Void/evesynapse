@@ -37,7 +37,7 @@ func (app *Application) pickCharacter(ctx context.Context, r *http.Request) ([]d
 		return nil, db.Character{}, nil, nil
 	}
 
-	characters, err := app.queries.ListCharactersByUser(ctx, userID)
+	characters, err := app.userCharacters(ctx, userID)
 	if err != nil {
 		return nil, db.Character{}, nil, err
 	}

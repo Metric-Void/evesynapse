@@ -12,9 +12,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"html/template"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -247,8 +249,30 @@ func (app *Application) handleMarketTrendsChangesFragment(w http.ResponseWriter,
 	app.renderFragment(w, "market_trends.html", "trends-changes", app.buildMarketTrendsView(r.Context(), q))
 }
 
-// buildMarketTrendsView reads the pre-ranked movers table for the query.
+var marketTrendsCache = newViewCache[marketTrendsView](30*time.Second, 256)
+
+func canonicalTrendsQuery(q map[string][]string) url.Values {
+	out := url.Values{}
+	for _, k := range []string{"region", "mode", "sort", "period", "minisk", "mintrades", "kind", "page", "per"} {
+		if v := q[k]; len(v) > 0 && v[0] != "" {
+			out.Set(k, v[0])
+		}
+	}
+	return out
+}
+
+// buildMarketTrendsView reads the pre-ranked movers table for the query,
+// caching the shared anonymous view briefly with singleflight protection.
 func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string][]string) *marketTrendsView {
+	canon := canonicalTrendsQuery(q)
+	key := fmt.Sprintf("%p:%s", app, canon.Encode())
+	return marketTrendsCache.getOrBuild(key, func() (*marketTrendsView, bool) {
+		view := app.buildMarketTrendsViewFresh(ctx, canon)
+		return view, view.HasData || len(view.Changes) > 0
+	})
+}
+
+func (app *Application) buildMarketTrendsViewFresh(ctx context.Context, q map[string][]string) *marketTrendsView {
 	get := func(k string) string {
 		if v := q[k]; len(v) > 0 {
 			return v[0]

@@ -68,12 +68,49 @@ func (app *Application) switcherEntries(ctx context.Context) []switcherEntry {
 // account (nil when signed out, on a dev session, or on DB
 // trouble). render reads it once for both the switcher and the
 // admin check.
+type reqUserCharsKey struct{}
+
+type reqUserChars struct {
+	userID int64
+	loaded bool
+	chars  []db.Character
+}
+
+// withReqUserChars attaches a request-scoped character cache slot so
+// page handlers and fillShell share one ListCharactersByUser read.
+func withReqUserChars(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), reqUserCharsKey{}, &reqUserChars{})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (app *Application) userCharacters(ctx context.Context, userID int64) ([]db.Character, error) {
+	if userID == 0 {
+		return nil, nil
+	}
+	slot, _ := ctx.Value(reqUserCharsKey{}).(*reqUserChars)
+	if slot != nil && slot.loaded && slot.userID == userID {
+		return slot.chars, nil
+	}
+	characters, err := app.queries.ListCharactersByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if slot != nil {
+		slot.userID = userID
+		slot.chars = characters
+		slot.loaded = true
+	}
+	return characters, nil
+}
+
 func (app *Application) sessionCharacters(ctx context.Context) []db.Character {
 	userID := app.userID(ctx)
 	if userID == 0 {
 		return nil
 	}
-	characters, err := app.queries.ListCharactersByUser(ctx, userID)
+	characters, err := app.userCharacters(ctx, userID)
 	if err != nil {
 		return nil
 	}
@@ -132,7 +169,7 @@ func (app *Application) handleCharacters(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	characters, err := app.queries.ListCharactersByUser(ctx, userID)
+	characters, err := app.userCharacters(ctx, userID)
 	if err != nil {
 		logging.Errorf("characters: list for user %d: %v", userID, err)
 		data.Error = "Could not load your characters; check the server log."

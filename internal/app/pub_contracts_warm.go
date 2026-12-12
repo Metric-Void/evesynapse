@@ -216,18 +216,44 @@ func (app *Application) storePublicContractItems(ctx context.Context, contractID
 	}
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
-	for _, item := range items {
-		if err := q.InsertPublicContractItem(ctx, db.InsertPublicContractItemParams{
-			RecordID: item.RecordID, ContractID: contractID, TypeID: item.TypeID,
-			ItemID:             nullInt64(item.ItemID),
-			Quantity:           item.Quantity,
-			IsIncluded:         item.IsIncluded,
-			IsBlueprintCopy:    item.IsBlueprintCopy,
-			Runs:               nullInt64Ptr(item.Runs),
-			MaterialEfficiency: nullInt64Ptr(item.MaterialEfficiency),
-			TimeEfficiency:     nullInt64Ptr(item.TimeEfficiency),
-		}); err != nil {
-			return fmt.Errorf("insert item %d: %w", item.RecordID, err)
+	if len(items) > 0 {
+		p := db.InsertPublicContractItemsBatchParams{
+			ContractID:        contractID,
+			RecordIds:         make([]int64, len(items)),
+			TypeIds:           make([]int64, len(items)),
+			ItemIds:           make([]int64, len(items)),
+			Quantities:        make([]int64, len(items)),
+			IsIncludeds:       make([]bool, len(items)),
+			IsBlueprintCopies: make([]bool, len(items)),
+			HasRuns:           make([]bool, len(items)),
+			Runs:              make([]int64, len(items)),
+			HasMes:            make([]bool, len(items)),
+			Mes:               make([]int64, len(items)),
+			HasTes:            make([]bool, len(items)),
+			Tes:               make([]int64, len(items)),
+		}
+		for i, item := range items {
+			p.RecordIds[i] = item.RecordID
+			p.TypeIds[i] = item.TypeID
+			p.ItemIds[i] = item.ItemID
+			p.Quantities[i] = item.Quantity
+			p.IsIncludeds[i] = item.IsIncluded
+			p.IsBlueprintCopies[i] = item.IsBlueprintCopy
+			if item.Runs != nil {
+				p.HasRuns[i] = true
+				p.Runs[i] = *item.Runs
+			}
+			if item.MaterialEfficiency != nil {
+				p.HasMes[i] = true
+				p.Mes[i] = *item.MaterialEfficiency
+			}
+			if item.TimeEfficiency != nil {
+				p.HasTes[i] = true
+				p.Tes[i] = *item.TimeEfficiency
+			}
+		}
+		if err := q.InsertPublicContractItemsBatch(ctx, p); err != nil {
+			return fmt.Errorf("insert items for contract %d: %w", contractID, err)
 		}
 	}
 	if err := q.SetPublicContractItemsState(ctx, db.SetPublicContractItemsStateParams{
@@ -344,31 +370,34 @@ func (app *Application) warmPublicContractBids(ctx context.Context, allowance *f
 	return stored, false
 }
 
-// storePublicContractBids replaces one auction's bid list:
-// ESI returns the whole list each time, and a stored list
-// that lags the route's by a bid is worse than one replaced.
+// storePublicContractBids appends any new bids on an auction in a
+// single batched insert (auction bids in EVE are immutable and append-only).
 func (app *Application) storePublicContractBids(ctx context.Context, contractID int64, bids []esi.PublicContractBid) error {
-	tx, err := app.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin bids store: %w", err)
+	if len(bids) == 0 {
+		return nil
 	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
-	if err := q.DeletePublicContractBids(ctx, contractID); err != nil {
-		return fmt.Errorf("clear bids %d: %w", contractID, err)
+	p := db.InsertPublicContractBidsBatchParams{
+		ContractID: contractID,
+		BidIds:     make([]int64, 0, len(bids)),
+		Amounts:    make([]float64, 0, len(bids)),
+		DateBids:   make([]time.Time, 0, len(bids)),
 	}
 	for _, bid := range bids {
 		at, err := time.Parse(time.RFC3339, bid.DateBid)
 		if err != nil {
 			continue
 		}
-		if err := q.InsertPublicContractBid(ctx, db.InsertPublicContractBidParams{
-			BidID: bid.BidID, ContractID: contractID, Amount: bid.Amount, DateBid: at,
-		}); err != nil {
-			return fmt.Errorf("insert bid %d: %w", bid.BidID, err)
-		}
+		p.BidIds = append(p.BidIds, bid.BidID)
+		p.Amounts = append(p.Amounts, bid.Amount)
+		p.DateBids = append(p.DateBids, at)
 	}
-	return tx.Commit(ctx)
+	if len(p.BidIds) == 0 {
+		return nil
+	}
+	if err := app.queries.InsertPublicContractBidsBatch(ctx, p); err != nil {
+		return fmt.Errorf("insert bids for contract %d: %w", contractID, err)
+	}
+	return nil
 }
 
 // warmAbyssalProbes probes singleton items no probe has

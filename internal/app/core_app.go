@@ -370,7 +370,8 @@ type Application struct {
 	// esiExpires holds, per fetch kind, the Expires ESI gave the
 	// last answer (string -> time.Time), for the passes that wait
 	// out ESI's own cache window instead of a fixed gate.
-	esiExpires sync.Map
+	esiExpiresMu sync.Mutex
+	esiExpires   map[string]time.Time
 
 	// globalRetryAt holds, per global snapshot kind, when a failed
 	// refresh may be tried again (string -> time.Time), so a route
@@ -876,6 +877,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.crossOriginGuard())
 	r.Use(markPrefetch)
 	r.Use(app.sessions.LoadAndSave)
+	r.Use(withReqUserChars)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
 	r.Use(app.gatePublicTools)

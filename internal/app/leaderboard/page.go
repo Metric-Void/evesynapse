@@ -79,7 +79,29 @@ func (app *page) serveLeaderboardCSV(w http.ResponseWriter, view *leaderboardVie
 	app.deps.ServeCSV(w, "top-stations", header, rows)
 }
 
+var leaderboardCache = module.NewViewCache[leaderboardView](30*time.Second, 64)
+
+func canonicalLeaderboardQuery(q url.Values) url.Values {
+	out := url.Values{}
+	if v := q.Get("region"); v != "" {
+		out.Set("region", v)
+	}
+	if q.Get("sort") == "orders" {
+		out.Set("sort", "orders")
+	}
+	return out
+}
+
 func (app *page) buildLeaderboardView(ctx context.Context, q url.Values) *leaderboardView {
+	canon := canonicalLeaderboardQuery(q)
+	key := fmt.Sprintf("%p:%s", app.deps, canon.Encode())
+	return leaderboardCache.GetOrBuild(key, func() (*leaderboardView, bool) {
+		view := app.buildLeaderboardViewFresh(ctx, canon)
+		return view, view.HasData
+	})
+}
+
+func (app *page) buildLeaderboardViewFresh(ctx context.Context, q url.Values) *leaderboardView {
 	view := &leaderboardView{Sort: "value"}
 	if q.Get("sort") == "orders" {
 		view.Sort = "orders"

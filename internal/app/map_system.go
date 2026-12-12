@@ -15,11 +15,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	json "github.com/goccy/go-json"
 	"net/http"
 	"sort"
 	"strconv"
-	"sync"
 	"time"
 
 	db "evesynapse/internal/db/sqlc"
@@ -73,17 +73,7 @@ type mapSystemData struct {
 	Camp  *mapSystemCamp  `json:"camp,omitempty"`
 }
 
-type mapSystemKey struct {
-	app *Application
-	sys int64
-}
-
-type mapSystemEntry struct {
-	at   time.Time
-	body []byte
-}
-
-var mapSystemCache sync.Map // mapSystemKey -> mapSystemEntry
+var mapSystemCache = newViewCache[[]byte](mapSystemTTL, 512)
 
 // handleMapSystem is GET /map/system.json?system=.
 func (app *Application) handleMapSystem(w http.ResponseWriter, r *http.Request) {
@@ -93,32 +83,33 @@ func (app *Application) handleMapSystem(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "unknown system", http.StatusBadRequest)
 		return
 	}
-	key := mapSystemKey{app, sys}
-	if e, ok := mapSystemCache.Load(key); ok && time.Since(e.(mapSystemEntry).at) < mapSystemTTL {
-		writeMapSystem(w, e.(mapSystemEntry).body)
-		return
-	}
-	now := time.Now().UTC()
-	names := app.newKillNames(ctx)
-	out := mapSystemData{Kills: []mapSystemKill{}, More: "/intel/kills/?system=" + strconv.FormatInt(sys, 10)}
-	// Enough rows for both the latest few and a camp's hour.
-	rows, err := app.queries.ListKillsBySystem(ctx, db.ListKillsBySystemParams{SystemID: sys, BeforeTime: now.Add(time.Hour), BeforeID: 1 << 62, MaxRows: 40})
-	if err != nil {
-		logging.Errorf("map: system %d: kills: %v", sys, err)
-	}
-	for i, k := range rows {
-		if i < mapSystemKills {
-			out.Kills = append(out.Kills, mapKillRow(names, k))
+	key := fmt.Sprintf("%p:%d", app, sys)
+	bodyPtr := mapSystemCache.getOrBuild(key, func() (*[]byte, bool) {
+		now := time.Now().UTC()
+		names := app.newKillNames(ctx)
+		out := mapSystemData{Kills: []mapSystemKill{}, More: "/intel/kills/?system=" + strconv.FormatInt(sys, 10)}
+		// Enough rows for both the latest few and a camp's hour.
+		rows, err := app.queries.ListKillsBySystem(ctx, db.ListKillsBySystemParams{SystemID: sys, BeforeTime: now.Add(time.Hour), BeforeID: 1 << 62, MaxRows: 40})
+		if err != nil {
+			logging.Errorf("map: system %d: kills: %v", sys, err)
 		}
-	}
-	out.Camp = app.mapSystemCamp(ctx, names, sys, now, rows)
-	body, err := json.Marshal(out)
-	if err != nil {
+		for i, k := range rows {
+			if i < mapSystemKills {
+				out.Kills = append(out.Kills, mapKillRow(names, k))
+			}
+		}
+		out.Camp = app.mapSystemCamp(ctx, names, sys, now, rows)
+		body, err := json.Marshal(out)
+		if err != nil {
+			return nil, false
+		}
+		return &body, true
+	})
+	if bodyPtr == nil {
 		http.Error(w, "could not encode", http.StatusInternalServerError)
 		return
 	}
-	mapSystemCache.Store(key, mapSystemEntry{at: time.Now(), body: body})
-	writeMapSystem(w, body)
+	writeMapSystem(w, *bodyPtr)
 }
 
 func writeMapSystem(w http.ResponseWriter, body []byte) {
