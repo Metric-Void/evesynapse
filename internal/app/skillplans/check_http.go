@@ -1,13 +1,13 @@
 package skillplans
 
 // The Skill Check page (/skills/check, Epic 1): pick a requirement
-// source — a saved template or one item — and judge every pilot on
-// the account against it from the stored snapshots. An item is
-// whatever the picked type asks of its user: a hull's or module's
-// listed requirements, or, for a blueprint or reaction formula,
-// one operation's skills. Nothing here calls ESI; a pilot without
-// a skills snapshot reads as unknown, and missing attributes leave
-// an estimate untimed rather than invented.
+// source — a saved template (the default) or one item — and judge
+// every pilot on the account against it from the stored snapshots.
+// An item is whatever the picked type asks of its user: a hull's or
+// module's listed requirements, or, for a blueprint or reaction
+// formula, one operation's skills. Nothing here calls ESI; a pilot
+// without a skills snapshot reads as unknown, and missing attributes
+// leave an estimate untimed rather than invented.
 
 import (
 	"context"
@@ -65,7 +65,7 @@ type checkRowView struct {
 // skillCheckView carries the picker state, the resolved subject, and
 // the verdict rows.
 type skillCheckView struct {
-	Source     string // template | item, "" until chosen
+	Source     string // template | item; template is the default
 	Templates  []tmplSummaryView
 	TemplateID int64
 	ItemID     int64
@@ -116,24 +116,23 @@ func (app *plans) skillCheckView(ctx context.Context, r *http.Request) *skillChe
 	var targets []checkTarget
 	var subject string
 	switch source {
-	case "template":
-		targets, subject, view.Note = app.checkFromTemplate(ctx, userID, q, view)
 	case "item", "ship", "blueprint":
 		// Ships and blueprints are items: old links naming those
 		// sources still resolve, reading their id from the field
 		// the old page carried.
+		view.Source = "item"
 		if source != "item" {
-			view.Source = "item"
 			if v := firstVal(q[source]); v != "" && firstVal(q["item"]) == "" {
 				q = map[string][]string{"item": {v}, "activity": q["activity"], "sq": q["sq"]}
 			}
 		}
 		targets, subject, view.Note = app.checkFromItem(ctx, q, view)
 	default:
-		view.Source = ""
-	}
-	if view.Source == "" {
-		return view
+		// A skill template is the default source: an unqualified
+		// visit checks against a template, so the picker never
+		// sits on a "choose" step.
+		view.Source = "template"
+		targets, subject, view.Note = app.checkFromTemplate(ctx, userID, q, view)
 	}
 	view.Subject = subject
 	// A resolved-but-empty requirement set (a blueprint activity or a
@@ -253,6 +252,16 @@ func (app *plans) checkPilotState(ctx context.Context, ch db.Character) checkPil
 
 func (app *plans) checkFromTemplate(ctx context.Context, userID int64, q map[string][]string, view *skillCheckView) ([]checkTarget, string, string) {
 	id, _ := strconv.ParseInt(firstVal(q["template"]), 10, 64)
+	if id <= 0 {
+		// No pick: the template dropdown's first entry answers, so
+		// an unqualified visit shows a real check when there is one
+		// template to default to.
+		if len(view.Templates) == 0 {
+			view.Asked = false
+			return nil, "", "No skill templates yet — create one on the Skill Templates page, then check your pilots against it."
+		}
+		id = view.Templates[0].ID
+	}
 	t, err := app.queries.GetSkillTemplate(ctx, db.GetSkillTemplateParams{ID: id, UserID: userID})
 	if err != nil {
 		view.Asked = false

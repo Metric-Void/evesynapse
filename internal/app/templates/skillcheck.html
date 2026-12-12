@@ -15,16 +15,15 @@
   <form method="get" action="/skills/check" class="ck-form">
     <label>Check against
       <select name="source" data-ck-source>
-        <option value="">Choose a requirement source…</option>
-        <option value="template"{{if eq .Source "template"}} selected{{end}}>Skill template</option>
+        <option value="template"{{if ne .Source "item"}} selected{{end}}>Skill template</option>
         <option value="item"{{if eq .Source "item"}} selected{{end}}>Item</option>
       </select>
     </label>
-    <label data-ck-field="template"{{if ne .Source "template"}} hidden{{end}}>Template
+    <label data-ck-field="template"{{if eq .Source "item"}} hidden{{end}}>Template
       <select name="template">
         {{if not .Templates}}<option value="">no templates yet</option>{{end}}
         {{range .Templates}}
-        <option value="{{.ID}}"{{if and (eq $.Check.Source "template") (eq $.Check.TemplateID .ID)}} selected{{end}}>{{.Name}} ({{.Items}} skills)</option>
+        <option value="{{.ID}}"{{if and (ne $.Check.Source "item") (eq $.Check.TemplateID .ID)}} selected{{end}}>{{.Name}} ({{.Items}} skills)</option>
         {{end}}
       </select>
     </label>
@@ -47,8 +46,6 @@
     <button type="submit">Check</button>
   </form>
 </section>
-
-{{if and (not .Source) .Note}}<p>{{.Note}}</p>{{end}}
 
 {{if .Source}}
 <section class="ck-body">
