@@ -21,7 +21,7 @@
     <h2>Hangars</h2>
     {{if not .AssetsReady}}<p>Corporation assets are unavailable or still syncing. Existing locations remain editable.</p>{{end}}
     <p>All overrides apply to new locations too. Individual choices are retained beneath an override.</p>
-    <div class="cas-table-wrap"><table class="cas-table">
+    <div class="cas-table-wrap"><table class="cas-table" data-cards="off" data-nosort>
       <thead><tr><th scope="col">Station or structure</th><th scope="col">All</th>{{range .Divisions}}<th scope="col">{{.Name}}</th>{{end}}</tr>
       <tr><th scope="row">All locations</th><td></td>{{range .Divisions}}<td><label><input type="checkbox" name="all_division" value="{{.Key}}" data-cas-column="{{.Key}}"{{if .Checked}} checked{{end}}><span class="visually-hidden">All locations, {{.Name}}</span></label></td>{{end}}</tr></thead>
       <tbody>{{range .Locations}}{{$loc := .}}<tr><th scope="row">{{.Name}}</th><td><label><input type="checkbox" name="all_location" value="{{.ID}}" data-cas-row="{{.ID}}"{{if .All}} checked{{end}}><span class="visually-hidden">All hangars at {{.Name}}</span></label></td>

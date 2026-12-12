@@ -44,7 +44,7 @@ func TestCorpAssetSettingsPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET status %d: %s", code, body)
 	}
-	mustContain(t, "asset settings", body, `name="enabled"`, `data-cas-column="1"`, `data-cas-row="60003760"`, `name="revision" value="0"`)
+	mustContain(t, "asset settings", body, `name="enabled"`, `data-cas-column="1"`, `data-cas-row="60003760"`, `name="revision" value="0"`, `data-cards="off" data-nosort`)
 	post := func(form url.Values) int {
 		req := httptest.NewRequest(http.MethodPost, "/corporations/asset-settings/save", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
