@@ -786,8 +786,8 @@ func New(cfg Config) (*Application, error) {
 	// One-shot reachability probe so phone (Termux) logs immediately
 	// show whether CCP is reachable, DNS trouble there otherwise only
 	// surfaces midway through a login attempt.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	app.moduleWG.Go(func() {
+		ctx, cancel := context.WithTimeout(workerCtx, 8*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, eveDiscoveryURL, nil)
 		if err != nil {
@@ -800,7 +800,7 @@ func New(cfg Config) (*Application, error) {
 		}
 		defer resp.Body.Close()
 		logging.Infof("evesynapse: EVE SSO discovery reachable (HTTP %d)", resp.StatusCode)
-	}()
+	})
 
 	return app, nil
 }
@@ -1911,8 +1911,6 @@ func (app *Application) MarketRegionName(ctx context.Context, id int64) (string,
 }
 
 func (app *Application) MarketHubName(id int64) (string, bool) { return marketStaticRegionName(id) }
-
-func (app *Application) MarketHubRegion(id int64) bool { return marketHubRegion(id) }
 
 func (app *Application) MarketAllRegions(ctx context.Context) []int64 {
 	return app.marketAllRegions(ctx)

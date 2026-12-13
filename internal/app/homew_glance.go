@@ -224,7 +224,10 @@ func glanceTrend(t *glanceTile, tr *kpiTrend) {
 
 func glanceNetWorth(ctx context.Context, g *glanceBuild) glanceTile {
 	nw := g.netWorth(ctx)
-	t := glanceTile{Href: "/wallet/"}
+	t := glanceTile{}
+	if moduleCompiledIn("wallet") {
+		t.Href = "/wallet/"
+	}
 	if !nw.Any {
 		return t
 	}
@@ -246,7 +249,10 @@ func glanceNetWorth(ctx context.Context, g *glanceBuild) glanceTile {
 
 func glanceWallets(ctx context.Context, g *glanceBuild) glanceTile {
 	nw := g.netWorth(ctx)
-	t := glanceTile{Href: "/wallet/"}
+	t := glanceTile{}
+	if moduleCompiledIn("wallet") {
+		t.Href = "/wallet/"
+	}
 	if nw.Wallet == "" {
 		return t
 	}
@@ -282,7 +288,10 @@ func glanceAssets(ctx context.Context, g *glanceBuild) glanceTile {
 
 func glanceEscrow(ctx context.Context, g *glanceBuild) glanceTile {
 	nw := g.netWorth(ctx)
-	t := glanceTile{Href: "/wallet/"}
+	t := glanceTile{}
+	if moduleCompiledIn("wallet") {
+		t.Href = "/wallet/"
+	}
 	if nw.Escrow == "" {
 		return t
 	}
@@ -566,7 +575,10 @@ func glanceSRP(ctx context.Context, g *glanceBuild) glanceTile {
 // ISK efficiency the Kills and Losses widget shows: our own appraisal
 // only.
 func glanceKills(ctx context.Context, g *glanceBuild) glanceTile {
-	t := glanceTile{Href: "/intel/kills/"}
+	t := glanceTile{}
+	if moduleCompiledIn("intel") {
+		t.Href = "/intel/kills/"
+	}
 	ids := make([]int64, 0, len(g.in.Chars))
 	for _, c := range g.in.Chars {
 		ids = append(ids, c.CharacterID)

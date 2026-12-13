@@ -16,9 +16,10 @@ import (
 func init() {
 	registerHomeWidget(homeWidgetDef{
 		ID: widgetAgenda, Title: "Coming Up", Category: wcatOverview, Feature: "briefing",
-		Href:        "/calendar/",
-		Description: "Everything with a time on it, in time order: fleets, calendar events, skills, jobs, extractors, couriers and structures.",
-		Default:     wSize{1, 2},
+		Href:         "/calendar/",
+		HrefRequires: "calendar",
+		Description:  "Everything with a time on it, in time order: fleets, calendar events, skills, jobs, extractors, couriers and structures.",
+		Default:      wSize{1, 2},
 		Forms: []homeWidgetForm{
 			{Name: "small", Sizes: "1x1", Says: "The next two things coming up."},
 			{Name: "wide", Sizes: "2x1 3x1", Says: "The next thing beside a timeline of the rest."},

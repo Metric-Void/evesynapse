@@ -270,3 +270,160 @@ func TestSchemaForeignKeyStepCleansUpOnUpgrade(t *testing.T) {
 		}
 	}
 }
+
+// TestSchemaBaselineMatchesSequentialSteps verifies that a fresh
+// database initialized via schema_pg_baseline.sql is structurally
+// identical to one built step-by-step from schema_pg/*.sql, and that
+// every step version and seed table matches.
+func TestSchemaBaselineMatchesSequentialSteps(t *testing.T) {
+	ctx := context.Background()
+
+	// DB 1: sequential steps only (bypassing baseline fast path).
+	seqDSN := pgtest.FreshDSN(t)
+	seqConn, err := sql.Open("pgx", seqDSN)
+	if err != nil {
+		t.Fatalf("open seq db: %v", err)
+	}
+	defer seqConn.Close()
+	if _, err := seqConn.ExecContext(ctx, schemaMigrationsDDL); err != nil {
+		t.Fatalf("seq schema_migrations: %v", err)
+	}
+	if err := migrateSchemaSteps(ctx, seqConn); err != nil {
+		t.Fatalf("migrateSchemaSteps: %v", err)
+	}
+
+	// DB 2: normal Open path (uses schema_pg_baseline.sql fast path).
+	baseConn, basePool, err := Open(ctx, pgtest.FreshDSN(t))
+	if err != nil {
+		t.Fatalf("Open baseline db: %v", err)
+	}
+	defer basePool.Close()
+	defer baseConn.Close()
+
+	checks := []struct {
+		name  string
+		query string
+	}{
+		{
+			name:  "extensions",
+			query: `SELECT extname FROM pg_extension ORDER BY extname`,
+		},
+		{
+			name: "sequences",
+			query: `SELECT c.relname || ':' || t.typname || ':' || s.seqstart || ':' || s.seqincrement || ':' || s.seqmin || ':' || s.seqmax || ':' || s.seqcache || ':' || s.seqcycle
+				FROM pg_sequence s
+				JOIN pg_class c ON c.oid = s.seqrelid
+				JOIN pg_type t ON t.oid = s.seqtypid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'public'
+				ORDER BY c.relname`,
+		},
+		{
+			name: "columns",
+			query: `SELECT c.relname || '.' || a.attname || ':' || pg_catalog.format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull || ':' || COALESCE(pg_get_expr(ad.adbin, ad.adrelid), '') || ':' || a.attidentity::text || ':' || a.attgenerated::text
+				FROM pg_attribute a
+				JOIN pg_class c ON c.oid = a.attrelid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+				WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+				ORDER BY c.relname, a.attnum`,
+		},
+		{
+			name: "constraints",
+			query: `SELECT c.relname || ':' || con.conname || ':' || pg_get_constraintdef(con.oid, true)
+				FROM pg_constraint con
+				JOIN pg_class c ON c.oid = con.conrelid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'public'
+				ORDER BY c.relname, con.conname`,
+		},
+		{
+			name: "indexes",
+			query: `SELECT tc.relname || ':' || ic.relname || ':' || pg_get_indexdef(i.indexrelid)
+				FROM pg_index i
+				JOIN pg_class ic ON ic.oid = i.indexrelid
+				JOIN pg_class tc ON tc.oid = i.indrelid
+				JOIN pg_namespace n ON n.oid = tc.relnamespace
+				WHERE n.nspname = 'public'
+				ORDER BY tc.relname, ic.relname`,
+		},
+		{
+			name: "functions",
+			query: `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || '):' || pg_get_functiondef(p.oid)
+				FROM pg_proc p
+				JOIN pg_namespace n ON n.oid = p.pronamespace
+				WHERE n.nspname = 'public'
+				  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+				ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)`,
+		},
+		{
+			name: "triggers",
+			query: `SELECT c.relname || ':' || t.tgname || ':' || pg_get_triggerdef(t.oid)
+				FROM pg_trigger t
+				JOIN pg_class c ON c.oid = t.tgrelid
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'public' AND NOT t.tgisinternal
+				ORDER BY c.relname, t.tgname`,
+		},
+		{
+			name:  "schema_migrations",
+			query: `SELECT version::text || ':' || name FROM schema_migrations ORDER BY version`,
+		},
+	}
+
+	queryLines := func(conn *sql.DB, q string) []string {
+		rows, err := conn.QueryContext(ctx, q)
+		if err != nil {
+			t.Fatalf("query failed: %v", err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			out = append(out, s)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows: %v", err)
+		}
+		return out
+	}
+
+	for _, chk := range checks {
+		want := queryLines(seqConn, chk.query)
+		got := queryLines(baseConn, chk.query)
+		if len(want) != len(got) {
+			t.Errorf("%s count mismatch: sequential=%d baseline=%d", chk.name, len(want), len(got))
+			continue
+		}
+		for i := range want {
+			if want[i] != got[i] {
+				t.Errorf("%s[%d] mismatch:\n  seq:  %s\n  base: %s", chk.name, i, want[i], got[i])
+				break
+			}
+		}
+	}
+
+	// Verify seed tables have identical row counts.
+	for _, tbl := range []string{
+		"abyssal_family_weights",
+		"kill_archive_restore_state",
+		"kill_feed_backfill_state",
+		"kill_stats_rebuild_state",
+		"market_baskets",
+		"market_basket_items",
+	} {
+		var seqN, baseN int
+		if err := seqConn.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+tbl).Scan(&seqN); err != nil {
+			t.Fatalf("seq count %s: %v", tbl, err)
+		}
+		if err := baseConn.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+tbl).Scan(&baseN); err != nil {
+			t.Fatalf("base count %s: %v", tbl, err)
+		}
+		if seqN != baseN || seqN == 0 {
+			t.Errorf("seed table %s row count mismatch: seq=%d base=%d", tbl, seqN, baseN)
+		}
+	}
+}

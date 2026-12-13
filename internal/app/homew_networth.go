@@ -13,7 +13,7 @@ import (
 
 func init() {
 	registerHomeWidget(homeWidgetDef{
-		ID: widgetNetWorth, Title: "Net Worth", Category: wcatMoney, Feature: "networth", Href: "/wallet/",
+		ID: widgetNetWorth, Title: "Net Worth", Category: wcatMoney, Feature: "networth", Href: "/wallet/", HrefRequires: "wallet",
 		Description: "Wallets, assets and buy-order escrow across your characters, and how the total has moved.",
 		Default:     wSize{1, 2},
 		Forms: []homeWidgetForm{

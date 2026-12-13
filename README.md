@@ -4,7 +4,7 @@ EveSynapse is a lightweight and fast, yet comprehensive and powerful all-in-one 
 
 The modernization is developed by natemsz (Nate / IGN: Burzrujat), rewriting the original Python-based closed-source app module by module in Go. All modules have been rewritten as of November 12th, 2026. Built in the hopes it might be useful to the players of this game that holds a special place in my heart and other third party developers for their own projects.
 
-EveSynapse is based on the 2013 project originally developed by natemsz, element, and j0ker (Rest in peace Matt. See you on the other side of the Eve Gate). Without them, the original project would not have been possible and this rewrite would not exist. While they have not contributed to the modernization, their work was critically important to both it's development and to my skills as a developer today. 
+EveSynapse is based on the 2013 project originally developed by natemsz, element, and j0ker (Rest in peace Matt. See you on the other side of the Eve Gate). Without them, the original project would not have been possible and this rewrite would not exist. While they have not contributed to the modernization, their work was critically important to both its development and to my skills as a developer today. 
 
 Special thanks to Sahir and ado for helping me fix my own mistakes and answering questions, and to Marti for putting up with me and my constant requests to test out features.
 
@@ -51,9 +51,9 @@ This is a human-built project built for other humans, and a labor of love.
   generated against pgx
 - **goccy/go-json**: JSON outside the swarm signing paths,
   which stay on the standard library so signed bytes are stable
-- **klauspost/compress**: gzip response compression (gzhttp),
-  zstd for stored kill details, and brotli for precompressed
-  static assets
+- **klauspost/compress**: gzip response compression (gzhttp)
+  and zstd for stored kill details
+- **andybalholm/brotli**: brotli for precompressed static assets
 - **golang.org/x/oauth2**: EVE SSO authorization-code flow
 - **github.com/golang-jwt/jwt/v5**: SSO access-token verification
   against CCP's JWKS (issuer `login.eveonline.com`)
@@ -93,7 +93,8 @@ flowchart TD
     esi["ESI<br/>game data"]
     zkill["zKillboard<br/>new kills"]
     everef["EVE Ref<br/>past kills"]
-    fuzz["Fuzzwork<br/>static data,<br/>fallback prices"]
+    sde["CCP SDE API<br/>static data"]
+    fuzz["Fuzzwork<br/>fallback prices"]
     swarm["Swarm peers<br/>optional"]
     model["Model provider<br/>optional"]
   end

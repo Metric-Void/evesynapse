@@ -53,6 +53,9 @@ func TestHomeWidgetDeclarationsHoldTheirContract(t *testing.T) {
 		if def.Requires != "" && len(registeredModules) > 0 && !moduleCompiledIn(def.Requires) {
 			t.Errorf("widget %q requires module %q, which no module declares", id, def.Requires)
 		}
+		if def.HrefRequires != "" && len(registeredModules) > 0 && !moduleCompiledIn(def.HrefRequires) {
+			t.Errorf("widget %q Href requires module %q, which no module declares", id, def.HrefRequires)
+		}
 		if !def.Allows(def.Default) {
 			t.Errorf("widget %q default %s is not one of its sizes", id, def.Default)
 		}
