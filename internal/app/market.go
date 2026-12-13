@@ -548,9 +548,9 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 		if !anon {
 			app.foresightOpened(ctx, userID, foresightMarketView(typeID))
 		}
-		viewer, scope, characters := app.tradeViewerForRequest(ctx, q)
+		viewer, feeSel, characters := app.tradeFeeViewerForRequest(ctx, q)
 		if !anon {
-			sel := buildScopeSelector(characters, scope, func(s string) string {
+			sel := buildTradeFeeAssetSelector(characters, feeSel, tradeFeeInfoForPath("/market/"), func(s string) string {
 				v := url.Values{}
 				v.Set("type", strconv.FormatInt(typeID, 10))
 				v.Set("region", strconv.FormatInt(view.Region, 10))
@@ -571,7 +571,7 @@ func (app *Application) handleMarket(w http.ResponseWriter, r *http.Request) {
 			data.Error = "Market data unavailable right now. Please try again shortly."
 		} else {
 			view.Item = item
-			view.Item.ScopeParam = scope.param()
+			view.Item.ScopeParam = feeSel.param()
 			// The item view shares with its card; it names no
 			// canonical, since /market/ alone is not this view.
 			regionName, _ := app.marketRegionName(ctx, view.Region)

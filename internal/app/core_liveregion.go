@@ -81,8 +81,8 @@ func (app *Application) handleMarketHistoryFragment(w http.ResponseWriter, r *ht
 	app.vizSetup(ctx, item, q.Get("range"))
 	// The poll URL carries the page's scope, so the re-rendered
 	// section quotes the same viewer as the page.
-	viewer, scope, _ := app.tradeViewerForRequest(ctx, q)
-	item.ScopeParam = scope.param()
+	viewer, feeSel, _ := app.tradeFeeViewerForRequest(ctx, q)
+	item.ScopeParam = feeSel.param()
 	app.attachHistory(ctx, item, typeID, regionID, app.userID(ctx), viewer)
 	app.renderFragment(w, "market.html", "history-section", item)
 }
@@ -113,8 +113,8 @@ func (app *Application) handleMarketTraderFragment(w http.ResponseWriter, r *htt
 	app.vizSetup(ctx, item, q.Get("range"))
 	// The poll URL carries the page's scope, so the re-rendered
 	// margin quotes the same viewer as the page.
-	viewer, scope, _ := app.tradeViewerForRequest(ctx, q)
-	item.ScopeParam = scope.param()
+	viewer, feeSel, _ := app.tradeFeeViewerForRequest(ctx, q)
+	item.ScopeParam = feeSel.param()
 	app.attachHistory(ctx, item, typeID, regionID, app.userID(ctx), viewer)
 	app.renderFragment(w, "market.html", "trader-section", item)
 }
