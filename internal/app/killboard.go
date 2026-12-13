@@ -641,6 +641,7 @@ type killAttackerRow struct {
 type killPageView struct {
 	Row           killRow
 	ShipGroup     string
+	ShipLinkHref  string // /items/type/<id>/ when the victim type is a player-ownable item
 	Damage        string
 	Points        int32
 	ValueFull     string
@@ -741,8 +742,15 @@ func (app *Application) killPageFor(ctx context.Context, names *killNames, k db.
 		}
 		v.Coverage = int(float64(k.ValueCoverage.Float64)*100 + 0.5)
 	}
-	if g, err := app.queries.ListTypeGroupNames(ctx, []int64{k.ShipTypeID}); err == nil && len(g) == 1 {
-		v.ShipGroup = g[0].Name
+	if t, err := app.queries.GetSDEType(ctx, k.ShipTypeID); err == nil {
+		catID := int64(-1)
+		if grp, gerr := app.queries.GetSDEGroup(ctx, t.GroupID); gerr == nil {
+			v.ShipGroup = grp.Name
+			catID = grp.CategoryID
+		}
+		if itemCanHaveContracts(t, catID) {
+			v.ShipLinkHref = "/items/type/" + idString(k.ShipTypeID) + "/"
+		}
 	}
 	if payload, err := app.queries.GetKillDetail(ctx, k.KillmailID); err == nil {
 		if km, ok := decodeKillDetail(payload); ok {

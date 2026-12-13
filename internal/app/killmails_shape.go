@@ -492,6 +492,46 @@ func (app *Application) shapeKillmails(ctx context.Context, r *http.Request, vie
 		clearVals.Set("scope", scope)
 	}
 	view.ClearHref = withQuery(view.BasePath, clearVals)
+	// Suppress item-database links for non-item or unpublished victim
+	// types (e.g. NPC pirate strongholds in SDE category 11 Entity) in
+	// one batched query, matching killPageFor's itemCanHaveContracts rule.
+	if len(shown) > 0 && app.pool != nil {
+		seenShip := make(map[int64]bool, len(shown))
+		shipIDs := make([]int64, 0, len(shown))
+		for _, row := range shown {
+			if row.ShipTypeID > 0 && !seenShip[row.ShipTypeID] {
+				seenShip[row.ShipTypeID] = true
+				shipIDs = append(shipIDs, row.ShipTypeID)
+			}
+		}
+		if len(shipIDs) > 0 {
+			rows, qerr := app.pool.Query(ctx,
+				`SELECT t.type_id, t.group_id, t.market_group_id, t.published, COALESCE(g.category_id, -1)
+				 FROM sde_types t
+				 LEFT JOIN sde_groups g ON g.group_id = t.group_id
+				 WHERE t.type_id = ANY($1::bigint[])`,
+				shipIDs,
+			)
+			if qerr == nil {
+				noLink := make(map[int64]bool)
+				for rows.Next() {
+					var t db.SdeType
+					var catID int64
+					if err := rows.Scan(&t.TypeID, &t.GroupID, &t.MarketGroupID, &t.Published, &catID); err == nil {
+						if !itemCanHaveContracts(t, catID) {
+							noLink[t.TypeID] = true
+						}
+					}
+				}
+				rows.Close()
+				for i := range shown {
+					if noLink[shown[i].ShipTypeID] {
+						shown[i].ShipNoLink = true
+					}
+				}
+			}
+		}
+	}
 	view.Total = len(view.Rows)
 	view.Rows = shown
 	view.ShownDestroyed = iskCompact(shownDest)
