@@ -305,7 +305,7 @@ func TestSchemaBaselineMatchesSequentialSteps(t *testing.T) {
 		query string
 	}{
 		{
-			name: "extensions",
+			name:  "extensions",
 			query: `SELECT extname FROM pg_extension ORDER BY extname`,
 		},
 		{
@@ -366,7 +366,7 @@ func TestSchemaBaselineMatchesSequentialSteps(t *testing.T) {
 				ORDER BY c.relname, t.tgname`,
 		},
 		{
-			name: "schema_migrations",
+			name:  "schema_migrations",
 			query: `SELECT version::text || ':' || name FROM schema_migrations ORDER BY version`,
 		},
 	}
