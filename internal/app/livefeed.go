@@ -44,10 +44,18 @@ const liveFeedHeartbeat = 30 * time.Second
 // reconnects after a dropped stream.
 const liveFeedRetry = 5 * time.Second
 
+// maxLiveFeedPerIP is a generous per-IP cap on concurrent SSE streams
+// per hub so one host cannot exhaust all global subscriber slots.
+const maxLiveFeedPerIP = 20
+
+// maxMarketBookWorkers bounds concurrent publishMarketBook goroutines.
+const maxMarketBookWorkers = 8
+
 // killLiveSub is one kill-stream subscriber: its channel and the
 // scope it asked for. An empty kind streams every public kill.
 type killLiveSub struct {
 	ch   chan []byte
+	ip   string
 	kind string // "", "system", "region", "ship", "character", "corporation", "alliance"
 	id   int64
 	big  bool
@@ -64,6 +72,7 @@ type killLiveSub struct {
 type killLiveHub struct {
 	mu   sync.Mutex
 	subs map[*killLiveSub]struct{}
+	byIP map[string]int
 	// statsDirty holds the entity boards with an open stream whose
 	// stored stats a kill fold changed since the last stats event;
 	// lastStats is the last global stats frame sent, so an unchanged
@@ -79,26 +88,49 @@ func (h *killLiveHub) count() int {
 }
 
 func (h *killLiveHub) subscribe(kind string, id int64, big, solo bool, filter *killStreamFilter) (*killLiveSub, bool) {
+	return h.subscribeFrom("", kind, id, big, solo, filter)
+}
+
+func (h *killLiveHub) subscribeFrom(ip, kind string, id int64, big, solo bool, filter *killStreamFilter) (*killLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.subs) >= maxLiveFeedSubscribers {
 		return nil, false
 	}
+	if ip != "" && h.byIP[ip] >= maxLiveFeedPerIP {
+		return nil, false
+	}
 	if h.subs == nil {
 		h.subs = make(map[*killLiveSub]struct{})
 	}
-	sub := &killLiveSub{ch: make(chan []byte, liveFeedChanCap), kind: kind, id: id, big: big, solo: solo, filter: filter}
+	sub := &killLiveSub{ch: make(chan []byte, liveFeedChanCap), ip: ip, kind: kind, id: id, big: big, solo: solo, filter: filter}
 	if filter != nil {
 		sub.minValue = filter.f.minValue()
 	}
 	h.subs[sub] = struct{}{}
+	if ip != "" {
+		if h.byIP == nil {
+			h.byIP = make(map[string]int)
+		}
+		h.byIP[ip]++
+	}
 	return sub, true
 }
 
 func (h *killLiveHub) unsubscribe(sub *killLiveSub) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, ok := h.subs[sub]; !ok {
+		return
+	}
 	delete(h.subs, sub)
+	if sub.ip != "" {
+		if n := h.byIP[sub.ip] - 1; n <= 0 {
+			delete(h.byIP, sub.ip)
+		} else {
+			h.byIP[sub.ip] = n
+		}
+	}
 }
 
 // killMatchesScope reports whether kill k belongs on a stream scoped
@@ -441,6 +473,7 @@ type marketLiveKey struct {
 // marketLiveSub is one market-stream subscriber.
 type marketLiveSub struct {
 	ch  chan []byte
+	ip  string
 	key marketLiveKey
 }
 
@@ -448,25 +481,38 @@ type marketLiveSub struct {
 // so a region refresh only wakes the subscribers watching one of its
 // types.
 type marketLiveHub struct {
-	mu    sync.Mutex
-	byKey map[marketLiveKey]map[*marketLiveSub]struct{}
+	mu           sync.Mutex
+	byKey        map[marketLiveKey]map[*marketLiveSub]struct{}
+	byIP         map[string]int
+	bookPending  map[marketLiveKey]bool
+	bookInFlight map[marketLiveKey]bool
+	bookWorkers  int
 }
 
-func (h *marketLiveHub) subscribe(regionID, typeID int64) (*marketLiveSub, bool) {
+func (h *marketLiveHub) subscribeFrom(ip string, regionID, typeID int64) (*marketLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.countLocked() >= maxLiveFeedSubscribers {
+		return nil, false
+	}
+	if ip != "" && h.byIP[ip] >= maxLiveFeedPerIP {
 		return nil, false
 	}
 	if h.byKey == nil {
 		h.byKey = make(map[marketLiveKey]map[*marketLiveSub]struct{})
 	}
 	key := marketLiveKey{regionID: regionID, typeID: typeID}
-	sub := &marketLiveSub{ch: make(chan []byte, liveFeedChanCap), key: key}
+	sub := &marketLiveSub{ch: make(chan []byte, liveFeedChanCap), ip: ip, key: key}
 	if h.byKey[key] == nil {
 		h.byKey[key] = make(map[*marketLiveSub]struct{})
 	}
 	h.byKey[key][sub] = struct{}{}
+	if ip != "" {
+		if h.byIP == nil {
+			h.byIP = make(map[string]int)
+		}
+		h.byIP[ip]++
+	}
 	return sub, true
 }
 
@@ -481,10 +527,22 @@ func (h *marketLiveHub) countLocked() int {
 func (h *marketLiveHub) unsubscribe(sub *marketLiveSub) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if subs, ok := h.byKey[sub.key]; ok {
-		delete(subs, sub)
-		if len(subs) == 0 {
-			delete(h.byKey, sub.key)
+	subs, ok := h.byKey[sub.key]
+	if !ok {
+		return
+	}
+	if _, present := subs[sub]; !present {
+		return
+	}
+	delete(subs, sub)
+	if len(subs) == 0 {
+		delete(h.byKey, sub.key)
+	}
+	if sub.ip != "" {
+		if n := h.byIP[sub.ip] - 1; n <= 0 {
+			delete(h.byIP, sub.ip)
+		} else {
+			h.byIP[sub.ip] = n
 		}
 	}
 }
@@ -616,7 +674,7 @@ func (app *Application) handleKillStream(w http.ResponseWriter, r *http.Request)
 	if f.filtering() {
 		filter = &killStreamFilter{f: f, kind: kind, id: id, sde: app.killSDE(r.Context())}
 	}
-	sub, ok := app.killLive.subscribe(kind, id, big, solo, filter)
+	sub, ok := app.killLive.subscribeFrom(clientAddr(r), kind, id, big, solo, filter)
 	if !ok {
 		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
 		return
@@ -646,7 +704,7 @@ func (app *Application) handleMarketStream(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "A type is required.", http.StatusBadRequest)
 		return
 	}
-	sub, ok := app.marketLive.subscribe(regionID, typeID)
+	sub, ok := app.marketLive.subscribeFrom(clientAddr(r), regionID, typeID)
 	if !ok {
 		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
 		return
@@ -659,6 +717,7 @@ func (app *Application) handleMarketStream(w http.ResponseWriter, r *http.Reques
 // the hub region it watches.
 type heatLiveSub struct {
 	ch       chan []byte
+	ip       string
 	regionID int64
 }
 
@@ -669,26 +728,46 @@ type heatLiveSub struct {
 type heatLiveHub struct {
 	mu   sync.Mutex
 	subs map[*heatLiveSub]struct{}
+	byIP map[string]int
 }
 
-func (h *heatLiveHub) subscribe(regionID int64) (*heatLiveSub, bool) {
+func (h *heatLiveHub) subscribeFrom(ip string, regionID int64) (*heatLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.subs) >= maxLiveFeedSubscribers {
 		return nil, false
 	}
+	if ip != "" && h.byIP[ip] >= maxLiveFeedPerIP {
+		return nil, false
+	}
 	if h.subs == nil {
 		h.subs = make(map[*heatLiveSub]struct{})
 	}
-	sub := &heatLiveSub{ch: make(chan []byte, liveFeedChanCap), regionID: regionID}
+	sub := &heatLiveSub{ch: make(chan []byte, liveFeedChanCap), ip: ip, regionID: regionID}
 	h.subs[sub] = struct{}{}
+	if ip != "" {
+		if h.byIP == nil {
+			h.byIP = make(map[string]int)
+		}
+		h.byIP[ip]++
+	}
 	return sub, true
 }
 
 func (h *heatLiveHub) unsubscribe(sub *heatLiveSub) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, ok := h.subs[sub]; !ok {
+		return
+	}
 	delete(h.subs, sub)
+	if sub.ip != "" {
+		if n := h.byIP[sub.ip] - 1; n <= 0 {
+			delete(h.byIP, sub.ip)
+		} else {
+			h.byIP[sub.ip] = n
+		}
+	}
 }
 
 // publish sends one sweep event to the streams on regionID. A full
@@ -730,7 +809,7 @@ func (app *Application) handleHeatStream(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "A region is required.", http.StatusBadRequest)
 		return
 	}
-	sub, ok := app.heatLive.subscribe(regionID)
+	sub, ok := app.heatLive.subscribeFrom(clientAddr(r), regionID)
 	if !ok {
 		http.Error(w, "Too many live feeds are open right now. Try again shortly.", http.StatusServiceUnavailable)
 		return
@@ -747,10 +826,60 @@ func (app *Application) handleHeatStream(w http.ResponseWriter, r *http.Request)
 // so there is one live render path. It does nothing when no
 // subscriber waits, so a region refresh with no viewers costs nothing.
 func (app *Application) publishMarketStatRow(row db.MarketRegionStat) {
-	if !app.marketLive.hasSubscriber(row.RegionID, row.TypeID) {
+	h := &app.marketLive
+	key := marketLiveKey{regionID: row.RegionID, typeID: row.TypeID}
+	h.mu.Lock()
+	if len(h.byKey[key]) == 0 {
+		h.mu.Unlock()
 		return
 	}
-	go app.publishMarketBook(row.RegionID, row.TypeID)
+	if h.bookPending == nil {
+		h.bookPending = make(map[marketLiveKey]bool)
+	}
+	h.bookPending[key] = true
+	spawn := false
+	if h.bookWorkers < maxMarketBookWorkers {
+		h.bookWorkers++
+		spawn = true
+	}
+	h.mu.Unlock()
+	if spawn {
+		go app.drainMarketBooks()
+	}
+}
+
+func (app *Application) drainMarketBooks() {
+	h := &app.marketLive
+	for {
+		h.mu.Lock()
+		var next marketLiveKey
+		found := false
+		for k := range h.bookPending {
+			if h.bookInFlight[k] {
+				continue
+			}
+			delete(h.bookPending, k)
+			if h.bookInFlight == nil {
+				h.bookInFlight = make(map[marketLiveKey]bool)
+			}
+			h.bookInFlight[k] = true
+			next = k
+			found = true
+			break
+		}
+		if !found {
+			h.bookWorkers--
+			h.mu.Unlock()
+			return
+		}
+		h.mu.Unlock()
+
+		app.publishMarketBook(next.regionID, next.typeID)
+
+		h.mu.Lock()
+		delete(h.bookInFlight, next)
+		h.mu.Unlock()
+	}
 }
 
 // marketBookEvent is the payload of a book event: the stored top

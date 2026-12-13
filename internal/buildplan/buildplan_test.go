@@ -710,3 +710,63 @@ func TestPlanBuyVsBuildIncludesJobFeesAndOptimalChildren(t *testing.T) {
 		t.Errorf("root BvBDelta = %v, want %v", res.Root.BvBDelta, 250-wantRootBuild)
 	}
 }
+
+func TestPlanDiamondDAGNoFalseCycleAndTrueCycle(t *testing.T) {
+	// Diamond DAG:
+	//   3001 Hull  <- 1x PartA(3002) + 1x PartB(3003)
+	//   3002 PartA <- 2x SharedSub(3004)
+	//   3003 PartB <- 3x SharedSub(3004)
+	//   3004 SharedSub <- 5x Mineral(34)
+	src := fixturePlannerSource{
+		3001: {BlueprintTypeID: 4001, ProductTypeID: 3001, ProductQuantity: 1, TimeSeconds: 600,
+			Materials: []Material{{TypeID: 3002, Quantity: 1}, {TypeID: 3003, Quantity: 1}}},
+		3002: {BlueprintTypeID: 4002, ProductTypeID: 3002, ProductQuantity: 1, TimeSeconds: 300,
+			Materials: []Material{{TypeID: 3004, Quantity: 2}}},
+		3003: {BlueprintTypeID: 4003, ProductTypeID: 3003, ProductQuantity: 1, TimeSeconds: 300,
+			Materials: []Material{{TypeID: 3004, Quantity: 3}}},
+		3004: {BlueprintTypeID: 4004, ProductTypeID: 3004, ProductQuantity: 1, TimeSeconds: 120,
+			Materials: []Material{{TypeID: 34, Quantity: 5}}},
+		1007: {BlueprintTypeID: 2006, ProductTypeID: 1007, ProductQuantity: 1, TimeSeconds: 10,
+			Materials: []Material{{TypeID: 1008, Quantity: 1}}},
+		1008: {BlueprintTypeID: 2007, ProductTypeID: 1008, ProductQuantity: 1, TimeSeconds: 10,
+			Materials: []Material{{TypeID: 1007, Quantity: 1}}},
+	}
+	prices := map[int64]esi.MarketPrice{34: {AveragePrice: 10}}
+
+	res, err := Build(src, 3001, Input{Runs: 1, Prices: prices})
+	if err != nil {
+		t.Fatalf("Build diamond: %v", err)
+	}
+	root := res.Root
+	sharedNodes := 0
+	Walk(root, func(n *Node) {
+		if n.Cycle {
+			t.Errorf("unexpected false cycle on type %d", n.TypeID)
+		}
+		if n.TypeID == 3004 {
+			sharedNodes++
+			if n.Blueprint == nil {
+				t.Errorf("shared sub-blueprint 3004 was not expanded as a build node")
+			}
+		}
+	})
+	if sharedNodes != 2 {
+		t.Fatalf("expected shared sub-blueprint 3004 to be built twice in diamond DAG, got %d", sharedNodes)
+	}
+
+	// True cycle: 1007 -> 1008 -> 1007 must still set Cycle = true.
+	cycRes, err := Build(src, 1007, Input{Runs: 1, Prices: prices})
+	if err != nil {
+		t.Fatalf("Build cycle: %v", err)
+	}
+	cycRoot := cycRes.Root
+	sawCycle := false
+	Walk(cycRoot, func(n *Node) {
+		if n.TypeID == 1007 && n.Cycle {
+			sawCycle = true
+		}
+	})
+	if !sawCycle {
+		t.Fatal("expected true cycle 1007 -> 1008 -> 1007 to mark Cycle = true")
+	}
+}

@@ -147,3 +147,27 @@ func TestReactionMath(t *testing.T) {
 	near("days of volume", d.DaysOfVolume, 2)
 	near("share of 7d %", d.ShareOf7dPct, 2.0/7*100)
 }
+
+func TestCapRunsAndMakespanLargeInt64(t *testing.T) {
+	// Zero/negative TimeSeconds or tf must return without hanging.
+	f := &Formula{TimeSeconds: 0, MaxRuns: 50}
+	if got := capRuns(f, 1.0, 3600); got != 50 {
+		t.Fatalf("capRuns(TimeSeconds=0) = %d, want 50", got)
+	}
+	f2 := &Formula{TimeSeconds: 180, MaxRuns: 50}
+	if got := capRuns(f2, 0, 3600); got != 50 {
+		t.Fatalf("capRuns(tf=0) = %d, want 50", got)
+	}
+
+	// Makespan comparator must handle >math.MaxInt32 differences cleanly.
+	p := &Plan{
+		Reacted: []int64{1, 2},
+		Nodes: map[int64]*Node{
+			1: {Depth: 0, Jobs: []Job{{Count: 1, Seconds: 5_000_000_000}}},
+			2: {Depth: 0, Jobs: []Job{{Count: 1, Seconds: 100}}},
+		},
+	}
+	if got := Makespan(p, 2, InOrder); got != 5_000_000_000 {
+		t.Fatalf("Makespan = %d, want 5000000000", got)
+	}
+}

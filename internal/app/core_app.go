@@ -856,6 +856,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	// throttled per address (core_throttle.go).
 	pageThrottle, _ := app.anonThrottles()
 	anonPages := app.throttleAnon(pageThrottle)
+	authStart := app.throttleAnon(newAnonThrottle(20, 10))
 	r.Use(requestLogger)
 	r.Use(app.countRequests)
 	r.Use(middleware.Recoverer)
@@ -945,8 +946,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Get("/report", app.handleReport)
 	r.Get("/report/", app.handleReport)
 	r.Get("/auth/link", app.handleLinkChoose)
-	r.Get("/auth/eve", app.handleEVELogin)
-	r.Get("/auth/login", app.handleEVELoginIdentity)
+	r.With(authStart).Get("/auth/eve", app.handleEVELogin)
+	r.With(authStart).Get("/auth/login", app.handleEVELoginIdentity)
 	// A Fleets sign-in with no account and no permissions
 	// (verified_pilots.go).
 	r.With(anonPages).Get("/auth/pilot", app.handlePilotSignIn)

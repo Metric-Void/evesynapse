@@ -13,6 +13,7 @@ package inteltag
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -62,9 +63,10 @@ func Tokenize(text string) []Token {
 		}
 		var tail []Token
 		for e > s && strings.ContainsRune(",;:!?)]", rune(text[e-1])) {
-			tail = append([]Token{{e - 1, e, text[e-1 : e]}}, tail...)
+			tail = append(tail, Token{e - 1, e, text[e-1 : e]})
 			e--
 		}
+		slices.Reverse(tail)
 		if e > s {
 			out = append(out, Token{s, e, text[s:e]})
 		}
@@ -165,11 +167,7 @@ func Features(toks []Token, lex Lexicon) [][]string {
 	if lex != nil {
 		for i := range n {
 			for m := 1; m <= 4 && i+m <= n; m++ {
-				parts := make([]string, m)
-				for k := 0; k < m; k++ {
-					parts[k] = words[i+k]
-				}
-				phrase := strings.Join(parts, " ")
+				phrase := strings.Join(words[i:i+m], " ")
 				if phrase == "" {
 					continue
 				}
@@ -222,7 +220,7 @@ func (m *Model) Decode(feats [][]string) []int {
 	for t, fs := range feats {
 		e := make([]float64, L)
 		for _, f := range fs {
-			if w, ok := m.W[f]; ok {
+			if w, ok := m.W[f]; ok && len(w) >= L {
 				for l := range e {
 					e[l] += float64(w[l])
 				}
@@ -237,7 +235,7 @@ func (m *Model) Decode(feats [][]string) []int {
 // scores, under the model's transitions.
 func (m *Model) DecodeScores(emit [][]float64) []int {
 	n, L := len(emit), len(m.Labels)
-	if n == 0 {
+	if n == 0 || L == 0 || len(m.Trans) <= L {
 		return nil
 	}
 	score := make([][]float64, n)

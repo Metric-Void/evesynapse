@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -129,8 +130,28 @@ func (h TokenHistory) Tokens(ctx context.Context, r *http.Request) []string {
 	return VerifyTokens(secret, c.Value)
 }
 
+// RequestIsSecure reports whether r arrived over HTTPS (directly or
+// via a loopback reverse proxy setting X-Forwarded-Proto: https).
+func RequestIsSecure(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer := net.ParseIP(host)
+	if peer == nil || !peer.IsLoopback() {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]), "https")
+}
+
 // write stores tokens, capped, as the signed cookie.
-func (h TokenHistory) write(ctx context.Context, w http.ResponseWriter, tokens []string) {
+func (h TokenHistory) write(ctx context.Context, w http.ResponseWriter, r *http.Request, tokens []string) {
 	if len(tokens) > h.Cap {
 		tokens = tokens[:h.Cap]
 	}
@@ -145,6 +166,7 @@ func (h TokenHistory) write(ctx context.Context, w http.ResponseWriter, tokens [
 		Path:     "/",
 		MaxAge:   int(h.TTL / time.Second),
 		HttpOnly: true,
+		Secure:   RequestIsSecure(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -158,7 +180,7 @@ func (h TokenHistory) Remember(ctx context.Context, w http.ResponseWriter, r *ht
 			tokens = append(tokens, t)
 		}
 	}
-	h.write(ctx, w, tokens)
+	h.write(ctx, w, r, tokens)
 }
 
 // Forget drops tok from the history cookie.
@@ -169,7 +191,7 @@ func (h TokenHistory) Forget(ctx context.Context, w http.ResponseWriter, r *http
 			tokens = append(tokens, t)
 		}
 	}
-	h.write(ctx, w, tokens)
+	h.write(ctx, w, r, tokens)
 }
 
 // Has reports whether the request's verified history holds tok: the

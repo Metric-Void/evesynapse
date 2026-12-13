@@ -316,6 +316,18 @@ type Result struct {
 // OK reports whether the push service took the message.
 func (r Result) OK() bool { return r.Status >= 200 && r.Status < 300 }
 
+// CheckRedirect re-validates AllowedEndpoint on every redirect hop
+// so a push endpoint cannot redirect to an internal or unapproved host.
+func CheckRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !AllowedEndpoint(req.URL.String()) {
+		return errors.New("redirect target is not a known browser push service")
+	}
+	return nil
+}
+
 // Send encrypts payload for sub and posts it. ttl is how long the
 // push service may hold it for a browser that is offline. An error is
 // a request that could not be made; a push service's refusal is in
@@ -340,7 +352,18 @@ func Send(ctx context.Context, client *http.Client, v *VAPID, sub Subscription, 
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("TTL", strconv.Itoa(int(ttl/time.Second)))
 	req.Header.Set("Authorization", auth)
-	resp, err := client.Do(req)
+	sendClient := *client
+	prevCheck := client.CheckRedirect
+	sendClient.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if err := CheckRedirect(r, via); err != nil {
+			return err
+		}
+		if prevCheck != nil {
+			return prevCheck(r, via)
+		}
+		return nil
+	}
+	resp, err := sendClient.Do(req)
 	if err != nil {
 		return Result{}, err
 	}

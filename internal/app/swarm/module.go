@@ -222,10 +222,11 @@ var Module = module.Module{
 		// signature-gated, the other endpoints bearer-gated by the
 		// shared secret. No session middleware: instances are not
 		// browsers.
-		r.Get("/swarm/members", h((*Mod).HandleSwarmMembers))
-		r.Post("/swarm/pull", h((*Mod).HandleSwarmPull))
-		r.Get("/swarm/warms", h((*Mod).HandleSwarmWarms))
-		r.Post("/swarm/seed/register", h((*Mod).HandleSwarmSeedRegister))
+		swarmAPI := r.With(swarmRateLimitMiddleware())
+		swarmAPI.Get("/swarm/members", h((*Mod).HandleSwarmMembers))
+		swarmAPI.Post("/swarm/pull", h((*Mod).HandleSwarmPull))
+		swarmAPI.Get("/swarm/warms", h((*Mod).HandleSwarmWarms))
+		swarmAPI.Post("/swarm/seed/register", h((*Mod).HandleSwarmSeedRegister))
 	},
 }
 

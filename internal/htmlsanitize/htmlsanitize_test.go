@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var sanitizedTagPattern = regexp.MustCompile(`<(/?)([a-z0-9]+)[^>]*>`)
@@ -270,5 +271,28 @@ func TestEVEColorTag(t *testing.T) {
 	want := `<font color="#a620aa">CEO</font> dark <b>xy</b>`
 	if got != want {
 		t.Errorf("Title colour tags:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestSanitizeAdversarialLinearTime(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"unclosed_lt_a", strings.Repeat("<a", 50000)},
+		{"unclosed_lt_a_quoted", strings.Repeat(`<a "`, 50000) + ">"},
+		{"deep_open_and_stray_close", strings.Repeat("<div>", 20000) + strings.Repeat("</span>", 20000)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+			out := string(Sanitize(tc.input))
+			if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+				t.Fatalf("%s took %v (possible quadratic blowup)", tc.name, elapsed)
+			}
+			if strings.Contains(out, "<script") {
+				t.Fatalf("%s unexpectedly contained script tag", tc.name)
+			}
+		})
 	}
 }

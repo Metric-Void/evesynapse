@@ -55,6 +55,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -186,7 +187,46 @@ func updateAPIBase() string {
 // an error: it may carry the update channel, and updating from
 // the wrong channel is worse than not updating.
 func loadInstallEnv(target string) error {
-	return dotenv.Load(filepath.Join(filepath.Dir(target), ".env"))
+	return dotenv.LoadFiltered(filepath.Join(filepath.Dir(target), ".env"), func(key string) bool {
+		return strings.HasPrefix(key, "EVESYNAPSE_UPDATE_")
+	})
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validateUpdateURL(u *url.URL) error {
+	if u == nil {
+		return errors.New("missing update URL")
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		if isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("refusing insecure HTTP update URL %q; HTTPS is required", u.String())
+	default:
+		return fmt.Errorf("unsupported update URL scheme %q", u.Scheme)
+	}
+}
+
+func newUpdateHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return validateUpdateURL(req.URL)
+		},
+	}
 }
 
 // releaseManifest is the per-arch pointer published with each
@@ -330,11 +370,14 @@ func compareVersions(a, b string) int {
 			return 1
 		}
 	}
-	switch preA, preB := versionIsPrerelease(a), versionIsPrerelease(b); {
-	case preA && !preB:
+	preA, preB := versionPrerelease(a), versionPrerelease(b)
+	switch {
+	case preA != "" && preB == "":
 		return -1
-	case !preA && preB:
+	case preA == "" && preB != "":
 		return 1
+	case preA != "" && preB != "":
+		return comparePrerelease(preA, preB)
 	}
 	return 0
 }
@@ -342,7 +385,47 @@ func compareVersions(a, b string) int {
 // versionIsPrerelease reports whether v names a development
 // build: anything carrying a "-suffix" after its number.
 func versionIsPrerelease(v string) bool {
-	return strings.Contains(strings.TrimSpace(v), "-")
+	return versionPrerelease(v) != ""
+}
+
+func versionPrerelease(v string) string {
+	v = strings.TrimSpace(v)
+	if i := strings.IndexByte(v, '-'); i >= 0 {
+		return v[i+1:]
+	}
+	return ""
+}
+
+func comparePrerelease(a, b string) int {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		na, errA := strconv.Atoi(pa[i])
+		nb, errB := strconv.Atoi(pb[i])
+		switch {
+		case errA == nil && errB == nil:
+			if na < nb {
+				return -1
+			}
+			return 1
+		case errA == nil:
+			return -1
+		case errB == nil:
+			return 1
+		default:
+			return strings.Compare(pa[i], pb[i])
+		}
+	}
+	switch {
+	case len(pa) < len(pb):
+		return -1
+	case len(pa) > len(pb):
+		return 1
+	default:
+		return 0
+	}
 }
 
 func versionParts(v string) []int {
@@ -383,7 +466,7 @@ type gitlabRelease struct {
 // keeps a misbehaving server from walking the updater forever.
 func listReleases(ctx context.Context) ([]gitlabRelease, error) {
 	project := url.PathEscape(updateProject())
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := newUpdateHTTPClient(30 * time.Second)
 	var all []gitlabRelease
 	for page := 1; page <= 10; page++ {
 		apiURL := fmt.Sprintf("%s/projects/%s/releases?per_page=100&page=%d", updateAPIBase(), project, page)
@@ -589,7 +672,7 @@ func githubReleaseAssets(ctx context.Context, arch string, dev bool) (manifestUR
 	}
 	req.Header.Set("User-Agent", "EveSynapse-Updater")
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := newUpdateHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", "", err
@@ -702,7 +785,7 @@ func forgejoReleaseAssets(ctx context.Context, arch string, dev bool) (manifestU
 		return "", "", "", err
 	}
 	req.Header.Set("User-Agent", "EveSynapse-Updater")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := newUpdateHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", "", err
@@ -834,7 +917,7 @@ func fetchReleaseFile(ctx context.Context, fileURL string, limit int64) ([]byte,
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "EveSynapse-Updater")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := newUpdateHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -905,7 +988,7 @@ func releaseFileExists(ctx context.Context, fileURL string) bool {
 		return false
 	}
 	req.Header.Set("User-Agent", "EveSynapse-Updater")
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := newUpdateHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return false
@@ -1180,7 +1263,7 @@ func runUpdate(current, target string, args []string, stdout, stderr io.Writer) 
 	// the dev branch releases (tags ending in -dev). Everything
 	// else keeps the original explicit-address form below.
 	dev := false
-	filtered := args[:0]
+	filtered := make([]string, 0, len(args))
 	for _, a := range args {
 		if a == "-dev" {
 			dev = true
@@ -1267,12 +1350,19 @@ func (d *downloadDisplay) printHeader() {
 // not an error: the download proceeds and the read-out goes
 // without the total.
 func downloadSize(ctx context.Context, fileURL string) (int64, error) {
+	u, err := url.Parse(fileURL)
+	if err != nil {
+		return 0, err
+	}
+	if err := validateUpdateURL(u); err != nil {
+		return 0, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, fileURL, nil)
 	if err != nil {
 		return 0, err
 	}
 	req.Header.Set("User-Agent", "EveSynapse-Updater")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := newUpdateHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
@@ -1495,9 +1585,14 @@ func ensureRuntimeDir(w io.Writer) {
 	if u, err := user.Lookup(serviceUser); err == nil {
 		if uid, err := strconv.Atoi(u.Uid); err == nil {
 			if gid, err := strconv.Atoi(u.Gid); err == nil {
+				if fi, lerr := os.Lstat(runDir); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+					return
+				}
 				if err := os.MkdirAll(runDir, 0o755); err == nil {
-					_ = os.Chown(runDir, uid, gid)
-					_ = os.Chmod(runDir, 0o755)
+					if fi, lerr := os.Lstat(runDir); lerr == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+						_ = os.Chown(runDir, uid, gid)
+						_ = os.Chmod(runDir, 0o755)
+					}
 				}
 			}
 		}
@@ -1517,12 +1612,15 @@ func fetchUpdate(ctx context.Context, source, dstPath string, display *downloadD
 
 	var body io.Reader
 	if u, perr := url.Parse(source); perr == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		if err := validateUpdateURL(u); err != nil {
+			return err
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 		if err != nil {
 			return err
 		}
 		req.Header.Set("User-Agent", "EveSynapse-Updater")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := newUpdateHTTPClient(0).Do(req)
 		if err != nil {
 			return err
 		}
@@ -1688,9 +1786,10 @@ func syncDir(dir string) {
 // wrong label for a service to run). Best effort by design: on
 // systems without SELinux it silently does nothing.
 func relabelExecutable(path string) {
-	bin, err := exec.LookPath("restorecon")
-	if err != nil {
-		return
+	for _, bin := range []string{"/usr/sbin/restorecon", "/sbin/restorecon"} {
+		if fi, err := os.Stat(bin); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			_ = exec.Command(bin, path).Run()
+			return
+		}
 	}
-	_ = exec.Command(bin, path).Run()
 }

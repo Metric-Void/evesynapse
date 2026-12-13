@@ -24,6 +24,12 @@ const dotenvMaxLine = 1 << 20
 // failure, an over-long line) is, because silently running on defaults
 // can point the app at the wrong database.
 func Load(path string) error {
+	return LoadFiltered(path, nil)
+}
+
+// LoadFiltered is Load restricted to keys for which allow returns true.
+// When allow is nil, all keys are loaded.
+func LoadFiltered(path string, allow func(key string) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -53,7 +59,7 @@ func Load(path string) error {
 				value = value[1 : len(value)-1]
 			}
 		}
-		if key == "" {
+		if key == "" || (allow != nil && !allow(key)) {
 			continue
 		}
 		if _, present := os.LookupEnv(key); present {

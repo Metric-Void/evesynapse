@@ -180,3 +180,26 @@ func sortedTargets(targets []Target) []Target {
 	sort.Slice(out, func(i, j int) bool { return out[i].SkillID < out[j].SkillID })
 	return out
 }
+
+func TestDirectTargetAfterPrereqClearsPrereqFlag(t *testing.T) {
+	// Target 0 (intent 0) is skill 1002 (B), which pulls in 1001 (A) as a prereq.
+	// Target 1 (intent 1) directly targets 1001 (A).
+	// 1001 must have Prereq == false even though its direct intent >= prereq intent.
+	targets := []Target{
+		{SkillID: 1002, Level: 1, Intent: 0},
+		{SkillID: 1001, Level: 3, Intent: 1},
+	}
+	out := Compute(fixtureGraph{}, targets, CharTraining{}, testAttrs, time.Unix(1_700_000_000, 0))
+	found := false
+	for _, s := range out.Steps {
+		if s.SkillID == 1001 {
+			found = true
+			if s.Prereq {
+				t.Fatalf("skill 1001 has Prereq=true, want false when directly targeted")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("skill 1001 missing from computed steps")
+	}
+}

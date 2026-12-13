@@ -577,19 +577,16 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 		return MaterialForRunsFactored(base, node.Runs, me, b.matFactor)
 	}
 
-	childPath := path
-	if depth == 0 || path == nil {
-		childPath = make(map[int64]bool, len(path)+1)
-		for id := range path {
-			childPath[id] = true
-		}
+	if path == nil {
+		path = make(map[int64]bool)
 	}
-	childPath[typeID] = true
+	path[typeID] = true
+	defer delete(path, typeID)
 
 	mats := append([]Material(nil), bp.Materials...)
 	sort.Slice(mats, func(i, j int) bool { return mats[i].TypeID < mats[j].TypeID })
 	for _, m := range mats {
-		child := b.expand(m.TypeID, nil, depth+1, m.Quantity, need(m.Quantity, node.ME), false, childPath)
+		child := b.expand(m.TypeID, nil, depth+1, m.Quantity, need(m.Quantity, node.ME), false, path)
 		node.Children = append(node.Children, child)
 		node.LineCost += child.LineCost
 		if !child.CostComplete {

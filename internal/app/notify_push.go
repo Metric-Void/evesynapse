@@ -235,7 +235,7 @@ func (app *Application) pushTestOne(ctx context.Context, w http.ResponseWriter, 
 		payload, _ := json.Marshal(test)
 		client := app.pushClient
 		if client == nil {
-			client = &http.Client{Timeout: 10 * time.Second}
+			client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: webpush.CheckRedirect}
 		}
 		host := endpoint
 		if u, perr := url.Parse(endpoint); perr == nil {
@@ -326,7 +326,7 @@ func (app *Application) pushToUser(ctx context.Context, userID int64, messages [
 	defer cancel()
 	client := app.pushClient
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: webpush.CheckRedirect}
 	}
 	for _, row := range subs {
 		sub, err := webpush.ParseSubscription(row.Endpoint, row.P256dh, row.Auth)
