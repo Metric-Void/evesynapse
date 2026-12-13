@@ -699,6 +699,7 @@ dialog.lo-delete-modal::backdrop {
 .fit-vship-holo.holo-live .fit-vship-info { touch-action: none; overscroll-behavior: none; cursor: grab; }
 .fit-vship-holo.holo-turning .fit-vship-info { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) {
+  .fit-gl { transition: none; }
   .fit-holo-still, .fit-holo { transition: none; }
 }
 
@@ -1405,15 +1406,38 @@ span.fit-ftr-ab { cursor: default; }
   margin: 0.5rem 0 0.6rem;
 }
 .fit-gl {
+  position: relative; overflow: hidden; isolation: isolate;
   min-width: 0; display: flex; flex-direction: column; gap: 0.1rem;
-  padding: 0.4rem 0.45rem 0.45rem 0.5rem;
-  border: 1px solid var(--hairline); border-left: 2px solid var(--k, var(--accent));
-  border-radius: var(--r-sm);
+  padding: 0.45rem 0.5rem 0.48rem;
+  border: 1px solid var(--hairline);
+  border-top: 2px solid color-mix(in srgb, var(--k, var(--accent)) 88%, white 12%);
+  border-radius: var(--r-md);
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--k, var(--accent)) 13%, transparent), transparent 70%),
-    var(--row-alt);
+    radial-gradient(115% 95% at 88% 0%, color-mix(in srgb, var(--k, var(--accent)) 22%, transparent), transparent 68%),
+    linear-gradient(180deg, color-mix(in srgb, var(--row-alt) 100%, white 2%) 0%, color-mix(in srgb, var(--row-alt) 82%, black 18%) 100%);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 color-mix(in srgb, var(--k, var(--accent)) 35%, transparent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.fit-gl::before {
+  content: "";
+  position: absolute;
+  top: -18px; left: -14px;
+  width: 112px; height: 112px;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.22) 1px, transparent 1.2px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 10px 10px, 10px 10px, 10px 10px;
+  -webkit-mask-image: radial-gradient(circle at 38% 38%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.35) 45%, transparent 72%);
+  mask-image: radial-gradient(circle at 38% 38%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.35) 45%, transparent 72%);
+  opacity: 0.55;
 }
 .fit-gl-k {
+  position: relative; z-index: 1;
   display: flex; align-items: center; gap: 0.3rem; min-width: 0;
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-2xs);
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--text);
@@ -1422,18 +1446,27 @@ span.fit-ftr-ab { cursor: default; }
 .fit-gl-k abbr { text-decoration: none; }
 .fit-gl-k .fit-g { flex: none; }
 .fit-gl > b {
+  position: relative; z-index: 1;
   font-size: var(--fs-xl); font-weight: var(--fw-num); line-height: 1.15;
   color: var(--text-bright); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.fit-gl > small { font-size: var(--fs-xs); color: var(--muted-2); overflow-wrap: anywhere; }
+.fit-gl > small { position: relative; z-index: 1; font-size: var(--fs-xs); color: var(--muted-2); overflow-wrap: anywhere; }
 .fit-gl > small > .fit-g { margin-right: 0.3rem; }
+.fit-gl-locksub {
+  display: flex; align-items: center; gap: 0.1rem 0.55rem; flex-wrap: wrap;
+}
+.fit-gl-stat {
+  display: inline-flex; align-items: center; gap: 0.22rem;
+  min-width: 0; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fit-gl-stat > .fit-g { width: 0.8rem; height: 0.8rem; opacity: 0.82; }
 .fit-gl.fit-over > b { color: var(--danger); }
 /* The DPS tile's damage types, a glyph each in the bottom right
    corner: out of flow, so the tile never grows or wraps for them. */
-.fit-gl:has(> .fit-gl-mix) { position: relative; }
 .fit-gl-mix {
-  position: absolute; right: 0.35rem; bottom: 0.35rem;
+  position: absolute; right: 0.35rem; bottom: 0.35rem; z-index: 1;
   display: flex; gap: 0.1rem; pointer-events: none;
 }
 .fit-gl-mix .fit-g { display: block; width: 0.75rem; height: 0.75rem; }
@@ -1468,11 +1501,20 @@ span.fit-ftr-ab { cursor: default; }
    right corner, in its kind's colour, brighter on hover. */
 .fit-gl-btn { position: relative; font: inherit; text-align: left; color: inherit; cursor: pointer; padding-right: 1.4rem; }
 .fit-gl-btn::after {
-  content: ""; position: absolute; top: 0.4rem; right: 0.4rem; width: 0.8rem; height: 0.8rem;
+  content: ""; position: absolute; top: 0.4rem; right: 0.4rem; z-index: 1; width: 0.8rem; height: 0.8rem;
   background: var(--k, var(--accent)); opacity: 0.55;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2v12h12'/%3E%3Cpath d='M4.5 10.5l3-3.5 2.5 2 4-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.fit-gl-btn:hover, .fit-gl-btn:focus-visible { border-color: var(--k, var(--accent)); background-color: color-mix(in srgb, var(--k, var(--accent)) 8%, var(--row-alt)); }
+.fit-gl-btn:hover, .fit-gl-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--k, var(--accent)) 45%, var(--hairline));
+  border-top-color: color-mix(in srgb, var(--k, var(--accent)) 84%, white 16%);
+  background:
+    radial-gradient(125% 105% at 85% 0%, color-mix(in srgb, var(--k, var(--accent)) 32%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--row-alt) 96%, white 4%) 0%, color-mix(in srgb, var(--row-alt) 84%, black 16%) 100%);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 color-mix(in srgb, var(--k, var(--accent)) 45%, transparent);
+}
 .fit-gl-btn:hover::after, .fit-gl-btn:focus-visible::after { opacity: 1; }
 .fit-gl-to strong { font-family: var(--font-num); font-weight: var(--fw-num); color: var(--text); font-variant-numeric: tabular-nums; }
 .fit-ramp-chart { display: grid; gap: var(--space-2); }
@@ -1549,6 +1591,7 @@ html:not(.js) .fit-panel-more { display: none; }
    a wash of the accent that fades out to the right. */
 .fit-panel { padding-top: 0; }
 .fit-panel > h5 {
+  align-items: center;
   margin: 0 -0.75rem 0.5rem; padding: 0.4rem 0.75rem;
   border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
@@ -1559,6 +1602,8 @@ html:not(.js) .fit-panel-more { display: none; }
   font-family: var(--font-display); font-weight: var(--fw-display); font-size: var(--fs-xs);
   letter-spacing: 0.1em; color: var(--sch-hi, var(--gold));
 }
+.fit-panel-title { display: inline-flex; align-items: center; gap: 0.38rem; min-width: 0; }
+.fit-panel-title > .fit-g { width: 0.9rem; height: 0.9rem; color: currentColor; opacity: 0.92; }
 .fit-panel > h5 .fit-panel-side { font-family: var(--font-body); color: var(--text); }
 .fit-panel > h5 .fit-ehp { font-size: var(--fs-md); }
 /* Two-up rows (repairs, implant effects) pair up in the column's
