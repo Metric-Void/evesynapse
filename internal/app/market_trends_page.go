@@ -292,7 +292,7 @@ var marketTrendsCache = newViewCache[marketTrendsView](30*time.Second, 256)
 
 func canonicalTrendsQuery(q map[string][]string) url.Values {
 	out := url.Values{}
-	for _, k := range []string{"region", "mode", "sort", "period", "minisk", "mintrades", "kind", "page", "per"} {
+	for _, k := range []string{"region", "mode", "sort", "period", "minisk", "mintrades", "signal", "hubs", "flow", "kind", "page", "per"} {
 		if v := q[k]; len(v) > 0 && v[0] != "" {
 			out.Set(k, v[0])
 		}
