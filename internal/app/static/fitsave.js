@@ -84,6 +84,7 @@
         env: B.state.env || 0
       }
     };
+    if (Array.isArray(B.state.fighterTubes)) payload.fit.fighterTubes = B.state.fighterTubes.slice();
     return fetch("/fittings/save/", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Accept": "application/json" },
@@ -147,24 +148,26 @@
       if (!B.state.shipTypeId) return;
       B.state.name = B.nameInput ? B.nameInput.value : B.state.name;
       var linkEl = document.getElementById("fit-share-link");
+      var anonPayload = {
+        name: B.state.name,
+        description: B.descInput ? B.descInput.value : "",
+        tags: B.tagsInput ? B.tagsInput.value : "",
+        fit: {
+          name: B.state.name,
+          shipTypeId: B.state.shipTypeId,
+          items: B.state.items,
+          charges: B.state.charges,
+          implants: B.state.implants || {},
+          boosts: B.state.boosts || [],
+          projected: B.state.projected || [],
+          env: B.state.env || 0
+        }
+      };
+      if (Array.isArray(B.state.fighterTubes)) anonPayload.fit.fighterTubes = B.state.fighterTubes.slice();
       fetch("/fittings/save-anonymous/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({
-          name: B.state.name,
-          description: B.descInput ? B.descInput.value : "",
-          tags: B.tagsInput ? B.tagsInput.value : "",
-          fit: {
-            name: B.state.name,
-            shipTypeId: B.state.shipTypeId,
-            items: B.state.items,
-            charges: B.state.charges,
-            implants: B.state.implants || {},
-            boosts: B.state.boosts || [],
-            projected: B.state.projected || [],
-          env: B.state.env || 0
-          }
-        })
+        body: JSON.stringify(anonPayload)
       }).then(function (resp) {
         return resp.ok ? resp.json() : null;
       }).then(function (row) {

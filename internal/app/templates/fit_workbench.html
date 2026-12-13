@@ -527,6 +527,7 @@ retunes, and the root carries fit-ro for the read-only tooltips. */}}
         <button type="button" class="fit-tube-name" data-fit-info="{{.TypeID}}" title="Details of {{.Name}}">{{.Name}}</button>
         {{if .DPS}}<b class="fit-tube-dps">{{.DPS}}</b>{{end}}
       </div>
+      {{if .Sub}}{{template "fit-chip-sub" .Sub}}{{end}}
       {{if .Abilities}}<div class="fit-ftr-abil" role="group" aria-label="Tube {{.Label}} abilities">{{range .Abilities}}{{if $deck.ReadOnly}}{{if .On}}<span class="fit-ftr-ab on{{if .Damage}} dmg{{end}}">{{.Name}}</span>{{end}}{{else}}<button type="button" class="fit-ftr-ab{{if .On}} on{{end}}{{if .Damage}} dmg{{end}}" data-fit-ability="{{.Key}}"{{if .Default}} data-fit-ability-default="1"{{end}}{{if .Prop}} data-fit-ability-prop="1"{{end}} aria-pressed="{{if .On}}true{{else}}false{{end}}" title="{{if .Damage}}Counts toward DPS when on{{else if .Prop}}One movement ability runs at a time{{else}}Switch on or off{{end}}">{{.Name}}</button>{{end}}{{end}}</div>{{end}}
     </div>
     {{else}}
