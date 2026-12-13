@@ -20,9 +20,6 @@ const (
 	// minLot is the reference sample size; the lot is rounded up to a
 	// whole number of portions so nothing is left unrefined.
 	minLot = 1000
-	// gasRefinePct is the reference tool's fixed decompression rate for
-	// compressed gas: not a player setting.
-	gasRefinePct = 95
 )
 
 // outputQty is one recipe line: output material and the quantity one

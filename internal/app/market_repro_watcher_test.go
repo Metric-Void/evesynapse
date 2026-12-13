@@ -52,12 +52,14 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC()
-	exec(`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge'), ($1, 'Metropolis')`, rwOuter)
+	exec(`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge'), ($1, 'Metropolis'), (10000001, 'Detorid')`, rwOuter)
 	exec(`INSERT INTO sde_systems (system_id, name, region_id, security) VALUES
-		(30000142, 'Jita', 10000002, 0.9), (30041154, 'Amamake', $1, 0.0)`, rwOuter)
+		(30000142, 'Jita', 10000002, 0.9), (30041154, 'Amamake', $1, 0.0),
+		(30000001, 'Unionilla', 10000001, 0.7)`, rwOuter)
 	exec(`INSERT INTO sde_stations (station_id, name, system_id) VALUES
 		(60003760, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', 30000142),
-		($1, 'Amamake Station', 30041154)`, rwAmamake)
+		($1, 'Amamake Station', 30041154),
+		(60000001, 'Unionilla III - Moon 1', 30000001)`, rwAmamake)
 	exec(`INSERT INTO sde_market_groups (market_group_id, parent_group_id, name) VALUES (54, 0, 'Ore'), (1234, 0, 'Core Ores')`)
 	exec(`INSERT INTO sde_types (type_id, name, market_group_id, published) VALUES
 		($1, 'Tritanium', 1234, 1), ($2, 'Fixture Veldspar', 54, 1),
@@ -68,7 +70,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity) VALUES ($1, $2, 100), ($3, $4, 50)`,
 		rwVeldspar, rwTrit, rwDregOre, rwDregs)
 	exec(`INSERT INTO guide_prices (type_id, adjusted_price, average_price) VALUES ($1, 4, 4)`, rwTrit)
-	exec(`INSERT INTO market_region_sweeps (region_id, swept_at) VALUES (10000002, $1), ($2, $1)`, now, rwOuter)
+	exec(`INSERT INTO market_region_sweeps (region_id, swept_at) VALUES (10000002, $1), ($2, $1), (10000001, $1)`, now, rwOuter)
 	// The Jita 4-4 benchmark: Tritanium sells at 10 (its highest buy
 	// is 9); the fixture ore buys at 10 there for the courier percent.
 	// The unpublished dregs carry a 5,000-ISK sell order — a price
@@ -78,13 +80,40 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		(60003760, 10000002, $2, 12, 10, $3),
 		(60003760, 10000002, $6, 5000, 0, $3),
 		($4, $5, $2, 6, 5, $3)`, rwTrit, rwVeldspar, now, rwAmamake, rwOuter, rwDregs)
-	// Region top books: the ore sells at 8 in the Forge (buy 7) and
-	// at 6 in Usmoli (buy 5).
+	// Region top books: the ore sells at 8 in the Forge (buy 7), at 6
+	// in Usmoli (buy 5) and at 3 in cheap highsec Detorid (buy 2).
 	exec(`INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, location_id) VALUES
 		(10000002, $1, 0, 0, 8, 60003760), (10000002, $1, 1, 0, 7, 60003760),
 		($2, $1, 0, 0, 6, $3), ($2, $1, 1, 0, 5, $3),
+		(10000001, $1, 0, 0, 3, $5), (10000001, $1, 1, 0, 2, $5),
 		(10000002, $4, 0, 0, 5, 60003760), (10000002, $4, 1, 0, 4, 60003760)`,
-		rwVeldspar, rwOuter, rwAmamake, rwDregOre)
+		rwVeldspar, rwOuter, rwAmamake, rwDregOre, 60000001)
+	// Thirty more ores in a group of their own: a Forge run over them
+	// alone fills the page and has a second one, without touching the
+	// group-54 runs every other case here relies on.
+	exec(`INSERT INTO sde_market_groups (market_group_id, parent_group_id, name) VALUES (456, 0, 'Paged Ores')`)
+	exec(`INSERT INTO sde_types (type_id, name, market_group_id, published)
+		SELECT 91000+n, 'Paged Ore '||n, 456, 1 FROM generate_series(1, 30) n`)
+	exec(`INSERT INTO sde_type_physics (type_id, volume, portion_size)
+		SELECT 91000+n, 0.02, 100 FROM generate_series(1, 30) n`)
+	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity)
+		SELECT 91000+n, $1, 100 FROM generate_series(1, 30) n`, rwTrit)
+	exec(`INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, location_id)
+		SELECT 10000002, 91000+n, 0, 0, 8, 60003760 FROM generate_series(1, 30) n
+		UNION ALL
+		SELECT 10000002, 91000+n, 1, 0, 7, 60003760 FROM generate_series(1, 30) n`)
+	// Compressed gas: the SDE models its decompression in the recipe
+	// table alongside real recipes, and the watcher prices it at the
+	// player's gas decompression rate. The group id matches the gas
+	// family and the type hangs one level under it, so the subtree
+	// walk must do the work. The book order is dear enough that the
+	// comparison reads as an enormous loss.
+	exec(`INSERT INTO sde_market_groups (market_group_id, parent_group_id, name) VALUES (2814, 0, 'Compressed Gas'), (2815, 2814, 'Atmospheric Gases')`)
+	exec(`INSERT INTO sde_types (type_id, name, market_group_id, published) VALUES (90004, 'Fixture Compressed Vapours', 2815, 1)`)
+	exec(`INSERT INTO sde_type_physics (type_id, volume, portion_size) VALUES (90004, 0.01, 1)`)
+	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity) VALUES (90004, $1, 1)`, rwTrit)
+	exec(`INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, location_id) VALUES
+		(10000002, 90004, 0, 0, 100000, 60003760), (10000002, 90004, 1, 0, 99000, 60003760)`)
 
 	user, err := q.CreateUser(ctx)
 	if err != nil {
@@ -278,6 +307,87 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		"output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusUnprocessableEntity || !strings.Contains(body, "security band") {
 		t.Errorf("no-band apply: status %d, want the honest refusal", status)
+	}
+
+	// The price cells colour themselves against break-even: 50% ore
+	// eff against Jita's 10-ISK sell puts it at 5, so Detorid's 3 and
+	// 2 read green, the Forge's 8 and 7 red, and Usmoli's buy of
+	// exactly 5 keeps the plain cell.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"},
+		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+	}); status != http.StatusOK {
+		t.Fatalf("colouring apply: status %d: %.600s", status, body)
+	} else {
+		for _, want := range []string{`class="mt-num pos" data-sort="3.00"`, `class="mt-num pos" data-sort="2.00"`,
+			`class="mt-num neg" data-sort="8.00"`, `class="mt-num neg" data-sort="7.00"`, `class="mt-num" data-sort="5.00"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("colouring run must carry %s", want)
+			}
+		}
+	}
+
+	// Thirty paged ores in group 456 make two pages of twenty-five.
+	// A pager button posts the whole settings form with only its page
+	// number added — no action — and the run lands on that page.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "regions": {"10000002"}, "groups": {"456"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"},
+	}); status != http.StatusOK {
+		t.Fatalf("paged apply: status %d: %.600s", status, body)
+	} else if rows, turns := strings.Count(tableBody(t, body), "<tr"), strings.Contains(body, "Page 1 of 2"); rows != 25 || !turns {
+		t.Fatalf("paged apply: %d rows (want 25), Page 1 of 2: %v", rows, turns)
+	} else if !strings.Contains(body, `name="page" value="2"`) || strings.Contains(body, `name="page" value="3"`) {
+		t.Error("page one must offer page 2, never a page 3")
+	}
+	if status, body, _ := post(url.Values{
+		"regions": {"10000002"}, "groups": {"456"}, "tiers": {"t1"}, "page": {"2"},
+		"securities": {"highsec", "lowsec", "nullsec"},
+	}); status != http.StatusOK {
+		t.Fatalf("page-two apply: status %d: %.600s", status, body)
+	} else {
+		if rows, turns := strings.Count(tableBody(t, body), "<tr"), strings.Contains(body, "Page 2 of 2"); rows != 5 || !turns {
+			t.Errorf("page two: %d rows (want 5), Page 2 of 2: %v", rows, turns)
+		}
+		// The last page offers the way back to 1 and never a page 3:
+		// the next/last buttons are disabled spans, not submits.
+		if !strings.Contains(body, `name="page" value="1"`) || strings.Contains(body, `name="page" value="3"`) {
+			t.Error("page two must offer page 1, never a page 3")
+		}
+	}
+	// A page beyond the end clamps to the last page.
+	if status, body, _ := post(url.Values{
+		"regions": {"10000002"}, "groups": {"456"}, "tiers": {"t1"}, "page": {"9"},
+		"securities": {"highsec", "lowsec", "nullsec"},
+	}); status != http.StatusOK || !strings.Contains(body, "Page 2 of 2") {
+		t.Errorf("beyond-last page: status %d, want page 2 of 2", status)
+	}
+
+	// Compressed gas decompresses at the player's gas rate: the group
+	// is listed, and ticking the gas root compares the vapour — its
+	// Tritium output at Jita's 10-ISK sell and the default 95% gas
+	// rate makes 9.5 a unit of vapour — against that dear sell order.
+	if _, body := get(""); !strings.Contains(body, "Fixture Compressed Vapours") || !strings.Contains(body, ">Compressed Gas<") {
+		t.Error("the picker must list compressed gas and its group")
+	}
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "regions": {"10000002"}, "groups": {"2814"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"95"},
+	}); status != http.StatusOK {
+		t.Fatalf("gas run: status %d: %.400s", status, body)
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "100,000.00") || !strings.Contains(body, ">9.5<") {
+		t.Errorf("gas run must value the vapour at 9.5 and list its 100,000 sell: %.300s", rows)
+	}
+	// The card's rate reaches the calculation: at 60% the vapour is
+	// worth 6 a unit, not 9.5.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "regions": {"10000002"}, "groups": {"2814"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"60"},
+	}); status != http.StatusOK {
+		t.Fatalf("gas-rate run: status %d", status)
+	} else if rows := tableBody(t, body); !strings.Contains(body, ">6<") || strings.Contains(body, ">9.5<") {
+		t.Errorf("at 60%% gas the vapour must be worth 6, not 9.5: %.300s", rows)
 	}
 
 	// The shared demo account (demo.go allows the page's POSTs):

@@ -217,6 +217,9 @@
 .rw-table td, .rw-table th { white-space: nowrap; }
 .rw-good { color: var(--gold); }
 .rw-flag { color: var(--gold); }
+/* The results pager re-posts the settings form with its own page
+   number, so it sits with the table it pages through. */
+.rw-pager { margin-top: var(--space-2); }
 
 @container page (max-width: 72rem) {
   .rw-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }

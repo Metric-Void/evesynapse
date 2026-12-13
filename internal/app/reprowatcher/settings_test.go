@@ -82,6 +82,9 @@ func TestDefaultSettings(t *testing.T) {
 	if s.OutputSide != sideSell || s.RawSide != sideSell || s.OreEff != 90.6 || s.ScrapEff != 55 || s.TaxPct != 0 {
 		t.Errorf("defaults = %+v", s)
 	}
+	if s.GasEff != 95 {
+		t.Errorf("default gas rate = %v, want the in-game 95", s.GasEff)
+	}
 	if !slices.Contains(s.Regions, defaultRegion) {
 		t.Errorf("default regions = %v, want The Forge", s.Regions)
 	}
@@ -125,14 +128,33 @@ func TestPercentAndNonneg(t *testing.T) {
 	}
 }
 
+func TestDecodeSettingsGasRate(t *testing.T) {
+	// A v2 blob predating the gas card decodes to the in-game 95; a
+	// v3 blob keeps whatever the player set, even an explicit 0.
+	for _, c := range []struct {
+		raw  string
+		want float64
+	}{
+		{`{"v":2}`, 95},
+		{`{"v":3,"gas_eff":88}`, 88},
+		{`{"v":3,"gas_eff":0}`, 0},
+	} {
+		s, err := decodeSettings([]byte(c.raw))
+		if err != nil || s.GasEff != c.want {
+			t.Errorf("decode %s gas = %v (%v), want %v", c.raw, s.GasEff, err, c.want)
+		}
+	}
+}
+
 func TestEfficiencyClasses(t *testing.T) {
 	s := defaultSettings()
 	s.OreEff = 42
+	s.GasEff = 95
 	if got := s.efficiency(true, false); got != 42 {
 		t.Errorf("ore rate = %v, want the player's 42", got)
 	}
 	if got := s.efficiency(false, true); got != 95 {
-		t.Errorf("gas rate = %v, want the fixed 95", got)
+		t.Errorf("gas rate = %v, want the player's 95", got)
 	}
 	if got := s.efficiency(false, false); got != s.ScrapEff {
 		t.Errorf("scrapmetal rate = %v, want the player's", got)

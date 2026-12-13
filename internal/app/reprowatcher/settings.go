@@ -17,7 +17,7 @@ import (
 	json "github.com/goccy/go-json"
 )
 
-const settingsVersion = 2
+const settingsVersion = 3
 
 // maxProfiles mirrors the SQL insert's cap; maxLocations, maxGroups
 // and maxItems bound one form's lists.
@@ -101,6 +101,7 @@ type settings struct {
 	Tiers           []string `json:"tiers,omitempty"`
 	OreEff          float64  `json:"ore_eff"`
 	ScrapEff        float64  `json:"scrap_eff"`
+	GasEff          float64  `json:"gas_eff"` // the player's gas decompression rate
 	TaxPct          float64  `json:"tax_pct"`
 	CourierISK      float64  `json:"courier_isk"`
 	CourierM3       float64  `json:"courier_m3"`
@@ -128,11 +129,17 @@ func defaultSettings() settings {
 		// usual scrapmetal rate beside it.
 		OreEff:     90.6,
 		ScrapEff:   55,
+		GasEff:     gasEffDefault,
 		OutputSide: sideSell,
 		RawSide:    sideSell,
 		Securities: slices.Clone(allBands),
 	}
 }
+
+// gasEffDefault is the in-game gas decompression rate: every rig hits
+// it, so it arrives as the setting's default rather than a hidden
+// constant the player cannot see or change.
+const gasEffDefault = 95.0
 
 // defaultRegion is The Forge: every benchmark anchors on Jita 4-4
 // anyway, and it is the region a fresh visitor means.
@@ -162,7 +169,7 @@ func decodeSettings(raw []byte) (settings, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return settings{}, err
 	}
-	if s.Version != settingsVersion && s.Version != 1 {
+	if s.Version != settingsVersion && s.Version != 2 && s.Version != 1 {
 		return settings{}, fmt.Errorf("repro watcher: unsupported settings version %d", s.Version)
 	}
 	if s.OutputSide != sideBuy {
@@ -181,6 +188,15 @@ func decodeSettings(raw []byte) (settings, error) {
 		s.Securities = kept
 	} else {
 		s.Securities = slices.Clone(allBands)
+	}
+	// A blob predating the gas rate card refines gas at the in-game
+	// fixed 95%, which is what the new setting defaults to; a player
+	// who truly typed 0 keeps their 0.
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err == nil {
+		if _, ok := keys["gas_eff"]; !ok {
+			s.GasEff = gasEffDefault
+		}
 	}
 	return s, nil
 }
@@ -208,15 +224,16 @@ func (s settings) securities() []string {
 func (s settings) toggleOn(key string) bool { return slices.Contains(s.Toggles, key) }
 func (s settings) tierOn(key string) bool   { return slices.Contains(s.Tiers, key) }
 
-// efficiency picks the rate one item refines at: the ore families and
-// compressed gas are decided by the SDE's groups (gas at the fixed
-// decompression rate), everything else scrapmetals.
+// efficiency picks the rate one item refines at: the ore families
+// take the player's ore rate, compressed gas the player's gas
+// decompression rate, everything else the scrapmetal rate. All three
+// are set on the Reprocessing card.
 func (s settings) efficiency(ore, gas bool) float64 {
 	switch {
-	case gas:
-		return gasRefinePct
 	case ore:
 		return s.OreEff
+	case gas:
+		return s.GasEff
 	default:
 		return s.ScrapEff
 	}

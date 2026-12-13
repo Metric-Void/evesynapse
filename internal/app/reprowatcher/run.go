@@ -38,9 +38,16 @@ const (
 	// walk it in order so a whole-catalog run never hands the planner
 	// a five-thousand-value array in one breath.
 	quoteChunk = 500
-	// rowCap bounds one page of ranked rows: everything is ranked
-	// before the cut, so the best deals always head the list.
+	// rowCap bounds the rows one run returns: everything is ranked
+	// before the cut, so the best deals always head the list. The
+	// results are then paged a pageSize at a time.
 	rowCap = 200
+	// pageSize is the ranked rows one results page shows. Paging is
+	// server-side: each pager button re-posts the whole settings form
+	// with its own page number, so an unsaved ad-hoc run pages too.
+	// A page flip re-runs, and stored books change any time — rows
+	// may move between pages, which the player accepts.
+	pageSize = 25
 	// The stored-book age limits are the sweep workers' own policy:
 	// a hub sweeps every 5 minutes, an outer region every 15, and a
 	// stored book serves for two gates plus a margin.
@@ -62,8 +69,16 @@ type resultRow struct {
 	BreakEven  string
 	Profit     string
 	ProfitGood bool
-	Flags      []string
-	Tooltip    string
+	// BuyGood/Bad and SellGood/Bad colour the raw price cells:
+	// a source price under break-even is a profitable purchase,
+	// over it a losing one; no quote or no break-even colours
+	// nothing.
+	BuyGood  bool
+	BuyBad   bool
+	SellGood bool
+	SellBad  bool
+	Flags    []string
+	Tooltip  string
 
 	// profit is the sortable number behind the formatted Profit.
 	profit float64
@@ -82,6 +97,27 @@ type runOutcome struct {
 	Candidates int
 	RunAt      string
 	Ranked     bool // false when Jita 4-4 was stale: no profit to rank by
+
+	// Total counts the ranked rows before the page was cut (the
+	// truncation note quotes it); Page/Pages carry the pager's own
+	// numbers, with PrevPage/NextPage for the template to avoid
+	// arithmetic.
+	Total              int
+	Page, Pages        int
+	PrevPage, NextPage int
+}
+
+// paginate cuts the ranked rows down to one page, clamping the wanted
+// page into the pages the rows make. Books change any time a flip
+// re-runs, so rows may land on a different page than before; that is
+// the accepted cost of not freezing a snapshot.
+func (o *runOutcome) paginate(page int) {
+	o.Total = len(o.Rows)
+	lo, hi, pages := module.PageWindow(page, o.Total, pageSize)
+	o.Page = min(max(page, 1), pages)
+	o.Pages = pages
+	o.PrevPage, o.NextPage = o.Page-1, o.Page+1
+	o.Rows = o.Rows[lo:hi]
 }
 
 type rawBests struct {
@@ -225,9 +261,9 @@ func (p *page) run(ctx context.Context, s settings) (*runOutcome, error) {
 		}
 	}
 	// Which yielded materials are market-traded at all: a recipe
-	// output that CCP has unpublished (decompressed gas dregs) has
-	// zero market value even where stale order rows still read a
-	// price, per the plan's missing-prices rule.
+	// output that CCP has unpublished has zero market value even
+	// where stale order rows still read a price, per the plan's
+	// missing-prices rule.
 	market := map[int64]bool{}
 	if forgeFresh {
 		for _, chunk := range chunks(materials, quoteChunk) {
@@ -393,6 +429,14 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		row := resultRow{TypeID: key.typeID, Name: c.row.Name, RegionName: regionName(key.region)}
 		row.Buy, row.BuyPlace = quoteCell(best.buy, place(best.buyLoc))
 		row.Sell, row.SellPlace = quoteCell(best.sell, place(best.sellLoc))
+		if fig.priced {
+			// A source price below break-even buys the output
+			// for less than it is worth; above it, the trade
+			// loses. Zero (no quote on that side) colours nothing.
+			be := fig.calc.BreakEvenPerUnit
+			row.BuyGood, row.BuyBad = best.buy > 0 && best.buy < be, best.buy > be
+			row.SellGood, row.SellBad = best.sell > 0 && best.sell < be, best.sell > be
+		}
 		if !fig.priced {
 			row.Value, row.BreakEven, row.Profit = "—", "—", "—"
 			rows = append(rows, row)

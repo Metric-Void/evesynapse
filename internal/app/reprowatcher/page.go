@@ -60,6 +60,7 @@ type settingsView struct {
 	Tiers           []toggleOption
 	OreEff          string
 	ScrapEff        string
+	GasEff          string
 	TaxPct          string
 	CourierISK      string
 	CourierM3       string
@@ -273,6 +274,7 @@ func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s se
 		p.failed(w, r, err)
 		return
 	}
+	out.paginate(pageParam(r))
 	view.Run = out
 	data.View = view
 	p.deps.Render(ctx, w, status, templateName, data)
@@ -287,6 +289,7 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 		AllRegions:      s.AllRegions,
 		OreEff:          formatRate(s.OreEff),
 		ScrapEff:        formatRate(s.ScrapEff),
+		GasEff:          formatRate(s.GasEff),
 		TaxPct:          formatRate(s.TaxPct),
 		CourierISK:      formatRate(s.CourierISK),
 		CourierM3:       formatRate(s.CourierM3),
@@ -388,6 +391,9 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	}
 	if s.ScrapEff, err = percent(r.PostForm.Get("scrap_eff")); err != nil {
 		return s, "Scrapmetal efficiency: " + err.Error() + "."
+	}
+	if s.GasEff, err = percent(r.PostForm.Get("gas_eff")); err != nil {
+		return s, "Gas decompression efficiency: " + err.Error() + "."
 	}
 	if s.TaxPct, err = percent(r.PostForm.Get("tax_pct")); err != nil {
 		return s, "Reprocessing tax: " + err.Error() + "."
@@ -595,4 +601,20 @@ func positiveID(raw string) int64 {
 		return 0
 	}
 	return id
+}
+
+// pageParam is the page a results request asked for: a POST carries
+// it from the in-page pager's form, a GET (a profile or a saved link)
+// from ?page. Missing or nonsense is the first page; runOutcome clamps
+// a page beyond the end.
+func pageParam(r *http.Request) int {
+	raw := r.PostForm.Get("page")
+	if raw == "" {
+		raw = r.URL.Query().Get("page")
+	}
+	page, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || page < 1 {
+		return 1
+	}
+	return page
 }

@@ -5,7 +5,9 @@ package reprowatcher
 // picker's tree, resolves a checked set to its subtree closure, and
 // classifies a type by the family its group descends from (the ore
 // families refine at the player's ore rate, compressed gas at the
-// fixed decompression rate, everything else at the scrapmetal rate).
+// player's gas decompression rate, everything else at the scrapmetal
+// rate). Compressed gas decompresses rather than reprocesses, but the
+// SDE keeps both in one recipe table and the player values both here.
 
 import (
 	"context"
@@ -153,7 +155,8 @@ func (c *catalog) descendantOf(id, group int64) bool {
 }
 
 // family classifies a group: ore inside the three ore families, gas
-// inside Compressed Gas.
+// inside Compressed Gas (which decompresses rather than reprocesses,
+// at its own player-set rate).
 func (c *catalog) family(id int64) (ore, gas bool) {
 	ore = c.descendantOf(id, groupStandardOres) || c.descendantOf(id, groupIceOres) || c.descendantOf(id, groupMoonOres)
 	gas = c.descendantOf(id, groupCompressedGas)
