@@ -76,7 +76,7 @@
           <p class="muted"><small>Ticking a category takes its whole subtree; open one to pick single items. Compressed ores keep the in-game 95% decompression rate.</small></p>
         </div>
 
-        <div class="rw-cell">
+        <div class="rw-cell rw-repro">
           <h3 class="mk-title rw-cell-title">Reprocessing</h3>
           <label><small>Ore efficiency %</small><input name="ore_eff" value="{{$v.OreEff}}" inputmode="decimal" size="5"></label>
           <label><small>Scrapmetal efficiency %</small><input name="scrap_eff" value="{{$v.ScrapEff}}" inputmode="decimal" size="5"></label>
@@ -84,34 +84,46 @@
           <p class="muted"><small>Tax rides CCP's adjusted prices as the in-game estimate does. A whole input portion (the lot) is refined per row.</small></p>
         </div>
 
-        <div class="rw-cell">
-          <h3 class="mk-title rw-cell-title">Courier estimate</h3>
-          <p class="rw-courier">
-            <input name="courier_isk" value="{{$v.CourierISK}}" inputmode="decimal" size="7" aria-label="Courier ISK"> ISK per
-            <input name="courier_m3" value="{{$v.CourierM3}}" inputmode="decimal" size="4" aria-label="per cubic metre"> plus
-            <input name="courier_value_pct" value="{{$v.CourierValuePct}}" inputmode="decimal" size="4" aria-label="percent of Jita buy">% Jita buy
-          </p>
-          <p class="muted"><small>Leave blank to skip courier costs. A percent with no Jita buy order charges the volume fee only and flags the row.</small></p>
+        <div class="rw-pair">
+          <div class="rw-cell rw-courier">
+            <h3 class="mk-title rw-cell-title">Courier estimate</h3>
+            <p class="rw-courierline">
+              <input name="courier_isk" value="{{$v.CourierISK}}" inputmode="decimal" size="7" aria-label="Courier ISK"> ISK per
+              <input name="courier_m3" value="{{$v.CourierM3}}" inputmode="decimal" size="4" aria-label="per cubic metre"> plus
+              <input name="courier_value_pct" value="{{$v.CourierValuePct}}" inputmode="decimal" size="4" aria-label="percent of Jita buy">% Jita buy
+            </p>
+            <p class="muted"><small>Leave blank to skip courier costs. A percent with no Jita buy order charges the volume fee only and flags the row.</small></p>
+          </div>
+
+          <div class="rw-cell rw-sides">
+            <h3 class="mk-title rw-cell-title">Quote sides</h3>
+            <p class="rw-sidegrp"><span class="rw-sidelabel">Output valued at</span>
+              <span class="rw-siderow">
+                <label class="rw-check"><input type="radio" name="output_side" value="buy"{{if eq $v.OutputSide "buy"}} checked{{end}}> Buy</label>
+                <label class="rw-check"><input type="radio" name="output_side" value="sell"{{if ne $v.OutputSide "buy"}} checked{{end}}> Sell</label>
+              </span>
+            </p>
+            <p class="rw-sidegrp"><span class="rw-sidelabel">Input valued at</span>
+              <span class="rw-siderow">
+                <label class="rw-check"><input type="radio" name="raw_side" value="buy"{{if eq $v.RawSide "buy"}} checked{{end}}> Buy</label>
+                <label class="rw-check"><input type="radio" name="raw_side" value="sell"{{if ne $v.RawSide "buy"}} checked{{end}}> Sell</label>
+              </span>
+            </p>
+            <p class="muted"><small>Profit = output value minus input value. Buy prices by the highest order that buys, sell by the lowest that sells; the table lists both raw prices either way.</small></p>
+          </div>
         </div>
 
-        <div class="rw-cell">
-          <h3 class="mk-title rw-cell-title">Quote sides</h3>
-          <p class="rw-sidegrp"><span class="rw-sidelabel">Output valued at</span>
-            <span class="rw-siderow">
-              <label class="rw-check"><input type="radio" name="output_side" value="buy"{{if eq $v.OutputSide "buy"}} checked{{end}}> Buy</label>
-              <label class="rw-check"><input type="radio" name="output_side" value="sell"{{if ne $v.OutputSide "buy"}} checked{{end}}> Sell</label>
-            </span>
-          </p>
-          <p class="rw-sidegrp"><span class="rw-sidelabel">Input valued at</span>
-            <span class="rw-siderow">
-              <label class="rw-check"><input type="radio" name="raw_side" value="buy"{{if eq $v.RawSide "buy"}} checked{{end}}> Buy</label>
-              <label class="rw-check"><input type="radio" name="raw_side" value="sell"{{if ne $v.RawSide "buy"}} checked{{end}}> Sell</label>
-            </span>
-          </p>
-          <p class="muted"><small>Profit = output value minus input value. Buy prices the item by the highest order that buys it, sell by the lowest that sells it; the table lists both raw prices either way.</small></p>
+        <div class="rw-cell rw-security">
+          <h3 class="mk-title rw-cell-title">Include security</h3>
+          <div class="rw-bands">
+            {{range $v.Securities}}
+            <label class="rw-check"><input type="checkbox" name="securities" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+            {{end}}
+          </div>
+          <p class="muted"><small>Only orders in stations whose system falls in a ticked band are compared: Highsec at security 0.5 and up, Lowsec down to 0.1, Nullsec below that.</small></p>
         </div>
 
-        <div class="rw-cell">
+        <div class="rw-cell rw-regions">
           <h3 class="mk-title rw-cell-title">Source regions</h3>
           <label class="rw-check"><input type="checkbox" name="all_regions" value="1"{{if $v.AllRegions}} checked{{end}}> All swept regions</label>
           <div class="rw-regionlist" aria-label="Source regions">

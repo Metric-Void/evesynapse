@@ -236,15 +236,31 @@ SELECT region_id, type_id, side, price, location_id
 FROM (
   SELECT DISTINCT ON (region_id, type_id, side) region_id, type_id, side, price, location_id
   FROM (
-    SELECT region_id, type_id, 0::bigint AS side, best_sell AS price, location_id
-    FROM market_station_stats
-    WHERE location_id = ANY($1::bigint[])
-      AND type_id = ANY($2::bigint[]) AND best_sell > 0
+    SELECT s.region_id, s.type_id, 0::bigint AS side, s.best_sell AS price, s.location_id
+    FROM market_station_stats s
+    LEFT JOIN sde_stations st ON st.station_id = s.location_id
+    LEFT JOIN structure_context sc ON sc.structure_id = s.location_id
+    LEFT JOIN sde_systems sys ON sys.system_id = COALESCE(st.system_id, sc.system_id)
+    WHERE s.location_id = ANY($1::bigint[])
+      AND s.type_id = ANY($2::bigint[]) AND s.best_sell > 0
+      AND (COALESCE(cardinality($3::text[]), 0) = 0 OR CASE
+        WHEN sys.security >= 0.5 THEN 'highsec'
+        WHEN sys.security >= 0.1 THEN 'lowsec'
+        WHEN sys.security IS NOT NULL THEN 'nullsec'
+        ELSE 'unknown' END = ANY($3::text[]))
     UNION ALL
-    SELECT region_id, type_id, 1::bigint AS side, best_buy AS price, location_id
-    FROM market_station_stats
-    WHERE location_id = ANY($1::bigint[])
-      AND type_id = ANY($2::bigint[]) AND best_buy > 0
+    SELECT s.region_id, s.type_id, 1::bigint AS side, s.best_buy AS price, s.location_id
+    FROM market_station_stats s
+    LEFT JOIN sde_stations st ON st.station_id = s.location_id
+    LEFT JOIN structure_context sc ON sc.structure_id = s.location_id
+    LEFT JOIN sde_systems sys ON sys.system_id = COALESCE(st.system_id, sc.system_id)
+    WHERE s.location_id = ANY($1::bigint[])
+      AND s.type_id = ANY($2::bigint[]) AND s.best_buy > 0
+      AND (COALESCE(cardinality($3::text[]), 0) = 0 OR CASE
+        WHEN sys.security >= 0.5 THEN 'highsec'
+        WHEN sys.security >= 0.1 THEN 'lowsec'
+        WHEN sys.security IS NOT NULL THEN 'nullsec'
+        ELSE 'unknown' END = ANY($3::text[]))
   ) q
   ORDER BY region_id, type_id, side, (CASE WHEN side = 1 THEN -price ELSE price END), location_id
 ) best
@@ -252,8 +268,9 @@ ORDER BY region_id, type_id, side
 `
 
 type ListReproWatcherLocationBestsParams struct {
-	LocationIds []int64 `json:"location_ids"`
-	TypeIds     []int64 `json:"type_ids"`
+	LocationIds []int64  `json:"location_ids"`
+	TypeIds     []int64  `json:"type_ids"`
+	Securities  []string `json:"securities"`
 }
 
 type ListReproWatcherLocationBestsRow struct {
@@ -269,8 +286,10 @@ type ListReproWatcherLocationBestsRow struct {
 // distilled these from the full regional book, so a station's best
 // counts even when no order of it made the region's top book.
 // side: 0 = sell (lowest price wins), 1 = buy (highest price wins).
+// The chosen security bands apply here too: a place in a system
+// outside them is no source, however explicitly it was picked.
 func (q *Queries) ListReproWatcherLocationBests(ctx context.Context, arg ListReproWatcherLocationBestsParams) ([]ListReproWatcherLocationBestsRow, error) {
-	rows, err := q.db.Query(ctx, listReproWatcherLocationBests, arg.LocationIds, arg.TypeIds)
+	rows, err := q.db.Query(ctx, listReproWatcherLocationBests, arg.LocationIds, arg.TypeIds, arg.Securities)
 	if err != nil {
 		return nil, err
 	}
@@ -412,15 +431,30 @@ func (q *Queries) ListReproWatcherProfiles(ctx context.Context, userID int64) ([
 
 const listReproWatcherRegionBests = `-- name: ListReproWatcherRegionBests :many
 SELECT region_id, type_id, is_buy_order, price, location_id
-FROM market_book_orders
-WHERE rank = 0 AND region_id = ANY($1::bigint[])
-  AND type_id = ANY($2::bigint[])
+FROM (
+  SELECT DISTINCT ON (b.region_id, b.type_id, b.is_buy_order)
+    b.region_id, b.type_id, b.is_buy_order, b.price, b.location_id
+  FROM market_book_orders b
+  LEFT JOIN sde_stations st ON st.station_id = b.location_id
+  LEFT JOIN structure_context sc ON sc.structure_id = b.location_id
+  LEFT JOIN sde_systems sys ON sys.system_id = COALESCE(st.system_id, sc.system_id)
+  WHERE b.region_id = ANY($1::bigint[])
+    AND b.type_id = ANY($2::bigint[])
+    AND (COALESCE(cardinality($3::text[]), 0) = 0 OR CASE
+      WHEN sys.security >= 0.5 THEN 'highsec'
+      WHEN sys.security >= 0.1 THEN 'lowsec'
+      WHEN sys.security IS NOT NULL THEN 'nullsec'
+      ELSE 'unknown' END = ANY($3::text[]))
+  ORDER BY b.region_id, b.type_id, b.is_buy_order,
+    (CASE WHEN b.is_buy_order = 1 THEN -b.price ELSE b.price END), b.rank, b.location_id
+) best
 ORDER BY region_id, type_id, is_buy_order
 `
 
 type ListReproWatcherRegionBestsParams struct {
-	RegionIds []int64 `json:"region_ids"`
-	TypeIds   []int64 `json:"type_ids"`
+	RegionIds  []int64  `json:"region_ids"`
+	TypeIds    []int64  `json:"type_ids"`
+	Securities []string `json:"securities"`
 }
 
 type ListReproWatcherRegionBestsRow struct {
@@ -434,8 +468,18 @@ type ListReproWatcherRegionBestsRow struct {
 // The regional top book's best order per side for a batch of types:
 // rank 0 is the lowest sell and the highest buy that passed the
 // engine's margin-scam hygiene when the sweep stored it.
+// The source bands one order location sits in, an NPC station or a
+// player structure alike: highsec at 0.5 and above, lowsec to 0.1,
+// everything below is nullsec. "unknown" is a location whose system
+// nobody has resolved; it belongs to no band.
+// Per (region, type, side) the best stored order inside the ticked
+// security bands. An empty (or NULL) band list admits every order:
+// with all bands ticked the best stored order is rank zero, exactly
+// the old top-of-book read, because the stored ranks follow the
+// price. Reading every rank (not just zero) lets a region whose top
+// order sits outside the bands fall through to its best allowed one.
 func (q *Queries) ListReproWatcherRegionBests(ctx context.Context, arg ListReproWatcherRegionBestsParams) ([]ListReproWatcherRegionBestsRow, error) {
-	rows, err := q.db.Query(ctx, listReproWatcherRegionBests, arg.RegionIds, arg.TypeIds)
+	rows, err := q.db.Query(ctx, listReproWatcherRegionBests, arg.RegionIds, arg.TypeIds, arg.Securities)
 	if err != nil {
 		return nil, err
 	}

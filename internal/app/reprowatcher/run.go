@@ -155,7 +155,7 @@ func (p *page) run(ctx context.Context, s settings) (*runOutcome, error) {
 		return nil, err
 	}
 
-	raws, err := p.rawBests(ctx, regions, locations, typeIDs)
+	raws, err := p.rawBests(ctx, regions, locations, typeIDs, s.securities())
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +574,7 @@ func (p *page) resolveLocations(ctx context.Context, ids []int64) ([]int64, []st
 // the top book's rank-0 orders for selected regions, then the sweep's
 // per-location bests for selected places, which count even when the
 // winning order never made the region's top book.
-func (p *page) rawBests(ctx context.Context, regions, locations, typeIDs []int64) (map[bookKey]*rawBests, error) {
+func (p *page) rawBests(ctx context.Context, regions, locations, typeIDs []int64, securities []string) (map[bookKey]*rawBests, error) {
 	raws := map[bookKey]*rawBests{}
 	mix := func(region, typeID, side int64, price float64, loc int64) {
 		key := bookKey{region: region, typeID: typeID}
@@ -594,7 +594,7 @@ func (p *page) rawBests(ctx context.Context, regions, locations, typeIDs []int64
 	for _, chunk := range chunks(typeIDs, quoteChunk) {
 		if len(regions) > 0 {
 			rows, err := p.queries.ListReproWatcherRegionBests(ctx, db.ListReproWatcherRegionBestsParams{
-				RegionIds: regions, TypeIds: chunk,
+				RegionIds: regions, TypeIds: chunk, Securities: securities,
 			})
 			if err != nil {
 				return nil, err
@@ -605,7 +605,7 @@ func (p *page) rawBests(ctx context.Context, regions, locations, typeIDs []int64
 		}
 		if len(locations) > 0 {
 			rows, err := p.queries.ListReproWatcherLocationBests(ctx, db.ListReproWatcherLocationBestsParams{
-				LocationIds: locations, TypeIds: chunk,
+				LocationIds: locations, TypeIds: chunk, Securities: securities,
 			})
 			if err != nil {
 				return nil, err

@@ -53,7 +53,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	exec(`INSERT INTO sde_regions (region_id, name) VALUES (10000002, 'The Forge'), ($1, 'Metropolis')`, rwOuter)
-	exec(`INSERT INTO sde_systems (system_id, name, region_id) VALUES (30000142, 'Jita', 10000002), (30041154, 'Amamake', $1)`, rwOuter)
+	exec(`INSERT INTO sde_systems (system_id, name, region_id, security) VALUES
+		(30000142, 'Jita', 10000002, 0.9), (30041154, 'Amamake', $1, 0.0)`, rwOuter)
 	exec(`INSERT INTO sde_stations (station_id, name, system_id) VALUES
 		(60003760, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', 30000142),
 		($1, 'Amamake Station', 30041154)`, rwAmamake)
@@ -131,7 +132,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// Usmoli, best deal first.
 	status, body, _ := post(url.Values{
 		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"buy"}, "raw_side": {"buy"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"buy"}, "raw_side": {"buy"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("all-regions apply: status %d: %.600s", status, body)
@@ -148,7 +149,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// ore at 4.9 instead of 5.
 	status, body, _ = post(url.Values{
 		"action": {"apply"}, "regions": {"10000002"}, "groups": {"54"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "tax_pct": {"5"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "tax_pct": {"5"},
 		"output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusOK {
@@ -163,7 +164,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// which renders the same numbers.
 	status, body, location := post(url.Values{
 		"action": {"save"}, "name": {"My minerals"}, "regions": {"10000002"},
-		"groups": {"54"}, "tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
+		"groups": {"54"}, "tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
 		"tax_pct": {"5"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusSeeOther || !strings.Contains(location, "profile=") {
@@ -185,7 +186,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	if status, body, _ := post(url.Values{
 		"action": {"save"}, "profile_id": {profileID}, "revision": {"99"},
 		"name": {"Clobbered"}, "regions": {"10000002"}, "groups": {"54"},
-		"tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusConflict || !strings.Contains(body, "another tab") {
 		t.Fatalf("stale save: status %d: %.300s", status, body)
 	}
@@ -195,7 +196,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// already covers Jita.
 	status, body, _ = post(url.Values{
 		"action": {"add_loc"}, "regions": {"10000042"}, "groups": {"54"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"new_location": {"Amamake Station"},
 	})
 	if status != http.StatusOK || !strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
@@ -204,7 +205,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 
 	// And its chip's × button forgets the place again.
 	status, body, _ = post(url.Values{
-		"regions": {"10000042"}, "groups": {"54"}, "tiers": {"t1"},
+		"regions": {"10000042"}, "groups": {"54"}, "tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"},
 		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"locations":     {strconv.FormatInt(rwAmamake, 10)},
 		"drop_location": {strconv.FormatInt(rwAmamake, 10)},
@@ -217,7 +218,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// all, Amamake's own book carries the quote (sell 6, so profit -1)
 	// and the row keeps its real region.
 	status, body, _ = post(url.Values{
-		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"},
+		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"},
 		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"locations": {strconv.FormatInt(rwAmamake, 10)},
 	})
@@ -233,7 +234,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// A single hand-picked item is compared even with no group ticked.
 	status, body, _ = post(url.Values{
 		"action": {"apply"}, "regions": {"10000002"}, "items": {strconv.FormatInt(rwVeldspar, 10)},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("item-only apply: status %d: %.600s", status, body)
@@ -242,9 +243,41 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 
 	// Neither region nor place is a nonsense search: the form says so.
 	if status, body, _ := post(url.Values{
-		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusUnprocessableEntity || !strings.Contains(body, "source region or one source place") {
 		t.Errorf("no-source apply: status %d, want the honest refusal", status)
+	}
+
+	// Security bands pick which systems' books count. Jita sits in
+	// highsec (0.9) and Amamake in nullsec (0.0), so a highsec-only
+	// all-regions run keeps the Forge and drops Usmoli, and the
+	// nullsec-only run is the mirror. The Jita benchmark itself is
+	// never filtered, so both runs still value the output.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
+		"tiers": {"t1"}, "securities": {"highsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
+		"output_side": {"sell"}, "raw_side": {"sell"},
+	}); status != http.StatusOK {
+		t.Fatalf("highsec apply: status %d: %.600s", status, body)
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "The Forge") || strings.Contains(rows, "Metropolis") {
+		t.Errorf("highsec-only must keep The Forge and drop the nullsec region: %.300s", rows)
+	}
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
+		"tiers": {"t1"}, "securities": {"nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
+		"output_side": {"sell"}, "raw_side": {"sell"},
+	}); status != http.StatusOK {
+		t.Fatalf("nullsec apply: status %d: %.600s", status, body)
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "Metropolis") || strings.Contains(rows, "The Forge") {
+		t.Errorf("nullsec-only must keep the nullsec region and drop The Forge: %.300s", rows)
+	}
+
+	// No band ticked is no source at all: the form says so.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"}, "tiers": {"t1"},
+		"output_side": {"sell"}, "raw_side": {"sell"},
+	}); status != http.StatusUnprocessableEntity || !strings.Contains(body, "security band") {
+		t.Errorf("no-band apply: status %d, want the honest refusal", status)
 	}
 
 	// The shared demo account (demo.go allows the page's POSTs):
@@ -255,7 +288,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	app.setDemoUserID(user.ID)
 	if status, body, location := post(url.Values{
 		"action": {"save"}, "name": {"Demo clobber"}, "regions": {"10000002"},
-		"groups": {"54"}, "tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"groups": {"54"}, "tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusOK || location != "" ||
 		!strings.Contains(body, "switched off") || strings.Contains(body, `name="name"`) {
 		t.Fatalf("demo save: status %d location %q: %.300s", status, location, body)
@@ -270,7 +303,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	}
 	if _, body, _ := post(url.Values{
 		"action": {"add_loc"}, "regions": {"10000042"}, "groups": {"54"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"new_location": {"Amamake Station"},
 	}); !strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
 		t.Error("the demo should still be able to add a source place")
@@ -283,7 +316,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	exec(`UPDATE market_region_sweeps SET swept_at = $1 WHERE region_id = $2`, now.Add(-2*time.Hour), rwOuter)
 	status, body, _ = post(url.Values{
 		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("stale-region apply: status %d: %.600s", status, body)

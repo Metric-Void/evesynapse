@@ -17,6 +17,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	s.Groups = []int64{54, 1855}
 	s.Items = []int64{34, 90001}
 	s.TaxPct = 7.5
+	s.Securities = []string{bandHigh, bandNull}
 	raw, err := s.encode()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +27,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !got.AllRegions || !slices.Equal(got.Locations, s.Locations) || !slices.Equal(got.Groups, s.Groups) ||
-		!slices.Equal(got.Items, s.Items) || got.TaxPct != 7.5 {
+		!slices.Equal(got.Items, s.Items) || got.TaxPct != 7.5 || !slices.Equal(got.Securities, s.Securities) {
 		t.Errorf("round trip = %+v, want %+v", got, s)
 	}
 }
@@ -57,6 +58,25 @@ func TestDecodeSettingsNormalisesSide(t *testing.T) {
 	}
 }
 
+func TestDecodeSettingsNormalisesBands(t *testing.T) {
+	// A blob predating the security card keeps every band; named
+	// bands survive in card order, nonsense names simply drop out.
+	for _, c := range []struct {
+		raw  string
+		want []string
+	}{
+		{`{"v":2}`, allBands},
+		{`{"v":2,"securities":["nullsec","highsec"]}`, []string{bandHigh, bandNull}},
+		{`{"v":2,"securities":["nullsec","webspace"]}`, []string{bandNull}},
+		{`{"v":2,"securities":[]}`, allBands},
+	} {
+		s, err := decodeSettings([]byte(c.raw))
+		if err != nil || !slices.Equal(s.Securities, c.want) {
+			t.Errorf("decode %s = %v (%v), want %v", c.raw, s.Securities, err, c.want)
+		}
+	}
+}
+
 func TestDefaultSettings(t *testing.T) {
 	s := defaultSettings()
 	if s.OutputSide != sideSell || s.RawSide != sideSell || s.OreEff != 90.6 || s.ScrapEff != 55 || s.TaxPct != 0 {
@@ -67,6 +87,17 @@ func TestDefaultSettings(t *testing.T) {
 	}
 	if !slices.Equal(s.Groups, []int64{groupStandardOres}) {
 		t.Errorf("default groups = %v, want the asteroid family ticked", s.Groups)
+	}
+	if !slices.Equal(s.Securities, allBands) {
+		t.Errorf("default securities = %v, want every band ticked", s.Securities)
+	}
+	if s.securities() != nil {
+		t.Errorf("all bands ticked must impose no filter, got %v", s.securities())
+	}
+	two := s.clone()
+	two.Securities = []string{bandHigh, bandLow}
+	if got := two.securities(); !slices.Equal(got, two.Securities) {
+		t.Errorf("two bands must filter to themselves, got %v", got)
 	}
 	for _, want := range []string{"t1", "t2", "faction", "storyline", "deadspace", "officer", "other"} {
 		if !s.tierOn(want) {

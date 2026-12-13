@@ -70,6 +70,26 @@ const (
 	sideBuy  = "buy"
 )
 
+// Source security bands, named as the players are. A source order
+// counts only when its system's security falls in a ticked band:
+// highsec 0.5 and up, lowsec down to 0.1, nullsec the rest.
+const (
+	bandHigh = "highsec"
+	bandLow  = "lowsec"
+	bandNull = "nullsec"
+)
+
+// allBands lists the bands in card order; a run restricted to all
+// three is no restriction at all.
+var allBands = []string{bandHigh, bandLow, bandNull}
+
+// bandLabels names each band as the card shows it.
+var bandLabels = map[string]string{
+	bandHigh: "Highsec",
+	bandLow:  "Lowsec",
+	bandNull: "Nullsec",
+}
+
 type settings struct {
 	Version         int      `json:"v"`
 	AllRegions      bool     `json:"all_regions,omitempty"`
@@ -85,8 +105,9 @@ type settings struct {
 	CourierISK      float64  `json:"courier_isk"`
 	CourierM3       float64  `json:"courier_m3"`
 	CourierValuePct float64  `json:"courier_value_pct"`
-	OutputSide      string   `json:"output_side"` // how the Jita output quotes are valued
-	RawSide         string   `json:"raw_side"`    // how the input is valued (subtracted)
+	OutputSide      string   `json:"output_side"`          // how the Jita output quotes are valued
+	RawSide         string   `json:"raw_side"`             // how the input is valued (subtracted)
+	Securities      []string `json:"securities,omitempty"` // source security bands to keep
 
 	// One short-lived blob shape stored a single side for both ends;
 	// it folds into the two sides at decode.
@@ -109,6 +130,7 @@ func defaultSettings() settings {
 		ScrapEff:   55,
 		OutputSide: sideSell,
 		RawSide:    sideSell,
+		Securities: slices.Clone(allBands),
 	}
 }
 
@@ -124,6 +146,7 @@ func (s settings) clone() settings {
 	out.Items = slices.Clone(s.Items)
 	out.Toggles = slices.Clone(s.Toggles)
 	out.Tiers = slices.Clone(s.Tiers)
+	out.Securities = slices.Clone(s.Securities)
 	return out
 }
 
@@ -152,7 +175,34 @@ func decodeSettings(raw []byte) (settings, error) {
 		s.OutputSide, s.RawSide = sideBuy, sideBuy
 	}
 	s.LegacySide = ""
+	// A blob predating the security card (or naming no band) keeps
+	// every source; known bands are kept in card order.
+	if kept := filterBands(s.Securities); len(kept) > 0 {
+		s.Securities = kept
+	} else {
+		s.Securities = slices.Clone(allBands)
+	}
 	return s, nil
+}
+
+// filterBands keeps the recognised bands in card order, deduplicated.
+func filterBands(got []string) []string {
+	var out []string
+	for _, want := range allBands {
+		if slices.Contains(got, want) && !slices.Contains(out, want) {
+			out = append(out, want)
+		}
+	}
+	return out
+}
+
+// securities is the queries' band filter: nil when every band is
+// ticked, since restricting sources to all space restricts nothing.
+func (s settings) securities() []string {
+	if len(s.Securities) == 0 || len(s.Securities) >= len(allBands) {
+		return nil
+	}
+	return s.Securities
 }
 
 func (s settings) toggleOn(key string) bool { return slices.Contains(s.Toggles, key) }

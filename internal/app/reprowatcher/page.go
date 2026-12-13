@@ -66,6 +66,7 @@ type settingsView struct {
 	CourierValuePct string
 	OutputSide      string
 	RawSide         string
+	Securities      []toggleOption
 	Demo            bool
 	Run             *runOutcome
 }
@@ -317,6 +318,11 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 	for _, t := range tiers {
 		v.Tiers = append(v.Tiers, toggleOption{Key: t.Key, Label: t.Label, Checked: s.tierOn(t.Key)})
 	}
+	for _, band := range allBands {
+		v.Securities = append(v.Securities, toggleOption{
+			Key: band, Label: bandLabels[band], Checked: slices.Contains(s.Securities, band),
+		})
+	}
 	leaves, err := p.queries.ListReproWatcherTreeTypes(ctx)
 	if err != nil {
 		// A tree that failed to load leaves the picker empty; the run
@@ -371,6 +377,10 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	s.Tiers = formValues(r, "tiers")
 	if len(s.Tiers) == 0 {
 		return s, "Tick at least one tier: with no tiers chosen there is nothing to compare."
+	}
+	s.Securities = filterBands(r.PostForm["securities"])
+	if len(s.Securities) == 0 {
+		return s, "Tick at least one security band: with none ticked no source place can qualify."
 	}
 	var err error
 	if s.OreEff, err = percent(r.PostForm.Get("ore_eff")); err != nil {
