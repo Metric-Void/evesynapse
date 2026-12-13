@@ -303,17 +303,6 @@ func (app *Application) notePublicContractItemsFailure(ctx context.Context, cont
 	}
 }
 
-func nullInt64(v int64) sql.NullInt64 {
-	return sql.NullInt64{Int64: v, Valid: v != 0}
-}
-
-func nullInt64Ptr(v *int64) sql.NullInt64 {
-	if v == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: *v, Valid: true}
-}
-
 // warmPublicContractBids refreshes the bid lists of live
 // auctions whose refresh is due, soonest-ending first. Bids
 // are anonymous in ESI and stored as they arrive: an amount

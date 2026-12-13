@@ -193,12 +193,3 @@ func (app *Application) sdeMarketGroup(id int64) (db.SdeMarketGroup, bool) {
 	g, ok := snap.marketGroups[id]
 	return g, ok
 }
-
-func (app *Application) sdeStation(id int64) (db.SdeStation, bool) {
-	snap := app.sdeTopologySnapshot()
-	if snap == nil {
-		return db.SdeStation{}, false
-	}
-	s, ok := snap.stations[id]
-	return s, ok
-}
