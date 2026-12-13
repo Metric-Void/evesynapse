@@ -79,7 +79,7 @@ func write(candidates []string) string {
 			lastErr = errors.New("refusing to write pidfile through symlink")
 			continue
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o644)
+		f, err := openNoFollow(path)
 		if err != nil {
 			lastErr = err
 			continue
