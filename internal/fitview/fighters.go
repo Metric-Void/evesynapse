@@ -42,6 +42,7 @@ type FitFighterTube struct {
 	SquadronSize int
 	Partial      bool
 	DPS          string
+	Sub          []FitTipLine
 	Abilities    []FitFighterAbility
 }
 
@@ -263,6 +264,8 @@ func FitFighterDeckView(res *fit.Result, snap *fit.Snapshot, nameOf func(int64) 
 			if t.DPS > 0 {
 				ft.DPS = FitFmt0(t.DPS) + " DPS"
 			}
+			lines := FitTipLinesCharge(res, snap, t.TypeID, "", 0, FitEffAttrsCharge(res, snap, t.TypeID, "", 0))
+			ft.Sub = FitChipSub(lines)
 			ft.Abilities = fighterAbilityViews(snap, t.TypeID, t.Abilities)
 		}
 		deck.Tubes = append(deck.Tubes, ft)

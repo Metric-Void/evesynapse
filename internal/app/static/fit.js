@@ -143,7 +143,7 @@ if (typeof module !== "undefined" && module.exports) {
   }
 
   function simPayload(items) {
-    return {
+    var out = {
       name: state.name,
       shipTypeId: state.shipTypeId,
       items: items,
@@ -155,6 +155,9 @@ if (typeof module !== "undefined" && module.exports) {
       pilot: pilotID(),
       clone: cloneID()
     };
+    if (Array.isArray(state.fighterTubes)) payload.fighterTubes = state.fighterTubes.slice();
+    if (Array.isArray(state.fighterTubes)) out.fighterTubes = state.fighterTubes;
+    return out;
   }
   // The damage chart's custom target posts the fit as it stands.
   if (window.FitRange) window.FitRange.source(function () { return simPayload(state.items); });
@@ -267,7 +270,9 @@ if (typeof module !== "undefined" && module.exports) {
     if (f.undo && f.family) rackNote(f.family, "Removed " + f.undo + ".", false, true);
     if (!el) return;
     el.classList.add("flash");
-    if (el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+    var inOpenWin = false;
+    try { inOpenWin = !!(el.closest && el.closest(".fit-win:popover-open")); } catch (e) { inOpenWin = false; }
+    if (!f.noScroll && !inOpenWin && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
     window.setTimeout(function () { el.classList.remove("flash"); }, 750);
     if (f.landed) {
       // The new module lands in its slot and its rack row slides in.
@@ -510,7 +515,8 @@ if (typeof module !== "undefined" && module.exports) {
       implants: JSON.parse(JSON.stringify(state.implants || {})),
       boosts: JSON.parse(JSON.stringify(state.boosts || [])),
       projected: JSON.parse(JSON.stringify(state.projected || [])),
-      env: state.env || 0
+      env: state.env || 0,
+      fighterTubes: Array.isArray(state.fighterTubes) ? state.fighterTubes.slice() : null
     };
   }
   function applySnap(s) {
@@ -521,6 +527,8 @@ if (typeof module !== "undefined" && module.exports) {
     state.boosts = JSON.parse(JSON.stringify(s.boosts || []));
     state.projected = JSON.parse(JSON.stringify(s.projected || []));
     state.env = s.env || 0;
+    if (Array.isArray(s.fighterTubes)) state.fighterTubes = s.fighterTubes.slice();
+    else delete state.fighterTubes;
     markDirty();
     simulate();
     syncUndoButtons();
@@ -733,7 +741,8 @@ if (typeof module !== "undefined" && module.exports) {
     }
     pushHistory();
     var i = findItem(typeID, cargo);
-    if (i >= 0) {
+    var existed = i >= 0;
+    if (existed) {
       state.items[i].qty += qty;
       for (var k = 0; k < qty; k++) state.items[i].states.push("");
     } else {
@@ -744,7 +753,7 @@ if (typeof module !== "undefined" && module.exports) {
     normItems();
     markDirty();
     pendingFlash = fam === "drone" || fam === "fighter" || fam === "cargo"
-      ? { type: "group", family: fam }
+      ? { type: "group", family: fam, noScroll: existed }
       : { type: "slot", id: typeID, landed: true };
     simulate();
   }
@@ -764,11 +773,13 @@ if (typeof module !== "undefined" && module.exports) {
     var name = typeNameOf(typeID);
     state.items[i].qty -= 1;
     state.items[i].states.pop();
-    if (state.items[i].qty <= 0) state.items.splice(i, 1);
+    var removedLine = state.items[i].qty <= 0;
+    if (removedLine) state.items.splice(i, 1);
     markDirty();
-    // The removed module is gone; flash its group so the removal
-    // reads as an action, not a glitch, and offer to take it back.
-    pendingFlash = fam ? { type: "group", family: fam, undo: name } : null;
+    var isBay = fam === "drone" || fam === "fighter" || fam === "cargo";
+    // Flash the group on removal; for bay qty step-downs keep scroll
+    // steady and skip the removal banner until the whole line is gone.
+    pendingFlash = fam ? { type: "group", family: fam, undo: (!isBay || removedLine) ? name : "", noScroll: isBay && !removedLine } : null;
     simulate();
   }
   // toggleFighterAbility switches one ability on a fighter line.
@@ -1313,7 +1324,7 @@ if (typeof module !== "undefined" && module.exports) {
         description: descInput ? descInput.value : "",
         tags: tagsInput ? tagsInput.value : "",
         isPublic: pubChkInit.checked, promote: false,
-        fit: { name: nm, shipTypeId: state.shipTypeId, items: state.items, charges: state.charges, implants: state.implants || {} }
+        fit: Object.assign({ name: nm, shipTypeId: state.shipTypeId, items: state.items, charges: state.charges, implants: state.implants || {} }, Array.isArray(state.fighterTubes) ? { fighterTubes: state.fighterTubes } : {})
       })
     }).then(function (resp) {
       if (resp && resp.ok) pointShare(pubChkInit.checked ? "/fittings/public/fit/" + localID + "/" : "");
