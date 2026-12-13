@@ -145,7 +145,7 @@
     </div>
     <div class="l-cluster ib-acts">
       {{if $d.OnMarket}}<a class="btn btn-quiet small" href="/market/?type={{$d.ID}}">Orders &amp; price history</a>{{end}}
-      <a class="btn btn-quiet small" href="{{$d.ContractSearchURL}}">Find contracts for this item</a>
+      {{if $d.ContractSearchURL}}<a class="btn btn-quiet small" href="{{$d.ContractSearchURL}}">Find contracts for this item</a>{{end}}
       {{if $d.BuildPlanURL}}<a class="btn btn-quiet small" href="{{$d.BuildPlanURL}}">Plan manufacturing</a>{{else if $d.BlueprintID}}<a class="btn btn-quiet small" href="/planner/?product={{$d.ID}}">Plan manufacturing</a>{{end}}
       {{if $d.ReactionPlanURL}}<a class="btn btn-quiet small" href="{{$d.ReactionPlanURL}}">Plan reaction</a>{{end}}
       {{if $d.PIPlanURL}}<a class="btn btn-quiet small" href="{{$d.PIPlanURL}}">Plan in PI Planner</a>{{end}}
@@ -577,7 +577,7 @@
   <section class="l-panel ib-abyssal-mutators">
     <div class="ib-panel-head">
       <h3>Created by mutaplasmids</h3>
-      <a class="btn btn-quiet small" href="{{$.ContractSearchURL}}">Browse contracts</a>
+      {{if $.ContractSearchURL}}<a class="btn btn-quiet small" href="{{$.ContractSearchURL}}">Browse contracts</a>{{end}}
     </div>
     <p class="ib-note ib-note--lead">Abyssal items carry unique rolled stats and are traded on contracts rather than the regional market.</p>
     {{if .Mutators}}

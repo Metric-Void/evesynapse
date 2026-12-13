@@ -46,6 +46,7 @@ type killmailRow struct {
 	VictimID    int64
 	Ship        string // victim ship type name
 	ShipTypeID  int64
+	ShipNoLink  bool   // true for NPC entities / non-item victim types
 	FinalBlow   string // final-blow attacker display
 	FinalBlowID int64
 	Involved    string // attacker count, ", " while warming

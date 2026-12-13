@@ -243,10 +243,10 @@ type itemTypeDetail struct {
 	UsedInReactionsURL string          // /industry/reactions/?uses=... when reactions module is compiled in
 
 	// ContractSearchURL is the onward link to Contract Search
-	// filtered to exactly this type: the trade path for types
-	// the market does not carry, and a companion to the market
-	// link for the rest. Every item type can appear in a
-	// contract, so every type page carries it.
+	// filtered to exactly this type: the trade path for
+	// contract-only items, and a companion to the market link
+	// for the rest. Empty for unpublished types and non-item
+	// world entities (itemCanHaveContracts).
 	ContractSearchURL string
 
 	// Market sections, filled by the type-page handler for
@@ -698,7 +698,7 @@ func (app *Application) itemDescription(ctx context.Context, typeID int64) (stri
 // the want and shows a filling-in state. Onward links:
 // orders & price history on the Market page, the Industry
 // planner when the item can be built, and Contract Search
-// filtered to this type for every item.
+// filtered to this type when itemCanHaveContracts holds.
 func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := app.itemsPageData(r)
@@ -794,6 +794,51 @@ func (app *Application) handleItemType(w http.ResponseWriter, r *http.Request) {
 	app.render(ctx, w, http.StatusOK, "items.html", data)
 }
 
+// isNonItemCategory reports whether an SDE category holds world
+// entities or metadata (NPC ships/structures, celestials, NPC
+// stations, owners, abstract records) rather than player-ownable
+// inventory items.
+func isNonItemCategory(categoryID int64) bool {
+	switch categoryID {
+	case 0, // #System
+		1,      // Owner (characters, corps, factions)
+		2,      // Celestial (planets, gates, wrecks; containers carry MarketGroupID > 0)
+		3,      // Station (NPC stations)
+		10,     // Trading / old sovereignty
+		11,     // Entity (NPC ships, pirate FOBs/strongholds, mission structures)
+		14,     // Bonus
+		26,     // WorldSpace
+		29,     // Abstract
+		49,     // Placeables
+		53,     // Effects (wormhole/abyssal/incursion environment effects)
+		54,     // Lights
+		59,     // Cells (dungeon cells)
+		2143,   // Colony Resources
+		350001: // Infantry
+		return true
+	}
+	return false
+}
+
+// itemCanHaveContracts reports whether an SDE type can appear on
+// player contracts. Published market-traded types are always
+// contractable (covering station/cargo containers under Celestial);
+// Biomass (group 14, frozen corpses) is also contractable despite
+// sitting under Celestial. Unpublished types and non-item world
+// entities are excluded.
+func itemCanHaveContracts(t db.SdeType, categoryID int64) bool {
+	if t.Published <= 0 {
+		return false
+	}
+	if t.MarketGroupID > 0 {
+		return true
+	}
+	if categoryID == 2 && t.GroupID == 14 {
+		return true
+	}
+	return !isNonItemCategory(categoryID)
+}
+
 // buildItemTypeDetail assembles one type's SDE identity,
 // description (local dump first, worker-stored details second),
 // guide prices and manufacturing links. UsedIn caps at 50 rows:
@@ -811,12 +856,16 @@ func (app *Application) buildItemTypeDetail(ctx context.Context, t db.SdeType, p
 		Name:     t.Name,
 		OnMarket: t.MarketGroupID > 0,
 	}
-	detail.ContractSearchURL = "/contracts/search/?item_type=" + idString(typeID)
+	catID := int64(-1)
 	if grp, gerr := app.queries.GetSDEGroup(ctx, t.GroupID); gerr == nil {
 		detail.Group = &itemGroupRow{ID: grp.GroupID, Name: grp.Name}
+		catID = grp.CategoryID
 		if cat, cerr := app.queries.GetSDECategory(ctx, grp.CategoryID); cerr == nil {
 			detail.Category = &itemCategoryRow{ID: cat.CategoryID, Name: cat.Name}
 		}
+	}
+	if itemCanHaveContracts(t, catID) {
+		detail.ContractSearchURL = "/contracts/search/?item_type=" + idString(typeID)
 	}
 
 	// Art: the render for a type with a model, its category's
