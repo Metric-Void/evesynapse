@@ -2,22 +2,25 @@
 {{define "pagetitle"}}<h1><span class="gt">Repro Watcher</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "rw-node"}}
-<li>
-  {{if .Children}}
-  <label class="rw-check"><input type="checkbox" name="groups" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Name}} <small class="muted">({{.Types}})</small></label>
-  <details class="rw-branch"{{if .Open}} open{{end}}>
-    <summary><small>Subgroups</small></summary>
-    <ul>{{range .Children}}{{template "rw-node" .}}{{end}}</ul>
-  </details>
-  {{else}}
-  <label class="rw-check"><input type="checkbox" name="groups" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Name}} <small class="muted">({{.Types}})</small></label>
-  {{end}}
+<li class="rw-node{{if .Partial}} rw-part{{end}}{{if .Checked}} rw-all{{end}}">
+  <span class="rw-row">
+    <label class="rw-tw"><input type="checkbox"{{if .Open}} checked{{end}} aria-label="Open {{.Name}}"><span aria-hidden="true"></span></label>
+    <input class="rw-box" type="checkbox" name="groups" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+    <span class="rw-nname">{{.Name}}</span>
+    <small class="rw-count" data-sel="{{.Sel}}" data-total="{{.Types}}">{{.Sel}}/{{.Types}}</small>
+  </span>
+  <ul class="rw-kids">
+    {{range .Children}}{{template "rw-node" .}}
+    {{end}}
+    {{range .Leaves}}
+    <li class="rw-leaf"><span class="rw-row"><label class="rw-leafpick"><input class="rw-box" type="checkbox" name="items" value="{{.ID}}"{{if .Checked}} checked{{end}}> <span class="rw-nname">{{.Name}}</span></label></span></li>
+    {{end}}
+  </ul>
 </li>
 {{end}}
 {{define "content"}}
 {{$v := .View}}
 {{$run := $v.Run}}
-{{$sep := "?"}}{{if $v.ProfileID}}{{$sep = "&amp;"}}{{end}}
 <div class="l-page mk-maintenance rw-page">
   {{if .Notice}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
 
@@ -38,24 +41,88 @@
 
   <section class="l-panel" aria-labelledby="rw-settings">
     <h2 id="rw-settings" class="mk-title">Settings{{if $v.Name}} <small>{{$v.Name}}</small>{{end}}</h2>
-    <form method="post" action="/market/repro-watcher/" class="mk-filters rw-form">
+    <form method="post" action="/market/repro-watcher/" class="rw-form">
       <input type="hidden" name="profile_id" value="{{$v.ProfileID}}">
       <input type="hidden" name="revision" value="{{$v.Revision}}">
       {{range $v.Locations}}<input type="hidden" name="locations" value="{{.ID}}">
       {{end}}
-      <div class="rw-grid">
-        <fieldset class="rw-cell">
-          <legend>Source regions</legend>
-          <label class="rw-check"><input type="checkbox" name="all_regions" value="1"{{if $v.AllRegions}} checked{{end}}> All swept regions</label>
-          <select name="regions" multiple size="8" aria-label="Source regions">
-            {{range $v.Regions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>
+      <div class="rw-settings">
+        <div class="rw-cell rw-items" data-rw-tree>
+          <h3 class="mk-title rw-cell-title">Items selection</h3>
+          <label><small>Filter the tree by item or category name</small>
+            <input type="search" data-rw-filter placeholder="Veldspar…" autocomplete="off">
+          </label>
+          <div class="rw-quick" role="group" aria-label="Quick families">
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="54" title="Tick every plain asteroid ore">Asteroid ores</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="54" data-rw-comp="1" title="Tick every compressed asteroid ore">Compressed asteroid</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="1855" title="Tick every ice ore">Ice ores</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="1855" data-rw-comp="1" title="Tick every compressed ice ore">Compressed ice</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="2395" title="Tick every moon ore">Moon ores</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-family="2395" data-rw-comp="1" title="Tick every compressed moon ore">Compressed moon</button>
+            <button class="btn btn-quiet rw-quick-btn" type="button" data-rw-clear>Clear all</button>
+          </div>
+          <div class="rw-tiers">
+            <strong class="muted">Meta tiers</strong>
+            {{range $v.Tiers}}
+            <label class="rw-check"><input type="checkbox" name="tiers" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
             {{end}}
-          </select>
-          <p class="muted"><small>Ctrl-click (⌘-click on macOS) to pick several.</small></p>
-        </fieldset>
+          </div>
+          <div class="rw-treewrap">
+            <ul class="rw-tree">
+              {{range $v.Tree}}{{template "rw-node" .}}
+              {{end}}
+            </ul>
+          </div>
+          <p class="muted"><small>Ticking a category takes its whole subtree; open one to pick single items. Compressed ores keep the in-game 95% decompression rate.</small></p>
+        </div>
 
-        <fieldset class="rw-cell">
-          <legend>Source locations</legend>
+        <div class="rw-cell">
+          <h3 class="mk-title rw-cell-title">Reprocessing</h3>
+          <label><small>Ore efficiency %</small><input name="ore_eff" value="{{$v.OreEff}}" inputmode="decimal" size="5"></label>
+          <label><small>Scrapmetal efficiency %</small><input name="scrap_eff" value="{{$v.ScrapEff}}" inputmode="decimal" size="5"></label>
+          <label><small>Tax % (the reprocessing window)</small><input name="tax_pct" value="{{$v.TaxPct}}" inputmode="decimal" size="5"></label>
+          <p class="muted"><small>Tax rides CCP's adjusted prices as the in-game estimate does. A whole input portion (the lot) is refined per row.</small></p>
+        </div>
+
+        <div class="rw-cell">
+          <h3 class="mk-title rw-cell-title">Courier estimate</h3>
+          <p class="rw-courier">
+            <input name="courier_isk" value="{{$v.CourierISK}}" inputmode="decimal" size="7" aria-label="Courier ISK"> ISK per
+            <input name="courier_m3" value="{{$v.CourierM3}}" inputmode="decimal" size="4" aria-label="per cubic metre"> plus
+            <input name="courier_value_pct" value="{{$v.CourierValuePct}}" inputmode="decimal" size="4" aria-label="percent of Jita buy">% Jita buy
+          </p>
+          <p class="muted"><small>Leave blank to skip courier costs. A percent with no Jita buy order charges the volume fee only and flags the row.</small></p>
+        </div>
+
+        <div class="rw-cell">
+          <h3 class="mk-title rw-cell-title">Quote sides</h3>
+          <p class="rw-sidegrp"><span class="rw-sidelabel">Output valued at</span>
+            <span class="rw-siderow">
+              <label class="rw-check"><input type="radio" name="output_side" value="buy"{{if eq $v.OutputSide "buy"}} checked{{end}}> Buy</label>
+              <label class="rw-check"><input type="radio" name="output_side" value="sell"{{if ne $v.OutputSide "buy"}} checked{{end}}> Sell</label>
+            </span>
+          </p>
+          <p class="rw-sidegrp"><span class="rw-sidelabel">Input valued at</span>
+            <span class="rw-siderow">
+              <label class="rw-check"><input type="radio" name="raw_side" value="buy"{{if eq $v.RawSide "buy"}} checked{{end}}> Buy</label>
+              <label class="rw-check"><input type="radio" name="raw_side" value="sell"{{if ne $v.RawSide "buy"}} checked{{end}}> Sell</label>
+            </span>
+          </p>
+          <p class="muted"><small>Profit = output value minus input value. Buy prices the item by the highest order that buys it, sell by the lowest that sells it; the table lists both raw prices either way.</small></p>
+        </div>
+
+        <div class="rw-cell">
+          <h3 class="mk-title rw-cell-title">Source regions</h3>
+          <label class="rw-check"><input type="checkbox" name="all_regions" value="1"{{if $v.AllRegions}} checked{{end}}> All swept regions</label>
+          <div class="rw-regionlist" aria-label="Source regions">
+            {{range $v.Regions}}
+            <label class="rw-check"><input type="checkbox" name="regions" value="{{.ID}}"{{if .Selected}} checked{{end}}> {{.Name}}</label>
+            {{end}}
+          </div>
+        </div>
+
+        <div class="rw-cell rw-places">
+          <h3 class="mk-title rw-cell-title">Source stations</h3>
           {{if $v.Locations}}
           <ul class="rw-chips">
             {{range $v.Locations}}
@@ -69,56 +136,17 @@
           {{else}}
           <p class="muted"><small>No extra places. The regions alone provide quotes.</small></p>
           {{end}}
-          <label><small>Add a station or public structure</small>
-            <span class="searchwrap">
-              <input type="search" name="new_location" placeholder="Station name or structure ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rw-loc-suggest" aria-autocomplete="list" data-suggest="/market/repro-watcher/locations" data-suggest-target="rw-loc-id">
-              <ul class="suggest" id="rw-loc-suggest" role="listbox" hidden></ul>
-            </span>
-          </label>
-          <input type="hidden" name="new_location_id" id="rw-loc-id">
-          <button class="btn" type="submit" name="action" value="add_loc">Add place</button>
-        </fieldset>
-
-        <fieldset class="rw-cell">
-          <legend>Quick toggles</legend>
-          {{range $v.Toggles}}
-          <label class="rw-check"><input type="checkbox" name="toggles" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
-          {{end}}
-          <p class="rw-sub"><strong>Tiers</strong></p>
-          {{range $v.Tiers}}
-          <label class="rw-check"><input type="checkbox" name="tiers" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
-          {{end}}
-        </fieldset>
-
-        <fieldset class="rw-cell">
-          <legend>Market groups</legend>
-          <ul class="rw-tree">
-            {{range $v.Tree}}{{template "rw-node" .}}
-            {{end}}
-          </ul>
-        </fieldset>
-
-        <fieldset class="rw-cell">
-          <legend>Reprocessing</legend>
-          <label><small>Ore efficiency %</small><input name="ore_eff" value="{{$v.OreEff}}" inputmode="decimal" size="5"></label>
-          <label><small>Scrapmetal efficiency %</small><input name="scrap_eff" value="{{$v.ScrapEff}}" inputmode="decimal" size="5"></label>
-          <label><small>Tax % (the reprocessing window)</small><input name="tax_pct" value="{{$v.TaxPct}}" inputmode="decimal" size="5"></label>
-          <p class="muted"><small>Compressed gas always refines at 95%. Tax rides CCP's adjusted prices as the in-game estimate does.</small></p>
-          <label><small>Jita output side</small>
-            <select name="output_side">
-              <option value="sell"{{if eq $v.OutputSide "sell"}} selected{{end}}>Lowest sell</option>
-              <option value="buy"{{if eq $v.OutputSide "buy"}} selected{{end}}>Highest buy</option>
-            </select>
-          </label>
-        </fieldset>
-
-        <fieldset class="rw-cell">
-          <legend>Courier estimate</legend>
-          <label><small>ISK per</small><input name="courier_isk" value="{{$v.CourierISK}}" inputmode="decimal" size="7"></label>
-          <label><small>m³ (volume basis)</small><input name="courier_m3" value="{{$v.CourierM3}}" inputmode="decimal" size="5"></label>
-          <label><small>% of Jita buy</small><input name="courier_value_pct" value="{{$v.CourierValuePct}}" inputmode="decimal" size="5"></label>
-          <p class="muted"><small>Leave blank to skip courier costs. A percent with no Jita buy order charges the volume fee only and flags the row.</small></p>
-        </fieldset>
+          <div class="rw-addrow">
+            <label><small>Add a station or public structure</small>
+              <span class="searchwrap">
+                <input type="search" name="new_location" placeholder="Station name or structure ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rw-loc-suggest" aria-autocomplete="list" data-suggest="/market/repro-watcher/locations" data-suggest-target="rw-loc-id">
+                <ul class="suggest" id="rw-loc-suggest" role="listbox" hidden></ul>
+              </span>
+            </label>
+            <input type="hidden" name="new_location_id" id="rw-loc-id">
+            <button class="btn" type="submit" name="action" value="add_loc">Add place</button>
+          </div>
+        </div>
       </div>
 
       <p class="rw-actions">
@@ -126,29 +154,20 @@
         {{if not $v.Demo}}
         <label class="rw-inline"><small>Profile name</small><input name="name" maxlength="80" value="{{$v.Name}}" placeholder="My minerals" size="16"></label>
         <button class="btn btn-quiet" type="submit" name="action" value="save">Save</button>
+        {{if $v.ProfileID}}
+        <button class="btn btn-quiet btn-danger" type="submit" name="action" value="delete" data-confirm="Delete this saved comparison?">Delete profile</button>
+        {{end}}
         {{end}}
       </p>
     </form>
-    {{if and $v.ProfileID (not $v.Demo)}}
-    <form method="post" action="/market/repro-watcher/" class="inline-form" data-confirm="Delete this saved comparison?">
-      <input type="hidden" name="action" value="delete">
-      <input type="hidden" name="profile_id" value="{{$v.ProfileID}}">
-      <input type="hidden" name="revision" value="{{$v.Revision}}">
-      <button class="btn btn-quiet btn-danger" type="submit">Delete profile</button>
-    </form>
-    {{end}}
   </section>
 
   <section class="l-panel mk-results" aria-labelledby="rw-results">
     <div class="mk-bar">
       <h2 id="rw-results" class="mk-title">Break-even by source</h2>
-      <nav class="rw-side" aria-label="Raw price side">
-        <a class="btn{{if ne $v.RawSide "buy"}} btn-quiet{{end}}" href="/market/repro-watcher/{{$sep}}side=sell">Raw sell</a>
-        <a class="btn{{if ne $v.RawSide "sell"}} btn-quiet{{end}}" href="/market/repro-watcher/{{$sep}}side=buy">Raw buy</a>
-      </nav>
     </div>
     {{if $run}}
-    <p class="muted">Quoted as of {{$run.RunAt}} · {{$run.Candidates}} item types compared · outputs valued at Jita 4-4 <small>(value already holds tax; break-even also holds courier; profit subtracts the raw {{if eq $v.RawSide "buy"}}buy{{else}}sell{{end}} price)</small></p>
+    <p class="muted">Quoted as of {{$run.RunAt}} · {{$run.Candidates}} item types compared · outputs valued at Jita 4-4 <small>(value already holds tax; break-even also holds courier; profit = output valued at {{if eq $v.OutputSide "buy"}}buy{{else}}sell{{end}}, minus input valued at {{if eq $v.RawSide "buy"}}buy{{else}}sell{{end}})</small></p>
     {{range $run.Notes}}<p class="muted" role="status">{{.}}</p>{{end}}
     {{if $run.Truncated}}<p class="muted">Only the best {{len $run.Rows}} matches are listed.</p>{{end}}
     {{if $run.Rows}}
@@ -173,7 +192,7 @@
             <td class="mt-num" data-sort="{{.Sell}}"{{if .SellPlace}} title="Best sell: {{.SellPlace}}"{{end}}>{{.Sell}}</td>
             <td class="mt-num">{{.Value}}</td>
             <td class="mt-num">{{.BreakEven}}</td>
-            <td class="mt-num{{if .ProfitGood}} rw-good{{end}}"{{if .Flags}} title="{{range $i, $f := .Flags}}{{if $i}}; {{end}}{{$f}}{{end}}"{{end}}>{{.Profit}}{{if .Flags}} <span class="rw-flag" aria-hidden="true">⚑</span>{{end}}</td>
+            <td class="mt-num{{if .ProfitGood}} rw-good{{end}}" data-sort="{{.Profit}}"{{if .Flags}} title="{{range $i, $f := .Flags}}{{if $i}}; {{end}}{{$f}}{{end}}"{{end}}>{{.Profit}}{{if .Flags}} <span class="rw-flag" aria-hidden="true">⚑</span>{{end}}</td>
           </tr>
         {{end}}
         </tbody>

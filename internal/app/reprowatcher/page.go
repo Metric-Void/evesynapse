@@ -57,7 +57,6 @@ type settingsView struct {
 	Regions         []regionOption
 	Locations       []locationChip
 	Tree            []groupNode
-	Toggles         []toggleOption
 	Tiers           []toggleOption
 	OreEff          string
 	ScrapEff        string
@@ -88,12 +87,7 @@ type locationChip struct {
 }
 
 func (p *page) show(w http.ResponseWriter, r *http.Request) {
-	id := positiveID(r.URL.Query().Get("profile"))
-	rawSide := sideSell
-	if r.URL.Query().Get("side") == sideBuy {
-		rawSide = sideBuy
-	}
-	p.render(w, r, id, http.StatusOK, "", rawSide)
+	p.render(w, r, positiveID(r.URL.Query().Get("profile")), http.StatusOK, "")
 }
 
 func (p *page) submit(w http.ResponseWriter, r *http.Request) {
@@ -115,14 +109,14 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 		if reason == "" {
 			s.Locations = slices.DeleteFunc(s.Locations, func(x int64) bool { return x == drop })
 		}
-		p.renderForm(w, r, id, s, http.StatusOK, reason, rawSideOf(r), profileName(r), 0)
+		p.renderForm(w, r, id, s, http.StatusOK, reason, profileName(r), 0)
 		return
 	}
 
 	switch action {
 	case "delete":
 		if p.deps.SessionIsDemo(ctx) {
-			p.render(w, r, id, http.StatusOK, demoWriteNotice, sideSell)
+			p.render(w, r, id, http.StatusOK, demoWriteNotice)
 			return
 		}
 		revision, _ := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
@@ -134,7 +128,7 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if n == 0 {
-			p.render(w, r, id, http.StatusConflict, "That profile changed in another tab; reload before deleting.", sideSell)
+			p.render(w, r, id, http.StatusConflict, "That profile changed in another tab; reload before deleting.")
 			return
 		}
 		http.Redirect(w, r, pageURL, http.StatusSeeOther)
@@ -142,11 +136,11 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 	case "save":
 		s, reason := p.settingsFromForm(r)
 		if reason == "" && p.deps.SessionIsDemo(ctx) {
-			p.renderForm(w, r, id, s, http.StatusOK, demoWriteNotice, rawSideOf(r), profileName(r), 0)
+			p.renderForm(w, r, id, s, http.StatusOK, demoWriteNotice, profileName(r), 0)
 			return
 		}
 		if reason != "" {
-			p.renderForm(w, r, id, s, http.StatusUnprocessableEntity, reason, sideSell, profileName(r), 0)
+			p.renderForm(w, r, id, s, http.StatusUnprocessableEntity, reason, profileName(r), 0)
 			return
 		}
 		raw, err := s.encode()
@@ -165,7 +159,7 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 			}
 			if n == 0 {
 				p.renderForm(w, r, id, s, http.StatusConflict,
-					"That profile changed in another tab; reload before saving.", sideSell, profileName(r), revision)
+					"That profile changed in another tab; reload before saving.", profileName(r), revision)
 				return
 			}
 			http.Redirect(w, r, fmt.Sprintf("%s?profile=%d", pageURL, id), http.StatusSeeOther)
@@ -176,7 +170,7 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			p.renderForm(w, r, 0, s, http.StatusUnprocessableEntity,
-				"Twenty profiles is the limit; delete one before saving another.", sideSell, profileName(r), 0)
+				"Twenty profiles is the limit; delete one before saving another.", profileName(r), 0)
 			return
 		}
 		if err != nil {
@@ -190,7 +184,7 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 	// The remaining actions work on the form's settings in memory.
 	s, reason := p.settingsFromForm(r)
 	if reason != "" {
-		p.renderForm(w, r, id, s, http.StatusUnprocessableEntity, reason, rawSideOf(r), profileName(r), 0)
+		p.renderForm(w, r, id, s, http.StatusUnprocessableEntity, reason, profileName(r), 0)
 		return
 	}
 	switch action {
@@ -213,18 +207,11 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 			reason = note
 		}
 	}
-	p.renderForm(w, r, id, s, http.StatusOK, reason, rawSideOf(r), profileName(r), 0)
-}
-
-func rawSideOf(r *http.Request) string {
-	if r.PostForm.Get("raw_side") == sideBuy {
-		return sideBuy
-	}
-	return sideSell
+	p.renderForm(w, r, id, s, http.StatusOK, reason, profileName(r), 0)
 }
 
 // render loads the profile's stored settings and runs them.
-func (p *page) render(w http.ResponseWriter, r *http.Request, id int64, status int, notice, rawSide string) {
+func (p *page) render(w http.ResponseWriter, r *http.Request, id int64, status int, notice string) {
 	ctx := r.Context()
 	s := defaultSettings()
 	var name string
@@ -246,12 +233,12 @@ func (p *page) render(w http.ResponseWriter, r *http.Request, id int64, status i
 		}
 		name, revision = prof.Name, prof.Revision
 	}
-	p.renderForm(w, r, id, s, status, notice, rawSide, name, revision)
+	p.renderForm(w, r, id, s, status, notice, name, revision)
 }
 
 // renderForm is the single render path: echo the settings into the
 // form, run the comparison, render the template.
-func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s settings, status int, notice, rawSide, name string, revision int64) {
+func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s settings, status int, notice, name string, revision int64) {
 	ctx := r.Context()
 	user := p.deps.UserID(ctx)
 	data := &reproPage{ShellData: p.deps.PageShell(ctx), Notice: notice}
@@ -278,9 +265,9 @@ func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s se
 		p.failed(w, r, err)
 		return
 	}
-	view := p.view(ctx, s, cat, id, name, revision, rawSide)
+	view := p.view(ctx, s, cat, id, name, revision)
 	view.Demo = p.deps.SessionIsDemo(ctx)
-	out, err := p.run(ctx, s, rawSide)
+	out, err := p.run(ctx, s)
 	if err != nil {
 		p.failed(w, r, err)
 		return
@@ -291,7 +278,7 @@ func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s se
 }
 
 // view prefills every control from the settings being shown.
-func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, name string, revision int64, rawSide string) *settingsView {
+func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, name string, revision int64) *settingsView {
 	v := &settingsView{
 		ProfileID:       id,
 		Name:            name,
@@ -304,7 +291,7 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 		CourierM3:       formatRate(s.CourierM3),
 		CourierValuePct: formatRate(s.CourierValuePct),
 		OutputSide:      s.OutputSide,
-		RawSide:         rawSide,
+		RawSide:         s.RawSide,
 	}
 	selected := map[int64]bool{}
 	for _, id := range s.Regions {
@@ -327,13 +314,20 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 		}
 		v.Locations = append(v.Locations, locationChip{ID: id, Name: label, Structure: module.IsStructureID(id)})
 	}
-	for _, t := range toggles {
-		v.Toggles = append(v.Toggles, toggleOption{Key: t.Key, Label: t.Label, Checked: s.toggleOn(t.Key)})
-	}
 	for _, t := range tiers {
 		v.Tiers = append(v.Tiers, toggleOption{Key: t.Key, Label: t.Label, Checked: s.tierOn(t.Key)})
 	}
-	v.Tree = cat.tree(s.Groups)
+	leaves, err := p.queries.ListReproWatcherTreeTypes(ctx)
+	if err != nil {
+		// A tree that failed to load leaves the picker empty; the run
+		// and the rest of the form still render.
+		logging.Errorf("repro watcher: tree types: %v", err)
+	}
+	treeTypes := make([]treeType, 0, len(leaves))
+	for _, r := range leaves {
+		treeTypes = append(treeTypes, treeType{ID: r.TypeID, Group: r.MarketGroupID, Meta: r.MetaGroupID, Name: r.Name})
+	}
+	v.Tree = cat.tree(s.Groups, s.Items, treeTypes, func(meta int64) bool { return s.tierOn(tierKey(meta)) })
 	return v
 }
 
@@ -341,7 +335,7 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 // human message when a control carried nonsense.
 func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	s := defaultSettings()
-	s.Regions, s.Toggles, s.Tiers, s.Locations = nil, nil, nil, nil
+	s.Regions, s.Groups, s.Items, s.Tiers, s.Locations = nil, nil, nil, nil, nil
 	if r.PostForm.Get("all_regions") == "1" {
 		s.AllRegions = true
 	}
@@ -368,7 +362,12 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	if len(s.Groups) > maxGroups {
 		s.Groups = s.Groups[:maxGroups]
 	}
-	s.Toggles = formValues(r, "toggles")
+	for _, raw := range r.PostForm["items"] {
+		if id := positiveID(raw); id > 0 {
+			s.Items = append(s.Items, id)
+		}
+	}
+	s.Items = sortedUnique(s.Items)
 	s.Tiers = formValues(r, "tiers")
 	if len(s.Tiers) == 0 {
 		return s, "Tick at least one tier: with no tiers chosen there is nothing to compare."
@@ -396,17 +395,85 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 		s.CourierISK = 0
 		return s, "A courier ISK rate needs its per-cubic-metre basis; the volume fee was dropped."
 	}
+	s.OutputSide = sideSell
 	if r.PostForm.Get("output_side") == sideBuy {
 		s.OutputSide = sideBuy
-	} else {
-		s.OutputSide = sideSell
+	}
+	s.RawSide = sideSell
+	if r.PostForm.Get("raw_side") == sideBuy {
+		s.RawSide = sideBuy
 	}
 	if s.AllRegions {
 		s.Regions = nil
-	} else if len(s.Regions) == 0 {
-		return s, "Pick at least one source region."
+	} else if len(s.Regions) == 0 && len(s.Locations) == 0 {
+		return s, "Pick at least one source region or one source place."
+	}
+	p.normalizeSelection(r.Context(), &s)
+	if len(s.Items) > maxItems {
+		s.Items = s.Items[:maxItems]
 	}
 	return s, ""
+}
+
+// normalizeSelection slims what the tree submits before it is stored:
+// a ticked group whose ancestor is also ticked is implied and drops
+// out, and a single-picked item goes too when a ticked group already
+// covers it or it is no longer a published reprocessable type. The
+// picker cascades a group tick to every descendant, so both happen
+// constantly.
+func (p *page) normalizeSelection(ctx context.Context, s *settings) {
+	if len(s.Groups) == 0 && len(s.Items) == 0 {
+		return
+	}
+	cat, err := loadCatalog(ctx, p.queries)
+	if err != nil {
+		logging.Errorf("repro watcher: normalize selection: %v", err)
+		return
+	}
+	checked := make(map[int64]bool, len(s.Groups))
+	for _, id := range s.Groups {
+		checked[id] = true
+	}
+	minimal := make([]int64, 0, len(s.Groups))
+	for _, id := range s.Groups {
+		implied := false
+		cur := cat.groups[id]
+		for depth := 0; cur != nil && depth <= familyDepthCap; depth++ {
+			parent, ok := cat.groups[cur.parent]
+			if !ok || cur.parent == cur.id {
+				break
+			}
+			if checked[parent.id] {
+				implied = true
+				break
+			}
+			cur = parent
+		}
+		if !implied {
+			minimal = append(minimal, id)
+		}
+	}
+	s.Groups = minimal
+	if len(s.Items) == 0 {
+		return
+	}
+	cov := cat.closure(s.Groups)
+	covered := make(map[int64]bool, len(cov))
+	for _, id := range cov {
+		covered[id] = true
+	}
+	rows, err := p.queries.ListReproWatcherCatalogByTypes(ctx, s.Items)
+	if err != nil {
+		logging.Errorf("repro watcher: check picked items: %v", err)
+		return
+	}
+	keep := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		if !covered[row.MarketGroupID] {
+			keep = append(keep, row.TypeID)
+		}
+	}
+	s.Items = keep
 }
 
 // resolveLocationInput turns the location box's content into an id:

@@ -17,20 +17,20 @@ import (
 	json "github.com/goccy/go-json"
 )
 
-const settingsVersion = 1
+const settingsVersion = 2
 
-// maxProfiles mirrors the SQL insert's cap; maxLocations and
-// maxGroups bound one form's lists.
+// maxProfiles mirrors the SQL insert's cap; maxLocations, maxGroups
+// and maxItems bound one form's lists.
 const (
 	maxLocations = 50
 	maxGroups    = 400
+	maxItems     = 3000
 )
 
-// Toggle keys and labels. The three ore families match the market
-// groups Standard Ores (54), Ice Ores (1855) and Moon Ores (2395);
-// each family splits into regular and compressed by the imported
-// English "Compressed " prefix, with legacy "Batch Compressed …"
-// excluded from both (the tree still lists it).
+// Toggle keys and labels — legacy (settings version 1). The quick
+// toggles used to be stored selections; the picker's tree now carries
+// the selection itself and the quick buttons only drive the tree.
+// v1 profiles still decode and still run.
 type toggleDef struct {
 	Key   string
 	Label string
@@ -76,7 +76,8 @@ type settings struct {
 	Regions         []int64  `json:"regions,omitempty"`
 	Locations       []int64  `json:"locations,omitempty"`
 	Groups          []int64  `json:"groups,omitempty"`
-	Toggles         []string `json:"toggles,omitempty"`
+	Items           []int64  `json:"items,omitempty"`
+	Toggles         []string `json:"toggles,omitempty"` // legacy v1; the tree replaced them
 	Tiers           []string `json:"tiers,omitempty"`
 	OreEff          float64  `json:"ore_eff"`
 	ScrapEff        float64  `json:"scrap_eff"`
@@ -84,7 +85,12 @@ type settings struct {
 	CourierISK      float64  `json:"courier_isk"`
 	CourierM3       float64  `json:"courier_m3"`
 	CourierValuePct float64  `json:"courier_value_pct"`
-	OutputSide      string   `json:"output_side"`
+	OutputSide      string   `json:"output_side"` // how the Jita output quotes are valued
+	RawSide         string   `json:"raw_side"`    // how the input is valued (subtracted)
+
+	// One short-lived blob shape stored a single side for both ends;
+	// it folds into the two sides at decode.
+	LegacySide string `json:"side,omitempty"`
 }
 
 func defaultSettings() settings {
@@ -93,13 +99,16 @@ func defaultSettings() settings {
 		all = append(all, t.Key)
 	}
 	return settings{
-		Version:    settingsVersion,
-		Regions:    []int64{defaultRegion},
-		Toggles:    []string{"asteroid", "asteroid_compressed"},
-		Tiers:      all,
-		OreEff:     50,
-		ScrapEff:   50,
+		Version: settingsVersion,
+		Regions: []int64{defaultRegion},
+		Groups:  []int64{groupStandardOres},
+		Tiers:   all,
+		// A vanilla analyst's rig: a high-grade ore line with the
+		// usual scrapmetal rate beside it.
+		OreEff:     90.6,
+		ScrapEff:   55,
 		OutputSide: sideSell,
+		RawSide:    sideSell,
 	}
 }
 
@@ -112,6 +121,7 @@ func (s settings) clone() settings {
 	out.Regions = slices.Clone(s.Regions)
 	out.Locations = slices.Clone(s.Locations)
 	out.Groups = slices.Clone(s.Groups)
+	out.Items = slices.Clone(s.Items)
 	out.Toggles = slices.Clone(s.Toggles)
 	out.Tiers = slices.Clone(s.Tiers)
 	return out
@@ -129,12 +139,19 @@ func decodeSettings(raw []byte) (settings, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return settings{}, err
 	}
-	if s.Version != settingsVersion {
+	if s.Version != settingsVersion && s.Version != 1 {
 		return settings{}, fmt.Errorf("repro watcher: unsupported settings version %d", s.Version)
 	}
 	if s.OutputSide != sideBuy {
 		s.OutputSide = sideSell
 	}
+	if s.RawSide != sideBuy {
+		s.RawSide = sideSell
+	}
+	if s.LegacySide == sideBuy {
+		s.OutputSide, s.RawSide = sideBuy, sideBuy
+	}
+	s.LegacySide = ""
 	return s, nil
 }
 

@@ -20,6 +20,8 @@ import (
 const (
 	rwVeldspar = int64(90001)
 	rwTrit     = int64(34)
+	rwDregs    = int64(90002) // unpublished output with stale Jita asks
+	rwDregOre  = int64(90003) // input whose only output is off-market
 	rwOuter    = int64(10000042)
 	rwAmamake  = int64(60015079)
 )
@@ -55,24 +57,33 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	exec(`INSERT INTO sde_stations (station_id, name, system_id) VALUES
 		(60003760, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', 30000142),
 		($1, 'Amamake Station', 30041154)`, rwAmamake)
-	exec(`INSERT INTO sde_market_groups (market_group_id, parent_group_id, name) VALUES (54, 0, 'Ore')`)
+	exec(`INSERT INTO sde_market_groups (market_group_id, parent_group_id, name) VALUES (54, 0, 'Ore'), (1234, 0, 'Core Ores')`)
 	exec(`INSERT INTO sde_types (type_id, name, market_group_id, published) VALUES
-		($1, 'Tritanium', 0, 1), ($2, 'Fixture Veldspar', 54, 1)`, rwTrit, rwVeldspar)
-	exec(`INSERT INTO sde_type_physics (type_id, volume, portion_size) VALUES ($1, 0.01, 100)`, rwVeldspar)
-	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity) VALUES ($1, $2, 100)`, rwVeldspar, rwTrit)
+		($1, 'Tritanium', 1234, 1), ($2, 'Fixture Veldspar', 54, 1),
+		($3, 'Crystalline Fixture Dregs', 0, 0), ($4, 'Fixture Compressed Dreg Ore', 54, 1)`,
+		rwTrit, rwVeldspar, rwDregs, rwDregOre)
+	exec(`INSERT INTO sde_type_physics (type_id, volume, portion_size) VALUES
+		($1, 0.01, 100), ($2, 0.02, 100)`, rwVeldspar, rwDregOre)
+	exec(`INSERT INTO sde_reprocessing (type_id, material_type_id, quantity) VALUES ($1, $2, 100), ($3, $4, 50)`,
+		rwVeldspar, rwTrit, rwDregOre, rwDregs)
 	exec(`INSERT INTO guide_prices (type_id, adjusted_price, average_price) VALUES ($1, 4, 4)`, rwTrit)
 	exec(`INSERT INTO market_region_sweeps (region_id, swept_at) VALUES (10000002, $1), ($2, $1)`, now, rwOuter)
 	// The Jita 4-4 benchmark: Tritanium sells at 10 (its highest buy
 	// is 9); the fixture ore buys at 10 there for the courier percent.
+	// The unpublished dregs carry a 5,000-ISK sell order — a price
+	// that must never reach the value, because the type is off-market.
 	exec(`INSERT INTO market_station_stats (location_id, region_id, type_id, best_sell, best_buy, updated_at) VALUES
 		(60003760, 10000002, $1, 10, 9, $3),
 		(60003760, 10000002, $2, 12, 10, $3),
-		($4, $5, $2, 6, 5, $3)`, rwTrit, rwVeldspar, now, rwAmamake, rwOuter)
+		(60003760, 10000002, $6, 5000, 0, $3),
+		($4, $5, $2, 6, 5, $3)`, rwTrit, rwVeldspar, now, rwAmamake, rwOuter, rwDregs)
 	// Region top books: the ore sells at 8 in the Forge (buy 7) and
 	// at 6 in Usmoli (buy 5).
 	exec(`INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, location_id) VALUES
 		(10000002, $1, 0, 0, 8, 60003760), (10000002, $1, 1, 0, 7, 60003760),
-		($2, $1, 0, 0, 6, $3), ($2, $1, 1, 0, 5, $3)`, rwVeldspar, rwOuter, rwAmamake)
+		($2, $1, 0, 0, 6, $3), ($2, $1, 1, 0, 5, $3),
+		(10000002, $4, 0, 0, 5, 60003760), (10000002, $4, 1, 0, 4, 60003760)`,
+		rwVeldspar, rwOuter, rwAmamake, rwDregOre)
 
 	user, err := q.CreateUser(ctx)
 	if err != nil {
@@ -99,29 +110,33 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		return rec.Code, rec.Body.String(), rec.Header().Get("Location")
 	}
 
-	// The default run: The Forge and its quick toggles already ticked
-	// (the ore lives in group 54, an ore family), 50% ore rate, no tax
-	// or courier. The lot of 1,000 yields 500 Tritanium, worth 5 ISK
-	// per input unit at Jita's 10-ISK sell; profit is 5 minus the raw
-	// sell of 8, so -3.
+	// The default run: The Forge with the asteroid family ticked (the
+	// ore lives in group 54) at the default 90.6% ore rate, no tax or
+	// courier. The lot yields 906 Tritanium per 1,000 units, worth
+	// 9.06 ISK per input unit at Jita's 10-ISK sell; profit is 9.06
+	// minus the raw sell of 8, so 1.06. The second ore's only output
+	// is unpublished (no market group): its lingering 5,000-ISK Jita
+	// ask is no value at all, so that ore values at zero and is flagged.
 	_, body := get("")
-	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">5<", "-3")
+	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">9.06<", ">1.06<")
+	mustContain(t, path+" (off-market output)", body,
+		"Fixture Compressed Dreg Ore", "not on the market, zero value", "unpriced output")
 	if strings.Contains(tableBody(t, body), "Metropolis") {
 		t.Error("the default run is Forge-only and must not rank the outer region")
 	}
 
-	// All regions with the raw Buy toggle: subtracting the region's
-	// highest buy (Forge 7, Usmoli 5) profits 0 in Usmoli and -2 in
-	// the Forge, best deal first.
+	// All regions on the buy side: Jita's 9-ISK buy prices the output
+	// at 4.5 per input unit and each region's highest raw buy is
+	// subtracted (Forge 7, Usmoli 5), so -2.5 in the Forge, -0.5 in
+	// Usmoli, best deal first.
 	status, body, _ := post(url.Values{
-		"action": {"apply"}, "all_regions": {"1"}, "toggles": {"asteroid"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"},
-		"raw_side": {"buy"},
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
+		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"buy"}, "raw_side": {"buy"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("all-regions apply: status %d: %.600s", status, body)
 	}
-	mustContain(t, path+" (all regions)", body, ">0<", "-2")
+	mustContain(t, path+" (all regions)", body, "-0.5", "-2.5")
 	rows := tableBody(t, body)
 	mustContain(t, path+" (all regions) rows", rows, "Metropolis", "The Forge")
 	if strings.Index(rows, "Metropolis") > strings.Index(rows, "The Forge") {
@@ -132,9 +147,9 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// lot's 500 units is 100 ISK, 0.1 per input unit, valuing the
 	// ore at 4.9 instead of 5.
 	status, body, _ = post(url.Values{
-		"action": {"apply"}, "regions": {"10000002"}, "toggles": {"asteroid"},
+		"action": {"apply"}, "regions": {"10000002"}, "groups": {"54"},
 		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "tax_pct": {"5"},
-		"output_side": {"sell"},
+		"output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("apply: status %d: %.600s", status, body)
@@ -148,8 +163,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// which renders the same numbers.
 	status, body, location := post(url.Values{
 		"action": {"save"}, "name": {"My minerals"}, "regions": {"10000002"},
-		"toggles": {"asteroid"}, "tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
-		"tax_pct": {"5"}, "output_side": {"sell"},
+		"groups": {"54"}, "tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"},
+		"tax_pct": {"5"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusSeeOther || !strings.Contains(location, "profile=") {
 		t.Fatalf("save: status %d location %q: %.300s", status, location, body)
@@ -169,8 +184,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// Saving on a stale revision refuses rather than overwrite.
 	if status, body, _ := post(url.Values{
 		"action": {"save"}, "profile_id": {profileID}, "revision": {"99"},
-		"name": {"Clobbered"}, "regions": {"10000002"}, "toggles": {"asteroid"},
-		"tiers": {"t1"}, "output_side": {"sell"},
+		"name": {"Clobbered"}, "regions": {"10000002"}, "groups": {"54"},
+		"tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusConflict || !strings.Contains(body, "another tab") {
 		t.Fatalf("stale save: status %d: %.300s", status, body)
 	}
@@ -179,8 +194,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// JS): Usmoli's own station joins the search, and the Forge book
 	// already covers Jita.
 	status, body, _ = post(url.Values{
-		"action": {"add_loc"}, "regions": {"10000042"}, "toggles": {"asteroid"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"},
+		"action": {"add_loc"}, "regions": {"10000042"}, "groups": {"54"},
+		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"new_location": {"Amamake Station"},
 	})
 	if status != http.StatusOK || !strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
@@ -189,13 +204,47 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 
 	// And its chip's × button forgets the place again.
 	status, body, _ = post(url.Values{
-		"regions": {"10000042"}, "toggles": {"asteroid"}, "tiers": {"t1"},
-		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"},
+		"regions": {"10000042"}, "groups": {"54"}, "tiers": {"t1"},
+		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"locations":     {strconv.FormatInt(rwAmamake, 10)},
 		"drop_location": {strconv.FormatInt(rwAmamake, 10)},
 	})
 	if status != http.StatusOK || strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
 		t.Fatalf("drop chip: status %d chip kept: %.400s", status, body)
+	}
+
+	// A station is a source in its own right: with no region chosen at
+	// all, Amamake's own book carries the quote (sell 6, so profit -1)
+	// and the row keeps its real region.
+	status, body, _ = post(url.Values{
+		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"},
+		"ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+		"locations": {strconv.FormatInt(rwAmamake, 10)},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("station-only apply: status %d: %.600s", status, body)
+	}
+	rows = tableBody(t, body)
+	mustContain(t, path+" (station only)", rows, ">-1<")
+	if strings.Contains(rows, "The Forge") {
+		t.Error("a station-only run must not rank region rows")
+	}
+
+	// A single hand-picked item is compared even with no group ticked.
+	status, body, _ = post(url.Values{
+		"action": {"apply"}, "regions": {"10000002"}, "items": {strconv.FormatInt(rwVeldspar, 10)},
+		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("item-only apply: status %d: %.600s", status, body)
+	}
+	mustContain(t, path+" (item only)", tableBody(t, body), ">-3<")
+
+	// Neither region nor place is a nonsense search: the form says so.
+	if status, body, _ := post(url.Values{
+		"action": {"apply"}, "groups": {"54"}, "tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
+	}); status != http.StatusUnprocessableEntity || !strings.Contains(body, "source region or one source place") {
+		t.Errorf("no-source apply: status %d, want the honest refusal", status)
 	}
 
 	// The shared demo account (demo.go allows the page's POSTs):
@@ -206,7 +255,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	app.setDemoUserID(user.ID)
 	if status, body, location := post(url.Values{
 		"action": {"save"}, "name": {"Demo clobber"}, "regions": {"10000002"},
-		"toggles": {"asteroid"}, "tiers": {"t1"}, "output_side": {"sell"},
+		"groups": {"54"}, "tiers": {"t1"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	}); status != http.StatusOK || location != "" ||
 		!strings.Contains(body, "switched off") || strings.Contains(body, `name="name"`) {
 		t.Fatalf("demo save: status %d location %q: %.300s", status, location, body)
@@ -220,8 +269,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		t.Fatalf("demo delete: status %d location %q: %.300s", status, location, body)
 	}
 	if _, body, _ := post(url.Values{
-		"action": {"add_loc"}, "regions": {"10000042"}, "toggles": {"asteroid"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"},
+		"action": {"add_loc"}, "regions": {"10000042"}, "groups": {"54"},
+		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"new_location": {"Amamake Station"},
 	}); !strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
 		t.Error("the demo should still be able to add a source place")
@@ -233,8 +282,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// one still carries its valued row.
 	exec(`UPDATE market_region_sweeps SET swept_at = $1 WHERE region_id = $2`, now.Add(-2*time.Hour), rwOuter)
 	status, body, _ = post(url.Values{
-		"action": {"apply"}, "all_regions": {"1"}, "toggles": {"asteroid"},
-		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"},
+		"action": {"apply"}, "all_regions": {"1"}, "groups": {"54"},
+		"tiers": {"t1"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 	})
 	if status != http.StatusOK {
 		t.Fatalf("stale-region apply: status %d: %.600s", status, body)

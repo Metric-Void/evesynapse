@@ -182,38 +182,118 @@ func (c *catalog) toggleWanted(s settings, groupID int64, name string) bool {
 	return false
 }
 
-// groupNode is one picker-tree row: a group with its subtree count and
-// children. Pruned to subtrees that hold reprocessable types.
+// treeType is one leaf candidate for the picker: a published,
+// reprocessable type with its group and meta, before the tier trim.
+type treeType struct {
+	ID, Group, Meta int64
+	Name            string
+}
+
+// selection is what the picker shows as ticked: explicit market
+// groups (a ticked group covers its whole subtree) and individually
+// picked types.
+type selection struct {
+	groups map[int64]bool
+	items  map[int64]bool
+}
+
+func newSelection(groups, items []int64) selection {
+	sel := selection{groups: make(map[int64]bool, len(groups)), items: make(map[int64]bool, len(items))}
+	for _, id := range groups {
+		sel.groups[id] = true
+	}
+	for _, id := range items {
+		sel.items[id] = true
+	}
+	return sel
+}
+
+// covered reports whether a type's group falls under a ticked group.
+func (c *catalog) covered(groupID int64, sel selection) bool {
+	for id := groupID; id != 0; {
+		if sel.groups[id] {
+			return true
+		}
+		g := c.groups[id]
+		if g == nil || g.parent == id {
+			return false
+		}
+		id = g.parent
+	}
+	return false
+}
+
+// leafNode is one type row inside a group.
+type leafNode struct {
+	ID      int64
+	Name    string
+	Checked bool
+}
+
+// groupNode is one picker-tree row: a group with its (tier-filtered)
+// leaf count, how many of them are selected, and its children and
+// own items. A branch reads all-selected (checkbox ticked), partly
+// selected (indeterminate) or none, so a deep tree stays legible.
 type groupNode struct {
 	ID       int64
 	Name     string
 	Types    int64
+	Sel      int64
 	Checked  bool
+	Partial  bool
 	Open     bool
+	Leaves   []leafNode
 	Children []groupNode
 }
 
-// tree builds the picker's forest. checked marks the saved selection;
-// a branch opens where it holds a checked group, plus the two top
-// levels so the tree is never a wall of closed rows.
-func (c *catalog) tree(checked []int64) []groupNode {
-	set := make(map[int64]bool, len(checked))
-	for _, id := range checked {
-		set[id] = true
+// tree builds the picker's forest from the whole leaf list. checked
+// marks the saved group ticks; pickedItems the saved single picks;
+// keepTier trims the tree to the chosen meta tiers, the same filter
+// the run compares with. A branch opens where it holds an explicit
+// pick (plus the top level), so the tree is never a wall of closed
+// rows nor an unasked-for flood.
+func (c *catalog) tree(checked, pickedItems []int64, leaves []treeType, keepTier func(meta int64) bool) []groupNode {
+	sel := newSelection(checked, pickedItems)
+	byGroup := make(map[int64][]treeType, len(leaves))
+	for _, t := range leaves {
+		if !keepTier(t.Meta) {
+			continue
+		}
+		byGroup[t.Group] = append(byGroup[t.Group], t)
 	}
 	var build func(id int64, depth int) (groupNode, bool)
 	build = func(id int64, depth int) (groupNode, bool) {
 		g := c.groups[id]
-		if g == nil || g.subtree <= 0 {
+		if g == nil {
 			return groupNode{}, false
 		}
-		node := groupNode{ID: id, Name: g.name, Types: g.subtree, Checked: set[id], Open: depth < 1}
+		node := groupNode{ID: id, Name: g.name, Open: depth < 1}
+		explicit := sel.groups[id]
+		for _, t := range byGroup[id] {
+			isSel := sel.items[t.ID] || c.covered(id, sel)
+			if sel.items[t.ID] {
+				explicit = true
+			}
+			node.Leaves = append(node.Leaves, leafNode{ID: t.ID, Name: t.Name, Checked: isSel})
+			node.Types++
+			if isSel {
+				node.Sel++
+			}
+		}
 		for _, child := range g.children {
 			if cn, ok := build(child, depth+1); ok {
 				node.Children = append(node.Children, cn)
-				node.Open = node.Open || cn.Open || cn.Checked
+				node.Types += cn.Types
+				node.Sel += cn.Sel
+				explicit = explicit || cn.Open
 			}
 		}
+		if node.Types == 0 {
+			return groupNode{}, false
+		}
+		node.Checked = node.Sel == node.Types
+		node.Partial = !node.Checked && node.Sel > 0
+		node.Open = node.Open || (explicit && node.Types > 0)
 		return node, true
 	}
 	var out []groupNode

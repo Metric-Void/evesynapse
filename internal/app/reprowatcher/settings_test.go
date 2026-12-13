@@ -15,6 +15,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	s.AllRegions = true
 	s.Locations = []int64{60003760, 1049873423001}
 	s.Groups = []int64{54, 1855}
+	s.Items = []int64{34, 90001}
 	s.TaxPct = 7.5
 	raw, err := s.encode()
 	if err != nil {
@@ -24,7 +25,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.AllRegions || !slices.Equal(got.Locations, s.Locations) || !slices.Equal(got.Groups, s.Groups) || got.TaxPct != 7.5 {
+	if !got.AllRegions || !slices.Equal(got.Locations, s.Locations) || !slices.Equal(got.Groups, s.Groups) ||
+		!slices.Equal(got.Items, s.Items) || got.TaxPct != 7.5 {
 		t.Errorf("round trip = %+v, want %+v", got, s)
 	}
 }
@@ -33,28 +35,38 @@ func TestDecodeSettingsRejectsUnknownVersion(t *testing.T) {
 	if _, err := decodeSettings([]byte(`{"v":99}`)); err == nil {
 		t.Error("want an error for a settings blob from another era")
 	}
-	if s, err := decodeSettings(nil); err != nil || s.OreEff != 50 {
+	if s, err := decodeSettings(nil); err != nil || s.OreEff != 90.6 {
 		t.Errorf("empty blob = %+v (%v), want the defaults", s, err)
 	}
 }
 
 func TestDecodeSettingsNormalisesSide(t *testing.T) {
 	s, err := decodeSettings([]byte(`{"v":1,"output_side":"nonsense"}`))
-	if err != nil || s.OutputSide != sideSell {
-		t.Errorf("side = %q (%v), want sell", s.OutputSide, err)
+	if err != nil || s.OutputSide != sideSell || s.RawSide != sideSell {
+		t.Errorf("sides = %q/%q (%v), want sell/sell", s.OutputSide, s.RawSide, err)
+	}
+	// The blob that briefly stored one side for both ends folds in.
+	s, err = decodeSettings([]byte(`{"v":2,"side":"buy"}`))
+	if err != nil || s.OutputSide != sideBuy || s.RawSide != sideBuy {
+		t.Errorf("legacy side blob = %q/%q (%v), want buy/buy", s.OutputSide, s.RawSide, err)
+	}
+	// The fold drops the legacy key: a re-saved profile stores two sides.
+	raw, err := s.encode()
+	if err != nil || strings.Contains(string(raw), `"side":`) || !strings.Contains(string(raw), `"output_side":"buy"`) {
+		t.Errorf("re-encoded = %s (%v), want two sides and no single-side key", raw, err)
 	}
 }
 
 func TestDefaultSettings(t *testing.T) {
 	s := defaultSettings()
-	if s.OutputSide != sideSell || s.OreEff != 50 || s.ScrapEff != 50 || s.TaxPct != 0 {
+	if s.OutputSide != sideSell || s.RawSide != sideSell || s.OreEff != 90.6 || s.ScrapEff != 55 || s.TaxPct != 0 {
 		t.Errorf("defaults = %+v", s)
 	}
 	if !slices.Contains(s.Regions, defaultRegion) {
 		t.Errorf("default regions = %v, want The Forge", s.Regions)
 	}
-	if !s.toggleOn("asteroid") || !s.toggleOn("asteroid_compressed") || s.toggleOn("ice") {
-		t.Errorf("default toggles = %v", s.Toggles)
+	if !slices.Equal(s.Groups, []int64{groupStandardOres}) {
+		t.Errorf("default groups = %v, want the asteroid family ticked", s.Groups)
 	}
 	for _, want := range []string{"t1", "t2", "faction", "storyline", "deadspace", "officer", "other"} {
 		if !s.tierOn(want) {
@@ -177,10 +189,12 @@ func TestClosureDedupesAndSorts(t *testing.T) {
 
 func TestTreePrunesEmptySubtrees(t *testing.T) {
 	c := fixtureCatalog()
-	c.groups[54].own = 3
-	c.groups[76].own = 0
-	c.rollUp(1000, map[int64]bool{})
-	tree := c.tree([]int64{54})
+	leaves := []treeType{
+		{ID: 1, Group: 54, Name: "Veldspar"},
+		{ID: 2, Group: 54, Name: "Compressed Veldspar"},
+		{ID: 3, Group: 54, Name: "Jaspet"},
+	}
+	tree := c.tree([]int64{54}, nil, leaves, func(int64) bool { return true })
 	if len(tree) != 1 {
 		t.Fatalf("tree roots = %d, want the one non-empty root", len(tree))
 	}
@@ -190,6 +204,19 @@ func TestTreePrunesEmptySubtrees(t *testing.T) {
 	}
 	if root.Types != 3 || root.Children[0].Types != 3 {
 		t.Errorf("counts = %d/%d, want 3/3", root.Types, root.Children[0].Types)
+	}
+	if !root.Checked || !root.Children[0].Checked || root.Sel != 3 {
+		t.Errorf("a ticked family must read all-selected: %+v", root)
+	}
+
+	// A single picked item leaves every branch above it partly
+	// selected; the tier trim can empty the forest entirely.
+	partial := c.tree(nil, []int64{2}, leaves, func(int64) bool { return true })
+	if len(partial) != 1 || !partial[0].Partial || partial[0].Checked {
+		t.Errorf("single pick = %+v, want every branch partly selected", partial)
+	}
+	if len(c.tree(nil, nil, leaves, func(meta int64) bool { return false })) != 0 {
+		t.Error("a tier trim that keeps nothing must yield an empty forest")
 	}
 }
 

@@ -1161,10 +1161,14 @@
 
   // --- Confirmed forms ------------------------------------------
   // A form carrying data-confirm asks before it submits (CSP rules
-  // out inline handlers). Delegated, so swapped pages need nothing.
+  // out inline handlers). A submitting button (a form's secondary
+  // action, like a delete beside a save) may carry the question
+  // itself, so only that button's click is questioned. Delegated,
+  // so swapped pages need nothing.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
-    var q = form && form.getAttribute ? form.getAttribute("data-confirm") : null;
+    var q = (ev.submitter && ev.submitter.getAttribute ? ev.submitter.getAttribute("data-confirm") : null) ||
+      (form && form.getAttribute ? form.getAttribute("data-confirm") : null);
     if (q && !window.confirm(q)) ev.preventDefault();
   }, true);
 
@@ -6865,6 +6869,120 @@
   }
   initChangelogExplorer();
   document.addEventListener("evesynapse:content-ready", initChangelogExplorer);
+
+  // --- Repro Watcher: the item picker -------------------------------
+  // The tree shows one row per node — caret, checkbox, name and a
+  // selected/total count — and the server renders its all / some /
+  // none state. This keeps that state honest live: ticking a category
+  // cascades through its subtree, a branch reports indeterminate while
+  // half its items are picked, the quick buttons claim the ore
+  // families' item rows (compressed by the in-game "Compressed "
+  // prefix, legacy "Batch Compressed" included with the plain rows of
+  // the group it sits in), and the filter box prunes to matching
+  // names with the branches open.
+  function rwLeafName(box) {
+    var row = box.closest(".rw-leaf");
+    return row ? row.textContent.trim().toLowerCase() : "";
+  }
+  function rwItemsUnder(node) {
+    var kids = node.querySelector(":scope > .rw-kids");
+    return kids ? Array.prototype.slice.call(kids.querySelectorAll('input[name="items"]')) : [];
+  }
+  function rwRefresh(tree) {
+    var nodes = tree.querySelectorAll(".rw-node");
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var node = nodes[i];
+      var box = node.querySelector(":scope > .rw-row > .rw-box");
+      var badge = node.querySelector(":scope > .rw-row > .rw-count");
+      if (!box || !badge) continue;
+      var items = rwItemsUnder(node);
+      var sel = items.filter(function (b) { return b.checked; }).length;
+      box.checked = items.length > 0 && sel === items.length;
+      box.indeterminate = sel > 0 && sel < items.length;
+      badge.textContent = sel + "/" + items.length;
+      node.classList.toggle("rw-all", box.checked);
+      node.classList.toggle("rw-part", box.indeterminate);
+    }
+    Array.prototype.forEach.call(tree.querySelectorAll("[data-rw-family]"), function (btn) {
+      var fam = tree.querySelector('.rw-node > .rw-row > .rw-box[value="' + btn.getAttribute("data-rw-family") + '"]');
+      var node = fam && fam.closest(".rw-node");
+      var targets = node ? rwItemsUnder(node).filter(function (b) {
+        var name = rwLeafName(b);
+        var comp = name.indexOf("compressed ") === 0 && name.indexOf("batch compressed") !== 0;
+        return btn.hasAttribute("data-rw-comp") ? comp : !comp;
+      }) : [];
+      var all = targets.length > 0 && targets.every(function (b) { return b.checked; });
+      btn.setAttribute("aria-pressed", all ? "true" : "false");
+    });
+  }
+  function rwCascade(box, on) {
+    var node = box.closest(".rw-node");
+    var kids = node && node.querySelector(":scope > .rw-kids");
+    if (!kids) return;
+    Array.prototype.forEach.call(kids.querySelectorAll('input[name="groups"], input[name="items"]'), function (b) {
+      b.checked = on;
+      b.indeterminate = false;
+    });
+  }
+  function rwFilter(tree, word) {
+    var rows = tree.querySelectorAll(".rw-node, .rw-leaf");
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var row = rows[i];
+      var match = !word || row.textContent.toLowerCase().indexOf(word) !== -1;
+      row.classList.toggle("rw-hid", !match);
+      var tw = row.classList.contains("rw-node") ? row.querySelector(":scope > .rw-row .rw-tw input") : null;
+      if (row.classList.contains("rw-node")) {
+        if (row.dataset.rwOpen0 === undefined) row.dataset.rwOpen0 = tw && tw.checked ? "1" : "0";
+        if (word && match && tw) tw.checked = true;
+        else if (!word && tw) tw.checked = row.dataset.rwOpen0 === "1";
+      }
+    }
+  }
+  function initRwTrees(root) {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-rw-tree]"), function (tree) {
+      if (tree.dataset.rwReady) return;
+      tree.dataset.rwReady = "1";
+      rwRefresh(tree);
+      var filter = tree.querySelector("[data-rw-filter]");
+      if (filter) filter.addEventListener("input", function () { rwFilter(tree, filter.value.trim().toLowerCase()); });
+    });
+  }
+  document.addEventListener("change", function (ev) {
+    var box = ev.target && ev.target.closest ? ev.target.closest('[data-rw-tree] input[name="groups"], [data-rw-tree] input[name="items"]') : null;
+    if (!box) return;
+    var tree = box.closest("[data-rw-tree]");
+    if (box.name === "groups") rwCascade(box, box.checked);
+    box.indeterminate = false;
+    rwRefresh(tree);
+  });
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("[data-rw-family], [data-rw-clear]") : null;
+    if (!btn) return;
+    var tree = btn.closest("[data-rw-tree]");
+    if (!tree) return;
+    if (btn.hasAttribute("data-rw-clear")) {
+      Array.prototype.forEach.call(tree.querySelectorAll('input[name="groups"], input[name="items"]'), function (b) {
+        b.checked = false;
+        b.indeterminate = false;
+      });
+    } else {
+      var targets = [];
+      var fam = tree.querySelector('.rw-node > .rw-row > .rw-box[value="' + btn.getAttribute("data-rw-family") + '"]');
+      var node = fam && fam.closest(".rw-node");
+      if (node) {
+        targets = rwItemsUnder(node).filter(function (b) {
+          var name = rwLeafName(b);
+          var comp = name.indexOf("compressed ") === 0 && name.indexOf("batch compressed") !== 0;
+          return btn.hasAttribute("data-rw-comp") ? comp : !comp;
+        });
+      }
+      var all = targets.length > 0 && targets.every(function (b) { return b.checked; });
+      targets.forEach(function (b) { b.checked = !all; });
+    }
+    rwRefresh(tree);
+  });
+  initRwTrees(document); // the deferred script runs on the finished markup
+  window.EveSynapseContent.onReady(function (root) { initRwTrees(root); });
 
   window.esLive = { mark: mark, settle: settle, drop: drop, reset: reset, flash: flash, pill: pill, stream: stream, seen: seen, retime: retime };
 })();

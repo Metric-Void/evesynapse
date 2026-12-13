@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 )
@@ -180,6 +181,56 @@ func (q *Queries) ListReproWatcherCatalog(ctx context.Context, marketGroupIds []
 	return items, nil
 }
 
+const listReproWatcherCatalogByTypes = `-- name: ListReproWatcherCatalogByTypes :many
+SELECT t.type_id, t.name, t.market_group_id, p.volume, p.portion_size,
+       COALESCE(m.meta_group_id, 0) AS meta_group_id
+FROM sde_types t
+JOIN sde_type_physics p ON p.type_id = t.type_id
+LEFT JOIN sde_meta_types m ON m.type_id = t.type_id
+WHERE t.published = 1
+  AND t.type_id = ANY($1::bigint[])
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+ORDER BY t.type_id
+`
+
+type ListReproWatcherCatalogByTypesRow struct {
+	TypeID        int64   `json:"type_id"`
+	Name          string  `json:"name"`
+	MarketGroupID int64   `json:"market_group_id"`
+	Volume        float64 `json:"volume"`
+	PortionSize   int64   `json:"portion_size"`
+	MetaGroupID   int64   `json:"meta_group_id"`
+}
+
+// The catalog rows for individually picked types, for a run whose
+// selection lists items outside the ticked groups.
+func (q *Queries) ListReproWatcherCatalogByTypes(ctx context.Context, typeIds []int64) ([]ListReproWatcherCatalogByTypesRow, error) {
+	rows, err := q.db.Query(ctx, listReproWatcherCatalogByTypes, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReproWatcherCatalogByTypesRow
+	for rows.Next() {
+		var i ListReproWatcherCatalogByTypesRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Name,
+			&i.MarketGroupID,
+			&i.Volume,
+			&i.PortionSize,
+			&i.MetaGroupID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReproWatcherLocationBests = `-- name: ListReproWatcherLocationBests :many
 SELECT region_id, type_id, side, price, location_id
 FROM (
@@ -268,6 +319,42 @@ func (q *Queries) ListReproWatcherMarketGroups(ctx context.Context) ([]ListRepro
 	for rows.Next() {
 		var i ListReproWatcherMarketGroupsRow
 		if err := rows.Scan(&i.MarketGroupID, &i.ParentGroupID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReproWatcherMarketMaterials = `-- name: ListReproWatcherMarketMaterials :many
+SELECT type_id, (published = 1 AND market_group_id > 0) AS market
+FROM sde_types
+WHERE type_id = ANY($1::bigint[])
+`
+
+type ListReproWatcherMarketMaterialsRow struct {
+	TypeID int64        `json:"type_id"`
+	Market sql.NullBool `json:"market"`
+}
+
+// Which of these materials are market-traded types: published and
+// in a market group. A recipe output outside that set has no market
+// value at all, however plausibly its stale order rows read: the
+// decompressed dregs of compressed gas are published out of the
+// market while their orders linger.
+func (q *Queries) ListReproWatcherMarketMaterials(ctx context.Context, typeIds []int64) ([]ListReproWatcherMarketMaterialsRow, error) {
+	rows, err := q.db.Query(ctx, listReproWatcherMarketMaterials, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReproWatcherMarketMaterialsRow
+	for rows.Next() {
+		var i ListReproWatcherMarketMaterialsRow
+		if err := rows.Scan(&i.TypeID, &i.Market); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -403,6 +490,50 @@ func (q *Queries) ListReproWatcherStationBests(ctx context.Context, arg ListRepr
 	for rows.Next() {
 		var i ListReproWatcherStationBestsRow
 		if err := rows.Scan(&i.TypeID, &i.BestSell, &i.BestBuy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReproWatcherTreeTypes = `-- name: ListReproWatcherTreeTypes :many
+SELECT t.type_id, t.name, t.market_group_id, COALESCE(m.meta_group_id, 0) AS meta_group_id
+FROM sde_types t
+LEFT JOIN sde_meta_types m ON m.type_id = t.type_id
+WHERE t.published = 1 AND t.market_group_id > 0
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+ORDER BY t.name, t.type_id
+`
+
+type ListReproWatcherTreeTypesRow struct {
+	TypeID        int64  `json:"type_id"`
+	Name          string `json:"name"`
+	MarketGroupID int64  `json:"market_group_id"`
+	MetaGroupID   int64  `json:"meta_group_id"`
+}
+
+// The picker tree's leaves: every published reprocessable type with
+// its group and meta, unfiltered — the picker itself trims to the
+// chosen tiers. Same shape as the catalog read.
+func (q *Queries) ListReproWatcherTreeTypes(ctx context.Context) ([]ListReproWatcherTreeTypesRow, error) {
+	rows, err := q.db.Query(ctx, listReproWatcherTreeTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReproWatcherTreeTypesRow
+	for rows.Next() {
+		var i ListReproWatcherTreeTypesRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Name,
+			&i.MarketGroupID,
+			&i.MetaGroupID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

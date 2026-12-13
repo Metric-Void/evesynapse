@@ -102,6 +102,16 @@ FROM market_station_stats
 WHERE location_id = sqlc.arg(location_id)::bigint AND type_id = ANY(sqlc.arg(type_ids)::bigint[])
 ORDER BY type_id;
 
+-- Which of these materials are market-traded types: published and
+-- in a market group. A recipe output outside that set has no market
+-- value at all, however plausibly its stale order rows read: the
+-- decompressed dregs of compressed gas are published out of the
+-- market while their orders linger.
+-- name: ListReproWatcherMarketMaterials :many
+SELECT type_id, (published = 1 AND market_group_id > 0) AS market
+FROM sde_types
+WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[]);
+
 -- Location picker feeds: NPC stations by name, publicly dockable
 -- player structures by their resolved name (a public structure whose
 -- name nobody has resolved is matched by exact ID only, server-side).
@@ -138,3 +148,27 @@ WHERE sn.structure_id IS NULL
               WHERE s.location_id = ps.structure_id AND (s.best_buy > 0 OR s.best_sell > 0))
 ORDER BY ps.structure_id
 LIMIT sqlc.arg(row_limit)::bigint;
+
+-- The picker tree's leaves: every published reprocessable type with
+-- its group and meta, unfiltered — the picker itself trims to the
+-- chosen tiers. Same shape as the catalog read.
+-- name: ListReproWatcherTreeTypes :many
+SELECT t.type_id, t.name, t.market_group_id, COALESCE(m.meta_group_id, 0) AS meta_group_id
+FROM sde_types t
+LEFT JOIN sde_meta_types m ON m.type_id = t.type_id
+WHERE t.published = 1 AND t.market_group_id > 0
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+ORDER BY t.name, t.type_id;
+
+-- The catalog rows for individually picked types, for a run whose
+-- selection lists items outside the ticked groups.
+-- name: ListReproWatcherCatalogByTypes :many
+SELECT t.type_id, t.name, t.market_group_id, p.volume, p.portion_size,
+       COALESCE(m.meta_group_id, 0) AS meta_group_id
+FROM sde_types t
+JOIN sde_type_physics p ON p.type_id = t.type_id
+LEFT JOIN sde_meta_types m ON m.type_id = t.type_id
+WHERE t.published = 1
+  AND t.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+ORDER BY t.type_id;

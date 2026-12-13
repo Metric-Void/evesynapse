@@ -90,17 +90,18 @@ type rawBests struct {
 }
 
 type typeFigures struct {
-	calc    calcResult
-	priced  bool // false when the Jita benchmark was unavailable
-	effPct  float64
-	effKind string
-	missing []int64 // yielded materials with no Jita quote on the chosen side
+	calc      calcResult
+	priced    bool // false when the Jita benchmark was unavailable
+	effPct    float64
+	effKind   string
+	missing   []int64 // yielded materials with no Jita quote on the chosen side
+	nonMarket []int64 // of those, the ones CCP does not publish on the market
 }
 
 // bookKey identifies one item's quotes in one source region.
 type bookKey struct{ region, typeID int64 }
 
-func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome, error) {
+func (p *page) run(ctx context.Context, s settings) (*runOutcome, error) {
 	out := &runOutcome{RunAt: time.Now().UTC().Format("Jan 2, 15:04 UTC")}
 	cat, err := loadCatalog(ctx, p.queries)
 	if err != nil {
@@ -114,17 +115,26 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 	}
 	queryGroups := slices.Clone(groupSel)
 	for _, t := range toggles {
-		if s.toggleOn(t.Key) {
+		if s.toggleOn(t.Key) { // legacy v1 profiles
 			queryGroups = append(queryGroups, cat.closure([]int64{t.Fam})...)
 		}
 	}
 	queryGroups = sortedUnique(queryGroups)
-	if len(queryGroups) == 0 {
-		out.Notes = append(out.Notes, "Pick at least one market group or quick toggle.")
+	if len(queryGroups) == 0 && len(s.Items) == 0 {
+		out.Notes = append(out.Notes, "Pick something to compare: tick a market group, a quick family or individual items.")
 		return out, nil
 	}
-	if len(regions) == 0 {
-		out.Notes = append(out.Notes, "Pick at least one source region.")
+
+	// Locations: revalidate each saved id; a station gone from the
+	// SDE or a structure off CCP's public list narrows the search
+	// with a note instead of silently widening it.
+	locations, locNotes, err := p.resolveLocations(ctx, s.Locations)
+	if err != nil {
+		return nil, err
+	}
+	out.Notes = append(out.Notes, locNotes...)
+	if len(regions) == 0 && len(locations) == 0 {
+		out.Notes = append(out.Notes, "Pick at least one source region or one source place.")
 		return out, nil
 	}
 	candidates, err := p.candidates(ctx, s, cat, queryGroups, groupSet)
@@ -145,25 +155,21 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 		return nil, err
 	}
 
-	// Locations: revalidate each saved id; a station gone from the
-	// SDE or a structure off CCP's public list narrows the search
-	// with a note instead of silently widening it.
-	locations, locNotes, err := p.resolveLocations(ctx, s.Locations)
-	if err != nil {
-		return nil, err
-	}
-	out.Notes = append(out.Notes, locNotes...)
-
 	raws, err := p.rawBests(ctx, regions, locations, typeIDs)
 	if err != nil {
 		return nil, err
 	}
 
-	// Freshness: every source region and The Forge (whose sweep keeps
-	// the Jita 4-4 rows) must hold a book within the serve window.
-	// A stale region's rows are dropped and named, never shown as if
-	// they were current.
-	stamps, err := p.queries.StatsRegionSweepsByRegions(ctx, append(slices.Clone(regions), defaultRegion))
+	// Freshness: every region that could carry a row — the chosen
+	// ones, the ones the selected places live in, and The Forge
+	// (whose sweep keeps the Jita 4-4 rows) — must hold a book within
+	// the serve window. A stale region's rows are dropped and named,
+	// never shown as if they were current.
+	stampRegions := append(slices.Clone(regions), defaultRegion)
+	for key := range raws {
+		stampRegions = append(stampRegions, key.region)
+	}
+	stamps, err := p.queries.StatsRegionSweepsByRegions(ctx, sortedUnique(stampRegions))
 	if err != nil {
 		return nil, err
 	}
@@ -175,19 +181,24 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 		at, ok := swept[id]
 		return ok && freshStamp(at, p.deps.MarketHubRegion(id))
 	}
+	stale := map[int64]bool{}
 	for key := range raws {
 		if !freshRegion(key.region) {
 			delete(raws, key)
+			stale[key.region] = true
 		}
 	}
 	for _, id := range regions {
 		if !freshRegion(id) {
-			name, ok := p.deps.MarketRegionName(ctx, id)
-			if !ok {
-				name = fmt.Sprintf("Region #%d", id)
-			}
-			out.Skipped = append(out.Skipped, name)
+			stale[id] = true
 		}
+	}
+	for _, id := range sortedUniqueKeys(stale) {
+		name, ok := p.deps.MarketRegionName(ctx, id)
+		if !ok {
+			name = fmt.Sprintf("Region #%d", id)
+		}
+		out.Skipped = append(out.Skipped, name)
 	}
 	forgeFresh := freshRegion(defaultRegion)
 	out.Ranked = forgeFresh
@@ -210,6 +221,22 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 			if !seenMat[o.materialID] {
 				seenMat[o.materialID] = true
 				materials = append(materials, o.materialID)
+			}
+		}
+	}
+	// Which yielded materials are market-traded at all: a recipe
+	// output that CCP has unpublished (decompressed gas dregs) has
+	// zero market value even where stale order rows still read a
+	// price, per the plan's missing-prices rule.
+	market := map[int64]bool{}
+	if forgeFresh {
+		for _, chunk := range chunks(materials, quoteChunk) {
+			rows, err := p.queries.ListReproWatcherMarketMaterials(ctx, chunk)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				market[r.TypeID] = r.Market.Bool
 			}
 		}
 	}
@@ -258,6 +285,9 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 		if forgeFresh {
 			outQuotes := map[int64]float64{}
 			for _, o := range outputs[row.TypeID] {
+				if !market[o.materialID] {
+					continue // not a market-traded type: zero value, flagged
+				}
 				b := jita[o.materialID]
 				price := b.BestSell
 				if s.OutputSide == sideBuy {
@@ -287,11 +317,16 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 			}
 			fig.priced = true
 			fig.missing = fig.calc.MissingOutputs
+			for _, id := range fig.missing {
+				if !market[id] {
+					fig.nonMarket = append(fig.nonMarket, id)
+				}
+			}
 		}
 		figures[row.TypeID] = fig
 	}
 
-	rows, err := p.rank(ctx, s, rawSide, raws, candidates, figures, out)
+	rows, err := p.rank(ctx, s, raws, candidates, figures, out)
 	if err != nil {
 		return nil, err
 	}
@@ -300,9 +335,9 @@ func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome
 }
 
 // rank turns per-item figures and per-region raw quotes into the page
-// rows: one per (item, region), the selected raw side subtracted from
+// rows: one per (item, region), the chosen margin side subtracted from
 // the break-even, best deals first.
-func (p *page) rank(ctx context.Context, s settings, rawSide string, raws map[bookKey]*rawBests,
+func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 	candidates []candidate, figures map[int64]typeFigures, out *runOutcome) ([]resultRow, error) {
 
 	byType := make(map[int64]candidate, len(candidates))
@@ -348,7 +383,7 @@ func (p *page) rank(ctx context.Context, s settings, rawSide string, raws map[bo
 			continue
 		}
 		raw := best.sell
-		if rawSide == sideBuy {
+		if s.RawSide == sideBuy {
 			raw = best.buy
 		}
 		if raw <= 0 {
@@ -420,7 +455,10 @@ func (p *page) tooltip(ctx context.Context, names map[int64]string, c candidate,
 	for _, y := range fig.calc.Yields {
 		name := typeName(names, y.MaterialID)
 		fmt.Fprintf(&sb, " %s ×%s", name, esi.FormatInt(y.Quantity))
-		if slices.Contains(fig.missing, y.MaterialID) {
+		switch {
+		case slices.Contains(fig.nonMarket, y.MaterialID):
+			sb.WriteString(" (not on the market, zero value)")
+		case slices.Contains(fig.missing, y.MaterialID):
 			sb.WriteString(" (no Jita quote)")
 		}
 	}
@@ -436,10 +474,15 @@ func (p *page) tooltip(ctx context.Context, names map[int64]string, c candidate,
 }
 
 func (p *page) candidates(ctx context.Context, s settings, cat *catalog, queryGroups []int64, groupSet map[int64]bool) ([]candidate, error) {
-	catalogRows, err := p.queries.ListReproWatcherCatalog(ctx, queryGroups)
-	if err != nil {
-		return nil, err
+	var catalogRows []db.ListReproWatcherCatalogRow
+	if len(queryGroups) > 0 {
+		var err error
+		catalogRows, err = p.queries.ListReproWatcherCatalog(ctx, queryGroups)
+		if err != nil {
+			return nil, err
+		}
 	}
+	seen := make(map[int64]bool, len(catalogRows))
 	out := make([]candidate, 0, len(catalogRows))
 	for _, row := range catalogRows {
 		if !groupSet[row.MarketGroupID] && !cat.toggleWanted(s, row.MarketGroupID, row.Name) {
@@ -448,8 +491,30 @@ func (p *page) candidates(ctx context.Context, s settings, cat *catalog, queryGr
 		if !s.tierOn(tierKey(row.MetaGroupID)) {
 			continue
 		}
+		seen[row.TypeID] = true
 		ore, gas := cat.family(row.MarketGroupID)
 		out = append(out, candidate{row: row, ore: ore, gas: gas})
+	}
+	if len(s.Items) == 0 {
+		return out, nil
+	}
+	// Individually picked types join the pool — the ticked groups and
+	// tiers still apply to everything else, but a hand-picked item is
+	// wanted even when its group was not ticked.
+	itemRows, err := p.queries.ListReproWatcherCatalogByTypes(ctx, s.Items)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range itemRows {
+		if seen[row.TypeID] || !s.tierOn(tierKey(row.MetaGroupID)) {
+			continue
+		}
+		seen[row.TypeID] = true
+		ore, gas := cat.family(row.MarketGroupID)
+		out = append(out, candidate{row: db.ListReproWatcherCatalogRow{
+			TypeID: row.TypeID, Name: row.Name, MarketGroupID: row.MarketGroupID,
+			Volume: row.Volume, PortionSize: row.PortionSize, MetaGroupID: row.MetaGroupID,
+		}, ore: ore, gas: gas})
 	}
 	return out, nil
 }
@@ -599,6 +664,16 @@ func sortedUnique(ids []int64) []int64 {
 	out := slices.Clone(ids)
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// sortedUniqueKeys lists a set of ids in order.
+func sortedUniqueKeys(set map[int64]bool) []int64 {
+	out := make([]int64, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func chunks(ids []int64, size int) [][]int64 {
