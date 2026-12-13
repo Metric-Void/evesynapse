@@ -15,10 +15,29 @@
 {{end}}
 
 {{define "charselectormulti"}}
+{{if .Info}}<div class="asset-scope-wrap">{{end}}
 <div class="charselector asset-scope" data-assetscope>
   <button type="button" class="asset-scope-btn" data-assetscope-btn aria-haspopup="true" aria-expanded="false">
     <span class="asset-scope-label">{{.Label}}</span>
   </button>
+  {{if .FeeMode}}
+  <noscript><details class="selector-nojs"><summary>{{.Label}}</summary><ul><li><a href="{{.ActiveHref}}"{{if .ActiveOn}} aria-current="true"{{end}}>Active character{{if .ActiveName}} ({{.ActiveName}}){{end}}</a></li><li><a href="{{.BestHref}}"{{if .BestOn}} aria-current="true"{{end}}>Best skills &amp; standing</a></li>{{range .Chars}}<li><a href="{{.OnlyHref}}"{{if .Checked}} aria-current="true"{{end}}>{{.Name}}</a></li>{{end}}</ul></details></noscript>
+  <div class="charselector-dropdown asset-scope-panel" data-assetscope-panel hidden>
+    <input type="search" class="charselector-input asset-scope-search" data-assetscope-q placeholder="Search names or tags..." autocomplete="off" aria-label="Search characters by name or tag">
+    <a class="charselector-option asset-scope-all{{if .ActiveOn}} on{{end}}" href="{{.ActiveHref}}" data-assetscope-allrow><span class="asset-scope-box{{if .ActiveOn}} on{{end}}" aria-hidden="true">✓</span><span class="charselector-name">Active character{{if .ActiveName}} <small>({{.ActiveName}})</small>{{end}}</span></a>
+    <a class="charselector-option asset-scope-all{{if .BestOn}} on{{end}}" href="{{.BestHref}}" data-assetscope-allrow><span class="asset-scope-box{{if .BestOn}} on{{end}}" aria-hidden="true">✓</span><span class="charselector-name">Best skills &amp; standing</span></a>
+    {{range .Chars}}
+    <div class="asset-scope-rowwrap">
+      <a class="charselector-option asset-scope-row{{if .Checked}} on{{end}}" href="{{.OnlyHref}}" data-name="{{.Name}}" data-tags="{{.TagsText}}" data-id="{{.ID}}">
+        <span class="asset-scope-box{{if .Checked}} on{{end}}" aria-hidden="true">✓</span>
+        {{if .Image}}<img class="asset-scope-portrait" src="{{.Image}}" alt="" width="26" height="26" loading="lazy">{{end}}
+        <span class="asset-scope-main"><span class="charselector-name">{{.Name}}</span></span>
+      </a>
+    </div>
+    {{end}}
+    <p class="asset-scope-none" data-assetscope-none hidden>No characters match that search.</p>
+  </div>
+  {{else}}
   <noscript><details class="selector-nojs"><summary>{{.Label}}</summary><ul><li><a href="{{.AllHref}}"{{if .All}} aria-current="true"{{end}}>All characters</a></li>{{range .Chars}}<li><a href="{{.ToggleHref}}"{{if .Checked}} aria-current="true"{{end}}>{{if .Checked}}✓ {{end}}{{.Name}}</a> <a class="selector-nojs-only" href="{{.OnlyHref}}">Only</a></li>{{end}}</ul></details></noscript>
   <div class="charselector-dropdown asset-scope-panel" data-assetscope-panel hidden>
     <input type="search" class="charselector-input asset-scope-search" data-assetscope-q placeholder="Search names or tags..." autocomplete="off" aria-label="Search characters by name or tag">
@@ -35,5 +54,7 @@
     {{end}}
     <p class="asset-scope-none" data-assetscope-none hidden>No characters match that search.</p>
   </div>
+  {{end}}
 </div>
+{{if .Info}}<span class="fee-info-wrap"><button type="button" class="fee-info" aria-label="How trade fees are calculated">i</button><span class="fee-info-tip" role="tooltip">{{.Info}}</span></span></div>{{end}}
 {{end}}

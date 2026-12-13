@@ -79,10 +79,17 @@ type assetCharOption struct {
 // naming the current selection over a searchable checklist of
 // the account's characters.
 type assetScopeSelector struct {
-	Label   string // "All characters", selected names, or "N characters"
-	All     bool
-	AllHref string // the reset: every character in scope
-	Chars   []assetCharOption
+	Label      string // "All characters", selected names, or "N characters"
+	All        bool
+	AllHref    string // the reset: every character in scope
+	Chars      []assetCharOption
+	FeeMode    bool
+	ActiveOn   bool
+	ActiveName string
+	ActiveHref string
+	BestOn     bool
+	BestHref   string
+	Info       string
 }
 
 // assetTab is one hangar division pill of the matrix.

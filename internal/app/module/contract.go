@@ -82,10 +82,17 @@ type ScopeSelectorChar struct {
 // account's characters. The charselectormulti template reads
 // these fields. Nil when the page has no signed-in viewer.
 type ScopeSelector struct {
-	Label   string // "All characters", selected names, or "N characters"
-	All     bool
-	AllHref string // the reset: every character in scope
-	Chars   []ScopeSelectorChar
+	Label      string // "All characters", selected names, or "N characters"
+	All        bool
+	AllHref    string // the reset: every character in scope
+	Chars      []ScopeSelectorChar
+	FeeMode    bool // single-choice trade-fee picker (Active / Best / specific character)
+	ActiveOn   bool
+	ActiveName string
+	ActiveHref string
+	BestOn     bool
+	BestHref   string
+	Info       string // optional (i) hover text explaining what this tool calculates
 }
 
 // TradePricer resolves net-trade rates for one page render:
