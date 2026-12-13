@@ -4198,18 +4198,24 @@ WHERE m.region_id = $1
   AND m.period = $4::int
   AND m.isk_traded_7d >= $5::double precision
   AND m.avg_orders_7d >= $6::double precision
+  AND ($7::text = '' OR COALESCE(v.signal, '') = $7::text)
+  AND (NOT $8::boolean OR s.confirmed_hubs >= 1)
+  AND (NOT $9::boolean OR COALESCE(p.flow_alpha, 0.5) >= 0.25)
 ORDER BY m.rank
-LIMIT $7::bigint
+LIMIT $10::bigint
 `
 
 type ListRankedMarketMoversParams struct {
-	RegionID  int64   `json:"region_id"`
-	SortBy    string  `json:"sort_by"`
-	Mode      string  `json:"mode"`
-	Period    int32   `json:"period"`
-	MinIsk    float64 `json:"min_isk"`
-	MinTrades float64 `json:"min_trades"`
-	RowCap    int64   `json:"row_cap"`
+	RegionID     int64   `json:"region_id"`
+	SortBy       string  `json:"sort_by"`
+	Mode         string  `json:"mode"`
+	Period       int32   `json:"period"`
+	MinIsk       float64 `json:"min_isk"`
+	MinTrades    float64 `json:"min_trades"`
+	SignalFilter string  `json:"signal_filter"`
+	MultiHubOnly bool    `json:"multi_hub_only"`
+	HideBuyDump  bool    `json:"hide_buy_dump"`
+	RowCap       int64   `json:"row_cap"`
 }
 
 type ListRankedMarketMoversRow struct {
@@ -4266,6 +4272,9 @@ func (q *Queries) ListRankedMarketMovers(ctx context.Context, arg ListRankedMark
 		arg.Period,
 		arg.MinIsk,
 		arg.MinTrades,
+		arg.SignalFilter,
+		arg.MultiHubOnly,
+		arg.HideBuyDump,
 		arg.RowCap,
 	)
 	if err != nil {
@@ -5443,10 +5452,13 @@ WITH base AS (
            s.ma_trend_pct AS ma_trend,
            COALESCE(NULLIF(p.mark_unconstrained, 0), p.mark)::double precision AS mark,
            v.chg_1d, v.chg_7d, v.chg_30d,
+           COALESCE(v.signal, '') AS signal,
            -- The volatile ranking reads the stored ESI log-return figure
            -- (schema 220) first; the value moves' swing only stands in
            -- where the stats row has none yet.
            COALESCE(s.volatility_30d, v.swing_30d) AS swing_30d,
+           GREATEST(COALESCE(s.volatility_30d, v.swing_30d, 5.0), 2.0)::double precision AS vol_norm,
+           LN(1.0 + GREATEST(s.isk_traded_7d, 0) / 10000000.0) AS liq_w,
            (p.confidence IN ('high', 'medium') OR p.sell_near_orders >= 3) AS trusted
     FROM market_region_stats s
     JOIN market_item_prices p
@@ -5463,14 +5475,14 @@ candidates AS (
            b.sort_by, b.mode, b.period, b.score
     FROM base s
     CROSS JOIN LATERAL (
-        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d > 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END AS score
-        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d < 0 THEN ABS(s.chg_1d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d > 0 AND s.ma_trend > 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d < 0 AND s.ma_trend < 0 THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND ((s.chg_7d > 0 AND s.ma_trend > 0) OR (s.chg_7d < 0 AND s.ma_trend < 0)) THEN ABS(s.chg_7d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d > 0 AND s.ma_trend > 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d < 0 AND s.ma_trend < 0 THEN ABS(s.chg_30d) * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
-        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.swing_30d > 0 THEN s.swing_30d * LN(1.0 + GREATEST(s.isk_traded_7d, 0)) END
+        SELECT 'confirmed'::text AS sort_by, 'rising'::text AS mode, 1::integer AS period, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d > 0 THEN (ABS(s.chg_1d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Stretched' THEN 0.7 ELSE 1.0 END END AS score
+        UNION ALL SELECT 'confirmed', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_1d < 0 THEN (ABS(s.chg_1d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Rebound' THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d > 0 AND s.ma_trend > 0 THEN (ABS(s.chg_7d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Stretched' THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'falling',  7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND s.chg_7d < 0 AND s.ma_trend < 0 THEN (ABS(s.chg_7d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Rebound' THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'both',     7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.mover_hold_days >= 4 AND ((s.chg_7d > 0 AND s.ma_trend > 0) OR (s.chg_7d < 0 AND s.ma_trend < 0)) THEN (ABS(s.chg_7d) / s.vol_norm) * s.liq_w * CASE WHEN (s.chg_7d > 0 AND s.signal = 'Stretched') OR (s.chg_7d < 0 AND s.signal = 'Rebound') THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d > 0 AND s.ma_trend > 0 THEN (ABS(s.chg_30d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Stretched' THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.avg_vol_7d >= s.avg_vol_30d AND s.chg_30d < 0 AND s.ma_trend < 0 THEN (ABS(s.chg_30d) / s.vol_norm) * s.liq_w * CASE WHEN s.signal = 'Rebound' THEN 0.7 ELSE 1.0 END END
+        UNION ALL SELECT 'confirmed', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.swing_30d > 0 THEN s.swing_30d * s.liq_w END
         UNION ALL SELECT 'isk_move', 'rising',   1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
         UNION ALL SELECT 'isk_move', 'falling',  1,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_1d < 0 AND s.chg_1d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_1d / 100.0)) * s.avg_vol_7d END
         UNION ALL SELECT 'isk_move', 'rising',   7,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_7d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_7d / 100.0)) * s.avg_vol_7d END
@@ -5479,14 +5491,14 @@ candidates AS (
         UNION ALL SELECT 'isk_move', 'rising',   30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d > 0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
         UNION ALL SELECT 'isk_move', 'falling',  30, CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.chg_30d < 0 AND s.chg_30d > -100.0 THEN ABS(s.mark - s.mark / (1.0 + s.chg_30d / 100.0)) * s.avg_vol_7d END
         UNION ALL SELECT 'isk_move', 'volatile', 0,  CASE WHEN s.trusted AND s.avg_vol_7d > 0 AND s.swing_30d > 0 THEN s.mark * s.avg_vol_7d * (s.swing_30d / 100.0) END
-        UNION ALL SELECT 'spread_profit', 'rising',   1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  1,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_1d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'rising',   7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'both',     7,  CASE WHEN s.daily_spread_profit > 0 AND s.chg_7d <> 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'rising',   30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d > 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'falling',  30, CASE WHEN s.daily_spread_profit > 0 AND s.chg_30d < 0 THEN s.daily_spread_profit END
-        UNION ALL SELECT 'spread_profit', 'volatile', 0,  CASE WHEN s.daily_spread_profit > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'rising',   1,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_1d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  1,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_1d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'rising',   7,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_7d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  7,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_7d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'both',     7,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_7d <> 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'rising',   30, CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_30d > 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'falling',  30, CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.chg_30d < 0 THEN s.daily_spread_profit END
+        UNION ALL SELECT 'spread_profit', 'volatile', 0,  CASE WHEN s.trusted AND s.daily_spread_profit > 0 AND s.swing_30d > 0 THEN s.daily_spread_profit END
         UNION ALL SELECT 'raw_pct', 'rising',   1,  CASE WHEN s.chg_1d > 0 THEN s.chg_1d END
         UNION ALL SELECT 'raw_pct', 'falling',  1,  CASE WHEN s.chg_1d < 0 THEN -s.chg_1d END
         UNION ALL SELECT 'raw_pct', 'rising',   7,  CASE WHEN s.chg_7d > 0 THEN s.chg_7d END

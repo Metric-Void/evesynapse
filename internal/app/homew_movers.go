@@ -163,7 +163,7 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 				TypeID:   r.TypeID,
 				Name:     app.typeNameOrID(ctx, r.TypeID),
 				Href:     "/market/?type=" + strconv.FormatInt(r.TypeID, 10) + "&region=" + strconv.FormatInt(regionID, 10),
-				Price:    iskCompact(r.Value),
+				Price:    iskCompact(moverDisplayValue(r.MarkUnconstrained, r.Value)),
 				Change:   chgFig,
 				ChgName:  chgName,
 				Line:     r.Spark30d,
@@ -177,7 +177,11 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 			case moversSortConfirmed:
 				row.Meta = iskCompact(r.IskTraded7d) + "/d"
 			case moversSortISKMove:
-				row.Meta = "move " + iskCompact(r.IskMove7d) + "/d"
+				if mode == "volatile" {
+					row.Meta = "swing " + iskCompact(r.Score) + "/d"
+				} else {
+					row.Meta = "move " + iskCompact(r.IskMove7d) + "/d"
+				}
 			case moversSortSpreadProfit:
 				row.Meta = "profit " + iskCompact(r.DailySpreadProfit) + "/d"
 			default:
@@ -228,9 +232,17 @@ func buildMoversWidget(ctx context.Context, app *Application, in *widgetInput) a
 	case moversSortConfirmed:
 		v.Note = "Estimated value moves over 7 days in " + region + ", confirmed by volume and trades (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
 	case moversSortISKMove:
-		v.Note = "Ranked by daily ISK move of the estimated value in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		if show == "volatile" {
+			v.Note = "Ranked by daily ISK swing of the estimated value in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		} else {
+			v.Note = "Ranked by daily ISK move of the estimated value in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		}
 	case moversSortSpreadProfit:
-		v.Note = "Ranked by daily spread profit in " + region + ", with the estimated value moving over 7 days (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		if show == "volatile" {
+			v.Note = "Ranked by gross daily spread profit in " + region + " among volatile items (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		} else {
+			v.Note = "Ranked by gross daily spread profit in " + region + ", with the estimated value moving over 7 days (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d)."
+		}
 	default:
 		v.Note = "Estimated value change over 7 days in " + region + " (at least " + iskCompact(float64(minISK)) + " ISK/d, " + strconv.FormatInt(minTrades, 10) + " trades/d; warning signs shown)."
 	}

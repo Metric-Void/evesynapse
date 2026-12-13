@@ -74,6 +74,40 @@ var moversTradeChoices = []moversFloorChoice{
 	{"100", "100 trades"},
 }
 
+var moversSignalChoices = []moversFloorChoice{
+	{"", "Any signal"},
+	{"Supported", "Supported"},
+	{"Pullback", "Pullback"},
+	{"Discount", "Discount"},
+	{"Rebound", "Rebound"},
+	{"Stretched", "Stretched"},
+	{"Falling", "Falling"},
+	{"Range", "Range"},
+}
+
+func normalizeMoversSignal(s string) string {
+	for _, c := range moversSignalChoices {
+		if c.Value != "" && c.Value == s {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+func moverDisplayValue(unconstrained, mark float64) float64 {
+	if unconstrained > 0 {
+		return unconstrained
+	}
+	return mark
+}
+
+func iskMoveColumnHeader(mode string, period int) string {
+	if mode == "volatile" {
+		return "ISK swing/day"
+	}
+	return "ISK move (" + strconv.Itoa(period) + "d)"
+}
+
 func marketHubRegionIDs() []int64 {
 	ids := make([]int64, len(marketRegions))
 	for i, r := range marketRegions {
@@ -209,6 +243,11 @@ type marketTrendsView struct {
 	MinISKParam   string
 	MinISKChoices []marketTrendChoice
 	MinTrades     int64
+	Signal        string
+	Signals       []marketTrendChoice
+	MultiHub      bool
+	HideBuyDump   bool
+	ISKMoveHeader string
 	RawMode       bool
 	Modes         []marketTrendChoice
 	Periods       []marketTrendChoice
@@ -279,10 +318,17 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		view.Period = 30
 	}
 
+	if view.Mode == "volatile" && view.Sort == moversSortSpreadProfit {
+		view.Sort = moversSortConfirmed
+	}
 	view.MinISK, view.MinISKParam = resolveMoversMinISK(get("minisk"), view.RegionID)
 	if v, err := strconv.ParseInt(get("mintrades"), 10, 64); err == nil && v >= 0 {
 		view.MinTrades = v
 	}
+	view.Signal = normalizeMoversSignal(get("signal"))
+	view.MultiHub = get("hubs") == "multi"
+	view.HideBuyDump = get("flow") == "clean"
+	view.ISKMoveHeader = iskMoveColumnHeader(view.Mode, view.Period)
 	view.RawMode = view.Sort == moversSortRawPct
 	view.SortLabel = moversSortLabel(view.Sort)
 
@@ -295,7 +341,13 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 
 	view.Picker = module.RegionPicker{Picks: app.regionPicks(ctx, marketHubRegionIDs(), view.RegionID, module.RegionQueryHref("/market/trends/", q, "region"))}
 	for _, s := range moversSortChoices {
+		if view.Mode == "volatile" && s.Value == moversSortSpreadProfit {
+			continue
+		}
 		view.Sorts = append(view.Sorts, marketTrendChoice{Value: s.Value, Label: s.Label, Active: s.Value == view.Sort})
+	}
+	for _, c := range moversSignalChoices {
+		view.Signals = append(view.Signals, marketTrendChoice{Value: c.Value, Label: c.Label, Active: c.Value == view.Signal})
 	}
 	matchedISK := false
 	for _, c := range moversISKChoices {
@@ -314,12 +366,22 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	}
 
 	href := func(mode string, period int) string {
-		return "/market/trends/?region=" + strconv.FormatInt(view.RegionID, 10) +
+		s := "/market/trends/?region=" + strconv.FormatInt(view.RegionID, 10) +
 			"&mode=" + mode +
 			"&sort=" + view.Sort +
 			"&period=" + strconv.Itoa(period) +
 			"&minisk=" + view.MinISKParam +
 			"&mintrades=" + strconv.FormatInt(view.MinTrades, 10)
+		if view.Signal != "" {
+			s += "&signal=" + view.Signal
+		}
+		if view.MultiHub {
+			s += "&hubs=multi"
+		}
+		if view.HideBuyDump {
+			s += "&flow=clean"
+		}
+		return s
 	}
 	for _, m := range []struct{ key, label string }{
 		{"rising", "Rising"},
@@ -335,6 +397,8 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 	view.ListHref = href(view.Mode, view.Period)
 
 	switch view.Sort {
+	case moversSortConfirmed:
+		view.RankCol = "confirmed"
 	case moversSortISKMove:
 		view.RankCol = "iskmove"
 	case moversSortSpreadProfit:
@@ -407,13 +471,16 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		queryPeriod = 0
 	}
 	rows, err := app.queries.ListRankedMarketMovers(ctx, db.ListRankedMarketMoversParams{
-		RegionID:  view.RegionID,
-		SortBy:    view.Sort,
-		Mode:      view.Mode,
-		Period:    queryPeriod,
-		MinIsk:    float64(view.MinISK),
-		MinTrades: float64(view.MinTrades),
-		RowCap:    marketTrendsRowCap,
+		RegionID:     view.RegionID,
+		SortBy:       view.Sort,
+		Mode:         view.Mode,
+		Period:       queryPeriod,
+		MinIsk:       float64(view.MinISK),
+		MinTrades:    float64(view.MinTrades),
+		SignalFilter: view.Signal,
+		MultiHubOnly: view.MultiHub,
+		HideBuyDump:  view.HideBuyDump,
+		RowCap:       marketTrendsRowCap,
 	})
 	if err != nil {
 		logging.Errorf("market trends: list for region %d: %v", view.RegionID, err)
@@ -439,14 +506,19 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 		if r.FlowAlpha < 0.25 {
 			flowBadge = "Buy-dump heavy"
 		}
+		displayVal := moverDisplayValue(r.MarkUnconstrained, r.Value)
+		iskMove := r.IskMove7d
+		if view.Sort == moversSortISKMove {
+			iskMove = r.Score
+		}
 		row := marketTrendRow{
 			Rank:          i + 1,
 			IconURL:       contracts.TypeCategoryIconURL(r.TypeID, categories[r.TypeID], 32),
 			Href:          view.ListHref + "&type=" + strconv.FormatInt(r.TypeID, 10),
 			TypeID:        r.TypeID,
 			Name:          app.typeNameOrID(ctx, r.TypeID),
-			Value:         esi.FormatISK(r.Value),
-			ValueShort:    iskCompact(r.Value),
+			Value:         esi.FormatISK(displayVal),
+			ValueShort:    iskCompact(displayVal),
 			FlowAlpha:     r.FlowAlpha,
 			FlowBadge:     flowBadge,
 			Confidence:    r.Confidence,
@@ -454,7 +526,7 @@ func (app *Application) buildMarketTrendsView(ctx context.Context, q map[string]
 			TradedDay:     esi.FormatInt(int64(math.Round(r.AvgDailyVolume30d))),
 			ISKTradedDay:  iskCompact(r.IskTraded7d),
 			TradesDay:     formatTradesPerDay(r.AvgOrders7d),
-			ISKMoveDay:    iskCompact(r.IskMove7d),
+			ISKMoveDay:    iskCompact(iskMove),
 			SpreadProfit:  iskCompact(r.DailySpreadProfit),
 			HoldDays:      r.MoverHoldDays,
 			Vol7d:         esi.FormatInt(int64(math.Round(r.AvgVol7d))),
