@@ -138,3 +138,30 @@
   .sc-mech { flex-basis: 100%; }
   .sc-node { white-space: normal; }
 }
+
+/* ---- Repro Watcher (market_repro_watcher.html) ---- */
+.rw-form .rw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-3); }
+.rw-cell { margin: 0; padding: var(--space-3); border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-inset); display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.rw-cell legend { padding: 0 0.35rem; color: var(--muted); font-size: var(--fs-sm); }
+.rw-cell label { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.rw-cell label > small { color: var(--muted); flex: 1 1 100%; }
+.rw-cell select[multiple] { width: 100%; min-height: 9rem; }
+.rw-check { display: flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
+.rw-sub { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.rw-chips { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.rw-chip { min-height: auto; padding: 0.2rem 0.5rem; font-size: var(--fs-sm); }
+.rw-tree { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; }
+.rw-tree ul { list-style: none; margin: 0; padding-left: 1.1rem; }
+.rw-tree label { color: var(--text); }
+.rw-tree details.rw-branch { margin-left: 1.05rem; }
+.rw-tree details.rw-branch > ul { margin-left: 0.2rem; }
+.rw-tree summary { cursor: pointer; color: var(--muted); list-style: none; }
+.rw-tree summary::before { content: "▸ "; }
+.rw-tree details[open] > summary::before { content: "▾ "; }
+.rw-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
+.rw-inline { display: flex; flex-direction: column; gap: 0.3rem; }
+.rw-side { display: flex; gap: 0.35rem; }
+.rw-card--on { border-color: var(--accent); }
+.rw-table td, .rw-table th { white-space: nowrap; }
+.rw-good { color: var(--gold); }
+.rw-flag { color: var(--gold); }

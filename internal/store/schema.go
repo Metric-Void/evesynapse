@@ -1451,6 +1451,11 @@ var pgCorpSnapshotProvenanceSchema string
 //go:embed schema_pg/248_corp_asset_values.sql
 var pgCorpAssetValuesSchema string
 
+// Step 249: Repro Watcher profiles (saved reprocessing-comparison settings).
+//
+//go:embed schema_pg/249_repro_watcher.sql
+var pgReproWatcherSchema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1726,6 +1731,7 @@ func schemaSteps() []schemaStep {
 		{246, "corp_asset_settings", pgCorpAssetSettingsSchema, ""},
 		{247, "corp_snapshot_provenance", pgCorpSnapshotProvenanceSchema, ""},
 		{248, "corp_asset_values", pgCorpAssetValuesSchema, ""},
+		{249, "repro_watcher", pgReproWatcherSchema, ""},
 	}
 }
 

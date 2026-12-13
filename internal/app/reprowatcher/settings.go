@@ -1,0 +1,187 @@
+package reprowatcher
+
+// settings.go is what a profile saves: the versioned JSONB blob behind
+// the form. Locations are stored as typed-free numeric IDs (the runner
+// re-resolves each one, so a retired station or a structure that left
+// CCP's public list narrows the search with a note rather than
+// silently widening it). The raw Buy/Sell presentation toggle and the
+// notices are view state: they never enter a profile.
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	json "github.com/goccy/go-json"
+)
+
+const settingsVersion = 1
+
+// maxProfiles mirrors the SQL insert's cap; maxLocations and
+// maxGroups bound one form's lists.
+const (
+	maxLocations = 50
+	maxGroups    = 400
+)
+
+// Toggle keys and labels. The three ore families match the market
+// groups Standard Ores (54), Ice Ores (1855) and Moon Ores (2395);
+// each family splits into regular and compressed by the imported
+// English "Compressed " prefix, with legacy "Batch Compressed …"
+// excluded from both (the tree still lists it).
+type toggleDef struct {
+	Key   string
+	Label string
+	Fam   int64 // the family's market group id
+	Comp  bool  // compressed half of the family
+}
+
+var toggles = []toggleDef{
+	{Key: "asteroid", Label: "Asteroid ores", Fam: groupStandardOres},
+	{Key: "asteroid_compressed", Label: "Compressed asteroid ores", Fam: groupStandardOres, Comp: true},
+	{Key: "ice", Label: "Ice ores", Fam: groupIceOres},
+	{Key: "ice_compressed", Label: "Compressed ice ores", Fam: groupIceOres, Comp: true},
+	{Key: "moon", Label: "Moon ores", Fam: groupMoonOres},
+	{Key: "moon_compressed", Label: "Compressed moon ores", Fam: groupMoonOres, Comp: true},
+}
+
+// tierDef is one tier inclusion. "other" catches Tech III, Abyssal and
+// anything else MetaTier names outside the six the goal lists, so
+// those never ride in under "T1".
+type tierDef struct {
+	Key   string
+	Label string
+}
+
+var tiers = []tierDef{
+	{Key: "t1", Label: "T1"},
+	{Key: "t2", Label: "T2"},
+	{Key: "faction", Label: "Faction"},
+	{Key: "storyline", Label: "Storyline"},
+	{Key: "deadspace", Label: "Deadspace"},
+	{Key: "officer", Label: "Officer"},
+	{Key: "other", Label: "Other tiers"},
+}
+
+const (
+	sideSell = "sell"
+	sideBuy  = "buy"
+)
+
+type settings struct {
+	Version         int      `json:"v"`
+	AllRegions      bool     `json:"all_regions,omitempty"`
+	Regions         []int64  `json:"regions,omitempty"`
+	Locations       []int64  `json:"locations,omitempty"`
+	Groups          []int64  `json:"groups,omitempty"`
+	Toggles         []string `json:"toggles,omitempty"`
+	Tiers           []string `json:"tiers,omitempty"`
+	OreEff          float64  `json:"ore_eff"`
+	ScrapEff        float64  `json:"scrap_eff"`
+	TaxPct          float64  `json:"tax_pct"`
+	CourierISK      float64  `json:"courier_isk"`
+	CourierM3       float64  `json:"courier_m3"`
+	CourierValuePct float64  `json:"courier_value_pct"`
+	OutputSide      string   `json:"output_side"`
+}
+
+func defaultSettings() settings {
+	all := make([]string, 0, len(tiers))
+	for _, t := range tiers {
+		all = append(all, t.Key)
+	}
+	return settings{
+		Version:    settingsVersion,
+		Regions:    []int64{defaultRegion},
+		Toggles:    []string{"asteroid", "asteroid_compressed"},
+		Tiers:      all,
+		OreEff:     50,
+		ScrapEff:   50,
+		OutputSide: sideSell,
+	}
+}
+
+// defaultRegion is The Forge: every benchmark anchors on Jita 4-4
+// anyway, and it is the region a fresh visitor means.
+const defaultRegion = int64(10000002)
+
+func (s settings) clone() settings {
+	out := s
+	out.Regions = slices.Clone(s.Regions)
+	out.Locations = slices.Clone(s.Locations)
+	out.Groups = slices.Clone(s.Groups)
+	out.Toggles = slices.Clone(s.Toggles)
+	out.Tiers = slices.Clone(s.Tiers)
+	return out
+}
+
+func (s settings) encode() ([]byte, error) {
+	return json.Marshal(s)
+}
+
+func decodeSettings(raw []byte) (settings, error) {
+	if len(raw) == 0 {
+		return defaultSettings(), nil
+	}
+	var s settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return settings{}, err
+	}
+	if s.Version != settingsVersion {
+		return settings{}, fmt.Errorf("repro watcher: unsupported settings version %d", s.Version)
+	}
+	if s.OutputSide != sideBuy {
+		s.OutputSide = sideSell
+	}
+	return s, nil
+}
+
+func (s settings) toggleOn(key string) bool { return slices.Contains(s.Toggles, key) }
+func (s settings) tierOn(key string) bool   { return slices.Contains(s.Tiers, key) }
+
+// efficiency picks the rate one item refines at: the ore families and
+// compressed gas are decided by the SDE's groups (gas at the fixed
+// decompression rate), everything else scrapmetals.
+func (s settings) efficiency(ore, gas bool) float64 {
+	switch {
+	case gas:
+		return gasRefinePct
+	case ore:
+		return s.OreEff
+	default:
+		return s.ScrapEff
+	}
+}
+
+// percent reads an inclusive 0–100 rate; blank means zero.
+func percent(raw string) (float64, error) {
+	raw = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw), "%"))
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
+		return 0, fmt.Errorf("%q is not a rate between 0 and 100", raw)
+	}
+	return v, nil
+}
+
+// nonneg reads an ISK or m³ amount; blank means zero.
+func nonneg(raw string) (float64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return 0, fmt.Errorf("%q is not a non-negative number", raw)
+	}
+	return v, nil
+}
+
+// formatRate echoes a stored rate without trailing noise.
+func formatRate(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}

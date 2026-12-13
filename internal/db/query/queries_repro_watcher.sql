@@ -1,0 +1,140 @@
+-- Repro Watcher: saved comparison profiles and the stored-quote reads a
+-- run ranks. Source quotes come from the regional top book
+-- (market_book_orders, rank 0) and the per-location bests the sweep
+-- distills from the full book (market_station_stats); the Jita 4-4
+-- benchmark is the same station-stats table pinned to one location.
+
+-- name: ListReproWatcherProfiles :many
+SELECT id, user_id, name, revision, updated_at
+FROM repro_watcher_profiles WHERE user_id = $1 ORDER BY name, id;
+
+-- name: GetReproWatcherProfile :one
+SELECT id, name, revision, settings
+FROM repro_watcher_profiles WHERE id = $1 AND user_id = $2;
+
+-- name: CreateReproWatcherProfile :one
+INSERT INTO repro_watcher_profiles (user_id, name, settings)
+SELECT sqlc.arg(user_id)::bigint, sqlc.arg(name)::text, sqlc.arg(settings)::jsonb
+WHERE (SELECT COUNT(*) FROM repro_watcher_profiles WHERE user_id = sqlc.arg(user_id)) < 20
+RETURNING id;
+
+-- name: UpdateReproWatcherProfile :execrows
+UPDATE repro_watcher_profiles
+SET name = sqlc.arg(name)::text, settings = sqlc.arg(settings)::jsonb,
+    revision = revision + 1, updated_at = now()
+WHERE id = sqlc.arg(id)::bigint AND user_id = sqlc.arg(user_id)::bigint
+  AND revision = sqlc.arg(revision)::bigint;
+
+-- name: DeleteReproWatcherProfile :execrows
+DELETE FROM repro_watcher_profiles
+WHERE id = sqlc.arg(id)::bigint AND user_id = sqlc.arg(user_id)::bigint
+  AND revision = sqlc.arg(revision)::bigint;
+
+-- The catalog: published market types with at least one positive
+-- reprocessing output, with the physics and meta tier the comparison
+-- calculates from. Scoped to the market groups the picker resolved.
+-- name: ListReproWatcherCatalog :many
+SELECT t.type_id, t.name, t.market_group_id, p.volume, p.portion_size,
+       COALESCE(m.meta_group_id, 0) AS meta_group_id
+FROM sde_types t
+JOIN sde_type_physics p ON p.type_id = t.type_id
+LEFT JOIN sde_meta_types m ON m.type_id = t.type_id
+WHERE t.published = 1 AND t.market_group_id = ANY(sqlc.arg(market_group_ids)::bigint[])
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+ORDER BY t.type_id;
+
+-- Every market group, for building the picker's tree and resolving a
+-- checked group to its subtree.
+-- name: ListReproWatcherMarketGroups :many
+SELECT market_group_id, COALESCE(parent_group_id, 0) AS parent_group_id, name
+FROM sde_market_groups
+ORDER BY market_group_id;
+
+-- Catalog counts per market group, so the tree lists only subtrees
+-- that hold reprocessable items and quick toggles can split each ore
+-- family by its compressed prefix.
+-- name: CountReproWatcherTypesByMarketGroup :many
+SELECT t.market_group_id, COUNT(*)::bigint AS types
+FROM sde_types t
+WHERE t.published = 1 AND t.market_group_id > 0
+  AND EXISTS (SELECT 1 FROM sde_reprocessing r WHERE r.type_id = t.type_id AND r.quantity > 0)
+GROUP BY t.market_group_id;
+
+-- The regional top book's best order per side for a batch of types:
+-- rank 0 is the lowest sell and the highest buy that passed the
+-- engine's margin-scam hygiene when the sweep stored it.
+-- name: ListReproWatcherRegionBests :many
+SELECT region_id, type_id, is_buy_order, price, location_id
+FROM market_book_orders
+WHERE rank = 0 AND region_id = ANY(sqlc.arg(region_ids)::bigint[])
+  AND type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY region_id, type_id, is_buy_order;
+
+-- Per (region, type) the best sell and best buy among a set of
+-- selected locations, each side's winning location kept: the sweep
+-- distilled these from the full regional book, so a station's best
+-- counts even when no order of it made the region's top book.
+-- side: 0 = sell (lowest price wins), 1 = buy (highest price wins).
+-- name: ListReproWatcherLocationBests :many
+SELECT region_id, type_id, side, price, location_id
+FROM (
+  SELECT DISTINCT ON (region_id, type_id, side) region_id, type_id, side, price, location_id
+  FROM (
+    SELECT region_id, type_id, 0::bigint AS side, best_sell AS price, location_id
+    FROM market_station_stats
+    WHERE location_id = ANY(sqlc.arg(location_ids)::bigint[])
+      AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND best_sell > 0
+    UNION ALL
+    SELECT region_id, type_id, 1::bigint AS side, best_buy AS price, location_id
+    FROM market_station_stats
+    WHERE location_id = ANY(sqlc.arg(location_ids)::bigint[])
+      AND type_id = ANY(sqlc.arg(type_ids)::bigint[]) AND best_buy > 0
+  ) q
+  ORDER BY region_id, type_id, side, (CASE WHEN side = 1 THEN -price ELSE price END), location_id
+) best
+ORDER BY region_id, type_id, side;
+
+-- One location's stored bests for a batch of types: the Jita 4-4
+-- benchmark reads its output quotes and courier basis here.
+-- name: ListReproWatcherStationBests :many
+SELECT type_id, best_sell, best_buy
+FROM market_station_stats
+WHERE location_id = sqlc.arg(location_id)::bigint AND type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY type_id;
+
+-- Location picker feeds: NPC stations by name, publicly dockable
+-- player structures by their resolved name (a public structure whose
+-- name nobody has resolved is matched by exact ID only, server-side).
+-- name: SuggestReproWatcherStations :many
+SELECT station_id, name FROM sde_stations
+WHERE strpos(lower(name), lower(sqlc.arg(term)::text)) > 0
+ORDER BY (lower(name) = lower(sqlc.arg(term)::text)) DESC, name, station_id
+LIMIT 8;
+
+-- name: SuggestReproWatcherStructures :many
+SELECT ps.structure_id, sn.name
+FROM public_structures ps
+JOIN structure_names sn ON sn.structure_id = ps.structure_id
+WHERE sn.state = 'resolved' AND sn.name <> ''
+  AND lower(sn.name) LIKE '%' || lower(sqlc.arg(term)::text) || '%'
+ORDER BY (lower(sn.name) = lower(sqlc.arg(term)::text)) DESC, sn.name
+LIMIT 6;
+
+-- A submitted structure ID is usable only while CCP's public list
+-- still carries it; the row's location label comes from the name
+-- caches later, not from here.
+-- name: GetReproWatcherPublicStructure :one
+SELECT structure_id FROM public_structures WHERE structure_id = $1;
+
+-- After the public-directory refresh: quoted player structures whose
+-- name no character has resolved yet, oldest id first, bounded so one
+-- refresh queues a batch rather than the backlog.
+-- name: ListUnresolvedQuotedPublicStructures :many
+SELECT ps.structure_id
+FROM public_structures ps
+LEFT JOIN structure_names sn ON sn.structure_id = ps.structure_id
+WHERE sn.structure_id IS NULL
+  AND EXISTS (SELECT 1 FROM market_station_stats s
+              WHERE s.location_id = ps.structure_id AND (s.best_buy > 0 OR s.best_sell > 0))
+ORDER BY ps.structure_id
+LIMIT sqlc.arg(row_limit)::bigint;

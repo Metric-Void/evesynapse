@@ -188,7 +188,25 @@ func (app *Application) refreshPublicStructures(ctx context.Context, allowance *
 		return 0, false
 	}
 	app.recordMarketFetch(ctx, publicStructuresKind, fetchStateOK, "")
+	app.queueQuotedStructureNames(ctx)
 	return 1, false
+}
+
+// queueQuotedStructureNames hands a bounded batch of public
+// structures that carry market quotes but have no name row to the
+// name resolver, so the Repro Watcher's location picker can offer
+// them by name instead of bare id. Best effort: a queue miss just
+// leaves those citadels id-matched until the next refresh.
+func (app *Application) queueQuotedStructureNames(ctx context.Context) {
+	ids, err := app.queries.ListUnresolvedQuotedPublicStructures(ctx, 25)
+	if err != nil {
+		logging.Errorf("worker: public structures: name queue: %v", err)
+		return
+	}
+	if len(ids) == 0 {
+		return
+	}
+	app.noteStructureIDs(ctx, ids...)
 }
 
 // pubContractRegionOrder puts the five market hub regions

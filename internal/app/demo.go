@@ -113,6 +113,13 @@ func (app *Application) sessionIsDemo(ctx context.Context) bool {
 	return app.isDemoUser(ctx, app.userID(ctx))
 }
 
+// SessionIsDemo is the module-facing demo check: a module page that
+// leans on demoWriteGate's path list (demo.go) uses it to refuse the
+// writes it keeps for itself, like saving profiles.
+func (app *Application) SessionIsDemo(ctx context.Context) bool {
+	return app.sessionIsDemo(ctx)
+}
+
 // characterMaySync is the refresh-eligibility check the worker
 // and every token-spending pass use: the plain link-state check,
 // plus the demo account, whose pilots have no tokens to spend and
@@ -397,6 +404,11 @@ func demoPostAllowed(path string) bool {
 		"/fittings/import/",
 		"/fittings/save-anonymous/",
 		"/market/appraise/",
+		// The Repro Watcher: its Run/add/drop POSTs compute a
+		// comparison and re-render; nothing is stored against an
+		// account. The module itself refuses profile saves and
+		// deletes for demo sessions.
+		"/market/repro-watcher/",
 		// The PI planner: solving stores a plan under its own link
 		// (anyone may, signed in or not); the colony check computes.
 		"/industry/pi/solve",

@@ -27,6 +27,7 @@ import (
 	"evesynapse/internal/app/piplanner"
 	"evesynapse/internal/app/publicfits"
 	"evesynapse/internal/app/reactions"
+	"evesynapse/internal/app/reprowatcher"
 	"evesynapse/internal/app/restock"
 	"evesynapse/internal/app/scanner"
 	"evesynapse/internal/app/skillplans"
@@ -63,6 +64,7 @@ var All = []Entry{
 	{"leaderboard", leaderboard.Module},
 	{"restock", restock.Module},
 	{"marketmaintenance", marketmaintenance.Module},
+	{"reprowatcher", reprowatcher.Module},
 	{"orders", orders.Module},
 	{"contracts", contracts.Module},
 	{"appraise", appraise.Module},

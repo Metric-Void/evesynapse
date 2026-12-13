@@ -1,0 +1,660 @@
+package reprowatcher
+
+// run.go ranks one comparison from stored rows only — no ESI call at
+// render. Source quotes come from the regional top book for selected
+// regions and from the sweep's per-location bests for selected
+// stations and public structures, the latter distilled from the full
+// book so a place counts even when none of its orders made the
+// region's top book. The benchmark never moves: outputs and the
+// courier's percent price every unit at Jita 4-4, so break-even is a
+// property of the item and the settings, and one row per item and
+// source region differs only by what the raw item costs there.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"evesynapse/internal/app/module"
+	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
+	"evesynapse/internal/itemsheet"
+)
+
+const (
+	// jitaStation is Jita IV - Moon 4 - Caldari Navy Assembly Plant:
+	// the fixed benchmark location, matched exactly — The Forge's
+	// regional best is never its stand-in.
+	jitaStation = int64(60003760)
+	// jitaRegion is The Forge, the region whose sweep stamp keeps the
+	// Jita 4-4 station rows fresh.
+	// quoteChunk bounds one ANY() read's type list; the book reads
+	// walk it in order so a whole-catalog run never hands the planner
+	// a five-thousand-value array in one breath.
+	quoteChunk = 500
+	// rowCap bounds one page of ranked rows: everything is ranked
+	// before the cut, so the best deals always head the list.
+	rowCap = 200
+	// The stored-book age limits are the sweep workers' own policy:
+	// a hub sweeps every 5 minutes, an outer region every 15, and a
+	// stored book serves for two gates plus a margin.
+	hubSweepGate    = 5 * time.Minute
+	outerSweepGate  = 15 * time.Minute
+	bookServeMargin = 5 * time.Minute
+)
+
+// resultRow is one ranked (item, region) comparison. Every figure is
+// per one unit of the input item, pre-formatted.
+type resultRow struct {
+	TypeID     int64
+	Name       string
+	RegionName string
+	Buy, Sell  string
+	BuyPlace   string
+	SellPlace  string
+	Value      string
+	BreakEven  string
+	Profit     string
+	ProfitGood bool
+	Flags      []string
+	Tooltip    string
+
+	// profit is the sortable number behind the formatted Profit.
+	profit float64
+	// ranked marks a row whose figures came from a live benchmark;
+	// unranked rows sort by name instead of by profit.
+	ranked bool
+}
+
+// runOutcome is one ranked run: the rows, what the run could not use
+// and why, and whether the ranking had a benchmark to rank against.
+type runOutcome struct {
+	Rows       []resultRow
+	Notes      []string
+	Skipped    []string
+	Truncated  bool
+	Candidates int
+	RunAt      string
+	Ranked     bool // false when Jita 4-4 was stale: no profit to rank by
+}
+
+type rawBests struct {
+	sell, buy       float64
+	sellLoc, buyLoc int64
+}
+
+type typeFigures struct {
+	calc    calcResult
+	priced  bool // false when the Jita benchmark was unavailable
+	effPct  float64
+	effKind string
+	missing []int64 // yielded materials with no Jita quote on the chosen side
+}
+
+// bookKey identifies one item's quotes in one source region.
+type bookKey struct{ region, typeID int64 }
+
+func (p *page) run(ctx context.Context, s settings, rawSide string) (*runOutcome, error) {
+	out := &runOutcome{RunAt: time.Now().UTC().Format("Jan 2, 15:04 UTC")}
+	cat, err := loadCatalog(ctx, p.queries)
+	if err != nil {
+		return nil, err
+	}
+	regions := p.settingsRegions(ctx, s)
+	groupSel := cat.closure(s.Groups)
+	groupSet := make(map[int64]bool, len(groupSel))
+	for _, id := range groupSel {
+		groupSet[id] = true
+	}
+	queryGroups := slices.Clone(groupSel)
+	for _, t := range toggles {
+		if s.toggleOn(t.Key) {
+			queryGroups = append(queryGroups, cat.closure([]int64{t.Fam})...)
+		}
+	}
+	queryGroups = sortedUnique(queryGroups)
+	if len(queryGroups) == 0 {
+		out.Notes = append(out.Notes, "Pick at least one market group or quick toggle.")
+		return out, nil
+	}
+	if len(regions) == 0 {
+		out.Notes = append(out.Notes, "Pick at least one source region.")
+		return out, nil
+	}
+	candidates, err := p.candidates(ctx, s, cat, queryGroups, groupSet)
+	if err != nil {
+		return nil, err
+	}
+	out.Candidates = len(candidates)
+	if len(candidates) == 0 {
+		out.Notes = append(out.Notes, "No reprocessable items match the selected groups and tiers.")
+		return out, nil
+	}
+	typeIDs := make([]int64, 0, len(candidates))
+	for _, c := range candidates {
+		typeIDs = append(typeIDs, c.row.TypeID)
+	}
+	outputs, err := p.outputMap(ctx, typeIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	// Locations: revalidate each saved id; a station gone from the
+	// SDE or a structure off CCP's public list narrows the search
+	// with a note instead of silently widening it.
+	locations, locNotes, err := p.resolveLocations(ctx, s.Locations)
+	if err != nil {
+		return nil, err
+	}
+	out.Notes = append(out.Notes, locNotes...)
+
+	raws, err := p.rawBests(ctx, regions, locations, typeIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	// Freshness: every source region and The Forge (whose sweep keeps
+	// the Jita 4-4 rows) must hold a book within the serve window.
+	// A stale region's rows are dropped and named, never shown as if
+	// they were current.
+	stamps, err := p.queries.StatsRegionSweepsByRegions(ctx, append(slices.Clone(regions), defaultRegion))
+	if err != nil {
+		return nil, err
+	}
+	swept := map[int64]time.Time{}
+	for _, st := range stamps {
+		swept[st.RegionID] = st.SweptAt
+	}
+	freshRegion := func(id int64) bool {
+		at, ok := swept[id]
+		return ok && freshStamp(at, p.deps.MarketHubRegion(id))
+	}
+	for key := range raws {
+		if !freshRegion(key.region) {
+			delete(raws, key)
+		}
+	}
+	for _, id := range regions {
+		if !freshRegion(id) {
+			name, ok := p.deps.MarketRegionName(ctx, id)
+			if !ok {
+				name = fmt.Sprintf("Region #%d", id)
+			}
+			out.Skipped = append(out.Skipped, name)
+		}
+	}
+	forgeFresh := freshRegion(defaultRegion)
+	out.Ranked = forgeFresh
+	if !forgeFresh {
+		out.Notes = append(out.Notes,
+			"The Jita 4-4 benchmark is stale or unswept: raw prices show, reprocessed values and profits do not.")
+	} else if len(out.Skipped) > 0 {
+		out.Notes = append(out.Notes,
+			fmt.Sprintf("%s %s no recent book and %s skipped: %s.", plural(len(out.Skipped), "region"),
+				pluralWord(len(out.Skipped), "has", "have"), pluralWord(len(out.Skipped), "was", "were"),
+				strings.Join(out.Skipped, ", ")))
+	}
+
+	// Jita 4-4 quotes for the inputs (courier percent basis) and for
+	// every material any candidate yields (the output value side).
+	materials := make([]int64, 0, 128)
+	seenMat := map[int64]bool{}
+	for _, outs := range outputs {
+		for _, o := range outs {
+			if !seenMat[o.materialID] {
+				seenMat[o.materialID] = true
+				materials = append(materials, o.materialID)
+			}
+		}
+	}
+	jita := map[int64]db.ListReproWatcherStationBestsRow{}
+	if forgeFresh {
+		ids := sortedUnique(append(slices.Clone(typeIDs), materials...))
+		for _, chunk := range chunks(ids, quoteChunk) {
+			rows, err := p.queries.ListReproWatcherStationBests(ctx, db.ListReproWatcherStationBestsParams{
+				LocationID: jitaStation, TypeIds: chunk,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				jita[r.TypeID] = r
+			}
+		}
+	}
+	adjusted := map[int64]float64{}
+	if forgeFresh && s.TaxPct > 0 {
+		for _, chunk := range chunks(materials, quoteChunk) {
+			rows, err := p.queries.ListAdjustedPrices(ctx, chunk)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				if r.AdjustedPrice > 0 {
+					adjusted[r.TypeID] = r.AdjustedPrice
+				}
+			}
+		}
+	}
+
+	figures := make(map[int64]typeFigures, len(candidates))
+	for _, c := range candidates {
+		row := c.row
+		eff := s.efficiency(c.ore, c.gas)
+		kind := "Scrapmetal"
+		switch {
+		case c.gas:
+			kind = "Compressed gas"
+		case c.ore:
+			kind = "Ore"
+		}
+		fig := typeFigures{effPct: eff, effKind: kind}
+		if forgeFresh {
+			outQuotes := map[int64]float64{}
+			for _, o := range outputs[row.TypeID] {
+				b := jita[o.materialID]
+				price := b.BestSell
+				if s.OutputSide == sideBuy {
+					price = b.BestBuy
+				}
+				if price > 0 {
+					outQuotes[o.materialID] = price
+				}
+			}
+			jitaRow := jita[row.TypeID]
+			fig.calc = computeRepro(calcInput{
+				VolumeM3:     row.Volume,
+				Portion:      row.PortionSize,
+				EffPct:       eff,
+				Outputs:      outputs[row.TypeID],
+				Output:       outQuotes,
+				Adjusted:     adjusted,
+				TaxPct:       s.TaxPct,
+				CourierISK:   s.CourierISK,
+				CourierM3:    s.CourierM3,
+				CourierPct:   s.CourierValuePct,
+				JitaBuy:      jitaRow.BestBuy,
+				JitaBuyKnown: jitaRow.BestBuy > 0,
+			})
+			if fig.calc.Lot == 0 {
+				continue // a physics gap (no volume or portion): not rankable
+			}
+			fig.priced = true
+			fig.missing = fig.calc.MissingOutputs
+		}
+		figures[row.TypeID] = fig
+	}
+
+	rows, err := p.rank(ctx, s, rawSide, raws, candidates, figures, out)
+	if err != nil {
+		return nil, err
+	}
+	out.Rows = rows
+	return out, nil
+}
+
+// rank turns per-item figures and per-region raw quotes into the page
+// rows: one per (item, region), the selected raw side subtracted from
+// the break-even, best deals first.
+func (p *page) rank(ctx context.Context, s settings, rawSide string, raws map[bookKey]*rawBests,
+	candidates []candidate, figures map[int64]typeFigures, out *runOutcome) ([]resultRow, error) {
+
+	byType := make(map[int64]candidate, len(candidates))
+	for _, c := range candidates {
+		byType[c.row.TypeID] = c
+	}
+	regionNames := make(map[int64]string, len(raws))
+	regionName := func(id int64) string {
+		if name, ok := regionNames[id]; ok {
+			return name
+		}
+		name, _ := p.deps.MarketRegionName(ctx, id)
+		if name == "" {
+			name = fmt.Sprintf("Region #%d", id)
+		}
+		regionNames[id] = name
+		return name
+	}
+	// The places the winning orders sat, labelled in one pass.
+	placeMemo := map[int64]module.PlaceRef{}
+	place := func(loc int64) string {
+		if loc == 0 {
+			return ""
+		}
+		ref := p.deps.StationRef(ctx, placeMemo, loc)
+		return ref.Name
+	}
+	// Material names for the yield tooltips, cache only: the page
+	// never fetches at render, and a name the caches have not seen
+	// yet shows as its id until the workers resolve it.
+	var named []int64
+	for _, f := range figures {
+		for _, y := range f.calc.Yields {
+			named = append(named, y.MaterialID)
+		}
+	}
+	names := p.deps.CachedTypeNames(ctx, sortedUnique(named))
+
+	rows := make([]resultRow, 0, len(raws))
+	for key, best := range raws {
+		fig, ok := figures[key.typeID]
+		if !ok {
+			continue
+		}
+		raw := best.sell
+		if rawSide == sideBuy {
+			raw = best.buy
+		}
+		if raw <= 0 {
+			continue // no quote on the side the player would trade
+		}
+		c := byType[key.typeID]
+		row := resultRow{TypeID: key.typeID, Name: c.row.Name, RegionName: regionName(key.region)}
+		row.Buy, row.BuyPlace = quoteCell(best.buy, place(best.buyLoc))
+		row.Sell, row.SellPlace = quoteCell(best.sell, place(best.sellLoc))
+		if !fig.priced {
+			row.Value, row.BreakEven, row.Profit = "—", "—", "—"
+			rows = append(rows, row)
+			continue
+		}
+		profit := fig.calc.BreakEvenPerUnit - raw
+		row.Value = formatUnit(fig.calc.ValuePerUnit)
+		row.BreakEven = formatUnit(fig.calc.BreakEvenPerUnit)
+		row.Profit = formatUnit(profit)
+		row.ProfitGood = profit > 0
+		row.profit = profit
+		row.ranked = true
+		if len(fig.missing) > 0 {
+			row.Flags = append(row.Flags, "unpriced output")
+		}
+		if fig.calc.TaxIncomplete {
+			row.Flags = append(row.Flags, "tax estimate incomplete")
+		}
+		if fig.calc.CourierIncomplete {
+			row.Flags = append(row.Flags, "courier % without a Jita buy")
+		}
+		row.Tooltip = p.tooltip(ctx, names, c, fig)
+		rows = append(rows, row)
+	}
+	if out.Ranked {
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].ranked != rows[j].ranked {
+				return rows[i].ranked // benchmarked rows head the list
+			}
+			if rows[i].ranked && rows[i].profit != rows[j].profit {
+				return rows[i].profit > rows[j].profit
+			}
+			if rows[i].Name != rows[j].Name {
+				return rows[i].Name < rows[j].Name
+			}
+			return rows[i].RegionName < rows[j].RegionName
+		})
+	} else {
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].Name != rows[j].Name {
+				return rows[i].Name < rows[j].Name
+			}
+			return rows[i].RegionName < rows[j].RegionName
+		})
+	}
+	if len(rows) > rowCap {
+		rows = rows[:rowCap]
+		out.Truncated = true
+	}
+	return rows, nil
+}
+
+// tooltip spells out one row's math in hover text: the efficiency
+// class it refined at, the lot's yields with the unpriced ones
+// flagged, and the per-unit value that produced the break-even.
+func (p *page) tooltip(ctx context.Context, names map[int64]string, c candidate, fig typeFigures) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s refine at %s%%. Lot %s units yields:",
+		fig.effKind, formatRate(fig.effPct), esi.FormatInt(fig.calc.Lot))
+	for _, y := range fig.calc.Yields {
+		name := typeName(names, y.MaterialID)
+		fmt.Fprintf(&sb, " %s ×%s", name, esi.FormatInt(y.Quantity))
+		if slices.Contains(fig.missing, y.MaterialID) {
+			sb.WriteString(" (no Jita quote)")
+		}
+	}
+	fmt.Fprintf(&sb, ". Value %s ISK/unit", formatUnit(fig.calc.ValuePerUnit))
+	if fig.calc.TaxPerUnit > 0 {
+		fmt.Fprintf(&sb, " after %s ISK tax", formatUnit(fig.calc.TaxPerUnit))
+	}
+	if fig.calc.CourierPerUnit > 0 {
+		fmt.Fprintf(&sb, ", courier %s ISK", formatUnit(fig.calc.CourierPerUnit))
+	}
+	sb.WriteString(".")
+	return sb.String()
+}
+
+func (p *page) candidates(ctx context.Context, s settings, cat *catalog, queryGroups []int64, groupSet map[int64]bool) ([]candidate, error) {
+	catalogRows, err := p.queries.ListReproWatcherCatalog(ctx, queryGroups)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]candidate, 0, len(catalogRows))
+	for _, row := range catalogRows {
+		if !groupSet[row.MarketGroupID] && !cat.toggleWanted(s, row.MarketGroupID, row.Name) {
+			continue
+		}
+		if !s.tierOn(tierKey(row.MetaGroupID)) {
+			continue
+		}
+		ore, gas := cat.family(row.MarketGroupID)
+		out = append(out, candidate{row: row, ore: ore, gas: gas})
+	}
+	return out, nil
+}
+
+// candidate is one catalog row that survived the group and tier
+// filters, with its refine-class flags.
+type candidate struct {
+	row      db.ListReproWatcherCatalogRow
+	ore, gas bool
+}
+
+func (p *page) outputMap(ctx context.Context, typeIDs []int64) (map[int64][]outputQty, error) {
+	out := make(map[int64][]outputQty, len(typeIDs))
+	for _, chunk := range chunks(typeIDs, quoteChunk) {
+		rows, err := p.queries.ListReprocessingOutputsForTypes(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if r.Quantity > 0 {
+				out[r.TypeID] = append(out[r.TypeID], outputQty{materialID: r.MaterialTypeID, perPortion: r.Quantity})
+			}
+		}
+	}
+	return out, nil
+}
+
+func (p *page) resolveLocations(ctx context.Context, ids []int64) ([]int64, []string, error) {
+	var keep []int64
+	var notes []string
+	for _, id := range sortedUnique(ids) {
+		if module.IsStructureID(id) {
+			_, err := p.queries.GetReproWatcherPublicStructure(ctx, id)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				notes = append(notes, fmt.Sprintf("Structure #%d is no longer on the public docking list: skipped.", id))
+			case err != nil:
+				return nil, nil, err
+			default:
+				keep = append(keep, id)
+			}
+			continue
+		}
+		if _, err := p.queries.GetSDEStation(ctx, id); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				notes = append(notes, fmt.Sprintf("Station #%d is not in the SDE: skipped.", id))
+				continue
+			}
+			return nil, nil, err
+		}
+		keep = append(keep, id)
+	}
+	return keep, notes, nil
+}
+
+// rawBests gathers each (item, region) pair's best raw sell and buy:
+// the top book's rank-0 orders for selected regions, then the sweep's
+// per-location bests for selected places, which count even when the
+// winning order never made the region's top book.
+func (p *page) rawBests(ctx context.Context, regions, locations, typeIDs []int64) (map[bookKey]*rawBests, error) {
+	raws := map[bookKey]*rawBests{}
+	mix := func(region, typeID, side int64, price float64, loc int64) {
+		key := bookKey{region: region, typeID: typeID}
+		b := raws[key]
+		if b == nil {
+			b = &rawBests{}
+			raws[key] = b
+		}
+		if side == 0 {
+			if price > 0 && (b.sell == 0 || price < b.sell) {
+				b.sell, b.sellLoc = price, loc
+			}
+		} else if price > 0 && price > b.buy {
+			b.buy, b.buyLoc = price, loc
+		}
+	}
+	for _, chunk := range chunks(typeIDs, quoteChunk) {
+		if len(regions) > 0 {
+			rows, err := p.queries.ListReproWatcherRegionBests(ctx, db.ListReproWatcherRegionBestsParams{
+				RegionIds: regions, TypeIds: chunk,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				mix(r.RegionID, r.TypeID, r.IsBuyOrder, r.Price, r.LocationID)
+			}
+		}
+		if len(locations) > 0 {
+			rows, err := p.queries.ListReproWatcherLocationBests(ctx, db.ListReproWatcherLocationBestsParams{
+				LocationIds: locations, TypeIds: chunk,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				mix(r.RegionID, r.TypeID, r.Side, r.Price, r.LocationID)
+			}
+		}
+	}
+	return raws, nil
+}
+
+// typeName reads a material's name from the cache batch; an
+// unresolved id renders as its id, never a live fetch.
+func typeName(names map[int64]string, id int64) string {
+	if name := names[id]; name != "" {
+		return name
+	}
+	return fmt.Sprintf("Type #%d", id)
+}
+
+// settingsRegions resolves the profile's region selection to the
+// regions the market actually sweeps, deduplicated.
+func (p *page) settingsRegions(ctx context.Context, s settings) []int64 {
+	allowed := p.deps.MarketAllRegions(ctx)
+	if s.AllRegions {
+		return allowed
+	}
+	return filterRegions(s.Regions, allowed)
+}
+
+func tierKey(metaGroupID int64) string {
+	switch k := itemsheet.MetaTier(int(metaGroupID)).Key; k {
+	case "t1", "t2", "faction", "storyline", "deadspace", "officer":
+		return k
+	default:
+		return "other" // Tech III, Abyssal and anything newer
+	}
+}
+
+func filterRegions(ids, allowed []int64) []int64 {
+	set := make(map[int64]bool, len(allowed))
+	for _, id := range allowed {
+		set[id] = true
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if set[id] && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func sortedUnique(ids []int64) []int64 {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func chunks(ids []int64, size int) [][]int64 {
+	var out [][]int64
+	for len(ids) > size {
+		out = append(out, ids[:size:size])
+		ids = ids[size:]
+	}
+	if len(ids) > 0 {
+		out = append(out, ids)
+	}
+	return out
+}
+
+// freshStamp reports whether a sweep stamp is inside the serve window:
+// twice the region's own sweep gate, plus the margin that keeps a
+// sweep in flight from reading as stale.
+func freshStamp(at time.Time, hub bool) bool {
+	gate := outerSweepGate
+	if hub {
+		gate = hubSweepGate
+	}
+	return !at.IsZero() && time.Since(at) <= 2*gate+bookServeMargin
+}
+
+// formatUnit renders one ISK-per-unit figure: full house format for
+// big numbers, four trimmed decimals for the cents-level ones where a
+// rounding to whole ISK would hide the deals.
+func formatUnit(v float64) string {
+	if v >= 100 || v <= -100 {
+		return esi.FormatISK(v)
+	}
+	s := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.4f", v), "0"), ".")
+	if s == "-0" {
+		s = "0"
+	}
+	return s
+}
+
+func quoteCell(price float64, loc string) (string, string) {
+	if price <= 0 {
+		return "—", ""
+	}
+	return esi.FormatISK(price), loc
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+func pluralWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}

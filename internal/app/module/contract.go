@@ -1761,6 +1761,10 @@ type Deps interface {
 	SiteURL(path string) string
 	// PageShell is the shell state of a signed-in page.
 	PageShell(ctx context.Context) ShellData
+	// SessionIsDemo reports whether the session belongs to the shared
+	// demo account, for a module that allows the demo's reads but
+	// refuses its own stored writes (demo.go).
+	SessionIsDemo(ctx context.Context) bool
 	// Fragment renders one named template of a page file to HTML, for a
 	// section a module contributes to a core page.
 	Fragment(page, define string, data any) (template.HTML, error)

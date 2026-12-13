@@ -24,6 +24,7 @@ import (
 	"evesynapse/internal/app/piplanner"
 	"evesynapse/internal/app/publicfits"
 	"evesynapse/internal/app/reactions"
+	"evesynapse/internal/app/reprowatcher"
 	"evesynapse/internal/app/restock"
 	"evesynapse/internal/app/scanner"
 	"evesynapse/internal/app/skillplans"
@@ -62,6 +63,7 @@ func init() {
 		leaderboard.Module,
 		restock.Module,
 		marketmaintenance.Module,
+		reprowatcher.Module,
 		orders.Module,
 		contracts.Module,
 		appraise.Module,

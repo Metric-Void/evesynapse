@@ -3389,6 +3389,7 @@
     { name: "Trade Finder", url: "/market/tradefinder/" },
     { name: "Restock Planner", url: "/market/restock/" },
     { name: "Market Maintenance", url: "/market/maintenance/" },
+    { name: "Repro Watcher", url: "/market/repro-watcher/" },
     { name: "Top Stations", url: "/market/leaderboard/" },
     { name: "My Orders", url: "/orders/" },
     { name: "My Contracts", url: "/contracts/" },

@@ -2695,6 +2695,15 @@ type ReleaseBuild struct {
 	LearnedAt time.Time `json:"learned_at"`
 }
 
+type ReproWatcherProfile struct {
+	ID        int64           `json:"id"`
+	UserID    int64           `json:"user_id"`
+	Name      string          `json:"name"`
+	Revision  int64           `json:"revision"`
+	Settings  json.RawMessage `json:"settings"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
 type RestockTarget struct {
 	UserID       int64     `json:"user_id"`
 	TypeID       int64     `json:"type_id"`

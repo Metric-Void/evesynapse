@@ -319,8 +319,8 @@ func TestSectionGroups(t *testing.T) {
 			t.Errorf("market group tab %d = %+v, want %+v", i, mtabs[i], want)
 		}
 	}
-	if len(msub) != 9 || msub[0].Href != "/market/trends/" || msub[3].Href != "/market/ideas/" || msub[7].Href != "/market/maintenance/" || msub[8].Href != "/market/leaderboard/" || !msub[3].Active {
-		t.Errorf("market sub-row = %+v, want the nine Tools & Analysis pages with Trade Ideas active", msub)
+	if len(msub) != 10 || msub[0].Href != "/market/trends/" || msub[3].Href != "/market/ideas/" || msub[7].Href != "/market/maintenance/" || msub[8].Href != "/market/repro-watcher/" || msub[9].Href != "/market/leaderboard/" || !msub[3].Active {
+		t.Errorf("market sub-row = %+v, want the ten Tools & Analysis pages with Trade Ideas active", msub)
 	}
 
 	// An ungrouped section passes through flat, with no sub-row.
@@ -415,7 +415,7 @@ func TestNavGroupsMirror(t *testing.T) {
 			hrefs []string
 		}{
 			{"Browse", []string{"/market/", "/contracts/search/", "/market/lp/"}},
-			{"Tools & Analysis", []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/maintenance/", "/market/leaderboard/"}},
+			{"Tools & Analysis", []string{"/market/trends/", "/market/heatmap/", "/market/baskets/", "/market/ideas/", "/market/scanner/", "/market/tradefinder/", "/market/restock/", "/market/maintenance/", "/market/repro-watcher/", "/market/leaderboard/"}},
 			{"My Finances", []string{"/orders/", "/contracts/", "/profit/"}},
 		}, 1, 3},
 		{"intel", "intel_fw.html", []struct {
