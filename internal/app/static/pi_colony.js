@@ -724,10 +724,7 @@
     }
     if (!t) { this.say("No template for this colony."); return; }
     var self = this;
-    var done = function () { self.say("Copied. In game: Templates, Import, Load from clipboard."); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(done, function () { self.fallbackCopy(t); done(); });
-    } else { this.fallbackCopy(t); done(); }
+    this.copyText(t, function () { self.say("Copied. In game: Templates, Import, Load from clipboard."); });
   };
 
   // copyCardTemplate copies a plan card's game template (the card's
@@ -736,22 +733,28 @@
     var ta = this.root.querySelector('[data-template="' + btn.getAttribute("data-copy-card-template") + '"]');
     var t = ta ? ta.value : "";
     if (!t) return;
-    var self = this;
-    var done = function () { btn.textContent = "Copied"; };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(done, function () { self.fallbackCopy(t); done(); });
-    } else { this.fallbackCopy(t); done(); }
+    this.copyText(t, function () { btn.textContent = "Copied"; });
   };
 
-  View.prototype.fallbackCopy = function (t) {
-    var ta = document.createElement("textarea");
-    ta.value = t;
-    ta.setAttribute("readonly", "");
-    ta.className = "pi-copy-buffer";
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand("copy"); } catch (e) { /* nothing more to try */ }
-    ta.remove();
+  View.prototype.copyText = function (t, done) {
+    if (window.EveSynapseContent && window.EveSynapseContent.copyText) {
+      window.EveSynapseContent.copyText(t, done);
+      return;
+    }
+    var fb = function () {
+      var ta = document.createElement("textarea");
+      ta.value = t;
+      ta.setAttribute("readonly", "");
+      ta.className = "pi-copy-buffer";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (e) { /* nothing more to try */ }
+      ta.remove();
+      done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, fb);
+    } else { fb(); }
   };
 
   View.prototype.replan = function () {

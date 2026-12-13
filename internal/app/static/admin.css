@@ -202,7 +202,7 @@ a.an-mini-main:hover { color: var(--accent); }
 }
 .gn-row-actions { white-space: nowrap; }
 .gn-row-actions form { display: inline; margin-left: 0.35rem; }
-@media (max-width: 45rem) {
+@container page (max-width: 45rem) {
   .gn-editor { grid-template-columns: 1fr; }
 }
 /* The phone sheet's shared form rule (phone.css) flows labelled

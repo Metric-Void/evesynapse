@@ -2,8 +2,10 @@
 {{define "pagetitle"}}<h1><span class="gt">Admin</span> <span class="badge kill" data-live-pill role="status" hidden>Live</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
+<div class="l-page">
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 {{template "admin-system-live" .}}
+</div>
 {{end}}
 
 {{/* The page body, alone as the live page's fragment (admin_live.go). */}}

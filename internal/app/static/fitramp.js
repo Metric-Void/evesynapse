@@ -7,84 +7,30 @@
 // cycle. This file only draws, in the damage-at-range chart's popover
 // look; fit.js calls FitRamp.refresh() after each re-simulate.
 var FitRamp = (function () {
-  var SVGNS = "http://www.w3.org/2000/svg";
-  var dlg = null, body = null, opener = null, data = null, at = 0;
-
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  function svg(tag, attrs) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
-  function fmt(v) { return v >= 100 ? Math.round(v).toLocaleString() : (Math.round(v * 10) / 10).toLocaleString(); }
-  function secs(v) {
-    v = Math.round(v);
-    if (v < 60) return v + "s";
-    var s = v % 60;
-    return Math.floor(v / 60) + "m " + (s < 10 ? "0" : "") + s + "s";
-  }
+  var C = window.FitChart;
+  var el = C.el, svg = C.svg, fmt = C.fmt, secs = C.secs, niceStep = C.niceStep, timeStep = C.timeStep;
+  var pop = null, dlg = null, body = null, data = null, at = 0;
 
   function build() {
-    dlg = el("dialog", "fit-range fit-ramp");
-    dlg.setAttribute("popover", "manual");
-    dlg.setAttribute("aria-labelledby", "fit-ramp-title");
-    var head = el("div", "fit-info-head");
-    var close = el("button", "modal-close", "\u00d7");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", function () { hide(true); });
-    var names = el("div", "fit-info-names");
-    var h = el("h2", null, "Output over time");
-    h.id = "fit-ramp-title";
-    names.appendChild(h);
-    names.appendChild(el("span", "fit-info-sub", "From the first cycle, firing without a break"));
-    head.appendChild(names);
-    head.appendChild(close);
-    body = el("div", "fit-range-body");
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
-    if (window.ResizeObserver) new ResizeObserver(function () { if (isOpen()) render(); }).observe(body);
+    pop = C.createPopover({
+      className: "fit-range fit-ramp",
+      titleId: "fit-ramp-title",
+      title: "Output over time",
+      subtitle: "From the first cycle, firing without a break",
+      onResize: render
+    });
+    dlg = pop.dlg;
+    body = pop.body;
   }
 
-  function isOpen() { return !!dlg && dlg.matches(":popover-open"); }
-  function hide(refocus) {
-    if (!isOpen()) return;
-    dlg.hidePopover();
-    if (refocus !== false && opener && opener.isConnected && opener.focus) {
-      try { opener.focus({ preventScroll: true }); } catch (e) {}
-    }
-    opener = null;
-  }
-  function outside(el, ev) {
-    var t = ev.target;
-    if (!t || !el) return false;
-    if (t === el) {
-      if (typeof ev.clientX !== "number" || typeof ev.clientY !== "number" || !el.getBoundingClientRect) return false;
-      var r = el.getBoundingClientRect();
-      if (!r.width && !r.height) return false;
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    }
-    if (el.contains) return !el.contains(t);
-    return !(t.closest && t.closest(".fit-ramp"));
-  }
-  function read() {
-    var stats = document.querySelector(".fit-stats[data-fit-ramp]");
-    if (!stats) return null;
-    try { return JSON.parse(stats.getAttribute("data-fit-ramp")); } catch (e) { return null; }
-  }
+  function isOpen() { return !!pop && pop.isOpen(); }
+  function hide(refocus) { if (pop) pop.hide(refocus); }
+  function read() { return C.readData("data-fit-ramp"); }
   function open(from) {
     data = read();
     if (!data) return;
     if (!dlg) build();
-    if (!dlg.showPopover) return;
-    opener = from || document.activeElement;
-    if (!isOpen()) dlg.showPopover();
+    if (!pop.show(from)) return;
     render();
     var first = body.querySelector(".fit-range-svg");
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
@@ -96,19 +42,7 @@ var FitRamp = (function () {
     render();
   }
 
-  function niceStep(span) {
-    var raw = span / 4, p = Math.pow(10, Math.floor(Math.log10(raw)));
-    var ms = [1, 2, 2.5, 5, 10];
-    for (var i = 0; i < ms.length; i++) if (raw <= ms[i] * p) return ms[i] * p;
-    return 10 * p;
-  }
-  // timeStep is the time axis's gridline step: seconds and minutes in
-  // the steps a clock reads (the server ends the axis on one).
-  var TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600];
-  function timeStep(span) {
-    for (var i = 0; i < TIME_STEPS.length; i++) if (span / 4 <= TIME_STEPS[i]) return TIME_STEPS[i];
-    return 600;
-  }
+
   function nearest(t) {
     var best = 0;
     for (var i = 1; i < data.t.length; i++) {
@@ -220,25 +154,6 @@ var FitRamp = (function () {
     return place;
   }
 
-  document.addEventListener("click", function (ev) {
-    if (!isOpen()) return;
-    if (ev.target && ev.target.closest && ev.target.closest("[data-fit-ramp-open]")) return;
-    // A tap outside only closes the window: it never also presses
-    // what lies behind it (a missed close on a touch screen).
-    if (outside(dlg, ev)) {
-      hide(false);
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-  }, true);
-  document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-ramp-open]") : null;
-    if (!t) return;
-    ev.preventDefault();
-    open(t);
-  });
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && isOpen()) hide(true);
-  });
+  C.bindTriggers("[data-fit-ramp-open]", function () { return dlg; }, isOpen, open, hide);
   return { open: open, refresh: refresh, close: hide };
 })();

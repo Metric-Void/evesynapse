@@ -20,7 +20,9 @@
         btn.textContent = "Copied";
         setTimeout(function () { btn.textContent = "Copy link"; }, 1600);
       }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (window.EveSynapseContent && window.EveSynapseContent.copyText) {
+        window.EveSynapseContent.copyText(link.value, done, function () { link.select(); });
+      } else if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link.value).then(done, function () { link.select(); });
       } else {
         link.select();

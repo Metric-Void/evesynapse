@@ -614,8 +614,6 @@ func (v *marketLPView) finishConsole(q url.Values) {
 	}
 }
 
-// firstStoredPrice is the first usable figure of a stored pair:
-// the stat pack's average where it stored one, else its typical.
 // lpParams is the stored-values query for this view at a row cap.
 func (v *marketLPView) lpParams(cap int64) db.ListLPOfferValuesParams {
 	p := db.ListLPOfferValuesParams{

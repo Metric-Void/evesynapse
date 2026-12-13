@@ -30,11 +30,7 @@ assets: ## Decode the fonts/wallpaper from ci-assets/ into the embedded asset di
 	for f in ci-assets/fonts/*.b64; do base64 -d "$$f" > "internal/app/static/fonts/$$(basename "$${f%.b64}")"; done
 	ls ci-assets/bg.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg.jpg
 	ls ci-assets/bg-thumb.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-thumb.jpg
-	ls ci-assets/bg-4k.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-4k.jpg
-	ls ci-assets/bg-uhd.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-uhd.jpg
 	ls ci-assets/bg.jxl.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg.jxl
-	ls ci-assets/bg-4k.jxl.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-4k.jxl
-	ls ci-assets/bg-uhd.jxl.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-uhd.jxl
 	ls ci-assets/bg-calm.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-calm.jpg
 	ls ci-assets/bg-calm-thumb.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-calm-thumb.jpg
 	ls ci-assets/bg-calm-4k.jpg.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-calm-4k.jpg
@@ -67,18 +63,6 @@ assets: ## Decode the fonts/wallpaper from ci-assets/ into the embedded asset di
 	ls ci-assets/bg-nebula-muted-mobile.avif.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-nebula-muted-mobile.avif
 	ls ci-assets/bg-nebula-muted-4k.avif.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-nebula-muted-4k.avif
 	ls ci-assets/bg-nebula-muted-uhd.avif.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/bg-nebula-muted-uhd.avif
-	ls ci-assets/shot-fitting.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-fitting.webp
-	ls ci-assets/shot-planner.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-planner.webp
-	ls ci-assets/shot-overview.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-overview.webp
-	ls ci-assets/shot-ideas.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-ideas.webp
-	ls ci-assets/shot-market.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-market.webp
-	ls ci-assets/shot-threat.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-threat.webp
-	ls ci-assets/shot-map.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-map.webp
-	ls ci-assets/shot-intel.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-intel.webp
-	ls ci-assets/shot-simulator.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-simulator.webp
-	ls ci-assets/shot-doctrines.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-doctrines.webp
-	ls ci-assets/shot-appraisal.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-appraisal.webp
-	ls ci-assets/shot-axon.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/shot-axon.webp
 	ls ci-assets/stars-tile.webp.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/stars-tile.webp
 	ls ci-assets/stars-minimal.avif.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/stars-minimal.avif
 	ls ci-assets/stars-minimal-2x.avif.b64.part-* | sort -V | xargs cat | base64 -d > internal/app/static/stars-minimal-2x.avif

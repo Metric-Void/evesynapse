@@ -1523,9 +1523,4 @@ func handleOldOpPath(w http.ResponseWriter, r *http.Request) {
 }
 
 // clip shortens s to at most max bytes without splitting a character.
-func clip(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return strings.ToValidUTF8(s[:max], "")
-}
+func clip(s string, max int) string { return module.Clip(s, max) }

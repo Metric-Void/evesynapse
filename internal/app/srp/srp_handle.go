@@ -102,7 +102,7 @@ func (app *mod) handleSRPDecide(w http.ResponseWriter, r *http.Request) {
 	note := humanize.Clip(strings.TrimSpace(r.Form.Get("note")), srpNoteMax)
 	decide := func(status string, payout float64) bool {
 		n, err := app.queries.DecideSRPRequest(ctx, db.DecideSRPRequestParams{
-			ID: id, Status: status, Payout: payout, HandledBy: actor.CharacterID, HandlerNote: note, HandledAt: timeSet(time.Now().UTC()),
+			ID: id, Status: status, Payout: payout, HandledBy: actor.CharacterID, HandlerNote: note, HandledAt: module.TimeSet(time.Now().UTC()),
 		})
 		if err != nil {
 			logging.Errorf("srp: answer request %d: %v", id, err)

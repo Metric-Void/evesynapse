@@ -340,7 +340,7 @@ func (app *Mod) HandleSwarmSeedRegister(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 			return
 		}
-		if err := app.Queries.TouchSwarmPeerGossip(ctx, db.TouchSwarmPeerGossipParams{InstanceID: entry.Signer, LastGossip: timeSet(now)}); err != nil {
+		if err := app.Queries.TouchSwarmPeerGossip(ctx, db.TouchSwarmPeerGossipParams{InstanceID: entry.Signer, LastGossip: module.TimeSet(now)}); err != nil {
 			logging.Errorf("swarm: touch registration %s: %v", entry.Signer, err)
 		}
 	}

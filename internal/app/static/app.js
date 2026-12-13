@@ -35,6 +35,26 @@
         }
       }
       return neg && out !== "0" ? "-" + out : out;
+    },
+    copyText: function (text, onDone, onFail) {
+      var ok = function () { if (onDone) onDone(); };
+      var fb = function () {
+        if (onFail) { onFail(); return; }
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.className = "visually-hidden";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        ta.remove();
+        ok();
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, fb);
+      } else {
+        fb();
+      }
     }
   };
   function onContentReady(fn) {

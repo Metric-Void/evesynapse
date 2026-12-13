@@ -7,13 +7,10 @@
    at least twice the rendered pixels of the screens it serves:
    the master is a 6400-wide generative restoration of the
    original art, the UHD tier is the master itself, the 4K tier
-   3840, the base 2000). The
-   Each tier also ships a JPEG XL twin (bg.jxl, bg-4k.jxl,
-   bg-uhd.jxl, distance 0.8): the image-set declarations below
-   serve it to browsers that decode image/jxl (Chrome 155+,
-   Firefox 158+, Safari 17+), which download the JXL only;
-   everyone else keeps the JPEG from the plain url line.
-   art stack breathes at the edge of perception; that stops
+   3840, the base 2000). Each active tier ships a JPEG XL or AVIF
+   twin: the image-set declarations below serve it to browsers
+   that support it, while everyone else keeps the JPEG fallback.
+   The art stack breathes at the edge of perception; that stops
    dead under reduced motion. */
 /* Every tier paints over a small copy of the same art
    (bg-thumb.jpg, the last background layer). On a full

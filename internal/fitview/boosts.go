@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	"evesynapse/internal/esi"
 	"evesynapse/internal/fit"
 	"evesynapse/internal/logging"
 )
@@ -146,7 +147,7 @@ func FitFleetBoosts(snap *fit.Snapshot, doc *FitDoc, skillIDs []int64) ([]fit.Bu
 			row.Mindlinks[0].Selected = true
 		}
 		for lv := 1; lv <= 5; lv++ {
-			row.Levels = append(row.Levels, FitBoostOpt{ID: int64(lv), Name: fmt.Sprintf("Skills at %s", romanLevel(lv)), Selected: lv == b.Level})
+			row.Levels = append(row.Levels, FitBoostOpt{ID: int64(lv), Name: fmt.Sprintf("Skills at %s", esi.RomanLevel(lv)), Selected: lv == b.Level})
 		}
 		var fam *FitBoostFamily
 		for _, cc := range bursts.Charges {
@@ -214,10 +215,6 @@ func signed1(v float64) string {
 		return "+" + FitFmt1(v)
 	}
 	return "−" + FitFmt1(math.Abs(v))
-}
-
-func romanLevel(n int) string {
-	return [...]string{"", "I", "II", "III", "IV", "V"}[n]
 }
 
 // fitAllSkillIDs is every skill's type id, for a booster's levels.

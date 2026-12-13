@@ -181,8 +181,8 @@
   background: linear-gradient(to right,
     rgba(255, 255, 255, 0.08) 0%,
     rgba(255, 255, 255, 0.08) var(--min, 0%),
-    #ffd27a var(--min, 0%),
-    #d63c14 var(--max, 100%),
+    var(--gold) var(--min, 0%),
+    var(--accent) var(--max, 100%),
     rgba(255, 255, 255, 0.08) var(--max, 100%),
     rgba(255, 255, 255, 0.08) 100%);
   transition: background 0.05s ease-out;
@@ -370,7 +370,7 @@
    in; the flex field rule would otherwise beat [hidden]. */
 .cs-rollgrid > .cs-field[hidden] { display: none !important; }
 
-@media (max-width: 48rem) {
+@container page (max-width: 48rem) {
   .cs-abyssal-primary,
   .cs-abyssal-valuation,
   .cs-rollgrid {
@@ -1052,34 +1052,33 @@
   .cs-table tbody tr.cs-drow:has(.cs-panel-slot[hidden]) { display: none; }
   .cs-drow > td { display: block; }
 }
-@media (max-width: 45rem) {
-  /* The phone band: what rides the shell (the bottom bar, the
-     filter sheet) reads the window like the shell does. */
-  /* The abyssal pricing explainer docks above the bottom bar. */
+/* Phone-sheet mode: app.js adds .as-sheet to #cs-more only in the
+   shell's phone band, so keying off it keeps desktop narrow layouts
+   (with the sidebar open) from tripping the swipeable hunt strip or
+   sheet-row controls. */
+.l-page:has(#cs-more.as-sheet) .cs-intro { min-width: 0; }
+.l-page:has(#cs-more.as-sheet) .cs-hunts {
+  max-width: 100%; min-width: 0;
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.l-page:has(#cs-more.as-sheet) .cs-hunts::-webkit-scrollbar { display: none; }
+.l-page:has(#cs-more.as-sheet) .cs-hunts > * { flex: none; }
+.l-page:has(#cs-more.as-sheet) .cs-deals { width: auto; flex: 1 1 auto; }
+.l-page:has(#cs-more.as-sheet) .cs-more-btn { flex: none; align-self: stretch; }
+.l-page:has(#cs-more.as-sheet) .cs-more-btn .cs-count { margin-left: 0.35rem; }
+.as-sheet.open .cs-actions { display: none; }
+.as-sheet.open .cs-filters { margin-bottom: 0.4rem; }
+
+@container page (max-width: 45rem) {
+  /* Narrow page band: keep the abyssal pricing explainer inside the
+     page container without fixed positioning. */
   .ab-howto-tip, .cs-tp .ab-howto-tip {
-    position: fixed; z-index: 95;
-    left: 0.5rem; right: 0.5rem; top: auto;
-    bottom: calc(var(--phone-bar-h, 0px) + env(safe-area-inset-bottom, 0px) + 0.5rem);
-    width: auto; max-height: 60vh; overflow-y: auto;
+    position: absolute; z-index: 95;
+    left: 0; right: 0; top: calc(100% + 6px); bottom: auto;
+    width: min(26rem, calc(100cqi - 1rem)); max-width: calc(100cqi - 1rem);
+    max-height: 60vh; overflow-y: auto;
   }
-  /* Above the results: the quick hunts as one swipeable strip,
-     and the deals switch sharing its row with the Filters
-     button, which raises every other filter as a sheet
-     (data-sheet, app.js) so the results lead the page. In the
-     sheet, its sticky footer carries Clear and the submit. */
-  .cs-intro { min-width: 0; }
-  .cs-hunts {
-    max-width: 100%; min-width: 0;
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    overscroll-behavior-x: contain;
-  }
-  .cs-hunts::-webkit-scrollbar { display: none; }
-  .cs-hunts > * { flex: none; }
-  .cs-deals { width: auto; flex: 1 1 auto; }
-  .cs-more-btn { flex: none; align-self: stretch; }
-  .cs-more-btn .cs-count { margin-left: 0.35rem; }
-  .as-sheet.open .cs-actions { display: none; }
-  .as-sheet.open .cs-filters { margin-bottom: 0.4rem; }
   /* Appraisal lines: the group chip gives its width to the item
      name (the Wants chip stays: it names the side), the quantity
      never breaks, and the price reads a step larger. */
@@ -1109,8 +1108,7 @@
 
 /* The sweep note lives in the sub-nav; in the phone band, where the
    sub-nav drops it, it shows over the results instead. */
-.cs-sweepnote { display: none; margin: 0.2rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
-@media (max-width: 45rem) { .cs-sweepnote { display: block; } }
+.cs-sweepnote { margin: 0.2rem 0 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* --- The rolled item page (abyssal_item.html) ---
    It shares the contract page's side column (cd-layout, cd-hero,

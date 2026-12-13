@@ -198,9 +198,3 @@ func memberWord(n int32) string {
 
 // likePattern is a search term as an ILIKE contains pattern, its
 // wildcards taken literally.
-func likePattern(term string) string {
-	if term == "" {
-		return ""
-	}
-	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term) + "%"
-}

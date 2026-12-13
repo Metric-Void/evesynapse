@@ -18,7 +18,7 @@
    every .fit-head-sec control (tags, description, the public switch
    and the share buttons) behind it. fit.js arms it by classing the editor;
    with no ship picked nothing folds. Wider, nothing folds at all. */
-@media (max-width: 45rem) {
+@container page (max-width: 45rem) {
 #fit-editor.fit-armed .fit-head-toggle {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 2.5rem; padding: 0.45rem 0.6rem;
@@ -29,7 +29,7 @@
 }
 }
 
-@media (max-width: 45rem) {
+@container page (max-width: 45rem) {
   /* fit.js hides the sections outside the current view with
      this class; it only ever applies at phone widths. */
   .fit-wb .fv-off { display: none !important; }
@@ -112,11 +112,15 @@
        header wherever the reader is. Where the browser has no
        popover it pins to the page and fit.js scrolls it into
        view instead. */
-    position: fixed; top: 3.9rem; left: 0.6rem; right: 0.6rem; bottom: auto;
+    position: sticky; top: calc(var(--l-top, var(--sticky-top)) + 0.4rem);
+    inset-inline: 0.6rem; bottom: auto;
     width: auto; height: auto; color: var(--text);
     z-index: 60; margin: 0;
     max-height: calc(100dvh - 4.6rem); overflow-y: auto;
     scroll-margin-top: 4.2rem;
+  }
+  #fit-modsearch.fit-collapsible.open:popover-open {
+    inset: 3.9rem 0.6rem auto 0.6rem;
   }
   #fit-modsearch.open .fit-modsearch-bar {
     display: flex; align-items: center; justify-content: space-between;

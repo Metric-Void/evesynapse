@@ -69,3 +69,73 @@
 /* The plan's totals beside its copy for the game's import. */
 .sp-sumrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .sp-sumrow .plan-summary { margin: 0; }
+
+/* --- skill planner --- */
+.plan-add { margin: 0.6rem 0; }
+.plan-table .plan-move, .plan-table .plan-remove { width: 1%; white-space: nowrap; }
+.plan-table .plan-move form, .plan-table .plan-remove form { display: inline-flex; gap: 0.25rem; margin: 0; }
+.plan-table .plan-level { white-space: nowrap; }
+.plan-table .plan-level small { margin-left: 0.35rem; color: var(--muted); }
+.plan-for { color: var(--note); margin-left: 0.25rem; }
+.plan-prereq td { color: var(--muted-2); }
+.plan-prereq td:nth-child(2) { padding-left: 1.4rem; }
+.plan-covered td { color: var(--muted); }
+.plan-covered td:nth-child(2) { padding-left: 0; }
+
+.plan-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  color: var(--muted-2);
+  background: var(--input-bg);
+  border: 1px solid #3a2a1a;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.plan-btn svg { width: 1rem; height: 1rem; }
+.plan-btn:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text-bright); border-color: var(--accent); background: var(--row-hover); }
+.plan-btn:focus-visible { outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
+.plan-btn:disabled, .plan-btn[aria-disabled="true"] { opacity: 0.35; cursor: not-allowed; }
+.plan-btn-danger:hover:not(:disabled) { color: #fff3ec; border-color: var(--danger); background: #5a1a0c; }
+.plan-live:empty { display: none; }
+.plan-live .notice { margin: 0.4rem 0; }
+#plan-body:focus { outline: none; }
+
+/* The plan picker: saved plans as rows, narrowed by the search above. */
+.plan-find { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0 0.7rem; }
+.plan-find .searchwrap { flex: 1 1 14rem; max-width: 24rem; }
+.plan-list { list-style: none; margin: 0 0 0.9rem; padding: 0; border: 1px solid #060606; background: var(--row); }
+.plan-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.5rem 0.3rem 0.7rem;
+  border-top: 1px solid #222222;
+}
+.plan-item:first-child { border-top: 0; }
+.plan-item:nth-child(even) { background: var(--row-alt); }
+.plan-item:hover { background: var(--row-hover); }
+.plan-item.is-current { box-shadow: inset 3px 0 0 var(--accent); }
+.plan-item[hidden], .plan-confirm[hidden], .plan-none[hidden] { display: none; }
+.plan-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.7rem;
+  color: var(--text);
+  padding: 0.15rem 0;
+}
+.plan-open:hover { color: var(--text-bright); text-decoration: none; }
+.plan-item.is-current .plan-name { color: var(--accent); }
+.plan-name { overflow-wrap: anywhere; }
+.plan-meta { color: var(--muted); }
+.plan-open:focus-visible { outline: none; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent); }
+/* The delete confirmation takes the row over. */
+.plan-confirm { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.plan-item.is-confirming .plan-open, .plan-item.is-confirming > .plan-btn { display: none; }
+

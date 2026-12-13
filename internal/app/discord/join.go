@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	dc "evesynapse/internal/discord"
 	"evesynapse/internal/logging"
@@ -56,7 +57,7 @@ func (app *mod) discordStoreToken(ctx context.Context, userID int64, tok dc.Toke
 		if err != nil {
 			return err
 		}
-		params.AccessToken, params.RefreshToken, params.TokenExpiry = access, refresh, timeSet(tok.Expiry)
+		params.AccessToken, params.RefreshToken, params.TokenExpiry = access, refresh, module.TimeSet(tok.Expiry)
 	}
 	return app.queries.SetDiscordLinkTokens(ctx, params)
 }

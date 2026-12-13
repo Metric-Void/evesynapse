@@ -11,44 +11,25 @@
 // its payload through FitRange.source), the visitor's target goes to
 // /fittings/damage/ and the server answers with its curve.
 var FitRange = (function () {
-  var SVGNS = "http://www.w3.org/2000/svg";
-  var dlg = null, plot = null, readout = null, legend = null, table = null, picks = null, opener = null;
+  var C = window.FitChart;
+  var el = C.el, svg = C.svg, fmt = C.fmt, niceStep = C.niceStep;
+  var pop = null, dlg = null, plot = null, readout = null, legend = null, table = null, picks = null;
   var data = null, target = "any", at = 0;
   // The custom target: its fields, the server's answer for them, the
   // fit payload source, and the request bookkeeping.
   var form = null, hpRow = null, topBtn = null, source = null, customData = null, customSeq = 0, customTimer = 0;
   var custom = { sig: 130, speed: 250, heading: 90, selfSpeed: 0, selfHeading: 0, hp: 4700, dist: 0 };
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  function svg(tag, attrs) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
-  function fmt(v) { return v >= 100 ? Math.round(v).toLocaleString() : (Math.round(v * 10) / 10).toLocaleString(); }
   function km(v) { return (Math.round(v * 10) / 10).toLocaleString() + " km"; }
 
   function build() {
-    dlg = el("dialog", "fit-range");
-    dlg.setAttribute("popover", "manual");
-    dlg.setAttribute("aria-labelledby", "fit-range-title");
-    var head = el("div", "fit-info-head");
-    var close = el("button", "modal-close", "\u00d7");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", function () { hide(true); });
-    var names = el("div", "fit-info-names");
-    var h = el("h2", null, "Damage at range");
-    h.id = "fit-range-title";
-    names.appendChild(h);
-    names.appendChild(el("span", "fit-info-sub", "Expected damage per second by distance from your ship"));
-    head.appendChild(names);
-    head.appendChild(close);
+    pop = C.createPopover({
+      className: "fit-range",
+      titleId: "fit-range-title",
+      title: "Damage at range",
+      subtitle: "Expected damage per second by distance from your ship"
+    });
+    dlg = pop.dlg;
     picks = el("div", "fit-range-targets");
     picks.setAttribute("role", "group");
     picks.setAttribute("aria-label", "Target");
@@ -61,54 +42,24 @@ var FitRange = (function () {
     details.appendChild(el("summary", null, "Table"));
     table = el("table", "fit-range-table");
     details.appendChild(table);
-    var body = el("div", "fit-range-body");
-    body.appendChild(picks);
-    body.appendChild(form);
-    body.appendChild(readout);
-    body.appendChild(plot);
-    body.appendChild(legend);
-    body.appendChild(details);
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
+    pop.body.appendChild(picks);
+    pop.body.appendChild(form);
+    pop.body.appendChild(readout);
+    pop.body.appendChild(plot);
+    pop.body.appendChild(legend);
+    pop.body.appendChild(details);
     if (window.ResizeObserver) new ResizeObserver(function () { if (isOpen()) draw(); }).observe(plot);
   }
 
-  function isOpen() { return !!dlg && dlg.matches(":popover-open"); }
-  function hide(refocus) {
-    if (!isOpen()) return;
-    dlg.hidePopover();
-    if (refocus !== false && opener && opener.isConnected && opener.focus) {
-      try { opener.focus({ preventScroll: true }); } catch (e) {}
-    }
-    opener = null;
-  }
-  function outside(el, ev) {
-    var t = ev.target;
-    if (!t || !el) return false;
-    if (t === el) {
-      if (typeof ev.clientX !== "number" || typeof ev.clientY !== "number" || !el.getBoundingClientRect) return false;
-      var r = el.getBoundingClientRect();
-      if (!r.width && !r.height) return false;
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    }
-    if (el.contains) return !el.contains(t);
-    return !(t.closest && t.closest(".fit-range"));
-  }
-
-  function read() {
-    var stats = document.querySelector(".fit-stats[data-fit-range]");
-    if (!stats) return null;
-    try { return JSON.parse(stats.getAttribute("data-fit-range")); } catch (e) { return null; }
-  }
+  function isOpen() { return !!pop && pop.isOpen(); }
+  function hide(refocus) { if (pop) pop.hide(refocus); }
+  function read() { return C.readData("data-fit-range"); }
 
   function open(from) {
     data = read();
     if (!data) return;
     if (!dlg) build();
-    if (!dlg.showPopover) return;
-    opener = from || document.activeElement;
-    if (!isOpen()) dlg.showPopover();
+    if (!pop.show(from)) return;
     render();
     var first = picks.querySelector("[aria-pressed=true]");
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
@@ -479,25 +430,6 @@ var FitRange = (function () {
     });
   }
 
-  document.addEventListener("click", function (ev) {
-    if (!isOpen()) return;
-    if (ev.target && ev.target.closest && ev.target.closest("[data-fit-range-open]")) return;
-    // A tap outside only closes the window: it never also presses
-    // what lies behind it (a missed close on a touch screen).
-    if (outside(dlg, ev)) {
-      hide(false);
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-  }, true);
-  document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-range-open]") : null;
-    if (!t) return;
-    ev.preventDefault();
-    open(t);
-  });
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && isOpen()) hide(true);
-  });
+  C.bindTriggers("[data-fit-range-open]", function () { return dlg; }, isOpen, open, hide);
   return { open: open, refresh: refresh, close: hide, source: function (fn) { source = fn; } };
 })();
