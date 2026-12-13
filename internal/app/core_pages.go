@@ -321,7 +321,27 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 	if shell.NavState == "" {
 		shell.NavState = navStateFrom(ctx)
 	}
-	app.applyAccountTheme(ctx, shell)
+	// Batch theme + notify widget config reads into one ListWidgetConfigs
+	// lookup when signed in, preserving notifyPromptFor's first-run write.
+	var shellConfigs map[string]string
+	userID := app.userID(ctx)
+	needTheme := !shell.ThemeAccount && !app.sessionIsDemo(ctx) && userID != 0
+	needNotifyPrompt := shell.LoggedIn && shell.NotifyPrompt == nil && userID > 0
+	if needTheme || needNotifyPrompt {
+		if rows, err := app.queries.ListWidgetConfigs(ctx, userID); err == nil {
+			shellConfigs = make(map[string]string, len(rows))
+			for _, r := range rows {
+				shellConfigs[r.WidgetID] = r.Config
+			}
+		} else {
+			logging.Errorf("shell: widget configs for user %d: %v", userID, err)
+		}
+	}
+	if shellConfigs != nil {
+		app.applyAccountThemeWith(ctx, shell, shellConfigs)
+	} else {
+		app.applyAccountTheme(ctx, shell)
+	}
 	if shell.Notice == "" {
 		shell.Notice = app.sessions.PopString(ctx, sessionFlash)
 	}
@@ -389,7 +409,15 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		shell.Demo = app.isDemoUser(ctx, app.userID(ctx))
 	}
 	if shell.LoggedIn && shell.NotifyPrompt == nil {
-		shell.NotifyPrompt = app.notifyPromptFor(ctx, app.userID(ctx))
+		if shellConfigs != nil {
+			var prefs notifyPrefs
+			if blob, ok := shellConfigs[notifyConfigID]; ok {
+				prefs = parseNotifyPrefs(blob)
+			}
+			shell.NotifyPrompt = app.notifyPromptForWith(ctx, userID, prefs)
+		} else {
+			shell.NotifyPrompt = app.notifyPromptFor(ctx, userID)
+		}
 	}
 	if shell.LoggedIn {
 		shell.NotifyPoll = app.cfg.notifyPoll
@@ -408,6 +436,23 @@ func (app *Application) fillShell(ctx context.Context, shell *module.ShellData, 
 		shell.ViewerChars = make(map[int64]bool, len(shell.Switcher))
 		for _, entry := range shell.Switcher {
 			shell.ViewerChars[entry.ID] = true
+		}
+	}
+}
+
+func (app *Application) applyAccountThemeWith(ctx context.Context, shell *module.ShellData, configs map[string]string) {
+	if !shell.ThemeAccount && !app.sessionIsDemo(ctx) {
+		if userID := app.userID(ctx); userID != 0 {
+			shell.ThemeAccount = true
+			if blob, ok := configs[themeConfigID]; ok {
+				prefs := parseThemePrefs(blob)
+				shell.ThemeStored = true
+				shell.ThemeScheme = prefs.Scheme
+				shell.ThemeTier = prefs.Tier
+				shell.ThemeBackdrop = prefs.Backdrop
+				shell.ThemeVision = prefs.Vision
+				shell.ThemeStarsOnly = prefs.StarsOnly
+			}
 		}
 	}
 }

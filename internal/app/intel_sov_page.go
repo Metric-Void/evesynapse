@@ -227,6 +227,24 @@ type sovAllianceRow struct {
 	On       bool
 }
 
+var sovPageCache = newViewCache[sovPageView](30*time.Second, 128)
+
+func normalizeSovWindow(w string) string {
+	if w == "open" || w == "soon" {
+		return w
+	}
+	return ""
+}
+
+func (app *Application) cachedSovPage(ctx context.Context, regionID, allianceID int64, window string) *sovPageView {
+	w := normalizeSovWindow(window)
+	key := fmt.Sprintf("%p:%d:%d:%s", app, regionID, allianceID, w)
+	return sovPageCache.getOrBuild(key, func() (*sovPageView, bool) {
+		v := app.loadSovPage(ctx, regionID, allianceID, w, time.Now().UTC())
+		return v, !v.Warming
+	})
+}
+
 // handleSovTracker serves /intel/sov/.
 func (app *Application) handleSovTracker(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -234,7 +252,7 @@ func (app *Application) handleSovTracker(w http.ResponseWriter, r *http.Request)
 	q := r.URL.Query()
 	regionID, _ := strconv.ParseInt(q.Get("region"), 10, 64)
 	allianceID, _ := strconv.ParseInt(q.Get("alliance"), 10, 64)
-	data.Sov = app.loadSovPage(ctx, max(regionID, 0), max(allianceID, 0), q.Get("window"), time.Now().UTC())
+	data.Sov = app.cachedSovPage(ctx, max(regionID, 0), max(allianceID, 0), q.Get("window"))
 	data.HeadMeta = app.HeadMeta(module.PageMeta{
 		Title:         "Sovereignty",
 		Description:   "Who holds null-sec in EVE Online: live sovereignty contests, systems that changed hands, vulnerability windows and ADM, refreshed every few minutes.",

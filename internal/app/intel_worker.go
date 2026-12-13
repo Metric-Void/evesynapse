@@ -104,16 +104,40 @@ func (app *Application) refreshIntel(ctx context.Context, budget *warmBudget) (s
 // another look. An active war is re-checked against its stored
 // row each cycle, because the row's fetched-at is what ages
 // past warDetailMaxAge, not the memo's memory of it.
+const maxWarDetailMemo = 8192
+
 type warDetailMemoEntry struct {
 	finished bool
+	seenAt   time.Time
 }
 
-// noteWarDetail records one war's state for the memo.
+// noteWarDetail records one war's state for the memo, bounded so
+// long-running processes do not grow unboundedly across historical wars.
 func (app *Application) noteWarDetail(warID int64, finished bool) {
+	if !finished {
+		if app.warDetailMemo != nil {
+			delete(app.warDetailMemo, warID)
+		}
+		return
+	}
 	if app.warDetailMemo == nil {
 		app.warDetailMemo = map[int64]warDetailMemoEntry{}
 	}
-	app.warDetailMemo[warID] = warDetailMemoEntry{finished: finished}
+	now := time.Now()
+	if _, exists := app.warDetailMemo[warID]; !exists && len(app.warDetailMemo) >= maxWarDetailMemo {
+		var oldestID int64
+		var oldestAt time.Time
+		first := true
+		for id, e := range app.warDetailMemo {
+			if first || e.seenAt.Before(oldestAt) {
+				oldestID, oldestAt, first = id, e.seenAt, false
+			}
+		}
+		if !first {
+			delete(app.warDetailMemo, oldestID)
+		}
+	}
+	app.warDetailMemo[warID] = warDetailMemoEntry{finished: true, seenAt: now}
 }
 
 // warmWarDetails fetches detail payloads for the war ID list:

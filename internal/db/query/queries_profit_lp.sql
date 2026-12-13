@@ -189,6 +189,13 @@ LIMIT 100;
 SELECT COALESCE(MAX(isk_per_lp_sell), 0)::float8 AS isk_per_lp, MAX(updated_at)::timestamptz AS as_of
 FROM lp_offer_values WHERE region_id = $1 AND corporation_id = $2;
 
+-- name: ListBestLPOfferValuesByCorps :many
+-- Batched best current ISK per LP per corporation in a region.
+SELECT corporation_id, COALESCE(MAX(isk_per_lp_sell), 0)::float8 AS isk_per_lp, MAX(updated_at)::timestamptz AS as_of
+FROM lp_offer_values
+WHERE region_id = $1 AND corporation_id = ANY($2::bigint[])
+GROUP BY corporation_id;
+
 -- name: SetUserLPValue :exec
 INSERT INTO user_profit_prefs (user_id, lp_isk_value, updated_at)
 VALUES ($1, $2, now())

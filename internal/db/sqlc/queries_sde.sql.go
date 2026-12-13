@@ -3332,6 +3332,92 @@ func (q *Queries) ListSDESystemNeighbours(ctx context.Context, fromSystemID int6
 	return items, nil
 }
 
+const listSDETopologyGroups = `-- name: ListSDETopologyGroups :many
+SELECT group_id, name, category_id FROM sde_groups
+ORDER BY group_id
+`
+
+func (q *Queries) ListSDETopologyGroups(ctx context.Context) ([]SdeGroup, error) {
+	rows, err := q.db.Query(ctx, listSDETopologyGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeGroup
+	for rows.Next() {
+		var i SdeGroup
+		if err := rows.Scan(&i.GroupID, &i.Name, &i.CategoryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDETopologyMarketGroups = `-- name: ListSDETopologyMarketGroups :many
+SELECT market_group_id, parent_group_id, name, icon_id, has_types FROM sde_market_groups
+ORDER BY market_group_id
+`
+
+func (q *Queries) ListSDETopologyMarketGroups(ctx context.Context) ([]SdeMarketGroup, error) {
+	rows, err := q.db.Query(ctx, listSDETopologyMarketGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeMarketGroup
+	for rows.Next() {
+		var i SdeMarketGroup
+		if err := rows.Scan(
+			&i.MarketGroupID,
+			&i.ParentGroupID,
+			&i.Name,
+			&i.IconID,
+			&i.HasTypes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDETopologyStations = `-- name: ListSDETopologyStations :many
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+ORDER BY station_id
+`
+
+func (q *Queries) ListSDETopologyStations(ctx context.Context) ([]SdeStation, error) {
+	rows, err := q.db.Query(ctx, listSDETopologyStations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeStation
+	for rows.Next() {
+		var i SdeStation
+		if err := rows.Scan(
+			&i.StationID,
+			&i.Name,
+			&i.SystemID,
+			&i.CorporationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDETopologyTypes = `-- name: ListSDETopologyTypes :many
 SELECT type_id, name, group_id, market_group_id, published, description FROM sde_types
 ORDER BY type_id

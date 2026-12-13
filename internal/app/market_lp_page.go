@@ -157,7 +157,37 @@ func (app *Application) handleMarketLP(w http.ResponseWriter, r *http.Request) {
 	app.render(ctx, w, http.StatusOK, "market_lp.html", data)
 }
 
+var marketLPCache = newViewCache[marketLPView](30*time.Second, 256)
+
+func canonicalMarketLPQuery(q map[string][]string) url.Values {
+	out := url.Values{}
+	for _, k := range []string{"region", "corp", "side", "minvol", "minisklp", "maxisklp", "minlp", "maxlp", "item"} {
+		if v := q[k]; len(v) > 0 && v[0] != "" {
+			out.Set(k, v[0])
+		}
+	}
+	return out
+}
+
+func cloneMarketLPView(src *marketLPView) *marketLPView {
+	out := *src
+	if len(src.Rows) > 0 {
+		out.Rows = slices.Clone(src.Rows)
+	}
+	return &out
+}
+
 func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]string) *marketLPView {
+	canon := canonicalMarketLPQuery(q)
+	key := fmt.Sprintf("%p:%s", app, canon.Encode())
+	cached := marketLPCache.getOrBuild(key, func() (*marketLPView, bool) {
+		view := app.buildMarketLPViewFresh(ctx, canon)
+		return view, view.HasStores
+	})
+	return cloneMarketLPView(cached)
+}
+
+func (app *Application) buildMarketLPViewFresh(ctx context.Context, q map[string][]string) *marketLPView {
 	get := func(k string) string {
 		if v := q[k]; len(v) > 0 {
 			return strings.TrimSpace(v[0])
@@ -249,7 +279,7 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 	}
 	type offerKey struct{ corp, offer int64 }
 	reqs := map[offerKey][]marketLPRequirement{}
-	reqCategories := map[int64]int64{}
+	categories := map[int64]int64{}
 	if len(rows) > 0 {
 		reqRows, err := app.queries.ListLPOfferRequirementsFor(ctx, db.ListLPOfferRequirementsForParams{
 			CorporationIds: corpIDs, OfferIds: offerIDs,
@@ -258,21 +288,32 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			logging.Errorf("lp store: requirements: %v", err)
 		}
 		// One stored-stat read prices every requirement on the
-		// page for the icons' tooltips: its best sell (what the
-		// offer pays for it) and best buy, an honest gap when
-		// nothing is on that side of the book.
+		// page for the icons' tooltips, and one SDE category read
+		// resolves both product and requirement icons.
 		prices := map[int64]db.ListLPRequirementPricesRow{}
+		catIDs := make([]int64, 0, len(rows)+len(reqRows))
+		catSeen := make(map[int64]bool, len(rows)+len(reqRows))
+		for _, r := range rows {
+			if !catSeen[r.TypeID] {
+				catSeen[r.TypeID] = true
+				catIDs = append(catIDs, r.TypeID)
+			}
+		}
 		if len(reqRows) > 0 {
-			ids := make([]int64, 0, len(reqRows))
+			reqIDs := make([]int64, 0, len(reqRows))
 			seen := map[int64]bool{}
 			for _, q := range reqRows {
 				if !seen[q.TypeID] {
 					seen[q.TypeID] = true
-					ids = append(ids, q.TypeID)
+					reqIDs = append(reqIDs, q.TypeID)
+				}
+				if !catSeen[q.TypeID] {
+					catSeen[q.TypeID] = true
+					catIDs = append(catIDs, q.TypeID)
 				}
 			}
 			if priceRows, err := app.queries.ListLPRequirementPrices(ctx, db.ListLPRequirementPricesParams{
-				RegionID: view.RegionID, TypeIds: ids,
+				RegionID: view.RegionID, TypeIds: reqIDs,
 			}); err == nil {
 				for _, p := range priceRows {
 					prices[p.TypeID] = p
@@ -280,15 +321,14 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			} else {
 				logging.Errorf("lp store: requirement prices: %v", err)
 			}
-			// The requirement icons resolve by SDE category:
-			// the image server serves no /icon for blueprint
-			// types and no picture at all for SKIN types.
-			if catRows, err := app.queries.ListSDETypeCategories(ctx, ids); err == nil {
+		}
+		if len(catIDs) > 0 {
+			if catRows, err := app.queries.ListSDETypeCategories(ctx, catIDs); err == nil {
 				for _, r := range catRows {
-					reqCategories[r.TypeID] = r.CategoryID
+					categories[r.TypeID] = r.CategoryID
 				}
 			} else {
-				logging.Errorf("lp store: requirement categories: %v", err)
+				logging.Errorf("lp store: type categories: %v", err)
 			}
 		}
 		for _, q := range reqRows {
@@ -297,7 +337,7 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 				TypeID:   q.TypeID,
 				Name:     app.typeNameOrID(ctx, q.TypeID),
 				Quantity: esi.FormatInt(q.Quantity),
-				IconURL:  contracts.TypeCategoryIconURL(q.TypeID, reqCategories[q.TypeID], 32),
+				IconURL:  contracts.TypeCategoryIconURL(q.TypeID, categories[q.TypeID], 32),
 				Href:     "/market/?type=" + strconv.FormatInt(q.TypeID, 10) + "&region=" + strconv.FormatInt(view.RegionID, 10),
 			}
 			sell, buy := "no market", "no market"
@@ -312,22 +352,6 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			req.TipLines = "Needs|" + req.Quantity + ";Best Sell|" + sell + ";Best Buy|" + buy
 			req.Sell = sell
 			reqs[k] = append(reqs[k], req)
-		}
-	}
-	// The product icons resolve by SDE category, as the
-	// requirement icons do.
-	rowCategories := map[int64]int64{}
-	if len(rows) > 0 {
-		ids := make([]int64, 0, len(rows))
-		for _, r := range rows {
-			ids = append(ids, r.TypeID)
-		}
-		if catRows, err := app.queries.ListSDETypeCategories(ctx, ids); err == nil {
-			for _, c := range catRows {
-				rowCategories[c.TypeID] = c.CategoryID
-			}
-		} else {
-			logging.Errorf("lp store: offer categories: %v", err)
 		}
 	}
 	now := time.Now()
@@ -356,7 +380,7 @@ func (app *Application) buildMarketLPView(ctx context.Context, q map[string][]st
 			VolumeNote:   volNote,
 			Chg7:         newTrendFigure(r.SellChg7d),
 			OfferID:      r.OfferID,
-			IconURL:      contracts.TypeCategoryIconURL(r.TypeID, rowCategories[r.TypeID], 32),
+			IconURL:      contracts.TypeCategoryIconURL(r.TypeID, categories[r.TypeID], 32),
 			lpCost:       r.LpCost,
 			iskPerLP:     perLP.Float64,
 			priced:       perLP.Valid,
@@ -422,7 +446,7 @@ func (app *Application) attachLPBalances(ctx context.Context, view *marketLPView
 		return
 	}
 	view.SignedIn = true
-	chars, err := app.queries.ListCharactersByUser(ctx, userID)
+	chars, err := app.userCharacters(ctx, userID)
 	if err != nil {
 		logging.Errorf("lp store: characters: %v", err)
 		return
@@ -431,10 +455,22 @@ func (app *Application) attachLPBalances(ctx context.Context, view *marketLPView
 	for _, s := range view.Stores {
 		names[s.ID] = s.Name
 	}
-	byStore := map[int64]*marketLPBalance{}
+	charNames := make(map[int64]string, len(chars))
 	for _, ch := range chars {
-		snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: esi.SnapLoyalty})
-		if err != nil {
+		charNames[ch.CharacterID] = ch.Name
+	}
+	snaps, err := app.queries.ListSnapshotsForUser(ctx, db.ListSnapshotsForUserParams{
+		UserID: userID,
+		Kinds:  []string{esi.SnapLoyalty},
+	})
+	if err != nil {
+		logging.Errorf("lp store: loyalty snapshots: %v", err)
+		return
+	}
+	byStore := map[int64]*marketLPBalance{}
+	for _, snap := range snaps {
+		charName, ok := charNames[snap.CharacterID]
+		if !ok {
 			continue
 		}
 		var balances esi.LoyaltyBalances
@@ -452,7 +488,7 @@ func (app *Application) attachLPBalances(ctx context.Context, view *marketLPView
 				byStore[b.CorporationID] = bal
 			}
 			bal.points += b.LoyaltyPoints
-			bal.Pilots = append(bal.Pilots, marketLPPilotLP{Name: ch.Name, Points: esi.FormatInt(b.LoyaltyPoints), points: b.LoyaltyPoints})
+			bal.Pilots = append(bal.Pilots, marketLPPilotLP{Name: charName, Points: esi.FormatInt(b.LoyaltyPoints), points: b.LoyaltyPoints})
 		}
 	}
 	var top int64

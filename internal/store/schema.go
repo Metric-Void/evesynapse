@@ -1415,6 +1415,12 @@ var pgAbyssalValueHistorySchema string
 //go:embed schema_pg/241_mark_unconstrained.sql
 var pgMarkUnconstrainedSchema string
 
+// Step 242: performance and scale indexes (lower(name), LP offer values,
+// unread notifications sort order) and drop superseded pub_contracts_pending_items_idx.
+//
+//go:embed schema_pg/242_perf_indexes.sql
+var pgPerfIndexes242Schema string
+
 // schemaStep is one numbered file in schema_pg. Steps apply in
 // version order, each exactly once per database; schema_migrations
 // records which ones have landed.
@@ -1683,6 +1689,7 @@ func schemaSteps() []schemaStep {
 		{239, "watch_alert_state", pgWatchAlertStateSchema, ""},
 		{240, "abyssal_value_history", pgAbyssalValueHistorySchema, ""},
 		{241, "mark_unconstrained", pgMarkUnconstrainedSchema, ""},
+		{242, "perf_indexes_242", pgPerfIndexes242Schema, ""},
 	}
 }
 

@@ -538,7 +538,7 @@ func (app *Application) afterRegionStore(ctx context.Context, regionID int64, re
 	default:
 		app.refreshStatPackTypes(ctx, regionID, res.changed, res.gone)
 	}
-	app.refreshIndustryRecipeValues(ctx, regionID, time.Now())
+	app.refreshIndustryRecipeValues(ctx, regionID, res.changed, res.gone, res.full, time.Now())
 	// Basket values (schema 203) read the stat pack just refreshed, so
 	// they are priced in the house order after the sweep commits.
 	if storesHubExtras(regionID) {

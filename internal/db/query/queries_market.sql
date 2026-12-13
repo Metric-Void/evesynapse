@@ -1800,25 +1800,121 @@ WHERE d.region_id = sqlc.arg(region_id) AND d.day = sqlc.arg(day)::text
 -- bid_best, schema 221; schema 222), joke-bid days and a live joke bid
 -- left out. type_ids narrows it to the items a sweep wrote; empty means
 -- all.
+WITH daily AS (
+    SELECT dd.type_id,
+           dd.day,
+           COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark)::double precision AS u_mark,
+           dd.mark,
+           dd.ask_best,
+           dd.bid_best
+    FROM market_region_stats_daily dd
+    WHERE dd.region_id = sqlc.arg(region_id)
+      AND dd.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
+      AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
+),
+refs AS (
+    SELECT d.type_id,
+           (array_agg(d.u_mark ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 1, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
+                 AND d.u_mark > 0
+           ))[1]::double precision AS d1_mark,
+           (array_agg(d.ask_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 1, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
+                 AND d.ask_best > 0
+           ))[1]::double precision AS d1_ask,
+           (array_agg(d.bid_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 1, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
+                 AND d.bid_best > 0
+                 AND d.bid_best >= 0.1 * COALESCE(NULLIF(d.mark, 0), d.ask_best)
+           ))[1]::double precision AS d1_bid,
+           (array_agg(d.u_mark ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
+                 AND d.u_mark > 0
+           ))[1]::double precision AS d7_mark,
+           (array_agg(d.ask_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
+                 AND d.ask_best > 0
+           ))[1]::double precision AS d7_ask,
+           (array_agg(d.bid_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
+                 AND d.bid_best > 0
+                 AND d.bid_best >= 0.1 * COALESCE(NULLIF(d.mark, 0), d.ask_best)
+           ))[1]::double precision AS d7_bid,
+           (array_agg(d.u_mark ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
+                 AND d.u_mark > 0
+           ))[1]::double precision AS d30_mark,
+           (array_agg(d.ask_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
+                 AND d.ask_best > 0
+           ))[1]::double precision AS d30_ask,
+           (array_agg(d.bid_best ORDER BY d.day DESC) FILTER (
+               WHERE d.day <= to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
+                 AND d.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
+                 AND d.bid_best > 0
+                 AND d.bid_best >= 0.1 * COALESCE(NULLIF(d.mark, 0), d.ask_best)
+           ))[1]::double precision AS d30_bid
+    FROM daily d
+    GROUP BY d.type_id
+),
+sw AS (
+    SELECT x.type_id, CASE WHEN COUNT(x.ret) >= 7 THEN STDDEV_SAMP(x.ret) * 100.0 END AS swing
+    FROM (
+        SELECT d.type_id, LN(d.u_mark / NULLIF(LAG(d.u_mark) OVER (PARTITION BY d.type_id ORDER BY d.day), 0)) AS ret
+        FROM daily d
+        WHERE d.u_mark > 0
+          AND d.day > to_char(sqlc.arg(today)::date - 31, 'YYYY-MM-DD')
+    ) x
+    GROUP BY x.type_id
+),
+sp AS (
+    SELECT x.type_id,
+           MIN(x.lo) AS lo, MIN(x.hi) AS hi, AVG(x.v) AS mean,
+           string_agg(
+               to_char(2 + x.rn * 96.0 / (x.n - 1), 'FM9990.0') || ',' ||
+               to_char(CASE WHEN x.hi > x.lo THEN 26 - (x.v - x.lo) / (x.hi - x.lo) * 24 ELSE 14 END, 'FM9990.0'),
+               ' ' ORDER BY x.rn) AS pts
+    FROM (
+        SELECT d.type_id, d.u_mark AS v,
+               ROW_NUMBER() OVER w - 1 AS rn,
+               COUNT(*) OVER (PARTITION BY d.type_id) AS n,
+               MIN(d.u_mark) OVER (PARTITION BY d.type_id) AS lo,
+               MAX(d.u_mark) OVER (PARTITION BY d.type_id) AS hi
+        FROM daily d
+        WHERE d.u_mark > 0
+          AND d.day > to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
+        WINDOW w AS (PARTITION BY d.type_id ORDER BY d.day)
+    ) x
+    WHERE x.n >= 2
+    GROUP BY x.type_id
+)
 INSERT INTO market_value_moves (region_id, type_id, chg_1d, chg_7d, chg_30d, swing_30d, spark_30d, low_30d, high_30d, mean_30d, updated_at,
                                 ask_chg_1d, ask_chg_7d, ask_chg_30d, bid_chg_1d, bid_chg_7d, bid_chg_30d,
                                 signal, vs_value_pct, value_band)
 SELECT p.region_id, p.type_id,
-       CASE WHEN d1.mark > 0 THEN (vt.val - d1.mark) / d1.mark * 100.0 END,
-       CASE WHEN d7.mark > 0 THEN (vt.val - d7.mark) / d7.mark * 100.0 END,
-       CASE WHEN d30.mark > 0 THEN (vt.val - d30.mark) / d30.mark * 100.0 END,
+       CASE WHEN r.d1_mark > 0 THEN (vt.val - r.d1_mark) / r.d1_mark * 100.0 END,
+       CASE WHEN r.d7_mark > 0 THEN (vt.val - r.d7_mark) / r.d7_mark * 100.0 END,
+       CASE WHEN r.d30_mark > 0 THEN (vt.val - r.d30_mark) / r.d30_mark * 100.0 END,
        -- The one volatility figure (schema 220): the traded volatility
        -- stored at history ingest, else, under 7 traded days, the log
        -- returns of the daily value closes.
        vt.vol,
        COALESCE(sp.pts, ''), COALESCE(sp.lo, 0), COALESCE(sp.hi, 0), COALESCE(sp.mean, 0),
        sqlc.arg(now)::timestamptz,
-       CASE WHEN p.ask_best > 0 AND d1.ask > 0 THEN (p.ask_best - d1.ask) / d1.ask * 100.0 END,
-       CASE WHEN p.ask_best > 0 AND d7.ask > 0 THEN (p.ask_best - d7.ask) / d7.ask * 100.0 END,
-       CASE WHEN p.ask_best > 0 AND d30.ask > 0 THEN (p.ask_best - d30.ask) / d30.ask * 100.0 END,
-       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND d1.bid > 0 THEN (p.bid_best - d1.bid) / d1.bid * 100.0 END,
-       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND d7.bid > 0 THEN (p.bid_best - d7.bid) / d7.bid * 100.0 END,
-       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND d30.bid > 0 THEN (p.bid_best - d30.bid) / d30.bid * 100.0 END,
+       CASE WHEN p.ask_best > 0 AND r.d1_ask > 0 THEN (p.ask_best - r.d1_ask) / r.d1_ask * 100.0 END,
+       CASE WHEN p.ask_best > 0 AND r.d7_ask > 0 THEN (p.ask_best - r.d7_ask) / r.d7_ask * 100.0 END,
+       CASE WHEN p.ask_best > 0 AND r.d30_ask > 0 THEN (p.ask_best - r.d30_ask) / r.d30_ask * 100.0 END,
+       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND r.d1_bid > 0 THEN (p.bid_best - r.d1_bid) / r.d1_bid * 100.0 END,
+       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND r.d7_bid > 0 THEN (p.bid_best - r.d7_bid) / r.d7_bid * 100.0 END,
+       CASE WHEN p.bid_best >= 0.1 * p.mark AND p.bid_best > 0 AND r.d30_bid > 0 THEN (p.bid_best - r.d30_bid) / r.d30_bid * 100.0 END,
        -- Single-source trend-vs-value verdict (matching markethistory.ReadValueTrend):
        -- unconstrained mark against 7d VWAP, judged against GREATEST(2%, volatility_30d)
        -- (or 5% when volatility is unavailable) and paired with 7d-vs-30d VWAP trend.
@@ -1836,69 +1932,9 @@ SELECT p.region_id, p.type_id,
        vt.band
 FROM market_item_prices p
 LEFT JOIN market_region_stats rs ON rs.region_id = p.region_id AND rs.type_id = p.type_id
-LEFT JOIN LATERAL (
-    SELECT (array_agg(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) ORDER BY dd.day DESC) FILTER (WHERE COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) > 0))[1]::double precision AS mark,
-           (array_agg(dd.ask_best ORDER BY dd.day DESC) FILTER (WHERE dd.ask_best > 0))[1]::double precision AS ask,
-           (array_agg(dd.bid_best ORDER BY dd.day DESC) FILTER (WHERE dd.bid_best > 0
-               AND dd.bid_best >= 0.1 * COALESCE(NULLIF(dd.mark, 0), dd.ask_best)))[1]::double precision AS bid
-    FROM market_region_stats_daily dd
-    WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id
-      AND dd.day <= to_char(sqlc.arg(today)::date - 1, 'YYYY-MM-DD')
-      AND dd.day >= to_char(sqlc.arg(today)::date - 3, 'YYYY-MM-DD')
-) d1 ON true
-LEFT JOIN LATERAL (
-    SELECT (array_agg(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) ORDER BY dd.day DESC) FILTER (WHERE COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) > 0))[1]::double precision AS mark,
-           (array_agg(dd.ask_best ORDER BY dd.day DESC) FILTER (WHERE dd.ask_best > 0))[1]::double precision AS ask,
-           (array_agg(dd.bid_best ORDER BY dd.day DESC) FILTER (WHERE dd.bid_best > 0
-               AND dd.bid_best >= 0.1 * COALESCE(NULLIF(dd.mark, 0), dd.ask_best)))[1]::double precision AS bid
-    FROM market_region_stats_daily dd
-    WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id
-      AND dd.day <= to_char(sqlc.arg(today)::date - 7, 'YYYY-MM-DD')
-      AND dd.day >= to_char(sqlc.arg(today)::date - 9, 'YYYY-MM-DD')
-) d7 ON true
-LEFT JOIN LATERAL (
-    SELECT (array_agg(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) ORDER BY dd.day DESC) FILTER (WHERE COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) > 0))[1]::double precision AS mark,
-           (array_agg(dd.ask_best ORDER BY dd.day DESC) FILTER (WHERE dd.ask_best > 0))[1]::double precision AS ask,
-           (array_agg(dd.bid_best ORDER BY dd.day DESC) FILTER (WHERE dd.bid_best > 0
-               AND dd.bid_best >= 0.1 * COALESCE(NULLIF(dd.mark, 0), dd.ask_best)))[1]::double precision AS bid
-    FROM market_region_stats_daily dd
-    WHERE dd.region_id = p.region_id AND dd.type_id = p.type_id
-      AND dd.day <= to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
-      AND dd.day >= to_char(sqlc.arg(today)::date - 35, 'YYYY-MM-DD')
-) d30 ON true
-LEFT JOIN (
-    SELECT x.type_id, CASE WHEN COUNT(x.ret) >= 7 THEN STDDEV_SAMP(x.ret) * 100.0 END AS swing
-    FROM (
-        SELECT dd.type_id, LN(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) / NULLIF(LAG(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark)) OVER (PARTITION BY dd.type_id ORDER BY dd.day), 0)) AS ret
-        FROM market_region_stats_daily dd
-        WHERE dd.region_id = sqlc.arg(region_id) AND COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) > 0
-          AND dd.day > to_char(sqlc.arg(today)::date - 31, 'YYYY-MM-DD')
-          AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-    ) x
-    GROUP BY x.type_id
-) sw ON sw.type_id = p.type_id
-LEFT JOIN (
-    SELECT x.type_id,
-           MIN(x.lo) AS lo, MIN(x.hi) AS hi, AVG(x.v) AS mean,
-           string_agg(
-               to_char(2 + x.rn * 96.0 / (x.n - 1), 'FM9990.0') || ',' ||
-               to_char(CASE WHEN x.hi > x.lo THEN 26 - (x.v - x.lo) / (x.hi - x.lo) * 24 ELSE 14 END, 'FM9990.0'),
-               ' ' ORDER BY x.rn) AS pts
-    FROM (
-        SELECT dd.type_id, COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) AS v,
-               ROW_NUMBER() OVER w - 1 AS rn,
-               COUNT(*) OVER (PARTITION BY dd.type_id) AS n,
-               MIN(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark)) OVER (PARTITION BY dd.type_id) AS lo,
-               MAX(COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark)) OVER (PARTITION BY dd.type_id) AS hi
-        FROM market_region_stats_daily dd
-        WHERE dd.region_id = sqlc.arg(region_id) AND COALESCE(NULLIF(dd.mark_unconstrained, 0), dd.mark) > 0
-          AND dd.day > to_char(sqlc.arg(today)::date - 30, 'YYYY-MM-DD')
-          AND (COALESCE(cardinality(sqlc.arg(type_ids)::bigint[]), 0) = 0 OR dd.type_id = ANY(sqlc.arg(type_ids)::bigint[]))
-        WINDOW w AS (PARTITION BY dd.type_id ORDER BY dd.day)
-    ) x
-    WHERE x.n >= 2
-    GROUP BY x.type_id
-) sp ON sp.type_id = p.type_id
+LEFT JOIN refs r ON r.type_id = p.type_id
+LEFT JOIN sw ON sw.type_id = p.type_id
+LEFT JOIN sp ON sp.type_id = p.type_id
 CROSS JOIN LATERAL (
     SELECT COALESCE(NULLIF(p.mark_unconstrained, 0), p.mark)::double precision AS val,
            COALESCE(rs.volatility_30d, sw.swing)::double precision AS vol,
