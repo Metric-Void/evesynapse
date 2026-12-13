@@ -489,10 +489,6 @@ type marketLiveHub struct {
 	bookWorkers  int
 }
 
-func (h *marketLiveHub) subscribe(regionID, typeID int64) (*marketLiveSub, bool) {
-	return h.subscribeFrom("", regionID, typeID)
-}
-
 func (h *marketLiveHub) subscribeFrom(ip string, regionID, typeID int64) (*marketLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -733,10 +729,6 @@ type heatLiveHub struct {
 	mu   sync.Mutex
 	subs map[*heatLiveSub]struct{}
 	byIP map[string]int
-}
-
-func (h *heatLiveHub) subscribe(regionID int64) (*heatLiveSub, bool) {
-	return h.subscribeFrom("", regionID)
 }
 
 func (h *heatLiveHub) subscribeFrom(ip string, regionID int64) (*heatLiveSub, bool) {

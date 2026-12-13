@@ -551,10 +551,6 @@ type fleetLiveHub struct {
 	last map[int64]int64
 }
 
-func (h *fleetLiveHub) subscribe(opID int64) (*fleetLiveSub, bool) {
-	return h.subscribeFrom("", opID)
-}
-
 func (h *fleetLiveHub) subscribeFrom(ip string, opID int64) (*fleetLiveSub, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

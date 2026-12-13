@@ -1243,11 +1243,11 @@ func TestSwarmHistoryAppliesOnlyConfirmedDays(t *testing.T) {
 	p.pinA(t)
 	// Recent days, so the entry is young enough to be checked.
 	now := time.Now().UTC()
-	day := func(ago int) string { return now.AddDate(0, 0, -ago).Format(time.DateOnly) }
-	p.stubB.history = esiHistory(day(3), day(2), day(1))
 	fetched := now.Add(-time.Minute)
+	day := func(ago int) string { return fetched.AddDate(0, 0, -ago).Format(time.DateOnly) }
+	p.stubB.history = esiHistory(day(3), day(2), day(1))
 	entry := signedBy(t, swarm.StateFor(p.a).SwarmID, swarm.SwarmKindHistory, "10000002/34",
-		historyDays(day(15), day(3), day(2), day(1), fetched.Format(time.DateOnly)), fetched)
+		historyDays(day(15), day(3), day(2), day(1), day(0)), fetched)
 	asked := []swarm.SwarmPullKey{{Kind: swarm.SwarmKindHistory, Key: "10000002/34"}}
 	if got := swarm.StateFor(p.b).SwarmStagePulled(ctx, p.idA, p.urlA, asked, []swarm.SwarmSignedEntry{entry}, now); got != 1 {
 		t.Fatalf("staged %d entries, want 1", got)
