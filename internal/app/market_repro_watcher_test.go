@@ -142,13 +142,13 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 
 	// The default run: The Forge with the asteroid family ticked (the
 	// ore lives in group 54) at the default 90.6% ore rate, no tax or
-	// courier. The lot yields 906 Tritanium per 1,000 units, worth
-	// 9.06 ISK per input unit at Jita's 10-ISK sell; profit is 9.06
-	// minus the raw sell of 8, so 1.06. The second ore's only output
+	// courier. One 100-unit portion yields 90 Tritanium, worth
+	// 9 ISK per input unit at Jita's 10-ISK sell; profit is 9
+	// minus the raw sell of 8, so 1. The second ore's only output
 	// is unpublished (no market group): its lingering 5,000-ISK Jita
 	// ask is no value at all, so that ore values at zero and is flagged.
 	_, body := get("")
-	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">9.06<", ">1.06<")
+	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">9<", ">1<", "Reprocess unit: 100. Yield: Tritanium ×90")
 	mustContain(t, path+" (off-market output)", body,
 		"Fixture Compressed Dreg Ore", "not on the market, zero value", "unpriced output")
 	if strings.Contains(tableBody(t, body), "Metropolis") {
@@ -366,8 +366,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 
 	// Compressed gas decompresses at the player's gas rate: the group
 	// is listed, and ticking the gas root compares the vapour — its
-	// Tritium output at Jita's 10-ISK sell and the default 95% gas
-	// rate makes 9.5 a unit of vapour — against that dear sell order.
+	// one-unit output rounds down to zero at the default 95% rate.
 	if _, body := get(""); !strings.Contains(body, "Fixture Compressed Vapours") || !strings.Contains(body, ">Compressed Gas<") {
 		t.Error("the picker must list compressed gas and its group")
 	}
@@ -376,18 +375,17 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"95"},
 	}); status != http.StatusOK {
 		t.Fatalf("gas run: status %d: %.400s", status, body)
-	} else if rows := tableBody(t, body); !strings.Contains(rows, "100,000.00") || !strings.Contains(body, ">9.5<") {
-		t.Errorf("gas run must value the vapour at 9.5 and list its 100,000 sell: %.300s", rows)
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "100,000.00") || !strings.Contains(rows, "Reprocess unit: 1. Yield: none. Value 0 ISK/unit") {
+		t.Errorf("gas run must round a single portion down to zero: %.500s", rows)
 	}
-	// The card's rate reaches the calculation: at 60% the vapour is
-	// worth 6 a unit, not 9.5.
+	// At 100%, the single output survives rounding and is worth 10.
 	if status, body, _ := post(url.Values{
 		"action": {"apply"}, "regions": {"10000002"}, "groups": {"2814"},
-		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"60"},
+		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"100"},
 	}); status != http.StatusOK {
 		t.Fatalf("gas-rate run: status %d", status)
-	} else if rows := tableBody(t, body); !strings.Contains(body, ">6<") || strings.Contains(body, ">9.5<") {
-		t.Errorf("at 60%% gas the vapour must be worth 6, not 9.5: %.300s", rows)
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "Reprocess unit: 1. Yield: Tritanium ×1. Value 10 ISK/unit") {
+		t.Errorf("at 100%% gas the vapour must be worth 10: %.500s", rows)
 	}
 
 	// The shared demo account (demo.go allows the page's POSTs):

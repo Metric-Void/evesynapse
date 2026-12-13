@@ -494,8 +494,11 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 // flagged, and the per-unit value that produced the break-even.
 func (p *page) tooltip(ctx context.Context, names map[int64]string, c candidate, fig typeFigures) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s refine at %s%%. Lot %s units yields:",
+	fmt.Fprintf(&sb, "%s at %s%%. Reprocess unit: %s. Yield:",
 		fig.effKind, formatRate(fig.effPct), esi.FormatInt(fig.calc.Lot))
+	if len(fig.calc.Yields) == 0 {
+		sb.WriteString(" none")
+	}
 	for _, y := range fig.calc.Yields {
 		name := typeName(names, y.MaterialID)
 		fmt.Fprintf(&sb, " %s ×%s", name, esi.FormatInt(y.Quantity))

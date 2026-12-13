@@ -1,8 +1,8 @@
 package reprowatcher
 
-// The hand check from the plan: 1,000 Compressed Veldspar (portion
+// The hand check: 100 Compressed Veldspar (portion
 // 100, 0.001 m³, 400 Tritanium per portion) at a 50% ore rate yields
-// 2,000 Tritanium per lot. Jita sells Tritanium at 10 and its highest
+// 200 Tritanium per portion. Jita sells Tritanium at 10 and its highest
 // buy is 10; Tritanium's adjusted price is 4. Tax 5%, courier 1,000
 // ISK per 1,000 m³ plus 2% of the Jita buy. Everything is per input
 // unit, so the figures are small on purpose.
@@ -35,11 +35,11 @@ func TestComputeReproHandCheck(t *testing.T) {
 	in.JitaBuyKnown = true
 
 	got := computeRepro(in)
-	if got.Lot != 1000 {
-		t.Fatalf("lot = %d, want 1000", got.Lot)
+	if got.Lot != 100 {
+		t.Fatalf("lot = %d, want 100", got.Lot)
 	}
-	if len(got.Yields) != 1 || got.Yields[0].Quantity != 2000 {
-		t.Fatalf("yields = %+v, want one line of 2,000", got.Yields)
+	if len(got.Yields) != 1 || got.Yields[0].Quantity != 200 {
+		t.Fatalf("yields = %+v, want one line of 200", got.Yields)
 	}
 	if !nearly(got.GrossPerUnit, 20) {
 		t.Errorf("gross = %v, want 20", got.GrossPerUnit)
@@ -146,43 +146,35 @@ func TestComputeReproMissingPhysicsSkips(t *testing.T) {
 	}
 }
 
-func TestLotBatches(t *testing.T) {
+func TestPortionYieldFloorsOnce(t *testing.T) {
 	for _, tc := range []struct {
-		portion, lot, batches int64
-		ok                    bool
+		perPortion int64
+		effPct     float64
+		want       int64
 	}{
-		{0, 0, 0, false},
-		{-5, 0, 0, false},
-		{1, 1000, 1000, true},
-		{3, 1002, 334, true},
-		{100, 1000, 10, true},
-		{1000, 1000, 1, true},
-		{2000, 2000, 1, true},
+		{400, 50, 200},
+		{100, 33, 33},
+		{7, 33, 2},
+		{3, 95, 2},
+		{1, 50, 0},
+		{400, 0, 0},
 	} {
-		lot, batches, ok := lotBatches(tc.portion)
-		if lot != tc.lot || batches != tc.batches || ok != tc.ok {
-			t.Errorf("lotBatches(%d) = %d/%d/%v, want %d/%d/%v",
-				tc.portion, lot, batches, ok, tc.lot, tc.batches, tc.ok)
+		if got := portionYield(tc.perPortion, tc.effPct); got != tc.want {
+			t.Errorf("portionYield(%d, %v) = %d, want %d",
+				tc.perPortion, tc.effPct, got, tc.want)
 		}
 	}
 }
 
-func TestPortionYieldFloorsOnce(t *testing.T) {
-	for _, tc := range []struct {
-		batches, perPortion int64
-		effPct              float64
-		want                int64
-	}{
-		{10, 400, 50, 2000}, // the hand check's exact integer
-		{10, 100, 33, 330},  // floor of an exact product
-		{3, 7, 33, 6},       // 6.93 floors to 6
-		{334, 3, 95, 951},   // 334×3×0.95 = 951.9 floors to 951
-		{1, 1, 50, 0},       // half a unit is no unit
-		{10, 400, 0, 0},
-	} {
-		if got := portionYield(tc.batches, tc.perPortion, tc.effPct); got != tc.want {
-			t.Errorf("portionYield(%d, %d, %v) = %d, want %d",
-				tc.batches, tc.perPortion, tc.effPct, got, tc.want)
+func TestComputeReproUsesSinglePortion(t *testing.T) {
+	for _, portion := range []int64{1, 3, 100, 2000} {
+		in := compressedVeldspar()
+		in.Portion = portion
+		in.Outputs = []outputQty{{materialID: 34, perPortion: 3}}
+		in.EffPct = 50
+		got := computeRepro(in)
+		if got.Lot != portion || len(got.Yields) != 1 || got.Yields[0].Quantity != 1 || !nearly(got.GrossPerUnit, 10/float64(portion)) {
+			t.Errorf("portion %d: got %+v", portion, got)
 		}
 	}
 }
