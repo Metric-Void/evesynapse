@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.0.9.6] - 2026-12-12
+## [v1.0.9.7] - 2026-12-13
+
+Automated build of EveSynapse v1.0.9.7. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
+If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
+
+## What's Changed
+
+### 🚀 Features
+* Fix the trends filter test and the Windows pidfile build by @miko in #887
+* Link items to contracts and killboard pages by @miko in #886
+* Restyle the fitting glance cards by @miko in #885
+* Fix fighter tube counts in the fitting workbench by @miko in #884
+* Add a trade fee character selector by @miko in #883
+* Rank trends by volatility-normalized moves and clean up the page by @miko in #882
+* Discover schema steps from the directory and add a baseline fast path by @miko in #881
+* Harden auth, swarm, and self-update boundaries by @miko in #880
+* Remove dead assets and split style.css by surface by @miko in #879
+* Cache views once per key and bound the value-moves refresh by @miko in #878
+* Paint the starfield when stars only is on by @miko in #877
+
+## [v1.0.9.6]
 
 Automated build of EveSynapse v1.0.9.6. Update with: evesynapse -update -arm64 (or -x86, -amd64, -x64 on Intel/AMD computers).
 If this is your first install, use the [EveSynapse Installer](https://natems.dev/EveSynapse/evesynapse-installer/releases/latest) (recommended) and see the [Installation guide](https://natems.dev/EveSynapse/evesynapse/wiki/Installation).
