@@ -370,7 +370,8 @@ type Application struct {
 	// esiExpires holds, per fetch kind, the Expires ESI gave the
 	// last answer (string -> time.Time), for the passes that wait
 	// out ESI's own cache window instead of a fixed gate.
-	esiExpires sync.Map
+	esiExpiresMu sync.Mutex
+	esiExpires   map[string]time.Time
 
 	// globalRetryAt holds, per global snapshot kind, when a failed
 	// refresh may be tried again (string -> time.Time), so a route
@@ -785,8 +786,8 @@ func New(cfg Config) (*Application, error) {
 	// One-shot reachability probe so phone (Termux) logs immediately
 	// show whether CCP is reachable, DNS trouble there otherwise only
 	// surfaces midway through a login attempt.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	app.moduleWG.Go(func() {
+		ctx, cancel := context.WithTimeout(workerCtx, 8*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, eveDiscoveryURL, nil)
 		if err != nil {
@@ -799,7 +800,7 @@ func New(cfg Config) (*Application, error) {
 		}
 		defer resp.Body.Close()
 		logging.Infof("evesynapse: EVE SSO discovery reachable (HTTP %d)", resp.StatusCode)
-	}()
+	})
 
 	return app, nil
 }
@@ -855,6 +856,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	// throttled per address (core_throttle.go).
 	pageThrottle, _ := app.anonThrottles()
 	anonPages := app.throttleAnon(pageThrottle)
+	authStart := app.throttleAnon(newAnonThrottle(20, 10))
 	r.Use(requestLogger)
 	r.Use(app.countRequests)
 	r.Use(middleware.Recoverer)
@@ -876,6 +878,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Use(app.crossOriginGuard())
 	r.Use(markPrefetch)
 	r.Use(app.sessions.LoadAndSave)
+	r.Use(withReqUserChars)
 	r.Use(app.slideSession)
 	r.Use(app.holdPendingFactor)
 	r.Use(app.gatePublicTools)
@@ -943,8 +946,8 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 	r.Get("/report", app.handleReport)
 	r.Get("/report/", app.handleReport)
 	r.Get("/auth/link", app.handleLinkChoose)
-	r.Get("/auth/eve", app.handleEVELogin)
-	r.Get("/auth/login", app.handleEVELoginIdentity)
+	r.With(authStart).Get("/auth/eve", app.handleEVELogin)
+	r.With(authStart).Get("/auth/login", app.handleEVELoginIdentity)
 	// A Fleets sign-in with no account and no permissions
 	// (verified_pilots.go).
 	r.With(anonPages).Get("/auth/pilot", app.handlePilotSignIn)

@@ -162,47 +162,6 @@ func SwarmAuth(secret string, r *http.Request) bool {
 // it is, so a pull without a valid signature is refused.
 const SwarmPullAuthSigned = "signed"
 
-// swarmPullAuth checks one pull request's signature over the exact
-// body bytes received: all three headers present, the claimed
-// instance a peer this instance knows and has not excluded, the
-// timestamp inside the window, and the signature by its pinned key.
-// It returns SwarmPullAuthSigned, or "" to refuse.
-func (app *Mod) swarmPullAuth(r *http.Request, body []byte) string {
-	instance := r.Header.Get("X-Swarm-Instance")
-	stamp := r.Header.Get("X-Swarm-Timestamp")
-	signature := r.Header.Get("X-Swarm-Signature")
-	if instance == "" || stamp == "" || signature == "" {
-		return ""
-	}
-	if !app.verifySwarmPull(r.Context(), instance, stamp, signature, body) {
-		logging.Warnf("swarm: pull signature from %s did not verify; refused", ShortenSwarmID(instance))
-		return ""
-	}
-	return SwarmPullAuthSigned
-}
-
-// verifySwarmPull checks one signed pull's claims against the
-// peer table: a known, non-excluded instance, a fresh
-// timestamp, a signature under the pinned key.
-func (app *Mod) verifySwarmPull(ctx context.Context, instance, stamp, signature string, body []byte) bool {
-	at, err := strconv.ParseInt(strings.TrimSpace(stamp), 10, 64)
-	if err != nil {
-		return false
-	}
-	diff := time.Now().Unix() - at
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff > int64(SwarmPullSignatureWindow/time.Second) {
-		return false
-	}
-	peer, err := app.Queries.GetSwarmPeer(ctx, instance)
-	if err != nil || peer.Excluded {
-		return false
-	}
-	return VerifySwarmPullSignature(peer.PublicKey, instance, at, body, signature)
-}
-
 // HandleSwarmMembers serves GET /swarm/members: the signed
 // membership list, this instance plus every non-excluded peer
 // it knows, so the caller learns the swarm one hop at a time.
@@ -340,7 +299,7 @@ func (app *Mod) HandleSwarmSeedRegister(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 			return
 		}
-		if err := app.Queries.TouchSwarmPeerGossip(ctx, db.TouchSwarmPeerGossipParams{InstanceID: entry.Signer, LastGossip: timeSet(now)}); err != nil {
+		if err := app.Queries.TouchSwarmPeerGossip(ctx, db.TouchSwarmPeerGossipParams{InstanceID: entry.Signer, LastGossip: module.TimeSet(now)}); err != nil {
 			logging.Errorf("swarm: touch registration %s: %v", entry.Signer, err)
 		}
 	}
@@ -369,17 +328,42 @@ func (app *Mod) HandleSwarmPull(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// The body is read once, before authentication: a signed
-	// pull's signature covers the exact bytes, so the bytes are
-	// what both the check and the decode below consume.
+	// Validate required headers, timestamp window, and peer eligibility
+	// before reading the request body so unauthenticated callers cannot
+	// force full-body reads.
+	instance := r.Header.Get("X-Swarm-Instance")
+	stamp := r.Header.Get("X-Swarm-Timestamp")
+	signature := r.Header.Get("X-Swarm-Signature")
+	if instance == "" || stamp == "" || signature == "" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(stamp), 10, 64)
+	if err != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	diff := time.Now().Unix() - at
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > int64(SwarmPullSignatureWindow/time.Second) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	peer, err := app.Queries.GetSwarmPeer(r.Context(), instance)
+	if err != nil || peer.Excluded {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	defer r.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxSwarmBodyBytes))
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	auth := app.swarmPullAuth(r, raw)
-	if auth == "" {
+	if !VerifySwarmPullSignature(peer.PublicKey, instance, at, raw, signature) {
+		logging.Warnf("swarm: pull signature from %s did not verify; refused", ShortenSwarmID(instance))
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

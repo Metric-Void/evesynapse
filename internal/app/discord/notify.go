@@ -101,7 +101,7 @@ func (app *mod) discordNoteDM(ctx context.Context, link db.DiscordLink, err erro
 	}
 	// Recorded even if the caller's time has run out.
 	if serr := app.queries.SetDiscordDMProblem(context.WithoutCancel(ctx), db.SetDiscordDMProblemParams{
-		UserID: link.UserID, DmProblem: problem, DmProblemAt: timeSet(time.Now().UTC()),
+		UserID: link.UserID, DmProblem: problem, DmProblemAt: module.TimeSet(time.Now().UTC()),
 	}); serr != nil {
 		logging.Errorf("discord: record message problem of user %d: %v", link.UserID, serr)
 	}
@@ -169,7 +169,7 @@ func (app *mod) discordAnnounceOps(ctx context.Context, now time.Time) (posted i
 		if retry && posted == 0 {
 			continue // nothing got out: try this op again next pass
 		}
-		if err := app.queries.SetOpDiscordAnnounced(ctx, db.SetOpDiscordAnnouncedParams{ID: op.ID, AnnouncedAt: timeSet(now)}); err != nil {
+		if err := app.queries.SetOpDiscordAnnounced(ctx, db.SetOpDiscordAnnouncedParams{ID: op.ID, AnnouncedAt: module.TimeSet(now)}); err != nil {
 			logging.Errorf("discord: mark op %d announced: %v", op.ID, err)
 		}
 	}

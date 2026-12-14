@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 	"github.com/jackc/pgx/v5"
@@ -260,7 +261,7 @@ func (app *Application) markCharacterTokenDead(ctx context.Context, characterID 
 // only healthy (ok) links are fetched; token_dead and
 // owner_changed characters wait for a fresh sign-in.
 func characterSyncs(ch db.Character) bool {
-	return ch.LinkState == "" || ch.LinkState == linkStateOK
+	return module.CharacterSyncs(ch)
 }
 
 // characterHasScope reports whether the character's granted scope

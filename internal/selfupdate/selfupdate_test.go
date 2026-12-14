@@ -27,6 +27,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -2099,5 +2100,54 @@ func TestMirrorPrefersTheCombinedManifest(t *testing.T) {
 	}
 	if _, _, _, err := fetchProviderManifest(context.Background(), "mirror", "amd64", false); err == nil {
 		t.Error("a bundle with no amd64 entry served an amd64 update")
+	}
+}
+
+func TestLoadInstallEnvAllowlistOnly(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	content := "EVESYNAPSE_UPDATE_REPO=allowed/repo\nEVESYNAPSE_TEST_NON_UPDATE=should-not-load\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EVESYNAPSE_UPDATE_REPO", "")
+	os.Unsetenv("EVESYNAPSE_UPDATE_REPO")
+	os.Unsetenv("EVESYNAPSE_TEST_NON_UPDATE")
+	if err := loadInstallEnv(filepath.Join(dir, "evesynapse")); err != nil {
+		t.Fatalf("loadInstallEnv: %v", err)
+	}
+	if got := os.Getenv("EVESYNAPSE_UPDATE_REPO"); got != "allowed/repo" {
+		t.Fatalf("EVESYNAPSE_UPDATE_REPO = %q, want allowed/repo", got)
+	}
+	if got, ok := os.LookupEnv("EVESYNAPSE_TEST_NON_UPDATE"); ok {
+		t.Fatalf("non-update key unexpectedly loaded: %q", got)
+	}
+}
+
+func TestCompareVersionsPrerelease(t *testing.T) {
+	if got := compareVersions("0.4.1.4-dev.1", "0.4.1.4-dev.2"); got >= 0 {
+		t.Fatalf("compareVersions(-dev.1, -dev.2) = %d, want < 0", got)
+	}
+	if got := compareVersions("0.4.1.4-dev.10", "0.4.1.4-dev.2"); got <= 0 {
+		t.Fatalf("compareVersions(-dev.10, -dev.2) = %d, want > 0", got)
+	}
+	if got := compareVersions("0.4.1.4-dev.2", "0.4.1.4"); got >= 0 {
+		t.Fatalf("compareVersions(-dev.2, release) = %d, want < 0", got)
+	}
+}
+
+func TestValidateUpdateURL(t *testing.T) {
+	for _, raw := range []string{"https://example.com/bin", "http://127.0.0.1:8080/bin", "http://localhost:8080/bin"} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateUpdateURL(u); err != nil {
+			t.Errorf("validateUpdateURL(%q) = %v, want nil", raw, err)
+		}
+	}
+	u, _ := url.Parse("http://example.com/bin")
+	if err := validateUpdateURL(u); err == nil {
+		t.Fatal("validateUpdateURL accepted non-loopback http URL")
 	}
 }

@@ -2,6 +2,7 @@
 {{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
+<div class="l-page">
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 
 {{with .Admin}}
@@ -147,4 +148,5 @@
 </section>
 
 {{end}}
+</div>
 {{end}}

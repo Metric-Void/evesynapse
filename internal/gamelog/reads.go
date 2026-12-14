@@ -34,9 +34,16 @@ func CountedSteps(reads []FightRead) []StepRange {
 		read  FightRead
 		cover int64
 	}
+	const maxReadSpanSeconds = 24 * 60 * 60
 	best := map[int64]pick{}
 	for _, r := range reads {
 		start, end := r.Start.Unix(), r.End.Unix()
+		if end < start {
+			continue
+		}
+		if end-start > maxReadSpanSeconds {
+			end = start + maxReadSpanSeconds
+		}
 		for st := ClockStep(start); st <= end; st += SliceSeconds {
 			cover := min(end, st+SliceSeconds-1) - max(start, st) + 1
 			p, ok := best[st]

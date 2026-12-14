@@ -27,12 +27,6 @@ import (
 // "needs the role" state.
 // ---------------------------------------------------------------------------
 
-// humanizeEnum renders an ESI snake_case enum readably
-// ("armor_reinforce" to "armor reinforce").
-func humanizeEnum(s string) string {
-	return strings.ReplaceAll(s, "_", " ")
-}
-
 // ---------------------------------------------------------------------------
 // Members roster + member tracking.
 // ---------------------------------------------------------------------------
@@ -315,7 +309,7 @@ func (app *mod) handleCorpWallets(w http.ResponseWriter, r *http.Request) {
 			}
 			view.Journal = append(view.Journal, corpJournalRow{
 				Date:    humanize.Finish(e.Date),
-				Type:    humanizeEnum(e.RefType),
+				Type:    module.HumanizeEnum(e.RefType),
 				Amount:  esi.FormatISK(e.Amount),
 				Balance: esi.FormatISK(e.Balance),
 				Desc:    e.Description,
@@ -750,7 +744,7 @@ func (app *mod) handleCorpStructures(w http.ResponseWriter, r *http.Request) {
 			Name:   s.Name,
 			Type:   app.deps.TypeNameOrID(ctx, s.TypeID),
 			TypeID: s.TypeID,
-			State:  humanizeEnum(s.State),
+			State:  module.HumanizeEnum(s.State),
 		}
 		if row.Name == "" {
 			if name := app.deps.ResolvedStructureTitle(ctx, s.StructureID); name != "" {

@@ -141,3 +141,31 @@ func TestCountedStepsTakeEachStepOnce(t *testing.T) {
 		t.Errorf("counted %v, want %v", got, want)
 	}
 }
+
+func TestOutOfOrderTimestampNoNegativeSliceAtAndCountedStepsCap(t *testing.T) {
+	t0 := time.Unix(1_700_000_100, 0).UTC()
+	var seg Segmenter
+	seg.Add(CombatEvent{At: t0, Kind: EvDamage, Dir: DirOut, Amount: 100, Party: Party{Name: "Enemy", Pilot: true}})
+	// Earlier out-of-order event before fight start must not create negative Slice.At.
+	seg.Add(CombatEvent{At: t0.Add(-30 * time.Second), Kind: EvDamage, Dir: DirOut, Amount: 50, Party: Party{Name: "Enemy", Pilot: true}})
+	f, ok := seg.Flush()
+	if !ok {
+		t.Fatal("expected fight from Flush")
+	}
+	for _, sl := range f.Slices {
+		if sl.At < 0 {
+			t.Fatalf("negative Slice.At = %d", sl.At)
+		}
+	}
+
+	// CountedSteps with absurd 10-year span must complete fast and stay bounded.
+	got := CountedSteps([]FightRead{{
+		ID:       1,
+		Start:    t0,
+		End:      t0.Add(10 * 365 * 24 * time.Hour),
+		Received: t0,
+	}})
+	if len(got) != 1 || got[0].To-got[0].From > 24*60*60+SliceSeconds {
+		t.Fatalf("CountedSteps span not capped: %+v", got)
+	}
+}

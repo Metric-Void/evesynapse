@@ -1318,23 +1318,6 @@ func (r *planRun) buildSummary() {
 	v.TabJobsHref = p.planHref(v, map[string]string{"tab": "jobs"})
 }
 
-func romanLevel(lv int) string {
-	switch lv {
-	case 1:
-		return "I"
-	case 2:
-		return "II"
-	case 3:
-		return "III"
-	case 4:
-		return "IV"
-	case 5:
-		return "V"
-	default:
-		return "0"
-	}
-}
-
 func (r *planRun) buildSkillCheck() {
 	p, g, v := r.p, r.g, r.v
 	need := 0
@@ -1351,7 +1334,7 @@ func (r *planRun) buildSkillCheck() {
 	}
 	sc := &skillCheck{Heading: "Reaction skills."}
 	if !r.signedIn {
-		sc.Note = "Sign in to check your pilots' Reactions skill (this chain needs Reactions " + romanLevel(need) + ")."
+		sc.Note = "Sign in to check your pilots' Reactions skill (this chain needs Reactions " + esi.RomanLevel(need) + ")."
 		v.SkillCheck = sc
 		return
 	}
@@ -1371,7 +1354,7 @@ func (r *planRun) buildSkillCheck() {
 		}
 	}
 	if skillsSeen == 0 {
-		sc.Note = "Skills not synced yet for your selected pilots (chain needs Reactions " + romanLevel(need) + ")."
+		sc.Note = "Skills not synced yet for your selected pilots (chain needs Reactions " + esi.RomanLevel(need) + ")."
 		v.SkillCheck = sc
 		return
 	}
@@ -1379,13 +1362,13 @@ func (r *planRun) buildSkillCheck() {
 	if len(ready) > 0 {
 		sc.CanRun = true
 		if len(p.Chars) == 1 {
-			sc.Tip = "All skills covered: Reactions " + romanLevel(best) + " trained (chain needs " + romanLevel(need) + ")."
+			sc.Tip = "All skills covered: Reactions " + esi.RomanLevel(best) + " trained (chain needs " + esi.RomanLevel(need) + ")."
 		} else {
-			sc.Tip = strconv.Itoa(len(ready)) + " of " + strconv.Itoa(skillsSeen) + " pilots meet Reactions " + romanLevel(need) + " (" + strings.Join(ready, ", ") + ")."
+			sc.Tip = strconv.Itoa(len(ready)) + " of " + strconv.Itoa(skillsSeen) + " pilots meet Reactions " + esi.RomanLevel(need) + " (" + strings.Join(ready, ", ") + ")."
 		}
 	} else {
 		sc.Note = "Selected pilots cannot start every step in this chain."
-		sc.Lines = []string{"Reactions: trained " + romanLevel(best) + " / needs " + romanLevel(need)}
+		sc.Lines = []string{"Reactions: trained " + esi.RomanLevel(best) + " / needs " + esi.RomanLevel(need)}
 	}
 	v.SkillCheck = sc
 }

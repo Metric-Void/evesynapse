@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 )
@@ -45,9 +46,7 @@ type characterLookupView struct {
 
 // likePattern escapes the characters LIKE gives a meaning to, so that
 // what was typed is matched as it stands.
-func likePattern(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
+func likePattern(s string) string { return module.EscapeLike(s) }
 
 // findCharacters is the lookup: names containing q, or the character
 // with that id. Fewer than two characters of text find nothing, unless

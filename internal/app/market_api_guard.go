@@ -205,10 +205,16 @@ func (app *Application) marketAPIGuard(next http.Handler) http.Handler {
 			return
 		}
 		now := time.Now()
+		ip := clientAddr(r)
+		if ok, wait := marketAPIBadRate.peek(ip); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			writeMarketAPIError(w, http.StatusTooManyRequests, "slow_down", "Too many requests without a valid key from this address.")
+			return
+		}
 		bearer, hasBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		bearer = strings.TrimSpace(bearer)
 		badRequest := func(status int, code, msg string) {
-			if ok, wait := marketAPIBadRate.allow(clientAddr(r)); !ok {
+			if ok, wait := marketAPIBadRate.allow(ip); !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 				writeMarketAPIError(w, http.StatusTooManyRequests, "slow_down", "Too many requests without a valid key from this address.")
 				return

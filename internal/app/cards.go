@@ -52,9 +52,11 @@ const (
 	// cardCacheBytes caps the drawn PNGs kept in memory (a card is
 	// about 100-250 KB, so a few hundred of the most recently
 	// shared entities).
-	cardCacheBytes = 64 << 20
+	cardCacheBytes       = 64 << 20
+	cardCacheBytesLowRAM = 12 << 20
 	// cardPictureBytes caps the fetched portraits and renders.
-	cardPictureBytes = 24 << 20
+	cardPictureBytes       = 24 << 20
+	cardPictureBytesLowRAM = 4 << 20
 	// cardDrawSlots bounds concurrent draws: a crawler walking card
 	// URLs queues behind them instead of taking the CPU.
 	cardDrawSlots = 2
@@ -88,9 +90,13 @@ type cardState struct {
 
 func (app *Application) cardsState() *cardState {
 	app.cardOnce.Do(func() {
+		cardCap, picCap := cardCacheBytes, cardPictureBytes
+		if app.cfg.lowRAMMode {
+			cardCap, picCap = cardCacheBytesLowRAM, cardPictureBytesLowRAM
+		}
 		app.cards = &cardState{
-			cards:    newByteLRU(cardCacheBytes),
-			pictures: newByteLRU(cardPictureBytes),
+			cards:    newByteLRU(cardCap),
+			pictures: newByteLRU(picCap),
 			slots:    make(chan struct{}, cardDrawSlots),
 		}
 	})

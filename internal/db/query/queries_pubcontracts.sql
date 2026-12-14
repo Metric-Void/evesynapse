@@ -197,6 +197,31 @@ INSERT INTO pub_contract_items (
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (record_id) DO NOTHING;
 
+-- name: InsertPublicContractItemsBatch :exec
+INSERT INTO pub_contract_items (
+    record_id, contract_id, type_id, item_id, quantity, is_included,
+    is_blueprint_copy, runs, material_efficiency, time_efficiency)
+SELECT u.record_id, sqlc.arg(contract_id)::bigint, u.type_id,
+       NULLIF(u.item_id, 0), u.quantity, u.is_included, u.is_blueprint_copy,
+       CASE WHEN u.has_runs THEN u.runs END,
+       CASE WHEN u.has_me THEN u.me END,
+       CASE WHEN u.has_te THEN u.te END
+FROM (
+    SELECT unnest(sqlc.arg(record_ids)::bigint[]) AS record_id,
+           unnest(sqlc.arg(type_ids)::bigint[]) AS type_id,
+           unnest(sqlc.arg(item_ids)::bigint[]) AS item_id,
+           unnest(sqlc.arg(quantities)::bigint[]) AS quantity,
+           unnest(sqlc.arg(is_includeds)::boolean[]) AS is_included,
+           unnest(sqlc.arg(is_blueprint_copies)::boolean[]) AS is_blueprint_copy,
+           unnest(sqlc.arg(has_runs)::boolean[]) AS has_runs,
+           unnest(sqlc.arg(runs)::bigint[]) AS runs,
+           unnest(sqlc.arg(has_mes)::boolean[]) AS has_me,
+           unnest(sqlc.arg(mes)::bigint[]) AS me,
+           unnest(sqlc.arg(has_tes)::boolean[]) AS has_te,
+           unnest(sqlc.arg(tes)::bigint[]) AS te
+) u
+ON CONFLICT (record_id) DO NOTHING;
+
 -- A list that lands as stored is stamped (schema 138): the
 -- true-value pass mines the types whose corpus gained a contract.
 -- name: SetPublicContractItemsState :exec
@@ -258,6 +283,16 @@ DELETE FROM pub_contract_bids WHERE contract_id = $1;
 -- name: InsertPublicContractBid :exec
 INSERT INTO pub_contract_bids (bid_id, contract_id, amount, date_bid)
 VALUES ($1, $2, $3, $4)
+ON CONFLICT (bid_id) DO NOTHING;
+
+-- name: InsertPublicContractBidsBatch :exec
+INSERT INTO pub_contract_bids (bid_id, contract_id, amount, date_bid)
+SELECT u.bid_id, sqlc.arg(contract_id)::bigint, u.amount, u.date_bid
+FROM (
+    SELECT unnest(sqlc.arg(bid_ids)::bigint[]) AS bid_id,
+           unnest(sqlc.arg(amounts)::float8[]) AS amount,
+           unnest(sqlc.arg(date_bids)::timestamptz[]) AS date_bid
+) u
 ON CONFLICT (bid_id) DO NOTHING;
 
 -- name: ListPublicContractBids :many

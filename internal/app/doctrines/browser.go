@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -414,5 +413,3 @@ const (
 	suggestBrowseMost = 12
 	suggestBrowseFits = 6
 )
-
-func idString(id int64) string { return strconv.FormatInt(id, 10) }

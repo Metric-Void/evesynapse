@@ -385,7 +385,7 @@ func (app *Mod) ServeSwarmContract(ctx context.Context, key string) (string, tim
 	// Contract items are immutable once issued, so the header's
 	// own last_seen is the entry's freshness stamp, and the
 	// stamp the provenance check binds to, as for records.
-	if app.SwarmSupplied(ctx, SwarmKindContract, key, timeSet(rec.LastSeen)) {
+	if app.SwarmSupplied(ctx, SwarmKindContract, key, module.TimeSet(rec.LastSeen)) {
 		return "", time.Time{}, false
 	}
 	rows, err := app.Queries.ListPublicContractItems(ctx, id)
@@ -695,7 +695,7 @@ func (app *Mod) ApplySwarmEntry(ctx context.Context, kind, key, payload string, 
 	applied := db.PutSwarmAppliedParams{
 		Kind: kind, Key: key, Source: origin.Source, Signer: origin.Signer,
 		FetchedAt: stamp, AppliedAt: appliedAt, Verified: origin.Verified,
-		RowStamp: timeSet(stamp),
+		RowStamp: module.TimeSet(stamp),
 	}
 	if applied.Source == "" {
 		// Staged before the serving peer was recorded: a pull
@@ -789,7 +789,7 @@ func (app *Mod) ApplySwarmEntry(ctx context.Context, kind, key, payload string, 
 			return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 		}
 		if err := app.Queries.SetCorporationRecord(ctx, db.SetCorporationRecordParams{
-			CorporationID: body.ID, Payload: string(encoded), State: module.OrgStateReady, FetchedAt: timeSet(stamp),
+			CorporationID: body.ID, Payload: string(encoded), State: module.OrgStateReady, FetchedAt: module.TimeSet(stamp),
 		}); err != nil {
 			return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 		}
@@ -809,7 +809,7 @@ func (app *Mod) ApplySwarmEntry(ctx context.Context, kind, key, payload string, 
 			return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 		}
 		if err := app.Queries.SetAllianceRecord(ctx, db.SetAllianceRecordParams{
-			AllianceID: body.ID, Payload: string(encoded), State: module.OrgStateReady, FetchedAt: timeSet(stamp),
+			AllianceID: body.ID, Payload: string(encoded), State: module.OrgStateReady, FetchedAt: module.TimeSet(stamp),
 		}); err != nil {
 			return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 		}
@@ -834,7 +834,7 @@ func (app *Mod) ApplySwarmEntry(ctx context.Context, kind, key, payload string, 
 		}
 		if err := app.Queries.SetStructureName(ctx, db.SetStructureNameParams{
 			StructureID: body.StructureID, Name: body.Name, State: esi.StructureResolved,
-			ResolvedAt: timeSet(stamp), Source: esi.StructureSourceCommunity,
+			ResolvedAt: module.TimeSet(stamp), Source: esi.StructureSourceCommunity,
 		}); err != nil {
 			return fmt.Errorf("swarm: apply %s %s: %w", kind, key, err)
 		}

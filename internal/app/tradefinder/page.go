@@ -54,6 +54,7 @@ import (
 	"html/template"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"time"
@@ -167,20 +168,44 @@ func (v *tradefinderView) HasData() bool {
 // minmargin, minvol) so a view is shareable and a reload is free.
 // No sweep state means the still-gathering state; the page
 // never triggers a fetch.
+var tradefinderCache = module.NewViewCache[tradefinderView](30*time.Second, 128)
+
+func canonicalTradefinderQuery(q map[string][]string) url.Values {
+	out := url.Values{}
+	for _, k := range []string{"origin", "destination", "minmargin", "minisk", "minvol", "lowball", "sale", "scope"} {
+		if v := module.QueryValue(q, k); v != "" {
+			out.Set(k, v)
+		}
+	}
+	return out
+}
+
 func (app *page) handleMarketTradefinder(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := &PageData{ShellData: app.deps.PublicShell(ctx)} // public: stored market data only
-	view := app.buildTradefinderView(ctx, r.URL.Query())
-	// Pending routes are wanted, and the history worker brings their
-	// sold-per-day figure up to date (refreshWantedAvgVolumes).
-	if app.deps.UserID(ctx) > 0 { // anonymous views warm nothing
+	isCSV := r.URL.Query().Get("format") == "csv"
+	var view *tradefinderView
+	if app.deps.UserID(ctx) == 0 {
+		canon := canonicalTradefinderQuery(r.URL.Query())
+		key := fmt.Sprintf("%p:%s", app.deps, canon.Encode())
+		view = tradefinderCache.GetOrBuild(key, func() (*tradefinderView, bool) {
+			v := app.buildTradefinderView(ctx, canon)
+			app.attachTradefinderSparks(ctx, v)
+			return v, v.HasData() || len(v.Pending) > 0
+		})
+	} else {
+		view = app.buildTradefinderView(ctx, r.URL.Query())
+		// Pending routes are wanted, and the history worker brings their
+		// sold-per-day figure up to date (refreshWantedAvgVolumes).
 		app.queueTradefinderPending(ctx, view)
+		if !isCSV {
+			app.attachTradefinderSparks(ctx, view)
+		}
 	}
-	if r.URL.Query().Get("format") == "csv" {
+	if isCSV {
 		app.serveTradefinderCSV(w, view)
 		return
 	}
-	app.attachTradefinderSparks(ctx, view)
 	data.MarketTradefinder = view
 	app.deps.Render(ctx, w, http.StatusOK, "market_tradefinder.html", data)
 }

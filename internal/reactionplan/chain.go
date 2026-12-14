@@ -1,6 +1,7 @@
 package reactionplan
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"slices"
@@ -215,12 +216,16 @@ func capRuns(f *Formula, tf float64, maxJobSeconds int64) int64 {
 	if f.MaxRuns > 0 {
 		c = f.MaxRuns
 	}
-	if maxJobSeconds > 0 && f.TimeSeconds > 0 {
+	if maxJobSeconds > 0 && f.TimeSeconds > 0 && tf > 0 {
 		r := max(1, int64(float64(maxJobSeconds)/(float64(f.TimeSeconds)*tf)))
 		for r > 1 && Seconds(f.TimeSeconds, r, tf) > maxJobSeconds {
 			r--
 		}
-		for Seconds(f.TimeSeconds, r+1, tf) <= maxJobSeconds {
+		for r < math.MaxInt64 {
+			next := Seconds(f.TimeSeconds, r+1, tf)
+			if next <= 0 || next > maxJobSeconds {
+				break
+			}
 			r++
 		}
 		c = min(c, r)
@@ -322,7 +327,7 @@ func Makespan(p *Plan, slots int, stages Stages) int64 {
 		if len(lens) == 0 {
 			continue
 		}
-		slices.SortFunc(lens, func(a, b int64) int { return int(b - a) })
+		slices.SortFunc(lens, func(a, b int64) int { return cmp.Compare(b, a) })
 		load := make([]int64, min(slots, len(lens)))
 		for _, l := range lens {
 			i := 0

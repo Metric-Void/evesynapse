@@ -6,6 +6,7 @@ package tradeideas
 import (
 	"context"
 	"encoding/json"
+	"evesynapse/internal/app/module"
 	"io"
 	"net/http"
 	"strings"
@@ -55,15 +56,15 @@ func TestCloudflareAccountIDRule(t *testing.T) {
 }
 
 func TestTruncateRunesKeepsBoundaries(t *testing.T) {
-	if got := clip("abc", 5); got != "abc" {
+	if got := module.Clip("abc", 5); got != "abc" {
 		t.Fatalf("short text changed: %q", got)
 	}
-	if got := clip("abcdef", 4); got != "abcd" {
+	if got := module.Clip("abcdef", 4); got != "abcd" {
 		t.Fatalf("ascii truncate: %q", got)
 	}
 	// Two-byte rune at the cut: keep the whole rune or drop it,
 	// never split it.
-	if got := clip("abécd", 3); got != "ab" {
+	if got := module.Clip("abécd", 3); got != "ab" {
 		t.Fatalf("rune-boundary truncate: %q", got)
 	}
 }

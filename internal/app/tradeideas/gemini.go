@@ -138,7 +138,7 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 	decodeErr := json.Unmarshal(raw, &decoded)
 	if resp.StatusCode != http.StatusOK {
 		if decodeErr == nil && decoded.Error != nil && decoded.Error.Message != "" {
-			return "", fmt.Errorf("gemini: status %d: %s", resp.StatusCode, clip(decoded.Error.Message, 200))
+			return "", fmt.Errorf("gemini: status %d: %s", resp.StatusCode, module.Clip(decoded.Error.Message, 200))
 		}
 		return "", fmt.Errorf("gemini: status %d", resp.StatusCode)
 	}
@@ -147,7 +147,7 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 	}
 	if len(decoded.Candidates) == 0 {
 		if decoded.PromptFeedback != nil && decoded.PromptFeedback.BlockReason != "" {
-			return "", fmt.Errorf("gemini: prompt blocked (%s)", clip(decoded.PromptFeedback.BlockReason, 40))
+			return "", fmt.Errorf("gemini: prompt blocked (%s)", module.Clip(decoded.PromptFeedback.BlockReason, 40))
 		}
 		return "", fmt.Errorf("gemini: model call returned no candidates")
 	}
@@ -159,9 +159,9 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 		}
 		if u := decoded.UsageMetadata; u != nil && (u.CandidatesTokenCount > 0 || u.ThoughtsTokenCount > 0) {
 			return "", fmt.Errorf("gemini: finish reason %s (%d output tokens, %d thinking)",
-				clip(reason, 40), u.CandidatesTokenCount, u.ThoughtsTokenCount)
+				module.Clip(reason, 40), u.CandidatesTokenCount, u.ThoughtsTokenCount)
 		}
-		return "", fmt.Errorf("gemini: finish reason %s", clip(reason, 40))
+		return "", fmt.Errorf("gemini: finish reason %s", module.Clip(reason, 40))
 	}
 	var answer strings.Builder
 	for _, part := range cand.Content.Parts {
@@ -173,7 +173,7 @@ func callGeminiAI(ctx context.Context, client *http.Client, apiBase, apiKey, mod
 	if text == "" {
 		return "", fmt.Errorf("gemini: model call returned no answer")
 	}
-	return clip(text, bodyCap), nil
+	return module.Clip(text, bodyCap), nil
 }
 
 // geminiModelFor is the Gemini model a refresh asks: GEMINI_MODEL when

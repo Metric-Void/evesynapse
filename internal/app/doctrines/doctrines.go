@@ -210,7 +210,7 @@ func (app *mod) handleDoctrineSuggest(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, row := range rows {
 			if !row.IsDraft {
-				out = append(out, module.SuggestItem{ID: row.ID, Name: row.Name, Label: row.ShipName + " · saved here", Value: "local:" + idString(row.ID)})
+				out = append(out, module.SuggestItem{ID: row.ID, Name: row.Name, Label: row.ShipName + " · saved here", Value: "local:" + module.IDString(row.ID)})
 			}
 		}
 		for _, mine := range app.accountEVEFits(ctx, userID) {
@@ -218,7 +218,7 @@ func (app *mod) handleDoctrineSuggest(w http.ResponseWriter, r *http.Request) {
 			if len(out) < suggestBrowseMost && strings.Contains(strings.ToLower(mine.fit.Name+"\n"+ship), needle) {
 				out = append(out, module.SuggestItem{
 					ID: mine.fit.FittingID, Name: mine.fit.Name, Label: ship + " · in game on " + mine.character.Name,
-					Value: "eve:" + idString(mine.character.CharacterID) + ":" + idString(mine.fit.FittingID),
+					Value: "eve:" + module.IDString(mine.character.CharacterID) + ":" + module.IDString(mine.fit.FittingID),
 				})
 			}
 		}
@@ -579,7 +579,7 @@ func (app *mod) doctrineFitSource(r *http.Request) (doc *fitview.FitDoc, problem
 		case "eve":
 			character, fitting, _ := strings.Cut(rest, ":")
 			for _, mine := range app.accountEVEFits(ctx, userID) {
-				if idString(mine.character.CharacterID) == character && idString(mine.fit.FittingID) == fitting {
+				if module.IDString(mine.character.CharacterID) == character && module.IDString(mine.fit.FittingID) == fitting {
 					return app.deps.FitBuilder().FitDocFromESI(ctx, mine.fit), "", 0
 				}
 			}
@@ -854,7 +854,7 @@ func (app *mod) corpFitBrowser(ctx context.Context, owner standing.Owner, chosen
 	ids := make([]int64, 0, len(doctrines))
 	for _, d := range doctrines {
 		byID[d.ID] = d
-		names[idString(d.ID)] = d.Name
+		names[module.IDString(d.ID)] = d.Name
 		ids = append(ids, d.ID)
 	}
 	var cards []fitCard
@@ -896,7 +896,7 @@ func (app *mod) corpFitBrowser(ctx context.Context, owner standing.Owner, chosen
 			cards = append(cards, fitCard{
 				ID: fit.ID, Name: fit.Name, Ship: app.deps.TypeNameOrID(ctx, fit.ShipTypeID), ShipTypeID: fit.ShipTypeID,
 				Role: fit.FleetRole, DoctrineID: d.ID, Doctrine: d.Name, DoctrineURL: module.DoctrineURL(d.ID), Category: d.Category,
-				OpenURL: "/fittings/?doctrine=" + idString(fit.ID), AddField: "copy", Updated: fit.AddedAt, tags: tags,
+				OpenURL: "/fittings/?doctrine=" + module.IDString(fit.ID), AddField: "copy", Updated: fit.AddedAt, tags: tags,
 				moduleHay: search,
 			})
 		}
@@ -905,7 +905,7 @@ func (app *mod) corpFitBrowser(ctx context.Context, owner standing.Owner, chosen
 
 	fixed := url.Values{"owner": {owner.Key()}}
 	if chosen != nil {
-		fixed.Set("for", idString(chosen.ID))
+		fixed.Set("for", module.IDString(chosen.ID))
 	}
 	return &fitBrowser{
 		Path: doctrineFitsPath, Fixed: fixed, Q: strings.TrimSpace(query.Get("q")), Sort: query.Get("sort"),
@@ -918,7 +918,7 @@ func (app *mod) corpFitBrowser(ctx context.Context, owner standing.Owner, chosen
 		Filters: []fitFilter{
 			{Key: "part", Title: "Part", Value: query.Get("part"), Of: func(c *fitCard) []string { return []string{c.Role} }},
 			{Key: "doctrine", Title: "Doctrine", Value: query.Get("doctrine"), Most: 16,
-				Of: func(c *fitCard) []string { return []string{idString(c.DoctrineID)} }, Label: func(id string) string { return names[id] }},
+				Of: func(c *fitCard) []string { return []string{module.IDString(c.DoctrineID)} }, Label: func(id string) string { return names[id] }},
 			{Key: "category", Title: "Category", Value: strings.TrimSpace(query.Get("category")), Most: 12, Of: func(c *fitCard) []string { return []string{c.Category} }},
 			filterHull(strings.TrimSpace(query.Get("hull"))),
 			filterTag(strings.TrimSpace(query.Get("tag"))),

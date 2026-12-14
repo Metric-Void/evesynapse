@@ -525,7 +525,7 @@ func (app *Application) blockScrapers(next http.Handler) http.Handler {
 			// assetCookieValue): a self-asserted cookie exempts
 			// nobody.
 			http.SetCookie(w, &http.Cookie{Name: assetCookieName, Value: prints.assetCookieValue(fp),
-				Path: "/", MaxAge: 30 * 24 * 60 * 60, SameSite: http.SameSiteLaxMode})
+				Path: "/", MaxAge: 30 * 24 * 60 * 60, HttpOnly: true, Secure: app.cfg.servedOverTLS(), SameSite: http.SameSiteLaxMode})
 			next.ServeHTTP(w, r)
 			return
 		}

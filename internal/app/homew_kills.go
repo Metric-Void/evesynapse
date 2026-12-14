@@ -14,9 +14,10 @@ import (
 func init() {
 	registerHomeWidget(homeWidgetDef{
 		ID: widgetKills, Title: "Kills and Losses", Category: wcatIntel, Feature: "killmails",
-		Href:        "/intel/kills/",
-		Description: "Your pilots' kills and losses: ISK efficiency, the latest of each, where you fight, and your recent battles.",
-		Default:     wSize{1, 2},
+		Href:         "/intel/kills/",
+		HrefRequires: "intel",
+		Description:  "Your pilots' kills and losses: ISK efficiency, the latest of each, where you fight, and your recent battles.",
+		Default:      wSize{1, 2},
 		Forms: []homeWidgetForm{
 			{Name: "small", Sizes: "1x1", Says: "ISK efficiency with the kills and losses behind it."},
 			{Name: "wide", Sizes: "2x1 3x1", Says: "7- and 30-day figures, each with its efficiency."},
@@ -91,7 +92,10 @@ type homeKillsView struct {
 
 func buildKillsWidget(ctx context.Context, app *Application, in *widgetInput) any {
 	v := &homeKillsView{LossOnly: in.Opts.Get("show") == "losses",
-		Empty: wEmpty{Text: "No kills or losses for your pilots yet.", Step: "Open the killboard", Href: "/intel/kills/"}}
+		Empty: wEmpty{Text: "No kills or losses for your pilots yet."}}
+	if moduleCompiledIn("intel") {
+		v.Empty.Step, v.Empty.Href = "Open the killboard", "/intel/kills/"
+	}
 	ids := make([]int64, 0, len(in.Chars))
 	for _, c := range in.Chars {
 		ids = append(ids, c.CharacterID)
@@ -168,11 +172,16 @@ func buildKillsWidget(ctx context.Context, app *Application, in *widgetInput) an
 		if err != nil {
 			logging.Errorf("home: battles of user %d: %v", in.UserID, err)
 		}
+		hasIntel := moduleCompiledIn("intel")
 		for _, f := range fights {
-			v.Battles = append(v.Battles, homeKillBattle{
-				Href: fmt.Sprintf("/intel/battle/%d/", f.ID), Where: app.homeKillSystem(ctx, f.SystemID),
-				When: humanDuration(now.Sub(f.StartedAt)) + " ago", Outcome: f.Outcome, Kills: f.Kills, Losses: f.Losses,
-			})
+			b := homeKillBattle{
+				Where: app.homeKillSystem(ctx, f.SystemID),
+				When:  humanDuration(now.Sub(f.StartedAt)) + " ago", Outcome: f.Outcome, Kills: f.Kills, Losses: f.Losses,
+			}
+			if hasIntel {
+				b.Href = fmt.Sprintf("/intel/battle/%d/", f.ID)
+			}
+			v.Battles = append(v.Battles, b)
 		}
 	}
 	return v
@@ -218,9 +227,12 @@ func (app *Application) killsWindow(ctx context.Context, ids []int64, now time.T
 // homeKillRowOf writes one kill or loss.
 func (app *Application) homeKillRowOf(ctx context.Context, r db.ListAccountLatestKillsRow, now time.Time) homeKillRow {
 	row := homeKillRow{
-		Href: fmt.Sprintf("/intel/kill/%d/", r.KillmailID), ShipID: r.ShipTypeID, Ship: app.typeNameOrID(ctx, r.ShipTypeID),
+		ShipID: r.ShipTypeID, Ship: app.typeNameOrID(ctx, r.ShipTypeID),
 		SystemID: r.SystemID, System: app.homeKillSystem(ctx, r.SystemID), Lost: r.Lost,
 		Ago: humanDuration(now.Sub(r.KillmailTime)) + " ago", At: r.KillmailTime.UTC().Format(time.RFC3339),
+	}
+	if moduleCompiledIn("intel") {
+		row.Href = fmt.Sprintf("/intel/kill/%d/", r.KillmailID)
 	}
 	if r.Isk > 0 {
 		row.Value = iskCompact(r.Isk)

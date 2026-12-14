@@ -119,6 +119,26 @@ func buildLPWidget(ctx context.Context, app *Application, in *widgetInput) any {
 	})
 	sort.Slice(v.Pilots, func(i, j int) bool { return v.Pilots[i].points > v.Pilots[j].points })
 
+	topN := min(len(v.Corps), lpWidgetCorps)
+	bestByCorp := make(map[int64]db.ListBestLPOfferValuesByCorpsRow, topN)
+	if topN > 0 {
+		corpIDs := make([]int64, topN)
+		for i := 0; i < topN; i++ {
+			corpIDs[i] = v.Corps[i].CorpID
+		}
+		bestRows, err := app.queries.ListBestLPOfferValuesByCorps(ctx, db.ListBestLPOfferValuesByCorpsParams{
+			RegionID: regionID,
+			Column2:  corpIDs,
+		})
+		if err != nil {
+			logging.Errorf("home: best LP offers: %v", err)
+		} else {
+			for _, r := range bestRows {
+				bestByCorp[r.CorporationID] = r
+			}
+		}
+	}
+
 	var worth float64
 	var newest time.Time
 	priced := 0
@@ -129,12 +149,8 @@ func buildLPWidget(ctx context.Context, app *Application, in *widgetInput) any {
 		if i >= lpWidgetCorps {
 			continue
 		}
-		best, err := app.queries.GetBestLPOfferValue(ctx, db.GetBestLPOfferValueParams{RegionID: regionID, CorporationID: c.CorpID})
-		if err != nil {
-			logging.Errorf("home: best LP offer of corporation %d: %v", c.CorpID, err)
-			continue
-		}
-		if best.IskPerLp <= 0 {
+		best, ok := bestByCorp[c.CorpID]
+		if !ok || best.IskPerLp <= 0 {
 			continue
 		}
 		c.value = best.IskPerLp * float64(c.points)

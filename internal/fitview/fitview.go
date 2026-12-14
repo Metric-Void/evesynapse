@@ -257,16 +257,28 @@ func SanitizeFitDoc(doc *FitDoc, snap ...*fit.Snapshot) {
 		if len(doc.FighterTubes) > 16 {
 			doc.FighterTubes = doc.FighterTubes[:16]
 		}
-		carried := make(map[int64]bool, len(merged))
+		carried := make(map[int64]int, len(merged))
 		for _, it := range merged {
-			if !it.Cargo {
-				carried[it.TypeID] = true
+			if !it.Cargo && it.Qty > 0 {
+				carried[it.TypeID] += it.Qty
 			}
+		}
+		var s *fit.Snapshot
+		if len(snap) > 0 {
+			s = snap[0]
 		}
 		cleanTubes := make([]int64, len(doc.FighterTubes))
 		for i, tid := range doc.FighterTubes {
-			if tid > 0 && carried[tid] {
-				cleanTubes[i] = tid
+			if tid <= 0 || carried[tid] <= 0 {
+				continue
+			}
+			cleanTubes[i] = tid
+			if s != nil {
+				sq := int(math.Round(s.Attrs[tid][fit.AttrFighterSquadronMaxSize]))
+				if sq <= 0 {
+					sq = 1
+				}
+				carried[tid] -= sq
 			}
 		}
 		doc.FighterTubes = cleanTubes

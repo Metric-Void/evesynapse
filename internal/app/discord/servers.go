@@ -203,7 +203,7 @@ func (app *mod) handleDiscordServerAdd(w http.ResponseWriter, r *http.Request) {
 		back("Only a director can add the bot for that corporation or alliance.")
 		return
 	}
-	state, err := newOAuthState()
+	state, err := module.NewOAuthState()
 	if err != nil {
 		logging.Errorf("discord: generate state: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -259,7 +259,7 @@ func (app *mod) discordFinishInstall(w http.ResponseWriter, r *http.Request, use
 			guild.ID, guild.Name, orgOwner{Kind: prev.OwnerKind, ID: prev.OwnerID}.Key(), owner.Key())
 	}
 	if err := app.queries.UpsertDiscordGuild(ctx, db.UpsertDiscordGuildParams{
-		GuildID: guild.ID, Name: clip(guild.Name, 100), OwnerKind: owner.Kind, OwnerID: owner.ID,
+		GuildID: guild.ID, Name: module.Clip(guild.Name, 100), OwnerKind: owner.Kind, OwnerID: owner.ID,
 		AddedBy: userID, AddedAt: time.Now().UTC(),
 	}); err != nil {
 		logging.Errorf("discord install: store server %s: %v", guild.ID, err)

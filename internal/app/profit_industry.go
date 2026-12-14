@@ -444,17 +444,29 @@ func (app *Application) foldIndustrySummary(ctx context.Context, pool ledgerPool
 // game rounds per job, by its runs). A line with no price on a side
 // leaves the recipe unpriced and names the type.
 func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, me int64, bonusBP int32, now time.Time) (db.UpsertIndustryRecipeValueParams, error) {
-	v := db.UpsertIndustryRecipeValueParams{RegionID: regionID, BlueprintTypeID: bpID, Me: me, BonusBp: bonusBP, ComputedAt: now.UTC()}
 	bp, err := app.queries.GetSDEBlueprint(ctx, bpID)
 	if err != nil {
-		return v, err
+		return db.UpsertIndustryRecipeValueParams{}, err
 	}
 	mats, err := app.queries.ListSDEBlueprintMaterials(ctx, bpID)
 	if err != nil || len(mats) == 0 {
-		return v, errors.New("no recipe")
+		return db.UpsertIndustryRecipeValueParams{}, errors.New("no recipe")
 	}
-	v.ProductTypeID, v.UnitsPerRun = bp.ProductTypeID, max(bp.ProductQuantity, 1)
-	ids := []int64{bp.ProductTypeID}
+	return app.computeRecipeValueWith(ctx, regionID, bp, mats, me, bonusBP, nil, now)
+}
+
+func (app *Application) computeRecipeValueWith(ctx context.Context, regionID int64, bp db.SdeBlueprint, mats []db.ListSDEBlueprintMaterialsRow, me int64, bonusBP int32, adjusted map[int64]float64, now time.Time) (db.UpsertIndustryRecipeValueParams, error) {
+	v := db.UpsertIndustryRecipeValueParams{
+		RegionID:        regionID,
+		BlueprintTypeID: bp.BlueprintTypeID,
+		Me:              me,
+		BonusBp:         bonusBP,
+		ComputedAt:      now.UTC(),
+		ProductTypeID:   bp.ProductTypeID,
+		UnitsPerRun:     max(bp.ProductQuantity, 1),
+	}
+	ids := make([]int64, 0, len(mats)+1)
+	ids = append(ids, bp.ProductTypeID)
 	for _, m := range mats {
 		ids = append(ids, m.MaterialTypeID)
 	}
@@ -462,10 +474,12 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 	if err != nil {
 		return v, err
 	}
-	adjusted := map[int64]float64{}
-	if rows, err := app.queries.ListAdjustedPrices(ctx, ids); err == nil {
-		for _, r := range rows {
-			adjusted[r.TypeID] = r.AdjustedPrice
+	if adjusted == nil {
+		adjusted = map[int64]float64{}
+		if rows, err := app.queries.ListAdjustedPrices(ctx, ids); err == nil {
+			for _, r := range rows {
+				adjusted[r.TypeID] = r.AdjustedPrice
+			}
 		}
 	}
 	v.Priced, v.PricedBuy = true, true
@@ -518,22 +532,106 @@ func (app *Application) computeRecipeValue(ctx context.Context, regionID, bpID, 
 }
 
 // refreshIndustryRecipeValues reprices, after a region's sweep, every
-// recipe some summary asks for in that region, and sets today's
-// figure on those summaries. Best-effort: a failure is logged.
-func (app *Application) refreshIndustryRecipeValues(ctx context.Context, regionID int64, now time.Time) {
+// recipe some summary asks for in that region whose product or materials
+// moved (or all recipes on a full sweep), and sets today's figure on
+// those summaries. Best-effort: a failure is logged.
+func (app *Application) refreshIndustryRecipeValues(ctx context.Context, regionID int64, changed, gone []int64, full bool, now time.Time) {
 	keys, err := app.queries.ListIndustryRecipeKeys(ctx, regionID)
 	if err != nil {
 		logging.Errorf("worker: industry recipe values for %s: %v", marketRegionLabel(regionID), err)
 		return
 	}
-	for _, k := range keys {
-		v, err := app.computeRecipeValue(ctx, regionID, k.BlueprintTypeID, k.Me, k.BonusBp, now)
-		if err != nil {
-			continue
+	if len(keys) == 0 {
+		return
+	}
+	if full || len(changed) > 0 || len(gone) > 0 {
+		var dirty map[int64]struct{}
+		if !full {
+			dirty = make(map[int64]struct{}, len(changed)+len(gone))
+			for _, id := range changed {
+				dirty[id] = struct{}{}
+			}
+			for _, id := range gone {
+				dirty[id] = struct{}{}
+			}
 		}
-		if err := app.queries.UpsertIndustryRecipeValue(ctx, v); err != nil {
-			logging.Errorf("worker: industry recipe value %d: %v", k.BlueprintTypeID, err)
-			return
+		type recipeDef struct {
+			bp   db.SdeBlueprint
+			mats []db.ListSDEBlueprintMaterialsRow
+			ok   bool
+		}
+		defs := make(map[int64]recipeDef, len(keys))
+		loadDef := func(bpID int64) recipeDef {
+			if d, seen := defs[bpID]; seen {
+				return d
+			}
+			bp, err := app.queries.GetSDEBlueprint(ctx, bpID)
+			if err != nil {
+				defs[bpID] = recipeDef{}
+				return recipeDef{}
+			}
+			mats, err := app.queries.ListSDEBlueprintMaterials(ctx, bpID)
+			if err != nil || len(mats) == 0 {
+				defs[bpID] = recipeDef{}
+				return recipeDef{}
+			}
+			d := recipeDef{bp: bp, mats: mats, ok: true}
+			defs[bpID] = d
+			return d
+		}
+		type dueRecipe struct {
+			key db.ListIndustryRecipeKeysRow
+			def recipeDef
+		}
+		due := make([]dueRecipe, 0, len(keys))
+		matIDSet := map[int64]struct{}{}
+		for _, k := range keys {
+			d := loadDef(k.BlueprintTypeID)
+			if !d.ok {
+				continue
+			}
+			if !full {
+				_, hit := dirty[d.bp.ProductTypeID]
+				if !hit {
+					for _, m := range d.mats {
+						if _, ok := dirty[m.MaterialTypeID]; ok {
+							hit = true
+							break
+						}
+					}
+				}
+				if !hit {
+					continue
+				}
+			}
+			due = append(due, dueRecipe{key: k, def: d})
+			for _, m := range d.mats {
+				matIDSet[m.MaterialTypeID] = struct{}{}
+			}
+		}
+		if len(due) > 0 {
+			adjusted := make(map[int64]float64, len(matIDSet))
+			if len(matIDSet) > 0 {
+				allMatIDs := make([]int64, 0, len(matIDSet))
+				for id := range matIDSet {
+					allMatIDs = append(allMatIDs, id)
+				}
+				if rows, err := app.queries.ListAdjustedPrices(ctx, allMatIDs); err == nil {
+					for _, r := range rows {
+						adjusted[r.TypeID] = r.AdjustedPrice
+					}
+				}
+			}
+			for _, item := range due {
+				v, err := app.computeRecipeValueWith(ctx, regionID, item.def.bp, item.def.mats, item.key.Me, item.key.BonusBp, adjusted, now)
+				if err != nil {
+					continue
+				}
+				if err := app.queries.UpsertIndustryRecipeValue(ctx, v); err != nil {
+					logging.Errorf("worker: industry recipe value %d: %v", item.key.BlueprintTypeID, err)
+					return
+				}
+			}
 		}
 	}
 	if err := app.queries.ApplyIndustryRecipeValues(ctx, db.ApplyIndustryRecipeValuesParams{RegionID: regionID}); err != nil {

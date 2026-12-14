@@ -378,8 +378,8 @@ func TestStaticFileHashVersionTokens(t *testing.T) {
 		}
 	}
 	// The token names one file's bytes only: bg.jpg's hash does
-	// not version bg-uhd.jpg.
-	rec = get("/static/bg-uhd.jpg?v=" + hash)
+	// not version bg-calm-uhd.jpg.
+	rec = get("/static/bg-calm-uhd.jpg?v=" + hash)
 	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("cross-file token: Cache-Control = %q, want no-cache", got)
 	}
@@ -438,13 +438,13 @@ func TestStaticWallpaperVersionTokens(t *testing.T) {
 // staticHandler the response degrades to octet-stream.
 func TestStaticServesJXLContentType(t *testing.T) {
 	app, _, _ := buildCorpTestApp(t, &countingTransport{})
-	req := httptest.NewRequest(http.MethodGet, "/static/bg-uhd.jxl", nil)
+	req := httptest.NewRequest(http.MethodGet, "/static/bg-calm-uhd.jxl", nil)
 	rec := httptest.NewRecorder()
 	app.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /static/bg-uhd.jxl: status %d", rec.Code)
+		t.Fatalf("GET /static/bg-calm-uhd.jxl: status %d", rec.Code)
 	}
 	if got := rec.Header().Get("Content-Type"); got != "image/jxl" {
-		t.Errorf("bg-uhd.jxl Content-Type = %q, want image/jxl", got)
+		t.Errorf("bg-calm-uhd.jxl Content-Type = %q, want image/jxl", got)
 	}
 }

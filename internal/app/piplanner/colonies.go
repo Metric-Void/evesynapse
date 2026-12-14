@@ -133,6 +133,7 @@ func parseForm(r *http.Request) planForm {
 func HandleSolve(deps module.Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
@@ -366,7 +367,7 @@ func existingColonies(ctx context.Context, deps module.Deps, chars []db.Characte
 	}
 	var out []piplan.Candidate
 	for _, o := range all {
-		pt := displayPlanetType(o.colony.PlanetType)
+		pt := module.DisplayPlanetType(o.colony.PlanetType)
 		if _, ok := piplan.PlanetTypeIDs[pt]; !ok {
 			continue
 		}

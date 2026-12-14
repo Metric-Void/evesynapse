@@ -60,7 +60,7 @@
 .co-regex input { width: auto; accent-color: var(--accent); }
 .co-asset-empty p { margin: 0; }
 .co-asset-empty p + p { margin-top: var(--space-2); }
-@media (max-width: 46rem) {
+@container page (max-width: 46rem) {
   .co-asset-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pick" "sum" "search"; }
 }
 .co-assets .l-panes { --l-dir: 20rem; }

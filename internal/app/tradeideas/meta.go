@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 
+	"evesynapse/internal/app/module"
 	"evesynapse/internal/ideas"
 )
 
@@ -138,7 +139,7 @@ func callMetaAI(ctx context.Context, client *http.Client, apiBase, apiKey, model
 	decodeErr := json.Unmarshal(raw, &decoded)
 	if resp.StatusCode != http.StatusOK {
 		if decodeErr == nil && decoded.Error != nil && decoded.Error.Message != "" {
-			return "", fmt.Errorf("meta ai: status %d: %s", resp.StatusCode, clip(decoded.Error.Message, 200))
+			return "", fmt.Errorf("meta ai: status %d: %s", resp.StatusCode, module.Clip(decoded.Error.Message, 200))
 		}
 		return "", fmt.Errorf("meta ai: status %d", resp.StatusCode)
 	}
@@ -148,10 +149,10 @@ func callMetaAI(ctx context.Context, client *http.Client, apiBase, apiKey, model
 	if decoded.Status != "" && decoded.Status != "completed" {
 		var details []string
 		if decoded.IncompleteDetails != nil && decoded.IncompleteDetails.Reason != "" {
-			details = append(details, "reason "+clip(decoded.IncompleteDetails.Reason, 40))
+			details = append(details, "reason "+module.Clip(decoded.IncompleteDetails.Reason, 40))
 		}
 		if decoded.Error != nil && decoded.Error.Message != "" {
-			details = append(details, clip(decoded.Error.Message, 200))
+			details = append(details, module.Clip(decoded.Error.Message, 200))
 		}
 		if decoded.Usage != nil && decoded.Usage.OutputTokens > 0 {
 			if decoded.Usage.OutputTokensDetails != nil && decoded.Usage.OutputTokensDetails.ReasoningTokens > 0 {
@@ -162,9 +163,9 @@ func callMetaAI(ctx context.Context, client *http.Client, apiBase, apiKey, model
 			}
 		}
 		if len(details) > 0 {
-			return "", fmt.Errorf("meta ai: response %s (%s)", clip(decoded.Status, 40), strings.Join(details, "; "))
+			return "", fmt.Errorf("meta ai: response %s (%s)", module.Clip(decoded.Status, 40), strings.Join(details, "; "))
 		}
-		return "", fmt.Errorf("meta ai: response %s", clip(decoded.Status, 40))
+		return "", fmt.Errorf("meta ai: response %s", module.Clip(decoded.Status, 40))
 	}
 	var answer strings.Builder
 	for _, out := range decoded.Output {
@@ -181,5 +182,5 @@ func callMetaAI(ctx context.Context, client *http.Client, apiBase, apiKey, model
 	if text == "" {
 		return "", fmt.Errorf("meta ai: model call returned no answer")
 	}
-	return clip(text, bodyCap), nil
+	return module.Clip(text, bodyCap), nil
 }

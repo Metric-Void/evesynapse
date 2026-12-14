@@ -224,7 +224,7 @@ func TestVisionSchemeAndSemanticTokens(t *testing.T) {
 		{"scans.css", `var(--v-good, #4fbf6a)`},
 		{"style.css", `.res-em { color: var(--v-res-em, #6fb6ff); }`},
 		{"style.css", `html[data-vision="redgreen"] .pip-ds`},
-		{"style.css", `.fit-vslot.st-overheated { border-color: var(--v-bad, #ff6a1a); }`},
+		{"fitting.css", `.fit-vslot.st-overheated { border-color: var(--v-bad, #ff6a1a); }`},
 		{"market.css", `var(--v-ma7, #f472b6)`},
 		{"tradeideas.css", `html[data-vision="redgreen"] .ti-a1`},
 		{"assets.css", `var(--v-good-ink, #7fe0a3)`},

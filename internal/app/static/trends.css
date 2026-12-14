@@ -11,11 +11,14 @@
 .tr-filters > label { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 10rem; min-width: 0; }
 .tr-filters > label :is(input, select) { width: 100%; min-height: var(--tap); }
 .tr-filters > .btn { flex: 0 0 auto; min-height: var(--tap); margin-left: auto; }
+.tr-filters > .tr-checks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); flex: 0 1 auto; min-height: var(--tap); }
+.tr-checks label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--tap); white-space: nowrap; font-size: var(--fs-sm); cursor: pointer; }
 .tr-modes { --l-gap: var(--space-2); }
 .tr-modes .pilltabs { margin: 0; }
 
 .tr-chip { cursor: default; color: var(--muted); }
-.tr-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.55rem; min-width: 0; }
+.tr-item { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.55rem; min-width: 0; }
+.tr-item-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.45rem; min-width: 0; }
 .tr-item img { flex: none; border-radius: var(--r-xs); }
 .tr-rank { flex: none; min-width: 1.6rem; color: var(--muted); font-family: var(--font-num); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
 .tr-table td:first-child { white-space: normal; min-width: 11rem; }
@@ -55,6 +58,8 @@
 .tr-table[data-rank="swing"] td.tr-swing,
 .tr-table[data-rank="iskmove"] td.tr-iskmove,
 .tr-table[data-rank="profit"] td.tr-profit { color: var(--gold); }
+.tr-table[data-rank="confirmed"] .tr-rank { color: var(--gold); font-weight: 600; }
+.tr-table th.tr-period-on { color: var(--text-bright); box-shadow: inset 0 -2px 0 var(--accent); }
 
 .tr-note { margin: var(--space-3) 0 0; color: var(--muted); }
 .tr-changes .tr-note { margin-bottom: 0; }

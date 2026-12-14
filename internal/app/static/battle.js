@@ -238,9 +238,8 @@
   }
   // A battle ISK figure, short: 1.2B, 350M, 40k.
   function isk(v) {
-    var units = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "k"]];
-    for (var i = 0; i < units.length; i++) {
-      if (v >= units[i][0]) return (v / units[i][0]).toFixed(v >= units[i][0] * 100 ? 0 : 1).replace(/\.0$/, "") + units[i][1];
+    if (window.EveSynapseContent && window.EveSynapseContent.iskCompact) {
+      return window.EveSynapseContent.iskCompact(v || 0);
     }
     return String(Math.round(v || 0));
   }

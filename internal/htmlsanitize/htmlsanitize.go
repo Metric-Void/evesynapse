@@ -83,7 +83,7 @@ func SanitizeLinked(raw string, inApp func(href string) (string, bool)) template
 	var open []openTag
 	openElementAs := func(name, element, markup string, write bool) {
 		if len(open) >= MailMaxDepth {
-			write = false
+			return
 		}
 		if write {
 			out.WriteString(markup)
@@ -116,6 +116,7 @@ func SanitizeLinked(raw string, inApp func(href string) (string, bool)) template
 		return template.HTML(out.String())
 	}
 
+	lastGT := strings.LastIndexByte(raw, '>')
 	i := 0
 	for i < len(raw) {
 		lt := strings.IndexByte(raw[i:], '<')
@@ -166,7 +167,10 @@ func SanitizeLinked(raw string, inApp func(href string) (string, bool)) template
 		}
 		name := strings.ToLower(raw[start:j])
 
-		end := ScanMailTagEnd(raw, j)
+		end := -1
+		if j <= lastGT {
+			end = ScanMailTagEnd(raw, j)
+		}
 		if end < 0 {
 			// Unterminated tag: the '<' is literal text.
 			WriteMailText(&out, "<")
@@ -295,6 +299,8 @@ func ScanMailTagEnd(s string, from int) int {
 		switch c {
 		case '"', '\'':
 			quote = c
+		case '<':
+			return -1
 		case '>':
 			return i
 		}

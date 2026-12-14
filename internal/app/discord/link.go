@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	dc "evesynapse/internal/discord"
 	"evesynapse/internal/logging"
@@ -60,7 +61,7 @@ func (app *mod) handleDiscordConnect(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, discordSettingsPath, http.StatusSeeOther)
 		return
 	}
-	state, err := newOAuthState()
+	state, err := module.NewOAuthState()
 	if err != nil {
 		logging.Errorf("discord: generate state: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -138,7 +139,7 @@ func (app *mod) handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
 		qtx := app.queries.WithTx(tx)
 		if err = qtx.DeleteOtherDiscordLinks(ctx, db.DeleteOtherDiscordLinksParams{DiscordID: account.ID, UserID: userID}); err == nil {
 			err = qtx.UpsertDiscordLink(ctx, db.UpsertDiscordLinkParams{
-				UserID: userID, DiscordID: account.ID, Username: clip(account.DisplayName(), 100), LinkedAt: time.Now().UTC(),
+				UserID: userID, DiscordID: account.ID, Username: module.Clip(account.DisplayName(), 100), LinkedAt: time.Now().UTC(),
 			})
 		}
 		if err == nil {

@@ -15,6 +15,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -332,16 +333,23 @@ var marketBrowseCache = newViewCache[marketBrowseView](30*time.Second, 256)
 // pure function of the query over stored rows, so a built view is
 // reused for a few seconds: the subtree count and ranking under it
 // are the market's most expensive anonymous reads.
+func canonicalMarketBrowseQuery(q url.Values) url.Values {
+	out := url.Values{}
+	for _, k := range []string{"group", "bq", "minvol", "sort", "floors", "page"} {
+		if v := q.Get(k); v != "" {
+			out.Set(k, v)
+		}
+	}
+	return out
+}
+
 func (app *Application) buildMarketBrowse(ctx context.Context, region int64, q url.Values) *marketBrowseView {
-	key := strconv.FormatInt(region, 10) + "?" + q.Encode()
-	if view, ok := marketBrowseCache.get(key); ok {
-		return view
-	}
-	view := app.buildMarketBrowseFresh(ctx, region, q)
-	if len(view.Tree) > 0 {
-		marketBrowseCache.put(key, view)
-	}
-	return view
+	canon := canonicalMarketBrowseQuery(q)
+	key := fmt.Sprintf("%p:%d?%s", app, region, canon.Encode())
+	return marketBrowseCache.getOrBuild(key, func() (*marketBrowseView, bool) {
+		view := app.buildMarketBrowseFresh(ctx, region, canon)
+		return view, len(view.Tree) > 0
+	})
 }
 
 func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64, q url.Values) *marketBrowseView {
@@ -383,14 +391,24 @@ func (app *Application) buildMarketBrowseFresh(ctx context.Context, region int64
 	// real trees are a handful of levels deep).
 	var path []db.SdeMarketGroup
 	if view.GroupID > 0 {
-		if g, err := app.queries.GetSDEMarketGroup(ctx, view.GroupID); err == nil {
+		g, ok := app.sdeMarketGroup(view.GroupID)
+		if !ok {
+			if row, err := app.queries.GetSDEMarketGroup(ctx, view.GroupID); err == nil {
+				g, ok = row, true
+			}
+		}
+		if ok {
 			path = append(path, g)
 			seen := map[int64]bool{g.MarketGroupID: true}
 			for p := g.ParentGroupID; p > 0 && !seen[p] && len(path) < 16; {
 				seen[p] = true
-				parent, err := app.queries.GetSDEMarketGroup(ctx, p)
-				if err != nil {
-					break
+				parent, pok := app.sdeMarketGroup(p)
+				if !pok {
+					var err error
+					parent, err = app.queries.GetSDEMarketGroup(ctx, p)
+					if err != nil {
+						break
+					}
 				}
 				path = append([]db.SdeMarketGroup{parent}, path...)
 				p = parent.ParentGroupID

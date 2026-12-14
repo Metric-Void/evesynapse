@@ -1217,18 +1217,58 @@ func (app *Application) windowDue(ctx context.Context, kind string, gate time.Du
 	if state.State == fetchStateError {
 		return now.Sub(state.AttemptedAt) >= marketFetchErrorGate
 	}
-	if v, ok := app.esiExpires.Load(kind); ok {
-		return !now.Before(v.(time.Time).Add(sweepStartAfter))
+	app.esiExpiresMu.Lock()
+	exp, ok := app.esiExpires[kind]
+	if ok && !now.Before(exp.Add(sweepStartAfter)) {
+		delete(app.esiExpires, kind)
+		app.esiExpiresMu.Unlock()
+		return true
+	}
+	app.esiExpiresMu.Unlock()
+	if ok {
+		return false
 	}
 	return now.Sub(state.AttemptedAt) >= gate
 }
 
+const maxESIExpires = 2048
+
 // noteExpires remembers the Expires of an answer for kind, for
-// windowDue.
+// windowDue, with bounded pruning so per-auction keys cannot grow
+// unboundedly.
 func (app *Application) noteExpires(kind string, h http.Header) {
-	if t := windowOf(h).expires; !t.IsZero() {
-		app.esiExpires.Store(kind, t)
+	t := windowOf(h).expires
+	if t.IsZero() {
+		return
 	}
+	now := time.Now()
+	app.esiExpiresMu.Lock()
+	defer app.esiExpiresMu.Unlock()
+	if app.esiExpires == nil {
+		app.esiExpires = make(map[string]time.Time)
+	}
+	if _, exists := app.esiExpires[kind]; !exists && len(app.esiExpires) >= maxESIExpires {
+		for k, exp := range app.esiExpires {
+			if !now.Before(exp.Add(sweepStartAfter)) {
+				delete(app.esiExpires, k)
+			}
+		}
+		for len(app.esiExpires) >= maxESIExpires {
+			var oldestKey string
+			var oldestExp time.Time
+			first := true
+			for k, exp := range app.esiExpires {
+				if first || exp.Before(oldestExp) {
+					oldestKey, oldestExp, first = k, exp, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(app.esiExpires, oldestKey)
+		}
+	}
+	app.esiExpires[kind] = t
 }
 
 // marketFetchStateDue is marketFetchDue's rule for a record already

@@ -641,6 +641,7 @@ type killAttackerRow struct {
 type killPageView struct {
 	Row           killRow
 	ShipGroup     string
+	ShipLinkHref  string // /items/type/<id>/ when the victim type is a player-ownable item
 	Damage        string
 	Points        int32
 	ValueFull     string
@@ -741,8 +742,15 @@ func (app *Application) killPageFor(ctx context.Context, names *killNames, k db.
 		}
 		v.Coverage = int(float64(k.ValueCoverage.Float64)*100 + 0.5)
 	}
-	if g, err := app.queries.ListTypeGroupNames(ctx, []int64{k.ShipTypeID}); err == nil && len(g) == 1 {
-		v.ShipGroup = g[0].Name
+	if t, err := app.queries.GetSDEType(ctx, k.ShipTypeID); err == nil {
+		catID := int64(-1)
+		if grp, gerr := app.queries.GetSDEGroup(ctx, t.GroupID); gerr == nil {
+			v.ShipGroup = grp.Name
+			catID = grp.CategoryID
+		}
+		if itemCanHaveContracts(t, catID) {
+			v.ShipLinkHref = "/items/type/" + idString(k.ShipTypeID) + "/"
+		}
 	}
 	if payload, err := app.queries.GetKillDetail(ctx, k.KillmailID); err == nil {
 		if km, ok := decodeKillDetail(payload); ok {
@@ -966,13 +974,22 @@ func (app *Application) warmKillNames(ctx context.Context) {
 	app.resolveEntityNames(ctx, ids)
 }
 
+const maxKillNameMisses = 8192
+
 // killNameBackedOff reports whether the ID was asked about
 // within the last hour and ESI had no answer for it.
 func (app *Application) killNameBackedOff(id int64) bool {
 	app.killNameMissesMu.Lock()
 	defer app.killNameMissesMu.Unlock()
 	t, bad := app.killNameMisses[id]
-	return bad && time.Since(t) < time.Hour
+	if !bad {
+		return false
+	}
+	if time.Since(t) >= time.Hour {
+		delete(app.killNameMisses, id)
+		return false
+	}
+	return true
 }
 
 // markKillNameMiss records that the ID was asked about and ESI
@@ -980,10 +997,32 @@ func (app *Application) killNameBackedOff(id int64) bool {
 func (app *Application) markKillNameMiss(id int64) {
 	app.killNameMissesMu.Lock()
 	defer app.killNameMissesMu.Unlock()
+	now := time.Now()
 	if app.killNameMisses == nil {
 		app.killNameMisses = map[int64]time.Time{}
 	}
-	app.killNameMisses[id] = time.Now()
+	if _, exists := app.killNameMisses[id]; !exists && len(app.killNameMisses) >= maxKillNameMisses {
+		for k, t := range app.killNameMisses {
+			if now.Sub(t) >= time.Hour {
+				delete(app.killNameMisses, k)
+			}
+		}
+		for len(app.killNameMisses) >= maxKillNameMisses {
+			var oldestKey int64
+			var oldestAt time.Time
+			first := true
+			for k, t := range app.killNameMisses {
+				if first || t.Before(oldestAt) {
+					oldestKey, oldestAt, first = k, t, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(app.killNameMisses, oldestKey)
+		}
+	}
+	app.killNameMisses[id] = now
 }
 
 // resolveEntityNames settles a set of entity IDs into the shared

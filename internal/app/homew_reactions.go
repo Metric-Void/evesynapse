@@ -104,6 +104,12 @@ var (
 	rxWidgetSDECache = map[*Application]*rxWidgetSDE{}
 )
 
+func (app *Application) invalidateRxWidgetSDE() {
+	rxWidgetSDEMu.Lock()
+	delete(rxWidgetSDECache, app)
+	rxWidgetSDEMu.Unlock()
+}
+
 func (app *Application) cachedRxWidgetSDE(ctx context.Context) *rxWidgetSDE {
 	rxWidgetSDEMu.Lock()
 	if s, ok := rxWidgetSDECache[app]; ok {

@@ -496,3 +496,181 @@ func TestHubConfirmationSkipsRowsAStoreHolds(t *testing.T) {
 		t.Errorf("domain confirmed_hubs = %d after the store ended, want 1", got)
 	}
 }
+
+// TestTrendsScoringFiltersAndDisplayAlignment verifies the volatility-normalized
+// confirmed score, signal weighting, unconstrained mark display, period-matched
+// ISK move display, volatile/spread_profit alignment, and new signal/hub/flow filters.
+func TestTrendsScoringFiltersAndDisplayAlignment(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &regionBookTransport{books: map[int64][][]esi.MarketOrder{}})
+	ctx := context.Background()
+	const forge int64 = 10000002
+
+	const (
+		typeSteadyBacked  int64 = 920001
+		typeSteadyStretch int64 = 920002
+		typeNoisySmall    int64 = 920003
+		typeVolatileCool  int64 = 920004
+		typeUntrustedSpr  int64 = 920005
+	)
+	for id, name := range map[int64]string{
+		typeSteadyBacked:  "Steady Backed Staple",
+		typeSteadyStretch: "Steady Stretched Staple",
+		typeNoisySmall:    "Noisy Small Mover",
+		typeVolatileCool:  "Volatile Cooling Item",
+		typeUntrustedSpr:  "Untrusted Wide Spread",
+	} {
+		if _, err := app.db.ExecContext(ctx,
+			`INSERT INTO sde_types (type_id, name, group_id, published) VALUES ($1, $2, 18, 1)
+			 ON CONFLICT (type_id) DO UPDATE SET name = excluded.name`, id, name); err != nil {
+			t.Fatalf("seed sde_type %d: %v", id, err)
+		}
+	}
+
+	now := time.Now().UTC()
+	seed := func(id int64, mark, markUncon, ask, bid, flow float64, conf string, nearOrders int64,
+		isk7, orders7, vol7, vol30, maTrend, holdDays, spreadProfit, spreadPct, vol30d float64,
+		confirmedHubs int64, chg1, chg7, chg30, swing30 float64, signal string) {
+		t.Helper()
+		if _, err := app.db.ExecContext(ctx, `
+			INSERT INTO market_item_prices (
+				region_id, type_id, buy, sell, mark, raw_best_buy, raw_best_sell,
+				h_sell, h_buy, h_mid, flow_alpha, sell_trust, buy_trust,
+				sell_near_orders, buy_near_orders, daily_volume_14d, confidence, source,
+				mark_unconstrained, ask_best, bid_best, updated_at
+			) VALUES (
+				$1, $2, $6, $5, $3, $6, $5,
+				$5, $6, $3, $7, 1, 1,
+				$9, $9, $11, $8, 'test',
+				$4, $5, $6, $10
+			)`,
+			forge, id, mark, markUncon, ask, bid, flow, conf, nearOrders, now, vol7); err != nil {
+			t.Fatalf("seed price %d: %v", id, err)
+		}
+		if _, err := app.db.ExecContext(ctx, `
+			INSERT INTO market_region_stats (region_id, type_id, sell_orders, sell_far, isk_traded_7d, avg_orders_7d, avg_vol_7d, avg_vol_30d,
+				ma_trend_pct, mover_hold_days, daily_spread_profit, spread_pct, volatility_30d, confirmed_hubs, updated_at, swept_at)
+			VALUES ($1, $2, 12, 0, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
+			forge, id, isk7, orders7, vol7, vol30, maTrend, int64(holdDays), spreadProfit, spreadPct, vol30d, confirmedHubs, now); err != nil {
+			t.Fatalf("seed stat %d: %v", id, err)
+		}
+		if _, err := app.db.ExecContext(ctx, `
+			INSERT INTO market_value_moves (region_id, type_id, chg_1d, chg_7d, chg_30d, swing_30d, signal, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			forge, id, chg1, chg7, chg30, swing30, signal, now); err != nil {
+			t.Fatalf("seed move %d: %v", id, err)
+		}
+	}
+
+	// Steady Backed: 6% 7d move, 1% swing (floored to 2%), 2B ISK/day, Supported, multi-hub, clean flow.
+	// Also has capped mark=1000 vs mark_unconstrained=1250 to verify unconstrained display.
+	seed(typeSteadyBacked, 1000, 1250, 1300, 1200, 0.60, "high", 10,
+		2_000_000_000, 80, 1_600_000, 1_200_000, 6.0, 6, 50_000_000, 7.7, 1.0,
+		2, 2.0, 6.0, 10.0, 1.0, "Supported")
+	// Steady Stretched: identical to Steady Backed except Stretched signal and single-hub + buy-dump flow.
+	seed(typeSteadyStretch, 1250, 1250, 1300, 1200, 0.15, "high", 10,
+		2_000_000_000, 80, 1_600_000, 1_200_000, 6.0, 6, 40_000_000, 7.7, 1.0,
+		0, 2.0, 6.0, 10.0, 1.0, "Stretched")
+	// Noisy Small: 18% 7d move, 15% swing, 150M ISK/day -> lower vol-normalized + liquidity score than Steady Backed.
+	seed(typeNoisySmall, 500, 500, 520, 480, 0.50, "high", 8,
+		150_000_000, 30, 300_000, 200_000, 12.0, 5, 10_000_000, 7.7, 15.0,
+		0, 1.0, 18.0, 25.0, 15.0, "Supported")
+	// Volatile Cooling: 22% swing, but 7d vol (100k) < 30d vol (150k) -> should still appear on volatile confirmed.
+	seed(typeVolatileCool, 2000, 2000, 2100, 1900, 0.50, "high", 6,
+		500_000_000, 40, 100_000, 150_000, 4.0, 4, 20_000_000, 9.5, 22.0,
+		1, 3.0, 8.0, 12.0, 22.0, "Supported")
+	// Untrusted Wide Spread: huge daily_spread_profit, but confidence='low' and sell_near_orders=0 -> gated out of spread_profit.
+	seed(typeUntrustedSpr, 10000, 10000, 12000, 8000, 0.50, "low", 0,
+		300_000_000, 20, 30_000, 20_000, 5.0, 5, 900_000_000, 33.3, 4.0,
+		0, 1.0, 5.0, 8.0, 4.0, "Supported")
+
+	if _, err := q.MergeMarketMoversRankedForRegion(ctx, db.MergeMarketMoversRankedForRegionParams{
+		RegionID: forge, Now: now,
+	}); err != nil {
+		t.Fatalf("MergeMarketMoversRankedForRegion: %v", err)
+	}
+	if err := q.UpsertMarketMoversStamp(ctx, db.UpsertMarketMoversStampParams{
+		RegionID: forge, RankedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertMarketMoversStamp: %v", err)
+	}
+
+	// 1) Confirmed rising 7d: Steady Backed outranks both Steady Stretched (0.7x) and Noisy Small (vol-normalized + liq).
+	// Also verify unconstrained mark (1,250.00 ISK) is rendered instead of capped 1,000.00 ISK.
+	rec := get(app, nil, "/market/trends/")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /market/trends/ = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	idxBacked := strings.Index(body, "Steady Backed Staple")
+	idxStretched := strings.Index(body, "Steady Stretched Staple")
+	idxNoisy := strings.Index(body, "Noisy Small Mover")
+	if idxBacked < 0 || idxStretched < 0 || idxNoisy < 0 {
+		t.Fatalf("missing expected rows in confirmed rising")
+	}
+	if !(idxBacked < idxStretched && idxBacked < idxNoisy) {
+		t.Errorf("ranking order wrong: backed=%d stretched=%d noisy=%d", idxBacked, idxStretched, idxNoisy)
+	}
+	mustContain(t, "unconstrained mark display", body, "1,250.00 ISK")
+
+	// 2) Signal, multi-hub, and buy-dump filters.
+	recFilt := get(app, nil, "/market/trends/?signal=Supported&hubs=multi&flow=clean")
+	if recFilt.Code != http.StatusOK {
+		t.Fatalf("GET filtered trends = %d", recFilt.Code)
+	}
+	filtBody := recFilt.Body.String()
+	mustContain(t, "filtered trends", filtBody, "Steady Backed Staple", "Signal: Supported", "Multi-hub only", "Buy-dump hidden")
+	if strings.Contains(filtBody, "Steady Stretched Staple") || strings.Contains(filtBody, "Noisy Small Mover") {
+		t.Errorf("filtered trends leaked excluded rows")
+	}
+
+	// 3) Volatile confirmed includes Volatile Cooling even though avg_vol_7d < avg_vol_30d,
+	//    omits spread_profit from Rank by, and falls back from spread_profit to confirmed.
+	recVol := get(app, nil, "/market/trends/?mode=volatile&sort=spread_profit")
+	if recVol.Code != http.StatusOK {
+		t.Fatalf("GET volatile trends = %d", recVol.Code)
+	}
+	volBody := recVol.Body.String()
+	mustContain(t, "volatile confirmed", volBody, "Volatile Cooling Item", "Volume-confirmed move")
+	if strings.Contains(volBody, `value="spread_profit"`) {
+		t.Errorf("volatile mode should omit spread_profit from Rank by select")
+	}
+	if strings.Contains(volBody, "7d vol &gt;= 30d") || strings.Contains(volBody, "7d vol >= 30d") {
+		t.Errorf("volatile mode should not show 7d vol >= 30d chip")
+	}
+
+	// 4) Volatile + raw_pct keeps Volatility (30d) column visible.
+	recVolRaw := get(app, nil, "/market/trends/?mode=volatile&sort=raw_pct")
+	if recVolRaw.Code != http.StatusOK {
+		t.Fatalf("GET volatile raw_pct = %d", recVolRaw.Code)
+	}
+	mustContain(t, "volatile raw_pct", recVolRaw.Body.String(), "Volatility (30d)", "22.0%")
+
+	// 5) ISK move on period=1 displays ISK move (1d) header and the 1d score (~39.22M for Steady Backed, not 7d ~113.21M).
+	recISK1 := get(app, nil, "/market/trends/?sort=isk_move&period=1")
+	if recISK1.Code != http.StatusOK {
+		t.Fatalf("GET isk_move 1d = %d", recISK1.Code)
+	}
+	mustContain(t, "isk_move 1d", recISK1.Body.String(), "ISK move (1d)", "39.22\u00a0M")
+
+	// 6) Spread profit gates out Untrusted Wide Spread and shows the Spread column.
+	recSpr := get(app, nil, "/market/trends/?sort=spread_profit")
+	if recSpr.Code != http.StatusOK {
+		t.Fatalf("GET spread_profit = %d", recSpr.Code)
+	}
+	sprBody := recSpr.Body.String()
+	mustContain(t, "spread_profit", sprBody, "Steady Backed Staple", ">Spread</th>", "7.7%")
+	if strings.Contains(sprBody, "Untrusted Wide Spread") {
+		t.Errorf("spread_profit leaked untrusted low-confidence item")
+	}
+
+	// 7) What changed hides Rank by, shows active period chip, and has fixed footnote.
+	recChg := get(app, nil, "/market/trends/?mode=changes&period=7")
+	if recChg.Code != http.StatusOK {
+		t.Fatalf("GET mode=changes = %d", recChg.Code)
+	}
+	chgBody := recChg.Body.String()
+	mustContain(t, "mode=changes", chgBody, "Last 7 days")
+	if strings.Contains(chgBody, `name="sort"`) {
+		t.Errorf("mode=changes should hide Rank by select")
+	}
+}

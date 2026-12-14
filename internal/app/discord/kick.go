@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	dc "evesynapse/internal/discord"
 	"evesynapse/internal/logging"
@@ -193,7 +194,7 @@ func (app *mod) discordKickPass(ctx context.Context, now time.Time) (removed int
 			}
 		}
 		if done {
-			if err := app.queries.SetDiscordGuildKickChecked(ctx, db.SetDiscordGuildKickCheckedParams{GuildID: guild.GuildID, KickCheckedAt: timeSet(now)}); err != nil {
+			if err := app.queries.SetDiscordGuildKickChecked(ctx, db.SetDiscordGuildKickCheckedParams{GuildID: guild.GuildID, KickCheckedAt: module.TimeSet(now)}); err != nil {
 				logging.Errorf("discord: note members of %s gone through: %v", guild.GuildID, err)
 			}
 		}

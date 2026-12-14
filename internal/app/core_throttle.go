@@ -28,10 +28,11 @@ import (
 // simulator, which runs the fitting engine on every edit: a burst of
 // 30, then one a second.
 const (
-	anonPagesPerMinute = 120
-	anonPagesBurst     = 60
-	anonSimPerMinute   = 60
-	anonSimBurst       = 30
+	anonPagesPerMinute     = 120
+	anonPagesBurst         = 60
+	anonSimPerMinute       = 60
+	anonSimBurst           = 30
+	anonThrottleMaxClients = 16384
 )
 
 // anonThrottle is a token bucket per client address.
@@ -67,6 +68,9 @@ func (t *anonThrottle) allow(key string) (bool, time.Duration) {
 	t.sweep(now)
 	b, ok := t.clients[key]
 	if !ok {
+		if len(t.clients) >= anonThrottleMaxClients {
+			t.evictOverflow(now)
+		}
 		b = &throttleBucket{tokens: t.burst, at: now}
 		t.clients[key] = b
 	}
@@ -83,6 +87,27 @@ func (t *anonThrottle) allow(key string) (bool, time.Duration) {
 	return false, wait
 }
 
+// peek reports whether key currently has at least one token available
+// without consuming a token or inserting a new bucket.
+func (t *anonThrottle) peek(key string) (bool, time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	b, ok := t.clients[key]
+	if !ok {
+		return true, 0
+	}
+	now := t.now()
+	tokens := b.tokens + now.Sub(b.at).Seconds()*t.perSecond
+	if tokens > t.burst {
+		tokens = t.burst
+	}
+	if tokens >= 1 {
+		return true, 0
+	}
+	wait := time.Duration((1 - tokens) / t.perSecond * float64(time.Second))
+	return false, wait
+}
+
 // sweep forgets addresses whose bucket has filled up again: they are
 // back where a new address starts. At most once a minute.
 func (t *anonThrottle) sweep(now time.Time) {
@@ -90,10 +115,49 @@ func (t *anonThrottle) sweep(now time.Time) {
 		return
 	}
 	t.lastSweep = now
+	t.sweepExpired(now)
+}
+
+func (t *anonThrottle) sweepExpired(now time.Time) {
 	full := time.Duration(t.burst / t.perSecond * float64(time.Second))
 	for key, b := range t.clients {
 		if now.Sub(b.at) >= full {
 			delete(t.clients, key)
+		}
+	}
+}
+
+// evictOverflow bounds t.clients to anonThrottleMaxClients by first
+// dropping expired buckets and, if still full, evicting the oldest entries.
+func (t *anonThrottle) evictOverflow(now time.Time) {
+	t.lastSweep = now
+	t.sweepExpired(now)
+	if len(t.clients) < anonThrottleMaxClients {
+		return
+	}
+	var oldestKey string
+	var oldestAt time.Time
+	for k, b := range t.clients {
+		if oldestKey == "" || b.at.Before(oldestAt) {
+			oldestKey, oldestAt = k, b.at
+		}
+	}
+	if oldestKey != "" {
+		delete(t.clients, oldestKey)
+	}
+	// If still at capacity, also evict a small batch of near-oldest
+	// entries so sustained unique-IP floods stay amortized O(1).
+	if len(t.clients) >= anonThrottleMaxClients-1 {
+		cutoff := oldestAt.Add(now.Sub(oldestAt) / 4)
+		evicted := 0
+		for k, b := range t.clients {
+			if !b.at.After(cutoff) {
+				delete(t.clients, k)
+				evicted++
+				if evicted >= 1024 {
+					break
+				}
+			}
 		}
 	}
 }

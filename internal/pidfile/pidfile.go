@@ -10,6 +10,7 @@ package pidfile
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,9 +73,25 @@ func Start() string {
 
 func write(candidates []string) string {
 	var lastErr error
+	data := []byte(strconv.Itoa(os.Getpid()) + "\n")
 	for _, path := range candidates {
-		if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
+		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			lastErr = errors.New("refusing to write pidfile through symlink")
+			continue
+		}
+		f, err := openNoFollow(path)
+		if err != nil {
 			lastErr = err
+			continue
+		}
+		_, werr := f.Write(data)
+		cerr := f.Close()
+		if werr != nil {
+			lastErr = werr
+			continue
+		}
+		if cerr != nil {
+			lastErr = cerr
 			continue
 		}
 		return path
@@ -109,13 +126,23 @@ func FindProcess(target string) (int, bool) {
 // A var so tests can supply their own lookup.
 var SystemdMainPID = systemdMainPID
 
+func findSystemBinary(paths ...string) (string, bool) {
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			return p, true
+		}
+	}
+	return "", false
+}
+
 func systemdMainPID(serviceName string) (int, bool) {
-	if _, err := exec.LookPath("systemctl"); err != nil {
+	systemctl, ok := findSystemBinary("/usr/bin/systemctl", "/bin/systemctl")
+	if !ok {
 		return 0, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "systemctl", "show", "-p", "MainPID", "--value", serviceName).Output()
+	out, err := exec.CommandContext(ctx, systemctl, "show", "-p", "MainPID", "--value", serviceName).Output()
 	if err != nil {
 		return 0, false
 	}
@@ -200,9 +227,19 @@ func Remove(path string) {
 	}
 }
 
+const maxPidfileBytes = 4096
+
 // read parses the PID recorded in path.
 func read(path string) (int, bool) {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return 0, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxPidfileBytes))
 	if err != nil {
 		return 0, false
 	}
@@ -261,7 +298,7 @@ func SignalRestart(pid int, pidfilePath string, timeout time.Duration) bool {
 			return true
 		}
 		if pidfilePath != "" {
-			if _, err := os.Stat(pidfilePath); os.IsNotExist(err) {
+			if _, err := os.Lstat(pidfilePath); os.IsNotExist(err) {
 				return true
 			}
 		}

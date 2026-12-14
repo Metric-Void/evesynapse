@@ -279,9 +279,11 @@ func Compute(g Graph, targets []Target, char CharTraining, attrs AttrSet, now ti
 			if level > w.level {
 				w.level = level
 			}
-			if direct && intent < w.intent {
-				w.intent = intent
+			if direct {
 				w.direct = true
+				if intent < w.intent {
+					w.intent = intent
+				}
 			}
 		}
 		if stack[skillID] {

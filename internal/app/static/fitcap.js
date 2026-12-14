@@ -6,76 +6,27 @@
 // draws, in the damage-at-range chart's popover look; fit.js calls
 // FitCap.refresh() after each re-simulate.
 var FitCap = (function () {
-  var SVGNS = "http://www.w3.org/2000/svg";
-  var dlg = null, body = null, opener = null, data = null, at = 0, runKey = "";
+  var C = window.FitChart;
+  var el = C.el, svg = C.svg, secs = C.secs, timeStep = C.timeStep;
+  var pop = null, dlg = null, body = null, data = null, at = 0, runKey = "";
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  function svg(tag, attrs) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
   function pct(v) { return (Math.round(v * 10) / 10).toLocaleString() + "%"; }
-  function secs(v) {
-    v = Math.round(v);
-    if (v < 60) return v + "s";
-    var s = v % 60;
-    return Math.floor(v / 60) + "m " + (s < 10 ? "0" : "") + s + "s";
-  }
 
   function build() {
-    dlg = el("dialog", "fit-range fit-cap");
-    dlg.setAttribute("popover", "manual");
-    dlg.setAttribute("aria-labelledby", "fit-cap-title");
-    var head = el("div", "fit-info-head");
-    var close = el("button", "modal-close", "\u00d7");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", function () { hide(true); });
-    var names = el("div", "fit-info-names");
-    var h = el("h2", null, "Capacitor over time");
-    h.id = "fit-cap-title";
-    names.appendChild(h);
-    names.appendChild(el("span", "fit-info-sub", "From full, every module cycling without a break"));
-    head.appendChild(names);
-    head.appendChild(close);
-    body = el("div", "fit-range-body");
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
-    if (window.ResizeObserver) new ResizeObserver(function () { if (isOpen()) render(); }).observe(body);
+    pop = C.createPopover({
+      className: "fit-range fit-cap",
+      titleId: "fit-cap-title",
+      title: "Capacitor over time",
+      subtitle: "From full, every module cycling without a break",
+      onResize: render
+    });
+    dlg = pop.dlg;
+    body = pop.body;
   }
 
-  function isOpen() { return !!dlg && dlg.matches(":popover-open"); }
-  function hide(refocus) {
-    if (!isOpen()) return;
-    dlg.hidePopover();
-    if (refocus !== false && opener && opener.isConnected && opener.focus) {
-      try { opener.focus({ preventScroll: true }); } catch (e) {}
-    }
-    opener = null;
-  }
-  function outside(box, ev) {
-    var t = ev.target;
-    if (!t || !box) return false;
-    if (t === box) {
-      if (typeof ev.clientX !== "number" || !box.getBoundingClientRect) return false;
-      var r = box.getBoundingClientRect();
-      if (!r.width && !r.height) return false;
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    }
-    return !box.contains(t);
-  }
-  function read() {
-    var stats = document.querySelector(".fit-stats[data-fit-cap]");
-    if (!stats) return null;
-    try { return JSON.parse(stats.getAttribute("data-fit-cap")); } catch (e) { return null; }
-  }
+  function isOpen() { return !!pop && pop.isOpen(); }
+  function hide(refocus) { if (pop) pop.hide(refocus); }
+  function read() { return C.readData("data-fit-cap"); }
   // run is the run on show: the one picked, else the first (with the
   // boosters, when the fit has any).
   function run() {
@@ -86,11 +37,9 @@ var FitCap = (function () {
     data = read();
     if (!data || !data.runs || !data.runs.length) return;
     if (!dlg) build();
-    if (!dlg.showPopover) return;
-    opener = from || document.activeElement;
     runKey = data.runs[0].key;
     at = data.t.length - 1;
-    if (!isOpen()) dlg.showPopover();
+    if (!pop.show(from)) return;
     render();
     var first = body.querySelector(".fit-range-svg");
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
@@ -103,11 +52,7 @@ var FitCap = (function () {
     render();
   }
 
-  var TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600];
-  function timeStep(span) {
-    for (var i = 0; i < TIME_STEPS.length; i++) if (span / 4 <= TIME_STEPS[i]) return TIME_STEPS[i];
-    return 600;
-  }
+
 
   function summary(r) {
     if (r.key === "recharge") {
@@ -211,25 +156,6 @@ var FitCap = (function () {
     place(Math.min(at, n - 1));
   }
 
-  document.addEventListener("click", function (ev) {
-    if (!isOpen()) return;
-    if (ev.target && ev.target.closest && ev.target.closest("[data-fit-cap-open]")) return;
-    // A tap outside only closes the window: it never also presses
-    // what lies behind it (a missed close on a touch screen).
-    if (outside(dlg, ev)) {
-      hide(false);
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-  }, true);
-  document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target.closest("[data-fit-cap-open]") : null;
-    if (!t) return;
-    ev.preventDefault();
-    open(t);
-  });
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && isOpen()) hide(true);
-  });
+  C.bindTriggers("[data-fit-cap-open]", function () { return dlg; }, isOpen, open, hide);
   return { open: open, refresh: refresh, close: hide };
 })();

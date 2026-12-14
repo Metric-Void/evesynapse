@@ -48,7 +48,7 @@
 
 {{/* A gate camp: who holds it, how many kills, since when and where.
      Found and stored by the map's threat layer (system_camps). */}}
-{{define "w-local-camp"}}<span class="ar-camp" title="Gate camp: {{.Group}}, {{.Kills}} kills, started {{.Began}}{{with .Where}}, {{.}}{{end}}">Gate camp: <a href="{{.Href}}">{{.Group}}</a>, {{.Kills}} kills, started {{.Began}}{{with .Where}}, {{.}}{{end}}</span>{{end}}
+{{define "w-local-camp"}}<span class="ar-camp" title="Gate camp: {{.Group}}, {{.Kills}} kills, started {{.Began}}{{with .Where}}, {{.}}{{end}}">Gate camp: {{if .Href}}<a href="{{.Href}}">{{.Group}}</a>{{else}}{{.Group}}{{end}}, {{.Kills}} kills, started {{.Began}}{{with .Where}}, {{.}}{{end}}</span>{{end}}
 
 {{/* One report's sentence, linking to its reading, and its age. */}}
 {{define "w-local-intel"}}<a class="ar-intel ar-{{.KindTone}}" href="/intel/workbench/{{.ID}}/">{{if .Text}}{{.Text}}{{else}}{{.KindLabel}}{{end}}</a>

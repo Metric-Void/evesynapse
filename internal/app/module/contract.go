@@ -82,10 +82,17 @@ type ScopeSelectorChar struct {
 // account's characters. The charselectormulti template reads
 // these fields. Nil when the page has no signed-in viewer.
 type ScopeSelector struct {
-	Label   string // "All characters", selected names, or "N characters"
-	All     bool
-	AllHref string // the reset: every character in scope
-	Chars   []ScopeSelectorChar
+	Label      string // "All characters", selected names, or "N characters"
+	All        bool
+	AllHref    string // the reset: every character in scope
+	Chars      []ScopeSelectorChar
+	FeeMode    bool // single-choice trade-fee picker (Active / Best / specific character)
+	ActiveOn   bool
+	ActiveName string
+	ActiveHref string
+	BestOn     bool
+	BestHref   string
+	Info       string // optional (i) hover text explaining what this tool calculates
 }
 
 // TradePricer resolves net-trade rates for one page render:
@@ -1317,12 +1324,6 @@ type Deps interface {
 	// bytes-served counter uses it with byte counts.
 	NoteActivityN(kind string, n int64)
 	ValuationPrices(ctx context.Context) map[int64]esi.MarketPrice
-	// KillmailLossValue is what a loss cost, in the killboard's own
-	// pricing: the kill's stored value when the killboard has priced
-	// it, else the same immutable Mark appraisal over the stored payload's lines
-	// (hull and every item destroyed or dropped). 0 when nothing
-	// prices.
-	KillmailLossValue(ctx context.Context, killmailID int64, payload string) float64
 	// SRPLossValue values a loss at current replacement cost (clamped Sell)
 	// and reports Source/Confidence and spike-clamp status for SRP review.
 	SRPLossValue(ctx context.Context, killmailID int64, payload string) SRPLossValuation
@@ -1333,8 +1334,6 @@ type Deps interface {
 	// blueprint copy or researched-original keys with full RAM and
 	// LOW_RAM_MODE=1 parity.
 	GetBlueprintPrices(ctx context.Context, keys []pricing.BlueprintKey) (map[pricing.BlueprintKey]pricing.ItemPrice, error)
-	// WalkBook executes a deterministic Layer 1 order-book walk for one item.
-	WalkBook(ctx context.Context, regionID, typeID int64, side string, qty int64) (pricing.BookWalkResult, error)
 	// WalkBooks executes deterministic Layer 1 order-book walks for a batch.
 	WalkBooks(ctx context.Context, regionID int64, side string, qtys map[int64]int64) (map[int64]pricing.BookWalkResult, error)
 	// HouseValues is each of typeIDs' price in the house order, with
@@ -1489,10 +1488,10 @@ type Deps interface {
 	// MarketRegionName names a region the market may show; false for any
 	// other region. MarketHubName names a trade hub or the global
 	// market, for pages that work only there; false for any other
-	// region. MarketHubRegion reports whether id is one of the trade
-	// hubs (the global market is not).
+	// region.
 	MarketRegionName(ctx context.Context, id int64) (string, bool)
 	MarketHubName(id int64) (string, bool)
+	// MarketHubRegion reports whether id is a trade hub, excluding the global market.
 	MarketHubRegion(id int64) bool
 	// MarketAllRegions lists every region the market sweeps for
 	// items: the trade hubs, then every other K-space region.
@@ -1699,10 +1698,8 @@ type Deps interface {
 	// RequireAdmin guards a route group for administrators.
 	RequireAdmin() func(http.Handler) http.Handler
 
-	// CorpActorFor is how an account acts for a corporation; UserCorps the
-	// corporations it has a character in, in the order of its characters.
+	// CorpActorFor is how an account acts for a corporation.
 	CorpActorFor(ctx context.Context, userID, corp int64) CorpActor
-	UserCorps(ctx context.Context, userID int64) []int64
 	// SendEVEMail sends an in-game mail from one of the account’s
 	// characters; ESIRefusalDetail says why the game refused one.
 	SendEVEMail(ctx context.Context, from db.Character, recipientID int64, recipientType, subject, body string, approvedCost int) error

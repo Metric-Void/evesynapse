@@ -8,7 +8,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	json "github.com/goccy/go-json"
@@ -24,6 +23,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 
+	"evesynapse/internal/app/module"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/netguard"
 )
@@ -471,11 +471,7 @@ func relinkModule(id string) (moduleDef, bool) {
 
 // newOAuthState returns 32 random bytes hex-encoded (64 chars).
 func newOAuthState() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
+	return module.NewOAuthState()
 }
 
 // newPKCEVerifier returns a fresh PKCE code_verifier (RFC 7636):

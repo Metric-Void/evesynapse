@@ -44,7 +44,7 @@ var Module = module.Module{
 		rows := make([]module.SitemapRow, 0, len(fits))
 		for _, f := range fits {
 			rows = append(rows, module.SitemapRow{
-				Path:       module.PublicFitsPath + "fit/" + idString(f.ID) + "/",
+				Path:       module.PublicFitsPath + "fit/" + module.IDString(f.ID) + "/",
 				LastMod:    f.UpdatedAt.Format("2006-01-02"),
 				ChangeFreq: "weekly",
 				Priority:   "0.7",

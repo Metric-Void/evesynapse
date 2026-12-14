@@ -27,7 +27,7 @@
 <div class="w-cols">
 <div class="w-rest">{{if .Latest}}{{template "w-kills-list" $}}{{end}}</div>
 {{with .Systems}}<div class="w-aside"><h4 class="w-sub">Where you kill most</h4>{{template "w-rank" .}}</div>{{end}}
-{{if .Battles}}<div class="w-aside"><h4 class="w-sub">Your recent battles</h4><ul class="kl-battles" data-w-fit>{{range .Battles}}<li><a href="{{.Href}}">{{.Where}}</a> <small>{{.When}}</small><span class="kl-battle-figs">{{.Kills}} killed, {{.Losses}} lost{{if .Outcome}} · {{.Outcome}}{{end}}</span></li>{{end}}</ul></div>{{end}}
+{{if .Battles}}<div class="w-aside"><h4 class="w-sub">Your recent battles</h4><ul class="kl-battles" data-w-fit>{{range .Battles}}<li>{{if .Href}}<a href="{{.Href}}">{{.Where}}</a>{{else}}{{.Where}}{{end}} <small>{{.When}}</small><span class="kl-battle-figs">{{.Kills}} killed, {{.Losses}} lost{{if .Outcome}} · {{.Outcome}}{{end}}</span></li>{{end}}</ul></div>{{end}}
 </div>
 {{else}}{{template "w-empty" .Empty}}{{end}}{{end}}</div>{{end}}
 
@@ -52,7 +52,7 @@
 {{/* The latest kills and losses (given the card); losses carry the bad
      edge. */}}
 {{define "w-kills-list"}}<ul class="kl-list" data-w-fit>{{range .Data.Latest}}<li class="{{if .Lost}}kl-loss{{end}}">
-  <a class="kl-ship" href="{{.Href}}">{{.Ship}}</a>
+  {{if .Href}}<a class="kl-ship" href="{{.Href}}">{{.Ship}}</a>{{else}}<span class="kl-ship">{{.Ship}}</span>{{end}}
   <span class="kl-value">{{if .Value}}{{.Value}}{{else}}<small>Not valued yet</small>{{end}}</span>
   <small class="kl-where">{{if .Lost}}Lost in {{else}}Killed in {{end}}{{systemLink .SystemID .System}}{{if .SecKnown}}<span class="sec-pill sec-{{.SecTier}}">{{.SecText}}</span>{{end}}</small>
   <small class="kl-ago" title="{{.At}}">{{.Ago}}</small>

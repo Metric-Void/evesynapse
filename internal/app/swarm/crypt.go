@@ -31,6 +31,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"evesynapse/internal/app/module"
 	"fmt"
 	"strings"
 )
@@ -74,7 +75,7 @@ func OpenSwarmMembers(sealed, secret string) ([]byte, error) {
 // base64 of a fresh random nonce followed by the ciphertext.
 // what names the operation in a nonce-source error.
 func sealUnder(key, raw []byte, prefix, what string) (string, error) {
-	aead, err := gcmForKey(key)
+	aead, err := module.GCMForKey(key)
 	if err != nil {
 		return "", err
 	}
@@ -103,7 +104,7 @@ func openUnder(sealed, prefix string, deriveKey func() ([]byte, error), fail str
 	if err != nil {
 		return nil, errors.New(fail)
 	}
-	aead, err := gcmForKey(key)
+	aead, err := module.GCMForKey(key)
 	if err != nil {
 		return nil, errors.New(fail)
 	}

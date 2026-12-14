@@ -4,9 +4,12 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/gob"
+	"fmt"
 	"github.com/klauspost/compress/gzip"
 	"io"
 )
+
+const maxModelBytes = 32 << 20 // 32 MiB uncompressed ceiling
 
 // modelFile is a model as it is saved: the labels, the transition
 // scores, and each feature's scores over the labels.
@@ -32,9 +35,30 @@ func Load(r io.Reader) (*Model, error) {
 		return nil, err
 	}
 	defer zr.Close()
+	lr := io.LimitReader(zr, maxModelBytes+1)
 	var f modelFile
-	if err := gob.NewDecoder(zr).Decode(&f); err != nil {
+	if err := gob.NewDecoder(lr).Decode(&f); err != nil {
 		return nil, err
+	}
+	if lr.(*io.LimitedReader).N <= 0 {
+		return nil, fmt.Errorf("inteltag: model exceeds %d bytes", maxModelBytes)
+	}
+	L := len(f.Labels)
+	if L == 0 {
+		return nil, fmt.Errorf("inteltag: model has no labels")
+	}
+	if len(f.Trans) != L+1 {
+		return nil, fmt.Errorf("inteltag: transition rows %d, want %d", len(f.Trans), L+1)
+	}
+	for i, row := range f.Trans {
+		if len(row) != L {
+			return nil, fmt.Errorf("inteltag: transition row %d has %d cols, want %d", i, len(row), L)
+		}
+	}
+	for k, w := range f.W {
+		if len(w) != L {
+			return nil, fmt.Errorf("inteltag: weight %q has %d cols, want %d", k, len(w), L)
+		}
 	}
 	return &Model{Labels: f.Labels, Trans: f.Trans, W: f.W}, nil
 }

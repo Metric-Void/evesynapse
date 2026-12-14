@@ -2,6 +2,7 @@
 {{define "pagetitle"}}<h1><span class="gt">Admin</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
+<div class="l-page">
 <p class="prose">Every change an admin made from these pages: account removals, the anonymous market switch and the other switches, notices, sync warming and SDE updates. Times are UTC.</p>
 
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
@@ -29,4 +30,5 @@
 {{if or .Newest .Older}}<p class="au-pages">{{if .Newest}}<a class="btn btn-quiet" href="{{.Newest}}">Newest</a>{{end}}{{if .Older}}<a class="btn btn-quiet" href="{{.Older}}">Older entries</a>{{end}}</p>{{end}}
 </section>
 {{end}}
+</div>
 {{end}}

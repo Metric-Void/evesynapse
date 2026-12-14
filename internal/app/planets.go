@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
@@ -458,12 +459,7 @@ func (app *Application) colonyLayoutRows(ctx context.Context, layout esi.PlanetL
 
 // displayPlanetType renders ESI's lowercase planet-type enum the
 // way the game capitalizes it.
-func displayPlanetType(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	return strings.ToUpper(raw[:1]) + raw[1:]
-}
+func displayPlanetType(raw string) string { return module.DisplayPlanetType(raw) }
 
 // piNotEnabled reports whether PI is dark for this character
 // because its login lacks the planetary scope: known recorded

@@ -221,3 +221,22 @@ func writeTestFile(t *testing.T, path string, data []byte, perm os.FileMode) {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }
+
+func TestPidfileWriteRefusesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, Name)
+	if err := os.Symlink(victim, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := write([]string{link}); got != "" {
+		t.Fatalf("write followed symlink and returned %q", got)
+	}
+	data, err := os.ReadFile(victim)
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("victim file was modified: %q, err=%v", string(data), err)
+	}
+}

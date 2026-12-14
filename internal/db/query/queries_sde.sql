@@ -43,6 +43,15 @@ WHERE type_id = $1;
 -- name: ListSDETopologyTypes :many
 SELECT type_id, name, group_id, market_group_id, published, description FROM sde_types
 ORDER BY type_id;
+-- name: ListSDETopologyGroups :many
+SELECT group_id, name, category_id FROM sde_groups
+ORDER BY group_id;
+-- name: ListSDETopologyMarketGroups :many
+SELECT market_group_id, parent_group_id, name, icon_id, has_types FROM sde_market_groups
+ORDER BY market_group_id;
+-- name: ListSDETopologyStations :many
+SELECT station_id, name, system_id, corporation_id FROM sde_stations
+ORDER BY station_id;
 -- The group each of some types is in, by name: a ship's class.
 -- name: ListTypeGroupNames :many
 SELECT t.type_id, g.name FROM sde_types t
@@ -71,10 +80,6 @@ WHERE station_id = $1;
 -- name: ListCelestialNames :many
 SELECT item_id, name FROM sde_celestials
 WHERE item_id = ANY(sqlc.arg(ids)::bigint[]);
--- name: ListSDEStationsBySystem :many
-SELECT station_id, name, system_id FROM sde_stations
-WHERE system_id = $1
-ORDER BY name;
 -- name: ListSDEStationsWithOwnerBySystem :many
 SELECT station_id, name, system_id, corporation_id FROM sde_stations
 WHERE system_id = $1

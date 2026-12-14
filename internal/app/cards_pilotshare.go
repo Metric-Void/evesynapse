@@ -255,7 +255,7 @@ func pilotSheetVersion(data, portrait string, icons []string, s card.Profile) st
 
 // pilotSecColor colours a pilot's security status the way the game
 // reads it (deep negative red, mild negative orange, high-sec blue),
-// adjusted for light mode and the active colour-blind palette.
+// adjusted for the active theme and colour-blind palette.
 func pilotSecColor(sec float64, theme, vision string) (c color.NRGBA) {
 	switch {
 	case sec <= -5:

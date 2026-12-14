@@ -15,9 +15,6 @@ import (
 	"net/http"
 	"os"
 
-	"crypto/aes"
-	"crypto/cipher"
-	"database/sql"
 	"fmt"
 	"github.com/go-chi/chi/v5"
 	"strconv"
@@ -110,24 +107,6 @@ func StateFor(deps module.Deps) *Mod {
 	}
 	v, _ := states.LoadOrStore(deps, &Mod{Deps: deps, Queries: deps.DB()})
 	return v.(*Mod)
-}
-
-// timeSet is a valid timestamp for a nullable column.
-func timeSet(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: true} }
-
-// characterSyncs reports whether a character is fetched: only healthy
-// links are; token_dead and owner_changed characters wait for a sign-in.
-func characterSyncs(ch db.Character) bool {
-	return ch.LinkState == "" || ch.LinkState == module.LinkStateOK
-}
-
-// gcmForKey is AES-256-GCM over a key.
-func gcmForKey(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
 }
 
 func percentOf(part, whole int64) string {
@@ -243,10 +222,11 @@ var Module = module.Module{
 		// signature-gated, the other endpoints bearer-gated by the
 		// shared secret. No session middleware: instances are not
 		// browsers.
-		r.Get("/swarm/members", h((*Mod).HandleSwarmMembers))
-		r.Post("/swarm/pull", h((*Mod).HandleSwarmPull))
-		r.Get("/swarm/warms", h((*Mod).HandleSwarmWarms))
-		r.Post("/swarm/seed/register", h((*Mod).HandleSwarmSeedRegister))
+		swarmAPI := r.With(swarmRateLimitMiddleware())
+		swarmAPI.Get("/swarm/members", h((*Mod).HandleSwarmMembers))
+		swarmAPI.Post("/swarm/pull", h((*Mod).HandleSwarmPull))
+		swarmAPI.Get("/swarm/warms", h((*Mod).HandleSwarmWarms))
+		swarmAPI.Post("/swarm/seed/register", h((*Mod).HandleSwarmSeedRegister))
 	},
 }
 

@@ -395,6 +395,45 @@ func (q *Queries) InsertLPSample(ctx context.Context, arg InsertLPSampleParams) 
 	return err
 }
 
+const listBestLPOfferValuesByCorps = `-- name: ListBestLPOfferValuesByCorps :many
+SELECT corporation_id, COALESCE(MAX(isk_per_lp_sell), 0)::float8 AS isk_per_lp, MAX(updated_at)::timestamptz AS as_of
+FROM lp_offer_values
+WHERE region_id = $1 AND corporation_id = ANY($2::bigint[])
+GROUP BY corporation_id
+`
+
+type ListBestLPOfferValuesByCorpsParams struct {
+	RegionID int64   `json:"region_id"`
+	Column2  []int64 `json:"column_2"`
+}
+
+type ListBestLPOfferValuesByCorpsRow struct {
+	CorporationID int64     `json:"corporation_id"`
+	IskPerLp      float64   `json:"isk_per_lp"`
+	AsOf          time.Time `json:"as_of"`
+}
+
+// Batched best current ISK per LP per corporation in a region.
+func (q *Queries) ListBestLPOfferValuesByCorps(ctx context.Context, arg ListBestLPOfferValuesByCorpsParams) ([]ListBestLPOfferValuesByCorpsRow, error) {
+	rows, err := q.db.Query(ctx, listBestLPOfferValuesByCorps, arg.RegionID, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBestLPOfferValuesByCorpsRow
+	for rows.Next() {
+		var i ListBestLPOfferValuesByCorpsRow
+		if err := rows.Scan(&i.CorporationID, &i.IskPerLp, &i.AsOf); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLPOfferRequirementsForOffer = `-- name: ListLPOfferRequirementsForOffer :many
 SELECT type_id, quantity FROM lp_offer_requirements
 WHERE corporation_id = $1 AND offer_id = $2
