@@ -29,6 +29,7 @@ import (
 	"evesynapse/internal/app/scanner"
 	"evesynapse/internal/app/skillplans"
 	"evesynapse/internal/app/srp"
+	"evesynapse/internal/app/stockwatch"
 	"evesynapse/internal/app/swarm"
 	"evesynapse/internal/app/tradefinder"
 	"evesynapse/internal/app/tradeideas"
@@ -63,6 +64,7 @@ func init() {
 		leaderboard.Module,
 		restock.Module,
 		marketmaintenance.Module,
+		stockwatch.Module,
 		reprowatcher.Module,
 		orders.Module,
 		contracts.Module,

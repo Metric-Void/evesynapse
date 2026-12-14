@@ -1,0 +1,175 @@
+{{define "title"}}Stock Watch{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Stock Watch</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+{{$id := .Profile.ID}}
+<div class="l-page mk-maintenance">
+  {{if and .Notice (not .ImportOpen)}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+  {{if not $id}}
+  <section class="l-panel">
+    <h2 class="mk-title">Create a profile</h2>
+    <form method="post" class="mk-filters mk-add">
+      <label><small>Profile name</small><input name="name" maxlength="80" required placeholder="e.g. Production materials"></label>
+      <button class="btn" name="action" value="create">Create profile</button>
+    </form>
+  </section>
+  <section aria-labelledby="watch-profiles">
+    <h2 id="watch-profiles" class="mk-title">Profiles</h2>
+    {{if .Profiles}}
+    <div class="mk-profile-grid">
+      {{range .Profiles}}
+      <a class="l-panel mk-profile-card" href="/industry/stock-watch/?profile={{.ID}}">
+        <h3>{{.Name}}</h3>
+        <p class="muted">{{.Hangars}} {{if eq .Hangars 1}}hangar{{else}}hangars{{end}} · {{.Targets}} target {{if eq .Targets 1}}type{{else}}types{{end}}</p>
+      </a>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="prose">Create a profile to combine stock from personal and corporation hangars and copy missing items into EVE Multibuy.</p>
+    {{end}}
+  </section>
+  {{else}}
+  <a href="/industry/stock-watch/" class="btn btn-quiet">← All profiles</a>
+  <section class="l-panel">
+    <div class="mk-bar">
+      <h2 class="mk-title">{{.Profile.Name}}</h2>
+      <form method="post" class="inline-form mk-profile-delete" data-confirm="Delete {{.Profile.Name}} and all its hangars and targets?">
+        <input type="hidden" name="profile_id" value="{{$id}}">
+        <button class="btn btn-quiet btn-danger" name="action" value="delete">Delete profile</button>
+      </form>
+    </div>
+    <details>
+      <summary>Profile settings</summary>
+      <form method="post" class="mk-filters mk-add">
+        <input type="hidden" name="profile_id" value="{{$id}}">
+        <label><small>Profile name</small><input name="name" maxlength="80" required value="{{.Profile.Name}}"></label>
+        <button class="btn" name="action" value="rename">Save profile</button>
+      </form>
+    </details>
+  </section>
+  <section class="l-panel mk-results">
+    <h2 class="mk-title">Hangars <small>{{len .Sources}} selected</small></h2>
+    <p class="mk-note">Only items directly in these hangars count. Contents of containers and ships are excluded.</p>
+    {{if .Sources}}
+    <div class="tw"><table class="mk-table">
+      <thead><tr><th>Owner</th><th>Location</th><th>Hangar</th><th>Last sync</th><th></th></tr></thead>
+      <tbody>{{range .Sources}}
+        <tr><td>{{.Owner}}</td><td>{{.Location}}</td><td>{{if .DivisionName}}{{.DivisionName}}{{else}}Personal{{end}}</td>
+          <td{{if .Unavailable}} class="err"{{end}}>{{.Status}}</td>
+          <td><form method="post">
+            <input type="hidden" name="profile_id" value="{{$id}}">
+            <input type="hidden" name="owner" value="{{.Key}}">
+            <input type="hidden" name="location" value="{{.LocationID}}">
+            <input type="hidden" name="division" value="{{.Division}}">
+            <button class="btn btn-quiet" name="action" value="remove">Remove</button>
+          </form></td>
+        </tr>
+      {{end}}</tbody>
+    </table></div>
+    {{end}}
+    <details class="mk-add"{{if or (not .Sources) .Picker}} open{{end}}>
+      <summary>Add hangar</summary>
+      {{if .Owners}}
+      <form method="get" class="mk-filters mk-add">
+        <input type="hidden" name="profile" value="{{$id}}">
+        <label><small>Owner</small><select name="owner" required>
+          {{range .Owners}}<option value="{{.Key}}"{{if eq $.Picker .Key}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+        <button class="btn btn-quiet">Show locations</button>
+      </form>
+      {{else}}<p>Link a pilot with asset access to choose a hangar.</p>{{end}}
+      {{if .PickError}}<p class="err">{{.PickError}}</p>{{else if .Picker}}
+      <form method="post" class="mk-filters mk-add">
+        <input type="hidden" name="profile_id" value="{{$id}}">
+        <input type="hidden" name="owner" value="{{.Picker}}">
+        <label class="mk-wide"><small>Location for {{range .Owners}}{{if eq $.Picker .Key}}{{.Name}}{{end}}{{end}}</small>
+          <select name="location"{{if .Corporate}} required{{end}}>
+            <option value="">Choose a location</option>
+            {{range .Locations}}<option value="{{.Key}}">{{.Name}}</option>{{end}}
+          </select>
+        </label>
+        {{if .Corporate}}
+        <label><small>Division</small><select name="division" required>
+          <option value="">Choose a division</option>
+          {{range $n,$name := .Divisions}}{{if $n}}<option value="{{$n}}">{{$name}}</option>{{end}}{{end}}
+        </select></label>
+        {{else}}
+        <input type="hidden" name="division" value="0">
+        <label class="mk-wide"><small>Or enter an NPC station</small>
+          <span class="searchwrap">
+            <input type="search" name="station" placeholder="Station name or ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="watch-stations" aria-autocomplete="list" data-suggest="/industry/stock-watch/stations">
+            <ul class="suggest" id="watch-stations" role="listbox" hidden></ul>
+          </span>
+        </label>
+        {{end}}
+        <button class="btn" name="action" value="add">Add hangar</button>
+      </form>
+      {{if and .Corporate (not .Locations)}}<p>No corporation hangars found in this snapshot.</p>{{end}}
+      {{end}}
+    </details>
+  </section>
+  <section class="l-panel mk-results">
+    <div class="mk-bar">
+      <h2 class="mk-title">Stock targets <small>{{len .Rows}} types{{if .Complete}} · {{.ShortCount}} below target{{end}}</small></h2>
+      <div class="mk-export-actions">
+        <button type="button" class="btn btn-quiet" commandfor="watch-import-dialog" command="show-modal" aria-haspopup="dialog">Import Multibuy</button>
+        <button type="button" class="btn btn-quiet" data-copy data-copy-from="watch-targets"{{if not .Targets}} disabled{{end}}>Copy targets</button>
+        <button type="button" class="btn" data-copy data-copy-from="watch-short"{{if not .Shortfall}} disabled{{end}}>Copy shortfall</button>
+      </div>
+    </div>
+    {{if not .Sources}}<p class="muted">Add a hangar to calculate shortfalls.</p>
+    {{else if not .Complete}}<p class="err">Inventory incomplete. On hand shows only available hangars. Restore access or remove unavailable hangars to calculate shortfalls.</p>
+    {{else if .Rows}}<p class="muted">{{if not .ShortCount}}Fully stocked. {{end}}Oldest sync: {{.Oldest.UTC.Format "02 Jan 2006 15:04 UTC"}}.</p>{{end}}
+    {{if .Stale}}<p class="err">Some stock data is over two hours old. Check quantities before buying.</p>{{end}}
+    {{if .Unknown}}<p class="err">An item name is unavailable. Remove unknown items or wait for a catalog update to export.</p>{{end}}
+    <form method="post" class="mk-filters mk-add">
+      <input type="hidden" name="profile_id" value="{{$id}}">
+      <label class="mk-wide"><small>Item</small><span class="searchwrap">
+        <input type="search" name="item" required placeholder="Item name or type ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="watch-items" aria-autocomplete="list" data-suggest="/market/suggest">
+        <ul class="suggest" id="watch-items" role="listbox" hidden></ul>
+      </span></label>
+      <label><small>Target quantity</small><input type="number" name="qty" min="1" step="1" required></label>
+      <button class="btn" name="action" value="target">Set target</button>
+    </form>
+    {{if .Rows}}
+    <div class="tw"><table class="mk-table">
+      <thead><tr><th>Item</th><th>Target</th><th>On hand</th><th>Shortfall</th><th></th></tr></thead>
+      <tbody>{{range .Rows}}
+        <tr><td>{{.Name}}</td>
+          <td><form method="post" class="inline-form">
+            <input type="hidden" name="profile_id" value="{{$id}}">
+            <input type="hidden" name="type_id" value="{{.TypeID}}">
+            <input class="mk-target-quantity" type="number" name="qty" min="1" required aria-label="Target for {{.Name}}" value="{{.TargetQty}}">
+            <button class="btn btn-quiet" name="action" value="target">Save</button>
+          </form></td>
+          <td>{{.OnHand}}</td><td{{if .Short}} class="mk-gold"{{end}}>{{.Missing}}</td>
+          <td><form method="post">
+            <input type="hidden" name="profile_id" value="{{$id}}">
+            <input type="hidden" name="type_id" value="{{.TypeID}}">
+            <button class="btn btn-quiet" name="action" value="drop">Remove</button>
+          </form></td>
+        </tr>
+      {{end}}</tbody>
+    </table></div>
+    {{end}}
+    <pre hidden id="watch-targets">{{.Targets}}</pre>
+    <pre hidden id="watch-short">{{.Shortfall}}</pre>
+  </section>
+  <dialog id="watch-import-dialog" class="modal mk-import-dialog" aria-labelledby="watch-import-title"{{if .ImportOpen}} open{{end}}>
+    <div class="modal-head">
+      <h2 id="watch-import-title">Import Multibuy</h2>
+      <button type="button" class="modal-close" commandfor="watch-import-dialog" command="close" aria-label="Close">×</button>
+    </div>
+    {{if .ImportOpen}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
+    <form method="post">
+      <input type="hidden" name="action" value="import">
+      <input type="hidden" name="profile_id" value="{{$id}}">
+      <label for="watch-multibuy">Item name and quantity, one per line</label>
+      <textarea id="watch-multibuy" name="multibuy" rows="5" maxlength="24576" required autofocus placeholder="Tritanium 1000">{{.ImportText}}</textarea>
+      <p class="muted">Imported quantities are added to existing targets.</p>
+      <button class="btn" type="submit">Import items</button>
+    </form>
+  </dialog>
+  {{end}}
+</div>
+{{end}}

@@ -94,6 +94,24 @@ FROM (
 ) best
 ORDER BY region_id, type_id, is_buy_order;
 
+-- name: ListReproWatcherOrders :many
+-- Match RegionBests' band filter before limiting the regional snapshot.
+SELECT b.price, b.volume_remain, b.location_id, s.swept_at
+FROM market_book_orders b
+JOIN market_region_sweeps s ON s.region_id = b.region_id
+LEFT JOIN sde_stations st ON st.station_id = b.location_id
+LEFT JOIN structure_context sc ON sc.structure_id = b.location_id
+LEFT JOIN sde_systems sys ON sys.system_id = COALESCE(st.system_id, sc.system_id)
+WHERE b.region_id = sqlc.arg(region_id) AND b.type_id = sqlc.arg(type_id)
+  AND b.is_buy_order = sqlc.arg(is_buy_order)
+  AND (COALESCE(cardinality(sqlc.arg(securities)::text[]), 0) = 0 OR CASE
+    WHEN sys.security >= 0.5 THEN 'highsec'
+    WHEN sys.security >= 0.1 THEN 'lowsec'
+    WHEN sys.security IS NOT NULL THEN 'nullsec'
+    ELSE 'unknown' END = ANY(sqlc.arg(securities)::text[]))
+ORDER BY b.rank
+LIMIT 10;
+
 -- Per (region, type) the best sell and best buy among a set of
 -- selected locations, each side's winning location kept: the sweep
 -- distilled these from the full regional book, so a station's best

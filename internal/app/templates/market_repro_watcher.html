@@ -176,12 +176,12 @@
       <h2 id="rw-results" class="mk-title">Break-even by source</h2>
     </div>
     {{if $run}}
-    <p class="muted">Quoted as of {{$run.RunAt}} · {{$run.Candidates}} item types compared · outputs valued at Jita 4-4 <small>(value already holds tax; break-even also holds courier; profit = output valued at {{if eq $v.OutputSide "buy"}}buy{{else}}sell{{end}}, minus input valued at {{if eq $v.RawSide "buy"}}buy{{else}}sell{{end}})</small></p>
+    <p class="muted">Quoted as of {{$run.RunAt}} · {{$run.Candidates}} item types compared · outputs valued at Jita 4-4 <small>(Value/unit = output {{$v.OutputSide}} value after tax; break-even deducts courier; profit = break-even minus input {{$v.RawSide}} price; Profit % = profit ÷ Value/unit)</small></p>
     {{range $run.Notes}}<p class="muted" role="status">{{.}}</p>{{end}}
     {{if $run.Truncated}}<p class="muted">Only the best {{$run.Total}} matches are listed.</p>{{end}}
     {{if $run.Rows}}
     <div class="tw">
-      <table class="mk-table rw-table" data-sortable>
+      <table class="mk-table rw-table" data-sortable data-bands="{{range $v.Securities}}{{if .Checked}}{{.Key}} {{end}}{{end}}" data-places="{{range $v.Locations}}{{.ID}} {{end}}">
         <caption class="visually-hidden">Reprocessed value against raw prices, per unit of input</caption>
         <thead><tr>
           <th scope="col" class="card-title"><button type="button" data-sort-header>Item</button></th>
@@ -191,22 +191,35 @@
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Value/unit</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Break-even</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Profit/unit</button></th>
+          <th scope="col" class="mt-num"><button type="button" data-sort-header>Profit %</button></th>
         </tr></thead>
         <tbody>
         {{range $run.Rows}}
-          <tr{{if .Tooltip}} title="{{.Tooltip}}"{{end}}>
+          <tr data-type="{{.TypeID}}" data-region="{{.RegionID}}" data-heading="{{.Name}} · {{.RegionName}}"{{if .Tooltip}} title="{{.Tooltip}}"{{end}}>
             <td data-sort="{{.Name}}">{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}</td>
             <td>{{.RegionName}}</td>
-            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}"{{if .BuyPlace}} title="Best buy: {{.BuyPlace}}"{{end}}>{{.Buy}}</td>
-            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}"{{if .SellPlace}} title="Best sell: {{.SellPlace}}"{{end}}>{{.Sell}}</td>
+            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}" title="">{{if ne .Buy "—"}}<button type="button" class="rw-price" data-side="buy" data-place="{{.BuyPlace}}" aria-label="{{.Buy}} ISK · {{.Name}} regional buy orders">{{.Buy}}</button>{{else}}—{{end}}</td>
+            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}" title="">{{if ne .Sell "—"}}<button type="button" class="rw-price" data-side="sell" data-place="{{.SellPlace}}" aria-label="{{.Sell}} ISK · {{.Name}} regional sell orders">{{.Sell}}</button>{{else}}—{{end}}</td>
             <td class="mt-num">{{.Value}}</td>
             <td class="mt-num">{{.BreakEven}}</td>
             <td class="mt-num{{if .ProfitGood}} rw-good{{end}}" data-sort="{{.Profit}}"{{if .Flags}} title="{{range $i, $f := .Flags}}{{if $i}}; {{end}}{{$f}}{{end}}"{{end}}>{{.Profit}}{{if .Flags}} <span class="rw-flag" aria-hidden="true">⚑</span>{{end}}</td>
+            <td class="mt-num{{if .ProfitGood}} rw-good{{end}}">{{.ProfitPct}}</td>
           </tr>
         {{end}}
         </tbody>
       </table>
     </div>
+    <template id="rw-book-template">
+      <div class="rw-book" role="tooltip" id="rw-book">
+        <strong></strong>
+        <div class="rw-book-source"></div>
+        <div class="rw-book-status muted" aria-live="polite"></div>
+        <table data-nosort hidden>
+          <thead><tr><th>Station</th><th>Price (ISK)</th><th>Quantity</th><th>Total (ISK)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </template>
     {{if and $run (gt $run.Pages 1)}}
     <nav class="l-pager rw-pager" aria-label="Results pages">
       {{if gt $run.Page 1}}

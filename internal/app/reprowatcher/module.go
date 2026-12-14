@@ -29,6 +29,7 @@ var Module = module.Module{
 		p := page{deps: deps, queries: deps.DB()}
 		r.With(deps.RequireAuth()).Get(pageURL, p.show)
 		r.With(deps.RequireAuth()).Get(pageURL+"locations", p.suggestLocations)
+		r.With(deps.RequireAuth()).Get(pageURL+"orders", p.orders)
 		r.With(deps.RequireAuth()).Post(pageURL, p.submit)
 	},
 }

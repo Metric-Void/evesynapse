@@ -203,7 +203,11 @@ func (p *page) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if resolved > 0 && !slices.Contains(s.Locations, resolved) {
-			s.Locations = append(s.Locations, resolved)
+			if len(s.Locations) >= maxLocations {
+				reason = fmt.Sprintf("Remove a source place before adding another (limit: %d).", maxLocations)
+			} else {
+				s.Locations = append(s.Locations, resolved)
+			}
 		}
 		if resolved == 0 {
 			reason = note
@@ -269,7 +273,7 @@ func (p *page) renderForm(w http.ResponseWriter, r *http.Request, id int64, s se
 	}
 	view := p.view(ctx, s, cat, id, name, revision)
 	view.Demo = p.deps.SessionIsDemo(ctx)
-	out, err := p.run(ctx, s)
+	out, err := p.run(ctx, s, cat)
 	if err != nil {
 		p.failed(w, r, err)
 		return
@@ -421,7 +425,7 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	}
 	if s.AllRegions {
 		s.Regions = nil
-	} else if len(s.Regions) == 0 && len(s.Locations) == 0 {
+	} else if len(s.Regions) == 0 && len(s.Locations) == 0 && r.PostForm.Get("action") != "add_loc" {
 		return s, "Pick at least one source region or one source place."
 	}
 	p.normalizeSelection(r.Context(), &s)

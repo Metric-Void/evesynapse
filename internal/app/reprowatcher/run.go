@@ -60,6 +60,7 @@ const (
 // per one unit of the input item, pre-formatted.
 type resultRow struct {
 	TypeID     int64
+	RegionID   int64
 	Name       string
 	RegionName string
 	Buy, Sell  string
@@ -68,6 +69,7 @@ type resultRow struct {
 	Value      string
 	BreakEven  string
 	Profit     string
+	ProfitPct  string
 	ProfitGood bool
 	// BuyGood/Bad and SellGood/Bad colour the raw price cells:
 	// a source price under break-even is a profitable purchase,
@@ -137,12 +139,8 @@ type typeFigures struct {
 // bookKey identifies one item's quotes in one source region.
 type bookKey struct{ region, typeID int64 }
 
-func (p *page) run(ctx context.Context, s settings) (*runOutcome, error) {
+func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, error) {
 	out := &runOutcome{RunAt: time.Now().UTC().Format("Jan 2, 15:04 UTC")}
-	cat, err := loadCatalog(ctx, p.queries)
-	if err != nil {
-		return nil, err
-	}
 	regions := p.settingsRegions(ctx, s)
 	groupSel := cat.closure(s.Groups)
 	groupSet := make(map[int64]bool, len(groupSel))
@@ -278,7 +276,10 @@ func (p *page) run(ctx context.Context, s settings) (*runOutcome, error) {
 	}
 	jita := map[int64]db.ListReproWatcherStationBestsRow{}
 	if forgeFresh {
-		ids := sortedUnique(append(slices.Clone(typeIDs), materials...))
+		ids := materials
+		if s.CourierValuePct > 0 {
+			ids = sortedUnique(append(slices.Clone(typeIDs), materials...))
+		}
 		for _, chunk := range chunks(ids, quoteChunk) {
 			rows, err := p.queries.ListReproWatcherStationBests(ctx, db.ListReproWatcherStationBestsParams{
 				LocationID: jitaStation, TypeIds: chunk,
@@ -380,7 +381,7 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 	for _, c := range candidates {
 		byType[c.row.TypeID] = c
 	}
-	regionNames := make(map[int64]string, len(raws))
+	regionNames := make(map[int64]string)
 	regionName := func(id int64) string {
 		if name, ok := regionNames[id]; ok {
 			return name
@@ -411,6 +412,7 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		}
 	}
 	names := p.deps.CachedTypeNames(ctx, sortedUnique(named))
+	tooltips := make(map[int64]string)
 
 	rows := make([]resultRow, 0, len(raws))
 	for key, best := range raws {
@@ -426,7 +428,7 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 			continue // no quote on the side the player would trade
 		}
 		c := byType[key.typeID]
-		row := resultRow{TypeID: key.typeID, Name: c.row.Name, RegionName: regionName(key.region)}
+		row := resultRow{TypeID: key.typeID, RegionID: key.region, Name: c.row.Name, RegionName: regionName(key.region), ProfitPct: "—"}
 		row.Buy, row.BuyPlace = quoteCell(best.buy, place(best.buyLoc))
 		row.Sell, row.SellPlace = quoteCell(best.sell, place(best.sellLoc))
 		if fig.priced {
@@ -434,8 +436,8 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 			// for less than it is worth; above it, the trade
 			// loses. Zero (no quote on that side) colours nothing.
 			be := fig.calc.BreakEvenPerUnit
-			row.BuyGood, row.BuyBad = best.buy > 0 && best.buy < be, best.buy > be
-			row.SellGood, row.SellBad = best.sell > 0 && best.sell < be, best.sell > be
+			row.BuyGood, row.BuyBad = best.buy > 0 && best.buy < be, best.buy > 0 && best.buy > be
+			row.SellGood, row.SellBad = best.sell > 0 && best.sell < be, best.sell > 0 && best.sell > be
 		}
 		if !fig.priced {
 			row.Value, row.BreakEven, row.Profit = "—", "—", "—"
@@ -446,6 +448,9 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		row.Value = formatUnit(fig.calc.ValuePerUnit)
 		row.BreakEven = formatUnit(fig.calc.BreakEvenPerUnit)
 		row.Profit = formatUnit(profit)
+		if fig.calc.ValuePerUnit > 0 {
+			row.ProfitPct = fmt.Sprintf("%.2f%%", profit/fig.calc.ValuePerUnit*100)
+		}
 		row.ProfitGood = profit > 0
 		row.profit = profit
 		row.ranked = true
@@ -458,7 +463,10 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		if fig.calc.CourierIncomplete {
 			row.Flags = append(row.Flags, "courier % without a Jita buy")
 		}
-		row.Tooltip = p.tooltip(ctx, names, c, fig)
+		if _, ok := tooltips[key.typeID]; !ok {
+			tooltips[key.typeID] = tooltip(names, fig)
+		}
+		row.Tooltip = tooltips[key.typeID]
 		rows = append(rows, row)
 	}
 	if out.Ranked {
@@ -492,7 +500,7 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 // tooltip spells out one row's math in hover text: the efficiency
 // class it refined at, the lot's yields with the unpriced ones
 // flagged, and the per-unit value that produced the break-even.
-func (p *page) tooltip(ctx context.Context, names map[int64]string, c candidate, fig typeFigures) string {
+func tooltip(names map[int64]string, fig typeFigures) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s at %s%%. Reprocess unit: %s. Yield:",
 		fig.effKind, formatRate(fig.effPct), esi.FormatInt(fig.calc.Lot))

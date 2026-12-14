@@ -384,6 +384,69 @@ func (q *Queries) ListReproWatcherMarketMaterials(ctx context.Context, typeIds [
 	return items, nil
 }
 
+const listReproWatcherOrders = `-- name: ListReproWatcherOrders :many
+SELECT b.price, b.volume_remain, b.location_id, s.swept_at
+FROM market_book_orders b
+JOIN market_region_sweeps s ON s.region_id = b.region_id
+LEFT JOIN sde_stations st ON st.station_id = b.location_id
+LEFT JOIN structure_context sc ON sc.structure_id = b.location_id
+LEFT JOIN sde_systems sys ON sys.system_id = COALESCE(st.system_id, sc.system_id)
+WHERE b.region_id = $1 AND b.type_id = $2
+  AND b.is_buy_order = $3
+  AND (COALESCE(cardinality($4::text[]), 0) = 0 OR CASE
+    WHEN sys.security >= 0.5 THEN 'highsec'
+    WHEN sys.security >= 0.1 THEN 'lowsec'
+    WHEN sys.security IS NOT NULL THEN 'nullsec'
+    ELSE 'unknown' END = ANY($4::text[]))
+ORDER BY b.rank
+LIMIT 10
+`
+
+type ListReproWatcherOrdersParams struct {
+	RegionID   int64    `json:"region_id"`
+	TypeID     int64    `json:"type_id"`
+	IsBuyOrder int64    `json:"is_buy_order"`
+	Securities []string `json:"securities"`
+}
+
+type ListReproWatcherOrdersRow struct {
+	Price        float64   `json:"price"`
+	VolumeRemain int64     `json:"volume_remain"`
+	LocationID   int64     `json:"location_id"`
+	SweptAt      time.Time `json:"swept_at"`
+}
+
+// Match RegionBests' band filter before limiting the regional snapshot.
+func (q *Queries) ListReproWatcherOrders(ctx context.Context, arg ListReproWatcherOrdersParams) ([]ListReproWatcherOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listReproWatcherOrders,
+		arg.RegionID,
+		arg.TypeID,
+		arg.IsBuyOrder,
+		arg.Securities,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReproWatcherOrdersRow
+	for rows.Next() {
+		var i ListReproWatcherOrdersRow
+		if err := rows.Scan(
+			&i.Price,
+			&i.VolumeRemain,
+			&i.LocationID,
+			&i.SweptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReproWatcherProfiles = `-- name: ListReproWatcherProfiles :many
 
 SELECT id, user_id, name, revision, updated_at

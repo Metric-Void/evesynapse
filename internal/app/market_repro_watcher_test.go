@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -148,12 +149,33 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// is unpublished (no market group): its lingering 5,000-ISK Jita
 	// ask is no value at all, so that ore values at zero and is flagged.
 	_, body := get("")
+	mustContain(t, path, body, ">Profit %<", ">11.11%<", ">—</td>")
 	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">9<", ">1<", "Reprocess unit: 100. Yield: Tritanium ×90")
 	mustContain(t, path+" (off-market output)", body,
 		"Fixture Compressed Dreg Ore", "not on the market, zero value", "unpriced output")
 	if strings.Contains(tableBody(t, body), "Metropolis") {
 		t.Error("the default run is Forge-only and must not rank the outer region")
 	}
+
+	// The tooltip reads one side, filtering security before the ten-order cut.
+	exec(`INSERT INTO market_book_orders (region_id, type_id, is_buy_order, rank, price, location_id, volume_remain)
+		SELECT 10000002, $1, 0, n, 8+n, 60003760, 3 FROM generate_series(1, 12) n`, rwVeldspar)
+	const orders = "orders?region=10000002&type=90001&side="
+	_, book := get(orders + "sell&security=highsec")
+	var depth struct {
+		Orders []struct{ Station, Price, Quantity, Total string }
+	}
+	if err := json.Unmarshal([]byte(book), &depth); err != nil {
+		t.Fatal(err)
+	}
+	if len(depth.Orders) != 10 || depth.Orders[0].Price != "8.00" || depth.Orders[9].Price != "17.00" ||
+		depth.Orders[1].Quantity != "3" || depth.Orders[1].Total != "27.00" || !strings.Contains(depth.Orders[1].Station, "Jita") {
+		t.Fatalf("unexpected regional sell orders: %s", book)
+	}
+	_, book = get(orders + "buy&security=highsec")
+	mustContain(t, "buy book", book, `"price":"7.00"`)
+	_, book = get(orders + "sell&security=nullsec")
+	mustContain(t, "filtered book", book, `"orders":[]`)
 
 	// All regions on the buy side: Jita's 9-ISK buy prices the output
 	// at 4.5 per input unit and each region's highest raw buy is
@@ -166,7 +188,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("all-regions apply: status %d: %.600s", status, body)
 	}
-	mustContain(t, path+" (all regions)", body, "-0.5", "-2.5")
+	mustContain(t, path+" (all regions)", body, "-0.5", "-2.5", ">-11.11%<", ">-55.56%<")
 	rows := tableBody(t, body)
 	mustContain(t, path+" (all regions) rows", rows, "Metropolis", "The Forge")
 	if strings.Index(rows, "Metropolis") > strings.Index(rows, "The Forge") {
@@ -184,7 +206,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("apply: status %d: %.600s", status, body)
 	}
-	mustContain(t, path+" (tax run)", body, ">4.9<")
+	mustContain(t, path+" (tax run)", body, ">4.9<", ">-63.27%<")
 	if strings.Contains(tableBody(t, body), "Metropolis") {
 		t.Error("a Forge-only run must not rank outer-region rows")
 	}
@@ -220,17 +242,16 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		t.Fatalf("stale save: status %d: %.300s", status, body)
 	}
 
-	// Adding a source place from the form's box (exact NPC name, no
-	// JS): Usmoli's own station joins the search, and the Forge book
-	// already covers Jita.
+	// The first source can be a typed station, with no regions selected.
 	status, body, _ = post(url.Values{
-		"action": {"add_loc"}, "regions": {"10000042"}, "groups": {"54"},
+		"action": {"add_loc"}, "groups": {"54"},
 		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "ore_eff": {"50"}, "scrap_eff": {"50"}, "output_side": {"sell"}, "raw_side": {"sell"},
 		"new_location": {"Amamake Station"},
 	})
 	if status != http.StatusOK || !strings.Contains(body, `name="drop_location" value="`+strconv.FormatInt(rwAmamake, 10)) {
 		t.Fatalf("add_loc: status %d chip missing: %.800s", status, body)
 	}
+	mustContain(t, path+" (first station)", tableBody(t, body), ">-20.00%<")
 
 	// And its chip's × button forgets the place again.
 	status, body, _ = post(url.Values{
@@ -442,6 +463,8 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	exec(`UPDATE market_region_sweeps SET swept_at = $1 WHERE region_id = 10000002`, now.Add(-2*time.Hour))
 	_, body = get("")
 	mustContain(t, path+" (stale Jita)", body, "Jita 4-4 benchmark is stale")
+	_, book = get(orders + "sell&security=highsec")
+	mustContain(t, "stale book", book, `"orders":[]`)
 
 	// The location feed serves stations and structures in one shape.
 	{

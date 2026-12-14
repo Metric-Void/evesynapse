@@ -3397,6 +3397,7 @@
     { name: "My Jobs", url: "/industry/jobs/" },
     { name: "Mining Ledger", url: "/industry/mining/" },
     { name: "Build Planner", url: "/planner/" },
+    { name: "Stock Watch", url: "/industry/stock-watch/" },
     { name: "Reaction Screener", url: "/industry/reactions/" },
     { name: "Reaction Planner", url: "/industry/reactions/plan/" },
     { name: "My Structures", url: "/industry/structures/" },
@@ -7003,6 +7004,121 @@
   });
   initRwTrees(document); // the deferred script runs on the finished markup
   window.EveSynapseContent.onReady(function (root) { initRwTrees(root); });
+
+  // One regional order book at a time. Keep the filters from the rendered
+  // comparison even if the user has since edited the settings form.
+  var rwBooks = new WeakMap();
+  var rwAnchor, rwBook, rwTimer;
+  function rwCloseBook() {
+    clearTimeout(rwTimer);
+    if (!rwBook) return;
+    rwAnchor.removeAttribute("aria-describedby");
+    rwBook.remove();
+    rwBook = rwAnchor = null;
+  }
+  function rwPositionBook() {
+    var rect = rwAnchor.getBoundingClientRect();
+    // Clear the whole price so moving the pointer across it never covers it.
+    var leftSpace = rect.left - 16;
+    if (leftSpace >= 440) {
+      rwBook.style.maxWidth = leftSpace + "px";
+      rwBook.style.maxHeight = (window.innerHeight - 16) + "px";
+      rwBook.style.left = (rect.left - rwBook.offsetWidth - 8) + "px";
+      rwBook.style.top = Math.max(8, Math.min(window.innerHeight - rwBook.offsetHeight - 8,
+        rect.top + (rect.height - rwBook.offsetHeight) / 2)) + "px";
+      return;
+    }
+    // Narrow screens need the full viewport width for the order table.
+    var below = window.innerHeight - rect.bottom;
+    var above = rect.top;
+    var down = below >= above;
+    rwBook.style.maxHeight = Math.max(100, Math.max(below, above) - 16) + "px";
+    rwBook.style.left = Math.max(8, Math.min(window.innerWidth - rwBook.offsetWidth - 8,
+      rect.left + (rect.width - rwBook.offsetWidth) / 2)) + "px";
+    rwBook.style.top = (down ? rect.bottom + 6 : Math.max(8, rect.top - rwBook.offsetHeight - 6)) + "px";
+  }
+  function rwOpenBook(button) {
+    clearTimeout(rwTimer);
+    if (rwAnchor === button) return;
+    rwCloseBook();
+    var row = button.closest("tr");
+    var table = row.closest("table");
+    var side = button.dataset.side;
+    var book = document.getElementById("rw-book-template").content.firstElementChild.cloneNode(true);
+    var status = book.querySelector(".rw-book-status");
+    book.querySelector("strong").textContent = row.dataset.heading;
+    book.querySelector(".rw-book-source").textContent = "Quoted " + side + ": " + button.dataset.place;
+    status.textContent = "Loading regional orders…";
+    rwAnchor = button;
+    rwBook = book;
+    document.body.appendChild(book);
+    button.setAttribute("aria-describedby", book.id);
+    rwPositionBook();
+
+    var cached = rwBooks.get(button);
+    if (!cached || cached.until < Date.now()) {
+      var params = new URLSearchParams({ region: row.dataset.region, type: row.dataset.type, side: side });
+      table.dataset.bands.trim().split(/\s+/).forEach(function (band) { params.append("security", band); });
+      cached = {
+        until: Date.now() + 60000,
+        request: fetch("/market/repro-watcher/orders?" + params).then(function (response) {
+          if (!response.ok) throw new Error("Order book unavailable");
+          return response.json();
+        })
+      };
+      rwBooks.set(button, cached);
+    }
+    cached.request.then(function (data) {
+      if (rwBook !== book) return;
+      var selected = table.dataset.places.trim().split(/\s+/);
+      var body = book.querySelector("tbody");
+      data.orders.forEach(function (order) {
+        var tr = body.insertRow();
+        var picked = selected.includes(String(order.location));
+        if (picked) tr.className = "rw-selected";
+        tr.insertCell().textContent = (picked ? "★ " : "") + order.station;
+        tr.insertCell().textContent = order.price;
+        tr.insertCell().textContent = order.quantity;
+        tr.insertCell().textContent = order.total;
+      });
+      book.querySelector("table").hidden = !data.orders.length;
+      status.textContent = data.orders.length
+        ? "Top regional " + side + " orders · " + data.updated + (table.dataset.places ? " · ★ Selected station" : "")
+        : "No recent matching orders in the regional snapshot.";
+      rwPositionBook();
+    }).catch(function () {
+      rwBooks.delete(button);
+      if (rwBook !== book) return;
+      status.textContent = "Could not load regional orders. Try again.";
+      rwPositionBook();
+    });
+  }
+  document.addEventListener("pointerover", function (ev) {
+    if (ev.pointerType === "touch") return;
+    if (rwBook && rwBook.contains(ev.target)) clearTimeout(rwTimer);
+    if (!ev.target.matches(".rw-price")) return;
+    clearTimeout(rwTimer);
+    rwTimer = setTimeout(function () { rwOpenBook(ev.target); }, 160);
+  });
+  document.addEventListener("pointerout", function (ev) {
+    if (ev.pointerType === "touch") return;
+    if (ev.target.matches(".rw-price") || (rwBook && rwBook.contains(ev.target) && !rwBook.contains(ev.relatedTarget))) {
+      clearTimeout(rwTimer);
+      rwTimer = setTimeout(rwCloseBook, 160);
+    }
+  });
+  function rwActivatePrice(ev) {
+    if (ev.target.matches(".rw-price")) rwOpenBook(ev.target);
+    else if (rwBook && !rwBook.contains(ev.target)) rwCloseBook();
+  }
+  document.addEventListener("focusin", rwActivatePrice);
+  document.addEventListener("click", rwActivatePrice);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") rwCloseBook(); });
+  document.addEventListener("scroll", function (ev) {
+    if (rwBook && !rwBook.contains(ev.target)) rwCloseBook();
+  }, true);
+  window.addEventListener("resize", rwCloseBook);
+  document.addEventListener("evesynapse:content-will-swap", rwCloseBook);
 
   window.esLive = { mark: mark, settle: settle, drop: drop, reset: reset, flash: flash, pill: pill, stream: stream, seen: seen, retime: retime };
 })();

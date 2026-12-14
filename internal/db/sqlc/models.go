@@ -3372,6 +3372,26 @@ type StatsUsageMinute struct {
 	Errors     int64     `json:"errors"`
 }
 
+type StockWatchProfile struct {
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+}
+
+type StockWatchSource struct {
+	ProfileID  int64  `json:"profile_id"`
+	OwnerKind  string `json:"owner_kind"`
+	OwnerID    int64  `json:"owner_id"`
+	LocationID int64  `json:"location_id"`
+	Division   int32  `json:"division"`
+}
+
+type StockWatchTarget struct {
+	ProfileID int64 `json:"profile_id"`
+	TypeID    int64 `json:"type_id"`
+	TargetQty int64 `json:"target_qty"`
+}
+
 type StructureContext struct {
 	StructureID        int64     `json:"structure_id"`
 	OwnerCorporationID int64     `json:"owner_corporation_id"`

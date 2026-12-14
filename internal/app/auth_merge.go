@@ -86,6 +86,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "global_notice_dismissals", Column: "user_id", Key: []string{"notice_id"}},
 	{Table: "industry_facility_bonuses", Column: "user_id", Key: []string{"facility_id"}},
 	{Table: "market_maintenance_profiles", Column: "user_id"},
+	{Table: "stock_watch_profiles", Column: "user_id"},
 	{Table: "market_maintenance_books", Column: "user_id", Key: []string{"character_id", "market_id", "type_id"}},
 	{Table: "repro_watcher_profiles", Column: "user_id"},
 	{Table: "market_watchlist", Column: "user_id", Key: []string{"type_id", "region_id"}},

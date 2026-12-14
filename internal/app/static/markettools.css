@@ -214,6 +214,21 @@
 .rw-inline { display: flex; flex-direction: column; gap: 0.3rem; }
 .rw-card--on { border-color: var(--accent); }
 .rw-table td, .rw-table th { white-space: nowrap; }
+.rw-table:not(.cards-on) td:first-child { width: 20%; max-width: 15rem; }
+.rw-price { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: .25em; }
+.rw-book {
+  position: fixed; z-index: 1200; box-sizing: border-box; width: min(46rem, 100vw - 16px);
+  overflow: auto; padding: .85rem; border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: var(--panel); color: var(--text); box-shadow: 0 8px 32px #0008;
+  font-size: .85rem; line-height: 1.4;
+}
+.rw-book strong { font-size: 1rem; }
+.rw-book-source { margin: .2rem 0; }
+.rw-book table { margin-top: .5rem; width: 100%; border-collapse: collapse; font-size: .8rem; }
+.rw-book :is(th, td) { padding: .35rem .45rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; border-top: 1px solid var(--hairline); }
+.rw-book :is(th, td):first-child { text-align: left; white-space: normal; min-width: 10rem; }
+.rw-book th { color: var(--muted); }
+.rw-book .rw-selected { background: var(--row-hover); color: var(--gold); }
 .rw-good { color: var(--gold); }
 .rw-flag { color: var(--gold); }
 /* The results pager re-posts the settings form with its own page
