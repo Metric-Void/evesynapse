@@ -7029,8 +7029,8 @@
     var rect = rwAnchor.getBoundingClientRect();
     // Clear the whole price so moving the pointer across it never covers it.
     var leftSpace = rect.left - 16;
+    rwBook.style.setProperty("--rw-book-available-width", leftSpace >= 440 ? leftSpace + "px" : "100vw - 16px");
     if (leftSpace >= 440) {
-      rwBook.style.maxWidth = leftSpace + "px";
       rwBook.style.maxHeight = (window.innerHeight - 16) + "px";
       rwBook.style.left = (rect.left - rwBook.offsetWidth - 8) + "px";
       rwBook.style.top = Math.max(8, Math.min(window.innerHeight - rwBook.offsetHeight - 8,
@@ -7052,11 +7052,12 @@
     rwCloseBook();
     var row = button.closest("tr");
     var table = row.closest("table");
-    var side = button.dataset.side;
+    var output = Number(button.dataset.outputValue);
+    var breakEven = Number(button.dataset.breakEven);
     var book = document.getElementById("rw-book-template").content.firstElementChild.cloneNode(true);
     var status = book.querySelector(".rw-book-status");
     book.querySelector("strong").textContent = row.dataset.heading;
-    book.querySelector(".rw-book-source").textContent = "Quoted " + side + ": " + button.dataset.place;
+    book.querySelector(".rw-book-source").textContent = "Quoted sell: " + button.dataset.place;
     status.textContent = "Loading regional orders…";
     rwAnchor = button;
     rwBook = book;
@@ -7066,7 +7067,7 @@
 
     var cached = rwBooks.get(button);
     if (!cached || cached.until < Date.now()) {
-      var params = new URLSearchParams({ region: row.dataset.region, type: row.dataset.type, side: side });
+      var params = new URLSearchParams({ region: row.dataset.region, type: row.dataset.type, side: "sell" });
       table.dataset.bands.trim().split(/\s+/).forEach(function (band) { params.append("security", band); });
       cached = {
         until: Date.now() + 60000,
@@ -7089,10 +7090,12 @@
         tr.insertCell().textContent = order.price;
         tr.insertCell().textContent = order.quantity;
         tr.insertCell().textContent = order.total;
+        var profit = (breakEven - order.unit_price) / output * 100;
+        tr.insertCell().textContent = output > 0 && Number.isFinite(profit) ? profit.toFixed(2) + "%" : "—";
       });
       book.querySelector("table").hidden = !data.orders.length;
       status.textContent = data.orders.length
-        ? "Top regional " + side + " orders · " + data.updated + (table.dataset.places ? " · ★ Selected station" : "")
+        ? "Top regional sell orders · " + data.updated + (table.dataset.places ? " · ★ Selected station" : "")
         : "No recent matching orders in the regional snapshot.";
       rwPositionBook();
     }).catch(function () {

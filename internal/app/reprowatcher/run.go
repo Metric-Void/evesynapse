@@ -59,18 +59,19 @@ const (
 // resultRow is one ranked (item, region) comparison. Every figure is
 // per one unit of the input item, pre-formatted.
 type resultRow struct {
-	TypeID     int64
-	RegionID   int64
-	Name       string
-	RegionName string
-	Buy, Sell  string
-	BuyPlace   string
-	SellPlace  string
-	Value      string
-	BreakEven  string
-	Profit     string
-	ProfitPct  string
-	ProfitGood bool
+	TypeID                      int64
+	RegionID                    int64
+	Name                        string
+	RegionName                  string
+	Buy, Sell                   string
+	BuyPlace                    string
+	SellPlace                   string
+	Value                       string
+	BreakEven                   string
+	Profit                      string
+	ProfitPct                   string
+	ProfitGood                  bool
+	OutputValue, BreakEvenValue float64
 	// BuyGood/Bad and SellGood/Bad colour the raw price cells:
 	// a source price under break-even is a profitable purchase,
 	// over it a losing one; no quote or no break-even colours
@@ -445,6 +446,8 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 			continue
 		}
 		profit := fig.calc.BreakEvenPerUnit - raw
+		row.OutputValue = fig.calc.ValuePerUnit
+		row.BreakEvenValue = fig.calc.BreakEvenPerUnit
 		row.Value = formatUnit(fig.calc.ValuePerUnit)
 		row.BreakEven = formatUnit(fig.calc.BreakEvenPerUnit)
 		row.Profit = formatUnit(profit)

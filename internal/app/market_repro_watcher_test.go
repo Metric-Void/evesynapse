@@ -163,12 +163,15 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	const orders = "orders?region=10000002&type=90001&side="
 	_, book := get(orders + "sell&security=highsec")
 	var depth struct {
-		Orders []struct{ Station, Price, Quantity, Total string }
+		Orders []struct {
+			Station, Price, Quantity, Total string
+			UnitPrice                       float64 `json:"unit_price"`
+		}
 	}
 	if err := json.Unmarshal([]byte(book), &depth); err != nil {
 		t.Fatal(err)
 	}
-	if len(depth.Orders) != 10 || depth.Orders[0].Price != "8.00" || depth.Orders[9].Price != "17.00" ||
+	if len(depth.Orders) != 10 || depth.Orders[0].Price != "8.00" || depth.Orders[0].UnitPrice != 8 || depth.Orders[9].Price != "17.00" ||
 		depth.Orders[1].Quantity != "3" || depth.Orders[1].Total != "27.00" || !strings.Contains(depth.Orders[1].Station, "Jita") {
 		t.Fatalf("unexpected regional sell orders: %s", book)
 	}

@@ -10,11 +10,12 @@ import (
 )
 
 type orderView struct {
-	LocationID int64  `json:"location"`
-	Station    string `json:"station"`
-	Price      string `json:"price"`
-	Quantity   string `json:"quantity"`
-	Total      string `json:"total"`
+	LocationID int64   `json:"location"`
+	Station    string  `json:"station"`
+	Price      string  `json:"price"`
+	UnitPrice  float64 `json:"unit_price"`
+	Quantity   string  `json:"quantity"`
+	Total      string  `json:"total"`
 }
 
 // The hover book is always regional, even for a station-only quote.
@@ -52,6 +53,7 @@ func (p *page) orders(w http.ResponseWriter, r *http.Request) {
 				LocationID: row.LocationID,
 				Station:    p.deps.StationRef(ctx, memo, row.LocationID).Name,
 				Price:      esi.FormatISK(row.Price),
+				UnitPrice:  row.Price,
 				Quantity:   esi.FormatInt(row.VolumeRemain),
 				Total:      esi.FormatISK(row.Price * float64(row.VolumeRemain)),
 			})

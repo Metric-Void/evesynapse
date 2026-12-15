@@ -198,8 +198,8 @@
           <tr data-type="{{.TypeID}}" data-region="{{.RegionID}}" data-heading="{{.Name}} · {{.RegionName}}"{{if .Tooltip}} title="{{.Tooltip}}"{{end}}>
             <td data-sort="{{.Name}}">{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}</td>
             <td>{{.RegionName}}</td>
-            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}" title="">{{if ne .Buy "—"}}<button type="button" class="rw-price" data-side="buy" data-place="{{.BuyPlace}}" aria-label="{{.Buy}} ISK · {{.Name}} regional buy orders">{{.Buy}}</button>{{else}}—{{end}}</td>
-            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}" title="">{{if ne .Sell "—"}}<button type="button" class="rw-price" data-side="sell" data-place="{{.SellPlace}}" aria-label="{{.Sell}} ISK · {{.Name}} regional sell orders">{{.Sell}}</button>{{else}}—{{end}}</td>
+            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}"{{if .BuyPlace}} title="Best buy: {{.BuyPlace}}"{{end}}>{{.Buy}}</td>
+            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}" title="">{{if ne .Sell "—"}}<button type="button" class="rw-price" data-place="{{.SellPlace}}" data-output-value="{{.OutputValue}}" data-break-even="{{.BreakEvenValue}}" aria-label="{{.Sell}} ISK · {{.Name}} regional sell orders">{{.Sell}}</button>{{else}}—{{end}}</td>
             <td class="mt-num">{{.Value}}</td>
             <td class="mt-num">{{.BreakEven}}</td>
             <td class="mt-num{{if .ProfitGood}} rw-good{{end}}" data-sort="{{.Profit}}"{{if .Flags}} title="{{range $i, $f := .Flags}}{{if $i}}; {{end}}{{$f}}{{end}}"{{end}}>{{.Profit}}{{if .Flags}} <span class="rw-flag" aria-hidden="true">⚑</span>{{end}}</td>
@@ -215,7 +215,7 @@
         <div class="rw-book-source"></div>
         <div class="rw-book-status muted" aria-live="polite"></div>
         <table data-nosort hidden>
-          <thead><tr><th>Station</th><th>Price (ISK)</th><th>Quantity</th><th>Total (ISK)</th></tr></thead>
+          <thead><tr><th>Station</th><th>Price (ISK)</th><th>Quantity</th><th>Total (ISK)</th><th>Profit %</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
