@@ -128,18 +128,21 @@
         <input type="search" name="item" required placeholder="Item name or type ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="watch-items" aria-autocomplete="list" data-suggest="/market/suggest">
         <ul class="suggest" id="watch-items" role="listbox" hidden></ul>
       </span></label>
-      <label><small>Target quantity</small><input type="number" name="qty" min="1" step="1" required></label>
+      <label><small>Target quantity</small><input type="text" inputmode="numeric" name="qty" data-group-quantity required></label>
       <button class="btn" name="action" value="target">Set target</button>
     </form>
     {{if .Rows}}
     <div class="tw"><table class="mk-table">
       <thead><tr><th>Item</th><th>Target</th><th>On hand</th><th>Shortfall</th><th></th></tr></thead>
       <tbody>{{range .Rows}}
-        <tr><td>{{.Name}}</td>
+        <tr><td><span class="mk-item">
+            <img src="{{typeIcon .TypeID 32}}" alt="" width="24" height="24" loading="lazy" data-fallback-src="/static/img/item.svg">
+            <span>{{.Name}}</span>
+          </span></td>
           <td><form method="post" class="inline-form">
             <input type="hidden" name="profile_id" value="{{$id}}">
             <input type="hidden" name="type_id" value="{{.TypeID}}">
-            <input class="mk-target-quantity" type="number" name="qty" min="1" required aria-label="Target for {{.Name}}" value="{{.TargetQty}}">
+            <input class="mk-target-quantity" type="text" inputmode="numeric" name="qty" data-group-quantity required aria-label="Target for {{.Name}}" value="{{.Target}}">
             <button class="btn btn-quiet" name="action" value="target">Save</button>
           </form></td>
           <td>{{.OnHand}}</td><td{{if .Short}} class="mk-gold"{{end}}>{{.Missing}}</td>

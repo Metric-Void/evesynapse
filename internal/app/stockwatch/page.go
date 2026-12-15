@@ -75,8 +75,8 @@ type source struct {
 }
 type row struct {
 	db.ListStockWatchTargetsRow
-	OnHand, Missing string
-	Short           bool
+	Target, OnHand, Missing string
+	Short                   bool
 }
 type view struct {
 	module.ShellData
@@ -270,7 +270,7 @@ func (v *view) report(targets []db.ListStockWatchTargetsRow, totals map[int64]in
 		}
 		multibuy.WriteLine(&all, t.Name, t.TargetQty)
 		qty := totals[t.TypeID]
-		r := row{ListStockWatchTargetsRow: t, OnHand: esi.FormatInt(qty), Missing: "—"}
+		r := row{ListStockWatchTargetsRow: t, Target: esi.FormatInt(t.TargetQty), OnHand: esi.FormatInt(qty), Missing: "—"}
 		if len(v.Sources) == 0 {
 			r.OnHand = "—"
 		}

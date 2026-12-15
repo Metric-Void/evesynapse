@@ -101,7 +101,11 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 						typ = t.TypeID
 					}
 				}
-				return saveTarget(ctx, q, user, id, typ, positive(form.Get("qty")))
+				qty, ok := multibuy.ParseQuantity(form.Get("qty"))
+				if !ok {
+					return invalid("Enter a positive whole quantity, with or without thousands separators.")
+				}
+				return saveTarget(ctx, q, user, id, typ, qty)
 			case "import":
 				rows, err := q.ListStockWatchTargets(ctx, db.ListStockWatchTargetsParams{ID: id, UserID: user})
 				if err != nil {

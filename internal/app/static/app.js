@@ -1179,6 +1179,15 @@
   onContentReady(initFolds);
   initFolds(document);
 
+  // Group whole quantities when the user leaves the field. Keep the digits
+  // as text so large values retain their exact precision.
+  document.addEventListener("focusout", function (ev) {
+    var input = ev.target;
+    if (!input.matches("input[data-group-quantity]")) return;
+    var text = input.value.trim();
+    if (/^\d+$/.test(text)) input.value = text.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  });
+
   // --- Confirmed forms ------------------------------------------
   // A form carrying data-confirm asks before it submits (CSP rules
   // out inline handlers). A submitting button (a form's secondary

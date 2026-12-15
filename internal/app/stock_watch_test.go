@@ -98,6 +98,10 @@ func TestStockWatchMixedProfile(t *testing.T) {
 		t.Fatalf("foreign delete: %d", status)
 	}
 	post(303, "target", url.Values{"item": {"Tritanium"}, "qty": {"500"}})
+	post(303, "target", url.Values{"type_id": {"34"}, "qty": {"926,640,000"}})
+	post(400, "target", url.Values{"type_id": {"34"}, "qty": {"92,66,400"}})
+	check(`value="926,640,000"`, "Tritanium\t926640000", `data-fallback-src="/static/img/item.svg"`)
+	post(303, "target", url.Values{"type_id": {"34"}, "qty": {"500"}})
 	post(400, "add", url.Values{"owner": {"character:90000003"}, "division": {"0"}, "location": {"60003760"}})
 	post(400, "add", url.Values{"owner": {"corporation:98000001"}, "division": {"8"}, "location": {"60003760"}})
 	post(303, "import", url.Values{"multibuy": {"Tritanium 300\nTritanium\t200"}})

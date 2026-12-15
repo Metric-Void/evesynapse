@@ -19,6 +19,13 @@ const MaxBytes = 24576
 
 var multibuyQuantity = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$`)
 
+// ParseQuantity accepts a positive whole quantity with optional thousands separators.
+func ParseQuantity(text string) (int64, bool) {
+	text = strings.TrimSpace(text)
+	qty, err := strconv.ParseInt(strings.ReplaceAll(text, ",", ""), 10, 64)
+	return qty, err == nil && qty > 0 && multibuyQuantity.MatchString(text)
+}
+
 type multibuyLine struct {
 	name string
 	qty  int64
@@ -42,9 +49,8 @@ func parseMultibuy(text string) ([]multibuyLine, error) {
 		if split < 0 {
 			return nil, fmt.Errorf("Line %d: enter an item name followed by a whole, positive quantity.", i+1)
 		}
-		token := strings.TrimSpace(line[split:])
-		qty, err := strconv.ParseInt(strings.ReplaceAll(token, ",", ""), 10, 64)
-		if err != nil || qty <= 0 || !multibuyQuantity.MatchString(token) {
+		qty, ok := ParseQuantity(line[split:])
+		if !ok {
 			return nil, fmt.Errorf("Line %d: enter an item name followed by a whole, positive quantity.", i+1)
 		}
 		items = append(items, multibuyLine{name: strings.TrimSpace(line[:split]), qty: qty, line: i + 1})
