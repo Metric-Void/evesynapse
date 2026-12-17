@@ -113,6 +113,19 @@
       <label for="st-sci"><small>Cost index % (wormholes)</small></label>
       <input id="st-sci" type="number" name="sci" inputmode="decimal" min="0" max="100" step="any" value="{{$v.Form.SCI}}" placeholder="From ESI">
     </div>
+    <div class="st-f st-f-num">
+      <label for="st-courier-isk"><small>Courier fee (ISK)</small></label>
+      <input id="st-courier-isk" type="number" name="courier_isk" inputmode="decimal" min="0" step="any" value="{{$v.Form.CourierISK}}">
+    </div>
+    <div class="st-f st-f-num">
+      <label for="st-courier-m3"><small>Per volume (m³)</small></label>
+      <input id="st-courier-m3" type="number" name="courier_m3" inputmode="decimal" min="0.000001" step="any" value="{{$v.Form.CourierM3}}">
+    </div>
+    <div class="st-f st-f-num">
+      <label for="st-courier-pct"><small>Plus % of Jita sell</small></label>
+      <input id="st-courier-pct" type="number" name="courier_pct" inputmode="decimal" min="0" step="any" value="{{$v.Form.CourierPct}}">
+    </div>
+    <p class="field-hint st-f-wide">Courier fees are saved for the pipeline planner; current planner costs do not include them.</p>
     <label class="st-check st-f-wide"><input type="checkbox" name="default" value="1"{{if $v.Form.Default}} checked{{end}}> Default for its planner</label>
     <p id="st-band-hint" class="field-hint st-f-wide">The security band comes from the system. Engineering complexes run anywhere; refineries cannot be saved in Highsec. Saving a corporation or linked structure shares its material bonus with Build Planner, Reactions and Profit Analysis.</p>
     <div class="st-f-wide st-form-act">

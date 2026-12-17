@@ -13,20 +13,23 @@ LEFT JOIN market_value_moves v ON v.region_id = s.region_id AND v.type_id = s.ty
 WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = ANY(sqlc.arg(type_ids)::bigint[]);
 -- name: ListUserIndustryFacilities :many
 SELECT id, user_id, name, structure_id, system_id, hull_type_id, activity, me_rig, te_rig,
-       facility_tax_pct, sci_override_pct, is_default, created_at, updated_at
+       facility_tax_pct, sci_override_pct, is_default, created_at, updated_at,
+       courier_isk, courier_m3, courier_jita_sell_pct
 FROM user_industry_facilities
 WHERE user_id = $1
 ORDER BY activity, is_default DESC, name, id
 LIMIT 200;
 -- name: InsertUserIndustryFacility :one
 INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
-                                      me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                      me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default,
+                                      courier_isk, courier_m3, courier_jita_sell_pct)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING id;
 -- name: UpdateUserIndustryFacility :exec
 UPDATE user_industry_facilities
 SET name = $3, structure_id = $4, system_id = $5, hull_type_id = $6, activity = $7, me_rig = $8, te_rig = $9,
-    facility_tax_pct = $10, sci_override_pct = $11, is_default = $12, updated_at = now()
+    facility_tax_pct = $10, sci_override_pct = $11, is_default = $12,
+    courier_isk = $13, courier_m3 = $14, courier_jita_sell_pct = $15, updated_at = now()
 WHERE id = $1 AND user_id = $2;
 -- name: ClearUserIndustryFacilityDefault :exec
 -- One default per activity: setting a new one clears the others.

@@ -476,6 +476,66 @@ ORDER BY alliance_id;
 -- ---------------------------------------------------------------------
 -- name: CountSDEBlueprints :one
 SELECT COUNT(*) FROM sde_blueprints;
+-- name: ListSDEIndustryModifiersForTypes :many
+SELECT type_id, activity, dimension, attribute_id, filter_id
+FROM sde_industry_modifiers
+WHERE type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY type_id, activity, dimension, attribute_id, filter_id;
+-- name: ListSDEIndustryEffectBonusesForTypes :many
+-- A modifier source names the modified attribute; the fitted rig's effect
+-- identifies the actual modifying attribute holding its percentage.
+-- The caller must compare against all source entries and reject missing,
+-- ambiguous or unsupported effects rather than assuming a zero bonus.
+SELECT source.type_id, source.activity, source.dimension, source.attribute_id,
+       source.filter_id, effect.effect_id, effect.modifying_attr,
+       effect.operation, attr.value
+FROM sde_industry_modifiers source
+JOIN sde_type_effects type_effect ON type_effect.type_id = source.type_id
+JOIN sde_effect_modifiers effect ON effect.effect_id = type_effect.effect_id
+    AND effect.modified_attr = source.attribute_id
+    AND effect.domain = 'structureID'
+JOIN sde_type_attributes attr ON attr.type_id = source.type_id
+    AND attr.attribute_id = effect.modifying_attr
+WHERE source.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY source.type_id, source.activity, source.dimension, source.attribute_id, source.filter_id, effect.effect_id;
+-- name: ListSDEIndustryFilters :many
+SELECT filter_id, name FROM sde_industry_filters ORDER BY filter_id;
+-- name: ListSDEIndustryFilterMembers :many
+SELECT filter_id, member_kind, member_id FROM sde_industry_filter_members
+ORDER BY filter_id, member_kind, member_id;
+-- name: ListSDEIndustryLinesForInstallations :many
+SELECT i.type_id, l.line_id, l.activity_id, l.name, l.base_material, l.base_time, l.base_cost
+FROM sde_industry_installation_lines i
+JOIN sde_industry_lines l ON l.line_id = i.line_id
+WHERE i.type_id = ANY(sqlc.arg(type_ids)::bigint[])
+ORDER BY i.type_id, l.line_id;
+-- name: ListSDEIndustryLineDetails :many
+SELECT line_id, member_kind, member_id, material_multiplier, time_multiplier, cost_multiplier
+FROM sde_industry_line_details
+WHERE line_id = ANY(sqlc.arg(line_ids)::bigint[])
+ORDER BY line_id, member_kind, member_id;
+-- name: ListSDETypeListMembers :many
+SELECT list_id, member_kind, member_id, excluded FROM sde_type_list_members
+WHERE list_id = ANY(sqlc.arg(list_ids)::bigint[])
+ORDER BY list_id, member_kind, member_id, excluded;
+-- name: ListSDEIndustryActivities :many
+SELECT activity_id, name, description FROM sde_industry_activities ORDER BY activity_id;
+-- name: ListSDECompressionMappings :many
+SELECT type_id, compressed_type_id FROM sde_compressible_types
+WHERE compressed_type_id = ANY(sqlc.arg(compressed_ids)::bigint[])
+ORDER BY compressed_type_id;
+-- name: ListSDESchematicRecipesForProducts :many
+-- Return every input and output for schematics making the requested types.
+-- Do not filter the outer join to outputs: the planner needs all ingredients.
+SELECT s.schematic_id, s.name, s.cycle_time, st.type_id, st.is_input, st.quantity
+FROM sde_schematics s
+JOIN sde_schematic_types st ON st.schematic_id = s.schematic_id
+WHERE EXISTS (
+    SELECT 1 FROM sde_schematic_types product
+    WHERE product.schematic_id = s.schematic_id AND NOT product.is_input
+      AND product.type_id = ANY(sqlc.arg(product_ids)::bigint[])
+)
+ORDER BY s.schematic_id, st.is_input DESC, st.type_id;
 -- name: ListSDEBlueprintProducts :many
 SELECT blueprint_type_id, product_type_id FROM sde_blueprints
 WHERE NOT is_reaction;
@@ -706,6 +766,18 @@ FROM sde_invention
 WHERE product_type_id = $1
 ORDER BY blueprint_type_id
 LIMIT 20;
+-- name: ListSDEInventionRecipesForProducts :many
+-- Relic origins need not themselves appear in sde_blueprints. Do not
+-- join to manufacturing blueprints or limit the number of alternatives.
+SELECT blueprint_type_id, product_type_id, runs, probability
+FROM sde_invention
+WHERE product_type_id = ANY(sqlc.arg(product_ids)::bigint[])
+ORDER BY product_type_id, blueprint_type_id;
+-- name: ListSDEInventionMaterialsForSources :many
+SELECT blueprint_type_id, material_type_id, quantity
+FROM sde_invention_materials
+WHERE blueprint_type_id = ANY(sqlc.arg(blueprint_ids)::bigint[])
+ORDER BY blueprint_type_id, material_type_id;
 -- name: ListSDEBlueprintsUsingMaterialPage :many
 SELECT b.blueprint_type_id, b.product_type_id, t.name AS product_name, m.quantity AS material_quantity
 FROM sde_blueprint_materials m

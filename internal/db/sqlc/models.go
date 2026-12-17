@@ -2527,6 +2527,47 @@ type PilotRecord struct {
 	NotedAt     sql.NullTime `json:"noted_at"`
 }
 
+type PipelineJob struct {
+	ID             int64           `json:"id"`
+	UserID         int64           `json:"user_id"`
+	Name           string          `json:"name"`
+	Position       int64           `json:"position"`
+	TargetMode     string          `json:"target_mode"`
+	MaxDepth       int32           `json:"max_depth"`
+	Revision       int64           `json:"revision"`
+	CopiedDefaults json.RawMessage `json:"copied_defaults"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type PipelineLineState struct {
+	JobID               int64        `json:"job_id"`
+	StepKey             string       `json:"step_key"`
+	LineKey             string       `json:"line_key"`
+	DefinitionSignature string       `json:"definition_signature"`
+	Status              string       `json:"status"`
+	StartedAt           sql.NullTime `json:"started_at"`
+	FinishedAt          sql.NullTime `json:"finished_at"`
+	Note                string       `json:"note"`
+	UpdatedAt           time.Time    `json:"updated_at"`
+}
+
+type PipelineQueueVersion struct {
+	UserID   int64 `json:"user_id"`
+	Revision int64 `json:"revision"`
+}
+
+type PipelineTarget struct {
+	ID            int64  `json:"id"`
+	JobID         int64  `json:"job_id"`
+	Position      int64  `json:"position"`
+	ProductTypeID int64  `json:"product_type_id"`
+	RecipeKind    string `json:"recipe_kind"`
+	RecipeID      int64  `json:"recipe_id"`
+	RunsPerLine   int64  `json:"runs_per_line"`
+	LineCount     int64  `json:"line_count"`
+}
+
 type PlaceStatsMetum struct {
 	Kind        string    `json:"kind"`
 	FetchedAt   time.Time `json:"fetched_at"`
@@ -2801,6 +2842,11 @@ type SdeCharacterTitle struct {
 	Name    string `json:"name"`
 }
 
+type SdeCompressibleType struct {
+	TypeID           int64 `json:"type_id"`
+	CompressedTypeID int64 `json:"compressed_type_id"`
+}
+
 type SdeConstellation struct {
 	ConstellationID int64  `json:"constellation_id"`
 	Name            string `json:"name"`
@@ -2850,6 +2896,54 @@ type SdeGroup struct {
 	GroupID    int64  `json:"group_id"`
 	Name       string `json:"name"`
 	CategoryID int64  `json:"category_id"`
+}
+
+type SdeIndustryActivity struct {
+	ActivityID  int64  `json:"activity_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type SdeIndustryFilter struct {
+	FilterID int64  `json:"filter_id"`
+	Name     string `json:"name"`
+}
+
+type SdeIndustryFilterMember struct {
+	FilterID   int64  `json:"filter_id"`
+	MemberKind string `json:"member_kind"`
+	MemberID   int64  `json:"member_id"`
+}
+
+type SdeIndustryInstallationLine struct {
+	TypeID int64 `json:"type_id"`
+	LineID int64 `json:"line_id"`
+}
+
+type SdeIndustryLine struct {
+	LineID       int64           `json:"line_id"`
+	ActivityID   int64           `json:"activity_id"`
+	Name         string          `json:"name"`
+	BaseMaterial float64         `json:"base_material"`
+	BaseTime     float64         `json:"base_time"`
+	BaseCost     sql.NullFloat64 `json:"base_cost"`
+}
+
+type SdeIndustryLineDetail struct {
+	LineID             int64           `json:"line_id"`
+	MemberKind         string          `json:"member_kind"`
+	MemberID           int64           `json:"member_id"`
+	MaterialMultiplier sql.NullFloat64 `json:"material_multiplier"`
+	TimeMultiplier     sql.NullFloat64 `json:"time_multiplier"`
+	CostMultiplier     sql.NullFloat64 `json:"cost_multiplier"`
+}
+
+type SdeIndustryModifier struct {
+	TypeID      int64  `json:"type_id"`
+	Activity    string `json:"activity"`
+	Dimension   string `json:"dimension"`
+	AttributeID int64  `json:"attribute_id"`
+	FilterID    int64  `json:"filter_id"`
 }
 
 type SdeInvention struct {
@@ -2928,6 +3022,13 @@ type SdeSchematic struct {
 	CycleTime   int64  `json:"cycle_time"`
 }
 
+type SdeSchematicType struct {
+	SchematicID int64 `json:"schematic_id"`
+	TypeID      int64 `json:"type_id"`
+	IsInput     bool  `json:"is_input"`
+	Quantity    int64 `json:"quantity"`
+}
+
 type SdeSkillMetum struct {
 	TypeID        int64   `json:"type_id"`
 	Rank          float64 `json:"rank"`
@@ -2991,6 +3092,18 @@ type SdeTypeEffect struct {
 	TypeID    int64 `json:"type_id"`
 	EffectID  int64 `json:"effect_id"`
 	IsDefault int64 `json:"is_default"`
+}
+
+type SdeTypeList struct {
+	ListID int64  `json:"list_id"`
+	Name   string `json:"name"`
+}
+
+type SdeTypeListMember struct {
+	ListID     int64  `json:"list_id"`
+	MemberKind string `json:"member_kind"`
+	MemberID   int64  `json:"member_id"`
+	Excluded   bool   `json:"excluded"`
 }
 
 type SdeTypePhysic struct {
@@ -3754,20 +3867,23 @@ type UserCorpAssetSetting struct {
 }
 
 type UserIndustryFacility struct {
-	ID             int64           `json:"id"`
-	UserID         int64           `json:"user_id"`
-	Name           string          `json:"name"`
-	StructureID    sql.NullInt64   `json:"structure_id"`
-	SystemID       int64           `json:"system_id"`
-	HullTypeID     int64           `json:"hull_type_id"`
-	Activity       string          `json:"activity"`
-	MeRig          string          `json:"me_rig"`
-	TeRig          string          `json:"te_rig"`
-	FacilityTaxPct float64         `json:"facility_tax_pct"`
-	SciOverridePct sql.NullFloat64 `json:"sci_override_pct"`
-	IsDefault      bool            `json:"is_default"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID                 int64           `json:"id"`
+	UserID             int64           `json:"user_id"`
+	Name               string          `json:"name"`
+	StructureID        sql.NullInt64   `json:"structure_id"`
+	SystemID           int64           `json:"system_id"`
+	HullTypeID         int64           `json:"hull_type_id"`
+	Activity           string          `json:"activity"`
+	MeRig              string          `json:"me_rig"`
+	TeRig              string          `json:"te_rig"`
+	FacilityTaxPct     float64         `json:"facility_tax_pct"`
+	SciOverridePct     sql.NullFloat64 `json:"sci_override_pct"`
+	IsDefault          bool            `json:"is_default"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
+	CourierIsk         float64         `json:"courier_isk"`
+	CourierM3          float64         `json:"courier_m3"`
+	CourierJitaSellPct float64         `json:"courier_jita_sell_pct"`
 }
 
 type UserProfitPref struct {

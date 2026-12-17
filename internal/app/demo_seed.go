@@ -2651,7 +2651,7 @@ func (s *demoSeed) writeAccountRows(ctx context.Context) error {
 		if _, err := q.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
 			UserID: s.userID, Name: "Jita - Alliance Sotiyo",
 			SystemID: s.jitaSystemID, HullTypeID: 35827, Activity: "manufacturing",
-			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true,
+			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true, CourierM3: 1,
 		}); err != nil {
 			return err
 		}
@@ -2660,7 +2660,7 @@ func (s *demoSeed) writeAccountRows(ctx context.Context) error {
 		if _, err := q.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
 			UserID: s.userID, Name: "Tama - Freeport Tatara",
 			SystemID: s.tamaSystemID, HullTypeID: 35836, Activity: "reaction",
-			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true,
+			MeRig: "t2", TeRig: "t2", FacilityTaxPct: 0.5, IsDefault: true, CourierM3: 1,
 		}); err != nil {
 			return err
 		}

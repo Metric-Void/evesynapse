@@ -225,8 +225,8 @@ func (app *Application) sdeMaintenance(ctx context.Context) {
 
 // sdeImportVersion is the importer's column-set marker (see
 // sdeMaintenance): an import stored under an older one re-imports.
-// 24 adds the blueprint activity tables (schema 243).
-const sdeImportVersion = "24"
+// 29 adds industry activities and compression mappings (schema 257).
+const sdeImportVersion = "29"
 
 // sdeMeta reads one sde_meta value ("" when absent).
 func (app *Application) sdeMeta(ctx context.Context, key string) (string, error) {
@@ -398,6 +398,9 @@ func (app *Application) parseSDEAPITables(ctx context.Context, rel *sdeRelease, 
 			if t.required {
 				return err
 			}
+			// A malformed optional body is just as unavailable as a failed
+			// download. Do not mark that release's version as imported.
+			delete(parsed.versions, t.name)
 			logging.Warnf("sde: optional table %s unavailable, keeping the rows it feeds: %v", t.name, err)
 			parsed.dropJSONLTable(t.name)
 		}
@@ -525,8 +528,19 @@ type parsedSDE struct {
 
 	// Factions and PI schematics (schema 179): empty when the dump
 	// lacks them, which keeps the stored rows.
-	factions   []sdeFactionRow
-	schematics []sdeSchematicRow
+	factions              []sdeFactionRow
+	schematics            []sdeSchematicRow
+	schematicTypes        []sdeSchematicTypeRow
+	industryModifiers     []sdeIndustryModifierRow
+	industryFilters       []sdeIndustryFilterRow
+	industryFilterMembers []sdeIndustryFilterMemberRow
+	industryLines         []sdeIndustryLineRow
+	industryLineDetails   []sdeIndustryLineDetailRow
+	industryInstallations []sdeIndustryInstallationRow
+	typeLists             []sdeTypeListRow
+	typeListMembers       []sdeTypeListMemberRow
+	industryActivities    []sdeIndustryActivityRow
+	compressibleTypes     []sdeCompressibleTypeRow
 
 	// jl holds a JSON Lines dump's cross-table rows until finishJSONL.
 	jl *sdeJSONLState
@@ -544,6 +558,63 @@ type sdeFactionRow struct {
 type sdeSchematicRow struct {
 	schematicID, cycleTime int64
 	name                   string
+}
+
+type sdeSchematicTypeRow struct {
+	schematicID, typeID, quantity int64
+	isInput                       bool
+}
+
+type sdeIndustryModifierRow struct {
+	typeID, attributeID, filterID int64
+	activity, dimension           string
+}
+
+type sdeIndustryFilterRow struct {
+	filterID int64
+	name     string
+}
+
+type sdeIndustryFilterMemberRow struct {
+	filterID, memberID int64
+	kind               string
+}
+
+type sdeIndustryLineRow struct {
+	lineID, activityID int64
+	name               string
+	material, time     float64
+	cost               *float64
+}
+
+type sdeIndustryLineDetailRow struct {
+	lineID, memberID     int64
+	kind                 string
+	material, time, cost *float64
+}
+
+type sdeIndustryInstallationRow struct {
+	typeID, lineID int64
+}
+
+type sdeTypeListRow struct {
+	listID int64
+	name   string
+}
+
+type sdeTypeListMemberRow struct {
+	listID, memberID int64
+	kind             string
+	excluded         bool
+}
+
+type sdeIndustryActivityRow struct {
+	activityID        int64
+	name, description string
+}
+
+type sdeCompressibleTypeRow struct {
+	typeID, compressedTypeID int64
 }
 
 // sdeCharacterTitleRow maps a cosmetic title UUID to its display name.
@@ -1269,6 +1340,130 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 			return 0, err
 		}
 	}
+	// Keep the schematic recipes in the same transaction as their headers.
+	// An unavailable or malformed optional table must preserve both old sets.
+	if len(parsed.schematics) > 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM sde_schematic_types"); err != nil {
+			return 0, fmt.Errorf("clear sde_schematic_types: %w", err)
+		}
+		if err := insert("INSERT INTO sde_schematic_types (schematic_id, type_id, is_input, quantity) VALUES ($1, $2, $3, $4)", len(parsed.schematicTypes), func(i int) []any {
+			r := parsed.schematicTypes[i]
+			return []any{r.schematicID, r.typeID, r.isInput, r.quantity}
+		}); err != nil {
+			return 0, err
+		}
+	}
+	// Modifier sources and their target filters form a single dataset.
+	// Never replace one half if an optional source failed or is missing.
+	if len(parsed.industryModifiers) > 0 && len(parsed.industryFilters) > 0 {
+		filterIDs := make(map[int64]bool, len(parsed.industryFilters))
+		for _, f := range parsed.industryFilters {
+			filterIDs[f.filterID] = true
+		}
+		for _, m := range parsed.industryModifiers {
+			if m.filterID != 0 && !filterIDs[m.filterID] {
+				return 0, fmt.Errorf("industry modifier references missing filter %d", m.filterID)
+			}
+		}
+		for _, table := range []string{"sde_industry_modifiers", "sde_industry_filter_members", "sde_industry_filters"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table); err != nil {
+				return 0, fmt.Errorf("clear %s: %w", table, err)
+			}
+		}
+		if err := insert("INSERT INTO sde_industry_filters (filter_id, name) VALUES ($1, $2)", len(parsed.industryFilters), func(i int) []any {
+			r := parsed.industryFilters[i]
+			return []any{r.filterID, r.name}
+		}); err != nil {
+			return 0, err
+		}
+		if err := insert("INSERT INTO sde_industry_filter_members (filter_id, member_kind, member_id) VALUES ($1, $2, $3)", len(parsed.industryFilterMembers), func(i int) []any {
+			r := parsed.industryFilterMembers[i]
+			return []any{r.filterID, r.kind, r.memberID}
+		}); err != nil {
+			return 0, err
+		}
+		if err := insert("INSERT INTO sde_industry_modifiers (type_id, activity, dimension, attribute_id, filter_id) VALUES ($1, $2, $3, $4, $5)", len(parsed.industryModifiers), func(i int) []any {
+			r := parsed.industryModifiers[i]
+			return []any{r.typeID, r.activity, r.dimension, r.attributeID, r.filterID}
+		}); err != nil {
+			return 0, err
+		}
+	}
+	if len(parsed.industryLines) > 0 && len(parsed.industryInstallations) > 0 {
+		lines := make(map[int64]bool, len(parsed.industryLines))
+		for _, line := range parsed.industryLines {
+			lines[line.lineID] = true
+		}
+		for _, installation := range parsed.industryInstallations {
+			if !lines[installation.lineID] {
+				return 0, fmt.Errorf("industry installation references missing line %d", installation.lineID)
+			}
+		}
+		for _, table := range []string{"sde_industry_installation_lines", "sde_industry_line_details", "sde_industry_lines"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table); err != nil {
+				return 0, fmt.Errorf("clear %s: %w", table, err)
+			}
+		}
+		if err := insert("INSERT INTO sde_industry_lines (line_id, activity_id, name, base_material, base_time, base_cost) VALUES ($1, $2, $3, $4, $5, $6)", len(parsed.industryLines), func(i int) []any {
+			r := parsed.industryLines[i]
+			return []any{r.lineID, r.activityID, r.name, r.material, r.time, r.cost}
+		}); err != nil {
+			return 0, err
+		}
+		if err := insert("INSERT INTO sde_industry_line_details (line_id, member_kind, member_id, material_multiplier, time_multiplier, cost_multiplier) VALUES ($1, $2, $3, $4, $5, $6)", len(parsed.industryLineDetails), func(i int) []any {
+			r := parsed.industryLineDetails[i]
+			return []any{r.lineID, r.kind, r.memberID, r.material, r.time, r.cost}
+		}); err != nil {
+			return 0, err
+		}
+		if err := insert("INSERT INTO sde_industry_installation_lines (type_id, line_id) VALUES ($1, $2)", len(parsed.industryInstallations), func(i int) []any {
+			r := parsed.industryInstallations[i]
+			return []any{r.typeID, r.lineID}
+		}); err != nil {
+			return 0, err
+		}
+	}
+	if len(parsed.typeLists) > 0 {
+		for _, table := range []string{"sde_type_list_members", "sde_type_lists"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table); err != nil {
+				return 0, fmt.Errorf("clear %s: %w", table, err)
+			}
+		}
+		if err := insert("INSERT INTO sde_type_lists (list_id, name) VALUES ($1, $2)", len(parsed.typeLists), func(i int) []any {
+			r := parsed.typeLists[i]
+			return []any{r.listID, r.name}
+		}); err != nil {
+			return 0, err
+		}
+		if err := insert("INSERT INTO sde_type_list_members (list_id, member_kind, member_id, excluded) VALUES ($1, $2, $3, $4)", len(parsed.typeListMembers), func(i int) []any {
+			r := parsed.typeListMembers[i]
+			return []any{r.listID, r.kind, r.memberID, r.excluded}
+		}); err != nil {
+			return 0, err
+		}
+	}
+	if len(parsed.industryActivities) > 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM sde_industry_activities"); err != nil {
+			return 0, fmt.Errorf("clear sde_industry_activities: %w", err)
+		}
+		if err := insert("INSERT INTO sde_industry_activities (activity_id, name, description) VALUES ($1, $2, $3)", len(parsed.industryActivities), func(i int) []any {
+			r := parsed.industryActivities[i]
+			return []any{r.activityID, r.name, r.description}
+		}); err != nil {
+			return 0, err
+		}
+	}
+	if len(parsed.compressibleTypes) > 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM sde_compressible_types"); err != nil {
+			return 0, fmt.Errorf("clear sde_compressible_types: %w", err)
+		}
+		if err := insert("INSERT INTO sde_compressible_types (type_id, compressed_type_id) VALUES ($1, $2)", len(parsed.compressibleTypes), func(i int) []any {
+			r := parsed.compressibleTypes[i]
+			return []any{r.typeID, r.compressedTypeID}
+		}); err != nil {
+			return 0, err
+		}
+	}
 	// The buff tables (schema 145), replaced together when this
 	// import carried all five files.
 	if len(parsed.dbuffs) > 0 {
@@ -1471,7 +1666,10 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 		len(parsed.modifiers) + len(parsed.typeEffects) + len(parsed.dynRanges) +
 		len(parsed.dynMappings) +
 		len(parsed.units) + len(parsed.traits) + len(parsed.metaTypes) + len(parsed.metaGroups) +
-		len(parsed.dbuffs) + len(parsed.dbuffMods) + len(parsed.titles))
+		len(parsed.dbuffs) + len(parsed.dbuffMods) + len(parsed.titles) + len(parsed.schematicTypes) +
+		len(parsed.industryModifiers) + len(parsed.industryFilters) + len(parsed.industryFilterMembers) +
+		len(parsed.industryLines) + len(parsed.industryLineDetails) + len(parsed.industryInstallations) +
+		len(parsed.typeLists) + len(parsed.typeListMembers) + len(parsed.industryActivities) + len(parsed.compressibleTypes))
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	tq := db.New(tx)
@@ -1495,7 +1693,10 @@ func (app *Application) storeSDE(ctx context.Context, base string, parsed *parse
 		// (schema 141) from 16, and the buff tables (schema 145)
 		// from 20 (sdeMaintenance backfills once when
 		// it's behind), and the blueprint activities keyed by
-		// activity (schema 243) from 24.
+		// activity (schema 243) from 24, schematic recipes from 25,
+		// industry modifier sources and filters from 26, and service
+		// assembly lines from 27, type-list membership from 28, and
+		// activities and compression mappings from 29.
 		{Key: "sde_import_version", Value: sdeImportVersion},
 	}
 	if rel := parsed.release; rel != nil {

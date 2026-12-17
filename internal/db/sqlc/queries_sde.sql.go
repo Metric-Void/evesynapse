@@ -2565,6 +2565,32 @@ func (q *Queries) ListSDECategoriesWithCounts(ctx context.Context) ([]ListSDECat
 	return items, nil
 }
 
+const listSDECompressionMappings = `-- name: ListSDECompressionMappings :many
+SELECT type_id, compressed_type_id FROM sde_compressible_types
+WHERE compressed_type_id = ANY($1::bigint[])
+ORDER BY compressed_type_id
+`
+
+func (q *Queries) ListSDECompressionMappings(ctx context.Context, compressedIds []int64) ([]SdeCompressibleType, error) {
+	rows, err := q.db.Query(ctx, listSDECompressionMappings, compressedIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeCompressibleType
+	for rows.Next() {
+		var i SdeCompressibleType
+		if err := rows.Scan(&i.TypeID, &i.CompressedTypeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDEDbuffModifiers = `-- name: ListSDEDbuffModifiers :many
 SELECT dbuff_id, kind, attribute_id, group_id, skill_id
 FROM sde_dbuff_modifiers
@@ -2840,6 +2866,253 @@ func (q *Queries) ListSDEGroupsInCategory(ctx context.Context, categoryID int64)
 	return items, nil
 }
 
+const listSDEIndustryActivities = `-- name: ListSDEIndustryActivities :many
+SELECT activity_id, name, description FROM sde_industry_activities ORDER BY activity_id
+`
+
+func (q *Queries) ListSDEIndustryActivities(ctx context.Context) ([]SdeIndustryActivity, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryActivities)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeIndustryActivity
+	for rows.Next() {
+		var i SdeIndustryActivity
+		if err := rows.Scan(&i.ActivityID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryEffectBonusesForTypes = `-- name: ListSDEIndustryEffectBonusesForTypes :many
+SELECT source.type_id, source.activity, source.dimension, source.attribute_id,
+       source.filter_id, effect.effect_id, effect.modifying_attr,
+       effect.operation, attr.value
+FROM sde_industry_modifiers source
+JOIN sde_type_effects type_effect ON type_effect.type_id = source.type_id
+JOIN sde_effect_modifiers effect ON effect.effect_id = type_effect.effect_id
+    AND effect.modified_attr = source.attribute_id
+    AND effect.domain = 'structureID'
+JOIN sde_type_attributes attr ON attr.type_id = source.type_id
+    AND attr.attribute_id = effect.modifying_attr
+WHERE source.type_id = ANY($1::bigint[])
+ORDER BY source.type_id, source.activity, source.dimension, source.attribute_id, source.filter_id, effect.effect_id
+`
+
+type ListSDEIndustryEffectBonusesForTypesRow struct {
+	TypeID        int64   `json:"type_id"`
+	Activity      string  `json:"activity"`
+	Dimension     string  `json:"dimension"`
+	AttributeID   int64   `json:"attribute_id"`
+	FilterID      int64   `json:"filter_id"`
+	EffectID      int64   `json:"effect_id"`
+	ModifyingAttr int64   `json:"modifying_attr"`
+	Operation     int64   `json:"operation"`
+	Value         float64 `json:"value"`
+}
+
+// A modifier source names the modified attribute; the fitted rig's effect
+// identifies the actual modifying attribute holding its percentage.
+// The caller must compare against all source entries and reject missing,
+// ambiguous or unsupported effects rather than assuming a zero bonus.
+func (q *Queries) ListSDEIndustryEffectBonusesForTypes(ctx context.Context, typeIds []int64) ([]ListSDEIndustryEffectBonusesForTypesRow, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryEffectBonusesForTypes, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEIndustryEffectBonusesForTypesRow
+	for rows.Next() {
+		var i ListSDEIndustryEffectBonusesForTypesRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Activity,
+			&i.Dimension,
+			&i.AttributeID,
+			&i.FilterID,
+			&i.EffectID,
+			&i.ModifyingAttr,
+			&i.Operation,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryFilterMembers = `-- name: ListSDEIndustryFilterMembers :many
+SELECT filter_id, member_kind, member_id FROM sde_industry_filter_members
+ORDER BY filter_id, member_kind, member_id
+`
+
+func (q *Queries) ListSDEIndustryFilterMembers(ctx context.Context) ([]SdeIndustryFilterMember, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryFilterMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeIndustryFilterMember
+	for rows.Next() {
+		var i SdeIndustryFilterMember
+		if err := rows.Scan(&i.FilterID, &i.MemberKind, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryFilters = `-- name: ListSDEIndustryFilters :many
+SELECT filter_id, name FROM sde_industry_filters ORDER BY filter_id
+`
+
+func (q *Queries) ListSDEIndustryFilters(ctx context.Context) ([]SdeIndustryFilter, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryFilters)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeIndustryFilter
+	for rows.Next() {
+		var i SdeIndustryFilter
+		if err := rows.Scan(&i.FilterID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryLineDetails = `-- name: ListSDEIndustryLineDetails :many
+SELECT line_id, member_kind, member_id, material_multiplier, time_multiplier, cost_multiplier
+FROM sde_industry_line_details
+WHERE line_id = ANY($1::bigint[])
+ORDER BY line_id, member_kind, member_id
+`
+
+func (q *Queries) ListSDEIndustryLineDetails(ctx context.Context, lineIds []int64) ([]SdeIndustryLineDetail, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryLineDetails, lineIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeIndustryLineDetail
+	for rows.Next() {
+		var i SdeIndustryLineDetail
+		if err := rows.Scan(
+			&i.LineID,
+			&i.MemberKind,
+			&i.MemberID,
+			&i.MaterialMultiplier,
+			&i.TimeMultiplier,
+			&i.CostMultiplier,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryLinesForInstallations = `-- name: ListSDEIndustryLinesForInstallations :many
+SELECT i.type_id, l.line_id, l.activity_id, l.name, l.base_material, l.base_time, l.base_cost
+FROM sde_industry_installation_lines i
+JOIN sde_industry_lines l ON l.line_id = i.line_id
+WHERE i.type_id = ANY($1::bigint[])
+ORDER BY i.type_id, l.line_id
+`
+
+type ListSDEIndustryLinesForInstallationsRow struct {
+	TypeID       int64           `json:"type_id"`
+	LineID       int64           `json:"line_id"`
+	ActivityID   int64           `json:"activity_id"`
+	Name         string          `json:"name"`
+	BaseMaterial float64         `json:"base_material"`
+	BaseTime     float64         `json:"base_time"`
+	BaseCost     sql.NullFloat64 `json:"base_cost"`
+}
+
+func (q *Queries) ListSDEIndustryLinesForInstallations(ctx context.Context, typeIds []int64) ([]ListSDEIndustryLinesForInstallationsRow, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryLinesForInstallations, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDEIndustryLinesForInstallationsRow
+	for rows.Next() {
+		var i ListSDEIndustryLinesForInstallationsRow
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.LineID,
+			&i.ActivityID,
+			&i.Name,
+			&i.BaseMaterial,
+			&i.BaseTime,
+			&i.BaseCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEIndustryModifiersForTypes = `-- name: ListSDEIndustryModifiersForTypes :many
+SELECT type_id, activity, dimension, attribute_id, filter_id
+FROM sde_industry_modifiers
+WHERE type_id = ANY($1::bigint[])
+ORDER BY type_id, activity, dimension, attribute_id, filter_id
+`
+
+func (q *Queries) ListSDEIndustryModifiersForTypes(ctx context.Context, typeIds []int64) ([]SdeIndustryModifier, error) {
+	rows, err := q.db.Query(ctx, listSDEIndustryModifiersForTypes, typeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeIndustryModifier
+	for rows.Next() {
+		var i SdeIndustryModifier
+		if err := rows.Scan(
+			&i.TypeID,
+			&i.Activity,
+			&i.Dimension,
+			&i.AttributeID,
+			&i.FilterID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSDEInventionFromBlueprint = `-- name: ListSDEInventionFromBlueprint :many
 SELECT blueprint_type_id, product_type_id, runs
 FROM sde_invention
@@ -2864,6 +3137,67 @@ func (q *Queries) ListSDEInventionFromBlueprint(ctx context.Context, blueprintTy
 	for rows.Next() {
 		var i ListSDEInventionFromBlueprintRow
 		if err := rows.Scan(&i.BlueprintTypeID, &i.ProductTypeID, &i.Runs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEInventionMaterialsForSources = `-- name: ListSDEInventionMaterialsForSources :many
+SELECT blueprint_type_id, material_type_id, quantity
+FROM sde_invention_materials
+WHERE blueprint_type_id = ANY($1::bigint[])
+ORDER BY blueprint_type_id, material_type_id
+`
+
+func (q *Queries) ListSDEInventionMaterialsForSources(ctx context.Context, blueprintIds []int64) ([]SdeInventionMaterial, error) {
+	rows, err := q.db.Query(ctx, listSDEInventionMaterialsForSources, blueprintIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeInventionMaterial
+	for rows.Next() {
+		var i SdeInventionMaterial
+		if err := rows.Scan(&i.BlueprintTypeID, &i.MaterialTypeID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDEInventionRecipesForProducts = `-- name: ListSDEInventionRecipesForProducts :many
+SELECT blueprint_type_id, product_type_id, runs, probability
+FROM sde_invention
+WHERE product_type_id = ANY($1::bigint[])
+ORDER BY product_type_id, blueprint_type_id
+`
+
+// Relic origins need not themselves appear in sde_blueprints. Do not
+// join to manufacturing blueprints or limit the number of alternatives.
+func (q *Queries) ListSDEInventionRecipesForProducts(ctx context.Context, productIds []int64) ([]SdeInvention, error) {
+	rows, err := q.db.Query(ctx, listSDEInventionRecipesForProducts, productIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeInvention
+	for rows.Next() {
+		var i SdeInvention
+		if err := rows.Scan(
+			&i.BlueprintTypeID,
+			&i.ProductTypeID,
+			&i.Runs,
+			&i.Probability,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3142,6 +3476,56 @@ func (q *Queries) ListSDERequirementsByTypes(ctx context.Context, typeIds []int6
 	for rows.Next() {
 		var i SdeRequirement
 		if err := rows.Scan(&i.TypeID, &i.SkillTypeID, &i.Level); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDESchematicRecipesForProducts = `-- name: ListSDESchematicRecipesForProducts :many
+SELECT s.schematic_id, s.name, s.cycle_time, st.type_id, st.is_input, st.quantity
+FROM sde_schematics s
+JOIN sde_schematic_types st ON st.schematic_id = s.schematic_id
+WHERE EXISTS (
+    SELECT 1 FROM sde_schematic_types product
+    WHERE product.schematic_id = s.schematic_id AND NOT product.is_input
+      AND product.type_id = ANY($1::bigint[])
+)
+ORDER BY s.schematic_id, st.is_input DESC, st.type_id
+`
+
+type ListSDESchematicRecipesForProductsRow struct {
+	SchematicID int64  `json:"schematic_id"`
+	Name        string `json:"name"`
+	CycleTime   int64  `json:"cycle_time"`
+	TypeID      int64  `json:"type_id"`
+	IsInput     bool   `json:"is_input"`
+	Quantity    int64  `json:"quantity"`
+}
+
+// Return every input and output for schematics making the requested types.
+// Do not filter the outer join to outputs: the planner needs all ingredients.
+func (q *Queries) ListSDESchematicRecipesForProducts(ctx context.Context, productIds []int64) ([]ListSDESchematicRecipesForProductsRow, error) {
+	rows, err := q.db.Query(ctx, listSDESchematicRecipesForProducts, productIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSDESchematicRecipesForProductsRow
+	for rows.Next() {
+		var i ListSDESchematicRecipesForProductsRow
+		if err := rows.Scan(
+			&i.SchematicID,
+			&i.Name,
+			&i.CycleTime,
+			&i.TypeID,
+			&i.IsInput,
+			&i.Quantity,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3781,6 +4165,37 @@ func (q *Queries) ListSDETypeIDsByIDs(ctx context.Context, typeIds []int64) ([]i
 			return nil, err
 		}
 		items = append(items, type_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSDETypeListMembers = `-- name: ListSDETypeListMembers :many
+SELECT list_id, member_kind, member_id, excluded FROM sde_type_list_members
+WHERE list_id = ANY($1::bigint[])
+ORDER BY list_id, member_kind, member_id, excluded
+`
+
+func (q *Queries) ListSDETypeListMembers(ctx context.Context, listIds []int64) ([]SdeTypeListMember, error) {
+	rows, err := q.db.Query(ctx, listSDETypeListMembers, listIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SdeTypeListMember
+	for rows.Next() {
+		var i SdeTypeListMember
+		if err := rows.Scan(
+			&i.ListID,
+			&i.MemberKind,
+			&i.MemberID,
+			&i.Excluded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -96,23 +96,27 @@ func (q *Queries) GetUserReactionPrefs(ctx context.Context, userID int64) (UserR
 
 const insertUserIndustryFacility = `-- name: InsertUserIndustryFacility :one
 INSERT INTO user_industry_facilities (user_id, name, structure_id, system_id, hull_type_id, activity,
-                                      me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                      me_rig, te_rig, facility_tax_pct, sci_override_pct, is_default,
+                                      courier_isk, courier_m3, courier_jita_sell_pct)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING id
 `
 
 type InsertUserIndustryFacilityParams struct {
-	UserID         int64           `json:"user_id"`
-	Name           string          `json:"name"`
-	StructureID    sql.NullInt64   `json:"structure_id"`
-	SystemID       int64           `json:"system_id"`
-	HullTypeID     int64           `json:"hull_type_id"`
-	Activity       string          `json:"activity"`
-	MeRig          string          `json:"me_rig"`
-	TeRig          string          `json:"te_rig"`
-	FacilityTaxPct float64         `json:"facility_tax_pct"`
-	SciOverridePct sql.NullFloat64 `json:"sci_override_pct"`
-	IsDefault      bool            `json:"is_default"`
+	UserID             int64           `json:"user_id"`
+	Name               string          `json:"name"`
+	StructureID        sql.NullInt64   `json:"structure_id"`
+	SystemID           int64           `json:"system_id"`
+	HullTypeID         int64           `json:"hull_type_id"`
+	Activity           string          `json:"activity"`
+	MeRig              string          `json:"me_rig"`
+	TeRig              string          `json:"te_rig"`
+	FacilityTaxPct     float64         `json:"facility_tax_pct"`
+	SciOverridePct     sql.NullFloat64 `json:"sci_override_pct"`
+	IsDefault          bool            `json:"is_default"`
+	CourierIsk         float64         `json:"courier_isk"`
+	CourierM3          float64         `json:"courier_m3"`
+	CourierJitaSellPct float64         `json:"courier_jita_sell_pct"`
 }
 
 func (q *Queries) InsertUserIndustryFacility(ctx context.Context, arg InsertUserIndustryFacilityParams) (int64, error) {
@@ -128,6 +132,9 @@ func (q *Queries) InsertUserIndustryFacility(ctx context.Context, arg InsertUser
 		arg.FacilityTaxPct,
 		arg.SciOverridePct,
 		arg.IsDefault,
+		arg.CourierIsk,
+		arg.CourierM3,
+		arg.CourierJitaSellPct,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -272,7 +279,8 @@ func (q *Queries) ListReactionDemand(ctx context.Context, arg ListReactionDemand
 
 const listUserIndustryFacilities = `-- name: ListUserIndustryFacilities :many
 SELECT id, user_id, name, structure_id, system_id, hull_type_id, activity, me_rig, te_rig,
-       facility_tax_pct, sci_override_pct, is_default, created_at, updated_at
+       facility_tax_pct, sci_override_pct, is_default, created_at, updated_at,
+       courier_isk, courier_m3, courier_jita_sell_pct
 FROM user_industry_facilities
 WHERE user_id = $1
 ORDER BY activity, is_default DESC, name, id
@@ -303,6 +311,9 @@ func (q *Queries) ListUserIndustryFacilities(ctx context.Context, userID int64) 
 			&i.IsDefault,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CourierIsk,
+			&i.CourierM3,
+			&i.CourierJitaSellPct,
 		); err != nil {
 			return nil, err
 		}
@@ -317,23 +328,27 @@ func (q *Queries) ListUserIndustryFacilities(ctx context.Context, userID int64) 
 const updateUserIndustryFacility = `-- name: UpdateUserIndustryFacility :exec
 UPDATE user_industry_facilities
 SET name = $3, structure_id = $4, system_id = $5, hull_type_id = $6, activity = $7, me_rig = $8, te_rig = $9,
-    facility_tax_pct = $10, sci_override_pct = $11, is_default = $12, updated_at = now()
+    facility_tax_pct = $10, sci_override_pct = $11, is_default = $12,
+    courier_isk = $13, courier_m3 = $14, courier_jita_sell_pct = $15, updated_at = now()
 WHERE id = $1 AND user_id = $2
 `
 
 type UpdateUserIndustryFacilityParams struct {
-	ID             int64           `json:"id"`
-	UserID         int64           `json:"user_id"`
-	Name           string          `json:"name"`
-	StructureID    sql.NullInt64   `json:"structure_id"`
-	SystemID       int64           `json:"system_id"`
-	HullTypeID     int64           `json:"hull_type_id"`
-	Activity       string          `json:"activity"`
-	MeRig          string          `json:"me_rig"`
-	TeRig          string          `json:"te_rig"`
-	FacilityTaxPct float64         `json:"facility_tax_pct"`
-	SciOverridePct sql.NullFloat64 `json:"sci_override_pct"`
-	IsDefault      bool            `json:"is_default"`
+	ID                 int64           `json:"id"`
+	UserID             int64           `json:"user_id"`
+	Name               string          `json:"name"`
+	StructureID        sql.NullInt64   `json:"structure_id"`
+	SystemID           int64           `json:"system_id"`
+	HullTypeID         int64           `json:"hull_type_id"`
+	Activity           string          `json:"activity"`
+	MeRig              string          `json:"me_rig"`
+	TeRig              string          `json:"te_rig"`
+	FacilityTaxPct     float64         `json:"facility_tax_pct"`
+	SciOverridePct     sql.NullFloat64 `json:"sci_override_pct"`
+	IsDefault          bool            `json:"is_default"`
+	CourierIsk         float64         `json:"courier_isk"`
+	CourierM3          float64         `json:"courier_m3"`
+	CourierJitaSellPct float64         `json:"courier_jita_sell_pct"`
 }
 
 func (q *Queries) UpdateUserIndustryFacility(ctx context.Context, arg UpdateUserIndustryFacilityParams) error {
@@ -350,6 +365,9 @@ func (q *Queries) UpdateUserIndustryFacility(ctx context.Context, arg UpdateUser
 		arg.FacilityTaxPct,
 		arg.SciOverridePct,
 		arg.IsDefault,
+		arg.CourierIsk,
+		arg.CourierM3,
+		arg.CourierJitaSellPct,
 	)
 	return err
 }

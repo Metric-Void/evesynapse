@@ -58,6 +58,13 @@ var sdeAPITables = []sdeAPITable{
 	{"dbuffCollections", "dbuffCollectionID", false},
 	{"factions", "factionID", false},
 	{"planetSchematics", "schematicID", false},
+	{"industryModifierSources", "typeID", false},
+	{"industryTargetFilters", "targetFilterID", false},
+	{"industryAssemblyLines", "assemblyLineID", false},
+	{"industryInstallationTypes", "typeID", false},
+	{"typeLists", "typeListID", false},
+	{"industryActivities", "activityID", false},
+	{"compressibleTypes", "typeID", false},
 }
 
 // sdeAPIFileName is a table's file name in a JSON Lines dump.
@@ -678,8 +685,145 @@ func parseSDEJSONLTable(table string, body io.Reader, parsed *parsedSDE) error {
 			SchematicID int64   `json:"schematicID"`
 			Name        locText `json:"name"`
 			CycleTime   int64   `json:"cycleTime"`
+			Types       []struct {
+				TypeID   int64 `json:"typeID"`
+				IsInput  bool  `json:"isInput"`
+				Quantity int64 `json:"quantity"`
+			} `json:"types"`
 		}) error {
+			if p.SchematicID <= 0 || p.CycleTime <= 0 || len(p.Types) == 0 {
+				return fmt.Errorf("invalid schematic %d: missing cycle or types", p.SchematicID)
+			}
+			seen := make(map[int64]bool, len(p.Types))
+			inputs, outputs := 0, 0
+			for _, item := range p.Types {
+				if item.TypeID <= 0 || item.Quantity <= 0 || seen[item.TypeID] {
+					return fmt.Errorf("invalid schematic %d type %d", p.SchematicID, item.TypeID)
+				}
+				seen[item.TypeID] = true
+				if item.IsInput {
+					inputs++
+				} else {
+					outputs++
+				}
+				parsed.schematicTypes = append(parsed.schematicTypes, sdeSchematicTypeRow{
+					schematicID: p.SchematicID, typeID: item.TypeID, isInput: item.IsInput, quantity: item.Quantity,
+				})
+			}
+			if inputs == 0 || outputs == 0 {
+				return fmt.Errorf("invalid schematic %d: missing input or output", p.SchematicID)
+			}
 			parsed.schematics = append(parsed.schematics, sdeSchematicRow{schematicID: p.SchematicID, name: string(p.Name), cycleTime: p.CycleTime})
+			return nil
+		})
+	case "industryModifierSources":
+		err = parseIndustryModifierSources(r, parsed)
+	case "industryTargetFilters":
+		err = eachJSONL(r, func(f *struct {
+			FilterID   int64   `json:"targetFilterID"`
+			Name       string  `json:"name"`
+			Categories []int64 `json:"categoryIDs"`
+			Groups     []int64 `json:"groupIDs"`
+		}) error {
+			if f.FilterID <= 0 {
+				return fmt.Errorf("invalid industry filter %d", f.FilterID)
+			}
+			parsed.industryFilters = append(parsed.industryFilters, sdeIndustryFilterRow{filterID: f.FilterID, name: f.Name})
+			for _, set := range []struct {
+				kind string
+				ids  []int64
+			}{{"category", f.Categories}, {"group", f.Groups}} {
+				for _, id := range set.ids {
+					if id <= 0 {
+						return fmt.Errorf("invalid industry filter %d %s member %d", f.FilterID, set.kind, id)
+					}
+					parsed.industryFilterMembers = append(parsed.industryFilterMembers, sdeIndustryFilterMemberRow{filterID: f.FilterID, memberID: id, kind: set.kind})
+				}
+			}
+			return nil
+		})
+	case "industryAssemblyLines":
+		err = parseIndustryAssemblyLines(r, parsed)
+	case "industryInstallationTypes":
+		err = eachJSONL(r, func(v *struct {
+			TypeID int64 `json:"typeID"`
+			Lines  []struct {
+				LineID int64 `json:"assemblyLineID"`
+			} `json:"assemblyLines"`
+		}) error {
+			if v.TypeID <= 0 || len(v.Lines) == 0 {
+				return fmt.Errorf("invalid industry installation %d", v.TypeID)
+			}
+			for _, line := range v.Lines {
+				if line.LineID <= 0 {
+					return fmt.Errorf("invalid line on industry installation %d", v.TypeID)
+				}
+				parsed.industryInstallations = append(parsed.industryInstallations, sdeIndustryInstallationRow{typeID: v.TypeID, lineID: line.LineID})
+			}
+			return nil
+		})
+	case "typeLists":
+		err = eachJSONL(r, func(v *struct {
+			ListID             int64   `json:"typeListID"`
+			Name               string  `json:"name"`
+			IncludedCategories []int64 `json:"includedCategoryIDs"`
+			IncludedGroups     []int64 `json:"includedGroupIDs"`
+			IncludedTypes      []int64 `json:"includedTypeIDs"`
+			ExcludedCategories []int64 `json:"excludedCategoryIDs"`
+			ExcludedGroups     []int64 `json:"excludedGroupIDs"`
+			ExcludedTypes      []int64 `json:"excludedTypeIDs"`
+		}) error {
+			if v.ListID <= 0 {
+				return fmt.Errorf("invalid type list %d", v.ListID)
+			}
+			parsed.typeLists = append(parsed.typeLists, sdeTypeListRow{listID: v.ListID, name: v.Name})
+			seen := make(map[sdeTypeListMemberRow]bool)
+			for _, set := range []struct {
+				kind     string
+				excluded bool
+				ids      []int64
+			}{
+				{"category", false, v.IncludedCategories}, {"group", false, v.IncludedGroups}, {"type", false, v.IncludedTypes},
+				{"category", true, v.ExcludedCategories}, {"group", true, v.ExcludedGroups}, {"type", true, v.ExcludedTypes},
+			} {
+				for _, id := range set.ids {
+					if id <= 0 {
+						return fmt.Errorf("invalid %s member in type list %d", set.kind, v.ListID)
+					}
+					row := sdeTypeListMemberRow{
+						listID: v.ListID, kind: set.kind, memberID: id, excluded: set.excluded,
+					}
+					// Some live lists repeat IDs. A repeated member has
+					// the same meaning and must not break the import.
+					if !seen[row] {
+						parsed.typeListMembers = append(parsed.typeListMembers, row)
+						seen[row] = true
+					}
+				}
+			}
+			return nil
+		})
+	case "industryActivities":
+		err = eachJSONL(r, func(v *struct {
+			ID          int64  `json:"activityID"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		}) error {
+			if v.ID <= 0 || v.Name == "" {
+				return fmt.Errorf("invalid industry activity %d", v.ID)
+			}
+			parsed.industryActivities = append(parsed.industryActivities, sdeIndustryActivityRow{activityID: v.ID, name: v.Name, description: v.Description})
+			return nil
+		})
+	case "compressibleTypes":
+		err = eachJSONL(r, func(v *struct {
+			TypeID       int64 `json:"typeID"`
+			CompressedID int64 `json:"compressedTypeID"`
+		}) error {
+			if v.TypeID <= 0 || v.CompressedID <= 0 || v.TypeID == v.CompressedID {
+				return fmt.Errorf("invalid compression mapping %d → %d", v.TypeID, v.CompressedID)
+			}
+			parsed.compressibleTypes = append(parsed.compressibleTypes, sdeCompressibleTypeRow{typeID: v.TypeID, compressedTypeID: v.CompressedID})
 			return nil
 		})
 	default:
@@ -722,8 +866,123 @@ func (parsed *parsedSDE) dropJSONLTable(table string) {
 	case "factions":
 		parsed.factions = nil
 	case "planetSchematics":
-		parsed.schematics = nil
+		parsed.schematics, parsed.schematicTypes = nil, nil
+	case "industryModifierSources":
+		parsed.industryModifiers = nil
+	case "industryTargetFilters":
+		parsed.industryFilters, parsed.industryFilterMembers = nil, nil
+	case "industryAssemblyLines":
+		parsed.industryLines, parsed.industryLineDetails = nil, nil
+	case "industryInstallationTypes":
+		parsed.industryInstallations = nil
+	case "typeLists":
+		parsed.typeLists, parsed.typeListMembers = nil, nil
+	case "industryActivities":
+		parsed.industryActivities = nil
+	case "compressibleTypes":
+		parsed.compressibleTypes = nil
 	}
+}
+
+func parseIndustryAssemblyLines(r io.Reader, parsed *parsedSDE) error {
+	type detail struct {
+		CategoryID int64    `json:"categoryID"`
+		GroupID    int64    `json:"groupID"`
+		TypeListID int64    `json:"typeListID"`
+		Material   *float64 `json:"materialMultiplier"`
+		Time       *float64 `json:"timeMultiplier"`
+		Cost       *float64 `json:"costMultiplier"`
+	}
+	return eachJSONL(r, func(line *struct {
+		LineID     int64    `json:"assemblyLineID"`
+		ActivityID int64    `json:"activityID"`
+		Name       string   `json:"name"`
+		Material   float64  `json:"baseMaterialMultiplier"`
+		Time       float64  `json:"baseTimeMultiplier"`
+		Cost       *float64 `json:"baseCostMultiplier"`
+		Categories []detail `json:"detailsPerCategory"`
+		Groups     []detail `json:"detailsPerGroup"`
+		TypeLists  []detail `json:"detailsPerTypeList"`
+	}) error {
+		if line.LineID <= 0 || line.ActivityID <= 0 || line.Material <= 0 || line.Time <= 0 {
+			return fmt.Errorf("invalid industry assembly line %d", line.LineID)
+		}
+		parsed.industryLines = append(parsed.industryLines, sdeIndustryLineRow{
+			lineID: line.LineID, activityID: line.ActivityID, name: line.Name,
+			material: line.Material, time: line.Time, cost: line.Cost,
+		})
+		for _, set := range []struct {
+			kind string
+			rows []detail
+		}{{"category", line.Categories}, {"group", line.Groups}, {"type_list", line.TypeLists}} {
+			for _, item := range set.rows {
+				var id int64
+				switch set.kind {
+				case "category":
+					id = item.CategoryID
+				case "group":
+					id = item.GroupID
+				case "type_list":
+					id = item.TypeListID
+				}
+				if id <= 0 {
+					return fmt.Errorf("invalid %s detail on line %d", set.kind, line.LineID)
+				}
+				parsed.industryLineDetails = append(parsed.industryLineDetails, sdeIndustryLineDetailRow{
+					lineID: line.LineID, memberID: id, kind: set.kind, material: item.Material, time: item.Time, cost: item.Cost,
+				})
+			}
+		}
+		return nil
+	})
+}
+
+// The SDE uses camelCase for research activities here, but snake_case in
+// blueprints. Normalize them at the boundary so joins use one vocabulary.
+func parseIndustryModifierSources(r io.Reader, parsed *parsedSDE) error {
+	type ref struct {
+		AttributeID int64 `json:"dogmaAttributeID"`
+		FilterID    int64 `json:"filterID"`
+	}
+	return eachJSONL(r, func(record *map[string]json.RawMessage) error {
+		var typeID int64
+		if err := json.Unmarshal((*record)["typeID"], &typeID); err != nil || typeID <= 0 {
+			return fmt.Errorf("invalid industry modifier source type")
+		}
+		for activity, raw := range *record {
+			if activity == "typeID" {
+				continue
+			}
+			switch activity {
+			case "manufacturing", "reaction", "copying", "invention":
+			case "researchMaterial":
+				activity = "research_material"
+			case "researchTime":
+				activity = "research_time"
+			default:
+				return fmt.Errorf("unknown industry activity %q on type %d", activity, typeID)
+			}
+			var dimensions map[string][]ref
+			if err := json.Unmarshal(raw, &dimensions); err != nil {
+				return fmt.Errorf("type %d activity %s: %w", typeID, activity, err)
+			}
+			for dimension, refs := range dimensions {
+				if dimension != "material" && dimension != "time" && dimension != "cost" {
+					return fmt.Errorf("unknown industry dimension %q on type %d", dimension, typeID)
+				}
+				for _, item := range refs {
+					if item.AttributeID <= 0 || item.FilterID < 0 {
+						return fmt.Errorf("invalid industry modifier on type %d", typeID)
+					}
+					parsed.industryModifiers = append(parsed.industryModifiers, sdeIndustryModifierRow{
+						typeID: typeID, activity: activity, dimension: dimension,
+						attributeID: item.AttributeID, filterID: item.FilterID,
+					})
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // eachCelestial reads a star, planet, moon or belt table; each names

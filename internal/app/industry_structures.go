@@ -77,6 +77,9 @@ type industryStructForm struct {
 	System      string
 	Tax         string
 	SCI         string
+	CourierISK  string
+	CourierM3   string
+	CourierPct  string
 	Default     bool
 	Title       string
 }
@@ -93,7 +96,7 @@ func (app *Application) handleIndustryStructures(w http.ResponseWriter, r *http.
 func (app *Application) buildIndustryStructuresView(ctx context.Context, userID int64, q url.Values) *industryStructuresView {
 	v := &industryStructuresView{
 		SignedIn: userID != 0,
-		Form:     industryStructForm{Title: "Add a structure", Tax: "0"},
+		Form:     industryStructForm{Title: "Add a structure", Tax: "0", CourierISK: "0", CourierM3: "1", CourierPct: "0"},
 	}
 	formHull, formME, formTE := industryfac.RaitaruTypeID, reactionplan.RigT2, reactionplan.RigT2
 	editID, _ := strconv.ParseInt(q.Get("edit"), 10, 64)
@@ -144,12 +147,15 @@ func (app *Application) buildIndustryStructuresView(ctx context.Context, userID 
 				formME = reactionplan.ParseRig(r.MeRig)
 				formTE = reactionplan.ParseRig(r.TeRig)
 				v.Form = industryStructForm{
-					ID:      r.ID,
-					Name:    r.Name,
-					System:  io.System,
-					Tax:     trimStructFloat(r.FacilityTaxPct),
-					Default: r.IsDefault,
-					Title:   "Edit " + r.Name,
+					ID:         r.ID,
+					Name:       r.Name,
+					System:     io.System,
+					Tax:        trimStructFloat(r.FacilityTaxPct),
+					CourierISK: trimStructFloat(r.CourierIsk),
+					CourierM3:  trimStructFloat(r.CourierM3),
+					CourierPct: trimStructFloat(r.CourierJitaSellPct),
+					Default:    r.IsDefault,
+					Title:      "Edit " + r.Name,
 				}
 				if r.StructureID.Valid {
 					v.Form.StructureID = r.StructureID.Int64
@@ -187,6 +193,9 @@ func (app *Application) buildIndustryStructuresView(ctx context.Context, userID 
 						Name:        co.Name,
 						System:      co.System,
 						Tax:         "0",
+						CourierISK:  "0",
+						CourierM3:   "1",
+						CourierPct:  "0",
 						Title:       "Save " + co.Name + " with its rigs and tax",
 					}
 				}
@@ -211,6 +220,9 @@ func (app *Application) buildIndustryStructuresView(ctx context.Context, userID 
 						Name:        ro.Name,
 						System:      ro.System,
 						Tax:         "0",
+						CourierISK:  "0",
+						CourierM3:   "1",
+						CourierPct:  "0",
 						Title:       "Save " + ro.Name + " with its rigs and tax",
 					}
 				}
@@ -371,6 +383,22 @@ func (app *Application) handleIndustryStructureSave(w http.ResponseWriter, r *ht
 		back("Facility tax is a percent from 0 to 50.")
 		return
 	}
+	courierValue := func(name string, defaultValue float64, positive bool) (float64, bool) {
+		raw := strings.TrimSpace(f.Get(name))
+		if raw == "" {
+			return defaultValue, true
+		}
+		value, err := strconv.ParseFloat(raw, 64)
+		return value, err == nil && !math.IsNaN(value) && !math.IsInf(value, 0) &&
+			value >= 0 && (!positive || value > 0)
+	}
+	courierISK, okISK := courierValue("courier_isk", 0, false)
+	courierM3, okM3 := courierValue("courier_m3", 1, true)
+	courierPct, okPct := courierValue("courier_pct", 0, false)
+	if !okISK || !okM3 || !okPct {
+		back("Courier ISK and percentage must be non-negative, and volume must be greater than zero.")
+		return
+	}
 	var sci sql.NullFloat64
 	if raw := strings.TrimSuffix(strings.TrimSpace(f.Get("sci")), "%"); raw != "" {
 		v, err := strconv.ParseFloat(raw, 64)
@@ -404,6 +432,7 @@ func (app *Application) handleIndustryStructureSave(w http.ResponseWriter, r *ht
 		err = app.queries.UpdateUserIndustryFacility(ctx, db.UpdateUserIndustryFacilityParams{
 			ID: id, UserID: userID, Name: name, StructureID: sid, SystemID: sys.SystemID, HullTypeID: hull, Activity: activity,
 			MeRig: me, TeRig: te, FacilityTaxPct: tax, SciOverridePct: sci, IsDefault: isDefault,
+			CourierIsk: courierISK, CourierM3: courierM3, CourierJitaSellPct: courierPct,
 		})
 	} else {
 		rows, lerr := app.queries.ListUserIndustryFacilities(ctx, userID)
@@ -414,6 +443,7 @@ func (app *Application) handleIndustryStructureSave(w http.ResponseWriter, r *ht
 		id, err = app.queries.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
 			UserID: userID, Name: name, StructureID: sid, SystemID: sys.SystemID, HullTypeID: hull, Activity: activity,
 			MeRig: me, TeRig: te, FacilityTaxPct: tax, SciOverridePct: sci, IsDefault: isDefault,
+			CourierIsk: courierISK, CourierM3: courierM3, CourierJitaSellPct: courierPct,
 		})
 	}
 	if err == nil && isDefault {
