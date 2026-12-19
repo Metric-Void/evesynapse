@@ -1,0 +1,55 @@
+.pipeline-page { max-width: none; }
+.pipeline-workspace { display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.pipeline-queue, .pipeline-editor, .pipeline-job-header, .pipeline-pending { padding: 1rem; }
+.pipeline-queue-head, .pipeline-editor-head, .pipeline-job-header, .pipeline-target-heading { display: flex; justify-content: space-between; align-items: start; gap: .75rem; }
+.pipeline-queue-head h2, .pipeline-editor-head h2, .pipeline-job-header h2 { margin: 0; }
+.pipeline-queue-head p, .pipeline-editor-head p, .pipeline-job-header p { margin: .3rem 0 0; }
+.pipeline-queue-head .btn { white-space: nowrap; }
+.pipeline-jobs { padding: 0; margin: 1rem 0 0; list-style: none; display: grid; gap: .4rem; }
+.pipeline-job { display: flex; align-items: center; gap: .25rem; border: 1px solid var(--border, #454b55); border-radius: .35rem; }
+.pipeline-job.is-active { border-color: var(--accent, #7eb9cf); }
+.pipeline-job > a { flex: 1; min-width: 0; padding: .65rem; text-decoration: none; }
+.pipeline-job strong, .pipeline-job small, .pipeline-results small { display: block; }
+.pipeline-job strong { overflow-wrap: anywhere; }
+.pipeline-job small, .pipeline-results small { opacity: .7; margin-top: .2rem; }
+.pipeline-order { display: flex; padding-right: .25rem; }
+.pipeline-order .btn { padding: .25rem .4rem; }
+.pipeline-empty-queue { margin-top: 1.25rem; }
+.pipeline-detail { min-width: 0; display: grid; gap: .75rem; }
+.pipeline-plan-table td img, .pipeline-target legend img { vertical-align: middle; }
+.pipeline-eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; opacity: .7; }
+.pipeline-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--border, #454b55); }
+.pipeline-tabs span { padding: .65rem .9rem; opacity: .55; }
+.pipeline-tabs .is-active { opacity: 1; border-bottom: 2px solid var(--accent, #7eb9cf); }
+.pipeline-pending h3 { margin-top: 0; }
+.pipeline-source { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 14rem; }
+.pipeline-search { margin: 1.3rem 0 .5rem; display: grid; gap: .35rem; }
+.pipeline-search > div { display: flex; gap: .5rem; }
+.pipeline-search input { flex: 1; min-width: 0; }
+.pipeline-search small { opacity: .7; }
+.pipeline-results { max-height: 17rem; overflow: auto; border: 1px solid var(--border, #454b55); border-radius: .35rem; }
+.pipeline-results > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem .65rem; border-bottom: 1px solid var(--border, #454b55); }
+.pipeline-results > div:last-child { border-bottom: 0; }
+.pipeline-form { margin-top: 1rem; }
+.pipeline-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .75rem; }
+.pipeline-fields label, .pipeline-target label { display: grid; gap: .3rem; min-width: 0; }
+.pipeline-fields input, .pipeline-fields select, .pipeline-target input, .pipeline-target select { width: 100%; min-width: 0; }
+.pipeline-target-heading { align-items: center; margin-top: 1.25rem; }
+.pipeline-target-heading h3 { margin: 0; }
+.pipeline-targets { display: grid; gap: .75rem; margin-top: .75rem; }
+.pipeline-target { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 10rem) auto; justify-content: start; gap: .6rem; align-items: end; min-width: 0; padding: .75rem; border: 1px solid var(--border, #454b55); border-radius: .35rem; }
+.pipeline-target[hidden] { display: none; }
+.pipeline-target legend { padding: 0 .3rem; }
+.pipeline-target .btn { align-self: end; }
+.pipeline-target-recipe { grid-column: 1 / -1; }
+.pipeline-target-recipe > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; padding-top: .5rem; }
+.pipeline-delete { margin-top: .8rem; }
+@media (max-width: 900px) {
+  .pipeline-workspace { grid-template-columns: 1fr; }
+  .pipeline-target { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 550px) {
+  .pipeline-fields, .pipeline-target { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pipeline-target-recipe > div { grid-template-columns: 1fr; }
+  .pipeline-queue-head, .pipeline-editor-head { flex-wrap: wrap; }
+}

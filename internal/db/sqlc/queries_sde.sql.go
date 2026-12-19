@@ -2893,7 +2893,7 @@ func (q *Queries) ListSDEIndustryActivities(ctx context.Context) ([]SdeIndustryA
 const listSDEIndustryEffectBonusesForTypes = `-- name: ListSDEIndustryEffectBonusesForTypes :many
 SELECT source.type_id, source.activity, source.dimension, source.attribute_id,
        source.filter_id, effect.effect_id, effect.modifying_attr,
-       effect.operation, attr.value
+       effect.func, effect.operation, attr.value
 FROM sde_industry_modifiers source
 JOIN sde_type_effects type_effect ON type_effect.type_id = source.type_id
 JOIN sde_effect_modifiers effect ON effect.effect_id = type_effect.effect_id
@@ -2913,6 +2913,7 @@ type ListSDEIndustryEffectBonusesForTypesRow struct {
 	FilterID      int64   `json:"filter_id"`
 	EffectID      int64   `json:"effect_id"`
 	ModifyingAttr int64   `json:"modifying_attr"`
+	Func          string  `json:"func"`
 	Operation     int64   `json:"operation"`
 	Value         float64 `json:"value"`
 }
@@ -2938,6 +2939,7 @@ func (q *Queries) ListSDEIndustryEffectBonusesForTypes(ctx context.Context, type
 			&i.FilterID,
 			&i.EffectID,
 			&i.ModifyingAttr,
+			&i.Func,
 			&i.Operation,
 			&i.Value,
 		); err != nil {

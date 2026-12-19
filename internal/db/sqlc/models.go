@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type AbyssalFamilyFit struct {
@@ -998,6 +1000,18 @@ type IndustryFacilityBonuse struct {
 	FacilityID    int64     `json:"facility_id"`
 	MaterialBonus float64   `json:"material_bonus"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type IndustryFacilityRig struct {
+	FacilityID int64 `json:"facility_id"`
+	Slot       int16 `json:"slot"`
+	RigTypeID  int64 `json:"rig_type_id"`
+}
+
+type IndustryFacilityService struct {
+	FacilityID    int64 `json:"facility_id"`
+	Slot          int16 `json:"slot"`
+	ServiceTypeID int64 `json:"service_type_id"`
 }
 
 type IndustryRecipeValue struct {
@@ -2527,6 +2541,26 @@ type PilotRecord struct {
 	NotedAt     sql.NullTime `json:"noted_at"`
 }
 
+type PipelineBlueprintDefault struct {
+	UserID             int64         `json:"user_id"`
+	RecipeKind         string        `json:"recipe_kind"`
+	RecipeID           int64         `json:"recipe_id"`
+	MakeProduct        bool          `json:"make_product"`
+	MaterialEfficiency int32         `json:"material_efficiency"`
+	TimeEfficiency     int32         `json:"time_efficiency"`
+	MaxRunsPerLine     int64         `json:"max_runs_per_line"`
+	DecryptorTypeID    sql.NullInt64 `json:"decryptor_type_id"`
+	FacilityID         sql.NullInt64 `json:"facility_id"`
+}
+
+type PipelineHangarSource struct {
+	UserID     int64  `json:"user_id"`
+	OwnerKind  string `json:"owner_kind"`
+	OwnerID    int64  `json:"owner_id"`
+	LocationID int64  `json:"location_id"`
+	Division   int32  `json:"division"`
+}
+
 type PipelineJob struct {
 	ID             int64           `json:"id"`
 	UserID         int64           `json:"user_id"`
@@ -2540,32 +2574,74 @@ type PipelineJob struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
-type PipelineLineState struct {
-	JobID               int64        `json:"job_id"`
-	StepKey             string       `json:"step_key"`
-	LineKey             string       `json:"line_key"`
-	DefinitionSignature string       `json:"definition_signature"`
-	Status              string       `json:"status"`
-	StartedAt           sql.NullTime `json:"started_at"`
-	FinishedAt          sql.NullTime `json:"finished_at"`
-	Note                string       `json:"note"`
-	UpdatedAt           time.Time    `json:"updated_at"`
+type PipelineJobExclusion struct {
+	UserID    int64  `json:"user_id"`
+	OwnerKind string `json:"owner_kind"`
+	OwnerID   int64  `json:"owner_id"`
+	JobID     int64  `json:"job_id"`
 }
 
-type PipelineQueueVersion struct {
+type PipelineJobSource struct {
+	UserID      int64  `json:"user_id"`
+	OwnerKind   string `json:"owner_kind"`
+	OwnerID     int64  `json:"owner_id"`
+	InstallerID int64  `json:"installer_id"`
+}
+
+type PipelineLineProgress struct {
+	JobID               int64     `json:"job_id"`
+	StepKey             string    `json:"step_key"`
+	LineKey             string    `json:"line_key"`
+	DefinitionSignature string    `json:"definition_signature"`
+	Status              string    `json:"status"`
+	Note                string    `json:"note"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type PipelineQueue struct {
 	UserID   int64 `json:"user_id"`
 	Revision int64 `json:"revision"`
 }
 
-type PipelineTarget struct {
-	ID            int64  `json:"id"`
+type PipelineReactionRoute struct {
+	UserID          int64 `json:"user_id"`
+	ProductTypeID   int64 `json:"product_type_id"`
+	NormalFormulaID int64 `json:"normal_formula_id"`
+	RawFormulaID    int64 `json:"raw_formula_id"`
+	UseRaw          bool  `json:"use_raw"`
+}
+
+type PipelineRecipeChoice struct {
 	JobID         int64  `json:"job_id"`
-	Position      int64  `json:"position"`
 	ProductTypeID int64  `json:"product_type_id"`
 	RecipeKind    string `json:"recipe_kind"`
 	RecipeID      int64  `json:"recipe_id"`
-	RunsPerLine   int64  `json:"runs_per_line"`
-	LineCount     int64  `json:"line_count"`
+	MakeProduct   bool   `json:"make_product"`
+}
+
+type PipelineReprocessingSetting struct {
+	UserID             int64   `json:"user_id"`
+	OreYield           float64 `json:"ore_yield"`
+	ScrapYield         float64 `json:"scrap_yield"`
+	FeeFraction        float64 `json:"fee_fraction"`
+	Ores               bool    `json:"ores"`
+	CompressedGas      bool    `json:"compressed_gas"`
+	Ice                bool    `json:"ice"`
+	UnrefinedReactions bool    `json:"unrefined_reactions"`
+	MoonOres           bool    `json:"moon_ores"`
+}
+
+type PipelineTarget struct {
+	ID                         int64         `json:"id"`
+	JobID                      int64         `json:"job_id"`
+	Position                   int64         `json:"position"`
+	ProductTypeID              int64         `json:"product_type_id"`
+	RecipeKind                 string        `json:"recipe_kind"`
+	RecipeID                   int64         `json:"recipe_id"`
+	RunsPerLine                int64         `json:"runs_per_line"`
+	LineCount                  int64         `json:"line_count"`
+	MaterialEfficiencyOverride pgtype.Int2   `json:"material_efficiency_override"`
+	DecryptorOverride          sql.NullInt64 `json:"decryptor_override"`
 }
 
 type PlaceStatsMetum struct {
@@ -3884,6 +3960,8 @@ type UserIndustryFacility struct {
 	CourierIsk         float64         `json:"courier_isk"`
 	CourierM3          float64         `json:"courier_m3"`
 	CourierJitaSellPct float64         `json:"courier_jita_sell_pct"`
+	RigFitMode         string          `json:"rig_fit_mode"`
+	ServiceFitMode     string          `json:"service_fit_mode"`
 }
 
 type UserProfitPref struct {

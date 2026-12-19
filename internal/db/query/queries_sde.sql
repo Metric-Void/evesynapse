@@ -488,7 +488,7 @@ ORDER BY type_id, activity, dimension, attribute_id, filter_id;
 -- ambiguous or unsupported effects rather than assuming a zero bonus.
 SELECT source.type_id, source.activity, source.dimension, source.attribute_id,
        source.filter_id, effect.effect_id, effect.modifying_attr,
-       effect.operation, attr.value
+       effect.func, effect.operation, attr.value
 FROM sde_industry_modifiers source
 JOIN sde_type_effects type_effect ON type_effect.type_id = source.type_id
 JOIN sde_effect_modifiers effect ON effect.effect_id = type_effect.effect_id

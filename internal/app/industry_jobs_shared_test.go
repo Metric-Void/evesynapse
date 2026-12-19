@@ -32,7 +32,7 @@ func TestIndustryJobsContractIsAccountScoped(t *testing.T) {
 	}
 	seedSnapshot(t, q, installer.CharacterID, esi.SnapIndustryJobs, `[]`)
 	seedSnapshot(t, q, reader.CharacterID, esi.SnapCorpRoles, esi.CharacterRoles{Roles: []string{"Director"}})
-	seedSnapshot(t, q, reader.CharacterID, esi.SnapCorpIndustryJobs, esi.IndustryJobs{
+	seedVerifiedCorpJobs(t, q, reader.CharacterID, fixtureCorpA, esi.IndustryJobs{
 		{JobID: 1, InstallerID: installer.CharacterID, ActivityID: 11, Status: "active"},
 		{JobID: 2, InstallerID: foreign.CharacterID, ActivityID: 11, Status: "active"},
 	})

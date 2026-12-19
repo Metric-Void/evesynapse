@@ -1,0 +1,116 @@
+{{define "title"}}Pipelines{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Pipelines</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page pipeline-page">
+  {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+  <div class="pipeline-workspace">
+    <aside class="l-panel pipeline-queue" aria-label="Production queue">
+      <div class="pipeline-queue-head"><div><h2>Production queue</h2><p class="muted">Priority runs top to bottom</p></div>
+        <a class="btn" href="/industry/pipelines/?new=1">+ New job</a></div>
+      {{if .Jobs}}<ol class="pipeline-jobs">{{range .Jobs}}
+        <li class="pipeline-job{{if eq .ID $.Selected.ID}} is-active{{end}}">
+          <a href="/industry/pipelines/?job={{.ID}}" {{if eq .ID $.Selected.ID}}aria-current="page"{{end}}>
+            <strong>{{.Name}}</strong><small>{{len .Targets}} {{if eq (len .Targets) 1}}target{{else}}targets{{end}} · {{if eq .Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
+          </a>
+          <form method="post" class="pipeline-order">
+            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{.ID}}">
+            <button class="btn btn-quiet" name="action" value="up" aria-label="Move {{.Name}} up">↑</button>
+            <button class="btn btn-quiet" name="action" value="down" aria-label="Move {{.Name}} down">↓</button>
+          </form>
+        </li>{{end}}</ol>{{else}}
+        <p class="muted pipeline-empty-queue">No jobs yet. Create a job to start your queue.</p>
+      {{end}}
+    </aside>
+    <section class="pipeline-detail" aria-label="Pipeline job workspace">
+        <section class="l-panel pipeline-editor">
+          <div class="pipeline-editor-head"><div><p class="pipeline-eyebrow">Production job</p>
+            <h2>{{if .Selected.ID}}Final products{{else}}New job{{end}}</h2>
+            <p class="muted">Choose one or more products and set the runs for each line.</p></div>
+          </div>
+          <form method="get" class="pipeline-search" data-pipeline-search>
+            {{if .Selected.ID}}<input type="hidden" name="job" value="{{.Selected.ID}}"><input type="hidden" name="edit" value="1">{{else}}<input type="hidden" name="new" value="1">{{end}}
+            <label for="pipeline-find">Find a product</label>
+            <div><input id="pipeline-find" name="find" type="search" minlength="2" maxlength="120" value="{{.Search}}" placeholder="Search product name"><button class="btn btn-quiet">Search</button></div>
+            <noscript><small>Search reloads this page; search before entering unsaved changes.</small></noscript>
+          </form>
+          <div class="pipeline-results" aria-label="Matching recipes" aria-live="polite" data-pipeline-results {{if not .Search}}hidden{{end}}>
+          {{if .Search}}
+            {{if .Matches}}{{range .Matches}}
+              <div><span><strong>{{.Name}}</strong><small>{{.Kind}} · recipe #{{.RecipeID}}</small></span>
+                <button type="button" class="btn btn-quiet" data-pipeline-pick data-product="{{.ProductID}}" data-kind="{{.Kind}}" data-recipe="{{.RecipeID}}" data-name="{{.Name}}" data-inventable="{{.Inventable}}">Add</button>
+              </div>{{end}}
+              <noscript><p>For each product, enter its displayed product ID and recipe ID in a target below.</p>{{range .Matches}}<p>{{.Name}}: product {{.ProductID}}, {{.Kind}}, recipe {{.RecipeID}}</p>{{end}}</noscript>
+            {{else}}<p>No matching recipes found.</p>{{end}}
+          {{end}}
+          </div>
+          <form method="post" class="pipeline-form">
+            <input type="hidden" name="revision" value="{{.Revision}}">{{if .Selected.ID}}<input type="hidden" name="job_id" value="{{.Selected.ID}}">{{end}}
+            <div class="pipeline-fields">
+              <label>Job name<input name="name" maxlength="80" required value="{{.Name}}" placeholder="e.g. Fleet hulls"></label>
+              <label>Final target<select name="mode"><option value="build_new" {{if eq .Mode "build_new"}}selected{{end}}>Build new</option><option value="stock_target" {{if eq .Mode "stock_target"}}selected{{end}}>Reach stock target</option></select></label>
+            </div>
+            <div class="pipeline-target-heading"><h3>Targets</h3><button type="button" class="btn btn-quiet" data-pipeline-add>Enter a target manually</button></div>
+            <p class="muted" data-pipeline-empty {{if .Selected.ID}}hidden{{end}}>No products selected. Search above and add products to this job.</p>
+            <div class="pipeline-targets" data-pipeline-targets>
+              {{range .TargetRows}}<fieldset class="pipeline-target" data-pipeline-target><legend>{{if .ProductID}}<img src="https://images.evetech.net/types/{{.ProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy" data-target-icon>{{else}}<img width="28" height="28" alt="" hidden data-target-icon>{{end}} <span data-target-name>{{if .ProductName}}{{.ProductName}}{{else}}Product{{end}}</span></legend>
+                <label>Runs / line<input type="number" name="runs" min="1" value="{{.Runs}}"></label>
+                <label>Lines<input type="number" name="lines" min="1" value="{{.Lines}}"></label>
+                <label>Material efficiency<input type="number" name="target_me" min="0" max="10" value="{{.MaterialEfficiency}}" placeholder="Copied default" title="Leave blank to use the copied blueprint default"></label>
+                <label data-target-decryptor {{if not .Inventable}}hidden{{end}}>Invention decryptor
+                  <select name="target_decryptor">
+                    <option value="" {{if eq .Decryptor ""}}selected{{end}}>Copied default</option>
+                    <option value="0" {{if eq .Decryptor "0"}}selected{{end}}>No decryptor</option>
+                    {{if .DecryptorMissing}}<option value="{{.Decryptor}}" selected>Unavailable decryptor #{{.Decryptor}}</option>{{end}}
+                    {{$selected := .Decryptor}}{{range $.Decryptors}}<option value="{{.TypeID}}" {{if eq $selected (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
+                  </select>
+                </label>
+                {{if .InventionSummary}}<p class="muted" data-target-invention-summary>{{.InventionSummary}}</p>{{end}}
+                <button type="button" class="btn btn-quiet" data-pipeline-remove aria-label="Remove target">Remove</button>
+                <details class="pipeline-target-recipe"><summary>Recipe details</summary>
+                  <div><label>Product type ID<input type="number" name="product_id" min="1" value="{{.ProductID}}"></label>
+                    <label>Recipe<select name="recipe_kind"><option value="blueprint" {{if eq .Kind "blueprint"}}selected{{end}}>Blueprint</option><option value="reaction" {{if eq .Kind "reaction"}}selected{{end}}>Reaction</option><option value="planetary" {{if eq .Kind "planetary"}}selected{{end}}>Planetary</option></select></label>
+                    <label>Recipe ID<input type="number" name="recipe_id" min="1" value="{{.RecipeID}}"></label></div>
+                </details>
+              </fieldset>{{end}}
+            </div>
+            <p class="muted">Blank targets are ignored. Recipes are checked against stored SDE data when saved.</p>
+            <div class="pipeline-actions"><button class="btn" name="action" value="{{if .Selected.ID}}update{{else}}create{{end}}">{{if .Selected.ID}}Save changes{{else}}Create job{{end}}</button></div>
+          </form>
+          {{if .Selected.ID}}<form method="post" class="pipeline-delete" data-confirm="Delete {{.Selected.Name}} and its saved targets?">
+            <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}">
+            <button class="btn btn-quiet btn-danger" name="action" value="delete">Delete job</button>
+          </form>{{end}}
+        </section>
+      {{if .Selected.ID}}
+        <section class="l-panel pipeline-job-header">
+          <div><p class="pipeline-eyebrow">Production job</p><h2>{{.Selected.Name}}</h2>
+            <p class="muted">{{if eq .Selected.Mode "build_new"}}Build new{{else}}Reach stock target{{end}}</p></div>
+        </section>
+        <nav class="pipeline-tabs" aria-label="Pipeline views">
+          <span aria-disabled="true">Breakdown</span><span aria-disabled="true">Purchase</span><span aria-disabled="true">Preparation</span><span class="is-active" aria-current="page">Plan preview</span>
+        </nav>
+        <section class="l-panel pipeline-pending" data-pipeline-plan>
+          <h3>Gross plan preview</h3>
+          <p>Choose which ingredients to make or buy. Copied Make defaults expand automatically; an ingredient with multiple matching defaults stays Buy until you choose a recipe. This gross preview uses copied blueprint material efficiency and line limits, but does not yet include facility bonuses, stock, production, or manual progress.</p>
+          {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{else}}
+          <div class="tw"><table class="mk-table pipeline-plan-table">
+            <thead><tr><th>Product or material</th><th>Final target</th><th>Used by targets</th><th>Gross runs</th><th>Gross output</th><th>Source</th></tr></thead>
+            <tbody>{{range .PlanRows}}<tr><td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{.Name}}</td><td>{{.Final}}</td><td>{{.Intermediate}}</td><td>{{if .Runs}}{{.Runs}}{{else}}—{{end}}</td><td>{{if .Produced}}{{.Produced}}{{else}}—{{end}}</td>
+              <td>{{if .Final}}Target{{if .Intermediate}} <small>(also an ingredient; separate source choice not yet available)</small>{{end}}{{else if .Options}}
+                <form method="post" class="pipeline-source" data-pipeline-source>
+                  <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}"><input type="hidden" name="product_id" value="{{.TypeID}}">
+                  <label><input type="checkbox" data-pipeline-make {{if .Made}}checked{{end}}> Make <span class="muted">(unchecked: buy)</span></label>
+                  {{if eq (len .Options) 1}}{{range .Options}}<input type="hidden" name="recipe" value="{{.Kind}}:{{.RecipeID}}">{{end}}{{else}}
+                  <label><span class="sr-only">Recipe for {{.Name}}</span><select name="recipe" data-pipeline-recipe>{{range .Options}}<option value="{{.Kind}}:{{.RecipeID}}" {{if .Selected}}selected{{end}}>{{.Kind}} #{{.RecipeID}}</option>{{end}}</select></label>{{end}}
+                  <noscript><button class="btn btn-quiet" name="action" value="make">Make</button><button class="btn btn-quiet" name="action" value="buy">Buy</button></noscript>
+                </form>
+              {{else}}Buy{{end}}</td></tr>{{end}}</tbody>
+          </table></div>{{end}}
+          <p class="muted">Breakdown, Purchase, Preparation and the full Plan are still in progress.</p>
+        </section>
+      {{end}}
+    </section>
+  </div>
+</div>
+{{end}}

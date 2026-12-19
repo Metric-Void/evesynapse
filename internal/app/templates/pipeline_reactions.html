@@ -1,0 +1,24 @@
+{{define "title"}}Unrefined Reactions{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Unrefined Reactions</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page"><section class="l-panel">
+  <h2>Reaction route preferences</h2>
+  <p>Profit compares one formula run using stored estimated values in The Forge for inputs and outputs. Unrefined output includes all reprocessing products and the configured fee on adjusted prices. Installation and courier costs are excluded; missing values are unavailable, not zero.</p>
+  <p>Yield uses your <a href="/industry/pipelines/reprocessing/">scrapmetal efficiency and fee</a>, rounded to six decimal places. {{if .Oldest}}Oldest available estimate: {{.Oldest}}.{{else}}No stored estimates are available.{{end}}</p>
+  <p>Preferences are saved but are not yet applied to planner calculations. No route changes automatically when prices move.</p>
+  {{if .Rows}}<form method="post"><div class="tw"><table class="mk-table">
+    <thead><tr><th>Product</th><th>Normal profit</th><th>Unrefined profit</th><th>Unrefined product</th></tr></thead>
+    <tbody>{{range .Rows}}<tr>
+      <td>{{.ProductName}}{{if .StaleChoice}} <small>Saved route needs review.</small>{{end}}
+        <input type="hidden" name="product" value="{{.Pair.ProductID}}">
+        <input type="hidden" name="normal" value="{{.Pair.NormalFormula}}">
+        <input type="hidden" name="raw" value="{{.Pair.RawFormula}}">
+      </td>
+      <td><label><input type="radio" name="route_{{.Pair.ProductID}}" value="normal" {{if not .UseRaw}}checked{{end}}> {{.NormalProfit}}</label></td>
+      <td><label><input type="radio" name="route_{{.Pair.ProductID}}" value="raw" {{if .UseRaw}}checked{{end}}> {{.RawProfit}}</label></td>
+      <td>{{.RawName}}</td>
+    </tr>{{end}}</tbody>
+  </table></div><p><button class="btn">Save choices</button></p></form>{{else}}<p>No reaction pairs are available in the stored SDE.</p>{{end}}
+</section></div>
+{{end}}

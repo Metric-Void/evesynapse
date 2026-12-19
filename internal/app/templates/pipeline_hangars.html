@@ -1,0 +1,60 @@
+{{define "title"}}Pipeline Hangars{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Pipeline Hangars</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page">
+  <section class="l-panel">
+    <h2>Hangar sources</h2>
+    <p>Choose which physical hangars the pipeline may count. These choices are independent of Stock Watch and corporate accounting. Access is checked again whenever stock is read.</p>
+    <p>Selected sources are saved, but stock and production are not yet connected to pipeline calculations.</p>
+    {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+    {{if not .Owners}}<p>Link a character to choose hangars.</p>{{end}}
+    {{range .Owners}}{{$owner := .}}
+      <section class="l-panel">
+        <h3>{{.Name}} <small>{{if eq .Kind "corporation"}}Corporation{{else}}Character{{end}}</small></h3>
+        {{if .Unavailable}}
+          <p class="muted">{{.Unavailable}} Existing selections are retained until you clear them.</p>
+          {{if .Locations}}<form method="post" data-confirm="Clear saved hangars for {{.Name}}?">
+            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
+            <button class="btn btn-quiet">Clear saved selections</button>
+          </form>{{end}}
+        {{else if .Locations}}
+          <form method="post">
+            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
+            <div class="tw"><table class="mk-table">
+              <thead><tr><th>Location</th>{{if eq .Kind "corporation"}}{{range $i, $name := .Divisions}}{{if gt $i 0}}<th>{{if $name}}{{$name}}{{else}}Division {{$i}}{{end}}</th>{{end}}{{end}}{{else}}<th>Include</th>{{end}}</tr></thead>
+              <tbody>{{range .Locations}}<tr><th>{{.Name}}</th>{{range .Cells}}<td><label><span class="sr-only">Include {{$owner.Name}} {{.Value}}</span><input type="checkbox" name="cell" value="{{.Value}}" {{if .Checked}}checked{{end}}></label></td>{{end}}</tr>{{end}}</tbody>
+            </table></div>
+            <button class="btn">Save {{.Name}} hangars</button>
+          </form>
+        {{else}}<p class="muted">No stored hangar locations are available yet.</p>{{end}}
+        <h4>Industry jobs</h4>
+        {{if .JobsReady}}
+          {{if .Installers}}<form method="post">
+            <p class="muted">Select an installer, then uncheck any unrelated jobs. Paused jobs are shown but will not be counted as production.</p>
+            <input type="hidden" name="source" value="jobs"><input type="hidden" name="revision" value="{{$.Revision}}">
+            <input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
+            {{range .Installers}}
+              <div><label><input type="checkbox" name="installer" value="{{.ID}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>
+                {{if .Jobs}}<ul>{{range .Jobs}}<li>
+                  <input type="hidden" name="visible_job" value="{{.ID}}">
+                  <label><input type="checkbox" name="included_job" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+                    {{.Product}} · job #{{.ID}} · {{.Status}}</label>
+                </li>{{end}}</ul>{{end}}
+              </div>
+            {{end}}
+            <button class="btn">Save {{.Name}} job sources</button>
+          </form>{{else}}<p class="muted">No installers are present in the stored job snapshot.</p>{{end}}
+        {{else}}
+          <p class="muted">Job access or a verified snapshot is unavailable. Existing selections are retained.</p>
+          {{if .Installers}}<form method="post" data-confirm="Clear saved job sources for {{.Name}}?">
+            <input type="hidden" name="source" value="jobs"><input type="hidden" name="revision" value="{{$.Revision}}">
+            <input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
+            <button class="btn btn-quiet">Clear saved job sources</button>
+          </form>{{end}}
+        {{end}}
+      </section>
+    {{end}}
+  </section>
+</div>
+{{end}}

@@ -177,6 +177,34 @@ func seedSnapshot(t *testing.T, q *db.Queries, characterID int64, kind string, p
 	}
 }
 
+func seedVerifiedCorpJobs(t *testing.T, q *db.Queries, characterID, corpID int64, jobs esi.IndustryJobs) {
+	t.Helper()
+	ctx := context.Background()
+	mapping, err := q.GetCharacterCorporation(ctx, characterID)
+	if err != nil || mapping.CorporationID != corpID {
+		t.Fatalf("corporation mapping: %v", err)
+	}
+	raw, err := json.Marshal(jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	n, err := q.UpsertVerifiedCorpSnapshot(ctx, db.UpsertVerifiedCorpSnapshotParams{
+		CharacterID: characterID, CorporationID: sql.NullInt64{Int64: corpID, Valid: true},
+		MembershipGeneration: mapping.MembershipGeneration, Kind: esi.SnapCorpIndustryJobs,
+		Payload: string(raw), FetchedAt: now, CachedUntil: mustNullTime("2999-01-01T00:00:00Z"),
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("seed verified jobs: %d %v", n, err)
+	}
+	if err := q.SetCorpSnapshotAccess(ctx, db.SetCorpSnapshotAccessParams{
+		CharacterID: characterID, CorporationID: corpID, MembershipGeneration: mapping.MembershipGeneration,
+		Kind: esi.SnapCorpIndustryJobs, Allowed: true, CheckedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedCharacter(t *testing.T, q *db.Queries, userID, characterID int64, name string) db.Character {
 	t.Helper()
 	ch, err := q.UpsertCharacter(context.Background(), db.UpsertCharacterParams{

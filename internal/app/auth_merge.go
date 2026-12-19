@@ -63,13 +63,19 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "intel_tokens", Column: "user_id"},
 	{Table: "pi_plans", Column: "user_id"},
 	{Table: "pipeline_jobs", Column: "user_id"},
-	{Table: "pipeline_queue_versions", Column: "user_id", Stay: true},
+	{Table: "pipeline_queues", Column: "user_id", Stay: true},
 	{Table: "user_industry_facilities", Column: "user_id"},
 	{Table: "user_reaction_prefs", Column: "user_id", Key: []string{}},
 	{Table: "scans", Column: "user_id"},
 
 	{Table: "account_link_choices", Column: "user_id", Key: []string{}},
 	{Table: "blueprint_buildable_folds", Column: "user_id", Key: []string{}},
+	{Table: "pipeline_blueprint_defaults", Column: "user_id", Key: []string{"recipe_kind", "recipe_id"}},
+	{Table: "pipeline_reprocessing_settings", Column: "user_id", Key: []string{}},
+	{Table: "pipeline_reaction_routes", Column: "user_id", Key: []string{"product_type_id"}},
+	{Table: "pipeline_hangar_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "division"}},
+	{Table: "pipeline_job_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "installer_id"}},
+	{Table: "pipeline_job_exclusions", Column: "user_id", Key: []string{"owner_kind", "owner_id", "job_id"}},
 	{Table: "discord_links", Column: "user_id", Key: []string{}},
 	{Table: "doctrine_readiness_folds", Column: "user_id", Key: []string{}},
 	{Table: "user_appraisal_prefs", Column: "user_id", Key: []string{}},
@@ -126,8 +132,9 @@ func (app *Application) mergeAccounts(ctx context.Context, from, into int64) (me
 		return res, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a committed tx makes this a no-op
-	// Queue writers lock their owning user row. Lock both accounts in a
-	// deterministic order so a merge cannot race a queue edit.
+	// Queue writers lock user rows in this same order, so a merge cannot
+	// race a create or reorder. Do not delete the source revision: stale
+	// clients for either account must observe an invalidated revision.
 	locked, err := tx.Query(ctx, `SELECT id FROM users WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE`, []int64{from, into})
 	if err != nil {
 		return res, fmt.Errorf("merge account locks: %w", err)
@@ -139,27 +146,20 @@ func (app *Application) mergeAccounts(ctx context.Context, from, into int64) (me
 	if err != nil {
 		return res, fmt.Errorf("merge account locks: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO pipeline_queue_versions (user_id)
+	if _, err := tx.Exec(ctx, `INSERT INTO pipeline_queues (user_id)
 		SELECT id FROM users WHERE id = ANY($1::bigint[]) ON CONFLICT (user_id) DO NOTHING`, []int64{from, into}); err != nil {
-		return res, fmt.Errorf("merge pipeline queue initialization: %w", err)
+		return res, fmt.Errorf("merge pipeline queues: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE pipeline_queue_versions
-		SET revision = revision + 1 WHERE user_id IN ($1, $2)`, into, from); err != nil {
-		return res, fmt.Errorf("merge pipeline queue revision: %w", err)
+	if _, err := tx.Exec(ctx, `UPDATE pipeline_queues SET revision = revision + 1 WHERE user_id IN ($1, $2)`, into, from); err != nil {
+		return res, fmt.Errorf("merge pipeline revisions: %w", err)
 	}
-	// Preserve each queue's order and append the source account's jobs after
-	// the kept account's jobs. Position ties use the same ID tie-breaker as
-	// ListPipelineJobs. Invalidate any clients holding an old queue revision.
 	if _, err := tx.Exec(ctx, `WITH ordered AS (
-		SELECT id, row_number() OVER (
-			ORDER BY CASE WHEN user_id = $1 THEN 0 ELSE 1 END, position, id
-		) - 1 AS new_position
+		SELECT id, row_number() OVER (ORDER BY CASE WHEN user_id = $1 THEN 0 ELSE 1 END, position, id) - 1 AS new_position
 		FROM pipeline_jobs WHERE user_id IN ($1, $2)
 	)
-	UPDATE pipeline_jobs j SET position = ordered.new_position,
-		revision = j.revision + 1, updated_at = now()
+	UPDATE pipeline_jobs j SET position = ordered.new_position, revision = j.revision + 1, updated_at = now()
 	FROM ordered WHERE j.id = ordered.id`, into, from); err != nil {
-		return res, fmt.Errorf("merge pipeline queue order: %w", err)
+		return res, fmt.Errorf("merge pipeline ordering: %w", err)
 	}
 	for _, rule := range accountMergeRules {
 		if rule.Stay {

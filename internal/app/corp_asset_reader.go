@@ -117,6 +117,8 @@ func validAccountCorpPayload(kind string, payload []byte) bool {
 		out = new(esi.CorpStructures)
 	case esi.SnapCorpInfo:
 		out = new(esi.Corporation)
+	case esi.SnapCorpIndustryJobs:
+		out = new(esi.IndustryJobs)
 	default:
 		return false
 	}

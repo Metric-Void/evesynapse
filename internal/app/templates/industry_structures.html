@@ -82,7 +82,7 @@
   {{else if $v.Full}}
   <p class="field-hint">You have the most saved structures one account keeps. Delete one to add another.</p>
   {{else}}
-  <form method="post" action="/industry/structures/" class="st-form" aria-labelledby="st-form-h">
+  <form method="post" action="/industry/structures/" class="st-form" aria-labelledby="st-form-h" {{if not $v.Form.ID}}data-structure-rigs{{end}}>
     {{if $v.Form.ID}}<input type="hidden" name="id" value="{{$v.Form.ID}}">{{end}}
     {{if $v.Form.StructureID}}<input type="hidden" name="structure_id" value="{{$v.Form.StructureID}}">{{end}}
     <div class="st-f st-f-wide">
@@ -128,11 +128,71 @@
     <p class="field-hint st-f-wide">Courier fees are saved for the pipeline planner; current planner costs do not include them.</p>
     <label class="st-check st-f-wide"><input type="checkbox" name="default" value="1"{{if $v.Form.Default}} checked{{end}}> Default for its planner</label>
     <p id="st-band-hint" class="field-hint st-f-wide">The security band comes from the system. Engineering complexes run anywhere; refineries cannot be saved in Highsec. Saving a corporation or linked structure shares its material bonus with Build Planner, Reactions and Profit Analysis.</p>
+    {{if not $v.Form.ID}}
+    <h3 class="st-f-wide">Exact rig slots</h3>
+    <p class="field-hint st-f-wide">Search for fitted rigs by name. Existing planners still use the legacy tiers above.</p>
+    <label class="st-check st-f-wide"><input type="checkbox" name="exact_fit" value="1" data-exact-fit> Save these exact slots (including empty slots)</label>
+    {{range $i, $slot := $v.Form.RigSlots}}
+    <div class="st-f"><label data-rig-id-control><small>Rig slot {{printf "%d" $i}} type ID</small>
+      <input type="number" name="rig_slot" min="1" value="{{$slot.ID}}" placeholder="Empty"></label>
+      <div data-rig-search hidden>
+        <small>Rig slot {{printf "%d" $i}}</small>
+        <p class="field-hint" data-rig-current>Empty slot</p>
+        <label><small>Search by name</small><input type="search" data-rig-query minlength="2" maxlength="120" placeholder="e.g. Small Ship Manufacturing"></label>
+        <button type="button" class="btn btn-quiet" data-rig-find>Find</button>
+        <button type="button" class="btn btn-quiet" data-rig-clear>Clear slot</button>
+        <div data-rig-results aria-live="polite"></div>
+      </div>
+    </div>
+    {{end}}
+    {{end}}
     <div class="st-f-wide st-form-act">
       <button class="btn" type="submit">{{if $v.Form.ID}}Save changes{{else}}Save structure{{end}}</button>
       {{if or $v.Form.ID $v.Form.StructureID}}<a class="btn btn-quiet" href="/industry/structures/">Cancel</a>{{end}}
     </div>
   </form>
+  {{if $v.Form.ID}}
+  <h3>Exact rig slots</h3>
+  {{if $v.Form.RigLoadError}}
+  <p role="alert">The saved rig slots could not be loaded. They have not been changed.</p>
+  {{else}}
+  <p class="field-hint">{{if eq $v.Form.RigFitMode "exact"}}Exact slots are saved.{{else}}This structure currently uses legacy tier estimates; its exact fitting is unknown.{{end}}
+    Search for rigs by name, or leave a slot empty. Saving three empty slots explicitly records no rigs.</p>
+  <form method="post" action="/industry/structures/rigs" class="st-form" data-structure-rigs data-hull="{{$v.Form.HullID}}">
+    <input type="hidden" name="id" value="{{$v.Form.ID}}">
+    {{range $i, $slot := $v.Form.RigSlots}}
+    <div class="st-f"><label data-rig-id-control><small>Rig slot {{printf "%d" $i}} type ID</small>
+      <input type="number" name="rig_slot" min="1" value="{{$slot.ID}}" placeholder="Empty"></label>
+      <div data-rig-search hidden>
+        <small>Rig slot {{printf "%d" $i}}</small>
+        <p class="field-hint" data-rig-current>{{if $slot.Name}}{{$slot.Name}}{{else}}Empty slot{{end}}</p>
+        <label><small>Search by name</small><input type="search" data-rig-query minlength="2" maxlength="120" placeholder="e.g. Small Ship Manufacturing"></label>
+        <button type="button" class="btn btn-quiet" data-rig-find>Find</button>
+        <button type="button" class="btn btn-quiet" data-rig-clear>Clear slot</button>
+        <div data-rig-results aria-live="polite"></div>
+      </div>
+    </div>
+    {{end}}
+    <p class="field-hint st-f-wide">Exact slots are checked for size, slots, calibration and group limits. Existing planners still use the legacy ME/TE tiers above; exact product-specific factors are not yet applied.</p>
+    <div class="st-f-wide"><button class="btn" type="submit">Save exact rig slots</button></div>
+  </form>
+  {{end}}
+  <h3>Industry service assumptions</h3>
+  {{if $v.Form.ServiceError}}
+  <p role="alert">Service fitting data could not be loaded. Saved assumptions have not been changed.</p>
+  {{else}}
+  <p class="field-hint">{{if eq $v.Form.ServiceMode "assumed"}}These are your saved assumptions.{{else}}No service fitting has been assumed.{{end}}
+    These selections are not observations and do not establish that a service is online. Selecting none explicitly assumes no industry services.</p>
+  <form method="post" action="/industry/structures/services" class="st-form">
+    <input type="hidden" name="id" value="{{$v.Form.ID}}">
+    {{range $v.Form.Services}}<div class="st-f-wide">
+      <label><input type="checkbox" name="service" value="{{.ID}}" {{if .Selected}}checked{{end}} {{if .Disabled}}disabled{{end}}> {{.Name}}</label>
+      {{if .Warning}}<small class="field-hint">{{.Warning}}</small>{{end}}
+    </div>{{else}}<p class="field-hint st-f-wide">No compatible industry services are listed in the stored SDE.</p>{{end}}
+    <div class="st-f-wide"><button class="btn" type="submit">Save service assumptions</button></div>
+  </form>
+  {{end}}
+  {{end}}
   {{end}}
 </section>
 </div>

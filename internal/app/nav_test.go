@@ -290,7 +290,7 @@ func TestSectionGroups(t *testing.T) {
 		t.Errorf("industry sub-row = %+v, want My Colonies (active) and the PI Planner", isub)
 	}
 	_, prodSub := sectionTabsGrouped(navLinksFor("industry", "industry_jobs.html", 0), "industry")
-	if len(prodSub) != 6 || prodSub[4].Href != "/industry/stock-watch/" || prodSub[5].Href != "/industry/structures/" || prodSub[5].Active {
+	if len(prodSub) != 7 || prodSub[4].Href != "/industry/stock-watch/" || prodSub[5].Href != "/industry/pipelines/" || prodSub[6].Href != "/industry/structures/" || prodSub[6].Active {
 		t.Errorf("production sub-row = %+v, want My Structures appended as a cross-link", prodSub)
 	}
 	_, rxSub := sectionTabsGrouped(navLinksFor("industry", "reactions.html", 0), "industry")
@@ -298,7 +298,7 @@ func TestSectionGroups(t *testing.T) {
 		t.Errorf("reactions sub-row = %+v, want My Structures appended as a cross-link", rxSub)
 	}
 	stTabs, stSub := sectionTabsGrouped(navLinksFor("industry", "industry_structures.html", 0), "industry")
-	if len(stTabs) != 4 || !stTabs[3].Active || len(stSub) != 1 || stSub[0].Href != "/industry/structures/" || !stSub[0].Active {
+	if len(stTabs) != 4 || !stTabs[3].Active || len(stSub) != 5 || stSub[0].Href != "/industry/structures/" || !stSub[0].Active || stSub[1].Href != "/industry/pipelines/blueprints/" || stSub[2].Href != "/industry/pipelines/reprocessing/" || stSub[3].Href != "/industry/pipelines/reactions/" || stSub[4].Href != "/industry/pipelines/hangars/" {
 		t.Errorf("structures strip = %+v / %+v, want Settings active with My Structures", stTabs, stSub)
 	}
 
@@ -405,10 +405,10 @@ func TestNavGroupsMirror(t *testing.T) {
 			label string
 			hrefs []string
 		}{
-			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/"}},
+			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/", "/industry/pipelines/"}},
 			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
 			{"Planetary", []string{"/planets/", "/industry/pi/"}},
-			{"Settings", []string{"/industry/structures/"}},
+			{"Settings", []string{"/industry/structures/", "/industry/pipelines/blueprints/", "/industry/pipelines/reprocessing/", "/industry/pipelines/reactions/", "/industry/pipelines/hangars/"}},
 		}, 2, 0},
 		{"market", "market_tradeideas.html", []struct {
 			label string

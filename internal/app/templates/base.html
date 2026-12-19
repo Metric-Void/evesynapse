@@ -75,6 +75,7 @@
 {{if or (eq .NavPage "profit.html") (eq .NavPage "profit_blueprint.html")}}<link rel="stylesheet" href="/static/profit.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "industry_mining.html"}}<link rel="stylesheet" href="/static/mining.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "industry_structures.html"}}<link rel="stylesheet" href="/static/structures.css?v={{.AssetVersion}}">{{end}}
+{{if eq .NavPage "pipelines.html"}}<link rel="stylesheet" href="/static/pipelines.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "reactions.html") (eq .NavPage "reactions_plan.html")}}<link rel="stylesheet" href="/static/reactions.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "planets.html"}}<link rel="stylesheet" href="/static/colonies.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "piplanner.html"}}<link rel="stylesheet" href="/static/pi.css?v={{.AssetVersion}}">{{end}}
@@ -367,6 +368,8 @@
 </section>
 {{end}}
 <script src="/static/app.js?v={{.AssetVersion}}" defer></script>
+{{if eq .NavPage "pipelines.html"}}<script src="/static/pipelines.js?v={{.AssetVersion}}" defer></script>{{end}}
+{{if eq .NavPage "industry_structures.html"}}<script src="/static/structure_rigs.js?v={{.AssetVersion}}" defer></script>{{end}}
 <script src="/static/swap.js?v={{.AssetVersion}}" defer></script>
 {{if eq .NavPage "home.html"}}<script src="/static/home.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .Section "fitting"}}<script src="/static/fittip.js?v={{.AssetVersion}}" defer></script><script src="/static/fitmodel.js?v={{.AssetVersion}}" defer></script><script src="/static/fitrange.js?v={{.AssetVersion}}" defer></script><script src="/static/fitramp.js?v={{.AssetVersion}}" defer></script><script src="/static/fitcap.js?v={{.AssetVersion}}" defer></script><script src="/static/fittank.js?v={{.AssetVersion}}" defer></script><script src="/static/fitlock.js?v={{.AssetVersion}}" defer></script><script src="/static/fitholo.js?v={{.AssetVersion}}" defer></script><script src="/static/fit.js?v={{.AssetVersion}}" defer></script><script src="/static/fitdrag.js?v={{.AssetVersion}}" defer></script><script src="/static/fitsave.js?v={{.AssetVersion}}" defer></script>{{end}}

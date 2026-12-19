@@ -15,3 +15,15 @@ type StockInventory struct {
 	Units       map[StockHangar]map[int64]int64
 	Unavailable string
 }
+
+type PipelineInstaller struct {
+	ID   int64
+	Name string
+	Jobs []PipelineJobOption
+}
+
+type PipelineJobOption struct {
+	ID        int64
+	ProductID int64
+	Status    string
+}

@@ -21,6 +21,7 @@ import (
 	"evesynapse/internal/app/marketmaintenance"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/app/orders"
+	"evesynapse/internal/app/pipelines"
 	"evesynapse/internal/app/piplanner"
 	"evesynapse/internal/app/publicfits"
 	"evesynapse/internal/app/reactions"
@@ -65,6 +66,7 @@ func init() {
 		restock.Module,
 		marketmaintenance.Module,
 		stockwatch.Module,
+		pipelines.Module,
 		reprowatcher.Module,
 		orders.Module,
 		contracts.Module,

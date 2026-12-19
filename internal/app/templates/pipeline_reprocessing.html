@@ -1,0 +1,24 @@
+{{define "title"}}Reprocessing Settings{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Reprocessing Settings</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page"><section class="l-panel">
+  <h2>Instant stock conversions</h2>
+  <p>These settings will control how selected hangar stock is projected. They do not change ESI inventory. Conversions are not yet connected to the planner.</p>
+  <p>The initial 50% yields and zero fee are assumptions: replace them with your actual values.</p>
+  {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+  <form method="post">
+    <p><label>Ore reprocessing efficiency (%) <input type="number" name="ore_yield" min="0" max="100" step="any" required value="{{.OrePct}}"></label></p>
+    <p><label>Scrapmetal reprocessing efficiency (%) <input type="number" name="scrap_yield" min="0" max="100" step="any" required value="{{.ScrapPct}}"></label></p>
+    <p><label>Reprocessing fee (%) <input type="number" name="fee" min="0" max="100" step="any" required value="{{.FeePct}}"></label></p>
+    <fieldset><legend>Include converted stock</legend>
+      <label><input type="checkbox" name="ores" value="1" {{if .Settings.Ores}}checked{{end}}> Ores as minerals</label><br>
+      <label><input type="checkbox" name="gas" value="1" {{if .Settings.CompressedGas}}checked{{end}}> Compressed gas as decompressed gas</label><br>
+      <label><input type="checkbox" name="ice" value="1" {{if .Settings.Ice}}checked{{end}}> Ice as products</label><br>
+      <label><input type="checkbox" name="unrefined" value="1" {{if .Settings.UnrefinedReactions}}checked{{end}}> Unrefined reactions as products</label><br>
+      <label><input type="checkbox" name="moon" value="1" {{if .Settings.MoonOres}}checked{{end}}> Moon ores as products</label>
+    </fieldset>
+    <button class="btn">Save settings</button>
+  </form>
+</section></div>
+{{end}}

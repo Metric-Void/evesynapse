@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"sort"
 
 	db "evesynapse/internal/db/sqlc"
@@ -17,7 +18,7 @@ func (app *Application) myCorporationJobs(ctx context.Context, characters []db.C
 	if len(selected) == 0 {
 		return nil, nil
 	}
-	snapshots := map[int64]db.CharacterSnapshot{}
+	snapshots := map[int64]db.GetVerifiedCorpSnapshotRow{}
 	corps := map[int64]int64{}
 	reasons := map[int64]string{}
 	for _, ch := range characters {
@@ -49,8 +50,17 @@ func (app *Application) myCorporationJobs(ctx context.Context, characters []db.C
 			reasons[ch.CharacterID] = "needs the Factory Manager or Director role in-game"
 			continue
 		}
-		snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: esi.SnapCorpIndustryJobs})
-		if err != nil {
+		access, err := app.queries.GetCorpSnapshotAccess(ctx, db.GetCorpSnapshotAccessParams{
+			CharacterID: ch.CharacterID, CorporationID: corpID, Kind: esi.SnapCorpIndustryJobs,
+		})
+		if err != nil || !access.Allowed {
+			reasons[ch.CharacterID] = "access is not verified"
+			continue
+		}
+		snap, err := app.queries.GetVerifiedCorpSnapshot(ctx, db.GetVerifiedCorpSnapshotParams{
+			CharacterID: ch.CharacterID, CorporationID: sql.NullInt64{Int64: corpID, Valid: true}, Kind: esi.SnapCorpIndustryJobs,
+		})
+		if err != nil || !validAccountCorpPayload(esi.SnapCorpIndustryJobs, []byte(snap.Payload)) {
 			reasons[ch.CharacterID] = "still syncing"
 			continue
 		}

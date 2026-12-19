@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"evesynapse/internal/app/industryfac"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/industryrules"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/reactionplan"
 )
@@ -71,17 +73,37 @@ type industryStructRow struct {
 }
 
 type industryStructForm struct {
-	ID          int64
-	StructureID int64
-	Name        string
-	System      string
-	Tax         string
-	SCI         string
-	CourierISK  string
-	CourierM3   string
-	CourierPct  string
-	Default     bool
-	Title       string
+	ID           int64
+	StructureID  int64
+	Name         string
+	System       string
+	Tax          string
+	SCI          string
+	CourierISK   string
+	CourierM3    string
+	CourierPct   string
+	Default      bool
+	Title        string
+	RigFitMode   string
+	RigSlots     [3]industryRigSlot
+	RigLoadError bool
+	HullID       int64
+	ServiceMode  string
+	ServiceError bool
+	Services     []industryServiceChoice
+}
+
+type industryServiceChoice struct {
+	ID       int64
+	Name     string
+	Selected bool
+	Disabled bool
+	Warning  string
+}
+
+type industryRigSlot struct {
+	ID   string
+	Name string
 }
 
 func (app *Application) handleIndustryStructures(w http.ResponseWriter, r *http.Request) {
@@ -147,15 +169,50 @@ func (app *Application) buildIndustryStructuresView(ctx context.Context, userID 
 				formME = reactionplan.ParseRig(r.MeRig)
 				formTE = reactionplan.ParseRig(r.TeRig)
 				v.Form = industryStructForm{
-					ID:         r.ID,
-					Name:       r.Name,
-					System:     io.System,
-					Tax:        trimStructFloat(r.FacilityTaxPct),
-					CourierISK: trimStructFloat(r.CourierIsk),
-					CourierM3:  trimStructFloat(r.CourierM3),
-					CourierPct: trimStructFloat(r.CourierJitaSellPct),
-					Default:    r.IsDefault,
-					Title:      "Edit " + r.Name,
+					ID:          r.ID,
+					Name:        r.Name,
+					System:      io.System,
+					Tax:         trimStructFloat(r.FacilityTaxPct),
+					CourierISK:  trimStructFloat(r.CourierIsk),
+					CourierM3:   trimStructFloat(r.CourierM3),
+					CourierPct:  trimStructFloat(r.CourierJitaSellPct),
+					Default:     r.IsDefault,
+					Title:       "Edit " + r.Name,
+					RigFitMode:  r.RigFitMode,
+					ServiceMode: r.ServiceFitMode,
+					HullID:      r.HullTypeID,
+				}
+				v.Form.Services, v.Form.ServiceError = app.industryServiceChoices(ctx, userID, r.ID, r.HullTypeID)
+				if r.RigFitMode == "exact" {
+					rigRows, rigErr := app.pool.Query(ctx, `SELECT r.slot,r.rig_type_id,COALESCE(t.name,'')
+						FROM industry_facility_rigs r LEFT JOIN sde_types t ON t.type_id=r.rig_type_id
+						WHERE r.facility_id=$1 ORDER BY r.slot`, r.ID)
+					if rigErr != nil {
+						v.Form.RigLoadError = true
+						logging.Errorf("industry structures: read exact rigs: %v", rigErr)
+					} else {
+						for rigRows.Next() {
+							var slot int
+							var rigID int64
+							var name string
+							if err := rigRows.Scan(&slot, &rigID, &name); err != nil {
+								v.Form.RigLoadError = true
+								logging.Errorf("industry structures: read exact rig: %v", err)
+								break
+							}
+							if slot >= 0 && slot < len(v.Form.RigSlots) {
+								if name == "" {
+									name = fmt.Sprintf("Unavailable rig #%d", rigID)
+								}
+								v.Form.RigSlots[slot] = industryRigSlot{ID: strconv.FormatInt(rigID, 10), Name: name}
+							}
+						}
+						if err := rigRows.Err(); err != nil {
+							v.Form.RigLoadError = true
+							logging.Errorf("industry structures: read exact rigs: %v", err)
+						}
+						rigRows.Close()
+					}
 				}
 				if r.StructureID.Valid {
 					v.Form.StructureID = r.StructureID.Int64
@@ -328,6 +385,202 @@ func trimStructFloat(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
+func (app *Application) industryServiceChoices(ctx context.Context, userID, facilityID, hullID int64) ([]industryServiceChoice, bool) {
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		return nil, true
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var systemID int64
+	var security float64
+	if err := tx.QueryRow(ctx, `SELECT f.system_id,s.security FROM user_industry_facilities f
+		JOIN sde_systems s ON s.system_id=f.system_id WHERE f.id=$1 AND f.user_id=$2`, facilityID, userID).
+		Scan(&systemID, &security); err != nil {
+		return nil, true
+	}
+	band := string(reactionplan.BandOf(security, reactionplan.IsWormholeSystem(systemID)))
+	rows, err := tx.Query(ctx, `SELECT s.service_type_id,COALESCE(t.name,'') FROM industry_facility_services s
+		JOIN user_industry_facilities f ON f.id=s.facility_id AND f.user_id=$1
+		LEFT JOIN sde_types t ON t.type_id=s.service_type_id WHERE f.id=$2 ORDER BY s.slot`, userID, facilityID)
+	if err != nil {
+		return nil, true
+	}
+	saved := map[int64]string{}
+	var savedOrder []int64
+	for rows.Next() {
+		var id int64
+		var name string
+		if err = rows.Scan(&id, &name); err != nil {
+			break
+		}
+		saved[id] = name
+		savedOrder = append(savedOrder, id)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return nil, true
+	}
+	options, err := industryfac.ListServiceOptions(ctx, tx, hullID)
+	if err != nil {
+		return nil, true
+	}
+	ids := make([]int64, 0, len(options))
+	for _, option := range options {
+		ids = append(ids, option.TypeID)
+	}
+	hull, facts, err := industryfac.ServiceFitFacts(ctx, tx, hullID, ids, band)
+	if err != nil {
+		logging.Errorf("industry structures: service choices: %v", err)
+		return nil, true
+	}
+	var out []industryServiceChoice
+	for i, option := range options {
+		_, selected := saved[option.TypeID]
+		choice := industryServiceChoice{ID: option.TypeID, Name: option.Name, Selected: selected}
+		if err := industryrules.ValidateServiceFit(hull, []industryrules.ServiceFitItem{facts[i]}); err != nil {
+			choice.Warning = "Security or fitting compatibility is unavailable."
+			choice.Disabled = !selected
+		}
+		out = append(out, choice)
+		delete(saved, option.TypeID)
+	}
+	for _, id := range savedOrder {
+		name, exists := saved[id]
+		if !exists {
+			continue
+		}
+		if name == "" {
+			name = fmt.Sprintf("Unavailable service #%d", id)
+		}
+		out = append(out, industryServiceChoice{ID: id, Name: name, Selected: true,
+			Warning: "Saved service is unavailable for this hull; remove it to save changes."})
+		delete(saved, id)
+	}
+	return out, false
+}
+
+func (app *Application) handleIndustryStructureServicesSave(w http.ResponseWriter, r *http.Request) {
+	ctx, userID := r.Context(), app.userID(r.Context())
+	back := app.flashBack(w, r, industryStructuresPath)
+	if userID <= 0 || r.ParseForm() != nil {
+		back("That form didn't come through. Try again.")
+		return
+	}
+	id, err := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
+	if err != nil || id <= 0 || len(r.PostForm["service"]) > 8 {
+		back("Invalid service fitting.")
+		return
+	}
+	var services []int64
+	seen := map[int64]bool{}
+	for _, raw := range r.PostForm["service"] {
+		serviceID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || serviceID <= 0 || seen[serviceID] {
+			back("Invalid service fitting.")
+			return
+		}
+		seen[serviceID] = true
+		services = append(services, serviceID)
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		back("Couldn't save the service assumptions.")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := industryfac.SaveAssumedServices(ctx, tx, userID, id, services); err != nil {
+		logging.Errorf("industry structures: service assumptions: %v", err)
+		back("The service assumptions are unavailable or do not fit this hull and system.")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		back("Couldn't save the service assumptions.")
+		return
+	}
+	back("Saved service assumptions; they are not verified online services.")
+}
+
+func parseStructureRigSlots(values []string) ([]industryfac.FittedRig, error) {
+	if len(values) != 3 {
+		return nil, fmt.Errorf("invalid rig slots")
+	}
+	var rigs []industryfac.FittedRig
+	for slot, raw := range values {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		rigID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || rigID <= 0 {
+			return nil, fmt.Errorf("invalid rig ID")
+		}
+		rigs = append(rigs, industryfac.FittedRig{Slot: int64(slot), TypeID: rigID})
+	}
+	return rigs, nil
+}
+
+func (app *Application) handleIndustryRigSearch(w http.ResponseWriter, r *http.Request) {
+	hull, err := strconv.ParseInt(r.URL.Query().Get("hull"), 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid hull.", http.StatusBadRequest)
+		return
+	}
+	tx, err := app.pool.Begin(r.Context())
+	if err != nil {
+		http.Error(w, "Rig search unavailable.", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context()) //nolint:errcheck
+	rigs, err := industryfac.SearchRigOptions(r.Context(), tx, hull, r.URL.Query().Get("q"))
+	if err != nil {
+		http.Error(w, "Invalid or unavailable rig search.", http.StatusBadRequest)
+		return
+	}
+	if rigs == nil {
+		rigs = []industryfac.RigOption{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rigs)
+}
+
+func (app *Application) handleIndustryStructureRigsSave(w http.ResponseWriter, r *http.Request) {
+	ctx, userID := r.Context(), app.userID(r.Context())
+	back := app.flashBack(w, r, industryStructuresPath)
+	if userID <= 0 || r.ParseForm() != nil {
+		back("That form didn't come through. Try again.")
+		return
+	}
+	id, err := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
+	if err != nil || id <= 0 {
+		back("Invalid rig fitting.")
+		return
+	}
+	rigs, err := parseStructureRigSlots(r.PostForm["rig_slot"])
+	if err != nil {
+		back("Invalid rig fitting.")
+		return
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		back("Couldn't save that fitting.")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := industryfac.SaveExactRigFit(ctx, tx, userID, id, rigs); err != nil {
+		logging.Errorf("industry structures: exact rig save: %v", err)
+		back("Fitting unavailable or invalid. Check rig type, size, slots, calibration and group limits.")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		back("Couldn't save that fitting.")
+		return
+	}
+	back("Saved exact rig slots. Existing planners still use the legacy tier estimates.")
+}
+
 func (app *Application) handleIndustryStructureSave(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := app.userID(ctx)
@@ -419,38 +672,121 @@ func (app *Application) handleIndustryStructureSave(w http.ResponseWriter, r *ht
 	me, te := string(reactionplan.ParseRig(f.Get("me"))), string(reactionplan.ParseRig(f.Get("te")))
 	isDefault := f.Get("default") == "1"
 	id, _ := strconv.ParseInt(f.Get("id"), 10, 64)
+	var createRigs []industryfac.FittedRig
+	if id <= 0 && len(f["rig_slot"]) > 0 {
+		createRigs, err = parseStructureRigSlots(f["rig_slot"])
+		if err != nil || (len(createRigs) > 0 && f.Get("exact_fit") != "1") {
+			back("Check the rig slots and choose to save the exact fitting.")
+			return
+		}
+	}
+	if id <= 0 && f.Get("exact_fit") == "1" && len(f["rig_slot"]) != 3 {
+		back("Invalid rig fitting.")
+		return
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		back("Couldn't save that right now.")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	q := app.queries.WithTx(tx)
 	var oldSID int64
 	if id > 0 {
-		if existing, lerr := app.queries.ListUserIndustryFacilities(ctx, userID); lerr == nil {
-			for _, row := range existing {
-				if row.ID == id && row.StructureID.Valid {
-					oldSID = row.StructureID.Int64
+		var mode, serviceMode string
+		var previousSID sql.NullInt64
+		if err = tx.QueryRow(ctx, `SELECT rig_fit_mode,service_fit_mode,structure_id FROM user_industry_facilities
+			WHERE id=$1 AND user_id=$2 FOR UPDATE`, id, userID).Scan(&mode, &serviceMode, &previousSID); err != nil {
+			back("That structure is not available.")
+			return
+		}
+		if previousSID.Valid {
+			oldSID = previousSID.Int64
+		}
+		if mode == "exact" {
+			rows, err := tx.Query(ctx, `SELECT slot,rig_type_id FROM industry_facility_rigs WHERE facility_id=$1 ORDER BY slot`, id)
+			if err != nil {
+				back("Couldn't verify the saved rig fitting.")
+				return
+			}
+			var rigs []industryfac.FittedRig
+			for rows.Next() {
+				var rig industryfac.FittedRig
+				if err = rows.Scan(&rig.Slot, &rig.TypeID); err != nil {
 					break
 				}
+				rigs = append(rigs, rig)
+			}
+			if err == nil {
+				err = rows.Err()
+			}
+			rows.Close()
+			if err != nil || industryfac.ValidateExactRigFit(ctx, tx, hull, rigs) != nil {
+				back("The saved exact rigs do not fit this hull. Change the rig slots first.")
+				return
 			}
 		}
-		err = app.queries.UpdateUserIndustryFacility(ctx, db.UpdateUserIndustryFacilityParams{
+		if serviceMode == "assumed" {
+			rows, err := tx.Query(ctx, `SELECT service_type_id FROM industry_facility_services WHERE facility_id=$1 ORDER BY slot`, id)
+			if err != nil {
+				back("Couldn't verify the saved service assumptions.")
+				return
+			}
+			var ids []int64
+			for rows.Next() {
+				var serviceID int64
+				if err = rows.Scan(&serviceID); err != nil {
+					break
+				}
+				ids = append(ids, serviceID)
+			}
+			if err == nil {
+				err = rows.Err()
+			}
+			rows.Close()
+			if err != nil {
+				back("Couldn't verify the saved service assumptions.")
+				return
+			}
+			hullFacts, services, err := industryfac.ServiceFitFacts(ctx, tx, hull, ids, string(band))
+			if err != nil || industryrules.ValidateServiceFit(hullFacts, services) != nil {
+				back("The saved service assumptions do not fit this hull or system.")
+				return
+			}
+		}
+		err = q.UpdateUserIndustryFacility(ctx, db.UpdateUserIndustryFacilityParams{
 			ID: id, UserID: userID, Name: name, StructureID: sid, SystemID: sys.SystemID, HullTypeID: hull, Activity: activity,
 			MeRig: me, TeRig: te, FacilityTaxPct: tax, SciOverridePct: sci, IsDefault: isDefault,
 			CourierIsk: courierISK, CourierM3: courierM3, CourierJitaSellPct: courierPct,
 		})
 	} else {
-		rows, lerr := app.queries.ListUserIndustryFacilities(ctx, userID)
+		rows, lerr := q.ListUserIndustryFacilities(ctx, userID)
 		if lerr == nil && len(rows) >= maxSavedStructures {
 			back("You have " + strconv.Itoa(maxSavedStructures) + " saved structures: delete one first.")
 			return
 		}
-		id, err = app.queries.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
+		id, err = q.InsertUserIndustryFacility(ctx, db.InsertUserIndustryFacilityParams{
 			UserID: userID, Name: name, StructureID: sid, SystemID: sys.SystemID, HullTypeID: hull, Activity: activity,
 			MeRig: me, TeRig: te, FacilityTaxPct: tax, SciOverridePct: sci, IsDefault: isDefault,
 			CourierIsk: courierISK, CourierM3: courierM3, CourierJitaSellPct: courierPct,
 		})
+		if err == nil && f.Get("exact_fit") == "1" {
+			if fitErr := industryfac.SaveExactRigFit(ctx, tx, userID, id, createRigs); fitErr != nil {
+				back("The exact rig fitting is invalid. Check the hull, rig sizes, slots, calibration and group limits.")
+				return
+			}
+		}
 	}
 	if err == nil && isDefault {
-		err = app.queries.ClearUserIndustryFacilityDefault(ctx, db.ClearUserIndustryFacilityDefaultParams{UserID: userID, Activity: activity, ID: id})
+		err = q.ClearUserIndustryFacilityDefault(ctx, db.ClearUserIndustryFacilityDefaultParams{UserID: userID, Activity: activity, ID: id})
 	}
 	if err != nil {
 		logging.Errorf("industry structures: save for user %d: %v", userID, err)
+		back("Couldn't save that right now.")
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		logging.Errorf("industry structures: commit save for user %d: %v", userID, err)
 		back("Couldn't save that right now.")
 		return
 	}

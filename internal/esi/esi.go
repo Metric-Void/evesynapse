@@ -2549,7 +2549,7 @@ func corpSnapshotPath(corporationID int64, kind string) (path string, paginated 
 // supplied their payload and must be refreshed before these uses read them.
 func CorpSnapshotNeedsProvenance(kind string) bool {
 	switch kind {
-	case SnapCorpAssets, SnapCorpWallets, SnapCorpDivisions, SnapCorpStructures, SnapCorpInfo:
+	case SnapCorpAssets, SnapCorpWallets, SnapCorpDivisions, SnapCorpStructures, SnapCorpInfo, SnapCorpIndustryJobs:
 		return true
 	default:
 		return false

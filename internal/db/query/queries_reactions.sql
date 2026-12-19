@@ -14,7 +14,7 @@ WHERE s.region_id = sqlc.arg(region_id) AND s.type_id = ANY(sqlc.arg(type_ids)::
 -- name: ListUserIndustryFacilities :many
 SELECT id, user_id, name, structure_id, system_id, hull_type_id, activity, me_rig, te_rig,
        facility_tax_pct, sci_override_pct, is_default, created_at, updated_at,
-       courier_isk, courier_m3, courier_jita_sell_pct
+       courier_isk, courier_m3, courier_jita_sell_pct, rig_fit_mode, service_fit_mode
 FROM user_industry_facilities
 WHERE user_id = $1
 ORDER BY activity, is_default DESC, name, id

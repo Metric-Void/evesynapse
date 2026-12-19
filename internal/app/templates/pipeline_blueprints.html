@@ -1,0 +1,50 @@
+{{define "title"}}Blueprint Settings{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Blueprint Settings</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page">
+  {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+  <section class="l-panel">
+    <h2>Blueprint and formula defaults</h2>
+    <p>Settings are copied when a job is created. Changing them does not change existing jobs. The planner does not yet apply these settings to calculations.</p>
+    {{if .Defaults}}
+    <div class="tw"><table class="mk-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>ME / TE</th><th>Maximum runs</th><th></th></tr></thead>
+      <tbody>{{range .Defaults}}<tr>
+        <td><a href="/industry/pipelines/blueprints/?kind={{.RecipeKind}}&amp;recipe={{.RecipeID}}">{{.RecipeKind}} #{{.RecipeID}}</a></td>
+        <td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}} / {{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
+        <td><form method="post" data-confirm="Remove these defaults?">
+          <input type="hidden" name="kind" value="{{.RecipeKind}}"><input type="hidden" name="recipe_id" value="{{.RecipeID}}">
+          <button class="btn btn-quiet" name="action" value="delete">Remove</button>
+        </form></td></tr>{{end}}</tbody>
+    </table></div>
+    {{else}}<p>No saved defaults.</p>{{end}}
+  </section>
+  <section class="l-panel">
+    <h2>{{if .Editing}}Edit defaults{{else}}Add defaults{{end}}</h2>
+    <p>Find product and recipe IDs in the <a href="/industry/pipelines/">Pipelines recipe finder</a>. Formula ME and TE must be zero. Decryptors apply only to inventable blueprints.</p>
+    <form method="post">
+      {{if .Editing}}
+        <p>{{.Selected.RecipeKind}} #{{.Selected.RecipeID}}</p>
+        <input type="hidden" name="kind" value="{{.Selected.RecipeKind}}">
+        <input type="hidden" name="recipe_id" value="{{.Selected.RecipeID}}">
+      {{else}}
+        <p><label>Recipe kind <select name="kind"><option value="blueprint" {{if eq .Selected.RecipeKind "blueprint"}}selected{{end}}>Blueprint</option><option value="reaction" {{if eq .Selected.RecipeKind "reaction"}}selected{{end}}>Reaction formula</option></select></label></p>
+        <p><label>Blueprint or formula ID <input type="number" name="recipe_id" min="1" value="{{if .Selected.RecipeID}}{{.Selected.RecipeID}}{{end}}" required></label></p>
+      {{end}}
+      <p><label>Make or buy <select name="make">
+        <option value="make" {{if .Selected.MakeProduct}}selected{{end}}>Make</option>
+        <option value="buy" {{if not .Selected.MakeProduct}}selected{{end}}>Buy</option>
+      </select></label></p>
+      <p><label>Material efficiency <input type="number" name="me" min="0" max="10" value="{{.Selected.MaterialEfficiency}}" required></label></p>
+      <p><label>Time efficiency <input type="number" name="te" min="0" max="20" value="{{.Selected.TimeEfficiency}}" required></label></p>
+      <p><label>Maximum runs per line <input type="number" name="max_runs" min="1" value="{{.Selected.MaxRunsPerLine}}" required></label></p>
+      <p><label>Decryptor type ID (optional) <input type="number" name="decryptor" min="1" value="{{if .Selected.DecryptorTypeID}}{{.Selected.DecryptorTypeID}}{{end}}"></label></p>
+      <p><label>Default facility <select name="facility"><option value="">Automatic</option>
+        {{range .Facilities}}<option value="{{.ID}}" {{if eq .ID $.FacilityID}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select></label></p>
+      <button class="btn" name="action" value="save">Save defaults</button>
+      {{if .Editing}}<a class="btn btn-quiet" href="/industry/pipelines/blueprints/">Add another</a>{{end}}
+    </form>
+  </section>
+</div>
+{{end}}

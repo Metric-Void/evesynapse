@@ -64,7 +64,7 @@ func TestReactionPagesCountCorporationSlots(t *testing.T) {
 		esi.IndustryJob{JobID: 12, InstallerID: reader.CharacterID, ActivityID: 9, Status: "active"},
 		esi.IndustryJob{JobID: 13, InstallerID: fixtureMember, ActivityID: 9, Status: "active"},
 	)
-	seedSnapshot(t, q, reader.CharacterID, esi.SnapCorpIndustryJobs, jobs)
+	seedVerifiedCorpJobs(t, q, reader.CharacterID, fixtureCorpA, jobs)
 	cookie := sessionCookie(t, app, user.ID, installer.CharacterID, installer.Name)
 	for _, path := range []string{"/industry/reactions/", "/industry/reactions/plan/"} {
 		target := fmt.Sprintf("%s?scope=%d", path, installer.CharacterID)

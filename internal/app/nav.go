@@ -229,10 +229,10 @@ var sectionGroups = map[string][]navGroup{
 		{Label: "Comms", Hrefs: []string{"/mail/", "/calendar/", "/contacts/"}},
 	},
 	"industry": {
-		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/"}, SubExtra: []string{"/industry/structures/"}},
+		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/", "/industry/pipelines/"}, SubExtra: []string{"/industry/structures/"}},
 		{Label: "Reactions", Hrefs: []string{"/industry/reactions/", "/industry/reactions/plan/"}, SubExtra: []string{"/industry/structures/"}},
 		{Label: "Planetary", Hrefs: []string{"/planets/", "/industry/pi/"}},
-		{Label: "Settings", Hrefs: []string{"/industry/structures/"}},
+		{Label: "Settings", Hrefs: []string{"/industry/structures/", "/industry/pipelines/blueprints/", "/industry/pipelines/reprocessing/", "/industry/pipelines/reactions/", "/industry/pipelines/hangars/"}},
 	},
 	"market": {
 		{Label: "Browse", Hrefs: []string{"/market/", "/contracts/search/", "/market/lp/"}},

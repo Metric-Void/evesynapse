@@ -1318,6 +1318,9 @@ type LiveFeed interface {
 type Deps interface {
 	DB() *db.Queries
 	StockInventory(ctx context.Context, userID int64, corporate bool, ownerID int64, tracked map[int64]bool) (StockInventory, error)
+	// PipelineJobInstallers lists installers visible in an authorized stored
+	// snapshot. It never borrows another account's corporation access.
+	PipelineJobInstallers(ctx context.Context, userID int64, corporate bool, ownerID int64) ([]PipelineInstaller, bool, error)
 	// NoteActivity ticks one analytics event counter (a contract
 	// search, a sign-in) for the Admin page's Activity panel.
 	NoteActivity(kind string)
