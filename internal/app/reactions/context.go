@@ -64,6 +64,8 @@ type facilityOption struct {
 	Warn     string
 	Note     string
 	SaveHref string
+	SavedID  int64
+	ExactFit bool
 }
 
 func hullName(id int64) string {
@@ -93,6 +95,7 @@ type pageCtx struct {
 	refineries []industryfac.Option
 	Facility   facilityOption
 	FacSummary string
+	exact      *exactReactionFacility
 
 	RegionID   int64
 	Regions    []module.NamedChoice
@@ -282,15 +285,15 @@ func (p *pageCtx) loadChars(ctx context.Context) {
 }
 
 // loadFacilities builds the facility selector from the shared
-// structures: saved refineries, corp refineries, then the presets.
+// structures: saved refineries (including exact fits), then the presets.
 func (p *pageCtx) loadFacilities(ctx context.Context) {
 	ids := make([]int64, 0, len(p.Chars))
 	for _, c := range p.Chars {
 		ids = append(ids, c.ID)
 	}
-	for _, o := range industryfac.Refineries(ctx, p.deps, p.userID, ids) {
+	for _, o := range industryfac.ProductRefineries(ctx, p.deps, p.userID, ids) {
 		fo := facilityOption{Key: o.Key, Group: o.Group, Label: o.Label, Fac: o.Fac, System: o.System,
-			SCIKnown: o.SCIKnown, SCINote: o.SCINote, Warn: o.Warn}
+			SCIKnown: o.SCIKnown, SCINote: o.SCINote, Warn: o.Warn, SavedID: o.SavedID, ExactFit: o.ExactFit}
 		if o.Group == industryfac.GroupCorp && !o.RigsKnown {
 			fo.Note = "Rigs are not on file: EVE's corporation structure list does not include fittings. Save it in My Structures with its rigs and tax."
 			fo.SaveHref = p.href(structuresPath, map[string]string{"corp": itoa(o.StructureID)}) + "#st-form"
@@ -313,8 +316,30 @@ func (p *pageCtx) loadFacilities(ctx context.Context) {
 	if p.Facility.SCIKnown {
 		sci = "SCI " + pct(f.SCI*100, 2)
 	}
+	if p.Facility.ExactFit && p.Facility.SavedID > 0 {
+		p.FacSummary = fmt.Sprintf("%s (%s) · Exact rig fit: product-specific factors · %s + Tax %s + 4%% SCC",
+			hullName(f.Hull), f.Band.Label(), sci, pct(f.Tax*100, 2))
+		p.Facility.Note = "Exact rig fit: material and time factors are resolved for each formula's product; unsupported products are omitted."
+		p.exact = newExactReactionFacility(ctx, p.deps, p.userID, p.Facility.SavedID)
+		return
+	}
 	p.FacSummary = fmt.Sprintf("%s (%s) · Mat %s · Time %s · %s + Tax %s + 4%% SCC",
 		hullName(f.Hull), f.Band.Label(), pct(-(1-f.MaterialFactor())*100, 2), pct(-(1-f.TimeFactor(p.Level))*100, 1), sci, pct(f.Tax*100, 2))
+}
+
+// productFacility returns the exact factor resolver as a nil interface when
+// the selected facility is legacy, so reactionplan keeps its tier path.
+func (p *pageCtx) productFacility() reactionplan.ProductFacility {
+	if p.exact == nil {
+		return nil
+	}
+	return p.exact
+}
+
+func (p *pageCtx) closeExact() {
+	if p.exact != nil {
+		p.exact.Close()
+	}
 }
 
 func (p *pageCtx) savePrefs(ctx context.Context, maxJob, stages, minSplit string, sub, hangar bool, includePlanner bool) {

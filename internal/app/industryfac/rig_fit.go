@@ -17,12 +17,93 @@ type FittedRig struct {
 }
 
 type RigOption struct {
-	TypeID int64
-	Name   string
+	TypeID   int64
+	Name     string
+	Families string
+}
+
+// RigFamilyQueryer is the query subset needed to read stored SDE target
+// families. Both pgx.Tx and *pgxpool.Pool satisfy it.
+type RigFamilyQueryer interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// RigNoModifierDataLabel explains that a published rig with a valid physical
+// fit has no stored SDE industry modifier sources, so no estimate can be
+// derived for it. Such rigs remain selectable and fail closed at resolution.
+const RigNoModifierDataLabel = "No industry modifier data — estimate unavailable"
+
+// RigFamilyLabels maps each rig type to the stored SDE target families its
+// modifier sources apply to. Family names are read only from
+// sde_industry_filters joined through sde_industry_modifiers; a rig's name
+// is never parsed or used to guess a family. Filter 0 has no stored row in
+// the SDE and is reported as "All products"; a non-zero filter whose name is
+// missing is reported as unavailable instead of invented. A rig with no
+// stored modifier records receives RigNoModifierDataLabel rather than an
+// empty string or an invented family.
+func RigFamilyLabels(ctx context.Context, q RigFamilyQueryer, rigIDs []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(rigIDs))
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, id := range rigIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+		out[id] = RigNoModifierDataLabel
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT m.type_id,m.filter_id,COALESCE(f.name,'')
+		FROM sde_industry_modifiers m
+		LEFT JOIN sde_industry_filters f ON f.filter_id=m.filter_id
+		WHERE m.type_id=ANY($1::bigint[])
+		GROUP BY m.type_id,m.filter_id,f.name
+		ORDER BY m.type_id,m.filter_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := make(map[int64][]string, len(ids))
+	added := make(map[int64]map[string]bool, len(ids))
+	for rows.Next() {
+		var rigID, filterID int64
+		var name string
+		if err := rows.Scan(&rigID, &filterID, &name); err != nil {
+			return nil, err
+		}
+		name = strings.TrimSpace(name)
+		if name == "" {
+			if filterID == 0 {
+				name = "All products"
+			} else {
+				name = fmt.Sprintf("Unavailable family #%d", filterID)
+			}
+		}
+		if added[rigID] == nil {
+			added[rigID] = map[string]bool{}
+		}
+		if added[rigID][name] {
+			continue
+		}
+		added[rigID][name] = true
+		labels[rigID] = append(labels[rigID], name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, names := range labels {
+		if _, ok := out[id]; ok {
+			out[id] = strings.Join(names, ", ")
+		}
+	}
+	return out, nil
 }
 
 // SearchRigOptions lists published structure rigs matching hull size and
-// explicit SDE hull/group restrictions.
+// explicit SDE hull/group restrictions, with their stored target families.
 // Full slot, calibration and group validation remains necessary on save.
 func SearchRigOptions(ctx context.Context, tx pgx.Tx, hullID int64, term string) ([]RigOption, error) {
 	term = strings.TrimSpace(term)
@@ -46,16 +127,32 @@ func SearchRigOptions(ctx context.Context, tx pgx.Tx, hullID int64, term string)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []RigOption
 	for rows.Next() {
 		var item RigOption
 		if err := rows.Scan(&item.TypeID, &item.Name); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(out))
+	for _, item := range out {
+		ids = append(ids, item.TypeID)
+	}
+	families, err := RigFamilyLabels(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Families = families[out[i].TypeID]
+	}
+	return out, nil
 }
 
 // ValidateExactRigFit validates stored SDE fitting facts in the caller's
@@ -196,5 +293,24 @@ func SaveExactRigFit(ctx context.Context, tx pgx.Tx, userID, facilityID int64, r
 		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE user_industry_facilities SET rig_fit_mode='exact',updated_at=now() WHERE id=$1 AND user_id=$2`, facilityID, userID)
+	return err
+}
+
+// ClearExactRigFit resets a facility owned by userID back to legacy tier
+// estimates. The caller owns the transaction so this can be committed
+// atomically with other facility edits.
+func ClearExactRigFit(ctx context.Context, tx pgx.Tx, userID, facilityID int64) error {
+	if userID <= 0 || facilityID <= 0 {
+		return fmt.Errorf("invalid facility owner")
+	}
+	var hullID int64
+	if err := tx.QueryRow(ctx, `SELECT hull_type_id FROM user_industry_facilities
+		WHERE id=$1 AND user_id=$2 FOR UPDATE`, facilityID, userID).Scan(&hullID); err != nil {
+		return fmt.Errorf("facility unavailable: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM industry_facility_rigs WHERE facility_id=$1`, facilityID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE user_industry_facilities SET rig_fit_mode='legacy',updated_at=now() WHERE id=$1 AND user_id=$2`, facilityID, userID)
 	return err
 }

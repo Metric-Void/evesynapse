@@ -89,6 +89,7 @@ func handleScreener(deps module.Deps) http.HandlerFunc {
 		ctx := r.Context()
 		q := r.URL.Query()
 		p := newPageCtx(ctx, deps, q, screenerPath)
+		defer p.closeExact()
 		data := &PageData{ShellData: deps.PageShell(ctx), Ctx: p, Screener: buildScreener(ctx, p)}
 		deps.Render(ctx, w, http.StatusOK, "reactions.html", data)
 	}
@@ -135,7 +136,8 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 		inBasis: p.InBasis, outBasis: p.OutBasis, level: p.Level, haul: p.Haul,
 		broker: p.broker, salesTax: p.salesTax,
 	}
-	allRows := cachedScreenRows(ck, func() []screenRow {
+	baseOpt := reactionplan.Options{Facility: fac, ReactionsLevel: p.Level, ProductFactors: p.productFacility()}
+	buildRows := func() ([]screenRow, int) {
 		outputs := map[int64]bool{}
 		for _, f := range p.g.formulas {
 			outputs[f.ProductTypeID] = true
@@ -143,12 +145,19 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 		in, out, _ := p.unitPrices(ctx, p.g.typeIDs(), outputs)
 		pr := p.pricing(ctx, in, out)
 		demand := reactionDemand(ctx, p.deps, p.RegionID, p.g)
-		tf := fac.TimeFactor(p.Level)
-		chainOpt := reactionplan.Options{Facility: fac, ReactionsLevel: p.Level, Slots: 1}
+		chainOpt := reactionplan.Options{Facility: fac, ReactionsLevel: p.Level, Slots: 1, ProductFactors: p.productFacility()}
 		built := make([]screenRow, 0, len(p.g.formulas))
+		omitted := 0
 		for _, f := range p.g.formulas {
+			_, tf, ok := baseOpt.ProductFactor(f.ProductTypeID)
+			if !ok {
+				// Exact fit cannot resolve this product: omit its estimate
+				// instead of flattening it to legacy tier factors.
+				omitted++
+				continue
+			}
 			d := demand[f.ProductTypeID]
-			e := reactionplan.Screen(f, fac, p.Level, pr)
+			e := reactionplan.ScreenWithOptions(f, baseOpt, pr)
 			runsInt := reactionplan.RunsPerDay(f, tf)
 			runs := float64(runsInt)
 			matIDs := make([]int64, 0, len(f.Materials))
@@ -220,8 +229,23 @@ func buildScreener(ctx context.Context, p *pageCtx) *screenerView {
 			}
 			built = append(built, row)
 		}
-		return built
-	})
+		return built, omitted
+	}
+	var allRows []screenRow
+	var omitted int
+	if p.Facility.ExactFit {
+		// Exact factors are product-specific and tied to the saved rig
+		// revision, so bypass the facility-tier cache.
+		allRows, omitted = buildRows()
+	} else {
+		allRows = cachedScreenRows(ck, func() []screenRow {
+			rows, _ := buildRows()
+			return rows
+		})
+	}
+	if omitted > 0 {
+		p.Facility.Note = "Exact rig fit: " + plural(omitted, "formula") + " unsupported by this fitting omitted."
+	}
 
 	var sparkKeys []module.SparkKey
 	for _, row := range allRows {

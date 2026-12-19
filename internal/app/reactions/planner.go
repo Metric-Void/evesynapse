@@ -254,6 +254,7 @@ func handlePlanner(deps module.Deps) http.HandlerFunc {
 		ctx := r.Context()
 		q := r.URL.Query()
 		p := newPageCtx(ctx, deps, q, plannerPath)
+		defer p.closeExact()
 		v := buildPlanner(ctx, p)
 		if q.Get("format") == "csv" && len(v.KPIs) > 0 {
 			serveReactionPlanCSV(w, deps, v)
@@ -337,7 +338,11 @@ func buildPlanner(ctx context.Context, p *pageCtx) *plannerView {
 	r.buildSkillCheck()
 	r.buildSummary()
 	if p.Facility.Warn != "" {
-		v.Warn = p.Facility.Warn + "."
+		if v.Warn == "" {
+			v.Warn = p.Facility.Warn + "."
+		} else {
+			v.Warn = p.Facility.Warn + ". " + v.Warn
+		}
 	}
 	return v
 }
@@ -379,7 +384,11 @@ func (r *planRun) readSettings(ctx context.Context) {
 	if m := q.Get("mode"); m == "fill" || (m == "" && r.signedIn && p.SlotsFree > 0) {
 		v.Mode = "fill"
 	}
-	r.runs = reactionplan.RunsPerDay(tf, p.Facility.Fac.TimeFactor(p.Level))
+	r.opt = reactionplan.Options{Facility: p.Facility.Fac, ReactionsLevel: p.Level, ProductFactors: p.productFacility()}
+	r.runs = 1
+	if _, targetTF, ok := r.opt.ProductFactor(r.target); ok {
+		r.runs = reactionplan.RunsPerDay(tf, targetTF)
+	}
 	if n, err := strconv.ParseInt(q.Get("runs"), 10, 64); err == nil && n > 0 && n <= 1_000_000 {
 		r.runs = n
 	}
@@ -459,13 +468,9 @@ func (r *planRun) readSettings(ctx context.Context) {
 		v.SchedView = "timeline"
 	}
 	p.savePrefs(ctx, maxJob, v.StagesVal, minSplit, v.Sub, v.Hangar, true)
-	r.opt = reactionplan.Options{
-		Facility:        p.Facility.Fac,
-		ReactionsLevel:  p.Level,
-		MaxJobSeconds:   int64(maxJobH * 3600),
-		MinSplitSeconds: int64(minSplitH * 3600),
-		Slots:           r.slots,
-	}
+	r.opt.MaxJobSeconds = int64(maxJobH * 3600)
+	r.opt.MinSplitSeconds = int64(minSplitH * 3600)
+	r.opt.Slots = r.slots
 }
 
 // readChoices reads the bought families and per-product overrides,
@@ -560,11 +565,19 @@ func (r *planRun) buildPlans() bool {
 	var err error
 	if v.Mode == "fill" {
 		r.plan, err = reactionplan.FillSlots(r.g.book, r.target, r.slots, int64(r.days*86400), r.stages, r.netted)
+		if errors.Is(err, reactionplan.ErrUnsupportedFacility) {
+			v.Warn = "This exact facility cannot resolve reaction factors for " + v.Target + ". Check its assumed reaction service and exact rig fit."
+			return false
+		}
 		if errors.Is(err, reactionplan.ErrWindowTooShort) {
 			v.Warn = "One run of this chain does not fit " + plural(r.slots, "slot") + " in " + v.DaysText + " days: showing one run."
 		}
 	} else {
-		r.plan, _ = reactionplan.Build(r.g.book, r.target, r.runs, r.netted)
+		r.plan, err = reactionplan.Build(r.g.book, r.target, r.runs, r.netted)
+		if errors.Is(err, reactionplan.ErrUnsupportedFacility) {
+			v.Warn = "This exact facility cannot resolve reaction factors for " + v.Target + ". Check its assumed reaction service and exact rig fit."
+			return false
+		}
 	}
 	if r.plan == nil {
 		v.Warn = "This product has no reaction formula."
@@ -577,7 +590,37 @@ func (r *planRun) buildPlans() bool {
 	r.e = reactionplan.Price(r.clean, r.p.Facility.Fac, r.pr)
 	r.ne = reactionplan.Price(r.plan, r.p.Facility.Fac, r.pr)
 	r.priced = len(r.e.Missing) == 0
+	r.noteUnsupported(r.plan)
 	return true
+}
+
+// noteUnsupported tells the reader when an exact fitting could not resolve
+// an intermediate's reaction factors and the line was safely omitted (bought
+// instead of using a flattened tier estimate).
+func (r *planRun) noteUnsupported(p *reactionplan.Plan) {
+	if p == nil {
+		return
+	}
+	seen := map[int64]bool{}
+	var names []string
+	for _, id := range p.Bought {
+		n := p.Nodes[id]
+		if n == nil || !n.Unsupported || seen[id] {
+			continue
+		}
+		seen[id] = true
+		names = append(names, r.g.name(id))
+	}
+	if len(names) == 0 {
+		return
+	}
+	sort.Strings(names)
+	msg := "Exact facility cannot resolve reaction factors for " + strings.Join(names, ", ") + "; those lines are treated as bought."
+	if r.v.Note == "" {
+		r.v.Note = msg
+	} else {
+		r.v.Note += " " + msg
+	}
 }
 
 // categoryToggles offers React all and Buy all for each family the
@@ -1027,6 +1070,9 @@ func (r *planRun) buildStages() chainmap.Map {
 				facts = append(facts, "need "+esi.FormatInt(n.Need))
 				if n.FromStock > 0 {
 					facts = append(facts, esi.FormatInt(n.FromStock)+" in stock")
+				}
+				if n.Unsupported {
+					facts = append(facts, "exact fit unsupported")
 				}
 				have = n.ToBuy == 0
 				group[id] = 2

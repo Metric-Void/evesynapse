@@ -87,9 +87,19 @@ func TestIndustryServiceFitFacts(t *testing.T) {
 		t.Fatalf("manufacturing service facts %+v %+v: %v", hull, services, err)
 	}
 	hull, services, err = industryfac.ServiceFitFacts(ctx, tx, 35825, []int64{35881}, "low")
-	if err != nil || len(services) != 1 || services[0].SecurityAllowed != nil ||
+	if err != nil || len(services) != 1 || services[0].SecurityAllowed == nil || !*services[0].SecurityAllowed ||
 		industryrules.ValidateServiceFit(hull, services) == nil {
-		t.Fatalf("capital restrictions not preserved %+v %+v: %v", hull, services, err)
+		t.Fatalf("capital lowsec class and hull restrictions not preserved %+v %+v: %v", hull, services, err)
+	}
+	hull, services, err = industryfac.ServiceFitFacts(ctx, tx, 35825, []int64{35881}, "high")
+	if err != nil || len(services) != 1 || services[0].SecurityAllowed == nil || *services[0].SecurityAllowed ||
+		industryrules.ValidateServiceFit(hull, services) == nil {
+		t.Fatalf("capital highsec class restriction not preserved %+v %+v: %v", hull, services, err)
+	}
+	hull, services, err = industryfac.ServiceFitFacts(ctx, tx, 35825, []int64{35878}, "wh")
+	if err != nil || len(services) != 1 || services[0].SecurityAllowed == nil || !*services[0].SecurityAllowed ||
+		industryrules.ValidateServiceFit(hull, services) != nil {
+		t.Fatalf("wormhole band not accepted %+v %+v: %v", hull, services, err)
 	}
 	if _, _, err := industryfac.ServiceFitFacts(ctx, tx, 35825, []int64{99999}, "high"); err == nil {
 		t.Fatal("missing service accepted")

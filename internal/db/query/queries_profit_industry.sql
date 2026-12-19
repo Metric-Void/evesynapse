@@ -80,6 +80,9 @@ DELETE FROM industry_bp_summary WHERE pool_kind = $1 AND pool_id = $2;
 -- A T2 blueprint's runs also carry what the pool's inventions of it
 -- cost per copy run, in all three figures (today's at that cost).
 -- The latest job sets the recipe (ME, bonus) today's figure reruns.
+-- Manufacturing is activity 1; reaction formulas may be reported as 9
+-- (SDE activity) or 11 (ESI/My Jobs compatibility), both accepted when
+-- the landing check matched the reaction formula identity.
 WITH all_jobs AS (
     SELECT j.*,
            COALESCE((SELECT SUM(m.fifo_cost + GREATEST(m.quantity - m.fifo_qty, 0) * m.unit_at_time)
@@ -99,7 +102,7 @@ WITH all_jobs AS (
 ), jobs AS (
     SELECT a.*, COALESCE(inv.per_run, 0) AS inv_per_run, inv.per_run IS NOT NULL AS inv_found
     FROM all_jobs a LEFT JOIN inv ON inv.t2_blueprint = a.blueprint_type_id
-    WHERE a.activity_id IN (1, 11)
+    WHERE a.activity_id IN (1, 9, 11)
 ), links AS (
     SELECT l.job_id, l.link_kind, l.units, l.revenue,
            COALESCE(s.tax * l.units / NULLIF(t.quantity, 0), 0) AS tax
@@ -213,7 +216,8 @@ LIMIT sqlc.arg(row_cap)::bigint;
 
 -- name: ListPoolJobsForBlueprint :many
 -- A blueprint's jobs in a pool, newest first, with what became of
--- each one's output.
+-- each one's output. Manufacturing is 1; reaction formula jobs are 9
+-- or 11 when landing verified their matching SDE reaction recipe.
 SELECT j.owner_id, j.job_id, j.at, j.installed_at, j.runs, j.units, j.me, j.me_source, j.material_bonus, j.bonus_source,
        j.facility_id, j.job_cost, j.output_value, j.inputs_at_time, j.inputs_source, j.priced,
        COALESCE((SELECT SUM(l.units) FROM job_output_links l
@@ -228,7 +232,7 @@ SELECT j.owner_id, j.job_id, j.at, j.installed_at, j.runs, j.units, j.me, j.me_s
                  WHERE l.pool_kind = sqlc.arg(pool_kind) AND l.pool_id = sqlc.arg(pool_id) AND l.job_id = j.job_id), 0)::float8 AS revenue
 FROM ledger_jobs j
 WHERE j.owner_kind = sqlc.arg(owner_kind) AND j.owner_id = ANY(sqlc.arg(owner_ids)::bigint[]) AND j.blueprint_type_id = sqlc.arg(blueprint_type_id)
-  AND j.activity_id IN (1, 11)
+  AND j.activity_id IN (1, 9, 11)
 ORDER BY j.at DESC
 LIMIT 50;
 
@@ -273,13 +277,6 @@ WHERE owner_kind = sqlc.arg(owner_kind) AND owner_id = ANY(sqlc.arg(owner_ids)::
 GROUP BY facility_id
 ORDER BY COUNT(*) DESC, facility_id
 LIMIT 20;
-
--- name: ListJobsAtFacility :many
--- Jobs whose derived materials a changed facility bonus rewrites.
-SELECT owner_kind, owner_id, job_id, blueprint_type_id, runs, me
-FROM ledger_jobs
-WHERE owner_kind = sqlc.arg(owner_kind) AND owner_id = ANY(sqlc.arg(owner_ids)::bigint[])
-  AND facility_id = sqlc.arg(facility_id) AND blueprint_type_id > 0;
 
 -- name: SetJobBonus :exec
 UPDATE ledger_jobs SET material_bonus = $4, bonus_source = $5

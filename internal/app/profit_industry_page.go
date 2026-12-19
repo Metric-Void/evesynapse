@@ -168,10 +168,11 @@ func (app *Application) attachIndustry(ctx context.Context, view *profitView, us
 						row.Placeholder = fmt.Sprintf("%.2f", b.Bonus)
 						row.SourceNote = fmt.Sprintf("%.2f%% from My Structures (%s)", b.Bonus, b.Label)
 						row.ManageHref, row.ManageLabel = b.EditHref, "Edit in My Structures"
-					case b.Source == "corp_structure":
-						row.Placeholder = fmt.Sprintf("%.2f", b.Bonus)
-						row.SourceNote = fmt.Sprintf("%.2f%% from corp structure", b.Bonus)
-						row.ManageHref, row.ManageLabel = b.EditHref, "Save in My Structures"
+					case b.Source == "exact_product_specific":
+						row.SourceNote = "Exact rig fit is product-specific; set a manual material bonus for Profit"
+						row.ManageHref, row.ManageLabel = b.EditHref, "Edit in My Structures"
+					case b.Source == "ambiguous_mapping":
+						row.SourceNote = fmt.Sprintf("%d saved structures map to this location; set a manual material bonus for Profit", b.Candidates)
 					}
 				} else if f.FacilityID >= 1_000_000_000_000 {
 					row.ManageHref = industryStructuresPath + "?structure_id=" + strconv.FormatInt(f.FacilityID, 10) + "#st-form"
@@ -262,10 +263,8 @@ func (app *Application) handleProfitBlueprint(w http.ResponseWriter, r *http.Req
 		switch j.BonusSource {
 		case "user_declared":
 			bonus = strconv.FormatFloat(j.MaterialBonus, 'f', -1, 64) + "% structure bonus"
-		case "saved_structure":
+		case "saved_structure", "saved_structure_exact":
 			bonus = fmt.Sprintf("%.2f%% from My Structures", j.MaterialBonus)
-		case "corp_structure":
-			bonus = fmt.Sprintf("%.2f%% from corp structure", j.MaterialBonus)
 		}
 		row.Recipe = me + ", " + bonus
 		switch j.InputsSource {
@@ -408,61 +407,81 @@ func (app *Application) handleProfitFacility(w http.ResponseWriter, r *http.Requ
 		back("Couldn't save that right now.")
 		return
 	}
+	// Explicit manual overrides are opt-in Profit assumptions. Clearing one
+	// resolves each existing job's own non-manual assumption below; it never
+	// writes a productless exact zero or touches invention jobs.
 	if raw == "" {
-		if b, ok := app.resolveFacilityBonuses(ctx, userID, ids)[facility]; ok {
-			bonus, source = b.Bonus, b.Source
-		}
+		bonus, source = 0, ""
 	}
 	app.reapplyFacilityBonus(ctx, userID, ids, facility, bonus, source, true)
 	back("Saved. Industry figures are recomputed on the next sync.")
 }
 
-// reapplyFacilityBonusIfUnoverridden updates existing Profit jobs at
-// facilityID when a linked structure in My Structures is saved or
-// deleted, unless the pilot set a manual override on /profit/.
-func (app *Application) reapplyFacilityBonusIfUnoverridden(ctx context.Context, userID, facilityID int64) {
-	if userID == 0 || facilityID <= 0 {
-		return
-	}
-	if rows, err := app.queries.ListUserFacilityBonuses(ctx, userID); err == nil {
-		for _, b := range rows {
-			if b.FacilityID == facilityID {
-				return
-			}
-		}
-	}
-	chars, err := app.queries.ListCharactersByUser(ctx, userID)
-	if err != nil || len(chars) == 0 {
-		return
-	}
-	ids := make([]int64, 0, len(chars))
-	for _, c := range chars {
-		ids = append(ids, c.CharacterID)
-	}
-	bonus, source := 0.0, "none_assumed"
-	if b, ok := app.resolveFacilityBonuses(ctx, userID, ids)[facilityID]; ok {
-		bonus, source = b.Bonus, b.Source
-	}
-	app.reapplyFacilityBonus(ctx, userID, ids, facilityID, bonus, source, false)
+// facilityReapplyJob is the ledger facts needed to rederive one job's
+// materials after an explicit Profit manual override change.
+type facilityReapplyJob struct {
+	OwnerKind       string
+	OwnerID         int64
+	JobID           int64
+	BlueprintTypeID int64
+	Runs            int64
+	Me              int64
+	ActivityID      int64
 }
 
+// reapplyFacilityBonus rederives Profit jobs at facilityID after the pilot
+// explicitly sets or clears a manual override on /profit/. A set override
+// (source user_declared) applies its scalar to manufacturing and reaction
+// jobs. Clearing it restores each job's own matching legacy saved structure
+// assumption when one exists; exact product-specific fits, duplicate
+// mappings, missing/ambiguous activities and invention jobs receive no
+// automatic scalar bonus. Historical assumptions are never changed merely
+// because My Structures was edited or deleted.
 func (app *Application) reapplyFacilityBonus(ctx context.Context, userID int64, charIDs []int64, facilityID int64, bonus float64, source string, alwaysClearPool bool) {
-	jobs, err := app.queries.ListJobsAtFacility(ctx, db.ListJobsAtFacilityParams{OwnerKind: ownerChar, OwnerIds: charIDs, FacilityID: facilityID})
+	var jobs []facilityReapplyJob
+	rows, err := app.pool.Query(ctx, `SELECT owner_kind,owner_id,job_id,blueprint_type_id,runs,me,activity_id
+		FROM ledger_jobs
+		WHERE owner_kind=$1 AND owner_id=ANY($2::bigint[]) AND facility_id=$3 AND blueprint_type_id > 0
+		ORDER BY owner_id,job_id`, ownerChar, charIDs, facilityID)
 	if err == nil {
-		for _, j := range jobs {
-			mats, err := app.queries.ListSDEBlueprintMaterials(ctx, j.BlueprintTypeID)
-			if err != nil {
-				continue
+		for rows.Next() {
+			var j facilityReapplyJob
+			if scanErr := rows.Scan(&j.OwnerKind, &j.OwnerID, &j.JobID, &j.BlueprintTypeID, &j.Runs, &j.Me, &j.ActivityID); scanErr != nil {
+				break
 			}
-			for _, m := range mats {
-				_ = app.queries.UpdateJobMaterialQuantity(ctx, db.UpdateJobMaterialQuantityParams{
-					OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID, TypeID: m.MaterialTypeID,
-					Quantity: jobMaterialQty(m.Quantity, j.Runs, j.Me, bonus),
-				})
-			}
-			_ = app.queries.RecomputeJobInputsAtTime(ctx, db.RecomputeJobInputsAtTimeParams{OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID})
-			_ = app.queries.SetJobBonus(ctx, db.SetJobBonusParams{OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID, MaterialBonus: bonus, BonusSource: source})
+			jobs = append(jobs, j)
 		}
+		rows.Close()
+	}
+	state := app.loadFacilityBonusState(ctx, userID)
+	for _, j := range jobs {
+		// Invention takes its datacores whole and never receives a structure
+		// material bonus; unsupported activities are left untouched.
+		if j.ActivityID == 8 {
+			continue
+		}
+		activity := jobActivityName(j.ActivityID)
+		if activity == "" {
+			continue
+		}
+		jobBonus, jobSource := 0.0, "none_assumed"
+		if source == "user_declared" {
+			jobBonus, jobSource = bonus, "user_declared"
+		} else if b, ok := app.resolveFacilityBonusForActivity(ctx, state, facilityID, activity); ok && b.Source == "saved_structure" {
+			jobBonus, jobSource = b.Bonus, "saved_structure"
+		}
+		mats, err := app.queries.ListSDEBlueprintMaterials(ctx, j.BlueprintTypeID)
+		if err != nil {
+			continue
+		}
+		for _, m := range mats {
+			_ = app.queries.UpdateJobMaterialQuantity(ctx, db.UpdateJobMaterialQuantityParams{
+				OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID, TypeID: m.MaterialTypeID,
+				Quantity: jobMaterialQty(m.Quantity, j.Runs, j.Me, jobBonus),
+			})
+		}
+		_ = app.queries.RecomputeJobInputsAtTime(ctx, db.RecomputeJobInputsAtTimeParams{OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID})
+		_ = app.queries.SetJobBonus(ctx, db.SetJobBonusParams{OwnerKind: j.OwnerKind, OwnerID: j.OwnerID, JobID: j.JobID, MaterialBonus: jobBonus, BonusSource: jobSource})
 	}
 	if !alwaysClearPool && len(jobs) == 0 {
 		return

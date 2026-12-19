@@ -7,7 +7,7 @@ import (
 
 func TestRigFactorsUseProductFiltersAndSecurity(t *testing.T) {
 	rifter := Product{TypeID: 587, GroupID: 25, CategoryID: 6}
-	jaguar := Product{TypeID: 11539, GroupID: 324, CategoryID: 6}
+	jaguar := Product{TypeID: 11400, GroupID: 324, CategoryID: 6}
 	mods := []Modifier{
 		{RigID: 37154, Activity: "manufacturing", Dimension: "material", Filter: &Filter{Groups: map[int64]bool{25: true}}, Percent: -2, SecurityMult: 1.9},
 		{RigID: 43855, Activity: "manufacturing", Dimension: "material", Filter: &Filter{Groups: map[int64]bool{324: true}}, Percent: -2.4, SecurityMult: 1.9},

@@ -224,7 +224,7 @@
 {{end}}
 {{if .Facilities}}
 <details class="pf-prefs"><summary><small>Structure material bonuses</small></summary>
-<p><small>Linked structures in <a href="/industry/structures/">My Structures</a> and corporation structures with detected rigs apply automatically. Enter a percent below to override one facility, or leave blank to use its structure bonus.</small></p>
+<p><small>Only an unambiguous estimate from <a href="/industry/structures/">My Structures</a> counts: when exactly one saved structure with a legacy estimate maps to a location for the job's activity, its bonus is used for new jobs. Exact rig fits and duplicate mappings supply none, and corporation structures with detected rigs never do. Enter a percent below to override a facility: it applies to that facility's past manufacturing and reaction jobs too, and clearing it restores the matching legacy estimate, or zero when there is none.</small></p>
 {{range .Facilities}}
 <form method="post" action="/profit/facility" class="pf-basis-form">
   <input type="hidden" name="facility_id" value="{{.ID}}">

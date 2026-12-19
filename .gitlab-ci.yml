@@ -142,6 +142,7 @@ test:
       internal/app/jstest/assets.rows.test.js
       internal/app/jstest/sharecard.test.js
       internal/app/jstest/isk.test.js
+      internal/app/jstest/structure_rigs.test.js
 
 # The same suite under the race detector, as its own job so
 # the plain run above stays fast.

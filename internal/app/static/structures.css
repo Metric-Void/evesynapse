@@ -1,11 +1,16 @@
 /* EveSynapse: My Structures (/industry/structures/).
-   Layout regions come from layout.css (.l-page, .l-sidebar, .l-panel);
-   this sheet styles the structure lists, badges, bands and form grid. */
+   Layout regions come from layout.css (.l-page, .l-panel); this sheet
+   styles the structure lists, badges, bands, the facility dialog and its
+   form grid. */
 
-.st-layout { --l-side: 24rem; --l-main-min: 60%; align-items: start; }
 .st-lists { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.st-head h2 { margin: 0; min-width: 0; }
+.st-add { flex: none; }
 .st-name { color: var(--text-bright); }
 .st-sub { display: block; color: var(--muted); }
+/* Exact facility rigs arrive newline-separated: one rig per line. */
+.st-rigs { white-space: pre-line; }
 .st-table td.num, .st-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st-table .badge { white-space: nowrap; }
 .st-act { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
@@ -16,9 +21,84 @@
 .st-band-null, .st-band-wh { color: var(--v-bad, #e5533d); }
 .st-band-low { color: var(--gold); }
 .st-band-high { color: var(--kept, var(--pos)); }
-.st-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+.st-map { color: var(--muted); }
+
+/* The one facility dialog (Add New, Edit, Map, ?structure_id=). */
+.st-dialog {
+  width: min(52rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: min(88vh, 64rem);
+  padding: 0.75rem 0.9rem 0.9rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #6b3410;
+  border-radius: var(--r-lg);
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.st-dialog:modal { overscroll-behavior: contain; }
+.st-dialog::backdrop { background: rgba(12, 8, 5, 0.84); }
+/* Server-rendered open without JavaScript: stay in the page flow. */
+.st-dialog[open]:not(:modal) { position: static; margin: var(--space-3) 0 0; width: auto; max-width: none; max-height: none; }
+.st-dialog-head { margin-bottom: var(--space-2); }
+.st-dialog-head h2 { margin: 0; }
+
+.st-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2) var(--space-3); }
+/* The grid gap already separates rows; a hint's own paragraph
+   margins only pushed the form apart. */
+.st-form .field-hint, .st-form > p { margin: 0; }
 .st-f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .st-f > input, .st-f > select { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .st-f-wide { grid-column: 1 / -1; }
+h3.st-f-wide { margin: var(--space-1) 0 0; }
 .st-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--tap); }
+.st-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 1.25rem; min-width: 0; }
 .st-form-act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* A one-line notice in the form grid: review prompts, the unbound
+   warning and the live service status. Hidden ones take no space. */
+.st-note { margin: 0; font-size: var(--fs-xs); line-height: 1.3; color: var(--muted-2); }
+.st-note.neg { color: var(--v-bad, #e5533d); }
+/* Optional lines stay out of the flow until they say something. */
+.st-note[hidden], .st-rig-fam[hidden] { display: none; }
+/* Rows that still use the tier estimate are waiting for a review. */
+.st-review { color: var(--gold); }
+.st-form-act button[disabled] { opacity: 0.55; cursor: not-allowed; }
+
+/* Courier fee: one line, wrapping whole units on narrow screens. */
+.st-courier { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.st-courier-head {
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.st-courier-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; min-width: 0; }
+.st-courier-row input { flex: 0 1 6.5rem; width: 6.5rem; min-width: 4.5rem; box-sizing: border-box; }
+.st-courier-row span { color: var(--muted); white-space: nowrap; }
+
+/* Exact rig slots: one compact row per slot — the label, then a
+   searchable selector that shows the selected rig (or "None"). */
+.st-rig-row { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }
+.st-rig-row .st-rig-label { flex: 0 0 3.25rem; padding-top: 0.35rem; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.st-rig:not([hidden]) { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.st-rig-combo { position: relative; display: flex; align-items: center; min-width: 0; }
+.st-rig-query { flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; }
+/* The families the fitted rig applies to; absent for an empty slot. */
+.st-rig-fam { color: var(--muted); font-size: var(--fs-2xs); line-height: 1.25; }
+/* Without JavaScript the type ID fallback is the control instead. */
+.st-rig-id:not([hidden]) { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.st-rig-id input { width: 7rem; min-width: 0; box-sizing: border-box; }
+.st-rig-list { max-height: 11rem; overflow-y: auto; }
+/* Rig names are long: wrap rather than truncate. */
+.st-rig-list li { white-space: normal; }
+.st-rig-list li.st-rig-none { color: var(--muted); cursor: default; }
+.st-rig-list li.st-rig-none-opt { color: var(--muted); }
+/* The applicable families under each option's name. */
+.st-rig-list .st-rig-opt-fam { display: block; color: var(--muted); font-size: var(--fs-2xs); line-height: 1.2; }
+
+/* Industry services: a tight list, not the form grid's row gap. */
+.st-service-list { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.st-service { min-width: 0; }
+.st-dialog .st-service-list .st-check { min-height: 0; line-height: 1.25; padding: 0.1rem 0; }
+.st-service .field-hint { margin: 0 0 0 1.45rem; }

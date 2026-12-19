@@ -127,8 +127,10 @@ type Option struct {
 	Default     bool // the pilot's saved default
 	RigsKnown   bool // false for a corp structure whose rigs are not on file
 	Warn        string
-	SavedID     int64 // saved user_industry_facilities.id
-	StructureID int64 // EVE structure ID when known (corp or linked saved row)
+	SavedID     int64  // saved user_industry_facilities.id
+	StructureID int64  // ESI location ID when this user facility is mapped
+	RigFitMode  string // "legacy" (tier estimates) or "exact" (slot IDs)
+	ExactFit    bool
 }
 
 // Medians: the median reaction cost index per security band over the
@@ -275,25 +277,58 @@ func Saved(ctx context.Context, deps module.Deps, userID int64, activity string)
 	return out
 }
 
-// Refineries lists the refineries a pilot can pick: their saved ones,
-// their characters' corporation refineries with a reactor online, then
-// the presets.
+// Refineries lists the legacy tier refineries a pilot can pick: their saved
+// user-defined facilities, then the presets. Saved exact refineries are
+// omitted so tier-only consumers (such as the Home widget) never flatten
+// them; use ProductRefineries where product-specific factors are resolved.
+// Detected corporation structures are separate read-only observations used
+// only as ESI location mappings.
 func Refineries(ctx context.Context, deps module.Deps, userID int64, characterIDs []int64) []Option {
+	return refineries(ctx, deps, userID, characterIDs, false)
+}
+
+// ProductRefineries lists the same refineries as Refineries plus saved exact
+// refineries, in one saved read. Exact options carry their saved ID and
+// neutral tier fields; consumers must resolve product-specific factors per
+// product with ResolveEligibleExact instead of reading the tier fields.
+func ProductRefineries(ctx context.Context, deps module.Deps, userID int64, characterIDs []int64) []Option {
+	return refineries(ctx, deps, userID, characterIDs, true)
+}
+
+func refineries(ctx context.Context, deps module.Deps, userID int64, characterIDs []int64, includeExact bool) []Option {
 	var out []Option
+	seen := map[int64]bool{}
 	for _, r := range Saved(ctx, deps, userID, "reaction") {
-		f := reactionplan.Facility{Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig), Tax: r.FacilityTaxPct / 100}
+		if seen[r.ID] {
+			continue
+		}
+		seen[r.ID] = true
+		exact := r.RigFitMode == "exact"
+		if exact && !includeExact {
+			continue
+		}
+		meRig, teRig := reactionplan.ParseRig(r.MeRig), reactionplan.ParseRig(r.TeRig)
+		if exact {
+			// Exact rig slots must never be presented as legacy ME/TE tiers.
+			meRig, teRig = reactionplan.RigNone, reactionplan.RigNone
+		}
+		f := reactionplan.Facility{Hull: r.HullTypeID, MERig: meRig, TERig: teRig, Tax: r.FacilityTaxPct / 100}
 		o := SystemForActivity(ctx, deps, r.SystemID, "reaction", f, r.SciOverridePct)
 		o.Key, o.Group, o.Name, o.Label, o.Default = "s:"+strconv.FormatInt(r.ID, 10), GroupSaved, r.Name, r.Name, r.IsDefault
 		o.SavedID = r.ID
+		o.RigFitMode = r.RigFitMode
+		o.ExactFit = exact
 		if r.StructureID.Valid {
 			o.StructureID = r.StructureID.Int64
+		}
+		if exact {
+			o.Label += " (exact rig fit)"
 		}
 		if r.IsDefault {
 			o.Label += " (default)"
 		}
 		out = append(out, o)
 	}
-	out = append(out, CorpRefineries(ctx, deps, characterIDs)...)
 	med := Medians(ctx, deps)
 	for _, ps := range reactionplan.Presets {
 		o := Option{Key: "p:" + ps.Key, Group: GroupPresets, Activity: "reaction", Name: ps.Label(), Label: ps.Label(), Fac: ps.Facility(), RigsKnown: true}
@@ -311,8 +346,8 @@ func Refineries(ctx context.Context, deps module.Deps, userID int64, characterID
 }
 
 // Complexes lists the engineering complexes a pilot can pick for
-// manufacturing: their saved ones, then their characters' corporation
-// engineering complexes with a manufacturing service online.
+// manufacturing: their saved user-defined facilities only. Detected
+// corporation structures are separate read-only ESI observations.
 func Complexes(ctx context.Context, deps module.Deps, userID int64, characterIDs []int64) []Option {
 	var out []Option
 	for _, r := range Saved(ctx, deps, userID, "manufacturing") {
@@ -320,6 +355,8 @@ func Complexes(ctx context.Context, deps module.Deps, userID int64, characterIDs
 		o := SystemForActivity(ctx, deps, r.SystemID, "manufacturing", f, r.SciOverridePct)
 		o.Key, o.Group, o.Name, o.Label, o.Default = "s:"+strconv.FormatInt(r.ID, 10), GroupSaved, r.Name, r.Name, r.IsDefault
 		o.SavedID = r.ID
+		o.RigFitMode = r.RigFitMode
+		o.ExactFit = r.RigFitMode == "exact"
 		if r.StructureID.Valid {
 			o.StructureID = r.StructureID.Int64
 		}
@@ -328,20 +365,19 @@ func Complexes(ctx context.Context, deps module.Deps, userID int64, characterIDs
 		}
 		out = append(out, o)
 	}
-	out = append(out, CorpComplexes(ctx, deps, characterIDs)...)
 	return out
 }
 
 // CorpRefineries reads the characters' corporation structures for
-// refineries with a reaction service online, enriched with any rigs
-// detected from corporation assets.
+// refineries with a reaction service online. Its rigs are observation data
+// only and must never be copied into a user-defined facility mapping.
 func CorpRefineries(ctx context.Context, deps module.Deps, characterIDs []int64) []Option {
 	return corpStructures(ctx, deps, characterIDs, "reaction")
 }
 
 // CorpComplexes reads the characters' corporation structures for
-// engineering complexes with a manufacturing service online, enriched
-// with any rigs detected from corporation assets.
+// engineering complexes with a manufacturing service online. Its rigs are
+// observation data only and must not be copied into a user-defined facility.
 func CorpComplexes(ctx context.Context, deps module.Deps, characterIDs []int64) []Option {
 	return corpStructures(ctx, deps, characterIDs, "manufacturing")
 }

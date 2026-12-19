@@ -88,6 +88,13 @@ it, inactive tabs recessed and muted. */
 .plan-setcell > span:first-child { color: var(--muted); font-size: var(--fs-xs); }
 .plan-setcell input, .plan-setcell select { width: 100%; box-sizing: border-box; }
 .plan-setcell .market-wrap, .plan-setcell .sys-wrap { position: relative; display: block; }
+/* Rigs cell: an exact saved facility has no tier to pick, so a
+   read-only line (the shared .field-static, control height and all)
+   stands in for the select. Same box, so a facility pick never moves
+   the grid; the [hidden] rule beats the flex display of both lines. */
+.plan-rigcell [hidden] { display: none; }
+.plan-rigexact { font-weight: 600; }
+.plan-rigpending { color: var(--muted); }
 .plan-setactions { margin: 0.9rem 0 0; text-align: right; }
 /* ME grid: each label + input pair is atomic and never splits;
 two pair-columns wide, one narrow. Long names truncate into

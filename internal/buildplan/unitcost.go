@@ -48,6 +48,11 @@ type CostProfile struct {
 	CostFactor  float64
 	CostIndex   float64
 	FacilityTax float64
+	// ExactFactors, when non-nil, resolves product-specific material and
+	// cost multipliers per blueprint node (including the root). A node
+	// whose exact factors cannot be resolved has no honest cost: it is
+	// omitted rather than falling back to the scalar factors above.
+	ExactFactors ExactFactorResolver
 }
 
 // UnitCoster computes per-unit build costs over one recipe
@@ -137,16 +142,24 @@ func (c *UnitCoster) RootCost(typeID int64) (float64, bool) {
 // materials, each at its own recursive unit cost, plus the
 // run's installation fee, divided by the run's output.
 func (c *UnitCoster) runCost(bp *Blueprint, me int) (float64, bool) {
+	matFactor, costFactor := c.profile.MatFactor, c.profile.CostFactor
+	if c.profile.ExactFactors != nil {
+		factors, err := resolveExactFactors(c.profile.ExactFactors, "manufacturing", bp.ProductTypeID)
+		if err != nil {
+			return 0, false
+		}
+		matFactor, costFactor = factors.Material, factors.Cost
+	}
 	var materials float64
 	for _, m := range bp.Materials {
-		need := MaterialForRunsFactored(m.Quantity, 1, me, c.profile.MatFactor)
+		need := MaterialForRunsFactored(m.Quantity, 1, me, matFactor)
 		unit, ok := c.UnitCost(m.TypeID)
 		if !ok {
 			return 0, false
 		}
 		materials += float64(need) * unit
 	}
-	return (materials + c.jobFee(bp)) / float64(QuantityPerRun(bp)), true
+	return (materials + c.jobFee(bp, costFactor)) / float64(QuantityPerRun(bp)), true
 }
 
 // jobFee is one run's installation fee: the EIV (the blueprint's
@@ -154,7 +167,7 @@ func (c *UnitCoster) runCost(bp *Blueprint, me int) (float64, bool) {
 // JobFee) times the profile's index and facility terms. Zero
 // when the index is unknown or any direct material lacks an
 // adjusted price: an incomplete fee is left out, never padded.
-func (c *UnitCoster) jobFee(bp *Blueprint) float64 {
+func (c *UnitCoster) jobFee(bp *Blueprint, costFactor float64) float64 {
 	if c.profile.CostIndex <= 0 {
 		return 0
 	}
@@ -166,5 +179,5 @@ func (c *UnitCoster) jobFee(bp *Blueprint) float64 {
 		}
 		eiv += float64(m.Quantity) * adj
 	}
-	return JobFee(eiv, c.profile.CostIndex, c.profile.CostFactor, c.profile.FacilityTax, false)
+	return JobFee(eiv, c.profile.CostIndex, costFactor, c.profile.FacilityTax, false)
 }

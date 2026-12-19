@@ -5,6 +5,7 @@ import (
 	"html"
 	"math"
 	"strconv"
+	"strings"
 	"testing"
 
 	db "evesynapse/internal/db/sqlc"
@@ -116,25 +117,26 @@ func TestReactionFacilitiesResolve(t *testing.T) {
 		"Jita Sotiyo",
 		"5.00% / 1.00%",
 		"-3.38% / -46.8%",
-		"Tama Corp Raitaru",
-		"ME T1 / TE T2",
-		"4.00% / 0.00%",
+		"Legacy tier estimate",
 		"J Tatara",
 		"3.10% / 0.50%",
 		"-2.64% / -44.8%")
+	if strings.Contains(body, "ME T1 / TE T2") {
+		t.Fatal("detected corporation rigs were presented as a saved facility")
+	}
 
 	// The Build Planner: the saved default complex sets the system,
-	// rigs and tax, lists corp complexes, and reactions run in the
-	// saved refinery.
+	// rigs and tax; detected corp structures are not configured facilities.
 	_, body = getPage(t, app, cookie, "/planner/?product=900001&react=1")
 	body = html.UnescapeString(body)
 	mustContain(t, "build planner", body,
 		"Build system Jita · Jita Sotiyo · Building in Sotiyo · T2 rigs",
 		"facility tax 1%",
-		"Corp Structures",
-		"Tama Corp Raitaru (corp, T1 ME / T2 TE)",
 		"Reactions run in J Tatara: material -2.64%, time -55.8% (Reactions V assumed), SCI 3.10% (entered by you), tax 0.50%.",
 		`name="rig" form="plan-form" disabled`)
+	if strings.Contains(body, "Tama Corp Raitaru (corp") {
+		t.Fatal("detected corp structure was offered as a configured facility")
+	}
 
 	// Build Planner with saved wormhole complex (mixed T2 ME / T1 TE
 	// and entered wormhole SCI override).
@@ -155,16 +157,15 @@ func TestReactionFacilitiesResolve(t *testing.T) {
 		"Index 2.50%")
 
 	// Profit Analysis bonus resolution: linked saved Sotiyo (Highsec
-	// T2 ME = 3.376%), detected corp Raitaru (Lowsec T1 ME = 4.762%),
+	// T2 ME = 3.376%), no automatic bonus for a detected corp structure,
 	// and manual override precedence.
 	bonuses := app.resolveFacilityBonuses(ctx, user.ID, []int64{fixtureCharA})
 	gotSaved, ok := bonuses[savedSotiyoSID]
 	if !ok || gotSaved.Source != "saved_structure" || math.Abs(gotSaved.Bonus-3.376) > 0.01 {
 		t.Fatalf("saved structure bonus = %+v (ok=%v), want saved_structure ~3.376%%", gotSaved, ok)
 	}
-	gotCorp, ok := bonuses[corpRaitaruSID]
-	if !ok || gotCorp.Source != "corp_structure" || math.Abs(gotCorp.Bonus-4.762) > 0.01 {
-		t.Fatalf("corp structure bonus = %+v (ok=%v), want corp_structure ~4.762%%", gotCorp, ok)
+	if gotCorp, ok := bonuses[corpRaitaruSID]; ok {
+		t.Fatalf("detected corp structure supplied a configured bonus: %+v", gotCorp)
 	}
 	if err := q.UpsertFacilityBonus(ctx, db.UpsertFacilityBonusParams{
 		UserID: user.ID, FacilityID: savedSotiyoSID, MaterialBonus: 7.5,

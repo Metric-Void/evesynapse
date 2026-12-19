@@ -574,6 +574,25 @@ type CorpStructureRig struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+type CorpStructureRigSlot struct {
+	StructureID         int64         `json:"structure_id"`
+	CorpID              int64         `json:"corp_id"`
+	Slot                int16         `json:"slot"`
+	RigTypeID           int64         `json:"rig_type_id"`
+	UpdatedAt           time.Time     `json:"updated_at"`
+	SourceCharacterID   sql.NullInt64 `json:"source_character_id"`
+	StructuresFetchedAt sql.NullTime  `json:"structures_fetched_at"`
+	AssetsFetchedAt     sql.NullTime  `json:"assets_fetched_at"`
+}
+
+type CorpStructureRigSlotState struct {
+	CorpID              int64     `json:"corp_id"`
+	StructuresFetchedAt time.Time `json:"structures_fetched_at"`
+	AssetsFetchedAt     time.Time `json:"assets_fetched_at"`
+	SourceCharacterID   int64     `json:"source_character_id"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
 type CorporationRecord struct {
 	CorporationID int64        `json:"corporation_id"`
 	Payload       string       `json:"payload"`
@@ -3962,6 +3981,7 @@ type UserIndustryFacility struct {
 	CourierJitaSellPct float64         `json:"courier_jita_sell_pct"`
 	RigFitMode         string          `json:"rig_fit_mode"`
 	ServiceFitMode     string          `json:"service_fit_mode"`
+	EligibleForAuto    bool            `json:"eligible_for_auto"`
 }
 
 type UserProfitPref struct {

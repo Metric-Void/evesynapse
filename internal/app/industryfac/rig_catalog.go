@@ -13,13 +13,17 @@ import (
 // security multipliers for exact fitted rig IDs. The transaction must provide
 // a consistent SDE snapshot; the result does not validate the fitting.
 func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]industryrules.Modifier, error) {
+	canonical, ok := canonicalSecurityBand(band)
+	if !ok {
+		return nil, fmt.Errorf("unknown security band")
+	}
 	var securityAttr int64
-	switch band {
+	switch canonical {
 	case "high":
 		securityAttr = 2355
 	case "low":
 		securityAttr = 2356
-	case "null", "wormhole":
+	case "null", "wh":
 		securityAttr = 2357
 	default:
 		return nil, fmt.Errorf("unknown security band")

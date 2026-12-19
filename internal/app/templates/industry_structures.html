@@ -4,16 +4,18 @@
 {{define "content"}}
 {{$v := .IndustryStructures}}
 <div class="l-page st">
-<div class="l-sidebar l-sidebar--end st-layout">
 <div class="st-lists">
   <section class="l-panel st-list" aria-labelledby="st-mfg-h">
-    <h2 id="st-mfg-h">Engineering complexes <small>Build Planner and Profit Analysis</small></h2>
+    <div class="st-head">
+      <h2 id="st-mfg-h">Engineering complexes <small>Build Planner and Profit Analysis</small></h2>
+      {{if $v.SignedIn}}<a class="btn st-add" href="/industry/structures/?new=1#st-form" data-no-swap data-st-reopen>Add New</a>{{end}}
+    </div>
     {{if $v.ComplexRows}}
     <div class="tw" tabindex="0" role="region" aria-labelledby="st-mfg-h"><table class="st-table">
       <thead><tr>
-        <th scope="col" class="card-title">Structure</th>
+        <th scope="col" class="card-title">Facility</th>
         <th scope="col">System</th>
-        <th scope="col">Hull and rigs</th>
+        <th scope="col">Hull and assumed rigs</th>
         <th scope="col" class="num">SCI / tax</th>
         <th scope="col" class="num">Material / time</th>
         <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -21,33 +23,37 @@
       <tbody>
       {{range $v.ComplexRows}}
         <tr>
-          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>{{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
+          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>
+            <small class="st-sub st-map">ESI location: {{.Mapping}}</small>
+            {{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
           <td>{{.System}} <small class="st-band st-band-{{.BandKey}}">{{.Band}}</small></td>
-          <td>{{.Hull}}<small class="st-sub">{{.Rigs}}</small></td>
+          <td>{{.Hull}}<small class="st-sub st-rigs">{{.Rigs}}</small>{{if .LegacyTier}}<small class="st-sub st-review">Legacy tier estimate · needs review</small>{{end}}</td>
           <td class="num">{{.SCI}} / {{.Tax}}</td>
           <td class="num pos">{{.Mat}} / {{.Time}}</td>
           <td class="st-act">
-            {{if $v.SignedIn}}<a class="btn btn-quiet small" href="{{.EditHref}}">{{if .Saved}}Edit{{else}}Save with rigs{{end}}</a>{{end}}
-            {{if .Saved}}<form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>{{end}}
+            <a class="btn btn-quiet small" href="{{.EditHref}}" data-no-swap data-st-reopen>Edit</a>
+            <form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>
           </td>
         </tr>
       {{end}}
       </tbody>
     </table></div>
     {{else}}
-    <p class="field-hint">{{if $v.SignedIn}}No saved engineering complexes yet, and no corporation complex with manufacturing online in your pilots' corporations.{{else}}Sign in to save engineering complexes and see your corporation's complexes.{{end}}</p>
+    <p class="field-hint">{{if $v.SignedIn}}No saved engineering complexes yet. Use Add New to add one for Build Planner and Profit Analysis.{{else}}Sign in to save engineering complexes.{{end}}</p>
     {{end}}
-    <p class="field-hint">Material and time include the hull role bonus and rig security scaling (1.0x Highsec, 1.9x Lowsec, 2.1x Nullsec and wormholes). Linked structures also supply their material bonus to <a href="/profit/">Profit Analysis</a>.</p>
+    <p class="field-hint">Hull, rigs, tax and cost index are the values you entered. Material and time include the hull role bonus and rig security scaling (1.0x Highsec, 1.9x Lowsec, 2.1x Nullsec and wormholes).</p>
   </section>
 
   <section class="l-panel st-list" aria-labelledby="st-rx-h">
-    <h2 id="st-rx-h">Refineries <small>Reactions and Profit Analysis</small></h2>
+    <div class="st-head">
+      <h2 id="st-rx-h">Refineries <small>Reactions and Profit Analysis</small></h2>
+    </div>
     {{if $v.RefineryRows}}
     <div class="tw" tabindex="0" role="region" aria-labelledby="st-rx-h"><table class="st-table">
       <thead><tr>
-        <th scope="col" class="card-title">Structure</th>
+        <th scope="col" class="card-title">Facility</th>
         <th scope="col">System</th>
-        <th scope="col">Hull and rigs</th>
+        <th scope="col">Hull and assumed rigs</th>
         <th scope="col" class="num">SCI / tax</th>
         <th scope="col" class="num">Material / time</th>
         <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -55,146 +61,165 @@
       <tbody>
       {{range $v.RefineryRows}}
         <tr>
-          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>{{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
+          <td><span class="st-name">{{.Name}}</span> <span class="badge st-badge-{{.BadgeKey}}">{{.Badge}}</span>
+            <small class="st-sub st-map">ESI location: {{.Mapping}}</small>
+            {{if .Warn}}<small class="st-sub neg">{{.Warn}}</small>{{end}}</td>
           <td>{{.System}} <small class="st-band st-band-{{.BandKey}}">{{.Band}}</small></td>
-          <td>{{.Hull}}<small class="st-sub">{{.Rigs}}</small></td>
+          <td>{{.Hull}}<small class="st-sub st-rigs">{{.Rigs}}</small>{{if .LegacyTier}}<small class="st-sub st-review">Legacy tier estimate · needs review</small>{{end}}</td>
           <td class="num">{{.SCI}} / {{.Tax}}</td>
           <td class="num pos">{{.Mat}} / {{.Time}}</td>
           <td class="st-act">
-            {{if $v.SignedIn}}<a class="btn btn-quiet small" href="{{.EditHref}}">{{if .Saved}}Edit{{else}}Save with rigs{{end}}</a>{{end}}
-            {{if .Saved}}<form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>{{end}}
+            <a class="btn btn-quiet small" href="{{.EditHref}}" data-no-swap data-st-reopen>Edit</a>
+            <form method="post" action="/industry/structures/delete" data-confirm="Delete {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-quiet btn-danger small" type="submit">Delete</button></form>
           </td>
         </tr>
       {{end}}
       </tbody>
     </table></div>
     {{else}}
-    <p class="field-hint">{{if $v.SignedIn}}No saved refineries yet, and no corporation refinery with a reactor online in your pilots' corporations.{{else}}Sign in to save refineries and see your corporation's refineries. The Reaction Planner uses presets until then.{{end}}</p>
+    <p class="field-hint">{{if $v.SignedIn}}No saved refineries yet. Use Add New to add one; the Reaction Planner uses presets until then.{{else}}Sign in to save refineries.{{end}}</p>
     {{end}}
-    <p class="field-hint">Refinery rig scaling is 1.0x in Lowsec and 1.1x in Nullsec and wormholes; Reactions skill further reduces reaction time by 4% per level. Corporation structures without asset access appear without rigs until saved.</p>
+    <p class="field-hint">Refinery rig scaling is 1.0x in Lowsec and 1.1x in Nullsec and wormholes; Reactions skill further reduces reaction time by 4% per level.</p>
   </section>
 </div>
 
-<section class="l-panel st-form-panel" id="st-form" aria-labelledby="st-form-h">
-  <h2 id="st-form-h">{{$v.Form.Title}}</h2>
-  {{if not $v.SignedIn}}
-  <p class="field-hint">Sign in to save structures.</p>
-  {{else if $v.Full}}
+{{if $v.SignedIn}}{{template "st-facility-dialog" $v}}{{end}}
+</div>
+{{end}}
+
+{{/* One reusable facility dialog: Add New, Edit, Map and ?structure_id=
+     links all render this same <dialog>, server-rendered open when the
+     view asks for it (Form.Open). JavaScript upgrades the open dialog to
+     showModal(); without JavaScript it stays in the page flow and the
+     type ID inputs are the rig fallback. */}}
+{{define "st-facility-dialog"}}
+<dialog id="st-form" class="st-dialog" data-st-dialog aria-labelledby="st-form-h"{{if .Form.Open}} open{{end}}>
+  <div class="modal-head st-dialog-head">
+    <h2 id="st-form-h">{{.Form.Title}}</h2>
+    <button type="button" class="modal-close" data-st-close aria-label="Close">×</button>
+  </div>
+  {{if .Full}}
   <p class="field-hint">You have the most saved structures one account keeps. Delete one to add another.</p>
   {{else}}
-  <form method="post" action="/industry/structures/" class="st-form" aria-labelledby="st-form-h" {{if not $v.Form.ID}}data-structure-rigs{{end}}>
-    {{if $v.Form.ID}}<input type="hidden" name="id" value="{{$v.Form.ID}}">{{end}}
-    {{if $v.Form.StructureID}}<input type="hidden" name="structure_id" value="{{$v.Form.StructureID}}">{{end}}
+  <form method="post" action="/industry/structures/" class="st-form" data-structure-rigs{{if or .Form.RigLoadError .Form.ServiceError}} data-st-block-save{{end}} data-hull="{{.Form.HullID}}">
+    {{if .Form.ID}}<input type="hidden" name="id" value="{{.Form.ID}}">{{end}}
+    <input type="hidden" name="services" value="1">
     <div class="st-f st-f-wide">
-      <label for="st-name"><small>Structure name</small></label>
-      <input id="st-name" type="text" name="name" maxlength="80" required value="{{$v.Form.Name}}" placeholder="Alliance Sotiyo or freeport Tatara">
+      <label for="st-name"><small>Facility name</small></label>
+      <input id="st-name" type="text" name="name" maxlength="80" required value="{{.Form.Name}}" placeholder="Alliance Sotiyo or freeport Tatara">
     </div>
     <div class="st-f">
       <label for="st-system"><small>System</small></label>
-      <input id="st-system" type="text" name="system" required value="{{$v.Form.System}}" placeholder="Jita or Obe" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="st-band-hint">
+      <input id="st-system" type="text" name="system" required value="{{.Form.System}}" placeholder="Jita or Obe" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="st-band-hint">
     </div>
     <div class="st-f">
       <label for="st-hull"><small>Hull</small></label>
-      <select id="st-hull" name="hull">{{range $v.Hulls}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <select id="st-hull" name="hull">{{range .Hulls}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    </div>
+    <div class="st-f st-f-wide">
+      <label for="st-mapping"><small>ESI location (optional)</small></label>
+      <select id="st-mapping" name="structure_id" aria-describedby="st-mapping-hint">
+        <option value="">No ESI location (unbound)</option>
+        {{range .Form.MappingOptions}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      <p id="st-mapping-hint" class="field-hint">Lists every location where your linked characters' assets are held. Mapping links this facility to one of them so stock at that location is matched to it.</p>
+      <p class="st-note neg" data-st-unbound{{if .Form.StructureID}} hidden{{end}}>Unbound: until this facility maps to an ESI location, stock at a site is not matched to it.</p>
     </div>
     <div class="st-f">
-      <label for="st-me"><small>ME rig</small></label>
-      <select id="st-me" name="me">{{range $v.MERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <label for="st-me"><small>ME rig (assumed)</small></label>
+      <select id="st-me" name="me">{{range .MERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </div>
     <div class="st-f">
-      <label for="st-te"><small>TE rig</small></label>
-      <select id="st-te" name="te">{{range $v.TERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <label for="st-te"><small>TE rig (assumed)</small></label>
+      <select id="st-te" name="te">{{range .TERigs}}<option value="{{.Key}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     </div>
     <div class="st-f st-f-num">
       <label for="st-tax"><small>Facility tax %</small></label>
-      <input id="st-tax" type="number" name="tax" inputmode="decimal" min="0" max="50" step="any" value="{{$v.Form.Tax}}">
+      <input id="st-tax" type="number" name="tax" inputmode="decimal" min="0" max="50" step="any" value="{{.Form.Tax}}">
     </div>
     <div class="st-f st-f-num">
       <label for="st-sci"><small>Cost index % (wormholes)</small></label>
-      <input id="st-sci" type="number" name="sci" inputmode="decimal" min="0" max="100" step="any" value="{{$v.Form.SCI}}" placeholder="From ESI">
+      <input id="st-sci" type="number" name="sci" inputmode="decimal" min="0" max="100" step="any" value="{{.Form.SCI}}" placeholder="From ESI">
     </div>
-    <div class="st-f st-f-num">
-      <label for="st-courier-isk"><small>Courier fee (ISK)</small></label>
-      <input id="st-courier-isk" type="number" name="courier_isk" inputmode="decimal" min="0" step="any" value="{{$v.Form.CourierISK}}">
+    <div class="st-f-wide st-courier">
+      <span class="st-courier-head" id="st-courier-h">Courier fee</span>
+      <div class="st-courier-row" role="group" aria-labelledby="st-courier-h">
+        <input id="st-courier-isk" type="number" name="courier_isk" inputmode="decimal" min="0" step="any" value="{{.Form.CourierISK}}" aria-label="Courier fee in ISK">
+        <span>ISK per</span>
+        <input id="st-courier-m3" type="number" name="courier_m3" inputmode="decimal" min="0.000001" step="any" value="{{.Form.CourierM3}}" aria-label="Courier fee volume in cubic metres">
+        <span>m³ +</span>
+        <input id="st-courier-pct" type="number" name="courier_pct" inputmode="decimal" min="0" step="any" value="{{.Form.CourierPct}}" aria-label="Courier fee percent of Jita sell">
+        <span>% Jita sell</span>
+      </div>
+      <p class="field-hint">Saved for the pipeline planner; current planner costs do not include it.</p>
     </div>
-    <div class="st-f st-f-num">
-      <label for="st-courier-m3"><small>Per volume (m³)</small></label>
-      <input id="st-courier-m3" type="number" name="courier_m3" inputmode="decimal" min="0.000001" step="any" value="{{$v.Form.CourierM3}}">
+    <input type="hidden" name="auto_present" value="1">
+    <div class="st-checks st-f-wide">
+      <label class="st-check"><input type="checkbox" name="default" value="1"{{if .Form.Default}} checked{{end}}> Default for its planner</label>
+      <label class="st-check"><input type="checkbox" name="eligible_for_auto" value="1"{{if .Form.EligibleForAuto}} checked{{end}}> Eligible for automatic selection</label>
     </div>
-    <div class="st-f st-f-num">
-      <label for="st-courier-pct"><small>Plus % of Jita sell</small></label>
-      <input id="st-courier-pct" type="number" name="courier_pct" inputmode="decimal" min="0" step="any" value="{{$v.Form.CourierPct}}">
-    </div>
-    <p class="field-hint st-f-wide">Courier fees are saved for the pipeline planner; current planner costs do not include them.</p>
-    <label class="st-check st-f-wide"><input type="checkbox" name="default" value="1"{{if $v.Form.Default}} checked{{end}}> Default for its planner</label>
-    <p id="st-band-hint" class="field-hint st-f-wide">The security band comes from the system. Engineering complexes run anywhere; refineries cannot be saved in Highsec. Saving a corporation or linked structure shares its material bonus with Build Planner, Reactions and Profit Analysis.</p>
-    {{if not $v.Form.ID}}
+    <p id="st-band-hint" class="field-hint st-f-wide">The security band comes from the system. Engineering complexes run anywhere; refineries cannot be saved in Highsec.</p>
+    {{if and .Form.ID (not .Form.ExactFit)}}
+    <p class="st-note st-f-wide">Needs review: this facility still uses the legacy ME/TE tier estimate. Pick its rigs below to convert it to an exact fit; planners keep the tier estimate until you save.</p>
+    {{end}}
+
     <h3 class="st-f-wide">Exact rig slots</h3>
-    <p class="field-hint st-f-wide">Search for fitted rigs by name. Existing planners still use the legacy tiers above.</p>
-    <label class="st-check st-f-wide"><input type="checkbox" name="exact_fit" value="1" data-exact-fit> Save these exact slots (including empty slots)</label>
-    {{range $i, $slot := $v.Form.RigSlots}}
-    <div class="st-f"><label data-rig-id-control><small>Rig slot {{printf "%d" $i}} type ID</small>
-      <input type="number" name="rig_slot" min="1" value="{{$slot.ID}}" placeholder="Empty"></label>
-      <div data-rig-search hidden>
-        <small>Rig slot {{printf "%d" $i}}</small>
-        <p class="field-hint" data-rig-current>Empty slot</p>
-        <label><small>Search by name</small><input type="search" data-rig-query minlength="2" maxlength="120" placeholder="e.g. Small Ship Manufacturing"></label>
-        <button type="button" class="btn btn-quiet" data-rig-find>Find</button>
-        <button type="button" class="btn btn-quiet" data-rig-clear>Clear slot</button>
-        <div data-rig-results aria-live="polite"></div>
+    {{if .Form.RigLoadError}}
+    <p role="alert" class="st-f-wide">The saved rig slots could not be loaded. They have not been changed.</p>
+    {{end}}
+    {{/* A filled slot always saves exact (server: exact requested OR any rig), so this copy holds with and without JavaScript. */}}
+    <p class="field-hint st-f-wide">The fitting you assume for this facility. Pick a rig by name for each slot, or choose None to leave a slot empty. A filled slot always saves as an exact fit; clear every slot, then untick the box, to use the legacy ME/TE tiers above.</p>
+    <label class="st-check st-f-wide"><input type="checkbox" name="exact_fit" value="1" data-exact-fit{{if .Form.ExactFit}} checked{{end}}> Save these exact slots (including empty slots)</label>
+    {{/* Shown when unticking is refused because a slot is filled: the field stays enabled, only the tick comes back. */}}
+    <p class="st-note st-f-wide" data-exact-note hidden>A filled slot is saved as an exact fit, so this box stays ticked. Clear every slot first, then untick it.</p>
+    {{range $i, $slot := .Form.RigSlots}}
+    {{/* Slots are shown 1-based: Rig 1, Rig 2, Rig 3. */}}
+    {{$n := 1}}{{if eq $i 1}}{{$n = 2}}{{else if eq $i 2}}{{$n = 3}}{{end}}
+    <div class="st-rig-row st-f-wide" data-rig-slot>
+      <label class="st-rig-label" for="st-rig-q-{{$i}}">Rig {{$n}}</label>
+      <div class="st-rig" data-rig-search hidden>
+        <div class="st-rig-combo">
+          <input id="st-rig-q-{{$i}}" class="st-rig-query" type="text" data-rig-query minlength="2" maxlength="120"
+                 autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false"
+                 aria-controls="st-rig-list-{{$i}}" aria-autocomplete="list"
+                 aria-label="Search by name for rig {{$n}}" placeholder="None / search rigs…"
+                 value="{{$slot.Name}}">
+          <ul class="suggest st-rig-list" id="st-rig-list-{{$i}}" role="listbox" aria-label="Matching rigs" data-rig-results hidden></ul>
+        </div>
+        {{/* The bonus families the fitted rig applies to; nothing for an empty slot. */}}
+        <small class="st-rig-fam" data-rig-families{{if or (not $slot.ID) (not $slot.Families)}} hidden{{end}}>{{$slot.Families}}</small>
       </div>
+      <label class="st-rig-id" data-rig-id-control><small>Rig {{$n}} type ID</small>
+        <input type="number" name="rig_slot" min="1" value="{{$slot.ID}}" placeholder="Empty"></label>
+      <span class="visually-hidden" role="status" data-rig-current>{{if $slot.Name}}{{$slot.Name}}{{else}}None{{end}}</span>
     </div>
     {{end}}
+
+    <h3 class="st-f-wide">Industry Services</h3>
+    {{if .Form.ServiceError}}
+    <p role="alert" class="st-f-wide">Service fitting data could not be loaded. Saved assumptions have not been changed.</p>
+    {{else}}
+    <p class="field-hint st-f-wide">The industry services you assume this facility runs. Selecting none assumes no industry services.</p>
+    <div class="st-service-list st-f-wide" data-service-list>
+    {{range .Form.Services}}<div class="st-service">
+      <label class="st-check"><input type="checkbox" name="service" value="{{.ID}}" {{if .Selected}}checked{{end}} {{if .Disabled}}disabled{{end}}> {{.Name}}</label>
+      {{if .Warning}}<small class="field-hint st-sub">{{.Warning}}</small>{{end}}
+    </div>{{else}}<p class="field-hint">No compatible industry services are listed in the stored SDE.</p>{{end}}
+    </div>
     {{end}}
+    <p class="st-note st-f-wide" role="status" data-service-status hidden></p>
+    <p class="st-note neg st-f-wide" role="alert" data-service-error hidden></p>
+
+    {{/* Saving an unloaded form would overwrite stored slots or services with nothing. */}}
+    {{if or .Form.RigLoadError .Form.ServiceError}}
+    <p class="st-note neg st-f-wide" role="alert" tabindex="-1" data-st-block-note>Saving is disabled: the saved rig slots or service assumptions could not be loaded, and saving now would replace them with nothing. Reload the page to try again.</p>
+    {{end}}
+
     <div class="st-f-wide st-form-act">
-      <button class="btn" type="submit">{{if $v.Form.ID}}Save changes{{else}}Save structure{{end}}</button>
-      {{if or $v.Form.ID $v.Form.StructureID}}<a class="btn btn-quiet" href="/industry/structures/">Cancel</a>{{end}}
+      <button class="btn" type="submit"{{if or .Form.RigLoadError .Form.ServiceError}} disabled{{end}}>{{if .Form.ID}}Save changes{{else}}Save facility{{end}}</button>
+      <a class="btn btn-quiet" href="/industry/structures/" data-st-close>Cancel</a>
     </div>
   </form>
-  {{if $v.Form.ID}}
-  <h3>Exact rig slots</h3>
-  {{if $v.Form.RigLoadError}}
-  <p role="alert">The saved rig slots could not be loaded. They have not been changed.</p>
-  {{else}}
-  <p class="field-hint">{{if eq $v.Form.RigFitMode "exact"}}Exact slots are saved.{{else}}This structure currently uses legacy tier estimates; its exact fitting is unknown.{{end}}
-    Search for rigs by name, or leave a slot empty. Saving three empty slots explicitly records no rigs.</p>
-  <form method="post" action="/industry/structures/rigs" class="st-form" data-structure-rigs data-hull="{{$v.Form.HullID}}">
-    <input type="hidden" name="id" value="{{$v.Form.ID}}">
-    {{range $i, $slot := $v.Form.RigSlots}}
-    <div class="st-f"><label data-rig-id-control><small>Rig slot {{printf "%d" $i}} type ID</small>
-      <input type="number" name="rig_slot" min="1" value="{{$slot.ID}}" placeholder="Empty"></label>
-      <div data-rig-search hidden>
-        <small>Rig slot {{printf "%d" $i}}</small>
-        <p class="field-hint" data-rig-current>{{if $slot.Name}}{{$slot.Name}}{{else}}Empty slot{{end}}</p>
-        <label><small>Search by name</small><input type="search" data-rig-query minlength="2" maxlength="120" placeholder="e.g. Small Ship Manufacturing"></label>
-        <button type="button" class="btn btn-quiet" data-rig-find>Find</button>
-        <button type="button" class="btn btn-quiet" data-rig-clear>Clear slot</button>
-        <div data-rig-results aria-live="polite"></div>
-      </div>
-    </div>
-    {{end}}
-    <p class="field-hint st-f-wide">Exact slots are checked for size, slots, calibration and group limits. Existing planners still use the legacy ME/TE tiers above; exact product-specific factors are not yet applied.</p>
-    <div class="st-f-wide"><button class="btn" type="submit">Save exact rig slots</button></div>
-  </form>
   {{end}}
-  <h3>Industry service assumptions</h3>
-  {{if $v.Form.ServiceError}}
-  <p role="alert">Service fitting data could not be loaded. Saved assumptions have not been changed.</p>
-  {{else}}
-  <p class="field-hint">{{if eq $v.Form.ServiceMode "assumed"}}These are your saved assumptions.{{else}}No service fitting has been assumed.{{end}}
-    These selections are not observations and do not establish that a service is online. Selecting none explicitly assumes no industry services.</p>
-  <form method="post" action="/industry/structures/services" class="st-form">
-    <input type="hidden" name="id" value="{{$v.Form.ID}}">
-    {{range $v.Form.Services}}<div class="st-f-wide">
-      <label><input type="checkbox" name="service" value="{{.ID}}" {{if .Selected}}checked{{end}} {{if .Disabled}}disabled{{end}}> {{.Name}}</label>
-      {{if .Warning}}<small class="field-hint">{{.Warning}}</small>{{end}}
-    </div>{{else}}<p class="field-hint st-f-wide">No compatible industry services are listed in the stored SDE.</p>{{end}}
-    <div class="st-f-wide"><button class="btn" type="submit">Save service assumptions</button></div>
-  </form>
-  {{end}}
-  {{end}}
-  {{end}}
-</section>
-</div>
-</div>
+</dialog>
 {{end}}

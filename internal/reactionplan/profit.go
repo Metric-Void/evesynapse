@@ -142,11 +142,22 @@ func RunsPerDay(f *Formula, timeFactor float64) int64 {
 // Screen prices one slot-day of a formula with every input bought:
 // the screener's row. Stock, running jobs and job caps do not apply.
 func Screen(f *Formula, fac Facility, reactionsLevel int, pr Pricing) Economics {
-	opt := Options{Facility: fac, ReactionsLevel: reactionsLevel, Choices: BuyAll()}
-	runs := RunsPerDay(f, fac.TimeFactor(reactionsLevel))
+	return ScreenWithOptions(f, Options{Facility: fac, ReactionsLevel: reactionsLevel}, pr)
+}
+
+// ScreenWithOptions prices one slot-day of a formula using the options'
+// facility, including product-specific exact fitting factors when present.
+// It returns the zero Economics when the exact fit cannot resolve the product.
+func ScreenWithOptions(f *Formula, opt Options, pr Pricing) Economics {
+	opt.Choices = BuyAll()
+	_, tf, ok := opt.ProductFactor(f.ProductTypeID)
+	if !ok {
+		return Economics{}
+	}
+	runs := RunsPerDay(f, tf)
 	p, err := Build(Book{f.ProductTypeID: f}, f.ProductTypeID, runs, opt)
 	if err != nil {
 		return Economics{}
 	}
-	return Price(p, fac, pr)
+	return Price(p, opt.Facility, pr)
 }

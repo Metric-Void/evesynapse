@@ -94,11 +94,20 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 	granted := scopeSet(ch.Scopes)
 	walletsRefused := false
 	rigRefresh := false
+	rigAccessLost := false
 	for _, kind := range corpSnapshotKinds() {
 		if ctx.Err() != nil {
 			return refreshed
 		}
 		if kindExcludedByGrants(granted, kind) {
+			// The login no longer grants this kind's scope. A removed
+			// structures or assets grant revokes the previously
+			// recorded access and must not leave exact rig
+			// observations looking current.
+			if corpRigSourceKind(kind) {
+				app.recordExcludedCorpRigAccess(ctx, ch, corpID, kind)
+				rigAccessLost = true
+			}
 			continue // the login never granted this kind's scope: not planned
 		}
 		// The division journals and transactions need the same
@@ -112,6 +121,9 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 		outcome := app.fetchCorpKind(ctx, ch, corpID, kind)
 		if kind == esi.SnapCorpWallets && outcome == corpFetchRoleMissing {
 			walletsRefused = true
+		}
+		if corpRigSourceKind(kind) && (outcome == corpFetchRoleMissing || outcome == corpFetchFailed) {
+			rigAccessLost = true
 		}
 		switch outcome {
 		case corpFetchOK:
@@ -138,12 +150,20 @@ func (app *Application) refreshCorpSnapshotsFor(ctx context.Context, ch db.Chara
 			if kind == esi.SnapCorpMembers && mayRetryMembers {
 				if newID, ok := app.refreshCorpMapping(ctx, ch); ok && newID != corpID {
 					logging.Infof("worker: character %d moved from corporation %d to %d; restarting corporation pass", ch.CharacterID, corpID, newID)
+					app.clearCorpStructureRigSlotsIfNoStructuresAccess(ctx, corpID)
 					return refreshed + app.refreshCorpSnapshotsFor(ctx, ch, newID, false)
 				}
 			}
 		}
 	}
 
+	if rigAccessLost {
+		// A definitive structures or assets refusal (role, scope or
+		// grant loss) must not leave an older read-only observation
+		// looking current when no character can still read the
+		// corporation's structures and assets jointly.
+		app.clearCorpStructureRigSlotsIfNoStructuresAccess(ctx, corpID)
+	}
 	if rigRefresh {
 		app.storeCorpIndustryRigs(ctx, ch, corpID)
 	}
@@ -213,6 +233,17 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 		}
 		generation = mapping.MembershipGeneration
 	}
+	// A stored roles snapshot that confirms the character no longer holds
+	// the in-game role revokes access even while the old snapshot is still
+	// inside its ESI cache window; otherwise role loss would keep exact
+	// observations looking current until the cache expired.
+	permitted, rolesKnown := app.corpKindRolePermitted(ctx, ch.CharacterID, corpID, kind)
+	if !permitted {
+		app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, false, time.Now().UTC())
+		app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateRoleMissing, corpKindRole(kind))
+		return corpFetchRoleMissing
+	}
+
 	snap, serr := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: kind})
 	switch {
 	case serr == nil && esi.SnapshotFresh(snap) && (!esi.CorpSnapshotNeedsProvenance(kind) ||
@@ -220,13 +251,6 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 		return corpFetchSkipped
 	case serr != nil && !errors.Is(serr, pgx.ErrNoRows):
 		logging.Errorf("worker: read %s snapshot for character %d: %v", kind, ch.CharacterID, serr)
-	}
-
-	permitted, rolesKnown := app.corpKindRolePermitted(ctx, ch.CharacterID, corpID, kind)
-	if !permitted {
-		app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, generation, kind, false, time.Now().UTC())
-		app.recordCorpFetchState(ctx, ch.CharacterID, kind, fetchStateRoleMissing, corpKindRole(kind))
-		return corpFetchRoleMissing
 	}
 
 	// A recorded refusal backs this kind off instead of retrying
@@ -395,9 +419,15 @@ func (app *Application) corpIDForCharacter(ctx context.Context, ch db.Character)
 			return row.CorporationID, true
 		}
 		if newID, ok := app.corpMappingFromProfile(ctx, ch); ok {
+			if newID != row.CorporationID {
+				app.clearCorpStructureRigSlotsIfNoStructuresAccess(ctx, row.CorporationID)
+			}
 			return newID, true
 		}
 		if newID, ok := app.refreshCorpMapping(ctx, ch); ok {
+			if newID != row.CorporationID {
+				app.clearCorpStructureRigSlotsIfNoStructuresAccess(ctx, row.CorporationID)
+			}
 			return newID, true
 		}
 		return row.CorporationID, true
@@ -712,6 +742,385 @@ func (app *Application) storeCorpIndustryRigs(ctx context.Context, ch db.Charact
 			TeRig:       tierStr(p.te),
 			RigsKnown:   true,
 		})
+	}
+	app.storeCorpStructureRigSlots(ctx, ch, corpID)
+}
+
+// corpRigQuerier is the read surface shared by pgx.Tx and the pool.
+type corpRigQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// corpRigSourceKind reports whether kind is one side of the exact rig
+// observation pair (authorized corporation structures + assets).
+func corpRigSourceKind(kind string) bool {
+	return kind == esi.SnapCorpStructures || kind == esi.SnapCorpAssets
+}
+
+// corpRigKindGranted reports whether the recorded OAuth grant set permits
+// kind. A character with no recorded grants is unknown, not locked, the
+// same plan semantics as kindExcludedByGrants elsewhere.
+func corpRigKindGranted(scopes, kind string) bool {
+	return !kindExcludedByGrants(scopeSet(scopes), kind)
+}
+
+// corpRigRolesPermit reports whether a stored roles payload permits kind.
+// Missing, unreadable or legacy roles data is unknown and does not deny;
+// a readable roles snapshot lacking every required role does.
+func corpRigRolesPermit(raw string, corpID int64, kind string) bool {
+	required := corpKindRequiredRoles(kind)
+	if len(required) == 0 {
+		return true
+	}
+	if npcCorporation(corpID) {
+		return false
+	}
+	if strings.TrimSpace(raw) == "" {
+		return true
+	}
+	var roles esi.CharacterRoles
+	if json.Unmarshal([]byte(raw), &roles) != nil {
+		return true
+	}
+	for _, held := range roles.Roles {
+		if slices.Contains(required, held) {
+			return true
+		}
+	}
+	return false
+}
+
+func loadCorpRolesPayload(ctx context.Context, q corpRigQuerier, characterID int64) string {
+	var raw string
+	err := q.QueryRow(ctx, `SELECT payload FROM character_snapshots WHERE character_id = $1 AND kind = $2`,
+		characterID, esi.SnapCorpRoles).Scan(&raw)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		logging.Errorf("worker: read corporation roles for character %d: %v", characterID, err)
+	}
+	return raw
+}
+
+type corpRigSnapshotSource struct {
+	Payload   string
+	FetchedAt time.Time
+	Scopes    string
+}
+
+// loadAuthorizedCorpRigSnapshot returns one half of the exact rig
+// observation source only for a currently linked character whose current
+// corporation mapping, recorded allowed access decision, current OAuth
+// grant and current role snapshot all authorize it. Legacy unlabelled
+// snapshots never qualify.
+func (app *Application) loadAuthorizedCorpRigSnapshot(ctx context.Context, q corpRigQuerier, ch db.Character, corpID int64, kind string) (corpRigSnapshotSource, bool) {
+	var src corpRigSnapshotSource
+	if corpID <= 0 || ch.CharacterID <= 0 {
+		return src, false
+	}
+	err := q.QueryRow(ctx, `
+		SELECT s.payload, s.fetched_at, c.scopes
+		FROM character_snapshots s
+		JOIN character_corporations m ON m.character_id = s.character_id
+		JOIN characters c ON c.character_id = s.character_id
+		JOIN corp_snapshot_access a ON a.character_id = s.character_id
+		  AND a.corporation_id = m.corporation_id AND a.kind = s.kind AND a.allowed
+		WHERE s.character_id = $1 AND s.kind = $2 AND s.corporation_id = $3
+		  AND m.corporation_id = $3 AND c.link_state = 'ok'`,
+		ch.CharacterID, kind, corpID).Scan(&src.Payload, &src.FetchedAt, &src.Scopes)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logging.Errorf("worker: load authorized %s snapshot for corporation %d character %d: %v", kind, corpID, ch.CharacterID, err)
+		}
+		return src, false
+	}
+	if !corpRigKindGranted(src.Scopes, kind) || !corpRigKindGranted(ch.Scopes, kind) {
+		return src, false
+	}
+	if !corpRigRolesPermit(loadCorpRolesPayload(ctx, q, ch.CharacterID), corpID, kind) {
+		return src, false
+	}
+	return src, true
+}
+
+// loadAuthorizedCorpRigSnapshotPair requires the same character to hold
+// current joint structures + assets authorization and verified snapshots
+// for corpID.
+func (app *Application) loadAuthorizedCorpRigSnapshotPair(ctx context.Context, q corpRigQuerier, ch db.Character, corpID int64) (structures, assets corpRigSnapshotSource, ok bool) {
+	structures, ok = app.loadAuthorizedCorpRigSnapshot(ctx, q, ch, corpID, esi.SnapCorpStructures)
+	if !ok {
+		return structures, assets, false
+	}
+	assets, ok = app.loadAuthorizedCorpRigSnapshot(ctx, q, ch, corpID, esi.SnapCorpAssets)
+	if !ok {
+		return structures, assets, false
+	}
+	return structures, assets, true
+}
+
+// loadAuthorizedCorpSnapshot decodes one authorized corporation snapshot
+// for exact observation use. Kept for callers that need a single half.
+func (app *Application) loadAuthorizedCorpSnapshot(ctx context.Context, ch db.Character, corpID int64, kind string, out any) bool {
+	src, ok := app.loadAuthorizedCorpRigSnapshot(ctx, app.pool, ch, corpID, kind)
+	if !ok {
+		return false
+	}
+	return json.Unmarshal([]byte(src.Payload), out) == nil
+}
+
+func corpRigSourceStamp(structures, assets time.Time) time.Time {
+	if assets.After(structures) {
+		return assets
+	}
+	return structures
+}
+
+func (app *Application) recordExcludedCorpRigAccess(ctx context.Context, ch db.Character, corpID int64, kind string) {
+	mapping, err := app.queries.GetCharacterCorporation(ctx, ch.CharacterID)
+	if err != nil || mapping.CorporationID != corpID {
+		return
+	}
+	app.recordCorpSnapshotAccess(ctx, ch.CharacterID, corpID, mapping.MembershipGeneration, kind, false, time.Now().UTC())
+}
+
+// corpHasValidRigReader reports whether at least one currently linked
+// character has a current corporation mapping, current recorded grants,
+// current role snapshot, recorded allowed access and verified snapshots
+// for both structures and assets. It delegates to the schema 267 SQL
+// helper so worker cleanup and database triggers share one definition;
+// other valid readers preserve the corporation's observations when one
+// reader loses access.
+func (app *Application) corpHasValidRigReader(ctx context.Context, q corpRigQuerier, corpID int64) (bool, error) {
+	var valid bool
+	err := q.QueryRow(ctx, `SELECT corp_rig_slots_has_valid_reader($1::bigint)`, corpID).Scan(&valid)
+	return valid, err
+}
+
+func lockCorpStructureRigSlotsTx(ctx context.Context, tx pgx.Tx, corpID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('corp-structure-rig-slots:' || $1::bigint::text, 0))`, corpID)
+	return err
+}
+
+func clearCorpStructureRigSlotsIfNoValidReaderTx(ctx context.Context, app *Application, tx pgx.Tx, corpID int64) error {
+	valid, err := app.corpHasValidRigReader(ctx, tx, corpID)
+	if err != nil {
+		return err
+	}
+	if valid {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM corp_structure_rig_slots WHERE corp_id = $1`, corpID)
+	return err
+}
+
+type corpRigSlot struct {
+	StructureID int64
+	Slot        int16
+	RigTypeID   int64
+}
+
+// extractCorpIndustryRigSlots keeps exact RigSlot0..2 rigs fitted to the
+// corporation's tracked refineries and engineering complexes. Flags are
+// matched exactly so hull slots, cargo and other prefixes are ignored.
+func extractCorpIndustryRigSlots(structs esi.CorpStructures, items []esi.Asset, corpID int64) []corpRigSlot {
+	tracked := make(map[int64]bool, len(structs))
+	for _, s := range structs {
+		if s.CorporationID != 0 && s.CorporationID != corpID {
+			continue
+		}
+		switch s.TypeID {
+		case 35835, 35836, 35825, 35826, 35827:
+			tracked[s.StructureID] = true
+		}
+	}
+	byStructure := make(map[int64]map[int16]int64)
+	for _, a := range items {
+		if !tracked[a.LocationID] || a.TypeID <= 0 {
+			continue
+		}
+		var slot int16
+		switch a.LocationFlag {
+		case "RigSlot0":
+			slot = 0
+		case "RigSlot1":
+			slot = 1
+		case "RigSlot2":
+			slot = 2
+		default:
+			continue
+		}
+		if byStructure[a.LocationID] == nil {
+			byStructure[a.LocationID] = make(map[int16]int64)
+		}
+		byStructure[a.LocationID][slot] = a.TypeID
+	}
+	structureIDs := make([]int64, 0, len(byStructure))
+	for sid := range byStructure {
+		structureIDs = append(structureIDs, sid)
+	}
+	sort.Slice(structureIDs, func(i, j int) bool { return structureIDs[i] < structureIDs[j] })
+	var out []corpRigSlot
+	for _, sid := range structureIDs {
+		slots := byStructure[sid]
+		slotIDs := make([]int16, 0, len(slots))
+		for slot := range slots {
+			slotIDs = append(slotIDs, slot)
+		}
+		sort.Slice(slotIDs, func(i, j int) bool { return slotIDs[i] < slotIDs[j] })
+		for _, slot := range slotIDs {
+			out = append(out, corpRigSlot{StructureID: sid, Slot: slot, RigTypeID: slots[slot]})
+		}
+	}
+	return out
+}
+
+// storeCorpStructureRigSlots replaces one corporation's exact observed
+// rig slots from a complete, currently authorized joint structures+assets
+// snapshot pair. Both snapshots must decode as arrays (an empty structures
+// snapshot is complete and removes the corporation's old observations).
+// The replacement is transaction-scoped per corporation and guarded by a
+// per-corporation source-stamp watermark, so an older authorized pair
+// cannot resurrect slots removed by a newer pair or an empty replacement.
+// When the acting reader is not authorized, observations are cleared only
+// if no other valid reader remains.
+func (app *Application) storeCorpStructureRigSlots(ctx context.Context, ch db.Character, corpID int64) {
+	if corpID <= 0 {
+		return
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		logging.Errorf("worker: begin exact rig slots for corporation %d: %v", corpID, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if err := lockCorpStructureRigSlotsTx(ctx, tx, corpID); err != nil {
+		logging.Errorf("worker: lock exact rig slots for corporation %d: %v", corpID, err)
+		return
+	}
+	structuresSrc, assetsSrc, ok := app.loadAuthorizedCorpRigSnapshotPair(ctx, tx, ch, corpID)
+	if !ok {
+		// The acting reader no longer holds current joint authorization.
+		// Preserve the observations if another valid reader still can,
+		// otherwise remove them. Record the acting reader's in-memory
+		// grant loss too so the same validity check sees it.
+		if ch.Scopes != "" {
+			for _, kind := range []string{esi.SnapCorpStructures, esi.SnapCorpAssets} {
+				if kindExcludedByGrants(scopeSet(ch.Scopes), kind) {
+					if _, err := tx.Exec(ctx, `UPDATE corp_snapshot_access
+						SET allowed = false, checked_at = now()
+						WHERE character_id = $1 AND corporation_id = $2 AND kind = $3`,
+						ch.CharacterID, corpID, kind); err != nil {
+						logging.Errorf("worker: record revoked %s grant for character %d corporation %d: %v", kind, ch.CharacterID, corpID, err)
+					}
+				}
+			}
+		}
+		if err := clearCorpStructureRigSlotsIfNoValidReaderTx(ctx, app, tx, corpID); err != nil {
+			logging.Errorf("worker: check exact rig slot readers for corporation %d: %v", corpID, err)
+			return
+		}
+		if err := tx.Commit(ctx); err != nil {
+			logging.Errorf("worker: commit exact rig slot cleanup for corporation %d: %v", corpID, err)
+		}
+		return
+	}
+	var structs esi.CorpStructures
+	if strings.TrimSpace(structuresSrc.Payload) == "null" || json.Unmarshal([]byte(structuresSrc.Payload), &structs) != nil {
+		logging.Errorf("worker: decode authorized structures snapshot for corporation %d: malformed payload", corpID)
+		return
+	}
+	var items []esi.Asset
+	if strings.TrimSpace(assetsSrc.Payload) == "null" || json.Unmarshal([]byte(assetsSrc.Payload), &items) != nil {
+		logging.Errorf("worker: decode authorized assets snapshot for corporation %d: malformed payload", corpID)
+		return
+	}
+
+	var lastStructures, lastAssets time.Time
+	err = tx.QueryRow(ctx, `SELECT structures_fetched_at, assets_fetched_at
+		FROM corp_structure_rig_slot_state WHERE corp_id = $1`, corpID).Scan(&lastStructures, &lastAssets)
+	haveState := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		logging.Errorf("worker: read exact rig slot source state for corporation %d: %v", corpID, err)
+		return
+	}
+	// Reject a pair that is older in either component, or not newer at
+	// all, so an older authorized snapshot pair cannot resurrect slots
+	// removed by a newer pair or a newer empty replacement.
+	if haveState {
+		if structuresSrc.FetchedAt.Before(lastStructures) || assetsSrc.FetchedAt.Before(lastAssets) ||
+			(!structuresSrc.FetchedAt.After(lastStructures) && !assetsSrc.FetchedAt.After(lastAssets)) {
+			return
+		}
+	}
+
+	slots := extractCorpIndustryRigSlots(structs, items, corpID)
+	if _, err := tx.Exec(ctx, `DELETE FROM corp_structure_rig_slots WHERE corp_id = $1`, corpID); err != nil {
+		logging.Errorf("worker: clear exact rig slots for corporation %d: %v", corpID, err)
+		return
+	}
+	stamp := corpRigSourceStamp(structuresSrc.FetchedAt, assetsSrc.FetchedAt)
+	for _, slot := range slots {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO corp_structure_rig_slots
+				(structure_id, corp_id, slot, rig_type_id, updated_at,
+				 source_character_id, structures_fetched_at, assets_fetched_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (structure_id, slot) DO UPDATE SET
+				corp_id = EXCLUDED.corp_id,
+				rig_type_id = EXCLUDED.rig_type_id,
+				updated_at = EXCLUDED.updated_at,
+				source_character_id = EXCLUDED.source_character_id,
+				structures_fetched_at = EXCLUDED.structures_fetched_at,
+				assets_fetched_at = EXCLUDED.assets_fetched_at`,
+			slot.StructureID, corpID, slot.Slot, slot.RigTypeID, stamp,
+			ch.CharacterID, structuresSrc.FetchedAt, assetsSrc.FetchedAt); err != nil {
+			logging.Errorf("worker: store exact rig slot for structure %d corporation %d: %v", slot.StructureID, corpID, err)
+			return
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO corp_structure_rig_slot_state
+			(corp_id, structures_fetched_at, assets_fetched_at, source_character_id, updated_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (corp_id) DO UPDATE SET
+			structures_fetched_at = EXCLUDED.structures_fetched_at,
+			assets_fetched_at = EXCLUDED.assets_fetched_at,
+			source_character_id = EXCLUDED.source_character_id,
+			updated_at = EXCLUDED.updated_at`,
+		corpID, structuresSrc.FetchedAt, assetsSrc.FetchedAt, ch.CharacterID, stamp); err != nil {
+		logging.Errorf("worker: store exact rig slot source state for corporation %d: %v", corpID, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("worker: commit exact rig slots for corporation %d: %v", corpID, err)
+	}
+}
+
+// clearCorpStructureRigSlotsIfNoStructuresAccess removes observed exact
+// slots for corpID when no currently linked character holds current joint
+// structures + assets authorization (mapping, grants, roles, access and
+// verified snapshots). Other valid readers preserve the observations and
+// other corporations are untouched. The source watermark is retained so
+// an older authorized snapshot pair cannot resurrect the removed slots.
+func (app *Application) clearCorpStructureRigSlotsIfNoStructuresAccess(ctx context.Context, corpID int64) {
+	if corpID <= 0 {
+		return
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		logging.Errorf("worker: begin clearing exact rig slots for corporation %d: %v", corpID, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if err := lockCorpStructureRigSlotsTx(ctx, tx, corpID); err != nil {
+		logging.Errorf("worker: lock exact rig slots for corporation %d: %v", corpID, err)
+		return
+	}
+	if err := clearCorpStructureRigSlotsIfNoValidReaderTx(ctx, app, tx, corpID); err != nil {
+		logging.Errorf("worker: check exact rig slot readers for corporation %d: %v", corpID, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("worker: commit clearing exact rig slots for corporation %d: %v", corpID, err)
 	}
 }
 

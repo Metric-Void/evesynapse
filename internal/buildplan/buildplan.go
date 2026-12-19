@@ -8,11 +8,12 @@ package buildplan
 
 import (
 	"errors"
-	"evesynapse/internal/reactionplan"
+	"fmt"
 	"math"
 	"sort"
 
 	"evesynapse/internal/esi"
+	"evesynapse/internal/reactionplan"
 )
 
 // ---------------------------------------------------------------------------
@@ -46,6 +47,28 @@ const maxDepth = 32
 // ErrNotManufacturable marks a root product with no
 // manufacturing blueprint in the local SDE.
 var ErrNotManufacturable = errors.New("product has no manufacturing blueprint")
+
+// ErrExactFactorsUnavailable marks a plan whose selected facility has
+// exact rig slots but whose product-specific factors could not be
+// resolved for a built node. It is never replaced by legacy scalar or
+// tier estimates.
+var ErrExactFactorsUnavailable = errors.New("exact facility factors unavailable")
+
+// FacilityFactors are one built node's product-specific facility
+// multipliers: structure role bonus composed with the rig bonuses
+// applicable to that node's product. The engine applies them to that
+// node alone; siblings and descendants keep their own factors.
+type FacilityFactors struct {
+	Material float64
+	Time     float64
+	Cost     float64
+}
+
+// ExactFactorResolver supplies product-specific exact factors for one
+// built node. A non-nil error (including an unsupported product or
+// fit) fails the plan; the engine never falls back to scalar legacy
+// tiers when this resolver is set.
+type ExactFactorResolver func(productTypeID int64) (FacilityFactors, error)
 
 // Blueprint is one manufacturable product's recipe: the
 // schema-011 blueprint row plus its materials and required skills.
@@ -105,14 +128,25 @@ type Input struct {
 	// one leaves its node's fee unknown.
 	CostIndex float64
 	Adjusted  map[int64]float64
-	// Facility factors are the build structure's bonuses
-	// (engineering-complex role bonus × rig bonus, the caller
-	// resolving both from SDE data): multipliers on material
-	// quantities, job time, and job cost. Zero means no
-	// facility (×1), an NPC station.
+	// Facility factors are the legacy scalar build structure bonuses
+	// (engineering-complex role bonus × rig tier bonus): multipliers on
+	// material quantities, job time, and job cost applied to every
+	// manufacturing node. Zero means no facility (×1), an NPC station.
+	// When ExactManufacturing is set it supersedes these fields for
+	// manufacturing nodes.
 	FacilityMatFactor  float64
 	FacilityTimeFactor float64
 	FacilityCostFactor float64
+	// ExactManufacturing resolves product-specific exact manufacturing
+	// factors per built node when the selected structure has exact rig
+	// slots. It is never mixed with legacy scalar manufacturing factors:
+	// every manufactured node must resolve, including children, and an
+	// error rejects the plan rather than reusing the root's factors.
+	ExactManufacturing ExactFactorResolver
+	// ExactReaction resolves product-specific exact reaction factors per
+	// built reaction node. When nil, legacy Input.Reaction scalar factors
+	// apply. It never falls back to legacy factors when set.
+	ExactReaction ExactFactorResolver
 	// FacilityTax is the facility's tax as a fraction of the
 	// estimated item value (NPCFacilityTax at an NPC station, the
 	// owner's rate at a player structure). AlphaClone adds the
@@ -128,10 +162,12 @@ type Input struct {
 // ReactionFacility is the refinery a plan's reaction nodes run in:
 // its material and time factors (the time factor carries the
 // Reactions skill), the system's reaction cost index (0 = unknown:
-// fees stay unknown) and the facility tax, a fraction.
+// fees stay unknown) and the facility tax, a fraction. CostFactor is
+// optional and zero means 1 (legacy tier refineries have no cost rig).
 type ReactionFacility struct {
 	MatFactor  float64
 	TimeFactor float64
+	CostFactor float64
 	CostIndex  float64
 	Tax        float64
 }
@@ -154,8 +190,15 @@ type Node struct {
 	TE          int
 	MESource    string // "override" | "owned" | "assumed"
 	TimeSeconds int64  // build nodes: total job seconds for its runs
-	Cycle       bool   // this item already appears above it: shown as a buy leaf
-	DepthCapped bool   // expansion stopped at the depth cap
+	// FacilityMatFactor, FacilityTimeFactor and FacilityCostFactor are
+	// the effective multipliers applied to this node alone (exact
+	// product-specific factors when resolved, else legacy scalar
+	// facility factors; 1 when unmodified).
+	FacilityMatFactor  float64
+	FacilityTimeFactor float64
+	FacilityCostFactor float64
+	Cycle              bool // this item already appears above it: shown as a buy leaf
+	DepthCapped        bool // expansion stopped at the depth cap
 
 	UnitPrice    float64
 	PriceKnown   bool
@@ -366,6 +409,11 @@ func Build(src Source, rootProductTypeID int64, in Input) (*Result, error) {
 	if b.reaction.TimeFactor <= 0 {
 		b.reaction.TimeFactor = 1
 	}
+	if b.reaction.CostFactor <= 0 {
+		b.reaction.CostFactor = 1
+	}
+	b.exactMfg = in.ExactManufacturing
+	b.exactRx = in.ExactReaction
 	for id, qty := range in.Stock {
 		if qty > 0 {
 			b.stock[id] = qty
@@ -373,7 +421,10 @@ func Build(src Source, rootProductTypeID int64, in Input) (*Result, error) {
 	}
 
 	res := &Result{}
-	root := b.expand(rootProductTypeID, rootBP, 0, 0, runs*QuantityPerRun(rootBP), true, nil)
+	root, err := b.expand(rootProductTypeID, rootBP, 0, 0, runs*QuantityPerRun(rootBP), true, nil)
+	if err != nil {
+		return nil, err
+	}
 	res.Root = root
 	if b.tooLarge {
 		res.TooLarge = true
@@ -446,6 +497,8 @@ type builder struct {
 	facilityTax float64
 	alphaClone  bool
 	reaction    ReactionFacility
+	exactMfg    ExactFactorResolver
+	exactRx     ExactFactorResolver
 	nodes       int
 	tooLarge    bool
 }
@@ -482,18 +535,21 @@ func (b *builder) resolveME(bp *Blueprint) (me, te int, source string) {
 // bp is the type's blueprint when already resolved by the caller
 // (nil = resolve here); path holds the ancestor product types for
 // the cycle guard. Stock is claimed before children are planned.
-func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, requiredQty int64, isRoot bool, path map[int64]bool) *Node {
+func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, requiredQty int64, isRoot bool, path map[int64]bool) (*Node, error) {
 	node := &Node{
-		TypeID:       typeID,
-		Depth:        depth,
-		BasePerRun:   basePerRun,
-		RequiredQty:  requiredQty,
-		CostComplete: true,
+		TypeID:             typeID,
+		Depth:              depth,
+		BasePerRun:         basePerRun,
+		RequiredQty:        requiredQty,
+		CostComplete:       true,
+		FacilityMatFactor:  1,
+		FacilityTimeFactor: 1,
+		FacilityCostFactor: 1,
 	}
 	b.nodes++
 	if b.nodes > nodeCap {
 		b.tooLarge = true
-		return node
+		return node, nil
 	}
 
 	if !isRoot {
@@ -541,15 +597,15 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	case node.Shortfall <= 0:
 		node.CostComplete = true
 		node.JobKnown, node.ResearchKnown = true, true
-		return node
+		return node, nil
 	case bp == nil:
-		return leaf()
+		return leaf(), nil
 	case path[typeID]:
 		node.Cycle = true
-		return leaf()
+		return leaf(), nil
 	case depth >= maxDepth:
 		node.DepthCapped = true
-		return leaf()
+		return leaf(), nil
 	}
 
 	// Build node.
@@ -558,23 +614,48 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	node.Runs = (node.Shortfall + perRun - 1) / perRun
 	node.ProducedQty = node.Runs * perRun
 	node.SurplusQty = node.ProducedQty - node.Shortfall
+
+	// Resolve this node's own facility factors. Exact fits are strictly
+	// product-specific: a missing or unsupported product fails the plan
+	// instead of inheriting the root's factors or legacy tiers. Legacy
+	// scalar factors remain the fallback only when no exact resolver is
+	// configured.
+	matFactor, timeFactor, costFactor := b.matFactor, b.timeFactor, b.costFactor
+	if bp.Reaction {
+		matFactor, timeFactor, costFactor = b.reaction.MatFactor, b.reaction.TimeFactor, b.reaction.CostFactor
+		if b.exactRx != nil {
+			factors, err := resolveExactFactors(b.exactRx, "reaction", typeID)
+			if err != nil {
+				return nil, err
+			}
+			matFactor, timeFactor, costFactor = factors.Material, factors.Time, factors.Cost
+		}
+	} else if b.exactMfg != nil {
+		factors, err := resolveExactFactors(b.exactMfg, "manufacturing", typeID)
+		if err != nil {
+			return nil, err
+		}
+		matFactor, timeFactor, costFactor = factors.Material, factors.Time, factors.Cost
+	}
+	node.FacilityMatFactor, node.FacilityTimeFactor, node.FacilityCostFactor = matFactor, timeFactor, costFactor
+
 	if bp.Reaction {
 		node.MESource = "reaction"
-		node.TimeSeconds = reactionplan.Seconds(bp.TimeSeconds, node.Runs, b.reaction.TimeFactor)
+		node.TimeSeconds = reactionplan.Seconds(bp.TimeSeconds, node.Runs, timeFactor)
 	} else {
 		node.ME, node.TE, node.MESource = b.resolveME(bp)
 		node.TimeSeconds = JobSeconds(bp.TimeSeconds, node.Runs, node.TE)
-		if b.timeFactor != 1 && node.TimeSeconds > 0 {
-			node.TimeSeconds = max(int64(math.Round(float64(node.TimeSeconds)*b.timeFactor)), 1)
+		if timeFactor != 1 && node.TimeSeconds > 0 {
+			node.TimeSeconds = max(int64(math.Round(float64(node.TimeSeconds)*timeFactor)), 1)
 		}
 	}
 	// need is a material's units for this node's runs: the build
 	// structure's rounding, or a refinery's per-job reaction rounding.
 	need := func(base int64, me int) int64 {
 		if bp.Reaction {
-			return reactionplan.Quantity(base, node.Runs, b.reaction.MatFactor)
+			return reactionplan.Quantity(base, node.Runs, matFactor)
 		}
-		return MaterialForRunsFactored(base, node.Runs, me, b.matFactor)
+		return MaterialForRunsFactored(base, node.Runs, me, matFactor)
 	}
 
 	if path == nil {
@@ -586,7 +667,10 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 	mats := append([]Material(nil), bp.Materials...)
 	sort.Slice(mats, func(i, j int) bool { return mats[i].TypeID < mats[j].TypeID })
 	for _, m := range mats {
-		child := b.expand(m.TypeID, nil, depth+1, m.Quantity, need(m.Quantity, node.ME), false, path)
+		child, err := b.expand(m.TypeID, nil, depth+1, m.Quantity, need(m.Quantity, node.ME), false, path)
+		if err != nil {
+			return nil, err
+		}
 		node.Children = append(node.Children, child)
 		node.LineCost += child.LineCost
 		if !child.CostComplete {
@@ -636,15 +720,15 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 		// made a fully researched blueprint in a rigged
 		// structure show a negative saving.) Research never
 		// costs materials, so a line cannot save less than zero.
-		if spare := qty - MaterialForRunsFactored(mats[i].Quantity, node.Runs, 10, b.matFactor); spare > 0 {
+		if spare := qty - MaterialForRunsFactored(mats[i].Quantity, node.Runs, 10, matFactor); spare > 0 {
 			node.ResearchSaving += float64(spare) * unit
 		}
 	}
 	if node.JobKnown {
 		if bp.Reaction {
-			node.JobCost = JobFee(eiv, costIndex, 1, b.reaction.Tax, false)
+			node.JobCost = JobFee(eiv, costIndex, costFactor, b.reaction.Tax, false)
 		} else {
-			node.JobCost = JobFee(eiv, costIndex, b.costFactor, b.facilityTax, b.alphaClone)
+			node.JobCost = JobFee(eiv, costIndex, costFactor, b.facilityTax, b.alphaClone)
 		}
 	}
 	// Per-node buy-vs-build. BuildCost is the optimal cost to build this
@@ -673,5 +757,21 @@ func (b *builder) expand(typeID int64, bp *Blueprint, depth int, basePerRun, req
 		// that ARE blueprint types (handled in leaf()).
 		node.BvBApplicable = true
 	}
-	return node
+	return node, nil
+}
+
+// resolveExactFactors validates one exact resolver result. A resolver
+// error or invalid multiplier is returned wrapped in
+// ErrExactFactorsUnavailable; neither legacy scalar factors nor a
+// neutral 1 is substituted.
+func resolveExactFactors(resolve ExactFactorResolver, activity string, productTypeID int64) (FacilityFactors, error) {
+	factors, err := resolve(productTypeID)
+	if err != nil {
+		return FacilityFactors{}, fmt.Errorf("%w: %s product %d: %v", ErrExactFactorsUnavailable, activity, productTypeID, err)
+	}
+	valid := func(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
+	if productTypeID <= 0 || !valid(factors.Material) || !valid(factors.Time) || !valid(factors.Cost) {
+		return FacilityFactors{}, fmt.Errorf("%w: invalid %s factors for product %d", ErrExactFactorsUnavailable, activity, productTypeID)
+	}
+	return factors, nil
 }

@@ -954,16 +954,37 @@ function wirePlanSettings() {
   var pick = modal && modal.querySelector('select[name="structure"]');
   if (pick && !pick.dataset.savedWired) {
     pick.dataset.savedWired = "1";
-    pick.addEventListener("change", function () {
-      var saved = pick.value.indexOf("s:") === 0 || pick.value.indexOf("c:") === 0;
-      ["system", "rig", "ftax"].forEach(function (name) {
-        var el = modal.querySelector('[name="' + name + '"]');
-        if (el) el.disabled = saved;
-      });
-      var note = modal.querySelector(".plan-setwide");
-      if (note) note.hidden = !saved;
-    });
+    pick.addEventListener("change", function () { syncFacilityFields(modal, pick); });
   }
+}
+
+// A facility pick owns the build system, rigs and tax. The Rigs field
+// shows the tier select (open for picks that set no rigs), the
+// product-specific line for an exact saved facility, or a neutral
+// "set by this facility" until a recalculation renders the truth.
+function syncFacilityFields(modal, pick) {
+  var saved = pick.value.indexOf("s:") === 0 || pick.value.indexOf("c:") === 0;
+  ["system", "rig", "ftax"].forEach(function (name) {
+    var el = modal.querySelector('[name="' + name + '"]');
+    if (el) el.disabled = saved;
+  });
+  var cell = modal.querySelector(".plan-rigcell");
+  // The select keeps its legacy markup: found by name and form owner.
+  var sel = modal.querySelector('[name="rig"][form="plan-form"]');
+  var exact = cell && cell.querySelector(".plan-rigexact");
+  var pending = cell && cell.querySelector(".plan-rigpending");
+  if (!sel || !exact || !pending) return;
+  // The note names the facility the server rendered; only that pick's
+  // own note stands.
+  var own = pick.value === cell.getAttribute("data-rig-key");
+  var state = "legacy";
+  if (saved && !own) state = "pending";
+  else if (saved && cell.getAttribute("data-rig-fit") === "exact") state = "exact";
+  var note = modal.querySelector(".plan-setwide");
+  if (note) note.hidden = !saved || !own;
+  sel.hidden = state !== "legacy";
+  exact.hidden = state !== "exact";
+  pending.hidden = state !== "pending";
 }
 
 // Recalculate without a page reload: the server re-renders the

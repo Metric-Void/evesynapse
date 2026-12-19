@@ -39,6 +39,7 @@ import (
 	"evesynapse/internal/esi"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/reactionplan"
+	"github.com/jackc/pgx/v5"
 )
 
 // jobMaterialQty is one recipe line for a job's runs: at least one
@@ -49,66 +50,254 @@ func jobMaterialQty(base, runs, me int64, bonusPct float64) int64 {
 }
 
 // resolvedFacilityBonus is the material reduction Profit applies at
-// one facility_id, resolving manual Profit overrides first, then
-// linked saved structures in My Structures, then detected corporation
-// structures with rigs on file.
+// one facility_id, resolving manual Profit overrides first, then mapped
+// legacy user-defined facilities in My Structures. Exact rig fits are
+// product-specific: Profit never flattens them into a scalar bonus, and
+// detected corporation structures are read-only location observations that
+// never supply a bonus.
 type resolvedFacilityBonus struct {
-	Bonus    float64 // percent (0..50)
-	Source   string  // "user_declared" | "saved_structure" | "corp_structure"
-	Label    string  // structure name when sourced from My Structures or corp
-	EditHref string  // /industry/structures/ edit or save link
-	Manual   bool    // true when backed by industry_facility_bonuses
+	Bonus      float64 // percent (0..50)
+	Source     string  // "user_declared" | "saved_structure" | "exact_product_specific" | "ambiguous_mapping"
+	Label      string  // structure name when sourced from My Structures
+	EditHref   string  // /industry/structures/ edit link
+	Manual     bool    // true when backed by industry_facility_bonuses
+	SavedID    int64   // user_industry_facilities.id for product-specific resolution
+	Activity   string  // "manufacturing" or "reaction" when from a saved facility
+	Candidates int     // saved facilities mapped to this location
 }
 
-func (app *Application) resolveFacilityBonuses(ctx context.Context, userID int64, charIDs []int64) map[int64]resolvedFacilityBonus {
-	out := map[int64]resolvedFacilityBonus{}
-	// Lowest priority: detected corporation structures with rigs on file.
-	if len(charIDs) > 0 {
-		for _, opt := range append(industryfac.CorpComplexes(ctx, app, charIDs), industryfac.CorpRefineries(ctx, app, charIDs)...) {
-			if !opt.RigsKnown || opt.StructureID <= 0 {
-				continue
-			}
-			out[opt.StructureID] = resolvedFacilityBonus{
-				Bonus:    industryfac.MaterialBonusPct(opt.Fac.Hull, opt.Fac.MERig, opt.Fac.Band),
-				Source:   "corp_structure",
-				Label:    opt.Name,
-				EditHref: industryStructuresPath + "?corp=" + strconv.FormatInt(opt.StructureID, 10) + "#st-form",
-			}
-		}
-	}
+// facilityBonusState is one read of the pilot's mapped user facilities and
+// explicit Profit overrides. Landed jobs resolve it by both facility and job
+// activity; Profit's facility list resolves one row per location.
+type facilityBonusState struct {
+	saved  map[int64][]db.UserIndustryFacility
+	manual map[int64]float64
+}
+
+func (app *Application) loadFacilityBonusState(ctx context.Context, userID int64) facilityBonusState {
+	st := facilityBonusState{saved: map[int64][]db.UserIndustryFacility{}, manual: map[int64]float64{}}
 	if userID == 0 {
-		return out
+		return st
 	}
-	// Middle priority: linked saved structures in My Structures.
 	if saved, err := app.queries.ListUserIndustryFacilities(ctx, userID); err == nil {
 		for _, r := range saved {
 			if !r.StructureID.Valid || r.StructureID.Int64 <= 0 {
 				continue
 			}
-			f := reactionplan.Facility{Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig)}
-			io := industryfac.SystemForActivity(ctx, app, r.SystemID, r.Activity, f, r.SciOverridePct)
-			out[r.StructureID.Int64] = resolvedFacilityBonus{
-				Bonus:    industryfac.MaterialBonusPct(r.HullTypeID, f.MERig, io.Fac.Band),
-				Source:   "saved_structure",
-				Label:    r.Name,
-				EditHref: industryStructuresPath + "?edit=" + strconv.FormatInt(r.ID, 10) + "#st-form",
-			}
+			st.saved[r.StructureID.Int64] = append(st.saved[r.StructureID.Int64], r)
 		}
 	}
-	// Highest priority: explicit manual overrides in Profit Analysis.
 	if rows, err := app.queries.ListUserFacilityBonuses(ctx, userID); err == nil {
 		for _, b := range rows {
-			prev := out[b.FacilityID]
-			out[b.FacilityID] = resolvedFacilityBonus{
-				Bonus:    b.MaterialBonus,
-				Source:   "user_declared",
-				Label:    prev.Label,
-				EditHref: prev.EditHref,
-				Manual:   true,
+			st.manual[b.FacilityID] = b.MaterialBonus
+		}
+	}
+	return st
+}
+
+// jobActivityName maps a Profit ledger job activity to the saved-facility
+// activity whose assumption applies. Reaction jobs are 11 in ESI and 9 in
+// the SDE; both use a refinery's reaction assumption. Invention (8) and
+// unknown activities have no structure material bonus here.
+func jobActivityName(activityID int64) string {
+	switch activityID {
+	case 1:
+		return "manufacturing"
+	case 9, 11:
+		return "reaction"
+	default:
+		return ""
+	}
+}
+
+// savedFacilityBonus computes a legacy tier-only saved facility's
+// material bonus. Exact rig fits are returned as a labeled product-specific
+// marker with no scalar bonus instead of being flattened to legacy tiers.
+func (app *Application) savedFacilityBonus(ctx context.Context, r db.UserIndustryFacility, extraCandidates int) resolvedFacilityBonus {
+	b := resolvedFacilityBonus{
+		Label:      r.Name,
+		EditHref:   industryStructuresPath + "?edit=" + strconv.FormatInt(r.ID, 10) + "#st-form",
+		SavedID:    r.ID,
+		Activity:   r.Activity,
+		Candidates: extraCandidates + 1,
+	}
+	if r.RigFitMode == "exact" {
+		b.Source = "exact_product_specific"
+		return b
+	}
+	f := reactionplan.Facility{Hull: r.HullTypeID, MERig: reactionplan.ParseRig(r.MeRig), TERig: reactionplan.ParseRig(r.TeRig)}
+	io := industryfac.SystemForActivity(ctx, app, r.SystemID, r.Activity, f, r.SciOverridePct)
+	b.Bonus = industryfac.MaterialBonusPct(r.HullTypeID, f.MERig, io.Fac.Band)
+	b.Source = "saved_structure"
+	return b
+}
+
+func (app *Application) manualFacilityBonus(bonus float64, prev resolvedFacilityBonus) resolvedFacilityBonus {
+	out := resolvedFacilityBonus{Bonus: bonus, Source: "user_declared", Manual: true, Label: prev.Label,
+		EditHref: prev.EditHref, SavedID: prev.SavedID, Activity: prev.Activity}
+	if prev.Candidates == 1 {
+		out.Candidates = 1
+	}
+	return out
+}
+
+// resolveFacilityBonusForActivity resolves the assumption for one job at
+// facilityID with the given activity ("manufacturing" or "reaction"). A
+// manual Profit override is explicit and always wins. Otherwise only a
+// single saved facility mapped to this location for that same activity is
+// used; duplicate mappings, activity mismatches and exact product-specific
+// fits supply no automatic scalar bonus.
+func (app *Application) resolveFacilityBonusForActivity(ctx context.Context, st facilityBonusState, facilityID int64, activity string) (resolvedFacilityBonus, bool) {
+	if facilityID <= 0 {
+		return resolvedFacilityBonus{}, false
+	}
+	if bonus, ok := st.manual[facilityID]; ok {
+		prev := resolvedFacilityBonus{}
+		if candidates := st.saved[facilityID]; len(candidates) == 1 {
+			prev = resolvedFacilityBonus{Label: candidates[0].Name,
+				EditHref: industryStructuresPath + "?edit=" + strconv.FormatInt(candidates[0].ID, 10) + "#st-form",
+				SavedID:  candidates[0].ID, Activity: candidates[0].Activity, Candidates: 1}
+		}
+		return app.manualFacilityBonus(bonus, prev), true
+	}
+	if activity == "" {
+		return resolvedFacilityBonus{}, false
+	}
+	var matched []db.UserIndustryFacility
+	for _, r := range st.saved[facilityID] {
+		if r.Activity == activity {
+			matched = append(matched, r)
+		}
+	}
+	if len(matched) == 0 {
+		return resolvedFacilityBonus{}, false
+	}
+	if len(matched) > 1 {
+		return resolvedFacilityBonus{Source: "ambiguous_mapping", Activity: activity, Candidates: len(matched)}, true
+	}
+	return app.savedFacilityBonus(ctx, matched[0], 0), true
+}
+
+// resolveFacilityBonuses returns one resolution per mapped facility location
+// for Profit's facility list. When more than one saved facility maps to the
+// same location, no arbitrary row is chosen: the location is marked
+// ambiguous unless an explicit manual override applies.
+func (app *Application) resolveFacilityBonuses(ctx context.Context, userID int64, _ []int64) map[int64]resolvedFacilityBonus {
+	out := map[int64]resolvedFacilityBonus{}
+	st := app.loadFacilityBonusState(ctx, userID)
+	ids := map[int64]bool{}
+	for id := range st.saved {
+		ids[id] = true
+	}
+	for id := range st.manual {
+		ids[id] = true
+	}
+	for id := range ids {
+		candidates := st.saved[id]
+		if bonus, ok := st.manual[id]; ok {
+			prev := resolvedFacilityBonus{}
+			if len(candidates) == 1 {
+				prev = resolvedFacilityBonus{Label: candidates[0].Name,
+					EditHref: industryStructuresPath + "?edit=" + strconv.FormatInt(candidates[0].ID, 10) + "#st-form",
+					SavedID:  candidates[0].ID, Activity: candidates[0].Activity, Candidates: 1}
 			}
+			out[id] = app.manualFacilityBonus(bonus, prev)
+			continue
+		}
+		switch len(candidates) {
+		case 0:
+			continue
+		case 1:
+			out[id] = app.savedFacilityBonus(ctx, candidates[0], 0)
+		default:
+			out[id] = resolvedFacilityBonus{Source: "ambiguous_mapping", Candidates: len(candidates)}
 		}
 	}
 	return out
+}
+
+// deliveredRecipe is the SDE formula validated for one delivered job: the
+// blueprint and base material rows for manufacturing/reaction, or the
+// invention formula runs and datacores. It is fetched once per newly landed
+// job and reused for units and material derivation.
+type deliveredRecipe struct {
+	bp      db.SdeBlueprint
+	bpMats  []db.ListSDEBlueprintMaterialsRow
+	invRuns int64
+	invMats []db.ListSDEInventionMaterialsRow
+}
+
+func (r deliveredRecipe) materials(j esi.IndustryJob, me int64, bonus float64) ([]jobMaterial, int64) {
+	if j.ActivityID == 8 {
+		mats := make([]jobMaterial, 0, len(r.invMats))
+		for _, m := range r.invMats {
+			mats = append(mats, jobMaterial{typeID: m.MaterialTypeID, base: m.Quantity, qty: m.Quantity * j.Runs})
+		}
+		return mats, max(j.SuccessfulRuns, 0) * max(r.invRuns, 1)
+	}
+	runs := j.SuccessfulRuns
+	if runs <= 0 {
+		runs = j.Runs
+	}
+	mats := make([]jobMaterial, 0, len(r.bpMats))
+	for _, m := range r.bpMats {
+		mats = append(mats, jobMaterial{typeID: m.MaterialTypeID, base: m.Quantity, qty: jobMaterialQty(m.Quantity, j.Runs, me, bonus)})
+	}
+	return mats, runs * max(r.bp.ProductQuantity, 1)
+}
+
+// deliveredJobRecipe checks that a delivered job's activity names the
+// matching SDE recipe family and product, then returns that recipe once so
+// landing does not query the same blueprint twice. Manufacturing (1) must
+// name a non-reaction blueprint; reaction jobs use 9 (SDE activity) or 11
+// (ESI/My Jobs compatibility) and must name a reaction formula; invention
+// (8) must name an SDE invention source/target pair. A missing row
+// (pgx.ErrNoRows) or a product/activity mismatch is invalid and skipped; a
+// real database error is returned so the caller can retry.
+func (app *Application) deliveredJobRecipe(ctx context.Context, j esi.IndustryJob) (deliveredRecipe, bool, error) {
+	if j.JobID <= 0 || j.ProductTypeID <= 0 || j.BlueprintTypeID <= 0 {
+		return deliveredRecipe{}, false, nil
+	}
+	switch j.ActivityID {
+	case 8:
+		runs, err := app.queries.GetSDEInvention(ctx, db.GetSDEInventionParams{BlueprintTypeID: j.BlueprintTypeID, ProductTypeID: j.ProductTypeID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return deliveredRecipe{}, false, nil
+		}
+		if err != nil {
+			return deliveredRecipe{}, false, err
+		}
+		rows, err := app.queries.ListSDEInventionMaterials(ctx, j.BlueprintTypeID)
+		if err != nil {
+			return deliveredRecipe{}, false, err
+		}
+		return deliveredRecipe{invRuns: runs, invMats: rows}, true, nil
+	case 1, 9, 11:
+		bp, err := app.queries.GetSDEBlueprint(ctx, j.BlueprintTypeID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return deliveredRecipe{}, false, nil
+		}
+		if err != nil {
+			return deliveredRecipe{}, false, err
+		}
+		if bp.ProductTypeID != j.ProductTypeID {
+			return deliveredRecipe{}, false, nil
+		}
+		if j.ActivityID == 1 {
+			if bp.IsReaction {
+				return deliveredRecipe{}, false, nil
+			}
+		} else if !bp.IsReaction {
+			return deliveredRecipe{}, false, nil
+		}
+		rows, err := app.queries.ListSDEBlueprintMaterials(ctx, j.BlueprintTypeID)
+		if err != nil {
+			return deliveredRecipe{}, false, err
+		}
+		return deliveredRecipe{bp: bp, bpMats: rows}, true, nil
+	default:
+		return deliveredRecipe{}, false, nil
+	}
 }
 
 // landDeliveredJobs stores the owner's newly delivered manufacturing
@@ -125,7 +314,8 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 	var delivered []esi.IndustryJob
 	var ids []int64
 	for _, j := range jobs {
-		if j.Status == "delivered" && (j.ActivityID == 1 || j.ActivityID == 11 || j.ActivityID == 8) && j.ProductTypeID > 0 && j.BlueprintTypeID > 0 {
+		if j.Status == "delivered" && (j.ActivityID == 1 || j.ActivityID == 9 || j.ActivityID == 11 || j.ActivityID == 8) &&
+			j.JobID > 0 && j.ProductTypeID > 0 && j.BlueprintTypeID > 0 {
 			delivered = append(delivered, j)
 			ids = append(ids, j.JobID)
 		}
@@ -151,21 +341,20 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 		}
 	}
 	prefs := app.profitPrefsFor(ctx, src.userID)
-	var charIDs []int64
-	if src.userID > 0 {
-		if chars, err := app.queries.ListCharactersByUser(ctx, src.userID); err == nil {
-			for _, c := range chars {
-				charIDs = append(charIDs, c.CharacterID)
-			}
-		}
-	}
-	bonuses := app.resolveFacilityBonuses(ctx, src.userID, charIDs)
+	bonusState := app.loadFacilityBonusState(ctx, src.userID)
 	priceNow := app.lazyHouseValueOf(ctx)
 
 	touched := map[int64]bool{}
 	var earliest time.Time
 	for _, j := range delivered {
 		if seen[j.JobID] {
+			continue
+		}
+		recipe, valid, err := app.deliveredJobRecipe(ctx, j)
+		if err != nil {
+			return nil, time.Time{}, fmt.Errorf("job %d recipe: %w", j.JobID, err)
+		}
+		if !valid {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, j.CompletedDate)
@@ -194,18 +383,26 @@ func (app *Application) landDeliveredJobs(ctx context.Context, src ledgerSource,
 		if v, ok := me[j.BlueprintID]; ok {
 			p.Me, p.MeSource = v, "at_delivery"
 		}
-		if b, ok := bonuses[p.FacilityID]; ok {
-			p.MaterialBonus, p.BonusSource = b.Bonus, b.Source
+		if j.ActivityID != 8 {
+			if b, ok := app.resolveFacilityBonusForActivity(ctx, bonusState, p.FacilityID, jobActivityName(j.ActivityID)); ok {
+				switch b.Source {
+				case "user_declared", "saved_structure":
+					p.MaterialBonus, p.BonusSource = b.Bonus, b.Source
+				case "exact_product_specific", "ambiguous_mapping":
+					// Product-specific exact fits and duplicate mappings are not
+					// flattened to a scalar Profit assumption. Manual overrides are
+					// the explicit opt-in and arrive as user_declared.
+					p.MaterialBonus, p.BonusSource = 0, "none_assumed"
+				}
+			}
 		}
 		if j.ActivityID == 8 {
 			// Invention takes its datacores whole: no ME, no structure bonus.
 			p.Me, p.MeSource, p.MaterialBonus, p.BonusSource = 0, "unknown", 0, "none_assumed"
 		}
-		mats, units, err := app.jobRecipe(ctx, j, p.Me, p.MaterialBonus)
+		mats, units := recipe.materials(j, p.Me, p.MaterialBonus)
 		p.Units = units
-		if err == nil {
-			app.priceJob(ctx, &p, mats, priceNow, prefs)
-		}
+		app.priceJob(ctx, &p, mats, priceNow, prefs)
 		if j.ActivityID == 8 {
 			p.Priced = false // a blueprint copy is never stock to sell
 		}
@@ -242,28 +439,17 @@ type jobMaterial struct {
 	unitAtTime        float64
 }
 
-// jobRecipe derives a job's inputs and output units from the SDE.
+// jobRecipe derives a validated job's inputs and output units from the SDE.
 func (app *Application) jobRecipe(ctx context.Context, j esi.IndustryJob, me int64, bonus float64) ([]jobMaterial, int64, error) {
-	if j.ActivityID == 8 {
-		return app.inventionRecipe(ctx, j)
-	}
-	bp, err := app.queries.GetSDEBlueprint(ctx, j.BlueprintTypeID)
+	recipe, ok, err := app.deliveredJobRecipe(ctx, j)
 	if err != nil {
 		return nil, 0, err
 	}
-	runs := j.SuccessfulRuns
-	if runs <= 0 {
-		runs = j.Runs
+	if !ok {
+		return nil, 0, pgx.ErrNoRows
 	}
-	rows, err := app.queries.ListSDEBlueprintMaterials(ctx, j.BlueprintTypeID)
-	if err != nil {
-		return nil, 0, err
-	}
-	mats := make([]jobMaterial, 0, len(rows))
-	for _, m := range rows {
-		mats = append(mats, jobMaterial{typeID: m.MaterialTypeID, base: m.Quantity, qty: jobMaterialQty(m.Quantity, j.Runs, me, bonus)})
-	}
-	return mats, runs * max(bp.ProductQuantity, 1), nil
+	mats, units := recipe.materials(j, me, bonus)
+	return mats, units, nil
 }
 
 // priceJob fills a landing job's values: output and materials at the
@@ -645,19 +831,15 @@ func (app *Application) refreshIndustryRecipeValues(ctx context.Context, regionI
 // output is copy runs (what a T2 build spends). Its product, a copy,
 // has no market price: the job never stands as stock.
 func (app *Application) inventionRecipe(ctx context.Context, j esi.IndustryJob) ([]jobMaterial, int64, error) {
-	runs, err := app.queries.GetSDEInvention(ctx, db.GetSDEInventionParams{BlueprintTypeID: j.BlueprintTypeID, ProductTypeID: j.ProductTypeID})
+	recipe, ok, err := app.deliveredJobRecipe(ctx, j)
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := app.queries.ListSDEInventionMaterials(ctx, j.BlueprintTypeID)
-	if err != nil {
-		return nil, 0, err
+	if !ok {
+		return nil, 0, pgx.ErrNoRows
 	}
-	mats := make([]jobMaterial, 0, len(rows))
-	for _, m := range rows {
-		mats = append(mats, jobMaterial{typeID: m.MaterialTypeID, base: m.Quantity, qty: m.Quantity * j.Runs})
-	}
-	return mats, max(j.SuccessfulRuns, 0) * max(runs, 1), nil
+	mats, units := recipe.materials(j, 0, 0)
+	return mats, units, nil
 }
 
 // landContractSales stores the lines of the character's completed item

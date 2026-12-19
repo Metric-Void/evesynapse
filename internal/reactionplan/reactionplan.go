@@ -224,6 +224,9 @@ var (
 	ErrHighsec = errors.New("reactions cannot run in high security space")
 	// ErrNotRefinery: only an Athanor or a Tatara runs reactions.
 	ErrNotRefinery = errors.New("only an Athanor or a Tatara runs reactions")
+	// ErrUnsupportedFacility: an exact facility fitting could not resolve
+	// product-specific reaction factors for the target.
+	ErrUnsupportedFacility = errors.New("exact facility cannot resolve this reaction product")
 )
 
 // Validate reports why the facility cannot run reactions, or nil.

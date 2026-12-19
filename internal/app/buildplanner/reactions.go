@@ -29,13 +29,22 @@ type planReactionView struct {
 	Note       string
 }
 
+// planReactionExact tells the planner how to resolve an exact saved
+// refinery per reaction node. Enabled is false for legacy tier refineries.
+type planReactionExact struct {
+	Enabled         bool
+	SavedID         int64
+	SkillTimeFactor float64
+	Name            string
+}
+
 // planReactions reads the reaction settings: react=1 expands reaction
-// products into their formulas, rfac picks the refinery from the
-// shared list (saved, corp, presets; default as industryfac.Pick).
+// products into their formulas, rfac picks the refinery from the shared
+// list plus saved exact refineries (default as industryfac.Pick).
 // reactionsLevel is the Reactions skill the times use.
-func (app *planner) planReactions(ctx context.Context, q url.Values, characterIDs []int64, reactionsLevel int, levelKnown bool) (planReactionView, buildplan.ReactionFacility) {
+func (app *planner) planReactions(ctx context.Context, q url.Values, characterIDs []int64, reactionsLevel int, levelKnown bool) (planReactionView, buildplan.ReactionFacility, planReactionExact) {
 	view := planReactionView{On: q.Get("react") == "1"}
-	opts := industryfac.Refineries(ctx, app.deps, app.deps.UserID(ctx), characterIDs)
+	opts := industryfac.ProductRefineries(ctx, app.deps, app.deps.UserID(ctx), characterIDs)
 	pick := industryfac.Pick(opts, q.Get("rfac"))
 	for i, o := range opts {
 		view.Facilities = append(view.Facilities, plannerChoice{Value: o.Key, Label: o.Label, Selected: i == pick})
@@ -50,6 +59,22 @@ func (app *planner) planReactions(ctx context.Context, q url.Values, characterID
 	if o.SCIKnown {
 		sci = "SCI " + strconv.FormatFloat(fac.SCI*100, 'f', 2, 64) + "% (" + o.SCINote + ")"
 	}
+	if o.ExactFit || o.RigFitMode == "exact" {
+		// Exact refineries resolve each reaction node's product-specific
+		// material, time and cost factors separately. Scalar material,
+		// time and cost factors stay neutral so legacy tiers can never leak
+		// in; the Reactions skill is applied once by the exact resolver.
+		view.Note = "Reactions run in " + o.Name + " (exact rig fit): product-specific material and time factors per formula (" +
+			level + "), " + sci + ", tax " + strconv.FormatFloat(fac.Tax*100, 'f', 2, 64) + "%."
+		return view, buildplan.ReactionFacility{
+			MatFactor: 1, TimeFactor: 1, CostFactor: 1, CostIndex: fac.SCI, Tax: fac.Tax,
+		}, planReactionExact{
+			Enabled:         true,
+			SavedID:         o.SavedID,
+			SkillTimeFactor: reactionSkillTimeFactor(reactionsLevel),
+			Name:            o.Name,
+		}
+	}
 	rigs := ""
 	if !o.RigsKnown {
 		rigs = " (rigs not on file)"
@@ -63,7 +88,19 @@ func (app *planner) planReactions(ctx context.Context, q url.Values, characterID
 		TimeFactor: fac.TimeFactor(reactionsLevel),
 		CostIndex:  fac.SCI,
 		Tax:        fac.Tax,
+	}, planReactionExact{}
+}
+
+// reactionSkillTimeFactor is the Reactions skill's single time multiplier:
+// 4% per level, clamped to 0..5, matching reactionplan.Options.ProductFactor.
+func reactionSkillTimeFactor(level int) float64 {
+	if level < 0 {
+		level = 0
 	}
+	if level > 5 {
+		level = 5
+	}
+	return 1 - 0.04*float64(level)
 }
 
 // planReactionSlots is how many reaction jobs run at once: the rslots
@@ -312,6 +349,8 @@ type planStructurePick struct {
 	SCIOverride    float64 // percent
 	SavedChoices   []plannerChoice
 	CorpChoices    []plannerChoice
+	SavedID        int64
+	ExactFit       bool
 }
 
 // planSavedStructure turns structure=s:<id> (one of the viewer's
@@ -344,6 +383,8 @@ func (app *planner) planSavedStructure(ctx context.Context, q url.Values, charac
 			continue
 		}
 		pick.Name = o.Name
+		pick.SavedID = o.SavedID
+		pick.ExactFit = o.ExactFit
 		pick.HasOverride = true
 		me := string(o.Fac.MERig)
 		if me == "none" {

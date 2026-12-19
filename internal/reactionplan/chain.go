@@ -7,6 +7,26 @@ import (
 	"slices"
 )
 
+// ProductFactor is one product's material and time factors in a facility.
+// Time is the combined hull and rig time factor before the Reactions skill
+// reduction.
+type ProductFactor struct {
+	Material float64
+	Time     float64
+}
+
+// ProductFacility resolves product-specific factors from an exact saved
+// fitting. ok=false means the exact fit cannot resolve that product; callers
+// must omit the reaction line rather than flattening it to tier estimates.
+type ProductFacility interface {
+	FactorForProduct(productTypeID int64) (ProductFactor, bool)
+}
+
+func validProductFactor(f ProductFactor) bool {
+	ok := func(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
+	return ok(f.Material) && ok(f.Time)
+}
+
 // Source looks up the formula that makes a product; nil when none.
 type Source interface {
 	FormulaFor(productTypeID int64) *Formula
@@ -39,6 +59,10 @@ type Options struct {
 	Facility       Facility
 	ReactionsLevel int
 	Choices        Choices
+	// ProductFactors, when non-nil, replaces the legacy uniform Facility
+	// tier factors with product-specific exact fitting factors. Products
+	// it cannot resolve are omitted instead of falling back to tiers.
+	ProductFactors ProductFacility
 	// Stock on hand nets intermediates and bought inputs (never the
 	// target itself). Running is output already in flight: it nets
 	// every reacted product, the target included.
@@ -65,6 +89,7 @@ type Node struct {
 	TypeID      int64
 	Formula     *Formula // set when reacted in-house
 	Reactable   bool     // a formula exists (the page offers React or Buy)
+	Unsupported bool     // exact fit omitted this reaction; treated as bought
 	Category    Category // family when reactable
 	Depth       int      // longest path from the target
 	Need        int64    // units the parents need (the target: its output)
@@ -93,6 +118,20 @@ type Plan struct {
 // ErrNoFormula: the target is not a reaction product.
 var ErrNoFormula = errors.New("no reaction formula makes this product")
 
+// ProductFactor returns the material factor and the time factor including
+// the Reactions skill reduction for one product.
+func (o Options) ProductFactor(productTypeID int64) (material, timeFactor float64, ok bool) {
+	if o.ProductFactors != nil {
+		f, ok := o.ProductFactors.FactorForProduct(productTypeID)
+		if !ok || !validProductFactor(f) {
+			return 0, 0, false
+		}
+		level := min(max(o.ReactionsLevel, 0), 5)
+		return f.Material, f.Time * (1 - 0.04*float64(level)), true
+	}
+	return o.Facility.MaterialFactor(), o.Facility.TimeFactor(o.ReactionsLevel), true
+}
+
 const maxDepth = 8
 
 // Build plans runs of the target's formula and every input reacted
@@ -107,6 +146,12 @@ func Build(src Source, root, runs int64, opt Options) (*Plan, error) {
 		runs = 1
 	}
 	p := &Plan{Root: root, TargetRuns: runs, Nodes: make(map[int64]*Node)}
+	rootMat, rootTime, ok := opt.ProductFactor(root)
+	if !ok {
+		return nil, ErrUnsupportedFacility
+	}
+	matF := map[int64]float64{root: rootMat}
+	timeF := map[int64]float64{root: rootTime}
 	var order []int64 // discovery order
 	onStack := make(map[int64]bool)
 	var discover func(f *Formula, depth int)
@@ -123,7 +168,14 @@ func Build(src Source, root, runs int64, opt Options) (*Plan, error) {
 				if mf := src.FormulaFor(m.TypeID); mf != nil {
 					c.Reactable, c.Category = true, mf.Category
 					if !onStack[m.TypeID] && depth+1 < maxDepth && opt.Choices.React(mf) {
-						c.Formula = mf
+						if mat, tf, ok := opt.ProductFactor(m.TypeID); ok {
+							c.Formula = mf
+							matF[m.TypeID], timeF[m.TypeID] = mat, tf
+						} else {
+							// Exact fit cannot resolve this product: omit the
+							// reaction line and treat the product as bought.
+							c.Reactable, c.Unsupported = false, true
+						}
 					}
 				}
 				p.Nodes[m.TypeID] = c
@@ -164,13 +216,12 @@ func Build(src Source, root, runs int64, opt Options) (*Plan, error) {
 		}
 	}
 
-	mf := opt.Facility.MaterialFactor()
-	tf := opt.Facility.TimeFactor(opt.ReactionsLevel)
 	p.Nodes[root].Need = runs * rf.ProductQuantity
 	for d := 0; d <= maxLevel; d++ {
 		level := levels[d]
 		jobs := make([]int64, len(level))
 		for i, n := range level {
+			tf := timeF[n.TypeID]
 			net := n.Need
 			if n.TypeID != root {
 				n.FromStock = min(net, max(0, opt.Stock[n.TypeID]))
@@ -188,8 +239,9 @@ func Build(src Source, root, runs int64, opt Options) (*Plan, error) {
 			}
 			p.Reacted = append(p.Reacted, n.TypeID)
 		}
-		splitToSlots(level, jobs, tf, opt)
+		splitToSlots(level, jobs, timeF, opt)
 		for i, n := range level {
+			mf, tf := matF[n.TypeID], timeF[n.TypeID]
 			n.Jobs = distribute(n.Formula, n.Runs, jobs[i], tf)
 			for _, g := range n.Jobs {
 				n.Seconds += g.Seconds * int64(g.Count)
@@ -236,7 +288,7 @@ func capRuns(f *Formula, tf float64, maxJobSeconds int64) int64 {
 // splitToSlots splits one stage's jobs further while the stage has
 // fewer jobs than free slots and the shortest resulting job stays at
 // least MinSplitSeconds long. The longest job splits first.
-func splitToSlots(level []*Node, jobs []int64, tf float64, opt Options) {
+func splitToSlots(level []*Node, jobs []int64, timeF map[int64]float64, opt Options) {
 	if opt.Slots <= 0 || opt.MinSplitSeconds <= 0 {
 		return
 	}
@@ -250,6 +302,7 @@ func splitToSlots(level []*Node, jobs []int64, tf float64, opt Options) {
 			if jobs[i] == 0 || jobs[i] >= n.Runs {
 				continue
 			}
+			tf := timeF[n.TypeID]
 			shortest := n.Runs / (jobs[i] + 1)
 			if Seconds(n.Formula.TimeSeconds, shortest, tf) < opt.MinSplitSeconds {
 				continue

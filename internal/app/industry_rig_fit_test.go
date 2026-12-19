@@ -31,16 +31,17 @@ func TestIndustryExactRigFitSDE(t *testing.T) {
 	_, err = tx.Exec(ctx, `INSERT INTO sde_groups(group_id,name,category_id) VALUES(1404,'Complex',65),(1824,'Rig',66);
 		INSERT INTO sde_types(type_id,name,group_id,published) VALUES
 		(35825,'Raitaru',1404,1),(37154,'Rig one',1824,1),(37155,'Rig two',1824,1),(37156,'Wrong size',1824,1),
-		(37157,'Rig wrong hull',1824,1);
+		(37157,'Rig wrong hull',1824,1),(43855,'Reverse hull',1824,1);
 		INSERT INTO sde_type_attributes(type_id,attribute_id,value) VALUES
 		(35825,1137,3),(35825,1547,2),(35825,1132,400),
 		(37154,1547,2),(37154,1153,100),(37154,1544,1),
 		(37155,1547,2),(37155,1153,100),(37155,1544,1),
 		(37156,1547,3),(37156,1153,100),
 		(37154,1299,1404),(37155,1299,1404),(37156,1299,1404),
-		(37157,1547,2),(37157,1153,100),(37157,1299,999);
+		(37157,1547,2),(37157,1153,100),(37157,1299,999),
+		(43855,1547,2),(43855,1153,100),(43855,1544,1),(43855,1299,1404);
 		INSERT INTO sde_attribute_types(attribute_id,name) VALUES(1299,'canFitShipGroup02');
-		INSERT INTO sde_type_effects(type_id,effect_id) VALUES(37154,2663),(37155,2663),(37156,2663),(37157,2663)`)
+		INSERT INTO sde_type_effects(type_id,effect_id) VALUES(37154,2663),(37155,2663),(37156,2663),(37157,2663),(43855,2663)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,15 +92,15 @@ func TestIndustryExactRigFitSDE(t *testing.T) {
 		INSERT INTO sde_groups(group_id,name,category_id) VALUES(25,'Frigate',6),(324,'Assault Frigate',6);
 		INSERT INTO sde_types(type_id,name,group_id,published) VALUES(587,'Rifter',25,1),(11400,'Jaguar',324,1);
 		INSERT INTO sde_type_attributes(type_id,attribute_id,value) VALUES
-		(35825,2600,0.99),(35825,2601,0.97),(35825,2602,0.85),(37154,2594,-2);
+		(35825,2600,0.99),(35825,2601,0.97),(35825,2602,0.85),(37154,2594,-2),(43855,2594,-2);
 		INSERT INTO sde_attribute_types(attribute_id,default_value) VALUES(2355,1);
-		INSERT INTO sde_industry_filters(filter_id,name) VALUES(5,'Basic small ships');
-		INSERT INTO sde_industry_filter_members(filter_id,member_kind,member_id) VALUES(5,'group',25);
+		INSERT INTO sde_industry_filters(filter_id,name) VALUES(5,'Basic small ships'),(6,'Reverse hull');
+		INSERT INTO sde_industry_filter_members(filter_id,member_kind,member_id) VALUES(5,'group',25),(6,'group',324);
 		INSERT INTO sde_industry_modifiers(type_id,activity,dimension,attribute_id,filter_id)
-		VALUES(37154,'manufacturing','material',2544,5);
-		INSERT INTO sde_type_effects(type_id,effect_id) VALUES(37154,6812);
+		VALUES(37154,'manufacturing','material',2544,5),(43855,'manufacturing','material',2550,6);
+		INSERT INTO sde_type_effects(type_id,effect_id) VALUES(37154,6812),(43855,6818);
 		INSERT INTO sde_effect_modifiers(effect_id,domain,func,modified_attr,modifying_attr,operation)
-		VALUES(6812,'structureID','ItemModifier',2544,2594,6)`)
+		VALUES(6812,'structureID','ItemModifier',2544,2594,6),(6818,'structureID','ItemModifier',2550,2594,6)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +114,17 @@ func TestIndustryExactRigFitSDE(t *testing.T) {
 	}
 	if _, err := industryfac.ResolveExactManufacturing(ctx, tx, other.ID, facilityID, 587); err == nil {
 		t.Fatal("foreign facility factors exposed")
+	}
+	if err := industryfac.SaveExactRigFit(ctx, tx, user.ID, facilityID, []industryfac.FittedRig{{Slot: 0, TypeID: 43855}}); err != nil {
+		t.Fatal(err)
+	}
+	rifter, err = industryfac.ResolveExactManufacturing(ctx, tx, user.ID, facilityID, 587)
+	if err != nil || math.Abs(rifter.Factors.Material-0.99) > 1e-9 {
+		t.Fatalf("reverse rig Rifter factors %+v: %v", rifter, err)
+	}
+	jaguar, err = industryfac.ResolveExactManufacturing(ctx, tx, user.ID, facilityID, 11400)
+	if err != nil || math.Abs(jaguar.Factors.Material-0.9702) > 1e-9 {
+		t.Fatalf("reverse rig Jaguar factors %+v: %v", jaguar, err)
 	}
 }
 
@@ -180,8 +192,9 @@ func TestIndustryExactRigsPage(t *testing.T) {
 		t.Fatalf("save rig %d %s", code, body)
 	}
 	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/structures/?edit=%d", id))
-	if code != http.StatusOK || !strings.Contains(body, `value="37154"`) || !strings.Contains(body, "Exact slots are saved.") ||
-		!strings.Contains(body, "Small Ship Rig") || !strings.Contains(body, "Search by name") || !strings.Contains(body, "Manufacturing Plant") {
+	if code != http.StatusOK || !strings.Contains(body, `value="37154"`) || !strings.Contains(body, "data-exact-fit checked") ||
+		!strings.Contains(body, "Small Ship Rig") || !strings.Contains(body, "Search by name") || !strings.Contains(body, "Manufacturing Plant") ||
+		!strings.Contains(body, "Product-specific") {
 		t.Fatalf("edit rig %d %s", code, body)
 	}
 	serviceForm := url.Values{"id": {fmt.Sprint(id)}, "service": {"35878"}}

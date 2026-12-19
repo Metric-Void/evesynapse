@@ -1441,6 +1441,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.With(app.requireAuth).Post("/structures/", app.handleIndustryStructureSave)
 		r.With(app.requireAuth).Post("/structures/rigs", app.handleIndustryStructureRigsSave)
 		r.With(app.requireAuth).Get("/structures/rigs/search", app.handleIndustryRigSearch)
+		r.With(app.requireAuth).Get("/structures/services/options", app.handleIndustryServiceOptions)
 		r.With(app.requireAuth).Post("/structures/services", app.handleIndustryStructureServicesSave)
 		r.With(app.requireAuth).Post("/structures/delete", app.handleIndustryStructureDelete)
 	})

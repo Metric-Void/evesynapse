@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"evesynapse/internal/app/chainmap"
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
 	"evesynapse/internal/buildplan"
 	db "evesynapse/internal/db/sqlc"
@@ -74,6 +75,7 @@ type planView struct {
 	AlphaClone     bool   // an Alpha clone installs the jobs
 	StructureID    int64
 	RigTier        string
+	ExactFit       bool // selected saved manufacturing structure uses exact rig slots
 	// Reactions is the reaction chain setting and its refinery;
 	// SavedStructures the viewer's saved engineering complexes, and
 	// SavedStructure the one in use ("" for the presets).
@@ -465,6 +467,15 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 		meRig, teRig = structPick.MERig, structPick.TERig
 	}
 	facMat, facTime, facCost, facNote, facStructure, facRig := app.planFacility(ctx, q.Get("structure"), meRig, teRig, systemID)
+	exactManufacturingWanted := structPick.ExactFit && structPick.SavedID > 0
+	if exactManufacturingWanted {
+		// Exact fits are product-specific per built node: never pass the
+		// saved legacy tier factors as a scalar fallback or label the
+		// facility with a legacy rig tier.
+		facMat, facTime, facCost = 1, 1, 1
+		facRig = ""
+		facNote = structPick.Name + " · exact rig fit"
+	}
 	facTax, alphaClone, feeTerms := planJobTaxes(q, facStructure)
 	rxLevel, rxKnown := 5, false
 	if owner := planOwner(inputChars, app.deps.SessionCharacterID(ctx)); owner != nil {
@@ -476,8 +487,32 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	for _, c := range inputChars {
 		charIDs = append(charIDs, c.CharacterID)
 	}
-	rxView, rxFac := app.planReactions(ctx, q, charIDs, rxLevel, rxKnown)
+	// The reaction picker reads independent state from the pool; settle it
+	// before opening any exact-fit read transaction so no pooled connection
+	// is held across unrelated queries.
+	rxView, rxFac, rxExact := app.planReactions(ctx, q, charIDs, rxLevel, rxKnown)
 
+	var exactTx pgx.Tx
+	var exactManufacturing, exactReaction buildplan.ExactFactorResolver
+	rxExactActive := rxView.On && rxExact.Enabled
+	if exactManufacturingWanted || rxExactActive {
+		tx, txErr := app.deps.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if txErr != nil {
+			logging.Errorf("planner: exact facility transaction: %v", txErr)
+			return nil, "That facility's exact rig fit could not be loaded."
+		}
+		exactTx = tx
+		userID := app.deps.UserID(ctx)
+		if exactManufacturingWanted {
+			exactManufacturing = planExactManufacturingResolver(ctx, tx, userID, structPick.SavedID)
+		}
+		if rxExactActive {
+			exactReaction = planExactReactionResolver(ctx, tx, userID, rxExact.SavedID, rxExact.SkillTimeFactor)
+		}
+	}
+
+	// Build performs only pure expansion plus the exact resolvers above, so
+	// the read transaction lives no longer than this call.
 	res, err := buildplan.Build(src, productID, buildplan.Input{
 		Runs:               runs,
 		MEOverride:         overrides,
@@ -489,10 +524,22 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 		FacilityMatFactor:  facMat,
 		FacilityTimeFactor: facTime,
 		FacilityCostFactor: facCost,
+		ExactManufacturing: exactManufacturing,
+		ExactReaction:      exactReaction,
 		FacilityTax:        facTax,
 		AlphaClone:         alphaClone,
 		Reaction:           rxFac,
 	})
+	if exactTx != nil {
+		exactTx.Rollback(ctx) //nolint:errcheck
+	}
+	if errors.Is(err, buildplan.ErrExactFactorsUnavailable) {
+		logging.Errorf("planner: exact facility (structure %d, refinery %d): %v", structPick.SavedID, rxExact.SavedID, err)
+		if rxExactActive && strings.Contains(err.Error(), "reaction product") {
+			return nil, "This refinery has exact rig slots whose product-specific reaction factors are unavailable for a product in this plan. Review the facility or use a legacy-tier refinery."
+		}
+		return nil, "This facility has exact rig slots whose product-specific factors are unavailable for a product in this plan. Review the facility or use a legacy-tier facility."
+	}
 	if errors.Is(err, buildplan.ErrNotManufacturable) {
 		return nil, "That item has no manufacturing blueprint in the local data, so it can't be planned."
 	}
@@ -602,6 +649,7 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	view.AlphaClone = alphaClone
 	view.StructureID = facStructure
 	view.RigTier = facRig
+	view.ExactFit = exactManufacturingWanted
 	view.Reactions = rxView
 	view.SavedStructures, view.CorpStructures, view.SavedStructure = structPick.SavedChoices, structPick.CorpChoices, structPick.Name
 	if meta.Optimized.ProfKnown {
@@ -684,6 +732,70 @@ func (app *planner) buildPlanView(ctx context.Context, q url.Values, productID i
 	}
 
 	return view, ""
+}
+
+// planExactManufacturingResolver resolves product-specific exact
+// manufacturing factors for built nodes in one read-only transaction.
+// Results (including errors) are memoized per product so shared
+// sub-assemblies resolve once. It enforces product/service/security
+// compatibility through the shared resolver; a failed product is
+// returned to buildplan, which rejects the plan rather than flattening
+// the root's factors or falling back to legacy tiers.
+func planExactManufacturingResolver(ctx context.Context, tx pgx.Tx, userID, facilityID int64) buildplan.ExactFactorResolver {
+	return exactManufacturingResolver(func(productID int64) (industryfac.ExactFactors, error) {
+		return industryfac.ResolveEligibleExact(ctx, tx, userID, facilityID, productID, "manufacturing")
+	})
+}
+
+// exactManufacturingResolver adapts a per-product exact lookup into the
+// engine's resolver, memoizing each product (including failures) so shared
+// sub-assemblies are resolved once per plan.
+func exactManufacturingResolver(resolve func(productID int64) (industryfac.ExactFactors, error)) buildplan.ExactFactorResolver {
+	return exactFacilityResolver(resolve, 1)
+}
+
+// planExactReactionResolver resolves product-specific exact reaction factors
+// per built reaction node through the shared eligibility resolver. The
+// Reactions skill multiplier is applied once here because buildplan's
+// reaction seconds consume the already-skilled product time factor.
+func planExactReactionResolver(ctx context.Context, tx pgx.Tx, userID, facilityID int64, skillTimeFactor float64) buildplan.ExactFactorResolver {
+	return exactReactionResolver(func(productID int64) (industryfac.ExactFactors, error) {
+		return industryfac.ResolveEligibleExact(ctx, tx, userID, facilityID, productID, "reaction")
+	}, skillTimeFactor)
+}
+
+// exactReactionResolver adapts a per-product exact reaction lookup into the
+// engine's resolver, scaling each product's hull-and-rig time factor by the
+// Reactions skill once. Results (including failures) are memoized per product.
+func exactReactionResolver(resolve func(productID int64) (industryfac.ExactFactors, error), skillTimeFactor float64) buildplan.ExactFactorResolver {
+	return exactFacilityResolver(resolve, skillTimeFactor)
+}
+
+// exactFacilityResolver memoizes exact product lookups and applies
+// timeScale only to the node's time factor. Manufacturing passes 1; reaction
+// passes the single Reactions skill multiplier.
+func exactFacilityResolver(resolve func(productID int64) (industryfac.ExactFactors, error), timeScale float64) buildplan.ExactFactorResolver {
+	type result struct {
+		factors buildplan.FacilityFactors
+		err     error
+	}
+	cache := make(map[int64]result)
+	return func(productID int64) (buildplan.FacilityFactors, error) {
+		if cached, ok := cache[productID]; ok {
+			return cached.factors, cached.err
+		}
+		exact, err := resolve(productID)
+		var out buildplan.FacilityFactors
+		if err == nil {
+			out = buildplan.FacilityFactors{
+				Material: exact.Factors.Material,
+				Time:     exact.Factors.Time * timeScale,
+				Cost:     exact.Factors.Cost,
+			}
+		}
+		cache[productID] = result{out, err}
+		return out, err
+	}
 }
 
 // isk formats a float as a template-ready price string.

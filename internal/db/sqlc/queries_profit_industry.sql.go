@@ -164,7 +164,7 @@ WITH all_jobs AS (
 ), jobs AS (
     SELECT a.owner_kind, a.owner_id, a.job_id, a.at, a.activity_id, a.product_type_id, a.units, a.output_value, a.materials_cost, a.priced, a.blueprint_type_id, a.runs, a.me, a.me_source, a.material_bonus, a.bonus_source, a.facility_id, a.installed_at, a.job_cost, a.eiv, a.price_region, a.inputs_at_time, a.inputs_source, a.duration_seconds, a.mat_actual, a.mat_at_market, COALESCE(inv.per_run, 0) AS inv_per_run, inv.per_run IS NOT NULL AS inv_found
     FROM all_jobs a LEFT JOIN inv ON inv.t2_blueprint = a.blueprint_type_id
-    WHERE a.activity_id IN (1, 11)
+    WHERE a.activity_id IN (1, 9, 11)
 ), links AS (
     SELECT l.job_id, l.link_kind, l.units, l.revenue,
            COALESCE(s.tax * l.units / NULLIF(t.quantity, 0), 0) AS tax
@@ -241,6 +241,9 @@ type FoldIndustrySummaryParams struct {
 // A T2 blueprint's runs also carry what the pool's inventions of it
 // cost per copy run, in all three figures (today's at that cost).
 // The latest job sets the recipe (ME, bonus) today's figure reruns.
+// Manufacturing is activity 1; reaction formulas may be reported as 9
+// (SDE activity) or 11 (ESI/My Jobs compatibility), both accepted when
+// the landing check matched the reaction formula identity.
 func (q *Queries) FoldIndustrySummary(ctx context.Context, arg FoldIndustrySummaryParams) error {
 	_, err := q.db.Exec(ctx, foldIndustrySummary,
 		arg.PoolKind,
@@ -771,56 +774,6 @@ func (q *Queries) ListJobOrderWatches(ctx context.Context, arg ListJobOrderWatch
 	return items, nil
 }
 
-const listJobsAtFacility = `-- name: ListJobsAtFacility :many
-SELECT owner_kind, owner_id, job_id, blueprint_type_id, runs, me
-FROM ledger_jobs
-WHERE owner_kind = $1 AND owner_id = ANY($2::bigint[])
-  AND facility_id = $3 AND blueprint_type_id > 0
-`
-
-type ListJobsAtFacilityParams struct {
-	OwnerKind  string  `json:"owner_kind"`
-	OwnerIds   []int64 `json:"owner_ids"`
-	FacilityID int64   `json:"facility_id"`
-}
-
-type ListJobsAtFacilityRow struct {
-	OwnerKind       string `json:"owner_kind"`
-	OwnerID         int64  `json:"owner_id"`
-	JobID           int64  `json:"job_id"`
-	BlueprintTypeID int64  `json:"blueprint_type_id"`
-	Runs            int64  `json:"runs"`
-	Me              int64  `json:"me"`
-}
-
-// Jobs whose derived materials a changed facility bonus rewrites.
-func (q *Queries) ListJobsAtFacility(ctx context.Context, arg ListJobsAtFacilityParams) ([]ListJobsAtFacilityRow, error) {
-	rows, err := q.db.Query(ctx, listJobsAtFacility, arg.OwnerKind, arg.OwnerIds, arg.FacilityID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListJobsAtFacilityRow
-	for rows.Next() {
-		var i ListJobsAtFacilityRow
-		if err := rows.Scan(
-			&i.OwnerKind,
-			&i.OwnerID,
-			&i.JobID,
-			&i.BlueprintTypeID,
-			&i.Runs,
-			&i.Me,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMissingRecipeKeysForPool = `-- name: ListMissingRecipeKeysForPool :many
 SELECT DISTINCT s.region_id, s.blueprint_type_id, s.me, s.bonus_bp
 FROM industry_bp_summary s
@@ -924,7 +877,7 @@ SELECT j.owner_id, j.job_id, j.at, j.installed_at, j.runs, j.units, j.me, j.me_s
                  WHERE l.pool_kind = $1 AND l.pool_id = $2 AND l.job_id = j.job_id), 0)::float8 AS revenue
 FROM ledger_jobs j
 WHERE j.owner_kind = $3 AND j.owner_id = ANY($4::bigint[]) AND j.blueprint_type_id = $5
-  AND j.activity_id IN (1, 11)
+  AND j.activity_id IN (1, 9, 11)
 ORDER BY j.at DESC
 LIMIT 50
 `
@@ -962,7 +915,8 @@ type ListPoolJobsForBlueprintRow struct {
 }
 
 // A blueprint's jobs in a pool, newest first, with what became of
-// each one's output.
+// each one's output. Manufacturing is 1; reaction formula jobs are 9
+// or 11 when landing verified their matching SDE reaction recipe.
 func (q *Queries) ListPoolJobsForBlueprint(ctx context.Context, arg ListPoolJobsForBlueprintParams) ([]ListPoolJobsForBlueprintRow, error) {
 	rows, err := q.db.Query(ctx, listPoolJobsForBlueprint,
 		arg.PoolKind,
