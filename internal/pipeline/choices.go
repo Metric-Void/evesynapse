@@ -844,6 +844,167 @@ func BuildJobGross(ctx context.Context, tx pgx.Tx, userID, jobID int64) ([]Requi
 	return layout.Rows, layout.Routes, nil
 }
 
+// IntermediateChoice is one explicit make/buy decision for an existing
+// intermediate product in a job. A nil Route means Buy.
+type IntermediateChoice struct {
+	ProductID int64
+	Route     *Route
+}
+
+func validRouteKind(kind string) bool {
+	return kind == "blueprint" || kind == "reaction" || kind == "planetary"
+}
+
+func routeDiscovered(routes []Route, target Route) bool {
+	for _, candidate := range routes {
+		if candidate == target {
+			return true
+		}
+	}
+	return false
+}
+
+// SaveIntermediateChoices applies several Make/Buy choices atomically. Every
+// product must already be an intermediate in the initial graph, every Make
+// recipe must be discoverable for its product, and the complete resulting
+// graph is validated once before commit. Duplicate products, stale revisions
+// and foreign jobs roll back without partial writes; the queue and job
+// revisions advance exactly once.
+func (s Store) SaveIntermediateChoices(ctx context.Context, userID, expectedRevision, jobID int64, choices []IntermediateChoice) error {
+	return mapQueueConflict(s.saveIntermediateChoices(ctx, userID, expectedRevision, jobID, choices))
+}
+
+func (s Store) saveIntermediateChoices(ctx context.Context, userID, expectedRevision, jobID int64, choices []IntermediateChoice) error {
+	if userID <= 0 || jobID <= 0 {
+		return ErrNotFound
+	}
+	if len(choices) == 0 || len(choices) > MaxGrossNodes {
+		return fmt.Errorf("invalid make/buy choices")
+	}
+	seen := make(map[int64]bool, len(choices))
+	for _, choice := range choices {
+		if choice.ProductID <= 0 {
+			return fmt.Errorf("invalid make/buy choice")
+		}
+		if seen[choice.ProductID] {
+			return fmt.Errorf("%w: duplicate make/buy choice for product %d", ErrConflict, choice.ProductID)
+		}
+		seen[choice.ProductID] = true
+		if choice.Route != nil && (choice.Route.ProductID != choice.ProductID ||
+			choice.Route.RecipeID <= 0 || !validRouteKind(choice.Route.Kind)) {
+			return fmt.Errorf("invalid make/buy choice")
+		}
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := lockQueue(ctx, tx, userID, expectedRevision); err != nil {
+		return err
+	}
+	if err := checkOwnedJob(ctx, tx, userID, jobID); err != nil {
+		return err
+	}
+	layout, err := s.BuildJobLayout(ctx, tx, userID, jobID)
+	if err != nil {
+		return err
+	}
+	intermediates := make(map[int64]bool)
+	for _, row := range layout.Rows {
+		if row.TypeID > 0 && row.Intermediate > 0 {
+			intermediates[row.TypeID] = true
+		}
+	}
+	productIDs := make([]int64, 0, len(choices))
+	for _, choice := range choices {
+		if !intermediates[choice.ProductID] {
+			return ErrNotFound
+		}
+		productIDs = append(productIDs, choice.ProductID)
+	}
+	sort.Slice(productIDs, func(i, j int) bool { return productIDs[i] < productIDs[j] })
+	discovered, err := DiscoverRoutes(ctx, tx, productIDs)
+	if err != nil {
+		return err
+	}
+	byProduct := make(map[int64][]Route, len(productIDs))
+	for _, route := range discovered {
+		byProduct[route.ProductID] = append(byProduct[route.ProductID], route)
+	}
+	currentRoutes := make(map[int64]Route, len(layout.IntermediateRoutes))
+	for _, route := range layout.IntermediateRoutes {
+		if _, exists := currentRoutes[route.ProductID]; !exists {
+			currentRoutes[route.ProductID] = route
+		}
+	}
+	existingRoutes := make(map[int64]Route, len(choices))
+	rows, err := tx.Query(ctx, `SELECT product_type_id,recipe_kind,recipe_id FROM pipeline_recipe_choices
+		WHERE job_id=$1 AND product_type_id=ANY($2::bigint[])`, jobID, productIDs)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var productID int64
+		var route Route
+		if err := rows.Scan(&productID, &route.Kind, &route.RecipeID); err != nil {
+			rows.Close()
+			return err
+		}
+		route.ProductID = productID
+		existingRoutes[productID] = route
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	type resolvedChoice struct {
+		ProductID int64
+		Route     Route
+		Make      bool
+	}
+	resolved := make([]resolvedChoice, 0, len(choices))
+	for _, choice := range choices {
+		available := byProduct[choice.ProductID]
+		if len(available) == 0 {
+			return fmt.Errorf("selected intermediate recipe unavailable")
+		}
+		if choice.Route != nil {
+			if !routeDiscovered(available, *choice.Route) {
+				return fmt.Errorf("selected intermediate recipe unavailable")
+			}
+			resolved = append(resolved, resolvedChoice{ProductID: choice.ProductID, Route: *choice.Route, Make: true})
+			continue
+		}
+		// An explicit Buy keeps the currently made recipe when one exists,
+		// then an existing saved recipe, and otherwise any discovered route
+		// supplies the required row identity because a bought choice never
+		// expands through its recipe.
+		route, ok := currentRoutes[choice.ProductID]
+		if !ok || !routeDiscovered(available, route) {
+			route, ok = existingRoutes[choice.ProductID]
+			if !ok || !routeDiscovered(available, route) {
+				route = available[0]
+			}
+		}
+		resolved = append(resolved, resolvedChoice{ProductID: choice.ProductID, Route: route, Make: false})
+	}
+	for _, choice := range resolved {
+		if _, err := tx.Exec(ctx, `INSERT INTO pipeline_recipe_choices(job_id,product_type_id,recipe_kind,recipe_id,make_product)
+			VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,product_type_id) DO UPDATE
+			SET recipe_kind=EXCLUDED.recipe_kind,recipe_id=EXCLUDED.recipe_id,make_product=EXCLUDED.make_product`,
+			jobID, choice.ProductID, choice.Route.Kind, choice.Route.RecipeID, choice.Make); err != nil {
+			return err
+		}
+	}
+	// Validate the complete proposed graph once, after every row is staged.
+	if _, err := s.BuildJobLayout(ctx, tx, userID, jobID); err != nil {
+		return err
+	}
+	return s.finishQueueMutation(ctx, tx, userID, jobID)
+}
+
 // SetIntermediateRoute changes an existing ingredient's explicit make/buy
 // choice, including a product that is also a root target. The server derives
 // membership from the current graph under the queue lock and validates the

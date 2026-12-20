@@ -337,6 +337,43 @@ func draftedTargetRows(values map[string][]string) []targetFormRow {
 	return rows
 }
 
+// parseSaveChoices parses repeated choice fields for a batch Make/Buy save.
+// Each value is either "productID:buy" or
+// "productID:make:recipeKind:recipeID". Duplicate products and malformed
+// values are rejected before any store write is attempted.
+func parseSaveChoices(raw []string) ([]pipeline.IntermediateChoice, error) {
+	if len(raw) == 0 || len(raw) > pipeline.MaxGrossNodes {
+		return nil, fmt.Errorf("invalid make/buy choices")
+	}
+	seen := make(map[int64]bool, len(raw))
+	choices := make([]pipeline.IntermediateChoice, 0, len(raw))
+	for _, value := range raw {
+		fields := strings.Split(strings.TrimSpace(value), ":")
+		productID := positive(fields[0])
+		if productID == 0 || seen[productID] {
+			return nil, fmt.Errorf("invalid or duplicate make/buy choice")
+		}
+		seen[productID] = true
+		switch {
+		case len(fields) == 2 && strings.TrimSpace(fields[1]) == "buy":
+			choices = append(choices, pipeline.IntermediateChoice{ProductID: productID})
+		case len(fields) == 4 && strings.TrimSpace(fields[1]) == "make":
+			kind := strings.TrimSpace(fields[2])
+			recipeID := positive(fields[3])
+			if !validRecipeKind(kind) || recipeID == 0 {
+				return nil, fmt.Errorf("invalid recipe selection")
+			}
+			choices = append(choices, pipeline.IntermediateChoice{
+				ProductID: productID,
+				Route:     &pipeline.Route{ProductID: productID, Kind: kind, RecipeID: recipeID},
+			})
+		default:
+			return nil, fmt.Errorf("invalid make/buy choice")
+		}
+	}
+	return choices, nil
+}
+
 func parseTargets(raw string) ([]pipeline.Target, error) {
 	if len(raw) > 16000 {
 		return nil, fmt.Errorf("target list is too long")
@@ -907,6 +944,11 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			id = 0
 		}
+	case "save_choices":
+		var choices []pipeline.IntermediateChoice
+		if choices, err = parseSaveChoices(r.PostForm["choice"]); err == nil {
+			err = p.store.SaveIntermediateChoices(ctx, user, revision, id, choices)
+		}
 	case "make", "buy":
 		product := positive(r.PostForm.Get("product_id"))
 		if product == 0 {
@@ -960,6 +1002,8 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			notice = "Could not reapply defaults. Review the preview and try again."
 		case "reset_choice":
 			notice = "Could not reset this choice. Check the current plan and try again."
+		case "save_choices":
+			notice = "Could not save these choices. Check the current plan and try again."
 		}
 		if errors.Is(err, pipeline.ErrNotFound) {
 			notice = "That job is not available."
@@ -975,7 +1019,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, notice, http.StatusBadRequest)
 		return
 	}
-	if (action == "make" || action == "buy") && r.Header.Get("Accept") == "application/json" {
+	if (action == "make" || action == "buy" || action == "save_choices") && r.Header.Get("Accept") == "application/json" {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(struct {
