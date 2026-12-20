@@ -91,6 +91,17 @@ type lineView struct {
 	Provenance                                    []provenanceView
 	Jobs                                          []jobEvidenceView
 	Stock                                         stockView
+	// Step 10 Plan row facts and presentation. Need is the total gross
+	// product units needed in normal-product units (never output, excess
+	// or runs); StartableRuns, CanStartSplit and CanStartAll come from the
+	// step projection's physical hangar readiness. PlanTone drives the row
+	// background and PlanToneText is its accessible explanation.
+	Need          int64
+	StartableRuns int64
+	CanStartSplit bool
+	CanStartAll   bool
+	PlanTone      string
+	PlanToneText  string
 }
 
 type lineGroup struct {
@@ -546,6 +557,9 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				locations = p.queueLocationNames(ctx, tx, projection, v.Facilities)
 			}
 			applyQueuePlanData(lines, projection, names, locations)
+			if v.View == "purchase" {
+				v.Science.Purchase = buildPurchaseView(gross, live, projection, names, locations, v.Science)
+			}
 			overrides, err := pipeline.ReadOverrides(ctx, tx, userID, job.ID)
 			if err != nil {
 				return err
@@ -588,6 +602,9 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 					}
 					row.SitePicker = picker
 				}
+				if v.Breakdown, err = buildBreakdownView(ctx, tx, v, gross, names); err != nil {
+					return err
+				}
 			}
 			if v.View == "preparation" {
 				stepViews, err := buildStepViews(ctx, tx, gross, overrides, names, map[int64][]originOption{})
@@ -595,7 +612,13 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 					return err
 				}
 				applyQueueStepData(stepViews, lines)
-				v.Preparation = buildPreparationView(stepViews, projection, names, locations)
+				jobNames := make(map[int64]string, len(v.Jobs))
+				for _, queueJob := range v.Jobs {
+					if name := strings.TrimSpace(queueJob.Name); name != "" {
+						jobNames[queueJob.ID] = name
+					}
+				}
+				v.Preparation = buildPreparationView(stepViews, projection, names, locations, jobNames)
 			}
 			v.Lines = lines
 		}

@@ -162,6 +162,7 @@ type view struct {
 	PlanGroup   string
 	PlanSort    string
 	Preparation preparationView
+	Breakdown   breakdownView
 
 	selectedLayout *pipeline.Layout
 	supply         []pipeline.SupplyLot
@@ -1028,6 +1029,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectURL := pagePath
+	fragment := ""
 	if id > 0 {
 		redirectURL += "?job=" + strconv.FormatInt(id, 10)
 		view := requestedView(r)
@@ -1036,7 +1038,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		} else if action == "line" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
 			redirectURL += "&view=plan"
 			if action == "line" {
-				redirectURL += "#pipeline-plan"
+				fragment = "#pipeline-plan"
 			}
 		}
 		if mode := strings.TrimSpace(r.PostForm.Get("group_mode")); mode == "grouped" || mode == "merged" {
@@ -1045,6 +1047,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		if sortMode := strings.TrimSpace(r.PostForm.Get("plan_sort")); sortMode == "actionable" || sortMode == "blocked" || sortMode == "running" || sortMode == "finished" {
 			redirectURL += "&sort=" + sortMode
 		}
+		redirectURL += fragment
 	}
 	if finishNotice != "" && p.Deps != nil {
 		p.Flash(ctx, finishNotice)

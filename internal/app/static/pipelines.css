@@ -45,7 +45,7 @@
 .pipeline-lines td small { display: block; opacity: .7; margin-top: .15rem; }
 /* The Plan table fits the 1280px workspace without shrinking its product
    name or site picker to a stub: compact horizontal cell padding, a
-   readable product column, a useful Site width, a wrapping Suggested split
+   readable product column, a useful Site width, a wrapping Runs
    header and slightly tighter action buttons keep the Progress controls
    intact without touching global table or button rules. */
 .pipeline-lines th, .pipeline-lines td { padding: .3rem 5px; }
@@ -380,3 +380,176 @@
   .pipeline-plan-tip-body { padding-right: 1.7rem; }
   .pipeline-plan-tip-close { width: 1.9rem; height: 1.9rem; }
 }
+
+/* --- Step 10 purchase view -----------------------------------
+   One compact grid row per bought type, including covered gross rows.
+   Rows expand to consumer/destination demand and reduction reasons.
+   The wrapper scrolls sideways on narrow screens instead of widening
+   the workspace. */
+.pipeline-purchase-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin: .8rem 0 .35rem; }
+.pipeline-purchase-summary .pipeline-purchase-total { margin: 0; }
+.pipeline-purchase-copy-note { margin: .15rem 0 .5rem; }
+.pipeline-purchase-scroll { min-width: 0; max-width: 100%; overflow-x: auto; margin-top: .5rem; }
+.pipeline-purchase-head, .pipeline-purchase-list { min-width: 68rem; }
+.pipeline-purchase-head, .pipeline-purchase-row { display: grid; grid-template-columns: minmax(13rem, 2.2fr) repeat(4, minmax(4.7rem, .7fr)) repeat(2, minmax(6.4rem, .9fr)) minmax(4.5rem, .55fr) minmax(4.2rem, .5fr) minmax(5.8rem, .7fr) minmax(9rem, 1.3fr); gap: .45rem .55rem; align-items: center; }
+.pipeline-purchase-head { padding: 0 .6rem .35rem; color: var(--muted); font-size: var(--fs-2xs, .7rem); text-transform: uppercase; letter-spacing: .05em; }
+.pipeline-purchase-item { border: 1px solid var(--border, #454b55); border-radius: .35rem; margin-top: .35rem; }
+.pipeline-purchase-item[hidden] { display: none; }
+.pipeline-purchase-item > summary { list-style: none; cursor: pointer; }
+.pipeline-purchase-item > summary::-webkit-details-marker { display: none; }
+.pipeline-purchase-row { padding: .45rem .6rem; }
+.pipeline-purchase-row > span { min-width: 0; overflow-wrap: anywhere; }
+.pipeline-purchase-name { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.pipeline-purchase-name img { flex: none; vertical-align: middle; }
+.pipeline-purchase-caret { display: inline-block; width: .8rem; flex: none; color: var(--muted); transition: transform .15s ease; }
+.pipeline-purchase-item[open] .pipeline-purchase-caret { transform: rotate(90deg); }
+.pipeline-purchase-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pipeline-purchase-num small { display: block; color: var(--muted); font-size: var(--fs-2xs, .7rem); white-space: normal; }
+.pipeline-purchase-why { font-size: var(--fs-xs, .8rem); color: var(--muted); }
+.pipeline-purchase-why small { color: var(--muted); }
+.pipeline-purchase-detail { border-top: 1px solid var(--border, #454b55); padding: .55rem .6rem .65rem; }
+.pipeline-purchase-consumers { width: 100%; font-size: var(--fs-xs, .8rem); }
+.pipeline-purchase-consumers th, .pipeline-purchase-consumers td { padding: .25rem .4rem; vertical-align: top; }
+.pipeline-purchase-consumers td { overflow-wrap: anywhere; }
+.pipeline-purchase-consumers td.pipeline-line-runs { text-align: right; white-space: nowrap; }
+.pipeline-purchase-reasons { margin: .5rem 0 0; padding-left: 1.1rem; font-size: var(--fs-xs, .8rem); color: var(--muted); display: grid; gap: .15rem; }
+.pipeline-purchase-reasons small { color: var(--muted); }
+.pipeline-purchase-nonmarket { margin-top: .9rem; padding-top: .2rem; border-top: 1px solid var(--border, #454b55); }
+.pipeline-purchase-nonmarket ul { margin: .35rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .35rem .8rem; font-size: var(--fs-xs, .8rem); }
+.pipeline-purchase-nonmarket li { display: inline-flex; align-items: center; gap: .3rem; }
+.pipeline-purchase-nonmarket li small { color: var(--muted); }
+.pipeline-purchase-multibuy { margin: .5rem 0 0; padding: var(--space-2, .4rem); max-height: 14rem; overflow: auto; background: var(--surface-inset, rgba(0, 0, 0, .18)); border: 1px solid var(--border, #454b55); border-radius: .3rem; white-space: pre; user-select: all; font-size: var(--fs-xs, .8rem); }
+.pipeline-purchase-foot { margin: .6rem 0 0; font-size: var(--fs-xs, .8rem); }
+@media (prefers-reduced-motion: reduce) { .pipeline-purchase-caret { transition: none; } }
+.pipeline-purchase-mb { margin: .55rem 0 0; font-size: var(--fs-xs, .8rem); }
+.pipeline-purchase-mb > summary { cursor: pointer; color: var(--muted); }
+.pipeline-purchase-mb .pipeline-purchase-multibuy { margin-top: .3rem; }
+
+/* --- Step 10 breakdown tree ----------------------------------
+   One expandable branch per saved target; nested batches stay indented
+   under the step that consumes them. A repeated consumer is a compact
+   link to the shared batch's single canonical card instead of a copy. */
+.pipeline-branch { list-style: none; min-width: 0; }
+.pipeline-branch-card { border: 1px solid var(--border, #454b55); border-radius: .35rem; padding: .45rem .55rem; }
+.pipeline-branch-card > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; cursor: pointer; }
+.pipeline-branch-card > summary img { vertical-align: middle; flex: none; }
+.pipeline-branch-name { font-weight: 600; overflow-wrap: anywhere; }
+.pipeline-branch-tree, .pipeline-tree-children { margin: .45rem 0 0; padding: 0 0 0 .85rem; list-style: none; display: grid; gap: .45rem; border-left: 2px solid var(--border, #454b55); min-width: 0; }
+.pipeline-tree-children { margin-top: .35rem; padding-left: .75rem; }
+.pipeline-tree-link { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; padding: .25rem .45rem; border: 1px dashed var(--border, #454b55); border-radius: .3rem; font-size: var(--fs-xs, .8rem); }
+.pipeline-tree-link img { vertical-align: middle; flex: none; }
+.pipeline-tree-link a { color: var(--accent); overflow-wrap: anywhere; }
+.pipeline-tree-link .pipeline-step-figures { margin-left: auto; }
+.pipeline-input-market { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .pipeline-branch-tree, .pipeline-tree-children { padding-left: .55rem; }
+  .pipeline-tree-link .pipeline-step-figures { margin-left: 0; }
+}
+
+/* --- Step 10 Plan rows and workflow ---------------------------
+   Row tones compare selected on-hand stock after earlier jobs with
+   the positive gross need; incoming stock is never counted. The
+   tint is mixed against the theme panel, so text stays readable in
+   every dark scheme and in a light theme. Toned rows paint every
+   cell (including the sticky first column) and the card itself when
+   the table lays out as cards. */
+.pipeline-plan {
+  --plan-tone-finished-fits: #9aa0a6;
+  --plan-tone-finished-short: var(--danger, #ef5350);
+  --plan-tone-fits: var(--kept, #2fbf9a);
+  --plan-tone-started-short: #5aaeff;
+  --plan-tone-startable-all: #facc15;
+  --plan-tone-startable-split: #f2994a;
+  --plan-tone-neutral: var(--muted, #bfa585);
+}
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="finished-fits"],
+.pipeline-tone-swatch[data-pipeline-tone="finished-fits"] { --pipeline-tone: var(--plan-tone-finished-fits); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="finished-short"],
+.pipeline-tone-swatch[data-pipeline-tone="finished-short"] { --pipeline-tone: var(--plan-tone-finished-short); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="fits"],
+.pipeline-tone-swatch[data-pipeline-tone="fits"] { --pipeline-tone: var(--plan-tone-fits); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="started-short"],
+.pipeline-tone-swatch[data-pipeline-tone="started-short"] { --pipeline-tone: var(--plan-tone-started-short); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="startable-all"],
+.pipeline-tone-swatch[data-pipeline-tone="startable-all"] { --pipeline-tone: var(--plan-tone-startable-all); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="startable-split"],
+.pipeline-tone-swatch[data-pipeline-tone="startable-split"] { --pipeline-tone: var(--plan-tone-startable-split); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone="neutral"],
+.pipeline-tone-swatch[data-pipeline-tone="neutral"] { --pipeline-tone: var(--plan-tone-neutral); }
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) {
+  --row-edge: var(--pipeline-tone);
+  --row-edge-w: 3px;
+  background: color-mix(in srgb, var(--pipeline-tone) 16%, var(--panel, #151312));
+}
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) > td,
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) > th {
+  background: color-mix(in srgb, var(--pipeline-tone) 16%, var(--panel, #151312));
+}
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) > td:first-child {
+  /* Restate an opaque fill for the pinned first cell so scrolling
+     columns never show through the row's tone. */
+  background: color-mix(in srgb, var(--pipeline-tone) 16%, var(--panel, #151312));
+}
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) > td:first-child,
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) > th:first-child {
+  box-shadow: inset var(--row-edge-w, 0px) 0 0 var(--row-edge, transparent);
+}
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]):hover > td,
+.pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]):hover > th {
+  background: color-mix(in srgb, var(--pipeline-tone) 26%, var(--panel, #151312));
+}
+#main-content table.pipeline-lines.cards-on > tbody > tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]) {
+  background: color-mix(in srgb, var(--pipeline-tone) 16%, var(--panel, #151312));
+  border-radius: var(--r-sm, .35rem);
+}
+#main-content table.pipeline-lines.cards-on > tbody > tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone="neutral"]):not([data-pipeline-tone=""]):hover {
+  background: color-mix(in srgb, var(--pipeline-tone) 26%, var(--panel, #151312));
+}
+.pipeline-lines .pipeline-line-runs .pipeline-line-run-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .25rem; min-width: 0; max-width: 100%; margin-top: .15rem; }
+.pipeline-lines .pipeline-line-runs .pipeline-line-run-sub small { display: inline-block; margin-top: 0; white-space: nowrap; }
+.pipeline-status.pipeline-plan-status { appearance: none; -webkit-appearance: none; background: transparent; cursor: help; font: inherit; font-size: .75rem; font-weight: inherit; line-height: 1.4; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: .18em; }
+.pipeline-status.pipeline-plan-status:hover, .pipeline-status.pipeline-plan-status:focus-visible { text-decoration-color: currentColor; }
+.pipeline-status.pipeline-plan-status:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pipeline-plan-tip .pipeline-plan-status-facts { margin: .3rem 0 0; gap: .35rem .7rem; }
+.pipeline-tone-help { margin: .4rem 0 .25rem; color: var(--muted); font-size: var(--fs-2xs, .7rem); }
+.pipeline-tone-help > summary { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; list-style: none; color: var(--muted); font-size: var(--fs-xs, .8rem); }
+.pipeline-tone-help > summary::-webkit-details-marker { display: none; }
+.pipeline-tone-help > summary::before { content: "▸"; color: var(--muted); font-size: var(--fs-2xs, .7rem); transition: transform .15s ease; }
+.pipeline-tone-help[open] > summary { color: var(--text); }
+.pipeline-tone-help[open] > summary::before { transform: rotate(90deg); }
+.pipeline-tone-legend { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem .85rem; margin: .55rem 0 .1rem; padding: 0; font-size: var(--fs-2xs, .7rem); color: var(--muted); }
+.pipeline-tone-help .pipeline-tone-legend { margin: .3rem 0 .1rem; }
+.pipeline-tone-legend li { display: inline-flex; align-items: center; gap: .3rem; }
+.pipeline-tone-swatch { flex: none; width: .7rem; height: .7rem; border-radius: .15rem; border: 1px solid color-mix(in srgb, var(--pipeline-tone) 80%, transparent); background: color-mix(in srgb, var(--pipeline-tone) 62%, var(--panel, #151312)); }
+.pipeline-tone-swatch[data-pipeline-tone="neutral"] { background: transparent; border-style: dashed; }
+.pipeline-tone-note { margin: .15rem 0 .4rem; font-size: var(--fs-2xs, .7rem); }
+.pipeline-queue-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.pipeline-queue-toggle { display: none; }
+.pipeline-line, .pipeline-anchor, #pipeline-plan, .pipeline-group { scroll-margin-top: 60px; }
+@media (max-width: 900px) {
+  html.js .pipeline-queue-toggle { display: inline-flex; }
+  .pipeline-queue[data-pipeline-queue-collapsed] .pipeline-queue-body { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-tone-swatch { transition: none; }
+  .pipeline-tone-help > summary::before { transition: none; }
+}
+.pipeline-purchase-estimate { margin: 0 0 .4rem; color: var(--muted); font-size: var(--fs-xs, .8rem); font-variant-numeric: tabular-nums; }
+
+/* --- Step 10 Preparation item -> consuming site -----------------
+   Native details keeps the item summary compact and reveals one
+   row per consuming site with on-site/elsewhere stock, earlier
+   job links, inbound output, remaining buy/make and transfers. */
+.pipeline-prep-items { display: grid; gap: .5rem; margin-top: .6rem; min-width: 0; }
+.pipeline-prep-item { border: 1px solid var(--border, #454b55); border-radius: .35rem; padding: .4rem .55rem; min-width: 0; }
+.pipeline-prep-item > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .55rem; cursor: pointer; list-style-position: inside; }
+.pipeline-prep-item > summary img { flex: none; vertical-align: middle; }
+.pipeline-prep-item[hidden] { display: none; }
+.pipeline-prep-item-facts { display: inline-flex; flex-wrap: wrap; gap: .15rem .65rem; color: var(--muted); font-size: var(--fs-xs, .8rem); font-variant-numeric: tabular-nums; }
+.pipeline-prep-item > .tw { margin: .45rem 0 0; max-width: 100%; overflow-x: auto; }
+.pipeline-prep-item .pipeline-preparation-table { margin: 0; }
+.pipeline-prep-line { display: grid; gap: .05rem; min-width: 0; }
+.pipeline-prep-line + .pipeline-prep-line { margin-top: .25rem; padding-top: .25rem; border-top: 1px dashed var(--border, #454b55); }
+.pipeline-preparation-table td a { color: var(--accent); overflow-wrap: anywhere; }
+.pipeline-preparation-table .pipeline-prep-item-facts span { white-space: nowrap; }
+.pipeline-branch[hidden] { display: none; }

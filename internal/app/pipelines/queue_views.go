@@ -11,20 +11,7 @@ import (
 )
 
 type preparationView struct {
-	Transfers  []preparationRow
-	Future     []preparationRow
-	Unresolved []preparationRow
-}
-
-type preparationRow struct {
-	TypeID, Quantity       int64
-	Name                   string
-	From, To, Consumer     string
-	Detail                 string
-	JobID, InstallerID     int64
-	Status, Timing, Reason string
-	Unknown, Transfer      bool
-	Jobs                   []jobEvidenceView
+	Items []preparationItemView
 }
 
 func requestedPlanGroup(r *http.Request) string {
@@ -197,15 +184,27 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		// Stock follows the logical product, not the raw display identity an
 		// unrefined route shows, so converted normal-product pools stay exact.
 		line.Stock = queueProductStock(projection.PoolBalances, line.ProductID, locations)
+		line.PlanTone = "neutral"
+		line.PlanToneText = "Stock or readiness unknown"
 		step := grossSteps[line.StepKey]
 		if step.Key == "" {
 			step = pipeline.Step{Key: line.StepKey, ProductID: line.ProductID, Runs: line.Runs, Output: line.Output, Seconds: line.Seconds}
 		}
 		stepName := stepDisplayName(names, step)
+		line.Need = step.Need
 		sp, ok := projection.Steps[line.StepKey]
 		if !ok {
 			continue
 		}
+		// Total gross product units needed in the plan, in normal-product
+		// units: Gross.Requested and Step.Need are the demand figures; output,
+		// batch excess and runs are different quantities and never substitute.
+		if sp.Gross.Requested > 0 {
+			line.Need = sp.Gross.Requested
+		}
+		line.StartableRuns = sp.StartableRuns
+		line.CanStartSplit = sp.CanStartSplit
+		line.CanStartAll = sp.CanStartAll
 		line.ResidualRuns = sp.Live.Runs
 		line.ResidualOutput = sp.Live.Output
 		if liveStep, exists := liveSteps[line.StepKey]; exists && sp.Live.Runs > 0 {
@@ -356,10 +355,33 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			line.State = "running"
 		case line.Covered:
 			line.State = "covered"
-		case len(blockers) > 0:
-			line.State = "blocked"
-		default:
+		case line.CanStartAll || line.CanStartSplit:
 			line.State = "actionable"
+		default:
+			line.State = "blocked"
+		}
+
+		// Row tone compares selected on-hand stock after earlier jobs with
+		// the positive gross need; incoming output is never counted. Manual
+		// status and the projection's startability flags decide the rest.
+		if line.Stock.Known && line.Need > 0 {
+			fits := line.Stock.OnHand >= line.Need
+			switch {
+			case line.Status == "finished" && fits:
+				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · stock fits"
+			case line.Status == "finished":
+				line.PlanTone, line.PlanToneText = "finished-short", "Finished · stock short"
+			case fits:
+				line.PlanTone, line.PlanToneText = "fits", "Stock fits"
+			case line.Status == "started":
+				line.PlanTone, line.PlanToneText = "started-short", "Started · stock short"
+			case line.CanStartAll:
+				line.PlanTone, line.PlanToneText = "startable-all", "Stock short · can start all runs"
+			case line.CanStartSplit:
+				line.PlanTone, line.PlanToneText = "startable-split", "Stock short · at least one full split can start"
+			default:
+				line.PlanTone, line.PlanToneText = "neutral", "Stock short · no complete split"
+			}
 		}
 	}
 }
@@ -510,26 +532,6 @@ func reservationSourceLabel(r pipeline.QueueReservation, locations map[int64]str
 	}
 	if len(parts) == 0 {
 		return "selected hangar"
-	}
-	return strings.Join(parts, " · ")
-}
-
-func reservationSourceDetail(r pipeline.QueueReservation) string {
-	parts := []string{}
-	if owner := reservationOwnerLabel(r); owner != "" {
-		parts = append(parts, owner)
-	}
-	if r.HangarID > 0 {
-		parts = append(parts, fmt.Sprintf("hangar %d", r.HangarID))
-	}
-	if r.DivisionID > 0 {
-		parts = append(parts, fmt.Sprintf("division %d", r.DivisionID))
-	}
-	if r.Converted {
-		parts = append(parts, "processed")
-	}
-	if r.PriorJobID > 0 {
-		parts = append(parts, fmt.Sprintf("after earlier job #%d", r.PriorJobID))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -772,176 +774,19 @@ func queueStateRank(state, sortMode string) int {
 	}
 }
 
-type transferAccumulator struct {
-	row       preparationRow
-	consumers map[string]bool
-	details   map[string]bool
-}
-
-// buildPreparationView summarizes actual projected reservations: remote stock
-// transfers grouped by physical route and type, future incoming deliveries,
-// and unresolved locations. Unallocated supply is never presented as assigned.
+// buildPreparationView summarizes the actual projected reservations and live
+// demand as items broken down by consuming site. Unallocated supply is never
+// presented as assigned.
 func buildPreparationView(steps []stepView, projection *pipeline.JobProjection,
-	names map[int64]string, locations map[int64]string) preparationView {
+	names map[int64]string, locations map[int64]string, jobNames ...map[int64]string) preparationView {
 	var view preparationView
 	if projection == nil {
 		return view
 	}
-	stepNameByKey := map[string]string{}
-	for _, step := range steps {
-		name := step.Name
-		if step.DisplayName != "" {
-			name = step.DisplayName
-		}
-		stepNameByKey[step.Key] = name
+	var earlierJobNames map[int64]string
+	if len(jobNames) > 0 {
+		earlierJobNames = jobNames[0]
 	}
-	unresolved := map[string]int{}
-	transfers := map[string]*transferAccumulator{}
-	var transferKeys []string
-
-	for _, r := range projection.Reservations {
-		name := displayName(names, r.TypeID)
-		consumer := stepNameByKey[r.ConsumerKey]
-		if consumer == "" {
-			consumer = stepNameByKey[r.StepKey]
-		}
-		destLabel := reservationDestinationLabel(r, locations)
-		if r.LocationUnknown || destLabel == "location unknown" {
-			key := fmt.Sprintf("%d|%s", r.TypeID, consumer)
-			unresolved[key] += int(r.Quantity)
-			continue
-		}
-		if r.SourceKind == pipeline.Hangar {
-			if !r.NeedsShipping {
-				continue
-			}
-			sourceID := r.SourceSiteID
-			if sourceID <= 0 {
-				sourceID = r.SourceLocationID
-			}
-			destID := r.DestinationLocationID
-			if destID <= 0 {
-				destID = r.DestinationSiteID
-			}
-			key := fmt.Sprintf("%d|%d|%d", r.TypeID, sourceID, destID)
-			acc := transfers[key]
-			if acc == nil {
-				acc = &transferAccumulator{
-					row: preparationRow{
-						TypeID: r.TypeID, Name: name, Transfer: true,
-						From: locationLabel(sourceID, locations), To: destLabel, Status: "pending",
-					},
-					consumers: map[string]bool{},
-					details:   map[string]bool{},
-				}
-				transfers[key] = acc
-				transferKeys = append(transferKeys, key)
-			}
-			acc.row.Quantity += r.Quantity
-			if consumer != "" {
-				acc.consumers[consumer] = true
-			}
-			if detail := reservationSourceDetail(r); detail != "" {
-				acc.details[detail] = true
-			}
-			continue
-		}
-		jobs := reservationJobs(r)
-		status := reservationStatuses(jobs)
-		timing := ""
-		if latest := reservationLatestETA(r); !latest.IsZero() {
-			timing = latest.UTC().Format("2006-01-02 15:04 UTC")
-		}
-		row := preparationRow{
-			TypeID: r.TypeID, Quantity: r.Quantity, Name: name, To: destLabel,
-			Consumer: consumer, Status: status, Timing: timing, Jobs: jobs,
-			Detail: reservationSourceDetail(r),
-		}
-		if len(jobs) > 0 {
-			row.JobID = jobs[0].JobID
-			row.InstallerID = jobs[0].InstallerID
-		}
-		if r.NeedsShipping {
-			row.Reason = "future shipment"
-		} else if status == "ready" {
-			row.Reason = "ready for delivery"
-		} else if timing == "" {
-			row.Reason = "completion time unknown"
-			row.Unknown = true
-		}
-		view.Future = append(view.Future, row)
-	}
-	for _, key := range transferKeys {
-		acc := transfers[key]
-		acc.row.Consumer = joinSortedKeys(acc.consumers)
-		acc.row.Detail = strings.Join(sortedKeys(acc.details), "; ")
-		view.Transfers = append(view.Transfers, acc.row)
-	}
-	emittedUnresolved := map[string]bool{}
-	for _, r := range projection.Reservations {
-		if !r.LocationUnknown && reservationDestinationLabel(r, locations) != "location unknown" {
-			continue
-		}
-		consumer := stepNameByKey[r.ConsumerKey]
-		if consumer == "" {
-			consumer = stepNameByKey[r.StepKey]
-		}
-		key := fmt.Sprintf("%d|%s", r.TypeID, consumer)
-		if emittedUnresolved[key] {
-			continue
-		}
-		emittedUnresolved[key] = true
-		view.Unresolved = append(view.Unresolved, preparationRow{
-			TypeID: r.TypeID, Quantity: int64(unresolved[key]), Name: displayName(names, r.TypeID),
-			Consumer: consumer, Reason: "location unknown", Unknown: true,
-		})
-	}
-	for _, step := range steps {
-		stepName := step.Name
-		if step.DisplayName != "" {
-			stepName = step.DisplayName
-		}
-		if step.Site.ID <= 0 && step.Kind != "planetary" && !step.Covered {
-			reason := "production site location unknown"
-			if step.Site.Name != "" {
-				reason = "location unknown for " + step.Site.Name
-			}
-			view.Unresolved = append(view.Unresolved, preparationRow{
-				TypeID: step.ProductID, Quantity: step.LiveOutput, Name: step.Name,
-				Consumer: stepName, Reason: reason, Unknown: true,
-			})
-		}
-	}
-	sortPreparationRows(view.Transfers)
-	sortPreparationRows(view.Future)
-	sortPreparationRows(view.Unresolved)
+	view.Items = buildPreparationItems(steps, projection, names, locations, earlierJobNames)
 	return view
-}
-
-func sortedKeys(set map[string]bool) []string {
-	out := make([]string, 0, len(set))
-	for key := range set {
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func joinSortedKeys(set map[string]bool) string {
-	return strings.Join(sortedKeys(set), ", ")
-}
-
-func sortPreparationRows(rows []preparationRow) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Name != rows[j].Name {
-			return rows[i].Name < rows[j].Name
-		}
-		if rows[i].JobID != rows[j].JobID {
-			return rows[i].JobID < rows[j].JobID
-		}
-		if rows[i].From != rows[j].From {
-			return rows[i].From < rows[j].From
-		}
-		return rows[i].Reason < rows[j].Reason
-	})
 }

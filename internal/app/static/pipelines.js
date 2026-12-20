@@ -68,6 +68,27 @@
   // data-search and the box hides the rows that miss.
   function applyFilter(box, scope) {
     var query = box.value.trim().toLowerCase();
+    // Nested Breakdown branches and cards must be open while a filter is
+    // active, otherwise a matching descendant would stay hidden inside a
+    // collapsed ancestor. Remember the reader's disclosure state and put
+    // it back when the box is cleared.
+    var treeDetails = [];
+    each(scope.querySelectorAll(".pipeline-branch"), function (branch) {
+      each(branch.querySelectorAll("details[data-pipeline-disclosure]"), function (item) {
+        treeDetails.push(item);
+      });
+    });
+    if (query) {
+      if (!scope.pipelineFilterOpen) {
+        scope.pipelineFilterOpen = treeDetails.map(function (item) { return !!item.open; });
+      }
+      each(treeDetails, function (item) { item.open = true; });
+    } else if (scope.pipelineFilterOpen) {
+      each(treeDetails, function (item, index) {
+        if (index < scope.pipelineFilterOpen.length) item.open = scope.pipelineFilterOpen[index];
+      });
+      scope.pipelineFilterOpen = null;
+    }
     // Group headings are not results: they carry no data-search and go
     // with their lines.
     each(scope.querySelectorAll("[data-search]"), function (row) {
@@ -80,6 +101,13 @@
         if (!row.hidden) any = true;
       });
       group.hidden = !!query && !any;
+    });
+    each(scope.querySelectorAll(".pipeline-branch"), function (branch) {
+      var any = false;
+      each(branch.querySelectorAll("[data-search]"), function (row) {
+        if (!row.hidden) any = true;
+      });
+      branch.hidden = !!query && !any;
     });
     var shown = 0;
     each(scope.querySelectorAll("[data-search]"), function (row) {
@@ -116,9 +144,35 @@
   function keepFilters(kept) {
     each(document.querySelectorAll("[data-pipeline-filter]"), function (box) {
       var name = box.getAttribute("data-pipeline-filter");
-      if (!Object.prototype.hasOwnProperty.call(kept, name) || box.value === kept[name]) return;
-      box.value = kept[name];
+      if (Object.prototype.hasOwnProperty.call(kept, name) && box.value !== kept[name]) box.value = kept[name];
+      // Re-apply even when the query was unchanged: a save swaps rows
+      // in under the retained filter, and a value check alone would
+      // leave the new rows unfiltered.
       if (box.getAttribute(BOUND)) applyFilter(box, box.closest("[data-pipeline-filter-scope]") || box.parentNode);
+    });
+  }
+
+  // The queue panel folds on phones so the job workspace stays at the
+  // top of the screen; the control and its state are keyboard-native.
+  function setQueueCollapsed(button, queue, collapsed) {
+    if (collapsed) queue.setAttribute("data-pipeline-queue-collapsed", "1");
+    else queue.removeAttribute("data-pipeline-queue-collapsed");
+    if (button) {
+      button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      button.textContent = collapsed ? "Expand queue" : "Collapse queue";
+    }
+  }
+
+  function wireQueueToggle(root) {
+    each(root.querySelectorAll("[data-pipeline-queue-toggle]"), function (button) {
+      if (button.getAttribute(BOUND)) return;
+      var queue = button.closest(".pipeline-queue");
+      if (!queue) return;
+      button.setAttribute(BOUND, "1");
+      setQueueCollapsed(button, queue, queue.getAttribute("data-pipeline-queue-collapsed") === "1");
+      button.addEventListener("click", function () {
+        setQueueCollapsed(button, queue, queue.getAttribute("data-pipeline-queue-collapsed") !== "1");
+      });
     });
   }
 
@@ -1431,16 +1485,105 @@
     }, true);
   }
 
+  // --- Breakdown tree jumps ------------------------------------
+  // Collapsed ancestors hide real descendants, so a hash jump (input
+  // link, shared-batch link, science link or deep link) opens every
+  // enclosing card and target branch. A shared batch canonical in an
+  // earlier branch is therefore revealed when linked from a later branch.
+  function breakdownTargetByID(id) {
+    if (!id) return null;
+    var found = null;
+    if (document.getElementById) found = document.getElementById(id);
+    if (!found) {
+      each(document.querySelectorAll("[id]"), function (node) {
+        if (!found && node.id === id) found = node;
+      });
+    }
+    return found;
+  }
+
+  function revealBreakdownTarget(target) {
+    if (!target) return false;
+    // The jump anchor can sit on the step list item or its anchor span,
+    // just outside the step card details it belongs to. Open that card
+    // first, then every enclosing card/target branch.
+    var owner = target;
+    while (owner && owner !== document) {
+      if (owner.tagName && String(owner.tagName).toUpperCase() === "LI" &&
+          owner.classList && owner.classList.contains("pipeline-step")) {
+        each(owner.children || [], function (child) {
+          if (child.tagName && String(child.tagName).toUpperCase() === "DETAILS" &&
+              child.classList && child.classList.contains("pipeline-step-card")) {
+            child.open = true;
+          }
+        });
+        break;
+      }
+      owner = owner.parentNode;
+    }
+    var node = target;
+    while (node && node !== document) {
+      if (node.tagName && String(node.tagName).toUpperCase() === "DETAILS") node.open = true;
+      if (node.hidden) node.hidden = false;
+      node = node.parentNode;
+    }
+    return true;
+  }
+
+  function revealBreakdownHash() {
+    var raw = "";
+    try { raw = String(location.hash || ""); } catch (error) { raw = ""; }
+    if (!raw) {
+      try {
+        var href = String(location.href || "");
+        var at = href.indexOf("#");
+        if (at >= 0) raw = href.slice(at);
+      } catch (error) { raw = ""; }
+    }
+    if (!raw || raw.charAt(0) !== "#") return false;
+    var encoded = raw.slice(1);
+    var decoded = encoded;
+    try { decoded = decodeURIComponent(encoded); } catch (error) { /* keep raw */ }
+    var target = breakdownTargetByID(decoded);
+    if (!target && encoded !== decoded) target = breakdownTargetByID(encoded);
+    if (!target) return false;
+    revealBreakdownTarget(target);
+    if (target.scrollIntoView) {
+      try { target.scrollIntoView({ block: "start" }); } catch (error) {
+        try { target.scrollIntoView(); } catch (ignored) { /* no scrolling here */ }
+      }
+    }
+    return true;
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event && event.target;
+    if (!target || !target.closest) return;
+    var link = target.closest("a[href]");
+    if (!link) return;
+    var href = link.getAttribute("href") || "";
+    if (href.indexOf("#pipeline-step") !== 0) return;
+    var id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch (error) { /* keep raw */ }
+    revealBreakdownTarget(breakdownTargetByID(id));
+  });
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("hashchange", revealBreakdownHash);
+  }
+
   function init(root) {
     hideContextMenu();
     pageHref = currentHref();
     leaveApproved = false;
     initDurations(root);
     initFilters(root);
+    wireQueueToggle(root);
     initTargets(root);
     initScience(root);
     wireSearch(root);
     initSources(root);
+    revealBreakdownHash();
   }
 
   // Run for the document as it stands, then for every swap that

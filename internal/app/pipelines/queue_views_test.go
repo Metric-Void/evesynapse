@@ -120,7 +120,8 @@ func TestApplyQueuePlanDataUsesActualQuantitiesReservationsAndBlockers(t *testin
 				StepKey: "target:2", ProductID: 11400, SiteID: 777, LocationID: 777,
 				Gross: projectionQuantities(5, 50), Live: projectionQuantities(2, 20),
 				StockOnly: pipeline.StepSupplyQuantities{Runs: 2}, StockOnlyCovered: false,
-				FinishReason: "2 short before production",
+				FinishReason:  "2 short before production",
+				StartableRuns: 2, CanStartSplit: true, CanStartAll: true,
 			},
 			"intermediate:35": {
 				StepKey: "intermediate:35", ProductID: 35, SiteID: 777, LocationID: 777,
@@ -173,6 +174,9 @@ func TestApplyQueuePlanDataUsesActualQuantitiesReservationsAndBlockers(t *testin
 	if line.State != "finished" {
 		t.Fatalf("manual state overridden: %q", line.State)
 	}
+	if line.Need != 200 || line.PlanTone != "finished-short" || !strings.Contains(line.PlanToneText, "Finished") {
+		t.Fatalf("root Plan needs/tone = need:%d tone:%q text:%q", line.Need, line.PlanTone, line.PlanToneText)
+	}
 	inputs := map[int64]inputView{}
 	for _, input := range line.Inputs {
 		inputs[input.ProductID] = input
@@ -212,8 +216,9 @@ func TestApplyQueuePlanDataUsesActualQuantitiesReservationsAndBlockers(t *testin
 	}
 	// The other consumer in the mixed target/component case is fully covered.
 	other := lines[1]
-	if other.State != "actionable" {
-		t.Fatalf("target 2 state = %q", other.State)
+	if other.State != "actionable" || other.Need != 50 || other.StartableRuns != 2 ||
+		!other.CanStartSplit || !other.CanStartAll || other.PlanTone != "startable-all" {
+		t.Fatalf("target 2 state/readiness = %+v", other)
 	}
 	for _, input := range other.Inputs {
 		if input.ProductID == 37 && (input.LiveQuantity != 0 || input.Blocker != "") {
@@ -273,6 +278,131 @@ func TestApplyQueuePlanDataCoveredAndNeverInventsUnallocatedSupply(t *testing.T)
 	_ = stockOnly
 }
 
+func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
+	type tc struct {
+		name           string
+		status         string
+		onHand         int64
+		incoming       int64
+		need           int64
+		grossRequested int64
+		output         int64
+		runs           int64
+		startable      int64
+		canSplit       bool
+		canAll         bool
+		liveRuns       int64
+		wantTone       string
+		wantTextParts  []string
+		wantState      string
+		wantFits       bool
+	}
+	cases := []tc{
+		{name: "finished fits", status: "finished", onHand: 100, need: 100, wantTone: "finished-fits", wantTextParts: []string{"Finished", "fits"}, wantState: "finished", wantFits: true},
+		{name: "finished short ignores incoming", status: "finished", onHand: 99, incoming: 1000, need: 100, wantTone: "finished-short", wantTextParts: []string{"Finished", "short"}, wantState: "finished"},
+		{name: "fits not started", status: "not_started", onHand: 100, need: 100, canAll: true, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "actionable", wantFits: true},
+		{name: "fits started stays green", status: "started", onHand: 100, need: 100, liveRuns: 1, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "running", wantFits: true},
+		{name: "started short ignores incoming covering output", status: "started", onHand: 0, incoming: 1000, need: 100, liveRuns: 0, wantTone: "started-short", wantTextParts: []string{"Started", "short"}, wantState: "running"},
+		{name: "not started short can start all", status: "not_started", onHand: 0, incoming: 1000, need: 100, startable: 7, canAll: true, canSplit: true, liveRuns: 3, wantTone: "startable-all", wantTextParts: []string{"can start all"}, wantState: "actionable"},
+		{name: "not started short can start some", status: "not_started", onHand: 0, need: 100, startable: 2, canSplit: true, liveRuns: 3, wantTone: "startable-split", wantTextParts: []string{"at least one full split"}, wantState: "actionable"},
+		{name: "not started short cannot start", status: "not_started", onHand: 0, need: 100, startable: 39, liveRuns: 3, wantTone: "neutral", wantTextParts: []string{"no complete split"}, wantState: "blocked"},
+		// Need is the normal-product gross need, never output, excess or runs.
+		{name: "need ignores output and runs", status: "not_started", onHand: 100, need: 100, grossRequested: 100, output: 999, runs: 10, canAll: true, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "actionable", wantFits: true},
+		{name: "need uses gross requested when set", status: "not_started", onHand: 50, need: 40, grossRequested: 50, output: 500, runs: 10, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "blocked", wantFits: true},
+		{name: "need falls back to step need", status: "not_started", onHand: 100, need: 100, grossRequested: 0, output: 999, runs: 10, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "blocked", wantFits: true},
+		{name: "zero need stays neutral even with stock", status: "not_started", onHand: 1000, need: 0, grossRequested: 0, output: 999, runs: 10, wantTone: "neutral", wantTextParts: []string{"unknown"}, wantState: "blocked"},
+	}
+	for i, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			key := "target:" + strconv.Itoa(i+1)
+			productID := int64(91000 + i)
+			need := test.need
+			requested := test.grossRequested
+			if requested == 0 && test.grossRequested == 0 {
+				requested = need
+			}
+			if test.name == "need falls back to step need" {
+				requested = 0
+			}
+			liveRuns := test.liveRuns
+			if liveRuns == 0 && test.status != "started" {
+				liveRuns = 1
+			}
+			gross := pipeline.Layout{
+				Steps: []pipeline.Step{{
+					Key: key, TargetID: int64(i + 1), ProductID: productID, Root: true, Kind: "blueprint",
+					Runs: test.runs, Output: test.output, Need: need, Site: pipeline.Site{ID: 777},
+				}},
+				Lines: []pipeline.GrossLine{{StepKey: key, LineKey: "slot:0", ProductID: productID, TargetID: int64(i + 1), Runs: test.runs, Output: test.output, Seconds: 100}},
+			}
+			live := pipeline.Layout{Steps: []pipeline.Step{{Key: key, TargetID: int64(i + 1), ProductID: productID, Root: true, Kind: "blueprint", Runs: liveRuns, Output: liveRuns, Site: pipeline.Site{ID: 777}}}}
+			sp := pipeline.StepProjection{
+				StepKey: key, ProductID: productID, SiteID: 777, LocationID: 777,
+				Gross:         pipeline.StepSupplyQuantities{Requested: requested, Runs: test.runs, Output: test.output},
+				Live:          pipeline.StepSupplyQuantities{Requested: requested, Runs: liveRuns, Output: liveRuns},
+				StartableRuns: test.startable, CanStartSplit: test.canSplit, CanStartAll: test.canAll,
+			}
+			projection := &pipeline.JobProjection{
+				Gross: gross, Live: live,
+				Steps: map[string]pipeline.StepProjection{key: sp},
+				PoolBalances: []pipeline.QueuePoolBalance{
+					{TypeID: productID, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: test.onHand},
+					{TypeID: productID, LocationID: 888, Kind: pipeline.Production, InitialQuantity: test.incoming},
+				},
+			}
+			lines := []lineView{{
+				GrossLine: pipeline.GrossLine{StepKey: key, LineKey: "step", Signature: "sig", ProductID: productID, TargetID: int64(i + 1), Runs: test.runs, Output: test.output, Seconds: 100},
+				Status:    test.status, Split: "10",
+			}}
+			applyQueuePlanData(lines, projection, map[int64]string{productID: "Product"}, map[int64]string{777: "Home", 888: "Station"})
+			line := lines[0]
+			if line.Need != need && test.name != "need uses gross requested when set" {
+				t.Fatalf("Need = %d, want %d", line.Need, need)
+			}
+			if test.name == "need uses gross requested when set" && line.Need != requested {
+				t.Fatalf("Need = %d, want gross requested %d", line.Need, requested)
+			}
+			if line.StartableRuns != test.startable || line.CanStartSplit != test.canSplit || line.CanStartAll != test.canAll {
+				t.Fatalf("startability = runs:%d split:%v all:%v", line.StartableRuns, line.CanStartSplit, line.CanStartAll)
+			}
+			if line.PlanTone != test.wantTone {
+				t.Fatalf("PlanTone = %q, want %q (text %q)", line.PlanTone, test.wantTone, line.PlanToneText)
+			}
+			for _, part := range test.wantTextParts {
+				if !strings.Contains(line.PlanToneText, part) {
+					t.Fatalf("PlanToneText %q missing %q", line.PlanToneText, part)
+				}
+			}
+			if line.State != test.wantState {
+				t.Fatalf("State = %q, want %q", line.State, test.wantState)
+			}
+			if test.wantFits && line.Stock.OnHand < line.Need {
+				t.Fatalf("expected fitting stock: %+v", line.Stock)
+			}
+		})
+	}
+
+	// Unknown data is neutral: no projection at all, a missing step
+	// projection, and missing stock data never invent a tone.
+	unknownLine := func() lineView {
+		return lineView{
+			GrossLine: pipeline.GrossLine{StepKey: "target:9", LineKey: "step", Signature: "sig", ProductID: 92001, Runs: 1, Output: 10},
+			Status:    "not_started",
+		}
+	}
+	noProjection := []lineView{unknownLine()}
+	applyQueuePlanData(noProjection, nil, nil, nil)
+	if noProjection[0].Stock.Known || noProjection[0].SupplyFacts || noProjection[0].PlanTone != "" {
+		t.Fatalf("nil projection tone data = %+v", noProjection[0])
+	}
+	missingStep := &pipeline.JobProjection{Gross: pipeline.Layout{Steps: []pipeline.Step{{Key: "target:9", ProductID: 92001, Need: 10}}}}
+	missing := []lineView{unknownLine()}
+	applyQueuePlanData(missing, missingStep, map[int64]string{92001: "Product"}, map[int64]string{777: "Home"})
+	if missing[0].SupplyFacts || missing[0].PlanTone != "neutral" || !strings.Contains(missing[0].PlanToneText, "unknown") || missing[0].State != "" {
+		t.Fatalf("missing step projection tone = %+v", missing[0])
+	}
+}
+
 func TestApplyQueueStepDataAndPlanRowsMirrorProjection(t *testing.T) {
 	step := stepView{Step: pipeline.Step{Key: "target:1", ProductID: 587}, Name: "Rifter",
 		Inputs: []inputView{{Name: "Tritanium", ProductID: 34, Quantity: 100}}}
@@ -315,21 +445,54 @@ func TestBuildPreparationViewGroupsTransfersAndShowsPooledJobs(t *testing.T) {
 	steps := []stepView{
 		{Step: pipeline.Step{Key: "target:1", ProductID: 587, Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Target One", DisplayName: "Target One"},
 		{Step: pipeline.Step{Key: "target:2", ProductID: 11400, Site: pipeline.Site{ID: 0, Name: "Unbound Site"}}, Name: "Target Two", DisplayName: "Target Two", LiveOutput: 1, Shortened: true},
+		{Step: pipeline.Step{Key: "intermediate:587", ProductID: 587, Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Rifter", DisplayName: "Rifter"},
 	}
 	projection := &pipeline.JobProjection{
+		Steps: map[string]pipeline.StepProjection{
+			"intermediate:587": {
+				StepKey: "intermediate:587", ProductID: 587, SiteID: 777, LocationID: 777, Kind: "blueprint",
+				Live: pipeline.StepSupplyQuantities{
+					Requested: 7, AllocatedHangar: 7, Output: 7,
+					Consumers: []pipeline.StepDemandQuantities{
+						{ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777, Requested: 4, AllocatedHangar: 4},
+						{ConsumerKey: "target:2", DestinationSiteID: 777, DestinationLocationID: 777, Requested: 3, AllocatedHangar: 3},
+					},
+				},
+			},
+			"target:2": {
+				StepKey: "target:2", TargetID: 2, ProductID: 11400, Root: true, Kind: "blueprint",
+				Live: pipeline.StepSupplyQuantities{
+					Requested: 1, Remaining: 1, Runs: 1, Output: 1,
+					Consumers: []pipeline.StepDemandQuantities{{ConsumerKey: "target:2", Requested: 1, Remaining: 1}},
+				},
+			},
+		},
+		Bought: []pipeline.BoughtQuantities{
+			{TypeID: 34, Requested: 5, AllocatedIncoming: 5, Allocated: 5,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+					Requested: 5, AllocatedIncoming: 5,
+				}}},
+			{TypeID: 35, Requested: 3, AllocatedIncoming: 3, Allocated: 3,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", Requested: 3, AllocatedIncoming: 3,
+				}}},
+		},
 		Reservations: []pipeline.QueueReservation{
 			// Two divisions and two consumers share one physical route/type:
-			// transfer quantity must sum to 9, retaining both consumers/details.
+			// transfer quantity must sum to 7, retaining both consumers/details.
 			{StepKey: "intermediate:587", ConsumerKey: "target:1", TypeID: 587, Quantity: 2, SourceKind: pipeline.Hangar,
 				SourceSiteID: 888, SourceLocationID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
-				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 5, DivisionID: 2, Converted: true, PriorJobID: 4},
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 5, DivisionID: 2, Converted: true,
+				Category: pipeline.ReprocessingScrap, SourceLots: []pipeline.StockConversionSource{{LotID: 1, Quantity: 4}}, PriorJobID: 4},
 			{StepKey: "intermediate:587", ConsumerKey: "target:2", TypeID: 587, Quantity: 3, SourceKind: pipeline.Hangar,
 				SourceSiteID: 888, SourceLocationID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
 				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 6, DivisionID: 3},
 			{StepKey: "intermediate:587", ConsumerKey: "target:1", TypeID: 587, Quantity: 2, SourceKind: pipeline.Hangar,
 				SourceSiteID: 888, SourceLocationID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
-				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 5, DivisionID: 2, Converted: true},
-			// Pooled converted incoming lot with two jobs and latest ETA.
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 5, DivisionID: 2, Converted: true,
+				Category: pipeline.ReprocessingScrap, SourceLots: []pipeline.StockConversionSource{{LotID: 1, Quantity: 4}}},
+			// Pooled incoming lot with two jobs and latest ETA.
 			{StepKey: "", ConsumerKey: "target:1", TypeID: 34, Quantity: 5, SourceKind: pipeline.Production,
 				SourceLocationID: 999, DestinationSiteID: 777, DestinationLocationID: 777, NeedsShipping: true,
 				Evidence: []pipeline.SupplyEvidence{
@@ -337,58 +500,100 @@ func TestBuildPreparationViewGroupsTransfersAndShowsPooledJobs(t *testing.T) {
 					{JobID: 56, InstallerID: 8, Status: "ready", EndDate: t2},
 				},
 				ETA: t2},
-			// Unknown destination location becomes an unresolved row once.
+			// Two unknown-destination reservations for the same type/consumer
+			// are still pooled once, never shown as ready.
 			{StepKey: "", ConsumerKey: "target:1", TypeID: 35, Quantity: 1, SourceKind: pipeline.Production, LocationUnknown: true,
 				Evidence: []pipeline.SupplyEvidence{{JobID: 57, Status: "ready"}}},
 			{StepKey: "", ConsumerKey: "target:1", TypeID: 35, Quantity: 2, SourceKind: pipeline.Production, LocationUnknown: true,
 				Evidence: []pipeline.SupplyEvidence{{JobID: 58, Status: "ready"}}},
 		},
+		PoolBalances: []pipeline.QueuePoolBalance{{
+			TypeID: 587, LocationID: 888, Kind: pipeline.Hangar,
+			InitialQuantity: 10, PriorUsed: 3, UsedByJob: 7, RemainingQuantity: 0,
+		}},
 	}
 	names := map[int64]string{587: "Rifter", 11400: "Jaguar", 34: "Tritanium", 35: "Pyerite"}
 	locations := map[int64]string{888: "Station X", 999: "Station Y", 777: "Factory"}
-	view := buildPreparationView(steps, projection, names, locations)
-	if len(view.Transfers) != 1 {
-		t.Fatalf("transfers = %+v", view.Transfers)
+	view := buildPreparationView(steps, projection, names, locations, map[int64]string{4: "Earlier Job"})
+	items := map[int64]preparationItemView{}
+	for _, item := range view.Items {
+		items[item.TypeID] = item
 	}
-	tr := view.Transfers[0]
-	if tr.Quantity != 7 || tr.From != "Station X" || tr.To != "Factory" || tr.Consumer != "Target One, Target Two" {
+
+	// Grouped transfer: one physical route/type, both divisions, conversion
+	// detail and an earlier job link by name (never a numeric job dump).
+	rifter, ok := items[587]
+	if !ok || len(rifter.Sites) != 1 {
+		t.Fatalf("rifter preparation = %+v", items[587])
+	}
+	transferSite := rifter.Sites[0]
+	if transferSite.Requested != 7 || transferSite.StockHere != 0 || transferSite.StockElsewhere != 7 ||
+		len(transferSite.Transfers) != 1 || rifter.TransferQuantity != 7 {
+		t.Fatalf("grouped transfer site = %+v item=%+v", transferSite, rifter)
+	}
+	tr := transferSite.Transfers[0]
+	if tr.Quantity != 7 || tr.From != "Station X" || tr.To != "Factory" ||
+		len(tr.Consumers) != 2 || tr.Consumers[0] != "Target One" || tr.Consumers[1] != "Target Two" {
 		t.Fatalf("grouped transfer = %+v", tr)
 	}
-	for _, want := range []string{"division 2", "division 3", "processed", "after earlier job #4", "pilot 1"} {
-		if !strings.Contains(tr.Detail, want) {
-			t.Fatalf("transfer detail %q missing %q", tr.Detail, want)
+	for _, want := range []string{"division 2", "division 3", "processed stock", "scrap"} {
+		if !strings.Contains(tr.Detail+" "+tr.Conversion, want) {
+			t.Fatalf("transfer detail/conversion %q %q missing %q", tr.Detail, tr.Conversion, want)
 		}
 	}
-	if len(view.Future) != 1 {
-		t.Fatalf("future = %+v", view.Future)
+	if strings.Contains(tr.Detail, "job #") || strings.Contains(tr.Detail, "installer") {
+		t.Fatalf("transfer leaked job/installer id: %q", tr.Detail)
 	}
-	future := view.Future[0]
-	if future.Quantity != 5 || future.JobID != 55 || len(future.Jobs) != 2 || future.Jobs[0].JobID != 55 || future.Jobs[1].JobID != 56 {
-		t.Fatalf("pooled future = %+v", future)
+	if len(transferSite.EarlierJobs) != 1 || transferSite.EarlierJobs[0].Name != "Earlier Job" ||
+		transferSite.EarlierJobs[0].Href == "" || strings.Contains(transferSite.EarlierJobs[0].Name, "4") {
+		t.Fatalf("earlier job link = %+v", transferSite.EarlierJobs)
 	}
-	if future.Status != "active, ready" || !strings.Contains(future.Timing, "2026-12-21 10:00") || !strings.Contains(future.Reason, "future shipment") {
+
+	// Pooled incoming lot: active+ready status, latest ETA and future shipment.
+	tritanium, ok := items[34]
+	if !ok || len(tritanium.Sites) != 1 {
+		t.Fatalf("pooled incoming preparation = %+v", items[34])
+	}
+	inboundSite := tritanium.Sites[0]
+	if len(inboundSite.Inbound) != 1 || len(inboundSite.Transfers) != 1 {
+		t.Fatalf("pooled incoming site = %+v", inboundSite)
+	}
+	future := inboundSite.Inbound[0]
+	if future.Quantity != 5 || future.Status != "active, ready" ||
+		!strings.Contains(future.Timing, "2026-12-21 10:00") || future.Reason != "future shipment" {
 		t.Fatalf("pooled future status/eta = %+v", future)
 	}
-	// Two unknown-location reservations for the same type/consumer sum once.
-	var unknownQty int64
-	for _, row := range view.Unresolved {
-		if row.TypeID == 35 {
-			unknownQty += row.Quantity
-		}
+	if len(inboundSite.Transfers) != 1 || inboundSite.Transfers[0].Quantity != 5 ||
+		inboundSite.Transfers[0].Timing != "2026-12-21 10:00 UTC" ||
+		inboundSite.Transfers[0].From != "Station Y" || inboundSite.Transfers[0].To != "Factory" {
+		t.Fatalf("pooled future shipment = %+v", inboundSite.Transfers)
 	}
-	if unknownQty != 3 {
-		t.Fatalf("unresolved pooled quantity = %d rows=%+v", unknownQty, view.Unresolved)
+
+	// Unknown destination: both reservations pool to 3 once, with no transfer
+	// and an unresolved status rather than ready.
+	pyerite, ok := items[35]
+	if !ok || len(pyerite.Sites) != 1 {
+		t.Fatalf("unknown destination preparation = %+v", items[35])
 	}
-	hasUnbound := false
-	for _, row := range view.Unresolved {
-		if strings.Contains(row.Reason, "Unbound Site") {
-			hasUnbound = true
-		}
+	unknownSite := pyerite.Sites[0]
+	if !unknownSite.Unknown || unknownSite.Requested != 3 || unknownSite.AllocatedIncoming != 3 ||
+		len(unknownSite.Transfers) != 0 || len(unknownSite.Inbound) != 1 || unknownSite.Inbound[0].Quantity != 3 {
+		t.Fatalf("unknown destination site = %+v", unknownSite)
 	}
-	if !hasUnbound {
-		t.Fatalf("unbound site unresolved missing: %+v", view.Unresolved)
+	if !strings.Contains(unknownSite.Status, "Location unknown") || strings.Contains(unknownSite.Status, "Ready") {
+		t.Fatalf("unknown destination status = %q", unknownSite.Status)
 	}
-	if view := buildPreparationView(steps, nil, names, locations); len(view.Transfers)+len(view.Future)+len(view.Unresolved) != 0 {
+
+	// Unbound production site stays visible as location unknown.
+	jaguar, ok := items[11400]
+	if !ok || len(jaguar.Sites) != 1 || !jaguar.Sites[0].Unknown {
+		t.Fatalf("unbound production preparation = %+v", items[11400])
+	}
+	if !strings.Contains(jaguar.Sites[0].Status, "Production location unknown for Unbound Site") {
+		t.Fatalf("unbound production status = %q", jaguar.Sites[0].Status)
+	}
+
+	if view := buildPreparationView(steps, nil, names, locations); len(view.Items) != 0 {
 		t.Fatalf("nil projection should not synthesize preparation: %+v", view)
 	}
 }
@@ -418,6 +623,8 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 			Provenance:  []provenanceView{{Kind: "Incoming", TypeName: "Module", Quantity: 3, Incoming: true, JobID: 8, InstallerID: 4, Status: "ready", Timing: "2026-12-21 09:30 UTC"}},
 			Jobs:        []jobEvidenceView{{JobID: 8, InstallerID: 4, Status: "ready", EndDate: end}},
 			SupplyFacts: true, Requested: 200, AllocatedHangar: 120, AllocatedIncoming: 80, Remaining: 0,
+			Need: 200, StartableRuns: 3, CanStartSplit: true, CanStartAll: false,
+			PlanTone: "startable-split", PlanToneText: "Stock short · at least one full split can start",
 			Note: "Saved historical note",
 		}}}},
 	}
@@ -434,6 +641,14 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		"pipeline-line-blockers", "Tritanium: buy 40",
 		"character 1 asset snapshot is stale",
 		"pipeline-plan-key-intermediate:93001",
+		"<th>Runs</th>", "200 needed", "3 startable", `class="pipeline-line-run-sub"`,
+		`data-pipeline-tone="startable-split"`,
+		"Stock short · at least one full split can start",
+		"pipeline-tone-help", "Row colors", "pipeline-tone-legend",
+		"Grey: finished, stock fits", "Orange: at least one full split",
+		"Neutral: unknown or no complete split",
+		"Colors compare on-hand stock after earlier jobs with gross needed, never incoming. Each step's shared ingredients are counted independently for startability.",
+		`aria-current="true"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("plan template missing %q", want)
@@ -461,21 +676,52 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	if end := strings.Index(statusCell, "</td>"); end >= 0 {
 		statusCell = statusCell[:end]
 	}
-	if got := strings.Count(statusCell, "pipeline-badge"); got != 1 || !strings.Contains(statusCell, "Fits stock") {
-		t.Fatalf("plan status cell indicators = %d, want one Fits stock badge: %s", got, statusCell)
+	if !strings.Contains(statusCell, `class="pipeline-status is-not_started pipeline-plan-status"`) ||
+		!strings.Contains(statusCell, `data-pipeline-plan-tip-trigger`) ||
+		!strings.Contains(statusCell, `aria-describedby="pipeline-plan-status-tip-intermediate:93001"`) {
+		t.Fatalf("plan status cell should be a focusable status tooltip trigger: %s", statusCell)
 	}
-	if strings.Contains(statusCell, ">Covered</span>") || strings.Contains(statusCell, ">Shortened</span>") {
-		t.Fatalf("plan status cell repeated a secondary badge: %s", statusCell)
+	if strings.Contains(statusCell, "pipeline-badge") || strings.Contains(statusCell, "pipeline-state") {
+		t.Fatalf("plan status cell should not carry visible duplicate state badges: %s", statusCell)
 	}
-	// Preparation view renders grouped transfer details, all pooled jobs and
-	// unresolved locations.
+	for _, want := range []string{"Manual status", "State", "Fits stock", "pipeline-plan-status-facts"} {
+		if !strings.Contains(statusCell, want) {
+			t.Fatalf("plan status tooltip missing %q: %s", want, statusCell)
+		}
+	}
+	// Preparation view renders the actual item -> consuming site model:
+	// grouped transfer/conversion details, pooled future ETA and unresolved
+	// locations, with earlier jobs linked by name and no job/installer dumps.
 	v.View = "preparation"
-	v.Preparation = preparationView{
-		Transfers: []preparationRow{{TypeID: 93001, Quantity: 9, Name: "Module", From: "Station X", To: "Factory", Consumer: "Module, Component", Detail: "pilot 1 · division 2", Status: "pending", Transfer: true}},
-		Future: []preparationRow{{TypeID: 93001, Quantity: 5, Name: "Module", To: "Station Y", JobID: 55, Status: "active, ready", Timing: "2026-12-21 10:00 UTC",
-			Jobs: []jobEvidenceView{{JobID: 55, InstallerID: 7, Status: "active"}, {JobID: 56, InstallerID: 8, Status: "ready"}}}},
-		Unresolved: []preparationRow{{TypeID: 93001, Quantity: 1, Name: "Module", Reason: "location unknown for Unbound Site", Unknown: true}},
-	}
+	v.Preparation = preparationView{Items: []preparationItemView{{
+		TypeID: 93001, Name: "Module", Requested: 15, AllocatedHangar: 9, AllocatedIncoming: 5,
+		TransferQuantity: 9, HasTransfer: true, HasUnknown: true,
+		Sites: []preparationSiteView{
+			{
+				SiteName: "Factory", Consumer: "Module, Component", Requested: 9, AllocatedHangar: 9,
+				Conversion: "processed stock · scrap",
+				Transfers: []preparationTransferView{{
+					TypeID: 93001, Name: "Module", Quantity: 9, From: "Station X", To: "Factory",
+					Status: "pending", Timing: "available now", Conversion: "processed stock · scrap",
+					Detail: "pilot · division 2", Consumers: []string{"Module", "Component"},
+				}},
+				EarlierJobs: []preparationJobView{{ID: 4, Name: "Earlier Job", Href: "/industry/pipelines/?job=4&view=preparation"}},
+				Conditions:  []string{"Transfer 9"}, Status: "Transfer 9",
+			},
+			{
+				SiteName: "Station Y", Consumer: "Module", Requested: 5, AllocatedIncoming: 5,
+				Inbound: []preparationInboundView{{
+					Quantity: 5, Reason: "future shipment", Status: "active, ready", Timing: "2026-12-21 10:00 UTC",
+				}},
+				Conditions: []string{"Future shipment 5"}, Status: "Future shipment 5",
+			},
+			{
+				SiteName: "location unknown (Unbound Site)", Unknown: true, Requested: 1,
+				Conditions: []string{"Location unknown", "Production location unknown for Unbound Site"},
+				Status:     "Location unknown · Production location unknown for Unbound Site",
+			},
+		},
+	}}}
 	out.Reset()
 	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
 		t.Fatal(err)
@@ -484,9 +730,20 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	if strings.Contains(html, "Preparation is still in progress") {
 		t.Fatal("stale Preparation caption remains")
 	}
-	for _, want := range []string{"id=\"pipeline-preparation\"", "Transfers", "Future deliveries", "Unresolved", "Station X", "Station Y", "pilot 1 · division 2", "location unknown for Unbound Site", "#55", "#56"} {
+	for _, want := range []string{
+		`id="pipeline-preparation"`, `class="pipeline-prep-item"`,
+		`data-pipeline-filter="preparation"`, "Module", "Factory", "Station X", "Station Y",
+		"pilot · division 2", "processed stock", "scrap",
+		"location unknown", "Unbound Site", "active, ready", "2026-12-21 10:00 UTC",
+		"Earlier Job", `href="/industry/pipelines/?job=4&amp;view=preparation"`,
+	} {
 		if !strings.Contains(prep, want) {
 			t.Fatalf("preparation template missing %q", want)
+		}
+	}
+	for _, gone := range []string{"#55", "#56", "installer 7", "installer 8", "job #4", "pilot 1", `<h4 class="pipeline-sub-head">Transfers</h4>`, `<h4 class="pipeline-sub-head">Future deliveries</h4>`} {
+		if strings.Contains(prep, gone) {
+			t.Fatalf("preparation template still renders legacy detail %q", gone)
 		}
 	}
 }

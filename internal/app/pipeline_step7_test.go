@@ -648,6 +648,21 @@ func step7PurchaseText(t *testing.T, body string) string {
 	if end := strings.Index(rest, "</section>"); end >= 0 {
 		rest = rest[:end]
 	}
+	// Item-name assertions are about bought leaves; the expandable
+	// consumer/destination drill-down intentionally names consuming steps
+	// (including the unrefined route's normal product) and is checked by the
+	// Step 10 view tests.
+	for {
+		start := strings.Index(rest, `<div class="pipeline-purchase-detail">`)
+		if start < 0 {
+			break
+		}
+		end := strings.Index(rest[start:], "</div>")
+		if end < 0 {
+			break
+		}
+		rest = rest[:start] + rest[start+end+len("</div>"):]
+	}
 	return step3Text(rest)
 }
 

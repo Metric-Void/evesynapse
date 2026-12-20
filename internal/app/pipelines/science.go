@@ -31,6 +31,17 @@ type scienceView struct {
 	PurchaseTotal string
 	QuoteAsOf     string
 	Incomplete    bool
+
+	// Purchase is the Step 10 per-type purchase view. It is filled from the
+	// live queue projection after locations are resolved; the quote and volume
+	// maps below are loaded with the science rows so no extra price fetch or
+	// ESI call is needed at render time.
+	Purchase purchaseView
+	quotes   map[int64]scienceQuote
+	volumes  map[int64]float64
+	// unresolved records missing invention data on a science requirement. A
+	// warning means an estimate (and therefore a purchase total) is not whole.
+	unresolved bool
 }
 
 // scienceRow is one blueprint's estimate, with its consumables broken out for
@@ -166,6 +177,37 @@ func loadScienceQuotes(ctx context.Context, tx pgx.Tx, typeIDs []int64) (map[int
 		}
 	}
 	return out, rows.Err()
+}
+
+// loadScienceTypeInfo keeps the type-name lookup and stored unit volumes in
+// one query so the Purchase view's volume never needs an extra read.
+func loadScienceTypeInfo(ctx context.Context, q recipeQuerier, ids []int64) (map[int64]string, map[int64]float64, error) {
+	names := make(map[int64]string, len(ids))
+	volumes := make(map[int64]float64, len(ids))
+	if len(ids) == 0 {
+		return names, volumes, nil
+	}
+	rows, err := q.Query(ctx, `SELECT t.type_id,t.name,p.type_id IS NOT NULL,COALESCE(p.volume,0)
+		FROM sde_types t LEFT JOIN sde_type_physics p ON p.type_id=t.type_id
+		WHERE t.type_id=ANY($1::bigint[])`, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var typeID int64
+		var name string
+		var known bool
+		var volume float64
+		if err := rows.Scan(&typeID, &name, &known, &volume); err != nil {
+			return nil, nil, err
+		}
+		names[typeID] = name
+		if known && volume >= 0 && !math.IsNaN(volume) && !math.IsInf(volume, 0) {
+			volumes[typeID] = volume
+		}
+	}
+	return names, volumes, rows.Err()
 }
 
 func scienceDogmaDelta(value *float64) int64 {
@@ -349,8 +391,19 @@ func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLay
 		}
 		addQuote(edge.ProductID)
 	}
+	// Covered gross rows still show their unit price and quote age on the
+	// Purchase view even when they have no residual live edge.
+	for _, edge := range layout.Edges {
+		if edge.ProducerKey != "" || edge.Quantity <= 0 || edge.ProductID <= 0 {
+			continue
+		}
+		if sourceCopies[edge.ProductID] {
+			continue
+		}
+		addQuote(edge.ProductID)
+	}
 
-	names, err := loadTypeNames(ctx, tx, sortedScienceIDs(typeIDs))
+	names, volumes, err := loadScienceTypeInfo(ctx, tx, sortedScienceIDs(typeIDs))
 	if err != nil {
 		return scienceView{}, err
 	}
@@ -358,6 +411,8 @@ func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLay
 	if err != nil {
 		return scienceView{}, err
 	}
+	view.quotes = quotes
+	view.volumes = volumes
 	deltas, err := loadScienceDecryptorDeltas(ctx, tx, sortedScienceIDs(decryptorIDs))
 	if err != nil {
 		return scienceView{}, err
@@ -488,6 +543,7 @@ func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLay
 		view.Purchases = append(view.Purchases, row)
 	}
 	view.Incomplete = incomplete || unresolved
+	view.unresolved = unresolved
 	switch {
 	case len(view.Purchases) == 0:
 		if unresolved {

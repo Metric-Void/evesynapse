@@ -467,6 +467,8 @@ function lineRow(opts) {
     field("job_id", opts.jobID),
     field("view", "plan"),
     field("action", "line"),
+    field("group_mode", opts.groupMode || "grouped"),
+    field("plan_sort", opts.planSort || ""),
     field("step_key", opts.stepKey),
     field("line_key", opts.lineKey),
     field("signature", opts.signature || "sig")
@@ -490,9 +492,17 @@ function buildPage(doc, opts) {
   doc.appendChild(page);
 
   const queue = new El("aside", { class: "l-panel pipeline-queue", "data-pipeline-filter-scope": "" });
+  const queueToggle = new El("button", {
+    type: "button", class: "btn btn-quiet pipeline-queue-toggle",
+    "data-pipeline-queue-toggle": "", "aria-expanded": "true", "aria-controls": "pipeline-queue-body",
+  });
+  queueToggle.textContent = "Collapse queue";
+  queue.appendChild(queueToggle);
+  const queueBody = new El("div", { class: "pipeline-queue-body", id: "pipeline-queue-body", "data-pipeline-queue-body": "" });
+  queue.appendChild(queueBody);
   const queueFilter = new El("input", { type: "search", "data-pipeline-filter": "queue" });
   queueFilter.value = "";
-  queue.appendChild(queueFilter);
+  queueBody.appendChild(queueFilter);
   const list = new El("ol", { class: "pipeline-jobs", "data-pipeline-jobs": "" });
   ["Fleet hulls", "Capital parts"].forEach(function (name, index) {
     const item = new El("li", { class: "pipeline-job" });
@@ -504,9 +514,9 @@ function buildPage(doc, opts) {
     item.appendChild(link);
     list.appendChild(item);
   });
-  queue.appendChild(list);
+  queueBody.appendChild(list);
   const queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
-  queue.appendChild(queueNone);
+  queueBody.appendChild(queueNone);
   page.appendChild(queue);
 
   const panel = new El("section", {
@@ -518,7 +528,8 @@ function buildPage(doc, opts) {
   panel.appendChild(filter);
 
   const built = {
-    page: page, queue: queue, queueFilter: queueFilter, list: list, queueNone: queueNone,
+    page: page, queue: queue, queueToggle: queueToggle, queueBody: queueBody,
+    queueFilter: queueFilter, list: list, queueNone: queueNone,
     panel: panel, filter: filter, revision: revision, jobID: jobID,
   };
 
@@ -615,8 +626,8 @@ function buildPage(doc, opts) {
       sourceParts: sourceParts, extraSource: extraSource, panelNone: none, site: site,
     });
   } else {
-    const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID });
-    const second = lineRow({ name: "Jaguar", status: "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita" });
+    const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID, groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
+    const second = lineRow({ name: "Jaguar", status: "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita", groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
     const note = new El("form", {
       method: "post", class: "pipeline-job-note",
       "data-pipeline-save": "", "data-pipeline-form-key": "job-note",
@@ -823,6 +834,78 @@ test("each filter box hides the rows that miss and says so when nothing is left"
   env.filter.value = "nothing here";
   dispatch(env.filter, "input");
   assert.equal(env.panelNone.hidden, false, "an empty plan list is not an empty plan");
+});
+
+test("the mobile queue toggle collapses and expands with keyboard-native state", function () {
+  const env = install();
+  assert.equal(env.queueToggle.getAttribute("aria-expanded"), "true");
+  assert.equal(env.queueToggle.textContent, "Collapse queue");
+  dispatch(env.queueToggle, "click");
+  assert.equal(env.queue.getAttribute("data-pipeline-queue-collapsed"), "1");
+  assert.equal(env.queueToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(env.queueToggle.textContent, "Expand queue");
+  dispatch(env.queueToggle, "click");
+  assert.equal(env.queue.hasAttribute("data-pipeline-queue-collapsed"), false);
+  assert.equal(env.queueToggle.getAttribute("aria-expanded"), "true");
+  assert.equal(env.queueToggle.textContent, "Collapse queue");
+  assert.equal(env.queueToggle.getAttribute("aria-controls"), "pipeline-queue-body");
+});
+
+test("manual Start, Finish and Reset AJAX swaps keep Plan group, sort and filter", async function () {
+  for (const action of [
+    { name: "start", key: "start" },
+    { name: "finish", key: "finish" },
+    { name: "reset", key: "reset" },
+  ]) {
+    const next = new Doc();
+    const fresh = buildPage(next, { revision: "6", planGroup: "merged", planSort: "actionable" });
+    const env = install({ next: next, planGroup: "merged", planSort: "actionable" });
+    env.filter.value = "jaguar";
+    dispatch(env.filter, "input");
+    assert.equal(env.first.row.hidden, true, action.name + ": the filter hides the non-matching row");
+
+    const button = env.first[action.key];
+    dispatch(env.first.form, "submit", { submitter: button });
+    const posted = bodyOf(env.net.requests[0]);
+    assert.equal(posted.get("action"), "line", action.name + ": a manual line action");
+    assert.equal(posted.get("line_action"), action.name);
+    assert.equal(posted.get("group_mode"), "merged", action.name + ": group is posted");
+    assert.equal(posted.get("plan_sort"), "actionable", action.name + ": sort is posted");
+
+    env.net.requests[0].resolve(okResponse("<html></html>"));
+    await flush();
+
+    assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel,
+      action.name + ": the updated panel preserves its rendered group and sort");
+    assert.equal(env.filter.value, "jaguar", action.name + ": the filter text stays");
+    assert.equal(fresh.first.row.hidden, true, action.name + ": the filter applies to the swapped rows");
+    assert.equal(fresh.second.row.hidden, false);
+    const hidden = fresh.first.form.querySelectorAll("input").filter(function (el) {
+      return el.name === "group_mode" || el.name === "plan_sort";
+    });
+    assert.deepEqual(hidden.map(function (el) { return el.value; }), ["merged", "actionable"],
+      action.name + ": the swapped line form still posts group and sort");
+  }
+});
+
+test("a save keeps the queue filter applied to the swapped rows and the panel position", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+  env.queueFilter.value = "fleet";
+  dispatch(env.queueFilter, "input");
+  assert.equal(env.list.children[1].hidden, true, "the old queue is filtered");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const swapped = document.querySelector("[data-pipeline-jobs]");
+  assert.equal(swapped, fresh.list, "the queue list is swapped in");
+  assert.equal(swapped.children[0].hidden, false);
+  assert.equal(swapped.children[1].hidden, true, "the retained filter still hides non-matching swapped rows");
+  assert.equal(env.queueFilter.value, "fleet");
+  assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel, "the panel stays in place");
 });
 
 test("the breakdown filters its steps", function () {
@@ -1992,7 +2075,9 @@ test("the purchase view, the step rows and the science sections are what the pag
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   for (const needle of [
     "view=purchase", 'data-pipeline-filter="purchases"', "pipeline-purchase-total", "Jita sell", "Unavailable",
-    "Suggested split", "{{.Split}}", "lines × runs + remainder", "don't indicate material readiness",
+    "pipeline-purchase-summary", "Gross no-stock", "Net purchase", "Why reduced", "Quote age",
+    "<th>Runs</th>", "{{.Split}}", "lines × runs + remainder", "don't indicate material readiness",
+    "pipeline-line-run-sub", "needed</small>", "startable</small>", "pipeline-tone-help", "Row colors",
     "target_science_mode", 'name="science_mode"', "data-science-edit", "data-can-copy", "pipeline-science-row",
   ]) {
     assert.ok(template.includes(needle), "the page renders " + needle);
@@ -2008,15 +2093,87 @@ test("the plan never claims to track production lines", function () {
   for (const gone of ["Line {{", ".Number", "Each line is set below", "Show the"]) {
     assert.ok(!plan.includes(gone), "the plan no longer says " + gone);
   }
-  assert.ok(plan.includes("Suggested split: lines × runs + remainder."));
+  assert.ok(plan.includes("Runs: lines × runs + remainder."));
+  assert.ok(plan.includes("Needed is total gross product units needed; startable is runs that can start now."));
   assert.ok(plan.includes("Gross totals exclude inventory and don't indicate material readiness."));
   assert.ok(plan.includes("Left to make and Stock apply selected hangar stock and incoming ESI output in queue order; they never change your manual marks."));
+  assert.ok(!plan.includes("Suggested split"), "the Runs column no longer uses the old heading");
+  assert.ok(plan.includes("<th>Runs</th>"), "the split column is named Runs");
+  assert.ok(plan.includes('<span class="pipeline-line-run-sub"><small>{{battleNum .Need}} needed</small>'),
+    "row subtitles start with gross needed units");
+  assert.ok(plan.includes('<small>{{battleNum .StartableRuns}} startable</small></span>'),
+    "startable runs follow in their own unbroken label");
+  for (const gone of ["0 left to make", " left to make · gross ", " runs total"]) {
+    assert.ok(!plan.includes(gone), "the verbose Runs subtitle is gone: " + gone);
+  }
   assert.ok(!plan.includes("supply lines"), "the caption no longer names removed Plan supply lines");
   assert.ok(!plan.includes("suggested: count × runs, + remainder"), "the legend is not repeated on every row");
   assert.ok(!plan.includes("gross, before stock"), "nor is the gross note");
   assert.ok(!plan.includes("pipeline-line-target") && !plan.includes("{{.TargetID}}"),
     "Plan rows no longer dump a target ID label");
   assert.ok(plan.includes("<small>cycles</small>"), "planetary work still reads in cycles");
+});
+
+test("the mobile queue collapses with keyboard controls and preserves view settings on reorder", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const start = template.indexOf('<aside class="l-panel pipeline-queue"');
+  const queue = template.slice(start, template.indexOf("</aside>", start));
+  assert.ok(queue.includes('data-pipeline-queue-toggle'), "the queue has a collapse control");
+  assert.ok(queue.includes('aria-controls="pipeline-queue-body"') && queue.includes('aria-expanded="true"'),
+    "the toggle names the queue body and starts expanded");
+  assert.ok(queue.includes('class="pipeline-queue-body" id="pipeline-queue-body"'), "the queue body is focusable by its toggle");
+  assert.ok(queue.includes('name="view" value="{{$.View}}"'), "reordering keeps the current view");
+  assert.ok(queue.includes('name="group_mode" value="{{$.PlanGroup}}"') && queue.includes('name="plan_sort" value="{{$.PlanSort}}"'),
+    "reordering keeps the Plan group and sort");
+  assert.ok(queue.includes('Filter jobs in the queue'), "the queue filter stays with its accessible label");
+  assert.ok(css.includes(".pipeline-queue-toggle { display: none; }"), "the collapse control is phone-only");
+  assert.ok(css.includes("html.js .pipeline-queue-toggle { display: inline-flex; }"));
+  assert.ok(css.includes(".pipeline-queue[data-pipeline-queue-collapsed] .pipeline-queue-body { display: none; }"));
+  assert.ok(css.includes(".pipeline-line, .pipeline-anchor, #pipeline-plan, .pipeline-group { scroll-margin-top: 60px; }"),
+    "dependency and plan jump links clear the top bar");
+});
+
+test("the Plan row tones have a compact legend disclosure, accessible text and stacking subtitles", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  for (const tone of ["finished-fits", "finished-short", "fits", "started-short", "startable-all", "startable-split", "neutral"]) {
+    assert.ok(plan.includes('data-pipeline-tone="' + tone + '"'), "the legend key covers " + tone);
+    assert.ok(css.includes('data-pipeline-tone="' + tone + '"'), "the CSS tone exists for " + tone);
+  }
+  assert.ok(plan.includes('<details class="pipeline-tone-help" data-pipeline-disclosure="plan:row-colors">'),
+    "the legend is a native accessible disclosure");
+  assert.ok(plan.includes('<summary class="pipeline-tone-summary">Row colors</summary>'),
+    "the collapsed disclosure is labeled Row colors");
+  assert.ok(!plan.includes('<details class="pipeline-tone-help" data-pipeline-disclosure="plan:row-colors" open>'),
+    "the disclosure starts collapsed");
+  assert.ok(plan.includes("Orange: at least one full split"),
+    "orange says a complete split can start, not any startable run");
+  assert.ok(plan.includes("Neutral: unknown or no complete split"),
+    "neutral includes partial startability with no complete split");
+  assert.ok(css.includes(".pipeline-status.pipeline-plan-status { appearance: none; -webkit-appearance: none; background: transparent;"),
+    "the status label is a compact focusable button without default chrome");
+  assert.ok(plan.includes("Each step's shared ingredients are counted independently for startability."),
+    "help explains shared ingredients are counted independently");
+  assert.ok(plan.includes('data-pipeline-tone="{{if .PlanTone}}{{.PlanTone}}{{else}}neutral{{end}}"'),
+    "each row carries its tone");
+  assert.ok(plan.includes('{{if .PlanToneText}}<div><dt>Plan</dt><dd>{{.PlanToneText}}</dd></div>{{end}}'),
+    "the status tooltip explains the row tone without relying on color");
+  assert.ok(!plan.includes("pipeline-line-run-dot") && css.includes(".pipeline-lines .pipeline-line-runs .pipeline-line-run-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .25rem;"),
+    "needed and startable wrap with gap only, with no leading dot");
+  assert.ok(css.includes(".pipeline-lines tbody tr.pipeline-line[data-pipeline-tone]:not([data-pipeline-tone=\"neutral\"]):not([data-pipeline-tone=\"\"]) > td:first-child"),
+    "the sticky first cell is painted with its row tone");
+  assert.ok(css.includes("#main-content table.pipeline-lines.cards-on > tbody > tr.pipeline-line[data-pipeline-tone]"),
+    "responsive cards carry the row tone");
+  assert.ok(css.includes("color-mix(in srgb, var(--pipeline-tone) 16%, var(--panel"),
+    "row tints mix against the panel token so dark and light themes stay readable");
+  assert.ok(css.includes(".pipeline-lines .pipeline-line-runs .pipeline-line-run-sub { display: flex; flex-wrap: wrap;"),
+    "the two quantities stack at their natural break when the Runs column is narrow");
+  assert.ok(css.includes(".pipeline-lines .pipeline-line-runs .pipeline-line-run-sub small { display: inline-block; margin-top: 0; white-space: nowrap; }"),
+    "each quantity and label stays unbroken");
+  assert.ok(css.includes(".pipeline-tone-help > summary {") && css.includes(".pipeline-tone-help[open] > summary::before"),
+    "the Row colors disclosure is styled compactly");
 });
 
 test("a science row carries no status and no progress control", function () {
@@ -2050,15 +2207,20 @@ test("a science row names the multiplier honestly and leaves out what a relic ha
   assert.ok(row.includes("{{else}}Unavailable{{end}} inventing"), "an unknown time is not written as zero");
 });
 
-test("the purchase view says how much of a combined row is science and states its source once", function () {
+test("the purchase view separates market multibuy from science estimates and non-market inputs", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const start = template.indexOf('id="pipeline-purchase"');
   const purchase = template.slice(start, template.indexOf("</section>", start));
-  assert.ok(purchase.includes("Of which science"), "a combined row splits out its science consumables");
-  assert.ok(purchase.includes("{{battleNum .ScienceQuantity}}"));
-  assert.ok(purchase.includes("{{with .Science.QuoteAsOf}}{{.}}{{else}}Jita sell{{end}}"),
-    "the quote time already names its source, so it is not named again");
+  assert.ok(purchase.includes("Copy only the remaining market purchases. Prices use Jita IV-4 sell orders"),
+    "the intro says what the list is for and names the price source once");
   assert.equal((purchase.match(/as of/g) || []).length, 0, "and the time is not written twice");
+  assert.ok(purchase.includes('data-copy data-copy-from="pipeline-purchase-multibuy"'),
+    "the view has a multibuy copy button");
+  assert.ok(purchase.includes("{{$p.CopyText}}"), "the copied text is rendered separately");
+  assert.ok(purchase.includes("pipeline-purchase-consumers"), "rows expand by consumer and destination");
+  assert.ok(purchase.includes("pipeline-purchase-reasons"), "rows explain why the quantity was reduced");
+  assert.ok(purchase.includes("is-estimate"), "science estimates are distinguished from market buys");
+  assert.ok(purchase.includes("Non-market inputs"), "non-market inputs are listed apart from market buys");
 });
 
 // --- a recipe typed by hand ------------------------------------
@@ -2254,12 +2416,22 @@ test("the Plan product cell is compact and removes job, provenance, allocation a
     "conversion facts live directly in the hidden product tooltip");
   const productCellEnd = '{{if .Note}}<small class="pipeline-line-note-text">Saved note: {{.Note}}</small>{{end}}</td>';
   assert.ok(plan.includes(productCellEnd), "the product cell ends with only the icon, name and saved note");
-  const statusIndicatorAt = plan.indexOf('{{if .StockCovered}}<span class="pipeline-badge is-stock"');
-  assert.ok(statusIndicatorAt > plan.indexOf(productCellEnd),
-    "the terse state indicator lives in the Status cell, not wrapped under the product name");
-  assert.ok(plan.includes("{{else if .Shortened}}<span class=\"pipeline-badge is-short\"") &&
-    plan.includes("{{else if and .Covered (ne .State \"covered\")}}<span class=\"pipeline-badge is-covered\""),
-    "Status shows one secondary indicator and drops Covered when its state is already Covered");
+  const statusAt = plan.indexOf('class="pipeline-status is-{{.Status}} pipeline-plan-status"');
+  assert.ok(statusAt > plan.indexOf(productCellEnd),
+    "the compact manual status label lives in the Status cell, not under the product name");
+  assert.ok(plan.includes('type="button" class="pipeline-status is-{{.Status}} pipeline-plan-status" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-status-tip-{{.StepKey}}"'),
+    "the manual status is a focusable shared-tooltip trigger");
+  assert.ok(plan.includes('<strong class="pipeline-plan-tip-title">Status for {{.DisplayName}}</strong>'));
+  assert.ok(plan.includes('<dl class="pipeline-step-facts pipeline-plan-status-facts">'),
+    "secondary facts and timestamps live in the hidden status tooltip");
+  assert.ok(plan.includes("<dt>Manual status</dt>") && plan.includes("<dt>State</dt>"),
+    "the tooltip carries manual status and secondary state");
+  assert.ok(plan.includes("<dt>Started</dt>") && plan.includes("<dt>Finished</dt>") &&
+    plan.includes('data-local-time="{{.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}"') &&
+    plan.includes('data-local-time="{{.FinishedAt.Format "2006-01-02T15:04:05Z07:00"}}"'),
+    "timestamps keep their local-time semantics inside the tooltip");
+  assert.ok(!plan.includes("pipeline-badge") && !plan.includes("pipeline-state") && !plan.includes("pipeline-line-status-visible"),
+    "the row has no visible duplicate state/covered badges or secondary state text");
 });
 
 test("the Plan table is sized for the 1280px workspace without touching global styles", function () {
@@ -2292,4 +2464,93 @@ test("the Plan progress column shrinks to its action buttons without a fixed min
   assert.ok(css.includes(".pipeline-line-progress { width: 1%; white-space: nowrap; }"));
   assert.ok(template.includes('<th class="pipeline-line-progress">Progress</th>'));
   assert.ok(template.includes('<td class="pipeline-line-progress"><form method="post" class="pipeline-line-form"'));
+});
+
+test("Breakdown filtering opens nested tree details and hides empty branches", function () {
+  const env = install({ view: "breakdown" });
+  const branch = new El("li", { class: "pipeline-branch" });
+  const branchDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:1" });
+  branchDetails.open = false;
+  const parentRow = new El("li", { class: "pipeline-step", "data-search": "Parent item Child widget" });
+  const parentDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:parent" });
+  parentDetails.open = false;
+  const childRow = new El("li", { class: "pipeline-step", "data-search": "Child widget" });
+  const childDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:child" });
+  childDetails.open = false;
+  childRow.appendChild(childDetails);
+  parentDetails.appendChild(childRow);
+  parentRow.appendChild(parentDetails);
+  branchDetails.appendChild(parentRow);
+  branch.appendChild(branchDetails);
+  env.panel.appendChild(branch);
+
+  env.filter.value = "child widget";
+  dispatch(env.filter, "input");
+  assert.equal(branch.hidden, false, "a matching nested branch stays visible");
+  assert.equal(parentRow.hidden, false, "the ancestor row stays visible for its matching child");
+  assert.equal(childRow.hidden, false, "the matching child stays visible");
+  assert.equal(branchDetails.open, true, "filter opens the collapsed target branch");
+  assert.equal(parentDetails.open, true, "filter opens collapsed ancestor cards");
+  assert.equal(childDetails.open, true, "filter opens the matching card");
+
+  env.filter.value = "nothing here";
+  dispatch(env.filter, "input");
+  assert.equal(branch.hidden, true, "a branch with no matching descendant is hidden");
+  assert.equal(parentRow.hidden, true);
+  assert.equal(childRow.hidden, true);
+  assert.equal(env.panelNone.hidden, false);
+
+  env.filter.value = "";
+  dispatch(env.filter, "input");
+  assert.equal(branch.hidden, false, "clearing the filter restores the branch");
+  assert.equal(branchDetails.open, false, "and the reader's collapsed branch state");
+  assert.equal(parentDetails.open, false, "and the reader's collapsed card state");
+});
+
+test("Breakdown jumps open ancestor details and reveal a shared batch from another branch", function () {
+  const env = install({ view: "breakdown" });
+  const firstBranch = new El("li", { class: "pipeline-branch" });
+  const firstDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:1" });
+  firstDetails.open = false;
+  const parentRow = new El("li", { class: "pipeline-step" });
+  const parentDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:parent" });
+  parentDetails.open = false;
+  const sharedRow = new El("li", { class: "pipeline-step", id: "pipeline-step-2" });
+  const sharedDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:shared" });
+  sharedDetails.open = false;
+  sharedRow.appendChild(sharedDetails);
+  parentDetails.appendChild(sharedRow);
+  parentRow.appendChild(parentDetails);
+  firstDetails.appendChild(parentRow);
+  firstBranch.appendChild(firstDetails);
+  env.panel.appendChild(firstBranch);
+
+  const secondBranch = new El("li", { class: "pipeline-branch" });
+  const secondDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:2", open: "" });
+  secondDetails.open = true;
+  const linkRow = new El("li", { class: "pipeline-tree-link" });
+  const link = new El("a", { href: "#pipeline-step-2" });
+  linkRow.appendChild(link);
+  secondDetails.appendChild(linkRow);
+  secondBranch.appendChild(secondDetails);
+  env.panel.appendChild(secondBranch);
+
+  dispatch(link, "click");
+  assert.equal(firstDetails.open, true, "jumping from another branch opens the shared batch's target branch");
+  assert.equal(parentDetails.open, true, "jumping opens every ancestor step card");
+  assert.equal(sharedDetails.open, true, "jumping opens the shared batch card");
+
+  firstDetails.open = false;
+  parentDetails.open = false;
+  sharedDetails.open = false;
+  env.window.location.hash = "#pipeline-step-key-target%3a1";
+  const colonRow = new El("li", { class: "pipeline-step", id: "pipeline-step-key-target:1" });
+  const colonDetails = new El("details", { class: "pipeline-step-card" });
+  colonDetails.open = false;
+  colonRow.appendChild(colonDetails);
+  parentDetails.appendChild(colonRow);
+  fireWindow(env, "hashchange", {});
+  assert.equal(firstDetails.open, true, "a percent-encoded hash opens its target branch");
+  assert.equal(parentDetails.open, true, "a percent-encoded hash opens ancestor cards");
+  assert.equal(colonDetails.open, true, "a percent-encoded hash opens the target card");
 });

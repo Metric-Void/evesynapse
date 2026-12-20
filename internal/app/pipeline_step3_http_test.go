@@ -100,7 +100,10 @@ func step3Lines(t *testing.T, body string) []step3Line {
 		body = rest[len(row)+5:]
 		line := step3Line{Seconds: step3IntAfter(row, `data-pipeline-seconds="`), Values: url.Values{}}
 		if k := strings.Index(row, "pipeline-status is-"); k >= 0 {
-			line.Status, _, _ = strings.Cut(row[k+len("pipeline-status is-"):], `"`)
+			raw, _, _ := strings.Cut(row[k+len("pipeline-status is-"):], `"`)
+			if fields := strings.Fields(raw); len(fields) > 0 {
+				line.Status = fields[0]
+			}
 		}
 		lineForm := row
 		if k := strings.Index(row, `class="pipeline-line-form"`); k >= 0 {
@@ -587,5 +590,35 @@ func TestPipelineStep3HTTPGuards(t *testing.T) {
 	}
 	if calls := transport.calls.Load(); calls != 0 {
 		t.Fatalf("guard tests made %d outbound ESI calls", calls)
+	}
+}
+
+func TestPipelinePlanLineRedirectKeepsQueryBeforeFragment(t *testing.T) {
+	app, transport, userID, _ := step3Setup(t)
+	cookie := sessionCookie(t, app, userID, 0, "")
+	jobID := step3Create(t, app, cookie, userID, 1, "Redirect state", step3Rifter(1, 1))
+	for _, action := range []string{"start", "finish", "reset"} {
+		page := step3JobPage(t, app, cookie, jobID)
+		line := step3Lines(t, page)[0]
+		form := maps.Clone(line.Values)
+		form.Set("line_action", action)
+		form.Set("view", "plan")
+		form.Set("group_mode", "merged")
+		form.Set("plan_sort", "actionable")
+		req := httptest.NewRequest(http.MethodPost, "/industry/pipelines/", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		app.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: status %d, want 303, body %s", action, rec.Code, rec.Body.String())
+		}
+		want := fmt.Sprintf("/industry/pipelines/?job=%d&view=plan&group=merged&sort=actionable#pipeline-plan", jobID)
+		if got := rec.Header().Get("Location"); got != want {
+			t.Fatalf("%s redirect = %q, want %q", action, got, want)
+		}
+	}
+	if calls := transport.calls.Load(); calls != 0 {
+		t.Fatalf("redirect checks made %d outbound ESI calls", calls)
 	}
 }

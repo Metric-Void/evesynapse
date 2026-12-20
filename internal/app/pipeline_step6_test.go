@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -329,42 +330,91 @@ func step6Cells(rowHTML string) []string {
 	}
 }
 
+var (
+	step6PurchaseNum      = regexp.MustCompile(`(?s)<span class="pipeline-purchase-num[^"]*"[^>]*>(.*?)</span>`)
+	step6PurchaseEstimate = regexp.MustCompile(`(?s)<p class="pipeline-purchase-estimate">(.*?)</p>`)
+)
+
 func step6PurchaseRows(t *testing.T, body string) []step6Purchase {
 	t.Helper()
-	_, table, ok := strings.Cut(body, `class="mk-table pipeline-purchases"`)
+	_, panel, ok := strings.Cut(body, `id="pipeline-purchase"`)
 	if !ok {
-		t.Fatal("Purchase table missing")
+		t.Fatal("Purchase view missing")
 	}
-	table, _, ok = strings.Cut(table, "</table>")
-	if !ok {
-		t.Fatal("unterminated Purchase table")
-	}
-	_, table, ok = strings.Cut(table, "<tbody>")
-	if !ok {
-		t.Fatal("Purchase table body missing")
+	if end := strings.Index(panel, "</section>"); end >= 0 {
+		panel = panel[:end]
 	}
 	var rows []step6Purchase
+	rest := panel
 	for {
-		_, rest, ok := strings.Cut(table, `<tr data-search="`)
-		if !ok {
+		marker := strings.Index(rest, `class="pipeline-purchase-item"`)
+		if marker < 0 {
 			return rows
 		}
-		rawName, rest, ok := strings.Cut(rest, `"`)
-		if !ok {
-			t.Fatal("unterminated Purchase row name")
+		start := strings.LastIndex(rest[:marker], "<details")
+		if start < 0 {
+			t.Fatal("Purchase item has no enclosing details")
 		}
-		rowHTML, tail, ok := strings.Cut(rest, "</tr>")
-		if !ok {
-			t.Fatal("unterminated Purchase row")
+		block := rest[start:]
+		end := strings.Index(block, "</details>")
+		if end < 0 {
+			t.Fatal("unterminated Purchase item")
 		}
-		table = tail
-		cells := step6Cells(rowHTML)
-		if len(cells) != 7 {
-			t.Fatalf("Purchase row %q has %d cells, want 7", rawName, len(cells))
+		block = block[:end]
+		rest = rest[start+end+len("</details>"):]
+		_, summary, ok := strings.Cut(block, `<summary class="pipeline-purchase-row"`)
+		if !ok {
+			t.Fatal("Purchase summary missing")
+		}
+		_, summary, ok = strings.Cut(summary, ">")
+		if !ok {
+			t.Fatal("Purchase summary malformed")
+		}
+		summary, _, ok = strings.Cut(summary, "</summary>")
+		if !ok {
+			t.Fatal("Purchase summary unterminated")
+		}
+		name := ""
+		if _, after, ok := strings.Cut(summary, `<span class="pipeline-line-name">`); ok {
+			name, _, _ = strings.Cut(after, "</span>")
+			name = strings.TrimSpace(step3Text(name))
+		}
+		spans := step6PurchaseNum.FindAllStringSubmatch(summary, -1)
+		if len(spans) < 6 {
+			t.Fatalf("Purchase item %q numeric spans = %d, want at least 6", name, len(spans))
+		}
+		values := make([]string, len(spans))
+		for i, match := range spans {
+			values[i] = strings.TrimSpace(step3Text(match[1]))
+		}
+		netText := values[3]
+		fields := strings.Fields(netText)
+		quantity := "—"
+		if len(fields) > 0 {
+			quantity = fields[0]
+		}
+		science := "—"
+		if _, after, ok := strings.Cut(netText, "of which "); ok {
+			if f := strings.Fields(after); len(f) > 0 {
+				science = f[0]
+			}
+		}
+		perAttempt, average := "—", "—"
+		if match := step6PurchaseEstimate.FindStringSubmatch(block); len(match) == 2 {
+			text := strings.TrimSpace(step3Text(match[1]))
+			if before, after, ok := strings.Cut(text, " per attempt"); ok {
+				if f := strings.Fields(before); len(f) > 0 {
+					perAttempt = f[len(f)-1]
+				}
+				after = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(after), "·"))
+				if avg, _, ok := strings.Cut(after, " average"); ok {
+					average = strings.TrimSpace(avg)
+				}
+			}
 		}
 		rows = append(rows, step6Purchase{
-			Name: html.UnescapeString(rawName), Quantity: cells[1], Science: cells[2],
-			PerAttempt: cells[3], Average: cells[4], Unit: cells[5], Total: cells[6],
+			Name: html.UnescapeString(name), Quantity: quantity, Science: science,
+			PerAttempt: perAttempt, Average: average, Unit: values[4], Total: values[5],
 		})
 	}
 }

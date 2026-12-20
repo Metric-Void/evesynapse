@@ -120,7 +120,7 @@ func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
 		`needed at Site A`,
 		`pipeline-line-blockers`,
 		`Tritanium: buy 40`,
-		`pipeline-state is-blocked`,
+		`pipeline-plan-status-facts`,
 		`Blocked`,
 	} {
 		if !strings.Contains(html, want) {
@@ -160,8 +160,11 @@ func TestPlanProductWithoutInputsHasNoTooltipTrigger(t *testing.T) {
 		}}}},
 	}
 	html := renderPlanTooltipTemplate(t, v)
-	if strings.Contains(html, "data-pipeline-plan-tip-trigger") {
-		t.Fatal("a product with no inputs or blockers should not open an empty tooltip")
+	if strings.Contains(html, `class="pipeline-plan-product"`) {
+		t.Fatal("a product with no inputs or blockers should not open an empty product tooltip")
+	}
+	if !strings.Contains(html, `class="pipeline-status is-not_started pipeline-plan-status"`) {
+		t.Fatal("the manual status label remains a focusable status tooltip even without product inputs")
 	}
 	if !strings.Contains(html, "pipeline-line-name") {
 		t.Fatal("plain product name missing")
@@ -387,8 +390,18 @@ func TestPlanManyJobsAllocationsAndConversionStayCompact(t *testing.T) {
 		t.Fatalf("Plan status cell missing: %s", row)
 	}
 	statusCell := row[statusStart : statusStart+statusEnd]
-	if got := strings.Count(statusCell, "pipeline-badge"); got != 1 || !strings.Contains(statusCell, "Fits stock") {
-		t.Fatalf("Plan status cell should carry the terse Fits stock indicator: %s", statusCell)
+	if !strings.Contains(statusCell, `class="pipeline-status is-not_started pipeline-plan-status"`) ||
+		!strings.Contains(statusCell, `data-pipeline-plan-tip-trigger`) ||
+		!strings.Contains(statusCell, `aria-describedby="pipeline-plan-status-tip-intermediate:16667"`) {
+		t.Fatalf("Plan status cell should be one compact focusable label with a tooltip: %s", statusCell)
+	}
+	if strings.Contains(statusCell, "pipeline-badge") || strings.Contains(statusCell, "pipeline-state") {
+		t.Fatalf("Plan status cell should have no visible duplicate state chips: %s", statusCell)
+	}
+	for _, want := range []string{"Manual status", "Fits stock"} {
+		if !strings.Contains(statusCell, want) {
+			t.Fatalf("Plan status tooltip missing %q: %s", want, statusCell)
+		}
 	}
 
 	tooltipID := "pipeline-plan-tip-intermediate:16667"
@@ -487,27 +500,38 @@ func TestPlanConversionAloneOpensProductTooltip(t *testing.T) {
 	}
 }
 
-func TestPlanProductBadgesAvoidRepeatingCoveredStatus(t *testing.T) {
+func TestPlanStatusTooltipHoldsSecondaryFactsAndTimestamps(t *testing.T) {
 	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
-	line := func(key, name string, covered, stockCovered, shortened bool, state string) lineView {
-		return lineView{
+	line := func(key, name, status string, finished bool, covered, stockCovered, shortened bool, state string) lineView {
+		view := lineView{
 			GrossLine:   pipeline.GrossLine{StepKey: key, LineKey: "step", Signature: "sig-" + key, ProductID: 93001, Runs: 1, Output: 1, Seconds: 100},
 			DisplayName: name, DisplayProductID: 93002, Name: name, Kind: "blueprint", Split: "1",
-			Status: "not_started", State: state, Covered: covered, StockCovered: stockCovered, Shortened: shortened,
+			Status: status, State: state, Covered: covered, StockCovered: stockCovered, Shortened: shortened,
+			PlanToneText: "Started · stock short",
 		}
+		if status == "started" || status == "finished" {
+			started := time.Date(2026, 12, 20, 21, 24, 0, 0, time.UTC)
+			view.StartedAt = &started
+			if finished {
+				finishedAt := time.Date(2026, 12, 20, 22, 0, 0, 0, time.UTC)
+				view.FinishedAt = &finishedAt
+			}
+		}
+		return view
 	}
 	v := &view{
 		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
 		Progress: map[int64]progressSummary{5: {Total: 1}},
 		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{
-			line("intermediate:1", "Covered by incoming", true, false, false, "covered"),
-			line("intermediate:2", "Fits stock step", true, true, false, "covered"),
-			line("intermediate:3", "Shortened step", false, false, true, "blocked"),
-			line("intermediate:4", "Covered but finished", true, false, false, "finished"),
+			line("intermediate:1", "Incoming row", "not_started", false, true, false, false, "covered"),
+			line("intermediate:2", "Stock row", "not_started", false, false, true, false, "covered"),
+			line("intermediate:3", "Short row", "not_started", false, false, false, true, "blocked"),
+			line("intermediate:4", "Finished row", "finished", true, true, false, false, "finished"),
+			line("intermediate:5", "Started row", "started", false, true, false, false, "running"),
 		}}},
 	}
 	rendered := renderPlanTooltipTemplate(t, v)
-	productCells := make([][2]string, 0, 4)
+	rows := make([][2]string, 0, 5)
 	rest := rendered
 	for {
 		start := strings.Index(rest, `<tr class="pipeline-line"`)
@@ -534,29 +558,56 @@ func TestPlanProductBadgesAvoidRepeatingCoveredStatus(t *testing.T) {
 		if statusEnd < 0 {
 			t.Fatal("unterminated status cell")
 		}
-		productCells = append(productCells, [2]string{product, row[statusStart : statusStart+statusEnd]})
+		rows = append(rows, [2]string{product, row[statusStart : statusStart+statusEnd]})
 	}
-	if len(productCells) != 4 {
-		t.Fatalf("Plan rows = %d, want 4", len(productCells))
+	if len(rows) != 5 {
+		t.Fatalf("Plan rows = %d, want 5", len(rows))
 	}
-	for i, cells := range productCells {
+	for _, state := range []string{"covered", "blocked", "finished", "running"} {
+		if !strings.Contains(rendered, `data-pipeline-line-state="`+state+`"`) {
+			t.Fatalf("status sorting attribute for state %q missing", state)
+		}
+	}
+	for i, cells := range rows {
 		if strings.Contains(cells[0], "pipeline-badge") {
 			t.Fatalf("row %d product cell still carries a badge: %s", i, cells[0])
 		}
+		statusCell := cells[1]
+		hiddenAt := strings.Index(statusCell, `<span class="pipeline-plan-tip-content"`)
+		if hiddenAt < 0 {
+			t.Fatalf("row %d status cell missing its hidden tooltip: %s", i, statusCell)
+		}
+		visible := statusCell[:hiddenAt]
+		for _, gone := range []string{"pipeline-badge", "pipeline-state", "Running", "Covered", "Fits stock", "Shortened"} {
+			if strings.Contains(visible, gone) {
+				t.Fatalf("row %d status cell shows duplicate/secondary fact %q: %s", i, gone, visible)
+			}
+		}
+		if !strings.Contains(visible, "pipeline-plan-status") || !strings.Contains(visible, "data-pipeline-plan-tip-trigger") {
+			t.Fatalf("row %d status label is not a focusable tooltip trigger: %s", i, visible)
+		}
 	}
-	// Status already says Covered: no repeated Covered badge.
-	if !strings.Contains(productCells[0][1], ">Covered<") || strings.Count(productCells[0][1], "pipeline-badge") != 0 {
-		t.Fatalf("Covered-only row status indicators wrong: %s", productCells[0][1])
+	// State, finish/supply detail and timestamps live in the shared tooltip.
+	if !strings.Contains(rows[0][1], `<dt>State</dt><dd>Covered</dd>`) {
+		t.Fatalf("covered state missing from tooltip: %s", rows[0][1])
 	}
-	// Fits stock and Shortened are preserved in the Status cell.
-	if !strings.Contains(productCells[1][1], "Fits stock") || strings.Count(productCells[1][1], "pipeline-badge") != 1 {
-		t.Fatalf("Fits stock indicator wrong: %s", productCells[1][1])
+	if !strings.Contains(rows[1][1], "Fits stock: hangar stock alone covers this step") || strings.Contains(rows[1][1], "Shortened:") {
+		t.Fatalf("fits-stock tooltip wrong: %s", rows[1][1])
 	}
-	if !strings.Contains(productCells[2][1], "Shortened") || strings.Count(productCells[2][1], "pipeline-badge") != 1 {
-		t.Fatalf("Shortened indicator wrong: %s", productCells[2][1])
+	if !strings.Contains(rows[2][1], "Shortened: supply shortens this step") {
+		t.Fatalf("shortened tooltip wrong: %s", rows[2][1])
 	}
-	// When the state is not Covered, Status still carries the Covered indicator.
-	if !strings.Contains(productCells[3][1], ">Covered<") || strings.Count(productCells[3][1], "pipeline-badge") != 1 {
-		t.Fatalf("non-covered state lost its Covered indicator: %s", productCells[3][1])
+	if !strings.Contains(rows[3][1], "Covered: selected stock or incoming supply covers this step") ||
+		!strings.Contains(rows[3][1], `data-local-time="2026-12-20T21:24:00Z"`) ||
+		!strings.Contains(rows[3][1], `datetime="2026-12-20T22:00:00Z"`) ||
+		!strings.Contains(rows[3][1], `data-local-time="2026-12-20T22:00:00Z"`) {
+		t.Fatalf("finished tooltip timestamps/facts wrong: %s", rows[3][1])
+	}
+	// A started blue row with incoming-covered output has no green Covered badge.
+	if strings.Contains(rows[4][1], "pipeline-badge is-covered") ||
+		!strings.Contains(rows[4][1], `<dt>State</dt><dd>Running</dd>`) ||
+		!strings.Contains(rows[4][1], "Covered: selected stock or incoming supply covers this step") ||
+		!strings.Contains(rows[4][1], `data-local-time="2026-12-20T21:24:00Z"`) {
+		t.Fatalf("started covered row tooltip wrong: %s", rows[4][1])
 	}
 }

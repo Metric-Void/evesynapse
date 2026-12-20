@@ -1,0 +1,262 @@
+package pipelines
+
+import (
+	"html/template"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"evesynapse/internal/pipeline"
+)
+
+func preparationTestSteps() []stepView {
+	return []stepView{
+		{Step: pipeline.Step{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Rifter", DisplayName: "Rifter"},
+		{Step: pipeline.Step{Key: "target:2", TargetID: 2, ProductID: 11400, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Jaguar", DisplayName: "Jaguar"},
+	}
+}
+
+func TestPreparationTwoConsumersShareRemoteLotAsOneShipment(t *testing.T) {
+	steps := preparationTestSteps()
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 100, AllocatedHangar: 100, Allocated: 100,
+			Consumers: []pipeline.StepDemandQuantities{
+				{ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777, Requested: 40, AllocatedHangar: 40},
+				{ConsumerKey: "target:2", DestinationSiteID: 777, DestinationLocationID: 777, Requested: 60, AllocatedHangar: 60},
+			},
+		}},
+		Reservations: []pipeline.QueueReservation{
+			{StepKey: "", ConsumerKey: "target:1", TypeID: 34, Quantity: 40, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 5, DivisionID: 2, PriorJobID: 9},
+			{StepKey: "", ConsumerKey: "target:2", TypeID: 34, Quantity: 60, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, HangarID: 6, DivisionID: 3},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{{
+			TypeID: 34, LocationID: 888, Kind: pipeline.Hangar,
+			InitialQuantity: 100, UsedByJob: 100, RemainingQuantity: 0,
+		}},
+	}
+	names := map[int64]string{34: "Tritanium", 587: "Rifter", 11400: "Jaguar"}
+	locations := map[int64]string{777: "Factory", 888: "Station X"}
+	view := buildPreparationView(steps, projection, names, locations, map[int64]string{9: "Earlier Smelting"})
+	if len(view.Items) != 1 {
+		t.Fatalf("preparation items = %+v", view.Items)
+	}
+	item := view.Items[0]
+	if item.TypeID != 34 || item.Requested != 100 || item.AllocatedHangar != 100 ||
+		item.ToBuy != 0 || item.ToMake != 0 || item.TransferQuantity != 100 {
+		t.Fatalf("shared-lot item totals = %+v", item)
+	}
+	if len(item.Sites) != 1 {
+		t.Fatalf("shared-lot sites = %+v", item.Sites)
+	}
+	site := item.Sites[0]
+	if site.SiteName != "Factory" || site.Requested != 100 || site.StockHere != 0 ||
+		site.StockElsewhere != 100 || len(site.StockElsewhereAt) != 1 ||
+		site.StockElsewhereAt[0] != (stockLocationView{Location: "Station X", Quantity: 100}) {
+		t.Fatalf("shared-lot stock/site = %+v", site)
+	}
+	// One physical route and type for both consumers: the shipment quantity is
+	// the shared lot's 100 units, not 40+60 counted or rendered twice.
+	if len(site.Transfers) != 1 {
+		t.Fatalf("shared-lot transfers repeated = %+v", site.Transfers)
+	}
+	transfer := site.Transfers[0]
+	if transfer.Quantity != 100 || transfer.From != "Station X" || transfer.To != "Factory" ||
+		transfer.Status != "pending" || transfer.Timing != "available now" {
+		t.Fatalf("shared-lot transfer = %+v", transfer)
+	}
+	if len(transfer.Consumers) != 2 || transfer.Consumers[0] != "Jaguar" || transfer.Consumers[1] != "Rifter" {
+		t.Fatalf("shared-lot transfer consumers = %+v", transfer.Consumers)
+	}
+	if !strings.Contains(transfer.Detail, "division 2") || !strings.Contains(transfer.Detail, "division 3") ||
+		strings.Contains(transfer.Detail, "job #") || strings.Contains(transfer.Detail, "installer") {
+		t.Fatalf("shared-lot transfer detail = %q", transfer.Detail)
+	}
+	if len(site.EarlierJobs) != 1 || site.EarlierJobs[0].Name != "Earlier Smelting" || site.EarlierJobs[0].ID != 9 {
+		t.Fatalf("shared-lot earlier jobs = %+v", site.EarlierJobs)
+	}
+	if !strings.Contains(site.Status, "Transfer 100") || strings.Contains(site.Status, "Ready") {
+		t.Fatalf("shared-lot status = %q", site.Status)
+	}
+}
+
+func TestPreparationSiteMoveRemovesTransferButKeepsRequirement(t *testing.T) {
+	steps := preparationTestSteps()[:1]
+	names := map[int64]string{34: "Tritanium", 587: "Rifter"}
+	locations := map[int64]string{777: "Factory", 888: "Station X"}
+	base := func() *pipeline.JobProjection {
+		return &pipeline.JobProjection{
+			Bought: []pipeline.BoughtQuantities{{
+				TypeID: 34, Requested: 40, AllocatedHangar: 40, Allocated: 40,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+					Requested: 40, AllocatedHangar: 40,
+				}},
+			}},
+		}
+	}
+
+	remote := base()
+	remote.Reservations = []pipeline.QueueReservation{{
+		ConsumerKey: "target:1", TypeID: 34, Quantity: 40, SourceKind: pipeline.Hangar,
+		SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+		NeedsShipping: true, OwnerKind: "character", OwnerID: 1,
+	}}
+	remote.PoolBalances = []pipeline.QueuePoolBalance{{
+		TypeID: 34, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 40,
+		UsedByJob: 40, RemainingQuantity: 0,
+	}}
+	before := buildPreparationView(steps, remote, names, locations)
+	if len(before.Items) != 1 || len(before.Items[0].Sites) != 1 {
+		t.Fatalf("remote preparation = %+v", before.Items)
+	}
+	beforeSite := before.Items[0].Sites[0]
+	if beforeSite.Requested != 40 || beforeSite.StockHere != 0 || beforeSite.StockElsewhere != 40 ||
+		len(beforeSite.Transfers) != 1 || beforeSite.Transfers[0].Quantity != 40 {
+		t.Fatalf("remote site before move = %+v", beforeSite)
+	}
+
+	moved := base()
+	moved.Reservations = []pipeline.QueueReservation{{
+		ConsumerKey: "target:1", TypeID: 34, Quantity: 40, SourceKind: pipeline.Hangar,
+		SourceLocationID: 777, SourceSiteID: 777, DestinationSiteID: 777, DestinationLocationID: 777,
+		NeedsShipping: false, OwnerKind: "character", OwnerID: 1,
+	}}
+	moved.PoolBalances = []pipeline.QueuePoolBalance{{
+		TypeID: 34, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 40,
+		UsedByJob: 40, RemainingQuantity: 0,
+	}}
+	after := buildPreparationView(steps, moved, names, locations)
+	if len(after.Items) != 1 || len(after.Items[0].Sites) != 1 {
+		t.Fatalf("moved preparation = %+v", after.Items)
+	}
+	afterSite := after.Items[0].Sites[0]
+	if afterSite.Requested != 40 || afterSite.ToBuy != 0 || afterSite.ToMake != 0 {
+		t.Fatalf("moved requirement changed: %+v", afterSite)
+	}
+	if afterSite.StockHere != 40 || afterSite.StockElsewhere != 0 ||
+		len(afterSite.Transfers) != 0 || after.Items[0].TransferQuantity != 0 {
+		t.Fatalf("moved stock still requests shipment: %+v", afterSite)
+	}
+	if !strings.Contains(afterSite.Status, "Ready") || strings.Contains(afterSite.Status, "Transfer") ||
+		strings.Contains(afterSite.Status, "Shortage") {
+		t.Fatalf("moved site status = %q", afterSite.Status)
+	}
+}
+
+func TestStep10PreparationTemplateItemSiteDrillDownConcurrentAndConversion(t *testing.T) {
+	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	steps := preparationTestSteps()[:1]
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 100, AllocatedHangar: 25, AllocatedIncoming: 30, Allocated: 55, Remaining: 45,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+				Requested: 100, AllocatedHangar: 25, AllocatedIncoming: 30, Remaining: 45,
+			}},
+		}},
+		Reservations: []pipeline.QueueReservation{
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 25, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2,
+				Converted: true, Category: pipeline.ReprocessingScrap,
+				SourceLots: []pipeline.StockConversionSource{{LotID: 1, Quantity: 50}}, PriorJobID: 9},
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 30, SourceKind: pipeline.Production,
+				SourceLocationID: 777, DestinationSiteID: 777, DestinationLocationID: 777,
+				Evidence: []pipeline.SupplyEvidence{{JobID: 55, InstallerID: 7, Status: "active", EndDate: t1}},
+				ETA:      t1},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{{
+			TypeID: 34, LocationID: 888, Kind: pipeline.Hangar,
+			InitialQuantity: 25, UsedByJob: 25, RemainingQuantity: 0,
+		}},
+	}
+	names := map[int64]string{34: "Tritanium", 587: "Rifter"}
+	locations := map[int64]string{777: "Factory", 888: "Station X"}
+	prep := buildPreparationView(steps, projection, names, locations, map[int64]string{9: "Earlier Smelting"})
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 {
+		t.Fatalf("template preparation model = %+v", prep.Items)
+	}
+	site := prep.Items[0].Sites[0]
+	for _, want := range []string{"Shortage: buy 45", "Future delivery 30", "Transfer 25"} {
+		if !strings.Contains(site.Status, want) {
+			t.Fatalf("concurrent site status %q missing %q", site.Status, want)
+		}
+	}
+	if len(site.Inbound) != 1 || site.Inbound[0].Quantity != 30 || site.Inbound[0].Reason != "future delivery" ||
+		site.Inbound[0].Status != "active" || !strings.Contains(site.Inbound[0].Timing, "2026-12-21 10:00") {
+		t.Fatalf("future inbound = %+v", site.Inbound)
+	}
+	if len(site.Transfers) != 1 || site.Transfers[0].Quantity != 25 ||
+		!strings.Contains(site.Transfers[0].Conversion, "processed stock") ||
+		!strings.Contains(site.Transfers[0].Conversion, "scrap") ||
+		!strings.Contains(site.Transfers[0].Conversion, "50 raw") {
+		t.Fatalf("converted transfer = %+v", site.Transfers)
+	}
+	if len(site.EarlierJobs) != 1 || site.EarlierJobs[0].Name != "Earlier Smelting" {
+		t.Fatalf("earlier jobs = %+v", site.EarlierJobs)
+	}
+
+	raw, err := os.ReadFile("../templates/pipelines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
+		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
+		"geo":         func(prefix string, v int) string { return prefix },
+		"sectiontabs": func(any) template.HTML { return "" },
+	}).Parse(string(raw)))
+	v := &view{
+		View: "preparation", Revision: 4,
+		Selected:    pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}},
+		Preparation: prep,
+	}
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`id="pipeline-preparation"`, `<details class="pipeline-prep-item"`,
+		"Tritanium", "Factory", "Station X", "Stock here", "Elsewhere",
+		"Earlier Smelting", `href="/industry/pipelines/?job=9&amp;view=preparation"`,
+		"Shortage: buy 45", "Transfer 25", "Future delivery 30",
+		"processed stock", "scrap", "50 raw", "2026-12-21 10:00 UTC", "active",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("preparation template missing %q", want)
+		}
+	}
+	for _, gone := range []string{"#55", "installer 7", "job #9", "JobID"} {
+		if strings.Contains(html, gone) {
+			t.Fatalf("preparation template leaked job/installer id %q", gone)
+		}
+	}
+	// The filter works from data-search on both the item details and its
+	// consuming-site row, so matching transfer/future/conversion fields keep
+	// the details and the matching row visible.
+	for _, marker := range []string{
+		`<details class="pipeline-prep-item" data-search="`,
+		`<tr class="pipeline-preparation-row" data-search="`,
+	} {
+		_, after, ok := strings.Cut(html, marker)
+		if !ok {
+			t.Fatalf("preparation template missing search marker %q", marker)
+		}
+		search, _, _ := strings.Cut(after, `"`)
+		for _, want := range []string{
+			"Tritanium", "Factory", "Station X", "processed stock", "scrap",
+			"2026-12-21 10:00", "Earlier Smelting", "Shortage: buy 45", "Transfer 25",
+		} {
+			if !strings.Contains(search, want) {
+				t.Fatalf("preparation data-search %q missing %q", search, want)
+			}
+		}
+	}
+}

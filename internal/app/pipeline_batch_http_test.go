@@ -47,6 +47,7 @@ func seedPipelineBatchSDE(t *testing.T, app *Application) {
 
 type pipelineBatchStepRow struct {
 	Name, Split, Stock, Status string
+	Needed, Startable          int64
 	Output, Seconds            int64
 	Form                       url.Values
 }
@@ -95,6 +96,29 @@ func pipelineBatchStepRows(t *testing.T, body string) []pipelineBatchStepRow {
 		if len(splitFields) == 0 || len(stockFields) == 0 || len(timeFields) == 0 {
 			t.Fatalf("step row %q cells = %v", name, cells)
 		}
+		var needed, startable int64 = -1, -1
+		for i, field := range splitFields {
+			if i == 0 {
+				continue
+			}
+			switch strings.Trim(field, "·") {
+			case "needed":
+				value, err := strconv.ParseInt(splitFields[i-1], 10, 64)
+				if err != nil {
+					t.Fatalf("step row %q needed value %q: %v", name, splitFields[i-1], err)
+				}
+				needed = value
+			case "startable":
+				value, err := strconv.ParseInt(splitFields[i-1], 10, 64)
+				if err != nil {
+					t.Fatalf("step row %q startable value %q: %v", name, splitFields[i-1], err)
+				}
+				startable = value
+			}
+		}
+		if needed < 0 || startable < 0 {
+			t.Fatalf("step row %q Runs cell lacks needed/startable figures: %q", name, cells[1])
+		}
 		stock := stockFields[0]
 		if stock != "(0/0)" {
 			t.Fatalf("step row %q stock = %q, want (0/0) for this unsupplied fixture", name, stock)
@@ -105,7 +129,10 @@ func pipelineBatchStepRows(t *testing.T, body string) []pipelineBatchStepRow {
 		}
 		status := ""
 		if _, statusHTML, ok := strings.Cut(row, `pipeline-status is-`); ok {
-			status, _, _ = strings.Cut(statusHTML, `"`)
+			raw, _, _ := strings.Cut(statusHTML, `"`)
+			if fields := strings.Fields(raw); len(fields) > 0 {
+				status = fields[0]
+			}
 		}
 		lineForm := row
 		if k := strings.Index(row, `class="pipeline-line-form"`); k >= 0 {
@@ -131,7 +158,7 @@ func pipelineBatchStepRows(t *testing.T, body string) []pipelineBatchStepRow {
 		form.Set("view", "plan")
 		out = append(out, pipelineBatchStepRow{
 			Name: name, Split: splitFields[0], Stock: stock, Status: status,
-			Seconds: seconds, Form: form,
+			Needed: needed, Startable: startable, Seconds: seconds, Form: form,
 		})
 	}
 }
@@ -160,6 +187,9 @@ func pipelineBatchProgress(t *testing.T, body string, finished, total, percent, 
 
 func pipelineBatchCheckPlanShape(t *testing.T, body string) []pipelineBatchStepRow {
 	t.Helper()
+	if !strings.Contains(body, "<th>Runs</th>") || strings.Contains(body, "Suggested split") {
+		t.Fatal("plan column header is Runs, not Suggested split")
+	}
 	rows := pipelineBatchStepRows(t, body)
 	if len(rows) != 3 {
 		t.Fatalf("plan step rows = %d, want 3: %+v", len(rows), rows)
@@ -208,6 +238,10 @@ func pipelineBatchCheckStepRows(t *testing.T, body string, layout pipeline.Layou
 		}
 		byStepKey[line.StepKey] = line
 	}
+	stepNeeds := make(map[string]int64, len(layout.Steps))
+	for _, step := range layout.Steps {
+		stepNeeds[step.Key] = step.Need
+	}
 	for _, row := range rows {
 		w, ok := want[row.Name]
 		if !ok {
@@ -220,6 +254,12 @@ func pipelineBatchCheckStepRows(t *testing.T, body string, layout pipeline.Layou
 		if row.Split != w.split || line.Output != w.output || row.Seconds != w.seconds || row.Status != w.status {
 			t.Errorf("row %q = {split:%q stock:%q output:%d seconds:%d status:%q}, want %+v",
 				row.Name, row.Split, row.Stock, line.Output, row.Seconds, row.Status, w)
+		}
+		if row.Needed != stepNeeds[row.Form.Get("step_key")] {
+			t.Errorf("row %q needed = %d, want %d", row.Name, row.Needed, stepNeeds[row.Form.Get("step_key")])
+		}
+		if row.Startable != 0 {
+			t.Errorf("row %q startable = %d, want 0 for the unsupplied fixture", row.Name, row.Startable)
 		}
 	}
 	return rows

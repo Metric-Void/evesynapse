@@ -25,9 +25,13 @@ type inputView struct {
 	DestinationID       int64
 	DestinationName     string
 	ProducerIndex       int
+	ProducerShared      bool
 	LiveQuantity        int64
 	LiveKnown           bool
 	Blocker             string
+	// Stored market facts for Breakdown display only. Missing data reads
+	// Unavailable and is never counted as zero.
+	Price, Value, Volume string
 }
 
 type provenanceView struct {
@@ -82,6 +86,18 @@ type stepView struct {
 	Blockers          []string
 	Provenance        []provenanceView
 	Jobs              []jobEvidenceView
+	// Step 10 Breakdown tree facts. Shared marks a batch consumed more than
+	// once or by more than one target; Search carries descendant names so a
+	// parent step stays visible when a child matches the filter.
+	Shared        bool
+	ConsumerCount int
+	Search        string
+	Price         string
+	Value         string
+	Volume        string
+	UnitVolume    string
+	PriceKnown    bool
+	VolumeKnown   bool
 }
 
 // conversionView describes an unrefined reaction step: the raw formula that
@@ -702,9 +718,17 @@ func buildStepViews(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, over
 	views := make([]stepView, len(layout.Steps))
 	byKey := make(map[string]int, len(layout.Steps))
 	conversions := buildConversionViews(layout.Steps, names)
+	consumerCounts := make(map[string]int)
+	for _, edge := range layout.Edges {
+		if !edge.Science && edge.ProducerKey != "" {
+			consumerCounts[edge.ProducerKey]++
+		}
+	}
 	for i, step := range layout.Steps {
 		views[i] = stepView{Step: step, Name: displayName(names, step.ProductID), Conversion: conversions[step.Key]}
 		views[i].DisplayName, views[i].DisplayProductID = rawRowIdentity(step.ProductID, views[i].Name, views[i].Conversion)
+		views[i].ConsumerCount = consumerCounts[step.Key]
+		views[i].Shared = len(step.TargetIDs) > 1 || views[i].ConsumerCount > 1
 		byKey[step.Key] = i
 		if step.Kind == "blueprint" {
 			options, ok := originCache[step.RecipeID]
