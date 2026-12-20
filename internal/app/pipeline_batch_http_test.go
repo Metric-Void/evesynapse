@@ -46,9 +46,9 @@ func seedPipelineBatchSDE(t *testing.T, app *Application) {
 }
 
 type pipelineBatchStepRow struct {
-	Name, Split, Status string
-	Output, Seconds     int64
-	Form                url.Values
+	Name, Split, Stock, Status string
+	Output, Seconds            int64
+	Form                       url.Values
 }
 
 func pipelineBatchCells(row string) []string {
@@ -90,14 +90,14 @@ func pipelineBatchStepRows(t *testing.T, body string) []pipelineBatchStepRow {
 			t.Fatalf("step row name=%q cells=%v", name, cells)
 		}
 		splitFields := strings.Fields(cells[1])
-		outFields := strings.Fields(cells[2])
+		stockFields := strings.Fields(cells[2])
 		timeFields := strings.Fields(cells[3])
-		if len(splitFields) == 0 || len(outFields) == 0 || len(timeFields) == 0 {
+		if len(splitFields) == 0 || len(stockFields) == 0 || len(timeFields) == 0 {
 			t.Fatalf("step row %q cells = %v", name, cells)
 		}
-		output, err := strconv.ParseInt(outFields[0], 10, 64)
-		if err != nil {
-			t.Fatalf("step row %q output %q: %v", name, outFields[0], err)
+		stock := stockFields[0]
+		if stock != "(0/0)" {
+			t.Fatalf("step row %q stock = %q, want (0/0) for this unsupplied fixture", name, stock)
 		}
 		seconds, err := strconv.ParseInt(timeFields[0], 10, 64)
 		if err != nil {
@@ -130,8 +130,8 @@ func pipelineBatchStepRows(t *testing.T, body string) []pipelineBatchStepRow {
 		}
 		form.Set("view", "plan")
 		out = append(out, pipelineBatchStepRow{
-			Name: name, Split: splitFields[0], Status: status,
-			Output: output, Seconds: seconds, Form: form,
+			Name: name, Split: splitFields[0], Stock: stock, Status: status,
+			Seconds: seconds, Form: form,
 		})
 	}
 }
@@ -217,9 +217,9 @@ func pipelineBatchCheckStepRows(t *testing.T, body string, layout pipeline.Layou
 		if !ok || row.Form.Get("signature") != line.Signature {
 			t.Fatalf("row %q does not match StepProgressLines: row=%+v step=%+v", row.Name, row.Form, line)
 		}
-		if row.Split != w.split || row.Output != w.output || row.Seconds != w.seconds || row.Status != w.status {
-			t.Errorf("row %q = {split:%q output:%d seconds:%d status:%q}, want %+v",
-				row.Name, row.Split, row.Output, row.Seconds, row.Status, w)
+		if row.Split != w.split || line.Output != w.output || row.Seconds != w.seconds || row.Status != w.status {
+			t.Errorf("row %q = {split:%q stock:%q output:%d seconds:%d status:%q}, want %+v",
+				row.Name, row.Split, row.Stock, line.Output, row.Seconds, row.Status, w)
 		}
 	}
 	return rows

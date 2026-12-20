@@ -49,10 +49,11 @@
 .pipeline-status { display: inline-block; padding: .1rem .45rem; border: 1px solid var(--border, #454b55); border-radius: 1rem; font-size: .75rem; white-space: nowrap; }
 .pipeline-status.is-started { border-color: var(--gold); color: var(--gold); }
 .pipeline-status.is-finished { border-color: var(--kept, #2fbf9a); color: var(--kept, #2fbf9a); }
-.pipeline-line-form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 16rem; }
+.pipeline-line-form { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .35rem; min-width: 0; }
 .pipeline-line-form input[type="text"] { flex: 1 1 9rem; min-width: 0; }
-.pipeline-line-actions { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
-.pipeline-line-actions .btn { padding: .25rem .5rem; }
+.pipeline-line-actions { display: inline-flex; flex-wrap: nowrap; gap: .25rem; }
+.pipeline-line-actions .btn { padding: .25rem .5rem; white-space: nowrap; }
+.pipeline-line-progress { width: 1%; white-space: nowrap; }
 .pipeline-source { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 14rem; }
 .pipeline-source label { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .pipeline-source input[type="checkbox"] { margin: 0; }
@@ -305,11 +306,15 @@
    quantities and blockers live in a hidden span that the script moves
    into one fixed-position panel outside the table scroll wrapper, so
    the panel is never clipped and is clamped to the viewport. */
-.pipeline-plan-product {
+.pipeline-plan-product, .pipeline-plan-stock {
   display: inline-flex; align-items: center; gap: .35rem; vertical-align: middle;
   margin: 0; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; line-height: inherit; text-align: left; cursor: help;
 }
+.pipeline-plan-stock { font-variant-numeric: tabular-nums; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: .18em; }
+.pipeline-plan-stock:hover, .pipeline-plan-stock:focus-visible { text-decoration-color: currentColor; }
+.pipeline-plan-stock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
+.pipeline-line-stock { white-space: nowrap; }
 .pipeline-plan-product .pipeline-line-name {
   text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: .18em;
@@ -344,6 +349,13 @@
 .pipeline-plan-tip .pipeline-step-inputs li { align-items: center; overflow-wrap: anywhere; }
 .pipeline-plan-tip .pipeline-step-inputs img { flex: none; }
 .pipeline-plan-tip .pipeline-line-blockers { margin: .45rem 0 0; padding-top: .35rem; border-top: 1px solid var(--border, #454b55); }
+.pipeline-plan-stock-breakdown { display: grid; gap: .3rem; margin-top: .15rem; }
+.pipeline-plan-stock-heading { color: var(--muted); font-size: var(--fs-2xs, .7rem); text-transform: uppercase; letter-spacing: .06em; }
+.pipeline-plan-stock-heading + .pipeline-plan-stock-list { margin-top: -.1rem; }
+.pipeline-plan-stock-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .15rem; }
+.pipeline-plan-stock-list li { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; overflow-wrap: anywhere; }
+.pipeline-plan-stock-list li span:first-child { min-width: 0; }
+.pipeline-plan-stock-list .pipeline-step-qty { flex: none; }
 .pipeline-plan-tip a { color: var(--accent); }
 @media (max-width: 700px) {
   .pipeline-plan-tip { width: min(22rem, calc(100vw - .75rem)); }

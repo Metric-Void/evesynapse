@@ -105,6 +105,60 @@ func inputDestinationName(step pipeline.Step, stepSites map[string]string) strin
 	return "location unknown"
 }
 
+// queueProductStock reads available selected supply for one logical product
+// from the projection's pool balances before this job's own reservations:
+// InitialQuantity-PriorUsed, grouped by physical location and kind. Pools are
+// included even when this job needs none of them (including Build new jobs),
+// and unknown/synthetic locations stay visible as "location unknown".
+func queueProductStock(balances []pipeline.QueuePoolBalance, productID int64, locations map[int64]string) stockView {
+	view := stockView{Known: true}
+	if productID <= 0 {
+		return view
+	}
+	type poolKey struct {
+		locationID int64
+		kind       pipeline.SupplyKind
+	}
+	byKey := map[poolKey]int64{}
+	var keys []poolKey
+	for _, balance := range balances {
+		if balance.TypeID != productID || (balance.Kind != pipeline.Hangar && balance.Kind != pipeline.Production) {
+			continue
+		}
+		available := balance.InitialQuantity - balance.PriorUsed
+		if available <= 0 {
+			continue
+		}
+		key := poolKey{locationID: balance.LocationID, kind: balance.Kind}
+		if _, exists := byKey[key]; !exists {
+			keys = append(keys, key)
+		}
+		byKey[key] += available
+	}
+	sort.SliceStable(keys, func(i, j int) bool {
+		li := locationLabel(keys[i].locationID, locations)
+		lj := locationLabel(keys[j].locationID, locations)
+		if li != lj {
+			return li < lj
+		}
+		if keys[i].locationID != keys[j].locationID {
+			return keys[i].locationID < keys[j].locationID
+		}
+		return keys[i].kind < keys[j].kind
+	})
+	for _, key := range keys {
+		row := stockLocationView{Location: locationLabel(key.locationID, locations), Quantity: byKey[key]}
+		if key.kind == pipeline.Hangar {
+			view.OnHand += row.Quantity
+			view.OnHandLocations = append(view.OnHandLocations, row)
+		} else {
+			view.Incoming += row.Quantity
+			view.IncomingLocations = append(view.IncomingLocations, row)
+		}
+	}
+	return view
+}
+
 // applyQueuePlanData overlays actual queue-projection quantities, eligibility
 // and reservations onto gross logical step rows. It never invents allocations
 // from the raw supply pool: without a projection the gross rows stay gross.
@@ -140,6 +194,9 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 
 	for i := range lines {
 		line := &lines[i]
+		// Stock follows the logical product, not the raw display identity an
+		// unrefined route shows, so converted normal-product pools stay exact.
+		line.Stock = queueProductStock(projection.PoolBalances, line.ProductID, locations)
 		step := grossSteps[line.StepKey]
 		if step.Key == "" {
 			step = pipeline.Step{Key: line.StepKey, ProductID: line.ProductID, Runs: line.Runs, Output: line.Output, Seconds: line.Seconds}

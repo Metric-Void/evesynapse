@@ -1455,14 +1455,14 @@
   }
 }());
 
-// --- Plan product ingredients tooltip ------------------------------
-// The Plan row shows only its product icon and name; hovering, focusing
-// or tapping either opens one shared fixed-position panel with the
-// hidden ingredient list, quantities and blockers. The panel lives on
-// body, so the table's scroll wrapper cannot clip it, and it is clamped
-// to the viewport. Escape, tapping outside, the close button or a scroll
-// dismisses it. An AJAX panel swap removes the trigger, which closes any
-// panel left open.
+// --- Plan product and stock tooltips -------------------------------
+// The Plan row shows only its product icon/name and stock quantity;
+// hovering, focusing or tapping either opens one shared fixed-position
+// panel with that trigger's hidden content (ingredients/blockers or the
+// stock breakdown by location). The panel lives on body, so the table's
+// scroll wrapper cannot clip it, and it is clamped to the viewport.
+// Escape, tapping outside, the close button or a scroll dismisses it. An
+// AJAX panel swap removes the trigger, which closes any panel left open.
 (function () {
   "use strict";
   if (typeof document === "undefined" || !document.addEventListener) return;
@@ -1508,7 +1508,7 @@
     panelClose = document.createElement("button");
     panelClose.type = "button";
     panelClose.className = "pipeline-plan-tip-close";
-    panelClose.setAttribute("aria-label", "Close ingredients");
+    panelClose.setAttribute("aria-label", "Close tooltip");
     panelClose.textContent = "\u00d7";
     panelBody = document.createElement("div");
     panelBody.className = "pipeline-plan-tip-body";

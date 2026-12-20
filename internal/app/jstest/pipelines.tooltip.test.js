@@ -266,3 +266,54 @@ test("a replaced trigger in the new panel opens the same shared panel", function
   assert.equal(env.panel(), tip, "one shared panel is reused across swaps");
   assert.equal(tip.hidden, false);
 });
+
+test("stock and ingredient triggers share one panel without leaking content", function () {
+  const env = install();
+  const stockTrigger = new Node("button", env.doc);
+  stockTrigger.setAttribute("data-pipeline-plan-tip-trigger", "");
+  stockTrigger.setAttribute("aria-describedby", "pipeline-plan-stock-tip-key");
+  const stockSource = new Node("span", env.doc);
+  stockSource.setAttribute("id", "pipeline-plan-stock-tip-key");
+  stockSource.setAttribute("class", "pipeline-plan-tip-content");
+  stockSource.hidden = true;
+  const stockTitle = new Node("strong", env.doc);
+  stockTitle.className = "pipeline-plan-tip-title";
+  stockTitle.textContent = "Module stock";
+  const heading = new Node("span", env.doc);
+  heading.className = "pipeline-plan-stock-heading";
+  heading.textContent = "Selected on-hand · 70";
+  const location = new Node("li", env.doc);
+  location.textContent = "Home Raitaru 70";
+  const list = new Node("ul", env.doc);
+  list.className = "pipeline-plan-stock-list";
+  list.appendChild(location);
+  stockSource.appendChild(stockTitle);
+  stockSource.appendChild(heading);
+  stockSource.appendChild(list);
+  const stockRow = new Node("tr", env.doc);
+  const stockCell = new Node("td", env.doc);
+  stockCell.appendChild(stockTrigger);
+  stockCell.appendChild(stockSource);
+  stockRow.appendChild(stockCell);
+  env.doc.body.appendChild(stockRow);
+
+  env.dispatchOn(env.trigger, "mouseover");
+  const tip = env.panel();
+  assert.ok(tip && tip.hidden === false, "hover opens the shared panel");
+  assert.match(tip.textContent, /Tritanium 100 left 40/);
+  assert.doesNotMatch(tip.textContent, /Selected on-hand/);
+
+  env.dispatchOn(stockTrigger, "mouseover");
+  assert.equal(env.panel(), tip, "the same fixed panel is reused");
+  assert.match(tip.textContent, /Selected on-hand · 70/);
+  assert.match(tip.textContent, /Home Raitaru 70/);
+  assert.doesNotMatch(tip.textContent, /Tritanium/);
+  assert.doesNotMatch(tip.textContent, /buy 40/);
+
+  env.dispatchOn(env.trigger, "focusin");
+  assert.match(tip.textContent, /Tritanium 100 left 40/, "focusing the ingredient trigger swaps the content back");
+  assert.doesNotMatch(tip.textContent, /Selected on-hand/);
+  env.dispatchOn(stockTrigger, "focusin");
+  assert.match(tip.textContent, /Selected on-hand · 70/, "focusing the stock trigger shows only stock");
+  assert.doesNotMatch(tip.textContent, /Tritanium/);
+});

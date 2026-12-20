@@ -39,6 +39,26 @@ type progressSummary struct {
 	Unavailable                       bool
 }
 
+// stockLocationView is one available selected supply pool grouped by
+// physical location for the Plan's stock breakdown. Location is already the
+// resolved stored name, or "location unknown" for synthetic/unresolved IDs.
+type stockLocationView struct {
+	Location string
+	Quantity int64
+}
+
+// stockView is the selected supply available to this product before this
+// job's own reservations: physical on-hand and unfinished ESI incoming
+// output, each split by physical location. Known is false only when the
+// queue projection itself is unavailable.
+type stockView struct {
+	Known             bool
+	OnHand            int64
+	Incoming          int64
+	OnHandLocations   []stockLocationView
+	IncomingLocations []stockLocationView
+}
+
 type lineView struct {
 	pipeline.GrossLine
 	Name, Status, Note string
@@ -70,6 +90,7 @@ type lineView struct {
 	Blockers                                      []string
 	Provenance                                    []provenanceView
 	Jobs                                          []jobEvidenceView
+	Stock                                         stockView
 }
 
 type lineGroup struct {
@@ -379,10 +400,20 @@ func (p page) queueLocationNames(ctx context.Context, tx pgx.Tx, projection *pip
 		}
 	}
 	for _, facility := range facilities {
-		if facility.ID > 0 && strings.TrimSpace(facility.Name) != "" {
-			out[facility.ID] = facility.Name
+		name := strings.TrimSpace(facility.Name)
+		if facility.ID > 0 && name != "" {
+			out[facility.ID] = name
 		}
 		add(facility.ID)
+		// A pool's LocationID is the physical station/structure, which may
+		// differ from the saved facility row ID. Keep the stored facility
+		// name as a fallback when no station/structure name is cached.
+		if facility.StructureID.Valid && facility.StructureID.Int64 > 0 {
+			if name != "" {
+				out[facility.StructureID.Int64] = name
+			}
+			add(facility.StructureID.Int64)
+		}
 	}
 	if projection != nil {
 		for _, layout := range []pipeline.Layout{projection.Gross, projection.StockOnly, projection.Live} {
@@ -402,6 +433,12 @@ func (p page) queueLocationNames(ctx context.Context, tx pgx.Tx, projection *pip
 			add(reservation.SourceSiteID)
 			add(reservation.DestinationLocationID)
 			add(reservation.DestinationSiteID)
+		}
+		// Stock breakdowns read every pool balance, including pools no
+		// step or reservation touches (unused stock/incoming), so their
+		// stored names must resolve in the same query.
+		for _, balance := range projection.PoolBalances {
+			add(balance.LocationID)
 		}
 	}
 	if len(ids) == 0 {

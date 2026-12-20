@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"database/sql"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -479,10 +480,137 @@ func TestRequestedPlanGroupAndSort(t *testing.T) {
 	}
 }
 
+func stockTestLine(stepKey string, productID, displayID int64, name, displayName string) lineView {
+	return lineView{
+		GrossLine: pipeline.GrossLine{
+			StepKey: stepKey, LineKey: "step", Signature: "sig", ProductID: productID,
+			Runs: 1, Output: 10, Seconds: 100,
+		},
+		Name: name, DisplayName: displayName, DisplayProductID: displayID,
+		Kind: "blueprint", Split: "1", Status: "not_started",
+	}
+}
+
+func TestApplyQueuePlanDataStockUsesAvailablePoolBalancesByLocation(t *testing.T) {
+	gross := pipeline.Layout{
+		Steps: []pipeline.Step{{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Runs: 1, Output: 10, Site: pipeline.Site{ID: 777}}},
+		Lines: []pipeline.GrossLine{{StepKey: "target:1", LineKey: "slot:0", ProductID: 587, TargetID: 1, Runs: 1, Output: 10, Seconds: 100}},
+	}
+	unknownLoc := int64(8_000_000_000_000_000_007)
+	projection := &pipeline.JobProjection{
+		JobID: 1, Mode: pipeline.ProjectionModeBuildNew,
+		Gross: gross,
+		Steps: map[string]pipeline.StepProjection{
+			"target:1": {StepKey: "target:1", ProductID: 587, SiteID: 777, LocationID: 777,
+				// Build new needs none of the hangar stock for its root; the
+				// available quantity must still show it.
+				Live: pipeline.StepSupplyQuantities{Requested: 10, Remaining: 10, Runs: 1, Output: 10}},
+			// A later line with no step projection still shows its own stock.
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{
+			// Initial 100 - PriorUsed 30 = 70 available, even though this job
+			// uses 20 and 50 remains. RemainingQuantity must not be used.
+			{TypeID: 587, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 100, PriorUsed: 30, UsedByJob: 20, RemainingQuantity: 50},
+			{TypeID: 587, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 25, PriorUsed: 0, UsedByJob: 5, RemainingQuantity: 20},
+			{TypeID: 587, LocationID: 999, Kind: pipeline.Production, InitialQuantity: 40, PriorUsed: 15, UsedByJob: 10, RemainingQuantity: 15},
+			{TypeID: 587, LocationID: unknownLoc, Kind: pipeline.Production, InitialQuantity: 12, PriorUsed: 2, UsedByJob: 0, RemainingQuantity: 10},
+			// Another product at the same locations must not leak into 587.
+			{TypeID: 11400, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 500},
+			// A product this job does not need at all still reports all
+			// selected supply in a Build new job.
+			{TypeID: 11400, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 33, UsedByJob: 0, RemainingQuantity: 33},
+		},
+	}
+	locations := map[int64]string{777: "Home Raitaru", 888: "Station X", 999: "Station Y"}
+	lines := []lineView{
+		stockTestLine("target:1", 587, 587, "Rifter", "Rifter"),
+		stockTestLine("unrelated:2", 11400, 11400, "Jaguar", "Jaguar"),
+	}
+	applyQueuePlanData(lines, projection, map[int64]string{587: "Rifter", 11400: "Jaguar"}, locations)
+
+	stock := lines[0].Stock
+	if !stock.Known || stock.OnHand != 95 || stock.Incoming != 35 {
+		t.Fatalf("available stock = %+v, want on-hand 95 incoming 35", stock)
+	}
+	if len(stock.OnHandLocations) != 2 || stock.OnHandLocations[0] != (stockLocationView{"Home Raitaru", 70}) ||
+		stock.OnHandLocations[1] != (stockLocationView{"Station X", 25}) {
+		t.Fatalf("on-hand locations = %+v", stock.OnHandLocations)
+	}
+	if len(stock.IncomingLocations) != 2 || stock.IncomingLocations[0] != (stockLocationView{"Station Y", 25}) ||
+		stock.IncomingLocations[1] != (stockLocationView{"location unknown", 10}) {
+		t.Fatalf("incoming locations = %+v", stock.IncomingLocations)
+	}
+
+	// Even a product absent from Steps and unused by this job shows every
+	// available quantity from the pool balances.
+	other := lines[1].Stock
+	if !other.Known || other.OnHand != 533 || other.Incoming != 0 {
+		t.Fatalf("unused product stock = %+v", other)
+	}
+
+	// Known empty is a real answer: (Known true, totals zero, no locations).
+	emptyProjection := &pipeline.JobProjection{
+		Steps: map[string]pipeline.StepProjection{}, PoolBalances: []pipeline.QueuePoolBalance{
+			{TypeID: 11400, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 1},
+		},
+	}
+	empty := []lineView{stockTestLine("target:3", 587, 587, "Rifter", "Rifter")}
+	applyQueuePlanData(empty, emptyProjection, map[int64]string{587: "Rifter"}, locations)
+	if !empty[0].Stock.Known || empty[0].Stock.OnHand != 0 || empty[0].Stock.Incoming != 0 ||
+		len(empty[0].Stock.OnHandLocations) != 0 || len(empty[0].Stock.IncomingLocations) != 0 {
+		t.Fatalf("known empty stock = %+v", empty[0].Stock)
+	}
+
+	// Without a projection stock is unknown rather than a fabricated 0/0.
+	unknown := []lineView{stockTestLine("target:3", 587, 587, "Rifter", "Rifter")}
+	applyQueuePlanData(unknown, nil, map[int64]string{587: "Rifter"}, locations)
+	if unknown[0].Stock.Known {
+		t.Fatalf("nil projection fabricated stock: %+v", unknown[0].Stock)
+	}
+}
+
+func TestApplyQueuePlanDataStockUsesLogicalProductForUnrefinedRoute(t *testing.T) {
+	gross := pipeline.Layout{
+		Steps: []pipeline.Step{{
+			Key: "intermediate:16667", ProductID: 16667, RecipeID: 46199, Kind: "reaction",
+			Unrefined: &pipeline.UnrefinedBatch{Pair: pipeline.ReactionPair{
+				ProductID: 16667, NormalFormula: 46176, RawFormula: 46199, RawProductID: 29661,
+			}},
+		}},
+		Lines: []pipeline.GrossLine{{StepKey: "intermediate:16667", LineKey: "slot:0", ProductID: 16667, Runs: 5, Output: 200, Seconds: 100}},
+	}
+	projection := &pipeline.JobProjection{
+		Gross: gross,
+		Steps: map[string]pipeline.StepProjection{
+			"intermediate:16667": {StepKey: "intermediate:16667", ProductID: 16667, SiteID: 777, LocationID: 777},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{
+			// Converted normal product pool (what the queue actually allocates).
+			{TypeID: 16667, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 200, UsedByJob: 100, RemainingQuantity: 100},
+			// Raw item pool must not be mistaken for the logical product row.
+			{TypeID: 29661, LocationID: 777, Kind: pipeline.Hangar, InitialQuantity: 5},
+		},
+	}
+	names := map[int64]string{16667: "Neo Mercurite", 29661: "Unrefined Neo Mercurite"}
+	lines := []lineView{stockTestLine("intermediate:16667", 16667, 29661, "Neo Mercurite", "Unrefined Neo Mercurite")}
+	steps := gross.Steps
+	applyLineNamesAndConversions(lines, steps, names)
+	applyQueuePlanData(lines, projection, names, map[int64]string{777: "Home Raitaru"})
+	if lines[0].DisplayName != "Unrefined Neo Mercurite" || lines[0].DisplayProductID != 29661 || lines[0].ProductID != 16667 {
+		t.Fatalf("unrefined display identity = %+v", lines[0])
+	}
+	if !lines[0].Stock.Known || lines[0].Stock.OnHand != 200 || lines[0].Stock.Incoming != 0 {
+		t.Fatalf("unrefined route stock = %+v, want logical product 200 on hand", lines[0].Stock)
+	}
+	if len(lines[0].Stock.OnHandLocations) != 1 || lines[0].Stock.OnHandLocations[0] != (stockLocationView{"Home Raitaru", 200}) {
+		t.Fatalf("unrefined route stock locations = %+v", lines[0].Stock.OnHandLocations)
+	}
+}
+
 func TestQueueLocationNamesUsesRenderTransactionOnly(t *testing.T) {
 	pool := openPipelinesTestDB(t)
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `INSERT INTO sde_stations(station_id,name,system_id) VALUES(60001,'Jita IV',30000142);
+	if _, err := pool.Exec(ctx, `INSERT INTO sde_stations(station_id,name,system_id) VALUES(60001,'Jita IV',30000142),(60002,'Jita IV',30000142);
 		INSERT INTO structure_names(structure_id,name) VALUES(50001,'Home Raitaru')`); err != nil {
 		t.Fatal(err)
 	}
@@ -493,14 +621,22 @@ func TestQueueLocationNamesUsesRenderTransactionOnly(t *testing.T) {
 		Reservations: []pipeline.QueueReservation{
 			{SourceLocationID: 60001, SourceSiteID: 60001, DestinationLocationID: 50001, DestinationSiteID: 50001},
 		},
+		// An unallocated pool at a station no step or reservation touches
+		// still needs its stored name for the Plan stock tooltip.
+		PoolBalances: []pipeline.QueuePoolBalance{
+			{TypeID: 34, LocationID: 60002, Kind: pipeline.Hangar, InitialQuantity: 10},
+		},
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	names := (page{}).queueLocationNames(ctx, tx, projection, []db.UserIndustryFacility{{ID: 42, Name: "Saved Facility"}})
-	if names[60001] != "Jita IV" || names[50001] != "Home Raitaru" || names[42] != "Saved Facility" {
+	names := (page{}).queueLocationNames(ctx, tx, projection, []db.UserIndustryFacility{{
+		ID: 42, Name: "Saved Facility", StructureID: sql.NullInt64{Int64: 60003, Valid: true},
+	}})
+	if names[60001] != "Jita IV" || names[50001] != "Home Raitaru" || names[42] != "Saved Facility" ||
+		names[60002] != "Jita IV" || names[60003] != "Saved Facility" {
 		t.Fatalf("resolved location names = %+v", names)
 	}
 	if _, exists := names[999999]; exists {

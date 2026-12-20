@@ -2220,3 +2220,28 @@ test("the Plan template keeps its stock-only group controls accessible", functio
   assert.ok(plan.includes("sort=actionable") && plan.includes("sort=blocked") && plan.includes("sort=running") && plan.includes("sort=finished"),
     "the Plan can sort by every state");
 });
+
+test("the Plan Stock column replaces Gross output and keeps its breakdown tooltip separate", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(plan.includes("<th>Stock</th>"), "the Plan has a Stock column");
+  assert.ok(!plan.includes("<th>Gross output</th>"), "the Plan no longer has a Gross output column");
+  assert.ok(plan.includes('class="pipeline-plan-stock"'), "the stock quantity is a tooltip trigger");
+  assert.ok(plan.includes('aria-describedby="pipeline-plan-stock-tip-{{.StepKey}}"'), "the stock trigger names its own hidden content");
+  assert.ok(plan.includes(">({{battleNum .Stock.OnHand}}/{{battleNum .Stock.Incoming}})</button>"), "stock shows exactly (on-hand/incoming)");
+  assert.ok(plan.includes("Selected on-hand"), "on-hand pools are labelled");
+  assert.ok(plan.includes("Selected incoming (unfinished ESI output)"), "incoming pools are labelled");
+  assert.ok(plan.includes("allocated stock") && plan.includes("allocated incoming"), "inline allocation facts are labelled as allocated");
+  assert.ok(template.includes("<dt>Gross output</dt>"), "Breakdown gross output is unchanged");
+});
+
+test("the Plan progress column shrinks to its action buttons without a fixed minimum", function () {
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  assert.ok(!css.includes("min-width: 16rem"), "the old wide action-form minimum is gone");
+  assert.ok(css.includes(".pipeline-line-form { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .35rem; min-width: 0; }"));
+  assert.ok(css.includes(".pipeline-line-actions { display: inline-flex; flex-wrap: nowrap; gap: .25rem; }"));
+  assert.ok(css.includes(".pipeline-line-progress { width: 1%; white-space: nowrap; }"));
+  assert.ok(template.includes('<th class="pipeline-line-progress">Progress</th>'));
+  assert.ok(template.includes('<td class="pipeline-line-progress"><form method="post" class="pipeline-line-form"'));
+});

@@ -107,3 +107,85 @@ func TestPlanProductWithoutInputsHasNoTooltipTrigger(t *testing.T) {
 		t.Fatal("plain product name missing")
 	}
 }
+
+func TestPlanStockCellAndTooltipStayIndependentFromIngredients(t *testing.T) {
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress: map[int64]progressSummary{5: {Total: 1}},
+		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{{
+			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, Runs: 10, Output: 200, Seconds: 1000},
+			DisplayName: "Module", DisplayProductID: 93002, Name: "Module", Kind: "blueprint", Split: "10", Status: "not_started", State: "blocked",
+			Inputs: []inputView{{
+				Name: "Tritanium", ProductID: 34, Quantity: 100,
+				LiveQuantity: 40, LiveKnown: true, ProducerKey: "intermediate:93001", ProducerIndex: 0,
+				Blocker: "buy 40", DestinationName: "Site A",
+			}},
+			Blockers: []string{"Tritanium: buy 40"},
+			Stock: stockView{
+				Known: true, OnHand: 70, Incoming: 25,
+				OnHandLocations:   []stockLocationView{{Location: "Home Raitaru", Quantity: 50}, {Location: "Station X", Quantity: 20}},
+				IncomingLocations: []stockLocationView{{Location: "Station Y", Quantity: 25}},
+			},
+		}}}},
+	}
+	html := renderPlanTooltipTemplate(t, v)
+
+	for _, want := range []string{
+		`<th>Stock</th>`,
+		`class="pipeline-plan-stock"`,
+		`aria-describedby="pipeline-plan-stock-tip-intermediate:93001"`,
+		`id="pipeline-plan-stock-tip-intermediate:93001"`,
+		`>(70/25)</button>`,
+		`Selected on-hand`,
+		`Selected incoming (unfinished ESI output)`,
+		`Home Raitaru`, `Station X`, `Station Y`,
+		`Tritanium`, `buy 40`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("plan stock template missing %q", want)
+		}
+	}
+	if strings.Contains(html, "<th>Gross output</th>") {
+		t.Fatal("Plan table still renders a Gross output column")
+	}
+
+	ingredientAt := strings.Index(html, `id="pipeline-plan-tip-intermediate:93001"`)
+	stockAt := strings.Index(html, `id="pipeline-plan-stock-tip-intermediate:93001"`)
+	if ingredientAt < 0 || stockAt < 0 || ingredientAt > stockAt {
+		t.Fatal("ingredient and stock hidden tooltip sources missing or out of order")
+	}
+	ingredientCell := html[ingredientAt:]
+	if end := strings.Index(ingredientCell, "</td>"); end >= 0 {
+		ingredientCell = ingredientCell[:end]
+	}
+	if strings.Contains(ingredientCell, "Selected on-hand") || strings.Contains(ingredientCell, "Home Raitaru") {
+		t.Fatalf("ingredient tooltip leaked stock breakdown: %s", ingredientCell)
+	}
+	stockCell := html[stockAt:]
+	if end := strings.Index(stockCell, "</td>"); end >= 0 {
+		stockCell = stockCell[:end]
+	}
+	if strings.Contains(stockCell, "Tritanium") || strings.Contains(stockCell, "buy 40") {
+		t.Fatalf("stock tooltip leaked ingredient details: %s", stockCell)
+	}
+}
+
+func TestPlanStockCellShowsKnownEmptyAsZeroOverZero(t *testing.T) {
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress: map[int64]progressSummary{5: {Total: 1}},
+		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{{
+			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, Runs: 1, Output: 1, Seconds: 100},
+			DisplayName: "Module", DisplayProductID: 93002, Name: "Module", Kind: "blueprint", Split: "1", Status: "not_started", State: "actionable",
+			Stock: stockView{Known: true},
+		}}}},
+	}
+	html := renderPlanTooltipTemplate(t, v)
+	for _, want := range []string{`>(0/0)</button>`, `pipeline-plan-stock-tip-intermediate:93001`, `<li class="muted">None</li>`} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("known empty stock template missing %q", want)
+		}
+	}
+}
