@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"sort"
+	"time"
 )
 
 // ProductionConversionSource attributes converted or retained incoming units
@@ -192,6 +193,18 @@ type SupplyLot struct {
 
 	// Incoming production provenance.
 	SourceJobs []ProductionConversionSource
+	// Incoming production job evidence and expected completion time.
+	Evidence []SupplyEvidence
+	ETA      time.Time
+}
+
+// SupplyEvidence describes the ESI industry job that contributed an incoming
+// supply lot. It is attached after conversion by AttachSupplyEvidence.
+type SupplyEvidence struct {
+	JobID       int64
+	InstallerID int64
+	Status      string
+	EndDate     time.Time
 }
 
 // SupplyConversionResult contains converted physical and incoming supply as
@@ -244,4 +257,38 @@ func ConvertSupply(stock []StockLot, incoming []ProductionLot, catalog Reprocess
 		})
 	}
 	return result, nil
+}
+
+// AttachSupplyEvidence attaches job evidence to incoming conversion lots.
+// Evidence follows SourceJobs ordered by job ID; jobs in byJob that did not
+// contribute to a lot are ignored. ETA is the latest contributing EndDate.
+func AttachSupplyEvidence(lots []SupplyLot, byJob map[int64]SupplyEvidence) {
+	for i := range lots {
+		lot := &lots[i]
+		if len(lot.SourceJobs) == 0 {
+			continue
+		}
+		jobIDs := make([]int64, 0, len(lot.SourceJobs))
+		seen := make(map[int64]bool, len(lot.SourceJobs))
+		for _, source := range lot.SourceJobs {
+			if seen[source.JobID] {
+				continue
+			}
+			seen[source.JobID] = true
+			jobIDs = append(jobIDs, source.JobID)
+		}
+		sort.Slice(jobIDs, func(a, b int) bool { return jobIDs[a] < jobIDs[b] })
+		lot.Evidence = nil
+		lot.ETA = time.Time{}
+		for _, jobID := range jobIDs {
+			evidence, ok := byJob[jobID]
+			if !ok {
+				continue
+			}
+			lot.Evidence = append(lot.Evidence, evidence)
+			if evidence.EndDate.After(lot.ETA) {
+				lot.ETA = evidence.EndDate
+			}
+		}
+	}
 }
