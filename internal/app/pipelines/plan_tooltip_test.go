@@ -1,6 +1,8 @@
 package pipelines
 
 import (
+	"fmt"
+	stdhtml "html"
 	"html/template"
 	"os"
 	"strconv"
@@ -27,6 +29,59 @@ func renderPlanTooltipTemplate(t *testing.T, v *view) string {
 		t.Fatal(err)
 	}
 	return out.String()
+}
+
+func planPlainText(s string) string {
+	for {
+		before, after, ok := strings.Cut(s, "<")
+		_, rest, ok2 := strings.Cut(after, ">")
+		if !ok || !ok2 {
+			break
+		}
+		s = before + " " + rest
+	}
+	return strings.Join(strings.Fields(stdhtml.UnescapeString(s)), " ")
+}
+
+// planHiddenTooltip returns the hidden content span carrying id. It walks
+// balanced spans because ingredient rows contain their own spans.
+func planHiddenTooltip(t *testing.T, fragment, id string) string {
+	t.Helper()
+	marker := fmt.Sprintf(`id="%s"`, id)
+	if count := strings.Count(fragment, marker); count != 1 {
+		t.Fatalf("hidden tooltip %q matched %d times, want 1", id, count)
+	}
+	index := strings.Index(fragment, marker)
+	start := strings.LastIndex(fragment[:index], "<span")
+	if start < 0 {
+		t.Fatalf("hidden tooltip %q has no span start", id)
+	}
+	openEnd := strings.Index(fragment[start:], ">")
+	if openEnd < 0 {
+		t.Fatalf("hidden tooltip %q has an unterminated opening span", id)
+	}
+	opening := fragment[start : start+openEnd+1]
+	if !strings.Contains(opening, `class="pipeline-plan-tip-content"`) || !strings.Contains(opening, " hidden") {
+		t.Fatalf("tooltip %q is not hidden content: %s", id, opening)
+	}
+	depth, cursor := 0, start
+	for {
+		nextOpen := strings.Index(fragment[cursor:], "<span")
+		nextClose := strings.Index(fragment[cursor:], "</span>")
+		if nextClose < 0 {
+			t.Fatalf("hidden tooltip %q has an unterminated span", id)
+		}
+		if nextOpen >= 0 && nextOpen < nextClose {
+			depth++
+			cursor += nextOpen + len("<span")
+			continue
+		}
+		depth--
+		cursor += nextClose + len("</span>")
+		if depth == 0 {
+			return fragment[start:cursor]
+		}
+	}
 }
 
 func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
@@ -74,12 +129,17 @@ func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
 	}
 
 	// Ingredients and ingredient blockers are no longer rendered inline
-	// above the hidden tooltip span.
+	// above the hidden tooltip span, and selected jobs stay out of the Plan.
 	hiddenAt := strings.Index(html, `class="pipeline-plan-tip-content"`)
 	inline := html[:hiddenAt]
 	for _, gone := range []string{"pipeline-line-inputs", "pipeline-line-blockers", "Tritanium: buy 40"} {
 		if strings.Contains(inline, gone) {
 			t.Fatalf("plan row still renders %q inline before the tooltip", gone)
+		}
+	}
+	for _, gone := range []string{"ESI job #8", "installer 4", "pipeline-line-jobs"} {
+		if strings.Contains(html, gone) {
+			t.Fatalf("plan still renders removed job detail %q", gone)
 		}
 	}
 	// The hidden tooltip content is a sibling of the trigger inside the
@@ -187,5 +247,316 @@ func TestPlanStockCellShowsKnownEmptyAsZeroOverZero(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Fatalf("known empty stock template missing %q", want)
 		}
+	}
+}
+
+func TestPlanManyJobsAllocationsAndConversionStayCompact(t *testing.T) {
+	end := time.Date(2026, 12, 21, 9, 30, 0, 0, time.UTC)
+	queueJobs := make([]pipeline.Job, 0, 11)
+	progress := map[int64]progressSummary{}
+	for i := 1; i <= 11; i++ {
+		queueJobs = append(queueJobs, pipeline.Job{
+			ID:         int64(i),
+			Definition: pipeline.Definition{Name: fmt.Sprintf("Queue job %d", i), Mode: "build_new"},
+		})
+		progress[int64(i)] = progressSummary{Total: 1}
+	}
+	lineJobs := make([]jobEvidenceView, 0, 11)
+	provenance := make([]provenanceView, 0, 11)
+	for i := 0; i < 11; i++ {
+		jobID := int64(880001 + i)
+		installerID := int64(990001 + i)
+		priorJobID := int64(770001 + i)
+		lineJobs = append(lineJobs, jobEvidenceView{JobID: jobID, InstallerID: installerID, Status: "ready", EndDate: end})
+		provenance = append(provenance, provenanceView{
+			Kind: "Incoming", TypeName: "Allocated Material", Quantity: int64(10 + i), Incoming: true,
+			Source: "Provenance Warehouse", Destination: "Provenance Annex", Consumer: "Consumed Here", Transfer: true,
+			JobID: jobID, InstallerID: installerID, PriorJobID: priorJobID, Status: "ready", Timing: "2026-12-21 09:30 UTC",
+			JobList: []jobEvidenceView{{JobID: jobID, InstallerID: installerID, Status: "ready", EndDate: end}},
+		})
+	}
+	line := lineView{
+		GrossLine: pipeline.GrossLine{
+			StepKey: "intermediate:16667", LineKey: "step", Signature: "sig", ProductID: 16667, TargetID: 4242,
+			Runs: 5, Output: 200, Seconds: 108000,
+		},
+		DisplayName: "Unrefined Neo Mercurite", DisplayProductID: 29661, Name: "Neo Mercurite", Kind: "reaction",
+		Split: "5", Status: "not_started", State: "blocked",
+		Shortened: true, StockCovered: true, Covered: true,
+		Note: "Saved historical note",
+		Conversion: &conversionView{
+			NormalFormula: 46176, RawFormula: 46199, RawProductID: 29661,
+			RawQuantity: 5, Remainder: 2, Output: 200,
+			RawName: "Unrefined Neo Mercurite", ScrapPct: "55",
+			Byproducts: []recoveryView{{TypeID: 16675, Quantity: 475, Name: "Mercury"}},
+		},
+		Inputs: []inputView{
+			{Name: "Tritanium", ProductID: 34, Quantity: 100, LiveQuantity: 30, LiveKnown: true, Blocker: "buy 30", DestinationName: "Site A"},
+			{Name: "Pyerite", ProductID: 35, Quantity: 50, LiveQuantity: 50, LiveKnown: true, ProducerKey: "intermediate:93002", ProducerIndex: 0, DestinationName: "Site A"},
+			{Name: "Mexallon", ProductID: 36, Quantity: 20, LiveQuantity: 0, LiveKnown: true, DestinationName: "Site A"},
+		},
+		Blockers:    []string{"Tritanium: buy 30"},
+		Provenance:  provenance,
+		Jobs:        lineJobs,
+		SupplyFacts: true, Requested: 200, AllocatedHangar: 120, AllocatedIncoming: 80,
+		Remaining: 0, BatchExcess: 20, LeftInPool: 5,
+		Stock: stockView{
+			Known: true, OnHand: 70, Incoming: 25,
+			OnHandLocations:   []stockLocationView{{Location: "Home Raitaru", Quantity: 50}, {Location: "Station X", Quantity: 20}},
+			IncomingLocations: []stockLocationView{{Location: "Incoming Dock", Quantity: 25}},
+		},
+	}
+	v := &view{
+		View: "plan", Revision: 3, Selected: queueJobs[0], PlanGroup: "grouped", Progress: progress, Jobs: queueJobs,
+		LineGroups: []lineGroup{{Key: "basic_reactions", Label: "Basic reactions", Lines: []lineView{line}}},
+	}
+	rendered := renderPlanTooltipTemplate(t, v)
+	if got := strings.Count(rendered, `<li class="pipeline-job`); got != 11 {
+		t.Fatalf("queue jobs rendered = %d, want 11", got)
+	}
+
+	planStart := strings.Index(rendered, `id="pipeline-plan"`)
+	if planStart < 0 {
+		t.Fatal("Plan panel missing")
+	}
+	editorStart := strings.Index(rendered[planStart:], `<section class="l-panel pipeline-editor">`)
+	if editorStart < 0 {
+		t.Fatal("Plan panel end missing")
+	}
+	plan := rendered[planStart : planStart+editorStart]
+
+	for _, gone := range []string{
+		"ESI job #", "job #", "installer", "Supply used", "pipeline-line-jobs",
+		"pipeline-line-provenance", "pipeline-line-facts", "pipeline-line-target",
+		"target 4242", "Requested 200", "allocated stock", "allocated incoming",
+		"remaining 0", "batch excess", "left in pool", "Provenance Warehouse",
+		"Provenance Annex", "Consumed Here", "Allocated Material",
+		`class="pipeline-conversion"`, `data-pipeline-disclosure="conversion:`,
+		"supply lines",
+	} {
+		if strings.Contains(plan, gone) {
+			t.Fatalf("Plan still renders removed detail %q", gone)
+		}
+	}
+	for i := 0; i < 11; i++ {
+		for _, id := range []int64{int64(880001 + i), int64(990001 + i), int64(770001 + i), 4242} {
+			if strings.Contains(plan, strconv.FormatInt(id, 10)) {
+				t.Fatalf("Plan still dumps identifier %d", id)
+			}
+		}
+	}
+
+	rowStart := strings.Index(plan, `<tr class="pipeline-line"`)
+	if rowStart < 0 {
+		t.Fatal("Plan line row missing")
+	}
+	rowEnd := strings.Index(plan[rowStart:], "</tr>")
+	if rowEnd < 0 {
+		t.Fatal("unterminated Plan line row")
+	}
+	row := plan[rowStart : rowStart+rowEnd+len("</tr>")]
+	cellStart := strings.Index(row, "<td")
+	cellEnd := strings.Index(row[cellStart:], "</td>")
+	if cellStart < 0 || cellEnd < 0 {
+		t.Fatal("Plan product cell missing")
+	}
+	productCell := row[cellStart : cellStart+cellEnd]
+
+	for _, want := range []string{
+		`images.evetech.net/types/29661/icon?size=32`,
+		`<span class="pipeline-line-name">Unrefined Neo Mercurite</span>`,
+		`Saved note: Saved historical note`,
+		`class="pipeline-plan-product"`, "data-pipeline-plan-tip-trigger",
+		`aria-describedby="pipeline-plan-tip-intermediate:16667"`,
+	} {
+		if !strings.Contains(productCell, want) {
+			t.Fatalf("Plan product cell missing %q: %s", want, productCell)
+		}
+	}
+	if strings.Contains(productCell, "pipeline-badge") {
+		t.Fatalf("Plan product cell should stay icon, name and note only: %s", productCell)
+	}
+	for _, gone := range []string{">Covered</span>", ">Shortened</span>", "Fits stock", "<details", "<summary", "pipeline-line-target"} {
+		if strings.Contains(productCell, gone) {
+			t.Fatalf("Plan product cell still renders %q: %s", gone, productCell)
+		}
+	}
+	statusStart := strings.Index(row, `class="pipeline-status is-`)
+	statusEnd := strings.Index(row[statusStart:], "</td>")
+	if statusStart < 0 || statusEnd < 0 {
+		t.Fatalf("Plan status cell missing: %s", row)
+	}
+	statusCell := row[statusStart : statusStart+statusEnd]
+	if got := strings.Count(statusCell, "pipeline-badge"); got != 1 || !strings.Contains(statusCell, "Fits stock") {
+		t.Fatalf("Plan status cell should carry the terse Fits stock indicator: %s", statusCell)
+	}
+
+	tooltipID := "pipeline-plan-tip-intermediate:16667"
+	tooltip := planHiddenTooltip(t, productCell, tooltipID)
+	tooltipText := planPlainText(tooltip)
+	for _, want := range []string{
+		"Unrefined input 5 × Unrefined Neo Mercurite",
+		"Projected output 200 Neo Mercurite at 55% scrap efficiency",
+		"Raw left over 2 × Unrefined Neo Mercurite",
+		"Recoveries 475 × Mercury",
+		"Tritanium", "left 30", "Tritanium: buy 30", "needed at Site A",
+		"Pyerite", "50", "made in this plan",
+		"Mexallon", "20",
+	} {
+		if !strings.Contains(tooltipText, want) {
+			t.Fatalf("hidden Plan product tooltip missing %q in %q", want, tooltipText)
+		}
+	}
+	for _, gone := range []string{"Provenance Warehouse", "Provenance Annex", "Consumed Here", "Allocated Material", "installer", "ESI job #"} {
+		if strings.Contains(tooltip, gone) {
+			t.Fatalf("hidden Plan product tooltip leaked removed supply detail %q: %s", gone, tooltip)
+		}
+	}
+	withoutTooltip := strings.Replace(plan, tooltip, "", 1)
+	for _, fact := range []string{"Unrefined input", "Projected output", "Raw left over", "Recoveries", "scrap efficiency"} {
+		if strings.Contains(planPlainText(withoutTooltip), fact) {
+			t.Fatalf("conversion fact %q appears outside the hidden tooltip", fact)
+		}
+	}
+	if strings.Contains(planPlainText(withoutTooltip), "Mercury") {
+		t.Fatalf("conversion recovery leaked outside the hidden tooltip: %q", planPlainText(withoutTooltip))
+	}
+
+	for _, want := range []string{
+		`class="pipeline-plan-stock"`, `>(70/25)</button>`,
+		`id="pipeline-plan-stock-tip-intermediate:16667"`,
+		"Selected on-hand", "Selected incoming (unfinished ESI output)",
+		"Home Raitaru", "Station X", "Incoming Dock",
+		"Left to make and Stock apply selected hangar stock and incoming ESI output in queue order; they never change your manual marks.",
+	} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("Plan missing preserved stock detail or caption %q", want)
+		}
+	}
+}
+
+func TestPlanConversionAloneOpensProductTooltip(t *testing.T) {
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress: map[int64]progressSummary{5: {Total: 1}},
+		LineGroups: []lineGroup{{Key: "gas", Label: "Gas", Lines: []lineView{{
+			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:17769", LineKey: "step", Signature: "sig", ProductID: 17769, Runs: 5, Output: 200, Seconds: 108000},
+			DisplayName: "Unrefined Fluxed Condensates", DisplayProductID: 29659, Name: "Fluxed Condensates", Kind: "reaction",
+			Split: "5", Status: "not_started", State: "actionable",
+			Conversion: &conversionView{
+				NormalFormula: 46173, RawFormula: 46201, RawProductID: 29659,
+				RawQuantity: 5, Output: 200, RawName: "Unrefined Fluxed Condensates", ScrapPct: "55",
+			},
+		}}}},
+	}
+	rendered := renderPlanTooltipTemplate(t, v)
+	rowStart := strings.Index(rendered, `<tr class="pipeline-line"`)
+	rowEnd := strings.Index(rendered[rowStart:], "</tr>")
+	if rowStart < 0 || rowEnd < 0 {
+		t.Fatal("conversion-only Plan row missing")
+	}
+	row := rendered[rowStart : rowStart+rowEnd+len("</tr>")]
+	cellStart := strings.Index(row, "<td")
+	cellEnd := strings.Index(row[cellStart:], "</td>")
+	productCell := row[cellStart : cellStart+cellEnd]
+	for _, want := range []string{
+		`class="pipeline-plan-product"`, "data-pipeline-plan-tip-trigger",
+		`aria-describedby="pipeline-plan-tip-intermediate:17769"`,
+		`id="pipeline-plan-tip-intermediate:17769"`, `class="pipeline-conversion-facts"`,
+	} {
+		if !strings.Contains(productCell, want) {
+			t.Fatalf("conversion-only Plan product cell missing %q: %s", want, productCell)
+		}
+	}
+	if strings.Contains(productCell, "<details") || strings.Contains(productCell, "<summary") {
+		t.Fatalf("conversion-only Plan product cell has a nested disclosure: %s", productCell)
+	}
+	tooltip := planHiddenTooltip(t, productCell, "pipeline-plan-tip-intermediate:17769")
+	tooltipText := planPlainText(tooltip)
+	for _, want := range []string{
+		"Unrefined input 5 × Unrefined Fluxed Condensates",
+		"Projected output 200 Fluxed Condensates at 55% scrap efficiency",
+	} {
+		if !strings.Contains(tooltipText, want) {
+			t.Fatalf("conversion-only hidden tooltip missing %q in %q", want, tooltipText)
+		}
+	}
+	if strings.Contains(tooltipText, "Recoveries") {
+		t.Fatalf("single-output conversion tooltip invented recoveries: %q", tooltipText)
+	}
+}
+
+func TestPlanProductBadgesAvoidRepeatingCoveredStatus(t *testing.T) {
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	line := func(key, name string, covered, stockCovered, shortened bool, state string) lineView {
+		return lineView{
+			GrossLine:   pipeline.GrossLine{StepKey: key, LineKey: "step", Signature: "sig-" + key, ProductID: 93001, Runs: 1, Output: 1, Seconds: 100},
+			DisplayName: name, DisplayProductID: 93002, Name: name, Kind: "blueprint", Split: "1",
+			Status: "not_started", State: state, Covered: covered, StockCovered: stockCovered, Shortened: shortened,
+		}
+	}
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress: map[int64]progressSummary{5: {Total: 1}},
+		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{
+			line("intermediate:1", "Covered by incoming", true, false, false, "covered"),
+			line("intermediate:2", "Fits stock step", true, true, false, "covered"),
+			line("intermediate:3", "Shortened step", false, false, true, "blocked"),
+			line("intermediate:4", "Covered but finished", true, false, false, "finished"),
+		}}},
+	}
+	rendered := renderPlanTooltipTemplate(t, v)
+	productCells := make([][2]string, 0, 4)
+	rest := rendered
+	for {
+		start := strings.Index(rest, `<tr class="pipeline-line"`)
+		if start < 0 {
+			break
+		}
+		end := strings.Index(rest[start:], "</tr>")
+		if end < 0 {
+			t.Fatal("unterminated Plan row")
+		}
+		row := rest[start : start+end+len("</tr>")]
+		rest = rest[start+end+len("</tr>"):]
+		cellStart := strings.Index(row, "<td")
+		cellEnd := strings.Index(row[cellStart:], "</td>")
+		if cellStart < 0 || cellEnd < 0 {
+			t.Fatal("missing product cell")
+		}
+		product := row[cellStart : cellStart+cellEnd]
+		statusStart := strings.Index(row, `class="pipeline-status`)
+		if statusStart < 0 {
+			t.Fatal("missing status cell")
+		}
+		statusEnd := strings.Index(row[statusStart:], "</td>")
+		if statusEnd < 0 {
+			t.Fatal("unterminated status cell")
+		}
+		productCells = append(productCells, [2]string{product, row[statusStart : statusStart+statusEnd]})
+	}
+	if len(productCells) != 4 {
+		t.Fatalf("Plan rows = %d, want 4", len(productCells))
+	}
+	for i, cells := range productCells {
+		if strings.Contains(cells[0], "pipeline-badge") {
+			t.Fatalf("row %d product cell still carries a badge: %s", i, cells[0])
+		}
+	}
+	// Status already says Covered: no repeated Covered badge.
+	if !strings.Contains(productCells[0][1], ">Covered<") || strings.Count(productCells[0][1], "pipeline-badge") != 0 {
+		t.Fatalf("Covered-only row status indicators wrong: %s", productCells[0][1])
+	}
+	// Fits stock and Shortened are preserved in the Status cell.
+	if !strings.Contains(productCells[1][1], "Fits stock") || strings.Count(productCells[1][1], "pipeline-badge") != 1 {
+		t.Fatalf("Fits stock indicator wrong: %s", productCells[1][1])
+	}
+	if !strings.Contains(productCells[2][1], "Shortened") || strings.Count(productCells[2][1], "pipeline-badge") != 1 {
+		t.Fatalf("Shortened indicator wrong: %s", productCells[2][1])
+	}
+	// When the state is not Covered, Status still carries the Covered indicator.
+	if !strings.Contains(productCells[3][1], ">Covered<") || strings.Count(productCells[3][1], "pipeline-badge") != 1 {
+		t.Fatalf("non-covered state lost its Covered indicator: %s", productCells[3][1])
 	}
 }

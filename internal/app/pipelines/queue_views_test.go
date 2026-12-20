@@ -410,13 +410,15 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		Progress:    map[int64]progressSummary{5: {Total: 1}},
 		SupplyNotes: []string{"character 1 asset snapshot is stale"},
 		LineGroups: []lineGroup{{Key: string(pipeline.GroupComponents), Label: "Components", Finishable: 1, Summary: "1 actionable · 1 blocked", Lines: []lineView{{
-			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, Runs: 10, Output: 200, Seconds: 1000},
+			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, TargetID: 99, Runs: 10, Output: 200, Seconds: 1000},
 			DisplayName: "Module", Name: "Module", Kind: "blueprint", Split: "10", Status: "not_started", State: "actionable",
-			ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4", Shortened: true, StockCovered: true,
-			Inputs:     []inputView{{Name: "Tritanium", ProductID: 34, Quantity: 100, LiveQuantity: 40, LiveKnown: true, ProducerKey: "intermediate:93001", Blocker: "buy 40"}},
-			Blockers:   []string{"Tritanium: buy 40"},
-			Provenance: []provenanceView{{Kind: "Incoming", TypeName: "Module", Quantity: 3, Incoming: true, JobID: 8, InstallerID: 4, Status: "ready", Timing: "2026-12-21 09:30 UTC"}},
-			Jobs:       []jobEvidenceView{{JobID: 8, InstallerID: 4, Status: "ready", EndDate: end}},
+			ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4", Shortened: true, StockCovered: true, Covered: true,
+			Inputs:      []inputView{{Name: "Tritanium", ProductID: 34, Quantity: 100, LiveQuantity: 40, LiveKnown: true, ProducerKey: "intermediate:93001", Blocker: "buy 40"}},
+			Blockers:    []string{"Tritanium: buy 40"},
+			Provenance:  []provenanceView{{Kind: "Incoming", TypeName: "Module", Quantity: 3, Incoming: true, JobID: 8, InstallerID: 4, Status: "ready", Timing: "2026-12-21 09:30 UTC"}},
+			Jobs:        []jobEvidenceView{{JobID: 8, InstallerID: 4, Status: "ready", EndDate: end}},
+			SupplyFacts: true, Requested: 200, AllocatedHangar: 120, AllocatedIncoming: 80, Remaining: 0,
+			Note: "Saved historical note",
 		}}}},
 	}
 	var out strings.Builder
@@ -427,13 +429,43 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	for _, want := range []string{
 		"Grouped", "Merged", "Actionable", "Blocked", "Finish stock-covered steps (1)", "Group actions",
 		`name="action" value="finish_covered"`, `name="group" value="components"`,
-		"Shortened", "Fits stock", "pipeline-line-blockers", "Tritanium: buy 40",
-		"ESI job #8", "Supply used", "character 1 asset snapshot is stale",
+		"Fits stock", "Saved note: Saved historical note",
+		"pipeline-plan-product", "pipeline-plan-tip-content",
+		"pipeline-line-blockers", "Tritanium: buy 40",
+		"character 1 asset snapshot is stale",
 		"pipeline-plan-key-intermediate:93001",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("plan template missing %q", want)
 		}
+	}
+	for _, gone := range []string{
+		"ESI job #8", "installer 4", "Supply used", "pipeline-line-jobs", "pipeline-line-provenance",
+		"pipeline-line-facts", "pipeline-line-target", "target 99",
+		"Requested 200", "allocated stock 120", "allocated incoming 80", "remaining 0",
+	} {
+		if strings.Contains(html, gone) {
+			t.Fatalf("plan template still renders removed row detail %q", gone)
+		}
+	}
+	// The product cell stays icon, name and note; one terse indicator sits in Status.
+	productCell := html[strings.Index(html, `<td><span class="pipeline-anchor" id="pipeline-plan-key-intermediate:93001">`):]
+	if end := strings.Index(productCell, "</td>"); end >= 0 {
+		productCell = productCell[:end]
+	}
+	if strings.Contains(productCell, "pipeline-badge") {
+		t.Fatalf("plan product cell should have no badge: %s", productCell)
+	}
+	statusAt := strings.Index(html, `class="pipeline-status is-`)
+	statusCell := html[statusAt:]
+	if end := strings.Index(statusCell, "</td>"); end >= 0 {
+		statusCell = statusCell[:end]
+	}
+	if got := strings.Count(statusCell, "pipeline-badge"); got != 1 || !strings.Contains(statusCell, "Fits stock") {
+		t.Fatalf("plan status cell indicators = %d, want one Fits stock badge: %s", got, statusCell)
+	}
+	if strings.Contains(statusCell, ">Covered</span>") || strings.Contains(statusCell, ">Shortened</span>") {
+		t.Fatalf("plan status cell repeated a secondary badge: %s", statusCell)
 	}
 	// Preparation view renders grouped transfer details, all pooled jobs and
 	// unresolved locations.

@@ -317,3 +317,50 @@ test("stock and ingredient triggers share one panel without leaking content", fu
   assert.match(tip.textContent, /Selected on-hand · 70/, "focusing the stock trigger shows only stock");
   assert.doesNotMatch(tip.textContent, /Tritanium/);
 });
+
+test("a conversion-only product trigger opens its facts on hover, keyboard focus and touch without a disclosure", function () {
+  const env = install();
+  const trigger = new Node("button", env.doc);
+  trigger.setAttribute("data-pipeline-plan-tip-trigger", "");
+  trigger.setAttribute("aria-describedby", "pipeline-plan-tip-conversion-key");
+  const source = new Node("span", env.doc);
+  source.setAttribute("id", "pipeline-plan-tip-conversion-key");
+  source.setAttribute("class", "pipeline-plan-tip-content");
+  source.hidden = true;
+  const title = new Node("strong", env.doc);
+  title.className = "pipeline-plan-tip-title";
+  title.textContent = "Unrefined Neo Mercurite";
+  const facts = new Node("dl", env.doc);
+  facts.className = "pipeline-conversion-facts";
+  const fact = new Node("div", env.doc);
+  fact.textContent = "Projected output 200 Neo Mercurite at 55% scrap efficiency";
+  facts.appendChild(fact);
+  source.appendChild(title);
+  source.appendChild(facts);
+  const row = new Node("div", env.doc);
+  row.className = "conversion-only-row";
+  row.appendChild(trigger);
+  row.appendChild(source);
+  env.doc.body.appendChild(row);
+
+  env.dispatchOn(trigger, "mouseover");
+  let tip = env.panel();
+  assert.ok(tip && tip.hidden === false, "hover opens the conversion facts");
+  assert.match(tip.textContent, /Projected output 200 Neo Mercurite at 55% scrap efficiency/);
+
+  env.doc.activeElement = trigger;
+  env.dispatchOn(trigger, "focusin");
+  tip = env.panel();
+  assert.equal(tip.hidden, false, "keyboard focus opens the conversion facts");
+  assert.match(tip.textContent, /Projected output 200 Neo Mercurite/);
+  env.dispatchOn(trigger, "keydown", { key: "Escape" });
+  assert.equal(tip.hidden, true, "Escape closes the conversion tooltip");
+
+  env.dispatchOn(row, "pointerdown", { pointerType: "touch" });
+  env.dispatchOn(trigger, "click");
+  tip = env.panel();
+  assert.equal(tip.hidden, false, "touch tap opens the conversion facts");
+  assert.match(tip.textContent, /Projected output 200 Neo Mercurite/);
+  env.dispatchOn(trigger, "click");
+  assert.equal(tip.hidden, true, "a second tap closes it");
+});

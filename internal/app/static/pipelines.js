@@ -1456,11 +1456,13 @@
 }());
 
 // --- Plan product and stock tooltips -------------------------------
-// The Plan row shows only its product icon/name and stock quantity;
-// hovering, focusing or tapping either opens one shared fixed-position
-// panel with that trigger's hidden content (ingredients/blockers or the
-// stock breakdown by location). The panel lives on body, so the table's
-// scroll wrapper cannot clip it, and it is clamped to the viewport.
+// The Plan product cell shows only its icon, name and any saved note;
+// the Status cell carries the terse state indicator. Hovering, focusing
+// or tapping the product or stock quantity opens one shared fixed
+// panel with that trigger's hidden content (conversion facts,
+// ingredients/blockers or the stock breakdown by location). The panel
+// lives on body, so the table's scroll wrapper cannot clip it, and it
+// is clamped to the viewport.
 // Escape, tapping outside, the close button or a scroll dismisses it. An
 // AJAX panel swap removes the trigger, which closes any panel left open.
 (function () {

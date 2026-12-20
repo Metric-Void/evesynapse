@@ -98,7 +98,7 @@ func step3Lines(t *testing.T, body string) []step3Line {
 			t.Fatal("unterminated pipeline line row")
 		}
 		body = rest[len(row)+5:]
-		line := step3Line{TargetID: step3IntAfter(row, `class="pipeline-line-target">target `), Seconds: step3IntAfter(row, `data-pipeline-seconds="`), Values: url.Values{}}
+		line := step3Line{Seconds: step3IntAfter(row, `data-pipeline-seconds="`), Values: url.Values{}}
 		if k := strings.Index(row, "pipeline-status is-"); k >= 0 {
 			line.Status, _, _ = strings.Cut(row[k+len("pipeline-status is-"):], `"`)
 		}
@@ -114,6 +114,9 @@ func step3Lines(t *testing.T, body string) []step3Line {
 		}
 		for _, key := range []string{"revision", "job_id", "action", "step_key", "line_key", "signature"} {
 			line.Values.Set(key, step3Hidden(lineForm, key))
+		}
+		if stepKey := line.Values.Get("step_key"); strings.HasPrefix(stepKey, "target:") {
+			line.TargetID, _ = strconv.ParseInt(strings.TrimPrefix(stepKey, "target:"), 10, 64)
 		}
 		if line.Values.Get("action") != "line" || line.Values.Get("revision") == "" || line.Values.Get("job_id") == "" ||
 			line.Values.Get("step_key") == "" || line.Values.Get("line_key") != "step" || line.Values.Get("signature") == "" {

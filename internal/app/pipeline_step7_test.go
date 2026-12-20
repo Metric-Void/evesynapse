@@ -544,18 +544,82 @@ func step7RejectFormulaIDs(t *testing.T, fragment, label string, ids ...string) 
 	}
 }
 
+// step7HiddenPlanTooltip returns the hidden product tooltip span for a
+// Plan row. The product cell renders it as a sibling of the trigger; the
+// script clones it into the shared fixed panel, so conversion facts live
+// only inside this hidden span and never inline in the row.
+func step7HiddenPlanTooltip(t *testing.T, fragment, label, stepKey string) string {
+	t.Helper()
+	marker := fmt.Sprintf(`id="pipeline-plan-tip-%s"`, stepKey)
+	if count := strings.Count(fragment, marker); count != 1 {
+		t.Fatalf("%s: hidden product tooltip %q matched %d times, want 1", label, marker, count)
+	}
+	index := strings.Index(fragment, marker)
+	start := strings.LastIndex(fragment[:index], "<span")
+	if start < 0 {
+		t.Fatalf("%s: hidden product tooltip has no span start", label)
+	}
+	openEnd := strings.Index(fragment[start:], ">")
+	if openEnd < 0 {
+		t.Fatalf("%s: unterminated hidden product tooltip span", label)
+	}
+	opening := fragment[start : start+openEnd+1]
+	if !strings.Contains(opening, `class="pipeline-plan-tip-content"`) || !strings.Contains(opening, "hidden") {
+		t.Fatalf("%s: product tooltip is not a hidden content span: %s", label, opening)
+	}
+	depth, cursor := 0, start
+	for {
+		nextOpen := strings.Index(fragment[cursor:], "<span")
+		nextClose := strings.Index(fragment[cursor:], "</span>")
+		if nextClose < 0 {
+			t.Fatalf("%s: unterminated hidden product tooltip span", label)
+		}
+		if nextOpen >= 0 && nextOpen < nextClose {
+			depth++
+			cursor += nextOpen + len("<span")
+			continue
+		}
+		depth--
+		cursor += nextClose + len("</span>")
+		if depth == 0 {
+			return fragment[start:cursor]
+		}
+	}
+}
+
 func step7CheckUnrefinedPlanRow(t *testing.T, body, stepKey, wantName string, wants ...string) string {
 	t.Helper()
 	row := step7PlanRowNamed(t, body, stepKey, wantName)
 	label := "plan row " + stepKey
 	step7RejectOldUnrefinedText(t, row, label)
-	if !strings.Contains(row, `class="pipeline-conversion"`) {
-		t.Fatalf("%s conversion details missing", label)
+	for _, gone := range []string{`class="pipeline-conversion"`, `data-pipeline-disclosure="conversion:`, `class="pipeline-line-jobs"`, `class="pipeline-line-provenance"`, `class="pipeline-line-facts"`, `class="pipeline-line-target"`} {
+		if strings.Contains(row, gone) {
+			t.Fatalf("%s kept removed Plan markup %q: %s", label, gone, row)
+		}
 	}
-	rowText := step3Text(row)
+	if !strings.Contains(row, `class="pipeline-plan-product"`) || !strings.Contains(row, `data-pipeline-plan-tip-trigger`) ||
+		!strings.Contains(row, fmt.Sprintf(`aria-describedby="pipeline-plan-tip-%s"`, stepKey)) {
+		t.Fatalf("%s has no product tooltip trigger for its conversion: %s", label, row)
+	}
+	tooltip := step7HiddenPlanTooltip(t, row, label, stepKey)
+	if !strings.Contains(tooltip, `class="pipeline-conversion-facts"`) {
+		t.Fatalf("%s conversion facts missing from hidden product tooltip: %s", label, tooltip)
+	}
+	for _, nested := range []string{"<details", "<summary", "data-pipeline-disclosure"} {
+		if strings.Contains(tooltip, nested) {
+			t.Fatalf("%s hidden tooltip contains nested disclosure %q: %s", label, nested, tooltip)
+		}
+	}
+	outside := strings.Replace(row, tooltip, "", 1)
+	for _, fact := range []string{"Unrefined input", "Projected output", "Raw left over", "Recoveries", "scrap efficiency"} {
+		if strings.Contains(step3Text(outside), fact) || strings.Contains(outside, fact) {
+			t.Fatalf("%s conversion fact %q leaked outside the hidden tooltip: %s", label, fact, outside)
+		}
+	}
+	tooltipText := step3Text(tooltip)
 	for _, want := range wants {
-		if !strings.Contains(rowText, want) {
-			t.Fatalf("%s missing %q in %q", label, want, rowText)
+		if !strings.Contains(tooltipText, want) {
+			t.Fatalf("%s hidden tooltip missing %q in %q", label, want, tooltipText)
 		}
 	}
 	return row

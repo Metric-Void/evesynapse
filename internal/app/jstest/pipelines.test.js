@@ -2010,9 +2010,12 @@ test("the plan never claims to track production lines", function () {
   }
   assert.ok(plan.includes("Suggested split: lines × runs + remainder."));
   assert.ok(plan.includes("Gross totals exclude inventory and don't indicate material readiness."));
+  assert.ok(plan.includes("Left to make and Stock apply selected hangar stock and incoming ESI output in queue order; they never change your manual marks."));
+  assert.ok(!plan.includes("supply lines"), "the caption no longer names removed Plan supply lines");
   assert.ok(!plan.includes("suggested: count × runs, + remainder"), "the legend is not repeated on every row");
   assert.ok(!plan.includes("gross, before stock"), "nor is the gross note");
-  assert.ok(plan.includes("target {{.TargetID}}"), "a final target keeps its own identity");
+  assert.ok(!plan.includes("pipeline-line-target") && !plan.includes("{{.TargetID}}"),
+    "Plan rows no longer dump a target ID label");
   assert.ok(plan.includes("<small>cycles</small>"), "planetary work still reads in cycles");
 });
 
@@ -2231,8 +2234,53 @@ test("the Plan Stock column replaces Gross output and keeps its breakdown toolti
   assert.ok(plan.includes(">({{battleNum .Stock.OnHand}}/{{battleNum .Stock.Incoming}})</button>"), "stock shows exactly (on-hand/incoming)");
   assert.ok(plan.includes("Selected on-hand"), "on-hand pools are labelled");
   assert.ok(plan.includes("Selected incoming (unfinished ESI output)"), "incoming pools are labelled");
-  assert.ok(plan.includes("allocated stock") && plan.includes("allocated incoming"), "inline allocation facts are labelled as allocated");
   assert.ok(template.includes("<dt>Gross output</dt>"), "Breakdown gross output is unchanged");
+});
+
+test("the Plan product cell is compact and removes job, provenance, allocation and target dumps", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  for (const gone of [
+    "pipeline-line-jobs", "pipeline-line-provenance", "pipeline-line-facts", "pipeline-line-target",
+    "ESI job #", "installer", "Supply used", "Requested {{battleNum .Requested}}",
+    "allocated stock", "allocated incoming", "batch excess", "left in pool",
+    'class="pipeline-conversion"', 'data-pipeline-disclosure="conversion:', "target {{.TargetID}}",
+  ]) {
+    assert.ok(!plan.includes(gone), "Plan no longer renders " + gone);
+  }
+  assert.ok(plan.includes('{{if or .Inputs .Blockers .Conversion}}'),
+    "conversion alone still gives the product a tooltip trigger");
+  assert.ok(plan.includes("{{with .Conversion}}<dl class=\"pipeline-conversion-facts\">"),
+    "conversion facts live directly in the hidden product tooltip");
+  const productCellEnd = '{{if .Note}}<small class="pipeline-line-note-text">Saved note: {{.Note}}</small>{{end}}</td>';
+  assert.ok(plan.includes(productCellEnd), "the product cell ends with only the icon, name and saved note");
+  const statusIndicatorAt = plan.indexOf('{{if .StockCovered}}<span class="pipeline-badge is-stock"');
+  assert.ok(statusIndicatorAt > plan.indexOf(productCellEnd),
+    "the terse state indicator lives in the Status cell, not wrapped under the product name");
+  assert.ok(plan.includes("{{else if .Shortened}}<span class=\"pipeline-badge is-short\"") &&
+    plan.includes("{{else if and .Covered (ne .State \"covered\")}}<span class=\"pipeline-badge is-covered\""),
+    "Status shows one secondary indicator and drops Covered when its state is already Covered");
+});
+
+test("the Plan table is sized for the 1280px workspace without touching global styles", function () {
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  assert.ok(css.includes(".pipeline-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr);"),
+    "the queue track leaves the Plan enough width at 1280px");
+  assert.ok(css.includes(".pipeline-queue-head { flex-wrap: wrap; }"), "the queue header can wrap");
+  assert.ok(css.includes(".pipeline-lines th, .pipeline-lines td { padding: .3rem 5px; }"),
+    "Plan cells use compact horizontal padding");
+  assert.ok(css.includes(".pipeline-lines thead th {") && css.includes("white-space: normal; overflow-wrap: normal; word-break: normal;"),
+    "the Suggested split header wraps only on its space");
+  assert.ok(css.includes(".pipeline-lines .pipeline-line-runs small { white-space: nowrap; }"),
+    "left-to-make figures stay on one line");
+  assert.ok(css.includes(".pipeline-lines th:first-child, .pipeline-lines td:first-child { min-width: 12rem; }"),
+    "the product column keeps a readable minimum");
+  assert.ok(css.includes(".pipeline-lines th:nth-child(5), .pipeline-lines td:nth-child(5) { min-width: 7rem; }") &&
+    css.includes(".pipeline-lines .pipeline-site-picker, .pipeline-lines .pipeline-site-picker select { min-width: 7rem; }"),
+    "the Site dropdown keeps a useful minimum");
+  assert.ok(css.includes(".pipeline-lines .pipeline-line-actions .btn { padding-left: .33rem; padding-right: .33rem; }"),
+    "Plan Progress buttons stay whole and compact");
+  assert.ok(css.includes(".pipeline-plan { min-width: 0; }"), "the Plan panel cannot push the viewport wide");
 });
 
 test("the Plan progress column shrinks to its action buttons without a fixed minimum", function () {

@@ -1,7 +1,9 @@
 .pipeline-page { max-width: none; }
-.pipeline-workspace { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.pipeline-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .pipeline-queue, .pipeline-editor, .pipeline-job-header, .pipeline-plan, .pipeline-breakdown { padding: 1rem; }
+.pipeline-plan { min-width: 0; }
 .pipeline-queue-head, .pipeline-editor-head, .pipeline-job-header, .pipeline-target-heading, .pipeline-plan-head { display: flex; justify-content: space-between; align-items: start; gap: .75rem; }
+.pipeline-queue-head { flex-wrap: wrap; }
 .pipeline-queue-head h2, .pipeline-editor-head h2, .pipeline-job-header h2 { margin: 0; }
 .pipeline-queue-head p, .pipeline-editor-head p, .pipeline-job-header p { margin: .3rem 0 0; }
 .pipeline-queue-head .btn { white-space: nowrap; }
@@ -41,6 +43,20 @@
 .pipeline-review li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
 .pipeline-lines td { vertical-align: top; }
 .pipeline-lines td small { display: block; opacity: .7; margin-top: .15rem; }
+/* The Plan table fits the 1280px workspace without shrinking its product
+   name or site picker to a stub: compact horizontal cell padding, a
+   readable product column, a useful Site width, a wrapping Suggested split
+   header and slightly tighter action buttons keep the Progress controls
+   intact without touching global table or button rules. */
+.pipeline-lines th, .pipeline-lines td { padding: .3rem 5px; }
+.pipeline-lines thead th { padding-top: .35rem; padding-bottom: .35rem; white-space: normal; overflow-wrap: normal; word-break: normal; }
+.pipeline-lines .pipeline-line-runs small { white-space: nowrap; }
+.pipeline-lines th:first-child, .pipeline-lines td:first-child { min-width: 12rem; }
+.pipeline-lines th:nth-child(5), .pipeline-lines td:nth-child(5) { min-width: 7rem; }
+.pipeline-lines .pipeline-site-picker, .pipeline-lines .pipeline-site-picker select { min-width: 7rem; }
+.pipeline-lines .pipeline-line-actions .btn { padding-left: .33rem; padding-right: .33rem; }
+.pipeline-lines .pipeline-plan-product .pipeline-line-name { overflow-wrap: anywhere; }
+.pipeline-lines td > .pipeline-badge { display: inline-block; margin-top: .15rem; }
 .pipeline-line-time { white-space: nowrap; }
 .pipeline-filter-none { margin: .6rem 0 0; }
 .pipeline-filter-none[hidden] { display: none; }
@@ -200,11 +216,9 @@
 .pipeline-purchase .pipeline-plan-head p { margin: .3rem 0 0; }
 
 /* --- unrefined conversion -------------------------------------
-   An unrefined route's projected conversion, shown inside the step it
-   belongs to: one terse disclosure in the Plan's step cell, the same facts
-   in the Breakdown card. It is never a step of its own. */
-.pipeline-conversion { margin-top: .3rem; }
-.pipeline-conversion > summary { cursor: pointer; font-size: var(--fs-xs, .8rem); color: var(--muted); }
+   An unrefined route's projected conversion belongs to the step it
+   describes: in the Breakdown card and in the Plan product's hidden
+   hover tooltip. It is never a step of its own or a nested disclosure. */
 .pipeline-conversion-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .3rem .8rem; margin: .35rem 0 0; }
 .pipeline-conversion-facts > div { min-width: 0; }
 .pipeline-conversion-facts dt { font-size: var(--fs-2xs, .7rem); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
@@ -302,10 +316,12 @@
 @media (prefers-reduced-motion: reduce) { .pipeline-unsaved { transition: none; } }
 
 /* --- Plan product ingredients tooltip --------------------------
-   The Plan row keeps only the product icon and name. Its ingredients,
-   quantities and blockers live in a hidden span that the script moves
-   into one fixed-position panel outside the table scroll wrapper, so
-   the panel is never clipped and is clamped to the viewport. */
+   The Plan product cell keeps only its icon, name and any saved
+   note; the Status cell carries the terse state indicator. Its
+   conversion facts, ingredients, quantities and blockers live in a
+   hidden span that the script moves into one fixed-position panel
+   outside the table scroll wrapper, so the panel is never clipped
+   and is clamped to the viewport. */
 .pipeline-plan-product, .pipeline-plan-stock {
   display: inline-flex; align-items: center; gap: .35rem; vertical-align: middle;
   margin: 0; padding: 0; border: 0; background: none; color: inherit;
@@ -345,6 +361,8 @@
 .pipeline-plan-tip-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pipeline-plan-tip-body { padding-right: 1.15rem; min-width: 0; }
 .pipeline-plan-tip-title { display: block; margin-bottom: .2rem; color: var(--text-bright, var(--text)); font-weight: 600; overflow-wrap: anywhere; }
+.pipeline-plan-tip .pipeline-conversion-facts { margin: .35rem 0 0; }
+.pipeline-plan-tip .pipeline-conversion-facts + .pipeline-step-inputs { margin-top: .5rem; padding-top: .35rem; border-top: 1px solid var(--border, #454b55); }
 .pipeline-plan-tip .pipeline-step-inputs { margin: .25rem 0 0; }
 .pipeline-plan-tip .pipeline-step-inputs li { align-items: center; overflow-wrap: anywhere; }
 .pipeline-plan-tip .pipeline-step-inputs img { flex: none; }
