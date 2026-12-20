@@ -1920,3 +1920,47 @@ test("an answer already on the page fills the card without a request", function 
   assert.equal(card.decryptorLabel.hidden, false);
   assert.equal(card.origin.children.length, 2);
 });
+
+test("a group right-click offers the stock-only finish action", function () {
+  const env = install();
+  const group = env.doc.createElement("tbody");
+  group.setAttribute("data-pipeline-group", "");
+  group.setAttribute("data-pipeline-group-key", "components");
+  const head = env.doc.createElement("tr");
+  const name = env.doc.createElement("span");
+  name.className = "pipeline-group-name";
+  name.textContent = "Components";
+  head.appendChild(name);
+  const form = env.doc.createElement("form");
+  form.setAttribute("data-pipeline-group-finish", "");
+  form.setAttribute("data-pipeline-group-key", "components");
+  let submitted = false;
+  form.submit = function () { submitted = true; };
+  head.appendChild(form);
+  const row = env.doc.createElement("tr");
+  row.setAttribute("class", "pipeline-line");
+  group.appendChild(head);
+  group.appendChild(row);
+  env.doc.appendChild(group);
+  dispatch(row, "contextmenu", { clientX: 12, clientY: 24 });
+  const menu = env.doc.querySelector(".pipeline-context-menu");
+  assert.ok(menu, "the context menu opens at the pointer");
+  const button = menu.querySelector('button[role="menuitem"]');
+  assert.ok(button.textContent.includes("Finish stock-covered steps"), "the stock-only action is named");
+  assert.ok(button.textContent.includes("Components"), "the group is named too");
+  dispatch(button, "click");
+  assert.equal(submitted, true, "the group's real form is submitted");
+  assert.equal(env.doc.querySelector(".pipeline-context-menu"), null, "the menu closes after the action");
+});
+
+test("the Plan template keeps its stock-only group controls accessible", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(plan.includes("Finish stock-covered steps"), "the group button is visible without a menu");
+  assert.ok(plan.includes('class="pipeline-group-menu"'), "there is a menu for keyboard and touch");
+  assert.ok(plan.includes('name="action" value="finish_covered"'), "the action posts the stock-only finish");
+  assert.ok(plan.includes('name="group" value="{{.Coordinate}}"'), "it posts the stable group coordinate");
+  assert.ok(plan.includes("group=merged"), "merged display is a real link");
+  assert.ok(plan.includes("sort=actionable") && plan.includes("sort=blocked") && plan.includes("sort=running") && plan.includes("sort=finished"),
+    "the Plan can sort by every state");
+});

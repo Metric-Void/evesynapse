@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/pipeline"
 )
@@ -18,6 +20,8 @@ type planRow struct {
 	TypeID                              int64
 	Name                                string
 	Final, Intermediate, Runs, Produced int64
+	LiveRuns, LiveProduced              int64
+	LiveKnown, Covered, StockCovered    bool
 	Made                                bool
 	HasChoice                           bool
 	ChoiceSource                        string
@@ -52,11 +56,37 @@ type lineView struct {
 	SitePicker            *sitePicker
 	Conversion            *conversionView
 	StartedAt, FinishedAt *time.Time
+	// Step 9 live queue data. GrossLine values stay the durable gross work;
+	// these fields describe what remains after earlier live jobs and supply.
+	ResidualRuns, ResidualOutput, ResidualSeconds int64
+	ResidualSplit                                 string
+	Shortened, Covered, StockCovered              bool
+	FinishReason                                  string
+	SupplyFacts                                   bool
+	Requested, AllocatedHangar, AllocatedIncoming int64
+	Remaining, BatchExcess, LeftInPool            int64
+	State                                         string
+	Inputs                                        []inputView
+	Blockers                                      []string
+	Provenance                                    []provenanceView
+	Jobs                                          []jobEvidenceView
 }
 
 type lineGroup struct {
-	Label string
-	Lines []lineView
+	Key, Label string
+	Lines      []lineView
+	Summary    string
+	Finishable int
+}
+
+// Coordinate is the stable group key posted with stock-only group finish.
+// Older tests construct lineGroup with only a Label, so the label remains the
+// last-resort coordinate instead of inventing an unresolved key.
+func (g lineGroup) Coordinate() string {
+	if g.Key != "" {
+		return g.Key
+	}
+	return g.Label
 }
 
 var lineGroupOrder = []struct {
@@ -127,7 +157,7 @@ func groupLines(lines []lineView, steps []pipeline.Step, groupIDs map[int64]int6
 	var out []lineGroup
 	for _, entry := range lineGroupOrder {
 		if grouped := buckets[entry.group]; len(grouped) > 0 {
-			out = append(out, lineGroup{Label: entry.label, Lines: grouped})
+			out = append(out, lineGroup{Key: string(entry.group), Label: entry.label, Lines: grouped})
 		}
 	}
 	return out
@@ -339,8 +369,77 @@ func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected b
 	return summary, views, obsolete
 }
 
+func (p page) queueLocationNames(ctx context.Context, tx pgx.Tx, projection *pipeline.JobProjection,
+	facilities []db.UserIndustryFacility) map[int64]string {
+	out := make(map[int64]string, len(facilities))
+	ids := map[int64]bool{}
+	add := func(id int64) {
+		if id > 0 && id < 8_000_000_000_000_000_000 {
+			ids[id] = true
+		}
+	}
+	for _, facility := range facilities {
+		if facility.ID > 0 && strings.TrimSpace(facility.Name) != "" {
+			out[facility.ID] = facility.Name
+		}
+		add(facility.ID)
+	}
+	if projection != nil {
+		for _, layout := range []pipeline.Layout{projection.Gross, projection.StockOnly, projection.Live} {
+			for _, step := range layout.Steps {
+				if step.Site.ID > 0 && strings.TrimSpace(step.Site.Name) != "" {
+					out[step.Site.ID] = step.Site.Name
+				}
+				add(step.Site.ID)
+			}
+		}
+		for _, step := range projection.Steps {
+			add(step.SiteID)
+			add(step.LocationID)
+		}
+		for _, reservation := range projection.Reservations {
+			add(reservation.SourceLocationID)
+			add(reservation.SourceSiteID)
+			add(reservation.DestinationLocationID)
+			add(reservation.DestinationSiteID)
+		}
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	list := make([]int64, 0, len(ids))
+	for id := range ids {
+		list = append(list, id)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i] < list[j] })
+	rows, err := tx.Query(ctx, `SELECT station_id,name FROM sde_stations WHERE station_id=ANY($1::bigint[])
+		UNION ALL
+		SELECT structure_id,name FROM structure_names WHERE structure_id=ANY($1::bigint[]) AND name<>''`, list)
+	if err != nil {
+		logging.Errorf("pipelines: resolve location names: %v", err)
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			logging.Errorf("pipelines: scan location name: %v", err)
+			return out
+		}
+		if strings.TrimSpace(name) != "" {
+			out[id] = name
+		}
+	}
+	if err := rows.Err(); err != nil {
+		logging.Errorf("pipelines: read location names: %v", err)
+	}
+	return out
+}
+
 func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 	v.Progress = make(map[int64]progressSummary, len(v.Jobs))
+	v.Preparation = preparationView{}
 	if len(v.Jobs) == 0 {
 		return nil
 	}
@@ -349,53 +448,73 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 	if err != nil {
 		return err
 	}
-	for _, job := range v.Jobs {
+	projections, projectErr := p.store.ProjectQueue(ctx, tx, userID, v.Jobs, v.supply)
+	if projectErr != nil {
+		logging.Errorf("pipelines: project queue: %v", projectErr)
+	} else if len(projections) != len(v.Jobs) {
+		projectErr = fmt.Errorf("queue projection returned %d jobs for %d", len(projections), len(v.Jobs))
+		logging.Errorf("pipelines: %v", projectErr)
+	}
+	for i, job := range v.Jobs {
 		selected := job.ID == v.Selected.ID
-		layout, err := p.store.BuildJobLayout(ctx, tx, userID, job.ID)
-		if err != nil {
-			logging.Errorf("pipelines: layout job %d: %v", job.ID, err)
-			v.Progress[job.ID] = progressSummary{Unavailable: true}
-			if selected {
-				v.PlanError = planErrorDiagnostic(err)
-				if v.Obsolete, err = loadObsoleteViews(ctx, tx, marks[job.ID]); err != nil {
-					return err
+		var gross, live pipeline.Layout
+		var projection *pipeline.JobProjection
+		if projectErr == nil {
+			gross, live = projections[i].Gross, projections[i].Live
+			projection = &projections[i]
+		} else {
+			layout, layoutErr := p.store.BuildJobLayout(ctx, tx, userID, job.ID)
+			if layoutErr != nil {
+				logging.Errorf("pipelines: layout job %d: %v", job.ID, layoutErr)
+				v.Progress[job.ID] = progressSummary{Unavailable: true}
+				if selected {
+					v.PlanError = planErrorDiagnostic(layoutErr)
+					if v.Obsolete, err = loadObsoleteViews(ctx, tx, marks[job.ID]); err != nil {
+						return err
+					}
 				}
+				continue
 			}
-			continue
+			gross, live = layout, layout
 		}
 		if selected {
-			layoutCopy := layout
-			v.selectedLayout = &layoutCopy
+			grossCopy := gross
+			v.selectedLayout = &grossCopy
 			switch v.View {
-			case "plan", "breakdown", "purchase":
-				if v.Science, err = loadScienceView(ctx, tx, layout); err != nil {
+			case "plan", "breakdown", "purchase", "preparation":
+				if v.Science, err = loadScienceViewForQueue(ctx, tx, gross, residualBuyLayout(projection, live)); err != nil {
 					return err
 				}
 			}
-			if v.Notice == "" {
-				applyTargetScienceSummaries(v, layout.Science)
+			if v.ShellData.Notice == "" {
+				applyTargetScienceSummaries(v, gross.Science)
 			}
 		}
-		stepLines := pipeline.StepProgressLines(layout.Lines)
+		stepLines := pipeline.StepProgressLines(gross.Lines)
 		summary, lines, obsolete := summarize(stepLines, marks[job.ID], selected)
 		v.Progress[job.ID] = summary
 		if selected {
 			if v.Obsolete, err = loadObsoleteViews(ctx, tx, obsolete); err != nil {
 				return err
 			}
-			applyLineSites(lines, layout.Steps)
-			names, groupIDs, err := loadLayoutNames(ctx, tx, layout)
+			applyLineSites(lines, gross.Steps)
+			names, groupIDs, err := loadLayoutNames(ctx, tx, gross)
 			if err != nil {
 				return err
 			}
-			applyLineNamesAndConversions(lines, layout.Steps, names)
-			applySuggestedSplits(lines, layout)
+			applyLineNamesAndConversions(lines, gross.Steps, names)
+			applySuggestedSplits(lines, gross)
+			locations := map[int64]string{}
+			if projection != nil {
+				locations = p.queueLocationNames(ctx, tx, projection, v.Facilities)
+			}
+			applyQueuePlanData(lines, projection, names, locations)
 			overrides, err := pipeline.ReadOverrides(ctx, tx, userID, job.ID)
 			if err != nil {
 				return err
 			}
 			pickerBuilder := newSitePickerBuilder(ctx, tx, userID, v.Revision, job.ID, v.View, names,
-				layout.Steps, v.Facilities)
+				gross.Steps, v.Facilities)
 			for i := range lines {
 				if lines[i].Kind != "blueprint" && lines[i].Kind != "reaction" {
 					continue
@@ -406,19 +525,21 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				}
 				lines[i].SitePicker = picker
 			}
-			v.LineGroups = groupLines(lines, layout.Steps, groupIDs)
+			v.LineGroups = arrangeLineGroups(groupLines(lines, gross.Steps, groupIDs), v.PlanGroup, v.PlanSort)
 			if v.View == "breakdown" {
 				originCache := map[int64][]originOption{}
-				if v.Steps, err = buildStepViews(ctx, tx, layout, overrides, names, originCache); err != nil {
+				if v.Steps, err = buildStepViews(ctx, tx, gross, overrides, names, originCache); err != nil {
 					return err
 				}
+				applyQueueStepData(v.Steps, lines)
 				choices, err := loadRecipeChoices(ctx, tx, job.ID)
 				if err != nil {
 					return err
 				}
-				if v.PlanRows, err = planRows(ctx, tx, layout.Rows, layout.Edges, layout.IntermediateRoutes, layout.Steps, choices, names); err != nil {
+				if v.PlanRows, err = planRows(ctx, tx, gross.Rows, gross.Edges, gross.IntermediateRoutes, gross.Steps, choices, names); err != nil {
 					return err
 				}
+				applyQueuePlanRows(v.PlanRows, projection)
 				for i := range v.PlanRows {
 					row := &v.PlanRows[i]
 					if !row.Made && row.Final <= 0 {
@@ -430,6 +551,14 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 					}
 					row.SitePicker = picker
 				}
+			}
+			if v.View == "preparation" {
+				stepViews, err := buildStepViews(ctx, tx, gross, overrides, names, map[int64][]originOption{})
+				if err != nil {
+					return err
+				}
+				applyQueueStepData(stepViews, lines)
+				v.Preparation = buildPreparationView(stepViews, projection, names, locations)
 			}
 			v.Lines = lines
 		}

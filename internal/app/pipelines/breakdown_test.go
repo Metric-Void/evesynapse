@@ -604,7 +604,6 @@ func TestScienceSummaryFromRequirement(t *testing.T) {
 
 func TestApplyTargetScienceSummariesMapsByTargetID(t *testing.T) {
 	v := &view{
-		Notice:   "",
 		Selected: pipeline.Job{Definition: pipeline.Definition{Targets: []pipeline.Target{{ID: 10}, {ID: 20}}}},
 		TargetRows: []targetFormRow{
 			{ID: "10"}, {ID: "20"},

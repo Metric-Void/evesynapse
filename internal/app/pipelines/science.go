@@ -300,6 +300,12 @@ func scienceRowCosts(req pipeline.ScienceRequirement,
 }
 
 func loadScienceView(ctx context.Context, tx pgx.Tx, layout pipeline.Layout) (scienceView, error) {
+	return loadScienceViewForQueue(ctx, tx, layout, layout)
+}
+
+// loadScienceViewForQueue keeps science estimates on the gross layout while
+// aggregating the Purchase view from the live layout's residual buy edges.
+func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLayout pipeline.Layout) (scienceView, error) {
 	var view scienceView
 
 	typeIDs := map[int64]bool{}
@@ -334,7 +340,7 @@ func loadScienceView(ctx context.Context, tx pgx.Tx, layout pipeline.Layout) (sc
 			addQuote(material.TypeID)
 		}
 	}
-	for _, edge := range layout.Edges {
+	for _, edge := range purchaseLayout.Edges {
 		if edge.ProducerKey != "" || edge.Quantity <= 0 || edge.ProductID <= 0 {
 			continue
 		}
@@ -406,11 +412,11 @@ func loadScienceView(ctx context.Context, tx pgx.Tx, layout pipeline.Layout) (sc
 		}
 	}
 
-	// Aggregate only the selected job's gross buy edges (no producer). The
+	// Aggregate only the selected job's residual buy edges (no producer). The
 	// engine already emits science consumables as Buy edges with Science=true;
 	// adding requirement materials again here would double count them.
 	bought := map[int64]int64{}
-	for _, edge := range layout.Edges {
+	for _, edge := range purchaseLayout.Edges {
 		if edge.ProducerKey != "" || edge.Quantity <= 0 || edge.ProductID <= 0 {
 			continue
 		}

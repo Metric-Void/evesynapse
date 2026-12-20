@@ -1133,7 +1133,75 @@
     });
   }
 
+  // --- stock-only group finish ---------------------------------
+  // The group header carries a button and a disclosure menu; a
+  // right-click on any step in the group opens the same action at
+  // the pointer. Every path submits one of the real forms, so the
+  // action works with JavaScript off and from the keyboard.
+  var contextMenu = null;
+
+  function hideContextMenu() {
+    if (contextMenu && contextMenu.parentNode) contextMenu.parentNode.removeChild(contextMenu);
+    contextMenu = null;
+  }
+
+  function submitGroupFinish(form) {
+    if (!form) return;
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else if (typeof form.submit === "function") form.submit();
+  }
+
+  function showGroupContextMenu(event, group) {
+    if (!group) return;
+    if (event && event.preventDefault) event.preventDefault();
+    hideContextMenu();
+    var form = group.querySelector("[data-pipeline-group-finish]");
+    if (!form) return;
+    var menu = document.createElement("div");
+    menu.className = "pipeline-context-menu";
+    menu.setAttribute("role", "menu");
+    var label = group.querySelector(".pipeline-group-name");
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-quiet";
+    button.setAttribute("role", "menuitem");
+    button.textContent = "Finish stock-covered steps" + (label && label.textContent ? " · " + label.textContent : "");
+    button.addEventListener("click", function (clickEvent) {
+      if (clickEvent && clickEvent.preventDefault) clickEvent.preventDefault();
+      hideContextMenu();
+      submitGroupFinish(form);
+    });
+    menu.appendChild(button);
+    var host = document.body || document.documentElement || document;
+    if (!host || !host.appendChild) return;
+    host.appendChild(menu);
+    contextMenu = menu;
+    var x = event && typeof event.clientX === "number" ? event.clientX : 0;
+    var y = event && typeof event.clientY === "number" ? event.clientY : 0;
+    if (menu.style) {
+      menu.style.left = Math.max(4, x) + "px";
+      menu.style.top = Math.max(4, y) + "px";
+    }
+  }
+
+  document.addEventListener("contextmenu", function (event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var group = target.closest("[data-pipeline-group]");
+    if (!group) return;
+    showGroupContextMenu(event, group);
+  });
+  document.addEventListener("click", function (event) {
+    if (!contextMenu) return;
+    var target = event.target;
+    if (contextMenu !== target && !(contextMenu.contains && contextMenu.contains(target))) hideContextMenu();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event && event.key === "Escape") hideContextMenu();
+  });
+
   function init(root) {
+    hideContextMenu();
     initDurations(root);
     initFilters(root);
     initTargets(root);

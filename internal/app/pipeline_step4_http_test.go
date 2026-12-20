@@ -353,7 +353,7 @@ func TestPipelineStep4HTTPBreakdownMakeBuy(t *testing.T) {
 	ids := []int64{step3Job(t, jobs, jobID).Targets[0].ID, step3Job(t, jobs, jobID).Targets[1].ID}
 
 	plan := step3JobPage(t, app, cookie, jobID)
-	if strings.Contains(plan, "data-pipeline-make") || strings.Contains(step3Text(plan), "Tritanium") || strings.Contains(plan, `name="depth"`) {
+	if strings.Contains(plan, "data-pipeline-make") || strings.Contains(plan, `name="depth"`) {
 		t.Fatal("Plan view must not render Breakdown Sources/Make-Buy or a depth field")
 	}
 	if len(step3LinesForTarget(t, plan, ids[0])) != 1 || len(step3LinesForTarget(t, plan, ids[1])) != 1 {
@@ -379,7 +379,7 @@ func TestPipelineStep4HTTPBreakdownMakeBuy(t *testing.T) {
 	breakdown = step3JobView(t, app, cookie, jobID, "breakdown")
 	step4HTTPWantText(t, "made ingredient Breakdown", breakdown, "Tritanium", "57600")
 	plan = step3JobPage(t, app, cookie, jobID)
-	if strings.Contains(plan, "data-pipeline-make") || strings.Contains(step3Text(plan), "Tritanium") {
+	if strings.Contains(plan, "data-pipeline-make") {
 		t.Fatal("Make/Buy controls leaked onto Plan after Make")
 	}
 	if len(step3LinesForTarget(t, plan, ids[0])) != 1 || len(step3LinesForTarget(t, plan, ids[1])) != 1 {

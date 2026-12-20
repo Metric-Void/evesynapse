@@ -143,7 +143,6 @@ type view struct {
 	LineGroups  []lineGroup
 	Obsolete    []obsoleteView
 	Steps       []stepView
-	Notice      string
 	Name        string
 	Mode        string
 	JobNote     string
@@ -159,8 +158,13 @@ type view struct {
 	Preview     *defaultsPreviewView
 	RecipeNames map[int64]string
 	Science     scienceView
+	SupplyNotes []string
+	PlanGroup   string
+	PlanSort    string
+	Preparation preparationView
 
 	selectedLayout *pipeline.Layout
+	supply         []pipeline.SupplyLot
 }
 
 type targetFormRow struct {
@@ -481,10 +485,31 @@ func (p page) show(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "", http.StatusOK)
 }
 
+type pipelineQueueSupply interface {
+	PipelineQueueSupply(ctx context.Context, userID int64) ([]pipeline.SupplyLot, []string, error)
+}
+
+// queueSupply reads the account's selected, converted stock and incoming pool
+// through the optional app dependency. Unit-test deps without it simply run
+// the queue with no supply, so gross/live behaviour stays deterministic.
+func (p page) queueSupply(ctx context.Context, userID int64) ([]pipeline.SupplyLot, []string) {
+	supplier, ok := p.Deps.(pipelineQueueSupply)
+	if !ok || supplier == nil || userID <= 0 {
+		return nil, nil
+	}
+	lots, notes, err := supplier.PipelineQueueSupply(ctx, userID)
+	if err != nil {
+		logging.Errorf("pipelines: load queue supply: %v", err)
+		return nil, []string{"Could not load selected stock and incoming production; showing gross work."}
+	}
+	return append([]pipeline.SupplyLot(nil), lots...), append([]string(nil), notes...)
+}
+
 func (p page) render(w http.ResponseWriter, r *http.Request, notice string, status int) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	p.store = memoizedStore(p.store)
 	ctx := r.Context()
+	supply, supplyNotes := p.queueSupply(ctx, p.UserID(ctx))
 	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		http.Error(w, "Could not load Pipelines.", http.StatusInternalServerError)
@@ -497,13 +522,18 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		http.Error(w, "Could not load Pipelines.", http.StatusInternalServerError)
 		return
 	}
-	v := view{ShellData: p.PageShell(ctx), Revision: revision, Jobs: jobs, View: requestedView(r), Notice: notice, Mode: "build_new"}
+	shell := p.PageShell(ctx)
+	if notice != "" {
+		shell.Notice = notice
+	}
+	v := view{ShellData: shell, Revision: revision, Jobs: jobs, View: requestedView(r), Mode: "build_new",
+		SupplyNotes: supplyNotes, PlanGroup: requestedPlanGroup(r), PlanSort: requestedPlanSort(r), supply: supply}
 	id := positive(r.URL.Query().Get("job"))
 	if r.URL.Query().Has("job") && (id == 0 || len(r.URL.Query()["job"]) != 1) {
 		http.NotFound(w, r)
 		return
 	}
-	if notice != "" && r.PostForm.Get("action") != "create" {
+	if notice != "" && r.PostForm != nil && r.Method == http.MethodPost && r.PostForm.Get("action") != "create" {
 		// Re-render the job a failed mutation targeted, so its plan and
 		// draft stay in view instead of jumping to a new-job form.
 		id = positive(r.PostForm.Get("job_id"))
@@ -693,8 +723,8 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		preview, names, previewErr := buildPreviewView(ctx, tx, p.UserID(ctx), &v)
 		if previewErr != nil {
 			logging.Errorf("pipelines: preview defaults job %d: %v", v.Selected.ID, previewErr)
-			if v.Notice == "" {
-				v.Notice = "Could not load the defaults preview. Try again."
+			if v.ShellData.Notice == "" {
+				v.ShellData.Notice = "Could not load the defaults preview. Try again."
 			}
 		} else {
 			v.Preview = preview
@@ -780,6 +810,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
 		return
 	}
+	finishNotice := ""
 	switch action {
 	case "create", "update":
 		var targets []pipeline.Target
@@ -861,6 +892,16 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		err = p.store.SetStepState(ctx, user, revision, id, stepKey, signature, lineAction)
+	case "finish_covered", "finish_group", "finish_stock":
+		group := strings.TrimSpace(r.PostForm.Get("group"))
+		if group == "" {
+			group = strings.TrimSpace(r.PostForm.Get("group_key"))
+		}
+		if group == "" || len(group) > 128 {
+			err = fmt.Errorf("invalid pipeline group")
+			break
+		}
+		finishNotice, err = p.finishStock(ctx, user, revision, id, group)
 	case "delete":
 		err = p.store.Delete(ctx, user, revision, id)
 		if err == nil {
@@ -907,6 +948,8 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		switch action {
 		case "line":
 			notice = "Could not update this line. Check the current plan and try again."
+		case "finish_covered", "finish_group", "finish_stock":
+			notice = "Could not finish steps. Check the current plan and try again."
 		case "job_note":
 			notice = "Could not save the job note. Check the note length and try again."
 		case "override":
@@ -922,6 +965,10 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			notice = "That job is not available."
 		} else if errors.Is(err, pipeline.ErrConflict) && action != "line" {
 			notice = "The queue changed. Review it and try again."
+		} else if action == "finish_covered" || action == "finish_group" || action == "finish_stock" {
+			if strings.Contains(err.Error(), "invalid pipeline group") {
+				notice = "Choose a valid group to finish steps."
+			}
 		} else if diagnostic, ok := planFailureDiagnostic(err); ok {
 			notice = diagnostic
 		}
@@ -936,18 +983,27 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		}{Revision: revision + 1})
 		return
 	}
-	url := pagePath
+	redirectURL := pagePath
 	if id > 0 {
-		url += "?job=" + strconv.FormatInt(id, 10)
+		redirectURL += "?job=" + strconv.FormatInt(id, 10)
 		view := requestedView(r)
-		if view == "breakdown" || view == "purchase" {
-			url += "&view=" + view
+		if view == "breakdown" || view == "purchase" || view == "preparation" {
+			redirectURL += "&view=" + view
 		} else if action == "line" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
-			url += "&view=plan"
+			redirectURL += "&view=plan"
 			if action == "line" {
-				url += "#pipeline-plan"
+				redirectURL += "#pipeline-plan"
 			}
 		}
+		if mode := strings.TrimSpace(r.PostForm.Get("group_mode")); mode == "grouped" || mode == "merged" {
+			redirectURL += "&group=" + mode
+		}
+		if sortMode := strings.TrimSpace(r.PostForm.Get("plan_sort")); sortMode == "actionable" || sortMode == "blocked" || sortMode == "running" || sortMode == "finished" {
+			redirectURL += "&sort=" + sortMode
+		}
 	}
-	http.Redirect(w, r, url, http.StatusSeeOther)
+	if finishNotice != "" && p.Deps != nil {
+		p.Flash(ctx, finishNotice)
+	}
+	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }

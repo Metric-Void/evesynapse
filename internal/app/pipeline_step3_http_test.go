@@ -319,8 +319,16 @@ func TestPipelineStep3HTTPPlanManualAndQueue(t *testing.T) {
 			t.Fatalf("material %s %s missing from Breakdown", material.name, material.qty)
 		}
 	}
-	if strings.Contains(step3Text(pageOne), "Tritanium") {
-		t.Fatal("Plan view still renders Sources materials")
+	if strings.Contains(pageOne, "data-pipeline-make") || strings.Contains(pageOne, "data-pipeline-source") {
+		t.Fatal("Plan view still renders Breakdown Sources Make/Buy controls")
+	}
+	planText := step3Text(pageOne)
+	for _, material := range []struct{ name, qty string }{
+		{"Tritanium", "28800"}, {"Pyerite", "5400"}, {"Mexallon", "2250"}, {"Isogen", "450"},
+	} {
+		if !strings.Contains(planText, material.name) || !strings.Contains(planText, material.qty) {
+			t.Fatalf("Plan input %s %s missing", material.name, material.qty)
+		}
 	}
 	rev, jobs := step3State(t, app, userID)
 	oneTarget := step3Job(t, jobs, jobOne).Targets[0]

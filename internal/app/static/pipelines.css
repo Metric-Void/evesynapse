@@ -241,3 +241,47 @@
 .pipeline-science-row .pipeline-step-facts, .pipeline-science-row .pipeline-step-facts > div { min-width: 0; }
 .pipeline-science-row .tw { max-width: 100%; overflow-x: auto; }
 .pipeline-science-inputs td:first-child { white-space: normal; overflow-wrap: anywhere; }
+
+/* --- Step 9: queue-wide live plan -----------------------------
+   Grouped/merged controls, stock-only group finish, and compact
+   per-step quantities, inputs, blockers and provenance. */
+.pipeline-plan-tools { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; justify-content: space-between; margin: .65rem 0; }
+.pipeline-plan-mode, .pipeline-plan-sort { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.pipeline-plan-tools .btn { padding: .2rem .5rem; }
+.pipeline-plan-tools .btn.is-active { border-color: var(--accent); color: var(--text-bright, inherit); }
+.pipeline-supply-notes { margin: .5rem 0 0; padding: .4rem .6rem; border: 1px solid var(--gold, #ffd27a); border-radius: .35rem; color: var(--gold, #ffd27a); font-size: var(--fs-xs, .8rem); list-style: none; display: grid; gap: .15rem; }
+.pipeline-group-summary { margin-left: .6rem; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.pipeline-group-actions { float: right; display: inline-flex; align-items: center; gap: .25rem; position: relative; text-transform: none; letter-spacing: 0; }
+.pipeline-group-finish { display: inline; margin: 0; }
+.pipeline-group-finish .btn { padding: .15rem .45rem; }
+.pipeline-group-menu { display: inline-block; position: relative; }
+.pipeline-group-menu > summary { list-style: none; cursor: pointer; padding: .15rem .45rem; }
+.pipeline-group-menu > summary::-webkit-details-marker { display: none; }
+.pipeline-group-menu-panel { position: absolute; right: 0; top: 100%; z-index: 30; min-width: 15rem; margin-top: .2rem; padding: .5rem; background: var(--panel, var(--bg, #1b1f27)); border: 1px solid var(--border, #454b55); border-radius: .35rem; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); display: grid; gap: .35rem; text-align: left; }
+.pipeline-group-menu-panel p { margin: 0; font-size: var(--fs-2xs, .7rem); font-weight: 400; }
+.pipeline-context-menu { position: fixed; z-index: 1000; min-width: 11rem; padding: .35rem; background: var(--panel, var(--bg, #1b1f27)); border: 1px solid var(--border, #454b55); border-radius: .35rem; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); display: grid; gap: .25rem; }
+.pipeline-context-menu .btn { justify-self: stretch; text-align: left; }
+.pipeline-badge.is-covered, .pipeline-badge.is-stock { border-color: var(--kept, #2fbf9a); color: var(--kept, #2fbf9a); }
+.pipeline-badge.is-short { border-color: var(--gold, #ffd27a); color: var(--gold, #ffd27a); }
+.pipeline-state { display: block; margin-top: .2rem; font-size: var(--fs-2xs, .7rem); }
+.pipeline-state.is-actionable, .pipeline-state.is-finished { color: var(--kept, #2fbf9a); }
+.pipeline-state.is-blocked, .pipeline-state.is-running { color: var(--gold, #ffd27a); }
+.pipeline-state.is-covered { color: var(--muted); }
+.pipeline-line-jobs, .pipeline-line-provenance, .pipeline-line-blockers, .pipeline-line-inputs { margin: .3rem 0 0; padding: 0; list-style: none; display: grid; gap: .15rem; font-size: var(--fs-xs, .8rem); }
+.pipeline-line-inputs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem; min-width: 0; }
+.pipeline-line-inputs a { color: var(--accent); }
+.pipeline-line-blockers li, .pipeline-blocker { color: var(--gold, #ffd27a); }
+.pipeline-line-provenance li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem; min-width: 0; }
+.pipeline-prov-kind { display: inline-block; padding: .02rem .35rem; border: 1px solid var(--border, #454b55); border-radius: 1rem; font-size: var(--fs-2xs, .7rem); white-space: nowrap; }
+.pipeline-prov-kind.is-incoming { border-color: var(--accent); }
+.pipeline-preparation-table td { vertical-align: top; }
+.pipeline-preparation-table td img { vertical-align: middle; }
+.pipeline-preparation-table td small { display: block; opacity: .75; margin-top: .15rem; }
+.pipeline-preparation-row[hidden] { display: none; }
+@media (max-width: 700px) {
+  .pipeline-plan-tools { align-items: flex-start; }
+  .pipeline-group-actions { float: none; display: flex; flex-wrap: wrap; margin-top: .25rem; }
+  .pipeline-group-menu-panel { right: auto; left: 0; }
+}
+.pipeline-line-facts { display: block; margin-top: .25rem; color: var(--muted); font-size: var(--fs-2xs, .7rem); font-variant-numeric: tabular-nums; }
+.pipeline-stock-reason { color: var(--muted); }

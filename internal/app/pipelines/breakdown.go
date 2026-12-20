@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -22,7 +23,26 @@ type inputView struct {
 	Name, ProducerKey   string
 	ProductID, Quantity int64
 	DestinationID       int64
+	DestinationName     string
 	ProducerIndex       int
+	LiveQuantity        int64
+	LiveKnown           bool
+	Blocker             string
+}
+
+type provenanceView struct {
+	Kind, TypeName, Source, Consumer, Destination string
+	TypeID, Quantity                              int64
+	Incoming, Transfer, LocationUnknown           bool
+	JobID, InstallerID, PriorJobID                int64
+	Status, Timing                                string
+	JobList                                       []jobEvidenceView
+}
+
+type jobEvidenceView struct {
+	JobID, InstallerID int64
+	Status             string
+	EndDate            time.Time
 }
 
 type overrideView struct {
@@ -38,12 +58,30 @@ type stepView struct {
 	// step runs the paired raw formula, so its row carries the raw item's
 	// stored SDE name and icon. Name and ProductID stay the logical product
 	// for forms, pickers, quantities and calculations.
-	DisplayName      string
-	DisplayProductID int64
-	Inputs           []inputView
-	Overrides        []overrideView
-	Origins          []originOption
-	Conversion       *conversionView
+	DisplayName       string
+	DisplayProductID  int64
+	Inputs            []inputView
+	Overrides         []overrideView
+	Origins           []originOption
+	Conversion        *conversionView
+	LiveRuns          int64
+	LiveOutput        int64
+	ResidualSplit     string
+	Shortened         bool
+	Covered           bool
+	StockCovered      bool
+	FinishReason      string
+	SupplyFacts       bool
+	Requested         int64
+	AllocatedHangar   int64
+	AllocatedIncoming int64
+	Remaining         int64
+	BatchExcess       int64
+	LeftInPool        int64
+	State             string
+	Blockers          []string
+	Provenance        []provenanceView
+	Jobs              []jobEvidenceView
 }
 
 // conversionView describes an unrefined reaction step: the raw formula that
@@ -388,7 +426,7 @@ func memoizedStore(store pipeline.Store) pipeline.Store {
 
 func normalizeView(raw string) string {
 	switch strings.TrimSpace(raw) {
-	case "breakdown", "purchase":
+	case "breakdown", "purchase", "preparation":
 		return strings.TrimSpace(raw)
 	default:
 		return "plan"

@@ -3,7 +3,6 @@
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 <div class="l-page pipeline-page">
-  {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
   <div class="pipeline-workspace">
     <aside class="l-panel pipeline-queue" aria-label="Production queue" data-pipeline-filter-scope>
       <div class="pipeline-queue-head"><div><h2>Production queue</h2><p class="muted">Priority runs top to bottom</p></div>
@@ -41,12 +40,12 @@
           <div><p class="pipeline-eyebrow">Production job</p><h2>{{.Selected.Name}}</h2>
             <p class="muted">{{if eq .Selected.Mode "build_new"}}Build new{{else}}Reach stock target{{end}} · {{len .Selected.Targets}} {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}}</p></div>
         </section>
-        {{$breakdown := eq .View "breakdown"}}{{$purchase := eq .View "purchase"}}
+        {{$breakdown := eq .View "breakdown"}}{{$purchase := eq .View "purchase"}}{{$preparation := eq .View "preparation"}}
         <nav class="pipeline-tabs" aria-label="Pipeline views">
-          <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan" {{if and (not $breakdown) (not $purchase)}}class="is-active" aria-current="page"{{end}}>Plan</a>
+          <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan" {{if and (not $breakdown) (not $purchase) (not $preparation)}}class="is-active" aria-current="page"{{end}}>Plan</a>
           <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=breakdown" {{if $breakdown}}class="is-active" aria-current="page"{{end}}>Breakdown</a>
           <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=purchase" {{if $purchase}}class="is-active" aria-current="page"{{end}}>Purchase</a>
-          <span aria-disabled="true">Preparation</span>
+          <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=preparation" {{if $preparation}}class="is-active" aria-current="page"{{end}}>Preparation</a>
         </nav>
         {{if $breakdown}}
         <section class="l-panel pipeline-breakdown" id="pipeline-breakdown" data-pipeline-panel data-pipeline-filter-scope>
@@ -60,8 +59,9 @@
             <h4 class="pipeline-sub-head" id="pipeline-sources">Sources</h4>
             <p class="muted">Choose which ingredients to make or buy. Copied Make defaults expand automatically; an ingredient with several matching defaults stays Buy until you choose a recipe. A site chosen here applies to that product across the whole job.</p>
             <div class="tw"><table class="mk-table pipeline-plan-table" data-nosort>
-              <thead><tr><th>Product or material</th><th>Final target</th><th>Used by targets</th><th>Gross runs</th><th>Gross output</th><th>Source</th><th>Site</th></tr></thead>
-              <tbody>{{range .PlanRows}}<tr id="pipeline-source-{{.TypeID}}"><td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{.Name}}</td><td>{{.Final}}</td><td>{{.Intermediate}}</td><td>{{if .Runs}}{{.Runs}}{{else}}—{{end}}</td><td>{{if .Produced}}{{.Produced}}{{else}}—{{end}}</td>
+              <thead><tr><th>Product or material</th><th>Final target</th><th>Used by targets</th><th>Gross runs</th><th>Gross output</th><th>Left to make</th><th>Source</th><th>Site</th></tr></thead>
+              <tbody>{{range .PlanRows}}<tr id="pipeline-source-{{.TypeID}}" data-search="{{.Name}} {{.ChoiceSource}}"><td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{.Name}}{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .StockCovered}} <span class="pipeline-badge is-stock">Fits stock</span>{{end}}</td><td>{{.Final}}</td><td>{{.Intermediate}}</td><td>{{if .Runs}}{{.Runs}}{{else}}—{{end}}</td><td>{{if .Produced}}{{.Produced}}{{else}}—{{end}}</td>
+                <td class="pipeline-line-runs">{{if .Covered}}0{{else}}{{if .LiveRuns}}{{.LiveRuns}}{{else}}—{{end}}{{if .LiveProduced}} <small>· {{.LiveProduced}} made</small>{{end}}{{end}}</td>
                 <td>{{if .Options}}
                   <form method="post" class="pipeline-source" data-pipeline-save data-pipeline-source data-pipeline-form-key="source:{{.TypeID}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=breakdown">
                     <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
@@ -103,12 +103,19 @@
                     <span class="pipeline-line-name">{{$step.DisplayName}}</span>
                     {{if $step.Root}}<span class="pipeline-badge is-root">Target</span>{{else if gt (len $step.TargetIDs) 1}}<span class="pipeline-badge is-shared">Shared batch</span>{{end}}
                     <span class="pipeline-step-figures">{{battleNum $step.Runs}} {{if eq $step.Kind "planetary"}}{{if eq $step.Runs 1}}cycle{{else}}cycles{{end}}{{else if eq $step.Runs 1}}run{{else}}runs{{end}} · {{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}} made · <span data-pipeline-seconds="{{$step.Seconds}}">{{$step.Seconds}} s</span></span>
+                    {{if $step.StockCovered}}<span class="pipeline-badge is-stock">Fits stock</span>{{else if $step.FinishReason}}<span class="pipeline-badge" title="Why stock-only finish skips this step">Finish needs: {{$step.FinishReason}}</span>{{end}}
+                    {{if $step.Covered}}<span class="pipeline-badge is-covered">Covered</span>{{else if $step.Shortened}}<span class="pipeline-badge is-short">Live {{battleNum $step.LiveRuns}} runs · {{battleNum $step.LiveOutput}} left</span>{{end}}
+                    {{if $step.State}}<span class="pipeline-badge">{{if eq $step.State "actionable"}}Actionable{{else if eq $step.State "blocked"}}Blocked{{else if eq $step.State "running"}}Running{{else if eq $step.State "finished"}}Finished{{else if eq $step.State "covered"}}Covered{{else}}{{$step.State}}{{end}}</span>{{end}}
                   </summary>
                   <dl class="pipeline-step-facts">
                     <div><dt>Recipe</dt><dd>{{$step.Kind}}{{if not $step.Conversion}} #{{$step.RecipeID}}{{end}}</dd></div>
                     <div><dt>Source</dt><dd>{{$step.Source}}</dd></div>
                     <div><dt>Needed</dt><dd>{{battleNum $step.Need}}</dd></div>
                     <div><dt>Batch excess</dt><dd>{{battleNum $step.Surplus}}</dd></div>
+                    <div><dt>Gross output</dt><dd>{{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}}</dd></div>
+                    <div><dt>Left to make</dt><dd>{{if $step.Covered}}0{{else}}{{battleNum $step.LiveRuns}} {{if eq $step.Kind "planetary"}}{{if eq $step.LiveRuns 1}}cycle{{else}}cycles{{end}}{{else if eq $step.LiveRuns 1}}run{{else}}runs{{end}} · {{battleNum $step.LiveOutput}} left{{end}}{{if $step.ResidualSplit}} <small>({{$step.ResidualSplit}})</small>{{end}}</dd></div>
+                    {{if $step.SupplyFacts}}<div><dt>Requested</dt><dd>{{battleNum $step.Requested}}</dd></div>
+                    <div><dt>Allocated</dt><dd>stock {{battleNum $step.AllocatedHangar}} · incoming {{battleNum $step.AllocatedIncoming}} <small>(remaining {{battleNum $step.Remaining}}{{if $step.BatchExcess}} · batch excess {{battleNum $step.BatchExcess}}{{end}}{{if $step.LeftInPool}} · left in pool {{battleNum $step.LeftInPool}}{{end}})</small></dd></div>{{end}}
                     <div><dt>Maximum runs per line</dt><dd>{{battleNum $step.MaxRunsPerLine}}{{if $step.CapSource}} <small>({{$step.CapSource}})</small>{{end}}</dd></div>
                     {{if eq $step.Kind "blueprint"}}
                     <div><dt>Material efficiency</dt><dd>{{$step.ME}}{{if $step.MESource}} <small>({{$step.MESource}})</small>{{end}}</dd></div>
@@ -141,10 +148,27 @@
                   <h4 class="pipeline-step-head">Inputs</h4>
                   <ul class="pipeline-step-inputs">{{range $step.Inputs}}
                     <li><img src="https://images.evetech.net/types/{{.ProductID}}/icon?size=32" width="20" height="20" alt="" loading="lazy">
-                      <span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>
+                      <span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LiveKnown}} <small>left {{battleNum .LiveQuantity}}</small>{{end}}
                       {{if ge .ProducerIndex 0}}<a href="#pipeline-step-{{.ProducerIndex}}">made in this plan</a>{{else}}<span class="pipeline-step-buy">buy</span>{{end}}
                       {{$destination := .DestinationID}}{{if $destination}}{{$destinationName := ""}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $destination}}{{$destinationName = $savedSite.Name}}{{end}}{{end}}<small>needed at {{if $destinationName}}{{$destinationName}}{{else}}site #{{$destination}}{{end}}</small>{{end}}
+                      {{if .Blocker}}<small class="pipeline-blocker">{{.Blocker}}</small>{{end}}
                     </li>{{end}}</ul>
+                  {{end}}
+                  {{if $step.Provenance}}
+                  <h4 class="pipeline-step-head">Supply used</h4>
+                  <ul class="pipeline-line-provenance">{{range $step.Provenance}}
+                    <li><span class="pipeline-prov-kind{{if .Incoming}} is-incoming{{end}}">{{.Kind}}</span> {{battleNum .Quantity}} × {{.TypeName}}{{if .Source}} <small>from {{.Source}}</small>{{end}}{{if .Destination}}<small>to {{.Destination}}</small>{{end}}{{if .Transfer}}<small>transfer</small>{{end}}{{if .Consumer}}<small>for {{.Consumer}}</small>{{end}}{{if .PriorJobID}}<small>earlier job #{{.PriorJobID}}</small>{{end}}{{if .JobList}}{{range .JobList}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small>{{end}}{{else if .JobID}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}</small>{{end}}{{if .Timing}}<small>ETA {{.Timing}}</small>{{end}}</li>
+                  {{end}}</ul>
+                  {{end}}
+                  {{if $step.Jobs}}
+                  <h4 class="pipeline-step-head">Selected ESI jobs</h4>
+                  <ul class="pipeline-line-jobs">{{range $step.Jobs}}
+                    <li>Job #{{.JobID}} <small>{{if .Status}}{{.Status}}{{else}}status unavailable{{end}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small></li>
+                  {{end}}</ul>
+                  {{end}}
+                  {{if $step.Blockers}}
+                  <h4 class="pipeline-step-head">Blockers</h4>
+                  <ul class="pipeline-line-blockers" role="note">{{range $step.Blockers}}<li>{{.}}</li>{{end}}</ul>
                   {{end}}
                   {{if $step.Overrides}}
                   {{$activity := ""}}{{if eq $step.Kind "blueprint"}}{{$activity = "manufacturing"}}{{else if eq $step.Kind "reaction"}}{{$activity = "reaction"}}{{end}}
@@ -206,8 +230,9 @@
         <section class="l-panel pipeline-purchase" id="pipeline-purchase" data-pipeline-panel data-pipeline-filter-scope>
           <div class="pipeline-plan-head">
             <div><h3>Purchase</h3>
-              <p class="muted">Gross buy needs, before stock or work in production is counted. Invention and copy consumables are included.</p>
-              <p class="muted">Prices: {{with .Science.QuoteAsOf}}{{.}}{{else}}Jita sell{{end}}. A price that is not known reads Unavailable and is never counted as zero.</p></div>
+              <p class="muted">What is left to buy after selected stock and incoming production are applied in queue order. Invention and copy consumables are included.</p>
+              <p class="muted">Prices: {{with .Science.QuoteAsOf}}{{.}}{{else}}Jita sell{{end}}. A price that is not known reads Unavailable and is never counted as zero.</p>
+              {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
             <label class="pipeline-filter"><span class="sr-only">Filter items to buy</span>
               <input type="search" data-pipeline-filter="purchases" placeholder="Filter items" autocomplete="off"></label>
           </div>
@@ -232,21 +257,76 @@
           </table></div>
           <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No items match this filter.</p>
           {{else}}<p class="muted">This job buys nothing yet.</p>{{end}}
-          <p class="muted">Average is what the probability suggests; to buy is what to prepare. Inventory is not applied yet.</p>
+          <p class="muted">Average is what the probability suggests; to buy is the residual quantity to prepare after stock and incoming production.</p>
+          {{end}}
+        </section>
+        {{else if $preparation}}
+        <section class="l-panel pipeline-preparation" id="pipeline-preparation" data-pipeline-panel data-pipeline-filter-scope>
+          <div class="pipeline-plan-head">
+            <div><h3>Preparation</h3>
+              <p class="muted">Shipments, future deliveries and unresolved locations for this job. A finished step can still need shipping.</p>
+              {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
+            <label class="pipeline-filter"><span class="sr-only">Filter preparation</span>
+              <input type="search" data-pipeline-filter="preparation" placeholder="Filter items" autocomplete="off"></label>
+          </div>
+          {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{else}}
+            {{if .Preparation.Transfers}}
+            <h4 class="pipeline-sub-head">Transfers</h4>
+            <div class="tw"><table class="mk-table pipeline-preparation-table" data-nosort>
+              <thead><tr><th>Item</th><th>Quantity</th><th>From</th><th>To</th><th>For</th><th>Status</th></tr></thead>
+              <tbody>{{range .Preparation.Transfers}}<tr class="pipeline-preparation-row" data-search="{{.Name}} {{.From}} {{.To}} {{.Consumer}} {{.Detail}} {{.Status}}">
+                <td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"> <span class="pipeline-line-name">{{.Name}}</span>{{if .Transfer}}<small>transfer</small>{{end}}</td>
+                <td class="pipeline-line-runs">{{battleNum .Quantity}}</td>
+                <td>{{.From}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</td><td>{{.To}}</td><td>{{.Consumer}}</td>
+                <td>{{.Status}}{{if .Reason}}<small>{{.Reason}}</small>{{end}}</td>
+              </tr>{{end}}</tbody>
+            </table></div>
+            {{end}}
+            {{if .Preparation.Future}}
+            <h4 class="pipeline-sub-head">Future deliveries</h4>
+            <div class="tw"><table class="mk-table pipeline-preparation-table" data-nosort>
+              <thead><tr><th>Item</th><th>Quantity</th><th>Location</th><th>Job</th><th>Status</th><th>ETA</th></tr></thead>
+              <tbody>{{range .Preparation.Future}}<tr class="pipeline-preparation-row" data-search="{{.Name}} {{.To}} {{.Status}} {{.Consumer}}">
+                <td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"> <span class="pipeline-line-name">{{.Name}}</span></td>
+                <td class="pipeline-line-runs">{{battleNum .Quantity}}</td>
+                <td>{{.To}}{{if .Unknown}} <small class="pipeline-step-review">Location unknown</small>{{end}}</td>
+                <td>{{if .Jobs}}{{range .Jobs}}<span>#{{.JobID}}{{if .InstallerID}} <small>installer {{.InstallerID}}</small>{{end}}</span>{{end}}{{else if .JobID}}#{{.JobID}}{{if .InstallerID}}<small> installer {{.InstallerID}}</small>{{end}}{{else}}—{{end}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</td>
+                <td>{{.Status}}{{if .Reason}}<small>{{.Reason}}</small>{{end}}</td>
+                <td>{{if .Timing}}{{.Timing}}{{else}}—{{end}}</td>
+              </tr>{{end}}</tbody>
+            </table></div>
+            {{end}}
+            {{if .Preparation.Unresolved}}
+            <h4 class="pipeline-sub-head">Unresolved</h4>
+            <div class="tw"><table class="mk-table pipeline-preparation-table" data-nosort>
+              <thead><tr><th>Item</th><th>Quantity</th><th>Need</th><th>Reason</th></tr></thead>
+              <tbody>{{range .Preparation.Unresolved}}<tr class="pipeline-preparation-row" data-search="{{.Name}} {{.Consumer}} {{.Reason}}">
+                <td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"> <span class="pipeline-line-name">{{.Name}}</span></td>
+                <td class="pipeline-line-runs">{{if .Quantity}}{{battleNum .Quantity}}{{else}}—{{end}}</td>
+                <td>{{if .Consumer}}{{.Consumer}}{{else}}—{{end}}</td>
+                <td>{{.Reason}}</td>
+              </tr>{{end}}</tbody>
+            </table></div>
+            {{end}}
+            {{if and (not .Preparation.Transfers) (not .Preparation.Future) (not .Preparation.Unresolved)}}
+            <p class="muted">Nothing to transfer, wait for or resolve for this job.</p>
+            {{end}}
+            <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No preparation items match this filter.</p>
           {{end}}
         </section>
         {{else}}
         <section class="l-panel pipeline-plan" id="pipeline-plan" data-pipeline-panel data-pipeline-filter-scope>
           <div class="pipeline-plan-head">
             <div><h3>Plan</h3>
-              <p class="muted">Gross work for this job, before stock or production. Progress is yours to set: start, finish or reset a step and it never changes on its own, whatever the game says.</p></div>
+              <p class="muted">Gross steps with the live work left in queue order. Progress is yours to set: start, finish or reset a step and it never changes on its own, whatever the game says.</p>
+              {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
             <label class="pipeline-filter"><span class="sr-only">Filter plan steps</span>
               <input type="search" data-pipeline-filter="lines" placeholder="Filter steps" autocomplete="off"></label>
           </div>
           {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{end}}
             <form method="post" class="pipeline-job-note" data-pipeline-save data-pipeline-form-key="job-note" action="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan">
               <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}">
-              <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="job_note">
+              <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="job_note"><input type="hidden" name="group_mode" value="{{.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{.PlanSort}}">
               <label for="pipeline-job-note">Job note</label>
               <textarea id="pipeline-job-note" name="job_note" rows="2" maxlength="4000" data-pipeline-draft data-pipeline-draft-key="job-note">{{.JobNote}}</textarea>
               <button class="btn btn-quiet">Save note</button>
@@ -286,7 +366,7 @@
             {{template "pipeline-plan-lines" .}}
             <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No plan steps match this filter.</p>
             {{else}}<p class="muted">This job has no plan steps yet. Save a target to build its gross plan.</p>{{end}}
-            <p class="muted">Make or buy choices and copied settings live in the <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=breakdown">Breakdown</a>. Preparation is still in progress.</p>
+            <p class="muted">Make or buy choices and copied settings live in the <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=breakdown">Breakdown</a>. Preparation shows transfers and future deliveries for the live plan.</p>
           {{end}}
         </section>
         {{end}}
@@ -511,16 +591,58 @@
      tracks individual lines. One manual status and one set of actions
      belong to the whole step. */}}
 {{define "pipeline-plan-lines"}}
+<nav class="pipeline-plan-tools" aria-label="Plan display">
+  <span class="pipeline-plan-mode" role="group" aria-label="Group steps">
+    <a class="btn btn-quiet{{if eq .PlanGroup "grouped"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group=grouped{{if .PlanSort}}&amp;sort={{.PlanSort}}{{end}}" {{if eq .PlanGroup "grouped"}}aria-current="true"{{end}}>Grouped</a>
+    <a class="btn btn-quiet{{if eq .PlanGroup "merged"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group=merged{{if .PlanSort}}&amp;sort={{.PlanSort}}{{end}}" {{if eq .PlanGroup "merged"}}aria-current="true"{{end}}>Merged</a>
+  </span>
+  <span class="pipeline-plan-sort" role="group" aria-label="Sort steps">
+    <span class="muted">Sort</span>
+    <a class="btn btn-quiet{{if not .PlanSort}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group={{.PlanGroup}}">Plan order</a>
+    <a class="btn btn-quiet{{if eq .PlanSort "actionable"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group={{.PlanGroup}}&amp;sort=actionable">Actionable</a>
+    <a class="btn btn-quiet{{if eq .PlanSort "blocked"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group={{.PlanGroup}}&amp;sort=blocked">Blocked</a>
+    <a class="btn btn-quiet{{if eq .PlanSort "running"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group={{.PlanGroup}}&amp;sort=running">Running</a>
+    <a class="btn btn-quiet{{if eq .PlanSort "finished"}} is-active{{end}}" href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan&amp;group={{.PlanGroup}}&amp;sort=finished">Finished</a>
+  </span>
+</nav>
 <div class="tw"><table class="mk-table pipeline-lines" data-nosort>
   <thead><tr><th>Step</th><th>Suggested split</th><th>Gross output</th><th>Time</th><th>Site</th><th>Status</th><th>Progress</th></tr></thead>
   {{range .LineGroups}}{{$group := .Label}}
-  <tbody class="pipeline-group" data-pipeline-group>
-    <tr class="pipeline-group-head" data-pipeline-group-head><th scope="rowgroup" colspan="7"><span class="pipeline-group-name">{{.Label}}</span>
-      <span class="pipeline-group-count">{{len .Lines}} {{if eq (len .Lines) 1}}step{{else}}steps{{end}}</span></th></tr>
-    {{range .Lines}}{{$line := .}}{{$planetary := eq .Kind "planetary"}}{{$siteText := ""}}{{with .SitePicker}}{{$siteText = .Resolved}}{{end}}<tr class="pipeline-line" data-search="{{.DisplayName}} {{.Name}} {{if eq .Status "finished"}}finished{{else if eq .Status "started"}}started running{{else}}not started{{end}} {{if $planetary}}cycles planetary{{else}}runs{{end}} {{$siteText}} {{.Note}} {{$group}}">
-      <td><img src="https://images.evetech.net/types/{{.DisplayProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
+  <tbody class="pipeline-group" data-pipeline-group data-pipeline-group-key="{{.Coordinate}}">
+    <tr class="pipeline-group-head" data-pipeline-group-head data-pipeline-group-key="{{.Coordinate}}"><th scope="rowgroup" colspan="7"><span class="pipeline-group-name">{{.Label}}</span>
+      <span class="pipeline-group-count">{{len .Lines}} {{if eq (len .Lines) 1}}step{{else}}steps{{end}}</span>
+      {{if .Summary}}<span class="pipeline-group-summary">{{.Summary}}</span>{{end}}
+      <span class="pipeline-group-actions">
+        <form method="post" class="pipeline-group-finish" data-pipeline-group-finish data-pipeline-group-key="{{.Coordinate}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
+          <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+          <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="finish_covered"><input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
+          <input type="hidden" name="group" value="{{.Coordinate}}">
+          <button class="btn btn-quiet" name="finish_group" value="1" title="Finish unfinished steps whose remaining quantity is 0 from hangar stock alone; partially covered steps are skipped.">Finish stock-covered steps{{if .Finishable}} ({{.Finishable}}){{end}}</button>
+        </form>
+        <details class="pipeline-group-menu">
+          <summary class="btn btn-quiet" aria-label="Group actions for {{.Label}}">Group actions</summary>
+          <div class="pipeline-group-menu-panel" role="group" aria-label="Actions for {{.Label}}">
+            <form method="post" class="pipeline-group-finish" data-pipeline-group-finish data-pipeline-group-key="{{.Coordinate}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
+              <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+              <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="finish_covered"><input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
+              <input type="hidden" name="group" value="{{.Coordinate}}">
+              <button class="btn btn-quiet" name="finish_group" value="1">Finish stock-covered steps</button>
+            </form>
+            <p class="muted">Uses hangar stock only after enabled instant processing. Incoming ESI work, partially covered steps and bought rows are not finished.</p>
+          </div>
+        </details>
+      </span></th></tr>
+    {{range .Lines}}{{$line := .}}{{$planetary := eq .Kind "planetary"}}{{$siteText := ""}}{{with .SitePicker}}{{$siteText = .Resolved}}{{end}}<tr class="pipeline-line" data-pipeline-line-state="{{.State}}" data-search="{{.DisplayName}} {{.Name}} {{if eq .Status "finished"}}finished{{else if eq .Status "started"}}started running{{else}}not started{{end}} {{if $planetary}}cycles planetary{{else}}runs{{end}} {{$siteText}} {{.Note}} {{$group}} {{.State}}">
+      <td><span class="pipeline-anchor" id="pipeline-plan-key-{{.StepKey}}"></span><img src="https://images.evetech.net/types/{{.DisplayProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
         <span class="pipeline-line-name">{{.DisplayName}}</span>{{if .TargetID}}<small class="pipeline-line-target">target {{.TargetID}}</small>{{end}}
+        {{if .StockCovered}}<span class="pipeline-badge is-stock" title="Hangar stock alone covers this step">Fits stock</span>{{end}}
+        {{if .Covered}}<span class="pipeline-badge is-covered" title="Selected stock or incoming supply covers this step">Covered</span>{{else if .Shortened}}<span class="pipeline-badge is-short" title="Supply shortens this step">Shortened</span>{{end}}
         {{if .Note}}<small class="pipeline-line-note-text">Saved note: {{.Note}}</small>{{end}}
+        {{if .Jobs}}<ul class="pipeline-line-jobs" aria-label="Selected industry jobs">{{range .Jobs}}<li>ESI job #{{.JobID}} <small>{{if .Status}}{{.Status}}{{else}}status unavailable{{end}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small></li>{{end}}</ul>{{end}}
+        {{if .Provenance}}<ul class="pipeline-line-provenance" aria-label="Supply used">{{range .Provenance}}<li><span class="pipeline-prov-kind{{if .Incoming}} is-incoming{{end}}">{{.Kind}}</span> {{battleNum .Quantity}} × {{.TypeName}}{{if .Source}} <small>from {{.Source}}</small>{{end}}{{if .Destination}}<small>to {{.Destination}}</small>{{end}}{{if .Transfer}}<small>transfer</small>{{end}}{{if .Consumer}}<small>for {{.Consumer}}</small>{{end}}{{if .PriorJobID}}<small>earlier job #{{.PriorJobID}}</small>{{end}}{{if .JobList}}{{range .JobList}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small>{{end}}{{else if .JobID}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}</small>{{end}}{{if .Timing}}<small>ETA {{.Timing}}</small>{{end}}</li>{{end}}</ul>{{end}}
+        {{if .Inputs}}<ul class="pipeline-step-inputs pipeline-line-inputs" aria-label="Inputs">{{range .Inputs}}<li><span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LiveKnown}} <small>left {{battleNum .LiveQuantity}}</small>{{end}} {{if ge .ProducerIndex 0}}{{if .ProducerKey}}<a href="#pipeline-plan-key-{{.ProducerKey}}">made in this plan</a>{{else}}<span>made in this plan</span>{{end}}{{else}}<span class="pipeline-step-buy">buy</span>{{end}}{{if .Blocker}} <small class="pipeline-blocker">{{.Blocker}}</small>{{end}}{{if .DestinationName}} <small>needed at {{.DestinationName}}</small>{{end}}</li>{{end}}</ul>{{end}}
+        {{if .SupplyFacts}}<small class="pipeline-line-facts">Requested {{battleNum .Requested}} · stock {{battleNum .AllocatedHangar}} · incoming {{battleNum .AllocatedIncoming}} · remaining {{battleNum .Remaining}}{{if .BatchExcess}} · batch excess {{battleNum .BatchExcess}}{{end}}{{if .LeftInPool}} · left in pool {{battleNum .LeftInPool}}{{end}}</small>{{end}}
+        {{if .Blockers}}<ul class="pipeline-line-blockers" role="note" aria-label="Blockers">{{range .Blockers}}<li>{{.}}</li>{{end}}</ul>{{end}}
         {{with .Conversion}}<details class="pipeline-conversion" data-pipeline-disclosure="conversion:{{.RawProductID}}">
           <summary>{{if .Byproducts}}Recoveries{{else}}Details{{end}}</summary>
           <dl class="pipeline-conversion-facts">
@@ -530,16 +652,18 @@
             {{if .Byproducts}}<div class="pipeline-step-wide"><dt>Recoveries</dt><dd>{{range $i, $byproduct := .Byproducts}}{{if $i}}, {{end}}{{battleNum $byproduct.Quantity}} × {{$byproduct.Name}}{{end}}</dd></div>{{end}}
           </dl>
         </details>{{end}}</td>
-      <td class="pipeline-line-runs">{{.Split}}{{if $planetary}} <small>cycles</small>{{end}}</td>
-      <td>{{battleNum .Output}}{{with .Conversion}} {{$line.Name}}{{end}}</td>
-      <td class="pipeline-line-time"><span data-pipeline-seconds="{{.Seconds}}">{{.Seconds}} s</span></td>
+      <td class="pipeline-line-runs">{{if .ResidualSplit}}{{.ResidualSplit}}{{else}}{{.Split}}{{end}}{{if $planetary}} <small>cycles</small>{{end}}
+        {{if .Covered}}<small>0 left to make</small>{{else if .Shortened}}<small>{{battleNum .ResidualRuns}} left to make · gross {{.Split}}</small>{{else}}<small>{{battleNum .Runs}} runs total</small>{{end}}</td>
+      <td>{{battleNum .Output}}{{with .Conversion}} {{$line.Name}}{{end}}{{if .Shortened}}<small>{{battleNum .ResidualOutput}} left to make</small>{{end}}</td>
+      <td class="pipeline-line-time"><span data-pipeline-seconds="{{.Seconds}}">{{.Seconds}} s</span>{{if .Shortened}}<small>live {{.ResidualSeconds}} s</small>{{end}}</td>
       <td>{{if $planetary}}<span class="muted">No site applies</span>{{else}}{{with .SitePicker}}{{template "pipeline-site-picker" .}}{{else}}<span class="muted">Not assigned</span>{{end}}{{end}}</td>
       <td><span class="pipeline-status is-{{.Status}}">{{if eq .Status "finished"}}Finished{{else if eq .Status "started"}}Started{{else}}Not started{{end}}</span>
+        {{if .State}}<small class="pipeline-state is-{{.State}}">{{if eq .State "actionable"}}Actionable{{else if eq .State "blocked"}}Blocked{{else if eq .State "running"}}Running{{else if eq .State "finished"}}Finished{{else if eq .State "covered"}}Covered{{else}}{{.State}}{{end}}</small>{{end}}
         {{if .StartedAt}}<small>Started <time datetime="{{.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.StartedAt.Format "2006-01-02 15:04"}}</time></small>{{end}}
         {{if .FinishedAt}}<small>Finished <time datetime="{{.FinishedAt.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.FinishedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.FinishedAt.Format "2006-01-02 15:04"}}</time></small>{{end}}</td>
       <td><form method="post" class="pipeline-line-form" data-pipeline-save data-pipeline-line action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
         <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
-        <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="line">
+        <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="line"><input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
         <input type="hidden" name="step_key" value="{{.StepKey}}"><input type="hidden" name="line_key" value="{{.LineKey}}"><input type="hidden" name="signature" value="{{.Signature}}">
         <span class="pipeline-line-actions">
           {{if eq .Status "not_started"}}<button class="btn btn-quiet" name="line_action" value="start" aria-label="Start {{.DisplayName}}">Start</button>{{end}}
@@ -551,6 +675,7 @@
   </tbody>{{end}}
 </table></div>
 <p class="muted">Suggested split: lines × runs + remainder. Gross totals exclude inventory and don't indicate material readiness.</p>
+<p class="muted">Left to make and supply lines apply selected hangar stock and incoming jobs in queue order; they never change your manual marks.</p>
 {{end}}
 
 {{/* One site choice for one product, shared by the Plan's Site cell and the
