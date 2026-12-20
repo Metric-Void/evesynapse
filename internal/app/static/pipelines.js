@@ -12,6 +12,29 @@
 
   var SECONDS = "data-pipeline-seconds";
   var BOUND = "data-pipeline-bound";
+  var UNSAVED_TEXT = "Warning: Unsaved changes";
+  var UNSAVED_PROMPT = "You have unsaved changes. Leave without saving?";
+  var leaveApproved = false;
+  var pageHref = "";
+
+  function currentHref() {
+    try { return location.href; } catch (error) { return ""; }
+  }
+
+  function sameDocument(a, b) {
+    try {
+      var ua = new URL(a, currentHref());
+      var ub = new URL(b, currentHref());
+      return ua.origin === ub.origin && ua.pathname === ub.pathname && ua.search === ub.search;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function confirmLeave(message) {
+    if (typeof window === "undefined" || typeof window.confirm !== "function") return false;
+    return !!window.confirm(message || UNSAVED_PROMPT);
+  }
 
   function each(list, fn) {
     Array.prototype.forEach.call(list || [], fn);
@@ -738,6 +761,132 @@
     }
   }
 
+  // --- source choices, staged until Save ------------------------
+  // Make/Buy and recipe edits are drafts: nothing is recalculated or
+  // posted when they change. A source row is unsaved when its current
+  // choice differs from the one the server rendered, so reverting every
+  // control clears the warning without a request. One POST saves every
+  // changed row together as repeated "choice" values.
+  function recipeParts(value) {
+    var text = String(value || "");
+    var at = text.indexOf(":");
+    if (at < 0) return { kind: text || "blueprint", id: "" };
+    return { kind: text.slice(0, at), id: text.slice(at + 1) };
+  }
+
+  function sourceChoice(form) {
+    var product = fieldValue(form, "product_id");
+    var box = form.querySelector("[data-pipeline-make]");
+    if (!box || !box.checked) return product + ":buy";
+    var recipe = recipeParts(fieldValue(form, "recipe"));
+    return product + ":make:" + recipe.kind + ":" + recipe.id;
+  }
+
+  function updateSourceLabel(form) {
+    var box = form.querySelector("[data-pipeline-make]");
+    var label = form.querySelector("[data-pipeline-make-label]");
+    if (box && label) label.textContent = box.checked ? "Make" : "Buy";
+  }
+
+  function wireSource(form) {
+    if (!form || form.getAttribute(BOUND)) return;
+    form.setAttribute(BOUND, "1");
+    form.pipelineBaseChoice = sourceChoice(form);
+    updateSourceLabel(form);
+  }
+
+  function initSources(root) {
+    each(root.querySelectorAll("[data-pipeline-source]"), wireSource);
+    syncUnsaved();
+  }
+
+  function stagedChoices() {
+    var choices = [];
+    each(document.querySelectorAll("[data-pipeline-source]"), function (form) {
+      if (typeof form.pipelineBaseChoice !== "string") return;
+      var now = sourceChoice(form);
+      if (now !== form.pipelineBaseChoice) choices.push(now);
+    });
+    return choices;
+  }
+
+  function hasUnsaved() {
+    return stagedChoices().length > 0;
+  }
+
+  function buildUnsavedStripe() {
+    var stripe = document.createElement("div");
+    stripe.setAttribute("data-pipeline-unsaved", "");
+    stripe.className = "pipeline-unsaved";
+    stripe.setAttribute("role", "region");
+    stripe.setAttribute("aria-label", "Unsaved changes");
+    stripe.hidden = true;
+    var text = document.createElement("span");
+    text.className = "pipeline-unsaved-text";
+    text.textContent = UNSAVED_TEXT;
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-quiet";
+    button.setAttribute("data-pipeline-unsaved-save", "");
+    button.textContent = "Save";
+    stripe.appendChild(text);
+    stripe.appendChild(button);
+    var host = document.body || document.documentElement || document;
+    if (host && host.appendChild) host.appendChild(stripe);
+    return stripe;
+  }
+
+  function showUnsaved(show) {
+    var stripe = document.querySelector("[data-pipeline-unsaved]");
+    if (!stripe && !show) return;
+    if (!stripe) stripe = buildUnsavedStripe();
+    if (show) {
+      var wasHidden = !!stripe.hidden;
+      stripe.hidden = false;
+      stripe.removeAttribute("aria-hidden");
+      if (wasHidden && stripe.offsetWidth !== undefined) { void stripe.offsetWidth; }
+      if (stripe.classList) stripe.classList.add("is-visible");
+    } else {
+      stripe.hidden = true;
+      stripe.setAttribute("aria-hidden", "true");
+      if (stripe.classList) stripe.classList.remove("is-visible");
+    }
+  }
+
+  function syncUnsaved() {
+    var dirty = hasUnsaved();
+    showUnsaved(dirty);
+    return dirty;
+  }
+
+  function saveStagedChoices() {
+    var choices = stagedChoices();
+    if (!choices.length) {
+      syncUnsaved();
+      return;
+    }
+    var form = null;
+    each(document.querySelectorAll("[data-pipeline-source]"), function (candidate) {
+      if (form || typeof candidate.pipelineBaseChoice !== "string") return;
+      if (sourceChoice(candidate) !== candidate.pipelineBaseChoice) form = candidate;
+    });
+    if (!form) return;
+    var panel = form.closest("[data-pipeline-panel]");
+    if (!panel || panel.getAttribute("aria-busy") === "true") return;
+    var fields = [
+      ["revision", fieldValue(form, "revision")],
+      ["job_id", fieldValue(form, "job_id")],
+      ["view", fieldValue(form, "view")],
+    ];
+    choices.forEach(function (choice) { fields.push(["choice", choice]); });
+    save(form, {
+      action: "save_choices",
+      fields: fields,
+      control: document.querySelector("[data-pipeline-unsaved-save]"),
+      choicesSave: true,
+    });
+  }
+
   // --- saving --------------------------------------------------
   function clearPlanError(panel) {
     var notice = panel && panel.querySelector("[data-pipeline-error]");
@@ -822,9 +971,24 @@
   function save(form, options) {
     options = options || {};
     var panel = form.closest("[data-pipeline-panel]");
-    if (!panel || panel.getAttribute("aria-busy") === "true") return;
+    if (!panel || panel.getAttribute("aria-busy") === "true") return false;
+    // Another panel save swaps the whole breakdown in, so it would drop
+    // staged source choices: ask first, and leave the drafts alone when
+    // the reader declines.
+    if (!options.choicesSave && hasUnsaved()) {
+      if (!confirmLeave("You have unsaved make/buy changes. Discard them?")) return false;
+    }
     var control = options.control || options.submitter || null;
-    var body = new FormData(form);
+    var body;
+    if (options.fields) {
+      body = new FormData();
+      each(options.fields, function (pair) {
+        if (body.append) body.append(pair[0], pair[1]);
+        else body.set(pair[0], pair[1]);
+      });
+    } else {
+      body = new FormData(form);
+    }
     if (options.action) body.set("action", options.action);
     else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
     var kept = filterValues();
@@ -877,6 +1041,7 @@
         restoreDisclosures(document.querySelector("[data-pipeline-panel]"), disclosures);
         restoreFocus(spec);
         restoreScroll(scrolled);
+        syncUnsaved();
       })
       .catch(function (error) {
         // The panel may already be the swapped-in one; the reader is
@@ -889,8 +1054,10 @@
         // when the save is refused, never the choice that was refused.
         if (options.restore !== undefined && control && control.parentNode) setChoice(control, options.restore);
         planError(live, error.message);
+        syncUnsaved();
         if (control && control.parentNode && !control.disabled && control.focus) control.focus();
       });
+    return true;
   }
 
   // --- delegated behaviour, bound once -------------------------
@@ -930,19 +1097,18 @@
     if (control.matches("[data-pipeline-site-select]")) {
       var siteForm = control.closest("[data-pipeline-site]");
       if (!siteForm || !isSiteValue(control.value)) return;
-      save(siteForm, {
+      if (!save(siteForm, {
         control: control,
         restore: serverValue(control),
         site: { product: fieldValue(siteForm, "product_id"), value: control.value },
-      });
+      })) setChoice(control, serverValue(control));
       return;
     }
     if (!control.matches("[data-pipeline-make], [data-pipeline-recipe]")) return;
-    var form = control.closest("[data-pipeline-source]");
-    if (!form) return;
-    var checkbox = form.querySelector("[data-pipeline-make]");
-    if (control.matches("[data-pipeline-recipe]") && !checkbox.checked) return;
-    save(form, {action: checkbox.checked ? "make" : "buy", control: control, revert: control.matches("[data-pipeline-make]") ? control : null});
+    var sourceForm = control.closest("[data-pipeline-source]");
+    if (!sourceForm) return;
+    if (control.matches("[data-pipeline-make]")) updateSourceLabel(sourceForm);
+    syncUnsaved();
   });
 
   document.addEventListener("submit", function (event) {
@@ -958,6 +1124,11 @@
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!target.closest) return;
+    if (target.closest("[data-pipeline-unsaved-save]")) {
+      if (event.preventDefault) event.preventDefault();
+      saveStagedChoices();
+      return;
+    }
     var add = target.closest("[data-pipeline-add]");
     if (add) {
       var addContainer = add.closest("form").querySelector("[data-pipeline-targets]");
@@ -1200,13 +1371,76 @@
     if (event && event.key === "Escape") hideContextMenu();
   });
 
+  // Links handled by the persistent shell and full loads alike ask
+  // before leaving with staged source choices. A modified click, a
+  // download or a new tab does not leave this document; a same-document
+  // hash jump keeps the page and its drafts. Once the reader confirms,
+  // the link is clicked again with leaveApproved set, so neither the
+  // shell nor beforeunload asks a second time.
+  document.addEventListener("click", function (event) {
+    if (!event || !event.target || !event.target.closest) return;
+    var link = event.target.closest("a[href]");
+    if (!link) return;
+    if (event.defaultPrevented) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.hasAttribute("download")) return;
+    var target = link.getAttribute("target");
+    if (target && target !== "_self") return;
+    var href = link.getAttribute("href") || "";
+    if (!href) return;
+    var url;
+    try { url = new URL(href, location.href); } catch (error) { return; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    if (sameDocument(url.href, location.href)) return;
+    if (leaveApproved || !hasUnsaved()) return;
+    event.preventDefault();
+    if (!confirmLeave()) return;
+    leaveApproved = true;
+    if (typeof link.click === "function") link.click();
+    else if (window.location && typeof window.location.assign === "function") window.location.assign(url.href);
+  }, true);
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("beforeunload", function (event) {
+      if (leaveApproved || !hasUnsaved()) return;
+      if (event) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+      return "";
+    });
+    // swap.js listens to popstate too and Breakdown is not one of its
+    // denied paths, so Back/Forward would swap the page and drop staged
+    // choices. This capture listener runs first: Cancel stops the shell
+    // and restores the history entry to the page still on screen;
+    // confirming lets the shell continue once, with no second prompt.
+    window.addEventListener("popstate", function (event) {
+      if (leaveApproved || !hasUnsaved()) return;
+      if (sameDocument(location.href, pageHref)) return;
+      if (!confirmLeave()) {
+        if (event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+        try {
+          if (window.history && typeof window.history.replaceState === "function" && pageHref) {
+            window.history.replaceState({ esSwap: 1, scroll: scrollPosition() }, "", pageHref);
+          }
+        } catch (error) { /* the page still shows */ }
+        return;
+      }
+      leaveApproved = true;
+    }, true);
+  }
+
   function init(root) {
     hideContextMenu();
+    pageHref = currentHref();
+    leaveApproved = false;
     initDurations(root);
     initFilters(root);
     initTargets(root);
     initScience(root);
     wireSearch(root);
+    initSources(root);
   }
 
   // Run for the document as it stands, then for every swap that
@@ -1218,5 +1452,250 @@
   }
   if (window.EveSynapseContent && window.EveSynapseContent.onReady) {
     window.EveSynapseContent.onReady(init);
+  }
+}());
+
+// --- Plan product ingredients tooltip ------------------------------
+// The Plan row shows only its product icon and name; hovering, focusing
+// or tapping either opens one shared fixed-position panel with the
+// hidden ingredient list, quantities and blockers. The panel lives on
+// body, so the table's scroll wrapper cannot clip it, and it is clamped
+// to the viewport. Escape, tapping outside, the close button or a scroll
+// dismisses it. An AJAX panel swap removes the trigger, which closes any
+// panel left open.
+(function () {
+  "use strict";
+  if (typeof document === "undefined" || !document.addEventListener) return;
+
+  var TRIGGER = "[data-pipeline-plan-tip-trigger]";
+  var active = null;
+  var panel = null;
+  var panelBody = null;
+  var panelClose = null;
+  var hideTimer = 0;
+  var suppressHoverUntil = 0;
+
+  function now() { return new Date().getTime(); }
+  function clearHide() {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = 0;
+    }
+  }
+  function scheduleHide(delay) {
+    clearHide();
+    hideTimer = setTimeout(function () {
+      hideTimer = 0;
+      hide();
+    }, delay || 140);
+  }
+  function triggerFrom(node) {
+    return node && node.closest ? node.closest(TRIGGER) : null;
+  }
+  function panelOpen() {
+    return !!(panel && !panel.hidden);
+  }
+  function inPanel(node) {
+    return !!(panel && node && (node === panel || (panel.contains && panel.contains(node))));
+  }
+
+  function ensurePanel() {
+    if (panel && panel.parentNode) return panel;
+    panel = document.createElement("div");
+    panel.className = "pipeline-plan-tip";
+    panel.setAttribute("role", "tooltip");
+    panel.hidden = true;
+    panelClose = document.createElement("button");
+    panelClose.type = "button";
+    panelClose.className = "pipeline-plan-tip-close";
+    panelClose.setAttribute("aria-label", "Close ingredients");
+    panelClose.textContent = "\u00d7";
+    panelBody = document.createElement("div");
+    panelBody.className = "pipeline-plan-tip-body";
+    panel.appendChild(panelClose);
+    panel.appendChild(panelBody);
+    var host = document.body || document.documentElement;
+    if (host && host.appendChild) host.appendChild(panel);
+    return panel;
+  }
+
+  function fillPanel(trigger) {
+    var id = trigger.getAttribute("aria-describedby");
+    var source = id && document.getElementById ? document.getElementById(id) : null;
+    var tip = ensurePanel();
+    if (!panelBody) return false;
+    while (panelBody.firstChild) panelBody.removeChild(panelBody.firstChild);
+    if (!source) return false;
+    var nodes = source.childNodes || [];
+    for (var i = 0; i < nodes.length; i++) {
+      var copy = nodes[i].cloneNode ? nodes[i].cloneNode(true) : null;
+      if (copy) panelBody.appendChild(copy);
+    }
+    return !!tip;
+  }
+
+  function place(trigger) {
+    if (!panel || !trigger || !trigger.getBoundingClientRect) return;
+    var margin = 8;
+    var rect = trigger.getBoundingClientRect();
+    var root = document.documentElement;
+    var vw = (typeof window !== "undefined" && window.innerWidth) || (root && root.clientWidth) || 0;
+    var vh = (typeof window !== "undefined" && window.innerHeight) || (root && root.clientHeight) || 0;
+    var box = panel.getBoundingClientRect ? panel.getBoundingClientRect() : { width: 0, height: 0 };
+    var width = box.width || panel.offsetWidth || 0;
+    var height = box.height || panel.offsetHeight || 0;
+    var left = rect.left;
+    if (width && vw && left + width > vw - margin) left = vw - margin - width;
+    if (left < margin) left = margin;
+    var top = rect.bottom + 6;
+    if (vh && top + height > vh - margin) {
+      var above = rect.top - 6 - height;
+      top = above >= margin ? above : Math.max(margin, vh - margin - height);
+    }
+    if (panel.style) {
+      panel.style.left = Math.round(Math.max(0, left)) + "px";
+      panel.style.top = Math.round(Math.max(0, top)) + "px";
+    }
+  }
+
+  function open(trigger) {
+    if (!trigger) return;
+    clearHide();
+    if (active === trigger && panelOpen()) {
+      place(trigger);
+      return;
+    }
+    if (!fillPanel(trigger)) {
+      hide();
+      return;
+    }
+    active = trigger;
+    panel.hidden = false;
+    place(trigger);
+  }
+
+  function hide() {
+    clearHide();
+    if (panel) panel.hidden = true;
+    active = null;
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var type = (event && event.pointerType) || "mouse";
+    if (type !== "mouse") suppressHoverUntil = now() + 700;
+    if (!active) return;
+    var target = event && event.target;
+    if (!triggerFrom(target) && !inPanel(target)) hide();
+  }, true);
+
+  document.addEventListener("mouseover", function (event) {
+    if (now() < suppressHoverUntil) return;
+    var target = event && event.target;
+    if (inPanel(target)) {
+      clearHide();
+      return;
+    }
+    var trigger = triggerFrom(target);
+    if (trigger) open(trigger);
+  });
+
+  document.addEventListener("mouseout", function (event) {
+    if (now() < suppressHoverUntil || !active) return;
+    var target = event && event.target;
+    var related = event && event.relatedTarget;
+    var trigger = triggerFrom(target);
+    if (trigger && trigger === active) {
+      if (related && ((trigger.contains && trigger.contains(related)) || inPanel(related))) return;
+      scheduleHide(140);
+    } else if (inPanel(target) && !inPanel(related)) {
+      scheduleHide(140);
+    }
+  });
+
+  document.addEventListener("focusin", function (event) {
+    var target = event && event.target;
+    var trigger = triggerFrom(target);
+    if (trigger) {
+      if (now() < suppressHoverUntil) return;
+      open(trigger);
+      return;
+    }
+    if (inPanel(target)) {
+      clearHide();
+      return;
+    }
+    if (active) hide();
+  });
+
+  document.addEventListener("focusout", function (event) {
+    if (!active) return;
+    var target = event && event.target;
+    var related = event && event.relatedTarget;
+    var trigger = triggerFrom(target);
+    if (trigger === active) {
+      if (related && ((trigger.contains && trigger.contains(related)) || inPanel(related))) return;
+      hide();
+    } else if (inPanel(target)) {
+      if (inPanel(related) || (related && triggerFrom(related) === active)) return;
+      hide();
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var target = event && event.target;
+    var trigger = triggerFrom(target);
+    if (trigger) {
+      if (active === trigger && panelOpen()) hide();
+      else open(trigger);
+      return;
+    }
+    if (inPanel(target)) {
+      if (panelClose && (target === panelClose || (panelClose.contains && panelClose.contains(target)))) {
+        var prior = active;
+        hide();
+        if (prior && prior.focus) prior.focus();
+        return;
+      }
+      if (target && target.closest && target.closest("a")) hide();
+      return;
+    }
+    if (active) hide();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!active) return;
+    var key = event && event.key;
+    if (key !== "Escape" && key !== "Esc") return;
+    var focusWasPanel = inPanel(document.activeElement);
+    var prior = active;
+    if (focusWasPanel && event.preventDefault) event.preventDefault();
+    hide();
+    if (focusWasPanel && prior && prior.focus) prior.focus();
+  });
+
+  document.addEventListener("scroll", function (event) {
+    if (!active) return;
+    if (event && inPanel(event.target)) return;
+    hide();
+  }, true);
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("resize", function () {
+      if (active) hide();
+    });
+  }
+
+  if (typeof MutationObserver !== "undefined" && document.documentElement) {
+    try {
+      new MutationObserver(function () {
+        if (active && active.isConnected === false) hide();
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (error) { /* environment without MutationObserver */ }
+  }
+
+  if (typeof window !== "undefined" && window.EveSynapseContent && window.EveSynapseContent.onReady) {
+    window.EveSynapseContent.onReady(function () {
+      if (active && active.isConnected === false) hide();
+    });
   }
 }());

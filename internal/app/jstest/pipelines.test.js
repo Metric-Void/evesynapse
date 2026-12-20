@@ -242,6 +242,12 @@ class StubFormData {
     if (hit) hit[1] = String(value);
     else this.pairs.push([name, String(value)]);
   }
+  append(name, value) {
+    this.pairs.push([String(name), String(value)]);
+  }
+  getAll(name) {
+    return this.pairs.filter(function (pair) { return pair[0] === name; }).map(function (pair) { return pair[1]; });
+  }
   [Symbol.iterator]() { return this.pairs[Symbol.iterator](); }
 }
 
@@ -405,6 +411,33 @@ function sitePicker(opts) {
   return { form: form, select: box };
 }
 
+// One Breakdown Sources row's staged choice controls, shaped like the
+// template: a compact Make/Buy checkbox and the recipe picker.
+function sourceForm(opts) {
+  const form = new El("form", {
+    method: "post", class: "pipeline-source",
+    "data-pipeline-save": "", "data-pipeline-source": "", "data-pipeline-form-key": "source:" + opts.product,
+  });
+  form.append(
+    field("revision", opts.revision),
+    field("job_id", opts.jobID),
+    field("view", opts.view || "breakdown"),
+    field("product_id", opts.product)
+  );
+  const recipe = select("recipe", opts.recipe || "blueprint:91002", opts.recipes || [
+    ["blueprint:91002", "blueprint #91002"],
+    ["reaction:91003", "reaction #91003"],
+  ]);
+  recipe.setAttribute("data-pipeline-recipe", "");
+  const make = new El("input", { type: "checkbox", "data-pipeline-make": "" });
+  make.type = "checkbox";
+  make.checked = !!opts.made;
+  const label = new El("span", { "data-pipeline-make-label": "" });
+  label.textContent = make.checked ? "Make" : "Buy";
+  form.append(make, label, recipe);
+  return { form: form, make: make, label: label, recipe: recipe };
+}
+
 function lineRow(opts) {
   const row = new El("tr", { class: "pipeline-line" });
   row.setAttribute("data-search", opts.name + " " + opts.status + " " + (opts.site || ""));
@@ -554,21 +587,8 @@ function buildPage(doc, opts) {
     const scienceNote = new El("p", { class: "muted pipeline-science-note", "data-override-science-note": "", hidden: "" });
     const save = new El("button", { class: "btn btn-quiet" });
     override.append(me, te, maxRuns, facility, decryptorLabel, originLabel, scienceLabel, scienceNote, save);
-    const source = new El("form", {
-      method: "post", class: "pipeline-source",
-      "data-pipeline-save": "", "data-pipeline-source": "", "data-pipeline-form-key": "source:93001",
-    });
-    source.append(
-      field("revision", revision),
-      field("job_id", jobID),
-      field("view", "breakdown"),
-      field("product_id", "93001"),
-      field("recipe", "blueprint:91002")
-    );
-    const make = new El("input", { type: "checkbox", "data-pipeline-make": "" });
-    make.type = "checkbox";
-    const resetChoice = new El("button", { name: "action", value: "reset_choice", class: "btn btn-quiet" });
-    source.append(make, resetChoice);
+    const sourceParts = sourceForm({ product: "93001", revision: revision, jobID: jobID, made: !!opts.made });
+    const source = sourceParts.form;
     card.appendChild(override);
     overrides.appendChild(source);
     step.append(card, overrides);
@@ -580,6 +600,10 @@ function buildPage(doc, opts) {
     const site = sitePicker({ product: "93001", revision: revision, jobID: jobID, view: "breakdown", selected: "0" });
     siteCell.appendChild(site.form);
     sourceRow.appendChild(siteCell);
+    const extraSource = opts.multiSource
+      ? sourceForm({ product: "93002", revision: revision, jobID: jobID, made: true })
+      : null;
+    if (extraSource) sourceRow.appendChild(extraSource.form);
     const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
     panel.append(sourceRow, steps, none);
     Object.assign(built, {
@@ -587,7 +611,8 @@ function buildPage(doc, opts) {
       decryptor: decryptor, origin: origin, overrideSave: save,
       decryptorLabel: decryptorLabel, originLabel: originLabel, scienceLabel: scienceLabel,
       science: science, scienceNote: scienceNote,
-      source: source, make: make, resetChoice: resetChoice, panelNone: none, site: site,
+      source: source, make: sourceParts.make, makeLabel: sourceParts.label, recipe: sourceParts.recipe,
+      sourceParts: sourceParts, extraSource: extraSource, panelNone: none, site: site,
     });
   } else {
     const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID });
@@ -679,11 +704,32 @@ function install(opts) {
   opts = opts || {};
   const doc = new Doc();
   const built = buildPage(doc, opts);
-  const net = { requests: [] };
+  const net = { requests: [], confirmCalls: [], confirmAnswer: opts.confirmAnswer === undefined ? true : !!opts.confirmAnswer, replaceStates: [], listeners: {} };
+  const location = { href: "https://eve.test/industry/pipelines/?job=1&view=" + (opts.view || "plan"), origin: "https://eve.test" };
+  const win = {
+    location: location,
+    addEventListener(type, fn, capture) {
+      (net.listeners[type] = net.listeners[type] || []).push({ fn: fn, capture: !!capture });
+    },
+    confirm(message) {
+      net.confirmCalls.push(message);
+      return !!net.confirmAnswer;
+    },
+    history: {
+      replaceState(state, title, url) {
+        net.replaceStates.push({ state: state, title: title, url: url });
+        try { location.href = new URL(String(url), location.href).href; } catch (error) { /* keep the stub URL */ }
+      },
+      pushState(state, title, url) {
+        net.replaceStates.push({ state: state, title: title, url: url, push: true });
+        try { location.href = new URL(String(url), location.href).href; } catch (error) { /* keep the stub URL */ }
+      },
+    },
+  };
 
   global.document = doc;
-  global.window = { location: { href: "https://eve.test/industry/pipelines/?job=1&view=" + (opts.view || "plan"), origin: "https://eve.test" } };
-  global.location = global.window.location;
+  global.window = win;
+  global.location = location;
   global.FormData = StubFormData;
   if (typeof global.CustomEvent === "undefined") {
     global.CustomEvent = function (type, init) { this.type = type; this.detail = init && init.detail; };
@@ -705,7 +751,27 @@ function install(opts) {
   delete require.cache[path];
   require(path);
 
-  return Object.assign(built, { doc: doc, net: net });
+  return Object.assign(built, { doc: doc, net: net, window: win });
+}
+
+function fireWindow(env, type, init) {
+  const event = Object.assign({
+    type: type,
+    defaultPrevented: false,
+    stopped: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopImmediatePropagation() { this.stopped = true; },
+  }, init || {});
+  const list = (env.net.listeners[type] || []).slice();
+  list.sort(function (a, b) {
+    if (a.capture === b.capture) return 0;
+    return a.capture ? -1 : 1;
+  });
+  for (const entry of list) {
+    if (event.stopped) break;
+    entry.fn(event);
+  }
+  return event;
 }
 
 function flush() {
@@ -770,27 +836,73 @@ test("the breakdown filters its steps", function () {
   assert.equal(env.step.hidden, false);
 });
 
-test("ticking Make posts the source form and swaps the breakdown and the queue in", async function () {
-  const next = new Doc();
-  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
-  fresh.panel.setAttribute("data-fresh", "1");
-  const env = install({ view: "breakdown", next: next });
+test("Make/Buy and recipe changes are staged without posting or recalculating", function () {
+  const env = install({ view: "breakdown" });
+  assert.equal(document.querySelector("[data-pipeline-unsaved]"), null, "nothing is staged yet");
+  assert.equal(env.makeLabel.textContent, "Buy", "an unchecked box reads Buy");
 
   env.make.checked = true;
   dispatch(env.make, "change");
-  assert.equal(env.net.requests.length, 1, "the change is saved at once");
+  assert.equal(env.net.requests.length, 0, "toggling a make/buy choice does not post on its own");
+  assert.equal(env.panel.getAttribute("aria-busy"), null, "and the panel is not recalculated");
+  assert.equal(env.makeLabel.textContent, "Make", "a checked box reads Make");
+
+  const stripe = document.querySelector("[data-pipeline-unsaved]");
+  assert.ok(stripe, "the unsaved warning stripe appears");
+  assert.equal(stripe.hidden, false);
+  assert.equal(stripe.querySelector("span").textContent, "Warning: Unsaved changes",
+    "the stripe carries the exact warning text");
+  assert.equal(stripe.querySelector("[data-pipeline-unsaved-save]").textContent, "Save");
+  assert.equal(stripe.classList.contains("is-visible"), true, "it slides in from the left");
+
+  env.recipe.value = "reaction:91003";
+  dispatch(env.recipe, "change");
+  assert.equal(env.net.requests.length, 0, "changing the recipe does not post on its own");
+  assert.equal(stripe.hidden, false, "the stripe stays while a choice differs");
+
+  env.recipe.value = "blueprint:91002";
+  dispatch(env.recipe, "change");
+  assert.equal(stripe.hidden, false, "reverting the recipe alone leaves the make change staged");
+  env.make.checked = false;
+  dispatch(env.make, "change");
+  assert.equal(env.makeLabel.textContent, "Buy");
+  assert.equal(stripe.hidden, true, "reverting every choice hides the warning");
+  assert.equal(stripe.classList.contains("is-visible"), false);
+  assert.equal(env.net.requests.length, 0, "reverting never talks to the server");
+});
+
+test("Save posts every staged choice in one request and swaps the panel in", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6", multiSource: true });
+  fresh.panel.setAttribute("data-fresh", "1");
+  const env = install({ view: "breakdown", next: next, multiSource: true });
+
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  env.recipe.value = "reaction:91003";
+  dispatch(env.recipe, "change");
+  env.extraSource.make.checked = false;
+  dispatch(env.extraSource.make, "change");
+  assert.equal(env.extraSource.label.textContent, "Buy");
+  assert.equal(env.net.requests.length, 0, "both rows are still drafts");
+
+  const saveButton = document.querySelector("[data-pipeline-unsaved-save]");
+  dispatch(saveButton, "click");
+  assert.equal(env.net.requests.length, 1, "saving stages into one POST");
+  assert.equal(env.net.confirmCalls.length, 0, "the reader's own Save is not treated as leaving");
   const posted = bodyOf(env.net.requests[0]);
-  assert.equal(posted.get("action"), "make");
-  assert.equal(posted.get("product_id"), "93001");
-  assert.equal(posted.get("recipe"), "blueprint:91002");
-  assert.equal(posted.get("view"), "breakdown", "the view the reader is on is what is saved");
+  assert.equal(posted.get("action"), "save_choices");
+  assert.equal(posted.get("revision"), "5");
+  assert.equal(posted.get("job_id"), "1");
+  assert.equal(posted.get("view"), "breakdown");
+  assert.deepEqual(posted.getAll("choice"), [
+    "93002:buy",
+    "93001:make:reaction:91003",
+  ], "unchanged rows are left out and every changed row is repeated as choice in document order");
+  assert.equal(posted.get("product_id"), null, "the save carries choices, not one row's form fields");
   assert.equal(env.panel.getAttribute("aria-busy"), "true", "the panel waits for the answer");
 
-  env.net.requests[0].resolve(okResponse('{"revision":6}', "application/json"));
-  await flush();
-  assert.equal(env.net.requests[1].url, "https://eve.test/industry/pipelines/?job=1&view=breakdown",
-    "the read-back names the job explicitly, keeps the view and stays same-origin");
-  env.net.requests[1].resolve(okResponse("<html></html>"));
+  env.net.requests[0].resolve(okResponse("<html></html>"));
   await flush();
 
   assert.equal(document.querySelector("[data-pipeline-panel]").getAttribute("data-fresh"), "1",
@@ -799,15 +911,165 @@ test("ticking Make posts the source form and swaps the breakdown and the queue i
     "the queue summary beside it is swapped in too");
   assert.equal(document.querySelector('input[name="revision"]').value, "6",
     "every revision field on the page carries the new document's value");
+  assert.equal(document.querySelector("[data-pipeline-unsaved]").hidden, true,
+    "the warning disappears once the saved panel lands");
+  assert.deepEqual(env.doc.dispatched, ["evesynapse:content-mutated"],
+    "a navigation back to a page fetched before this save must not restore the old revision");
 });
 
-test("resetting a source choice posts the product it applies to", function () {
+test("a refused save keeps every staged choice and warns", async function () {
   const env = install({ view: "breakdown" });
-  const event = dispatch(env.source, "submit", { submitter: env.resetChoice });
-  assert.equal(event.defaultPrevented, true, "the form is posted here, not by the browser");
-  const posted = bodyOf(env.net.requests[0]);
-  assert.equal(posted.get("action"), "reset_choice");
-  assert.equal(posted.get("product_id"), "93001");
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  env.recipe.value = "reaction:91003";
+  dispatch(env.recipe, "change");
+  const saveButton = document.querySelector("[data-pipeline-unsaved-save]");
+  dispatch(saveButton, "click");
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+
+  assert.equal(env.panel.hasAttribute("aria-busy"), false);
+  assert.equal(env.make.disabled, false, "the form can be used again");
+  assert.equal(env.make.checked, true, "the staged Make choice is retained");
+  assert.equal(env.recipe.value, "reaction:91003", "the staged recipe is retained");
+  assert.equal(env.makeLabel.textContent, "Make");
+  const stripe = document.querySelector("[data-pipeline-unsaved]");
+  assert.equal(stripe.hidden, false, "the warning stays up after a failure");
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be saved/);
+  assert.deepEqual(env.doc.dispatched, [], "a refused save changes nothing on the server");
+});
+
+test("another panel save asks before discarding staged source choices", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  const env = install({ view: "breakdown", next: next });
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  const stripe = document.querySelector("[data-pipeline-unsaved]");
+  assert.equal(stripe.hidden, false);
+
+  env.net.confirmAnswer = false;
+  dispatch(env.override, "submit", { submitter: env.overrideSave });
+  assert.equal(env.net.confirmCalls.length, 1, "the other panel save asks first");
+  assert.equal(env.net.requests.length, 0, "declining leaves the save unsent");
+  assert.equal(env.make.checked, true, "and the staged choice untouched");
+  assert.equal(stripe.hidden, false);
+
+  env.net.confirmAnswer = true;
+  dispatch(env.override, "submit", { submitter: env.overrideSave });
+  assert.equal(env.net.confirmCalls.length, 2);
+  assert.equal(env.net.requests.length, 1);
+  assert.equal(bodyOf(env.net.requests[0]).get("action"), "override");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+  assert.equal(document.querySelector("[data-pipeline-unsaved]").hidden, true,
+    "once the other save swaps the panel in, there is nothing staged left");
+});
+
+test("a site picker cancels back to its saved site when staged choices keep it", function () {
+  const env = install({ view: "breakdown" });
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  env.net.confirmAnswer = false;
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
+  assert.equal(env.net.confirmCalls.length, 1);
+  assert.equal(env.net.requests.length, 0);
+  assert.equal(env.site.select.value, "0", "the refused picker returns to what is stored");
+  assert.equal(env.make.checked, true, "and the staged choice is still there");
+});
+
+test("internal navigation and browser Back ask before dropping staged choices", function () {
+  const env = install({ view: "breakdown" });
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  const link = new El("a", { href: "/industry/pipelines/?job=1&view=plan" });
+  let clicks = 0;
+  link.click = function () {
+    clicks += 1;
+    dispatch(link, "click", { button: 0 });
+  };
+  env.panel.appendChild(link);
+
+  env.net.confirmAnswer = false;
+  const blocked = dispatch(link, "click", { button: 0 });
+  assert.equal(blocked.defaultPrevented, true, "the shell navigation is stopped for the prompt");
+  assert.equal(env.net.confirmCalls.length, 1);
+  assert.equal(clicks, 0, "declining keeps the reader on the page with their drafts");
+
+  const hash = new El("a", { href: "#pipeline-steps" });
+  dispatch(hash, "click", { button: 0 });
+  assert.equal(env.net.confirmCalls.length, 1, "a same-document hash jump is not leaving");
+
+  env.net.confirmAnswer = true;
+  dispatch(link, "click", { button: 0 });
+  assert.equal(env.net.confirmCalls.length, 2, "confirming asks exactly once");
+  assert.equal(clicks, 1, "the confirmed click proceeds");
+  const unload = fireWindow(env, "beforeunload", {});
+  assert.equal(unload.defaultPrevented, false, "after confirming, unload does not ask a second time");
+
+  // Browser Back/Forward: swap.js listens to popstate and Breakdown is
+  // not one of its excluded paths, so the capture guard must run first.
+  const historyEnv = install({ view: "breakdown" });
+  historyEnv.make.checked = true;
+  dispatch(historyEnv.make, "change");
+  let swapRan = false;
+  historyEnv.window.addEventListener("popstate", function () { swapRan = true; }, false);
+  const before = historyEnv.window.location.href;
+  historyEnv.window.location.href = "https://eve.test/industry/pipelines/?job=1&view=plan";
+  historyEnv.net.confirmAnswer = false;
+  const back = fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 1, "Back asks before swapping away");
+  assert.equal(back.stopped, true, "Cancel stops the shell's popstate handler");
+  assert.equal(swapRan, false);
+  assert.equal(historyEnv.net.replaceStates.length, 1, "the cancelled history entry is restored");
+  assert.equal(historyEnv.net.replaceStates[0].url, before);
+  assert.equal(historyEnv.window.location.href, before, "the address is the page still on screen");
+
+  historyEnv.window.location.href = "https://eve.test/industry/pipelines/?job=1&view=plan";
+  historyEnv.net.confirmAnswer = true;
+  fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 2);
+  assert.equal(swapRan, true, "confirming lets the shell swap the page");
+  fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 2, "a confirmed leave does not prompt again");
+
+  const hashEnv = install({ view: "breakdown" });
+  hashEnv.make.checked = true;
+  dispatch(hashEnv.make, "change");
+  hashEnv.window.location.href = "https://eve.test/industry/pipelines/?job=1&view=breakdown#pipeline-steps";
+  fireWindow(hashEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(hashEnv.net.confirmCalls.length, 0, "a same-document hash history move does not prompt");
+});
+
+test("external unload warns only while source choices are staged", function () {
+  const env = install({ view: "breakdown" });
+  assert.equal(fireWindow(env, "beforeunload", {}).defaultPrevented, false, "a clean page unloads quietly");
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  const unload = fireWindow(env, "beforeunload", {});
+  assert.equal(unload.defaultPrevented, true);
+  assert.equal(unload.returnValue, "", "the browser's own unload prompt is armed");
+});
+
+test("the Breakdown Sources controls stay compact and JavaScript-off friendly", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const start = template.indexOf('<h4 class="pipeline-sub-head" id="pipeline-sources">');
+  const end = template.indexOf('<div class="tw">', start);
+  const sources = template.slice(start, end);
+  const options = template.slice(template.indexOf("{{if .Options}}"), template.indexOf("{{else if .Final}}"));
+  assert.ok(sources.includes("Choose which ingredients to make or buy"), "the Sources intro is still the Breakdown's");
+  assert.ok(!template.includes("Reset choice"), "the reset choice button is gone");
+  assert.ok(!template.includes('value="reset_choice"'));
+  assert.ok(!template.includes("(unchecked: buy)"), "the unchecked hint is gone");
+  assert.ok(options.includes("data-pipeline-make-label"), "the checkbox label has a live text target");
+  assert.ok(options.includes("{{if .Made}}Make{{else}}Buy{{end}}"),
+    "without JavaScript the compact label shows the saved choice");
+  assert.ok(!options.includes("<small>({{.ChoiceSource}})</small>"),
+    "the verbose choice source is not shown beside the checkbox");
+  assert.ok(options.includes('title="{{.ChoiceSource}}"'), "it is kept as a title instead");
+  assert.ok(options.includes("<noscript>") && options.includes('value="make"') && options.includes('value="buy"'),
+    "the Make/Buy buttons still work with JavaScript off");
 });
 
 test("an override posts every value, blanks included", function () {
@@ -872,7 +1134,8 @@ test("an unsaved field survives a swap, and an untouched one takes the server's 
 
   env.me.value = "typed me";
   dispatch(env.me, "input");
-  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
   env.net.requests[0].resolve(okResponse("<html></html>"));
   await flush();
 
@@ -888,7 +1151,8 @@ test("an override choice survives a swap, and an untouched one takes the server'
   const env = install({ view: "breakdown", next: next });
 
   env.facility.value = "42";
-  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
   env.net.requests[0].resolve(okResponse("<html></html>"));
   await flush();
 
@@ -975,19 +1239,6 @@ test("a save that cannot be re-read is reported and the plan comes back", async 
   assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be reloaded/);
   assert.equal(env.panel.hasAttribute("aria-busy"), false, "the reader is not locked out of the page");
   assert.equal(env.first.finish.disabled, false, "the controls come back");
-});
-
-test("a refused save says so, restores the controls and unticks the box", async function () {
-  const env = install({ view: "breakdown" });
-  env.make.checked = true;
-  dispatch(env.make, "change");
-  env.net.requests[0].resolve(failResponse());
-  await flush();
-
-  assert.equal(env.panel.hasAttribute("aria-busy"), false);
-  assert.equal(env.make.disabled, false, "the form can be used again");
-  assert.equal(env.make.checked, false, "the box shows the state that was actually saved");
-  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be saved/);
 });
 
 test("the last failure's advice goes once the reader starts again", async function () {
@@ -1255,7 +1506,8 @@ test("folded and unfolded cards are restored after a panel swap", async function
   env.card.open = false;
   env.overrides.open = true;
 
-  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
   env.net.requests[0].resolve(okResponse("<html></html>"));
   await flush();
 
@@ -1272,7 +1524,10 @@ test("every hook the script reaches for is rendered by the page template", funct
   while ((found = pattern.exec(script))) selectors.add(found[1]);
 
   // Written by the script itself, so the page never renders them.
-  const scriptOwned = new Set(["data-pipeline-error", "data-pipeline-bound"]);
+  const scriptOwned = new Set([
+    "data-pipeline-error", "data-pipeline-bound",
+    "data-pipeline-unsaved", "data-pipeline-unsaved-save",
+  ]);
   const missing = [];
   for (const selector of selectors) {
     for (const part of selector.split(",")) {
@@ -1299,7 +1554,8 @@ test("a successful save tells the shell its fetched pages are stale", async func
   buildPage(next, { view: "breakdown", revision: "6" });
   const env = install({ view: "breakdown", next: next });
 
-  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
   assert.deepEqual(env.doc.dispatched, [], "nothing has changed yet");
   env.net.requests[0].resolve(okResponse("<html></html>"));
   await flush();
