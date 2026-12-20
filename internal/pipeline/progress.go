@@ -68,6 +68,114 @@ func (s Store) SetLineState(ctx context.Context, userID, revision, jobID int64, 
 	return mapQueueConflict(s.setProgressState(ctx, userID, revision, jobID, stepKey, lineKey, signature, action, note, false))
 }
 
+// StepFinishCandidate names one aggregate step progress row to finish. It
+// always refers to the stable step identity from StepProgressLines, never a
+// suggested per-slot line.
+type StepFinishCandidate struct {
+	StepKey   string
+	Signature string
+}
+
+// StockFinishResult reports the outcome of one transactional stock-only group
+// finish. Finished counts newly changed rows, AlreadyFinished counts eligible
+// steps that were already finished, and Changed reports whether the queue
+// revision advanced.
+type StockFinishResult struct {
+	Finished        int
+	AlreadyFinished int
+	Changed         bool
+}
+
+// FinishStockSteps locks the user's queue, verifies expectedRevision and asks
+// decide to re-evaluate the current job definitions inside the same
+// repeatable-read transaction. Only aggregate step rows (line_key='step') are
+// written. Already-finished steps are skipped idempotently and leave the queue
+// revision unchanged; any stale or racing request returns ErrConflict without
+// changing progress. Legacy per-slot history is never touched.
+func (s Store) FinishStockSteps(ctx context.Context, userID, revision, jobID int64, decide func(ctx context.Context, tx pgx.Tx, jobs []Job) ([]StepFinishCandidate, error)) (StockFinishResult, error) {
+	result, err := s.finishStockSteps(ctx, userID, revision, jobID, decide)
+	return result, mapQueueConflict(err)
+}
+
+func (s Store) finishStockSteps(ctx context.Context, userID, revision, jobID int64, decide func(ctx context.Context, tx pgx.Tx, jobs []Job) ([]StepFinishCandidate, error)) (StockFinishResult, error) {
+	if jobID <= 0 {
+		return StockFinishResult{}, ErrNotFound
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return StockFinishResult{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := lockQueue(ctx, tx, userID, revision); err != nil {
+		return StockFinishResult{}, err
+	}
+	_, jobs, err := ListJobs(ctx, tx, userID)
+	if err != nil {
+		return StockFinishResult{}, err
+	}
+	found := false
+	for _, job := range jobs {
+		if job.ID == jobID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return StockFinishResult{}, ErrNotFound
+	}
+	candidates, err := decide(ctx, tx, jobs)
+	if err != nil {
+		return StockFinishResult{}, err
+	}
+	progress, err := ReadProgress(ctx, tx, userID)
+	if err != nil {
+		return StockFinishResult{}, err
+	}
+	type markKey struct{ step, line, signature string }
+	finishedKeys := make(map[markKey]bool, len(progress[jobID]))
+	for _, mark := range progress[jobID] {
+		if mark.LineKey == "step" && mark.Status == "finished" {
+			finishedKeys[markKey{mark.StepKey, mark.LineKey, mark.Signature}] = true
+		}
+	}
+	seen := make(map[markKey]bool, len(candidates))
+	var result StockFinishResult
+	for _, candidate := range candidates {
+		if candidate.StepKey == "" || candidate.Signature == "" ||
+			len(candidate.StepKey) > 512 || len(candidate.Signature) > 512 {
+			return StockFinishResult{}, fmt.Errorf("invalid pipeline step")
+		}
+		key := markKey{candidate.StepKey, "step", candidate.Signature}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if finishedKeys[key] {
+			result.AlreadyFinished++
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+			(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+			VALUES($1,$2,'step',$3,'finished','',NULL,now(),now())
+			ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
+			status='finished',finished_at=COALESCE(pipeline_line_progress.finished_at,now()),updated_at=now()`,
+			jobID, candidate.StepKey, candidate.Signature); err != nil {
+			return StockFinishResult{}, err
+		}
+		result.Finished++
+	}
+	if result.Finished > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE pipeline_queues SET revision=revision+1 WHERE user_id=$1`, userID); err != nil {
+			return StockFinishResult{}, err
+		}
+		result.Changed = true
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return StockFinishResult{}, err
+	}
+	return result, nil
+}
+
 func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int64, stepKey, lineKey, signature, action, note string, aggregateStep bool) error {
 	if jobID <= 0 {
 		return ErrNotFound

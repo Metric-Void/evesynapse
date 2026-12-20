@@ -402,7 +402,48 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 	}
 	out.Conversion = converted
 	out.Lots = converted.Lots
+
+	// Attach the eligible ESI job evidence to incoming lots after conversion.
+	// Only active/ready production jobs can contribute incoming credit; the
+	// map keeps their installer, status and ETA for provenance and stable
+	// remote-incoming ordering. Non-production and terminal rows are ignored.
+	evidence := make(map[int64]pipeline.SupplyEvidence, len(jobs.Jobs))
+	for _, job := range jobs.Jobs {
+		if !pipelineRelevantProductionJob(job) || job.Status == "paused" {
+			continue
+		}
+		endDate, _ := time.Parse(time.RFC3339Nano, job.EndDate)
+		evidence[job.JobID] = pipeline.SupplyEvidence{
+			JobID: job.JobID, InstallerID: job.InstallerID,
+			Status: job.Status, EndDate: endDate,
+		}
+	}
+	pipeline.AttachSupplyEvidence(out.Lots, evidence)
 	return out, nil
+}
+
+// PipelineQueueSupply exposes the reusable converted selected supply lots
+// (physical hangars and incoming production kept distinct, with provenance,
+// conversion and job evidence attached) and source notes for queue projection
+// and stock-only finish evaluation. It wraps pipelineConvertedSupply without
+// allocating stock; callers must not invoke it while holding an open write
+// transaction because it reads through the application's own connections.
+func (app *Application) PipelineQueueSupply(ctx context.Context, userID int64) ([]pipeline.SupplyLot, []string, error) {
+	lots, notes, _, err := app.PipelineQueueSupplyState(ctx, userID)
+	return lots, notes, err
+}
+
+// PipelineQueueSupplyState is the explicit completeness form of
+// PipelineQueueSupply. Complete is false when any selected source is stale,
+// unauthorized, unreadable or uncertain, so stock-only finish can refuse to
+// infer eligibility from partial supply.
+func (app *Application) PipelineQueueSupplyState(ctx context.Context, userID int64) ([]pipeline.SupplyLot, []string, bool, error) {
+	pool, err := app.pipelineConvertedSupply(ctx, userID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	notes := append([]string(nil), pool.Notes...)
+	return append([]pipeline.SupplyLot(nil), pool.Lots...), notes, pool.Complete, nil
 }
 
 // PipelineSupplySummary is the module-facing selected input summary. It
