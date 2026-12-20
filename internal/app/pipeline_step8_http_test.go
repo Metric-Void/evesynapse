@@ -760,35 +760,35 @@ func TestPipelineStep8HangarsPersonalJobRulesHTTP(t *testing.T) {
 	outputKey := fmt.Sprintf("output:%d:%d:%d", ch.CharacterID, step8Station, step8Station)
 	step8Post(t, app, cookie, form.values(outputKey, "job:101", "job:102", "job:103", "job:105"), http.StatusSeeOther)
 	step8WantJobs(t, app, ownerID, 101, 102, 103, 105)
-	got := step8WantSummary(t, app, ownerID, 0, 3000, true)
-	if !strings.Contains(strings.Join(got.Notes, " "), "paused") {
-		t.Fatalf("paused job not explained: %+v", got)
+	got := step8WantSummary(t, app, ownerID, 0, 3750, true)
+	if strings.Contains(strings.Join(got.Notes, " "), "paused") {
+		t.Fatalf("paused job should count without exclusion note: %+v", got)
 	}
 	body = step8Get(t, app, cookie)
-	step8WantRenderedSummary(t, body, 0, 3000, true)
+	step8WantRenderedSummary(t, body, 0, 3750, true)
 	if !strings.Contains(step8PageText(body), "paused") {
-		t.Fatalf("rendered summary missing paused note: %s", step8PageText(body))
+		t.Fatalf("rendered page lost explicit paused status label: %s", step8PageText(body))
 	}
 	step8FreshSnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
 		job(101, 1, "active"), job(102, 2, "ready"), job(103, 1, "paused"), job(105, 1, "active"), job(106, 1, "active"),
 	}, time.Now().UTC())
 	body = step8Get(t, app, cookie)
-	step8WantRenderedSummary(t, body, 0, 3750, true)
+	step8WantRenderedSummary(t, body, 0, 4500, true)
 	form = step8FindForm(t, body, "character", ch.CharacterID, "jobs")
 	if !step8Checked(t, form, "job:106") {
 		t.Fatalf("new job under selected facility/output is not checked: %s", form.Raw)
 	}
 	step8WantJobs(t, app, ownerID, 101, 102, 103, 105, 106)
-	step8WantSummary(t, app, ownerID, 0, 3750, true)
+	step8WantSummary(t, app, ownerID, 0, 4500, true)
 
 	// Asset and production rules are saved independently: selecting a hangar
 	// reports both pools separately, and clearing jobs keeps the hangar.
 	assetForm := step8FindForm(t, body, "character", ch.CharacterID, "assets")
 	step8Post(t, app, cookie, assetForm.values("60003760:0"), http.StatusSeeOther)
-	step8WantSummary(t, app, ownerID, 10, 3750, true)
+	step8WantSummary(t, app, ownerID, 10, 4500, true)
 	step8WantJobs(t, app, ownerID, 101, 102, 103, 105, 106)
 	assetForm, body = step8FormFor(t, app, cookie, "character", ch.CharacterID, "assets")
-	step8WantRenderedSummary(t, body, 10, 3750, true)
+	step8WantRenderedSummary(t, body, 10, 4500, true)
 	if !step8Checked(t, assetForm, "60003760:0") {
 		t.Fatal("asset checkbox lost after job save")
 	}
@@ -881,23 +881,26 @@ func TestPipelineStep8HangarsJobOnlyCorpExternalInstallerHTTP(t *testing.T) {
 	if got := step8QueryRows(t, app, `SELECT owner_id||':'||job_id FROM pipeline_job_exclusions WHERE user_id=$1 ORDER BY 1`, ownerID); got != "" {
 		t.Fatalf("inherited jobs stored as explicit exclusions: %q", got)
 	}
-	got := step8WantSummary(t, app, ownerID, 0, 2250, true)
-	if !strings.Contains(strings.Join(got.Notes, " "), "paused") {
-		t.Fatalf("corp paused job note missing: %+v", got)
+	got := step8WantSummary(t, app, ownerID, 0, 3000, true)
+	if strings.Contains(strings.Join(got.Notes, " "), "paused") {
+		t.Fatalf("corp paused job should count without exclusion note: %+v", got)
 	}
 	body = step8Get(t, app, cookie)
-	step8WantRenderedSummary(t, body, 0, 2250, true)
+	step8WantRenderedSummary(t, body, 0, 3000, true)
+	if !strings.Contains(step8PageText(body), "paused") {
+		t.Fatalf("corp page lost explicit paused status label: %s", step8PageText(body))
+	}
 	jobs = append(jobs, pipelineTestJob(205, fixtureMember, 46212, 16682, 9, 1, "active", step8StationTwo))
 	seedVerifiedCorpJobs(t, q, ch.CharacterID, fixtureCorpA, jobs)
 	body = step8Get(t, app, cookie)
-	step8WantRenderedSummary(t, body, 0, 3000, true)
+	step8WantRenderedSummary(t, body, 0, 3750, true)
 	form = step8FindForm(t, body, "corporation", fixtureCorpA, "jobs")
 	if !step8Checked(t, form, "job:205") || step8Checked(t, form, "job:204") {
 		t.Fatalf("future installer job 205 checked=%v, foreign installer 204 checked=%v",
 			step8Checked(t, form, "job:205"), step8Checked(t, form, "job:204"))
 	}
 	step8WantJobs(t, app, ownerID, 201, 202, 203, 205)
-	step8WantSummary(t, app, ownerID, 0, 3000, true)
+	step8WantSummary(t, app, ownerID, 0, 3750, true)
 
 	// Losing the corporation grant hides production and explains it, retains
 	// the saved rules, and rejects an attempt to add an unseen job without

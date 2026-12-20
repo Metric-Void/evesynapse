@@ -20,9 +20,10 @@ func seedPipelineSupplySDE(t *testing.T, app *Application) {
 		 (1031,0,'Raw Materials'),(54,1031,'Standard Ores'),(518,54,'Veldspar')`,
 		`INSERT INTO sde_types(type_id,name,group_id,market_group_id,published) VALUES
 		 (1230,'Veldspar',18,518,1),(34,'Tritanium',18,0,1),
-		 (501,'Widget Blueprint',0,0,1),(601,'Widget',0,0,1)`,
+		 (501,'Widget Blueprint',0,0,1),(601,'Widget',0,0,1),
+		 (502,'Reaction Formula',0,0,1),(602,'Reaction Product',0,0,1)`,
 		`INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,manufacturing_time_seconds,is_reaction) VALUES
-		 (501,601,5,600,false)`,
+		 (501,601,5,600,false),(502,602,2,600,true)`,
 		`INSERT INTO sde_type_physics(type_id,portion_size) VALUES (1230,100)`,
 		`INSERT INTO sde_reprocessing(type_id,material_type_id,quantity) VALUES (1230,34,400)`,
 		`INSERT INTO sde_stations(station_id,name,system_id) VALUES (60003760,'Jita IV - Moon 4',30000142)`,
@@ -166,7 +167,7 @@ func TestPipelineSupplySummarySeparatesAuthorizedPoolsAndConvertsOnce(t *testing
 	}
 }
 
-func TestPipelineSupplySummarySuppressesOverlapWithNewerAssets(t *testing.T) {
+func TestPipelineSupplySummaryCountsUnfinishedJobsWithNewerAssets(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
@@ -175,16 +176,31 @@ func TestPipelineSupplySummarySuppressesOverlapWithNewerAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Overlap Pilot")
+	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Newer Assets Pilot")
 	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
-	jobAt := pipelineSupplyTimeAgo(2 * time.Minute)
+	seedPipelineSupplySettings(t, app, user.ID)
+	// Selected assets are newer than the verified job snapshot. Active, ready
+	// and paused jobs must still contribute incoming supply independently, and
+	// stock must coexist with them.
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7002, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
 	}, pipelineSupplyTimeAgo(time.Minute))
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
 		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "active", Runs: 2, OutputLocationID: 60003760},
-	}, jobAt)
+		{JobID: 92, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "ready", Runs: 3, OutputLocationID: 60003760},
+		{JobID: 93, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "paused", Runs: 1, OutputLocationID: 60003760},
+		{JobID: 94, ActivityID: 9, BlueprintTypeID: 502, ProductTypeID: 602, InstallerID: ch.CharacterID,
+			Status: "paused", Runs: 2, OutputLocationID: 60003760},
+		{JobID: 95, ActivityID: 11, BlueprintTypeID: 502, ProductTypeID: 602, InstallerID: ch.CharacterID,
+			Status: "paused", Runs: 1, OutputLocationID: 60003760},
+		// Terminal delivery older than the selected assets contributes nothing
+		// and does not trigger a delivery-gap warning.
+		{JobID: 96, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "delivered", Runs: 4, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(5 * time.Minute)},
+	}, pipelineSupplyTimeAgo(2*time.Minute))
 	if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_hangar_sources(user_id,owner_kind,owner_id,location_id,division)
 		VALUES($1,'character',$2,60003760,0)`, user.ID, ch.CharacterID); err != nil {
 		t.Fatal(err)
@@ -198,33 +214,212 @@ func TestPipelineSupplySummarySuppressesOverlapWithNewerAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
-		t.Fatalf("overlap summary = %+v", got)
+	// Stock 5 Tritanium coexists with 30 manufactured Widgets (10+15+5) and
+	// 6 reaction units (4+2) from active, ready and paused jobs.
+	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 36 {
+		t.Fatalf("unfinished jobs summary = %+v", got)
 	}
-	found := false
 	for _, note := range got.Notes {
-		if strings.Contains(note, "overlaps newer selected assets") && strings.Contains(note, "suppressed") {
-			found = true
+		for _, noise := range []string{"stale", "suppressed", "overlaps newer", "unavailable", "paused"} {
+			if strings.Contains(note, noise) {
+				t.Fatalf("unexpected note %q in %+v", note, got.Notes)
+			}
 		}
-		if strings.Contains(note, "stale") {
-			t.Fatalf("fresh overlap fixtures reported stale: %+v", got.Notes)
-		}
 	}
-	if !found {
-		t.Fatalf("overlap note missing: %+v", got.Notes)
-	}
-	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
-		t.Fatalf("worker refresh priority = %v, want [%d]", ids, ch.CharacterID)
-	}
-	if !app.activity.boosted(ch.CharacterID, esi.SnapIndustryJobs, mustTime(jobAt), time.Now().UTC()) {
-		t.Fatal("worker freshness boost was not requested for the stale job source")
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("newer assets triggered worker refresh: %v", ids)
 	}
 	if transport.calls.Load() != 0 {
-		t.Fatalf("overlap summary made %d live ESI calls", transport.calls.Load())
+		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
+	}
+
+	lots, notes, complete, err := app.PipelineQueueSupplyState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !complete || len(notes) != 0 || len(lots) != 6 {
+		t.Fatalf("queue supply state complete=%v notes=%v lots=%+v", complete, notes, lots)
+	}
+	evidenceStatus := map[int64]string{}
+	var stockUnits, widgetIncoming, reactionIncoming int64
+	for _, lot := range lots {
+		switch {
+		case lot.Kind == pipeline.Hangar && lot.TypeID == 34:
+			stockUnits += lot.Quantity
+		case lot.Kind == pipeline.Production && lot.TypeID == 601:
+			widgetIncoming += lot.Quantity
+		case lot.Kind == pipeline.Production && lot.TypeID == 602:
+			reactionIncoming += lot.Quantity
+		}
+		for _, evidence := range lot.Evidence {
+			evidenceStatus[evidence.JobID] = evidence.Status
+		}
+	}
+	if stockUnits != 5 || widgetIncoming != 30 || reactionIncoming != 6 {
+		t.Fatalf("queue supply projection stock=%d widgets=%d reactions=%d lots=%+v", stockUnits, widgetIncoming, reactionIncoming, lots)
+	}
+	for jobID, status := range map[int64]string{91: "active", 92: "ready", 93: "paused", 94: "paused", 95: "paused"} {
+		if evidenceStatus[jobID] != status {
+			t.Fatalf("job %d evidence status = %q, want %q (all=%v)", jobID, evidenceStatus[jobID], status, evidenceStatus)
+		}
+	}
+	if _, exists := evidenceStatus[96]; exists {
+		t.Fatalf("terminal job leaked into supply evidence: %v", evidenceStatus)
 	}
 }
 
-func TestPipelineSupplySummaryOverlapMatchesOwnerAtSameSite(t *testing.T) {
+func TestPipelineSupplySummaryCountsStaleUnfinishedJobsWithNewerAssets(t *testing.T) {
+	transport := &countingTransport{}
+	app, _, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	seedPipelineSupplySDE(t, app)
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Stale Newer Assets Pilot")
+	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
+	seedPipelineSupplySettings(t, app, user.ID)
+	// Both sources are stale, and the asset snapshot is newer than the job
+	// snapshot. Real freshness warnings remain, but the last verified
+	// unfinished jobs still count instead of being suppressed.
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
+		{ItemID: 7005, TypeID: 34, Quantity: 10, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
+	}, pipelineSupplyTimeAgo(2*time.Hour))
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
+		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "active", Runs: 2, OutputLocationID: 60003760},
+		{JobID: 92, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "ready", Runs: 3, OutputLocationID: 60003760},
+		{JobID: 93, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "paused", Runs: 1, OutputLocationID: 60003760},
+	}, pipelineSupplyTimeAgo(3*time.Hour))
+	if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_hangar_sources(user_id,owner_kind,owner_id,location_id,division)
+		VALUES($1,'character',$2,60003760,0)`, user.ID, ch.CharacterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_job_sources(user_id,owner_kind,owner_id,installer_id)
+		VALUES($1,'character',$2,$2)`, user.ID, ch.CharacterID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := app.PipelineSupplySummary(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete || got.StockUnits != 10 || got.IncomingUnits != 30 {
+		t.Fatalf("stale unfinished jobs summary = %+v", got)
+	}
+	notes := strings.Join(got.Notes, " | ")
+	if !strings.Contains(notes, "asset snapshot is stale (older than 1 hour)") ||
+		!strings.Contains(notes, "last known stock counts shown") ||
+		!strings.Contains(notes, "job snapshot is stale (older than 5 minutes)") ||
+		!strings.Contains(notes, "last known production counts shown") {
+		t.Fatalf("real stale notes missing: %+v", got.Notes)
+	}
+	for _, noise := range []string{"suppressed", "overlaps newer", "paused", "unavailable"} {
+		if strings.Contains(notes, noise) {
+			t.Fatalf("stale unfinished jobs produced %q note: %+v", noise, got.Notes)
+		}
+	}
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("stale inputs triggered forced refresh: %v", ids)
+	}
+	if transport.calls.Load() != 0 {
+		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
+	}
+	lots, stateNotes, complete, err := app.PipelineQueueSupplyState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if complete || len(lots) == 0 || len(stateNotes) == 0 {
+		t.Fatalf("stale queue supply state complete=%v notes=%v lots=%+v", complete, stateNotes, lots)
+	}
+}
+
+func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
+	transport := &countingTransport{}
+	app, _, q := buildCorpTestApp(t, transport)
+	ctx := context.Background()
+	seedPipelineSupplySDE(t, app)
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Delivery Transition Pilot")
+	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
+	seedPipelineSupplySettings(t, app, user.ID)
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
+		{ItemID: 7006, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
+	}, pipelineSupplyTimeAgo(time.Minute))
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
+		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "active", Runs: 2, OutputLocationID: 60003760},
+		{JobID: 92, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "ready", Runs: 3, OutputLocationID: 60003760},
+	}, pipelineSupplyTimeAgo(3*time.Minute))
+	if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_hangar_sources(user_id,owner_kind,owner_id,location_id,division)
+		VALUES($1,'character',$2,60003760,0)`, user.ID, ch.CharacterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_job_sources(user_id,owner_kind,owner_id,installer_id)
+		VALUES($1,'character',$2,$2)`, user.ID, ch.CharacterID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := app.PipelineSupplySummary(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 25 {
+		t.Fatalf("initial active/ready summary = %+v", got)
+	}
+
+	// A newer job snapshot marks job 91 delivered after the selected asset
+	// snapshot. Only the newer status removes its incoming lot; stock and the
+	// still-ready job remain, and the delivery gap is warned without ESI.
+	app.takePriorityCharacters()
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
+		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "delivered", Runs: 2, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(10 * time.Second)},
+		{JobID: 92, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
+			Status: "ready", Runs: 3, OutputLocationID: 60003760},
+	}, pipelineSupplyTimeAgo(30*time.Second))
+	got, err = app.PipelineSupplySummary(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 {
+		t.Fatalf("delivered transition summary = %+v", got)
+	}
+	notes := strings.Join(got.Notes, " | ")
+	if !strings.Contains(notes, "delivery may not yet be visible in assets") {
+		t.Fatalf("delivery gap warning missing: %+v", got.Notes)
+	}
+	if strings.Contains(notes, "suppressed") || strings.Contains(notes, "overlaps newer") || strings.Contains(notes, "stale") {
+		t.Fatalf("delivered transition produced obsolete/unsuppressed noise: %+v", got.Notes)
+	}
+	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
+		t.Fatalf("delivery gap refresh priority = %v, want [%d]", ids, ch.CharacterID)
+	}
+
+	// Once the asset snapshot is newer than the delivery, the gap clears and
+	// the still-ready job keeps counting even though its snapshot is older
+	// than the asset snapshot.
+	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
+		{ItemID: 7006, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
+	}, pipelineSupplyTimeAgo(5*time.Second))
+	got, err = app.PipelineSupplySummary(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 || len(got.Notes) != 0 {
+		t.Fatalf("cleared delivery gap summary = %+v", got)
+	}
+	if transport.calls.Load() != 0 {
+		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
+	}
+}
+
+func TestPipelineSupplySummaryReadsOwnersIndependentlyAtSameSite(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
@@ -237,11 +432,11 @@ func TestPipelineSupplySummaryOverlapMatchesOwnerAtSameSite(t *testing.T) {
 	b := seedCharacter(t, q, user.ID, fixtureCharB, "Owner B")
 	seedPipelineSupplyScopes(t, app, a.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
 	seedPipelineSupplyScopes(t, app, b.CharacterID, "esi-assets.read_assets.v1")
-	// Both owners select the same station hangar. B's newer snapshot must not
-	// suppress A's still-fresh incoming job.
+	// Both owners select the same station hangar and both asset snapshots are
+	// newer than A's job snapshot. Owner B's stock and A's job stay independent.
 	seedPipelineSupplySnapshot(t, q, a.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7101, TypeID: 34, Quantity: 7, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
-	}, pipelineSupplyTimeAgo(4*time.Minute))
+	}, pipelineSupplyTimeAgo(15*time.Second))
 	seedPipelineSupplySnapshot(t, q, b.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7102, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
 	}, pipelineSupplyTimeAgo(10*time.Second))
@@ -288,21 +483,24 @@ func TestPipelineJobAssetTimeMatchesOwnerKindAndSite(t *testing.T) {
 		{OwnerID: 42, Corporate: false, LocationID: 60003761, Division: 0}: otherNewer,
 	}}
 	at, ok := pipelineJobAssetTime(stock, job, 60003760)
-	if !ok || !at.Equal(ownOld) || pipelineJobOverlapsNewerAssets(stock, job, 60003760) {
-		t.Fatalf("matching owner/kind/site time=%v ok=%v overlap=%v", at, ok, pipelineJobOverlapsNewerAssets(stock, job, 60003760))
+	if !ok || !at.Equal(ownOld) {
+		t.Fatalf("matching owner/kind/site time=%v ok=%v", at, ok)
 	}
-	stock.AssetTimes[pipelineAssetTimeKey{OwnerID: 42, Corporate: false, LocationID: 60003760, Division: 0}] = otherNewer
-	if !pipelineJobOverlapsNewerAssets(stock, job, 60003760) {
-		t.Fatal("own newer asset time did not overlap")
+	ownKey := pipelineAssetTimeKey{OwnerID: 42, Corporate: false, LocationID: 60003760, Division: 0}
+	stock.AssetTimes[ownKey] = otherNewer
+	at, ok = pipelineJobAssetTime(stock, job, 60003760)
+	if !ok || !at.Equal(otherNewer) {
+		t.Fatalf("updated own site time=%v ok=%v", at, ok)
 	}
 	corpJob := pipelineSelectedJob{OwnerID: 42, SnapshotCorporate: true, FetchedAt: jobAt}
-	stock.AssetTimes[pipelineAssetTimeKey{OwnerID: 42, Corporate: true, LocationID: 60003760, Division: 3}] = ownOld
-	if pipelineJobOverlapsNewerAssets(stock, corpJob, 60003760) {
-		t.Fatal("corporate job overlapped older own asset record")
+	corpKey := pipelineAssetTimeKey{OwnerID: 42, Corporate: true, LocationID: 60003760, Division: 3}
+	stock.AssetTimes[corpKey] = ownOld
+	if at, ok := pipelineJobAssetTime(stock, corpJob, 60003760); !ok || !at.Equal(ownOld) {
+		t.Fatalf("corporate own division time=%v ok=%v", at, ok)
 	}
-	stock.AssetTimes[pipelineAssetTimeKey{OwnerID: 42, Corporate: true, LocationID: 60003760, Division: 3}] = otherNewer
-	if !pipelineJobOverlapsNewerAssets(stock, corpJob, 60003760) {
-		t.Fatal("corporate job did not overlap its own division site")
+	stock.AssetTimes[corpKey] = otherNewer
+	if at, ok := pipelineJobAssetTime(stock, corpJob, 60003760); !ok || !at.Equal(otherNewer) {
+		t.Fatalf("corporate updated division time=%v ok=%v", at, ok)
 	}
 }
 

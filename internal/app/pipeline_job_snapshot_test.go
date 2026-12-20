@@ -347,17 +347,18 @@ func TestPipelineSelectedJobsNewestTerminalAndDuplicateExclusion(t *testing.T) {
 	if byID[303].Status != "active" {
 		t.Fatalf("resolved product job %+v", byID[303])
 	}
-	if len(got.ProductionLots) != 1 {
+	if len(got.ProductionLots) != 2 {
 		t.Fatalf("production lots %+v", got.ProductionLots)
 	}
-	lot := got.ProductionLots[0]
-	if lot.JobID != 303 || lot.Lot.TypeID != 16682 || lot.Lot.Quantity != 750 ||
-		lot.Lot.LocationID != pipelineJobTestStation || lot.Lot.Kind != pipeline.Production ||
-		lot.OwnerKind != "character" || lot.OwnerID != ch.CharacterID {
-		t.Fatalf("46212 production lot %+v", lot)
+	for _, lot := range got.ProductionLots {
+		if (lot.JobID != 303 && lot.JobID != 304) || lot.Lot.TypeID != 16682 || lot.Lot.Quantity != 750 ||
+			lot.Lot.LocationID != pipelineJobTestStation || lot.Lot.Kind != pipeline.Production ||
+			lot.OwnerKind != "character" || lot.OwnerID != ch.CharacterID {
+			t.Fatalf("46212 production lot %+v", lot)
+		}
 	}
-	if len(got.unavailable) != 1 || got.unavailable[0] != 304 {
-		t.Fatalf("paused unavailable %v", got.unavailable)
+	if len(got.unavailable) != 0 {
+		t.Fatalf("paused job should be counted, unavailable %v", got.unavailable)
 	}
 	wantOldest, _ := time.Parse(time.RFC3339, "2026-01-01T00:00:00Z")
 	if !got.Oldest.Equal(wantOldest) {
@@ -454,8 +455,9 @@ func TestPipelineSelectedJobsEqualTimesPreferTerminalAndPaused(t *testing.T) {
 	if byID[703].Status != "ready" {
 		t.Fatalf("equal-time ready did not beat active: %+v", byID[703])
 	}
-	if len(got.ProductionLots) != 1 || got.ProductionLots[0].JobID != 703 {
-		t.Fatalf("equal-time terminal/paused contributed lots: %+v", got.ProductionLots)
+	if len(got.ProductionLots) != 2 || got.ProductionLots[0].JobID != 702 ||
+		got.ProductionLots[1].JobID != 703 {
+		t.Fatalf("equal-time terminal/paused/ready lots = %+v", got.ProductionLots)
 	}
 }
 

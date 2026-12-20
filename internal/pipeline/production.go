@@ -26,11 +26,12 @@ type ProductionLot struct {
 	OwnerID   int64
 }
 
-// ProductionLots converts selected active and ready jobs to expected supply.
-// Callers must provide only authorized snapshots, deduplicate competing
-// snapshots by newest observation, and resolve output locations to selected
-// sites. Unknown recipes, sites, paused jobs and non-production activities are
-// not counted. They are returned as job IDs for visible incompleteness.
+// ProductionLots converts selected unfinished jobs (active, ready or paused)
+// to expected supply. Callers must provide only authorized snapshots,
+// deduplicate competing snapshots by newest observation, and resolve output
+// locations to selected sites. Unknown recipes, sites and non-production
+// activities are not counted. They are returned as job IDs for visible
+// incompleteness; terminal jobs are excluded.
 func ProductionLots(jobs esi.IndustryJobs, installers map[int64]bool, recipes map[int64]ProductionRecipe, sites map[int64]int64) ([]ProductionLot, []int64, error) {
 	var output []ProductionLot
 	var unavailable []int64
@@ -46,7 +47,7 @@ func ProductionLots(jobs esi.IndustryJobs, installers map[int64]bool, recipes ma
 		if job.Status == "delivered" || job.Status == "cancelled" || job.Status == "reverted" {
 			continue
 		}
-		if job.Status != "active" && job.Status != "ready" {
+		if job.Status != "active" && job.Status != "ready" && job.Status != "paused" {
 			unavailable = append(unavailable, job.JobID)
 			continue
 		}

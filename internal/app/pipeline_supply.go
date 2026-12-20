@@ -135,11 +135,6 @@ func pipelineJobAssetTime(stock pipelineStockSnapshot, job pipelineSelectedJob, 
 	return newest, found
 }
 
-func pipelineJobOverlapsNewerAssets(stock pipelineStockSnapshot, job pipelineSelectedJob, locationID int64) bool {
-	assetAt, ok := pipelineJobAssetTime(stock, job, locationID)
-	return ok && assetAt.After(job.FetchedAt)
-}
-
 func pipelineJobDeliveredAt(job pipelineSelectedJob) time.Time {
 	deliveredAt := job.FetchedAt
 	if completed, err := time.Parse(time.RFC3339Nano, job.CompletedDate); err == nil {
@@ -191,7 +186,7 @@ func (app *Application) pipelineMarkCharacterPriority(characterID int64) {
 }
 
 // requestPipelineWorkerRefresh asks the existing worker freshness path to
-// refresh the source behind an uncertain overlap or delivery gap. It queues
+// refresh the source behind an uncertain delivery gap. It queues
 // priority/freshness hints only and never calls ESI itself.
 func (app *Application) requestPipelineWorkerRefresh(ctx context.Context, userID int64, job pipelineSelectedJob, kind string) {
 	now := time.Now().UTC()
@@ -246,10 +241,12 @@ func pipelineAddUnits(total, quantity int64) (int64, error) {
 
 // pipelineConvertedSupply builds one reusable, filtered and converted selected
 // supply pool for an account: authorized physical hangars and selected
-// production jobs, stale-source notes, overlap/delivery filtering and one
-// non-recursive conversion pass. Physical and incoming quantities remain
-// distinct SupplyKinds. Later queue work can consume these lots directly;
-// this method performs no queue allocation.
+// unfinished production jobs (active, ready or paused), stale-source and
+// delivery-gap notes and one non-recursive conversion pass. Selected asset and
+// job snapshots are read independently; job status changes, not relative
+// snapshot times, decide incoming eligibility. Physical and incoming quantities
+// remain distinct SupplyKinds. Later queue work can consume these lots
+// directly; this method performs no queue allocation.
 func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int64) (pipelineVerifiedSupply, error) {
 	if userID <= 0 {
 		return pipelineVerifiedSupply{}, fmt.Errorf("invalid account")
@@ -290,97 +287,46 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 		if !ok || !pipelineProductionActivity(job.ActivityID) || pipelineTerminalJobStatus(job.Status) {
 			continue // unrelated science or terminal history is not a production warning
 		}
-		if job.Status == "paused" {
-			out.Notes = append(out.Notes, fmt.Sprintf("industry job %d is paused and not counted as incoming", id))
-			continue
-		}
 		out.Complete = false
 		out.Notes = append(out.Notes, fmt.Sprintf("industry job %d production output is unavailable", id))
 	}
 
-	lotLocation := make(map[int64]int64, len(jobs.ProductionLots))
-	for _, lot := range jobs.ProductionLots {
-		if lot.JobID > 0 && lot.Lot.LocationID > 0 {
-			lotLocation[lot.JobID] = lot.Lot.LocationID
-		}
-	}
-	suppressed := make(map[int64]bool)
 	refreshed := make(map[string]bool)
 	for _, job := range jobs.Jobs {
+		if job.Status != "delivered" || !pipelineProductionActivity(job.ActivityID) {
+			continue // only selected production deliveries can have a delivery gap
+		}
 		ownerKind := "character"
 		if job.SnapshotCorporate {
 			ownerKind = "corporation"
 		}
-		switch job.Status {
-		case "delivered":
-			if !pipelineProductionActivity(job.ActivityID) {
-				continue // unrelated science delivery is not selected production
+		oldestAsset, _, hasOwnerAssets := pipelineJobAssetWindow(stock, job)
+		if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
+			continue // no selected asset comparison, or all asset data is newer than the delivery
+		}
+		// A delivered job's output may be an office item ID. Resolve it
+		// through independently known facility/station/site IDs from the
+		// job itself rather than a possibly overlapping asset snapshot.
+		locationID := job.OutputLocationID
+		if site, ok := app.pipelineResolveJobSite(ctx, job.IndustryJob, nil); ok {
+			locationID = site
+		}
+		if pipelineDeliveryMayBeHidden(stock, job, locationID) {
+			out.Complete = false
+			out.Notes = append(out.Notes, fmt.Sprintf("industry job %d is delivered, but delivery may not yet be visible in assets", job.JobID))
+			assetKind := esi.SnapAssets
+			if job.SnapshotCorporate {
+				assetKind = esi.SnapCorpAssets
 			}
-			oldestAsset, _, hasOwnerAssets := pipelineJobAssetWindow(stock, job)
-			if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
-				continue // no selected asset comparison, or all asset data is newer than the delivery
-			}
-			// A delivered job's output may be an office item ID. Resolve it
-			// through independently known facility/station/site IDs from the
-			// job itself rather than a possibly overlapping asset snapshot.
-			locationID := job.OutputLocationID
-			if site, ok := app.pipelineResolveJobSite(ctx, job.IndustryJob, nil); ok {
-				locationID = site
-			}
-			if pipelineDeliveryMayBeHidden(stock, job, locationID) {
-				out.Complete = false
-				out.Notes = append(out.Notes, fmt.Sprintf("industry job %d is delivered, but delivery may not yet be visible in assets", job.JobID))
-				assetKind := esi.SnapAssets
-				if job.SnapshotCorporate {
-					assetKind = esi.SnapCorpAssets
-				}
-				key := "assets:" + ownerKind + ":" + strconv.FormatInt(job.OwnerID, 10)
-				if !refreshed[key] {
-					refreshed[key] = true
-					app.requestPipelineWorkerRefresh(ctx, userID, job, assetKind)
-				}
-			}
-		case "active", "ready":
-			if !pipelineProductionActivity(job.ActivityID) {
-				continue
-			}
-			locationID, hasLot := lotLocation[job.JobID]
-			if !hasLot {
-				continue // no incoming credit to suppress
-			}
-			if pipelineJobOverlapsNewerAssets(stock, job, locationID) {
-				suppressed[job.JobID] = true
-				out.Complete = false
-				out.Notes = append(out.Notes, fmt.Sprintf("industry job %d overlaps newer selected assets; incoming credit suppressed until refreshed", job.JobID))
-				jobKind := esi.SnapIndustryJobs
-				assetKind := esi.SnapAssets
-				if job.SnapshotCorporate {
-					jobKind = esi.SnapCorpIndustryJobs
-					assetKind = esi.SnapCorpAssets
-				}
-				for _, refresh := range []struct {
-					key, kind string
-				}{
-					{"jobs:" + ownerKind + ":" + strconv.FormatInt(job.OwnerID, 10), jobKind},
-					{"assets:" + ownerKind + ":" + strconv.FormatInt(job.OwnerID, 10), assetKind},
-				} {
-					if refreshed[refresh.key] {
-						continue
-					}
-					refreshed[refresh.key] = true
-					app.requestPipelineWorkerRefresh(ctx, userID, job, refresh.kind)
-				}
+			key := "assets:" + ownerKind + ":" + strconv.FormatInt(job.OwnerID, 10)
+			if !refreshed[key] {
+				refreshed[key] = true
+				app.requestPipelineWorkerRefresh(ctx, userID, job, assetKind)
 			}
 		}
 	}
 
-	incoming := make([]pipeline.ProductionLot, 0, len(jobs.ProductionLots))
-	for _, lot := range jobs.ProductionLots {
-		if suppressed[lot.JobID] {
-			continue
-		}
-		incoming = append(incoming, lot)
-	}
+	incoming := jobs.ProductionLots
 
 	tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -404,12 +350,13 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 	out.Lots = converted.Lots
 
 	// Attach the eligible ESI job evidence to incoming lots after conversion.
-	// Only active/ready production jobs can contribute incoming credit; the
-	// map keeps their installer, status and ETA for provenance and stable
-	// remote-incoming ordering. Non-production and terminal rows are ignored.
+	// Active, ready and paused production jobs can contribute incoming credit;
+	// the map keeps their installer, explicit status and ETA for provenance and
+	// stable remote-incoming ordering. Non-production and terminal rows are
+	// ignored.
 	evidence := make(map[int64]pipeline.SupplyEvidence, len(jobs.Jobs))
 	for _, job := range jobs.Jobs {
-		if !pipelineRelevantProductionJob(job) || job.Status == "paused" {
+		if !pipelineRelevantProductionJob(job) {
 			continue
 		}
 		endDate, _ := time.Parse(time.RFC3339Nano, job.EndDate)

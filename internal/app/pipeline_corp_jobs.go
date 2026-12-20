@@ -895,7 +895,7 @@ func pipelineResolveJobSite(ownerKind string, job esi.IndustryJob, assets map[in
 }
 
 // pipelineResolveJobSite is the single-job metadata resolver used by
-// delivered-job overlap checks. Multi-job callers should use the shared
+// delivered-job delivery-gap checks. Multi-job callers should use the shared
 // preloaded metadata path above instead of calling this in a loop.
 func (app *Application) pipelineResolveJobSite(ctx context.Context, job esi.IndustryJob, assets map[int64]esi.Asset) (int64, bool) {
 	meta := &pipelineSiteMetadata{stations: map[int64]bool{}, structures: map[int64]bool{}}
@@ -954,7 +954,7 @@ func (app *Application) fillPipelineProductionLots(ctx context.Context, userID i
 		if pipelineJobTerminalStatus(job.Status) {
 			continue
 		}
-		if job.Status != "active" && job.Status != "ready" {
+		if job.Status != "active" && job.Status != "ready" && job.Status != "paused" {
 			unavailable = append(unavailable, job.JobID)
 			continue
 		}
