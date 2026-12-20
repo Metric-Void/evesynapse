@@ -50,6 +50,16 @@ func BuildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64) (Layout
 	return (Store{}).BuildJobLayout(ctx, tx, userID, jobID)
 }
 
+// jobPlanSpec is the loaded, adapters-resolved configuration for one owned
+// job. It contains no supply state, so gross, stock-only and live passes can
+// re-expand the same definition through the pure graph engine.
+type jobPlanSpec struct {
+	jobID               int64
+	mode                string
+	roots               []planRoot
+	resolveIntermediate planIntermediateFunc
+}
+
 // BuildJobLayout expands one owned job using the store's saved-facility
 // resolver. It keeps all plan calculation in the pure graph engine; this
 // method only loads the consistent snapshot, resolves sites and adapts the
@@ -59,15 +69,30 @@ func (s Store) BuildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int6
 }
 
 func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (Layout, error) {
+	spec, err := loadJobPlanSpec(ctx, tx, userID, jobID, "", resolveSiteFn)
+	if err != nil {
+		return Layout{}, err
+	}
+	layout, err := expandPlanGraph(planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate})
+	if err != nil {
+		return Layout{}, err
+	}
+	if err := attachScience(ctx, tx, &layout); err != nil {
+		return Layout{}, err
+	}
+	return layout, nil
+}
+
+func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode string, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (jobPlanSpec, error) {
 	if userID <= 0 || jobID <= 0 {
-		return Layout{}, ErrNotFound
+		return jobPlanSpec{}, ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `SELECT t.id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,
 		t.material_efficiency_override,t.time_efficiency_override,t.facility_override,t.decryptor_override,t.origin_override,t.science_mode
 		FROM pipeline_targets t JOIN pipeline_jobs j ON j.id=t.job_id
 		WHERE j.id=$1 AND j.user_id=$2 ORDER BY t.position,t.id`, jobID, userID)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	var targets []jobTarget
 	for rows.Next() {
@@ -76,33 +101,33 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 			&target.RunsPerLine, &target.Lines, &target.MaterialEfficiency, &target.TimeEfficiency,
 			&target.FacilityID, &target.DecryptorOverride, &target.OriginID, &target.ScienceMode); err != nil {
 			rows.Close()
-			return Layout{}, err
+			return jobPlanSpec{}, err
 		}
 		if target.ID <= 0 {
 			rows.Close()
-			return Layout{}, fmt.Errorf("invalid target identity")
+			return jobPlanSpec{}, fmt.Errorf("invalid target identity")
 		}
 		targets = append(targets, target)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	if len(targets) == 0 {
-		return Layout{}, ErrNotFound
+		return jobPlanSpec{}, ErrNotFound
 	}
 
 	var rawDefaults []byte
 	if err := tx.QueryRow(ctx, `SELECT copied_defaults FROM pipeline_jobs WHERE id=$1 AND user_id=$2`, jobID, userID).Scan(&rawDefaults); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Layout{}, ErrNotFound
+			return jobPlanSpec{}, ErrNotFound
 		}
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	snapshot, err := parseCopiedDefaults(rawDefaults)
 	if err != nil {
-		return Layout{}, fmt.Errorf("invalid copied blueprint defaults: %w", err)
+		return jobPlanSpec{}, fmt.Errorf("invalid copied blueprint defaults: %w", err)
 	}
 	defaults := make(map[string]BlueprintDefault, len(snapshot.Blueprints))
 	for _, d := range snapshot.Blueprints {
@@ -113,21 +138,21 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 	// Read them in the caller's transaction so the layout sees one snapshot.
 	reactions, err := loadReactionSettings(ctx, tx, userID)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 
 	choices := map[int64]routeChoice{}
 	rows, err = tx.Query(ctx, `SELECT c.product_type_id,c.recipe_kind,c.recipe_id,c.make_product FROM pipeline_recipe_choices c
 		JOIN pipeline_jobs j ON j.id=c.job_id WHERE j.id=$1 AND j.user_id=$2 ORDER BY c.product_type_id`, jobID, userID)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	for rows.Next() {
 		var productID int64
 		var choice routeChoice
 		if err := rows.Scan(&productID, &choice.route.Kind, &choice.route.RecipeID, &choice.makeProduct); err != nil {
 			rows.Close()
-			return Layout{}, err
+			return jobPlanSpec{}, err
 		}
 		choice.route.ProductID = productID
 		choices[productID] = choice
@@ -135,12 +160,12 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 
 	overrideList, err := ReadOverrides(ctx, tx, userID, jobID)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	overrides := make(map[overrideKey]Override, len(overrideList))
 	for _, override := range overrideList {
@@ -149,7 +174,7 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 
 	discovery, err := discoverJobRoutes(ctx, tx, defaults, choices, targets, reactions)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	originIDs := make([]int64, 0)
 	originSeen := map[int64]bool{}
@@ -162,7 +187,7 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 	sort.Slice(originIDs, func(i, j int) bool { return originIDs[i] < originIDs[j] })
 	originRecords, err := loadPublishedInventionOrigins(ctx, tx, originIDs)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	origins := make(map[int64][]InventionOrigin, len(originRecords))
 	for blueprintID, records := range originRecords {
@@ -217,7 +242,7 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 	}
 	decryptors, err := loadInventionDecryptors(ctx, tx, decryptorIDs)
 	if err != nil {
-		return Layout{}, err
+		return jobPlanSpec{}, err
 	}
 	decryptorModifiers := func(id int64) (int64, int64, error) {
 		if id <= 0 {
@@ -235,11 +260,11 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 		route := discovery.targetRouteByID[target.ID]
 		detail, ok := discovery.details[route]
 		if !ok {
-			return Layout{}, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", route.ProductID)
+			return jobPlanSpec{}, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", route.ProductID)
 		}
 		cfg, err := targetPlanConfig(target, route, detail, defaults, origins, decryptorModifiers, lookupSite, discovery.unrefined[route])
 		if err != nil {
-			return Layout{}, err
+			return jobPlanSpec{}, err
 		}
 		roots = append(roots, planRoot{TargetID: target.ID, RunsPerLine: target.RunsPerLine, Lines: target.Lines, Config: cfg})
 	}
@@ -259,14 +284,7 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 		}
 		return cfg, true, nil
 	}
-	layout, err := expandPlanGraph(planGraphInput{Roots: roots, ResolveIntermediate: intermediateResolver})
-	if err != nil {
-		return Layout{}, err
-	}
-	if err := attachScience(ctx, tx, &layout); err != nil {
-		return Layout{}, err
-	}
-	return layout, nil
+	return jobPlanSpec{jobID: jobID, mode: mode, roots: roots, resolveIntermediate: intermediateResolver}, nil
 }
 
 // resolvePlanOrigin respects explicit/copied selections even when stale, and

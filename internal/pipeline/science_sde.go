@@ -278,6 +278,12 @@ func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
 	requirements := make([]ScienceRequirement, 0, len(blueprintSteps))
 
 	for _, step := range blueprintSteps {
+		lineRuns := linesByStep[step.Key]
+		if step.Runs <= 0 && len(lineRuns) == 0 {
+			// A supply-covered step schedules no work, so it needs no science
+			// attempts or consumables in a stock-only/live projection pass.
+			continue
+		}
 		origins := originsByBlueprint[step.RecipeID]
 		hasSettings := step.ScienceMode != "" || step.OriginID != 0 || step.DecryptorID != 0
 		if len(origins) == 0 && !hasSettings {
@@ -363,7 +369,6 @@ func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
 			decryptor = &d
 		}
 
-		lineRuns := linesByStep[step.Key]
 		if len(lineRuns) == 0 {
 			appendScienceWarning(&req, "Science line budget is unavailable.")
 			requirements = append(requirements, req)

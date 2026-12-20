@@ -56,6 +56,9 @@ type planIntermediateFunc func(productID, targetID int64) (planConfig, bool, err
 type planGraphInput struct {
 	Roots               []planRoot
 	ResolveIntermediate planIntermediateFunc
+	// Supply enables supply-aware re-expansion for a live or stock-only queue
+	// projection pass. Nil (and the expandPlanGraph wrapper) is exact gross.
+	Supply *planSupplyPolicy
 }
 
 type planProfileKey struct {
@@ -681,7 +684,79 @@ func unrefinedInputTotals(cfg planConfig, perLineRuns []int64) (map[int64]int64,
 	return totals, nil
 }
 
+func splitRunsByCap(totalRuns, capRuns int64) ([]int64, error) {
+	if totalRuns <= 0 {
+		return nil, fmt.Errorf("invalid run count")
+	}
+	if capRuns <= 0 || capRuns >= totalRuns {
+		return []int64{totalRuns}, nil
+	}
+	full, tail := totalRuns/capRuns, totalRuns%capRuns
+	lineCount := full
+	if tail > 0 {
+		lineCount++
+	}
+	if lineCount > int64(MaxGrossLines) {
+		return nil, fmt.Errorf("too many plan lines (limit %d)", MaxGrossLines)
+	}
+	perLine := make([]int64, 0, int(lineCount))
+	for n := int64(0); n < full; n++ {
+		perLine = append(perLine, capRuns)
+	}
+	if tail > 0 {
+		perLine = append(perLine, tail)
+	}
+	return perLine, nil
+}
+
+func finalizeStepKeyMap(stepMeta map[string]planStepKeyMeta) map[string]string {
+	finalStepKey := make(map[string]string, len(stepMeta))
+	baseGroups := make(map[string][]string)
+	for provisional, meta := range stepMeta {
+		if meta.root {
+			finalStepKey[provisional] = provisional
+			continue
+		}
+		baseGroups[meta.base] = append(baseGroups[meta.base], provisional)
+	}
+	for base, provisionalKeys := range baseGroups {
+		if len(provisionalKeys) == 1 {
+			finalStepKey[provisionalKeys[0]] = base
+			continue
+		}
+		ownCounts := make(map[string]int, len(provisionalKeys))
+		for _, provisional := range provisionalKeys {
+			ownCounts[stepMeta[provisional].ownKey]++
+		}
+		ownUnique := true
+		for _, count := range ownCounts {
+			if count > 1 {
+				ownUnique = false
+				break
+			}
+		}
+		for _, provisional := range provisionalKeys {
+			meta := stepMeta[provisional]
+			if ownUnique {
+				finalStepKey[provisional] = base + ":" + meta.ownKey
+			} else {
+				finalStepKey[provisional] = base + ":" + meta.branchKey
+			}
+		}
+	}
+	return finalStepKey
+}
+
 func expandPlanGraph(input planGraphInput) (Layout, error) {
+	return expandPlanGraphWithSupply(input, input.Supply)
+}
+
+func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (Layout, error) {
+	if policy != nil {
+		policy.stats = make(map[string]*stepSupplyStat)
+		policy.bought = make(map[int64]BoughtQuantities)
+		policy.reservations = nil
+	}
 	resolver := &planResolver{
 		input:        input,
 		profiles:     make(map[planProfileKey]planProfileResult),
@@ -720,17 +795,47 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 	steps := make([]Step, 0)
 	consumptions := make([]planConsumption, 0)
 	demandsByProduct := make(map[int64]map[string]*demandGroup)
+	consumptionIndices := make(map[demandGroupKey][]int)
+	boughtByProduct := make(map[int64][]int)
 	stepMeta := make(map[string]planStepKeyMeta)
 	producerByGroup := make(map[demandGroupKey]string)
+	targetRanks := make(map[int64]int, len(input.Roots))
+	for i, root := range input.Roots {
+		targetRanks[root.TargetID] = i
+	}
+	// Seed the complete set of logical intermediate step identities from the
+	// resolved graph profiles, including branches a live pass later covers
+	// completely and therefore never expands. Final step keys must remain
+	// identical between gross and supply-aware passes.
+	for key, result := range resolver.profiles {
+		if !result.Made {
+			continue
+		}
+		cfg := result.Config
+		provisional := planIntermediateStepKey(key.ProductID, cfg.Route, result.Hash)
+		if _, exists := stepMeta[provisional]; exists {
+			continue
+		}
+		stepMeta[provisional] = planStepKeyMeta{
+			base:      intermediateBaseStepKey(key.ProductID, cfg.Route),
+			ownKey:    profileHash(planConfigCanonical(cfg)),
+			branchKey: result.Hash,
+		}
+	}
+	tieStepKeys := finalizeStepKeyMap(stepMeta)
 
 	addConsumption := func(record planConsumption) error {
 		if len(consumptions) >= MaxGrossEdges {
 			return fmt.Errorf("too many plan edges (limit %d)", MaxGrossEdges)
 		}
+		index := len(consumptions)
 		consumptions = append(consumptions, record)
 		if !record.Made {
+			boughtByProduct[record.ProductID] = append(boughtByProduct[record.ProductID], index)
 			return nil
 		}
+		groupKey := demandGroupKey{ProductID: record.ProductID, BranchKey: record.BranchKey}
+		consumptionIndices[groupKey] = append(consumptionIndices[groupKey], index)
 		groups := demandsByProduct[record.ProductID]
 		if groups == nil {
 			groups = make(map[string]*demandGroup)
@@ -771,15 +876,11 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 	}
 
 	// Root steps are independent commitments and are generated in saved order.
-	for _, root := range input.Roots {
+	for rootIndex, root := range input.Roots {
 		cfg := root.Config
 		runsTotal, ok := checkedMul(root.RunsPerLine, root.Lines)
 		if !ok {
 			return Layout{}, fmt.Errorf("invalid root line")
-		}
-		outputPerLine, ok := checkedMul(root.RunsPerLine, cfg.Recipe.Output)
-		if !ok {
-			return Layout{}, fmt.Errorf("root output overflow")
 		}
 		outputTotal, ok := checkedMul(runsTotal, cfg.Recipe.Output)
 		if !ok {
@@ -788,15 +889,75 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 		stepKey := rootStepKey(root.TargetID)
 		signature := planRootSignature(cfg, root.RunsPerLine, root.Lines)
 		site := effectivePlanSite(cfg)
+		// Target commitments are allocated in saved order. Build-new skips
+		// physical hangar stock for the final root product but still may use
+		// incoming production; stock-target reserves both.
+		rootDemands := []planAllocationDemand{{
+			ProductID:             cfg.Recipe.ProductID,
+			Quantity:              outputTotal,
+			DestinationSiteID:     site.ID,
+			DestinationLocationID: policy.locationFor(site.ID),
+			ConsumerKey:           stepKey,
+			StepKey:               stepKey,
+			TargetIDs:             []int64{root.TargetID},
+			TargetOrder:           int64(rootIndex),
+			SkipHangar:            policy != nil && policy.rootSkipHangar(),
+		}}
+		allocSummary, err := policy.allocateDemands(rootDemands)
+		if err != nil {
+			return Layout{}, err
+		}
+		remaining := allocSummary.Remaining
 		if cfg.Unrefined != nil {
+			capSource := "explicit"
+			if _, capped := unrefinedRootCap(cfg); capped && cfg.CapSource != "" {
+				capSource = cfg.CapSource
+			}
+			if remaining == 0 {
+				zeroBatch, err := cfg.Unrefined.ForRuns(0)
+				if err != nil {
+					return Layout{}, err
+				}
+				step := Step{
+					Key:             stepKey,
+					TargetID:        root.TargetID,
+					ProductID:       cfg.Recipe.ProductID,
+					RecipeID:        zeroBatch.Pair.RawFormula,
+					Runs:            0,
+					Output:          0,
+					Need:            0,
+					Surplus:         0,
+					MaxRunsPerLine:  root.RunsPerLine,
+					ME:              effectiveME(cfg),
+					TE:              effectiveTE(cfg),
+					DecryptorID:     cfg.DecryptorID,
+					OriginID:        cfg.OriginID,
+					Kind:            cfg.Route.Kind,
+					Source:          "target",
+					MESource:        cfg.MESource,
+					TESource:        cfg.TESource,
+					CapSource:       capSource,
+					DecryptorSource: cfg.DecryptorSource,
+					OriginSource:    cfg.OriginSource,
+					ScienceMode:     cfg.ScienceMode,
+					Site:            site,
+					Root:            true,
+					TargetIDs:       []int64{root.TargetID},
+					Unrefined:       &zeroBatch,
+				}
+				stepMeta[stepKey] = planStepKeyMeta{root: true}
+				steps = append(steps, step)
+				policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
+				continue
+			}
 			// Preserve the normal target commitment (requested normal runs x
 			// lines x normal batch yield), then find the minimum raw formula
-			// runs whose complete-portion yield covers it.
-			batch, err := cfg.Unrefined.ForDemand(outputTotal)
+			// runs whose complete-portion yield covers the remaining amount.
+			batch, err := cfg.Unrefined.ForDemand(remaining)
 			if err != nil {
 				return Layout{}, err
 			}
-			if err := validateUnrefinedBatch(cfg.Unrefined, batch, outputTotal); err != nil {
+			if err := validateUnrefinedBatch(cfg.Unrefined, batch, remaining); err != nil {
 				return Layout{}, err
 			}
 			perLineRuns, err := unrefinedRootRuns(cfg, batch.Runs, root.Lines)
@@ -810,10 +971,6 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			if err != nil {
 				return Layout{}, err
 			}
-			capSource := "explicit"
-			if _, capped := unrefinedRootCap(cfg); capped && cfg.CapSource != "" {
-				capSource = cfg.CapSource
-			}
 			step := Step{
 				Key:             stepKey,
 				TargetID:        root.TargetID,
@@ -821,8 +978,8 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 				RecipeID:        batch.Pair.RawFormula,
 				Runs:            batch.Runs,
 				Output:          batch.Output,
-				Need:            outputTotal,
-				Surplus:         batch.Output - outputTotal,
+				Need:            remaining,
+				Surplus:         batch.Output - remaining,
 				MaxRunsPerLine:  perLineRuns[0],
 				ME:              effectiveME(cfg),
 				TE:              effectiveTE(cfg),
@@ -866,6 +1023,7 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			}
 			step.Seconds = secondsTotal
 			steps = append(steps, step)
+			policy.setStat(stepKey, allocSummary, batch.Runs, batch.Output, int64(len(perLineRuns)), perLineRuns)
 			inputTotals, err := unrefinedInputTotals(cfg, perLineRuns)
 			if err != nil {
 				return Layout{}, err
@@ -897,7 +1055,51 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			}
 			continue
 		}
-		if err := targetLineBudget(len(lines), root.Lines); err != nil {
+		if remaining == 0 {
+			step := Step{
+				Key:             stepKey,
+				TargetID:        root.TargetID,
+				ProductID:       cfg.Recipe.ProductID,
+				RecipeID:        cfg.Route.RecipeID,
+				Runs:            0,
+				Output:          0,
+				Need:            0,
+				Surplus:         0,
+				MaxRunsPerLine:  root.RunsPerLine,
+				ME:              effectiveME(cfg),
+				TE:              effectiveTE(cfg),
+				DecryptorID:     cfg.DecryptorID,
+				OriginID:        cfg.OriginID,
+				Kind:            cfg.Route.Kind,
+				Source:          "target",
+				MESource:        cfg.MESource,
+				TESource:        cfg.TESource,
+				CapSource:       "explicit",
+				DecryptorSource: cfg.DecryptorSource,
+				OriginSource:    cfg.OriginSource,
+				ScienceMode:     cfg.ScienceMode,
+				Site:            site,
+				Root:            true,
+				TargetIDs:       []int64{root.TargetID},
+			}
+			stepMeta[stepKey] = planStepKeyMeta{root: true}
+			steps = append(steps, step)
+			policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
+			continue
+		}
+		runs := remaining / cfg.Recipe.Output
+		if remaining%cfg.Recipe.Output != 0 {
+			runs++
+		}
+		liveOutput, ok := checkedMul(runs, cfg.Recipe.Output)
+		if !ok {
+			return Layout{}, fmt.Errorf("root output overflow")
+		}
+		perLineRuns, err := splitRunsByCap(runs, root.RunsPerLine)
+		if err != nil {
+			return Layout{}, err
+		}
+		if err := targetLineBudget(len(lines), int64(len(perLineRuns))); err != nil {
 			return Layout{}, err
 		}
 		step := Step{
@@ -905,10 +1107,10 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			TargetID:        root.TargetID,
 			ProductID:       cfg.Recipe.ProductID,
 			RecipeID:        cfg.Route.RecipeID,
-			Runs:            runsTotal,
-			Output:          outputTotal,
-			Need:            outputTotal,
-			Surplus:         0,
+			Runs:            runs,
+			Output:          liveOutput,
+			Need:            remaining,
+			Surplus:         liveOutput - remaining,
 			MaxRunsPerLine:  root.RunsPerLine,
 			ME:              effectiveME(cfg),
 			TE:              effectiveTE(cfg),
@@ -927,39 +1129,48 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			TargetIDs:       []int64{root.TargetID},
 		}
 		stepMeta[stepKey] = planStepKeyMeta{root: true}
-		seconds, err := sumLineSeconds(cfg, root.RunsPerLine)
-		if err != nil {
-			return Layout{}, err
-		}
-		secondsTotal, ok := checkedMul(seconds, root.Lines)
-		if !ok {
-			return Layout{}, fmt.Errorf("line time overflow")
-		}
-		step.Seconds = secondsTotal
-		steps = append(steps, step)
-		for slot := int64(0); slot < root.Lines; slot++ {
+		var secondsTotal int64
+		for slot, lineRuns := range perLineRuns {
+			lineOutput, ok := checkedMul(lineRuns, cfg.Recipe.Output)
+			if !ok {
+				return Layout{}, fmt.Errorf("recipe output overflow")
+			}
+			lineSeconds, err := sumLineSeconds(cfg, lineRuns)
+			if err != nil {
+				return Layout{}, err
+			}
+			secondsTotal, err = checkedAdd(secondsTotal, lineSeconds)
+			if err != nil {
+				return Layout{}, fmt.Errorf("line time overflow")
+			}
 			lines = append(lines, GrossLine{
 				StepKey:   stepKey,
-				LineKey:   lineKey(slot),
+				LineKey:   lineKey(int64(slot)),
 				Signature: signature,
 				ProductID: cfg.Recipe.ProductID,
 				TargetID:  root.TargetID,
-				Slot:      slot,
-				Runs:      root.RunsPerLine,
-				Output:    outputPerLine,
-				Seconds:   seconds,
+				Slot:      int64(slot),
+				Runs:      lineRuns,
+				Output:    lineOutput,
+				Seconds:   lineSeconds,
 			})
 		}
+		step.Seconds = secondsTotal
+		steps = append(steps, step)
+		policy.setStat(stepKey, allocSummary, runs, liveOutput, int64(len(perLineRuns)), perLineRuns)
 		inputs := append([]Ingredient(nil), cfg.Recipe.Inputs...)
 		sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
 		for _, ingredient := range inputs {
-			perLine, err := lineMaterial(cfg, ingredient.Quantity, root.RunsPerLine)
-			if err != nil {
-				return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
-			}
-			quantity, ok := checkedMul(perLine, root.Lines)
-			if !ok {
-				return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
+			var quantity int64
+			for _, lineRuns := range perLineRuns {
+				qty, err := lineMaterial(cfg, ingredient.Quantity, lineRuns)
+				if err != nil {
+					return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
+				}
+				quantity, err = checkedAdd(quantity, qty)
+				if err != nil {
+					return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
+				}
 			}
 			profile, err := resolver.profile(root.TargetID, ingredient.TypeID)
 			if err != nil {
@@ -1002,74 +1213,6 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			if err := validatePlanConfig(cfg, productID); err != nil {
 				return Layout{}, err
 			}
-			var (
-				runs        int64
-				output      int64
-				surplus     int64
-				perLineRuns []int64
-				lineOutputs []int64
-				unrefined   *UnrefinedBatch
-				stepCapRuns = cfg.MaxRunsPerLine
-				recipeID    = cfg.Route.RecipeID
-				lineCount   int64
-			)
-			if cfg.Unrefined != nil {
-				batch, err := cfg.Unrefined.ForDemand(group.Quantity)
-				if err != nil {
-					return Layout{}, err
-				}
-				if err := validateUnrefinedBatch(cfg.Unrefined, batch, group.Quantity); err != nil {
-					return Layout{}, err
-				}
-				runs, output = batch.Runs, batch.Output
-				surplus = output - group.Quantity
-				recipeID = batch.Pair.RawFormula
-				unrefined = &batch
-				perLineRuns, err = splitUnrefinedRuns(batch.Runs, cfg.MaxRunsPerLine)
-				if err != nil {
-					return Layout{}, err
-				}
-				lineCount = int64(len(perLineRuns))
-				if err := targetLineBudget(len(lines), lineCount); err != nil {
-					return Layout{}, err
-				}
-				lineOutputs, err = unrefinedLineOutputs(cfg.Unrefined, perLineRuns, batch)
-				if err != nil {
-					return Layout{}, err
-				}
-				if stepCapRuns <= 0 {
-					stepCapRuns = perLineRuns[0]
-				}
-			} else {
-				runs = group.Quantity / cfg.Recipe.Output
-				if group.Quantity%cfg.Recipe.Output != 0 {
-					runs++
-				}
-				if runs <= 0 {
-					continue
-				}
-				var ok bool
-				output, ok = checkedMul(runs, cfg.Recipe.Output)
-				if !ok {
-					return Layout{}, fmt.Errorf("recipe output overflow")
-				}
-				surplus = output - group.Quantity
-				full, tail := runs/cfg.MaxRunsPerLine, runs%cfg.MaxRunsPerLine
-				lineCount = full
-				if tail > 0 {
-					lineCount++
-				}
-				if err := targetLineBudget(len(lines), lineCount); err != nil {
-					return Layout{}, err
-				}
-				perLineRuns = make([]int64, 0, lineCount)
-				for n := int64(0); n < full; n++ {
-					perLineRuns = append(perLineRuns, cfg.MaxRunsPerLine)
-				}
-				if tail > 0 {
-					perLineRuns = append(perLineRuns, tail)
-				}
-			}
 			targets := make([]int64, 0, len(group.TargetIDs))
 			for targetID := range group.TargetIDs {
 				targets = append(targets, targetID)
@@ -1086,6 +1229,146 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 				branchKey: group.BranchKey,
 			}
 			site := effectivePlanSite(cfg)
+			demands := make([]planAllocationDemand, 0, len(consumptionIndices[key]))
+			for _, ci := range consumptionIndices[key] {
+				record := consumptions[ci]
+				if record.ProductID != productID || record.BranchKey != branchKey || !record.Made {
+					continue
+				}
+				order := int64(math.MaxInt64)
+				for _, targetID := range record.TargetIDs {
+					if rank, ok := targetRanks[targetID]; ok && int64(rank) < order {
+						order = int64(rank)
+					}
+				}
+				demands = append(demands, planAllocationDemand{
+					ProductID:             productID,
+					Quantity:              record.Quantity,
+					DestinationSiteID:     record.DestinationID,
+					DestinationLocationID: policy.locationFor(record.DestinationID),
+					ConsumerKey:           record.ConsumerKey,
+					StepKey:               stepKey,
+					TargetIDs:             append([]int64(nil), record.TargetIDs...),
+					TargetOrder:           order,
+				})
+			}
+			sort.SliceStable(demands, func(a, b int) bool {
+				if demands[a].TargetOrder != demands[b].TargetOrder {
+					return demands[a].TargetOrder < demands[b].TargetOrder
+				}
+				ka, kb := demands[a].ConsumerKey, demands[b].ConsumerKey
+				if final, ok := tieStepKeys[ka]; ok {
+					ka = final
+				}
+				if final, ok := tieStepKeys[kb]; ok {
+					kb = final
+				}
+				if ka != kb {
+					return ka < kb
+				}
+				return demands[a].DestinationSiteID < demands[b].DestinationSiteID
+			})
+			allocSummary, err := policy.allocateDemands(demands)
+			if err != nil {
+				return Layout{}, err
+			}
+			productionByGroupRemaining := allocSummary.Remaining
+			producerByGroup[key] = stepKey
+			var (
+				runs        int64
+				output      int64
+				surplus     int64
+				perLineRuns []int64
+				lineOutputs []int64
+				unrefined   *UnrefinedBatch
+				stepCapRuns = cfg.MaxRunsPerLine
+				recipeID    = cfg.Route.RecipeID
+			)
+			if productionByGroupRemaining == 0 {
+				if cfg.Unrefined != nil {
+					zeroBatch, err := cfg.Unrefined.ForRuns(0)
+					if err != nil {
+						return Layout{}, err
+					}
+					unrefined = &zeroBatch
+					recipeID = zeroBatch.Pair.RawFormula
+				}
+				step := Step{
+					Key:             stepKey,
+					TargetID:        stepTargetID,
+					ProductID:       productID,
+					RecipeID:        recipeID,
+					Runs:            0,
+					Output:          0,
+					Need:            0,
+					Surplus:         0,
+					MaxRunsPerLine:  stepCapRuns,
+					ME:              effectiveME(cfg),
+					TE:              effectiveTE(cfg),
+					DecryptorID:     cfg.DecryptorID,
+					OriginID:        cfg.OriginID,
+					Kind:            cfg.Route.Kind,
+					Source:          cfg.Source,
+					MESource:        cfg.MESource,
+					TESource:        cfg.TESource,
+					CapSource:       cfg.CapSource,
+					DecryptorSource: cfg.DecryptorSource,
+					OriginSource:    cfg.OriginSource,
+					ScienceMode:     cfg.ScienceMode,
+					Site:            site,
+					Root:            false,
+					TargetIDs:       targets,
+					Unrefined:       unrefined,
+				}
+				steps = append(steps, step)
+				policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
+				continue
+			}
+			if cfg.Unrefined != nil {
+				batch, err := cfg.Unrefined.ForDemand(productionByGroupRemaining)
+				if err != nil {
+					return Layout{}, err
+				}
+				if err := validateUnrefinedBatch(cfg.Unrefined, batch, productionByGroupRemaining); err != nil {
+					return Layout{}, err
+				}
+				runs, output = batch.Runs, batch.Output
+				surplus = output - productionByGroupRemaining
+				recipeID = batch.Pair.RawFormula
+				unrefined = &batch
+				perLineRuns, err = splitUnrefinedRuns(batch.Runs, cfg.MaxRunsPerLine)
+				if err != nil {
+					return Layout{}, err
+				}
+				if err := targetLineBudget(len(lines), int64(len(perLineRuns))); err != nil {
+					return Layout{}, err
+				}
+				lineOutputs, err = unrefinedLineOutputs(cfg.Unrefined, perLineRuns, batch)
+				if err != nil {
+					return Layout{}, err
+				}
+				if stepCapRuns <= 0 {
+					stepCapRuns = perLineRuns[0]
+				}
+			} else {
+				runs = productionByGroupRemaining / cfg.Recipe.Output
+				if productionByGroupRemaining%cfg.Recipe.Output != 0 {
+					runs++
+				}
+				var ok bool
+				output, ok = checkedMul(runs, cfg.Recipe.Output)
+				if !ok {
+					return Layout{}, fmt.Errorf("recipe output overflow")
+				}
+				surplus = output - productionByGroupRemaining
+				perLineRuns, err = splitRunsByCap(runs, cfg.MaxRunsPerLine)
+				if err != nil {
+					return Layout{}, err
+				}
+				if err := targetLineBudget(len(lines), int64(len(perLineRuns))); err != nil {
+					return Layout{}, err
+				}
+			}
 			step := Step{
 				Key:             stepKey,
 				TargetID:        stepTargetID,
@@ -1093,7 +1376,7 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 				RecipeID:        recipeID,
 				Runs:            runs,
 				Output:          output,
-				Need:            group.Quantity,
+				Need:            productionByGroupRemaining,
 				Surplus:         surplus,
 				MaxRunsPerLine:  stepCapRuns,
 				ME:              effectiveME(cfg),
@@ -1113,7 +1396,6 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 				TargetIDs:       targets,
 				Unrefined:       unrefined,
 			}
-			producerByGroup[key] = stepKey
 			inputTotals := make(map[int64]int64)
 			var secondsTotal int64
 			slot := int64(0)
@@ -1162,6 +1444,7 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 			}
 			step.Seconds = secondsTotal
 			steps = append(steps, step)
+			policy.setStat(stepKey, allocSummary, runs, output, int64(len(perLineRuns)), perLineRuns)
 			inputIDs := make([]int64, 0, len(inputTotals))
 			for inputID := range inputTotals {
 				inputIDs = append(inputIDs, inputID)
@@ -1190,45 +1473,66 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 		}
 	}
 
+	// Bought leaf demand has no recipe step, but it must still consume the queue
+	// pool deterministically and leave a net purchase remainder. All consumers
+	// have contributed by now, so allocate each bought product's demand group in
+	// type order with the same target-order then logical-step tie breaks.
+	boughtIDs := make([]int64, 0, len(boughtByProduct))
+	for productID := range boughtByProduct {
+		boughtIDs = append(boughtIDs, productID)
+	}
+	sort.Slice(boughtIDs, func(a, b int) bool { return boughtIDs[a] < boughtIDs[b] })
+	for _, productID := range boughtIDs {
+		demands := make([]planAllocationDemand, 0, len(boughtByProduct[productID]))
+		for _, ci := range boughtByProduct[productID] {
+			record := consumptions[ci]
+			if record.ProductID != productID || record.Made {
+				continue
+			}
+			order := int64(math.MaxInt64)
+			for _, targetID := range record.TargetIDs {
+				if rank, ok := targetRanks[targetID]; ok && int64(rank) < order {
+					order = int64(rank)
+				}
+			}
+			demands = append(demands, planAllocationDemand{
+				ProductID:             productID,
+				Quantity:              record.Quantity,
+				DestinationSiteID:     record.DestinationID,
+				DestinationLocationID: policy.locationFor(record.DestinationID),
+				ConsumerKey:           record.ConsumerKey,
+				StepKey:               "",
+				TargetIDs:             append([]int64(nil), record.TargetIDs...),
+				TargetOrder:           order,
+			})
+		}
+		sort.SliceStable(demands, func(a, b int) bool {
+			if demands[a].TargetOrder != demands[b].TargetOrder {
+				return demands[a].TargetOrder < demands[b].TargetOrder
+			}
+			ka, kb := demands[a].ConsumerKey, demands[b].ConsumerKey
+			if final, ok := tieStepKeys[ka]; ok {
+				ka = final
+			}
+			if final, ok := tieStepKeys[kb]; ok {
+				kb = final
+			}
+			if ka != kb {
+				return ka < kb
+			}
+			return demands[a].DestinationSiteID < demands[b].DestinationSiteID
+		})
+		if _, err := policy.allocateDemandsForBought(productID, demands); err != nil {
+			return Layout{}, err
+		}
+	}
+
 	// Finalize external step keys. A single unambiguous intermediate keeps
 	// the previous Step 3 logical key; split groups add only a discriminator
 	// that is needed to keep them distinct (own settings first, recursive
 	// grouping hash only when identical own settings were split by downstream
 	// incompatibility).
-	finalStepKey := make(map[string]string, len(stepMeta))
-	baseGroups := make(map[string][]string)
-	for provisional, meta := range stepMeta {
-		if meta.root {
-			finalStepKey[provisional] = provisional
-			continue
-		}
-		baseGroups[meta.base] = append(baseGroups[meta.base], provisional)
-	}
-	for base, provisionalKeys := range baseGroups {
-		if len(provisionalKeys) == 1 {
-			finalStepKey[provisionalKeys[0]] = base
-			continue
-		}
-		ownCounts := make(map[string]int, len(provisionalKeys))
-		for _, provisional := range provisionalKeys {
-			ownCounts[stepMeta[provisional].ownKey]++
-		}
-		ownUnique := true
-		for _, count := range ownCounts {
-			if count > 1 {
-				ownUnique = false
-				break
-			}
-		}
-		for _, provisional := range provisionalKeys {
-			meta := stepMeta[provisional]
-			if ownUnique {
-				finalStepKey[provisional] = base + ":" + meta.ownKey
-			} else {
-				finalStepKey[provisional] = base + ":" + meta.branchKey
-			}
-		}
-	}
+	finalStepKey := finalizeStepKeyMap(stepMeta)
 	mapStepKey := func(key string) string {
 		if final, ok := finalStepKey[key]; ok {
 			return final
@@ -1240,6 +1544,28 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 	}
 	for i := range lines {
 		lines[i].StepKey = mapStepKey(lines[i].StepKey)
+	}
+	if policy != nil {
+		mappedStats := make(map[string]*stepSupplyStat, len(policy.stats))
+		for key, stat := range policy.stats {
+			final := mapStepKey(key)
+			stat.StepKey = final
+			for i := range stat.Consumers {
+				stat.Consumers[i].ConsumerKey = mapStepKey(stat.Consumers[i].ConsumerKey)
+			}
+			mappedStats[final] = stat
+		}
+		policy.stats = mappedStats
+		for productID, row := range policy.bought {
+			for i := range row.Consumers {
+				row.Consumers[i].ConsumerKey = mapStepKey(row.Consumers[i].ConsumerKey)
+			}
+			policy.bought[productID] = row
+		}
+		for i := range policy.reservations {
+			policy.reservations[i].StepKey = mapStepKey(policy.reservations[i].StepKey)
+			policy.reservations[i].ConsumerKey = mapStepKey(policy.reservations[i].ConsumerKey)
+		}
 	}
 
 	if len(consumptions) > MaxGrossEdges {
