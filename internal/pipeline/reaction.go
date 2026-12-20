@@ -27,10 +27,13 @@ type ReactionCatalogEntry struct {
 	RawOutputs   []Ingredient
 }
 
-// DiscoverReactionPairs reads a consistent SDE transaction. Other reaction
-// alternatives remain explicit choices, not automatic route switches.
+// DiscoverReactionPairs reads a consistent SDE transaction and returns every
+// unique, valid published candidate pair. If one normal product has more than
+// one candidate, all of them are returned so callers can flag the ambiguity;
+// none is silently preferred and other reaction alternatives remain explicit
+// choices, not automatic route switches.
 func DiscoverReactionPairs(ctx context.Context, tx pgx.Tx) ([]ReactionPair, error) {
-	rows, err := tx.Query(ctx, `SELECT normal.product_type_id,normal.blueprint_type_id,normal.product_quantity,
+	rows, err := tx.Query(ctx, `SELECT DISTINCT normal.product_type_id,normal.blueprint_type_id,normal.product_quantity,
 		alt.blueprint_type_id,alt.product_type_id,alt.product_quantity,p.portion_size
 		FROM sde_blueprints normal
 		JOIN sde_blueprints alt ON normal.is_reaction AND alt.is_reaction AND alt.blueprint_type_id<>normal.blueprint_type_id
@@ -44,6 +47,7 @@ func DiscoverReactionPairs(ctx context.Context, tx pgx.Tx) ([]ReactionPair, erro
 	}
 	defer rows.Close()
 	var pairs []ReactionPair
+	seen := make(map[ReactionPair]bool)
 	for rows.Next() {
 		var p ReactionPair
 		if err := rows.Scan(&p.ProductID, &p.NormalFormula, &p.NormalOutput,
@@ -54,6 +58,13 @@ func DiscoverReactionPairs(ctx context.Context, tx pgx.Tx) ([]ReactionPair, erro
 			p.NormalOutput <= 0 || p.RawOutput <= 0 || p.RawPortionSize <= 0 {
 			return nil, fmt.Errorf("incomplete reaction pair")
 		}
+		if p.NormalFormula == p.RawFormula {
+			return nil, fmt.Errorf("incomplete reaction pair")
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
 		pairs = append(pairs, p)
 	}
 	return pairs, rows.Err()

@@ -89,6 +89,7 @@ type FacilityExplanation struct {
 // provided for diagnostics and for showing why an automatic choice changed.
 type FacilityCandidateEvaluation struct {
 	FacilityID      int64
+	Activity        string
 	Name            string
 	HullID          int64
 	HullName        string
@@ -528,6 +529,7 @@ func candidateFromEligibility(site savedSite, eval siteEligibility) FacilityCand
 	}
 	return FacilityCandidateEvaluation{
 		FacilityID:      site.FacilityID,
+		Activity:        site.Activity,
 		Name:            site.Name,
 		HullID:          site.HullID,
 		HullName:        HullName(site.HullID),

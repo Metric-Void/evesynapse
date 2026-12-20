@@ -20,11 +20,13 @@ func TestPipelineInventionReferenceData(t *testing.T) {
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	_, err = tx.Exec(ctx, `INSERT INTO sde_types(type_id,name,published,group_id)
-		VALUES(34201,'Accelerant Decryptor',1,1304);
+		VALUES(34201,'Accelerant Decryptor',1,1304),
+		(691,'Rifter Blueprint',1,0),(692,'Jaguar Blueprint Source',1,0),
+		(693,'Unpublished Origin',0,0),(11401,'Jaguar Blueprint',1,0);
 		INSERT INTO sde_type_attributes(type_id,attribute_id,value)
 		VALUES(34201,1112,1.2),(34201,1113,2),(34201,1114,10),(34201,1124,1);
 		INSERT INTO sde_invention(blueprint_type_id,product_type_id,runs,probability)
-		VALUES(691,11401,1,0.3),(692,11401,2,0.4);
+		VALUES(691,11401,1,0.3),(692,11401,2,0.4),(693,11401,3,0.5);
 		INSERT INTO sde_invention_materials(blueprint_type_id,material_type_id,quantity) VALUES(691,20416,2)`)
 	if err != nil {
 		t.Fatal(err)

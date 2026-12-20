@@ -5,56 +5,107 @@
 <div class="l-page">
   <section class="l-panel">
     <h2>Hangar sources</h2>
-    <p>Choose which physical hangars the pipeline may count. These choices are independent of Stock Watch and corporate accounting. Access is checked again whenever stock is read.</p>
-    <p>Selected sources are saved, but stock and production are not yet connected to pipeline calculations.</p>
+    <p>Choose which hangars and industry jobs the pipeline counts. Access is rechecked at every read.</p>
     {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+    <dl class="hangar-figures{{if not .Summary.Complete}} hangar-incomplete{{end}}">
+      <div class="hangar-figure"><dt>Stock units</dt><dd>{{battleNum .Summary.StockUnits}}</dd></div>
+      <div class="hangar-figure"><dt>Incoming units</dt><dd>{{battleNum .Summary.IncomingUnits}}</dd></div>
+    </dl>
+    {{if not .Summary.Complete}}<p class="muted">Incomplete: some sources are missing or unverified.</p>{{end}}
+    {{if .Summary.Notes}}<ul class="hangar-notes">{{range .Summary.Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{if not .Owners}}<p>Link a character to choose hangars.</p>{{end}}
     {{range .Owners}}{{$owner := .}}
       <section class="l-panel">
         <h3>{{.Name}} <small>{{if eq .Kind "corporation"}}Corporation{{else}}Character{{end}}</small></h3>
-        {{if .Unavailable}}
-          <p class="muted">{{.Unavailable}} Existing selections are retained until you clear them.</p>
-          {{if .Locations}}<form method="post" data-confirm="Clear saved hangars for {{.Name}}?">
-            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
-            <button class="btn btn-quiet">Clear saved selections</button>
-          </form>{{end}}
-        {{else if .Locations}}
-          <form method="post">
-            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
-            <div class="tw"><table class="mk-table">
-              <thead><tr><th>Location</th>{{if eq .Kind "corporation"}}{{range $i, $name := .Divisions}}{{if gt $i 0}}<th>{{if $name}}{{$name}}{{else}}Division {{$i}}{{end}}</th>{{end}}{{end}}{{else}}<th>Include</th>{{end}}</tr></thead>
-              <tbody>{{range .Locations}}<tr><th>{{.Name}}</th>{{range .Cells}}<td><label><span class="sr-only">Include {{$owner.Name}} {{.Value}}</span><input type="checkbox" name="cell" value="{{.Value}}" {{if .Checked}}checked{{end}}></label></td>{{end}}</tr>{{end}}</tbody>
-            </table></div>
-            <button class="btn">Save {{.Name}} hangars</button>
-          </form>
-        {{else}}<p class="muted">No stored hangar locations are available yet.</p>{{end}}
-        <h4>Industry jobs</h4>
-        {{if .JobsReady}}
-          {{if .Installers}}<form method="post">
-            <p class="muted">Select an installer, then uncheck any unrelated jobs. Paused jobs are shown but will not be counted as production.</p>
-            <input type="hidden" name="source" value="jobs"><input type="hidden" name="revision" value="{{$.Revision}}">
-            <input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
-            {{range .Installers}}
-              <div><label><input type="checkbox" name="installer" value="{{.ID}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>
-                {{if .Jobs}}<ul>{{range .Jobs}}<li>
-                  <input type="hidden" name="visible_job" value="{{.ID}}">
-                  <label><input type="checkbox" name="included_job" value="{{.ID}}" {{if .Checked}}checked{{end}}>
-                    {{.Product}} · job #{{.ID}} · {{.Status}}</label>
-                </li>{{end}}</ul>{{end}}
-              </div>
-            {{end}}
-            <button class="btn">Save {{.Name}} job sources</button>
-          </form>{{else}}<p class="muted">No installers are present in the stored job snapshot.</p>{{end}}
-        {{else}}
-          <p class="muted">Job access or a verified snapshot is unavailable. Existing selections are retained.</p>
-          {{if .Installers}}<form method="post" data-confirm="Clear saved job sources for {{.Name}}?">
-            <input type="hidden" name="source" value="jobs"><input type="hidden" name="revision" value="{{$.Revision}}">
-            <input type="hidden" name="owner_kind" value="{{.Kind}}"><input type="hidden" name="owner_id" value="{{.ID}}">
-            <button class="btn btn-quiet">Clear saved job sources</button>
-          </form>{{end}}
-        {{end}}
+        {{$selectable := false}}{{$saved := false}}
+        {{range .Nodes}}{{if not .Disabled}}{{$selectable = true}}{{end}}{{if or .Checked .Dormant}}{{$saved = true}}{{end}}{{end}}
+        <form method="post" class="hangar-scope" data-hangar-scope>
+          <h4>Hangars</h4>
+          <input type="hidden" name="revision" value="{{$.Revision}}">
+          <input type="hidden" name="owner_kind" value="{{.Kind}}">
+          <input type="hidden" name="owner_id" value="{{.ID}}">
+          <input type="hidden" name="source" value="assets">
+          {{if .Notice}}<p class="muted">{{.Notice}}</p>{{end}}
+          {{if or .FetchedAtText (gt .Unresolved 0)}}<p class="muted">{{if .FetchedAtText}}Snapshot {{.FetchedAtText}}{{end}}{{if gt .Unresolved 0}}{{if .FetchedAtText}} · {{end}}{{.Unresolved}} unresolved{{end}}</p>{{end}}
+          <div class="hangar-tools" data-hangar-tools hidden>
+            <input class="hangar-search" type="search" value="{{$.Search}}" data-hangar-search aria-label="Filter hangars for {{.Name}}">
+            <button type="button" class="btn btn-quiet" data-hangar-all aria-label="Every hangar of {{.Name}}">All</button>
+            <button type="button" class="btn btn-quiet" data-hangar-none aria-label="No hangar of {{.Name}}">None</button>
+            <span class="hangar-status" data-hangar-status role="status"></span>
+          </div>
+          {{if .Matrix}}{{$first := index .Matrix 0}}{{$names := slice .Divisions 1}}
+          <div class="tw" data-hangar-matrix-wrap hidden><table class="hangar-matrix" data-hangar-matrix>
+            <thead><tr><th scope="col" aria-label="Site"></th>
+              {{range $col, $cell := $first.Cells}}{{$name := ""}}{{if lt $col (len $names)}}{{$name = index $names $col}}{{end}}{{if not $name}}{{$name = $cell.Detail}}{{end}}
+              <th scope="col">
+                <input type="checkbox" data-matrix-col="{{$col}}" aria-label="All {{$name}}">
+                <span>{{$name}}</span>
+              </th>{{end}}
+            </tr></thead>
+            <tbody>
+              {{range $row := .Matrix}}
+              <tr data-hangar-matrix-row>
+                <th scope="row">
+                  <input type="checkbox" data-matrix-row="{{$row.LocationID}}" aria-label="All divisions at {{$row.LocationName}}">
+                  <span data-node-label>{{$row.LocationName}}</span>
+                </th>
+                {{range $col, $cell := $row.Cells}}{{$name := ""}}{{if lt $col (len $names)}}{{$name = index $names $col}}{{end}}{{if not $name}}{{$name = $cell.Detail}}{{end}}
+                <td>
+                  <input type="checkbox" data-hangar-cell data-cell-row="{{$row.LocationID}}" data-cell-col="{{$col}}" data-node-key="{{$cell.Key}}"{{if $cell.Checked}} checked{{end}}{{if $cell.Disabled}} disabled{{end}} aria-label="{{$row.LocationName}} {{$name}}">
+                </td>{{end}}
+              </tr>
+              {{end}}
+            </tbody>
+          </table></div>
+          {{end}}
+          {{if .Nodes}}<div class="hangar-nodes">{{range .Nodes}}{{template "pipeline-hangar-node" .}}{{end}}</div>
+          {{else}}<p class="muted">No stored hangar locations yet.</p>{{end}}
+          <p class="hangar-empty" data-hangar-empty hidden>No hangar matches that search.</p>
+          {{if or (and .Ready $selectable) $saved}}
+          <div class="l-cluster">
+            {{if and .Ready $selectable}}<button class="btn">Save {{.Name}} hangars</button>{{end}}
+            {{if $saved}}<button class="btn btn-quiet" name="clear" value="1" data-confirm="Clear saved hangars for {{.Name}}?">Clear saved hangars</button>{{end}}
+          </div>
+          {{end}}
+        </form>
+        {{$jobSelectable := false}}{{$jobSaved := false}}
+        {{range .Jobs}}{{if not .Disabled}}{{$jobSelectable = true}}{{end}}{{if or .Checked .Dormant}}{{$jobSaved = true}}{{end}}{{end}}
+        <form method="post" class="hangar-scope" data-hangar-scope>
+          <h4>Industry jobs</h4>
+          <input type="hidden" name="revision" value="{{$.Revision}}">
+          <input type="hidden" name="owner_kind" value="{{.Kind}}">
+          <input type="hidden" name="owner_id" value="{{.ID}}">
+          <input type="hidden" name="source" value="jobs">
+          {{if .JobNotice}}<p class="muted">{{.JobNotice}}</p>{{end}}
+          {{if .JobFetchedAtText}}<p class="muted">Snapshot {{.JobFetchedAtText}}</p>{{end}}
+          <div class="hangar-tools" data-hangar-tools hidden>
+            <input class="hangar-search" type="search" value="{{$.Search}}" data-hangar-search aria-label="Filter jobs for {{.Name}}">
+            <button type="button" class="btn btn-quiet" data-hangar-all aria-label="Every job of {{.Name}}">All</button>
+            <button type="button" class="btn btn-quiet" data-hangar-none aria-label="No job of {{.Name}}">None</button>
+            <span class="hangar-status" data-hangar-status role="status"></span>
+          </div>
+          {{if .Jobs}}<div class="hangar-nodes">{{range .Jobs}}{{template "pipeline-hangar-node" .}}{{end}}</div>
+          {{else}}<p class="muted">No installers in the stored job snapshot.</p>{{end}}
+          <p class="hangar-empty" data-hangar-empty hidden>No job matches that search.</p>
+          {{if or (and .JobReady $jobSelectable) $jobSaved}}
+          <div class="l-cluster">
+            {{if and .JobReady $jobSelectable}}<button class="btn">Save {{.Name}} job sources</button>{{end}}
+            {{if $jobSaved}}<button class="btn btn-quiet" name="clear" value="1" data-confirm="Clear saved job sources for {{.Name}}?">Clear saved job sources</button>{{end}}
+          </div>
+          {{end}}
+        </form>
       </section>
     {{end}}
   </section>
+</div>
+{{end}}
+{{define "pipeline-hangar-node"}}
+<div class="hangar-node" data-hangar-node data-node-key="{{.Key}}" data-parent-key="{{.Parent}}" data-depth="{{.Depth}}"{{if .Leaf}} data-node-leaf{{end}}{{if .Partial}} data-node-partial{{end}}{{if .Dormant}} data-node-dormant{{end}}>
+  <label>
+    <input type="checkbox" data-hangar-check name="included_node" value="{{.Key}}"{{if .Checked}} checked{{end}}{{if .Disabled}} disabled{{end}}>
+    <span class="hangar-node-label" data-node-label>{{.Label}}</span>
+  </label>
+  {{if .Detail}}<span class="hangar-node-detail" data-node-detail>{{.Detail}}</span>{{end}}
+  {{if not .Disabled}}<input type="hidden" name="visible_node" value="{{.Key}}">{{end}}
 </div>
 {{end}}

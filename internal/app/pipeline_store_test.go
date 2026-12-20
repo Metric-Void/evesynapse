@@ -242,13 +242,15 @@ func TestPipelineResolveSelectedSDERoutes(t *testing.T) {
 	defer tx.Rollback(ctx) //nolint:errcheck
 	for _, statement := range []string{
 		`INSERT INTO sde_types(type_id,name,published) VALUES(91001,'Blueprint',1),(91002,'Formula',1),(91003,'Hidden formula',0),
-		 (92001,'Product one',1),(92002,'Product two',1),(92003,'Product three',1)`,
-		`INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction)
-		 VALUES(91001,92001,2,false),(91002,92002,3,true),(91003,92003,1,true)`,
+		 (91004,'Missing reaction formula',1),(92001,'Product one',1),(92002,'Product two',1),(92003,'Product three',1),
+		 (92004,'Reaction product',1),(92005,'Planetary product',1)`,
+		`INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction,manufacturing_time_seconds)
+		 VALUES(91001,92001,2,false,600),(91002,92002,3,true,3600),(91003,92003,1,true,60),(91004,92004,1,true,0)`,
 		`INSERT INTO sde_blueprint_materials(blueprint_type_id,material_type_id,quantity)
-		 VALUES(91001,93001,4),(91002,93002,5),(91003,93003,1)`,
+		 VALUES(91001,93001,4),(91002,93002,5),(91003,93003,1),(91004,93003,1)`,
+		`INSERT INTO sde_schematics(schematic_id,name,cycle_time) VALUES(94001,'Example schematic',1800)`,
 		`INSERT INTO sde_schematic_types(schematic_id,type_id,is_input,quantity)
-		 VALUES(94001,93003,true,6),(94001,92003,false,1)`,
+		 VALUES(94001,93003,true,6),(94001,92003,false,1),(95001,93003,true,1),(95001,92005,false,1)`,
 	} {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -287,6 +289,18 @@ func TestPipelineResolveSelectedSDERoutes(t *testing.T) {
 	} {
 		if _, err := pipeline.ResolveRoutes(ctx, tx, invalid); err == nil {
 			t.Fatalf("accepted invalid route %+v", invalid)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		route pipeline.Route
+		want  string
+	}{
+		{"missing reaction duration", pipeline.Route{ProductID: 92004, Kind: "reaction", RecipeID: 91004}, "no stored duration"},
+		{"missing schematic cycle time", pipeline.Route{ProductID: 92005, Kind: "planetary", RecipeID: 95001}, "no stored cycle time"},
+	} {
+		if _, err := pipeline.ResolveRoutes(ctx, tx, []pipeline.Route{tc.route}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.name, err)
 		}
 	}
 }
@@ -332,15 +346,19 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d", jobID))
-	if code != http.StatusOK || !strings.Contains(body, "Example product") || !strings.Contains(body, "Gross plan preview") ||
-		!strings.Contains(body, "Example component") || strings.Contains(body, "Maximum depth") {
-		t.Fatalf("selected editor %d %s", code, body)
+	if code != http.StatusOK || !strings.Contains(body, "Example product") || !strings.Contains(body, "<h3>Plan</h3>") ||
+		strings.Contains(body, "Maximum depth") || strings.Contains(body, "data-pipeline-make") {
+		t.Fatalf("selected Plan %d %s", code, body)
 	}
-	for _, fragment := range []string{`Final products`, `name="runs"`, `name="lines"`, `data-pipeline-make`,
-		`type="hidden" name="recipe" value="blueprint:91002"`, `/types/92001/icon?size=32`, `Save changes`} {
+	for _, fragment := range []string{`Final products`, `name="runs"`, `name="lines"`, `/types/92001/icon?size=32`, `Save changes`} {
 		if !strings.Contains(body, fragment) {
 			t.Fatalf("selected editor missing %q", fragment)
 		}
+	}
+	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobID))
+	if code != http.StatusOK || !strings.Contains(body, "<h3>Breakdown</h3>") || !strings.Contains(body, "Example component") ||
+		!strings.Contains(body, `data-pipeline-make`) || !strings.Contains(body, `type="hidden" name="recipe" value="blueprint:91002"`) {
+		t.Fatalf("selected Breakdown %d %s", code, body)
 	}
 	if strings.Contains(body, "Edit job</a>") || strings.Contains(body, `<select name="recipe"`) {
 		t.Fatal("single-recipe editor should not require an edit step or recipe dropdown")
@@ -355,8 +373,8 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 	if code, body := postForm(t, app, cookie, "/industry/pipelines/", makeComponent); code != http.StatusSeeOther {
 		t.Fatalf("make intermediate %d %s", code, body)
 	}
-	if code, body := getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d", jobID)); code != http.StatusOK || !strings.Contains(body, "Raw material") {
-		t.Fatalf("expanded plan %d %s", code, body)
+	if code, body := getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobID)); code != http.StatusOK || !strings.Contains(body, "Raw material") {
+		t.Fatalf("expanded Breakdown %d %s", code, body)
 	}
 	for _, tc := range []struct {
 		action, revision, want string
@@ -433,7 +451,7 @@ func TestPipelineBlueprintDefaultValidatesOwnershipAndSDE(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := app.pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,published,group_id)
-		VALUES(91001,'Blueprint',1,1),(91002,'Formula',1,1),(34201,'Decryptor',1,1304);
+		VALUES(91000,'Origin blueprint',1,1),(91001,'Blueprint',1,1),(91002,'Formula',1,1),(34201,'Decryptor',1,1304);
 		INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction)
 		VALUES(91001,92001,1,false),(91002,92002,1,true);
 		INSERT INTO sde_invention(blueprint_type_id,product_type_id,runs,probability) VALUES(91000,91001,1,.4)`); err != nil {
@@ -486,29 +504,29 @@ func TestPipelineBlueprintSettingsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,published) VALUES(91001,'Blueprint',1);
-		INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction) VALUES(91001,92001,1,false)`); err != nil {
+	seedFacilitySelectionSDE(t, app)
+	if _, err := app.pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,group_id,published)
+		VALUES(91001,'Blueprint',0,1),(92001,'Example product',25,1);
+		INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction)
+		VALUES(91001,92001,1,false)`); err != nil {
 		t.Fatal(err)
 	}
-	var facility int64
-	if err := app.pool.QueryRow(ctx, `INSERT INTO user_industry_facilities(user_id,name,system_id,hull_type_id,activity)
-		VALUES($1,'Test facility',1,35825,'manufacturing') RETURNING id`, owner.ID).Scan(&facility); err != nil {
-		t.Fatal(err)
-	}
+	facility := insertSelectionFacility(t, app, owner.ID, "Test facility", selectionJita,
+		industryfac.RaitaruTypeID, "manufacturing", false, true, []industryfac.FittedRig{}, []int64{35878}, true)
 	cookie := sessionCookie(t, app, owner.ID, 0, "")
 	form := url.Values{"action": {"save"}, "kind": {"blueprint"}, "recipe_id": {"91001"},
 		"make": {"make"}, "me": {"10"}, "te": {"20"}, "max_runs": {"5"}, "facility": {fmt.Sprint(facility)}}
-	if code, body := postForm(t, app, cookie, "/industry/pipelines/blueprints/", form); code != http.StatusSeeOther {
+	if code, body := postForm(t, app, cookie, "/industry/blueprints/", form); code != http.StatusSeeOther {
 		t.Fatalf("save defaults %d %s", code, body)
 	}
-	code, body := getPage(t, app, cookie, "/industry/pipelines/blueprints/?kind=blueprint&recipe=91001")
+	code, body := getPage(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=91001")
 	if code != http.StatusOK || !strings.Contains(body, "Test facility") || !strings.Contains(body, "Edit defaults") {
 		t.Fatalf("defaults page %d %s", code, body)
 	}
 	if !strings.Contains(body, fmt.Sprintf(`value="%d" selected`, facility)) {
 		t.Fatalf("saved facility not selected: %s", body)
 	}
-	if code, body := postForm(t, app, cookie, "/industry/pipelines/blueprints/", url.Values{
+	if code, body := postForm(t, app, cookie, "/industry/blueprints/", url.Values{
 		"action": {"delete"}, "kind": {"blueprint"}, "recipe_id": {"91001"},
 	}); code != http.StatusSeeOther {
 		t.Fatalf("delete defaults %d %s", code, body)
@@ -726,42 +744,90 @@ func TestPipelineIntermediateChoicesExpandOnlySelectedRecipes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := &pipeline.Route{ProductID: 92002, Kind: "blueprint", RecipeID: 91002}
-	if err := store.SetIntermediateRoute(ctx, other.ID, 1, id, 92002, route); !errors.Is(err, pipeline.ErrNotFound) {
+	routeB := &pipeline.Route{ProductID: 92002, Kind: "blueprint", RecipeID: 91002}
+	if err := store.SetIntermediateRoute(ctx, other.ID, 1, id, 92002, routeB); !errors.Is(err, pipeline.ErrNotFound) {
 		t.Fatalf("foreign selection: %v", err)
 	}
 	if err := store.SetIntermediateRoute(ctx, user.ID, 2, id, 92003, nil); !errors.Is(err, pipeline.ErrNotFound) {
 		t.Fatalf("unrelated selection: %v", err)
 	}
-	if err := store.SetIntermediateRoute(ctx, user.ID, 2, id, 92002, route); err != nil {
+	if err := store.SetIntermediateRoute(ctx, user.ID, 2, id, 92002, routeB); err != nil {
 		t.Fatal(err)
 	}
-	tx, err := app.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
+	gross := func() []pipeline.Requirement {
+		t.Helper()
+		tx, err := app.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, _, err := pipeline.BuildJobGross(ctx, tx, user.ID, id)
+		_ = tx.Rollback(ctx)
+		if err != nil {
+			t.Fatalf("BuildJobGross: %v", err)
+		}
+		return rows
 	}
-	gross, _, err := pipeline.BuildJobGross(ctx, tx, user.ID, id)
-	_ = tx.Rollback(ctx)
-	if err != nil || len(gross) != 3 || gross[1].Runs != 3 || gross[2].Intermediate != 15 {
-		t.Fatalf("expanded graph %+v: %v", gross, err)
+	find := func(rows []pipeline.Requirement, typeID int64) pipeline.Requirement {
+		t.Helper()
+		for _, row := range rows {
+			if row.TypeID == typeID {
+				return row
+			}
+		}
+		t.Fatalf("row %d missing from %+v", typeID, rows)
+		return pipeline.Requirement{}
 	}
-	if err := store.SetIntermediateRoute(ctx, user.ID, 3, id, 92003, &pipeline.Route{ProductID: 92003, Kind: "blueprint", RecipeID: 91003}); err == nil {
-		t.Fatal("cyclic intermediate route accepted")
+	rows := gross()
+	if len(rows) != 3 || find(rows, 92002).Runs != 3 || find(rows, 92003).Intermediate != 15 {
+		t.Fatalf("expanded graph %+v", rows)
 	}
-	if err := store.SetIntermediateRoute(ctx, user.ID, 2, id, 92002, nil); !errors.Is(err, pipeline.ErrConflict) {
+
+	// Make C is valid: its input A is bought as an ingredient, independent of
+	// the final A target, so the root harvest does not close a cycle.
+	routeC := &pipeline.Route{ProductID: 92003, Kind: "blueprint", RecipeID: 91003}
+	if err := store.SetIntermediateRoute(ctx, user.ID, 3, id, 92003, routeC); err != nil {
+		t.Fatalf("make C with bought A ingredient: %v", err)
+	}
+	rev, jobs, err := store.List(ctx, user.ID)
+	if err != nil || rev != 4 || len(jobs) != 1 || jobs[0].Revision != 3 {
+		t.Fatalf("revision after make C: queue=%d jobs=%+v err=%v", rev, jobs, err)
+	}
+	rows = gross()
+	a := find(rows, 92001)
+	if a.Final != 2 || a.Intermediate != 15 || find(rows, 92003).Runs != 15 {
+		t.Fatalf("final A and bought ingredient A demands are not independent: %+v", rows)
+	}
+
+	// Explicitly making the root product A as an ingredient is a true cycle.
+	err = store.SetIntermediateRoute(ctx, user.ID, 4, id, 92001, &pipeline.Route{ProductID: 92001, Kind: "blueprint", RecipeID: 91001})
+	if err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("cyclic ingredient make: %v", err)
+	}
+	if rev, jobs, err = store.List(ctx, user.ID); err != nil || rev != 4 || len(jobs) != 1 || jobs[0].Revision != 3 {
+		t.Fatalf("failed cycle changed revisions: queue=%d jobs=%+v err=%v", rev, jobs, err)
+	}
+	var aChoices int
+	if err := app.pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_recipe_choices WHERE job_id=$1 AND product_type_id=92001`, id).Scan(&aChoices); err != nil || aChoices != 0 {
+		t.Fatalf("failed cycle wrote A choice rows=%d err=%v", aChoices, err)
+	}
+	rows = gross()
+	if a := find(rows, 92001); a.Final != 2 || a.Intermediate != 15 {
+		t.Fatalf("failed cycle changed bought A demand: %+v", rows)
+	}
+
+	if err := store.SetIntermediateRoute(ctx, user.ID, 3, id, 92002, nil); !errors.Is(err, pipeline.ErrConflict) {
 		t.Fatalf("stale selection: %v", err)
 	}
-	if err := store.SetIntermediateRoute(ctx, user.ID, 3, id, 92002, nil); err != nil {
+	if err := store.SetIntermediateRoute(ctx, user.ID, 4, id, 92002, nil); err != nil {
 		t.Fatal(err)
 	}
-	tx, err = app.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
+	rev, jobs, err = store.List(ctx, user.ID)
+	if err != nil || rev != 5 || len(jobs) != 1 || jobs[0].Revision != 4 {
+		t.Fatalf("revision after buying B: queue=%d jobs=%+v err=%v", rev, jobs, err)
 	}
-	gross, _, err = pipeline.BuildJobGross(ctx, tx, user.ID, id)
-	_ = tx.Rollback(ctx)
-	if err != nil || len(gross) != 2 || gross[1].Runs != 0 {
-		t.Fatalf("bought graph %+v: %v", gross, err)
+	rows = gross()
+	if len(rows) != 2 || find(rows, 92002).Runs != 0 || find(rows, 92002).Intermediate != 6 || find(rows, 92001).Intermediate != 0 {
+		t.Fatalf("bought graph %+v", rows)
 	}
 }
 

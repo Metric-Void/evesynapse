@@ -1,10 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -105,22 +103,8 @@ func (app *Application) pickAccountCorpSnapshot(ctx context.Context, userID, cor
 }
 
 func validAccountCorpPayload(kind string, payload []byte) bool {
-	var out any
-	switch kind {
-	case esi.SnapCorpAssets:
-		out = new([]esi.Asset)
-	case esi.SnapCorpWallets:
-		out = new(esi.CorpWallets)
-	case esi.SnapCorpDivisions:
-		out = new(esi.CorpDivisions)
-	case esi.SnapCorpStructures:
-		out = new(esi.CorpStructures)
-	case esi.SnapCorpInfo:
-		out = new(esi.Corporation)
-	case esi.SnapCorpIndustryJobs:
-		out = new(esi.IndustryJobs)
-	default:
+	if !esi.CorpSnapshotNeedsProvenance(kind) {
 		return false
 	}
-	return !bytes.Equal(bytes.TrimSpace(payload), []byte("null")) && json.Unmarshal(payload, out) == nil
+	return esi.ValidCorpSnapshotPayload(kind, payload)
 }

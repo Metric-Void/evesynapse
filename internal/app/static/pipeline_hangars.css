@@ -1,0 +1,67 @@
+/* pipeline_hangars.css, the Pipeline Hangars page: the selection
+   trees, the corporation site x division matrix, their tools and the
+   stock and incoming figures. Spacing and tone only; the type roles
+   stay in style.css. */
+
+.hangar-scope { display: grid; gap: var(--space-2); min-width: 0; }
+.hangar-scope [hidden] { display: none; }
+
+/* Tools: the search box takes the room, the all/none buttons and the
+   count sit beside it. */
+.hangar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.hangar-search { flex: 1 1 11rem; min-width: 0; }
+.hangar-tools .btn { padding: .2rem .55rem; }
+.hangar-status { color: var(--muted); font-variant-numeric: tabular-nums; }
+.hangar-empty { margin: 0; color: var(--muted); }
+
+/* Tree rows: one line each, indented by the depth the server wrote. */
+.hangar-nodes { list-style: none; margin: 0; padding: 0; }
+.hangar-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding: .12rem 0; }
+/* A cell root the matrix already shows is drawn once. Its fields
+   stay, so what the form posts does not change. */
+.hangar-node[data-node-redundant] { display: none; }
+.hangar-node label { display: flex; align-items: baseline; gap: .4rem; min-width: 0; }
+.hangar-node input[type="checkbox"],
+.hangar-matrix input[type="checkbox"] { flex: none; margin: 0; accent-color: var(--accent); }
+.hangar-node-detail { color: var(--muted); }
+.hangar-node[data-depth="1"] { padding-inline-start: .9rem; }
+.hangar-node[data-depth="2"] { padding-inline-start: 1.8rem; }
+.hangar-node[data-depth="3"] { padding-inline-start: 2.7rem; }
+.hangar-node[data-depth="4"] { padding-inline-start: 3.6rem; }
+.hangar-node[data-depth="5"] { padding-inline-start: 4.5rem; }
+
+/* State: a rule covers what arrives later and reads as the branch's
+   own choice; a node switched off under a branch that is on is an
+   exclusion; a saved rule the feed no longer shows says so. */
+.hangar-node[data-node-state="rule"] .hangar-node-label { color: var(--text-bright); }
+.hangar-node[data-node-state="excluded"] .hangar-node-label { color: var(--muted); }
+.hangar-node[data-node-dormant] .hangar-node-detail { color: var(--v-warn, #ffb84d); }
+.hangar-node:has(input:disabled) { color: var(--muted); }
+
+/* Matrix: one narrow cell per division, the site name on the left. */
+.hangar-matrix { border-collapse: collapse; }
+.hangar-matrix th,
+.hangar-matrix td { padding: .2rem .45rem; text-align: center; }
+.hangar-matrix th[scope="row"] { text-align: start; }
+.hangar-matrix thead th { white-space: nowrap; }
+.hangar-matrix th input[type="checkbox"] { vertical-align: middle; }
+.hangar-matrix tbody tr:hover { background: var(--sel-row, var(--sel-bg)); }
+
+/* Figures: stock and incoming are separate numbers, and a snapshot
+   that is not complete says so on the edge of the block. */
+.hangar-figures { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; }
+.hangar-figure { display: grid; gap: .1rem; }
+.hangar-figure dt { color: var(--muted-2); }
+.hangar-figure dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.hangar-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: .15rem; color: var(--muted); }
+.hangar-incomplete { border-inline-start: 2px solid var(--v-warn, #ffb84d); padding-inline-start: var(--space-2); }
+
+@container page (max-width: 34rem) {
+  .hangar-node[data-depth="1"] { padding-inline-start: .55rem; }
+  .hangar-node[data-depth="2"] { padding-inline-start: 1.1rem; }
+  .hangar-node[data-depth="3"] { padding-inline-start: 1.65rem; }
+  .hangar-node[data-depth="4"] { padding-inline-start: 2.2rem; }
+  .hangar-node[data-depth="5"] { padding-inline-start: 2.75rem; }
+  .hangar-matrix th,
+  .hangar-matrix td { padding: .2rem .3rem; }
+}

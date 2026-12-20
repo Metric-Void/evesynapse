@@ -229,10 +229,17 @@ var sectionGroups = map[string][]navGroup{
 		{Label: "Comms", Hrefs: []string{"/mail/", "/calendar/", "/contacts/"}},
 	},
 	"industry": {
-		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/", "/industry/pipelines/"}, SubExtra: []string{"/industry/structures/"}},
+		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/"}, SubExtra: []string{"/industry/structures/"}},
+		{Label: "Pipelines", Hrefs: []string{"/industry/pipelines/"}},
 		{Label: "Reactions", Hrefs: []string{"/industry/reactions/", "/industry/reactions/plan/"}, SubExtra: []string{"/industry/structures/"}},
 		{Label: "Planetary", Hrefs: []string{"/planets/", "/industry/pi/"}},
-		{Label: "Settings", Hrefs: []string{"/industry/structures/", "/industry/pipelines/blueprints/", "/industry/pipelines/reprocessing/", "/industry/pipelines/reactions/", "/industry/pipelines/hangars/"}},
+		// The blueprint defaults, reprocessing and unrefined-reaction
+		// settings pages are canonical at /industry/blueprints/,
+		// /industry/reprocessing/ and /industry/unrefined-reactions/.
+		// Their old pipeline paths stay handlers for shared links
+		// (and stay claimed here so a page registered under them can
+		// never fall out of the grouped strip).
+		{Label: "Settings", Hrefs: []string{"/industry/structures/", "/industry/blueprints/", "/industry/pipelines/blueprints/", "/industry/reprocessing/", "/industry/pipelines/reprocessing/", "/industry/unrefined-reactions/", "/industry/pipelines/reactions/", "/industry/hangars/", "/industry/pipelines/hangars/"}},
 	},
 	"market": {
 		{Label: "Browse", Hrefs: []string{"/market/", "/contracts/search/", "/market/lp/"}},
@@ -263,6 +270,7 @@ var navGroupIcons = map[string]template.HTML{
 	"Assets & Money":   `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></svg>`,
 	"Comms":            `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7.5 8 6 8-6"/></g></svg>`,
 	"Production":       `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 21h17"/><path d="M5.5 21v-9.5l5.5 3.7v-3.7l5.5 3.7V6h2v15"/></g></svg>`,
+	"Pipelines":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h6v4H4zM14 14.5h6v4h-6z"/><path d="M10 7.5h4a2 2 0 0 1 2 2v5"/></g></svg>`,
 	"Reactions":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10.2 3.5v5.6L5 18.2A2 2 0 0 0 6.8 21h10.4A2 2 0 0 0 19 18.2l-5.2-9.1V3.5"/><path d="M7.8 15h8.4"/></g></svg>`,
 	"Planetary":        `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M3 16.8c5.8 2.8 12.2 2.8 18 0"/><path d="M3.8 8.6c1.9-.9 4-1.5 6.2-1.7"/></g></svg>`,
 	"Settings":         `<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></g></svg>`,

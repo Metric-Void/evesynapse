@@ -16,9 +16,14 @@ type ProductionRecipe struct {
 }
 
 // ProductionLot preserves the ESI job identity alongside its expected output.
+// OwnerKind and OwnerID are optional: callers that know the selected source
+// owner should populate them so incoming conversion pools only compatible
+// owner/site/type quantities. Zero values mean the owner is not known.
 type ProductionLot struct {
-	JobID int64
-	Lot   Lot
+	JobID     int64
+	Lot       Lot
+	OwnerKind string
+	OwnerID   int64
 }
 
 // ProductionLots converts selected active and ready jobs to expected supply.

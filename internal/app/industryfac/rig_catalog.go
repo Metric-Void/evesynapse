@@ -9,6 +9,112 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// knownNonIndustryRigEffect lists the SDE effect names of structure rigs that
+// provide no manufacturing or reaction industry modifiers. These are real
+// effect names from the stored SDE (combat, reprocessing, moon drilling,
+// service fuel and conversion rigs). A rig is neutral only when every
+// non-rigSlot effect it carries is positively identified here.
+func knownNonIndustryRigEffect(name string) bool {
+	switch name {
+	case "structureRigAoeVelocityBonusSingleTargetMissiles",
+		"structureRigVelocityBonusSingleTargetMissiles",
+		"structureRigNeutralizerMaxRangeFalloffEffectiveness",
+		"structureRigNeutralizerCapacitorNeed",
+		"structureRigEWMaxRangeFalloff",
+		"structureRigEWCapacitorNeed",
+		"structureRigMaxTargets",
+		"structureRigSensorResolution",
+		"structureRigExplosionRadiusBonusAoEMissiles",
+		"structureRigVelocityBonusAoeMissiles",
+		"structureRigPDBmaxRange",
+		"structureRigPDBCapacitorNeed",
+		"structureRigDoomsdayDamageLoss",
+		"structureRigDoomsdayTargetAmountBonus",
+		"citadelServiceFuelBonus",
+		"structureCombatRigSecurityModification",
+		"structureReprocessingRigSecurityModification",
+		"structureRigAsteroidOreYield",
+		"structureRigMoonOreYield",
+		"structureRigIceYield",
+		"engComplexServiceFuelBonus",
+		"rigMoonSpewVolBonus",
+		"rigMoonSpewRadBonus",
+		"rigMoonFractureDelay",
+		"rigMoonAsteroidDecayBonus",
+		"refineryServiceFuelBonus",
+		"structureRigMaxTargetRange",
+		"structureConversionRigBasicBonuses":
+		return true
+	}
+	return false
+}
+
+// classifyNeutralRigs returns the rig IDs that are positively known to be
+// valid non-industry rigs: they carry the rigSlot effect, have at least one
+// non-rigSlot effect, every non-rigSlot effect is on the known non-industry
+// allowlist, and each non-rigSlot effect has stored dogma modifier facts with
+// both modified and modifying attributes. Missing SDE metadata fails closed,
+// never neutral.
+func classifyNeutralRigs(ctx context.Context, q RigFamilyQueryer, rigIDs []int64) (map[int64]bool, error) {
+	neutral := make(map[int64]bool, len(rigIDs))
+	if len(rigIDs) == 0 {
+		return neutral, nil
+	}
+	rows, err := q.Query(ctx, `SELECT e.type_id,e.effect_id,COALESCE(ef.name,''),
+		COUNT(CASE WHEN em.modified_attr > 0 AND em.modifying_attr > 0 THEN 1 END)
+		FROM sde_type_effects e
+		LEFT JOIN sde_effects ef ON ef.effect_id=e.effect_id
+		LEFT JOIN sde_effect_modifiers em ON em.effect_id=e.effect_id
+		WHERE e.type_id = ANY($1::bigint[])
+		GROUP BY e.type_id,e.effect_id,ef.name
+		ORDER BY e.type_id,e.effect_id`, rigIDs)
+	if err != nil {
+		return nil, err
+	}
+	type rigFacts struct {
+		hasRigSlot   bool
+		nonSlot      int
+		allKnown     bool
+		factsMissing bool
+	}
+	byRig := make(map[int64]*rigFacts, len(rigIDs))
+	for rows.Next() {
+		var id, effectID, facts int64
+		var name string
+		if err := rows.Scan(&id, &effectID, &name, &facts); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		f := byRig[id]
+		if f == nil {
+			f = &rigFacts{allKnown: true}
+			byRig[id] = f
+		}
+		if effectID == 2663 {
+			f.hasRigSlot = true
+			continue
+		}
+		f.nonSlot++
+		if !knownNonIndustryRigEffect(name) {
+			f.allKnown = false
+		}
+		if facts <= 0 {
+			f.factsMissing = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for _, id := range rigIDs {
+		if f := byRig[id]; f != nil && f.hasRigSlot && f.nonSlot > 0 && f.allKnown && !f.factsMissing {
+			neutral[id] = true
+		}
+	}
+	return neutral, nil
+}
+
 // RigCatalog resolves SDE source filters, dogma effect percentages and
 // security multipliers for exact fitted rig IDs. The transaction must provide
 // a consistent SDE snapshot; the result does not validate the fitting.
@@ -79,9 +185,26 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 		found[s.TypeID] = true
 		sources = append(sources, industryrules.Source{RigID: s.TypeID, Activity: s.Activity, Dimension: s.Dimension, AttributeID: s.AttributeID, FilterID: s.FilterID})
 	}
-	for id := range requested {
+	var missing []int64
+	for _, id := range rigIDs {
 		if !found[id] {
-			return nil, fmt.Errorf("rig %d has no SDE modifier sources", id)
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		// A rig absent from sde_industry_modifiers may be a positively known
+		// non-industry rig (for example a reprocessing or combat rig) that
+		// contributes no industry modifiers. Unknown effects or missing dogma
+		// facts fail closed; missing industry metadata (such as dropped
+		// modifier rows for a reactor rig) is never treated as neutral.
+		neutral, err := classifyNeutralRigs(ctx, tx, missing)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range missing {
+			if !neutral[id] {
+				return nil, fmt.Errorf("rig %d has no SDE modifier sources", id)
+			}
 		}
 	}
 	effects := make([]industryrules.Effect, 0, len(sdeEffects))

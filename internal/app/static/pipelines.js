@@ -1,115 +1,1103 @@
+// pipelines.js, the Pipelines editor's client side: the target cards
+// (add, remove, reorder, pick from search), the plan's manual progress
+// and job note, the breakdown's make/buy and overrides, and the
+// filter boxes.
+//
+// Every action is a real form: this script only posts the form the
+// reader already submitted and swaps the view's panel and the queue
+// summary in from the answer, so a save never reloads the whole page
+// and the markup works unchanged with JavaScript off.
 (function () {
   "use strict";
-  document.addEventListener("change", function (event) {
-    var control = event.target;
-    if (!control.matches("[data-pipeline-make], [data-pipeline-recipe]")) return;
-    var form = control.closest("[data-pipeline-source]");
-    var checkbox = form.querySelector("[data-pipeline-make]");
-    if (control.matches("[data-pipeline-recipe]") && !checkbox.checked) return;
-    var plan = form.closest("[data-pipeline-plan]");
-    var body = new FormData(form);
-    body.set("action", checkbox.checked ? "make" : "buy");
-    plan.setAttribute("aria-busy", "true");
-    plan.querySelectorAll("input, select, button").forEach(function (item) { item.disabled = true; });
-    fetch(form.getAttribute("action") || location.href, {method: "POST", body: new URLSearchParams(body), credentials: "same-origin",
-      cache: "no-store", headers: {"Accept": "application/json"}})
+
+  var SECONDS = "data-pipeline-seconds";
+  var BOUND = "data-pipeline-bound";
+
+  function each(list, fn) {
+    Array.prototype.forEach.call(list || [], fn);
+  }
+
+  // The line table's own seconds figure, written in the reader's
+  // words. The server's plain seconds stay in the markup for a reader
+  // without JavaScript.
+  function humanSeconds(total) {
+    var seconds = Math.max(0, Math.round(Number(total) || 0));
+    if (!seconds) return "instant";
+    var units = [[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]];
+    var parts = [];
+    for (var i = 0; i < units.length && parts.length < 2; i++) {
+      var value = Math.floor(seconds / units[i][0]);
+      if (!value) continue;
+      parts.push(value + " " + units[i][1]);
+      seconds -= value * units[i][0];
+    }
+    return parts.join(" ");
+  }
+
+  function initDurations(root) {
+    each(root.querySelectorAll("[" + SECONDS + "]"), function (el) {
+      el.textContent = humanSeconds(el.getAttribute(SECONDS));
+    });
+  }
+
+  // --- filter boxes --------------------------------------------
+  // A box filters the rows of the scope it sits in: rows carry
+  // data-search and the box hides the rows that miss.
+  function applyFilter(box, scope) {
+    var query = box.value.trim().toLowerCase();
+    // Group headings are not results: they carry no data-search and go
+    // with their lines.
+    each(scope.querySelectorAll("[data-search]"), function (row) {
+      var text = (row.getAttribute("data-search") || "").toLowerCase();
+      row.hidden = !!query && text.indexOf(query) < 0;
+    });
+    each(scope.querySelectorAll("[data-pipeline-group]"), function (group) {
+      var any = false;
+      each(group.querySelectorAll("[data-search]"), function (row) {
+        if (!row.hidden) any = true;
+      });
+      group.hidden = !!query && !any;
+    });
+    var shown = 0;
+    each(scope.querySelectorAll("[data-search]"), function (row) {
+      if (!row.hidden) shown++;
+    });
+    // A filter that hides everything says so, rather than leaving an
+    // empty table reading as an empty plan.
+    var none = scope.querySelector("[data-pipeline-filter-none]");
+    if (none) none.hidden = !query || shown > 0;
+  }
+
+  function wireFilter(box) {
+    if (!box || box.getAttribute(BOUND)) return;
+    var scope = box.closest("[data-pipeline-filter-scope]");
+    if (!scope) return;
+    box.setAttribute(BOUND, "1");
+    box.addEventListener("input", function () { applyFilter(box, scope); });
+  }
+
+  function initFilters(root) {
+    each(root.querySelectorAll("[data-pipeline-filter]"), wireFilter);
+  }
+
+  // A save swaps the panel in under the reader's fingers: keep the
+  // filter they typed, so the new rows are shown the same way.
+  function filterValues() {
+    var kept = {};
+    each(document.querySelectorAll("[data-pipeline-filter]"), function (box) {
+      kept[box.getAttribute("data-pipeline-filter")] = box.value;
+    });
+    return kept;
+  }
+
+  function keepFilters(kept) {
+    each(document.querySelectorAll("[data-pipeline-filter]"), function (box) {
+      var name = box.getAttribute("data-pipeline-filter");
+      if (!Object.prototype.hasOwnProperty.call(kept, name) || box.value === kept[name]) return;
+      box.value = kept[name];
+      if (box.getAttribute(BOUND)) applyFilter(box, box.closest("[data-pipeline-filter-scope]") || box.parentNode);
+    });
+  }
+
+  // --- target cards -------------------------------------------
+  function rowsOf(container) {
+    return Array.prototype.filter.call(container.querySelectorAll("[data-pipeline-target]"), function (row) {
+      return !row.hidden;
+    });
+  }
+
+  function refreshMoves(container) {
+    var rows = rowsOf(container);
+    rows.forEach(function (row, index) {
+      var up = row.querySelector('[data-pipeline-move="up"]');
+      var down = row.querySelector('[data-pipeline-move="down"]');
+      if (up) up.disabled = index === 0;
+      if (down) down.disabled = index === rows.length - 1;
+    });
+  }
+
+  function updateEmpty(container) {
+    var message = container.parentNode.querySelector("[data-pipeline-empty]");
+    if (!message) return;
+    message.hidden = rowsOf(container).some(function (row) {
+      return !!row.querySelector('[name="product_id"]').value;
+    });
+  }
+
+  // applyKind keeps the card honest about what a recipe kind may set:
+  // only a blueprint takes material and time efficiency, and a formula
+  // posts blanks so the copied default stands.
+  function applyKind(row, kind) {
+    var fixed = kind !== "blueprint";
+    var noSite = kind === "planetary";
+    row.setAttribute("data-target-kind", kind);
+    each(row.querySelectorAll("[data-target-efficiency]"), function (label) { label.hidden = fixed; });
+    var note = row.querySelector("[data-target-fixed]");
+    if (note) note.hidden = !fixed;
+    var site = row.querySelector('[name="target_facility"]');
+    if (site && site.parentNode) site.parentNode.hidden = noSite;
+    var noSiteNote = row.querySelector("[data-target-nofacility]");
+    if (noSiteNote) noSiteNote.hidden = !noSite;
+    ["target_me", "target_te"].forEach(function (name) {
+      var input = row.querySelector('[name="' + name + '"]');
+      if (!input) return;
+      if (fixed) input.value = "";
+      input.readOnly = fixed;
+    });
+  }
+
+  // Invention controls only appear for a recipe that can be invented.
+  function applyInventable(row, inventable) {
+    row.setAttribute("data-target-inventable", String(!!inventable));
+    each(row.querySelectorAll("[data-target-decryptor], [data-target-origin]"), function (label) {
+      label.hidden = !inventable;
+    });
+    applyTargetScience(row);
+  }
+
+  // --- science ------------------------------------------------
+  // A card's science mode decides whether anything is invented at all:
+  // Automatic, Invent and Copy plan science, while Existing copies skip
+  // it. Skipping is not the same as choosing No decryptor: the mode
+  // hides the decryptor and origin but keeps what was chosen, so
+  // switching back restores it, and the note says which of the two is
+  // in force. Nothing here saves: these are choices for the card's own
+  // Save changes, like every other field on it.
+  function chosenCanCopy(select) {
+    if (!select) return null;
+    var options = select.querySelectorAll("option");
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].value !== select.value) continue;
+      var flag = options[i].getAttribute("data-can-copy");
+      if (flag === "true") return true;
+      if (flag === "false") return false;
+      return null;
+    }
+    return null;
+  }
+
+  // Copy needs a source original that can be copied; an origin that
+  // cannot is offered, but the option says so rather than pretending.
+  function gateCopyOption(select, canCopy) {
+    if (!select) return;
+    each(select.querySelectorAll("option"), function (option) {
+      if (option.value === "copy") option.disabled = canCopy === false;
+    });
+  }
+
+  function setNote(note, text) {
+    if (!note) return;
+    note.textContent = text || "";
+    note.hidden = !text;
+  }
+
+  function scienceText(mode, canCopy) {
+    if (mode === "existing") {
+      return "Invention is skipped: the copies you already have are used. The decryptor and origin you chose are kept and used again if you switch back.";
+    }
+    if (mode === "copy" && canCopy === false) {
+      return "This origin cannot be copied. Pick Copy only with an origin that can, or use Invent.";
+    }
+    if (mode === "copy" && canCopy === null) {
+      return "Whether this origin can be copied is not confirmed here; the plan says so when it is not.";
+    }
+    if (mode === "copy") {
+      return "The source original is copied first, and each copy is then invented.";
+    }
+    if (mode === "invent") {
+      return "Every attempt uses the input BPC runs or the relic; nothing is copied first.";
+    }
+    return "Automatic invents when exactly one origin applies. Choosing No decryptor still invents.";
+  }
+
+  function applyTargetScience(row) {
+    if (!row || !row.querySelector) return;
+    var inventable = row.getAttribute("data-target-inventable") === "true";
+    var unknown = row.getAttribute("data-target-science-unknown") === "true";
+    var label = row.querySelector("[data-target-science]");
+    if (label) label.hidden = !inventable;
+    var mode = fieldValue(row, "target_science_mode");
+    var inventing = mode !== "existing";
+    var decryptor = row.querySelector("[data-target-decryptor]");
+    var origin = row.querySelector("[data-target-origin]");
+    if (decryptor) decryptor.hidden = !inventable || !inventing;
+    if (origin) origin.hidden = !inventable || !inventing;
+    var canCopy = chosenCanCopy(row.querySelector('[name="target_origin"]'));
+    gateCopyOption(row.querySelector('[name="target_science_mode"]'), canCopy);
+    setNote(row.querySelector("[data-target-science-note]"),
+      unknown ? "Invention options for this recipe are not known yet; they load when the job is saved."
+        : (inventable ? scienceText(mode, canCopy) : ""));
+  }
+
+  // An override carries the same choice for one step. It is a draft
+  // like the override's other fields: nothing is saved until the
+  // reader presses Save override.
+  function applyOverrideScience(form) {
+    if (!form || !form.querySelector) return;
+    var inventable = form.getAttribute("data-override-inventable") === "true";
+    var mode = fieldValue(form, "science_mode");
+    var inventing = mode !== "existing";
+    var decryptor = form.querySelector("[data-override-decryptor]");
+    var origin = form.querySelector("[data-override-origin]");
+    if (decryptor) decryptor.hidden = !inventable || !inventing;
+    if (origin) origin.hidden = !inventable || !inventing;
+    var canCopy = chosenCanCopy(form.querySelector('[name="origin"]'));
+    gateCopyOption(form.querySelector('[name="science_mode"]'), canCopy);
+    setNote(form.querySelector("[data-override-science-note]"), inventable ? scienceText(mode, canCopy) : "");
+  }
+
+  // --- a recipe typed by hand ---------------------------------
+  // A card whose recipe was typed rather than picked has no invention
+  // options until the server says what that recipe is. The old
+  // recipe's decryptor, origin and mode are stale the moment the recipe
+  // changes, so they go at once; only an exact match on kind, product
+  // and recipe from the local search fills them back in. The search
+  // takes the numeric product type ID first, so that is what is asked
+  // for. An answer for a recipe the reader has already moved on from is
+  // dropped, and the fields they typed are never rewritten.
+  function recipeOf(row) {
+    return {
+      product: fieldValue(row, "product_id"),
+      recipe: fieldValue(row, "recipe_id"),
+      kind: fieldValue(row, "recipe_kind") || "blueprint",
+    };
+  }
+
+  function clearScienceChoices(row) {
+    ["target_decryptor", "target_origin", "target_science_mode"].forEach(function (name) {
+      var select = row.querySelector('[name="' + name + '"]');
+      if (select) select.value = "";
+    });
+  }
+
+  function setOrigins(row, origins) {
+    var select = row.querySelector('[name="target_origin"]');
+    if (!select) return;
+    select.replaceChildren();
+    var copied = document.createElement("option");
+    copied.value = "";
+    copied.textContent = "Copied default";
+    select.appendChild(copied);
+    (origins || []).forEach(function (origin) {
+      var option = document.createElement("option");
+      option.value = String(origin.ID);
+      option.textContent = origin.Name;
+      if (origin.CanCopy !== undefined && origin.CanCopy !== null) {
+        option.setAttribute("data-can-copy", String(origin.CanCopy));
+      }
+      select.appendChild(option);
+    });
+    select.value = "";
+  }
+
+  function markScienceUnknown(row) {
+    row.setAttribute("data-target-science-unknown", "true");
+    applyInventable(row, false);
+    clearScienceChoices(row);
+    applyTargetScience(row);
+  }
+
+  function applyRecipeMatch(row, match) {
+    if (match) row.removeAttribute("data-target-science-unknown");
+    applyInventable(row, !!(match && match.Inventable));
+    setOrigins(row, match ? match.Origins : []);
+    if (!match || !match.Inventable) clearScienceChoices(row);
+    applyTargetScience(row);
+  }
+
+  function exactMatch(matches, wanted) {
+    for (var i = 0; i < (matches || []).length; i++) {
+      var match = matches[i];
+      if (match.Kind !== wanted.kind) continue;
+      if (String(match.ProductID) !== wanted.product) continue;
+      if (String(match.RecipeID) !== wanted.recipe) continue;
+      return match;
+    }
+    return null;
+  }
+
+  // An answer already rendered on the page is the same local data and
+  // costs no request.
+  function matchOnPage(wanted) {
+    var found = null;
+    each(document.querySelectorAll("[data-pipeline-pick]"), function (pick) {
+      if (found) return;
+      if (String(pick.dataset.recipe) !== wanted.recipe || pick.dataset.kind !== wanted.kind) return;
+      if (String(pick.dataset.product) !== wanted.product) return;
+      found = {
+        ProductID: pick.dataset.product,
+        RecipeID: pick.dataset.recipe,
+        Kind: pick.dataset.kind,
+        Inventable: pick.dataset.inventable === "true",
+        Origins: pickOrigins(pick),
+      };
+    });
+    return found;
+  }
+
+  function lookupRecipe(row) {
+    var wanted = recipeOf(row);
+    row.lookupToken = (row.lookupToken || 0) + 1;
+    var mine = row.lookupToken;
+    // Without both numbers there is nothing to ask about, and nothing
+    // that could be an exact answer.
+    if (!wanted.recipe || !wanted.product) {
+      markScienceUnknown(row);
+      return;
+    }
+    // Only a blueprint can be invented, so a formula or a schematic
+    // needs no answer at all.
+    if (wanted.kind !== "blueprint") {
+      applyRecipeMatch(row, { Inventable: false, Origins: [] });
+      return;
+    }
+    var local = matchOnPage(wanted);
+    if (local) {
+      applyRecipeMatch(row, local);
+      return;
+    }
+    markScienceUnknown(row);
+    var job = fieldValue(row.closest("form"), "job_id");
+    fetch("/industry/pipelines/search?q=" + encodeURIComponent(wanted.product) +
+      (job ? "&job=" + encodeURIComponent(job) : ""), { headers: { "Accept": "application/json" } })
       .then(function (response) {
-        if (!response.ok) throw new Error("The change could not be saved. The queue may have changed; reload and try again.");
-        if (!(response.headers.get("Content-Type") || "").includes("application/json")) throw new Error("The change was not confirmed. Reload and try again.");
+        if (!response.ok) throw new Error("lookup failed");
         return response.json();
       })
-      .then(function (result) {
-        if (!Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error("The updated revision is unavailable. Reload the page.");
-        return fetch(location.href, {credentials: "same-origin", cache: "no-store"})
-          .then(function (response) {
-            if (!response.ok) throw new Error("The change was saved, but the plan could not be reloaded.");
-            return response.text();
-          })
-          .then(function (html) { return {html: html, revision: result.revision}; });
+      .then(function (matches) {
+        if (mine !== row.lookupToken || !row.parentNode) return;
+        var now = recipeOf(row);
+        if (now.recipe !== wanted.recipe || now.kind !== wanted.kind || now.product !== wanted.product) return;
+        var match = exactMatch(matches, wanted);
+        if (match) applyRecipeMatch(row, match);
       })
-      .then(function (result) {
-        var doc = new DOMParser().parseFromString(result.html, "text/html");
-        var updated = doc.querySelector("[data-pipeline-plan]");
-        if (!updated) throw new Error("The updated plan could not be loaded. Reload the page.");
-        // DOMParser treats noscript contents as markup. They are only for a
-        // non-JavaScript page load, not for an asynchronously replaced plan.
-        updated.querySelectorAll("noscript").forEach(function (element) { element.remove(); });
-        document.querySelectorAll('input[name="revision"]').forEach(function (input) { input.value = result.revision; });
-        updated.querySelectorAll('input[name="revision"]').forEach(function (input) { input.value = result.revision; });
-        plan.replaceWith(updated);
-      })
-      .catch(function (error) {
-        plan.removeAttribute("aria-busy");
-        plan.querySelectorAll("input, select, button").forEach(function (item) { item.disabled = false; });
-        if (control.matches("[data-pipeline-make]")) checkbox.checked = !checkbox.checked;
-        var notice = plan.querySelector("[data-pipeline-source-error]");
-        if (!notice) {
-          notice = document.createElement("p");
-          notice.setAttribute("role", "alert");
-          notice.className = "err";
-          notice.dataset.pipelineSourceError = "";
-          plan.prepend(notice);
-        }
-        notice.textContent = error.message;
+      .catch(function () {
+        if (mine === row.lookupToken && row.parentNode) markScienceUnknown(row);
       });
-  });
-  var targets = document.querySelector("[data-pipeline-targets]");
-  if (!targets) return;
-  var emptyMessage = document.querySelector("[data-pipeline-empty]");
+  }
 
-  function updateEmpty() {
-    if (emptyMessage) emptyMessage.hidden = Array.from(targets.querySelectorAll("[data-pipeline-target]")).some(function (row) {
-      return !row.hidden && !!row.querySelector('[name="product_id"]').value;
+  // A science row's link points at whatever sets it. The step key
+  // decides: a target step goes to that target's own card, so two
+  // targets of the same product never share a link, and an intermediate
+  // goes to the override for that step rather than to an unrelated card
+  // in the editor. From the Plan, where no override is on screen, it
+  // goes to that step in the Breakdown.
+  function breakdownURL(stepKey) {
+    try {
+      var url = new URL(location.href);
+      if (url.origin !== location.origin) return location.href;
+      url.searchParams.set("view", "breakdown");
+      url.hash = stepKey ? "pipeline-step-key-" + stepKey : "";
+      return url.href;
+    } catch (error) {
+      return location.href;
+    }
+  }
+
+  function initScienceLinks(root) {
+    each(root.querySelectorAll("[data-science-edit]"), function (link) {
+      var stepKey = link.getAttribute("data-step-key") || "";
+      if (stepKey.indexOf("target:") === 0) {
+        var wanted = "pipeline-target-" + stepKey.slice("target:".length);
+        var card = null;
+        each(document.querySelectorAll("[data-pipeline-target]"), function (row) {
+          if (!card && row.id === wanted) card = row;
+        });
+        if (card) link.setAttribute("href", "#" + card.id);
+        return;
+      }
+      var override = null;
+      each(document.querySelectorAll("[data-override-step]"), function (form) {
+        if (!override && form.id && form.getAttribute("data-override-step") === stepKey) override = form;
+      });
+      if (override) {
+        link.setAttribute("href", "#" + override.id);
+        return;
+      }
+      link.setAttribute("href", breakdownURL(stepKey));
     });
   }
 
-  function emptyRow() {
-    return Array.from(targets.querySelectorAll("[data-pipeline-target]")).find(function (row) {
-      return !row.querySelector('[name="product_id"]').value && !row.querySelector('[name="recipe_id"]').value;
-    });
+  function initScience(root) {
+    each(root.querySelectorAll(".pipeline-override"), applyOverrideScience);
+    initScienceLinks(root);
   }
-  function addRow() {
-    var first = targets.querySelector("[data-pipeline-target]");
-    if (!first || targets.children.length >= 100) return null;
-    var row = first.cloneNode(true);
-    row.querySelector('[name="product_id"]').value = "";
-    row.querySelector('[name="recipe_id"]').value = "";
+
+  function clearRow(row) {
+    ["product_id", "recipe_id", "target_id", "target_me", "target_te"].forEach(function (name) {
+      var input = row.querySelector('[name="' + name + '"]');
+      if (input) input.value = "";
+    });
     row.querySelector('[name="recipe_kind"]').value = "blueprint";
+    applyInventable(row, false);
     row.querySelector('[name="runs"]').value = "1";
     row.querySelector('[name="lines"]').value = "1";
-    row.querySelector('[name="target_me"]').value = "";
-    row.querySelector('[name="target_decryptor"]').value = "";
+    ["target_facility", "target_decryptor", "target_origin", "target_science_mode"].forEach(function (name) {
+      var select = row.querySelector('[name="' + name + '"]');
+      if (select) select.value = "";
+    });
+    // A cloned card is a new target: it must not answer to the saved
+    // card's identity or be found as the product it used to hold.
+    row.removeAttribute("id");
+    row.removeAttribute("data-target-product");
+    row.removeAttribute("data-target-recipe");
+    row.removeAttribute("data-target-science-unknown");
+    row.lookupToken = 0;
+    applyKind(row, "blueprint");
     row.querySelector("[data-target-decryptor]").hidden = true;
+    applyTargetScience(row);
     var summary = row.querySelector("[data-target-invention-summary]");
     if (summary) summary.remove();
     row.querySelector("[data-target-name]").textContent = "Product";
     row.querySelector("[data-target-icon]").hidden = true;
-    targets.appendChild(row);
+  }
+
+  function blankRow(container) {
+    return Array.prototype.find.call(container.querySelectorAll("[data-pipeline-target]"), function (row) {
+      return !row.querySelector('[name="product_id"]').value && !row.querySelector('[name="recipe_id"]').value;
+    });
+  }
+
+  // A cloned card is a new target, never a copy of a saved one, or
+  // the save would move the original.
+  function addRow(container) {
+    var first = container.querySelector("[data-pipeline-target]");
+    if (!first || container.children.length >= 100) return null;
+    var row = first.cloneNode(true);
+    clearRow(row);
+    container.appendChild(row);
     row.hidden = false;
     return row;
   }
-  targets.querySelectorAll("[data-pipeline-target]").forEach(function (row) {
-    if (!row.querySelector('[name="product_id"]').value && !row.querySelector('[name="recipe_id"]').value) row.hidden = true;
+
+  function initTargets(root) {
+    each(root.querySelectorAll("[data-pipeline-targets]"), function (container) {
+      if (container.getAttribute(BOUND)) return;
+      container.setAttribute(BOUND, "1");
+      each(container.querySelectorAll("[data-pipeline-target]"), function (row) {
+        if (!row.querySelector('[name="product_id"]').value && !row.querySelector('[name="recipe_id"]').value) row.hidden = true;
+        applyKind(row, row.querySelector('[name="recipe_kind"]').value || "blueprint");
+        applyInventable(row, row.getAttribute("data-target-inventable") === "true");
+        applyTargetScience(row);
+      });
+      each(container.querySelectorAll("[data-pipeline-moves]"), function (moves) { moves.hidden = false; });
+      refreshMoves(container);
+      updateEmpty(container);
+    });
+  }
+
+  function moveRow(container, row, direction, button) {
+    var rows = rowsOf(container);
+    var index = rows.indexOf(row);
+    var next = index + direction;
+    if (index < 0 || next < 0 || next >= rows.length) return;
+    if (direction < 0) container.insertBefore(row, rows[next]);
+    else container.insertBefore(rows[next], row);
+    refreshMoves(container);
+    // Moving a card takes the focus with it, and the button pressed
+    // is disabled once the card reaches its end: hand the focus to
+    // the control on that card that still works.
+    var focus = button;
+    if (focus && focus.disabled) focus = row.querySelector(direction < 0 ? '[data-pipeline-move="down"]' : '[data-pipeline-move="up"]');
+    if (focus && focus.disabled) focus = row.querySelector("[data-pipeline-remove]");
+    if (focus && focus.focus) focus.focus();
+  }
+
+  // --- drafts, keys and focus ----------------------------------
+  // A save swaps the whole panel in, so a field the reader typed into
+  // and has not saved would be thrown away with the old rows. Drafts
+  // are held for one save only, from the panel on screen at that
+  // moment, and are keyed by the field's own stable identity, never by
+  // row position: nothing outlives the panel it was typed in.
+  // A panel swap re-renders every disclosure open: what the reader
+  // folded or unfolded is restored by its stable key.
+  function disclosureState(root) {
+    var state = {};
+    each(root.querySelectorAll("[data-pipeline-disclosure]"), function (item) {
+      state[item.getAttribute("data-pipeline-disclosure")] = !!item.open;
+    });
+    return state;
+  }
+
+  function restoreDisclosures(root, state) {
+    if (!root) return;
+    each(root.querySelectorAll("[data-pipeline-disclosure]"), function (item) {
+      var key = item.getAttribute("data-pipeline-disclosure");
+      if (Object.prototype.hasOwnProperty.call(state, key)) item.open = state[key];
+    });
+  }
+
+  function fieldValue(root, name) {
+    if (!root) return "";
+    var field = root.querySelector('[name="' + name + '"]');
+    return field ? field.value : "";
+  }
+
+  function lineKey(form) {
+    if (!form) return "";
+    return ["step_key", "line_key", "signature"].map(function (name) {
+      return fieldValue(form, name);
+    }).join("\u241F");
+  }
+
+  function formKey(form) {
+    if (!form) return "";
+    if (form.matches("[data-pipeline-line]")) return lineKey(form);
+    return form.getAttribute("data-pipeline-form-key") || "";
+  }
+
+  // serverValue is what the render put in the field, so a field the
+  // reader has not changed is not carried over: only unsaved edits
+  // are preserved.
+  function serverValue(input) {
+    if (!input) return "";
+    if (input.tagName === "SELECT") {
+      var options = input.querySelectorAll("option");
+      for (var i = 0; i < options.length; i++) {
+        if (options[i].hasAttribute("selected")) return options[i].value;
+      }
+      return options.length ? options[0].value : "";
+    }
+    if (typeof input.defaultValue === "string") return input.defaultValue;
+    return input.getAttribute("value") || "";
+  }
+
+  function unsavedDrafts(root) {
+    var kept = {};
+    each(root.querySelectorAll("[data-pipeline-draft]"), function (input) {
+      if (input.value === serverValue(input)) return;
+      kept[input.getAttribute("data-pipeline-draft-key")] = input.value;
+    });
+    return kept;
+  }
+
+  function applyDrafts(root, kept) {
+    each(root.querySelectorAll("[data-pipeline-draft]"), function (input) {
+      var key = input.getAttribute("data-pipeline-draft-key");
+      if (Object.prototype.hasOwnProperty.call(kept, key)) input.value = kept[key];
+    });
+  }
+
+  // Several pickers can share one product: two targets of the same
+  // product each carry a site of their own. A form key alone then does
+  // not say which one was used, so the control's place among the forms
+  // that share the key is noted with it.
+  function formIndex(form) {
+    var key = formKey(form);
+    var index = 0;
+    var found = -1;
+    var forms = document.querySelectorAll("[data-pipeline-save]");
+    for (var i = 0; i < forms.length; i++) {
+      if (formKey(forms[i]) !== key) continue;
+      if (forms[i] === form) { found = index; break; }
+      index++;
+    }
+    return found;
+  }
+
+  // focusSpec notes what the reader pressed, by identity rather than
+  // by node, so the control can be found again in the swapped-in
+  // panel.
+  function focusSpec(form, control) {
+    if (!control) return null;
+    return {
+      form: formKey(form), index: formIndex(form), name: control.name || "", value: control.value || "",
+      unnamed: !control.name, field: control.tagName !== "BUTTON",
+    };
+  }
+
+  function restoreFocus(spec) {
+    if (!spec) return;
+    var matches = [];
+    each(document.querySelectorAll("[data-pipeline-save]"), function (candidate) {
+      if (formKey(candidate) === spec.form) matches.push(candidate);
+    });
+    var form = matches[spec.index] || matches[0];
+    if (!form) return;
+    var target = null;
+    // A choice that saves itself (a site) is not a button: the
+    // control that was used is found by its own name first.
+    if (spec.field && spec.name) {
+      each(form.querySelectorAll("select, input, textarea"), function (field) {
+        if (!target && field.name === spec.name && field.type !== "hidden") target = field;
+      });
+    }
+    if (!target) {
+      each(form.querySelectorAll("button"), function (button) {
+        if (target) return;
+        if (spec.unnamed ? !button.name : (button.name === spec.name && button.value === spec.value)) target = button;
+      });
+    }
+    // An action that no longer applies (a started line has no Start)
+    // hands over to the action that does, so the line keeps a control.
+    if (!target) {
+      each(form.querySelectorAll("button"), function (button) {
+        if (!target && !button.disabled) target = button;
+      });
+    }
+    if (!target) {
+      each(form.querySelectorAll("input, select, textarea"), function (field) {
+        if (!target && field.type !== "hidden" && !field.disabled) target = field;
+      });
+    }
+    if (target && !target.disabled && target.focus) target.focus();
+  }
+
+  // A panel swap rebuilds the rows under the reader: the place they
+  // had scrolled to is kept, so a save never moves the page.
+  function scrollPosition() {
+    try { return window.scrollY || window.pageYOffset || 0; } catch (error) { return 0; }
+  }
+
+  function restoreScroll(y) {
+    try {
+      if (typeof window.scrollTo === "function") window.scrollTo(0, y);
+    } catch (error) { /* the browser keeps its own place */ }
+  }
+
+  // setChoice moves a select to a value the server has just saved,
+  // adding the option when the list on screen does not carry it. The
+  // rendered selection is moved with it, so a later refused save puts
+  // the control back to what was last saved rather than to what the
+  // page first drew.
+  function setChoice(select, value) {
+    var wanted = String(value);
+    var match = null;
+    each(select.querySelectorAll("option"), function (option) {
+      if (option.value === wanted) match = option;
+      option.removeAttribute("selected");
+    });
+    if (!match) {
+      match = document.createElement("option");
+      match.value = wanted;
+      match.textContent = wanted === "0" ? "Automatic" : "Saved site #" + wanted;
+      select.appendChild(match);
+    }
+    match.setAttribute("selected", "");
+    select.value = wanted;
+  }
+
+  // A placeholder (a product whose sites are mixed across its targets,
+  // or whose site is no longer available) is shown, never chosen and
+  // never written into another field: only Automatic and a saved
+  // facility's ID are sites.
+  function isSiteValue(value) {
+    return /^(0|[1-9][0-9]*)$/.test(String(value));
+  }
+
+  // A site chosen in a picker is the whole job's site for that
+  // product, so every field that would post a site for it has to say
+  // what was saved: the override in the panel that came back, and the
+  // target card in the editor, which a panel swap never touches. A
+  // site the reader had typed for that product before the save is
+  // dropped rather than painted back over the change just saved, so
+  // nothing they later save silently reverts it.
+  function applySite(site, drafts) {
+    if (!isSiteValue(site.value)) return;
+    each(document.querySelectorAll(".pipeline-override"), function (form) {
+      if (fieldValue(form, "product_id") !== site.product) return;
+      var select = form.querySelector('[name="facility"]');
+      if (!select) return;
+      delete drafts[select.getAttribute("data-pipeline-draft-key")];
+      setChoice(select, site.value);
+    });
+    each(document.querySelectorAll("[data-pipeline-target]"), function (row) {
+      if (fieldValue(row, "product_id") !== site.product) return;
+      var select = row.querySelector('[name="target_facility"]');
+      if (select) setChoice(select, site.value);
+    });
+  }
+
+  // The queue revision is a 64-bit number, so it is compared and
+  // stepped as a decimal string: never as a Number, which is lossy
+  // past 2^53.
+  function revisionPlusOne(text) {
+    var digits = String(text === null || text === undefined ? "" : text).trim().split("");
+    if (!digits.length || digits.some(function (d) { return d < "0" || d > "9"; })) return null;
+    var carry = 1;
+    for (var i = digits.length - 1; i >= 0 && carry; i--) {
+      var n = digits[i].charCodeAt(0) - 48 + carry;
+      if (n > 9) { n -= 10; carry = 1; } else { carry = 0; }
+      digits[i] = String(n);
+    }
+    if (carry) digits.unshift("1");
+    return digits.join("");
+  }
+
+  // The page to read back, named for the job it belongs to and only
+  // ever same-origin: a saved ID is untrusted input.
+  function jobURL(jobID) {
+    try {
+      var url = new URL(location.href);
+      if (url.origin !== location.origin) return location.href;
+      if (jobID) url.searchParams.set("job", jobID);
+      url.hash = "";
+      return url.href;
+    } catch (error) {
+      return location.href;
+    }
+  }
+
+  // --- saving --------------------------------------------------
+  function clearPlanError(panel) {
+    var notice = panel && panel.querySelector("[data-pipeline-error]");
+    if (notice) notice.remove();
+  }
+
+  function planError(panel, message) {
+    var notice = panel.querySelector("[data-pipeline-error]");
+    if (!notice) {
+      notice = document.createElement("p");
+      notice.setAttribute("role", "alert");
+      notice.className = "err";
+      notice.setAttribute("data-pipeline-error", "");
+      panel.insertBefore(notice, panel.firstChild);
+    }
+    notice.textContent = message;
+  }
+
+  // adopt swaps one region of the fetched page in for the live one.
+  // DOMParser reads a noscript body as markup; those blocks are for a
+  // non-JavaScript load only.
+  function adopt(selector, doc) {
+    var updated = doc.querySelector(selector);
+    var current = document.querySelector(selector);
+    if (!updated || !current) return;
+    each(updated.querySelectorAll("noscript"), function (element) { element.remove(); });
+    current.replaceWith(updated);
+    init(updated);
+  }
+
+  function syncRevision(doc) {
+    var fresh = doc.querySelector('input[name="revision"]');
+    if (!fresh) return;
+    each(document.querySelectorAll('input[name="revision"]'), function (input) { input.value = fresh.value; });
+  }
+
+  function busy(panel, on) {
+    if (on) panel.setAttribute("aria-busy", "true");
+    else panel.removeAttribute("aria-busy");
+    each(panel.querySelectorAll("input, select, button, textarea"), function (item) { item.disabled = on; });
+  }
+
+  // The answer to a save belongs to the panel it was sent from. If the
+  // reader has moved on, or the queue moved on while it was in flight,
+  // nothing is swapped in and no revision field is synced: the reader
+  // is told to reload rather than shown a page that is not theirs.
+  function checkAnswer(doc, panel, jobID, expected) {
+    if (document.querySelector("[data-pipeline-panel]") !== panel) {
+      throw new Error("That answer was for a page you have left. Reload to see the current view.");
+    }
+    var fresh = doc.querySelector("[data-pipeline-panel]");
+    if (!fresh) throw new Error("The updated view could not be loaded. Reload the page.");
+    if (jobID && fieldValue(fresh, "job_id") !== jobID) {
+      throw new Error("That answer was for another job. Reload the page and try again.");
+    }
+    if (expected === null || fieldValue(fresh, "revision") !== expected) {
+      throw new Error("The queue changed while that was saving. Reload the page and try again.");
+    }
+    return fresh;
+  }
+
+  // A save changes server state without navigating. swap.js keeps
+  // fetched pages for a minute and prefetches on hover, so a copy of
+  // this page taken before the save (the reapply preview and its
+  // Cancel link, the tabs, a queue job) would otherwise be painted
+  // back over the saved one, carrying the old revision. The shell's
+  // own event tells it to forget them.
+  function mutated() {
+    if (typeof CustomEvent === "undefined" || !document.dispatchEvent) return;
+    document.dispatchEvent(new CustomEvent("evesynapse:content-mutated"));
+  }
+
+  // A POST that redirects answers with the page itself, so the panel
+  // is read from that answer and no second request is made.
+  function pageBody(response) {
+    if (!response.ok) throw new Error("The change could not be saved. The queue may have changed; reload and try again.");
+    var type = response.headers && response.headers.get ? response.headers.get("Content-Type") || "" : "";
+    if (type.indexOf("text/html") === 0 || response.redirected) return response.text();
+    return null;
+  }
+
+  function save(form, options) {
+    options = options || {};
+    var panel = form.closest("[data-pipeline-panel]");
+    if (!panel || panel.getAttribute("aria-busy") === "true") return;
+    var control = options.control || options.submitter || null;
+    var body = new FormData(form);
+    if (options.action) body.set("action", options.action);
+    else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
+    var kept = filterValues();
+    var disclosures = disclosureState(panel);
+    // The fields the reader typed and has not saved are theirs until
+    // they save them; an explicit save of this form makes the server's
+    // copy the one that is shown.
+    var drafts = unsavedDrafts(panel);
+    var savedKeys = [];
+    each(form.querySelectorAll("[data-pipeline-draft]"), function (input) {
+      savedKeys.push(input.getAttribute("data-pipeline-draft-key"));
+    });
+    var jobID = fieldValue(form, "job_id");
+    var expected = revisionPlusOne(fieldValue(form, "revision"));
+    var spec = focusSpec(form, control);
+    var scrolled = scrollPosition();
+    clearPlanError(panel);
+    busy(panel, true);
+    fetch(form.getAttribute("action") || location.href, {
+      method: "POST",
+      body: new URLSearchParams(body),
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {"Accept": "application/json"}
+    })
+      .then(function (response) {
+        // Anything already fetched by the shell predates this save,
+        // whatever becomes of the read-back below.
+        if (response.ok) mutated();
+        return pageBody(response);
+      })
+      .then(function (html) {
+        if (html !== null) return html;
+        return fetch(jobURL(jobID), {credentials: "same-origin", cache: "no-store", headers: {"Accept": "text/html"}})
+          .then(function (response) {
+            if (!response.ok) throw new Error("The change was saved, but the view could not be reloaded. Reload the page.");
+            return response.text();
+          });
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        checkAnswer(doc, panel, jobID, expected);
+        savedKeys.forEach(function (key) { delete drafts[key]; });
+        adopt("[data-pipeline-panel]", doc);
+        adopt("[data-pipeline-jobs]", doc);
+        syncRevision(doc);
+        if (options.site) applySite(options.site, drafts);
+        keepFilters(kept);
+        applyDrafts(document, drafts);
+        restoreDisclosures(document.querySelector("[data-pipeline-panel]"), disclosures);
+        restoreFocus(spec);
+        restoreScroll(scrolled);
+      })
+      .catch(function (error) {
+        // The panel may already be the swapped-in one; the reader is
+        // told either way, on whatever is on screen. Only the panel
+        // this save disabled is re-enabled.
+        var live = (panel.parentNode ? panel : document.querySelector("[data-pipeline-panel]")) || panel;
+        if (live === panel) busy(panel, false);
+        if (options.revert && options.revert.parentNode) options.revert.checked = !options.revert.checked;
+        // A choice that saves itself shows what is actually stored
+        // when the save is refused, never the choice that was refused.
+        if (options.restore !== undefined && control && control.parentNode) setChoice(control, options.restore);
+        planError(live, error.message);
+        if (control && control.parentNode && !control.disabled && control.focus) control.focus();
+      });
+  }
+
+  // --- delegated behaviour, bound once -------------------------
+  document.addEventListener("input", function (event) {
+    var control = event.target;
+    if (!control.matches || !control.matches("[data-pipeline-draft]")) return;
+    // Last failure's advice is stale once the reader starts again.
+    clearPlanError(control.closest("[data-pipeline-panel]"));
   });
-  updateEmpty();
-  var search = document.querySelector("[data-pipeline-search]");
-  var results = document.querySelector("[data-pipeline-results]");
-  var searchSequence = 0;
-  if (search && results) {
+
+  document.addEventListener("change", function (event) {
+    var control = event.target;
+    if (!control.matches) return;
+    // Science choices only reshape the card or the override; they are
+    // saved with the form the reader submits, never on their own.
+    if (control.matches('[name="product_id"], [name="recipe_id"], [name="recipe_kind"]')) {
+      var typed = control.closest("[data-pipeline-target]");
+      if (typed) {
+        applyKind(typed, fieldValue(typed, "recipe_kind") || "blueprint");
+        lookupRecipe(typed);
+      }
+      return;
+    }
+    if (control.matches('[name="target_science_mode"], [name="target_origin"]')) {
+      var card = control.closest("[data-pipeline-target]");
+      if (card) applyTargetScience(card);
+      return;
+    }
+    if (control.matches('[name="science_mode"], [name="origin"]')) {
+      var override = control.closest(".pipeline-override");
+      if (override) applyOverrideScience(override);
+      return;
+    }
+    // A site is saved the moment it is chosen: it is the whole job's
+    // site for that product, not a draft of one form. A placeholder
+    // (mixed or unavailable) is not a choice and cannot be saved.
+    if (control.matches("[data-pipeline-site-select]")) {
+      var siteForm = control.closest("[data-pipeline-site]");
+      if (!siteForm || !isSiteValue(control.value)) return;
+      save(siteForm, {
+        control: control,
+        restore: serverValue(control),
+        site: { product: fieldValue(siteForm, "product_id"), value: control.value },
+      });
+      return;
+    }
+    if (!control.matches("[data-pipeline-make], [data-pipeline-recipe]")) return;
+    var form = control.closest("[data-pipeline-source]");
+    if (!form) return;
+    var checkbox = form.querySelector("[data-pipeline-make]");
+    if (control.matches("[data-pipeline-recipe]") && !checkbox.checked) return;
+    save(form, {action: checkbox.checked ? "make" : "buy", control: control, revert: control.matches("[data-pipeline-make]") ? control : null});
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches || !form.matches("[data-pipeline-save]")) return;
+    var submitter = event.submitter || document.activeElement;
+    event.preventDefault();
+    // A form whose action is a hidden field has an unnamed button: the
+    // control is still what gets the focus back.
+    save(form, {control: submitter, submitter: submitter && submitter.name ? submitter : null});
+  });
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target.closest) return;
+    var add = target.closest("[data-pipeline-add]");
+    if (add) {
+      var addContainer = add.closest("form").querySelector("[data-pipeline-targets]");
+      var added = blankRow(addContainer) || addRow(addContainer);
+      if (added) {
+        added.hidden = false;
+        added.querySelector("details").open = true;
+        added.querySelector('[name="product_id"]').focus();
+        refreshMoves(addContainer);
+        updateEmpty(addContainer);
+      }
+      return;
+    }
+    var move = target.closest("[data-pipeline-move]");
+    if (move) {
+      var moveContainer = move.closest("[data-pipeline-targets]");
+      moveRow(moveContainer, move.closest("[data-pipeline-target]"), move.getAttribute("data-pipeline-move") === "up" ? -1 : 1, move);
+      return;
+    }
+    var remove = target.closest("[data-pipeline-remove]");
+    if (remove) {
+      var removeContainer = remove.closest("[data-pipeline-targets]");
+      var removed = remove.closest("[data-pipeline-target]");
+      if (removeContainer.children.length > 1) removed.remove();
+      else {
+        clearRow(removed);
+        removed.hidden = true;
+      }
+      refreshMoves(removeContainer);
+      updateEmpty(removeContainer);
+      return;
+    }
+    var pick = target.closest("[data-pipeline-pick]");
+    if (pick) {
+      var pickContainer = document.querySelector("[data-pipeline-targets]");
+      var selected = blankRow(pickContainer) || addRow(pickContainer);
+      if (!selected) return;
+      selected.hidden = false;
+      selected.querySelector('[name="product_id"]').value = pick.dataset.product;
+      selected.querySelector('[name="recipe_id"]').value = pick.dataset.recipe;
+      selected.querySelector('[name="recipe_kind"]').value = pick.dataset.kind;
+      selected.querySelector('[name="target_id"]').value = "";
+      applyKind(selected, pick.dataset.kind);
+      applyInventable(selected, pick.dataset.inventable === "true");
+      selected.querySelector("[data-target-name]").textContent = pick.dataset.name;
+      // A fresh card starts from the copied settings; whatever the
+      // reader types afterwards is theirs.
+      if (Number(pick.dataset.maxRuns) > 0) selected.querySelector("[data-target-runs]").value = pick.dataset.maxRuns;
+      selected.setAttribute("data-target-product", pick.dataset.product);
+      selected.setAttribute("data-target-recipe", pick.dataset.recipe);
+      selected.removeAttribute("data-target-science-unknown");
+      selected.lookupToken = (selected.lookupToken || 0) + 1;
+      var origins = selected.querySelector('[name="target_origin"]');
+      var choices = pickOrigins(pick);
+      if (origins && choices) {
+        origins.replaceChildren();
+        var copied = document.createElement("option");
+        copied.value = "";
+        copied.textContent = "Copied default";
+        origins.appendChild(copied);
+        choices.forEach(function (origin) {
+          var option = document.createElement("option");
+          option.value = String(origin.ID);
+          option.textContent = origin.Name;
+          // Whether the source can be copied decides whether Copy is
+          // offered, so it rides along with the origin itself.
+          if (origin.CanCopy !== undefined && origin.CanCopy !== null) {
+            option.setAttribute("data-can-copy", String(origin.CanCopy));
+          }
+          origins.appendChild(option);
+        });
+        origins.value = "";
+      }
+      applyTargetScience(selected);
+      var icon = selected.querySelector("[data-target-icon]");
+      icon.src = "https://images.evetech.net/types/" + encodeURIComponent(pick.dataset.product) + "/icon?size=32";
+      icon.hidden = false;
+      refreshMoves(pickContainer);
+      updateEmpty(pickContainer);
+      selected.querySelector('[name="runs"]').focus();
+    }
+  });
+
+  // A search answer is either built here (its origins ride in a data
+  // attribute) or rendered by the server, which lists them beside the
+  // button. Either way an origin says whether it can be copied.
+  function pickOrigins(pick) {
+    if (pick.dataset && pick.dataset.origins) {
+      try { return JSON.parse(pick.dataset.origins); } catch (error) { return []; }
+    }
+    var list = pick.parentNode && pick.parentNode.querySelector("[data-pipeline-pick-origins]");
+    if (!list) return [];
+    return Array.prototype.map.call(list.children, function (item) {
+      return {
+        ID: item.getAttribute("data-id"),
+        Name: item.getAttribute("data-name"),
+        CanCopy: item.getAttribute("data-can-copy"),
+      };
+    });
+  }
+
+  // The search box asks the recipe endpoint and rebuilds its own
+  // results; the plain form still submits for a reader without
+  // JavaScript.
+  function wireSearch(root) {
+    var search = root.querySelector("[data-pipeline-search]");
+    var results = root.querySelector("[data-pipeline-results]");
+    if (!search || !results || search.getAttribute(BOUND)) return;
+    search.setAttribute(BOUND, "1");
+    var sequence = 0;
+    // A query too short to search must not leave the last answer on
+    // screen: the results it lists are for a product name that is no
+    // longer in the box.
+    var reset = function () {
+      sequence++;
+      results.replaceChildren();
+      results.hidden = true;
+    };
+    search.addEventListener("input", function () {
+      if (search.querySelector('[name="find"]').value.trim().length < 2) reset();
+    });
     search.addEventListener("submit", function (event) {
       event.preventDefault();
       var query = search.querySelector('[name="find"]').value.trim();
-      if (query.length < 2 || query.length > 120) return;
-      var sequence = ++searchSequence;
+      if (query.length < 2 || query.length > 120) {
+        reset();
+        return;
+      }
+      var mine = ++sequence;
+      var job = search.querySelector('[name="job"]');
       results.hidden = false;
       results.textContent = "Searching…";
-      fetch("/industry/pipelines/search?q=" + encodeURIComponent(query), {headers: {"Accept": "application/json"}})
+      fetch("/industry/pipelines/search?q=" + encodeURIComponent(query) +
+        (job && job.value ? "&job=" + encodeURIComponent(job.value) : ""), {headers: {"Accept": "application/json"}})
         .then(function (response) {
           if (!response.ok) throw new Error("search failed");
           return response.json();
         })
         .then(function (matches) {
-          if (sequence !== searchSequence) return;
+          if (mine !== sequence) return;
           results.replaceChildren();
           if (!matches.length) {
             results.textContent = "No matching recipes found.";
@@ -133,58 +1121,34 @@
             button.dataset.recipe = match.RecipeID;
             button.dataset.name = match.Name;
             button.dataset.inventable = String(match.Inventable);
+            button.dataset.maxRuns = String(match.MaxRuns || 0);
+            button.dataset.origins = JSON.stringify(match.Origins || []);
             row.append(label, button);
             results.appendChild(row);
           });
         })
-        .catch(function () { if (sequence === searchSequence) results.textContent = "Could not search recipes. Try again."; });
+        .catch(function () {
+          if (mine === sequence) results.textContent = "Could not search recipes. Try again.";
+        });
     });
   }
-  document.addEventListener("click", function (event) {
-    var add = event.target.closest("[data-pipeline-add]");
-    if (add) {
-      var row = emptyRow() || addRow();
-      if (row) {
-        row.hidden = false;
-        row.querySelector("details").open = true;
-        row.querySelector('[name="product_id"]').focus();
-        updateEmpty();
-      }
-      return;
-    }
-    var remove = event.target.closest("[data-pipeline-remove]");
-    if (remove) {
-      var target = remove.closest("[data-pipeline-target]");
-      if (targets.children.length > 1) target.remove();
-      else {
-        target.querySelector('[name="product_id"]').value = "";
-        target.querySelector('[name="recipe_id"]').value = "";
-        target.querySelector('[name="target_me"]').value = "";
-        target.querySelector('[name="target_decryptor"]').value = "";
-        target.querySelector("[data-target-decryptor]").hidden = true;
-        var summary = target.querySelector("[data-target-invention-summary]");
-        if (summary) summary.remove();
-        target.querySelector("[data-target-name]").textContent = "Product";
-        target.querySelector("[data-target-icon]").hidden = true;
-      }
-      updateEmpty();
-      return;
-    }
-    var pick = event.target.closest("[data-pipeline-pick]");
-    if (pick) {
-      var selected = emptyRow() || addRow();
-      if (!selected) return;
-      selected.hidden = false;
-      selected.querySelector('[name="product_id"]').value = pick.dataset.product;
-      selected.querySelector('[name="recipe_id"]').value = pick.dataset.recipe;
-      selected.querySelector('[name="recipe_kind"]').value = pick.dataset.kind;
-      selected.querySelector("[data-target-decryptor]").hidden = pick.dataset.inventable !== "true";
-      selected.querySelector("[data-target-name]").textContent = pick.dataset.name;
-      var icon = selected.querySelector("[data-target-icon]");
-      icon.src = "https://images.evetech.net/types/" + encodeURIComponent(pick.dataset.product) + "/icon?size=32";
-      icon.hidden = false;
-      updateEmpty();
-      selected.querySelector('[name="runs"]').focus();
-    }
-  });
+
+  function init(root) {
+    initDurations(root);
+    initFilters(root);
+    initTargets(root);
+    initScience(root);
+    wireSearch(root);
+  }
+
+  // Run for the document as it stands, then for every swap that
+  // brings the page back.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { init(document); });
+  } else {
+    init(document);
+  }
+  if (window.EveSynapseContent && window.EveSynapseContent.onReady) {
+    window.EveSynapseContent.onReady(init);
+  }
 }());

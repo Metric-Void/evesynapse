@@ -1,0 +1,1922 @@
+// Tests for the Pipelines page script in ../static/pipelines.js: the
+// plan's manual progress and job note, the breakdown's make/buy and
+// overrides, the target cards, and the filter boxes.
+//
+// The shipped script runs against a small DOM stub, the pattern the
+// other suites here use; the fixture mirrors the markup
+// templates/pipelines.html renders. Assertions are on what the reader
+// sees and on what the form would post, never on the script's text.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+function hasClass(el, cls) {
+  return String(el.className || "").split(/\s+/).indexOf(cls) >= 0;
+}
+
+function camel(name) {
+  return name.replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); });
+}
+
+function kebab(name) {
+  return String(name).replace(/[A-Z]/g, function (c) { return "-" + c.toLowerCase(); });
+}
+
+class TextNode {
+  constructor(text) {
+    this.tagName = "#TEXT";
+    this._text = String(text);
+    this.parentNode = null;
+  }
+  get textContent() { return this._text; }
+  set textContent(v) { this._text = String(v); }
+  matches() { return false; }
+  closest() { return null; }
+}
+
+class El {
+  constructor(tag, attrs) {
+    this.tagName = String(tag || "div").toUpperCase();
+    this.className = "";
+    this.id = "";
+    this.children = [];
+    this.parentNode = null;
+    this.attrs = {};
+    this._text = "";
+    this.hidden = false;
+    this.value = "";
+    this.checked = false;
+    this.disabled = false;
+    this.readOnly = false;
+    this.type = "";
+    this.open = false;
+    this.dispatched = [];
+    this._listeners = {};
+    const self = this;
+    // dataset is a view of the data-* attributes, as it is in a browser:
+    // script-built controls set it and are found by attribute selector.
+    this.dataset = new Proxy({}, {
+      get: function (_t, key) { return self.attrs["data-" + kebab(key)]; },
+      set: function (_t, key, value) { self.attrs["data-" + kebab(key)] = String(value); return true; },
+      has: function (_t, key) { return Object.prototype.hasOwnProperty.call(self.attrs, "data-" + kebab(key)); },
+    });
+    this.classList = {
+      add(k) { if (!hasClass(self, k)) self.className = (self.className + " " + k).trim(); },
+      remove(k) { self.className = self.className.split(/\s+/).filter(function (x) { return x && x !== k; }).join(" "); },
+      contains(k) { return hasClass(self, k); },
+    };
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) { self.setAttribute(k, attrs[k]); });
+    }
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === "class") this.className = String(v);
+    if (k === "id") this.id = String(v);
+    if (k === "value") this.value = String(v);
+    if (k === "type") this.type = String(v);
+    if (k === "hidden") this.hidden = true;
+    if (k === "checked") this.checked = true;
+    if (k === "disabled") this.disabled = true;
+    if (k.indexOf("data-") === 0) this.dataset[camel(k.slice(5))] = String(v);
+  }
+  getAttribute(k) {
+    if (k === "class") return this.className;
+    if (k === "id") return this.id;
+    return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+  }
+  hasAttribute(k) {
+    if (k === "class") return this.className !== "";
+    return Object.prototype.hasOwnProperty.call(this.attrs, k);
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+    if (k === "class") this.className = "";
+    if (k === "hidden") this.hidden = false;
+  }
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parentNode = null;
+    this.children = [];
+    this._text = "";
+    for (const node of nodes) this.appendChild(node);
+  }
+  get name() { return this.attrs.name || ""; }
+  set name(v) { this.attrs.name = String(v); }
+  // As in a browser: what the render put in the attribute, which a
+  // later .value assignment does not change.
+  get defaultValue() {
+    return Object.prototype.hasOwnProperty.call(this.attrs, "value") ? this.attrs.value : "";
+  }
+  get textContent() {
+    let out = this._text;
+    for (const child of this.children) out += child.textContent;
+    return out;
+  }
+  set textContent(v) {
+    for (const child of this.children) child.parentNode = null;
+    this.children = [];
+    this._text = String(v === null || v === undefined ? "" : v);
+  }
+  focus() { this.focused = true; }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  append(...nodes) { for (const node of nodes) this.appendChild(node); }
+  insertBefore(node, ref) {
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    const at = ref ? this.children.indexOf(ref) : -1;
+    if (at < 0) this.children.push(node);
+    else this.children.splice(at, 0, node);
+    return node;
+  }
+  removeChild(child) {
+    const at = this.children.indexOf(child);
+    if (at >= 0) this.children.splice(at, 1);
+    child.parentNode = null;
+    return child;
+  }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  // Records what the script told the shell, and runs the listeners
+  // swap.js-style code would have bound for it.
+  dispatchEvent(event) {
+    this.dispatched.push(event.type);
+    for (const entry of (this._listeners && this._listeners[event.type]) || []) entry.fn(event);
+    return true;
+  }
+  replaceWith(node) {
+    if (!this.parentNode) return;
+    const parent = this.parentNode;
+    const at = parent.children.indexOf(this);
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = parent;
+    parent.children.splice(at, 1, node);
+    this.parentNode = null;
+  }
+  cloneNode(deep) {
+    const copy = new El(this.tagName);
+    copy.className = this.className;
+    copy.id = this.id;
+    copy.attrs = Object.assign({}, this.attrs);
+    copy.hidden = this.hidden;
+    copy.value = this.value;
+    copy.checked = this.checked;
+    copy.disabled = this.disabled;
+    copy.readOnly = this.readOnly;
+    copy.type = this.type;
+    copy.open = this.open;
+    copy._text = this._text;
+    if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
+    return copy;
+  }
+  addEventListener(type, fn, capture) {
+    (this._listeners[type] = this._listeners[type] || []).push({ fn: fn, capture: !!capture });
+  }
+  matches(sel) {
+    return String(sel).split(",").some(function (part) { return this._matchOne(part.trim()); }, this);
+  }
+  _matchOne(part) {
+    const tag = part.match(/^([a-zA-Z][a-zA-Z0-9-]*)/);
+    if (tag && this.tagName !== tag[1].toUpperCase()) return false;
+    for (const cls of part.matchAll(/\.([A-Za-z0-9_-]+)/g)) {
+      if (!hasClass(this, cls[1])) return false;
+    }
+    for (const attr of part.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!this.hasAttribute(attr[1])) return false;
+      if (attr[2] !== undefined && this.getAttribute(attr[1]) !== attr[2]) return false;
+    }
+    return true;
+  }
+  closest(sel) {
+    for (let cur = this; cur; cur = cur.parentNode) {
+      if (cur.matches && cur.matches(sel)) return cur;
+    }
+    return null;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.matches && child.matches(sel)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
+}
+
+class Doc extends El {
+  constructor() {
+    super("document");
+    this.readyState = "complete";
+    this.createElement = function (tag) { return new El(tag); };
+    this.createTextNode = function (text) { return new TextNode(text); };
+  }
+}
+
+// A FormData over a stub form: every named control the form holds,
+// unchecked boxes and disabled controls left out, as the browser's is.
+class StubFormData {
+  constructor(form) {
+    this.pairs = [];
+    if (!form) return;
+    for (const control of form.querySelectorAll("input, select, textarea")) {
+      if (!control.name || control.disabled) continue;
+      if (control.type === "checkbox" && !control.checked) continue;
+      this.pairs.push([control.name, control.value]);
+    }
+  }
+  get(name) {
+    const hit = this.pairs.find(function (pair) { return pair[0] === name; });
+    return hit ? hit[1] : null;
+  }
+  set(name, value) {
+    const hit = this.pairs.find(function (pair) { return pair[0] === name; });
+    if (hit) hit[1] = String(value);
+    else this.pairs.push([name, String(value)]);
+  }
+  [Symbol.iterator]() { return this.pairs[Symbol.iterator](); }
+}
+
+function dispatch(target, type, init) {
+  const event = {
+    type: type,
+    target: target,
+    submitter: null,
+    defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true; },
+  };
+  Object.assign(event, init || {});
+  const path = [];
+  for (let cur = target; cur; cur = cur.parentNode) path.push(cur);
+  for (const node of path.slice(1).reverse()) {
+    for (const entry of (node._listeners && node._listeners[type]) || []) if (entry.capture) entry.fn(event);
+  }
+  for (const entry of (target._listeners && target._listeners[type]) || []) if (entry.capture) entry.fn(event);
+  for (const entry of (target._listeners && target._listeners[type]) || []) if (!entry.capture) entry.fn(event);
+  for (const node of path.slice(1)) {
+    for (const entry of (node._listeners && node._listeners[type]) || []) if (!entry.capture) entry.fn(event);
+  }
+  return event;
+}
+
+function field(name, value, attrs) {
+  const input = new El("input", Object.assign({ name: name, value: value === undefined ? "" : String(value) }, attrs || {}));
+  input.name = name;
+  return input;
+}
+
+function select(name, value, options) {
+  const box = new El("select", { name: name });
+  (options || [["", "Copied default"]]).forEach(function (entry) {
+    const option = new El("option");
+    option.value = String(entry[0]);
+    option.textContent = entry[1];
+    if (String(entry[0]) === String(value === undefined ? "" : value)) option.setAttribute("selected", "");
+    box.appendChild(option);
+  });
+  box.value = String(value === undefined ? "" : value);
+  return box;
+}
+
+function targetCard(opts) {
+  opts = opts || {};
+  const row = new El("fieldset", {
+    class: "pipeline-target", "data-pipeline-target": "", "data-target-kind": opts.kind || "blueprint",
+    "data-target-inventable": String(!!opts.inventable),
+    "data-target-product": opts.product || "", "data-target-recipe": opts.recipe || "",
+  });
+  if (opts.id) row.setAttribute("id", "pipeline-target-" + opts.id);
+  const legend = new El("legend");
+  const icon = new El("img", { "data-target-icon": "" });
+  icon.hidden = !opts.product;
+  const name = new El("span", { "data-target-name": "" });
+  name.textContent = opts.name || "Product";
+  legend.append(icon, name);
+
+  const id = field("target_id", opts.id || "");
+  const runs = field("runs", opts.runs || "1", { type: "number", "data-target-runs": "" });
+  const lines = field("lines", opts.lines || "1", { type: "number" });
+
+  const meLabel = new El("label", { "data-target-efficiency": "" });
+  meLabel.append(field("target_me", opts.me || "", { type: "number" }));
+  const teLabel = new El("label", { "data-target-efficiency": "" });
+  teLabel.append(field("target_te", opts.te || "", { type: "number" }));
+  const fixedNote = new El("p", { class: "muted pipeline-target-fixed", "data-target-fixed": "" });
+  fixedNote.hidden = true;
+
+  const facilityLabel = new El("label");
+  const facility = select("target_facility", opts.facility || "", [["", "Copied default"], ["0", "Automatic"], ["42", "Raitaru"]]);
+  facilityLabel.appendChild(facility);
+  const noSiteNote = new El("p", { class: "muted", "data-target-nofacility": "" });
+  noSiteNote.hidden = true;
+  const decryptorLabel = new El("label", { "data-target-decryptor": "" });
+  decryptorLabel.hidden = !opts.inventable;
+  const decryptor = select("target_decryptor", opts.decryptor || "", [["", "Copied default"], ["0", "No decryptor"], ["34201", "Accelerant"]]);
+  decryptorLabel.appendChild(decryptor);
+  const originLabel = new El("label", { "data-target-origin": "" });
+  originLabel.hidden = !opts.inventable;
+  const origin = new El("select", { name: "target_origin" });
+  const copied = new El("option");
+  copied.value = "";
+  copied.textContent = "Copied default";
+  origin.appendChild(copied);
+  (opts.origins || [{ ID: "30752", Name: "Intact Relic", CanCopy: true }]).forEach(function (entry) {
+    const option = new El("option");
+    option.value = String(entry.ID);
+    option.textContent = entry.Name;
+    if (entry.CanCopy !== undefined) option.setAttribute("data-can-copy", String(entry.CanCopy));
+    origin.appendChild(option);
+  });
+  origin.value = opts.origin || "";
+  originLabel.appendChild(origin);
+
+  const scienceLabel = new El("label", { "data-target-science": "" });
+  scienceLabel.hidden = !opts.inventable;
+  const science = select("target_science_mode", opts.scienceMode || "", [
+    ["", "Automatic (invent when unambiguous)"],
+    ["existing", "Already have copies"],
+    ["invent", "Invent from input BPC runs or relic"],
+    ["copy", "Copy the source original, then invent"],
+  ]);
+  scienceLabel.appendChild(science);
+  const scienceNote = new El("p", { class: "muted pipeline-science-note", "data-target-science-note": "", hidden: "" });
+
+  const tools = new El("div", { class: "pipeline-target-tools" });
+  const moves = new El("span", { class: "pipeline-target-moves", "data-pipeline-moves": "", hidden: "" });
+  const up = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-move": "up" });
+  const down = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-move": "down" });
+  moves.append(up, down);
+  const remove = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-remove": "" });
+  tools.append(moves, remove);
+
+  const details = new El("details", { class: "pipeline-target-recipe" });
+  const product = field("product_id", opts.product || "", { type: "number" });
+  const kind = select("recipe_kind", opts.kind || "blueprint");
+  const recipe = field("recipe_id", opts.recipe || "", { type: "number" });
+  details.append(product, kind, recipe);
+
+  row.append(legend, id, runs, lines, meLabel, teLabel, fixedNote, facilityLabel, noSiteNote,
+    decryptorLabel, originLabel, scienceLabel, scienceNote, tools, details);
+  return {
+    row: row, product: product, recipe: recipe, id: id, runs: runs, meLabel: meLabel, teLabel: teLabel,
+    fixedNote: fixedNote, facility: facility, facilityLabel: facilityLabel, noSiteNote: noSiteNote,
+    kind: kind, decryptor: decryptor, decryptorLabel: decryptorLabel, originLabel: originLabel, origin: origin,
+    scienceLabel: scienceLabel, science: science, scienceNote: scienceNote,
+    up: up, down: down, remove: remove, details: details,
+  };
+}
+
+// One site picker, as the shared template renders it: a form of its
+// own that posts the whole job's site for one product. A product whose
+// sites cannot be reduced to one renders a placeholder that is shown
+// and cannot be picked.
+function sitePicker(opts) {
+  const form = new El("form", {
+    method: "post", class: "pipeline-site-picker",
+    "data-pipeline-save": "", "data-pipeline-site": "",
+    "data-pipeline-form-key": "site:" + opts.product,
+  });
+  form.append(
+    field("revision", opts.revision),
+    field("job_id", opts.jobID),
+    field("view", opts.view || "plan"),
+    field("product_id", opts.product),
+    field("action", "site")
+  );
+  const box = select("facility", opts.selected === undefined ? "0" : opts.selected,
+    [["0", "Automatic"]].concat(opts.options || [["42", "Raitaru"]]));
+  if (opts.placeholder) {
+    const held = new El("option", { value: opts.placeholder[0], selected: "", disabled: "" });
+    held.value = opts.placeholder[0];
+    held.textContent = opts.placeholder[1];
+    box.insertBefore(held, box.children[0]);
+    box.value = opts.placeholder[0];
+  }
+  box.setAttribute("data-pipeline-site-select", "");
+  form.appendChild(box);
+  return { form: form, select: box };
+}
+
+function lineRow(opts) {
+  const row = new El("tr", { class: "pipeline-line" });
+  row.setAttribute("data-search", opts.name + " " + opts.status + " " + (opts.site || ""));
+  const name = new El("td");
+  const label = new El("span", { class: "pipeline-line-name" });
+  label.textContent = opts.name;
+  name.appendChild(label);
+  const seconds = new El("td");
+  const figure = new El("span", { "data-pipeline-seconds": String(opts.seconds) });
+  figure.textContent = opts.seconds + " s";
+  seconds.appendChild(figure);
+  const siteCell = new El("td");
+  const site = sitePicker({
+    product: opts.product, revision: opts.revision, jobID: opts.jobID, view: "plan",
+    selected: opts.siteSelected === undefined ? "0" : opts.siteSelected,
+  });
+  siteCell.appendChild(site.form);
+  const status = new El("td");
+  status.appendChild(new El("span", { class: "pipeline-status is-" + opts.status }));
+  const actions = new El("td");
+  const form = new El("form", {
+    method: "post", class: "pipeline-line-form",
+    "data-pipeline-save": "", "data-pipeline-line": "",
+  });
+  form.append(
+    field("revision", opts.revision),
+    field("job_id", opts.jobID),
+    field("view", "plan"),
+    field("action", "line"),
+    field("step_key", opts.stepKey),
+    field("line_key", opts.lineKey),
+    field("signature", opts.signature || "sig")
+  );
+  const buttons = new El("span", { class: "pipeline-line-actions" });
+  const start = new El("button", { name: "line_action", value: "start" });
+  const finish = new El("button", { name: "line_action", value: "finish" });
+  const reset = new El("button", { name: "line_action", value: "reset" });
+  buttons.append(start, finish, reset);
+  form.appendChild(buttons);
+  actions.appendChild(form);
+  row.append(name, seconds, siteCell, status, actions);
+  return { row: row, form: form, start: start, finish: finish, reset: reset, figure: figure, site: site };
+}
+
+function buildPage(doc, opts) {
+  opts = opts || {};
+  const revision = opts.revision || "5";
+  const jobID = opts.jobID || "1";
+  const page = new El("div", { class: "l-page pipeline-page" });
+  doc.appendChild(page);
+
+  const queue = new El("aside", { class: "l-panel pipeline-queue", "data-pipeline-filter-scope": "" });
+  const queueFilter = new El("input", { type: "search", "data-pipeline-filter": "queue" });
+  queueFilter.value = "";
+  queue.appendChild(queueFilter);
+  const list = new El("ol", { class: "pipeline-jobs", "data-pipeline-jobs": "" });
+  ["Fleet hulls", "Capital parts"].forEach(function (name, index) {
+    const item = new El("li", { class: "pipeline-job" });
+    item.setAttribute("data-search", name + " build new");
+    const link = new El("a", { href: "/industry/pipelines/?job=" + (index + 1) });
+    const strong = new El("strong");
+    strong.textContent = name;
+    link.appendChild(strong);
+    item.appendChild(link);
+    list.appendChild(item);
+  });
+  queue.appendChild(list);
+  const queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+  queue.appendChild(queueNone);
+  page.appendChild(queue);
+
+  const panel = new El("section", {
+    class: opts.view === "breakdown" ? "l-panel pipeline-breakdown" : "l-panel pipeline-plan",
+    "data-pipeline-panel": "", "data-pipeline-filter-scope": "",
+  });
+  const filter = new El("input", { type: "search", "data-pipeline-filter": opts.view === "breakdown" ? "steps" : "lines" });
+  filter.value = "";
+  panel.appendChild(filter);
+
+  const built = {
+    page: page, queue: queue, queueFilter: queueFilter, list: list, queueNone: queueNone,
+    panel: panel, filter: filter, revision: revision, jobID: jobID,
+  };
+
+  if (opts.view === "breakdown") {
+    const step = new El("li", { class: "pipeline-step" });
+    step.setAttribute("data-search", "Example component blueprint make");
+    const card = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:mid:93001" });
+    card.open = true;
+    const overrides = new El("details", { class: "pipeline-overrides", "data-pipeline-disclosure": "overrides:mid:93001" });
+    overrides.open = false;
+    const override = new El("form", {
+      method: "post", class: "pipeline-override", id: "pipeline-override-93001",
+      "data-pipeline-save": "", "data-pipeline-form-key": "override:93001",
+      "data-override-step": "intermediate:93001", "data-override-inventable": "true",
+    });
+    override.append(
+      field("revision", revision),
+      field("job_id", jobID),
+      field("view", "breakdown"),
+      field("action", "override"),
+      field("target_id", "0"),
+      field("product_id", "93001")
+    );
+    const me = field("me", "", { type: "number", "data-pipeline-draft": "", "data-pipeline-draft-key": "override:93001:me" });
+    const te = field("te", "", { type: "number", "data-pipeline-draft": "", "data-pipeline-draft-key": "override:93001:te" });
+    const maxRuns = field("max_runs", "", { type: "number", "data-pipeline-draft": "", "data-pipeline-draft-key": "override:93001:max_runs" });
+    const draft = { "data-pipeline-draft": "" };
+    const facility = select("facility", "", [["", "Copied default"], ["0", "Automatic"], ["42", "Raitaru"]]);
+    facility.setAttribute("data-pipeline-draft", "");
+    facility.setAttribute("data-pipeline-draft-key", "override:93001:facility");
+    const decryptor = select("decryptor", "", [["", "Copied default"], ["0", "No decryptor"]]);
+    decryptor.setAttribute("data-pipeline-draft", "");
+    decryptor.setAttribute("data-pipeline-draft-key", "override:93001:decryptor");
+    const decryptorLabel = new El("label", { "data-override-decryptor": "" });
+    decryptorLabel.appendChild(decryptor);
+    const origin = new El("select", { name: "origin" });
+    const originCopied = new El("option");
+    originCopied.value = "";
+    originCopied.textContent = "Copied default";
+    origin.appendChild(originCopied);
+    const relic = new El("option");
+    relic.value = "30752";
+    relic.textContent = "Intact Relic";
+    relic.setAttribute("data-can-copy", "true");
+    origin.appendChild(relic);
+    const wreck = new El("option");
+    wreck.value = "30754";
+    wreck.textContent = "Wrecked Relic";
+    wreck.setAttribute("data-can-copy", "false");
+    origin.appendChild(wreck);
+    origin.value = "";
+    origin.setAttribute("data-pipeline-draft", "");
+    origin.setAttribute("data-pipeline-draft-key", "override:93001:origin");
+    const originLabel = new El("label", { "data-override-origin": "" });
+    originLabel.appendChild(origin);
+    const scienceLabel = new El("label", { "data-override-science": "" });
+    const science = select("science_mode", "", [
+      ["", "Automatic (invent when unambiguous)"],
+      ["existing", "Already have copies"],
+      ["invent", "Invent from input BPC runs or relic"],
+      ["copy", "Copy the source original, then invent"],
+    ]);
+    science.setAttribute("data-pipeline-draft", "");
+    science.setAttribute("data-pipeline-draft-key", "override:93001:science_mode");
+    scienceLabel.appendChild(science);
+    const scienceNote = new El("p", { class: "muted pipeline-science-note", "data-override-science-note": "", hidden: "" });
+    const save = new El("button", { class: "btn btn-quiet" });
+    override.append(me, te, maxRuns, facility, decryptorLabel, originLabel, scienceLabel, scienceNote, save);
+    const source = new El("form", {
+      method: "post", class: "pipeline-source",
+      "data-pipeline-save": "", "data-pipeline-source": "", "data-pipeline-form-key": "source:93001",
+    });
+    source.append(
+      field("revision", revision),
+      field("job_id", jobID),
+      field("view", "breakdown"),
+      field("product_id", "93001"),
+      field("recipe", "blueprint:91002")
+    );
+    const make = new El("input", { type: "checkbox", "data-pipeline-make": "" });
+    make.type = "checkbox";
+    const resetChoice = new El("button", { name: "action", value: "reset_choice", class: "btn btn-quiet" });
+    source.append(make, resetChoice);
+    card.appendChild(override);
+    overrides.appendChild(source);
+    step.append(card, overrides);
+    const steps = new El("ol", { class: "pipeline-steps" });
+    steps.appendChild(step);
+    // The Sources table carries the same picker, one per product row.
+    const sourceRow = new El("tr", { id: "pipeline-source-93001" });
+    const siteCell = new El("td");
+    const site = sitePicker({ product: "93001", revision: revision, jobID: jobID, view: "breakdown", selected: "0" });
+    siteCell.appendChild(site.form);
+    sourceRow.appendChild(siteCell);
+    const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+    panel.append(sourceRow, steps, none);
+    Object.assign(built, {
+      step: step, card: card, overrides: overrides, override: override, me: me, te: te, maxRuns: maxRuns, facility: facility,
+      decryptor: decryptor, origin: origin, overrideSave: save,
+      decryptorLabel: decryptorLabel, originLabel: originLabel, scienceLabel: scienceLabel,
+      science: science, scienceNote: scienceNote,
+      source: source, make: make, resetChoice: resetChoice, panelNone: none, site: site,
+    });
+  } else {
+    const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID });
+    const second = lineRow({ name: "Jaguar", status: "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita" });
+    const note = new El("form", {
+      method: "post", class: "pipeline-job-note",
+      "data-pipeline-save": "", "data-pipeline-form-key": "job-note",
+    });
+    note.append(
+      field("revision", revision),
+      field("job_id", jobID),
+      field("view", "plan"),
+      field("action", "job_note")
+    );
+    const noteBox = new El("textarea", {
+      name: "job_note", "data-pipeline-draft": "", "data-pipeline-draft-key": "job-note", value: opts.jobNote || "",
+    });
+    noteBox.name = "job_note";
+    const noteButton = new El("button", { class: "btn btn-quiet" });
+    note.append(noteBox, noteButton);
+    const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+    // The page renders the Plan table as one tbody per group, each
+    // with its own header row, and each line searching under its
+    // group's name.
+    const table = new El("table", { class: "mk-table pipeline-lines" });
+    const group = function (label, rows) {
+      const body = new El("tbody", { class: "pipeline-group", "data-pipeline-group": "" });
+      const head = new El("tr", { class: "pipeline-group-head", "data-pipeline-group-head": "" });
+      const th = new El("th", { scope: "rowgroup", colspan: "7" });
+      th.textContent = label;
+      head.appendChild(th);
+      body.appendChild(head);
+      rows.forEach(function (row) {
+        row.setAttribute("data-search", (row.getAttribute("data-search") || "") + " " + label);
+        body.appendChild(row);
+      });
+      table.appendChild(body);
+      return body;
+    };
+    group("Final assembly", [first.row]);
+    group("Intermediates", [second.row]);
+    panel.append(table, note, none);
+    Object.assign(built, {
+      first: first, second: second, note: note, noteBox: noteBox, noteButton: noteButton, panelNone: none,
+      groups: Array.prototype.slice.call(table.children),
+    });
+  }
+  page.appendChild(panel);
+
+  if (opts.scienceLink) {
+    const link = new El("a", {
+      class: "pipeline-science-edit", href: "#pipeline-targets", "data-science-edit": "",
+      "data-step-key": opts.scienceLink.stepKey,
+      "data-product": opts.scienceLink.product, "data-recipe": opts.scienceLink.recipe,
+    });
+    panel.appendChild(link);
+    built.scienceLink = link;
+  }
+
+  const editor = new El("section", { class: "l-panel pipeline-editor" });
+  const add = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-add": "" });
+  const empty = new El("p", { class: "muted", "data-pipeline-empty": "" });
+  const container = new El("div", { class: "pipeline-targets", "data-pipeline-targets": "" });
+  const cards = (opts.cards || [
+    { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", inventable: true },
+    { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1" },
+  ]).map(function (card) {
+    const card2 = targetCard(card);
+    container.appendChild(card2.row);
+    return card2;
+  });
+  const form = new El("form", { method: "post", class: "pipeline-form" });
+  form.append(add, empty, container);
+  const search = new El("form", { method: "get", class: "pipeline-search", "data-pipeline-search": "" });
+  search.appendChild(field("job", ""));
+  search.appendChild(field("find", ""));
+  const results = new El("div", { class: "pipeline-results", "data-pipeline-results": "" });
+  results.hidden = true;
+  editor.append(search, results, form);
+  page.appendChild(editor);
+
+  Object.assign(built, {
+    container: container, cards: cards, add: add, empty: empty, search: search, results: results,
+  });
+  return built;
+}
+
+function install(opts) {
+  opts = opts || {};
+  const doc = new Doc();
+  const built = buildPage(doc, opts);
+  const net = { requests: [] };
+
+  global.document = doc;
+  global.window = { location: { href: "https://eve.test/industry/pipelines/?job=1&view=" + (opts.view || "plan"), origin: "https://eve.test" } };
+  global.location = global.window.location;
+  global.FormData = StubFormData;
+  if (typeof global.CustomEvent === "undefined") {
+    global.CustomEvent = function (type, init) { this.type = type; this.detail = init && init.detail; };
+  }
+  global.DOMParser = class {
+    parseFromString() { return opts.next || doc; }
+  };
+  global.fetch = function (url, init) {
+    const request = { url: url, init: init, resolve: null, reject: null };
+    request.promise = new Promise(function (resolve, reject) {
+      request.resolve = resolve;
+      request.reject = reject;
+    });
+    net.requests.push(request);
+    return request.promise;
+  };
+
+  const path = require.resolve("../static/pipelines.js");
+  delete require.cache[path];
+  require(path);
+
+  return Object.assign(built, { doc: doc, net: net });
+}
+
+function flush() {
+  return new Promise(function (resolve) { setImmediate(function () { setImmediate(resolve); }); });
+}
+
+function okResponse(body, ctype) {
+  return {
+    ok: true,
+    redirected: false,
+    headers: {
+      get(name) { return String(name).toLowerCase() === "content-type" ? (ctype || "text/html") : null; },
+    },
+    text() { return Promise.resolve(body || ""); },
+    json() { return Promise.resolve(body); },
+  };
+}
+
+function failResponse() {
+  return { ok: false, status: 400, text() { return Promise.resolve(""); } };
+}
+
+function bodyOf(request) {
+  return new URLSearchParams(request.init.body.toString());
+}
+
+function values(root) {
+  return root.querySelectorAll('input[name="revision"]').map(function (input) { return input.value; });
+}
+
+test("the plan's own figures are written in the reader's words", function () {
+  const env = install();
+  assert.equal(env.first.figure.textContent, "1 h", "a one-hour line reads as an hour");
+  assert.equal(env.second.figure.textContent, "1 h 30 m", "half an hour is not dropped");
+});
+
+test("each filter box hides the rows that miss and says so when nothing is left", function () {
+  const env = install();
+  env.queueFilter.value = "nothing here";
+  dispatch(env.queueFilter, "input");
+  assert.equal(env.queueNone.hidden, false, "an empty queue list is not an empty queue");
+  env.queueFilter.value = "fleet";
+  dispatch(env.queueFilter, "input");
+  assert.equal(env.queueNone.hidden, true);
+
+  env.filter.value = "jaguar";
+  dispatch(env.filter, "input");
+  assert.deepEqual([env.first.row.hidden, env.second.row.hidden], [true, false]);
+  env.filter.value = "nothing here";
+  dispatch(env.filter, "input");
+  assert.equal(env.panelNone.hidden, false, "an empty plan list is not an empty plan");
+});
+
+test("the breakdown filters its steps", function () {
+  const env = install({ view: "breakdown" });
+  env.filter.value = "nothing here";
+  dispatch(env.filter, "input");
+  assert.equal(env.step.hidden, true);
+  assert.equal(env.panelNone.hidden, false);
+  env.filter.value = "";
+  dispatch(env.filter, "input");
+  assert.equal(env.step.hidden, false);
+});
+
+test("ticking Make posts the source form and swaps the breakdown and the queue in", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  fresh.panel.setAttribute("data-fresh", "1");
+  const env = install({ view: "breakdown", next: next });
+
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  assert.equal(env.net.requests.length, 1, "the change is saved at once");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "make");
+  assert.equal(posted.get("product_id"), "93001");
+  assert.equal(posted.get("recipe"), "blueprint:91002");
+  assert.equal(posted.get("view"), "breakdown", "the view the reader is on is what is saved");
+  assert.equal(env.panel.getAttribute("aria-busy"), "true", "the panel waits for the answer");
+
+  env.net.requests[0].resolve(okResponse('{"revision":6}', "application/json"));
+  await flush();
+  assert.equal(env.net.requests[1].url, "https://eve.test/industry/pipelines/?job=1&view=breakdown",
+    "the read-back names the job explicitly, keeps the view and stays same-origin");
+  env.net.requests[1].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-panel]").getAttribute("data-fresh"), "1",
+    "the breakdown is the freshly rendered one");
+  assert.equal(document.querySelector("[data-pipeline-jobs]"), fresh.list,
+    "the queue summary beside it is swapped in too");
+  assert.equal(document.querySelector('input[name="revision"]').value, "6",
+    "every revision field on the page carries the new document's value");
+});
+
+test("resetting a source choice posts the product it applies to", function () {
+  const env = install({ view: "breakdown" });
+  const event = dispatch(env.source, "submit", { submitter: env.resetChoice });
+  assert.equal(event.defaultPrevented, true, "the form is posted here, not by the browser");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "reset_choice");
+  assert.equal(posted.get("product_id"), "93001");
+});
+
+test("an override posts every value, blanks included", function () {
+  const env = install({ view: "breakdown" });
+  env.me.value = "8";
+  env.maxRuns.value = "4";
+  env.facility.value = "0";
+  dispatch(env.override, "submit", { submitter: env.overrideSave });
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "override");
+  assert.equal(posted.get("target_id"), "0");
+  assert.equal(posted.get("product_id"), "93001");
+  assert.equal(posted.get("me"), "8");
+  assert.equal(posted.get("te"), "", "a blank resets to the copied default");
+  assert.equal(posted.get("max_runs"), "4");
+  assert.equal(posted.get("facility"), "0", "facility 0 is automatic");
+  assert.equal(posted.get("decryptor"), "");
+  assert.equal(posted.get("origin"), "");
+});
+
+test("a line action posts the saved keys and the pressed button", function () {
+  const env = install();
+  const event = dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  assert.equal(event.defaultPrevented, true, "the form is posted here, not by the browser");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "line");
+  assert.equal(posted.get("job_id"), "1");
+  assert.equal(posted.get("step_key"), "root:587");
+  assert.equal(posted.get("line_key"), "step");
+  assert.equal(posted.get("signature"), "sig");
+  assert.equal(posted.get("revision"), "5");
+  assert.equal(posted.get("line_action"), "finish", "the button that was pressed decides the action");
+  assert.equal(posted.get("note"), null, "a line carries no note of its own");
+});
+
+test("the job note is saved with the job and the saved copy is what shows", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6", jobNote: "stored by the server" });
+  const env = install({ next: next });
+
+  env.noteBox.value = "typed";
+  dispatch(env.noteBox, "input");
+  const event = dispatch(env.note, "submit", { submitter: env.noteButton });
+  assert.equal(event.defaultPrevented, true);
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "job_note");
+  assert.equal(posted.get("job_note"), "typed");
+
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+  assert.equal(fresh.noteBox.value, "stored by the server",
+    "an explicitly saved note is not overwritten by the draft it was typed into");
+  assert.equal(fresh.noteButton.focused, true, "the focus returns to the control that was pressed");
+});
+
+test("an unsaved field survives a swap, and an untouched one takes the server's value", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  fresh.me.value = "server me";
+  fresh.te.value = "server te";
+  const env = install({ view: "breakdown", next: next });
+
+  env.me.value = "typed me";
+  dispatch(env.me, "input");
+  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const fields = document.querySelectorAll("[data-pipeline-draft]");
+  assert.equal(fields[0].value, "typed me", "the field the reader changed is not thrown away");
+  assert.equal(fields[1].value, "server te", "the one they left alone shows what the server rendered");
+});
+
+test("an override choice survives a swap, and an untouched one takes the server's", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  fresh.decryptor.value = "0"; // what the server renders for the one the reader left alone
+  const env = install({ view: "breakdown", next: next });
+
+  env.facility.value = "42";
+  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const sided = document.querySelectorAll("[data-pipeline-draft]");
+  const facility = sided.filter(function (el) { return el.name === "facility"; })[0];
+  const decryptor = sided.filter(function (el) { return el.name === "decryptor"; })[0];
+  assert.equal(facility.value, "42", "a choice the reader made is not thrown away with the old rows");
+  assert.equal(decryptor.value, "0", "and the one they left alone shows what the server rendered");
+});
+
+test("a pick for a recipe that cannot be invented shows no invention controls", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true }] });
+  const pick = new El("button", {
+    type: "button",
+    "data-pipeline-pick": "",
+    "data-product": "92001",
+    "data-kind": "blueprint",
+    "data-recipe": "91003",
+    "data-name": "Plain blueprint",
+    "data-inventable": "false",
+    "data-max-runs": "0",
+  });
+  env.page.appendChild(pick);
+  dispatch(pick, "click");
+
+  const added = env.container.children[1];
+  assert.equal(added.querySelector("[data-target-decryptor]").hidden, true, "no decryptor for a recipe that cannot be invented");
+  assert.equal(added.querySelector("[data-target-origin]").hidden, true, "and no origin either");
+  assert.equal(added.querySelector('[name="runs"]').value, "1", "a cap of zero leaves the card's own runs alone");
+});
+
+test("a pick that has no production site says so instead of offering one", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter" }] });
+  const pick = new El("button", {
+    type: "button",
+    "data-pipeline-pick": "",
+    "data-product": "2268",
+    "data-kind": "planetary",
+    "data-recipe": "65",
+    "data-name": "Superconductors",
+    "data-inventable": "false",
+  });
+  env.page.appendChild(pick);
+  dispatch(pick, "click");
+
+  const added = env.container.children[1];
+  assert.equal(added.querySelector('[name="target_facility"]').parentNode.hidden, true, "no site to choose");
+  assert.equal(added.querySelector("[data-target-nofacility]").hidden, false, "and the card says why");
+});
+
+test("a server-rendered match carries its origins beside the button", function () {
+  const env = install();
+  const list = new El("ul", { class: "pipeline-pick-origins", "data-pipeline-pick-origins": "", hidden: "" });
+  const relic = new El("li", { "data-id": "30752", "data-name": "Intact Relic" });
+  list.appendChild(relic);
+  const holder = new El("div");
+  const pick = new El("button", {
+    type: "button",
+    "data-pipeline-pick": "",
+    "data-product": "11400",
+    "data-kind": "blueprint",
+    "data-recipe": "11401",
+    "data-name": "Jaguar",
+    "data-inventable": "true",
+    "data-max-runs": "12",
+  });
+  holder.append(pick, list);
+  env.page.appendChild(holder);
+
+  dispatch(pick, "click");
+  const added = env.container.children[2];
+  assert.equal(added.querySelector('[name="target_origin"]').children.length, 2);
+  assert.equal(added.querySelector('[name="target_origin"]').children[1].value, "30752");
+  assert.equal(added.querySelector('[name="runs"]').value, "12");
+});
+
+test("a save that cannot be re-read is reported and the plan comes back", async function () {
+  const env = install();
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("{}", "application/json"));
+  await flush();
+  env.net.requests[1].resolve(failResponse());
+  await flush();
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be reloaded/);
+  assert.equal(env.panel.hasAttribute("aria-busy"), false, "the reader is not locked out of the page");
+  assert.equal(env.first.finish.disabled, false, "the controls come back");
+});
+
+test("a refused save says so, restores the controls and unticks the box", async function () {
+  const env = install({ view: "breakdown" });
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+
+  assert.equal(env.panel.hasAttribute("aria-busy"), false);
+  assert.equal(env.make.disabled, false, "the form can be used again");
+  assert.equal(env.make.checked, false, "the box shows the state that was actually saved");
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be saved/);
+});
+
+test("the last failure's advice goes once the reader starts again", async function () {
+  const env = install();
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+  assert.ok(env.panel.querySelector("[data-pipeline-error]"), "the refusal is shown");
+
+  env.noteBox.value = "typed again";
+  dispatch(env.noteBox, "input");
+  assert.equal(env.panel.querySelector("[data-pipeline-error]"), null,
+    "advice about the last attempt is gone once the reader moves on");
+});
+
+test("an answer that arrives after the reader moved to another job changes nothing", async function () {
+  const next = new Doc();
+  buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+  env.noteBox.value = "typed on this job";
+  dispatch(env.noteBox, "input");
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+
+  // The reader opens another job while that is still in flight. Its
+  // panel has the very same line keys.
+  const other = new Doc();
+  const elsewhere = buildPage(other, { jobID: "2", revision: "6" });
+  env.panel.replaceWith(elsewhere.panel);
+  const queue = document.querySelector("[data-pipeline-jobs]");
+  const revisions = values(document);
+
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-panel]"), elsewhere.panel, "the other job's view is left alone");
+  assert.equal(document.querySelector("[data-pipeline-jobs]"), queue, "and so is its queue");
+  assert.deepEqual(values(document), revisions, "no revision field is synced past the page the reader is on");
+  assert.equal(elsewhere.noteBox.value, "", "a draft typed on one job never lands on another");
+  assert.match(elsewhere.panel.querySelector("[data-pipeline-error]").textContent, /left|reload/i,
+    "the reader is told to reload");
+  assert.equal(elsewhere.panel.hasAttribute("aria-busy"), false, "a panel this save never disabled is not touched");
+});
+
+test("an answer for a queue that moved on changes nothing", async function () {
+  const next = new Doc();
+  buildPage(next, { revision: "7" }); // one more edit than this save expected
+  const env = install({ next: next });
+  const revisions = values(document);
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-panel]"), env.panel, "the view on screen stands");
+  assert.deepEqual(values(document), revisions, "and no stale revision is written into the forms");
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /queue changed.*reload/i);
+});
+
+test("an answer for another job is refused", async function () {
+  const next = new Doc();
+  buildPage(next, { revision: "6", jobID: "2" });
+  const env = install({ next: next });
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-panel]"), env.panel, "the view on screen stands");
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /another job.*reload/i);
+});
+
+test("a revision beyond the safe integer range is compared exactly", async function () {
+  const big = "9007199254740993";
+  const next = new Doc();
+  buildPage(next, { revision: "9007199254740994" });
+  const env = install({ next: next });
+  document.querySelectorAll('input[name="revision"]').forEach(function (input) { input.value = big; });
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  assert.equal(bodyOf(env.net.requests[0]).get("revision"), big);
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(env.panel.parentNode, null, "the one-step answer is accepted and swapped in");
+  assert.equal(document.querySelector('input[name="revision"]').value, "9007199254740994",
+    "the revision is carried as it was written, not rounded");
+});
+
+test("moving a target changes the order the form posts and keeps the focus on that card", function () {
+  const env = install();
+  assert.deepEqual(env.container.children.map(function (row) { return row.querySelector('[name="product_id"]').value; }),
+    ["587", "11400"]);
+  assert.equal(env.cards[0].up.disabled, true, "the first target cannot move up");
+
+  dispatch(env.cards[1].up, "click");
+  assert.deepEqual(env.container.children.map(function (row) { return row.querySelector('[name="product_id"]').value; }),
+    ["11400", "587"], "the cards are reordered in the document, which is the order the form posts");
+  assert.deepEqual(env.container.children.map(function (row) { return row.querySelector('[name="target_id"]').value; }),
+    ["78", "77"], "each saved id stays with its own target");
+  assert.equal(env.cards[1].up.disabled, true, "the card is at the top, so its up control is spent");
+  assert.equal(env.cards[1].down.focused, true,
+    "the focus goes to the control on that card that still works, not to nothing");
+});
+
+test("a picked product fills a blank card, takes the copied cap and never carries an id", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter" }, {}] });
+  assert.equal(env.cards[1].row.hidden, true, "a card with no product is not shown");
+
+  const pick = new El("button", {
+    type: "button",
+    "data-pipeline-pick": "",
+    "data-product": "11400",
+    "data-kind": "blueprint",
+    "data-recipe": "11401",
+    "data-name": "Jaguar",
+    "data-inventable": "true",
+    "data-max-runs": "12",
+    "data-origins": JSON.stringify([{ ID: 30752, Name: "Intact Relic" }]),
+  });
+  env.page.appendChild(pick);
+  dispatch(pick, "click");
+
+  assert.equal(env.cards[1].row.hidden, false);
+  assert.equal(env.cards[1].product.value, "11400");
+  assert.equal(env.cards[1].recipe.value, "11401");
+  assert.equal(env.cards[1].id.value, "", "a new target is added, not an existing one moved");
+  assert.equal(env.cards[1].runs.value, "12", "the copied maximum runs initialises a new card");
+  assert.equal(env.cards[1].origin.children.length, 2, "the card offers the recipe's own origins");
+  assert.equal(env.cards[1].origin.children[1].value, "30752");
+  assert.equal(env.container.children.length, 2, "a blank card is filled before another is made");
+  assert.equal(env.empty.hidden, true, "the empty-state line goes once a product is chosen");
+});
+
+test("a picked formula locks the efficiencies a formula does not take", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", me: "10", te: "20" }] });
+  const pick = new El("button", {
+    type: "button",
+    "data-pipeline-pick": "",
+    "data-product": "92001",
+    "data-kind": "reaction",
+    "data-recipe": "91002",
+    "data-name": "Test Reaction Product",
+    "data-inventable": "false",
+  });
+  env.page.appendChild(pick);
+  dispatch(pick, "click");
+
+  const added = env.container.children[1];
+  assert.equal(added.querySelector('[name="recipe_kind"]').value, "reaction");
+  assert.equal(added.querySelector('[name="target_me"]').value, "", "a formula posts no material efficiency");
+  assert.equal(added.querySelector('[name="target_me"]').readOnly, true);
+  assert.equal(added.querySelector('[name="target_te"]').readOnly, true);
+  assert.equal(added.querySelector("[data-target-efficiency]").hidden, true);
+  assert.equal(added.querySelector("[data-target-fixed]").hidden, false, "and says why");
+});
+
+test("adding a card clones the fields but not the saved identity", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3" }] });
+  dispatch(env.add, "click");
+  assert.equal(env.container.children.length, 2);
+  const added = env.container.children[1];
+  assert.equal(added.querySelector('[name="target_id"]').value, "");
+  assert.equal(added.querySelector('[name="product_id"]').value, "");
+  assert.equal(added.querySelector('[name="recipe_id"]').value, "");
+  assert.equal(added.querySelector('[name="runs"]').value, "1", "a new card starts from the defaults");
+  assert.equal(added.querySelector('[name="target_facility"]').value, "");
+  assert.equal(added.querySelector('[name="target_origin"]').value, "");
+  assert.equal(added.hidden, false);
+  assert.equal(added.querySelector("details").open, true, "the fields to fill are open");
+});
+
+test("removing the last card's product clears its saved id", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter" }] });
+  dispatch(env.cards[0].remove, "click");
+  const row = env.container.children[0];
+  assert.equal(env.container.children.length, 1, "the only card stays, emptied");
+  assert.equal(row.hidden, true);
+  assert.equal(row.querySelector('[name="product_id"]').value, "");
+  assert.equal(row.querySelector('[name="target_id"]').value, "");
+  assert.equal(env.empty.hidden, false, "the empty-state line comes back");
+});
+
+test("the search asks for this job's recipes", async function () {
+  const env = install();
+  const job = env.search.querySelector('[name="job"]');
+  job.value = "1";
+  env.search.querySelector('[name="find"]').value = "rifter";
+  const event = dispatch(env.search, "submit");
+  assert.equal(event.defaultPrevented, true, "the search runs here, not as a page load");
+  assert.match(env.net.requests[0].url, /^\/industry\/pipelines\/search\?q=rifter&job=1$/);
+
+  env.net.requests[0].resolve({
+    ok: true,
+    json() {
+      return Promise.resolve([{
+        ProductID: 587, Name: "Rifter", Kind: "blueprint", RecipeID: 691, Inventable: true,
+        MaxRuns: 6, Origins: [{ ID: 30752, Name: "Intact Relic" }],
+      }]);
+    },
+  });
+  await flush();
+
+  const pick = env.results.querySelector("[data-pipeline-pick]");
+  assert.ok(pick, "the match can be added");
+  assert.equal(pick.dataset.maxRuns, "6");
+  assert.deepEqual(JSON.parse(pick.dataset.origins), [{ ID: 30752, Name: "Intact Relic" }]);
+});
+
+test("shortening the query below the minimum clears the results and drops a late answer", async function () {
+  const env = install();
+  const find = env.search.querySelector('[name="find"]');
+  find.value = "rifter";
+  dispatch(env.search, "submit");
+  const pending = env.net.requests[0];
+
+  find.value = "r";
+  dispatch(find, "input");
+  assert.equal(env.results.hidden, true, "results for a query that is no longer typed are not left up");
+  assert.equal(env.results.children.length, 0);
+
+  pending.resolve({
+    ok: true,
+    json() { return Promise.resolve([{ ProductID: 587, Name: "Rifter", Kind: "blueprint", RecipeID: 691, Inventable: true }]); },
+  });
+  await flush();
+  assert.equal(env.results.querySelector("[data-pipeline-pick]"), null,
+    "an answer for the abandoned query does not come back");
+
+  find.value = "x";
+  dispatch(env.search, "submit");
+  assert.equal(env.net.requests.length, 1, "a query under the minimum is not searched");
+  assert.equal(env.results.hidden, true);
+});
+
+test("a line whose action no longer applies keeps the focus on one that does", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  fresh.first.start.remove();
+  const env = install({ next: next });
+
+  dispatch(env.first.form, "submit", { submitter: env.first.start });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(fresh.first.start.parentNode, null, "the pressed control is gone from the new plan");
+  assert.equal(fresh.first.finish.focused, true,
+    "so the focus goes to the action on that line that still exists");
+});
+
+test("a Make box that belongs to no source form changes nothing", function () {
+  const env = install();
+  const stray = new El("input", { type: "checkbox", "data-pipeline-make": "" });
+  stray.type = "checkbox";
+  env.page.appendChild(stray);
+  stray.checked = true;
+  assert.doesNotThrow(function () { dispatch(stray, "change"); });
+  assert.equal(env.net.requests.length, 0, "there is no form to save");
+});
+
+test("folded and unfolded cards are restored after a panel swap", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  const env = install({ view: "breakdown", next: next });
+
+  env.card.open = false;
+  env.overrides.open = true;
+
+  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(fresh.card.open, false, "a card the reader folded stays folded");
+  assert.equal(fresh.overrides.open, true, "and one they opened stays open");
+});
+
+test("every hook the script reaches for is rendered by the page template", function () {
+  const script = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.js"), "utf8");
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const pattern = new RegExp('(?:querySelectorAll|querySelector|matches|closest)\\(\\s*"([^"]+)"', "g");
+  const selectors = new Set();
+  let found;
+  while ((found = pattern.exec(script))) selectors.add(found[1]);
+
+  // Written by the script itself, so the page never renders them.
+  const scriptOwned = new Set(["data-pipeline-error", "data-pipeline-bound"]);
+  const missing = [];
+  for (const selector of selectors) {
+    for (const part of selector.split(",")) {
+      const bits = part.trim();
+      for (const attr of bits.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+        if (scriptOwned.has(attr[1])) continue;
+        if (attr[1] === "name") {
+          if (!template.includes('name="' + attr[2] + '"')) missing.push(bits + " (name=" + attr[2] + ")");
+        } else if (!template.includes(attr[1])) {
+          missing.push(bits + " (" + attr[1] + ")");
+        }
+      }
+      for (const cls of bits.matchAll(/\.([A-Za-z0-9_-]+)/g)) {
+        if (!template.includes(cls[1])) missing.push(bits + " (." + cls[1] + ")");
+      }
+    }
+  }
+  assert.deepEqual(Array.from(new Set(missing)), [],
+    "the script looks for markup the template does not render");
+});
+
+test("a successful save tells the shell its fetched pages are stale", async function () {
+  const next = new Doc();
+  buildPage(next, { view: "breakdown", revision: "6" });
+  const env = install({ view: "breakdown", next: next });
+
+  dispatch(env.source, "submit", { submitter: env.resetChoice });
+  assert.deepEqual(env.doc.dispatched, [], "nothing has changed yet");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.deepEqual(env.doc.dispatched, ["evesynapse:content-mutated"],
+    "a navigation back to a page fetched before this save must not restore the old revision");
+});
+
+test("a save that changed the server but could not be re-read still invalidates", async function () {
+  const env = install();
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("{}", "application/json"));
+  await flush();
+  env.net.requests[1].resolve(failResponse());
+  await flush();
+
+  assert.deepEqual(env.doc.dispatched, ["evesynapse:content-mutated"]);
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be reloaded/);
+});
+
+test("a save the server refused leaves the shell's fetched pages alone", async function () {
+  const env = install();
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+
+  assert.deepEqual(env.doc.dispatched, [], "nothing changed, so nothing cached is wrong");
+});
+
+test("a group whose lines all miss is hidden with them", function () {
+  const env = install();
+  env.filter.value = "jaguar";
+  dispatch(env.filter, "input");
+  assert.equal(env.groups[0].hidden, true, "no heading is left over an empty group");
+  assert.equal(env.groups[1].hidden, false, "the group that still has a line stands");
+  assert.equal(env.panelNone.hidden, true, "and the table is not reported empty");
+});
+
+test("matching by product keeps that line's group heading", function () {
+  const env = install();
+  env.filter.value = "jaguar";
+  dispatch(env.filter, "input");
+  assert.equal(env.groups[0].hidden, true, "the group with no matching line goes");
+  assert.equal(env.groups[1].hidden, false, "the heading stays with its matching line");
+  assert.deepEqual(env.groups.map(function (group) { return group.children[0].hidden; }), [false, false],
+    "a heading is never filtered out on its own account");
+});
+
+test("a group name is searchable, and finds its lines", function () {
+  const env = install();
+  env.filter.value = "intermediates";
+  dispatch(env.filter, "input");
+  assert.deepEqual([env.first.row.hidden, env.second.row.hidden], [true, false],
+    "searching the group's name shows that group's lines");
+  assert.equal(env.groups[0].hidden, true);
+  assert.equal(env.groups[1].hidden, false);
+
+  env.filter.value = "nothing here";
+  dispatch(env.filter, "input");
+  assert.deepEqual([env.groups[0].hidden, env.groups[1].hidden], [true, true]);
+  assert.equal(env.panelNone.hidden, false, "an empty table is not an empty plan");
+});
+
+test("group headings and group rows are what the page renders", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  for (const needle of ["data-pipeline-group", "data-pipeline-group-head", 'scope="rowgroup"', "pipeline-group-count"]) {
+    assert.ok(template.includes(needle), "the Plan table renders " + needle);
+  }
+  assert.ok(template.includes("cycles"), "planetary lines are counted in cycles");
+});
+
+// --- science ---------------------------------------------------
+
+test("a recipe that cannot be invented offers no science mode at all", function () {
+  const env = install({ cards: [{ id: "78", product: "11400", recipe: "11401", name: "Jaguar", inventable: false }] });
+  assert.equal(env.cards[0].scienceLabel.hidden, true, "no science choice for a recipe that cannot be invented");
+  assert.equal(env.cards[0].scienceNote.hidden, true, "and nothing to explain");
+});
+
+test("choosing existing copies hides the decryptor and origin but keeps what was chosen", function () {
+  const env = install({
+    cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true, decryptor: "34201", origin: "30752" }],
+  });
+  const card = env.cards[0];
+  assert.equal(card.decryptorLabel.hidden, false, "an automatic target shows its decryptor");
+  card.science.value = "existing";
+  dispatch(card.science, "change");
+
+  assert.equal(card.decryptorLabel.hidden, true, "nothing is invented, so there is no decryptor to choose");
+  assert.equal(card.originLabel.hidden, true, "and no origin either");
+  assert.equal(card.decryptor.value, "34201", "the choice is kept, not thrown away");
+  assert.equal(card.origin.value, "30752");
+  assert.equal(card.scienceNote.hidden, false);
+  assert.match(card.scienceNote.textContent, /skipped/);
+  assert.equal(env.net.requests.length, 0, "choosing a mode does not save on its own");
+
+  const posted = new StubFormData(card.row.closest("form") || env.container.parentNode);
+  assert.equal(posted.get("target_decryptor"), "34201", "a hidden choice is still posted, so switching back restores it");
+  assert.equal(posted.get("target_science_mode"), "existing");
+});
+
+test("no decryptor is not the same as skipping invention", function () {
+  const env = install({
+    cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true, decryptor: "0" }],
+  });
+  const card = env.cards[0];
+  card.science.value = "invent";
+  dispatch(card.science, "change");
+  assert.equal(card.decryptorLabel.hidden, false, "the attempt still runs, so the decryptor is still a choice");
+  assert.equal(card.decryptor.value, "0", "and No decryptor is one of them");
+  assert.match(card.scienceNote.textContent, /input BPC runs or the relic/);
+});
+
+test("copy is only offered for an origin that can be copied", function () {
+  const env = install({
+    cards: [{
+      id: "77", product: "29984", recipe: "29985", name: "Tengu", inventable: true, origin: "30754",
+      origins: [{ ID: "30752", Name: "Intact Relic", CanCopy: true }, { ID: "30754", Name: "Wrecked Relic", CanCopy: false }],
+    }],
+  });
+  const card = env.cards[0];
+  const copyOption = Array.prototype.find.call(card.science.children, function (option) { return option.value === "copy"; });
+  assert.equal(copyOption.disabled, true, "the wrecked relic cannot be copied");
+  card.science.value = "copy";
+  dispatch(card.science, "change");
+  assert.match(card.scienceNote.textContent, /cannot be copied/);
+
+  card.origin.value = "30752";
+  dispatch(card.origin, "change");
+  assert.equal(copyOption.disabled, false, "an intact relic can be copied, so the mode opens up");
+  assert.doesNotMatch(card.scienceNote.textContent, /cannot be copied/, "and the warning goes");
+  assert.match(card.scienceNote.textContent, /copied first/);
+});
+
+test("an override's science choice reshapes it and saves nothing", function () {
+  const env = install({ view: "breakdown" });
+  assert.equal(env.decryptorLabel.hidden, false);
+  env.science.value = "existing";
+  dispatch(env.science, "change");
+  assert.equal(env.decryptorLabel.hidden, true);
+  assert.equal(env.originLabel.hidden, true);
+  assert.equal(env.decryptor.value, "", "the override's own choice is kept");
+  assert.match(env.scienceNote.textContent, /skipped/);
+  assert.equal(env.net.requests.length, 0, "an override is saved by its own button, not by choosing");
+
+  env.origin.value = "30754";
+  dispatch(env.origin, "change");
+  const copyOption = Array.prototype.find.call(env.science.children, function (option) { return option.value === "copy"; });
+  assert.equal(copyOption.disabled, true, "the override's origin decides whether Copy is offered");
+});
+
+test("a pick carries each origin's copy ability onto the new card", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter" }] });
+  const pick = new El("button", {
+    type: "button", "data-pipeline-pick": "", "data-product": "29984", "data-kind": "blueprint",
+    "data-recipe": "29985", "data-name": "Tengu", "data-inventable": "true",
+    "data-origins": JSON.stringify([{ ID: 30752, Name: "Intact Relic", CanCopy: true }, { ID: 30754, Name: "Wrecked Relic", CanCopy: false }]),
+  });
+  env.page.appendChild(pick);
+  dispatch(pick, "click");
+
+  const added = env.container.children[1];
+  const origin = added.querySelector('[name="target_origin"]');
+  assert.equal(origin.children[1].getAttribute("data-can-copy"), "true");
+  assert.equal(origin.children[2].getAttribute("data-can-copy"), "false");
+  assert.equal(added.querySelector("[data-target-science]").hidden, false, "an inventable pick offers the science mode");
+  assert.equal(added.getAttribute("data-target-product"), "29984", "the card can be found by the science rows");
+});
+
+test("a science row points at the target card its own step key names", function () {
+  const env = install({
+    cards: [
+      { id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true },
+      { id: "78", product: "587", recipe: "691", name: "Rifter", inventable: true },
+    ],
+    scienceLink: { stepKey: "target:78", product: "587", recipe: "691" },
+  });
+  assert.equal(env.scienceLink.getAttribute("href"), "#pipeline-target-78",
+    "two targets of the same product are told apart by the step key");
+});
+
+test("a science row for an intermediate points at that step's override", function () {
+  const env = install({ view: "breakdown", scienceLink: { stepKey: "intermediate:93001", product: "93001", recipe: "91002" } });
+  assert.equal(env.scienceLink.getAttribute("href"), "#pipeline-override-93001");
+});
+
+test("from the Plan, an intermediate's science row goes to that step in the Breakdown", function () {
+  const env = install({ scienceLink: { stepKey: "intermediate:93001", product: "93001", recipe: "91002" } });
+  assert.equal(env.scienceLink.getAttribute("href"),
+    "https://eve.test/industry/pipelines/?job=1&view=breakdown#pipeline-step-key-intermediate:93001");
+});
+
+test("a science row for a target with no card on screen keeps the plain fallback", function () {
+  const env = install({ scienceLink: { stepKey: "target:404", product: "587", recipe: "691" } });
+  assert.equal(env.scienceLink.getAttribute("href"), "#pipeline-targets");
+});
+
+// --- one row per step -----------------------------------------
+
+test("a step is one row with one status and one set of actions", function () {
+  const env = install();
+  const rows = document.querySelectorAll(".pipeline-line");
+  assert.equal(rows.length, 2, "one row per step, with nothing folded under it");
+  assert.equal(document.querySelectorAll("[data-pipeline-batch], [data-pipeline-batch-children], [data-pipeline-batch-toggle]").length, 0,
+    "there is nothing to expand and no line rows of its own");
+  assert.equal(env.first.row.querySelectorAll("[data-pipeline-line]").length, 1, "the whole step has one progress form");
+  assert.equal(env.first.form.querySelectorAll('button[name="line_action"]').length, 3,
+    "and one Start, Finish and Reset for the step");
+  assert.equal(env.first.row.querySelectorAll("[data-pipeline-site]").length, 1,
+    "the step's site is chosen in its own cell, not in the progress form");
+});
+
+test("a step's actions post the step's own keys", function () {
+  const env = install();
+  dispatch(env.first.form, "submit", { submitter: env.first.start });
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "line");
+  assert.equal(posted.get("step_key"), "root:587");
+  assert.equal(posted.get("line_key"), "step", "the whole step is marked, not a slot of it");
+  assert.equal(posted.get("line_action"), "start");
+});
+
+// --- one site per product, for the whole job ---------------------
+
+test("choosing a site saves the whole job's site for that product at once", function () {
+  const env = install();
+  env.first.site.select.value = "42";
+  dispatch(env.first.site.select, "change");
+
+  assert.equal(env.net.requests.length, 1, "the choice is saved as soon as it is made");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "site");
+  assert.equal(posted.get("product_id"), "587", "the product the site belongs to");
+  assert.equal(posted.get("facility"), "42", "a positive ID is the saved facility itself");
+  assert.equal(posted.get("job_id"), "1");
+  assert.equal(posted.get("revision"), "5");
+  assert.equal(posted.get("view"), "plan", "the view the reader is on is what is saved");
+  assert.equal(env.panel.getAttribute("aria-busy"), "true", "the panel waits for the answer");
+});
+
+test("Automatic posts facility 0 rather than an empty field", function () {
+  const env = install({ view: "breakdown" });
+  env.site.select.value = "0";
+  dispatch(env.site.select, "change");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "site");
+  assert.equal(posted.get("product_id"), "93001");
+  assert.equal(posted.get("facility"), "0");
+  assert.equal(posted.get("view"), "breakdown");
+});
+
+test("a refused site save shows what is stored, not the choice that was refused", async function () {
+  const env = install();
+  env.first.site.select.value = "42";
+  dispatch(env.first.site.select, "change");
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+
+  assert.equal(env.first.site.select.value, "0", "the control goes back to the site that is actually saved");
+  assert.equal(env.first.site.select.disabled, false, "and the reader can choose again");
+  assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /could not be saved/);
+});
+
+test("a saved site reaches the override and the target card, and a stale draft never comes back", async function () {
+  const next = new Doc();
+  const cards = [{ id: "77", product: "93001", recipe: "91002", name: "Example component" }];
+  const fresh = buildPage(next, { view: "breakdown", revision: "6", cards: cards });
+  const env = install({ view: "breakdown", next: next, cards: cards });
+
+  // A site typed into the override for that product and never saved.
+  env.facility.value = "0";
+  dispatch(env.facility, "input");
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const override = document.querySelector(".pipeline-override");
+  assert.equal(override.querySelector('[name="facility"]').value, "42",
+    "the override says what was saved, not the site typed before the save");
+  assert.equal(fresh.override.querySelector('[name="product_id"]').value, "93001",
+    "the step it belongs to is the product that was saved");
+  const card = document.querySelector("[data-pipeline-target]");
+  assert.equal(card.querySelector('[name="target_facility"]').value, "42",
+    "the editor's card for that product follows the saved site, so saving it cannot revert the choice");
+});
+
+test("a site save leaves the other unsaved fields alone", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  const env = install({ view: "breakdown", next: next });
+
+  env.me.value = "7";
+  dispatch(env.me, "input");
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const drafts = document.querySelectorAll("[data-pipeline-draft]");
+  const me = drafts.filter(function (el) { return el.name === "me"; })[0];
+  assert.equal(me.value, "7", "an unsaved field of another kind is still the reader's");
+  assert.equal(fresh.me.value, "7");
+});
+
+test("a site that is not in the list on screen is still selectable after the save", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  // The override's own list no longer carries the saved site.
+  fresh.facility.querySelectorAll("option").forEach(function (option) {
+    if (option.value === "42") option.remove();
+  });
+  const env = install({ view: "breakdown", next: next });
+
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const facility = document.querySelector(".pipeline-override").querySelector('[name="facility"]');
+  assert.equal(facility.value, "42", "the saved site is shown rather than silently dropped");
+  assert.match(facility.querySelectorAll("option")[facility.querySelectorAll("option").length - 1].textContent, /Saved site #42/);
+});
+
+test("the focus stays on the site that was used after the panel is swapped in", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+
+  env.first.site.select.value = "42";
+  dispatch(env.first.site.select, "change");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(fresh.first.site.select.focused, true, "the control the reader used keeps the focus");
+});
+
+test("two targets of one product keep their own site control", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+  // A second target of the same product: its picker shares the product
+  // and the form key, and is told apart by its place in the document.
+  const twin = sitePicker({ product: "587", revision: "5", jobID: "1", view: "plan", selected: "0" });
+  env.panel.appendChild(twin.form);
+  const freshTwin = sitePicker({ product: "587", revision: "6", jobID: "1", view: "plan", selected: "0" });
+  fresh.panel.appendChild(freshTwin.form);
+
+  twin.select.value = "42";
+  dispatch(twin.select, "change");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("product_id"), "587", "the product is what is saved, for either target");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(freshTwin.select.focused, true, "the focus goes back to the target that was used");
+  assert.equal(fresh.first.site.select.focused, undefined, "and not to the other target of that product");
+});
+
+test("a mixed or unavailable placeholder is shown, but is never a choice", function () {
+  const env = install();
+  const mixed = sitePicker({
+    product: "587", revision: "5", jobID: "1", view: "plan",
+    selected: "mixed", placeholder: ["mixed", "Mixed sites"],
+  });
+  env.panel.appendChild(mixed.form);
+
+  mixed.select.value = "mixed";
+  dispatch(mixed.select, "change");
+  assert.equal(env.net.requests.length, 0, "the placeholder cannot be saved");
+
+  mixed.select.value = "0";
+  dispatch(mixed.select, "change");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "site");
+  assert.equal(posted.get("facility"), "0", "Automatic is still offered, and is a real site");
+});
+
+test("a refused save puts the placeholder back rather than inventing a site", async function () {
+  const env = install();
+  const gone = sitePicker({
+    product: "587", revision: "5", jobID: "1", view: "plan",
+    selected: "unavailable", placeholder: ["unavailable", "Unavailable site"],
+  });
+  env.panel.appendChild(gone.form);
+
+  gone.select.value = "42";
+  dispatch(gone.select, "change");
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+
+  assert.equal(gone.select.value, "unavailable", "what is stored is what is shown");
+  assert.equal(gone.select.querySelectorAll("option").length, 3, "and no site is invented for it");
+});
+
+test("the Plan's Site cell and the Breakdown's Sources column share one picker", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  assert.ok(template.includes('{{define "pipeline-site-picker"}}'), "the picker is defined once");
+  assert.equal((template.match(/{{template "pipeline-site-picker" \.}}/g) || []).length, 2,
+    "and used by both the Plan's Site cell and the Sources table's Site column");
+  for (const needle of [
+    "data-pipeline-site", "data-pipeline-site-select", 'name="facility"', 'value="site"',
+    'name="product_id"', "Automatic", "Runs at {{.Resolved}}", "Needs review",
+    "Saved site #{{$selected}}", "Save site", "<th>Site</th>",
+  ]) {
+    assert.ok(template.includes(needle), "the picker renders " + needle);
+  }
+  assert.ok(template.includes("{{if and $pinned (not $known)}}"),
+    "a saved site the list no longer carries stays visible");
+  // A product whose sites are mixed across its targets, or whose site
+  // is gone, shows a placeholder that cannot be picked again, and is
+  // never dressed up as a saved site.
+  assert.ok(template.includes('{{$mixed := eq $selected "mixed"}}'));
+  assert.ok(template.includes('{{$unavailable := eq $selected "unavailable"}}'));
+  assert.ok(template.includes('<option value="mixed" selected disabled>Mixed sites</option>'));
+  assert.ok(template.includes('<option value="unavailable" selected disabled>Unavailable site</option>'));
+  assert.ok(!template.includes("Saved site #mixed"), "a placeholder is not written as a saved site");
+  assert.ok(!template.includes("Saved site #unavailable"));
+});
+
+test("the breakdown speaks of one override for the whole job only", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  for (const gone of ["Inside target", "Overrides (", "pipeline-override-scope"]) {
+    assert.ok(!template.includes(gone), "the page no longer says " + gone);
+  }
+  assert.ok(template.includes("<summary class=\"pipeline-step-head\">Override</summary>"));
+  assert.ok(template.includes('<input type="hidden" name="target_id" value="0">'),
+    "the one override is the whole job's");
+});
+
+// --- what the page renders -------------------------------------
+
+test("the purchase view, the step rows and the science sections are what the page renders", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  for (const needle of [
+    "view=purchase", 'data-pipeline-filter="purchases"', "pipeline-purchase-total", "Jita sell", "Unavailable",
+    "Suggested split", "{{.Split}}", "lines × runs + remainder", "don't indicate material readiness",
+    "target_science_mode", 'name="science_mode"', "data-science-edit", "data-can-copy", "pipeline-science-row",
+  ]) {
+    assert.ok(template.includes(needle), "the page renders " + needle);
+  }
+  for (const gone of ["data-pipeline-batch", "pipeline-batch-children", "pipeline-batch-lines", "data-pipeline-batch-toggle", ".Batches"]) {
+    assert.ok(!template.includes(gone), "the page no longer renders " + gone);
+  }
+});
+
+test("the plan never claims to track production lines", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  for (const gone of ["Line {{", ".Number", "Each line is set below", "Show the"]) {
+    assert.ok(!plan.includes(gone), "the plan no longer says " + gone);
+  }
+  assert.ok(plan.includes("Suggested split: lines × runs + remainder."));
+  assert.ok(plan.includes("Gross totals exclude inventory and don't indicate material readiness."));
+  assert.ok(!plan.includes("suggested: count × runs, + remainder"), "the legend is not repeated on every row");
+  assert.ok(!plan.includes("gross, before stock"), "nor is the gross note");
+  assert.ok(plan.includes("target {{.TargetID}}"), "a final target keeps its own identity");
+  assert.ok(plan.includes("<small>cycles</small>"), "planetary work still reads in cycles");
+});
+
+test("a science row carries no status and no progress control", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const row = template.slice(template.indexOf('{{define "pipeline-science-row"}}'), template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(row.length > 0, "the science row is defined");
+  assert.ok(!row.includes("line_action"), "nothing here is started, finished or reset");
+  assert.ok(!row.includes("pipeline-status"), "and it shows no status");
+  assert.ok(row.includes("Estimate"), "it says what it is");
+  assert.ok(row.includes("{{if or (ne .EffectiveME .ME) (ne .EffectiveTE .TE)}}"),
+    "a manufacturing override shows only when it differs from the invented copy");
+  assert.ok(!row.includes("Manufacturing override: uncomment"), "the temporary note is gone");
+});
+
+test("a science row keeps its warning in the summary, before anything is expanded", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const row = template.slice(template.indexOf('{{define "pipeline-science-row"}}'), template.indexOf('{{define "pipeline-plan-lines"}}'));
+  const summary = row.slice(row.indexOf("<summary>"), row.indexOf("</summary>"));
+  assert.ok(summary.includes("pipeline-science-warning"), "an unresolved step says so without being opened");
+});
+
+test("a science row names the multiplier honestly and leaves out what a relic has no use for", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const row = template.slice(template.indexOf('{{define "pipeline-science-row"}}'), template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(row.includes('decryptor ×{{printf "%.2f" .ProbabilityMultiplier}}'), "the multiplier is the decryptor's");
+  assert.ok(row.includes("skills ×1 (no pilot)"), "and no skill bonus is claimed");
+  assert.ok(!row.includes("decryptor multiplier applied"), "which is not dressed up as a skill bonus");
+  assert.ok(row.includes("{{if not .Relic}}<div><dt>Source runs used</dt>"), "a relic has no source runs to show");
+  assert.ok(row.includes("{{if not .Relic}}<div><dt>Copy constraint</dt>"), "and nothing to copy");
+  assert.ok(row.includes("one relic per attempt"), "what it does cost is said");
+  assert.ok(row.includes("{{else}}Unavailable{{end}} inventing"), "an unknown time is not written as zero");
+});
+
+test("the purchase view says how much of a combined row is science and states its source once", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const start = template.indexOf('id="pipeline-purchase"');
+  const purchase = template.slice(start, template.indexOf("</section>", start));
+  assert.ok(purchase.includes("Of which science"), "a combined row splits out its science consumables");
+  assert.ok(purchase.includes("{{battleNum .ScienceQuantity}}"));
+  assert.ok(purchase.includes("{{with .Science.QuoteAsOf}}{{.}}{{else}}Jita sell{{end}}"),
+    "the quote time already names its source, so it is not named again");
+  assert.equal((purchase.match(/as of/g) || []).length, 0, "and the time is not written twice");
+});
+
+// --- a recipe typed by hand ------------------------------------
+
+test("typing another recipe drops the old recipe's invention choices at once", function () {
+  const env = install({
+    cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true, decryptor: "34201", origin: "30752", scienceMode: "invent" }],
+  });
+  const card = env.cards[0];
+  card.recipe.value = "11401";
+  dispatch(card.recipe, "change");
+
+  assert.equal(card.decryptorLabel.hidden, true, "the new recipe's options are not known yet");
+  assert.equal(card.originLabel.hidden, true);
+  assert.equal(card.scienceLabel.hidden, true);
+  assert.equal(card.decryptor.value, "", "the old recipe's decryptor is stale, so it goes");
+  assert.equal(card.origin.value, "");
+  assert.equal(card.science.value, "");
+  assert.match(card.scienceNote.textContent, /not known yet/);
+  assert.equal(card.recipe.value, "11401", "what the reader typed is left alone");
+});
+
+test("a formula or a schematic typed by hand is never invented and asks nothing", function () {
+  const env = install({
+    cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true, decryptor: "34201" }],
+  });
+  const card = env.cards[0];
+  card.kind.value = "reaction";
+  dispatch(card.kind, "change");
+
+  assert.equal(card.decryptorLabel.hidden, true);
+  assert.equal(card.decryptor.value, "");
+  assert.equal(env.net.requests.length, 0, "only a blueprint can be invented, so nothing is asked");
+});
+
+test("an exact match from the local search fills the card's options", async function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true }] });
+  const card = env.cards[0];
+  card.product.value = "11400";
+  card.recipe.value = "11401";
+  dispatch(card.recipe, "change");
+  assert.equal(env.net.requests.length, 1, "the local search is asked for that product");
+  assert.match(env.net.requests[0].url, /\/industry\/pipelines\/search\?q=11400/,
+    "the numeric product type ID is what the search is asked for");
+
+  env.net.requests[0].resolve(okResponse([
+    { ProductID: 11400, Name: "Jaguar", Kind: "blueprint", RecipeID: 11401, Inventable: true,
+      Origins: [{ ID: 30752, Name: "Intact Relic", CanCopy: true }, { ID: 30754, Name: "Wrecked Relic", CanCopy: false }] },
+  ], "application/json"));
+  await flush();
+
+  assert.equal(card.decryptorLabel.hidden, false, "an exact match brings the controls back");
+  assert.equal(card.scienceLabel.hidden, false);
+  assert.equal(card.origin.children.length, 3);
+  assert.equal(card.origin.children[1].getAttribute("data-can-copy"), "true");
+  assert.equal(card.scienceNote.textContent.indexOf("not known yet"), -1);
+  assert.equal(card.product.value, "11400", "the fields the reader typed are untouched");
+  assert.equal(card.recipe.value, "11401");
+});
+
+test("an answer that is not an exact match leaves the card without stale controls", async function () {
+  // The product and kind match; only the recipe differs, which is not an answer
+  // about the recipe the reader typed.
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true, decryptor: "34201" }] });
+  const card = env.cards[0];
+  card.product.value = "11400";
+  card.recipe.value = "11401";
+  dispatch(card.recipe, "change");
+
+  env.net.requests[0].resolve(okResponse([
+    { ProductID: 11400, Name: "Jaguar", Kind: "blueprint", RecipeID: 99999, Inventable: true, Origins: [] },
+  ], "application/json"));
+  await flush();
+
+  assert.equal(card.decryptorLabel.hidden, true, "a near miss is not an answer about this recipe");
+  assert.equal(card.decryptor.value, "");
+  assert.match(card.scienceNote.textContent, /not known yet/);
+});
+
+test("an answer for a recipe the reader has already moved on from is dropped", async function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true }] });
+  const card = env.cards[0];
+  card.product.value = "11400";
+  card.recipe.value = "11401";
+  dispatch(card.recipe, "change");
+  card.recipe.value = "11402";
+  dispatch(card.recipe, "change");
+  assert.equal(env.net.requests.length, 2);
+
+  env.net.requests[0].resolve(okResponse([
+    { ProductID: 11400, Name: "Jaguar", Kind: "blueprint", RecipeID: 11401, Inventable: true, Origins: [] },
+  ], "application/json"));
+  await flush();
+  assert.equal(card.decryptorLabel.hidden, true, "the first answer is for a recipe they left");
+
+  env.net.requests[1].resolve(okResponse([
+    { ProductID: 11400, Name: "Jaguar", Kind: "blueprint", RecipeID: 11402, Inventable: true, Origins: [] },
+  ], "application/json"));
+  await flush();
+  assert.equal(card.decryptorLabel.hidden, false, "and the answer for the recipe they are on applies");
+});
+
+test("an answer already on the page fills the card without a request", function () {
+  const env = install({ cards: [{ id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true }] });
+  const pick = new El("button", {
+    type: "button", "data-pipeline-pick": "", "data-product": "11400", "data-kind": "blueprint",
+    "data-recipe": "11401", "data-name": "Jaguar", "data-inventable": "true",
+    "data-origins": JSON.stringify([{ ID: 30752, Name: "Intact Relic", CanCopy: true }]),
+  });
+  env.page.appendChild(pick);
+
+  const card = env.cards[0];
+  card.product.value = "11400";
+  card.recipe.value = "11401";
+  dispatch(card.recipe, "change");
+
+  assert.equal(env.net.requests.length, 0, "the page already carries this recipe");
+  assert.equal(card.decryptorLabel.hidden, false);
+  assert.equal(card.origin.children.length, 2);
+});

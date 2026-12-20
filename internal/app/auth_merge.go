@@ -74,7 +74,10 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "pipeline_reprocessing_settings", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_reaction_routes", Column: "user_id", Key: []string{"product_type_id"}},
 	{Table: "pipeline_hangar_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "division"}},
+	{Table: "pipeline_asset_branches", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "branch_id"}},
 	{Table: "pipeline_job_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "installer_id"}},
+	{Table: "pipeline_job_rules", Column: "user_id", Key: []string{"owner_kind", "owner_id", "installer_id", "facility_id", "output_id"}},
+	{Table: "pipeline_job_inclusions", Column: "user_id", Key: []string{"owner_kind", "owner_id", "job_id"}},
 	{Table: "pipeline_job_exclusions", Column: "user_id", Key: []string{"owner_kind", "owner_id", "job_id"}},
 	{Table: "discord_links", Column: "user_id", Key: []string{}},
 	{Table: "doctrine_readiness_folds", Column: "user_id", Key: []string{}},
@@ -160,6 +163,49 @@ func (app *Application) mergeAccounts(ctx context.Context, from, into int64) (me
 	UPDATE pipeline_jobs j SET position = ordered.new_position, revision = j.revision + 1, updated_at = now()
 	FROM ordered WHERE j.id = ordered.id`, into, from); err != nil {
 		return res, fmt.Errorf("merge pipeline ordering: %w", err)
+	}
+	// Source rules live in more than one table. Resolve cross-table conflicts
+	// before moving rows, so the kept account's selection wins and the merged
+	// account never holds both an included and excluded entry for the same
+	// owner/key. Other owners and unrelated rows are left untouched.
+	for _, statement := range []struct {
+		name string
+		sql  string
+	}{
+		{
+			name: "pipeline job inclusion and exclusion",
+			sql: `DELETE FROM pipeline_job_exclusions s
+				USING pipeline_job_inclusions d
+				WHERE s.user_id = $2 AND d.user_id = $1
+				  AND s.owner_kind = d.owner_kind AND s.owner_id = d.owner_id AND s.job_id = d.job_id`,
+		},
+		{
+			name: "pipeline job exclusion and inclusion",
+			sql: `DELETE FROM pipeline_job_inclusions s
+				USING pipeline_job_exclusions d
+				WHERE s.user_id = $2 AND d.user_id = $1
+				  AND s.owner_kind = d.owner_kind AND s.owner_id = d.owner_id AND s.job_id = d.job_id`,
+		},
+		{
+			name: "pipeline job installer rule and legacy selection",
+			sql: `DELETE FROM pipeline_job_rules s
+				USING pipeline_job_sources d
+				WHERE s.user_id = $2 AND d.user_id = $1
+				  AND s.installer_id > 0 AND s.facility_id = 0 AND s.output_id = 0 AND NOT s.included
+				  AND s.owner_kind = d.owner_kind AND s.owner_id = d.owner_id AND s.installer_id = d.installer_id`,
+		},
+		{
+			name: "pipeline job legacy selection and installer rule",
+			sql: `DELETE FROM pipeline_job_sources s
+				USING pipeline_job_rules d
+				WHERE s.user_id = $2 AND d.user_id = $1
+				  AND d.installer_id > 0 AND d.facility_id = 0 AND d.output_id = 0 AND NOT d.included
+				  AND s.owner_kind = d.owner_kind AND s.owner_id = d.owner_id AND s.installer_id = d.installer_id`,
+		},
+	} {
+		if _, err := tx.Exec(ctx, statement.sql, into, from); err != nil {
+			return res, fmt.Errorf("merge %s: %w", statement.name, err)
+		}
 	}
 	for _, rule := range accountMergeRules {
 		if rule.Stay {

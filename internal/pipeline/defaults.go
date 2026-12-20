@@ -2,18 +2,79 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
 
+// BlueprintDefaultToken returns a deterministic optimistic-concurrency token
+// covering the complete saved row, or its absence when d is nil.
+func BlueprintDefaultToken(d *BlueprintDefault) string {
+	var payload struct {
+		Present            bool   `json:"present"`
+		RecipeKind         string `json:"recipe_kind"`
+		RecipeID           int64  `json:"recipe_id"`
+		MakeProduct        bool   `json:"make_product"`
+		MaterialEfficiency int32  `json:"material_efficiency"`
+		TimeEfficiency     int32  `json:"time_efficiency"`
+		MaxRunsPerLine     int64  `json:"max_runs_per_line"`
+		DecryptorTypeID    *int64 `json:"decryptor_type_id"`
+		OriginID           *int64 `json:"origin_id"`
+		FacilityID         *int64 `json:"facility_id"`
+	}
+	if d != nil {
+		payload.Present = true
+		payload.RecipeKind = d.RecipeKind
+		payload.RecipeID = d.RecipeID
+		payload.MakeProduct = d.MakeProduct
+		payload.MaterialEfficiency = d.MaterialEfficiency
+		payload.TimeEfficiency = d.TimeEfficiency
+		payload.MaxRunsPerLine = d.MaxRunsPerLine
+		payload.DecryptorTypeID = d.DecryptorTypeID
+		payload.OriginID = d.OriginID
+		payload.FacilityID = d.FacilityID
+	}
+	raw, _ := json.Marshal(payload)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func loadBlueprintDefaultForUpdate(ctx context.Context, tx pgx.Tx, userID int64, kind string, recipeID int64) (*BlueprintDefault, error) {
+	var d BlueprintDefault
+	err := tx.QueryRow(ctx, `SELECT recipe_kind,recipe_id,make_product,material_efficiency,time_efficiency,
+		max_runs_per_line,decryptor_type_id,origin_id,facility_id FROM pipeline_blueprint_defaults
+		WHERE user_id=$1 AND recipe_kind=$2 AND recipe_id=$3`, userID, kind, recipeID).Scan(
+		&d.RecipeKind, &d.RecipeID, &d.MakeProduct, &d.MaterialEfficiency, &d.TimeEfficiency,
+		&d.MaxRunsPerLine, &d.DecryptorTypeID, &d.OriginID, &d.FacilityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
 // SaveBlueprintDefault validates ownership and current SDE evidence before
 // storing a preference. Existing jobs retain their copied snapshot.
 func (s Store) SaveBlueprintDefault(ctx context.Context, userID int64, d BlueprintDefault) error {
+	return s.SaveBlueprintDefaultWithToken(ctx, userID, d, "")
+}
+
+// SaveBlueprintDefaultWithToken saves a blueprint/formula default after
+// checking the deterministic per-row token under the user lock. An empty
+// expectedToken preserves legacy callers; a stale non-empty token returns
+// ErrConflict without writing.
+func (s Store) SaveBlueprintDefaultWithToken(ctx context.Context, userID int64, d BlueprintDefault, expectedToken string) error {
 	if userID <= 0 || d.RecipeID <= 0 || (d.RecipeKind != "blueprint" && d.RecipeKind != "reaction") ||
 		d.MaterialEfficiency < 0 || d.MaterialEfficiency > 10 || d.TimeEfficiency < 0 || d.TimeEfficiency > 20 ||
-		d.MaxRunsPerLine <= 0 || (d.RecipeKind == "reaction" && (d.MaterialEfficiency != 0 || d.TimeEfficiency != 0 || d.DecryptorTypeID != nil)) {
+		d.MaxRunsPerLine <= 0 ||
+		(d.RecipeKind == "reaction" && (d.MaterialEfficiency != 0 || d.TimeEfficiency != 0 || d.DecryptorTypeID != nil || d.OriginID != nil)) {
 		return fmt.Errorf("invalid blueprint settings")
 	}
 	tx, err := s.Pool.Begin(ctx)
@@ -28,15 +89,29 @@ func (s Store) SaveBlueprintDefault(ctx context.Context, userID int64, d Bluepri
 		}
 		return err
 	}
-	var valid bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(
-		SELECT 1 FROM sde_blueprints b JOIN sde_types t ON t.type_id=b.blueprint_type_id AND t.published=1
-		WHERE b.blueprint_type_id=$1 AND b.is_reaction=$2)`, d.RecipeID, d.RecipeKind == "reaction").Scan(&valid); err != nil {
-		return err
+	if expectedToken != "" {
+		current, err := loadBlueprintDefaultForUpdate(ctx, tx, userID, d.RecipeKind, d.RecipeID)
+		if err != nil {
+			return err
+		}
+		if expectedToken != BlueprintDefaultToken(current) {
+			return ErrConflict
+		}
 	}
-	if !valid {
+	var productID int64
+	err = tx.QueryRow(ctx, `SELECT b.product_type_id
+		FROM sde_blueprints b JOIN sde_types t ON t.type_id=b.blueprint_type_id AND t.published=1
+		WHERE b.blueprint_type_id=$1 AND b.is_reaction=$2`, d.RecipeID, d.RecipeKind == "reaction").Scan(&productID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("recipe is not a published %s", d.RecipeKind)
 	}
+	if err != nil {
+		return err
+	}
+	if productID <= 0 {
+		return fmt.Errorf("recipe product unavailable")
+	}
+	var valid bool
 	if d.FacilityID != nil {
 		if *d.FacilityID <= 0 {
 			return fmt.Errorf("invalid facility")
@@ -52,27 +127,61 @@ func (s Store) SaveBlueprintDefault(ctx context.Context, userID int64, d Bluepri
 		if !valid {
 			return fmt.Errorf("facility is not owned by this account or configured for the activity")
 		}
+		if s.ResolveSite != nil {
+			site, err := s.ResolveSite(ctx, tx, userID,
+				Route{ProductID: productID, Kind: d.RecipeKind, RecipeID: d.RecipeID}, *d.FacilityID, 0)
+			if err != nil {
+				return fmt.Errorf("facility is not eligible for this recipe: %w", err)
+			}
+			if site.Review || site.ID != *d.FacilityID {
+				reason := strings.TrimSpace(site.Explanation)
+				if reason == "" {
+					reason = "facility is not eligible for this recipe"
+				}
+				return fmt.Errorf("facility is not eligible for this recipe: %s", reason)
+			}
+		}
 	}
 	if d.DecryptorTypeID != nil {
 		if *d.DecryptorTypeID <= 0 {
 			return fmt.Errorf("invalid decryptor")
 		}
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sde_types WHERE type_id=$1 AND group_id=1304 AND published=1)
-			AND EXISTS(SELECT 1 FROM sde_invention WHERE product_type_id=$2)`, *d.DecryptorTypeID, d.RecipeID).Scan(&valid); err != nil {
+		inventable, err := publishedInventableBlueprint(ctx, tx, d.RecipeID)
+		if err != nil {
 			return err
+		}
+		valid = inventable
+		if valid {
+			valid, err = publishedDecryptorType(ctx, tx, *d.DecryptorTypeID)
+			if err != nil {
+				return err
+			}
 		}
 		if !valid {
 			return fmt.Errorf("decryptor or invention route unavailable")
 		}
 	}
+	if d.OriginID != nil {
+		if *d.OriginID <= 0 {
+			return fmt.Errorf("invalid invention origin")
+		}
+		valid, err := publishedInventionOrigin(ctx, tx, d.RecipeID, *d.OriginID)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return fmt.Errorf("invention origin unavailable for this blueprint")
+		}
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO pipeline_blueprint_defaults(user_id,recipe_kind,recipe_id,make_product,
-		material_efficiency,time_efficiency,max_runs_per_line,decryptor_type_id,facility_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		material_efficiency,time_efficiency,max_runs_per_line,decryptor_type_id,origin_id,facility_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT(user_id,recipe_kind,recipe_id) DO UPDATE SET make_product=EXCLUDED.make_product,
 		material_efficiency=EXCLUDED.material_efficiency,time_efficiency=EXCLUDED.time_efficiency,
-		max_runs_per_line=EXCLUDED.max_runs_per_line,decryptor_type_id=EXCLUDED.decryptor_type_id,facility_id=EXCLUDED.facility_id`,
+		max_runs_per_line=EXCLUDED.max_runs_per_line,decryptor_type_id=EXCLUDED.decryptor_type_id,
+		origin_id=EXCLUDED.origin_id,facility_id=EXCLUDED.facility_id`,
 		userID, d.RecipeKind, d.RecipeID, d.MakeProduct, d.MaterialEfficiency, d.TimeEfficiency,
-		d.MaxRunsPerLine, d.DecryptorTypeID, d.FacilityID)
+		d.MaxRunsPerLine, d.DecryptorTypeID, d.OriginID, d.FacilityID)
 	if err != nil {
 		return err
 	}
@@ -84,7 +193,7 @@ func (s Store) ListBlueprintDefaults(ctx context.Context, userID int64) ([]Bluep
 		return nil, ErrNotFound
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT recipe_kind,recipe_id,make_product,material_efficiency,time_efficiency,
-		max_runs_per_line,decryptor_type_id,facility_id FROM pipeline_blueprint_defaults
+		max_runs_per_line,decryptor_type_id,origin_id,facility_id FROM pipeline_blueprint_defaults
 		WHERE user_id=$1 ORDER BY recipe_kind,recipe_id`, userID)
 	if err != nil {
 		return nil, err
@@ -94,7 +203,7 @@ func (s Store) ListBlueprintDefaults(ctx context.Context, userID int64) ([]Bluep
 	for rows.Next() {
 		var d BlueprintDefault
 		if err := rows.Scan(&d.RecipeKind, &d.RecipeID, &d.MakeProduct, &d.MaterialEfficiency, &d.TimeEfficiency,
-			&d.MaxRunsPerLine, &d.DecryptorTypeID, &d.FacilityID); err != nil {
+			&d.MaxRunsPerLine, &d.DecryptorTypeID, &d.OriginID, &d.FacilityID); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -103,6 +212,13 @@ func (s Store) ListBlueprintDefaults(ctx context.Context, userID int64) ([]Bluep
 }
 
 func (s Store) DeleteBlueprintDefault(ctx context.Context, userID int64, kind string, recipeID int64) error {
+	return s.DeleteBlueprintDefaultWithToken(ctx, userID, kind, recipeID, "")
+}
+
+// DeleteBlueprintDefaultWithToken deletes a blueprint/formula default after
+// checking the deterministic per-row token under the user lock. An empty
+// expectedToken preserves legacy callers; a stale token returns ErrConflict.
+func (s Store) DeleteBlueprintDefaultWithToken(ctx context.Context, userID int64, kind string, recipeID int64, expectedToken string) error {
 	if userID <= 0 || recipeID <= 0 || (kind != "blueprint" && kind != "reaction") {
 		return ErrNotFound
 	}
@@ -117,6 +233,15 @@ func (s Store) DeleteBlueprintDefault(ctx context.Context, userID int64, kind st
 			return ErrNotFound
 		}
 		return err
+	}
+	if expectedToken != "" {
+		current, err := loadBlueprintDefaultForUpdate(ctx, tx, userID, kind, recipeID)
+		if err != nil {
+			return err
+		}
+		if expectedToken != BlueprintDefaultToken(current) {
+			return ErrConflict
+		}
 	}
 	tag, err := tx.Exec(ctx, `DELETE FROM pipeline_blueprint_defaults WHERE user_id=$1 AND recipe_kind=$2 AND recipe_id=$3`,
 		userID, kind, recipeID)

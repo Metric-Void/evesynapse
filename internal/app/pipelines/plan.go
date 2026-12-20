@@ -3,8 +3,14 @@ package pipelines
 import (
 	"context"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/jackc/pgx/v5"
 
+	"evesynapse/internal/logging"
 	"evesynapse/internal/pipeline"
 )
 
@@ -13,7 +19,10 @@ type planRow struct {
 	Name                                string
 	Final, Intermediate, Runs, Produced int64
 	Made                                bool
+	HasChoice                           bool
+	ChoiceSource                        string
 	Options                             []routeOption
+	SitePicker                          *sitePicker
 }
 
 type routeOption struct {
@@ -21,24 +30,512 @@ type routeOption struct {
 	Selected bool
 }
 
-// grossPlan is deliberately a bounded preview: explicitly selected routes,
-// no inventory, efficiencies, facilities or manual state.
-// All data comes from one stored SDE read transaction.
-func (p page) grossPlan(ctx context.Context, job pipeline.Job) ([]planRow, error) {
-	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+type progressSummary struct {
+	Finished, Total, Started, Percent int
+	Unavailable                       bool
+}
+
+type lineView struct {
+	pipeline.GrossLine
+	Name, Status, Note string
+	// DisplayName and DisplayProductID are what the row shows: an unrefined
+	// step runs the paired raw formula, so its row carries the raw item's
+	// stored SDE name and icon. Name and ProductID stay the logical product
+	// for the site picker, the progress marks and the gross figures.
+	DisplayName           string
+	DisplayProductID      int64
+	Kind                  string
+	Split                 string
+	SiteName              string
+	Site                  pipeline.Site
+	SiteReview            bool
+	SitePicker            *sitePicker
+	Conversion            *conversionView
+	StartedAt, FinishedAt *time.Time
+}
+
+type lineGroup struct {
+	Label string
+	Lines []lineView
+}
+
+var lineGroupOrder = []struct {
+	group pipeline.StepGroup
+	label string
+}{
+	{pipeline.GroupPlanetary, "Planetary"},
+	{pipeline.GroupFuel, "Fuel blocks"},
+	{pipeline.GroupGas, "Gas"},
+	{pipeline.GroupBasicReaction, "Basic reactions"},
+	{pipeline.GroupAdvancedReaction, "Advanced reactions"},
+	{pipeline.GroupComponents, "Components"},
+	{pipeline.GroupManufacturing, "Other manufacturing"},
+	{pipeline.GroupFinal, "Final products"},
+}
+
+// applySuggestedSplits annotates aggregate step lines with the advisory split
+// text. Root steps use the target's actual runs per line; intermediate steps
+// use the recipe maximum runs per line.
+func applySuggestedSplits(views []lineView, layout pipeline.Layout) {
+	stepsByKey := make(map[string]pipeline.Step, len(layout.Steps))
+	for _, step := range layout.Steps {
+		stepsByKey[step.Key] = step
+	}
+	physicalRuns := make(map[string][]int64)
+	for _, line := range layout.Lines {
+		physicalRuns[line.StepKey] = append(physicalRuns[line.StepKey], line.Runs)
+	}
+	for i := range views {
+		step, ok := stepsByKey[views[i].StepKey]
+		capRuns := int64(0)
+		if ok {
+			if step.Root {
+				if runs := physicalRuns[views[i].StepKey]; len(runs) > 0 {
+					capRuns = runs[0]
+				}
+			} else {
+				capRuns = step.MaxRunsPerLine
+			}
+		}
+		if capRuns <= 0 {
+			if runs := physicalRuns[views[i].StepKey]; len(runs) > 0 {
+				capRuns = runs[0]
+			}
+		}
+		if capRuns <= 0 {
+			capRuns = views[i].Runs
+		}
+		views[i].Split = pipeline.SuggestedSplit(views[i].Runs, capRuns)
+	}
+}
+
+// groupLines is display-only: it takes the engine's existing line order and
+// only partitions copies into the fixed group order, omitting empty groups.
+func groupLines(lines []lineView, steps []pipeline.Step, groupIDs map[int64]int64) []lineGroup {
+	groupsByKey := make(map[string]pipeline.StepGroup, len(steps))
+	for _, step := range steps {
+		groupsByKey[step.Key] = pipeline.ClassifyStep(step.ProductID, groupIDs[step.ProductID], step.Kind, step.Root)
+	}
+	buckets := make(map[pipeline.StepGroup][]lineView, len(lineGroupOrder))
+	for _, line := range lines {
+		group, ok := groupsByKey[line.StepKey]
+		if !ok {
+			group = pipeline.ClassifyStep(line.ProductID, groupIDs[line.ProductID], line.Kind, line.TargetID > 0)
+		}
+		buckets[group] = append(buckets[group], line)
+	}
+	var out []lineGroup
+	for _, entry := range lineGroupOrder {
+		if grouped := buckets[entry.group]; len(grouped) > 0 {
+			out = append(out, lineGroup{Label: entry.label, Lines: grouped})
+		}
+	}
+	return out
+}
+
+// Number is the human-facing line number; the layout's Slot stays zero-based.
+func (v lineView) Number() int64 { return v.Slot + 1 }
+
+// obsoleteView keeps every stored progress field available while exposing a
+// human-readable label for marks that no longer match a current plan line.
+type obsoleteView struct {
+	pipeline.Progress
+	Label string
+}
+
+func signatureProductID(signature string) int64 {
+	fields := strings.FieldsFunc(signature, func(r rune) bool {
+		return r == ';' || r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	for _, field := range fields {
+		if value, ok := strings.CutPrefix(field, "product="); ok {
+			if id := positive(value); id > 0 {
+				return id
+			}
+		}
+	}
+	return 0
+}
+
+func stepProductID(stepKey string) int64 {
+	rest, ok := strings.CutPrefix(stepKey, "intermediate:")
+	if !ok {
+		return 0
+	}
+	product, _, _ := strings.Cut(rest, ":")
+	return positive(product)
+}
+
+func stepTargetID(stepKey string) int64 {
+	rest, ok := strings.CutPrefix(stepKey, "target:")
+	if !ok {
+		return 0
+	}
+	return positive(rest)
+}
+
+func oneBasedLine(lineKey string) (int64, bool) {
+	for _, prefix := range []string{"slot:", "line:"} {
+		value, ok := strings.CutPrefix(lineKey, prefix)
+		if !ok {
+			continue
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err == nil && n >= 0 && n < math.MaxInt64 {
+			return n + 1, true
+		}
+	}
+	return 0, false
+}
+
+func obsoleteProductID(mark pipeline.Progress) int64 {
+	if id := signatureProductID(mark.Signature); id > 0 {
+		return id
+	}
+	return stepProductID(mark.StepKey)
+}
+
+// progressLabel turns an obsolete mark's stable keys into readable text. It
+// prefers the signature's product ID, falls back to the logical step key for
+// legacy rows, and finally to a generic saved-line label instead of raw keys.
+func progressLabel(mark pipeline.Progress, names map[int64]string) string {
+	productID := obsoleteProductID(mark)
+	product := ""
+	if productID > 0 {
+		if name := strings.TrimSpace(names[productID]); name != "" {
+			product = name
+		} else {
+			product = fmt.Sprintf("Type #%d", productID)
+		}
+	}
+	targetID := stepTargetID(mark.StepKey)
+	line, hasLine := oneBasedLine(mark.LineKey)
+	switch {
+	case product != "" && hasLine && targetID > 0:
+		return fmt.Sprintf("%s line %d of target %d", product, line, targetID)
+	case product != "" && hasLine:
+		return fmt.Sprintf("%s line %d", product, line)
+	case product != "" && targetID > 0:
+		return fmt.Sprintf("%s of target %d", product, targetID)
+	case product != "":
+		return product
+	case hasLine && targetID > 0:
+		return fmt.Sprintf("line %d of target %d", line, targetID)
+	case hasLine:
+		return fmt.Sprintf("line %d", line)
+	case targetID > 0:
+		return fmt.Sprintf("target %d", targetID)
+	default:
+		return "Saved line"
+	}
+}
+
+func loadObsoleteViews(ctx context.Context, tx pgx.Tx, marks []pipeline.Progress) ([]obsoleteView, error) {
+	if len(marks) == 0 {
+		return nil, nil
+	}
+	seen := make(map[int64]bool, len(marks))
+	var ids []int64
+	for _, mark := range marks {
+		if id := obsoleteProductID(mark); id > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	names := map[int64]string{}
+	if len(ids) > 0 {
+		rows, err := tx.Query(ctx, `SELECT type_id,name FROM sde_types WHERE type_id=ANY($1::bigint[])`, ids)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			names[id] = name
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make([]obsoleteView, 0, len(marks))
+	for _, mark := range marks {
+		out = append(out, obsoleteView{Progress: mark, Label: progressLabel(mark, names)})
+	}
+	return out, nil
+}
+
+type progressKey struct {
+	step, line, signature string
+}
+
+// roundedPercent is display-only. Parts and totals use float64 so summing
+// many valid int64 line durations cannot overflow before the percentage is
+// calculated.
+func roundedPercent(part, whole float64) int {
+	if whole <= 0 || part <= 0 {
+		return 0
+	}
+	if part >= whole {
+		return 100
+	}
+	return int(math.Round(100 * part / whole))
+}
+
+// summarize matches marks to the current layout by their stable step, line
+// and definition signature, never by row position. Matched lines contribute
+// their gross work seconds; counts are used only when every line has no
+// duration. Unmatched marks are returned only for the selected job so they
+// stay available for review after an edit.
+func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected bool) (progressSummary, []lineView, []pipeline.Progress) {
+	unmatched := make(map[progressKey]pipeline.Progress, len(marks))
+	for _, mark := range marks {
+		unmatched[progressKey{mark.StepKey, mark.LineKey, mark.Signature}] = mark
+	}
+	summary := progressSummary{Total: len(lines)}
+	var views []lineView
+	var totalSeconds, finishedSeconds float64
+	for _, line := range lines {
+		key := progressKey{line.StepKey, line.LineKey, line.Signature}
+		mark, ok := unmatched[key]
+		delete(unmatched, key)
+		status := mark.Status
+		if !ok || (status != "started" && status != "finished") {
+			status = "not_started"
+		}
+		totalSeconds += float64(line.Seconds)
+		switch status {
+		case "started":
+			summary.Started++
+		case "finished":
+			summary.Finished++
+			finishedSeconds += float64(line.Seconds)
+		}
+		if selected {
+			views = append(views, lineView{
+				GrossLine: line, Status: status, Note: mark.Note,
+				StartedAt: mark.StartedAt, FinishedAt: mark.FinishedAt,
+			})
+		}
+	}
+	if totalSeconds > 0 {
+		summary.Percent = roundedPercent(finishedSeconds, totalSeconds)
+	} else {
+		summary.Percent = roundedPercent(float64(summary.Finished), float64(summary.Total))
+	}
+	var obsolete []pipeline.Progress
+	if selected {
+		for _, mark := range marks {
+			if _, ok := unmatched[progressKey{mark.StepKey, mark.LineKey, mark.Signature}]; ok {
+				obsolete = append(obsolete, mark)
+			}
+		}
+	}
+	return summary, views, obsolete
+}
+
+func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
+	v.Progress = make(map[int64]progressSummary, len(v.Jobs))
+	if len(v.Jobs) == 0 {
+		return nil
+	}
+	userID := p.UserID(ctx)
+	marks, err := pipeline.ReadProgress(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	for _, job := range v.Jobs {
+		selected := job.ID == v.Selected.ID
+		layout, err := p.store.BuildJobLayout(ctx, tx, userID, job.ID)
+		if err != nil {
+			logging.Errorf("pipelines: layout job %d: %v", job.ID, err)
+			v.Progress[job.ID] = progressSummary{Unavailable: true}
+			if selected {
+				v.PlanError = planErrorDiagnostic(err)
+				if v.Obsolete, err = loadObsoleteViews(ctx, tx, marks[job.ID]); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if selected {
+			layoutCopy := layout
+			v.selectedLayout = &layoutCopy
+			switch v.View {
+			case "plan", "breakdown", "purchase":
+				if v.Science, err = loadScienceView(ctx, tx, layout); err != nil {
+					return err
+				}
+			}
+			if v.Notice == "" {
+				applyTargetScienceSummaries(v, layout.Science)
+			}
+		}
+		stepLines := pipeline.StepProgressLines(layout.Lines)
+		summary, lines, obsolete := summarize(stepLines, marks[job.ID], selected)
+		v.Progress[job.ID] = summary
+		if selected {
+			if v.Obsolete, err = loadObsoleteViews(ctx, tx, obsolete); err != nil {
+				return err
+			}
+			applyLineSites(lines, layout.Steps)
+			names, groupIDs, err := loadLayoutNames(ctx, tx, layout)
+			if err != nil {
+				return err
+			}
+			applyLineNamesAndConversions(lines, layout.Steps, names)
+			applySuggestedSplits(lines, layout)
+			overrides, err := pipeline.ReadOverrides(ctx, tx, userID, job.ID)
+			if err != nil {
+				return err
+			}
+			pickerBuilder := newSitePickerBuilder(ctx, tx, userID, v.Revision, job.ID, v.View, names,
+				layout.Steps, v.Facilities)
+			for i := range lines {
+				if lines[i].Kind != "blueprint" && lines[i].Kind != "reaction" {
+					continue
+				}
+				picker, err := pickerBuilder.pickerForProduct(lines[i].ProductID)
+				if err != nil {
+					return err
+				}
+				lines[i].SitePicker = picker
+			}
+			v.LineGroups = groupLines(lines, layout.Steps, groupIDs)
+			if v.View == "breakdown" {
+				originCache := map[int64][]originOption{}
+				if v.Steps, err = buildStepViews(ctx, tx, layout, overrides, names, originCache); err != nil {
+					return err
+				}
+				choices, err := loadRecipeChoices(ctx, tx, job.ID)
+				if err != nil {
+					return err
+				}
+				if v.PlanRows, err = planRows(ctx, tx, layout.Rows, layout.Edges, layout.IntermediateRoutes, layout.Steps, choices, names); err != nil {
+					return err
+				}
+				for i := range v.PlanRows {
+					row := &v.PlanRows[i]
+					if !row.Made && row.Final <= 0 {
+						continue
+					}
+					picker, err := pickerBuilder.pickerForProduct(row.TypeID)
+					if err != nil {
+						return err
+					}
+					row.SitePicker = picker
+				}
+			}
+			v.Lines = lines
+		}
+	}
+	return nil
+}
+
+func loadRecipeChoices(ctx context.Context, tx pgx.Tx, jobID int64) (map[int64]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT product_type_id,make_product FROM pipeline_recipe_choices WHERE job_id=$1`, jobID)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck
-	gross, selected, err := pipeline.BuildJobGross(ctx, tx, p.UserID(ctx), job.ID)
-	if err != nil {
-		return nil, err
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var productID int64
+		var makeProduct bool
+		if err := rows.Scan(&productID, &makeProduct); err != nil {
+			return nil, err
+		}
+		out[productID] = makeProduct
 	}
-	ids := make([]int64, 0, len(gross))
+	return out, rows.Err()
+}
+
+// scienceOnlyProducts marks products whose only gross demand comes from
+// science consumable edges. A product with any normal demand stays a normal
+// row even when it also appears as a science consumable.
+func scienceOnlyProducts(edges []pipeline.Edge, gross []pipeline.Requirement) map[int64]bool {
+	science := map[int64]bool{}
+	normal := map[int64]bool{}
+	for _, edge := range edges {
+		if edge.Science {
+			science[edge.ProductID] = true
+		} else {
+			normal[edge.ProductID] = true
+		}
+	}
+	for _, row := range gross {
+		if row.Final > 0 {
+			normal[row.TypeID] = true
+		}
+	}
+	out := map[int64]bool{}
+	for id := range science {
+		if !normal[id] {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// applyLineNamesAndConversions names each Plan step row and attaches its
+// unrefined conversion from the same batched step lookup.
+func applyLineNamesAndConversions(lines []lineView, steps []pipeline.Step, names map[int64]string) {
+	conversions := buildConversionViews(steps, names)
+	for i := range lines {
+		lines[i].Name = displayName(names, lines[i].ProductID)
+		lines[i].Conversion = conversions[lines[i].StepKey]
+		lines[i].DisplayName, lines[i].DisplayProductID = rawRowIdentity(lines[i].ProductID, lines[i].Name, lines[i].Conversion)
+	}
+}
+
+// logicalNormalRoute keeps the Sources table on the logical normal recipe
+// when a step actually runs an unrefined formula. A raw formula belongs to the
+// raw product's SDE row; the Sources Make/Buy choice and its displayed recipe
+// stay the normal product's selected recipe.
+func logicalNormalRoute(route pipeline.Route, pairs map[int64]pipeline.ReactionPair) pipeline.Route {
+	pair, ok := pairs[route.ProductID]
+	if !ok || route.Kind != "reaction" || pair.NormalFormula <= 0 {
+		return route
+	}
+	if route.ProductID == pair.RawProductID && pair.ProductID > 0 {
+		route.ProductID = pair.ProductID
+	}
+	if route.RecipeID == pair.RawFormula || route.RecipeID == pair.NormalFormula {
+		route.RecipeID = pair.NormalFormula
+	}
+	return route
+}
+
+// planRows resolves the Sources table on the Breakdown view. Only non-root
+// intermediate routes count as made choices; rows include both final and
+// intermediate demand. Science consumables stay Buy-only rows.
+func planRows(ctx context.Context, tx pgx.Tx, gross []pipeline.Requirement, edges []pipeline.Edge,
+	intermediateRoutes []pipeline.Route, steps []pipeline.Step, choices map[int64]bool, names map[int64]string) ([]planRow, error) {
+	scienceOnly := scienceOnlyProducts(edges, gross)
+	unrefinedPairs := map[int64]pipeline.ReactionPair{}
+	for _, step := range steps {
+		if step.Unrefined == nil {
+			continue
+		}
+		pair := step.Unrefined.Pair
+		if pair.ProductID <= 0 {
+			pair.ProductID = step.ProductID
+		}
+		unrefinedPairs[pair.ProductID] = pair
+		if pair.RawProductID > 0 {
+			if _, exists := unrefinedPairs[pair.RawProductID]; !exists {
+				unrefinedPairs[pair.RawProductID] = pair
+			}
+		}
+	}
 	var intermediateIDs []int64
 	for _, row := range gross {
-		ids = append(ids, row.TypeID)
-		if row.Final == 0 && row.Intermediate > 0 {
+		if row.Intermediate > 0 && !scienceOnly[row.TypeID] {
 			intermediateIDs = append(intermediateIDs, row.TypeID)
 		}
 	}
@@ -47,44 +544,49 @@ func (p page) grossPlan(ctx context.Context, job pipeline.Job) ([]planRow, error
 		return nil, err
 	}
 	made := map[int64]pipeline.Route{}
-	for _, route := range selected {
+	for _, route := range intermediateRoutes {
+		route = logicalNormalRoute(route, unrefinedPairs)
 		made[route.ProductID] = route
 	}
 	byProduct := map[int64][]routeOption{}
 	for _, route := range options {
 		byProduct[route.ProductID] = append(byProduct[route.ProductID], routeOption{Route: route, Selected: made[route.ProductID] == route})
 	}
-	names := map[int64]string{}
-	rows, err := tx.Query(ctx, `SELECT type_id,name FROM sde_types WHERE type_id=ANY($1::bigint[])`, ids)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id int64
-		var name string
-		if err = rows.Scan(&id, &name); err != nil {
-			break
-		}
-		names[id] = name
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
 	out := make([]planRow, 0, len(gross))
 	for _, row := range gross {
-		name := names[row.TypeID]
-		if name == "" {
-			name = fmt.Sprintf("Type #%d", row.TypeID)
+		if scienceOnly[row.TypeID] {
+			out = append(out, planRow{
+				TypeID: row.TypeID, Name: displayName(names, row.TypeID),
+				Final: row.Final, Intermediate: row.Intermediate, Runs: row.Runs, Produced: row.Produced,
+				ChoiceSource: "science material",
+			})
+			continue
 		}
 		_, isMade := made[row.TypeID]
-		out = append(out, planRow{TypeID: row.TypeID, Name: name, Final: row.Final, Intermediate: row.Intermediate, Runs: row.Runs, Produced: row.Produced, Made: isMade, Options: byProduct[row.TypeID]})
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		isMade, hasExplicitChoice, source := planRowChoice(row, isMade, len(byProduct[row.TypeID]), choices)
+		out = append(out, planRow{
+			TypeID: row.TypeID, Name: displayName(names, row.TypeID),
+			Final: row.Final, Intermediate: row.Intermediate, Runs: row.Runs, Produced: row.Produced,
+			Made: isMade, HasChoice: hasExplicitChoice, ChoiceSource: source, Options: byProduct[row.TypeID],
+		})
 	}
 	return out, nil
+}
+
+// planRowChoice ignores stale saved choices once a product no longer has
+// intermediate demand, and avoids repeating the rendered Buy/Target label.
+func planRowChoice(row pipeline.Requirement, isMade bool, optionCount int, choices map[int64]bool) (bool, bool, string) {
+	if row.Intermediate <= 0 {
+		return false, false, ""
+	}
+	if _, ok := choices[row.TypeID]; ok {
+		return isMade, true, "explicit"
+	}
+	if isMade {
+		return true, false, "copied default"
+	}
+	if optionCount > 0 {
+		return false, false, "Buy fallback"
+	}
+	return false, false, "no recipe"
 }

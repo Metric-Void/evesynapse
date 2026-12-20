@@ -3,9 +3,13 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strconv"
+	"sort"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/esi"
@@ -15,6 +19,16 @@ import (
 type pipelineHangarKey struct {
 	LocationID int64
 	Division   int32 // 0 personal; 1–7 corporation
+}
+
+// pipelineAssetTimeKey identifies one owner's selected site/division key so
+// snapshots for different owners at the same location cannot overwrite each
+// other.
+type pipelineAssetTimeKey struct {
+	OwnerID    int64
+	Corporate  bool
+	LocationID int64
+	Division   int32
 }
 
 // pipelineStockLot retains source identity even when several owners have
@@ -29,16 +43,135 @@ type pipelineStockLot struct {
 }
 
 type pipelineStockSnapshot struct {
-	Lots     []pipelineStockLot
-	Complete bool
-	Notes    []string
-	Oldest   time.Time
+	Lots []pipelineStockLot
+	// StockLots is the typed conversion input for the same selected holdings,
+	// preserving owner, physical site, selected branch/division and type.
+	StockLots []pipeline.StockLot
+	// AssetTimes records the snapshot timestamp for each selected authorized
+	// owner/site/division key, including empty hangars.
+	AssetTimes map[pipelineAssetTimeKey]time.Time
+	Complete   bool
+	Notes      []string
+	Oldest     time.Time
+}
+
+type pipelineAssetBranchRow struct {
+	Kind       string
+	OwnerID    int64
+	LocationID int64
+	BranchID   int64
+	Included   bool
+}
+
+func pipelineUndefinedTable(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42P01"
+}
+
+// pipelineAssetBranchRows reads personal branch overrides. The table is an
+// additive projection introduced with migration 272; before that rollout step
+// the absence of the table is equivalent to no overrides.
+func (app *Application) pipelineAssetBranchRows(ctx context.Context, userID int64) ([]pipelineAssetBranchRow, error) {
+	rows, err := app.pool.Query(ctx, `SELECT owner_kind,owner_id,location_id,branch_id,included
+		FROM pipeline_asset_branches WHERE user_id=$1
+		ORDER BY owner_kind,owner_id,location_id,branch_id`, userID)
+	if err != nil {
+		if pipelineUndefinedTable(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pipelineAssetBranchRow
+	for rows.Next() {
+		var row pipelineAssetBranchRow
+		if err := rows.Scan(&row.Kind, &row.OwnerID, &row.LocationID, &row.BranchID, &row.Included); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (app *Application) pipelineHangarKeysFor(ctx context.Context, userID int64, kind string, ownerID int64) (map[pipelineHangarKey]bool, error) {
+	rows, err := app.pool.Query(ctx, `SELECT location_id,division FROM pipeline_hangar_sources
+		WHERE user_id=$1 AND owner_kind=$2 AND owner_id=$3
+		ORDER BY location_id,division`, userID, kind, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[pipelineHangarKey]bool)
+	for rows.Next() {
+		var key pipelineHangarKey
+		if err := rows.Scan(&key.LocationID, &key.Division); err != nil {
+			return nil, err
+		}
+		out[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// pipelineOwnerAssets reads one owner's authorized asset snapshot. It returns
+// a user-facing notice instead of an error for missing grants, unlinked
+// characters or an absent snapshot; only storage failures are errors.
+func (app *Application) pipelineOwnerAssets(ctx context.Context, userID int64, corporate bool, ownerID int64) ([]esi.Asset, time.Time, string, bool, error) {
+	if userID <= 0 || ownerID <= 0 {
+		return nil, time.Time{}, "Invalid asset owner.", false, nil
+	}
+	var payload []byte
+	var fetchedAt time.Time
+	if corporate {
+		snap, ok, err := app.accountCorpSnapshotFor(ctx, userID, ownerID, esi.SnapCorpAssets)
+		if err != nil {
+			return nil, time.Time{}, "", false, err
+		}
+		if !ok {
+			return nil, time.Time{}, "Corporation asset access or a verified snapshot is unavailable. Check grants and sync.", false, nil
+		}
+		payload, fetchedAt = snap.Payload, snap.FetchedAt
+	} else {
+		ch, err := app.queries.GetCharacter(ctx, ownerID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, time.Time{}, "Character is not linked to this account.", false, nil
+			}
+			return nil, time.Time{}, "", false, err
+		}
+		if ch.UserID != userID || (ch.LinkState != "" && ch.LinkState != "ok") || !characterHasScope(ch, "esi-assets.read_assets.v1") {
+			return nil, time.Time{}, "Relink this pilot with asset access.", false, nil
+		}
+		state, detail, _ := app.corpKindState(ctx, ownerID, esi.SnapAssets)
+		if state == fetchStateRoleMissing || (state == fetchStateError && refusalDetail(detail)) {
+			return nil, time.Time{}, "Asset access was refused for this pilot.", false, nil
+		}
+		snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ownerID, Kind: esi.SnapAssets})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, time.Time{}, "Waiting for the first asset sync.", false, nil
+			}
+			return nil, time.Time{}, "", false, err
+		}
+		payload, fetchedAt = []byte(snap.Payload), snap.FetchedAt
+	}
+	items := []esi.Asset{}
+	if len(payload) == 0 || json.Unmarshal(payload, &items) != nil || items == nil {
+		return nil, fetchedAt, "Invalid asset snapshot. Waiting for sync.", false, nil
+	}
+	return items, fetchedAt, "", true, nil
 }
 
 // pipelineSelectedStock rechecks ownership, scope and corporation provenance
-// whenever selected sources are read. No ESI request is made here.
+// whenever selected sources are read. No ESI request is made here. It reads
+// both legacy site/division selections and personal branch overrides.
 func (app *Application) pipelineSelectedStock(ctx context.Context, userID int64, tracked map[int64]bool) (pipelineStockSnapshot, error) {
-	out := pipelineStockSnapshot{Complete: true}
+	out := pipelineStockSnapshot{Complete: true, AssetTimes: make(map[pipelineAssetTimeKey]time.Time)}
 	if userID <= 0 {
 		return pipelineStockSnapshot{}, fmt.Errorf("invalid account")
 	}
@@ -46,13 +179,20 @@ func (app *Application) pipelineSelectedStock(ctx context.Context, userID int64,
 		kind string
 		id   int64
 	}
-	selected := map[owner]map[pipelineHangarKey]bool{}
+	hangars := map[owner]map[pipelineHangarKey]bool{}
+	overrides := map[owner]map[int64]map[int64]bool{}
+	var owners []owner
+	addOwner := func(src owner) {
+		if hangars[src] == nil {
+			hangars[src] = make(map[pipelineHangarKey]bool)
+			owners = append(owners, src)
+		}
+	}
 	rows, err := app.pool.Query(ctx, `SELECT owner_kind,owner_id,location_id,division FROM pipeline_hangar_sources WHERE user_id=$1
 		ORDER BY owner_kind,owner_id,location_id,division`, userID)
 	if err != nil {
 		return pipelineStockSnapshot{}, err
 	}
-	var owners []owner
 	for rows.Next() {
 		var src owner
 		var key pipelineHangarKey
@@ -60,56 +200,88 @@ func (app *Application) pipelineSelectedStock(ctx context.Context, userID int64,
 			rows.Close()
 			return pipelineStockSnapshot{}, err
 		}
-		if selected[src] == nil {
-			selected[src] = make(map[pipelineHangarKey]bool)
-			owners = append(owners, src)
-		}
-		selected[src][key] = true
+		addOwner(src)
+		hangars[src][key] = true
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return pipelineStockSnapshot{}, err
 	}
-	for _, src := range owners {
-		var payload []byte
-		var fetchedAt time.Time
-		if src.kind == "corporation" {
-			snapshot, ok, err := app.accountCorpSnapshotFor(ctx, userID, src.id, esi.SnapCorpAssets)
-			if err != nil {
-				return pipelineStockSnapshot{}, err
-			}
-			if ok {
-				payload = snapshot.Payload
-				fetchedAt = snapshot.FetchedAt
-			}
-		} else if src.kind == "character" {
-			ch, err := app.queries.GetCharacter(ctx, src.id)
-			if err == nil && ch.UserID == userID && (ch.LinkState == "" || ch.LinkState == "ok") &&
-				characterHasScope(ch, "esi-assets.read_assets.v1") {
-				state, detail, _ := app.corpKindState(ctx, src.id, esi.SnapAssets)
-				if state != fetchStateRoleMissing && !(state == fetchStateError && refusalDetail(detail)) {
-					snapshot, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: src.id, Kind: esi.SnapAssets})
-					if err == nil {
-						payload = []byte(snapshot.Payload)
-						fetchedAt = snapshot.FetchedAt
-					}
-				}
-			}
+	branchRows, err := app.pipelineAssetBranchRows(ctx, userID)
+	if err != nil {
+		return pipelineStockSnapshot{}, err
+	}
+	for _, row := range branchRows {
+		// Branch overrides are defined for personal owners only; corporate
+		// selections remain the location x division matrix.
+		if row.Kind != "character" {
+			continue
 		}
-		var assets []esi.Asset
-		if len(payload) == 0 || json.Unmarshal(payload, &assets) != nil || assets == nil {
+		src := owner{kind: row.Kind, id: row.OwnerID}
+		addOwner(src)
+		if overrides[src] == nil {
+			overrides[src] = make(map[int64]map[int64]bool)
+		}
+		if overrides[src][row.LocationID] == nil {
+			overrides[src][row.LocationID] = make(map[int64]bool)
+		}
+		overrides[src][row.LocationID][row.BranchID] = row.Included
+	}
+	sort.Slice(owners, func(i, j int) bool {
+		if owners[i].kind != owners[j].kind {
+			return owners[i].kind < owners[j].kind
+		}
+		return owners[i].id < owners[j].id
+	})
+	verify := app.pipelineSiteVerifier(ctx, userID)
+	for _, src := range owners {
+		items, fetchedAt, _, ok, err := app.pipelineOwnerAssets(ctx, userID, src.kind == "corporation", src.id)
+		if err != nil {
+			return pipelineStockSnapshot{}, err
+		}
+		if !ok {
 			out.Complete = false
 			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset access or snapshot unavailable", src.kind, src.id))
 			continue
 		}
-		lots, err := pipelineHangarLots(src.id, src.kind == "corporation", assets, selected[src], tracked)
+		meta, err := app.pipelineAssetMeta(ctx, items)
+		if err != nil {
+			out.Complete = false
+			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset classification unavailable", src.kind, src.id))
+			continue
+		}
+		rules := pipelineAssetRules{Hangars: hangars[src], Overrides: overrides[src]}
+		resolved, err := pipelineResolveAssets(src.id, src.kind == "corporation", items, meta, rules, tracked, verify, true)
 		if err != nil {
 			out.Complete = false
 			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset snapshot invalid", src.kind, src.id))
 			continue
 		}
-		out.Lots = append(out.Lots, lots...)
+		corporate := src.kind == "corporation"
+		for key := range hangars[src] {
+			out.AssetTimes[pipelineAssetTimeKey{
+				OwnerID: src.id, Corporate: corporate, LocationID: key.LocationID, Division: key.Division,
+			}] = fetchedAt
+		}
+		if !corporate {
+			for locationID := range overrides[src] {
+				out.AssetTimes[pipelineAssetTimeKey{
+					OwnerID: src.id, Corporate: false, LocationID: locationID, Division: 0,
+				}] = fetchedAt
+			}
+		}
+		for _, lot := range resolved.Lots {
+			out.Lots = append(out.Lots, pipelineStockLot{
+				OwnerID: src.id, Corporate: corporate, ItemID: lot.Asset.ItemID, Division: lot.Division,
+				Lot: pipeline.Lot{TypeID: lot.Asset.TypeID, LocationID: lot.SiteID, Kind: pipeline.Hangar, Quantity: lot.Asset.Quantity},
+			})
+			out.StockLots = append(out.StockLots, pipeline.StockLot{
+				LotID: lot.Asset.ItemID, OwnerKind: src.kind, OwnerID: src.id,
+				SiteID: lot.SiteID, HangarID: lot.SelectedBranch, DivisionID: int64(lot.Division),
+				TypeID: lot.Asset.TypeID, Quantity: lot.Asset.Quantity,
+			})
+		}
 		if out.Oldest.IsZero() || fetchedAt.Before(out.Oldest) {
 			out.Oldest = fetchedAt
 		}
@@ -124,88 +296,16 @@ func pipelineHangarLots(ownerID int64, corporate bool, items []esi.Asset, select
 	if ownerID <= 0 || items == nil {
 		return nil, fmt.Errorf("invalid asset source")
 	}
-	byID := make(map[int64]esi.Asset, len(items))
-	for _, item := range items {
-		if item.ItemID <= 0 || item.TypeID <= 0 || item.Quantity <= 0 || byID[item.ItemID].ItemID != 0 {
-			return nil, fmt.Errorf("invalid or duplicate asset")
-		}
-		byID[item.ItemID] = item
-	}
-	// Validate each chain even when it belongs to an unselected hangar.
-	// This makes the completeness signal conservative.
-	state := make(map[int64]uint8, len(items))
-	depths := make(map[int64]int, len(items))
-	var walk func(esi.Asset, int) (int, error)
-	walk = func(item esi.Asset, levels int) (int, error) {
-		if levels > assetNestMax {
-			return 0, fmt.Errorf("asset containment exceeds supported depth")
-		}
-		if state[item.ItemID] == 1 {
-			return 0, fmt.Errorf("invalid asset containment")
-		}
-		if state[item.ItemID] == 2 {
-			return depths[item.ItemID], nil
-		}
-		state[item.ItemID] = 1
-		depth := 1
-		if parent, ok := byID[item.LocationID]; ok {
-			n, err := walk(parent, levels+1)
-			if err != nil {
-				return 0, err
-			}
-			depth += n
-		}
-		if depth > assetNestMax {
-			return 0, fmt.Errorf("asset containment exceeds supported depth")
-		}
-		state[item.ItemID], depths[item.ItemID] = 2, depth
-		return depth, nil
-	}
-	for _, item := range items {
-		if _, err := walk(item, 1); err != nil {
-			return nil, err
-		}
-	}
-	var corpPlaces map[int64]corpAssetPlace
-	if corporate {
-		corpPlaces = corpAssetPlaces(items)
+	resolved, err := pipelineResolveAssets(ownerID, corporate, items, nil, pipelineAssetRules{Hangars: selected}, tracked, pipelineLegacySiteVerifier, false)
+	if err != nil {
+		return nil, err
 	}
 	var out []pipelineStockLot
-	for _, item := range items {
-		if !tracked[item.TypeID] || item.IsBlueprintCopy || (corporate && corpAssetOffice(item)) {
-			continue
-		}
-		var key pipelineHangarKey
-		if corporate {
-			place, ok := corpPlaces[item.ItemID]
-			if !ok {
-				continue
-			}
-			division, err := strconv.ParseInt(place.Division, 10, 32)
-			if err != nil || division < 1 || division > 7 {
-				continue
-			}
-			key = pipelineHangarKey{LocationID: place.LocationID, Division: int32(division)}
-		} else {
-			root := item
-			for {
-				parent, ok := byID[root.LocationID]
-				if !ok {
-					break
-				}
-				root = parent
-			}
-			if root.LocationFlag != "Hangar" || !stockSite(root.LocationID, root.LocationType) {
-				continue
-			}
-			key = pipelineHangarKey{LocationID: root.LocationID}
-		}
-		if selected[key] {
-			out = append(out, pipelineStockLot{
-				OwnerID: ownerID, Corporate: corporate, ItemID: item.ItemID, Division: key.Division,
-				Lot: pipeline.Lot{TypeID: item.TypeID, LocationID: key.LocationID, Kind: pipeline.Hangar, Quantity: item.Quantity},
-			})
-		}
+	for _, lot := range resolved.Lots {
+		out = append(out, pipelineStockLot{
+			OwnerID: ownerID, Corporate: corporate, ItemID: lot.Asset.ItemID, Division: lot.Division,
+			Lot: pipeline.Lot{TypeID: lot.Asset.TypeID, LocationID: lot.SiteID, Kind: pipeline.Hangar, Quantity: lot.Asset.Quantity},
+		})
 	}
 	return out, nil
 }

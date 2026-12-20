@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"evesynapse/internal/app/module"
+	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/pipeline"
 )
@@ -24,34 +26,42 @@ var Module = module.Module{
 	ID: "pipelines", Title: "Pipelines",
 	Requires: []string{}, Scopes: []module.Scope{},
 	EnhanceScopes: []module.Scope{
-		{Scope: "esi-assets.read_assets.v1", Unlocks: "Use selected personal hangars when stock integration is available."},
-		{Scope: "esi-assets.read_corporation_assets.v1", Unlocks: "Use selected corporation hangars when stock integration is available."},
-		{Scope: "esi-industry.read_character_jobs.v1", Unlocks: "Use selected personal industry jobs when production integration is available."},
-		{Scope: "esi-industry.read_corporation_jobs.v1", Unlocks: "Use selected corporation jobs when production integration is available."},
+		{Scope: "esi-assets.read_assets.v1", Unlocks: "Use selected personal hangars in pipeline stock and production."},
+		{Scope: "esi-assets.read_corporation_assets.v1", Unlocks: "Use selected corporation hangars in pipeline stock and production."},
+		{Scope: "esi-industry.read_character_jobs.v1", Unlocks: "Use selected personal industry jobs as pipeline production input."},
+		{Scope: "esi-industry.read_corporation_jobs.v1", Unlocks: "Use selected corporation jobs as pipeline production input."},
 	},
 	Activities: []string{"industry"},
 	Nav: []module.NavSection{{Section: "industry", Entries: []module.NavEntry{
 		{Href: pagePath, Label: "Pipelines", After: "/industry/stock-watch/", Pages: []string{pageTemplate}},
-		{Href: pagePath + "blueprints/", Label: "Blueprint Settings", After: "/industry/structures/", Pages: []string{"pipeline_blueprints.html"}},
-		{Href: pagePath + "reprocessing/", Label: "Reprocessing Settings", After: pagePath + "blueprints/", Pages: []string{"pipeline_reprocessing.html"}},
-		{Href: pagePath + "reactions/", Label: "Unrefined Reactions", After: pagePath + "reprocessing/", Pages: []string{"pipeline_reactions.html"}},
-		{Href: pagePath + "hangars/", Label: "Pipeline Hangars", After: pagePath + "reactions/", Pages: []string{"pipeline_hangars.html"}},
+		{Href: defaultsPath, Label: "Blueprints", After: "/industry/structures/", Pages: []string{"pipeline_blueprints.html"}},
+		{Href: reprocessingPath, Label: "Reprocessing Settings", After: defaultsPath, Pages: []string{"pipeline_reprocessing.html"}},
+		{Href: reactionsPath, Label: "Unrefined Reactions", After: reprocessingPath, Pages: []string{"pipeline_reactions.html"}},
+		{Href: hangarsPath, Label: "Pipeline Hangars", After: reactionsPath, Pages: []string{"pipeline_hangars.html"}},
 	}}},
 	Pages: []module.Page{{Template: pageTemplate, Section: "industry"}, {Template: "pipeline_blueprints.html", Section: "industry"}, {Template: "pipeline_reprocessing.html", Section: "industry"}, {Template: "pipeline_reactions.html", Section: "industry"}, {Template: "pipeline_hangars.html", Section: "industry"}},
 	Routes: func(r chi.Router, d module.Deps) {
-		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool()}}
+		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite}}
 		auth := r.With(d.RequireAuth())
 		auth.Get(pagePath, p.show)
 		auth.Post(pagePath, p.save)
+		auth.Get(defaultsPath, p.showDefaults)
+		auth.Post(defaultsPath, p.saveDefaults)
 		auth.Get(pagePath+"blueprints/", p.showDefaults)
 		auth.Post(pagePath+"blueprints/", p.saveDefaults)
-		auth.Get(pagePath+"reprocessing/", p.showReprocessing)
-		auth.Post(pagePath+"reprocessing/", p.saveReprocessing)
-		auth.Get(pagePath+"reactions/", p.showReactions)
-		auth.Post(pagePath+"reactions/", p.saveReaction)
+		auth.Get(reprocessingPath, p.showReprocessing)
+		auth.Post(reprocessingPath, p.saveReprocessing)
+		auth.Get(legacyReprocessingPath, p.showReprocessing)
+		auth.Post(legacyReprocessingPath, p.saveReprocessing)
+		auth.Get(reactionsPath, p.showReactions)
+		auth.Post(reactionsPath, p.saveReaction)
+		auth.Get(legacyReactionsPath, p.showReactions)
+		auth.Post(legacyReactionsPath, p.saveReaction)
 		auth.Get(pagePath+"search", p.searchRecipes)
-		auth.Get(pagePath+"hangars/", p.showHangars)
-		auth.Post(pagePath+"hangars/", p.saveHangars)
+		auth.Get(hangarsPath, p.showHangars)
+		auth.Post(hangarsPath, p.saveHangars)
+		auth.Get(legacyHangarsPath, p.showHangars)
+		auth.Post(legacyHangarsPath, p.saveHangars)
 	},
 }
 
@@ -61,9 +71,50 @@ func (p page) searchRecipes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter 2–120 characters.", http.StatusBadRequest)
 		return
 	}
-	matches, err := p.findRecipes(r.Context(), term)
+	query := r.URL.Query()
+	var jobID int64
+	if query.Has("job") {
+		if len(query["job"]) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		jobID = positive(query["job"][0])
+		if jobID == 0 {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	ctx, user := r.Context(), p.UserID(r.Context())
+	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		logging.Errorf("pipelines: search snapshot: %v", err)
+		http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var defaults []pipeline.BlueprintDefault
+	if jobID > 0 {
+		defaults, err = loadCopiedDefaults(ctx, tx, user, jobID)
+		if errors.Is(err, pipeline.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+	} else {
+		defaults, err = loadCurrentDefaults(ctx, tx, user)
+	}
+	if err != nil {
+		logging.Errorf("pipelines: search defaults: %v", err)
+		http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
+		return
+	}
+	matches, err := p.findRecipes(ctx, tx, term, defaultsByKey(defaults))
 	if err != nil {
 		logging.Errorf("pipelines: search recipes: %v", err)
+		http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("pipelines: search commit: %v", err)
 		http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
 		return
 	}
@@ -83,28 +134,46 @@ type page struct {
 
 type view struct {
 	module.ShellData
-	Revision   int64
-	Jobs       []pipeline.Job
-	Selected   pipeline.Job
-	Targets    string
-	Notice     string
-	Name       string
-	Mode       string
-	Depth      string
-	Search     string
-	Matches    []recipeMatch
-	Edit       bool
-	TargetRows []targetFormRow
-	PlanRows   []planRow
-	PlanError  string
-	Decryptors []pipeline.Decryptor
+	Revision    int64
+	Jobs        []pipeline.Job
+	Selected    pipeline.Job
+	View        string
+	Progress    map[int64]progressSummary
+	Lines       []lineView
+	LineGroups  []lineGroup
+	Obsolete    []obsoleteView
+	Steps       []stepView
+	Notice      string
+	Name        string
+	Mode        string
+	JobNote     string
+	Search      string
+	Matches     []recipeMatch
+	Edit        bool
+	TargetRows  []targetFormRow
+	PlanRows    []planRow
+	PlanError   string
+	Decryptors  []pipeline.Decryptor
+	Facilities  []db.UserIndustryFacility
+	Origins     []originOption
+	Preview     *defaultsPreviewView
+	RecipeNames map[int64]string
+	Science     scienceView
+
+	selectedLayout *pipeline.Layout
 }
 
 type targetFormRow struct {
+	ID                                     string
 	ProductID, Kind, RecipeID, Runs, Lines string
 	ProductName                            string
 	MaterialEfficiency                     string
+	TimeEfficiency                         string
+	FacilityID                             string
 	Decryptor                              string
+	OriginID                               string
+	ScienceMode                            string
+	Origins                                []originOption
 	Inventable                             bool
 	InventionSummary                       string
 	DecryptorMissing                       bool
@@ -116,6 +185,8 @@ type recipeMatch struct {
 	Kind       string
 	RecipeID   int64
 	Inventable bool
+	MaxRuns    int64
+	Origins    []originOption
 }
 
 func (v *view) Shell() *module.ShellData { return &v.ShellData }
@@ -128,12 +199,138 @@ func positive(s string) int64 {
 	return n
 }
 
-func targetText(targets []pipeline.Target) string {
-	var lines []string
-	for _, t := range targets {
-		lines = append(lines, fmt.Sprintf("%d, %s, %d, %d, %d", t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines))
+func validRecipeKind(kind string) bool {
+	return kind == "blueprint" || kind == "reaction" || kind == "planetary"
+}
+
+func parseSiteRequest(values map[string][]string) (int64, int64, error) {
+	if rawTargets, ok := values["target_id"]; ok {
+		if len(rawTargets) != 1 {
+			return 0, 0, fmt.Errorf("invalid site request")
+		}
+		trimmed := strings.TrimSpace(rawTargets[0])
+		if trimmed != "" && trimmed != "0" {
+			return 0, 0, fmt.Errorf("target-specific site override is not supported")
+		}
 	}
-	return strings.Join(lines, "\n")
+	products, facilities := values["product_id"], values["facility"]
+	if len(products) != 1 || len(facilities) != 1 {
+		return 0, 0, fmt.Errorf("invalid site request")
+	}
+	productID := positive(products[0])
+	if productID == 0 {
+		return 0, 0, fmt.Errorf("invalid site request")
+	}
+	rawFacility := strings.TrimSpace(facilities[0])
+	if rawFacility == "" {
+		return 0, 0, fmt.Errorf("invalid site request")
+	}
+	facilityID, err := strconv.ParseInt(rawFacility, 10, 64)
+	if err != nil || facilityID < 0 {
+		return 0, 0, fmt.Errorf("invalid site request")
+	}
+	return productID, facilityID, nil
+}
+
+func parseQueueRequest(values map[string][]string) (int64, int64, string, error) {
+	if len(values["revision"]) != 1 || len(values["action"]) != 1 {
+		return 0, 0, "", fmt.Errorf("invalid queue request")
+	}
+	revision := positive(values["revision"][0])
+	action := values["action"][0]
+	if revision == 0 {
+		return 0, 0, "", fmt.Errorf("invalid queue request")
+	}
+	if action == "create" {
+		// The editor form always includes a hidden job_id input; a new job
+		// must leave it empty and must never carry a saved job's ID.
+		if ids := values["job_id"]; len(ids) > 1 || (len(ids) == 1 && strings.TrimSpace(ids[0]) != "") {
+			return 0, 0, "", fmt.Errorf("invalid queue request")
+		}
+		return revision, 0, action, nil
+	}
+	if len(values["job_id"]) != 1 {
+		return 0, 0, "", fmt.Errorf("invalid queue request")
+	}
+	jobID := positive(values["job_id"][0])
+	if jobID == 0 {
+		return 0, 0, "", fmt.Errorf("invalid queue request")
+	}
+	return revision, jobID, action, nil
+}
+
+// reorderJobs checks the posted queue revision before deciding whether the
+// requested move is a boundary no-op. A stale move must report a conflict
+// rather than an unavailable job just because the newer queue put it at the
+// edge.
+func reorderJobs(ids []int64, id int64, action string, currentRevision, expectedRevision int64) error {
+	if currentRevision != expectedRevision {
+		return pipeline.ErrConflict
+	}
+	if !moveJob(ids, id, action) {
+		return pipeline.ErrNotFound
+	}
+	return nil
+}
+
+func moveJob(ids []int64, id int64, action string) bool {
+	index := -1
+	for i, candidate := range ids {
+		if candidate == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return false
+	}
+	next := index
+	switch action {
+	case "up":
+		next = index - 1
+	case "down":
+		next = index + 1
+	case "top":
+		next = 0
+	case "bottom":
+		next = len(ids) - 1
+	default:
+		return false
+	}
+	if next < 0 || next >= len(ids) || next == index {
+		return false
+	}
+	if next < index {
+		copy(ids[next+1:index+1], ids[next:index])
+	} else {
+		copy(ids[index:next], ids[index+1:next+1])
+	}
+	ids[next] = id
+	return true
+}
+
+func draftedTargetRows(values map[string][]string) []targetFormRow {
+	products := values["product_id"]
+	if len(products) == 0 || len(products) > 100 {
+		return nil
+	}
+	at := func(name string, i int) string {
+		if list := values[name]; i < len(list) {
+			return list[i]
+		}
+		return ""
+	}
+	rows := make([]targetFormRow, 0, len(products))
+	for i, product := range products {
+		rows = append(rows, targetFormRow{
+			ID: at("target_id", i), ProductID: product, Kind: at("recipe_kind", i), RecipeID: at("recipe_id", i),
+			Runs: at("runs", i), Lines: at("lines", i), MaterialEfficiency: at("target_me", i),
+			TimeEfficiency: at("target_te", i), FacilityID: at("target_facility", i),
+			Decryptor: at("target_decryptor", i), OriginID: at("target_origin", i),
+			ScienceMode: at("target_science_mode", i),
+		})
+	}
+	return rows
 }
 
 func parseTargets(raw string) ([]pipeline.Target, error) {
@@ -154,7 +351,7 @@ func parseTargets(raw string) ([]pipeline.Target, error) {
 			RecipeID: positive(fields[2]), RunsPerLine: positive(fields[3]), Lines: positive(fields[4]),
 		}
 		if target.ProductID == 0 || target.RecipeID == 0 || target.RunsPerLine == 0 || target.Lines == 0 ||
-			(target.RecipeKind != "blueprint" && target.RecipeKind != "reaction" && target.RecipeKind != "planetary") {
+			target.RunsPerLine > math.MaxInt64/target.Lines || !validRecipeKind(target.RecipeKind) {
 			return nil, fmt.Errorf("invalid target row")
 		}
 		targets = append(targets, target)
@@ -174,46 +371,108 @@ func parseTargetFields(values map[string][]string) ([]pipeline.Target, error) {
 	if len(products) != len(kinds) || len(products) != len(recipes) || len(products) != len(runs) || len(products) != len(lines) || len(products) > 100 {
 		return nil, fmt.Errorf("invalid target rows")
 	}
-	var text []string
-	for i := range products {
-		if strings.TrimSpace(products[i]) == "" && strings.TrimSpace(recipes[i]) == "" {
-			continue
-		}
-		text = append(text, strings.Join([]string{products[i], kinds[i], recipes[i], runs[i], lines[i]}, ","))
-	}
-	targets, err := parseTargets(strings.Join(text, "\n"))
-	if err != nil {
-		return nil, err
+	ids := values["target_id"]
+	if len(ids) != 0 && len(ids) != len(products) {
+		return nil, fmt.Errorf("invalid target IDs")
 	}
 	efficiencies := values["target_me"]
+	times := values["target_te"]
+	facilities := values["target_facility"]
 	decryptors := values["target_decryptor"]
+	origins := values["target_origin"]
+	scienceModes := values["target_science_mode"]
 	if len(efficiencies) != 0 && len(efficiencies) != len(products) {
 		return nil, fmt.Errorf("invalid material efficiency rows")
+	}
+	if len(times) != 0 && len(times) != len(products) {
+		return nil, fmt.Errorf("invalid time efficiency rows")
+	}
+	if len(facilities) != 0 && len(facilities) != len(products) {
+		return nil, fmt.Errorf("invalid facility rows")
 	}
 	if len(decryptors) != 0 && len(decryptors) != len(products) {
 		return nil, fmt.Errorf("invalid decryptor rows")
 	}
-	targetIndex := 0
+	if len(origins) != 0 && len(origins) != len(products) {
+		return nil, fmt.Errorf("invalid origin rows")
+	}
+	if len(scienceModes) != 0 && len(scienceModes) != len(products) {
+		return nil, fmt.Errorf("invalid science mode rows")
+	}
+	var targets []pipeline.Target
+	seenIDs := make(map[int64]bool)
 	for i := range products {
+		var target pipeline.Target
+		if len(ids) > 0 && strings.TrimSpace(ids[i]) != "" {
+			target.ID = positive(ids[i])
+			if target.ID == 0 {
+				return nil, fmt.Errorf("invalid target ID")
+			}
+		}
 		if strings.TrimSpace(products[i]) == "" && strings.TrimSpace(recipes[i]) == "" {
+			if target.ID != 0 {
+				return nil, fmt.Errorf("empty saved target")
+			}
 			continue
 		}
-		if len(efficiencies) > 0 && strings.TrimSpace(efficiencies[i]) != "" {
-			n, err := strconv.ParseInt(efficiencies[i], 10, 32)
-			if err != nil || n < 0 || n > 10 || targets[targetIndex].RecipeKind != "blueprint" {
+		target.ProductID, target.RecipeKind, target.RecipeID = positive(products[i]), strings.TrimSpace(kinds[i]), positive(recipes[i])
+		target.RunsPerLine, target.Lines = positive(runs[i]), positive(lines[i])
+		if target.ProductID == 0 || target.RecipeID == 0 || target.RunsPerLine == 0 || target.Lines == 0 ||
+			target.RunsPerLine > math.MaxInt64/target.Lines || !validRecipeKind(target.RecipeKind) {
+			return nil, fmt.Errorf("invalid target row")
+		}
+		if target.ID != 0 {
+			if seenIDs[target.ID] {
+				return nil, fmt.Errorf("duplicate target ID")
+			}
+			seenIDs[target.ID] = true
+		}
+		if len(efficiencies) > 0 {
+			me, err := parseOptionalInt32(efficiencies[i], 0, 10)
+			if err != nil || (me != nil && target.RecipeKind != "blueprint") {
 				return nil, fmt.Errorf("invalid target material efficiency")
 			}
-			me := int32(n)
-			targets[targetIndex].MaterialEfficiency = &me
+			target.MaterialEfficiency = me
 		}
-		if len(decryptors) > 0 && strings.TrimSpace(decryptors[i]) != "" {
-			n, err := strconv.ParseInt(decryptors[i], 10, 64)
-			if err != nil || n < 0 || targets[targetIndex].RecipeKind != "blueprint" {
+		if len(times) > 0 {
+			te, err := parseOptionalInt32(times[i], 0, 20)
+			if err != nil || (te != nil && target.RecipeKind != "blueprint") {
+				return nil, fmt.Errorf("invalid target time efficiency")
+			}
+			target.TimeEfficiency = te
+		}
+		if len(facilities) > 0 {
+			facility, err := parseOptionalInt64(facilities[i], 0)
+			if err != nil || (facility != nil && target.RecipeKind == "planetary") {
+				return nil, fmt.Errorf("invalid target facility")
+			}
+			target.FacilityID = facility
+		}
+		if len(decryptors) > 0 {
+			decryptor, err := parseOptionalInt64(decryptors[i], 0)
+			if err != nil || (decryptor != nil && target.RecipeKind != "blueprint") {
 				return nil, fmt.Errorf("invalid target decryptor")
 			}
-			targets[targetIndex].DecryptorOverride = &n
+			target.DecryptorOverride = decryptor
 		}
-		targetIndex++
+		if len(origins) > 0 {
+			origin, err := parseOptionalInt64(origins[i], 1)
+			if err != nil || (origin != nil && target.RecipeKind != "blueprint") {
+				return nil, fmt.Errorf("invalid target origin")
+			}
+			target.OriginID = origin
+		}
+		if len(scienceModes) > 0 {
+			mode := strings.TrimSpace(scienceModes[i])
+			if !validScienceMode(mode) || (mode != "" && target.RecipeKind != "blueprint") {
+				return nil, fmt.Errorf("invalid target science mode")
+			}
+			target.ScienceMode = mode
+		}
+		targets = append(targets, target)
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("add at least one target")
 	}
 	return targets, nil
 }
@@ -223,67 +482,102 @@ func (p page) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p page) render(w http.ResponseWriter, r *http.Request, notice string, status int) {
-	revision, jobs, err := p.store.List(r.Context(), p.UserID(r.Context()))
+	w.Header().Set("Cache-Control", "private, no-store")
+	p.store = memoizedStore(p.store)
+	ctx := r.Context()
+	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		http.Error(w, "Could not load Pipelines.", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	revision, jobs, err := pipeline.ListJobs(ctx, tx, p.UserID(ctx))
 	if err != nil {
 		logging.Errorf("pipelines: load queue: %v", err)
 		http.Error(w, "Could not load Pipelines.", http.StatusInternalServerError)
 		return
 	}
-	v := view{ShellData: p.PageShell(r.Context()), Revision: revision, Jobs: jobs, Notice: notice, Mode: "build_new", Depth: "4"}
+	v := view{ShellData: p.PageShell(ctx), Revision: revision, Jobs: jobs, View: requestedView(r), Notice: notice, Mode: "build_new"}
 	id := positive(r.URL.Query().Get("job"))
+	if r.URL.Query().Has("job") && (id == 0 || len(r.URL.Query()["job"]) != 1) {
+		http.NotFound(w, r)
+		return
+	}
+	if notice != "" && r.PostForm.Get("action") != "create" {
+		// Re-render the job a failed mutation targeted, so its plan and
+		// draft stay in view instead of jumping to a new-job form.
+		id = positive(r.PostForm.Get("job_id"))
+	}
 	if id == 0 && r.URL.Query().Get("new") != "1" && len(jobs) > 0 && notice == "" {
 		id = jobs[0].ID
-	}
-	if notice != "" && r.PostForm.Get("action") == "update" {
-		id = positive(r.PostForm.Get("job_id"))
 	}
 	for _, job := range jobs {
 		if job.ID == id {
 			v.Selected = job
-			v.Targets = targetText(job.Targets)
-			v.Name, v.Mode, v.Depth = job.Name, job.Mode, strconv.Itoa(job.MaxDepth)
+			v.Name, v.Mode = job.Name, job.Mode
 			break
 		}
 	}
 	if id != 0 && v.Selected.ID == 0 {
-		http.NotFound(w, r)
-		return
+		if notice == "" {
+			http.NotFound(w, r)
+			return
+		}
+		// A forged or stale POST job ID must not reveal another account's
+		// job or replace the draft with it.
+		id = 0
 	}
-	if notice != "" && (r.PostForm.Get("action") == "create" || r.PostForm.Get("action") == "update") {
-		v.Name, v.Mode, v.Depth = r.PostForm.Get("name"), r.PostForm.Get("mode"), r.PostForm.Get("depth")
-		if len(r.PostForm.Get("targets")) <= 16000 {
-			v.Targets = r.PostForm.Get("targets")
+	if v.Selected.ID != 0 {
+		v.JobNote = v.Selected.Note
+	}
+	if notice != "" {
+		switch r.PostForm.Get("action") {
+		case "create", "update":
+			v.Name, v.Mode = r.PostForm.Get("name"), r.PostForm.Get("mode")
+			if note, ok := jobNoteFormValue(r.PostForm); ok {
+				v.JobNote = note
+			}
+		case "job_note":
+			if note, ok := jobNoteFormValue(r.PostForm); ok {
+				v.JobNote = note
+			}
 		}
 	}
 	v.Edit = v.Selected.ID == 0 || r.URL.Query().Get("edit") == "1" || notice != ""
 	for _, t := range v.Selected.Targets {
 		row := targetFormRow{
+			ID:        strconv.FormatInt(t.ID, 10),
 			ProductID: strconv.FormatInt(t.ProductID, 10), Kind: t.RecipeKind, RecipeID: strconv.FormatInt(t.RecipeID, 10),
 			Runs: strconv.FormatInt(t.RunsPerLine, 10), Lines: strconv.FormatInt(t.Lines, 10),
 		}
 		if t.MaterialEfficiency != nil {
 			row.MaterialEfficiency = strconv.FormatInt(int64(*t.MaterialEfficiency), 10)
 		}
+		if t.TimeEfficiency != nil {
+			row.TimeEfficiency = strconv.FormatInt(int64(*t.TimeEfficiency), 10)
+		}
+		if t.FacilityID != nil {
+			row.FacilityID = strconv.FormatInt(*t.FacilityID, 10)
+		}
 		if t.DecryptorOverride != nil {
 			row.Decryptor = strconv.FormatInt(*t.DecryptorOverride, 10)
 		}
+		if t.OriginID != nil {
+			row.OriginID = strconv.FormatInt(*t.OriginID, 10)
+		}
+		row.ScienceMode = t.ScienceMode
 		v.TargetRows = append(v.TargetRows, row)
 	}
-	if notice != "" && len(r.PostForm["product_id"]) > 0 {
-		v.TargetRows = nil
-		for i, product := range r.PostForm["product_id"] {
-			if i >= len(r.PostForm["recipe_kind"]) || i >= len(r.PostForm["recipe_id"]) || i >= len(r.PostForm["runs"]) || i >= len(r.PostForm["lines"]) {
-				break
-			}
-			row := targetFormRow{ProductID: product, Kind: r.PostForm["recipe_kind"][i], RecipeID: r.PostForm["recipe_id"][i], Runs: r.PostForm["runs"][i], Lines: r.PostForm["lines"][i]}
-			if i < len(r.PostForm["target_me"]) {
-				row.MaterialEfficiency = r.PostForm["target_me"][i]
-			}
-			if i < len(r.PostForm["target_decryptor"]) {
-				row.Decryptor = r.PostForm["target_decryptor"][i]
-			}
-			v.TargetRows = append(v.TargetRows, row)
+	if notice != "" && (r.PostForm.Get("action") == "create" || r.PostForm.Get("action") == "update") {
+		if draft := draftedTargetRows(r.PostForm); draft != nil {
+			v.TargetRows = draft
 		}
+	}
+	v.Facilities, err = db.New(tx).ListUserIndustryFacilities(ctx, p.UserID(ctx))
+	if err != nil {
+		logging.Errorf("pipelines: load facilities: %v", err)
+		http.Error(w, "Could not load facilities.", http.StatusInternalServerError)
+		return
 	}
 	var productIDs []int64
 	for _, row := range v.TargetRows {
@@ -292,7 +586,7 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		}
 	}
 	if len(productIDs) > 0 {
-		typeRows, err := p.PGPool().Query(r.Context(), `SELECT type_id,name FROM sde_types WHERE type_id=ANY($1::bigint[])`, productIDs)
+		typeRows, err := tx.Query(ctx, `SELECT type_id,name FROM sde_types WHERE type_id=ANY($1::bigint[])`, productIDs)
 		if err != nil {
 			http.Error(w, "Could not load target names.", http.StatusInternalServerError)
 			return
@@ -318,21 +612,13 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 			v.TargetRows[i].ProductName = names[positive(v.TargetRows[i].ProductID)]
 		}
 	}
-	tx, err := p.PGPool().BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
-		return
-	}
-	defer tx.Rollback(r.Context()) //nolint:errcheck
-	v.Decryptors, err = pipeline.Decryptors(r.Context(), tx)
+	v.Decryptors, err = pipeline.Decryptors(ctx, tx)
 	if err != nil {
 		logging.Errorf("pipeline decryptors: %v", err)
 		v.Decryptors = nil
 	}
-	var copied struct {
-		Blueprints []pipeline.BlueprintDefault `json:"blueprints"`
-	}
-	_ = json.Unmarshal(v.Selected.Defaults, &copied)
+	originCache := map[int64][]originOption{}
+	seenOrigins := map[int64]bool{}
 	for i := range v.TargetRows {
 		if v.TargetRows[i].Decryptor != "" && v.TargetRows[i].Decryptor != "0" {
 			v.TargetRows[i].DecryptorMissing = true
@@ -347,125 +633,139 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		if id == 0 || v.TargetRows[i].Kind != "blueprint" {
 			continue
 		}
-		origins, err := pipeline.InventionOrigins(r.Context(), tx, id)
+		origins, err := pipeline.InventionOrigins(ctx, tx, id)
 		if err != nil {
 			http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
 			return
 		}
 		v.TargetRows[i].Inventable = len(origins) > 0
-		if len(origins) == 0 || notice != "" || i >= len(v.Selected.Targets) {
-			continue
-		}
-		if len(origins) != 1 {
-			v.TargetRows[i].InventionSummary = "Multiple invention origins require selection; estimates are not yet available."
-			continue
-		}
-		target := v.Selected.Targets[i]
-		var chosen *int64
-		if target.DecryptorOverride != nil {
-			chosen = target.DecryptorOverride
-		} else {
-			for _, d := range copied.Blueprints {
-				if d.RecipeKind == target.RecipeKind && d.RecipeID == target.RecipeID {
-					chosen = d.DecryptorTypeID
-					break
+		if len(origins) > 0 {
+			options, ok := originCache[id]
+			if !ok {
+				options, err = loadOriginOptions(ctx, tx, id)
+				if err != nil {
+					logging.Errorf("pipelines: target origins: %v", err)
+					http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
+					return
+				}
+				originCache[id] = options
+			}
+			v.TargetRows[i].Origins = options
+			for _, option := range options {
+				if !seenOrigins[option.ID] {
+					seenOrigins[option.ID] = true
+					v.Origins = append(v.Origins, option)
 				}
 			}
 		}
-		var decryptor *pipeline.Decryptor
-		if chosen != nil && *chosen != 0 {
-			for j := range v.Decryptors {
-				if v.Decryptors[j].TypeID == *chosen {
-					decryptor = &v.Decryptors[j]
-					break
-				}
-			}
-			if decryptor == nil {
-				v.TargetRows[i].InventionSummary = "Saved decryptor data is unavailable."
-				continue
-			}
-		}
-		materials, err := pipeline.InventionMaterials(r.Context(), tx, origins[0].BlueprintID)
-		if err != nil {
-			v.TargetRows[i].InventionSummary = "Invention materials are unavailable."
-			continue
-		}
-		plan, err := pipeline.PlanInvention(origins[0], decryptor, target.RunsPerLine*target.Lines, 1, materials)
-		if err != nil {
-			v.TargetRows[i].InventionSummary = "Invention estimate is unavailable."
-			continue
-		}
-		v.TargetRows[i].InventionSummary = fmt.Sprintf("Estimated invention: %d attempts for %d copies (%d runs each), %.0f%% success per attempt before skills. Invention inputs are not yet included in the plan.",
-			plan.Estimate.SuggestedAttempts, plan.Estimate.CopiesNeeded, plan.Estimate.RunsPerCopy, plan.Estimate.Probability*100)
 	}
 	for len(v.TargetRows) < 3 {
 		v.TargetRows = append(v.TargetRows, targetFormRow{Kind: "blueprint", Runs: "1", Lines: "1"})
 	}
 	v.Search = strings.TrimSpace(r.URL.Query().Get("find"))
 	if len(v.Search) >= 2 && len(v.Search) <= 120 {
-		v.Matches, err = p.findRecipes(r.Context(), v.Search)
+		var defaults []pipeline.BlueprintDefault
+		if r.URL.Query().Has("job") {
+			if parsed, parseErr := decodeCopiedDefaults(v.Selected.Defaults); parseErr == nil {
+				defaults = parsed
+			}
+		} else {
+			defaults, err = loadCurrentDefaults(ctx, tx, p.UserID(ctx))
+			if err != nil {
+				logging.Errorf("pipelines: search defaults: %v", err)
+				http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
+				return
+			}
+		}
+		v.Matches, err = p.findRecipes(ctx, tx, v.Search, defaultsByKey(defaults))
 		if err != nil {
 			logging.Errorf("pipelines: search recipes: %v", err)
 			http.Error(w, "Could not search recipes.", http.StatusInternalServerError)
 			return
 		}
 	}
-	if v.Selected.ID != 0 {
-		v.PlanRows, err = p.grossPlan(r.Context(), v.Selected)
-		if err != nil {
-			logging.Errorf("pipeline gross preview for job %d: %v", v.Selected.ID, err)
-			v.PlanError = "Stored recipes are unavailable or incomplete. Review this job after the SDE finishes syncing."
+	if err := p.loadPlans(ctx, tx, &v); err != nil {
+		logging.Errorf("pipelines: load plans: %v", err)
+		http.Error(w, "Could not load production plans.", http.StatusInternalServerError)
+		return
+	}
+	if v.Selected.ID != 0 && r.URL.Query().Get("preview") == "1" {
+		preview, names, previewErr := buildPreviewView(ctx, tx, p.UserID(ctx), &v)
+		if previewErr != nil {
+			logging.Errorf("pipelines: preview defaults job %d: %v", v.Selected.ID, previewErr)
+			if v.Notice == "" {
+				v.Notice = "Could not load the defaults preview. Try again."
+			}
+		} else {
+			v.Preview = preview
+			v.RecipeNames = names
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		http.Error(w, "Could not load Pipelines.", http.StatusInternalServerError)
+		return
 	}
 	p.Render(r.Context(), w, status, pageTemplate, &v)
 }
 
-func (p page) findRecipes(ctx context.Context, term string) ([]recipeMatch, error) {
-	rows, err := p.PGPool().Query(ctx, `SELECT product_id,name,kind,recipe_id,
-		kind='blueprint' AND EXISTS(SELECT 1 FROM sde_invention i WHERE i.product_type_id=recipe_id) FROM (
+type recipeQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func (p page) findRecipes(ctx context.Context, tx pgx.Tx, term string, defaults map[string]pipeline.BlueprintDefault) ([]recipeMatch, error) {
+	var productID int64
+	if parsed, err := strconv.ParseInt(strings.TrimSpace(term), 10, 64); err == nil && parsed > 0 {
+		productID = parsed
+	}
+	rows, err := tx.Query(ctx, `SELECT product_id,name,kind,recipe_id,
+		kind='blueprint' AND EXISTS(SELECT 1 FROM sde_invention i
+			JOIN sde_types origin ON origin.type_id=i.blueprint_type_id AND origin.published=1
+			WHERE i.product_type_id=recipe_id) FROM (
 		SELECT b.product_type_id AS product_id,t.name,
 		       CASE WHEN b.is_reaction THEN 'reaction' ELSE 'blueprint' END AS kind,
 		       b.blueprint_type_id AS recipe_id
 		FROM sde_blueprints b
 		JOIN sde_types t ON t.type_id=b.product_type_id AND t.published=1
 		JOIN sde_types bp ON bp.type_id=b.blueprint_type_id AND bp.published=1
-		WHERE strpos(lower(t.name),lower($1))>0
+		WHERE strpos(lower(t.name),lower($1))>0 OR strpos(lower(bp.name),lower($1))>0
+		   OR ($2::bigint > 0 AND b.product_type_id = $2::bigint)
 		UNION ALL
 		SELECT st.type_id,t.name,'planetary',st.schematic_id
 		FROM sde_schematic_types st JOIN sde_types t ON t.type_id=st.type_id AND t.published=1
-		WHERE NOT st.is_input AND strpos(lower(t.name),lower($1))>0
-	) matches ORDER BY name,product_id,kind,recipe_id LIMIT 30`, term)
+		WHERE NOT st.is_input AND (strpos(lower(t.name),lower($1))>0 OR ($2::bigint > 0 AND st.type_id = $2::bigint))
+	) matches
+	ORDER BY CASE WHEN $2::bigint > 0 AND product_id = $2::bigint THEN 0 ELSE 1 END,
+		name,product_id,kind,recipe_id LIMIT 30`, term, productID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var matches []recipeMatch
 	for rows.Next() {
 		var match recipeMatch
 		if err := rows.Scan(&match.ProductID, &match.Name, &match.Kind, &match.RecipeID, &match.Inventable); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		matches = append(matches, match)
 	}
-	return matches, rows.Err()
-}
-
-// validateRoutes reads every selected route from a single SDE snapshot. The
-// persisted target definition still remains a user planning assumption.
-func (p page) validateRoutes(ctx context.Context, targets []pipeline.Target) error {
-	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	err = rows.Err()
+	rows.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck
-	var routes []pipeline.Route
-	for _, t := range targets {
-		routes = append(routes, pipeline.Route{ProductID: t.ProductID, Kind: t.RecipeKind, RecipeID: t.RecipeID})
+	for i := range matches {
+		if d, ok := defaults[matches[i].Kind+":"+strconv.FormatInt(matches[i].RecipeID, 10)]; ok {
+			matches[i].MaxRuns = d.MaxRunsPerLine
+		}
+		if matches[i].Kind == "blueprint" && matches[i].Inventable {
+			options, err := loadOriginOptions(ctx, tx, matches[i].RecipeID)
+			if err != nil {
+				return nil, err
+			}
+			matches[i].Origins = options
+		}
 	}
-	if _, err := pipeline.ResolveRoutes(ctx, tx, routes); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return matches, nil
 }
 
 func (p page) save(w http.ResponseWriter, r *http.Request) {
@@ -473,10 +773,13 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form.", http.StatusBadRequest)
 		return
 	}
-	ctx, user := r.Context(), p.UserID(r.Context())
-	revision, id := positive(r.PostForm.Get("revision")), positive(r.PostForm.Get("job_id"))
-	action := r.PostForm.Get("action")
-	var err error
+	ctx := r.Context()
+	user := p.UserID(ctx)
+	revision, id, action, err := parseQueueRequest(r.PostForm)
+	if err != nil {
+		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
+		return
+	}
 	switch action {
 	case "create", "update":
 		var targets []pipeline.Target
@@ -488,67 +791,139 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		if err = p.validateRoutes(ctx, targets); err != nil {
-			err = fmt.Errorf("could not validate the selected recipes against stored SDE data")
+		note := ""
+		noteValue, hasNote := formValue(r.PostForm, "job_note")
+		if hasNote {
+			note = noteValue
+		} else if action == "update" {
+			if err = p.PGPool().QueryRow(ctx, `SELECT note FROM pipeline_jobs WHERE id=$1 AND user_id=$2`, id, user).Scan(&note); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					err = pipeline.ErrNotFound
+				}
+				break
+			}
+		}
+		if err = validateJobNote(note); err != nil {
 			break
 		}
-		// The legacy field is retained in storage for compatibility only.
-		// Make/buy choices, not a depth limit, will control expansion.
-		d := pipeline.Definition{Name: r.PostForm.Get("name"), Mode: r.PostForm.Get("mode"), MaxDepth: 32, Targets: targets}
+		d := pipeline.Definition{Name: r.PostForm.Get("name"), Note: note, Mode: r.PostForm.Get("mode"), Targets: targets}
 		if action == "create" {
-			id, err = p.store.Create(ctx, user, revision, d)
+			for _, target := range targets {
+				if target.ID != 0 {
+					err = fmt.Errorf("invalid target ID")
+					break
+				}
+			}
+			if err == nil {
+				id, err = p.store.CreateValidated(ctx, user, revision, d)
+			}
 		} else {
-			err = p.store.Update(ctx, user, revision, id, d)
+			err = p.store.UpdateValidated(ctx, user, revision, id, d)
 		}
+	case "job_note":
+		note, ok := jobNoteFormValue(r.PostForm)
+		if !ok {
+			err = fmt.Errorf("invalid job note")
+			break
+		}
+		if err = validateJobNote(note); err != nil {
+			break
+		}
+		err = p.store.SetJobNote(ctx, user, revision, id, note)
+	case "override":
+		var override pipeline.Override
+		if override, err = parseOverrideForm(r.PostForm); err == nil {
+			err = p.store.SetOverride(ctx, user, revision, id, override)
+		}
+	case "site":
+		var productID, facilityID int64
+		if productID, facilityID, err = parseSiteRequest(r.PostForm); err == nil {
+			err = p.store.SetProductSite(ctx, user, revision, id, productID, facilityID)
+		}
+	case "reapply":
+		token := strings.TrimSpace(r.PostForm.Get("token"))
+		if token == "" || len(token) > 256 {
+			err = fmt.Errorf("invalid preview token")
+			break
+		}
+		err = p.store.ReapplyDefaults(ctx, user, revision, id, token, r.PostForm.Get("clear_overrides") == "1")
+	case "reset_choice":
+		product := positive(r.PostForm.Get("product_id"))
+		if product == 0 {
+			err = fmt.Errorf("invalid product")
+			break
+		}
+		err = p.store.ResetChoice(ctx, user, revision, id, product)
+	case "line":
+		stepKey, signature, lineAction, parseErr := parseStepLineAction(r.PostForm)
+		if parseErr != nil {
+			err = parseErr
+			break
+		}
+		err = p.store.SetStepState(ctx, user, revision, id, stepKey, signature, lineAction)
 	case "delete":
 		err = p.store.Delete(ctx, user, revision, id)
-		id = 0
+		if err == nil {
+			id = 0
+		}
 	case "make", "buy":
 		product := positive(r.PostForm.Get("product_id"))
+		if product == 0 {
+			err = fmt.Errorf("invalid product")
+			break
+		}
 		var route *pipeline.Route
 		if action == "make" {
 			kind, value, ok := strings.Cut(r.PostForm.Get("recipe"), ":")
-			if !ok || positive(value) == 0 {
+			recipeID := positive(value)
+			if !ok || recipeID == 0 || !validRecipeKind(kind) {
 				err = fmt.Errorf("invalid recipe selection")
 				break
 			}
-			route = &pipeline.Route{ProductID: product, Kind: kind, RecipeID: positive(value)}
+			route = &pipeline.Route{ProductID: product, Kind: kind, RecipeID: recipeID}
 		}
 		err = p.store.SetIntermediateRoute(ctx, user, revision, id, product, route)
-	case "up", "down":
+	case "up", "down", "top", "bottom":
 		var jobs []pipeline.Job
-		_, jobs, err = p.store.List(ctx, user)
+		var currentRevision int64
+		currentRevision, jobs, err = p.store.List(ctx, user)
 		if err != nil {
 			break
 		}
 		ids := make([]int64, len(jobs))
-		index := -1
 		for i, job := range jobs {
 			ids[i] = job.ID
-			if job.ID == id {
-				index = i
-			}
 		}
-		next := index - 1
-		if action == "down" {
-			next = index + 1
-		}
-		if index < 0 || next < 0 || next >= len(ids) {
-			err = pipeline.ErrNotFound
+		if err = reorderJobs(ids, id, action, currentRevision, revision); err != nil {
 			break
 		}
-		ids[index], ids[next] = ids[next], ids[index]
 		err = p.store.Reorder(ctx, user, revision, ids)
 	default:
 		http.Error(w, "Invalid action.", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
-		notice := "Could not save the job. Check the fields and try again."
-		if errors.Is(err, pipeline.ErrConflict) {
-			notice = "The queue changed. Review it and try again."
-		} else if errors.Is(err, pipeline.ErrNotFound) {
+		notice := fmt.Sprintf("Could not save the job. Check the fields, recipes and quantities (maximum %d production lines).", pipeline.MaxGrossLines)
+		switch action {
+		case "line":
+			notice = "Could not update this line. Check the current plan and try again."
+		case "job_note":
+			notice = "Could not save the job note. Check the note length and try again."
+		case "override":
+			notice = "Could not save this override. Check the values, facility and invention choices, then try again."
+		case "site":
+			notice = "Could not save this site. Check the selected facility and try again."
+		case "reapply":
+			notice = "Could not reapply defaults. Review the preview and try again."
+		case "reset_choice":
+			notice = "Could not reset this choice. Check the current plan and try again."
+		}
+		if errors.Is(err, pipeline.ErrNotFound) {
 			notice = "That job is not available."
+		} else if errors.Is(err, pipeline.ErrConflict) && action != "line" {
+			notice = "The queue changed. Review it and try again."
+		} else if diagnostic, ok := planFailureDiagnostic(err); ok {
+			notice = diagnostic
 		}
 		p.render(w, r, notice, http.StatusBadRequest)
 		return
@@ -564,6 +939,15 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 	url := pagePath
 	if id > 0 {
 		url += "?job=" + strconv.FormatInt(id, 10)
+		view := requestedView(r)
+		if view == "breakdown" || view == "purchase" {
+			url += "&view=" + view
+		} else if action == "line" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
+			url += "&view=plan"
+			if action == "line" {
+				url += "#pipeline-plan"
+			}
+		}
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)
 }

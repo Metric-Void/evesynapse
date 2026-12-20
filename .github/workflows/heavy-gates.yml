@@ -124,6 +124,8 @@ jobs:
           internal/app/jstest/sharecard.test.js
           internal/app/jstest/isk.test.js
           internal/app/jstest/structure_rigs.test.js
+          internal/app/jstest/pipelines.test.js
+          internal/app/jstest/pipeline_hangars.test.js
       - name: Report the result to Forgejo
         if: always()
         continue-on-error: true

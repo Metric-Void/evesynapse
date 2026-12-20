@@ -1321,6 +1321,9 @@ type Deps interface {
 	// PipelineJobInstallers lists installers visible in an authorized stored
 	// snapshot. It never borrows another account's corporation access.
 	PipelineJobInstallers(ctx context.Context, userID int64, corporate bool, ownerID int64) ([]PipelineInstaller, bool, error)
+	// PipelineAssetOptions lists selectable asset branches and quantities
+	// from an authorized stored snapshot.
+	PipelineAssetOptions(ctx context.Context, userID int64, corporate bool, ownerID int64) (PipelineAssetOptions, error)
 	// NoteActivity ticks one analytics event counter (a contract
 	// search, a sign-in) for the Admin page's Activity panel.
 	NoteActivity(kind string)
@@ -1838,6 +1841,11 @@ type Deps interface {
 	// ResolvedCorpName and DisplayCharacter are cache-only names.
 	ResolvedCorpName(ctx context.Context, corpID int64) (string, bool)
 	DisplayCharacter(ctx context.Context, characterID int64) string
+
+	// PipelineSupplySummary reads the account's selected authorized hangars
+	// and industry job feeds, applies one non-recursive conversion pass and
+	// reports physical and incoming pools separately. It never calls ESI.
+	PipelineSupplySummary(ctx context.Context, userID int64) (PipelineSupplySummary, error)
 }
 
 // Module is the registration contract exposed by every build-selectable module.

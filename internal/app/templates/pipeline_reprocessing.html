@@ -4,8 +4,9 @@
 {{define "content"}}
 <div class="l-page"><section class="l-panel">
   <h2>Instant stock conversions</h2>
-  <p>These settings will control how selected hangar stock is projected. They do not change ESI inventory. Conversions are not yet connected to the planner.</p>
-  <p>The initial 50% yields and zero fee are assumptions: replace them with your actual values.</p>
+  <p>These settings project how selected hangar stock converts. A conversion is instantaneous: not a timed job, a pending task or a step to mark complete, and it never changes what ESI reports.</p>
+  <p>The five switches are independent of each other and of the production route on <a href="/industry/unrefined-reactions/">Unrefined Reactions</a>: a switch decides how stock already in a hangar is projected, the route decides which formula a job runs. Turning a switch off restores the raw units.</p>
+  <p>Compressed gas always converts at 95%; ore, ice and moon ore use the ore efficiency and unrefined reaction output uses the scrapmetal efficiency. A 0% efficiency converts nothing. The initial 50% yields and zero fee are assumptions: replace them with your actual values.</p>
   {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
   <form method="post">
     <p><label>Ore reprocessing efficiency (%) <input type="number" name="ore_yield" min="0" max="100" step="any" required value="{{.OrePct}}"></label></p>

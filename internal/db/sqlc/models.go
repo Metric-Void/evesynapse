@@ -2560,6 +2560,34 @@ type PilotRecord struct {
 	NotedAt     sql.NullTime `json:"noted_at"`
 }
 
+type PipelineAssetBranch struct {
+	UserID     int64  `json:"user_id"`
+	OwnerKind  string `json:"owner_kind"`
+	OwnerID    int64  `json:"owner_id"`
+	LocationID int64  `json:"location_id"`
+	BranchID   int64  `json:"branch_id"`
+	Included   bool   `json:"included"`
+}
+
+type PipelineAssetLot struct {
+	SnapshotKind               string    `json:"snapshot_kind"`
+	SourceCharacterID          int64     `json:"source_character_id"`
+	SourceFetchedAt            time.Time `json:"source_fetched_at"`
+	SourceCachedUntil          time.Time `json:"source_cached_until"`
+	SourceMembershipGeneration int64     `json:"source_membership_generation"`
+	OwnerKind                  string    `json:"owner_kind"`
+	OwnerID                    int64     `json:"owner_id"`
+	AccountUserID              int64     `json:"account_user_id"`
+	ItemID                     int64     `json:"item_id"`
+	TypeID                     int64     `json:"type_id"`
+	Quantity                   int64     `json:"quantity"`
+	LocationID                 int64     `json:"location_id"`
+	LocationType               string    `json:"location_type"`
+	LocationFlag               string    `json:"location_flag"`
+	IsSingleton                bool      `json:"is_singleton"`
+	IsBlueprintCopy            bool      `json:"is_blueprint_copy"`
+}
+
 type PipelineBlueprintDefault struct {
 	UserID             int64         `json:"user_id"`
 	RecipeKind         string        `json:"recipe_kind"`
@@ -2570,6 +2598,7 @@ type PipelineBlueprintDefault struct {
 	MaxRunsPerLine     int64         `json:"max_runs_per_line"`
 	DecryptorTypeID    sql.NullInt64 `json:"decryptor_type_id"`
 	FacilityID         sql.NullInt64 `json:"facility_id"`
+	OriginID           sql.NullInt64 `json:"origin_id"`
 }
 
 type PipelineHangarSource struct {
@@ -2591,6 +2620,7 @@ type PipelineJob struct {
 	CopiedDefaults json.RawMessage `json:"copied_defaults"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+	Note           string          `json:"note"`
 }
 
 type PipelineJobExclusion struct {
@@ -2598,6 +2628,57 @@ type PipelineJobExclusion struct {
 	OwnerKind string `json:"owner_kind"`
 	OwnerID   int64  `json:"owner_id"`
 	JobID     int64  `json:"job_id"`
+}
+
+type PipelineJobInclusion struct {
+	UserID    int64  `json:"user_id"`
+	OwnerKind string `json:"owner_kind"`
+	OwnerID   int64  `json:"owner_id"`
+	JobID     int64  `json:"job_id"`
+}
+
+type PipelineJobOutput struct {
+	SnapshotKind               string    `json:"snapshot_kind"`
+	SourceCharacterID          int64     `json:"source_character_id"`
+	SourceFetchedAt            time.Time `json:"source_fetched_at"`
+	SourceCachedUntil          time.Time `json:"source_cached_until"`
+	SourceMembershipGeneration int64     `json:"source_membership_generation"`
+	OwnerKind                  string    `json:"owner_kind"`
+	OwnerID                    int64     `json:"owner_id"`
+	AccountUserID              int64     `json:"account_user_id"`
+	JobID                      int64     `json:"job_id"`
+	InstallerID                int64     `json:"installer_id"`
+	BlueprintID                int64     `json:"blueprint_id"`
+	BlueprintTypeID            int64     `json:"blueprint_type_id"`
+	BlueprintLocationID        int64     `json:"blueprint_location_id"`
+	ProductTypeID              int64     `json:"product_type_id"`
+	ActivityID                 int64     `json:"activity_id"`
+	Runs                       int64     `json:"runs"`
+	LicensedRuns               int64     `json:"licensed_runs"`
+	SuccessfulRuns             int64     `json:"successful_runs"`
+	Status                     string    `json:"status"`
+	FacilityID                 int64     `json:"facility_id"`
+	StationID                  int64     `json:"station_id"`
+	LocationID                 int64     `json:"location_id"`
+	OutputLocationID           int64     `json:"output_location_id"`
+	StartDate                  time.Time `json:"start_date"`
+	EndDate                    time.Time `json:"end_date"`
+	PauseDate                  time.Time `json:"pause_date"`
+	CompletedDate              time.Time `json:"completed_date"`
+	Duration                   int64     `json:"duration"`
+	Cost                       float64   `json:"cost"`
+	Probability                float64   `json:"probability"`
+	CompletedCharacterID       int64     `json:"completed_character_id"`
+}
+
+type PipelineJobRule struct {
+	UserID      int64  `json:"user_id"`
+	OwnerKind   string `json:"owner_kind"`
+	OwnerID     int64  `json:"owner_id"`
+	InstallerID int64  `json:"installer_id"`
+	FacilityID  int64  `json:"facility_id"`
+	OutputID    int64  `json:"output_id"`
+	Included    bool   `json:"included"`
 }
 
 type PipelineJobSource struct {
@@ -2608,13 +2689,29 @@ type PipelineJobSource struct {
 }
 
 type PipelineLineProgress struct {
-	JobID               int64     `json:"job_id"`
-	StepKey             string    `json:"step_key"`
-	LineKey             string    `json:"line_key"`
-	DefinitionSignature string    `json:"definition_signature"`
-	Status              string    `json:"status"`
-	Note                string    `json:"note"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	JobID               int64        `json:"job_id"`
+	StepKey             string       `json:"step_key"`
+	LineKey             string       `json:"line_key"`
+	DefinitionSignature string       `json:"definition_signature"`
+	Status              string       `json:"status"`
+	Note                string       `json:"note"`
+	UpdatedAt           time.Time    `json:"updated_at"`
+	StartedAt           sql.NullTime `json:"started_at"`
+	FinishedAt          sql.NullTime `json:"finished_at"`
+}
+
+type PipelineOverride struct {
+	JobID              int64         `json:"job_id"`
+	TargetID           int64         `json:"target_id"`
+	ProductTypeID      int64         `json:"product_type_id"`
+	MaterialEfficiency pgtype.Int2   `json:"material_efficiency"`
+	TimeEfficiency     pgtype.Int2   `json:"time_efficiency"`
+	MaxRunsPerLine     sql.NullInt64 `json:"max_runs_per_line"`
+	FacilityID         sql.NullInt64 `json:"facility_id"`
+	DecryptorTypeID    sql.NullInt64 `json:"decryptor_type_id"`
+	OriginID           sql.NullInt64 `json:"origin_id"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+	ScienceMode        string        `json:"science_mode"`
 }
 
 type PipelineQueue struct {
@@ -2661,6 +2758,10 @@ type PipelineTarget struct {
 	LineCount                  int64         `json:"line_count"`
 	MaterialEfficiencyOverride pgtype.Int2   `json:"material_efficiency_override"`
 	DecryptorOverride          sql.NullInt64 `json:"decryptor_override"`
+	TimeEfficiencyOverride     pgtype.Int2   `json:"time_efficiency_override"`
+	FacilityOverride           sql.NullInt64 `json:"facility_override"`
+	OriginOverride             sql.NullInt64 `json:"origin_override"`
+	ScienceMode                string        `json:"science_mode"`
 }
 
 type PlaceStatsMetum struct {

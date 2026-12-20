@@ -1,50 +1,127 @@
-{{define "title"}}Blueprint Settings{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Blueprint Settings</span></h1>{{end}}
+{{define "title"}}Blueprints{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Blueprints</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 <div class="l-page">
   {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+
   <section class="l-panel">
     <h2>Blueprint and formula defaults</h2>
-    <p>Settings are copied when a job is created. Changing them does not change existing jobs. The planner does not yet apply these settings to calculations.</p>
-    {{if .Defaults}}
-    <div class="tw"><table class="mk-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>ME / TE</th><th>Maximum runs</th><th></th></tr></thead>
-      <tbody>{{range .Defaults}}<tr>
-        <td><a href="/industry/pipelines/blueprints/?kind={{.RecipeKind}}&amp;recipe={{.RecipeID}}">{{.RecipeKind}} #{{.RecipeID}}</a></td>
-        <td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}} / {{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-        <td><form method="post" data-confirm="Remove these defaults?">
-          <input type="hidden" name="kind" value="{{.RecipeKind}}"><input type="hidden" name="recipe_id" value="{{.RecipeID}}">
-          <button class="btn btn-quiet" name="action" value="delete">Remove</button>
-        </form></td></tr>{{end}}</tbody>
-    </table></div>
-    {{else}}<p>No saved defaults.</p>{{end}}
+    <p>Each default is copied into a job when the job is created. Changing a default here does not change a job that already exists: the job keeps the copy it was created with, and your own per-job overrides stay as they are. Reapplying defaults to a job is a separate, explicit action with a preview, on the job's page.</p>
+    <p class="muted">Research and invention are different things. Material and time efficiency are what a researched or copied blueprint is assumed to carry. Invention makes a blueprint copy from another blueprint, so the origin and the optional decryptor apply only to blueprints that can be invented.</p>
   </section>
+
+  <section class="l-panel">
+    <h2>Find a blueprint or formula</h2>
+    <form method="get">
+      {{if .RecipeSelected}}<input type="hidden" name="kind" value="{{.Selected.RecipeKind}}"><input type="hidden" name="recipe" value="{{.Selected.RecipeID}}">{{end}}
+      <p><label for="bp-find">Blueprint, product or formula</label>
+        <input id="bp-find" name="find" type="search" minlength="2" maxlength="120" value="{{.Search}}" placeholder="e.g. Jaguar, Rifter, Hypersynaptic Fibers">
+        <button class="btn btn-quiet">Search</button></p>
+      <p class="muted">Searching reloads this page, so search before you start editing. Choose a result to add or edit its defaults.</p>
+    </form>
+    {{if .Search}}
+      {{if .Matches}}
+      <div class="tw"><table class="mk-table">
+        <thead><tr><th>Product</th><th>Blueprint or formula</th><th>Invention</th><th></th></tr></thead>
+        <tbody>{{range .Matches}}{{$m := .}}{{$recipeName := index $.RecipeNames .RecipeID}}
+          {{$saved := false}}{{range $.Defaults}}{{if and (eq .RecipeID $m.RecipeID) (eq .RecipeKind $m.Kind)}}{{$saved = true}}{{end}}{{end}}
+          {{$kindWord := "Blueprint"}}{{if eq .Kind "reaction"}}{{$kindWord = "Reaction formula"}}{{end}}
+          <tr>
+            <td>{{template "ui-item" (((itemRef .ProductID .Name).Sized "sm").ItemPage)}}</td>
+            <td>{{template "ui-item" ((((itemRef .RecipeID $recipeName).Sized "sm").ItemPage).WithSub (printf "%s · #%d" $kindWord .RecipeID))}}</td>
+            <td>{{if .Inventable}}Inventable{{else}}<span class="muted">Not invented</span>{{end}}</td>
+            <td><a class="btn btn-quiet" href="/industry/blueprints/?kind={{.Kind}}&amp;recipe={{.RecipeID}}">{{if $saved}}Edit{{else}}Add{{end}}<span class="sr-only"> defaults for {{$recipeName}}, making {{.Name}}</span></a></td>
+          </tr>{{end}}</tbody>
+      </table></div>
+      {{else}}<p class="muted">No published blueprint or formula matches that search.</p>{{end}}
+    {{end}}
+  </section>
+
+  {{if .RecipeSelected}}
   <section class="l-panel">
     <h2>{{if .Editing}}Edit defaults{{else}}Add defaults{{end}}</h2>
-    <p>Find product and recipe IDs in the <a href="/industry/pipelines/">Pipelines recipe finder</a>. Formula ME and TE must be zero. Decryptors apply only to inventable blueprints.</p>
+    {{$recipeName := index $.RecipeNames $.Selected.RecipeID}}{{$productName := index $.ProductNames $.Selected.RecipeID}}
+    <p>{{template "ui-item" (((itemRef $.Selected.RecipeID $recipeName).Sized "sm").ItemPage)}}{{with $productName}} makes {{.}}{{end}}
+      <span class="muted">{{if eq $.Selected.RecipeKind "reaction"}}Reaction formula{{else}}Blueprint{{end}} #{{$.Selected.RecipeID}}</span></p>
     <form method="post">
-      {{if .Editing}}
-        <p>{{.Selected.RecipeKind}} #{{.Selected.RecipeID}}</p>
-        <input type="hidden" name="kind" value="{{.Selected.RecipeKind}}">
-        <input type="hidden" name="recipe_id" value="{{.Selected.RecipeID}}">
-      {{else}}
-        <p><label>Recipe kind <select name="kind"><option value="blueprint" {{if eq .Selected.RecipeKind "blueprint"}}selected{{end}}>Blueprint</option><option value="reaction" {{if eq .Selected.RecipeKind "reaction"}}selected{{end}}>Reaction formula</option></select></label></p>
-        <p><label>Blueprint or formula ID <input type="number" name="recipe_id" min="1" value="{{if .Selected.RecipeID}}{{.Selected.RecipeID}}{{end}}" required></label></p>
-      {{end}}
+      <input type="hidden" name="kind" value="{{.Selected.RecipeKind}}">
+      <input type="hidden" name="recipe_id" value="{{.Selected.RecipeID}}">
+      <input type="hidden" name="settings_token" value="{{.Token}}">
       <p><label>Make or buy <select name="make">
         <option value="make" {{if .Selected.MakeProduct}}selected{{end}}>Make</option>
         <option value="buy" {{if not .Selected.MakeProduct}}selected{{end}}>Buy</option>
       </select></label></p>
-      <p><label>Material efficiency <input type="number" name="me" min="0" max="10" value="{{.Selected.MaterialEfficiency}}" required></label></p>
-      <p><label>Time efficiency <input type="number" name="te" min="0" max="20" value="{{.Selected.TimeEfficiency}}" required></label></p>
+      {{if eq .Selected.RecipeKind "reaction"}}
+        <p>Material and time efficiency are fixed at zero: a formula cannot be researched.
+          <input type="hidden" name="me" value="0"><input type="hidden" name="te" value="0"></p>
+      {{else}}
+        <p><label>Material efficiency <input type="number" name="me" min="0" max="10" value="{{.Selected.MaterialEfficiency}}" required></label>
+          <label>Time efficiency <input type="number" name="te" min="0" max="20" value="{{.Selected.TimeEfficiency}}" required></label></p>
+      {{end}}
       <p><label>Maximum runs per line <input type="number" name="max_runs" min="1" value="{{.Selected.MaxRunsPerLine}}" required></label></p>
-      <p><label>Decryptor type ID (optional) <input type="number" name="decryptor" min="1" value="{{if .Selected.DecryptorTypeID}}{{.Selected.DecryptorTypeID}}{{end}}"></label></p>
-      <p><label>Default facility <select name="facility"><option value="">Automatic</option>
-        {{range .Facilities}}<option value="{{.ID}}" {{if eq .ID $.FacilityID}}selected{{end}}>{{.Name}}</option>{{end}}
+      {{$activity := "manufacturing"}}{{$activityWord := "manufacturing"}}{{if eq .Selected.RecipeKind "reaction"}}{{$activity = "reaction"}}{{$activityWord = "reactions"}}{{end}}
+      {{$siteKnown := false}}{{range $.Facilities}}{{if and (eq .Activity $activity) (eq .ID $.FacilityID)}}{{$siteKnown = true}}{{end}}{{end}}
+      <p><label>Site <select name="facility">
+        <option value="" {{if le $.FacilityID 0}}selected{{end}}>Automatic</option>
+        {{if and (gt $.FacilityID 0) (not $siteKnown)}}<option value="{{$.FacilityID}}" selected>Unavailable site #{{$.FacilityID}}</option>{{end}}
+        {{range $.Facilities}}{{if eq .Activity $activity}}<option value="{{.ID}}" {{if eq .ID $.FacilityID}}selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}{{end}}
       </select></label></p>
-      <button class="btn" name="action" value="save">Save defaults</button>
-      {{if .Editing}}<a class="btn btn-quiet" href="/industry/pipelines/blueprints/">Add another</a>{{end}}
+      <p class="muted">Automatic lets each job pick a site. Otherwise choose a site configured for {{$activityWord}}; a site that cannot run this product is refused when you save.</p>
+      {{if .Inventable}}
+        <fieldset>
+          <legend>Invention</legend>
+          <p class="muted">The origin is the blueprint you invent from. A decryptor changes the chance, the copy's efficiency and its runs. Leave either unset to decide per job.</p>
+          <p><label>Origin <select name="origin">
+            <option value="" {{if le $.OriginID 0}}selected{{end}}>Not chosen</option>
+            {{range .Origins}}<option value="{{.ID}}" {{if eq .ID $.OriginID}}selected{{end}}>{{.Name}}</option>{{end}}
+          </select></label></p>
+          <p><label>Decryptor <select name="decryptor">
+            <option value="" {{if le $.DecryptorID 0}}selected{{end}}>No decryptor</option>
+            {{range .Decryptors}}<option value="{{.TypeID}}" {{if eq .TypeID $.DecryptorID}}selected{{end}}>{{.Name}} ({{printf "%.2f" .Probability}}x chance, ME {{if gt .MaterialDelta 0}}+{{end}}{{.MaterialDelta}}, TE {{if gt .TimeDelta 0}}+{{end}}{{.TimeDelta}}, runs {{if gt .RunsDelta 0}}+{{end}}{{.RunsDelta}})</option>{{end}}
+          </select></label></p>
+        </fieldset>
+      {{else if eq .Selected.RecipeKind "blueprint"}}
+        <p class="muted">This blueprint has no invention origin, so origin and decryptor do not apply.</p>
+      {{end}}
+      <p><button class="btn" name="action" value="save">Save defaults</button>
+        <a class="btn btn-quiet" href="/industry/blueprints/">Cancel</a></p>
     </form>
+  </section>
+  {{end}}
+
+  <section class="l-panel">
+    <h2>Saved defaults</h2>
+    {{if .Defaults}}
+    <div class="tw"><table class="mk-table">
+      <thead><tr><th>Blueprint or formula</th><th>Product</th><th>Make or buy</th><th>ME / TE</th><th>Maximum runs</th><th>Site</th><th>Invention</th><th></th></tr></thead>
+      <tbody>{{range .Defaults}}
+        {{/* A saved row keeps its site, decryptor and origin as IDs. A template cannot compare an int64 with a
+             *int64, so both sides go through battleNum, which takes an int64 and dereferences the pointer. */}}
+        {{$recipeName := index $.RecipeNames .RecipeID}}{{$productName := index $.ProductNames .RecipeID}}
+        {{$kindWord := "Blueprint"}}{{if eq .RecipeKind "reaction"}}{{$kindWord = "Reaction formula"}}{{end}}
+        {{$editURL := printf "/industry/blueprints/?kind=%s&recipe=%d" .RecipeKind .RecipeID}}
+        {{$fid := .FacilityID}}{{$site := ""}}{{if $fid}}{{range $.Facilities}}{{if eq (battleNum .ID) (battleNum $fid)}}{{$site = .Name}}{{end}}{{end}}{{end}}
+        {{$did := .DecryptorTypeID}}{{$decryptor := ""}}{{if $did}}{{range $.Decryptors}}{{if eq (battleNum .TypeID) (battleNum $did)}}{{$decryptor = .Name}}{{end}}{{end}}{{end}}
+        {{/* The saved origin's name comes from the same name map, keyed by recipe ID. */}}
+        {{$oid := .OriginID}}{{$origin := ""}}{{if $oid}}{{range $id, $name := $.RecipeNames}}{{if eq (battleNum $id) (battleNum $oid)}}{{$origin = $name}}{{end}}{{end}}{{end}}
+        <tr>
+          <td>{{template "ui-item" ((((itemRef .RecipeID $recipeName).Sized "sm").ItemPage).WithSub (printf "%s · #%d" $kindWord .RecipeID))}}</td>
+          <td>{{$productName}}</td>
+          <td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td>
+          <td>{{if eq .RecipeKind "reaction"}}0 / 0 <span class="muted">fixed</span>{{else}}{{.MaterialEfficiency}} / {{.TimeEfficiency}}{{end}}</td>
+          <td>{{.MaxRunsPerLine}}</td>
+          <td>{{if $site}}{{$site}}{{else if and $fid (ne (battleNum $fid) "0")}}Site #{{.FacilityID}}{{else}}Automatic{{end}}</td>
+          <td>{{if and $oid (ne (battleNum $oid) "0")}}Origin chosen{{if $origin}}: {{$origin}}{{else}} (#{{.OriginID}}){{end}}{{else}}No origin{{end}}{{if $decryptor}} · {{$decryptor}}{{else if and $did (ne (battleNum $did) "0")}} · decryptor #{{.DecryptorTypeID}}{{else}} · no decryptor{{end}}</td>
+          <td><form method="post" data-confirm="Remove the saved defaults for {{$recipeName}}?">
+            <input type="hidden" name="kind" value="{{.RecipeKind}}"><input type="hidden" name="recipe_id" value="{{.RecipeID}}">
+            <input type="hidden" name="settings_token" value="{{index $.Tokens .RecipeID}}">
+            <a class="btn btn-quiet" href="{{$editURL}}">Edit<span class="sr-only"> defaults for {{$recipeName}}</span></a>
+            <button class="btn btn-quiet" name="action" value="delete">Remove<span class="sr-only"> defaults for {{$recipeName}}</span></button>
+          </form></td>
+        </tr>{{end}}</tbody>
+    </table></div>
+    {{else}}<p class="muted">No saved defaults yet. Search for a blueprint or formula above and add its defaults.</p>{{end}}
   </section>
 </div>
 {{end}}

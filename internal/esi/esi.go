@@ -2601,7 +2601,7 @@ func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character,
 	if verified {
 		if snap, err := c.queries.GetVerifiedCorpSnapshot(ctx, db.GetVerifiedCorpSnapshotParams{
 			CharacterID: ch.CharacterID, Kind: kind, CorporationID: corp,
-		}); err == nil {
+		}); err == nil && ValidCorpSnapshotPayload(kind, []byte(snap.Payload)) {
 			stored = snap.Etag
 		}
 	} else {
@@ -2617,6 +2617,9 @@ func (c *Client) FetchAndStoreCorpSnapshot(ctx context.Context, ch db.Character,
 	}
 	if err != nil {
 		return err
+	}
+	if !notModified && !ValidCorpSnapshotPayload(kind, body) {
+		return fmt.Errorf("ESI GET %s: invalid %s payload", path, kind)
 	}
 
 	now := time.Now().UTC()
@@ -2755,6 +2758,11 @@ func (c *Client) fetchAllPagesIfChanged(ctx context.Context, token, path, stored
 	if err != nil {
 		return nil, nil, "", false, err
 	}
+	if !nm {
+		if err := validatePagedPage(path, pageBody); err != nil {
+			return nil, nil, "", false, err
+		}
+	}
 	pages := 1
 	if xp := header.Get("X-Pages"); xp != "" {
 		if n, aerr := strconv.Atoi(xp); aerr == nil && n > 1 {
@@ -2782,6 +2790,11 @@ func (c *Client) fetchAllPagesIfChanged(ctx context.Context, token, path, stored
 		if err != nil {
 			return nil, nil, "", false, err
 		}
+		if !nm {
+			if err := validatePagedPage(path, b); err != nil {
+				return nil, nil, "", false, err
+			}
+		}
 		bodies[page-1], etags[page-1], unchanged[page-1] = b, h.Get("ETag"), nm
 		if total += len(b); total > maxMergedBytes {
 			return nil, nil, "", false, tooBig()
@@ -2807,6 +2820,9 @@ func (c *Client) fetchAllPagesIfChanged(ctx context.Context, token, path, stored
 		if err != nil {
 			return nil, nil, "", false, err
 		}
+		if err := validatePagedPage(path, b); err != nil {
+			return nil, nil, "", false, err
+		}
 		bodies[i], etags[i] = b, h.Get("ETag")
 		if total += len(b); total > maxMergedBytes {
 			return nil, nil, "", false, tooBig()
@@ -2828,6 +2844,17 @@ func (c *Client) fetchAllPagesIfChanged(ctx context.Context, token, path, stored
 		return nil, nil, "", false, fmt.Errorf("ESI GET %s: merge pages: %w", path, err)
 	}
 	return combined, header, encodePagedETags(etags), false, nil
+}
+
+// validatePagedPage rejects an empty, null, or non-array page before it can
+// be merged into (or replace) a stored paginated snapshot. A valid empty
+// array ("[]") remains a complete, valid page.
+func validatePagedPage(path string, body []byte) error {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return fmt.Errorf("ESI GET %s: decode page: expected JSON array", path)
+	}
+	return nil
 }
 
 // withPageParam sets the page query parameter on an ESI path,

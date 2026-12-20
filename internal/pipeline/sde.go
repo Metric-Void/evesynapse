@@ -81,14 +81,224 @@ func DiscoverRoutes(ctx context.Context, tx pgx.Tx, productIDs []int64) ([]Route
 	return out, rows.Err()
 }
 
+// resolvedRecipe is the SDE recipe plus its stored base duration for one
+// activity run. Time stays internal so Recipe's existing shape is unchanged.
+type resolvedRecipe struct {
+	Recipe
+	BaseSeconds int64
+}
+
+// validateRecipeDuration preserves the legacy tolerance for zero blueprint
+// durations in partial fixtures, but refuses to treat a selected reaction or
+// PI step with no stored duration as free work.
+func validateRecipeDuration(kind string, baseSeconds int64, productID, recipeID int64) error {
+	if baseSeconds < 0 {
+		return fmt.Errorf("invalid stored recipe time for product %d", productID)
+	}
+	switch kind {
+	case "reaction":
+		if baseSeconds == 0 {
+			return fmt.Errorf("reaction recipe %d for product %d has no stored duration", recipeID, productID)
+		}
+	case "planetary":
+		if baseSeconds == 0 {
+			return fmt.Errorf("planetary recipe %d for product %d has no stored cycle time", recipeID, productID)
+		}
+	}
+	return nil
+}
+
+// resolveRoutesDetailed resolves exact route tuples in bulk. Unlike the
+// single-route-per-product ResolveRoutes helper, it also supports multiple
+// target rows for the same product with different selected recipes.
+func resolveRoutesDetailed(ctx context.Context, tx pgx.Tx, routes []Route) (map[Route]resolvedRecipe, error) {
+	seen := make(map[Route]bool, len(routes))
+	var blueprints, schematics []int64
+	blueSeen := map[int64]bool{}
+	schematicProduct := map[int64]int64{}
+	uniqueRoutes := make([]Route, 0, len(routes))
+	for _, r := range routes {
+		if r.ProductID <= 0 || r.RecipeID <= 0 || (r.Kind != "blueprint" && r.Kind != "reaction" && r.Kind != "planetary") {
+			return nil, fmt.Errorf("invalid route")
+		}
+		if seen[r] {
+			continue // Duplicate identical target routes are the same selection.
+		}
+		seen[r] = true
+		if r.Kind == "planetary" {
+			if productID, ok := schematicProduct[r.RecipeID]; ok {
+				if productID != r.ProductID {
+					return nil, fmt.Errorf("multiple selected outputs of schematic %d are not yet supported", r.RecipeID)
+				}
+			} else {
+				schematicProduct[r.RecipeID] = r.ProductID
+				schematics = append(schematics, r.RecipeID)
+			}
+		} else if !blueSeen[r.RecipeID] {
+			blueSeen[r.RecipeID] = true
+			blueprints = append(blueprints, r.RecipeID)
+		}
+		uniqueRoutes = append(uniqueRoutes, r)
+	}
+	routes = uniqueRoutes
+	resolved := make(map[Route]*resolvedRecipe, len(routes))
+	if len(routes) == 0 {
+		return map[Route]resolvedRecipe{}, nil
+	}
+	if len(blueprints) > 0 {
+		// Prefer the established manufacturing/reaction duration, falling
+		// back to the activity row when an older or partial fixture only
+		// stored the activity table time.
+		rows, err := tx.Query(ctx, `SELECT b.blueprint_type_id,b.product_type_id,b.product_quantity,b.is_reaction,
+			COALESCE(NULLIF(b.manufacturing_time_seconds,0),
+				(SELECT a.time FROM sde_blueprint_activities a
+				 WHERE a.blueprint_type_id=b.blueprint_type_id
+				   AND a.activity=CASE WHEN b.is_reaction THEN 'reaction' ELSE 'manufacturing' END),0)
+			FROM sde_blueprints b
+			JOIN sde_types t ON t.type_id=b.blueprint_type_id AND t.published=1
+			JOIN sde_types product ON product.type_id=b.product_type_id AND product.published=1
+			WHERE b.blueprint_type_id=ANY($1::bigint[])`, blueprints)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, product, output, baseSeconds int64
+			var reaction bool
+			if err := rows.Scan(&id, &product, &output, &reaction, &baseSeconds); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			kind := "blueprint"
+			if reaction {
+				kind = "reaction"
+			}
+			route := Route{ProductID: product, Kind: kind, RecipeID: id}
+			if seen[route] && output > 0 {
+				if err := validateRecipeDuration(kind, baseSeconds, product, id); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				resolved[route] = &resolvedRecipe{
+					Recipe:      Recipe{ProductID: product, Output: output},
+					BaseSeconds: baseSeconds,
+				}
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(schematics) > 0 {
+		rows, err := tx.Query(ctx, `SELECT st.schematic_id,st.type_id,st.quantity,COALESCE(s.cycle_time,0)
+			FROM sde_schematic_types st
+			JOIN sde_types product ON product.type_id=st.type_id AND product.published=1
+			LEFT JOIN sde_schematics s ON s.schematic_id=st.schematic_id
+			WHERE st.schematic_id=ANY($1::bigint[]) AND NOT st.is_input`, schematics)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, product, output, baseSeconds int64
+			if err := rows.Scan(&id, &product, &output, &baseSeconds); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			route := Route{ProductID: product, Kind: "planetary", RecipeID: id}
+			if seen[route] && output > 0 {
+				if err := validateRecipeDuration("planetary", baseSeconds, product, id); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				resolved[route] = &resolvedRecipe{
+					Recipe:      Recipe{ProductID: product, Output: output},
+					BaseSeconds: baseSeconds,
+				}
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, route := range routes {
+		if resolved[route] == nil {
+			return nil, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", route.ProductID)
+		}
+	}
+	byBlueprint := make(map[int64][]Route)
+	bySchematic := make(map[int64][]Route)
+	for _, route := range routes {
+		if route.Kind == "planetary" {
+			bySchematic[route.RecipeID] = append(bySchematic[route.RecipeID], route)
+		} else {
+			byBlueprint[route.RecipeID] = append(byBlueprint[route.RecipeID], route)
+		}
+	}
+	if len(blueprints) > 0 {
+		rows, err := tx.Query(ctx, `SELECT blueprint_type_id,material_type_id,quantity FROM sde_blueprint_materials
+			WHERE blueprint_type_id=ANY($1::bigint[]) ORDER BY blueprint_type_id,material_type_id`, blueprints)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, material, quantity int64
+			if err := rows.Scan(&id, &material, &quantity); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			for _, route := range byBlueprint[id] {
+				resolved[route].Inputs = append(resolved[route].Inputs, Ingredient{TypeID: material, Quantity: quantity})
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(schematics) > 0 {
+		rows, err := tx.Query(ctx, `SELECT schematic_id,type_id,quantity FROM sde_schematic_types
+			WHERE schematic_id=ANY($1::bigint[]) AND is_input ORDER BY schematic_id,type_id`, schematics)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, material, quantity int64
+			if err := rows.Scan(&id, &material, &quantity); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			for _, route := range bySchematic[id] {
+				resolved[route].Inputs = append(resolved[route].Inputs, Ingredient{TypeID: material, Quantity: quantity})
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[Route]resolvedRecipe, len(resolved))
+	for _, route := range routes {
+		recipe := resolved[route]
+		if len(recipe.Inputs) == 0 {
+			return nil, fmt.Errorf("selected recipe for product %d has no stored inputs", recipe.ProductID)
+		}
+		out[route] = *recipe
+	}
+	return out, nil
+}
+
 // ResolveRoutes reads selected recipes in bulk from a caller-owned consistent
 // read transaction. A route must match its product and activity; unpublished
 // blueprint/formula types cannot be selected. No snapshot, price or ESI call
 // occurs here.
 func ResolveRoutes(ctx context.Context, tx pgx.Tx, routes []Route) ([]Recipe, error) {
 	selected := make(map[int64]Route, len(routes))
-	var blueprints, schematics []int64
-	blueSeen, schematicSeen := map[int64]bool{}, map[int64]bool{}
+	schematicSeen := map[int64]bool{}
 	for _, r := range routes {
 		if r.ProductID <= 0 || r.RecipeID <= 0 || (r.Kind != "blueprint" && r.Kind != "reaction" && r.Kind != "planetary") {
 			return nil, fmt.Errorf("invalid route")
@@ -102,118 +312,15 @@ func ResolveRoutes(ctx context.Context, tx pgx.Tx, routes []Route) ([]Recipe, er
 				return nil, fmt.Errorf("multiple selected outputs of schematic %d are not yet supported", r.RecipeID)
 			}
 			schematicSeen[r.RecipeID] = true
-			schematics = append(schematics, r.RecipeID)
-		} else if !blueSeen[r.RecipeID] {
-			blueSeen[r.RecipeID] = true
-			blueprints = append(blueprints, r.RecipeID)
 		}
 	}
-	resolved := make(map[int64]*Recipe, len(routes))
-	rows, err := tx.Query(ctx, `SELECT b.blueprint_type_id,b.product_type_id,b.product_quantity,b.is_reaction
-		FROM sde_blueprints b JOIN sde_types t ON t.type_id=b.blueprint_type_id AND t.published=1
-		WHERE b.blueprint_type_id=ANY($1::bigint[])`, blueprints)
+	resolved, err := resolveRoutesDetailed(ctx, tx, routes)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id, product, output int64
-		var reaction bool
-		if err := rows.Scan(&id, &product, &output, &reaction); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		r, ok := selected[product]
-		if ok && r.RecipeID == id && ((r.Kind == "reaction") == reaction) && r.Kind != "planetary" && output > 0 {
-			resolved[product] = &Recipe{ProductID: product, Output: output}
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	rows, err = tx.Query(ctx, `SELECT schematic_id,type_id,quantity FROM sde_schematic_types
-		WHERE schematic_id=ANY($1::bigint[]) AND NOT is_input`, schematics)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id, product, output int64
-		if err := rows.Scan(&id, &product, &output); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if r, ok := selected[product]; ok && r.Kind == "planetary" && r.RecipeID == id && output > 0 {
-			resolved[product] = &Recipe{ProductID: product, Output: output}
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	for product := range selected {
-		if resolved[product] == nil {
-			return nil, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", product)
-		}
-	}
-	// A route can be selected by at most one product for a blueprint, while
-	// a schematic may yield multiple products. Add its inputs to each route.
-	rows, err = tx.Query(ctx, `SELECT blueprint_type_id,material_type_id,quantity FROM sde_blueprint_materials
-		WHERE blueprint_type_id=ANY($1::bigint[]) ORDER BY blueprint_type_id,material_type_id`, blueprints)
-	if err != nil {
-		return nil, err
-	}
-	byBlueprint := map[int64]int64{}
-	bySchematic := map[int64][]int64{}
-	for product, route := range selected {
-		if route.Kind == "planetary" {
-			bySchematic[route.RecipeID] = append(bySchematic[route.RecipeID], product)
-		} else {
-			byBlueprint[route.RecipeID] = product
-		}
-	}
-	for rows.Next() {
-		var id, material, quantity int64
-		if err := rows.Scan(&id, &material, &quantity); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if product, ok := byBlueprint[id]; ok {
-			resolved[product].Inputs = append(resolved[product].Inputs, Ingredient{TypeID: material, Quantity: quantity})
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	rows, err = tx.Query(ctx, `SELECT schematic_id,type_id,quantity FROM sde_schematic_types
-		WHERE schematic_id=ANY($1::bigint[]) AND is_input ORDER BY schematic_id,type_id`, schematics)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id, material, quantity int64
-		if err := rows.Scan(&id, &material, &quantity); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		for _, product := range bySchematic[id] {
-			resolved[product].Inputs = append(resolved[product].Inputs, Ingredient{TypeID: material, Quantity: quantity})
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Recipe, 0, len(resolved))
-	for _, recipe := range resolved {
-		if len(recipe.Inputs) == 0 {
-			return nil, fmt.Errorf("selected recipe for product %d has no stored inputs", recipe.ProductID)
-		}
-		out = append(out, *recipe)
+	out := make([]Recipe, 0, len(routes))
+	for _, route := range routes {
+		out = append(out, resolved[route].Recipe)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ProductID < out[j].ProductID })
 	return out, nil

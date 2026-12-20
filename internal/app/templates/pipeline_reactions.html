@@ -4,21 +4,78 @@
 {{define "content"}}
 <div class="l-page"><section class="l-panel">
   <h2>Reaction route preferences</h2>
-  <p>Profit compares one formula run using stored estimated values in The Forge for inputs and outputs. Unrefined output includes all reprocessing products and the configured fee on adjusted prices. Installation and courier costs are excluded; missing values are unavailable, not zero.</p>
-  <p>Yield uses your <a href="/industry/pipelines/reprocessing/">scrapmetal efficiency and fee</a>, rounded to six decimal places. {{if .Oldest}}Oldest available estimate: {{.Oldest}}.{{else}}No stored estimates are available.{{end}}</p>
-  <p>Preferences are saved but are not yet applied to planner calculations. No route changes automatically when prices move.</p>
-  {{if .Rows}}<form method="post"><div class="tw"><table class="mk-table">
-    <thead><tr><th>Product</th><th>Normal profit</th><th>Unrefined profit</th><th>Unrefined product</th></tr></thead>
-    <tbody>{{range .Rows}}<tr>
-      <td>{{.ProductName}}{{if .StaleChoice}} <small>Saved route needs review.</small>{{end}}
-        <input type="hidden" name="product" value="{{.Pair.ProductID}}">
-        <input type="hidden" name="normal" value="{{.Pair.NormalFormula}}">
-        <input type="hidden" name="raw" value="{{.Pair.RawFormula}}">
-      </td>
-      <td><label><input type="radio" name="route_{{.Pair.ProductID}}" value="normal" {{if not .UseRaw}}checked{{end}}> {{.NormalProfit}}</label></td>
-      <td><label><input type="radio" name="route_{{.Pair.ProductID}}" value="raw" {{if .UseRaw}}checked{{end}}> {{.RawProfit}}</label></td>
-      <td>{{.RawName}}</td>
-    </tr>{{end}}</tbody>
-  </table></div><p><button class="btn">Save choices</button></p></form>{{else}}<p>No reaction pairs are available in the stored SDE.</p>{{end}}
+  <p class="muted">One run per side, valued at The Forge Mark. Yield and fee: <a href="/industry/reprocessing/">Reprocessing Settings</a>. {{.Freshness}}</p>
+  {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+  {{if .Rows}}<form method="post">
+    <div class="tw"><table class="mk-table pipeline-routes" data-nosort data-cards="off">
+      <thead><tr><th scope="col">Product</th><th scope="col">Normal profit</th><th scope="col">Unrefined profit</th><th scope="col">Unrefined product</th></tr></thead>
+      <tbody>{{range .Rows}}
+        <tr>
+          <th scope="row">{{.ProductName}}
+            {{if .Ambiguous}}<small class="pipeline-route-flag">Several formulas match: locked.</small>{{end}}
+            {{if .StaleChoice}}<small class="pipeline-route-flag">Saved route changed: choose again.</small>{{end}}
+            <input type="hidden" name="product" value="{{.Pair.ProductID}}">
+            <input type="hidden" name="normal" value="{{.Pair.NormalFormula}}">
+            <input type="hidden" name="raw" value="{{.Pair.RawFormula}}">
+          </th>
+          <td>{{template "pipeline-reaction-normal" .}}</td>
+          <td>{{template "pipeline-reaction-raw" .}}</td>
+          <td>{{.RawName}}</td>
+        </tr>{{end}}</tbody>
+    </table></div>
+    <p class="pipeline-route-actions"><button class="btn" {{if not .CanSave}}disabled{{end}}>Save choices</button>
+      {{if not .CanSave}}<span class="muted">Nothing can be saved until the ambiguous pairs are reviewed.</span>{{end}}</p>
+  </form>{{else}}<p>No reaction pairs are available in the stored SDE.</p>{{end}}
 </section></div>
+{{end}}
+
+{{/* One side of the paired choice. Both radios post the same route_<product>
+     name, so the pair is a real radio group even with JavaScript off. The
+     accessible name carries the product and the visible profit, so nothing
+     hidden repeats what the row already shows. A stale row is left unchecked
+     and required: the reader chooses again instead of having a route picked
+     for them. An ambiguous row is disabled, because its saved route is left
+     untouched. The disclosure beside the radio is one word; the formula and
+     run context are inside it. */}}
+{{define "pipeline-reaction-normal"}}
+<label class="pipeline-route"><input type="radio" name="route_{{.Pair.ProductID}}" value="normal" aria-label="Normal formula for {{.ProductName}}, profit {{.Normal.Profit}}"{{if and (not .UseRaw) (not .StaleChoice)}} checked{{end}}{{if .Ambiguous}} disabled{{end}}{{if and .StaleChoice (not .Ambiguous)}} required{{end}}>
+  <span class="pipeline-route-profit">{{.Normal.Profit}}</span></label>
+{{template "pipeline-reaction-batch" .Normal}}
+{{end}}
+
+{{define "pipeline-reaction-raw"}}
+<label class="pipeline-route"><input type="radio" name="route_{{.Pair.ProductID}}" value="raw" aria-label="Unrefined formula for {{.ProductName}}, profit {{.Raw.Profit}}"{{if and .UseRaw (not .StaleChoice)}} checked{{end}}{{if .Ambiguous}} disabled{{end}}{{if and .StaleChoice (not .Ambiguous)}} required{{end}}>
+  <span class="pipeline-route-profit">{{.Raw.Profit}}</span></label>
+{{template "pipeline-reaction-batch" .Raw}}
+{{end}}
+
+{{/* One formula run, folded: the formula it is, every input, every output
+     including recovered byproducts, and the figures behind the profit.
+     Keeping them here is what lets the table stay four columns wide. */}}
+{{define "pipeline-reaction-batch"}}
+<details class="pipeline-batch">
+  <summary>Details</summary>
+  <p class="pipeline-batch-head">Formula #{{.FormulaID}} · one run</p>
+  {{if .Inputs}}
+  <table class="pipeline-batch-table" data-cards="off">
+    <caption>Inputs</caption>
+    <thead><tr><th scope="col">Input</th><th scope="col">Quantity</th><th scope="col">Unit value</th><th scope="col">Value</th></tr></thead>
+    <tbody>{{range .Inputs}}<tr><th scope="row">{{.Name}}</th><td>{{battleNum .Quantity}}</td><td>{{.UnitPrice}}</td><td>{{.Value}}</td></tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">No stored inputs.</p>{{end}}
+  {{if .Outputs}}
+  <table class="pipeline-batch-table" data-cards="off">
+    <caption>Outputs, byproducts included</caption>
+    <thead><tr><th scope="col">Output</th><th scope="col">Quantity</th><th scope="col">Unit value</th><th scope="col">Value</th></tr></thead>
+    <tbody>{{range .Outputs}}<tr><th scope="row">{{.Name}}</th><td>{{battleNum .Quantity}}</td><td>{{.UnitPrice}}</td><td>{{.Value}}</td></tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">No stored outputs.</p>{{end}}
+  <dl class="pipeline-batch-facts">
+    <div><dt>Gross input</dt><dd>{{.InputCost}}</dd></div>
+    <div><dt>Gross output</dt><dd>{{.OutputValue}}</dd></div>
+    <div><dt>Fee</dt><dd>{{.Fee}}</dd></div>
+    <div><dt>Net</dt><dd>{{.Net}}</dd></div>
+    {{if .Reason}}<div class="pipeline-batch-wide"><dt>Why</dt><dd>{{.Reason}}</dd></div>{{end}}
+  </dl>
+</details>
 {{end}}

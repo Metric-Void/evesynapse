@@ -29,18 +29,25 @@ type RigFamilyQueryer interface {
 }
 
 // RigNoModifierDataLabel explains that a published rig with a valid physical
-// fit has no stored SDE industry modifier sources, so no estimate can be
-// derived for it. Such rigs remain selectable and fail closed at resolution.
+// fit has no stored SDE industry modifier sources and is not a positively
+// known non-industry rig, so no estimate can be derived for it. Such rigs
+// remain selectable and fail closed at resolution.
 const RigNoModifierDataLabel = "No industry modifier data — estimate unavailable"
+
+// RigNoBonusLabel explains that a rig is a positively known non-industry rig
+// (for example a reprocessing or combat rig) and contributes no manufacturing
+// or reaction bonus.
+const RigNoBonusLabel = "No manufacturing or reaction bonus"
 
 // RigFamilyLabels maps each rig type to the stored SDE target families its
 // modifier sources apply to. Family names are read only from
 // sde_industry_filters joined through sde_industry_modifiers; a rig's name
 // is never parsed or used to guess a family. Filter 0 has no stored row in
 // the SDE and is reported as "All products"; a non-zero filter whose name is
-// missing is reported as unavailable instead of invented. A rig with no
-// stored modifier records receives RigNoModifierDataLabel rather than an
-// empty string or an invented family.
+// missing is reported as unavailable instead of invented. A positively known
+// non-industry rig receives RigNoBonusLabel; any other rig with no stored
+// modifier records receives RigNoModifierDataLabel rather than an empty
+// string or an invented family.
 func RigFamilyLabels(ctx context.Context, q RigFamilyQueryer, rigIDs []int64) (map[int64]string, error) {
 	out := make(map[int64]string, len(rigIDs))
 	var ids []int64
@@ -92,11 +99,30 @@ func RigFamilyLabels(ctx context.Context, q RigFamilyQueryer, rigIDs []int64) (m
 		labels[rigID] = append(labels[rigID], name)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return nil, err
 	}
+	rows.Close()
 	for id, names := range labels {
 		if _, ok := out[id]; ok {
 			out[id] = strings.Join(names, ", ")
+		}
+	}
+	var unlabeled []int64
+	for _, id := range ids {
+		if out[id] == RigNoModifierDataLabel {
+			unlabeled = append(unlabeled, id)
+		}
+	}
+	if len(unlabeled) > 0 {
+		neutral, err := classifyNeutralRigs(ctx, q, unlabeled)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range unlabeled {
+			if neutral[id] {
+				out[id] = RigNoBonusLabel
+			}
 		}
 	}
 	return out, nil

@@ -247,7 +247,7 @@ func (app *Application) fetchCorpKind(ctx context.Context, ch db.Character, corp
 	snap, serr := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ch.CharacterID, Kind: kind})
 	switch {
 	case serr == nil && esi.SnapshotFresh(snap) && (!esi.CorpSnapshotNeedsProvenance(kind) ||
-		(snap.CorporationID.Valid && snap.CorporationID.Int64 == corpID)):
+		(snap.CorporationID.Valid && snap.CorporationID.Int64 == corpID && app.corpSnapshotAccessAllowed(ctx, ch.CharacterID, corpID, kind))):
 		return corpFetchSkipped
 	case serr != nil && !errors.Is(serr, pgx.ErrNoRows):
 		logging.Errorf("worker: read %s snapshot for character %d: %v", kind, ch.CharacterID, serr)
@@ -319,6 +319,20 @@ func (app *Application) recordCorpSnapshotAccess(ctx context.Context, characterI
 	}
 }
 
+// corpSnapshotAccessAllowed reports whether the character's last definitive
+// access outcome for this corporation and kind is an allowed grant. A fresh
+// snapshot is only skippable while that grant still stands; a missing or
+// refused grant forces the next fetch to establish access again.
+func (app *Application) corpSnapshotAccessAllowed(ctx context.Context, characterID, corporationID int64, kind string) bool {
+	if !esi.CorpSnapshotNeedsProvenance(kind) {
+		return true
+	}
+	access, err := app.queries.GetCorpSnapshotAccess(ctx, db.GetCorpSnapshotAccessParams{
+		CharacterID: characterID, CorporationID: corporationID, Kind: kind,
+	})
+	return err == nil && access.Allowed
+}
+
 // copySiblingCorpSnapshot stores, as ch's own, a corporation dataset
 // another member of ch's corporation fetched inside its current ESI
 // cache window: every member's corporation endpoints answer the same
@@ -357,7 +371,7 @@ func (app *Application) copySiblingCorpSnapshot(ctx context.Context, ch db.Chara
 		sib, err := app.queries.GetFreshVerifiedSiblingCorpSnapshot(ctx, db.GetFreshVerifiedSiblingCorpSnapshotParams{
 			CorporationID: corpID, Kind: kind, CharacterID: ch.CharacterID, Now: sql.NullTime{Time: now, Valid: true},
 		})
-		if err != nil {
+		if err != nil || !esi.ValidCorpSnapshotPayload(kind, []byte(sib.Payload)) {
 			return false
 		}
 		// The sibling's answer is within the current ESI cache window;
@@ -380,6 +394,9 @@ func (app *Application) copySiblingCorpSnapshot(ctx context.Context, ch db.Chara
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logging.Errorf("worker: read sibling %s snapshot for corporation %d: %v", kind, corpID, err)
 		}
+		return false
+	}
+	if !esi.ValidCorpSnapshotPayload(kind, []byte(sib.Payload)) {
 		return false
 	}
 	if err := app.queries.UpsertSnapshot(ctx, db.UpsertSnapshotParams{
