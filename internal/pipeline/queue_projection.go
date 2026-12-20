@@ -48,6 +48,7 @@ type StepDemandQuantities struct {
 	AllocatedHangar       int64
 	AllocatedIncoming     int64
 	Remaining             int64
+	Science               bool
 }
 
 // StepProjection joins gross definition identity with live and stock-only
@@ -70,6 +71,15 @@ type StepProjection struct {
 	StockOnlyCovered bool
 	FinishEligible   bool
 	FinishReason     string
+	// StartableRuns is the maximum number of the live residual suggestion's
+	// runs supported by pre-job physical hangar supply for this step's actual
+	// immediate ingredients, capped at Live.Runs. CanStartSplit is true when
+	// at least one whole suggested line (including a real shorter remainder)
+	// fits; CanStartAll is true when Live.Runs > 0 and the complete live split
+	// fits. Zero live runs are never startable.
+	StartableRuns int64
+	CanStartSplit bool
+	CanStartAll   bool
 }
 
 // FinishStep is one gross make step's stock-only Finish eligibility. Bought

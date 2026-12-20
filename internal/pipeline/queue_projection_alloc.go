@@ -169,6 +169,7 @@ type planAllocationDemand struct {
 	TargetIDs             []int64
 	TargetOrder           int64
 	SkipHangar            bool
+	Science               bool
 }
 
 type planAllocationResult struct {
@@ -339,8 +340,19 @@ type planSupplyPolicy struct {
 	siteLocations      map[int64]int64
 	recordReservations bool
 	stats              map[string]*stepSupplyStat
+	stepConfigs        map[string]planConfig
 	bought             map[int64]BoughtQuantities
 	reservations       []QueueReservation
+}
+
+func (p *planSupplyPolicy) setConfig(key string, cfg planConfig) {
+	if p == nil {
+		return
+	}
+	if p.stepConfigs == nil {
+		p.stepConfigs = make(map[string]planConfig)
+	}
+	p.stepConfigs[key] = cfg
 }
 
 type stepSupplyStat struct {
@@ -381,7 +393,7 @@ func noSupplySummary(demands []planAllocationDemand) planAllocationSummary {
 		summary.Consumers = append(summary.Consumers, StepDemandQuantities{
 			ConsumerKey: d.ConsumerKey, TargetIDs: append([]int64(nil), d.TargetIDs...),
 			DestinationSiteID: d.DestinationSiteID, DestinationLocationID: d.DestinationLocationID,
-			Requested: d.Quantity, Remaining: d.Quantity,
+			Requested: d.Quantity, Remaining: d.Quantity, Science: d.Science,
 		})
 	}
 	return summary
@@ -404,6 +416,7 @@ func (p *planSupplyPolicy) allocateDemands(demands []planAllocationDemand) (plan
 			DestinationSiteID: d.DestinationSiteID, DestinationLocationID: d.DestinationLocationID,
 			Requested: d.Quantity, AllocatedHangar: r.AllocatedHangar,
 			AllocatedIncoming: r.AllocatedIncoming, Remaining: r.Remaining,
+			Science: d.Science,
 		}
 		summary.Requested += d.Quantity
 		summary.AllocatedHangar += r.AllocatedHangar

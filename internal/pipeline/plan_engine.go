@@ -754,6 +754,7 @@ func expandPlanGraph(input planGraphInput) (Layout, error) {
 func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (Layout, error) {
 	if policy != nil {
 		policy.stats = make(map[string]*stepSupplyStat)
+		policy.stepConfigs = make(map[string]planConfig)
 		policy.bought = make(map[int64]BoughtQuantities)
 		policy.reservations = nil
 	}
@@ -947,6 +948,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				}
 				stepMeta[stepKey] = planStepKeyMeta{root: true}
 				steps = append(steps, step)
+				policy.setConfig(stepKey, cfg)
 				policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
 				continue
 			}
@@ -1023,6 +1025,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			}
 			step.Seconds = secondsTotal
 			steps = append(steps, step)
+			policy.setConfig(stepKey, cfg)
 			policy.setStat(stepKey, allocSummary, batch.Runs, batch.Output, int64(len(perLineRuns)), perLineRuns)
 			inputTotals, err := unrefinedInputTotals(cfg, perLineRuns)
 			if err != nil {
@@ -1084,6 +1087,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			}
 			stepMeta[stepKey] = planStepKeyMeta{root: true}
 			steps = append(steps, step)
+			policy.setConfig(stepKey, cfg)
 			policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
 			continue
 		}
@@ -1157,6 +1161,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 		}
 		step.Seconds = secondsTotal
 		steps = append(steps, step)
+		policy.setConfig(stepKey, cfg)
 		policy.setStat(stepKey, allocSummary, runs, liveOutput, int64(len(perLineRuns)), perLineRuns)
 		inputs := append([]Ingredient(nil), cfg.Recipe.Inputs...)
 		sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
@@ -1321,6 +1326,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					Unrefined:       unrefined,
 				}
 				steps = append(steps, step)
+				policy.setConfig(stepKey, cfg)
 				policy.setStat(stepKey, allocSummary, 0, 0, 0, nil)
 				continue
 			}
@@ -1444,6 +1450,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			}
 			step.Seconds = secondsTotal
 			steps = append(steps, step)
+			policy.setConfig(stepKey, cfg)
 			policy.setStat(stepKey, allocSummary, runs, output, int64(len(perLineRuns)), perLineRuns)
 			inputIDs := make([]int64, 0, len(inputTotals))
 			for inputID := range inputTotals {
@@ -1556,6 +1563,13 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			mappedStats[final] = stat
 		}
 		policy.stats = mappedStats
+		if len(policy.stepConfigs) > 0 {
+			mappedConfigs := make(map[string]planConfig, len(policy.stepConfigs))
+			for key, cfg := range policy.stepConfigs {
+				mappedConfigs[mapStepKey(key)] = cfg
+			}
+			policy.stepConfigs = mappedConfigs
+		}
 		for productID, row := range policy.bought {
 			for i := range row.Consumers {
 				row.Consumers[i].ConsumerKey = mapStepKey(row.Consumers[i].ConsumerKey)

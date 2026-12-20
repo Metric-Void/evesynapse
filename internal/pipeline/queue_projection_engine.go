@@ -372,6 +372,46 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 				UsedByJob: usedByJob, RemainingQuantity: remaining,
 			})
 		}
+		// Live residual start readiness uses only physical hangar supply that
+		// remains after earlier jobs, summed across all sites. Enabled
+		// conversions are already reflected in the supplied lots; incoming
+		// production and current-job allocations are excluded. Each step is
+		// evaluated against the same full pre-job quantity independently.
+		availableHangar := make(map[int64]int64)
+		for _, balance := range balances {
+			if balance.Kind != Hangar {
+				continue
+			}
+			qty := balance.InitialQuantity - balance.PriorUsed
+			if qty <= 0 {
+				continue
+			}
+			total, addErr := checkedAdd(availableHangar[balance.TypeID], qty)
+			if addErr != nil {
+				return nil, fmt.Errorf("hangar readiness overflow for type %d", balance.TypeID)
+			}
+			availableHangar[balance.TypeID] = total
+		}
+		for key, projection := range stepProjections {
+			cfg, ok := livePolicy.stepConfigs[key]
+			if !ok {
+				// A branch covered before live expansion emits no live step at
+				// all, so it also has no live suggestion to start.
+				if projection.Live.Runs == 0 {
+					continue
+				}
+				return nil, fmt.Errorf("missing plan configuration for step %s", key)
+			}
+			startable, canStartSplit, canStartAll, err := liveStepStartability(
+				cfg, projection.Live.Runs, projection.Live.LineRuns, availableHangar)
+			if err != nil {
+				return nil, err
+			}
+			projection.StartableRuns = startable
+			projection.CanStartSplit = canStartSplit
+			projection.CanStartAll = canStartAll
+			stepProjections[key] = projection
+		}
 		for key, qty := range usageMap {
 			priorUsedByKey[key] += qty
 		}
@@ -437,6 +477,7 @@ func allocateScienceConsumables(policy *planSupplyPolicy, live Layout, job Job, 
 				ConsumerKey:           science.StepKey,
 				TargetIDs:             append([]int64(nil), step.TargetIDs...),
 				TargetOrder:           order,
+				Science:               true,
 			})
 		}
 	}
