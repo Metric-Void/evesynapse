@@ -2335,14 +2335,27 @@ test("the Plan Runs cell opens one shared downstream tooltip from its split and 
     "final roots identify their gross target demand");
   assert.ok(plan.includes("Gross needed downstream · {{battleNum .Need}}"),
     "intermediate rows explain the gross demand behind the needed quantity");
+  assert.ok(plan.includes("own live split · ") &&
+    plan.includes("{{battleNum $part.Quantity}} {{if eq $part.Quantity 1}}run{{else}}runs{{end}} per line") &&
+    plan.includes("pipeline-plan-runs-own") && plan.includes("0 runs remaining"),
+    "the hovered row's own live split expands into lines and runs per line and names zero remaining");
   assert.ok(plan.includes('pipeline-plan-runs-consumers"') &&
     plan.includes('class="pipeline-step-qty">{{battleNum .Quantity}}</span>') &&
-    plan.includes('class="pipeline-plan-runs-lines">per line '),
-    "named consumers carry comma-formatted quantities and backed per-line arithmetic");
+    plan.includes('class="pipeline-plan-runs-lines">material per line ') &&
+    plan.includes('pipeline-plan-runs-consumer-runs">gross runs per line '),
+    "named consumers distinguish material per line from gross runs per line");
+  assert.ok(plan.includes('pipeline-plan-tip-needed-at">Needed at {{.NeededAt}}') &&
+    !plan.includes("needed at {{.DestinationName}}"),
+    "one shared destination mention lives in the product tooltip only");
+  assert.ok(plan.includes('pipeline-plan-tip-efficiency">Effective ME {{battleNum .ME}}% · TE {{battleNum .TE}}%'),
+    "applicable blueprint steps expose effective ME and TE in the product tooltip");
   assert.ok(plan.includes('<small>{{battleNum .StartableRuns}} startable</small></span>'),
     "startable keeps its plain unbroken label");
   assert.ok(css.includes(".pipeline-plan-runs {") && css.includes(".pipeline-plan-runs-main"),
     "the Runs trigger resets button chrome and signals hover without shifting the cell");
+  assert.ok(css.includes(".pipeline-plan-tip .pipeline-plan-runs-own") &&
+    css.includes(".pipeline-plan-tip .pipeline-plan-tip-efficiency"),
+    "own live splits and product efficiency lines stay compact block facts");
 });
 
 test("the mobile queue collapses with keyboard controls and preserves view settings on reorder", function () {
@@ -2724,8 +2737,8 @@ test("the Plan product cell is compact and removes job, provenance, allocation a
   ]) {
     assert.ok(!plan.includes(gone), "Plan no longer renders " + gone);
   }
-  assert.ok(plan.includes('{{if or .Inputs .Blockers .Conversion}}'),
-    "conversion alone still gives the product a tooltip trigger");
+  assert.ok(plan.includes('{{if or .Inputs .Blockers .Conversion .Efficiency .NeededAt}}'),
+    "conversion, efficiency or a shared destination still gives the product a tooltip trigger");
   assert.ok(plan.includes("{{with .Conversion}}<dl class=\"pipeline-conversion-facts\">"),
     "conversion facts live directly in the hidden product tooltip");
   const productCellEnd = '{{if .Note}}<small class="pipeline-line-note-text">Saved note: {{.Note}}</small>{{end}}</td>';

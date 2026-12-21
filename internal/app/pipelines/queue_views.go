@@ -264,6 +264,7 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			blockers = append(blockers, text)
 		}
 		var inputs []inputView
+		destination := inputDestinationName(step, stepSites)
 		for _, edge := range grossEdges[line.StepKey] {
 			if edge.Science {
 				continue
@@ -297,7 +298,6 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			} else if remaining > 0 {
 				blocker = fmt.Sprintf("buy %d", remaining)
 			}
-			destination := inputDestinationName(step, stepSites)
 			inputs = append(inputs, inputView{
 				Name: displayName(names, edge.ProductID), ProducerKey: edge.ProducerKey,
 				ProductID: edge.ProductID, Quantity: edge.Quantity,
@@ -310,6 +310,9 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		}
 
 		line.Inputs = inputs
+		if len(inputs) > 0 {
+			line.NeededAt = destination
+		}
 		line.Blockers = blockers
 
 		var provenance []provenanceView

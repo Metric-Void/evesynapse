@@ -3,6 +3,8 @@ package pipelines
 import (
 	"html/template"
 	"os"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -113,6 +115,7 @@ func TestRunTooltipListsGrossDownstreamConsumersOnce(t *testing.T) {
 					StepKey: micro.Key, Requested: 22552, Runs: 200, Output: 22552,
 					Consumers: projectionConsumers,
 				},
+				Live: pipeline.StepSupplyQuantities{StepKey: micro.Key, Runs: 2},
 			},
 		},
 	}
@@ -156,10 +159,10 @@ func TestRunTooltipListsGrossDownstreamConsumersOnce(t *testing.T) {
 		"Nanoelectrical Microprocessor",
 		"Gross needed downstream · 22,552",
 		"Heavy Mutadaptive Remote Armor Repairer II 59",
-		"Malediction 5,645 per line 2,823 + 2,822",
-		"Curse 13,132 per line 4 × 3,283",
+		"Malediction 5,645 material per line 2,823 + 2,822",
+		"Curse 13,132 material per line 4 × 3,283",
 		"Deacon 1,176",
-		"Retribution 2,540 per line 2 × 1,270",
+		"Retribution 2,540 material per line 2 × 1,270",
 	} {
 		if !strings.Contains(tooltipText, want) {
 			t.Fatalf("Runs tooltip missing %q in %q", want, tooltipText)
@@ -187,6 +190,10 @@ func TestRunTooltipCoveredAndPartialRowsKeepGrossConsumers(t *testing.T) {
 	root := pipeline.Step{Key: "target:1", TargetID: 1, ProductID: 93002, Kind: "blueprint", Root: true, TargetIDs: []int64{1}, Need: 200}
 	layout := pipeline.Layout{
 		Steps: []pipeline.Step{product, root},
+		Lines: []pipeline.GrossLine{
+			{StepKey: root.Key, LineKey: "slot:0", Runs: 10},
+			{StepKey: root.Key, LineKey: "slot:1", Runs: 10},
+		},
 		Edges: []pipeline.Edge{{
 			ConsumerKey: root.Key, ProducerKey: product.Key, ProductID: product.ProductID,
 			Quantity: 200, LineQuantities: []int64{100, 100},
@@ -216,6 +223,9 @@ func TestRunTooltipCoveredAndPartialRowsKeepGrossConsumers(t *testing.T) {
 				lines[0].RunTooltip.Consumers[0].LineParts[0].Count != 2 {
 				t.Fatalf("consumer = %+v", lines[0].RunTooltip.Consumers[0])
 			}
+			if parts := lines[0].RunTooltip.Consumers[0].RunParts; len(parts) != 1 || parts[0].Count != 2 || parts[0].Quantity != 10 {
+				t.Fatalf("consumer gross runs per line = %+v, want 2*10", parts)
+			}
 			html := runTooltipPlanHTML(t, lines)
 			cell := runTooltipRowCell(t, html, product.Key)
 			if !strings.Contains(cell, `<span class="pipeline-plan-runs-main">`+tc.split+`</span>`) {
@@ -223,10 +233,19 @@ func TestRunTooltipCoveredAndPartialRowsKeepGrossConsumers(t *testing.T) {
 			}
 			tooltip := planHiddenTooltip(t, cell, "pipeline-plan-runs-tip-intermediate:93001")
 			text := planPlainText(tooltip)
-			for _, want := range []string{"Module", "Gross needed downstream · 200", "Final Hull 200 per line 2 × 100"} {
+			for _, want := range []string{
+				"Module", "Gross needed downstream · 200",
+				"Final Hull 200 material per line 2 × 100 gross runs per line 2*10",
+			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("tooltip missing %q in %q", want, text)
 				}
+			}
+			if tc.covered && !strings.Contains(text, "own live split · 0 runs remaining") {
+				t.Fatalf("covered row must explain zero remaining in %q", text)
+			}
+			if !tc.covered && lines[0].RunTooltip.OwnLive != nil {
+				t.Fatalf("plain single-line shortened split should not add an own line: %+v", lines[0].RunTooltip.OwnLive)
 			}
 		})
 	}
@@ -265,6 +284,7 @@ func TestRunTooltipAggregatesSharedDemandAndSkipsScience(t *testing.T) {
 						{ConsumerKey: child.Key, Requested: 30},
 					},
 				},
+				Live: pipeline.StepSupplyQuantities{StepKey: shared.Key, Runs: 10},
 			},
 		},
 	}
@@ -306,7 +326,7 @@ func TestRunTooltipAggregatesSharedDemandAndSkipsScience(t *testing.T) {
 	tooltipText := planPlainText(tooltip)
 	for _, wantText := range []string{
 		"Shared Component", "Gross needed downstream · 380",
-		"Alpha 150 per line 2 × 75", "Beta 200", "Normal Product 30",
+		"Alpha 150 material per line 2 × 75", "Beta 200", "Normal Product 30",
 	} {
 		if !strings.Contains(tooltipText, wantText) {
 			t.Fatalf("shared tooltip missing %q in %q", wantText, tooltipText)
@@ -336,6 +356,7 @@ func TestRunTooltipFinalRootIdentifiesTargetDemand(t *testing.T) {
 					StepKey: root.Key, Requested: 5645,
 					Consumers: []pipeline.StepDemandQuantities{{ConsumerKey: root.Key, TargetIDs: []int64{7}, Requested: 5645}},
 				},
+				Live: pipeline.StepSupplyQuantities{StepKey: root.Key, Runs: 5, LineRuns: []int64{5}},
 			},
 		},
 	}
@@ -354,8 +375,9 @@ func TestRunTooltipFinalRootIdentifiesTargetDemand(t *testing.T) {
 	cell := runTooltipRowCell(t, html, root.Key)
 	tooltip := planHiddenTooltip(t, cell, "pipeline-plan-runs-tip-target:7")
 	text := planPlainText(tooltip)
-	if !strings.Contains(text, "Malediction") || !strings.Contains(text, "Final target demand · 5,645 needed") {
-		t.Fatalf("final tooltip missing logical name or final demand: %q", text)
+	if !strings.Contains(text, "Malediction") || !strings.Contains(text, "Final target demand · 5,645 needed") ||
+		!strings.Contains(text, "own live split · 1 line × 5 runs per line") {
+		t.Fatalf("final tooltip missing logical name, final demand or own runs per line: %q", text)
 	}
 	if strings.Contains(text, "Downstream consumers") || strings.Contains(text, "Unrefined Raw Hull Name") ||
 		strings.Contains(text, "Gross needed downstream") {
@@ -376,6 +398,7 @@ func TestRunTooltipFallsBackToProjectionGrossConsumers(t *testing.T) {
 					StepKey: product.Key, Requested: 40,
 					Consumers: []pipeline.StepDemandQuantities{{ConsumerKey: root.Key, Requested: 40}},
 				},
+				Live: pipeline.StepSupplyQuantities{StepKey: product.Key, Runs: 1},
 			},
 		},
 	}
@@ -405,6 +428,18 @@ func TestRunTooltipConcatenatesSeparateTargetLinesByProductID(t *testing.T) {
 	fiveLines := []int64{20, 20, 20, 20, 20}
 	layout := pipeline.Layout{
 		Steps: []pipeline.Step{product, targetA, targetB},
+		Lines: []pipeline.GrossLine{
+			{StepKey: targetA.Key, LineKey: "slot:0", Runs: 10},
+			{StepKey: targetA.Key, LineKey: "slot:1", Runs: 10},
+			{StepKey: targetA.Key, LineKey: "slot:2", Runs: 10},
+			{StepKey: targetA.Key, LineKey: "slot:3", Runs: 10},
+			{StepKey: targetA.Key, LineKey: "slot:4", Runs: 10},
+			{StepKey: targetB.Key, LineKey: "slot:0", Runs: 10},
+			{StepKey: targetB.Key, LineKey: "slot:1", Runs: 10},
+			{StepKey: targetB.Key, LineKey: "slot:2", Runs: 10},
+			{StepKey: targetB.Key, LineKey: "slot:3", Runs: 10},
+			{StepKey: targetB.Key, LineKey: "slot:4", Runs: 10},
+		},
 		Edges: []pipeline.Edge{
 			{ConsumerKey: targetA.Key, ProducerKey: product.Key, ProductID: product.ProductID, Quantity: 100, LineQuantities: fiveLines},
 			{ConsumerKey: targetB.Key, ProducerKey: product.Key, ProductID: product.ProductID, Quantity: 100, LineQuantities: fiveLines},
@@ -429,7 +464,8 @@ func TestRunTooltipConcatenatesSeparateTargetLinesByProductID(t *testing.T) {
 	html := runTooltipPlanHTML(t, lines)
 	cell := runTooltipRowCell(t, html, product.Key)
 	tooltip := planPlainText(planHiddenTooltip(t, cell, "pipeline-plan-runs-tip-intermediate:11539"))
-	if !strings.Contains(tooltip, "Malediction 200 per line 10 × 20") || strings.Contains(tooltip, "5 × 40") {
+	if !strings.Contains(tooltip, "Malediction 200 material per line 10 × 20 gross runs per line 10*10") ||
+		strings.Contains(tooltip, "5 × 40") || strings.Contains(tooltip, "gross runs per line 5*20") {
 		t.Fatalf("grouped target arithmetic wrong: %q", tooltip)
 	}
 }
@@ -502,6 +538,181 @@ func TestRunTooltipOmitsIncompletePerLineArithmetic(t *testing.T) {
 			tooltip := planPlainText(planHiddenTooltip(t, cell, "pipeline-plan-runs-tip-intermediate:93010"))
 			if !strings.Contains(tooltip, "Final Hull "+esi.FormatInt(tc.wantQuantity)) || strings.Contains(tooltip, "per line") {
 				t.Fatalf("rendered tooltip should omit per-line arithmetic: %q", tooltip)
+			}
+		})
+	}
+}
+
+func TestRunTooltipShowsOwnLiveSplitAndConsumerGrossRunsPerLine(t *testing.T) {
+	product := pipeline.Step{Key: "intermediate:93040", ProductID: 93040, Kind: "blueprint", Runs: 330, Output: 400, Need: 500}
+	type consumer struct {
+		key   string
+		id    int64
+		name  string
+		runs  []int64
+		qty   int64
+		lines []int64
+	}
+	consumers := []consumer{
+		{key: "target:1", id: 93041, name: "Single Line Hull", runs: []int64{5}, qty: 100, lines: []int64{100}},
+		{key: "target:2", id: 93042, name: "Parallel Line Hull", runs: []int64{20, 20}, qty: 200, lines: []int64{100, 100}},
+		{key: "target:3", id: 93043, name: "Remainder Line Hull", runs: []int64{80, 80, 80, 80, 10}, qty: 250, lines: []int64{50, 50, 50, 50, 50}},
+	}
+	steps := []pipeline.Step{product}
+	names := map[int64]string{93040: "Shared Part"}
+	var edges []pipeline.Edge
+	var layoutLines []pipeline.GrossLine
+	for _, c := range consumers {
+		steps = append(steps, pipeline.Step{
+			Key: c.key, TargetID: c.id, ProductID: c.id, Kind: "blueprint", Root: true, TargetIDs: []int64{c.id}, Need: c.qty,
+		})
+		names[c.id] = c.name
+		edges = append(edges, pipeline.Edge{
+			ConsumerKey: c.key, ProducerKey: product.Key, ProductID: product.ProductID,
+			Quantity: c.qty, LineQuantities: c.lines,
+		})
+		for slot, runs := range c.runs {
+			layoutLines = append(layoutLines, pipeline.GrossLine{
+				StepKey: c.key, LineKey: "slot:" + strconv.Itoa(slot), Runs: runs,
+			})
+		}
+	}
+	layout := pipeline.Layout{Steps: steps, Lines: layoutLines, Edges: edges}
+	projection := &pipeline.JobProjection{
+		Steps: map[string]pipeline.StepProjection{
+			product.Key: {
+				StepKey: product.Key, ProductID: product.ProductID,
+				Live: pipeline.StepSupplyQuantities{
+					StepKey: product.Key, Runs: 330,
+					LineRuns: []int64{80, 80, 80, 80, 10},
+				},
+			},
+		},
+	}
+	line := lineView{
+		GrossLine: pipeline.GrossLine{StepKey: product.Key, LineKey: "step", Signature: "sig", ProductID: product.ProductID, Runs: 330, Output: 400},
+		Name:      "Shared Part", DisplayName: "Shared Part", Kind: "blueprint", Split: "4*80+10",
+		Status: "not_started", State: "actionable", ResidualSplit: "4*80+10", ResidualRuns: 330,
+		Need: 500, SupplyFacts: true, StartableRuns: 0,
+	}
+
+	lines := []lineView{line}
+	applyRunTooltips(lines, layout, projection, names)
+	tip := lines[0].RunTooltip
+	if tip == nil || tip.OwnLive == nil || len(tip.OwnLive.Parts) != 2 ||
+		tip.OwnLive.Parts[0] != (runConsumerLinePartView{Count: 4, Quantity: 80}) ||
+		tip.OwnLive.Parts[1] != (runConsumerLinePartView{Count: 1, Quantity: 10}) {
+		t.Fatalf("own live split = %+v", tip)
+	}
+	wantRuns := [][]runConsumerLinePartView{
+		{{Count: 1, Quantity: 5}},
+		{{Count: 2, Quantity: 20}},
+		{{Count: 4, Quantity: 80}, {Count: 1, Quantity: 10}},
+	}
+	for i, want := range wantRuns {
+		if len(tip.Consumers) != len(consumers) || !reflect.DeepEqual(tip.Consumers[i].RunParts, want) {
+			t.Fatalf("consumer %d gross runs per line = %+v, want %+v", i, tip.Consumers[i].RunParts, want)
+		}
+	}
+	html := runTooltipPlanHTML(t, lines)
+	cell := runTooltipRowCell(t, html, product.Key)
+	text := planPlainText(planHiddenTooltip(t, cell, "pipeline-plan-runs-tip-intermediate:93040"))
+	for _, want := range []string{
+		"own live split · 4 lines × 80 runs per line + 1 line × 10 runs per line",
+		"Single Line Hull 100 gross runs per line 5",
+		"Parallel Line Hull 200 material per line 2 × 100 gross runs per line 2*20",
+		"Remainder Line Hull 250 material per line 5 × 50 gross runs per line 4*80+10",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("tooltip missing %q in %q", want, text)
+		}
+	}
+	if strings.Count(text, "own live split") != 1 || strings.Contains(text, "own runs per line") {
+		t.Fatalf("own split must be stated once and distinct from consumer gross runs: %q", text)
+	}
+
+	// A 5*10 own live split expands into lines and runs per line, and a
+	// covered row states zero remaining explicitly. Final targets keep their
+	// own runs per line even for a single line.
+	for _, tc := range []struct {
+		name         string
+		root         bool
+		covered      bool
+		residual     string
+		residualRuns int64
+		liveRuns     []int64
+		want         string
+	}{
+		{
+			name: "parallel own live split", residual: "5*10", residualRuns: 50,
+			want: "own live split · 5 lines × 10 runs per line",
+		},
+		{
+			name: "unequal live layout lines", residual: "4*80+10", residualRuns: 330,
+			liveRuns: []int64{80, 80, 80, 80, 10},
+			want:     "own live split · 4 lines × 80 runs per line + 1 line × 10 runs per line",
+		},
+		{
+			name: "covered zero remaining", covered: true, residual: "0",
+			want: "own live split · 0 runs remaining",
+		},
+		{
+			name: "covered final target zero remaining", root: true, covered: true, residual: "0",
+			want: "own live split · 0 runs remaining",
+		},
+		{
+			name: "single line final target own runs", root: true, residual: "5", residualRuns: 5,
+			liveRuns: []int64{5},
+			want:     "own live split · 1 line × 5 runs per line",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "intermediate:93050"
+			step := pipeline.Step{Key: key, ProductID: 93050, Kind: "blueprint", Runs: 5, Output: 5, Need: 5}
+			if tc.root {
+				key = "target:9"
+				step = pipeline.Step{Key: key, TargetID: 9, ProductID: 93050, Kind: "blueprint", Root: true, TargetIDs: []int64{9}, Runs: 5, Output: 5, Need: 5}
+			}
+			row := lineView{
+				GrossLine: pipeline.GrossLine{StepKey: key, LineKey: "step", Signature: "sig", ProductID: 93050, Runs: 5, Output: 5},
+				Name:      "Hovered Product", DisplayName: "Hovered Product", Kind: "blueprint", Split: tc.residual,
+				Status: "not_started", State: "actionable",
+				ResidualSplit: tc.residual, ResidualRuns: tc.residualRuns,
+				Need: 5, SupplyFacts: true, Covered: tc.covered,
+			}
+			testLayout := pipeline.Layout{Steps: []pipeline.Step{step}}
+			if !tc.root {
+				consumer := pipeline.Step{Key: "target:10", TargetID: 10, ProductID: 93051, Kind: "blueprint", Root: true, TargetIDs: []int64{10}, Need: 5}
+				testLayout.Steps = append(testLayout.Steps, consumer)
+				testLayout.Lines = []pipeline.GrossLine{{StepKey: consumer.Key, LineKey: "slot:0", Runs: 5}}
+				testLayout.Edges = []pipeline.Edge{{
+					ConsumerKey: consumer.Key, ProducerKey: key, ProductID: 93050, Quantity: 5, LineQuantities: []int64{5},
+				}}
+			}
+			var testProjection *pipeline.JobProjection
+			if len(tc.liveRuns) > 0 {
+				testProjection = &pipeline.JobProjection{
+					Steps: map[string]pipeline.StepProjection{
+						key: {
+							StepKey: key, ProductID: 93050,
+							Live: pipeline.StepSupplyQuantities{StepKey: key, Runs: tc.residualRuns, LineRuns: tc.liveRuns},
+						},
+					},
+				}
+			}
+			rows := []lineView{row}
+			applyRunTooltips(rows, testLayout, testProjection, map[int64]string{93050: "Hovered Product", 93051: "Consumer Hull"})
+			if rows[0].RunTooltip == nil || rows[0].RunTooltip.OwnLive == nil {
+				t.Fatalf("own live split missing: %+v", rows[0].RunTooltip)
+			}
+			rendered := runTooltipPlanHTML(t, rows)
+			rowCell := runTooltipRowCell(t, rendered, key)
+			plain := planPlainText(planHiddenTooltip(t, rowCell, "pipeline-plan-runs-tip-"+key))
+			if !strings.Contains(plain, tc.want) {
+				t.Fatalf("tooltip missing %q in %q", tc.want, plain)
+			}
+			if !tc.root && !strings.Contains(plain, "Consumer Hull 5 gross runs per line 5") {
+				t.Fatalf("downstream gross runs per line missing in %q", plain)
 			}
 		})
 	}

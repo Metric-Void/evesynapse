@@ -418,6 +418,8 @@
 .pipeline-plan-tip-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pipeline-plan-tip-body { padding-right: 1.15rem; min-width: 0; }
 .pipeline-plan-tip-title { display: block; margin-bottom: .2rem; color: var(--text-bright, var(--text)); font-weight: 600; overflow-wrap: anywhere; }
+.pipeline-plan-tip .pipeline-plan-tip-needed-at,
+.pipeline-plan-tip .pipeline-plan-tip-efficiency { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pipeline-plan-tip .pipeline-conversion-facts { margin: .35rem 0 0; }
 .pipeline-plan-tip .pipeline-conversion-facts + .pipeline-step-inputs { margin-top: .5rem; padding-top: .35rem; border-top: 1px solid var(--border, #454b55); }
 .pipeline-plan-tip .pipeline-step-inputs { margin: .25rem 0 0; }
@@ -427,6 +429,7 @@
 .pipeline-plan-tip .pipeline-plan-runs-consumers { margin-top: .3rem; }
 .pipeline-plan-tip .pipeline-plan-runs-consumer-name { min-width: 0; overflow-wrap: anywhere; }
 .pipeline-plan-tip .pipeline-plan-runs-lines { flex-basis: 100%; color: var(--muted); }
+.pipeline-plan-tip .pipeline-plan-runs-own { display: block; margin-top: .15rem; }
 .pipeline-plan-tip .pipeline-line-blockers { margin: .45rem 0 0; padding-top: .35rem; border-top: 1px solid var(--border, #454b55); }
 .pipeline-plan-stock-breakdown { display: grid; gap: .3rem; margin-top: .15rem; }
 .pipeline-plan-stock-heading { color: var(--muted); font-size: var(--fs-2xs, .7rem); text-transform: uppercase; letter-spacing: .06em; }

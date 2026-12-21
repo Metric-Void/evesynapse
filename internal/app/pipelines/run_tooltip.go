@@ -1,6 +1,7 @@
 package pipelines
 
 import (
+	"strconv"
 	"strings"
 
 	"evesynapse/internal/pipeline"
@@ -9,21 +10,37 @@ import (
 // runTooltipView is the Plan Runs cell's hover/focus/touch explanation. It is
 // built only from gross demand: the per-consumer gross requested quantities
 // or the step's gross edges, grouped by consumer product without counting one
-// consumer twice. Final target rows identify their own gross target demand.
+// consumer twice. Final target rows identify their own gross target demand
+// and their own live split. OwnLive explains the hovered row's remaining live
+// split when the brief Runs notation needs expanding or is zero; consumer
+// RunParts are the downstream steps' gross runs per line.
 type runTooltipView struct {
 	Final     bool
 	Need      int64
+	OwnLive   *runOwnSplitView
 	Consumers []runConsumerView
+}
+
+// runOwnSplitView is the hovered product's own live line split. Zero marks
+// covered rows explicitly; Parts expand count-first notation into lines and
+// runs per line.
+type runOwnSplitView struct {
+	Zero  bool
+	Parts []runConsumerLinePartView
 }
 
 type runConsumerView struct {
 	Name      string
 	Quantity  int64
 	LineParts []runConsumerLinePartView
+	// RunParts are the downstream consumer step's actual gross runs per line,
+	// never its per-line material demand. Separate consumer steps of the same
+	// product keep their separate physical lines.
+	RunParts []runConsumerLinePartView
 }
 
-// runConsumerLinePartView groups consecutive equal per-line rounded input
-// quantities for one consumer, e.g. four full lines then one remainder line.
+// runConsumerLinePartView groups consecutive equal per-line values (material
+// quantities or runs), e.g. four full lines then one remainder line.
 type runConsumerLinePartView struct {
 	Count    int64
 	Quantity int64
@@ -32,11 +49,13 @@ type runConsumerLinePartView struct {
 // runConsumerAgg tracks one consumer step's gross quantity and actual line
 // quantities, or a productID group of separate consumer steps. linesOK is
 // false whenever any contributing edge or step lacks complete, matching line
-// arithmetic; the tooltip then omits the per-line explanation.
+// arithmetic; the tooltip then omits the per-line explanation. runs holds the
+// consumer steps' gross layout line runs.
 type runConsumerAgg struct {
 	quantity int64
 	lines    []int64
 	linesOK  bool
+	runs     []int64
 }
 
 type runConsumerOrder struct {
@@ -63,8 +82,8 @@ func lineQuantitiesMatch(lines []int64, quantity int64) bool {
 	return len(lines) > 0 && sumLineQuantities(lines) == quantity
 }
 
-func runConsumerLineParts(lines []int64) []runConsumerLinePartView {
-	if len(lines) <= 1 {
+func runLineParts(lines []int64) []runConsumerLinePartView {
+	if len(lines) == 0 {
 		return nil
 	}
 	parts := make([]runConsumerLinePartView, 0, len(lines))
@@ -76,6 +95,106 @@ func runConsumerLineParts(lines []int64) []runConsumerLinePartView {
 		parts = append(parts, runConsumerLinePartView{Count: 1, Quantity: quantity})
 	}
 	return parts
+}
+
+func runConsumerLineParts(lines []int64) []runConsumerLinePartView {
+	if len(lines) <= 1 {
+		return nil
+	}
+	return runLineParts(lines)
+}
+
+// parseRunSplitParts reads the count-first split notation produced by
+// pipeline.SuggestedSplit ("5*10", "4*80+10") when the live layout lines are
+// unavailable. It preserves the split's shape without changing quantities.
+func parseRunSplitParts(split string) []runConsumerLinePartView {
+	split = strings.TrimSpace(split)
+	if split == "" || split == "0" {
+		return nil
+	}
+	var parts []runConsumerLinePartView
+	for _, chunk := range strings.Split(split, "+") {
+		chunk = strings.TrimSpace(chunk)
+		if chunk == "" {
+			return nil
+		}
+		count := int64(1)
+		quantityText := chunk
+		if index := strings.IndexByte(chunk, '*'); index >= 0 {
+			n, err := strconv.ParseInt(strings.TrimSpace(chunk[:index]), 10, 64)
+			if err != nil || n <= 0 {
+				return nil
+			}
+			count = n
+			quantityText = strings.TrimSpace(chunk[index+1:])
+		}
+		quantity, err := strconv.ParseInt(quantityText, 10, 64)
+		if err != nil || quantity <= 0 {
+			return nil
+		}
+		parts = append(parts, runConsumerLinePartView{Count: count, Quantity: quantity})
+	}
+	return parts
+}
+
+// ownSplitUseful omits a plain single-line intermediate split that the Runs
+// cell already shows as one number, while always explaining multi-line and
+// remainder splits, zero remaining, and final targets' own runs per line.
+func ownSplitUseful(step pipeline.Step, parts []runConsumerLinePartView) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	return step.Root || len(parts) > 1 || parts[0].Count > 1
+}
+
+// ownLiveSplitFor explains the hovered row's own live split without changing
+// it. Live layout line runs are preferred; direct tests and partial fixtures
+// fall back to the already-computed residual split. Zero remaining is kept
+// explicit instead of being mistaken for the gross downstream demand.
+func ownLiveSplitFor(line *lineView, step pipeline.Step, projection *pipeline.JobProjection,
+	runsByStep map[string][]int64) *runOwnSplitView {
+	if line.Covered || strings.TrimSpace(line.ResidualSplit) == "0" {
+		return &runOwnSplitView{Zero: true}
+	}
+	if projection != nil {
+		if sp, ok := projection.Steps[step.Key]; ok {
+			if line.SupplyFacts && sp.Live.Runs <= 0 {
+				return &runOwnSplitView{Zero: true}
+			}
+			if sp.Live.Runs > 0 && len(sp.Live.LineRuns) > 0 {
+				parts := runLineParts(sp.Live.LineRuns)
+				if ownSplitUseful(step, parts) {
+					return &runOwnSplitView{Parts: parts}
+				}
+				return nil
+			}
+		}
+	}
+	if split := strings.TrimSpace(line.ResidualSplit); split != "" {
+		parts := parseRunSplitParts(split)
+		if ownSplitUseful(step, parts) {
+			return &runOwnSplitView{Parts: parts}
+		}
+		return nil
+	}
+	if line.ResidualRuns > 0 {
+		parts := []runConsumerLinePartView{{Count: 1, Quantity: line.ResidualRuns}}
+		if ownSplitUseful(step, parts) {
+			return &runOwnSplitView{Parts: parts}
+		}
+		return nil
+	}
+	if step.Root {
+		if runs := runsByStep[step.Key]; len(runs) > 0 {
+			if parts := runLineParts(runs); len(parts) > 0 {
+				return &runOwnSplitView{Parts: parts}
+			}
+		}
+		if parts := parseRunSplitParts(line.Split); len(parts) > 0 {
+			return &runOwnSplitView{Parts: parts}
+		}
+	}
+	return nil
 }
 
 // mergeStepEdge adds one edge belonging to the same consumer step. Repeated
@@ -119,6 +238,10 @@ func applyRunTooltips(lines []lineView, layout pipeline.Layout, projection *pipe
 	for _, step := range layout.Steps {
 		stepsByKey[step.Key] = step
 	}
+	runsByStep := make(map[string][]int64, len(layout.Steps))
+	for _, layoutLine := range layout.Lines {
+		runsByStep[layoutLine.StepKey] = append(runsByStep[layoutLine.StepKey], layoutLine.Runs)
+	}
 	byProducer := make(map[string]*runConsumerOrder)
 	for _, edge := range layout.Edges {
 		if edge.Science || edge.ProducerKey == "" || edge.ConsumerKey == "" || edge.ConsumerKey == edge.ProducerKey {
@@ -149,7 +272,7 @@ func applyRunTooltips(lines []lineView, layout pipeline.Layout, projection *pipe
 			need = line.Need
 		}
 		if step.Root {
-			line.RunTooltip = &runTooltipView{Final: true, Need: need}
+			line.RunTooltip = &runTooltipView{Final: true, Need: need, OwnLive: ownLiveSplitFor(line, step, projection, runsByStep)}
 			continue
 		}
 		order := byProducer[step.Key]
@@ -202,12 +325,17 @@ func applyRunTooltips(lines []lineView, layout pipeline.Layout, projection *pipe
 			if !found || productID <= 0 {
 				continue
 			}
+			consumerRuns := runsByStep[key]
 			// Same productID consumers aggregate into one named line. Separate
 			// consumer steps have separate physical lines, so their actual line
 			// arrays concatenate rather than being summed elementwise.
 			entry := grouped[productID]
 			if entry == nil {
-				entry = &runConsumerAgg{quantity: agg.quantity, linesOK: agg.linesOK, lines: append([]int64(nil), agg.lines...)}
+				entry = &runConsumerAgg{
+					quantity: agg.quantity, linesOK: agg.linesOK,
+					lines: append([]int64(nil), agg.lines...),
+					runs:  append([]int64(nil), consumerRuns...),
+				}
 				grouped[productID] = entry
 				productOrder = append(productOrder, productID)
 				continue
@@ -219,6 +347,7 @@ func applyRunTooltips(lines []lineView, layout pipeline.Layout, projection *pipe
 				entry.lines = nil
 				entry.linesOK = false
 			}
+			entry.runs = append(entry.runs, consumerRuns...)
 		}
 		consumers := make([]runConsumerView, 0, len(productOrder))
 		for _, productID := range productOrder {
@@ -234,10 +363,15 @@ func applyRunTooltips(lines []lineView, layout pipeline.Layout, projection *pipe
 				Name:      runProductName(names, productID),
 				Quantity:  entry.quantity,
 				LineParts: parts,
+				RunParts:  runLineParts(entry.runs),
 			})
 		}
 		if len(consumers) > 0 {
-			line.RunTooltip = &runTooltipView{Need: need, Consumers: consumers}
+			line.RunTooltip = &runTooltipView{
+				Need:      need,
+				OwnLive:   ownLiveSplitFor(line, step, projection, runsByStep),
+				Consumers: consumers,
+			}
 		}
 	}
 }

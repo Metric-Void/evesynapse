@@ -94,6 +94,7 @@ func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
 			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, Runs: 10, Output: 200, Seconds: 1000},
 			DisplayName: "Module", DisplayProductID: 93002, Name: "Module", Kind: "blueprint", Split: "10", Status: "not_started", State: "blocked",
 			Shortened: true, ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4",
+			NeededAt: "Site A", Efficiency: &efficiencyView{ME: 2, TE: 4},
 			Inputs: []inputView{{
 				Name: "Tritanium", ProductID: 34, Quantity: 100,
 				LiveQuantity: 40, LiveKnown: true, ProducerKey: "intermediate:93001", ProducerIndex: 0,
@@ -117,7 +118,8 @@ func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
 		`<span class="pipeline-step-qty">100</span>`,
 		`left 40`,
 		`href="#pipeline-plan-key-intermediate%3a93001">made in this plan</a>`,
-		`needed at Site A`,
+		`Needed at Site A`,
+		`Effective ME 2% · TE 4%`,
 		`pipeline-line-blockers`,
 		`Tritanium: buy 40`,
 		`pipeline-plan-status-facts`,
@@ -126,6 +128,16 @@ func TestPlanProductTooltipCarriesInputsAndBlockers(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Fatalf("plan tooltip template missing %q", want)
 		}
+	}
+	productCell := html[strings.Index(html, `<td><span class="pipeline-anchor" id="pipeline-plan-key-intermediate:93001">`):]
+	if end := strings.Index(productCell, "</td>"); end >= 0 {
+		productCell = productCell[:end]
+	}
+	if got := strings.Count(productCell, "Needed at Site A"); got != 1 {
+		t.Fatalf("shared destination must appear once in the product tooltip, got %d: %s", got, productCell)
+	}
+	if strings.Contains(productCell, "needed at Site A") {
+		t.Fatalf("ingredient rows must not repeat the destination: %s", productCell)
 	}
 
 	// Ingredients and ingredient blockers are no longer rendered inline
@@ -286,7 +298,8 @@ func TestPlanManyJobsAllocationsAndConversionStayCompact(t *testing.T) {
 		DisplayName: "Unrefined Neo Mercurite", DisplayProductID: 29661, Name: "Neo Mercurite", Kind: "reaction",
 		Split: "5", Status: "not_started", State: "blocked",
 		Shortened: true, StockCovered: true, Covered: true,
-		Note: "Saved historical note",
+		NeededAt: "Site A",
+		Note:     "Saved historical note",
 		Conversion: &conversionView{
 			NormalFormula: 46176, RawFormula: 46199, RawProductID: 29661,
 			RawQuantity: 5, Remainder: 2, Output: 200,
@@ -412,7 +425,7 @@ func TestPlanManyJobsAllocationsAndConversionStayCompact(t *testing.T) {
 		"Projected output 200 Neo Mercurite at 55% scrap efficiency",
 		"Raw left over 2 × Unrefined Neo Mercurite",
 		"Recoveries 475 × Mercury",
-		"Tritanium", "left 30", "Tritanium: buy 30", "needed at Site A",
+		"Tritanium", "left 30", "Tritanium: buy 30", "Needed at Site A",
 		"Pyerite", "50", "made in this plan",
 		"Mexallon", "20",
 	} {
@@ -609,5 +622,77 @@ func TestPlanStatusTooltipHoldsSecondaryFactsAndTimestamps(t *testing.T) {
 		!strings.Contains(rows[4][1], "Covered: selected stock or incoming supply covers this step") ||
 		!strings.Contains(rows[4][1], `data-local-time="2026-12-20T21:24:00Z"`) {
 		t.Fatalf("started covered row tooltip wrong: %s", rows[4][1])
+	}
+}
+
+func TestPlanProductTooltipEfficiencyOnlyBlueprintAndSharedNeededAt(t *testing.T) {
+	steps := []pipeline.Step{
+		{Key: "intermediate:1", ProductID: 93001, Kind: "blueprint", ME: 2, TE: 4},
+		{Key: "intermediate:2", ProductID: 93002, Kind: "reaction"},
+	}
+	lines := []lineView{
+		{GrossLine: pipeline.GrossLine{StepKey: "intermediate:1", LineKey: "step", Signature: "sig1", ProductID: 93001, Runs: 1, Output: 1},
+			DisplayName: "Invented Module", DisplayProductID: 93001, Name: "Invented Module", Kind: "blueprint", Split: "1", Status: "not_started", State: "actionable"},
+		{GrossLine: pipeline.GrossLine{StepKey: "intermediate:2", LineKey: "step", Signature: "sig2", ProductID: 93002, Runs: 1, Output: 1},
+			DisplayName: "Reaction Product", DisplayProductID: 93002, Name: "Reaction Product", Kind: "reaction", Split: "1", Status: "not_started", State: "actionable"},
+	}
+	applyLineNamesAndConversions(lines, steps, map[int64]string{93001: "Invented Module", 93002: "Reaction Product"})
+	if lines[0].Efficiency == nil || lines[0].Efficiency.ME != 2 || lines[0].Efficiency.TE != 4 {
+		t.Fatalf("blueprint efficiency = %+v, want ME 2 TE 4", lines[0].Efficiency)
+	}
+	if lines[1].Efficiency != nil {
+		t.Fatalf("reaction step must not carry manufacturing efficiency: %+v", lines[1].Efficiency)
+	}
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress:   map[int64]progressSummary{5: {Total: 2}},
+		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: lines}},
+	}
+	html := renderPlanTooltipTemplate(t, v)
+	for _, want := range []string{
+		`aria-describedby="pipeline-plan-tip-intermediate:1"`,
+		`Effective ME 2% · TE 4%`,
+		`<strong class="pipeline-plan-tip-title">Invented Module</strong>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("efficiency-only blueprint tooltip missing %q", want)
+		}
+	}
+	if strings.Contains(html, `aria-describedby="pipeline-plan-tip-intermediate:2"`) ||
+		strings.Count(html, "Effective ME") != 1 {
+		t.Fatalf("reaction step should not show manufacturing efficiency: %s", html)
+	}
+
+	// Two ingredients of one blueprint share a single destination mention.
+	gross := pipeline.Layout{
+		Steps: []pipeline.Step{{
+			Key: "target:1", TargetID: 1, ProductID: 93001, Kind: "blueprint", Root: true, TargetIDs: []int64{1},
+			Site: pipeline.Site{ID: 42, Name: "Home Raitaru"},
+		}},
+		Edges: []pipeline.Edge{
+			{ConsumerKey: "target:1", ProductID: 34, Quantity: 10},
+			{ConsumerKey: "target:1", ProductID: 35, Quantity: 20},
+		},
+	}
+	projection := &pipeline.JobProjection{
+		Gross: gross,
+		Steps: map[string]pipeline.StepProjection{
+			"target:1": {
+				StepKey: "target:1", ProductID: 93001, SiteID: 42, LocationID: 42,
+				Gross: pipeline.StepSupplyQuantities{StepKey: "target:1", Requested: 1, Runs: 1, Output: 1},
+				Live:  pipeline.StepSupplyQuantities{StepKey: "target:1", Requested: 1, Runs: 1, Output: 1},
+			},
+		},
+	}
+	got := []lineView{{GrossLine: pipeline.GrossLine{StepKey: "target:1", LineKey: "step", Signature: "sig", ProductID: 93001, TargetID: 1, Runs: 1, Output: 1}}}
+	names := map[int64]string{93001: "Invented Hull", 34: "Tritanium", 35: "Pyerite"}
+	applyLineNamesAndConversions(got, gross.Steps, names)
+	applyQueuePlanData(got, projection, names, map[int64]string{42: "Home Raitaru"})
+	if len(got[0].Inputs) != 2 || got[0].NeededAt != "Home Raitaru" {
+		t.Fatalf("shared destination = %q inputs=%d, want Home Raitaru with two inputs", got[0].NeededAt, len(got[0].Inputs))
+	}
+	if got[0].Efficiency == nil || got[0].Efficiency.ME != 0 || got[0].Efficiency.TE != 0 {
+		t.Fatalf("zero-but-applicable blueprint efficiency = %+v", got[0].Efficiency)
 	}
 }

@@ -59,6 +59,13 @@ type stockView struct {
 	IncomingLocations []stockLocationView
 }
 
+// efficiencyView is the effective manufacturing ME/TE applied to one
+// blueprint step, shown in the Plan product tooltip. Reaction and planetary
+// steps have no applicable efficiency and leave it nil.
+type efficiencyView struct {
+	ME, TE int64
+}
+
 type lineView struct {
 	pipeline.GrossLine
 	Name, Status, Note string
@@ -75,6 +82,7 @@ type lineView struct {
 	SiteReview            bool
 	SitePicker            *sitePicker
 	Conversion            *conversionView
+	Efficiency            *efficiencyView
 	StartedAt, FinishedAt *time.Time
 	// Step 9 live queue data. GrossLine values stay the durable gross work;
 	// these fields describe what remains after earlier live jobs and supply.
@@ -87,10 +95,13 @@ type lineView struct {
 	Remaining, BatchExcess, LeftInPool            int64
 	State                                         string
 	Inputs                                        []inputView
-	Blockers                                      []string
-	Provenance                                    []provenanceView
-	Jobs                                          []jobEvidenceView
-	Stock                                         stockView
+	// NeededAt is the single destination shared by this step's ingredients,
+	// shown once in the product tooltip instead of repeated on every input.
+	NeededAt   string
+	Blockers   []string
+	Provenance []provenanceView
+	Jobs       []jobEvidenceView
+	Stock      stockView
 	// Step 10 Plan row facts and presentation. Need is the total gross
 	// product units needed in normal-product units (never output, excess
 	// or runs); StartableRuns, CanStartSplit and CanStartAll come from the
@@ -749,13 +760,26 @@ func scienceOnlyProducts(edges []pipeline.Edge, gross []pipeline.Requirement) ma
 }
 
 // applyLineNamesAndConversions names each Plan step row and attaches its
-// unrefined conversion from the same batched step lookup.
+// unrefined conversion and effective blueprint ME/TE from the same batched
+// step lookup. Only blueprint steps get an efficiency fact; reactions and
+// planetary recipes have fixed yields and no applicable ME/TE.
 func applyLineNamesAndConversions(lines []lineView, steps []pipeline.Step, names map[int64]string) {
 	conversions := buildConversionViews(steps, names)
+	stepsByKey := make(map[string]pipeline.Step, len(steps))
+	for _, step := range steps {
+		stepsByKey[step.Key] = step
+	}
 	for i := range lines {
 		lines[i].Name = displayName(names, lines[i].ProductID)
 		lines[i].Conversion = conversions[lines[i].StepKey]
 		lines[i].DisplayName, lines[i].DisplayProductID = rawRowIdentity(lines[i].ProductID, lines[i].Name, lines[i].Conversion)
+		if step, ok := stepsByKey[lines[i].StepKey]; ok {
+			if step.Kind == "blueprint" {
+				lines[i].Efficiency = &efficiencyView{ME: step.ME, TE: step.TE}
+			} else {
+				lines[i].Efficiency = nil
+			}
+		}
 	}
 }
 

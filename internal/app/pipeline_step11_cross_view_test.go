@@ -573,9 +573,15 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	_, alphaTooltip := step11AssertRunsShell(t, "alpha Plan runs", plan, alphaStep.StepKey, "Alpha Test Hull",
 		"2*1", "2*1", alphaRootRuns, alphaStep.StartableRuns)
 	step11AssertFinalTooltip(t, "alpha Plan runs", alphaTooltip, alphaRootRuns)
+	if !strings.Contains(alphaTooltip, `<small class="pipeline-plan-runs-lines pipeline-plan-runs-own">own live split · 2 lines × 1 run per line</small>`) {
+		t.Fatalf("alpha final Runs tooltip own live split missing: %s", alphaTooltip)
+	}
 	_, betaTooltip := step11AssertRunsShell(t, "beta Plan runs", plan, betaStep.StepKey, "Beta Test Hull",
 		"5", "5", betaRootRuns, betaStep.StartableRuns)
 	step11AssertFinalTooltip(t, "beta Plan runs", betaTooltip, betaRootRuns)
+	if !strings.Contains(betaTooltip, `<small class="pipeline-plan-runs-lines pipeline-plan-runs-own">own live split · 1 line × 5 runs per line</small>`) {
+		t.Fatalf("beta final Runs tooltip own live split missing: %s", betaTooltip)
+	}
 
 	_, sharedTooltip := step11AssertRunsShell(t, "shared Plan runs", plan, sharedStep.StepKey, "Shared Test Module",
 		"2", "2", sharedNeed, sharedStep.StartableRuns)
@@ -583,8 +589,8 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	if !strings.Contains(sharedTooltip, sharedLead) {
 		t.Fatalf("shared Runs tooltip lead %q missing: %s", sharedLead, sharedTooltip)
 	}
-	consumerItems := fmt.Sprintf(`<li><span class="pipeline-plan-runs-consumer-name">Alpha Test Hull</span> <span class="pipeline-step-qty">%d</span> <small class="pipeline-plan-runs-lines">per line 2 × %d</small></li>`, alphaShared, alphaShared/2) +
-		fmt.Sprintf(`<li><span class="pipeline-plan-runs-consumer-name">Beta Test Hull</span> <span class="pipeline-step-qty">%d</span></li>`, betaShared)
+	consumerItems := fmt.Sprintf(`<li><span class="pipeline-plan-runs-consumer-name">Alpha Test Hull</span> <span class="pipeline-step-qty">%d</span> <small class="pipeline-plan-runs-lines">material per line 2 × %d</small> <small class="pipeline-plan-runs-lines pipeline-plan-runs-consumer-runs">gross runs per line 2*1</small></li>`, alphaShared, alphaShared/2) +
+		fmt.Sprintf(`<li><span class="pipeline-plan-runs-consumer-name">Beta Test Hull</span> <span class="pipeline-step-qty">%d</span> <small class="pipeline-plan-runs-lines pipeline-plan-runs-consumer-runs">gross runs per line 5</small></li>`, betaShared)
 	consumerList := `<ul class="pipeline-step-inputs pipeline-plan-tip-inputs pipeline-plan-runs-consumers" aria-label="Downstream consumers">` + consumerItems + `</ul>`
 	if !strings.Contains(sharedTooltip, consumerList) {
 		t.Fatalf("shared Runs tooltip consumers missing:\nwant %s\nin   %s", consumerList, sharedTooltip)
