@@ -348,6 +348,15 @@ func loadScienceView(ctx context.Context, tx pgx.Tx, layout pipeline.Layout) (sc
 // loadScienceViewForQueue keeps science estimates on the gross layout while
 // aggregating the Purchase view from the live layout's residual buy edges.
 func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLayout pipeline.Layout) (scienceView, error) {
+	return loadScienceViewForQueueWithInventionFactor(ctx, tx, layout, purchaseLayout, 1)
+}
+
+// loadScienceViewForQueueWithInventionFactor applies the independent
+// invention facility's time multiplier to each row's inventing duration only.
+// Success chance, copying time, expected attempts, materials and costs keep
+// their stored values.
+func loadScienceViewForQueueWithInventionFactor(ctx context.Context, tx pgx.Tx, layout, purchaseLayout pipeline.Layout, inventionTimeFactor float64) (scienceView, error) {
+	inventionTimeFactor = planInventionTimeFactor(inventionTimeFactor)
 	var view scienceView
 
 	typeIDs := map[int64]bool{}
@@ -441,6 +450,7 @@ func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLay
 			ProbabilityPercent:     sciencePercent(req.Probability),
 			BaseProbabilityPercent: sciencePercent(req.BaseProbability),
 		}
+		row.ScienceRequirement.InventionSeconds = scalePlanInventionSeconds(req.InventionSeconds, inventionTimeFactor)
 		if name := strings.TrimSpace(names[req.OriginID]); name != "" {
 			row.OriginName = name
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"evesynapse/internal/app/industryfac"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
 	"evesynapse/internal/pipeline"
@@ -133,6 +134,10 @@ type lineView struct {
 	// and its needed quantity. It is display-only, built from gross edges or
 	// the final target's gross demand, and never changes runs or tones.
 	RunTooltip *runTooltipView
+	// PilotPreview drives the Plan Time tooltip: qualified linked pilots,
+	// their durations with skills and facility, and remaining slots by
+	// activity. Zero fields render the missing-data message.
+	PilotPreview pilotPreview
 }
 
 type lineGroup struct {
@@ -661,6 +666,9 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 		var gross, live pipeline.Layout
 		var projection *pipeline.JobProjection
 		var stepLines []pipeline.GrossLine
+		var inventionFacility industryfac.InventionFacility
+		hasInvention := false
+		var pilotPreviews map[string]pilotPreview
 		if projectErr == nil {
 			stepLines = pageProjection.StepLines[i]
 			if selected {
@@ -686,9 +694,27 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 		if selected {
 			grossCopy := gross
 			v.selectedLayout = &grossCopy
+			// Resolve the independent invention site once per selected job.
+			// Existing blueprint copies are not invention jobs and need no
+			// science facility; manufacturing sites never supply this factor.
+			hasInvention = layoutHasInvention(gross.Science)
+			if hasInvention {
+				if inventionFacility, err = industryfac.SelectInventionFacility(ctx, tx, userID); err != nil {
+					return err
+				}
+			}
+			inventionFacility = normalizePlanInventionFacility(inventionFacility)
 			switch v.View {
 			case "plan", "breakdown", "purchase", "preparation":
-				if v.Science, err = loadScienceViewForQueue(ctx, tx, gross, residualBuyLayout(projection, live)); err != nil {
+				if v.Science, err = loadScienceViewForQueueWithInventionFactor(ctx, tx, gross,
+					residualBuyLayout(projection, live), inventionFacility.Time); err != nil {
+					return err
+				}
+			}
+			// Pilot previews are Plan-only display facts. Failure to load
+			// them never affects queue projections, progress marks or queue state.
+			if v.View == "plan" && projection != nil {
+				if pilotPreviews, err = loadPlanPilotPreviews(ctx, tx, userID, projection, inventionFacility.Time); err != nil {
 					return err
 				}
 			}
@@ -698,7 +724,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 					return err
 				}
 			}
-			if v.InventionOps, err = loadInventionOps(ctx, tx, gross, inventionStatuses); err != nil {
+			if v.InventionOps, err = loadInventionOpsWithInvention(ctx, tx, gross, inventionStatuses, inventionFacility, pilotPreviews); err != nil {
 				return err
 			}
 			if v.ShellData.Notice == "" {
@@ -747,6 +773,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 			if err := applyTargetCards(v, gross.Steps, pickerBuilder, v.Facilities, v.Decryptors); err != nil {
 				return err
 			}
+			applyLinePilotPreviews(lines, pilotPreviews)
 			v.LineGroups = arrangeLineGroups(groupLines(lines, gross.Steps, groupIDs), v.PlanGroup, v.PlanSort)
 			if v.View == "breakdown" {
 				originCache := map[int64][]originOption{}
@@ -793,7 +820,11 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 			}
 			v.Lines = lines
 			if v.selectedLayout != nil {
-				if v.Profit, err = loadProfitView(ctx, tx, userID, *v.selectedLayout); err != nil {
+				var invention *profitInvention
+				if hasInvention {
+					invention = newProfitInvention(inventionFacility)
+				}
+				if v.Profit, err = loadProfitViewWithInvention(ctx, tx, userID, *v.selectedLayout, invention); err != nil {
 					return err
 				}
 			}
@@ -811,6 +842,31 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 		v.Profit = unavailableProfit(reason)
 	}
 	return nil
+}
+
+// loadPlanPilotPreviews loads the optional Plan previews inside a savepoint.
+// A preview query failure rolls back only the savepoint so the surrounding
+// read transaction stays usable and the Plan still renders without previews.
+func loadPlanPilotPreviews(ctx context.Context, tx pgx.Tx, userID int64,
+	projection *pipeline.JobProjection, inventionTimeFactor float64) (map[string]pilotPreview, error) {
+	if _, err := tx.Exec(ctx, `SAVEPOINT pipeline_pilot_previews`); err != nil {
+		return nil, err
+	}
+	previews, loadErr := loadPilotPreviews(ctx, tx, userID, projection, inventionTimeFactor)
+	if loadErr != nil {
+		logging.Errorf("pipelines: load pilot previews: %v", loadErr)
+		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT pipeline_pilot_previews`); err != nil {
+			return nil, fmt.Errorf("pipelines: roll back pilot preview savepoint: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `RELEASE SAVEPOINT pipeline_pilot_previews`); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if _, err := tx.Exec(ctx, `RELEASE SAVEPOINT pipeline_pilot_previews`); err != nil {
+		return nil, err
+	}
+	return previews, nil
 }
 
 func loadRecipeChoices(ctx context.Context, tx pgx.Tx, jobID int64) (map[int64]bool, error) {

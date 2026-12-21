@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/pipeline"
 )
@@ -16,17 +17,24 @@ import (
 // fields except Key, Status and TypeID are display strings built from the
 // existing gross science estimate; Status is one of pipeline's
 // InventionStatus* values. TypeID is the logical product type used for its
-// icon and name.
+// icon and name. SiteName and SiteExplanation describe the independent
+// invention facility chosen for this operation; the group header shows the
+// name once when every operation shares it. PilotPreview drives the Time
+// tooltip with qualified linked pilots, durations including skills and
+// facility, remaining slots by activity and the skill-adjusted chance.
 type inventionOpView struct {
-	Key         string
-	Name        string
-	Status      string
-	Attempts    string
-	Copies      string
-	RunsPerCopy string
-	Duration    string
-	Detail      string
-	TypeID      int64
+	Key             string
+	Name            string
+	Status          string
+	Attempts        string
+	Copies          string
+	RunsPerCopy     string
+	Duration        string
+	Detail          string
+	TypeID          int64
+	PilotPreview    pilotPreview
+	SiteName        string
+	SiteExplanation string
 }
 
 type inventionOpMaterial struct {
@@ -56,6 +64,17 @@ type inventionOpAggregate struct {
 // job's manual statuses. It reads only the gross layout and names, never ESI
 // snapshots, live supply or physical progress.
 func loadInventionOps(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, statuses map[string]string) ([]inventionOpView, error) {
+	return loadInventionOpsWithInvention(ctx, tx, layout, statuses, industryfac.InventionFacility{}, nil)
+}
+
+// loadInventionOpsWithInvention builds the manual Plan operations using the
+// selected invention site's independent time factor and the Plan-only pilot
+// previews. Site, time and previews are display facts: success chance, source
+// copying time and the stored manual statuses are never changed here.
+func loadInventionOpsWithInvention(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, statuses map[string]string,
+	facility industryfac.InventionFacility, previews map[string]pilotPreview) ([]inventionOpView, error) {
+	facility = normalizePlanInventionFacility(facility)
+	inventionTimeFactor := planInventionTimeFactor(facility.Time)
 	aggregates := make([]*inventionOpAggregate, 0, len(layout.Science))
 	byKey := make(map[string]*inventionOpAggregate, len(layout.Science))
 	addWarning := func(agg *inventionOpAggregate, warning string) {
@@ -93,7 +112,8 @@ func loadInventionOps(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, st
 		agg.sourceCopies = addInventionInt(agg.sourceCopies, req.SourceRuns)
 		agg.expectedAttempts += req.ExpectedAttempts
 		agg.expectedSuccesses += req.ExpectedSuccesses
-		agg.inventionSeconds = addInventionInt(agg.inventionSeconds, req.InventionSeconds)
+		agg.inventionSeconds = addInventionInt(agg.inventionSeconds,
+			scalePlanInventionSeconds(req.InventionSeconds, inventionTimeFactor))
 		agg.copySeconds = addInventionInt(agg.copySeconds, req.CopySeconds)
 		if agg.req.RunsPerCopy <= 0 && req.RunsPerCopy > 0 {
 			agg.req.RunsPerCopy = req.RunsPerCopy
@@ -142,15 +162,18 @@ func loadInventionOps(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, st
 			status = pipeline.InventionStatusNotStarted
 		}
 		out = append(out, inventionOpView{
-			Key:         agg.key,
-			Name:        displayName(names, req.ProductID),
-			Status:      status,
-			Attempts:    inventionCountText(agg.attempts, "attempt", "attempts"),
-			Copies:      inventionCountText(agg.copies, "copy", "copies"),
-			RunsPerCopy: inventionCountText(req.RunsPerCopy, "run", "runs"),
-			Duration:    inventionOperationDuration(agg),
-			Detail:      inventionOperationDetail(agg, names),
-			TypeID:      req.ProductID,
+			Key:             agg.key,
+			Name:            displayName(names, req.ProductID),
+			Status:          status,
+			Attempts:        inventionCountText(agg.attempts, "attempt", "attempts"),
+			Copies:          inventionCountText(agg.copies, "copy", "copies"),
+			RunsPerCopy:     inventionCountText(req.RunsPerCopy, "run", "runs"),
+			Duration:        inventionOperationDuration(agg),
+			Detail:          inventionOperationDetail(agg, names),
+			TypeID:          req.ProductID,
+			SiteName:        facility.Name,
+			SiteExplanation: facility.Explanation,
+			PilotPreview:    previews[agg.key],
 		})
 	}
 	return out, nil

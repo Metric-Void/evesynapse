@@ -64,6 +64,28 @@ type profitData struct {
 	costIndices    map[profitCostKey]float64
 	baseMaterials  map[int64][]pipeline.Ingredient
 	names          map[int64]string
+	// invention carries the selected science facility's separate fee rate.
+	// nil means this valuation has no invention fee context (for example a
+	// job without science), preserving legacy gross estimates.
+	invention *profitInvention
+}
+
+// profitInvention is the invention facility's fee input for gross profit.
+// FeeRate is the fraction applied to the invention job's EIV, which EVE
+// defines as 2% of the invented product blueprint's ME0 base-material value;
+// the caller applies it to expected attempts, never whole attempts.
+type profitInvention struct {
+	ID       int64
+	Name     string
+	FeeRate  float64
+	FeeKnown bool
+}
+
+func profitInventionLabel(inv profitInvention) string {
+	if name := strings.TrimSpace(inv.Name); name != "" {
+		return name
+	}
+	return fmt.Sprintf("facility #%d", inv.ID)
 }
 
 type profitIssues struct {
@@ -514,11 +536,132 @@ func profitJobFees(layout pipeline.Layout, data profitData, issues *profitIssues
 			return fees, false
 		}
 	}
+	inventionFees, inventionOK := profitInventionFees(layout, data, issues)
+	if !inventionOK {
+		complete = false
+	}
+	fees += inventionFees
+	if !profitFinite(fees) {
+		issues.add("job fee overflow")
+		return fees, false
+	}
+	return fees, complete
+}
+
+// profitInventionFees adds invention installation fees when the independently
+// selected science facility is known. EVE bases each invention attempt's job
+// cost on 2% of the invented product blueprint's ME0 base-material EIV, then
+// applies the facility fee rate (system cost index x structure cost factor,
+// facility tax and the SCC surcharge). Expected attempts are used because
+// progress and materials are estimated on average. An unknown facility never
+// makes an otherwise useful gross profit unavailable: the fee is excluded and
+// the assumption is disclosed in the profit view's Missing note.
+func profitInventionFees(layout pipeline.Layout, data profitData, issues *profitIssues) (float64, bool) {
+	if data.invention == nil {
+		return 0, true
+	}
+	hasInvention := false
+	for _, req := range layout.Science {
+		if req.Mode != "existing" {
+			hasInvention = true
+			break
+		}
+	}
+	if !hasInvention {
+		return 0, true
+	}
+	inv := *data.invention
+	if inv.ID <= 0 || !inv.FeeKnown {
+		if inv.ID <= 0 {
+			issues.add("no invention site selected; invention installation fees are excluded from gross cost")
+		} else {
+			issues.add("invention installation fees for %s are unavailable; excluded from gross cost", profitInventionLabel(inv))
+		}
+		return 0, true
+	}
+	if !profitFinite(inv.FeeRate) || inv.FeeRate < 0 {
+		issues.add("invalid invention fee rate for %s", profitInventionLabel(inv))
+		return 0, false
+	}
+	var fees float64
+	complete := true
+	for _, req := range layout.Science {
+		if req.Mode == "existing" {
+			continue
+		}
+		label := profitTypeLabel(data.names, req.ProductID)
+		if warning := strings.TrimSpace(req.Warning); warning != "" && !profitScienceWarningIgnorable(warning) {
+			// The science material estimate already reports this incomplete
+			// step; do not invent a fee for an unknown attempt count.
+			continue
+		}
+		expected := req.ExpectedAttempts
+		if !profitFinite(expected) || expected < 0 {
+			issues.add("invalid expected invention attempts for %s", label)
+			complete = false
+			continue
+		}
+		if expected == 0 {
+			continue
+		}
+		materials := data.baseMaterials[req.RecipeID]
+		if len(materials) == 0 {
+			issues.add("base materials for invention blueprint #%d (%s) are unavailable", req.RecipeID, label)
+			complete = false
+			continue
+		}
+		var eiv float64
+		eivKnown := true
+		for _, material := range materials {
+			if material.TypeID <= 0 || material.Quantity <= 0 {
+				issues.add("invalid base material for invention blueprint #%d (%s)", req.RecipeID, label)
+				eivKnown = false
+				continue
+			}
+			adjusted, ok, reason := profitAdjusted(data, material.TypeID)
+			if !ok {
+				if reason == "" {
+					reason = "missing adjusted price"
+				}
+				issues.add("%s for invention fee material %s", reason, profitTypeLabel(data.names, material.TypeID))
+				eivKnown = false
+				continue
+			}
+			eiv += float64(material.Quantity) * adjusted
+			if !profitFinite(eiv) {
+				issues.add("invention fee EIV overflow for %s", label)
+				eivKnown = false
+				break
+			}
+		}
+		if !eivKnown || eiv < 0 || !profitFinite(eiv) {
+			complete = false
+			continue
+		}
+		// EVE's invention base job cost is 2% of the product blueprint's EIV
+		// at ME0; use expected attempts, not the rounded whole-attempt count.
+		baseCost := eiv * 0.02
+		fee := baseCost * inv.FeeRate * expected
+		if !profitFinite(fee) || fee < 0 {
+			issues.add("invalid invention installation fee for %s", label)
+			complete = false
+			continue
+		}
+		fees += fee
+		if !profitFinite(fees) {
+			issues.add("job fee overflow")
+			return fees, false
+		}
+	}
 	return fees, complete
 }
 
 func loadProfitView(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout) (profitView, error) {
-	data, err := loadProfitData(ctx, tx, userID, layout)
+	return loadProfitViewWithInvention(ctx, tx, userID, layout, nil)
+}
+
+func loadProfitViewWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitView, error) {
+	data, err := loadProfitDataWithInvention(ctx, tx, userID, layout, invention)
 	if err != nil {
 		return profitView{}, err
 	}
@@ -526,6 +669,10 @@ func loadProfitView(ctx context.Context, tx pgx.Tx, userID int64, layout pipelin
 }
 
 func loadProfitData(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout) (profitData, error) {
+	return loadProfitDataWithInvention(ctx, tx, userID, layout, nil)
+}
+
+func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitData, error) {
 	data := profitData{
 		quotes:         map[int64]float64{},
 		adjusted:       map[int64]float64{},
@@ -534,6 +681,7 @@ func loadProfitData(ctx context.Context, tx pgx.Tx, userID int64, layout pipelin
 		costIndices:    map[profitCostKey]float64{},
 		baseMaterials:  map[int64][]pipeline.Ingredient{},
 		names:          map[int64]string{},
+		invention:      invention,
 	}
 	quoteIDs := map[int64]bool{}
 	facilityIDs := map[int64]bool{}
@@ -564,6 +712,9 @@ func loadProfitData(ctx context.Context, tx pgx.Tx, userID int64, layout pipelin
 		addName(req.DecryptorID)
 		if req.Mode == "existing" {
 			continue
+		}
+		if invention != nil && invention.ID > 0 && invention.FeeKnown && req.RecipeID > 0 {
+			recipeIDs[req.RecipeID] = true
 		}
 		for _, material := range req.Materials {
 			addName(material.TypeID)
