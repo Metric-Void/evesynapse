@@ -707,20 +707,14 @@ func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice stri
 		}
 	}
 
-	needDecryptors := v.Inventable
-	for _, d := range defaults {
-		if d.DecryptorTypeID != nil && *d.DecryptorTypeID > 0 {
-			needDecryptors = true
-			break
-		}
-	}
-	if needDecryptors {
-		decryptors, err := pipeline.Decryptors(ctx, tx)
-		if err != nil {
-			logging.Errorf("pipeline blueprint decryptors: %v", err)
-		} else {
-			v.Decryptors = decryptors
-		}
+	// Load every published decryptor even when the page has no saved defaults
+	// or inventable selection, so staged new rows and group defaults can offer
+	// the full decryptor list without another request.
+	decryptors, err := pipeline.Decryptors(ctx, tx)
+	if err != nil {
+		logging.Errorf("pipeline blueprint decryptors: %v", err)
+	} else {
+		v.Decryptors = decryptors
 	}
 
 	// Build the staged-edit rows for every saved rule. Exact rows carry

@@ -523,6 +523,51 @@ func TestDefaultsBatchHTTPScopedRules(t *testing.T) {
 	}
 }
 
+func TestDefaultsPageLoadsDecryptorsOnEmptyPage(t *testing.T) {
+	pool := openPipelinesTestDB(t)
+	for _, query := range []string{
+		`INSERT INTO sde_attribute_types(attribute_id,name,default_value) VALUES
+		 (1112,'inventionProbabilityMultiplier',1),(1113,'inventionMEModifier',0),
+		 (1114,'inventionTEModifier',0),(1124,'inventionRunsModifier',0)
+		 ON CONFLICT DO NOTHING`,
+		`INSERT INTO sde_types(type_id,name,published,group_id) VALUES
+		 (34201,'Decryptor I',1,1304),(34202,'Decryptor II',1,1304)`,
+		`INSERT INTO sde_type_attributes(type_id,attribute_id,value) VALUES
+		 (34201,1112,1.2),(34201,1113,2),(34201,1114,4),(34201,1124,1),
+		 (34202,1112,1.1),(34202,1113,0),(34202,1114,0),(34202,1124,0)`,
+	} {
+		if _, err := pool.Exec(context.Background(), query); err != nil {
+			t.Fatalf("seed decryptor SDE: %v", err)
+		}
+	}
+	userID := createPipelinesTestUser(t, pool)
+	p, deps, _ := newDefaultsTestPage(pool, userID)
+
+	// No saved defaults exist and no search has been run yet.
+	rec := defaultsGet(p, defaultsPath)
+	if rec.Code != http.StatusOK || !deps.rendered {
+		t.Fatalf("empty defaults page status %d rendered=%v", rec.Code, deps.rendered)
+	}
+	view, ok := deps.data.(*defaultsView)
+	if !ok {
+		t.Fatalf("render data = %T", deps.data)
+	}
+	if len(view.Rows) != 0 || len(view.Defaults) != 0 {
+		t.Fatalf("empty page rows=%d defaults=%d, want 0", len(view.Rows), len(view.Defaults))
+	}
+	if len(view.Decryptors) != 2 {
+		t.Fatalf("empty page decryptors = %+v, want 2", view.Decryptors)
+	}
+	if view.Decryptors[0].TypeID != 34201 || view.Decryptors[0].Name != "Decryptor I" ||
+		view.Decryptors[0].Probability != 1.2 || view.Decryptors[0].MaterialDelta != 2 ||
+		view.Decryptors[0].TimeDelta != 4 || view.Decryptors[0].RunsDelta != 1 {
+		t.Fatalf("first decryptor = %+v", view.Decryptors[0])
+	}
+	if view.Decryptors[1].TypeID != 34202 || view.Decryptors[1].Name != "Decryptor II" {
+		t.Fatalf("second decryptor = %+v", view.Decryptors[1])
+	}
+}
+
 func TestDefaultsSearchJSONPublishedAndSavedToken(t *testing.T) {
 
 	pool := openPipelinesTestDB(t)
