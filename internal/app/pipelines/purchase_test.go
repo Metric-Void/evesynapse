@@ -156,6 +156,12 @@ func TestBuildPurchaseViewRowsConsumerDrilldownCostsAndCopy(t *testing.T) {
 		tri.QuoteTitle != "Jita IV-4 best sell · 2026-12-21 11:30 UTC" {
 		t.Fatalf("tritanium volume/quote = %q %q %q", tri.Volume, tri.QuoteAge, tri.QuoteTitle)
 	}
+	wantShare := "2.92887"
+	if tri.UnitPriceSort != "5" || tri.TotalPriceSort != "350" || tri.VolumeSort != "0.7" ||
+		tri.CostShareSort != wantShare || tri.QuoteAgeSort != "1800" {
+		t.Fatalf("tritanium sort values = unit %q total %q volume %q share %q age %q",
+			tri.UnitPriceSort, tri.TotalPriceSort, tri.VolumeSort, tri.CostShareSort, tri.QuoteAgeSort)
+	}
 	if len(tri.Reductions) != 2 || tri.Reductions[0].Label != "Stock applied" || tri.Reductions[0].Quantity != 20 ||
 		tri.Reductions[1].Label != "Incoming applied" || tri.Reductions[1].Quantity != 10 {
 		t.Fatalf("tritanium reductions = %+v", tri.Reductions)
@@ -178,6 +184,10 @@ func TestBuildPurchaseViewRowsConsumerDrilldownCostsAndCopy(t *testing.T) {
 	}
 	if pyerite.TotalPrice != "0.00 ISK" || pyerite.CostShare != "0.0%" || pyerite.Volume != "0 m³" {
 		t.Fatalf("covered row cost/volume = %q %q %q", pyerite.TotalPrice, pyerite.CostShare, pyerite.Volume)
+	}
+	if pyerite.UnitPriceSort != "2" || pyerite.TotalPriceSort != "0" || pyerite.VolumeSort != "0" ||
+		pyerite.CostShareSort != "0" || pyerite.QuoteAgeSort != "7200" {
+		t.Fatalf("covered row sort values = %+v", pyerite)
 	}
 	if len(pyerite.Reductions) != 1 || pyerite.Reductions[0].Label != "Rifter production covered" ||
 		pyerite.Reductions[0].Quantity != 50 || pyerite.Reductions[0].Detail != "Raitaru One" {
@@ -270,6 +280,14 @@ func TestBuildPurchaseViewWithoutProjectionAndPartialQuotes(t *testing.T) {
 	if view.Rows[0].UnitPrice != "10.00 ISK" || view.Rows[1].UnitPrice != "Unavailable" ||
 		view.Rows[1].TotalPrice != "Unavailable" || view.Rows[1].CostShare != "—" || view.Rows[1].Volume != "—" {
 		t.Fatalf("partial quote rows = %+v", view.Rows)
+	}
+	if view.Rows[0].QuoteAgeSort != "3600" || view.Rows[0].UnitPriceSort != "10" ||
+		view.Rows[0].TotalPriceSort != "50" || view.Rows[0].CostShareSort != "100" || view.Rows[0].VolumeSort != "0.05" {
+		t.Fatalf("partial quote sort values = %+v", view.Rows[0])
+	}
+	if view.Rows[1].UnitPriceSort != "" || view.Rows[1].TotalPriceSort != "" ||
+		view.Rows[1].CostShareSort != "" || view.Rows[1].VolumeSort != "" || view.Rows[1].QuoteAgeSort != "" {
+		t.Fatalf("missing quote sort values must be empty for last placement: %+v", view.Rows[1])
 	}
 	if view.Total != "Partial: 50.00 ISK" || !view.Incomplete || view.Rows[1].Reduced {
 		t.Fatalf("partial total = %q incomplete %v", view.Total, view.Incomplete)
@@ -514,10 +532,15 @@ func TestPurchaseTemplateRendersRowsExpansionCopyAndNonMarket(t *testing.T) {
 	for _, want := range []string{
 		"Total to buy: <strong>11,950.00 ISK</strong>",
 		"Gross no-stock", "On hand", "Incoming", "Net purchase", "Unit ISK", "Total ISK",
-		"Volume", "Cost share", "Quote age", "Why reduced",
+		"Volume", "Cost share", "Quote age",
+		`role="columnheader"`, `data-pipeline-purchase-sort="item"`, `data-pipeline-purchase-sort="age"`,
+		`data-pipeline-purchase-cell="net"`, `data-sort="350"`, `data-sort="1800"`,
 		"Tritanium", "Pyerite", "Mexallon", "Datacore A", "Datacore B",
 		"Covered", "Estimate", "Includes estimate",
 		"Raitaru One", "Rifter production covered", "Stock applied", "Incoming applied",
+		`class="pipeline-purchase-net" data-pipeline-plan-tip-trigger`,
+		`aria-describedby="pipeline-purchase-tip-34"`, `id="pipeline-purchase-tip-34"`,
+		`class="pipeline-plan-tip-content"`, "Gross 100 → net 70", "pipeline-purchase-tip-reasons",
 		`data-copy data-copy-from="pipeline-purchase-multibuy"`,
 		"Tritanium\t70", "Mexallon\t10", "Datacore B\t5",
 		"Non-market inputs", "Rifter Blueprint", "source blueprint copies",
@@ -530,7 +553,7 @@ func TestPurchaseTemplateRendersRowsExpansionCopyAndNonMarket(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"Pyerite\t", "Datacore A\t", "Rifter Blueprint\t",
-		"Type #", "as of",
+		"Type #", "as of", "Why reduced", "pipeline-purchase-why",
 	} {
 		if strings.Contains(html, unwanted) {
 			t.Fatalf("purchase template contains unwanted %q", unwanted)

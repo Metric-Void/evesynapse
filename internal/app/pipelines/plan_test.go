@@ -534,3 +534,33 @@ func TestApplySuggestedSplitsExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestLineGroupProgressUsesGrossSecondsThenCountFallback(t *testing.T) {
+	lines := []lineView{
+		{GrossLine: pipeline.GrossLine{Seconds: 600}, Status: "finished"},
+		{GrossLine: pipeline.GrossLine{Seconds: 200}, Status: "started"},
+		{GrossLine: pipeline.GrossLine{Seconds: 200}, Status: "not_started"},
+	}
+	progress := lineGroup{Lines: lines}.Progress()
+	// 600 finished gross seconds of 1000 total is 60%; running steps do not
+	// count toward finished work, and counts do not replace the weights.
+	if progress.Total != 3 || progress.Finished != 1 || progress.Started != 1 || progress.Percent != 60 {
+		t.Fatalf("time-weighted group progress = %+v", progress)
+	}
+	// A merged group follows its combined lines with the same weights.
+	merged := arrangeLineGroups([]lineGroup{
+		{Key: "first", Lines: lines[:1]},
+		{Key: "second", Lines: lines[1:]},
+	}, "merged", "")
+	if len(merged) != 1 || merged[0].Progress() != progress {
+		t.Fatalf("merged group progress = %+v, want %+v", merged, progress)
+	}
+	noDuration := lineGroup{Lines: []lineView{
+		{Status: "finished"},
+		{Status: "not_started"},
+		{Status: "not_started"},
+	}}
+	if got := noDuration.Progress(); got.Percent != 33 || got.Finished != 1 || got.Total != 3 {
+		t.Fatalf("count fallback group progress = %+v", got)
+	}
+}

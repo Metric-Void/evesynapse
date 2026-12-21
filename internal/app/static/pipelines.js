@@ -101,6 +101,11 @@
         if (!row.hidden) any = true;
       });
       group.hidden = !!query && !any;
+      // A filter reveals matching lines in a folded group without
+      // changing the reader's folded state; clearing it restores the fold.
+      if (query && !group.hidden) group.setAttribute("data-pipeline-group-filter-open", "1");
+      else group.removeAttribute("data-pipeline-group-filter-open");
+      syncGroupToggle(group);
     });
     each(scope.querySelectorAll(".pipeline-branch"), function (branch) {
       var any = false;
@@ -129,6 +134,90 @@
 
   function initFilters(root) {
     each(root.querySelectorAll("[data-pipeline-filter]"), wireFilter);
+  }
+
+  // --- Purchase column sorting ---------------------------------
+  // The Purchase grid is not a table, so the page's generic table sort
+  // does not see it. Each column title is a button and every row cell
+  // carries the raw value in data-sort: formatted ISK, shares, volumes
+  // and ages sort by their numbers, missing values stay last in both
+  // directions, and ties keep the server order. The current direction
+  // is exposed with aria-sort on the column header.
+  var PURCHASE_SORT_COLUMNS = {
+    item: "text", gross: "number", onhand: "number", incoming: "number",
+    net: "number", unit: "number", total: "number", volume: "number",
+    share: "number", age: "number"
+  };
+
+  function purchaseSortCell(row, key) {
+    return row.querySelector('[data-pipeline-purchase-cell="' + key + '"]');
+  }
+
+  function purchaseSortKey(row, key, kind) {
+    var cell = purchaseSortCell(row, key);
+    var raw = cell ? (cell.getAttribute("data-sort") || "").trim() : "";
+    if (!raw) return { missing: true, num: 0, text: "" };
+    if (kind === "text") return { missing: false, num: 0, text: raw.toLowerCase() };
+    var num = Number(raw);
+    if (!isFinite(num)) return { missing: true, num: 0, text: "" };
+    return { missing: false, num: num, text: "" };
+  }
+
+  function purchaseRows(list) {
+    var rows = [];
+    each(list.children || [], function (node) {
+      if (node && node.classList && node.classList.contains("pipeline-purchase-item")) rows.push(node);
+    });
+    return rows;
+  }
+
+  function applyPurchaseSort(list, key, dir) {
+    var kind = PURCHASE_SORT_COLUMNS[key];
+    if (!kind) return;
+    var entries = purchaseRows(list).map(function (row, index) {
+      return { row: row, index: index, key: purchaseSortKey(row, key, kind) };
+    });
+    entries.sort(function (a, b) {
+      var ka = a.key, kb = b.key;
+      if (ka.missing || kb.missing) {
+        if (ka.missing !== kb.missing) return ka.missing ? 1 : -1;
+        return a.index - b.index;
+      }
+      var compare;
+      if (kind === "text") compare = ka.text < kb.text ? -1 : ka.text > kb.text ? 1 : 0;
+      else compare = ka.num - kb.num;
+      return (compare * dir) || (a.index - b.index);
+    });
+    entries.forEach(function (entry) { list.appendChild(entry.row); });
+  }
+
+  function setPurchaseSortHeader(head, key, dir) {
+    each(head.querySelectorAll("[data-pipeline-purchase-sort-col]"), function (cell) {
+      if (cell.getAttribute("data-pipeline-purchase-sort-col") === key) {
+        cell.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
+      } else {
+        cell.removeAttribute("aria-sort");
+      }
+    });
+  }
+
+  function wirePurchaseSort(root) {
+    each(root.querySelectorAll("[data-pipeline-purchase-sort]"), function (button) {
+      if (button.getAttribute(BOUND)) return;
+      button.setAttribute(BOUND, "1");
+      button.addEventListener("click", function () {
+        var key = button.getAttribute("data-pipeline-purchase-sort");
+        if (!PURCHASE_SORT_COLUMNS[key]) return;
+        var head = button.closest(".pipeline-purchase-head");
+        var scroll = button.closest(".pipeline-purchase-scroll");
+        var list = scroll && scroll.querySelector(".pipeline-purchase-list");
+        if (!head || !list) return;
+        var cell = button.closest("[data-pipeline-purchase-sort-col]");
+        var dir = cell && cell.getAttribute("aria-sort") === "ascending" ? -1 : 1;
+        applyPurchaseSort(list, key, dir);
+        setPurchaseSortHeader(head, key, dir);
+      });
+    });
   }
 
   // A save swaps the panel in under the reader's fingers: keep the
@@ -173,6 +262,71 @@
       button.addEventListener("click", function () {
         setQueueCollapsed(button, queue, queue.getAttribute("data-pipeline-queue-collapsed") !== "1");
       });
+    });
+  }
+
+  // --- collapsible Plan groups ---------------------------------
+  // Each group header carries a real button: Enter, Space and touch
+  // toggle the group. The folded state lives on the group and is never
+  // rewritten by filters, so a filter that reveals matching lines does
+  // not lose where the reader folded the group. A save swap restores
+  // the same folded state by the group's stable key.
+  function syncGroupToggle(group) {
+    if (!group) return;
+    var toggle = group.querySelector("[data-pipeline-group-toggle]");
+    if (!toggle) return;
+    var collapsed = group.getAttribute("data-pipeline-group-collapsed") === "1";
+    var revealed = group.getAttribute("data-pipeline-group-filter-open") === "1";
+    var hiddenLines = collapsed && !revealed;
+    toggle.setAttribute("aria-expanded", hiddenLines ? "false" : "true");
+    var nameNode = group.querySelector(".pipeline-group-name");
+    var name = nameNode && nameNode.textContent ? String(nameNode.textContent).trim() : "";
+    if (name) toggle.setAttribute("title", (hiddenLines ? "Expand " : "Collapse ") + name);
+  }
+
+  function setGroupCollapsed(group, collapsed) {
+    if (!group) return;
+    if (collapsed) group.setAttribute("data-pipeline-group-collapsed", "1");
+    else group.removeAttribute("data-pipeline-group-collapsed");
+    syncGroupToggle(group);
+  }
+
+  function wireGroupToggles(root) {
+    each(root.querySelectorAll("[data-pipeline-group-toggle]"), function (toggle) {
+      if (toggle.getAttribute(BOUND)) return;
+      var group = toggle.closest("[data-pipeline-group]");
+      if (!group) return;
+      toggle.setAttribute(BOUND, "1");
+      syncGroupToggle(group);
+      toggle.addEventListener("click", function (event) {
+        if (event && event.preventDefault) event.preventDefault();
+        var collapsed = group.getAttribute("data-pipeline-group-collapsed") === "1";
+        var revealed = group.getAttribute("data-pipeline-group-filter-open") === "1";
+        var hiddenLines = collapsed && !revealed;
+        group.removeAttribute("data-pipeline-group-filter-open");
+        setGroupCollapsed(group, !hiddenLines);
+      });
+    });
+  }
+
+  function groupCollapseState(root) {
+    var state = {};
+    each(root.querySelectorAll("[data-pipeline-group]"), function (group) {
+      var key = group.getAttribute("data-pipeline-group-key") || group.id || "";
+      if (!key) return;
+      state[key] = group.getAttribute("data-pipeline-group-collapsed") === "1";
+    });
+    return state;
+  }
+
+  function restoreGroupCollapsed(root, state) {
+    if (!root) return;
+    each(root.querySelectorAll("[data-pipeline-group]"), function (group) {
+      var key = group.getAttribute("data-pipeline-group-key") || group.id || "";
+      if (!Object.prototype.hasOwnProperty.call(state, key)) return;
+      if (state[key]) group.setAttribute("data-pipeline-group-collapsed", "1");
+      else group.removeAttribute("data-pipeline-group-collapsed");
+      syncGroupToggle(group);
     });
   }
 
@@ -1047,6 +1201,7 @@
     else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
     var kept = filterValues();
     var disclosures = disclosureState(panel);
+    var groupCollapses = groupCollapseState(panel);
     // The fields the reader typed and has not saved are theirs until
     // they save them; an explicit save of this form makes the server's
     // copy the one that is shown.
@@ -1090,6 +1245,7 @@
         adopt("[data-pipeline-jobs]", doc);
         syncRevision(doc);
         if (options.site) applySite(options.site, drafts);
+        restoreGroupCollapsed(document.querySelector("[data-pipeline-panel]"), groupCollapses);
         keepFilters(kept);
         applyDrafts(document, drafts);
         restoreDisclosures(document.querySelector("[data-pipeline-panel]"), disclosures);
@@ -1504,6 +1660,11 @@
 
   function revealBreakdownTarget(target) {
     if (!target) return false;
+    var planGroup = target.closest ? target.closest("[data-pipeline-group]") : null;
+    if (planGroup) {
+      planGroup.removeAttribute("data-pipeline-group-filter-open");
+      setGroupCollapsed(planGroup, false);
+    }
     // The jump anchor can sit on the step list item or its anchor span,
     // just outside the step card details it belongs to. Open that card
     // first, then every enclosing card/target branch.
@@ -1562,7 +1723,7 @@
     var link = target.closest("a[href]");
     if (!link) return;
     var href = link.getAttribute("href") || "";
-    if (href.indexOf("#pipeline-step") !== 0) return;
+    if (href.indexOf("#pipeline-step") !== 0 && href.indexOf("#pipeline-plan-key-") !== 0) return;
     var id = href.slice(1);
     try { id = decodeURIComponent(id); } catch (error) { /* keep raw */ }
     revealBreakdownTarget(breakdownTargetByID(id));
@@ -1578,6 +1739,8 @@
     leaveApproved = false;
     initDurations(root);
     initFilters(root);
+    wireGroupToggles(root);
+    wirePurchaseSort(root);
     wireQueueToggle(root);
     initTargets(root);
     initScience(root);
@@ -1790,6 +1953,9 @@
     var target = event && event.target;
     var trigger = triggerFrom(target);
     if (trigger) {
+      // A trigger inside a details summary (Purchase's Net purchase
+      // number) opens the tooltip without also toggling the row.
+      if (event && event.preventDefault) event.preventDefault();
       if (active === trigger && panelOpen()) hide();
       else open(trigger);
       return;

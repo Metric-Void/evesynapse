@@ -207,10 +207,21 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		line.CanStartAll = sp.CanStartAll
 		line.ResidualRuns = sp.Live.Runs
 		line.ResidualOutput = sp.Live.Output
-		if liveStep, exists := liveSteps[line.StepKey]; exists && sp.Live.Runs > 0 {
-			line.ResidualSeconds = liveStep.Seconds
-		} else {
-			line.ResidualSeconds = 0
+		// The Plan Time cell shows the longest single remaining live line,
+		// never the gross aggregate or the sum across parallel lines.
+		// Live layout lines carry each physical line's own remaining runs.
+		line.ResidualSeconds = 0
+		if sp.Live.Runs > 0 {
+			for _, liveLine := range liveLines[line.StepKey] {
+				if liveLine.Seconds > line.ResidualSeconds {
+					line.ResidualSeconds = liveLine.Seconds
+				}
+			}
+			if len(liveLines[line.StepKey]) == 0 {
+				if liveStep, exists := liveSteps[line.StepKey]; exists {
+					line.ResidualSeconds = liveStep.Seconds
+				}
+			}
 		}
 		line.Covered = sp.Live.Runs <= 0
 		line.Shortened = !line.Covered && (sp.Live.Runs < sp.Gross.Runs || sp.Live.Output < sp.Gross.Output)

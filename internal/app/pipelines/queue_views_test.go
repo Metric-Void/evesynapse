@@ -1014,3 +1014,50 @@ func TestQueueProjectionFeedsPlanViewQuantitiesAndIncomingEvidence(t *testing.T)
 		t.Fatalf("root jobs = %+v", root.Jobs)
 	}
 }
+
+func TestApplyQueuePlanDataTimeUsesLongestLiveLineNotSum(t *testing.T) {
+	liveLines := []pipeline.GrossLine{
+		{StepKey: "target:1", LineKey: "slot:0", ProductID: 587, TargetID: 1, Runs: 10, Output: 10, Seconds: 1000},
+		{StepKey: "target:1", LineKey: "slot:1", ProductID: 587, TargetID: 1, Runs: 10, Output: 10, Seconds: 900},
+		{StepKey: "target:1", LineKey: "slot:2", ProductID: 587, TargetID: 1, Runs: 10, Output: 10, Seconds: 800},
+		{StepKey: "target:1", LineKey: "slot:3", ProductID: 587, TargetID: 1, Runs: 10, Output: 10, Seconds: 700},
+		{StepKey: "target:1", LineKey: "slot:4", ProductID: 587, TargetID: 1, Runs: 10, Output: 10, Seconds: 600},
+	}
+	live := pipeline.Layout{
+		Steps: []pipeline.Step{{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Runs: 50, Output: 50, Seconds: 4000}},
+		Lines: liveLines,
+	}
+	gross := pipeline.Layout{
+		Steps: []pipeline.Step{{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Runs: 50, Output: 50, Seconds: 4000}},
+	}
+	newProjection := func(runs, output int64) *pipeline.JobProjection {
+		return &pipeline.JobProjection{
+			Gross: gross, Live: live,
+			Steps: map[string]pipeline.StepProjection{
+				"target:1": {
+					StepKey: "target:1", ProductID: 587,
+					Gross: projectionQuantities(50, 50), Live: projectionQuantities(runs, output),
+				},
+			},
+		}
+	}
+	newLines := func() []lineView {
+		return []lineView{{
+			GrossLine: pipeline.GrossLine{StepKey: "target:1", LineKey: "step", Signature: "sig", ProductID: 587, TargetID: 1, Runs: 50, Output: 50, Seconds: 4000},
+			Status:    "not_started", Split: "5*10",
+		}}
+	}
+	// 5 lines * 10 runs: the Plan Time cell shows the longest single live
+	// line (10 runs), never the 50-run gross or summed across parallel lines.
+	lines := newLines()
+	applyQueuePlanData(lines, newProjection(50, 50), map[int64]string{587: "Rifter"}, map[int64]string{})
+	if lines[0].ResidualRuns != 50 || lines[0].ResidualSeconds != 1000 {
+		t.Fatalf("longest live line seconds = %+v, want 1000", lines[0])
+	}
+	// Zero remaining runs has no remaining live line time.
+	lines = newLines()
+	applyQueuePlanData(lines, newProjection(0, 0), map[int64]string{587: "Rifter"}, map[int64]string{})
+	if lines[0].ResidualRuns != 0 || lines[0].ResidualSeconds != 0 {
+		t.Fatalf("covered line live seconds = %+v, want 0", lines[0])
+	}
+}

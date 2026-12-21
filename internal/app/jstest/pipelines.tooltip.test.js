@@ -176,7 +176,7 @@ function install() {
   doc.body.appendChild(row);
 
   function event(type, props) {
-    return Object.assign({ type: type, target: doc.body, relatedTarget: null, preventDefault() {} }, props || {});
+    return Object.assign({ type: type, target: doc.body, relatedTarget: null, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }, props || {});
   }
   function dispatchOn(target, type, props) {
     const ev = event(type, Object.assign({ target: target }, props || {}));
@@ -239,6 +239,16 @@ test("touch tap toggles the tooltip and outside tap dismisses it", function () {
   assert.equal(env.panel().hidden, false);
   env.dispatchOn(env.row, "pointerdown", { pointerType: "touch" });
   assert.equal(env.panel().hidden, true, "tapping elsewhere dismisses");
+});
+
+test("clicking a trigger inside a summary prevents the row toggle default while toggling the tooltip", function () {
+  const env = install();
+  const first = env.dispatchOn(env.trigger, "click");
+  assert.equal(first.defaultPrevented, true, "the summary must not toggle while the tooltip opens");
+  assert.equal(env.panel().hidden, false, "the shared tooltip opens");
+  const second = env.dispatchOn(env.trigger, "click");
+  assert.equal(second.defaultPrevented, true);
+  assert.equal(env.panel().hidden, true, "a second tap closes the tooltip");
 });
 
 test("hover opens, scrolling closes, and a removed trigger closes via the observer", function () {

@@ -121,6 +121,32 @@ func (g lineGroup) Coordinate() string {
 	return g.Label
 }
 
+// Progress is the group's display-only summary using the same weighting as
+// the overall job summary: gross seconds of finished logical steps over the
+// group's total gross seconds, falling back to finished / total counts when
+// no step has a duration. It follows the lines wherever they are arranged,
+// including the merged All steps group.
+func (g lineGroup) Progress() progressSummary {
+	summary := progressSummary{Total: len(g.Lines)}
+	var totalSeconds, finishedSeconds float64
+	for _, line := range g.Lines {
+		totalSeconds += float64(line.Seconds)
+		switch line.Status {
+		case "started":
+			summary.Started++
+		case "finished":
+			summary.Finished++
+			finishedSeconds += float64(line.Seconds)
+		}
+	}
+	if totalSeconds > 0 {
+		summary.Percent = roundedPercent(finishedSeconds, totalSeconds)
+	} else {
+		summary.Percent = roundedPercent(float64(summary.Finished), float64(summary.Total))
+	}
+	return summary
+}
+
 var lineGroupOrder = []struct {
 	group pipeline.StepGroup
 	label string

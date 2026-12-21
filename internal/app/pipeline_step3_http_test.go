@@ -360,8 +360,8 @@ func TestPipelineStep3HTTPPlanManualAndQueue(t *testing.T) {
 	if len(parallel) != 1 {
 		t.Fatalf("parallel target steps = %d, want 1", len(parallel))
 	}
-	if parallel[0].Seconds != 18000 || parallel[0].Status != "not_started" {
-		t.Fatalf("parallel target step = %+v, want aggregate 18000 seconds", parallel[0])
+	if parallel[0].Seconds != 6000 || parallel[0].Status != "not_started" {
+		t.Fatalf("parallel target step = %+v, want longest live line 6000 seconds", parallel[0])
 	}
 
 	// Manual actions POST the keys rendered in each line form.

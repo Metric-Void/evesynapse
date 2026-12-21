@@ -520,10 +520,10 @@ function buildPage(doc, opts) {
   page.appendChild(queue);
 
   const panel = new El("section", {
-    class: opts.view === "breakdown" ? "l-panel pipeline-breakdown" : "l-panel pipeline-plan",
+    class: opts.view === "breakdown" ? "l-panel pipeline-breakdown" : (opts.view === "purchase" ? "l-panel pipeline-purchase" : "l-panel pipeline-plan"),
     "data-pipeline-panel": "", "data-pipeline-filter-scope": "",
   });
-  const filter = new El("input", { type: "search", "data-pipeline-filter": opts.view === "breakdown" ? "steps" : "lines" });
+  const filter = new El("input", { type: "search", "data-pipeline-filter": opts.view === "breakdown" ? "steps" : (opts.view === "purchase" ? "purchases" : "lines") });
   filter.value = "";
   panel.appendChild(filter);
 
@@ -625,6 +625,89 @@ function buildPage(doc, opts) {
       source: source, make: sourceParts.make, makeLabel: sourceParts.label, recipe: sourceParts.recipe,
       sourceParts: sourceParts, extraSource: extraSource, panelNone: none, site: site,
     });
+  } else if (opts.view === "purchase") {
+    const columns = [
+      ["item", "Item"], ["gross", "Gross no-stock"], ["onhand", "On hand"],
+      ["incoming", "Incoming"], ["net", "Net purchase"], ["unit", "Unit ISK"],
+      ["total", "Total ISK"], ["volume", "Volume"], ["share", "Cost share"], ["age", "Quote age"],
+    ];
+    const purchaseHead = new El("div", { class: "pipeline-purchase-head", role: "row" });
+    const purchaseHeaders = {};
+    columns.forEach(function (entry) {
+      const header = new El("span", { role: "columnheader", "data-pipeline-purchase-sort-col": entry[0] });
+      const button = new El("button", { type: "button", class: "pipeline-purchase-sort", "data-pipeline-purchase-sort": entry[0] });
+      button.textContent = entry[1];
+      header.appendChild(button);
+      purchaseHead.appendChild(header);
+      purchaseHeaders[entry[0]] = header;
+    });
+    const purchaseScroll = new El("div", { class: "pipeline-purchase-scroll" });
+    const purchaseList = new El("div", { class: "pipeline-purchase-list" });
+    const purchaseRows = [];
+    const rows = opts.purchaseRows || [
+      {
+        id: "34", name: "Tritanium", search: "Tritanium Rifter",
+        cells: {
+          gross: { sort: "100", text: "100" }, onhand: { sort: "20", text: "20" }, incoming: { sort: "10", text: "10" },
+          net: { sort: "70", text: "70" }, unit: { sort: "5", text: "5.00 ISK" }, total: { sort: "350", text: "350.00 ISK" },
+          volume: { sort: "0.7", text: "0.7 m³" }, share: { sort: "2.9", text: "2.9%" }, age: { sort: "1800", text: "30 minutes ago" },
+        },
+      },
+      {
+        id: "35", name: "Pyerite", search: "Pyerite Rifter", open: true,
+        cells: {
+          gross: { sort: "50", text: "50" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
+          net: { sort: "0", text: "0" }, unit: { sort: "2", text: "2.00 ISK" }, total: { sort: "0", text: "0.00 ISK" },
+          volume: { sort: "0", text: "0 m³" }, share: { sort: "0", text: "0.0%" }, age: { sort: "", text: "—" },
+        },
+      },
+      {
+        id: "36", name: "Mexallon", search: "Mexallon Rifter", open: true,
+        cells: {
+          gross: { sort: "40", text: "40" }, onhand: { sort: "10", text: "10" }, incoming: { sort: "5", text: "5" },
+          net: { sort: "10", text: "10" }, unit: { sort: "10", text: "10.00 ISK" }, total: { sort: "100", text: "100.00 ISK" },
+          volume: { sort: "0.1", text: "0.1 m³" }, share: { sort: "0.8", text: "0.8%" }, age: { sort: "3600", text: "1 hour ago" },
+        },
+      },
+      {
+        id: "37", name: "Datacore A", search: "Datacore A Rifter",
+        cells: {
+          gross: { sort: "120", text: "120" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
+          net: { sort: "25", text: "25" }, unit: { sort: "", text: "Unavailable" }, total: { sort: "", text: "Unavailable" },
+          volume: { sort: "", text: "—" }, share: { sort: "", text: "—" }, age: { sort: "", text: "—" },
+        },
+      },
+    ];
+    rows.forEach(function (row) {
+      const item = new El("details", {
+        class: "pipeline-purchase-item",
+        "data-pipeline-disclosure": "purchase:" + row.id,
+        "data-search": row.search || row.name, open: row.open ? "" : null,
+      });
+      item.open = !!row.open;
+      const summary = new El("summary", { class: "pipeline-purchase-row" });
+      columns.forEach(function (entry) {
+        const key = entry[0];
+        const value = key === "item" ? { sort: row.name, text: row.name } : (row.cells[key] || { sort: "", text: "—" });
+        const cls = key === "item" ? "pipeline-purchase-name" : (key === "age" ? "" : "pipeline-purchase-num pipeline-line-runs");
+        const cellAttrs = { "data-pipeline-purchase-cell": key };
+        if (cls) cellAttrs.class = cls;
+        if (value.sort !== undefined && value.sort !== null && value.sort !== "") cellAttrs["data-sort"] = String(value.sort);
+        const cell = new El("span", cellAttrs);
+        cell.textContent = value.text;
+        summary.appendChild(cell);
+      });
+      item.appendChild(summary);
+      purchaseList.appendChild(item);
+      purchaseRows.push(item);
+    });
+    purchaseScroll.append(purchaseHead, purchaseList);
+    const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+    panel.append(purchaseScroll, none);
+    Object.assign(built, {
+      purchaseHead: purchaseHead, purchaseHeaders: purchaseHeaders, purchaseScroll: purchaseScroll,
+      purchaseList: purchaseList, purchaseRows: purchaseRows, panelNone: none,
+    });
   } else {
     const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID, groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
     const second = lineRow({ name: "Jaguar", status: "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita", groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
@@ -650,10 +733,20 @@ function buildPage(doc, opts) {
     // group's name.
     const table = new El("table", { class: "mk-table pipeline-lines" });
     const group = function (label, rows) {
-      const body = new El("tbody", { class: "pipeline-group", "data-pipeline-group": "" });
-      const head = new El("tr", { class: "pipeline-group-head", "data-pipeline-group-head": "" });
+      const key = label.toLowerCase().replace(/\s+/g, "_");
+      const body = new El("tbody", { class: "pipeline-group", "data-pipeline-group": "", "data-pipeline-group-key": key, id: "pipeline-group-" + key });
+      const head = new El("tr", { class: "pipeline-group-head", "data-pipeline-group-head": "", "data-pipeline-group-key": key });
       const th = new El("th", { scope: "rowgroup", colspan: "7" });
-      th.textContent = label;
+      const toggle = new El("button", {
+        type: "button", class: "pipeline-group-toggle", "data-pipeline-group-toggle": "",
+        "aria-expanded": "true", "aria-controls": "pipeline-group-" + key,
+      });
+      const caret = new El("span", { class: "pipeline-group-caret", "aria-hidden": "true" });
+      caret.textContent = "▸";
+      const name = new El("span", { class: "pipeline-group-name" });
+      name.textContent = label;
+      toggle.append(caret, name);
+      th.appendChild(toggle);
       head.appendChild(th);
       body.appendChild(head);
       rows.forEach(function (row) {
@@ -1704,10 +1797,122 @@ test("a group name is searchable, and finds its lines", function () {
 
 test("group headings and group rows are what the page renders", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
-  for (const needle of ["data-pipeline-group", "data-pipeline-group-head", 'scope="rowgroup"', "pipeline-group-count"]) {
+  for (const needle of ["data-pipeline-group", "data-pipeline-group-head", 'scope="rowgroup"', "pipeline-group-count",
+    "data-pipeline-group-toggle", 'aria-controls="pipeline-group-{{.Coordinate}}"', "{{with .Progress}}"]) {
     assert.ok(template.includes(needle), "the Plan table renders " + needle);
   }
   assert.ok(template.includes("cycles"), "planetary lines are counted in cycles");
+});
+
+test("Plan group headers fold and unfold with keyboard-native state", function () {
+  const env = install();
+  const group = env.groups[0];
+  const toggle = group.querySelector("[data-pipeline-group-toggle]");
+  assert.ok(toggle, "the group header carries a real button");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(toggle.getAttribute("aria-controls"), group.id);
+  dispatch(toggle, "click");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.match(toggle.getAttribute("title"), /^Expand /);
+  dispatch(toggle, "click");
+  assert.equal(group.hasAttribute("data-pipeline-group-collapsed"), false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.match(toggle.getAttribute("title"), /^Collapse /);
+});
+
+test("folded Plan groups hide lines in table and cards-on layouts", function () {
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  assert.ok(css.includes(".pipeline-group[data-pipeline-group-collapsed]:not([data-pipeline-group-filter-open]) > tr.pipeline-line"),
+    "the table rule hides folded lines");
+  assert.ok(css.includes("#main-content table.pipeline-lines.cards-on > tbody.pipeline-group[data-pipeline-group-collapsed]:not([data-pipeline-group-filter-open]) > tr.pipeline-line:not([hidden])"),
+    "the cards-on rule hides folded lines at mobile and desktop widths");
+  assert.ok(css.includes("#main-content table.pipeline-lines.cards-on > tbody.pipeline-group[hidden]"),
+    "a filtered-out group stays hidden in cards-on mode");
+  assert.ok(css.includes("display: none !important;"), "the fold overrides framework card display");
+  for (const rule of [
+    "@container page (min-width: 60rem) and (max-width: 75rem)",
+    ".pipeline-workspace { grid-template-columns: 230px minmax(0, 1fr); gap: 10px; }",
+    ".pipeline-plan { padding-inline: 10px; }",
+    ".pipeline-lines .pipeline-line-runs small,",
+    ".pipeline-lines .pipeline-plan-stock { font-size: var(--fs-xs, .8rem); }",
+    ".pipeline-lines th:first-child,\n  .pipeline-lines td:first-child { min-width: 11rem; }",
+  ]) {
+    assert.ok(css.includes(rule), "intermediate desktop sizing contains " + rule);
+  }
+});
+
+test("a folded group stays folded through filters and its matches are revealed", function () {
+  const env = install();
+  const group = env.groups[1];
+  const toggle = group.querySelector("[data-pipeline-group-toggle]");
+  dispatch(toggle, "click");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1");
+
+  env.filter.value = "jaguar";
+  dispatch(env.filter, "input");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1", "the fold is not rewritten by the filter");
+  assert.equal(group.getAttribute("data-pipeline-group-filter-open"), "1", "the filter reveals matching lines");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true", "revealed lines are announced as open");
+  assert.equal(env.second.row.hidden, false);
+
+  env.filter.value = "";
+  dispatch(env.filter, "input");
+  assert.equal(group.hasAttribute("data-pipeline-group-filter-open"), false);
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1", "clearing the filter restores the fold");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(env.second.row.hidden, false);
+});
+
+test("a panel save keeps each group folded and a filter active", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+  const toggle = env.groups[1].querySelector("[data-pipeline-group-toggle]");
+  dispatch(toggle, "click");
+  env.filter.value = "jaguar";
+  dispatch(env.filter, "input");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const swapped = document.querySelector("[data-pipeline-panel]");
+  assert.equal(swapped, fresh.panel);
+  const group = fresh.groups[1];
+  const freshToggle = group.querySelector("[data-pipeline-group-toggle]");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1", "the swapped group stays folded");
+  assert.equal(group.getAttribute("data-pipeline-group-filter-open"), "1", "the retained filter still reveals it");
+  assert.equal(freshToggle.getAttribute("aria-expanded"), "true");
+  fresh.filter.value = "";
+  dispatch(fresh.filter, "input");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1");
+  assert.equal(freshToggle.getAttribute("aria-expanded"), "false");
+});
+
+test("a Plan dependency jump opens a folded group and reveals its target", function () {
+  const env = install();
+  const group = env.groups[0];
+  const toggle = group.querySelector("[data-pipeline-group-toggle]");
+  dispatch(toggle, "click");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1");
+
+  const target = new El("span", { class: "pipeline-anchor", id: "pipeline-plan-key-intermediate:93001" });
+  target.hidden = true;
+  env.first.row.children[0].appendChild(target);
+  const link = new El("a", { href: "#pipeline-plan-key-intermediate%3a93001" });
+  env.page.appendChild(link);
+  dispatch(link, "click");
+  assert.equal(group.hasAttribute("data-pipeline-group-collapsed"), false, "the dependency jump unfolds the group");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(target.hidden, false, "the jumped-to line is no longer hidden");
+
+  dispatch(toggle, "click");
+  assert.equal(group.getAttribute("data-pipeline-group-collapsed"), "1");
+  env.window.location.hash = "#pipeline-plan-key-intermediate%3a93001";
+  fireWindow(env, "hashchange", {});
+  assert.equal(group.hasAttribute("data-pipeline-group-collapsed"), false, "a deep link unfolds its group too");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
 });
 
 // --- science ---------------------------------------------------
@@ -2075,14 +2280,16 @@ test("the purchase view, the step rows and the science sections are what the pag
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   for (const needle of [
     "view=purchase", 'data-pipeline-filter="purchases"', "pipeline-purchase-total", "Jita sell", "Unavailable",
-    "pipeline-purchase-summary", "Gross no-stock", "Net purchase", "Why reduced", "Quote age",
+    "pipeline-purchase-summary", "Gross no-stock", "Net purchase", "Quote age",
+    "data-pipeline-purchase-sort", 'role="columnheader"', "pipeline-purchase-net",
+    "data-pipeline-plan-tip-trigger", "pipeline-purchase-tip-reasons", "pipeline-plan-tip-content",
     "<th>Runs</th>", "{{.Split}}", "lines × runs + remainder", "don't indicate material readiness",
     "pipeline-line-run-sub", "needed</small>", "startable</small>", "pipeline-tone-help", "Row colors",
     "target_science_mode", 'name="science_mode"', "data-science-edit", "data-can-copy", "pipeline-science-row",
   ]) {
     assert.ok(template.includes(needle), "the page renders " + needle);
   }
-  for (const gone of ["data-pipeline-batch", "pipeline-batch-children", "pipeline-batch-lines", "data-pipeline-batch-toggle", ".Batches"]) {
+  for (const gone of ["data-pipeline-batch", "pipeline-batch-children", "pipeline-batch-lines", "data-pipeline-batch-toggle", ".Batches", "Why reduced", "pipeline-purchase-why"]) {
     assert.ok(!template.includes(gone), "the page no longer renders " + gone);
   }
 });
@@ -2219,8 +2426,91 @@ test("the purchase view separates market multibuy from science estimates and non
   assert.ok(purchase.includes("{{$p.CopyText}}"), "the copied text is rendered separately");
   assert.ok(purchase.includes("pipeline-purchase-consumers"), "rows expand by consumer and destination");
   assert.ok(purchase.includes("pipeline-purchase-reasons"), "rows explain why the quantity was reduced");
+  assert.ok(purchase.includes("pipeline-purchase-net") && purchase.includes("data-pipeline-plan-tip-trigger"),
+    "the Net purchase number opens the shared tooltip for its reductions");
+  assert.ok(purchase.includes("pipeline-plan-tip-content"), "the tooltip content reuses the shared hidden source");
+  assert.ok(!purchase.includes("Why reduced"), "the Why reduced column is gone");
   assert.ok(purchase.includes("is-estimate"), "science estimates are distinguished from market buys");
   assert.ok(purchase.includes("Non-market inputs"), "non-market inputs are listed apart from market buys");
+});
+
+function purchaseOrder(env) {
+  return Array.prototype.map.call(env.purchaseList.children, function (row) {
+    return String(row.getAttribute("data-pipeline-disclosure")).split(":")[1];
+  });
+}
+
+function clickPurchaseHeader(env, key) {
+  const button = env.purchaseHeaders[key].querySelector("button");
+  dispatch(button, "click");
+}
+
+test("Purchase column titles sort numerics by raw value, names alphabetically, keep missing last and toggle direction", function () {
+  const env = install({ view: "purchase" });
+  assert.deepEqual(purchaseOrder(env), ["34", "35", "36", "37"], "server order before any sort");
+  assert.equal(env.purchaseHeaders.gross.getAttribute("aria-sort"), null);
+
+  clickPurchaseHeader(env, "item");
+  assert.equal(env.purchaseHeaders.item.getAttribute("aria-sort"), "ascending");
+  assert.deepEqual(purchaseOrder(env), ["37", "36", "35", "34"], "names sort alphabetically");
+  clickPurchaseHeader(env, "item");
+  assert.equal(env.purchaseHeaders.item.getAttribute("aria-sort"), "descending");
+  assert.deepEqual(purchaseOrder(env), ["34", "35", "36", "37"], "second click reverses");
+
+  clickPurchaseHeader(env, "unit");
+  assert.equal(env.purchaseHeaders.item.getAttribute("aria-sort"), null, "only the active column keeps aria-sort");
+  assert.equal(env.purchaseHeaders.unit.getAttribute("aria-sort"), "ascending");
+  assert.deepEqual(purchaseOrder(env), ["35", "34", "36", "37"],
+    "Unit ISK sorts by raw 2, 5, 10 rather than formatted ISK text, missing last");
+  clickPurchaseHeader(env, "unit");
+  assert.equal(env.purchaseHeaders.unit.getAttribute("aria-sort"), "descending");
+  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending keeps missing last");
+
+  clickPurchaseHeader(env, "age");
+  assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"],
+    "Quote age sorts by raw age, newest first, missing last");
+  clickPurchaseHeader(env, "age");
+  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending age still leaves missing last");
+
+  clickPurchaseHeader(env, "share");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Cost share sorts numerically, missing last");
+  clickPurchaseHeader(env, "onhand");
+  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "missing On hand cells stay last ascending");
+  clickPurchaseHeader(env, "onhand");
+  assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"], "missing On hand cells stay last descending");
+  clickPurchaseHeader(env, "volume");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Volume sorts numerically, missing last");
+  clickPurchaseHeader(env, "total");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Total ISK sorts numerically, missing last");
+  clickPurchaseHeader(env, "net");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "37", "34"], "Net purchase sorts numerically");
+  clickPurchaseHeader(env, "incoming");
+  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "Incoming sorts numerically, missing last");
+  clickPurchaseHeader(env, "gross");
+  assert.deepEqual(purchaseOrder(env), ["36", "35", "34", "37"], "Gross no-stock sorts numerically");
+});
+
+test("Purchase sorting keeps the filter, open rows and disclosure state intact", function () {
+  const env = install({ view: "purchase" });
+  const byID = {};
+  env.purchaseRows.forEach(function (row) {
+    byID[String(row.getAttribute("data-pipeline-disclosure")).split(":")[1]] = row;
+  });
+  env.filter.value = "mex";
+  dispatch(env.filter, "input");
+  assert.equal(byID["36"].hidden, false);
+  assert.equal(byID["34"].hidden, true);
+  assert.equal(byID["35"].hidden, true);
+  assert.equal(byID["37"].hidden, true);
+  clickPurchaseHeader(env, "item");
+  assert.deepEqual(purchaseOrder(env), ["37", "36", "35", "34"]);
+  assert.equal(byID["36"].hidden, false, "the matching row stays visible after sorting");
+  assert.equal(byID["34"].hidden, true, "a filtered row stays hidden after sorting");
+  assert.equal(byID["35"].open, true, "an open row stays open after sorting");
+  assert.equal(byID["36"].open, true, "another open row stays open after sorting");
+  env.filter.value = "";
+  dispatch(env.filter, "input");
+  assert.equal(byID["34"].hidden, false, "clearing the filter shows all sorted rows again");
 });
 
 // --- a recipe typed by hand ------------------------------------

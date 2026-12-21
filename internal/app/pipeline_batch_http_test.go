@@ -364,8 +364,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"320", 320, 64000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80", 320, 32000, "not_started"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80", 320, 8000, "not_started"},
 	})
 	initialText := step3Text(initial)
 	for _, want := range []string{"Final products 2 steps", "Basic reactions 1 step"} {
@@ -420,8 +420,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "not_started"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "not_started"},
 	})
 	text330 := step3Text(plan330)
 	for _, want := range []string{"Final products 2 steps", "Basic reactions 1 step"} {
@@ -445,8 +445,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "started"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "started"},
 	})
 	pipelineBatchProgress(t, plan, 0, 3, 0, 1)
 	if got := step3Count(t, app, `SELECT count(*) FROM pipeline_line_progress WHERE job_id=$1 AND line_key='step' AND status='started'`, jobID); got != 1 {
@@ -464,8 +464,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "finished"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "finished"},
 	})
 	// 33000 finished seconds of 129000 total -> 26%.
 	pipelineBatchProgress(t, plan, 1, 3, 26, 0)
@@ -494,8 +494,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "not_started"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "not_started"},
 	})
 	pipelineBatchProgress(t, plan, 0, 3, 0, 0)
 	if got := step3Count(t, app, `SELECT count(*) FROM pipeline_line_progress WHERE job_id=$1`, jobID); got != 0 {
@@ -513,8 +513,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "finished"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "finished"},
 	})
 	pipelineBatchProgress(t, plan, 1, 3, 26, 0)
 
@@ -543,8 +543,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"4*80+10", 330, 33000, "finished"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"4*80+10", 330, 8000, "finished"},
 	})
 	if got := step3Count(t, app, `SELECT count(*) FROM pipeline_line_progress WHERE job_id=$1`, jobID); got != 1 {
 		t.Fatalf("old slot POST changed progress rows: %d", got)
@@ -582,8 +582,8 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 		status          string
 	}{
 		"Synthetic Parent": {"330", 330, 66000, "not_started"},
-		"Jaguar":           {"5*10", 50, 30000, "not_started"},
-		"Fernite Alloy":    {"3*110", 330, 33000, "finished"},
+		"Jaguar":           {"5*10", 50, 6000, "not_started"},
+		"Fernite Alloy":    {"3*110", 330, 11000, "finished"},
 	})
 	pipelineBatchProgress(t, planResplit, 1, 3, 26, 0)
 	if strings.Contains(planResplit, "Marks needing review") {

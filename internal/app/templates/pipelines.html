@@ -273,25 +273,38 @@
           {{if $p.CopyNote}}<p class="muted pipeline-purchase-copy-note">{{$p.CopyNote}}</p>{{end}}
           {{if $p.Rows}}
           <div class="pipeline-purchase-scroll">
-            <div class="pipeline-purchase-head" aria-hidden="true">
-              <span>Item</span><span>Gross no-stock</span><span>On hand</span><span>Incoming</span><span>Net purchase</span><span>Unit ISK</span><span>Total ISK</span><span>Volume</span><span>Cost share</span><span>Quote age</span><span>Why reduced</span>
+            <div class="pipeline-purchase-head" role="row">
+              <span role="columnheader" data-pipeline-purchase-sort-col="item"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="item">Item</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="gross"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="gross">Gross no-stock</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="onhand"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="onhand">On hand</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="incoming"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="incoming">Incoming</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="net"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="net">Net purchase</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="unit"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="unit">Unit ISK</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="total"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="total">Total ISK</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="volume"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="volume">Volume</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="share"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="share">Cost share</button></span>
+              <span role="columnheader" data-pipeline-purchase-sort-col="age"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="age">Quote age</button></span>
             </div>
             <div class="pipeline-purchase-list">
             {{range $p.Rows}}
               <details class="pipeline-purchase-item" data-pipeline-disclosure="purchase:{{.TypeID}}" data-search="{{.SearchText}}">
                 <summary class="pipeline-purchase-row">
-                  <span class="pipeline-purchase-name"><span class="pipeline-purchase-caret" aria-hidden="true">▸</span><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"><span class="pipeline-line-name">{{.Name}}</span>{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .EstimateOnly}} <span class="pipeline-badge is-estimate">Estimate</span>{{else if .HasEstimate}} <span class="pipeline-badge is-estimate">Includes estimate</span>{{end}}{{if .NonMarket}} <span class="pipeline-badge">Non-market</span>{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs">{{battleNum .GrossNoStock}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs">{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs">{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs">{{battleNum .Net}}{{if .ScienceNet}} <small title="Science estimate excluded from copied multibuy">of which {{battleNum .ScienceNet}} est.</small>{{end}}</span>
-                  <span class="pipeline-purchase-num">{{.UnitPrice}}</span>
-                  <span class="pipeline-purchase-num">{{.TotalPrice}}</span>
-                  <span class="pipeline-purchase-num">{{.Volume}}</span>
-                  <span class="pipeline-purchase-num">{{.CostShare}}</span>
-                  <span title="{{.QuoteTitle}}">{{.QuoteAge}}</span>
-                  <span class="pipeline-purchase-why">{{if .Reduced}}{{range $i, $reason := .Reductions}}{{if $i}} · {{end}}{{$reason.Label}} −{{battleNum $reason.Quantity}}{{if $reason.Detail}} <small>({{$reason.Detail}})</small>{{end}}{{end}}{{else}}—{{end}}</span>
+                  <span class="pipeline-purchase-name" data-pipeline-purchase-cell="item" data-sort="{{.Name}}"><span class="pipeline-purchase-caret" aria-hidden="true">▸</span><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"><span class="pipeline-line-name">{{.Name}}</span>{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .EstimateOnly}} <span class="pipeline-badge is-estimate">Estimate</span>{{else if .HasEstimate}} <span class="pipeline-badge is-estimate">Includes estimate</span>{{end}}{{if .NonMarket}} <span class="pipeline-badge">Non-market</span>{{end}}</span>
+                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="gross" data-sort="{{.GrossNoStock}}">{{battleNum .GrossNoStock}}</span>
+                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="onhand"{{if .OnHand}} data-sort="{{.OnHand}}"{{end}}>{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</span>
+                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="incoming"{{if .Incoming}} data-sort="{{.Incoming}}"{{end}}>{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</span>
+                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="net" data-sort="{{.Net}}">{{if .Reduced}}<button type="button" class="pipeline-purchase-net" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}" aria-label="Net purchase {{battleNum .Net}} for {{.Name}} · show reductions">{{battleNum .Net}}</button>{{else}}{{battleNum .Net}}{{end}}{{if .ScienceNet}} <small title="Science estimate excluded from copied multibuy">of which {{battleNum .ScienceNet}} est.</small>{{end}}</span>
+                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="unit"{{if .UnitPriceSort}} data-sort="{{.UnitPriceSort}}"{{end}}>{{.UnitPrice}}</span>
+                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="total"{{if .TotalPriceSort}} data-sort="{{.TotalPriceSort}}"{{end}}>{{.TotalPrice}}</span>
+                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="volume"{{if .VolumeSort}} data-sort="{{.VolumeSort}}"{{end}}>{{.Volume}}</span>
+                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="share"{{if .CostShareSort}} data-sort="{{.CostShareSort}}"{{end}}>{{.CostShare}}</span>
+                  <span data-pipeline-purchase-cell="age"{{if .QuoteAgeSort}} data-sort="{{.QuoteAgeSort}}"{{end}} title="{{.QuoteTitle}}">{{.QuoteAge}}</span>
                 </summary>
+                {{if .Reduced}}<span class="pipeline-plan-tip-content" id="pipeline-purchase-tip-{{.TypeID}}" hidden>
+                  <strong class="pipeline-plan-tip-title">{{.Name}}</strong>
+                  <span class="pipeline-purchase-tip-lead">Gross {{battleNum .GrossNoStock}} → net {{battleNum .Net}}</span>
+                  <ul class="pipeline-purchase-tip-reasons">{{range .Reductions}}<li>{{.Label}} <span class="pipeline-purchase-tip-qty">−{{battleNum .Quantity}}</span>{{if .Detail}} <small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>
+                </span>{{end}}
                 <div class="pipeline-purchase-detail">
                   {{if .HasEstimate}}<p class="pipeline-purchase-estimate">Science estimate: {{battleNum .ScienceNet}} whole · {{.PerAttemptText}} per attempt · {{.ExpectedText}} average</p>{{end}}
                   <table class="mk-table pipeline-purchase-consumers" data-nosort>
@@ -684,10 +697,11 @@
 <div class="tw"><table class="mk-table pipeline-lines" data-nosort>
   <thead><tr><th>Step</th><th>Runs</th><th>Stock</th><th>Time</th><th>Site</th><th>Status</th><th class="pipeline-line-progress">Progress</th></tr></thead>
   {{range .LineGroups}}{{$group := .Label}}
-  <tbody class="pipeline-group" data-pipeline-group data-pipeline-group-key="{{.Coordinate}}">
-    <tr class="pipeline-group-head" data-pipeline-group-head data-pipeline-group-key="{{.Coordinate}}"><th scope="rowgroup" colspan="7"><span class="pipeline-group-name">{{.Label}}</span>
+  <tbody class="pipeline-group" data-pipeline-group data-pipeline-group-key="{{.Coordinate}}" id="pipeline-group-{{.Coordinate}}">
+    <tr class="pipeline-group-head" data-pipeline-group-head data-pipeline-group-key="{{.Coordinate}}"><th scope="rowgroup" colspan="7"><button type="button" class="pipeline-group-toggle" data-pipeline-group-toggle aria-expanded="true" aria-controls="pipeline-group-{{.Coordinate}}" title="Collapse {{.Label}}"><span class="pipeline-group-caret" aria-hidden="true">▸</span><span class="pipeline-group-name">{{.Label}}</span></button>
       <span class="pipeline-group-count">{{len .Lines}} {{if eq (len .Lines) 1}}step{{else}}steps{{end}}</span>
       {{if .Summary}}<span class="pipeline-group-summary">{{.Summary}}</span>{{end}}
+      {{with .Progress}}<span class="pipeline-group-progress"><span class="pipeline-group-meter" role="img" aria-label="{{.Finished}} of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} finished, {{.Percent}} percent of the work done"><span class="pipeline-group-meter-fill {{geo "w" .Percent}}"></span></span><span class="pipeline-group-progress-text">{{.Finished}}/{{.Total}} · {{.Percent}}%</span></span>{{end}}
       <span class="pipeline-group-actions">
         <form method="post" class="pipeline-group-finish" data-pipeline-group-finish data-pipeline-group-key="{{.Coordinate}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
           <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
@@ -734,7 +748,7 @@
           <ul class="pipeline-plan-stock-list" aria-label="Selected incoming by location">{{range .Stock.IncomingLocations}}<li><span>{{.Location}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span></li>{{else}}<li class="muted">None</li>{{end}}</ul>
         </span>
       </span>{{else}}<span class="muted" title="Selected stock and incoming output are unavailable for this job">—</span>{{end}}</td>
-      <td class="pipeline-line-time"><span data-pipeline-seconds="{{.Seconds}}">{{.Seconds}} s</span>{{if .Shortened}}<small>live {{.ResidualSeconds}} s</small>{{end}}</td>
+      <td class="pipeline-line-time">{{if .ResidualRuns}}<span data-pipeline-seconds="{{.ResidualSeconds}}">{{.ResidualSeconds}} s</span>{{else}}<span class="muted" title="No remaining live runs">-</span>{{end}}</td>
       <td>{{if $planetary}}<span class="muted">No site applies</span>{{else}}{{with .SitePicker}}{{template "pipeline-site-picker" .}}{{else}}<span class="muted">Not assigned</span>{{end}}{{end}}</td>
       <td class="pipeline-line-status"><button type="button" class="pipeline-status is-{{.Status}} pipeline-plan-status" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-status-tip-{{.StepKey}}" aria-label="{{$statusText}} status for {{.DisplayName}}">{{$statusText}}</button><span class="pipeline-plan-tip-content" id="pipeline-plan-status-tip-{{.StepKey}}" hidden>
         <strong class="pipeline-plan-tip-title">Status for {{.DisplayName}}</strong>

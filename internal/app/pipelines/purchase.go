@@ -14,7 +14,8 @@ import (
 )
 
 // purchaseReasonView is one reduction between the no-stock gross purchase
-// quantity and the residual net purchase. It is shown in "Why reduced?".
+// quantity and the residual net purchase. It is shown in the Net purchase
+// tooltip and the expanded row detail.
 type purchaseReasonView struct {
 	Label    string
 	Quantity int64
@@ -54,6 +55,9 @@ type purchaseItemView struct {
 	NonMarket, Reduced                 bool
 	UnitPrice, TotalPrice, Volume      string
 	CostShare, QuoteAge, QuoteTitle    string
+	UnitPriceSort, TotalPriceSort      string
+	VolumeSort, CostShareSort          string
+	QuoteAgeSort                       string
 	PerAttempt                         int64
 	Expected                           float64
 	PerAttemptText, ExpectedText       string
@@ -187,13 +191,24 @@ func purchaseEdgeDestination(edge pipeline.Edge, steps map[string]pipeline.Step)
 	return 0
 }
 
-func purchaseVolumeText(unit float64, quantity int64) string {
+func purchaseVolumeTotal(unit float64, quantity int64) (float64, bool) {
 	if quantity <= 0 {
-		return "0 m³"
+		return 0, true
 	}
 	total := unit * float64(quantity)
 	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 {
+		return 0, false
+	}
+	return total, true
+}
+
+func purchaseVolumeText(unit float64, quantity int64) string {
+	total, ok := purchaseVolumeTotal(unit, quantity)
+	if !ok {
 		return "—"
+	}
+	if total == 0 {
+		return "0 m³"
 	}
 	switch {
 	case total >= 100:
@@ -205,10 +220,20 @@ func purchaseVolumeText(unit float64, quantity int64) string {
 	}
 }
 
-func purchaseQuoteFields(typeID int64, quotes map[int64]scienceQuote, now time.Time) (unit, age, title string, price float64, known bool) {
+func purchaseSortNumber(value float64) string {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return ""
+	}
+	if math.Abs(value) < 1e9 {
+		value = math.Round(value*1e6) / 1e6
+	}
+	return strconv.FormatFloat(value, 'f', -1, 64)
+}
+
+func purchaseQuoteFields(typeID int64, quotes map[int64]scienceQuote, now time.Time) (unit, age, title string, price float64, known bool, ageSort string) {
 	quote, ok := quotes[typeID]
 	if !ok || quote.price <= 0 || math.IsNaN(quote.price) || math.IsInf(quote.price, 0) {
-		return scienceUnavailable, "—", "No stored Jita IV-4 best sell quote", 0, false
+		return scienceUnavailable, "—", "No stored Jita IV-4 best sell quote", 0, false, ""
 	}
 	unit = scienceISK(quote.price)
 	if quote.updated.IsZero() {
@@ -217,8 +242,13 @@ func purchaseQuoteFields(typeID int64, quotes map[int64]scienceQuote, now time.T
 	} else {
 		age = scienceAgeText(now, quote.updated)
 		title = "Jita IV-4 best sell · " + quote.updated.UTC().Format("2006-01-02 15:04 UTC")
+		seconds := now.Sub(quote.updated).Seconds()
+		if seconds < 0 {
+			seconds = 0
+		}
+		ageSort = purchaseSortNumber(seconds)
 	}
-	return unit, age, title, quote.price, true
+	return unit, age, title, quote.price, true, ageSort
 }
 
 func purchaseNonMarketInputs(layout pipeline.Layout, names map[int64]string) []purchaseNonMarketView {
@@ -521,12 +551,19 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 			parts = append(parts, consumer.Consumer, consumer.Destination)
 		}
 		row.SearchText = strings.Join(parts, " ")
-		unit, age, title, price, known := purchaseQuoteFields(typeID, science.quotes, now)
+		unit, age, title, price, known, ageSort := purchaseQuoteFields(typeID, science.quotes, now)
 		row.UnitPrice = unit
 		row.QuoteAge = age
 		row.QuoteTitle = title
+		row.QuoteAgeSort = ageSort
+		if known {
+			row.UnitPriceSort = purchaseSortNumber(price)
+		}
 		if volume, ok := science.volumes[typeID]; ok {
 			row.Volume = purchaseVolumeText(volume, net)
+			if total, valid := purchaseVolumeTotal(volume, net); valid {
+				row.VolumeSort = purchaseSortNumber(total)
+			}
 		} else {
 			row.Volume = "—"
 		}
@@ -567,12 +604,17 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 		if row.Net <= 0 {
 			row.TotalPrice = scienceISK(0)
 			row.CostShare = "0.0%"
+			row.TotalPriceSort = "0"
+			row.CostShareSort = "0"
 			continue
 		}
 		if pricing[i].known {
 			row.TotalPrice = scienceISK(pricing[i].rowCost)
+			row.TotalPriceSort = purchaseSortNumber(pricing[i].rowCost)
 			if pricedTotal > 0 {
-				row.CostShare = fmt.Sprintf("%.1f%%", 100*pricing[i].rowCost/pricedTotal)
+				share := 100 * pricing[i].rowCost / pricedTotal
+				row.CostShare = fmt.Sprintf("%.1f%%", share)
+				row.CostShareSort = purchaseSortNumber(share)
 			} else {
 				row.CostShare = "—"
 			}
