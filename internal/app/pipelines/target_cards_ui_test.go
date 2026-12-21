@@ -108,3 +108,83 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetCardsRenderMenusOverridesAdvancedAndNewJobFallback(t *testing.T) {
+	selected := &view{
+		View: "plan", Revision: 4, Name: "Fleet hulls", Mode: "build_new",
+		Selected: pipeline.Job{
+			ID: 1, Name: "Fleet hulls", Mode: "build_new",
+			Targets: []pipeline.Target{
+				{ID: 1, ProductID: 587, RecipeKind: "blueprint", RecipeID: 691, RunsPerLine: 6, Lines: 4, RemainderRuns: 2},
+				{ID: 2, ProductID: 11400, RecipeKind: "reaction", RecipeID: 11401, RunsPerLine: 1, Lines: 1},
+			},
+		},
+		TargetRows: []targetFormRow{
+			{
+				ID: "1", ProductID: "587", ProductName: "Rifter", Kind: "blueprint", RecipeID: "691",
+				Runs: "6", Lines: "4", MaterialEfficiency: "8", FacilityID: "0", Decryptor: "", Inventable: true,
+				Card: targetCardView{
+					ME: "4", TE: "14", SiteName: "Beta Raitaru", HullID: 35825,
+					DecryptorName: "Accelerant Decryptor", DecryptorID: 34201,
+					Sites: []siteOption{{ID: 1, Name: "Alpha Raitaru", HullID: 35825}, {ID: 2, Name: "Beta Raitaru", HullID: 43855}},
+				},
+			},
+			{
+				ID: "2", ProductID: "11400", ProductName: "Jaguar", Kind: "reaction", RecipeID: "11401",
+				Runs: "1", Lines: "1", Card: targetCardView{Sites: []siteOption{{ID: 1, Name: "Alpha Raitaru"}}},
+			},
+		},
+		Decryptors: []pipeline.Decryptor{{TypeID: 34201, Name: "Accelerant Decryptor"}},
+	}
+	rendered := stdhtml.UnescapeString(renderPlanTooltipTemplate(t, selected))
+	for _, want := range []string{
+		`id="pipeline-target-1"`, `data-pipeline-card-id="1"`,
+		`name="target_facility"`, `name="target_decryptor"`, `name="target_me"`, `name="target_te"`,
+		`name="target_origin"`, `name="target_science_mode"`, `name="recipe_kind"`, `name="product_id"`, `name="recipe_id"`,
+		`placeholder="4"`, `placeholder="14"`, `value="8"`, `max="10"`, `max="20"`,
+		`<option value="0" selected>Automatic</option>`, `>Alpha Raitaru</option>`, `>Beta Raitaru</option>`,
+		`https://images.evetech.net/types/35825/icon?size=32`, `https://images.evetech.net/types/34201/icon?size=32`,
+		`title="Automatic · Beta Raitaru"`, `title="Copied default · Accelerant Decryptor"`,
+		`data-pipeline-card-menu="site"`, `data-pipeline-card-menu="decryptor"`,
+		`class="pipeline-card-advanced"`, `data-pipeline-card-move="up"`, `data-pipeline-card-move="down"`,
+		`data-pipeline-card-remove`, `data-pipeline-job-settings`, `name="name"`, `name="mode"`,
+		`Reapply defaults`, `preview=1`,
+		`data-hull-id="35825"`, `data-hull-id="43855"`, `data-copied-icon="35825"`,
+		`data-initial-value="0"`, `data-resolved-name="Beta Raitaru"`, `data-resolved-name="Accelerant Decryptor"`,
+		`form="pipeline-delete-form"`, `id="pipeline-delete-form"`, `data-delete-job`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("selected card page missing %q", want)
+		}
+	}
+	if strings.Contains(rendered, `<section class="l-panel pipeline-editor">`) {
+		t.Fatal("selected job still renders the duplicate bottom Final products editor")
+	}
+	// The reaction row hides efficiency and invention controls visually, but
+	// still posts aligned values for every target field array.
+	reactionAt := strings.Index(rendered, `id="pipeline-target-2"`)
+	if reactionAt < 0 {
+		t.Fatal("reaction card missing")
+	}
+	reaction := rendered[reactionAt:]
+	if !strings.Contains(reaction, `data-target-efficiency hidden`) &&
+		!strings.Contains(reaction, `data-target-efficiency="" hidden`) {
+		t.Fatalf("reaction efficiency controls are not hidden: %s", reaction[:400])
+	}
+	if !strings.Contains(reaction, `data-pipeline-card-menu="decryptor" data-target-decryptor title="Copied default" hidden`) {
+		t.Fatal("non-inventable reaction does not hide its decryptor control")
+	}
+	// A new job still gets the legacy search and manual-entry editor.
+	newJob := &view{View: "plan", Revision: 1, Name: "", Mode: "build_new", Search: "Rifter"}
+	newRendered := stdhtml.UnescapeString(renderPlanTooltipTemplate(t, newJob))
+	for _, want := range []string{`<section class="l-panel pipeline-editor">`, "<h2>New job</h2>",
+		`class="pipeline-search"`, `id="pipeline-find"`, `data-pipeline-targets`, `data-pipeline-add`,
+		`Enter a target manually`, `value="create"`} {
+		if !strings.Contains(newRendered, want) {
+			t.Fatalf("new job page missing %q", want)
+		}
+	}
+	if strings.Contains(newRendered, `data-pipeline-cards-panel`) {
+		t.Fatal("new job page renders target cards before the job exists")
+	}
+}

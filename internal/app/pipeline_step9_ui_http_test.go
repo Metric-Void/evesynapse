@@ -52,8 +52,18 @@ func TestPipelineFinishRedirectKeepsSelectedJobAndUsesFlashNotice(t *testing.T) 
 	if !strings.Contains(body, "Finish notice job") || !strings.Contains(body, "<h3>Plan</h3>") {
 		t.Fatal("finish redirect did not land on the selected job's Plan")
 	}
-	if strings.Contains(body, "<h2>New job</h2>") || !strings.Contains(body, "<h2>Final products</h2>") {
-		t.Fatal("finish redirect landed on the new-job editor instead of the selected job")
+	if strings.Contains(body, "<h2>New job</h2>") || strings.Contains(body, "<h2>Final products</h2>") ||
+		strings.Contains(body, `Save changes`) || !strings.Contains(body, "<h2>Finish notice job</h2>") ||
+		!strings.Contains(body, "data-pipeline-cards-panel") || !strings.Contains(body, `data-pipeline-card-product="587"`) {
+		t.Fatal("finish redirect landed on the new-job editor instead of the selected job's target cards")
+	}
+	for _, field := range []string{`name="runs"`, `name="lines"`, `name="target_me"`, `name="target_te"`, `name="target_facility"`, `name="target_decryptor"`} {
+		if count := strings.Count(body, field); count != 1 {
+			t.Fatalf("selected job renders %s %d times, want one target card editor only", field, count)
+		}
+	}
+	if got := step3Hidden(body, "target_me"); got != "10" {
+		t.Fatalf("selected target card material efficiency = %q, want 10", got)
 	}
 	const noticeText = "No steps changed"
 	if count := strings.Count(body, noticeText); count != 1 {

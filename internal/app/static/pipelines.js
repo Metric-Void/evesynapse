@@ -715,7 +715,7 @@
       if (stepKey.indexOf("target:") === 0) {
         var wanted = "pipeline-target-" + stepKey.slice("target:".length);
         var card = null;
-        each(document.querySelectorAll("[data-pipeline-target]"), function (row) {
+        each(document.querySelectorAll("[data-pipeline-target], [data-pipeline-card]"), function (row) {
           if (!card && row.id === wanted) card = row;
         });
         if (card) link.setAttribute("href", "#" + card.id);
@@ -880,15 +880,104 @@
     }
   }
 
+  function optionText(select) {
+    var text = "";
+    each(select.querySelectorAll("option"), function (option) {
+      if (option.value === select.value) text = option.textContent || option.value;
+    });
+    return text || select.value || "";
+  }
+
+  function setElementHidden(element, hidden) {
+    if (!element) return;
+    if (hidden) element.setAttribute("hidden", "");
+    else element.removeAttribute("hidden");
+    element.hidden = !!hidden;
+  }
+
+  function syncCardMenuIcon(menu) {
+    if (!menu) return;
+    var type = menu.getAttribute("data-pipeline-card-menu");
+    if (type !== "site" && type !== "decryptor") return;
+    var select = menu.querySelector("[data-pipeline-card-menu-select]");
+    var img = menu.querySelector("[data-pipeline-card-menu-img]");
+    var fallback = menu.querySelector("[data-pipeline-card-menu-fallback]");
+    if (!select || !img || !fallback) return;
+    var id = "";
+    if (type === "site") {
+      if (select.value === "" || select.value === "0") {
+        // Copied default and Automatic both show the resolved site the
+        // server computed for this target.
+        id = select.getAttribute("data-copied-icon") || "";
+      } else {
+        // Each saved site option carries its own structure type. When
+        // an option has no hull metadata, fall back to the generic site
+        // icon rather than leaving the previous site's icon in place.
+        var chosen = null;
+        each(select.querySelectorAll("option"), function (option) {
+          if (option.value === select.value) chosen = option;
+        });
+        id = chosen ? (chosen.getAttribute("data-hull-id") || "") : "";
+      }
+    } else {
+      var copied = select.getAttribute("data-copied-icon") || "";
+      id = select.value === "" ? copied : (select.value === "0" ? "" : select.value);
+    }
+    if (/^[1-9][0-9]*$/.test(String(id || ""))) {
+      img.setAttribute("src", "https://images.evetech.net/types/" + encodeURIComponent(String(id)) + "/icon?size=32");
+      setElementHidden(img, false);
+      setElementHidden(fallback, true);
+    } else {
+      setElementHidden(img, true);
+      setElementHidden(fallback, false);
+    }
+  }
+
+  function cardMenuSelectionText(select) {
+    var text = optionText(select);
+    var initial = select.getAttribute("data-initial-value");
+    var resolved = select.getAttribute("data-resolved-name") || "";
+    // The server resolved name belongs only to the selection the page
+    // rendered: Copied default and Automatic can share one hull with
+    // several sites. An unsaved switch to another option is never given
+    // a guessed resolved name.
+    if (initial !== null && select.value === initial && resolved &&
+      resolved !== "No site applies" && resolved !== "No decryptor" &&
+      (text === "Copied default" || text === "Automatic")) {
+      return text + " · " + resolved;
+    }
+    return text;
+  }
+
+  function syncCardMenu(menu) {
+    if (!menu) return;
+    var select = menu.querySelector("[data-pipeline-card-menu-select]");
+    if (!select) return;
+    var text = cardMenuSelectionText(select);
+    menu.setAttribute("title", text);
+    select.setAttribute("title", text);
+    var base = select.getAttribute("data-pipeline-card-menu-label") || "";
+    if (base) select.setAttribute("aria-label", base + ": " + text);
+    syncCardMenuIcon(menu);
+  }
+
   function refreshCards(container) {
     if (!container) return;
     var cards = container.querySelectorAll("[data-pipeline-card]");
     var single = cards.length <= 1;
-    each(cards, function (card) {
+    each(cards, function (card, index) {
       syncCardTotal(card);
+      each(card.querySelectorAll("[data-pipeline-card-menu]"), syncCardMenu);
       each(card.querySelectorAll("[data-pipeline-card-remove]"), function (button) {
         button.disabled = single;
         if (single) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+      });
+      each(card.querySelectorAll("[data-pipeline-card-move]"), function (button) {
+        var up = button.getAttribute("data-pipeline-card-move") === "up";
+        var edge = up ? index === 0 : index === cards.length - 1;
+        button.disabled = edge;
+        if (edge) button.setAttribute("aria-disabled", "true");
         else button.removeAttribute("aria-disabled");
       });
     });
@@ -908,40 +997,61 @@
     return "new:" + fieldValue(card, "product_id") + ":" + fieldValue(card, "recipe_kind") + ":" + fieldValue(card, "recipe_id");
   }
 
-  // cardDrafts holds only the card fields the reader changed and has
-  // not saved, keyed by target identity and field name.
+  // cardDrafts holds every card field and job-setting the reader changed
+  // and has not saved, keyed by target identity and field name. Selects
+  // (site, decryptor, origin, science mode) are drafts too.
   function cardDrafts() {
     var kept = {};
-    var container = document.querySelector("[data-pipeline-cards]");
-    if (!container) return kept;
-    each(container.querySelectorAll("[data-pipeline-card]"), function (card) {
+    var form = document.querySelector("[data-pipeline-cards-form]");
+    if (!form) return kept;
+    each(form.querySelectorAll("[data-pipeline-card]"), function (card) {
       var key = cardKey(card);
-      each(card.querySelectorAll("input"), function (input) {
-        if (!input.name || input.type === "hidden") return;
-        if (input.value === serverValue(input)) return;
-        kept[key + "|" + input.name] = input.value;
+      each(card.querySelectorAll("input, select, textarea"), function (field) {
+        if (!field.name || field.type === "hidden" || field.disabled) return;
+        if (field.value === serverValue(field)) return;
+        kept[key + "|" + field.name] = field.value;
       });
     });
+    var settings = form.querySelector("[data-pipeline-job-settings]");
+    if (settings) {
+      each(settings.querySelectorAll("input, select"), function (field) {
+        if (!field.name || field.disabled) return;
+        if (field.value === serverValue(field)) return;
+        kept["job|" + field.name] = field.value;
+      });
+    }
     return kept;
   }
 
   function applyCardDrafts(kept) {
     if (!kept) return;
-    var container = document.querySelector("[data-pipeline-cards]");
-    if (!container) return;
-    each(container.querySelectorAll("[data-pipeline-card]"), function (card) {
+    var form = document.querySelector("[data-pipeline-cards-form]");
+    if (!form) return;
+    each(form.querySelectorAll("[data-pipeline-card]"), function (card) {
       var key = cardKey(card);
       var changed = false;
-      each(card.querySelectorAll("input"), function (input) {
-        if (!input.name || input.type === "hidden") return;
-        var draftKey = key + "|" + input.name;
+      each(card.querySelectorAll("input, select, textarea"), function (field) {
+        if (!field.name || field.type === "hidden" || field.disabled) return;
+        var draftKey = key + "|" + field.name;
         if (Object.prototype.hasOwnProperty.call(kept, draftKey)) {
-          input.value = kept[draftKey];
+          field.value = kept[draftKey];
           changed = true;
         }
       });
-      if (changed) syncCardTotal(card);
+      if (changed) {
+        initCard(card);
+        syncCardTotal(card);
+        each(card.querySelectorAll("[data-pipeline-card-menu]"), syncCardMenu);
+      }
     });
+    var settings = form.querySelector("[data-pipeline-job-settings]");
+    if (settings) {
+      each(settings.querySelectorAll("input, select"), function (field) {
+        if (!field.name || field.disabled) return;
+        var draftKey = "job|" + field.name;
+        if (Object.prototype.hasOwnProperty.call(kept, draftKey)) field.value = kept[draftKey];
+      });
+    }
   }
 
   function refreshCardPanel(doc, preserveDrafts) {
@@ -1092,14 +1202,37 @@
     });
   }
 
+  function initCard(card) {
+    applyKind(card, fieldValue(card, "recipe_kind") || "blueprint");
+    applyInventable(card, card.getAttribute("data-target-inventable") === "true");
+    applyTargetScience(card);
+  }
+
   function initCards(root) {
     var containers = [];
     if (root && root.matches && root.matches("[data-pipeline-cards]")) containers.push(root);
     each(root.querySelectorAll("[data-pipeline-cards]"), function (container) {
       if (containers.indexOf(container) < 0) containers.push(container);
     });
-    each(containers, function (container) { refreshCards(container); });
+    each(containers, function (container) {
+      each(container.querySelectorAll("[data-pipeline-card]"), initCard);
+      refreshCards(container);
+    });
     each(root.querySelectorAll("[data-pipeline-card-search]"), wireCardSearch);
+  }
+
+  function moveCard(container, card, direction, button) {
+    var cards = Array.prototype.slice.call(container.children);
+    var index = cards.indexOf(card);
+    var next = index + direction;
+    if (index < 0 || next < 0 || next >= cards.length) return;
+    if (direction < 0) container.insertBefore(card, cards[next]);
+    else container.insertBefore(cards[next], card);
+    refreshCards(container);
+    var focus = button;
+    if (focus && focus.disabled) focus = card.querySelector(direction < 0 ? '[data-pipeline-card-move="down"]' : '[data-pipeline-card-move="up"]');
+    if (focus && focus.disabled) focus = card.querySelector("[data-pipeline-card-remove]");
+    if (focus && focus.focus) focus.focus();
   }
 
   function addCard(pick) {
@@ -1186,7 +1319,7 @@
   }
 
   function restoreDisclosures(root, state) {
-    if (!root) return;
+    if (!root || !state) return;
     each(root.querySelectorAll("[data-pipeline-disclosure]"), function (item) {
       var key = item.getAttribute("data-pipeline-disclosure");
       if (Object.prototype.hasOwnProperty.call(state, key)) item.open = state[key];
@@ -1390,6 +1523,26 @@
       if (fieldValue(row, "product_id") !== site.product) return;
       var select = row.querySelector('[name="target_facility"]');
       if (select) setChoice(select, site.value);
+    });
+    each(document.querySelectorAll("[data-pipeline-card]"), function (card) {
+      if (fieldValue(card, "product_id") !== site.product) return;
+      var select = card.querySelector('[name="target_facility"]');
+      if (!select) return;
+      var wanted = String(site.value);
+      var match = null;
+      each(select.querySelectorAll("option"), function (option) {
+        if (option.value === wanted) match = option;
+        option.removeAttribute("selected");
+      });
+      if (!match) {
+        match = document.createElement("option");
+        match.value = wanted;
+        match.textContent = wanted === "0" ? "Automatic" : "Saved site";
+        select.appendChild(match);
+      }
+      match.setAttribute("selected", "");
+      select.value = wanted;
+      syncCardMenu(select.closest("[data-pipeline-card-menu]"));
     });
   }
 
@@ -1674,6 +1827,7 @@
     else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
     var kept = filterValues();
     var disclosures = disclosureState(panel);
+    var cardDisclosures = cardsPanel ? disclosureState(cardsPanel) : null;
     var groupCollapses = groupCollapseState(panel);
     // The fields the reader typed and has not saved are theirs until
     // they save them; an explicit save of this form makes the server's
@@ -1729,6 +1883,7 @@
         // save itself replaces the cards without preserving its own
         // submitted edits as drafts.
         refreshCardPanel(doc, !cardsForm);
+        restoreDisclosures(document.querySelector("[data-pipeline-cards-panel]"), cardDisclosures);
         if (cardsForm) adopt("[data-pipeline-targets]", doc);
         else syncEditorTargets(doc);
         syncRevision(doc, freshRevision);
@@ -1766,12 +1921,18 @@
   }
 
   // --- delegated behaviour, bound once -------------------------
+  function targetRowFor(control) {
+    if (!control || !control.closest) return null;
+    return control.closest("[data-pipeline-target]") || control.closest("[data-pipeline-card]");
+  }
+
   document.addEventListener("input", function (event) {
     var control = event.target;
     if (!control.matches) return;
-    var cardControl = control.closest ? control.closest("[data-pipeline-card]") : null;
-    if (cardControl) {
-      syncCardTotal(cardControl);
+    var cardFormControl = control.closest ? control.closest("[data-pipeline-cards-form]") : null;
+    if (cardFormControl) {
+      var cardControl = control.closest("[data-pipeline-card]");
+      if (cardControl) syncCardTotal(cardControl);
       setCardsStatus(control.closest("[data-pipeline-cards-panel]"), "Unsaved changes", "");
       return;
     }
@@ -1783,10 +1944,17 @@
   document.addEventListener("change", function (event) {
     var control = event.target;
     if (!control.matches) return;
+    if (control.closest && control.closest("[data-pipeline-cards-form]")) {
+      setCardsStatus(control.closest("[data-pipeline-cards-panel]"), "Unsaved changes", "");
+    }
+    if (control.matches("[data-pipeline-card-menu-select]")) {
+      syncCardMenu(control.closest("[data-pipeline-card-menu]"));
+      return;
+    }
     // Science choices only reshape the card or the override; they are
     // saved with the form the reader submits, never on their own.
     if (control.matches('[name="product_id"], [name="recipe_id"], [name="recipe_kind"]')) {
-      var typed = control.closest("[data-pipeline-target]");
+      var typed = targetRowFor(control);
       if (typed) {
         applyKind(typed, fieldValue(typed, "recipe_kind") || "blueprint");
         lookupRecipe(typed);
@@ -1794,7 +1962,7 @@
       return;
     }
     if (control.matches('[name="target_science_mode"], [name="target_origin"]')) {
-      var card = control.closest("[data-pipeline-target]");
+      var card = targetRowFor(control);
       if (card) applyTargetScience(card);
       return;
     }
@@ -1836,6 +2004,18 @@
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!target.closest) return;
+    var scienceLink = target.closest("[data-science-edit]");
+    if (scienceLink) {
+      var scienceHref = scienceLink.getAttribute("href") || "";
+      if (scienceHref.indexOf("#pipeline-target-") === 0) {
+        var scienceCard = scienceHref.slice(1);
+        each(document.querySelectorAll("[data-pipeline-card]"), function (item) {
+          if (item.id !== scienceCard) return;
+          var advanced = item.querySelector("details");
+          if (advanced) advanced.open = true;
+        });
+      }
+    }
     if (target.closest("[data-pipeline-unsaved-save]")) {
       if (event.preventDefault) event.preventDefault();
       saveStagedChoices();
@@ -1848,6 +2028,7 @@
       if (!cardSearch) return;
       if (event.preventDefault) event.preventDefault();
       cardSearch.hidden = false;
+      cardAdd.setAttribute("aria-expanded", "true");
       var cardFind = cardSearch.querySelector('[name="q"]');
       if (cardFind && cardFind.focus) cardFind.focus();
       return;
@@ -1856,6 +2037,8 @@
     if (cardCancel) {
       var cancelSearch = cardCancel.closest("[data-pipeline-card-search]");
       var cancelPanel = cardCancel.closest("[data-pipeline-cards-panel]");
+      var addAnchor = cancelPanel ? cancelPanel.querySelector("[data-pipeline-card-add]") : null;
+      if (addAnchor) addAnchor.setAttribute("aria-expanded", "false");
       if (cancelSearch) {
         cancelSearch.hidden = true;
         var cancelInput = cancelSearch.querySelector('[name="q"]');
@@ -1866,13 +2049,21 @@
           cancelResults.hidden = true;
         }
       }
-      var addAnchor = cancelPanel ? cancelPanel.querySelector("[data-pipeline-card-add]") : null;
       if (addAnchor && addAnchor.focus) addAnchor.focus();
       return;
     }
     var cardRemove = target.closest("[data-pipeline-card-remove]");
     if (cardRemove) {
       removeCard(cardRemove);
+      return;
+    }
+    var cardMove = target.closest("[data-pipeline-card-move]");
+    if (cardMove) {
+      var moveCards = cardMove.closest("[data-pipeline-cards]");
+      var movingCard = cardMove.closest("[data-pipeline-card]");
+      if (moveCards && movingCard) {
+        moveCard(moveCards, movingCard, cardMove.getAttribute("data-pipeline-card-move") === "up" ? -1 : 1, cardMove);
+      }
       return;
     }
     var cardPick = target.closest("[data-pipeline-card-pick]");

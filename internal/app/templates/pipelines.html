@@ -436,54 +436,13 @@
         </section>
         {{end}}
       {{end}}
+        {{if not .Selected.ID}}
         <section class="l-panel pipeline-editor">
-          <div class="pipeline-editor-head"><div><p class="pipeline-eyebrow">Production job</p>
-            <h2>{{if .Selected.ID}}Final products{{else}}New job{{end}}</h2>
+          <div class="pipeline-editor-head"><div><p class="pipeline-eyebrow">New production job</p>
+            <h2>New job</h2>
             <p class="muted">Choose one or more products and set the runs for each line.</p></div>
-            {{if .Selected.ID}}<a class="btn btn-quiet" href="/industry/pipelines/?job={{.Selected.ID}}&amp;preview=1&amp;view={{if eq .View "breakdown"}}breakdown{{else}}plan{{end}}">Preview reapplying defaults</a>{{end}}
           </div>
-          {{with .Preview}}
-          <div class="pipeline-preview" role="group" aria-label="Reapply copied defaults">
-            <h3>Reapply copied defaults</h3>
-            <p class="muted">Nothing is saved until you confirm. Rows are the copied settings this job would take.</p>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
-              <tbody>{{range .Before}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
-            </table></div>
-            <h4>After</h4>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
-              <tbody>{{range .After}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
-            </table></div>
-            {{if .Preserved}}
-            <div class="pipeline-preview-keep">
-              <h4>Kept unless you clear them</h4>
-              <ul>{{range .Preserved}}<li>{{.}}</li>{{end}}</ul>
-            </div>
-            {{end}}
-            <p class="muted">Reapplying copies the settings above onto this job. Your manual overrides and Make or Buy choices stay as they are unless you tick the box; target splits and every progress mark are never touched. Reaction routes and scrap efficiency are account settings: every job already reads the current ones.</p>
-            <form method="post" class="pipeline-reapply" data-confirm="Reapply the saved default settings to this job?">
-              <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
-              <input type="hidden" name="view" value="{{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">
-              <input type="hidden" name="action" value="reapply"><input type="hidden" name="token" value="{{.Token}}">
-              <label><input type="checkbox" name="clear_overrides" value="1"> Clear this job's overrides and Make or Buy choices too</label>
-              <button class="btn">Reapply defaults</button>
-              <a class="btn btn-quiet" href="/industry/pipelines/?job={{$.Selected.ID}}&amp;view={{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">Cancel</a>
-            </form>
-          </div>
-          {{end}}
+          {{template "pipeline-reapply-preview" .}}
           <form method="get" class="pipeline-search" data-pipeline-search>
             {{if .Selected.ID}}<input type="hidden" name="job" value="{{.Selected.ID}}"><input type="hidden" name="edit" value="1">{{else}}<input type="hidden" name="new" value="1">{{end}}
             <label for="pipeline-find">Find a product</label>
@@ -579,11 +538,8 @@
             <noscript><p class="muted">Reordering needs JavaScript. Without it, remove a target and add it again at the end.</p></noscript>
             <div class="pipeline-actions"><button class="btn" name="action" value="{{if .Selected.ID}}update{{else}}create{{end}}">{{if .Selected.ID}}Save changes{{else}}Create job{{end}}</button></div>
           </form>
-          {{if .Selected.ID}}<form method="post" class="pipeline-delete" data-confirm="Delete {{.Selected.Name}}? Its {{len .Selected.Targets}} saved {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}} and every progress mark you set on it are removed, and anything this job reserves is released to the jobs below it.">
-            <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}">
-            <button class="btn btn-quiet btn-danger" name="action" value="delete">Delete job</button>
-          </form>{{end}}
         </section>
+        {{end}}
     </section>
   </div>
 </div>
@@ -912,59 +868,114 @@
 {{end}}
 {{end}}
 
-{{/* Compact editable target product cards above the selected job's views.
-     The one form posts every target in card order through the existing
-     update action, so the advanced recipe, site, decryptor, origin and
-     science controls stay authoritative in the job editor below. Hidden
-     fields carry each card's advanced settings; runs and lines save
-     together, and remove/add work client-side through the same action. */}}
+{{/* Compact target product cards are the selected job's single source of
+     target inputs: runs/lines, ME/TE overrides, eligible site and decryptor
+     menus, advanced invention/recipe choices, reorder, remove and add. The
+     card form posts the whole job through the existing update action; new
+     jobs keep the legacy search and manual-entry editor below. */}}
+{{define "pipeline-reapply-preview"}}
+{{with .Preview}}
+          <div class="pipeline-preview" role="group" aria-label="Reapply copied defaults">
+            <h3>Reapply copied defaults</h3>
+            <p class="muted">Nothing is saved until you confirm. Rows are the copied settings this job would take.</p>
+            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
+              <tbody>{{range .Before}}
+                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
+                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
+                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
+                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
+                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
+                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
+                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
+            </table></div>
+            <h4>After</h4>
+            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
+              <tbody>{{range .After}}
+                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
+                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
+                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
+                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
+                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
+                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
+                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
+            </table></div>
+            {{if .Preserved}}
+            <div class="pipeline-preview-keep">
+              <h4>Kept unless you clear them</h4>
+              <ul>{{range .Preserved}}<li>{{.}}</li>{{end}}</ul>
+            </div>
+            {{end}}
+            <p class="muted">Reapplying copies the settings above onto this job. Your manual overrides and Make or Buy choices stay as they are unless you tick the box; target splits and every progress mark are never touched. Reaction routes and scrap efficiency are account settings: every job already reads the current ones.</p>
+            <form method="post" class="pipeline-reapply" data-confirm="Reapply the saved default settings to this job?">
+              <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+              <input type="hidden" name="view" value="{{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">
+              <input type="hidden" name="action" value="reapply"><input type="hidden" name="token" value="{{.Token}}">
+              <label><input type="checkbox" name="clear_overrides" value="1"> Clear this job's overrides and Make or Buy choices too</label>
+              <button class="btn">Reapply defaults</button>
+              <a class="btn btn-quiet" href="/industry/pipelines/?job={{$.Selected.ID}}&amp;view={{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">Cancel</a>
+            </form>
+          </div>
+{{end}}
+{{end}}
+
 {{define "pipeline-target-cards"}}
 {{$root := .}}
 <section class="l-panel pipeline-cards-panel" data-pipeline-cards-panel aria-labelledby="pipeline-cards-title">
   <div class="pipeline-cards-head">
     <h3 id="pipeline-cards-title">Target products</h3>
-    <a class="btn btn-quiet" href="#pipeline-find" data-pipeline-card-add aria-controls="pipeline-card-search">+ Add product</a>
+    <span class="pipeline-cards-head-actions">
+      <a class="btn btn-quiet" href="/industry/pipelines/?job={{.Selected.ID}}&amp;preview=1&amp;view={{if eq .View "breakdown"}}breakdown{{else}}plan{{end}}" title="Preview reapplying saved copied defaults">Reapply defaults</a>
+      <button type="button" class="btn btn-quiet" data-pipeline-card-add aria-controls="pipeline-card-search" aria-expanded="false">+ Add product</button>
+    </span>
   </div>
   <form method="post" class="pipeline-cards-form" id="pipeline-cards-form" data-pipeline-save data-pipeline-cards-form data-pipeline-form-key="cards" action="/industry/pipelines/?job={{.Selected.ID}}&amp;view={{.View}}">
     <input type="hidden" name="revision" value="{{.Revision}}">
     <input type="hidden" name="job_id" value="{{.Selected.ID}}">
     <input type="hidden" name="view" value="{{.View}}">
-    <input type="hidden" name="name" value="{{.Name}}">
-    <input type="hidden" name="mode" value="{{.Mode}}">
     <input type="hidden" name="action" value="update">
     {{if eq .View "plan"}}<input type="hidden" name="group_mode" value="{{.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{.PlanSort}}">{{end}}
+    <details class="pipeline-job-settings" data-pipeline-job-settings data-pipeline-disclosure="job-settings">
+      <summary><span>Job settings</span><span class="pipeline-job-settings-value">{{.Name}} · {{if eq .Mode "build_new"}}Build new{{else}}Reach stock target{{end}}</span></summary>
+      <div class="pipeline-job-settings-fields">
+        <label>Job name<input id="pipeline-job-name" name="name" maxlength="80" required value="{{.Name}}" placeholder="e.g. Fleet hulls"></label>
+        <label>Final target<select id="pipeline-job-mode" name="mode"><option value="build_new" {{if eq .Mode "build_new"}}selected{{end}}>Build new</option><option value="stock_target" {{if eq .Mode "stock_target"}}selected{{end}}>Reach stock target</option></select></label>
+      </div>
+      <div class="pipeline-job-settings-actions">
+        <button type="submit" class="btn btn-quiet btn-danger" form="pipeline-delete-form" data-delete-job>Delete job</button>
+      </div>
+    </details>
     <div class="pipeline-cards" data-pipeline-cards>
       {{range $i, $target := .TargetRows}}{{if $target.ProductID}}
       {{$cardID := $target.ID}}{{if not $cardID}}{{$cardID = printf "draft-%d" $i}}{{end}}
       {{$name := $target.ProductName}}{{if not $name}}{{$name = "Product"}}{{end}}
       {{$kindLabel := $target.Kind}}{{if eq $target.Kind "blueprint"}}{{$kindLabel = "Blueprint"}}{{else if eq $target.Kind "reaction"}}{{$kindLabel = "Reaction"}}{{else if eq $target.Kind "planetary"}}{{$kindLabel = "Planetary"}}{{end}}
-      {{$facility := $target.FacilityID}}{{$facilityName := ""}}{{$facilityKnown := false}}{{range $root.Facilities}}{{if eq (printf "%d" .ID) $facility}}{{$facilityKnown = true}}{{$facilityName = .Name}}{{end}}{{end}}
-      {{$siteText := "Copied default"}}{{if eq $target.Kind "planetary"}}{{$siteText = "No site applies"}}{{else if eq $facility "0"}}{{$siteText = "Automatic"}}{{else if $facility}}{{if $facilityKnown}}{{$siteText = $facilityName}}{{else}}{{$siteText = "Saved site"}}{{end}}{{end}}
-      {{$decryptor := $target.Decryptor}}{{$decryptorName := ""}}{{$decryptorKnown := false}}{{range $root.Decryptors}}{{if eq (printf "%d" .TypeID) $decryptor}}{{$decryptorKnown = true}}{{$decryptorName = .Name}}{{end}}{{end}}
-      {{$decryptorText := "Copied default"}}{{if eq $decryptor "0"}}{{$decryptorText = "No decryptor"}}{{else if $decryptor}}{{if $decryptorKnown}}{{$decryptorText = $decryptorName}}{{else}}{{$decryptorText = "Unavailable decryptor"}}{{end}}{{end}}
+      {{$fixed := ne $target.Kind "blueprint"}}
+      {{$facility := $target.FacilityID}}
+      {{$siteKnown := false}}{{range $target.Card.Sites}}{{if eq (printf "%d" .ID) $facility}}{{$siteKnown = true}}{{end}}{{end}}
+      {{$siteName := $target.Card.SiteName}}{{if not $siteName}}{{range $target.Card.Sites}}{{if eq $facility (printf "%d" .ID)}}{{$siteName = .Name}}{{end}}{{end}}{{end}}
+      {{$siteText := "Saved site"}}{{if eq $target.Kind "planetary"}}{{$siteText = "No site applies"}}{{else if eq $facility "0"}}{{$siteText = "Automatic"}}{{if $siteName}}{{$siteText = printf "Automatic · %s" $siteName}}{{end}}{{else if not $facility}}{{$siteText = "Copied default"}}{{if $siteName}}{{$siteText = printf "Copied default · %s" $siteName}}{{end}}{{else if $siteName}}{{$siteText = $siteName}}{{end}}
+      {{$decryptor := $target.Decryptor}}
+      {{$decryptorKnown := false}}{{range $root.Decryptors}}{{if eq $decryptor (printf "%d" .TypeID)}}{{$decryptorKnown = true}}{{end}}{{end}}
+      {{$decryptorName := $target.Card.DecryptorName}}{{if not $decryptorName}}{{range $root.Decryptors}}{{if eq $decryptor (printf "%d" .TypeID)}}{{$decryptorName = .Name}}{{end}}{{end}}{{end}}
+      {{$decryptorText := "Saved decryptor"}}{{if eq $decryptor "0"}}{{$decryptorText = "No decryptor"}}{{else if not $decryptor}}{{$decryptorText = "Copied default"}}{{if $decryptorName}}{{$decryptorText = printf "Copied default · %s" $decryptorName}}{{end}}{{else if $decryptorName}}{{$decryptorText = $decryptorName}}{{end}}
+      {{$origin := $target.OriginID}}{{$originKnown := false}}{{range $target.Origins}}{{if eq $origin (printf "%d" .ID)}}{{$originKnown = true}}{{end}}{{end}}
       {{$remainder := 0}}{{range $root.Selected.Targets}}{{if and $target.ID (eq (printf "%d" .ID) $target.ID)}}{{$remainder = .RemainderRuns}}{{end}}{{end}}
-      <article class="pipeline-card" data-pipeline-card data-pipeline-card-id="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}" data-pipeline-card-product="{{$target.ProductID}}" data-pipeline-card-remainder="{{$remainder}}" aria-labelledby="pipeline-card-title-{{$cardID}}">
+      <article class="pipeline-card" {{if $target.ID}}id="pipeline-target-{{$target.ID}}"{{end}} data-pipeline-card data-pipeline-card-id="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}" data-pipeline-card-product="{{$target.ProductID}}" data-pipeline-card-remainder="{{$remainder}}" data-target-kind="{{$target.Kind}}" data-target-inventable="{{$target.Inventable}}" data-target-product="{{$target.ProductID}}" data-target-recipe="{{$target.RecipeID}}" aria-labelledby="pipeline-card-title-{{$cardID}}">
         <input type="hidden" name="target_id" value="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}">
-        <input type="hidden" name="product_id" value="{{$target.ProductID}}">
-        <input type="hidden" name="recipe_kind" value="{{$target.Kind}}">
-        <input type="hidden" name="recipe_id" value="{{$target.RecipeID}}">
-        <input type="hidden" name="target_me" value="{{$target.MaterialEfficiency}}">
-        <input type="hidden" name="target_te" value="{{$target.TimeEfficiency}}">
-        <input type="hidden" name="target_facility" value="{{$target.FacilityID}}">
-        <input type="hidden" name="target_decryptor" value="{{$target.Decryptor}}">
-        <input type="hidden" name="target_origin" value="{{$target.OriginID}}">
-        <input type="hidden" name="target_science_mode" value="{{$target.ScienceMode}}">
         <div class="pipeline-card-head">
           <img class="pipeline-card-icon" src="https://images.evetech.net/types/{{$target.ProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
           <div class="pipeline-card-heading">
             <h4 class="pipeline-card-name" id="pipeline-card-title-{{$cardID}}">{{$name}}</h4>
             {{if ne $target.Kind "blueprint"}}<span class="pipeline-card-kind">{{$kindLabel}}</span>{{end}}
           </div>
-          <a class="btn btn-quiet pipeline-card-settings" href="{{if ne $target.ID "0"}}#pipeline-target-{{$target.ID}}{{else}}#pipeline-targets{{end}}" data-pipeline-card-settings aria-label="Site, decryptor and settings for {{$name}}" title="Site, decryptor and settings"><span aria-hidden="true">⚙</span></a>
-          <button type="button" class="btn btn-quiet pipeline-card-remove" data-pipeline-card-remove aria-label="Remove {{$name}}" title="Remove {{$name}}">×</button>
+          <span class="pipeline-card-actions">
+            <button type="button" class="btn btn-quiet pipeline-card-move" data-pipeline-card-move="up" aria-label="Move {{$name}} earlier" title="Move earlier">↑</button>
+            <button type="button" class="btn btn-quiet pipeline-card-move" data-pipeline-card-move="down" aria-label="Move {{$name}} later" title="Move later">↓</button>
+            <button type="button" class="btn btn-quiet pipeline-card-remove" data-pipeline-card-remove aria-label="Remove {{$name}}" title="Remove {{$name}}">×</button>
+          </span>
         </div>
         <div class="pipeline-card-fields">
-          <label class="pipeline-card-field" for="pipeline-card-runs-{{$cardID}}">Runs / line
+          <label class="pipeline-card-field" for="pipeline-card-runs-{{$cardID}}">Runs/line
             <input id="pipeline-card-runs-{{$cardID}}" type="number" name="runs" min="1" step="1" value="{{$target.Runs}}" inputmode="numeric" data-pipeline-card-runs>
           </label>
           <label class="pipeline-card-field" for="pipeline-card-lines-{{$cardID}}">Lines
@@ -974,23 +985,79 @@
             <span>{{if eq $target.Kind "planetary"}}Total cycles{{else}}Total runs{{end}}</span>
             <strong data-pipeline-card-total>{{if gt ($target.TotalRunsWithRemainder $remainder) 0}}{{battleNum ($target.TotalRunsWithRemainder $remainder)}}{{else}}—{{end}}</strong>
           </div>
+          <label class="pipeline-card-field" for="pipeline-card-me-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>ME %
+            <input id="pipeline-card-me-{{$cardID}}" type="number" name="target_me" min="0" max="10" step="1" value="{{if $fixed}}{{else}}{{$target.MaterialEfficiency}}{{end}}" placeholder="{{if $target.Card.ME}}{{$target.Card.ME}}{{else}}—{{end}}" title="Material efficiency override; effective {{if $target.Card.ME}}{{$target.Card.ME}}{{else}}—{{end}}" aria-label="Material efficiency override for {{$name}}" inputmode="numeric">
+          </label>
+          <label class="pipeline-card-field" for="pipeline-card-te-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>TE %
+            <input id="pipeline-card-te-{{$cardID}}" type="number" name="target_te" min="0" max="20" step="1" value="{{if $fixed}}{{else}}{{$target.TimeEfficiency}}{{end}}" placeholder="{{if $target.Card.TE}}{{$target.Card.TE}}{{else}}—{{end}}" title="Time efficiency override; effective {{if $target.Card.TE}}{{$target.Card.TE}}{{else}}—{{end}}" aria-label="Time efficiency override for {{$name}}" inputmode="numeric">
+          </label>
+        </div>
+        <div class="pipeline-card-menus">
+          <label class="pipeline-card-menu" data-pipeline-card-menu="site" title="{{$siteText}}" {{if eq $target.Kind "planetary"}}hidden{{end}}>
+            <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
+              <img data-pipeline-card-menu-img {{if gt $target.Card.HullID 0}}src="https://images.evetech.net/types/{{$target.Card.HullID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
+              <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.HullID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M2.5 14V6.8L8 2l5.5 4.8V14M5.5 14v-3h5v3M5.5 8.2h5"/></svg>
+            </span>
+            <select id="pipeline-card-facility-{{$cardID}}" class="pipeline-card-menu-select" name="target_facility" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.HullID}}" data-initial-value="{{$facility}}" data-resolved-name="{{$target.Card.SiteName}}" data-pipeline-card-menu-label="Production site for {{$name}}" aria-label="Production site for {{$name}}: {{$siteText}}" title="{{$siteText}}">
+              <option value="" {{if eq $facility ""}}selected{{end}}>Copied default</option>
+              <option value="0" {{if eq $facility "0"}}selected{{end}}>Automatic</option>
+              {{if and $facility (ne $facility "0") (not $siteKnown)}}<option value="{{$facility}}" selected>{{if $siteName}}{{$siteName}}{{else}}Saved site{{end}}</option>{{end}}
+              {{range $target.Card.Sites}}<option value="{{.ID}}" data-hull-id="{{.HullID}}" {{if eq $facility (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          <label class="pipeline-card-menu" data-pipeline-card-menu="decryptor" data-target-decryptor title="{{$decryptorText}}" {{if not $target.Inventable}}hidden{{end}}>
+            <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
+              <img data-pipeline-card-menu-img {{if gt $target.Card.DecryptorID 0}}src="https://images.evetech.net/types/{{$target.Card.DecryptorID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
+              <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.DecryptorID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7M3.5 7h9v6.5h-9zM8 9.2v2.2"/></svg>
+            </span>
+            <select id="pipeline-card-decryptor-{{$cardID}}" class="pipeline-card-menu-select" name="target_decryptor" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.DecryptorID}}" data-initial-value="{{$decryptor}}" data-resolved-name="{{$target.Card.DecryptorName}}" data-pipeline-card-menu-label="Invention decryptor for {{$name}}" aria-label="Invention decryptor for {{$name}}: {{$decryptorText}}" title="{{$decryptorText}}">
+              <option value="" {{if eq $decryptor ""}}selected{{end}}>Copied default</option>
+              <option value="0" {{if eq $decryptor "0"}}selected{{end}}>No decryptor</option>
+              {{if and $decryptor (ne $decryptor "0") (not $decryptorKnown)}}<option value="{{$decryptor}}" selected>{{if $decryptorName}}{{$decryptorName}}{{else}}Unavailable decryptor{{end}}</option>{{end}}
+              {{range $root.Decryptors}}<option value="{{.TypeID}}" {{if eq $decryptor (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          <details class="pipeline-card-advanced" data-pipeline-disclosure="card-advanced:{{$cardID}}">
+            <summary>Advanced</summary>
+            <div class="pipeline-card-advanced-fields">
+              <label data-target-origin {{if not $target.Inventable}}hidden{{end}}>Invention origin
+                <select id="pipeline-card-origin-{{$cardID}}" name="target_origin">
+                  <option value="">Copied default</option>
+                  {{if and $origin (ne $origin "0") (not $originKnown)}}<option value="{{$origin}}" selected>Saved origin</option>{{end}}
+                  {{range $target.Origins}}<option value="{{.ID}}" data-can-copy="{{.CanCopy}}" {{if eq $origin (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+                </select>
+              </label>
+              <label data-target-science {{if not $target.Inventable}}hidden{{end}}>Science
+                <select id="pipeline-card-science-{{$cardID}}" name="target_science_mode">
+                  <option value="" {{if eq $target.ScienceMode ""}}selected{{end}}>Automatic (invent when unambiguous)</option>
+                  <option value="existing" {{if eq $target.ScienceMode "existing"}}selected{{end}}>Already have copies</option>
+                  <option value="invent" {{if eq $target.ScienceMode "invent"}}selected{{end}}>Invent from input BPC runs or relic</option>
+                  <option value="copy" {{if eq $target.ScienceMode "copy"}}selected{{end}}>Copy the source original, then invent</option>
+                </select>
+              </label>
+              <label>Product type ID<input id="pipeline-card-product-{{$cardID}}" type="number" name="product_id" min="1" value="{{$target.ProductID}}"></label>
+              <label>Recipe<select id="pipeline-card-kind-{{$cardID}}" name="recipe_kind"><option value="blueprint" {{if eq $target.Kind "blueprint"}}selected{{end}}>Blueprint</option><option value="reaction" {{if eq $target.Kind "reaction"}}selected{{end}}>Reaction</option><option value="planetary" {{if eq $target.Kind "planetary"}}selected{{end}}>Planetary</option></select></label>
+              <label>Recipe ID<input id="pipeline-card-recipe-{{$cardID}}" type="number" name="recipe_id" min="1" value="{{$target.RecipeID}}"></label>
+              <p class="muted pipeline-science-note" data-target-science-note hidden></p>
+              {{if $target.InventionSummary}}<p class="muted" data-target-invention-summary>{{$target.InventionSummary}}</p>{{end}}
+            </div>
+          </details>
         </div>
         {{if gt $remainder 0}}<p class="pipeline-card-split" data-pipeline-card-split>
           <span data-pipeline-card-split-text>Split {{$target.RunsSplit $remainder}} · {{battleNum ($target.TotalRunsWithRemainder $remainder)}} total</span>
           <span class="pipeline-card-split-note" data-pipeline-card-split-note>Changing runs or lines evens this split.</span>
         </p>{{end}}
-        <dl class="pipeline-card-meta">
-          <div><dt>Site</dt><dd>{{$siteText}}</dd></div>
-          {{if $target.Inventable}}<div><dt>Decryptor</dt><dd>{{$decryptorText}}</dd></div>{{end}}
-        </dl>
       </article>
       {{end}}{{end}}
     </div>
     <div class="pipeline-cards-foot">
       <button type="submit" class="btn" id="pipeline-cards-save" data-pipeline-cards-save>Save targets</button>
       <span class="pipeline-cards-status" data-pipeline-cards-status role="status" aria-live="polite"></span>
-      <noscript><span class="muted">Remove and quick add need JavaScript; use the job editor below for those.</span></noscript>
+      <noscript><span class="muted">Add, remove, reorder and the quick search need JavaScript; card fields save with the button.</span></noscript>
     </div>
+  </form>
+  <form method="post" class="pipeline-delete pipeline-delete-external" id="pipeline-delete-form" data-confirm="Delete {{.Selected.Name}}? Its {{len .Selected.Targets}} saved {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}} and every progress mark you set on it are removed, and anything this job reserves is released to the jobs below it.">
+    <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}">
   </form>
   <form method="get" class="pipeline-card-search" id="pipeline-card-search" data-pipeline-card-search hidden>
     <input type="hidden" name="job" value="{{.Selected.ID}}">
@@ -998,5 +1065,6 @@
     <div><input id="pipeline-card-find" name="q" type="search" minlength="2" maxlength="120" placeholder="Search product name" autocomplete="off"><button class="btn btn-quiet" type="submit">Search</button><button class="btn btn-quiet" type="button" data-pipeline-card-add-cancel>Cancel</button></div>
     <div class="pipeline-card-results" data-pipeline-card-results aria-live="polite" hidden></div>
   </form>
+  {{template "pipeline-reapply-preview" .}}
 </section>
 {{end}}

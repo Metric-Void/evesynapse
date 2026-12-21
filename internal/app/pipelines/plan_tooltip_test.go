@@ -335,11 +335,11 @@ func TestPlanManyJobsAllocationsAndConversionStayCompact(t *testing.T) {
 	if planStart < 0 {
 		t.Fatal("Plan panel missing")
 	}
-	editorStart := strings.Index(rendered[planStart:], `<section class="l-panel pipeline-editor">`)
-	if editorStart < 0 {
+	planEnd := strings.Index(rendered[planStart:], "</section>")
+	if planEnd < 0 {
 		t.Fatal("Plan panel end missing")
 	}
-	plan := rendered[planStart : planStart+editorStart]
+	plan := rendered[planStart : planStart+planEnd]
 
 	for _, gone := range []string{
 		"ESI job #", "job #", "installer", "Supply used", "pipeline-line-jobs",

@@ -29,6 +29,7 @@ class TextNode {
     this.tagName = "#TEXT";
     this._text = String(text);
     this.parentNode = null;
+    this.children = [];
   }
   get textContent() { return this._text; }
   set textContent(v) { this._text = String(v); }
@@ -286,6 +287,7 @@ function select(name, value, options) {
     option.value = String(entry[0]);
     option.textContent = entry[1];
     if (String(entry[0]) === String(value === undefined ? "" : value)) option.setAttribute("selected", "");
+    if (entry[2] !== undefined && entry[2] !== null && entry[2] !== "") option.setAttribute("data-hull-id", String(entry[2]));
     box.appendChild(option);
   });
   box.value = String(value === undefined ? "" : value);
@@ -387,34 +389,146 @@ function targetCard(opts) {
 function cardArticle(opts) {
   opts = opts || {};
   const cardID = opts.id || "draft";
-  const card = new El("article", {
+  const name = opts.name || "Product";
+  const kind = opts.kind || "blueprint";
+  const fixed = kind !== "blueprint";
+  const attrs = {
     class: "pipeline-card", "data-pipeline-card": "",
     "data-pipeline-card-id": opts.id || "",
     "data-pipeline-card-product": opts.product || "",
     "data-pipeline-card-remainder": String(opts.remainder || 0),
-  });
-  const hidden = {
-    target_id: field("target_id", opts.id || ""),
-    product_id: field("product_id", opts.product || ""),
-    recipe_kind: field("recipe_kind", opts.kind || "blueprint"),
-    recipe_id: field("recipe_id", opts.recipe || ""),
-    target_me: field("target_me", opts.me || ""),
-    target_te: field("target_te", opts.te || ""),
-    target_facility: field("target_facility", opts.facility || ""),
-    target_decryptor: field("target_decryptor", opts.decryptor || ""),
-    target_origin: field("target_origin", opts.origin || ""),
-    target_science_mode: field("target_science_mode", opts.scienceMode || ""),
+    "data-target-kind": kind,
+    "data-target-inventable": String(!!opts.inventable),
+    "data-target-product": opts.product || "",
+    "data-target-recipe": opts.recipe || "",
   };
-  Object.keys(hidden).forEach(function (name) { card.appendChild(hidden[name]); });
+  if (opts.id) attrs.id = "pipeline-target-" + opts.id;
+  const card = new El("article", attrs);
+  const targetId = field("target_id", opts.id || "");
+  card.appendChild(targetId);
+
+  const header = new El("div", { class: "pipeline-card-head" });
+  const heading = new El("div", { class: "pipeline-card-heading" });
+  const title = new El("h4", { class: "pipeline-card-name", id: "pipeline-card-title-" + cardID });
+  title.textContent = name;
+  heading.appendChild(title);
+  if (kind !== "blueprint") {
+    const pill = new El("span", { class: "pipeline-card-kind" });
+    pill.textContent = kind === "reaction" ? "Reaction" : "Planetary";
+    heading.appendChild(pill);
+  }
+  const actions = new El("span", { class: "pipeline-card-actions" });
+  const up = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-move", "data-pipeline-card-move": "up", "aria-label": "Move " + name + " earlier" });
+  const down = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-move", "data-pipeline-card-move": "down", "aria-label": "Move " + name + " later" });
+  const remove = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-remove", "data-pipeline-card-remove": "", "aria-label": "Remove " + name });
+  actions.append(up, down, remove);
+  header.append(heading, actions);
+
   const runs = field("runs", opts.runs || "1", { type: "number", id: "pipeline-card-runs-" + cardID, "data-pipeline-card-runs": "" });
   const lines = field("lines", opts.lines || "1", { type: "number", id: "pipeline-card-lines-" + cardID, "data-pipeline-card-lines": "" });
   const total = new El("strong", { "data-pipeline-card-total": "" });
   total.textContent = opts.total || "";
-  const remove = new El("button", {
-    type: "button", class: "btn btn-quiet pipeline-card-remove", "data-pipeline-card-remove": "",
-    "aria-label": "Remove " + (opts.name || "Product"),
+  const meInput = field("target_me", fixed ? "" : (opts.me || ""), {
+    type: "number", id: "pipeline-card-me-" + cardID,
+    placeholder: opts.mePlaceholder || "—", "aria-label": "Material efficiency override for " + name,
   });
-  card.append(runs, lines, total, remove);
+  const teInput = field("target_te", fixed ? "" : (opts.te || ""), {
+    type: "number", id: "pipeline-card-te-" + cardID,
+    placeholder: opts.tePlaceholder || "—", "aria-label": "Time efficiency override for " + name,
+  });
+  const meLabel = new El("label", { class: "pipeline-card-field", "data-target-efficiency": "", for: "pipeline-card-me-" + cardID });
+  meLabel.hidden = fixed;
+  meLabel.append(new TextNode("ME %"), meInput);
+  const teLabel = new El("label", { class: "pipeline-card-field", "data-target-efficiency": "", for: "pipeline-card-te-" + cardID });
+  teLabel.hidden = fixed;
+  teLabel.append(new TextNode("TE %"), teInput);
+  const fields = new El("div", { class: "pipeline-card-fields" });
+  fields.append(runs, lines, total, meLabel, teLabel);
+
+  const menus = new El("div", { class: "pipeline-card-menus" });
+  const siteMenu = new El("label", {
+    class: "pipeline-card-menu", "data-pipeline-card-menu": "site",
+    title: opts.siteText || "Copied default",
+  });
+  if (kind === "planetary") siteMenu.hidden = true;
+  const siteIcon = new El("span", { class: "pipeline-card-menu-icon", "data-pipeline-card-menu-icon": "" });
+  const siteImg = new El("img", { "data-pipeline-card-menu-img": "" });
+  if (Number(opts.hullID) > 0) {
+    siteImg.setAttribute("src", "https://images.evetech.net/types/" + opts.hullID + "/icon?size=32");
+    siteImg.hidden = false;
+  } else {
+    siteImg.hidden = true;
+  }
+  const siteFallback = new El("svg", { class: "pipeline-card-menu-fallback", "data-pipeline-card-menu-fallback": "" });
+  siteFallback.hidden = Number(opts.hullID) > 0;
+  siteIcon.append(siteImg, siteFallback);
+  const siteOptions = opts.siteOptions || [["", "Copied default"], ["0", "Automatic"], ["42", "Raitaru", 35825], ["43", "Azbel", 35826], ["44", "Unknown Site"]];
+  const facility = select("target_facility", opts.facility === undefined ? "" : opts.facility, siteOptions);
+  facility.setAttribute("id", "pipeline-card-facility-" + cardID);
+  facility.setAttribute("data-pipeline-card-menu-select", "");
+  facility.setAttribute("data-copied-icon", String(opts.hullID || 0));
+  facility.setAttribute("data-initial-value", opts.facility === undefined ? "" : String(opts.facility));
+  facility.setAttribute("data-resolved-name", opts.siteResolvedName || "");
+  facility.setAttribute("data-pipeline-card-menu-label", "Production site for " + name);
+  facility.setAttribute("title", opts.siteText || "Copied default");
+  siteMenu.append(siteIcon, facility);
+
+  const decryptorMenu = new El("label", {
+    class: "pipeline-card-menu", "data-pipeline-card-menu": "decryptor", "data-target-decryptor": "",
+    title: opts.decryptorText || "Copied default",
+  });
+  if (!opts.inventable) decryptorMenu.hidden = true;
+  const decryptorIcon = new El("span", { class: "pipeline-card-menu-icon", "data-pipeline-card-menu-icon": "" });
+  const decryptorImg = new El("img", { "data-pipeline-card-menu-img": "" });
+  if (Number(opts.decryptorID) > 0) {
+    decryptorImg.setAttribute("src", "https://images.evetech.net/types/" + opts.decryptorID + "/icon?size=32");
+    decryptorImg.hidden = false;
+  } else {
+    decryptorImg.hidden = true;
+  }
+  const decryptorFallback = new El("svg", { class: "pipeline-card-menu-fallback", "data-pipeline-card-menu-fallback": "" });
+  decryptorFallback.hidden = Number(opts.decryptorID) > 0;
+  decryptorIcon.append(decryptorImg, decryptorFallback);
+  const decryptorOptions = opts.decryptorOptions || [["", "Copied default"], ["0", "No decryptor"], ["34201", "Accelerant"]];
+  const decryptor = select("target_decryptor", opts.decryptor === undefined ? "" : opts.decryptor, decryptorOptions);
+  decryptor.setAttribute("id", "pipeline-card-decryptor-" + cardID);
+  decryptor.setAttribute("data-pipeline-card-menu-select", "");
+  decryptor.setAttribute("data-copied-icon", String(opts.decryptorID || 0));
+  decryptor.setAttribute("data-initial-value", opts.decryptor === undefined ? "" : String(opts.decryptor));
+  decryptor.setAttribute("data-resolved-name", opts.decryptorName || "");
+  decryptor.setAttribute("data-pipeline-card-menu-label", "Invention decryptor for " + name);
+  decryptor.setAttribute("title", opts.decryptorText || "Copied default");
+  decryptorMenu.append(decryptorIcon, decryptor);
+
+  const advanced = new El("details", { class: "pipeline-card-advanced", "data-pipeline-disclosure": "card-advanced:" + cardID });
+  const summary = new El("summary");
+  summary.textContent = "Advanced";
+  advanced.appendChild(summary);
+  const advFields = new El("div", { class: "pipeline-card-advanced-fields" });
+  const originLabel = new El("label", { "data-target-origin": "" });
+  originLabel.hidden = !opts.inventable;
+  const origin = select("target_origin", opts.origin || "", opts.originOptions || [["", "Copied default"], ["30752", "Intact Relic"]]);
+  origin.setAttribute("id", "pipeline-card-origin-" + cardID);
+  originLabel.append(new TextNode("Invention origin"), origin);
+  const scienceLabel = new El("label", { "data-target-science": "" });
+  scienceLabel.hidden = !opts.inventable;
+  const science = select("target_science_mode", opts.scienceMode || "", [
+    ["", "Automatic (invent when unambiguous)"],
+    ["existing", "Already have copies"],
+    ["invent", "Invent from input BPC runs or relic"],
+    ["copy", "Copy the source original, then invent"],
+  ]);
+  science.setAttribute("id", "pipeline-card-science-" + cardID);
+  scienceLabel.append(new TextNode("Science"), science);
+  const scienceNote = new El("p", { class: "muted pipeline-science-note", "data-target-science-note": "", hidden: "" });
+  const product = field("product_id", opts.product || "", { type: "number", id: "pipeline-card-product-" + cardID });
+  const recipeKind = select("recipe_kind", kind, [["blueprint", "Blueprint"], ["reaction", "Reaction"], ["planetary", "Planetary"]]);
+  recipeKind.setAttribute("id", "pipeline-card-kind-" + cardID);
+  const recipe = field("recipe_id", opts.recipe || "", { type: "number", id: "pipeline-card-recipe-" + cardID });
+  advFields.append(originLabel, scienceLabel, product, recipeKind, recipe, scienceNote);
+  advanced.appendChild(advFields);
+  menus.append(siteMenu, decryptorMenu, advanced);
+
   let split = null, splitText = null, splitNote = null;
   if (Number(opts.remainder) > 0) {
     split = new El("p", { class: "pipeline-card-split", "data-pipeline-card-split": "" });
@@ -423,16 +537,18 @@ function cardArticle(opts) {
     splitText.textContent = opts.splitText || "";
     splitNote.textContent = opts.splitNote || "Changing runs or lines evens this split.";
     split.append(splitText, splitNote);
-    card.appendChild(split);
   }
-  const settings = new El("a", {
-    class: "btn btn-quiet pipeline-card-settings",
-    href: opts.id ? "#pipeline-target-" + opts.id : "#pipeline-targets",
-    "data-pipeline-card-settings": "",
-  });
-  settings.textContent = "Settings";
-  card.appendChild(settings);
-  return { card: card, hidden: hidden, runs: runs, lines: lines, total: total, remove: remove, split: split, splitText: splitText, splitNote: splitNote, settings: settings };
+
+  card.append(header, fields, menus);
+  if (split) card.appendChild(split);
+
+  return {
+    card: card, targetId: targetId, runs: runs, lines: lines, total: total, me: meInput, te: teInput,
+    meLabel: meLabel, teLabel: teLabel, facility: facility, decryptor: decryptor,
+    origin: origin, science: science, scienceNote: scienceNote, product: product, kind: recipeKind, recipe: recipe,
+    siteMenu: siteMenu, siteImg: siteImg, siteFallback: siteFallback, decryptorMenu: decryptorMenu, decryptorImg: decryptorImg, decryptorFallback: decryptorFallback,
+    advanced: advanced, up: up, down: down, remove: remove, split: split, splitText: splitText, splitNote: splitNote,
+  };
 }
 
 function jobHeaderFixture(opts) {
@@ -472,21 +588,28 @@ function cardsPanelFixture(opts) {
   const jobID = opts.jobID || "1";
   const view = opts.view || "plan";
   const section = new El("section", { class: "l-panel pipeline-cards-panel", "data-pipeline-cards-panel": "" });
-  const add = new El("a", { class: "btn btn-quiet", href: "#pipeline-find", "data-pipeline-card-add": "", "aria-controls": "pipeline-card-search" });
+  const add = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-card-add": "", "aria-controls": "pipeline-card-search", "aria-expanded": "false" });
   add.textContent = "+ Add product";
   const form = new El("form", {
     method: "post", class: "pipeline-cards-form", id: "pipeline-cards-form",
     "data-pipeline-save": "", "data-pipeline-cards-form": "", "data-pipeline-form-key": "cards",
     action: "/industry/pipelines/?job=" + jobID + "&view=" + view,
   });
-  form.append(
-    field("revision", revision), field("job_id", jobID), field("view", view),
-    field("name", opts.name || "Fleet hulls"), field("mode", "build_new"), field("action", "update")
-  );
+  form.append(field("revision", revision), field("job_id", jobID), field("view", view), field("action", "update"));
   if (view === "plan") form.append(field("group_mode", "grouped"), field("plan_sort", ""));
+  const jobSettings = new El("details", { class: "pipeline-job-settings", "data-pipeline-job-settings": "", "data-pipeline-disclosure": "job-settings" });
+  const jobSummary = new El("summary");
+  jobSummary.textContent = "Job settings";
+  const jobName = field("name", opts.name || "Fleet hulls", { id: "pipeline-job-name", maxlength: "80" });
+  const jobMode = select("mode", opts.mode || "build_new", [["build_new", "Build new"], ["stock_target", "Reach stock target"]]);
+  jobMode.setAttribute("id", "pipeline-job-mode");
+  const jobFields = new El("div", { class: "pipeline-job-settings-fields" });
+  jobFields.append(jobName, jobMode);
+  jobSettings.append(jobSummary, jobFields);
+  form.appendChild(jobSettings);
   const grid = new El("div", { class: "pipeline-cards", "data-pipeline-cards": "" });
   const rows = opts.cards || [
-    { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true },
+    { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true, decryptorID: "34201", decryptor: "" },
     { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
   ];
   const cards = rows.map(function (row) {
@@ -516,6 +639,7 @@ function cardsPanelFixture(opts) {
   return {
     section: section, form: form, grid: grid, cards: cards, save: save, status: status,
     add: add, addCancel: cancel, search: search, input: input, searchButton: searchButton, searchResults: results,
+    jobSettings: jobSettings, jobName: jobName, jobMode: jobMode,
   };
 }
 
@@ -682,6 +806,7 @@ function buildPage(doc, opts) {
     cardAdd: cardsFixture.add, cardAddCancel: cardsFixture.addCancel, cardSearch: cardsFixture.search,
     cardSearchInput: cardsFixture.input, cardSearchButton: cardsFixture.searchButton,
     cardSearchResults: cardsFixture.searchResults,
+    jobSettings: cardsFixture.jobSettings, jobName: cardsFixture.jobName, jobMode: cardsFixture.jobMode,
     panel: panel, filter: filter, revision: revision, jobID: jobID,
   };
 
@@ -3580,8 +3705,8 @@ test("a Plan popup save syncs the bottom editor target row and defaults without 
     ],
   });
   const env = install({ next: next });
-  const editorRifter = document.querySelector('[id="pipeline-target-77"]');
-  const editorJaguar = document.querySelector('[id="pipeline-target-78"]');
+  const editorRifter = env.cards[0].row;
+  const editorJaguar = env.cards[1].row;
   assert.ok(editorRifter && editorJaguar, "the fixture renders both job editor target rows");
   const dirtyTE = editorRifter.querySelector('[name="target_te"]');
   dirtyTE.value = "3";
@@ -3670,6 +3795,7 @@ test("a card shows its remainder split, keeps it on other saves, and makes an ex
 
 test("the target card template renders the remainder split and the job summary fields", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   for (const needle of [
     '{{define "pipeline-profit-summary"}}', "{{.Cost}}", "{{.Value}}", "{{.Profit}}", "{{.Rate}}",
     "{{if .Loss}}", "{{.Missing}}", ".RemainderRuns", "TotalRunsWithRemainder", "RunsSplit",
@@ -3677,13 +3803,24 @@ test("the target card template renders the remainder split and the job summary f
     "data-pipeline-cards-panel", "data-pipeline-cards-form", "data-pipeline-card-remove",
     "pipeline-profit-help", "Before market taxes, freight, PI customs and BPC costs.",
     "{{if .Missing}}<p class=\"pipeline-profit-missing", "{{if .Cost}}{{.Cost}}{{else}}—{{end}}",
-    'aria-label="Site, decryptor and settings for {{$name}}"', "data-pipeline-card-settings",
+    'data-pipeline-card-menu="site"', 'data-pipeline-card-menu="decryptor"',
+    "data-pipeline-card-menu-select", "data-pipeline-card-menu-fallback", "data-pipeline-job-settings",
+    'placeholder="{{if $target.Card.ME}}', "Card.HullID", "Card.DecryptorID", "Card.Sites",
+    'data-hull-id="{{.HullID}}"', 'data-copied-icon="{{$target.Card.HullID}}"',
+    'form="pipeline-delete-form"', 'id="pipeline-delete-form"', "pipeline-delete-external", 'data-confirm="Delete ',
   ]) {
     assert.ok(template.includes(needle), "the page renders " + needle);
   }
+  for (const focusRule of [
+    ".pipeline-card-menu:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }",
+    ".pipeline-card-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
+    ".pipeline-job-settings > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;",
+    ".pipeline-card-advanced > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }",
+  ]) {
+    assert.ok(css.includes(focusRule), "icon and disclosure controls show a visible Tab focus ring: " + focusRule);
+  }
   assert.ok(!template.includes('Settings<span class="sr-only">'), "the card settings control does not leak screen-reader text");
-  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
-  assert.ok(css.includes(".pipeline-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));"),
+  assert.ok(css.includes(".pipeline-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.5rem), 1fr));"),
     "the cards lay out in a responsive grid");
   assert.ok(css.includes(".pipeline-card-split.is-changed"), "an explicit new split is visually called out");
 });
@@ -3770,4 +3907,275 @@ test("quick add searches from the cards panel and posts a new target through upd
   assert.ok(added, "the added product card is rendered");
   assert.equal(added.querySelector('[name="runs"]').focused, true, "focus lands on the new card's runs");
   assert.equal(document.querySelector("[data-pipeline-cards-status]").textContent, "Target added.");
+});
+
+test("card menus and overrides post site, decryptor, ME/TE, origin and science through update", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true, decryptorID: "34201" },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.me.getAttribute("placeholder"), "—", "ME placeholder comes from the effective value");
+  assert.equal(rifter.facility.closest("[data-pipeline-card-menu]").getAttribute("title"), "Raitaru");
+  assert.equal(rifter.decryptorImg.hidden, false, "the selected decryptor icon is shown");
+  assert.equal(rifter.decryptorFallback.hidden, true);
+
+  rifter.me.value = "8";
+  dispatch(rifter.me, "input");
+  rifter.te.value = "12";
+  dispatch(rifter.te, "input");
+  rifter.facility.value = "0";
+  dispatch(rifter.facility, "change");
+  assert.equal(env.cardStatus.textContent, "Unsaved changes");
+  assert.equal(rifter.facility.closest("[data-pipeline-card-menu]").getAttribute("title"), "Automatic");
+  assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic");
+  rifter.decryptor.value = "0";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorImg.hidden, true, "no decryptor shows the fallback icon, not the old decryptor icon");
+  assert.equal(rifter.decryptorFallback.hidden, false);
+  assert.equal(rifter.decryptor.closest("[data-pipeline-card-menu]").getAttribute("title"), "No decryptor");
+  rifter.advanced.open = true;
+  rifter.origin.value = "30752";
+  dispatch(rifter.origin, "change");
+  rifter.science.value = "invent";
+  dispatch(rifter.science, "change");
+  assert.equal(rifter.decryptor.closest("[data-pipeline-card-menu]").hidden, false, "inventing keeps the decryptor control");
+
+  dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "update");
+  assert.equal(posted.get("name"), "Fleet hulls", "job name comes from the compact job settings");
+  assert.equal(posted.get("mode"), "build_new", "job mode comes from the compact job settings");
+  assert.deepEqual(posted.getAll("target_id"), ["77", "78"]);
+  assert.deepEqual(posted.getAll("runs"), ["2", "1"]);
+  assert.deepEqual(posted.getAll("lines"), ["3", "1"]);
+  assert.deepEqual(posted.getAll("target_me"), ["8", ""]);
+  assert.deepEqual(posted.getAll("target_te"), ["12", ""]);
+  assert.deepEqual(posted.getAll("target_facility"), ["0", ""]);
+  assert.deepEqual(posted.getAll("target_decryptor"), ["0", ""]);
+  assert.deepEqual(posted.getAll("target_origin"), ["30752", ""]);
+  assert.deepEqual(posted.getAll("target_science_mode"), ["invent", ""]);
+  assert.deepEqual(posted.getAll("product_id"), ["587", "11400"]);
+  assert.deepEqual(posted.getAll("recipe_kind"), ["blueprint", "blueprint"]);
+  assert.deepEqual(posted.getAll("recipe_id"), ["691", "11401"]);
+});
+
+test("card select and job-setting drafts survive another save while undrafted settings refresh from the answer", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6",
+    cardsPanel: {
+      revision: "6", name: "Server renamed", mode: "build_new",
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "42", inventable: true, decryptor: "", origin: "", scienceMode: "" },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const env = install({
+    next: next,
+    cardsPanel: {
+      name: "Fleet hulls", mode: "build_new",
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "", inventable: true, decryptor: "", origin: "", scienceMode: "" },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  rifter.decryptor.value = "34201";
+  dispatch(rifter.decryptor, "change");
+  rifter.me.value = "7";
+  dispatch(rifter.me, "input");
+  rifter.origin.value = "30752";
+  dispatch(rifter.origin, "change");
+  env.jobName.value = "My draft job";
+  dispatch(env.jobName, "input");
+  env.jobMode.value = "stock_target";
+  dispatch(env.jobMode, "change");
+
+  const editor = tooltipEditorForm(env);
+  dispatch(editor.form, "submit", { submitter: editor.save });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const liveRifter = document.querySelector('[data-pipeline-card-id="77"]');
+  assert.equal(liveRifter.querySelector('[name="target_facility"]').value, "42",
+    "an undrafted site takes the fresh server value, never the stale one");
+  assert.equal(liveRifter.querySelector('[name="target_decryptor"]').value, "34201",
+    "the unsaved decryptor draft survives the AJAX refresh");
+  assert.equal(liveRifter.querySelector('[name="target_me"]').value, "7", "the unsaved ME draft survives");
+  assert.equal(liveRifter.querySelector('[name="target_origin"]').value, "30752", "the unsaved origin draft survives");
+  assert.equal(document.querySelector('[id="pipeline-job-name"]').value, "My draft job", "the unsaved job name survives");
+  assert.equal(document.querySelector('[id="pipeline-job-mode"]').value, "stock_target", "the unsaved job mode survives");
+  const decryptorMenu = liveRifter.querySelector('[data-pipeline-card-menu="decryptor"]');
+  assert.equal(decryptorMenu.getAttribute("title"), "Accelerant", "the refreshed card names the drafted selection");
+
+  const liveForm = document.querySelector("[data-pipeline-cards-form]");
+  dispatch(liveForm, "submit", { submitter: document.querySelector("[data-pipeline-cards-save]") });
+  const posted = bodyOf(env.net.requests[1]);
+  assert.equal(posted.get("name"), "My draft job");
+  assert.equal(posted.get("mode"), "stock_target");
+  assert.deepEqual(posted.getAll("target_facility"), ["42", ""], "the next card save posts the fresh site");
+  assert.deepEqual(posted.getAll("target_decryptor"), ["34201", ""]);
+  assert.deepEqual(posted.getAll("target_me"), ["7", ""]);
+  assert.deepEqual(posted.getAll("target_origin"), ["30752", ""]);
+});
+
+test("card reorder buttons move cards without saving and the next save posts the new order", function () {
+  const env = install();
+  assert.equal(env.cardItems[0].up.disabled, true, "the first card cannot move earlier");
+  assert.equal(env.cardItems[1].down.disabled, true, "the last card cannot move later");
+  dispatch(env.cardItems[0].down, "click");
+  assert.equal(env.net.requests.length, 0, "reordering is a draft until Save targets");
+  assert.equal(env.cardGrid.children[0], env.cardItems[1].card);
+  assert.equal(env.cardGrid.children[1], env.cardItems[0].card);
+  assert.equal(env.cardItems[1].up.disabled, true);
+  assert.equal(env.cardItems[0].down.disabled, true);
+  dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
+  const posted = bodyOf(env.net.requests[0]);
+  assert.deepEqual(posted.getAll("target_id"), ["78", "77"]);
+  assert.deepEqual(posted.getAll("runs"), ["1", "2"]);
+  assert.deepEqual(posted.getAll("lines"), ["1", "3"]);
+  assert.deepEqual(posted.getAll("product_id"), ["11400", "587"]);
+});
+
+test("the card template carries the single-source controls and keeps the new-job editor behind its condition", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  for (const needle of [
+    'name="target_facility"', 'name="target_decryptor"', 'name="target_me"', 'name="target_te"',
+    'name="target_origin"', 'name="target_science_mode"', 'name="recipe_kind"',
+    "data-pipeline-card-move", "data-pipeline-job-settings", 'class="pipeline-card-advanced"',
+    "pipeline-reapply-preview", "{{if not .Selected.ID}}", "New job", "Enter a target manually",
+  ]) {
+    assert.ok(template.includes(needle), "the page renders " + needle);
+  }
+  assert.ok(!template.includes("Card.HullID") || template.includes("pipeline-card-menu-fallback"),
+    "facility and decryptor icon menus carry a non-emoji SVG fallback");
+  assert.ok(css.includes(".pipeline-card-menu-select {") && css.includes("opacity: 0;"),
+    "the icon menus overlay a native select for keyboard and no-JS use");
+  assert.ok(css.includes(".pipeline-card-advanced[open] { flex: 1 1 100%; }"),
+    "advanced options expand within the compact card");
+});
+
+test("changing the site menu shows that option's structure icon and never leaves the old one behind", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "42", hullID: "35825", siteText: "Raitaru", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.siteImg.hidden, false);
+  assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32");
+  assert.equal(rifter.siteFallback.hidden, true);
+
+  rifter.facility.value = "43";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Azbel");
+  assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35826/icon?size=32",
+    "the chosen saved site uses its own hull type icon");
+  assert.equal(rifter.siteFallback.hidden, true);
+
+  rifter.facility.value = "44";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Unknown Site");
+  assert.equal(rifter.siteImg.hidden, true, "an option without hull metadata does not keep the previous structure icon");
+  assert.equal(rifter.siteFallback.hidden, false, "it shows the generic site icon until saved");
+
+  rifter.facility.value = "0";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic");
+  assert.equal(rifter.siteImg.hidden, false);
+  assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32",
+    "Automatic returns to the server-resolved structure icon");
+  assert.equal(rifter.siteFallback.hidden, true);
+
+  rifter.facility.value = "";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Copied default");
+  assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32");
+  assert.equal(rifter.siteFallback.hidden, true);
+});
+
+test("Delete job lives inside Job settings and submits its separate confirmed form", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const settingsStart = template.indexOf('class="pipeline-job-settings"');
+  const settingsEnd = template.indexOf("</details>", settingsStart);
+  const settings = template.slice(settingsStart, settingsEnd);
+  assert.ok(settings.includes('form="pipeline-delete-form"'), "the Delete job button sits in Job settings");
+  assert.ok(settings.includes(">Delete job</button>"));
+  const deleteForm = template.slice(template.indexOf('id="pipeline-delete-form"'));
+  const deleteFormEnd = deleteForm.indexOf("</form>");
+  const formMarkup = deleteForm.slice(0, deleteFormEnd);
+  assert.ok(formMarkup.includes("data-confirm=\"Delete "), "the separate delete form keeps its confirmation");
+  assert.ok(formMarkup.includes('name="revision"') && formMarkup.includes('name="job_id"'));
+  assert.ok(!formMarkup.includes("</button>"), "the external delete form has no button stacked under Save targets");
+  const cardsFormStart = template.indexOf('id="pipeline-cards-form"');
+  const cardsFormEnd = template.indexOf("</form>", cardsFormStart);
+  assert.ok(!template.slice(cardsFormStart, cardsFormEnd).includes('id="pipeline-delete-form"'),
+    "the delete form is not nested inside the card form");
+});
+
+test("unchanged copied and automatic menu selections keep the resolved facility and decryptor names", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "", siteResolvedName: "QA12 Jita Factory", hullID: "35825", inventable: true,
+          decryptor: "", decryptorName: "Accelerant Decryptor", decryptorID: "34201" },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Copied default · QA12 Jita Factory",
+    "the initial copied site names the resolved facility even when another site shares its hull");
+  assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Copied default · QA12 Jita Factory");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Copied default · Accelerant Decryptor",
+    "the inherited decryptor names the resolved decryptor");
+  assert.equal(rifter.decryptor.getAttribute("aria-label"), "Invention decryptor for Rifter: Copied default · Accelerant Decryptor");
+
+  rifter.facility.value = "0";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic",
+    "an unsaved switch to Automatic does not guess the resolved site");
+  assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic");
+  rifter.facility.value = "";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Copied default · QA12 Jita Factory",
+    "returning to the rendered default restores its resolved name");
+
+  rifter.decryptor.value = "34201";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant");
+  rifter.decryptor.value = "";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Copied default · Accelerant Decryptor");
+});
+
+test("an automatic site keeps its resolved facility name and icon on initial render", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "0", siteResolvedName: "Beta Raitaru", hullID: "35825", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic · Beta Raitaru");
+  assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic · Beta Raitaru");
+  assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32");
 });

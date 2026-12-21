@@ -347,13 +347,35 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 	}
 	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d", jobID))
 	if code != http.StatusOK || !strings.Contains(body, "Example product") || !strings.Contains(body, "<h3>Plan</h3>") ||
+		!strings.Contains(body, `<h2>Batch</h2>`) || strings.Contains(body, "<h2>New job</h2>") ||
 		strings.Contains(body, "Maximum depth") || strings.Contains(body, "data-pipeline-make") {
 		t.Fatalf("selected Plan %d %s", code, body)
 	}
-	for _, fragment := range []string{`Final products`, `name="runs"`, `name="lines"`, `/types/92001/icon?size=32`, `Save changes`} {
+	for _, fragment := range []string{
+		`data-pipeline-cards-panel`, `data-pipeline-cards-form`, `data-pipeline-card-product="92001"`,
+		`data-pipeline-cards-save`, `name="target_id"`, `name="product_id"`, `name="recipe_kind"`, `name="recipe_id"`,
+		`name="runs"`, `name="lines"`, `name="target_me"`, `name="target_te"`,
+		`name="target_facility"`, `name="target_decryptor"`,
+		`/types/92001/icon?size=32`,
+	} {
 		if !strings.Contains(body, fragment) {
-			t.Fatalf("selected editor missing %q", fragment)
+			t.Fatalf("selected target cards missing %q", fragment)
 		}
+	}
+	for _, field := range []string{`name="runs"`, `name="lines"`, `name="target_me"`, `name="target_te"`, `name="target_facility"`, `name="target_decryptor"`} {
+		if count := strings.Count(body, field); count != 1 {
+			t.Fatalf("selected job renders %s %d times, want one target card editor only", field, count)
+		}
+	}
+	for _, old := range []string{`<h2>Final products</h2>`, `Save changes`, `<section class="l-panel pipeline-editor">`} {
+		if strings.Contains(body, old) {
+			t.Fatalf("selected job still renders old bottom editor %q", old)
+		}
+	}
+	code, body = getPage(t, app, cookie, "/industry/pipelines/?new=1")
+	if code != http.StatusOK || !strings.Contains(body, "<h2>New job</h2>") || !strings.Contains(body, "Create job") ||
+		strings.Contains(body, `data-pipeline-cards-panel`) || !strings.Contains(body, `name="runs"`) {
+		t.Fatalf("new job editor %d %s", code, body)
 	}
 	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobID))
 	if code != http.StatusOK || !strings.Contains(body, "<h3>Breakdown</h3>") || !strings.Contains(body, "Example component") ||
@@ -395,7 +417,8 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 		}
 	}
 	edit := url.Values{"action": {"update"}, "revision": {"1"}, "job_id": {fmt.Sprint(jobID)}, "name": {"Changed"}, "mode": {"stock_target"},
-		"product_id": {"92001"}, "recipe_kind": {"blueprint"}, "recipe_id": {"91001"}, "runs": {"4"}, "lines": {"1"}, "target_me": {"10"}}
+		"product_id": {"92001"}, "recipe_kind": {"blueprint"}, "recipe_id": {"91001"}, "runs": {"4"}, "lines": {"1"},
+		"target_me": {"10"}, "target_te": {"20"}}
 	if code, body := postForm(t, app, cookie, "/industry/pipelines/", edit); code != http.StatusBadRequest || !strings.Contains(body, "queue changed") {
 		t.Fatalf("stale edit %d %s", code, body)
 	}
@@ -421,9 +444,10 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 	if !foundME {
 		t.Fatalf("target ME did not change material calculation: %+v", gross)
 	}
-	if _, jobs, err := (pipeline.Store{Pool: app.pool}).List(ctx, user.ID); err != nil || len(jobs) != 1 ||
-		jobs[0].Targets[0].MaterialEfficiency == nil || *jobs[0].Targets[0].MaterialEfficiency != 10 {
-		t.Fatalf("target ME was not saved: %+v %v", jobs, err)
+	if _, jobs, err := (pipeline.Store{Pool: app.pool}).List(ctx, user.ID); err != nil || len(jobs) != 1 || len(jobs[0].Targets) != 1 ||
+		jobs[0].Targets[0].MaterialEfficiency == nil || *jobs[0].Targets[0].MaterialEfficiency != 10 ||
+		jobs[0].Targets[0].TimeEfficiency == nil || *jobs[0].Targets[0].TimeEfficiency != 20 {
+		t.Fatalf("target ME/TE was not saved once: %+v %v", jobs, err)
 	}
 	otherCookie := sessionCookie(t, app, other.ID, 0, "")
 	if code, _ := getPage(t, app, otherCookie, fmt.Sprintf("/industry/pipelines/?job=%d", jobID)); code != http.StatusNotFound {
@@ -436,6 +460,84 @@ func TestPipelineEditorValidatesAndScopesQueue(t *testing.T) {
 	ownDelete := url.Values{"action": {"delete"}, "revision": {"6"}, "job_id": {fmt.Sprint(jobID)}}
 	if code, body := postForm(t, app, cookie, "/industry/pipelines/", ownDelete); code != http.StatusSeeOther {
 		t.Fatalf("delete %d %s", code, body)
+	}
+}
+
+func TestPipelineSelectedTargetCardsRoundTripSavesMEAndTEOnce(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &countingTransport{})
+	ctx := context.Background()
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,published) VALUES(91001,'Blueprint',1),(92001,'Card product',1),
+		(91002,'Component blueprint',1),(93001,'Component',1),(94001,'Raw material',1);
+		INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction) VALUES(91001,92001,2,false),(91002,93001,1,false);
+		INSERT INTO sde_blueprint_materials(blueprint_type_id,material_type_id,quantity) VALUES(91001,93001,4),(91002,94001,3)`); err != nil {
+		t.Fatal(err)
+	}
+	cookie := sessionCookie(t, app, user.ID, 0, "")
+	create := url.Values{
+		"action": {"create"}, "revision": {"1"}, "name": {"Card round trip"}, "mode": {"build_new"},
+		"product_id": {"92001"}, "recipe_kind": {"blueprint"}, "recipe_id": {"91001"},
+		"runs": {"2"}, "lines": {"3"}, "target_me": {"5"}, "target_te": {"7"},
+		"target_facility": {""}, "target_decryptor": {""}, "target_origin": {""}, "target_science_mode": {""},
+	}
+	if code, body := postForm(t, app, cookie, "/industry/pipelines/", create); code != http.StatusSeeOther {
+		t.Fatalf("create card job %d %s", code, body)
+	}
+	store := pipeline.Store{Pool: app.pool}
+	revision, jobs, err := store.List(ctx, user.ID)
+	if err != nil || len(jobs) != 1 || len(jobs[0].Targets) != 1 {
+		t.Fatalf("created card job revision=%d jobs=%+v err=%v", revision, jobs, err)
+	}
+	job := jobs[0]
+	target := job.Targets[0]
+	if target.MaterialEfficiency == nil || *target.MaterialEfficiency != 5 ||
+		target.TimeEfficiency == nil || *target.TimeEfficiency != 7 {
+		t.Fatalf("created target ME/TE = %+v", target)
+	}
+	code, body := getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d", job.ID))
+	if code != http.StatusOK || !strings.Contains(body, `data-pipeline-card-product="92001"`) ||
+		step3Hidden(body, "target_id") != fmt.Sprint(target.ID) || step3Hidden(body, "job_id") != fmt.Sprint(job.ID) ||
+		step3Hidden(body, "target_me") != "5" || step3Hidden(body, "target_te") != "7" ||
+		step3Hidden(body, "runs") != "2" || step3Hidden(body, "lines") != "3" {
+		t.Fatalf("selected target card controls %d %s", code, body)
+	}
+	for _, field := range []string{`name="runs"`, `name="lines"`, `name="target_me"`, `name="target_te"`, `name="target_facility"`, `name="target_decryptor"`} {
+		if count := strings.Count(body, field); count != 1 {
+			t.Fatalf("selected job renders %s %d times, want one target card editor only", field, count)
+		}
+	}
+	update := url.Values{
+		"action": {"update"}, "revision": {fmt.Sprint(revision)}, "job_id": {fmt.Sprint(job.ID)},
+		"view": {"plan"}, "name": {job.Name}, "mode": {job.Mode},
+		"target_id": {fmt.Sprint(target.ID)}, "product_id": {"92001"}, "recipe_kind": {"blueprint"}, "recipe_id": {"91001"},
+		"runs": {"4"}, "lines": {"2"}, "target_me": {"8"}, "target_te": {"12"},
+		"target_facility": {""}, "target_decryptor": {""}, "target_origin": {""}, "target_science_mode": {""},
+	}
+	if code, body := postForm(t, app, cookie, "/industry/pipelines/", update); code != http.StatusSeeOther {
+		t.Fatalf("update target card %d %s", code, body)
+	}
+	nextRevision, jobsAfter, err := store.List(ctx, user.ID)
+	if err != nil || nextRevision != revision+1 || len(jobsAfter) != 1 || len(jobsAfter[0].Targets) != 1 {
+		t.Fatalf("updated card job revision=%d jobs=%+v err=%v", nextRevision, jobsAfter, err)
+	}
+	saved := jobsAfter[0].Targets[0]
+	if saved.ID != target.ID || saved.ProductID != 92001 || saved.RunsPerLine != 4 || saved.Lines != 2 ||
+		saved.MaterialEfficiency == nil || *saved.MaterialEfficiency != 8 ||
+		saved.TimeEfficiency == nil || *saved.TimeEfficiency != 12 {
+		t.Fatalf("saved target after one card update = %+v", saved)
+	}
+	var targetCount int
+	if err := app.pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_targets WHERE job_id=$1`, job.ID).Scan(&targetCount); err != nil || targetCount != 1 {
+		t.Fatalf("target count after one card update = %d err=%v", targetCount, err)
+	}
+	code, body = getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d", job.ID))
+	if code != http.StatusOK || step3Hidden(body, "runs") != "4" || step3Hidden(body, "lines") != "2" ||
+		step3Hidden(body, "target_me") != "8" || step3Hidden(body, "target_te") != "12" ||
+		strings.Count(body, `data-pipeline-card-product=`) != 1 {
+		t.Fatalf("updated target card controls %d %s", code, body)
 	}
 }
 
