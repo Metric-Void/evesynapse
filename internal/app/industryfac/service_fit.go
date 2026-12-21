@@ -56,14 +56,31 @@ func ListServiceOptions(ctx context.Context, tx pgx.Tx, hullID int64) ([]Service
 // null sites, never verified evidence, and wormholes are not treated as null.
 // These facts describe assumptions, not observed or online services.
 func ServiceFitFacts(ctx context.Context, tx pgx.Tx, hullID int64, serviceIDs []int64, band string) (industryrules.ServiceFitHull, []industryrules.ServiceFitItem, error) {
+	return SessionFor(ctx, tx).serviceFitFacts(ctx, hullID, serviceIDs, band)
+}
+
+func (s *SelectionSession) serviceFitFacts(ctx context.Context, hullID int64, serviceIDs []int64, band string) (industryrules.ServiceFitHull, []industryrules.ServiceFitItem, error) {
 	var hull industryrules.ServiceFitHull
-	var slots float64
 	canonicalBand, bandOK := canonicalSecurityBand(band)
 	if hullID <= 0 || !bandOK {
 		return hull, nil, fmt.Errorf("invalid hull or security band")
 	}
 	band = canonicalBand
-	err := tx.QueryRow(ctx, `SELECT t.type_id,t.group_id,slots.value,cpu.value,power.value
+	key := serviceFitKey{hullID: hullID, band: band, services: joinInt64s(serviceIDs)}
+	if entry, ok := s.serviceFits[key]; ok {
+		clonedHull, clonedItems := cloneServiceFitItems(entry.hull, entry.items)
+		return clonedHull, clonedItems, entry.err
+	}
+	hull, items, err := s.computeServiceFitFacts(ctx, hullID, serviceIDs, band)
+	s.serviceFits[key] = serviceFitCacheEntry{hull: hull, items: items, err: err}
+	clonedHull, clonedItems := cloneServiceFitItems(hull, items)
+	return clonedHull, clonedItems, err
+}
+
+func (s *SelectionSession) computeServiceFitFacts(ctx context.Context, hullID int64, serviceIDs []int64, band string) (industryrules.ServiceFitHull, []industryrules.ServiceFitItem, error) {
+	var hull industryrules.ServiceFitHull
+	var slots float64
+	err := s.tx.QueryRow(ctx, `SELECT t.type_id,t.group_id,slots.value,cpu.value,power.value
 		FROM sde_types t JOIN sde_groups g ON g.group_id=t.group_id AND g.category_id=65
 		JOIN sde_type_attributes slots ON slots.type_id=t.type_id AND slots.attribute_id=2056
 		JOIN sde_type_attributes cpu ON cpu.type_id=t.type_id AND cpu.attribute_id=48
@@ -80,7 +97,7 @@ func ServiceFitFacts(ctx context.Context, tx pgx.Tx, hullID int64, serviceIDs []
 	if len(serviceIDs) == 0 {
 		return hull, nil, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT t.type_id,a.attribute_id,at.name,a.value FROM sde_types t
+	rows, err := s.tx.Query(ctx, `SELECT t.type_id,a.attribute_id,at.name,a.value FROM sde_types t
 		JOIN sde_groups g ON g.group_id=t.group_id AND g.category_id=66
 		JOIN sde_type_effects e ON e.type_id=t.type_id AND e.effect_id=6306
 		JOIN sde_type_attributes a ON a.type_id=t.type_id
@@ -190,13 +207,21 @@ func ServiceFitFacts(ctx context.Context, tx pgx.Tx, hullID int64, serviceIDs []
 // where the sovereignty upgrades are assumed present; the upgrade itself is
 // an assumption, not verified evidence and not valid in wormhole space.
 func ServiceRequiresSovereigntyUpgrade(ctx context.Context, tx pgx.Tx, serviceID int64) (bool, error) {
+	return SessionFor(ctx, tx).serviceRequiresSovereigntyUpgrade(ctx, serviceID)
+}
+
+func (s *SelectionSession) serviceRequiresSovereigntyUpgrade(ctx context.Context, serviceID int64) (bool, error) {
 	if serviceID <= 0 {
 		return false, fmt.Errorf("invalid service ID")
 	}
+	if entry, ok := s.sovereignties[serviceID]; ok {
+		return entry.required, entry.err
+	}
 	var required bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(
+	err := s.tx.QueryRow(ctx, `SELECT EXISTS(
 		SELECT 1 FROM sde_type_attributes
 		WHERE type_id=$1 AND attribute_id IN (1595,5688) AND value <> 0)`, serviceID).Scan(&required)
+	s.sovereignties[serviceID] = sovereigntyCacheEntry{required: required, err: err}
 	if err != nil {
 		return false, err
 	}

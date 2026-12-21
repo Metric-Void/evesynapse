@@ -184,10 +184,24 @@ func SearchRigOptions(ctx context.Context, tx pgx.Tx, hullID int64, term string)
 // ValidateExactRigFit validates stored SDE fitting facts in the caller's
 // transaction. It does not infer a fit from old tier-only facility settings.
 func ValidateExactRigFit(ctx context.Context, tx pgx.Tx, hullID int64, rigs []FittedRig) error {
+	return SessionFor(ctx, tx).validateExactRigFit(ctx, hullID, rigs)
+}
+
+func (s *SelectionSession) validateExactRigFit(ctx context.Context, hullID int64, rigs []FittedRig) error {
+	key := rigValidationKey{hullID: hullID, rigs: fittedRigKey(rigs)}
+	if entry, ok := s.rigValidations[key]; ok {
+		return entry.err
+	}
+	err := s.validateExactRigFitUncached(ctx, hullID, rigs)
+	s.rigValidations[key] = rigValidationCacheEntry{err: err}
+	return err
+}
+
+func (s *SelectionSession) validateExactRigFitUncached(ctx context.Context, hullID int64, rigs []FittedRig) error {
 	var hull industryrules.RigFitHull
 	var slots, hullSize float64
 	hull.TypeID = hullID
-	err := tx.QueryRow(ctx, `SELECT t.group_id,
+	err := s.tx.QueryRow(ctx, `SELECT t.group_id,
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1137),0),
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1547),0),
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1132),0)
@@ -207,7 +221,7 @@ func ValidateExactRigFit(ctx context.Context, tx pgx.Tx, hullID int64, rigs []Fi
 	for _, rig := range rigs {
 		ids = append(ids, rig.TypeID)
 	}
-	rows, err := tx.Query(ctx, `SELECT t.type_id,t.group_id,
+	rows, err := s.tx.Query(ctx, `SELECT t.type_id,t.group_id,
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1547),0),
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1153),0),
 		COALESCE((SELECT value FROM sde_type_attributes WHERE type_id=t.type_id AND attribute_id=1544),0)
@@ -239,7 +253,7 @@ func ValidateExactRigFit(ctx context.Context, tx pgx.Tx, hullID int64, rigs []Fi
 	if err != nil {
 		return err
 	}
-	rows, err = tx.Query(ctx, `SELECT a.type_id,at.name,a.value FROM sde_type_attributes a
+	rows, err = s.tx.Query(ctx, `SELECT a.type_id,at.name,a.value FROM sde_type_attributes a
 		JOIN sde_attribute_types at ON at.attribute_id=a.attribute_id
 		WHERE a.type_id=ANY($1::bigint[]) AND
 		(at.name LIKE 'canFitShipType%' OR at.name LIKE 'canFitShipGroup%' OR a.attribute_id=2431)`, ids)

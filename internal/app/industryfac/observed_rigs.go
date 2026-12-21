@@ -318,5 +318,5 @@ func resolveObservedExactFit(ctx context.Context, tx pgx.Tx, userID, structureID
 	default:
 		return ExactFactors{}, fmt.Errorf("observed structure has no supported exact fit")
 	}
-	return computeExactProductFactors(ctx, tx, wantActivity, hullID, systemID, security, rigs, productID)
+	return SessionFor(ctx, tx).computeExactProductFactors(ctx, wantActivity, hullID, systemID, security, rigs, productID)
 }

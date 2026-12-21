@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"evesynapse/internal/app/industryfac"
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/logging"
@@ -554,6 +555,11 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		return
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	// One request/transaction-local selection cache for the whole render:
+	// queue projections, Plan/Breakdown plans and site pickers share preloaded
+	// saved facilities, product classifications and SDE facts.
+	ctx = industryfac.WithSelectionSession(ctx, industryfac.NewSelectionSession(tx))
+	ctx = pipeline.WithRouteProductPrefetcher(ctx, prefetchPipelineRouteProducts)
 	revision, jobs, err := pipeline.ListJobs(ctx, tx, p.UserID(ctx))
 	if err != nil {
 		logging.Errorf("pipelines: load queue: %v", err)

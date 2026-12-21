@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"evesynapse/internal/industryrules"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -22,52 +23,43 @@ func CheckServiceProduct(ctx context.Context, tx pgx.Tx, serviceID, productID, a
 	if serviceID <= 0 || productID <= 0 || activityID <= 0 {
 		return ServiceCompatibility{}, fmt.Errorf("invalid service compatibility request")
 	}
-	var groupID, categoryID int64
-	err := tx.QueryRow(ctx, `SELECT t.group_id,g.category_id FROM sde_types t
-		JOIN sde_groups g ON g.group_id=t.group_id WHERE t.type_id=$1 AND t.published=1`, productID).
-		Scan(&groupID, &categoryID)
+	session := SessionFor(ctx, tx)
+	product, err := session.selectionProduct(ctx, productID)
 	if err != nil {
 		return ServiceCompatibility{}, fmt.Errorf("product data unavailable: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT l.line_id,d.member_kind,d.member_id
-		FROM sde_industry_installation_lines i
-		JOIN sde_industry_lines l ON l.line_id=i.line_id
-		LEFT JOIN sde_industry_line_details d ON d.line_id=l.line_id
-		WHERE i.type_id=$1 AND l.activity_id=$2
-		ORDER BY l.line_id,d.member_kind,d.member_id`, serviceID, activityID)
+	return session.checkServiceProductFor(ctx, serviceID, product, activityID)
+}
+
+func (s *SelectionSession) checkServiceProductFor(ctx context.Context, serviceID int64, product industryrules.Product, activityID int64) (ServiceCompatibility, error) {
+	if serviceID <= 0 || product.TypeID <= 0 || activityID <= 0 {
+		return ServiceCompatibility{}, fmt.Errorf("invalid service compatibility request")
+	}
+	details, err := s.serviceLineDetails(ctx, serviceID, activityID)
 	if err != nil {
 		return ServiceCompatibility{}, err
 	}
-	defer rows.Close()
+	groupID, categoryID := product.GroupID, product.CategoryID
 	type line struct{ matched, uncertain bool }
 	lines := map[int64]*line{}
 	var order []int64
-	for rows.Next() {
-		var id int64
-		var kind *string
-		var member *int64
-		if err := rows.Scan(&id, &kind, &member); err != nil {
-			return ServiceCompatibility{}, err
+	for _, detail := range details {
+		if lines[detail.lineID] == nil {
+			lines[detail.lineID] = &line{}
+			order = append(order, detail.lineID)
 		}
-		if lines[id] == nil {
-			lines[id] = &line{}
-			order = append(order, id)
-		}
-		if kind == nil || member == nil {
-			lines[id].uncertain = true
+		if detail.kind == nil || detail.member == nil {
+			lines[detail.lineID].uncertain = true
 			continue
 		}
-		switch *kind {
+		switch *detail.kind {
 		case "group":
-			lines[id].matched = lines[id].matched || *member == groupID
+			lines[detail.lineID].matched = lines[detail.lineID].matched || *detail.member == groupID
 		case "category":
-			lines[id].matched = lines[id].matched || *member == categoryID
+			lines[detail.lineID].matched = lines[detail.lineID].matched || *detail.member == categoryID
 		default:
-			lines[id].uncertain = true
+			lines[detail.lineID].uncertain = true
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return ServiceCompatibility{}, err
 	}
 	result := ServiceCompatibility{Unresolved: len(lines) == 0}
 	for _, id := range order {
@@ -79,4 +71,48 @@ func CheckServiceProduct(ctx context.Context, tx pgx.Tx, serviceID, productID, a
 		result.Unresolved = result.Unresolved || entry.uncertain
 	}
 	return result, nil
+}
+
+func (s *SelectionSession) serviceLineDetails(ctx context.Context, serviceID, activityID int64) ([]serviceLineDetail, error) {
+	key := serviceLineKey{serviceID: serviceID, activityID: activityID}
+	if entry, ok := s.serviceLines[key]; ok {
+		return entry.details, entry.err
+	}
+	rows, err := s.tx.Query(ctx, `SELECT l.line_id,d.member_kind,d.member_id
+		FROM sde_industry_installation_lines i
+		JOIN sde_industry_lines l ON l.line_id=i.line_id
+		LEFT JOIN sde_industry_line_details d ON d.line_id=l.line_id
+		WHERE i.type_id=$1 AND l.activity_id=$2
+		ORDER BY l.line_id,d.member_kind,d.member_id`, serviceID, activityID)
+	if err != nil {
+		s.serviceLines[key] = serviceLineCacheEntry{err: err}
+		return nil, err
+	}
+	defer rows.Close()
+	var details []serviceLineDetail
+	for rows.Next() {
+		var id int64
+		var kind *string
+		var member *int64
+		if err := rows.Scan(&id, &kind, &member); err != nil {
+			s.serviceLines[key] = serviceLineCacheEntry{err: err}
+			return nil, err
+		}
+		detail := serviceLineDetail{lineID: id}
+		if kind != nil {
+			value := *kind
+			detail.kind = &value
+		}
+		if member != nil {
+			value := *member
+			detail.member = &value
+		}
+		details = append(details, detail)
+	}
+	if err := rows.Err(); err != nil {
+		s.serviceLines[key] = serviceLineCacheEntry{err: err}
+		return nil, err
+	}
+	s.serviceLines[key] = serviceLineCacheEntry{details: details}
+	return details, nil
 }

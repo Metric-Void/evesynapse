@@ -214,8 +214,7 @@ func pinnedProductUnavailableSite(ctx context.Context, tx pgx.Tx, userID, explic
 		subject = "Copied blueprint facility"
 	}
 	site.ID = id
-	var name string
-	err := tx.QueryRow(ctx, `SELECT name FROM user_industry_facilities WHERE id=$1 AND user_id=$2`, id, userID).Scan(&name)
+	name, err := industryfac.SessionFor(ctx, tx).SavedFacilityName(ctx, userID, id)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return pipeline.Site{}, err
 	}
@@ -238,6 +237,51 @@ func missingProductClassification(ctx context.Context, tx pgx.Tx, userID int64, 
 	site := neutral
 	site.Explanation = "warning: product classification unavailable; base neutral factors apply; review product classification and assign a facility"
 	return site, nil
+}
+
+// prefetchPipelineRouteProducts batches product classification for the routes
+// discovered while loading one job definition. It only prefetches products for
+// activities where the account actually has saved candidates, preserving the
+// early no-candidate path that never touches product/SDE classification.
+func prefetchPipelineRouteProducts(ctx context.Context, tx pgx.Tx, userID int64, routes []pipeline.Route) error {
+	if userID <= 0 || len(routes) == 0 {
+		return nil
+	}
+	session := industryfac.SessionFor(ctx, tx)
+	ctx = industryfac.WithSelectionSession(ctx, session)
+	byActivity := map[string][]int64{}
+	for _, route := range routes {
+		var activity string
+		switch route.Kind {
+		case "blueprint":
+			activity = "manufacturing"
+		case "reaction":
+			activity = "reaction"
+		default:
+			continue
+		}
+		if route.ProductID <= 0 {
+			continue
+		}
+		byActivity[activity] = append(byActivity[activity], route.ProductID)
+	}
+	for _, activity := range []string{"manufacturing", "reaction"} {
+		productIDs := byActivity[activity]
+		if len(productIDs) == 0 {
+			continue
+		}
+		hasCandidates, err := session.HasSavedFacilityActivity(ctx, userID, activity)
+		if err != nil {
+			return err
+		}
+		if !hasCandidates {
+			continue
+		}
+		if err := session.PrefetchProducts(ctx, productIDs); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ResolveSite selects one saved facility for a pipeline route. Precedence is
@@ -265,33 +309,20 @@ func ResolveSite(ctx context.Context, tx pgx.Tx, userID int64, route pipeline.Ro
 		return pipeline.Site{}, fmt.Errorf("invalid route kind %q", route.Kind)
 	}
 
+	session := industryfac.SessionFor(ctx, tx)
+	ctx = industryfac.WithSelectionSession(ctx, session)
 	pinned := explicitID > 0 || copiedID > 0
 	if !pinned {
 		// Avoid product/SDE classification work when the account has no saved
 		// site configured for this activity at all.
-		var hasCandidates bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM user_industry_facilities WHERE user_id=$1 AND activity=$2)`,
-			userID, activity).Scan(&hasCandidates); err != nil {
+		hasCandidates, err := session.HasSavedFacilityActivity(ctx, userID, activity)
+		if err != nil {
 			return pipeline.Site{}, err
 		}
 		if !hasCandidates {
 			neutral.Explanation = assignFacilityReason
 			return neutral, nil
 		}
-	}
-
-	// Prevalidate product classification explicitly so a missing type/group is
-	// distinguished from a real SQL failure using pgx.ErrNoRows.
-	var groupID, categoryID int64
-	err := tx.QueryRow(ctx, `SELECT t.group_id,g.category_id FROM sde_types t
-		JOIN sde_groups g ON g.group_id=t.group_id
-		WHERE t.type_id=$1 AND t.published=1`, route.ProductID).Scan(&groupID, &categoryID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return missingProductClassification(ctx, tx, userID, explicitID, copiedID, neutral)
-		}
-		return pipeline.Site{}, err
 	}
 
 	sel, err := industryfac.SelectSavedFacility(ctx, tx, industryfac.FacilitySelectionRequest{
@@ -311,6 +342,12 @@ func ResolveSite(ctx context.Context, tx pgx.Tx, userID int64, route pipeline.Ro
 			site.Review = true
 			site.Explanation = siteReviewExplanation(sel, review)
 			return site, nil
+		}
+		// SelectSavedFacility loads product classification before any facility
+		// selection. A missing published type/group is wrapped pgx.ErrNoRows;
+		// distinguish it from real SQL failures to show review/neutral advice.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return missingProductClassification(ctx, tx, userID, explicitID, copiedID, neutral)
 		}
 		return pipeline.Site{}, err
 	}

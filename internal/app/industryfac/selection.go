@@ -211,45 +211,8 @@ func scanSavedSite(scan func(...any) error) (savedSite, error) {
 	return site, err
 }
 
-func loadSavedSite(ctx context.Context, tx pgx.Tx, userID, facilityID int64) (savedSite, error) {
-	row := tx.QueryRow(ctx, `SELECT `+savedSiteColumns+`
-		FROM user_industry_facilities f
-		LEFT JOIN sde_systems s ON s.system_id=f.system_id
-		WHERE f.user_id=$1 AND f.id=$2`, userID, facilityID)
-	return scanSavedSite(row.Scan)
-}
-
-func loadUserSavedSites(ctx context.Context, tx pgx.Tx, userID int64) ([]savedSite, error) {
-	rows, err := tx.Query(ctx, `SELECT `+savedSiteColumns+`
-		FROM user_industry_facilities f
-		LEFT JOIN sde_systems s ON s.system_id=f.system_id
-		WHERE f.user_id=$1
-		ORDER BY f.id`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var sites []savedSite
-	for rows.Next() {
-		site, err := scanSavedSite(rows.Scan)
-		if err != nil {
-			return nil, err
-		}
-		sites = append(sites, site)
-	}
-	return sites, rows.Err()
-}
-
 func loadSelectionProduct(ctx context.Context, tx pgx.Tx, productID int64) (industryrules.Product, error) {
-	var product industryrules.Product
-	err := tx.QueryRow(ctx, `SELECT t.type_id,t.group_id,g.category_id
-		FROM sde_types t JOIN sde_groups g ON g.group_id=t.group_id
-		WHERE t.type_id=$1 AND t.published=1`, productID).
-		Scan(&product.TypeID, &product.GroupID, &product.CategoryID)
-	if err != nil {
-		return industryrules.Product{}, err
-	}
-	return product, nil
+	return SessionFor(ctx, tx).selectionProduct(ctx, productID)
 }
 
 func savedSiteBand(site savedSite) (string, bool) {
@@ -267,13 +230,18 @@ func savedSiteBand(site savedSite) (string, bool) {
 // 1970 disallowInHighSec blocks high security; attribute 1074
 // disallowInEmpireSpace blocks high and low security. Null security and
 // wormhole space remain allowed.
-func hullSecurityRestriction(ctx context.Context, tx pgx.Tx, hullID int64, band string) (bool, string, error) {
+func (s *SelectionSession) hullSecurityRestriction(ctx context.Context, hullID int64, band string) (bool, string, error) {
 	if band != "high" && band != "low" {
 		return false, "", nil
 	}
-	rows, err := tx.Query(ctx, `SELECT attribute_id,value FROM sde_type_attributes
+	key := hullBandKey{hullID: hullID, band: band}
+	if entry, ok := s.hullRestrictions[key]; ok {
+		return entry.denied, entry.reason, entry.err
+	}
+	rows, err := s.tx.Query(ctx, `SELECT attribute_id,value FROM sde_type_attributes
 		WHERE type_id=$1 AND attribute_id IN (1970,1074) ORDER BY attribute_id`, hullID)
 	if err != nil {
+		s.hullRestrictions[key] = hullRestrictionCacheEntry{err: err}
 		return false, "", err
 	}
 	defer rows.Close()
@@ -282,10 +250,13 @@ func hullSecurityRestriction(ctx context.Context, tx pgx.Tx, hullID int64, band 
 		var attrID int64
 		var value float64
 		if err := rows.Scan(&attrID, &value); err != nil {
+			s.hullRestrictions[key] = hullRestrictionCacheEntry{err: err}
 			return false, "", err
 		}
 		if math.IsNaN(value) || math.IsInf(value, 0) {
-			return false, "", fmt.Errorf("invalid hull security restriction")
+			err := fmt.Errorf("invalid hull security restriction")
+			s.hullRestrictions[key] = hullRestrictionCacheEntry{err: err}
+			return false, "", err
 		}
 		if value == 0 {
 			continue
@@ -298,12 +269,15 @@ func hullSecurityRestriction(ctx context.Context, tx pgx.Tx, hullID int64, band 
 		}
 	}
 	if err := rows.Err(); err != nil {
+		s.hullRestrictions[key] = hullRestrictionCacheEntry{err: err}
 		return false, "", err
 	}
+	reason := ""
 	if denied {
-		return true, fmt.Sprintf("hull %s cannot operate in %s security space", HullName(hullID), bandLabel(band)), nil
+		reason = fmt.Sprintf("hull %s cannot operate in %s security space", HullName(hullID), bandLabel(band))
 	}
-	return false, "", nil
+	s.hullRestrictions[key] = hullRestrictionCacheEntry{denied: denied, reason: reason}
+	return denied, reason, nil
 }
 
 type siteEligibility struct {
@@ -329,7 +303,7 @@ func (e *siteEligibility) addReason(reason string, cause error) {
 // explicit resolution and automatic selection. forAuto enables the
 // eligible_for_auto filter; explicit and copied-blueprint sites ignore that
 // column because the user requested them directly.
-func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product industryrules.Product, activity string, activityID int64, forAuto bool) (siteEligibility, error) {
+func (s *SelectionSession) evaluateSavedSite(ctx context.Context, site savedSite, product industryrules.Product, activity string, activityID int64, forAuto bool) (siteEligibility, error) {
 	result := siteEligibility{}
 	if forAuto && !site.EligibleForAuto {
 		result.addReason("disabled for automatic selection", nil)
@@ -364,7 +338,7 @@ func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product i
 		if activity == "reaction" && band == string(reactionplan.High) {
 			result.addReason("reactions cannot run in high security space", reactionplan.ErrHighsec)
 		}
-		denied, reason, err := hullSecurityRestriction(ctx, tx, site.HullID, band)
+		denied, reason, err := s.hullSecurityRestriction(ctx, site.HullID, band)
 		if err != nil {
 			return result, err
 		}
@@ -376,14 +350,14 @@ func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product i
 	if site.ServiceFitMode != "assumed" {
 		result.addReason("service assumptions unavailable; service/product compatibility cannot be established", nil)
 	} else if bandKnown && hullSupported {
-		serviceIDs, serviceNames, err := loadSavedSiteServices(ctx, tx, site.FacilityID)
+		serviceIDs, serviceNames, err := s.siteServices(ctx, site)
 		if err != nil {
 			return result, err
 		}
 		if len(serviceIDs) == 0 {
 			result.addReason("no industry service is assumed at this facility", nil)
 		} else {
-			hullFacts, serviceFacts, fitErr := ServiceFitFacts(ctx, tx, site.HullID, serviceIDs, band)
+			hullFacts, serviceFacts, fitErr := s.serviceFitFacts(ctx, site.HullID, serviceIDs, band)
 			if fitErr != nil {
 				result.addReason("service fitting facts unavailable: "+fitErr.Error(), nil)
 			} else if err := industryrules.ValidateServiceFit(hullFacts, serviceFacts); err != nil {
@@ -392,7 +366,7 @@ func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product i
 				unresolved := false
 				found := false
 				for i, serviceID := range serviceIDs {
-					compat, err := CheckServiceProduct(ctx, tx, serviceID, product.TypeID, activityID)
+					compat, err := s.checkServiceProductFor(ctx, serviceID, product, activityID)
 					if err != nil {
 						return result, fmt.Errorf("service %d product compatibility: %w", serviceID, err)
 					}
@@ -404,7 +378,7 @@ func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product i
 						result.ServiceID = serviceID
 						result.ServiceName = serviceNames[i]
 						result.MatchingLines = append([]int64(nil), compat.MatchingLines...)
-						requiresSovereignty, err := ServiceRequiresSovereigntyUpgrade(ctx, tx, serviceID)
+						requiresSovereignty, err := s.serviceRequiresSovereigntyUpgrade(ctx, serviceID)
 						if err != nil {
 							return result, err
 						}
@@ -425,55 +399,12 @@ func evaluateSavedSite(ctx context.Context, tx pgx.Tx, site savedSite, product i
 	return result, nil
 }
 
-func loadSavedSiteServices(ctx context.Context, tx pgx.Tx, facilityID int64) ([]int64, []string, error) {
-	rows, err := tx.Query(ctx, `SELECT s.service_type_id,COALESCE(t.name,'')
-		FROM industry_facility_services s
-		LEFT JOIN sde_types t ON t.type_id=s.service_type_id
-		WHERE s.facility_id=$1 ORDER BY s.slot`, facilityID)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	var names []string
-	for rows.Next() {
-		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, nil, err
-		}
-		ids = append(ids, id)
-		names = append(names, name)
-	}
-	return ids, names, rows.Err()
-}
-
-func loadFacilityRigs(ctx context.Context, tx pgx.Tx, facilityID int64) ([]FacilityRigEvidence, error) {
-	rows, err := tx.Query(ctx, `SELECT r.slot,r.rig_type_id,COALESCE(t.name,'')
-		FROM industry_facility_rigs r
-		LEFT JOIN sde_types t ON t.type_id=r.rig_type_id
-		WHERE r.facility_id=$1 ORDER BY r.slot`, facilityID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var rigs []FacilityRigEvidence
-	for rows.Next() {
-		var rig FacilityRigEvidence
-		if err := rows.Scan(&rig.Slot, &rig.TypeID, &rig.Name); err != nil {
-			return nil, err
-		}
-		rigs = append(rigs, rig)
-	}
-	return rigs, rows.Err()
-}
-
-func resolveExactForSite(ctx context.Context, tx pgx.Tx, site savedSite, productID int64, activity string) (ExactFactors, error) {
+func (s *SelectionSession) resolveExactForSite(ctx context.Context, site savedSite, productID int64, activity string) (ExactFactors, error) {
 	switch activity {
 	case "manufacturing":
-		return ResolveExactManufacturing(ctx, tx, site.UserID, site.FacilityID, productID)
+		return s.resolveSavedExactFit(ctx, site.UserID, site.FacilityID, productID, "manufacturing")
 	case "reaction":
-		return ResolveExactReaction(ctx, tx, site.UserID, site.FacilityID, productID)
+		return s.resolveSavedExactFit(ctx, site.UserID, site.FacilityID, productID, "reaction")
 	default:
 		return ExactFactors{}, fmt.Errorf("unsupported activity")
 	}
@@ -488,19 +419,20 @@ func ResolveEligibleExact(ctx context.Context, tx pgx.Tx, userID, facilityID, pr
 	if userID <= 0 || facilityID <= 0 || productID <= 0 || !validSelectionActivity(activity) {
 		return ExactFactors{}, fmt.Errorf("invalid facility eligibility request")
 	}
+	session := SessionFor(ctx, tx)
 	activityID, _ := selectionActivityID(activity)
-	site, err := loadSavedSite(ctx, tx, userID, facilityID)
+	site, err := session.loadSavedSite(ctx, userID, facilityID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ExactFactors{}, &FacilityEligibilityError{FacilityID: facilityID, Reason: "facility unavailable or removed", Err: err}
 		}
 		return ExactFactors{}, err
 	}
-	product, err := loadSelectionProduct(ctx, tx, productID)
+	product, err := session.selectionProduct(ctx, productID)
 	if err != nil {
 		return ExactFactors{}, fmt.Errorf("product data unavailable: %w", err)
 	}
-	eval, err := evaluateSavedSite(ctx, tx, site, product, activity, activityID, false)
+	eval, err := session.evaluateSavedSite(ctx, site, product, activity, activityID, false)
 	if err != nil {
 		return ExactFactors{}, err
 	}
@@ -511,7 +443,7 @@ func ResolveEligibleExact(ctx context.Context, tx pgx.Tx, userID, facilityID, pr
 			Err:        eval.Cause,
 		}
 	}
-	factors, err := resolveExactForSite(ctx, tx, site, productID, activity)
+	factors, err := session.resolveExactForSite(ctx, site, productID, activity)
 	if err != nil {
 		return ExactFactors{}, &FacilityEligibilityError{
 			FacilityID: facilityID,
@@ -593,8 +525,8 @@ func rigApplicability(rigID int64, modifiers []industryrules.Modifier, product i
 	return len(dimensions) > 0, dimensions
 }
 
-func buildFacilityExplanation(ctx context.Context, tx pgx.Tx, source FacilitySelectionSource, site savedSite, product industryrules.Product, activity string, factors ExactFactors, eval siteEligibility) (FacilityExplanation, error) {
-	rigs, err := loadFacilityRigs(ctx, tx, site.FacilityID)
+func (s *SelectionSession) buildFacilityExplanation(ctx context.Context, source FacilitySelectionSource, site savedSite, product industryrules.Product, activity string, factors ExactFactors, eval siteEligibility) (FacilityExplanation, error) {
+	rigs, err := s.siteRigs(ctx, site)
 	if err != nil {
 		return FacilityExplanation{}, err
 	}
@@ -608,7 +540,7 @@ func buildFacilityExplanation(ctx context.Context, tx pgx.Tx, source FacilitySel
 	}
 	var modifiers []industryrules.Modifier
 	if len(rigIDs) > 0 {
-		modifiers, err = RigCatalog(ctx, tx, rigIDs, band)
+		modifiers, err = s.rigCatalog(ctx, rigIDs, band)
 		if err != nil {
 			return FacilityExplanation{}, err
 		}
@@ -618,7 +550,7 @@ func buildFacilityExplanation(ctx context.Context, tx pgx.Tx, source FacilitySel
 	}
 	requiresSovereignty := eval.ServiceRequiresSovereigntyUpgrade
 	if eval.ServiceID > 0 {
-		requiresSovereignty, err = ServiceRequiresSovereigntyUpgrade(ctx, tx, eval.ServiceID)
+		requiresSovereignty, err = s.serviceRequiresSovereigntyUpgrade(ctx, eval.ServiceID)
 		if err != nil {
 			return FacilityExplanation{}, err
 		}
@@ -696,29 +628,30 @@ func SelectSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySelectionRe
 		req.ExplicitFacilityID < 0 || req.BlueprintFacilityID < 0 {
 		return FacilitySelection{}, fmt.Errorf("invalid facility selection request")
 	}
-	product, err := loadSelectionProduct(ctx, tx, req.ProductID)
+	session := SessionFor(ctx, tx)
+	product, err := session.selectionProduct(ctx, req.ProductID)
 	if err != nil {
 		return FacilitySelection{}, fmt.Errorf("product data unavailable: %w", err)
 	}
 	activityID, _ := selectionActivityID(req.Activity)
 	switch {
 	case req.ExplicitFacilityID > 0:
-		return selectExplicitSavedFacility(ctx, tx, req, product, activityID, FacilitySourceExplicit, req.ExplicitFacilityID)
+		return session.selectExplicitSavedFacility(ctx, req, product, activityID, FacilitySourceExplicit, req.ExplicitFacilityID)
 	case req.BlueprintFacilityID > 0:
-		return selectExplicitSavedFacility(ctx, tx, req, product, activityID, FacilitySourceBlueprint, req.BlueprintFacilityID)
+		return session.selectExplicitSavedFacility(ctx, req, product, activityID, FacilitySourceBlueprint, req.BlueprintFacilityID)
 	default:
-		return selectAutomaticSavedFacility(ctx, tx, req, product, activityID)
+		return session.selectAutomaticSavedFacility(ctx, req, product, activityID)
 	}
 }
 
-func selectExplicitSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySelectionRequest, product industryrules.Product, activityID int64, source FacilitySelectionSource, facilityID int64) (FacilitySelection, error) {
+func (s *SelectionSession) selectExplicitSavedFacility(ctx context.Context, req FacilitySelectionRequest, product industryrules.Product, activityID int64, source FacilitySelectionSource, facilityID int64) (FacilitySelection, error) {
 	sel := FacilitySelection{
 		Status:     FacilityReviewRequired,
 		Source:     source,
 		FacilityID: facilityID,
 		Review:     true,
 	}
-	site, err := loadSavedSite(ctx, tx, req.UserID, facilityID)
+	site, err := s.loadSavedSite(ctx, req.UserID, facilityID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			reason := "requested facility is unavailable or was removed"
@@ -735,7 +668,7 @@ func selectExplicitSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySel
 	sel.HullID = site.HullID
 	sel.HullName = HullName(site.HullID)
 	sel.Band, _ = savedSiteBand(site)
-	eval, err := evaluateSavedSite(ctx, tx, site, product, req.Activity, activityID, false)
+	eval, err := s.evaluateSavedSite(ctx, site, product, req.Activity, activityID, false)
 	if err != nil {
 		return FacilitySelection{}, err
 	}
@@ -746,14 +679,14 @@ func selectExplicitSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySel
 		sel.Reason = reason
 		return sel, &ReviewRequiredError{Source: source, FacilityID: facilityID, Reason: reason, Err: eval.Cause}
 	}
-	exact, err := resolveExactForSite(ctx, tx, site, req.ProductID, req.Activity)
+	exact, err := s.resolveExactForSite(ctx, site, req.ProductID, req.Activity)
 	if err != nil {
 		reason := "exact product factors unavailable: " + err.Error()
 		sel.Reason = reason
 		sel.Candidates[0].Reasons = append(sel.Candidates[0].Reasons, reason)
 		return sel, &ReviewRequiredError{Source: source, FacilityID: facilityID, Reason: reason, Err: err}
 	}
-	explanation, err := buildFacilityExplanation(ctx, tx, source, site, product, req.Activity, exact, eval)
+	explanation, err := s.buildFacilityExplanation(ctx, source, site, product, req.Activity, exact, eval)
 	if err != nil {
 		return FacilitySelection{}, err
 	}
@@ -775,10 +708,17 @@ func selectExplicitSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySel
 	return sel, nil
 }
 
-func selectAutomaticSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySelectionRequest, product industryrules.Product, activityID int64) (FacilitySelection, error) {
-	sites, err := loadUserSavedSites(ctx, tx, req.UserID)
+func (s *SelectionSession) selectAutomaticSavedFacility(ctx context.Context, req FacilitySelectionRequest, product industryrules.Product, activityID int64) (FacilitySelection, error) {
+	sites, err := s.loadUserSavedSites(ctx, req.UserID)
 	if err != nil {
 		return FacilitySelection{}, err
+	}
+	// Preload every saved site's assumed services once so per-site evaluation
+	// and later picker checks do not repeat one query per facility.
+	if len(sites) > 0 {
+		if err := s.preloadServicesForSites(ctx, sites); err != nil {
+			return FacilitySelection{}, err
+		}
 	}
 	sel := FacilitySelection{
 		Status:  FacilityAssignRequired,
@@ -787,13 +727,13 @@ func selectAutomaticSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySe
 	}
 	var eligible []autoCandidate
 	for _, site := range sites {
-		eval, err := evaluateSavedSite(ctx, tx, site, product, req.Activity, activityID, true)
+		eval, err := s.evaluateSavedSite(ctx, site, product, req.Activity, activityID, true)
 		if err != nil {
 			return FacilitySelection{}, err
 		}
 		candidate := candidateFromEligibility(site, eval)
 		if eval.Eligible {
-			exact, factorErr := resolveExactForSite(ctx, tx, site, req.ProductID, req.Activity)
+			exact, factorErr := s.resolveExactForSite(ctx, site, req.ProductID, req.Activity)
 			if factorErr != nil {
 				candidate.Reasons = append(candidate.Reasons, "exact product factors unavailable: "+factorErr.Error())
 			} else {
@@ -817,7 +757,7 @@ func selectAutomaticSavedFacility(ctx context.Context, tx pgx.Tx, req FacilitySe
 			best = candidate
 		}
 	}
-	explanation, err := buildFacilityExplanation(ctx, tx, FacilitySourceAutomatic, best.site, product, req.Activity, best.exact, best.eval)
+	explanation, err := s.buildFacilityExplanation(ctx, FacilitySourceAutomatic, best.site, product, req.Activity, best.exact, best.eval)
 	if err != nil {
 		return FacilitySelection{}, err
 	}

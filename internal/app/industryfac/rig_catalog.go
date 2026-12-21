@@ -119,6 +119,10 @@ func classifyNeutralRigs(ctx context.Context, q RigFamilyQueryer, rigIDs []int64
 // security multipliers for exact fitted rig IDs. The transaction must provide
 // a consistent SDE snapshot; the result does not validate the fitting.
 func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]industryrules.Modifier, error) {
+	return SessionFor(ctx, tx).rigCatalog(ctx, rigIDs, band)
+}
+
+func (s *SelectionSession) rigCatalog(ctx context.Context, rigIDs []int64, band string) ([]industryrules.Modifier, error) {
 	canonical, ok := canonicalSecurityBand(band)
 	if !ok {
 		return nil, fmt.Errorf("unknown security band")
@@ -144,7 +148,22 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 	if len(rigIDs) == 0 {
 		return nil, nil
 	}
-	q := db.New(tx)
+	key := rigCatalogKey{band: canonical, rigs: joinInt64s(rigIDs)}
+	if entry, ok := s.rigCatalogs[key]; ok {
+		if entry.modifiers == nil {
+			return nil, entry.err
+		}
+		modifiers := make([]industryrules.Modifier, len(entry.modifiers))
+		copy(modifiers, entry.modifiers)
+		return modifiers, entry.err
+	}
+	modifiers, err := s.loadRigCatalog(ctx, rigIDs, securityAttr)
+	s.rigCatalogs[key] = rigCatalogCacheEntry{modifiers: modifiers, err: err}
+	return modifiers, err
+}
+
+func (s *SelectionSession) loadRigCatalog(ctx context.Context, rigIDs []int64, securityAttr int64) ([]industryrules.Modifier, error) {
+	q := db.New(s.tx)
 	sdeSources, err := q.ListSDEIndustryModifiersForTypes(ctx, rigIDs)
 	if err != nil {
 		return nil, err
@@ -153,31 +172,9 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 	if err != nil {
 		return nil, err
 	}
-	sdeFilters, err := q.ListSDEIndustryFilters(ctx)
+	filters, err := s.industryFilterMap(ctx, q)
 	if err != nil {
 		return nil, err
-	}
-	sdeMembers, err := q.ListSDEIndustryFilterMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	filters := make(map[int64]*industryrules.Filter, len(sdeFilters))
-	for _, f := range sdeFilters {
-		filters[f.FilterID] = &industryrules.Filter{Groups: map[int64]bool{}, Categories: map[int64]bool{}}
-	}
-	for _, member := range sdeMembers {
-		filter := filters[member.FilterID]
-		if filter == nil {
-			return nil, fmt.Errorf("industry filter member has no filter")
-		}
-		switch member.MemberKind {
-		case "group":
-			filter.Groups[member.MemberID] = true
-		case "category":
-			filter.Categories[member.MemberID] = true
-		default:
-			return nil, fmt.Errorf("unsupported industry filter member")
-		}
 	}
 	sources := make([]industryrules.Source, 0, len(sdeSources))
 	found := make(map[int64]bool)
@@ -197,7 +194,7 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 		// contributes no industry modifiers. Unknown effects or missing dogma
 		// facts fail closed; missing industry metadata (such as dropped
 		// modifier rows for a reactor rig) is never treated as neutral.
-		neutral, err := classifyNeutralRigs(ctx, tx, missing)
+		neutral, err := classifyNeutralRigs(ctx, s.tx, missing)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +211,7 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 			EffectID: e.EffectID, ModifyingAttr: e.ModifyingAttr, Function: e.Func, Operation: e.Operation, Percent: e.Value,
 		})
 	}
-	rows, err := tx.Query(ctx, `SELECT id, COALESCE(a.value, t.default_value)
+	rows, err := s.tx.Query(ctx, `SELECT id, COALESCE(a.value, t.default_value)
 		FROM unnest($1::bigint[]) AS id
 		JOIN sde_attribute_types t ON t.attribute_id=$2
 		LEFT JOIN sde_type_attributes a ON a.type_id=id AND a.attribute_id=t.attribute_id`, rigIDs, securityAttr)
@@ -237,4 +234,45 @@ func RigCatalog(ctx context.Context, tx pgx.Tx, rigIDs []int64, band string) ([]
 		return nil, err
 	}
 	return industryrules.ResolveDogma(sources, effects, filters, security)
+}
+
+func (s *SelectionSession) industryFilterMap(ctx context.Context, q *db.Queries) (map[int64]*industryrules.Filter, error) {
+	if s.industryFiltersLoaded {
+		return s.industryFilters, s.industryFiltersErr
+	}
+	sdeFilters, err := q.ListSDEIndustryFilters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sdeMembers, err := q.ListSDEIndustryFilterMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filters := make(map[int64]*industryrules.Filter, len(sdeFilters))
+	for _, f := range sdeFilters {
+		filters[f.FilterID] = &industryrules.Filter{Groups: map[int64]bool{}, Categories: map[int64]bool{}}
+	}
+	for _, member := range sdeMembers {
+		filter := filters[member.FilterID]
+		if filter == nil {
+			err := fmt.Errorf("industry filter member has no filter")
+			s.industryFiltersErr = err
+			s.industryFiltersLoaded = true
+			return nil, err
+		}
+		switch member.MemberKind {
+		case "group":
+			filter.Groups[member.MemberID] = true
+		case "category":
+			filter.Categories[member.MemberID] = true
+		default:
+			err := fmt.Errorf("unsupported industry filter member")
+			s.industryFiltersErr = err
+			s.industryFiltersLoaded = true
+			return nil, err
+		}
+	}
+	s.industryFilters = filters
+	s.industryFiltersLoaded = true
+	return filters, nil
 }

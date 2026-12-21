@@ -176,6 +176,36 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 	if err != nil {
 		return jobPlanSpec{}, err
 	}
+	var prefetchRoutes []Route
+	seenPrefetchProduct := map[int64]bool{}
+	addPrefetchRoute := func(route Route) {
+		if route.Kind != "blueprint" && route.Kind != "reaction" {
+			return
+		}
+		siteRoute := planRouteSiteRoute(route, discovery.unrefined[route])
+		if siteRoute.ProductID <= 0 || seenPrefetchProduct[siteRoute.ProductID] {
+			return
+		}
+		seenPrefetchProduct[siteRoute.ProductID] = true
+		prefetchRoutes = append(prefetchRoutes, siteRoute)
+	}
+	for _, route := range discovery.targetRoutes {
+		addPrefetchRoute(route)
+	}
+	for _, selection := range discovery.intermediate {
+		addPrefetchRoute(selection.route)
+	}
+	sort.Slice(prefetchRoutes, func(i, j int) bool {
+		if prefetchRoutes[i].ProductID != prefetchRoutes[j].ProductID {
+			return prefetchRoutes[i].ProductID < prefetchRoutes[j].ProductID
+		}
+		return prefetchRoutes[i].Kind < prefetchRoutes[j].Kind
+	})
+	if resolveSiteFn != nil {
+		if err := prefetchRouteProducts(ctx, tx, userID, prefetchRoutes); err != nil {
+			return jobPlanSpec{}, err
+		}
+	}
 	originIDs := make([]int64, 0)
 	originSeen := map[int64]bool{}
 	for route := range discovery.details {

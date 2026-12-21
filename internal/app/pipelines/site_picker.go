@@ -97,6 +97,7 @@ func loadSitePickerOptions(ctx context.Context, tx pgx.Tx, userID, productID int
 	if userID <= 0 || productID <= 0 || (activity != "manufacturing" && activity != "reaction") {
 		return nil, fmt.Errorf("invalid site option request")
 	}
+	ctx = industryfac.WithSelectionSession(ctx, industryfac.SessionFor(ctx, tx))
 	sel, err := industryfac.SelectSavedFacility(ctx, tx, industryfac.FacilitySelectionRequest{
 		UserID: userID, Activity: activity, ProductID: productID,
 	})

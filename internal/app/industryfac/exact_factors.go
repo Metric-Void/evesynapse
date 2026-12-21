@@ -44,8 +44,10 @@ func ResolveExactFit(ctx context.Context, tx pgx.Tx, req ExactFitRequest) (Exact
 	if saved == observed {
 		return ExactFactors{}, fmt.Errorf("invalid exact facility request")
 	}
+	session := SessionFor(ctx, tx)
+	ctx = WithSelectionSession(ctx, session)
 	if saved {
-		return resolveSavedExactFit(ctx, tx, req.UserID, req.SavedFacilityID, req.ProductID, req.Activity)
+		return session.resolveSavedExactFit(ctx, req.UserID, req.SavedFacilityID, req.ProductID, req.Activity)
 	}
 	return resolveObservedExactFit(ctx, tx, req.UserID, req.ObservedStructureID, req.ProductID, req.Activity)
 }
@@ -57,7 +59,7 @@ func ResolveExactManufacturing(ctx context.Context, tx pgx.Tx, userID, facilityI
 	if userID <= 0 || facilityID <= 0 || productID <= 0 {
 		return ExactFactors{}, fmt.Errorf("invalid facility request")
 	}
-	return resolveSavedExactFit(ctx, tx, userID, facilityID, productID, "manufacturing")
+	return SessionFor(ctx, tx).resolveSavedExactFit(ctx, userID, facilityID, productID, "manufacturing")
 }
 
 // ResolveExactReaction calculates product-specific reaction factors from a
@@ -66,38 +68,48 @@ func ResolveExactReaction(ctx context.Context, tx pgx.Tx, userID, facilityID, pr
 	if userID <= 0 || facilityID <= 0 || productID <= 0 {
 		return ExactFactors{}, fmt.Errorf("invalid reaction facility request")
 	}
-	return resolveSavedExactFit(ctx, tx, userID, facilityID, productID, "reaction")
+	return SessionFor(ctx, tx).resolveSavedExactFit(ctx, userID, facilityID, productID, "reaction")
 }
 
 // resolveSavedExactFit reads one owned saved facility, validates its exact
 // fit mode and hull, loads its rig slots, and delegates product computation
-// to the shared resolver.
-func resolveSavedExactFit(ctx context.Context, tx pgx.Tx, userID, facilityID, productID int64, wantActivity string) (ExactFactors, error) {
+// to the shared resolver. Results are cached for the request/transaction in
+// the SelectionSession so repeated product resolutions and the picker reuse
+// the same factor calculation.
+func (s *SelectionSession) resolveSavedExactFit(ctx context.Context, userID, facilityID, productID int64, wantActivity string) (ExactFactors, error) {
 	if userID <= 0 || facilityID <= 0 || productID <= 0 {
 		return ExactFactors{}, fmt.Errorf("invalid facility request")
 	}
-	var hullID, systemID int64
-	var security float64
-	var mode, activity string
-	err := tx.QueryRow(ctx, `SELECT f.hull_type_id,f.system_id,f.rig_fit_mode,f.activity,s.security
-		FROM user_industry_facilities f JOIN sde_systems s ON s.system_id=f.system_id
-		WHERE f.id=$1 AND f.user_id=$2`, facilityID, userID).
-		Scan(&hullID, &systemID, &mode, &activity, &security)
+	site, err := s.loadSavedSite(ctx, userID, facilityID)
 	if err != nil {
 		return ExactFactors{}, fmt.Errorf("facility unavailable: %w", err)
 	}
-	if wantActivity == "" {
-		wantActivity = activity
+	if !site.SystemKnown || site.SystemID <= 0 {
+		return ExactFactors{}, fmt.Errorf("facility unavailable: %w", pgx.ErrNoRows)
 	}
+	effectiveActivity := wantActivity
+	if effectiveActivity == "" {
+		effectiveActivity = site.Activity
+	}
+	key := exactFactorKey{userID: userID, facilityID: facilityID, productID: productID, activity: effectiveActivity}
+	if entry, ok := s.exactFactors[key]; ok {
+		return entry.exact, entry.err
+	}
+	exact, err := s.computeSavedExactFit(ctx, site, productID, effectiveActivity)
+	s.exactFactors[key] = exactFactorCacheEntry{exact: exact, err: err}
+	return exact, err
+}
+
+func (s *SelectionSession) computeSavedExactFit(ctx context.Context, site savedSite, productID int64, wantActivity string) (ExactFactors, error) {
 	switch wantActivity {
 	case "manufacturing":
-		if mode != "exact" || activity != "manufacturing" || !IsComplex(hullID) {
+		if site.RigFitMode != "exact" || site.Activity != "manufacturing" || !IsComplex(site.HullID) {
 			return ExactFactors{}, fmt.Errorf("facility has no supported exact manufacturing fit")
 		}
 	case "reaction":
-		band := string(reactionplan.BandOf(security, reactionplan.IsWormholeSystem(systemID)))
-		if mode != "exact" || activity != "reaction" ||
-			(hullID != reactionplan.AthanorTypeID && hullID != reactionplan.TataraTypeID) {
+		band := string(reactionplan.BandOf(site.Security, reactionplan.IsWormholeSystem(site.SystemID)))
+		if site.RigFitMode != "exact" || site.Activity != "reaction" ||
+			(site.HullID != reactionplan.AthanorTypeID && site.HullID != reactionplan.TataraTypeID) {
 			return ExactFactors{}, fmt.Errorf("facility has no supported exact reaction fit")
 		}
 		if band == "high" {
@@ -106,44 +118,18 @@ func resolveSavedExactFit(ctx context.Context, tx pgx.Tx, userID, facilityID, pr
 	default:
 		return ExactFactors{}, fmt.Errorf("facility has no supported exact fit")
 	}
-	rigs, err := loadSavedFacilityRigs(ctx, tx, facilityID)
+	rigs, err := s.siteFittedRigs(ctx, site)
 	if err != nil {
 		return ExactFactors{}, err
 	}
-	return computeExactProductFactors(ctx, tx, wantActivity, hullID, systemID, security, rigs, productID)
-}
-
-func loadSavedFacilityRigs(ctx context.Context, tx pgx.Tx, facilityID int64) ([]FittedRig, error) {
-	rows, err := tx.Query(ctx, `SELECT slot,rig_type_id FROM industry_facility_rigs WHERE facility_id=$1 ORDER BY slot`, facilityID)
-	if err != nil {
-		return nil, err
-	}
-	var rigs []FittedRig
-	for rows.Next() {
-		var rig FittedRig
-		if err = rows.Scan(&rig.Slot, &rig.TypeID); err != nil {
-			break
-		}
-		rigs = append(rigs, rig)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	return rigs, nil
+	return s.computeExactProductFactors(ctx, wantActivity, site.HullID, site.SystemID, site.Security, rigs, productID)
 }
 
 // computeExactProductFactors is the one product factor calculation shared by
 // saved and observed exact fits. Callers supply an already authorized,
 // validated hull/system and rig slot list for the selected activity.
-func computeExactProductFactors(ctx context.Context, tx pgx.Tx, activity string, hullID, systemID int64, security float64, rigs []FittedRig, productID int64) (ExactFactors, error) {
-	var product industryrules.Product
-	err := tx.QueryRow(ctx, `SELECT t.type_id,t.group_id,g.category_id FROM sde_types t
-		JOIN sde_groups g ON g.group_id=t.group_id WHERE t.type_id=$1 AND t.published=1`, productID).
-		Scan(&product.TypeID, &product.GroupID, &product.CategoryID)
+func (s *SelectionSession) computeExactProductFactors(ctx context.Context, activity string, hullID, systemID int64, security float64, rigs []FittedRig, productID int64) (ExactFactors, error) {
+	product, err := s.selectionProduct(ctx, productID)
 	if err != nil {
 		if activity == "reaction" {
 			return ExactFactors{}, fmt.Errorf("reaction product data unavailable: %w", err)
@@ -153,17 +139,15 @@ func computeExactProductFactors(ctx context.Context, tx pgx.Tx, activity string,
 	var hull industryrules.Factors
 	switch activity {
 	case "manufacturing":
-		err = tx.QueryRow(ctx, `SELECT m.value,c.value,t.value FROM sde_type_attributes m
-			JOIN sde_type_attributes c ON c.type_id=m.type_id AND c.attribute_id=2601
-			JOIN sde_type_attributes t ON t.type_id=m.type_id AND t.attribute_id=2602
-			WHERE m.type_id=$1 AND m.attribute_id=2600`, hullID).Scan(&hull.Material, &hull.Cost, &hull.Time)
+		hull, err = s.manufacturingHullFactors(ctx, hullID)
 		if err != nil {
 			return ExactFactors{}, fmt.Errorf("hull bonus data unavailable: %w", err)
 		}
 	case "reaction":
 		hullTime := 1.0
 		if hullID == reactionplan.TataraTypeID {
-			if err := tx.QueryRow(ctx, `SELECT value FROM sde_type_attributes WHERE type_id=$1 AND attribute_id=2721`, hullID).Scan(&hullTime); err != nil {
+			hullTime, err = s.reactionHullTime(ctx, hullID)
+			if err != nil {
 				return ExactFactors{}, fmt.Errorf("refinery hull bonus data unavailable: %w", err)
 			}
 		}
@@ -171,7 +155,7 @@ func computeExactProductFactors(ctx context.Context, tx pgx.Tx, activity string,
 	default:
 		return ExactFactors{}, fmt.Errorf("unsupported exact activity")
 	}
-	if err := ValidateExactRigFit(ctx, tx, hullID, rigs); err != nil {
+	if err := s.validateExactRigFit(ctx, hullID, rigs); err != nil {
 		return ExactFactors{}, err
 	}
 	band := string(reactionplan.BandOf(security, reactionplan.IsWormholeSystem(systemID)))
@@ -179,7 +163,7 @@ func computeExactProductFactors(ctx context.Context, tx pgx.Tx, activity string,
 	for _, rig := range rigs {
 		ids = append(ids, rig.TypeID)
 	}
-	mods, err := RigCatalog(ctx, tx, ids, band)
+	mods, err := s.rigCatalog(ctx, ids, band)
 	if err != nil {
 		return ExactFactors{}, err
 	}
@@ -192,4 +176,27 @@ func computeExactProductFactors(ctx context.Context, tx pgx.Tx, activity string,
 		return ExactFactors{}, err
 	}
 	return ExactFactors{Factors: factors, Band: band}, nil
+}
+
+func (s *SelectionSession) manufacturingHullFactors(ctx context.Context, hullID int64) (industryrules.Factors, error) {
+	if entry, ok := s.manufacturingHull[hullID]; ok {
+		return entry.hull, entry.err
+	}
+	var hull industryrules.Factors
+	err := s.tx.QueryRow(ctx, `SELECT m.value,c.value,t.value FROM sde_type_attributes m
+		JOIN sde_type_attributes c ON c.type_id=m.type_id AND c.attribute_id=2601
+		JOIN sde_type_attributes t ON t.type_id=m.type_id AND t.attribute_id=2602
+		WHERE m.type_id=$1 AND m.attribute_id=2600`, hullID).Scan(&hull.Material, &hull.Cost, &hull.Time)
+	s.manufacturingHull[hullID] = hullFactorsCacheEntry{hull: hull, err: err}
+	return hull, err
+}
+
+func (s *SelectionSession) reactionHullTime(ctx context.Context, hullID int64) (float64, error) {
+	if entry, ok := s.reactionHull[hullID]; ok {
+		return entry.time, entry.err
+	}
+	var hullTime float64
+	err := s.tx.QueryRow(ctx, `SELECT value FROM sde_type_attributes WHERE type_id=$1 AND attribute_id=2721`, hullID).Scan(&hullTime)
+	s.reactionHull[hullID] = reactionHullCacheEntry{time: hullTime, err: err}
+	return hullTime, err
 }
