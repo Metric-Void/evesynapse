@@ -157,19 +157,52 @@ func TestPipelineStep4HTTPBlueprintsDefaultsAndBreakdown(t *testing.T) {
 	step4HTTPSeedJaguar(t, app)
 	cookie := sessionCookie(t, app, ownerID, 0, "")
 
-	// Canonical search -> selection add/edit/remove; old alias still works.
-	find := step4HTTPGet(t, app, cookie, "/industry/blueprints/?find=Rifter")
-	step4HTTPWantText(t, "blueprint search", find, "Rifter", "691")
-	add := step4HTTPGet(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=691")
-	step4HTTPWantText(t, "blueprint add", add, "Add defaults", "Rifter")
+	// Inline defaults page and JSON search replace the removed single edit
+	// forms; the legacy save/delete POST endpoints and alias still work.
+	searchJSON := getBlueprintDefaultsSearch(t, app, cookie, "Rifter")
+	if searchJSON.NewToken == "" || len(searchJSON.Matches) == 0 {
+		t.Fatalf("blueprint search = %+v", searchJSON)
+	}
+	var rifterMatch *blueprintDefaultsSearchMatch
+	for i := range searchJSON.Matches {
+		if searchJSON.Matches[i].RecipeID == 691 && searchJSON.Matches[i].Kind == "blueprint" {
+			rifterMatch = &searchJSON.Matches[i]
+		}
+	}
+	if rifterMatch == nil || rifterMatch.ProductID != 587 || rifterMatch.ProductName != "Rifter" ||
+		rifterMatch.RecipeName != "Rifter Blueprint" || rifterMatch.Saved || rifterMatch.Token != searchJSON.NewToken {
+		t.Fatalf("blueprint search Rifter = %+v", searchJSON)
+	}
+	defaultsPage := step4HTTPGet(t, app, cookie, "/industry/blueprints/")
+	step4HTTPWantText(t, "blueprint defaults page", defaultsPage,
+		"Blueprint and formula defaults", "No defaults yet", "All blueprints and formulas")
+	if !strings.Contains(defaultsPage, `name="action" value="batch"`) || !strings.Contains(defaultsPage, `name="find"`) {
+		t.Fatal("blueprint defaults page missing inline batch/search controls")
+	}
 	step4HTTPSaveDefault(t, app, cookie, 691, "buy", 10, 0, 5)
-	edit := step4HTTPGet(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=691")
-	step4HTTPWantText(t, "blueprint edit", edit, "Edit defaults", "Rifter")
-	step4HTTPWantText(t, "blueprint list", step4HTTPGet(t, app, cookie, "/industry/blueprints/"), "Buy", "10 / 0", "5")
+	defaultsPage = step4HTTPGet(t, app, cookie, "/industry/blueprints/")
+	row := blueprintDefaultsRowHTML(t, defaultsPage, "blueprint:691")
+	if blueprintDefaultsRowSelectedOption(t, row, "make") != "buy" ||
+		blueprintDefaultsRowFieldValue(t, row, "me") != "10" ||
+		blueprintDefaultsRowFieldValue(t, row, "te") != "0" ||
+		blueprintDefaultsRowFieldValue(t, row, "max_runs") != "5" ||
+		blueprintDefaultsRowFieldValue(t, row, "settings_token") == "" {
+		t.Fatalf("blueprint saved row = %s", row)
+	}
 	step4HTTPSaveDefault(t, app, cookie, 691, "make", 8, 4, 3)
-	step4HTTPWantText(t, "blueprint edited list", step4HTTPGet(t, app, cookie, "/industry/blueprints/"), "Make", "8 / 4", "3")
-	alias := step4HTTPGet(t, app, cookie, "/industry/pipelines/blueprints/?kind=blueprint&recipe=691")
-	step4HTTPWantText(t, "blueprint alias", alias, "Edit defaults", "Rifter")
+	defaultsPage = step4HTTPGet(t, app, cookie, "/industry/blueprints/")
+	row = blueprintDefaultsRowHTML(t, defaultsPage, "blueprint:691")
+	if blueprintDefaultsRowSelectedOption(t, row, "make") != "make" ||
+		blueprintDefaultsRowFieldValue(t, row, "me") != "8" ||
+		blueprintDefaultsRowFieldValue(t, row, "te") != "4" ||
+		blueprintDefaultsRowFieldValue(t, row, "max_runs") != "3" {
+		t.Fatalf("blueprint edited row = %s", row)
+	}
+	alias := step4HTTPGet(t, app, cookie, "/industry/pipelines/blueprints/")
+	if !strings.Contains(alias, `data-bp-key="blueprint:691"`) ||
+		!strings.Contains(alias, "Rifter Blueprint") {
+		t.Fatalf("blueprint alias missing inline row: %s", alias)
+	}
 	aliasForm := url.Values{
 		"action": {"save"}, "kind": {"blueprint"}, "recipe_id": {"691"},
 		"make": {"make"}, "me": {"8"}, "te": {"4"}, "max_runs": {"3"},
@@ -183,8 +216,14 @@ func TestPipelineStep4HTTPBlueprintsDefaultsAndBreakdown(t *testing.T) {
 	}); code != http.StatusSeeOther {
 		t.Fatalf("delete defaults: status %d body %s", code, body)
 	}
-	step4HTTPWantText(t, "blueprint removed", step4HTTPGet(t, app, cookie, "/industry/blueprints/"), "No saved defaults yet")
-	step4HTTPWantText(t, "blueprint removed selection", step4HTTPGet(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=691"), "Add defaults")
+	step4HTTPWantText(t, "blueprint removed", step4HTTPGet(t, app, cookie, "/industry/blueprints/"), "No defaults yet")
+	removedSearch := getBlueprintDefaultsSearch(t, app, cookie, "Rifter")
+	for _, match := range removedSearch.Matches {
+		if match.RecipeID == 691 && match.Kind == "blueprint" &&
+			(match.Saved || match.Token != removedSearch.NewToken) {
+			t.Fatalf("removed Rifter search match = %+v", match)
+		}
+	}
 
 	// New jobs copy defaults including search MaxRuns; changed settings leave old jobs.
 	step4HTTPSaveDefault(t, app, cookie, 691, "buy", 10, 0, 5)

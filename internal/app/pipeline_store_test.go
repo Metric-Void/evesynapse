@@ -621,12 +621,15 @@ func TestPipelineBlueprintSettingsPage(t *testing.T) {
 	if code, body := postForm(t, app, cookie, "/industry/blueprints/", form); code != http.StatusSeeOther {
 		t.Fatalf("save defaults %d %s", code, body)
 	}
-	code, body := getPage(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=91001")
-	if code != http.StatusOK || !strings.Contains(body, "Test facility") || !strings.Contains(body, "Edit defaults") {
+	code, body := getPage(t, app, cookie, "/industry/blueprints/")
+	if code != http.StatusOK {
 		t.Fatalf("defaults page %d %s", code, body)
 	}
-	if !strings.Contains(body, fmt.Sprintf(`value="%d" selected`, facility)) {
-		t.Fatalf("saved facility not selected: %s", body)
+	row := blueprintDefaultsRowHTML(t, body, "blueprint:91001")
+	if !strings.Contains(row, "Test facility") ||
+		!strings.Contains(row, fmt.Sprintf(`value="%d" selected`, facility)) ||
+		blueprintDefaultsRowFieldValue(t, row, "settings_token") == "" {
+		t.Fatalf("saved facility not selected in inline row: %s", row)
 	}
 	if code, body := postForm(t, app, cookie, "/industry/blueprints/", url.Values{
 		"action": {"delete"}, "kind": {"blueprint"}, "recipe_id": {"91001"},

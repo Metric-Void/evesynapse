@@ -2,9 +2,12 @@ package pipelines
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -24,8 +27,26 @@ type originOption struct {
 	CanCopy bool
 }
 
+const maxDefaultBatchRows = 1000
+
+// defaultEditRow is one saved rule shown in the staged editor table. Exact
+// recipe rows have Scope==""; scoped rule rows have Scope set to a key from
+// pipeline.BlueprintDefaultScopes().
+type defaultEditRow struct {
+	RecipeName  string
+	ProductName string
+	Scope       string
+	Token       string
+	Default     pipeline.BlueprintDefault
+	Inventable  bool
+	Origins     []originOption
+}
+
 type defaultsView struct {
 	module.ShellData
+	NewToken       string
+	Rows           []defaultEditRow
+	Scopes         []pipeline.BlueprintDefaultScope
 	Defaults       []pipeline.BlueprintDefault
 	Facilities     []db.UserIndustryFacility
 	Selected       pipeline.BlueprintDefault
@@ -247,15 +268,207 @@ func loadOriginCopyable(ctx context.Context, tx pgx.Tx, ids []int64) (map[int64]
 	return out, rows.Err()
 }
 
+type defaultSearchOrigin struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	CanCopy bool   `json:"can_copy"`
+}
+
+type defaultSearchMatch struct {
+	RecipeID    int64                 `json:"recipe_id"`
+	Kind        string                `json:"kind"`
+	ProductID   int64                 `json:"product_id"`
+	ProductName string                `json:"product_name"`
+	RecipeName  string                `json:"recipe_name"`
+	Inventable  bool                  `json:"inventable"`
+	Origins     []defaultSearchOrigin `json:"origins"`
+	Saved       bool                  `json:"saved"`
+	Token       string                `json:"token"`
+}
+
+type defaultSearchResponse struct {
+	Query    string               `json:"query"`
+	NewToken string               `json:"new_token"`
+	Matches  []defaultSearchMatch `json:"matches"`
+}
+
+func defaultRuleKey(kind string, recipeID int64) string {
+	return kind + "\x00" + strconv.FormatInt(recipeID, 10)
+}
+
+func defaultScopeMap() map[string]pipeline.BlueprintDefaultScope {
+	scopes := pipeline.BlueprintDefaultScopes()
+	out := make(map[string]pipeline.BlueprintDefaultScope, len(scopes))
+	for _, scope := range scopes {
+		if scope.Key != "" {
+			out[scope.Key] = scope
+		}
+	}
+	return out
+}
+
+// exactDefaultTokens reads the saved exact-recipe rules and returns their
+// per-recipe optimistic tokens keyed by kind and recipe ID.
+func (p page) exactDefaultTokens(ctx context.Context, user int64) (map[string]string, error) {
+	rules, err := p.store.ListBlueprintDefaultRules(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	tokens := make(map[string]string, len(rules))
+	for _, rule := range rules {
+		if rule.Scope != "" {
+			continue
+		}
+		d := rule.Default
+		token := rule.Token
+		if token == "" {
+			token = pipeline.BlueprintDefaultToken(&d)
+		}
+		tokens[defaultRuleKey(d.RecipeKind, d.RecipeID)] = token
+	}
+	return tokens, nil
+}
+
+// searchDefaultsJSON serves the stored published blueprint/formula search as
+// JSON for multi-add without a page reload. It never queries ESI.
+func (p page) searchDefaultsJSON(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := p.UserID(ctx)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, message string) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(struct {
+			Error string `json:"error"`
+		}{Error: message})
+	}
+	if user <= 0 {
+		fail(http.StatusUnauthorized, "Sign in required.")
+		return
+	}
+	term := strings.TrimSpace(r.URL.Query().Get("find"))
+	if len(term) < 2 || len(term) > 120 {
+		fail(http.StatusBadRequest, "Enter 2–120 characters.")
+		return
+	}
+	savedTokens, err := p.exactDefaultTokens(ctx, user)
+	if err != nil {
+		logging.Errorf("pipeline blueprint search tokens: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	tx, err := p.PGPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		logging.Errorf("pipeline blueprint search snapshot: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	found, err := searchBlueprintRecipes(ctx, tx, term)
+	if err != nil {
+		logging.Errorf("pipeline blueprint search: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	ids := make([]int64, 0, len(found))
+	for _, match := range found {
+		ids = append(ids, match.RecipeID)
+	}
+	display, err := loadRecipeDisplayInfo(ctx, tx, ids)
+	if err != nil {
+		logging.Errorf("pipeline blueprint search names: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	originRecipeIDs := make([]int64, 0)
+	for _, match := range found {
+		if match.Kind == "blueprint" && match.Inventable {
+			originRecipeIDs = append(originRecipeIDs, match.RecipeID)
+		}
+	}
+	originsByRecipe, err := loadOriginOptionsBatch(ctx, tx, originRecipeIDs)
+	if err != nil {
+		logging.Errorf("pipeline blueprint search origins: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("pipeline blueprint search commit: %v", err)
+		fail(http.StatusInternalServerError, "Could not search blueprints.")
+		return
+	}
+	newToken := pipeline.BlueprintDefaultToken(nil)
+	response := defaultSearchResponse{Query: term, NewToken: newToken, Matches: make([]defaultSearchMatch, 0, len(found))}
+	for _, match := range found {
+		info := display[match.RecipeID]
+		recipeName := strings.TrimSpace(info.RecipeName)
+		if recipeName == "" {
+			recipeName = recipeFallbackName(match.Kind, match.RecipeID)
+		}
+		productName := strings.TrimSpace(match.Name)
+		if productName == "" {
+			productName = strings.TrimSpace(info.ProductName)
+		}
+		if productName == "" {
+			productName = productFallbackName(info.ProductID)
+		}
+		origins := make([]defaultSearchOrigin, 0)
+		if match.Kind == "blueprint" && match.Inventable {
+			for _, origin := range originsByRecipe[match.RecipeID] {
+				origins = append(origins, defaultSearchOrigin{ID: origin.ID, Name: origin.Name, CanCopy: origin.CanCopy})
+			}
+		}
+		token, saved := savedTokens[defaultRuleKey(match.Kind, match.RecipeID)]
+		if !saved {
+			token = newToken
+		}
+		response.Matches = append(response.Matches, defaultSearchMatch{
+			RecipeID: match.RecipeID, Kind: match.Kind, ProductID: match.ProductID,
+			ProductName: productName, RecipeName: recipeName, Inventable: match.Inventable,
+			Origins: origins, Saved: saved, Token: token,
+		})
+	}
+	_ = json.NewEncoder(w).Encode(response)
+}
+
 func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice string, status int) {
 	ctx := r.Context()
 	user := p.UserID(ctx)
-	defaults, err := p.store.ListBlueprintDefaults(ctx, user)
+	query := r.URL.Query()
+	if strings.EqualFold(strings.TrimSpace(query.Get("format")), "json") {
+		p.searchDefaultsJSON(w, r)
+		return
+	}
+	if user <= 0 {
+		http.Error(w, "Sign in required.", http.StatusUnauthorized)
+		return
+	}
+	rules, err := p.store.ListBlueprintDefaultRules(ctx, user)
 	if err != nil {
 		logging.Errorf("pipeline blueprint settings: %v", err)
 		http.Error(w, "Could not load blueprint settings.", http.StatusInternalServerError)
 		return
 	}
+	defaults := make([]pipeline.BlueprintDefault, 0, len(rules))
+	exactTokens := make(map[string]string, len(rules))
+	for _, rule := range rules {
+		if rule.Scope != "" {
+			continue
+		}
+		d := rule.Default
+		defaults = append(defaults, d)
+		token := rule.Token
+		if token == "" {
+			token = pipeline.BlueprintDefaultToken(&d)
+		}
+		exactTokens[defaultRuleKey(d.RecipeKind, d.RecipeID)] = token
+	}
+	sort.SliceStable(defaults, func(i, j int) bool {
+		if defaults[i].RecipeKind != defaults[j].RecipeKind {
+			return defaults[i].RecipeKind < defaults[j].RecipeKind
+		}
+		return defaults[i].RecipeID < defaults[j].RecipeID
+	})
 	facilities, err := p.DB().ListUserIndustryFacilities(ctx, user)
 	if err != nil {
 		logging.Errorf("pipeline blueprint facilities: %v", err)
@@ -272,13 +485,14 @@ func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice stri
 
 	v := defaultsView{
 		ShellData: p.PageShell(ctx), Defaults: defaults, Facilities: facilities, Notice: notice,
+		NewToken:    pipeline.BlueprintDefaultToken(nil),
+		Scopes:      pipeline.BlueprintDefaultScopes(),
 		Selected:    pipeline.BlueprintDefault{RecipeKind: "blueprint", MakeProduct: true, MaxRunsPerLine: 1},
 		RecipeNames: map[int64]string{}, ProductNames: map[int64]string{}, Tokens: map[int64]string{},
 	}
 	for i := range defaults {
-		v.Tokens[defaults[i].RecipeID] = pipeline.BlueprintDefaultToken(&defaults[i])
+		v.Tokens[defaults[i].RecipeID] = exactTokens[defaultRuleKey(defaults[i].RecipeKind, defaults[i].RecipeID)]
 	}
-	query := r.URL.Query()
 	reRender := notice != "" && r.PostForm.Get("action") == "save"
 	selectionQuery := query.Has("kind") || query.Has("recipe")
 	if selectionQuery && !reRender {
@@ -346,11 +560,8 @@ func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice stri
 		v.OriginID = *v.Selected.OriginID
 	}
 	v.Token = pipeline.BlueprintDefaultToken(nil)
-	for i := range defaults {
-		if defaults[i].RecipeKind == v.Selected.RecipeKind && defaults[i].RecipeID == v.Selected.RecipeID {
-			v.Token = pipeline.BlueprintDefaultToken(&defaults[i])
-			break
-		}
+	if token, ok := exactTokens[defaultRuleKey(v.Selected.RecipeKind, v.Selected.RecipeID)]; ok {
+		v.Token = token
 	}
 
 	v.Search = strings.TrimSpace(query.Get("find"))
@@ -418,36 +629,56 @@ func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice stri
 		}
 	}
 
+	// Load invention origins for every displayed blueprint row in one batch
+	// (no per-row SQL): saved default rows and the selected form recipe.
+	originRecipes := make([]int64, 0, len(defaults)+1)
+	seenOriginRecipe := make(map[int64]bool, len(defaults)+1)
+	addOriginRecipe := func(kind string, id int64) {
+		if kind != "blueprint" || id <= 0 || seenOriginRecipe[id] {
+			return
+		}
+		seenOriginRecipe[id] = true
+		originRecipes = append(originRecipes, id)
+	}
+	for _, d := range defaults {
+		addOriginRecipe(d.RecipeKind, d.RecipeID)
+	}
+	if v.Selected.RecipeID > 0 && v.Selected.RecipeKind == "blueprint" {
+		addOriginRecipe(v.Selected.RecipeKind, v.Selected.RecipeID)
+	}
+	originsByRecipe, err := loadOriginOptionsBatch(ctx, tx, originRecipes)
+	if err != nil {
+		logging.Errorf("pipeline blueprint origins: %v", err)
+		http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
+		return
+	}
+
 	selectedID := v.Selected.RecipeID
 	selectedKind := v.Selected.RecipeKind
 	if selectedID > 0 && (selectedKind == "blueprint" || selectedKind == "reaction") {
 		if info, ok := display[selectedID]; ok && (selectedKind == "reaction") == info.IsReaction {
 			v.RecipeSelected = true
 			if selectedKind == "blueprint" {
-				origins, err := loadOriginOptions(ctx, tx, selectedID)
-				if err != nil {
-					logging.Errorf("pipeline blueprint origins: %v", err)
-					http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
-					return
-				}
-				v.Origins = origins
-				v.Inventable = len(origins) > 0
+				v.Origins = originsByRecipe[selectedID]
+				v.Inventable = len(v.Origins) > 0
 			}
 		}
 	}
 	// Origin source names are useful on saved-default list rows that are not
 	// the selected recipe as well as in the selected invention form.
 	originIDs := map[int64]bool{}
-	for _, origin := range v.Origins {
-		if origin.ID <= 0 {
-			continue
+	for _, origins := range originsByRecipe {
+		for _, origin := range origins {
+			if origin.ID <= 0 {
+				continue
+			}
+			originIDs[origin.ID] = true
+			name := strings.TrimSpace(origin.Name)
+			if name == "" {
+				name = fmt.Sprintf("Blueprint #%d", origin.ID)
+			}
+			v.RecipeNames[origin.ID] = name
 		}
-		originIDs[origin.ID] = true
-		name := strings.TrimSpace(origin.Name)
-		if name == "" {
-			name = fmt.Sprintf("Blueprint #%d", origin.ID)
-		}
-		v.RecipeNames[origin.ID] = name
 	}
 	for _, d := range defaults {
 		if d.OriginID != nil && *d.OriginID > 0 {
@@ -491,12 +722,225 @@ func (p page) renderDefaults(w http.ResponseWriter, r *http.Request, notice stri
 			v.Decryptors = decryptors
 		}
 	}
+
+	// Build the staged-edit rows for every saved rule. Exact rows carry
+	// display names and batched invention origin choices; scoped rules keep
+	// their scope key and backend token for removal/update.
+	v.Rows = make([]defaultEditRow, 0, len(rules))
+	for _, rule := range rules {
+		row := defaultEditRow{Scope: rule.Scope, Token: rule.Token, Default: rule.Default}
+		if rule.Scope == "" {
+			d := rule.Default
+			if row.Token == "" {
+				row.Token = exactTokens[defaultRuleKey(d.RecipeKind, d.RecipeID)]
+			}
+			row.RecipeName = v.RecipeNames[d.RecipeID]
+			row.ProductName = v.ProductNames[d.RecipeID]
+			if d.RecipeKind == "blueprint" {
+				row.Origins = originsByRecipe[d.RecipeID]
+				row.Inventable = len(row.Origins) > 0
+			}
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	scopeRank := make(map[string]int, len(v.Scopes))
+	for i, scope := range v.Scopes {
+		scopeRank[scope.Key] = i
+	}
+	sort.SliceStable(v.Rows, func(i, j int) bool {
+		left, right := v.Rows[i], v.Rows[j]
+		leftExact, rightExact := left.Scope == "", right.Scope == ""
+		if leftExact != rightExact {
+			return leftExact
+		}
+		if leftExact {
+			if left.Default.RecipeKind != right.Default.RecipeKind {
+				return left.Default.RecipeKind < right.Default.RecipeKind
+			}
+			return left.Default.RecipeID < right.Default.RecipeID
+		}
+		leftRank, leftKnown := scopeRank[left.Scope]
+		rightRank, rightKnown := scopeRank[right.Scope]
+		if !leftKnown {
+			leftRank = len(v.Scopes)
+		}
+		if !rightKnown {
+			rightRank = len(v.Scopes)
+		}
+		if leftRank != rightRank {
+			return leftRank < rightRank
+		}
+		return left.Scope < right.Scope
+	})
+
 	if err := tx.Commit(ctx); err != nil {
 		logging.Errorf("pipeline blueprint settings commit: %v", err)
 		http.Error(w, "Could not load blueprint settings.", http.StatusInternalServerError)
 		return
 	}
 	p.Render(ctx, w, status, "pipeline_blueprints.html", &v)
+}
+
+// parseDefaultBatch parses one staged defaults batch form using indexed
+// row.<N>.<field> names. Indices must be non-negative integers with no
+// duplicate fields or duplicate targets.
+func parseDefaultBatch(values url.Values) ([]pipeline.BlueprintDefaultChange, error) {
+	type rowFields map[string]string
+	rowsByIndex := map[int]rowFields{}
+	for key, vals := range values {
+		if !strings.HasPrefix(key, "row.") {
+			continue
+		}
+		rest := strings.TrimPrefix(key, "row.")
+		dot := strings.IndexByte(rest, '.')
+		if dot <= 0 || dot == len(rest)-1 {
+			return nil, fmt.Errorf("invalid batch row field")
+		}
+		indexText, field := rest[:dot], rest[dot+1:]
+		if field == "" || strings.Contains(field, ".") {
+			return nil, fmt.Errorf("invalid batch row field")
+		}
+		index, err := strconv.Atoi(indexText)
+		if err != nil || index < 0 || strconv.Itoa(index) != indexText {
+			return nil, fmt.Errorf("invalid batch row index")
+		}
+		if rowsByIndex[index] == nil {
+			rowsByIndex[index] = rowFields{}
+		}
+		if _, exists := rowsByIndex[index][field]; exists || len(vals) != 1 {
+			return nil, fmt.Errorf("duplicate batch field")
+		}
+		rowsByIndex[index][field] = strings.TrimSpace(vals[0])
+	}
+	if len(rowsByIndex) == 0 || len(rowsByIndex) > maxDefaultBatchRows {
+		return nil, fmt.Errorf("invalid batch size")
+	}
+	indices := make([]int, 0, len(rowsByIndex))
+	for index := range rowsByIndex {
+		indices = append(indices, index)
+	}
+	sort.Ints(indices)
+	scopes := defaultScopeMap()
+	changes := make([]pipeline.BlueprintDefaultChange, 0, len(indices))
+	seen := make(map[string]bool, len(indices))
+	for _, index := range indices {
+		fields := rowsByIndex[index]
+		scope := fields["scope"]
+		kind := fields["kind"]
+		var recipeID int64
+		if raw := fields["recipe_id"]; raw != "" {
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || parsed < 0 {
+				return nil, fmt.Errorf("invalid recipe ID")
+			}
+			recipeID = parsed
+		}
+		effectiveKind := kind
+		scoped := scope != ""
+		if !scoped {
+			if kind != "blueprint" && kind != "reaction" {
+				return nil, fmt.Errorf("invalid recipe kind")
+			}
+			if recipeID <= 0 {
+				return nil, fmt.Errorf("invalid recipe ID")
+			}
+		} else {
+			scopeRule, ok := scopes[scope]
+			if !ok {
+				return nil, fmt.Errorf("invalid default scope")
+			}
+			// Scoped rules are stored without a recipe kind or ID; the
+			// template may submit the scope's kind or an empty kind.
+			if kind != "" && kind != scopeRule.Kind {
+				return nil, fmt.Errorf("default scope kind mismatch")
+			}
+			if recipeID != 0 {
+				return nil, fmt.Errorf("scoped default must not name a recipe")
+			}
+			effectiveKind = scopeRule.Kind
+		}
+		token := fields["settings_token"]
+		if token == "" {
+			token = pipeline.BlueprintDefaultToken(nil)
+		}
+		if len(token) > 256 {
+			return nil, fmt.Errorf("invalid settings token")
+		}
+		remove := false
+		if raw, ok := fields["remove"]; ok {
+			switch strings.ToLower(raw) {
+			case "", "0", "false", "off":
+			case "1", "true", "on", "yes":
+				remove = true
+			default:
+				return nil, fmt.Errorf("invalid row action")
+			}
+		}
+		key := scope + "\x00" + kind + "\x00" + strconv.FormatInt(recipeID, 10)
+		if scoped {
+			key = scope
+		}
+		if seen[key] {
+			return nil, fmt.Errorf("duplicate default row")
+		}
+		seen[key] = true
+		defaultKind, defaultRecipeID := kind, recipeID
+		if scoped {
+			// Match the backend's normalized scoped rule shape so tokens
+			// computed over the stored Default stay consistent.
+			defaultKind, defaultRecipeID = "", 0
+		}
+		if remove {
+			changes = append(changes, pipeline.BlueprintDefaultChange{
+				Default: pipeline.BlueprintDefault{RecipeKind: defaultKind, RecipeID: defaultRecipeID},
+				Scope:   scope, Token: token, Remove: true,
+			})
+			continue
+		}
+		makeChoice := fields["make"]
+		if makeChoice != "make" && makeChoice != "buy" {
+			return nil, fmt.Errorf("invalid make/buy")
+		}
+		me, err := strconv.ParseInt(fields["me"], 10, 32)
+		if err != nil || me < 0 || me > 10 {
+			return nil, fmt.Errorf("invalid material efficiency")
+		}
+		te, err := strconv.ParseInt(fields["te"], 10, 32)
+		if err != nil || te < 0 || te > 20 {
+			return nil, fmt.Errorf("invalid time efficiency")
+		}
+		if effectiveKind == "reaction" && (me != 0 || te != 0) {
+			return nil, fmt.Errorf("reaction efficiency must be zero")
+		}
+		maxRuns := positive(fields["max_runs"])
+		if maxRuns <= 0 {
+			return nil, fmt.Errorf("invalid maximum runs")
+		}
+		facility, err := optionalID(fields["facility"])
+		if err != nil {
+			return nil, err
+		}
+		origin, err := optionalID(fields["origin"])
+		if err != nil {
+			return nil, err
+		}
+		decryptor, err := optionalID(fields["decryptor"])
+		if err != nil {
+			return nil, err
+		}
+		if effectiveKind == "reaction" && (origin != nil || decryptor != nil) {
+			return nil, fmt.Errorf("reaction invention choices do not apply")
+		}
+		changes = append(changes, pipeline.BlueprintDefaultChange{
+			Default: pipeline.BlueprintDefault{
+				RecipeKind: defaultKind, RecipeID: defaultRecipeID, MakeProduct: makeChoice == "make",
+				MaterialEfficiency: int32(me), TimeEfficiency: int32(te), MaxRunsPerLine: maxRuns,
+				FacilityID: facility, DecryptorTypeID: decryptor, OriginID: origin,
+			},
+			Scope: scope, Token: token,
+		})
+	}
+	return changes, nil
 }
 
 func optionalID(raw string) (*int64, error) {
@@ -516,10 +960,24 @@ func (p page) saveDefaults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, user := r.Context(), p.UserID(r.Context())
+	if user <= 0 {
+		http.Error(w, "Sign in required.", http.StatusUnauthorized)
+		return
+	}
 	id, kind := positive(r.PostForm.Get("recipe_id")), r.PostForm.Get("kind")
 	token := strings.TrimSpace(r.PostForm.Get("settings_token"))
 	var err error
 	switch r.PostForm.Get("action") {
+	case "batch":
+		var changes []pipeline.BlueprintDefaultChange
+		changes, err = parseDefaultBatch(r.PostForm)
+		if err == nil {
+			if len(changes) == 0 {
+				err = fmt.Errorf("empty defaults batch")
+			} else {
+				err = p.store.SaveBlueprintDefaults(ctx, user, changes)
+			}
+		}
 	case "save":
 		var me, te int64
 		me, err = strconv.ParseInt(r.PostForm.Get("me"), 10, 32)

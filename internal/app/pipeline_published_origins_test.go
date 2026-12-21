@@ -96,18 +96,23 @@ func TestPipelinePublishedOriginsWritesAndStaleReads(t *testing.T) {
 	if matches := search("Unsupported"); len(matches) != 1 || matches[0].RecipeID != 91003 || matches[0].Inventable {
 		t.Fatalf("unsupported search = %+v", matches)
 	}
-	code, body := getPage(t, app, cookie, "/industry/blueprints/?find=Published+Root")
-	if code != http.StatusOK || !strings.Contains(body, "Inventable") {
-		t.Fatalf("blueprint published search %d", code)
+	// Inline defaults search JSON offers published invention origins only.
+	publishedSearch := getBlueprintDefaultsSearch(t, app, cookie, "Published Root")
+	if publishedSearch.Query != "Published Root" || len(publishedSearch.Matches) != 1 {
+		t.Fatalf("blueprint published search = %+v", publishedSearch)
 	}
-	code, body = getPage(t, app, cookie, "/industry/blueprints/?find=Unsupported+Root")
-	if code != http.StatusOK || !strings.Contains(body, "Not invented") {
-		t.Fatalf("blueprint unsupported search %d", code)
+	publishedMatch := publishedSearch.Matches[0]
+	if publishedMatch.RecipeID != 91001 || !publishedMatch.Inventable || len(publishedMatch.Origins) != 1 ||
+		publishedMatch.Origins[0].ID != 91111 || publishedMatch.Origins[0].Name != "Published Origin Blueprint" {
+		t.Fatalf("blueprint published match = %+v", publishedMatch)
 	}
-	code, body = getPage(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=91001")
-	if code != http.StatusOK || !strings.Contains(body, "Published Origin Blueprint") ||
-		strings.Contains(body, "Unpublished Origin Blueprint") {
-		t.Fatalf("blueprint origin options %d", code)
+	unsupportedSearch := getBlueprintDefaultsSearch(t, app, cookie, "Unsupported Root")
+	if unsupportedSearch.Query != "Unsupported Root" || len(unsupportedSearch.Matches) != 1 {
+		t.Fatalf("blueprint unsupported search = %+v", unsupportedSearch)
+	}
+	unsupportedMatch := unsupportedSearch.Matches[0]
+	if unsupportedMatch.RecipeID != 91003 || unsupportedMatch.Inventable || len(unsupportedMatch.Origins) != 0 {
+		t.Fatalf("blueprint unsupported match = %+v", unsupportedMatch)
 	}
 	if code, _ := getPage(t, app, cookie, "/industry/pipelines/search?q=92001"); code != http.StatusOK {
 		t.Fatalf("numeric product search status %d", code)
@@ -130,6 +135,20 @@ func TestPipelinePublishedOriginsWritesAndStaleReads(t *testing.T) {
 		OriginID: &publishedOrigin, DecryptorTypeID: &decryptor,
 	}); err != nil {
 		t.Fatalf("published origin/default rejected: %v", err)
+	}
+	// The inline defaults page offers only published origin and decryptor
+	// choices even when an existing saved row has published selections.
+	code, body := getPage(t, app, cookie, "/industry/blueprints/")
+	if code != http.StatusOK {
+		t.Fatalf("blueprint defaults page %d %s", code, body)
+	}
+	defaultRow := blueprintDefaultsRowHTML(t, body, "blueprint:91001")
+	if !strings.Contains(defaultRow, "Published Origin Blueprint") ||
+		strings.Contains(defaultRow, "Unpublished Origin Blueprint") ||
+		strings.Contains(defaultRow, "Unpublished Decryptor") ||
+		blueprintDefaultsRowSelectedOption(t, defaultRow, "origin") != "91111" ||
+		blueprintDefaultsRowSelectedOption(t, defaultRow, "decryptor") != "34201" {
+		t.Fatalf("blueprint origin options row = %s", defaultRow)
 	}
 	targetFor := func(recipeID int64) pipeline.Target {
 		return pipeline.Target{ProductID: map[int64]int64{91001: 92001, 91003: 92002}[recipeID],

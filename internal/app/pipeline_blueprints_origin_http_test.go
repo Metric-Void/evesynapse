@@ -56,13 +56,26 @@ func TestPipelineBlueprintInventionSettingsHTTP(t *testing.T) {
 	}
 	cookie := sessionCookie(t, app, user.ID, 0, "")
 
-	selection := "/industry/blueprints/?kind=blueprint&recipe=91001"
-	code, body := getPage(t, app, cookie, selection)
-	if code != http.StatusOK || !strings.Contains(body, "Invented Blueprint") ||
-		!strings.Contains(body, "Invented Product") || !strings.Contains(body, "Origin Blueprint A") ||
-		!strings.Contains(body, "Decryptor I") || !strings.Contains(body, "Add defaults") ||
-		!strings.Contains(body, `name="settings_token"`) {
-		t.Fatalf("new invention selection %d %s", code, body)
+	// The page is the inline staged defaults editor and JSON search drives
+	// multi-add without the removed single selection form.
+	code, body := getPage(t, app, cookie, "/industry/blueprints/")
+	if code != http.StatusOK || !strings.Contains(body, "Blueprint and formula defaults") ||
+		!strings.Contains(body, `name="action" value="batch"`) ||
+		!strings.Contains(body, `name="find"`) ||
+		!strings.Contains(body, "All blueprints and formulas") ||
+		!strings.Contains(body, "No defaults yet") {
+		t.Fatalf("new defaults page %d %s", code, body)
+	}
+	search := getBlueprintDefaultsSearch(t, app, cookie, "Invented")
+	if search.Query != "Invented" || search.NewToken != pipeline.BlueprintDefaultToken(nil) || len(search.Matches) != 1 {
+		t.Fatalf("invention search %+v", search)
+	}
+	match := search.Matches[0]
+	if match.RecipeID != 91001 || match.Kind != "blueprint" || match.ProductID != 92001 ||
+		match.ProductName != "Invented Product" || match.RecipeName != "Invented Blueprint" ||
+		!match.Inventable || match.Saved || match.Token != search.NewToken ||
+		len(match.Origins) != 1 || match.Origins[0].ID != 93001 || match.Origins[0].Name != "Origin Blueprint A" {
+		t.Fatalf("invention search match %+v", match)
 	}
 
 	form := url.Values{
@@ -76,19 +89,30 @@ func TestPipelineBlueprintInventionSettingsHTTP(t *testing.T) {
 	}
 
 	code, body = getPage(t, app, cookie, "/industry/blueprints/")
-	if code != http.StatusOK || !strings.Contains(body, "Invented Blueprint") || !strings.Contains(body, "Invented Product") ||
-		!strings.Contains(body, "10 / 20") || !strings.Contains(body, "Origin chosen") || !strings.Contains(body, "Decryptor I") ||
-		!strings.Contains(body, `name="settings_token"`) {
+	if code != http.StatusOK {
 		t.Fatalf("invention defaults list %d %s", code, body)
 	}
-	code, body = getPage(t, app, cookie, selection)
-	if code != http.StatusOK || !strings.Contains(body, "Edit defaults") ||
-		!strings.Contains(body, `value="93001" selected`) || !strings.Contains(body, `value="34201" selected`) {
-		t.Fatalf("invention edit form %d %s", code, body)
+	row := blueprintDefaultsRowHTML(t, body, "blueprint:91001")
+	if !strings.Contains(row, "Invented Blueprint") || !strings.Contains(row, "Invented Product") ||
+		!strings.Contains(row, "Origin Blueprint A") || !strings.Contains(row, "Decryptor I") ||
+		blueprintDefaultsRowSelectedOption(t, row, "make") != "make" ||
+		blueprintDefaultsRowFieldValue(t, row, "me") != "10" ||
+		blueprintDefaultsRowFieldValue(t, row, "te") != "20" ||
+		blueprintDefaultsRowFieldValue(t, row, "max_runs") != "5" ||
+		blueprintDefaultsRowSelectedOption(t, row, "origin") != "93001" ||
+		blueprintDefaultsRowSelectedOption(t, row, "decryptor") != "34201" ||
+		blueprintDefaultsRowFieldValue(t, row, "settings_token") == "" {
+		t.Fatalf("invention inline row %s", row)
+	}
+	search = getBlueprintDefaultsSearch(t, app, cookie, "Invented")
+	if len(search.Matches) != 1 || !search.Matches[0].Saved ||
+		search.Matches[0].Token != blueprintDefaultsRowFieldValue(t, row, "settings_token") {
+		t.Fatalf("saved invention search %+v", search)
 	}
 	// The old blueprint settings path remains a working alias.
-	code, body = getPage(t, app, cookie, "/industry/pipelines/blueprints/?kind=blueprint&recipe=91001")
-	if code != http.StatusOK || !strings.Contains(body, "Edit defaults") {
+	code, body = getPage(t, app, cookie, "/industry/pipelines/blueprints/")
+	if code != http.StatusOK || !strings.Contains(body, `data-bp-key="blueprint:91001"`) ||
+		!strings.Contains(body, "Invented Blueprint") {
 		t.Fatalf("old blueprint settings alias %d %s", code, body)
 	}
 
@@ -102,9 +126,12 @@ func TestPipelineBlueprintInventionSettingsHTTP(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Could not save these settings") {
 		t.Fatalf("invalid origin save: status %d body %s", rec.Code, rec.Body.String())
 	}
-	code, body = getPage(t, app, cookie, selection)
-	if code != http.StatusOK || !strings.Contains(body, `value="93001" selected`) {
-		t.Fatalf("invalid origin changed saved default %d %s", code, body)
+	code, body = getPage(t, app, cookie, "/industry/blueprints/")
+	if code != http.StatusOK {
+		t.Fatalf("defaults page after invalid origin %d %s", code, body)
+	}
+	if got := blueprintDefaultsRowSelectedOption(t, blueprintDefaultsRowHTML(t, body, "blueprint:91001"), "origin"); got != "93001" {
+		t.Fatalf("invalid origin changed saved origin %q", got)
 	}
 
 	// An unpublished or mismatched selection query is not a valid recipe.
@@ -175,9 +202,10 @@ func TestPipelineBlueprintInventionSettingsHTTP(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "Blueprint #999999") {
 		t.Fatalf("legacy default list %d %s", code, body)
 	}
-	code, body = getPage(t, app, cookie, "/industry/blueprints/?kind=blueprint&recipe=999999")
-	if code != http.StatusOK || !strings.Contains(body, "Edit defaults") || !strings.Contains(body, "Blueprint #999999") {
-		t.Fatalf("legacy default edit %d %s", code, body)
+	legacyRow := blueprintDefaultsRowHTML(t, body, "blueprint:999999")
+	if !strings.Contains(legacyRow, "Blueprint #999999") ||
+		blueprintDefaultsRowFieldValue(t, legacyRow, "max_runs") != "4" {
+		t.Fatalf("legacy default inline row %s", legacyRow)
 	}
 
 	// Optimistic tokens: stale update/delete return a conflict notice without
