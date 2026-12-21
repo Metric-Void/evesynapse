@@ -744,6 +744,9 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				}
 				lines[i].SitePicker = picker
 			}
+			if err := applyTargetCards(v, gross.Steps, pickerBuilder, v.Facilities, v.Decryptors); err != nil {
+				return err
+			}
 			v.LineGroups = arrangeLineGroups(groupLines(lines, gross.Steps, groupIDs), v.PlanGroup, v.PlanSort)
 			if v.View == "breakdown" {
 				originCache := map[int64][]originOption{}
@@ -797,6 +800,10 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 		}
 	}
 	if v.Selected.ID != 0 && v.selectedLayout == nil {
+		builder := newSitePickerBuilder(ctx, tx, userID, v.Revision, v.Selected.ID, v.View, nil, nil, v.Facilities)
+		if err := applyTargetCards(v, nil, builder, v.Facilities, v.Decryptors); err != nil {
+			return err
+		}
 		reason := strings.TrimSpace(v.PlanError)
 		if reason == "" {
 			reason = "Gross plan is unavailable."

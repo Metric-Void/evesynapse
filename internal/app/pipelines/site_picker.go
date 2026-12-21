@@ -15,8 +15,9 @@ import (
 )
 
 type siteOption struct {
-	ID   int64
-	Name string
+	ID     int64
+	Name   string
+	HullID int64
 }
 
 // sitePicker is the per-product production-site control shared by Plan lines
@@ -132,7 +133,7 @@ func loadSitePickerOptions(ctx context.Context, tx pgx.Tx, userID, productID int
 		if name == "" {
 			name = fmt.Sprintf("Saved site #%d", candidate.FacilityID)
 		}
-		options = append(options, siteOption{ID: candidate.FacilityID, Name: name})
+		options = append(options, siteOption{ID: candidate.FacilityID, Name: name, HullID: candidate.HullID})
 	}
 	return options, nil
 }

@@ -185,6 +185,7 @@ type targetFormRow struct {
 	Inventable                             bool
 	InventionSummary                       string
 	DecryptorMissing                       bool
+	Card                                   targetCardView
 }
 
 type recipeMatch struct {
