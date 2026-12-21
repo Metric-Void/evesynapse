@@ -77,6 +77,7 @@
 {{if eq .NavPage "industry_structures.html"}}<link rel="stylesheet" href="/static/structures.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "pipelines.html") (eq .NavPage "pipeline_reactions.html") (eq .NavPage "pipeline_reprocessing.html")}}<link rel="stylesheet" href="/static/pipelines.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "pipeline_hangars.html"}}<link rel="stylesheet" href="/static/pipeline_hangars.css?v={{.AssetVersion}}">{{end}}
+{{if eq .NavPage "pipeline_blueprints.html"}}<link rel="stylesheet" href="/static/pipeline_blueprints.css?v={{.AssetVersion}}">{{end}}
 {{if or (eq .NavPage "reactions.html") (eq .NavPage "reactions_plan.html")}}<link rel="stylesheet" href="/static/reactions.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "planets.html"}}<link rel="stylesheet" href="/static/colonies.css?v={{.AssetVersion}}">{{end}}
 {{if eq .NavPage "piplanner.html"}}<link rel="stylesheet" href="/static/pi.css?v={{.AssetVersion}}">{{end}}
@@ -371,6 +372,7 @@
 <script src="/static/app.js?v={{.AssetVersion}}" defer></script>
 {{if eq .NavPage "pipelines.html"}}<script src="/static/pipelines.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .NavPage "pipeline_hangars.html"}}<script src="/static/pipeline_hangars.js?v={{.AssetVersion}}" defer></script>{{end}}
+{{if eq .NavPage "pipeline_blueprints.html"}}<script src="/static/pipeline_blueprints.js?v={{.AssetVersion}}" defer></script>{{end}}
 {{if eq .NavPage "industry_structures.html"}}<script src="/static/structure_rigs.js?v={{.AssetVersion}}" defer></script>{{end}}
 <script src="/static/swap.js?v={{.AssetVersion}}" defer></script>
 {{if eq .NavPage "home.html"}}<script src="/static/home.js?v={{.AssetVersion}}" defer></script>{{end}}
