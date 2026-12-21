@@ -786,7 +786,12 @@
   }
 
   function initTargets(root) {
+    var containers = [];
+    if (root && root.matches && root.matches("[data-pipeline-targets]")) containers.push(root);
     each(root.querySelectorAll("[data-pipeline-targets]"), function (container) {
+      if (containers.indexOf(container) < 0) containers.push(container);
+    });
+    each(containers, function (container) {
       if (container.getAttribute(BOUND)) return;
       container.setAttribute(BOUND, "1");
       each(container.querySelectorAll("[data-pipeline-target]"), function (row) {
@@ -799,6 +804,352 @@
       refreshMoves(container);
       updateEmpty(container);
     });
+  }
+
+  // --- target product cards -----------------------------------
+  // The selected job's compact cards edit runs and lines and save the
+  // whole target list through the existing update action. Each card
+  // carries hidden recipe and advanced settings, so after any other
+  // save the card panel is refreshed from the answer while the
+  // reader's unsaved runs/lines drafts and job note are kept. That
+  // refresh is what stops a later card save from posting an old site
+  // or decryptor over the newer one.
+  function formatCardCount(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  function cardFigures(card) {
+    var runsInput = card.querySelector('[name="runs"]');
+    var linesInput = card.querySelector('[name="lines"]');
+    var runs = Number(fieldValue(card, "runs"));
+    var lines = Number(fieldValue(card, "lines"));
+    var valid = isFinite(runs) && isFinite(lines) && runs > 0 && lines > 0 &&
+      Math.floor(runs) === runs && Math.floor(lines) === lines;
+    var result = { valid: valid, runs: runs, lines: lines, total: 0, split: "", remainder: 0, unchanged: false };
+    if (!valid) return result;
+    var savedRuns = Number(serverValue(runsInput));
+    var savedLines = Number(serverValue(linesInput));
+    var remainder = Number(card.getAttribute("data-pipeline-card-remainder")) || 0;
+    if (!isFinite(remainder) || remainder < 0 || remainder >= runs) remainder = 0;
+    result.remainder = remainder;
+    // The server keeps a shorter final line only while runs and lines
+    // stay exactly as rendered. Editing either is an explicit new split,
+    // which the card says before it is saved.
+    result.unchanged = savedRuns === runs && savedLines === lines;
+    if (remainder > 0 && result.unchanged) {
+      var full = lines - 1;
+      var base = full > 0 ? runs * full : 0;
+      result.total = base + remainder;
+      result.split = full > 0 ? full + " × " + runs + " + " + remainder : String(remainder);
+    } else {
+      result.total = runs * lines;
+      result.split = lines + " × " + runs;
+    }
+    if (!isFinite(result.total) || result.total > 9007199254740991) {
+      result.valid = false;
+      result.total = 0;
+    }
+    return result;
+  }
+
+  function syncCardTotal(card) {
+    var total = card.querySelector("[data-pipeline-card-total]");
+    if (total) {
+      var figures = cardFigures(card);
+      total.textContent = figures.valid && figures.total > 0 ? formatCardCount(figures.total) : "—";
+    }
+    var split = card.querySelector("[data-pipeline-card-split]");
+    if (!split) return;
+    var current = cardFigures(card);
+    var text = split.querySelector("[data-pipeline-card-split-text]");
+    var note = split.querySelector("[data-pipeline-card-split-note]");
+    if (!current.valid) {
+      if (text) text.textContent = "Enter whole runs and lines";
+      if (note) note.textContent = "";
+      split.classList.remove("is-changed");
+      return;
+    }
+    if (current.remainder > 0 && current.unchanged) {
+      if (text) text.textContent = "Split " + current.split + " · " + formatCardCount(current.total) + " total";
+      if (note) note.textContent = "Changing runs or lines evens this split.";
+      split.classList.remove("is-changed");
+    } else {
+      if (text) text.textContent = "Even split " + current.split + " · " + formatCardCount(current.total) + " total";
+      if (note) note.textContent = current.remainder > 0 ? "Unsaved change: saving clears the remainder split." : "";
+      split.classList.add("is-changed");
+    }
+  }
+
+  function refreshCards(container) {
+    if (!container) return;
+    var cards = container.querySelectorAll("[data-pipeline-card]");
+    var single = cards.length <= 1;
+    each(cards, function (card) {
+      syncCardTotal(card);
+      each(card.querySelectorAll("[data-pipeline-card-remove]"), function (button) {
+        button.disabled = single;
+        if (single) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+      });
+    });
+  }
+
+  function setCardsStatus(surface, text, tone) {
+    if (!surface) return;
+    var status = surface.querySelector("[data-pipeline-cards-status]");
+    if (!status) return;
+    status.textContent = text || "";
+    status.className = "pipeline-cards-status" + (tone ? " " + tone : "");
+  }
+
+  function cardKey(card) {
+    var id = card.getAttribute("data-pipeline-card-id") || "";
+    if (id) return "id:" + id;
+    return "new:" + fieldValue(card, "product_id") + ":" + fieldValue(card, "recipe_kind") + ":" + fieldValue(card, "recipe_id");
+  }
+
+  // cardDrafts holds only the card fields the reader changed and has
+  // not saved, keyed by target identity and field name.
+  function cardDrafts() {
+    var kept = {};
+    var container = document.querySelector("[data-pipeline-cards]");
+    if (!container) return kept;
+    each(container.querySelectorAll("[data-pipeline-card]"), function (card) {
+      var key = cardKey(card);
+      each(card.querySelectorAll("input"), function (input) {
+        if (!input.name || input.type === "hidden") return;
+        if (input.value === serverValue(input)) return;
+        kept[key + "|" + input.name] = input.value;
+      });
+    });
+    return kept;
+  }
+
+  function applyCardDrafts(kept) {
+    if (!kept) return;
+    var container = document.querySelector("[data-pipeline-cards]");
+    if (!container) return;
+    each(container.querySelectorAll("[data-pipeline-card]"), function (card) {
+      var key = cardKey(card);
+      var changed = false;
+      each(card.querySelectorAll("input"), function (input) {
+        if (!input.name || input.type === "hidden") return;
+        var draftKey = key + "|" + input.name;
+        if (Object.prototype.hasOwnProperty.call(kept, draftKey)) {
+          input.value = kept[draftKey];
+          changed = true;
+        }
+      });
+      if (changed) syncCardTotal(card);
+    });
+  }
+
+  function refreshCardPanel(doc, preserveDrafts) {
+    adopt("[data-pipeline-job-header]", doc);
+    var kept = preserveDrafts ? cardDrafts() : null;
+    adopt("[data-pipeline-cards-panel]", doc);
+    if (preserveDrafts) applyCardDrafts(kept);
+  }
+
+  // A Plan popup or another AJAX save can change a target's runs, lines
+  // or efficiency. The bottom editor must follow those server values and
+  // their defaults, or a later Settings -> Save changes would post the
+  // old numbers with the new revision and silently reverse the popup.
+  // Only fields the reader has not edited follow the answer; every
+  // other editor draft is left as the reader typed it.
+  function setSyncedField(current, freshField) {
+    if (current.tagName === "SELECT") {
+      var wanted = freshField.value;
+      var found = false;
+      each(current.querySelectorAll("option"), function (option) {
+        if (option.value === wanted) {
+          found = true;
+          option.setAttribute("selected", "");
+        } else {
+          option.removeAttribute("selected");
+        }
+      });
+      if (found) current.value = wanted;
+      return;
+    }
+    current.value = freshField.value;
+    current.setAttribute("value", freshField.value);
+  }
+
+  function syncEditorTargets(doc) {
+    var freshContainer = doc.querySelector("[data-pipeline-targets]");
+    var currentContainer = document.querySelector("[data-pipeline-targets]");
+    if (!freshContainer || !currentContainer) return;
+    var freshRows = {};
+    each(freshContainer.querySelectorAll("[data-pipeline-target]"), function (row) {
+      var key = row.getAttribute("id") || fieldValue(row, "target_id");
+      if (key) freshRows[key] = row;
+    });
+    each(currentContainer.querySelectorAll("[data-pipeline-target]"), function (row) {
+      var key = row.getAttribute("id") || fieldValue(row, "target_id");
+      var fresh = key ? freshRows[key] : null;
+      if (!fresh) return;
+      each(fresh.querySelectorAll("input, select, textarea"), function (freshField) {
+        if (!freshField.name || freshField.type === "hidden" || freshField.disabled) return;
+        var current = row.querySelector('[name="' + freshField.name + '"]');
+        if (!current || current.disabled || current.type === "hidden") return;
+        var oldServer = serverValue(current);
+        var newServer = serverValue(freshField);
+        if (oldServer === newServer) return;
+        if (current.value !== oldServer) return;
+        setSyncedField(current, freshField);
+      });
+    });
+  }
+
+  function focusCardRuns(product) {
+    var container = document.querySelector("[data-pipeline-cards]");
+    if (!container) return;
+    var found = null;
+    each(container.querySelectorAll("[data-pipeline-card]"), function (card) {
+      if (card.getAttribute("data-pipeline-card-product") === String(product)) found = card;
+    });
+    if (!found || !found.querySelector('[name="runs"]')) return;
+    found.querySelector('[name="runs"]').focus();
+  }
+
+  function focusCardSave() {
+    var button = document.querySelector("[data-pipeline-cards-save]");
+    if (button && !button.disabled && button.focus) button.focus();
+  }
+
+  function cardKindLabel(kind) {
+    if (kind === "blueprint") return "Blueprint";
+    if (kind === "reaction") return "Reaction";
+    if (kind === "planetary") return "Planetary";
+    return kind || "Recipe";
+  }
+
+  function wireCardSearch(form) {
+    if (!form || form.getAttribute(BOUND)) return;
+    var input = form.querySelector('[name="q"]');
+    var results = form.querySelector("[data-pipeline-card-results]");
+    if (!input || !results) return;
+    form.setAttribute(BOUND, "1");
+    var sequence = 0;
+    var reset = function () {
+      sequence++;
+      results.replaceChildren();
+      results.hidden = true;
+    };
+    input.addEventListener("input", function () {
+      if (input.value.trim().length < 2) reset();
+    });
+    form.addEventListener("submit", function (event) {
+      if (event && event.preventDefault) event.preventDefault();
+      var query = input.value.trim();
+      if (query.length < 2 || query.length > 120) {
+        reset();
+        return;
+      }
+      var mine = ++sequence;
+      var job = fieldValue(form, "job");
+      results.hidden = false;
+      results.textContent = "Searching…";
+      fetch("/industry/pipelines/search?q=" + encodeURIComponent(query) +
+        (job ? "&job=" + encodeURIComponent(job) : ""), { headers: { "Accept": "application/json" } })
+        .then(function (response) {
+          if (!response.ok) throw new Error("search failed");
+          return response.json();
+        })
+        .then(function (matches) {
+          if (mine !== sequence) return;
+          results.replaceChildren();
+          if (!matches || !matches.length) {
+            results.textContent = "No matching recipes found.";
+            return;
+          }
+          matches.forEach(function (match) {
+            var row = document.createElement("div");
+            var label = document.createElement("span");
+            var name = document.createElement("strong");
+            var detail = document.createElement("small");
+            var button = document.createElement("button");
+            name.textContent = match.Name;
+            detail.textContent = cardKindLabel(match.Kind);
+            label.append(name, detail);
+            button.type = "button";
+            button.className = "btn btn-quiet";
+            button.textContent = "Add";
+            button.setAttribute("aria-label", "Add " + match.Name);
+            button.dataset.pipelineCardPick = "";
+            button.dataset.product = String(match.ProductID);
+            button.dataset.kind = match.Kind;
+            button.dataset.recipe = String(match.RecipeID);
+            button.dataset.name = match.Name;
+            row.append(label, button);
+            results.appendChild(row);
+          });
+        })
+        .catch(function () {
+          if (mine === sequence) results.textContent = "Could not search recipes. Try again.";
+        });
+    });
+  }
+
+  function initCards(root) {
+    var containers = [];
+    if (root && root.matches && root.matches("[data-pipeline-cards]")) containers.push(root);
+    each(root.querySelectorAll("[data-pipeline-cards]"), function (container) {
+      if (containers.indexOf(container) < 0) containers.push(container);
+    });
+    each(containers, function (container) { refreshCards(container); });
+    each(root.querySelectorAll("[data-pipeline-card-search]"), wireCardSearch);
+  }
+
+  function addCard(pick) {
+    var panel = pick.closest ? pick.closest("[data-pipeline-cards-panel]") : null;
+    var form = panel ? panel.querySelector("[data-pipeline-cards-form]") : null;
+    if (!form) return;
+    var pairs = [
+      ["target_id", ""], ["product_id", pick.dataset.product], ["recipe_kind", pick.dataset.kind],
+      ["recipe_id", pick.dataset.recipe], ["runs", "1"], ["lines", "1"],
+      ["target_me", ""], ["target_te", ""], ["target_facility", ""], ["target_decryptor", ""],
+      ["target_origin", ""], ["target_science_mode", ""],
+    ];
+    var queued = save(form, {
+      control: pick, action: "update", extraFields: pairs, savedMessage: "Target added.",
+      afterSave: function () { focusCardRuns(pick.dataset.product); },
+    });
+    if (!queued) setCardsStatus(panel, "Another save is in progress. Try again.", "is-error");
+  }
+
+  function restoreCard(container, card, next) {
+    if (!card) return;
+    if (next && next.parentNode === container) container.insertBefore(card, next);
+    else container.appendChild(card);
+  }
+
+  function removeCard(button) {
+    var card = button.closest("[data-pipeline-card]");
+    var container = button.closest("[data-pipeline-cards]");
+    var panel = button.closest("[data-pipeline-cards-panel]");
+    var form = panel ? panel.querySelector("[data-pipeline-cards-form]") : null;
+    if (!card || !container || !form) return;
+    var cards = Array.prototype.slice.call(container.children);
+    if (cards.length <= 1) {
+      setCardsStatus(panel, "A job needs at least one target.", "is-error");
+      return;
+    }
+    var at = cards.indexOf(card);
+    var next = at >= 0 ? cards[at + 1] || null : null;
+    card.remove();
+    refreshCards(container);
+    var queued = save(form, {
+      control: button, action: "update", savedMessage: "Target removed.",
+      afterSave: function () { focusCardSave(); },
+      onError: function () { restoreCard(container, card, next); refreshCards(container); },
+    });
+    if (!queued) {
+      restoreCard(container, card, next);
+      refreshCards(container);
+      setCardsStatus(panel, "Another save is in progress. Try again.", "is-error");
+    }
   }
 
   function moveRow(container, row, direction, button) {
@@ -917,12 +1268,23 @@
     if (!control) return null;
     return {
       form: formKey(form), index: formIndex(form), name: control.name || "", value: control.value || "",
-      unnamed: !control.name, field: control.tagName !== "BUTTON",
+      id: control.id || "", unnamed: !control.name, field: control.tagName !== "BUTTON",
+      tipSource: form && form.pipelineTipSource ? String(form.pipelineTipSource) : "",
     };
   }
 
   function restoreFocus(spec) {
     if (!spec) return;
+    if (spec.tipSource) {
+      var anchor = null;
+      each(document.querySelectorAll("[data-pipeline-plan-tip-trigger]"), function (candidate) {
+        if (!anchor && candidate.getAttribute("aria-describedby") === spec.tipSource) anchor = candidate;
+      });
+      if (anchor && !anchor.disabled && anchor.focus) {
+        anchor.focus();
+        return;
+      }
+    }
     var matches = [];
     each(document.querySelectorAll("[data-pipeline-save]"), function (candidate) {
       if (formKey(candidate) === spec.form) matches.push(candidate);
@@ -930,9 +1292,17 @@
     var form = matches[spec.index] || matches[0];
     if (!form) return;
     var target = null;
+    // A control the page gives a stable id (a card's field or Save
+    // button) is found again by that id, since several cards share
+    // the same field names.
+    if (spec.id) {
+      each(form.querySelectorAll('[id="' + spec.id + '"]'), function (field) {
+        if (!target && field.type !== "hidden") target = field;
+      });
+    }
     // A choice that saves itself (a site) is not a button: the
     // control that was used is found by its own name first.
-    if (spec.field && spec.name) {
+    if (!target && spec.field && spec.name) {
       each(form.querySelectorAll("select, input, textarea"), function (field) {
         if (!target && field.name === spec.name && field.type !== "hidden") target = field;
       });
@@ -1209,8 +1579,10 @@
     init(updated);
   }
 
-  function syncRevision(doc) {
-    var fresh = doc.querySelector('input[name="revision"]');
+  function syncRevision(doc, captured) {
+    // Adopting a region moves it out of the parsed answer, so the caller
+    // captures the fresh revision field before any swap happens.
+    var fresh = captured !== undefined ? captured : doc.querySelector('input[name="revision"]');
     if (!fresh) return;
     each(document.querySelectorAll('input[name="revision"]'), function (input) { input.value = fresh.value; });
   }
@@ -1219,6 +1591,13 @@
     if (on) panel.setAttribute("aria-busy", "true");
     else panel.removeAttribute("aria-busy");
     each(panel.querySelectorAll("input, select, button, textarea"), function (item) { item.disabled = on; });
+  }
+
+  function setFormBusy(form, on) {
+    if (!form) return;
+    if (on) form.setAttribute("aria-busy", "true");
+    else if (form.removeAttribute) form.removeAttribute("aria-busy");
+    each(form.querySelectorAll("input, select, button, textarea"), function (item) { item.disabled = on; });
   }
 
   // The answer to a save belongs to the panel it was sent from. If the
@@ -1262,8 +1641,12 @@
 
   function save(form, options) {
     options = options || {};
-    var panel = form.closest("[data-pipeline-panel]");
+    var tip = form.closest(".pipeline-plan-tip");
+    var cardsForm = !!(form.matches && form.matches("[data-pipeline-cards-form]"));
+    var cardsPanel = cardsForm ? form.closest("[data-pipeline-cards-panel]") : null;
+    var panel = cardsForm ? document.querySelector("[data-pipeline-panel]") : (form.closest("[data-pipeline-panel]") || (tip ? document.querySelector("[data-pipeline-panel]") : null));
     if (!panel || panel.getAttribute("aria-busy") === "true") return false;
+    if (cardsPanel && cardsPanel.getAttribute("aria-busy") === "true") return false;
     // Another panel save swaps the whole breakdown in, so it would drop
     // staged source choices: ask first, and leave the drafts alone when
     // the reader declines.
@@ -1280,6 +1663,12 @@
       });
     } else {
       body = new FormData(form);
+    }
+    if (options.extraFields) {
+      each(options.extraFields, function (pair) {
+        if (body.append) body.append(pair[0], pair[1]);
+        else body.set(pair[0], pair[1]);
+      });
     }
     if (options.action) body.set("action", options.action);
     else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
@@ -1299,7 +1688,10 @@
     var spec = focusSpec(form, control);
     var scrolled = scrollPosition();
     clearPlanError(panel);
+    if (cardsPanel) clearPlanError(cardsPanel);
     busy(panel, true);
+    if (cardsPanel) busy(cardsPanel, true);
+    if (tip) setFormBusy(form, true);
     fetch(form.getAttribute("action") || location.href, {
       method: "POST",
       body: new URLSearchParams(body),
@@ -1323,19 +1715,33 @@
       })
       .then(function (html) {
         var doc = new DOMParser().parseFromString(html, "text/html");
+        var freshRevision = doc.querySelector('input[name="revision"]');
         checkAnswer(doc, panel, jobID, expected);
         savedKeys.forEach(function (key) { delete drafts[key]; });
         adopt("[data-pipeline-panel]", doc);
         adopt("[data-pipeline-jobs]", doc);
-        syncRevision(doc);
+        // The header summary and the card panel carry values that other
+        // saves change too: site choices, invention settings, recipe
+        // overrides and the job's profit figures. Refresh them from the
+        // same answer while keeping unsaved card runs/lines edits; the
+        // fresh hidden settings then stop a later card save from
+        // posting an old site or decryptor over the saved one. A card
+        // save itself replaces the cards without preserving its own
+        // submitted edits as drafts.
+        refreshCardPanel(doc, !cardsForm);
+        if (cardsForm) adopt("[data-pipeline-targets]", doc);
+        else syncEditorTargets(doc);
+        syncRevision(doc, freshRevision);
         if (options.site) applySite(options.site, drafts);
         restoreGroupCollapsed(document.querySelector("[data-pipeline-panel]"), groupCollapses);
         keepFilters(kept);
         applyDrafts(document, drafts);
         restoreDisclosures(document.querySelector("[data-pipeline-panel]"), disclosures);
+        if (cardsForm) setCardsStatus(document.querySelector("[data-pipeline-cards-panel]"), options.savedMessage || "Targets saved.", "is-saved");
         restoreFocus(spec);
         restoreScroll(scrolled);
         syncUnsaved();
+        if (options.afterSave) options.afterSave(doc);
       })
       .catch(function (error) {
         // The panel may already be the swapped-in one; the reader is
@@ -1343,11 +1749,16 @@
         // this save disabled is re-enabled.
         var live = (panel.parentNode ? panel : document.querySelector("[data-pipeline-panel]")) || panel;
         if (live === panel) busy(panel, false);
+        if (cardsPanel && cardsPanel.parentNode) busy(cardsPanel, false);
+        if (tip && form.parentNode) setFormBusy(form, false);
         if (options.revert && options.revert.parentNode) options.revert.checked = !options.revert.checked;
         // A choice that saves itself shows what is actually stored
         // when the save is refused, never the choice that was refused.
         if (options.restore !== undefined && control && control.parentNode) setChoice(control, options.restore);
-        planError(live, error.message);
+        var errorHost = live;
+        if (cardsForm) errorHost = (cardsPanel && cardsPanel.parentNode) ? cardsPanel : (document.querySelector("[data-pipeline-cards-panel]") || live);
+        planError(errorHost, error.message);
+        if (options.onError) options.onError(error.message);
         syncUnsaved();
         if (control && control.parentNode && !control.disabled && control.focus) control.focus();
       });
@@ -1357,7 +1768,14 @@
   // --- delegated behaviour, bound once -------------------------
   document.addEventListener("input", function (event) {
     var control = event.target;
-    if (!control.matches || !control.matches("[data-pipeline-draft]")) return;
+    if (!control.matches) return;
+    var cardControl = control.closest ? control.closest("[data-pipeline-card]") : null;
+    if (cardControl) {
+      syncCardTotal(cardControl);
+      setCardsStatus(control.closest("[data-pipeline-cards-panel]"), "Unsaved changes", "");
+      return;
+    }
+    if (!control.matches("[data-pipeline-draft]")) return;
     // Last failure's advice is stale once the reader starts again.
     clearPlanError(control.closest("[data-pipeline-panel]"));
   });
@@ -1421,6 +1839,45 @@
     if (target.closest("[data-pipeline-unsaved-save]")) {
       if (event.preventDefault) event.preventDefault();
       saveStagedChoices();
+      return;
+    }
+    var cardAdd = target.closest("[data-pipeline-card-add]");
+    if (cardAdd) {
+      var cardPanel = cardAdd.closest("[data-pipeline-cards-panel]");
+      var cardSearch = cardPanel ? cardPanel.querySelector("[data-pipeline-card-search]") : null;
+      if (!cardSearch) return;
+      if (event.preventDefault) event.preventDefault();
+      cardSearch.hidden = false;
+      var cardFind = cardSearch.querySelector('[name="q"]');
+      if (cardFind && cardFind.focus) cardFind.focus();
+      return;
+    }
+    var cardCancel = target.closest("[data-pipeline-card-add-cancel]");
+    if (cardCancel) {
+      var cancelSearch = cardCancel.closest("[data-pipeline-card-search]");
+      var cancelPanel = cardCancel.closest("[data-pipeline-cards-panel]");
+      if (cancelSearch) {
+        cancelSearch.hidden = true;
+        var cancelInput = cancelSearch.querySelector('[name="q"]');
+        if (cancelInput) cancelInput.value = "";
+        var cancelResults = cancelSearch.querySelector("[data-pipeline-card-results]");
+        if (cancelResults) {
+          cancelResults.replaceChildren();
+          cancelResults.hidden = true;
+        }
+      }
+      var addAnchor = cancelPanel ? cancelPanel.querySelector("[data-pipeline-card-add]") : null;
+      if (addAnchor && addAnchor.focus) addAnchor.focus();
+      return;
+    }
+    var cardRemove = target.closest("[data-pipeline-card-remove]");
+    if (cardRemove) {
+      removeCard(cardRemove);
+      return;
+    }
+    var cardPick = target.closest("[data-pipeline-card-pick]");
+    if (cardPick) {
+      addCard(cardPick);
       return;
     }
     var add = target.closest("[data-pipeline-add]");
@@ -1828,6 +2285,7 @@
     wirePreparationSort(root);
     wireQueueToggle(root);
     initTargets(root);
+    initCards(root);
     initScience(root);
     wireSearch(root);
     initSources(root);
@@ -1867,6 +2325,11 @@
   var panelClose = null;
   var hideTimer = 0;
   var suppressHoverUntil = 0;
+  var openSource = null;
+  var moved = false;
+  var suppressFocusOpen = false;
+  var HOVER_DELAY = 140;
+  var INTERACTIVE_HOVER_DELAY = 360;
 
   function now() { return new Date().getTime(); }
   function clearHide() {
@@ -1912,18 +2375,80 @@
     return panel;
   }
 
+  // The panel owns the live content while it is open. Moving the source's
+  // children instead of cloning keeps one set of form controls in the
+  // document (no duplicated inputs or ids), and returning them on close
+  // restores the hidden source for the next open.
+  function restoreContent() {
+    if (!moved || !panelBody) {
+      moved = false;
+      openSource = null;
+      return;
+    }
+    var keep = !!(openSource && openSource.isConnected !== false);
+    if (keep && panelBody.querySelectorAll) {
+      var forms = panelBody.querySelectorAll("form");
+      for (var i = 0; i < forms.length; i++) {
+        if (forms[i].reset) {
+          try { forms[i].reset(); } catch (error) { /* keep moving */ }
+        }
+      }
+    }
+    while (panelBody.firstChild) {
+      var node = panelBody.firstChild;
+      if (keep && openSource.appendChild) openSource.appendChild(node);
+      else panelBody.removeChild(node);
+    }
+    moved = false;
+    openSource = null;
+  }
+
+  function panelHasForm() {
+    return !!(panelBody && panelBody.querySelector && panelBody.querySelector("form"));
+  }
+
+  function firstFocusable() {
+    if (!panel || !panel.querySelectorAll) return null;
+    var nodes = panel.querySelectorAll("button, input, select, textarea, a[href]");
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.disabled || node.type === "hidden") continue;
+      return node;
+    }
+    return null;
+  }
+
+  function setPanelMode(interactive) {
+    if (!panel || !panel.setAttribute) return;
+    panel.setAttribute("role", interactive ? "dialog" : "tooltip");
+    if (interactive) {
+      panel.setAttribute("aria-modal", "false");
+      var title = panelBody && panelBody.querySelector ? panelBody.querySelector(".pipeline-plan-tip-title") : null;
+      if (title && title.textContent) panel.setAttribute("aria-label", String(title.textContent).trim());
+    } else {
+      if (panel.removeAttribute) {
+        panel.removeAttribute("aria-modal");
+        panel.removeAttribute("aria-label");
+      }
+    }
+  }
+
   function fillPanel(trigger) {
     var id = trigger.getAttribute("aria-describedby");
     var source = id && document.getElementById ? document.getElementById(id) : null;
     var tip = ensurePanel();
     if (!panelBody) return false;
+    restoreContent();
     while (panelBody.firstChild) panelBody.removeChild(panelBody.firstChild);
     if (!source) return false;
-    var nodes = source.childNodes || [];
-    for (var i = 0; i < nodes.length; i++) {
-      var copy = nodes[i].cloneNode ? nodes[i].cloneNode(true) : null;
-      if (copy) panelBody.appendChild(copy);
+    openSource = source;
+    moved = true;
+    while (source.firstChild) panelBody.appendChild(source.firstChild);
+    if (panelBody.querySelectorAll) {
+      var forms = panelBody.querySelectorAll("form");
+      for (var i = 0; i < forms.length; i++) forms[i].pipelineTipSource = id;
     }
+    setPanelMode(panelHasForm());
     return !!tip;
   }
 
@@ -1958,19 +2483,42 @@
       place(trigger);
       return;
     }
+    if (active && active !== trigger && active.removeAttribute) active.removeAttribute("aria-expanded");
     if (!fillPanel(trigger)) {
       hide();
       return;
     }
     active = trigger;
     panel.hidden = false;
+    if (panelHasForm() && trigger.setAttribute) trigger.setAttribute("aria-expanded", "true");
     place(trigger);
   }
 
   function hide() {
     clearHide();
+    restoreContent();
     if (panel) panel.hidden = true;
+    if (active && active.removeAttribute) active.removeAttribute("aria-expanded");
     active = null;
+  }
+
+  function returnFocus(trigger) {
+    if (!trigger || !trigger.focus) return;
+    suppressFocusOpen = true;
+    try { trigger.focus(); } finally { suppressFocusOpen = false; }
+  }
+
+  function focusIn(node) {
+    var el = document.activeElement;
+    return !!(el && node && (el === node || (node.contains && node.contains(el))));
+  }
+
+  function focusHeld() {
+    return panelOpen() && (focusIn(panel) || (active && document.activeElement === active));
+  }
+
+  function hoverDelay() {
+    return panelHasForm() ? INTERACTIVE_HOVER_DELAY : HOVER_DELAY;
   }
 
   document.addEventListener("pointerdown", function (event) {
@@ -1999,9 +2547,11 @@
     var trigger = triggerFrom(target);
     if (trigger && trigger === active) {
       if (related && ((trigger.contains && trigger.contains(related)) || inPanel(related))) return;
-      scheduleHide(140);
+      if (focusHeld()) return;
+      scheduleHide(hoverDelay());
     } else if (inPanel(target) && !inPanel(related)) {
-      scheduleHide(140);
+      if (focusHeld()) return;
+      scheduleHide(hoverDelay());
     }
   });
 
@@ -2009,7 +2559,7 @@
     var target = event && event.target;
     var trigger = triggerFrom(target);
     if (trigger) {
-      if (now() < suppressHoverUntil) return;
+      if (suppressFocusOpen || now() < suppressHoverUntil) return;
       open(trigger);
       return;
     }
@@ -2049,7 +2599,7 @@
       if (panelClose && (target === panelClose || (panelClose.contains && panelClose.contains(target)))) {
         var prior = active;
         hide();
-        if (prior && prior.focus) prior.focus();
+        returnFocus(prior);
         return;
       }
       if (target && target.closest && target.closest("a")) hide();
@@ -2061,12 +2611,28 @@
   document.addEventListener("keydown", function (event) {
     if (!active) return;
     var key = event && event.key;
+    if (key === "Tab" && panelOpen() && panelHasForm()) {
+      var first = firstFocusable();
+      if (first) {
+        var current = document.activeElement;
+        if (current === active && !event.shiftKey) {
+          if (event.preventDefault) event.preventDefault();
+          if (first.focus) first.focus();
+          return;
+        }
+        if (event.shiftKey && current === first) {
+          if (event.preventDefault) event.preventDefault();
+          if (active.focus) active.focus();
+          return;
+        }
+      }
+    }
     if (key !== "Escape" && key !== "Esc") return;
     var focusWasPanel = inPanel(document.activeElement);
     var prior = active;
     if (focusWasPanel && event.preventDefault) event.preventDefault();
     hide();
-    if (focusWasPanel && prior && prior.focus) prior.focus();
+    if (focusWasPanel) returnFocus(prior);
   });
 
   document.addEventListener("scroll", function (event) {

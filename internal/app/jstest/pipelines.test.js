@@ -380,6 +380,145 @@ function targetCard(opts) {
   };
 }
 
+// One compact target product card, as the header template renders it:
+// visible runs and lines, hidden recipe and advanced settings, the
+// committed total (with its shorter final line when present) and the
+// remove control.
+function cardArticle(opts) {
+  opts = opts || {};
+  const cardID = opts.id || "draft";
+  const card = new El("article", {
+    class: "pipeline-card", "data-pipeline-card": "",
+    "data-pipeline-card-id": opts.id || "",
+    "data-pipeline-card-product": opts.product || "",
+    "data-pipeline-card-remainder": String(opts.remainder || 0),
+  });
+  const hidden = {
+    target_id: field("target_id", opts.id || ""),
+    product_id: field("product_id", opts.product || ""),
+    recipe_kind: field("recipe_kind", opts.kind || "blueprint"),
+    recipe_id: field("recipe_id", opts.recipe || ""),
+    target_me: field("target_me", opts.me || ""),
+    target_te: field("target_te", opts.te || ""),
+    target_facility: field("target_facility", opts.facility || ""),
+    target_decryptor: field("target_decryptor", opts.decryptor || ""),
+    target_origin: field("target_origin", opts.origin || ""),
+    target_science_mode: field("target_science_mode", opts.scienceMode || ""),
+  };
+  Object.keys(hidden).forEach(function (name) { card.appendChild(hidden[name]); });
+  const runs = field("runs", opts.runs || "1", { type: "number", id: "pipeline-card-runs-" + cardID, "data-pipeline-card-runs": "" });
+  const lines = field("lines", opts.lines || "1", { type: "number", id: "pipeline-card-lines-" + cardID, "data-pipeline-card-lines": "" });
+  const total = new El("strong", { "data-pipeline-card-total": "" });
+  total.textContent = opts.total || "";
+  const remove = new El("button", {
+    type: "button", class: "btn btn-quiet pipeline-card-remove", "data-pipeline-card-remove": "",
+    "aria-label": "Remove " + (opts.name || "Product"),
+  });
+  card.append(runs, lines, total, remove);
+  let split = null, splitText = null, splitNote = null;
+  if (Number(opts.remainder) > 0) {
+    split = new El("p", { class: "pipeline-card-split", "data-pipeline-card-split": "" });
+    splitText = new El("span", { "data-pipeline-card-split-text": "" });
+    splitNote = new El("span", { class: "pipeline-card-split-note", "data-pipeline-card-split-note": "" });
+    splitText.textContent = opts.splitText || "";
+    splitNote.textContent = opts.splitNote || "Changing runs or lines evens this split.";
+    split.append(splitText, splitNote);
+    card.appendChild(split);
+  }
+  const settings = new El("a", {
+    class: "btn btn-quiet pipeline-card-settings",
+    href: opts.id ? "#pipeline-target-" + opts.id : "#pipeline-targets",
+    "data-pipeline-card-settings": "",
+  });
+  settings.textContent = "Settings";
+  card.appendChild(settings);
+  return { card: card, hidden: hidden, runs: runs, lines: lines, total: total, remove: remove, split: split, splitText: splitText, splitNote: splitNote, settings: settings };
+}
+
+function jobHeaderFixture(opts) {
+  opts = opts || {};
+  const section = new El("section", { class: "l-panel pipeline-job-header", "data-pipeline-job-header": "" });
+  const title = new El("h2");
+  title.textContent = opts.name || "Fleet hulls";
+  section.appendChild(title);
+  let profit = null;
+  if (opts.profitMissing) {
+    const missing = new El("p", { class: "pipeline-profit-missing muted", "data-pipeline-profit-missing": "", role: "status" });
+    missing.textContent = opts.profitMissing;
+    section.appendChild(missing);
+    profit = missing;
+  } else {
+    const figures = opts.profit || { cost: "1,000.00 ISK", value: "1,500.00 ISK", profit: "500.00 ISK", rate: "50.00%", loss: false };
+    const dl = new El("dl", { class: "pipeline-profit" + (figures.loss ? " is-loss" : ""), "data-pipeline-profit": "" });
+    [["Cost", figures.cost, "pipeline-profit-cost"], ["Value", figures.value, "pipeline-profit-value"],
+      ["Profit", figures.profit, "pipeline-profit-profit"], ["Rate", figures.rate, "pipeline-profit-rate"]].forEach(function (entry) {
+      const item = new El("div", { class: "pipeline-profit-item " + entry[2] });
+      const dt = new El("dt");
+      dt.textContent = entry[0];
+      const dd = new El("dd");
+      dd.textContent = entry[1] + (entry[0] === "Rate" && figures.loss ? " Loss" : "");
+      item.append(dt, dd);
+      dl.appendChild(item);
+    });
+    section.appendChild(dl);
+    profit = dl;
+  }
+  return { section: section, profit: profit };
+}
+
+function cardsPanelFixture(opts) {
+  opts = opts || {};
+  const revision = opts.revision || "5";
+  const jobID = opts.jobID || "1";
+  const view = opts.view || "plan";
+  const section = new El("section", { class: "l-panel pipeline-cards-panel", "data-pipeline-cards-panel": "" });
+  const add = new El("a", { class: "btn btn-quiet", href: "#pipeline-find", "data-pipeline-card-add": "", "aria-controls": "pipeline-card-search" });
+  add.textContent = "+ Add product";
+  const form = new El("form", {
+    method: "post", class: "pipeline-cards-form", id: "pipeline-cards-form",
+    "data-pipeline-save": "", "data-pipeline-cards-form": "", "data-pipeline-form-key": "cards",
+    action: "/industry/pipelines/?job=" + jobID + "&view=" + view,
+  });
+  form.append(
+    field("revision", revision), field("job_id", jobID), field("view", view),
+    field("name", opts.name || "Fleet hulls"), field("mode", "build_new"), field("action", "update")
+  );
+  if (view === "plan") form.append(field("group_mode", "grouped"), field("plan_sort", ""));
+  const grid = new El("div", { class: "pipeline-cards", "data-pipeline-cards": "" });
+  const rows = opts.cards || [
+    { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true },
+    { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+  ];
+  const cards = rows.map(function (row) {
+    const built = cardArticle(row);
+    grid.appendChild(built.card);
+    return built;
+  });
+  form.appendChild(grid);
+  const save = new El("button", { type: "submit", class: "btn", id: "pipeline-cards-save", "data-pipeline-cards-save": "" });
+  save.textContent = "Save targets";
+  const status = new El("span", { class: "pipeline-cards-status", "data-pipeline-cards-status": "", role: "status", "aria-live": "polite" });
+  form.append(save, status);
+  const search = new El("form", { method: "get", class: "pipeline-card-search", id: "pipeline-card-search", "data-pipeline-card-search": "", hidden: "" });
+  search.hidden = true;
+  search.appendChild(field("job", jobID));
+  const input = field("q", "", { type: "search", id: "pipeline-card-find", minlength: "2", maxlength: "120" });
+  input.name = "q";
+  const searchButton = new El("button", { type: "submit", class: "btn btn-quiet" });
+  searchButton.textContent = "Search";
+  const cancel = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-card-add-cancel": "" });
+  cancel.textContent = "Cancel";
+  search.append(input, searchButton, cancel);
+  const results = new El("div", { class: "pipeline-card-results", "data-pipeline-card-results": "", "aria-live": "polite", hidden: "" });
+  results.hidden = true;
+  search.appendChild(results);
+  section.append(add, form, search);
+  return {
+    section: section, form: form, grid: grid, cards: cards, save: save, status: status,
+    add: add, addCancel: cancel, search: search, input: input, searchButton: searchButton, searchResults: results,
+  };
+}
+
 // One site picker, as the shared template renders it: a form of its
 // own that posts the whole job's site for one product. A product whose
 // sites cannot be reduced to one renders a placeholder that is shown
@@ -519,6 +658,13 @@ function buildPage(doc, opts) {
   queueBody.appendChild(queueNone);
   page.appendChild(queue);
 
+  const header = jobHeaderFixture(opts);
+  page.appendChild(header.section);
+  const cardsFixture = cardsPanelFixture(Object.assign({
+    revision: revision, jobID: jobID, view: opts.view || "plan", name: opts.name || "Fleet hulls",
+  }, opts.cardsPanel || {}));
+  page.appendChild(cardsFixture.section);
+
   const panel = new El("section", {
     class: opts.view === "breakdown" ? "l-panel pipeline-breakdown" : (opts.view === "purchase" ? "l-panel pipeline-purchase" : (opts.view === "preparation" ? "l-panel pipeline-preparation" : "l-panel pipeline-plan")),
     "data-pipeline-panel": "", "data-pipeline-filter-scope": "",
@@ -530,6 +676,12 @@ function buildPage(doc, opts) {
   const built = {
     page: page, queue: queue, queueToggle: queueToggle, queueBody: queueBody,
     queueFilter: queueFilter, list: list, queueNone: queueNone,
+    jobHeader: header.section, profit: header.profit,
+    cardsPanel: cardsFixture.section, cardsForm: cardsFixture.form, cardGrid: cardsFixture.grid,
+    cardItems: cardsFixture.cards, cardSave: cardsFixture.save, cardStatus: cardsFixture.status,
+    cardAdd: cardsFixture.add, cardAddCancel: cardsFixture.addCancel, cardSearch: cardsFixture.search,
+    cardSearchInput: cardsFixture.input, cardSearchButton: cardsFixture.searchButton,
+    cardSearchResults: cardsFixture.searchResults,
     panel: panel, filter: filter, revision: revision, jobID: jobID,
   };
 
@@ -1783,6 +1935,7 @@ test("every hook the script reaches for is rendered by the page template", funct
   const scriptOwned = new Set([
     "data-pipeline-error", "data-pipeline-bound",
     "data-pipeline-unsaved", "data-pipeline-unsaved-save",
+    "data-pipeline-card-pick",
   ]);
   const missing = [];
   for (const selector of selectors) {
@@ -3133,4 +3286,488 @@ test("Breakdown jumps open ancestor details and reveal a shared batch from anoth
   assert.equal(firstDetails.open, true, "a percent-encoded hash opens its target branch");
   assert.equal(parentDetails.open, true, "a percent-encoded hash opens ancestor cards");
   assert.equal(colonDetails.open, true, "a percent-encoded hash opens the target card");
+});
+
+test("the Plan Runs tooltip edits runs and blueprint efficiency as a real server-posted form", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  const editAt = plan.indexOf('class="pipeline-plan-run-edit"');
+  assert.ok(editAt >= 0, "the Runs tooltip carries the editor form");
+  const formStart = plan.lastIndexOf("<form", editAt);
+  const formEnd = plan.indexOf("</form>", editAt);
+  assert.ok(formStart >= 0 && formEnd > formStart);
+  assert.ok(plan.lastIndexOf("<form", editAt) === formStart, "the editor form does not nest inside another form");
+  assert.ok(plan.lastIndexOf("<td", editAt) > plan.lastIndexOf("</td>", editAt), "the editor form sits in the Runs cell");
+  const form = plan.slice(formStart, formEnd + "</form>".length);
+  for (const want of [
+    "data-pipeline-save", "data-pipeline-run-edit", 'data-pipeline-form-key="run-edit:{{$line.StepKey}}"',
+    'action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan"',
+    'name="revision" value="{{$.Revision}}"', 'name="job_id" value="{{$.Selected.ID}}"',
+    'name="view" value="plan"', 'name="action" value="edit_plan_step"',
+    'name="product_id" value="{{.ProductID}}"', 'name="target_id" value="{{printf "%d" .TargetID}}"',
+    'name="group_mode" value="{{$.PlanGroup}}"', 'name="plan_sort" value="{{$.PlanSort}}"',
+    'name="runs_per_line" min="1" step="1" value="{{.RunsPerLine}}"',
+    "{{if .CanEfficiency}}", 'name="me" min="0" max="10" step="1" value="{{.ME}}"',
+    'name="te" min="0" max="20" step="1" value="{{.TE}}"',
+    "{{if not .CanEfficiency}}", 'type="hidden" name="me" value="{{.ME}}"', 'type="hidden" name="te" value="{{.TE}}"',
+    'name="reset" value="1"', "formnovalidate",
+  ]) {
+    assert.ok(form.includes(want), "Plan Runs editor form missing " + want);
+  }
+  assert.ok(formEnd < plan.indexOf("pipeline-plan-runs-consumers", editAt),
+    "the downstream breakdown stays beside the editor");
+  assert.ok(!form.includes("data-pipeline-draft"), "the editor does not stage client-side drafts");
+  assert.ok(!form.includes("data-pipeline-make"), "the editor does not recalculate make/buy choices");
+
+  for (const want of [
+    ".pipeline-plan-run-edit {", ".pipeline-plan-run-edit-fields {",
+    "grid-template-columns: repeat(3, minmax(0, 1fr))",
+    ".pipeline-plan-run-edit-fields input:focus-visible",
+    ".pipeline-plan-tip .pipeline-plan-run-edit-actions .btn",
+    ".pipeline-plan-tip .pipeline-plan-run-edit + .pipeline-plan-runs-consumers",
+  ]) {
+    assert.ok(css.includes(want), "Plan Runs editor CSS missing " + want);
+  }
+});
+
+function tooltipEditorForm(env) {
+  const tip = new El("div", { class: "pipeline-plan-tip" });
+  const body = new El("div", { class: "pipeline-plan-tip-body" });
+  const form = new El("form", {
+    method: "post", class: "pipeline-plan-run-edit",
+    "data-pipeline-save": "", "data-pipeline-run-edit": "",
+    "data-pipeline-form-key": "run-edit:root:587",
+    action: "/industry/pipelines/?job=1&view=plan",
+  });
+  form.pipelineTipSource = "pipeline-plan-runs-tip-root:587";
+  const fields = [
+    field("revision", "5"), field("job_id", "1"), field("view", "plan"),
+    field("action", "edit_plan_step"), field("product_id", "587"), field("target_id", "0"),
+    field("runs_per_line", "4", { type: "number" }),
+    field("me", "8", { type: "number" }),
+    field("te", "12", { type: "number" }),
+  ];
+  fields.forEach(function (input) { form.appendChild(input); });
+  const save = new El("button", { type: "submit", class: "btn" });
+  save.textContent = "Save";
+  const reset = new El("button", { type: "submit", class: "btn btn-quiet", name: "reset", value: "1" });
+  reset.name = "reset";
+  reset.value = "1";
+  form.append(save, reset);
+  body.appendChild(form);
+  tip.appendChild(body);
+  env.doc.appendChild(tip);
+  return { tip: tip, form: form, fields: fields, save: save, reset: reset };
+}
+
+test("a Plan Runs tooltip form saves from the body-level panel and restores focus to the updated Runs trigger", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const freshTrigger = new El("button", {
+    type: "button", class: "pipeline-plan-runs",
+    "data-pipeline-plan-tip-trigger": "", "aria-describedby": "pipeline-plan-runs-tip-root:587",
+  });
+  fresh.panel.appendChild(freshTrigger);
+  const env = install({ next: next });
+  const editor = tooltipEditorForm(env);
+
+  dispatch(editor.form, "submit", { submitter: editor.save });
+  assert.equal(env.net.requests.length, 1, "the body-level tooltip form still posts through the panel saver");
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "edit_plan_step");
+  assert.equal(posted.get("product_id"), "587");
+  assert.equal(posted.get("target_id"), "0", "an intermediate step posts target_id 0");
+  assert.equal(posted.get("runs_per_line"), "4");
+  assert.equal(posted.get("me"), "8");
+  assert.equal(posted.get("te"), "12");
+  assert.equal(posted.get("reset"), null, "Save does not send reset");
+  assert.equal(editor.save.disabled, true, "the tooltip controls are disabled while saving");
+
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel, "the Plan panel is swapped in");
+  assert.equal(freshTrigger.focused, true, "focus returns to the row's new Runs trigger");
+});
+
+test("a Plan Runs tooltip Reset posts reset=1 with the normal job identity", function () {
+  const env = install();
+  const editor = tooltipEditorForm(env);
+  dispatch(editor.form, "submit", { submitter: editor.reset });
+  assert.equal(env.net.requests.length, 1);
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "edit_plan_step");
+  assert.equal(posted.get("reset"), "1");
+  assert.equal(posted.get("revision"), "5");
+  assert.equal(posted.get("job_id"), "1");
+  assert.equal(posted.get("product_id"), "587");
+});
+
+// --- target product cards and the top summary -----------------
+
+test("target cards save runs and lines with every target's settings through update", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6", jobNote: "Server note",
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "4", lines: "3", total: "12", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+    cards: [
+      { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "4", lines: "3", inventable: true },
+      { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1" },
+    ],
+  });
+  const env = install({ next: next, jobNote: "Server note" });
+  env.noteBox.value = "Keep me";
+  dispatch(env.noteBox, "input");
+  env.cardItems[0].runs.value = "4";
+  dispatch(env.cardItems[0].runs, "input");
+  assert.equal(env.cardItems[0].total.textContent, "12", "the total follows the edited runs");
+  assert.equal(env.cardStatus.textContent, "Unsaved changes");
+
+  dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
+  assert.equal(env.net.requests.length, 1);
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "update");
+  assert.equal(posted.get("job_id"), "1");
+  assert.equal(posted.get("name"), "Fleet hulls");
+  assert.equal(posted.get("mode"), "build_new");
+  assert.deepEqual(posted.getAll("target_id"), ["77", "78"]);
+  assert.deepEqual(posted.getAll("product_id"), ["587", "11400"]);
+  assert.deepEqual(posted.getAll("recipe_kind"), ["blueprint", "blueprint"]);
+  assert.deepEqual(posted.getAll("recipe_id"), ["691", "11401"]);
+  assert.deepEqual(posted.getAll("runs"), ["4", "1"]);
+  assert.deepEqual(posted.getAll("lines"), ["3", "1"]);
+  assert.deepEqual(posted.getAll("target_me"), ["", ""]);
+  assert.deepEqual(posted.getAll("target_te"), ["", ""]);
+  assert.deepEqual(posted.getAll("target_facility"), ["42", ""]);
+  assert.deepEqual(posted.getAll("target_decryptor"), ["", ""]);
+  assert.deepEqual(posted.getAll("target_origin"), ["", ""]);
+  assert.deepEqual(posted.getAll("target_science_mode"), ["", ""]);
+  assert.equal(posted.get("remainder_runs"), null, "the card form does not post an unsupported remainder field");
+
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const livePanel = document.querySelector("[data-pipeline-cards-panel]");
+  assert.notEqual(livePanel, env.cardsPanel, "the card panel is swapped in from the answer");
+  assert.ok(values(document).every(function (value) { return value === "6"; }), "every revision field follows the saved queue");
+  assert.equal(document.querySelector("[data-pipeline-cards-status]").textContent, "Targets saved.");
+  assert.equal(document.querySelector('[id="pipeline-card-runs-77"]').value, "4");
+  assert.equal(document.querySelector('[id="pipeline-target-77"]').querySelector('[name="runs"]').value, "4",
+    "the job editor target row follows the saved card too");
+  assert.equal(document.querySelector('[name="job_note"]').value, "Keep me",
+    "an unsaved job note survives a card save");
+});
+
+test("a site save refreshes the profit header and card settings while keeping card drafts and job note", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6", jobNote: "",
+    profit: { cost: "2,000.00 ISK", value: "2,500.00 ISK", profit: "500.00 ISK", rate: "25.00%", loss: false },
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const env = install({
+    next: next, jobNote: "",
+    profit: { cost: "1,000.00 ISK", value: "1,500.00 ISK", profit: "500.00 ISK", rate: "50.00%", loss: false },
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  env.cardItems[0].runs.value = "9";
+  dispatch(env.cardItems[0].runs, "input");
+  env.noteBox.value = "Remember me";
+  dispatch(env.noteBox, "input");
+
+  env.first.site.select.value = "42";
+  dispatch(env.first.site.select, "change");
+  assert.equal(env.net.requests.length, 1);
+  assert.equal(bodyOf(env.net.requests[0]).get("action"), "site");
+
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const profit = document.querySelector("[data-pipeline-profit]");
+  assert.ok(profit, "the refreshed header carries its summary");
+  assert.ok(profit.textContent.includes("2,000.00 ISK"), "cost is refreshed from the answer");
+  assert.ok(profit.textContent.includes("2,500.00 ISK"), "value is refreshed from the answer");
+  assert.ok(profit.textContent.includes("500.00 ISK"), "profit is refreshed from the answer");
+  assert.ok(profit.textContent.includes("25.00%"), "rate is refreshed from the answer");
+  assert.ok(!profit.textContent.includes("1,000.00 ISK"), "the old cost is gone");
+  assert.equal(env.jobHeader.parentNode, null, "the old job header is replaced");
+
+  const liveForm = document.querySelector("[data-pipeline-cards-form]");
+  assert.notEqual(liveForm, env.cardsForm, "the card panel is refreshed from the same answer");
+  const liveRifter = document.querySelector('[data-pipeline-card-id="77"]');
+  assert.equal(liveRifter.querySelector('[name="runs"]').value, "9", "the unsaved runs draft survives");
+  assert.equal(liveRifter.querySelector('[name="target_facility"]').value, "42",
+    "the hidden site is refreshed so the next card save cannot post the old site");
+  assert.equal(document.querySelector('[name="job_note"]').value, "Remember me",
+    "the unsaved job note survives the panel swap");
+
+  const nextSave = document.querySelector("[data-pipeline-cards-save]");
+  dispatch(liveForm, "submit", { submitter: nextSave });
+  assert.equal(env.net.requests.length, 2);
+  const cardPosted = bodyOf(env.net.requests[1]);
+  assert.equal(cardPosted.get("action"), "update");
+  assert.equal(cardPosted.get("revision"), "6");
+  assert.deepEqual(cardPosted.getAll("runs"), ["9", "1"]);
+  assert.deepEqual(cardPosted.getAll("target_facility"), ["42", ""],
+    "the subsequent card save posts the refreshed site, not the stale one");
+});
+
+test("a Plan popup save refreshes card splits and profit while keeping another card draft and job note", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6", jobNote: "",
+    profit: { cost: "1,200.00 ISK", value: "1,800.00 ISK", profit: "600.00 ISK", rate: "50.00%", loss: false },
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "6", lines: "4", remainder: "2", total: "20",
+          splitText: "Split 3 × 6 + 2 · 20 total", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const env = install({ next: next, jobNote: "" });
+  env.cardItems[1].runs.value = "7";
+  dispatch(env.cardItems[1].runs, "input");
+  env.noteBox.value = "Keep note";
+  dispatch(env.noteBox, "input");
+  const editor = tooltipEditorForm(env);
+  dispatch(editor.form, "submit", { submitter: editor.save });
+  assert.equal(env.net.requests.length, 1);
+  assert.equal(bodyOf(env.net.requests[0]).get("action"), "edit_plan_step");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+  const liveProfit = document.querySelector("[data-pipeline-profit]");
+  assert.ok(liveProfit && liveProfit.textContent.includes("1,200.00 ISK"), "profit header refreshes from the popup save answer");
+  const liveRifter = document.querySelector('[data-pipeline-card-id="77"]');
+  assert.equal(liveRifter.querySelector("[data-pipeline-card-total]").textContent, "20");
+  assert.equal(liveRifter.querySelector("[data-pipeline-card-split-text]").textContent, "Split 3 × 6 + 2 · 20 total");
+  assert.equal(document.querySelector('[data-pipeline-card-id="78"]').querySelector('[name="runs"]').value, "7",
+    "the other card's unsaved runs draft survives the refresh");
+  assert.equal(document.querySelector('[name="job_note"]').value, "Keep note",
+    "the unsaved job note survives the popup swap");
+});
+
+test("a Plan popup save syncs the bottom editor target row and defaults without touching unrelated drafts", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6",
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "6", lines: "4", remainder: "2", total: "20",
+          splitText: "Split 3 × 6 + 2 · 20 total", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+    cards: [
+      { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "6", lines: "4", me: "8", te: "12", inventable: true },
+      { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1" },
+    ],
+  });
+  const env = install({ next: next });
+  const editorRifter = document.querySelector('[id="pipeline-target-77"]');
+  const editorJaguar = document.querySelector('[id="pipeline-target-78"]');
+  assert.ok(editorRifter && editorJaguar, "the fixture renders both job editor target rows");
+  const dirtyTE = editorRifter.querySelector('[name="target_te"]');
+  dirtyTE.value = "3";
+  const dirtyJaguarRuns = editorJaguar.querySelector('[name="runs"]');
+  dirtyJaguarRuns.value = "8";
+
+  const editor = tooltipEditorForm(env);
+  dispatch(editor.form, "submit", { submitter: editor.save });
+  assert.equal(env.net.requests.length, 1);
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const runs = editorRifter.querySelector('[name="runs"]');
+  const lines = editorRifter.querySelector('[name="lines"]');
+  const me = editorRifter.querySelector('[name="target_me"]');
+  assert.equal(runs.value, "6", "the editor runs follow the popup resplit");
+  assert.equal(runs.defaultValue, "6", "and the default follows, so a later Save changes posts the new runs");
+  assert.equal(lines.value, "4", "the editor lines follow the popup resplit");
+  assert.equal(lines.defaultValue, "4");
+  assert.equal(me.value, "8", "the editor efficiency follows the popup save");
+  assert.equal(me.defaultValue, "8");
+  assert.equal(dirtyTE.value, "3", "a dirty efficiency draft on the same row is kept");
+  assert.equal(dirtyTE.defaultValue, "", "and its default is not rewritten under the draft");
+  assert.equal(dirtyJaguarRuns.value, "8", "an unrelated editor draft is kept");
+  assert.ok(values(document).every(function (value) { return value === "6"; }), "revision fields follow the saved queue");
+});
+
+test("a card shows its remainder split, keeps it on other saves, and makes an explicit change clear", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "6", lines: "4", remainder: "2", total: "20",
+          splitText: "Split 3 × 6 + 2 · 20 total", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.total.textContent, "20", "the card shows the committed total including the shorter final line");
+  assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
+  assert.equal(rifter.splitNote.textContent, "Changing runs or lines evens this split.");
+
+  // Editing another card leaves this split alone.
+  env.cardItems[1].runs.value = "3";
+  dispatch(env.cardItems[1].runs, "input");
+  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
+  assert.equal(env.cardItems[1].total.textContent, "3");
+
+  // Changing the line count is an explicit new split.
+  rifter.lines.value = "5";
+  dispatch(rifter.lines, "input");
+  assert.equal(rifter.total.textContent, "30", "the preview follows the new even split");
+  assert.equal(rifter.splitText.textContent, "Even split 5 × 6 · 30 total");
+  assert.equal(rifter.splitNote.textContent, "Unsaved change: saving clears the remainder split.");
+  assert.ok(rifter.split.classList.contains("is-changed"));
+
+  // Putting the saved lines back restores the saved remainder preview.
+  rifter.lines.value = "4";
+  dispatch(rifter.lines, "input");
+  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
+  assert.equal(rifter.splitNote.textContent, "Changing runs or lines evens this split.");
+  assert.equal(rifter.split.classList.contains("is-changed"), false);
+
+  // Changing runs per line is also an explicit new split.
+  rifter.runs.value = "5";
+  dispatch(rifter.runs, "input");
+  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.splitText.textContent, "Even split 4 × 5 · 20 total");
+  assert.ok(rifter.split.classList.contains("is-changed"));
+
+  // Back to the saved figures: saving another card keeps this target's
+  // runs/lines unchanged and posts no unsupported remainder field.
+  rifter.runs.value = "6";
+  dispatch(rifter.runs, "input");
+  dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
+  assert.equal(env.net.requests.length, 1);
+  const posted = bodyOf(env.net.requests[0]);
+  assert.deepEqual(posted.getAll("runs"), ["6", "3"]);
+  assert.deepEqual(posted.getAll("lines"), ["4", "1"]);
+  assert.equal(posted.get("remainder_runs"), null);
+  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
+});
+
+test("the target card template renders the remainder split and the job summary fields", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  for (const needle of [
+    '{{define "pipeline-profit-summary"}}', "{{.Cost}}", "{{.Value}}", "{{.Profit}}", "{{.Rate}}",
+    "{{if .Loss}}", "{{.Missing}}", ".RemainderRuns", "TotalRunsWithRemainder", "RunsSplit",
+    "data-pipeline-card-remainder", "data-pipeline-card-split-text", "data-pipeline-card-split-note",
+    "data-pipeline-cards-panel", "data-pipeline-cards-form", "data-pipeline-card-remove",
+    "pipeline-profit-help", "Before market taxes, freight, PI customs and BPC costs.",
+    "{{if .Missing}}<p class=\"pipeline-profit-missing", "{{if .Cost}}{{.Cost}}{{else}}—{{end}}",
+    'aria-label="Site, decryptor and settings for {{$name}}"', "data-pipeline-card-settings",
+  ]) {
+    assert.ok(template.includes(needle), "the page renders " + needle);
+  }
+  assert.ok(!template.includes('Settings<span class="sr-only">'), "the card settings control does not leak screen-reader text");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  assert.ok(css.includes(".pipeline-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));"),
+    "the cards lay out in a responsive grid");
+  assert.ok(css.includes(".pipeline-card-split.is-changed"), "an explicit new split is visually called out");
+});
+
+test("removing a target card posts the remaining targets, restores a refused removal and swaps on success", async function () {
+  const env = install();
+  dispatch(env.cardItems[0].remove, "click");
+  assert.equal(env.net.requests.length, 1);
+  const posted = bodyOf(env.net.requests[0]);
+  assert.equal(posted.get("action"), "update");
+  assert.deepEqual(posted.getAll("target_id"), ["78"], "only the remaining target is posted");
+  assert.equal(env.cardGrid.children.length, 1);
+  env.net.requests[0].resolve(failResponse());
+  await flush();
+  assert.equal(env.cardGrid.children.length, 2, "a refused removal puts the card back");
+  assert.equal(env.cardGrid.children[0], env.cardItems[0].card, "in its original place");
+
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6",
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const successEnv = install({ next: next });
+  dispatch(successEnv.cardItems[0].remove, "click");
+  successEnv.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+  assert.equal(document.querySelectorAll("[data-pipeline-card]").length, 1);
+  assert.equal(document.querySelector("[data-pipeline-card]").getAttribute("data-pipeline-card-id"), "78");
+  assert.equal(document.querySelector("[data-pipeline-cards-status]").textContent, "Target removed.");
+
+  const single = install({ cardsPanel: { cards: [
+    { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6" },
+  ] } });
+  assert.equal(single.cardItems[0].remove.disabled, true, "the last target cannot be removed");
+});
+
+test("quick add searches from the cards panel and posts a new target through update", async function () {
+  const next = new Doc();
+  buildPage(next, {
+    revision: "6",
+    cardsPanel: {
+      revision: "6", cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6", facility: "42", inventable: true },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+        { id: "79", product: "92001", recipe: "91001", name: "Example", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const env = install({ next: next });
+  dispatch(env.cardAdd, "click");
+  assert.equal(env.cardSearch.hidden, false, "the card search opens");
+  env.cardSearchInput.value = "Example";
+  dispatch(env.cardSearch, "submit");
+  assert.equal(env.net.requests.length, 1);
+  assert.match(env.net.requests[0].url, /\/industry\/pipelines\/search\?q=Example&job=1$/);
+  env.net.requests[0].resolve(okResponse([{ ProductID: 92001, Name: "Example", Kind: "blueprint", RecipeID: 91001, Inventable: true, MaxRuns: 10 }]));
+  await flush();
+  const pick = env.cardSearchResults.querySelector("[data-pipeline-card-pick]");
+  assert.ok(pick, "the matching recipe can be added");
+  assert.equal(pick.dataset.product, "92001");
+  assert.equal(pick.dataset.kind, "blueprint");
+  assert.equal(pick.dataset.recipe, "91001");
+
+  dispatch(pick, "click");
+  assert.equal(env.net.requests.length, 2);
+  const posted = bodyOf(env.net.requests[1]);
+  assert.equal(posted.get("action"), "update");
+  assert.deepEqual(posted.getAll("product_id"), ["587", "11400", "92001"]);
+  assert.deepEqual(posted.getAll("recipe_kind"), ["blueprint", "blueprint", "blueprint"]);
+  assert.deepEqual(posted.getAll("recipe_id"), ["691", "11401", "91001"]);
+  assert.deepEqual(posted.getAll("target_id"), ["77", "78", ""]);
+  assert.deepEqual(posted.getAll("runs"), ["2", "1", "1"]);
+  assert.deepEqual(posted.getAll("lines"), ["3", "1", "1"]);
+  assert.deepEqual(posted.getAll("target_me"), ["", "", ""]);
+  assert.deepEqual(posted.getAll("target_facility"), ["42", "", ""]);
+
+  env.net.requests[1].resolve(okResponse("<html></html>"));
+  await flush();
+  const added = document.querySelector('[data-pipeline-card-product="92001"]');
+  assert.ok(added, "the added product card is rendered");
+  assert.equal(added.querySelector('[name="runs"]').focused, true, "focus lands on the new card's runs");
+  assert.equal(document.querySelector("[data-pipeline-cards-status]").textContent, "Target added.");
 });

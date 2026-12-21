@@ -19,6 +19,9 @@ class Node {
     this.style = {};
     this._text = "";
     this._listeners = {};
+    this.type = "";
+    this.value = "";
+    this.disabled = false;
     this.isConnected = true;
     this.rect = { left: 100, top: 100, right: 130, bottom: 128, width: 30, height: 28 };
     this.width = 0;
@@ -41,11 +44,25 @@ class Node {
     if (k === "id") this.id = String(v);
     if (k === "class") this.className = String(v);
     if (k === "hidden") this.hidden = true;
+    if (k === "value") this.value = String(v);
+    if (k === "type") this.type = String(v);
+    if (k === "name") this.name = String(v);
+    if (k === "disabled") this.disabled = true;
   }
   getAttribute(k) {
     if (k === "id") return this.id || null;
     if (k === "class") return this.className || null;
     return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+  }
+  hasAttribute(k) {
+    if (k === "class") return this.className !== "";
+    return Object.prototype.hasOwnProperty.call(this.attrs, k);
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+    if (k === "class") this.className = "";
+    if (k === "id") this.id = "";
+    if (k === "hidden") this.hidden = false;
   }
   appendChild(child) {
     if (child.parentNode) child.parentNode.removeChild(child);
@@ -71,6 +88,9 @@ class Node {
     copy.className = this.className;
     copy.id = this.id;
     copy.hidden = this.hidden;
+    copy.type = this.type;
+    copy.value = this.value;
+    copy.disabled = this.disabled;
     copy._text = this._text;
     copy.rect = Object.assign({}, this.rect);
     copy.width = this.width;
@@ -78,11 +98,43 @@ class Node {
     if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
     return copy;
   }
+  reset() {
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.tagName === "INPUT") {
+          child.value = Object.prototype.hasOwnProperty.call(child.attrs, "value") ? child.attrs.value : "";
+        }
+        walk(child);
+      }
+    };
+    walk(this);
+  }
   matches(selector) {
-    if (selector === "a") return this.tagName === "A";
-    const attr = /^\[([^\]]+)\]$/.exec(selector);
-    if (attr) return Object.prototype.hasOwnProperty.call(this.attrs, attr[1]);
-    return false;
+    return String(selector).split(",").some(function (part) { return this._matchOne(part.trim()); }, this);
+  }
+  _matchOne(part) {
+    const tag = part.match(/^([a-zA-Z][a-zA-Z0-9-]*)/);
+    if (tag && this.tagName !== tag[1].toUpperCase()) return false;
+    for (const cls of part.matchAll(/\.([A-Za-z0-9_-]+)/g)) {
+      if (String(this.className || "").split(/\s+/).indexOf(cls[1]) < 0) return false;
+    }
+    for (const attr of part.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!this.hasAttribute(attr[1])) return false;
+      if (attr[2] !== undefined && this.getAttribute(attr[1]) !== attr[2]) return false;
+    }
+    return true;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.tagName && child.matches && child.matches(selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
   closest(selector) {
     for (let n = this; n && n.tagName; n = n.parentNode) if (n.matches(selector)) return n;
@@ -108,6 +160,8 @@ class Doc {
     (this._listeners[type] = this._listeners[type] || []).push({ fn, capture: !!capture });
   }
   createElement(tag) { return new Node(tag, this); }
+  querySelector(selector) { return this.documentElement.querySelector(selector); }
+  querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector); }
   getElementById(id) {
     const walk = (node) => {
       if (node.id === id) return node;
@@ -373,4 +427,130 @@ test("a conversion-only product trigger opens its facts on hover, keyboard focus
   assert.match(tip.textContent, /Projected output 200 Neo Mercurite/);
   env.dispatchOn(trigger, "click");
   assert.equal(tip.hidden, true, "a second tap closes it");
+});
+
+function wait(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function editorTrigger(env, opts) {
+  opts = opts || {};
+  const id = opts.id || "pipeline-plan-runs-tip-root:587";
+  const trigger = new Node("button", env.doc);
+  trigger.setAttribute("type", "button");
+  trigger.setAttribute("data-pipeline-plan-tip-trigger", "");
+  trigger.setAttribute("aria-describedby", id);
+  const source = new Node("span", env.doc);
+  source.setAttribute("id", id);
+  source.setAttribute("class", "pipeline-plan-tip-content");
+  source.hidden = true;
+  const title = new Node("strong", env.doc);
+  title.setAttribute("class", "pipeline-plan-tip-title");
+  title.textContent = "Rifter";
+  const form = new Node("form", env.doc);
+  form.setAttribute("method", "post");
+  form.setAttribute("class", "pipeline-plan-run-edit");
+  form.setAttribute("data-pipeline-save", "");
+  form.setAttribute("data-pipeline-run-edit", "");
+  form.setAttribute("data-pipeline-form-key", "run-edit:root:587");
+  form.setAttribute("action", "/industry/pipelines/?job=1&view=plan");
+  const values = { product_id: "587", target_id: "0", runs_per_line: "4", me: "7", te: "11" };
+  const inputs = {};
+  ["product_id", "target_id", "runs_per_line", "me", "te"].forEach(function (name) {
+    const input = new Node("input", env.doc);
+    input.setAttribute("name", name);
+    input.setAttribute("type", name === "product_id" || name === "target_id" ? "hidden" : "number");
+    input.setAttribute("value", values[name]);
+    input.value = values[name];
+    form.appendChild(input);
+    inputs[name] = input;
+  });
+  const save = new Node("button", env.doc);
+  save.setAttribute("type", "submit");
+  save.setAttribute("class", "btn");
+  save.textContent = "Save";
+  const reset = new Node("button", env.doc);
+  reset.setAttribute("type", "submit");
+  reset.setAttribute("class", "btn btn-quiet");
+  reset.setAttribute("name", "reset");
+  reset.setAttribute("value", "1");
+  reset.textContent = "Reset";
+  form.appendChild(save);
+  form.appendChild(reset);
+  source.appendChild(title);
+  source.appendChild(form);
+  const row = new Node("tr", env.doc);
+  const cell = new Node("td", env.doc);
+  cell.appendChild(trigger);
+  cell.appendChild(source);
+  row.appendChild(cell);
+  env.doc.body.appendChild(row);
+  return { trigger: trigger, source: source, form: form, inputs: inputs, save: save, reset: reset, row: row };
+}
+
+test("interactive Plan Runs popover moves one live form, survives pointer travel and focus, and dismisses cleanly", async function () {
+  const env = install();
+  const editor = editorTrigger(env);
+  env.dispatchOn(editor.trigger, "mouseover");
+  const tip = env.panel();
+  assert.ok(tip && tip.hidden === false, "hover opens the shared popover");
+  assert.equal(tip.getAttribute("role"), "dialog", "an interactive popover is a non-modal dialog");
+  assert.equal(tip.getAttribute("aria-label"), "Rifter");
+  assert.equal(editor.form.parentNode, tip.children.find(function (n) { return String(n.className).indexOf("pipeline-plan-tip-body") >= 0; }),
+    "the form is moved into the fixed panel");
+  assert.equal(editor.source.children.length, 0, "the hidden source no longer holds a second active form");
+  assert.equal(env.doc.querySelectorAll('input[name="runs_per_line"]').length, 1, "there is one active runs input");
+
+  env.dispatchOn(editor.trigger, "mouseout", { relatedTarget: editor.row });
+  env.dispatchOn(tip, "mouseover");
+  await wait(400);
+  assert.equal(tip.hidden, false, "moving the pointer from the trigger into the panel keeps it open");
+
+  env.doc.activeElement = editor.inputs.runs_per_line;
+  env.dispatchOn(editor.inputs.runs_per_line, "focusin");
+  env.dispatchOn(tip, "mouseout", { relatedTarget: editor.row });
+  await wait(400);
+  assert.equal(tip.hidden, false, "focus inside the form holds the popover open when the pointer leaves");
+  assert.equal(env.doc.activeElement, editor.inputs.runs_per_line, "typing focus is not lost");
+
+  env.dispatchOn(editor.inputs.runs_per_line, "keydown", { key: "Escape" });
+  assert.equal(tip.hidden, true, "Escape dismisses the popover");
+  assert.equal(env.doc.activeElement, editor.trigger, "focus returns to the Runs trigger");
+  assert.equal(editor.form.parentNode, editor.source, "the form is returned to its hidden source");
+  assert.equal(env.doc.querySelectorAll('input[name="runs_per_line"]').length, 1, "still one active runs input after close");
+});
+
+test("keyboard Tab enters the interactive popover and Shift+Tab returns to the trigger", function () {
+  const env = install();
+  const editor = editorTrigger(env);
+  env.doc.activeElement = editor.trigger;
+  env.dispatchOn(editor.trigger, "focusin");
+  const tip = env.panel();
+  assert.equal(tip.hidden, false);
+  assert.equal(editor.trigger.getAttribute("aria-expanded"), "true", "the trigger advertises the open popover");
+  const tab = env.dispatchOn(editor.trigger, "keydown", { key: "Tab", shiftKey: false });
+  assert.equal(tab.defaultPrevented, true, "Tab is handled from the trigger");
+  assert.equal(env.doc.activeElement.tagName, "BUTTON", "focus enters the popover's first control");
+  assert.equal(env.doc.activeElement.className, "pipeline-plan-tip-close");
+  const back = env.dispatchOn(env.doc.activeElement, "keydown", { key: "Tab", shiftKey: true });
+  assert.equal(back.defaultPrevented, true);
+  assert.equal(env.doc.activeElement, editor.trigger, "Shift+Tab returns to the trigger");
+});
+
+test("touch tap opens the interactive popover and an inside tap does not dismiss it", function () {
+  const env = install();
+  const editor = editorTrigger(env);
+  env.dispatchOn(editor.trigger, "pointerdown", { pointerType: "touch" });
+  env.doc.activeElement = editor.trigger;
+  env.dispatchOn(editor.trigger, "focusin");
+  assert.ok(!env.panel() || env.panel().hidden, "touch focus does not open before the tap");
+  env.dispatchOn(editor.trigger, "click");
+  const tip = env.panel();
+  assert.ok(tip && tip.hidden === false, "tap opens the editor popover");
+  assert.equal(tip.getAttribute("role"), "dialog");
+  env.dispatchOn(editor.inputs.runs_per_line, "click");
+  assert.equal(tip.hidden, false, "tapping a field inside the popover keeps it open");
+  env.dispatchOn(editor.row, "pointerdown", { pointerType: "touch" });
+  assert.equal(tip.hidden, true, "tapping outside dismisses it");
+  assert.equal(editor.form.parentNode, editor.source, "the form returns to the source on dismissal");
 });

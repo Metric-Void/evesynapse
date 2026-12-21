@@ -42,10 +42,12 @@
     </aside>
     <section class="pipeline-detail" aria-label="Pipeline job workspace">
       {{if .Selected.ID}}
-        <section class="l-panel pipeline-job-header">
+        <section class="l-panel pipeline-job-header" data-pipeline-job-header>
           <div><p class="pipeline-eyebrow">Production job</p><h2>{{.Selected.Name}}</h2>
             <p class="muted">{{if eq .Selected.Mode "build_new"}}Build new{{else}}Reach stock target{{end}} · {{len .Selected.Targets}} {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}}</p></div>
+          {{template "pipeline-profit-summary" .Profit}}
         </section>
+        {{template "pipeline-target-cards" .}}
         {{$breakdown := eq .View "breakdown"}}{{$purchase := eq .View "purchase"}}{{$preparation := eq .View "preparation"}}
         <nav class="pipeline-tabs" aria-label="Pipeline views">
           <a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=plan" {{if and (not $breakdown) (not $purchase) (not $preparation)}}class="is-active" aria-current="page"{{end}}>Plan</a>
@@ -794,6 +796,24 @@
           {{with .RunTooltip}}
           <span class="pipeline-plan-runs-lead">{{if .Final}}Final target demand · {{battleNum .Need}} needed{{else}}Gross needed downstream · {{battleNum .Need}}{{end}}</span>
           {{with .OwnLive}}{{if .Zero}}<small class="pipeline-plan-runs-lines pipeline-plan-runs-own">own live split · 0 runs remaining</small>{{else if .Parts}}<small class="pipeline-plan-runs-lines pipeline-plan-runs-own">own live split · {{range $i, $part := .Parts}}{{if $i}} + {{end}}{{if gt $part.Count 1}}{{battleNum $part.Count}} lines × {{else}}1 line × {{end}}{{battleNum $part.Quantity}} {{if eq $part.Quantity 1}}run{{else}}runs{{end}} per line{{end}}</small>{{end}}{{end}}
+          {{with $line.RunEdit}}
+          <form method="post" class="pipeline-plan-run-edit" data-pipeline-save data-pipeline-run-edit data-pipeline-form-key="run-edit:{{$line.StepKey}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
+            <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+            <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="edit_plan_step">
+            <input type="hidden" name="product_id" value="{{.ProductID}}"><input type="hidden" name="target_id" value="{{printf "%d" .TargetID}}">
+            <input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
+            <div class="pipeline-plan-run-edit-fields">
+              <label>Runs / line<input type="number" name="runs_per_line" min="1" step="1" value="{{.RunsPerLine}}" inputmode="numeric" required></label>
+              {{if .CanEfficiency}}<label>ME %<input type="number" name="me" min="0" max="10" step="1" value="{{.ME}}" inputmode="numeric"></label>
+              <label>TE %<input type="number" name="te" min="0" max="20" step="1" value="{{.TE}}" inputmode="numeric"></label>{{end}}
+            </div>
+            {{if not .CanEfficiency}}<input type="hidden" name="me" value="{{.ME}}"><input type="hidden" name="te" value="{{.TE}}">{{end}}
+            <div class="pipeline-plan-run-edit-actions">
+              <button type="submit" class="btn">Save</button>
+              <button type="submit" class="btn btn-quiet" name="reset" value="1" formnovalidate>Reset</button>
+            </div>
+          </form>
+          {{end}}
           {{if .Consumers}}<ul class="pipeline-step-inputs pipeline-plan-tip-inputs pipeline-plan-runs-consumers" aria-label="Downstream consumers">{{range .Consumers}}<li><span class="pipeline-plan-runs-consumer-name">{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LineParts}} <small class="pipeline-plan-runs-lines">material per line {{range $i, $part := .LineParts}}{{if $i}} + {{end}}{{if gt $part.Count 1}}{{battleNum $part.Count}} × {{end}}{{battleNum $part.Quantity}}{{end}}</small>{{end}}{{if .RunParts}} <small class="pipeline-plan-runs-lines pipeline-plan-runs-consumer-runs">gross runs per line {{range $i, $part := .RunParts}}{{if $i}}+{{end}}{{if gt $part.Count 1}}{{battleNum $part.Count}}*{{end}}{{battleNum $part.Quantity}}{{end}}</small>{{end}}</li>{{end}}</ul>{{end}}
           {{end}}
         </span>{{else}}{{if .ResidualSplit}}{{.ResidualSplit}}{{else}}{{.Split}}{{end}}{{if $planetary}} <small>cycles</small>{{end}}
@@ -868,4 +888,115 @@
   {{if .Review}}<small class="pipeline-site-review">Needs review</small>{{end}}
   <noscript><button class="btn btn-quiet">Save site</button></noscript>
 </form>
+{{end}}
+
+{{/* Top financial summary for the selected job. The server formats the
+     figures (ISK and percent included) so the template never invents units;
+     Loss marks a negative result and Missing explains why the figures are
+     unavailable. */}}
+{{define "pipeline-profit-summary"}}
+{{if or .Cost .Value .Profit .Rate .Missing}}
+<div class="pipeline-profit-wrap">
+  <dl class="pipeline-profit{{if .Loss}} is-loss{{end}}" data-pipeline-profit aria-label="Job financial summary" title="Gross estimate from stored Jita IV-4 best sells for inputs and final outputs, expected invention materials and manufacturing or reaction installation fees; profit is value minus cost, rate is profit divided by cost; before market taxes, freight, PI customs and BPC costs.">
+    <div class="pipeline-profit-item pipeline-profit-cost"><dt>Cost</dt><dd>{{if .Cost}}{{.Cost}}{{else}}—{{end}}</dd></div>
+    <div class="pipeline-profit-item pipeline-profit-value"><dt>Value</dt><dd>{{if .Value}}{{.Value}}{{else}}—{{end}}</dd></div>
+    <div class="pipeline-profit-item pipeline-profit-profit"><dt>Profit</dt><dd>{{if .Profit}}{{.Profit}}{{else}}—{{end}}</dd></div>
+    <div class="pipeline-profit-item pipeline-profit-rate"><dt>Rate</dt><dd>{{if .Rate}}{{.Rate}}{{else}}—{{end}}{{if .Loss}} <span class="pipeline-profit-loss">Loss</span>{{end}}</dd></div>
+  </dl>
+  {{if .Missing}}<p class="pipeline-profit-missing muted" data-pipeline-profit-missing role="status">{{.Missing}}</p>{{end}}
+  <details class="pipeline-profit-help">
+    <summary>How this is calculated</summary>
+    <p>Gross figures: stored Jita IV-4 best sells value inputs and final outputs, cost adds expected invention materials and manufacturing or reaction installation fees, profit is value minus cost and rate is profit divided by cost. Before market taxes, freight, PI customs and BPC costs.</p>
+  </details>
+</div>
+{{end}}
+{{end}}
+
+{{/* Compact editable target product cards above the selected job's views.
+     The one form posts every target in card order through the existing
+     update action, so the advanced recipe, site, decryptor, origin and
+     science controls stay authoritative in the job editor below. Hidden
+     fields carry each card's advanced settings; runs and lines save
+     together, and remove/add work client-side through the same action. */}}
+{{define "pipeline-target-cards"}}
+{{$root := .}}
+<section class="l-panel pipeline-cards-panel" data-pipeline-cards-panel aria-labelledby="pipeline-cards-title">
+  <div class="pipeline-cards-head">
+    <h3 id="pipeline-cards-title">Target products</h3>
+    <a class="btn btn-quiet" href="#pipeline-find" data-pipeline-card-add aria-controls="pipeline-card-search">+ Add product</a>
+  </div>
+  <form method="post" class="pipeline-cards-form" id="pipeline-cards-form" data-pipeline-save data-pipeline-cards-form data-pipeline-form-key="cards" action="/industry/pipelines/?job={{.Selected.ID}}&amp;view={{.View}}">
+    <input type="hidden" name="revision" value="{{.Revision}}">
+    <input type="hidden" name="job_id" value="{{.Selected.ID}}">
+    <input type="hidden" name="view" value="{{.View}}">
+    <input type="hidden" name="name" value="{{.Name}}">
+    <input type="hidden" name="mode" value="{{.Mode}}">
+    <input type="hidden" name="action" value="update">
+    {{if eq .View "plan"}}<input type="hidden" name="group_mode" value="{{.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{.PlanSort}}">{{end}}
+    <div class="pipeline-cards" data-pipeline-cards>
+      {{range $i, $target := .TargetRows}}{{if $target.ProductID}}
+      {{$cardID := $target.ID}}{{if not $cardID}}{{$cardID = printf "draft-%d" $i}}{{end}}
+      {{$name := $target.ProductName}}{{if not $name}}{{$name = "Product"}}{{end}}
+      {{$kindLabel := $target.Kind}}{{if eq $target.Kind "blueprint"}}{{$kindLabel = "Blueprint"}}{{else if eq $target.Kind "reaction"}}{{$kindLabel = "Reaction"}}{{else if eq $target.Kind "planetary"}}{{$kindLabel = "Planetary"}}{{end}}
+      {{$facility := $target.FacilityID}}{{$facilityName := ""}}{{$facilityKnown := false}}{{range $root.Facilities}}{{if eq (printf "%d" .ID) $facility}}{{$facilityKnown = true}}{{$facilityName = .Name}}{{end}}{{end}}
+      {{$siteText := "Copied default"}}{{if eq $target.Kind "planetary"}}{{$siteText = "No site applies"}}{{else if eq $facility "0"}}{{$siteText = "Automatic"}}{{else if $facility}}{{if $facilityKnown}}{{$siteText = $facilityName}}{{else}}{{$siteText = "Saved site"}}{{end}}{{end}}
+      {{$decryptor := $target.Decryptor}}{{$decryptorName := ""}}{{$decryptorKnown := false}}{{range $root.Decryptors}}{{if eq (printf "%d" .TypeID) $decryptor}}{{$decryptorKnown = true}}{{$decryptorName = .Name}}{{end}}{{end}}
+      {{$decryptorText := "Copied default"}}{{if eq $decryptor "0"}}{{$decryptorText = "No decryptor"}}{{else if $decryptor}}{{if $decryptorKnown}}{{$decryptorText = $decryptorName}}{{else}}{{$decryptorText = "Unavailable decryptor"}}{{end}}{{end}}
+      {{$remainder := 0}}{{range $root.Selected.Targets}}{{if and $target.ID (eq (printf "%d" .ID) $target.ID)}}{{$remainder = .RemainderRuns}}{{end}}{{end}}
+      <article class="pipeline-card" data-pipeline-card data-pipeline-card-id="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}" data-pipeline-card-product="{{$target.ProductID}}" data-pipeline-card-remainder="{{$remainder}}" aria-labelledby="pipeline-card-title-{{$cardID}}">
+        <input type="hidden" name="target_id" value="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}">
+        <input type="hidden" name="product_id" value="{{$target.ProductID}}">
+        <input type="hidden" name="recipe_kind" value="{{$target.Kind}}">
+        <input type="hidden" name="recipe_id" value="{{$target.RecipeID}}">
+        <input type="hidden" name="target_me" value="{{$target.MaterialEfficiency}}">
+        <input type="hidden" name="target_te" value="{{$target.TimeEfficiency}}">
+        <input type="hidden" name="target_facility" value="{{$target.FacilityID}}">
+        <input type="hidden" name="target_decryptor" value="{{$target.Decryptor}}">
+        <input type="hidden" name="target_origin" value="{{$target.OriginID}}">
+        <input type="hidden" name="target_science_mode" value="{{$target.ScienceMode}}">
+        <div class="pipeline-card-head">
+          <img class="pipeline-card-icon" src="https://images.evetech.net/types/{{$target.ProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
+          <div class="pipeline-card-heading">
+            <h4 class="pipeline-card-name" id="pipeline-card-title-{{$cardID}}">{{$name}}</h4>
+            {{if ne $target.Kind "blueprint"}}<span class="pipeline-card-kind">{{$kindLabel}}</span>{{end}}
+          </div>
+          <a class="btn btn-quiet pipeline-card-settings" href="{{if ne $target.ID "0"}}#pipeline-target-{{$target.ID}}{{else}}#pipeline-targets{{end}}" data-pipeline-card-settings aria-label="Site, decryptor and settings for {{$name}}" title="Site, decryptor and settings"><span aria-hidden="true">⚙</span></a>
+          <button type="button" class="btn btn-quiet pipeline-card-remove" data-pipeline-card-remove aria-label="Remove {{$name}}" title="Remove {{$name}}">×</button>
+        </div>
+        <div class="pipeline-card-fields">
+          <label class="pipeline-card-field" for="pipeline-card-runs-{{$cardID}}">Runs / line
+            <input id="pipeline-card-runs-{{$cardID}}" type="number" name="runs" min="1" step="1" value="{{$target.Runs}}" inputmode="numeric" data-pipeline-card-runs>
+          </label>
+          <label class="pipeline-card-field" for="pipeline-card-lines-{{$cardID}}">Lines
+            <input id="pipeline-card-lines-{{$cardID}}" type="number" name="lines" min="1" step="1" value="{{$target.Lines}}" inputmode="numeric" data-pipeline-card-lines>
+          </label>
+          <div class="pipeline-card-total" title="Runs per line × lines{{if gt $remainder 0}}, plus the shorter final line{{end}}">
+            <span>{{if eq $target.Kind "planetary"}}Total cycles{{else}}Total runs{{end}}</span>
+            <strong data-pipeline-card-total>{{if gt ($target.TotalRunsWithRemainder $remainder) 0}}{{battleNum ($target.TotalRunsWithRemainder $remainder)}}{{else}}—{{end}}</strong>
+          </div>
+        </div>
+        {{if gt $remainder 0}}<p class="pipeline-card-split" data-pipeline-card-split>
+          <span data-pipeline-card-split-text>Split {{$target.RunsSplit $remainder}} · {{battleNum ($target.TotalRunsWithRemainder $remainder)}} total</span>
+          <span class="pipeline-card-split-note" data-pipeline-card-split-note>Changing runs or lines evens this split.</span>
+        </p>{{end}}
+        <dl class="pipeline-card-meta">
+          <div><dt>Site</dt><dd>{{$siteText}}</dd></div>
+          {{if $target.Inventable}}<div><dt>Decryptor</dt><dd>{{$decryptorText}}</dd></div>{{end}}
+        </dl>
+      </article>
+      {{end}}{{end}}
+    </div>
+    <div class="pipeline-cards-foot">
+      <button type="submit" class="btn" id="pipeline-cards-save" data-pipeline-cards-save>Save targets</button>
+      <span class="pipeline-cards-status" data-pipeline-cards-status role="status" aria-live="polite"></span>
+      <noscript><span class="muted">Remove and quick add need JavaScript; use the job editor below for those.</span></noscript>
+    </div>
+  </form>
+  <form method="get" class="pipeline-card-search" id="pipeline-card-search" data-pipeline-card-search hidden>
+    <input type="hidden" name="job" value="{{.Selected.ID}}">
+    <label for="pipeline-card-find">Find a product to add</label>
+    <div><input id="pipeline-card-find" name="q" type="search" minlength="2" maxlength="120" placeholder="Search product name" autocomplete="off"><button class="btn btn-quiet" type="submit">Search</button><button class="btn btn-quiet" type="button" data-pipeline-card-add-cancel>Cancel</button></div>
+    <div class="pipeline-card-results" data-pipeline-card-results aria-live="polite" hidden></div>
+  </form>
+</section>
 {{end}}
