@@ -14,6 +14,16 @@ type projectionPoolKey struct {
 	Kind       SupplyKind
 }
 
+func lessProjectionPoolKey(a, b projectionPoolKey) bool {
+	if a.TypeID != b.TypeID {
+		return a.TypeID < b.TypeID
+	}
+	if a.LocationID != b.LocationID {
+		return a.LocationID < b.LocationID
+	}
+	return a.Kind < b.Kind
+}
+
 func loadFacilityLocations(ctx context.Context, tx pgx.Tx, userID int64) (map[int64]int64, error) {
 	locations := make(map[int64]int64)
 	rows, err := tx.Query(ctx, `SELECT id,COALESCE(structure_id,0)
@@ -167,11 +177,6 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 	if err != nil {
 		return nil, err
 	}
-	initialByKey := make(map[projectionPoolKey]int64)
-	for _, state := range liveAllocator.lots {
-		key := projectionPoolKey{TypeID: state.lot.TypeID, LocationID: state.lot.LocationID, Kind: state.lot.Kind}
-		initialByKey[key] += state.initial
-	}
 	priorUsedByKey := make(map[projectionPoolKey]int64)
 	var priorUsageRows []QueuePoolUsage
 
@@ -297,74 +302,40 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 		usageMap := make(map[projectionPoolKey]int64)
 		for _, reservation := range livePolicy.reservations {
 			key := projectionPoolKey{TypeID: reservation.TypeID, LocationID: reservation.SourceLocationID, Kind: reservation.SourceKind}
-			usageMap[key] += reservation.Quantity
+			if _, ok := liveAllocator.poolByKey[key]; !ok {
+				return nil, fmt.Errorf("unknown supply pool for type %d at location %d", key.TypeID, key.LocationID)
+			}
+			total, addErr := checkedAdd(usageMap[key], reservation.Quantity)
+			if addErr != nil {
+				return nil, fmt.Errorf("pool usage overflow for type %d", key.TypeID)
+			}
+			usageMap[key] = total
 		}
 		priorUsage := make([]QueuePoolUsage, len(priorUsageRows))
 		copy(priorUsage, priorUsageRows)
 
-		var currentRows []QueuePoolUsage
-		usageKeys := make([]projectionPoolKey, 0, len(usageMap))
-		for key := range usageMap {
-			usageKeys = append(usageKeys, key)
-		}
-		sort.Slice(usageKeys, func(i, j int) bool {
-			if usageKeys[i].TypeID != usageKeys[j].TypeID {
-				return usageKeys[i].TypeID < usageKeys[j].TypeID
-			}
-			if usageKeys[i].LocationID != usageKeys[j].LocationID {
-				return usageKeys[i].LocationID < usageKeys[j].LocationID
-			}
-			return usageKeys[i].Kind < usageKeys[j].Kind
-		})
-		for _, key := range usageKeys {
-			if usageMap[key] <= 0 {
-				continue
-			}
-			currentRows = append(currentRows, QueuePoolUsage{
-				JobID: job.ID, TypeID: key.TypeID, LocationID: key.LocationID,
-				Kind: key.Kind, Quantity: usageMap[key],
-			})
-		}
-
-		remainingByKey := make(map[projectionPoolKey]int64)
-		for _, state := range liveAllocator.lots {
-			key := projectionPoolKey{TypeID: state.lot.TypeID, LocationID: state.lot.LocationID, Kind: state.lot.Kind}
-			remainingByKey[key] += state.remaining
-		}
-		balanceKeysSet := make(map[projectionPoolKey]bool, len(initialByKey)+len(remainingByKey))
-		for key := range initialByKey {
-			balanceKeysSet[key] = true
-		}
-		for key := range remainingByKey {
-			balanceKeysSet[key] = true
-		}
-		balanceKeys := make([]projectionPoolKey, 0, len(balanceKeysSet))
-		for key := range balanceKeysSet {
-			balanceKeys = append(balanceKeys, key)
-		}
-		sort.Slice(balanceKeys, func(i, j int) bool {
-			if balanceKeys[i].TypeID != balanceKeys[j].TypeID {
-				return balanceKeys[i].TypeID < balanceKeys[j].TypeID
-			}
-			if balanceKeys[i].LocationID != balanceKeys[j].LocationID {
-				return balanceKeys[i].LocationID < balanceKeys[j].LocationID
-			}
-			return balanceKeys[i].Kind < balanceKeys[j].Kind
-		})
-		balances := make([]QueuePoolBalance, 0, len(balanceKeys))
-		for _, key := range balanceKeys {
-			initial := initialByKey[key]
+		currentRows := make([]QueuePoolUsage, 0, len(usageMap))
+		balances := make([]QueuePoolBalance, 0, len(liveAllocator.pool))
+		for _, pool := range liveAllocator.pool {
+			key := pool.key
+			initial := pool.initial
 			priorUsed := priorUsedByKey[key]
 			usedByJob := usageMap[key]
-			remaining := remainingByKey[key]
+			remaining := pool.remaining
+			if usedByJob > 0 {
+				currentRows = append(currentRows, QueuePoolUsage{
+					JobID: job.ID, TypeID: key.TypeID, LocationID: key.LocationID,
+					Kind: key.Kind, Quantity: usedByJob,
+				})
+			}
 			if initial == 0 && remaining == 0 && priorUsed == 0 && usedByJob == 0 {
 				continue
 			}
-			if initial-priorUsed-usedByJob != remaining {
-				return nil, fmt.Errorf("pool balance mismatch for type %d at location %d", key.TypeID, key.LocationID)
-			}
 			if remaining < 0 || priorUsed < 0 || usedByJob < 0 {
 				return nil, fmt.Errorf("negative pool balance for type %d", key.TypeID)
+			}
+			if priorUsed > initial || usedByJob > initial-priorUsed || initial-priorUsed-usedByJob != remaining {
+				return nil, fmt.Errorf("pool balance mismatch for type %d at location %d", key.TypeID, key.LocationID)
 			}
 			balances = append(balances, QueuePoolBalance{
 				TypeID: key.TypeID, LocationID: key.LocationID, Kind: key.Kind,
@@ -413,7 +384,11 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 			stepProjections[key] = projection
 		}
 		for key, qty := range usageMap {
-			priorUsedByKey[key] += qty
+			total, addErr := checkedAdd(priorUsedByKey[key], qty)
+			if addErr != nil {
+				return nil, fmt.Errorf("prior pool usage overflow for type %d", key.TypeID)
+			}
+			priorUsedByKey[key] = total
 		}
 		priorUsageRows = append(priorUsageRows, currentRows...)
 

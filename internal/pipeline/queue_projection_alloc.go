@@ -1,23 +1,56 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
+	"time"
 )
 
 // queueSupplyLot is one mutable quantity pool for a SupplyLot. Provenance and
 // ETA stay on the immutable lot value; remaining is the only allocation state.
 type queueSupplyLot struct {
-	lot        SupplyLot
-	initial    int64
-	remaining  int64
-	usedByJobs []int64
+	lot             SupplyLot
+	initial         int64
+	remaining       int64
+	usedByJobs      []int64
+	poolIdx         int
+	sortSourceLotID int64
+	sortSourceJobID int64
+}
+
+type queueSupplyTypeIndex struct {
+	all        []int
+	byLocation map[int64][]int
+}
+
+type queueSupplyPoolState struct {
+	key       projectionPoolKey
+	initial   int64
+	remaining int64
 }
 
 type queueSupplyAllocator struct {
 	lots            []queueSupplyLot
 	hangarOrder     []int
 	productionOrder []int
+
+	hangarIndex     map[int64]*queueSupplyTypeIndex
+	productionIndex map[int64]*queueSupplyTypeIndex
+
+	remainingByType       map[int64]int64
+	hangarRemainingByType map[int64]int64
+
+	// pool holds every supply pool key in canonical order. The live allocator
+	// owns the only mutable physical quantities; a hangar-only clone records
+	// sparse physical deviations in overlay over base's immutable initial lots.
+	pool      []queueSupplyPoolState
+	poolByKey map[projectionPoolKey]int
+
+	base       *queueSupplyAllocator
+	overlay    map[int]int64
+	usedByJobs map[int][]int64
 }
 
 func firstSourceLotID(lot SupplyLot) int64 {
@@ -40,123 +73,284 @@ func firstSourceJobID(lot SupplyLot) int64 {
 	return best
 }
 
-func lessProductionLot(a, b SupplyLot, ai, bi int) bool {
-	if a.ETA.IsZero() != b.ETA.IsZero() {
-		return !a.ETA.IsZero() // known ETA before unknown
+func compareETA(a, b time.Time) int {
+	if a.IsZero() != b.IsZero() {
+		if a.IsZero() {
+			return 1
+		}
+		return -1 // known ETA before unknown
 	}
-	if !a.ETA.Equal(b.ETA) {
-		return a.ETA.Before(b.ETA)
+	if a.Equal(b) {
+		return 0
 	}
-	if ja, jb := firstSourceJobID(a), firstSourceJobID(b); ja != jb {
-		return ja < jb
+	if a.Before(b) {
+		return -1
 	}
-	if a.LocationID != b.LocationID {
-		return a.LocationID < b.LocationID
-	}
-	if a.OwnerKind != b.OwnerKind {
-		return a.OwnerKind < b.OwnerKind
-	}
-	if a.OwnerID != b.OwnerID {
-		return a.OwnerID < b.OwnerID
-	}
-	return ai < bi
+	return 1
 }
 
-func lessHangarLot(a, b SupplyLot, ai, bi int) bool {
-	if a.LocationID != b.LocationID {
-		return a.LocationID < b.LocationID
+func compareHangarLotOrder(a, b SupplyLot, aSourceLot, bSourceLot int64) int {
+	return cmp.Or(
+		cmp.Compare(a.LocationID, b.LocationID),
+		cmp.Compare(a.OwnerKind, b.OwnerKind),
+		cmp.Compare(a.OwnerID, b.OwnerID),
+		cmp.Compare(a.HangarID, b.HangarID),
+		cmp.Compare(a.DivisionID, b.DivisionID),
+		cmp.Compare(aSourceLot, bSourceLot),
+	)
+}
+
+func compareProductionLotOrder(a, b SupplyLot, aSourceJob, bSourceJob int64) int {
+	return cmp.Or(
+		compareETA(a.ETA, b.ETA),
+		cmp.Compare(aSourceJob, bSourceJob),
+		cmp.Compare(a.LocationID, b.LocationID),
+		cmp.Compare(a.OwnerKind, b.OwnerKind),
+		cmp.Compare(a.OwnerID, b.OwnerID),
+	)
+}
+
+func appendTypeIndex(index map[int64]*queueSupplyTypeIndex, lot SupplyLot, idx int) {
+	entry := index[lot.TypeID]
+	if entry == nil {
+		entry = &queueSupplyTypeIndex{byLocation: make(map[int64][]int)}
+		index[lot.TypeID] = entry
 	}
-	if a.OwnerKind != b.OwnerKind {
-		return a.OwnerKind < b.OwnerKind
-	}
-	if a.OwnerID != b.OwnerID {
-		return a.OwnerID < b.OwnerID
-	}
-	if a.HangarID != b.HangarID {
-		return a.HangarID < b.HangarID
-	}
-	if a.DivisionID != b.DivisionID {
-		return a.DivisionID < b.DivisionID
-	}
-	if la, lb := firstSourceLotID(a), firstSourceLotID(b); la != lb {
-		return la < lb
-	}
-	return ai < bi
+	entry.all = append(entry.all, idx)
+	entry.byLocation[lot.LocationID] = append(entry.byLocation[lot.LocationID], idx)
 }
 
 func newQueueSupplyAllocator(lots []SupplyLot) (*queueSupplyAllocator, error) {
-	a := &queueSupplyAllocator{}
+	var sourceLotCount, sourceJobCount, evidenceCount, hangarCount int
 	for i, lot := range lots {
 		if lot.TypeID <= 0 || lot.LocationID <= 0 || lot.Quantity < 0 ||
 			(lot.Kind != Hangar && lot.Kind != Production) {
 			return nil, fmt.Errorf("invalid supply lot %d", i)
 		}
+		sourceLotCount += len(lot.SourceLots)
+		sourceJobCount += len(lot.SourceJobs)
+		evidenceCount += len(lot.Evidence)
+		if lot.Kind == Hangar {
+			hangarCount++
+		}
+	}
+	a := &queueSupplyAllocator{
+		lots:                  make([]queueSupplyLot, 0, len(lots)),
+		hangarOrder:           make([]int, 0, hangarCount),
+		productionOrder:       make([]int, 0, len(lots)-hangarCount),
+		remainingByType:       make(map[int64]int64),
+		hangarRemainingByType: make(map[int64]int64),
+	}
+	sourceLots := make([]StockConversionSource, 0, sourceLotCount)
+	sourceJobs := make([]ProductionConversionSource, 0, sourceJobCount)
+	evidence := make([]SupplyEvidence, 0, evidenceCount)
+	poolTotals := make(map[projectionPoolKey]int64)
+	for i, lot := range lots {
+		cloned := lot
+		if n := len(lot.SourceLots); n > 0 {
+			start := len(sourceLots)
+			sourceLots = append(sourceLots, lot.SourceLots...)
+			cloned.SourceLots = sourceLots[start:len(sourceLots):len(sourceLots)]
+		} else {
+			cloned.SourceLots = nil
+		}
+		if n := len(lot.SourceJobs); n > 0 {
+			start := len(sourceJobs)
+			sourceJobs = append(sourceJobs, lot.SourceJobs...)
+			cloned.SourceJobs = sourceJobs[start:len(sourceJobs):len(sourceJobs)]
+		} else {
+			cloned.SourceJobs = nil
+		}
+		if n := len(lot.Evidence); n > 0 {
+			start := len(evidence)
+			evidence = append(evidence, lot.Evidence...)
+			cloned.Evidence = evidence[start:len(evidence):len(evidence)]
+		} else {
+			cloned.Evidence = nil
+		}
 		a.lots = append(a.lots, queueSupplyLot{
-			lot:       cloneSupplyLot(lot),
-			initial:   lot.Quantity,
-			remaining: lot.Quantity,
+			lot:             cloned,
+			initial:         lot.Quantity,
+			remaining:       lot.Quantity,
+			sortSourceLotID: firstSourceLotID(cloned),
+			sortSourceJobID: firstSourceJobID(cloned),
 		})
 		if lot.Kind == Hangar {
 			a.hangarOrder = append(a.hangarOrder, i)
 		} else {
 			a.productionOrder = append(a.productionOrder, i)
 		}
+		total, err := checkedAdd(a.remainingByType[lot.TypeID], lot.Quantity)
+		if err != nil {
+			return nil, fmt.Errorf("supply quantity overflow for type %d", lot.TypeID)
+		}
+		a.remainingByType[lot.TypeID] = total
+		if lot.Kind == Hangar {
+			hangarTotal, err := checkedAdd(a.hangarRemainingByType[lot.TypeID], lot.Quantity)
+			if err != nil {
+				return nil, fmt.Errorf("hangar quantity overflow for type %d", lot.TypeID)
+			}
+			a.hangarRemainingByType[lot.TypeID] = hangarTotal
+		}
+		key := projectionPoolKey{TypeID: lot.TypeID, LocationID: lot.LocationID, Kind: lot.Kind}
+		poolTotal, err := checkedAdd(poolTotals[key], lot.Quantity)
+		if err != nil {
+			return nil, fmt.Errorf("supply pool overflow for type %d at location %d", key.TypeID, key.LocationID)
+		}
+		poolTotals[key] = poolTotal
 	}
 	// Canonical same-input/same-result ordering: hangar lots by location,
 	// owner, hangar/division and source; incoming lots by ETA then stable job ID.
-	sort.SliceStable(a.hangarOrder, func(i, j int) bool {
-		li, lj := a.hangarOrder[i], a.hangarOrder[j]
-		return lessHangarLot(a.lots[li].lot, a.lots[lj].lot, li, lj)
+	slices.SortStableFunc(a.hangarOrder, func(li, lj int) int {
+		la, lb := &a.lots[li], &a.lots[lj]
+		return compareHangarLotOrder(la.lot, lb.lot, la.sortSourceLotID, lb.sortSourceLotID)
 	})
-	sort.SliceStable(a.productionOrder, func(i, j int) bool {
-		li, lj := a.productionOrder[i], a.productionOrder[j]
-		return lessProductionLot(a.lots[li].lot, a.lots[lj].lot, li, lj)
+	slices.SortStableFunc(a.productionOrder, func(li, lj int) int {
+		la, lb := &a.lots[li], &a.lots[lj]
+		return compareProductionLotOrder(la.lot, lb.lot, la.sortSourceJobID, lb.sortSourceJobID)
 	})
+	a.hangarIndex = make(map[int64]*queueSupplyTypeIndex)
+	for _, idx := range a.hangarOrder {
+		appendTypeIndex(a.hangarIndex, a.lots[idx].lot, idx)
+	}
+	a.productionIndex = make(map[int64]*queueSupplyTypeIndex)
+	for _, idx := range a.productionOrder {
+		appendTypeIndex(a.productionIndex, a.lots[idx].lot, idx)
+	}
+	poolKeys := make([]projectionPoolKey, 0, len(poolTotals))
+	for key := range poolTotals {
+		poolKeys = append(poolKeys, key)
+	}
+	sort.Slice(poolKeys, func(i, j int) bool {
+		return lessProjectionPoolKey(poolKeys[i], poolKeys[j])
+	})
+	a.pool = make([]queueSupplyPoolState, len(poolKeys))
+	a.poolByKey = make(map[projectionPoolKey]int, len(poolKeys))
+	for i, key := range poolKeys {
+		initial := poolTotals[key]
+		a.pool[i] = queueSupplyPoolState{key: key, initial: initial, remaining: initial}
+		a.poolByKey[key] = i
+	}
+	for i := range a.lots {
+		lot := &a.lots[i].lot
+		key := projectionPoolKey{TypeID: lot.TypeID, LocationID: lot.LocationID, Kind: lot.Kind}
+		a.lots[i].poolIdx = a.poolByKey[key]
+	}
 	return a, nil
-}
-
-func cloneSupplyLot(lot SupplyLot) SupplyLot {
-	out := lot
-	out.SourceLots = append([]StockConversionSource(nil), lot.SourceLots...)
-	out.SourceJobs = append([]ProductionConversionSource(nil), lot.SourceJobs...)
-	out.Evidence = append([]SupplyEvidence(nil), lot.Evidence...)
-	return out
 }
 
 // cloneHangarOnly returns an independent snapshot of remaining physical stock.
 // Stock-only Finish evaluation never mutates the real queue pool and never
-// considers incoming production.
+// considers incoming production. The snapshot shares immutable lot metadata
+// and records only sparse per-lot physical quantity deviations.
 func (a *queueSupplyAllocator) cloneHangarOnly() *queueSupplyAllocator {
-	out := &queueSupplyAllocator{}
-	for _, state := range a.lots {
-		if state.lot.Kind != Hangar || state.remaining <= 0 {
-			continue
-		}
-		lot := cloneSupplyLot(state.lot)
-		lot.Quantity = state.remaining
-		idx := len(out.lots)
-		out.lots = append(out.lots, queueSupplyLot{
-			lot:       lot,
-			initial:   state.remaining,
-			remaining: state.remaining,
-		})
-		out.hangarOrder = append(out.hangarOrder, idx)
+	base := a.base
+	if base == nil {
+		base = a
 	}
-	sort.SliceStable(out.hangarOrder, func(i, j int) bool {
-		li, lj := out.hangarOrder[i], out.hangarOrder[j]
-		return lessHangarLot(out.lots[li].lot, out.lots[lj].lot, li, lj)
-	})
+	out := &queueSupplyAllocator{
+		base:            base,
+		remainingByType: make(map[int64]int64, len(a.remainingByType)),
+	}
+	if a.base == nil {
+		for typeID, qty := range a.hangarRemainingByType {
+			out.remainingByType[typeID] = qty
+		}
+	} else {
+		for typeID, qty := range a.remainingByType {
+			out.remainingByType[typeID] = qty
+		}
+	}
+	if len(a.overlay) > 0 {
+		out.overlay = make(map[int]int64, len(a.overlay))
+		for idx, rem := range a.overlay {
+			out.overlay[idx] = rem
+		}
+	}
 	return out
 }
 
-func (a *queueSupplyAllocator) remainingType(typeID int64) int64 {
-	var total int64
-	for _, state := range a.lots {
-		if state.lot.TypeID == typeID {
-			total += state.remaining
+func (a *queueSupplyAllocator) remainingAt(idx int) int64 {
+	if a.base != nil {
+		if rem, ok := a.overlay[idx]; ok {
+			return rem
+		}
+		return a.base.lots[idx].initial
+	}
+	return a.lots[idx].remaining
+}
+
+func (a *queueSupplyAllocator) consume(idx int, qty int64) {
+	if a.base != nil {
+		if a.overlay == nil {
+			a.overlay = make(map[int]int64)
+		}
+		a.overlay[idx] = a.remainingAt(idx) - qty
+		lot := &a.base.lots[idx].lot
+		a.remainingByType[lot.TypeID] -= qty
+		return
+	}
+	state := &a.lots[idx]
+	state.remaining -= qty
+	if state.lot.Kind == Hangar {
+		if a.overlay == nil {
+			a.overlay = make(map[int]int64)
+		}
+		a.overlay[idx] = state.remaining
+		a.hangarRemainingByType[state.lot.TypeID] -= qty
+	}
+	a.remainingByType[state.lot.TypeID] -= qty
+	a.pool[state.poolIdx].remaining -= qty
+}
+
+func (a *queueSupplyAllocator) indexFor(kind SupplyKind, typeID int64) *queueSupplyTypeIndex {
+	if a.base != nil {
+		if kind != Hangar {
+			return nil
+		}
+		return a.base.hangarIndex[typeID]
+	}
+	if kind == Hangar {
+		return a.hangarIndex[typeID]
+	}
+	return a.productionIndex[typeID]
+}
+
+func (a *queueSupplyAllocator) usedByJobsAt(idx int) []int64 {
+	if a.base != nil {
+		return a.usedByJobs[idx]
+	}
+	return a.lots[idx].usedByJobs
+}
+
+func (a *queueSupplyAllocator) markUsedByJob(idx int, jobID int64) {
+	if a.base != nil {
+		jobs := a.usedByJobs[idx]
+		if len(jobs) == 0 || jobs[len(jobs)-1] != jobID {
+			if a.usedByJobs == nil {
+				a.usedByJobs = make(map[int][]int64)
+			}
+			a.usedByJobs[idx] = append(jobs, jobID)
+		}
+		return
+	}
+	state := &a.lots[idx]
+	if len(state.usedByJobs) == 0 || state.usedByJobs[len(state.usedByJobs)-1] != jobID {
+		state.usedByJobs = append(state.usedByJobs, jobID)
+	}
+}
+
+func priorJobID(usedByJobs []int64, jobID int64) int64 {
+	for i := len(usedByJobs) - 1; i >= 0; i-- {
+		if usedByJobs[i] != jobID {
+			return usedByJobs[i]
 		}
 	}
-	return total
+	return 0
+}
+
+func (a *queueSupplyAllocator) remainingType(typeID int64) int64 {
+	return a.remainingByType[typeID]
 }
 
 type planAllocationDemand struct {
@@ -248,6 +442,45 @@ func reservationFor(jobID int64, priorJobID int64, demand planAllocationDemand, 
 	}
 }
 
+func (a *queueSupplyAllocator) allocateFromLots(indices []int, jobID int64, demand *planAllocationDemand, result *planAllocationResult, kind SupplyKind, skipLocation int64, record bool, reservations *[]QueueReservation) {
+	lots := a.lots
+	if a.base != nil {
+		lots = a.base.lots
+	}
+	for _, li := range indices {
+		if result.Remaining == 0 {
+			return
+		}
+		remaining := a.remainingAt(li)
+		if remaining <= 0 {
+			continue
+		}
+		lot := lots[li].lot
+		if skipLocation > 0 && lot.LocationID == skipLocation {
+			continue
+		}
+		qty := result.Remaining
+		if remaining < qty {
+			qty = remaining
+		}
+		var prevJobID int64
+		if record {
+			prevJobID = priorJobID(a.usedByJobsAt(li), jobID)
+		}
+		a.consume(li, qty)
+		result.Remaining -= qty
+		if kind == Hangar {
+			result.AllocatedHangar += qty
+		} else {
+			result.AllocatedIncoming += qty
+		}
+		if record {
+			*reservations = append(*reservations, reservationFor(jobID, prevJobID, *demand, lot, qty))
+			a.markUsedByJob(li, jobID)
+		}
+	}
+}
+
 // allocateDemands reserves supply for one demand group. Local hangar is
 // consumed across all demands first, then remote hangar, then local incoming
 // and remote incoming (ETA then stable job ID), matching the queue contract.
@@ -276,56 +509,28 @@ func (a *queueSupplyAllocator) allocateDemands(jobID int64, demands []planAlloca
 		case 3:
 			kind, local = Production, false
 		}
-		order := a.hangarOrder
-		if kind == Production {
-			order = a.productionOrder
-		}
 		for di := range demands {
-			d := demands[di]
+			d := &demands[di]
 			if kind == Hangar && d.SkipHangar {
 				continue
 			}
-			if results[di].Remaining == 0 {
+			result := &results[di]
+			if result.Remaining == 0 {
+				continue
+			}
+			index := a.indexFor(kind, d.ProductID)
+			if index == nil {
 				continue
 			}
 			destLoc := d.DestinationLocationID
-			for _, li := range order {
-				if results[di].Remaining == 0 {
-					break
-				}
-				state := &a.lots[li]
-				if state.remaining <= 0 || state.lot.Kind != kind || state.lot.TypeID != d.ProductID {
+			if local {
+				if destLoc <= 0 {
 					continue
 				}
-				isLocal := destLoc > 0 && state.lot.LocationID == destLoc
-				if isLocal != local {
-					continue
-				}
-				qty := min(results[di].Remaining, state.remaining)
-				if qty <= 0 {
-					continue
-				}
-				var priorJobID int64
-				for i := len(state.usedByJobs) - 1; i >= 0; i-- {
-					if state.usedByJobs[i] != jobID {
-						priorJobID = state.usedByJobs[i]
-						break
-					}
-				}
-				state.remaining -= qty
-				results[di].Remaining -= qty
-				if kind == Hangar {
-					results[di].AllocatedHangar += qty
-				} else {
-					results[di].AllocatedIncoming += qty
-				}
-				if record {
-					reservations = append(reservations, reservationFor(jobID, priorJobID, d, state.lot, qty))
-					if len(state.usedByJobs) == 0 || state.usedByJobs[len(state.usedByJobs)-1] != jobID {
-						state.usedByJobs = append(state.usedByJobs, jobID)
-					}
-				}
+				a.allocateFromLots(index.byLocation[destLoc], jobID, d, result, kind, 0, record, &reservations)
+				continue
 			}
+			a.allocateFromLots(index.all, jobID, d, result, kind, destLoc, record, &reservations)
 		}
 	}
 	return results, reservations, nil
@@ -418,10 +623,18 @@ func (p *planSupplyPolicy) allocateDemands(demands []planAllocationDemand) (plan
 			AllocatedIncoming: r.AllocatedIncoming, Remaining: r.Remaining,
 			Science: d.Science,
 		}
-		summary.Requested += d.Quantity
-		summary.AllocatedHangar += r.AllocatedHangar
-		summary.AllocatedIncoming += r.AllocatedIncoming
-		summary.Remaining += r.Remaining
+		if summary.Requested, err = checkedAdd(summary.Requested, d.Quantity); err != nil {
+			return planAllocationSummary{}, fmt.Errorf("allocation requested overflow")
+		}
+		if summary.AllocatedHangar, err = checkedAdd(summary.AllocatedHangar, r.AllocatedHangar); err != nil {
+			return planAllocationSummary{}, fmt.Errorf("allocation hangar overflow")
+		}
+		if summary.AllocatedIncoming, err = checkedAdd(summary.AllocatedIncoming, r.AllocatedIncoming); err != nil {
+			return planAllocationSummary{}, fmt.Errorf("allocation incoming overflow")
+		}
+		if summary.Remaining, err = checkedAdd(summary.Remaining, r.Remaining); err != nil {
+			return planAllocationSummary{}, fmt.Errorf("allocation remaining overflow")
+		}
 		summary.Consumers = append(summary.Consumers, consumer)
 	}
 	if p.recordReservations {
@@ -445,11 +658,21 @@ func (p *planSupplyPolicy) allocateDemandsForBought(productID int64, demands []p
 	}
 	row := p.bought[productID]
 	row.TypeID = productID
-	row.Requested += summary.Requested
-	row.AllocatedHangar += summary.AllocatedHangar
-	row.AllocatedIncoming += summary.AllocatedIncoming
-	row.Allocated = row.AllocatedHangar + row.AllocatedIncoming
-	row.Remaining += summary.Remaining
+	if row.Requested, err = checkedAdd(row.Requested, summary.Requested); err != nil {
+		return planAllocationSummary{}, fmt.Errorf("bought requested overflow")
+	}
+	if row.AllocatedHangar, err = checkedAdd(row.AllocatedHangar, summary.AllocatedHangar); err != nil {
+		return planAllocationSummary{}, fmt.Errorf("bought hangar overflow")
+	}
+	if row.AllocatedIncoming, err = checkedAdd(row.AllocatedIncoming, summary.AllocatedIncoming); err != nil {
+		return planAllocationSummary{}, fmt.Errorf("bought incoming overflow")
+	}
+	if row.Allocated, err = checkedAdd(row.AllocatedHangar, row.AllocatedIncoming); err != nil {
+		return planAllocationSummary{}, fmt.Errorf("bought allocated overflow")
+	}
+	if row.Remaining, err = checkedAdd(row.Remaining, summary.Remaining); err != nil {
+		return planAllocationSummary{}, fmt.Errorf("bought remaining overflow")
+	}
 	row.LeftInPool = summary.LeftInPool
 	row.Consumers = append(row.Consumers, summary.Consumers...)
 	p.bought[productID] = row
