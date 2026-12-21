@@ -372,62 +372,70 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			line.State = "blocked"
 		}
 
-		// Row tone compares physical hangar stock only against the needed
-		// product units; incoming output is never counted. Intermediate steps
-		// follow the stock-only recursive pass (sp.StockOnlyCovered), which
-		// already accounts for stocked parents and earlier job allocations.
-		// Build new roots skip hangar in that pass, so their own physical
-		// product on-hand is compared directly; stock-target roots follow
-		// their actual stock-target allocations when that pass is available.
-		// Manual status and the projection's startability flags decide the rest.
+		// Row coverage uses the same authoritative live remaining Runs as the
+		// Runs column: line.Covered means no live runs remain after selected
+		// stock, incoming output and covered parents in queue order. This
+		// supersedes the old physical hangar-only fits comparison, including
+		// the Build new root physical-on-hand preference: a row with live runs
+		// remaining must not look green, and a row with zero runs must not be
+		// red only because incoming output or a covered parent supplied it.
+		// Manual progress still chooses finished/started styling, StockCovered
+		// and stock-only Finish stay independent, and startability still uses
+		// physical hangar stock.
 		if line.Stock.Known && line.Need > 0 {
-			isRoot := step.Root || line.TargetID > 0
-			stockOnlyKnown := sp.StockOnlyCovered || stockOnlyQuantitiesPresent(sp.StockOnly)
-			fits := line.Stock.OnHand >= line.Need
 			switch {
-			case isRoot && projection.Mode == pipeline.ProjectionModeBuildNew:
-				// Build new skips hangar for its final root, but the owner wants
-				// the row green when the physical product itself fits.
-				fits = line.Stock.OnHand >= line.Need
-			case isRoot && projection.Mode == pipeline.ProjectionModeStockTarget && stockOnlyKnown:
-				fits = sp.StockOnlyCovered
-			case !isRoot && stockOnlyKnown:
-				fits = sp.StockOnlyCovered
-			}
-			switch {
-			case line.Status == "finished" && fits:
-				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · stock fits"
+			case line.Status == "finished" && line.Covered:
+				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · no remaining runs"
 			case line.Status == "finished":
-				line.PlanTone, line.PlanToneText = "finished-short", "Finished · stock short"
-			case fits:
-				line.PlanTone, line.PlanToneText = "fits", "Stock fits"
+				line.PlanTone, line.PlanToneText = "finished-short", "Finished · runs remaining"
+			case line.Covered:
+				line.PlanTone, line.PlanToneText = "fits", "Covered · no remaining runs"
 			case line.Status == "started":
-				line.PlanTone, line.PlanToneText = "started-short", "Started · stock short"
+				line.PlanTone, line.PlanToneText = "started-short", "Started · runs remaining"
 			case line.CanStartAll:
-				line.PlanTone, line.PlanToneText = "startable-all", "Stock short · can start all runs"
+				line.PlanTone, line.PlanToneText = "startable-all", "Runs remaining · can start all runs"
 			case line.CanStartSplit:
-				line.PlanTone, line.PlanToneText = "startable-split", "Stock short · at least one full split can start"
+				line.PlanTone, line.PlanToneText = "startable-split", "Runs remaining · at least one full split can start"
 			default:
-				line.PlanTone, line.PlanToneText = "neutral", "Stock short · no complete split"
+				line.PlanTone, line.PlanToneText = "neutral", "Runs remaining · no complete split"
 			}
-			thisNeed := line.Need
-			effective := sp.StockOnly.Requested
-			if !isRoot && stockOnlyKnown && effective < thisNeed {
-				line.PlanToneText = fmt.Sprintf("%s · effective %d of %d needed after stocked parents", line.PlanToneText, effective, thisNeed)
+			if line.Covered {
+				if coverage := planCoverageDescription(sp); coverage != "" {
+					line.PlanToneText += " · " + coverage
+				}
+			}
+			// Only partial live demand still needs a parent-reduction note. A
+			// fully covered parent (zero live demand) is already named above,
+			// and stock-only quantities must not be shown as live demand.
+			if liveRequested := sp.Live.Requested; liveRequested > 0 && liveRequested < line.Need {
+				line.PlanToneText += fmt.Sprintf(" · effective %d of %d needed after covered parents", liveRequested, line.Need)
 			}
 		}
 	}
 }
 
-// stockOnlyQuantitiesPresent distinguishes a real stock-only pass (whose
-// engine always sets StepKey, even for a zero-quantity covered step) from
-// synthetic test fixtures that omit the stock-only fields entirely. Missing
-// fields must never be read as a covered or reduced quantity.
-func stockOnlyQuantitiesPresent(q pipeline.StepSupplyQuantities) bool {
-	return q.StepKey != "" || q.Requested != 0 || q.AllocatedHangar != 0 ||
-		q.AllocatedIncoming != 0 || q.Allocated != 0 || q.Remaining != 0 ||
-		q.Runs != 0 || q.Output != 0 || q.BatchExcess != 0 || q.Lines != 0 ||
-		q.LeftInPool != 0 || len(q.LineRuns) != 0 || len(q.Consumers) != 0
+// planCoverageDescription names what removed the live runs without implying
+// physical delivery: parent coverage is reported when gross demand has no
+// live demand left, while direct allocations distinguish selected on-hand
+// stock from unfinished incoming output.
+func planCoverageDescription(sp pipeline.StepProjection) string {
+	live := sp.Live
+	if sp.Gross.Requested > 0 && live.Requested <= 0 {
+		return "parent covers demand"
+	}
+	hangar := live.AllocatedHangar > 0
+	incoming := live.AllocatedIncoming > 0
+	switch {
+	case hangar && incoming:
+		return "covered by selected stock and incoming output"
+	case incoming:
+		return "covered by incoming output"
+	case hangar:
+		return "covered by selected stock"
+	case sp.Gross.Requested > 0 && live.Requested < sp.Gross.Requested:
+		return "parents cover part of demand"
+	}
+	return ""
 }
 
 func residualSplitFor(line *lineView, step pipeline.Step, sp pipeline.StepProjection,

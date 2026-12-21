@@ -292,25 +292,27 @@ func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
 		canSplit       bool
 		canAll         bool
 		liveRuns       int64
+		covered        bool
 		wantTone       string
 		wantTextParts  []string
 		wantState      string
 		wantFits       bool
 	}
 	cases := []tc{
-		{name: "finished fits", status: "finished", onHand: 100, need: 100, wantTone: "finished-fits", wantTextParts: []string{"Finished", "fits"}, wantState: "finished", wantFits: true},
-		{name: "finished short ignores incoming", status: "finished", onHand: 99, incoming: 1000, need: 100, wantTone: "finished-short", wantTextParts: []string{"Finished", "short"}, wantState: "finished"},
-		{name: "fits not started", status: "not_started", onHand: 100, need: 100, canAll: true, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "actionable", wantFits: true},
-		{name: "fits started stays green", status: "started", onHand: 100, need: 100, liveRuns: 1, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "running", wantFits: true},
-		{name: "started short ignores incoming covering output", status: "started", onHand: 0, incoming: 1000, need: 100, liveRuns: 0, wantTone: "started-short", wantTextParts: []string{"Started", "short"}, wantState: "running"},
-		{name: "not started short can start all", status: "not_started", onHand: 0, incoming: 1000, need: 100, startable: 7, canAll: true, canSplit: true, liveRuns: 3, wantTone: "startable-all", wantTextParts: []string{"can start all"}, wantState: "actionable"},
-		{name: "not started short can start some", status: "not_started", onHand: 0, need: 100, startable: 2, canSplit: true, liveRuns: 3, wantTone: "startable-split", wantTextParts: []string{"at least one full split"}, wantState: "actionable"},
-		{name: "not started short cannot start", status: "not_started", onHand: 0, need: 100, startable: 39, liveRuns: 3, wantTone: "neutral", wantTextParts: []string{"no complete split"}, wantState: "blocked"},
+		{name: "finished covered stays grey with incoming", status: "finished", incoming: 1000, need: 100, covered: true, wantTone: "finished-fits", wantTextParts: []string{"Finished", "no remaining runs", "incoming output"}, wantState: "finished"},
+		{name: "finished positive runs stays red with stock", status: "finished", onHand: 1000, need: 100, liveRuns: 2, wantTone: "finished-short", wantTextParts: []string{"Finished", "runs remaining"}, wantState: "finished"},
+		{name: "unfinished covered by stock is green", status: "not_started", onHand: 100, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs", "selected stock"}, wantState: "covered", wantFits: true},
+		{name: "unfinished covered by incoming is green", status: "not_started", incoming: 1000, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs", "incoming output"}, wantState: "covered"},
+		{name: "started covered stays green manual running", status: "started", onHand: 100, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs"}, wantState: "running", wantFits: true},
+		{name: "started positive runs stays blue", status: "started", incoming: 1000, need: 100, liveRuns: 2, wantTone: "started-short", wantTextParts: []string{"Started", "runs remaining"}, wantState: "running"},
+		{name: "not started positive can start all", status: "not_started", onHand: 0, incoming: 1000, need: 100, startable: 7, canAll: true, canSplit: true, liveRuns: 3, wantTone: "startable-all", wantTextParts: []string{"can start all"}, wantState: "actionable"},
+		{name: "not started positive can start some", status: "not_started", onHand: 0, need: 100, startable: 2, canSplit: true, liveRuns: 3, wantTone: "startable-split", wantTextParts: []string{"at least one full split"}, wantState: "actionable"},
+		{name: "not started positive cannot start", status: "not_started", onHand: 0, need: 100, startable: 39, liveRuns: 3, wantTone: "neutral", wantTextParts: []string{"no complete split"}, wantState: "blocked"},
 		// Need is the normal-product gross need, never output, excess or runs.
-		{name: "need ignores output and runs", status: "not_started", onHand: 100, need: 100, grossRequested: 100, output: 999, runs: 10, canAll: true, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "actionable", wantFits: true},
-		{name: "need uses gross requested when set", status: "not_started", onHand: 50, need: 40, grossRequested: 50, output: 500, runs: 10, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "blocked", wantFits: true},
-		{name: "need falls back to step need", status: "not_started", onHand: 100, need: 100, grossRequested: 0, output: 999, runs: 10, wantTone: "fits", wantTextParts: []string{"Stock fits"}, wantState: "blocked", wantFits: true},
-		{name: "zero need stays neutral even with stock", status: "not_started", onHand: 1000, need: 0, grossRequested: 0, output: 999, runs: 10, wantTone: "neutral", wantTextParts: []string{"unknown"}, wantState: "blocked"},
+		{name: "need ignores output and runs", status: "not_started", onHand: 100, need: 100, grossRequested: 100, output: 999, runs: 10, canAll: true, liveRuns: 1, wantTone: "startable-all", wantTextParts: []string{"can start all"}, wantState: "actionable", wantFits: true},
+		{name: "need uses gross requested when set", status: "not_started", onHand: 50, need: 40, grossRequested: 50, output: 500, runs: 10, liveRuns: 1, wantTone: "neutral", wantTextParts: []string{"no complete split"}, wantState: "blocked", wantFits: true},
+		{name: "need falls back to step need", status: "not_started", onHand: 100, need: 100, grossRequested: 0, output: 999, runs: 10, liveRuns: 1, wantTone: "neutral", wantTextParts: []string{"no complete split"}, wantState: "blocked", wantFits: true},
+		{name: "zero need stays neutral even with stock", status: "not_started", onHand: 1000, need: 0, grossRequested: 0, output: 999, runs: 10, liveRuns: 1, wantTone: "neutral", wantTextParts: []string{"unknown"}, wantState: "blocked"},
 	}
 	for i, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -325,8 +327,18 @@ func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
 				requested = 0
 			}
 			liveRuns := test.liveRuns
-			if liveRuns == 0 && test.status != "started" {
+			if test.covered {
+				liveRuns = 0
+			} else if liveRuns == 0 {
 				liveRuns = 1
+			}
+			var allocatedHangar, allocatedIncoming int64
+			if test.covered && need > 0 {
+				allocatedHangar = min(need, test.onHand)
+				allocatedIncoming = need - allocatedHangar
+				if allocatedIncoming > test.incoming {
+					allocatedIncoming = test.incoming
+				}
 			}
 			gross := pipeline.Layout{
 				Steps: []pipeline.Step{{
@@ -339,7 +351,7 @@ func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
 			sp := pipeline.StepProjection{
 				StepKey: key, ProductID: productID, SiteID: 777, LocationID: 777,
 				Gross:         pipeline.StepSupplyQuantities{Requested: requested, Runs: test.runs, Output: test.output},
-				Live:          pipeline.StepSupplyQuantities{Requested: requested, Runs: liveRuns, Output: liveRuns},
+				Live:          pipeline.StepSupplyQuantities{Requested: requested, AllocatedHangar: allocatedHangar, AllocatedIncoming: allocatedIncoming, Runs: liveRuns, Output: liveRuns},
 				StartableRuns: test.startable, CanStartSplit: test.canSplit, CanStartAll: test.canAll,
 			}
 			projection := &pipeline.JobProjection{
@@ -645,9 +657,10 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		`data-pipeline-tone="startable-split"`,
 		"Stock short · at least one full split can start",
 		"pipeline-tone-help", "Row colors", "pipeline-tone-legend",
-		"Grey: finished, stock fits", "Orange: at least one full split",
-		"Neutral: unknown or no complete split",
-		"Colors use physical hangar stock after earlier jobs, never incoming. Intermediate rows follow the hangar-only stock pass (stocked parents can reduce downstream need); Build new final targets compare their own on-hand stock with gross needed. Each step's shared ingredients are counted independently for startability.",
+		"Grey: finished, no remaining runs", "Red: finished, runs remaining",
+		"Green: covered, no remaining runs", "Blue: started, runs remaining",
+		"Orange: at least one full split", "Neutral: unknown or no complete split",
+		"Row colors follow the Runs column: remaining live runs after selected stock, incoming output and covered parents in queue order. Grey finished and green covered rows have no runs left, but that does not mean the products are physically on hand. Finished rows with runs remaining are red, started rows are blue, and other unfinished rows use physical hangar startability. Each step's shared ingredients are counted independently for startability.",
 		`aria-current="true"`,
 	} {
 		if !strings.Contains(html, want) {
