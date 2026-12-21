@@ -2601,12 +2601,34 @@ type PipelineBlueprintDefault struct {
 	OriginID           sql.NullInt64 `json:"origin_id"`
 }
 
+type PipelineBlueprintDefaultRule struct {
+	UserID             int64         `json:"user_id"`
+	Scope              string        `json:"scope"`
+	MakeProduct        bool          `json:"make_product"`
+	MaterialEfficiency int32         `json:"material_efficiency"`
+	TimeEfficiency     int32         `json:"time_efficiency"`
+	MaxRunsPerLine     int64         `json:"max_runs_per_line"`
+	DecryptorTypeID    sql.NullInt64 `json:"decryptor_type_id"`
+	FacilityID         sql.NullInt64 `json:"facility_id"`
+	OriginID           sql.NullInt64 `json:"origin_id"`
+}
+
 type PipelineHangarSource struct {
 	UserID     int64  `json:"user_id"`
 	OwnerKind  string `json:"owner_kind"`
 	OwnerID    int64  `json:"owner_id"`
 	LocationID int64  `json:"location_id"`
 	Division   int32  `json:"division"`
+}
+
+type PipelineInventionOp struct {
+	JobID        int64        `json:"job_id"`
+	OperationKey string       `json:"operation_key"`
+	Status       string       `json:"status"`
+	StartedAt    sql.NullTime `json:"started_at"`
+	PausedAt     sql.NullTime `json:"paused_at"`
+	FinishedAt   sql.NullTime `json:"finished_at"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
 type PipelineJob struct {
@@ -2762,6 +2784,7 @@ type PipelineTarget struct {
 	FacilityOverride           sql.NullInt64 `json:"facility_override"`
 	OriginOverride             sql.NullInt64 `json:"origin_override"`
 	ScienceMode                string        `json:"science_mode"`
+	RemainderRuns              int64         `json:"remainder_runs"`
 }
 
 type PlaceStatsMetum struct {
