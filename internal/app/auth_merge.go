@@ -71,6 +71,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "account_link_choices", Column: "user_id", Key: []string{}},
 	{Table: "blueprint_buildable_folds", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_blueprint_defaults", Column: "user_id", Key: []string{"recipe_kind", "recipe_id"}},
+	{Table: "pipeline_blueprint_default_rules", Column: "user_id", Key: []string{"scope"}},
 	{Table: "pipeline_reprocessing_settings", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_reaction_routes", Column: "user_id", Key: []string{"product_type_id"}},
 	{Table: "pipeline_hangar_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "division"}},

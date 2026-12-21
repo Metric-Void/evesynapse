@@ -206,6 +206,12 @@ func validateScienceModeForRecipe(ctx context.Context, tx pgx.Tx, kind string, r
 }
 
 func validateTargetScienceModes(ctx context.Context, tx pgx.Tx, targets []Target, defaults []BlueprintDefault) error {
+	return validateTargetScienceModesSnapshot(ctx, tx, 0, targets,
+		copiedDefaultsSnapshot{Blueprints: defaults})
+}
+
+func validateTargetScienceModesSnapshot(ctx context.Context, tx pgx.Tx, userID int64, targets []Target,
+	snapshot copiedDefaultsSnapshot) error {
 	for _, target := range targets {
 		if target.ScienceMode == "" {
 			continue
@@ -213,8 +219,15 @@ func validateTargetScienceModes(ctx context.Context, tx pgx.Tx, targets []Target
 		origin := int64(0)
 		if target.OriginID != nil {
 			origin = *target.OriginID
+		} else if userID > 0 {
+			var err error
+			origin, err = resolveCopiedDefaultOriginForRoute(ctx, tx, userID, snapshot,
+				Route{ProductID: target.ProductID, Kind: target.RecipeKind, RecipeID: target.RecipeID}, nil)
+			if err != nil {
+				return err
+			}
 		} else {
-			origin = copiedDefaultOrigin(defaults, target.RecipeKind, target.RecipeID)
+			origin = copiedDefaultOrigin(snapshot.Blueprints, target.RecipeKind, target.RecipeID)
 		}
 		if err := validateScienceModeForRecipe(ctx, tx, target.RecipeKind, target.RecipeID, origin, target.ScienceMode); err != nil {
 			return err
@@ -560,12 +573,11 @@ func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d D
 			return 0, err
 		}
 	}
-	defaultsList := snapshot.Blueprints
 	defaults, err := marshalCopiedDefaults(snapshot)
 	if err != nil {
 		return 0, err
 	}
-	if err := validateTargetScienceModes(ctx, tx, d.Targets, defaultsList); err != nil {
+	if err := validateTargetScienceModesSnapshot(ctx, tx, userID, d.Targets, snapshot); err != nil {
 		return 0, err
 	}
 	var id int64
@@ -744,13 +756,12 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 		return err
 	}
 	var defaults any
-	var defaultsList []BlueprintDefault
+	var snapshot copiedDefaultsSnapshot
 	if len(d.Defaults) > 0 {
-		snapshot, err := parseCopiedDefaults(d.Defaults)
+		snapshot, err = parseCopiedDefaults(d.Defaults)
 		if err != nil {
 			return err
 		}
-		defaultsList = snapshot.Blueprints
 		// Persist only the current blueprint-defaults document so historical
 		// reaction keys are dropped instead of carried forward.
 		raw, err := marshalCopiedDefaults(snapshot)
@@ -759,7 +770,7 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 		}
 		defaults = string(raw)
 	} else {
-		defaultsList, err = readCopiedDefaults(ctx, tx, userID, jobID)
+		snapshot, err = readCopiedDefaultsSnapshot(ctx, tx, userID, jobID)
 		if err != nil {
 			return err
 		}
@@ -773,7 +784,7 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 	if tag.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	if err := validateTargetScienceModes(ctx, tx, d.Targets, defaultsList); err != nil {
+	if err := validateTargetScienceModesSnapshot(ctx, tx, userID, d.Targets, snapshot); err != nil {
 		return err
 	}
 	type targetIdentity struct {

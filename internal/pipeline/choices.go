@@ -130,9 +130,9 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 	if err != nil {
 		return jobPlanSpec{}, fmt.Errorf("invalid copied blueprint defaults: %w", err)
 	}
-	defaults := make(map[string]BlueprintDefault, len(snapshot.Blueprints))
-	for _, d := range snapshot.Blueprints {
-		defaults[defaultKey(d.RecipeKind, d.RecipeID)] = d
+	defaultResolver, err := newBlueprintDefaultResolver(ctx, tx, userID, snapshot)
+	if err != nil {
+		return jobPlanSpec{}, err
 	}
 	// Reaction routes and scrap yield are account-global for every job,
 	// including legacy jobs with historical reaction keys in copied_defaults.
@@ -173,7 +173,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 		overrides[overrideKey{TargetID: override.TargetID, ProductID: override.ProductID}] = override
 	}
 
-	discovery, err := discoverJobRoutes(ctx, tx, defaults, choices, targets, reactions)
+	discovery, err := discoverJobRoutesWithResolver(ctx, tx, defaultResolver, choices, targets, reactions)
 	if err != nil {
 		return jobPlanSpec{}, err
 	}
@@ -266,6 +266,11 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 			decryptorIDs = append(decryptorIDs, *d.DecryptorTypeID)
 		}
 	}
+	for _, rule := range snapshot.Rules {
+		if rule.Default.DecryptorTypeID != nil && *rule.Default.DecryptorTypeID > 0 {
+			decryptorIDs = append(decryptorIDs, *rule.Default.DecryptorTypeID)
+		}
+	}
 	for _, override := range overrideList {
 		if override.DecryptorTypeID != nil && *override.DecryptorTypeID > 0 {
 			decryptorIDs = append(decryptorIDs, *override.DecryptorTypeID)
@@ -293,7 +298,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 		if !ok {
 			return jobPlanSpec{}, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", route.ProductID)
 		}
-		cfg, err := targetPlanConfig(target, route, detail, defaults, origins, decryptorModifiers, lookupSite, discovery.unrefined[route])
+		cfg, err := targetPlanConfigWithResolver(target, route, detail, defaultResolver, origins, decryptorModifiers, lookupSite, discovery.unrefined[route])
 		if err != nil {
 			return jobPlanSpec{}, err
 		}
@@ -309,7 +314,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 		if !ok {
 			return planConfig{}, false, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", productID)
 		}
-		cfg, err := intermediatePlanConfig(productID, selection, detail, defaults, overrides, origins, decryptorModifiers, lookupSite, discovery.unrefined[selection.route])
+		cfg, err := intermediatePlanConfigWithResolver(productID, selection, detail, defaultResolver, overrides, origins, decryptorModifiers, lookupSite, discovery.unrefined[selection.route])
 		if err != nil {
 			return planConfig{}, false, err
 		}
@@ -344,6 +349,16 @@ func resolvePlanOrigin(recipeID int64, kind string, originID int64, originSource
 // copied Make defaults. A root product consumed as an ingredient is decided
 // independently and never inherits the target route implicitly.
 func discoverJobRoutes(ctx context.Context, tx pgx.Tx, defaults map[string]BlueprintDefault, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (struct {
+	targetRoutes    []Route
+	targetRouteByID map[int64]Route
+	intermediate    map[int64]intermediateSelection
+	details         map[Route]resolvedRecipe
+	unrefined       map[Route]*UnrefinedRecipe
+}, error) {
+	return discoverJobRoutesWithResolver(ctx, tx, blueprintDefaultResolverFromExact(defaults), choices, targets, settings...)
+}
+
+func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (struct {
 	targetRoutes    []Route
 	targetRouteByID map[int64]Route
 	intermediate    map[int64]intermediateSelection
@@ -495,7 +510,7 @@ func discoverJobRoutes(ctx context.Context, tx pgx.Tx, defaults map[string]Bluep
 				seenNodes[id] = true
 			}
 		}
-		available, err := DiscoverRoutes(ctx, tx, ingredientIDs)
+		available, routeGroups, err := discoverRoutesWithGroups(ctx, tx, ingredientIDs)
 		if err != nil {
 			return result, err
 		}
@@ -527,7 +542,7 @@ func discoverJobRoutes(ctx context.Context, tx pgx.Tx, defaults map[string]Bluep
 			var picked *Route
 			ambiguous := false
 			for _, candidate := range byProduct[productID] {
-				d, ok := defaults[defaultKey(candidate.Kind, candidate.RecipeID)]
+				d, ok := resolver.resolve(candidate, nil, routeGroups[candidate], nil)
 				if !ok || !d.MakeProduct {
 					continue
 				}
@@ -764,6 +779,11 @@ func facilityResolutionIDs(explicit *int64, copied *int64) (int64, int64, error)
 }
 
 func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defaults map[string]BlueprintDefault, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
+	return targetPlanConfigWithResolver(target, route, detail, blueprintDefaultResolverFromExact(defaults),
+		origins, decryptorModifiers, lookupSite, unrefined...)
+}
+
+func targetPlanConfigWithResolver(target jobTarget, route Route, detail resolvedRecipe, resolver blueprintDefaultResolver, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
 	if !validScienceMode(target.ScienceMode) {
 		return planConfig{}, fmt.Errorf("invalid science mode")
 	}
@@ -771,7 +791,7 @@ func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defa
 	if len(unrefined) > 0 {
 		raw = unrefined[0]
 	}
-	d, hasDefault := planRouteDefault(defaults, route, raw)
+	d, hasDefault := resolver.resolve(route, raw, detail.ProductGroupID, origins)
 	decryptor, decryptorID, decryptorSource := decryptorSelection(route.Kind, target.DecryptorOverride, "target", hasDefault, d)
 	originID, originSource, err := effectiveOrigin(target.OriginID, "target", hasDefault, d)
 	if err != nil {
@@ -832,12 +852,17 @@ func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defa
 }
 
 func intermediatePlanConfig(productID int64, selection intermediateSelection, detail resolvedRecipe, defaults map[string]BlueprintDefault, overrides map[overrideKey]Override, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
+	return intermediatePlanConfigWithResolver(productID, selection, detail, blueprintDefaultResolverFromExact(defaults),
+		overrides, origins, decryptorModifiers, lookupSite, unrefined...)
+}
+
+func intermediatePlanConfigWithResolver(productID int64, selection intermediateSelection, detail resolvedRecipe, resolver blueprintDefaultResolver, overrides map[overrideKey]Override, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
 	route := selection.route
 	var raw *UnrefinedRecipe
 	if len(unrefined) > 0 {
 		raw = unrefined[0]
 	}
-	d, hasDefault := planRouteDefault(defaults, route, raw)
+	d, hasDefault := resolver.resolve(route, raw, detail.ProductGroupID, origins)
 	var override *Override
 	if o, ok := overrides[overrideKey{TargetID: 0, ProductID: productID}]; ok {
 		override = &o

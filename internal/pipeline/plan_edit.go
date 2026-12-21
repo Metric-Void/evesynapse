@@ -91,22 +91,32 @@ func mergeMaxRunsOverride(existing *int64, submitted int64, step Step) *int64 {
 }
 
 func planStepDefaultCap(ctx context.Context, tx pgx.Tx, userID, jobID int64, step Step) (int64, bool, error) {
-	defaults, err := readCopiedDefaults(ctx, tx, userID, jobID)
+	snapshot, err := readCopiedDefaultsSnapshot(ctx, tx, userID, jobID)
 	if err != nil {
 		return 0, false, err
 	}
-	kind, recipeID := step.Kind, step.RecipeID
-	if step.Unrefined != nil {
-		kind = "reaction"
-		recipeID = step.Unrefined.Pair.RawFormula
+	resolver, err := newBlueprintDefaultResolver(ctx, tx, userID, snapshot)
+	if err != nil {
+		return 0, false, err
 	}
-	for _, d := range defaults {
-		if d.RecipeKind == kind && d.RecipeID == recipeID {
-			if d.MaxRunsPerLine > 0 {
-				return d.MaxRunsPerLine, true, nil
-			}
-			return 0, false, nil
+	route := Route{ProductID: step.ProductID, Kind: step.Kind, RecipeID: step.RecipeID}
+	var raw *UnrefinedRecipe
+	if step.Unrefined != nil {
+		raw = &UnrefinedRecipe{Entry: ReactionCatalogEntry{Pair: step.Unrefined.Pair}}
+		route = Route{ProductID: step.Unrefined.Pair.ProductID, Kind: "reaction", RecipeID: step.Unrefined.Pair.NormalFormula}
+	}
+	var productGroupID int64
+	if raw == nil {
+		productGroupID, err = loadProductTypeGroup(ctx, tx, step.ProductID)
+		if err != nil {
+			return 0, false, err
 		}
+	}
+	if d, ok := resolver.resolve(route, raw, productGroupID, nil); ok {
+		if d.MaxRunsPerLine > 0 {
+			return d.MaxRunsPerLine, true, nil
+		}
+		return 0, false, nil
 	}
 	if step.Kind != "blueprint" || step.ScienceMode == "existing" || step.OriginID <= 0 {
 		return 0, false, nil

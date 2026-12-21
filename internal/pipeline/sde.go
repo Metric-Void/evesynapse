@@ -50,42 +50,57 @@ func ProductionRecipes(ctx context.Context, tx pgx.Tx, blueprintIDs []int64) (ma
 // DiscoverRoutes lists published blueprint/formula and PI routes for known
 // ingredient types. It does not choose one or change a buy decision.
 func DiscoverRoutes(ctx context.Context, tx pgx.Tx, productIDs []int64) ([]Route, error) {
+	routes, _, err := discoverRoutesWithGroups(ctx, tx, productIDs)
+	return routes, err
+}
+
+func discoverRoutesWithGroups(ctx context.Context, tx pgx.Tx, productIDs []int64) ([]Route, map[Route]int64, error) {
 	for _, id := range productIDs {
 		if id <= 0 {
-			return nil, fmt.Errorf("invalid product ID")
+			return nil, nil, fmt.Errorf("invalid product ID")
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT product_id,kind,recipe_id FROM (
-		SELECT b.product_type_id AS product_id,CASE WHEN b.is_reaction THEN 'reaction' ELSE 'blueprint' END AS kind,b.blueprint_type_id AS recipe_id
+	rows, err := tx.Query(ctx, `SELECT product_id,kind,recipe_id,product_group_id FROM (
+		SELECT b.product_type_id AS product_id,CASE WHEN b.is_reaction THEN 'reaction' ELSE 'blueprint' END AS kind,
+			b.blueprint_type_id AS recipe_id,COALESCE(product.group_id,0) AS product_group_id
 		FROM sde_blueprints b
 		JOIN sde_types bp ON bp.type_id=b.blueprint_type_id AND bp.published=1
 		JOIN sde_types product ON product.type_id=b.product_type_id AND product.published=1
 		WHERE b.product_type_id=ANY($1::bigint[])
 		UNION ALL
-		SELECT st.type_id,'planetary',st.schematic_id FROM sde_schematic_types st
+		SELECT st.type_id,'planetary',st.schematic_id,0
+		FROM sde_schematic_types st
 		JOIN sde_types product ON product.type_id=st.type_id AND product.published=1
 		WHERE NOT st.is_input AND st.type_id=ANY($1::bigint[])
 	) recipes ORDER BY product_id,kind,recipe_id`, productIDs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var out []Route
+	groups := make(map[Route]int64)
 	for rows.Next() {
 		var route Route
-		if err := rows.Scan(&route.ProductID, &route.Kind, &route.RecipeID); err != nil {
-			return nil, err
+		var groupID int64
+		if err := rows.Scan(&route.ProductID, &route.Kind, &route.RecipeID, &groupID); err != nil {
+			return nil, nil, err
 		}
 		out = append(out, route)
+		groups[route] = groupID
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return out, groups, nil
 }
 
 // resolvedRecipe is the SDE recipe plus its stored base duration for one
 // activity run. Time stays internal so Recipe's existing shape is unchanged.
+// ProductGroupID is the stored product type's group for default scoping.
 type resolvedRecipe struct {
 	Recipe
-	BaseSeconds int64
+	BaseSeconds    int64
+	ProductGroupID int64
 }
 
 // validateRecipeDuration preserves the legacy tolerance for zero blueprint
@@ -153,7 +168,8 @@ func resolveRoutesDetailed(ctx context.Context, tx pgx.Tx, routes []Route) (map[
 			COALESCE(NULLIF(b.manufacturing_time_seconds,0),
 				(SELECT a.time FROM sde_blueprint_activities a
 				 WHERE a.blueprint_type_id=b.blueprint_type_id
-				   AND a.activity=CASE WHEN b.is_reaction THEN 'reaction' ELSE 'manufacturing' END),0)
+				   AND a.activity=CASE WHEN b.is_reaction THEN 'reaction' ELSE 'manufacturing' END),0),
+			COALESCE(product.group_id,0)
 			FROM sde_blueprints b
 			JOIN sde_types t ON t.type_id=b.blueprint_type_id AND t.published=1
 			JOIN sde_types product ON product.type_id=b.product_type_id AND product.published=1
@@ -162,9 +178,9 @@ func resolveRoutesDetailed(ctx context.Context, tx pgx.Tx, routes []Route) (map[
 			return nil, err
 		}
 		for rows.Next() {
-			var id, product, output, baseSeconds int64
+			var id, product, output, baseSeconds, productGroupID int64
 			var reaction bool
-			if err := rows.Scan(&id, &product, &output, &reaction, &baseSeconds); err != nil {
+			if err := rows.Scan(&id, &product, &output, &reaction, &baseSeconds, &productGroupID); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -179,8 +195,9 @@ func resolveRoutesDetailed(ctx context.Context, tx pgx.Tx, routes []Route) (map[
 					return nil, err
 				}
 				resolved[route] = &resolvedRecipe{
-					Recipe:      Recipe{ProductID: product, Output: output},
-					BaseSeconds: baseSeconds,
+					Recipe:         Recipe{ProductID: product, Output: output},
+					BaseSeconds:    baseSeconds,
+					ProductGroupID: productGroupID,
 				}
 			}
 		}

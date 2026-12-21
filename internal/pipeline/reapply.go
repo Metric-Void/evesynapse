@@ -18,17 +18,21 @@ import (
 // yield are account-global settings: they are never copied into jobs and
 // historical JSON keys for them are ignored when reading old snapshots.
 type copiedDefaultsSnapshot struct {
-	Blueprints []BlueprintDefault `json:"blueprints"`
+	Blueprints []BlueprintDefault     `json:"blueprints"`
+	Rules      []blueprintDefaultRule `json:"rules,omitempty"`
 }
 
 // DefaultsPreview shows the job's copied blueprint defaults before and the
 // user's current blueprint defaults after. Token validates that the current
 // blueprint defaults have not changed between preview and an explicit
-// reapply.
+// reapply. BeforeRules and AfterRules expose the scoped rules in the same
+// before/after snapshots.
 type DefaultsPreview struct {
-	Token  string
-	Before []BlueprintDefault
-	After  []BlueprintDefault
+	Token       string
+	Before      []BlueprintDefault
+	After       []BlueprintDefault
+	BeforeRules []BlueprintDefaultChange
+	AfterRules  []BlueprintDefaultChange
 }
 
 func normalizeDefaults(defaults []BlueprintDefault) []BlueprintDefault {
@@ -47,6 +51,7 @@ func normalizeDefaults(defaults []BlueprintDefault) []BlueprintDefault {
 
 func normalizeCopiedDefaults(snapshot copiedDefaultsSnapshot) copiedDefaultsSnapshot {
 	snapshot.Blueprints = normalizeDefaults(snapshot.Blueprints)
+	snapshot.Rules = normalizeBlueprintDefaultRules(snapshot.Rules)
 	return snapshot
 }
 
@@ -60,12 +65,14 @@ func parseCopiedDefaults(raw []byte) (copiedDefaultsSnapshot, error) {
 		return out, nil
 	}
 	var stored struct {
-		Blueprints []BlueprintDefault `json:"blueprints"`
+		Blueprints []BlueprintDefault     `json:"blueprints"`
+		Rules      []blueprintDefaultRule `json:"rules"`
 	}
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return copiedDefaultsSnapshot{}, fmt.Errorf("invalid copied defaults")
 	}
 	out.Blueprints = normalizeDefaults(stored.Blueprints)
+	out.Rules = normalizeBlueprintDefaultRules(stored.Rules)
 	return out, nil
 }
 
@@ -92,7 +99,11 @@ func loadUserCopiedDefaults(ctx context.Context, tx pgx.Tx, userID int64) (copie
 	if err != nil {
 		return copiedDefaultsSnapshot{}, err
 	}
-	return normalizeCopiedDefaults(copiedDefaultsSnapshot{Blueprints: blueprints}), nil
+	rules, err := loadScopedBlueprintDefaults(ctx, tx, userID)
+	if err != nil {
+		return copiedDefaultsSnapshot{}, err
+	}
+	return normalizeCopiedDefaults(copiedDefaultsSnapshot{Blueprints: blueprints, Rules: rules}), nil
 }
 
 func readCopiedDefaultsSnapshot(ctx context.Context, tx pgx.Tx, userID, jobID int64) (copiedDefaultsSnapshot, error) {
@@ -137,9 +148,11 @@ func PreviewDefaults(ctx context.Context, tx pgx.Tx, userID, jobID int64) (Defau
 		return DefaultsPreview{}, err
 	}
 	return DefaultsPreview{
-		Token:  token,
-		Before: before.Blueprints,
-		After:  after.Blueprints,
+		Token:       token,
+		Before:      before.Blueprints,
+		After:       after.Blueprints,
+		BeforeRules: snapshotBlueprintDefaultChanges(before),
+		AfterRules:  snapshotBlueprintDefaultChanges(after),
 	}, nil
 }
 
