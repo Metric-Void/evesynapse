@@ -36,11 +36,6 @@
 .pipeline-tiles { margin: .9rem 0; }
 .pipeline-sub-head { margin: 1.4rem 0 .3rem; }
 .pipeline-note { margin: .9rem 0 0; padding: .5rem .65rem; border: 1px solid var(--border, #454b55); border-radius: .35rem; color: var(--muted); }
-.pipeline-review { margin-top: .9rem; padding: .65rem .75rem; border: 1px solid var(--border, #454b55); border-radius: .35rem; }
-.pipeline-review h4 { margin: 0; }
-.pipeline-review p { margin: .25rem 0 .5rem; }
-.pipeline-review ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem; }
-.pipeline-review li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
 .pipeline-lines td { vertical-align: top; }
 .pipeline-lines td small { display: block; opacity: .7; margin-top: .15rem; }
 /* The Plan table fits the 1280px workspace without shrinking its product

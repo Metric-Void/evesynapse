@@ -264,17 +264,9 @@
               <textarea id="pipeline-job-note" name="job_note" rows="2" maxlength="4000" data-pipeline-draft data-pipeline-draft-key="job-note">{{.JobNote}}</textarea>
               <button class="btn btn-quiet">Save note</button>
             </form>
-            {{if .Obsolete}}
-            <div class="pipeline-review" role="group" aria-label="Progress marks needing review">
-              <h4>Marks needing review</h4>
-              <p class="muted">These saved marks no longer match a line in this plan. They are kept as they were, never moved to another line.</p>
-              <ul>{{range .Obsolete}}<li><span class="pipeline-status is-{{.Status}}">{{if eq .Status "finished"}}Finished{{else if eq .Status "started"}}Started{{else}}Not started{{end}}</span>
-                <span>{{.Label}}</span>{{if .Note}} <span class="pipeline-line-note-text">{{.Note}}</span>{{end}}</li>{{end}}</ul>
-            </div>
-            {{end}}
-          {{if not .PlanError}}
+            {{if not .PlanError}}
             {{with index .Progress .Selected.ID}}
-              {{if .Unavailable}}<p class="pipeline-note" role="status">Progress could not be worked out for this job. Counts below are the stored marks.</p>{{end}}
+              {{if .Unavailable}}<p class="pipeline-note" role="status">Progress could not be worked out for this job.</p>{{end}}
               <div class="l-tiles pipeline-tiles">
                 <div class="l-stat"><span class="l-stat-label">Work done</span><span class="l-stat-value">{{.Percent}}%</span><span class="l-stat-sub">Time-weighted across {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>
                 <div class="l-stat"><span class="l-stat-label">Finished</span><span class="l-stat-value">{{.Finished}}</span><span class="l-stat-sub">of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>

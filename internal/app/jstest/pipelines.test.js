@@ -3397,6 +3397,18 @@ test("the Plan product cell is compact and removes job, provenance, allocation a
     "the row has no visible duplicate state/covered badges or secondary state text");
 });
 
+test("the Marks needing review panel stays gone while plan notes remain read-only", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  for (const gone of ["Marks needing review", "Progress marks needing review", "pipeline-review", ".Obsolete"]) {
+    assert.ok(!template.includes(gone), "the Plan no longer renders " + gone);
+  }
+  assert.ok(!css.includes("pipeline-review"), "the review panel styles are removed");
+  assert.ok(template.includes('{{if .Note}}<small class="pipeline-line-note-text">Saved note: {{.Note}}</small>{{end}}'),
+    "matching plan lines still show their saved note as read-only text");
+  assert.ok(template.includes('data-pipeline-draft-key="job-note"'), "the job note is untouched");
+});
+
 test("the Plan table is sized for the 1280px workspace without touching global styles", function () {
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   assert.ok(css.includes(".pipeline-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr);"),
