@@ -326,11 +326,11 @@ func TestPlanEngineUnrelatedDownstreamChoiceKeepsParentIdentity(t *testing.T) {
 
 func TestEffectiveEfficiencyInventionModifiers(t *testing.T) {
 	id := int64(34201)
-	delta := func(decryptorID int64) (int64, int64, error) {
+	delta := func(decryptorID int64) (int64, int64, int64, error) {
 		if decryptorID != id {
 			t.Fatalf("unexpected decryptor %d", decryptorID)
 		}
-		return 2, 4, nil
+		return 2, 4, 0, nil
 	}
 	defaults := BlueprintDefault{MaterialEfficiency: 7, TimeEfficiency: 12}
 	// Positive decryptor, explicit origin or copied-origin selections activate
@@ -394,7 +394,7 @@ func TestTargetPlanConfigOriginAndExplicitZeroRules(t *testing.T) {
 	defaults := map[string]BlueprintDefault{
 		defaultKey("blueprint", 91001): {RecipeKind: "blueprint", RecipeID: 91001, MaterialEfficiency: 7, TimeEfficiency: 12, MaxRunsPerLine: 5},
 	}
-	delta := func(id int64) (int64, int64, error) { return 2, 4, nil }
+	delta := func(id int64) (int64, int64, int64, error) { return 2, 4, 0, nil }
 	site := func(Route, int64, int64) (Site, error) { return testPlanSite(0, 1, 1), nil }
 	origin := int64(91111)
 	cfg, err := targetPlanConfig(jobTarget{

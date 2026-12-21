@@ -17,6 +17,7 @@ type jobTarget struct {
 	RecipeID           int64
 	RunsPerLine        int64
 	Lines              int64
+	RemainderRuns      int64
 	MaterialEfficiency *int32
 	TimeEfficiency     *int32
 	FacilityID         *int64
@@ -87,7 +88,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 	if userID <= 0 || jobID <= 0 {
 		return jobPlanSpec{}, ErrNotFound
 	}
-	rows, err := tx.Query(ctx, `SELECT t.id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,
+	rows, err := tx.Query(ctx, `SELECT t.id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,t.remainder_runs,
 		t.material_efficiency_override,t.time_efficiency_override,t.facility_override,t.decryptor_override,t.origin_override,t.science_mode
 		FROM pipeline_targets t JOIN pipeline_jobs j ON j.id=t.job_id
 		WHERE j.id=$1 AND j.user_id=$2 ORDER BY t.position,t.id`, jobID, userID)
@@ -98,7 +99,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 	for rows.Next() {
 		var target jobTarget
 		if err := rows.Scan(&target.ID, &target.ProductID, &target.RecipeKind, &target.RecipeID,
-			&target.RunsPerLine, &target.Lines, &target.MaterialEfficiency, &target.TimeEfficiency,
+			&target.RunsPerLine, &target.Lines, &target.RemainderRuns, &target.MaterialEfficiency, &target.TimeEfficiency,
 			&target.FacilityID, &target.DecryptorOverride, &target.OriginID, &target.ScienceMode); err != nil {
 			rows.Close()
 			return jobPlanSpec{}, err
@@ -274,15 +275,15 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 	if err != nil {
 		return jobPlanSpec{}, err
 	}
-	decryptorModifiers := func(id int64) (int64, int64, error) {
+	decryptorModifiers := func(id int64) (int64, int64, int64, error) {
 		if id <= 0 {
-			return 0, 0, nil
+			return 0, 0, 0, nil
 		}
 		d, ok := decryptors[id]
 		if !ok {
-			return 0, 0, fmt.Errorf("selected decryptor unavailable")
+			return 0, 0, 0, fmt.Errorf("selected decryptor unavailable")
 		}
-		return d.MaterialDelta, d.TimeDelta, nil
+		return d.MaterialDelta, d.TimeDelta, d.RunsDelta, nil
 	}
 
 	roots := make([]planRoot, 0, len(targets))
@@ -296,7 +297,7 @@ func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode s
 		if err != nil {
 			return jobPlanSpec{}, err
 		}
-		roots = append(roots, planRoot{TargetID: target.ID, RunsPerLine: target.RunsPerLine, Lines: target.Lines, Config: cfg})
+		roots = append(roots, planRoot{TargetID: target.ID, RunsPerLine: target.RunsPerLine, Lines: target.Lines, RemainderRuns: target.RemainderRuns, Config: cfg})
 	}
 
 	intermediateResolver := func(productID, _ int64) (planConfig, bool, error) {
@@ -580,7 +581,7 @@ func inventionAssumptionsActive(kind, scienceMode string, decryptor *int64, orig
 	return *decryptor == 0 && hasDefault && d.DecryptorTypeID != nil
 }
 
-func effectiveMaterialEfficiency(kind string, override *int32, overrideSource string, invention bool, decryptorID int64, hasDefault bool, d BlueprintDefault, decryptorModifiers func(int64) (int64, int64, error)) (int64, string, error) {
+func effectiveMaterialEfficiency(kind string, override *int32, overrideSource string, invention bool, decryptorID int64, hasDefault bool, d BlueprintDefault, decryptorModifiers func(int64) (int64, int64, int64, error)) (int64, string, error) {
 	if kind != "blueprint" {
 		return 0, "fixed", nil
 	}
@@ -594,7 +595,7 @@ func effectiveMaterialEfficiency(kind string, override *int32, overrideSource st
 	if invention {
 		me := int64(2)
 		if decryptorID > 0 {
-			materialDelta, _, err := decryptorModifiers(decryptorID)
+			materialDelta, _, _, err := decryptorModifiers(decryptorID)
 			if err != nil {
 				return 0, "", err
 			}
@@ -615,7 +616,7 @@ func effectiveMaterialEfficiency(kind string, override *int32, overrideSource st
 	return 0, "fallback", nil
 }
 
-func effectiveTimeEfficiency(kind string, override *int32, overrideSource string, invention bool, decryptorID int64, hasDefault bool, d BlueprintDefault, decryptorModifiers func(int64) (int64, int64, error)) (int64, string, error) {
+func effectiveTimeEfficiency(kind string, override *int32, overrideSource string, invention bool, decryptorID int64, hasDefault bool, d BlueprintDefault, decryptorModifiers func(int64) (int64, int64, int64, error)) (int64, string, error) {
 	if kind != "blueprint" {
 		return 0, "fixed", nil
 	}
@@ -629,7 +630,7 @@ func effectiveTimeEfficiency(kind string, override *int32, overrideSource string
 	if invention {
 		te := int64(4)
 		if decryptorID > 0 {
-			_, timeDelta, err := decryptorModifiers(decryptorID)
+			_, timeDelta, _, err := decryptorModifiers(decryptorID)
 			if err != nil {
 				return 0, "", err
 			}
@@ -650,7 +651,7 @@ func effectiveTimeEfficiency(kind string, override *int32, overrideSource string
 	return 0, "fallback", nil
 }
 
-func effectiveCap(override *int64, hasDefault bool, d BlueprintDefault) (int64, string, error) {
+func effectiveCap(override *int64, hasDefault bool, d BlueprintDefault, inventionFallback ...int64) (int64, string, error) {
 	if override != nil {
 		if *override <= 0 {
 			return 0, "", fmt.Errorf("invalid maximum runs override")
@@ -663,7 +664,67 @@ func effectiveCap(override *int64, hasDefault bool, d BlueprintDefault) (int64, 
 	if hasDefault && d.MaxRunsPerLine < 0 {
 		return 0, "", fmt.Errorf("invalid copied maximum runs")
 	}
+	if len(inventionFallback) > 0 && inventionFallback[0] > 0 {
+		return inventionFallback[0], "invention", nil
+	}
 	return math.MaxInt64, "fallback", nil
+}
+
+// inventionOriginRuns returns the licensed manufacturing runs of one invented
+// blueprint copy. A resolved origin wins; otherwise every published origin
+// must agree on the same positive count rather than guessing between them.
+func inventionOriginRuns(recipeID, originID int64, origins map[int64][]InventionOrigin) (int64, bool) {
+	records := origins[recipeID]
+	if len(records) == 0 {
+		return 0, false
+	}
+	if originID > 0 {
+		for _, record := range records {
+			if record.BlueprintID == originID && record.Runs > 0 {
+				return record.Runs, true
+			}
+		}
+		return 0, false
+	}
+	var runs int64
+	for i, record := range records {
+		if record.Runs <= 0 {
+			return 0, false
+		}
+		if i == 0 {
+			runs = record.Runs
+		} else if record.Runs != runs {
+			return 0, false
+		}
+	}
+	return runs, true
+}
+
+// inventionLicensedRuns adds the selected decryptor's run modifier to the
+// resolved origin's licensed runs per copy. Explicit copied or override caps
+// bypass this helper so saved settings always remain authoritative.
+func inventionLicensedRuns(recipeID, originID, decryptorID int64, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error)) (int64, error) {
+	runs, ok := inventionOriginRuns(recipeID, originID, origins)
+	if !ok {
+		return 0, nil
+	}
+	if decryptorID > 0 {
+		_, _, delta, err := decryptorModifiers(decryptorID)
+		if err != nil {
+			return 0, err
+		}
+		if delta > 0 && runs > math.MaxInt64-delta {
+			return 0, fmt.Errorf("invalid invention runs per copy")
+		}
+		if delta < 0 && runs < math.MinInt64-delta {
+			return 0, fmt.Errorf("invalid invention runs per copy")
+		}
+		runs += delta
+		if runs <= 0 {
+			return 0, fmt.Errorf("invalid invention runs per copy")
+		}
+	}
+	return runs, nil
 }
 
 func effectiveOrigin(override *int64, overrideSource string, hasDefault bool, d BlueprintDefault) (int64, string, error) {
@@ -702,7 +763,7 @@ func facilityResolutionIDs(explicit *int64, copied *int64) (int64, int64, error)
 	return 0, copiedID, nil
 }
 
-func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defaults map[string]BlueprintDefault, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
+func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defaults map[string]BlueprintDefault, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
 	if !validScienceMode(target.ScienceMode) {
 		return planConfig{}, fmt.Errorf("invalid science mode")
 	}
@@ -770,7 +831,7 @@ func targetPlanConfig(target jobTarget, route Route, detail resolvedRecipe, defa
 	}, nil
 }
 
-func intermediatePlanConfig(productID int64, selection intermediateSelection, detail resolvedRecipe, defaults map[string]BlueprintDefault, overrides map[overrideKey]Override, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
+func intermediatePlanConfig(productID int64, selection intermediateSelection, detail resolvedRecipe, defaults map[string]BlueprintDefault, overrides map[overrideKey]Override, origins map[int64][]InventionOrigin, decryptorModifiers func(int64) (int64, int64, int64, error), lookupSite func(Route, int64, int64) (Site, error), unrefined ...*UnrefinedRecipe) (planConfig, error) {
 	route := selection.route
 	var raw *UnrefinedRecipe
 	if len(unrefined) > 0 {
@@ -823,7 +884,18 @@ func intermediatePlanConfig(productID int64, selection intermediateSelection, de
 	if override != nil {
 		explicitCap = override.MaxRunsPerLine
 	}
-	capRuns, capSource, err := effectiveCap(explicitCap, hasDefault, d)
+	// An invented blueprint with no explicit/copied line cap defaults to the
+	// licensed runs of one invented copy from the SDE (plus the selected
+	// decryptor's run modifier). This is a calculation default only: stored
+	// defaults, targets and overrides are never rewritten.
+	var inventionCap int64
+	if explicitCap == nil && !(hasDefault && d.MaxRunsPerLine > 0) && invention {
+		inventionCap, err = inventionLicensedRuns(route.RecipeID, originID, decryptorID, origins, decryptorModifiers)
+		if err != nil {
+			return planConfig{}, err
+		}
+	}
+	capRuns, capSource, err := effectiveCap(explicitCap, hasDefault, d, inventionCap)
 	if err != nil {
 		return planConfig{}, err
 	}

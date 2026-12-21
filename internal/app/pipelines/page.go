@@ -973,6 +973,11 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		err = p.store.SetInventionStatus(ctx, user, revision, id, operationKey, status)
+	case "edit_plan_step":
+		var edit pipeline.PlanStepEdit
+		if edit, err = parseEditPlanStepForm(r.PostForm); err == nil {
+			err = p.store.EditPlanStep(ctx, user, revision, id, edit)
+		}
 	case "finish_covered", "finish_group", "finish_stock":
 		group := strings.TrimSpace(r.PostForm.Get("group"))
 		if group == "" {
@@ -1036,6 +1041,8 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			notice = "Could not update this line. Check the current plan and try again."
 		case "invention_status":
 			notice = "Could not update this invention operation. Check the current plan and try again."
+		case "edit_plan_step":
+			notice = "Could not save this plan step. Check the runs and efficiency values, then try again."
 		case "finish_covered", "finish_group", "finish_stock":
 			notice = "Could not finish steps. Check the current plan and try again."
 		case "job_note":
@@ -1080,9 +1087,9 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		view := requestedView(r)
 		if view == "breakdown" || view == "purchase" || view == "preparation" {
 			redirectURL += "&view=" + view
-		} else if action == "line" || action == "invention_status" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
+		} else if action == "line" || action == "invention_status" || action == "edit_plan_step" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
 			redirectURL += "&view=plan"
-			if action == "line" {
+			if action == "line" || action == "edit_plan_step" {
 				fragment = "#pipeline-plan"
 			}
 		}

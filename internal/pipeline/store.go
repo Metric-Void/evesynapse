@@ -37,12 +37,15 @@ type Store struct {
 }
 
 type Target struct {
-	ID                 int64
-	ProductID          int64
-	RecipeKind         string
-	RecipeID           int64
-	RunsPerLine        int64
-	Lines              int64
+	ID          int64
+	ProductID   int64
+	RecipeKind  string
+	RecipeID    int64
+	RunsPerLine int64
+	Lines       int64
+	// RemainderRuns is the final physical line's runs when it is shorter than
+	// RunsPerLine. Zero means every one of Lines has RunsPerLine runs.
+	RemainderRuns      int64
 	MaterialEfficiency *int32
 	TimeEfficiency     *int32
 	FacilityID         *int64
@@ -277,7 +280,7 @@ func ListJobs(ctx context.Context, tx pgx.Tx, userID int64) (int64, []Job, error
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err = tx.Query(ctx, `SELECT t.id,t.job_id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,
+	rows, err = tx.Query(ctx, `SELECT t.id,t.job_id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,t.remainder_runs,
 		t.material_efficiency_override,t.time_efficiency_override,t.facility_override,t.decryptor_override,t.origin_override,t.science_mode
 		FROM pipeline_targets t JOIN pipeline_jobs j ON j.id=t.job_id WHERE j.user_id=$1
 		ORDER BY j.position,j.id,t.position,t.id`, userID)
@@ -291,7 +294,7 @@ func ListJobs(ctx context.Context, tx pgx.Tx, userID int64) (int64, []Job, error
 	for rows.Next() {
 		var jobID int64
 		var target Target
-		if err := rows.Scan(&target.ID, &jobID, &target.ProductID, &target.RecipeKind, &target.RecipeID, &target.RunsPerLine, &target.Lines,
+		if err := rows.Scan(&target.ID, &jobID, &target.ProductID, &target.RecipeKind, &target.RecipeID, &target.RunsPerLine, &target.Lines, &target.RemainderRuns,
 			&target.MaterialEfficiency, &target.TimeEfficiency, &target.FacilityID, &target.DecryptorOverride, &target.OriginID, &target.ScienceMode); err != nil {
 			rows.Close()
 			return 0, nil, err
@@ -355,7 +358,7 @@ func validateDefinition(d Definition) error {
 			seenIDs[t.ID] = true
 		}
 		if t.ProductID <= 0 || t.RecipeID <= 0 || t.RunsPerLine <= 0 || t.Lines <= 0 ||
-			t.RunsPerLine > math.MaxInt64/t.Lines ||
+			t.RemainderRuns < 0 || t.RemainderRuns >= t.RunsPerLine ||
 			(t.MaterialEfficiency != nil && (t.RecipeKind != "blueprint" || *t.MaterialEfficiency < 0 || *t.MaterialEfficiency > 10)) ||
 			(t.TimeEfficiency != nil && (t.RecipeKind != "blueprint" || *t.TimeEfficiency < 0 || *t.TimeEfficiency > 20)) ||
 			(t.FacilityID != nil && (*t.FacilityID < 0 || t.RecipeKind == "planetary")) ||
@@ -363,6 +366,9 @@ func validateDefinition(d Definition) error {
 			(t.OriginID != nil && (t.RecipeKind != "blueprint" || *t.OriginID <= 0)) ||
 			(t.ScienceMode != "" && (t.RecipeKind != "blueprint" || !validScienceMode(t.ScienceMode))) ||
 			(t.RecipeKind != "blueprint" && t.RecipeKind != "reaction" && t.RecipeKind != "planetary") {
+			return fmt.Errorf("invalid pipeline target")
+		}
+		if _, err := targetTotalRuns(t.RunsPerLine, t.Lines, t.RemainderRuns); err != nil {
 			return fmt.Errorf("invalid pipeline target")
 		}
 		if t.Lines > math.MaxInt64-totalLines {
@@ -570,9 +576,9 @@ func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d D
 		return 0, err
 	}
 	for i, t := range d.Targets {
-		_, err = tx.Exec(ctx, `INSERT INTO pipeline_targets(job_id,position,product_type_id,recipe_kind,recipe_id,runs_per_line,line_count,
+		_, err = tx.Exec(ctx, `INSERT INTO pipeline_targets(job_id,position,product_type_id,recipe_kind,recipe_id,runs_per_line,line_count,remainder_runs,
 			material_efficiency_override,time_efficiency_override,facility_override,decryptor_override,origin_override,science_mode)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines,
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, id, i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines, t.RemainderRuns,
 			t.MaterialEfficiency, t.TimeEfficiency, t.FacilityID, t.DecryptorOverride, t.OriginID, t.ScienceMode)
 		if err != nil {
 			return 0, err
@@ -771,11 +777,14 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 		return err
 	}
 	type targetIdentity struct {
-		productID  int64
-		recipeKind string
-		recipeID   int64
+		productID   int64
+		recipeKind  string
+		recipeID    int64
+		runsPerLine int64
+		lines       int64
+		remainder   int64
 	}
-	rows, err := tx.Query(ctx, `SELECT id,product_type_id,recipe_kind,recipe_id FROM pipeline_targets WHERE job_id=$1`, jobID)
+	rows, err := tx.Query(ctx, `SELECT id,product_type_id,recipe_kind,recipe_id,runs_per_line,line_count,remainder_runs FROM pipeline_targets WHERE job_id=$1`, jobID)
 	if err != nil {
 		return err
 	}
@@ -783,7 +792,7 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 	for rows.Next() {
 		var id int64
 		var identity targetIdentity
-		if err := rows.Scan(&id, &identity.productID, &identity.recipeKind, &identity.recipeID); err != nil {
+		if err := rows.Scan(&id, &identity.productID, &identity.recipeKind, &identity.recipeID, &identity.runsPerLine, &identity.lines, &identity.remainder); err != nil {
 			rows.Close()
 			return err
 		}
@@ -817,11 +826,17 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 	}
 	for i, t := range d.Targets {
 		if t.ID > 0 {
+			remainder := t.RemainderRuns
+			if remainder == 0 {
+				if old, ok := oldTargets[t.ID]; ok && old.runsPerLine == t.RunsPerLine && old.lines == t.Lines {
+					remainder = old.remainder
+				}
+			}
 			tag, err = tx.Exec(ctx, `UPDATE pipeline_targets SET position=$1,product_type_id=$2,recipe_kind=$3,recipe_id=$4,
-				runs_per_line=$5,line_count=$6,material_efficiency_override=$7,time_efficiency_override=$8,
-				facility_override=$9,decryptor_override=$10,origin_override=$11,science_mode=$12
-				WHERE id=$13 AND job_id=$14`,
-				i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines,
+				runs_per_line=$5,line_count=$6,remainder_runs=$7,material_efficiency_override=$8,time_efficiency_override=$9,
+				facility_override=$10,decryptor_override=$11,origin_override=$12,science_mode=$13
+				WHERE id=$14 AND job_id=$15`,
+				i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines, remainder,
 				t.MaterialEfficiency, t.TimeEfficiency, t.FacilityID, t.DecryptorOverride, t.OriginID, t.ScienceMode, t.ID, jobID)
 			if err != nil {
 				return err
@@ -829,9 +844,9 @@ func (s Store) updateTx(ctx context.Context, userID, expectedRevision, jobID int
 			if tag.RowsAffected() != 1 {
 				return ErrConflict
 			}
-		} else if _, err = tx.Exec(ctx, `INSERT INTO pipeline_targets(job_id,position,product_type_id,recipe_kind,recipe_id,runs_per_line,line_count,
+		} else if _, err = tx.Exec(ctx, `INSERT INTO pipeline_targets(job_id,position,product_type_id,recipe_kind,recipe_id,runs_per_line,line_count,remainder_runs,
 			material_efficiency_override,time_efficiency_override,facility_override,decryptor_override,origin_override,science_mode)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, jobID, i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines,
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, jobID, i, t.ProductID, t.RecipeKind, t.RecipeID, t.RunsPerLine, t.Lines, t.RemainderRuns,
 			t.MaterialEfficiency, t.TimeEfficiency, t.FacilityID, t.DecryptorOverride, t.OriginID, t.ScienceMode); err != nil {
 			return err
 		}

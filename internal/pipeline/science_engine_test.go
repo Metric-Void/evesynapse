@@ -45,7 +45,7 @@ func TestTargetPlanConfigScienceModesAndAutomaticOrigin(t *testing.T) {
 	defaults := map[string]BlueprintDefault{
 		defaultKey("blueprint", 91001): {RecipeKind: "blueprint", RecipeID: 91001, MaterialEfficiency: 7, TimeEfficiency: 12, MaxRunsPerLine: 5},
 	}
-	delta := func(id int64) (int64, int64, error) { return 2, 4, nil }
+	delta := func(id int64) (int64, int64, int64, error) { return 2, 4, 0, nil }
 	site := func(Route, int64, int64) (Site, error) { return testPlanSite(0, 1, 1), nil }
 	uniqueOrigins := map[int64][]InventionOrigin{
 		91001: {{BlueprintID: 91111, ProductBlueprintID: 91001, Runs: 1, Probability: .5}},
@@ -152,7 +152,7 @@ func TestIntermediateScienceModeJobWideOverridePrecedenceAndLegacyBranchIgnored(
 	origin := int64(91112)
 	globalOverride := Override{TargetID: 0, ProductID: 93001, ScienceMode: "invent"}
 	legacyBranch := Override{TargetID: 5, ProductID: 93001, ScienceMode: "existing", OriginID: &origin}
-	delta := func(id int64) (int64, int64, error) { return 2, 4, nil }
+	delta := func(id int64) (int64, int64, int64, error) { return 2, 4, 0, nil }
 	site := func(Route, int64, int64) (Site, error) { return testPlanSite(0, 1, 1), nil }
 	selection := intermediateSelection{route: route, source: "default"}
 

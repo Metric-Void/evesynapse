@@ -44,10 +44,41 @@ type planConfig struct {
 }
 
 type planRoot struct {
-	TargetID    int64
-	RunsPerLine int64
-	Lines       int64
-	Config      planConfig
+	TargetID      int64
+	RunsPerLine   int64
+	Lines         int64
+	RemainderRuns int64
+	Config        planConfig
+}
+
+// targetTotalRuns computes the total committed runs of a target split. Lines
+// is the physical line count; RemainderRuns is the final line's runs when it
+// is shorter than RunsPerLine, or zero when all Lines are full.
+func targetTotalRuns(runsPerLine, lines, remainder int64) (int64, error) {
+	if runsPerLine <= 0 || lines <= 0 || remainder < 0 || remainder >= runsPerLine {
+		return 0, fmt.Errorf("invalid root line")
+	}
+	full := lines
+	if remainder > 0 {
+		full = lines - 1
+	}
+	var base int64
+	if full > 0 {
+		if runsPerLine > math.MaxInt64/full {
+			return 0, fmt.Errorf("invalid root line")
+		}
+		base = runsPerLine * full
+	}
+	if remainder > 0 {
+		if base > math.MaxInt64-remainder {
+			return 0, fmt.Errorf("invalid root line")
+		}
+		base += remainder
+	}
+	if base <= 0 {
+		return 0, fmt.Errorf("invalid root line")
+	}
+	return base, nil
 }
 
 // ResolveIntermediate returns the selected made configuration for a product
@@ -866,9 +897,11 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	}
 	seenTargets := make(map[int64]bool, len(input.Roots))
 	for _, root := range input.Roots {
-		if root.TargetID <= 0 || root.RunsPerLine <= 0 || root.Lines <= 0 ||
-			root.RunsPerLine > math.MaxInt64/root.Lines {
+		if root.TargetID <= 0 {
 			return Layout{}, fmt.Errorf("invalid root line")
+		}
+		if _, err := targetTotalRuns(root.RunsPerLine, root.Lines, root.RemainderRuns); err != nil {
+			return Layout{}, err
 		}
 		if seenTargets[root.TargetID] {
 			return Layout{}, fmt.Errorf("duplicate target %d", root.TargetID)
@@ -991,9 +1024,9 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	// Root steps are independent commitments and are generated in saved order.
 	for rootIndex, root := range input.Roots {
 		cfg := root.Config
-		runsTotal, ok := checkedMul(root.RunsPerLine, root.Lines)
-		if !ok {
-			return Layout{}, fmt.Errorf("invalid root line")
+		runsTotal, err := targetTotalRuns(root.RunsPerLine, root.Lines, root.RemainderRuns)
+		if err != nil {
+			return Layout{}, err
 		}
 		outputTotal, ok := checkedMul(runsTotal, cfg.Recipe.Output)
 		if !ok {

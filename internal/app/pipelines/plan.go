@@ -66,6 +66,19 @@ type efficiencyView struct {
 	ME, TE int64
 }
 
+// runEditView carries the integer effective values shown in the Plan Runs
+// popup and the identity posted back with edit_plan_step. TargetID is zero
+// for job-wide intermediate product edits.
+type runEditView struct {
+	ProductID     int64
+	TargetID      int64
+	RunsPerLine   int64
+	ME            int64
+	TE            int64
+	CanEfficiency bool
+	CanReset      bool
+}
+
 type lineView struct {
 	pipeline.GrossLine
 	Name, Status, Note string
@@ -73,16 +86,19 @@ type lineView struct {
 	// step runs the paired raw formula, so its row carries the raw item's
 	// stored SDE name and icon. Name and ProductID stay the logical product
 	// for the site picker, the progress marks and the gross figures.
-	DisplayName           string
-	DisplayProductID      int64
-	Kind                  string
-	Split                 string
-	SiteName              string
-	Site                  pipeline.Site
-	SiteReview            bool
-	SitePicker            *sitePicker
-	Conversion            *conversionView
-	Efficiency            *efficiencyView
+	DisplayName      string
+	DisplayProductID int64
+	Kind             string
+	Split            string
+	SiteName         string
+	Site             pipeline.Site
+	SiteReview       bool
+	SitePicker       *sitePicker
+	Conversion       *conversionView
+	Efficiency       *efficiencyView
+	// RunEdit is non-nil when the Plan Runs popup can edit this row's runs per
+	// line and, for blueprints, ME/TE.
+	RunEdit               *runEditView
 	StartedAt, FinishedAt *time.Time
 	// Step 9 live queue data. GrossLine values stay the durable gross work;
 	// these fields describe what remains after earlier live jobs and supply.
@@ -209,6 +225,59 @@ func applySuggestedSplits(views []lineView, layout pipeline.Layout) {
 			capRuns = views[i].Runs
 		}
 		views[i].Split = pipeline.SuggestedSplit(views[i].Runs, capRuns)
+	}
+}
+
+// applyLineRunEdits attaches the Runs popup values for each Plan row from the
+// same layout Step and stored overrides/targets. Root rows edit their target
+// row; shared intermediate rows edit the product-wide job override. Inherited
+// invented ME/TE and licensed per-copy runs are shown as effective values so
+// an unchanged save leaves them unpinned.
+func applyLineRunEdits(lines []lineView, steps []pipeline.Step, targets []pipeline.Target, overrides []pipeline.Override) {
+	stepsByKey := make(map[string]pipeline.Step, len(steps))
+	for _, step := range steps {
+		stepsByKey[step.Key] = step
+	}
+	targetsByID := make(map[int64]pipeline.Target, len(targets))
+	for _, target := range targets {
+		targetsByID[target.ID] = target
+	}
+	overridesByProduct := make(map[int64]pipeline.Override, len(overrides))
+	for _, override := range overrides {
+		if override.TargetID == 0 {
+			overridesByProduct[override.ProductID] = override
+		}
+	}
+	for i := range lines {
+		step, ok := stepsByKey[lines[i].StepKey]
+		if !ok {
+			continue
+		}
+		edit := &runEditView{
+			ProductID:     step.ProductID,
+			ME:            step.ME,
+			TE:            step.TE,
+			CanEfficiency: step.Kind == "blueprint",
+		}
+		if step.Root {
+			target, ok := targetsByID[step.TargetID]
+			if !ok || target.ProductID != step.ProductID {
+				continue
+			}
+			edit.TargetID = target.ID
+			edit.RunsPerLine = target.RunsPerLine
+			edit.CanReset = target.MaterialEfficiency != nil || target.TimeEfficiency != nil
+		} else {
+			edit.RunsPerLine = step.MaxRunsPerLine
+			if edit.RunsPerLine <= 0 || edit.RunsPerLine == math.MaxInt64 {
+				edit.RunsPerLine = step.Runs
+			}
+			if override, ok := overridesByProduct[step.ProductID]; ok {
+				edit.CanReset = override.MaterialEfficiency != nil || override.TimeEfficiency != nil ||
+					override.MaxRunsPerLine != nil
+			}
+		}
+		lines[i].RunEdit = edit
 	}
 }
 
@@ -661,6 +730,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 			if err != nil {
 				return err
 			}
+			applyLineRunEdits(lines, gross.Steps, v.Selected.Targets, overrides)
 			pickerBuilder := newSitePickerBuilder(ctx, tx, userID, v.Revision, job.ID, v.View, names,
 				gross.Steps, v.Facilities)
 			for i := range lines {
