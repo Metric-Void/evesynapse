@@ -372,11 +372,28 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			line.State = "blocked"
 		}
 
-		// Row tone compares selected on-hand stock after earlier jobs with
-		// the positive gross need; incoming output is never counted. Manual
-		// status and the projection's startability flags decide the rest.
+		// Row tone compares physical hangar stock only against the needed
+		// product units; incoming output is never counted. Intermediate steps
+		// follow the stock-only recursive pass (sp.StockOnlyCovered), which
+		// already accounts for stocked parents and earlier job allocations.
+		// Build new roots skip hangar in that pass, so their own physical
+		// product on-hand is compared directly; stock-target roots follow
+		// their actual stock-target allocations when that pass is available.
+		// Manual status and the projection's startability flags decide the rest.
 		if line.Stock.Known && line.Need > 0 {
+			isRoot := step.Root || line.TargetID > 0
+			stockOnlyKnown := sp.StockOnlyCovered || stockOnlyQuantitiesPresent(sp.StockOnly)
 			fits := line.Stock.OnHand >= line.Need
+			switch {
+			case isRoot && projection.Mode == pipeline.ProjectionModeBuildNew:
+				// Build new skips hangar for its final root, but the owner wants
+				// the row green when the physical product itself fits.
+				fits = line.Stock.OnHand >= line.Need
+			case isRoot && projection.Mode == pipeline.ProjectionModeStockTarget && stockOnlyKnown:
+				fits = sp.StockOnlyCovered
+			case !isRoot && stockOnlyKnown:
+				fits = sp.StockOnlyCovered
+			}
 			switch {
 			case line.Status == "finished" && fits:
 				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · stock fits"
@@ -393,8 +410,24 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 			default:
 				line.PlanTone, line.PlanToneText = "neutral", "Stock short · no complete split"
 			}
+			thisNeed := line.Need
+			effective := sp.StockOnly.Requested
+			if !isRoot && stockOnlyKnown && effective < thisNeed {
+				line.PlanToneText = fmt.Sprintf("%s · effective %d of %d needed after stocked parents", line.PlanToneText, effective, thisNeed)
+			}
 		}
 	}
+}
+
+// stockOnlyQuantitiesPresent distinguishes a real stock-only pass (whose
+// engine always sets StepKey, even for a zero-quantity covered step) from
+// synthetic test fixtures that omit the stock-only fields entirely. Missing
+// fields must never be read as a covered or reduced quantity.
+func stockOnlyQuantitiesPresent(q pipeline.StepSupplyQuantities) bool {
+	return q.StepKey != "" || q.Requested != 0 || q.AllocatedHangar != 0 ||
+		q.AllocatedIncoming != 0 || q.Allocated != 0 || q.Remaining != 0 ||
+		q.Runs != 0 || q.Output != 0 || q.BatchExcess != 0 || q.Lines != 0 ||
+		q.LeftInPool != 0 || len(q.LineRuns) != 0 || len(q.Consumers) != 0
 }
 
 func residualSplitFor(line *lineView, step pipeline.Step, sp pipeline.StepProjection,

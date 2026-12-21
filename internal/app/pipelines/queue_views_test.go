@@ -647,7 +647,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		"pipeline-tone-help", "Row colors", "pipeline-tone-legend",
 		"Grey: finished, stock fits", "Orange: at least one full split",
 		"Neutral: unknown or no complete split",
-		"Colors compare on-hand stock after earlier jobs with gross needed, never incoming. Each step's shared ingredients are counted independently for startability.",
+		"Colors use physical hangar stock after earlier jobs, never incoming. Intermediate rows follow the hangar-only stock pass (stocked parents can reduce downstream need); Build new final targets compare their own on-hand stock with gross needed. Each step's shared ingredients are counted independently for startability.",
 		`aria-current="true"`,
 	} {
 		if !strings.Contains(html, want) {
