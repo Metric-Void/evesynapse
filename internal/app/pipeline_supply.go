@@ -239,10 +239,54 @@ func pipelineAddUnits(total, quantity int64) (int64, error) {
 	return total + quantity, nil
 }
 
+// pipelineDeliveredJobSites resolves physical sites for delivered production
+// jobs eligible for the delivery-gap check in one shared metadata sweep. It
+// keeps the same user-independent stored-SDE scope as the single-job resolver
+// and performs no remote structure lookups. Jobs without a resolved site are
+// omitted so callers fall back to their OutputLocationID.
+func (app *Application) pipelineDeliveredJobSites(ctx context.Context, stock pipelineStockSnapshot, jobs []pipelineSelectedJob) map[int]int64 {
+	candidates := map[int64]bool{}
+	var eligible []int
+	for i, job := range jobs {
+		if job.Status != "delivered" || !pipelineProductionActivity(job.ActivityID) {
+			continue
+		}
+		oldestAsset, _, hasOwnerAssets := pipelineJobAssetWindow(stock, job)
+		if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
+			continue
+		}
+		eligible = append(eligible, i)
+		for _, id := range []int64{job.LocationID, job.OutputLocationID, job.FacilityID, job.StationID} {
+			if id > 0 {
+				candidates[id] = true
+			}
+		}
+	}
+	out := make(map[int]int64, len(eligible))
+	if len(eligible) == 0 {
+		return out
+	}
+	meta := &pipelineSiteMetadata{stations: map[int64]bool{}, structures: map[int64]bool{}}
+	if err := app.pipelineLoadSiteMetadata(ctx, 0, nil, candidates, meta); err != nil {
+		return out
+	}
+	for _, i := range eligible {
+		job := jobs[i]
+		ownerKind := "character"
+		if job.SnapshotCorporate {
+			ownerKind = "corporation"
+		}
+		if site, ok := pipelineResolveJobSite(ownerKind, job.IndustryJob, nil, meta); ok {
+			out[i] = site
+		}
+	}
+	return out
+}
+
 // pipelineConvertedSupply builds one reusable, filtered and converted selected
 // supply pool for an account: authorized physical hangars and selected
-// unfinished production jobs (active, ready or paused), stale-source and
-// delivery-gap notes and one non-recursive conversion pass. Selected asset and
+// unfinished production jobs (active, ready or paused), stale-source notes
+// and one non-recursive conversion pass. Selected asset and
 // job snapshots are read independently; job status changes, not relative
 // snapshot times, decide incoming eligibility. Physical and incoming quantities
 // remain distinct SupplyKinds. Later queue work can consume these lots
@@ -291,8 +335,9 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 		out.Notes = append(out.Notes, fmt.Sprintf("industry job %d production output is unavailable", id))
 	}
 
+	sites := app.pipelineDeliveredJobSites(ctx, stock, jobs.Jobs)
 	refreshed := make(map[string]bool)
-	for _, job := range jobs.Jobs {
+	for i, job := range jobs.Jobs {
 		if job.Status != "delivered" || !pipelineProductionActivity(job.ActivityID) {
 			continue // only selected production deliveries can have a delivery gap
 		}
@@ -304,16 +349,17 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 		if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
 			continue // no selected asset comparison, or all asset data is newer than the delivery
 		}
-		// A delivered job's output may be an office item ID. Resolve it
-		// through independently known facility/station/site IDs from the
-		// job itself rather than a possibly overlapping asset snapshot.
+		// A delivered job's output may be an office item ID. Use the
+		// batched, user-independent stored metadata resolution and keep
+		// OutputLocationID as the fallback when no site resolves.
 		locationID := job.OutputLocationID
-		if site, ok := app.pipelineResolveJobSite(ctx, job.IndustryJob, nil); ok {
+		if site, ok := sites[i]; ok {
 			locationID = site
 		}
 		if pipelineDeliveryMayBeHidden(stock, job, locationID) {
 			out.Complete = false
-			out.Notes = append(out.Notes, fmt.Sprintf("industry job %d is delivered, but delivery may not yet be visible in assets", job.JobID))
+			// Normal ESI asset delays are expected; keep the completeness
+			// guard and worker refresh without generating a notice.
 			assetKind := esi.SnapAssets
 			if job.SnapshotCorporate {
 				assetKind = esi.SnapCorpAssets

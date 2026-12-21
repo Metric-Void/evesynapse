@@ -894,43 +894,6 @@ func pipelineResolveJobSite(ownerKind string, job esi.IndustryJob, assets map[in
 	return 0, false
 }
 
-// pipelineResolveJobSite is the single-job metadata resolver used by
-// delivered-job delivery-gap checks. Multi-job callers should use the shared
-// preloaded metadata path above instead of calling this in a loop.
-func (app *Application) pipelineResolveJobSite(ctx context.Context, job esi.IndustryJob, assets map[int64]esi.Asset) (int64, bool) {
-	meta := &pipelineSiteMetadata{stations: map[int64]bool{}, structures: map[int64]bool{}}
-	candidates := map[int64]bool{}
-	for _, id := range []int64{job.LocationID, job.OutputLocationID, job.FacilityID, job.StationID} {
-		if id > 0 {
-			candidates[id] = true
-		}
-	}
-	if len(assets) > 0 {
-		pipelineCollectAssetSites(assets, candidates, meta)
-	}
-	if err := app.pipelineLoadSiteMetadata(ctx, 0, nil, candidates, meta); err != nil {
-		return 0, false
-	}
-	try := func(id int64) (int64, bool) {
-		if id <= 0 {
-			return 0, false
-		}
-		if item, ok := assets[id]; ok {
-			return pipelineAssetPhysicalSite(item, assets, meta)
-		}
-		if meta.known(id) {
-			return id, true
-		}
-		return 0, false
-	}
-	for _, id := range []int64{job.LocationID, job.OutputLocationID, job.FacilityID, job.StationID} {
-		if site, ok := try(id); ok {
-			return site, true
-		}
-	}
-	return 0, false
-}
-
 type pipelinePendingLot struct {
 	job      pipelineSelectedJob
 	owner    pipelineJobOwner

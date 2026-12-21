@@ -197,7 +197,7 @@ func TestPipelineSupplySummaryCountsUnfinishedJobsWithNewerAssets(t *testing.T) 
 		{JobID: 95, ActivityID: 11, BlueprintTypeID: 502, ProductTypeID: 602, InstallerID: ch.CharacterID,
 			Status: "paused", Runs: 1, OutputLocationID: 60003760},
 		// Terminal delivery older than the selected assets contributes nothing
-		// and does not trigger a delivery-gap warning.
+		// and does not trigger a delivery-gap note.
 		{JobID: 96, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "delivered", Runs: 4, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(5 * time.Minute)},
 	}, pipelineSupplyTimeAgo(2*time.Minute))
@@ -375,7 +375,8 @@ func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
 
 	// A newer job snapshot marks job 91 delivered after the selected asset
 	// snapshot. Only the newer status removes its incoming lot; stock and the
-	// still-ready job remain, and the delivery gap is warned without ESI.
+	// still-ready job remain. The normal delivery delay stays unnoted and
+	// still requests an asset refresh without ESI.
 	app.takePriorityCharacters()
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
 		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
@@ -390,12 +391,8 @@ func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
 	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 {
 		t.Fatalf("delivered transition summary = %+v", got)
 	}
-	notes := strings.Join(got.Notes, " | ")
-	if !strings.Contains(notes, "delivery may not yet be visible in assets") {
-		t.Fatalf("delivery gap warning missing: %+v", got.Notes)
-	}
-	if strings.Contains(notes, "suppressed") || strings.Contains(notes, "overlaps newer") || strings.Contains(notes, "stale") {
-		t.Fatalf("delivered transition produced obsolete/unsuppressed noise: %+v", got.Notes)
+	if len(got.Notes) != 0 {
+		t.Fatalf("delivered transition produced notes for normal delay: %+v", got.Notes)
 	}
 	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
 		t.Fatalf("delivery gap refresh priority = %v, want [%d]", ids, ch.CharacterID)
@@ -540,10 +537,10 @@ func TestPipelineSupplySummaryFlagsDeliveryGapAndRejectsMismatch(t *testing.T) {
 	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
 		t.Fatalf("delivery/mismatch summary = %+v", got)
 	}
-	deliveryNote, mismatchNote := false, false
+	mismatchNote := false
 	for _, note := range got.Notes {
-		if strings.Contains(note, "delivery may not yet be visible in assets") {
-			deliveryNote = true
+		if strings.Contains(note, "delivery may not yet be visible in assets") || strings.Contains(note, "delivered") {
+			t.Fatalf("normal delivery delay produced a note: %+v", got.Notes)
 		}
 		if strings.Contains(note, "production output is unavailable") {
 			mismatchNote = true
@@ -552,8 +549,8 @@ func TestPipelineSupplySummaryFlagsDeliveryGapAndRejectsMismatch(t *testing.T) {
 			t.Fatalf("fresh delivery fixtures reported stale: %+v", got.Notes)
 		}
 	}
-	if !deliveryNote || !mismatchNote {
-		t.Fatalf("expected delivery and mismatch notes, got %+v", got.Notes)
+	if !mismatchNote || len(got.Notes) != 1 {
+		t.Fatalf("expected only the recipe mismatch note, got %+v", got.Notes)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
@@ -596,14 +593,11 @@ func TestPipelineSupplySummaryDeliveredOfficeUsesKnownFacilitySite(t *testing.T)
 	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
 		t.Fatalf("office delivery summary = %+v", got)
 	}
-	found := false
-	for _, note := range got.Notes {
-		if strings.Contains(note, "delivery may not yet be visible in assets") {
-			found = true
-		}
+	if len(got.Notes) != 0 {
+		t.Fatalf("office delivery produced notes for normal delay: %+v", got.Notes)
 	}
-	if !found {
-		t.Fatalf("office delivery note missing: %+v", got.Notes)
+	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
+		t.Fatalf("office delivery refresh priority = %v, want [%d]", ids, ch.CharacterID)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
