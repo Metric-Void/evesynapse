@@ -632,6 +632,7 @@ func (p page) queueLocationNames(ctx context.Context, tx pgx.Tx, projection *pip
 func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 	v.Progress = make(map[int64]progressSummary, len(v.Jobs))
 	v.Preparation = preparationView{}
+	v.Profit = unavailableProfit("No job selected.")
 	if len(v.Jobs) == 0 {
 		return nil
 	}
@@ -788,7 +789,19 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				v.Preparation = buildPreparationView(stepViews, projection, names, locations, jobNames)
 			}
 			v.Lines = lines
+			if v.selectedLayout != nil {
+				if v.Profit, err = loadProfitView(ctx, tx, userID, *v.selectedLayout); err != nil {
+					return err
+				}
+			}
 		}
+	}
+	if v.Selected.ID != 0 && v.selectedLayout == nil {
+		reason := strings.TrimSpace(v.PlanError)
+		if reason == "" {
+			reason = "Gross plan is unavailable."
+		}
+		v.Profit = unavailableProfit(reason)
 	}
 	return nil
 }

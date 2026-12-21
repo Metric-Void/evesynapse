@@ -160,6 +160,7 @@ type view struct {
 	RecipeNames  map[int64]string
 	Science      scienceView
 	InventionOps []inventionOpView
+	Profit       profitView
 	SupplyNotes  []string
 	PlanGroup    string
 	PlanSort     string
