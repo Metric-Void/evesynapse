@@ -411,7 +411,7 @@ func TestPlanEngineUnrefinedSignaturesAndValidation(t *testing.T) {
 	progress := StepProgressLines(unrefined.Lines)
 	if len(progress) != 1 || !strings.Contains(progress[0].Signature, "route=unrefined:reaction:46199") ||
 		!strings.Contains(progress[0].Signature, "yield=0.55") ||
-		!strings.Contains(progress[0].Signature, "runs_total=5") {
+		strings.Contains(progress[0].Signature, "runs_total") {
 		t.Fatalf("unrefined progress signature = %+v", progress)
 	}
 	changedYield := engineUnrefinedConfig(engineNeoUnrefinedRecipe(.5), 3600, testPlanSite(0, 1, 1))

@@ -195,9 +195,13 @@ func TestSetStepStateAggregateRowAndLegacyHistory(t *testing.T) {
 		t.Fatalf("step rows after re-split = %d, want one", stepRows)
 	}
 
-	// Changing the total runs changes the aggregate signature. The current
-	// action must match it, stale signatures are rejected, and the old row
-	// remains for review rather than being overwritten.
+	// Changing only the total runs keeps the aggregate signature, mark and
+	// timestamps; no new quantity-specific row is created.
+	finishedStep, ok := progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature)
+	if !ok || finishedStep.FinishedAt == nil {
+		t.Fatalf("finished step before quantity edit = %+v ok=%v", finishedStep, ok)
+	}
+	finishedAt := *finishedStep.FinishedAt
 	_, jobs, err = s.List(ctx, owner)
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("list before total change: %+v %v", jobs, err)
@@ -211,14 +215,17 @@ func TestSetStepStateAggregateRowAndLegacyHistory(t *testing.T) {
 	rev++
 	changedLayout := progressTestLayout(t, s, owner, jobID)
 	changedStep := StepProgressLines(changedLayout.Lines)[0]
-	if changedStep.Runs != 6 || changedStep.Signature == stepLine.Signature {
+	if changedStep.Runs != 6 || changedStep.Output != 12 || changedStep.Signature != stepLine.Signature {
 		t.Fatalf("changed aggregate = %+v, old signature %q", changedStep, stepLine.Signature)
 	}
-	if err := s.SetStepState(ctx, owner, rev, jobID, changedStep.StepKey, stepLine.Signature, "start"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stale aggregate signature action: %v", err)
+	marks = progressTestMarks(t, s, owner, jobID)
+	if len(marks) != 2 {
+		t.Fatalf("quantity edit changed progress rows: %+v", marks)
 	}
-	if after := progressTestQueueRevision(t, s, owner); after != rev {
-		t.Fatalf("rejected stale signature changed revision: %d -> %d", rev, after)
+	kept, ok := progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature)
+	if !ok || kept.Status != "finished" || kept.StartedAt == nil || !kept.StartedAt.Equal(stepStartedAt) ||
+		kept.FinishedAt == nil || !kept.FinishedAt.Equal(finishedAt) {
+		t.Fatalf("quantity edit lost step mark/timestamps: %+v ok=%v", kept, ok)
 	}
 	if err := s.SetStepState(ctx, owner, rev-1, jobID, changedStep.StepKey, changedStep.Signature, "start"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale revision action: %v", err)
@@ -241,25 +248,30 @@ func TestSetStepStateAggregateRowAndLegacyHistory(t *testing.T) {
 		t.Fatalf("changed aggregate start: %v", err)
 	}
 	rev++
-
 	marks = progressTestMarks(t, s, owner, jobID)
-	if len(marks) != 3 {
-		t.Fatalf("progress rows after total change = %+v, want legacy slot, old step, new step", marks)
+	if len(marks) != 2 {
+		t.Fatalf("progress rows after quantity start = %+v, want legacy slot and same step row", marks)
 	}
-	oldStep, ok := progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature)
-	if !ok || oldStep.Status != "finished" || oldStep.FinishedAt == nil {
-		t.Fatalf("old aggregate row was not preserved: %+v", oldStep)
-	}
-	newStep, ok := progressTestFind(marks, changedStep.StepKey, "step", changedStep.Signature)
-	if !ok || newStep.Status != "started" || newStep.StartedAt == nil {
-		t.Fatalf("new aggregate row = %+v, ok=%v", newStep, ok)
+	restarted, ok := progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature)
+	if !ok || restarted.Status != "started" || restarted.StartedAt == nil || !restarted.StartedAt.Equal(stepStartedAt) ||
+		restarted.FinishedAt != nil {
+		t.Fatalf("restarted quantity step mark = %+v ok=%v", restarted, ok)
 	}
 	if legacy, ok = progressTestFind(marks, slotLine.StepKey, slotLine.LineKey, slotLine.Signature); !ok || legacy.Status != "started" {
 		t.Fatalf("legacy slot row was not preserved: %+v", legacy)
 	}
+	if err := s.SetStepState(ctx, owner, rev, jobID, changedStep.StepKey, changedStep.Signature, "finish"); err != nil {
+		t.Fatalf("changed aggregate finish: %v", err)
+	}
+	rev++
+	marks = progressTestMarks(t, s, owner, jobID)
+	finishedStep, ok = progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature)
+	if !ok || finishedStep.Status != "finished" || finishedStep.StartedAt == nil ||
+		!finishedStep.StartedAt.Equal(stepStartedAt) || finishedStep.FinishedAt == nil {
+		t.Fatalf("finished quantity step mark = %+v ok=%v", finishedStep, ok)
+	}
 
-	// Reset clears the current step row like the legacy line action; prior
-	// signature rows and legacy slot rows are untouched.
+	// Reset clears the current step row; the legacy slot row stays read-only.
 	if err := s.SetStepState(ctx, owner, rev, jobID, changedStep.StepKey, changedStep.Signature, "reset"); err != nil {
 		t.Fatalf("reset current aggregate: %v", err)
 	}
@@ -268,8 +280,8 @@ func TestSetStepStateAggregateRowAndLegacyHistory(t *testing.T) {
 	if _, ok := progressTestFind(marks, changedStep.StepKey, "step", changedStep.Signature); ok {
 		t.Fatalf("reset left an empty current aggregate row: %+v", marks)
 	}
-	if oldStep, ok = progressTestFind(marks, stepLine.StepKey, "step", stepLine.Signature); !ok || oldStep.Status != "finished" {
-		t.Fatalf("reset removed prior step row: %+v", marks)
+	if len(marks) != 1 {
+		t.Fatalf("reset marks = %+v, want only legacy slot history", marks)
 	}
 	if legacy, ok = progressTestFind(marks, slotLine.StepKey, slotLine.LineKey, slotLine.Signature); !ok || legacy.Status != "started" {
 		t.Fatalf("reset removed legacy slot row: %+v", marks)

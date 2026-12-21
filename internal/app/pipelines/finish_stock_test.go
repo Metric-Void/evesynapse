@@ -189,6 +189,93 @@ func TestFinishStockGroupFinishesCoveredStepsOnly(t *testing.T) {
 	}
 }
 
+func TestFinishStockGroupRecognisesLegacyQuantityFinishedMarks(t *testing.T) {
+	pool := openPipelinesTestDB(t)
+	seedFinishStockSDE(t, pool)
+	ctx := context.Background()
+	userID := createPipelinesTestUser(t, pool)
+	s := newFinishStockStore(pool)
+	jobID, revision := finishTestJob(t, s, userID, false, pipeline.ProjectionModeStockTarget)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := s.BuildJobLayout(ctx, tx, userID, jobID)
+	tx.Rollback(ctx) //nolint:errcheck
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := pipeline.StepProgressLines(layout.Lines)
+	if len(steps) != 1 {
+		t.Fatalf("steps = %+v, want one root", steps)
+	}
+	step := steps[0]
+	startedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(time.Hour)
+	if _, err := pool.Exec(ctx, `INSERT INTO pipeline_line_progress
+		(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+		VALUES($1,$2,'step',$3,'finished','',$4,$5,$5)`,
+		jobID, step.StepKey, step.Signature+";runs_total=2", startedAt, finishedAt); err != nil {
+		t.Fatalf("seed legacy finish mark: %v", err)
+	}
+	deps := &finishTestDeps{complete: true, lots: []pipeline.SupplyLot{{
+		TypeID: 92101, LocationID: 777, Kind: pipeline.Hangar, Quantity: 2,
+	}}}
+	p := page{Deps: deps, store: s}
+	notice, err := p.finishStock(ctx, userID, revision, jobID, "final")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(notice, "No steps changed") || !strings.Contains(notice, "1 step already finished") {
+		t.Fatalf("legacy already-finished notice = %q", notice)
+	}
+	if got := pipelineQueueRevision(t, s, userID); got != revision {
+		t.Fatalf("legacy already-finished finish changed revision: %d -> %d", revision, got)
+	}
+	marks := finishStepMarks(t, s, userID, jobID)
+	if len(marks) != 1 || marks[0].Signature != step.Signature+";runs_total=2" ||
+		marks[0].StartedAt == nil || !marks[0].StartedAt.Equal(startedAt) ||
+		marks[0].FinishedAt == nil || !marks[0].FinishedAt.Equal(finishedAt) {
+		t.Fatalf("legacy finish mark changed: %+v", marks)
+	}
+
+	// Reset creates a current shadow; group finish then records the current
+	// signature without reviving the old quantity timestamps.
+	if err := s.SetStepState(ctx, userID, revision, jobID, step.StepKey, step.Signature, "reset"); err != nil {
+		t.Fatal(err)
+	}
+	revision = pipelineQueueRevision(t, s, userID)
+	time.Sleep(2 * time.Millisecond)
+	notice, err = p.finishStock(ctx, userID, revision, jobID, "final")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(notice, "Finished 1 step") {
+		t.Fatalf("post-reset legacy finish notice = %q", notice)
+	}
+	revision = pipelineQueueRevision(t, s, userID)
+	marks = finishStepMarks(t, s, userID, jobID)
+	var canonical pipeline.Progress
+	foundCanonical := false
+	var legacy pipeline.Progress
+	foundLegacy := false
+	for _, mark := range marks {
+		if mark.Signature == step.Signature {
+			canonical, foundCanonical = mark, true
+		} else if mark.Signature == step.Signature+";runs_total=2" {
+			legacy, foundLegacy = mark, true
+		}
+	}
+	if !foundCanonical || canonical.Status != "finished" || canonical.StartedAt != nil ||
+		canonical.FinishedAt == nil || !canonical.FinishedAt.After(finishedAt) {
+		t.Fatalf("post-reset canonical mark = %+v found=%v marks=%+v", canonical, foundCanonical, marks)
+	}
+	if !foundLegacy || legacy.Status != "finished" || legacy.StartedAt == nil || !legacy.StartedAt.Equal(startedAt) ||
+		legacy.FinishedAt == nil || !legacy.FinishedAt.Equal(finishedAt) {
+		t.Fatalf("legacy history changed after group finish: %+v found=%v", legacy, foundLegacy)
+	}
+}
+
 func TestFinishStockGroupRequiresCompleteSnapshotsAndRejectsIncomingOnly(t *testing.T) {
 	pool := openPipelinesTestDB(t)
 	seedFinishStockSDE(t, pool)

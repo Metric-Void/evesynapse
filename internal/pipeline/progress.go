@@ -20,18 +20,81 @@ type Progress struct {
 	Note       string
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	UpdatedAt  time.Time
+}
+
+// StepProgressMarkMatches reports whether an aggregate step mark can describe
+// the current step definition. Legacy per-slot rows stay historical and never
+// match an aggregate step.
+func StepProgressMarkMatches(stepKey, currentSignature string, mark Progress) bool {
+	return mark.StepKey == stepKey && mark.LineKey == "step" &&
+		StepSignatureMatches(currentSignature, mark.Signature)
+}
+
+// BetterStepProgressMark chooses one effective mark when a step has both a
+// current canonical row and legacy quantity-bearing rows, or several legacy
+// quantity rows from earlier edits. An exact current signature always wins;
+// otherwise the most recently written mark wins, then the latest recorded
+// start/finish timestamp, with finished preferred over started over not
+// started as a stable final tie-break.
+func BetterStepProgressMark(currentSignature string, candidate, current Progress) bool {
+	candidateExact := candidate.Signature == currentSignature
+	currentExact := current.Signature == currentSignature
+	if candidateExact != currentExact {
+		return candidateExact
+	}
+	if !candidate.UpdatedAt.Equal(current.UpdatedAt) {
+		return candidate.UpdatedAt.After(current.UpdatedAt)
+	}
+	candidateEvent := progressMarkEventTime(candidate)
+	currentEvent := progressMarkEventTime(current)
+	if !candidateEvent.Equal(currentEvent) {
+		return candidateEvent.After(currentEvent)
+	}
+	candidateRank := progressStatusRank(candidate.Status)
+	currentRank := progressStatusRank(current.Status)
+	if candidateRank != currentRank {
+		return candidateRank > currentRank
+	}
+	return candidate.Signature < current.Signature
+}
+
+func progressMarkEventTime(mark Progress) time.Time {
+	var latest time.Time
+	if mark.StartedAt != nil && mark.StartedAt.After(latest) {
+		latest = *mark.StartedAt
+	}
+	if mark.FinishedAt != nil && mark.FinishedAt.After(latest) {
+		latest = *mark.FinishedAt
+	}
+	return latest
+}
+
+func progressStatusRank(status string) int {
+	switch status {
+	case "finished":
+		return 3
+	case "started":
+		return 2
+	case "not_started":
+		return 1
+	default:
+		return 0
+	}
 }
 
 // ReadProgress returns every manual line state owned by the user, keyed by
 // job ID. The caller owns the read snapshot and must not treat these rows as
-// validated against the current layout.
+// validated against the current layout. Empty canonical step rows are included
+// only as reset shadows so older quantity-bearing rows cannot resurface.
 func ReadProgress(ctx context.Context, tx pgx.Tx, userID int64) (map[int64][]Progress, error) {
 	if userID <= 0 {
 		return nil, ErrNotFound
 	}
-	rows, err := tx.Query(ctx, `SELECT p.job_id,p.step_key,p.line_key,p.definition_signature,p.status,p.note,p.started_at,p.finished_at
+	rows, err := tx.Query(ctx, `SELECT p.job_id,p.step_key,p.line_key,p.definition_signature,p.status,p.note,p.started_at,p.finished_at,p.updated_at
 		FROM pipeline_line_progress p JOIN pipeline_jobs j ON j.id=p.job_id
-		WHERE j.user_id=$1 AND NOT (p.status='not_started' AND p.note='')
+		WHERE j.user_id=$1 AND (NOT (p.status='not_started' AND p.note='')
+			OR (p.line_key='step' AND p.status='not_started' AND p.note=''))
 		ORDER BY p.job_id,p.step_key,p.line_key,p.definition_signature`, userID)
 	if err != nil {
 		return nil, err
@@ -42,7 +105,7 @@ func ReadProgress(ctx context.Context, tx pgx.Tx, userID int64) (map[int64][]Pro
 		var jobID int64
 		var progress Progress
 		if err := rows.Scan(&jobID, &progress.StepKey, &progress.LineKey, &progress.Signature,
-			&progress.Status, &progress.Note, &progress.StartedAt, &progress.FinishedAt); err != nil {
+			&progress.Status, &progress.Note, &progress.StartedAt, &progress.FinishedAt, &progress.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out[jobID] = append(out[jobID], progress)
@@ -51,6 +114,25 @@ func ReadProgress(ctx context.Context, tx pgx.Tx, userID int64) (map[int64][]Pro
 		return nil, err
 	}
 	return out, nil
+}
+
+func loadStepProgressRows(ctx context.Context, tx pgx.Tx, jobID int64, stepKey string) ([]Progress, error) {
+	rows, err := tx.Query(ctx, `SELECT step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at
+		FROM pipeline_line_progress WHERE job_id=$1 AND step_key=$2 AND line_key='step'`, jobID, stepKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Progress
+	for rows.Next() {
+		var mark Progress
+		if err := rows.Scan(&mark.StepKey, &mark.LineKey, &mark.Signature, &mark.Status,
+			&mark.Note, &mark.StartedAt, &mark.FinishedAt, &mark.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, mark)
+	}
+	return out, rows.Err()
 }
 
 // SetStepState applies one manual action to an aggregate step after locking
@@ -132,12 +214,6 @@ func (s Store) finishStockSteps(ctx context.Context, userID, revision, jobID int
 		return StockFinishResult{}, err
 	}
 	type markKey struct{ step, line, signature string }
-	finishedKeys := make(map[markKey]bool, len(progress[jobID]))
-	for _, mark := range progress[jobID] {
-		if mark.LineKey == "step" && mark.Status == "finished" {
-			finishedKeys[markKey{mark.StepKey, mark.LineKey, mark.Signature}] = true
-		}
-	}
 	seen := make(map[markKey]bool, len(candidates))
 	var result StockFinishResult
 	for _, candidate := range candidates {
@@ -145,21 +221,45 @@ func (s Store) finishStockSteps(ctx context.Context, userID, revision, jobID int
 			len(candidate.StepKey) > 512 || len(candidate.Signature) > 512 {
 			return StockFinishResult{}, fmt.Errorf("invalid pipeline step")
 		}
-		key := markKey{candidate.StepKey, "step", candidate.Signature}
+		candidateSignature := candidate.Signature
+		if current, hadQuantity := stepSignatureWithoutQuantity(candidateSignature); hadQuantity {
+			candidateSignature = current
+		}
+		if candidateSignature == "" {
+			return StockFinishResult{}, fmt.Errorf("invalid pipeline step")
+		}
+		key := markKey{candidate.StepKey, "step", candidateSignature}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if finishedKeys[key] {
+		var effective Progress
+		hasEffective := false
+		for _, mark := range progress[jobID] {
+			if !StepProgressMarkMatches(candidate.StepKey, candidateSignature, mark) {
+				continue
+			}
+			if !hasEffective || BetterStepProgressMark(candidateSignature, mark, effective) {
+				effective = mark
+				hasEffective = true
+			}
+		}
+		if hasEffective && effective.Status == "finished" {
 			result.AlreadyFinished++
 			continue
 		}
+		var seedStartedAt *time.Time
+		if hasEffective {
+			seedStartedAt = effective.StartedAt
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pipeline_line_progress
 			(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
-			VALUES($1,$2,'step',$3,'finished','',NULL,now(),now())
+			VALUES($1,$2,'step',$3,'finished','',$4,now(),now())
 			ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
-			status='finished',finished_at=COALESCE(pipeline_line_progress.finished_at,now()),updated_at=now()`,
-			jobID, candidate.StepKey, candidate.Signature); err != nil {
+			status='finished',
+			started_at=COALESCE(pipeline_line_progress.started_at,EXCLUDED.started_at),
+			finished_at=COALESCE(pipeline_line_progress.finished_at,now()),updated_at=now()`,
+			jobID, candidate.StepKey, candidateSignature, seedStartedAt); err != nil {
 			return StockFinishResult{}, err
 		}
 		result.Finished++
@@ -221,10 +321,12 @@ func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int
 	if err != nil {
 		return err
 	}
+	writeSignature := signature
 	matched := false
 	if aggregateStep {
 		for _, step := range StepProgressLines(layout.Lines) {
-			if step.StepKey == stepKey && step.LineKey == lineKey && step.Signature == signature {
+			if step.StepKey == stepKey && step.LineKey == lineKey && StepSignatureMatches(step.Signature, signature) {
+				writeSignature = step.Signature
 				matched = true
 				break
 			}
@@ -239,6 +341,76 @@ func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int
 	}
 	if !matched {
 		return ErrConflict
+	}
+	if aggregateStep {
+		rows, loadErr := loadStepProgressRows(ctx, tx, jobID, stepKey)
+		if loadErr != nil {
+			return loadErr
+		}
+		var effective Progress
+		hasEffective := false
+		hasLegacy := false
+		for _, mark := range rows {
+			if !StepProgressMarkMatches(stepKey, writeSignature, mark) {
+				continue
+			}
+			if mark.Signature != writeSignature {
+				hasLegacy = true
+			}
+			if !hasEffective || BetterStepProgressMark(writeSignature, mark, effective) {
+				effective = mark
+				hasEffective = true
+			}
+		}
+		switch action {
+		case "start":
+			var seedStartedAt *time.Time
+			if hasEffective {
+				seedStartedAt = effective.StartedAt
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+				VALUES($1,$2,'step',$3,'started','',COALESCE($4,now()),NULL,now())
+				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
+				status='started',
+				started_at=COALESCE(pipeline_line_progress.started_at,EXCLUDED.started_at),
+				finished_at=NULL,updated_at=now()`,
+				jobID, stepKey, writeSignature, seedStartedAt)
+		case "finish":
+			var seedStartedAt, seedFinishedAt *time.Time
+			if hasEffective {
+				seedStartedAt = effective.StartedAt
+				seedFinishedAt = effective.FinishedAt
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+				VALUES($1,$2,'step',$3,'finished','',$4,COALESCE($5,now()),now())
+				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
+				status='finished',
+				started_at=COALESCE(pipeline_line_progress.started_at,EXCLUDED.started_at),
+				finished_at=COALESCE(pipeline_line_progress.finished_at,EXCLUDED.finished_at),
+				updated_at=now()`,
+				jobID, stepKey, writeSignature, seedStartedAt, seedFinishedAt)
+		case "reset":
+			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+				VALUES($1,$2,'step',$3,'not_started','',NULL,NULL,now())
+				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
+				status='not_started',note='',started_at=NULL,finished_at=NULL,updated_at=now()`,
+				jobID, stepKey, writeSignature)
+			if err == nil && !hasLegacy {
+				_, err = tx.Exec(ctx, `DELETE FROM pipeline_line_progress
+					WHERE job_id=$1 AND step_key=$2 AND line_key='step' AND definition_signature=$3
+					AND status='not_started' AND note=''`, jobID, stepKey, writeSignature)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE pipeline_queues SET revision=revision+1 WHERE user_id=$1`, userID); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	const insertPrefix = `INSERT INTO pipeline_line_progress
 		(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -112,6 +113,121 @@ func TestFinishStockStepsIsTransactionalIdempotentAndAggregateOnly(t *testing.T)
 	}
 	if got := progressTestQueueRevision(t, s, userID); got != revisionAfterFirst {
 		t.Fatalf("idempotent repeat changed revision: %d -> %d", revisionAfterFirst, got)
+	}
+}
+
+func TestFinishStockStepsRecognisesLegacyQuantityMarks(t *testing.T) {
+	s, _, userID := newProgressTestStore(t)
+	ctx := context.Background()
+	jobID := createProgressFinishJob(t, s, userID)
+	layout := progressTestLayout(t, s, userID, jobID)
+	steps := StepProgressLines(layout.Lines)
+	if len(steps) != 2 {
+		t.Fatalf("step progress lines = %+v", steps)
+	}
+	first, second := steps[0], steps[1]
+	startedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(time.Hour)
+	secondStarted := finishedAt.Add(time.Hour)
+	for _, mark := range []struct {
+		step     GrossLine
+		status   string
+		started  *time.Time
+		finished *time.Time
+		updated  time.Time
+	}{
+		{first, "finished", &startedAt, &finishedAt, finishedAt},
+		{second, "started", &secondStarted, nil, secondStarted},
+	} {
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO pipeline_line_progress
+			(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+			VALUES($1,$2,'step',$3,$4,'',$5,$6,$7)`,
+			jobID, mark.step.StepKey, mark.step.Signature+";runs_total=99",
+			mark.status, mark.started, mark.finished, mark.updated); err != nil {
+			t.Fatalf("seed legacy mark for %s: %v", mark.step.StepKey, err)
+		}
+	}
+	revision := progressTestQueueRevision(t, s, userID)
+	candidates := []StepFinishCandidate{
+		{StepKey: first.StepKey, Signature: first.Signature},
+		{StepKey: second.StepKey, Signature: second.Signature + ";runs_total=8"},
+	}
+	decide := func(context.Context, pgx.Tx, []Job) ([]StepFinishCandidate, error) {
+		return candidates, nil
+	}
+
+	// The legacy finished step is already finished; the legacy started step
+	// is finished under the current signature, keeping its started timestamp.
+	result, err := s.FinishStockSteps(ctx, userID, revision, jobID, decide)
+	if err != nil {
+		t.Fatalf("finish legacy steps: %v", err)
+	}
+	if !result.Changed || result.Finished != 1 || result.AlreadyFinished != 1 {
+		t.Fatalf("legacy finish result = %+v", result)
+	}
+	revision = progressTestQueueRevision(t, s, userID)
+	marks := progressTestMarks(t, s, userID, jobID)
+	if len(marks) != 3 {
+		t.Fatalf("marks after legacy finish = %+v, want two legacy plus one canonical", marks)
+	}
+	oldFirst, ok := progressTestFind(marks, first.StepKey, "step", first.Signature+";runs_total=99")
+	if !ok || oldFirst.Status != "finished" || oldFirst.FinishedAt == nil || !oldFirst.FinishedAt.Equal(finishedAt) {
+		t.Fatalf("legacy finished row changed: %+v ok=%v", oldFirst, ok)
+	}
+	if _, ok := progressTestFind(marks, first.StepKey, "step", first.Signature); ok {
+		t.Fatalf("already finished legacy step got a duplicate canonical row: %+v", marks)
+	}
+	canonicalSecond, ok := progressTestFind(marks, second.StepKey, "step", second.Signature)
+	if !ok || canonicalSecond.Status != "finished" || canonicalSecond.StartedAt == nil ||
+		!canonicalSecond.StartedAt.Equal(secondStarted) || canonicalSecond.FinishedAt == nil {
+		t.Fatalf("legacy started bulk finish = %+v ok=%v", canonicalSecond, ok)
+	}
+	if oldSecond, ok := progressTestFind(marks, second.StepKey, "step", second.Signature+";runs_total=99"); !ok ||
+		oldSecond.Status != "started" {
+		t.Fatalf("legacy started row changed: %+v ok=%v", oldSecond, ok)
+	}
+
+	// Repeating is idempotent, keeps the revision and writes nothing.
+	result, err = s.FinishStockSteps(ctx, userID, revision, jobID, decide)
+	if err != nil {
+		t.Fatalf("repeat legacy finish: %v", err)
+	}
+	if result.Changed || result.Finished != 0 || result.AlreadyFinished != 2 {
+		t.Fatalf("repeat legacy result = %+v", result)
+	}
+	if got := progressTestQueueRevision(t, s, userID); got != revision {
+		t.Fatalf("repeat changed revision: %d -> %d", revision, got)
+	}
+	if _, err := s.FinishStockSteps(ctx, userID, revision-1, jobID, decide); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale legacy finish error = %v", err)
+	}
+
+	// Reset a legacy-recognised step to a canonical shadow; bulk finish must
+	// not revive the old quantity mark's timestamps.
+	if err := s.SetStepState(ctx, userID, revision, jobID, first.StepKey, first.Signature, "reset"); err != nil {
+		t.Fatalf("reset legacy step: %v", err)
+	}
+	revision = progressTestQueueRevision(t, s, userID)
+	time.Sleep(2 * time.Millisecond)
+	result, err = s.FinishStockSteps(ctx, userID, revision, jobID, func(context.Context, pgx.Tx, []Job) ([]StepFinishCandidate, error) {
+		return []StepFinishCandidate{{StepKey: first.StepKey, Signature: first.Signature}}, nil
+	})
+	if err != nil {
+		t.Fatalf("finish reset legacy step: %v", err)
+	}
+	if !result.Changed || result.Finished != 1 || result.AlreadyFinished != 0 {
+		t.Fatalf("reset legacy finish result = %+v", result)
+	}
+	revision = progressTestQueueRevision(t, s, userID)
+	marks = progressTestMarks(t, s, userID, jobID)
+	canonicalFirst, ok := progressTestFind(marks, first.StepKey, "step", first.Signature)
+	if !ok || canonicalFirst.Status != "finished" || canonicalFirst.StartedAt != nil ||
+		canonicalFirst.FinishedAt == nil || !canonicalFirst.FinishedAt.After(finishedAt) {
+		t.Fatalf("reset legacy bulk finish = %+v ok=%v", canonicalFirst, ok)
+	}
+	if oldFirst, ok = progressTestFind(marks, first.StepKey, "step", first.Signature+";runs_total=99"); !ok ||
+		oldFirst.Status != "finished" || oldFirst.FinishedAt == nil || !oldFirst.FinishedAt.Equal(finishedAt) {
+		t.Fatalf("bulk finish rewrote legacy history: %+v ok=%v", oldFirst, ok)
 	}
 }
 

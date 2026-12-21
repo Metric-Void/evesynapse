@@ -39,7 +39,7 @@ func TestStepProgressLinesCollapsePreservesOrderAndSums(t *testing.T) {
 		root.Runs != 4 || root.Output != 8 || root.Seconds != 240 {
 		t.Fatalf("root aggregate = %+v", root)
 	}
-	const wantRootSignature = "gross:v1;root;product=92001;recipe=blueprint:91001;per_run=2;me=10;te=20;factor=90/100;decryptor=34201;site_id=100;site_material=1.1;site_time=0.9;origin=91111;runs_total=4"
+	const wantRootSignature = "gross:v1;root;product=92001;recipe=blueprint:91001;per_run=2;me=10;te=20;factor=90/100;decryptor=34201;site_id=100;site_material=1.1;site_time=0.9;origin=91111"
 	if root.Signature != wantRootSignature {
 		t.Fatalf("root aggregate signature = %q, want %q", root.Signature, wantRootSignature)
 	}
@@ -49,7 +49,7 @@ func TestStepProgressLinesCollapsePreservesOrderAndSums(t *testing.T) {
 		child.Runs != 10 || child.Output != 20 || child.Seconds != 400 {
 		t.Fatalf("intermediate aggregate = %+v", child)
 	}
-	const wantChildSignature = "gross:v1;intermediate;product=2;recipe=blueprint:22;per_run=2;me=10;te=20;factor=90/100;decryptor=none;runs_total=10"
+	const wantChildSignature = "gross:v1;intermediate;product=2;recipe=blueprint:22;per_run=2;me=10;te=20;factor=90/100;decryptor=none"
 	if child.Signature != wantChildSignature {
 		t.Fatalf("intermediate aggregate signature = %q, want %q", child.Signature, wantChildSignature)
 	}
@@ -85,11 +85,11 @@ func TestStepProgressSignatureStableAcrossReSplit(t *testing.T) {
 	if first.Signature != second.Signature || first.Runs != 4 || second.Runs != 4 {
 		t.Fatalf("root signature changed across split: %+v vs %+v", first, second)
 	}
-	if strings.Contains(first.Signature, "runs_per_line") || strings.Contains(first.Signature, "lines=") {
-		t.Fatalf("root aggregate retained split fields: %q", first.Signature)
+	if strings.Contains(first.Signature, "runs_per_line") || strings.Contains(first.Signature, "lines=") ||
+		strings.Contains(first.Signature, "runs_total") {
+		t.Fatalf("root aggregate retained split or quantity fields: %q", first.Signature)
 	}
-	if !strings.Contains(first.Signature, "runs_total=4") ||
-		!strings.Contains(first.Signature, "site_id=100") ||
+	if !strings.Contains(first.Signature, "site_id=100") ||
 		!strings.Contains(first.Signature, "origin=91111") {
 		t.Fatalf("root aggregate missing definition fields: %q", first.Signature)
 	}
@@ -114,11 +114,36 @@ func TestStepProgressSignatureStableAcrossReSplit(t *testing.T) {
 	if childFirst.Signature != childSecond.Signature || childFirst.Runs != 250 || childSecond.Runs != 250 {
 		t.Fatalf("intermediate signature changed across cap/line split: %+v vs %+v", childFirst, childSecond)
 	}
-	if strings.Contains(childFirst.Signature, "max_runs") || strings.Contains(childFirst.Signature, ";runs=") {
-		t.Fatalf("intermediate aggregate retained split fields: %q", childFirst.Signature)
+	if strings.Contains(childFirst.Signature, "max_runs") || strings.Contains(childFirst.Signature, ";runs=") ||
+		strings.Contains(childFirst.Signature, "runs_total") {
+		t.Fatalf("intermediate aggregate retained split or quantity fields: %q", childFirst.Signature)
 	}
-	if !strings.Contains(childFirst.Signature, "runs_total=250") {
-		t.Fatalf("intermediate aggregate missing total runs: %q", childFirst.Signature)
+}
+
+func TestStepProgressSignatureIgnoresQuantityForRootAndIntermediate(t *testing.T) {
+	rootCfg := lineConfig{
+		Route: Route{ProductID: 587, Kind: "blueprint", RecipeID: 691}, Recipe: Recipe{ProductID: 587, Output: 1},
+		FactorNumerator: 90, FactorDenominator: 100, MaxRunsPerLine: 1,
+		MaterialEfficiency: 10, TimeEfficiency: 20, Decryptor: 34201,
+	}
+	childCfg := rootCfg
+	childCfg.Route = Route{ProductID: 93001, Kind: "reaction", RecipeID: 91002}
+	childCfg.Recipe = Recipe{ProductID: 93001, Output: 1}
+	childCfg.MaxRunsPerLine = 80
+	aggregate := func(stepKey string, raw string, runs int64) string {
+		return StepProgressLines([]GrossLine{{
+			StepKey: stepKey, LineKey: "slot:0", Signature: raw, Runs: runs,
+		}})[0].Signature
+	}
+	rootSmall := aggregate("target:1", rootSignature(rootCfg, 1, 1)+";site_id=100;origin=91111", 1)
+	rootLarge := aggregate("target:1", rootSignature(rootCfg, 10, 10)+";site_id=100;origin=91111", 100)
+	if rootSmall != rootLarge {
+		t.Fatalf("root quantity edit changed signature: %q vs %q", rootSmall, rootLarge)
+	}
+	childSmall := aggregate("intermediate:93001:reaction:91002", intermediateSignature(childCfg, 80)+";site_id=100", 80)
+	childLarge := aggregate("intermediate:93001:reaction:91002", intermediateSignature(childCfg, 10)+";site_id=100", 900)
+	if childSmall != childLarge {
+		t.Fatalf("intermediate quantity edit changed signature: %q vs %q", childSmall, childLarge)
 	}
 }
 
@@ -139,11 +164,13 @@ func TestStepProgressSignatureChangesWithGrossDefinition(t *testing.T) {
 		return StepProgressLines([]GrossLine{{StepKey: "target:9", LineKey: "slot:0", Signature: signature, Runs: runs}})[0].Signature
 	}
 	base := aggregate(baseCfg, 4, siteAndOrigin)
+	if quantity := aggregate(baseCfg, 5, siteAndOrigin); quantity != base {
+		t.Fatalf("quantity-only change changed signature: %q vs %q", quantity, base)
+	}
 	for _, tc := range []struct {
 		name string
 		got  string
 	}{
-		{"total runs", aggregate(baseCfg, 5, siteAndOrigin)},
 		{"ME", aggregate(func() lineConfig { c := baseCfg; c.MaterialEfficiency = 11; return c }(), 4, siteAndOrigin)},
 		{"TE", aggregate(func() lineConfig { c := baseCfg; c.TimeEfficiency = 21; return c }(), 4, siteAndOrigin)},
 		{"factor", aggregate(func() lineConfig { c := baseCfg; c.FactorNumerator = 91; return c }(), 4, siteAndOrigin)},
@@ -191,8 +218,30 @@ func TestStepProgressSignatureHashesOversizedDefinition(t *testing.T) {
 		StepKey: "target:9", LineKey: "slot:0",
 		Signature: rootSignature(cfg, 4, 1) + ";" + longToken,
 		Runs:      5,
-	}})[0]; changed.Signature == first.Signature {
-		t.Fatalf("different total kept hashed signature %q", changed.Signature)
+	}})[0]; changed.Signature != first.Signature {
+		t.Fatalf("quantity-only change altered hashed signature %q vs %q", changed.Signature, first.Signature)
+	}
+}
+
+func TestStepSignatureMatchesLegacyRunsTotalOnly(t *testing.T) {
+	current := "gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=10;te=20;factor=90/100;decryptor=34201;site_id=100;origin=91111"
+	legacy := current + ";runs_total=4"
+	if !StepSignatureMatches(current, current) || !StepSignatureMatches(current, legacy) {
+		t.Fatalf("quantity variants did not match: %q / %q", current, legacy)
+	}
+	for _, changed := range []string{
+		"gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=11;te=20;factor=90/100;decryptor=34201;site_id=100;origin=91111;runs_total=4",
+		"gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=10;te=20;factor=90/100;decryptor=34201;site_id=101;origin=91111;runs_total=4",
+		"gross:v1;root;product=587;recipe=blueprint:692;per_run=1;me=10;te=20;factor=90/100;decryptor=34201;site_id=100;origin=91111;runs_total=4",
+		"gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=10;te=20;factor=90/100;decryptor=34201;site_id=100;origin=91112",
+	} {
+		if StepSignatureMatches(current, changed) {
+			t.Fatalf("definition change matched current: %q", changed)
+		}
+	}
+	hashed := "gross-step:v1:" + strings.Repeat("a", 64)
+	if StepSignatureMatches(current, hashed) || StepSignatureMatches(current, "") || StepSignatureMatches("", legacy) {
+		t.Fatal("hashed or empty legacy signature matched without exact identity")
 	}
 }
 

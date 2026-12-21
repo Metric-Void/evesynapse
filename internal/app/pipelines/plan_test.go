@@ -398,6 +398,69 @@ func TestGroupLinesFixedOrderStableWithinGroupAndOmitEmpty(t *testing.T) {
 	}
 }
 
+func TestSummarizeRecognisesLegacyQuantityMarksAndResolvesMultipleRuns(t *testing.T) {
+	t1 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	t3 := t2.Add(time.Hour)
+	rootSig := "gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=10;te=20;factor=90/100;decryptor=34201"
+	childSig := "gross:v1;intermediate;product=93001;recipe=blueprint:91002;per_run=1;me=10;te=20;factor=90/100;decryptor=none"
+	lines := []pipeline.GrossLine{
+		{StepKey: "target:1", LineKey: "step", Signature: rootSig, ProductID: 587, TargetID: 1, Runs: 5, Output: 5, Seconds: 6000},
+		{StepKey: "intermediate:93001:blueprint:91002", LineKey: "step", Signature: childSig, ProductID: 93001, Runs: 8, Output: 8, Seconds: 6000},
+	}
+	marks := []pipeline.Progress{
+		{StepKey: "target:1", LineKey: "step", Signature: rootSig + ";runs_total=2", Status: "finished", StartedAt: &t1, FinishedAt: &t2, UpdatedAt: t2},
+		{StepKey: "intermediate:93001:blueprint:91002", LineKey: "step", Signature: childSig + ";runs_total=3", Status: "finished", StartedAt: &t1, FinishedAt: &t2, UpdatedAt: t1},
+		{StepKey: "intermediate:93001:blueprint:91002", LineKey: "step", Signature: childSig + ";runs_total=8", Status: "started", StartedAt: &t3, UpdatedAt: t3},
+	}
+	summary, views, obsolete := summarize(lines, marks, true)
+	if summary.Total != 2 || summary.Finished != 1 || summary.Started != 1 || summary.Percent != 50 {
+		t.Fatalf("legacy quantity summary = %+v", summary)
+	}
+	if len(obsolete) != 0 {
+		t.Fatalf("legacy quantity marks went to review: %+v", obsolete)
+	}
+	if views[0].Status != "finished" || views[0].Signature != rootSig || views[0].StartedAt == nil ||
+		!views[0].StartedAt.Equal(t1) || views[0].FinishedAt == nil || !views[0].FinishedAt.Equal(t2) {
+		t.Fatalf("root view = %+v", views[0])
+	}
+	if views[1].Status != "started" || views[1].Signature != childSig || views[1].StartedAt == nil ||
+		!views[1].StartedAt.Equal(t3) {
+		t.Fatalf("intermediate view did not resolve to newest legacy run signature: %+v", views[1])
+	}
+
+	// An exact current mark wins over legacy quantity rows and consumes them,
+	// while a reset shadow hides legacy finished history without review.
+	exact := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig, Status: "finished", UpdatedAt: t1}
+	legacy := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig + ";runs_total=2", Status: "started", StartedAt: &t3, UpdatedAt: t3}
+	summary, views, obsolete = summarize(lines[:1], []pipeline.Progress{exact, legacy}, true)
+	if summary.Finished != 1 || summary.Started != 0 || views[0].Status != "finished" || len(obsolete) != 0 {
+		t.Fatalf("exact mark did not win or legacy was reviewed: summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	}
+	shadow := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig, Status: "not_started", UpdatedAt: t1}
+	summary, views, obsolete = summarize(lines[:1], []pipeline.Progress{shadow, legacy}, true)
+	if summary.Finished != 0 || summary.Started != 0 || views[0].Status != "not_started" || len(obsolete) != 0 {
+		t.Fatalf("reset shadow failed to hide legacy: summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	}
+
+	// A meaningful definition change still goes to review even when only the
+	// quantity token is stripped.
+	changed := "gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=11;te=20;factor=90/100;decryptor=34201"
+	_, views, obsolete = summarize([]pipeline.GrossLine{
+		{StepKey: "target:1", LineKey: "step", Signature: changed, ProductID: 587, TargetID: 1, Runs: 5, Output: 5, Seconds: 6000},
+	}, []pipeline.Progress{{StepKey: "target:1", LineKey: "step", Signature: rootSig + ";runs_total=2", Status: "finished", UpdatedAt: t2}}, true)
+	if views[0].Status != "not_started" || len(obsolete) != 1 {
+		t.Fatalf("definition change matched legacy quantity: views=%+v obsolete=%+v", views, obsolete)
+	}
+
+	// Count fallback still counts a legacy quantity mark when all durations are zero.
+	zeroLines := []pipeline.GrossLine{{StepKey: "target:1", LineKey: "step", Signature: rootSig, ProductID: 587, TargetID: 1, Runs: 5, Output: 5, Seconds: 0}}
+	summary, _, obsolete = summarize(zeroLines, marks[:1], false)
+	if summary.Finished != 1 || summary.Total != 1 || summary.Percent != 100 || len(obsolete) != 0 {
+		t.Fatalf("zero-duration legacy count summary = %+v obsolete=%+v", summary, obsolete)
+	}
+}
+
 func TestSummarizeUsesStepRowsAndKeepsSlotMarksHistorical(t *testing.T) {
 	stepLines := []pipeline.GrossLine{{
 		StepKey: "target:1", LineKey: "step", Signature: "step-sig", ProductID: 587,

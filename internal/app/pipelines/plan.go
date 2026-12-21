@@ -332,10 +332,6 @@ func loadObsoleteViews(ctx context.Context, tx pgx.Tx, marks []pipeline.Progress
 	return out, nil
 }
 
-type progressKey struct {
-	step, line, signature string
-}
-
 // roundedPercent is display-only. Parts and totals use float64 so summing
 // many valid int64 line durations cannot overflow before the percentage is
 // calculated.
@@ -350,22 +346,59 @@ func roundedPercent(part, whole float64) int {
 }
 
 // summarize matches marks to the current layout by their stable step, line
-// and definition signature, never by row position. Matched lines contribute
-// their gross work seconds; counts are used only when every line has no
-// duration. Unmatched marks are returned only for the selected job so they
-// stay available for review after an edit.
+// and definition signature, never by row position. Aggregate step marks also
+// recognise legacy quantity-bearing signatures for the same definition, and
+// all such legacy variants are consumed rather than sent to review. Matched
+// lines contribute their gross work seconds; counts are used only when every
+// line has no duration. Unmatched marks are returned only for the selected
+// job so they stay available for review after an edit.
 func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected bool) (progressSummary, []lineView, []pipeline.Progress) {
-	unmatched := make(map[progressKey]pipeline.Progress, len(marks))
-	for _, mark := range marks {
-		unmatched[progressKey{mark.StepKey, mark.LineKey, mark.Signature}] = mark
+	used := make([]bool, len(marks))
+	matched := make([]int, len(lines))
+	for i := range matched {
+		matched[i] = -1
+	}
+	for li, line := range lines {
+		for mi, mark := range marks {
+			if used[mi] {
+				continue
+			}
+			if mark.StepKey == line.StepKey && mark.LineKey == line.LineKey && mark.Signature == line.Signature {
+				matched[li] = mi
+				used[mi] = true
+				break
+			}
+		}
+	}
+	for li, line := range lines {
+		if line.LineKey != "step" {
+			continue
+		}
+		best := matched[li]
+		for mi, mark := range marks {
+			if !pipeline.StepProgressMarkMatches(line.StepKey, line.Signature, mark) {
+				continue
+			}
+			if best < 0 || (mi != best && pipeline.BetterStepProgressMark(line.Signature, mark, marks[best])) {
+				best = mi
+			}
+			used[mi] = true
+		}
+		if best >= 0 {
+			matched[li] = best
+			used[best] = true
+		}
 	}
 	summary := progressSummary{Total: len(lines)}
 	var views []lineView
 	var totalSeconds, finishedSeconds float64
-	for _, line := range lines {
-		key := progressKey{line.StepKey, line.LineKey, line.Signature}
-		mark, ok := unmatched[key]
-		delete(unmatched, key)
+	for li, line := range lines {
+		var mark pipeline.Progress
+		ok := false
+		if matched[li] >= 0 {
+			mark = marks[matched[li]]
+			ok = true
+		}
 		status := mark.Status
 		if !ok || (status != "started" && status != "finished") {
 			status = "not_started"
@@ -392,10 +425,11 @@ func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected b
 	}
 	var obsolete []pipeline.Progress
 	if selected {
-		for _, mark := range marks {
-			if _, ok := unmatched[progressKey{mark.StepKey, mark.LineKey, mark.Signature}]; ok {
-				obsolete = append(obsolete, mark)
+		for i, mark := range marks {
+			if used[i] || (mark.Status == "not_started" && mark.Note == "") {
+				continue
 			}
+			obsolete = append(obsolete, mark)
 		}
 	}
 	return summary, views, obsolete
