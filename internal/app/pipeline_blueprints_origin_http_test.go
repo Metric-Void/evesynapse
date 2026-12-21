@@ -101,7 +101,12 @@ func TestPipelineBlueprintInventionSettingsHTTP(t *testing.T) {
 		blueprintDefaultsRowFieldValue(t, row, "max_runs") != "5" ||
 		blueprintDefaultsRowSelectedOption(t, row, "origin") != "93001" ||
 		blueprintDefaultsRowSelectedOption(t, row, "decryptor") != "34201" ||
-		blueprintDefaultsRowFieldValue(t, row, "settings_token") == "" {
+		blueprintDefaultsRowFieldValue(t, row, "settings_token") == "" ||
+		!strings.Contains(row, `class="bp-remove"`) ||
+		!strings.Contains(row, `title="Remove Invented Blueprint default"`) ||
+		!strings.Contains(row, `aria-label="Remove Invented Blueprint default"`) ||
+		!strings.Contains(row, `>×</button>`) ||
+		strings.Contains(row, `class="btn`) {
 		t.Fatalf("invention inline row %s", row)
 	}
 	search = getBlueprintDefaultsSearch(t, app, cookie, "Invented")

@@ -369,10 +369,11 @@ function rowFixture(opts) {
 
   const actions = new El("td", { class: "bp-actions-cell" });
   const remove = new El("button", {
-    type: "button", class: "btn btn-quiet bp-remove", "data-bp-remove": "",
+    type: "button", class: "bp-remove", "data-bp-remove": "",
     name: prefix + "remove", value: "1",
+    title: "Remove " + label + " default", "aria-label": "Remove " + label + " default",
   });
-  remove.textContent = "Remove";
+  remove.textContent = "×";
   actions.appendChild(remove);
   row.appendChild(actions);
   return row;
@@ -605,10 +606,16 @@ test("removing a saved row stages the removal and Undo restores it", function ()
   const row = rowFixture({ index: 0, inventable: true, maxRuns: 4 });
   const env = install({ rows: [row] });
   const remove = removeButton(row);
+  assert.equal(remove.textContent, "×");
+  assert.equal(remove.getAttribute("title"), "Remove Rifter Blueprint default");
+  assert.equal(remove.getAttribute("aria-label"), "Remove Rifter Blueprint default");
+  assert.equal(remove.className, "bp-remove");
 
   click(remove);
   assert.equal(row.getAttribute("data-bp-removed"), "1");
-  assert.equal(remove.textContent.startsWith("Undo"), true);
+  assert.equal(remove.textContent, "Undo");
+  assert.equal(remove.getAttribute("title"), "Undo removal of Rifter Blueprint");
+  assert.equal(remove.getAttribute("aria-label"), "Undo removal of Rifter Blueprint");
   const removeField = row.querySelector("[data-bp-remove-field]");
   assert.ok(removeField, "a hidden remove field carries the staged deletion");
   assert.equal(removeField.name, "row.0.remove");
@@ -618,7 +625,9 @@ test("removing a saved row stages the removal and Undo restores it", function ()
 
   click(remove);
   assert.equal(row.getAttribute("data-bp-removed"), null);
-  assert.equal(remove.textContent.startsWith("Remove"), true);
+  assert.equal(remove.textContent, "×");
+  assert.equal(remove.getAttribute("title"), "Remove Rifter Blueprint default");
+  assert.equal(remove.getAttribute("aria-label"), "Remove Rifter Blueprint default");
   assert.equal(row.querySelector("[data-bp-remove-field]"), null);
   assert.equal(row.querySelector('[data-bp-field="max_runs"]').disabled, false);
   assert.equal(row.getAttribute("data-bp-dirty"), "0");
@@ -658,6 +667,11 @@ test("a group default can be staged without any search request and carries NewTo
   assert.equal(row.querySelector('[data-bp-field="origin"]').type, "hidden");
   assert.equal(row.querySelector('[data-bp-field="decryptor"]').tagName, "INPUT");
   assert.equal(row.querySelector('[data-bp-field="decryptor"]').type, "hidden");
+  const stagedRemove = removeButton(row);
+  assert.equal(stagedRemove.textContent, "×");
+  assert.equal(stagedRemove.className, "bp-remove");
+  assert.equal(stagedRemove.getAttribute("title"), "Remove Advanced reactions default");
+  assert.equal(stagedRemove.getAttribute("aria-label"), "Remove Advanced reactions default");
 
   click(removeButton(row));
   assert.equal(rows(f.root).length, 0);
@@ -1021,6 +1035,8 @@ test("the template is a real page form with base-sheet and base-script wiring", 
   assert.match(tpl, /name="action" value="batch"/);
   assert.match(tpl, /data-bp-add-scope/);
   assert.match(tpl, /data-bp-remove/);
+  assert.match(tpl, /class="bp-remove"[^>]*title="Remove \{\{\$label\}\} default"[^>]*aria-label="Remove \{\{\$label\}\} default">×<\/button>/);
+  assert.equal(tpl.includes(">Remove<"), false, "the remove control is only a compact ×");
   assert.equal(tpl.includes("Edit defaults"), false, "there is no separate edit form");
   assert.equal(tpl.includes("<link rel=\"stylesheet\""), false, "the page sheet is gated in base.html");
   assert.match(base, /NavPage "pipeline_blueprints\.html".*pipeline_blueprints\.css/);

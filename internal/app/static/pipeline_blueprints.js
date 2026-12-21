@@ -2,8 +2,8 @@
 //
 // The page is one table of saved exact-recipe and group defaults. Each
 // saved row is edited in place; search stages new recipe rows and the
-// group buttons stage new scope rows; Remove stages a deletion (and
-// can be undone). Nothing is posted until the single Save button in the
+// group buttons stage new scope rows; the compact × control stages a
+// deletion (and becomes Undo). Nothing is posted until the single Save button in the
 // left-edge warning stripe is used, which sends the whole change set
 // as action=batch. The stripe and navigation guard match the Pipelines
 // Make/Buy staging.
@@ -320,8 +320,10 @@
 
   function setRemoveButton(button, undo, label) {
     if (!button) return;
-    button.textContent = undo ? "Undo" : "Remove";
-    button.appendChild(make("span", { class: "sr-only" }, undo ? " removal of " + label : " " + label + " default"));
+    button.textContent = undo ? "Undo" : "×";
+    var text = undo ? "Undo removal of " + label : "Remove " + label + " default";
+    button.setAttribute("title", text);
+    button.setAttribute("aria-label", text);
   }
 
   function buildNameCell(spec) {
@@ -430,7 +432,7 @@
     var actions = make("td", { class: "bp-actions-cell" });
     var remove = make("button", {
       type: "button",
-      class: "btn btn-quiet bp-remove",
+      class: "bp-remove",
       "data-bp-remove": "",
       name: prefix + "remove",
       value: "1",

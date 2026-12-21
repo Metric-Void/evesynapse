@@ -56,7 +56,10 @@
 .bp-inv .bp-select { max-width: 9.5rem; }
 .bp-any-origin { font-size: var(--fs-2xs); }
 .bp-actions-cell { width: 1%; text-align: right; white-space: nowrap; }
-.bp-remove { min-width: 3.5rem; padding: .1rem .35rem; font-size: var(--fs-xs); line-height: 1.15; }
+.bp-remove { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2.6rem; height: 1.45rem; padding: 0 .4rem; border: 0; border-radius: .25rem; background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); line-height: 1; cursor: pointer; }
+.bp-remove:hover { color: var(--text-bright, var(--text)); background: var(--row-hover, rgba(255, 255, 255, .08)); }
+.bp-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bp-row[data-bp-removed="1"] .bp-remove { color: var(--gold, #ffd27a); }
 
 /* Staged state: a changed row keeps a gold edge; a removed row stays
    in place so it can be undone, dimmed until saved. */
