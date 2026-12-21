@@ -361,7 +361,7 @@ func TestPipelineStep4HTTPBreakdownMakeBuy(t *testing.T) {
 	}
 	breakdown := step3JobView(t, app, cookie, jobID, "breakdown")
 	step4HTTPWantText(t, "initial Breakdown", breakdown, "Rifter", "Jaguar", "Tritanium", "28800")
-	step4HTTPRejectText(t, "initial Breakdown", breakdown, "57600")
+	step4HTTPRejectText(t, "initial Breakdown", breakdown, "57,600")
 	if strings.Contains(breakdown, `name="depth"`) || strings.Contains(breakdown, "Maximum depth") {
 		t.Fatal("Breakdown exposes a depth control")
 	}
@@ -377,7 +377,7 @@ func TestPipelineStep4HTTPBreakdownMakeBuy(t *testing.T) {
 		t.Fatalf("make ingredient: status %d body %s", code, body)
 	}
 	breakdown = step3JobView(t, app, cookie, jobID, "breakdown")
-	step4HTTPWantText(t, "made ingredient Breakdown", breakdown, "Tritanium", "57600")
+	step4HTTPWantText(t, "made ingredient Breakdown", breakdown, "Tritanium", "57,600")
 	plan = step3JobPage(t, app, cookie, jobID)
 	if strings.Contains(plan, "data-pipeline-make") {
 		t.Fatal("Make/Buy controls leaked onto Plan after Make")
@@ -394,7 +394,7 @@ func TestPipelineStep4HTTPBreakdownMakeBuy(t *testing.T) {
 	}
 	breakdown = step3JobView(t, app, cookie, jobID, "breakdown")
 	step4HTTPWantText(t, "bought ingredient Breakdown", breakdown, "Tritanium", "28800")
-	step4HTTPRejectText(t, "bought ingredient Breakdown", breakdown, "57600")
+	step4HTTPRejectText(t, "bought ingredient Breakdown", breakdown, "57,600")
 	plan = step3JobPage(t, app, cookie, jobID)
 	if len(step3LinesForTarget(t, plan, ids[0])) != 1 {
 		t.Fatal("bought ingredient removed the root Rifter target")

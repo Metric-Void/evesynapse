@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/esi"
 	"evesynapse/internal/pipeline"
 )
 
@@ -149,6 +150,28 @@ func scrapPercentString(yield float64) string {
 	return strconv.FormatFloat(pct, 'f', -1, 64)
 }
 
+// formatBreakdownSplit formats each number in a run split such as
+// "2*1000+500" without changing its operators or count-first notation.
+// Display quantities use the shared thousands formatter; form values, IDs
+// and already-formatted prices never go through it.
+func formatBreakdownSplit(split string) string {
+	return breakdownSplitDigits.ReplaceAllStringFunc(split, func(token string) string {
+		n, err := strconv.ParseInt(token, 10, 64)
+		if err != nil {
+			return token
+		}
+		return esi.FormatInt(n)
+	})
+}
+
+func (s stepView) ResidualSplitDisplay() string {
+	return formatBreakdownSplit(s.ResidualSplit)
+}
+
+func (t breakdownTarget) SharedCountText() string {
+	return esi.FormatInt(int64(t.SharedCount))
+}
+
 // conversionViewForStep maps one engine unrefined batch to its display view.
 // Names are supplied from the render's batched type lookup.
 func conversionViewForStep(step pipeline.Step, names map[int64]string) *conversionView {
@@ -215,6 +238,7 @@ var (
 	errorOverflowPattern = regexp.MustCompile(`(?i)overflow\s+for\s+#?([0-9]+)`)
 	cyclePathPattern     = regexp.MustCompile(`(?i)^\s*recipe cycle:\s*([0-9]+(?:\s*->\s*[0-9]+)+)\s*$`)
 	sdeTimePattern       = regexp.MustCompile(`(?i)^\s*(reaction|planetary)\s+recipe\s+([0-9]+)\s+for\s+product\s+([0-9]+)\s+has\s+no\s+stored\s+(duration|cycle\s+time)\s*$`)
+	breakdownSplitDigits = regexp.MustCompile(`[0-9]+`)
 )
 
 func errorProductID(message string) int64 {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"evesynapse/internal/esi"
 	"evesynapse/internal/pipeline"
 )
 
@@ -264,6 +265,61 @@ func TestBreakdownTemplateRendersTreeLinksFactsAndStagedControls(t *testing.T) {
 	}
 	if strings.Contains(html[parentAt:childAt], "</details>") {
 		t.Fatalf("parent card closed before its child card: %s", html[parentAt:childAt])
+	}
+}
+
+func TestBreakdownFormatsThousandsAndSplits(t *testing.T) {
+	raw, err := os.ReadFile("../templates/pipelines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
+		"battleNum":   esi.FormatInt,
+		"geo":         func(prefix string, v int) string { return prefix },
+		"sectiontabs": func(any) template.HTML { return "" },
+	}).Parse(string(raw)))
+	v := &view{
+		View: "breakdown", Revision: 1,
+		Selected: pipeline.Job{ID: 1, Definition: pipeline.Definition{Name: "Big Job", Mode: "build_new"}},
+		PlanRows: []planRow{{
+			TypeID: 100, Name: "Big Product", Final: 1500, Intermediate: 1200000,
+			Runs: 12345, Produced: 987654, LiveRuns: 54321, LiveProduced: 100000,
+		}},
+		Steps: []stepView{{
+			Step: pipeline.Step{
+				Key: "target:1", ProductID: 100, Root: true, Kind: "blueprint",
+				Runs: 12345, Output: 22390675, Need: 22390675, TargetIDs: []int64{1},
+			},
+			Name: "Big Product", DisplayName: "Big Product", DisplayProductID: 100,
+			LiveRuns: 54321, LiveOutput: 100000, ResidualSplit: "2*1000+500",
+		}},
+	}
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`<td>1,500</td>`, `<td>1,200,000</td>`, `<td>12,345</td>`, `<td>987,654</td>`,
+		`<small>· 100,000 made</small>`, `22,390,675`, `54,321`, `(2*1,000&#43;500)`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("Breakdown formatted quantities missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		`<td>1500</td>`, `<td>1200000</td>`, `<td>12345</td>`, `<td>987654</td>`,
+		`>22390675<`, `>54321<`, `2*1000`,
+	} {
+		if strings.Contains(html, unwanted) {
+			t.Fatalf("Breakdown rendered unformatted quantity %q", unwanted)
+		}
+	}
+	if got := (breakdownTarget{SharedCount: 1500}).SharedCountText(); got != "1,500" {
+		t.Fatalf("shared count text = %q, want 1,500", got)
+	}
+	if got := (stepView{ResidualSplit: "3*1500+12345"}).ResidualSplitDisplay(); got != "3*1,500+12,345" {
+		t.Fatalf("split display = %q, want 3*1,500+12,345", got)
 	}
 }
 
