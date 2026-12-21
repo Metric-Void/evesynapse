@@ -707,6 +707,81 @@ func TestProjectQueueMapsFacilityIDsToPhysicalLocations(t *testing.T) {
 	}
 }
 
+type projectionScienceQueryTx struct {
+	pgx.Tx
+	queries map[string]int
+}
+
+func (tx *projectionScienceQueryTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	switch {
+	case strings.Contains(sql, "FROM sde_invention i"):
+		tx.queries["origins"]++
+	case strings.Contains(sql, "FROM sde_blueprints WHERE blueprint_type_id=ANY"):
+		tx.queries["blueprints"]++
+	case strings.Contains(sql, "FROM sde_blueprint_activities"):
+		tx.queries["activities"]++
+	case strings.Contains(sql, "FROM sde_invention_materials"):
+		tx.queries["materials"]++
+	case strings.Contains(sql, "LEFT JOIN sde_type_attributes"):
+		tx.queries["decryptors"]++
+	}
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
+func TestProjectQueueLoadsScienceReferenceFactsOncePerJob(t *testing.T) {
+	s, pool := newProjectionFixture(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,published,group_id)
+		VALUES (34201,'Accelerant Decryptor',1,1304)`); err != nil {
+		t.Fatalf("seed decryptor type: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO sde_type_attributes(type_id,attribute_id,value) VALUES
+		(34201,1112,1.2),(34201,1113,2),(34201,1114,10),(34201,1124,1)`); err != nil {
+		t.Fatalf("seed decryptor attributes: %v", err)
+	}
+	userID := projectionUser(t, s, pool)
+	facility := projectionFacility(t, pool, userID, "Factory", projectionLocation(1000), "manufacturing")
+	decryptor := int64(34201)
+	jobID := projectionCreateJob(t, s, userID, ProjectionModeStockTarget, []Target{{
+		ProductID: 11400, RecipeKind: "blueprint", RecipeID: 11401,
+		RunsPerLine: 4, Lines: 1, FacilityID: &facility, DecryptorOverride: &decryptor,
+	}})
+	supply := []SupplyLot{projectionTestSupplyHangar(11400, 1000, 2)}
+	_, jobs, err := s.List(ctx, userID)
+	if err != nil {
+		t.Fatalf("list projection jobs: %v", err)
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	counting := &projectionScienceQueryTx{Tx: tx, queries: make(map[string]int)}
+	projections, err := s.ProjectQueue(ctx, counting, userID, jobs, supply)
+	if err != nil {
+		t.Fatalf("project queue: %v", err)
+	}
+	projection := projectionForJob(t, projections, jobID)
+	if len(projection.Gross.Science) != 1 || len(projection.StockOnly.Science) != 1 ||
+		len(projection.Live.Science) != 1 {
+		t.Fatalf("science counts gross=%+v stock=%+v live=%+v",
+			projection.Gross.Science, projection.StockOnly.Science, projection.Live.Science)
+	}
+	grossScience, liveScience := projection.Gross.Science[0], projection.Live.Science[0]
+	if grossScience.Attempts != 6 || liveScience.Attempts != 3 ||
+		scienceMaterialsByType(grossScience.Materials)[20172].Quantity != 12 ||
+		scienceMaterialsByType(liveScience.Materials)[20172].Quantity != 6 {
+		t.Fatalf("per-pass science gross=%+v live=%+v", grossScience, liveScience)
+	}
+	// loadJobPlanSpec already reads origins, activities and decryptors once;
+	// the shared science reference load per job adds exactly one query for
+	// each SDE source rather than repeating them for all three passes.
+	want := map[string]int{"origins": 2, "blueprints": 1, "activities": 2, "materials": 1, "decryptors": 2}
+	if !reflect.DeepEqual(counting.queries, want) {
+		t.Fatalf("queue science queries = %+v, want %+v", counting.queries, want)
+	}
+}
+
 func TestProjectQueueScienceReactionAndPIStepsReexpand(t *testing.T) {
 	s, pool := newProjectionFixture(t)
 	userID := projectionUser(t, s, pool)

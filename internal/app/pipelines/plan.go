@@ -672,7 +672,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				}
 			}
 			if v.View == "preparation" {
-				stepViews, err := buildStepViews(ctx, tx, gross, overrides, names, map[int64][]originOption{})
+				stepViews, err := buildStepViewsWithoutOrigins(ctx, tx, gross, overrides, names)
 				if err != nil {
 					return err
 				}

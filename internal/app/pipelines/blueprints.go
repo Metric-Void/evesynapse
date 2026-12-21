@@ -149,35 +149,74 @@ func loadOriginTypeNames(ctx context.Context, tx pgx.Tx, ids []int64) (map[int64
 	return names, rows.Err()
 }
 
-func loadOriginOptions(ctx context.Context, tx pgx.Tx, recipeID int64) ([]originOption, error) {
-	origins, err := pipeline.InventionOrigins(ctx, tx, recipeID)
-	if err != nil {
-		return nil, err
-	}
-	if len(origins) == 0 {
-		return nil, nil
-	}
-	ids := make([]int64, 0, len(origins))
-	for _, origin := range origins {
-		ids = append(ids, origin.BlueprintID)
-	}
-	names, err := loadOriginTypeNames(ctx, tx, ids)
-	if err != nil {
-		return nil, err
-	}
-	copyable, err := loadOriginCopyable(ctx, tx, ids)
-	if err != nil {
-		return nil, err
-	}
-	options := make([]originOption, 0, len(origins))
-	for _, origin := range origins {
-		name := strings.TrimSpace(names[origin.BlueprintID])
-		if name == "" {
-			name = fmt.Sprintf("Blueprint #%d", origin.BlueprintID)
+// loadOriginOptionsBatch resolves origin options for every requested recipe in
+// one batched origins query plus one shared name/copyability lookup across all
+// displayed origins. Per-recipe results and origin order match calling
+// loadOriginOptions for each recipe.
+func loadOriginOptionsBatch(ctx context.Context, tx pgx.Tx, recipeIDs []int64) (map[int64][]originOption, error) {
+	out := make(map[int64][]originOption, len(recipeIDs))
+	ids := make([]int64, 0, len(recipeIDs))
+	seenRecipe := make(map[int64]bool, len(recipeIDs))
+	for _, recipeID := range recipeIDs {
+		if recipeID <= 0 {
+			return nil, fmt.Errorf("invalid invented blueprint")
 		}
-		options = append(options, originOption{ID: origin.BlueprintID, Name: name, CanCopy: copyable[origin.BlueprintID]})
+		if seenRecipe[recipeID] {
+			continue
+		}
+		seenRecipe[recipeID] = true
+		ids = append(ids, recipeID)
 	}
-	return options, nil
+	if len(ids) == 0 {
+		return out, nil
+	}
+	originsByRecipe, err := pipeline.InventionOriginsBatch(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	originIDs := make([]int64, 0)
+	seenOrigin := map[int64]bool{}
+	for _, recipeID := range ids {
+		for _, origin := range originsByRecipe[recipeID] {
+			if !seenOrigin[origin.BlueprintID] {
+				seenOrigin[origin.BlueprintID] = true
+				originIDs = append(originIDs, origin.BlueprintID)
+			}
+		}
+	}
+	names, err := loadOriginTypeNames(ctx, tx, originIDs)
+	if err != nil {
+		return nil, err
+	}
+	copyable, err := loadOriginCopyable(ctx, tx, originIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, recipeID := range ids {
+		origins := originsByRecipe[recipeID]
+		if len(origins) == 0 {
+			out[recipeID] = nil
+			continue
+		}
+		options := make([]originOption, 0, len(origins))
+		for _, origin := range origins {
+			name := strings.TrimSpace(names[origin.BlueprintID])
+			if name == "" {
+				name = fmt.Sprintf("Blueprint #%d", origin.BlueprintID)
+			}
+			options = append(options, originOption{ID: origin.BlueprintID, Name: name, CanCopy: copyable[origin.BlueprintID]})
+		}
+		out[recipeID] = options
+	}
+	return out, nil
+}
+
+func loadOriginOptions(ctx context.Context, tx pgx.Tx, recipeID int64) ([]originOption, error) {
+	options, err := loadOriginOptionsBatch(ctx, tx, []int64{recipeID})
+	if err != nil {
+		return nil, err
+	}
+	return options[recipeID], nil
 }
 
 // loadOriginCopyable reports whether each origin source is a non-relic

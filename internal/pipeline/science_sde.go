@@ -182,20 +182,19 @@ func scienceRequirementMaterials(result ScienceResult) []ScienceMaterial {
 	return materials
 }
 
-// attachScience adds per-step invention/copy estimates and their bought
-// consumables to a gross layout. Missing or malformed reference data becomes
-// an explicit warning rather than invented materials or a silent fallback.
-func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
-	if layout == nil {
-		return fmt.Errorf("invalid plan layout")
-	}
-	layout.Science = nil
-	if len(layout.Steps) == 0 {
-		return nil
-	}
+type scienceReferenceFacts struct {
+	originsByBlueprint map[int64][]inventionOriginRecord
+	decryptors         map[int64]Decryptor
+	destinations       map[int64]bool
+	decryptorIDs       map[int64]bool
+}
 
+func scienceBlueprintSteps(layout *Layout) ([]*Step, []int64) {
 	var blueprintSteps []*Step
 	var destinationIDs []int64
+	if layout == nil {
+		return nil, nil
+	}
 	for i := range layout.Steps {
 		step := &layout.Steps[i]
 		if step.Kind != "blueprint" {
@@ -204,13 +203,33 @@ func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
 		blueprintSteps = append(blueprintSteps, step)
 		destinationIDs = append(destinationIDs, step.RecipeID)
 	}
+	return blueprintSteps, destinationIDs
+}
+
+// loadScienceReferenceFacts reads all immutable SDE reference facts needed by
+// a layout in one batch. Queue projection loads them once from the gross
+// layout and applies them independently to the stock-only and live passes.
+func loadScienceReferenceFacts(ctx context.Context, tx pgx.Tx, layout *Layout) (*scienceReferenceFacts, error) {
+	if layout == nil {
+		return nil, fmt.Errorf("invalid plan layout")
+	}
+	facts := &scienceReferenceFacts{
+		originsByBlueprint: make(map[int64][]inventionOriginRecord),
+		decryptors:         make(map[int64]Decryptor),
+		destinations:       make(map[int64]bool),
+		decryptorIDs:       make(map[int64]bool),
+	}
+	blueprintSteps, destinationIDs := scienceBlueprintSteps(layout)
 	if len(blueprintSteps) == 0 {
-		return nil
+		return facts, nil
+	}
+	for _, step := range blueprintSteps {
+		facts.destinations[step.RecipeID] = true
 	}
 
 	originsByBlueprint, err := loadPublishedInventionOrigins(ctx, tx, destinationIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	originIDs := make([]int64, 0)
 	for _, origins := range originsByBlueprint {
@@ -220,25 +239,26 @@ func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
 	}
 	details, err := loadInventionBlueprintDetails(ctx, tx, originIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	activities, err := loadInventionActivities(ctx, tx, originIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	materialsByOrigin, invalidMaterials, err := loadInventionMaterialBatch(ctx, tx, originIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	decryptorIDs := make([]int64, 0, len(blueprintSteps))
 	for _, step := range blueprintSteps {
 		if step.DecryptorID > 0 {
 			decryptorIDs = append(decryptorIDs, step.DecryptorID)
+			facts.decryptorIDs[step.DecryptorID] = true
 		}
 	}
 	decryptors, err := loadInventionDecryptors(ctx, tx, decryptorIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	for blueprintID, origins := range originsByBlueprint {
@@ -266,6 +286,66 @@ func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
 		}
 		originsByBlueprint[blueprintID] = origins
 	}
+	facts.originsByBlueprint = originsByBlueprint
+	facts.decryptors = decryptors
+	return facts, nil
+}
+
+// covers verifies that a pass only asks for reference facts loaded from the
+// shared gross layout rather than silently treating a missing source as absent
+// SDE data.
+func (f *scienceReferenceFacts) covers(layout *Layout) error {
+	if f == nil {
+		return fmt.Errorf("missing science reference facts")
+	}
+	for i := range layout.Steps {
+		step := &layout.Steps[i]
+		if step.Kind != "blueprint" {
+			continue
+		}
+		if !f.destinations[step.RecipeID] {
+			return fmt.Errorf("science reference facts do not cover step %s blueprint %d", step.Key, step.RecipeID)
+		}
+		if step.DecryptorID > 0 && !f.decryptorIDs[step.DecryptorID] {
+			return fmt.Errorf("science reference facts do not cover step %s decryptor %d", step.Key, step.DecryptorID)
+		}
+	}
+	return nil
+}
+
+// attachScience adds per-step invention/copy estimates and their bought
+// consumables to a gross layout. Missing or malformed reference data becomes
+// an explicit warning rather than invented materials or a silent fallback.
+func attachScience(ctx context.Context, tx pgx.Tx, layout *Layout) error {
+	if layout == nil {
+		return fmt.Errorf("invalid plan layout")
+	}
+	layout.Science = nil
+	facts, err := loadScienceReferenceFacts(ctx, tx, layout)
+	if err != nil {
+		return err
+	}
+	return attachScienceFacts(layout, facts)
+}
+
+// attachScienceFacts applies already loaded immutable SDE facts to one layout.
+// Each pass calculates independently from its own steps, lines and rows, so
+// shortened live or stock-only budgets keep distinct quantities and bought
+// lines without mutating the shared reference facts.
+func attachScienceFacts(layout *Layout, facts *scienceReferenceFacts) error {
+	if layout == nil {
+		return fmt.Errorf("invalid plan layout")
+	}
+	layout.Science = nil
+	blueprintSteps, _ := scienceBlueprintSteps(layout)
+	if len(blueprintSteps) == 0 {
+		return nil
+	}
+	if err := facts.covers(layout); err != nil {
+		return err
+	}
+	originsByBlueprint := facts.originsByBlueprint
+	decryptors := facts.decryptors
 
 	linesByStep := make(map[string][]int64, len(layout.Steps))
 	for _, line := range layout.Lines {

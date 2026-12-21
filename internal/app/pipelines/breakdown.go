@@ -739,6 +739,47 @@ func overrideViewsForStep(step pipeline.Step, overrides []pipeline.Override) []o
 
 func buildStepViews(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, overrides []pipeline.Override,
 	names map[int64]string, originCache map[int64][]originOption) ([]stepView, error) {
+	return buildStepViewsWithOrigins(ctx, tx, layout, overrides, names, originCache, true)
+}
+
+// buildStepViewsWithoutOrigins builds step rows for views such as Preparation
+// that never render invention controls, avoiding origin lookups entirely.
+func buildStepViewsWithoutOrigins(ctx context.Context, tx pgx.Tx, layout pipeline.Layout,
+	overrides []pipeline.Override, names map[int64]string) ([]stepView, error) {
+	return buildStepViewsWithOrigins(ctx, tx, layout, overrides, names, nil, false)
+}
+
+func buildStepViewsWithOrigins(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, overrides []pipeline.Override,
+	names map[int64]string, originCache map[int64][]originOption, wantOrigins bool) ([]stepView, error) {
+	if wantOrigins {
+		if originCache == nil {
+			originCache = map[int64][]originOption{}
+		}
+		var missing []int64
+		seen := make(map[int64]bool)
+		for _, step := range layout.Steps {
+			if step.Kind != "blueprint" {
+				continue
+			}
+			if _, ok := originCache[step.RecipeID]; ok {
+				continue
+			}
+			if seen[step.RecipeID] {
+				continue
+			}
+			seen[step.RecipeID] = true
+			missing = append(missing, step.RecipeID)
+		}
+		if len(missing) > 0 {
+			loaded, err := loadOriginOptionsBatch(ctx, tx, missing)
+			if err != nil {
+				return nil, err
+			}
+			for _, recipeID := range missing {
+				originCache[recipeID] = loaded[recipeID]
+			}
+		}
+	}
 	views := make([]stepView, len(layout.Steps))
 	byKey := make(map[string]int, len(layout.Steps))
 	conversions := buildConversionViews(layout.Steps, names)
@@ -754,7 +795,7 @@ func buildStepViews(ctx context.Context, tx pgx.Tx, layout pipeline.Layout, over
 		views[i].ConsumerCount = consumerCounts[step.Key]
 		views[i].Shared = len(step.TargetIDs) > 1 || views[i].ConsumerCount > 1
 		byKey[step.Key] = i
-		if step.Kind == "blueprint" {
+		if step.Kind == "blueprint" && wantOrigins {
 			options, ok := originCache[step.RecipeID]
 			if !ok {
 				var err error

@@ -691,8 +691,6 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		logging.Errorf("pipeline decryptors: %v", err)
 		v.Decryptors = nil
 	}
-	originCache := map[int64][]originOption{}
-	seenOrigins := map[int64]bool{}
 	for i := range v.TargetRows {
 		if v.TargetRows[i].Decryptor != "" && v.TargetRows[i].Decryptor != "0" {
 			v.TargetRows[i].DecryptorMissing = true
@@ -703,35 +701,12 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 				}
 			}
 		}
-		id := positive(v.TargetRows[i].RecipeID)
-		if id == 0 || v.TargetRows[i].Kind != "blueprint" {
-			continue
-		}
-		origins, err := pipeline.InventionOrigins(ctx, tx, id)
-		if err != nil {
-			http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
-			return
-		}
-		v.TargetRows[i].Inventable = len(origins) > 0
-		if len(origins) > 0 {
-			options, ok := originCache[id]
-			if !ok {
-				options, err = loadOriginOptions(ctx, tx, id)
-				if err != nil {
-					logging.Errorf("pipelines: target origins: %v", err)
-					http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
-					return
-				}
-				originCache[id] = options
-			}
-			v.TargetRows[i].Origins = options
-			for _, option := range options {
-				if !seenOrigins[option.ID] {
-					seenOrigins[option.ID] = true
-					v.Origins = append(v.Origins, option)
-				}
-			}
-		}
+	}
+	v.Origins, err = loadTargetRowOrigins(ctx, tx, v.TargetRows)
+	if err != nil {
+		logging.Errorf("pipelines: target origins: %v", err)
+		http.Error(w, "Could not load invention settings.", http.StatusInternalServerError)
+		return
 	}
 	for len(v.TargetRows) < 3 {
 		v.TargetRows = append(v.TargetRows, targetFormRow{Kind: "blueprint", Runs: "1", Lines: "1"})
@@ -786,6 +761,52 @@ type recipeQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
+// loadTargetRowOrigins resolves origin options for every displayed blueprint
+// target row in one batch and returns unique options in first-seen row order.
+func loadTargetRowOrigins(ctx context.Context, tx pgx.Tx, rows []targetFormRow) ([]originOption, error) {
+	var recipeIDs []int64
+	seenRecipe := make(map[int64]bool, len(rows))
+	for i := range rows {
+		if rows[i].Kind != "blueprint" {
+			continue
+		}
+		id := positive(rows[i].RecipeID)
+		if id == 0 || seenRecipe[id] {
+			continue
+		}
+		seenRecipe[id] = true
+		recipeIDs = append(recipeIDs, id)
+	}
+	optionsByRecipe, err := loadOriginOptionsBatch(ctx, tx, recipeIDs)
+	if err != nil {
+		return nil, err
+	}
+	var all []originOption
+	seenOrigin := map[int64]bool{}
+	for i := range rows {
+		if rows[i].Kind != "blueprint" {
+			continue
+		}
+		id := positive(rows[i].RecipeID)
+		if id == 0 {
+			continue
+		}
+		options := optionsByRecipe[id]
+		rows[i].Inventable = len(options) > 0
+		if len(options) == 0 {
+			continue
+		}
+		rows[i].Origins = options
+		for _, option := range options {
+			if !seenOrigin[option.ID] {
+				seenOrigin[option.ID] = true
+				all = append(all, option)
+			}
+		}
+	}
+	return all, nil
+}
+
 func (p page) findRecipes(ctx context.Context, tx pgx.Tx, term string, defaults map[string]pipeline.BlueprintDefault) ([]recipeMatch, error) {
 	var productID int64
 	if parsed, err := strconv.ParseInt(strings.TrimSpace(term), 10, 64); err == nil && parsed > 0 {
@@ -827,16 +848,24 @@ func (p page) findRecipes(ctx context.Context, tx pgx.Tx, term string, defaults 
 	if err != nil {
 		return nil, err
 	}
+	var originRecipeIDs []int64
+	seenOriginRecipe := make(map[int64]bool)
 	for i := range matches {
 		if d, ok := defaults[matches[i].Kind+":"+strconv.FormatInt(matches[i].RecipeID, 10)]; ok {
 			matches[i].MaxRuns = d.MaxRunsPerLine
 		}
+		if matches[i].Kind == "blueprint" && matches[i].Inventable && !seenOriginRecipe[matches[i].RecipeID] {
+			seenOriginRecipe[matches[i].RecipeID] = true
+			originRecipeIDs = append(originRecipeIDs, matches[i].RecipeID)
+		}
+	}
+	optionsByRecipe, err := loadOriginOptionsBatch(ctx, tx, originRecipeIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range matches {
 		if matches[i].Kind == "blueprint" && matches[i].Inventable {
-			options, err := loadOriginOptions(ctx, tx, matches[i].RecipeID)
-			if err != nil {
-				return nil, err
-			}
-			matches[i].Origins = options
+			matches[i].Origins = optionsByRecipe[matches[i].RecipeID]
 		}
 	}
 	return matches, nil

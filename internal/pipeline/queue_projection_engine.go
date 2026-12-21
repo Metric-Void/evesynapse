@@ -204,7 +204,14 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 		if err != nil {
 			return nil, err
 		}
-		if err := attachScience(ctx, tx, &gross); err != nil {
+		// SDE reference facts are immutable for the job. Load them once from
+		// the gross layout, whose steps are a superset of both supply-aware
+		// passes, and calculate each pass independently with its own lines.
+		scienceFacts, err := loadScienceReferenceFacts(ctx, tx, &gross)
+		if err != nil {
+			return nil, err
+		}
+		if err := attachScienceFacts(&gross, scienceFacts); err != nil {
 			return nil, err
 		}
 
@@ -216,7 +223,7 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 		if err != nil {
 			return nil, err
 		}
-		if err := attachScience(ctx, tx, &stockOnly); err != nil {
+		if err := attachScienceFacts(&stockOnly, scienceFacts); err != nil {
 			return nil, err
 		}
 
@@ -228,7 +235,7 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 		if err != nil {
 			return nil, err
 		}
-		if err := attachScience(ctx, tx, &live); err != nil {
+		if err := attachScienceFacts(&live, scienceFacts); err != nil {
 			return nil, err
 		}
 		// Science consumables are bought leaves produced by the final live

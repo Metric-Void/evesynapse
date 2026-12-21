@@ -229,29 +229,48 @@ type InventionOrigin struct {
 	Probability                           float64
 }
 
-// InventionOrigins does not choose among origins or infer missing probability.
-func InventionOrigins(ctx context.Context, tx pgx.Tx, blueprintID int64) ([]InventionOrigin, error) {
-	if blueprintID <= 0 {
-		return nil, fmt.Errorf("invalid invented blueprint")
+// InventionOriginsBatch returns published invention origins for every requested
+// destination blueprint in one query. Each recipe keeps the same
+// blueprint_type_id order as InventionOrigins; missing recipes have no entry.
+func InventionOriginsBatch(ctx context.Context, tx pgx.Tx, blueprintIDs []int64) (map[int64][]InventionOrigin, error) {
+	ids := uniquePositiveIDs(blueprintIDs)
+	out := make(map[int64][]InventionOrigin, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT i.blueprint_type_id,i.product_type_id,i.runs,i.probability
 		FROM sde_invention i
 		JOIN sde_types origin ON origin.type_id=i.blueprint_type_id AND origin.published=1
 		JOIN sde_types destination ON destination.type_id=i.product_type_id AND destination.published=1
-		WHERE i.product_type_id=$1 ORDER BY i.blueprint_type_id`, blueprintID)
+		WHERE i.product_type_id=ANY($1::bigint[])
+		ORDER BY i.product_type_id,i.blueprint_type_id`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var origins []InventionOrigin
 	for rows.Next() {
 		var origin InventionOrigin
 		if err := rows.Scan(&origin.BlueprintID, &origin.ProductBlueprintID, &origin.Runs, &origin.Probability); err != nil {
 			return nil, err
 		}
-		origins = append(origins, origin)
+		out[origin.ProductBlueprintID] = append(out[origin.ProductBlueprintID], origin)
 	}
-	return origins, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// InventionOrigins does not choose among origins or infer missing probability.
+func InventionOrigins(ctx context.Context, tx pgx.Tx, blueprintID int64) ([]InventionOrigin, error) {
+	if blueprintID <= 0 {
+		return nil, fmt.Errorf("invalid invented blueprint")
+	}
+	origins, err := InventionOriginsBatch(ctx, tx, []int64{blueprintID})
+	if err != nil {
+		return nil, err
+	}
+	return origins[blueprintID], nil
 }
 
 // InventionMaterials reads inputs per attempt for the explicitly chosen

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -760,5 +761,105 @@ func TestAttachScienceCopyExistingAndMissingData(t *testing.T) {
 	if err := attachScience(context.Background(), newScienceTestTx(data), overflow); err == nil ||
 		!strings.Contains(err.Error(), "overflow") {
 		t.Fatalf("science row overflow error = %v", err)
+	}
+}
+
+func TestScienceReferenceFactsSharedPassesMatchStandalone(t *testing.T) {
+	data := fixtureScienceData()
+	makeLayout := func(includeRelic bool, runs ...int64) *Layout {
+		layout := &Layout{
+			Rows: []Requirement{{TypeID: 20172, Intermediate: 2}},
+			Steps: []Step{{Key: "target:1", TargetID: 1, ProductID: 11400, RecipeID: 11401,
+				Kind: "blueprint", DecryptorID: 34201, ME: 4, TE: 14}},
+		}
+		for i, run := range runs {
+			layout.Lines = append(layout.Lines, GrossLine{StepKey: "target:1", LineKey: lineKey(int64(i)),
+				ProductID: 11400, TargetID: 1, Runs: run})
+		}
+		if includeRelic {
+			layout.Steps = append(layout.Steps, Step{Key: "intermediate:29984", ProductID: 29984, RecipeID: 29985,
+				Kind: "blueprint", OriginID: 30752, ME: 2, TE: 4})
+			layout.Lines = append(layout.Lines, GrossLine{StepKey: "intermediate:29984", LineKey: "slot:0",
+				ProductID: 29984, Runs: 1})
+		}
+		return layout
+	}
+	buildPair := func(includeRelic bool, runs ...int64) (*Layout, *Layout) {
+		standalone := makeLayout(includeRelic, runs...)
+		tx := newScienceTestTx(data)
+		if err := attachScience(context.Background(), tx, standalone); err != nil {
+			t.Fatal(err)
+		}
+		if tx.queries["origins"] != 1 || tx.queries["blueprints"] != 1 || tx.queries["activities"] != 1 ||
+			tx.queries["materials"] != 1 || tx.queries["decryptors"] != 1 {
+			t.Fatalf("standalone queries = %+v", tx.queries)
+		}
+		return standalone, makeLayout(includeRelic, runs...)
+	}
+
+	grossStandalone, gross := buildPair(true, 3, 1)
+	stockStandalone, stock := buildPair(false, 2)
+	liveStandalone, live := buildPair(false, 1, 1)
+
+	sharedTx := newScienceTestTx(data)
+	facts, err := loadScienceReferenceFacts(context.Background(), sharedTx, gross)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, layout := range []*Layout{gross, stock, live} {
+		if err := attachScienceFacts(layout, facts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantQueries := map[string]int{"origins": 1, "blueprints": 1, "activities": 1, "materials": 1, "decryptors": 1}
+	if !reflect.DeepEqual(sharedTx.queries, wantQueries) {
+		t.Fatalf("shared reference queries = %+v, want %+v", sharedTx.queries, wantQueries)
+	}
+	for name, pair := range map[string][2]*Layout{
+		"gross": {grossStandalone, gross},
+		"stock": {stockStandalone, stock},
+		"live":  {liveStandalone, live},
+	} {
+		if !reflect.DeepEqual(pair[0], pair[1]) {
+			t.Fatalf("%s shared science differs from standalone:\nstandalone=%+v\nshared=%+v",
+				name, pair[0], pair[1])
+		}
+	}
+
+	// Each pass keeps its own line budgets and quantities while the gross
+	// layout carries a superset of blueprint steps.
+	if len(gross.Science) != 2 || len(stock.Science) != 1 || len(live.Science) != 1 {
+		t.Fatalf("science counts gross=%d stock=%d live=%d",
+			len(gross.Science), len(stock.Science), len(live.Science))
+	}
+	wantAttempts := []int64{9, 3, 6}
+	for i, layout := range []*Layout{gross, stock, live} {
+		req := layout.Science[0]
+		if req.StepKey != "target:1" || req.Attempts != wantAttempts[i] || req.RequiredCopies == 0 ||
+			scienceMaterialsByType(req.Materials)[20172].Quantity != wantAttempts[i]*2 ||
+			scienceMaterialsByType(req.Materials)[34201].Quantity != wantAttempts[i] {
+			t.Fatalf("pass %d science = %+v", i, req)
+		}
+	}
+
+	// Facts loaded from a narrower pass cannot silently cover a wider layout.
+	partialTx := newScienceTestTx(data)
+	partialFacts, err := loadScienceReferenceFacts(context.Background(), partialTx, makeLayout(false, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := attachScienceFacts(makeLayout(true, 1), partialFacts); err == nil ||
+		!strings.Contains(err.Error(), "do not cover") {
+		t.Fatalf("uncovered blueprint error = %v", err)
+	}
+	noDecryptor := makeLayout(false, 1)
+	noDecryptor.Steps[0].DecryptorID = 0
+	noDecryptorFacts, err := loadScienceReferenceFacts(context.Background(), newScienceTestTx(data), noDecryptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := attachScienceFacts(makeLayout(false, 1), noDecryptorFacts); err == nil ||
+		!strings.Contains(err.Error(), "decryptor") {
+		t.Fatalf("uncovered decryptor error = %v", err)
 	}
 }
