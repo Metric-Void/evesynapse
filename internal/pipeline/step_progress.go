@@ -118,7 +118,8 @@ func stepSignatureKeyExcluded(key string) bool {
 // on read without rewriting stored rows. Route, recipe, ME/TE, factor, site,
 // origin and other definition changes still do not match. Oversized legacy
 // signatures were hashed together with runs_total, so they cannot be reduced
-// to their definition and deliberately stay separate for review.
+// to their definition and are preserved as history rather than classified
+// against a current step.
 func StepSignatureMatches(current, stored string) bool {
 	if current == "" || stored == "" {
 		return false

@@ -49,12 +49,6 @@ func seedPlanPageTestMarks(t *testing.T, pool *pgxpool.Pool, s pipeline.Store, u
 		now, steps[1].StepKey, steps[1].Signature, "component note"); err != nil {
 		t.Fatalf("seed marks job %d: %v", jobID, err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO pipeline_line_progress
-		(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
-		VALUES($1,'target:999','slot:0','gross:v1;root;product=92101;recipe=blueprint:91101','finished','old mark',$2,$2,$2)`,
-		jobID, now); err != nil {
-		t.Fatalf("seed obsolete mark job %d: %v", jobID, err)
-	}
 }
 
 func TestLoadPlansPageEquivalenceFirstMidLastAndQueueSummaries(t *testing.T) {
@@ -115,7 +109,7 @@ func TestLoadPlansPageEquivalenceFirstMidLastAndQueueSummaries(t *testing.T) {
 
 	expectedProgress := map[int64]progressSummary{}
 	for _, job := range jobs {
-		expectedProgress[job.ID], _, _ = summarize(stepLinesByJob[job.ID], marks[job.ID], false)
+		expectedProgress[job.ID], _ = summarize(stepLinesByJob[job.ID], marks[job.ID], false)
 	}
 
 	deps := planPageTestDeps{userID: userID}
@@ -146,7 +140,7 @@ func TestLoadPlansPageEquivalenceFirstMidLastAndQueueSummaries(t *testing.T) {
 			if !reflect.DeepEqual(v.Progress, expectedProgress) {
 				t.Fatalf("queue progress summaries differ\n got=%+v\nwant=%+v", v.Progress, expectedProgress)
 			}
-			summary, expectedLines, expectedObsolete := summarize(stepLinesByJob[selected.ID], marks[selected.ID], true)
+			summary, expectedLines := summarize(stepLinesByJob[selected.ID], marks[selected.ID], true)
 			if v.Progress[selected.ID] != summary {
 				t.Fatalf("selected progress = %+v, want %+v", v.Progress[selected.ID], summary)
 			}
@@ -166,10 +160,6 @@ func TestLoadPlansPageEquivalenceFirstMidLastAndQueueSummaries(t *testing.T) {
 					!sameTime(got.StartedAt, want.StartedAt) || !sameTime(got.FinishedAt, want.FinishedAt) {
 					t.Fatalf("selected line %d differs\n got=%+v\nwant=%+v", i, got, want)
 				}
-			}
-			if len(v.Obsolete) != len(expectedObsolete) || len(v.Obsolete) != 1 ||
-				v.Obsolete[0].Note != "old mark" || v.Obsolete[0].Status != "finished" {
-				t.Fatalf("selected obsolete = %+v, want %+v", v.Obsolete, expectedObsolete)
 			}
 			if len(v.LineGroups) == 0 {
 				t.Fatal("selected line groups missing")

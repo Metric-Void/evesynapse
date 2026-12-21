@@ -142,7 +142,6 @@ type view struct {
 	Progress     map[int64]progressSummary
 	Lines        []lineView
 	LineGroups   []lineGroup
-	Obsolete     []obsoleteView
 	Steps        []stepView
 	Name         string
 	Mode         string

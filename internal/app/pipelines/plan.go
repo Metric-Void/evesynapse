@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -313,138 +312,12 @@ func groupLines(lines []lineView, steps []pipeline.Step, groupIDs map[int64]int6
 // Number is the human-facing line number; the layout's Slot stays zero-based.
 func (v lineView) Number() int64 { return v.Slot + 1 }
 
-// obsoleteView keeps every stored progress field available while exposing a
-// human-readable label for marks that no longer match a current plan line.
-type obsoleteView struct {
-	pipeline.Progress
-	Label string
-}
-
-func signatureProductID(signature string) int64 {
-	fields := strings.FieldsFunc(signature, func(r rune) bool {
-		return r == ';' || r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
-	})
-	for _, field := range fields {
-		if value, ok := strings.CutPrefix(field, "product="); ok {
-			if id := positive(value); id > 0 {
-				return id
-			}
-		}
-	}
-	return 0
-}
-
-func stepProductID(stepKey string) int64 {
-	rest, ok := strings.CutPrefix(stepKey, "intermediate:")
-	if !ok {
-		return 0
-	}
-	product, _, _ := strings.Cut(rest, ":")
-	return positive(product)
-}
-
 func stepTargetID(stepKey string) int64 {
 	rest, ok := strings.CutPrefix(stepKey, "target:")
 	if !ok {
 		return 0
 	}
 	return positive(rest)
-}
-
-func oneBasedLine(lineKey string) (int64, bool) {
-	for _, prefix := range []string{"slot:", "line:"} {
-		value, ok := strings.CutPrefix(lineKey, prefix)
-		if !ok {
-			continue
-		}
-		n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
-		if err == nil && n >= 0 && n < math.MaxInt64 {
-			return n + 1, true
-		}
-	}
-	return 0, false
-}
-
-func obsoleteProductID(mark pipeline.Progress) int64 {
-	if id := signatureProductID(mark.Signature); id > 0 {
-		return id
-	}
-	return stepProductID(mark.StepKey)
-}
-
-// progressLabel turns an obsolete mark's stable keys into readable text. It
-// prefers the signature's product ID, falls back to the logical step key for
-// legacy rows, and finally to a generic saved-line label instead of raw keys.
-func progressLabel(mark pipeline.Progress, names map[int64]string) string {
-	productID := obsoleteProductID(mark)
-	product := ""
-	if productID > 0 {
-		if name := strings.TrimSpace(names[productID]); name != "" {
-			product = name
-		} else {
-			product = fmt.Sprintf("Type #%d", productID)
-		}
-	}
-	targetID := stepTargetID(mark.StepKey)
-	line, hasLine := oneBasedLine(mark.LineKey)
-	switch {
-	case product != "" && hasLine && targetID > 0:
-		return fmt.Sprintf("%s line %d of target %d", product, line, targetID)
-	case product != "" && hasLine:
-		return fmt.Sprintf("%s line %d", product, line)
-	case product != "" && targetID > 0:
-		return fmt.Sprintf("%s of target %d", product, targetID)
-	case product != "":
-		return product
-	case hasLine && targetID > 0:
-		return fmt.Sprintf("line %d of target %d", line, targetID)
-	case hasLine:
-		return fmt.Sprintf("line %d", line)
-	case targetID > 0:
-		return fmt.Sprintf("target %d", targetID)
-	default:
-		return "Saved line"
-	}
-}
-
-func loadObsoleteViews(ctx context.Context, tx pgx.Tx, marks []pipeline.Progress) ([]obsoleteView, error) {
-	if len(marks) == 0 {
-		return nil, nil
-	}
-	seen := make(map[int64]bool, len(marks))
-	var ids []int64
-	for _, mark := range marks {
-		if id := obsoleteProductID(mark); id > 0 && !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	names := map[int64]string{}
-	if len(ids) > 0 {
-		rows, err := tx.Query(ctx, `SELECT type_id,name FROM sde_types WHERE type_id=ANY($1::bigint[])`, ids)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id int64
-			var name string
-			if err := rows.Scan(&id, &name); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			names[id] = name
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	out := make([]obsoleteView, 0, len(marks))
-	for _, mark := range marks {
-		out = append(out, obsoleteView{Progress: mark, Label: progressLabel(mark, names)})
-	}
-	return out, nil
 }
 
 // roundedPercent is display-only. Parts and totals use float64 so summing
@@ -460,62 +333,33 @@ func roundedPercent(part, whole float64) int {
 	return int(math.Round(100 * part / whole))
 }
 
-// summarize matches marks to the current layout by their stable step, line
-// and definition signature, never by row position. Aggregate step marks also
-// recognise legacy quantity-bearing signatures for the same definition, and
-// all such legacy variants are consumed rather than sent to review. Matched
-// lines contribute their gross work seconds; counts are used only when every
-// line has no duration. Unmatched marks are returned only for the selected
-// job so they stay available for review after an edit.
-func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected bool) (progressSummary, []lineView, []pipeline.Progress) {
-	used := make([]bool, len(marks))
-	matched := make([]int, len(lines))
-	for i := range matched {
-		matched[i] = -1
-	}
-	for li, line := range lines {
-		for mi, mark := range marks {
-			if used[mi] {
-				continue
-			}
-			if mark.StepKey == line.StepKey && mark.LineKey == line.LineKey && mark.Signature == line.Signature {
-				matched[li] = mi
-				used[mi] = true
-				break
-			}
-		}
-	}
-	for li, line := range lines {
-		if line.LineKey != "step" {
-			continue
-		}
-		best := matched[li]
-		for mi, mark := range marks {
-			if !pipeline.StepProgressMarkMatches(line.StepKey, line.Signature, mark) {
-				continue
-			}
-			if best < 0 || (mi != best && pipeline.BetterStepProgressMark(line.Signature, mark, marks[best])) {
-				best = mi
-			}
-			used[mi] = true
-		}
-		if best >= 0 {
-			matched[li] = best
-			used[best] = true
-		}
+// summarize matches marks to the current layout by their stable step key and
+// definition signature, choosing the best effective mark with the shared
+// pipeline predicate and comparator. It never classifies unmatched stored rows
+// or scans them for display. Matched lines contribute their gross work
+// seconds; counts are used only when every line has no duration.
+func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected bool) (progressSummary, []lineView) {
+	marksByStep := make(map[string][]pipeline.Progress, len(marks))
+	for _, mark := range marks {
+		marksByStep[mark.StepKey] = append(marksByStep[mark.StepKey], mark)
 	}
 	summary := progressSummary{Total: len(lines)}
 	var views []lineView
 	var totalSeconds, finishedSeconds float64
-	for li, line := range lines {
+	for _, line := range lines {
 		var mark pipeline.Progress
-		ok := false
-		if matched[li] >= 0 {
-			mark = marks[matched[li]]
-			ok = true
+		matched := false
+		for _, candidate := range marksByStep[line.StepKey] {
+			if !pipeline.StepProgressMarkMatches(line.StepKey, line.Signature, candidate) {
+				continue
+			}
+			if !matched || pipeline.BetterStepProgressMark(line.Signature, candidate, mark) {
+				mark = candidate
+				matched = true
+			}
 		}
 		status := mark.Status
-		if !ok || (status != "started" && status != "finished") {
+		if !matched || (status != "started" && status != "finished") {
 			status = "not_started"
 		}
 		totalSeconds += float64(line.Seconds)
@@ -538,16 +382,7 @@ func summarize(lines []pipeline.GrossLine, marks []pipeline.Progress, selected b
 	} else {
 		summary.Percent = roundedPercent(float64(summary.Finished), float64(summary.Total))
 	}
-	var obsolete []pipeline.Progress
-	if selected {
-		for i, mark := range marks {
-			if used[i] || (mark.Status == "not_started" && mark.Note == "") {
-				continue
-			}
-			obsolete = append(obsolete, mark)
-		}
-	}
-	return summary, views, obsolete
+	return summary, views
 }
 
 func (p page) queueLocationNames(ctx context.Context, tx pgx.Tx, projection *pipeline.JobProjection,
@@ -682,9 +517,6 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				v.Progress[job.ID] = progressSummary{Unavailable: true}
 				if selected {
 					v.PlanError = planErrorDiagnostic(layoutErr)
-					if v.Obsolete, err = loadObsoleteViews(ctx, tx, marks[job.ID]); err != nil {
-						return err
-					}
 				}
 				continue
 			}
@@ -731,12 +563,9 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				applyTargetScienceSummaries(v, gross.Science)
 			}
 		}
-		summary, lines, obsolete := summarize(stepLines, marks[job.ID], selected)
+		summary, lines := summarize(stepLines, marks[job.ID], selected)
 		v.Progress[job.ID] = summary
 		if selected {
-			if v.Obsolete, err = loadObsoleteViews(ctx, tx, obsolete); err != nil {
-				return err
-			}
 			applyLineSites(lines, gross.Steps)
 			names, groupIDs, err := loadLayoutNames(ctx, tx, gross)
 			if err != nil {

@@ -26,21 +26,21 @@ func TestSummarizeWeightsByWorkSeconds(t *testing.T) {
 	startedAt := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	finishedAt := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
 	lines := []pipeline.GrossLine{
-		grossLine("target:1", "slot:0", "sig-a", 92001, 12000),
-		grossLine("target:1", "slot:1", "sig-a", 92001, 6000),
-		grossLine("target:2", "slot:0", "sig-b", 92002, 12000),
+		grossLine("target:1", "step", "sig-a", 92001, 12000),
+		grossLine("target:2", "step", "sig-b", 92002, 6000),
+		grossLine("target:3", "step", "sig-c", 92003, 12000),
 	}
 	marks := []pipeline.Progress{
-		{StepKey: "target:1", LineKey: "slot:0", Signature: "sig-a", Status: "finished", Note: "delivered", StartedAt: &startedAt, FinishedAt: &finishedAt},
-		{StepKey: "target:2", LineKey: "slot:0", Signature: "sig-b", Status: "started", Note: "in oven"},
+		{StepKey: "target:1", LineKey: "step", Signature: "sig-a", Status: "finished", Note: "delivered", StartedAt: &startedAt, FinishedAt: &finishedAt},
+		{StepKey: "target:3", LineKey: "step", Signature: "sig-c", Status: "started", Note: "in oven"},
 	}
-	summary, views, obsolete := summarize(lines, marks, true)
+	summary, views := summarize(lines, marks, true)
 	// 12,000 of 30,000 seconds = 40%, not 1 of 3 lines = 33%.
 	if summary.Total != 3 || summary.Finished != 1 || summary.Started != 1 || summary.Percent != 40 || summary.Unavailable {
 		t.Fatalf("summary = %+v", summary)
 	}
-	if len(views) != 3 || len(obsolete) != 0 {
-		t.Fatalf("views=%d obsolete=%+v", len(views), obsolete)
+	if len(views) != 3 {
+		t.Fatalf("views=%d", len(views))
 	}
 	if views[0].Status != "finished" || views[0].Note != "delivered" || views[0].StartedAt == nil || views[0].FinishedAt == nil {
 		t.Fatalf("finished view = %+v", views[0])
@@ -55,16 +55,16 @@ func TestSummarizeWeightsByWorkSeconds(t *testing.T) {
 
 func TestSummarizeFallsBackToCountsOnlyWhenAllDurationsZero(t *testing.T) {
 	lines := []pipeline.GrossLine{
-		grossLine("target:1", "slot:0", "sig", 1, 0),
-		grossLine("target:1", "slot:1", "sig", 1, 0),
-		grossLine("target:1", "slot:2", "sig", 1, 0),
+		grossLine("target:1", "step", "sig", 1, 0),
+		grossLine("target:2", "step", "sig", 1, 0),
+		grossLine("target:3", "step", "sig", 1, 0),
 	}
 	marks := []pipeline.Progress{
-		progressMark("target:1", "slot:0", "sig", "finished", ""),
-		progressMark("target:1", "slot:1", "sig", "finished", ""),
-		progressMark("target:1", "slot:2", "sig", "started", ""),
+		progressMark("target:1", "step", "sig", "finished", ""),
+		progressMark("target:2", "step", "sig", "finished", ""),
+		progressMark("target:3", "step", "sig", "started", ""),
 	}
-	summary, _, _ := summarize(lines, marks, false)
+	summary, _ := summarize(lines, marks, false)
 	if summary.Total != 3 || summary.Finished != 2 || summary.Started != 1 || summary.Percent != 67 {
 		t.Fatalf("zero-duration summary = %+v", summary)
 	}
@@ -72,34 +72,34 @@ func TestSummarizeFallsBackToCountsOnlyWhenAllDurationsZero(t *testing.T) {
 	// One nonzero duration means seconds win; a finished zero-second line
 	// does not receive a count-based share of other work.
 	lines[2].Seconds = 10000
-	summary, _, _ = summarize(lines, marks, false)
+	summary, _ = summarize(lines, marks, false)
 	if summary.Percent != 0 {
 		t.Fatalf("mixed-duration summary = %+v, want 0 percent", summary)
 	}
 }
 
 func TestSummarizeUsesCountsWhenNoLines(t *testing.T) {
-	summary, views, obsolete := summarize(nil, []pipeline.Progress{
-		progressMark("target:1", "slot:0", "sig", "finished", "old"),
+	summary, views := summarize(nil, []pipeline.Progress{
+		progressMark("target:1", "step", "sig", "finished", "old"),
 	}, true)
 	if summary.Total != 0 || summary.Finished != 0 || summary.Percent != 0 || summary.Unavailable {
 		t.Fatalf("empty summary = %+v", summary)
 	}
-	if views != nil || len(obsolete) != 1 || obsolete[0].Note != "old" {
-		t.Fatalf("empty views=%+v obsolete=%+v", views, obsolete)
+	if views != nil {
+		t.Fatalf("empty views=%+v", views)
 	}
 }
 
-func TestSummarizeSignatureChangeKeepsOldMarkForReview(t *testing.T) {
+func TestSummarizeSignatureChangeIgnoresOldMark(t *testing.T) {
 	lines := []pipeline.GrossLine{
-		grossLine("target:1", "slot:0", "sig-new", 1, 6000),
-		grossLine("target:2", "slot:0", "sig-unchanged", 2, 6000),
+		grossLine("target:1", "step", "sig-new", 1, 6000),
+		grossLine("target:2", "step", "sig-unchanged", 2, 6000),
 	}
 	marks := []pipeline.Progress{
-		progressMark("target:1", "slot:0", "sig-old", "finished", "old mark"),
-		progressMark("target:2", "slot:0", "sig-unchanged", "finished", "kept"),
+		progressMark("target:1", "step", "sig-old", "finished", "old mark"),
+		progressMark("target:2", "step", "sig-unchanged", "finished", "kept"),
 	}
-	summary, views, obsolete := summarize(lines, marks, true)
+	summary, views := summarize(lines, marks, true)
 	if summary.Finished != 1 || summary.Total != 2 || summary.Percent != 50 {
 		t.Fatalf("summary = %+v", summary)
 	}
@@ -109,44 +109,37 @@ func TestSummarizeSignatureChangeKeepsOldMarkForReview(t *testing.T) {
 	if views[1].Status != "finished" || views[1].Note != "kept" {
 		t.Fatalf("unchanged line lost mark: %+v", views[1])
 	}
-	if len(obsolete) != 1 || obsolete[0].Signature != "sig-old" || obsolete[0].Status != "finished" || obsolete[0].Note != "old mark" {
-		t.Fatalf("obsolete = %+v", obsolete)
-	}
 
-	// Obsolete marks are not carried on the unselected-job summary path.
-	summary, views, obsolete = summarize(lines, marks, false)
-	if summary.Finished != 1 || views != nil || obsolete != nil {
-		t.Fatalf("unselected summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	summary, views = summarize(lines, marks, false)
+	if summary.Finished != 1 || views != nil {
+		t.Fatalf("unselected summary=%+v views=%+v", summary, views)
 	}
 }
 
 func TestSummarizeMatchesStableKeyNotPosition(t *testing.T) {
 	lines := []pipeline.GrossLine{
-		grossLine("target:1", "slot:0", "sig", 1, 6000),
-		grossLine("target:1", "slot:1", "sig", 1, 6000),
+		grossLine("target:1", "step", "sig", 1, 6000),
+		grossLine("target:2", "step", "sig", 2, 6000),
 	}
 	marks := []pipeline.Progress{
-		progressMark("target:1", "slot:1", "sig", "finished", ""),
-		progressMark("target:1", "slot:0", "sig", "not_started", "note only"),
+		progressMark("target:2", "step", "sig", "finished", ""),
+		progressMark("target:1", "step", "sig", "not_started", "note only"),
 	}
-	summary, views, obsolete := summarize(lines, marks, true)
+	summary, views := summarize(lines, marks, true)
 	if summary.Finished != 1 || summary.Started != 0 || summary.Percent != 50 {
 		t.Fatalf("summary = %+v", summary)
 	}
 	if views[0].Status != "not_started" || views[0].Note != "note only" || views[1].Status != "finished" {
 		t.Fatalf("views = %+v", views)
 	}
-	if len(obsolete) != 0 {
-		t.Fatalf("note-only mark treated as obsolete: %+v", obsolete)
-	}
 }
 
 func TestSummarizeNormalizesUnknownStatus(t *testing.T) {
-	lines := []pipeline.GrossLine{grossLine("target:1", "slot:0", "sig", 1, 6000)}
-	marks := []pipeline.Progress{progressMark("target:1", "slot:0", "sig", "", "partial")}
-	summary, views, obsolete := summarize(lines, marks, true)
-	if summary.Finished != 0 || summary.Started != 0 || summary.Percent != 0 || len(obsolete) != 0 {
-		t.Fatalf("summary=%+v obsolete=%+v", summary, obsolete)
+	lines := []pipeline.GrossLine{grossLine("target:1", "step", "sig", 1, 6000)}
+	marks := []pipeline.Progress{progressMark("target:1", "step", "sig", "", "partial")}
+	summary, views := summarize(lines, marks, true)
+	if summary.Finished != 0 || summary.Started != 0 || summary.Percent != 0 {
+		t.Fatalf("summary=%+v", summary)
 	}
 	if views[0].Status != "not_started" || views[0].Note != "partial" {
 		t.Fatalf("view = %+v", views[0])
@@ -175,12 +168,12 @@ func TestRoundedPercent(t *testing.T) {
 func TestSummarizeHandlesDurationsExceedingInt64Sum(t *testing.T) {
 	huge := int64(math.MaxInt64)
 	lines := []pipeline.GrossLine{
-		grossLine("target:1", "slot:0", "sig", 1, huge),
-		grossLine("target:1", "slot:1", "sig", 1, huge),
-		grossLine("target:1", "slot:2", "sig", 1, huge),
+		grossLine("target:1", "step", "sig", 1, huge),
+		grossLine("target:2", "step", "sig", 1, huge),
+		grossLine("target:3", "step", "sig", 1, huge),
 	}
-	marks := []pipeline.Progress{progressMark("target:1", "slot:0", "sig", "finished", "")}
-	summary, _, _ := summarize(lines, marks, false)
+	marks := []pipeline.Progress{progressMark("target:1", "step", "sig", "finished", "")}
+	summary, _ := summarize(lines, marks, false)
 	// Summing three MaxInt64 durations overflows int64, but the ratio remains 1/3.
 	if summary.Finished != 1 || summary.Total != 3 || summary.Percent != 33 {
 		t.Fatalf("huge-duration summary = %+v", summary)
@@ -193,89 +186,6 @@ func TestLineViewNumberIsOneBased(t *testing.T) {
 		if got := view.Number(); got != want {
 			t.Fatalf("Slot %d Number() = %d, want %d", slot, got, want)
 		}
-	}
-}
-
-func TestSignatureProductIDParsing(t *testing.T) {
-	for _, tc := range []struct {
-		signature string
-		want      int64
-	}{
-		{"gross:v1;root;product=587;recipe=blueprint:691", 587},
-		{"gross:v1;intermediate;product=93001;recipe=blueprint:91002", 93001},
-		{"legacy product=42;line=1", 42},
-		{"product=0", 0},
-		{"product=abc", 0},
-		{"sig-old", 0},
-		{"", 0},
-	} {
-		if got := signatureProductID(tc.signature); got != tc.want {
-			t.Fatalf("signatureProductID(%q) = %d, want %d", tc.signature, got, tc.want)
-		}
-	}
-	if id := stepProductID("intermediate:93001:blueprint:91002"); id != 93001 {
-		t.Fatalf("intermediate product ID = %d", id)
-	}
-	if id := stepProductID("target:12"); id != 0 {
-		t.Fatalf("target step produced product ID %d", id)
-	}
-}
-
-func TestProgressLabelIsReadableAndOneBased(t *testing.T) {
-	names := map[int64]string{587: "Rifter"}
-	for _, tc := range []struct {
-		name string
-		mark pipeline.Progress
-		want string
-	}{
-		{
-			"root mark with SDE name",
-			pipeline.Progress{StepKey: "target:42", LineKey: "slot:0", Signature: "gross:v1;root;product=587;recipe=blueprint:691"},
-			"Rifter line 1 of target 42",
-		},
-		{
-			"unknown product falls back to Type #id",
-			pipeline.Progress{StepKey: "target:7", LineKey: "slot:2", Signature: "gross:v1;root;product=999;recipe=blueprint:691"},
-			"Type #999 line 3 of target 7",
-		},
-		{
-			"intermediate mark has no target",
-			pipeline.Progress{StepKey: "intermediate:587:blueprint:691", LineKey: "slot:4", Signature: "gross:v1;intermediate;product=587;recipe=blueprint:691"},
-			"Rifter line 5",
-		},
-		{
-			"legacy signature falls back to intermediate step product",
-			pipeline.Progress{StepKey: "intermediate:587:blueprint:691", LineKey: "slot:0", Signature: "legacy"},
-			"Rifter line 1",
-		},
-		{
-			"legacy root mark keeps target and line",
-			pipeline.Progress{StepKey: "target:12", LineKey: "slot:1", Signature: "sig-old"},
-			"line 2 of target 12",
-		},
-		{
-			"legacy mark without keys is generic",
-			pipeline.Progress{StepKey: "step", LineKey: "line", Signature: "sig-old"},
-			"Saved line",
-		},
-		{
-			"legacy line prefix",
-			pipeline.Progress{StepKey: "target:3", LineKey: "line:9", Signature: "product=587"},
-			"Rifter line 10 of target 3",
-		},
-	} {
-		if got := progressLabel(tc.mark, names); got != tc.want {
-			t.Fatalf("%s: progressLabel = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestObsoleteViewKeepsCurrentFields(t *testing.T) {
-	mark := pipeline.Progress{StepKey: "target:1", LineKey: "slot:0", Signature: "product=587", Status: "finished", Note: "n"}
-	view := obsoleteView{Progress: mark, Label: progressLabel(mark, nil)}
-	if view.Label != "Type #587 line 1 of target 1" || view.StepKey != mark.StepKey || view.LineKey != mark.LineKey ||
-		view.Signature != mark.Signature || view.Status != mark.Status || view.Note != mark.Note {
-		t.Fatalf("obsolete view = %+v", view)
 	}
 }
 
@@ -413,12 +323,9 @@ func TestSummarizeRecognisesLegacyQuantityMarksAndResolvesMultipleRuns(t *testin
 		{StepKey: "intermediate:93001:blueprint:91002", LineKey: "step", Signature: childSig + ";runs_total=3", Status: "finished", StartedAt: &t1, FinishedAt: &t2, UpdatedAt: t1},
 		{StepKey: "intermediate:93001:blueprint:91002", LineKey: "step", Signature: childSig + ";runs_total=8", Status: "started", StartedAt: &t3, UpdatedAt: t3},
 	}
-	summary, views, obsolete := summarize(lines, marks, true)
+	summary, views := summarize(lines, marks, true)
 	if summary.Total != 2 || summary.Finished != 1 || summary.Started != 1 || summary.Percent != 50 {
 		t.Fatalf("legacy quantity summary = %+v", summary)
-	}
-	if len(obsolete) != 0 {
-		t.Fatalf("legacy quantity marks went to review: %+v", obsolete)
 	}
 	if views[0].Status != "finished" || views[0].Signature != rootSig || views[0].StartedAt == nil ||
 		!views[0].StartedAt.Equal(t1) || views[0].FinishedAt == nil || !views[0].FinishedAt.Equal(t2) {
@@ -429,39 +336,38 @@ func TestSummarizeRecognisesLegacyQuantityMarksAndResolvesMultipleRuns(t *testin
 		t.Fatalf("intermediate view did not resolve to newest legacy run signature: %+v", views[1])
 	}
 
-	// An exact current mark wins over legacy quantity rows and consumes them,
-	// while a reset shadow hides legacy finished history without review.
+	// An exact current mark wins over legacy quantity rows,
+	// while a reset shadow hides legacy finished history.
 	exact := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig, Status: "finished", UpdatedAt: t1}
 	legacy := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig + ";runs_total=2", Status: "started", StartedAt: &t3, UpdatedAt: t3}
-	summary, views, obsolete = summarize(lines[:1], []pipeline.Progress{exact, legacy}, true)
-	if summary.Finished != 1 || summary.Started != 0 || views[0].Status != "finished" || len(obsolete) != 0 {
-		t.Fatalf("exact mark did not win or legacy was reviewed: summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	summary, views = summarize(lines[:1], []pipeline.Progress{exact, legacy}, true)
+	if summary.Finished != 1 || summary.Started != 0 || views[0].Status != "finished" {
+		t.Fatalf("exact mark did not win: summary=%+v views=%+v", summary, views)
 	}
 	shadow := pipeline.Progress{StepKey: "target:1", LineKey: "step", Signature: rootSig, Status: "not_started", UpdatedAt: t1}
-	summary, views, obsolete = summarize(lines[:1], []pipeline.Progress{shadow, legacy}, true)
-	if summary.Finished != 0 || summary.Started != 0 || views[0].Status != "not_started" || len(obsolete) != 0 {
-		t.Fatalf("reset shadow failed to hide legacy: summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	summary, views = summarize(lines[:1], []pipeline.Progress{shadow, legacy}, true)
+	if summary.Finished != 0 || summary.Started != 0 || views[0].Status != "not_started" {
+		t.Fatalf("reset shadow failed to hide legacy: summary=%+v views=%+v", summary, views)
 	}
 
-	// A meaningful definition change still goes to review even when only the
-	// quantity token is stripped.
+	// A meaningful definition change still does not match a legacy quantity row.
 	changed := "gross:v1;root;product=587;recipe=blueprint:691;per_run=1;me=11;te=20;factor=90/100;decryptor=34201"
-	_, views, obsolete = summarize([]pipeline.GrossLine{
+	_, views = summarize([]pipeline.GrossLine{
 		{StepKey: "target:1", LineKey: "step", Signature: changed, ProductID: 587, TargetID: 1, Runs: 5, Output: 5, Seconds: 6000},
 	}, []pipeline.Progress{{StepKey: "target:1", LineKey: "step", Signature: rootSig + ";runs_total=2", Status: "finished", UpdatedAt: t2}}, true)
-	if views[0].Status != "not_started" || len(obsolete) != 1 {
-		t.Fatalf("definition change matched legacy quantity: views=%+v obsolete=%+v", views, obsolete)
+	if views[0].Status != "not_started" || views[0].Note != "" {
+		t.Fatalf("definition change matched legacy quantity: views=%+v", views)
 	}
 
 	// Count fallback still counts a legacy quantity mark when all durations are zero.
 	zeroLines := []pipeline.GrossLine{{StepKey: "target:1", LineKey: "step", Signature: rootSig, ProductID: 587, TargetID: 1, Runs: 5, Output: 5, Seconds: 0}}
-	summary, _, obsolete = summarize(zeroLines, marks[:1], false)
-	if summary.Finished != 1 || summary.Total != 1 || summary.Percent != 100 || len(obsolete) != 0 {
-		t.Fatalf("zero-duration legacy count summary = %+v obsolete=%+v", summary, obsolete)
+	summary, _ = summarize(zeroLines, marks[:1], false)
+	if summary.Finished != 1 || summary.Total != 1 || summary.Percent != 100 {
+		t.Fatalf("zero-duration legacy count summary = %+v", summary)
 	}
 }
 
-func TestSummarizeUsesStepRowsAndKeepsSlotMarksHistorical(t *testing.T) {
+func TestSummarizeUsesStepRowsAndIgnoresSlotHistory(t *testing.T) {
 	stepLines := []pipeline.GrossLine{{
 		StepKey: "target:1", LineKey: "step", Signature: "step-sig", ProductID: 587,
 		Runs: 50, Output: 50, Seconds: 30000,
@@ -471,22 +377,17 @@ func TestSummarizeUsesStepRowsAndKeepsSlotMarksHistorical(t *testing.T) {
 		{StepKey: "target:1", LineKey: "slot:0", Signature: "step-sig", Status: "finished", Note: "old slot"},
 		{StepKey: "target:1", LineKey: "slot:1", Signature: "step-sig", Status: "started", Note: "old slot two"},
 	}
-	summary, views, obsolete := summarize(stepLines, marks, true)
+	summary, views := summarize(stepLines, marks, true)
 	if summary.Total != 1 || summary.Finished != 1 || summary.Started != 0 || summary.Percent != 100 {
 		t.Fatalf("step summary = %+v", summary)
 	}
 	if len(views) != 1 || views[0].LineKey != "step" || views[0].Status != "finished" || views[0].Note != "step note" {
 		t.Fatalf("step views = %+v", views)
 	}
-	if len(obsolete) != 2 || obsolete[0].LineKey != "slot:0" || obsolete[1].LineKey != "slot:1" ||
-		obsolete[0].Note != "old slot" || obsolete[1].Note != "old slot two" {
-		t.Fatalf("historical slot marks = %+v", obsolete)
-	}
-	// A slot mark alone never transfers to the step identity.
-	summary, views, obsolete = summarize(stepLines, marks[1:2], true)
-	if summary.Finished != 0 || views[0].Status != "not_started" || views[0].Note != "" ||
-		len(obsolete) != 1 || obsolete[0].LineKey != "slot:0" {
-		t.Fatalf("transferred slot mark: summary=%+v views=%+v obsolete=%+v", summary, views, obsolete)
+	// A slot mark alone never transfers to the step identity or its note.
+	summary, views = summarize(stepLines, marks[1:2], true)
+	if summary.Finished != 0 || views[0].Status != "not_started" || views[0].Note != "" {
+		t.Fatalf("transferred slot mark: summary=%+v views=%+v", summary, views)
 	}
 }
 

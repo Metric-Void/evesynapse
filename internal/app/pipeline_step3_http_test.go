@@ -438,8 +438,9 @@ func TestPipelineStep3HTTPPlanManualAndQueue(t *testing.T) {
 		t.Fatal("stale reorder lost the newer update")
 	}
 
-	// Editing the definition retains the unchanged step mark and sends the old
-	// step mark to review; the replacement step records its own state.
+	// Editing the definition retains the unchanged step mark, leaves the old
+	// step mark stored without a review section, and the replacement step
+	// records its own state.
 	oldParallel := step3LinesForTarget(t, step3JobPage(t, app, sessionOne, jobTwo), targetParallel)[0]
 	rev, jobs = step3State(t, app, userID)
 	jobTwoData := step3Job(t, jobs, jobTwo)
@@ -462,14 +463,10 @@ func TestPipelineStep3HTTPPlanManualAndQueue(t *testing.T) {
 		t.Fatalf("replacement step credited or reused old signature: %+v", replacement)
 	}
 	step3Progress(t, pageTwo, 1, 2, 50, 0)
-	i := strings.Index(pageTwo, "Marks needing review")
-	if i < 0 {
-		t.Fatal("obsolete mark review section missing")
-	}
-	end := strings.Index(pageTwo[i:], "</div>")
-	review := step3Text(pageTwo[i : i+end])
-	if !strings.Contains(review, "Finished") || !strings.Contains(review, "Rifter") || !strings.Contains(review, fmt.Sprintf("target %d", targetParallel)) {
-		t.Fatalf("obsolete mark review = %q", review)
+	for _, absent := range []string{"Marks needing review", "Progress marks needing review", `class="pipeline-review"`} {
+		if strings.Contains(pageTwo, absent) {
+			t.Fatalf("obsolete mark review is permanently absent; found %q", absent)
+		}
 	}
 	// Delete cascades targets and marks.
 	rev, _ = step3State(t, app, userID)

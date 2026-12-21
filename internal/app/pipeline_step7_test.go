@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -1354,6 +1355,148 @@ func TestPipelineStep7RootUnrefinedRouteAndProgress(t *testing.T) {
 	}
 	if calls := transport.calls.Load(); calls != 0 {
 		t.Fatalf("root unrefined pages made %d outbound ESI calls", calls)
+	}
+}
+
+func TestPipelineStep7LegacyUnrefinedMarksOnNormalRouteHTTP(t *testing.T) {
+	app, transport, ownerID, _, cookie := step7SetupRouted(t)
+	jobID := step6CreateJob(t, app, cookie, ownerID, 1, "Step7 T2s legacy unrefined marks", pipeline.Target{
+		ProductID: 17769, RecipeKind: "reaction", RecipeID: 46173, RunsPerLine: 1, Lines: 1,
+	})
+	rawLayout := step7Layout(t, app, ownerID, jobID)
+	rawStep := step7RequireStep(t, rawLayout, 17769, true)
+	if rawStep.RecipeID != 46201 || rawStep.Unrefined == nil || rawStep.Unrefined.ScrapYield != 0.55 {
+		t.Fatalf("raw layout step = %+v unrefined=%+v", rawStep, rawStep.Unrefined)
+	}
+	rawLines := pipeline.StepProgressLines(rawLayout.Lines)
+	if len(rawLines) != 1 || rawLines[0].StepKey != rawStep.Key || rawLines[0].LineKey != "step" ||
+		!strings.Contains(rawLines[0].Signature, ";route=unrefined:reaction:46201;yield=0.55") ||
+		strings.Contains(rawLines[0].Signature, "runs_total") {
+		t.Fatalf("raw step line = %+v", rawLines)
+	}
+	rawLine := rawLines[0]
+
+	type legacyRow struct {
+		signature                  string
+		started, finished, updated time.Time
+	}
+	t0 := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Hour)
+	legacyRows := []legacyRow{
+		{signature: rawLine.Signature + ";runs_total=1448", started: t0, finished: t0.Add(30 * time.Minute), updated: t0.Add(30 * time.Minute)},
+		{signature: rawLine.Signature + ";runs_total=1626", started: t1, finished: t1.Add(30 * time.Minute), updated: t1.Add(30 * time.Minute)},
+	}
+	ctx := context.Background()
+	for _, legacy := range legacyRows {
+		if _, err := app.pool.Exec(ctx, `INSERT INTO pipeline_line_progress
+			(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
+			VALUES($1,$2,'step',$3,'finished','legacy unrefined mark',$4,$5,$6)`,
+			jobID, rawLine.StepKey, legacy.signature, legacy.started, legacy.finished, legacy.updated); err != nil {
+			t.Fatalf("seed legacy unrefined mark %q: %v", legacy.signature, err)
+		}
+	}
+	wantNoReview := func(label, body string) {
+		t.Helper()
+		for _, absent := range []string{"Marks needing review", "Progress marks needing review", `class="pipeline-review"`} {
+			if strings.Contains(body, absent) {
+				t.Fatalf("%s: obsolete mark review is permanently absent; found %q", label, absent)
+			}
+		}
+	}
+	wantLegacyPreserved := func(label string) {
+		t.Helper()
+		marks := readPipelineProgress(t, app, ownerID)[jobID]
+		if len(marks) != 2 {
+			t.Fatalf("%s: progress rows = %d, want 2: %+v", label, len(marks), marks)
+		}
+		for _, legacy := range legacyRows {
+			mark, ok := findProgress(marks, rawLine.StepKey, "step", legacy.signature)
+			if !ok || mark.Status != "finished" || mark.Note != "legacy unrefined mark" ||
+				mark.StartedAt == nil || !mark.StartedAt.Equal(legacy.started) ||
+				mark.FinishedAt == nil || !mark.FinishedAt.Equal(legacy.finished) ||
+				!mark.UpdatedAt.Equal(legacy.updated) {
+				t.Fatalf("%s: legacy mark %q changed: %+v ok=%v", label, legacy.signature, mark, ok)
+			}
+		}
+	}
+
+	stable := step7CaptureJob(t, app, ownerID, jobID)
+	code, body := postForm(t, app, cookie, "/industry/unrefined-reactions/", step7RouteForm(t, app, nil))
+	if code != http.StatusSeeOther {
+		t.Fatalf("switch to normal route: status %d body %s", code, body)
+	}
+	step7RequireJobUnchanged(t, app, ownerID, stable)
+	normalLayout := step7Layout(t, app, ownerID, jobID)
+	normalStep := step7RequireStep(t, normalLayout, 17769, true)
+	if normalStep.RecipeID != 46173 || normalStep.Unrefined != nil {
+		t.Fatalf("normal layout step = %+v unrefined=%+v", normalStep, normalStep.Unrefined)
+	}
+	normalLines := pipeline.StepProgressLines(normalLayout.Lines)
+	if len(normalLines) != 1 || normalLines[0].StepKey != rawLine.StepKey || normalLines[0].Signature == rawLine.Signature {
+		t.Fatalf("normal step line = %+v, raw = %+v", normalLines, rawLine)
+	}
+	normalLine := normalLines[0]
+	for _, legacy := range legacyRows {
+		if pipeline.StepSignatureMatches(normalLine.Signature, legacy.signature) {
+			t.Fatalf("normal definition matched legacy unrefined mark %q", legacy.signature)
+		}
+	}
+	planPath := fmt.Sprintf("/industry/pipelines/?job=%d&view=plan", jobID)
+	plan := step4HTTPGet(t, app, cookie, planPath)
+	lines := step3Lines(t, plan)
+	if len(lines) != 1 || lines[0].Status != "not_started" ||
+		lines[0].Values.Get("step_key") != normalLine.StepKey ||
+		lines[0].Values.Get("signature") != normalLine.Signature {
+		t.Fatalf("normal Plan lines = %+v", lines)
+	}
+	step3Progress(t, plan, 0, 1, 0, 0)
+	wantNoReview("normal route Plan", plan)
+	step7RequireJobUnchanged(t, app, ownerID, stable)
+	wantLegacyPreserved("normal route Plan")
+	if marks := readPipelineProgress(t, app, ownerID)[jobID]; len(marks) != 2 {
+		t.Fatalf("normal route wrote progress: %+v", marks)
+	}
+
+	// Reverting the same route and 55% yield restores the matching unrefined
+	// definition without rewriting or duplicating the legacy rows.
+	code, body = postForm(t, app, cookie, "/industry/unrefined-reactions/", step7RouteForm(t, app, map[int64]bool{17769: true}))
+	if code != http.StatusSeeOther {
+		t.Fatalf("restore raw route: status %d body %s", code, body)
+	}
+	step7RequireJobUnchanged(t, app, ownerID, stable)
+	restoredLayout := step7Layout(t, app, ownerID, jobID)
+	restoredStep := step7RequireStep(t, restoredLayout, 17769, true)
+	if restoredStep.RecipeID != 46201 || restoredStep.Unrefined == nil || restoredStep.Unrefined.ScrapYield != 0.55 {
+		t.Fatalf("restored raw step = %+v unrefined=%+v", restoredStep, restoredStep.Unrefined)
+	}
+	restoredLines := pipeline.StepProgressLines(restoredLayout.Lines)
+	if len(restoredLines) != 1 || restoredLines[0].Signature != rawLine.Signature {
+		t.Fatalf("restored raw line = %+v, want %+v", restoredLines, rawLine)
+	}
+	restoredPlan := step4HTTPGet(t, app, cookie, planPath)
+	restoredPlanLines := step3Lines(t, restoredPlan)
+	if len(restoredPlanLines) != 1 || restoredPlanLines[0].Status != "finished" {
+		t.Fatalf("restored raw Plan lines = %+v", restoredPlanLines)
+	}
+	step3Progress(t, restoredPlan, 1, 1, 100, 0)
+	wantNoReview("restored raw Plan", restoredPlan)
+	wantLegacyPreserved("restored raw Plan")
+	step7RequireJobUnchanged(t, app, ownerID, stable)
+
+	code, body = postForm(t, app, cookie, "/industry/unrefined-reactions/", step7RouteForm(t, app, nil))
+	if code != http.StatusSeeOther {
+		t.Fatalf("switch to normal route again: status %d body %s", code, body)
+	}
+	step7RequireJobUnchanged(t, app, ownerID, stable)
+	normalAgain := step3Lines(t, step4HTTPGet(t, app, cookie, planPath))
+	if len(normalAgain) != 1 || normalAgain[0].Status != "not_started" ||
+		normalAgain[0].Values.Get("signature") != normalLine.Signature {
+		t.Fatalf("normal Plan lines after restore = %+v", normalAgain)
+	}
+	wantNoReview("normal route Plan after restore", step4HTTPGet(t, app, cookie, planPath))
+	wantLegacyPreserved("normal route Plan after restore")
+	if calls := transport.calls.Load(); calls != 0 {
+		t.Fatalf("legacy unrefined pages made %d outbound ESI calls", calls)
 	}
 }
 

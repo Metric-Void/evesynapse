@@ -10,8 +10,8 @@ import (
 )
 
 // Progress is one manually recorded line state. Signature identifies the
-// gross layout definition the mark belongs to; obsolete signatures are kept
-// for review rather than moved to a changed line.
+// gross layout definition the mark belongs to; older signatures remain
+// preserved history and are not moved to a changed line.
 type Progress struct {
 	StepKey    string
 	LineKey    string
