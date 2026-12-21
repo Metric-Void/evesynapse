@@ -497,3 +497,75 @@ func TestPlanEngineCapSurplusAndCyclePath(t *testing.T) {
 		t.Fatalf("cycle error = %v", err)
 	}
 }
+
+func TestPlanEngineRecordsConsumerInputPerLineQuantities(t *testing.T) {
+	// Two root lines each round 5 x 0.9 up to 5, so the consumer input is
+	// 5 + 5, not 2 x 5 rounded once. The recorded arithmetic must match.
+	twoLinesRoot := testPlanConfig(100, 1001, 1, []Ingredient{{200, 5}}, 10, 0, 1, 10, testPlanSite(0, 1, 1))
+	layout, err := expandPlanGraph(planGraphInput{
+		Roots: []planRoot{{TargetID: 1, RunsPerLine: 1, Lines: 2, Config: twoLinesRoot}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var twoLinesEdge pipelineEdgeView
+	for _, edge := range layout.Edges {
+		if edge.ConsumerKey == "target:1" && edge.ProductID == 200 {
+			twoLinesEdge = pipelineEdgeView{quantity: edge.Quantity, lines: edge.LineQuantities}
+		}
+	}
+	if twoLinesEdge.quantity != 10 || !reflect.DeepEqual(twoLinesEdge.lines, []int64{5, 5}) {
+		t.Fatalf("two-line root edge = %+v, want 10 from [5 5]", twoLinesEdge)
+	}
+
+	oneLineRoot := testPlanConfig(100, 1001, 1, []Ingredient{{200, 5}}, 10, 0, 2, 10, testPlanSite(0, 1, 1))
+	layout, err = expandPlanGraph(planGraphInput{
+		Roots: []planRoot{{TargetID: 1, RunsPerLine: 2, Lines: 1, Config: oneLineRoot}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawEdge pipelineEdgeView
+	for _, edge := range layout.Edges {
+		if edge.ConsumerKey == "target:1" && edge.ProductID == 200 {
+			rawEdge = pipelineEdgeView{quantity: edge.Quantity, lines: edge.LineQuantities}
+		}
+	}
+	if rawEdge.quantity != 9 || !reflect.DeepEqual(rawEdge.lines, []int64{9}) {
+		t.Fatalf("one-line root edge = %+v, want 9 from [9]", rawEdge)
+	}
+
+	// Intermediate consumers record the same actual per-line rounding.
+	root := testPlanConfig(100, 1001, 1, []Ingredient{{200, 5}}, 10, 0, 1, 10, testPlanSite(0, 1, 1))
+	child := testPlanConfig(200, 2001, 10, []Ingredient{{300, 5}}, 10, 0, 1, 50, testPlanSite(0, 1, 1))
+	layout, err = expandPlanGraph(planGraphInput{
+		Roots:               []planRoot{{TargetID: 1, RunsPerLine: 1, Lines: 3, Config: root}},
+		ResolveIntermediate: mapIntermediate(map[int64]planConfig{200: child}, map[int64]string{200: "default"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var childKey string
+	for _, step := range layout.Steps {
+		if step.ProductID == 200 && !step.Root {
+			childKey = step.Key
+		}
+	}
+	if childKey == "" {
+		t.Fatal("made child step missing")
+	}
+	var childRawEdge pipelineEdgeView
+	for _, edge := range layout.Edges {
+		if edge.ConsumerKey == childKey && edge.ProductID == 300 {
+			childRawEdge = pipelineEdgeView{quantity: edge.Quantity, lines: edge.LineQuantities}
+		}
+	}
+	if childRawEdge.quantity != 10 || !reflect.DeepEqual(childRawEdge.lines, []int64{5, 5}) {
+		t.Fatalf("intermediate raw edge = %+v, want 10 from [5 5]", childRawEdge)
+	}
+}
+
+type pipelineEdgeView struct {
+	quantity int64
+	lines    []int64
+}

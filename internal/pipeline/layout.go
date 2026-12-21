@@ -67,6 +67,10 @@ type Edge struct {
 	Quantity      int64
 	DestinationID int64
 	Science       bool
+	// LineQuantities are the consumer step's actual per-line rounded input
+	// quantities summed into Quantity, in that step's line order. They are
+	// omitted for science edges and for synthetic fixtures without line data.
+	LineQuantities []int64
 }
 
 // GrossLine is one addressable gross production line. Output is the line's

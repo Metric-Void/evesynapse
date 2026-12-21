@@ -73,13 +73,14 @@ type planProfileResult struct {
 }
 
 type planConsumption struct {
-	ConsumerKey   string
-	ProductID     int64
-	Quantity      int64
-	DestinationID int64
-	TargetIDs     []int64
-	BranchKey     string
-	Made          bool
+	ConsumerKey    string
+	ProductID      int64
+	Quantity       int64
+	LineQuantities []int64
+	DestinationID  int64
+	TargetIDs      []int64
+	BranchKey      string
+	Made           bool
 }
 
 type demandGroupKey struct {
@@ -660,28 +661,48 @@ func unrefinedLineOutputs(raw *UnrefinedRecipe, perLineRuns []int64, batch Unref
 }
 
 func unrefinedInputTotals(cfg planConfig, perLineRuns []int64) (map[int64]int64, error) {
+	totals, _, err := unrefinedInputTotalsAndLines(cfg, perLineRuns)
+	return totals, err
+}
+
+func unrefinedInputTotalsAndLines(cfg planConfig, perLineRuns []int64) (map[int64]int64, map[int64][]int64, error) {
 	totals := make(map[int64]int64)
+	lines := make(map[int64][]int64)
 	inputs := append([]Ingredient(nil), cfg.Recipe.Inputs...)
 	sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
 	for _, ingredient := range inputs {
 		var total int64
-		for _, runs := range perLineRuns {
+		perLine := lines[ingredient.TypeID]
+		for lineIndex, runs := range perLineRuns {
 			qty, err := lineMaterial(cfg, ingredient.Quantity, runs)
 			if err != nil {
-				return nil, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
+				return nil, nil, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
 			}
 			total, err = checkedAdd(total, qty)
 			if err != nil {
-				return nil, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
+				return nil, nil, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
 			}
+			if len(perLine) == 0 {
+				perLine = make([]int64, len(perLineRuns))
+			}
+			if lineIndex < len(perLine) {
+				merged, err := checkedAdd(perLine[lineIndex], qty)
+				if err != nil {
+					return nil, nil, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
+				}
+				perLine[lineIndex] = merged
+			}
+		}
+		if len(perLine) > 0 {
+			lines[ingredient.TypeID] = perLine
 		}
 		merged, err := checkedAdd(totals[ingredient.TypeID], total)
 		if err != nil {
-			return nil, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
+			return nil, nil, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
 		}
 		totals[ingredient.TypeID] = merged
 	}
-	return totals, nil
+	return totals, lines, nil
 }
 
 func splitRunsByCap(totalRuns, capRuns int64) ([]int64, error) {
@@ -1027,7 +1048,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			steps = append(steps, step)
 			policy.setConfig(stepKey, cfg)
 			policy.setStat(stepKey, allocSummary, batch.Runs, batch.Output, int64(len(perLineRuns)), perLineRuns)
-			inputTotals, err := unrefinedInputTotals(cfg, perLineRuns)
+			inputTotals, inputLines, err := unrefinedInputTotalsAndLines(cfg, perLineRuns)
 			if err != nil {
 				return Layout{}, err
 			}
@@ -1042,12 +1063,13 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					return Layout{}, err
 				}
 				record := planConsumption{
-					ConsumerKey:   stepKey,
-					ProductID:     inputID,
-					Quantity:      inputTotals[inputID],
-					DestinationID: site.ID,
-					TargetIDs:     []int64{root.TargetID},
-					Made:          profile.Made,
+					ConsumerKey:    stepKey,
+					ProductID:      inputID,
+					Quantity:       inputTotals[inputID],
+					LineQuantities: append([]int64(nil), inputLines[inputID]...),
+					DestinationID:  site.ID,
+					TargetIDs:      []int64{root.TargetID},
+					Made:           profile.Made,
 				}
 				if profile.Made {
 					record.BranchKey = profile.Hash
@@ -1167,6 +1189,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 		sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
 		for _, ingredient := range inputs {
 			var quantity int64
+			lineQuantities := make([]int64, 0, len(perLineRuns))
 			for _, lineRuns := range perLineRuns {
 				qty, err := lineMaterial(cfg, ingredient.Quantity, lineRuns)
 				if err != nil {
@@ -1176,18 +1199,20 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				if err != nil {
 					return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
 				}
+				lineQuantities = append(lineQuantities, qty)
 			}
 			profile, err := resolver.profile(root.TargetID, ingredient.TypeID)
 			if err != nil {
 				return Layout{}, err
 			}
 			record := planConsumption{
-				ConsumerKey:   stepKey,
-				ProductID:     ingredient.TypeID,
-				Quantity:      quantity,
-				DestinationID: site.ID,
-				TargetIDs:     []int64{root.TargetID},
-				Made:          profile.Made,
+				ConsumerKey:    stepKey,
+				ProductID:      ingredient.TypeID,
+				Quantity:       quantity,
+				LineQuantities: lineQuantities,
+				DestinationID:  site.ID,
+				TargetIDs:      []int64{root.TargetID},
+				Made:           profile.Made,
 			}
 			if profile.Made {
 				record.BranchKey = profile.Hash
@@ -1403,6 +1428,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				Unrefined:       unrefined,
 			}
 			inputTotals := make(map[int64]int64)
+			inputLines := make(map[int64][]int64)
 			var secondsTotal int64
 			slot := int64(0)
 			for lineIndex, lineRuns := range perLineRuns {
@@ -1445,6 +1471,16 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 						return Layout{}, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
 					}
 					inputTotals[ingredient.TypeID] = total
+					perLine := inputLines[ingredient.TypeID]
+					if len(perLine) == 0 {
+						perLine = make([]int64, len(perLineRuns))
+						inputLines[ingredient.TypeID] = perLine
+					}
+					merged, err := checkedAdd(perLine[lineIndex], qty)
+					if err != nil {
+						return Layout{}, fmt.Errorf("material demand overflow for %d", ingredient.TypeID)
+					}
+					perLine[lineIndex] = merged
 				}
 				slot++
 			}
@@ -1463,12 +1499,13 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					return Layout{}, err
 				}
 				record := planConsumption{
-					ConsumerKey:   stepKey,
-					ProductID:     inputID,
-					Quantity:      inputTotals[inputID],
-					DestinationID: site.ID,
-					TargetIDs:     targets,
-					Made:          profile.Made,
+					ConsumerKey:    stepKey,
+					ProductID:      inputID,
+					Quantity:       inputTotals[inputID],
+					LineQuantities: append([]int64(nil), inputLines[inputID]...),
+					DestinationID:  site.ID,
+					TargetIDs:      targets,
+					Made:           profile.Made,
 				}
 				if profile.Made {
 					record.BranchKey = profile.Hash
@@ -1605,11 +1642,12 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			producerKey = mapStepKey(producerKey)
 		}
 		edges = append(edges, Edge{
-			ConsumerKey:   mapStepKey(record.ConsumerKey),
-			ProducerKey:   producerKey,
-			ProductID:     record.ProductID,
-			Quantity:      record.Quantity,
-			DestinationID: record.DestinationID,
+			ConsumerKey:    mapStepKey(record.ConsumerKey),
+			ProducerKey:    producerKey,
+			ProductID:      record.ProductID,
+			Quantity:       record.Quantity,
+			DestinationID:  record.DestinationID,
+			LineQuantities: append([]int64(nil), record.LineQuantities...),
 		})
 		row := rowFor(record.ProductID)
 		intermediate, err := checkedAdd(row.Intermediate, record.Quantity)
