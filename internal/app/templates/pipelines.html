@@ -424,20 +424,7 @@
                 <div class="l-stat"><span class="l-stat-label">Running</span><span class="l-stat-value">{{.Started}}</span><span class="l-stat-sub">started, not finished</span></div>
               </div>
             {{end}}
-            {{if or .Science.T2 .Science.T3}}
-            <section class="pipeline-science" aria-label="Science estimates">
-              <h4 class="pipeline-sub-head">Science</h4>
-              <p class="muted">Estimates, not plan lines: nothing here is started, finished or reset, and none of it counts toward progress. Average figures use the probability; whole-attempt figures are what to prepare.</p>
-              {{with .Science.T2}}<details class="pipeline-science-group" data-pipeline-disclosure="science:t2">
-                <summary><span class="pipeline-group-name">Invention (T2)</span><span class="pipeline-group-count">{{len .}} {{if eq (len .) 1}}blueprint{{else}}blueprints{{end}}</span></summary>
-                <ol class="pipeline-science-rows">{{range .}}{{template "pipeline-science-row" .}}{{end}}</ol>
-              </details>{{end}}
-              {{with .Science.T3}}<details class="pipeline-science-group" data-pipeline-disclosure="science:t3">
-                <summary><span class="pipeline-group-name">Archaeology (T3)</span><span class="pipeline-group-count">{{len .}} {{if eq (len .) 1}}blueprint{{else}}blueprints{{end}}</span></summary>
-                <ol class="pipeline-science-rows">{{range .}}{{template "pipeline-science-row" .}}{{end}}</ol>
-              </details>{{end}}
-            </section>
-            {{end}}
+            {{template "pipeline-invention-ops" .}}
             {{if .LineGroups}}
             {{template "pipeline-plan-lines" .}}
             <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No plan steps match this filter.</p>
@@ -598,6 +585,65 @@
     </section>
   </div>
 </div>
+{{end}}
+
+{{/* One copy-only or blocked science row that has no manual invention
+     operation: it stays visible on the Plan without repeating any tracked
+     operation. Complete cost and input estimates live in the Breakdown. */}}
+{{define "pipeline-plan-copy-row"}}
+<tr class="pipeline-line pipeline-invention-copy" data-pipeline-line-state="existing" data-search="{{.Name}} {{.Mode}} {{.Warning}} copies on hand existing science">
+  <td>{{if .ProductID}}<img src="https://images.evetech.net/types/{{.ProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{end}}<span class="pipeline-line-name">{{.Name}}</span><small>Nothing is invented{{if .Warning}} · <span class="pipeline-blocker">{{.Warning}}</span>{{end}}</small></td>
+  <td class="pipeline-line-runs"><span class="muted">—</span></td>
+  <td class="pipeline-line-runs">{{if .RequiredCopies}}{{battleNum .RequiredCopies}} {{if eq .RequiredCopies 1}}copy{{else}}copies{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="pipeline-line-runs">{{if .RunsPerCopy}}{{battleNum .RunsPerCopy}} {{if eq .RunsPerCopy 1}}run{{else}}runs{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="pipeline-line-time"><span class="muted">—</span></td>
+  <td class="pipeline-line-status"><span class="pipeline-status">Copies on hand</span></td>
+  <td class="pipeline-line-progress"><a class="pipeline-science-edit" href="#pipeline-targets" data-science-edit data-step-key="{{.StepKey}}" data-product="{{.ProductID}}" data-recipe="{{.RecipeID}}">Change this</a></td>
+</tr>
+{{end}}
+
+{{/* Invention operations: one ordinary Plan-style group, visible by default,
+     with manual Start, Pause, Resume, Finish and Reset independent of ESI.
+     Each button posts invention_status with the desired status. Non-operation
+     science rows (copies on hand or blocked copy rows) share the group without
+     repeating any operation, and a small link leads to full Breakdown science. */}}
+{{define "pipeline-invention-ops"}}
+{{$hasCopies := false}}{{range .Science.T2}}{{if eq .Mode "existing"}}{{$hasCopies = true}}{{end}}{{end}}{{range .Science.T3}}{{if eq .Mode "existing"}}{{$hasCopies = true}}{{end}}{{end}}
+{{if or .InventionOps $hasCopies}}
+<div class="tw"><table class="mk-table pipeline-lines pipeline-invention-ops" data-nosort>
+  <thead><tr><th>Operation</th><th>Attempts</th><th>Copies</th><th>Runs / copy</th><th>Time</th><th>Status</th><th class="pipeline-line-progress">Progress</th></tr></thead>
+  <tbody class="pipeline-group" data-pipeline-group data-pipeline-group-key="invention" id="pipeline-group-invention">
+    <tr class="pipeline-group-head" data-pipeline-group-head data-pipeline-group-key="invention"><th scope="rowgroup" colspan="7"><button type="button" class="pipeline-group-toggle" data-pipeline-group-toggle aria-expanded="true" aria-controls="pipeline-group-invention" title="Collapse Invention"><span class="pipeline-group-caret" aria-hidden="true">▸</span><span class="pipeline-group-name">Invention</span></button>
+      <span class="pipeline-group-count">{{if .InventionOps}}{{len .InventionOps}} {{if eq (len .InventionOps) 1}}operation{{else}}operations{{end}}{{end}}{{if and .InventionOps $hasCopies}} · {{end}}{{if $hasCopies}}copies on hand{{end}}</span>
+    </th></tr>
+    {{range .InventionOps}}{{$statusText := "Not started"}}{{if eq .Status "started"}}{{$statusText = "Started"}}{{else if eq .Status "paused"}}{{$statusText = "Paused"}}{{else if eq .Status "finished"}}{{$statusText = "Finished"}}{{end}}
+    <tr class="pipeline-line" data-pipeline-line-state="{{.Status}}" data-search="{{.Name}} {{.Detail}} {{$statusText}} invention">
+      <td>{{if .TypeID}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{end}}<span class="pipeline-line-name">{{.Name}}</span>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</td>
+      <td class="pipeline-line-runs">{{if .Attempts}}{{.Attempts}}{{else}}—{{end}}</td>
+      <td class="pipeline-line-runs">{{if .Copies}}{{.Copies}}{{else}}—{{end}}</td>
+      <td class="pipeline-line-runs">{{if .RunsPerCopy}}{{.RunsPerCopy}}{{else}}—{{end}}</td>
+      <td class="pipeline-line-time">{{if .Duration}}{{.Duration}}{{else}}—{{end}}</td>
+      <td class="pipeline-line-status"><span class="pipeline-status is-{{.Status}}">{{$statusText}}</span></td>
+      <td class="pipeline-line-progress"><form method="post" class="pipeline-line-form" data-pipeline-save data-pipeline-form-key="invention:{{.Key}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
+        <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+        <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="invention_status">
+        <input type="hidden" name="operation_key" value="{{.Key}}">
+        <input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
+        <span class="pipeline-line-actions">
+          {{if eq .Status "not_started"}}<button class="btn btn-quiet" name="status" value="started" aria-label="Start {{.Name}}">Start</button>{{end}}
+          {{if eq .Status "started"}}<button class="btn btn-quiet" name="status" value="paused" aria-label="Pause {{.Name}}">Pause</button>{{end}}
+          {{if eq .Status "paused"}}<button class="btn btn-quiet" name="status" value="started" aria-label="Resume {{.Name}}">Resume</button>{{end}}
+          {{if ne .Status "finished"}}<button class="btn btn-quiet" name="status" value="finished" aria-label="Finish {{.Name}}">Finish</button>{{end}}
+          {{if ne .Status "not_started"}}<button class="btn btn-quiet" name="status" value="not_started" aria-label="Reset {{.Name}}">Reset</button>{{end}}
+        </span>
+      </form></td>
+    </tr>{{end}}
+    {{range .Science.T2}}{{if eq .Mode "existing"}}{{template "pipeline-plan-copy-row" .}}{{end}}{{end}}
+    {{range .Science.T3}}{{if eq .Mode "existing"}}{{template "pipeline-plan-copy-row" .}}{{end}}{{end}}
+  </tbody>
+</table></div>
+<p class="pipeline-jump"><a href="/industry/pipelines/?job={{.Selected.ID}}&amp;view=breakdown#pipeline-science">Science estimates and copy details in Breakdown</a></p>
+{{end}}
 {{end}}
 
 {{/* One science row: an estimate for a blueprint that has to be invented or

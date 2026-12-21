@@ -622,6 +622,15 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 					return err
 				}
 			}
+			var inventionStatuses map[string]string
+			if len(gross.Science) > 0 {
+				if inventionStatuses, err = pipeline.ReadInventionStatuses(ctx, tx, userID, job.ID); err != nil {
+					return err
+				}
+			}
+			if v.InventionOps, err = loadInventionOps(ctx, tx, gross, inventionStatuses); err != nil {
+				return err
+			}
 			if v.ShellData.Notice == "" {
 				applyTargetScienceSummaries(v, gross.Science)
 			}

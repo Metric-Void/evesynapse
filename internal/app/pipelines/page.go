@@ -135,35 +135,36 @@ type page struct {
 
 type view struct {
 	module.ShellData
-	Revision    int64
-	Jobs        []pipeline.Job
-	Selected    pipeline.Job
-	View        string
-	Progress    map[int64]progressSummary
-	Lines       []lineView
-	LineGroups  []lineGroup
-	Obsolete    []obsoleteView
-	Steps       []stepView
-	Name        string
-	Mode        string
-	JobNote     string
-	Search      string
-	Matches     []recipeMatch
-	Edit        bool
-	TargetRows  []targetFormRow
-	PlanRows    []planRow
-	PlanError   string
-	Decryptors  []pipeline.Decryptor
-	Facilities  []db.UserIndustryFacility
-	Origins     []originOption
-	Preview     *defaultsPreviewView
-	RecipeNames map[int64]string
-	Science     scienceView
-	SupplyNotes []string
-	PlanGroup   string
-	PlanSort    string
-	Preparation preparationView
-	Breakdown   breakdownView
+	Revision     int64
+	Jobs         []pipeline.Job
+	Selected     pipeline.Job
+	View         string
+	Progress     map[int64]progressSummary
+	Lines        []lineView
+	LineGroups   []lineGroup
+	Obsolete     []obsoleteView
+	Steps        []stepView
+	Name         string
+	Mode         string
+	JobNote      string
+	Search       string
+	Matches      []recipeMatch
+	Edit         bool
+	TargetRows   []targetFormRow
+	PlanRows     []planRow
+	PlanError    string
+	Decryptors   []pipeline.Decryptor
+	Facilities   []db.UserIndustryFacility
+	Origins      []originOption
+	Preview      *defaultsPreviewView
+	RecipeNames  map[int64]string
+	Science      scienceView
+	InventionOps []inventionOpView
+	SupplyNotes  []string
+	PlanGroup    string
+	PlanSort     string
+	Preparation  preparationView
+	Breakdown    breakdownView
 
 	selectedLayout *pipeline.Layout
 	supply         []pipeline.SupplyLot
@@ -965,6 +966,13 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		err = p.store.SetStepState(ctx, user, revision, id, stepKey, signature, lineAction)
+	case "invention_status":
+		operationKey, status, parseErr := parseInventionStatus(r.PostForm)
+		if parseErr != nil {
+			err = parseErr
+			break
+		}
+		err = p.store.SetInventionStatus(ctx, user, revision, id, operationKey, status)
 	case "finish_covered", "finish_group", "finish_stock":
 		group := strings.TrimSpace(r.PostForm.Get("group"))
 		if group == "" {
@@ -1026,6 +1034,8 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		switch action {
 		case "line":
 			notice = "Could not update this line. Check the current plan and try again."
+		case "invention_status":
+			notice = "Could not update this invention operation. Check the current plan and try again."
 		case "finish_covered", "finish_group", "finish_stock":
 			notice = "Could not finish steps. Check the current plan and try again."
 		case "job_note":
@@ -1043,7 +1053,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, pipeline.ErrNotFound) {
 			notice = "That job is not available."
-		} else if errors.Is(err, pipeline.ErrConflict) && action != "line" {
+		} else if errors.Is(err, pipeline.ErrConflict) && action != "line" && action != "invention_status" {
 			notice = "The queue changed. Review it and try again."
 		} else if action == "finish_covered" || action == "finish_group" || action == "finish_stock" {
 			if strings.Contains(err.Error(), "invalid pipeline group") {
@@ -1070,7 +1080,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		view := requestedView(r)
 		if view == "breakdown" || view == "purchase" || view == "preparation" {
 			redirectURL += "&view=" + view
-		} else if action == "line" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
+		} else if action == "line" || action == "invention_status" || r.PostForm.Get("view") != "" || r.URL.Query().Get("view") != "" {
 			redirectURL += "&view=plan"
 			if action == "line" {
 				fragment = "#pipeline-plan"
