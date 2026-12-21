@@ -371,6 +371,19 @@
   margin: 0; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; line-height: inherit; text-align: left; cursor: help;
 }
+.pipeline-plan-runs {
+  display: block; width: 100%;
+  margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; line-height: inherit; letter-spacing: inherit; text-align: inherit;
+  cursor: help;
+}
+.pipeline-plan-runs-main {
+  text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: .18em;
+}
+.pipeline-plan-runs:hover .pipeline-plan-runs-main,
+.pipeline-plan-runs:focus-visible .pipeline-plan-runs-main { text-decoration-color: currentColor; }
+.pipeline-plan-runs:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
 .pipeline-plan-stock { font-variant-numeric: tabular-nums; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: .18em; }
 .pipeline-plan-stock:hover, .pipeline-plan-stock:focus-visible { text-decoration-color: currentColor; }
 .pipeline-plan-stock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
@@ -410,6 +423,10 @@
 .pipeline-plan-tip .pipeline-step-inputs { margin: .25rem 0 0; }
 .pipeline-plan-tip .pipeline-step-inputs li { align-items: center; overflow-wrap: anywhere; }
 .pipeline-plan-tip .pipeline-step-inputs img { flex: none; }
+.pipeline-plan-tip .pipeline-plan-runs-lead { display: block; color: var(--muted); }
+.pipeline-plan-tip .pipeline-plan-runs-consumers { margin-top: .3rem; }
+.pipeline-plan-tip .pipeline-plan-runs-consumer-name { min-width: 0; overflow-wrap: anywhere; }
+.pipeline-plan-tip .pipeline-plan-runs-lines { flex-basis: 100%; color: var(--muted); }
 .pipeline-plan-tip .pipeline-line-blockers { margin: .45rem 0 0; padding-top: .35rem; border-top: 1px solid var(--border, #454b55); }
 .pipeline-plan-stock-breakdown { display: grid; gap: .3rem; margin-top: .15rem; }
 .pipeline-plan-stock-heading { color: var(--muted); font-size: var(--fs-2xs, .7rem); text-transform: uppercase; letter-spacing: .06em; }

@@ -102,6 +102,10 @@ type lineView struct {
 	CanStartAll   bool
 	PlanTone      string
 	PlanToneText  string
+	// RunTooltip explains the gross downstream demand behind the Runs number
+	// and its needed quantity. It is display-only, built from gross edges or
+	// the final target's gross demand, and never changes runs or tones.
+	RunTooltip *runTooltipView
 }
 
 type lineGroup struct {
@@ -617,6 +621,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				locations = p.queueLocationNames(ctx, tx, projection, v.Facilities)
 			}
 			applyQueuePlanData(lines, projection, names, locations)
+			applyRunTooltips(lines, gross, projection, names)
 			if v.View == "purchase" {
 				v.Science.Purchase = buildPurchaseView(gross, live, projection, names, locations, v.Science)
 			}

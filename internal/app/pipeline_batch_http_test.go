@@ -52,6 +52,36 @@ type pipelineBatchStepRow struct {
 	Form                       url.Values
 }
 
+func pipelineBatchVisibleText(part string) string {
+	for {
+		idx := strings.Index(part, `<span class="pipeline-plan-tip-content"`)
+		if idx < 0 {
+			break
+		}
+		openEnd := strings.Index(part[idx:], ">")
+		if openEnd < 0 {
+			break
+		}
+		depth, cursor := 1, idx+openEnd+1
+		for depth > 0 {
+			nextOpen := strings.Index(part[cursor:], "<span")
+			nextClose := strings.Index(part[cursor:], "</span>")
+			if nextClose < 0 {
+				return step3Text(part)
+			}
+			if nextOpen >= 0 && nextOpen < nextClose {
+				depth++
+				cursor += nextOpen + len("<span")
+				continue
+			}
+			depth--
+			cursor += nextClose + len("</span>")
+		}
+		part = part[:idx] + part[cursor:]
+	}
+	return step3Text(part)
+}
+
 func pipelineBatchCells(row string) []string {
 	parts := strings.Split(row, "<td")
 	cells := make([]string, 0, len(parts)-1)
@@ -62,7 +92,7 @@ func pipelineBatchCells(row string) []string {
 		if i := strings.Index(part, "</td>"); i >= 0 {
 			part = part[:i]
 		}
-		cells = append(cells, strings.TrimSpace(step3Text(part)))
+		cells = append(cells, strings.TrimSpace(pipelineBatchVisibleText(part)))
 	}
 	return cells
 }

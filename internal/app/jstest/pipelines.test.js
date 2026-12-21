@@ -2321,6 +2321,30 @@ test("the plan never claims to track production lines", function () {
   assert.ok(plan.includes("<small>cycles</small>"), "planetary work still reads in cycles");
 });
 
+test("the Plan Runs cell opens one shared downstream tooltip from its split and needed quantity", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(plan.includes('<td class="pipeline-line-runs"{{if .RunTooltip}} data-sort="{{if .ResidualSplit}}{{.ResidualSplit}}{{else}}{{.Split}}{{end}}"{{end}}>'),
+    "the Runs quantity keeps a clean sort value separate from hidden tooltip markup");
+  assert.ok(plan.includes('class="pipeline-plan-runs" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-runs-tip-{{.StepKey}}"'),
+    "the main split and needed quantity share one accessible trigger");
+  assert.ok(plan.includes('id="pipeline-plan-runs-tip-{{.StepKey}}" hidden') && plan.includes('class="pipeline-plan-tip-content"'),
+    "the shared tooltip reuses the Plan hidden content source");
+  assert.ok(plan.includes("Final target demand · {{battleNum .Need}} needed"),
+    "final roots identify their gross target demand");
+  assert.ok(plan.includes("Gross needed downstream · {{battleNum .Need}}"),
+    "intermediate rows explain the gross demand behind the needed quantity");
+  assert.ok(plan.includes('pipeline-plan-runs-consumers"') &&
+    plan.includes('class="pipeline-step-qty">{{battleNum .Quantity}}</span>') &&
+    plan.includes('class="pipeline-plan-runs-lines">per line '),
+    "named consumers carry comma-formatted quantities and backed per-line arithmetic");
+  assert.ok(plan.includes('<small>{{battleNum .StartableRuns}} startable</small></span>'),
+    "startable keeps its plain unbroken label");
+  assert.ok(css.includes(".pipeline-plan-runs {") && css.includes(".pipeline-plan-runs-main"),
+    "the Runs trigger resets button chrome and signals hover without shifting the cell");
+});
+
 test("the mobile queue collapses with keyboard controls and preserves view settings on reorder", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
