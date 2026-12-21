@@ -1,6 +1,9 @@
 package pipeline
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // SupplyKind distinguishes physical inventory from output not yet delivered.
 type SupplyKind uint8
@@ -52,6 +55,24 @@ func Allocate(demands []Demand, lots []Lot) ([]Reservation, []int64, []Lot, erro
 			return nil, nil, nil, fmt.Errorf("invalid supply lot %d", i)
 		}
 	}
+	// Within each priority phase, consume lots in a canonical order so the
+	// result does not depend on the caller's supply slice order. Local phases
+	// have one location; remote phases order by location then quantity, with
+	// the original index only breaking ties between otherwise identical lots.
+	lotOrder := make([]int, len(remaining))
+	for i := range lotOrder {
+		lotOrder[i] = i
+	}
+	sort.SliceStable(lotOrder, func(i, j int) bool {
+		a, b := remaining[lotOrder[i]], remaining[lotOrder[j]]
+		if a.LocationID != b.LocationID {
+			return a.LocationID < b.LocationID
+		}
+		if a.Quantity != b.Quantity {
+			return a.Quantity < b.Quantity
+		}
+		return lotOrder[i] < lotOrder[j]
+	})
 	var reservations []Reservation
 	for _, kind := range []SupplyKind{Hangar, Production} {
 		for _, local := range []bool{true, false} {
@@ -59,7 +80,7 @@ func Allocate(demands []Demand, lots []Lot) ([]Reservation, []int64, []Lot, erro
 				if kind == Hangar && d.IgnoreFinalStock {
 					continue
 				}
-				for li := range remaining {
+				for _, li := range lotOrder {
 					lot := &remaining[li]
 					if unfilled[di] == 0 {
 						break

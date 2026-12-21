@@ -426,6 +426,15 @@ func ConvertStock(lots []StockLot, catalog ReprocessingCatalog, settings Reproce
 
 	for _, key := range keys {
 		g := groups[key]
+		// Group processing, source traces and retained remainders must not
+		// depend on the caller's lot slice order. LotID is the stable source
+		// trace identity; quantity breaks ties between duplicate LotID rows.
+		sort.SliceStable(g.lots, func(i, j int) bool {
+			if g.lots[i].LotID != g.lots[j].LotID {
+				return g.lots[i].LotID < g.lots[j].LotID
+			}
+			return g.lots[i].Quantity < g.lots[j].Quantity
+		})
 		rule, ok := catalog[key.typeID]
 		if !ok {
 			result.Holdings = append(result.Holdings, retainedStockHoldings(g.lots)...)
