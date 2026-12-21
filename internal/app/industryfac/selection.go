@@ -197,17 +197,18 @@ type savedSite struct {
 	SystemName      string
 	Security        float64
 	SystemKnown     bool
+	FacilityTaxPct  float64
 }
 
 const savedSiteColumns = `f.id,f.user_id,f.name,COALESCE(f.structure_id,0),f.system_id,f.hull_type_id,
 	f.activity,f.rig_fit_mode,f.service_fit_mode,f.is_default,f.eligible_for_auto,
-	COALESCE(s.name,''),COALESCE(s.security,0),(s.system_id IS NOT NULL)`
+	COALESCE(s.name,''),COALESCE(s.security,0),(s.system_id IS NOT NULL),f.facility_tax_pct`
 
 func scanSavedSite(scan func(...any) error) (savedSite, error) {
 	var site savedSite
 	err := scan(&site.FacilityID, &site.UserID, &site.Name, &site.StructureID, &site.SystemID,
 		&site.HullID, &site.Activity, &site.RigFitMode, &site.ServiceFitMode, &site.IsDefault,
-		&site.EligibleForAuto, &site.SystemName, &site.Security, &site.SystemKnown)
+		&site.EligibleForAuto, &site.SystemName, &site.Security, &site.SystemKnown, &site.FacilityTaxPct)
 	return site, err
 }
 

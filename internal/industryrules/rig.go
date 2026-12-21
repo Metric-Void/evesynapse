@@ -78,3 +78,48 @@ func RigFactors(product Product, activity string, modifiers []Modifier) (Factors
 	}
 	return factors, nil
 }
+
+// ActivityFactors applies product-wide (filterless) modifiers for one
+// activity when there is no product to evaluate product filters against.
+// A product-filtered modifier for the activity cannot be shown to apply
+// without a product and is rejected rather than ignored or applied blindly.
+// Overlapping modifiers in one dimension are rejected as in RigFactors.
+// Hull factors are not included.
+func ActivityFactors(activity string, modifiers []Modifier) (Factors, error) {
+	factors := Factors{Material: 1, Time: 1, Cost: 1}
+	if activity == "" {
+		return factors, fmt.Errorf("missing activity")
+	}
+	applied := map[string]bool{}
+	for _, mod := range modifiers {
+		if mod.RigID <= 0 || mod.Activity == "" ||
+			(mod.Dimension != "material" && mod.Dimension != "time" && mod.Dimension != "cost") ||
+			math.IsNaN(mod.Percent) || math.IsInf(mod.Percent, 0) ||
+			math.IsNaN(mod.SecurityMult) || math.IsInf(mod.SecurityMult, 0) || mod.SecurityMult <= 0 {
+			return factors, fmt.Errorf("unsupported or incomplete rig modifier")
+		}
+		if mod.Activity != activity {
+			continue
+		}
+		if mod.Filter != nil {
+			return factors, fmt.Errorf("product-specific %s modifier cannot be applied without a product", activity)
+		}
+		if applied[mod.Dimension] {
+			return factors, fmt.Errorf("overlapping %s rig modifiers", mod.Dimension)
+		}
+		factor := 1 + mod.Percent*mod.SecurityMult/100
+		if factor <= 0 || math.IsInf(factor, 0) || math.IsNaN(factor) {
+			return factors, fmt.Errorf("invalid %s factor", mod.Dimension)
+		}
+		applied[mod.Dimension] = true
+		switch mod.Dimension {
+		case "material":
+			factors.Material = factor
+		case "time":
+			factors.Time = factor
+		case "cost":
+			factors.Cost = factor
+		}
+	}
+	return factors, nil
+}

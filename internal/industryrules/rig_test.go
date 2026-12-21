@@ -34,3 +34,28 @@ func TestRigFactorsEmptyFiltersAndOverlap(t *testing.T) {
 		t.Fatal("overlap silently applied")
 	}
 }
+
+func TestActivityFactorsResolveFilterlessInventionModifiers(t *testing.T) {
+	mods := []Modifier{
+		{RigID: 43881, Activity: "invention", Dimension: "time", Percent: -24, SecurityMult: 2.1},
+		{RigID: 43879, Activity: "invention", Dimension: "cost", Percent: -10, SecurityMult: 2.1},
+		{RigID: 43892, Activity: "copying", Dimension: "time", Percent: -24, SecurityMult: 2.1},
+	}
+	got, err := ActivityFactors("invention", mods)
+	if err != nil || math.Abs(got.Time-0.496) > 1e-9 || math.Abs(got.Cost-0.79) > 1e-9 || got.Material != 1 {
+		t.Fatalf("activity factors %+v: %v", got, err)
+	}
+	filtered := append([]Modifier(nil), mods...)
+	filtered = append(filtered, Modifier{RigID: 900001, Activity: "invention", Dimension: "time",
+		Filter: &Filter{Groups: map[int64]bool{25: true}}, Percent: -10, SecurityMult: 1})
+	if _, err := ActivityFactors("invention", filtered); err == nil {
+		t.Fatal("product-filtered invention modifier accepted without a product")
+	}
+	overlap := []Modifier{
+		{RigID: 1, Activity: "invention", Dimension: "time", Percent: -10, SecurityMult: 1},
+		{RigID: 2, Activity: "invention", Dimension: "time", Percent: -20, SecurityMult: 1},
+	}
+	if _, err := ActivityFactors("invention", overlap); err == nil {
+		t.Fatal("overlapping invention modifiers silently applied")
+	}
+}

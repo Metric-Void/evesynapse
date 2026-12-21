@@ -33,6 +33,8 @@ type SelectionSession struct {
 	exactFactors      map[exactFactorKey]exactFactorCacheEntry
 	rigCatalogs       map[rigCatalogKey]rigCatalogCacheEntry
 	rigValidations    map[rigValidationKey]rigValidationCacheEntry
+	inventionHulls    map[int64]inventionHullCacheEntry
+	systemCostIndices map[costIndexKey]costIndexCacheEntry
 
 	industryFilters       map[int64]*industryrules.Filter
 	industryFiltersErr    error
@@ -59,6 +61,8 @@ func NewSelectionSession(tx pgx.Tx) *SelectionSession {
 		exactFactors:      map[exactFactorKey]exactFactorCacheEntry{},
 		rigCatalogs:       map[rigCatalogKey]rigCatalogCacheEntry{},
 		rigValidations:    map[rigValidationKey]rigValidationCacheEntry{},
+		inventionHulls:    map[int64]inventionHullCacheEntry{},
+		systemCostIndices: map[costIndexKey]costIndexCacheEntry{},
 	}
 }
 
