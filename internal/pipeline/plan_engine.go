@@ -1,11 +1,12 @@
 package pipeline
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -67,9 +68,10 @@ type planProfileKey struct {
 }
 
 type planProfileResult struct {
-	Made   bool
-	Config planConfig
-	Hash   string
+	Made    bool
+	Config  planConfig
+	Hash    string
+	OwnHash string
 }
 
 type planConsumption struct {
@@ -102,6 +104,7 @@ type demandGroup struct {
 	TargetIDs        map[int64]bool
 	Quantity         int64
 	Config           planConfig
+	OwnHash          string
 }
 
 type planResolver struct {
@@ -130,6 +133,35 @@ func profileHash(canonical string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+func sortedIngredients(items []Ingredient) []Ingredient {
+	out := slices.Clone(items)
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b Ingredient) int { return cmp.Compare(a.TypeID, b.TypeID) })
+	}
+	return out
+}
+
+func sortAllocationDemands(demands []planAllocationDemand, tieStepKeys map[string]string) {
+	slices.SortStableFunc(demands, func(a, b planAllocationDemand) int {
+		if a.TargetOrder != b.TargetOrder {
+			return cmp.Compare(a.TargetOrder, b.TargetOrder)
+		}
+		ka, kb := a.ConsumerKey, b.ConsumerKey
+		if len(tieStepKeys) > 0 {
+			if final, ok := tieStepKeys[ka]; ok {
+				ka = final
+			}
+			if final, ok := tieStepKeys[kb]; ok {
+				kb = final
+			}
+		}
+		if ka != kb {
+			return cmp.Compare(ka, kb)
+		}
+		return cmp.Compare(a.DestinationSiteID, b.DestinationSiteID)
+	})
+}
+
 func planFactorText(value float64) string {
 	return strconv.FormatFloat(normalizedFactor(value), 'g', -1, 64)
 }
@@ -147,34 +179,76 @@ func effectivePlanSite(cfg planConfig) Site {
 	return neutral
 }
 
+func appendIntText(b *strings.Builder, value int64) {
+	var buf [20]byte
+	b.Write(strconv.AppendInt(buf[:0], value, 10))
+}
+
+func appendFloatText(b *strings.Builder, value float64) {
+	var buf [24]byte
+	b.Write(strconv.AppendFloat(buf[:0], value, 'g', -1, 64))
+}
+
+func appendCanonicalInt(b *strings.Builder, key string, value int64) {
+	if b.Len() > 0 {
+		b.WriteByte(';')
+	}
+	b.WriteString(key)
+	appendIntText(b, value)
+}
+
+func appendCanonicalFloat(b *strings.Builder, key string, value float64) {
+	if b.Len() > 0 {
+		b.WriteByte(';')
+	}
+	b.WriteString(key)
+	appendFloatText(b, value)
+}
+
 func planConfigCanonical(cfg planConfig) string {
 	site := effectivePlanSite(cfg)
-	parts := []string{
-		"product=" + strconv.FormatInt(cfg.Recipe.ProductID, 10),
-		"recipe=" + cfg.Route.Kind + ":" + strconv.FormatInt(cfg.Route.RecipeID, 10),
-		"per_run=" + strconv.FormatInt(cfg.Recipe.Output, 10),
-		"me=" + strconv.FormatInt(effectiveME(cfg), 10),
-		"te=" + strconv.FormatInt(effectiveTE(cfg), 10),
-		"cap=" + strconv.FormatInt(cfg.MaxRunsPerLine, 10),
-		"decryptor=" + strconv.FormatInt(cfg.DecryptorID, 10),
-		"origin=" + strconv.FormatInt(cfg.OriginID, 10),
-		"site_id=" + strconv.FormatInt(site.ID, 10),
-		"site_material=" + planFactorText(site.Material),
-		"site_time=" + planFactorText(site.Time),
+	var b strings.Builder
+	b.Grow(192)
+	appendCanonicalInt(&b, "product=", cfg.Recipe.ProductID)
+	if b.Len() > 0 {
+		b.WriteByte(';')
 	}
+	b.WriteString("recipe=")
+	b.WriteString(cfg.Route.Kind)
+	b.WriteByte(':')
+	appendIntText(&b, cfg.Route.RecipeID)
+	appendCanonicalInt(&b, "per_run=", cfg.Recipe.Output)
+	appendCanonicalInt(&b, "me=", effectiveME(cfg))
+	appendCanonicalInt(&b, "te=", effectiveTE(cfg))
+	appendCanonicalInt(&b, "cap=", cfg.MaxRunsPerLine)
+	appendCanonicalInt(&b, "decryptor=", cfg.DecryptorID)
+	appendCanonicalInt(&b, "origin=", cfg.OriginID)
+	appendCanonicalInt(&b, "site_id=", site.ID)
+	appendCanonicalFloat(&b, "site_material=", normalizedFactor(site.Material))
+	appendCanonicalFloat(&b, "site_time=", normalizedFactor(site.Time))
 	if cfg.ScienceMode != "" {
-		parts = append(parts, "science_mode="+cfg.ScienceMode)
+		b.WriteByte(';')
+		b.WriteString("science_mode=")
+		b.WriteString(cfg.ScienceMode)
 	}
 	if cfg.Unrefined != nil {
 		pair := cfg.Unrefined.Entry.Pair
-		parts = append(parts,
-			"unrefined_route=reaction:"+strconv.FormatInt(pair.RawFormula, 10),
-			"unrefined_product="+strconv.FormatInt(pair.RawProductID, 10),
-			"unrefined_output="+strconv.FormatInt(pair.RawOutput, 10)+"/"+strconv.FormatInt(pair.RawPortionSize, 10),
-			"scrap_yield="+formatUnrefinedYield(cfg.Unrefined.ScrapYield),
-		)
+		b.WriteByte(';')
+		b.WriteString("unrefined_route=reaction:")
+		appendIntText(&b, pair.RawFormula)
+		b.WriteByte(';')
+		b.WriteString("unrefined_product=")
+		appendIntText(&b, pair.RawProductID)
+		b.WriteByte(';')
+		b.WriteString("unrefined_output=")
+		appendIntText(&b, pair.RawOutput)
+		b.WriteByte('/')
+		appendIntText(&b, pair.RawPortionSize)
+		b.WriteByte(';')
+		b.WriteString("scrap_yield=")
+		appendFloatText(&b, cfg.Unrefined.ScrapYield)
 	}
-	return strings.Join(parts, ";")
+	return b.String()
 }
 
 func formatUnrefinedYield(yield float64) string {
@@ -324,22 +398,32 @@ func (r *planResolver) profile(targetID, productID int64) (planProfileResult, er
 		return planProfileResult{}, err
 	}
 	r.stack = append(r.stack, productID)
-	children := append([]Ingredient(nil), cfg.Recipe.Inputs...)
-	sort.Slice(children, func(i, j int) bool { return children[i].TypeID < children[j].TypeID })
-	canonical := planConfigCanonical(cfg)
+	children := sortedIngredients(cfg.Recipe.Inputs)
+	ownCanonical := planConfigCanonical(cfg)
+	var canonical strings.Builder
+	canonical.WriteString(ownCanonical)
 	for _, child := range children {
 		childResult, err := r.profile(targetID, child.TypeID)
 		if err != nil {
 			return planProfileResult{}, err
 		}
+		canonical.WriteString("{input=")
+		canonical.WriteString(strconv.FormatInt(child.TypeID, 10))
 		if childResult.Made {
-			canonical += "{input=" + strconv.FormatInt(child.TypeID, 10) + ":" + childResult.Hash + "}"
+			canonical.WriteByte(':')
+			canonical.WriteString(childResult.Hash)
 		} else {
-			canonical += "{input=" + strconv.FormatInt(child.TypeID, 10) + ":buy}"
+			canonical.WriteString(":buy")
 		}
+		canonical.WriteByte('}')
 	}
 	r.stack = r.stack[:len(r.stack)-1]
-	result := planProfileResult{Made: true, Config: cfg, Hash: profileHash(canonical)}
+	result := planProfileResult{
+		Made:    true,
+		Config:  cfg,
+		Hash:    profileHash(canonical.String()),
+		OwnHash: profileHash(ownCanonical),
+	}
 	r.profiles[key] = result
 	return result, nil
 }
@@ -374,8 +458,7 @@ func recipeGraphAndOrder(roots []planRoot, resolver *planResolver) (map[int64][]
 		}
 		seenIntermediate[productID] = true
 		edges[productID] = append(edges[productID], result.Config.Recipe)
-		children := append([]Ingredient(nil), result.Config.Recipe.Inputs...)
-		sort.Slice(children, func(i, j int) bool { return children[i].TypeID < children[j].TypeID })
+		children := sortedIngredients(result.Config.Recipe.Inputs)
 		for _, child := range children {
 			if err := collect(targetID, child.TypeID); err != nil {
 				return err
@@ -384,8 +467,7 @@ func recipeGraphAndOrder(roots []planRoot, resolver *planResolver) (map[int64][]
 		return nil
 	}
 	for _, root := range roots {
-		children := append([]Ingredient(nil), root.Config.Recipe.Inputs...)
-		sort.Slice(children, func(i, j int) bool { return children[i].TypeID < children[j].TypeID })
+		children := sortedIngredients(root.Config.Recipe.Inputs)
 		for _, child := range children {
 			if err := collect(root.TargetID, child.TypeID); err != nil {
 				return nil, nil, err
@@ -397,7 +479,7 @@ func recipeGraphAndOrder(roots []planRoot, resolver *planResolver) (map[int64][]
 	for id := range edges {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	slices.Sort(ids)
 	state := make(map[int64]uint8, len(ids))
 	stack := make([]int64, 0, len(ids))
 	order := make([]int64, 0, len(ids))
@@ -422,8 +504,7 @@ func recipeGraphAndOrder(roots []planRoot, resolver *planResolver) (map[int64][]
 		state[id] = 1
 		stack = append(stack, id)
 		for _, recipe := range edges[id] {
-			inputs := append([]Ingredient(nil), recipe.Inputs...)
-			sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
+			inputs := sortedIngredients(recipe.Inputs)
 			for _, input := range inputs {
 				if _, ok := edges[input.TypeID]; !ok {
 					continue
@@ -666,10 +747,9 @@ func unrefinedInputTotals(cfg planConfig, perLineRuns []int64) (map[int64]int64,
 }
 
 func unrefinedInputTotalsAndLines(cfg planConfig, perLineRuns []int64) (map[int64]int64, map[int64][]int64, error) {
-	totals := make(map[int64]int64)
-	lines := make(map[int64][]int64)
-	inputs := append([]Ingredient(nil), cfg.Recipe.Inputs...)
-	sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
+	totals := make(map[int64]int64, len(cfg.Recipe.Inputs))
+	lines := make(map[int64][]int64, len(cfg.Recipe.Inputs))
+	inputs := sortedIngredients(cfg.Recipe.Inputs)
 	for _, ingredient := range inputs {
 		var total int64
 		perLine := lines[ingredient.TypeID]
@@ -813,14 +893,12 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	}
 
 	layout := Layout{}
-	lines := make([]GrossLine, 0)
-	steps := make([]Step, 0)
-	consumptions := make([]planConsumption, 0)
-	demandsByProduct := make(map[int64]map[string]*demandGroup)
-	consumptionIndices := make(map[demandGroupKey][]int)
+	profileCount := len(resolver.profiles)
+	demandsByProduct := make(map[int64]map[string]*demandGroup, profileCount)
+	consumptionIndices := make(map[demandGroupKey][]int, profileCount)
 	boughtByProduct := make(map[int64][]int)
-	stepMeta := make(map[string]planStepKeyMeta)
-	producerByGroup := make(map[demandGroupKey]string)
+	stepMeta := make(map[string]planStepKeyMeta, profileCount+len(input.Roots))
+	producerByGroup := make(map[demandGroupKey]string, profileCount)
 	targetRanks := make(map[int64]int, len(input.Roots))
 	for i, root := range input.Roots {
 		targetRanks[root.TargetID] = i
@@ -829,21 +907,33 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	// resolved graph profiles, including branches a live pass later covers
 	// completely and therefore never expands. Final step keys must remain
 	// identical between gross and supply-aware passes.
+	consumptionHint := 0
+	for _, root := range input.Roots {
+		consumptionHint += len(root.Config.Recipe.Inputs)
+	}
 	for key, result := range resolver.profiles {
 		if !result.Made {
 			continue
 		}
 		cfg := result.Config
+		consumptionHint += len(cfg.Recipe.Inputs)
 		provisional := planIntermediateStepKey(key.ProductID, cfg.Route, result.Hash)
 		if _, exists := stepMeta[provisional]; exists {
 			continue
 		}
 		stepMeta[provisional] = planStepKeyMeta{
 			base:      intermediateBaseStepKey(key.ProductID, cfg.Route),
-			ownKey:    profileHash(planConfigCanonical(cfg)),
+			ownKey:    result.OwnHash,
 			branchKey: result.Hash,
 		}
 	}
+	if consumptionHint > MaxGrossEdges {
+		consumptionHint = MaxGrossEdges
+	}
+	stepCapacity := len(stepMeta) + len(input.Roots)
+	lines := make([]GrossLine, 0, stepCapacity)
+	steps := make([]Step, 0, stepCapacity)
+	consumptions := make([]planConsumption, 0, consumptionHint)
 	tieStepKeys := finalizeStepKeyMap(stepMeta)
 
 	addConsumption := func(record planConsumption) error {
@@ -893,6 +983,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				return fmt.Errorf("selected intermediate %d disappeared during layout", record.ProductID)
 			}
 			group.Config = result.Config
+			group.OwnHash = result.OwnHash
 		}
 		return nil
 	}
@@ -1056,7 +1147,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			for inputID := range inputTotals {
 				inputIDs = append(inputIDs, inputID)
 			}
-			sort.Slice(inputIDs, func(a, b int) bool { return inputIDs[a] < inputIDs[b] })
+			slices.Sort(inputIDs)
 			for _, inputID := range inputIDs {
 				profile, err := resolver.profile(root.TargetID, inputID)
 				if err != nil {
@@ -1066,7 +1157,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					ConsumerKey:    stepKey,
 					ProductID:      inputID,
 					Quantity:       inputTotals[inputID],
-					LineQuantities: append([]int64(nil), inputLines[inputID]...),
+					LineQuantities: inputLines[inputID],
 					DestinationID:  site.ID,
 					TargetIDs:      []int64{root.TargetID},
 					Made:           profile.Made,
@@ -1185,12 +1276,11 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 		steps = append(steps, step)
 		policy.setConfig(stepKey, cfg)
 		policy.setStat(stepKey, allocSummary, runs, liveOutput, int64(len(perLineRuns)), perLineRuns)
-		inputs := append([]Ingredient(nil), cfg.Recipe.Inputs...)
-		sort.Slice(inputs, func(i, j int) bool { return inputs[i].TypeID < inputs[j].TypeID })
+		inputs := sortedIngredients(cfg.Recipe.Inputs)
 		for _, ingredient := range inputs {
 			var quantity int64
-			lineQuantities := make([]int64, 0, len(perLineRuns))
-			for _, lineRuns := range perLineRuns {
+			lineQuantities := make([]int64, len(perLineRuns))
+			for lineIndex, lineRuns := range perLineRuns {
 				qty, err := lineMaterial(cfg, ingredient.Quantity, lineRuns)
 				if err != nil {
 					return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
@@ -1199,7 +1289,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				if err != nil {
 					return Layout{}, fmt.Errorf("material line overflow for %d", ingredient.TypeID)
 				}
-				lineQuantities = append(lineQuantities, qty)
+				lineQuantities[lineIndex] = qty
 			}
 			profile, err := resolver.profile(root.TargetID, ingredient.TypeID)
 			if err != nil {
@@ -1225,6 +1315,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 
 	// Process intermediate demand in consumer-before-input topological order.
 	// Every demand contribution is already present before a step is rounded.
+	var demandScratch []planAllocationDemand
 	for i := len(topoOrder) - 1; i >= 0; i-- {
 		productID := topoOrder[i]
 		productGroups := demandsByProduct[productID]
@@ -1235,7 +1326,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 		for branchKey := range productGroups {
 			branchKeys = append(branchKeys, branchKey)
 		}
-		sort.Slice(branchKeys, func(a, b int) bool { return branchKeys[a] < branchKeys[b] })
+		slices.Sort(branchKeys)
 		for _, branchKey := range branchKeys {
 			group := productGroups[branchKey]
 			key := demandGroupKey{ProductID: productID, BranchKey: branchKey}
@@ -1247,7 +1338,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			for targetID := range group.TargetIDs {
 				targets = append(targets, targetID)
 			}
-			sort.Slice(targets, func(a, b int) bool { return targets[a] < targets[b] })
+			slices.Sort(targets)
 			stepTargetID := int64(0)
 			if len(targets) == 1 {
 				stepTargetID = targets[0]
@@ -1255,11 +1346,16 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			stepKey := planIntermediateStepKey(productID, cfg.Route, group.BranchKey)
 			stepMeta[stepKey] = planStepKeyMeta{
 				base:      intermediateBaseStepKey(productID, cfg.Route),
-				ownKey:    profileHash(planConfigCanonical(cfg)),
+				ownKey:    group.OwnHash,
 				branchKey: group.BranchKey,
 			}
 			site := effectivePlanSite(cfg)
-			demands := make([]planAllocationDemand, 0, len(consumptionIndices[key]))
+			indexCount := len(consumptionIndices[key])
+			if cap(demandScratch) < indexCount {
+				demandScratch = make([]planAllocationDemand, 0, indexCount)
+			} else {
+				demandScratch = demandScratch[:0]
+			}
 			for _, ci := range consumptionIndices[key] {
 				record := consumptions[ci]
 				if record.ProductID != productID || record.BranchKey != branchKey || !record.Made {
@@ -1271,34 +1367,19 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 						order = int64(rank)
 					}
 				}
-				demands = append(demands, planAllocationDemand{
+				demandScratch = append(demandScratch, planAllocationDemand{
 					ProductID:             productID,
 					Quantity:              record.Quantity,
 					DestinationSiteID:     record.DestinationID,
 					DestinationLocationID: policy.locationFor(record.DestinationID),
 					ConsumerKey:           record.ConsumerKey,
 					StepKey:               stepKey,
-					TargetIDs:             append([]int64(nil), record.TargetIDs...),
+					TargetIDs:             record.TargetIDs,
 					TargetOrder:           order,
 				})
 			}
-			sort.SliceStable(demands, func(a, b int) bool {
-				if demands[a].TargetOrder != demands[b].TargetOrder {
-					return demands[a].TargetOrder < demands[b].TargetOrder
-				}
-				ka, kb := demands[a].ConsumerKey, demands[b].ConsumerKey
-				if final, ok := tieStepKeys[ka]; ok {
-					ka = final
-				}
-				if final, ok := tieStepKeys[kb]; ok {
-					kb = final
-				}
-				if ka != kb {
-					return ka < kb
-				}
-				return demands[a].DestinationSiteID < demands[b].DestinationSiteID
-			})
-			allocSummary, err := policy.allocateDemands(demands)
+			sortAllocationDemands(demandScratch, tieStepKeys)
+			allocSummary, err := policy.allocateDemands(demandScratch)
 			if err != nil {
 				return Layout{}, err
 			}
@@ -1427,8 +1508,8 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 				TargetIDs:       targets,
 				Unrefined:       unrefined,
 			}
-			inputTotals := make(map[int64]int64)
-			inputLines := make(map[int64][]int64)
+			inputTotals := make(map[int64]int64, len(cfg.Recipe.Inputs))
+			inputLines := make(map[int64][]int64, len(cfg.Recipe.Inputs))
 			var secondsTotal int64
 			slot := int64(0)
 			for lineIndex, lineRuns := range perLineRuns {
@@ -1492,7 +1573,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			for inputID := range inputTotals {
 				inputIDs = append(inputIDs, inputID)
 			}
-			sort.Slice(inputIDs, func(a, b int) bool { return inputIDs[a] < inputIDs[b] })
+			slices.Sort(inputIDs)
 			for _, inputID := range inputIDs {
 				profile, err := resolver.profile(group.RepresentativeID, inputID)
 				if err != nil {
@@ -1502,7 +1583,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					ConsumerKey:    stepKey,
 					ProductID:      inputID,
 					Quantity:       inputTotals[inputID],
-					LineQuantities: append([]int64(nil), inputLines[inputID]...),
+					LineQuantities: inputLines[inputID],
 					DestinationID:  site.ID,
 					TargetIDs:      targets,
 					Made:           profile.Made,
@@ -1525,9 +1606,14 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	for productID := range boughtByProduct {
 		boughtIDs = append(boughtIDs, productID)
 	}
-	sort.Slice(boughtIDs, func(a, b int) bool { return boughtIDs[a] < boughtIDs[b] })
+	slices.Sort(boughtIDs)
 	for _, productID := range boughtIDs {
-		demands := make([]planAllocationDemand, 0, len(boughtByProduct[productID]))
+		indexCount := len(boughtByProduct[productID])
+		if cap(demandScratch) < indexCount {
+			demandScratch = make([]planAllocationDemand, 0, indexCount)
+		} else {
+			demandScratch = demandScratch[:0]
+		}
 		for _, ci := range boughtByProduct[productID] {
 			record := consumptions[ci]
 			if record.ProductID != productID || record.Made {
@@ -1539,34 +1625,19 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 					order = int64(rank)
 				}
 			}
-			demands = append(demands, planAllocationDemand{
+			demandScratch = append(demandScratch, planAllocationDemand{
 				ProductID:             productID,
 				Quantity:              record.Quantity,
 				DestinationSiteID:     record.DestinationID,
 				DestinationLocationID: policy.locationFor(record.DestinationID),
 				ConsumerKey:           record.ConsumerKey,
 				StepKey:               "",
-				TargetIDs:             append([]int64(nil), record.TargetIDs...),
+				TargetIDs:             record.TargetIDs,
 				TargetOrder:           order,
 			})
 		}
-		sort.SliceStable(demands, func(a, b int) bool {
-			if demands[a].TargetOrder != demands[b].TargetOrder {
-				return demands[a].TargetOrder < demands[b].TargetOrder
-			}
-			ka, kb := demands[a].ConsumerKey, demands[b].ConsumerKey
-			if final, ok := tieStepKeys[ka]; ok {
-				ka = final
-			}
-			if final, ok := tieStepKeys[kb]; ok {
-				kb = final
-			}
-			if ka != kb {
-				return ka < kb
-			}
-			return demands[a].DestinationSiteID < demands[b].DestinationSiteID
-		})
-		if _, err := policy.allocateDemandsForBought(productID, demands); err != nil {
+		sortAllocationDemands(demandScratch, tieStepKeys)
+		if _, err := policy.allocateDemandsForBought(productID, demandScratch); err != nil {
 			return Layout{}, err
 		}
 	}
@@ -1647,7 +1718,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 			ProductID:      record.ProductID,
 			Quantity:       record.Quantity,
 			DestinationID:  record.DestinationID,
-			LineQuantities: append([]int64(nil), record.LineQuantities...),
+			LineQuantities: record.LineQuantities,
 		})
 		row := rowFor(record.ProductID)
 		intermediate, err := checkedAdd(row.Intermediate, record.Quantity)
@@ -1679,7 +1750,7 @@ func expandPlanGraphWithSupply(input planGraphInput, policy *planSupplyPolicy) (
 	for _, row := range rows {
 		rowsOut = append(rowsOut, *row)
 	}
-	sort.Slice(rowsOut, func(i, j int) bool { return rowsOut[i].TypeID < rowsOut[j].TypeID })
+	slices.SortFunc(rowsOut, func(a, b Requirement) int { return cmp.Compare(a.TypeID, b.TypeID) })
 
 	seenRoute := map[Route]bool{}
 	routes := make([]Route, 0)

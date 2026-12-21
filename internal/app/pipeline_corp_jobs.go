@@ -416,6 +416,10 @@ type pipelineJobSnapshot struct {
 // snapshots by ESI job ID, retaining the newest observation. It does not
 // infer production quantities or alter user progress.
 func (app *Application) pipelineSelectedJobs(ctx context.Context, userID int64) (pipelineJobSnapshot, error) {
+	return app.pipelineSelectedJobsWithAssets(ctx, userID, nil)
+}
+
+func (app *Application) pipelineSelectedJobsWithAssets(ctx context.Context, userID int64, requestAssets *pipelineRequestAssets) (pipelineJobSnapshot, error) {
 	out := pipelineJobSnapshot{Complete: true}
 	if userID <= 0 {
 		return pipelineJobSnapshot{}, fmt.Errorf("invalid account")
@@ -585,7 +589,7 @@ func (app *Application) pipelineSelectedJobs(ctx context.Context, userID int64) 
 			return pipelineJobSnapshot{}, err
 		}
 	}
-	if err := app.fillPipelineProductionLots(ctx, userID, &out); err != nil {
+	if err := app.fillPipelineProductionLotsWithAssets(ctx, userID, &out, requestAssets); err != nil {
 		return pipelineJobSnapshot{}, err
 	}
 	return out, nil
@@ -718,6 +722,10 @@ func (app *Application) pipelineStoredAssetIndex(ctx context.Context, userID int
 	if json.Unmarshal(payload, &items) != nil || items == nil {
 		return nil
 	}
+	return pipelineAssetIndexFromItems(items)
+}
+
+func pipelineAssetIndexFromItems(items []esi.Asset) map[int64]esi.Asset {
 	byID := make(map[int64]esi.Asset, len(items))
 	for _, item := range items {
 		if item.ItemID > 0 {
@@ -725,6 +733,48 @@ func (app *Application) pipelineStoredAssetIndex(ctx context.Context, userID int
 		}
 	}
 	return byID
+}
+
+// pipelineJobAssetIndex prefers an authorized snapshot already read and
+// decoded during this same request for the exact owner, and otherwise falls
+// back to the standalone stored snapshot reader. It never retains the result
+// beyond the caller.
+func (app *Application) pipelineJobAssetIndex(ctx context.Context, userID int64, owner pipelineJobOwner, requestAssets *pipelineRequestAssets) map[int64]esi.Asset {
+	corporate := owner.kind == "corporation"
+	if items, _, ok := requestAssets.lookup(userID, corporate, owner.id); ok {
+		return pipelineAssetIndexFromItems(items)
+	}
+	return app.pipelineStoredAssetIndex(ctx, userID, corporate, owner.id)
+}
+
+func pipelineAssetItemCollision(items []esi.Asset, candidates map[int64]bool) bool {
+	if len(candidates) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if item.ItemID > 0 && candidates[item.ItemID] {
+			return true
+		}
+	}
+	return false
+}
+
+// pipelineJobSiteIDs lists the positive location IDs a job site resolver may
+// inspect for this owner kind.
+func pipelineJobSiteIDs(job esi.IndustryJob) []int64 {
+	return []int64{job.LocationID, job.OutputLocationID, job.FacilityID, job.StationID}
+}
+
+// pipelineJobSiteMetadataComplete reports whether every positive site ID on a
+// job is independently known from stored metadata. Unknown IDs may be office
+// or container item IDs and therefore require the owner's asset index.
+func pipelineJobSiteMetadataComplete(job esi.IndustryJob, meta *pipelineSiteMetadata) bool {
+	for _, id := range pipelineJobSiteIDs(job) {
+		if id > 0 && !meta.known(id) {
+			return false
+		}
+	}
+	return true
 }
 
 type pipelineSiteMetadata struct {
@@ -902,6 +952,10 @@ type pipelinePendingLot struct {
 }
 
 func (app *Application) fillPipelineProductionLots(ctx context.Context, userID int64, snapshot *pipelineJobSnapshot) error {
+	return app.fillPipelineProductionLotsWithAssets(ctx, userID, snapshot, nil)
+}
+
+func (app *Application) fillPipelineProductionLotsWithAssets(ctx context.Context, userID int64, snapshot *pipelineJobSnapshot, requestAssets *pipelineRequestAssets) error {
 	var jobs []esi.IndustryJob
 	for _, selected := range snapshot.Jobs {
 		jobs = append(jobs, selected.IndustryJob)
@@ -943,27 +997,69 @@ func (app *Application) fillPipelineProductionLots(ctx context.Context, userID i
 	if len(pending) > 0 {
 		assetCache := map[pipelineJobOwner]map[int64]esi.Asset{}
 		candidates := map[int64]bool{}
+		candidatesByOwner := map[pipelineJobOwner]map[int64]bool{}
+		pendingOwners := map[pipelineJobOwner]bool{}
 		corpOwners := map[pipelineJobOwner]bool{}
 		for _, item := range pending {
 			job := item.job.IndustryJob
+			pendingOwners[item.owner] = true
 			if item.owner.kind == "corporation" {
 				corpOwners[item.owner] = true
 			}
-			for _, id := range []int64{job.OutputLocationID, job.FacilityID, job.StationID, job.LocationID} {
+			if candidatesByOwner[item.owner] == nil {
+				candidatesByOwner[item.owner] = map[int64]bool{}
+			}
+			for _, id := range pipelineJobSiteIDs(job) {
 				if id > 0 {
 					candidates[id] = true
+					candidatesByOwner[item.owner][id] = true
 				}
-			}
-			if _, loaded := assetCache[item.owner]; !loaded {
-				assetCache[item.owner] = app.pipelineStoredAssetIndex(ctx, userID, item.owner.kind == "corporation", item.owner.id)
 			}
 		}
 		meta := &pipelineSiteMetadata{stations: map[int64]bool{}, structures: map[int64]bool{}}
-		for _, assets := range assetCache {
-			pipelineCollectAssetSites(assets, candidates, meta)
-		}
 		if err := app.pipelineLoadSiteMetadata(ctx, userID, corpOwners, candidates, meta); err != nil {
 			return err
+		}
+		// Lazy fallback: when every positive site ID is independently known from
+		// stored metadata and no request-local authorized asset item collides
+		// with those IDs, job sites are unambiguous and the asset index (and
+		// its JSON decode/index) can be skipped entirely. Unknown IDs or owners
+		// without a same-request authorized snapshot still use the full asset
+		// tree resolution, including office/container handling.
+		needAssets := false
+		for _, item := range pending {
+			if !pipelineJobSiteMetadataComplete(item.job.IndustryJob, meta) {
+				needAssets = true
+				break
+			}
+		}
+		if !needAssets {
+			for owner := range pendingOwners {
+				items, _, ok := requestAssets.lookup(userID, owner.kind == "corporation", owner.id)
+				if !ok || pipelineAssetItemCollision(items, candidatesByOwner[owner]) {
+					needAssets = true
+					break
+				}
+			}
+		}
+		if needAssets {
+			for owner := range pendingOwners {
+				if _, loaded := assetCache[owner]; !loaded {
+					assetCache[owner] = app.pipelineJobAssetIndex(ctx, userID, owner, requestAssets)
+				}
+			}
+			extra := map[int64]bool{}
+			for _, assets := range assetCache {
+				pipelineCollectAssetSites(assets, extra, meta)
+			}
+			for id := range candidates {
+				delete(extra, id)
+			}
+			if len(extra) > 0 {
+				if err := app.pipelineLoadSiteMetadata(ctx, userID, nil, extra, meta); err != nil {
+					return err
+				}
+			}
 		}
 		for _, item := range pending {
 			job := item.job.IndustryJob

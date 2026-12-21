@@ -31,6 +31,60 @@ type pipelineAssetTimeKey struct {
 	Division   int32
 }
 
+// pipelineAssetOwnerKey identifies one authorized asset owner independently of
+// the account that read it; request-local reuse also checks the account/user.
+type pipelineAssetOwnerKey struct {
+	Corporate bool
+	OwnerID   int64
+}
+
+type pipelineRequestAssetSnapshot struct {
+	fetchedAt time.Time
+	items     []esi.Asset
+}
+
+// pipelineRequestAssets holds asset snapshots already read, authorized and
+// JSON-decoded for selected stock during one pipelineConvertedSupply call.
+// It is intentionally request-local: no cache lifetime exists beyond that call
+// and lookups require the same account and exact owner/kind. Items are read
+// only for job output-site resolution; stock and incoming selection remain
+// independent.
+type pipelineRequestAssets struct {
+	userID int64
+	owners map[pipelineAssetOwnerKey]pipelineRequestAssetSnapshot
+}
+
+func newPipelineRequestAssets(userID int64) *pipelineRequestAssets {
+	return &pipelineRequestAssets{
+		userID: userID,
+		owners: make(map[pipelineAssetOwnerKey]pipelineRequestAssetSnapshot),
+	}
+}
+
+func (r *pipelineRequestAssets) remember(userID int64, corporate bool, ownerID int64, fetchedAt time.Time, items []esi.Asset) {
+	if r == nil || userID <= 0 || r.userID != userID || ownerID <= 0 || items == nil {
+		return
+	}
+	if r.owners == nil {
+		r.owners = make(map[pipelineAssetOwnerKey]pipelineRequestAssetSnapshot)
+	}
+	r.owners[pipelineAssetOwnerKey{Corporate: corporate, OwnerID: ownerID}] = pipelineRequestAssetSnapshot{
+		fetchedAt: fetchedAt,
+		items:     items,
+	}
+}
+
+func (r *pipelineRequestAssets) lookup(userID int64, corporate bool, ownerID int64) ([]esi.Asset, time.Time, bool) {
+	if r == nil || userID <= 0 || r.userID != userID || ownerID <= 0 {
+		return nil, time.Time{}, false
+	}
+	snapshot, ok := r.owners[pipelineAssetOwnerKey{Corporate: corporate, OwnerID: ownerID}]
+	if !ok || snapshot.items == nil {
+		return nil, time.Time{}, false
+	}
+	return snapshot.items, snapshot.fetchedAt, true
+}
+
 // pipelineStockLot retains source identity even when several owners have
 // stock at the same location. Authorization and snapshot completeness must
 // be established by the caller before passing items here.
@@ -171,6 +225,10 @@ func (app *Application) pipelineOwnerAssets(ctx context.Context, userID int64, c
 // whenever selected sources are read. No ESI request is made here. It reads
 // both legacy site/division selections and personal branch overrides.
 func (app *Application) pipelineSelectedStock(ctx context.Context, userID int64, tracked map[int64]bool) (pipelineStockSnapshot, error) {
+	return app.pipelineSelectedStockWithAssets(ctx, userID, tracked, nil)
+}
+
+func (app *Application) pipelineSelectedStockWithAssets(ctx context.Context, userID int64, tracked map[int64]bool, requestAssets *pipelineRequestAssets) (pipelineStockSnapshot, error) {
 	out := pipelineStockSnapshot{Complete: true, AssetTimes: make(map[pipelineAssetTimeKey]time.Time)}
 	if userID <= 0 {
 		return pipelineStockSnapshot{}, fmt.Errorf("invalid account")
@@ -245,6 +303,7 @@ func (app *Application) pipelineSelectedStock(ctx context.Context, userID int64,
 			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset access or snapshot unavailable", src.kind, src.id))
 			continue
 		}
+		requestAssets.remember(userID, src.kind == "corporation", src.id, fetchedAt, items)
 		meta, err := app.pipelineAssetMeta(ctx, items)
 		if err != nil {
 			out.Complete = false

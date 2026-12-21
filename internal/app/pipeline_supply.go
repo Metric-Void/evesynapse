@@ -295,11 +295,12 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 	if userID <= 0 {
 		return pipelineVerifiedSupply{}, fmt.Errorf("invalid account")
 	}
-	stock, err := app.pipelineSelectedStock(ctx, userID, nil)
+	requestAssets := newPipelineRequestAssets(userID)
+	stock, err := app.pipelineSelectedStockWithAssets(ctx, userID, nil, requestAssets)
 	if err != nil {
 		return pipelineVerifiedSupply{}, err
 	}
-	jobs, err := app.pipelineSelectedJobs(ctx, userID)
+	jobs, err := app.pipelineSelectedJobsWithAssets(ctx, userID, requestAssets)
 	if err != nil {
 		return pipelineVerifiedSupply{}, err
 	}

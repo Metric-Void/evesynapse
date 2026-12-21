@@ -560,20 +560,32 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 	if err != nil {
 		return err
 	}
-	projections, projectErr := p.store.ProjectQueue(ctx, tx, userID, v.Jobs, v.supply)
+	pageProjection, projectErr := p.store.ProjectQueuePage(ctx, tx, userID, v.Jobs, v.supply, v.Selected.ID)
 	if projectErr != nil {
 		logging.Errorf("pipelines: project queue: %v", projectErr)
-	} else if len(projections) != len(v.Jobs) {
-		projectErr = fmt.Errorf("queue projection returned %d jobs for %d", len(projections), len(v.Jobs))
+	} else if len(pageProjection.StepLines) != len(v.Jobs) {
+		projectErr = fmt.Errorf("queue projection returned %d jobs for %d", len(pageProjection.StepLines), len(v.Jobs))
 		logging.Errorf("pipelines: %v", projectErr)
+	} else if v.Selected.ID != 0 && pageProjection.Selected == nil {
+		for _, job := range v.Jobs {
+			if job.ID == v.Selected.ID {
+				projectErr = fmt.Errorf("queue projection missing selected job %d", job.ID)
+				logging.Errorf("pipelines: %v", projectErr)
+				break
+			}
+		}
 	}
 	for i, job := range v.Jobs {
 		selected := job.ID == v.Selected.ID
 		var gross, live pipeline.Layout
 		var projection *pipeline.JobProjection
+		var stepLines []pipeline.GrossLine
 		if projectErr == nil {
-			gross, live = projections[i].Gross, projections[i].Live
-			projection = &projections[i]
+			stepLines = pageProjection.StepLines[i]
+			if selected {
+				projection = pageProjection.Selected
+				gross, live = projection.Gross, projection.Live
+			}
 		} else {
 			layout, layoutErr := p.store.BuildJobLayout(ctx, tx, userID, job.ID)
 			if layoutErr != nil {
@@ -588,6 +600,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				continue
 			}
 			gross, live = layout, layout
+			stepLines = pipeline.StepProgressLines(gross.Lines)
 		}
 		if selected {
 			grossCopy := gross
@@ -602,7 +615,6 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				applyTargetScienceSummaries(v, gross.Science)
 			}
 		}
-		stepLines := pipeline.StepProgressLines(gross.Lines)
 		summary, lines, obsolete := summarize(stepLines, marks[job.ID], selected)
 		v.Progress[job.ID] = summary
 		if selected {

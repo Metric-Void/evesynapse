@@ -163,85 +163,256 @@ func finishEligibility(gross Layout, stockStats map[string]*stepSupplyStat) (map
 }
 
 func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) ([]JobProjection, error) {
+	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, false, 0)
+	if err != nil {
+		return nil, err
+	}
+	return result.projections, nil
+}
+
+func projectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (QueuePageProjection, error) {
+	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, true, selectedJobID)
+	if err != nil {
+		return QueuePageProjection{}, err
+	}
+	return QueuePageProjection{Selected: result.selected, StepLines: result.stepLines}, nil
+}
+
+type queueProjectionResult struct {
+	projections []JobProjection
+	selected    *JobProjection
+	stepLines   [][]GrossLine
+}
+
+func livePoolUsage(reservations []QueueReservation, allocator *queueSupplyAllocator) (map[projectionPoolKey]int64, error) {
+	usageMap := make(map[projectionPoolKey]int64)
+	for _, reservation := range reservations {
+		key := projectionPoolKey{TypeID: reservation.TypeID, LocationID: reservation.SourceLocationID, Kind: reservation.SourceKind}
+		if _, ok := allocator.poolByKey[key]; !ok {
+			return nil, fmt.Errorf("unknown supply pool for type %d at location %d", key.TypeID, key.LocationID)
+		}
+		total, addErr := checkedAdd(usageMap[key], reservation.Quantity)
+		if addErr != nil {
+			return nil, fmt.Errorf("pool usage overflow for type %d", key.TypeID)
+		}
+		usageMap[key] = total
+	}
+	return usageMap, nil
+}
+
+func poolUsageAndBalances(jobID int64, usageMap map[projectionPoolKey]int64, allocator *queueSupplyAllocator,
+	priorUsedByKey map[projectionPoolKey]int64, collectBalances bool) ([]QueuePoolUsage, []QueuePoolBalance, error) {
+	currentRows := make([]QueuePoolUsage, 0, len(usageMap))
+	var balances []QueuePoolBalance
+	if collectBalances {
+		balances = make([]QueuePoolBalance, 0, len(allocator.pool))
+	}
+	for _, pool := range allocator.pool {
+		key := pool.key
+		initial := pool.initial
+		priorUsed := priorUsedByKey[key]
+		usedByJob := usageMap[key]
+		remaining := pool.remaining
+		if usedByJob > 0 {
+			currentRows = append(currentRows, QueuePoolUsage{
+				JobID: jobID, TypeID: key.TypeID, LocationID: key.LocationID,
+				Kind: key.Kind, Quantity: usedByJob,
+			})
+		}
+		if initial == 0 && remaining == 0 && priorUsed == 0 && usedByJob == 0 {
+			continue
+		}
+		if remaining < 0 || priorUsed < 0 || usedByJob < 0 {
+			return nil, nil, fmt.Errorf("negative pool balance for type %d", key.TypeID)
+		}
+		if priorUsed > initial || usedByJob > initial-priorUsed || initial-priorUsed-usedByJob != remaining {
+			return nil, nil, fmt.Errorf("pool balance mismatch for type %d at location %d", key.TypeID, key.LocationID)
+		}
+		if collectBalances {
+			balances = append(balances, QueuePoolBalance{
+				TypeID: key.TypeID, LocationID: key.LocationID, Kind: key.Kind,
+				InitialQuantity: initial, PriorUsed: priorUsed,
+				UsedByJob: usedByJob, RemainingQuantity: remaining,
+			})
+		}
+	}
+	return currentRows, balances, nil
+}
+
+func addPriorPoolUsage(priorUsedByKey map[projectionPoolKey]int64, usageMap map[projectionPoolKey]int64) error {
+	for key, qty := range usageMap {
+		total, addErr := checkedAdd(priorUsedByKey[key], qty)
+		if addErr != nil {
+			return fmt.Errorf("prior pool usage overflow for type %d", key.TypeID)
+		}
+		priorUsedByKey[key] = total
+	}
+	return nil
+}
+
+func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot,
+	resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error),
+	page bool, selectedJobID int64) (queueProjectionResult, error) {
 	if userID <= 0 {
-		return nil, ErrNotFound
+		return queueProjectionResult{}, ErrNotFound
 	}
 	if tx == nil {
-		return nil, fmt.Errorf("invalid queue projection transaction")
+		return queueProjectionResult{}, fmt.Errorf("invalid queue projection transaction")
 	}
 	facilityLocations, err := loadFacilityLocations(ctx, tx, userID)
 	if err != nil {
-		return nil, err
+		return queueProjectionResult{}, err
 	}
 	liveAllocator, err := newQueueSupplyAllocator(supply)
 	if err != nil {
-		return nil, err
+		return queueProjectionResult{}, err
 	}
 	priorUsedByKey := make(map[projectionPoolKey]int64)
 	var priorUsageRows []QueuePoolUsage
 
-	projections := make([]JobProjection, 0, len(jobs))
+	selectedIndex := -1
+	if page && selectedJobID > 0 {
+		for i, job := range jobs {
+			if job.ID == selectedJobID {
+				selectedIndex = i
+				break
+			}
+		}
+	}
+	result := queueProjectionResult{}
+	if page {
+		result.stepLines = make([][]GrossLine, len(jobs))
+	} else {
+		result.projections = make([]JobProjection, 0, len(jobs))
+	}
 	seenJobIDs := make(map[int64]bool, len(jobs))
-	for _, job := range jobs {
+	for i, job := range jobs {
 		if job.ID <= 0 {
-			return nil, ErrNotFound
+			return queueProjectionResult{}, ErrNotFound
 		}
 		if seenJobIDs[job.ID] {
-			return nil, fmt.Errorf("duplicate queue job %d", job.ID)
+			return queueProjectionResult{}, fmt.Errorf("duplicate queue job %d", job.ID)
 		}
 		seenJobIDs[job.ID] = true
 		if job.Mode != ProjectionModeBuildNew && job.Mode != ProjectionModeStockTarget {
-			return nil, fmt.Errorf("invalid target mode for job %d", job.ID)
+			return queueProjectionResult{}, fmt.Errorf("invalid target mode for job %d", job.ID)
 		}
 		spec, err := loadJobPlanSpec(ctx, tx, userID, job.ID, job.Mode, resolveSiteFn)
 		if err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
+		input := planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate}
+
+		if page && selectedIndex >= 0 && i < selectedIndex {
+			// Early queue jobs only need to reserve their exact live lots
+			// (including science consumables) and carry prior usage forward;
+			// their full display is not rendered. Gross work is still expanded
+			// for the queue's progress summary.
+			gross, err := expandPlanGraphWithSupply(input, nil)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			scienceFacts, err := loadScienceReferenceFacts(ctx, tx, &gross)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			livePolicy := &planSupplyPolicy{
+				allocator: liveAllocator, jobID: job.ID, targetMode: job.Mode,
+				siteLocations: facilityLocations, recordReservations: true,
+			}
+			live, err := expandPlanGraphWithSupply(input, livePolicy)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			if err := attachScienceFacts(&live, scienceFacts); err != nil {
+				return queueProjectionResult{}, err
+			}
+			if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations); err != nil {
+				return queueProjectionResult{}, err
+			}
+			usageMap, err := livePoolUsage(livePolicy.reservations, liveAllocator)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			currentRows, _, err := poolUsageAndBalances(job.ID, usageMap, liveAllocator, priorUsedByKey, false)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			if err := addPriorPoolUsage(priorUsedByKey, usageMap); err != nil {
+				return queueProjectionResult{}, err
+			}
+			priorUsageRows = append(priorUsageRows, currentRows...)
+			result.stepLines[i] = StepProgressLines(gross.Lines)
+			continue
+		}
+		if page && selectedIndex >= 0 && i > selectedIndex {
+			// Later jobs do not reserve supply for earlier display. Only gross
+			// work and signatures are needed for their queue progress marks.
+			gross, err := expandPlanGraphWithSupply(input, nil)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			result.stepLines[i] = StepProgressLines(gross.Lines)
+			continue
+		}
+		if page && selectedIndex < 0 {
+			// No job is selected (for example the new-job form): every job is
+			// display-only and needs just its gross progress lines.
+			gross, err := expandPlanGraphWithSupply(input, nil)
+			if err != nil {
+				return queueProjectionResult{}, err
+			}
+			result.stepLines[i] = StepProgressLines(gross.Lines)
+			continue
+		}
+
+		// The selected job (and every job for the full ProjectQueue call)
+		// keeps the complete three-pass projection.
 		grossPolicy := &planSupplyPolicy{
 			jobID: job.ID, targetMode: job.Mode, siteLocations: facilityLocations,
 		}
-		gross, err := expandPlanGraphWithSupply(planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate}, grossPolicy)
+		gross, err := expandPlanGraphWithSupply(input, grossPolicy)
 		if err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 		// SDE reference facts are immutable for the job. Load them once from
 		// the gross layout, whose steps are a superset of both supply-aware
 		// passes, and calculate each pass independently with its own lines.
 		scienceFacts, err := loadScienceReferenceFacts(ctx, tx, &gross)
 		if err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 		if err := attachScienceFacts(&gross, scienceFacts); err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 
 		stockPolicy := &planSupplyPolicy{
 			allocator: liveAllocator.cloneHangarOnly(), jobID: job.ID,
 			targetMode: job.Mode, siteLocations: facilityLocations,
 		}
-		stockOnly, err := expandPlanGraphWithSupply(planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate}, stockPolicy)
+		stockOnly, err := expandPlanGraphWithSupply(input, stockPolicy)
 		if err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 		if err := attachScienceFacts(&stockOnly, scienceFacts); err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 
 		livePolicy := &planSupplyPolicy{
 			allocator: liveAllocator, jobID: job.ID, targetMode: job.Mode,
 			siteLocations: facilityLocations, recordReservations: true,
 		}
-		live, err := expandPlanGraphWithSupply(planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate}, livePolicy)
+		live, err := expandPlanGraphWithSupply(input, livePolicy)
 		if err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 		if err := attachScienceFacts(&live, scienceFacts); err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 		// Science consumables are bought leaves produced by the final live
 		// line budget, so allocate their stock/incoming after the graph pass.
 		if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations); err != nil {
-			return nil, err
+			return queueProjectionResult{}, err
 		}
 
 		eligible, reasons := finishEligibility(gross, stockPolicy.stats)
@@ -306,49 +477,16 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 			bought = append(bought, row)
 		}
 
-		usageMap := make(map[projectionPoolKey]int64)
-		for _, reservation := range livePolicy.reservations {
-			key := projectionPoolKey{TypeID: reservation.TypeID, LocationID: reservation.SourceLocationID, Kind: reservation.SourceKind}
-			if _, ok := liveAllocator.poolByKey[key]; !ok {
-				return nil, fmt.Errorf("unknown supply pool for type %d at location %d", key.TypeID, key.LocationID)
-			}
-			total, addErr := checkedAdd(usageMap[key], reservation.Quantity)
-			if addErr != nil {
-				return nil, fmt.Errorf("pool usage overflow for type %d", key.TypeID)
-			}
-			usageMap[key] = total
+		usageMap, err := livePoolUsage(livePolicy.reservations, liveAllocator)
+		if err != nil {
+			return queueProjectionResult{}, err
 		}
 		priorUsage := make([]QueuePoolUsage, len(priorUsageRows))
 		copy(priorUsage, priorUsageRows)
 
-		currentRows := make([]QueuePoolUsage, 0, len(usageMap))
-		balances := make([]QueuePoolBalance, 0, len(liveAllocator.pool))
-		for _, pool := range liveAllocator.pool {
-			key := pool.key
-			initial := pool.initial
-			priorUsed := priorUsedByKey[key]
-			usedByJob := usageMap[key]
-			remaining := pool.remaining
-			if usedByJob > 0 {
-				currentRows = append(currentRows, QueuePoolUsage{
-					JobID: job.ID, TypeID: key.TypeID, LocationID: key.LocationID,
-					Kind: key.Kind, Quantity: usedByJob,
-				})
-			}
-			if initial == 0 && remaining == 0 && priorUsed == 0 && usedByJob == 0 {
-				continue
-			}
-			if remaining < 0 || priorUsed < 0 || usedByJob < 0 {
-				return nil, fmt.Errorf("negative pool balance for type %d", key.TypeID)
-			}
-			if priorUsed > initial || usedByJob > initial-priorUsed || initial-priorUsed-usedByJob != remaining {
-				return nil, fmt.Errorf("pool balance mismatch for type %d at location %d", key.TypeID, key.LocationID)
-			}
-			balances = append(balances, QueuePoolBalance{
-				TypeID: key.TypeID, LocationID: key.LocationID, Kind: key.Kind,
-				InitialQuantity: initial, PriorUsed: priorUsed,
-				UsedByJob: usedByJob, RemainingQuantity: remaining,
-			})
+		currentRows, balances, err := poolUsageAndBalances(job.ID, usageMap, liveAllocator, priorUsedByKey, true)
+		if err != nil {
+			return queueProjectionResult{}, err
 		}
 		// Live residual start readiness uses only physical hangar supply that
 		// remains after earlier jobs, summed across all sites. Enabled
@@ -366,7 +504,7 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 			}
 			total, addErr := checkedAdd(availableHangar[balance.TypeID], qty)
 			if addErr != nil {
-				return nil, fmt.Errorf("hangar readiness overflow for type %d", balance.TypeID)
+				return queueProjectionResult{}, fmt.Errorf("hangar readiness overflow for type %d", balance.TypeID)
 			}
 			availableHangar[balance.TypeID] = total
 		}
@@ -378,24 +516,20 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 				if projection.Live.Runs == 0 {
 					continue
 				}
-				return nil, fmt.Errorf("missing plan configuration for step %s", key)
+				return queueProjectionResult{}, fmt.Errorf("missing plan configuration for step %s", key)
 			}
 			startable, canStartSplit, canStartAll, err := liveStepStartability(
 				cfg, projection.Live.Runs, projection.Live.LineRuns, availableHangar)
 			if err != nil {
-				return nil, err
+				return queueProjectionResult{}, err
 			}
 			projection.StartableRuns = startable
 			projection.CanStartSplit = canStartSplit
 			projection.CanStartAll = canStartAll
 			stepProjections[key] = projection
 		}
-		for key, qty := range usageMap {
-			total, addErr := checkedAdd(priorUsedByKey[key], qty)
-			if addErr != nil {
-				return nil, fmt.Errorf("prior pool usage overflow for type %d", key.TypeID)
-			}
-			priorUsedByKey[key] = total
+		if err := addPriorPoolUsage(priorUsedByKey, usageMap); err != nil {
+			return queueProjectionResult{}, err
 		}
 		priorUsageRows = append(priorUsageRows, currentRows...)
 
@@ -408,15 +542,22 @@ func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supp
 			reservations[i].Evidence = append([]SupplyEvidence(nil), reservation.Evidence...)
 		}
 
-		projections = append(projections, JobProjection{
+		jobProjection := JobProjection{
 			JobID: job.ID, Mode: job.Mode,
 			Gross: gross, StockOnly: stockOnly, Live: live,
 			Steps: stepProjections, StepOrder: stepOrder, FinishSteps: finishSteps,
 			Bought: bought, Reservations: reservations,
 			PriorUsage: priorUsage, PoolBalances: balances,
-		})
+		}
+		if page {
+			result.stepLines[i] = StepProgressLines(gross.Lines)
+			selected := jobProjection
+			result.selected = &selected
+		} else {
+			result.projections = append(result.projections, jobProjection)
+		}
 	}
-	return projections, nil
+	return result, nil
 }
 
 // allocateScienceConsumables reserves bought invention/copy consumables from

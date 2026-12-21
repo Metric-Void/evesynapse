@@ -187,3 +187,22 @@ type JobProjection struct {
 func (s Store) ProjectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot) ([]JobProjection, error) {
 	return projectQueue(ctx, tx, userID, jobs, supply, s.ResolveSite)
 }
+
+// QueuePageProjection is the reduced queue projection used by the page read
+// path. Selected is the complete projection for the selected job, or nil when
+// no job is selected. StepLines holds each job's aggregated gross step lines
+// (StepProgressLines(gross.Lines)) in the same order as the supplied jobs.
+type QueuePageProjection struct {
+	Selected  *JobProjection
+	StepLines [][]GrossLine
+}
+
+// ProjectQueuePage projects the queue only as far as one page render needs:
+// jobs before selectedJobID still reserve their exact live lots (including
+// science consumables) and carry prior usage forward, the selected job gets
+// the complete projection, and later jobs only expand gross work for progress
+// marks. Ordering and validation errors match ProjectQueue, which remains the
+// complete projection for other callers.
+func (s Store) ProjectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64) (QueuePageProjection, error) {
+	return projectQueuePage(ctx, tx, userID, jobs, supply, selectedJobID, s.ResolveSite)
+}
