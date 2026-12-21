@@ -298,12 +298,76 @@ func step6RejectText(t *testing.T, label, text string, unwanted ...string) {
 	}
 }
 
-func step6CheckScienceViews(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, wants ...string) {
+func step6CheckBreakdownScience(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, wants ...string) string {
 	t.Helper()
-	for _, view := range []string{"plan", "breakdown"} {
-		text := step6ScienceText(t, step3JobView(t, app, cookie, jobID, view))
-		step6WantText(t, view+" science", text, wants...)
+	text := step6ScienceText(t, step3JobView(t, app, cookie, jobID, "breakdown"))
+	step6WantText(t, "breakdown science", text, wants...)
+	return text
+}
+
+func step6PlanInventionTable(t *testing.T, plan string) string {
+	t.Helper()
+	if strings.Contains(plan, `<section class="pipeline-science"`) ||
+		strings.Contains(plan, `class="mk-table pipeline-science-inputs"`) {
+		t.Fatal("Plan repeated the Breakdown science estimate list")
 	}
+	const marker = `<table class="mk-table pipeline-lines pipeline-invention-ops"`
+	i := strings.Index(plan, marker)
+	if i < 0 {
+		t.Fatal("Plan invention operations table missing")
+	}
+	block, _, ok := strings.Cut(plan[i:], "</table>")
+	if !ok {
+		t.Fatal("unterminated Plan invention operations table")
+	}
+	return block
+}
+
+func step6CheckPlanInventionOp(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, name, opKey string, wants ...string) string {
+	t.Helper()
+	plan := step3JobView(t, app, cookie, jobID, "plan")
+	table := step6PlanInventionTable(t, plan)
+	for _, raw := range []string{
+		`name="action" value="invention_status"`,
+		`name="operation_key" value="` + opKey + `"`,
+		fmt.Sprintf(`action="/industry/pipelines/?job=%d&amp;view=plan"`, jobID),
+		`value="started" aria-label="Start ` + name + `"`,
+		`value="finished" aria-label="Finish ` + name + `"`,
+		fmt.Sprintf(`href="/industry/pipelines/?job=%d&amp;view=breakdown#pipeline-science">Science estimates and copy details in Breakdown</a>`, jobID),
+	} {
+		if !strings.Contains(plan, raw) {
+			t.Fatalf("Plan invention operation %q missing %q", name, raw)
+		}
+	}
+	text := step3Text(table)
+	step6WantText(t, "Plan invention operation", text, wants...)
+	return table
+}
+
+func step6CheckPlanCopyOnly(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, name string, unwanted ...string) string {
+	t.Helper()
+	plan := step3JobView(t, app, cookie, jobID, "plan")
+	table := step6PlanInventionTable(t, plan)
+	for _, raw := range []string{
+		`class="pipeline-line pipeline-invention-copy"`,
+		`data-pipeline-line-state="existing"`,
+	} {
+		if !strings.Contains(table, raw) {
+			t.Fatalf("Plan copy-only row %q missing %q in %s", name, raw, table)
+		}
+	}
+	for _, raw := range []string{`invention_status`, `name="status"`} {
+		if strings.Contains(table, raw) {
+			t.Fatalf("Plan copy-only row %q carries manual operation %q: %s", name, raw, table)
+		}
+	}
+	if !strings.Contains(plan, fmt.Sprintf(`href="/industry/pipelines/?job=%d&amp;view=breakdown#pipeline-science">Science estimates and copy details in Breakdown</a>`, jobID)) {
+		t.Fatalf("Plan copy-only view for %q missing Breakdown science link", name)
+	}
+	text := step3Text(table)
+	step6WantText(t, "Plan copy-only row", text, "Invention", "copies on hand", name, "Nothing is invented", "Copies on hand", "Change this")
+	step6RejectText(t, "Plan copy-only row", text, unwanted...)
+	return table
 }
 
 type step6Purchase struct {
@@ -482,9 +546,15 @@ func TestPipelineStep6JaguarAutoAndAccelerantParallel(t *testing.T) {
 			t.Fatalf("source blueprint appeared in Rows: %+v", row)
 		}
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Jaguar", "Rifter Blueprint",
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Jaguar", "Rifter Blueprint",
 		"Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering",
 		"4 attempts", "1 × 1 runs", "30%", "3.33", "1.20", "6.67", "255600 s inventing", "ME 2 · TE 4")
+	step6CheckPlanInventionOp(t, app, cookie, jobID, "Jaguar",
+		"invention:v1;product=11400;recipe=11401;origin=691;decryptor=0;mode=invent",
+		"Invention", "1 operation", "Jaguar", "4 attempts", "1 copy", "1 run", "2 d 23 h", "Not started",
+		"Invent", "Blueprint Jaguar Blueprint", "Source Rifter Blueprint", "Chance 30% per attempt",
+		"3.33 expected attempts", "1.20 expected copies", "Invented copy ME 2 · TE 4", "Source copies 4",
+		"Inputs: 8 Datacore - Minmatar Starship Engineering, 8 Datacore - Mechanical Engineering")
 	breakdown := step3JobView(t, app, cookie, jobID, "breakdown")
 	if !strings.Contains(breakdown, `id="pipeline-source-20172"`) || strings.Contains(breakdown, `id="pipeline-source-691"`) {
 		t.Fatal("Breakdown source rows are wrong for science consumables/source blueprint")
@@ -543,8 +613,15 @@ func TestPipelineStep6JaguarAutoAndAccelerantParallel(t *testing.T) {
 			t.Fatalf("Accelerant line changed: %+v", line)
 		}
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Jaguar", "Accelerant Decryptor",
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Jaguar", "Accelerant Decryptor",
 		"6 attempts", "2 × 2 runs", "36%", "5.56", "2.16", "12", "6", "383400 s inventing", "ME 4 · TE 14")
+	step6CheckPlanInventionOp(t, app, cookie, jobID, "Jaguar",
+		"invention:v1;product=11400;recipe=11401;origin=691;decryptor=34201;mode=invent",
+		"Invention", "1 operation", "Jaguar", "6 attempts", "2 copies", "2 runs", "4 d 10 h", "Not started",
+		"Invent", "Blueprint Jaguar Blueprint", "Source Rifter Blueprint", "Decryptor Accelerant Decryptor",
+		"Chance 36% per attempt", "5.56 expected attempts", "2.16 expected copies",
+		"Invented copy ME 4 · TE 14", "Source copies 6",
+		"Inputs: 12 Datacore - Minmatar Starship Engineering, 12 Datacore - Mechanical Engineering, 6 Accelerant Decryptor")
 	purchase = step3JobView(t, app, cookie, jobID, "purchase")
 	rows = step6PurchaseRows(t, purchase)
 	step6CheckPurchase(t, rows, "Datacore - Minmatar Starship Engineering", "12", "12", "2", "11.11", "1,000.00 ISK", "12,000.00 ISK")
@@ -576,7 +653,13 @@ func TestPipelineStep6TenguOriginsOptOutAndMissingData(t *testing.T) {
 			t.Fatalf("unresolved Tengu invented row: %+v", row)
 		}
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Tengu", req.Warning)
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Tengu", req.Warning)
+	unresolvedPlan := step6CheckPlanInventionOp(t, app, cookie, jobID, "Tengu",
+		"invention:v1;product=29984;recipe=29985;origin=0;decryptor=0;mode=",
+		"Invention", "1 operation", "Tengu", "Unavailable", "Not started",
+		"Relic not selected", "No decryptor", "Warning: Multiple invention origins require selection.")
+	step6RejectText(t, "unresolved Plan invention", step3Text(unresolvedPlan),
+		"Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Inputs:")
 	rows := step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6RejectPurchase(t, rows, "Datacore - Plasma Physics", "Datacore - Mechanical Engineering",
 		"Intact Hull Section", "Malfunctioning Hull Section", "Wrecked Hull Section")
@@ -594,8 +677,14 @@ func TestPipelineStep6TenguOriginsOptOutAndMissingData(t *testing.T) {
 			30752: {1, 4, 1 / .26},
 		},
 	})
-	step6CheckScienceViews(t, app, cookie, jobID, "Tengu", "Intact Hull Section",
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Tengu", "Intact Hull Section",
 		"4 attempts", "1 × 20 runs", "26%", "3.85", "1.04", "11.54", "14400 s inventing")
+	step6CheckPlanInventionOp(t, app, cookie, jobID, "Tengu",
+		"invention:v1;product=29984;recipe=29985;origin=30752;decryptor=0;mode=invent",
+		"Invention", "1 operation", "Tengu", "4 attempts", "1 copy", "20 runs", "4 h", "Not started",
+		"Invent", "Blueprint Tengu Blueprint", "Relic Intact Hull Section", "Chance 26% per attempt",
+		"3.85 expected attempts", "1.04 expected copies", "Invented copy ME 2 · TE 4",
+		"Inputs: 12 Datacore - Plasma Physics, 12 Datacore - Mechanical Engineering, 4 Intact Hull Section")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6CheckPurchase(t, rows, "Intact Hull Section", "4", "4", "1", "3.85", "10,000.00 ISK", "40,000.00 ISK")
 	step6CheckPurchase(t, rows, "Datacore - Plasma Physics", "12", "12", "3", "11.54", "2,000.00 ISK", "24,000.00 ISK")
@@ -615,10 +704,15 @@ func TestPipelineStep6TenguOriginsOptOutAndMissingData(t *testing.T) {
 			30754: {1, 8, 1 / .14},
 		},
 	})
-	step6CheckScienceViews(t, app, cookie, jobID, "Tengu", "Wrecked Hull Section",
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Tengu", "Wrecked Hull Section",
 		"8 attempts", "1 × 3 runs", "14%", "7.14", "1.12", "21.43", "28800 s inventing")
-	planText := step6ScienceText(t, step3JobView(t, app, cookie, jobID, "plan"))
-	step6RejectText(t, "Wrecked Plan science", planText, "Intact Hull Section")
+	wreckedPlan := step6CheckPlanInventionOp(t, app, cookie, jobID, "Tengu",
+		"invention:v1;product=29984;recipe=29985;origin=30754;decryptor=0;mode=invent",
+		"Invention", "1 operation", "Tengu", "8 attempts", "1 copy", "3 runs", "8 h", "Not started",
+		"Invent", "Blueprint Tengu Blueprint", "Relic Wrecked Hull Section", "Chance 14% per attempt",
+		"7.14 expected attempts", "1.12 expected copies", "Invented copy ME 2 · TE 4",
+		"Inputs: 24 Datacore - Plasma Physics, 24 Datacore - Mechanical Engineering, 8 Wrecked Hull Section")
+	step6RejectText(t, "Wrecked Plan invention", step3Text(wreckedPlan), "Intact Hull Section")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6CheckPurchase(t, rows, "Wrecked Hull Section", "8", "8", "1", "7.14", "12,000.00 ISK", "96,000.00 ISK")
 	step6CheckPurchase(t, rows, "Datacore - Plasma Physics", "24", "24", "3", "21.43", "2,000.00 ISK", "48,000.00 ISK")
@@ -658,11 +752,11 @@ func TestPipelineStep6TenguOriginsOptOutAndMissingData(t *testing.T) {
 	if tenguLines != 1 {
 		t.Fatalf("existing one-run Tengu lines = %d", tenguLines)
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Tengu")
-	for _, view := range []string{"plan", "breakdown"} {
-		step6RejectText(t, view+" existing science", step6ScienceText(t, step3JobView(t, app, cookie, jobID, view)),
-			"Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Wrecked Hull Section")
-	}
+	existingScience := step6CheckBreakdownScience(t, app, cookie, jobID, "Tengu", "Copies on hand", "Nothing is invented")
+	step6RejectText(t, "Tengu existing Breakdown science", existingScience,
+		"Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Wrecked Hull Section")
+	step6CheckPlanCopyOnly(t, app, cookie, jobID, "Tengu",
+		"Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Wrecked Hull Section")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6RejectPurchase(t, rows, "Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Wrecked Hull Section", "Intact Hull Section")
 
@@ -685,7 +779,14 @@ func TestPipelineStep6TenguOriginsOptOutAndMissingData(t *testing.T) {
 			t.Fatalf("missing materials created imaginary row: %+v", row)
 		}
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Tengu", req.Warning)
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Tengu", req.Warning)
+	missingPlan := step6CheckPlanInventionOp(t, app, cookie, jobID, "Tengu",
+		"invention:v1;product=29984;recipe=29985;origin=30754;decryptor=0;mode=invent",
+		"Invention", "1 operation", "Tengu", "Unavailable", "Not started",
+		"Invent", "Blueprint Tengu Blueprint", "Relic Wrecked Hull Section",
+		"Warning: Invention materials are unavailable.")
+	step6RejectText(t, "missing materials Plan invention", step3Text(missingPlan),
+		"Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Inputs:")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6RejectPurchase(t, rows, "Datacore - Plasma Physics", "Datacore - Mechanical Engineering", "Wrecked Hull Section", "Type #1")
 
@@ -722,8 +823,16 @@ func TestPipelineStep6CopySourceExistingOverrideAndNoBlueprintDoubleCount(t *tes
 			t.Fatalf("source blueprint appeared in Edges: %+v", edge)
 		}
 	}
-	step6CheckScienceViews(t, app, cookie, jobID, "Jaguar", "Rifter Blueprint",
+	step6CheckBreakdownScience(t, app, cookie, jobID, "Jaguar", "Rifter Blueprint",
 		"4 attempts", "1 × 1 runs", "30%", "6.67", "8", "19200 s copying", "255600 s inventing")
+	step6CheckPlanInventionOp(t, app, cookie, jobID, "Jaguar",
+		"invention:v1;product=11400;recipe=11401;origin=691;decryptor=0;mode=copy",
+		"Invention", "1 operation", "Jaguar", "4 attempts", "1 copy", "1 run",
+		"2 d 23 h inventing + 5 h 20 m copying", "Not started",
+		"Copy source then invent", "Blueprint Jaguar Blueprint", "Source Rifter Blueprint",
+		"Chance 30% per attempt", "3.33 expected attempts", "1.20 expected copies",
+		"Invented copy ME 2 · TE 4", "Source copies 4",
+		"Inputs: 8 Datacore - Minmatar Starship Engineering, 8 Datacore - Mechanical Engineering")
 	breakdown := step3JobView(t, app, cookie, jobID, "breakdown")
 	if strings.Contains(breakdown, `id="pipeline-source-691"`) || !strings.Contains(breakdown, `id="pipeline-source-20172"`) {
 		t.Fatal("Breakdown double-counted source blueprint 691 or missed datacore row")
@@ -746,7 +855,7 @@ func TestPipelineStep6CopySourceExistingOverrideAndNoBlueprintDoubleCount(t *tes
 		t.Fatalf("non-inventable Rifter gained science: %+v", rifterLayout.Science)
 	}
 	rifterPlan := step3JobView(t, app, cookie, rifterID, "plan")
-	if strings.Contains(rifterPlan, `<section class="pipeline-science"`) || !strings.Contains(rifterPlan, `data-target-inventable="false"`) {
+	if strings.Contains(rifterPlan, `<section class="pipeline-science"`) || strings.Contains(rifterPlan, `pipeline-invention-ops`) || !strings.Contains(rifterPlan, `data-target-inventable="false"`) {
 		t.Fatal("non-inventable Rifter rendered science or lost its editor marker")
 	}
 
@@ -759,6 +868,8 @@ func TestPipelineStep6CopySourceExistingOverrideAndNoBlueprintDoubleCount(t *tes
 		t.Fatalf("existing Jaguar layout changed: lines=%+v edges=%+v", layout.Lines, layout.Edges)
 	}
 	step6RejectText(t, "Jaguar existing science", step6ScienceText(t, step3JobView(t, app, cookie, jobID, "breakdown")),
+		"Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering", "Rifter Blueprint")
+	step6CheckPlanCopyOnly(t, app, cookie, jobID, "Jaguar",
 		"Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering", "Rifter Blueprint")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, jobID, "purchase"))
 	step6RejectPurchase(t, rows, "Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering", "Rifter Blueprint")
@@ -806,6 +917,8 @@ func TestPipelineStep6CopySourceExistingOverrideAndNoBlueprintDoubleCount(t *tes
 	}
 	step6RejectText(t, "parent override science", step6ScienceText(t, step3JobView(t, app, cookie, parentID, "breakdown")),
 		"Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering")
+	step6CheckPlanCopyOnly(t, app, cookie, parentID, "Jaguar",
+		"Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering", "Rifter Blueprint")
 	rows = step6PurchaseRows(t, step3JobView(t, app, cookie, parentID, "purchase"))
 	step6RejectPurchase(t, rows, "Datacore - Minmatar Starship Engineering", "Datacore - Mechanical Engineering", "Rifter Blueprint")
 
