@@ -230,7 +230,7 @@ var sectionGroups = map[string][]navGroup{
 	},
 	"industry": {
 		{Label: "Production", Hrefs: []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/"}, SubExtra: []string{"/industry/structures/"}},
-		{Label: "Pipelines", Hrefs: []string{"/industry/pipelines/"}},
+		{Label: "Pipelines", Hrefs: []string{"/industry/pipelines/", "/industry/hangars/", "/industry/pipelines/hangars/"}},
 		{Label: "Reactions", Hrefs: []string{"/industry/reactions/", "/industry/reactions/plan/"}, SubExtra: []string{"/industry/structures/"}},
 		{Label: "Planetary", Hrefs: []string{"/planets/", "/industry/pi/"}},
 		// The blueprint defaults, reprocessing and unrefined-reaction
@@ -239,7 +239,7 @@ var sectionGroups = map[string][]navGroup{
 		// Their old pipeline paths stay handlers for shared links
 		// (and stay claimed here so a page registered under them can
 		// never fall out of the grouped strip).
-		{Label: "Settings", Hrefs: []string{"/industry/structures/", "/industry/blueprints/", "/industry/pipelines/blueprints/", "/industry/reprocessing/", "/industry/pipelines/reprocessing/", "/industry/unrefined-reactions/", "/industry/pipelines/reactions/", "/industry/hangars/", "/industry/pipelines/hangars/"}},
+		{Label: "Settings", Hrefs: []string{"/industry/structures/", "/industry/blueprints/", "/industry/pipelines/blueprints/", "/industry/reprocessing/", "/industry/pipelines/reprocessing/", "/industry/unrefined-reactions/", "/industry/pipelines/reactions/"}},
 	},
 	"market": {
 		{Label: "Browse", Hrefs: []string{"/market/", "/contracts/search/", "/market/lp/"}},

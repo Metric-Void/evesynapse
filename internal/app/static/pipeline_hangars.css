@@ -6,6 +6,26 @@
 .hangar-scope { display: grid; gap: var(--space-2); min-width: 0; }
 .hangar-scope [hidden] { display: none; }
 
+/* Owner sections fold with native details: collapsed until opened, and
+   the popup save bar replaces the per-scope buttons while script runs. */
+.hangar-owner { margin-top: var(--space-3); }
+.hangar-owner > summary { cursor: pointer; }
+.hangar-owner-summary { font-size: var(--fs-md); font-weight: 600; color: var(--text-bright); }
+.hangar-owner-summary .hangar-owner-name { margin-inline-end: .35rem; }
+.hangar-owner-summary small { color: var(--muted); font-weight: 400; }
+.hangar-owner-body { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+html.js .hangar-nojs { display: none; }
+.hangar-scope button[name="clear"][aria-pressed="true"] { border-color: var(--danger, #e06c5a); color: var(--danger, #ff9a8a); }
+
+/* Unsaved changes popup, slid in from the left edge like the Pipelines
+   Breakdown's staged-choice stripe. */
+.hangar-unsaved { position: fixed; left: 0; bottom: 1.25rem; z-index: 900; display: flex; align-items: center; gap: .75rem; max-width: calc(100vw - 1rem); padding: .5rem .75rem .5rem 1rem; background: var(--panel, var(--bg, #1b1f27)); color: var(--text-bright, var(--text, inherit)); border: 1px solid var(--gold, #ffd27a); border-left-width: .25rem; border-radius: 0 .35rem .35rem 0; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); transform: translateX(calc(-100% - 1rem)); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .2s ease, opacity .2s ease, visibility .2s; }
+.hangar-unsaved.is-visible { transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto; }
+.hangar-unsaved[hidden] { display: none; }
+.hangar-unsaved-text { color: var(--gold, #ffd27a); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.hangar-unsaved .btn { padding: .25rem .65rem; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .hangar-unsaved { transition: none; } }
+
 /* Tools: the search box takes the room, the all/none buttons and the
    count sit beside it. */
 .hangar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

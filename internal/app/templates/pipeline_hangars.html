@@ -1,5 +1,5 @@
-{{define "title"}}Pipeline Hangars{{end}}
-{{define "pagetitle"}}<h1><span class="gt">Pipeline Hangars</span></h1>{{end}}
+{{define "title"}}Hangars{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Hangars</span></h1>{{end}}
 {{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
 {{define "content"}}
 <div class="l-page">
@@ -15,8 +15,9 @@
     {{if .Summary.Notes}}<ul class="hangar-notes">{{range .Summary.Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{if not .Owners}}<p>Link a character to choose hangars.</p>{{end}}
     {{range .Owners}}{{$owner := .}}
-      <section class="l-panel">
-        <h3>{{.Name}} <small>{{if eq .Kind "corporation"}}Corporation{{else}}Character{{end}}</small></h3>
+      <details class="l-panel hangar-owner" data-hangar-owner>
+        <summary class="hangar-owner-summary"><span class="hangar-owner-name">{{.Name}}</span> <small>{{if eq .Kind "corporation"}}Corporation{{else}}Character{{end}}</small></summary>
+        <div class="hangar-owner-body">
         {{$selectable := false}}{{$saved := false}}
         {{range .Nodes}}{{if not .Disabled}}{{$selectable = true}}{{end}}{{if or .Checked .Dormant}}{{$saved = true}}{{end}}{{end}}
         <form method="post" class="hangar-scope" data-hangar-scope>
@@ -63,8 +64,8 @@
           <p class="hangar-empty" data-hangar-empty hidden>No hangar matches that search.</p>
           {{if or (and .Ready $selectable) $saved}}
           <div class="l-cluster">
-            {{if and .Ready $selectable}}<button class="btn">Save {{.Name}} hangars</button>{{end}}
-            {{if $saved}}<button class="btn btn-quiet" name="clear" value="1" data-confirm="Clear saved hangars for {{.Name}}?">Clear saved hangars</button>{{end}}
+            {{if and .Ready $selectable}}<button class="btn hangar-nojs">Save {{.Name}} hangars</button>{{end}}
+            {{if $saved}}<button class="btn btn-quiet" name="clear" value="1" aria-pressed="false" data-confirm="Clear saved hangars for {{.Name}}?">Clear saved hangars</button>{{end}}
           </div>
           {{end}}
         </form>
@@ -89,12 +90,13 @@
           <p class="hangar-empty" data-hangar-empty hidden>No job matches that search.</p>
           {{if or (and .JobReady $jobSelectable) $jobSaved}}
           <div class="l-cluster">
-            {{if and .JobReady $jobSelectable}}<button class="btn">Save {{.Name}} job sources</button>{{end}}
-            {{if $jobSaved}}<button class="btn btn-quiet" name="clear" value="1" data-confirm="Clear saved job sources for {{.Name}}?">Clear saved job sources</button>{{end}}
+            {{if and .JobReady $jobSelectable}}<button class="btn hangar-nojs">Save {{.Name}} job sources</button>{{end}}
+            {{if $jobSaved}}<button class="btn btn-quiet" name="clear" value="1" aria-pressed="false" data-confirm="Clear saved job sources for {{.Name}}?">Clear saved job sources</button>{{end}}
           </div>
           {{end}}
         </form>
-      </section>
+        </div>
+      </details>
     {{end}}
   </section>
 </div>

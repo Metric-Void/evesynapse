@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -416,5 +417,273 @@ func TestSourceRulesValidationAndConstraints(t *testing.T) {
 		},
 	}); err != nil {
 		t.Fatalf("valid character rules rejected: %v", err)
+	}
+}
+
+func seedBatchTestCharacter(t *testing.T, pool *pgxpool.Pool, userID, characterID int64, scopes string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO characters(character_id,user_id,name,scopes,link_state)
+		VALUES($1,$2,'Batch pilot',$3,'ok')`, characterID, userID, scopes); err != nil {
+		t.Fatalf("seed batch character: %v", err)
+	}
+}
+
+func seedBatchTestSnapshot(t *testing.T, pool *pgxpool.Pool, characterID int64, kind string, at time.Time, corporationID *int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO character_snapshots(character_id,kind,payload,fetched_at,corporation_id)
+		VALUES($1,$2,'[]',$3,$4)`, characterID, kind, at, corporationID); err != nil {
+		t.Fatalf("seed batch snapshot %s: %v", kind, err)
+	}
+}
+
+func TestSourceRulesBatchAtomicRevisionFreshnessAndIsolation(t *testing.T) {
+	ctx := context.Background()
+	s, pool, owner, other := newSourceRulesTestStore(t)
+	const (
+		charA = int64(97100001)
+		charB = int64(97100002)
+		locA  = int64(60001001)
+		locB  = int64(60001002)
+		locA2 = int64(60001003)
+		locB2 = int64(60001004)
+	)
+	assetAt := time.Now().UTC().Truncate(time.Microsecond)
+	jobAt := assetAt.Add(time.Minute)
+	assetBAt := assetAt.Add(2 * time.Minute)
+	seedBatchTestCharacter(t, pool, owner, charA, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
+	seedBatchTestCharacter(t, pool, owner, charB, "esi-assets.read_assets.v1")
+	seedBatchTestSnapshot(t, pool, charA, "assets", assetAt, nil)
+	seedBatchTestSnapshot(t, pool, charA, "industry_jobs", jobAt, nil)
+	seedBatchTestSnapshot(t, pool, charB, "assets", assetBAt, nil)
+
+	baseline := sourceRulesTestRevision(t, s, owner)
+	changes := []SourceRuleChange{
+		{
+			Kind: "character", OwnerID: charA, Production: false,
+			FeedReady: true, SnapshotFetchedAt: assetAt,
+			Rules: SourceRules{
+				Cells:    []SourceCell{{LocationID: locA, Division: 0}},
+				Branches: []SourceBranch{{LocationID: locA, BranchID: 71, Included: true}},
+			},
+		},
+		{
+			Kind: "character", OwnerID: charA, Production: true,
+			FeedReady: true, SnapshotFetchedAt: jobAt,
+			Rules: SourceRules{
+				Jobs:         []SourceJobRule{{InstallerID: charA, Included: true}},
+				IncludedJobs: []int64{101},
+				ExcludedJobs: []int64{102},
+			},
+		},
+		{
+			Kind: "character", OwnerID: charB, Production: false,
+			FeedReady: true, SnapshotFetchedAt: assetBAt,
+			Rules: SourceRules{Cells: []SourceCell{{LocationID: locB, Division: 0}}},
+		},
+	}
+	if err := s.SaveSourceRulesBatch(ctx, owner, baseline, changes); err != nil {
+		t.Fatalf("batch save: %v", err)
+	}
+	if got := sourceRulesTestRevision(t, s, owner); got != baseline+1 {
+		t.Fatalf("batch revision = %d, want exactly one increment to %d", got, baseline+1)
+	}
+	gotA, err := s.LoadSourceRules(ctx, owner, "character", charA)
+	if err != nil {
+		t.Fatalf("load charA: %v", err)
+	}
+	wantA := SourceRules{
+		Cells:        []SourceCell{{LocationID: locA, Division: 0}},
+		Branches:     []SourceBranch{{LocationID: locA, BranchID: 71, Included: true}},
+		Jobs:         []SourceJobRule{{InstallerID: charA, Included: true}},
+		IncludedJobs: []int64{101},
+		ExcludedJobs: []int64{102},
+	}
+	if !reflect.DeepEqual(gotA, wantA) {
+		t.Fatalf("charA rules = %+v, want %+v", gotA, wantA)
+	}
+	gotB, err := s.LoadSourceRules(ctx, owner, "character", charB)
+	if err != nil || !reflect.DeepEqual(gotB, SourceRules{Cells: []SourceCell{{LocationID: locB, Division: 0}}}) {
+		t.Fatalf("charB rules = %+v err=%v", gotB, err)
+	}
+	otherRules, err := s.LoadSourceRules(ctx, other, "character", charA)
+	if err != nil || !reflect.DeepEqual(otherRules, SourceRules{}) {
+		t.Fatalf("other account affected by batch: %+v err=%v", otherRules, err)
+	}
+
+	// Stale revision rejects the entire batch without changing anything.
+	stale := []SourceRuleChange{{
+		Kind: "character", OwnerID: charB, Production: false,
+		FeedReady: true, SnapshotFetchedAt: assetBAt,
+		Rules: SourceRules{Cells: []SourceCell{{LocationID: locB2, Division: 0}}},
+	}}
+	if err := s.SaveSourceRulesBatch(ctx, owner, baseline, stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale batch error = %v, want ErrConflict", err)
+	}
+	if got := sourceRulesTestRevision(t, s, owner); got != baseline+1 {
+		t.Fatalf("stale batch changed revision to %d", got)
+	}
+
+	// A freshness mismatch on the second changed source rolls back the first.
+	rev := baseline + 1
+	staleSnapshot := []SourceRuleChange{
+		{
+			Kind: "character", OwnerID: charB, Production: false,
+			FeedReady: true, SnapshotFetchedAt: assetBAt,
+			Rules: SourceRules{Cells: []SourceCell{{LocationID: locB2, Division: 0}}},
+		},
+		{
+			Kind: "character", OwnerID: charA, Production: false,
+			FeedReady: true, SnapshotFetchedAt: assetAt.Add(time.Second),
+			Rules: SourceRules{Cells: []SourceCell{{LocationID: locA2, Division: 0}}},
+		},
+	}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, staleSnapshot); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("stale snapshot batch error = %v, want ErrSourceUnavailable", err)
+	}
+	if got := sourceRulesTestRevision(t, s, owner); got != rev {
+		t.Fatalf("stale snapshot batch changed revision to %d", got)
+	}
+	gotB, err = s.LoadSourceRules(ctx, owner, "character", charB)
+	if err != nil || !reflect.DeepEqual(gotB.Cells, []SourceCell{{LocationID: locB, Division: 0}}) {
+		t.Fatalf("rolled-back batch partially wrote charB: %+v err=%v", gotB, err)
+	}
+
+	// Revoking the character's asset scope preserves its saved rules when
+	// untouched and rejects new keys, while allowing existing keys to be
+	// edited or removed (clear) under the transaction.
+	if _, err := pool.Exec(ctx, `UPDATE characters SET scopes='esi-industry.read_character_jobs.v1' WHERE character_id=$1`, charA); err != nil {
+		t.Fatal(err)
+	}
+	addNewWhileRevoked := []SourceRuleChange{{
+		Kind: "character", OwnerID: charA, Production: false,
+		Rules: SourceRules{Cells: []SourceCell{{LocationID: locA2, Division: 0}}},
+	}}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, addNewWhileRevoked); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("new key while revoked error = %v, want ErrSourceUnavailable", err)
+	}
+	if got := sourceRulesTestRevision(t, s, owner); got != rev {
+		t.Fatalf("rejected revoked batch changed revision to %d", got)
+	}
+	// FeedReady=true with the previously valid snapshot fails too: the
+	// transaction sees the owner is no longer authorized.
+	readyWhileRevoked := []SourceRuleChange{{
+		Kind: "character", OwnerID: charA, Production: false,
+		FeedReady: true, SnapshotFetchedAt: assetAt,
+		Rules: SourceRules{Cells: []SourceCell{{LocationID: locA2, Division: 0}}},
+	}}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, readyWhileRevoked); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("ready batch while revoked error = %v, want ErrSourceUnavailable", err)
+	}
+	// Removing existing saved asset keys is allowed while revoked and leaves
+	// the independent production side and other owners untouched.
+	clearRevoked := []SourceRuleChange{{
+		Kind: "character", OwnerID: charA, Production: false,
+		Rules: SourceRules{},
+	}}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, clearRevoked); err != nil {
+		t.Fatalf("clear existing revoked rules: %v", err)
+	}
+	afterClear, err := s.LoadSourceRules(ctx, owner, "character", charA)
+	if err != nil {
+		t.Fatalf("load after revoked clear: %v", err)
+	}
+	if len(afterClear.Cells) != 0 || len(afterClear.Branches) != 0 ||
+		!reflect.DeepEqual(afterClear.Jobs, wantA.Jobs) ||
+		!reflect.DeepEqual(afterClear.IncludedJobs, wantA.IncludedJobs) ||
+		!reflect.DeepEqual(afterClear.ExcludedJobs, wantA.ExcludedJobs) {
+		t.Fatalf("revoked asset clear touched production or kept assets: %+v", afterClear)
+	}
+	gotB, err = s.LoadSourceRules(ctx, owner, "character", charB)
+	if err != nil || !reflect.DeepEqual(gotB, SourceRules{Cells: []SourceCell{{LocationID: locB, Division: 0}}}) {
+		t.Fatalf("unrelated charB changed: %+v err=%v", gotB, err)
+	}
+
+	// Duplicate side changes and empty batches are refused.
+	rev = sourceRulesTestRevision(t, s, owner)
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, nil); err == nil {
+		t.Fatal("empty batch accepted")
+	}
+	dup := []SourceRuleChange{
+		{Kind: "character", OwnerID: charB, Production: false, Rules: SourceRules{}},
+		{Kind: "character", OwnerID: charB, Production: false, Rules: SourceRules{}},
+	}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, dup); err == nil {
+		t.Fatal("duplicate side batch accepted")
+	}
+}
+
+func TestSourceRulesBatchCorporationFreshnessUnderTransaction(t *testing.T) {
+	ctx := context.Background()
+	s, pool, owner, _ := newSourceRulesTestStore(t)
+	const (
+		feeder = int64(97200001)
+		corp   = int64(97200002)
+		loc    = int64(60002001)
+		locNew = int64(60002002)
+	)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	seedBatchTestCharacter(t, pool, owner, feeder,
+		"esi-assets.read_corporation_assets.v1 esi-industry.read_corporation_jobs.v1")
+	if _, err := pool.Exec(ctx, `INSERT INTO character_corporations(character_id,corporation_id,updated_at)
+		VALUES($1,$2,now())`, feeder, corp); err != nil {
+		t.Fatal(err)
+	}
+	// Roles snapshot (not provenance-scoped) plus verified corp snapshots.
+	if _, err := pool.Exec(ctx, `INSERT INTO character_snapshots(character_id,kind,payload,fetched_at)
+		VALUES($1,'corp_roles','{"roles":["Director"]}',$2)`, feeder, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"corp_assets", "corp_industry_jobs"} {
+		corpID := corp
+		seedBatchTestSnapshot(t, pool, feeder, kind, at, &corpID)
+		if _, err := pool.Exec(ctx, `INSERT INTO corp_snapshot_access
+			(character_id,corporation_id,kind,allowed,checked_at)
+			VALUES($1,$2,$3,true,now())`, feeder, corp, kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rev := sourceRulesTestRevision(t, s, owner)
+	change := SourceRuleChange{
+		Kind: "corporation", OwnerID: corp, Production: false,
+		FeedReady: true, SnapshotFetchedAt: at,
+		Rules: SourceRules{Cells: []SourceCell{{LocationID: loc, Division: 1}}},
+	}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, []SourceRuleChange{change}); err != nil {
+		t.Fatalf("authorized corp batch: %v", err)
+	}
+	rev++
+	// A concurrent snapshot refresh (same authorization, newer fetched_at)
+	// invalidates the timestamp the selection was validated against.
+	newer := at.Add(time.Minute)
+	if _, err := pool.Exec(ctx, `UPDATE character_snapshots SET fetched_at=$3
+		WHERE character_id=$1 AND kind=$2`, feeder, "corp_assets", newer); err != nil {
+		t.Fatal(err)
+	}
+	change.Rules = SourceRules{Cells: []SourceCell{{LocationID: loc, Division: 2}}}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, []SourceRuleChange{change}); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("changed corp snapshot error = %v, want ErrSourceUnavailable", err)
+	}
+	// Revoking the recorded grant rejects an unseen key but still permits
+	// clearing the existing saved cell.
+	if _, err := pool.Exec(ctx, `UPDATE corp_snapshot_access SET allowed=false
+		WHERE character_id=$1 AND corporation_id=$2 AND kind='corp_assets'`, feeder, corp); err != nil {
+		t.Fatal(err)
+	}
+	add := SourceRuleChange{
+		Kind: "corporation", OwnerID: corp, Production: false,
+		Rules: SourceRules{Cells: []SourceCell{{LocationID: locNew, Division: 1}}},
+	}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, []SourceRuleChange{add}); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("new corp key after grant loss error = %v, want ErrSourceUnavailable", err)
+	}
+	clear := SourceRuleChange{Kind: "corporation", OwnerID: corp, Production: false}
+	if err := s.SaveSourceRulesBatch(ctx, owner, rev, []SourceRuleChange{clear}); err != nil {
+		t.Fatalf("clear corp assets after grant loss: %v", err)
+	}
+	got, err := s.LoadSourceRules(ctx, owner, "corporation", corp)
+	if err != nil || len(got.Cells) != 0 {
+		t.Fatalf("corp assets after clear = %+v err=%v", got, err)
 	}
 }

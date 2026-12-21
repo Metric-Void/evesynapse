@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -1196,9 +1197,38 @@ func hangarJobFeedInfo(installers []module.PipelineInstaller, fetchedAt time.Tim
 
 // ---- saving ----
 
+const hangarBatchAction = "batch"
+
+type hangarSelectionError struct {
+	text   string
+	notice bool
+}
+
+func (e *hangarSelectionError) Error() string { return e.text }
+
+func hangarSelectionBadRequest(text string) *hangarSelectionError {
+	return &hangarSelectionError{text: text}
+}
+
+func hangarSelectionUnavailable(text string) *hangarSelectionError {
+	return &hangarSelectionError{text: text, notice: true}
+}
+
+func (p page) writeHangarSelectionError(w http.ResponseWriter, r *http.Request, err *hangarSelectionError) {
+	if err.notice {
+		p.renderHangars(w, r, err.text, http.StatusBadRequest)
+		return
+	}
+	http.Error(w, err.text, http.StatusBadRequest)
+}
+
 func (p page) saveHangars(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form.", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(r.PostForm.Get("action")) == hangarBatchAction {
+		p.saveHangarsBatch(w, r)
 		return
 	}
 	ctx, user := r.Context(), p.UserID(r.Context())
@@ -1266,7 +1296,7 @@ func (p page) saveHangars(w http.ResponseWriter, r *http.Request) {
 func (p page) finishSourceSave(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, production bool, rules pipeline.SourceRules) {
 	ctx := r.Context()
 	err := p.store.SaveSourceRules(ctx, user, revision, kind, id, production, rules)
-	if errors.Is(err, pipeline.ErrConflict) {
+	if errors.Is(err, pipeline.ErrConflict) || errors.Is(err, pipeline.ErrSourceUnavailable) {
 		p.renderHangars(w, r, "The queue or sources changed. Review and try again.", http.StatusConflict)
 		return
 	}
@@ -1277,6 +1307,322 @@ func (p page) finishSourceSave(w http.ResponseWriter, r *http.Request, user, rev
 		} else {
 			http.Error(w, "Could not save hangar settings.", http.StatusInternalServerError)
 		}
+		return
+	}
+	http.Redirect(w, r, hangarsPath, http.StatusSeeOther)
+}
+
+type hangarBatchOwner struct {
+	key         hangarOwnerKey
+	assets      bool
+	jobs        bool
+	clear       bool
+	clearAssets bool
+	clearJobs   bool
+	values      map[string][]string
+}
+
+func parseHangarBatchFieldName(raw string) (string, int64, string, bool) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return "", 0, "", false
+	}
+	kind, idText, field := parts[0], parts[1], parts[2]
+	if kind != "character" && kind != "corporation" {
+		return "", 0, "", false
+	}
+	id := positive(idText)
+	if id == 0 || strconv.FormatInt(id, 10) != idText {
+		return "", 0, "", false
+	}
+	switch field {
+	case "assets", "jobs", "source", "clear", "clear_assets", "clear_jobs",
+		"visible_node", "included_node", "cell", "installer", "visible_job", "included_job":
+		return kind, id, field, true
+	}
+	return "", 0, "", false
+}
+
+// parseHangarBatchPostForm reads the owner-scoped fields of an atomic batch
+// save. Explicit source markers (kind.ID.assets / kind.ID.jobs, or the
+// kind.ID.source alias) decide which owner/source sides are changed; all other
+// owners/sources remain untouched. Fields for a source without its marker are
+// rejected instead of guessing or default-clearing.
+func parseHangarBatchPostForm(form url.Values) (int64, []*hangarBatchOwner, error) {
+	revision := positive(form.Get("revision"))
+	if revision == 0 {
+		return 0, nil, errors.New("Invalid batch revision.")
+	}
+	byKey := map[hangarOwnerKey]*hangarBatchOwner{}
+	keys := make([]string, 0, len(form))
+	for key := range form {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, raw := range keys {
+		if raw == "action" || raw == "revision" {
+			continue
+		}
+		if !strings.Contains(raw, ".") {
+			// Non-owner-scoped fields are not part of batch mode (and can
+			// never default-clear anything here).
+			continue
+		}
+		kind, id, field, ok := parseHangarBatchFieldName(raw)
+		if !ok {
+			return 0, nil, errors.New("Invalid batch field.")
+		}
+		key := hangarOwnerKey{kind: kind, id: id}
+		owner := byKey[key]
+		if owner == nil {
+			owner = &hangarBatchOwner{key: key, values: map[string][]string{}}
+			byKey[key] = owner
+		}
+		switch field {
+		case "assets":
+			owner.assets = true
+		case "jobs":
+			owner.jobs = true
+		case "source":
+			for _, value := range form[raw] {
+				switch value {
+				case "assets":
+					owner.assets = true
+				case "jobs":
+					owner.jobs = true
+				default:
+					return 0, nil, errors.New("Invalid batch source.")
+				}
+			}
+		case "clear":
+			owner.clear = true
+		case "clear_assets":
+			owner.clearAssets = true
+		case "clear_jobs":
+			owner.clearJobs = true
+		case "visible_node", "included_node", "cell", "installer", "visible_job", "included_job":
+			owner.values[field] = append(owner.values[field], form[raw]...)
+		}
+	}
+	owners := make([]*hangarBatchOwner, 0, len(byKey))
+	for _, owner := range byKey {
+		owners = append(owners, owner)
+	}
+	sort.Slice(owners, func(i, j int) bool {
+		if owners[i].key.kind != owners[j].key.kind {
+			return owners[i].key.kind < owners[j].key.kind
+		}
+		return owners[i].key.id < owners[j].key.id
+	})
+	for _, owner := range owners {
+		if owner.clearAssets && !owner.assets {
+			return 0, nil, errors.New("Missing assets source marker.")
+		}
+		if owner.clearJobs && !owner.jobs {
+			return 0, nil, errors.New("Missing jobs source marker.")
+		}
+		if owner.clear {
+			if !owner.assets && !owner.jobs {
+				return 0, nil, errors.New("Missing source marker.")
+			}
+			if owner.assets && owner.jobs {
+				return 0, nil, errors.New("Ambiguous batch clear.")
+			}
+		}
+		if _, ok := owner.values["cell"]; ok && !owner.assets {
+			return 0, nil, errors.New("Missing assets source marker.")
+		}
+		for _, field := range []string{"installer", "visible_job", "included_job"} {
+			if _, ok := owner.values[field]; ok && !owner.jobs {
+				return 0, nil, errors.New("Missing jobs source marker.")
+			}
+		}
+		if _, ok := owner.values["visible_node"]; ok && !owner.assets && !owner.jobs {
+			return 0, nil, errors.New("Missing source marker.")
+		}
+		if _, ok := owner.values["included_node"]; ok && !owner.assets && !owner.jobs {
+			return 0, nil, errors.New("Missing source marker.")
+		}
+	}
+	return revision, owners, nil
+}
+
+func isJobNodeKey(raw string) bool {
+	return strings.HasPrefix(raw, "owner:") || strings.HasPrefix(raw, "installer:") ||
+		strings.HasPrefix(raw, "output:") || strings.HasPrefix(raw, "job:")
+}
+
+func (p page) saveHangarsBatch(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), p.UserID(r.Context())
+	revision, owners, err := parseHangarBatchPostForm(r.PostForm)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var changes []pipeline.SourceRuleChange
+	for _, owner := range owners {
+		kind, id := owner.key.kind, owner.key.id
+		corporate := kind == "corporation"
+		visibleRaw := owner.values["visible_node"]
+		includedRaw := owner.values["included_node"]
+		var assetVisible, jobVisible, assetIncluded, jobIncluded []string
+		switch {
+		case owner.assets && owner.jobs:
+			for _, raw := range visibleRaw {
+				if isJobNodeKey(raw) {
+					jobVisible = append(jobVisible, raw)
+				} else {
+					assetVisible = append(assetVisible, raw)
+				}
+			}
+			for _, raw := range includedRaw {
+				if isJobNodeKey(raw) {
+					jobIncluded = append(jobIncluded, raw)
+				} else {
+					assetIncluded = append(assetIncluded, raw)
+				}
+			}
+		case owner.assets:
+			assetVisible, assetIncluded = visibleRaw, includedRaw
+		case owner.jobs:
+			jobVisible, jobIncluded = visibleRaw, includedRaw
+		}
+		assetClear := owner.clearAssets || (owner.clear && owner.assets && !owner.jobs)
+		jobClear := owner.clearJobs || (owner.clear && owner.jobs && !owner.assets)
+		cellRaw := owner.values["cell"]
+		installerRaw := owner.values["installer"]
+		visibleJobRaw := owner.values["visible_job"]
+		includedJobRaw := owner.values["included_job"]
+
+		assetNodesActive := len(assetVisible) > 0 || len(assetIncluded) > 0
+		assetCellsActive := !assetNodesActive && len(cellRaw) > 0
+		assetActive := owner.assets && (assetClear || assetNodesActive || assetCellsActive)
+		jobNodesActive := len(jobVisible) > 0 || len(jobIncluded) > 0
+		jobLegacyActive := !jobNodesActive && (len(installerRaw) > 0 || len(visibleJobRaw) > 0 || len(includedJobRaw) > 0)
+		jobActive := owner.jobs && (jobClear || jobNodesActive || jobLegacyActive)
+		if !assetActive && !jobActive {
+			// A marker with no selection fields and no clear is a no-op:
+			// existing selections are preserved, never default-cleared.
+			continue
+		}
+
+		current, err := p.store.LoadSourceRules(ctx, user, kind, id)
+		if errors.Is(err, pipeline.ErrNotFound) {
+			current = pipeline.SourceRules{}
+		} else if err != nil {
+			logging.Errorf("pipeline hangars: batch load current rules: %v", err)
+			http.Error(w, "Could not save hangar settings.", http.StatusInternalServerError)
+			return
+		}
+
+		if assetActive {
+			var updated pipeline.SourceRules
+			change := pipeline.SourceRuleChange{Kind: kind, OwnerID: id, Production: false}
+			switch {
+			case assetClear:
+				updated = current
+				updated.Cells = nil
+				updated.Branches = nil
+			case assetNodesActive:
+				opts, err := p.PipelineAssetOptions(ctx, user, corporate, id)
+				if err != nil {
+					logging.Errorf("pipeline hangars: verify asset access: %v", err)
+					http.Error(w, "Could not verify hangar access.", http.StatusInternalServerError)
+					return
+				}
+				var serr *hangarSelectionError
+				updated, serr = validateHangarAssetNodes(corporate, opts, current, assetVisible, assetIncluded)
+				if serr != nil {
+					p.writeHangarSelectionError(w, r, serr)
+					return
+				}
+				change.FeedReady = opts.Ready
+				if opts.Ready {
+					change.SnapshotFetchedAt = opts.FetchedAt
+				}
+			case assetCellsActive:
+				opts, err := p.PipelineAssetOptions(ctx, user, corporate, id)
+				if err != nil {
+					logging.Errorf("pipeline hangars: verify asset access: %v", err)
+					http.Error(w, "Could not verify hangar access.", http.StatusInternalServerError)
+					return
+				}
+				var serr *hangarSelectionError
+				updated, serr = validateHangarLegacyAssetCells(corporate, opts, current, cellRaw)
+				if serr != nil {
+					p.writeHangarSelectionError(w, r, serr)
+					return
+				}
+				change.FeedReady = opts.Ready
+				if opts.Ready {
+					change.SnapshotFetchedAt = opts.FetchedAt
+				}
+			}
+			change.Rules = pipeline.SourceRules{Cells: updated.Cells, Branches: updated.Branches}
+			changes = append(changes, change)
+		}
+
+		if jobActive {
+			var updated pipeline.SourceRules
+			change := pipeline.SourceRuleChange{Kind: kind, OwnerID: id, Production: true}
+			switch {
+			case jobClear:
+				updated = current
+				updated.Jobs = nil
+				updated.IncludedJobs = nil
+				updated.ExcludedJobs = nil
+			case jobNodesActive:
+				installers, jobAt, _, ready, err := p.pipelineJobFeedFor(ctx, user, corporate, id)
+				if err != nil {
+					logging.Errorf("pipeline hangars: verify job access: %v", err)
+					http.Error(w, "Could not verify job access.", http.StatusInternalServerError)
+					return
+				}
+				var serr *hangarSelectionError
+				updated, serr = validateHangarProductionNodes(id, corporate, ready, installers, current, jobVisible, jobIncluded)
+				if serr != nil {
+					p.writeHangarSelectionError(w, r, serr)
+					return
+				}
+				change.FeedReady = ready
+				if ready {
+					change.SnapshotFetchedAt = jobAt
+				}
+			case jobLegacyActive:
+				installers, jobAt, _, ready, err := p.pipelineJobFeedFor(ctx, user, corporate, id)
+				if err != nil {
+					logging.Errorf("pipeline hangars: verify job access: %v", err)
+					http.Error(w, "Could not verify job access.", http.StatusInternalServerError)
+					return
+				}
+				var serr *hangarSelectionError
+				updated, serr = validateHangarLegacyJobs(id, corporate, ready, installers, current, installerRaw, visibleJobRaw, includedJobRaw)
+				if serr != nil {
+					p.writeHangarSelectionError(w, r, serr)
+					return
+				}
+				change.FeedReady = ready
+				if ready {
+					change.SnapshotFetchedAt = jobAt
+				}
+			}
+			change.Rules = pipeline.SourceRules{Jobs: updated.Jobs, IncludedJobs: updated.IncludedJobs, ExcludedJobs: updated.ExcludedJobs}
+			changes = append(changes, change)
+		}
+	}
+
+	if len(changes) == 0 {
+		http.Redirect(w, r, hangarsPath, http.StatusSeeOther)
+		return
+	}
+	err = p.store.SaveSourceRulesBatch(ctx, user, revision, changes)
+	if errors.Is(err, pipeline.ErrConflict) || errors.Is(err, pipeline.ErrSourceUnavailable) {
+		p.renderHangars(w, r, "The queue or sources changed. Review and try again.", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		logging.Errorf("pipeline hangars: batch save source rules: %v", err)
+		http.Error(w, "Could not save hangar settings.", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, hangarsPath, http.StatusSeeOther)
@@ -1316,7 +1662,7 @@ func assetFeedAllowlist(opts module.PipelineAssetOptions, corporate bool) (map[s
 	return cells, branches
 }
 
-func (p page) saveAssetRules(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, corporate bool, current pipeline.SourceRules, opts module.PipelineAssetOptions) {
+func validateHangarAssetNodes(corporate bool, opts module.PipelineAssetOptions, current pipeline.SourceRules, visibleRaw, includedRaw []string) (pipeline.SourceRules, *hangarSelectionError) {
 	feedCells, feedBranches := assetFeedAllowlist(opts, corporate)
 	savedCells := map[string]pipeline.SourceCell{}
 	for _, cell := range current.Cells {
@@ -1326,86 +1672,55 @@ func (p page) saveAssetRules(w http.ResponseWriter, r *http.Request, user, revis
 	for _, branch := range current.Branches {
 		savedBranches[assetBranchKey(branch.LocationID, branch.BranchID)] = branch
 	}
-	_, hasVisible := r.PostForm["visible_node"]
-	_, hasIncluded := r.PostForm["included_node"]
-	newForm := r.PostForm.Get("source") == "assets" || hasVisible || hasIncluded
-
-	if !newForm {
-		// Legacy cell form. Empty cell selection clears root cells while
-		// preserving branch rules just as the old page only replaced cells.
-		if !opts.Ready && len(r.PostForm["cell"]) > 0 {
-			p.renderHangars(w, r, "Access is unavailable; existing selections were not changed.", http.StatusBadRequest)
-			return
-		}
-		seen := map[string]bool{}
-		var cells []pipeline.SourceCell
-		for _, raw := range r.PostForm["cell"] {
-			loc, div, ok := parseCell(raw, corporate)
-			if !ok || seen[raw] {
-				http.Error(w, "Invalid or unavailable hangar.", http.StatusBadRequest)
-				return
-			}
-			key := cellValue(loc, div)
-			if !feedCells[key] {
-				if _, saved := savedCells[key]; !saved {
-					http.Error(w, "Invalid or unavailable hangar.", http.StatusBadRequest)
-					return
-				}
-			}
-			seen[key] = true
-			cells = append(cells, pipeline.SourceCell{LocationID: loc, Division: div})
-		}
-		sort.Slice(cells, func(i, j int) bool {
-			if cells[i].LocationID != cells[j].LocationID {
-				return cells[i].LocationID < cells[j].LocationID
-			}
-			return cells[i].Division < cells[j].Division
-		})
-		updated := current
-		updated.Cells = cells
-		p.finishSourceSave(w, r, user, revision, kind, id, false, updated)
-		return
-	}
 
 	visible := map[string]bool{}
-	visibleKeys := make([]string, 0, len(r.PostForm["visible_node"]))
-	for _, raw := range r.PostForm["visible_node"] {
+	visibleKeys := make([]string, 0, len(visibleRaw))
+	syntheticCells := map[string]bool{}
+	if !opts.Ready {
+		// A dormant saved branch whose cell is no longer saved is rendered under
+		// a synthetic parent cell; it may appear in visible_node (never in
+		// included_node) so the saved branch can still be reviewed/cleared.
+		for _, branch := range current.Branches {
+			if branch.LocationID <= 0 {
+				continue
+			}
+			division := int32(0)
+			if corporate {
+				division = 1
+			}
+			syntheticCells[cellValue(branch.LocationID, division)] = true
+		}
+	}
+	for _, raw := range visibleRaw {
 		if raw == "" || visible[raw] {
-			http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 		}
 		if strings.HasPrefix(raw, "branch:") {
 			loc, branch, ok := parseAssetBranchKey(raw)
 			if !ok {
-				http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-				return
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 			}
 			key := assetBranchKey(loc, branch)
 			if raw != key {
-				http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-				return
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 			}
 			if _, ok := feedBranches[key]; !ok {
 				if _, saved := savedBranches[key]; !saved {
-					http.Error(w, "Invalid or unavailable hangar.", http.StatusBadRequest)
-					return
+					return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable hangar.")
 				}
 			}
 		} else {
 			loc, div, ok := parseCell(raw, corporate)
 			if !ok {
-				http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-				return
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 			}
 			key := cellValue(loc, div)
 			if raw != key {
-				http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-				return
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 			}
 			if !feedCells[key] {
-				if _, saved := savedCells[key]; !saved {
-					http.Error(w, "Invalid or unavailable hangar.", http.StatusBadRequest)
-					return
+				if _, saved := savedCells[key]; !saved && !syntheticCells[key] {
+					return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable hangar.")
 				}
 			}
 		}
@@ -1413,10 +1728,9 @@ func (p page) saveAssetRules(w http.ResponseWriter, r *http.Request, user, revis
 		visibleKeys = append(visibleKeys, raw)
 	}
 	included := map[string]bool{}
-	for _, raw := range r.PostForm["included_node"] {
+	for _, raw := range includedRaw {
 		if raw == "" || included[raw] || !visible[raw] {
-			http.Error(w, "Invalid hangar selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid hangar selection.")
 		}
 		included[raw] = true
 	}
@@ -1428,12 +1742,76 @@ func (p page) saveAssetRules(w http.ResponseWriter, r *http.Request, user, revis
 			if _, ok := savedBranches[key]; ok {
 				continue
 			}
-			p.renderHangars(w, r, "Access is unavailable; existing selections were not changed.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionUnavailable("Access is unavailable; existing selections were not changed.")
 		}
 	}
-
 	updated := canonicalAssetSourceRules(visibleKeys, included, corporate, feedCells, feedBranches, savedCells, savedBranches)
+	return updated, nil
+}
+
+func validateHangarLegacyAssetCells(corporate bool, opts module.PipelineAssetOptions, current pipeline.SourceRules, rawCells []string) (pipeline.SourceRules, *hangarSelectionError) {
+	feedCells, _ := assetFeedAllowlist(opts, corporate)
+	savedCells := map[string]pipeline.SourceCell{}
+	for _, cell := range current.Cells {
+		savedCells[cellValue(cell.LocationID, cell.Division)] = cell
+	}
+	if !opts.Ready {
+		if len(rawCells) > 0 {
+			return pipeline.SourceRules{}, hangarSelectionUnavailable("Access is unavailable; existing selections were not changed.")
+		}
+		// Never default-clear root cells when the feed is unavailable/revoked.
+		return current, nil
+	}
+	seen := map[string]bool{}
+	var cells []pipeline.SourceCell
+	for _, raw := range rawCells {
+		loc, div, ok := parseCell(raw, corporate)
+		if !ok || seen[raw] {
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable hangar.")
+		}
+		key := cellValue(loc, div)
+		if !feedCells[key] {
+			if _, saved := savedCells[key]; !saved {
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable hangar.")
+			}
+		}
+		seen[raw] = true
+		cells = append(cells, pipeline.SourceCell{LocationID: loc, Division: div})
+	}
+	sort.Slice(cells, func(i, j int) bool {
+		if cells[i].LocationID != cells[j].LocationID {
+			return cells[i].LocationID < cells[j].LocationID
+		}
+		return cells[i].Division < cells[j].Division
+	})
+	updated := current
+	updated.Cells = cells
+	return updated, nil
+}
+
+func (p page) saveAssetRules(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, corporate bool, current pipeline.SourceRules, opts module.PipelineAssetOptions) {
+	_, hasVisible := r.PostForm["visible_node"]
+	_, hasIncluded := r.PostForm["included_node"]
+	newForm := r.PostForm.Get("source") == "assets" || hasVisible || hasIncluded
+
+	if !newForm {
+		// Legacy cell form. Empty cell selection clears root cells while
+		// preserving branch rules just as the old page only replaced cells,
+		// but an unavailable/revoked feed never default-clears saved cells.
+		updated, serr := validateHangarLegacyAssetCells(corporate, opts, current, r.PostForm["cell"])
+		if serr != nil {
+			p.writeHangarSelectionError(w, r, serr)
+			return
+		}
+		p.finishSourceSave(w, r, user, revision, kind, id, false, updated)
+		return
+	}
+
+	updated, serr := validateHangarAssetNodes(corporate, opts, current, r.PostForm["visible_node"], r.PostForm["included_node"])
+	if serr != nil {
+		p.writeHangarSelectionError(w, r, serr)
+		return
+	}
 	p.finishSourceSave(w, r, user, revision, kind, id, false, updated)
 }
 
@@ -1733,8 +2111,8 @@ func canonicalProductionSourceRules(ownerID int64, corporate, ready bool, visibl
 	return updated
 }
 
-func (p page) saveProductionRules(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, corporate bool, current pipeline.SourceRules, installers []module.PipelineInstaller, ready bool) {
-	feedInstallers, feedOutputs, feedJobs, _ := jobFeedAllowlist(installers, id, corporate, ready)
+func validateHangarProductionNodes(ownerID int64, corporate, ready bool, installers []module.PipelineInstaller, current pipeline.SourceRules, visibleRaw, includedRaw []string) (pipeline.SourceRules, *hangarSelectionError) {
+	feedInstallers, feedOutputs, feedJobs, _ := jobFeedAllowlist(installers, ownerID, corporate, ready)
 	savedRules := map[jobRuleTuple]pipeline.SourceJobRule{}
 	for _, rule := range current.Jobs {
 		savedRules[sourceJobRuleTuple(rule)] = rule
@@ -1746,51 +2124,52 @@ func (p page) saveProductionRules(w http.ResponseWriter, r *http.Request, user, 
 	for _, jobID := range current.ExcludedJobs {
 		savedJobState[jobID] = false
 	}
-	_, hasVisible := r.PostForm["visible_node"]
-	_, hasIncluded := r.PostForm["included_node"]
-	newForm := hasVisible || hasIncluded
-
-	if !newForm {
-		p.saveLegacyJobRules(w, r, user, revision, kind, id, corporate, current, installers, ready, feedInstallers, feedJobs)
-		return
-	}
 
 	visible := map[string]bool{}
 	var visibleKeys []string
-	for _, raw := range r.PostForm["visible_node"] {
+	hasSavedProduction := len(current.Jobs) > 0 || len(current.IncludedJobs) > 0 || len(current.ExcludedJobs) > 0
+	savedInstallerParents := map[int64]bool{}
+	for _, rule := range current.Jobs {
+		if rule.InstallerID > 0 {
+			savedInstallerParents[rule.InstallerID] = true
+		}
+	}
+	for _, raw := range visibleRaw {
 		if raw == "" || visible[raw] {
-			http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 		}
 		allowed := false
 		switch {
 		case strings.HasPrefix(raw, "owner:"):
 			owner, ok := parseSingleIDKey(raw, "owner:")
-			if !ok || owner != id {
-				http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-				return
+			if !ok || owner != ownerID {
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 			}
 			if ready {
 				allowed = true
 			} else if _, saved := savedRules[jobRuleTuple{}]; saved {
 				allowed = true
+			} else if hasSavedProduction {
+				// Synthetic owner root rendered above dormant saved rules.
+				allowed = true
 			}
 		case strings.HasPrefix(raw, "installer:"):
 			inst, ok := parseSingleIDKey(raw, "installer:")
-			if !ok || (!corporate && inst != id) {
-				http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-				return
+			if !ok || (!corporate && inst != ownerID) {
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 			}
 			if feedInstallers[raw] {
 				allowed = true
 			} else if _, saved := savedRules[jobRuleTuple{installerID: inst}]; saved {
 				allowed = true
+			} else if !ready && savedInstallerParents[inst] {
+				// Synthetic installer parent rendered above a saved output rule.
+				allowed = true
 			}
 		case strings.HasPrefix(raw, "output:"):
 			inst, facility, output, ok := parseJobOutputKey(raw)
-			if !ok || (!corporate && inst != 0 && inst != id) {
-				http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-				return
+			if !ok || (!corporate && inst != 0 && inst != ownerID) {
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 			}
 			if feedOutputs[raw] {
 				allowed = true
@@ -1800,8 +2179,7 @@ func (p page) saveProductionRules(w http.ResponseWriter, r *http.Request, user, 
 		case strings.HasPrefix(raw, "job:"):
 			jobID, ok := parseSingleIDKey(raw, "job:")
 			if !ok {
-				http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-				return
+				return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 			}
 			if feedJobs[raw] {
 				allowed = true
@@ -1809,30 +2187,48 @@ func (p page) saveProductionRules(w http.ResponseWriter, r *http.Request, user, 
 				allowed = true
 			}
 		default:
-			http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 		}
 		if !allowed {
-			http.Error(w, "Invalid or unavailable job source.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable job source.")
 		}
 		visible[raw] = true
 		visibleKeys = append(visibleKeys, raw)
 	}
 	included := map[string]bool{}
-	for _, raw := range r.PostForm["included_node"] {
+	for _, raw := range includedRaw {
 		if raw == "" || included[raw] || !visible[raw] {
-			http.Error(w, "Invalid job source selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job source selection.")
 		}
 		included[raw] = true
 	}
-
-	updated := canonicalProductionSourceRules(id, corporate, ready, visibleKeys, included, installers, feedInstallers, feedOutputs, feedJobs, current)
-	p.finishSourceSave(w, r, user, revision, kind, id, true, updated)
+	if !ready {
+		for raw := range included {
+			saved := false
+			switch {
+			case strings.HasPrefix(raw, "owner:"):
+				_, saved = savedRules[jobRuleTuple{}]
+			case strings.HasPrefix(raw, "installer:"):
+				inst, _ := parseSingleIDKey(raw, "installer:")
+				_, saved = savedRules[jobRuleTuple{installerID: inst}]
+			case strings.HasPrefix(raw, "output:"):
+				inst, facility, output, _ := parseJobOutputKey(raw)
+				_, saved = savedRules[jobRuleTuple{installerID: inst, facilityID: facility, outputID: output}]
+			case strings.HasPrefix(raw, "job:"):
+				jobID, _ := parseSingleIDKey(raw, "job:")
+				_, saved = savedJobState[jobID]
+			}
+			if !saved {
+				return pipeline.SourceRules{}, hangarSelectionUnavailable("Job access is unavailable; existing selections were not changed.")
+			}
+		}
+	}
+	updated := canonicalProductionSourceRules(ownerID, corporate, ready, visibleKeys, included, installers, feedInstallers, feedOutputs, feedJobs, current)
+	return updated, nil
 }
 
-func (p page) saveLegacyJobRules(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, corporate bool, current pipeline.SourceRules, installers []module.PipelineInstaller, ready bool, feedInstallers, feedJobs map[string]bool) {
+func validateHangarLegacyJobs(ownerID int64, corporate, ready bool, installers []module.PipelineInstaller, current pipeline.SourceRules, installerRaw, visibleJobRaw, includedJobRaw []string) (pipeline.SourceRules, *hangarSelectionError) {
+	feedInstallers, _, feedJobs, _ := jobFeedAllowlist(installers, ownerID, corporate, ready)
 	installerAllowed := map[int64]bool{}
 	for key := range feedInstallers {
 		if inst, ok := parseSingleIDKey(key, "installer:"); ok {
@@ -1844,16 +2240,14 @@ func (p page) saveLegacyJobRules(w http.ResponseWriter, r *http.Request, user, r
 			installerAllowed[rule.InstallerID] = true
 		}
 	}
-	if !ready && len(r.PostForm["installer"]) > 0 {
-		p.renderHangars(w, r, "Job access is unavailable; existing selections were not changed.", http.StatusBadRequest)
-		return
+	if !ready && len(installerRaw) > 0 {
+		return pipeline.SourceRules{}, hangarSelectionUnavailable("Job access is unavailable; existing selections were not changed.")
 	}
 	selectedInstallers := map[int64]bool{}
-	for _, raw := range r.PostForm["installer"] {
+	for _, raw := range installerRaw {
 		inst := positive(raw)
-		if inst == 0 || !installerAllowed[inst] || (!corporate && inst != id) {
-			http.Error(w, "Invalid or unavailable installer.", http.StatusBadRequest)
-			return
+		if inst == 0 || !installerAllowed[inst] || (!corporate && inst != ownerID) {
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable installer.")
 		}
 		selectedInstallers[inst] = true
 	}
@@ -1864,31 +2258,26 @@ func (p page) saveLegacyJobRules(w http.ResponseWriter, r *http.Request, user, r
 		}
 	}
 	visibleJobs := map[int64]bool{}
-	for _, raw := range r.PostForm["visible_job"] {
+	for _, raw := range visibleJobRaw {
 		jobID := positive(raw)
 		if jobID == 0 || visibleJobs[jobID] || !availableJobs[jobID] {
-			http.Error(w, "Invalid or unavailable job.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid or unavailable job.")
 		}
 		visibleJobs[jobID] = true
 	}
 	includedJobs := map[int64]bool{}
-	for _, raw := range r.PostForm["included_job"] {
+	for _, raw := range includedJobRaw {
 		jobID := positive(raw)
 		if jobID == 0 || !visibleJobs[jobID] || includedJobs[jobID] {
-			http.Error(w, "Invalid job selection.", http.StatusBadRequest)
-			return
+			return pipeline.SourceRules{}, hangarSelectionBadRequest("Invalid job selection.")
 		}
 		includedJobs[jobID] = true
 	}
-	updated := current
 	if !ready {
-		updated.Jobs = nil
-		updated.IncludedJobs = nil
-		updated.ExcludedJobs = nil
-		p.finishSourceSave(w, r, user, revision, kind, id, true, updated)
-		return
+		// Never default-clear saved production rules when access is revoked.
+		return current, nil
 	}
+	updated := current
 	var rules []pipeline.SourceJobRule
 	for _, rule := range current.Jobs {
 		// Keep owner and facility/output rules; replace installer-level
@@ -1950,5 +2339,28 @@ func (p page) saveLegacyJobRules(w http.ResponseWriter, r *http.Request, user, r
 	sort.Slice(excludedIDs, func(i, j int) bool { return excludedIDs[i] < excludedIDs[j] })
 	updated.IncludedJobs = includedIDs
 	updated.ExcludedJobs = excludedIDs
+	return updated, nil
+}
+
+func (p page) saveProductionRules(w http.ResponseWriter, r *http.Request, user, revision int64, kind string, id int64, corporate bool, current pipeline.SourceRules, installers []module.PipelineInstaller, ready bool) {
+	_, hasVisible := r.PostForm["visible_node"]
+	_, hasIncluded := r.PostForm["included_node"]
+	newForm := hasVisible || hasIncluded
+
+	if !newForm {
+		updated, serr := validateHangarLegacyJobs(id, corporate, ready, installers, current, r.PostForm["installer"], r.PostForm["visible_job"], r.PostForm["included_job"])
+		if serr != nil {
+			p.writeHangarSelectionError(w, r, serr)
+			return
+		}
+		p.finishSourceSave(w, r, user, revision, kind, id, true, updated)
+		return
+	}
+
+	updated, serr := validateHangarProductionNodes(id, corporate, ready, installers, current, r.PostForm["visible_node"], r.PostForm["included_node"])
+	if serr != nil {
+		p.writeHangarSelectionError(w, r, serr)
+		return
+	}
 	p.finishSourceSave(w, r, user, revision, kind, id, true, updated)
 }

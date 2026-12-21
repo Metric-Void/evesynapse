@@ -1,6 +1,7 @@
 package pipelines
 
 import (
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -227,5 +228,133 @@ func TestCanonicalProductionSourceRulesOutputZeroDoesNotDuplicateInstallerWildca
 	got = canonicalProductionSourceRules(ownerID, false, true, visible, map[string]bool{installerKey: true, outputKey: true, "job:7": true}, installers, feedInst, feedOut, feedJobs, pipeline.SourceRules{})
 	if len(got.Jobs) != 1 || got.Jobs[0] != (pipeline.SourceJobRule{InstallerID: ownerID, Included: true}) {
 		t.Fatalf("duplicate wildcard rules = %+v", got.Jobs)
+	}
+}
+
+func TestParseHangarBatchPostForm(t *testing.T) {
+	form := url.Values{
+		"action":                            {"batch"},
+		"revision":                          {"7"},
+		"owner_kind":                        {"corporation"}, // legacy non-scoped ignored
+		"clear":                             {"1"},           // must never default-clear in batch
+		"character.42.assets":               {"1"},
+		"character.42.visible_node":         {"60003760:0", "branch:60003760:10"},
+		"character.42.included_node":        {"60003760:0"},
+		"character.42.cell":                 {"60003760:0"},
+		"corporation.90000010.jobs":         {"1"},
+		"corporation.90000010.visible_node": {"job:101"},
+		"corporation.90000010.installer":    {"93300001"},
+		"corporation.90000010.clear_jobs":   {"1"},
+	}
+	revision, owners, err := parseHangarBatchPostForm(form)
+	if err != nil {
+		t.Fatalf("parse batch: %v", err)
+	}
+	if revision != 7 || len(owners) != 2 {
+		t.Fatalf("revision=%d owners=%d, want 7 and 2", revision, len(owners))
+	}
+	if owners[0].key != (hangarOwnerKey{"character", 42}) || !owners[0].assets || owners[0].jobs ||
+		owners[0].clearAssets || owners[0].clearJobs || owners[0].clear {
+		t.Fatalf("character owner = %+v", owners[0])
+	}
+	if got := owners[0].values["visible_node"]; !reflect.DeepEqual(got, []string{"60003760:0", "branch:60003760:10"}) {
+		t.Fatalf("character visible_node = %v", got)
+	}
+	if owners[1].key != (hangarOwnerKey{"corporation", 90000010}) || !owners[1].jobs || owners[1].assets || !owners[1].clearJobs {
+		t.Fatalf("corporation owner = %+v", owners[1])
+	}
+
+	// The existing source field is accepted owner-scoped as a marker alias.
+	revision, owners, err = parseHangarBatchPostForm(url.Values{
+		"revision": {"3"}, "character.42.source": {"jobs"}, "character.42.visible_node": {"job:1"},
+	})
+	if err != nil || revision != 3 || len(owners) != 1 || !owners[0].jobs || owners[0].assets {
+		t.Fatalf("source alias parse: rev=%d owners=%+v err=%v", revision, owners, err)
+	}
+
+	invalid := []struct {
+		name string
+		form url.Values
+	}{
+		{"missing revision", url.Values{"action": {"batch"}}},
+		{"missing marker for cell", url.Values{"revision": {"2"}, "character.42.cell": {"60003760:0"}}},
+		{"missing marker for visible", url.Values{"revision": {"2"}, "character.42.visible_node": {"60003760:0"}}},
+		{"missing jobs marker for installer", url.Values{"revision": {"2"}, "character.42.installer": {"42"}}},
+		{"clear without marker", url.Values{"revision": {"2"}, "character.42.clear": {"1"}}},
+		{"ambiguous clear", url.Values{
+			"revision": {"2"}, "character.42.assets": {"1"}, "character.42.jobs": {"1"}, "character.42.clear": {"1"},
+		}},
+		{"clear asset without marker", url.Values{"revision": {"2"}, "character.42.clear_assets": {"1"}}},
+		{"bad kind", url.Values{"revision": {"2"}, "alliance.42.assets": {"1"}}},
+		{"leading zero owner id", url.Values{"revision": {"2"}, "character.042.assets": {"1"}}},
+		{"zero owner id", url.Values{"revision": {"2"}, "character.0.assets": {"1"}}},
+		{"unknown field", url.Values{"revision": {"2"}, "character.42.bogus": {"1"}}},
+		{"bad source alias", url.Values{"revision": {"2"}, "character.42.source": {"hangars"}}},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := parseHangarBatchPostForm(tc.form); err == nil {
+				t.Fatal("invalid batch form accepted")
+			}
+		})
+	}
+}
+
+func TestHangarBatchNodeKeyPartition(t *testing.T) {
+	for _, key := range []string{"owner:42", "installer:93300001", "output:42:60003760:60003760", "job:101"} {
+		if !isJobNodeKey(key) {
+			t.Fatalf("%q not classified as a job key", key)
+		}
+	}
+	for _, key := range []string{"60003760:0", "60003760:7", "branch:60003760:10"} {
+		if isJobNodeKey(key) {
+			t.Fatalf("%q classified as a job key", key)
+		}
+	}
+}
+
+func TestHangarValidationRevokedSyntheticParentsAndForeignReject(t *testing.T) {
+	// Dormant branch-only selection renders under a synthetic parent cell.
+	// That visible key may be submitted while revoked, but included new keys
+	// and foreign owners with no saved rules are still rejected.
+	currentAsset := pipeline.SourceRules{Branches: []pipeline.SourceBranch{{LocationID: 60003760, BranchID: 10, Included: true}}}
+	updated, serr := validateHangarAssetNodes(false, module.PipelineAssetOptions{}, currentAsset,
+		[]string{"60003760:0", "branch:60003760:10"}, nil)
+	if serr != nil {
+		t.Fatalf("revoked synthetic parent cell rejected: %v", serr.text)
+	}
+	if len(updated.Cells) != 0 || len(updated.Branches) != 0 {
+		t.Fatalf("revoked uncheck did not clear dormant branch: %+v", updated)
+	}
+	if _, serr = validateHangarAssetNodes(false, module.PipelineAssetOptions{}, pipeline.SourceRules{},
+		[]string{"60003760:0"}, nil); serr == nil || serr.notice {
+		t.Fatalf("foreign/unsaved visible cell error = %+v, want bad request", serr)
+	}
+	if _, serr = validateHangarAssetNodes(false, module.PipelineAssetOptions{}, currentAsset,
+		[]string{"60003760:0"}, []string{"60003760:0"}); serr == nil || !serr.notice {
+		t.Fatalf("included unsaved cell while revoked error = %+v, want unavailable notice", serr)
+	}
+
+	// A saved output rule renders synthetic owner + installer parents when
+	// the job feed is unavailable; unchecking them may clear the dormant rule.
+	const ownerID = int64(9001)
+	currentJobs := pipeline.SourceRules{Jobs: []pipeline.SourceJobRule{
+		{InstallerID: ownerID, FacilityID: 2, OutputID: 3, Included: true},
+	}}
+	visible := []string{jobOwnerKey(ownerID), jobInstallerKey(ownerID), jobOutputKey(ownerID, 2, 3)}
+	updated, serr = validateHangarProductionNodes(ownerID, false, false, nil, currentJobs, visible, nil)
+	if serr != nil {
+		t.Fatalf("revoked synthetic production parents rejected: %v", serr.text)
+	}
+	if len(updated.Jobs) != 0 || len(updated.IncludedJobs) != 0 || len(updated.ExcludedJobs) != 0 {
+		t.Fatalf("revoked uncheck left dormant production rule: %+v", updated)
+	}
+	if _, serr = validateHangarProductionNodes(ownerID, false, false, nil, pipeline.SourceRules{},
+		[]string{jobOwnerKey(ownerID)}, nil); serr == nil {
+		t.Fatal("foreign/unsaved job owner visible key accepted")
+	}
+	if _, serr = validateHangarProductionNodes(ownerID, false, false, nil, currentJobs,
+		visible, []string{jobInstallerKey(ownerID)}); serr == nil || !serr.notice {
+		t.Fatalf("included unsaved synthetic installer error = %+v, want unavailable notice", serr)
 	}
 }

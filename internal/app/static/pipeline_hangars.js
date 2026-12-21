@@ -43,6 +43,35 @@
   var TOOLS = "[data-hangar-tools]";
   var STATUS = "[data-hangar-status]";
   var EMPTY = "[data-hangar-empty]";
+  var OWNER = "[data-hangar-owner]";
+  var UNSAVED = "[data-hangar-unsaved]";
+  var UNSAVED_TEXT = "Warning: Unsaved changes";
+  var UNSAVED_PROMPT = "You have unsaved changes. Leave without saving?";
+  var leaveApproved = false;
+  var pageHref = "";
+
+  function currentHref() {
+    try { return location.href; } catch (error) { return ""; }
+  }
+
+  function sameDocument(a, b) {
+    try {
+      var ua = new URL(a, currentHref());
+      var ub = new URL(b, currentHref());
+      return ua.origin === ub.origin && ua.pathname === ub.pathname && ua.search === ub.search;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function scrollPosition() {
+    try { return window.scrollY || 0; } catch (error) { return 0; }
+  }
+
+  function confirmLeave(message) {
+    if (typeof window === "undefined" || typeof window.confirm !== "function") return false;
+    return !!window.confirm(message || UNSAVED_PROMPT);
+  }
 
   function each(list, fn) {
     Array.prototype.forEach.call(list || [], fn);
@@ -350,6 +379,31 @@
     return parts.join(" ");
   }
 
+  // An owner folds with native details. A search that finds anything
+  // inside opens the owner so the match is visible; clearing the search
+  // restores the fold the reader had before. A search with no match
+  // never folds an owner the reader already has open.
+  function syncOwnerSearch(scope) {
+    var owner = scope && scope.closest ? scope.closest(OWNER) : null;
+    if (!owner) return;
+    var anyQuery = false;
+    var anyShown = false;
+    each(owner.querySelectorAll(SCOPE), function (other) {
+      var box = first(other, SEARCH);
+      var query = box ? String(box.value || "").trim() : "";
+      if (!query) return;
+      anyQuery = true;
+      if (other.hangarShown > 0) anyShown = true;
+    });
+    if (anyQuery) {
+      if (owner.hangarOpenBeforeSearch === undefined) owner.hangarOpenBeforeSearch = !!owner.open;
+      if (anyShown) owner.open = true;
+    } else if (owner.hangarOpenBeforeSearch !== undefined) {
+      owner.open = owner.hangarOpenBeforeSearch;
+      owner.hangarOpenBeforeSearch = undefined;
+    }
+  }
+
   // Filtering only hides rows: a hidden row keeps its state and still
   // posts. A branch stays while anything under it matches, and a
   // matrix row stays while a node it stands for is showing.
@@ -391,6 +445,173 @@
     if (status) status.textContent = query ? shown + " of " + total : "";
     var empty = first(scope, EMPTY);
     if (empty) empty.hidden = !(query && !shown);
+    scope.hangarShown = shown;
+    syncOwnerSearch(scope);
+  }
+
+  // --- unsaved state -------------------------------------------
+
+  // What each scope's included fields currently post; the page is clean
+  // while every scope still matches what the server rendered. A clear
+  // action staged on a scope is an edit of its own.
+  function scopeState(scope) {
+    var parts = [];
+    each(within(scope, CHECK + ", " + CELL), function (input) {
+      if (input.name !== "included_node" || input.disabled) return;
+      parts.push((input.checked ? "1:" : "0:") + String(input.value || ""));
+    });
+    parts.sort();
+    return parts.join("\u0000");
+  }
+
+  function hasUnsaved() {
+    var dirty = false;
+    each(document.querySelectorAll(SCOPE), function (scope) {
+      if (dirty) return;
+      if (scope.hangarClear) dirty = true;
+      if (typeof scope.hangarBaseState !== "string") return;
+      if (scopeState(scope) !== scope.hangarBaseState) dirty = true;
+    });
+    return dirty;
+  }
+
+  function buildUnsaved() {
+    var stripe = document.createElement("div");
+    stripe.setAttribute("data-hangar-unsaved", "");
+    stripe.className = "hangar-unsaved";
+    stripe.setAttribute("role", "region");
+    stripe.setAttribute("aria-label", "Unsaved changes");
+    stripe.hidden = true;
+    var text = document.createElement("span");
+    text.className = "hangar-unsaved-text";
+    text.textContent = UNSAVED_TEXT;
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-quiet";
+    button.setAttribute("data-hangar-unsaved-save", "");
+    button.textContent = "Save";
+    button.addEventListener("click", function (event) {
+      if (event) event.preventDefault();
+      saveAll();
+    });
+    stripe.appendChild(text);
+    stripe.appendChild(button);
+    var host = document.body || document.documentElement || document;
+    if (host && host.appendChild) host.appendChild(stripe);
+    return stripe;
+  }
+
+  function showUnsaved(show) {
+    var stripe = document.querySelector(UNSAVED);
+    if (!stripe && !show) return;
+    if (!stripe) stripe = buildUnsaved();
+    if (show) {
+      var wasHidden = !!stripe.hidden;
+      stripe.hidden = false;
+      stripe.removeAttribute("aria-hidden");
+      if (wasHidden && stripe.offsetWidth !== undefined) { void stripe.offsetWidth; }
+      if (stripe.classList) stripe.classList.add("is-visible");
+    } else {
+      stripe.hidden = true;
+      stripe.setAttribute("aria-hidden", "true");
+      if (stripe.classList) stripe.classList.remove("is-visible");
+    }
+  }
+
+  function syncUnsaved() {
+    var dirty = hasUnsaved();
+    showUnsaved(dirty);
+    return dirty;
+  }
+
+  function field(scope, name) {
+    var value = "";
+    each(within(scope, "input"), function (input) {
+      if (value === "" && input.name === name) value = String(input.value || "");
+    });
+    return value;
+  }
+
+  function clearButtonOf(scope) {
+    var found = null;
+    each(within(scope, "button"), function (button) {
+      if (!found && button.name === "clear") found = button;
+    });
+    return found;
+  }
+
+  function setScopeClear(scope, on) {
+    scope.hangarClear = !!on;
+    var button = clearButtonOf(scope);
+    if (button) button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  // --- saving, one atomic batch for every changed owner and source ---
+  //
+  // The contract prefixes every per-owner field with kind.ID.; a changed
+  // scope also posts its assets/jobs marker. A staged clear posts its
+  // explicit clear_assets/clear_jobs flag and leaves selections out
+  // (clear takes precedence). Unchanged scopes post nothing.
+  function batchFields() {
+    var revision = "";
+    var entries = [];
+    each(document.querySelectorAll(SCOPE), function (scope) {
+      if (!scope || typeof scope.hangarBaseState !== "string") return;
+      if (!revision) revision = field(scope, "revision");
+      var changed = !!scope.hangarClear || scopeState(scope) !== scope.hangarBaseState;
+      if (!changed) return;
+      var kind = field(scope, "owner_kind");
+      var id = field(scope, "owner_id");
+      if (!kind || !id) return;
+      var source = field(scope, "source") === "jobs" ? "jobs" : "assets";
+      var prefix = kind + "." + id + ".";
+      entries.push([prefix + source, "1"]);
+      if (scope.hangarClear) {
+        entries.push([prefix + (source === "jobs" ? "clear_jobs" : "clear_assets"), "1"]);
+        return;
+      }
+      each(within(scope, "input"), function (input) {
+        if (input.disabled) return;
+        if (input.name === "visible_node") entries.push([prefix + "visible_node", String(input.value || "")]);
+      });
+      each(within(scope, "input"), function (input) {
+        if (input.disabled || input.name !== "included_node" || !input.checked) return;
+        entries.push([prefix + "included_node", String(input.value || "")]);
+      });
+    });
+    if (!entries.length || !revision) return [];
+    var fields = [["action", "batch"], ["revision", revision]];
+    each(entries, function (pair) { fields.push(pair); });
+    return fields;
+  }
+
+  function submitBatch(fields) {
+    if (!fields || !fields.length) return false;
+    leaveApproved = true;
+    var form = document.createElement("form");
+    form.method = "post";
+    form.hidden = true;
+    each(fields, function (pair) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = pair[0];
+      input.value = pair[1];
+      form.appendChild(input);
+    });
+    var host = document.body || document.documentElement || document;
+    if (host && host.appendChild) host.appendChild(form);
+    if (typeof form.submit === "function") form.submit();
+    else if (typeof form.requestSubmit === "function") form.requestSubmit();
+    return true;
+  }
+
+  function saveAll() {
+    var fields = batchFields();
+    if (!fields.length) {
+      syncUnsaved();
+      return false;
+    }
+    return submitBatch(fields);
   }
 
   // --- wiring --------------------------------------------------
@@ -400,6 +621,7 @@
     scope.setAttribute(BOUND, "1");
     var tree = readTree(scope);
     var matrix = readMatrix(scope, tree);
+    scope.hangarBaseState = scopeState(scope);
     if (!tree && !matrix) return;
     if (tree) {
       seed(tree);
@@ -428,6 +650,8 @@
     refreshTree(tree);
     refreshMatrix(matrix);
     applyFilter(scope, tree, matrix);
+    scope.hangarBaseState = scopeState(scope);
+    syncUnsaved();
 
     // The tools do nothing without this script, so the server renders
     // them hidden and they appear here, and only where there is
@@ -441,32 +665,52 @@
     scope.addEventListener("change", function (event) {
       var target = event.target;
       if (!target || !target.getAttribute || !own(scope, target)) return;
+      if (scope.hangarClear) setScopeClear(scope, false);
       var node = tree ? tree.byInput.get(target) : null;
       if (node) {
         if (!node.disabled) node.choice = target.checked ? "on" : "off";
         settle(tree);
         refreshTree(tree);
         refreshMatrix(matrix);
+        syncUnsaved();
         return;
       }
-      if (!matrix) return;
+      if (!matrix) {
+        syncUnsaved();
+        return;
+      }
       if (target.hasAttribute("data-matrix-row")) {
         setMatrixAxis(matrix, "row", target.getAttribute("data-matrix-row") || "", target.checked);
       } else if (target.hasAttribute("data-matrix-col")) {
         setMatrixAxis(matrix, "col", target.getAttribute("data-matrix-col") || "", target.checked);
       } else if (!target.hasAttribute("data-hangar-cell")) {
+        syncUnsaved();
         return;
       }
       if (tree) settle(tree);
       refreshTree(tree);
       refreshMatrix(matrix);
+      syncUnsaved();
     });
 
     scope.addEventListener("click", function (event) {
       var target = event.target;
+      var clearButton = target && target.closest ? target.closest("button") : null;
+      if (clearButton && own(scope, clearButton) && clearButton.name === "clear") {
+        event.preventDefault();
+        var clearing = !scope.hangarClear;
+        if (clearing) {
+          var message = clearButton.getAttribute("data-confirm") || "";
+          if (message && !confirmLeave(message)) return;
+        }
+        setScopeClear(scope, clearing);
+        syncUnsaved();
+        return;
+      }
       var button = target && target.closest ? target.closest(ALL + ", " + NONE) : null;
       if (!button || !own(scope, button)) return;
       event.preventDefault();
+      if (scope.hangarClear) setScopeClear(scope, false);
       var on = button.hasAttribute("data-hangar-all");
       var targetKey = button.getAttribute("data-hangar-target") || "";
       if (tree) setTree(tree, on, targetKey);
@@ -474,6 +718,7 @@
       if (tree) settle(tree);
       refreshTree(tree);
       refreshMatrix(matrix);
+      syncUnsaved();
     });
 
     scope.addEventListener("input", function (event) {
@@ -492,8 +737,70 @@
     });
   }
 
+  // Links handled by the persistent shell and full loads alike ask
+  // before leaving with unsaved selections. A modified click, a
+  // download or a new tab does not leave this document; a same-document
+  // hash jump keeps the page and its edits. Once the reader confirms,
+  // the link is clicked again with leaveApproved set, so neither the
+  // shell nor beforeunload asks a second time.
+  document.addEventListener("click", function (event) {
+    if (!event || !event.target || !event.target.closest) return;
+    var link = event.target.closest("a[href]");
+    if (!link) return;
+    if (event.defaultPrevented) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.hasAttribute("download")) return;
+    var target = link.getAttribute("target");
+    if (target && target !== "_self") return;
+    var href = link.getAttribute("href") || "";
+    if (!href) return;
+    var here = currentHref();
+    var url;
+    try { url = new URL(href, here); } catch (error) { return; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    if (sameDocument(url.href, here)) return;
+    if (leaveApproved || !hasUnsaved()) return;
+    event.preventDefault();
+    if (!confirmLeave()) return;
+    leaveApproved = true;
+    if (typeof link.click === "function") link.click();
+    else if (window.location && typeof window.location.assign === "function") window.location.assign(url.href);
+  }, true);
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("beforeunload", function (event) {
+      if (leaveApproved || !hasUnsaved()) return;
+      if (event) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+      return "";
+    });
+    // swap.js listens to popstate too, so Back/Forward could swap the
+    // page and drop unsaved selections. This capture listener runs
+    // first: Cancel stops the shell and restores the history entry to
+    // the page still on screen; confirming lets the shell continue once.
+    window.addEventListener("popstate", function (event) {
+      if (leaveApproved || !hasUnsaved()) return;
+      if (sameDocument(currentHref(), pageHref)) return;
+      if (!confirmLeave()) {
+        if (event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+        try {
+          if (window.history && typeof window.history.replaceState === "function" && pageHref) {
+            window.history.replaceState({ esSwap: 1, scroll: scrollPosition() }, "", pageHref);
+          }
+        } catch (error) { /* the page still shows */ }
+        return;
+      }
+      leaveApproved = true;
+    }, true);
+  }
+
   function init(root) {
     if (!root || !root.querySelectorAll) return;
+    pageHref = currentHref();
+    leaveApproved = false;
     var scopes = Array.prototype.slice.call(root.querySelectorAll(SCOPE));
     if (root.matches && root.matches(SCOPE)) scopes.unshift(root);
     each(scopes, initScope);

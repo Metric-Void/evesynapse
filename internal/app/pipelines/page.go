@@ -38,7 +38,7 @@ var Module = module.Module{
 		{Href: defaultsPath, Label: "Blueprints", After: "/industry/structures/", Pages: []string{"pipeline_blueprints.html"}},
 		{Href: reprocessingPath, Label: "Reprocessing Settings", After: defaultsPath, Pages: []string{"pipeline_reprocessing.html"}},
 		{Href: reactionsPath, Label: "Unrefined Reactions", After: reprocessingPath, Pages: []string{"pipeline_reactions.html"}},
-		{Href: hangarsPath, Label: "Pipeline Hangars", After: reactionsPath, Pages: []string{"pipeline_hangars.html"}},
+		{Href: hangarsPath, Label: "Hangars", After: pagePath, Pages: []string{"pipeline_hangars.html"}},
 	}}},
 	Pages: []module.Page{{Template: pageTemplate, Section: "industry"}, {Template: "pipeline_blueprints.html", Section: "industry"}, {Template: "pipeline_reprocessing.html", Section: "industry"}, {Template: "pipeline_reactions.html", Section: "industry"}, {Template: "pipeline_hangars.html", Section: "industry"}},
 	Routes: func(r chi.Router, d module.Deps) {

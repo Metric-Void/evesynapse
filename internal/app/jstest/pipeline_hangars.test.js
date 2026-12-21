@@ -32,7 +32,14 @@ class El {
     this.disabled = false;
     this.indeterminate = false;
     this.type = "";
+    this.open = false;
     this._listeners = {};
+    const self = this;
+    this.classList = {
+      add(k) { if (!hasClass(self, k)) self.className = (self.className + " " + k).trim(); },
+      remove(k) { self.className = self.className.split(/\s+/).filter(function (x) { return x && x !== k; }).join(" "); },
+      contains(k) { return hasClass(self, k); },
+    };
     if (attrs) {
       Object.keys(attrs).forEach((k) => this.setAttribute(k, attrs[k]));
     }
@@ -58,6 +65,7 @@ class El {
     if (k === "hidden") this.hidden = true;
     if (k === "checked") this.checked = true;
     if (k === "disabled") this.disabled = true;
+    if (k === "open") this.open = true;
   }
   getAttribute(k) {
     if (k === "class") return this.className;
@@ -84,6 +92,16 @@ class El {
     if (at >= 0) this.children.splice(at, 1);
     child.parentNode = null;
     return child;
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+  submit() {
+    const doc = this.ownerDocument || global.document;
+    if (doc) {
+      if (!doc.submittedForms) doc.submittedForms = [];
+      doc.submittedForms.push(this);
+    }
   }
   addEventListener(type, fn) {
     (this._listeners[type] = this._listeners[type] || []).push(fn);
@@ -128,6 +146,12 @@ class Doc extends El {
   constructor() {
     super("document");
     this.readyState = "complete";
+    this.submittedForms = [];
+  }
+  createElement(tag) {
+    const el = new El(tag);
+    el.ownerDocument = this;
+    return el;
   }
 }
 
@@ -241,7 +265,33 @@ function scope(opts) {
     el.matrixWrap = wrap;
   }
   el.appendChild(empty);
-  return { el: el, search: search, all: all, none: none, status: status, empty: empty, tools: tools };
+  if (opts.meta) {
+    el.appendChild(new El("input", { type: "hidden", name: "revision", value: opts.meta.revision || "4" }));
+    el.appendChild(new El("input", { type: "hidden", name: "owner_kind", value: opts.meta.kind || "character" }));
+    el.appendChild(new El("input", { type: "hidden", name: "owner_id", value: String(opts.meta.id || "1") }));
+    el.appendChild(new El("input", { type: "hidden", name: "source", value: opts.meta.source || "assets" }));
+  }
+  let clear = null;
+  if (opts.clear) {
+    clear = new El("button", {
+      type: "submit", class: "btn btn-quiet", name: "clear", value: "1",
+      "aria-pressed": "false", "data-confirm": opts.clearMessage || "Clear saved?",
+    });
+    clear.textContent = "Clear saved";
+    el.appendChild(clear);
+  }
+  return { el: el, search: search, all: all, none: none, status: status, empty: empty, tools: tools, clear: clear };
+}
+
+// A character or corporation owner section, as the template renders it:
+// native details, collapsed until opened, holding the owner's scopes.
+function ownerDetails(...entries) {
+  const el = new El("details", { class: "l-panel hangar-owner", "data-hangar-owner": "" });
+  const summary = new El("summary", { class: "hangar-owner-summary" });
+  el.appendChild(summary);
+  entries.forEach((entry) => el.appendChild(entry.el || entry));
+  el.summary = summary;
+  return el;
 }
 
 function form(...scopes) {
@@ -332,12 +382,39 @@ function matrix(opts) {
   return { table: table, rows: rows, cols: cols, cells: cells };
 }
 
-function install(...scopes) {
+function install(root, options) {
+  options = options || {};
   const doc = new Doc();
-  const page = form(...scopes);
+  const page = form(root);
   doc.appendChild(page);
   const ready = [];
-  global.window = { EveSynapseContent: { onReady(fn) { ready.push(fn); } } };
+  const net = {
+    confirmCalls: [],
+    confirmAnswer: options.confirmAnswer === undefined ? true : !!options.confirmAnswer,
+    replaceStates: [],
+    listeners: {},
+  };
+  const location = { href: options.href || "https://eve.test/industry/hangars/", origin: "https://eve.test" };
+  const win = {
+    EveSynapseContent: { onReady(fn) { ready.push(fn); } },
+    scrollY: 0,
+    confirm(message) {
+      net.confirmCalls.push(message);
+      return net.confirmAnswer;
+    },
+    location: location,
+    history: {
+      replaceState(state, title, url) {
+        net.replaceStates.push({ state: state, title: title, url: url });
+        try { location.href = new URL(String(url), location.href).href; } catch (error) { /* keep the stub URL */ }
+      },
+    },
+    addEventListener(type, fn) {
+      (net.listeners[type] = net.listeners[type] || []).push(fn);
+    },
+  };
+  global.window = win;
+  global.location = location;
   global.document = doc;
   // Nothing on this page may ask the network, least of all ESI.
   global.fetch = function () { throw new Error("the hangars page must not fetch"); };
@@ -347,7 +424,31 @@ function install(...scopes) {
   delete require.cache[script];
   require(script);
 
-  return { doc: doc, page: page, ready: ready };
+  return { doc: doc, page: page, ready: ready, window: win, net: net };
+}
+
+function fireWindow(env, type, init) {
+  const event = { type: type, defaultPrevented: false, stopped: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopImmediatePropagation() { this.stopped = true; } };
+  Object.assign(event, init || {});
+  for (const fn of (env.net.listeners[type] || [])) {
+    fn(event);
+    if (event.stopped) break;
+  }
+  return event;
+}
+
+// What the page's batch form would post, as name -> repeated values.
+function batchPosted(form) {
+  const out = {};
+  for (const pair of posted(form)) {
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, at);
+    const value = pair.slice(at + 1);
+    (out[name] = out[name] || []).push(value);
+  }
+  return out;
 }
 
 function state(row) { return row.getAttribute("data-node-state"); }
@@ -839,7 +940,7 @@ test("every hook the script reaches for is rendered by the page template", funct
 
   // Written by the script itself, or read as a variable rather than a
   // literal selector, so the page never renders them.
-  const scriptOwned = new Set(["data-hangar-bound", "data-node-key", "data-node-redundant"]);
+  const scriptOwned = new Set(["data-hangar-bound", "data-node-key", "data-node-redundant", "data-hangar-unsaved"]);
   const missing = [];
   for (const selector of selectors) {
     for (const part of selector.split(",")) {
@@ -923,4 +1024,287 @@ test("a scope nested in another one keeps its own selections", function () {
   assert.equal(state(jobs.installer), "rule");
   assert.equal(state(jobs.jobs[0]), "excluded");
   assert.equal(state(stock.cell), "rule", "the outer scope heard nothing of it");
+});
+
+// --- owner folding -------------------------------------------
+
+test("owner sections fold with native details and open on a matching search", function () {
+  const tree = jobTree();
+  const sh = scope({ rows: tree.rows });
+  const owner = ownerDetails(sh);
+  const env = install(owner);
+
+  assert.equal(owner.open, false, "an owner starts folded");
+  const search = env.page.querySelector("[data-hangar-search]");
+  search.value = "jaguar";
+  dispatch(search, "input");
+  assert.equal(owner.open, true, "a matching search opens the owner");
+  assert.equal(tree.jobs[1].hidden, false, "and the matching row is shown");
+
+  search.value = "nothing here";
+  dispatch(search, "input");
+  assert.equal(owner.open, true, "a miss never folds an owner the reader already opened");
+
+  search.value = "";
+  dispatch(search, "input");
+  assert.equal(owner.open, false, "clearing the search restores the fold");
+});
+
+test("a server search opens only the owner with matching rows", function () {
+  const matched = ownerDetails(scope({ rows: jobTree().rows, query: "jaguar" }));
+  const missed = ownerDetails(scope({ rows: stockTree().rows, query: "jaguar" }));
+  const wrap = new El("div");
+  wrap.append(matched, missed);
+  install(wrap);
+
+  assert.equal(matched.open, true, "the owner holding the match opens");
+  assert.equal(missed.open, false, "an owner with no match stays folded");
+});
+
+test("one owner's matching scope opens the owner while its other scope misses", function () {
+  const owner = ownerDetails(
+    scope({ rows: stockTree().rows, query: "jaguar" }),
+    scope({ rows: jobTree().rows, query: "jaguar" })
+  );
+  install(owner);
+  assert.equal(owner.open, true, "the matching job scope opens the shared owner section");
+});
+
+// --- one unsaved warning and one batch save ------------------
+
+test("changes show one left unsaved popup and Save posts one batch for changed owners and sources", function () {
+  const assets = stockTree({ disabled: ["branch:60003760:2"] });
+  const jobs = jobTree();
+  const charAssets = scope({ rows: assets.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } });
+  const charJobs = scope({ rows: jobs.rows, meta: { kind: "character", id: "42", source: "jobs", revision: "7" } });
+  const corpAssets = scope({ rows: stockTree().rows, meta: { kind: "corporation", id: "90000010", source: "assets", revision: "7" } });
+  const wrap = new El("div");
+  wrap.append(ownerDetails(charAssets, charJobs), ownerDetails(corpAssets));
+  const env = install(wrap);
+
+  assert.equal(env.doc.querySelector("[data-hangar-unsaved]"), null, "nothing is staged yet");
+
+  tick(assets.cell.input, true);
+  tick(jobs.jobs[1].input, true);
+
+  const stripe = env.doc.querySelector("[data-hangar-unsaved]");
+  assert.ok(stripe, "the unsaved warning popup appears");
+  assert.equal(stripe.hidden, false);
+  assert.equal(env.doc.querySelectorAll("[data-hangar-unsaved]").length, 1, "there is only one popup");
+  assert.equal(stripe.querySelector("span").textContent, "Warning: Unsaved changes");
+  assert.equal(stripe.querySelector("[data-hangar-unsaved-save]").textContent, "Save");
+  assert.equal(stripe.classList.contains("is-visible"), true, "it slides in from the left");
+  assert.equal(env.doc.submittedForms.length, 0, "editing alone never posts");
+
+  press(stripe.querySelector("[data-hangar-unsaved-save]"));
+  assert.equal(env.doc.submittedForms.length, 1, "Save posts every changed owner and source in one form");
+  const form = env.doc.submittedForms[0];
+  assert.equal(form.method, "post");
+  const body = batchPosted(form);
+  assert.deepEqual(body.action, ["batch"]);
+  assert.deepEqual(body.revision, ["7"]);
+  assert.deepEqual(body["character.42.assets"], ["1"]);
+  assert.deepEqual(body["character.42.jobs"], ["1"]);
+  assert.equal(body["corporation.90000010.assets"], undefined, "an untouched owner is left out of the batch");
+  assert.equal(body["corporation.90000010.visible_node"], undefined);
+  assert.equal(body["character.42.clear_assets"], undefined);
+  assert.equal(body["character.42.clear_jobs"], undefined);
+
+  const visible = body["character.42.visible_node"] || [];
+  const included = body["character.42.included_node"] || [];
+  assert.ok(visible.includes("60003760:0") && visible.includes("branch:60003760:1"),
+    "the asset tree posts its rendered nodes, including the disabled branch's sibling");
+  assert.ok(visible.includes("owner:98000001") && visible.includes("job:18"),
+    "the job tree posts its rendered nodes under the same owner prefix");
+  assert.ok(included.includes("60003760:0") && included.includes("branch:60003760:1"),
+    "checked asset nodes post as included");
+  assert.ok(included.includes("installer:9007199254740993") && included.includes("job:18"),
+    "checked job nodes post as included");
+  assert.ok(!visible.includes("branch:60003760:2"), "a disabled node is never submitted as visible");
+  assert.ok(!included.includes("branch:60003760:2"), "a disabled node is never submitted as included");
+  assert.equal(body.visible_node, undefined, "no unprefixed per-owner field is posted");
+  assert.equal(body.included_node, undefined);
+
+  const unload = fireWindow(env, "beforeunload", {});
+  assert.equal(unload.defaultPrevented, false, "the reader's own Save does not warn on unload");
+});
+
+test("reverting every change hides the warning without asking the server", function () {
+  const tree = stockTree();
+  const env = install(scope({ rows: tree.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } }));
+  tick(tree.cell.input, true);
+  const stripe = env.doc.querySelector("[data-hangar-unsaved]");
+  assert.equal(stripe.hidden, false);
+
+  tick(tree.cell.input, false);
+  assert.equal(stripe.hidden, true, "back at the server's state hides the warning");
+  assert.equal(stripe.classList.contains("is-visible"), false);
+  assert.equal(env.doc.submittedForms.length, 0);
+  assert.equal(env.net.confirmCalls.length, 0);
+});
+
+test("Clear saved stages a clear for the single Save, and a selection edit cancels it", function () {
+  const tree = stockTree({ checked: ["branch:60003760:1"] });
+  const sh = scope({
+    rows: tree.rows, clear: true, clearMessage: "Clear saved hangars?",
+    meta: { kind: "character", id: "42", source: "assets", revision: "7" },
+  });
+  const env = install(ownerDetails(sh));
+
+  env.net.confirmAnswer = false;
+  press(sh.clear);
+  assert.equal(env.net.confirmCalls.length, 1, "staging a clear asks first");
+  assert.equal(env.net.confirmCalls[0], "Clear saved hangars?");
+  assert.equal(sh.clear.getAttribute("aria-pressed"), "false", "declining leaves the clear unstaged");
+  assert.equal(env.doc.querySelector("[data-hangar-unsaved]"), null);
+
+  env.net.confirmAnswer = true;
+  press(sh.clear);
+  assert.equal(sh.clear.getAttribute("aria-pressed"), "true");
+  let stripe = env.doc.querySelector("[data-hangar-unsaved]");
+  assert.ok(stripe && stripe.hidden === false, "the clear shows as unsaved");
+
+  press(sh.clear);
+  assert.equal(sh.clear.getAttribute("aria-pressed"), "false", "clicking again unstages the clear");
+  assert.equal(stripe.hidden, true);
+
+  press(sh.clear);
+  press(stripe.querySelector("[data-hangar-unsaved-save]"));
+  assert.equal(env.doc.submittedForms.length, 1);
+  const body = batchPosted(env.doc.submittedForms[0]);
+  assert.deepEqual(body["character.42.assets"], ["1"]);
+  assert.deepEqual(body["character.42.clear_assets"], ["1"]);
+  assert.equal(body["character.42.visible_node"], undefined, "clear takes precedence over selections");
+  assert.equal(body["character.42.included_node"], undefined);
+  assert.equal(body["character.42.clear_jobs"], undefined);
+
+  // A fresh page: Clear staged, then a checkbox edit cancels the clear and saves the selection.
+  const tree2 = stockTree({ checked: ["branch:60003760:1"] });
+  const sh2 = scope({
+    rows: tree2.rows, clear: true, clearMessage: "Clear saved hangars?",
+    meta: { kind: "character", id: "42", source: "assets", revision: "7" },
+  });
+  const env2 = install(ownerDetails(sh2));
+  press(sh2.clear);
+  assert.equal(sh2.clear.getAttribute("aria-pressed"), "true");
+  tick(tree2.leaves[1].input, true);
+  assert.equal(sh2.clear.getAttribute("aria-pressed"), "false", "editing a box cancels the staged clear");
+  const stripe2 = env2.doc.querySelector("[data-hangar-unsaved]");
+  assert.equal(stripe2.hidden, false);
+  press(stripe2.querySelector("[data-hangar-unsaved-save]"));
+  const body2 = batchPosted(env2.doc.submittedForms[0]);
+  assert.equal(body2["character.42.clear_assets"], undefined);
+  assert.deepEqual(body2["character.42.included_node"].sort(), ["branch:60003760:1", "branch:60003760:2"]);
+});
+
+test("Clear saved job sources stages clear_jobs with the jobs marker", function () {
+  const sh = scope({
+    rows: jobTree().rows, clear: true,
+    meta: { kind: "corporation", id: "90000010", source: "jobs", revision: "9" },
+  });
+  const env = install(ownerDetails(sh));
+  press(sh.clear);
+  press(env.doc.querySelector("[data-hangar-unsaved-save]"));
+  const body = batchPosted(env.doc.submittedForms[0]);
+  assert.deepEqual(body["corporation.90000010.jobs"], ["1"]);
+  assert.deepEqual(body["corporation.90000010.clear_jobs"], ["1"]);
+  assert.equal(body["corporation.90000010.clear_assets"], undefined);
+});
+
+// --- unsaved navigation guard --------------------------------
+
+test("internal navigation and browser Back ask before dropping unsaved selections", function () {
+  const tree = stockTree();
+  const env = install(scope({ rows: tree.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } }));
+  tick(tree.cell.input, true);
+
+  const link = new El("a", { href: "/industry/pipelines/" });
+  let clicks = 0;
+  link.click = function () {
+    clicks += 1;
+    dispatch(link, "click", { button: 0 });
+  };
+  env.page.appendChild(link);
+
+  env.net.confirmAnswer = false;
+  const blocked = dispatch(link, "click", { button: 0 });
+  assert.equal(blocked.defaultPrevented, true, "the shell navigation is stopped for the prompt");
+  assert.equal(env.net.confirmCalls.length, 1);
+  assert.equal(clicks, 0, "declining keeps the reader on the page with their edits");
+
+  const hash = new El("a", { href: "#hangar-summary" });
+  env.page.appendChild(hash);
+  dispatch(hash, "click", { button: 0 });
+  assert.equal(env.net.confirmCalls.length, 1, "a same-document hash jump is not leaving");
+
+  env.net.confirmAnswer = true;
+  dispatch(link, "click", { button: 0 });
+  assert.equal(env.net.confirmCalls.length, 2, "confirming asks exactly once");
+  assert.equal(clicks, 1, "the confirmed click proceeds");
+  const unload = fireWindow(env, "beforeunload", {});
+  assert.equal(unload.defaultPrevented, false, "after confirming, unload does not ask a second time");
+
+  // Browser Back/Forward: swap.js listens to popstate, so the capture
+  // guard must run first and restore the entry when the reader cancels.
+  const hTree = stockTree();
+  const historyEnv = install(scope({ rows: hTree.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } }));
+  tick(hTree.cell.input, true);
+  let swapRan = false;
+  historyEnv.window.addEventListener("popstate", function () { swapRan = true; });
+  const before = historyEnv.window.location.href;
+  historyEnv.window.location.href = "https://eve.test/industry/pipelines/?job=1";
+  historyEnv.net.confirmAnswer = false;
+  const back = fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 1, "Back asks before swapping away");
+  assert.equal(back.stopped, true, "Cancel stops the shell's popstate handler");
+  assert.equal(swapRan, false);
+  assert.equal(historyEnv.net.replaceStates.length, 1, "the cancelled history entry is restored");
+  assert.equal(historyEnv.net.replaceStates[0].url, before);
+  assert.equal(historyEnv.window.location.href, before, "the address is the page still on screen");
+
+  historyEnv.window.location.href = "https://eve.test/industry/pipelines/?job=1";
+  historyEnv.net.confirmAnswer = true;
+  fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 2);
+  assert.equal(swapRan, true, "confirming lets the shell swap the page");
+  fireWindow(historyEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(historyEnv.net.confirmCalls.length, 2, "a confirmed leave does not prompt again");
+
+  const hashTree = stockTree();
+  const hashEnv = install(scope({ rows: hashTree.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } }));
+  tick(hashTree.cell.input, true);
+  hashEnv.window.location.href = "https://eve.test/industry/hangars/#hangar-summary";
+  fireWindow(hashEnv, "popstate", { state: { esSwap: 1, scroll: 0 } });
+  assert.equal(hashEnv.net.confirmCalls.length, 0, "a same-document hash history move does not prompt");
+});
+
+test("external unload warns only while selections are unsaved", function () {
+  const tree = stockTree();
+  const env = install(scope({ rows: tree.rows, meta: { kind: "character", id: "42", source: "assets", revision: "7" } }));
+  assert.equal(fireWindow(env, "beforeunload", {}).defaultPrevented, false, "a clean page unloads quietly");
+  tick(tree.cell.input, true);
+  const unload = fireWindow(env, "beforeunload", {});
+  assert.equal(unload.defaultPrevented, true);
+  assert.equal(unload.returnValue, "", "the browser's own unload prompt is armed");
+  tick(tree.cell.input, false);
+  assert.equal(fireWindow(env, "beforeunload", {}).defaultPrevented, false, "reverting clears the unload prompt");
+});
+
+// --- template shape ------------------------------------------
+
+test("the template folds owners with native details and keeps per-scope saving without JavaScript", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipeline_hangars.html"), "utf8");
+  assert.ok(template.includes('<details class="l-panel hangar-owner" data-hangar-owner>'),
+    "each owner section is a native details element");
+  assert.ok(template.includes('<summary class="hangar-owner-summary">'),
+    "each owner section carries a summary heading");
+  assert.doesNotMatch(template, /<details[^>]*data-hangar-owner[^>]*\bopen\b/,
+    "owners start collapsed; search opens matching ones");
+  assert.ok(template.includes('<button class="btn hangar-nojs">Save '),
+    "the per-scope Save buttons stay in the form for no-JS use");
+  assert.ok(template.includes('name="clear" value="1"'),
+    "the per-scope Clear buttons stay in the form for no-JS use");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipeline_hangars.css"), "utf8");
+  assert.ok(css.includes("html.js .hangar-nojs { display: none; }"),
+    "the script hides the per-scope Save buttons in favour of the one popup");
 });
