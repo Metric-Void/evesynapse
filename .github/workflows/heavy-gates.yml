@@ -126,6 +126,8 @@ jobs:
           internal/app/jstest/structure_rigs.test.js
           internal/app/jstest/pipelines.test.js
           internal/app/jstest/pipeline_hangars.test.js
+          internal/app/jstest/pipeline_blueprints.test.js
+          internal/app/jstest/pipelines.tooltip.test.js
       - name: Report the result to Forgejo
         if: always()
         continue-on-error: true
