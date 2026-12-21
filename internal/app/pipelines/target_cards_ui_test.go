@@ -69,11 +69,11 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 		`class="pipeline-profit-help"`, "How this is calculated",
 		"stored Jita IV-4 best sells value inputs and final outputs",
 		"expected invention materials",
-		"manufacturing or reaction installation fees",
+		"manufacturing, reaction or invention installation fees when available",
 		"profit is value minus cost and rate is profit divided by cost",
-		"Before market taxes, freight, PI customs and BPC costs.",
+		"Before market taxes, freight, PI customs and BPC costs; copying fees and invention installation fees that are unavailable or lack a saved invention site are excluded.",
 		`data-pipeline-card-remainder="2"`,
-		`data-pipeline-card-total`, ">20<",
+		`data-pipeline-card-total`, "(x20)",
 		"Split 3 × 6 + 2 · 20 total",
 		"Changing runs or lines evens this split.",
 	} {
@@ -88,7 +88,7 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 		Runs: "1", Lines: "1",
 	})
 	rendered = stdhtml.UnescapeString(renderPlanTooltipTemplate(t, v))
-	if !strings.Contains(rendered, `data-pipeline-card-product="92001"`) || !strings.Contains(rendered, ">1<") {
+	if !strings.Contains(rendered, `data-pipeline-card-product="92001"`) || !strings.Contains(rendered, "(x1)") {
 		t.Fatal("a new target card did not render with an initial zero remainder")
 	}
 
@@ -109,7 +109,7 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 	}
 }
 
-func TestTargetCardsRenderMenusOverridesAdvancedAndNewJobFallback(t *testing.T) {
+func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) {
 	selected := &view{
 		View: "plan", Revision: 4, Name: "Fleet hulls", Mode: "build_new",
 		Selected: pipeline.Job{
@@ -123,6 +123,7 @@ func TestTargetCardsRenderMenusOverridesAdvancedAndNewJobFallback(t *testing.T) 
 			{
 				ID: "1", ProductID: "587", ProductName: "Rifter", Kind: "blueprint", RecipeID: "691",
 				Runs: "6", Lines: "4", MaterialEfficiency: "8", FacilityID: "0", Decryptor: "", Inventable: true,
+				Origins: []originOption{{ID: 30752, Name: "Intact Relic", CanCopy: true}, {ID: 30754, Name: "Wrecked Relic", CanCopy: false}},
 				Card: targetCardView{
 					ME: "4", TE: "14", SiteName: "Beta Raitaru", HullID: 35825,
 					DecryptorName: "Accelerant Decryptor", DecryptorID: 34201,
@@ -140,21 +141,33 @@ func TestTargetCardsRenderMenusOverridesAdvancedAndNewJobFallback(t *testing.T) 
 	for _, want := range []string{
 		`id="pipeline-target-1"`, `data-pipeline-card-id="1"`,
 		`name="target_facility"`, `name="target_decryptor"`, `name="target_me"`, `name="target_te"`,
-		`name="target_origin"`, `name="target_science_mode"`, `name="recipe_kind"`, `name="product_id"`, `name="recipe_id"`,
+		`name="target_origin"`, `name="target_science_mode"`,
+		`type="hidden" name="product_id" value="587"`, `type="hidden" name="recipe_kind" value="blueprint"`, `type="hidden" name="recipe_id" value="691"`,
 		`placeholder="4"`, `placeholder="14"`, `value="8"`, `max="10"`, `max="20"`,
+		`pipeline-card-field-compact`, `(x20)`, `data-pipeline-card-total`,
 		`<option value="0" selected>Automatic</option>`, `>Alpha Raitaru</option>`, `>Beta Raitaru</option>`,
 		`https://images.evetech.net/types/35825/icon?size=32`, `https://images.evetech.net/types/34201/icon?size=32`,
 		`title="Automatic · Beta Raitaru"`, `title="Copied default · Accelerant Decryptor"`,
 		`data-pipeline-card-menu="site"`, `data-pipeline-card-menu="decryptor"`,
-		`class="pipeline-card-advanced"`, `data-pipeline-card-move="up"`, `data-pipeline-card-move="down"`,
 		`data-pipeline-card-remove`, `data-pipeline-job-settings`, `name="name"`, `name="mode"`,
 		`Reapply defaults`, `preview=1`,
 		`data-hull-id="35825"`, `data-hull-id="43855"`, `data-copied-icon="35825"`,
 		`data-initial-value="0"`, `data-resolved-name="Beta Raitaru"`, `data-resolved-name="Accelerant Decryptor"`,
 		`form="pipeline-delete-form"`, `id="pipeline-delete-form"`, `data-delete-job`,
+		`data-target-origin`, `data-target-science`, `data-pipeline-card-science`,
+		`data-can-copy="true"`, `data-can-copy="false"`, `>Intact Relic</option>`, `>Wrecked Relic</option>`,
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("selected card page missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		`pipeline-card-advanced`, `data-pipeline-card-move`, `>Advanced</summary>`,
+		`name="product_id" min=`, `name="recipe_id" min=`,
+		`class="pipeline-card-menus"`,
+	} {
+		if strings.Contains(rendered, unwanted) {
+			t.Fatalf("selected card page still renders %q", unwanted)
 		}
 	}
 	if strings.Contains(rendered, `<section class="l-panel pipeline-editor">`) {
@@ -173,6 +186,9 @@ func TestTargetCardsRenderMenusOverridesAdvancedAndNewJobFallback(t *testing.T) 
 	}
 	if !strings.Contains(reaction, `data-pipeline-card-menu="decryptor" data-target-decryptor title="Copied default" hidden`) {
 		t.Fatal("non-inventable reaction does not hide its decryptor control")
+	}
+	if !strings.Contains(reaction, `data-pipeline-card-science hidden`) {
+		t.Fatal("non-inventable reaction does not hide its science row")
 	}
 	// A new job still gets the legacy search and manual-entry editor.
 	newJob := &view{View: "plan", Revision: 1, Name: "", Mode: "build_new", Search: "Rifter"}

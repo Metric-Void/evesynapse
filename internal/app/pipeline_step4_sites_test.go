@@ -2,7 +2,8 @@ package app
 
 // Step 4 site integration QA through the real router and embedded PostgreSQL.
 // Facilities use the Step 2 exact-fit fixture; Plan rows reuse step3Lines and
-// Breakdown assertions read one rendered Step card at a time.
+// Breakdown assertions read one rendered Sources step-detail card at a time,
+// while rejecting the removed bottom step tree.
 
 import (
 	"context"
@@ -199,18 +200,74 @@ func step4SitesBetween(s, start, end string) string {
 	return strings.TrimSpace(step3Text(value))
 }
 
+func step4SitesRejectStepTree(t *testing.T, label, body string) {
+	t.Helper()
+	for _, gone := range []string{
+		`class="pipeline-steps"`, `id="pipeline-steps"`,
+		`class="pipeline-branch"`, `class="pipeline-branch-card"`, `class="pipeline-branch-tree"`,
+		`class="pipeline-tree-link"`, `data-step-link=`, `Jump to the steps below`,
+		`class="pipeline-step"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("%s kept removed Breakdown step tree markup %q", label, gone)
+		}
+	}
+}
+
+// step4SitesCards returns the Breakdown Sources step-detail cards in document
+// order. Each retained card is a details element nested directly inside the
+// Sources table, and may itself contain a nested override details element.
+func step4SitesCards(t *testing.T, body string) []string {
+	t.Helper()
+	_, panel, ok := strings.Cut(body, `id="pipeline-breakdown"`)
+	if !ok {
+		t.Fatal("breakdown panel missing")
+	}
+	if end := strings.Index(panel, "</section>"); end >= 0 {
+		panel = panel[:end]
+	}
+	const marker = `<details class="pipeline-step-card"`
+	var cards []string
+	rest := panel
+	for {
+		start := strings.Index(rest, marker)
+		if start < 0 {
+			return cards
+		}
+		chunk := rest[start:]
+		depth, cursor := 0, 0
+		end := len(chunk)
+		for {
+			open := strings.Index(chunk[cursor:], "<details")
+			close := strings.Index(chunk[cursor:], "</details>")
+			if close < 0 {
+				break
+			}
+			if open >= 0 && open < close {
+				depth++
+				cursor += open + len("<details")
+				continue
+			}
+			depth--
+			cursor += close + len("</details>")
+			if depth == 0 {
+				end = cursor
+				break
+			}
+		}
+		cards = append(cards, chunk[:end])
+		rest = chunk[end:]
+	}
+}
+
 func step4SitesCard(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, name, badge string) string {
 	t.Helper()
 	code, body := getPage(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobID))
 	if code != http.StatusOK {
 		t.Fatalf("GET breakdown %d: status %d body %s", jobID, code, body)
 	}
-	_, after, ok := strings.Cut(body, `class="pipeline-steps"`)
-	if !ok {
-		t.Fatalf("job %d breakdown steps missing", jobID)
-	}
-	after, _, _ = strings.Cut(after, "</ol>")
-	for _, chunk := range strings.Split(after, `<li class="pipeline-step"`)[1:] {
+	step4SitesRejectStepTree(t, fmt.Sprintf("job %d breakdown", jobID), body)
+	for _, chunk := range step4SitesCards(t, body) {
 		chunkName := step4SitesBetween(chunk, `<span class="pipeline-line-name">`, "</span>")
 		chunkBadge := ""
 		if _, b, ok := strings.Cut(chunk, `<span class="pipeline-badge`); ok {
@@ -475,8 +532,18 @@ func TestPipelineStep4SharedChildProductOverrides(t *testing.T) {
 	if !strings.Contains(step3Text(shared), "1 run · 10 made · 3500 s") || step4SitesInputQty(t, shared, "Shared Test Raw") != "990" {
 		t.Fatalf("shared site step = %s", step3Text(shared))
 	}
-	steps := step3JobView(t, app, cookie, job, "breakdown")
-	if strings.Contains(steps, "Inside target") {
+	breakdown := step3JobView(t, app, cookie, job, "breakdown")
+	step4SitesRejectStepTree(t, "shared breakdown", breakdown)
+	sharedCards := 0
+	for _, card := range step4SitesCards(t, breakdown) {
+		if step4SitesBetween(card, `<span class="pipeline-line-name">`, "</span>") == "Shared Test Module" {
+			sharedCards++
+		}
+	}
+	if sharedCards != 1 {
+		t.Fatalf("shared intermediate rendered %d Breakdown cards, want one canonical card", sharedCards)
+	}
+	if strings.Contains(breakdown, "Inside target") {
 		t.Fatal("shared intermediate rendered branch-scoped Inside target step")
 	}
 

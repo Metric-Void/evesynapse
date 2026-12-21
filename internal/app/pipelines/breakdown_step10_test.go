@@ -180,7 +180,7 @@ func TestBreakdownMarketFactsExactAndUnavailable(t *testing.T) {
 	}
 }
 
-func TestBreakdownTemplateRendersTreeLinksFactsAndStagedControls(t *testing.T) {
+func TestBreakdownTemplateRendersSourceStepCardsFactsAndStagedControls(t *testing.T) {
 	layout := pipeline.Layout{
 		Steps: []pipeline.Step{
 			{Key: "target:1", TargetID: 1, ProductID: 100, Root: true, Kind: "reaction", RecipeID: 10, Runs: 2, Output: 2, Need: 2, TargetIDs: []int64{1}},
@@ -235,36 +235,59 @@ func TestBreakdownTemplateRendersTreeLinksFactsAndStagedControls(t *testing.T) {
 	v.Breakdown = tree
 	html := renderBreakdownViewForTest(t, v)
 	for _, want := range []string{
-		`data-pipeline-disclosure="target-tree:1"`,
-		`data-target-id="1"`,
-		`pipeline-branch-name`,
+		`id="pipeline-sources"`, `class="pipeline-source-detail"`, `data-pipeline-source-detail="300"`,
+		`data-pipeline-source-toggle`, `data-pipeline-source-label="Shared Module"`,
+		`aria-controls="pipeline-source-detail-2"`, `id="pipeline-source-detail-2"`,
+		`<span class="pipeline-source-chevron" aria-hidden="true"></span>`,
+		`pipeline-step-card`, `data-step-key="target:1"`, `data-step-key="intermediate:300:blueprint:3"`,
+		`id="pipeline-step-2"`, `id="pipeline-step-key-target:1"`,
 		`<dt>Gross</dt>`, `<dt>Hangar</dt>`, `<dt>Incoming</dt>`, `<dt>Residual</dt>`, `<dt>Batch excess</dt>`,
 		`<dt>Price</dt><dd title="Jita IV-4 best sell">50.00 ISK</dd>`,
 		`<dt>Value</dt><dd>100.00 ISK</dd>`,
 		`<dt>Volume</dt><dd title="Volume from stored SDE">3 m³ <small>(1.5 m³ each)</small></dd>`,
 		`Shared batch`, `shared batch`,
 		`href="#pipeline-step-2"`,
-		`pipeline-step-card`, `pipeline-overrides`,
+		`pipeline-overrides`, `pipeline-step-card`,
 		`data-pipeline-make`, `name="max_runs"`, `name="facility"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("Breakdown template missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{`name="depth"`, `Maximum depth`, `name="line_key"`, `inventory`} {
+	for _, unwanted := range []string{`name="depth"`, `Maximum depth`, `name="line_key"`, `inventory`,
+		`pipeline-steps`, `pipeline-branch`, `pipeline-branch-tree`, `pipeline-tree-link`, `Jump to the steps below`} {
 		if strings.Contains(html, unwanted) {
 			t.Fatalf("Breakdown template unexpectedly contains %q", unwanted)
 		}
 	}
-	// The child card lives inside its parent card's details, so collapsing
-	// the parent hides the real descendant rather than only its own facts.
-	parentAt := strings.Index(html, `data-pipeline-disclosure="step:target:1"`)
-	childAt := strings.Index(html, `data-pipeline-disclosure="step:intermediate:300:blueprint:3"`)
-	if parentAt < 0 || childAt < 0 || childAt < parentAt {
-		t.Fatalf("nested child card missing/order parent=%d child=%d", parentAt, childAt)
+	// Every step card is a collapsed row directly in the Sources table,
+	// including partial views whose steps have no Sources row yet.
+	if got := strings.Count(html, `class="pipeline-source-detail"`); got != 3 {
+		t.Fatalf("Breakdown step detail rows = %d, want 3", got)
 	}
-	if strings.Contains(html[parentAt:childAt], "</details>") {
-		t.Fatalf("parent card closed before its child card: %s", html[parentAt:childAt])
+	if got := strings.Count(html, `data-pipeline-disclosure="step:`); got != 3 {
+		t.Fatalf("Breakdown step cards = %d, want 3", got)
+	}
+	// Only the listed Sources row has a disclosure control; its button is
+	// hidden in the server markup and its detail row stays visible without JS.
+	buttonAt := strings.Index(html, `class="pipeline-source-toggle"`)
+	if buttonAt < 0 {
+		t.Fatal("Breakdown Sources disclosure button missing")
+	}
+	buttonTag, _, ok := strings.Cut(html[buttonAt:], ">")
+	if !ok || !strings.Contains(buttonTag, ` hidden`) || !strings.Contains(buttonTag, `aria-expanded="false"`) {
+		t.Fatalf("Breakdown Sources disclosure button should be hidden with aria-expanded=false: %q", buttonTag)
+	}
+	if got := strings.Count(html, `data-pipeline-source-toggle`); got != 1 {
+		t.Fatalf("Breakdown Sources disclosure buttons = %d, want 1 for the listed row", got)
+	}
+	detailAt := strings.Index(html, `id="pipeline-source-detail-2"`)
+	detailTag, _, ok := strings.Cut(html[detailAt:], ">")
+	if detailAt < 0 || !ok || strings.Contains(detailTag, ` hidden`) {
+		t.Fatalf("Breakdown detail row should stay available without JavaScript: %q", detailTag)
+	}
+	if !strings.Contains(html, `id="pipeline-source-detail-0"`) || !strings.Contains(html, `id="pipeline-source-detail-1"`) {
+		t.Fatal("unlisted standalone step rows should still render in the table")
 	}
 }
 

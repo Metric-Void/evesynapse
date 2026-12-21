@@ -68,22 +68,29 @@
             <p class="muted">Choose which ingredients to make or buy. Copied Make defaults expand automatically; an ingredient with several matching defaults stays Buy until you choose a recipe. A site chosen here applies to that product across the whole job.</p>
             <div class="tw"><table class="mk-table pipeline-plan-table" data-nosort>
               <thead><tr><th>Product or material</th><th>Final target</th><th>Used by targets</th><th>Gross runs</th><th>Gross output</th><th>Left to make</th><th>Source</th><th>Site</th></tr></thead>
-              <tbody>{{range .PlanRows}}<tr id="pipeline-source-{{.TypeID}}" data-search="{{.Name}} {{.ChoiceSource}}"><td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{.Name}}{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .StockCovered}} <span class="pipeline-badge is-stock">Fits stock</span>{{end}}</td><td>{{battleNum .Final}}</td><td>{{battleNum .Intermediate}}</td><td>{{if .Runs}}{{battleNum .Runs}}{{else}}—{{end}}</td><td>{{if .Produced}}{{battleNum .Produced}}{{else}}—{{end}}</td>
-                <td class="pipeline-line-runs">{{if .Covered}}0{{else}}{{if .LiveRuns}}{{battleNum .LiveRuns}}{{else}}—{{end}}{{if .LiveProduced}} <small>· {{battleNum .LiveProduced}} made</small>{{end}}{{end}}</td>
-                <td>{{if .Options}}
-                  <form method="post" class="pipeline-source" data-pipeline-save data-pipeline-source data-pipeline-form-key="source:{{.TypeID}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=breakdown">
-                    <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
-                    <input type="hidden" name="view" value="breakdown"><input type="hidden" name="product_id" value="{{.TypeID}}">
-                    <label{{if .ChoiceSource}} title="{{.ChoiceSource}}"{{end}}><input type="checkbox" data-pipeline-make {{if .Made}}checked{{end}}> <span data-pipeline-make-label>{{if .Made}}Make{{else}}Buy{{end}}</span></label>
-                    {{if eq (len .Options) 1}}{{range .Options}}<input type="hidden" name="recipe" value="{{.Kind}}:{{.RecipeID}}">{{end}}{{else}}
-                    <label><span class="sr-only">Recipe for {{.Name}}</span><select name="recipe" data-pipeline-recipe>{{range .Options}}<option value="{{.Kind}}:{{.RecipeID}}" {{if .Selected}}selected{{end}}>{{.Kind}} #{{.RecipeID}}</option>{{end}}</select></label>{{end}}
-                    <noscript><button class="btn btn-quiet" name="action" value="make">Make</button>{{if .Made}}<button class="btn btn-quiet" name="action" value="buy">Buy</button>{{end}}</noscript>
-                  </form>
-                {{else if .Final}}Target{{if .ChoiceSource}} <small>({{.ChoiceSource}})</small>{{end}}
-                {{else}}Buy{{if .ChoiceSource}} <small>({{.ChoiceSource}})</small>{{end}}{{end}}</td>
-                <td>{{with .SitePicker}}{{template "pipeline-site-picker" .}}{{else}}<span class="muted">—</span>{{end}}</td></tr>{{end}}</tbody>
+              <tbody>{{range .PlanRows}}
+                {{$row := .}}
+                {{$cards := $.StepCardsFor .TypeID}}
+                {{$search := printf "%s %s" $row.Name $row.ChoiceSource}}
+                {{range $i, $step := $.Steps}}{{if eq $step.ProductID $row.TypeID}}{{$search = printf "%s %s" $search $step.Search}}{{end}}{{end}}
+                <tr id="pipeline-source-{{.TypeID}}" data-search="{{$search}}"><td>{{if $cards}}<button type="button" class="pipeline-source-toggle" data-pipeline-source-toggle data-pipeline-source-label="{{.Name}}" aria-expanded="false" aria-controls="{{range $k, $card := $cards}}{{if $k}} {{end}}pipeline-source-detail-{{$card.Index}}{{end}}" aria-label="Show details for {{.Name}}" title="Show details for {{.Name}}" hidden><span class="pipeline-source-chevron" aria-hidden="true"></span></button>{{end}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{.Name}}{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .StockCovered}} <span class="pipeline-badge is-stock">Fits stock</span>{{end}}</td><td>{{battleNum .Final}}</td><td>{{battleNum .Intermediate}}</td><td>{{if .Runs}}{{battleNum .Runs}}{{else}}—{{end}}</td><td>{{if .Produced}}{{battleNum .Produced}}{{else}}—{{end}}</td>
+                  <td class="pipeline-line-runs">{{if .Covered}}0{{else}}{{if .LiveRuns}}{{battleNum .LiveRuns}}{{else}}—{{end}}{{if .LiveProduced}} <small>· {{battleNum .LiveProduced}} made</small>{{end}}{{end}}</td>
+                  <td>{{if .Options}}
+                    <form method="post" class="pipeline-source" data-pipeline-save data-pipeline-source data-pipeline-form-key="source:{{.TypeID}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=breakdown">
+                      <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
+                      <input type="hidden" name="view" value="breakdown"><input type="hidden" name="product_id" value="{{.TypeID}}">
+                      <label{{if .ChoiceSource}} title="{{.ChoiceSource}}"{{end}}><input type="checkbox" data-pipeline-make {{if .Made}}checked{{end}}> <span data-pipeline-make-label>{{if .Made}}Make{{else}}Buy{{end}}</span></label>
+                      {{if eq (len .Options) 1}}{{range .Options}}<input type="hidden" name="recipe" value="{{.Kind}}:{{.RecipeID}}">{{end}}{{else}}
+                      <label><span class="sr-only">Recipe for {{.Name}}</span><select name="recipe" data-pipeline-recipe>{{range .Options}}<option value="{{.Kind}}:{{.RecipeID}}" {{if .Selected}}selected{{end}}>{{.Kind}} #{{.RecipeID}}</option>{{end}}</select></label>{{end}}
+                      <noscript><button class="btn btn-quiet" name="action" value="make">Make</button>{{if .Made}}<button class="btn btn-quiet" name="action" value="buy">Buy</button>{{end}}</noscript>
+                    </form>
+                  {{else if .Final}}Target{{if .ChoiceSource}} <small>({{.ChoiceSource}})</small>{{end}}
+                  {{else}}Buy{{if .ChoiceSource}} <small>({{.ChoiceSource}})</small>{{end}}{{end}}</td>
+                  <td>{{with .SitePicker}}{{template "pipeline-site-picker" .}}{{else}}<span class="muted">—</span>{{end}}</td></tr>
+                {{range $cards}}{{template "pipeline-breakdown-step-card" .}}{{end}}
+              {{end}}
+              {{range $.UnlistedStepCards}}{{template "pipeline-breakdown-step-card" .}}{{end}}</tbody>
             </table></div>
-            <p class="pipeline-jump"><a href="#pipeline-steps">Jump to the steps below</a></p>
             {{if or .Science.T2 .Science.T3}}
             <section class="pipeline-science" id="pipeline-science" aria-label="Science detail">
               <h4 class="pipeline-sub-head">Science</h4>
@@ -98,158 +105,6 @@
               </details>{{end}}
             </section>
             {{end}}
-            {{if .Steps}}{{$bd := .BreakdownDisplay}}
-            <ol class="pipeline-steps" id="pipeline-steps">{{range $target := $bd.Targets}}
-              <li class="pipeline-branch" data-target-id="{{$target.ID}}">
-                <details class="pipeline-branch-card" data-pipeline-disclosure="target-tree:{{$target.ID}}" open>
-                  <summary class="pipeline-branch-summary">
-                    <img src="https://images.evetech.net/types/{{$target.DisplayProductID}}/icon?size=32" width="24" height="24" alt="" loading="lazy">
-                    <span class="pipeline-branch-name">Target {{$target.Index}} · {{$target.Name}}</span>
-                    <span class="pipeline-step-figures">{{$target.Kind}} · {{battleNum $target.GrossRuns}} {{if eq $target.Kind "planetary"}}{{if eq $target.GrossRuns 1}}cycle{{else}}cycles{{end}}{{else if eq $target.GrossRuns 1}}run{{else}}runs{{end}} · {{battleNum $target.GrossOutput}} gross · {{battleNum $target.ResidualOutput}} left{{if $target.SharedCount}} · {{$target.SharedCountText}} shared {{if eq $target.SharedCount 1}}batch{{else}}batches{{end}}{{end}}</span>
-                  </summary>
-                  <ul class="pipeline-branch-tree">{{range $row := $target.Rows}}{{$row.Prefix}}{{if $row.Node.LinkOnly}}{{$linkStep := $row.Node.Step}}
-                    <li class="pipeline-tree-link" data-step-link="{{$linkStep.Key}}" data-search="{{$linkStep.DisplayName}} {{$linkStep.Name}}">
-                      <img src="https://images.evetech.net/types/{{$linkStep.DisplayProductID}}/icon?size=32" width="20" height="20" alt="" loading="lazy">
-                      <a href="#pipeline-step-{{$row.Node.StepIndex}}">{{$linkStep.DisplayName}}</a>
-                      <span class="pipeline-badge is-shared">Shared batch</span>
-                      <span class="pipeline-step-figures">{{battleNum $row.Node.Quantity}} needed · {{battleNum $linkStep.Runs}} runs · {{battleNum $linkStep.Output}} made</span>
-                    </li>{{else}}{{$step := $row.Node.Step}}
-                <li class="pipeline-step" id="pipeline-step-{{$row.Node.StepIndex}}" data-step-key="{{$step.Key}}" data-search="{{$step.DisplayName}} {{$step.Name}} {{$step.Kind}} {{$step.Source}} {{with $step.Site}}{{.Name}}{{end}} {{range $step.Inputs}}{{.Name}} {{end}}{{$step.Search}}">
-                <span class="pipeline-anchor" id="pipeline-step-key-{{$step.Key}}"></span>
-                <details class="pipeline-step-card" data-pipeline-disclosure="step:{{$step.Key}}" open>
-                  <summary>
-                    <img src="https://images.evetech.net/types/{{$step.DisplayProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
-                    <span class="pipeline-line-name">{{$step.DisplayName}}</span>
-                    {{if $step.Root}}<span class="pipeline-badge is-root">Target</span>{{else if or $step.Shared (gt (len $step.TargetIDs) 1)}}<span class="pipeline-badge is-shared">Shared batch</span>{{end}}
-                    <span class="pipeline-step-figures">{{battleNum $step.Runs}} {{if eq $step.Kind "planetary"}}{{if eq $step.Runs 1}}cycle{{else}}cycles{{end}}{{else if eq $step.Runs 1}}run{{else}}runs{{end}} · {{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}} made · <span data-pipeline-seconds="{{$step.Seconds}}">{{$step.Seconds}} s</span></span>
-                    {{if $step.StockCovered}}<span class="pipeline-badge is-stock">Fits stock</span>{{else if $step.FinishReason}}<span class="pipeline-badge" title="Why stock-only finish skips this step">Finish needs: {{$step.FinishReason}}</span>{{end}}
-                    {{if $step.Covered}}<span class="pipeline-badge is-covered">Covered</span>{{else if $step.Shortened}}<span class="pipeline-badge is-short">Live {{battleNum $step.LiveRuns}} runs · {{battleNum $step.LiveOutput}} left</span>{{end}}
-                    {{if $step.State}}<span class="pipeline-badge">{{if eq $step.State "actionable"}}Actionable{{else if eq $step.State "blocked"}}Blocked{{else if eq $step.State "running"}}Running{{else if eq $step.State "finished"}}Finished{{else if eq $step.State "covered"}}Covered{{else}}{{$step.State}}{{end}}</span>{{end}}
-                  </summary>
-                  <dl class="pipeline-step-facts">
-                    <div><dt>Recipe</dt><dd>{{$step.Kind}}{{if not $step.Conversion}} #{{$step.RecipeID}}{{end}}</dd></div>
-                    <div><dt>Source</dt><dd>{{$step.Source}}</dd></div>
-                    <div><dt>Needed</dt><dd>{{battleNum $step.Need}}</dd></div>
-                    <div><dt>Gross</dt><dd>{{battleNum $step.Need}}</dd></div>
-                    {{if $step.SupplyFacts}}<div><dt>Hangar</dt><dd>{{battleNum $step.AllocatedHangar}}</dd></div>
-                    <div><dt>Incoming</dt><dd>{{battleNum $step.AllocatedIncoming}}</dd></div>
-                    <div><dt>Residual</dt><dd>{{battleNum $step.Remaining}}</dd></div>{{end}}
-                    <div><dt>Batch excess</dt><dd>{{if $step.SupplyFacts}}{{battleNum $step.BatchExcess}}{{else}}{{battleNum $step.Surplus}}{{end}}</dd></div>
-                    <div><dt>Gross output</dt><dd>{{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}}</dd></div>
-                    <div><dt>Left to make</dt><dd>{{if $step.Covered}}0{{else}}{{battleNum $step.LiveRuns}} {{if eq $step.Kind "planetary"}}{{if eq $step.LiveRuns 1}}cycle{{else}}cycles{{end}}{{else if eq $step.LiveRuns 1}}run{{else}}runs{{end}} · {{battleNum $step.LiveOutput}} left{{end}}{{if $step.ResidualSplit}} <small>({{$step.ResidualSplitDisplay}})</small>{{end}}</dd></div>
-                    {{if $step.SupplyFacts}}<div><dt>Requested</dt><dd>{{battleNum $step.Requested}}</dd></div>
-                    <div><dt>Allocated</dt><dd>stock {{battleNum $step.AllocatedHangar}} · incoming {{battleNum $step.AllocatedIncoming}} <small>(remaining {{battleNum $step.Remaining}}{{if $step.BatchExcess}} · batch excess {{battleNum $step.BatchExcess}}{{end}}{{if $step.LeftInPool}} · left in pool {{battleNum $step.LeftInPool}}{{end}})</small></dd></div>{{end}}
-                    <div><dt>Maximum runs per line</dt><dd>{{battleNum $step.MaxRunsPerLine}}{{if $step.CapSource}} <small>({{$step.CapSource}})</small>{{end}}</dd></div>
-                    {{if eq $step.Kind "blueprint"}}
-                    <div><dt>Material efficiency</dt><dd>{{$step.ME}}{{if $step.MESource}} <small>({{$step.MESource}})</small>{{end}}</dd></div>
-                    <div><dt>Time efficiency</dt><dd>{{$step.TE}}{{if $step.TESource}} <small>({{$step.TESource}})</small>{{end}}</dd></div>
-                    {{end}}
-                    {{if gt (len $step.Origins) 0}}
-                    {{$decryptorName := ""}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $step.DecryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}
-                    {{$originName := ""}}{{range $savedOrigin := $step.Origins}}{{if eq $savedOrigin.ID $step.OriginID}}{{$originName = $savedOrigin.Name}}{{end}}{{end}}
-                    <div><dt>Decryptor</dt><dd>{{if $decryptorName}}{{$decryptorName}}{{else if $step.DecryptorID}}Decryptor #{{$step.DecryptorID}}{{else}}None{{end}}{{if $step.DecryptorSource}} <small>({{$step.DecryptorSource}})</small>{{end}}</dd></div>
-                    <div><dt>Invention origin</dt><dd>{{if $originName}}{{$originName}}{{else if $step.OriginID}}Origin #{{$step.OriginID}}{{else}}None{{end}}{{if $step.OriginSource}} <small>({{$step.OriginSource}})</small>{{end}}</dd></div>
-                    {{end}}
-                    <div><dt>Price</dt><dd title="Jita IV-4 best sell">{{if $step.Price}}{{$step.Price}}{{else}}Unavailable{{end}}</dd></div>
-                    <div><dt>Value</dt><dd>{{if $step.Value}}{{$step.Value}}{{else}}Unavailable{{end}}</dd></div>
-                    <div><dt>Volume</dt><dd title="Volume from stored SDE">{{if $step.Volume}}{{$step.Volume}}{{if $step.UnitVolume}} <small>({{$step.UnitVolume}} each)</small>{{end}}{{else}}Unavailable{{end}}</dd></div>
-                    {{if eq $step.Kind "planetary"}}<div><dt>Production site</dt><dd>None: planetary work runs on its own colony and takes no industry site.</dd></div>
-                    {{else}}{{with $step.Site}}
-                    <div><dt>Production site</dt><dd>{{if .Name}}{{.Name}}{{else}}Not assigned{{end}}{{if .Source}} <small>({{.Source}})</small>{{end}}</dd></div>
-                    <div><dt>Site factors</dt><dd>material {{printf "%.4f" .Material}} · time {{printf "%.4f" .Time}} · cost {{printf "%.4f" .Cost}}</dd></div>
-                    {{if .Explanation}}<div class="pipeline-step-wide"><dt>Why this site</dt><dd>{{.Explanation}}</dd></div>{{end}}
-                    {{if .Review}}<div class="pipeline-step-wide"><dt>Review</dt><dd class="pipeline-step-review">This site's fit is not confirmed. Assign a facility or check the saved one.</dd></div>{{end}}
-                    {{else}}<div><dt>Production site</dt><dd>Not assigned</dd></div>{{end}}{{end}}
-                  </dl>
-                  {{with $step.Conversion}}
-                  <h4 class="pipeline-step-head">Unrefined route</h4>
-                  <dl class="pipeline-conversion-facts">
-                    <div><dt>Unrefined input</dt><dd>{{battleNum .RawQuantity}} × {{.RawName}}</dd></div>
-                    <div><dt>Projected output</dt><dd>{{battleNum .Output}} {{$step.Name}} <small>at {{.ScrapPct}}% scrap efficiency</small></dd></div>
-                    {{if .Remainder}}<div><dt>Raw left over</dt><dd>{{battleNum .Remainder}} × {{.RawName}}</dd></div>{{end}}
-                    {{if .Byproducts}}<div class="pipeline-step-wide"><dt>Recoveries</dt><dd>{{range $i, $byproduct := .Byproducts}}{{if $i}}, {{end}}{{battleNum $byproduct.Quantity}} × {{$byproduct.Name}}{{end}}</dd></div>{{end}}
-                  </dl>
-                  {{end}}
-                  {{if $step.Inputs}}
-                  <h4 class="pipeline-step-head">Inputs</h4>
-                  <ul class="pipeline-step-inputs">{{range $step.Inputs}}
-                    <li><img src="https://images.evetech.net/types/{{.ProductID}}/icon?size=32" width="20" height="20" alt="" loading="lazy">
-                      <span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LiveKnown}} <small>left {{battleNum .LiveQuantity}}</small>{{end}}
-                      {{if ge .ProducerIndex 0}}<a href="#pipeline-step-{{.ProducerIndex}}">made in this plan</a>{{if .ProducerShared}} · <a href="#pipeline-step-{{.ProducerIndex}}">shared batch</a>{{end}}{{else}}<span class="pipeline-step-buy">buy</span>{{end}}
-                      {{$destination := .DestinationID}}{{if $destination}}{{$destinationName := ""}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $destination}}{{$destinationName = $savedSite.Name}}{{end}}{{end}}<small>needed at {{if $destinationName}}{{$destinationName}}{{else}}site #{{$destination}}{{end}}</small>{{end}}
-                      {{if .Price}}<small class="pipeline-input-market" title="Stored Jita best sell · volume from stored SDE">{{.Price}}{{if .Volume}} · {{.Volume}}{{end}}</small>{{end}}
-                      {{if .Blocker}}<small class="pipeline-blocker">{{.Blocker}}</small>{{end}}
-                    </li>{{end}}</ul>
-                  {{end}}
-                  {{if $step.Provenance}}
-                  <h4 class="pipeline-step-head">Supply used</h4>
-                  <ul class="pipeline-line-provenance">{{range $step.Provenance}}
-                    <li><span class="pipeline-prov-kind{{if .Incoming}} is-incoming{{end}}">{{.Kind}}</span> {{battleNum .Quantity}} × {{.TypeName}}{{if .Source}} <small>from {{.Source}}</small>{{end}}{{if .Destination}}<small>to {{.Destination}}</small>{{end}}{{if .Transfer}}<small>transfer</small>{{end}}{{if .Consumer}}<small>for {{.Consumer}}</small>{{end}}{{if .PriorJobID}}<small>earlier job #{{.PriorJobID}}</small>{{end}}{{if .JobList}}{{range .JobList}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small>{{end}}{{else if .JobID}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}</small>{{end}}{{if .Timing}}<small>ETA {{.Timing}}</small>{{end}}</li>
-                  {{end}}</ul>
-                  {{end}}
-                  {{if $step.Jobs}}
-                  <h4 class="pipeline-step-head">Selected ESI jobs</h4>
-                  <ul class="pipeline-line-jobs">{{range $step.Jobs}}
-                    <li>Job #{{.JobID}} <small>{{if .Status}}{{.Status}}{{else}}status unavailable{{end}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small></li>
-                  {{end}}</ul>
-                  {{end}}
-                  {{if $step.Blockers}}
-                  <h4 class="pipeline-step-head">Blockers</h4>
-                  <ul class="pipeline-line-blockers" role="note">{{range $step.Blockers}}<li>{{.}}</li>{{end}}</ul>
-                  {{end}}
-                  {{if $step.Overrides}}
-                  {{$activity := ""}}{{if eq $step.Kind "blueprint"}}{{$activity = "manufacturing"}}{{else if eq $step.Kind "reaction"}}{{$activity = "reaction"}}{{end}}
-                  {{$inventable := gt (len $step.Origins) 0}}
-                  <details class="pipeline-overrides" data-pipeline-disclosure="overrides:{{$step.Key}}">
-                  <summary class="pipeline-step-head">Override</summary>
-                  {{range $override := $step.Overrides}}
-                  <form method="post" class="pipeline-override" id="pipeline-override-{{$step.ProductID}}" data-pipeline-save data-pipeline-form-key="override:{{$step.ProductID}}" data-override-step="{{$step.Key}}" data-override-inventable="{{$inventable}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=breakdown">
-                    <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
-                    <input type="hidden" name="view" value="breakdown"><input type="hidden" name="action" value="override">
-                    <input type="hidden" name="target_id" value="0"><input type="hidden" name="product_id" value="{{$step.ProductID}}">
-                    <div class="pipeline-override-fields">
-                      <label {{if ne $step.Kind "blueprint"}}hidden{{end}}>Material efficiency<input type="number" name="me" min="0" max="10" value="{{$override.ME}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:me" placeholder="Copied"></label>
-                      <label {{if ne $step.Kind "blueprint"}}hidden{{end}}>Time efficiency<input type="number" name="te" min="0" max="20" value="{{$override.TE}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:te" placeholder="Copied"></label>
-                      <label>Maximum runs<input type="number" name="max_runs" min="1" value="{{$override.MaxRuns}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:max_runs" placeholder="Copied"></label>
-                      {{$facility := $override.FacilityID}}{{$known := false}}{{range $.Facilities}}{{if and (eq .Activity $activity) (eq $facility (printf "%d" .ID))}}{{$known = true}}{{end}}{{end}}
-                      <label {{if not $activity}}hidden{{end}}>Production site<select name="facility" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:facility">
-                        <option value="">Copied default</option>
-                        <option value="0" {{if eq $facility "0"}}selected{{end}}>Automatic</option>
-                        {{if and $facility (ne $facility "0") (not $known)}}<option value="{{$facility}}" selected>Saved site #{{$facility}}</option>{{end}}
-                        {{range $.Facilities}}{{if eq .Activity $activity}}<option value="{{.ID}}" {{if eq $facility (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
-                      </select></label>
-                      {{$decryptor := $override.DecryptorID}}{{$decryptorKnown := false}}{{range $.Decryptors}}{{if eq $decryptor (printf "%d" .TypeID)}}{{$decryptorKnown = true}}{{end}}{{end}}
-                      <label {{if not $inventable}}hidden{{end}} data-override-decryptor>Decryptor<select name="decryptor" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:decryptor">
-                        <option value="">Copied default</option>
-                        <option value="0" {{if eq $decryptor "0"}}selected{{end}}>No decryptor</option>
-                        {{if and $decryptor (ne $decryptor "0") (not $decryptorKnown)}}<option value="{{$decryptor}}" selected>Saved decryptor #{{$decryptor}}</option>{{end}}
-                        {{range $.Decryptors}}<option value="{{.TypeID}}" {{if eq $decryptor (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
-                      </select></label>
-                      {{$origin := $override.OriginID}}{{$originKnown := false}}{{range $step.Origins}}{{if eq $origin (printf "%d" .ID)}}{{$originKnown = true}}{{end}}{{end}}
-                      <label {{if not $inventable}}hidden{{end}} data-override-origin>Invention origin<select name="origin" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:origin">
-                        <option value="">Copied default</option>
-                        {{if and $origin (ne $origin "0") (not $originKnown)}}<option value="{{$origin}}" selected>Saved origin #{{$origin}}</option>{{end}}
-                        {{range $step.Origins}}<option value="{{.ID}}" data-can-copy="{{.CanCopy}}" {{if eq $origin (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
-                      </select></label>
-                      <label {{if not $inventable}}hidden{{end}} data-override-science>Science<select name="science_mode" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:science_mode">
-                        <option value="" {{if eq $override.ScienceMode ""}}selected{{end}}>Automatic (invent when unambiguous)</option>
-                        <option value="existing" {{if eq $override.ScienceMode "existing"}}selected{{end}}>Already have copies</option>
-                        <option value="invent" {{if eq $override.ScienceMode "invent"}}selected{{end}}>Invent from input BPC runs or relic</option>
-                        <option value="copy" {{if eq $override.ScienceMode "copy"}}selected{{end}}>Copy the source original, then invent</option>
-                      </select></label>
-                    </div>
-                    <p class="muted pipeline-science-note" data-override-science-note hidden></p>
-                    <div class="pipeline-override-actions">
-                      <button class="btn btn-quiet">Save override</button>
-                      <small>Leave a field empty to use the copied default.</small>
-                    </div>
-                  </form>{{end}}
-                  </details>
-                  {{end}}
-{{end}}{{end}}{{$target.Suffix}}{{end}}</ol>
-            <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No steps match this filter.</p>
-            {{else}}<p class="muted">This job has no steps yet. Save a target with a recipe to build its breakdown.</p>{{end}}
-            <p class="pipeline-jump"><a href="#pipeline-sources">Back to the sources</a></p>
           {{end}}
         </section>
         {{else if $purchase}}
@@ -382,7 +237,7 @@
                       </div>{{else}}<span class="muted">0 / 0</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
                     <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tobuy" data-sort="{{$row.SortToBuy}}">{{if $row.Primary}}{{if $row.ToBuy}}{{battleNum $row.ToBuy}}{{else}}<span class="muted">—</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
                     <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tomake" data-sort="{{$row.SortToMake}}">{{if $row.Primary}}{{if $row.ToMake}}{{battleNum $row.ToMake}}{{else}}<span class="muted">—</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-prep-status" data-pipeline-prep-cell="status"{{if $row.SortStatus}} data-sort="{{$row.SortStatus}}"{{end}}>{{if $row.Primary}}{{range $row.Conditions}}<span class="pipeline-badge">{{.}}</span> {{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+                    <td class="pipeline-prep-status" data-pipeline-prep-cell="status"{{if $row.SortStatus}} data-sort="{{$row.SortStatus}}"{{end}}>{{if $row.Primary}}{{range $row.Conditions}}<span class="pipeline-badge {{$row.ConditionTone .}}">{{.}}</span> {{end}}{{else}}<span class="muted">—</span>{{end}}</td>
                   </tr>{{end}}</tbody>
               </table>
             </div>
@@ -545,6 +400,144 @@
 </div>
 {{end}}
 
+{{define "pipeline-breakdown-step-card"}}
+{{$step := .Step}}{{$root := .Root}}{{$i := .Index}}
+        <tr class="pipeline-source-detail" id="pipeline-source-detail-{{$i}}" data-pipeline-source-detail="{{$step.ProductID}}" data-search="{{$step.DisplayName}} {{$step.Name}} {{$step.Kind}} {{$step.Source}} {{with $step.Site}}{{.Name}}{{end}} {{range $step.Inputs}}{{.Name}} {{end}}{{$step.Search}}"><td colspan="8">
+          <details class="pipeline-step-card" id="pipeline-step-{{$i}}" data-step-key="{{$step.Key}}" data-pipeline-disclosure="step:{{$step.Key}}">
+            <summary>
+              <span class="pipeline-anchor" id="pipeline-step-key-{{$step.Key}}"></span>
+              <img src="https://images.evetech.net/types/{{$step.DisplayProductID}}/icon?size=32" width="24" height="24" alt="" loading="lazy">
+              <span class="pipeline-line-name">{{$step.DisplayName}}</span>
+              {{if $step.Root}}<span class="pipeline-badge is-root">Target</span>{{else if or $step.Shared (gt (len $step.TargetIDs) 1)}}<span class="pipeline-badge is-shared">Shared batch</span>{{end}}
+              <span class="pipeline-step-figures">{{battleNum $step.Runs}} {{if eq $step.Kind "planetary"}}{{if eq $step.Runs 1}}cycle{{else}}cycles{{end}}{{else if eq $step.Runs 1}}run{{else}}runs{{end}} · {{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}} made · <span data-pipeline-seconds="{{$step.Seconds}}">{{$step.Seconds}} s</span></span>
+              {{if $step.StockCovered}}<span class="pipeline-badge is-stock">Fits stock</span>{{else if $step.FinishReason}}<span class="pipeline-badge" title="Why stock-only finish skips this step">Finish needs: {{$step.FinishReason}}</span>{{end}}
+              {{if $step.Covered}}<span class="pipeline-badge is-covered">Covered</span>{{else if $step.Shortened}}<span class="pipeline-badge is-short">Live {{battleNum $step.LiveRuns}} runs · {{battleNum $step.LiveOutput}} left</span>{{end}}
+              {{if $step.State}}<span class="pipeline-badge">{{if eq $step.State "actionable"}}Actionable{{else if eq $step.State "blocked"}}Blocked{{else if eq $step.State "running"}}Running{{else if eq $step.State "finished"}}Finished{{else if eq $step.State "covered"}}Covered{{else}}{{$step.State}}{{end}}</span>{{end}}
+            </summary>
+            <dl class="pipeline-step-facts">
+              <div><dt>Recipe</dt><dd>{{$step.Kind}}{{if not $step.Conversion}} #{{$step.RecipeID}}{{end}}</dd></div>
+              <div><dt>Source</dt><dd>{{$step.Source}}</dd></div>
+              <div><dt>Needed</dt><dd>{{battleNum $step.Need}}</dd></div>
+              <div><dt>Gross</dt><dd>{{battleNum $step.Need}}</dd></div>
+              {{if $step.SupplyFacts}}<div><dt>Hangar</dt><dd>{{battleNum $step.AllocatedHangar}}</dd></div>
+              <div><dt>Incoming</dt><dd>{{battleNum $step.AllocatedIncoming}}</dd></div>
+              <div><dt>Residual</dt><dd>{{battleNum $step.Remaining}}</dd></div>{{end}}
+              <div><dt>Batch excess</dt><dd>{{if $step.SupplyFacts}}{{battleNum $step.BatchExcess}}{{else}}{{battleNum $step.Surplus}}{{end}}</dd></div>
+              <div><dt>Gross output</dt><dd>{{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}}</dd></div>
+              <div><dt>Left to make</dt><dd>{{if $step.Covered}}0{{else}}{{battleNum $step.LiveRuns}} {{if eq $step.Kind "planetary"}}{{if eq $step.LiveRuns 1}}cycle{{else}}cycles{{end}}{{else if eq $step.LiveRuns 1}}run{{else}}runs{{end}} · {{battleNum $step.LiveOutput}} left{{end}}{{if $step.ResidualSplit}} <small>({{$step.ResidualSplitDisplay}})</small>{{end}}</dd></div>
+              {{if $step.SupplyFacts}}<div><dt>Requested</dt><dd>{{battleNum $step.Requested}}</dd></div>
+              <div><dt>Allocated</dt><dd>stock {{battleNum $step.AllocatedHangar}} · incoming {{battleNum $step.AllocatedIncoming}} <small>(remaining {{battleNum $step.Remaining}}{{if $step.BatchExcess}} · batch excess {{battleNum $step.BatchExcess}}{{end}}{{if $step.LeftInPool}} · left in pool {{battleNum $step.LeftInPool}}{{end}})</small></dd></div>{{end}}
+              <div><dt>Maximum runs per line</dt><dd>{{battleNum $step.MaxRunsPerLine}}{{if $step.CapSource}} <small>({{$step.CapSource}})</small>{{end}}</dd></div>
+              {{if eq $step.Kind "blueprint"}}
+              <div><dt>Material efficiency</dt><dd>{{$step.ME}}{{if $step.MESource}} <small>({{$step.MESource}})</small>{{end}}</dd></div>
+              <div><dt>Time efficiency</dt><dd>{{$step.TE}}{{if $step.TESource}} <small>({{$step.TESource}})</small>{{end}}</dd></div>
+              {{end}}
+              {{if gt (len $step.Origins) 0}}
+              {{$decryptorName := ""}}{{range $savedDecryptor := $root.Decryptors}}{{if eq $savedDecryptor.TypeID $step.DecryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}
+              {{$originName := ""}}{{range $savedOrigin := $step.Origins}}{{if eq $savedOrigin.ID $step.OriginID}}{{$originName = $savedOrigin.Name}}{{end}}{{end}}
+              <div><dt>Decryptor</dt><dd>{{if $decryptorName}}{{$decryptorName}}{{else if $step.DecryptorID}}Decryptor #{{$step.DecryptorID}}{{else}}None{{end}}{{if $step.DecryptorSource}} <small>({{$step.DecryptorSource}})</small>{{end}}</dd></div>
+              <div><dt>Invention origin</dt><dd>{{if $originName}}{{$originName}}{{else if $step.OriginID}}Origin #{{$step.OriginID}}{{else}}None{{end}}{{if $step.OriginSource}} <small>({{$step.OriginSource}})</small>{{end}}</dd></div>
+              {{end}}
+              <div><dt>Price</dt><dd title="Jita IV-4 best sell">{{if $step.Price}}{{$step.Price}}{{else}}Unavailable{{end}}</dd></div>
+              <div><dt>Value</dt><dd>{{if $step.Value}}{{$step.Value}}{{else}}Unavailable{{end}}</dd></div>
+              <div><dt>Volume</dt><dd title="Volume from stored SDE">{{if $step.Volume}}{{$step.Volume}}{{if $step.UnitVolume}} <small>({{$step.UnitVolume}} each)</small>{{end}}{{else}}Unavailable{{end}}</dd></div>
+              {{if eq $step.Kind "planetary"}}<div><dt>Production site</dt><dd>None: planetary work runs on its own colony and takes no industry site.</dd></div>
+              {{else}}{{with $step.Site}}
+              <div><dt>Production site</dt><dd>{{if .Name}}{{.Name}}{{else}}Not assigned{{end}}{{if .Source}} <small>({{.Source}})</small>{{end}}</dd></div>
+              <div><dt>Site factors</dt><dd>material {{printf "%.4f" .Material}} · time {{printf "%.4f" .Time}} · cost {{printf "%.4f" .Cost}}</dd></div>
+              {{if .Explanation}}<div class="pipeline-step-wide"><dt>Why this site</dt><dd>{{.Explanation}}</dd></div>{{end}}
+              {{if .Review}}<div class="pipeline-step-wide"><dt>Review</dt><dd class="pipeline-step-review">This site's fit is not confirmed. Assign a facility or check the saved one.</dd></div>{{end}}
+              {{else}}<div><dt>Production site</dt><dd>Not assigned</dd></div>{{end}}{{end}}
+            </dl>
+            {{with $step.Conversion}}
+            <h4 class="pipeline-step-head">Unrefined route</h4>
+            <dl class="pipeline-conversion-facts">
+              <div><dt>Unrefined input</dt><dd>{{battleNum .RawQuantity}} × {{.RawName}}</dd></div>
+              <div><dt>Projected output</dt><dd>{{battleNum .Output}} {{$step.Name}} <small>at {{.ScrapPct}}% scrap efficiency</small></dd></div>
+              {{if .Remainder}}<div><dt>Raw left over</dt><dd>{{battleNum .Remainder}} × {{.RawName}}</dd></div>{{end}}
+              {{if .Byproducts}}<div class="pipeline-step-wide"><dt>Recoveries</dt><dd>{{range $i, $byproduct := .Byproducts}}{{if $i}}, {{end}}{{battleNum $byproduct.Quantity}} × {{$byproduct.Name}}{{end}}</dd></div>{{end}}
+            </dl>
+            {{end}}
+            {{if $step.Inputs}}
+            <h4 class="pipeline-step-head">Inputs</h4>
+            <ul class="pipeline-step-inputs">{{range $step.Inputs}}
+              <li><img src="https://images.evetech.net/types/{{.ProductID}}/icon?size=32" width="20" height="20" alt="" loading="lazy">
+                <span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LiveKnown}} <small>left {{battleNum .LiveQuantity}}</small>{{end}}
+                {{if ge .ProducerIndex 0}}<a href="#pipeline-step-{{.ProducerIndex}}">made in this plan</a>{{if .ProducerShared}} · <a href="#pipeline-step-{{.ProducerIndex}}">shared batch</a>{{end}}{{else}}<span class="pipeline-step-buy">buy</span>{{end}}
+                {{$destination := .DestinationID}}{{if $destination}}{{$destinationName := ""}}{{range $savedSite := $root.Facilities}}{{if eq $savedSite.ID $destination}}{{$destinationName = $savedSite.Name}}{{end}}{{end}}<small>needed at {{if $destinationName}}{{$destinationName}}{{else}}site #{{$destination}}{{end}}</small>{{end}}
+                {{if .Price}}<small class="pipeline-input-market" title="Stored Jita best sell · volume from stored SDE">{{.Price}}{{if .Volume}} · {{.Volume}}{{end}}</small>{{end}}
+                {{if .Blocker}}<small class="pipeline-blocker">{{.Blocker}}</small>{{end}}
+              </li>{{end}}</ul>
+            {{end}}
+            {{if $step.Provenance}}
+            <h4 class="pipeline-step-head">Supply used</h4>
+            <ul class="pipeline-line-provenance">{{range $step.Provenance}}
+              <li><span class="pipeline-prov-kind{{if .Incoming}} is-incoming{{end}}">{{.Kind}}</span> {{battleNum .Quantity}} × {{.TypeName}}{{if .Source}} <small>from {{.Source}}</small>{{end}}{{if .Destination}}<small>to {{.Destination}}</small>{{end}}{{if .Transfer}}<small>transfer</small>{{end}}{{if .Consumer}}<small>for {{.Consumer}}</small>{{end}}{{if .PriorJobID}}<small>earlier job #{{.PriorJobID}}</small>{{end}}{{if .JobList}}{{range .JobList}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small>{{end}}{{else if .JobID}}<small>job #{{.JobID}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if .Status}} · {{.Status}}{{end}}</small>{{end}}{{if .Timing}}<small>ETA {{.Timing}}</small>{{end}}</li>
+            {{end}}</ul>
+            {{end}}
+            {{if $step.Jobs}}
+            <h4 class="pipeline-step-head">Selected ESI jobs</h4>
+            <ul class="pipeline-line-jobs">{{range $step.Jobs}}
+              <li>Job #{{.JobID}} <small>{{if .Status}}{{.Status}}{{else}}status unavailable{{end}}{{if .InstallerID}} · installer {{.InstallerID}}{{end}}{{if not .EndDate.IsZero}} · ends <time datetime="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.EndDate.Format "2006-01-02T15:04:05Z07:00"}}">{{.EndDate.Format "2006-01-02 15:04"}}</time>{{end}}</small></li>
+            {{end}}</ul>
+            {{end}}
+            {{if $step.Blockers}}
+            <h4 class="pipeline-step-head">Blockers</h4>
+            <ul class="pipeline-line-blockers" role="note">{{range $step.Blockers}}<li>{{.}}</li>{{end}}</ul>
+            {{end}}
+            {{if $step.Overrides}}
+            {{$activity := ""}}{{if eq $step.Kind "blueprint"}}{{$activity = "manufacturing"}}{{else if eq $step.Kind "reaction"}}{{$activity = "reaction"}}{{end}}
+            {{$inventable := gt (len $step.Origins) 0}}
+            <details class="pipeline-overrides" data-pipeline-disclosure="overrides:{{$step.Key}}">
+            <summary class="pipeline-step-head">Override</summary>
+            {{range $override := $step.Overrides}}
+            <form method="post" class="pipeline-override" id="pipeline-override-{{$step.ProductID}}" data-pipeline-save data-pipeline-form-key="override:{{$step.ProductID}}" data-override-step="{{$step.Key}}" data-override-inventable="{{$inventable}}" action="/industry/pipelines/?job={{$root.Selected.ID}}&amp;view=breakdown">
+              <input type="hidden" name="revision" value="{{$root.Revision}}"><input type="hidden" name="job_id" value="{{$root.Selected.ID}}">
+              <input type="hidden" name="view" value="breakdown"><input type="hidden" name="action" value="override">
+              <input type="hidden" name="target_id" value="0"><input type="hidden" name="product_id" value="{{$step.ProductID}}">
+              <div class="pipeline-override-fields">
+                <label {{if ne $step.Kind "blueprint"}}hidden{{end}}>Material efficiency<input type="number" name="me" min="0" max="10" value="{{$override.ME}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:me" placeholder="Copied"></label>
+                <label {{if ne $step.Kind "blueprint"}}hidden{{end}}>Time efficiency<input type="number" name="te" min="0" max="20" value="{{$override.TE}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:te" placeholder="Copied"></label>
+                <label>Maximum runs<input type="number" name="max_runs" min="1" value="{{$override.MaxRuns}}" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:max_runs" placeholder="Copied"></label>
+                {{$facility := $override.FacilityID}}{{$known := false}}{{range $root.Facilities}}{{if and (eq .Activity $activity) (eq $facility (printf "%d" .ID))}}{{$known = true}}{{end}}{{end}}
+                <label {{if not $activity}}hidden{{end}}>Production site<select name="facility" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:facility">
+                  <option value="">Copied default</option>
+                  <option value="0" {{if eq $facility "0"}}selected{{end}}>Automatic</option>
+                  {{if and $facility (ne $facility "0") (not $known)}}<option value="{{$facility}}" selected>Saved site #{{$facility}}</option>{{end}}
+                  {{range $root.Facilities}}{{if eq .Activity $activity}}<option value="{{.ID}}" {{if eq $facility (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+                </select></label>
+                {{$decryptor := $override.DecryptorID}}{{$decryptorKnown := false}}{{range $root.Decryptors}}{{if eq $decryptor (printf "%d" .TypeID)}}{{$decryptorKnown = true}}{{end}}{{end}}
+                <label {{if not $inventable}}hidden{{end}} data-override-decryptor>Decryptor<select name="decryptor" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:decryptor">
+                  <option value="">Copied default</option>
+                  <option value="0" {{if eq $decryptor "0"}}selected{{end}}>No decryptor</option>
+                  {{if and $decryptor (ne $decryptor "0") (not $decryptorKnown)}}<option value="{{$decryptor}}" selected>Saved decryptor #{{$decryptor}}</option>{{end}}
+                  {{range $root.Decryptors}}<option value="{{.TypeID}}" {{if eq $decryptor (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
+                </select></label>
+                {{$origin := $override.OriginID}}{{$originKnown := false}}{{range $step.Origins}}{{if eq $origin (printf "%d" .ID)}}{{$originKnown = true}}{{end}}{{end}}
+                <label {{if not $inventable}}hidden{{end}} data-override-origin>Invention origin<select name="origin" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:origin">
+                  <option value="">Copied default</option>
+                  {{if and $origin (ne $origin "0") (not $originKnown)}}<option value="{{$origin}}" selected>Saved origin #{{$origin}}</option>{{end}}
+                  {{range $step.Origins}}<option value="{{.ID}}" data-can-copy="{{.CanCopy}}" {{if eq $origin (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+                </select></label>
+                <label {{if not $inventable}}hidden{{end}} data-override-science>Science<select name="science_mode" data-pipeline-draft data-pipeline-draft-key="override:{{$step.ProductID}}:science_mode">
+                  <option value="" {{if eq $override.ScienceMode ""}}selected{{end}}>Automatic (invent when unambiguous)</option>
+                  <option value="existing" {{if eq $override.ScienceMode "existing"}}selected{{end}}>Already have copies</option>
+                  <option value="invent" {{if eq $override.ScienceMode "invent"}}selected{{end}}>Invent from input BPC runs or relic</option>
+                  <option value="copy" {{if eq $override.ScienceMode "copy"}}selected{{end}}>Copy the source original, then invent</option>
+                </select></label>
+              </div>
+              <p class="muted pipeline-science-note" data-override-science-note hidden></p>
+              <div class="pipeline-override-actions">
+                <button class="btn btn-quiet">Save override</button>
+                <small>Leave a field empty to use the copied default.</small>
+              </div>
+            </form>{{end}}
+            </details>
+            {{end}}
+          </details>
+        </td></tr>
+{{end}}
+
 {{/* One copy-only or blocked science row that has no manual invention
      operation: it stays visible on the Plan without repeating any tracked
      operation. Complete cost and input estimates live in the Breakdown. */}}
@@ -567,12 +560,19 @@
      repeating any operation, and a small link leads to full Breakdown science. */}}
 {{define "pipeline-invention-ops"}}
 {{$hasCopies := false}}{{range .Science.T2}}{{if eq .Mode "existing"}}{{$hasCopies = true}}{{end}}{{end}}{{range .Science.T3}}{{if eq .Mode "existing"}}{{$hasCopies = true}}{{end}}{{end}}
+{{$siteName := ""}}{{$siteExplanation := ""}}{{$siteKnown := false}}{{$siteDiffers := false}}{{$siteMissing := false}}
+{{range .InventionOps}}{{if .SiteName}}{{if not $siteKnown}}{{$siteKnown = true}}{{$siteName = .SiteName}}{{$siteExplanation = .SiteExplanation}}{{else if ne .SiteName $siteName}}{{$siteDiffers = true}}{{end}}{{else}}{{$siteMissing = true}}{{end}}{{end}}
+{{$siteShared := and $siteKnown (not $siteDiffers) (not $siteMissing)}}
 {{if or .InventionOps $hasCopies}}
 <div class="tw"><table class="mk-table pipeline-lines pipeline-invention-ops" data-nosort>
   <thead><tr><th>Operation</th><th>Attempts</th><th>Copies</th><th>Runs / copy</th><th>Time</th><th>Status</th><th class="pipeline-line-progress">Progress</th></tr></thead>
   <tbody class="pipeline-group" data-pipeline-group data-pipeline-group-key="invention" id="pipeline-group-invention">
     <tr class="pipeline-group-head" data-pipeline-group-head data-pipeline-group-key="invention"><th scope="rowgroup" colspan="7"><button type="button" class="pipeline-group-toggle" data-pipeline-group-toggle aria-expanded="true" aria-controls="pipeline-group-invention" title="Collapse Invention"><span class="pipeline-group-caret" aria-hidden="true">▸</span><span class="pipeline-group-name">Invention</span></button>
       <span class="pipeline-group-count">{{if .InventionOps}}{{len .InventionOps}} {{if eq (len .InventionOps) 1}}operation{{else}}operations{{end}}{{end}}{{if and .InventionOps $hasCopies}} · {{end}}{{if $hasCopies}}copies on hand{{end}}</span>
+      {{if $siteShared}}{{if $siteExplanation}}<button type="button" class="pipeline-group-site pipeline-group-site-tip" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-site-tip" aria-label="Show why this invention site was chosen">Invention site: {{$siteName}}</button><span class="pipeline-plan-tip-content" id="pipeline-invention-site-tip" hidden>
+        <strong class="pipeline-plan-tip-title">Why this invention site</strong>
+        <span class="pipeline-plan-tip-detail">{{$siteExplanation}}</span>
+      </span>{{else}}<span class="pipeline-group-site">Invention site: {{$siteName}}</span>{{end}}{{else if $siteKnown}}<span class="pipeline-group-site">Sites vary</span>{{end}}
     </th></tr>
     {{range .InventionOps}}{{$statusText := "Not started"}}{{if eq .Status "started"}}{{$statusText = "Started"}}{{else if eq .Status "paused"}}{{$statusText = "Paused"}}{{else if eq .Status "finished"}}{{$statusText = "Finished"}}{{end}}
     <tr class="pipeline-line" data-pipeline-line-state="{{.Status}}" data-search="{{.Name}} {{.Detail}} {{$statusText}} invention">
@@ -583,7 +583,12 @@
       <td class="pipeline-line-runs">{{if .Attempts}}{{.Attempts}}{{else}}—{{end}}</td>
       <td class="pipeline-line-runs">{{if .Copies}}{{.Copies}}{{else}}—{{end}}</td>
       <td class="pipeline-line-runs">{{if .RunsPerCopy}}{{.RunsPerCopy}}{{else}}—{{end}}</td>
-      <td class="pipeline-line-time">{{if .Duration}}{{.Duration}}{{else}}—{{end}}</td>
+      <td class="pipeline-line-time">{{if .Duration}}<button type="button" class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-time-tip-{{.Key}}" aria-label="Time for {{.Name}}: {{.Duration}} · show pilots, remaining slots and invention chance">{{.Duration}}</button><span class="pipeline-plan-tip-content" id="pipeline-invention-time-tip-{{.Key}}" hidden>
+        <strong class="pipeline-plan-tip-title">Time for {{.Name}}</strong>
+        {{if .PilotPreview.Pilots}}<span class="pipeline-time-lead">Qualified linked pilots · duration with pilot skills and facility · remaining slots by activity (including science/research) · skill-adjusted invention chance</span>
+        <ul class="pipeline-time-pilots" aria-label="Qualified pilots for {{.Name}}">{{range .PilotPreview.Pilots}}<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">{{.Name}}</strong><span class="pipeline-time-facts">{{if .Duration}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Duration</span> {{.Duration}}</span>{{end}}{{if .Slots}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Slots</span> {{.Slots}}</span>{{end}}{{if and .Chance (ne .Chance "Unavailable") (ne .Chance "—")}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Chance</span> {{.Chance}}</span>{{end}}</span></li>{{end}}</ul>{{end}}
+        {{if .PilotPreview.Note}}<p class="pipeline-time-note">{{.PilotPreview.Note}}</p>{{else if not .PilotPreview.Pilots}}<p class="pipeline-time-note">Pilot time data unavailable: no eligible linked pilot or stored skills and slots to preview.</p>{{end}}
+      </span>{{else}}<span class="muted">—</span>{{end}}</td>
       <td class="pipeline-line-status"><span class="pipeline-status is-{{.Status}}">{{$statusText}}</span></td>
       <td class="pipeline-line-progress"><form method="post" class="pipeline-line-form" data-pipeline-save data-pipeline-form-key="invention:{{.Key}}" action="/industry/pipelines/?job={{$.Selected.ID}}&amp;view=plan">
         <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
@@ -783,7 +788,18 @@
           <ul class="pipeline-plan-stock-list" aria-label="Selected incoming by location">{{range .Stock.IncomingLocations}}<li><span>{{.Location}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span></li>{{else}}<li class="muted">None</li>{{end}}</ul>
         </span>
       </span>{{else}}<span class="muted" title="Selected stock and incoming output are unavailable for this job">—</span>{{end}}</td>
-      <td class="pipeline-line-time">{{if .ResidualRuns}}<span data-pipeline-seconds="{{.ResidualSeconds}}">{{.ResidualSeconds}} s</span>{{else}}<span class="muted" title="No remaining live runs">-</span>{{end}}</td>
+      <td class="pipeline-line-time"{{if .ResidualRuns}} data-sort="{{.ResidualSeconds}}"{{else if and (not $planetary) (or .PilotPreview.Pilots .PilotPreview.Note)}} data-sort="-"{{end}}>{{if .ResidualRuns}}<button type="button" class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-time-tip-{{.StepKey}}" aria-label="Time for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}}: {{.ResidualSeconds}} seconds · show pilots and remaining slots"><span data-pipeline-seconds="{{.ResidualSeconds}}">{{.ResidualSeconds}} s</span></button><span class="pipeline-plan-tip-content" id="pipeline-plan-time-tip-{{.StepKey}}" hidden>
+        <strong class="pipeline-plan-tip-title">Time for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}}</strong>
+        {{if .PilotPreview.Pilots}}<span class="pipeline-time-lead">Qualified linked pilots · duration with pilot skills and facility · remaining slots by activity (including science/research)</span>
+        <ul class="pipeline-time-pilots" aria-label="Qualified pilots for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}}">{{range .PilotPreview.Pilots}}<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">{{.Name}}</strong><span class="pipeline-time-facts">{{if .Duration}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Duration</span> {{.Duration}}</span>{{end}}{{if .Slots}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Slots</span> {{.Slots}}</span>{{end}}</span></li>{{end}}</ul>{{end}}
+        {{if .PilotPreview.Note}}<p class="pipeline-time-note">{{.PilotPreview.Note}}</p>{{else if not .PilotPreview.Pilots}}<p class="pipeline-time-note">Pilot time data unavailable: no eligible linked pilot or stored skills and slots to preview.</p>{{end}}
+      </span>{{else if and (not $planetary) (or .PilotPreview.Pilots .PilotPreview.Note)}}<button type="button" class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-time-tip-{{.StepKey}}" aria-label="No remaining live runs for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}} · show pilot time preview"><span class="muted">-</span></button><span class="pipeline-plan-tip-content" id="pipeline-plan-time-tip-{{.StepKey}}" hidden>
+        <strong class="pipeline-plan-tip-title">Time for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}}</strong>
+        <span class="pipeline-time-note">No remaining live runs · pilot preview shows gross operation time</span>
+        {{if .PilotPreview.Pilots}}<span class="pipeline-time-lead">Qualified linked pilots · duration with pilot skills and facility · remaining slots by activity (including science/research)</span>
+        <ul class="pipeline-time-pilots" aria-label="Qualified pilots for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}}">{{range .PilotPreview.Pilots}}<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">{{.Name}}</strong><span class="pipeline-time-facts">{{if .Duration}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Duration</span> {{.Duration}}</span>{{end}}{{if .Slots}}<span class="pipeline-time-fact"><span class="pipeline-time-label">Slots</span> {{.Slots}}</span>{{end}}</span></li>{{end}}</ul>{{end}}
+        {{if .PilotPreview.Note}}<p class="pipeline-time-note">{{.PilotPreview.Note}}</p>{{else if not .PilotPreview.Pilots}}<p class="pipeline-time-note">Pilot time data unavailable: no eligible linked pilot or stored skills and slots to preview.</p>{{end}}
+      </span>{{else}}<span class="muted" title="No remaining live runs">-</span>{{end}}</td>
       <td>{{if $planetary}}<span class="muted">No site applies</span>{{else}}{{with .SitePicker}}{{template "pipeline-site-picker" .}}{{else}}<span class="muted">Not assigned</span>{{end}}{{end}}</td>
       <td class="pipeline-line-status"><button type="button" class="pipeline-status is-{{.Status}} pipeline-plan-status" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-status-tip-{{.StepKey}}" aria-label="{{$statusText}} status for {{.DisplayName}}">{{$statusText}}</button><span class="pipeline-plan-tip-content" id="pipeline-plan-status-tip-{{.StepKey}}" hidden>
         <strong class="pipeline-plan-tip-title">Status for {{.DisplayName}}</strong>
@@ -853,7 +869,7 @@
 {{define "pipeline-profit-summary"}}
 {{if or .Cost .Value .Profit .Rate .Missing}}
 <div class="pipeline-profit-wrap">
-  <dl class="pipeline-profit{{if .Loss}} is-loss{{end}}" data-pipeline-profit aria-label="Job financial summary" title="Gross estimate from stored Jita IV-4 best sells for inputs and final outputs, expected invention materials and manufacturing or reaction installation fees; profit is value minus cost, rate is profit divided by cost; before market taxes, freight, PI customs and BPC costs.">
+  <dl class="pipeline-profit{{if .Loss}} is-loss{{end}}" data-pipeline-profit aria-label="Job financial summary" title="Gross estimate from stored Jita IV-4 best sells for inputs and final outputs, expected invention materials and manufacturing, reaction or invention installation fees when available; profit is value minus cost, rate is profit divided by cost; excludes market taxes, freight, PI customs, BPC costs and fees that cannot be priced from a saved facility.">
     <div class="pipeline-profit-item pipeline-profit-cost"><dt>Cost</dt><dd>{{if .Cost}}{{.Cost}}{{else}}—{{end}}</dd></div>
     <div class="pipeline-profit-item pipeline-profit-value"><dt>Value</dt><dd>{{if .Value}}{{.Value}}{{else}}—{{end}}</dd></div>
     <div class="pipeline-profit-item pipeline-profit-profit"><dt>Profit</dt><dd>{{if .Profit}}{{.Profit}}{{else}}—{{end}}</dd></div>
@@ -862,7 +878,7 @@
   {{if .Missing}}<p class="pipeline-profit-missing muted" data-pipeline-profit-missing role="status">{{.Missing}}</p>{{end}}
   <details class="pipeline-profit-help">
     <summary>How this is calculated</summary>
-    <p>Gross figures: stored Jita IV-4 best sells value inputs and final outputs, cost adds expected invention materials and manufacturing or reaction installation fees, profit is value minus cost and rate is profit divided by cost. Before market taxes, freight, PI customs and BPC costs.</p>
+    <p>Gross figures: stored Jita IV-4 best sells value inputs and final outputs, cost adds expected invention materials and manufacturing, reaction or invention installation fees when available, profit is value minus cost and rate is profit divided by cost. Before market taxes, freight, PI customs and BPC costs; copying fees and invention installation fees that are unavailable or lack a saved invention site are excluded.</p>
   </details>
 </div>
 {{end}}
@@ -870,15 +886,16 @@
 
 {{/* Compact target product cards are the selected job's single source of
      target inputs: runs/lines, ME/TE overrides, eligible site and decryptor
-     menus, advanced invention/recipe choices, reorder, remove and add. The
-     card form posts the whole job through the existing update action; new
-     jobs keep the legacy search and manual-entry editor below. */}}
+     menus, conditional science choices, remove and add. Immutable recipe
+     identity rides in hidden fields. The card form posts the whole job through
+     the existing update action; new jobs keep the legacy search and
+     manual-entry editor below. */}}
 {{define "pipeline-reapply-preview"}}
 {{with .Preview}}
           <div class="pipeline-preview" role="group" aria-label="Reapply copied defaults">
             <h3>Reapply copied defaults</h3>
             <p class="muted">Nothing is saved until you confirm. Rows are the copied settings this job would take.</p>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
+            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe or group</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
               <tbody>{{range .Before}}
                 {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
                 {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
@@ -886,10 +903,17 @@
                 <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
                   <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
                   <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
+                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}{{range .BeforeRules}}
+                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
+                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
+                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
+                <tr><td>{{.ScopeName}} <span class="muted">· group default</span></td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
+                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
+                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
+                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
             </table></div>
             <h4>After</h4>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
+            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe or group</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
               <tbody>{{range .After}}
                 {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
                 {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
@@ -897,7 +921,14 @@
                 <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
                   <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
                   <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
+                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}{{range .AfterRules}}
+                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
+                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
+                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
+                <tr><td>{{.ScopeName}} <span class="muted">· group default</span></td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
+                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
+                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
+                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
             </table></div>
             {{if .Preserved}}
             <div class="pipeline-preview-keep">
@@ -960,17 +991,46 @@
       {{$decryptorText := "Saved decryptor"}}{{if eq $decryptor "0"}}{{$decryptorText = "No decryptor"}}{{else if not $decryptor}}{{$decryptorText = "Copied default"}}{{if $decryptorName}}{{$decryptorText = printf "Copied default · %s" $decryptorName}}{{end}}{{else if $decryptorName}}{{$decryptorText = $decryptorName}}{{end}}
       {{$origin := $target.OriginID}}{{$originKnown := false}}{{range $target.Origins}}{{if eq $origin (printf "%d" .ID)}}{{$originKnown = true}}{{end}}{{end}}
       {{$remainder := 0}}{{range $root.Selected.Targets}}{{if and $target.ID (eq (printf "%d" .ID) $target.ID)}}{{$remainder = .RemainderRuns}}{{end}}{{end}}
+      {{$totalRuns := $target.TotalRunsWithRemainder $remainder}}
+      {{$showOrigin := and $target.Inventable (or (gt (len $target.Origins) 1) (ne $origin ""))}}
+      {{$showScience := and $target.Inventable (or (ne $target.ScienceMode "") $showOrigin)}}
       <article class="pipeline-card" {{if $target.ID}}id="pipeline-target-{{$target.ID}}"{{end}} data-pipeline-card data-pipeline-card-id="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}" data-pipeline-card-product="{{$target.ProductID}}" data-pipeline-card-remainder="{{$remainder}}" data-target-kind="{{$target.Kind}}" data-target-inventable="{{$target.Inventable}}" data-target-product="{{$target.ProductID}}" data-target-recipe="{{$target.RecipeID}}" aria-labelledby="pipeline-card-title-{{$cardID}}">
         <input type="hidden" name="target_id" value="{{if ne $target.ID "0"}}{{$target.ID}}{{end}}">
+        <input type="hidden" name="product_id" value="{{$target.ProductID}}">
+        <input type="hidden" name="recipe_kind" value="{{$target.Kind}}">
+        <input type="hidden" name="recipe_id" value="{{$target.RecipeID}}">
         <div class="pipeline-card-head">
           <img class="pipeline-card-icon" src="https://images.evetech.net/types/{{$target.ProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
           <div class="pipeline-card-heading">
             <h4 class="pipeline-card-name" id="pipeline-card-title-{{$cardID}}">{{$name}}</h4>
+            <span class="pipeline-card-total" data-pipeline-card-total title="Runs per line × lines{{if gt $remainder 0}}, plus the shorter final line{{end}}">{{if gt $totalRuns 0}}(x{{battleNum $totalRuns}}){{else}}(—){{end}}</span>
             {{if ne $target.Kind "blueprint"}}<span class="pipeline-card-kind">{{$kindLabel}}</span>{{end}}
           </div>
           <span class="pipeline-card-actions">
-            <button type="button" class="btn btn-quiet pipeline-card-move" data-pipeline-card-move="up" aria-label="Move {{$name}} earlier" title="Move earlier">↑</button>
-            <button type="button" class="btn btn-quiet pipeline-card-move" data-pipeline-card-move="down" aria-label="Move {{$name}} later" title="Move later">↓</button>
+            <label class="pipeline-card-menu" data-pipeline-card-menu="site" title="{{$siteText}}" {{if eq $target.Kind "planetary"}}hidden{{end}}>
+              <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
+                <img data-pipeline-card-menu-img {{if gt $target.Card.HullID 0}}src="https://images.evetech.net/types/{{$target.Card.HullID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
+                <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.HullID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M2.5 14V6.8L8 2l5.5 4.8V14M5.5 14v-3h5v3M5.5 8.2h5"/></svg>
+              </span>
+              <select id="pipeline-card-facility-{{$cardID}}" class="pipeline-card-menu-select" name="target_facility" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.HullID}}" data-initial-value="{{$facility}}" data-resolved-name="{{$target.Card.SiteName}}" data-pipeline-card-menu-label="Production site for {{$name}}" aria-label="Production site for {{$name}}: {{$siteText}}" title="{{$siteText}}">
+                <option value="" {{if eq $facility ""}}selected{{end}}>Copied default</option>
+                <option value="0" {{if eq $facility "0"}}selected{{end}}>Automatic</option>
+                {{if and $facility (ne $facility "0") (not $siteKnown)}}<option value="{{$facility}}" selected>{{if $siteName}}{{$siteName}}{{else}}Saved site{{end}}</option>{{end}}
+                {{range $target.Card.Sites}}<option value="{{.ID}}" data-hull-id="{{.HullID}}" {{if eq $facility (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+            </label>
+            <label class="pipeline-card-menu" data-pipeline-card-menu="decryptor" data-target-decryptor title="{{$decryptorText}}" {{if not $target.Inventable}}hidden{{end}}>
+              <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
+                <img data-pipeline-card-menu-img {{if gt $target.Card.DecryptorID 0}}src="https://images.evetech.net/types/{{$target.Card.DecryptorID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
+                <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.DecryptorID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7M3.5 7h9v6.5h-9zM8 9.2v2.2"/></svg>
+              </span>
+              <select id="pipeline-card-decryptor-{{$cardID}}" class="pipeline-card-menu-select" name="target_decryptor" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.DecryptorID}}" data-initial-value="{{$decryptor}}" data-resolved-name="{{$target.Card.DecryptorName}}" data-pipeline-card-menu-label="Invention decryptor for {{$name}}" aria-label="Invention decryptor for {{$name}}: {{$decryptorText}}" title="{{$decryptorText}}">
+                <option value="" {{if eq $decryptor ""}}selected{{end}}>Copied default</option>
+                <option value="0" {{if eq $decryptor "0"}}selected{{end}}>No decryptor</option>
+                {{if and $decryptor (ne $decryptor "0") (not $decryptorKnown)}}<option value="{{$decryptor}}" selected>{{if $decryptorName}}{{$decryptorName}}{{else}}Unavailable decryptor{{end}}</option>{{end}}
+                {{range $root.Decryptors}}<option value="{{.TypeID}}" {{if eq $decryptor (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+            </label>
             <button type="button" class="btn btn-quiet pipeline-card-remove" data-pipeline-card-remove aria-label="Remove {{$name}}" title="Remove {{$name}}">×</button>
           </span>
         </div>
@@ -981,67 +1041,33 @@
           <label class="pipeline-card-field" for="pipeline-card-lines-{{$cardID}}">Lines
             <input id="pipeline-card-lines-{{$cardID}}" type="number" name="lines" min="1" step="1" value="{{$target.Lines}}" inputmode="numeric" data-pipeline-card-lines>
           </label>
-          <div class="pipeline-card-total" title="Runs per line × lines{{if gt $remainder 0}}, plus the shorter final line{{end}}">
-            <span>{{if eq $target.Kind "planetary"}}Total cycles{{else}}Total runs{{end}}</span>
-            <strong data-pipeline-card-total>{{if gt ($target.TotalRunsWithRemainder $remainder) 0}}{{battleNum ($target.TotalRunsWithRemainder $remainder)}}{{else}}—{{end}}</strong>
-          </div>
-          <label class="pipeline-card-field" for="pipeline-card-me-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>ME %
+          <label class="pipeline-card-field pipeline-card-field-compact" for="pipeline-card-me-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>ME %
             <input id="pipeline-card-me-{{$cardID}}" type="number" name="target_me" min="0" max="10" step="1" value="{{if $fixed}}{{else}}{{$target.MaterialEfficiency}}{{end}}" placeholder="{{if $target.Card.ME}}{{$target.Card.ME}}{{else}}—{{end}}" title="Material efficiency override; effective {{if $target.Card.ME}}{{$target.Card.ME}}{{else}}—{{end}}" aria-label="Material efficiency override for {{$name}}" inputmode="numeric">
           </label>
-          <label class="pipeline-card-field" for="pipeline-card-te-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>TE %
+          <label class="pipeline-card-field pipeline-card-field-compact" for="pipeline-card-te-{{$cardID}}" data-target-efficiency {{if $fixed}}hidden{{end}}>TE %
             <input id="pipeline-card-te-{{$cardID}}" type="number" name="target_te" min="0" max="20" step="1" value="{{if $fixed}}{{else}}{{$target.TimeEfficiency}}{{end}}" placeholder="{{if $target.Card.TE}}{{$target.Card.TE}}{{else}}—{{end}}" title="Time efficiency override; effective {{if $target.Card.TE}}{{$target.Card.TE}}{{else}}—{{end}}" aria-label="Time efficiency override for {{$name}}" inputmode="numeric">
           </label>
         </div>
-        <div class="pipeline-card-menus">
-          <label class="pipeline-card-menu" data-pipeline-card-menu="site" title="{{$siteText}}" {{if eq $target.Kind "planetary"}}hidden{{end}}>
-            <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
-              <img data-pipeline-card-menu-img {{if gt $target.Card.HullID 0}}src="https://images.evetech.net/types/{{$target.Card.HullID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
-              <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.HullID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M2.5 14V6.8L8 2l5.5 4.8V14M5.5 14v-3h5v3M5.5 8.2h5"/></svg>
-            </span>
-            <select id="pipeline-card-facility-{{$cardID}}" class="pipeline-card-menu-select" name="target_facility" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.HullID}}" data-initial-value="{{$facility}}" data-resolved-name="{{$target.Card.SiteName}}" data-pipeline-card-menu-label="Production site for {{$name}}" aria-label="Production site for {{$name}}: {{$siteText}}" title="{{$siteText}}">
-              <option value="" {{if eq $facility ""}}selected{{end}}>Copied default</option>
-              <option value="0" {{if eq $facility "0"}}selected{{end}}>Automatic</option>
-              {{if and $facility (ne $facility "0") (not $siteKnown)}}<option value="{{$facility}}" selected>{{if $siteName}}{{$siteName}}{{else}}Saved site{{end}}</option>{{end}}
-              {{range $target.Card.Sites}}<option value="{{.ID}}" data-hull-id="{{.HullID}}" {{if eq $facility (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+        <div class="pipeline-card-science" data-pipeline-card-science {{if not $target.Inventable}}hidden{{end}}>
+          <label class="pipeline-card-science-field" data-target-origin {{if not $showOrigin}}hidden{{end}} title="Invention origin">
+            <span>Origin</span>
+            <select id="pipeline-card-origin-{{$cardID}}" name="target_origin" data-pipeline-card-science-select>
+              <option value="">Copied default</option>
+              {{if and $origin (ne $origin "0") (not $originKnown)}}<option value="{{$origin}}" selected>Saved origin #{{$origin}}</option>{{end}}
+              {{range $target.Origins}}<option value="{{.ID}}" data-can-copy="{{.CanCopy}}" {{if eq $origin (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
             </select>
           </label>
-          <label class="pipeline-card-menu" data-pipeline-card-menu="decryptor" data-target-decryptor title="{{$decryptorText}}" {{if not $target.Inventable}}hidden{{end}}>
-            <span class="pipeline-card-menu-icon" data-pipeline-card-menu-icon aria-hidden="true">
-              <img data-pipeline-card-menu-img {{if gt $target.Card.DecryptorID 0}}src="https://images.evetech.net/types/{{$target.Card.DecryptorID}}/icon?size=32"{{else}}hidden{{end}} width="22" height="22" alt="" loading="lazy">
-              <svg class="pipeline-card-menu-fallback" data-pipeline-card-menu-fallback viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false" {{if gt $target.Card.DecryptorID 0}}hidden{{end}}><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7M3.5 7h9v6.5h-9zM8 9.2v2.2"/></svg>
-            </span>
-            <select id="pipeline-card-decryptor-{{$cardID}}" class="pipeline-card-menu-select" name="target_decryptor" data-pipeline-card-menu-select data-copied-icon="{{$target.Card.DecryptorID}}" data-initial-value="{{$decryptor}}" data-resolved-name="{{$target.Card.DecryptorName}}" data-pipeline-card-menu-label="Invention decryptor for {{$name}}" aria-label="Invention decryptor for {{$name}}: {{$decryptorText}}" title="{{$decryptorText}}">
-              <option value="" {{if eq $decryptor ""}}selected{{end}}>Copied default</option>
-              <option value="0" {{if eq $decryptor "0"}}selected{{end}}>No decryptor</option>
-              {{if and $decryptor (ne $decryptor "0") (not $decryptorKnown)}}<option value="{{$decryptor}}" selected>{{if $decryptorName}}{{$decryptorName}}{{else}}Unavailable decryptor{{end}}</option>{{end}}
-              {{range $root.Decryptors}}<option value="{{.TypeID}}" {{if eq $decryptor (printf "%d" .TypeID)}}selected{{end}}>{{.Name}}</option>{{end}}
+          <label class="pipeline-card-science-field" data-target-science {{if not $showScience}}hidden{{end}} title="Science mode">
+            <span>Science</span>
+            <select id="pipeline-card-science-{{$cardID}}" name="target_science_mode" data-pipeline-card-science-select>
+              <option value="" {{if eq $target.ScienceMode ""}}selected{{end}}>Automatic (invent when unambiguous)</option>
+              <option value="existing" {{if eq $target.ScienceMode "existing"}}selected{{end}}>Already have copies</option>
+              <option value="invent" {{if eq $target.ScienceMode "invent"}}selected{{end}}>Invent from input BPC runs or relic</option>
+              <option value="copy" {{if eq $target.ScienceMode "copy"}}selected{{end}}>Copy the source original, then invent</option>
             </select>
           </label>
-          <details class="pipeline-card-advanced" data-pipeline-disclosure="card-advanced:{{$cardID}}">
-            <summary>Advanced</summary>
-            <div class="pipeline-card-advanced-fields">
-              <label data-target-origin {{if not $target.Inventable}}hidden{{end}}>Invention origin
-                <select id="pipeline-card-origin-{{$cardID}}" name="target_origin">
-                  <option value="">Copied default</option>
-                  {{if and $origin (ne $origin "0") (not $originKnown)}}<option value="{{$origin}}" selected>Saved origin</option>{{end}}
-                  {{range $target.Origins}}<option value="{{.ID}}" data-can-copy="{{.CanCopy}}" {{if eq $origin (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
-                </select>
-              </label>
-              <label data-target-science {{if not $target.Inventable}}hidden{{end}}>Science
-                <select id="pipeline-card-science-{{$cardID}}" name="target_science_mode">
-                  <option value="" {{if eq $target.ScienceMode ""}}selected{{end}}>Automatic (invent when unambiguous)</option>
-                  <option value="existing" {{if eq $target.ScienceMode "existing"}}selected{{end}}>Already have copies</option>
-                  <option value="invent" {{if eq $target.ScienceMode "invent"}}selected{{end}}>Invent from input BPC runs or relic</option>
-                  <option value="copy" {{if eq $target.ScienceMode "copy"}}selected{{end}}>Copy the source original, then invent</option>
-                </select>
-              </label>
-              <label>Product type ID<input id="pipeline-card-product-{{$cardID}}" type="number" name="product_id" min="1" value="{{$target.ProductID}}"></label>
-              <label>Recipe<select id="pipeline-card-kind-{{$cardID}}" name="recipe_kind"><option value="blueprint" {{if eq $target.Kind "blueprint"}}selected{{end}}>Blueprint</option><option value="reaction" {{if eq $target.Kind "reaction"}}selected{{end}}>Reaction</option><option value="planetary" {{if eq $target.Kind "planetary"}}selected{{end}}>Planetary</option></select></label>
-              <label>Recipe ID<input id="pipeline-card-recipe-{{$cardID}}" type="number" name="recipe_id" min="1" value="{{$target.RecipeID}}"></label>
-              <p class="muted pipeline-science-note" data-target-science-note hidden></p>
-              {{if $target.InventionSummary}}<p class="muted" data-target-invention-summary>{{$target.InventionSummary}}</p>{{end}}
-            </div>
-          </details>
+          <p class="muted pipeline-science-note" data-target-science-note hidden></p>
+          {{if $target.InventionSummary}}<p class="muted pipeline-card-invention-summary" data-target-invention-summary>{{$target.InventionSummary}}</p>{{end}}
         </div>
         {{if gt $remainder 0}}<p class="pipeline-card-split" data-pipeline-card-split>
           <span data-pipeline-card-split-text>Split {{$target.RunsSplit $remainder}} · {{battleNum ($target.TotalRunsWithRemainder $remainder)}} total</span>
@@ -1053,7 +1079,7 @@
     <div class="pipeline-cards-foot">
       <button type="submit" class="btn" id="pipeline-cards-save" data-pipeline-cards-save>Save targets</button>
       <span class="pipeline-cards-status" data-pipeline-cards-status role="status" aria-live="polite"></span>
-      <noscript><span class="muted">Add, remove, reorder and the quick search need JavaScript; card fields save with the button.</span></noscript>
+      <noscript><span class="muted">Add, remove and the quick search need JavaScript; card fields save with the button.</span></noscript>
     </div>
   </form>
   <form method="post" class="pipeline-delete pipeline-delete-external" id="pipeline-delete-form" data-confirm="Delete {{.Selected.Name}}? Its {{len .Selected.Targets}} saved {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}} and every progress mark you set on it are removed, and anything this job reserves is released to the jobs below it.">

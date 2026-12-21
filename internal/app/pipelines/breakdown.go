@@ -136,10 +136,22 @@ type blueprintDefaultView struct {
 // defaultsPreviewView shows only the copied blueprint defaults a reapply
 // would change. Reaction routes and scrap efficiency are account settings
 // that every job reads directly, so they are never copied or previewed here.
+// BeforeRules and AfterRules list only scoped group rules; exact recipe rows
+// stay in Before and After so a rule snapshot that also carries exact rows
+// never duplicates them or renders a scoped recipe #0.
 type defaultsPreviewView struct {
-	Token         string
-	Before, After []blueprintDefaultView
-	Preserved     []string
+	Token                   string
+	Before, After           []blueprintDefaultView
+	BeforeRules, AfterRules []scopedDefaultPreviewView
+	Preserved               []string
+}
+
+// scopedDefaultPreviewView is one scoped group rule in the reapply preview.
+// Scope holds the stored key, ScopeName the human-readable group label from
+// pipeline.BlueprintDefaultScopes, and ScopeKind the group's activity kind.
+type scopedDefaultPreviewView struct {
+	Scope, ScopeName, ScopeKind string
+	blueprintDefaultView
 }
 
 func scrapPercentString(yield float64) string {
@@ -411,24 +423,72 @@ func planFailureDiagnostic(err error) (string, bool) {
 
 func previewDefaultsForView(preview pipeline.DefaultsPreview) *defaultsPreviewView {
 	out := &defaultsPreviewView{
-		Token:  preview.Token,
-		Before: make([]blueprintDefaultView, len(preview.Before)),
-		After:  make([]blueprintDefaultView, len(preview.After)),
+		Token:       preview.Token,
+		BeforeRules: previewScopedRulesForView(preview.BeforeRules),
+		AfterRules:  previewScopedRulesForView(preview.AfterRules),
 	}
 	convert := func(list []pipeline.BlueprintDefault) []blueprintDefaultView {
 		views := make([]blueprintDefaultView, len(list))
 		for i, item := range list {
-			views[i] = blueprintDefaultView{
-				BlueprintDefault: item,
-				FacilityID:       pointerValue(item.FacilityID),
-				DecryptorTypeID:  pointerValue(item.DecryptorTypeID),
-				OriginID:         pointerValue(item.OriginID),
-			}
+			views[i] = previewDefaultForView(item)
 		}
 		return views
 	}
 	out.Before = convert(preview.Before)
 	out.After = convert(preview.After)
+	return out
+}
+
+func previewDefaultForView(item pipeline.BlueprintDefault) blueprintDefaultView {
+	return blueprintDefaultView{
+		BlueprintDefault: item,
+		FacilityID:       pointerValue(item.FacilityID),
+		DecryptorTypeID:  pointerValue(item.DecryptorTypeID),
+		OriginID:         pointerValue(item.OriginID),
+	}
+}
+
+// previewScopedRulesForView keeps only scoped rules from a preview rules
+// snapshot. The snapshot also lists exact recipe rows; those already render
+// from Before/After, so skipping them avoids duplicates and recipe #0 rows.
+// Rows follow pipeline.BlueprintDefaultScopes display order.
+func previewScopedRulesForView(changes []pipeline.BlueprintDefaultChange) []scopedDefaultPreviewView {
+	byScope := make(map[string]pipeline.BlueprintDefaultChange, len(changes))
+	for _, change := range changes {
+		scope := strings.TrimSpace(change.Scope)
+		if scope == "" {
+			continue
+		}
+		if _, exists := byScope[scope]; exists {
+			continue
+		}
+		byScope[scope] = change
+	}
+	if len(byScope) == 0 {
+		return nil
+	}
+	scopes := pipeline.BlueprintDefaultScopes()
+	out := make([]scopedDefaultPreviewView, 0, len(byScope))
+	for _, scope := range scopes {
+		change, ok := byScope[scope.Key]
+		if !ok {
+			continue
+		}
+		delete(byScope, scope.Key)
+		d := change.Default
+		d.RecipeKind, d.RecipeID = "", 0
+		out = append(out, scopedDefaultPreviewView{
+			Scope:     scope.Key,
+			ScopeName: scope.Name,
+			ScopeKind: scope.Kind,
+			blueprintDefaultView: blueprintDefaultView{
+				BlueprintDefault: d,
+				FacilityID:       pointerValue(d.FacilityID),
+				DecryptorTypeID:  pointerValue(d.DecryptorTypeID),
+				OriginID:         pointerValue(d.OriginID),
+			},
+		})
+	}
 	return out
 }
 
@@ -986,6 +1046,14 @@ func loadPreviewNameData(ctx context.Context, tx pgx.Tx, preview pipeline.Defaul
 	for _, d := range append(append([]pipeline.BlueprintDefault(nil), preview.Before...), preview.After...) {
 		if d.OriginID != nil {
 			addOrigin(*d.OriginID)
+		}
+	}
+	for _, change := range append(append([]pipeline.BlueprintDefaultChange(nil), preview.BeforeRules...), preview.AfterRules...) {
+		if strings.TrimSpace(change.Scope) == "" {
+			continue
+		}
+		if change.Default.OriginID != nil {
+			addOrigin(*change.Default.OriginID)
 		}
 	}
 	for _, target := range job.Targets {

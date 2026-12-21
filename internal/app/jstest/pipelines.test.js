@@ -383,9 +383,9 @@ function targetCard(opts) {
 }
 
 // One compact target product card, as the header template renders it:
-// visible runs and lines, hidden recipe and advanced settings, the
-// committed total (with its shorter final line when present) and the
-// remove control.
+// visible runs, lines and small ME/TE overrides, hidden immutable recipe
+// identity, the committed total beside the title, site and decryptor icon
+// menus, conditional science choices and the remove control.
 function cardArticle(opts) {
   opts = opts || {};
   const cardID = opts.id || "draft";
@@ -405,29 +405,29 @@ function cardArticle(opts) {
   if (opts.id) attrs.id = "pipeline-target-" + opts.id;
   const card = new El("article", attrs);
   const targetId = field("target_id", opts.id || "");
-  card.appendChild(targetId);
+  const product = field("product_id", opts.product || "", { type: "hidden", id: "pipeline-card-product-" + cardID });
+  const recipeKind = field("recipe_kind", kind, { type: "hidden", id: "pipeline-card-kind-" + cardID });
+  const recipe = field("recipe_id", opts.recipe || "", { type: "hidden", id: "pipeline-card-recipe-" + cardID });
+  card.append(targetId, product, recipeKind, recipe);
 
   const header = new El("div", { class: "pipeline-card-head" });
   const heading = new El("div", { class: "pipeline-card-heading" });
   const title = new El("h4", { class: "pipeline-card-name", id: "pipeline-card-title-" + cardID });
   title.textContent = name;
-  heading.appendChild(title);
+  const total = new El("span", { class: "pipeline-card-total", "data-pipeline-card-total": "" });
+  total.textContent = "(x" + (opts.total || "1") + ")";
+  heading.append(title, total);
   if (kind !== "blueprint") {
     const pill = new El("span", { class: "pipeline-card-kind" });
     pill.textContent = kind === "reaction" ? "Reaction" : "Planetary";
     heading.appendChild(pill);
   }
   const actions = new El("span", { class: "pipeline-card-actions" });
-  const up = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-move", "data-pipeline-card-move": "up", "aria-label": "Move " + name + " earlier" });
-  const down = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-move", "data-pipeline-card-move": "down", "aria-label": "Move " + name + " later" });
   const remove = new El("button", { type: "button", class: "btn btn-quiet pipeline-card-remove", "data-pipeline-card-remove": "", "aria-label": "Remove " + name });
-  actions.append(up, down, remove);
   header.append(heading, actions);
 
   const runs = field("runs", opts.runs || "1", { type: "number", id: "pipeline-card-runs-" + cardID, "data-pipeline-card-runs": "" });
   const lines = field("lines", opts.lines || "1", { type: "number", id: "pipeline-card-lines-" + cardID, "data-pipeline-card-lines": "" });
-  const total = new El("strong", { "data-pipeline-card-total": "" });
-  total.textContent = opts.total || "";
   const meInput = field("target_me", fixed ? "" : (opts.me || ""), {
     type: "number", id: "pipeline-card-me-" + cardID,
     placeholder: opts.mePlaceholder || "—", "aria-label": "Material efficiency override for " + name,
@@ -436,16 +436,14 @@ function cardArticle(opts) {
     type: "number", id: "pipeline-card-te-" + cardID,
     placeholder: opts.tePlaceholder || "—", "aria-label": "Time efficiency override for " + name,
   });
-  const meLabel = new El("label", { class: "pipeline-card-field", "data-target-efficiency": "", for: "pipeline-card-me-" + cardID });
+  const meLabel = new El("label", { class: "pipeline-card-field pipeline-card-field-compact", "data-target-efficiency": "", for: "pipeline-card-me-" + cardID });
   meLabel.hidden = fixed;
   meLabel.append(new TextNode("ME %"), meInput);
-  const teLabel = new El("label", { class: "pipeline-card-field", "data-target-efficiency": "", for: "pipeline-card-te-" + cardID });
+  const teLabel = new El("label", { class: "pipeline-card-field pipeline-card-field-compact", "data-target-efficiency": "", for: "pipeline-card-te-" + cardID });
   teLabel.hidden = fixed;
   teLabel.append(new TextNode("TE %"), teInput);
   const fields = new El("div", { class: "pipeline-card-fields" });
-  fields.append(runs, lines, total, meLabel, teLabel);
-
-  const menus = new El("div", { class: "pipeline-card-menus" });
+  fields.append(runs, lines, meLabel, teLabel);
   const siteMenu = new El("label", {
     class: "pipeline-card-menu", "data-pipeline-card-menu": "site",
     title: opts.siteText || "Copied default",
@@ -500,17 +498,12 @@ function cardArticle(opts) {
   decryptor.setAttribute("title", opts.decryptorText || "Copied default");
   decryptorMenu.append(decryptorIcon, decryptor);
 
-  const advanced = new El("details", { class: "pipeline-card-advanced", "data-pipeline-disclosure": "card-advanced:" + cardID });
-  const summary = new El("summary");
-  summary.textContent = "Advanced";
-  advanced.appendChild(summary);
-  const advFields = new El("div", { class: "pipeline-card-advanced-fields" });
-  const originLabel = new El("label", { "data-target-origin": "" });
+  const originLabel = new El("label", { class: "pipeline-card-science-field", "data-target-origin": "" });
   originLabel.hidden = !opts.inventable;
   const origin = select("target_origin", opts.origin || "", opts.originOptions || [["", "Copied default"], ["30752", "Intact Relic"]]);
   origin.setAttribute("id", "pipeline-card-origin-" + cardID);
-  originLabel.append(new TextNode("Invention origin"), origin);
-  const scienceLabel = new El("label", { "data-target-science": "" });
+  originLabel.append(new TextNode("Origin"), origin);
+  const scienceLabel = new El("label", { class: "pipeline-card-science-field", "data-target-science": "" });
   scienceLabel.hidden = !opts.inventable;
   const science = select("target_science_mode", opts.scienceMode || "", [
     ["", "Automatic (invent when unambiguous)"],
@@ -521,13 +514,10 @@ function cardArticle(opts) {
   science.setAttribute("id", "pipeline-card-science-" + cardID);
   scienceLabel.append(new TextNode("Science"), science);
   const scienceNote = new El("p", { class: "muted pipeline-science-note", "data-target-science-note": "", hidden: "" });
-  const product = field("product_id", opts.product || "", { type: "number", id: "pipeline-card-product-" + cardID });
-  const recipeKind = select("recipe_kind", kind, [["blueprint", "Blueprint"], ["reaction", "Reaction"], ["planetary", "Planetary"]]);
-  recipeKind.setAttribute("id", "pipeline-card-kind-" + cardID);
-  const recipe = field("recipe_id", opts.recipe || "", { type: "number", id: "pipeline-card-recipe-" + cardID });
-  advFields.append(originLabel, scienceLabel, product, recipeKind, recipe, scienceNote);
-  advanced.appendChild(advFields);
-  menus.append(siteMenu, decryptorMenu, advanced);
+  const scienceContext = new El("div", { class: "pipeline-card-science", "data-pipeline-card-science": "" });
+  if (!opts.inventable) scienceContext.hidden = true;
+  scienceContext.append(originLabel, scienceLabel, scienceNote);
+  actions.append(siteMenu, decryptorMenu, remove);
 
   let split = null, splitText = null, splitNote = null;
   if (Number(opts.remainder) > 0) {
@@ -539,7 +529,7 @@ function cardArticle(opts) {
     split.append(splitText, splitNote);
   }
 
-  card.append(header, fields, menus);
+  card.append(header, fields, scienceContext);
   if (split) card.appendChild(split);
 
   return {
@@ -547,7 +537,7 @@ function cardArticle(opts) {
     meLabel: meLabel, teLabel: teLabel, facility: facility, decryptor: decryptor,
     origin: origin, science: science, scienceNote: scienceNote, product: product, kind: recipeKind, recipe: recipe,
     siteMenu: siteMenu, siteImg: siteImg, siteFallback: siteFallback, decryptorMenu: decryptorMenu, decryptorImg: decryptorImg, decryptorFallback: decryptorFallback,
-    advanced: advanced, up: up, down: down, remove: remove, split: split, splitText: splitText, splitNote: splitNote,
+    scienceContext: scienceContext, remove: remove, split: split, splitText: splitText, splitNote: splitNote,
   };
 }
 
@@ -877,13 +867,22 @@ function buildPage(doc, opts) {
     override.append(me, te, maxRuns, facility, decryptorLabel, originLabel, scienceLabel, scienceNote, save);
     const sourceParts = sourceForm({ product: "93001", revision: revision, jobID: jobID, made: !!opts.made });
     const source = sourceParts.form;
+    card.open = false;
     card.appendChild(override);
     overrides.appendChild(source);
-    step.append(card, overrides);
-    const steps = new El("ol", { class: "pipeline-steps" });
-    steps.appendChild(step);
-    // The Sources table carries the same picker, one per product row.
-    const sourceRow = new El("tr", { id: "pipeline-source-93001" });
+    card.appendChild(overrides);
+    // The Sources table carries the picker and its detail disclosure row.
+    const sourceRow = new El("tr", { id: "pipeline-source-93001", "data-search": "Example component blueprint make" });
+    const productCell = new El("td");
+    const sourceToggle = new El("button", {
+      type: "button", class: "pipeline-source-toggle", "data-pipeline-source-toggle": "",
+      "data-pipeline-source-label": "Example component", "aria-expanded": "false",
+      "aria-controls": "pipeline-source-detail-93001", "aria-label": "Show details for Example component",
+      title: "Show details for Example component", hidden: "",
+    });
+    sourceToggle.hidden = true;
+    productCell.appendChild(sourceToggle);
+    sourceRow.appendChild(productCell);
     const siteCell = new El("td");
     const site = sitePicker({ product: "93001", revision: revision, jobID: jobID, view: "breakdown", selected: "0" });
     siteCell.appendChild(site.form);
@@ -892,10 +891,18 @@ function buildPage(doc, opts) {
       ? sourceForm({ product: "93002", revision: revision, jobID: jobID, made: true })
       : null;
     if (extraSource) sourceRow.appendChild(extraSource.form);
+    const sourceDetail = new El("tr", {
+      class: "pipeline-source-detail", id: "pipeline-source-detail-93001",
+      "data-pipeline-source-detail": "93001", "data-search": "Example component blueprint make",
+    });
+    const detailCell = new El("td", { colspan: "8" });
+    detailCell.appendChild(card);
+    sourceDetail.appendChild(detailCell);
     const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
-    panel.append(sourceRow, steps, none);
+    panel.append(sourceRow, sourceDetail, none);
     Object.assign(built, {
-      step: step, card: card, overrides: overrides, override: override, me: me, te: te, maxRuns: maxRuns, facility: facility,
+      sourceRow: sourceRow, sourceDetail: sourceDetail, sourceToggle: sourceToggle,
+      card: card, overrides: overrides, override: override, me: me, te: te, maxRuns: maxRuns, facility: facility,
       decryptor: decryptor, origin: origin, overrideSave: save,
       decryptorLabel: decryptorLabel, originLabel: originLabel, scienceLabel: scienceLabel,
       science: science, scienceNote: scienceNote,
@@ -1358,15 +1365,113 @@ test("a save keeps the queue filter applied to the swapped rows and the panel po
   assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel, "the panel stays in place");
 });
 
-test("the breakdown filters its steps", function () {
+test("the breakdown filters its sources while collapsed details stay hidden", function () {
   const env = install({ view: "breakdown" });
   env.filter.value = "nothing here";
   dispatch(env.filter, "input");
-  assert.equal(env.step.hidden, true);
+  assert.equal(env.sourceRow.hidden, true);
+  assert.equal(env.sourceDetail.hidden, true);
   assert.equal(env.panelNone.hidden, false);
   env.filter.value = "";
   dispatch(env.filter, "input");
-  assert.equal(env.step.hidden, false);
+  assert.equal(env.sourceRow.hidden, false);
+  assert.equal(env.sourceDetail.hidden, true, "clearing the filter does not open collapsed details");
+});
+
+test("Breakdown source details start hidden behind an accessible disclosure button", function () {
+  const env = install({ view: "breakdown" });
+  assert.equal(env.sourceToggle.hidden, false, "script reveals the disclosure control");
+  assert.equal(env.sourceToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(env.sourceToggle.getAttribute("aria-controls"), "pipeline-source-detail-93001");
+  assert.equal(env.sourceToggle.getAttribute("aria-label"), "Show details for Example component");
+  assert.equal(env.sourceDetail.hidden, true, "the detail row is hidden by default");
+  assert.equal(env.sourceDetail.getAttribute("data-pipeline-source-collapsible"), "1");
+  assert.ok(env.sourceDetail.querySelector(".pipeline-override"), "the override editor stays in the hidden details");
+
+  dispatch(env.sourceToggle, "click");
+  assert.equal(env.sourceToggle.getAttribute("aria-expanded"), "true");
+  assert.equal(env.sourceToggle.getAttribute("aria-label"), "Hide details for Example component");
+  assert.equal(env.sourceToggle.getAttribute("title"), "Hide details for Example component");
+  assert.equal(env.sourceDetail.hidden, false, "the detail row opens on demand");
+
+  dispatch(env.sourceToggle, "click");
+  assert.equal(env.sourceToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(env.sourceDetail.hidden, true);
+});
+
+test("Breakdown template renders the source disclosure hidden for no-JS access", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const buttonStart = template.indexOf('<button type="button" class="pipeline-source-toggle"');
+  assert.ok(buttonStart >= 0, "the Sources product cell carries a disclosure button");
+  const buttonEnd = template.indexOf("</button>", buttonStart);
+  const button = template.slice(buttonStart, buttonEnd);
+  for (const attr of ["data-pipeline-source-toggle", 'aria-expanded="false"', "aria-controls=", "pipeline-source-chevron", "hidden"]) {
+    assert.ok(button.includes(attr), "the disclosure button carries " + attr);
+  }
+  assert.ok(!button.includes("▸"), "the decorative arrow is CSS content so the source name text is unchanged");
+  assert.ok(css.includes('.pipeline-source-chevron::before { content: "▸"; }'),
+    "the decorative arrow is drawn by CSS, not button text");
+  const detailStart = template.indexOf('<tr class="pipeline-source-detail"');
+  assert.ok(detailStart >= 0, "the detail row is rendered in the Sources table");
+  const detailTag = template.slice(detailStart, template.indexOf(">", detailStart));
+  assert.ok(detailTag.includes('id="pipeline-source-detail-{{$i}}"'), "the detail row has a stable target id");
+  assert.ok(!detailTag.includes(" hidden"), "the server keeps detail rows visible without JavaScript");
+  assert.ok(css.includes(".pipeline-source-toggle[hidden]") && css.includes(".pipeline-source-detail[hidden]"),
+    "hidden rows and buttons stay out of layout");
+  assert.ok(css.includes('.pipeline-source-toggle[aria-expanded="true"] .pipeline-source-chevron'),
+    "the chevron reflects the expanded state");
+});
+
+test("Breakdown filtering keeps collapsed details hidden and restores expanded details", function () {
+  const env = install({ view: "breakdown" });
+  env.filter.value = "example";
+  dispatch(env.filter, "input");
+  assert.equal(env.sourceRow.hidden, false);
+  assert.equal(env.sourceDetail.hidden, true, "a matching row does not open its collapsed details");
+
+  dispatch(env.sourceToggle, "click");
+  assert.equal(env.sourceDetail.hidden, false, "the reader can reveal details while filtering");
+
+  env.filter.value = "nothing here";
+  dispatch(env.filter, "input");
+  assert.equal(env.sourceRow.hidden, true);
+  assert.equal(env.sourceDetail.hidden, true, "hidden Sources rows take their details with them");
+  assert.equal(env.panelNone.hidden, false);
+
+  env.filter.value = "example";
+  dispatch(env.filter, "input");
+  assert.equal(env.sourceRow.hidden, false);
+  assert.equal(env.sourceDetail.hidden, false, "expanded details return with their matching row");
+
+  env.filter.value = "";
+  dispatch(env.filter, "input");
+  assert.equal(env.sourceRow.hidden, false);
+  assert.equal(env.sourceDetail.hidden, false);
+
+  dispatch(env.sourceToggle, "click");
+  assert.equal(env.sourceDetail.hidden, true, "collapsing works after filtering");
+});
+
+test("a Breakdown panel swap keeps an expanded source detail open and its toggle working", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { view: "breakdown", revision: "6" });
+  const env = install({ view: "breakdown", next: next });
+
+  dispatch(env.sourceToggle, "click");
+  assert.equal(env.sourceDetail.hidden, false);
+  env.site.select.value = "42";
+  dispatch(env.site.select, "change");
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(fresh.sourceToggle.hidden, false, "the swapped panel reveals its disclosure button");
+  assert.equal(fresh.sourceToggle.getAttribute("aria-expanded"), "true", "expanded state survives the swap");
+  assert.equal(fresh.sourceDetail.hidden, false, "the swapped detail row stays open");
+  dispatch(fresh.sourceToggle, "click");
+  assert.equal(fresh.sourceDetail.hidden, true, "the swapped toggle still collapses");
+  dispatch(fresh.sourceToggle, "click");
+  assert.equal(fresh.sourceDetail.hidden, false, "and expands again");
 });
 
 test("Make/Buy and recipe changes are staged without posting or recalculating", function () {
@@ -2193,7 +2298,7 @@ test("folded Plan groups hide lines in table and cards-on layouts", function () 
     ".pipeline-workspace { grid-template-columns: 230px minmax(0, 1fr); gap: 10px; }",
     ".pipeline-plan { padding-inline: 10px; }",
     ".pipeline-lines .pipeline-line-runs small,",
-    ".pipeline-lines .pipeline-plan-stock { font-size: var(--fs-xs, .8rem); }",
+    ".pipeline-lines .pipeline-plan-stock { font-size: var(--fs-xs); }",
     ".pipeline-lines th:first-child,\n  .pipeline-lines td:first-child { min-width: 11rem; }",
   ]) {
     assert.ok(css.includes(rule), "intermediate desktop sizing contains " + rule);
@@ -3324,93 +3429,56 @@ test("the Plan progress column shrinks to its action buttons without a fixed min
   assert.ok(template.includes('<td class="pipeline-line-progress"><form method="post" class="pipeline-line-form"'));
 });
 
-test("Breakdown filtering opens nested tree details and hides empty branches", function () {
+test("Breakdown filtering keeps matching Sources rows and their detail rows visible", function () {
   const env = install({ view: "breakdown" });
-  const branch = new El("li", { class: "pipeline-branch" });
-  const branchDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:1" });
-  branchDetails.open = false;
-  const parentRow = new El("li", { class: "pipeline-step", "data-search": "Parent item Child widget" });
-  const parentDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:parent" });
-  parentDetails.open = false;
-  const childRow = new El("li", { class: "pipeline-step", "data-search": "Child widget" });
-  const childDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:child" });
-  childDetails.open = false;
-  childRow.appendChild(childDetails);
-  parentDetails.appendChild(childRow);
-  parentRow.appendChild(parentDetails);
-  branchDetails.appendChild(parentRow);
-  branch.appendChild(branchDetails);
-  env.panel.appendChild(branch);
+  const sourceMatch = new El("tr", { id: "pipeline-source-1", "data-search": "Parent item Child widget" });
+  const detailMatch = new El("tr", { class: "pipeline-source-detail", "data-search": "Parent item Child widget" });
+  const sourceOther = new El("tr", { id: "pipeline-source-2", "data-search": "Other item" });
+  const detailOther = new El("tr", { class: "pipeline-source-detail", "data-search": "Other item" });
+  env.panel.append(sourceMatch, detailMatch, sourceOther, detailOther);
 
   env.filter.value = "child widget";
   dispatch(env.filter, "input");
-  assert.equal(branch.hidden, false, "a matching nested branch stays visible");
-  assert.equal(parentRow.hidden, false, "the ancestor row stays visible for its matching child");
-  assert.equal(childRow.hidden, false, "the matching child stays visible");
-  assert.equal(branchDetails.open, true, "filter opens the collapsed target branch");
-  assert.equal(parentDetails.open, true, "filter opens collapsed ancestor cards");
-  assert.equal(childDetails.open, true, "filter opens the matching card");
+  assert.equal(sourceMatch.hidden, false, "the matching Sources row stays visible");
+  assert.equal(detailMatch.hidden, false, "its matching details row stays visible");
+  assert.equal(sourceOther.hidden, true, "a non-matching Sources row is hidden");
+  assert.equal(detailOther.hidden, true, "its details row is hidden with it");
+  assert.equal(env.panelNone.hidden, true);
 
   env.filter.value = "nothing here";
   dispatch(env.filter, "input");
-  assert.equal(branch.hidden, true, "a branch with no matching descendant is hidden");
-  assert.equal(parentRow.hidden, true);
-  assert.equal(childRow.hidden, true);
+  assert.equal(sourceMatch.hidden, true);
+  assert.equal(detailMatch.hidden, true);
   assert.equal(env.panelNone.hidden, false);
 
   env.filter.value = "";
   dispatch(env.filter, "input");
-  assert.equal(branch.hidden, false, "clearing the filter restores the branch");
-  assert.equal(branchDetails.open, false, "and the reader's collapsed branch state");
-  assert.equal(parentDetails.open, false, "and the reader's collapsed card state");
+  assert.equal(sourceMatch.hidden, false, "clearing the filter restores the rows");
+  assert.equal(detailMatch.hidden, false);
+  assert.equal(env.panelNone.hidden, true);
 });
 
-test("Breakdown jumps open ancestor details and reveal a shared batch from another branch", function () {
+test("Breakdown links and hashes open collapsed step detail rows", function () {
   const env = install({ view: "breakdown" });
-  const firstBranch = new El("li", { class: "pipeline-branch" });
-  const firstDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:1" });
-  firstDetails.open = false;
-  const parentRow = new El("li", { class: "pipeline-step" });
-  const parentDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:parent" });
-  parentDetails.open = false;
-  const sharedRow = new El("li", { class: "pipeline-step", id: "pipeline-step-2" });
-  const sharedDetails = new El("details", { class: "pipeline-step-card", "data-pipeline-disclosure": "step:shared" });
+  const row = new El("tr", { class: "pipeline-source-detail" });
+  const cell = new El("td");
+  const sharedDetails = new El("details", { class: "pipeline-step-card", id: "pipeline-step-2", "data-pipeline-disclosure": "step:shared" });
   sharedDetails.open = false;
-  sharedRow.appendChild(sharedDetails);
-  parentDetails.appendChild(sharedRow);
-  parentRow.appendChild(parentDetails);
-  firstDetails.appendChild(parentRow);
-  firstBranch.appendChild(firstDetails);
-  env.panel.appendChild(firstBranch);
+  const anchor = new El("span", { class: "pipeline-anchor", id: "pipeline-step-key-target:1" });
+  sharedDetails.appendChild(anchor);
+  cell.appendChild(sharedDetails);
+  row.appendChild(cell);
+  env.panel.appendChild(row);
 
-  const secondBranch = new El("li", { class: "pipeline-branch" });
-  const secondDetails = new El("details", { class: "pipeline-branch-card", "data-pipeline-disclosure": "target-tree:2", open: "" });
-  secondDetails.open = true;
-  const linkRow = new El("li", { class: "pipeline-tree-link" });
   const link = new El("a", { href: "#pipeline-step-2" });
-  linkRow.appendChild(link);
-  secondDetails.appendChild(linkRow);
-  secondBranch.appendChild(secondDetails);
-  env.panel.appendChild(secondBranch);
-
+  env.panel.appendChild(link);
   dispatch(link, "click");
-  assert.equal(firstDetails.open, true, "jumping from another branch opens the shared batch's target branch");
-  assert.equal(parentDetails.open, true, "jumping opens every ancestor step card");
-  assert.equal(sharedDetails.open, true, "jumping opens the shared batch card");
+  assert.equal(sharedDetails.open, true, "jumping opens the collapsed step details row");
 
-  firstDetails.open = false;
-  parentDetails.open = false;
   sharedDetails.open = false;
   env.window.location.hash = "#pipeline-step-key-target%3a1";
-  const colonRow = new El("li", { class: "pipeline-step", id: "pipeline-step-key-target:1" });
-  const colonDetails = new El("details", { class: "pipeline-step-card" });
-  colonDetails.open = false;
-  colonRow.appendChild(colonDetails);
-  parentDetails.appendChild(colonRow);
   fireWindow(env, "hashchange", {});
-  assert.equal(firstDetails.open, true, "a percent-encoded hash opens its target branch");
-  assert.equal(parentDetails.open, true, "a percent-encoded hash opens ancestor cards");
-  assert.equal(colonDetails.open, true, "a percent-encoded hash opens the target card");
+  assert.equal(sharedDetails.open, true, "a percent-encoded hash opens the collapsed step details row");
 });
 
 test("the Plan Runs tooltip edits runs and blueprint efficiency as a real server-posted form", function () {
@@ -3551,7 +3619,7 @@ test("target cards save runs and lines with every target's settings through upda
   dispatch(env.noteBox, "input");
   env.cardItems[0].runs.value = "4";
   dispatch(env.cardItems[0].runs, "input");
-  assert.equal(env.cardItems[0].total.textContent, "12", "the total follows the edited runs");
+  assert.equal(env.cardItems[0].total.textContent, "(x12)", "the total follows the edited runs");
   assert.equal(env.cardStatus.textContent, "Unsaved changes");
 
   dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
@@ -3680,7 +3748,7 @@ test("a Plan popup save refreshes card splits and profit while keeping another c
   const liveProfit = document.querySelector("[data-pipeline-profit]");
   assert.ok(liveProfit && liveProfit.textContent.includes("1,200.00 ISK"), "profit header refreshes from the popup save answer");
   const liveRifter = document.querySelector('[data-pipeline-card-id="77"]');
-  assert.equal(liveRifter.querySelector("[data-pipeline-card-total]").textContent, "20");
+  assert.equal(liveRifter.querySelector("[data-pipeline-card-total]").textContent, "(x20)");
   assert.equal(liveRifter.querySelector("[data-pipeline-card-split-text]").textContent, "Split 3 × 6 + 2 · 20 total");
   assert.equal(document.querySelector('[data-pipeline-card-id="78"]').querySelector('[name="runs"]').value, "7",
     "the other card's unsaved runs draft survives the refresh");
@@ -3745,21 +3813,21 @@ test("a card shows its remainder split, keeps it on other saves, and makes an ex
     },
   });
   const rifter = env.cardItems[0];
-  assert.equal(rifter.total.textContent, "20", "the card shows the committed total including the shorter final line");
+  assert.equal(rifter.total.textContent, "(x20)", "the card shows the committed total including the shorter final line");
   assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
   assert.equal(rifter.splitNote.textContent, "Changing runs or lines evens this split.");
 
   // Editing another card leaves this split alone.
   env.cardItems[1].runs.value = "3";
   dispatch(env.cardItems[1].runs, "input");
-  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.total.textContent, "(x20)");
   assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
-  assert.equal(env.cardItems[1].total.textContent, "3");
+  assert.equal(env.cardItems[1].total.textContent, "(x3)");
 
   // Changing the line count is an explicit new split.
   rifter.lines.value = "5";
   dispatch(rifter.lines, "input");
-  assert.equal(rifter.total.textContent, "30", "the preview follows the new even split");
+  assert.equal(rifter.total.textContent, "(x30)", "the preview follows the new even split");
   assert.equal(rifter.splitText.textContent, "Even split 5 × 6 · 30 total");
   assert.equal(rifter.splitNote.textContent, "Unsaved change: saving clears the remainder split.");
   assert.ok(rifter.split.classList.contains("is-changed"));
@@ -3767,7 +3835,7 @@ test("a card shows its remainder split, keeps it on other saves, and makes an ex
   // Putting the saved lines back restores the saved remainder preview.
   rifter.lines.value = "4";
   dispatch(rifter.lines, "input");
-  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.total.textContent, "(x20)");
   assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
   assert.equal(rifter.splitNote.textContent, "Changing runs or lines evens this split.");
   assert.equal(rifter.split.classList.contains("is-changed"), false);
@@ -3775,7 +3843,7 @@ test("a card shows its remainder split, keeps it on other saves, and makes an ex
   // Changing runs per line is also an explicit new split.
   rifter.runs.value = "5";
   dispatch(rifter.runs, "input");
-  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.total.textContent, "(x20)");
   assert.equal(rifter.splitText.textContent, "Even split 4 × 5 · 20 total");
   assert.ok(rifter.split.classList.contains("is-changed"));
 
@@ -3789,7 +3857,7 @@ test("a card shows its remainder split, keeps it on other saves, and makes an ex
   assert.deepEqual(posted.getAll("runs"), ["6", "3"]);
   assert.deepEqual(posted.getAll("lines"), ["4", "1"]);
   assert.equal(posted.get("remainder_runs"), null);
-  assert.equal(rifter.total.textContent, "20");
+  assert.equal(rifter.total.textContent, "(x20)");
   assert.equal(rifter.splitText.textContent, "Split 3 × 6 + 2 · 20 total");
 });
 
@@ -3801,7 +3869,8 @@ test("the target card template renders the remainder split and the job summary f
     "{{if .Loss}}", "{{.Missing}}", ".RemainderRuns", "TotalRunsWithRemainder", "RunsSplit",
     "data-pipeline-card-remainder", "data-pipeline-card-split-text", "data-pipeline-card-split-note",
     "data-pipeline-cards-panel", "data-pipeline-cards-form", "data-pipeline-card-remove",
-    "pipeline-profit-help", "Before market taxes, freight, PI customs and BPC costs.",
+    "pipeline-profit-help", "manufacturing, reaction or invention installation fees when available",
+    "Before market taxes, freight, PI customs and BPC costs; copying fees and invention installation fees that are unavailable or lack a saved invention site are excluded.",
     "{{if .Missing}}<p class=\"pipeline-profit-missing", "{{if .Cost}}{{.Cost}}{{else}}—{{end}}",
     'data-pipeline-card-menu="site"', 'data-pipeline-card-menu="decryptor"',
     "data-pipeline-card-menu-select", "data-pipeline-card-menu-fallback", "data-pipeline-job-settings",
@@ -3815,7 +3884,7 @@ test("the target card template renders the remainder split and the job summary f
     ".pipeline-card-menu:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }",
     ".pipeline-card-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
     ".pipeline-job-settings > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;",
-    ".pipeline-card-advanced > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }",
+    ".pipeline-card-science-field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }",
   ]) {
     assert.ok(css.includes(focusRule), "icon and disclosure controls show a visible Tab focus ring: " + focusRule);
   }
@@ -3938,7 +4007,6 @@ test("card menus and overrides post site, decryptor, ME/TE, origin and science t
   assert.equal(rifter.decryptorImg.hidden, true, "no decryptor shows the fallback icon, not the old decryptor icon");
   assert.equal(rifter.decryptorFallback.hidden, false);
   assert.equal(rifter.decryptor.closest("[data-pipeline-card-menu]").getAttribute("title"), "No decryptor");
-  rifter.advanced.open = true;
   rifter.origin.value = "30752";
   dispatch(rifter.origin, "change");
   rifter.science.value = "invent";
@@ -4028,22 +4096,15 @@ test("card select and job-setting drafts survive another save while undrafted se
   assert.deepEqual(posted.getAll("target_origin"), ["30752", ""]);
 });
 
-test("card reorder buttons move cards without saving and the next save posts the new order", function () {
+test("target cards have no reorder arrows and keep their shown order on save", function () {
   const env = install();
-  assert.equal(env.cardItems[0].up.disabled, true, "the first card cannot move earlier");
-  assert.equal(env.cardItems[1].down.disabled, true, "the last card cannot move later");
-  dispatch(env.cardItems[0].down, "click");
-  assert.equal(env.net.requests.length, 0, "reordering is a draft until Save targets");
-  assert.equal(env.cardGrid.children[0], env.cardItems[1].card);
-  assert.equal(env.cardGrid.children[1], env.cardItems[0].card);
-  assert.equal(env.cardItems[1].up.disabled, true);
-  assert.equal(env.cardItems[0].down.disabled, true);
+  assert.equal(document.querySelectorAll("[data-pipeline-card-move]").length, 0, "cards carry no reorder arrows");
+  assert.equal(env.cardItems[0].card.querySelectorAll("button").length, 1,
+    "a card has only its remove button in the header actions");
   dispatch(env.cardsForm, "submit", { submitter: env.cardSave });
   const posted = bodyOf(env.net.requests[0]);
-  assert.deepEqual(posted.getAll("target_id"), ["78", "77"]);
-  assert.deepEqual(posted.getAll("runs"), ["1", "2"]);
-  assert.deepEqual(posted.getAll("lines"), ["1", "3"]);
-  assert.deepEqual(posted.getAll("product_id"), ["11400", "587"]);
+  assert.deepEqual(posted.getAll("target_id"), ["77", "78"], "the rendered order is posted unchanged");
+  assert.deepEqual(posted.getAll("product_id"), ["587", "11400"]);
 });
 
 test("the card template carries the single-source controls and keeps the new-job editor behind its condition", function () {
@@ -4051,18 +4112,21 @@ test("the card template carries the single-source controls and keeps the new-job
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   for (const needle of [
     'name="target_facility"', 'name="target_decryptor"', 'name="target_me"', 'name="target_te"',
-    'name="target_origin"', 'name="target_science_mode"', 'name="recipe_kind"',
-    "data-pipeline-card-move", "data-pipeline-job-settings", 'class="pipeline-card-advanced"',
+    'name="target_origin"', 'name="target_science_mode"', 'name="product_id"', 'name="recipe_kind"', 'name="recipe_id"',
+    "data-pipeline-card-total", "data-pipeline-card-science", "data-pipeline-job-settings",
     "pipeline-reapply-preview", "{{if not .Selected.ID}}", "New job", "Enter a target manually",
   ]) {
     assert.ok(template.includes(needle), "the page renders " + needle);
   }
+  assert.ok(!template.includes("data-pipeline-card-move"), "the target cards render no reorder arrows");
+  assert.ok(!template.includes("pipeline-card-advanced"), "the old Advanced details block is gone");
+  assert.ok(!template.includes("pipeline-card-move"), "the old move control styles are gone");
+  assert.ok(css.includes(".pipeline-card-field-compact"), "ME/TE boxes are smaller");
+  assert.ok(css.includes(".pipeline-card-science-field"), "science choices sit in a compact condition row");
   assert.ok(!template.includes("Card.HullID") || template.includes("pipeline-card-menu-fallback"),
     "facility and decryptor icon menus carry a non-emoji SVG fallback");
   assert.ok(css.includes(".pipeline-card-menu-select {") && css.includes("opacity: 0;"),
     "the icon menus overlay a native select for keyboard and no-JS use");
-  assert.ok(css.includes(".pipeline-card-advanced[open] { flex: 1 1 100%; }"),
-    "advanced options expand within the compact card");
 });
 
 test("changing the site menu shows that option's structure icon and never leaves the old one behind", function () {
@@ -4164,6 +4228,35 @@ test("unchanged copied and automatic menu selections keep the resolved facility 
   assert.equal(rifter.decryptorMenu.getAttribute("title"), "Copied default · Accelerant Decryptor");
 });
 
+test("a card shows origin and science choices only when the recipe needs them", function () {
+  const single = install({
+    cardsPanel: {
+      cards: [{
+        id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true,
+        originOptions: [["", "Copied default"], ["30752", "Intact Relic"]],
+      }],
+    },
+  });
+  const singleCard = single.cardItems[0];
+  assert.equal(singleCard.scienceContext.hidden, true, "a single automatic origin needs no science row");
+  assert.equal(singleCard.origin.parentNode.hidden, true, "and the origin select stays hidden but posted");
+  assert.equal(singleCard.origin.value, "");
+
+  const multi = install({
+    cardsPanel: {
+      cards: [{
+        id: "77", product: "587", recipe: "691", name: "Rifter", inventable: true,
+        originOptions: [["", "Copied default"], ["30752", "Intact Relic"], ["30754", "Wrecked Relic"]],
+      }],
+    },
+  });
+  const multiCard = multi.cardItems[0];
+  assert.equal(multiCard.scienceContext.hidden, false, "multiple origins expose the science row");
+  assert.equal(multiCard.origin.parentNode.hidden, false, "the origin choice is available");
+  assert.equal(multiCard.science.parentNode.hidden, false, "the science mode is available");
+  assert.equal(multiCard.origin.children.length, 3, "all origins remain choices");
+});
+
 test("an automatic site keeps its resolved facility name and icon on initial render", function () {
   const env = install({
     cardsPanel: {
@@ -4178,4 +4271,49 @@ test("an automatic site keeps its resolved facility name and icon on initial ren
   assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic · Beta Raitaru");
   assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic · Beta Raitaru");
   assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32");
+});
+
+test("Plan production and invention Time cells use the shared pilot-preview tooltip", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  const invention = template.slice(template.indexOf('{{define "pipeline-invention-ops"}}'), template.indexOf('{{define "pipeline-science-row"}}'));
+  assert.ok(plan.includes('class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-time-tip-{{.StepKey}}"'),
+    "production Time is a focusable shared-tooltip trigger");
+  assert.ok(plan.includes('<span data-pipeline-seconds="{{.ResidualSeconds}}">{{.ResidualSeconds}} s</span>') &&
+    plan.includes('data-sort="{{.ResidualSeconds}}"') &&
+    plan.includes('id="pipeline-plan-time-tip-{{.StepKey}}" hidden'),
+    "the visible seconds keep their formatting and numeric sort value next to the hidden preview");
+  assert.ok(plan.includes(".PilotPreview.Pilots") && plan.includes(".PilotPreview.Note") && plan.includes("Pilot time data unavailable") &&
+    plan.includes("remaining slots by activity (including science/research)"),
+    "production Time lists qualified pilots and explains missing preview data");
+  assert.ok(invention.includes('class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-time-tip-{{.Key}}"'),
+    "invention Time uses the same shared tooltip");
+  assert.ok(invention.includes("{{if .PilotPreview.Pilots}}") && invention.includes("remaining slots by activity (including science/research)") &&
+    invention.includes("skill-adjusted invention chance") && invention.includes('{{if and .Chance (ne .Chance "Unavailable")'),
+    "invention Time shows durations and slots, plus numeric chance only when present");
+  assert.ok(invention.includes("$siteShared") && invention.includes('class="pipeline-group-site pipeline-group-site-tip"') &&
+    invention.includes('id="pipeline-invention-site-tip" hidden') && invention.includes("{{if $siteExplanation}}"),
+    "a shared invention site appears once in the group header with its explanation tooltip");
+  assert.ok(css.includes(".pipeline-plan-time {") && css.includes(".pipeline-plan-time:focus-visible") &&
+    css.includes(".pipeline-group-site-tip:focus-visible"),
+    "time and site triggers reset button chrome and keep focus visible");
+  assert.ok(css.includes(".pipeline-plan-tip .pipeline-time-lead") && css.includes(".pipeline-time-pilots") &&
+    css.includes(".pipeline-time-facts") && css.includes("overflow-wrap: anywhere"),
+    "pilot previews wrap inside the tooltip without widening the table");
+});
+
+test("Plan covered Time dash opens pilot preview only for non-planetary rows with preview data", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
+  assert.ok(plan.includes('{{else if and (not $planetary) (or .PilotPreview.Pilots .PilotPreview.Note)}} data-sort="-"{{end}}'),
+    "covered non-planetary preview rows keep a dash sort value");
+  assert.ok(plan.includes('aria-label="No remaining live runs for {{if .Name}}{{.Name}}{{else}}{{.DisplayName}}{{end}} · show pilot time preview"><span class="muted">-</span></button>'),
+    "the covered dash stays visible but becomes a focusable pilot-preview trigger");
+  assert.ok(plan.includes("No remaining live runs · pilot preview shows gross operation time"),
+    "the covered tooltip does not present gross pilot durations as active work");
+  assert.ok(plan.includes('data-sort="{{.ResidualSeconds}}"') && plan.includes('<span data-pipeline-seconds="{{.ResidualSeconds}}">'),
+    "live rows keep their numeric sort value and active seconds");
+  assert.ok(plan.includes('{{else}}<span class="muted" title="No remaining live runs">-</span>{{end}}</td>'),
+    "preview-less and planetary rows keep the plain dash");
 });

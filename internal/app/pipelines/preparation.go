@@ -971,6 +971,27 @@ func preparationRowSearchText(row preparationRowView) string {
 	return strings.Join(out, " ")
 }
 
+// ConditionTone maps a Preparation status condition to its semantic chip
+// tone. The meaning is read from the server-built condition text so rows
+// built directly in tests and live views share the same classes.
+func (r preparationRowView) ConditionTone(condition string) string {
+	text := strings.ToLower(strings.TrimSpace(condition))
+	switch {
+	case text == "ready":
+		return "is-ready"
+	case strings.HasPrefix(text, "shortage"):
+		return "is-shortage"
+	case strings.HasPrefix(text, "transfer"):
+		return "is-transfer"
+	case strings.HasPrefix(text, "future "):
+		return "is-inbound"
+	case strings.Contains(text, "location unknown"):
+		return "is-unknown"
+	default:
+		return "is-neutral"
+	}
+}
+
 // preparationRowViews flattens the item -> consuming-site model into the
 // single Preparation table. Each physical transfer route is its own row.
 // The first route row for a site owns the site-level demand, stock, buy/make

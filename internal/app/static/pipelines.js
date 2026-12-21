@@ -1,5 +1,5 @@
 // pipelines.js, the Pipelines editor's client side: the target cards
-// (add, remove, reorder, pick from search), the plan's manual progress
+// (add, remove, pick from search), the plan's manual progress
 // and job note, the breakdown's make/buy and overrides, and the
 // filter boxes.
 //
@@ -63,35 +63,80 @@
     });
   }
 
+  // --- Breakdown source detail disclosures --------------------
+  // Each made Sources row carries a chevron button controlling its hidden
+  // detail rows. The server renders those rows and their override editor
+  // visible for no-JS readers; script hides them and wires the toggle.
+  function sourceDetailRows(button) {
+    var ids = String((button && button.getAttribute("aria-controls")) || "").split(/\s+/);
+    var rows = [];
+    ids.forEach(function (id) {
+      if (!id) return;
+      var row = breakdownTargetByID(id);
+      if (row) rows.push(row);
+    });
+    return rows;
+  }
+
+  function sourceDetailQuery(button) {
+    var panel = button && button.closest ? button.closest("[data-pipeline-panel]") : null;
+    var box = panel ? panel.querySelector("[data-pipeline-filter]") : null;
+    return box ? box.value.trim().toLowerCase() : "";
+  }
+
+  function applySourceDetailVisibility(button, expanded, filterAware) {
+    var query = filterAware ? sourceDetailQuery(button) : "";
+    var sourceRow = button && button.closest ? button.closest("tr") : null;
+    var sourceHidden = !!(sourceRow && sourceRow.hidden);
+    each(sourceDetailRows(button), function (row) {
+      var text = (row.getAttribute("data-search") || "").toLowerCase();
+      row.hidden = !expanded || sourceHidden || (!!query && text.indexOf(query) < 0);
+    });
+  }
+
+  function setSourceToggle(button, expanded, filterAware) {
+    if (!button) return;
+    button.setAttribute("aria-expanded", expanded ? "true" : "false");
+    var label = button.getAttribute("data-pipeline-source-label") || "";
+    var text = (expanded ? "Hide" : "Show") + " details" + (label ? " for " + label : "");
+    button.setAttribute("aria-label", text);
+    button.setAttribute("title", text);
+    applySourceDetailVisibility(button, expanded, filterAware);
+  }
+
+  function initSourceToggles(root) {
+    each(root.querySelectorAll("[data-pipeline-source-toggle]"), function (button) {
+      if (button.getAttribute(BOUND)) return;
+      button.setAttribute(BOUND, "1");
+      setElementHidden(button, false);
+      each(sourceDetailRows(button), function (row) {
+        row.setAttribute("data-pipeline-source-collapsible", "1");
+      });
+      setSourceToggle(button, button.getAttribute("aria-expanded") === "true", false);
+    });
+  }
+
+  function syncSourceDetailVisibility(scope, query) {
+    each(scope.querySelectorAll("[data-pipeline-source-toggle]"), function (button) {
+      var expanded = button.getAttribute("aria-expanded") === "true";
+      var sourceRow = button.closest ? button.closest("tr") : null;
+      var sourceHidden = !!(sourceRow && sourceRow.hidden);
+      each(sourceDetailRows(button), function (row) {
+        var text = (row.getAttribute("data-search") || "").toLowerCase();
+        row.hidden = !expanded || sourceHidden || (!!query && text.indexOf(query) < 0);
+      });
+    });
+  }
+
   // --- filter boxes --------------------------------------------
   // A box filters the rows of the scope it sits in: rows carry
   // data-search and the box hides the rows that miss.
   function applyFilter(box, scope) {
     var query = box.value.trim().toLowerCase();
-    // Nested Breakdown branches and cards must be open while a filter is
-    // active, otherwise a matching descendant would stay hidden inside a
-    // collapsed ancestor. Remember the reader's disclosure state and put
-    // it back when the box is cleared.
-    var treeDetails = [];
-    each(scope.querySelectorAll(".pipeline-branch"), function (branch) {
-      each(branch.querySelectorAll("details[data-pipeline-disclosure]"), function (item) {
-        treeDetails.push(item);
-      });
-    });
-    if (query) {
-      if (!scope.pipelineFilterOpen) {
-        scope.pipelineFilterOpen = treeDetails.map(function (item) { return !!item.open; });
-      }
-      each(treeDetails, function (item) { item.open = true; });
-    } else if (scope.pipelineFilterOpen) {
-      each(treeDetails, function (item, index) {
-        if (index < scope.pipelineFilterOpen.length) item.open = scope.pipelineFilterOpen[index];
-      });
-      scope.pipelineFilterOpen = null;
-    }
     // Group headings are not results: they carry no data-search and go
     // with their lines.
     each(scope.querySelectorAll("[data-search]"), function (row) {
+      if (row.getAttribute("data-pipeline-source-collapsible")) return;
       var text = (row.getAttribute("data-search") || "").toLowerCase();
       row.hidden = !!query && text.indexOf(query) < 0;
     });
@@ -107,15 +152,10 @@
       else group.removeAttribute("data-pipeline-group-filter-open");
       syncGroupToggle(group);
     });
-    each(scope.querySelectorAll(".pipeline-branch"), function (branch) {
-      var any = false;
-      each(branch.querySelectorAll("[data-search]"), function (row) {
-        if (!row.hidden) any = true;
-      });
-      branch.hidden = !!query && !any;
-    });
+    syncSourceDetailVisibility(scope, query);
     var shown = 0;
     each(scope.querySelectorAll("[data-search]"), function (row) {
+      if (row.getAttribute("data-pipeline-source-collapsible")) return;
       if (!row.hidden) shown++;
     });
     // A filter that hides everything says so, rather than leaving an
@@ -464,9 +504,6 @@
   // Invention controls only appear for a recipe that can be invented.
   function applyInventable(row, inventable) {
     row.setAttribute("data-target-inventable", String(!!inventable));
-    each(row.querySelectorAll("[data-target-decryptor], [data-target-origin]"), function (label) {
-      label.hidden = !inventable;
-    });
     applyTargetScience(row);
   }
 
@@ -525,23 +562,47 @@
     return "Automatic invents when exactly one origin applies. Choosing No decryptor still invents.";
   }
 
+  // Only an origin that actually offers more than one source, or a saved
+  // explicit origin, needs a choice on the compact card. The select still
+  // stays in the form when hidden, so its value is never discarded.
+  function originNeedsChoice(select) {
+    if (!select) return false;
+    if (select.value !== "") return true;
+    var choices = 0;
+    each(select.querySelectorAll("option"), function (option) {
+      if (!option.disabled) choices++;
+    });
+    return choices > 2;
+  }
+
   function applyTargetScience(row) {
     if (!row || !row.querySelector) return;
     var inventable = row.getAttribute("data-target-inventable") === "true";
     var unknown = row.getAttribute("data-target-science-unknown") === "true";
-    var label = row.querySelector("[data-target-science]");
-    if (label) label.hidden = !inventable;
     var mode = fieldValue(row, "target_science_mode");
     var inventing = mode !== "existing";
     var decryptor = row.querySelector("[data-target-decryptor]");
     var origin = row.querySelector("[data-target-origin]");
+    var science = row.querySelector("[data-target-science]");
+    var originSelect = row.querySelector('[name="target_origin"]');
+    var originNeeded = inventable && originNeedsChoice(originSelect);
+    var scienceNeeded = inventable && (mode !== "" || originNeeded);
+    if (origin) origin.hidden = !inventable || !inventing || !originNeeded;
+    if (science) science.hidden = !inventable || !scienceNeeded;
     if (decryptor) decryptor.hidden = !inventable || !inventing;
-    if (origin) origin.hidden = !inventable || !inventing;
-    var canCopy = chosenCanCopy(row.querySelector('[name="target_origin"]'));
+    var canCopy = chosenCanCopy(originSelect);
     gateCopyOption(row.querySelector('[name="target_science_mode"]'), canCopy);
-    setNote(row.querySelector("[data-target-science-note]"),
-      unknown ? "Invention options for this recipe are not known yet; they load when the job is saved."
-        : (inventable ? scienceText(mode, canCopy) : ""));
+    var noteText = "";
+    if (unknown) {
+      noteText = "Invention options for this recipe are not known yet; they load when the job is saved.";
+    } else if (inventable && mode !== "") {
+      noteText = scienceText(mode, canCopy);
+    }
+    setNote(row.querySelector("[data-target-science-note]"), noteText);
+    var context = row.querySelector("[data-pipeline-card-science]");
+    if (context) {
+      context.hidden = !unknown && (!inventable || !(originNeeded || scienceNeeded || !!noteText));
+    }
   }
 
   // An override carries the same choice for one step. It is a draft
@@ -856,7 +917,7 @@
     var total = card.querySelector("[data-pipeline-card-total]");
     if (total) {
       var figures = cardFigures(card);
-      total.textContent = figures.valid && figures.total > 0 ? formatCardCount(figures.total) : "—";
+      total.textContent = figures.valid && figures.total > 0 ? "(x" + formatCardCount(figures.total) + ")" : "(—)";
     }
     var split = card.querySelector("[data-pipeline-card-split]");
     if (!split) return;
@@ -965,19 +1026,12 @@
     if (!container) return;
     var cards = container.querySelectorAll("[data-pipeline-card]");
     var single = cards.length <= 1;
-    each(cards, function (card, index) {
+    each(cards, function (card) {
       syncCardTotal(card);
       each(card.querySelectorAll("[data-pipeline-card-menu]"), syncCardMenu);
       each(card.querySelectorAll("[data-pipeline-card-remove]"), function (button) {
         button.disabled = single;
         if (single) button.setAttribute("aria-disabled", "true");
-        else button.removeAttribute("aria-disabled");
-      });
-      each(card.querySelectorAll("[data-pipeline-card-move]"), function (button) {
-        var up = button.getAttribute("data-pipeline-card-move") === "up";
-        var edge = up ? index === 0 : index === cards.length - 1;
-        button.disabled = edge;
-        if (edge) button.setAttribute("aria-disabled", "true");
         else button.removeAttribute("aria-disabled");
       });
     });
@@ -1221,20 +1275,6 @@
     each(root.querySelectorAll("[data-pipeline-card-search]"), wireCardSearch);
   }
 
-  function moveCard(container, card, direction, button) {
-    var cards = Array.prototype.slice.call(container.children);
-    var index = cards.indexOf(card);
-    var next = index + direction;
-    if (index < 0 || next < 0 || next >= cards.length) return;
-    if (direction < 0) container.insertBefore(card, cards[next]);
-    else container.insertBefore(cards[next], card);
-    refreshCards(container);
-    var focus = button;
-    if (focus && focus.disabled) focus = card.querySelector(direction < 0 ? '[data-pipeline-card-move="down"]' : '[data-pipeline-card-move="up"]');
-    if (focus && focus.disabled) focus = card.querySelector("[data-pipeline-card-remove]");
-    if (focus && focus.focus) focus.focus();
-  }
-
   function addCard(pick) {
     var panel = pick.closest ? pick.closest("[data-pipeline-cards-panel]") : null;
     var form = panel ? panel.querySelector("[data-pipeline-cards-form]") : null;
@@ -1315,6 +1355,10 @@
     each(root.querySelectorAll("[data-pipeline-disclosure]"), function (item) {
       state[item.getAttribute("data-pipeline-disclosure")] = !!item.open;
     });
+    each(root.querySelectorAll("[data-pipeline-source-toggle]"), function (button) {
+      var key = button.getAttribute("aria-controls") || "";
+      if (key) state["source-toggle:" + key] = button.getAttribute("aria-expanded") === "true";
+    });
     return state;
   }
 
@@ -1323,6 +1367,11 @@
     each(root.querySelectorAll("[data-pipeline-disclosure]"), function (item) {
       var key = item.getAttribute("data-pipeline-disclosure");
       if (Object.prototype.hasOwnProperty.call(state, key)) item.open = state[key];
+    });
+    each(root.querySelectorAll("[data-pipeline-source-toggle]"), function (button) {
+      var key = "source-toggle:" + (button.getAttribute("aria-controls") || "");
+      if (!Object.prototype.hasOwnProperty.call(state, key)) return;
+      setSourceToggle(button, state[key], true);
     });
   }
 
@@ -2052,18 +2101,15 @@
       if (addAnchor && addAnchor.focus) addAnchor.focus();
       return;
     }
+    var sourceToggle = target.closest("[data-pipeline-source-toggle]");
+    if (sourceToggle) {
+      if (event.preventDefault) event.preventDefault();
+      setSourceToggle(sourceToggle, sourceToggle.getAttribute("aria-expanded") !== "true", false);
+      return;
+    }
     var cardRemove = target.closest("[data-pipeline-card-remove]");
     if (cardRemove) {
       removeCard(cardRemove);
-      return;
-    }
-    var cardMove = target.closest("[data-pipeline-card-move]");
-    if (cardMove) {
-      var moveCards = cardMove.closest("[data-pipeline-cards]");
-      var movingCard = cardMove.closest("[data-pipeline-card]");
-      if (moveCards && movingCard) {
-        moveCard(moveCards, movingCard, cardMove.getAttribute("data-pipeline-card-move") === "up" ? -1 : 1, cardMove);
-      }
       return;
     }
     var cardPick = target.closest("[data-pipeline-card-pick]");
@@ -2470,6 +2516,7 @@
     pageHref = currentHref();
     leaveApproved = false;
     initDurations(root);
+    initSourceToggles(root);
     initFilters(root);
     wireGroupToggles(root);
     wirePurchaseSort(root);

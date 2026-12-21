@@ -333,10 +333,27 @@ func step10WantActiveView(t *testing.T, body, view string) {
 	}
 }
 
+func step10RejectRemovedBreakdownStepTree(t *testing.T, body string) {
+	t.Helper()
+	for _, gone := range []string{
+		`class="pipeline-steps"`, `id="pipeline-steps"`,
+		`class="pipeline-branch"`, `class="pipeline-branch-card"`, `class="pipeline-branch-tree"`,
+		`class="pipeline-tree-link"`, `data-step-link=`, `Jump to the steps below`,
+		`class="pipeline-step"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("Breakdown kept removed step tree markup %q", gone)
+		}
+	}
+}
+
 func step10Page(t *testing.T, app *Application, cookie *http.Cookie, jobID int64, view string) string {
 	t.Helper()
 	body := step3JobView(t, app, cookie, jobID, view)
 	step10WantActiveView(t, body, view)
+	if view == "breakdown" {
+		step10RejectRemovedBreakdownStepTree(t, body)
+	}
 	return body
 }
 

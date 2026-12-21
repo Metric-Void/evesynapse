@@ -421,25 +421,79 @@ func step7PlanLineRow(t *testing.T, body, stepKey string) string {
 	return row
 }
 
+func step7RejectRemovedBreakdownStepTree(t *testing.T, label, body string) {
+	t.Helper()
+	for _, gone := range []string{
+		`class="pipeline-steps"`, `id="pipeline-steps"`,
+		`class="pipeline-branch"`, `class="pipeline-branch-card"`, `class="pipeline-branch-tree"`,
+		`class="pipeline-tree-link"`, `data-step-link=`, `Jump to the steps below`,
+		`class="pipeline-step"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("%s kept removed Breakdown step tree markup %q", label, gone)
+		}
+	}
+}
+
+// step7BreakdownCards returns the retained Breakdown Sources step-detail cards
+// in document order, respecting nested details such as override editors.
+func step7BreakdownCards(t *testing.T, body string) []string {
+	t.Helper()
+	_, panel, ok := strings.Cut(body, `id="pipeline-breakdown"`)
+	if !ok {
+		t.Fatal("breakdown panel missing")
+	}
+	if end := strings.Index(panel, "</section>"); end >= 0 {
+		panel = panel[:end]
+	}
+	const marker = `<details class="pipeline-step-card"`
+	var cards []string
+	rest := panel
+	for {
+		start := strings.Index(rest, marker)
+		if start < 0 {
+			return cards
+		}
+		chunk := rest[start:]
+		depth, cursor := 0, 0
+		end := len(chunk)
+		for {
+			open := strings.Index(chunk[cursor:], "<details")
+			close := strings.Index(chunk[cursor:], "</details>")
+			if close < 0 {
+				break
+			}
+			if open >= 0 && open < close {
+				depth++
+				cursor += open + len("<details")
+				continue
+			}
+			depth--
+			cursor += close + len("</details>")
+			if depth == 0 {
+				end = cursor
+				break
+			}
+		}
+		cards = append(cards, chunk[:end])
+		rest = chunk[end:]
+	}
+}
+
 func step7StepCard(t *testing.T, body, stepKey string) string {
 	t.Helper()
+	step7RejectRemovedBreakdownStepTree(t, "breakdown step "+stepKey, body)
 	marker := fmt.Sprintf(`data-step-key="%s"`, stepKey)
-	if count := strings.Count(body, marker); count != 1 {
-		t.Fatalf("breakdown step key %q matched %d cards, want 1", stepKey, count)
+	var found []string
+	for _, card := range step7BreakdownCards(t, body) {
+		if strings.Contains(card, marker) {
+			found = append(found, card)
+		}
 	}
-	index := strings.Index(body, marker)
-	start := strings.LastIndex(body[:index], `<li class="pipeline-step"`)
-	if start < 0 {
-		t.Fatalf("breakdown step %q has no list item start", stepKey)
+	if len(found) != 1 {
+		t.Fatalf("breakdown step key %q matched %d cards, want 1", stepKey, len(found))
 	}
-	end := len(body)
-	if next := strings.Index(body[index:], `<li class="pipeline-step"`); next >= 0 {
-		end = index + next
-	}
-	if close := strings.Index(body[index:], `</ol>`); close >= 0 && index+close < end {
-		end = index + close
-	}
-	return body[start:end]
+	return found[0]
 }
 
 func step7SourceRow(t *testing.T, body string, typeID int64) string {
@@ -670,6 +724,7 @@ func step7SetProductRouteHTTP(t *testing.T, app *Application, cookie *http.Cooki
 	t.Helper()
 	path := fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobID)
 	body := step4HTTPGet(t, app, cookie, path)
+	step7RejectRemovedBreakdownStepTree(t, "breakdown route page", body)
 	form := step4HTTPSourceForm(t, body, productID)
 	form.Set("action", action)
 	code, response := postForm(t, app, cookie, path, form)
