@@ -4196,6 +4196,7 @@ test("Delete job lives inside Job settings and submits its separate confirmed fo
   const formMarkup = deleteForm.slice(0, deleteFormEnd);
   assert.ok(formMarkup.includes("data-confirm=\"Delete "), "the separate delete form keeps its confirmation");
   assert.ok(formMarkup.includes('name="revision"') && formMarkup.includes('name="job_id"'));
+  assert.ok(formMarkup.includes('name="action" value="delete"'), "the external delete form submits the delete action");
   assert.ok(!formMarkup.includes("</button>"), "the external delete form has no button stacked under Save targets");
   const cardsFormStart = template.indexOf('id="pipeline-cards-form"');
   const cardsFormEnd = template.indexOf("</form>", cardsFormStart);

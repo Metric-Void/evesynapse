@@ -1075,7 +1075,7 @@
     </div>
   </form>
   <form method="post" class="pipeline-delete pipeline-delete-external" id="pipeline-delete-form" data-confirm="Delete {{.Selected.Name}}? Its {{len .Selected.Targets}} saved {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}} and every progress mark you set on it are removed, and anything this job reserves is released to the jobs below it.">
-    <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}">
+    <input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="job_id" value="{{.Selected.ID}}"><input type="hidden" name="action" value="delete">
   </form>
   <form method="get" class="pipeline-card-search" id="pipeline-card-search" data-pipeline-card-search hidden>
     <input type="hidden" name="job" value="{{.Selected.ID}}">
