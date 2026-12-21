@@ -95,6 +95,11 @@ func TestPlanInventionOpsGroupManualProgressAndCopiesOnly(t *testing.T) {
 		`name="revision" value="9"`, `name="job_id" value="5"`, `name="view" value="plan"`,
 		`action="/industry/pipelines/?job=5&amp;view=plan"`,
 		`name="group_mode" value="grouped"`, `name="plan_sort" value="actionable"`,
+		// Operation facts live in the shared product tooltip, not the visible cell.
+		`<button type="button" class="pipeline-plan-product" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-tip-invention:v1;product=11400;recipe=11401;origin=691;decryptor=34201;mode=copy">`,
+		`<span class="pipeline-plan-tip-content" id="pipeline-invention-tip-invention:v1;product=11400;recipe=11401;origin=691;decryptor=34201;mode=copy" hidden>`,
+		`<strong class="pipeline-plan-tip-title">Jaguar</strong>`,
+		`<span class="pipeline-plan-tip-detail">Copy source then invent · Inputs: 6 Datacore A</span>`,
 		// Copy-only/blocked science rows stay visible without an extra group.
 		`class="pipeline-line pipeline-invention-copy"`,
 		`Jaguar Blueprint Copy`, `Nothing is invented`, `Selected decryptor is unavailable.`,
@@ -131,6 +136,12 @@ func TestPlanInventionOpsGroupManualProgressAndCopiesOnly(t *testing.T) {
 	}
 	if got := strings.Count(html, `data-pipeline-form-key="invention:`); got != 4 {
 		t.Fatalf("operation forms = %d, want 4", got)
+	}
+	if got := strings.Count(html, `class="pipeline-plan-product" data-pipeline-plan-tip-trigger`); got != 4 {
+		t.Fatalf("operation product tooltip triggers = %d, want 4", got)
+	}
+	if got := strings.Count(html, `class="pipeline-plan-tip-content" id="pipeline-invention-tip-`); got != 4 {
+		t.Fatalf("operation tooltip contents = %d, want 4", got)
 	}
 	if got := strings.Count(html, `<tr class="pipeline-line`); got != 5 {
 		t.Fatalf("Plan invention group rows = %d, want 4 operations + 1 copy row", got)
@@ -197,6 +208,20 @@ func TestPlanInventionOpsGroupManualProgressAndCopiesOnly(t *testing.T) {
 	}
 	for _, tc := range cases {
 		row := rowFor(tc.name)
+		productCell := row[strings.Index(row, `<td>`):strings.Index(row, `</td>`)]
+		visibleCell := productCell
+		if i := strings.Index(visibleCell, `class="pipeline-plan-tip-content"`); i >= 0 {
+			visibleCell = visibleCell[:i]
+		}
+		if !strings.Contains(visibleCell, `class="pipeline-plan-product"`) ||
+			!strings.Contains(visibleCell, `<span class="pipeline-line-name">`+tc.name+`</span>`) {
+			t.Fatalf("%s visible product cell should show icon/name trigger only: %s", tc.name, productCell)
+		}
+		if strings.Contains(visibleCell, `pipeline-plan-tip-detail`) ||
+			strings.Contains(visibleCell, `inventing`) ||
+			strings.Contains(visibleCell, `<small>`) {
+			t.Fatalf("%s detail leaked into visible product cell: %s", tc.name, productCell)
+		}
 		for _, want := range tc.want {
 			if !strings.Contains(row, want) {
 				t.Fatalf("%s row missing %q: %s", tc.name, want, row)

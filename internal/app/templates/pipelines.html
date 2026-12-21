@@ -618,7 +618,10 @@
     </th></tr>
     {{range .InventionOps}}{{$statusText := "Not started"}}{{if eq .Status "started"}}{{$statusText = "Started"}}{{else if eq .Status "paused"}}{{$statusText = "Paused"}}{{else if eq .Status "finished"}}{{$statusText = "Finished"}}{{end}}
     <tr class="pipeline-line" data-pipeline-line-state="{{.Status}}" data-search="{{.Name}} {{.Detail}} {{$statusText}} invention">
-      <td>{{if .TypeID}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{end}}<span class="pipeline-line-name">{{.Name}}</span>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</td>
+      <td>{{if .Detail}}<button type="button" class="pipeline-plan-product" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-tip-{{.Key}}">{{if .TypeID}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{end}}<span class="pipeline-line-name">{{.Name}}</span></button><span class="pipeline-plan-tip-content" id="pipeline-invention-tip-{{.Key}}" hidden>
+        <strong class="pipeline-plan-tip-title">{{.Name}}</strong>
+        <span class="pipeline-plan-tip-detail">{{.Detail}}</span>
+      </span>{{else}}{{if .TypeID}}<img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> {{end}}<span class="pipeline-line-name">{{.Name}}</span>{{end}}</td>
       <td class="pipeline-line-runs">{{if .Attempts}}{{.Attempts}}{{else}}—{{end}}</td>
       <td class="pipeline-line-runs">{{if .Copies}}{{.Copies}}{{else}}—{{end}}</td>
       <td class="pipeline-line-runs">{{if .RunsPerCopy}}{{.RunsPerCopy}}{{else}}—{{end}}</td>
