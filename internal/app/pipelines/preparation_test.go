@@ -223,40 +223,195 @@ func TestStep10PreparationTemplateItemSiteDrillDownConcurrentAndConversion(t *te
 	}
 	html := out.String()
 	for _, want := range []string{
-		`id="pipeline-preparation"`, `<details class="pipeline-prep-item"`,
-		"Tritanium", "Factory", "Station X", "Stock here", "Elsewhere",
-		"Earlier Smelting", `href="/industry/pipelines/?job=9&amp;view=preparation"`,
+		`id="pipeline-preparation"`, `class="mk-table pipeline-preparation-table"`,
+		`data-pipeline-prep-sort="item"`, `data-pipeline-prep-sort="site"`,
+		`data-pipeline-prep-sort="needed"`, `data-pipeline-prep-sort="stockhere"`,
+		`data-pipeline-prep-sort="stockelsewhere"`, `data-pipeline-prep-sort="tobuy"`,
+		`data-pipeline-prep-sort="tomake"`, `data-pipeline-prep-sort="transfers"`,
+		`data-pipeline-prep-sort="status"`,
+		"Tritanium", "Factory", "Station X", "Stock here", "Stock elsewhere / inbound",
+		"25 / 30", "Stock elsewhere · 25", "Inbound · 30",
+		`data-pipeline-plan-tip-trigger`, `pipeline-plan-tip-content`,
 		"Shortage: buy 45", "Transfer 25", "Future delivery 30",
 		"processed stock", "scrap", "50 raw", "2026-12-21 10:00 UTC", "active",
+		`data-sort-source="Station X"`, `data-sort-destination="Factory"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("preparation template missing %q", want)
 		}
 	}
-	for _, gone := range []string{"#55", "installer 7", "job #9", "JobID"} {
+	for _, gone := range []string{
+		"#55", "installer 7", "job #9", "JobID",
+		"pipeline-prep-item", "pipeline-prep-items",
+		"Earlier jobs", "Earlier Smelting", `href="/industry/pipelines/?job=9&amp;view=preparation"`,
+	} {
 		if strings.Contains(html, gone) {
-			t.Fatalf("preparation template leaked job/installer id %q", gone)
+			t.Fatalf("preparation template still renders %q", gone)
 		}
 	}
-	// The filter works from data-search on both the item details and its
-	// consuming-site row, so matching transfer/future/conversion fields keep
-	// the details and the matching row visible.
-	for _, marker := range []string{
-		`<details class="pipeline-prep-item" data-search="`,
-		`<tr class="pipeline-preparation-row" data-search="`,
-	} {
+	// The filter works from data-search on the flat row, so matching
+	// transfer/future/conversion fields keep that row visible.
+	for _, marker := range []string{`<tr class="pipeline-preparation-row`} {
 		_, after, ok := strings.Cut(html, marker)
 		if !ok {
 			t.Fatalf("preparation template missing search marker %q", marker)
 		}
+		_, after, ok = strings.Cut(after, `data-search="`)
+		if !ok {
+			t.Fatalf("preparation template missing data-search after %q", marker)
+		}
 		search, _, _ := strings.Cut(after, `"`)
 		for _, want := range []string{
 			"Tritanium", "Factory", "Station X", "processed stock", "scrap",
-			"2026-12-21 10:00", "Earlier Smelting", "Shortage: buy 45", "Transfer 25",
+			"2026-12-21 10:00", "Shortage: buy 45", "Transfer 25",
 		} {
 			if !strings.Contains(search, want) {
 				t.Fatalf("preparation data-search %q missing %q", search, want)
 			}
 		}
+	}
+}
+
+func TestPreparationRowsSplitMultiSourceDestinationWithoutRepeatingNeeds(t *testing.T) {
+	steps := []stepView{
+		{Step: pipeline.Step{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Rifter", DisplayName: "Rifter"},
+		{Step: pipeline.Step{Key: "target:2", TargetID: 2, ProductID: 11400, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Jaguar", DisplayName: "Jaguar"},
+	}
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{
+			{TypeID: 34, Requested: 100, AllocatedHangar: 100, Allocated: 100,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+					Requested: 100, AllocatedHangar: 100,
+				}}},
+			{TypeID: 35, Requested: 20, AllocatedHangar: 20, Allocated: 20,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:2", DestinationSiteID: 777, DestinationLocationID: 777,
+					Requested: 20, AllocatedHangar: 20,
+				}}},
+		},
+		Reservations: []pipeline.QueueReservation{
+			// Two physical origins feed the same Tritanium site.
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 30, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 70, SourceKind: pipeline.Hangar,
+				SourceLocationID: 999, SourceSiteID: 999, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
+			// Pyerite shares the Station X -> Factory route.
+			{ConsumerKey: "target:2", TypeID: 35, Quantity: 20, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{
+			{TypeID: 34, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 30, UsedByJob: 30},
+			{TypeID: 34, LocationID: 999, Kind: pipeline.Hangar, InitialQuantity: 70, UsedByJob: 70},
+			{TypeID: 35, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 20, UsedByJob: 20},
+		},
+	}
+	names := map[int64]string{34: "Tritanium", 35: "Pyerite", 587: "Rifter", 11400: "Jaguar"}
+	locations := map[int64]string{777: "Factory", 888: "Station X", 999: "Station Y"}
+	prep := buildPreparationView(steps, projection, names, locations)
+	if len(prep.Rows) != 3 {
+		t.Fatalf("synthetic multi-source preparation rows = %+v, want 3", prep.Rows)
+	}
+	var tritRows, pyeriteRows []preparationRowView
+	for _, row := range prep.Rows {
+		switch row.TypeID {
+		case 34:
+			tritRows = append(tritRows, row)
+		case 35:
+			pyeriteRows = append(pyeriteRows, row)
+		}
+	}
+	if len(tritRows) != 2 || len(pyeriteRows) != 1 {
+		t.Fatalf("synthetic rows by item: Tritanium=%d Pyerite=%d", len(tritRows), len(pyeriteRows))
+	}
+	tritPrimary, tritContinuation := tritRows[0], tritRows[1]
+	if !tritPrimary.Primary || tritContinuation.Primary {
+		t.Fatalf("multi-source primary flags = %v / %v", tritPrimary.Primary, tritContinuation.Primary)
+	}
+	if tritPrimary.Transfer.From != "Station X" || tritPrimary.Transfer.Quantity != 30 ||
+		tritContinuation.Transfer.From != "Station Y" || tritContinuation.Transfer.Quantity != 70 {
+		t.Fatalf("multi-source routes = %+v / %+v", tritPrimary.Transfer, tritContinuation.Transfer)
+	}
+	// The site demand is carried once, not repeated on each source route, and
+	// the physical transfer quantities still total the full remote lot.
+	if tritPrimary.Requested != 100 || tritPrimary.StockElsewhere != 100 ||
+		tritPrimary.Combined != 100 || tritPrimary.InboundTotal != 0 ||
+		tritPrimary.ToBuy != 0 || tritPrimary.ToMake != 0 {
+		t.Fatalf("multi-source primary demand/stock = %+v", tritPrimary)
+	}
+	if tritContinuation.Requested != 0 || tritContinuation.StockHere != 0 ||
+		tritContinuation.StockElsewhere != 0 || tritContinuation.Combined != 0 ||
+		tritContinuation.ToBuy != 0 || tritContinuation.ToMake != 0 ||
+		len(tritContinuation.StockElsewhereAt) != 0 || len(tritContinuation.Inbound) != 0 ||
+		tritContinuation.Status != "" || tritContinuation.Search == "" {
+		t.Fatalf("multi-source continuation repeated site demand: %+v", tritContinuation)
+	}
+	if tritContinuation.SortRequested != 100 || tritContinuation.SortCombined != 100 {
+		t.Fatalf("multi-source continuation sort keys = %+v", tritContinuation)
+	}
+	if len(tritPrimary.StockElsewhereAt) != 2 ||
+		tritPrimary.StockElsewhereAt[0] != (stockLocationView{Location: "Station X", Quantity: 30}) ||
+		tritPrimary.StockElsewhereAt[1] != (stockLocationView{Location: "Station Y", Quantity: 70}) {
+		t.Fatalf("multi-source elsewhere locations = %+v", tritPrimary.StockElsewhereAt)
+	}
+	var summedNeeds int64
+	for _, row := range prep.Rows {
+		summedNeeds += row.Requested
+	}
+	if summedNeeds != 120 {
+		t.Fatalf("Preparation row needs sum = %d, want 120 (Tritanium 100 once + Pyerite 20)", summedNeeds)
+	}
+	if tritPrimary.Transfer.Quantity+tritContinuation.Transfer.Quantity != 100 {
+		t.Fatalf("multi-source transfer total = %d, want 100", tritPrimary.Transfer.Quantity+tritContinuation.Transfer.Quantity)
+	}
+	if pyeriteRows[0].Transfer.From != "Station X" || pyeriteRows[0].Transfer.To != "Factory" ||
+		pyeriteRows[0].Transfer.Quantity != 20 || pyeriteRows[0].Requested != 20 {
+		t.Fatalf("shared-route Pyerite row = %+v", pyeriteRows[0])
+	}
+	for _, item := range prep.Items {
+		if item.TypeID == 34 && (item.Requested != 100 || item.TransferQuantity != 100) {
+			t.Fatalf("multi-source item totals inflated = %+v", item)
+		}
+	}
+
+	raw, err := os.ReadFile("../templates/pipelines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
+		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
+		"geo":         func(prefix string, v int) string { return prefix },
+		"sectiontabs": func(any) template.HTML { return "" },
+	}).Parse(string(raw)))
+	v := &view{
+		View: "preparation", Revision: 4,
+		Selected:    pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}},
+		Preparation: prep,
+	}
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	// The continuation route row leaves the site demand cells blank, so the
+	// rendered table totals each need once, while retaining its own route.
+	if got := strings.Count(html, `data-pipeline-prep-cell="needed" data-sort="100">100<`); got != 1 {
+		t.Fatalf("Tritanium need 100 rendered %d times, want once", got)
+	}
+	for _, fragment := range []string{
+		`class="pipeline-preparation-row is-continuation"`,
+		`data-sort-source="Station Y" data-sort-destination="Factory"`,
+		`data-sort-source="Station X" data-sort-destination="Factory"`,
+	} {
+		if !strings.Contains(html, fragment) {
+			t.Fatalf("multi-source template missing %q", fragment)
+		}
+	}
+	// Station X -> Factory appears for both Tritanium and Pyerite.
+	if got := strings.Count(html, `data-sort-source="Station X" data-sort-destination="Factory"`); got != 2 {
+		t.Fatalf("shared route rows = %d, want 2 (Tritanium and Pyerite)", got)
 	}
 }

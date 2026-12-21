@@ -737,20 +737,15 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 		t.Fatalf("Purchase consumer type = %q, want Market", got)
 	}
 
-	// Preparation: item totals conserve demand into stock, incoming and
+	// Preparation: one flat table shows the item at its consuming site. The
+	// site demand is conserved into local stock, remote stock / incoming and
 	// remaining buy/make; transfers are the remote stock quantity only, not a
 	// second copy of demand, and never replace future delivery evidence.
 	if step10PrepHasUnresolved(t, preparation) {
 		t.Fatalf("Preparation unexpectedly has unresolved rows: %s", step3Text(preparation))
 	}
-	rawPrepBlock := step11PrepItemBlock(t, preparation, "Shared Test Raw")
-	rawSummary := step11PrepSummary(t, rawPrepBlock)
-	for _, want := range []string{
-		"Need 1,980", "Stock used 1,000", "Inbound 500", "To buy 480", "To make 0", "Shortage", "Transfer",
-	} {
-		if !strings.Contains(rawSummary, want) {
-			t.Fatalf("raw Preparation summary missing %q in %q", want, rawSummary)
-		}
+	if strings.Contains(preparation, "pipeline-prep-item") || strings.Contains(preparation, "Earlier jobs") {
+		t.Fatal("Preparation still renders per-item panels or an earlier-jobs column")
 	}
 	rawRows := step11PrepRowsForItem(t, preparation, "Shared Test Raw")
 	if len(rawRows) != 1 {
@@ -763,18 +758,23 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	if got := step10IntText(t, step10PrepSiteValue(t, rawRow, "Stock here")); got != step11RawStockLocal {
 		t.Fatalf("raw Preparation stock here = %d, want %d", got, step11RawStockLocal)
 	}
-	rawElsewhere := step10PrepSiteValue(t, rawRow, "Elsewhere")
-	if !strings.Contains(rawElsewhere, fmt.Sprint(step11RawStockRemote)) || !strings.Contains(rawElsewhere, step10StationBName) {
-		t.Fatalf("raw Preparation elsewhere = %q", rawElsewhere)
-	}
-	rawInbound := step10PrepSiteValue(t, rawRow, "Inbound / future")
-	for _, want := range []string{fmt.Sprint(step11RawIncoming), "future delivery", "active", "2026-12-21 12:00"} {
-		if !strings.Contains(rawInbound, want) {
-			t.Fatalf("raw Preparation inbound = %q missing %q", rawInbound, want)
+	rawElsewhereInbound := step10PrepSiteValue(t, rawRow, "Stock elsewhere / inbound")
+	for _, want := range []string{
+		fmt.Sprintf("%d / %d", step11RawStockRemote, step11RawIncoming),
+		fmt.Sprintf("Stock elsewhere · %d", step11RawStockRemote),
+		step10StationBName, fmt.Sprint(step11RawStockRemote),
+		fmt.Sprintf("Inbound · %d", step11RawIncoming),
+		"future delivery", "active", "2026-12-21 12:00",
+	} {
+		if !strings.Contains(rawElsewhereInbound, want) {
+			t.Fatalf("raw Preparation elsewhere/inbound = %q missing %q", rawElsewhereInbound, want)
 		}
 	}
-	if got := step10IntText(t, step10PrepSiteValue(t, rawRow, "To buy")); got != rawRemaining {
-		t.Fatalf("raw Preparation to buy = %d, want %d", got, rawRemaining)
+	if got := step10PrepSiteValue(t, rawRow, "To buy"); got != fmt.Sprint(rawRemaining) {
+		t.Fatalf("raw Preparation to buy = %q, want %d", got, rawRemaining)
+	}
+	if got := step10PrepSiteValue(t, rawRow, "To make"); got != "—" {
+		t.Fatalf("raw Preparation to make = %q, want no make need", got)
 	}
 	rawTransfer := step10PrepSiteValue(t, rawRow, "Transfers")
 	for _, want := range []string{fmt.Sprint(step11RawStockRemote), step10StationBName, step10StationAName, "Shared Test Module", "pending", "available now"} {
@@ -799,17 +799,9 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	}
 	step10WantContains(t, "raw Preparation markup", rawRow.Raw,
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11RawIncoming),
-		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11RawStockRemote))
+		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11RawStockRemote),
+		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="transfers"`)
 
-	sharedPrepBlock := step11PrepItemBlock(t, preparation, "Shared Test Module")
-	sharedSummary := step11PrepSummary(t, sharedPrepBlock)
-	for _, want := range []string{
-		"Need 33", "Stock used 6", "Inbound 10", "To buy 0", "To make 17", "Shortage", "Transfer",
-	} {
-		if !strings.Contains(sharedSummary, want) {
-			t.Fatalf("shared Preparation summary missing %q in %q", want, sharedSummary)
-		}
-	}
 	sharedRows := step11PrepRowsForItem(t, preparation, "Shared Test Module")
 	if len(sharedRows) != 1 {
 		t.Fatalf("shared Preparation site rows = %+v, want one", sharedRows)
@@ -821,10 +813,16 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	if got := step10PrepSiteValue(t, sharedRow, "To make"); got != fmt.Sprint(sharedLiveRemaining) {
 		t.Fatalf("shared Preparation to make = %q, want %d", got, sharedLiveRemaining)
 	}
-	sharedInbound := step10PrepSiteValue(t, sharedRow, "Inbound / future")
-	for _, want := range []string{fmt.Sprint(step11SharedIncoming), "future delivery", "active", "2026-12-21 12:00"} {
-		if !strings.Contains(sharedInbound, want) {
-			t.Fatalf("shared Preparation inbound = %q missing %q", sharedInbound, want)
+	sharedElsewhereInbound := step10PrepSiteValue(t, sharedRow, "Stock elsewhere / inbound")
+	for _, want := range []string{
+		fmt.Sprintf("%d / %d", step11SharedStock, step11SharedIncoming),
+		fmt.Sprintf("Stock elsewhere · %d", step11SharedStock),
+		fmt.Sprint(step11SharedStock), step10StationBName,
+		fmt.Sprintf("Inbound · %d", step11SharedIncoming),
+		"future delivery", "active", "2026-12-21 12:00",
+	} {
+		if !strings.Contains(sharedElsewhereInbound, want) {
+			t.Fatalf("shared Preparation elsewhere/inbound = %q missing %q", sharedElsewhereInbound, want)
 		}
 	}
 	sharedTransfer := step10PrepSiteValue(t, sharedRow, "Transfers")
@@ -850,7 +848,8 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	}
 	step10WantContains(t, "shared Preparation markup", sharedRow.Raw,
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11SharedIncoming),
-		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11SharedStock))
+		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11SharedStock),
+		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="transfers"`)
 
 	if calls := transport.calls.Load(); calls != 0 {
 		t.Fatalf("Step 11 cross-view test made %d outbound ESI calls", calls)

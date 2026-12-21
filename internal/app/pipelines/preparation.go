@@ -39,6 +39,7 @@ type preparationTransferView struct {
 // never immediately shippable stock.
 type preparationInboundView struct {
 	Quantity   int64
+	Source     string
 	Status     string
 	Timing     string
 	Reason     string
@@ -79,6 +80,35 @@ type preparationItemView struct {
 	Conditions                                                   []string
 	Status                                                       string
 	HasShortage, HasTransfer, HasUnknown                         bool
+}
+
+// preparationRowView is one row of the consolidated Preparation table. A
+// consuming site with one physical route is one row; a multi-source
+// destination is one row per source route so each route can sort on its own.
+// Only the first row for a site (Primary) shows the site's demand and stock
+// figures, so a split destination never repeats or inflates its needs.
+type preparationRowView struct {
+	TypeID                                             int64
+	Name                                               string
+	SiteName, Consumer, Conversion                     string
+	Requested, StockHere, StockElsewhere, InboundTotal int64
+	Combined                                           int64
+	AllocatedIncoming, ToBuy, ToMake                   int64
+	StockElsewhereAt                                   []stockLocationView
+	Inbound                                            []preparationInboundView
+	HasTransfer                                        bool
+	Transfer                                           preparationTransferView
+	Conditions                                         []string
+	Status                                             string
+	Unknown                                            bool
+	Primary                                            bool
+	Search                                             string
+	// Sort keys mirror the consuming site on every route row so split
+	// destinations stay together when sorting by a site-level column,
+	// while the demand fields above are only populated on the Primary row.
+	SortRequested, SortStockHere, SortCombined int64
+	SortToBuy, SortToMake                      int64
+	SortStatus                                 string
 }
 
 type preparationDemandKey struct {
@@ -697,6 +727,7 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 			}
 			inbound := preparationInboundView{
 				Quantity:   reservation.Quantity,
+				Source:     sourceLabel,
 				Status:     reservationStatuses(reservationJobs(reservation)),
 				Timing:     preparationReservationTiming(reservation),
 				Reason:     preparationInboundReason(reservation),
@@ -910,4 +941,112 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 		return out[i].TypeID < out[j].TypeID
 	})
 	return out
+}
+
+// preparationRowSearchText is the filter text for one preparation row. It
+// carries every visible and tooltip value so a filter can match a location,
+// inbound ETA or conversion as well as the item and destination.
+func preparationRowSearchText(row preparationRowView) string {
+	parts := []string{row.Name, row.SiteName, row.Consumer, row.Status, row.Conversion}
+	for _, location := range row.StockElsewhereAt {
+		parts = append(parts, location.Location, strconv.FormatInt(location.Quantity, 10))
+	}
+	for _, inbound := range row.Inbound {
+		parts = append(parts, strconv.FormatInt(inbound.Quantity, 10), inbound.Source, inbound.Reason,
+			inbound.Status, inbound.Timing, inbound.Conversion, inbound.Detail)
+	}
+	if row.HasTransfer {
+		transfer := row.Transfer
+		parts = append(parts, strconv.FormatInt(transfer.Quantity, 10), transfer.From, transfer.To,
+			transfer.Status, transfer.Timing, transfer.Conversion, transfer.Detail)
+		parts = append(parts, transfer.Consumers...)
+	}
+	parts = append(parts, row.Conditions...)
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// preparationRowViews flattens the item -> consuming-site model into the
+// single Preparation table. Each physical transfer route is its own row.
+// The first route row for a site owns the site-level demand, stock, buy/make
+// and status figures; later source rows reuse the same sort keys but leave
+// those figures blank, so multi-source destinations sort independently
+// without repeating an inflated need.
+func preparationRowViews(items []preparationItemView) []preparationRowView {
+	var rows []preparationRowView
+	for _, item := range items {
+		for _, site := range item.Sites {
+			inboundTotal := int64(0)
+			for _, inbound := range site.Inbound {
+				inboundTotal += inbound.Quantity
+			}
+			if inboundTotal == 0 && site.AllocatedIncoming > 0 {
+				inboundTotal = site.AllocatedIncoming
+			}
+			base := preparationRowView{
+				TypeID: item.TypeID, Name: item.Name,
+				SiteName: site.SiteName, Consumer: site.Consumer, Conversion: site.Conversion,
+				Requested: site.Requested, StockHere: site.StockHere, StockElsewhere: site.StockElsewhere,
+				InboundTotal: inboundTotal, Combined: site.StockElsewhere + inboundTotal,
+				AllocatedIncoming: site.AllocatedIncoming, ToBuy: site.ToBuy, ToMake: site.ToMake,
+				StockElsewhereAt: site.StockElsewhereAt, Inbound: site.Inbound,
+				Conditions: site.Conditions, Status: site.Status, Unknown: site.Unknown,
+				SortRequested: site.Requested, SortStockHere: site.StockHere,
+				SortCombined: site.StockElsewhere + inboundTotal,
+				SortToBuy:    site.ToBuy, SortToMake: site.ToMake, SortStatus: site.Status,
+			}
+			transfers := site.Transfers
+			sort.SliceStable(transfers, func(i, j int) bool {
+				fromI, fromJ := strings.ToLower(strings.TrimSpace(transfers[i].From)), strings.ToLower(strings.TrimSpace(transfers[j].From))
+				if fromI != fromJ {
+					return fromI < fromJ
+				}
+				toI, toJ := strings.ToLower(strings.TrimSpace(transfers[i].To)), strings.ToLower(strings.TrimSpace(transfers[j].To))
+				if toI != toJ {
+					return toI < toJ
+				}
+				if transfers[i].From != transfers[j].From {
+					return transfers[i].From < transfers[j].From
+				}
+				if transfers[i].To != transfers[j].To {
+					return transfers[i].To < transfers[j].To
+				}
+				return transfers[i].TypeID < transfers[j].TypeID
+			})
+			if len(transfers) == 0 {
+				row := base
+				row.Primary = true
+				row.Search = preparationRowSearchText(row)
+				rows = append(rows, row)
+				continue
+			}
+			for index, transfer := range transfers {
+				row := base
+				row.Primary = index == 0
+				row.HasTransfer = true
+				row.Transfer = transfer
+				if row.Primary {
+					row.Search = preparationRowSearchText(row)
+				} else {
+					searchRow := row
+					searchRow.Search = preparationRowSearchText(searchRow)
+					row.Search = searchRow.Search
+					// Continuation route rows keep only their own physical route
+					// and identifying item/site; site demand, stock and status
+					// figures stay on the primary row exactly once.
+					row.Requested, row.StockHere, row.StockElsewhere, row.InboundTotal = 0, 0, 0, 0
+					row.Combined, row.AllocatedIncoming, row.ToBuy, row.ToMake = 0, 0, 0, 0
+					row.StockElsewhereAt, row.Inbound = nil, nil
+					row.Conditions, row.Status = nil, ""
+				}
+				rows = append(rows, row)
+			}
+		}
+	}
+	return rows
 }

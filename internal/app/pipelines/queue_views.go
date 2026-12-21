@@ -12,6 +12,7 @@ import (
 
 type preparationView struct {
 	Items []preparationItemView
+	Rows  []preparationRowView
 }
 
 func requestedPlanGroup(r *http.Request) string {
@@ -843,5 +844,6 @@ func buildPreparationView(steps []stepView, projection *pipeline.JobProjection,
 		earlierJobNames = jobNames[0]
 	}
 	view.Items = buildPreparationItems(steps, projection, names, locations, earlierJobNames)
+	view.Rows = preparationRowViews(view.Items)
 	return view
 }

@@ -220,6 +220,90 @@
     });
   }
 
+  // --- Preparation column sorting ------------------------------
+  // One table lists an item at its consuming site, one row per physical
+  // transfer route. Every header is a button; numeric and combined
+  // columns sort by their raw values, text columns alphabetically, and
+  // Transfers sorts by canonical source then destination so matching
+  // routes group across items. Rows without a transfer stay last in both
+  // directions. Ties keep the server's item/site order.
+  var PREP_SORT_COLUMNS = {
+    item: "text", transfers: "route", site: "text", needed: "number",
+    stockhere: "number", stockelsewhere: "number", tobuy: "number",
+    tomake: "number", status: "text"
+  };
+
+  function prepSortKey(row, key, kind) {
+    var cell = row.querySelector('[data-pipeline-prep-cell="' + key + '"]');
+    if (!cell) return { missing: true, num: 0, text: "" };
+    if (kind === "route") {
+      var source = (cell.getAttribute("data-sort-source") || "").trim().toLowerCase();
+      var destination = (cell.getAttribute("data-sort-destination") || "").trim().toLowerCase();
+      if (!source || !destination) return { missing: true, num: 0, text: "" };
+      // A newline is lower than every printable character, so comparing
+      // source + newline + destination orders by source first and then by
+      // destination without prefix names colliding.
+      return { missing: false, num: 0, text: source + "\n" + destination };
+    }
+    var raw = (cell.getAttribute("data-sort") || "").trim();
+    if (!raw) return { missing: true, num: 0, text: "" };
+    if (kind === "text") return { missing: false, num: 0, text: raw.toLowerCase() };
+    var num = Number(raw);
+    if (!isFinite(num)) return { missing: true, num: 0, text: "" };
+    return { missing: false, num: num, text: "" };
+  }
+
+  function applyPreparationSort(body, key, dir) {
+    var kind = PREP_SORT_COLUMNS[key];
+    if (!kind || !body) return;
+    var rows = [];
+    each(body.querySelectorAll("tr.pipeline-preparation-row"), function (row) { rows.push(row); });
+    var entries = rows.map(function (row, index) {
+      return { row: row, index: index, key: prepSortKey(row, key, kind) };
+    });
+    entries.sort(function (a, b) {
+      var ka = a.key, kb = b.key;
+      if (ka.missing || kb.missing) {
+        if (ka.missing !== kb.missing) return ka.missing ? 1 : -1;
+        return a.index - b.index;
+      }
+      var compare;
+      if (kind === "text" || kind === "route") compare = ka.text < kb.text ? -1 : ka.text > kb.text ? 1 : 0;
+      else compare = ka.num - kb.num;
+      return (compare * dir) || (a.index - b.index);
+    });
+    entries.forEach(function (entry) { body.appendChild(entry.row); });
+  }
+
+  function setPreparationSortHeader(head, key, dir) {
+    each(head.querySelectorAll("[data-pipeline-prep-sort-col]"), function (cell) {
+      if (cell.getAttribute("data-pipeline-prep-sort-col") === key) {
+        cell.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
+      } else {
+        cell.removeAttribute("aria-sort");
+      }
+    });
+  }
+
+  function wirePreparationSort(root) {
+    each(root.querySelectorAll("[data-pipeline-prep-sort]"), function (button) {
+      if (button.getAttribute(BOUND)) return;
+      button.setAttribute(BOUND, "1");
+      button.addEventListener("click", function () {
+        var key = button.getAttribute("data-pipeline-prep-sort");
+        if (!PREP_SORT_COLUMNS[key]) return;
+        var table = button.closest(".pipeline-preparation-table");
+        var head = table && table.querySelector("thead");
+        var body = table && table.querySelector("tbody");
+        if (!head || !body) return;
+        var cell = button.closest("[data-pipeline-prep-sort-col]");
+        var dir = cell && cell.getAttribute("aria-sort") === "ascending" ? -1 : 1;
+        applyPreparationSort(body, key, dir);
+        setPreparationSortHeader(head, key, dir);
+      });
+    });
+  }
+
   // A save swaps the panel in under the reader's fingers: keep the
   // filter they typed, so the new rows are shown the same way.
   function filterValues() {
@@ -1741,6 +1825,7 @@
     initFilters(root);
     wireGroupToggles(root);
     wirePurchaseSort(root);
+    wirePreparationSort(root);
     wireQueueToggle(root);
     initTargets(root);
     initScience(root);

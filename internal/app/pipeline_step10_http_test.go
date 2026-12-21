@@ -924,58 +924,64 @@ type step10PrepSiteRow struct {
 	Raw    string
 }
 
-// Preparation rows are one consuming site inside an item's native details
-// block. Keep the visible item name as the "Item" value so assertions still
-// describe the item -> consuming site model.
+// Preparation is one consolidated table; every row carries its item and
+// consuming site, and a multi-source destination contributes one row per
+// source route. Parse those flat rows and keep the visible item name as the
+// "Item" value.
 func step10PrepSiteRows(t *testing.T, body string) []step10PrepSiteRow {
 	t.Helper()
 	panel := step10Panel(t, body, "preparation")
+	table := step10TableWithClass(t, panel, "mk-table pipeline-preparation-table")
+	if len(table.Headers) == 0 {
+		return nil
+	}
+	index := strings.Index(panel, `class="mk-table pipeline-preparation-table"`)
+	if index < 0 {
+		return nil
+	}
+	start := strings.LastIndex(panel[:index], "<table")
+	if start < 0 {
+		t.Fatal("Preparation table opening tag missing")
+	}
+	end := strings.Index(panel[start:], "</table>")
+	if end < 0 {
+		t.Fatal("unterminated Preparation table")
+	}
+	fragment := panel[start : start+end]
+	_, tbody, ok := strings.Cut(fragment, "<tbody")
+	if !ok {
+		return nil
+	}
+	if _, rest, ok := strings.Cut(tbody, ">"); ok {
+		tbody = rest
+	}
 	var out []step10PrepSiteRow
-	rest := panel
 	for {
-		_, after, ok := strings.Cut(rest, `<details class="pipeline-prep-item"`)
+		_, afterRow, ok := strings.Cut(tbody, "<tr")
 		if !ok {
 			break
 		}
-		end := strings.Index(after, "</details>")
-		if end < 0 {
-			t.Fatal("unterminated Preparation item details")
+		rawRow, next, ok := strings.Cut(afterRow, "</tr>")
+		if !ok {
+			t.Fatal("unterminated Preparation site row")
 		}
-		block := after[:end]
-		rest = after[end+len("</details>"):]
-		item := ""
-		if _, span, ok := strings.Cut(block, `<span class="pipeline-line-name">`); ok {
-			raw, _, _ := strings.Cut(span, "</span>")
-			item = strings.TrimSpace(step3Text(raw))
+		tbody = next
+		if _, content, ok := strings.Cut(rawRow, ">"); ok {
+			rawRow = content
 		}
+		cells := step10Cells(rawRow)
+		if len(cells) != len(table.Headers) {
+			t.Fatalf("Preparation row cells=%d headers=%d: %s", len(cells), len(table.Headers), step10RowText(cells))
+		}
+		values := map[string]string{"raw": rawRow}
+		for i, header := range table.Headers {
+			values[step10NormalizeHeader(header)] = cells[i]
+		}
+		item := values["item"]
 		if item == "" {
-			t.Fatalf("Preparation item name missing: %s", block)
+			t.Fatalf("Preparation item name missing: %s", rawRow)
 		}
-		table := step10TableWithClass(t, block, "mk-table pipeline-preparation-table")
-		if len(table.Headers) == 0 {
-			t.Fatalf("Preparation item %q table missing: %s", item, block)
-		}
-		rowRest := block
-		for {
-			_, afterRow, ok := strings.Cut(rowRest, `<tr class="pipeline-preparation-row"`)
-			if !ok {
-				break
-			}
-			rawRow, next, ok := strings.Cut(afterRow, "</tr>")
-			if !ok {
-				t.Fatal("unterminated Preparation site row")
-			}
-			rowRest = next
-			cells := step10Cells(rawRow)
-			if len(cells) != len(table.Headers) {
-				t.Fatalf("Preparation %s row cells=%d headers=%d: %s", item, len(cells), len(table.Headers), step10RowText(cells))
-			}
-			values := map[string]string{"item": item, "raw": rawRow}
-			for i, header := range table.Headers {
-				values[step10NormalizeHeader(header)] = cells[i]
-			}
-			out = append(out, step10PrepSiteRow{Item: item, Values: values, Raw: rawRow})
-		}
+		out = append(out, step10PrepSiteRow{Item: item, Values: values, Raw: rawRow})
 	}
 	return out
 }
@@ -1004,7 +1010,7 @@ func step10PrepFutureRows(t *testing.T, body string) []step10PrepSiteRow {
 	t.Helper()
 	var out []step10PrepSiteRow
 	for _, row := range step10PrepSiteRows(t, body) {
-		text := strings.ToLower(step10PrepSiteValue(t, row, "Inbound / future"))
+		text := strings.ToLower(step10PrepSiteValue(t, row, "Stock elsewhere / inbound"))
 		if strings.Contains(text, "future delivery") || strings.Contains(text, "future shipment") {
 			out = append(out, row)
 		}
@@ -1206,7 +1212,7 @@ func step10CheckBuyState(t *testing.T, app *Application, cookie *http.Cookie, us
 	if !strings.Contains(f1.Item, "Step10 Intermediate Part") {
 		t.Fatalf("buy Preparation job1 future item = %q", f1.Item)
 	}
-	inbound1 := step10PrepSiteValue(t, f1, "Inbound / future")
+	inbound1 := step10PrepSiteValue(t, f1, "Stock elsewhere / inbound")
 	for _, want := range []string{"100", "future delivery", "active", "2026-12-21 12:00"} {
 		if !strings.Contains(inbound1, want) {
 			t.Fatalf("buy Preparation job1 future = %q missing %q", inbound1, want)
@@ -1418,7 +1424,7 @@ func step10CheckMakeState(t *testing.T, app *Application, cookie *http.Cookie, u
 	if len(future1) != 1 {
 		t.Fatalf("make Preparation job1 future = %v", future1)
 	}
-	inbound1 := step10PrepSiteValue(t, future1[0], "Inbound / future")
+	inbound1 := step10PrepSiteValue(t, future1[0], "Stock elsewhere / inbound")
 	if !strings.Contains(future1[0].Item, "Step10 Intermediate Part") || !strings.Contains(inbound1, "100") ||
 		!strings.Contains(inbound1, "future delivery") || !strings.Contains(inbound1, "active") {
 		t.Fatalf("make Preparation job1 future = %+v / %q", future1[0], inbound1)

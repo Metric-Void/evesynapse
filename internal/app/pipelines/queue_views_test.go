@@ -702,11 +702,11 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 			t.Fatalf("plan status tooltip missing %q: %s", want, statusCell)
 		}
 	}
-	// Preparation view renders the actual item -> consuming site model:
-	// grouped transfer/conversion details, pooled future ETA and unresolved
-	// locations, with earlier jobs linked by name and no job/installer dumps.
+	// Preparation view renders one consolidated table: grouped transfer and
+	// conversion details, the combined elsewhere/inbound tooltip, pooled
+	// future ETA and unresolved locations, with no earlier-jobs column.
 	v.View = "preparation"
-	v.Preparation = preparationView{Items: []preparationItemView{{
+	prepItems := []preparationItemView{{
 		TypeID: 93001, Name: "Module", Requested: 15, AllocatedHangar: 9, AllocatedIncoming: 5,
 		TransferQuantity: 9, HasTransfer: true, HasUnknown: true,
 		Sites: []preparationSiteView{
@@ -724,7 +724,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 			{
 				SiteName: "Station Y", Consumer: "Module", Requested: 5, AllocatedIncoming: 5,
 				Inbound: []preparationInboundView{{
-					Quantity: 5, Reason: "future shipment", Status: "active, ready", Timing: "2026-12-21 10:00 UTC",
+					Quantity: 5, Source: "Factory", Reason: "future shipment", Status: "active, ready", Timing: "2026-12-21 10:00 UTC",
 				}},
 				Conditions: []string{"Future shipment 5"}, Status: "Future shipment 5",
 			},
@@ -734,7 +734,8 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 				Status:     "Location unknown · Production location unknown for Unbound Site",
 			},
 		},
-	}}}
+	}}
+	v.Preparation = preparationView{Items: prepItems, Rows: preparationRowViews(prepItems)}
 	out.Reset()
 	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
 		t.Fatal(err)
@@ -744,17 +745,19 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		t.Fatal("stale Preparation caption remains")
 	}
 	for _, want := range []string{
-		`id="pipeline-preparation"`, `class="pipeline-prep-item"`,
+		`id="pipeline-preparation"`, `class="mk-table pipeline-preparation-table"`,
+		`data-pipeline-prep-sort="transfers"`, `data-pipeline-plan-tip-trigger`,
+		"Stock elsewhere / inbound",
 		`data-pipeline-filter="preparation"`, "Module", "Factory", "Station X", "Station Y",
 		"pilot · division 2", "processed stock", "scrap",
 		"location unknown", "Unbound Site", "active, ready", "2026-12-21 10:00 UTC",
-		"Earlier Job", `href="/industry/pipelines/?job=4&amp;view=preparation"`,
+		"from Factory", "0 / 5", "Inbound · 5",
 	} {
 		if !strings.Contains(prep, want) {
 			t.Fatalf("preparation template missing %q", want)
 		}
 	}
-	for _, gone := range []string{"#55", "#56", "installer 7", "installer 8", "job #4", "pilot 1", `<h4 class="pipeline-sub-head">Transfers</h4>`, `<h4 class="pipeline-sub-head">Future deliveries</h4>`} {
+	for _, gone := range []string{"#55", "#56", "installer 7", "installer 8", "job #4", "pilot 1", `<h4 class="pipeline-sub-head">Transfers</h4>`, `<h4 class="pipeline-sub-head">Future deliveries</h4>`, "Earlier jobs", "Earlier Job", `href="/industry/pipelines/?job=4&amp;view=preparation"`, "pipeline-prep-item"} {
 		if strings.Contains(prep, gone) {
 			t.Fatalf("preparation template still renders legacy detail %q", gone)
 		}
