@@ -374,26 +374,6 @@ type step6Purchase struct {
 	Name, Quantity, Science, PerAttempt, Average, Unit, Total string
 }
 
-func step6Cells(rowHTML string) []string {
-	var out []string
-	for {
-		_, after, ok := strings.Cut(rowHTML, "<td")
-		if !ok {
-			return out
-		}
-		_, cell, ok := strings.Cut(after, ">")
-		if !ok {
-			return out
-		}
-		content, rest, ok := strings.Cut(cell, "</td>")
-		if !ok {
-			return out
-		}
-		out = append(out, step3Text(content))
-		rowHTML = rest
-	}
-}
-
 var (
 	step6PurchaseNum      = regexp.MustCompile(`(?s)<span class="pipeline-purchase-num[^"]*"[^>]*>(.*?)</span>`)
 	step6PurchaseEstimate = regexp.MustCompile(`(?s)<p class="pipeline-purchase-estimate">(.*?)</p>`)

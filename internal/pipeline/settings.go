@@ -55,18 +55,6 @@ func normalizeReactionChoices(choices []ReactionChoice) []ReactionChoice {
 	return out
 }
 
-func validateReactionRoutes(routes []ReactionChoice) error {
-	seen := make(map[int64]bool, len(routes))
-	for _, route := range routes {
-		if route.ProductID <= 0 || route.NormalFormula <= 0 || route.RawFormula <= 0 ||
-			route.NormalFormula == route.RawFormula || seen[route.ProductID] {
-			return fmt.Errorf("invalid reaction route")
-		}
-		seen[route.ProductID] = true
-	}
-	return nil
-}
-
 func loadReactionChoices(ctx context.Context, q settingsQuerier, userID int64) ([]ReactionChoice, error) {
 	if userID <= 0 {
 		return nil, ErrNotFound

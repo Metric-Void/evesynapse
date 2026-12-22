@@ -439,19 +439,6 @@ type jobMaterial struct {
 	unitAtTime        float64
 }
 
-// jobRecipe derives a validated job's inputs and output units from the SDE.
-func (app *Application) jobRecipe(ctx context.Context, j esi.IndustryJob, me int64, bonus float64) ([]jobMaterial, int64, error) {
-	recipe, ok, err := app.deliveredJobRecipe(ctx, j)
-	if err != nil {
-		return nil, 0, err
-	}
-	if !ok {
-		return nil, 0, pgx.ErrNoRows
-	}
-	mats, units := recipe.materials(j, me, bonus)
-	return mats, units, nil
-}
-
 // priceJob fills a landing job's values: output and materials at the
 // house prices now (v1's industry line, which also prices the output
 // lot), inputs at the estimated value's close on the install day in
@@ -823,23 +810,6 @@ func (app *Application) refreshIndustryRecipeValues(ctx context.Context, regionI
 	if err := app.queries.ApplyIndustryRecipeValues(ctx, db.ApplyIndustryRecipeValuesParams{RegionID: regionID}); err != nil {
 		logging.Errorf("worker: industry today's figures for %s: %v", marketRegionLabel(regionID), err)
 	}
-}
-
-// inventionRecipe derives an invention job's inputs and output from
-// the SDE's invention rows: every attempt takes its datacores, and
-// each success makes one T2 blueprint copy of the SDE's runs, so the
-// output is copy runs (what a T2 build spends). Its product, a copy,
-// has no market price: the job never stands as stock.
-func (app *Application) inventionRecipe(ctx context.Context, j esi.IndustryJob) ([]jobMaterial, int64, error) {
-	recipe, ok, err := app.deliveredJobRecipe(ctx, j)
-	if err != nil {
-		return nil, 0, err
-	}
-	if !ok {
-		return nil, 0, pgx.ErrNoRows
-	}
-	mats, units := recipe.materials(j, 0, 0)
-	return mats, units, nil
 }
 
 // landContractSales stores the lines of the character's completed item

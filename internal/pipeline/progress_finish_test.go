@@ -218,7 +218,6 @@ func TestFinishStockStepsRecognisesLegacyQuantityMarks(t *testing.T) {
 	if !result.Changed || result.Finished != 1 || result.AlreadyFinished != 0 {
 		t.Fatalf("reset legacy finish result = %+v", result)
 	}
-	revision = progressTestQueueRevision(t, s, userID)
 	marks = progressTestMarks(t, s, userID, jobID)
 	canonicalFirst, ok := progressTestFind(marks, first.StepKey, "step", first.Signature)
 	if !ok || canonicalFirst.Status != "finished" || canonicalFirst.StartedAt != nil ||

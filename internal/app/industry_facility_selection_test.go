@@ -544,7 +544,7 @@ func TestIndustryServiceSecurityClassAndWhBand(t *testing.T) {
 	// Supercapital shipyard: disallowInEmpireSpace blocks high and low, but
 	// null and wormhole remain valid (and only Sotiyo fits it).
 	for band, want := range map[string]bool{"high": false, "low": false, "null": true, "wh": false, "wormhole": false} {
-		hull, services, err = industryfac.ServiceFitFacts(ctx, tx, industryfac.SotiyoTypeID, []int64{35877}, band)
+		_, services, err = industryfac.ServiceFitFacts(ctx, tx, industryfac.SotiyoTypeID, []int64{35877}, band)
 		if err != nil || len(services) != 1 || services[0].SecurityAllowed == nil || *services[0].SecurityAllowed != want {
 			t.Fatalf("%s supercapital security allowed=%v want %v: %+v %v", band, services, want, services, err)
 		}

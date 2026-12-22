@@ -1343,6 +1343,21 @@ func parseHangarBatchFieldName(raw string) (string, int64, string, bool) {
 	return "", 0, "", false
 }
 
+// hangarBatchFormError is an internal validation error for a batch hangar
+// form post. Error() stays lower-case and unpunctuated; display() restores the
+// sentence shown at the HTTP boundary.
+type hangarBatchFormError string
+
+func (e hangarBatchFormError) Error() string { return string(e) }
+
+func (e hangarBatchFormError) display() string {
+	text := string(e)
+	if text == "" {
+		return text
+	}
+	return strings.ToUpper(text[:1]) + text[1:] + "."
+}
+
 // parseHangarBatchPostForm reads the owner-scoped fields of an atomic batch
 // save. Explicit source markers (kind.ID.assets / kind.ID.jobs, or the
 // kind.ID.source alias) decide which owner/source sides are changed; all other
@@ -1351,7 +1366,7 @@ func parseHangarBatchFieldName(raw string) (string, int64, string, bool) {
 func parseHangarBatchPostForm(form url.Values) (int64, []*hangarBatchOwner, error) {
 	revision := positive(form.Get("revision"))
 	if revision == 0 {
-		return 0, nil, errors.New("Invalid batch revision.")
+		return 0, nil, hangarBatchFormError("invalid batch revision")
 	}
 	byKey := map[hangarOwnerKey]*hangarBatchOwner{}
 	keys := make([]string, 0, len(form))
@@ -1370,7 +1385,7 @@ func parseHangarBatchPostForm(form url.Values) (int64, []*hangarBatchOwner, erro
 		}
 		kind, id, field, ok := parseHangarBatchFieldName(raw)
 		if !ok {
-			return 0, nil, errors.New("Invalid batch field.")
+			return 0, nil, hangarBatchFormError("invalid batch field")
 		}
 		key := hangarOwnerKey{kind: kind, id: id}
 		owner := byKey[key]
@@ -1391,7 +1406,7 @@ func parseHangarBatchPostForm(form url.Values) (int64, []*hangarBatchOwner, erro
 				case "jobs":
 					owner.jobs = true
 				default:
-					return 0, nil, errors.New("Invalid batch source.")
+					return 0, nil, hangarBatchFormError("invalid batch source")
 				}
 			}
 		case "clear":
@@ -1416,32 +1431,32 @@ func parseHangarBatchPostForm(form url.Values) (int64, []*hangarBatchOwner, erro
 	})
 	for _, owner := range owners {
 		if owner.clearAssets && !owner.assets {
-			return 0, nil, errors.New("Missing assets source marker.")
+			return 0, nil, hangarBatchFormError("missing assets source marker")
 		}
 		if owner.clearJobs && !owner.jobs {
-			return 0, nil, errors.New("Missing jobs source marker.")
+			return 0, nil, hangarBatchFormError("missing jobs source marker")
 		}
 		if owner.clear {
 			if !owner.assets && !owner.jobs {
-				return 0, nil, errors.New("Missing source marker.")
+				return 0, nil, hangarBatchFormError("missing source marker")
 			}
 			if owner.assets && owner.jobs {
-				return 0, nil, errors.New("Ambiguous batch clear.")
+				return 0, nil, hangarBatchFormError("ambiguous batch clear")
 			}
 		}
 		if _, ok := owner.values["cell"]; ok && !owner.assets {
-			return 0, nil, errors.New("Missing assets source marker.")
+			return 0, nil, hangarBatchFormError("missing assets source marker")
 		}
 		for _, field := range []string{"installer", "visible_job", "included_job"} {
 			if _, ok := owner.values[field]; ok && !owner.jobs {
-				return 0, nil, errors.New("Missing jobs source marker.")
+				return 0, nil, hangarBatchFormError("missing jobs source marker")
 			}
 		}
 		if _, ok := owner.values["visible_node"]; ok && !owner.assets && !owner.jobs {
-			return 0, nil, errors.New("Missing source marker.")
+			return 0, nil, hangarBatchFormError("missing source marker")
 		}
 		if _, ok := owner.values["included_node"]; ok && !owner.assets && !owner.jobs {
-			return 0, nil, errors.New("Missing source marker.")
+			return 0, nil, hangarBatchFormError("missing source marker")
 		}
 	}
 	return revision, owners, nil
@@ -1456,7 +1471,12 @@ func (p page) saveHangarsBatch(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), p.UserID(r.Context())
 	revision, owners, err := parseHangarBatchPostForm(r.PostForm)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		var formErr hangarBatchFormError
+		if errors.As(err, &formErr) {
+			http.Error(w, formErr.display(), http.StatusBadRequest)
+		} else {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
 		return
 	}
 	var changes []pipeline.SourceRuleChange

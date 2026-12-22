@@ -151,7 +151,7 @@ func step10CreateJobs(t *testing.T, app *Application, ownerID int64) (int64, int
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev, jobs, err := store.List(ctx, ownerID)
+	rev, _, err = store.List(ctx, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func step10CreateJobs(t *testing.T, app *Application, ownerID int64) (int64, int
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev, jobs, err = store.List(ctx, ownerID)
+	rev, jobs, err := store.List(ctx, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,20 +461,6 @@ func step10TableWithClass(t *testing.T, fragment, class string) step10Table {
 func step10NormalizeHeader(text string) string {
 	text = strings.ToLower(strings.TrimSpace(text))
 	return strings.Join(strings.Fields(text), " ")
-}
-
-func step10Column(t *testing.T, headers []string, candidates ...string) int {
-	t.Helper()
-	for _, candidate := range candidates {
-		want := strings.ToLower(candidate)
-		for i, header := range headers {
-			if step10NormalizeHeader(header) == want {
-				return i
-			}
-		}
-	}
-	t.Fatalf("none of headers %v in %v", candidates, headers)
-	return -1
 }
 
 func step10RowText(row []string) string { return strings.Join(row, " | ") }
@@ -883,56 +869,6 @@ func step10MultibuyLines(t *testing.T, body string) []string {
 		}
 	}
 	return out
-}
-
-func step10PrepTable(t *testing.T, body, heading string) step10Table {
-	t.Helper()
-	panel := step10Panel(t, body, "preparation")
-	marker := fmt.Sprintf(`>%s</h4>`, heading)
-	_, rest, ok := strings.Cut(panel, marker)
-	if !ok {
-		return step10Table{}
-	}
-	start := strings.Index(rest, "<table")
-	if start < 0 {
-		return step10Table{}
-	}
-	end := strings.Index(rest[start:], "</table>")
-	if end < 0 {
-		t.Fatalf("unterminated Preparation table after %q", heading)
-	}
-	return step10ParseTable(rest[start : start+end])
-}
-
-func step10PrepRows(t *testing.T, body, heading string) []map[string]string {
-	t.Helper()
-	table := step10PrepTable(t, body, heading)
-	if len(table.Headers) == 0 {
-		return nil
-	}
-	var out []map[string]string
-	for _, row := range table.Rows {
-		if len(row) != len(table.Headers) {
-			t.Fatalf("Preparation %s row cells=%d headers=%d: %s", heading, len(row), len(table.Headers), step10RowText(row))
-		}
-		mapped := map[string]string{}
-		for i, header := range table.Headers {
-			mapped[step10NormalizeHeader(header)] = row[i]
-		}
-		out = append(out, mapped)
-	}
-	return out
-}
-
-func step10PrepValue(t *testing.T, row map[string]string, candidates ...string) string {
-	t.Helper()
-	for _, candidate := range candidates {
-		if value, ok := row[strings.ToLower(candidate)]; ok {
-			return value
-		}
-	}
-	t.Fatalf("Preparation value %v missing from %v", candidates, row)
-	return ""
 }
 
 type step10PrepSiteRow struct {

@@ -839,7 +839,7 @@ func pilotDurationText(seconds int64, known bool) string {
 }
 
 func pilotFormatSlots(remaining [3]int, primary int) string {
-	order := [3]int{primary, pilotSlotManufacturing, pilotSlotResearch}
+	var order [3]int
 	if primary == pilotSlotReactions {
 		order = [3]int{pilotSlotReactions, pilotSlotManufacturing, pilotSlotResearch}
 	} else if primary == pilotSlotManufacturing {

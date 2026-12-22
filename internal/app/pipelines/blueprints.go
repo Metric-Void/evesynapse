@@ -415,7 +415,7 @@ func (p page) searchDefaultsJSON(w http.ResponseWriter, r *http.Request) {
 		origins := make([]defaultSearchOrigin, 0)
 		if match.Kind == "blueprint" && match.Inventable {
 			for _, origin := range originsByRecipe[match.RecipeID] {
-				origins = append(origins, defaultSearchOrigin{ID: origin.ID, Name: origin.Name, CanCopy: origin.CanCopy})
+				origins = append(origins, defaultSearchOrigin(origin))
 			}
 		}
 		token, saved := savedTokens[defaultRuleKey(match.Kind, match.RecipeID)]

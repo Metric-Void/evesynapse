@@ -154,19 +154,6 @@ func validateRawReactionFormula(entry ReactionCatalogEntry, record rawReactionFo
 	return validateRecipeDuration("reaction", record.BaseSeconds, pair.RawProductID, pair.RawFormula)
 }
 
-// planRouteDefault applies the copied blueprint settings for the actual route.
-// An unrefined route uses the raw formula's copied default when present and
-// otherwise inherits the normal formula's copied settings.
-func planRouteDefault(defaults map[string]BlueprintDefault, route Route, raw *UnrefinedRecipe) (BlueprintDefault, bool) {
-	if raw != nil {
-		if d, ok := defaults[defaultKey("reaction", raw.Entry.Pair.RawFormula)]; ok {
-			return d, true
-		}
-	}
-	d, ok := defaults[defaultKey(route.Kind, route.RecipeID)]
-	return d, ok
-}
-
 // planRouteSiteRoute resolves facility eligibility and factors for the actual
 // recipe being run. An unrefined route runs its raw formula producing the raw
 // intermediate, not the logical normal formula.

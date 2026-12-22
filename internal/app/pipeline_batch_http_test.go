@@ -537,7 +537,7 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 	form.Set("line_action", "finish")
 	step3Send(t, app, cookie, form, http.StatusSeeOther)
 	plan = step4HTTPGet(t, app, cookie, planPath)
-	rows = pipelineBatchCheckStepRows(t, plan, layout330, map[string]struct {
+	pipelineBatchCheckStepRows(t, plan, layout330, map[string]struct {
 		split           string
 		output, seconds int64
 		status          string
@@ -567,7 +567,7 @@ func TestPipelineBatchHTTPPlanSummariesAndMarks(t *testing.T) {
 	}
 	step3Send(t, app, cookie, slotForm, http.StatusBadRequest)
 	plan = step4HTTPGet(t, app, cookie, planPath)
-	rows = pipelineBatchCheckStepRows(t, plan, layout330, map[string]struct {
+	pipelineBatchCheckStepRows(t, plan, layout330, map[string]struct {
 		split           string
 		output, seconds int64
 		status          string

@@ -95,14 +95,6 @@ func loadUserBlueprintDefaults(ctx context.Context, tx pgx.Tx, userID int64) ([]
 	return defaults, rows.Err()
 }
 
-func parseBlueprintDefaults(raw []byte) ([]BlueprintDefault, error) {
-	snapshot, err := parseCopiedDefaults(raw)
-	if err != nil {
-		return nil, err
-	}
-	return snapshot.Blueprints, nil
-}
-
 func copiedDefaultOrigin(defaults []BlueprintDefault, kind string, recipeID int64) int64 {
 	for _, d := range defaults {
 		if d.RecipeKind == kind && d.RecipeID == recipeID && d.OriginID != nil {
@@ -205,11 +197,6 @@ func validateScienceModeForRecipe(ctx context.Context, tx pgx.Tx, kind string, r
 	return nil
 }
 
-func validateTargetScienceModes(ctx context.Context, tx pgx.Tx, targets []Target, defaults []BlueprintDefault) error {
-	return validateTargetScienceModesSnapshot(ctx, tx, 0, targets,
-		copiedDefaultsSnapshot{Blueprints: defaults})
-}
-
 func validateTargetScienceModesSnapshot(ctx context.Context, tx pgx.Tx, userID int64, targets []Target,
 	snapshot copiedDefaultsSnapshot) error {
 	for _, target := range targets {
@@ -234,22 +221,6 @@ func validateTargetScienceModesSnapshot(ctx context.Context, tx pgx.Tx, userID i
 		}
 	}
 	return nil
-}
-
-func marshalBlueprintDefaults(defaults []BlueprintDefault) (json.RawMessage, error) {
-	return marshalCopiedDefaults(copiedDefaultsSnapshot{Blueprints: defaults})
-}
-
-func copyBlueprintDefaults(ctx context.Context, tx pgx.Tx, userID int64) (json.RawMessage, error) {
-	// Include intermediate settings too: make/buy choices can expose their
-	// recipes after this job is created, and must not silently use new defaults.
-	// Reaction routes and scrap yield are global account settings, not part of
-	// the job snapshot, so they are never copied here.
-	snapshot, err := loadUserCopiedDefaults(ctx, tx, userID)
-	if err != nil {
-		return nil, err
-	}
-	return marshalCopiedDefaults(snapshot)
 }
 
 type Job struct {

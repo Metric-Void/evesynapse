@@ -656,20 +656,12 @@ func profitInventionFees(layout pipeline.Layout, data profitData, issues *profit
 	return fees, complete
 }
 
-func loadProfitView(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout) (profitView, error) {
-	return loadProfitViewWithInvention(ctx, tx, userID, layout, nil)
-}
-
 func loadProfitViewWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitView, error) {
 	data, err := loadProfitDataWithInvention(ctx, tx, userID, layout, invention)
 	if err != nil {
 		return profitView{}, err
 	}
 	return calculateProfit(layout, data), nil
-}
-
-func loadProfitData(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout) (profitData, error) {
-	return loadProfitDataWithInvention(ctx, tx, userID, layout, nil)
 }
 
 func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitData, error) {

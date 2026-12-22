@@ -421,7 +421,6 @@ func TestPipelineProgressActionsIsolationEditAndMerge(t *testing.T) {
 	if err := s.SetStepState(ctx, owner.ID, rev, jobID, newStep.StepKey, newStep.Signature, "start"); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	marks = readPipelineProgress(t, app, owner.ID)[jobID]
 	if len(marks) != 3 {
 		t.Fatalf("edited progress rows = %d, want 3: %+v", len(marks), marks)

@@ -179,10 +179,9 @@ type perfUserFixture struct {
 	handler     http.Handler
 }
 
-// perfEnv owns the disposable server, the traced application and all seeded
-// fixture accounts used by the benchmark sub-runs.
+// perfEnv owns the traced application and all seeded fixture accounts used
+// by the benchmark sub-runs.
 type perfEnv struct {
-	server    *embeddedpostgres.EmbeddedPostgres
 	app       *Application
 	tracer    *perfQueryTracer
 	transport *countingTransport

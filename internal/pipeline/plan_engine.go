@@ -772,11 +772,6 @@ func unrefinedLineOutputs(raw *UnrefinedRecipe, perLineRuns []int64, batch Unref
 	return outputs, nil
 }
 
-func unrefinedInputTotals(cfg planConfig, perLineRuns []int64) (map[int64]int64, error) {
-	totals, _, err := unrefinedInputTotalsAndLines(cfg, perLineRuns)
-	return totals, err
-}
-
 func unrefinedInputTotalsAndLines(cfg planConfig, perLineRuns []int64) (map[int64]int64, map[int64][]int64, error) {
 	totals := make(map[int64]int64, len(cfg.Recipe.Inputs))
 	lines := make(map[int64][]int64, len(cfg.Recipe.Inputs))

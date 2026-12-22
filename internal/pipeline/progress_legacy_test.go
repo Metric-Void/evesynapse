@@ -240,7 +240,6 @@ func TestLegacyQuantityStepMarksSurviveReadsActionsAndReset(t *testing.T) {
 	if err := s.SetStepState(ctx, owner, rev, jobID, root.StepKey, root.Signature+";runs_total=1", "finish"); err != nil {
 		t.Fatalf("legacy posted signature action: %v", err)
 	}
-	rev++
 	marks = progressTestMarks(t, s, owner, jobID)
 	if len(marks) != 6 {
 		t.Fatalf("legacy posted action duplicated rows: %+v", marks)

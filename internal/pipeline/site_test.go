@@ -233,7 +233,6 @@ func TestSetProductSiteUpdatesTargetsAndPreservesIntermediateOverride(t *testing
 	if err := s.SetProductSite(ctx, owner, rev, jobID, 93001, 0); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	if found, facility, gotME, gotTE, gotMax, science := siteTestOverrideRow(t, pool, jobID, 93001); !found ||
 		facility == nil || *facility != 0 || gotME == nil || *gotME != me ||
 		gotTE == nil || *gotTE != te || gotMax == nil || *gotMax != maxRuns || science != "existing" {

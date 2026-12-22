@@ -41,7 +41,7 @@ func TestStep11QueueProjectionInvariantsSupplyConservationAndNoProgressMutation(
 		t.Fatalf("seed progress mark: %v", err)
 	}
 	rev = projectionRevision(t, s, userID)
-	beforeRevision, beforeJobs, err := s.List(ctx, userID)
+	_, beforeJobs, err := s.List(ctx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestStep11QueueProjectionInvariantsSupplyConservationAndNoProgressMutation(
 	if len(beforeProgress[jobA]) != 1 {
 		t.Fatalf("seed progress missing: %+v", beforeProgress)
 	}
-	beforeRevision = rev
+	beforeRevision := rev
 
 	supply := []SupplyLot{
 		{TypeID: 100, LocationID: 1000, Kind: Hangar, Quantity: 250, OwnerKind: "character", OwnerID: 77, SiteID: 1000, HangarID: 1001,

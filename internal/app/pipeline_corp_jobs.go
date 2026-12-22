@@ -951,10 +951,6 @@ type pipelinePendingLot struct {
 	quantity int64
 }
 
-func (app *Application) fillPipelineProductionLots(ctx context.Context, userID int64, snapshot *pipelineJobSnapshot) error {
-	return app.fillPipelineProductionLotsWithAssets(ctx, userID, snapshot, nil)
-}
-
 func (app *Application) fillPipelineProductionLotsWithAssets(ctx context.Context, userID int64, snapshot *pipelineJobSnapshot, requestAssets *pipelineRequestAssets) error {
 	var jobs []esi.IndustryJob
 	for _, selected := range snapshot.Jobs {

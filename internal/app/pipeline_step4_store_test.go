@@ -211,7 +211,6 @@ func TestPipelineStep4NoteAndTargets(t *testing.T) {
 	if err := s.SetJobNote(ctx, user.ID, rev, progressJob, "Job note beside line notes"); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	tx, err := app.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -255,47 +255,6 @@ func step11ParseConsumerQuantities(t *testing.T, tooltip string) []struct {
 	return out
 }
 
-func step11PrepItemBlock(t *testing.T, body, name string) string {
-	t.Helper()
-	panel := step10Panel(t, body, "preparation")
-	rest := panel
-	for {
-		_, after, ok := strings.Cut(rest, `<details class="pipeline-prep-item"`)
-		if !ok {
-			t.Fatalf("Preparation item %q missing", name)
-		}
-		end := strings.Index(after, "</details>")
-		if end < 0 {
-			t.Fatal("unterminated Preparation item")
-		}
-		block := `<details class="pipeline-prep-item"` + after[:end+len("</details>")]
-		rest = after[end+len("</details>"):]
-		if _, summary, ok := strings.Cut(block, "<summary>"); ok {
-			itemName := ""
-			if _, span, ok := strings.Cut(summary, `<span class="pipeline-line-name">`); ok {
-				raw, _, _ := strings.Cut(span, "</span>")
-				itemName = strings.TrimSpace(step3Text(raw))
-			}
-			if itemName == name {
-				return block
-			}
-		}
-	}
-}
-
-func step11PrepSummary(t *testing.T, block string) string {
-	t.Helper()
-	_, after, ok := strings.Cut(block, "<summary>")
-	if !ok {
-		t.Fatalf("Preparation item summary missing: %s", block)
-	}
-	summary, _, ok := strings.Cut(after, "</summary>")
-	if !ok {
-		t.Fatalf("Preparation item summary unterminated: %s", block)
-	}
-	return step3Text(summary)
-}
-
 func step11PrepRowsForItem(t *testing.T, body, item string) []step10PrepSiteRow {
 	t.Helper()
 	var out []step10PrepSiteRow

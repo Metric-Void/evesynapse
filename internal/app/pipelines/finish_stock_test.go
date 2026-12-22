@@ -253,7 +253,6 @@ func TestFinishStockGroupRecognisesLegacyQuantityFinishedMarks(t *testing.T) {
 	if !strings.Contains(notice, "Finished 1 step") {
 		t.Fatalf("post-reset legacy finish notice = %q", notice)
 	}
-	revision = pipelineQueueRevision(t, s, userID)
 	marks = finishStepMarks(t, s, userID, jobID)
 	var canonical pipeline.Progress
 	foundCanonical := false

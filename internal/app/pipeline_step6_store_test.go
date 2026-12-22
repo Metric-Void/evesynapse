@@ -347,7 +347,6 @@ func TestPipelineStep6OverrideScienceModesAndReset(t *testing.T) {
 	if err := s.SetOverride(ctx, user.ID, rev, jobID, pipeline.Override{ProductID: 93001}); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	if got := step6ReadOverrides(t, app, user.ID, jobID); len(got) != 0 {
 		t.Fatalf("all-blank science override kept row: %+v", got)
 	}

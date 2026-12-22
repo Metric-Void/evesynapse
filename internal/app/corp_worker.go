@@ -874,16 +874,6 @@ func (app *Application) loadAuthorizedCorpRigSnapshotPair(ctx context.Context, q
 	return structures, assets, true
 }
 
-// loadAuthorizedCorpSnapshot decodes one authorized corporation snapshot
-// for exact observation use. Kept for callers that need a single half.
-func (app *Application) loadAuthorizedCorpSnapshot(ctx context.Context, ch db.Character, corpID int64, kind string, out any) bool {
-	src, ok := app.loadAuthorizedCorpRigSnapshot(ctx, app.pool, ch, corpID, kind)
-	if !ok {
-		return false
-	}
-	return json.Unmarshal([]byte(src.Payload), out) == nil
-}
-
 func corpRigSourceStamp(structures, assets time.Time) time.Time {
 	if assets.After(structures) {
 		return assets

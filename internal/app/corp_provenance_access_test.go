@@ -163,7 +163,7 @@ func provJobsBody(ids ...int64) string {
 func provSeedChar(t *testing.T, app *Application, q *db.Queries, userID, charID, corpID int64, roles, scopes string) db.Character {
 	t.Helper()
 	ctx := context.Background()
-	ch := seedCharacter(t, q, userID, charID, fmt.Sprintf("Pilot %d", charID))
+	seedCharacter(t, q, userID, charID, fmt.Sprintf("Pilot %d", charID))
 	if _, err := app.pool.Exec(ctx, `UPDATE characters SET scopes=$1 WHERE character_id=$2`, scopes, charID); err != nil {
 		t.Fatal(err)
 	}

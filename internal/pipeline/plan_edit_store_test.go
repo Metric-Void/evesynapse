@@ -296,7 +296,6 @@ func TestEditPlanStepIntermediateDefaultsSplitAndOverrides(t *testing.T) {
 	if err := s.EditPlanStep(ctx, owner, rev, jobID, PlanStepEdit{ProductID: 92002, TargetID: 0, Reset: true}); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	override, ok = planEditReadOverride(t, pool, jobID, 92002)
 	if !ok || override.ME != nil || override.TE != nil || override.MaxRuns != nil ||
 		override.Facility == nil || *override.Facility != facility || override.Decryptor == nil ||
@@ -431,7 +430,6 @@ func TestEditPlanStepTargetKeepsTotalOutputAndEfficiency(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rev++
 	layout = planEditLayout(t, s, owner, inventedJob)
 	step = planEditStep(t, layout, 92003, true)
 	if step.ME != 5 || step.MESource != "target" || step.TE != 6 || step.TESource != "target" ||
