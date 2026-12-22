@@ -268,7 +268,7 @@ func TestPipelineAssetOptionsCorporateMatrixAndSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	mapping, err := q.GetCharacterCorporation(ctx, ch.CharacterID)
 	if err != nil {
 		t.Fatal(err)
