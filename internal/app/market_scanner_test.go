@@ -132,8 +132,9 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 	}
 	// Spreads are priced best buy to best sell, net of broker
 	// fees and sales tax at perfect rates: type 34's prices
-	// give a 136.7% net spread, profit 5.52*20=110.45.
-	// Type 35: 5.2% net spread, profit 4.73*5=23.62.
+	// give a 136.7% net spread, profit 5.5225*20=110.45.
+	// Type 35: 5.2% net spread, profit 4.725*5=23.625,
+	// displayed as 23.63.
 	// Type 36: no buy side -- never a row. Every listed seed
 	// carries enough orders a side to pass the depth gate.
 	for _, seed := range []db.UpsertMarketStationStatParams{
@@ -175,8 +176,8 @@ func TestScannerMathFiltersSortAndCap(t *testing.T) {
 	if view.Rows[0].TypeID != 34 || view.Rows[0].SpreadPct != "136.7%" || view.Rows[0].DailyVolume != "20" || view.Rows[0].DailyProfit != esi.FormatISK(110.45) {
 		t.Fatalf("top scanner row: %+v, want type 34, 136.7%% spread, 20/day, %s profit", view.Rows[0], esi.FormatISK(110.45))
 	}
-	if view.Rows[1].TypeID != 35 || view.Rows[1].DailyProfit != esi.FormatISK(23.62) {
-		t.Fatalf("second scanner row: %+v, want type 35 at %s profit", view.Rows[1], esi.FormatISK(23.62))
+	if view.Rows[1].TypeID != 35 || view.Rows[1].DailyProfit != esi.FormatISK(23.625) {
+		t.Fatalf("second scanner row: %+v, want type 35 at %s profit", view.Rows[1], esi.FormatISK(23.625))
 	}
 	if view.Rows[0].Station.Name != "Jita 4 - Moon 4 - Caldari Navy Assembly Plant" || view.Rows[0].Station.StationID != stationA {
 		t.Fatalf("scanner station: %+v, want the seeded Jita station linked", view.Rows[0].Station)
