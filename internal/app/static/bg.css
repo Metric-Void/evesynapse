@@ -389,6 +389,15 @@ html.js body > .switcher-menu.flyout.is-open {
   html.js body > .switcher-menu.flyout { transition: none; }
 }
 
+/* The Repro Watcher's regional order book is built by app.js and
+   appended to the body, so its fixed placement answers to the
+   viewport instead of the page's size container. The raised layer
+   lives here with the other hoisted overlays. */
+body > .rw-book {
+  position: fixed;
+  z-index: 1200;
+}
+
 /* My Loadouts: the training-plan action is a skill-book glyph,
    not a text link, so a card's actions row stays one line for
    both fit sources. */
