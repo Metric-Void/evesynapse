@@ -121,9 +121,6 @@ const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 // path through schemaBaselineVersion and then apply any newer steps;
 // existing databases skip the baseline and replay only missing steps.
 func migrateSchema(ctx context.Context, conn *sql.DB) error {
-	if _, err := conn.ExecContext(ctx, schemaMigrationsDDL); err != nil {
-		return fmt.Errorf("schema: create schema_migrations: %w", err)
-	}
 	if err := prepareSchema(ctx, conn); err != nil {
 		return fmt.Errorf("schema bootstrap: %w", err)
 	}
@@ -179,6 +176,11 @@ func prepareSchema(ctx context.Context, conn *sql.DB) error {
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(1165387091)`); err != nil {
 		return err
+	}
+	// Create the ledger under the lock: concurrent first starts must
+	// not race CREATE TABLE IF NOT EXISTS in the system catalogs.
+	if _, err := tx.ExecContext(ctx, schemaMigrationsDDL); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	var recorded int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&recorded); err != nil {

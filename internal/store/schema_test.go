@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 
 	"evesynapse/internal/pgtest"
@@ -70,6 +71,48 @@ func TestSchemaStepsRecordedOnce(t *testing.T) {
 		pool.Close()
 		if got != want {
 			t.Fatalf("open %d: %d steps recorded, want %d", pass, got, want)
+		}
+	}
+}
+
+// TestSchemaConcurrentFreshStart: two processes booting on the same
+// empty database at once must both succeed. The ledger is created
+// under the migration lock, so CREATE TABLE IF NOT EXISTS cannot race
+// in the system catalogs.
+func TestSchemaConcurrentFreshStart(t *testing.T) {
+	ctx := context.Background()
+	want := len(schemaSteps())
+	for attempt := 0; attempt < 4; attempt++ {
+		dsn := pgtest.FreshDSN(t)
+		start := make(chan struct{})
+		type result struct {
+			count int
+			err   error
+		}
+		results := make([]result, 2)
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Go(func() {
+				<-start
+				conn, pool, err := Open(ctx, dsn)
+				if err != nil {
+					results[i].err = err
+					return
+				}
+				results[i].err = conn.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&results[i].count)
+				pool.Close()
+				conn.Close()
+			})
+		}
+		close(start)
+		wg.Wait()
+		for i, r := range results {
+			if r.err != nil {
+				t.Fatalf("attempt %d: concurrent fresh Open %d: %v", attempt, i, r.err)
+			}
+			if r.count != want {
+				t.Fatalf("attempt %d: handle %d recorded %d steps, want %d", attempt, i, r.count, want)
+			}
 		}
 	}
 }
