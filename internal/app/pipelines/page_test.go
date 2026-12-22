@@ -98,6 +98,109 @@ func TestMoveJobTopBottomBoundaries(t *testing.T) {
 	}
 }
 
+func TestReorderJobAtPositionMovesBothDirectionsAndRejectsInvalid(t *testing.T) {
+	id := func(ns ...int64) []int64 { return append([]int64(nil), ns...) }
+	cases := []struct {
+		name     string
+		ids      []int64
+		id       int64
+		position int
+		want     []int64
+	}{
+		{"down to last", id(1, 2, 3, 4), 1, 4, id(2, 3, 4, 1)},
+		{"down to middle", id(1, 2, 3, 4), 1, 3, id(2, 3, 1, 4)},
+		{"up to first", id(1, 2, 3, 4), 4, 1, id(4, 1, 2, 3)},
+		{"up to middle", id(1, 2, 3, 4), 4, 2, id(1, 4, 2, 3)},
+		{"same position", id(1, 2, 3), 2, 2, id(1, 2, 3)},
+		{"single job", id(7), 7, 1, id(7)},
+	}
+	for _, tc := range cases {
+		got := append([]int64(nil), tc.ids...)
+		if err := reorderJobAtPosition(got, tc.id, tc.position, 5, 5); err != nil || !equalIDs(got, tc.want) {
+			t.Fatalf("%s: reorderJobAtPosition(%v,%d,%d) = %v, %v want %v", tc.name, tc.ids, tc.id, tc.position, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		ids      []int64
+		id       int64
+		position int
+		current  int64
+		expected int64
+		want     error
+	}{
+		{"stale", id(1, 2, 3), 1, 2, 2, 1, pipeline.ErrConflict},
+		{"saved or foreign", id(1, 2, 3), 9, 2, 1, 1, pipeline.ErrNotFound},
+		{"zero position", id(1, 2, 3), 1, 0, 1, 1, nil},
+		{"past end", id(1, 2, 3), 1, 4, 1, 1, nil},
+		{"negative position", id(1, 2, 3), 1, -1, 1, 1, nil},
+		{"empty queue", nil, 1, 1, 1, 1, pipeline.ErrNotFound},
+	} {
+		got := append([]int64(nil), tc.ids...)
+		err := reorderJobAtPosition(got, tc.id, tc.position, tc.current, tc.expected)
+		if tc.want != nil {
+			if !errors.Is(err, tc.want) || !equalIDs(got, tc.ids) {
+				t.Fatalf("%s: err=%v ids=%v want %v unchanged %v", tc.name, err, got, tc.want, tc.ids)
+			}
+			continue
+		}
+		if err == nil || !equalIDs(got, tc.ids) {
+			t.Fatalf("%s: err=%v ids=%v, want error and unchanged %v", tc.name, err, got, tc.ids)
+		}
+	}
+}
+
+func TestParseReorderPositionIsStrictSinglePositive(t *testing.T) {
+	position, err := parseReorderPosition(formValues("position", "3"))
+	if err != nil || position != 3 {
+		t.Fatalf("parse position = %d %v", position, err)
+	}
+	for _, values := range []map[string][]string{
+		formValues(),
+		formValues("position", ""),
+		formValues("position", "0"),
+		formValues("position", "-1"),
+		formValues("position", "abc"),
+		formValues("position", " 2"),
+		formValues("position", "2 "),
+		formValues("position", "+2"),
+		formValues("position", "02"),
+		formValues("position", "1", "position", "2"),
+		formValues("position", "9223372036854775808"),
+	} {
+		if position, err := parseReorderPosition(values); err == nil {
+			t.Fatalf("parseReorderPosition(%v) accepted %d", values, position)
+		}
+	}
+}
+
+func TestParseSelectedIDOptionalAndStrict(t *testing.T) {
+	for _, values := range []map[string][]string{
+		formValues(),
+		formValues("selected_id", ""),
+		formValues("selected_id", "0"),
+	} {
+		if selected, err := parseSelectedID(values); err != nil || selected != 0 {
+			t.Fatalf("parseSelectedID(%v) = %d %v, want 0 nil", values, selected, err)
+		}
+	}
+	if selected, err := parseSelectedID(formValues("selected_id", "42")); err != nil || selected != 42 {
+		t.Fatalf("parseSelectedID(42) = %d %v", selected, err)
+	}
+	for _, values := range []map[string][]string{
+		formValues("selected_id", "-1"),
+		formValues("selected_id", "abc"),
+		formValues("selected_id", " 42"),
+		formValues("selected_id", "+42"),
+		formValues("selected_id", "042"),
+		formValues("selected_id", "1", "selected_id", "2"),
+	} {
+		if selected, err := parseSelectedID(values); err == nil {
+			t.Fatalf("parseSelectedID(%v) accepted %d", values, selected)
+		}
+	}
+}
+
 func TestReorderJobsReportsStaleConflictBeforeBoundary(t *testing.T) {
 	// The poster still expects revision 1 and moves job 2 up. A concurrent
 	// edit moved job 2 to the top and advanced the queue to revision 2:

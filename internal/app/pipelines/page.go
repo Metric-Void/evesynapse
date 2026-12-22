@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -280,6 +281,89 @@ func parseQueueRequest(values map[string][]string) (int64, int64, string, error)
 	return revision, jobID, action, nil
 }
 
+// parseSelectedID reads the optional detail selection posted with queue
+// mutations. An absent, empty or zero value means no explicit selection; any
+// other value must be a single positive integer.
+func parseSelectedID(values map[string][]string) (int64, error) {
+	raw, ok := values["selected_id"]
+	if !ok || len(raw) == 0 {
+		return 0, nil
+	}
+	if len(raw) != 1 {
+		return 0, fmt.Errorf("invalid selected job")
+	}
+	text := raw[0]
+	if text == "" || text == "0" {
+		return 0, nil
+	}
+	id, ok := strictPositive(text)
+	if !ok {
+		return 0, fmt.Errorf("invalid selected job")
+	}
+	return id, nil
+}
+
+func strictPositive(text string) (int64, bool) {
+	if text == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != text {
+		return 0, false
+	}
+	return n, true
+}
+
+// parseReorderPosition parses the one-based final queue index for a drag
+// reorder. Repeated, non-positive, non-canonical or oversized values are
+// rejected before any store lookup or write.
+func parseReorderPosition(values map[string][]string) (int, error) {
+	raw := values["position"]
+	if len(raw) != 1 {
+		return 0, fmt.Errorf("invalid queue position")
+	}
+	position, ok := strictPositive(raw[0])
+	if !ok || position > math.MaxInt32 {
+		return 0, fmt.Errorf("invalid queue position")
+	}
+	return int(position), nil
+}
+
+// ownedJob reports whether a job ID belongs to the account's loaded job list
+// (queued or saved). It is used to validate optional detail selections before
+// they can influence a redirect.
+func ownedJob(jobs []pipeline.Job, id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	for _, job := range jobs {
+		if job.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// reorderJobAtPosition moves id to the one-based final position among the
+// exact queued IDs, after checking the queue revision. Out-of-range positions
+// and IDs that are not queued for this account are rejected without changing
+// the slice.
+func reorderJobAtPosition(ids []int64, id int64, position int, currentRevision, expectedRevision int64) error {
+	if currentRevision != expectedRevision {
+		return pipeline.ErrConflict
+	}
+	index := slices.Index(ids, id)
+	if index < 0 {
+		return pipeline.ErrNotFound
+	}
+	target := position - 1
+	if target < 0 || target >= len(ids) {
+		return fmt.Errorf("invalid queue position")
+	}
+	moveQueueIndex(ids, index, target)
+	return nil
+}
+
 // reorderJobs checks the posted queue revision before deciding whether the
 // requested move is a boundary no-op. A stale move must report a conflict
 // rather than an unavailable job just because the newer queue put it at the
@@ -295,13 +379,7 @@ func reorderJobs(ids []int64, id int64, action string, currentRevision, expected
 }
 
 func moveJob(ids []int64, id int64, action string) bool {
-	index := -1
-	for i, candidate := range ids {
-		if candidate == id {
-			index = i
-			break
-		}
-	}
+	index := slices.Index(ids, id)
 	if index < 0 {
 		return false
 	}
@@ -321,13 +399,18 @@ func moveJob(ids []int64, id int64, action string) bool {
 	if next < 0 || next >= len(ids) || next == index {
 		return false
 	}
+	moveQueueIndex(ids, index, next)
+	return true
+}
+
+func moveQueueIndex(ids []int64, index, next int) {
+	id := ids[index]
 	if next < index {
 		copy(ids[next+1:index+1], ids[next:index])
-	} else {
+	} else if next > index {
 		copy(ids[index:next], ids[index+1:next+1])
 	}
 	ids[next] = id
-	return true
 }
 
 func draftedTargetRows(values map[string][]string) []targetFormRow {
@@ -594,8 +677,14 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 	}
 	if notice != "" && r.PostForm != nil && r.Method == http.MethodPost && r.PostForm.Get("action") != "create" {
 		// Re-render the job a failed mutation targeted, so its plan and
-		// draft stay in view instead of jumping to a new-job form.
-		id = positive(r.PostForm.Get("job_id"))
+		// draft stay in view instead of jumping to a new-job form. Queue
+		// reorders and deletes carry the currently viewed job separately so a
+		// failed mutation on a different row keeps the detail selection.
+		if selected, parseErr := parseSelectedID(r.PostForm); parseErr == nil && selected > 0 {
+			id = selected
+		} else {
+			id = positive(r.PostForm.Get("job_id"))
+		}
 	}
 	if id == 0 && r.URL.Query().Get("new") != "1" && len(jobs) > 0 && notice == "" {
 		id = jobs[0].ID
@@ -897,6 +986,19 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
 		return
 	}
+	selectedID, err := parseSelectedID(r.PostForm)
+	if err != nil {
+		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
+		return
+	}
+	var reorderPosition int
+	if action == "reorder" {
+		reorderPosition, err = parseReorderPosition(r.PostForm)
+		if err != nil {
+			http.Error(w, "Invalid queue request.", http.StatusBadRequest)
+			return
+		}
+	}
 	finishNotice := ""
 	switch action {
 	case "create", "update":
@@ -1006,9 +1108,29 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		}
 		finishNotice, err = p.finishStock(ctx, user, revision, id, group)
 	case "delete":
+		if selectedID > 0 && selectedID != id {
+			var jobs []pipeline.Job
+			var listErr error
+			_, jobs, listErr = p.store.List(ctx, user)
+			if listErr != nil {
+				err = listErr
+				break
+			}
+			if !ownedJob(jobs, selectedID) {
+				err = fmt.Errorf("invalid selected job")
+				break
+			}
+		}
 		err = p.store.Delete(ctx, user, revision, id)
 		if err == nil {
-			id = 0
+			if selectedID > 0 && selectedID != id {
+				// Deleting another row keeps the currently viewed job and its
+				// view/group/sort settings. Deleting the selected job keeps
+				// the existing fallback to the default selection.
+				id = selectedID
+			} else {
+				id = 0
+			}
 		}
 	case "save_choices":
 		var choices []pipeline.IntermediateChoice
@@ -1032,11 +1154,15 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			route = &pipeline.Route{ProductID: product, Kind: kind, RecipeID: recipeID}
 		}
 		err = p.store.SetIntermediateRoute(ctx, user, revision, id, product, route)
-	case "up", "down", "top", "bottom":
+	case "reorder", "up", "down", "top", "bottom":
 		var jobs []pipeline.Job
 		var currentRevision int64
 		currentRevision, jobs, err = p.store.List(ctx, user)
 		if err != nil {
+			break
+		}
+		if selectedID > 0 && !ownedJob(jobs, selectedID) {
+			err = fmt.Errorf("invalid selected job")
 			break
 		}
 		ids := make([]int64, 0, len(jobs))
@@ -1045,10 +1171,21 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, job.ID)
 			}
 		}
-		if err = reorderJobs(ids, id, action, currentRevision, revision); err != nil {
+		unchanged := reorderPosition > 0 && reorderPosition <= len(ids) && ids[reorderPosition-1] == id
+		if action == "reorder" {
+			err = reorderJobAtPosition(ids, id, reorderPosition, currentRevision, revision)
+		} else {
+			err = reorderJobs(ids, id, action, currentRevision, revision)
+		}
+		if err != nil {
 			break
 		}
-		err = p.store.Reorder(ctx, user, revision, ids)
+		if selectedID > 0 {
+			id = selectedID
+		}
+		if !unchanged {
+			err = p.store.Reorder(ctx, user, revision, ids)
+		}
 	default:
 		http.Error(w, "Invalid action.", http.StatusBadRequest)
 		return
@@ -1068,6 +1205,8 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			notice = "Could not save the job note. Check the note length and try again."
 		case "save_plan", "enqueue":
 			notice = "Could not move the job between the production queue and plans. Review the queue and try again."
+		case "reorder":
+			notice = "Could not reorder the queue. Review it and try again."
 		case "override":
 			notice = "Could not save this override. Check the values, facility and invention choices, then try again."
 		case "site":

@@ -5,21 +5,22 @@
 <div class="l-page pipeline-page">
   <div class="pipeline-workspace">
     <aside class="l-panel pipeline-queue" aria-label="Production queue and saved plans" data-pipeline-filter-scope>
-      <div class="pipeline-queue-head"><div><h2>Production queue</h2><p class="muted">Priority runs top to bottom</p></div>
+      {{$hasQueued := false}}{{$hasSaved := false}}{{range .Jobs}}{{if .Saved}}{{$hasSaved = true}}{{else}}{{$hasQueued = true}}{{end}}{{end}}
+      <div class="pipeline-queue-head"><div><h2>Production queue</h2>
+        {{if $hasQueued}}<p class="muted pipeline-queue-hint" id="pipeline-queue-sort-hint">Priority runs top to bottom. Drag a card to reorder, or focus a card and press Alt+↑/↓ or Alt+Home/End.</p>{{else}}<p class="muted">Priority runs top to bottom</p>{{end}}</div>
         <span class="pipeline-queue-head-actions">
           <button type="button" class="btn btn-quiet pipeline-queue-toggle" data-pipeline-queue-toggle aria-expanded="true" aria-controls="pipeline-queue-body">Collapse queue</button>
           <a class="btn" href="/industry/pipelines/?new=1">+ New job</a>
         </span></div>
       <div class="pipeline-queue-body" id="pipeline-queue-body" data-pipeline-queue-body>
-      {{$hasQueued := false}}{{$hasSaved := false}}{{$firstQueued := 0}}{{$lastQueued := 0}}
-      {{range .Jobs}}{{if .Saved}}{{$hasSaved = true}}{{else}}{{if not $hasQueued}}{{$firstQueued = .ID}}{{end}}{{$hasQueued = true}}{{$lastQueued = .ID}}{{end}}{{end}}
       {{if .Jobs}}
         <label class="pipeline-filter"><span class="visually-hidden">Filter jobs in the queue and saved plans</span>
           <input type="search" data-pipeline-filter="queue" placeholder="Filter jobs and plans" autocomplete="off"></label>
         <div class="pipeline-job-lists" data-pipeline-jobs>
           {{if $hasQueued}}
-          <ol class="pipeline-jobs pipeline-queue-jobs" aria-label="Production queue">{{range $job := .Jobs}}{{if not $job.Saved}}
-            <li class="pipeline-job{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
+          <ol class="pipeline-jobs pipeline-queue-jobs" aria-label="Production queue" aria-describedby="pipeline-queue-sort-hint">{{range $job := .Jobs}}{{if not $job.Saved}}
+            <li class="pipeline-job pipeline-job-queued{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-pipeline-queue-item data-pipeline-job-id="{{$job.ID}}" data-pipeline-job-name="{{$job.Name}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
+              <button type="button" class="pipeline-job-grip" data-pipeline-queue-grip aria-label="Reorder {{$job.Name}}" title="Drag to reorder · Alt+↑/↓ move · Alt+Home/End ends" hidden><span aria-hidden="true">⠿</span></button>
               <a href="/industry/pipelines/?job={{$job.ID}}" {{if eq $job.ID $.Selected.ID}}aria-current="page"{{end}}>
                 <strong>{{$job.Name}}</strong><small>{{len $job.Targets}} {{if eq (len $job.Targets) 1}}target{{else}}targets{{end}} · {{if eq $job.Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
                 {{with index $.Progress $job.ID}}
@@ -30,18 +31,17 @@
                 {{end}}
               </a>
               <div class="pipeline-job-actions">
-                <form method="post" class="pipeline-order">
-                  <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
-                  <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
-                  <button class="btn btn-quiet" name="action" value="top" {{if eq $job.ID $firstQueued}}disabled{{end}} title="Move to the top" aria-label="Move {{$job.Name}} to the top of the queue">«</button>
-                  <button class="btn btn-quiet" name="action" value="up" {{if eq $job.ID $firstQueued}}disabled{{end}} title="Move up" aria-label="Move {{$job.Name}} up">↑</button>
-                  <button class="btn btn-quiet" name="action" value="down" {{if eq $job.ID $lastQueued}}disabled{{end}} title="Move down" aria-label="Move {{$job.Name}} down">↓</button>
-                  <button class="btn btn-quiet" name="action" value="bottom" {{if eq $job.ID $lastQueued}}disabled{{end}} title="Move to the bottom" aria-label="Move {{$job.Name}} to the bottom of the queue">»</button>
-                </form>
-                <form method="post" class="pipeline-job-move">
+                <form method="post" class="pipeline-job-move" data-pipeline-queue-form>
                   <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
                   <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
                   <button class="btn btn-quiet pipeline-move-btn" name="action" value="save_plan" title="Move {{$job.Name}} to Plans" aria-label="Move {{$job.Name}} to Plans">Move to Plans</button>
+                </form>
+                <form method="post" class="pipeline-job-delete" data-pipeline-queue-form data-confirm="Delete {{$job.Name}}? Its {{len $job.Targets}} {{if eq (len $job.Targets) 1}}saved target{{else}}saved targets{{end}} and every progress mark you set on it are removed, and anything this job reserves is released to the jobs below it.">
+                  <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
+                  {{if $.Selected.ID}}<input type="hidden" name="selected_id" value="{{$.Selected.ID}}">{{end}}
+                  <button type="submit" class="btn btn-quiet btn-danger pipeline-delete-btn" title="Delete {{$job.Name}}" aria-label="Delete {{$job.Name}}">Delete</button>
                 </form>
               </div>
             </li>{{end}}{{end}}</ol>
@@ -63,10 +63,17 @@
                   {{end}}
                 </a>
                 <div class="pipeline-job-actions">
-                  <form method="post" class="pipeline-job-move">
+                  <form method="post" class="pipeline-job-move" data-pipeline-queue-form>
                     <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
                     <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
                     <button class="btn btn-quiet pipeline-move-btn" name="action" value="enqueue" title="Add {{$job.Name}} to the production queue" aria-label="Add {{$job.Name}} to the production queue">Add to Production Queue</button>
+                  </form>
+                  <form method="post" class="pipeline-job-delete" data-pipeline-queue-form data-confirm="Delete {{$job.Name}}? Its {{len $job.Targets}} {{if eq (len $job.Targets) 1}}saved target{{else}}saved targets{{end}} and every progress mark you set on it are removed.">
+                    <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
+                    <input type="hidden" name="action" value="delete">
+                    <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
+                    {{if $.Selected.ID}}<input type="hidden" name="selected_id" value="{{$.Selected.ID}}">{{end}}
+                    <button type="submit" class="btn btn-quiet btn-danger pipeline-delete-btn" title="Delete {{$job.Name}}" aria-label="Delete {{$job.Name}}">Delete</button>
                   </form>
                 </div>
               </li>{{end}}{{end}}</ol>

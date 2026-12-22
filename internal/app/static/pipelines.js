@@ -400,6 +400,375 @@
     });
   }
 
+  // --- Production queue ordering --------------------------------
+  // Queued cards reorder by dragging the card (links included, action
+  // buttons excluded) or through the grip on touch screens. The server
+  // takes the dragged job's final 1-based position among all queued jobs,
+  // so a filtered list keeps hidden jobs in place. Alt+ArrowUp/Down and
+  // Alt+Home/End move a focused card the same way. Saved plans stay
+  // unordered. Moves/deletes ask before discarding staged choices.
+  var queueDrag = null;
+  var queuePress = null;
+  var queueScrollTimer = 0;
+  var queueScrollDir = 0;
+
+  function queuedCards(list) {
+    if (!list) return [];
+    var cards = [];
+    each(list.children || [], function (node) {
+      if (node && node.matches && node.matches("[data-pipeline-queue-item]")) cards.push(node);
+    });
+    return cards;
+  }
+
+  function nodeInQueueList(node, list) {
+    if (!node || !list) return false;
+    if (node === list) return true;
+    if (node.closest) return node.closest(".pipeline-queue-jobs") === list;
+    for (var cur = node; cur; cur = cur.parentNode) {
+      if (cur === list) return true;
+    }
+    return false;
+  }
+
+  function queueRect(node) {
+    if (node && typeof node.getBoundingClientRect === "function") return node.getBoundingClientRect();
+    return { top: 0, bottom: 0 };
+  }
+
+  function clearQueueDropIndicators(list) {
+    each(queuedCards(list), function (item) {
+      item.classList.remove("is-drop-before");
+      item.classList.remove("is-drop-after");
+    });
+  }
+
+  function stopQueueAutoScroll() {
+    queueScrollDir = 0;
+    if (queueScrollTimer) {
+      clearTimeout(queueScrollTimer);
+      queueScrollTimer = 0;
+    }
+  }
+
+  function setQueueAutoScroll(clientY) {
+    if (typeof window === "undefined") return;
+    var height = window.innerHeight || 0;
+    if (!height) { stopQueueAutoScroll(); return; }
+    var dir = clientY < 48 ? -1 : (clientY > height - 48 ? 1 : 0);
+    if (!dir) { stopQueueAutoScroll(); return; }
+    queueScrollDir = dir;
+    if (queueScrollTimer) return;
+    var tick = function () {
+      queueScrollTimer = 0;
+      if (!queueDrag || !queueScrollDir) return;
+      if (typeof window.scrollBy === "function") window.scrollBy(0, queueScrollDir * 24);
+      else {
+        var root = document.scrollingElement || document.documentElement || document.body;
+        if (root) root.scrollTop = (root.scrollTop || 0) + queueScrollDir * 24;
+      }
+      queueScrollTimer = setTimeout(tick, 16);
+    };
+    tick();
+  }
+
+  function queuePlacement(items, dragged, ref, after) {
+    if (!ref) return null;
+    var remaining = [];
+    each(items, function (item) { if (item !== dragged) remaining.push(item); });
+    var at = remaining.indexOf(ref);
+    if (at < 0) return null;
+    if (after) at += 1;
+    var order = remaining.slice();
+    order.splice(at, 0, dragged);
+    var index = order.indexOf(dragged);
+    return {
+      ref: ref, after: !!after, order: order, index: index, position: index + 1,
+      changed: index !== items.indexOf(dragged)
+    };
+  }
+
+  function queueDropPlacement(list, dragged, clientY) {
+    var items = queuedCards(list);
+    var candidates = [];
+    each(items, function (item) {
+      if (item !== dragged && !item.hidden) candidates.push(item);
+    });
+    if (!candidates.length) return null;
+    var before = null;
+    var after = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var rect = queueRect(candidates[i]);
+      var mid = (rect.top + rect.bottom) / 2;
+      if (clientY < mid) { before = candidates[i]; break; }
+      after = candidates[i];
+    }
+    if (before) return queuePlacement(items, dragged, before, false);
+    return queuePlacement(items, dragged, after, true);
+  }
+
+  function queueKeyboardPlacement(list, card, key) {
+    var items = queuedCards(list);
+    var visible = [];
+    each(items, function (item) { if (!item.hidden) visible.push(item); });
+    var at = visible.indexOf(card);
+    if (at < 0) return null;
+    var ref = null;
+    var after = false;
+    if (key === "ArrowUp") {
+      if (at <= 0) return null;
+      ref = visible[at - 1];
+    } else if (key === "ArrowDown") {
+      if (at >= visible.length - 1) return null;
+      ref = visible[at + 1];
+      after = true;
+    } else if (key === "Home") {
+      if (at <= 0) return null;
+      ref = visible[0];
+    } else if (key === "End") {
+      if (at >= visible.length - 1) return null;
+      ref = visible[visible.length - 1];
+      after = true;
+    } else return null;
+    return queuePlacement(items, card, ref, after);
+  }
+
+  function updateQueueDrag(clientY) {
+    if (!queueDrag) return;
+    var placement = queueDropPlacement(queueDrag.list, queueDrag.card, clientY);
+    queueDrag.placement = placement;
+    clearQueueDropIndicators(queueDrag.list);
+    if (!placement || !placement.changed) return;
+    placement.ref.classList.add(placement.after ? "is-drop-after" : "is-drop-before");
+  }
+
+  function cleanupQueueDrag() {
+    stopQueueAutoScroll();
+    if (queueDrag) {
+      clearQueueDropIndicators(queueDrag.list);
+      if (queueDrag.card && queueDrag.card.classList) queueDrag.card.classList.remove("is-dragging");
+      queueDrag = null;
+    }
+    if (queuePress) {
+      if (queuePress.card && queuePress.card.classList) queuePress.card.classList.remove("is-dragging");
+      queuePress = null;
+    }
+  }
+
+  function queueField(card, name) {
+    if (!card) return "";
+    return fieldValue(card, name);
+  }
+
+  function confirmQueueChange() {
+    if (leaveApproved || !hasUnsaved()) return true;
+    if (!confirmLeave("You have unsaved make/buy changes. Discard them?")) return false;
+    leaveApproved = true;
+    return true;
+  }
+
+  function submitReorder(card, position) {
+    if (!card || !position) return false;
+    if (!confirmQueueChange()) return false;
+    var jobID = card.getAttribute("data-pipeline-job-id") || queueField(card, "job_id");
+    if (!jobID) return false;
+    var fields = [
+      ["revision", queueField(card, "revision")],
+      ["job_id", jobID],
+      ["action", "reorder"],
+      ["position", String(position)],
+      ["view", queueField(card, "view")],
+      ["group_mode", queueField(card, "group_mode")],
+      ["plan_sort", queueField(card, "plan_sort")]
+    ];
+    var selected = queueField(card, "selected_id");
+    if (selected && selected !== "0") fields.push(["selected_id", selected]);
+    var form = document.createElement("form");
+    form.setAttribute("method", "post");
+    form.setAttribute("action", currentHref());
+    form.setAttribute("data-pipeline-reorder-form", "");
+    form.hidden = true;
+    each(fields, function (pair) {
+      var input = document.createElement("input");
+      input.setAttribute("type", "hidden");
+      input.setAttribute("name", pair[0]);
+      input.setAttribute("value", pair[1]);
+      form.appendChild(input);
+    });
+    var host = document.body || document.documentElement || document;
+    if (host && host.appendChild) host.appendChild(form);
+    if (typeof form.submit === "function") form.submit();
+    else if (typeof form.dispatchEvent === "function") {
+      try { form.dispatchEvent({ type: "submit", target: form, bubbles: true, cancelable: true }); } catch (error) { /* tests */ }
+    }
+    return true;
+  }
+
+  function startQueueDrag(card, kind, event) {
+    cleanupQueueDrag();
+    var list = card.closest(".pipeline-queue-jobs");
+    if (!list) return false;
+    var items = queuedCards(list);
+    queueDrag = { kind: kind, card: card, list: list, originalIndex: items.indexOf(card), placement: null };
+    card.classList.add("is-dragging");
+    if (kind === "drag" && event && event.dataTransfer) {
+      try { event.dataTransfer.effectAllowed = "move"; } catch (error) { /* ignore */ }
+      try { event.dataTransfer.setData("text/plain", card.getAttribute("data-pipeline-job-id") || ""); } catch (error) { /* ignore */ }
+    }
+    return true;
+  }
+
+  function finishQueueDrag(submit) {
+    var active = queueDrag;
+    if (!active) return false;
+    var placement = submit ? active.placement : null;
+    cleanupQueueDrag();
+    if (placement && placement.changed) return submitReorder(active.card, placement.position);
+    return false;
+  }
+
+  document.addEventListener("dragstart", function (event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var card = target.closest("[data-pipeline-queue-item]");
+    if (!card) return;
+    if (target.closest(".pipeline-job-actions") ||
+        target.closest("input, select, textarea") ||
+        (target.closest("button") && !target.closest("[data-pipeline-queue-grip]"))) {
+      if (event.preventDefault) event.preventDefault();
+      return;
+    }
+    if (!startQueueDrag(card, "drag", event) && event.preventDefault) event.preventDefault();
+  });
+
+  document.addEventListener("dragover", function (event) {
+    if (!queueDrag || queueDrag.kind !== "drag") return;
+    if (!nodeInQueueList(event.target, queueDrag.list)) {
+      clearQueueDropIndicators(queueDrag.list);
+      queueDrag.placement = null;
+      stopQueueAutoScroll();
+      return;
+    }
+    if (event.preventDefault) event.preventDefault();
+    if (event.dataTransfer) { try { event.dataTransfer.dropEffect = "move"; } catch (error) { /* ignore */ } }
+    updateQueueDrag(event.clientY);
+    setQueueAutoScroll(event.clientY);
+  });
+
+  document.addEventListener("dragenter", function (event) {
+    if (!queueDrag || queueDrag.kind !== "drag") return;
+    if (!nodeInQueueList(event.target, queueDrag.list)) return;
+    if (event.preventDefault) event.preventDefault();
+  });
+
+  document.addEventListener("dragleave", function (event) {
+    if (!queueDrag || queueDrag.kind !== "drag") return;
+    if (event.relatedTarget && !nodeInQueueList(event.relatedTarget, queueDrag.list)) {
+      clearQueueDropIndicators(queueDrag.list);
+      queueDrag.placement = null;
+      stopQueueAutoScroll();
+    }
+  });
+
+  document.addEventListener("drop", function (event) {
+    if (!queueDrag || queueDrag.kind !== "drag") return;
+    if (!nodeInQueueList(event.target, queueDrag.list)) return;
+    if (event.preventDefault) event.preventDefault();
+    updateQueueDrag(event.clientY);
+    finishQueueDrag(true);
+  });
+
+  document.addEventListener("dragend", function () {
+    if (!queueDrag || queueDrag.kind !== "drag") return;
+    cleanupQueueDrag();
+  });
+
+  document.addEventListener("pointerdown", function (event) {
+    if (!event || event.pointerType !== "touch") return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var grip = target.closest("[data-pipeline-queue-grip]");
+    if (!grip) return;
+    var card = grip.closest("[data-pipeline-queue-item]");
+    if (!card) return;
+    var list = card.closest(".pipeline-queue-jobs");
+    if (!list) return;
+    queuePress = { pointerId: event.pointerId, card: card, list: list, startY: event.clientY };
+  });
+
+  document.addEventListener("pointermove", function (event) {
+    if (queueDrag && queueDrag.kind === "touch" && event.pointerId === queueDrag.pointerId) {
+      if (event.preventDefault) event.preventDefault();
+      updateQueueDrag(event.clientY);
+      setQueueAutoScroll(event.clientY);
+      return;
+    }
+    if (!queuePress || event.pointerId !== queuePress.pointerId) return;
+    var y = event.clientY;
+    if (Math.abs(y - queuePress.startY) < 4) return;
+    var press = queuePress;
+    queuePress = null;
+    var list = press.list;
+    var card = press.card;
+    var items = queuedCards(list);
+    queueDrag = { kind: "touch", pointerId: press.pointerId, card: card, list: list, originalIndex: items.indexOf(card), placement: null };
+    card.classList.add("is-dragging");
+    if (event.preventDefault) event.preventDefault();
+    updateQueueDrag(y);
+    setQueueAutoScroll(y);
+  });
+
+  function endQueuePointer(event, submit) {
+    if (queueDrag && queueDrag.kind === "touch" && event.pointerId === queueDrag.pointerId) {
+      if (event.preventDefault) event.preventDefault();
+      if (submit) finishQueueDrag(true);
+      else cleanupQueueDrag();
+      return;
+    }
+    if (queuePress && event.pointerId === queuePress.pointerId) queuePress = null;
+  }
+
+  document.addEventListener("pointerup", function (event) { endQueuePointer(event, true); });
+  document.addEventListener("pointercancel", function (event) { endQueuePointer(event, false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (!event || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var key = event.key;
+    if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "Home" && key !== "End") return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    if (target.closest("input, select, textarea")) return;
+    var card = target.closest("[data-pipeline-queue-item]");
+    if (!card) return;
+    if (target.closest(".pipeline-job-actions")) return;
+    var list = card.closest(".pipeline-queue-jobs");
+    if (!list) return;
+    if (event.preventDefault) event.preventDefault();
+    var placement = queueKeyboardPlacement(list, card, key);
+    if (!placement || !placement.changed) return;
+    submitReorder(card, placement.position);
+  });
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("blur", function () {
+      if (queueDrag || queuePress) cleanupQueueDrag();
+    });
+  }
+
+  function initQueueSorting(root) {
+    cleanupQueueDrag();
+    each(root.querySelectorAll("[data-pipeline-queue-grip]"), function (grip) {
+      grip.removeAttribute("hidden");
+    });
+    each(root.querySelectorAll("[data-pipeline-queue-item]"), function (card) {
+      card.setAttribute("draggable", "true");
+      each(card.querySelectorAll("a, img, button, input, select, textarea"), function (element) {
+        if (element.hasAttribute && element.hasAttribute("data-pipeline-queue-grip")) return;
+        element.setAttribute("draggable", "false");
+      });
+    });
+  }
+
   // --- collapsible Plan groups ---------------------------------
   // Each group header carries a real button: Enter, Space and touch
   // toggle the group. The folded state lives on the group and is never
@@ -2087,6 +2456,17 @@
     leaveApproved = true;
   });
 
+  // Sidebar delete/move/enqueue forms post natively and reload the page,
+  // so they ask before discarding staged make/buy choices too. The
+  // global data-confirm handler has already run in the capture phase;
+  // a declined delete is left alone via defaultPrevented.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || !form.matches || !form.matches("[data-pipeline-queue-form]")) return;
+    if (event.defaultPrevented) return;
+    if (!confirmQueueChange()) event.preventDefault();
+  });
+
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!target.closest) return;
@@ -2559,6 +2939,7 @@
     wirePurchaseSort(root);
     wirePreparationSort(root);
     wireQueueToggle(root);
+    initQueueSorting(root);
     initTargets(root);
     initCards(root);
     initScience(root);

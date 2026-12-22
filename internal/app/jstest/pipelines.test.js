@@ -122,6 +122,8 @@ class El {
   }
   get firstChild() { return this.children[0] || null; }
   focus() { this.focused = true; }
+  submit() { this.submitted = true; }
+  getBoundingClientRect() { return this._rect || { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
   appendChild(child) {
     if (child.parentNode) child.parentNode.removeChild(child);
     child.parentNode = this;
@@ -771,13 +773,69 @@ function buildPage(doc, opts) {
   queueBody.appendChild(queueFilter);
   const queueNames = opts.queue || ["Fleet hulls", "Capital parts"];
   function jobItem(name, index, saved) {
-    const item = new El("li", { class: "pipeline-job" + (saved ? " pipeline-job-saved" : "") });
+    const jobID = String(index + 1);
+    const item = new El("li", {
+      class: "pipeline-job" + (saved ? " pipeline-job-saved" : " pipeline-job-queued"),
+    });
     item.setAttribute("data-search", name + " build new");
-    const link = new El("a", { href: "/industry/pipelines/?job=" + (index + 1) });
+    let grip = null;
+    if (!saved) {
+      item.setAttribute("data-pipeline-queue-item", "");
+      item.setAttribute("data-pipeline-job-id", jobID);
+      item.setAttribute("data-pipeline-job-name", name);
+      grip = new El("button", {
+        type: "button", class: "pipeline-job-grip", "data-pipeline-queue-grip": "",
+        "aria-label": "Reorder " + name, hidden: "",
+      });
+      item.appendChild(grip);
+    }
+    const link = new El("a", { href: "/industry/pipelines/?job=" + jobID });
     const strong = new El("strong");
     strong.textContent = name;
     link.appendChild(strong);
     item.appendChild(link);
+    const actions = new El("div", { class: "pipeline-job-actions" });
+    const moveForm = new El("form", {
+      method: "post", class: "pipeline-job-move", "data-pipeline-queue-form": "",
+    });
+    moveForm.append(
+      field("revision", revision),
+      field("job_id", jobID),
+      field("view", "plan"),
+      field("group_mode", "merged"),
+      field("plan_sort", "actionable")
+    );
+    const moveButton = new El("button", {
+      class: "btn btn-quiet pipeline-move-btn", name: "action", value: saved ? "enqueue" : "save_plan",
+    });
+    moveButton.textContent = saved ? "Add to Production Queue" : "Move to Plans";
+    moveForm.appendChild(moveButton);
+    const deleteForm = new El("form", {
+      method: "post", class: "pipeline-job-delete", "data-pipeline-queue-form": "",
+      "data-confirm": "Delete " + name + "?",
+    });
+    deleteForm.append(
+      field("revision", revision),
+      field("job_id", jobID),
+      field("action", "delete"),
+      field("view", "plan"),
+      field("group_mode", "merged"),
+      field("plan_sort", "actionable")
+    );
+    if ((opts.jobID || "1") !== "0") deleteForm.appendChild(field("selected_id", opts.jobID || "1"));
+    const deleteButton = new El("button", {
+      type: "submit", class: "btn btn-quiet btn-danger pipeline-delete-btn",
+    });
+    deleteButton.textContent = "Delete";
+    deleteForm.appendChild(deleteButton);
+    actions.append(moveForm, deleteForm);
+    item.appendChild(actions);
+    item._grip = grip;
+    item._link = link;
+    item._moveForm = moveForm;
+    item._moveButton = moveButton;
+    item._deleteForm = deleteForm;
+    item._deleteButton = deleteButton;
     return item;
   }
   let list, queueNone, jobLists = null, plansList = null;
@@ -795,7 +853,7 @@ function buildPage(doc, opts) {
     jobLists.appendChild(queueNone);
     queueBody.appendChild(jobLists);
   } else {
-    list = new El("ol", { class: "pipeline-jobs", "data-pipeline-jobs": "" });
+    list = new El("ol", { class: "pipeline-jobs pipeline-queue-jobs", "data-pipeline-jobs": "" });
     queueNames.forEach(function (name, index) { list.appendChild(jobItem(name, index, false)); });
     queueBody.appendChild(list);
     queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
@@ -2918,7 +2976,7 @@ test("the Plan Runs cell opens one shared downstream tooltip from its split and 
     "own live splits and product efficiency lines stay compact block facts");
 });
 
-test("the mobile queue collapses with keyboard controls and preserves view settings on reorder", function () {
+test("the mobile queue collapses with keyboard controls and preserves view settings on moves", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   const start = template.indexOf('<aside class="l-panel pipeline-queue"');
@@ -2927,9 +2985,9 @@ test("the mobile queue collapses with keyboard controls and preserves view setti
   assert.ok(queue.includes('aria-controls="pipeline-queue-body"') && queue.includes('aria-expanded="true"'),
     "the toggle names the queue body and starts expanded");
   assert.ok(queue.includes('class="pipeline-queue-body" id="pipeline-queue-body"'), "the queue body is focusable by its toggle");
-  assert.ok(queue.includes('name="view" value="{{$.View}}"'), "reordering keeps the current view");
+  assert.ok(queue.includes('name="view" value="{{$.View}}"'), "moving or deleting keeps the current view");
   assert.ok(queue.includes('name="group_mode" value="{{$.PlanGroup}}"') && queue.includes('name="plan_sort" value="{{$.PlanSort}}"'),
-    "reordering keeps the Plan group and sort");
+    "moving or deleting keeps the Plan group and sort");
   assert.ok(queue.includes('Filter jobs in the queue'), "the queue filter stays with its accessible label");
   assert.ok(css.includes(".pipeline-queue-toggle { display: none; }"), "the collapse control is phone-only");
   assert.ok(css.includes("html.js .pipeline-queue-toggle { display: inline-flex; }"));
@@ -2949,27 +3007,52 @@ test("the sidebar separates the production queue from unordered saved plans", fu
   assert.ok(queue.indexOf("pipeline-queue-jobs") < queue.indexOf('<section class="pipeline-plans"'),
     "Plans sits below the production queue");
   assert.ok(queue.includes("Saved plans share the remaining stock and reserve nothing."));
+  assert.ok(queue.includes("Drag a card to reorder") && queue.includes("Alt+↑/↓") && queue.includes("Alt+Home/End"),
+    "the queue hint names dragging and the keyboard alternative");
+  assert.ok(queue.includes('aria-describedby="pipeline-queue-sort-hint"'),
+    "the queue list is described by its reorder hint");
+  assert.ok(queue.includes("data-pipeline-queue-grip") && queue.includes('aria-label="Reorder {{$job.Name}}"'),
+    "each queued card has a clear grip with an accessible name");
+  for (const oldOrder of ["pipeline-order", 'value="top"', 'value="up"', 'value="down"', 'value="bottom"']) {
+    assert.ok(!queue.includes(oldOrder), "the old move buttons are gone: " + oldOrder);
+  }
   const plansStart = queue.indexOf('<section class="pipeline-plans"');
   const plans = queue.slice(plansStart, queue.indexOf("</section>", plansStart));
   assert.ok(plans.includes('value="enqueue"') && plans.includes("Add to Production Queue"),
     "a saved plan can be appended to the production queue");
-  for (const order of ["pipeline-order", 'value="top"', 'value="up"', 'value="down"', 'value="bottom"']) {
-    assert.ok(!plans.includes(order), "saved plans have no ordering control: " + order);
-  }
+  assert.ok(plans.includes('data-confirm="Delete {{$job.Name}}?') &&
+    plans.includes('class="btn btn-quiet btn-danger pipeline-delete-btn"'),
+    "a saved plan has an explicit Delete button with a confirmation naming the job");
+  assert.ok(plans.indexOf('value="enqueue"') < plans.indexOf("pipeline-job-delete"),
+    "Delete sits beside Add to Production Queue");
+  assert.ok(!plans.includes("data-pipeline-queue-item") && !plans.includes("data-pipeline-queue-grip") &&
+    !plans.includes("draggable"), "saved plans stay unordered and are not drag sources");
   const queuedStart = queue.indexOf('<ol class="pipeline-jobs pipeline-queue-jobs"');
   const queued = queue.slice(queuedStart, queue.indexOf("</ol>", queuedStart));
-  assert.ok(queued.includes("pipeline-order") && queued.includes("Move to Plans") &&
-    queued.includes('value="save_plan"'), "queued jobs keep ordering and can move to Plans");
-  for (const order of ['value="top"', 'value="up"', 'value="down"', 'value="bottom"']) {
-    assert.ok(queued.includes(order), "the queued row posts " + order);
-  }
+  assert.ok(queued.includes("data-pipeline-queue-item") && queued.includes("data-pipeline-queue-grip") &&
+    queued.includes("Move to Plans") && queued.includes('value="save_plan"'),
+    "queued jobs are draggable cards that can move to Plans");
+  assert.ok(queued.includes('data-confirm="Delete {{$job.Name}}?') &&
+    queued.includes('class="btn btn-quiet btn-danger pipeline-delete-btn"'),
+    "a queued card has an explicit Delete button beside Move to Plans");
+  assert.ok(queued.indexOf('value="save_plan"') < queued.indexOf("pipeline-job-delete"),
+    "Delete sits beside Move to Plans");
+  assert.ok(queued.includes('name="selected_id" value="{{$.Selected.ID}}"'),
+    "card actions carry the optional selected job for the redirect");
+  assert.ok(queued.includes("data-search=") && queued.includes("{{$job.Name}}"),
+    "cards still carry their filter text");
   assert.ok(queue.includes("pipeline-empty-queue") && queue.includes("pipeline-empty-plans"),
     "each section has its own empty state");
   assert.ok(css.includes(".pipeline-plans {"), "the Plans section has its own separator styles");
   assert.ok(css.includes(".pipeline-job > a { flex: 1 0 100%;") && css.includes(".pipeline-job-actions { flex: 1 0 100%;"),
     "job text takes the full sidebar width and compact actions sit underneath");
-  assert.ok(css.includes(".pipeline-order { display: flex;") && css.includes(".pipeline-move-btn { width: 100%;"),
-    "ordering and move actions share one compact action row without squeezing the job name");
+  assert.ok(css.includes(".pipeline-job-move { flex: 1 1 0;") && css.includes(".pipeline-job-delete .btn { height: 100%;"),
+    "move and delete actions share one compact row without squeezing each other");
+  assert.ok(css.includes(".pipeline-move-btn { width: 100%;"), "the move action wraps inside its share of the row");
+  assert.ok(css.includes(".pipeline-job-grip {") && css.includes(".pipeline-job-grip[hidden] { display: none; }") &&
+    css.includes("touch-action: none;"), "the grip is visible and touch-friendly");
+  assert.ok(css.includes(".pipeline-job.is-drop-before::before") && css.includes(".pipeline-job.is-dragging"),
+    "dragging and insertion feedback have clear styles");
 });
 
 test("the Plan row tones have a compact legend disclosure, accessible text and stacking subtitles", function () {
@@ -4575,4 +4658,251 @@ test("Plan covered Time dash opens pilot preview only for non-planetary rows wit
     "live rows keep their numeric sort value and active seconds");
   assert.ok(plan.includes('{{else}}<span class="muted" title="No remaining live runs">-</span>{{end}}</td>'),
     "preview-less and planetary rows keep the plain dash");
+});
+
+function inputValue(root, name) {
+  const input = root.querySelector('input[name="' + name + '"]');
+  return input ? input.value : null;
+}
+
+function setQueueRects(items, tops) {
+  items.forEach(function (item, index) {
+    item._rect = { top: tops[index], bottom: tops[index] + 40, left: 0, right: 100, width: 100, height: 40 };
+  });
+}
+
+function reorderForms(env) {
+  return env.doc.querySelectorAll("[data-pipeline-reorder-form]");
+}
+
+function dragDataTransfer() {
+  return {
+    data: {},
+    setData(type, value) { this.data[type] = String(value); },
+  };
+}
+
+test("dragging a queued card from its link posts action=reorder with final position and view fields", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts", "Rifter line"] });
+  const [first, second, third] = env.list.children;
+  setQueueRects([first, second, third], [0, 50, 100]);
+  assert.equal(first._grip.hidden, false, "the grip is revealed for queued cards");
+  assert.equal(first.getAttribute("draggable"), "true", "the card is a drag source");
+  assert.equal(first._link.getAttribute("draggable"), "false", "the link lets the card drag instead of dragging its URL");
+
+  const transfer = dragDataTransfer();
+  const start = dispatch(first._link, "dragstart", { dataTransfer: transfer });
+  assert.equal(start.defaultPrevented, false);
+  assert.equal(first.classList.contains("is-dragging"), true);
+  assert.equal(transfer.data["text/plain"], "1", "the dragged job is named in the drag data");
+
+  const over = dispatch(second, "dragover", { clientY: 80, dataTransfer: transfer });
+  assert.equal(over.defaultPrevented, true, "the queue accepts the drop");
+  assert.equal(third.classList.contains("is-drop-before"), true, "the insertion line shows below the second card");
+
+  const drop = dispatch(second, "drop", { clientY: 80 });
+  assert.equal(drop.defaultPrevented, true);
+  assert.equal(first.classList.contains("is-dragging"), false, "the drag ends");
+  assert.equal(third.classList.contains("is-drop-before"), false, "the insertion line clears");
+
+  const forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  const form = forms[0];
+  assert.equal(form.submitted, true, "the native form posts and redirects");
+  assert.equal(form.getAttribute("method"), "post");
+  assert.equal(form.getAttribute("action"), "https://eve.test/industry/pipelines/?job=1&view=plan");
+  assert.equal(inputValue(form, "revision"), "5");
+  assert.equal(inputValue(form, "job_id"), "1");
+  assert.equal(inputValue(form, "action"), "reorder");
+  assert.equal(inputValue(form, "position"), "2");
+  assert.equal(inputValue(form, "view"), "plan");
+  assert.equal(inputValue(form, "group_mode"), "merged");
+  assert.equal(inputValue(form, "plan_sort"), "actionable");
+  assert.equal(inputValue(form, "selected_id"), "1");
+});
+
+test("action buttons do not start a drag and dropping in place posts nothing", function () {
+  const env = install();
+  setQueueRects(env.list.children, [0, 50]);
+  const [first, second] = env.list.children;
+  const transfer = dragDataTransfer();
+  const blocked = dispatch(first._moveButton, "dragstart", { dataTransfer: transfer });
+  assert.equal(blocked.defaultPrevented, true, "the move button is not a drag handle");
+  assert.equal(first.classList.contains("is-dragging"), false);
+
+  dispatch(first._link, "dragstart", { dataTransfer: transfer });
+  dispatch(second, "dragover", { clientY: 20, dataTransfer: transfer });
+  assert.equal(second.classList.contains("is-drop-before"), false,
+    "dropping back above the first card shows no insertion line");
+  dispatch(second, "drop", { clientY: 20 });
+  assert.equal(reorderForms(env).length, 0, "a no-op drop does not post");
+  assert.equal(first.classList.contains("is-dragging"), false);
+});
+
+test("Alt+arrows and Alt+Home/End move a focused queued card", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts", "Rifter line"] });
+  const [first, second, third] = env.list.children;
+
+  const down = dispatch(first._link, "keydown", { altKey: true, key: "ArrowDown" });
+  assert.equal(down.defaultPrevented, true);
+  let forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  assert.equal(inputValue(forms[0], "job_id"), "1");
+  assert.equal(inputValue(forms[0], "position"), "2");
+  assert.equal(inputValue(forms[0], "action"), "reorder");
+
+  const home = dispatch(third._link, "keydown", { altKey: true, key: "Home" });
+  assert.equal(home.defaultPrevented, true);
+  forms = reorderForms(env);
+  assert.equal(forms.length, 2);
+  assert.equal(inputValue(forms[1], "job_id"), "3");
+  assert.equal(inputValue(forms[1], "position"), "1");
+
+  const end = dispatch(first._link, "keydown", { altKey: true, key: "End" });
+  assert.equal(end.defaultPrevented, true);
+  forms = reorderForms(env);
+  assert.equal(forms.length, 3);
+  assert.equal(inputValue(forms[2], "job_id"), "1");
+  assert.equal(inputValue(forms[2], "position"), "3");
+
+  // At the boundary the key is consumed but nothing is posted.
+  const up = dispatch(first._grip, "keydown", { altKey: true, key: "ArrowUp" });
+  assert.equal(up.defaultPrevented, true);
+  assert.equal(reorderForms(env).length, 3, "moving the top card up is a no-op");
+
+  // Keys inside the action row do not reorder.
+  const actionKey = dispatch(first._deleteButton, "keydown", { altKey: true, key: "ArrowDown" });
+  assert.equal(actionKey.defaultPrevented, false);
+  assert.equal(reorderForms(env).length, 3);
+
+  // Without Alt the arrows keep their normal meaning.
+  const plain = dispatch(first._link, "keydown", { key: "ArrowDown" });
+  assert.equal(plain.defaultPrevented, false);
+  assert.equal(reorderForms(env).length, 3);
+});
+
+test("dragging in a filtered queue keeps hidden jobs in place and posts the full-queue position", function () {
+  const env = install({ queue: ["Alpha fleet", "Beta parts", "Gamma fleet"] });
+  const [first, hidden, third] = env.list.children;
+  setQueueRects([first, hidden, third], [0, 50, 100]);
+  env.queueFilter.value = "fleet";
+  dispatch(env.queueFilter, "input");
+  assert.deepEqual([first.hidden, hidden.hidden, third.hidden], [false, true, false]);
+
+  const transfer = dragDataTransfer();
+  dispatch(first._link, "dragstart", { dataTransfer: transfer });
+  dispatch(third, "dragover", { clientY: 130, dataTransfer: transfer });
+  assert.equal(third.classList.contains("is-drop-after"), true);
+  dispatch(third, "drop", { clientY: 130 });
+
+  const forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  assert.equal(inputValue(forms[0], "job_id"), "1");
+  assert.equal(inputValue(forms[0], "position"), "3", "A moves after forced-hidden B and visible C");
+  assert.equal(hidden.hidden, true, "the filter still hides the untouched card");
+});
+
+test("touch drag from the grip shows insertion feedback and posts the drop", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+  const grip = first._grip;
+
+  dispatch(grip, "pointerdown", { pointerType: "touch", pointerId: 9, clientY: 20 });
+  assert.equal(first.classList.contains("is-dragging"), false, "a tap alone does not drag");
+  dispatch(grip, "pointermove", { pointerType: "touch", pointerId: 9, clientY: 80 });
+  assert.equal(first.classList.contains("is-dragging"), true);
+  assert.equal(second.classList.contains("is-drop-after"), true);
+  dispatch(grip, "pointerup", { pointerType: "touch", pointerId: 9, clientY: 80 });
+
+  const forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  assert.equal(inputValue(forms[0], "job_id"), "1");
+  assert.equal(inputValue(forms[0], "position"), "2");
+  assert.equal(first.classList.contains("is-dragging"), false);
+  assert.equal(second.classList.contains("is-drop-after"), false);
+
+  // Cancelling a touch drag leaves the queue untouched.
+  const cancelEnv = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [cFirst, cSecond] = cancelEnv.list.children;
+  setQueueRects([cFirst, cSecond], [0, 50]);
+  dispatch(cFirst._grip, "pointerdown", { pointerType: "touch", pointerId: 3, clientY: 20 });
+  dispatch(cFirst._grip, "pointermove", { pointerType: "touch", pointerId: 3, clientY: 80 });
+  assert.equal(cSecond.classList.contains("is-drop-after"), true);
+  dispatch(cFirst._grip, "pointercancel", { pointerType: "touch", pointerId: 3, clientY: 80 });
+  assert.equal(reorderForms(cancelEnv).length, 0);
+  assert.equal(cFirst.classList.contains("is-dragging"), false);
+  assert.equal(cSecond.classList.contains("is-drop-after"), false);
+});
+
+test("dragging near the viewport edge autoscrolls and stops when the drag ends", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+  env.window.innerHeight = 600;
+  const scrolls = [];
+  env.window.scrollBy = function (x, y) { scrolls.push([x, y]); };
+
+  const transfer = dragDataTransfer();
+  dispatch(first._link, "dragstart", { dataTransfer: transfer });
+  dispatch(second, "dragover", { clientY: 10, dataTransfer: transfer });
+  assert.deepEqual(scrolls[0], [0, -24], "dragging near the top scrolls up");
+  dispatch(second, "dragover", { clientY: 590, dataTransfer: transfer });
+  dispatch(second, "dragend", {});
+  assert.equal(first.classList.contains("is-dragging"), false);
+  assert.equal(second.classList.contains("is-drop-before"), false);
+});
+
+test("queue moves, deletes and reorders ask before discarding staged make/buy choices", function () {
+  const env = install({ view: "breakdown" });
+  env.make.checked = true;
+  dispatch(env.make, "change");
+  const form = env.list.children[0]._moveForm;
+
+  env.net.confirmAnswer = false;
+  const declined = dispatch(form, "submit", { submitter: env.list.children[0]._moveButton });
+  assert.equal(declined.defaultPrevented, true, "declining keeps the reader on the page");
+  assert.equal(env.net.confirmCalls.length, 1);
+
+  env.net.confirmAnswer = true;
+  const accepted = dispatch(env.list.children[0]._deleteForm, "submit", { submitter: env.list.children[0]._deleteButton });
+  assert.equal(accepted.defaultPrevented, false, "confirming lets the native delete proceed");
+  assert.equal(env.net.confirmCalls.length, 2);
+
+  const orderEnv = install({ view: "breakdown" });
+  orderEnv.make.checked = true;
+  dispatch(orderEnv.make, "change");
+  orderEnv.net.confirmAnswer = false;
+  dispatch(orderEnv.list.children[0]._link, "keydown", { altKey: true, key: "ArrowDown" });
+  assert.equal(orderEnv.net.confirmCalls.length, 1);
+  assert.equal(reorderForms(orderEnv).length, 0, "a cancelled reorder posts nothing");
+
+  orderEnv.net.confirmAnswer = true;
+  dispatch(orderEnv.list.children[0]._link, "keydown", { altKey: true, key: "ArrowDown" });
+  assert.equal(orderEnv.net.confirmCalls.length, 2);
+  assert.equal(reorderForms(orderEnv).length, 1, "a confirmed reorder posts");
+});
+
+test("an AJAX queue swap keeps grips, drag attributes and keyboard reorder working", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6" });
+  const env = install({ next: next });
+  assert.equal(env.list.children[0]._grip.hidden, false);
+  env.list.children[0]._grip.setAttribute("hidden", "");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.start });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  assert.equal(document.querySelector("[data-pipeline-jobs]"), fresh.list);
+  const card = fresh.list.children[0];
+  assert.equal(card._grip.hidden, false, "the swapped queue reveals its grip");
+  assert.equal(card.getAttribute("draggable"), "true");
+  assert.equal(card._link.getAttribute("draggable"), "false");
+
+  dispatch(card._link, "keydown", { altKey: true, key: "ArrowDown" });
+  const forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  assert.equal(inputValue(forms[0], "revision"), "6");
+  assert.equal(inputValue(forms[0], "position"), "2");
 });
