@@ -35,17 +35,31 @@ var Module = module.Module{
 	Activities: []string{"industry"},
 	Nav: []module.NavSection{{Section: "industry", Entries: []module.NavEntry{
 		{Href: pagePath, Label: "Pipelines", After: "/industry/stock-watch/", Pages: []string{pageTemplate}},
-		{Href: defaultsPath, Label: "Blueprints", After: "/industry/structures/", Pages: []string{"pipeline_blueprints.html"}},
+		{Href: hangarsPath, Label: "Hangars", After: pagePath, Pages: []string{"pipeline_hangars.html"}},
+		{Href: materialsPath, Label: "Materials", After: hangarsPath, Pages: []string{"pipeline_materials.html"}},
+		{Href: gasPath, Label: "Gas", After: materialsPath, Pages: []string{"pipeline_gas.html"}},
+		{Href: defaultsPath, Label: "Blueprints", After: gasPath, Pages: []string{"pipeline_blueprints.html"}},
 		{Href: reprocessingPath, Label: "Reprocessing Settings", After: defaultsPath, Pages: []string{"pipeline_reprocessing.html"}},
 		{Href: reactionsPath, Label: "Unrefined Reactions", After: reprocessingPath, Pages: []string{"pipeline_reactions.html"}},
-		{Href: hangarsPath, Label: "Hangars", After: pagePath, Pages: []string{"pipeline_hangars.html"}},
 	}}},
-	Pages: []module.Page{{Template: pageTemplate, Section: "industry"}, {Template: "pipeline_blueprints.html", Section: "industry"}, {Template: "pipeline_reprocessing.html", Section: "industry"}, {Template: "pipeline_reactions.html", Section: "industry"}, {Template: "pipeline_hangars.html", Section: "industry"}},
+	Pages: []module.Page{
+		{Template: pageTemplate, Section: "industry"},
+		{Template: "pipeline_blueprints.html", Section: "industry"},
+		{Template: "pipeline_reprocessing.html", Section: "industry"},
+		{Template: "pipeline_reactions.html", Section: "industry"},
+		{Template: "pipeline_hangars.html", Section: "industry"},
+		{Template: "pipeline_materials.html", Section: "industry"},
+		{Template: "pipeline_gas.html", Section: "industry"},
+	},
 	Routes: func(r chi.Router, d module.Deps) {
 		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite}}
 		auth := r.With(d.RequireAuth())
 		auth.Get(pagePath, p.show)
 		auth.Post(pagePath, p.save)
+		auth.Get(materialsPath, p.showMaterials)
+		auth.Post(materialsPath, p.saveMaterial)
+		auth.Get(gasPath, p.showGas)
+		auth.Post(gasPath, p.saveGas)
 		auth.Get(defaultsPath, p.showDefaults)
 		auth.Post(defaultsPath, p.saveDefaults)
 		auth.Get(pagePath+"blueprints/", p.showDefaults)
@@ -155,8 +169,7 @@ type view struct {
 	Decryptors   []pipeline.Decryptor
 	Facilities   []db.UserIndustryFacility
 	Origins      []originOption
-	Preview      *defaultsPreviewView
-	RecipeNames  map[int64]string
+	ReapplyToken string
 	Science      scienceView
 	InventionOps []inventionOpView
 	Profit       profitView
@@ -740,16 +753,15 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		http.Error(w, "Could not load production plans.", http.StatusInternalServerError)
 		return
 	}
-	if v.Selected.ID != 0 && r.URL.Query().Get("preview") == "1" {
-		preview, names, previewErr := buildPreviewView(ctx, tx, p.UserID(ctx), &v)
-		if previewErr != nil {
-			logging.Errorf("pipelines: preview defaults job %d: %v", v.Selected.ID, previewErr)
+	if v.Selected.ID != 0 {
+		token, tokenErr := pipeline.CurrentDefaultsToken(ctx, tx, p.UserID(ctx))
+		if tokenErr != nil {
+			logging.Errorf("pipelines: defaults token job %d: %v", v.Selected.ID, tokenErr)
 			if v.ShellData.Notice == "" {
-				v.ShellData.Notice = "Could not load the defaults preview. Try again."
+				v.ShellData.Notice = "Could not load the saved defaults. Reload before reapplying defaults."
 			}
 		} else {
-			v.Preview = preview
-			v.RecipeNames = names
+			v.ReapplyToken = token
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -936,6 +948,10 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		err = p.store.SetJobNote(ctx, user, revision, id, note)
+	case "save_plan":
+		err = p.store.SetJobQueued(ctx, user, revision, id, false)
+	case "enqueue":
+		err = p.store.SetJobQueued(ctx, user, revision, id, true)
 	case "override":
 		var override pipeline.Override
 		if override, err = parseOverrideForm(r.PostForm); err == nil {
@@ -1023,9 +1039,11 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		ids := make([]int64, len(jobs))
-		for i, job := range jobs {
-			ids[i] = job.ID
+		ids := make([]int64, 0, len(jobs))
+		for _, job := range jobs {
+			if !job.Saved {
+				ids = append(ids, job.ID)
+			}
 		}
 		if err = reorderJobs(ids, id, action, currentRevision, revision); err != nil {
 			break
@@ -1048,12 +1066,14 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			notice = "Could not finish steps. Check the current plan and try again."
 		case "job_note":
 			notice = "Could not save the job note. Check the note length and try again."
+		case "save_plan", "enqueue":
+			notice = "Could not move the job between the production queue and plans. Review the queue and try again."
 		case "override":
 			notice = "Could not save this override. Check the values, facility and invention choices, then try again."
 		case "site":
 			notice = "Could not save this site. Check the selected facility and try again."
 		case "reapply":
-			notice = "Could not reapply defaults. Review the preview and try again."
+			notice = "Could not reapply defaults. Reload the job and try again."
 		case "reset_choice":
 			notice = "Could not reset this choice. Check the current plan and try again."
 		case "save_choices":

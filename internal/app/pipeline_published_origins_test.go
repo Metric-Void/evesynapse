@@ -261,21 +261,21 @@ func TestPipelinePublishedOriginsWritesAndStaleReads(t *testing.T) {
 		staleOverrides[0].ScienceMode != "existing" {
 		t.Fatalf("stale override not preserved: %+v", staleOverrides)
 	}
-	preview := func() pipeline.DefaultsPreview {
+	preview := func() string {
 		t.Helper()
 		tx, err := app.pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx) //nolint:errcheck
-		p, err := pipeline.PreviewDefaults(ctx, tx, user.ID, overrideJob)
+		token, err := pipeline.CurrentDefaultsToken(ctx, tx, user.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p
+		return token
 	}
 	first := preview()
-	if err := s.ReapplyDefaults(ctx, user.ID, step4StoreRevision(t, s, user.ID), overrideJob, first.Token, false); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, step4StoreRevision(t, s, user.ID), overrideJob, first, false); err != nil {
 		t.Fatalf("reapply with stale records: %v", err)
 	}
 	_, jobs, err = s.List(ctx, user.ID)

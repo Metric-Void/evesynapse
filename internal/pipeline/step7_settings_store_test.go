@@ -104,7 +104,7 @@ func snapStep7ReadRaw(t *testing.T, pool *pgxpool.Pool, userID, jobID int64) []b
 	return raw
 }
 
-func snapStep7Preview(t *testing.T, pool *pgxpool.Pool, userID, jobID int64) DefaultsPreview {
+func snapStep7Preview(t *testing.T, pool *pgxpool.Pool, userID int64) string {
 	t.Helper()
 	ctx := context.Background()
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -112,11 +112,11 @@ func snapStep7Preview(t *testing.T, pool *pgxpool.Pool, userID, jobID int64) Def
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	preview, err := PreviewDefaults(ctx, tx, userID, jobID)
+	token, err := CurrentDefaultsToken(ctx, tx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return preview
+	return token
 }
 
 func TestStep7LoadReprocessingSettingsInTransaction(t *testing.T) {
@@ -203,22 +203,14 @@ func TestStep7CopiedSnapshotCreatePreviewReapplyAndLegacy(t *testing.T) {
 	if len(snapshot.Blueprints) != 2 || snapshot.Blueprints[0].RecipeID != 71010 || snapshot.Blueprints[1].RecipeID != 71011 {
 		t.Fatalf("copied blueprints not sorted: %+v", snapshot.Blueprints)
 	}
-	first := snapStep7Preview(t, pool, owner, jobID)
-	if first.Token == "" || len(first.Before) != 2 || len(first.After) != 2 ||
-		first.Before[0].RecipeID != 71010 || first.Before[1].RecipeID != 71011 ||
-		first.After[0].RecipeID != 71010 || first.After[1].RecipeID != 71011 {
-		t.Fatalf("first preview = %+v", first)
+	first := snapStep7Preview(t, pool, owner)
+	if first == "" {
+		t.Fatal("first defaults token is empty")
 	}
-	// Foreign ownership is still rejected before preview.
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
+	// Foreign ownership is still rejected on reapply.
+	if err := s.ReapplyDefaults(ctx, other, snapStep7Revision(t, s, other), jobID, first, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign reapply: %v", err)
 	}
-	if _, err := PreviewDefaults(ctx, tx, other, jobID); !errors.Is(err, ErrNotFound) {
-		tx.Rollback(ctx) //nolint:errcheck
-		t.Fatalf("foreign preview: %v", err)
-	}
-	tx.Rollback(ctx) //nolint:errcheck
 
 	// A legacy copied_defaults document retains historical reaction keys. They
 	// are ignored by snapshot parsing and calculations use the current global
@@ -240,9 +232,9 @@ func TestStep7CopiedSnapshotCreatePreviewReapplyAndLegacy(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE pipeline_jobs SET copied_defaults=$1::jsonb WHERE id=$2`, string(legacy), jobID); err != nil {
 		t.Fatal(err)
 	}
-	legacyPreview := snapStep7Preview(t, pool, owner, jobID)
-	if legacyPreview.Token != first.Token || len(legacyPreview.Before) != 2 || len(legacyPreview.After) != 2 {
-		t.Fatalf("legacy preview = %+v", legacyPreview)
+	legacyPreview := snapStep7Preview(t, pool, owner)
+	if legacyPreview != first {
+		t.Fatalf("legacy snapshot changed defaults token: %q -> %q", first, legacyPreview)
 	}
 
 	// Add job-wide settings that must survive a normal reapply but reset only
@@ -272,9 +264,9 @@ func TestStep7CopiedSnapshotCreatePreviewReapplyAndLegacy(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	second := snapStep7Preview(t, pool, owner, jobID)
-	if second.Token != legacyPreview.Token {
-		t.Fatalf("second preview = %+v", second)
+	second := snapStep7Preview(t, pool, owner)
+	if second != legacyPreview {
+		t.Fatalf("reaction settings changed defaults token: %q -> %q", legacyPreview, second)
 	}
 
 	// Blueprint default changes invalidate the token; stale reapply is rejected.
@@ -282,17 +274,17 @@ func TestStep7CopiedSnapshotCreatePreviewReapplyAndLegacy(t *testing.T) {
 		WHERE user_id=$1 AND recipe_kind='blueprint' AND recipe_id=71011`, owner); err != nil {
 		t.Fatal(err)
 	}
-	stalePreview := snapStep7Preview(t, pool, owner, jobID)
-	if stalePreview.Token == second.Token {
-		t.Fatalf("blueprint default change kept token: %+v", stalePreview)
+	stalePreview := snapStep7Preview(t, pool, owner)
+	if stalePreview == second {
+		t.Fatalf("blueprint default change kept token: %s", stalePreview)
 	}
-	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, second.Token, false); !errors.Is(err, ErrConflict) {
+	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, second, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale token reapply = %v", err)
 	}
-	if err := s.ReapplyDefaults(ctx, other, snapStep7Revision(t, s, other), jobID, stalePreview.Token, false); !errors.Is(err, ErrNotFound) {
+	if err := s.ReapplyDefaults(ctx, other, snapStep7Revision(t, s, other), jobID, stalePreview, false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign reapply = %v", err)
 	}
-	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, stalePreview.Token, false); err != nil {
+	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, stalePreview, false); err != nil {
 		t.Fatal(err)
 	}
 	raw = snapStep7ReadRaw(t, pool, owner, jobID)
@@ -324,12 +316,12 @@ func TestStep7CopiedSnapshotCreatePreviewReapplyAndLegacy(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	third := snapStep7Preview(t, pool, owner, jobID)
-	if third.Token != stalePreview.Token {
-		t.Fatalf("third preview = %+v", third)
+	third := snapStep7Preview(t, pool, owner)
+	if third != stalePreview {
+		t.Fatalf("reaction settings changed defaults token: %q -> %q", stalePreview, third)
 	}
 	rev = snapStep7Revision(t, s, owner)
-	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, third.Token, true); err != nil {
+	if err := s.ReapplyDefaults(ctx, owner, rev, jobID, third, true); err != nil {
 		t.Fatal(err)
 	}
 	raw = snapStep7ReadRaw(t, pool, owner, jobID)

@@ -163,6 +163,10 @@ type QueuePoolBalance struct {
 // JobProjection contains the three re-expanded passes for one saved job in
 // queue order, plus accessible gross-step quantities, Finish eligibility,
 // detailed live reservations, prior-job usage and remaining pool balances.
+// For a saved plan (Job.Saved), Live and Reservations describe the plan's
+// isolated use of the stock left after the entire production queue; it shares
+// that remaining stock with other saved plans, reserves nothing from it, and
+// its PriorUsage lists the queued jobs that consumed the same pools.
 type JobProjection struct {
 	JobID        int64
 	Mode         string
@@ -178,12 +182,16 @@ type JobProjection struct {
 	PoolBalances []QueuePoolBalance
 }
 
-// ProjectQueue expands every saved job in the supplied queue order three
-// times: gross with no supply, stock-only with a discarded copy of remaining
-// hangar stock (no incoming), and live consuming the shared queue pool.
-// Earlier jobs are always processed so stock and incoming reservations carry
-// forward. The caller supplies authorized, converted supply lots with their
-// provenance; physical hangar and incoming production pools remain distinct.
+// ProjectQueue expands every supplied job three times: gross with no supply,
+// stock-only with a discarded copy of remaining hangar stock (no incoming),
+// and live consuming the shared queue pool. Input order is preserved in the
+// result regardless of queued/saved positions. Queued jobs always reserve in
+// their relative order first, carrying hangar, incoming and prior-use details
+// forward. Each saved plan (Job.Saved) then starts independently from the same
+// post-queue state, including remaining incoming lots, without reserving or
+// leaking prior-use marks to any other saved plan. The caller supplies
+// authorized, converted supply lots with their provenance; physical hangar
+// and incoming production pools remain distinct.
 func (s Store) ProjectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot) ([]JobProjection, error) {
 	return projectQueue(ctx, tx, userID, jobs, supply, s.ResolveSite)
 }
@@ -201,8 +209,11 @@ type QueuePageProjection struct {
 // jobs before selectedJobID still reserve their exact live lots (including
 // science consumables) and carry prior usage forward, the selected job gets
 // the complete projection, and later jobs only expand gross work for progress
-// marks. Ordering and validation errors match ProjectQueue, which remains the
-// complete projection for other callers.
+// marks. When the selected job is a saved plan, every queued job reserving
+// supply is processed first and other saved plans only expand gross work.
+// Ordering and validation errors match ProjectQueue, which remains the
+// complete projection for other callers. StepLines stays aligned with the
+// supplied input order in both cases.
 func (s Store) ProjectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64) (QueuePageProjection, error) {
 	return projectQueuePage(ctx, tx, userID, jobs, supply, selectedJobID, s.ResolveSite)
 }

@@ -153,6 +153,18 @@
       syncGroupToggle(group);
     });
     syncSourceDetailVisibility(scope, query);
+    // The Plans section is not a result row: hide it when a filter leaves
+    // none of its plans visible, so it never shows a bare heading.
+    each(scope.querySelectorAll(".pipeline-plans"), function (section) {
+      if (!query) {
+        section.hidden = false;
+        return;
+      }
+      var rows = section.querySelectorAll("[data-search]");
+      var any = false;
+      each(rows, function (row) { if (!row.hidden) any = true; });
+      section.hidden = rows.length > 0 && !any;
+    });
     var shown = 0;
     each(scope.querySelectorAll("[data-search]"), function (row) {
       if (row.getAttribute("data-pipeline-source-collapsible")) return;
@@ -177,16 +189,15 @@
   }
 
   // --- Purchase column sorting ---------------------------------
-  // The Purchase grid is not a table, so the page's generic table sort
-  // does not see it. Each column title is a button and every row cell
+  // Each column title is a button and every semantic table cell
   // carries the raw value in data-sort: formatted ISK, shares, volumes
   // and ages sort by their numbers, missing values stay last in both
   // directions, and ties keep the server order. The current direction
-  // is exposed with aria-sort on the column header.
+  // is exposed with aria-sort on the th.
   var PURCHASE_SORT_COLUMNS = {
     item: "text", gross: "number", onhand: "number", incoming: "number",
-    net: "number", unit: "number", total: "number", volume: "number",
-    share: "number", age: "number"
+    net: "number", unit: "number", total: "number", remaining: "number",
+    volume: "number", share: "number", age: "number"
   };
 
   function purchaseSortCell(row, key) {
@@ -206,7 +217,7 @@
   function purchaseRows(list) {
     var rows = [];
     each(list.children || [], function (node) {
-      if (node && node.classList && node.classList.contains("pipeline-purchase-item")) rows.push(node);
+      if (node && node.classList && node.classList.contains("pipeline-purchase-row")) rows.push(node);
     });
     return rows;
   }
@@ -248,9 +259,9 @@
       button.addEventListener("click", function () {
         var key = button.getAttribute("data-pipeline-purchase-sort");
         if (!PURCHASE_SORT_COLUMNS[key]) return;
-        var head = button.closest(".pipeline-purchase-head");
-        var scroll = button.closest(".pipeline-purchase-scroll");
-        var list = scroll && scroll.querySelector(".pipeline-purchase-list");
+        var table = button.closest(".pipeline-purchase-table");
+        var head = table && table.querySelector("thead");
+        var list = table && table.querySelector("tbody");
         if (!head || !list) return;
         var cell = button.closest("[data-pipeline-purchase-sort-col]");
         var dir = cell && cell.getAttribute("aria-sort") === "ascending" ? -1 : 1;
@@ -1823,10 +1834,10 @@
 
   // A save changes server state without navigating. swap.js keeps
   // fetched pages for a minute and prefetches on hover, so a copy of
-  // this page taken before the save (the reapply preview and its
-  // Cancel link, the tabs, a queue job) would otherwise be painted
-  // back over the saved one, carrying the old revision. The shell's
-  // own event tells it to forget them.
+  // this page taken before the save (the tabs, a queue job, the
+  // reapply token) would otherwise be painted back over the saved
+  // one, carrying the old revision. The shell's own event tells it
+  // to forget them.
   function mutated() {
     if (typeof CustomEvent === "undefined" || !document.dispatchEvent) return;
     document.dispatchEvent(new CustomEvent("evesynapse:content-mutated"));
@@ -2048,6 +2059,32 @@
     // A form whose action is a hidden field has an unnamed button: the
     // control is still what gets the focus back.
     save(form, {control: submitter, submitter: submitter && submitter.name ? submitter : null});
+  });
+
+  // Reapply defaults asks with the browser's native confirm and then posts
+  // the form directly: no preview page and no AJAX swap. Ticking clear is a
+  // separate confirmation because it removes manual overrides and choices.
+  function reapplyMessage(form) {
+    var clear = form.querySelector ? form.querySelector('input[name="clear_overrides"]') : null;
+    if (clear && clear.checked) {
+      return form.getAttribute("data-pipeline-reapply-clear") ||
+        "Reapply the saved default settings and clear this job's manual overrides and Make or Buy choices?";
+    }
+    return form.getAttribute("data-pipeline-reapply") ||
+      "Reapply the saved default settings to this job?";
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches || !form.matches("[data-pipeline-reapply]")) return;
+    if (event.defaultPrevented) return;
+    var message = reapplyMessage(form);
+    if (hasUnsaved()) message += " Unsaved changes on this page will be discarded.";
+    if (!confirmLeave(message)) {
+      event.preventDefault();
+      return;
+    }
+    leaveApproved = true;
   });
 
   document.addEventListener("click", function (event) {
@@ -2686,6 +2723,13 @@
       var forms = panelBody.querySelectorAll("form");
       for (var i = 0; i < forms.length; i++) forms[i].pipelineTipSource = id;
     }
+    if (panel && panel.classList) {
+      if (panelBody.querySelector && panelBody.querySelector(".pipeline-purchase-consumers")) {
+        panel.classList.add("pipeline-plan-tip-wide");
+      } else {
+        panel.classList.remove("pipeline-plan-tip-wide");
+      }
+    }
     setPanelMode(panelHasForm());
     return !!tip;
   }
@@ -2693,6 +2737,7 @@
   function place(trigger) {
     if (!panel || !trigger || !trigger.getBoundingClientRect) return;
     var margin = 8;
+    var gap = 6;
     var rect = trigger.getBoundingClientRect();
     var root = document.documentElement;
     var vw = (typeof window !== "undefined" && window.innerWidth) || (root && root.clientWidth) || 0;
@@ -2701,13 +2746,35 @@
     var width = box.width || panel.offsetWidth || 0;
     var height = box.height || panel.offsetHeight || 0;
     var left = rect.left;
+    var top = rect.bottom + gap;
+    var belowFits = !vh || top + height <= vh - margin;
+    var aboveTop = rect.top - gap - height;
+    var aboveFits = aboveTop >= margin;
+    if (!belowFits) {
+      if (aboveFits) {
+        top = aboveTop;
+      } else {
+        // Neither vertical side fits without covering the trigger: use the
+        // roomier horizontal side when it avoids the trigger altogether.
+        var rightEdge = rect.right !== undefined ? rect.right : rect.left + (rect.width || 0);
+        var sideTop = rect.top;
+        if (vh) {
+          if (sideTop + height > vh - margin) sideTop = vh - margin - height;
+          if (sideTop < margin) sideTop = margin;
+        }
+        if (vw && rightEdge + gap + width <= vw - margin) {
+          left = rightEdge + gap;
+          top = sideTop;
+        } else if (rect.left - gap - width >= margin) {
+          left = rect.left - gap - width;
+          top = sideTop;
+        } else {
+          top = vh ? Math.max(margin, vh - margin - height) : margin;
+        }
+      }
+    }
     if (width && vw && left + width > vw - margin) left = vw - margin - width;
     if (left < margin) left = margin;
-    var top = rect.bottom + 6;
-    if (vh && top + height > vh - margin) {
-      var above = rect.top - 6 - height;
-      top = above >= margin ? above : Math.max(margin, vh - margin - height);
-    }
     if (panel.style) {
       panel.style.left = Math.round(Math.max(0, left)) + "px";
       panel.style.top = Math.round(Math.max(0, top)) + "px";
@@ -2826,8 +2893,8 @@
     var target = event && event.target;
     var trigger = triggerFrom(target);
     if (trigger) {
-      // A trigger inside a details summary (Purchase's Net purchase
-      // number) opens the tooltip without also toggling the row.
+      // Purchase triggers sit inside table cells/menus; open or close the
+      // shared tooltip without following any enclosing control.
       if (event && event.preventDefault) event.preventDefault();
       if (active === trigger && panelOpen()) hide();
       else open(trigger);

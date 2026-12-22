@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/pipeline"
 )
 
@@ -178,55 +177,6 @@ func TestApplyLineSites(t *testing.T) {
 	}
 	if lines[2].Kind != "planetary" || lines[2].SiteName != "" || lines[2].SiteReview || lines[2].Site != (pipeline.Site{}) {
 		t.Fatalf("planetary line site was not cleared: %+v", lines[2])
-	}
-}
-
-func TestPreviewTemplateExecutesWithNilAndNonNilIDs(t *testing.T) {
-	facility, decryptor, origin := int64(42), int64(34201), int64(30752)
-	preview := previewDefaultsForView(pipeline.DefaultsPreview{
-		Token:  "preview-token",
-		Before: []pipeline.BlueprintDefault{{RecipeKind: "blueprint", RecipeID: 11401}},
-		After: []pipeline.BlueprintDefault{{
-			RecipeKind: "blueprint", RecipeID: 11401, MakeProduct: true,
-			MaterialEfficiency: 4, TimeEfficiency: 10, MaxRunsPerLine: 3,
-			FacilityID: &facility, DecryptorTypeID: &decryptor, OriginID: &origin,
-		}},
-	})
-	raw, err := os.ReadFile("../templates/pipelines.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
-		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
-		"geo":         func(prefix string, v int) string { return prefix },
-		"sectiontabs": func(any) template.HTML { return "" },
-	}).Parse(string(raw)))
-	v := &view{
-		View: "plan", Revision: 1, Preview: preview, Search: "Rifter",
-		RecipeNames: map[int64]string{11401: "Jaguar Blueprint", 42: "Rifter Raitaru", 34201: "Accelerant", 30752: "Tengu Relic"},
-		Facilities:  []db.UserIndustryFacility{{ID: 42, Name: "Rifter Raitaru"}},
-		Decryptors:  []pipeline.Decryptor{{TypeID: 34201, Name: "Accelerant"}},
-		Matches: []recipeMatch{{ProductID: 587, Name: "Rifter", Kind: "blueprint", RecipeID: 691,
-			Inventable: true, MaxRuns: 5, Origins: []originOption{{ID: 30752, Name: "Tengu Relic"}}}},
-		TargetRows: []targetFormRow{{ID: "1", ProductID: "587", Kind: "blueprint", RecipeID: "691",
-			Runs: "1", Lines: "1", ProductName: "Rifter", Inventable: true,
-			Origins: []originOption{{ID: 30752, Name: "Tengu Relic"}}}},
-	}
-	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
-		t.Fatal(err)
-	}
-	htmlOut := out.String()
-	for _, want := range []string{"Reapply copied defaults", "Jaguar Blueprint", "No site chosen", "No decryptor", "No origin chosen",
-		"Rifter Raitaru", "Accelerant", "Tengu Relic", `data-max-runs="5"`, `data-id="30752"`} {
-		if !strings.Contains(htmlOut, want) {
-			t.Fatalf("preview page missing %q", want)
-		}
-	}
-	for _, unwanted := range []string{"Site #42", "Decryptor #34201", "Origin #30752", "pipeline-preview-routes", "Scrapmetal reprocessing efficiency"} {
-		if strings.Contains(htmlOut, unwanted) {
-			t.Fatalf("preview page showed %q", unwanted)
-		}
 	}
 }
 
@@ -409,51 +359,6 @@ func TestMemoizedStoreCachesOnlyWithinOneRender(t *testing.T) {
 	}
 	if calls != 5 {
 		t.Fatalf("second render reused cache: calls = %d, want 5", calls)
-	}
-}
-
-func TestPreviewPreservedDescriptions(t *testing.T) {
-	me, maxRuns := int32(5), int64(3)
-	zero, facility, decryptor, origin := int64(0), int64(42), int64(34201), int64(30752)
-	job := pipeline.Job{ID: 1, Definition: pipeline.Definition{Targets: []pipeline.Target{{
-		ID: 12, ProductID: 587, RecipeKind: "blueprint", RecipeID: 691,
-		MaterialEfficiency: &me, FacilityID: &zero, DecryptorOverride: &zero, OriginID: &origin, ScienceMode: "existing",
-	}}}}
-	layout := &pipeline.Layout{IntermediateRoutes: []pipeline.Route{{ProductID: 93010, Kind: "blueprint", RecipeID: 93103}}}
-	overrides := []pipeline.Override{
-		{TargetID: 0, ProductID: 93010, MaterialEfficiency: &me, FacilityID: &facility, ScienceMode: "copy"},
-		{TargetID: 12, ProductID: 93010, MaxRunsPerLine: &maxRuns, DecryptorTypeID: &decryptor, OriginID: &origin},
-	}
-	choices := []recipeChoice{
-		{ProductID: 587, Kind: "blueprint", RecipeID: 691, Make: false},
-		{ProductID: 93010, Kind: "blueprint", RecipeID: 93103, Make: true},
-	}
-	data := previewNameData{
-		types:      map[int64]string{587: "Rifter", 93010: "Shared Module", 30752: "Tengu Relic"},
-		recipes:    map[int64]string{691: "Rifter Blueprint", 93103: "Shared Blueprint"},
-		facilities: map[int64]string{42: "Rifter Raitaru"},
-		decryptors: map[int64]string{34201: "Accelerant"},
-	}
-	got := previewPreservedDescriptions(job, layout, overrides, choices, data)
-	want := []string{
-		"target #12 Rifter (blueprint #691 Rifter Blueprint): material efficiency 5",
-		"target #12 Rifter (blueprint #691 Rifter Blueprint): facility Automatic",
-		"target #12 Rifter (blueprint #691 Rifter Blueprint): decryptor None",
-		"target #12 Rifter (blueprint #691 Rifter Blueprint): origin Tengu Relic",
-		"target #12 Rifter (blueprint #691 Rifter Blueprint): science mode existing",
-		"global Shared Module (blueprint #93103 Shared Blueprint): material efficiency 5",
-		"global Shared Module (blueprint #93103 Shared Blueprint): facility Rifter Raitaru",
-		"global Shared Module (blueprint #93103 Shared Blueprint): science mode copy",
-		"explicit choice: Buy Rifter (blueprint #691 Rifter Blueprint)",
-		"explicit choice: Make Shared Module (blueprint #93103 Shared Blueprint)",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("preserved descriptions = %#v\nwant %#v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("preserved[%d] = %q, want %q; all=%#v", i, got[i], want[i], got)
-		}
 	}
 }
 

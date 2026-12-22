@@ -37,6 +37,7 @@ type scienceView struct {
 	// maps below are loaded with the science rows so no extra price fetch or
 	// ESI call is needed at render time.
 	Purchase purchaseView
+	pricing  *materialPricing
 	quotes   map[int64]scienceQuote
 	volumes  map[int64]float64
 	// unresolved records missing invention data on a science requirement. A
@@ -151,15 +152,15 @@ func sortedScienceIDs(set map[int64]bool) []int64 {
 	return ids
 }
 
-func loadScienceQuotes(ctx context.Context, tx pgx.Tx, typeIDs []int64) (map[int64]scienceQuote, error) {
+func loadScienceQuotes(ctx context.Context, tx pgx.Tx, typeIDs []int64, buys map[int64]scienceQuote) (map[int64]scienceQuote, error) {
 	out := make(map[int64]scienceQuote, len(typeIDs))
 	if len(typeIDs) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT type_id,best_sell,updated_at
+	rows, err := tx.Query(ctx, `SELECT type_id,COALESCE(best_sell,0),COALESCE(best_buy,0),updated_at
 		FROM market_station_stats
 		WHERE location_id=$1 AND region_id=$2
-		  AND type_id=ANY($3::bigint[]) AND best_sell>0
+		  AND type_id=ANY($3::bigint[]) AND (best_sell>0 OR best_buy>0)
 		ORDER BY type_id`, scienceJitaStationID, scienceJitaRegionID, typeIDs)
 	if err != nil {
 		return nil, err
@@ -167,12 +168,15 @@ func loadScienceQuotes(ctx context.Context, tx pgx.Tx, typeIDs []int64) (map[int
 	defer rows.Close()
 	for rows.Next() {
 		var typeID int64
-		var price float64
+		var price, buy float64
 		var updated time.Time
-		if err := rows.Scan(&typeID, &price, &updated); err != nil {
+		if err := rows.Scan(&typeID, &price, &buy, &updated); err != nil {
 			return nil, err
 		}
-		if price > 0 && !math.IsNaN(price) && !math.IsInf(price, 0) {
+		if buys != nil && buy > 0 && profitFinite(buy) {
+			buys[typeID] = scienceQuote{price: buy, updated: updated}
+		}
+		if price > 0 && profitFinite(price) {
 			out[typeID] = scienceQuote{price: price, updated: updated}
 		}
 	}
@@ -291,7 +295,7 @@ func scienceRowInputs(req pipeline.ScienceRequirement,
 			ScienceQuantity: material.quantity, Expected: material.expected,
 			UnitPrice: scienceUnavailable, TotalPrice: scienceUnavailable,
 		}
-		if quote, ok := quotes[typeID]; ok && quote.price > 0 {
+		if quote, ok := quotes[typeID]; ok {
 			row.UnitPrice = scienceISK(quote.price)
 			row.TotalPrice = scienceISK(float64(material.quantity) * quote.price)
 		} else {
@@ -324,7 +328,7 @@ func scienceRowCosts(req pipeline.ScienceRequirement,
 			continue
 		}
 		quote, ok := quotes[material.TypeID]
-		if !ok || quote.price <= 0 {
+		if !ok {
 			return unavailable, unavailable, unavailable, unavailable
 		}
 		attemptCost += float64(material.PerAttempt) * quote.price
@@ -356,6 +360,10 @@ func loadScienceViewForQueue(ctx context.Context, tx pgx.Tx, layout, purchaseLay
 // Success chance, copying time, expected attempts, materials and costs keep
 // their stored values.
 func loadScienceViewForQueueWithInventionFactor(ctx context.Context, tx pgx.Tx, layout, purchaseLayout pipeline.Layout, inventionTimeFactor float64) (scienceView, error) {
+	return loadPricedScienceView(ctx, tx, layout, purchaseLayout, inventionTimeFactor, nil)
+}
+
+func loadPricedScienceView(ctx context.Context, tx pgx.Tx, layout, purchaseLayout pipeline.Layout, inventionTimeFactor float64, pricing *materialPricing) (scienceView, error) {
 	inventionTimeFactor = planInventionTimeFactor(inventionTimeFactor)
 	var view scienceView
 
@@ -412,23 +420,67 @@ func loadScienceViewForQueueWithInventionFactor(ctx context.Context, tx pgx.Tx, 
 		addQuote(edge.ProductID)
 	}
 
+	fetchQuoteIDs := quoteIDs
+	var estimatedIDs []int64
+	if pricing != nil {
+		for normal, compressed := range pricing.settings.Compressed {
+			if quoteIDs[normal] && compressed > 0 {
+				addQuote(compressed)
+			}
+		}
+		sellIDs, buyIDs, estimated := pricing.quoteNeeds(quoteIDs)
+		fetchQuoteIDs = map[int64]bool{}
+		for _, id := range sellIDs {
+			fetchQuoteIDs[id] = true
+		}
+		for _, id := range buyIDs {
+			fetchQuoteIDs[id] = true
+		}
+		estimatedIDs = estimated
+	}
 	names, volumes, err := loadScienceTypeInfo(ctx, tx, sortedScienceIDs(typeIDs))
 	if err != nil {
 		return scienceView{}, err
 	}
-	quotes, err := loadScienceQuotes(ctx, tx, sortedScienceIDs(quoteIDs))
+	buys := make(map[int64]scienceQuote)
+	quotes, err := loadScienceQuotes(ctx, tx, sortedScienceIDs(fetchQuoteIDs), buys)
 	if err != nil {
 		return scienceView{}, err
 	}
 	view.quotes = quotes
 	view.volumes = volumes
+	if pricing != nil {
+		view.pricing = pricing
+		pricing.names, pricing.volumes = names, volumes
+		pricing.buy, pricing.sell = buys, quotes
+		if len(estimatedIDs) > 0 {
+			marks, _, err := loadForgeMarkQuotes(ctx, tx, estimatedIDs, time.Now().UTC())
+			if err != nil {
+				return scienceView{}, err
+			}
+			pricing.estimated = marks
+		}
+		// Invention consumables use expected (fractional) demand and the
+		// invention facility, independently of the manufacturing location.
+		quotes = make(map[int64]scienceQuote)
+		for _, req := range layout.Science {
+			for _, m := range req.Materials {
+				if m.TypeID <= 0 || isSourceBlueprintCopy(req, m.TypeID) {
+					continue
+				}
+				if b := pricing.unit(m.TypeID, pricing.inventionID); b.Issue == "" {
+					quotes[m.TypeID] = scienceQuote{price: b.Unit, updated: b.Updated}
+				}
+			}
+		}
+	}
 	deltas, err := loadScienceDecryptorDeltas(ctx, tx, sortedScienceIDs(decryptorIDs))
 	if err != nil {
 		return scienceView{}, err
 	}
 
 	var oldestQuote time.Time
-	for _, quote := range quotes {
+	for _, quote := range view.quotes {
 		if quote.updated.IsZero() {
 			continue
 		}
@@ -437,6 +489,10 @@ func loadScienceViewForQueueWithInventionFactor(ctx context.Context, tx pgx.Tx, 
 		}
 	}
 	view.QuoteAsOf = scienceQuoteAsOf(oldestQuote, time.Now())
+	if pricing != nil && (pricing.settings.Default.Source != "sell" || len(pricing.settings.Overrides) != 0 || len(pricing.settings.Compressed) != 0) {
+		// Mixed sources have individual timestamps on the purchase rows.
+		view.QuoteAsOf = ""
+	}
 
 	incomplete := false
 	unresolved := false
@@ -477,6 +533,11 @@ func loadScienceViewForQueueWithInventionFactor(ctx context.Context, tx pgx.Tx, 
 		}
 	}
 
+	if pricing != nil {
+		// buildPurchaseView prices the projected quantities by destination.
+		view.Incomplete, view.unresolved = incomplete || unresolved, unresolved
+		return view, nil
+	}
 	// Aggregate only the selected job's residual buy edges (no producer). The
 	// engine already emits science consumables as Buy edges with Science=true;
 	// adding requirement materials again here would double count them.

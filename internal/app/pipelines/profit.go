@@ -68,6 +68,10 @@ type profitData struct {
 	// nil means this valuation has no invention fee context (for example a
 	// job without science), preserving legacy gross estimates.
 	invention *profitInvention
+	// pricing, when present, prices external material demand through the
+	// shared account material rules at each consuming structure. nil keeps a
+	// legacy Jita IV-4 best-sell fallback for default callers and tests.
+	pricing *materialPricing
 }
 
 // profitInvention is the invention facility's fee input for gross profit.
@@ -302,9 +306,39 @@ func profitOutputValue(layout pipeline.Layout, data profitData, issues *profitIs
 // quantity (ScienceNeed.ExpectedQuantity), avoiding both the whole-attempt
 // overstatement and double counting.
 func profitMaterialCost(layout pipeline.Layout, data profitData, issues *profitIssues) (float64, bool) {
-	var cost float64
-	complete := true
+	engine := data.pricing
+	if engine == nil {
+		engine = profitLegacyMaterialPricing(data)
+	}
+	return profitMaterialCostPriced(layout, data, engine, issues)
+}
 
+// profitLegacyMaterialPricing keeps the pre-settings Jita IV-4 best-sell
+// estimate for callers that have no shared pricing snapshot. It uses the same
+// batch aggregation and issue path as configured pricing.
+func profitLegacyMaterialPricing(data profitData) *materialPricing {
+	sell := make(map[int64]scienceQuote, len(data.quotes))
+	for typeID, price := range data.quotes {
+		if profitFinite(price) && price > 0 {
+			sell[typeID] = scienceQuote{price: price}
+		}
+	}
+	return &materialPricing{
+		settings: pipeline.MaterialSettings{
+			Default:    pipeline.MaterialRule{Source: "sell", Percent: 100},
+			Overrides:  map[int64]pipeline.MaterialRule{},
+			Compressed: map[int64]int64{},
+		},
+		buy:   map[int64]scienceQuote{},
+		sell:  sell,
+		names: data.names,
+	}
+}
+
+// profitScienceCoverage records science consumable types already priced from
+// their fractional expected consumption so their whole-attempt science edges
+// are not charged again. Source blueprint copies are non-market inputs.
+func profitScienceCoverage(layout pipeline.Layout) (map[int64]bool, map[int64]bool) {
 	coveredScience := map[int64]bool{}
 	sourceCopies := map[int64]bool{}
 	for _, req := range layout.Science {
@@ -319,7 +353,36 @@ func profitMaterialCost(layout pipeline.Layout, data profitData, issues *profitI
 			coveredScience[material.TypeID] = true
 		}
 	}
+	return coveredScience, sourceCopies
+}
 
+type profitMaterialDemandKey struct {
+	typeID int64
+	siteID int64
+}
+
+type profitMaterialDemand struct {
+	key      profitMaterialDemandKey
+	quantity int64
+	overflow bool
+}
+
+// profitMaterialCostPriced charges gross external demand through the shared
+// material pricing engine. Integer material quantities are aggregated by type
+// and consuming structure before calling batch, so gas conversion rounds once
+// per demand group rather than per plan line. Fractional invention
+// consumables use unit pricing at the invention destination instead.
+func profitMaterialCostPriced(layout pipeline.Layout, data profitData, engine *materialPricing, issues *profitIssues) (float64, bool) {
+	coveredScience, sourceCopies := profitScienceCoverage(layout)
+	var cost float64
+	complete := true
+
+	steps := make(map[string]pipeline.Step, len(layout.Steps))
+	for _, step := range layout.Steps {
+		steps[step.Key] = step
+	}
+	demands := map[profitMaterialDemandKey]int{}
+	order := make([]profitMaterialDemand, 0)
 	for _, edge := range layout.Edges {
 		if edge.ProducerKey != "" {
 			continue
@@ -335,19 +398,55 @@ func profitMaterialCost(layout pipeline.Layout, data profitData, issues *profitI
 		if edge.Science && (coveredScience[edge.ProductID] || sourceCopies[edge.ProductID]) {
 			continue
 		}
-		price, ok := profitQuote(data, edge.ProductID)
+		siteID := edge.DestinationID
+		if siteID <= 0 {
+			if step, ok := steps[edge.ConsumerKey]; ok {
+				siteID = step.Site.ID
+			}
+		}
+		key := profitMaterialDemandKey{typeID: edge.ProductID, siteID: siteID}
+		index, ok := demands[key]
 		if !ok {
-			issues.add("missing Jita IV-4 best sell quote for material %s", profitTypeLabel(data.names, edge.ProductID))
+			demands[key] = len(order)
+			order = append(order, profitMaterialDemand{key: key, quantity: edge.Quantity})
+			continue
+		}
+		if order[index].overflow {
+			continue
+		}
+		if edge.Quantity > math.MaxInt64-order[index].quantity {
+			order[index].overflow = true
+			complete = false
+			issues.add("material quantity overflow for %s", profitTypeLabel(data.names, edge.ProductID))
+			continue
+		}
+		order[index].quantity += edge.Quantity
+	}
+
+	for _, demand := range order {
+		if demand.overflow {
+			continue
+		}
+		label := profitTypeLabel(data.names, demand.key.typeID)
+		batch := engine.batch(demand.key.typeID, demand.key.siteID, demand.quantity)
+		if issue := strings.TrimSpace(batch.Issue); issue != "" {
+			issues.add("%s for material %s", issue, label)
 			complete = false
 			continue
 		}
-		cost += float64(edge.Quantity) * price
+		if !profitFinite(batch.Total) || batch.Total < 0 {
+			issues.add("invalid material cost for %s", label)
+			complete = false
+			continue
+		}
+		cost += batch.Total
 		if !profitFinite(cost) {
 			issues.add("material cost overflow")
 			return cost, false
 		}
 	}
 
+	scienceSiteID := profitSciencePricingSite(data, engine)
 	for _, req := range layout.Science {
 		if req.Mode == "existing" {
 			continue
@@ -379,13 +478,24 @@ func profitMaterialCost(layout pipeline.Layout, data profitData, issues *profitI
 			if material.Expected == 0 {
 				continue
 			}
-			price, ok := profitQuote(data, material.TypeID)
-			if !ok {
-				issues.add("missing Jita IV-4 best sell quote for invention material %s", profitTypeLabel(data.names, material.TypeID))
+			label := profitTypeLabel(data.names, material.TypeID)
+			unit := engine.unit(material.TypeID, scienceSiteID)
+			if issue := strings.TrimSpace(unit.Issue); issue != "" {
+				issues.add("%s for invention material %s", issue, label)
 				complete = false
 				continue
 			}
-			cost += material.Expected * price
+			if !profitFinite(unit.Unit) || unit.Unit < 0 {
+				issues.add("invalid invention material cost for %s", label)
+				complete = false
+				continue
+			}
+			line := material.Expected * unit.Unit
+			if !profitFinite(line) {
+				issues.add("material cost overflow")
+				return cost, false
+			}
+			cost += line
 			if !profitFinite(cost) {
 				issues.add("material cost overflow")
 				return cost, false
@@ -393,6 +503,19 @@ func profitMaterialCost(layout pipeline.Layout, data profitData, issues *profitI
 		}
 	}
 	return cost, complete
+}
+
+// profitSciencePricingSite uses the selected invention facility when the job
+// has one, falling back to the pricing engine's configured invention
+// destination so science materials still receive their structure courier rule.
+func profitSciencePricingSite(data profitData, engine *materialPricing) int64 {
+	if data.invention != nil && data.invention.ID > 0 {
+		return data.invention.ID
+	}
+	if engine != nil {
+		return engine.inventionID
+	}
+	return 0
 }
 
 // profitJobFees computes EVE installation fees from the existing gross plan:
@@ -656,15 +779,22 @@ func profitInventionFees(layout pipeline.Layout, data profitData, issues *profit
 	return fees, complete
 }
 
-func loadProfitViewWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitView, error) {
-	data, err := loadProfitDataWithInvention(ctx, tx, userID, layout, invention)
+func loadProfitViewWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention, pricing ...*materialPricing) (profitView, error) {
+	var engine *materialPricing
+	if len(pricing) > 0 {
+		engine = pricing[0]
+	}
+	data, err := loadProfitDataWithInvention(ctx, tx, userID, layout, invention, engine)
 	if err != nil {
 		return profitView{}, err
+	}
+	if engine != nil {
+		data.pricing = engine
 	}
 	return calculateProfit(layout, data), nil
 }
 
-func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention) (profitData, error) {
+func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, layout pipeline.Layout, invention *profitInvention, pricing *materialPricing) (profitData, error) {
 	data := profitData{
 		quotes:         map[int64]float64{},
 		adjusted:       map[int64]float64{},
@@ -713,7 +843,7 @@ func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, l
 			if material.TypeID <= 0 || isSourceBlueprintCopy(req, material.TypeID) {
 				continue
 			}
-			if material.Expected > 0 && profitFinite(material.Expected) {
+			if pricing == nil && material.Expected > 0 && profitFinite(material.Expected) {
 				quoteIDs[material.TypeID] = true
 			}
 		}
@@ -722,7 +852,9 @@ func loadProfitDataWithInvention(ctx context.Context, tx pgx.Tx, userID int64, l
 		if edge.ProducerKey != "" || edge.Quantity <= 0 || edge.ProductID <= 0 {
 			continue
 		}
-		quoteIDs[edge.ProductID] = true
+		if pricing == nil {
+			quoteIDs[edge.ProductID] = true
+		}
 		addName(edge.ProductID)
 	}
 

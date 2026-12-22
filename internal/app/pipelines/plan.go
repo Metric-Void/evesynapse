@@ -538,8 +538,12 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 			inventionFacility = normalizePlanInventionFacility(inventionFacility)
 			switch v.View {
 			case "plan", "breakdown", "purchase", "preparation":
-				if v.Science, err = loadScienceViewForQueueWithInventionFactor(ctx, tx, gross,
-					residualBuyLayout(projection, live), inventionFacility.Time); err != nil {
+				pricing, err := loadMaterialPricing(ctx, tx, p.store, userID, inventionFacility.ID)
+				if err != nil {
+					return err
+				}
+				if v.Science, err = loadPricedScienceView(ctx, tx, gross,
+					residualBuyLayout(projection, live), inventionFacility.Time, pricing); err != nil {
 					return err
 				}
 			}
@@ -653,7 +657,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 				if hasInvention {
 					invention = newProfitInvention(inventionFacility)
 				}
-				if v.Profit, err = loadProfitViewWithInvention(ctx, tx, userID, *v.selectedLayout, invention); err != nil {
+				if v.Profit, err = loadProfitViewWithInvention(ctx, tx, userID, *v.selectedLayout, invention, v.Science.pricing); err != nil {
 					return err
 				}
 			}

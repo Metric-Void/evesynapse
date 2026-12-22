@@ -508,48 +508,45 @@ func TestPipelineStep4DefaultsPreviewAndReapply(t *testing.T) {
 	}
 	rev++
 
-	preview := func(expectedUser int64) pipeline.DefaultsPreview {
+	defaultsToken := func(expectedUser int64) string {
 		t.Helper()
 		tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx) //nolint:errcheck
-		p, err := pipeline.PreviewDefaults(ctx, tx, expectedUser, jobID)
+		token, err := pipeline.CurrentDefaultsToken(ctx, tx, expectedUser)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p
+		return token
 	}
-	first := preview(user.ID)
-	if first.Token == "" || len(first.Before) != 2 || len(first.After) != 2 {
-		t.Fatalf("first preview: %+v", first)
+	first := defaultsToken(user.ID)
+	if first == "" {
+		t.Fatal("first defaults token is empty")
 	}
-	if _, err := pipeline.PreviewDefaults(ctx, step4StoreTx(t, app), other.ID, jobID); !errors.Is(err, pipeline.ErrNotFound) {
-		t.Fatalf("foreign preview: %v", err)
-	}
-	// Change current defaults; preview token and After must change.
+	// Change current defaults; the token must change.
 	if _, err := app.pool.Exec(ctx, `UPDATE pipeline_blueprint_defaults SET material_efficiency=5,time_efficiency=10,max_runs_per_line=4
 		WHERE user_id=$1 AND recipe_kind='blueprint' AND recipe_id=91002`, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	second := preview(user.ID)
-	if second.Token == first.Token || len(second.After) != 2 {
-		t.Fatalf("second preview did not change: %+v", second)
+	second := defaultsToken(user.ID)
+	if second == first {
+		t.Fatalf("second defaults token did not change: %s", second)
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, first.Token, false); !errors.Is(err, pipeline.ErrConflict) {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, first, false); !errors.Is(err, pipeline.ErrConflict) {
 		t.Fatalf("stale reapply token: %v", err)
 	}
 	if afterRev := step4StoreRevision(t, s, user.ID); afterRev != rev {
 		t.Fatalf("stale reapply changed revision: %d -> %d", rev, afterRev)
 	}
-	if err := s.ReapplyDefaults(ctx, other.ID, step4StoreRevision(t, s, other.ID), jobID, second.Token, false); !errors.Is(err, pipeline.ErrNotFound) {
+	if err := s.ReapplyDefaults(ctx, other.ID, step4StoreRevision(t, s, other.ID), jobID, second, false); !errors.Is(err, pipeline.ErrNotFound) {
 		t.Fatalf("foreign reapply: %v", err)
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev-1, jobID, second.Token, false); !errors.Is(err, pipeline.ErrConflict) {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev-1, jobID, second, false); !errors.Is(err, pipeline.ErrConflict) {
 		t.Fatalf("stale reapply revision: %v", err)
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, second.Token, false); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, second, false); err != nil {
 		t.Fatal(err)
 	}
 	rev++
@@ -586,11 +583,11 @@ func TestPipelineStep4DefaultsPreviewAndReapply(t *testing.T) {
 		WHERE user_id=$1 AND recipe_kind='blueprint' AND recipe_id=91002`, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	third := preview(user.ID)
-	if third.Token == second.Token {
-		t.Fatal("third preview did not change token")
+	third := defaultsToken(user.ID)
+	if third == second {
+		t.Fatal("third defaults token did not change")
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, third.Token, true); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, third, true); err != nil {
 		t.Fatal(err)
 	}
 	rev++
@@ -615,7 +612,7 @@ func TestPipelineStep4DefaultsPreviewAndReapply(t *testing.T) {
 		jobID, line.StepKey, line.LineKey, line.Signature).Scan(&progressNote); err != nil || progressNote != "Keep line note" {
 		t.Fatalf("clear reapply lost progress note %q: %v", progressNote, err)
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev-1, jobID, third.Token, false); !errors.Is(err, pipeline.ErrConflict) {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev-1, jobID, third, false); !errors.Is(err, pipeline.ErrConflict) {
 		t.Fatalf("stale clear revision: %v", err)
 	}
 	_ = rev

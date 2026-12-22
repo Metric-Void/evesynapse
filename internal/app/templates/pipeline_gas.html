@@ -1,0 +1,59 @@
+{{define "title"}}Gas{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Gas</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page gas-page">
+  <section class="l-panel">
+    <h2>Gas sourcing</h2>
+    <p>Compressed mode costs compressed gas using its rule on <a href="/industry/pipelines/materials/">Materials</a>, the compressed volume and Jita Sell for courier. Demand is rounded up per gas, destination and plan at 95% yield: ceil(required × 100 / 95). Use <a href="/industry/reprocessing/">Reprocessing Settings</a> to convert compressed gas already in your hangars.</p>
+    {{if .Notice}}<p role="alert" class="err">{{.Notice}}</p>{{end}}
+    {{if .Rows}}
+    <form method="post" action="/industry/pipelines/gas/">
+      <input type="hidden" name="revision" value="{{.Revision}}">
+      <div class="tw">
+        <table class="mk-table gas-table" data-nosort data-cards="off">
+          <thead><tr>
+            <th scope="col">Gas</th>
+            <th scope="col">Compressed counterpart</th>
+            <th scope="col">Effective yield</th>
+            <th scope="col">Sourcing</th>
+          </tr></thead>
+          <tbody>
+            {{range .Rows}}
+            <tr class="gas-row" data-gas-row>
+              <th scope="row">
+                <span class="gas-name">{{.Name}}</span>
+                {{if .Issue}}<small class="gas-issue">{{.Issue}}</small>{{end}}
+                {{if .Stale}}<small class="gas-stale">Saved choice no longer matches the catalog: choose again.</small>{{end}}
+                <input type="hidden" name="normal" value="{{.TypeID}}">
+                <input type="hidden" name="compressed" value="{{.CompressedID}}">
+              </th>
+              <td>{{.CompressedName}}</td>
+              <td class="gas-yield">{{.Yield}}</td>
+              <td class="gas-mode">
+                {{if .Disabled}}
+                <span class="gas-radios">
+                  <label><input type="radio" name="gas_{{.TypeID}}" value="compressed" disabled> Compressed</label>
+                  <label><input type="radio" name="gas_{{.TypeID}}" value="uncompressed" disabled checked> Uncompressed</label>
+                </span>
+                <input type="hidden" name="gas_{{.TypeID}}" value="uncompressed">
+                {{else}}
+                <span class="gas-radios">
+                  <label><input type="radio" name="gas_{{.TypeID}}" value="compressed"{{if .Compressed}} checked{{end}}{{if .Stale}} required{{end}} aria-label="Compressed {{.CompressedName}} for {{.Name}}"> Compressed</label>
+                  <label><input type="radio" name="gas_{{.TypeID}}" value="uncompressed"{{if .Uncompressed}} checked{{end}}{{if .Stale}} required{{end}} aria-label="Uncompressed {{.Name}}"> Uncompressed</label>
+                </span>
+                {{end}}
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <p class="gas-actions"><button class="btn" type="submit">Save gas choices</button></p>
+    </form>
+    {{else}}
+    <p>No compressed gas pairs are available in the stored SDE.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}

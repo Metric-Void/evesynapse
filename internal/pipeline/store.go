@@ -226,13 +226,17 @@ func validateTargetScienceModesSnapshot(ctx context.Context, tx pgx.Tx, userID i
 type Job struct {
 	ID       int64
 	Revision int64
+	// Saved marks a plan outside the production queue. The zero value is the
+	// queue, so fixtures that predate saved plans stay queued.
+	Saved bool
 	Definition
 }
 
 // ListJobs reads the revision, job order and all target definitions from the
-// caller's snapshot. It does not commit the transaction or create a queue for
-// an empty account, so page handlers can read jobs, targets and progress from
-// one consistent snapshot.
+// caller's snapshot. Queued jobs come first in queue order, followed by saved
+// plans by name, then ID. It does not commit the transaction or create a queue
+// for an empty account, so page handlers can read jobs, targets and progress
+// from one consistent snapshot.
 func ListJobs(ctx context.Context, tx pgx.Tx, userID int64) (int64, []Job, error) {
 	if userID <= 0 {
 		return 0, nil, ErrNotFound
@@ -245,18 +249,22 @@ func ListJobs(ctx context.Context, tx pgx.Tx, userID int64) (int64, []Job, error
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, revision, name, note, target_mode, max_depth, copied_defaults
-		FROM pipeline_jobs WHERE user_id=$1 ORDER BY position,id`, userID)
+	rows, err := tx.Query(ctx, `SELECT id, revision, name, note, target_mode, max_depth, copied_defaults, queued
+		FROM pipeline_jobs WHERE user_id=$1
+		ORDER BY queued DESC, CASE WHEN queued THEN position END,
+			CASE WHEN queued THEN NULL::text ELSE name END, id`, userID)
 	if err != nil {
 		return 0, nil, err
 	}
 	var jobs []Job
 	for rows.Next() {
 		var job Job
-		if err := rows.Scan(&job.ID, &job.Revision, &job.Name, &job.Note, &job.Mode, &job.MaxDepth, &job.Defaults); err != nil {
+		var queued bool
+		if err := rows.Scan(&job.ID, &job.Revision, &job.Name, &job.Note, &job.Mode, &job.MaxDepth, &job.Defaults, &queued); err != nil {
 			rows.Close()
 			return 0, nil, err
 		}
+		job.Saved = !queued
 		jobs = append(jobs, job)
 	}
 	err = rows.Err()
@@ -267,7 +275,8 @@ func ListJobs(ctx context.Context, tx pgx.Tx, userID int64) (int64, []Job, error
 	rows, err = tx.Query(ctx, `SELECT t.id,t.job_id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,t.remainder_runs,
 		t.material_efficiency_override,t.time_efficiency_override,t.facility_override,t.decryptor_override,t.origin_override,t.science_mode
 		FROM pipeline_targets t JOIN pipeline_jobs j ON j.id=t.job_id WHERE j.user_id=$1
-		ORDER BY j.position,j.id,t.position,t.id`, userID)
+		ORDER BY j.queued DESC, CASE WHEN j.queued THEN j.position END,
+			CASE WHEN j.queued THEN NULL::text ELSE j.name END, j.id, t.position, t.id`, userID)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -553,7 +562,7 @@ func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d D
 	}
 	var id int64
 	err = tx.QueryRow(ctx, `INSERT INTO pipeline_jobs (user_id,name,note,position,target_mode,max_depth,copied_defaults)
-		SELECT $1,$2,$3,COALESCE(MAX(position)+1,0),$4,$5,$6::jsonb FROM pipeline_jobs WHERE user_id=$1 RETURNING id`,
+		SELECT $1,$2,$3,COALESCE(MAX(position)+1,0),$4,$5,$6::jsonb FROM pipeline_jobs WHERE user_id=$1 AND queued RETURNING id`,
 		userID, strings.TrimSpace(d.Name), d.Note, d.Mode, d.MaxDepth, string(defaults)).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -581,10 +590,15 @@ func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d D
 	return id, nil
 }
 
-// Reorder requires the exact set of owned IDs, preventing partial writes and
-// accidental deletion or insertion by a stale or malicious client.
+// Reorder requires the exact set of owned queued IDs, preventing partial
+// writes and accidental deletion, insertion or reordering of saved plans by a
+// stale or malicious client.
 func (s Store) Reorder(ctx context.Context, userID, expectedRevision int64, ids []int64) error {
-	tx, err := s.Pool.Begin(ctx)
+	return mapQueueConflict(s.reorder(ctx, userID, expectedRevision, ids))
+}
+
+func (s Store) reorder(ctx context.Context, userID, expectedRevision int64, ids []int64) error {
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return err
 	}
@@ -592,7 +606,7 @@ func (s Store) Reorder(ctx context.Context, userID, expectedRevision int64, ids 
 	if err := lockQueue(ctx, tx, userID, expectedRevision); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT id FROM pipeline_jobs WHERE user_id=$1`, userID)
+	rows, err := tx.Query(ctx, `SELECT id FROM pipeline_jobs WHERE user_id=$1 AND queued`, userID)
 	if err != nil {
 		return err
 	}
@@ -613,12 +627,68 @@ func (s Store) Reorder(ctx context.Context, userID, expectedRevision int64, ids 
 	if len(ids) != len(existing) {
 		return ErrConflict
 	}
-	for i, id := range ids {
+	for _, id := range ids {
 		if !existing[id] {
 			return ErrConflict
 		}
 		delete(existing, id)
-		if _, err := tx.Exec(ctx, `UPDATE pipeline_jobs SET position=$1 WHERE id=$2 AND user_id=$3`, i, id, userID); err != nil {
+	}
+	for i, id := range ids {
+		if _, err := tx.Exec(ctx, `UPDATE pipeline_jobs SET position=$1 WHERE id=$2 AND user_id=$3 AND queued`, i, id, userID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE pipeline_queues SET revision=revision+1 WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SetJobQueued moves an owned job between the production queue and saved
+// plans in one transaction using the same owner and queue revision checks as
+// other pipeline writes. Moving into the queue appends after all queued jobs;
+// moving out leaves position untouched because saved plans ignore it.
+func (s Store) SetJobQueued(ctx context.Context, userID, expectedRevision, jobID int64, queued bool) error {
+	return mapQueueConflict(s.setJobQueued(ctx, userID, expectedRevision, jobID, queued))
+}
+
+func (s Store) setJobQueued(ctx context.Context, userID, expectedRevision, jobID int64, queued bool) error {
+	if jobID <= 0 {
+		return ErrNotFound
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := lockQueue(ctx, tx, userID, expectedRevision); err != nil {
+		return err
+	}
+	var current bool
+	err = tx.QueryRow(ctx, `SELECT queued FROM pipeline_jobs WHERE id=$1 AND user_id=$2 FOR UPDATE`,
+		jobID, userID).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current == queued {
+		return nil
+	}
+	if queued {
+		var position int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(position)+1,0) FROM pipeline_jobs WHERE user_id=$1 AND queued`,
+			userID).Scan(&position); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE pipeline_jobs SET queued=TRUE,position=$1,revision=revision+1,updated_at=now()
+			WHERE id=$2 AND user_id=$3`, position, jobID, userID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `UPDATE pipeline_jobs SET queued=FALSE,revision=revision+1,updated_at=now()
+			WHERE id=$1 AND user_id=$2`, jobID, userID); err != nil {
 			return err
 		}
 	}

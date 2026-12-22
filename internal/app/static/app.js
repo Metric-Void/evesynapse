@@ -3409,6 +3409,8 @@
   { name: "Stock Watch", url: "/industry/stock-watch/" },
   { name: "Pipelines", url: "/industry/pipelines/" },
   { name: "Hangars", url: "/industry/hangars/" },
+  { name: "Materials", url: "/industry/pipelines/materials/" },
+  { name: "Gas", url: "/industry/pipelines/gas/" },
   { name: "Blueprints", url: "/industry/blueprints/" },
   { name: "Reprocessing Settings", url: "/industry/reprocessing/" },
   { name: "Unrefined Reactions", url: "/industry/unrefined-reactions/" },

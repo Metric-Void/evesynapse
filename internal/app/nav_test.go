@@ -297,13 +297,33 @@ func TestSectionGroups(t *testing.T) {
 	if len(prodSub) != 6 || prodSub[4].Href != "/industry/stock-watch/" || prodSub[5].Href != "/industry/structures/" || prodSub[5].Active {
 		t.Errorf("production sub-row = %+v, want My Structures appended as a cross-link", prodSub)
 	}
-	plTabs, plSub := sectionTabsGrouped(navLinksFor("industry", "pipelines.html", 0), "industry")
-	if len(plTabs) != 5 || !plTabs[1].Active || plTabs[1].Label != "Pipelines" || len(plSub) != 2 || plSub[0].Href != "/industry/pipelines/" || !plSub[0].Active || plSub[1].Href != "/industry/hangars/" || plSub[1].Label != "Hangars" || plSub[1].Active {
-		t.Errorf("pipelines strip = %+v / %+v, want the Pipelines group active with the queue page and Hangars", plTabs, plSub)
+	// The Pipelines sub-row carries the queue, the source and settings
+	// pages that belong to pipeline work, in nav order, with the
+	// blueprint defaults appended after Gas.
+	pipeSub := []struct {
+		href, label, page string
+	}{
+		{"/industry/pipelines/", "Pipelines", "pipelines.html"},
+		{"/industry/hangars/", "Hangars", "pipeline_hangars.html"},
+		{"/industry/pipelines/materials/", "Materials", "pipeline_materials.html"},
+		{"/industry/pipelines/gas/", "Gas", "pipeline_gas.html"},
+		{"/industry/blueprints/", "Blueprints", "pipeline_blueprints.html"},
 	}
-	hgTabs, hgSub := sectionTabsGrouped(navLinksFor("industry", "pipeline_hangars.html", 0), "industry")
-	if len(hgTabs) != 5 || !hgTabs[1].Active || hgTabs[1].Label != "Pipelines" || len(hgSub) != 2 || hgSub[0].Href != "/industry/pipelines/" || hgSub[0].Active || hgSub[1].Href != "/industry/hangars/" || !hgSub[1].Active || hgSub[1].Label != "Hangars" {
-		t.Errorf("hangars strip = %+v / %+v, want the Pipelines group active with Hangars", hgTabs, hgSub)
+	for i, want := range pipeSub {
+		tabs, sub := sectionTabsGrouped(navLinksFor("industry", want.page, 0), "industry")
+		if len(tabs) != 5 || !tabs[1].Active || tabs[1].Label != "Pipelines" {
+			t.Errorf("%s strip = %+v, want the Pipelines group active", want.page, tabs)
+			continue
+		}
+		if len(sub) != len(pipeSub) {
+			t.Errorf("%s sub-row has %d pages, want %d: %+v", want.page, len(sub), len(pipeSub), sub)
+			continue
+		}
+		for j, got := range sub {
+			if got.Href != pipeSub[j].href || got.Label != pipeSub[j].label || got.Active != (j == i) {
+				t.Errorf("%s sub-row page %d = %+v, want %s %q active=%v", want.page, j, got, pipeSub[j].href, pipeSub[j].label, j == i)
+			}
+		}
 	}
 	_, rxSub := sectionTabsGrouped(navLinksFor("industry", "reactions.html", 0), "industry")
 	if len(rxSub) != 3 || rxSub[2].Href != "/industry/structures/" || rxSub[2].Active {
@@ -314,29 +334,23 @@ func TestSectionGroups(t *testing.T) {
 		t.Errorf("structures strip = %+v / %+v, want Settings active with My Structures first", stTabs, stSub)
 	}
 	// The Settings sub-row carries the pipeline's settings pages.
-	// The blueprint defaults page is canonical at /industry/blueprints/;
+	// The blueprint defaults page moved to Pipelines at /industry/blueprints/;
 	// the old pipeline path is a handler only and must not be nav.
 	var settings []string
 	for _, l := range stSub {
 		settings = append(settings, l.Href)
 	}
-	if !slices.Contains(settings, "/industry/blueprints/") {
-		t.Errorf("settings sub-row = %v, want the canonical blueprint defaults page", settings)
-	}
-	if slices.Contains(settings, "/industry/pipelines/blueprints/") {
-		t.Errorf("settings sub-row = %v, want the old pipeline path left to its handler", settings)
+	for _, moved := range []string{"/industry/blueprints/", "/industry/hangars/", "/industry/pipelines/hangars/"} {
+		if slices.Contains(settings, moved) {
+			t.Errorf("settings sub-row = %v, want %s moved to Pipelines", settings, moved)
+		}
 	}
 	for _, want := range []string{"/industry/reprocessing/", "/industry/unrefined-reactions/"} {
 		if !slices.Contains(settings, want) {
 			t.Errorf("settings sub-row = %v, want %s", settings, want)
 		}
 	}
-	for _, moved := range []string{"/industry/hangars/", "/industry/pipelines/hangars/"} {
-		if slices.Contains(settings, moved) {
-			t.Errorf("settings sub-row = %v, want %s moved to Pipelines", settings, moved)
-		}
-	}
-	for _, legacy := range []string{"/industry/pipelines/reprocessing/", "/industry/pipelines/reactions/"} {
+	for _, legacy := range []string{"/industry/pipelines/blueprints/", "/industry/pipelines/reprocessing/", "/industry/pipelines/reactions/"} {
 		if slices.Contains(settings, legacy) {
 			t.Errorf("settings sub-row = %v, want the old pipeline path %s left to its handler", settings, legacy)
 		}
@@ -446,10 +460,10 @@ func TestNavGroupsMirror(t *testing.T) {
 			hrefs []string
 		}{
 			{"Production", []string{"/industry/", "/industry/jobs/", "/industry/mining/", "/planner/", "/industry/stock-watch/"}},
-			{"Pipelines", []string{"/industry/pipelines/", "/industry/hangars/"}},
+			{"Pipelines", []string{"/industry/pipelines/", "/industry/hangars/", "/industry/pipelines/materials/", "/industry/pipelines/gas/", "/industry/blueprints/"}},
 			{"Reactions", []string{"/industry/reactions/", "/industry/reactions/plan/"}},
 			{"Planetary", []string{"/planets/", "/industry/pi/"}},
-			{"Settings", []string{"/industry/structures/", "/industry/blueprints/", "/industry/reprocessing/", "/industry/unrefined-reactions/"}},
+			{"Settings", []string{"/industry/structures/", "/industry/reprocessing/", "/industry/unrefined-reactions/"}},
 		}, 3, 0},
 		{"market", "market_tradeideas.html", []struct {
 			label string
@@ -552,24 +566,32 @@ func TestNavGroupsMirror(t *testing.T) {
 
 // TestBlueprintDefaultsNavIsCanonical pins where the pipeline blueprint
 // defaults page lives in the nav: /industry/blueprints/ under the label
-// Blueprints, in Industry's Settings group, marked when it is the page
-// shown, and mirrored by the quick jump palette. The old pipeline path
-// stays a handler for shared links and must not be a nav destination,
+// Blueprints, in Industry's Pipelines group after Gas, marked when it is
+// the page shown, and mirrored by the quick jump palette. The old pipeline
+// path stays a handler for shared links and must not be a nav destination,
 // so it appears neither in sectionNav nor in the palette.
 func TestBlueprintDefaultsNavIsCanonical(t *testing.T) {
-	const canonical, legacy = "/industry/blueprints/", "/industry/pipelines/blueprints/"
+	const canonical, legacy, gas = "/industry/blueprints/", "/industry/pipelines/blueprints/", "/industry/pipelines/gas/"
 	var entry *navEntry
+	gasAt, blueAt := -1, -1
 	for i := range sectionNav["industry"] {
 		e := sectionNav["industry"][i]
 		if e.Href == legacy {
 			t.Errorf("the industry nav still lists %s; it is a handler only", legacy)
 		}
+		if e.Href == gas {
+			gasAt = i
+		}
 		if e.Href == canonical {
 			entry = &sectionNav["industry"][i]
+			blueAt = i
 		}
 	}
 	if entry == nil {
 		t.Fatalf("the industry nav has no %s entry", canonical)
+	}
+	if gasAt < 0 || blueAt <= gasAt {
+		t.Errorf("industry nav puts %s at %d, want after %s at %d", canonical, blueAt, gas, gasAt)
 	}
 	if entry.Label != "Blueprints" {
 		t.Errorf("%s is labelled %q, want Blueprints", canonical, entry.Label)
@@ -578,7 +600,7 @@ func TestBlueprintDefaultsNavIsCanonical(t *testing.T) {
 		t.Errorf("%s covers %v, want pipeline_blueprints.html", canonical, entry.Pages)
 	}
 
-	// The page is marked active where it sits: under Settings, in the
+	// The page is marked active where it sits: under Pipelines, in the
 	// strip's sub-row and in the sidebar's grouped menu.
 	links := navLinksFor("industry", "pipeline_blueprints.html", 0)["industry"]
 	var active *navLink
@@ -594,23 +616,28 @@ func TestBlueprintDefaultsNavIsCanonical(t *testing.T) {
 	if len(groups) == 0 {
 		t.Fatal("the industry menu is not grouped")
 	}
-	var inSettings, marked bool
+	var inPipelines, inSettings, marked bool
 	for _, g := range groups {
-		if g.Label != "Settings" {
-			continue
-		}
 		for _, l := range g.Links {
 			if l.Href != canonical {
 				continue
 			}
-			inSettings, marked = true, l.Active
+			switch g.Label {
+			case "Pipelines":
+				inPipelines, marked = true, l.Active
+			case "Settings":
+				inSettings = true
+			}
 		}
 	}
-	if !inSettings {
-		t.Errorf("sidebar groups = %+v, want %s under Settings", groups, canonical)
+	if !inPipelines {
+		t.Errorf("sidebar groups = %+v, want %s under Pipelines", groups, canonical)
 	}
 	if !marked {
-		t.Errorf("%s is not marked active in the sidebar's Settings group", canonical)
+		t.Errorf("%s is not marked active in the sidebar's Pipelines group", canonical)
+	}
+	if inSettings {
+		t.Errorf("sidebar groups = %+v, want %s moved out of Settings", groups, canonical)
 	}
 
 	// The palette lists the canonical page and not the legacy path.
@@ -630,6 +657,12 @@ func TestBlueprintDefaultsNavIsCanonical(t *testing.T) {
 	block := js[start : start+end]
 	if !strings.Contains(block, `url: "`+canonical+`"`) {
 		t.Errorf("the palette misses %s", canonical)
+	}
+	if !strings.Contains(block, `url: "`+gas+`"`) {
+		t.Errorf("the palette misses %s", gas)
+	}
+	if gasAt, blueAt := strings.Index(block, `url: "`+gas+`"`), strings.Index(block, `url: "`+canonical+`"`); gasAt < 0 || blueAt <= gasAt {
+		t.Errorf("the palette puts %s at %d, want after %s at %d", canonical, blueAt, gas, gasAt)
 	}
 	if strings.Contains(block, `url: "`+legacy+`"`) {
 		t.Errorf("the palette still lists the handler-only %s", legacy)
@@ -794,5 +827,80 @@ func TestHangarsNavInPipelines(t *testing.T) {
 	}
 	if strings.Contains(block, `url: "`+legacy+`"`) {
 		t.Errorf("the palette still lists the handler-only %s", legacy)
+	}
+}
+
+// TestMaterialsAndGasNavInPipelines pins Materials and Gas under
+// Industry's Pipelines group, in order after Hangars, active there,
+// and mirrored by the quick jump palette.
+func TestMaterialsAndGasNavInPipelines(t *testing.T) {
+	wants := []struct {
+		href, label, page string
+	}{
+		{"/industry/pipelines/materials/", "Materials", "pipeline_materials.html"},
+		{"/industry/pipelines/gas/", "Gas", "pipeline_gas.html"},
+	}
+
+	jsBytes, err := staticFS.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatalf("read app.js: %v", err)
+	}
+	js := string(jsBytes)
+	start := strings.Index(js, "var quickJumpPages = [")
+	if start < 0 {
+		t.Fatal("quickJumpPages block not found in app.js")
+	}
+	end := strings.Index(js[start:], "];")
+	if end < 0 {
+		t.Fatal("quickJumpPages block end not found in app.js")
+	}
+	block := js[start : start+end]
+
+	for _, w := range wants {
+		var entry *navEntry
+		for i := range sectionNav["industry"] {
+			if sectionNav["industry"][i].Href == w.href {
+				entry = &sectionNav["industry"][i]
+				break
+			}
+		}
+		if entry == nil {
+			t.Fatalf("the industry nav has no %s entry", w.href)
+		}
+		if entry.Label != w.label {
+			t.Errorf("%s is labelled %q, want %q", w.href, entry.Label, w.label)
+		}
+		if !slices.Contains(entry.Pages, w.page) {
+			t.Errorf("%s covers %v, want %s", w.href, entry.Pages, w.page)
+		}
+
+		links := navLinksFor("industry", w.page, 0)["industry"]
+		var active *navLink
+		for i := range links {
+			if links[i].Active {
+				active = &links[i]
+			}
+		}
+		if active == nil || active.Href != w.href || active.Label != w.label {
+			t.Errorf("industry links for %s = %+v, want %s (%s) active", w.page, links, w.href, w.label)
+		}
+		groups := navGroupsFor(navLinksFor("industry", w.page, 0))["industry"]
+		var inPipelines, marked bool
+		for _, g := range groups {
+			if g.Label != "Pipelines" {
+				continue
+			}
+			for _, l := range g.Links {
+				if l.Href == w.href {
+					inPipelines, marked = true, l.Active
+				}
+			}
+		}
+		if !inPipelines || !marked {
+			t.Errorf("sidebar groups for %s = %+v, want %s active under Pipelines", w.page, groups, w.href)
+		}
+		if !strings.Contains(block, `{ name: "`+w.label+`", url: "`+w.href+`" }`) {
+			t.Errorf("the palette misses %s as %s", w.href, w.label)
+		}
 	}
 }

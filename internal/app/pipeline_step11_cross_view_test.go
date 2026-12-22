@@ -272,20 +272,20 @@ func step11PrepRowsForItem(t *testing.T, body, item string) []step10PrepSiteRow 
 func step11PurchaseConsumerRows(t *testing.T, body string, typeID int64) step10Table {
 	t.Helper()
 	panel := step10Panel(t, body, "purchase")
-	marker := fmt.Sprintf(`data-pipeline-disclosure="purchase:%d"`, typeID)
+	marker := fmt.Sprintf(`data-pipeline-purchase-type="%d"`, typeID)
 	index := strings.Index(panel, marker)
 	if index < 0 {
-		t.Fatalf("Purchase item %d disclosure missing", typeID)
+		t.Fatalf("Purchase item %d row missing", typeID)
 	}
-	start := strings.LastIndex(panel[:index], "<details")
+	start := strings.LastIndex(panel[:index], "<tr")
 	if start < 0 {
-		t.Fatalf("Purchase item %d details start missing", typeID)
+		t.Fatalf("Purchase item %d row start missing", typeID)
 	}
-	end := strings.Index(panel[start:], "</details>")
-	if end < 0 {
-		t.Fatalf("Purchase item %d details unterminated", typeID)
+	block := panel[start:]
+	if next := strings.Index(block[len(marker):], `data-pipeline-purchase-type="`); next >= 0 {
+		block = block[:len(marker)+next]
 	}
-	block := panel[start : start+end]
+
 	tableMarker := `class="mk-table pipeline-purchase-consumers"`
 	tableIndex := strings.Index(block, tableMarker)
 	if tableIndex < 0 {

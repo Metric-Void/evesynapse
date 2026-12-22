@@ -133,39 +133,22 @@ type finishStockProjection struct {
 }
 
 // finishStockProjection evaluates the selected job inside the caller's
-// transaction using Store.ProjectQueue's gross and hangar-only stock-only
-// passes. Eligibility and its blocker reason come from the projection's
-// FinishSteps, which already excludes bought rows, incoming-only coverage,
-// Build new roots covered only by jobs and partially covered steps.
+// transaction using the same projection result as the page. Queued jobs keep
+// the full queue projection; a selected saved plan gets its isolated
+// post-queue live pass with other saved plans skipped, and its Finish
+// eligibility still comes from the hangar-only stock-only pass. Eligibility
+// and its blocker reason come from the projection's FinishSteps, which
+// already excludes bought rows, incoming-only coverage, Build new roots
+// covered only by jobs and partially covered steps.
 func (p page) finishStockProjection(ctx context.Context, tx pgx.Tx, userID, jobID int64, jobs []pipeline.Job, supply []pipeline.SupplyLot) (finishStockProjection, bool, error) {
-	projections, err := p.store.ProjectQueue(ctx, tx, userID, jobs, supply)
+	pageProjection, err := p.store.ProjectQueuePage(ctx, tx, userID, jobs, supply, jobID)
 	if err != nil {
 		return finishStockProjection{}, false, err
 	}
-	if len(projections) != len(jobs) {
-		return finishStockProjection{}, false, fmt.Errorf("queue projection returned %d jobs for %d", len(projections), len(jobs))
-	}
-	var projection pipeline.JobProjection
-	found := false
-	for _, candidate := range projections {
-		if candidate.JobID == jobID {
-			projection = candidate
-			found = true
-			break
-		}
-	}
-	if !found {
-		for i, job := range jobs {
-			if job.ID == jobID {
-				projection = projections[i]
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
+	if pageProjection.Selected == nil {
 		return finishStockProjection{}, false, nil
 	}
+	projection := *pageProjection.Selected
 	eligibility := make(map[string]finishStockEligibility, len(projection.FinishSteps))
 	for _, step := range projection.FinishSteps {
 		eligibility[step.StepKey] = finishStockEligibility{Eligible: step.Eligible, Reason: step.Reason}

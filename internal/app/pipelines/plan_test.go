@@ -1,7 +1,6 @@
 package pipelines
 
 import (
-	"html/template"
 	"math"
 	"strconv"
 	"strings"
@@ -186,42 +185,6 @@ func TestLineViewNumberIsOneBased(t *testing.T) {
 		if got := view.Number(); got != want {
 			t.Fatalf("Slot %d Number() = %d, want %d", slot, got, want)
 		}
-	}
-}
-
-func TestPreviewDefaultsForViewExposesPlainIDs(t *testing.T) {
-	facility, decryptor, origin := int64(42), int64(34201), int64(30752)
-	preview := pipeline.DefaultsPreview{
-		Token: "token-1",
-		Before: []pipeline.BlueprintDefault{{
-			RecipeKind: "blueprint", RecipeID: 11401, MakeProduct: true,
-			MaterialEfficiency: 2, TimeEfficiency: 4, MaxRunsPerLine: 5,
-		}},
-		After: []pipeline.BlueprintDefault{{
-			RecipeKind: "blueprint", RecipeID: 11401, MakeProduct: true,
-			MaterialEfficiency: 4, TimeEfficiency: 10, MaxRunsPerLine: 3,
-			FacilityID: &facility, DecryptorTypeID: &decryptor, OriginID: &origin,
-		}},
-	}
-	view := previewDefaultsForView(preview)
-	if view.Token != "token-1" || len(view.Before) != 1 || len(view.After) != 1 {
-		t.Fatalf("preview view = %+v", view)
-	}
-	if view.Before[0].FacilityID != 0 || view.Before[0].DecryptorTypeID != 0 || view.Before[0].OriginID != 0 {
-		t.Fatalf("nil IDs did not become zero: %+v", view.Before[0])
-	}
-	if view.After[0].FacilityID != 42 || view.After[0].DecryptorTypeID != 34201 || view.After[0].OriginID != 30752 {
-		t.Fatalf("non-nil IDs not exposed as plain int64: %+v", view.After[0])
-	}
-	// The outer plain fields shadow the embedded pointer fields for templates.
-	const snippet = `{{range .Before}}[{{if .FacilityID}}{{.FacilityID}}{{else}}none{{end}}:{{if .DecryptorTypeID}}{{.DecryptorTypeID}}{{else}}none{{end}}:{{if .OriginID}}{{.OriginID}}{{else}}none{{end}}]{{end}}|{{range .After}}[{{.FacilityID}}:{{.DecryptorTypeID}}:{{.OriginID}}]{{end}}`
-	tmpl := template.Must(template.New("preview").Parse(snippet))
-	var out strings.Builder
-	if err := tmpl.Execute(&out, view); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "[none:none:none]|[42:34201:30752]" {
-		t.Fatalf("rendered preview shadow fields = %q", out.String())
 	}
 }
 

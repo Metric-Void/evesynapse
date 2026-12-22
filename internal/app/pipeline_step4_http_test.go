@@ -1,7 +1,7 @@
 package app
 
 // Step 4 HTTP acceptance through the real router and a disposable PostgreSQL
-// database: canonical blueprint defaults, copied settings, reapply preview,
+// database: canonical blueprint defaults, copied settings, direct reapply,
 // job notes, and Breakdown Make/Buy. No browser, local stack or ESI traffic.
 
 import (
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -132,14 +133,17 @@ func step4HTTPReapplyForm(t *testing.T, body string) url.Values {
 	t.Helper()
 	_, rest, ok := strings.Cut(body, `class="pipeline-reapply"`)
 	if !ok {
-		t.Fatal("reapply preview form missing")
+		t.Fatal("direct reapply form missing")
 	}
 	formPart, _, ok := strings.Cut(rest, "</form>")
 	if !ok {
 		t.Fatal("unterminated reapply form")
 	}
+	if !strings.Contains(formPart, "data-pipeline-reapply=") || !strings.Contains(formPart, `name="clear_overrides"`) {
+		t.Fatalf("reapply form missing confirmation or explicit clear control: %s", formPart)
+	}
 	form := url.Values{}
-	for _, key := range []string{"revision", "job_id", "action", "token"} {
+	for _, key := range []string{"revision", "job_id", "view", "action", "token"} {
 		value := step3Hidden(formPart, key)
 		if value == "" {
 			t.Fatalf("reapply form missing %s", key)
@@ -150,6 +154,24 @@ func step4HTTPReapplyForm(t *testing.T, body string) url.Values {
 		t.Fatalf("reapply form action = %q", form.Get("action"))
 	}
 	return form
+}
+
+func step4HTTPCloneValues(values url.Values) url.Values {
+	out := url.Values{}
+	for key, list := range values {
+		out[key] = append([]string(nil), list...)
+	}
+	return out
+}
+
+func step4HTTPPostReapply(t *testing.T, app *Application, cookie *http.Cookie, form url.Values) (int, string, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/industry/pipelines/", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, req)
+	return rec.Code, rec.Header().Get("Location"), rec.Body.String()
 }
 
 func TestPipelineStep4HTTPBlueprintsDefaultsAndBreakdown(t *testing.T) {
@@ -329,28 +351,39 @@ func TestPipelineStep4HTTPReapplyAndJobNote(t *testing.T) {
 	}
 	step4HTTPWantText(t, "override Breakdown", step3JobView(t, app, cookie, jobA, "breakdown"), "Tritanium", "32000")
 
-	// Preview does not mutate; changing defaults makes the old token stale.
+	// The direct form embeds a current defaults token without mutating the
+	// job; the old preview query renders no changelist. Changing defaults
+	// makes that token stale and rejects the old form without writes.
 	step4HTTPSaveDefault(t, app, cookie, 691, "make", 5, 5, 3)
-	preview := step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown&preview=1", jobA))
-	step4HTTPWantText(t, "reapply preview", preview, "Reapply copied defaults")
-	oldForm := step4HTTPReapplyForm(t, preview)
+	pageForReapply := step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobA))
+	step4HTTPWantText(t, "direct reapply form", pageForReapply, "Reapply defaults")
+	step4HTTPRejectText(t, "no preview changelist", pageForReapply,
+		"Reapply copied defaults", "pipeline-reapply-preview", "preview=1")
+	oldPreviewPage := step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown&preview=1", jobA))
+	step4HTTPRejectText(t, "preview query ignored", oldPreviewPage,
+		"Reapply copied defaults", "pipeline-reapply-preview")
+	oldForm := step4HTTPReapplyForm(t, pageForReapply)
 	_, jobs = step3State(t, app, ownerID)
 	if d := step4HTTPDefaultFor(t, step3Job(t, jobs, jobA), 691); d.MaterialEfficiency != 10 || d.TimeEfficiency != 0 || d.MaxRunsPerLine != 5 {
-		t.Fatalf("preview mutated copied defaults: %+v", d)
+		t.Fatalf("GET reapply page mutated copied defaults: %+v", d)
 	}
 	step4HTTPSaveDefault(t, app, cookie, 691, "make", 4, 0, 2)
 	if code, _ := postForm(t, app, cookie, "/industry/pipelines/", oldForm); code != http.StatusBadRequest {
-		t.Fatalf("stale preview reapply status = %d, want 400", code)
+		t.Fatalf("stale defaults token reapply status = %d, want 400", code)
 	}
 	_, jobs = step3State(t, app, ownerID)
 	if d := step4HTTPDefaultFor(t, step3Job(t, jobs, jobA), 691); d.MaterialEfficiency != 10 || d.MaxRunsPerLine != 5 {
-		t.Fatalf("stale preview changed job: %+v", d)
+		t.Fatalf("stale defaults token changed job: %+v", d)
 	}
 
-	// Fresh reapply preserves target override, splits, note, and leaves job B alone.
-	preview = step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown&preview=1", jobA))
-	fresh := step4HTTPReapplyForm(t, preview)
-	step3Send(t, app, cookie, fresh, http.StatusSeeOther)
+	// Fresh page token applies directly, preserves target override, splits,
+	// note, and leaves job B alone. The redirect keeps job A and its view.
+	pageForReapply = step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobA))
+	fresh := step4HTTPReapplyForm(t, pageForReapply)
+	code, location, body := step4HTTPPostReapply(t, app, cookie, fresh)
+	if code != http.StatusSeeOther || location != fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobA) {
+		t.Fatalf("fresh direct reapply status=%d location=%q body=%s", code, location, body)
+	}
 	_, jobs = step3State(t, app, ownerID)
 	reapplied := step3Job(t, jobs, jobA)
 	if d := step4HTTPDefaultFor(t, reapplied, 691); d.MaterialEfficiency != 4 || d.TimeEfficiency != 0 || d.MaxRunsPerLine != 2 {
@@ -364,11 +397,35 @@ func TestPipelineStep4HTTPReapplyAndJobNote(t *testing.T) {
 	}
 	step4HTTPWantText(t, "preserved override Breakdown", step3JobView(t, app, cookie, jobA, "breakdown"), "Tritanium", "32000")
 
+	// Missing token, stale revision and foreign owners are rejected without writes.
+	withoutToken := step4HTTPCloneValues(fresh)
+	withoutToken.Del("token")
+	if code, _ := postForm(t, app, cookie, "/industry/pipelines/", withoutToken); code != http.StatusBadRequest {
+		t.Fatalf("missing token reapply status = %d, want 400", code)
+	}
+	rev, _ = step3State(t, app, ownerID)
+	staleRevision := step4HTTPCloneValues(fresh)
+	staleRevision.Set("revision", fmt.Sprint(rev-1))
+	if code, _ := postForm(t, app, cookie, "/industry/pipelines/", staleRevision); code != http.StatusBadRequest {
+		t.Fatalf("stale revision reapply status = %d, want 400", code)
+	}
+	foreignForm := step4HTTPReapplyForm(t, pageForReapply)
+	if code, _ := postForm(t, app, sessionCookie(t, app, otherID, 0, ""), "/industry/pipelines/", foreignForm); code != http.StatusBadRequest {
+		t.Fatalf("foreign reapply status = %d, want 400", code)
+	}
+	_, jobs = step3State(t, app, ownerID)
+	if target := step3Job(t, jobs, jobA).Targets[0]; target.MaterialEfficiency == nil || *target.MaterialEfficiency != 0 {
+		t.Fatalf("rejected reapply changed override: %+v", target)
+	}
+
 	// Explicit clear resets the override to the reapplied copied default.
-	preview = step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown&preview=1", jobA))
-	clearForm := step4HTTPReapplyForm(t, preview)
+	pageForClear := step4HTTPGet(t, app, cookie, fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobA))
+	clearForm := step4HTTPReapplyForm(t, pageForClear)
 	clearForm.Set("clear_overrides", "1")
-	step3Send(t, app, cookie, clearForm, http.StatusSeeOther)
+	code, location, body = step4HTTPPostReapply(t, app, cookie, clearForm)
+	if code != http.StatusSeeOther || location != fmt.Sprintf("/industry/pipelines/?job=%d&view=breakdown", jobA) {
+		t.Fatalf("clear direct reapply status=%d location=%q body=%s", code, location, body)
+	}
 	_, jobs = step3State(t, app, ownerID)
 	cleared := step3Job(t, jobs, jobA)
 	if target := cleared.Targets[0]; target.MaterialEfficiency != nil || cleared.Note != noteA {

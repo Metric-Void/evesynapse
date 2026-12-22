@@ -1,0 +1,90 @@
+{{define "title"}}Materials{{end}}
+{{define "pagetitle"}}<h1><span class="gt">Materials</span></h1>{{end}}
+{{define "pagetabs"}}{{template "sectiontabs" .}}{{end}}
+{{define "content"}}
+<div class="l-page mat-page" data-mat-root>
+  <section class="l-panel">
+    <div class="mat-head">
+      <div>
+        <h2>Material pricing</h2>
+        <p class="muted">Default applies to materials without an override. Price is the selected source × percentage, plus courier when checked.</p>
+      </div>
+      <form method="post" action="/industry/pipelines/materials/" class="mat-add" role="search" data-mat-add>
+        <input type="hidden" name="action" value="add">
+        <label class="visually-hidden" for="mat-search">Search material type to override</label>
+        <span class="searchwrap">
+          <input type="search" name="material" id="mat-search" value="{{.Search}}" minlength="2" maxlength="120" placeholder="Search material or type ID" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="mat-suggest" aria-autocomplete="list" data-suggest="/market/suggest" data-suggest-target="mat-type-id" data-mat-search required>
+          <ul class="suggest" id="mat-suggest" role="listbox" hidden></ul>
+        </span>
+        <input type="hidden" name="type_id" id="mat-type-id" data-mat-type-input>
+        <button class="btn btn-quiet" type="submit">Add override</button>
+        <p class="err mat-search-error" data-mat-search-error role="alert" hidden></p>
+      </form>
+    </div>
+    <p class="mat-note">Estimated Price uses The Forge Mark. Both normal and compressed gas can be overridden here. The compressed/uncompressed sourcing choice is on <a href="/industry/pipelines/gas/">Gas</a>. Use <a href="/industry/reprocessing/">Reprocessing Settings</a> to convert compressed gas already in your hangars.</p>
+    {{if .Notice}}<p role="alert" class="err" data-mat-notice>{{.Notice}}</p>{{end}}
+    <form method="post" action="/industry/pipelines/materials/" class="mat-form" data-mat-form>
+      <input type="hidden" name="action" value="batch">
+      <input type="hidden" name="revision" value="{{.Revision}}">
+      <div class="tw">
+        <table class="mk-table mat-table" data-nosort data-cards="off">
+          <thead><tr>
+            <th scope="col">Material</th>
+            <th scope="col">Price source</th>
+            <th scope="col">Fixed ISK / unit</th>
+            <th scope="col">Percentage (%)</th>
+            <th scope="col">Courier</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr></thead>
+          <tbody data-mat-rows>
+            {{range $i, $row := .Rows}}
+            <tr class="mat-row{{if .IsDefault}} mat-default{{end}}{{if not .Saved}} mat-new{{end}}" data-mat-row data-mat-index="{{$i}}" data-mat-prefix="row.{{$i}}." data-mat-type-id="{{.TypeID}}" data-mat-name="{{.Name}}" data-mat-saved="{{if .Saved}}1{{else}}0{{end}}" data-mat-default="{{if .IsDefault}}1{{else}}0{{end}}"{{if .Removed}} data-mat-removed="1"{{end}}>
+              <th scope="row" class="mat-name-cell">
+                <input type="hidden" name="row.{{$i}}.type_id" value="{{.TypeID}}" data-mat-field="type_id">
+                {{if .IsDefault}}
+                  <span class="mat-name">Default</span>
+                  <small class="mat-sub">Used when no override matches</small>
+                {{else}}
+                  <span class="itm itm--sm">
+                    <span class="itm-pic"><img class="itm-icon" src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" alt="" width="28" height="28" loading="lazy"></span>
+                    <span class="itm-body">
+                      <span class="itm-line"><span class="itm-name">{{.Name}}</span></span>
+                      {{if not .Saved}}<span class="itm-sub">New override · not saved</span>{{end}}
+                    </span>
+                  </span>
+                {{end}}
+              </th>
+              <td class="mat-source-cell">
+                <select name="row.{{$i}}.source" required aria-label="Price source for {{.Name}}" data-mat-field="source">
+                  <option value="sell"{{if eq .Source "sell"}} selected{{end}}>Jita Sell</option>
+                  <option value="buy"{{if eq .Source "buy"}} selected{{end}}>Jita Buy</option>
+                  <option value="estimated"{{if eq .Source "estimated"}} selected{{end}}>Estimated Price</option>
+                  <option value="fixed"{{if eq .Source "fixed"}} selected{{end}}>Fixed Price</option>
+                </select>
+              </td>
+              <td class="mat-fixed-cell">
+                <input type="number" name="row.{{$i}}.fixed" value="{{.Fixed}}" min="0" step="any" inputmode="decimal" placeholder="—" aria-label="Fixed price per unit for {{.Name}}"{{if eq .Source "fixed"}} required{{end}} data-mat-field="fixed">
+              </td>
+              <td class="mat-percent-cell">
+                <input type="number" name="row.{{$i}}.percentage" value="{{.Percent}}" min="0" step="any" inputmode="decimal" required aria-label="Price percentage for {{.Name}}" data-mat-field="percentage">
+              </td>
+              <td class="mat-courier">
+                <label><input type="checkbox" name="row.{{$i}}.courier" value="1"{{if .Courier}} checked{{end}} aria-label="Courier fee for {{.Name}}" data-mat-field="courier"> Courier</label>
+              </td>
+              <td class="mat-actions">
+                {{if not .IsDefault}}
+                <button type="button" class="mat-remove" data-mat-remove aria-label="{{if .Removed}}Undo removal of {{.Name}}{{else}}Remove {{.Name}} override{{end}}" title="{{if .Removed}}Undo removal of {{.Name}}{{else}}Remove {{.Name}} override{{end}}">{{if .Removed}}Undo{{else}}×{{end}}</button>
+                {{end}}
+                {{if .Removed}}<input type="hidden" name="row.{{$i}}.remove" value="1" data-mat-remove-field>{{end}}
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <noscript><p class="mat-noscript"><button class="btn" type="submit">Save changes</button></p></noscript>
+    </form>
+    <span class="visually-hidden" role="status" aria-live="polite" data-mat-live></span>
+  </section>
+</div>
+{{end}}

@@ -41,20 +41,59 @@ type purchaseNonMarketView struct {
 	Reason   string
 }
 
+// purchaseBreakdownView is one destination's priced slice of a bought type.
+// Required is the original demand unit quantity (normal gas for compressed
+// gas); Quantity, TypeID, Name, Unit and Total are the purchasable form
+// returned by material pricing after per-destination batch rounding.
+type purchaseBreakdownView struct {
+	SiteID                             int64
+	Destination                        string
+	Required, RequiredMarket           int64
+	RequiredScience                    int64
+	TypeID                             int64
+	Name                               string
+	Quantity                           int64
+	Unit, Total                        float64
+	BaseUnitPrice, CourierUnitPrice    string
+	CourierIncluded                    bool
+	UnitPrice, TotalPrice, Volume      string
+	UnitPriceSort, TotalPriceSort      string
+	VolumeSort, QuantitySort           string
+	Source, Issue                      string
+	QuoteAge, QuoteTitle, QuoteAgeSort string
+}
+
 // purchaseItemView is one bought type, including gross rows fully covered by
 // stock or incoming production. MarketNet is the copyable whole market
 // quantity; ScienceNet is the estimate portion kept out of EVE multibuy.
+// GrossNoStock, OnHand, Incoming, Net and RequiredQuantity stay in original
+// demand units. PurchasableTypeID/Name/Quantity describe what is actually
+// bought after any gas conversion and batch rounding.
 type purchaseItemView struct {
 	TypeID                             int64
 	Name, SearchText                   string
 	GrossNoStock                       int64
 	LiveRequested                      int64
 	OnHand, Incoming, Net              int64
+	RequiredQuantity                   int64
+	PurchasableTypeID                  int64
+	PurchasableName                    string
+	PurchasableQuantity                int64
+	Converted                          bool
+	GrossPurchasableTypeID             int64
+	GrossPurchasableName               string
+	GrossPurchasableQuantity           int64
+	GrossConverted                     bool
 	MarketNet, ScienceNet              int64
+	ExportTypeID                       int64
+	ExportName                         string
+	ExportQuantity                     int64
 	Covered, EstimateOnly, HasEstimate bool
 	NonMarket, Reduced                 bool
 	UnitPrice, TotalPrice, Volume      string
+	RemainingPrice, RemainingPriceSort string
 	CostShare, QuoteAge, QuoteTitle    string
+	PriceSource, PriceIssue            string
 	UnitPriceSort, TotalPriceSort      string
 	VolumeSort, CostShareSort          string
 	QuoteAgeSort                       string
@@ -63,6 +102,8 @@ type purchaseItemView struct {
 	PerAttemptText, ExpectedText       string
 	Reductions                         []purchaseReasonView
 	Consumers                          []purchaseConsumerView
+	Breakdown                          []purchaseBreakdownView
+	GrossBreakdown                     []purchaseBreakdownView
 }
 
 // purchaseView is the Step 10 Purchase read model: one row per bought type
@@ -73,6 +114,7 @@ type purchaseItemView struct {
 type purchaseView struct {
 	Rows             []purchaseItemView
 	Total            string
+	RemainingTotal   string
 	Incomplete       bool
 	LiveKnown        bool
 	LiveNote         string
@@ -102,6 +144,21 @@ type purchaseDemandAccum struct {
 	incoming     int64
 	net          int64
 	hasBoughtRow bool
+}
+
+// purchaseSiteAccum groups one purchasable destination before pricing so
+// batch rounding happens once per type, site and plan.
+type purchaseSiteAccum struct {
+	siteID       int64
+	locationID   int64
+	destination  string
+	gross        int64
+	grossMarket  int64
+	grossScience int64
+	live         int64
+	net          int64
+	market       int64
+	science      int64
 }
 
 func (d *purchaseDemandAccum) live() int64 {
@@ -230,6 +287,73 @@ func purchaseSortNumber(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
+func purchaseTypeName(pricing *materialPricing, names map[int64]string, typeID int64) string {
+	if pricing != nil {
+		if name := strings.TrimSpace(pricing.names[typeID]); name != "" {
+			return name
+		}
+	}
+	return displayName(names, typeID)
+}
+
+func purchaseTypeVolume(pricing *materialPricing, science scienceView, typeID int64) (float64, bool) {
+	if pricing != nil {
+		if volume, ok := pricing.volumes[typeID]; ok {
+			return volume, true
+		}
+	}
+	if volume, ok := science.volumes[typeID]; ok {
+		return volume, true
+	}
+	return 0, false
+}
+
+func purchasePriceTitle(source string, updated time.Time) string {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		source = "Configured material price"
+	}
+	if updated.IsZero() {
+		return source
+	}
+	return source + " · " + updated.UTC().Format("2006-01-02 15:04 UTC")
+}
+
+func purchaseAddFinite(a, b float64) (float64, bool) {
+	if math.IsNaN(a) || math.IsInf(a, 0) || math.IsNaN(b) || math.IsInf(b, 0) || b < 0 {
+		return a, false
+	}
+	sum := a + b
+	if math.IsNaN(sum) || math.IsInf(sum, 0) || sum < 0 {
+		return a, false
+	}
+	return sum, true
+}
+
+func purchaseAddInt64(a, b int64) (int64, bool) {
+	if b > 0 && a > math.MaxInt64-b {
+		return a, false
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return a, false
+	}
+	return a + b, true
+}
+
+func purchaseUniqueStrings(values []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
 func purchaseQuoteFields(typeID int64, quotes map[int64]scienceQuote, now time.Time) (unit, age, title string, price float64, known bool, ageSort string) {
 	quote, ok := quotes[typeID]
 	if !ok || quote.price <= 0 || math.IsNaN(quote.price) || math.IsInf(quote.price, 0) {
@@ -327,6 +451,213 @@ func purchaseScienceAnnotations(layout pipeline.Layout) map[int64]purchaseScienc
 	return out
 }
 
+// purchaseRowPricing is the per-row result of pricing each destination once
+// with the material pricing engine. Breakdown keeps each destination slice.
+type purchaseRowPricing struct {
+	Breakdown           []purchaseBreakdownView
+	Converted           bool
+	PurchasableTypeID   int64
+	PurchasableName     string
+	PurchasableQuantity int64
+	TotalCost           float64
+	Sources, Issues     []string
+	OldestUpdated       time.Time
+	FirstKnownUnit      float64
+	HasKnownUnit        bool
+	Unpriced            bool
+	QuantityOverflow    bool
+	CostOverflow        bool
+}
+
+// pricePurchaseSites groups by site before calling batch, once per site, so
+// ceil conversion and rounding happen per destination. It guards quantity and
+// cost sums against overflow and keeps unavailable reasons explicit.
+func pricePurchaseSites(pricing *materialPricing, science scienceView, names map[int64]string,
+	now time.Time, typeID, rowTotal int64, siteIDs []int64,
+	siteAccums map[int64]*purchaseSiteAccum, gross bool) purchaseRowPricing {
+	var out purchaseRowPricing
+	for _, siteID := range siteIDs {
+		site := siteAccums[siteID]
+		required, requiredMarket, requiredScience := site.net, site.market, site.science
+		if gross {
+			required, requiredMarket, requiredScience = site.gross, site.grossMarket, site.grossScience
+		}
+		batch := pricing.batch(typeID, site.siteID, required)
+		if batch.TypeID <= 0 {
+			batch.TypeID = typeID
+		}
+		if batch.Quantity < 0 {
+			batch.Quantity = 0
+		}
+		issue := strings.TrimSpace(batch.Issue)
+		if issue == "" && (math.IsNaN(batch.Unit) || math.IsInf(batch.Unit, 0) || batch.Unit < 0 ||
+			math.IsNaN(batch.Total) || math.IsInf(batch.Total, 0) || batch.Total < 0) {
+			issue = "Material price is unavailable"
+		}
+		bd := purchaseBreakdownView{
+			SiteID: site.siteID, Destination: site.destination,
+			Required: required, RequiredMarket: requiredMarket, RequiredScience: requiredScience,
+			TypeID: batch.TypeID, Name: purchaseTypeName(pricing, names, batch.TypeID),
+			Quantity: batch.Quantity, Unit: batch.Unit, Total: batch.Total,
+			Source: strings.TrimSpace(batch.Source), Issue: issue,
+			QuantitySort: purchaseSortNumber(float64(batch.Quantity)),
+		}
+		if bd.Destination == "" {
+			bd.Destination = "location unknown"
+		}
+		if issue != "" {
+			bd.UnitPrice = scienceUnavailable
+			bd.TotalPrice = scienceUnavailable
+			bd.QuoteAge = "—"
+			bd.QuoteTitle = issue
+		} else {
+			bd.UnitPrice = scienceISK(batch.Unit)
+			bd.UnitPriceSort = purchaseSortNumber(batch.Unit)
+			bd.BaseUnitPrice = scienceISK(batch.BaseUnit)
+			bd.CourierUnitPrice = scienceISK(batch.CourierUnit)
+			bd.CourierIncluded = batch.CourierIncluded
+			bd.TotalPrice = scienceISK(batch.Total)
+			bd.TotalPriceSort = purchaseSortNumber(batch.Total)
+			bd.QuoteTitle = purchasePriceTitle(bd.Source, batch.Updated)
+			if !batch.Updated.IsZero() {
+				bd.QuoteAge = scienceAgeText(now, batch.Updated)
+				seconds := now.Sub(batch.Updated).Seconds()
+				if seconds < 0 {
+					seconds = 0
+				}
+				bd.QuoteAgeSort = purchaseSortNumber(seconds)
+			} else {
+				bd.QuoteAge = "—"
+			}
+			if !out.HasKnownUnit {
+				out.FirstKnownUnit = batch.Unit
+				out.HasKnownUnit = true
+			}
+		}
+		if volume, ok := purchaseTypeVolume(pricing, science, bd.TypeID); ok {
+			bd.Volume = purchaseVolumeText(volume, bd.Quantity)
+			if total, valid := purchaseVolumeTotal(volume, bd.Quantity); valid {
+				bd.VolumeSort = purchaseSortNumber(total)
+			}
+		} else {
+			bd.Volume = "—"
+		}
+		out.Breakdown = append(out.Breakdown, bd)
+		if bd.TypeID != typeID || bd.Quantity != bd.Required {
+			out.Converted = true
+		}
+		if out.PurchasableTypeID == 0 {
+			out.PurchasableTypeID = bd.TypeID
+		}
+		if sum, ok := purchaseAddInt64(out.PurchasableQuantity, bd.Quantity); ok {
+			out.PurchasableQuantity = sum
+		} else {
+			out.PurchasableQuantity = math.MaxInt64
+			out.QuantityOverflow = true
+			out.Unpriced = true
+			out.Issues = append(out.Issues, "material quantity overflow")
+		}
+		if issue != "" {
+			out.Issues = append(out.Issues, issue)
+			if rowTotal <= 0 || bd.Required > 0 {
+				out.Unpriced = true
+			}
+			if bd.Source != "" {
+				out.Sources = append(out.Sources, bd.Source)
+			}
+			continue
+		}
+		if rowTotal > 0 && bd.Required == 0 {
+			continue
+		}
+		if sum, ok := purchaseAddFinite(out.TotalCost, bd.Total); ok {
+			out.TotalCost = sum
+		} else {
+			out.CostOverflow = true
+			out.Unpriced = true
+			out.Issues = append(out.Issues, "material cost overflow")
+		}
+		if bd.Source != "" {
+			out.Sources = append(out.Sources, bd.Source)
+		}
+		if !batch.Updated.IsZero() && (out.OldestUpdated.IsZero() || batch.Updated.Before(out.OldestUpdated)) {
+			out.OldestUpdated = batch.Updated
+		}
+	}
+	if out.PurchasableTypeID == 0 {
+		out.PurchasableTypeID = typeID
+	}
+	out.PurchasableName = purchaseTypeName(pricing, names, out.PurchasableTypeID)
+	if out.PurchasableName == "" || (out.PurchasableTypeID == typeID && strings.HasPrefix(out.PurchasableName, "Type #")) {
+		out.PurchasableName = purchaseTypeName(pricing, names, typeID)
+	}
+	return out
+}
+
+type purchaseExport struct {
+	TypeID   int64
+	Name     string
+	Quantity int64
+}
+
+// purchaseExportForRow uses the purchasable type and quantity. Missing quotes
+// on a valid quantity still export; an unmapped, overflowed or zero compressed
+// conversion never silently falls back to exporting the normal gas quantity.
+func purchaseExportForRow(pricing *materialPricing, names map[int64]string,
+	typeID, marketNet, scienceNet int64, siteIDs []int64,
+	siteAccums map[int64]*purchaseSiteAccum, priced purchaseRowPricing) purchaseExport {
+	if marketNet <= 0 || priced.QuantityOverflow {
+		return purchaseExport{}
+	}
+	_, gasMapped := pricing.settings.Compressed[typeID]
+	if gasMapped && priced.PurchasableTypeID == typeID {
+		return purchaseExport{}
+	}
+	if !priced.Converted {
+		if gasMapped {
+			return purchaseExport{}
+		}
+		return purchaseExport{TypeID: priced.PurchasableTypeID, Name: priced.PurchasableName, Quantity: marketNet}
+	}
+	if scienceNet == 0 {
+		if priced.PurchasableQuantity <= 0 {
+			return purchaseExport{}
+		}
+		return purchaseExport{
+			TypeID: priced.PurchasableTypeID, Name: priced.PurchasableName,
+			Quantity: priced.PurchasableQuantity,
+		}
+	}
+	var total int64
+	var marketTypeID int64
+	var marketName string
+	for _, siteID := range siteIDs {
+		site := siteAccums[siteID]
+		if site.market <= 0 {
+			continue
+		}
+		batch := pricing.batch(typeID, site.siteID, site.market)
+		if batch.TypeID <= 0 || (gasMapped && batch.TypeID == typeID) || batch.Quantity <= 0 {
+			return purchaseExport{}
+		}
+		if marketTypeID == 0 {
+			marketTypeID = batch.TypeID
+			marketName = purchaseTypeName(pricing, names, batch.TypeID)
+		} else if marketTypeID != batch.TypeID {
+			return purchaseExport{}
+		}
+		sum, ok := purchaseAddInt64(total, batch.Quantity)
+		if !ok {
+			return purchaseExport{}
+		}
+		total = sum
+	}
+	if total <= 0 || marketTypeID == 0 {
+		return purchaseExport{}
+	}
+	return purchaseExport{TypeID: marketTypeID, Name: marketName, Quantity: total}
+}
+
 // buildPurchaseView builds the Purchase panel from the same gross/live passes
 // and live queue projection used by the Plan. It performs no DB, market or
 // ESI work: quote and volume data are attached to the science view loaded for
@@ -338,6 +669,21 @@ func buildPurchaseView(gross, live pipeline.Layout, projection *pipeline.JobProj
 
 func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection *pipeline.JobProjection,
 	names, locations map[int64]string, science scienceView) purchaseView {
+	pricing := science.pricing
+	if pricing == nil {
+		// Legacy callers without a loaded pricing snapshot still use the same
+		// engine and Jita sell default instead of a parallel quote code path.
+		pricing = &materialPricing{
+			settings: pipeline.MaterialSettings{
+				Default:    pipeline.MaterialRule{Source: "sell", Percent: 100},
+				Overrides:  map[int64]pipeline.MaterialRule{},
+				Compressed: map[int64]int64{},
+			},
+			sell:    science.quotes,
+			names:   names,
+			volumes: science.volumes,
+		}
+	}
 	view := purchaseView{LiveKnown: projection != nil}
 	if projection == nil {
 		view.LiveNote = "Live queue projection is unavailable; quantities show gross demand without stock or incoming."
@@ -432,14 +778,16 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 	}
 	sort.Slice(sortedTypes, func(i, j int) bool { return sortedTypes[i] < sortedTypes[j] })
 
-	rows := make([]purchaseItemView, 0, len(sortedTypes))
 	type rowPricing struct {
-		price   float64
-		known   bool
-		rowCost float64
+		grossKnown bool
+		grossCost  float64
+		netKnown   bool
+		netCost    float64
 	}
-	pricing := make([]rowPricing, 0, len(sortedTypes))
-	var pricedTotal float64
+	rows := make([]purchaseItemView, 0, len(sortedTypes))
+	rowPrices := make([]rowPricing, 0, len(sortedTypes))
+	var grossPricedTotal, remainingPricedTotal float64
+	grossPricedCount, grossCount := 0, 0
 	pricedCount, netCount := 0, 0
 	for _, typeID := range sortedTypes {
 		grossQuantity := grossByType[typeID]
@@ -461,6 +809,7 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 		if grossQuantity <= 0 && liveRequested <= 0 && net <= 0 {
 			continue
 		}
+		rowName := purchaseTypeName(pricing, names, typeID)
 		byKey := demands[typeID]
 		keys := make([]purchaseDemandKey, 0, len(byKey))
 		for key := range byKey {
@@ -476,6 +825,7 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 			return !keys[i].science && keys[j].science
 		})
 		var marketNet, scienceNet int64
+		siteAccums := map[int64]*purchaseSiteAccum{}
 		consumers := make([]purchaseConsumerView, 0, len(keys))
 		reductions := make([]purchaseReasonView, 0, len(keys)+2)
 		if onHand > 0 {
@@ -495,6 +845,34 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 			}
 			consumerName := purchaseConsumerName(key.consumerKey, steps, names)
 			destination := purchaseDestinationName(key.consumerKey, entry.siteID, entry.locationID, steps, locations)
+			// Science consumables are always priced at the selected invention
+			// structure, including site 0 when no facility ID is selected.
+			pricingSite := entry.siteID
+			pricingDestination := destination
+			if key.science {
+				pricingSite = pricing.inventionID
+				if label := strings.TrimSpace(locations[pricingSite]); label != "" {
+					pricingDestination = label
+				}
+			}
+			site := siteAccums[pricingSite]
+			if site == nil {
+				site = &purchaseSiteAccum{
+					siteID: pricingSite, locationID: entry.locationID,
+					destination: pricingDestination,
+				}
+				siteAccums[pricingSite] = site
+			}
+			site.gross += entry.gross
+			site.live += liveQuantity
+			site.net += netQuantity
+			if key.science {
+				site.grossScience += entry.gross
+				site.science += netQuantity
+			} else {
+				site.grossMarket += entry.gross
+				site.market += netQuantity
+			}
 			consumers = append(consumers, purchaseConsumerView{
 				Consumer: consumerName, Destination: destination,
 				Gross: entry.gross, Live: liveQuantity,
@@ -515,6 +893,26 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 				reductions = append(reductions, purchaseReasonView{Label: label, Quantity: drop, Detail: detail})
 			}
 		}
+		if len(siteAccums) == 0 {
+			siteAccums[0] = &purchaseSiteAccum{
+				siteID: 0, destination: "location unknown",
+				gross: grossQuantity, grossMarket: marketNet, grossScience: scienceNet,
+				live: liveRequested, net: net, market: marketNet, science: scienceNet,
+			}
+		}
+		siteIDs := make([]int64, 0, len(siteAccums))
+		for id := range siteAccums {
+			siteIDs = append(siteIDs, id)
+		}
+		sort.Slice(siteIDs, func(i, j int) bool { return siteIDs[i] < siteIDs[j] })
+
+		// Gross cost includes every no-stock input, even covered ones, and
+		// rounds gas independently from the stock-adjusted remaining spend.
+		grossPriced := pricePurchaseSites(pricing, science, names, now, typeID,
+			grossQuantity, siteIDs, siteAccums, true)
+		priced := pricePurchaseSites(pricing, science, names, now, typeID,
+			net, siteIDs, siteAccums, false)
+
 		// The arithmetic must close: gross minus net equals every reason.
 		var reasonTotal int64
 		for _, reason := range reductions {
@@ -524,15 +922,25 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 			reductions = append(reductions, purchaseReasonView{Label: "Other demand reduced", Quantity: remaining})
 		}
 		row := purchaseItemView{
-			TypeID: typeID, Name: displayName(names, typeID),
+			TypeID: typeID, Name: rowName,
 			GrossNoStock: grossQuantity, LiveRequested: liveRequested,
 			OnHand: onHand, Incoming: incoming, Net: net,
-			MarketNet: marketNet, ScienceNet: scienceNet,
+			RequiredQuantity:         net,
+			PurchasableTypeID:        priced.PurchasableTypeID,
+			PurchasableName:          priced.PurchasableName,
+			PurchasableQuantity:      priced.PurchasableQuantity,
+			Converted:                priced.Converted,
+			GrossPurchasableTypeID:   grossPriced.PurchasableTypeID,
+			GrossPurchasableName:     grossPriced.PurchasableName,
+			GrossPurchasableQuantity: grossPriced.PurchasableQuantity,
+			GrossConverted:           grossPriced.Converted,
+			MarketNet:                marketNet, ScienceNet: scienceNet,
 			Covered:      grossQuantity > 0 && net == 0,
 			HasEstimate:  scienceNet > 0,
 			EstimateOnly: net > 0 && scienceNet > 0 && marketNet == 0,
 			Reduced:      grossQuantity > net,
 			Reductions:   reductions, Consumers: consumers,
+			Breakdown: priced.Breakdown, GrossBreakdown: grossPriced.Breakdown,
 			PerAttemptText: "—", ExpectedText: "—",
 		}
 		if annotation, ok := scienceAnnotations[typeID]; ok {
@@ -545,74 +953,138 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 				row.ExpectedText = fmt.Sprintf("%.2f", annotation.expected)
 			}
 		}
-		// Search covers the item plus its consumer/destination drill-down.
+		// Search covers the item, its purchasable name and the consumer and
+		// destination drill-down.
 		parts := []string{row.Name}
+		if row.PurchasableName != "" && row.PurchasableName != row.Name {
+			parts = append(parts, row.PurchasableName)
+		}
 		for _, consumer := range consumers {
 			parts = append(parts, consumer.Consumer, consumer.Destination)
 		}
-		row.SearchText = strings.Join(parts, " ")
-		unit, age, title, price, known, ageSort := purchaseQuoteFields(typeID, science.quotes, now)
-		row.UnitPrice = unit
-		row.QuoteAge = age
-		row.QuoteTitle = title
-		row.QuoteAgeSort = ageSort
-		if known {
-			row.UnitPriceSort = purchaseSortNumber(price)
+		for _, slice := range priced.Breakdown {
+			parts = append(parts, slice.Destination)
 		}
-		if volume, ok := science.volumes[typeID]; ok {
-			row.Volume = purchaseVolumeText(volume, net)
-			if total, valid := purchaseVolumeTotal(volume, net); valid {
+		for _, slice := range grossPriced.Breakdown {
+			parts = append(parts, slice.Destination)
+		}
+		row.SearchText = strings.Join(parts, " ")
+
+		// Price source, quote age and title describe the delivered gross cost
+		// at each destination, including configured markup and courier.
+		allSources := append(append([]string{}, grossPriced.Sources...), priced.Sources...)
+		allIssues := append(append([]string{}, grossPriced.Issues...), priced.Issues...)
+		uniqueSources := purchaseUniqueStrings(allSources)
+		uniqueIssues := purchaseUniqueStrings(allIssues)
+		row.PriceIssue = strings.Join(uniqueIssues, "; ")
+		if len(uniqueSources) == 1 {
+			row.PriceSource = uniqueSources[0]
+		} else if len(uniqueSources) > 1 {
+			row.PriceSource = "Mixed sources (" + strings.Join(uniqueSources, ", ") + ")"
+		}
+		oldestUpdated := grossPriced.OldestUpdated
+		if !priced.OldestUpdated.IsZero() && (oldestUpdated.IsZero() || priced.OldestUpdated.Before(oldestUpdated)) {
+			oldestUpdated = priced.OldestUpdated
+		}
+		if grossPriced.Unpriced {
+			row.UnitPrice = scienceUnavailable
+			row.QuoteAge = "—"
+			row.QuoteTitle = strings.Join(purchaseUniqueStrings(grossPriced.Issues), "; ")
+			if row.QuoteTitle == "" {
+				row.QuoteTitle = row.PriceIssue
+			}
+			if row.QuoteTitle == "" {
+				row.QuoteTitle = "Material price is unavailable"
+			}
+		} else {
+			unitAvg := grossPriced.FirstKnownUnit
+			if grossQuantity > 0 && grossPriced.PurchasableQuantity > 0 {
+				unitAvg = grossPriced.TotalCost / float64(grossPriced.PurchasableQuantity)
+			}
+			row.UnitPrice = scienceISK(unitAvg)
+			row.UnitPriceSort = purchaseSortNumber(unitAvg)
+			titleSource := row.PriceSource
+			if titleSource == "" {
+				titleSource = "Configured material price"
+			}
+			if !oldestUpdated.IsZero() {
+				row.QuoteAge = scienceAgeText(now, oldestUpdated)
+				row.QuoteTitle = titleSource + " · " + oldestUpdated.UTC().Format("2006-01-02 15:04 UTC")
+				seconds := now.Sub(oldestUpdated).Seconds()
+				if seconds < 0 {
+					seconds = 0
+				}
+				row.QuoteAgeSort = purchaseSortNumber(seconds)
+			} else {
+				row.QuoteAge = "—"
+				row.QuoteTitle = titleSource
+			}
+		}
+		// Exports use the purchasable type and quantity; mixed rows recompute
+		// the market-only batch so estimates stay out of copied multibuy.
+		exported := purchaseExportForRow(pricing, names, typeID, marketNet, scienceNet, siteIDs, siteAccums, priced)
+		row.ExportTypeID = exported.TypeID
+		row.ExportName = exported.Name
+		row.ExportQuantity = exported.Quantity
+
+		if volume, ok := purchaseTypeVolume(pricing, science, priced.PurchasableTypeID); ok {
+			row.Volume = purchaseVolumeText(volume, priced.PurchasableQuantity)
+			if total, valid := purchaseVolumeTotal(volume, priced.PurchasableQuantity); valid {
 				row.VolumeSort = purchaseSortNumber(total)
 			}
 		} else {
 			row.Volume = "—"
 		}
 		rows = append(rows, row)
-		priceRow := rowPricing{price: price, known: known}
+		priceRow := rowPricing{
+			grossKnown: grossQuantity > 0 && !grossPriced.Unpriced,
+			grossCost:  grossPriced.TotalCost,
+			netKnown:   net > 0 && !priced.Unpriced,
+			netCost:    priced.TotalCost,
+		}
+		if grossQuantity > 0 {
+			grossCount++
+			if !grossPriced.Unpriced {
+				if sum, ok := purchaseAddFinite(grossPricedTotal, grossPriced.TotalCost); ok {
+					grossPricedTotal = sum
+				} else {
+					grossPricedTotal = math.Inf(1)
+				}
+				grossPricedCount++
+			}
+		}
 		if net > 0 {
 			netCount++
-			if known {
-				priceRow.rowCost = float64(net) * price
-				pricedTotal += priceRow.rowCost
+			if !priced.Unpriced {
+				if sum, ok := purchaseAddFinite(remainingPricedTotal, priced.TotalCost); ok {
+					remainingPricedTotal = sum
+				} else {
+					remainingPricedTotal = math.Inf(1)
+				}
 				pricedCount++
 			}
 		}
-		pricing = append(pricing, priceRow)
+		rowPrices = append(rowPrices, priceRow)
 	}
 
 	unresolved := purchaseScienceUnresolved(science)
-	view.Incomplete = unresolved
-	switch {
-	case netCount == 0:
-		if unresolved {
-			view.Total = scienceUnavailable
-			view.Incomplete = true
-		} else {
-			view.Total = scienceISK(0)
-		}
-	case pricedCount == 0:
-		view.Total = scienceUnavailable
-		view.Incomplete = true
-	case pricedCount == netCount && !unresolved:
-		view.Total = scienceISK(pricedTotal)
-	default:
-		view.Total = "Partial: " + scienceISK(pricedTotal)
-		view.Incomplete = true
-	}
+	var grossIncomplete, remainingIncomplete bool
+	view.Total, grossIncomplete = purchaseTotalText(grossCount, grossPricedCount, grossPricedTotal, unresolved)
+	view.RemainingTotal, remainingIncomplete = purchaseTotalText(netCount, pricedCount, remainingPricedTotal, unresolved)
+	view.Incomplete = grossIncomplete || remainingIncomplete
 	for i := range rows {
 		row := &rows[i]
-		if row.Net <= 0 {
+		rowPrice := rowPrices[i]
+		if row.GrossNoStock <= 0 {
 			row.TotalPrice = scienceISK(0)
 			row.CostShare = "0.0%"
 			row.TotalPriceSort = "0"
 			row.CostShareSort = "0"
-			continue
-		}
-		if pricing[i].known {
-			row.TotalPrice = scienceISK(pricing[i].rowCost)
-			row.TotalPriceSort = purchaseSortNumber(pricing[i].rowCost)
-			if pricedTotal > 0 {
-				share := 100 * pricing[i].rowCost / pricedTotal
+		} else if rowPrice.grossKnown {
+			row.TotalPrice = scienceISK(rowPrice.grossCost)
+			row.TotalPriceSort = purchaseSortNumber(rowPrice.grossCost)
+			if purchasedKnownTotal(grossPricedTotal) && grossPricedTotal > 0 {
+				share := 100 * rowPrice.grossCost / grossPricedTotal
 				row.CostShare = fmt.Sprintf("%.1f%%", share)
 				row.CostShareSort = purchaseSortNumber(share)
 			} else {
@@ -621,6 +1093,16 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 		} else {
 			row.TotalPrice = scienceUnavailable
 			row.CostShare = "—"
+		}
+		switch {
+		case row.Net <= 0:
+			row.RemainingPrice = scienceISK(0)
+			row.RemainingPriceSort = "0"
+		case rowPrice.netKnown:
+			row.RemainingPrice = scienceISK(rowPrice.netCost)
+			row.RemainingPriceSort = purchaseSortNumber(rowPrice.netCost)
+		default:
+			row.RemainingPrice = scienceUnavailable
 		}
 	}
 	view.Rows = rows
@@ -633,8 +1115,9 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 		if row.ScienceNet > 0 {
 			excludedEstimate += row.ScienceNet
 		}
-		if row.MarketNet > 0 && !row.NonMarket && strings.TrimSpace(row.Name) != "" && !strings.HasPrefix(row.Name, "Type #") {
-			multibuy.WriteLine(&copyText, row.Name, row.MarketNet)
+		exportName := strings.TrimSpace(row.ExportName)
+		if row.ExportQuantity > 0 && !row.NonMarket && exportName != "" && !strings.HasPrefix(exportName, "Type #") {
+			multibuy.WriteLine(&copyText, exportName, row.ExportQuantity)
 			copyCount++
 		}
 	}
@@ -670,4 +1153,26 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 		view.CopyNote = "Nothing to copy: " + strings.Join(notes, " and ") + "."
 	}
 	return view
+}
+
+func purchasedKnownTotal(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value > 0
+}
+
+func purchaseTotalText(count, pricedCount int, total float64, unresolved bool) (string, bool) {
+	switch {
+	case count == 0:
+		if unresolved {
+			return scienceUnavailable, true
+		}
+		return scienceISK(0), false
+	case pricedCount == 0:
+		return scienceUnavailable, true
+	case math.IsInf(total, 0) || math.IsNaN(total):
+		return scienceUnavailable, true
+	case pricedCount == count && !unresolved:
+		return scienceISK(total), false
+	default:
+		return "Partial: " + scienceISK(total), true
+	}
 }

@@ -713,7 +713,7 @@ func step10PurchaseHeaders(t *testing.T, panel string) []string {
 
 func step10PurchaseRowSpans(t *testing.T, summary string) []string {
 	t.Helper()
-	pattern := regexp.MustCompile(`(?s)<span class="pipeline-purchase-num[^"]*"[^>]*>(.*?)</span>`)
+	pattern := regexp.MustCompile(`(?s)<span (?:class="pipeline-purchase-num[^"]*"|data-pipeline-purchase-cell="age")[^>]*>(.*?)</span>`)
 	matches := pattern.FindAllStringSubmatch(summary, -1)
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
@@ -722,10 +722,95 @@ func step10PurchaseRowSpans(t *testing.T, summary string) []string {
 	return out
 }
 
-func step10PurchaseItems(t *testing.T, body string) []step10PurchaseItem {
+var step10PurchaseCellAttrs = []string{
+	"item", "gross", "onhand", "incoming", "net",
+	"unit", "total", "remaining", "share", "volume", "age",
+}
+
+func step10PurchaseLineName(fragment string) string {
+	marker := `<span class="pipeline-line-name"`
+	index := strings.Index(fragment, marker)
+	if index < 0 {
+		return ""
+	}
+	_, after, ok := strings.Cut(fragment[index:], ">")
+	if !ok {
+		return ""
+	}
+	name, _, ok := strings.Cut(after, "</span>")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(step3Text(name))
+}
+
+func step10PurchaseCell(block, attr string) (string, bool) {
+	marker := `data-pipeline-purchase-cell="` + attr + `"`
+	index := strings.Index(block, marker)
+	if index < 0 {
+		return "", false
+	}
+	_, content, ok := strings.Cut(block[index+len(marker):], ">")
+	if !ok {
+		return "", false
+	}
+	for _, closeTag := range []string{"</td>", "</span>", "</th>"} {
+		if end := strings.Index(content, closeTag); end >= 0 {
+			return strings.TrimSpace(step3Text(content[:end])), true
+		}
+	}
+	return "", false
+}
+
+// step10PurchaseTableItems reads the semantic Purchase table keyed by the
+// data-pipeline-purchase-type row attribute and data-pipeline-purchase-cell
+// cells. Values are keyed by cell attribute so assertions do not depend on
+// column order or header wording.
+func step10PurchaseTableItems(t *testing.T, panel string) []step10PurchaseItem {
 	t.Helper()
-	panel := step10Panel(t, body, "purchase")
-	headers := step10PurchaseHeaders(t, panel)
+	const marker = `data-pipeline-purchase-type="`
+	var items []step10PurchaseItem
+	rest := panel
+	for {
+		index := strings.Index(rest, marker)
+		if index < 0 {
+			return items
+		}
+		after := rest[index+len(marker):]
+		idText, _, ok := strings.Cut(after, `"`)
+		if !ok {
+			t.Fatalf("Purchase row type attribute malformed: %s", after[:min(len(after), 120)])
+		}
+		typeID, err := strconv.ParseInt(idText, 10, 64)
+		if err != nil {
+			t.Fatalf("Purchase row type %q: %v", idText, err)
+		}
+		block := after
+		if next := strings.Index(after, marker); next >= 0 {
+			block = after[:next]
+			rest = after[next:]
+		} else {
+			rest = ""
+		}
+		values := map[string]string{}
+		for _, attr := range step10PurchaseCellAttrs {
+			if value, found := step10PurchaseCell(block, attr); found {
+				values[attr] = value
+			}
+		}
+		name := step10PurchaseLineName(block)
+		if name == "" {
+			name = values["item"]
+		}
+		if name == "" || values["gross"] == "" || values["net"] == "" {
+			t.Fatalf("Purchase row %d parsed name=%q cells=%v", typeID, name, values)
+		}
+		items = append(items, step10PurchaseItem{TypeID: typeID, Name: name, Values: values})
+	}
+}
+
+func step10PurchaseDetailItems(t *testing.T, panel string) []step10PurchaseItem {
+	t.Helper()
 	var items []step10PurchaseItem
 	rest := panel
 	for {
@@ -765,24 +850,31 @@ func step10PurchaseItems(t *testing.T, body string) []step10PurchaseItem {
 		if !ok {
 			t.Fatalf("Purchase item %d summary unterminated", typeID)
 		}
-		name := ""
-		if _, after, ok := strings.Cut(summary, `<span class="pipeline-line-name">`); ok {
-			name, _, _ = strings.Cut(after, "</span>")
-			name = strings.TrimSpace(step3Text(name))
-		}
+		name := step10PurchaseLineName(summary)
 		spans := step10PurchaseRowSpans(t, summary)
+		// Legacy summary span order: gross, onhand, incoming, net, unit,
+		// total, volume, share, age.
+		legacyAttrs := []string{"gross", "onhand", "incoming", "net", "unit", "total", "volume", "share", "age"}
 		values := map[string]string{}
 		for i, value := range spans {
-			headerIndex := i + 1 // skip the leading Item column in the header row
-			if headerIndex < len(headers) {
-				values[step10NormalizeHeader(headers[headerIndex])] = value
+			if i < len(legacyAttrs) {
+				values[legacyAttrs[i]] = value
 			}
 		}
 		if name == "" || len(spans) < 4 {
-			t.Fatalf("Purchase item %d parsed name=%q spans=%v headers=%v", typeID, name, spans, headers)
+			t.Fatalf("Purchase item %d parsed name=%q spans=%v", typeID, name, spans)
 		}
 		items = append(items, step10PurchaseItem{TypeID: typeID, Name: name, Values: values})
 	}
+}
+
+func step10PurchaseItems(t *testing.T, body string) []step10PurchaseItem {
+	t.Helper()
+	panel := step10Panel(t, body, "purchase")
+	if strings.Contains(panel, `data-pipeline-purchase-type="`) {
+		return step10PurchaseTableItems(t, panel)
+	}
+	return step10PurchaseDetailItems(t, panel)
 }
 
 func step10PurchaseItemFor(t *testing.T, body string, typeID int64) (step10PurchaseItem, bool) {
@@ -816,10 +908,10 @@ func step10WantPurchase(t *testing.T, label, body string, typeID int64, gross, o
 		want   int64
 		dashOK bool
 	}{
-		{"Gross no-stock", gross, false},
-		{"On hand", onHand, true},
-		{"Incoming", incoming, true},
-		{"Net purchase", net, false},
+		{"gross", gross, false},
+		{"onhand", onHand, true},
+		{"incoming", incoming, true},
+		{"net", net, false},
 	}
 	for _, check := range checks {
 		raw := step10PurchaseValue(t, item, check.field)

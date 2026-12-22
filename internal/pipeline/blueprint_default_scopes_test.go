@@ -531,22 +531,22 @@ func TestBlueprintDefaultsCopyOnJobPreviewReapplyWithScopedRules(t *testing.T) {
 	if step := scopedDefaultsStep(t, layout, 82005, true); step.ME != 1 || step.TE != 2 {
 		t.Fatalf("account rule change leaked into existing job: %+v", step)
 	}
-	preview := func() DefaultsPreview {
+	preview := func() string {
 		t.Helper()
 		tx, err := f.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx) //nolint:errcheck
-		preview, err := PreviewDefaults(ctx, tx, f.owner, jobID)
+		token, err := CurrentDefaultsToken(ctx, tx, f.owner)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return preview
+		return token
 	}
 	first := preview()
-	if len(first.BeforeRules) != 2 || len(first.AfterRules) != 2 {
-		t.Fatalf("preview rules = %+v", first)
+	if first == "" {
+		t.Fatal("first defaults token is empty")
 	}
 	if err := f.store.SaveBlueprintDefaults(ctx, f.owner, []BlueprintDefaultChange{
 		{Scope: "manufacturing", Default: BlueprintDefault{
@@ -556,14 +556,14 @@ func TestBlueprintDefaultsCopyOnJobPreviewReapplyWithScopedRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := preview()
-	if second.Token == first.Token {
-		t.Fatal("scoped rule change did not invalidate preview token")
+	if second == first {
+		t.Fatal("scoped rule change did not invalidate defaults token")
 	}
 	rev := scopedDefaultsRevision(t, f.store, f.owner)
-	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, first.Token, false); !errors.Is(err, ErrConflict) {
+	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, first, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale scoped reapply = %v", err)
 	}
-	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, second.Token, false); err != nil {
+	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, second, false); err != nil {
 		t.Fatalf("scoped reapply: %v", err)
 	}
 	layout = scopedDefaultsLayout(t, f.store, f.owner, jobID)
@@ -577,11 +577,11 @@ func TestBlueprintDefaultsCopyOnJobPreviewReapplyWithScopedRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := preview()
-	if third.Token == second.Token {
-		t.Fatal("removing exact rule did not invalidate preview token")
+	if third == second {
+		t.Fatal("removing exact rule did not invalidate defaults token")
 	}
 	rev = scopedDefaultsRevision(t, f.store, f.owner)
-	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, third.Token, false); err != nil {
+	if err := f.store.ReapplyDefaults(ctx, f.owner, rev, jobID, third, false); err != nil {
 		t.Fatal(err)
 	}
 	layout = scopedDefaultsLayout(t, f.store, f.owner, jobID)

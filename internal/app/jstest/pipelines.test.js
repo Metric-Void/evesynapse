@@ -120,6 +120,7 @@ class El {
     this.children = [];
     this._text = String(v === null || v === undefined ? "" : v);
   }
+  get firstChild() { return this.children[0] || null; }
   focus() { this.focused = true; }
   appendChild(child) {
     if (child.parentNode) child.parentNode.removeChild(child);
@@ -580,6 +581,17 @@ function cardsPanelFixture(opts) {
   const section = new El("section", { class: "l-panel pipeline-cards-panel", "data-pipeline-cards-panel": "" });
   const add = new El("button", { type: "button", class: "btn btn-quiet", "data-pipeline-card-add": "", "aria-controls": "pipeline-card-search", "aria-expanded": "false" });
   add.textContent = "+ Add product";
+  const reapplyForm = new El("form", {
+    method: "post", class: "pipeline-reapply",
+    "data-pipeline-reapply": "Reapply the saved default settings to this job? Manual overrides and Make or Buy choices are kept unless you tick Clear overrides & choices.",
+    "data-pipeline-reapply-clear": "Reapply the saved default settings and clear this job's manual overrides and Make or Buy choices?",
+    action: "/industry/pipelines/?job=" + jobID + "&view=" + view,
+  });
+  reapplyForm.append(field("revision", revision), field("job_id", jobID), field("view", view), field("action", "reapply"), field("token", "defaults-token"));
+  const reapplyClear = field("clear_overrides", "1", { type: "checkbox" });
+  const reapplyButton = new El("button", { type: "submit", class: "btn btn-quiet" });
+  reapplyButton.textContent = "Reapply defaults";
+  reapplyForm.append(reapplyClear, reapplyButton);
   const form = new El("form", {
     method: "post", class: "pipeline-cards-form", id: "pipeline-cards-form",
     "data-pipeline-save": "", "data-pipeline-cards-form": "", "data-pipeline-form-key": "cards",
@@ -625,11 +637,12 @@ function cardsPanelFixture(opts) {
   const results = new El("div", { class: "pipeline-card-results", "data-pipeline-card-results": "", "aria-live": "polite", hidden: "" });
   results.hidden = true;
   search.appendChild(results);
-  section.append(add, form, search);
+  section.append(reapplyForm, add, form, search);
   return {
     section: section, form: form, grid: grid, cards: cards, save: save, status: status,
     add: add, addCancel: cancel, search: search, input: input, searchButton: searchButton, searchResults: results,
     jobSettings: jobSettings, jobName: jobName, jobMode: jobMode,
+    reapplyForm: reapplyForm, reapplyClear: reapplyClear, reapplyButton: reapplyButton,
   };
 }
 
@@ -756,20 +769,38 @@ function buildPage(doc, opts) {
   const queueFilter = new El("input", { type: "search", "data-pipeline-filter": "queue" });
   queueFilter.value = "";
   queueBody.appendChild(queueFilter);
-  const list = new El("ol", { class: "pipeline-jobs", "data-pipeline-jobs": "" });
-  ["Fleet hulls", "Capital parts"].forEach(function (name, index) {
-    const item = new El("li", { class: "pipeline-job" });
+  const queueNames = opts.queue || ["Fleet hulls", "Capital parts"];
+  function jobItem(name, index, saved) {
+    const item = new El("li", { class: "pipeline-job" + (saved ? " pipeline-job-saved" : "") });
     item.setAttribute("data-search", name + " build new");
     const link = new El("a", { href: "/industry/pipelines/?job=" + (index + 1) });
     const strong = new El("strong");
     strong.textContent = name;
     link.appendChild(strong);
     item.appendChild(link);
-    list.appendChild(item);
-  });
-  queueBody.appendChild(list);
-  const queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
-  queueBody.appendChild(queueNone);
+    return item;
+  }
+  let list, queueNone, jobLists = null, plansList = null;
+  if (opts.plans) {
+    jobLists = new El("div", { class: "pipeline-job-lists", "data-pipeline-jobs": "" });
+    list = new El("ol", { class: "pipeline-jobs pipeline-queue-jobs" });
+    queueNames.forEach(function (name, index) { list.appendChild(jobItem(name, index, false)); });
+    jobLists.appendChild(list);
+    plansList = new El("ol", { class: "pipeline-jobs pipeline-plan-jobs" });
+    opts.plans.forEach(function (name, index) { plansList.appendChild(jobItem(name, queueNames.length + index, true)); });
+    const section = new El("section", { class: "pipeline-plans" });
+    section.appendChild(plansList);
+    jobLists.appendChild(section);
+    queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+    jobLists.appendChild(queueNone);
+    queueBody.appendChild(jobLists);
+  } else {
+    list = new El("ol", { class: "pipeline-jobs", "data-pipeline-jobs": "" });
+    queueNames.forEach(function (name, index) { list.appendChild(jobItem(name, index, false)); });
+    queueBody.appendChild(list);
+    queueNone = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
+    queueBody.appendChild(queueNone);
+  }
   page.appendChild(queue);
 
   const header = jobHeaderFixture(opts);
@@ -789,12 +820,13 @@ function buildPage(doc, opts) {
 
   const built = {
     page: page, queue: queue, queueToggle: queueToggle, queueBody: queueBody,
-    queueFilter: queueFilter, list: list, queueNone: queueNone,
+    queueFilter: queueFilter, list: list, queueNone: queueNone, jobLists: jobLists, plansList: plansList,
     jobHeader: header.section, profit: header.profit,
     cardsPanel: cardsFixture.section, cardsForm: cardsFixture.form, cardGrid: cardsFixture.grid,
     cardItems: cardsFixture.cards, cardSave: cardsFixture.save, cardStatus: cardsFixture.status,
     cardAdd: cardsFixture.add, cardAddCancel: cardsFixture.addCancel, cardSearch: cardsFixture.search,
     cardSearchInput: cardsFixture.input, cardSearchButton: cardsFixture.searchButton,
+    reapplyForm: cardsFixture.reapplyForm, reapplyClear: cardsFixture.reapplyClear, reapplyButton: cardsFixture.reapplyButton,
     cardSearchResults: cardsFixture.searchResults,
     jobSettings: cardsFixture.jobSettings, jobName: cardsFixture.jobName, jobMode: cardsFixture.jobMode,
     panel: panel, filter: filter, revision: revision, jobID: jobID,
@@ -912,21 +944,27 @@ function buildPage(doc, opts) {
   } else if (opts.view === "purchase") {
     const columns = [
       ["item", "Item"], ["gross", "Gross no-stock"], ["onhand", "On hand"],
-      ["incoming", "Incoming"], ["net", "Net purchase"], ["unit", "Unit ISK"],
-      ["total", "Total ISK"], ["volume", "Volume"], ["share", "Cost share"], ["age", "Quote age"],
+      ["incoming", "Incoming"], ["net", "Net / buy"], ["unit", "Unit cost"],
+      ["total", "Total cost (gross)"], ["remaining", "Remaining spend"],
+      ["share", "Cost share"], ["volume", "Volume"], ["age", "Price age"],
     ];
-    const purchaseHead = new El("div", { class: "pipeline-purchase-head", role: "row" });
+    const purchaseScroll = new El("div", { class: "tw pipeline-purchase-scroll" });
+    const purchaseTable = new El("table", {
+      class: "mk-table pipeline-purchase-table", "data-nosort": "", "data-cards": "off",
+    });
+    const purchaseHead = new El("thead");
+    const purchaseHeadRow = new El("tr");
     const purchaseHeaders = {};
     columns.forEach(function (entry) {
-      const header = new El("span", { role: "columnheader", "data-pipeline-purchase-sort-col": entry[0] });
+      const header = new El("th", { scope: "col", "data-pipeline-purchase-sort-col": entry[0] });
       const button = new El("button", { type: "button", class: "pipeline-purchase-sort", "data-pipeline-purchase-sort": entry[0] });
       button.textContent = entry[1];
       header.appendChild(button);
-      purchaseHead.appendChild(header);
+      purchaseHeadRow.appendChild(header);
       purchaseHeaders[entry[0]] = header;
     });
-    const purchaseScroll = new El("div", { class: "pipeline-purchase-scroll" });
-    const purchaseList = new El("div", { class: "pipeline-purchase-list" });
+    purchaseHead.appendChild(purchaseHeadRow);
+    const purchaseList = new El("tbody");
     const purchaseRows = [];
     const rows = opts.purchaseRows || [
       {
@@ -934,22 +972,25 @@ function buildPage(doc, opts) {
         cells: {
           gross: { sort: "100", text: "100" }, onhand: { sort: "20", text: "20" }, incoming: { sort: "10", text: "10" },
           net: { sort: "70", text: "70" }, unit: { sort: "5", text: "5.00 ISK" }, total: { sort: "350", text: "350.00 ISK" },
+          remaining: { sort: "350", text: "350.00 ISK" },
           volume: { sort: "0.7", text: "0.7 m³" }, share: { sort: "2.9", text: "2.9%" }, age: { sort: "1800", text: "30 minutes ago" },
         },
       },
       {
-        id: "35", name: "Pyerite", search: "Pyerite Rifter", open: true,
+        id: "35", name: "Pyerite", search: "Pyerite Rifter",
         cells: {
           gross: { sort: "50", text: "50" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
           net: { sort: "0", text: "0" }, unit: { sort: "2", text: "2.00 ISK" }, total: { sort: "0", text: "0.00 ISK" },
+          remaining: { sort: "0", text: "0.00 ISK" },
           volume: { sort: "0", text: "0 m³" }, share: { sort: "0", text: "0.0%" }, age: { sort: "", text: "—" },
         },
       },
       {
-        id: "36", name: "Mexallon", search: "Mexallon Rifter", open: true,
+        id: "36", name: "Mexallon", search: "Mexallon Rifter",
         cells: {
           gross: { sort: "40", text: "40" }, onhand: { sort: "10", text: "10" }, incoming: { sort: "5", text: "5" },
           net: { sort: "10", text: "10" }, unit: { sort: "10", text: "10.00 ISK" }, total: { sort: "100", text: "100.00 ISK" },
+          remaining: { sort: "100", text: "100.00 ISK" },
           volume: { sort: "0.1", text: "0.1 m³" }, share: { sort: "0.8", text: "0.8%" }, age: { sort: "3600", text: "1 hour ago" },
         },
       },
@@ -958,39 +999,59 @@ function buildPage(doc, opts) {
         cells: {
           gross: { sort: "120", text: "120" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
           net: { sort: "25", text: "25" }, unit: { sort: "", text: "Unavailable" }, total: { sort: "", text: "Unavailable" },
+          remaining: { sort: "", text: "Unavailable" },
           volume: { sort: "", text: "—" }, share: { sort: "", text: "—" }, age: { sort: "", text: "—" },
         },
       },
     ];
     rows.forEach(function (row) {
-      const item = new El("details", {
-        class: "pipeline-purchase-item",
-        "data-pipeline-disclosure": "purchase:" + row.id,
-        "data-search": row.search || row.name, open: row.open ? "" : null,
+      const item = new El("tr", {
+        class: "pipeline-purchase-row",
+        "data-pipeline-purchase-type": row.id,
+        "data-search": row.search || row.name,
       });
-      item.open = !!row.open;
-      const summary = new El("summary", { class: "pipeline-purchase-row" });
       columns.forEach(function (entry) {
         const key = entry[0];
         const value = key === "item" ? { sort: row.name, text: row.name } : (row.cells[key] || { sort: "", text: "—" });
-        const cls = key === "item" ? "pipeline-purchase-name" : (key === "age" ? "" : "pipeline-purchase-num pipeline-line-runs");
+        const cls = key === "item" ? "" : (key === "age" ? "" : "pipeline-purchase-num pipeline-line-runs");
         const cellAttrs = { "data-pipeline-purchase-cell": key };
         if (cls) cellAttrs.class = cls;
         if (value.sort !== undefined && value.sort !== null && value.sort !== "") cellAttrs["data-sort"] = String(value.sort);
-        const cell = new El("span", cellAttrs);
-        cell.textContent = value.text;
-        summary.appendChild(cell);
+        const cell = new El("td", cellAttrs);
+        if (key === "item") {
+          const name = new El("div", { class: "pipeline-purchase-name" });
+          const trigger = new El("button", {
+            type: "button", class: "pipeline-plan-product pipeline-purchase-name-trigger",
+            "data-pipeline-plan-tip-trigger": "", "aria-describedby": "pipeline-purchase-tip-" + row.id,
+          });
+          trigger.textContent = value.text;
+          const tip = new El("div", {
+            class: "pipeline-plan-tip-content pipeline-purchase-tip-content",
+            id: "pipeline-purchase-tip-" + row.id, hidden: "",
+          });
+          const tipTitle = new El("strong", { class: "pipeline-plan-tip-title" });
+          tipTitle.textContent = value.text;
+          const tipLead = new El("span", { class: "pipeline-purchase-tip-lead" });
+          tipLead.textContent = "Gross " + (row.cells.gross ? row.cells.gross.text : "") + " → net " + (row.cells.net ? row.cells.net.text : "");
+          const tipTable = new El("table", { class: "mk-table pipeline-purchase-consumers" });
+          tip.append(tipTitle, tipLead, tipTable);
+          name.appendChild(trigger);
+          cell.append(name, tip);
+        } else {
+          cell.textContent = value.text;
+        }
+        item.appendChild(cell);
       });
-      item.appendChild(summary);
       purchaseList.appendChild(item);
       purchaseRows.push(item);
     });
-    purchaseScroll.append(purchaseHead, purchaseList);
+    purchaseTable.append(purchaseHead, purchaseList);
+    purchaseScroll.appendChild(purchaseTable);
     const none = new El("p", { class: "muted pipeline-filter-none", "data-pipeline-filter-none": "", hidden: "" });
     panel.append(purchaseScroll, none);
     Object.assign(built, {
-      purchaseHead: purchaseHead, purchaseHeaders: purchaseHeaders, purchaseScroll: purchaseScroll,
-      purchaseList: purchaseList, purchaseRows: purchaseRows, panelNone: none,
+      purchaseTable: purchaseTable, purchaseHead: purchaseHead, purchaseHeaders: purchaseHeaders,
+      purchaseScroll: purchaseScroll, purchaseList: purchaseList, purchaseRows: purchaseRows, panelNone: none,
     });
   } else if (opts.view === "preparation") {
     const columns = [
@@ -1363,6 +1424,40 @@ test("a save keeps the queue filter applied to the swapped rows and the panel po
   assert.equal(swapped.children[1].hidden, true, "the retained filter still hides non-matching swapped rows");
   assert.equal(env.queueFilter.value, "fleet");
   assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel, "the panel stays in place");
+});
+
+test("saved plans share the queue filter and a panel save swaps both sections", async function () {
+  const next = new Doc();
+  const fresh = buildPage(next, { revision: "6", plans: ["Rifter reserve"] });
+  const env = install({ next: next, plans: ["Rifter reserve"] });
+  env.queueFilter.value = "reserve";
+  dispatch(env.queueFilter, "input");
+  assert.equal(env.list.children[0].hidden, true, "queued jobs that miss the filter are hidden");
+  assert.equal(env.list.children[1].hidden, true);
+  assert.equal(env.plansList.children[0].hidden, false, "a matching saved plan stays visible");
+  assert.equal(env.queueNone.hidden, true);
+  assert.equal(env.doc.querySelector(".pipeline-plans").hidden, false, "the Plans section stays for its match");
+
+  env.queueFilter.value = "capital";
+  dispatch(env.queueFilter, "input");
+  assert.equal(env.list.children[0].hidden, true);
+  assert.equal(env.list.children[1].hidden, false, "queued matches still show");
+  assert.equal(env.plansList.children[0].hidden, true, "saved plans that miss are hidden too");
+  assert.equal(env.doc.querySelector(".pipeline-plans").hidden, true, "an unmatched Plans section hides with its rows");
+  assert.equal(env.queueNone.hidden, true);
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse("<html></html>"));
+  await flush();
+
+  const swapped = document.querySelector("[data-pipeline-jobs]");
+  assert.equal(swapped, fresh.jobLists, "the queue and plans sections swap together");
+  assert.equal(document.querySelector(".pipeline-plan-jobs"), fresh.plansList, "the saved plans list is the fresh one");
+  assert.equal(fresh.list.children[0].hidden, true);
+  assert.equal(fresh.list.children[1].hidden, false, "the retained filter applies to the swapped queue rows");
+  assert.equal(fresh.plansList.children[0].hidden, true, "and to the swapped saved plans");
+  assert.equal(fresh.jobLists.querySelector(".pipeline-plans").hidden, true, "the swapped Plans section hides while empty under the filter");
+  assert.equal(env.queueFilter.value, "capital");
 });
 
 test("the breakdown filters its sources while collapsed details stay hidden", function () {
@@ -2742,9 +2837,11 @@ test("the breakdown speaks of one override for the whole job only", function () 
 test("the purchase view, the step rows and the science sections are what the page renders", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   for (const needle of [
-    "view=purchase", 'data-pipeline-filter="purchases"', "pipeline-purchase-total", "Jita sell", "Unavailable",
-    "pipeline-purchase-summary", "Gross no-stock", "Net purchase", "Quote age",
-    "data-pipeline-purchase-sort", 'role="columnheader"', "pipeline-purchase-net",
+    "view=purchase", 'data-pipeline-filter="purchases"', "pipeline-purchase-total",
+    "configured price source", "{{.QuoteTitle}}", "{{.Source}}", "Unavailable",
+    "pipeline-purchase-summary", "Gross no-stock", "Net / buy", "Price age",
+    "pipeline-purchase-table", 'scope="col"', "Remaining spend", "pipeline-purchase-remaining",
+    "data-pipeline-purchase-sort", "pipeline-purchase-net",
     "data-pipeline-plan-tip-trigger", "pipeline-purchase-tip-reasons", "pipeline-plan-tip-content",
     "<th>Runs</th>", "{{.Split}}", "lines × runs + remainder", "don't indicate material readiness",
     "pipeline-line-run-sub", "needed</small>", "startable</small>", "pipeline-tone-help", "Row colors",
@@ -2841,6 +2938,40 @@ test("the mobile queue collapses with keyboard controls and preserves view setti
     "dependency and plan jump links clear the top bar");
 });
 
+test("the sidebar separates the production queue from unordered saved plans", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const start = template.indexOf('<aside class="l-panel pipeline-queue"');
+  const queue = template.slice(start, template.indexOf("</aside>", start));
+  assert.ok(queue.includes('class="pipeline-job-lists" data-pipeline-jobs'),
+    "both sections ride one AJAX-swapped container");
+  assert.ok(queue.includes('<h2>Production queue</h2>') && queue.includes('<h3 id="pipeline-plans-heading">Plans</h3>'));
+  assert.ok(queue.indexOf("pipeline-queue-jobs") < queue.indexOf('<section class="pipeline-plans"'),
+    "Plans sits below the production queue");
+  assert.ok(queue.includes("Saved plans share the remaining stock and reserve nothing."));
+  const plansStart = queue.indexOf('<section class="pipeline-plans"');
+  const plans = queue.slice(plansStart, queue.indexOf("</section>", plansStart));
+  assert.ok(plans.includes('value="enqueue"') && plans.includes("Add to Production Queue"),
+    "a saved plan can be appended to the production queue");
+  for (const order of ["pipeline-order", 'value="top"', 'value="up"', 'value="down"', 'value="bottom"']) {
+    assert.ok(!plans.includes(order), "saved plans have no ordering control: " + order);
+  }
+  const queuedStart = queue.indexOf('<ol class="pipeline-jobs pipeline-queue-jobs"');
+  const queued = queue.slice(queuedStart, queue.indexOf("</ol>", queuedStart));
+  assert.ok(queued.includes("pipeline-order") && queued.includes("Move to Plans") &&
+    queued.includes('value="save_plan"'), "queued jobs keep ordering and can move to Plans");
+  for (const order of ['value="top"', 'value="up"', 'value="down"', 'value="bottom"']) {
+    assert.ok(queued.includes(order), "the queued row posts " + order);
+  }
+  assert.ok(queue.includes("pipeline-empty-queue") && queue.includes("pipeline-empty-plans"),
+    "each section has its own empty state");
+  assert.ok(css.includes(".pipeline-plans {"), "the Plans section has its own separator styles");
+  assert.ok(css.includes(".pipeline-job > a { flex: 1 0 100%;") && css.includes(".pipeline-job-actions { flex: 1 0 100%;"),
+    "job text takes the full sidebar width and compact actions sit underneath");
+  assert.ok(css.includes(".pipeline-order { display: flex;") && css.includes(".pipeline-move-btn { width: 100%;"),
+    "ordering and move actions share one compact action row without squeezing the job name");
+});
+
 test("the Plan row tones have a compact legend disclosure, accessible text and stacking subtitles", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
@@ -2916,27 +3047,69 @@ test("a science row names the multiplier honestly and leaves out what a relic ha
 
 test("the purchase view separates market multibuy from science estimates and non-market inputs", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   const start = template.indexOf('id="pipeline-purchase"');
   const purchase = template.slice(start, template.indexOf("</section>", start));
-  assert.ok(purchase.includes("Copy only the remaining market purchases. Prices use Jita IV-4 sell orders"),
-    "the intro says what the list is for and names the price source once");
+  assert.ok(purchase.includes("Copy only the remaining market purchases. Unit costs use each material's configured price source, percentage and courier inclusion"),
+    "the intro says what the list is for and names the configured source once");
+  assert.ok(purchase.includes("Total cost is gross and includes stock; it includes enabled courier charges on all required materials, including stock. Transfers between configured structures are free."),
+    "the intro explains gross courier and free configured-structure transfers");
   assert.equal((purchase.match(/as of/g) || []).length, 0, "and the time is not written twice");
   assert.ok(purchase.includes('data-copy data-copy-from="pipeline-purchase-multibuy"'),
     "the view has a multibuy copy button");
   assert.ok(purchase.includes("{{$p.CopyText}}"), "the copied text is rendered separately");
-  assert.ok(purchase.includes("pipeline-purchase-consumers"), "rows expand by consumer and destination");
-  assert.ok(purchase.includes("pipeline-purchase-reasons"), "rows explain why the quantity was reduced");
-  assert.ok(purchase.includes("pipeline-purchase-net") && purchase.includes("data-pipeline-plan-tip-trigger"),
-    "the Net purchase number opens the shared tooltip for its reductions");
-  assert.ok(purchase.includes("pipeline-plan-tip-content"), "the tooltip content reuses the shared hidden source");
-  assert.ok(!purchase.includes("Why reduced"), "the Why reduced column is gone");
+  assert.ok(purchase.includes('<table class="mk-table pipeline-purchase-table" data-nosort data-cards="off">'),
+    "Purchase is a semantic table");
+  assert.ok(purchase.includes('<tr class="pipeline-purchase-row" data-pipeline-purchase-type="{{.TypeID}}" data-search="{{.SearchText}}">'),
+    "each semantic row carries its stable purchase type and search text");
+  for (const cell of ["item", "gross", "onhand", "incoming", "net", "unit", "total", "remaining", "share", "volume", "age"]) {
+    assert.ok(purchase.includes('data-pipeline-purchase-cell="' + cell + '"'), "Purchase cell " + cell + " stays addressable");
+  }
+  assert.ok(purchase.indexOf('data-pipeline-purchase-cell="share"') < purchase.indexOf('data-pipeline-purchase-cell="volume"'),
+    "Purchase cells follow the agreed column order");
+  assert.ok(!purchase.includes('<details class="pipeline-purchase-item"') && !purchase.includes("<summary class=\"pipeline-purchase-row\">"),
+    "collapsible purchase rows are gone");
+  assert.ok(purchase.includes('class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}"'),
+    "the material name is a focusable shared-tooltip trigger");
+  assert.ok(purchase.includes('class="pipeline-plan-tip-content pipeline-purchase-tip-content" id="pipeline-purchase-tip-{{.TypeID}}" hidden>'),
+    "row drill-down lives in the shared hidden tooltip source");
+  assert.ok(purchase.includes("pipeline-purchase-consumers") && purchase.includes("Consumers"),
+    "the tooltip lists consumers and destinations");
+  assert.ok(purchase.includes("Gross cost by destination") && purchase.includes("Remaining cost by destination") &&
+    purchase.includes('{{template "pipeline-purchase-breakdown-rows" .GrossBreakdown}}') &&
+    purchase.includes('{{template "pipeline-purchase-breakdown-rows" .Breakdown}}') &&
+    purchase.includes("(ne .Net .GrossNoStock)") && purchase.includes("(not .GrossBreakdown)"),
+    "the tooltip reuses one breakdown template for gross and non-identical remaining cost");
+  assert.equal((template.match(/class="mk-table pipeline-purchase-consumers pipeline-purchase-breakdown"/g) || []).length, 1,
+    "gross and remaining breakdown markup is not duplicated");
+  const breakdownTemplate = template.slice(template.indexOf('{{define "pipeline-purchase-breakdown-rows"}}'));
+  assert.ok(breakdownTemplate.includes("Buy qty") && breakdownTemplate.includes("Source"),
+    "breakdown rows show destination, buy quantity, source and age");
+  assert.ok(breakdownTemplate.includes("BaseUnitPrice") && breakdownTemplate.includes("CourierUnitPrice") &&
+    breakdownTemplate.includes("CourierIncluded") && breakdownTemplate.includes(" courier</small>") &&
+    breakdownTemplate.includes("Courier off"), "the tooltip splits base and courier unit cost or says courier is off");
+  assert.ok(purchase.includes("pipeline-purchase-tip-source") && purchase.includes("{{.PriceSource}}") && purchase.includes("{{.PriceIssue}}"),
+    "the tooltip states the configured source and any pricing issue");
+  assert.ok(purchase.includes('data-pipeline-purchase-cell="remaining" data-sort="{{.RemainingPriceSort}}"'),
+    "remaining spend sorts by the backend raw value with blanks last");
+  assert.ok(purchase.includes("pipeline-purchase-net") && purchase.includes("data-pipeline-plan-tip-trigger") &&
+    purchase.includes("pipeline-purchase-tip-reasons"), "the Net purchase number keeps the reductions tooltip");
   assert.ok(purchase.includes("is-estimate"), "science estimates are distinguished from market buys");
   assert.ok(purchase.includes("Non-market inputs"), "non-market inputs are listed apart from market buys");
+  assert.ok(css.includes(".pipeline-purchase-table {") && css.includes(".pipeline-purchase-row[hidden] { display: none; }") &&
+    css.includes(".pipeline-purchase-table td:first-child { min-width: 12rem; }"),
+    "Purchase table CSS keeps cells compact and hidden filtered rows displayless");
+  assert.ok(css.includes(".pipeline-plan-tip.pipeline-plan-tip-wide { width: min(58rem, calc(100vw - 2rem)); }"),
+    "only the Purchase material tooltip gets the wide panel capped to the viewport");
+  assert.ok(css.includes("td.pipeline-line-runs { text-align: right; white-space: nowrap; overflow-wrap: normal; }") &&
+    css.includes(".pipeline-purchase-courier { display: block;"), "numeric tooltip cells stay aligned without overflowing");
+  assert.ok(css.includes(".pipeline-purchase-consumers td { overflow-wrap: break-word; word-break: normal; }"),
+    "tooltip text wraps only when needed instead of splitting short words");
 });
 
 function purchaseOrder(env) {
   return Array.prototype.map.call(env.purchaseList.children, function (row) {
-    return String(row.getAttribute("data-pipeline-disclosure")).split(":")[1];
+    return String(row.getAttribute("data-pipeline-purchase-type"));
   });
 }
 
@@ -2961,14 +3134,14 @@ test("Purchase column titles sort numerics by raw value, names alphabetically, k
   assert.equal(env.purchaseHeaders.item.getAttribute("aria-sort"), null, "only the active column keeps aria-sort");
   assert.equal(env.purchaseHeaders.unit.getAttribute("aria-sort"), "ascending");
   assert.deepEqual(purchaseOrder(env), ["35", "34", "36", "37"],
-    "Unit ISK sorts by raw 2, 5, 10 rather than formatted ISK text, missing last");
+    "Unit cost sorts by raw 2, 5, 10 rather than formatted ISK text, missing last");
   clickPurchaseHeader(env, "unit");
   assert.equal(env.purchaseHeaders.unit.getAttribute("aria-sort"), "descending");
   assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending keeps missing last");
 
   clickPurchaseHeader(env, "age");
   assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"],
-    "Quote age sorts by raw age, newest first, missing last");
+    "Price age sorts by raw age, newest first, missing last");
   clickPurchaseHeader(env, "age");
   assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending age still leaves missing last");
 
@@ -2981,20 +3154,24 @@ test("Purchase column titles sort numerics by raw value, names alphabetically, k
   clickPurchaseHeader(env, "volume");
   assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Volume sorts numerically, missing last");
   clickPurchaseHeader(env, "total");
-  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Total ISK sorts numerically, missing last");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Total cost sorts numerically, missing last");
+  clickPurchaseHeader(env, "remaining");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Remaining spend sorts by raw value, missing last");
+  clickPurchaseHeader(env, "remaining");
+  assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"], "Remaining spend reverses and keeps missing last");
   clickPurchaseHeader(env, "net");
-  assert.deepEqual(purchaseOrder(env), ["35", "36", "37", "34"], "Net purchase sorts numerically");
+  assert.deepEqual(purchaseOrder(env), ["35", "36", "37", "34"], "Net / buy sorts numerically");
   clickPurchaseHeader(env, "incoming");
   assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "Incoming sorts numerically, missing last");
   clickPurchaseHeader(env, "gross");
   assert.deepEqual(purchaseOrder(env), ["36", "35", "34", "37"], "Gross no-stock sorts numerically");
 });
 
-test("Purchase sorting keeps the filter, open rows and disclosure state intact", function () {
+test("Purchase sorting keeps the filter and row tooltip sources intact", function () {
   const env = install({ view: "purchase" });
   const byID = {};
   env.purchaseRows.forEach(function (row) {
-    byID[String(row.getAttribute("data-pipeline-disclosure")).split(":")[1]] = row;
+    byID[String(row.getAttribute("data-pipeline-purchase-type"))] = row;
   });
   env.filter.value = "mex";
   dispatch(env.filter, "input");
@@ -3006,11 +3183,49 @@ test("Purchase sorting keeps the filter, open rows and disclosure state intact",
   assert.deepEqual(purchaseOrder(env), ["37", "36", "35", "34"]);
   assert.equal(byID["36"].hidden, false, "the matching row stays visible after sorting");
   assert.equal(byID["34"].hidden, true, "a filtered row stays hidden after sorting");
-  assert.equal(byID["35"].open, true, "an open row stays open after sorting");
-  assert.equal(byID["36"].open, true, "another open row stays open after sorting");
+  assert.ok(byID["36"].querySelector("#pipeline-purchase-tip-36"), "each row keeps its hidden tooltip source through sorting");
+  assert.ok(byID["36"].querySelector('[data-pipeline-purchase-cell="remaining"]'),
+    "remaining spend stays a sortable semantic cell");
   env.filter.value = "";
   dispatch(env.filter, "input");
   assert.equal(byID["34"].hidden, false, "clearing the filter shows all sorted rows again");
+});
+
+test("Purchase material names open the shared body-level tooltip by click or keyboard focus", function () {
+  const env = install({ view: "purchase" });
+  env.doc.body = env.doc;
+  env.doc.documentElement = env.doc;
+  env.doc.getElementById = function (id) { return env.doc.querySelector('[id="' + id + '"]'); };
+  const row = env.purchaseRows[0];
+  const trigger = row.querySelector("[data-pipeline-plan-tip-trigger]");
+  const sourceID = trigger.getAttribute("aria-describedby");
+  const sourceSelector = '[id="' + sourceID + '"]';
+  assert.ok(sourceID && row.querySelector(sourceSelector), "the trigger names its hidden source");
+  const click = dispatch(trigger, "click");
+  assert.equal(click.defaultPrevented, true, "the trigger click does not follow an enclosing control");
+  const panel = env.doc.querySelector(".pipeline-plan-tip");
+  assert.ok(panel, "the shared tooltip panel is mounted on the document body");
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.getAttribute("role"), "tooltip");
+  assert.ok(panel.classList.contains("pipeline-plan-tip-wide"), "Purchase content gives the shared panel its wide treatment");
+  assert.ok(panel.querySelector(".pipeline-purchase-tip-lead"), "the hidden row content moves into the panel");
+  env.window.innerWidth = 1472;
+  env.window.innerHeight = 823;
+  trigger.getBoundingClientRect = function () {
+    return { left: 300, right: 460, top: 400, bottom: 430, width: 160, height: 30 };
+  };
+  panel.getBoundingClientRect = function () { return { width: 928, height: 450 }; };
+  panel.style = {};
+  dispatch(trigger, "mouseover");
+  assert.equal(panel.style.left, "466px", "when neither above nor below fits, the wide tooltip takes the open side beside the trigger");
+  assert.equal(panel.style.top, "365px", "the side placement still clamps to the viewport");
+  dispatch(env.doc, "keydown", { key: "Escape" });
+  assert.equal(panel.hidden, true, "Escape closes the tooltip");
+  assert.ok(row.querySelector(sourceSelector), "closing returns the hidden source to the row");
+  dispatch(trigger, "focusin");
+  assert.equal(panel.hidden, false, "keyboard focus opens the same tooltip");
+  dispatch(trigger, "click");
+  assert.equal(panel.hidden, true, "a second tap or click closes it");
 });
 
 function prepOrder(env) {
@@ -4119,6 +4334,33 @@ test("target cards have no reorder arrows and keep their shown order on save", f
   assert.deepEqual(posted.getAll("product_id"), ["587", "11400"]);
 });
 
+test("Reapply defaults asks for native confirmation and cancel posts nothing", function () {
+  const env = install({ confirmAnswer: false });
+  const event = dispatch(env.reapplyForm, "submit", { submitter: env.reapplyButton });
+  assert.equal(env.net.confirmCalls.length, 1, "the native confirm is shown once");
+  assert.match(env.net.confirmCalls[0], /Reapply the saved default settings to this job/);
+  assert.match(env.net.confirmCalls[0], /kept unless you tick Clear overrides/);
+  assert.equal(event.defaultPrevented, true, "Cancel prevents the direct form POST");
+  assert.equal(env.net.requests.length, 0, "Cancel sends nothing");
+});
+
+test("Reapply defaults posts directly after confirmation and confirms clearing overrides", function () {
+  const env = install({ confirmAnswer: true });
+  let event = dispatch(env.reapplyForm, "submit", { submitter: env.reapplyButton });
+  assert.equal(event.defaultPrevented, false, "OK lets the direct form POST continue");
+  assert.equal(env.net.confirmCalls.length, 1);
+  assert.match(env.net.confirmCalls[0], /kept unless you tick Clear overrides/);
+  assert.equal(env.net.requests.length, 0, "reapply is a normal page POST, not an AJAX save");
+
+  env.net.confirmCalls.length = 0;
+  env.reapplyClear.checked = true;
+  event = dispatch(env.reapplyForm, "submit", { submitter: env.reapplyButton });
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(env.net.confirmCalls.length, 1);
+  assert.match(env.net.confirmCalls[0], /clear this job's manual overrides and Make or Buy choices/i,
+    "clearing overrides has explicit confirmation wording");
+});
+
 test("the card template carries the single-source controls and keeps the new-job editor behind its condition", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
@@ -4126,9 +4368,13 @@ test("the card template carries the single-source controls and keeps the new-job
     'name="target_facility"', 'name="target_decryptor"', 'name="target_me"', 'name="target_te"',
     'name="target_origin"', 'name="target_science_mode"', 'name="product_id"', 'name="recipe_kind"', 'name="recipe_id"',
     "data-pipeline-card-total", "data-pipeline-card-science", "data-pipeline-job-settings",
-    "pipeline-reapply-preview", "{{if not .Selected.ID}}", "New job", "Enter a target manually",
+    "data-pipeline-reapply=", 'name="clear_overrides"', 'name="action" value="reapply"', 'name="token"',
+    "{{if not .Selected.ID}}", "New job", "Enter a target manually",
   ]) {
     assert.ok(template.includes(needle), "the page renders " + needle);
+  }
+  for (const gone of ["pipeline-reapply-preview", "preview=1", "Reapply copied defaults"]) {
+    assert.ok(!template.includes(gone), "the page no longer renders the giant preview: " + gone);
   }
   assert.ok(!template.includes("data-pipeline-card-move"), "the target cards render no reorder arrows");
   assert.ok(!template.includes("pipeline-card-advanced"), "the old Advanced details block is gone");

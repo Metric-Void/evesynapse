@@ -242,7 +242,7 @@ func TestBreakdownTemplateRendersSourceStepCardsFactsAndStagedControls(t *testin
 		`pipeline-step-card`, `data-step-key="target:1"`, `data-step-key="intermediate:300:blueprint:3"`,
 		`id="pipeline-step-2"`, `id="pipeline-step-key-target:1"`,
 		`<dt>Gross</dt>`, `<dt>Hangar</dt>`, `<dt>Incoming</dt>`, `<dt>Residual</dt>`, `<dt>Batch excess</dt>`,
-		`<dt>Price</dt><dd title="Jita IV-4 best sell">50.00 ISK</dd>`,
+		`<dt>Price</dt><dd title="Made output market price: stored Jita Sell">50.00 ISK</dd>`,
 		`<dt>Value</dt><dd>100.00 ISK</dd>`,
 		`<dt>Volume</dt><dd title="Volume from stored SDE">3 m³ <small>(1.5 m³ each)</small></dd>`,
 		`Shared batch`, `shared batch`,

@@ -30,6 +30,14 @@ func TestParseQueueRequestAcceptsCreateWithBlankJobID(t *testing.T) {
 	if err != nil || revision != 3 || jobID != 42 || action != "update" {
 		t.Fatalf("parse update = %d %d %q %v", revision, jobID, action, err)
 	}
+	for _, moveAction := range []string{"save_plan", "enqueue"} {
+		revision, jobID, action, err = parseQueueRequest(formValues(
+			"revision", "5", "action", moveAction, "job_id", "42",
+		))
+		if err != nil || revision != 5 || jobID != 42 || action != moveAction {
+			t.Fatalf("parse %s = %d %d %q %v", moveAction, revision, jobID, action, err)
+		}
+	}
 }
 
 func TestParseQueueRequestRejectsInvalidAndStaleShapes(t *testing.T) {

@@ -4,46 +4,93 @@
 {{define "content"}}
 <div class="l-page pipeline-page">
   <div class="pipeline-workspace">
-    <aside class="l-panel pipeline-queue" aria-label="Production queue" data-pipeline-filter-scope>
+    <aside class="l-panel pipeline-queue" aria-label="Production queue and saved plans" data-pipeline-filter-scope>
       <div class="pipeline-queue-head"><div><h2>Production queue</h2><p class="muted">Priority runs top to bottom</p></div>
         <span class="pipeline-queue-head-actions">
           <button type="button" class="btn btn-quiet pipeline-queue-toggle" data-pipeline-queue-toggle aria-expanded="true" aria-controls="pipeline-queue-body">Collapse queue</button>
           <a class="btn" href="/industry/pipelines/?new=1">+ New job</a>
         </span></div>
       <div class="pipeline-queue-body" id="pipeline-queue-body" data-pipeline-queue-body>
-      {{if .Jobs}}{{$last := 0}}{{range .Jobs}}{{$last = .ID}}{{end}}
-        <label class="pipeline-filter"><span class="sr-only">Filter jobs in the queue</span>
-          <input type="search" data-pipeline-filter="queue" placeholder="Filter jobs" autocomplete="off"></label>
-        <ol class="pipeline-jobs" data-pipeline-jobs>{{range $i, $job := .Jobs}}
-          <li class="pipeline-job{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
-            <a href="/industry/pipelines/?job={{$job.ID}}" {{if eq $job.ID $.Selected.ID}}aria-current="page"{{end}}>
-              <strong>{{$job.Name}}</strong><small>{{len $job.Targets}} {{if eq (len $job.Targets) 1}}target{{else}}targets{{end}} · {{if eq $job.Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
-              {{with index $.Progress $job.ID}}
-                {{if .Total}}
-                <span class="pipeline-meter" role="img" aria-label="{{.Finished}} of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} finished, {{.Percent}} percent of the work done"><span class="pipeline-meter-fill {{geo "w" .Percent}}"></span></span>
-                <small class="pipeline-progress-text">{{.Finished}} / {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} · {{.Percent}}% of work{{if .Started}} · {{.Started}} running{{end}}{{if .Unavailable}} · progress unavailable{{end}}</small>
-                {{else}}<small class="pipeline-progress-text">{{if .Unavailable}}Progress unavailable{{else}}No plan steps yet{{end}}</small>{{end}}
-              {{end}}
-            </a>
-            <form method="post" class="pipeline-order">
-              <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
-              <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
-              <button class="btn btn-quiet" name="action" value="top" {{if eq $i 0}}disabled{{end}} title="Move to the top" aria-label="Move {{$job.Name}} to the top of the queue">«</button>
-              <button class="btn btn-quiet" name="action" value="up" {{if eq $i 0}}disabled{{end}} title="Move up" aria-label="Move {{$job.Name}} up">↑</button>
-              <button class="btn btn-quiet" name="action" value="down" {{if eq $job.ID $last}}disabled{{end}} title="Move down" aria-label="Move {{$job.Name}} down">↓</button>
-              <button class="btn btn-quiet" name="action" value="bottom" {{if eq $job.ID $last}}disabled{{end}} title="Move to the bottom" aria-label="Move {{$job.Name}} to the bottom of the queue">»</button>
-            </form>
-          </li>{{end}}</ol>
-        <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No jobs match this filter.</p>
+      {{$hasQueued := false}}{{$hasSaved := false}}{{$firstQueued := 0}}{{$lastQueued := 0}}
+      {{range .Jobs}}{{if .Saved}}{{$hasSaved = true}}{{else}}{{if not $hasQueued}}{{$firstQueued = .ID}}{{end}}{{$hasQueued = true}}{{$lastQueued = .ID}}{{end}}{{end}}
+      {{if .Jobs}}
+        <label class="pipeline-filter"><span class="visually-hidden">Filter jobs in the queue and saved plans</span>
+          <input type="search" data-pipeline-filter="queue" placeholder="Filter jobs and plans" autocomplete="off"></label>
+        <div class="pipeline-job-lists" data-pipeline-jobs>
+          {{if $hasQueued}}
+          <ol class="pipeline-jobs pipeline-queue-jobs" aria-label="Production queue">{{range $job := .Jobs}}{{if not $job.Saved}}
+            <li class="pipeline-job{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
+              <a href="/industry/pipelines/?job={{$job.ID}}" {{if eq $job.ID $.Selected.ID}}aria-current="page"{{end}}>
+                <strong>{{$job.Name}}</strong><small>{{len $job.Targets}} {{if eq (len $job.Targets) 1}}target{{else}}targets{{end}} · {{if eq $job.Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
+                {{with index $.Progress $job.ID}}
+                  {{if .Total}}
+                  <span class="pipeline-meter" role="img" aria-label="{{.Finished}} of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} finished, {{.Percent}} percent of the work done"><span class="pipeline-meter-fill {{geo "w" .Percent}}"></span></span>
+                  <small class="pipeline-progress-text">{{.Finished}} / {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} · {{.Percent}}% of work{{if .Started}} · {{.Started}} running{{end}}{{if .Unavailable}} · progress unavailable{{end}}</small>
+                  {{else}}<small class="pipeline-progress-text">{{if .Unavailable}}Progress unavailable{{else}}No plan steps yet{{end}}</small>{{end}}
+                {{end}}
+              </a>
+              <div class="pipeline-job-actions">
+                <form method="post" class="pipeline-order">
+                  <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
+                  <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
+                  <button class="btn btn-quiet" name="action" value="top" {{if eq $job.ID $firstQueued}}disabled{{end}} title="Move to the top" aria-label="Move {{$job.Name}} to the top of the queue">«</button>
+                  <button class="btn btn-quiet" name="action" value="up" {{if eq $job.ID $firstQueued}}disabled{{end}} title="Move up" aria-label="Move {{$job.Name}} up">↑</button>
+                  <button class="btn btn-quiet" name="action" value="down" {{if eq $job.ID $lastQueued}}disabled{{end}} title="Move down" aria-label="Move {{$job.Name}} down">↓</button>
+                  <button class="btn btn-quiet" name="action" value="bottom" {{if eq $job.ID $lastQueued}}disabled{{end}} title="Move to the bottom" aria-label="Move {{$job.Name}} to the bottom of the queue">»</button>
+                </form>
+                <form method="post" class="pipeline-job-move">
+                  <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
+                  <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
+                  <button class="btn btn-quiet pipeline-move-btn" name="action" value="save_plan" title="Move {{$job.Name}} to Plans" aria-label="Move {{$job.Name}} to Plans">Move to Plans</button>
+                </form>
+              </div>
+            </li>{{end}}{{end}}</ol>
+          {{else}}
+          <p class="muted pipeline-empty-queue">No jobs in the production queue. Add a saved plan or create a job.</p>
+          {{end}}
+          <section class="pipeline-plans" aria-labelledby="pipeline-plans-heading">
+            <div class="pipeline-section-head"><h3 id="pipeline-plans-heading">Plans</h3><p class="muted">Saved plans share the remaining stock and reserve nothing.</p></div>
+            {{if $hasSaved}}
+            <ol class="pipeline-jobs pipeline-plan-jobs">{{range $job := .Jobs}}{{if $job.Saved}}
+              <li class="pipeline-job pipeline-job-saved{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
+                <a href="/industry/pipelines/?job={{$job.ID}}" {{if eq $job.ID $.Selected.ID}}aria-current="page"{{end}}>
+                  <strong>{{$job.Name}}</strong><small>{{len $job.Targets}} {{if eq (len $job.Targets) 1}}target{{else}}targets{{end}} · {{if eq $job.Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
+                  {{with index $.Progress $job.ID}}
+                    {{if .Total}}
+                    <span class="pipeline-meter" role="img" aria-label="{{.Finished}} of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} finished, {{.Percent}} percent of the work done"><span class="pipeline-meter-fill {{geo "w" .Percent}}"></span></span>
+                    <small class="pipeline-progress-text">{{.Finished}} / {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}} · {{.Percent}}% of work{{if .Started}} · {{.Started}} running{{end}}{{if .Unavailable}} · progress unavailable{{end}}</small>
+                    {{else}}<small class="pipeline-progress-text">{{if .Unavailable}}Progress unavailable{{else}}No plan steps yet{{end}}</small>{{end}}
+                  {{end}}
+                </a>
+                <div class="pipeline-job-actions">
+                  <form method="post" class="pipeline-job-move">
+                    <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$job.ID}}">
+                    <input type="hidden" name="view" value="{{$.View}}">{{if eq $.View "plan"}}<input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">{{end}}
+                    <button class="btn btn-quiet pipeline-move-btn" name="action" value="enqueue" title="Add {{$job.Name}} to the production queue" aria-label="Add {{$job.Name}} to the production queue">Add to Production Queue</button>
+                  </form>
+                </div>
+              </li>{{end}}{{end}}</ol>
+            {{else}}
+            <p class="muted pipeline-empty-plans">No saved plans yet. Move a job to Plans to keep it out of the queue.</p>
+            {{end}}
+          </section>
+          <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No jobs match this filter.</p>
+        </div>
       {{else}}
-        <p class="muted pipeline-empty-queue">No jobs yet. Create a job to start your queue.</p>
+        <div class="pipeline-job-lists" data-pipeline-jobs>
+          <p class="muted pipeline-empty-queue">No jobs yet. Create a job to start your queue.</p>
+          <section class="pipeline-plans" aria-labelledby="pipeline-plans-heading">
+            <div class="pipeline-section-head"><h3 id="pipeline-plans-heading">Plans</h3><p class="muted">Saved plans share the remaining stock and reserve nothing.</p></div>
+            <p class="muted pipeline-empty-plans">No saved plans yet. Move a job to Plans to keep it out of the queue.</p>
+          </section>
+        </div>
       {{end}}
       </div>
     </aside>
     <section class="pipeline-detail" aria-label="Pipeline job workspace">
       {{if .Selected.ID}}
         <section class="l-panel pipeline-job-header" data-pipeline-job-header>
-          <div><p class="pipeline-eyebrow">Production job</p><h2>{{.Selected.Name}}</h2>
+          <div><p class="pipeline-eyebrow">{{if .Selected.Saved}}Saved plan{{else}}Production job{{end}}</p><h2>{{.Selected.Name}}</h2>
             <p class="muted">{{if eq .Selected.Mode "build_new"}}Build new{{else}}Reach stock target{{end}} · {{len .Selected.Targets}} {{if eq (len .Selected.Targets) 1}}target{{else}}targets{{end}}</p></div>
           {{template "pipeline-profit-summary" .Profit}}
         </section>
@@ -59,8 +106,8 @@
         <section class="l-panel pipeline-breakdown" id="pipeline-breakdown" data-pipeline-panel data-pipeline-filter-scope>
           <div class="pipeline-plan-head">
             <div><h3>Breakdown</h3>
-              <p class="muted">Every target expands along the recipes you choose to make; there is no depth setting. Stored Jita sell prices and SDE volumes read Unavailable when missing.</p></div>
-            <label class="pipeline-filter"><span class="sr-only">Filter steps</span>
+              <p class="muted">Every target expands along the recipes you choose to make; there is no depth setting. Made outputs keep stored Jita Sell market prices and SDE volumes; external purchases use the configured material source and delivered cost at their destination. Missing data reads Unavailable.</p></div>
+            <label class="pipeline-filter"><span class="visually-hidden">Filter steps</span>
               <input type="search" data-pipeline-filter="steps" placeholder="Filter steps" autocomplete="off"></label>
           </div>
           {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{else}}
@@ -81,7 +128,7 @@
                       <input type="hidden" name="view" value="breakdown"><input type="hidden" name="product_id" value="{{.TypeID}}">
                       <label{{if .ChoiceSource}} title="{{.ChoiceSource}}"{{end}}><input type="checkbox" data-pipeline-make {{if .Made}}checked{{end}}> <span data-pipeline-make-label>{{if .Made}}Make{{else}}Buy{{end}}</span></label>
                       {{if eq (len .Options) 1}}{{range .Options}}<input type="hidden" name="recipe" value="{{.Kind}}:{{.RecipeID}}">{{end}}{{else}}
-                      <label><span class="sr-only">Recipe for {{.Name}}</span><select name="recipe" data-pipeline-recipe>{{range .Options}}<option value="{{.Kind}}:{{.RecipeID}}" {{if .Selected}}selected{{end}}>{{.Kind}} #{{.RecipeID}}</option>{{end}}</select></label>{{end}}
+                      <label><span class="visually-hidden">Recipe for {{.Name}}</span><select name="recipe" data-pipeline-recipe>{{range .Options}}<option value="{{.Kind}}:{{.RecipeID}}" {{if .Selected}}selected{{end}}>{{.Kind}} #{{.RecipeID}}</option>{{end}}</select></label>{{end}}
                       <noscript><button class="btn btn-quiet" name="action" value="make">Make</button>{{if .Made}}<button class="btn btn-quiet" name="action" value="buy">Buy</button>{{end}}</noscript>
                     </form>
                   {{else if .Final}}Target{{if .ChoiceSource}} <small>({{.ChoiceSource}})</small>{{end}}
@@ -91,6 +138,27 @@
               {{end}}
               {{range $.UnlistedStepCards}}{{template "pipeline-breakdown-step-card" .}}{{end}}</tbody>
             </table></div>
+            {{with .BreakdownGasBatches}}
+            <section class="pipeline-gas-batches" aria-label="Compressed gas batches">
+              <h4 class="pipeline-sub-head">Compressed gas</h4>
+              <p class="muted">Compressed gas demand is rounded up once per plan and destination, never per input line. Inputs below show the normal-equivalent delivered cost; this table shows the compressed batch and rounding effect.</p>
+              <div class="tw"><table class="mk-table pipeline-plan-table" data-nosort>
+                <thead><tr><th>Gas</th><th>Destination</th><th>Normal required</th><th>Compressed bought</th><th>Yield</th><th>Compressed unit</th><th>Delivered total</th><th>Volume</th><th>Source</th><th>Rounding effect</th></tr></thead>
+                <tbody>{{range .}}<tr>
+                  <td>{{.GasName}}{{if .CompressedName}} <small>→ {{.CompressedName}}</small>{{end}}</td>
+                  <td>{{.DestinationName}}</td>
+                  <td class="pipeline-line-runs">{{battleNum .NormalQuantity}}</td>
+                  <td class="pipeline-line-runs">{{battleNum .CompressedQuantity}}</td>
+                  <td>{{.Yield}}</td>
+                  <td>{{.UnitPrice}}</td>
+                  <td>{{.Total}}</td>
+                  <td>{{.Volume}}</td>
+                  <td>{{if .Source}}{{.Source}}{{else}}—{{end}}{{if .Issue}} <span class="pipeline-badge">{{.Issue}}</span>{{end}}</td>
+                  <td>{{.RoundingEffect}}</td>
+                </tr>{{end}}</tbody>
+              </table></div>
+            </section>
+            {{end}}
             {{if or .Science.T2 .Science.T3}}
             <section class="pipeline-science" id="pipeline-science" aria-label="Science detail">
               <h4 class="pipeline-sub-head">Science</h4>
@@ -111,10 +179,10 @@
         <section class="l-panel pipeline-purchase" id="pipeline-purchase" data-pipeline-panel data-pipeline-filter-scope>
           <div class="pipeline-plan-head">
             <div><h3>Purchase</h3>
-              <p class="muted">Remaining purchases after live stock and incoming production, including covered gross rows and science estimates.</p>
-              <p class="muted">Copy only the remaining market purchases. Prices use Jita IV-4 sell orders{{with .Science.QuoteAsOf}} · {{.}}{{end}}.</p>
+              <p class="muted">Remaining purchases after live stock and incoming production, including covered gross rows and science estimates. Total cost is gross and includes stock; it includes enabled courier charges on all required materials, including stock. Transfers between configured structures are free.</p>
+              <p class="muted">Copy only the remaining market purchases. Unit costs use each material's configured price source, percentage and courier inclusion{{with .Science.QuoteAsOf}} · {{.}}{{end}}.</p>
               {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
-            <label class="pipeline-filter"><span class="sr-only">Filter items to buy</span>
+            <label class="pipeline-filter"><span class="visually-hidden">Filter items to buy</span>
               <input type="search" data-pipeline-filter="purchases" placeholder="Filter items" autocomplete="off"></label>
           </div>
           {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{end}}
@@ -123,64 +191,83 @@
           {{if $p.Incomplete}}<p class="pipeline-note" role="status">Some of this could not be priced, or a step's invention data is missing, so the total below is not the whole cost.</p>{{end}}
           {{if $p.LiveNote}}<p class="pipeline-note" role="status">{{$p.LiveNote}}</p>{{end}}
           <div class="pipeline-purchase-summary">
-            <p class="pipeline-purchase-total">Total to buy: <strong>{{$p.Total}}</strong></p>
+            <p class="pipeline-purchase-total">Gross total (includes stock): <strong>{{$p.Total}}</strong></p>
+            <p class="pipeline-purchase-remaining">Remaining spend: <strong>{{$p.RemainingTotal}}</strong></p>
             <button class="btn btn-quiet" type="button" data-copy data-copy-from="pipeline-purchase-multibuy" data-copy-status="pipeline-purchase-copy-status" title="{{$p.CopyTitle}}"{{if not $p.CopyReady}} disabled{{end}}>Copy multibuy</button>
             <span id="pipeline-purchase-copy-status" class="visually-hidden" role="status"></span>
           </div>
           {{if $p.CopyNote}}<p class="muted pipeline-purchase-copy-note">{{$p.CopyNote}}</p>{{end}}
           {{if $p.Rows}}
-          <div class="pipeline-purchase-scroll">
-            <div class="pipeline-purchase-head" role="row">
-              <span role="columnheader" data-pipeline-purchase-sort-col="item"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="item">Item</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="gross"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="gross">Gross no-stock</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="onhand"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="onhand">On hand</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="incoming"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="incoming">Incoming</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="net"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="net">Net purchase</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="unit"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="unit">Unit ISK</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="total"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="total">Total ISK</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="volume"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="volume">Volume</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="share"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="share">Cost share</button></span>
-              <span role="columnheader" data-pipeline-purchase-sort-col="age"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="age">Quote age</button></span>
-            </div>
-            <div class="pipeline-purchase-list">
+          <div class="tw pipeline-purchase-scroll">
+            <table class="mk-table pipeline-purchase-table" data-nosort data-cards="off">
+              <caption class="visually-hidden">Purchase items with gross and remaining cost</caption>
+              <thead><tr>
+                <th scope="col" data-pipeline-purchase-sort-col="item"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="item">Item</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="gross"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="gross">Gross no-stock</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="onhand"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="onhand">On hand</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="incoming"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="incoming">Incoming</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="net"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="net">Net / buy</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="unit"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="unit">Unit cost</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="total"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="total" title="Gross cost including stock and enabled courier">Total cost (gross)</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="remaining"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="remaining" title="Remaining spend after stock and incoming">Remaining spend</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="share"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="share">Cost share</button></th>
+                <th scope="col" class="pipeline-purchase-num" data-pipeline-purchase-sort-col="volume"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="volume">Volume</button></th>
+                <th scope="col" data-pipeline-purchase-sort-col="age"><button type="button" class="pipeline-purchase-sort" data-pipeline-purchase-sort="age">Price age</button></th>
+              </tr></thead>
+              <tbody>
             {{range $p.Rows}}
-              <details class="pipeline-purchase-item" data-pipeline-disclosure="purchase:{{.TypeID}}" data-search="{{.SearchText}}">
-                <summary class="pipeline-purchase-row">
-                  <span class="pipeline-purchase-name" data-pipeline-purchase-cell="item" data-sort="{{.Name}}"><span class="pipeline-purchase-caret" aria-hidden="true">▸</span><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="24" height="24" alt="" loading="lazy"><span class="pipeline-line-name">{{.Name}}</span>{{if .Covered}} <span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .EstimateOnly}} <span class="pipeline-badge is-estimate">Estimate</span>{{else if .HasEstimate}} <span class="pipeline-badge is-estimate">Includes estimate</span>{{end}}{{if .NonMarket}} <span class="pipeline-badge">Non-market</span>{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="gross" data-sort="{{.GrossNoStock}}">{{battleNum .GrossNoStock}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="onhand"{{if .OnHand}} data-sort="{{.OnHand}}"{{end}}>{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="incoming"{{if .Incoming}} data-sort="{{.Incoming}}"{{end}}>{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</span>
-                  <span class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="net" data-sort="{{.Net}}">{{if .Reduced}}<button type="button" class="pipeline-purchase-net" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}" aria-label="Net purchase {{battleNum .Net}} for {{.Name}} · show reductions">{{battleNum .Net}}</button>{{else}}{{battleNum .Net}}{{end}}{{if .ScienceNet}} <small title="Science estimate excluded from copied multibuy">of which {{battleNum .ScienceNet}} est.</small>{{end}}</span>
-                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="unit"{{if .UnitPriceSort}} data-sort="{{.UnitPriceSort}}"{{end}}>{{.UnitPrice}}</span>
-                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="total"{{if .TotalPriceSort}} data-sort="{{.TotalPriceSort}}"{{end}}>{{.TotalPrice}}</span>
-                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="volume"{{if .VolumeSort}} data-sort="{{.VolumeSort}}"{{end}}>{{.Volume}}</span>
-                  <span class="pipeline-purchase-num" data-pipeline-purchase-cell="share"{{if .CostShareSort}} data-sort="{{.CostShareSort}}"{{end}}>{{.CostShare}}</span>
-                  <span data-pipeline-purchase-cell="age"{{if .QuoteAgeSort}} data-sort="{{.QuoteAgeSort}}"{{end}} title="{{.QuoteTitle}}">{{.QuoteAge}}</span>
-                </summary>
-                {{if .Reduced}}<span class="pipeline-plan-tip-content" id="pipeline-purchase-tip-{{.TypeID}}" hidden>
-                  <strong class="pipeline-plan-tip-title">{{.Name}}</strong>
-                  <span class="pipeline-purchase-tip-lead">Gross {{battleNum .GrossNoStock}} → net {{battleNum .Net}}</span>
-                  <ul class="pipeline-purchase-tip-reasons">{{range .Reductions}}<li>{{.Label}} <span class="pipeline-purchase-tip-qty">−{{battleNum .Quantity}}</span>{{if .Detail}} <small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>
-                </span>{{end}}
-                <div class="pipeline-purchase-detail">
-                  {{if .HasEstimate}}<p class="pipeline-purchase-estimate">Science estimate: {{battleNum .ScienceNet}} whole · {{.PerAttemptText}} per attempt · {{.ExpectedText}} average</p>{{end}}
-                  <table class="mk-table pipeline-purchase-consumers" data-nosort>
-                    <thead><tr><th>Consumer</th><th>Destination</th><th>Gross</th><th>Live</th><th>On hand</th><th>Incoming</th><th>Net</th><th>Type</th></tr></thead>
-                    <tbody>{{range .Consumers}}<tr>
-                      <td>{{.Consumer}}</td><td>{{.Destination}}</td>
-                      <td class="pipeline-line-runs">{{battleNum .Gross}}</td>
-                      <td class="pipeline-line-runs">{{battleNum .Live}}</td>
-                      <td class="pipeline-line-runs">{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</td>
-                      <td class="pipeline-line-runs">{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</td>
-                      <td class="pipeline-line-runs">{{battleNum .Net}}</td>
-                      <td>{{if .Science}}<span class="pipeline-badge is-estimate">Estimate</span>{{else}}Market{{end}}</td>
-                    </tr>{{end}}</tbody>
-                  </table>
-                  {{if .Reductions}}<ul class="pipeline-purchase-reasons">{{range .Reductions}}<li>{{.Label}}: −{{battleNum .Quantity}}{{if .Detail}} <small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>{{end}}
-                </div>
-              </details>
+              <tr class="pipeline-purchase-row" data-pipeline-purchase-type="{{.TypeID}}" data-search="{{.SearchText}}">
+                <td data-pipeline-purchase-cell="item" data-sort="{{.Name}}">
+                  <div class="pipeline-purchase-name">
+                    <button type="button" class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}" aria-label="{{.Name}} · show consumers, destinations and pricing"><img src="https://images.evetech.net/types/{{if .PurchasableTypeID}}{{.PurchasableTypeID}}{{else}}{{.TypeID}}{{end}}/icon?size=32" width="24" height="24" alt="" loading="lazy"><span class="pipeline-line-name">{{.Name}}</span></button>
+                    {{if .Converted}}<span class="pipeline-badge is-converted" title="Purchased as {{.PurchasableName}}">→ {{.PurchasableName}}</span>{{end}}{{if .Covered}}<span class="pipeline-badge is-covered">Covered</span>{{end}}{{if .EstimateOnly}}<span class="pipeline-badge is-estimate">Estimate</span>{{else if .HasEstimate}}<span class="pipeline-badge is-estimate">Includes estimate</span>{{end}}{{if .NonMarket}}<span class="pipeline-badge">Non-market</span>{{end}}
+                  </div>
+                  <div class="pipeline-plan-tip-content pipeline-purchase-tip-content" id="pipeline-purchase-tip-{{.TypeID}}" hidden>
+                    <strong class="pipeline-plan-tip-title">{{.Name}}</strong>
+                    <span class="pipeline-purchase-tip-lead">Gross {{battleNum .GrossNoStock}} → net {{battleNum .Net}}</span>
+                    {{if .HasEstimate}}<p class="pipeline-purchase-estimate">Science estimate: {{battleNum .ScienceNet}} whole · {{.PerAttemptText}} per attempt · {{.ExpectedText}} average</p>{{end}}
+                    {{if .Reduced}}<ul class="pipeline-purchase-tip-reasons">{{range .Reductions}}<li>{{.Label}} <span class="pipeline-purchase-tip-qty">−{{battleNum .Quantity}}</span>{{if .Detail}} <small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>{{end}}
+                    {{if .PriceSource}}<p class="pipeline-purchase-tip-source"><span class="pipeline-purchase-tip-label">Price source</span> {{.PriceSource}}</p>{{else if .PriceIssue}}<p class="pipeline-purchase-tip-source"><span class="pipeline-purchase-tip-label">Price source</span> Unavailable</p>{{end}}
+                    {{if .PriceIssue}}<p class="pipeline-purchase-tip-issue err">{{.PriceIssue}}</p>{{end}}
+                    <p class="muted pipeline-purchase-breakdown-title">Consumers</p>
+                    <div class="pipeline-purchase-tip-table-wrap">
+                      <table class="mk-table pipeline-purchase-consumers" data-nosort>
+                        <thead><tr><th>Consumer</th><th>Destination</th><th>Gross</th><th>Live</th><th>On hand</th><th>Incoming</th><th>Net</th><th>Type</th></tr></thead>
+                        <tbody>{{range .Consumers}}<tr>
+                          <td>{{.Consumer}}</td><td>{{.Destination}}</td>
+                          <td class="pipeline-line-runs">{{battleNum .Gross}}</td>
+                          <td class="pipeline-line-runs">{{battleNum .Live}}</td>
+                          <td class="pipeline-line-runs">{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</td>
+                          <td class="pipeline-line-runs">{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</td>
+                          <td class="pipeline-line-runs">{{battleNum .Net}}</td>
+                          <td>{{if .Science}}<span class="pipeline-badge is-estimate">Estimate</span>{{else}}Market{{end}}</td>
+                        </tr>{{end}}</tbody>
+                      </table>
+                    </div>
+                    {{if .GrossBreakdown}}
+                    <p class="muted pipeline-purchase-breakdown-title">Gross cost by destination</p>
+                    <div class="pipeline-purchase-tip-table-wrap">{{template "pipeline-purchase-breakdown-rows" .GrossBreakdown}}</div>
+                    {{end}}
+                    {{if and .Breakdown .Net}}{{if or (not .GrossBreakdown) (ne .Net .GrossNoStock) (ne .PurchasableQuantity .GrossPurchasableQuantity) (ne .Converted .GrossConverted) (ne .PurchasableTypeID .GrossPurchasableTypeID)}}
+                    <p class="muted pipeline-purchase-breakdown-title">Remaining cost by destination</p>
+                    <div class="pipeline-purchase-tip-table-wrap">{{template "pipeline-purchase-breakdown-rows" .Breakdown}}</div>
+                    {{end}}{{end}}
+                  </div>
+                </td>
+                <td class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="gross" data-sort="{{.GrossNoStock}}">{{battleNum .GrossNoStock}}</td>
+                <td class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="onhand"{{if .OnHand}} data-sort="{{.OnHand}}"{{end}}>{{if .OnHand}}{{battleNum .OnHand}}{{else}}—{{end}}</td>
+                <td class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="incoming"{{if .Incoming}} data-sort="{{.Incoming}}"{{end}}>{{if .Incoming}}{{battleNum .Incoming}}{{else}}—{{end}}</td>
+                <td class="pipeline-purchase-num pipeline-line-runs" data-pipeline-purchase-cell="net" data-sort="{{if .Converted}}{{.PurchasableQuantity}}{{else}}{{.Net}}{{end}}">{{if .Reduced}}<button type="button" class="pipeline-purchase-net" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}" aria-label="Net purchase {{battleNum .Net}} for {{.Name}} · show reductions">{{battleNum .Net}}</button>{{else}}{{battleNum .Net}}{{end}}{{if .Converted}} <small title="Purchasable quantity after gas conversion and batch rounding for {{battleNum .Net}} required {{.Name}}">Buy {{battleNum .PurchasableQuantity}} {{.PurchasableName}}</small>{{end}}{{if .ScienceNet}} <small title="Science estimate excluded from copied multibuy">of which {{battleNum .ScienceNet}} est.</small>{{end}}</td>
+                <td class="pipeline-purchase-num" data-pipeline-purchase-cell="unit"{{if .UnitPriceSort}} data-sort="{{.UnitPriceSort}}"{{end}}{{if .QuoteTitle}} title="{{.QuoteTitle}}"{{end}}>{{.UnitPrice}}</td>
+                <td class="pipeline-purchase-num" data-pipeline-purchase-cell="total"{{if .TotalPriceSort}} data-sort="{{.TotalPriceSort}}"{{end}}>{{.TotalPrice}}</td>
+                <td class="pipeline-purchase-num" data-pipeline-purchase-cell="remaining" data-sort="{{.RemainingPriceSort}}">{{.RemainingPrice}}</td>
+                <td class="pipeline-purchase-num" data-pipeline-purchase-cell="share"{{if .CostShareSort}} data-sort="{{.CostShareSort}}"{{end}}>{{.CostShare}}</td>
+                <td class="pipeline-purchase-num" data-pipeline-purchase-cell="volume"{{if .VolumeSort}} data-sort="{{.VolumeSort}}"{{end}}>{{.Volume}}</td>
+                <td data-pipeline-purchase-cell="age"{{if .QuoteAgeSort}} data-sort="{{.QuoteAgeSort}}"{{end}} title="{{.QuoteTitle}}">{{.QuoteAge}}</td>
+              </tr>
             {{end}}
-            </div>
+              </tbody>
+            </table>
           </div>
           <p class="muted pipeline-filter-none" data-pipeline-filter-none hidden>No items match this filter.</p>
           {{else}}<p class="muted">This job buys nothing yet.</p>{{end}}
@@ -192,7 +279,7 @@
           </div>
           {{end}}
           {{if $p.CopyText}}<details class="pipeline-purchase-mb" data-pipeline-disclosure="purchase:multibuy"><summary>Multibuy text</summary><pre class="pipeline-purchase-multibuy" id="pipeline-purchase-multibuy">{{$p.CopyText}}</pre></details>{{else}}<pre class="pipeline-purchase-multibuy" id="pipeline-purchase-multibuy" hidden>{{$p.CopyText}}</pre>{{end}}
-          <p class="muted pipeline-purchase-foot">Expand a row for consumers and destinations. Copied multibuy excludes estimates and non-market inputs.</p>
+          <p class="muted pipeline-purchase-foot">Hover, focus or tap a material for consumers, destinations and pricing. Copied multibuy excludes estimates and non-market inputs.</p>
           {{end}}
         </section>
         {{else if $preparation}}
@@ -201,7 +288,7 @@
             <div><h3>Preparation</h3>
               <p class="muted">What this job still needs at each consuming site: stock here and elsewhere, inbound future output, remaining buy or make, and transfers. A finished step can still need shipping. Hover or focus the elsewhere / inbound quantity for locations, ETAs and conversions.</p>
               {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
-            <label class="pipeline-filter"><span class="sr-only">Filter preparation</span>
+            <label class="pipeline-filter"><span class="visually-hidden">Filter preparation</span>
               <input type="search" data-pipeline-filter="preparation" placeholder="Filter items" autocomplete="off"></label>
           </div>
           {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{else}}
@@ -253,7 +340,7 @@
             <div><h3>Plan</h3>
               <p class="muted">Gross steps with the live work left in queue order. Progress is yours to set: start, finish or reset a step and it never changes on its own, whatever the game says.</p>
               {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
-            <label class="pipeline-filter"><span class="sr-only">Filter plan steps</span>
+            <label class="pipeline-filter"><span class="visually-hidden">Filter plan steps</span>
               <input type="search" data-pipeline-filter="lines" placeholder="Filter steps" autocomplete="off"></label>
           </div>
           {{if .PlanError}}<p role="alert" class="err">{{.PlanError}}</p>{{end}}
@@ -289,7 +376,6 @@
             <h2>New job</h2>
             <p class="muted">Choose one or more products and set the runs for each line.</p></div>
           </div>
-          {{template "pipeline-reapply-preview" .}}
           <form method="get" class="pipeline-search" data-pipeline-search>
             {{if .Selected.ID}}<input type="hidden" name="job" value="{{.Selected.ID}}"><input type="hidden" name="edit" value="1">{{else}}<input type="hidden" name="new" value="1">{{end}}
             <label for="pipeline-find">Find a product</label>
@@ -392,6 +478,23 @@
 </div>
 {{end}}
 
+{{define "pipeline-purchase-breakdown-rows"}}
+                      <table class="mk-table pipeline-purchase-consumers pipeline-purchase-breakdown" data-nosort>
+                        <thead><tr><th>Destination</th><th>Required</th><th>Buy type</th><th>Buy qty</th><th>Unit cost</th><th>Total cost</th><th>Volume</th><th>Source</th><th>Price age</th></tr></thead>
+                        <tbody>{{range .}}<tr>
+                          <td>{{.Destination}}</td>
+                          <td class="pipeline-line-runs">{{battleNum .Required}}</td>
+                          <td><img src="https://images.evetech.net/types/{{.TypeID}}/icon?size=32" width="20" height="20" alt="" loading="lazy"> {{.Name}}</td>
+                          <td class="pipeline-line-runs">{{battleNum .Quantity}}</td>
+                          <td class="pipeline-line-runs pipeline-purchase-unit-cell">{{.UnitPrice}}{{if not .Issue}}{{if .CourierIncluded}}<small class="pipeline-purchase-courier">{{if .BaseUnitPrice}}{{.BaseUnitPrice}}{{else}}—{{end}} + {{if .CourierUnitPrice}}{{.CourierUnitPrice}}{{else}}—{{end}} courier</small>{{else}}<small class="pipeline-purchase-courier">Courier off</small>{{end}}{{end}}</td>
+                          <td class="pipeline-line-runs">{{.TotalPrice}}</td>
+                          <td class="pipeline-line-runs">{{.Volume}}</td>
+                          <td>{{if .Issue}}<span class="err">{{.Issue}}</span>{{else}}{{.Source}}{{end}}</td>
+                          <td{{if .QuoteTitle}} title="{{.QuoteTitle}}"{{end}}>{{.QuoteAge}}</td>
+                        </tr>{{end}}</tbody>
+                      </table>
+{{end}}
+
 {{define "pipeline-breakdown-step-card"}}
 {{$step := .Step}}{{$root := .Root}}{{$i := .Index}}
         <tr class="pipeline-source-detail" id="pipeline-source-detail-{{$i}}" data-pipeline-source-detail="{{$step.ProductID}}" data-search="{{$step.DisplayName}} {{$step.Name}} {{$step.Kind}} {{$step.Source}} {{with $step.Site}}{{.Name}}{{end}} {{range $step.Inputs}}{{.Name}} {{end}}{{$step.Search}}"><td colspan="8">
@@ -430,7 +533,7 @@
               <div><dt>Decryptor</dt><dd>{{if $decryptorName}}{{$decryptorName}}{{else if $step.DecryptorID}}Decryptor #{{$step.DecryptorID}}{{else}}None{{end}}{{if $step.DecryptorSource}} <small>({{$step.DecryptorSource}})</small>{{end}}</dd></div>
               <div><dt>Invention origin</dt><dd>{{if $originName}}{{$originName}}{{else if $step.OriginID}}Origin #{{$step.OriginID}}{{else}}None{{end}}{{if $step.OriginSource}} <small>({{$step.OriginSource}})</small>{{end}}</dd></div>
               {{end}}
-              <div><dt>Price</dt><dd title="Jita IV-4 best sell">{{if $step.Price}}{{$step.Price}}{{else}}Unavailable{{end}}</dd></div>
+              <div><dt>Price</dt><dd title="Made output market price: stored Jita Sell">{{if $step.Price}}{{$step.Price}}{{else}}Unavailable{{end}}</dd></div>
               <div><dt>Value</dt><dd>{{if $step.Value}}{{$step.Value}}{{else}}Unavailable{{end}}</dd></div>
               <div><dt>Volume</dt><dd title="Volume from stored SDE">{{if $step.Volume}}{{$step.Volume}}{{if $step.UnitVolume}} <small>({{$step.UnitVolume}} each)</small>{{end}}{{else}}Unavailable{{end}}</dd></div>
               {{if eq $step.Kind "planetary"}}<div><dt>Production site</dt><dd>None: planetary work runs on its own colony and takes no industry site.</dd></div>
@@ -457,7 +560,7 @@
                 <span>{{.Name}}</span> <span class="pipeline-step-qty">{{battleNum .Quantity}}</span>{{if .LiveKnown}} <small>left {{battleNum .LiveQuantity}}</small>{{end}}
                 {{if ge .ProducerIndex 0}}<a href="#pipeline-step-{{.ProducerIndex}}">made in this plan</a>{{if .ProducerShared}} · <a href="#pipeline-step-{{.ProducerIndex}}">shared batch</a>{{end}}{{else}}<span class="pipeline-step-buy">buy</span>{{end}}
                 {{$destination := .DestinationID}}{{if $destination}}{{$destinationName := ""}}{{range $savedSite := $root.Facilities}}{{if eq $savedSite.ID $destination}}{{$destinationName = $savedSite.Name}}{{end}}{{end}}<small>needed at {{if $destinationName}}{{$destinationName}}{{else}}site #{{$destination}}{{end}}</small>{{end}}
-                {{if .Price}}<small class="pipeline-input-market" title="Stored Jita best sell · volume from stored SDE">{{.Price}}{{if .Volume}} · {{.Volume}}{{end}}</small>{{end}}
+                {{if .Price}}<small class="pipeline-input-market" title="{{if .PriceTitle}}{{.PriceTitle}}{{else}}Stored Jita Sell market price · volume from stored SDE{{end}}">{{if .PriceSource}}{{.PriceSource}} · {{end}}{{.Price}}{{if and .Value (ne .Value "Unavailable")}} · {{.Value}} total{{end}}{{if .Volume}} · {{.Volume}}{{end}}{{if .PriceNote}} · {{.PriceNote}}{{end}}</small>{{end}}
                 {{if .Blocker}}<small class="pipeline-blocker">{{.Blocker}}</small>{{end}}
               </li>{{end}}</ul>
             {{end}}
@@ -861,7 +964,7 @@
 {{define "pipeline-profit-summary"}}
 {{if or .Cost .Value .Profit .Rate .Missing}}
 <div class="pipeline-profit-wrap">
-  <dl class="pipeline-profit{{if .Loss}} is-loss{{end}}" data-pipeline-profit aria-label="Job financial summary" title="Gross estimate from stored Jita IV-4 best sells for inputs and final outputs, expected invention materials and manufacturing, reaction or invention installation fees when available; profit is value minus cost, rate is profit divided by cost; excludes market taxes, freight, PI customs, BPC costs and fees that cannot be priced from a saved facility.">
+  <dl class="pipeline-profit{{if .Loss}} is-loss{{end}}" data-pipeline-profit aria-label="Job financial summary" title="Gross estimate: final outputs at stored Jita IV-4 best sell; inputs at each material's configured price source, percentage and destination courier; gas follows the Gas conversion choice and rounds once per plan and destination; expected invention materials and manufacturing, reaction or invention installation fees when available; profit is value minus cost, rate is profit divided by cost; excludes market taxes, freight, PI customs, BPC costs and fees that cannot be priced from a saved facility.">
     <div class="pipeline-profit-item pipeline-profit-cost"><dt>Cost</dt><dd>{{if .Cost}}{{.Cost}}{{else}}—{{end}}</dd></div>
     <div class="pipeline-profit-item pipeline-profit-value"><dt>Value</dt><dd>{{if .Value}}{{.Value}}{{else}}—{{end}}</dd></div>
     <div class="pipeline-profit-item pipeline-profit-profit"><dt>Profit</dt><dd>{{if .Profit}}{{.Profit}}{{else}}—{{end}}</dd></div>
@@ -870,7 +973,7 @@
   {{if .Missing}}<p class="pipeline-profit-missing muted" data-pipeline-profit-missing role="status">{{.Missing}}</p>{{end}}
   <details class="pipeline-profit-help">
     <summary>How this is calculated</summary>
-    <p>Gross figures: stored Jita IV-4 best sells value inputs and final outputs, cost adds expected invention materials and manufacturing, reaction or invention installation fees when available, profit is value minus cost and rate is profit divided by cost. Before market taxes, freight, PI customs and BPC costs; copying fees and invention installation fees that are unavailable or lack a saved invention site are excluded.</p>
+    <p>Gross figures: final outputs use stored Jita IV-4 best sell market prices. Inputs use each material's configured source (Jita Sell, Jita Buy, Estimated Price (The Forge Mark) or Fixed Price), percentage and destination structure courier when enabled; compressed gas rounds once per plan and destination. Cost adds expected invention materials and manufacturing, reaction or invention installation fees when available, profit is value minus cost and rate is profit divided by cost. Before market taxes, freight, PI customs and BPC costs; copying fees and invention installation fees that are unavailable or lack a saved invention site are excluded.</p>
   </details>
 </div>
 {{end}}
@@ -882,72 +985,26 @@
      identity rides in hidden fields. The card form posts the whole job through
      the existing update action; new jobs keep the legacy search and
      manual-entry editor below. */}}
-{{define "pipeline-reapply-preview"}}
-{{with .Preview}}
-          <div class="pipeline-preview" role="group" aria-label="Reapply copied defaults">
-            <h3>Reapply copied defaults</h3>
-            <p class="muted">Nothing is saved until you confirm. Rows are the copied settings this job would take.</p>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe or group</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
-              <tbody>{{range .Before}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}{{range .BeforeRules}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.ScopeName}} <span class="muted">· group default</span></td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
-            </table></div>
-            <h4>After</h4>
-            <div class="tw"><table class="mk-table pipeline-preview-table"><thead><tr><th>Recipe or group</th><th>Make or buy</th><th>Material efficiency</th><th>Time efficiency</th><th>Maximum runs per line</th><th>Production site</th><th>Decryptor</th><th>Invention origin</th></tr></thead>
-              <tbody>{{range .After}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.RecipeKind}} #{{.RecipeID}} {{index $.RecipeNames .RecipeID}}</td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}{{range .AfterRules}}
-                {{$siteID := .FacilityID}}{{$siteName := ""}}{{if $siteID}}{{range $savedSite := $.Facilities}}{{if eq $savedSite.ID $siteID}}{{$siteName = $savedSite.Name}}{{end}}{{end}}{{end}}
-                {{$decryptorID := .DecryptorTypeID}}{{$decryptorName := ""}}{{if $decryptorID}}{{range $savedDecryptor := $.Decryptors}}{{if eq $savedDecryptor.TypeID $decryptorID}}{{$decryptorName = $savedDecryptor.Name}}{{end}}{{end}}{{end}}
-                {{$originID := .OriginID}}{{$originName := ""}}{{if $originID}}{{range $savedID, $savedName := $.RecipeNames}}{{if eq $savedID $originID}}{{$originName = $savedName}}{{end}}{{end}}{{end}}
-                <tr><td>{{.ScopeName}} <span class="muted">· group default</span></td><td>{{if .MakeProduct}}Make{{else}}Buy{{end}}</td><td>{{.MaterialEfficiency}}</td><td>{{.TimeEfficiency}}</td><td>{{.MaxRunsPerLine}}</td>
-                  <td>{{if $siteName}}{{$siteName}}{{else if $siteID}}Site #{{$siteID}}{{else}}No site chosen{{end}}</td>
-                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $decryptorName}}{{$decryptorName}}{{else if $decryptorID}}Decryptor #{{$decryptorID}}{{else}}No decryptor{{end}}</td>
-                  <td>{{if eq .ScopeKind "reaction"}}<span class="muted">—</span>{{else if $originName}}{{$originName}}{{else if $originID}}Origin #{{$originID}}{{else}}No origin chosen{{end}}</td></tr>{{end}}</tbody>
-            </table></div>
-            {{if .Preserved}}
-            <div class="pipeline-preview-keep">
-              <h4>Kept unless you clear them</h4>
-              <ul>{{range .Preserved}}<li>{{.}}</li>{{end}}</ul>
-            </div>
-            {{end}}
-            <p class="muted">Reapplying copies the settings above onto this job. Your manual overrides and Make or Buy choices stay as they are unless you tick the box; target splits and every progress mark are never touched. Reaction routes and scrap efficiency are account settings: every job already reads the current ones.</p>
-            <form method="post" class="pipeline-reapply" data-confirm="Reapply the saved default settings to this job?">
-              <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
-              <input type="hidden" name="view" value="{{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">
-              <input type="hidden" name="action" value="reapply"><input type="hidden" name="token" value="{{.Token}}">
-              <label><input type="checkbox" name="clear_overrides" value="1"> Clear this job's overrides and Make or Buy choices too</label>
-              <button class="btn">Reapply defaults</button>
-              <a class="btn btn-quiet" href="/industry/pipelines/?job={{$.Selected.ID}}&amp;view={{if eq $.View "breakdown"}}breakdown{{else}}plan{{end}}">Cancel</a>
-            </form>
-          </div>
-{{end}}
-{{end}}
-
 {{define "pipeline-target-cards"}}
 {{$root := .}}
 <section class="l-panel pipeline-cards-panel" data-pipeline-cards-panel aria-labelledby="pipeline-cards-title">
   <div class="pipeline-cards-head">
     <h3 id="pipeline-cards-title">Target products</h3>
     <span class="pipeline-cards-head-actions">
-      <a class="btn btn-quiet" href="/industry/pipelines/?job={{.Selected.ID}}&amp;preview=1&amp;view={{if eq .View "breakdown"}}breakdown{{else}}plan{{end}}" title="Preview reapplying saved copied defaults">Reapply defaults</a>
+      {{if .ReapplyToken}}
+      <form method="post" class="pipeline-reapply" data-pipeline-reapply="Reapply the saved default settings to this job? Manual overrides and Make or Buy choices are kept unless you tick Clear overrides &amp; choices." data-pipeline-reapply-clear="Reapply the saved default settings and clear this job's manual overrides and Make or Buy choices?" action="/industry/pipelines/?job={{.Selected.ID}}&amp;view={{.View}}">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <input type="hidden" name="job_id" value="{{.Selected.ID}}">
+        <input type="hidden" name="view" value="{{.View}}">
+        {{if eq .View "plan"}}<input type="hidden" name="group_mode" value="{{.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{.PlanSort}}">{{end}}
+        <input type="hidden" name="action" value="reapply">
+        <input type="hidden" name="token" value="{{.ReapplyToken}}">
+        <label title="Also clear this job's manual overrides and Make or Buy choices"><input type="checkbox" name="clear_overrides" value="1"> Clear overrides &amp; choices</label>
+        <button type="submit" class="btn btn-quiet" title="Reapply the saved copied defaults">Reapply defaults</button>
+      </form>
+      {{else}}
+      <button type="button" class="btn btn-quiet" disabled title="Reload the page to reapply the saved defaults">Reapply defaults</button>
+      {{end}}
       <button type="button" class="btn btn-quiet" data-pipeline-card-add aria-controls="pipeline-card-search" aria-expanded="false">+ Add product</button>
     </span>
   </div>
@@ -1083,6 +1140,5 @@
     <div><input id="pipeline-card-find" name="q" type="search" minlength="2" maxlength="120" placeholder="Search product name" autocomplete="off"><button class="btn btn-quiet" type="submit">Search</button><button class="btn btn-quiet" type="button" data-pipeline-card-add-cancel>Cancel</button></div>
     <div class="pipeline-card-results" data-pipeline-card-results aria-live="polite" hidden></div>
   </form>
-  {{template "pipeline-reapply-preview" .}}
 </section>
 {{end}}

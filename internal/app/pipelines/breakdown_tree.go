@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"math"
 	"sort"
@@ -26,7 +27,29 @@ const (
 )
 
 type breakdownView struct {
-	Targets []breakdownTarget
+	Targets    []breakdownTarget
+	GasBatches []breakdownGasBatch
+}
+
+// breakdownGasBatch is one normal gas converted to compressed for a whole
+// plan at one destination. The rounded compressed quantity is computed once
+// for that plan/destination pair, never per input line.
+type breakdownGasBatch struct {
+	GasTypeID, CompressedTypeID, DestinationID int64
+	GasName, CompressedName, DestinationName   string
+	NormalQuantity, CompressedQuantity         int64
+	Yield, ExactQuantity, RoundingEffect       string
+	UnitPrice, Total, Volume, Source, Issue    string
+}
+
+// BreakdownGasBatches returns the compressed gas plan/site batches for the
+// Breakdown panel. Templates call this method so partial views without a
+// built tree simply render no batches.
+func (v *view) BreakdownGasBatches() []breakdownGasBatch {
+	if v == nil {
+		return nil
+	}
+	return v.Breakdown.GasBatches
 }
 
 type breakdownTarget struct {
@@ -225,6 +248,246 @@ func breakdownMarketIDs(v *view, layout pipeline.Layout) []int64 {
 	return ids
 }
 
+const breakdownCompressedGasYieldPct = 95.0
+
+func breakdownNumber(value float64) string {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return "Unavailable"
+	}
+	rounded := math.Round(value*100) / 100
+	if rounded == 0 {
+		rounded = 0
+	}
+	return strconv.FormatFloat(rounded, 'f', -1, 64)
+}
+
+func breakdownDestinationName(v *view, siteID int64) string {
+	if siteID <= 0 {
+		return "Unspecified site"
+	}
+	for _, facility := range v.Facilities {
+		if facility.ID == siteID {
+			if name := strings.TrimSpace(facility.Name); name != "" {
+				return name
+			}
+		}
+	}
+	return "Site #" + strconv.FormatInt(siteID, 10)
+}
+
+func breakdownPricingName(pricing *materialPricing, typeID int64, fallback string) string {
+	if pricing != nil {
+		if name := strings.TrimSpace(pricing.names[typeID]); name != "" {
+			return name
+		}
+	}
+	if name := strings.TrimSpace(fallback); name != "" {
+		return name
+	}
+	if typeID > 0 {
+		return "Type #" + strconv.FormatInt(typeID, 10)
+	}
+	return "Unavailable material"
+}
+
+func breakdownGasRounding(normal, compressed int64, unit float64, unitKnown bool) (exact, effect string) {
+	if normal <= 0 {
+		return "0", "No rounding"
+	}
+	exactValue := float64(normal) * 100 / breakdownCompressedGasYieldPct
+	exact = breakdownNumber(exactValue)
+	if compressed <= 0 {
+		return exact, "Unavailable"
+	}
+	extra := float64(compressed) - exactValue
+	if extra < 0 {
+		extra = 0
+	}
+	if extra < 0.0000001 {
+		return exact, "Exact, no rounding up"
+	}
+	extraText := breakdownNumber(extra)
+	if unitKnown && profitFinite(unit) && unit >= 0 {
+		return exact, fmt.Sprintf("Rounded up from %s by %s (%s)", exact, extraText, breakdownISK(extra*unit))
+	}
+	return exact, fmt.Sprintf("Rounded up from %s by %s", exact, extraText)
+}
+
+type breakdownPriceKey struct {
+	typeID, siteID int64
+}
+
+type breakdownPriceGroup struct {
+	total    int64
+	overflow bool
+	lines    []*inputView
+}
+
+// applyBreakdownPricing replaces external purchase market facts with the
+// account's configured material source and delivered destination cost. Made
+// outputs and inputs produced in this plan keep their market facts. Demand is
+// grouped by material and destination first, so a compressed gas quantity is
+// rounded once per plan and destination instead of once per input line.
+func applyBreakdownPricing(v *view, steps []stepView) []breakdownGasBatch {
+	var pricing *materialPricing
+	if v != nil {
+		pricing = v.Science.pricing
+	}
+	if pricing == nil {
+		return nil
+	}
+	typeIDByInput := map[*inputView]int64{}
+	groups := map[breakdownPriceKey]*breakdownPriceGroup{}
+	var order []breakdownPriceKey
+	for i := range steps {
+		step := &steps[i]
+		for j := range step.Inputs {
+			input := &step.Inputs[j]
+			if input.ProducerIndex >= 0 || input.Quantity <= 0 {
+				continue
+			}
+			siteID := input.DestinationID
+			if siteID <= 0 {
+				siteID = step.Site.ID
+			}
+			typeIDByInput[input] = input.ProductID
+			key := breakdownPriceKey{typeID: input.ProductID, siteID: siteID}
+			group := groups[key]
+			if group == nil {
+				group = &breakdownPriceGroup{}
+				groups[key] = group
+				order = append(order, key)
+			}
+			group.lines = append(group.lines, input)
+			if group.overflow {
+				continue
+			}
+			if input.Quantity > math.MaxInt64-group.total {
+				group.overflow = true
+				continue
+			}
+			group.total += input.Quantity
+		}
+	}
+	sort.Slice(order, func(i, j int) bool {
+		if order[i].typeID != order[j].typeID {
+			return order[i].typeID < order[j].typeID
+		}
+		return order[i].siteID < order[j].siteID
+	})
+
+	var gasBatches []breakdownGasBatch
+	for _, key := range order {
+		group := groups[key]
+		destination := breakdownDestinationName(v, key.siteID)
+		if group.overflow {
+			for _, input := range group.lines {
+				input.Price, input.Value = "Unavailable", "Unavailable"
+				input.PriceSource, input.PriceNote = "", ""
+				input.PriceTitle = "Material quantity overflow for " + breakdownPricingName(pricing, typeIDByInput[input], input.Name)
+			}
+			continue
+		}
+		batch := pricing.batch(key.typeID, key.siteID, group.total)
+		issue := strings.TrimSpace(batch.Issue)
+		if issue == "" && (!profitFinite(batch.Total) || batch.Total < 0) {
+			issue = "invalid material cost"
+		}
+		unit := 0.0
+		if issue == "" {
+			unit = batch.Total / float64(group.total)
+			if !profitFinite(unit) || unit < 0 {
+				issue = "invalid material cost"
+			}
+		}
+		compressedID, gasSelected := pricing.settings.Compressed[key.typeID]
+		converted := gasSelected && compressedID > 0 && batch.TypeID > 0 && batch.TypeID != key.typeID
+		source := strings.TrimSpace(batch.Source)
+		label := source
+		if converted {
+			if label != "" {
+				label = "Compressed · " + label
+			} else {
+				label = "Compressed"
+			}
+		}
+		if label == "" {
+			label = "Configured material price"
+		}
+		title := label + " delivered to " + destination
+		if !batch.Updated.IsZero() {
+			title += " · " + batch.Updated.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		if converted {
+			title += fmt.Sprintf(" · compressed batch %d for %d normal, rounded once per plan and destination", batch.Quantity, group.total)
+		}
+		for _, input := range group.lines {
+			input.PriceSource = label
+			input.PriceTitle = title
+			input.PriceNote = ""
+			if issue != "" {
+				input.Price, input.Value = "Unavailable", "Unavailable"
+				input.PriceTitle = issue + " · " + title
+			} else {
+				lineValue := unit * float64(input.Quantity)
+				if !profitFinite(lineValue) || lineValue < 0 {
+					input.Price, input.Value = "Unavailable", "Unavailable"
+					input.PriceTitle = "invalid material cost · " + title
+				} else {
+					input.Price = breakdownISK(unit)
+					input.Value = breakdownISK(lineValue)
+					if converted {
+						input.PriceNote = "normal-equivalent"
+					}
+				}
+			}
+			if pricing.volumes != nil {
+				if volume, ok := pricing.volumes[key.typeID]; ok {
+					if finiteFactor(volume) && volume >= 0 {
+						input.Volume = purchaseVolumeText(volume, input.Quantity)
+					} else {
+						input.Volume = "Unavailable"
+					}
+				}
+			}
+		}
+		if !converted {
+			continue
+		}
+		gasName := breakdownPricingName(pricing, key.typeID, group.lines[0].Name)
+		compressedName := breakdownPricingName(pricing, batch.TypeID, "")
+		compressedQuantity := batch.Quantity
+		if compressedQuantity < 0 {
+			compressedQuantity = 0
+		}
+		unitKnown := issue == "" && profitFinite(batch.Unit) && batch.Unit >= 0
+		exact, effect := breakdownGasRounding(group.total, compressedQuantity, batch.Unit, unitKnown)
+		unitPrice, total := "Unavailable", "Unavailable"
+		if issue == "" && profitFinite(batch.Unit) && batch.Unit >= 0 {
+			unitPrice = breakdownISK(batch.Unit)
+		}
+		if issue == "" && profitFinite(batch.Total) && batch.Total >= 0 {
+			total = breakdownISK(batch.Total)
+		}
+		volumeText := "Unavailable"
+		if issue == "" && pricing.volumes != nil {
+			if volume, ok := pricing.volumes[batch.TypeID]; ok && finiteFactor(volume) && volume >= 0 {
+				volumeText = purchaseVolumeText(volume, compressedQuantity)
+			}
+		}
+		gasBatches = append(gasBatches, breakdownGasBatch{
+			GasTypeID: key.typeID, CompressedTypeID: batch.TypeID, DestinationID: key.siteID,
+			GasName: gasName, CompressedName: compressedName, DestinationName: destination,
+			NormalQuantity: group.total, CompressedQuantity: compressedQuantity,
+			Yield:         fmt.Sprintf("%g%%", breakdownCompressedGasYieldPct),
+			ExactQuantity: exact, RoundingEffect: effect,
+			UnitPrice: unitPrice, Total: total, Volume: volumeText,
+			Source: source, Issue: issue,
+		})
+	}
+	return gasBatches
+}
+
 // buildBreakdownView enriches the step views with stored market facts and
 // builds the per-target dependency tree for the Breakdown.
 func buildBreakdownView(ctx context.Context, tx pgx.Tx, v *view, layout pipeline.Layout,
@@ -234,6 +497,7 @@ func buildBreakdownView(ctx context.Context, tx pgx.Tx, v *view, layout pipeline
 		return breakdownView{}, err
 	}
 	applyBreakdownMarketFacts(v.Steps, facts)
+	gasBatches := applyBreakdownPricing(v, v.Steps)
 	for i := range v.Steps {
 		for j := range v.Steps[i].Inputs {
 			input := &v.Steps[i].Inputs[j]
@@ -242,7 +506,9 @@ func buildBreakdownView(ctx context.Context, tx pgx.Tx, v *view, layout pipeline
 			}
 		}
 	}
-	return buildBreakdownTree(v, layout, names), nil
+	out := buildBreakdownTree(v, layout, names)
+	out.GasBatches = gasBatches
+	return out, nil
 }
 
 func breakdownEdgesByConsumer(layout pipeline.Layout) map[string][]pipeline.Edge {

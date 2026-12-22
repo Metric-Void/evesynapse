@@ -22,19 +22,6 @@ type copiedDefaultsSnapshot struct {
 	Rules      []blueprintDefaultRule `json:"rules,omitempty"`
 }
 
-// DefaultsPreview shows the job's copied blueprint defaults before and the
-// user's current blueprint defaults after. Token validates that the current
-// blueprint defaults have not changed between preview and an explicit
-// reapply. BeforeRules and AfterRules expose the scoped rules in the same
-// before/after snapshots.
-type DefaultsPreview struct {
-	Token       string
-	Before      []BlueprintDefault
-	After       []BlueprintDefault
-	BeforeRules []BlueprintDefaultChange
-	AfterRules  []BlueprintDefaultChange
-}
-
 func normalizeDefaults(defaults []BlueprintDefault) []BlueprintDefault {
 	out := append([]BlueprintDefault(nil), defaults...)
 	sort.Slice(out, func(i, j int) bool {
@@ -127,33 +114,19 @@ func readCopiedDefaults(ctx context.Context, tx pgx.Tx, userID, jobID int64) ([]
 	return snapshot.Blueprints, nil
 }
 
-// PreviewDefaults reads a job's copied blueprint defaults and the account's
-// current blueprint defaults from the caller's snapshot without mutating
-// either. Reaction routes and scrap yield are global account settings and are
-// intentionally not part of this preview.
-func PreviewDefaults(ctx context.Context, tx pgx.Tx, userID, jobID int64) (DefaultsPreview, error) {
-	if userID <= 0 || jobID <= 0 {
-		return DefaultsPreview{}, ErrNotFound
-	}
-	before, err := readCopiedDefaultsSnapshot(ctx, tx, userID, jobID)
-	if err != nil {
-		return DefaultsPreview{}, err
+// CurrentDefaultsToken returns the token for the account's current copied
+// blueprint/formula defaults. The Pipelines page embeds it in the direct
+// reapply form so a changed default set rejects a stale submission without a
+// separate preview page.
+func CurrentDefaultsToken(ctx context.Context, tx pgx.Tx, userID int64) (string, error) {
+	if userID <= 0 {
+		return "", ErrNotFound
 	}
 	after, err := loadUserCopiedDefaults(ctx, tx, userID)
 	if err != nil {
-		return DefaultsPreview{}, err
+		return "", err
 	}
-	token, err := defaultsToken(after)
-	if err != nil {
-		return DefaultsPreview{}, err
-	}
-	return DefaultsPreview{
-		Token:       token,
-		Before:      before.Blueprints,
-		After:       after.Blueprints,
-		BeforeRules: snapshotBlueprintDefaultChanges(before),
-		AfterRules:  snapshotBlueprintDefaultChanges(after),
-	}, nil
+	return defaultsToken(after)
 }
 
 // ReapplyDefaults atomically copies the account's current blueprint/formula

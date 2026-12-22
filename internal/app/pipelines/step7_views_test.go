@@ -2,7 +2,6 @@ package pipelines
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -185,66 +184,6 @@ func TestLoadLayoutNamesIncludesUnrefinedTypesAndConversions(t *testing.T) {
 	if view == nil || view.RawName != "Unrefined Neo Mercurite" ||
 		len(view.Byproducts) != 1 || view.Byproducts[0].Name != "Mercury" {
 		t.Fatalf("conversion names = %+v", view)
-	}
-}
-
-// The reapply preview keeps the copied blueprint defaults and nothing else:
-// reaction routes and scrap efficiency are account settings every job reads
-// directly, so they are never copied, named or listed as a change.
-func TestPreviewKeepsBlueprintDefaultsAndDropsReactionSettings(t *testing.T) {
-	preview := pipeline.DefaultsPreview{
-		Token:  "token",
-		Before: []pipeline.BlueprintDefault{{RecipeKind: "blueprint", RecipeID: 11401}},
-		After:  []pipeline.BlueprintDefault{{RecipeKind: "blueprint", RecipeID: 11401, MakeProduct: true}},
-	}
-	view := previewDefaultsForView(preview)
-	if view.Token != "token" || len(view.Before) != 1 || len(view.After) != 1 {
-		t.Fatalf("preview view = %+v", view)
-	}
-	if !view.After[0].MakeProduct {
-		t.Fatalf("blueprint default preview lost: %+v", view.After[0])
-	}
-	raw, err := json.Marshal(view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, unwanted := range []string{"Reaction", "Scrap", "Route", "Yield"} {
-		if strings.Contains(string(raw), unwanted) {
-			t.Fatalf("preview view still exposes %q: %s", unwanted, raw)
-		}
-	}
-}
-
-func TestLoadPreviewNameDataCoversCopiedBlueprintDefaultsOnly(t *testing.T) {
-	pool := openPipelinesTestDB(t)
-	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `INSERT INTO sde_types(type_id,name,published) VALUES
-		(16667,'Neo Mercurite',1),(29661,'Unrefined Neo Mercurite',1),
-		(46176,'Neo Mercurite Reaction Formula',1),(46199,'Unrefined Neo Mercurite Reaction Formula',1),
-		(11401,'Jaguar Blueprint',1),(587,'Jaguar',1);
-		INSERT INTO sde_blueprints(blueprint_type_id,product_type_id,product_quantity,is_reaction) VALUES
-		(46176,16667,200,true),(46199,29661,1,true),(11401,587,1,false)`); err != nil {
-		t.Fatal(err)
-	}
-	preview := pipeline.DefaultsPreview{
-		Before: []pipeline.BlueprintDefault{{RecipeKind: "blueprint", RecipeID: 11401}},
-		After:  []pipeline.BlueprintDefault{{RecipeKind: "blueprint", RecipeID: 11401, MakeProduct: true}},
-	}
-	data, err := loadPreviewNameData(ctx, resolveSiteTx(t, pool), preview, pipeline.Job{}, nil, nil, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data.recipes[11401] != "Jaguar Blueprint" {
-		t.Fatalf("blueprint default names = %+v", data.recipes)
-	}
-	// No reaction formula is looked up for the preview any more.
-	for _, id := range []int64{46176, 46199} {
-		if name, ok := data.recipes[id]; ok {
-			t.Fatalf("reaction formula %d still named in the preview: %q", id, name)
-		}
-	}
-	if _, ok := data.types[16667]; ok {
-		t.Fatalf("reaction product still loaded for the preview: %+v", data.types)
 	}
 }
 

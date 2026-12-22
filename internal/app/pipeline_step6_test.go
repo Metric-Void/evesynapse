@@ -379,6 +379,70 @@ var (
 	step6PurchaseEstimate = regexp.MustCompile(`(?s)<p class="pipeline-purchase-estimate">(.*?)</p>`)
 )
 
+func step6PurchaseTableRows(t *testing.T, panel string) []step6Purchase {
+	t.Helper()
+	const marker = `data-pipeline-purchase-type="`
+	var rows []step6Purchase
+	rest := panel
+	for {
+		index := strings.Index(rest, marker)
+		if index < 0 {
+			return rows
+		}
+		after := rest[index+len(marker):]
+		block := after
+		if next := strings.Index(after, marker); next >= 0 {
+			block = after[:next]
+			rest = after[next:]
+		} else {
+			rest = ""
+		}
+		name := step10PurchaseLineName(block)
+		netText, ok := step10PurchaseCell(block, "net")
+		if !ok {
+			t.Fatalf("Purchase row %q net cell missing", name)
+		}
+		unit, ok := step10PurchaseCell(block, "unit")
+		if !ok {
+			t.Fatalf("Purchase row %q unit cell missing", name)
+		}
+		total, ok := step10PurchaseCell(block, "total")
+		if !ok {
+			t.Fatalf("Purchase row %q total cell missing", name)
+		}
+		quantity := "—"
+		if fields := strings.Fields(netText); len(fields) > 0 {
+			quantity = fields[0]
+		}
+		science := "—"
+		if _, after, ok := strings.Cut(netText, "of which "); ok {
+			if fields := strings.Fields(after); len(fields) > 0 {
+				science = fields[0]
+			}
+		}
+		perAttempt, average := "—", "—"
+		if match := step6PurchaseEstimate.FindStringSubmatch(block); len(match) == 2 {
+			text := strings.TrimSpace(step3Text(match[1]))
+			if before, after, ok := strings.Cut(text, " per attempt"); ok {
+				if fields := strings.Fields(before); len(fields) > 0 {
+					perAttempt = fields[len(fields)-1]
+				}
+				after = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(after), "·"))
+				if avg, _, ok := strings.Cut(after, " average"); ok {
+					average = strings.TrimSpace(avg)
+				}
+			}
+		}
+		if name == "" {
+			t.Fatalf("Purchase row name missing: %s", block)
+		}
+		rows = append(rows, step6Purchase{
+			Name: html.UnescapeString(name), Quantity: quantity, Science: science,
+			PerAttempt: perAttempt, Average: average, Unit: unit, Total: total,
+		})
+	}
+}
+
 func step6PurchaseRows(t *testing.T, body string) []step6Purchase {
 	t.Helper()
 	_, panel, ok := strings.Cut(body, `id="pipeline-purchase"`)
@@ -387,6 +451,9 @@ func step6PurchaseRows(t *testing.T, body string) []step6Purchase {
 	}
 	if end := strings.Index(panel, "</section>"); end >= 0 {
 		panel = panel[:end]
+	}
+	if strings.Contains(panel, `data-pipeline-purchase-type="`) {
+		return step6PurchaseTableRows(t, panel)
 	}
 	var rows []step6Purchase
 	rest := panel
@@ -540,12 +607,12 @@ func TestPipelineStep6JaguarAutoAndAccelerantParallel(t *testing.T) {
 		t.Fatal("Breakdown source rows are wrong for science consumables/source blueprint")
 	}
 	purchase := step3JobView(t, app, cookie, jobID, "purchase")
-	step6WantText(t, "Purchase", step3Text(purchase), "Jita IV-4 best sell", "Total to buy")
+	step6WantText(t, "Purchase", step3Text(purchase), "Jita IV-4 best sell", "Gross total (includes stock)", "Remaining spend")
 	rows := step6PurchaseRows(t, purchase)
 	step6CheckPurchase(t, rows, "Datacore - Minmatar Starship Engineering", "8", "8", "2", "6.67", "1,000.00 ISK", "8,000.00 ISK")
 	step6CheckPurchase(t, rows, "Datacore - Mechanical Engineering", "8", "8", "2", "6.67", "3,000.00 ISK", "24,000.00 ISK")
 	step6CheckPurchase(t, rows, "Rifter", "1", "—", "—", "—", "25,000.00 ISK", "25,000.00 ISK")
-	step6WantText(t, "Jaguar base purchase total", step3Text(purchase), "Total to buy", "1,630,000.00 ISK")
+	step6WantText(t, "Jaguar base purchase total", step3Text(purchase), "Gross total (includes stock)", "Remaining spend", "1,630,000.00 ISK")
 	step6RejectPurchase(t, rows, "Rifter Blueprint")
 
 	// Ownership: signed-out, other account and foreign update.
@@ -822,7 +889,7 @@ func TestPipelineStep6CopySourceExistingOverrideAndNoBlueprintDoubleCount(t *tes
 	step6CheckPurchase(t, rows, "Datacore - Minmatar Starship Engineering", "8", "8", "2", "6.67", "1,000.00 ISK", "8,000.00 ISK")
 	step6CheckPurchase(t, rows, "Datacore - Mechanical Engineering", "8", "8", "2", "6.67", "3,000.00 ISK", "24,000.00 ISK")
 	step6CheckPurchase(t, rows, "Rifter", "1", "—", "—", "—", "25,000.00 ISK", "25,000.00 ISK")
-	step6WantText(t, "Jaguar base purchase total", step3Text(purchase), "Total to buy", "1,630,000.00 ISK")
+	step6WantText(t, "Jaguar base purchase total", step3Text(purchase), "Gross total (includes stock)", "Remaining spend", "1,630,000.00 ISK")
 	step6RejectPurchase(t, rows, "Rifter Blueprint")
 
 	// Non-inventable Rifter target gets no science section or requirements.

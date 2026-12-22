@@ -282,18 +282,3 @@ func resolveCopiedDefaultOriginForRoute(ctx context.Context, tx pgx.Tx, userID i
 	}
 	return *d.OriginID, nil
 }
-
-func snapshotBlueprintDefaultChanges(snapshot copiedDefaultsSnapshot) []BlueprintDefaultChange {
-	out := make([]BlueprintDefaultChange, 0, len(snapshot.Blueprints)+len(snapshot.Rules))
-	for i := range snapshot.Blueprints {
-		d := snapshot.Blueprints[i]
-		out = append(out, BlueprintDefaultChange{Default: d, Token: BlueprintDefaultToken(&d)})
-	}
-	for _, rule := range normalizeBlueprintDefaultRules(snapshot.Rules) {
-		d := normalizeScopedBlueprintDefault(rule.Default)
-		out = append(out, BlueprintDefaultChange{
-			Scope: rule.Scope, Default: d, Token: BlueprintDefaultToken(&d),
-		})
-	}
-	return out
-}

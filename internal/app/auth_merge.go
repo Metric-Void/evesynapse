@@ -72,6 +72,9 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "blueprint_buildable_folds", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_blueprint_defaults", Column: "user_id", Key: []string{"recipe_kind", "recipe_id"}},
 	{Table: "pipeline_blueprint_default_rules", Column: "user_id", Key: []string{"scope"}},
+	{Table: "pipeline_material_settings", Column: "user_id", Stay: true},
+	{Table: "pipeline_material_overrides", Column: "user_id", Key: []string{"type_id"}},
+	{Table: "pipeline_gas_choices", Column: "user_id", Key: []string{"gas_type_id"}},
 	{Table: "pipeline_reprocessing_settings", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_reaction_routes", Column: "user_id", Key: []string{"product_type_id"}},
 	{Table: "pipeline_hangar_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "division"}},
@@ -158,7 +161,11 @@ func (app *Application) mergeAccounts(ctx context.Context, from, into int64) (me
 		return res, fmt.Errorf("merge pipeline revisions: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `WITH ordered AS (
-		SELECT id, row_number() OVER (ORDER BY CASE WHEN user_id = $1 THEN 0 ELSE 1 END, position, id) - 1 AS new_position
+		SELECT id,
+			CASE WHEN queued THEN row_number() OVER (
+				PARTITION BY queued
+				ORDER BY CASE WHEN user_id = $1 THEN 0 ELSE 1 END, position, id
+			) - 1 ELSE position END AS new_position
 		FROM pipeline_jobs WHERE user_id IN ($1, $2)
 	)
 	UPDATE pipeline_jobs j SET position = ordered.new_position, revision = j.revision + 1, updated_at = now()
@@ -219,6 +226,28 @@ func (app *Application) mergeAccounts(ctx context.Context, from, into int64) (me
 		if rule.Table == "characters" {
 			res.Characters = tag.RowsAffected()
 		}
+	}
+	// Material overrides and gas choices moved above with the kept account's
+	// preferences winning conflicts. The material settings row itself stays
+	// with the source (Stay), and the kept account gets a copy only when it
+	// had no row. Both revisions are then incremented in place: the source
+	// row is never replaced with a fresh revision-1 row, so even a source at
+	// revision 2 cannot match a stale pre-merge form after the merge.
+	if _, err := tx.Exec(ctx, `INSERT INTO pipeline_material_settings
+		(user_id,revision,default_source,default_fixed,default_percent,default_courier)
+		SELECT $1,revision,default_source,default_fixed,default_percent,default_courier
+		FROM pipeline_material_settings WHERE user_id=$2
+		ON CONFLICT (user_id) DO NOTHING`, into, from); err != nil {
+		return res, fmt.Errorf("merge material settings copy: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO pipeline_material_settings (user_id)
+		SELECT id FROM users WHERE id = ANY($1::bigint[]) ON CONFLICT (user_id) DO NOTHING`,
+		[]int64{from, into}); err != nil {
+		return res, fmt.Errorf("merge material settings rows: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE pipeline_material_settings
+		SET revision = revision + 1 WHERE user_id IN ($1, $2)`, into, from); err != nil {
+		return res, fmt.Errorf("merge material revisions: %w", err)
 	}
 	// The account's own settings: the kept account's win, the
 	// source's fill what the kept account never set.

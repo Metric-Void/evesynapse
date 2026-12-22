@@ -67,7 +67,12 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 		"41.18 ISK", "100.00 ISK", "—",
 		`data-pipeline-profit-missing`, "Some facilities lack stored fee data.",
 		`class="pipeline-profit-help"`, "How this is calculated",
-		"stored Jita IV-4 best sells value inputs and final outputs",
+		"final outputs at stored Jita IV-4 best sell",
+		"inputs at each material's configured price source",
+		"final outputs use stored Jita IV-4 best sell market prices",
+		"Jita Sell, Jita Buy, Estimated Price (The Forge Mark) or Fixed Price",
+		"destination structure courier when enabled",
+		"compressed gas rounds once per plan and destination",
 		"expected invention materials",
 		"manufacturing, reaction or invention installation fees when available",
 		"profit is value minus cost and rate is profit divided by cost",
@@ -112,6 +117,7 @@ func TestProfitSummaryRendersPartialFiguresWithMissingAndMethod(t *testing.T) {
 func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) {
 	selected := &view{
 		View: "plan", Revision: 4, Name: "Fleet hulls", Mode: "build_new",
+		ReapplyToken: "defaults-token",
 		Selected: pipeline.Job{
 			ID: 1, Name: "Fleet hulls", Mode: "build_new",
 			Targets: []pipeline.Target{
@@ -150,7 +156,9 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 		`title="Automatic · Beta Raitaru"`, `title="Copied default · Accelerant Decryptor"`,
 		`data-pipeline-card-menu="site"`, `data-pipeline-card-menu="decryptor"`,
 		`data-pipeline-card-remove`, `data-pipeline-job-settings`, `name="name"`, `name="mode"`,
-		`Reapply defaults`, `preview=1`,
+		`Reapply defaults`, `data-pipeline-reapply=`, `data-pipeline-reapply-clear=`,
+		`name="action" value="reapply"`, `name="token" value="defaults-token"`,
+		`name="clear_overrides" value="1"`, `Clear overrides & choices`,
 		`data-hull-id="35825"`, `data-hull-id="43855"`, `data-copied-icon="35825"`,
 		`data-initial-value="0"`, `data-resolved-name="Beta Raitaru"`, `data-resolved-name="Accelerant Decryptor"`,
 		`form="pipeline-delete-form"`, `id="pipeline-delete-form"`, `data-delete-job`,
@@ -164,7 +172,8 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 	for _, unwanted := range []string{
 		`pipeline-card-advanced`, `data-pipeline-card-move`, `>Advanced</summary>`,
 		`name="product_id" min=`, `name="recipe_id" min=`,
-		`class="pipeline-card-menus"`,
+		`class="pipeline-card-menus"`, `preview=1`, `pipeline-reapply-preview`,
+		`Reapply copied defaults`, `pipeline-preview-table`,
 	} {
 		if strings.Contains(rendered, unwanted) {
 			t.Fatalf("selected card page still renders %q", unwanted)

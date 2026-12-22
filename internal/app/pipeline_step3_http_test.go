@@ -162,7 +162,7 @@ func step3Progress(t *testing.T, body string, finished, total, percent, running 
 
 func step3WantOrder(t *testing.T, body string, want ...int64) {
 	t.Helper()
-	_, queue, ok := strings.Cut(body, `class="pipeline-jobs"`)
+	_, queue, ok := strings.Cut(body, `class="pipeline-jobs pipeline-queue-jobs"`)
 	if !ok {
 		t.Fatal("queue list missing")
 	}

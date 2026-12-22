@@ -43,14 +43,18 @@ type queueSupplyAllocator struct {
 	hangarRemainingByType map[int64]int64
 
 	// pool holds every supply pool key in canonical order. The live allocator
-	// owns the only mutable physical quantities; a hangar-only clone records
-	// sparse physical deviations in overlay over base's immutable initial lots.
+	// owns the only mutable quantities; hangar-only clones record sparse
+	// physical deviations in overlay over base's immutable initial lots, and
+	// saved-plan clones record deviations for all lots (including incoming)
+	// while keeping prior-use job marks in their own usedByJobs map.
 	pool      []queueSupplyPoolState
 	poolByKey map[projectionPoolKey]int
 
-	base       *queueSupplyAllocator
-	overlay    map[int]int64
-	usedByJobs map[int][]int64
+	base        *queueSupplyAllocator
+	overlay     map[int]int64
+	usedByJobs  map[int][]int64
+	fullBase    bool
+	poolOverlay map[int]int64
 }
 
 func firstSourceLotID(lot SupplyLot) int64 {
@@ -264,7 +268,51 @@ func (a *queueSupplyAllocator) cloneHangarOnly() *queueSupplyAllocator {
 	if len(a.overlay) > 0 {
 		out.overlay = make(map[int]int64, len(a.overlay))
 		for idx, rem := range a.overlay {
+			if base.lots[idx].lot.Kind != Hangar {
+				continue
+			}
 			out.overlay[idx] = rem
+		}
+		if len(out.overlay) == 0 {
+			out.overlay = nil
+		}
+	}
+	return out
+}
+
+// cloneWithIncoming returns an independent snapshot of all current supply,
+// including incoming production lots, for one saved plan calculation. Its
+// allocations and job marks stay in the clone, while prior-use job history
+// from earlier queued jobs remains visible to reservation provenance. The
+// base live allocator must not be mutated while the clone is in use.
+func (a *queueSupplyAllocator) cloneWithIncoming() *queueSupplyAllocator {
+	base := a
+	if a.base != nil {
+		base = a.base
+	}
+	out := &queueSupplyAllocator{
+		base:                  base,
+		fullBase:              true,
+		poolByKey:             base.poolByKey,
+		remainingByType:       make(map[int64]int64, len(a.remainingByType)),
+		hangarRemainingByType: make(map[int64]int64, len(a.hangarRemainingByType)),
+	}
+	for typeID, qty := range a.remainingByType {
+		out.remainingByType[typeID] = qty
+	}
+	for typeID, qty := range a.hangarRemainingByType {
+		out.hangarRemainingByType[typeID] = qty
+	}
+	if len(a.overlay) > 0 {
+		out.overlay = make(map[int]int64, len(a.overlay))
+		for idx, rem := range a.overlay {
+			out.overlay[idx] = rem
+		}
+	}
+	if len(a.poolOverlay) > 0 {
+		out.poolOverlay = make(map[int]int64, len(a.poolOverlay))
+		for idx, rem := range a.poolOverlay {
+			out.poolOverlay[idx] = rem
 		}
 	}
 	return out
@@ -288,15 +336,25 @@ func (a *queueSupplyAllocator) consume(idx int, qty int64) {
 		a.overlay[idx] = a.remainingAt(idx) - qty
 		lot := &a.base.lots[idx].lot
 		a.remainingByType[lot.TypeID] -= qty
+		if a.fullBase {
+			if a.hangarRemainingByType != nil && lot.Kind == Hangar {
+				a.hangarRemainingByType[lot.TypeID] -= qty
+			}
+			poolIdx := a.base.lots[idx].poolIdx
+			if a.poolOverlay == nil {
+				a.poolOverlay = make(map[int]int64)
+			}
+			a.poolOverlay[poolIdx] = a.poolRemainingAt(poolIdx) - qty
+		}
 		return
 	}
 	state := &a.lots[idx]
 	state.remaining -= qty
+	if a.overlay == nil {
+		a.overlay = make(map[int]int64)
+	}
+	a.overlay[idx] = state.remaining
 	if state.lot.Kind == Hangar {
-		if a.overlay == nil {
-			a.overlay = make(map[int]int64)
-		}
-		a.overlay[idx] = state.remaining
 		a.hangarRemainingByType[state.lot.TypeID] -= qty
 	}
 	a.remainingByType[state.lot.TypeID] -= qty
@@ -305,6 +363,12 @@ func (a *queueSupplyAllocator) consume(idx int, qty int64) {
 
 func (a *queueSupplyAllocator) indexFor(kind SupplyKind, typeID int64) *queueSupplyTypeIndex {
 	if a.base != nil {
+		if a.fullBase {
+			if kind == Hangar {
+				return a.base.hangarIndex[typeID]
+			}
+			return a.base.productionIndex[typeID]
+		}
 		if kind != Hangar {
 			return nil
 		}
@@ -318,6 +382,12 @@ func (a *queueSupplyAllocator) indexFor(kind SupplyKind, typeID int64) *queueSup
 
 func (a *queueSupplyAllocator) usedByJobsAt(idx int) []int64 {
 	if a.base != nil {
+		if a.fullBase {
+			if jobs, ok := a.usedByJobs[idx]; ok {
+				return jobs
+			}
+			return a.base.usedByJobsAt(idx)
+		}
 		return a.usedByJobs[idx]
 	}
 	return a.lots[idx].usedByJobs
@@ -326,18 +396,52 @@ func (a *queueSupplyAllocator) usedByJobsAt(idx int) []int64 {
 func (a *queueSupplyAllocator) markUsedByJob(idx int, jobID int64) {
 	if a.base != nil {
 		jobs := a.usedByJobs[idx]
-		if len(jobs) == 0 || jobs[len(jobs)-1] != jobID {
-			if a.usedByJobs == nil {
-				a.usedByJobs = make(map[int][]int64)
+		if a.fullBase && len(jobs) == 0 {
+			if baseJobs := a.base.usedByJobsAt(idx); len(baseJobs) > 0 {
+				jobs = append([]int64(nil), baseJobs...)
 			}
-			a.usedByJobs[idx] = append(jobs, jobID)
 		}
+		if len(jobs) == 0 || jobs[len(jobs)-1] != jobID {
+			jobs = append(jobs, jobID)
+		}
+		if a.usedByJobs == nil {
+			a.usedByJobs = make(map[int][]int64)
+		}
+		a.usedByJobs[idx] = jobs
 		return
 	}
 	state := &a.lots[idx]
 	if len(state.usedByJobs) == 0 || state.usedByJobs[len(state.usedByJobs)-1] != jobID {
 		state.usedByJobs = append(state.usedByJobs, jobID)
 	}
+}
+
+func (a *queueSupplyAllocator) poolCount() int {
+	if a.fullBase {
+		return len(a.base.pool)
+	}
+	return len(a.pool)
+}
+
+func (a *queueSupplyAllocator) poolAt(idx int) queueSupplyPoolState {
+	if a.fullBase {
+		pool := a.base.pool[idx]
+		if rem, ok := a.poolOverlay[idx]; ok {
+			pool.remaining = rem
+		}
+		return pool
+	}
+	return a.pool[idx]
+}
+
+func (a *queueSupplyAllocator) poolRemainingAt(idx int) int64 {
+	if a.fullBase {
+		if rem, ok := a.poolOverlay[idx]; ok {
+			return rem
+		}
+		return a.base.pool[idx].remaining
+	}
+	return a.pool[idx].remaining
 }
 
 func priorJobID(usedByJobs []int64, jobID int64) int64 {

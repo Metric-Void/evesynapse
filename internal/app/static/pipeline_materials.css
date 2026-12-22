@@ -1,0 +1,78 @@
+/* pipeline_materials.css: the Materials and Gas settings pages. Spacing,
+   widths and tones only; type roles stay in style.css. */
+
+.mat-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.mat-head h2 { margin: 0; }
+.mat-head p { margin: .25rem 0 0; }
+.mat-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+.mat-add .searchwrap { width: min(21rem, calc(100vw - 9rem)); }
+.mat-add .btn { white-space: nowrap; }
+.mat-search-error { flex-basis: 100%; margin: .15rem 0 0; font-size: var(--fs-xs); }
+.mat-search-error[hidden] { display: none; }
+.mat-note { margin: .55rem 0 .7rem; color: var(--muted); }
+
+/* The ledger: compact controls sized to their values; Price source is
+   noticeably narrower, Material slightly narrower with the type icon. */
+.mat-form { margin: 0; min-width: 0; }
+.mat-table { width: 100%; min-width: 44rem; margin: 0; table-layout: fixed; }
+.mat-table th, .mat-table td { vertical-align: middle; padding: .25rem .35rem; }
+.mat-table thead th { white-space: nowrap; }
+.mat-table th:nth-child(1), .mat-table td:nth-child(1) { width: 31%; }
+.mat-table th:nth-child(2), .mat-table td:nth-child(2) { width: 12%; }
+.mat-table th:nth-child(3), .mat-table td:nth-child(3) { width: 18%; }
+.mat-table th:nth-child(4), .mat-table td:nth-child(4) { width: 16%; }
+.mat-table th:nth-child(5), .mat-table td:nth-child(5) { width: 12%; }
+.mat-table th:nth-child(6), .mat-table td:nth-child(6) { width: 11%; }
+.mat-table input[type="number"], .mat-table select { box-sizing: border-box; width: 100%; min-width: 0; height: auto; padding: .15rem .3rem; font: inherit; font-size: var(--fs-xs); line-height: 1.25; }
+.mat-table select:focus-visible, .mat-table input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mat-table input:disabled { opacity: .55; }
+.mat-name-cell { min-width: 0; font-weight: 400; }
+.mat-name-cell .itm { min-width: 0; }
+.mat-name-cell .itm-name { overflow-wrap: anywhere; }
+.mat-name { font-weight: 600; }
+.mat-sub { display: block; margin-top: .1rem; color: var(--muted); }
+.mat-default { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.mat-new { background: color-mix(in srgb, var(--gold, #ffd27a) 7%, transparent); }
+.mat-courier { white-space: nowrap; }
+.mat-courier label { display: inline-flex; align-items: center; gap: .3rem; }
+.mat-courier input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+.mat-actions { text-align: right; white-space: nowrap; }
+.mat-remove { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2.6rem; height: 1.45rem; padding: 0 .35rem; border: 0; border-radius: .25rem; background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); line-height: 1; cursor: pointer; }
+.mat-remove:hover { color: var(--text-bright, var(--text)); background: var(--row-hover, rgba(255, 255, 255, .08)); }
+.mat-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mat-row[data-mat-dirty="1"] > :first-child { box-shadow: inset 2px 0 0 var(--gold, #ffd27a); }
+.mat-row[data-mat-removed="1"] > :not(.mat-actions) { opacity: .45; }
+.mat-row[data-mat-removed="1"] .itm-name, .mat-row[data-mat-removed="1"] .mat-name { text-decoration: line-through; }
+.mat-row[data-mat-removed="1"] .mat-remove { color: var(--gold, #ffd27a); }
+.mat-noscript { margin: .5rem 0 0; font-size: var(--fs-xs); }
+
+/* The floating staged-changes stripe, matching Blueprints/Pipelines. */
+.pipeline-unsaved { position: fixed; left: 0; bottom: 1.25rem; z-index: 900; display: flex; align-items: center; gap: .75rem; max-width: calc(100vw - 1rem); padding: .5rem .75rem .5rem 1rem; background: var(--panel, var(--bg, #1b1f27)); color: var(--text-bright, var(--text, inherit)); border: 1px solid var(--gold, #ffd27a); border-left-width: .25rem; border-radius: 0 .35rem .35rem 0; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); transform: translateX(calc(-100% - 1rem)); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .2s ease, opacity .2s ease, visibility .2s; }
+.pipeline-unsaved.is-visible { transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto; }
+.pipeline-unsaved[hidden] { display: none; }
+.pipeline-unsaved-text { color: var(--gold, #ffd27a); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.pipeline-unsaved .btn { padding: .25rem .65rem; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pipeline-unsaved { transition: none; } }
+
+.gas-table th, .gas-table td { vertical-align: middle; padding-top: .35rem; padding-bottom: .35rem; }
+.gas-table td:nth-child(2) { min-width: 11rem; }
+.gas-table td:nth-child(3) { width: 6.5rem; white-space: nowrap; }
+.gas-name { font-weight: 600; }
+.gas-issue, .gas-stale { display: block; margin-top: .15rem; color: var(--v-warn, #ffb84d); font-weight: 400; }
+.gas-yield { font-variant-numeric: tabular-nums; }
+.gas-radios { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.gas-radios label { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.gas-radios input[type="radio"] { margin: 0; accent-color: var(--accent); }
+.gas-radios label:has(input:disabled) { color: var(--muted); }
+.gas-actions { margin: .75rem 0 0; }
+
+@container page (max-width: 42rem) {
+  .mat-head { flex-direction: column; align-items: stretch; }
+  .mat-add .searchwrap { width: 100%; flex: 1 1 100%; }
+  .mat-table { min-width: 40rem; }
+  .mat-table th, .mat-table td { padding: .2rem .25rem; }
+  .gas-table td:nth-child(2) { min-width: 8rem; }
+}
+@container page (max-width: 40rem) {
+  .mat-table { min-width: 38rem; }
+}

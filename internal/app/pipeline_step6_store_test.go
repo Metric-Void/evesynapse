@@ -417,12 +417,12 @@ func TestPipelineStep6StaleScienceDataReadableOnReapply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, err := pipeline.PreviewDefaults(ctx, tx, user.ID, jobID)
+	token, err := pipeline.CurrentDefaultsToken(ctx, tx, user.ID)
 	tx.Rollback(ctx) //nolint:errcheck
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, preview.Token, false); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, token, false); err != nil {
 		t.Fatalf("stale reapply: %v", err)
 	}
 	rev++
@@ -490,18 +490,18 @@ func TestPipelineStep6ReapplyClearsScienceModeAndKeepsNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev++
-	preview := func() pipeline.DefaultsPreview {
+	preview := func() string {
 		t.Helper()
 		tx, err := app.pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx) //nolint:errcheck
-		p, err := pipeline.PreviewDefaults(ctx, tx, user.ID, jobID)
+		token, err := pipeline.CurrentDefaultsToken(ctx, tx, user.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p
+		return token
 	}
 	first := preview()
 	if _, err := app.pool.Exec(ctx, `UPDATE pipeline_blueprint_defaults SET material_efficiency=5
@@ -509,10 +509,10 @@ func TestPipelineStep6ReapplyClearsScienceModeAndKeepsNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := preview()
-	if second.Token == first.Token {
-		t.Fatal("reapply preview token did not change")
+	if second == first {
+		t.Fatal("defaults token did not change")
 	}
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, second.Token, false); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, second, false); err != nil {
 		t.Fatal(err)
 	}
 	rev++
@@ -537,7 +537,7 @@ func TestPipelineStep6ReapplyClearsScienceModeAndKeepsNotes(t *testing.T) {
 	// Explicit clear resets target science modes and intermediate overrides but
 	// preserves manual progress and job notes.
 	third := preview()
-	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, third.Token, true); err != nil {
+	if err := s.ReapplyDefaults(ctx, user.ID, rev, jobID, third, true); err != nil {
 		t.Fatal(err)
 	}
 	rev++
