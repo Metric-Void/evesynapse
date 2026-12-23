@@ -77,6 +77,7 @@ type stepView struct {
 	Shortened         bool
 	Covered           bool
 	StockCovered      bool
+	FinishEligible    bool
 	FinishReason      string
 	SupplyFacts       bool
 	Requested         int64

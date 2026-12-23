@@ -242,7 +242,8 @@ func TestProjectQueueFinishTableEveryRow(t *testing.T) {
 		step := projectionStepForProduct(t, projection, 100)
 		if step.Live.Remaining != 0 || step.Live.Runs != 0 || step.Live.AllocatedHangar != 100 ||
 			step.Live.AllocatedIncoming != 100 || step.StockOnly.Remaining != 100 ||
-			step.FinishEligible || step.FinishReason != "100 short before production" {
+			step.StockOnlyCovered || step.FinishEligible ||
+			step.FinishReason != "100 covered by incoming production" {
 			t.Fatalf("row2 step = %+v", step)
 		}
 		w := projectionBalance(projection.PoolBalances, 100, 1000, Production)
@@ -303,8 +304,8 @@ func TestProjectQueueFinishTableEveryRow(t *testing.T) {
 		currentStep := projectionStepForProduct(t, current, 100)
 		if currentStep.Live.Remaining != 0 || currentStep.Live.AllocatedHangar != 150 ||
 			currentStep.Live.AllocatedIncoming != 50 || currentStep.Live.Runs != 0 ||
-			currentStep.StockOnly.Remaining != 50 || currentStep.FinishEligible ||
-			currentStep.FinishReason != "50 short before production" {
+			currentStep.StockOnly.Remaining != 50 || currentStep.StockOnlyCovered || currentStep.FinishEligible ||
+			currentStep.FinishReason != "50 covered by incoming production" {
 			t.Fatalf("row4 current step = %+v", currentStep)
 		}
 		if len(current.PriorUsage) != 1 || current.PriorUsage[0].JobID != earlierID ||
@@ -339,8 +340,8 @@ func TestProjectQueueFinishTableEveryRow(t *testing.T) {
 		projection := projectionForJob(t, projections, jobID)
 		step := projectionStepForProduct(t, projection, 100)
 		if step.Live.Remaining != 0 || step.Live.AllocatedIncoming != 200 || step.Live.Runs != 0 ||
-			step.StockOnly.Remaining != 200 || step.FinishEligible ||
-			step.FinishReason != "200 short before production" {
+			step.StockOnly.Remaining != 200 || step.StockOnlyCovered || step.FinishEligible ||
+			step.FinishReason != "200 covered by incoming production" {
 			t.Fatalf("row5 step = %+v", step)
 		}
 	})
@@ -424,9 +425,10 @@ func TestProjectQueueQueueCarryReorderDeleteAndManualFinish(t *testing.T) {
 	aStep := projectionStepForProduct(t, a, 100)
 	bStep := projectionStepForProduct(t, b, 100)
 	if aStep.Live.AllocatedHangar != 200 || aStep.Live.AllocatedIncoming != 0 || aStep.Live.Remaining != 0 ||
+		!aStep.FinishEligible || aStep.FinishReason != "" ||
 		bStep.Live.AllocatedHangar != 50 || bStep.Live.AllocatedIncoming != 100 || bStep.Live.Remaining != 50 ||
-		bStep.Live.Runs != 50 || bStep.StockOnly.Remaining != 150 || bStep.FinishEligible ||
-		bStep.FinishReason != "150 short before production" {
+		bStep.Live.Runs != 50 || bStep.StockOnly.Remaining != 150 || bStep.StockOnlyCovered || bStep.FinishEligible ||
+		bStep.FinishReason != "50 short before production" {
 		t.Fatalf("queue carry A=%+v B=%+v", aStep, bStep)
 	}
 	if len(b.Reservations) != 2 || b.Reservations[0].Quantity != 50 || b.Reservations[0].PriorJobID != jobA ||
@@ -531,7 +533,8 @@ func TestProjectQueueTargetModesHiddenChildrenAndFinalModes(t *testing.T) {
 		parent := projectionStepForProduct(t, projection, 1)
 		child := projectionStepForProduct(t, projection, 2)
 		if !parent.FinishEligible || parent.Live.Remaining != 0 || !child.FinishEligible ||
-			child.Live.Requested != 0 || child.StockOnly.Requested != 0 {
+			child.Live.Requested != 0 || child.StockOnly.Requested != 0 ||
+			!parent.StockOnlyCovered || !child.StockOnlyCovered {
 			t.Fatalf("on-hand parent/child = parent %+v child %+v", parent, child)
 		}
 		// Child gross was present, live expanded no raw demand.
@@ -544,15 +547,17 @@ func TestProjectQueueTargetModesHiddenChildrenAndFinalModes(t *testing.T) {
 			}
 		}
 
-		// Incoming parent covers live but not stock-only; child stays uncovered.
+		// Incoming parent covers live but not stock-only. The parent directly
+		// allocated incoming production stays ineligible, while its child has
+		// no live demand and is finish-eligible; stock-only coverage stays false.
 		_, projections = projectionProcess(t, s, userID, []SupplyLot{projectionTestSupplyIncoming(1, 1000, 1, 71)})
 		projection = projectionForJob(t, projections, jobID)
 		parent = projectionStepForProduct(t, projection, 1)
 		child = projectionStepForProduct(t, projection, 2)
-		if parent.Live.Remaining != 0 || parent.FinishEligible ||
-			parent.FinishReason != "1 short before production" ||
-			child.Live.Requested != 0 || child.StockOnly.Remaining != 1 || child.FinishEligible ||
-			child.FinishReason != "1 short before production" {
+		if parent.Live.Remaining != 0 || parent.Live.AllocatedIncoming != 1 ||
+			parent.FinishEligible || parent.FinishReason != "1 covered by incoming production" ||
+			parent.StockOnlyCovered || child.Live.Requested != 0 || child.StockOnly.Remaining != 1 ||
+			child.StockOnlyCovered || !child.FinishEligible || child.FinishReason != "" {
 			t.Fatalf("incoming parent/child = parent %+v child %+v", parent, child)
 		}
 		for _, row := range projection.Live.Rows {
@@ -572,8 +577,9 @@ func TestProjectQueueTargetModesHiddenChildrenAndFinalModes(t *testing.T) {
 		_, projections = projectionProcess(t, s, userID, []SupplyLot{projectionTestSupplyIncoming(1, 1000, 1, 72)})
 		buildProjection := projectionForJob(t, projections, buildJob)
 		buildParent := projectionStepForProduct(t, buildProjection, 1)
-		if buildParent.Live.Remaining != 0 || buildParent.Live.Runs != 0 ||
-			buildParent.FinishEligible || !strings.Contains(buildParent.FinishReason, "short before production") {
+		if buildParent.Live.Remaining != 0 || buildParent.Live.AllocatedIncoming != 1 ||
+			buildParent.Live.Runs != 0 || buildParent.FinishEligible ||
+			buildParent.FinishReason != "1 covered by incoming production" {
 			t.Fatalf("build-new covered-by-jobs root = %+v", buildParent)
 		}
 	})

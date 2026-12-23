@@ -454,8 +454,8 @@ func TestProjectQueueSavedPlansNoQueueSitesIncomingAndCompetingTargets(t *testin
 				t.Fatalf("job %d incoming live step=%+v", id, step)
 			}
 			if step.StockOnly.AllocatedHangar != 0 || step.StockOnly.AllocatedIncoming != 0 ||
-				step.StockOnly.Remaining != 50 || step.FinishEligible ||
-				step.FinishReason != "50 short before production" {
+				step.StockOnly.Remaining != 50 || step.StockOnlyCovered || step.FinishEligible ||
+				step.FinishReason != "50 covered by incoming production" {
 				t.Fatalf("job %d incoming stock-only step=%+v", id, step)
 			}
 			if len(projection.Reservations) != 1 || projection.Reservations[0].SourceKind != Production ||

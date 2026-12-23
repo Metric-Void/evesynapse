@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -584,43 +583,125 @@ func TestQueueProjectionIncomingPriorityUsesETAThenStableJobID(t *testing.T) {
 	}
 }
 
-func TestQueueProjectionFinishEligibilityHiddenByOnHandButNotIncoming(t *testing.T) {
-	// Root parent 1 requires child 2; child requires raw 3.
+func TestQueueProjectionFinishEligibilityUsesLiveCoverageAndStockSeparately(t *testing.T) {
+	// Root 1 requires child 2, child 2 requires grandchild 3, and 3 requires
+	// bought raw material 4. Two root runs give every make step a demand of 2.
 	root := testPlanConfig(1, 11, 1, []Ingredient{{2, 1}}, 0, 0, 1, 10, testPlanSite(1, 1, 1))
 	child := testPlanConfig(2, 22, 1, []Ingredient{{3, 1}}, 0, 0, 1, 10, testPlanSite(1, 1, 1))
-	roots := []planRoot{{TargetID: 5, RunsPerLine: 1, Lines: 1, Config: root}}
-	resolver := mapIntermediate(map[int64]planConfig{2: child}, nil)
+	grandchild := testPlanConfig(3, 33, 1, []Ingredient{{4, 1}}, 0, 0, 1, 10, testPlanSite(1, 1, 1))
+	roots := []planRoot{{TargetID: 5, RunsPerLine: 2, Lines: 1, Config: root}}
+	resolver := mapIntermediate(map[int64]planConfig{2: child, 3: grandchild}, nil)
 	site := map[int64]int64{1: 10}
-	gross := testExpandWithPolicy(t, roots, resolver, &planSupplyPolicy{jobID: 1, targetMode: ProjectionModeStockTarget, siteLocations: site})
-	stockPolicy := &planSupplyPolicy{
-		allocator: func() *queueSupplyAllocator {
-			a, _ := newQueueSupplyAllocator([]SupplyLot{{TypeID: 1, LocationID: 10, Kind: Hangar, Quantity: 1}})
-			return a
-		}(),
+	gross := testExpandWithPolicy(t, roots, resolver, &planSupplyPolicy{
 		jobID: 1, targetMode: ProjectionModeStockTarget, siteLocations: site,
-	}
-	_ = testExpandWithPolicy(t, roots, resolver, stockPolicy)
-	eligible, reasons := finishEligibility(gross, stockPolicy.stats)
-	if !eligible["target:5"] || reasons["target:5"] != "" {
-		t.Fatalf("root covered by hangar = %v %q stats=%+v", eligible["target:5"], reasons["target:5"], stockPolicy.stats)
-	}
-	for _, step := range gross.Steps {
-		if step.ProductID == 2 && (!eligible[step.Key] || reasons[step.Key] != "") {
-			t.Fatalf("descendant hidden by on-hand parent not covered: %v %q", eligible[step.Key], reasons[step.Key])
+	})
+	keyForProduct := func(layout Layout, productID int64) string {
+		for _, step := range layout.Steps {
+			if step.ProductID == productID {
+				return step.Key
+			}
 		}
+		t.Fatalf("step for product %d missing in %+v", productID, layout.Steps)
+		return ""
+	}
+	keys := map[int64]string{}
+	for _, productID := range []int64{1, 2, 3} {
+		keys[productID] = keyForProduct(gross, productID)
+	}
+	hangarOnly := func(lots []SupplyLot) []SupplyLot {
+		var out []SupplyLot
+		for _, lot := range lots {
+			if lot.Kind == Hangar {
+				out = append(out, lot)
+			}
+		}
+		return out
+	}
+	expand := func(lots []SupplyLot) (*planSupplyPolicy, Layout) {
+		policy, _ := testProjectionPolicy(t, ProjectionModeStockTarget, lots, site, false)
+		return policy, testExpandWithPolicy(t, roots, resolver, policy)
+	}
+	hangar := func(typeID, quantity int64) SupplyLot {
+		return SupplyLot{TypeID: typeID, LocationID: 10, Kind: Hangar, Quantity: quantity,
+			OwnerKind: "character", OwnerID: 9}
+	}
+	incoming := func(typeID, quantity int64) SupplyLot {
+		return SupplyLot{TypeID: typeID, LocationID: 10, Kind: Production, Quantity: quantity,
+			SourceJobs: []ProductionConversionSource{{JobID: 70 + typeID, Quantity: quantity}}}
 	}
 
-	// Only incoming covers the root: stock-only still expands the child and
-	// the child is not eligible.
-	stockPolicy = &planSupplyPolicy{jobID: 1, targetMode: ProjectionModeStockTarget, siteLocations: site}
-	_ = testExpandWithPolicy(t, roots, resolver, stockPolicy)
-	eligible, reasons = finishEligibility(gross, stockPolicy.stats)
-	if eligible["target:5"] || !strings.Contains(reasons["target:5"], "short before production") {
-		t.Fatalf("incoming-covered root eligibility = %v %q", eligible["target:5"], reasons["target:5"])
+	cases := []struct {
+		name        string
+		lots        []SupplyLot
+		wantFinish  map[int64]bool
+		wantReasons map[int64]string
+		wantStock   map[int64]bool
+	}{
+		{
+			name:        "hangar covers parent and hides descendants",
+			lots:        []SupplyLot{hangar(1, 2)},
+			wantFinish:  map[int64]bool{1: true, 2: true, 3: true},
+			wantReasons: map[int64]string{},
+			wantStock:   map[int64]bool{1: true, 2: true, 3: true},
+		},
+		{
+			name:        "incoming covers parent; hidden descendants finish live only",
+			lots:        []SupplyLot{incoming(1, 2)},
+			wantFinish:  map[int64]bool{1: false, 2: true, 3: true},
+			wantReasons: map[int64]string{1: "2 covered by incoming production"},
+			wantStock:   map[int64]bool{1: false, 2: false, 3: false},
+		},
+		{
+			name:        "mixed hangar and partial incoming covers parent live only",
+			lots:        []SupplyLot{hangar(1, 1), incoming(1, 1)},
+			wantFinish:  map[int64]bool{1: false, 2: true, 3: true},
+			wantReasons: map[int64]string{1: "1 covered by incoming production"},
+			wantStock:   map[int64]bool{1: false, 2: false, 3: false},
+		},
+		{
+			name:        "partial incoming leaves live shortfall lower than stock shortfall",
+			lots:        []SupplyLot{incoming(1, 1)},
+			wantFinish:  map[int64]bool{1: false, 2: false, 3: false},
+			wantReasons: map[int64]string{1: "1 short before production", 2: "1 short before production", 3: "1 short before production"},
+			wantStock:   map[int64]bool{1: false, 2: false, 3: false},
+		},
+		{
+			name:        "producing parent with incoming-covered child hides grandchild live only",
+			lots:        []SupplyLot{incoming(2, 2)},
+			wantFinish:  map[int64]bool{1: false, 2: false, 3: true},
+			wantReasons: map[int64]string{1: "2 short before production", 2: "2 covered by incoming production"},
+			wantStock:   map[int64]bool{1: false, 2: false, 3: false},
+		},
+		{
+			name:        "partial incoming child with hangar hides grandchild live only",
+			lots:        []SupplyLot{hangar(2, 1), incoming(2, 1)},
+			wantFinish:  map[int64]bool{1: false, 2: false, 3: true},
+			wantReasons: map[int64]string{1: "2 short before production", 2: "1 covered by incoming production"},
+			wantStock:   map[int64]bool{1: false, 2: false, 3: false},
+		},
 	}
-	for _, step := range gross.Steps {
-		if step.ProductID == 2 && eligible[step.Key] {
-			t.Fatalf("child hidden only by incoming was wrongly eligible: %+v reason=%q", step, reasons[step.Key])
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			livePolicy, _ := expand(tc.lots)
+			stockPolicy, _ := expand(hangarOnly(tc.lots))
+			stockCovered := stockOnlyCoverage(gross, stockPolicy.stats)
+			for _, productID := range []int64{1, 2, 3} {
+				key := keys[productID]
+				live := quantitiesFromStat(key, livePolicy.stats[key])
+				eligible, reason := finishEligibility(live)
+				if eligible != tc.wantFinish[productID] {
+					t.Fatalf("product %d finish eligible=%v want %v reason=%q live=%+v stockOnly=%+v",
+						productID, eligible, tc.wantFinish[productID], reason,
+						live, stockPolicy.stats[key])
+				}
+				if reason != tc.wantReasons[productID] {
+					t.Fatalf("product %d finish reason=%q want %q", productID, reason, tc.wantReasons[productID])
+				}
+				if stockCovered[key] != tc.wantStock[productID] {
+					t.Fatalf("product %d stock-only covered=%v want %v stockOnly=%+v",
+						productID, stockCovered[key], tc.wantStock[productID], stockPolicy.stats[key])
+				}
+			}
+		})
 	}
 }

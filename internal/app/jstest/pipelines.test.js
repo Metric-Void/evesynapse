@@ -3737,7 +3737,7 @@ test("an answer already on the page fills the card without a request", function 
   assert.equal(card.origin.children.length, 2);
 });
 
-test("a group right-click offers the stock-only finish action", function () {
+test("a group right-click offers the finish action", function () {
   const env = install();
   const group = env.doc.createElement("tbody");
   group.setAttribute("data-pipeline-group", "");
@@ -3762,19 +3762,19 @@ test("a group right-click offers the stock-only finish action", function () {
   const menu = env.doc.querySelector(".pipeline-context-menu");
   assert.ok(menu, "the context menu opens at the pointer");
   const button = menu.querySelector('button[role="menuitem"]');
-  assert.ok(button.textContent.includes("Finish stock-covered steps"), "the stock-only action is named");
+  assert.ok(button.textContent.includes("Finish stock-covered steps"), "the finish action is named");
   assert.ok(button.textContent.includes("Components"), "the group is named too");
   dispatch(button, "click");
   assert.equal(submitted, true, "the group's real form is submitted");
   assert.equal(env.doc.querySelector(".pipeline-context-menu"), null, "the menu closes after the action");
 });
 
-test("the Plan template keeps its stock-only group controls accessible", function () {
+test("the Plan template keeps its group finish controls accessible", function () {
   const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
   const plan = template.slice(template.indexOf('{{define "pipeline-plan-lines"}}'));
   assert.ok(plan.includes("Finish stock-covered steps"), "the group button is visible without a menu");
   assert.ok(plan.includes('class="pipeline-group-menu"'), "there is a menu for keyboard and touch");
-  assert.ok(plan.includes('name="action" value="finish_covered"'), "the action posts the stock-only finish");
+  assert.ok(plan.includes('name="action" value="finish_covered"'), "the action posts the group finish");
   assert.ok(plan.includes('name="group" value="{{.Coordinate}}"'), "it posts the stable group coordinate");
   assert.ok(plan.includes("group=merged"), "merged display is a real link");
   assert.ok(plan.includes("sort=actionable") && plan.includes("sort=blocked") && plan.includes("sort=running") && plan.includes("sort=finished"),

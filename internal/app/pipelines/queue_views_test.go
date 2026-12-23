@@ -18,7 +18,7 @@ import (
 
 func TestArrangeLineGroupsMergedGroupedAndSort(t *testing.T) {
 	groups := []lineGroup{
-		{Key: "gas", Label: "Gas", Lines: []lineView{{Name: "Gas", State: "blocked", StockCovered: true}}},
+		{Key: "gas", Label: "Gas", Lines: []lineView{{Name: "Gas", State: "blocked", StockCovered: true, FinishEligible: true}}},
 		{Key: "final", Label: "Final products", Lines: []lineView{
 			{Name: "Final A", State: "finished", Status: "finished"},
 			{Name: "Final B", State: "actionable"},
@@ -50,6 +50,19 @@ func TestArrangeLineGroupsMergedGroupedAndSort(t *testing.T) {
 	}
 	if got := (lineGroup{Label: "Legacy"}).Coordinate(); got != "Legacy" {
 		t.Fatalf("legacy coordinate = %q", got)
+	}
+}
+
+func TestArrangeLineGroupsFinishableUsesFinishEligibleNotStockCovered(t *testing.T) {
+	groups := []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{
+		{Name: "Physical stock only", Status: "not_started", StockCovered: true},
+		{Name: "Zero live demand covered downstream", Status: "not_started", FinishEligible: true},
+		{Name: "Already finished", Status: "finished", FinishEligible: true},
+		{Name: "Incoming production allocated", Status: "not_started", FinishReason: "100 short before production"},
+	}}}
+	grouped := arrangeLineGroups(groups, "grouped", "")
+	if grouped[0].Finishable != 1 {
+		t.Fatalf("finishable = %d, want only unfinished FinishEligible step", grouped[0].Finishable)
 	}
 }
 
@@ -126,6 +139,7 @@ func TestApplyQueuePlanDataUsesActualQuantitiesReservationsAndBlockers(t *testin
 			"intermediate:35": {
 				StepKey: "intermediate:35", ProductID: 35, SiteID: 777, LocationID: 777,
 				Gross: projectionQuantities(2, 10), Live: projectionQuantities(0, 0), StockOnly: projectionQuantities(0, 0), StockOnlyCovered: true,
+				FinishEligible: true,
 			},
 			"intermediate:37": {
 				StepKey: "intermediate:37", ProductID: 37, SiteID: 777, LocationID: 777,
@@ -168,7 +182,7 @@ func TestApplyQueuePlanDataUsesActualQuantitiesReservationsAndBlockers(t *testin
 	if line.ResidualRuns != 4 || line.ResidualOutput != 80 || line.ResidualSeconds != 400 || !line.Shortened || line.Covered {
 		t.Fatalf("root live quantities = %+v", line)
 	}
-	if !line.StockCovered || line.ResidualSplit != "4" || line.Requested != 200 || line.AllocatedHangar != 120 || line.Remaining != 80 {
+	if !line.StockCovered || line.FinishEligible || line.ResidualSplit != "4" || line.Requested != 200 || line.AllocatedHangar != 120 || line.Remaining != 80 {
 		t.Fatalf("root eligibility/facts = %+v", line)
 	}
 	if line.State != "finished" {
@@ -241,7 +255,7 @@ func TestApplyQueuePlanDataCoveredAndNeverInventsUnallocatedSupply(t *testing.T)
 			"target:2": {
 				StepKey: "target:2", ProductID: 11400, SiteID: 777, LocationID: 777,
 				Gross: projectionQuantities(2, 2), Live: projectionQuantities(0, 0),
-				StockOnly: projectionQuantities(0, 0), StockOnlyCovered: true,
+				StockOnly: projectionQuantities(0, 0), StockOnlyCovered: true, FinishEligible: true,
 			},
 		},
 		Reservations: []pipeline.QueueReservation{{
@@ -254,6 +268,9 @@ func TestApplyQueuePlanDataCoveredAndNeverInventsUnallocatedSupply(t *testing.T)
 	applyQueuePlanData(lines, projection, map[int64]string{11400: "Jaguar"}, map[int64]string{777: "Home"})
 	if !lines[0].Covered || lines[0].ResidualRuns != 0 || lines[0].ResidualSplit != "0" || lines[0].State != "covered" {
 		t.Fatalf("covered line = %+v", lines[0])
+	}
+	if !lines[0].StockCovered || !lines[0].FinishEligible {
+		t.Fatalf("covered line stock/finish eligibility = stocked:%v finish:%v", lines[0].StockCovered, lines[0].FinishEligible)
 	}
 	if len(lines[0].Provenance) != 1 || lines[0].Provenance[0].Quantity != 2 || lines[0].Provenance[0].Kind != "Stock" {
 		t.Fatalf("covered provenance = %+v", lines[0].Provenance)
@@ -421,6 +438,7 @@ func TestApplyQueueStepDataAndPlanRowsMirrorProjection(t *testing.T) {
 	lines := []lineView{{
 		GrossLine:    pipeline.GrossLine{StepKey: "target:1", ProductID: 587, Runs: 10, Output: 200},
 		ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4", Shortened: true, State: "blocked",
+		StockCovered: true, FinishEligible: true,
 		Inputs:   []inputView{{ProductID: 34, Quantity: 100, LiveQuantity: 40, LiveKnown: true, Blocker: "buy 40", DestinationName: "Site A"}},
 		Blockers: []string{"Tritanium: buy 40"}, Provenance: []provenanceView{{Kind: "Stock", TypeName: "Rifter", Quantity: 60}},
 		Jobs: []jobEvidenceView{{JobID: 9, Status: "active"}},
@@ -428,6 +446,7 @@ func TestApplyQueueStepDataAndPlanRowsMirrorProjection(t *testing.T) {
 	steps := []stepView{step}
 	applyQueueStepData(steps, lines)
 	if steps[0].LiveRuns != 4 || steps[0].LiveOutput != 80 || !steps[0].Shortened || steps[0].ResidualSplit != "4" ||
+		!steps[0].StockCovered || !steps[0].FinishEligible ||
 		steps[0].State != "blocked" || len(steps[0].Blockers) != 1 || len(steps[0].Provenance) != 1 || len(steps[0].Jobs) != 1 {
 		t.Fatalf("step live data = %+v", steps[0])
 	}
@@ -437,7 +456,7 @@ func TestApplyQueueStepDataAndPlanRowsMirrorProjection(t *testing.T) {
 
 	projection := &pipeline.JobProjection{
 		Steps: map[string]pipeline.StepProjection{
-			"target:1": {StepKey: "target:1", ProductID: 587, Gross: projectionQuantities(10, 200), Live: projectionQuantities(4, 80), StockOnly: projectionQuantities(0, 0), StockOnlyCovered: true},
+			"target:1": {StepKey: "target:1", ProductID: 587, Gross: projectionQuantities(10, 200), Live: projectionQuantities(4, 80), StockOnly: projectionQuantities(0, 0), StockOnlyCovered: true, FinishEligible: false},
 		},
 		Bought: []pipeline.BoughtQuantities{{TypeID: 34, Requested: 100, Remaining: 0}},
 	}
@@ -629,7 +648,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		LineGroups: []lineGroup{{Key: string(pipeline.GroupComponents), Label: "Components", Finishable: 1, Summary: "1 actionable · 1 blocked", Lines: []lineView{{
 			GrossLine:   pipeline.GrossLine{StepKey: "intermediate:93001", LineKey: "step", Signature: "sig", ProductID: 93001, TargetID: 99, Runs: 10, Output: 200, Seconds: 1000},
 			DisplayName: "Module", Name: "Module", Kind: "blueprint", Split: "10", Status: "not_started", State: "actionable",
-			ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4", Shortened: true, StockCovered: true, Covered: true,
+			ResidualRuns: 4, ResidualOutput: 80, ResidualSplit: "4", Shortened: true, StockCovered: true, FinishEligible: true, Covered: true,
 			Inputs:      []inputView{{Name: "Tritanium", ProductID: 34, Quantity: 100, LiveQuantity: 40, LiveKnown: true, ProducerKey: "intermediate:93001", Blocker: "buy 40"}},
 			Blockers:    []string{"Tritanium: buy 40"},
 			Provenance:  []provenanceView{{Kind: "Incoming", TypeName: "Module", Quantity: 3, Incoming: true, JobID: 8, InstallerID: 4, Status: "ready", Timing: "2026-12-21 09:30 UTC"}},
@@ -648,7 +667,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	for _, want := range []string{
 		"Grouped", "Merged", "Actionable", "Blocked", "Finish stock-covered steps (1)", "Group actions",
 		`name="action" value="finish_covered"`, `name="group" value="components"`,
-		"Fits stock", "Saved note: Saved historical note",
+		"Fits stock", "Finish steps with nothing left to make and no incoming units assigned to them", "Eligible: nothing left to make or receive.", "Saved note: Saved historical note",
 		"pipeline-plan-product", "pipeline-plan-tip-content",
 		"pipeline-line-blockers", "Tritanium: buy 40",
 		"character 1 asset snapshot is stale",
@@ -697,7 +716,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	if strings.Contains(statusCell, "pipeline-badge") || strings.Contains(statusCell, "pipeline-state") {
 		t.Fatalf("plan status cell should not carry visible duplicate state badges: %s", statusCell)
 	}
-	for _, want := range []string{"Manual status", "State", "Fits stock", "pipeline-plan-status-facts"} {
+	for _, want := range []string{"Manual status", "State", "Fits stock", "Finish</dt><dd>Eligible: nothing left to make or receive.</dd>", "pipeline-plan-status-facts"} {
 		if !strings.Contains(statusCell, want) {
 			t.Fatalf("plan status tooltip missing %q: %s", want, statusCell)
 		}

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The stock-only group Finish action must redirect back to the selected job's
+// The group Finish action must redirect back to the selected job's
 // Plan with its one-time notice shown once, never to a new-job editor, and a
 // GET-supplied notice must not be trusted as UI content.
 func TestPipelineFinishRedirectKeepsSelectedJobAndUsesFlashNotice(t *testing.T) {

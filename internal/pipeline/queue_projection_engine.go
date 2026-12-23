@@ -118,7 +118,11 @@ func grossStepQuantities(step Step, lines []GrossLine) StepSupplyQuantities {
 	}
 }
 
-func finishEligibility(gross Layout, stockStats map[string]*stepSupplyStat) (map[string]bool, map[string]string) {
+// stockOnlyCoverage reports which gross make steps are covered by the
+// hangar-only stock pass. A step with a stock-only stat is covered only when
+// its stock-only demand has no remaining shortfall. Steps hidden behind a
+// covered consumer (no stock-only demand) inherit coverage recursively.
+func stockOnlyCoverage(gross Layout, stockStats map[string]*stepSupplyStat) map[string]bool {
 	grossSteps := make(map[string]Step, len(gross.Steps))
 	for _, step := range gross.Steps {
 		grossSteps[step.Key] = step
@@ -143,18 +147,14 @@ func finishEligibility(gross Layout, stockStats map[string]*stepSupplyStat) (map
 		sort.Strings(consumersByProducer[key])
 	}
 	eligible := make(map[string]bool, len(gross.Steps))
-	reasons := make(map[string]string, len(gross.Steps))
 	visiting := make(map[string]bool)
-	var covered func(key string) (bool, string)
-	covered = func(key string) (bool, string) {
+	var covered func(key string) bool
+	covered = func(key string) bool {
 		if stat, ok := stockStats[key]; ok {
-			if stat.Remaining == 0 {
-				return true, ""
-			}
-			return false, fmt.Sprintf("%d short before production", stat.Remaining)
+			return stat.Remaining == 0
 		}
 		if visiting[key] {
-			return false, "coverage unknown"
+			return false
 		}
 		visiting[key] = true
 		defer delete(visiting, key)
@@ -162,31 +162,39 @@ func finishEligibility(gross Layout, stockStats map[string]*stepSupplyStat) (map
 		if len(consumers) > 0 {
 			allCovered := true
 			for _, consumerKey := range consumers {
-				if _, ok := grossSteps[consumerKey]; !ok {
-					allCovered = false
-					break
-				}
-				ok, _ := covered(consumerKey)
-				if !ok {
+				if _, ok := grossSteps[consumerKey]; !ok || !covered(consumerKey) {
 					allCovered = false
 					break
 				}
 			}
 			if allCovered {
-				return true, ""
+				return true
 			}
 		}
-		return false, "not covered by hangar stock"
+		return false
 	}
 	for _, step := range gross.Steps {
-		ok, reason := covered(step.Key)
-		eligible[step.Key] = ok
-		if ok {
-			reason = ""
-		}
-		reasons[step.Key] = reason
+		eligible[step.Key] = covered(step.Key)
 	}
-	return eligible, reasons
+	return eligible
+}
+
+// finishEligibility reports whether one gross make step can be marked
+// finished in the live projection, plus a user-facing blocker when it cannot.
+// A step with live demand is eligible only when live allocation has no
+// remaining shortfall and no incoming production. Steps with no live demand,
+// including descendants hidden because a parent is covered by incoming
+// production, are eligible; a parent directly allocated incoming production
+// remains ineligible.
+func finishEligibility(live StepSupplyQuantities) (bool, string) {
+	switch {
+	case live.Remaining > 0:
+		return false, fmt.Sprintf("%d short before production", live.Remaining)
+	case live.AllocatedIncoming > 0:
+		return false, fmt.Sprintf("%d covered by incoming production", live.AllocatedIncoming)
+	default:
+		return true, ""
+	}
 }
 
 func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot,
@@ -429,7 +437,7 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 		return JobProjection{}, nil, nil, err
 	}
 
-	eligible, reasons := finishEligibility(gross, stockPolicy.stats)
+	stockCovered := stockOnlyCoverage(gross, stockPolicy.stats)
 	stepLines := make(map[string][]GrossLine)
 	for _, line := range gross.Lines {
 		stepLines[line.StepKey] = append(stepLines[line.StepKey], line)
@@ -461,12 +469,8 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 			Live:       quantitiesFromStat(key, livePolicy.stats[key]),
 			StockOnly:  quantitiesFromStat(key, stockPolicy.stats[key]),
 		}
-		projection.StockOnlyCovered = eligible[key]
-		projection.FinishEligible = eligible[key]
-		projection.FinishReason = reasons[key]
-		if projection.FinishEligible {
-			projection.FinishReason = ""
-		}
+		projection.StockOnlyCovered = stockCovered[key]
+		projection.FinishEligible, projection.FinishReason = finishEligibility(projection.Live)
 		stepProjections[key] = projection
 		finishSteps = append(finishSteps, FinishStep{
 			StepKey: key, Eligible: projection.FinishEligible, Reason: projection.FinishReason,

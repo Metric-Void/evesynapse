@@ -283,20 +283,17 @@ func TestFinishStockGroupRequiresCompleteSnapshotsAndRejectsIncomingOnly(t *test
 	s := newFinishStockStore(pool)
 	jobID, revision := finishTestJob(t, s, userID, true, pipeline.ProjectionModeStockTarget)
 
-	// Incoming production alone must never qualify for a hangar stock finish,
-	// and an incoming parent must not make its child finishable either.
+	// The parent itself is still awaiting incoming production.
 	deps := &finishTestDeps{complete: true, lots: []pipeline.SupplyLot{{
 		TypeID: 92101, LocationID: 777, Kind: pipeline.Production, Quantity: 2,
 	}}}
 	p := page{Deps: deps, store: s}
-	for _, group := range []string{string(pipeline.GroupFinal), string(pipeline.GroupComponents)} {
-		notice, err := p.finishStock(ctx, userID, revision, jobID, group)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(notice, "skipped 1 step") {
-			t.Fatalf("incoming-only %s notice = %q", group, notice)
-		}
+	notice, err := p.finishStock(ctx, userID, revision, jobID, "final")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(notice, "skipped 1 step") {
+		t.Fatalf("incoming-only final notice = %q", notice)
 	}
 	if marks := finishStepMarks(t, s, userID, jobID); len(marks) != 0 {
 		t.Fatalf("incoming-only finish wrote marks: %+v", marks)
@@ -309,7 +306,7 @@ func TestFinishStockGroupRequiresCompleteSnapshotsAndRejectsIncomingOnly(t *test
 	deps.lots = []pipeline.SupplyLot{{
 		TypeID: 92101, LocationID: 777, Kind: pipeline.Hangar, Quantity: 1,
 	}}
-	notice, err := p.finishStock(ctx, userID, revision, jobID, "final")
+	notice, err = p.finishStock(ctx, userID, revision, jobID, "final")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +335,32 @@ func TestFinishStockGroupRequiresCompleteSnapshotsAndRejectsIncomingOnly(t *test
 	}
 	if got := pipelineQueueRevision(t, s, userID); got != revision {
 		t.Fatalf("incomplete finish changed revision: %d -> %d", revision, got)
+	}
+}
+
+func TestFinishStockGroupFinishesOnlyComponentMadeUnnecessaryByIncomingParent(t *testing.T) {
+	pool := openPipelinesTestDB(t)
+	seedFinishStockSDE(t, pool)
+	userID := createPipelinesTestUser(t, pool)
+	s := newFinishStockStore(pool)
+	jobID, revision := finishTestJob(t, s, userID, true)
+	// Like Caps, the parent is covered by a mix of stock and incoming jobs.
+	// Unrelated production of the component is not allocated to this plan.
+	p := page{store: s, Deps: &finishTestDeps{complete: true, lots: []pipeline.SupplyLot{
+		{TypeID: 92101, LocationID: 777, Kind: pipeline.Hangar, Quantity: 1},
+		{TypeID: 92101, LocationID: 777, Kind: pipeline.Production, Quantity: 1},
+		{TypeID: 93101, LocationID: 777, Kind: pipeline.Production, Quantity: 5},
+	}}}
+	notice, err := p.finishStock(context.Background(), userID, revision, jobID, "all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(notice, "Finished 1 step") || !strings.Contains(notice, "skipped 1 step") {
+		t.Fatalf("mixed supply notice = %q", notice)
+	}
+	marks := finishStepMarks(t, s, userID, jobID)
+	if len(marks) != 1 || marks[0].StepKey != "intermediate:93101:blueprint:94101" || marks[0].Status != "finished" {
+		t.Fatalf("expected only the component to finish, got %+v", marks)
 	}
 }
 
@@ -438,8 +461,7 @@ func TestFinishStockGroupBuildNewRootIgnoresHangarStock(t *testing.T) {
 	if got := pipelineQueueRevision(t, s, userID); got != revision {
 		t.Fatalf("skipped build new finish changed revision: %d -> %d", revision, got)
 	}
-	// Incoming production covering a Build new root also does not justify a
-	// hangar-only finish: stock-only excludes all incoming work.
+	// A Build new root awaiting its own production must stay open.
 	deps.lots = []pipeline.SupplyLot{{
 		TypeID: 92101, LocationID: 777, Kind: pipeline.Production, Quantity: 2,
 	}}

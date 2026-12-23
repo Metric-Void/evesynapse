@@ -228,6 +228,7 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		line.Shortened = !line.Covered && (sp.Live.Runs < sp.Gross.Runs || sp.Live.Output < sp.Gross.Output)
 		line.ResidualSplit = residualSplitFor(line, step, sp, liveSteps, grossLines, liveLines)
 		line.StockCovered = sp.StockOnlyCovered
+		line.FinishEligible = sp.FinishEligible
 		line.FinishReason = sp.FinishReason
 		line.SupplyFacts = true
 		line.Requested = sp.Live.Requested
@@ -383,8 +384,9 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		// the Build new root physical-on-hand preference: a row with live runs
 		// remaining must not look green, and a row with zero runs must not be
 		// red only because incoming output or a covered parent supplied it.
-		// Manual progress still chooses finished/started styling, StockCovered
-		// and stock-only Finish stay independent, and startability still uses
+		// Manual progress still chooses finished/started styling, physical
+		// stock coverage (StockCovered) and Finish eligibility
+		// (FinishEligible) stay independent, and startability still uses
 		// physical hangar stock.
 		if line.Stock.Known && line.Need > 0 {
 			switch {
@@ -698,6 +700,7 @@ func applyQueueStepData(steps []stepView, lines []lineView) {
 		steps[i].Shortened = line.Shortened
 		steps[i].Covered = line.Covered
 		steps[i].StockCovered = line.StockCovered
+		steps[i].FinishEligible = line.FinishEligible
 		steps[i].FinishReason = line.FinishReason
 		steps[i].SupplyFacts = line.SupplyFacts
 		steps[i].Requested = line.Requested
@@ -794,7 +797,7 @@ func arrangeLineGroups(groups []lineGroup, groupMode, sortMode string) []lineGro
 		counts := map[string]int{}
 		for _, line := range group.Lines {
 			counts[line.State]++
-			if line.StockCovered && line.Status != "finished" {
+			if line.FinishEligible && line.Status != "finished" {
 				finishable++
 			}
 		}

@@ -10,7 +10,7 @@ import (
 	"evesynapse/internal/pipeline"
 )
 
-// finishStock is the stock-only group Finish action.
+// finishStock finishes steps with no outstanding work or incoming allocation.
 //
 // API contract (used by Plan form/right-click handlers):
 //   - group identifies the existing lineGroup grouping by its stable
@@ -89,7 +89,7 @@ func (p page) finishStock(ctx context.Context, userID, revision, jobID int64, gr
 				}
 				eligibility, hasEligibility := projection.eligibility[step.Key]
 				if !hasEligibility {
-					report.skip("stock coverage unavailable")
+					report.skip("finish eligibility unavailable")
 					continue
 				}
 				if !eligibility.Eligible {
@@ -135,11 +135,9 @@ type finishStockProjection struct {
 // finishStockProjection evaluates the selected job inside the caller's
 // transaction using the same projection result as the page. Queued jobs keep
 // the full queue projection; a selected saved plan gets its isolated
-// post-queue live pass with other saved plans skipped, and its Finish
-// eligibility still comes from the hangar-only stock-only pass. Eligibility
-// and its blocker reason come from the projection's FinishSteps, which
-// already excludes bought rows, incoming-only coverage, Build new roots
-// covered only by jobs and partially covered steps.
+// post-queue live pass with other saved plans skipped. FinishSteps distinguishes
+// a step awaiting its own incoming output from ingredients that output makes
+// unnecessary.
 func (p page) finishStockProjection(ctx context.Context, tx pgx.Tx, userID, jobID int64, jobs []pipeline.Job, supply []pipeline.SupplyLot) (finishStockProjection, bool, error) {
 	pageProjection, err := p.store.ProjectQueuePage(ctx, tx, userID, jobs, supply, jobID)
 	if err != nil {

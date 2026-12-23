@@ -105,6 +105,7 @@ type lineView struct {
 	ResidualRuns, ResidualOutput, ResidualSeconds int64
 	ResidualSplit                                 string
 	Shortened, Covered, StockCovered              bool
+	FinishEligible                                bool
 	FinishReason                                  string
 	SupplyFacts                                   bool
 	Requested, AllocatedHangar, AllocatedIncoming int64

@@ -625,6 +625,44 @@ func TestPlanStatusTooltipHoldsSecondaryFactsAndTimestamps(t *testing.T) {
 	}
 }
 
+func TestPlanStatusTooltipSeparatesStockCoverageFromFinishEligibility(t *testing.T) {
+	job := pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}}
+	base := func(key, name string) lineView {
+		return lineView{
+			GrossLine:   pipeline.GrossLine{StepKey: key, LineKey: "step", Signature: "sig-" + key, ProductID: 93001, Runs: 1, Output: 1, Seconds: 100},
+			DisplayName: name, DisplayProductID: 93002, Name: name, Kind: "blueprint", Split: "1",
+			Status: "not_started", PlanToneText: "Covered · no remaining runs",
+		}
+	}
+	incoming := base("intermediate:1", "Incoming")
+	incoming.State = "covered"
+	incoming.Covered = true
+	incoming.FinishReason = "2 covered by incoming production"
+	downstream := base("intermediate:2", "Downstream covered")
+	downstream.State = "covered"
+	downstream.Covered = true
+	downstream.StockCovered = false
+	downstream.FinishEligible = true
+	v := &view{
+		View: "plan", Revision: 3, Selected: job, PlanGroup: "grouped",
+		Progress: map[int64]progressSummary{5: {Total: 2}},
+		LineGroups: []lineGroup{{Key: "components", Label: "Components", Lines: []lineView{incoming, downstream}}},
+	}
+	rendered := renderPlanTooltipTemplate(t, v)
+	rows := strings.Split(rendered, `<tr class="pipeline-line"`)[1:]
+	if len(rows) != 2 {
+		t.Fatalf("Plan rows = %d, want 2", len(rows))
+	}
+	if !strings.Contains(rows[0], "<dt>Finish</dt><dd>Needs: 2 covered by incoming production</dd>") ||
+		strings.Contains(rows[0], "Eligible:") {
+		t.Fatalf("incoming row tooltip wrong: %s", rows[0])
+	}
+	if !strings.Contains(rows[1], "<dt>Finish</dt><dd>Eligible: nothing left to make or receive.</dd>") ||
+		strings.Contains(rows[1], "Fits stock:") || strings.Contains(rows[1], "Needs:") {
+		t.Fatalf("downstream-covered finish row tooltip wrong: %s", rows[1])
+	}
+}
+
 func TestPlanProductTooltipEfficiencyOnlyBlueprintAndSharedNeededAt(t *testing.T) {
 	steps := []pipeline.Step{
 		{Key: "intermediate:1", ProductID: 93001, Kind: "blueprint", ME: 2, TE: 4},

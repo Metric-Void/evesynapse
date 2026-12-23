@@ -512,7 +512,8 @@
               <span class="pipeline-line-name">{{$step.DisplayName}}</span>
               {{if $step.Root}}<span class="pipeline-badge is-root">Target</span>{{else if or $step.Shared (gt (len $step.TargetIDs) 1)}}<span class="pipeline-badge is-shared">Shared batch</span>{{end}}
               <span class="pipeline-step-figures">{{battleNum $step.Runs}} {{if eq $step.Kind "planetary"}}{{if eq $step.Runs 1}}cycle{{else}}cycles{{end}}{{else if eq $step.Runs 1}}run{{else}}runs{{end}} · {{battleNum $step.Output}}{{with $step.Conversion}} {{$step.Name}}{{end}} made · <span data-pipeline-seconds="{{$step.Seconds}}">{{$step.Seconds}} s</span></span>
-              {{if $step.StockCovered}}<span class="pipeline-badge is-stock">Fits stock</span>{{else if $step.FinishReason}}<span class="pipeline-badge" title="Why stock-only finish skips this step">Finish needs: {{$step.FinishReason}}</span>{{end}}
+              {{if $step.StockCovered}}<span class="pipeline-badge is-stock">Fits stock</span>{{end}}
+              {{if and (not $step.FinishEligible) $step.FinishReason}}<span class="pipeline-badge" title="Why group Finish skips this step">Finish needs: {{$step.FinishReason}}</span>{{end}}
               {{if $step.Covered}}<span class="pipeline-badge is-covered">Covered</span>{{else if $step.Shortened}}<span class="pipeline-badge is-short">Live {{battleNum $step.LiveRuns}} runs · {{battleNum $step.LiveOutput}} left</span>{{end}}
               {{if $step.State}}<span class="pipeline-badge">{{if eq $step.State "actionable"}}Actionable{{else if eq $step.State "blocked"}}Blocked{{else if eq $step.State "running"}}Running{{else if eq $step.State "finished"}}Finished{{else if eq $step.State "covered"}}Covered{{else}}{{$step.State}}{{end}}</span>{{end}}
             </summary>
@@ -820,7 +821,7 @@
           <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
           <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="finish_covered"><input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
           <input type="hidden" name="group" value="{{.Coordinate}}">
-          <button class="btn btn-quiet" name="finish_group" value="1" title="Finish unfinished steps whose remaining quantity is 0 from hangar stock alone; partially covered steps are skipped.">Finish stock-covered steps{{if .Finishable}} ({{.Finishable}}){{end}}</button>
+          <button class="btn btn-quiet" name="finish_group" value="1" title="Finish steps with nothing left to make and no incoming units assigned to them. This includes ingredients no longer needed because another job covers the next step.">Finish stock-covered steps{{if .Finishable}} ({{.Finishable}}){{end}}</button>
         </form>
         <details class="pipeline-group-menu" data-pipeline-disclosure="group-menu:{{.Coordinate}}">
           <summary class="btn btn-quiet" aria-label="Group actions for {{.Label}}">Group actions</summary>
@@ -831,7 +832,7 @@
               <input type="hidden" name="group" value="{{.Coordinate}}">
               <button class="btn btn-quiet" name="finish_group" value="1">Finish stock-covered steps</button>
             </form>
-            <p class="muted">Uses hangar stock only after enabled instant processing. Incoming ESI work, partially covered steps and bought rows are not finished.</p>
+            <p class="muted">Finishes steps with nothing left to make and no incoming units assigned to them, including ingredients no longer needed because another job covers the next step. Bought rows are skipped.</p>
           </div>
         </details>
       </span></th></tr>
@@ -906,7 +907,9 @@
           <div><dt>Manual status</dt><dd>{{$statusText}}</dd></div>
           {{if .PlanToneText}}<div><dt>Plan</dt><dd>{{.PlanToneText}}</dd></div>{{end}}
           {{if .State}}<div><dt>State</dt><dd>{{if eq .State "actionable"}}Actionable{{else if eq .State "blocked"}}Blocked{{else if eq .State "running"}}Running{{else if eq .State "finished"}}Finished{{else if eq .State "covered"}}Covered{{else}}{{.State}}{{end}}</dd></div>{{end}}
-          {{if .StockCovered}}<div><dt>Finish</dt><dd>Fits stock: hangar stock alone covers this step</dd></div>{{else if .Shortened}}<div><dt>Supply</dt><dd>Shortened: supply shortens this step</dd></div>{{else if and .Covered (ne .State "covered")}}<div><dt>Supply</dt><dd>Covered: selected stock or incoming supply covers this step</dd></div>{{end}}
+          {{if .StockCovered}}<div><dt>Stock</dt><dd>Fits stock: hangar stock alone covers this step</dd></div>{{end}}
+          {{if .FinishEligible}}<div><dt>Finish</dt><dd>Eligible: nothing left to make or receive.</dd></div>{{else if .FinishReason}}<div><dt>Finish</dt><dd>Needs: {{.FinishReason}}</dd></div>{{end}}
+          {{if .Shortened}}<div><dt>Supply</dt><dd>Shortened: supply shortens this step</dd></div>{{else if and .Covered (ne .State "covered")}}<div><dt>Supply</dt><dd>Covered: selected stock or incoming supply covers this step</dd></div>{{end}}
           {{if .StartedAt}}<div><dt>Started</dt><dd><time datetime="{{.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.StartedAt.Format "2006-01-02 15:04"}}</time></dd></div>{{end}}
           {{if .FinishedAt}}<div><dt>Finished</dt><dd><time datetime="{{.FinishedAt.Format "2006-01-02T15:04:05Z07:00"}}" data-local-time="{{.FinishedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.FinishedAt.Format "2006-01-02 15:04"}}</time></dd></div>{{end}}
         </dl>

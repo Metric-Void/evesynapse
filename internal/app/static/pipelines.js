@@ -2750,7 +2750,7 @@
     });
   }
 
-  // --- stock-only group finish ---------------------------------
+  // --- group finish --------------------------------------------
   // The group header carries a button and a disclosure menu; a
   // right-click on any step in the group opens the same action at
   // the pointer. Every path submits one of the real forms, so the

@@ -82,9 +82,9 @@ type StepProjection struct {
 	CanStartAll   bool
 }
 
-// FinishStep is one gross make step's stock-only Finish eligibility. Bought
-// rows are not represented because they have no make step. Reason is empty
-// when eligible and a concise user-facing blocker otherwise.
+// FinishStep is one gross make step's live Finish eligibility. Bought rows are
+// not represented because they have no make step. Reason is empty when
+// eligible and a concise user-facing blocker otherwise.
 type FinishStep struct {
 	StepKey  string
 	Eligible bool
