@@ -30,10 +30,13 @@ func mapQueueConflict(err error) error {
 // Store owns queue writes. Every mutation locks the user's row before checking
 // the queue revision, including the first mutation of a newly created queue.
 // ResolveSite may be supplied by the page resolver; nil uses neutral site
-// factors inside BuildJobLayout.
+// factors inside BuildJobLayout. ResolveInventionSite returns the saved
+// facility ID selected for invention, or zero when unavailable; nil keeps
+// science consumables on the consuming manufacturing step's site.
 type Store struct {
-	Pool        *pgxpool.Pool
-	ResolveSite func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)
+	Pool                 *pgxpool.Pool
+	ResolveSite          func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)
+	ResolveInventionSite func(ctx context.Context, tx pgx.Tx, userID int64) (int64, error)
 }
 
 type Target struct {

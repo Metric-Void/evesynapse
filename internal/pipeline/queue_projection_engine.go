@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -46,6 +47,32 @@ func loadFacilityLocations(ctx context.Context, tx pgx.Tx, userID int64) (map[in
 		return nil, err
 	}
 	return locations, nil
+}
+
+// layoutHasScienceMaterials reports whether a layout has any bought
+// invention/copy consumable that must be allocated at the invention site.
+func layoutHasScienceMaterials(layout Layout) bool {
+	for _, req := range layout.Science {
+		if len(req.Materials) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// applyScienceDestination points science consumable edges at the selected
+// invention facility so purchase and breakdown consumers share the same
+// physical destination as their stock allocation. Manufacturing edges are
+// untouched.
+func applyScienceDestination(layout *Layout, inventionSiteID int64) {
+	if layout == nil || inventionSiteID <= 0 {
+		return
+	}
+	for i := range layout.Edges {
+		if layout.Edges[i].Science {
+			layout.Edges[i].DestinationID = inventionSiteID
+		}
+	}
 }
 
 func quantitiesFromStat(key string, stat *stepSupplyStat) StepSupplyQuantities {
@@ -162,16 +189,20 @@ func finishEligibility(gross Layout, stockStats map[string]*stepSupplyStat) (map
 	return eligible, reasons
 }
 
-func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) ([]JobProjection, error) {
-	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, false, 0)
+func projectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot,
+	resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error),
+	resolveInventionSiteFn func(ctx context.Context, tx pgx.Tx, userID int64) (int64, error)) ([]JobProjection, error) {
+	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, resolveInventionSiteFn, false, 0)
 	if err != nil {
 		return nil, err
 	}
 	return result.projections, nil
 }
 
-func projectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (QueuePageProjection, error) {
-	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, true, selectedJobID)
+func projectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64,
+	resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error),
+	resolveInventionSiteFn func(ctx context.Context, tx pgx.Tx, userID int64) (int64, error)) (QueuePageProjection, error) {
+	result, err := projectQueueWithMode(ctx, tx, userID, jobs, supply, resolveSiteFn, resolveInventionSiteFn, true, selectedJobID)
 	if err != nil {
 		return QueuePageProjection{}, err
 	}
@@ -282,7 +313,8 @@ func grossProgressStepLines(input planGraphInput) ([]GrossLine, error) {
 
 func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input planGraphInput,
 	facilityLocations map[int64]int64, liveAllocator *queueSupplyAllocator,
-	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows *[]QueuePoolUsage) ([]GrossLine, error) {
+	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows *[]QueuePoolUsage,
+	resolveInventionSite func() (int64, error)) ([]GrossLine, error) {
 	// Queue jobs before the selected job (or every queued job when a saved
 	// plan is selected) only need to reserve their exact live lots, including
 	// science consumables, and carry prior usage forward; their full display is
@@ -306,7 +338,15 @@ func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input 
 	if err := attachScienceFacts(&live, scienceFacts); err != nil {
 		return nil, err
 	}
-	if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations); err != nil {
+	var inventionSiteID int64
+	if layoutHasScienceMaterials(live) {
+		inventionSiteID, err = resolveInventionSite()
+		if err != nil {
+			return nil, err
+		}
+		applyScienceDestination(&live, inventionSiteID)
+	}
+	if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations, inventionSiteID); err != nil {
 		return nil, err
 	}
 	usageMap, err := livePoolUsage(livePolicy.reservations, liveAllocator)
@@ -326,7 +366,8 @@ func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input 
 
 func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInput,
 	facilityLocations map[int64]int64, liveAllocator, stockAllocator *queueSupplyAllocator,
-	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows []QueuePoolUsage) (JobProjection, map[projectionPoolKey]int64, []QueuePoolUsage, error) {
+	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows []QueuePoolUsage,
+	resolveInventionSite func() (int64, error)) (JobProjection, map[projectionPoolKey]int64, []QueuePoolUsage, error) {
 	// The selected job (and every queued job for the full ProjectQueue call)
 	// keeps the complete three-pass projection. Saved plans use an isolated
 	// full clone of the post-queue live allocator as their live pass and a
@@ -348,6 +389,14 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 	if err := attachScienceFacts(&gross, scienceFacts); err != nil {
 		return JobProjection{}, nil, nil, err
 	}
+	var inventionSiteID int64
+	if layoutHasScienceMaterials(gross) {
+		inventionSiteID, err = resolveInventionSite()
+		if err != nil {
+			return JobProjection{}, nil, nil, err
+		}
+		applyScienceDestination(&gross, inventionSiteID)
+	}
 
 	stockPolicy := &planSupplyPolicy{
 		allocator: stockAllocator, jobID: job.ID,
@@ -360,6 +409,7 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 	if err := attachScienceFacts(&stockOnly, scienceFacts); err != nil {
 		return JobProjection{}, nil, nil, err
 	}
+	applyScienceDestination(&stockOnly, inventionSiteID)
 
 	livePolicy := &planSupplyPolicy{
 		allocator: liveAllocator, jobID: job.ID, targetMode: job.Mode,
@@ -372,9 +422,10 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 	if err := attachScienceFacts(&live, scienceFacts); err != nil {
 		return JobProjection{}, nil, nil, err
 	}
+	applyScienceDestination(&live, inventionSiteID)
 	// Science consumables are bought leaves produced by the final live
 	// line budget, so allocate their stock/incoming after the graph pass.
-	if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations); err != nil {
+	if err := allocateScienceConsumables(livePolicy, live, job, facilityLocations, inventionSiteID); err != nil {
 		return JobProjection{}, nil, nil, err
 	}
 
@@ -513,6 +564,7 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 
 func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot,
 	resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error),
+	resolveInventionSiteFn func(ctx context.Context, tx pgx.Tx, userID int64) (int64, error),
 	page bool, selectedJobID int64) (queueProjectionResult, error) {
 	if userID <= 0 {
 		return queueProjectionResult{}, ErrNotFound
@@ -524,6 +576,21 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 	if err != nil {
 		return queueProjectionResult{}, err
 	}
+	// All jobs share one invention facility. Skip the lookup for queues
+	// without science inputs.
+	resolveInventionSite := sync.OnceValues(func() (int64, error) {
+		if resolveInventionSiteFn == nil {
+			return 0, nil
+		}
+		id, err := resolveInventionSiteFn(ctx, tx, userID)
+		if err != nil {
+			return 0, err
+		}
+		if _, ok := facilityLocations[id]; id != 0 && !ok {
+			return 0, fmt.Errorf("invention site %d is not a saved facility", id)
+		}
+		return id, nil
+	})
 	liveAllocator, err := newQueueSupplyAllocator(supply)
 	if err != nil {
 		return queueProjectionResult{}, err
@@ -572,7 +639,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			}
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			projection, usageMap, currentRows, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows)
+				facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -593,7 +660,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			planAllocator := liveAllocator.cloneWithIncoming()
 			projection, _, _, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows)
+				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -616,7 +683,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 				return queueProjectionResult{}, err
 			}
 			lines, err := reserveQueuedProjectionLive(ctx, tx, job, input,
-				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows)
+				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -641,7 +708,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			planAllocator := liveAllocator.cloneWithIncoming()
 			projection, _, _, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows)
+				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -670,7 +737,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		}
 		if selectedIndex >= 0 && i < selectedIndex {
 			lines, err := reserveQueuedProjectionLive(ctx, tx, job, input,
-				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows)
+				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -687,7 +754,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		}
 		stockAllocator := liveAllocator.cloneHangarOnly()
 		projection, usageMap, currentRows, err := projectFullJob(ctx, tx, job, input,
-			facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows)
+			facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
 		if err != nil {
 			return queueProjectionResult{}, err
 		}
@@ -704,8 +771,11 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 
 // allocateScienceConsumables reserves bought invention/copy consumables from
 // the live pool after the final shortened line budgets are known. The live
-// layout's Science requirements already reflect the live step runs.
-func allocateScienceConsumables(policy *planSupplyPolicy, live Layout, job Job, facilityLocations map[int64]int64) error {
+// layout's Science requirements already reflect the live step runs. When an
+// invention facility is selected, every science input is consumed there
+// instead of at the manufacturing step's site.
+func allocateScienceConsumables(policy *planSupplyPolicy, live Layout, job Job,
+	facilityLocations map[int64]int64, inventionSiteID int64) error {
 	if len(live.Science) == 0 {
 		return nil
 	}
@@ -729,7 +799,11 @@ func allocateScienceConsumables(policy *planSupplyPolicy, live Layout, job Job, 
 				order = int64(rank)
 			}
 		}
-		siteLoc := facilityLocations[step.Site.ID]
+		destinationSiteID := step.Site.ID
+		if inventionSiteID > 0 {
+			destinationSiteID = inventionSiteID
+		}
+		siteLoc := facilityLocations[destinationSiteID]
 		for _, material := range science.Materials {
 			if material.TypeID <= 0 || material.Quantity <= 0 {
 				continue
@@ -737,7 +811,7 @@ func allocateScienceConsumables(policy *planSupplyPolicy, live Layout, job Job, 
 			demandsByType[material.TypeID] = append(demandsByType[material.TypeID], planAllocationDemand{
 				ProductID:             material.TypeID,
 				Quantity:              material.Quantity,
-				DestinationSiteID:     step.Site.ID,
+				DestinationSiteID:     destinationSiteID,
 				DestinationLocationID: siteLoc,
 				ConsumerKey:           science.StepKey,
 				TargetIDs:             append([]int64(nil), step.TargetIDs...),

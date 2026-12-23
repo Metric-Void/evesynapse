@@ -1072,8 +1072,8 @@ func TestBuildPurchaseViewCompressedGasUsesInventionSiteAndExcludesEstimatesFrom
 	}
 	locations := map[int64]string{777: "Raitaru One", 123: "Invention Lab"}
 
-	// Science consumables are priced at pricing.inventionID even when the
-	// consumer edge carries the manufacturing destination.
+	// Science consumables are consumed and priced at pricing.inventionID even
+	// when a legacy consumer edge still carries the manufacturing destination.
 	sciencePricing := purchaseTestPricing(pipeline.MaterialSettings{
 		Default: pipeline.MaterialRule{Source: "sell", Percent: 100},
 		Overrides: map[int64]pipeline.MaterialRule{
@@ -1112,8 +1112,8 @@ func TestBuildPurchaseViewCompressedGasUsesInventionSiteAndExcludesEstimatesFrom
 		row.Breakdown[0].TotalPrice != "535.00 ISK" {
 		t.Fatalf("invention site breakdown = %+v", row.Breakdown)
 	}
-	if len(row.Consumers) != 1 || row.Consumers[0].Destination != "Raitaru One" {
-		t.Fatalf("consumer destination changed with pricing site = %+v", row.Consumers)
+	if len(row.Consumers) != 1 || row.Consumers[0].Destination != "Invention Lab" {
+		t.Fatalf("science consumer destination = %+v, want invention site", row.Consumers)
 	}
 
 	// Mixed market and science lines at one pricing site aggregate before the
@@ -1375,6 +1375,71 @@ func TestBuildPurchaseViewScienceUsesZeroInventionSiteAndGuardsSums(t *testing.T
 		hugeRow.PriceIssue != "material cost overflow" {
 		t.Fatalf("overflow cost row = total %q incomplete %v row %+v",
 			hugeView.Total, hugeView.Incomplete, hugeRow)
+	}
+}
+
+func TestBuildPurchaseViewScienceConsumersUseInventionSiteDestination(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	const datacoreID, decryptorID = int64(20172), int64(20425)
+	names := map[int64]string{
+		587: "Rifter", datacoreID: "Datacore A", decryptorID: "Augmentation Decryptor",
+	}
+	locations := map[int64]string{
+		888: "1DH-SX - 888 Equip Drone Ammo", 9000: "1DH-SX - 888 Equip Drone Ammo",
+		555: "F2OY-X - Copy Invention", 5550: "F2OY-X - Copy Invention",
+	}
+	pricing := purchaseTestPricing(pipeline.MaterialSettings{
+		Default: pipeline.MaterialRule{Source: "sell", Percent: 100},
+	}, map[int64]scienceQuote{
+		datacoreID:  {price: 100, updated: now.Add(-time.Hour)},
+		decryptorID: {price: 500, updated: now.Add(-time.Hour)},
+	}, nil, names, map[int64]float64{datacoreID: 0.1, decryptorID: 0.1},
+		map[int64]courierRate{}, 555)
+	step := pipeline.Step{
+		Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint",
+		Site: pipeline.Site{ID: 888, Name: "1DH-SX - 888 Equip Drone Ammo"},
+	}
+	layout := pipeline.Layout{
+		Steps: []pipeline.Step{step},
+		Edges: []pipeline.Edge{
+			{ConsumerKey: "target:1", ProductID: datacoreID, Quantity: 8, Science: true, DestinationID: 555},
+			{ConsumerKey: "target:1", ProductID: decryptorID, Quantity: 3, Science: true, DestinationID: 555},
+		},
+	}
+	projection := &pipeline.JobProjection{
+		Gross: layout, Live: layout,
+		Steps: map[string]pipeline.StepProjection{
+			"target:1": {StepKey: "target:1", ProductID: 587, SiteID: 888, LocationID: 9000},
+		},
+		Bought: []pipeline.BoughtQuantities{
+			{TypeID: datacoreID, Requested: 8, Remaining: 8,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", DestinationSiteID: 555, DestinationLocationID: 5550,
+					Requested: 8, Remaining: 8, Science: true,
+				}}},
+			{TypeID: decryptorID, Requested: 3, Remaining: 3,
+				Consumers: []pipeline.StepDemandQuantities{{
+					ConsumerKey: "target:1", DestinationSiteID: 555, DestinationLocationID: 5550,
+					Requested: 3, Remaining: 3, Science: true,
+				}}},
+		},
+	}
+	view := buildPurchaseViewAt(now, layout, layout, projection, names, locations,
+		scienceView{pricing: pricing})
+	if len(view.Rows) != 2 {
+		t.Fatalf("invention purchase rows = %+v, want 2", view.Rows)
+	}
+	for _, row := range view.Rows {
+		if len(row.Consumers) != 1 || row.Consumers[0].Destination != "F2OY-X - Copy Invention" {
+			t.Fatalf("%s consumer destination = %+v, want invention site", row.Name, row.Consumers)
+		}
+		if len(row.Breakdown) != 1 || row.Breakdown[0].SiteID != 555 ||
+			row.Breakdown[0].Destination != "F2OY-X - Copy Invention" {
+			t.Fatalf("%s pricing destination = %+v, want invention site", row.Name, row.Breakdown)
+		}
+		if strings.Contains(row.SearchText, "1DH-SX") {
+			t.Fatalf("%s science destination leaked manufacturing site: %q", row.Name, row.SearchText)
+		}
 	}
 }
 

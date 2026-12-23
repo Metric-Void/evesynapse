@@ -53,7 +53,7 @@ var Module = module.Module{
 		{Template: "pipeline_gas.html", Section: "industry"},
 	},
 	Routes: func(r chi.Router, d module.Deps) {
-		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite}}
+		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite, ResolveInventionSite: ResolveInventionSite}}
 		auth := r.With(d.RequireAuth())
 		auth.Get(pagePath, p.show)
 		auth.Post(pagePath, p.save)

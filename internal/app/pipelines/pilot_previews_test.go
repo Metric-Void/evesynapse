@@ -166,6 +166,25 @@ func pilotPreviewProjection() *pipeline.JobProjection {
 	}
 }
 
+func TestPilotSortPreviewRowsDurationAscendingThenSlotsDescending(t *testing.T) {
+	rows := []pilotPreviewRow{
+		{Name: "UnknownDuration", Slots: "slots unknown"},
+		{Name: "Slow", Duration: "2 h", durationSeconds: 7200, durationKnown: true, freeSlots: 9, slotsKnown: true},
+		{Name: "FastFew", Duration: "1 h", durationSeconds: 3600, durationKnown: true, freeSlots: 1, slotsKnown: true},
+		{Name: "FastMany", Duration: "1 h", durationSeconds: 3600, durationKnown: true, freeSlots: 4, slotsKnown: true},
+		{Name: "FastUnknownSlots", Duration: "1 h", durationSeconds: 3600, durationKnown: true},
+	}
+	pilotSortPreviewRows(rows)
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.Name)
+	}
+	want := "FastMany,FastFew,FastUnknownSlots,Slow,UnknownDuration"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("sorted pilot order = %q, want %q", strings.Join(got, ","), want)
+	}
+}
+
 func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 	pool := openPipelinesTestDB(t)
 	ctx := context.Background()
@@ -231,17 +250,37 @@ func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 		t.Fatalf("manufacturing qualified pilots = %+v, want Ada, Bo, MissingJobs, MissingJobsScope", mfg.Pilots)
 	}
 	if mfg.Pilots[0].Name != "Ada" || mfg.Pilots[0].Duration != "17 h 17 m" ||
-		mfg.Pilots[0].Slots != "7 manufacturing · 4 research · 8 reactions" || mfg.Pilots[0].Chance != "" {
+		mfg.Pilots[0].Slots != "7 slots free" || mfg.Pilots[0].Chance != "" {
 		t.Fatalf("Ada manufacturing preview = %+v", mfg.Pilots[0])
 	}
-	if mfg.Pilots[1].Name != "Bo" || mfg.Pilots[1].Duration != "18 h 19 m" || mfg.Pilots[1].Slots != "1 manufacturing · 1 research · 1 reactions" {
+	if mfg.Pilots[1].Name != "Bo" || mfg.Pilots[1].Duration != "18 h 19 m" || mfg.Pilots[1].Slots != "1 slot free" {
 		t.Fatalf("Bo manufacturing preview = %+v", mfg.Pilots[1])
 	}
-	if mfg.Pilots[2].Name != "MissingJobs" || mfg.Pilots[2].Duration != "18 h 19 m" || mfg.Pilots[2].Slots != "unknown" {
+	if mfg.Pilots[2].Name != "MissingJobs" || mfg.Pilots[2].Duration != "18 h 19 m" || mfg.Pilots[2].Slots != "slots unknown" {
 		t.Fatalf("MissingJobs preview = %+v", mfg.Pilots[2])
 	}
-	if mfg.Pilots[3].Name != "MissingJobsScope" || mfg.Pilots[3].Slots != "unknown" {
+	if mfg.Pilots[3].Name != "MissingJobsScope" || mfg.Pilots[3].Slots != "slots unknown" {
 		t.Fatalf("MissingJobsScope preview = %+v", mfg.Pilots[3])
+	}
+	// Manufacturing time previews sort shortest duration first, then the most
+	// relevant free slots, after a known slot feed beats an unknown one.
+	names := func(rows []pilotPreviewRow) []string {
+		out := make([]string, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, row.Name)
+		}
+		return out
+	}
+	if got := strings.Join(names(mfg.Pilots), ","); got != "Ada,Bo,MissingJobs,MissingJobsScope" {
+		t.Fatalf("manufacturing pilot order = %q", got)
+	}
+	for _, row := range mfg.Pilots {
+		if row.Slots != "slots unknown" && !strings.HasSuffix(row.Slots, "slots free") && !strings.HasSuffix(row.Slots, "slot free") {
+			t.Fatalf("manufacturing preview slot text is not a free-slot count: %+v", row)
+		}
+		if strings.Contains(row.Slots, "research") || strings.Contains(row.Slots, "reactions") {
+			t.Fatalf("manufacturing preview includes irrelevant slots: %+v", row)
+		}
 	}
 	for _, want := range []string{
 		"4 linked pilots qualify.",
@@ -268,11 +307,17 @@ func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 	reaction := previews["target:2"]
 	if len(reaction.Pilots) < 2 || reaction.Pilots[0].Name != "Ada" ||
 		reaction.Pilots[0].Duration != "2 h 24 m" ||
-		reaction.Pilots[0].Slots != "8 reactions · 7 manufacturing · 4 research" {
+		reaction.Pilots[0].Slots != "8 slots free" {
 		t.Fatalf("reaction preview = %+v", reaction)
 	}
-	if reaction.Pilots[1].Name != "Bo" || reaction.Pilots[1].Duration != "2 h 24 m" {
+	if reaction.Pilots[1].Name != "Bo" || reaction.Pilots[1].Duration != "2 h 24 m" ||
+		reaction.Pilots[1].Slots != "1 slot free" {
 		t.Fatalf("Bo reaction preview = %+v", reaction.Pilots[1])
+	}
+	for _, row := range reaction.Pilots {
+		if strings.Contains(row.Slots, "manufacturing") || strings.Contains(row.Slots, "research") {
+			t.Fatalf("reaction preview includes irrelevant slots: %+v", row)
+		}
 	}
 
 	raw := previews["target:5"]
@@ -286,14 +331,22 @@ func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 	}
 
 	covered := previews["target:6"]
-	if len(covered.Pilots) == 0 || covered.Pilots[0].Duration != "23 m 28 s" ||
+	if len(covered.Pilots) == 0 || covered.Pilots[0].Name != "Bo" || covered.Pilots[0].Duration != "22 m 40 s" ||
 		!strings.Contains(covered.Note, "Covered by selected stock or incoming output; duration uses the gross split.") {
 		t.Fatalf("covered step preview = %+v", covered)
 	}
+	if got := strings.Join(names(covered.Pilots), ","); got != "Bo,MissingJobs,MissingJobsScope,Ada,Weak" {
+		t.Fatalf("covered pilot order = %q", got)
+	}
 
 	noReq := previews["target:3"]
-	if len(noReq.Pilots) != 5 || noReq.Pilots[0].Duration != "7 m 3 s" || noReq.Pilots[1].Duration != "6 m 48 s" {
+	if len(noReq.Pilots) != 5 || noReq.Pilots[0].Name != "Bo" || noReq.Pilots[0].Duration != "6 m 48 s" ||
+		noReq.Pilots[0].Slots != "1 slot free" || noReq.Pilots[3].Name != "Ada" ||
+		noReq.Pilots[3].Duration != "7 m 3 s" || noReq.Pilots[3].Slots != "7 slots free" {
 		t.Fatalf("supported no-requirement step preview = %+v", noReq)
+	}
+	if got := strings.Join(names(noReq.Pilots), ","); got != "Bo,MissingJobs,MissingJobsScope,Ada,Weak" {
+		t.Fatalf("no-requirement pilot order = %q", got)
 	}
 	if !strings.Contains(noReq.Note, "5 linked pilots qualify.") || !strings.Contains(noReq.Note, "Skills are unavailable for MissingSkills, so eligibility is unknown.") ||
 		!strings.Contains(noReq.Note, "Skill access failed. Check character authorization and refresh skills.") {
@@ -307,16 +360,25 @@ func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 	if len(jaguar.Pilots) != 4 {
 		t.Fatalf("Jaguar invention pilots = %+v", jaguar.Pilots)
 	}
-	if jaguar.Pilots[0].Name != "Ada" ||
-		jaguar.Pilots[0].Duration != "2 d 5 h inventing + 1 m 20 s copying" ||
-		jaguar.Pilots[0].Slots != "4 research · 7 manufacturing · 8 reactions" ||
-		jaguar.Pilots[0].Chance != "54.275%" {
-		t.Fatalf("Ada Jaguar invention preview = %+v", jaguar.Pilots[0])
+	if got := strings.Join(names(jaguar.Pilots), ","); got != "Bo,MissingJobs,MissingJobsScope,Ada" {
+		t.Fatalf("Jaguar invention pilot order = %q", got)
 	}
-	if jaguar.Pilots[1].Name != "Bo" ||
-		jaguar.Pilots[1].Duration != "2 d 3 h inventing + 1 m 42 s copying" ||
-		jaguar.Pilots[1].Chance != "45.5%" {
-		t.Fatalf("Bo Jaguar invention preview = %+v", jaguar.Pilots[1])
+	jaguarByName := map[string]pilotPreviewRow{}
+	for _, row := range jaguar.Pilots {
+		jaguarByName[row.Name] = row
+	}
+	if ada := jaguarByName["Ada"]; ada.Duration != "2 d 5 h inventing + 1 m 20 s copying" ||
+		ada.Slots != "4 slots free" || ada.Chance != "54.275%" {
+		t.Fatalf("Ada Jaguar invention preview = %+v", ada)
+	}
+	if bo := jaguarByName["Bo"]; bo.Duration != "2 d 3 h inventing + 1 m 42 s copying" ||
+		bo.Slots != "1 slot free" || bo.Chance != "45.5%" {
+		t.Fatalf("Bo Jaguar invention preview = %+v", bo)
+	}
+	for _, row := range jaguar.Pilots {
+		if strings.Contains(row.Slots, "manufacturing") || strings.Contains(row.Slots, "reactions") {
+			t.Fatalf("invention preview includes irrelevant slots: %+v", row)
+		}
 	}
 	if strings.Contains(jaguar.Note, "Revoked") || strings.Contains(jaguar.Note, "OtherUser") {
 		t.Fatalf("invention note leaked unauthorized pilot: %q", jaguar.Note)
@@ -326,11 +388,18 @@ func TestLoadPilotPreviewsProductionReactionsAndAuthorization(t *testing.T) {
 	if len(tengu.Pilots) != 4 {
 		t.Fatalf("Tengu invention pilots = %+v", tengu.Pilots)
 	}
-	if tengu.Pilots[0].Name != "Ada" || tengu.Pilots[0].Duration != "1 h 29 m" || tengu.Pilots[0].Chance != "37.267%" {
-		t.Fatalf("Ada T3 invention preview = %+v", tengu.Pilots[0])
+	if got := strings.Join(names(tengu.Pilots), ","); got != "Bo,MissingJobs,MissingJobsScope,Ada" {
+		t.Fatalf("Tengu invention pilot order = %q", got)
 	}
-	if tengu.Pilots[1].Name != "Bo" || tengu.Pilots[1].Duration != "1 h 26 m" || tengu.Pilots[1].Chance != "28.383%" {
-		t.Fatalf("Bo T3 invention preview = %+v", tengu.Pilots[1])
+	tenguByName := map[string]pilotPreviewRow{}
+	for _, row := range tengu.Pilots {
+		tenguByName[row.Name] = row
+	}
+	if ada := tenguByName["Ada"]; ada.Duration != "1 h 29 m" || ada.Chance != "37.267%" || ada.Slots != "4 slots free" {
+		t.Fatalf("Ada T3 invention preview = %+v", ada)
+	}
+	if bo := tenguByName["Bo"]; bo.Duration != "1 h 26 m" || bo.Chance != "28.383%" || bo.Slots != "1 slot free" {
+		t.Fatalf("Bo T3 invention preview = %+v", bo)
 	}
 }
 
@@ -440,17 +509,19 @@ func TestLoadPilotPreviewsRefusedSkillsNoteAndStaleJobCapacity(t *testing.T) {
 	if len(got.Pilots) != 1 || got.Pilots[0].Name != "Stale" {
 		t.Fatalf("preview pilots = %+v, want only Stale", got.Pilots)
 	}
-	if got.Pilots[0].Slots != "based on last snapshot: 1 manufacturing · 1 research · 1 reactions" {
+	if got.Pilots[0].Slots != "stale · 1 slot free" {
 		t.Fatalf("stale job capacity label = %q", got.Pilots[0].Slots)
 	}
 	for _, want := range []string{
 		"One linked pilot qualifies.",
 		"Skill access failed. Check character authorization and refresh skills. Affected pilots: Refused.",
-		"Remaining slots for Stale are based on the last jobs snapshot.",
 	} {
 		if !strings.Contains(got.Note, want) {
 			t.Fatalf("preview note %q missing %q", got.Note, want)
 		}
+	}
+	if strings.Contains(got.Note, "last jobs snapshot") || strings.Contains(got.Note, "based on the last") {
+		t.Fatalf("stale note duplicated the row's stale marker: %q", got.Note)
 	}
 
 	onlyRefused, err := loadPilotPreviews(ctx, tx, refusedUser, projection, 1)
@@ -624,26 +695,26 @@ func TestLoadPilotPreviewsIncludesAuthorizedCorpJobsAndDedups(t *testing.T) {
 	for _, row := range got.Pilots {
 		byName[row.Name] = row
 	}
-	if row := byName["A1"]; row.Slots != "4 manufacturing · 1 research · 5 reactions" {
-		t.Fatalf("A1 slots = %q, want merged corp+personal dedup 4 manufacturing · 1 research · 5 reactions", row.Slots)
+	if row := byName["A1"]; row.Slots != "4 slots free" {
+		t.Fatalf("A1 slots = %q, want merged corp+personal dedup 4 slots free", row.Slots)
 	}
-	if row := byName["A2"]; row.Slots != "0 manufacturing · 1 research · 1 reactions" {
-		t.Fatalf("A2 slots = %q, want corp-installed job to count", row.Slots)
+	if row := byName["A2"]; row.Slots != "0 slots free" {
+		t.Fatalf("A2 slots = %q, want corp-installed job to count in the manufacturing queue", row.Slots)
 	}
 	for _, name := range []string{"B1", "C1", "D1", "E1", "F1"} {
 		row, ok := byName[name]
-		if !ok || row.Slots != "1 manufacturing · 1 research · 1 reactions" {
+		if !ok || row.Slots != "1 slot free" {
 			t.Fatalf("%s slots = %q, want unauthorized corp job excluded", name, row.Slots)
 		}
 	}
-	if row := byName["G1"]; row.Slots != "based on last snapshot: 0 manufacturing · 1 research · 1 reactions" {
+	if row := byName["G1"]; row.Slots != "stale · 0 slots free" {
 		t.Fatalf("G1 stale corp job slots = %q", row.Slots)
 	}
-	if !strings.Contains(got.Note, "Remaining slots for G1 are based on the last jobs snapshot.") {
-		t.Fatalf("stale corp note missing: %q", got.Note)
+	if strings.Contains(got.Note, "last jobs snapshot") {
+		t.Fatalf("stale corp note duplicated the row's stale marker: %q", got.Note)
 	}
-	if row := byName["UnknownPersonal"]; row.Slots != "unknown" {
-		t.Fatalf("UnknownPersonal slots = %q, want unknown despite corp job", row.Slots)
+	if row := byName["UnknownPersonal"]; row.Slots != "slots unknown" {
+		t.Fatalf("UnknownPersonal slots = %q, want slots unknown despite corp job", row.Slots)
 	}
 	if !strings.Contains(got.Note, "Jobs data is unavailable for UnknownPersonal, so remaining slots are unknown.") {
 		t.Fatalf("unknown personal jobs note missing: %q", got.Note)

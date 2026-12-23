@@ -1,6 +1,8 @@
 package pipelines
 
 import (
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -17,12 +19,80 @@ import (
 // Decryptor) remain authoritative for explicit overrides, copied defaults,
 // automatic sites, no-decryptor and inherited states.
 type targetCardView struct {
-	ME, TE        string
-	SiteName      string
+	ME, TE   string
+	SiteName string
+	// SiteTooltip is the concise resolved structure name plus its own
+	// product-specific TE and ME bonuses from the resolved step site.
+	SiteTooltip   string
 	DecryptorName string
-	DecryptorID   int64
-	HullID        int64
-	Sites         []siteOption
+	// DecryptorTooltip is the decryptor name plus its runs, TE and ME bonuses
+	// for the decryptor icon hover.
+	DecryptorTooltip string
+	DecryptorID      int64
+	HullID           int64
+	Sites            []siteOption
+}
+
+func structureBonusPercent(multiplier float64) (string, bool) {
+	if math.IsNaN(multiplier) || math.IsInf(multiplier, 0) || multiplier <= 0 {
+		return "", false
+	}
+	bonus := math.Round((1-multiplier)*100*100) / 100
+	if math.Abs(bonus) < 0.005 {
+		bonus = 0
+	}
+	return strconv.FormatFloat(bonus, 'f', -1, 64) + "%", true
+}
+
+func structureEfficiencyText(material, time float64) string {
+	parts := make([]string, 0, 2)
+	if te, ok := structureBonusPercent(time); ok {
+		parts = append(parts, "TE "+te)
+	}
+	if me, ok := structureBonusPercent(material); ok {
+		parts = append(parts, "ME "+me)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func targetStructureTooltip(name string, material, time float64) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	if efficiency := structureEfficiencyText(material, time); efficiency != "" {
+		return name + " · " + efficiency
+	}
+	return name
+}
+
+func targetCardSiteTooltip(siteName string, row targetFormRow, step *pipeline.Step) string {
+	name := strings.TrimSpace(siteName)
+	if name == "" {
+		rawFacility := strings.TrimSpace(row.FacilityID)
+		switch {
+		case row.Kind == "planetary":
+			name = "No site applies"
+		case rawFacility == "0":
+			name = "Automatic"
+		case rawFacility == "":
+			name = "Copied default"
+		default:
+			name = "Saved site"
+		}
+	}
+	if step != nil && !step.Site.Review && strings.TrimSpace(step.Site.Name) != "" {
+		return targetStructureTooltip(name, step.Site.Material, step.Site.Time)
+	}
+	return name
+}
+
+func targetCardDecryptorTooltip(d pipeline.Decryptor) string {
+	name := strings.TrimSpace(d.Name)
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s · runs %+d · TE %+d%% · ME %+d%%", name, d.RunsDelta, d.TimeDelta, d.MaterialDelta)
 }
 
 // targetCardStep returns the selected gross root step for one target row.
@@ -72,7 +142,7 @@ func targetCardDecryptorApplies(row targetFormRow, step *pipeline.Step) bool {
 // explicit values when the selected layout is unavailable) into the always
 // present card view model. It never queries storage.
 func buildTargetCardView(row targetFormRow, step *pipeline.Step, sites []siteOption,
-	facilities map[int64]db.UserIndustryFacility, decryptors map[int64]string) targetCardView {
+	facilities map[int64]db.UserIndustryFacility, decryptors map[int64]pipeline.Decryptor) targetCardView {
 	card := targetCardView{}
 	if len(sites) > 0 {
 		card.Sites = append([]siteOption(nil), sites...)
@@ -93,13 +163,18 @@ func buildTargetCardView(row targetFormRow, step *pipeline.Step, sites []siteOpt
 		}
 		if step.DecryptorID > 0 {
 			card.DecryptorID = step.DecryptorID
-			card.DecryptorName = strings.TrimSpace(decryptors[step.DecryptorID])
+			if decryptor, ok := decryptors[step.DecryptorID]; ok {
+				card.DecryptorName = strings.TrimSpace(decryptor.Name)
+				card.DecryptorTooltip = targetCardDecryptorTooltip(decryptor)
+			}
 		} else if targetCardDecryptorApplies(row, step) {
 			// An inventable blueprint with no effective decryptor explicitly
 			// resolves to no decryptor, distinct from an inherited default
 			// that happens to resolve to one.
 			card.DecryptorName = "No decryptor"
+			card.DecryptorTooltip = "No decryptor"
 		}
+		card.SiteTooltip = targetCardSiteTooltip(card.SiteName, row, step)
 		return card
 	}
 
@@ -116,13 +191,16 @@ func buildTargetCardView(row targetFormRow, step *pipeline.Step, sites []siteOpt
 		}
 	}
 	if decryptorID := positive(rawDecryptor); decryptorID > 0 {
-		if name, ok := decryptors[decryptorID]; ok {
+		if decryptor, ok := decryptors[decryptorID]; ok {
 			card.DecryptorID = decryptorID
-			card.DecryptorName = strings.TrimSpace(name)
+			card.DecryptorName = strings.TrimSpace(decryptor.Name)
+			card.DecryptorTooltip = targetCardDecryptorTooltip(decryptor)
 		}
 	} else if rawDecryptor == "0" && row.Kind == "blueprint" {
 		card.DecryptorName = "No decryptor"
+		card.DecryptorTooltip = "No decryptor"
 	}
+	card.SiteTooltip = targetCardSiteTooltip(card.SiteName, row, nil)
 	return card
 }
 
@@ -136,11 +214,11 @@ func facilityLookup(facilities []db.UserIndustryFacility) map[int64]db.UserIndus
 	return out
 }
 
-func decryptorNameLookup(decryptors []pipeline.Decryptor) map[int64]string {
-	out := make(map[int64]string, len(decryptors))
+func targetDecryptorLookup(decryptors []pipeline.Decryptor) map[int64]pipeline.Decryptor {
+	out := make(map[int64]pipeline.Decryptor, len(decryptors))
 	for _, decryptor := range decryptors {
 		if decryptor.TypeID > 0 {
-			out[decryptor.TypeID] = decryptor.Name
+			out[decryptor.TypeID] = decryptor
 		}
 	}
 	return out
@@ -156,7 +234,7 @@ func decryptorNameLookup(decryptors []pipeline.Decryptor) map[int64]string {
 func applyTargetCards(v *view, steps []pipeline.Step, builder *sitePickerBuilder,
 	facilities []db.UserIndustryFacility, decryptors []pipeline.Decryptor) error {
 	facilityMap := facilityLookup(facilities)
-	decryptorMap := decryptorNameLookup(decryptors)
+	decryptorMap := targetDecryptorLookup(decryptors)
 	for i := range v.TargetRows {
 		row := &v.TargetRows[i]
 		step := targetCardStep(steps, *row)

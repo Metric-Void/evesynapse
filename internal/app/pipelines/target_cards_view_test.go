@@ -15,8 +15,8 @@ import (
 
 func targetCardTestSites() []siteOption {
 	return []siteOption{
-		{ID: 1, Name: "Alpha Raitaru", HullID: industryfac.RaitaruTypeID},
-		{ID: 2, Name: "Beta Raitaru", HullID: industryfac.RaitaruTypeID},
+		{ID: 1, Name: "Alpha Raitaru", HullID: industryfac.RaitaruTypeID, Material: 0.99, Time: 0.85},
+		{ID: 2, Name: "Beta Raitaru", HullID: industryfac.RaitaruTypeID, Material: 0.9702, Time: 0.85},
 	}
 }
 
@@ -25,20 +25,26 @@ func TestBuildTargetCardViewResolvedEffectiveAndPreservedOverrides(t *testing.T)
 		1: {ID: 1, Name: "Alpha Raitaru", HullTypeID: industryfac.RaitaruTypeID},
 		2: {ID: 2, Name: "Beta Raitaru", HullTypeID: industryfac.RaitaruTypeID},
 	}
-	decryptors := map[int64]string{34201: "Accelerant Decryptor"}
+	decryptors := map[int64]pipeline.Decryptor{
+		34201: {TypeID: 34201, Name: "Accelerant Decryptor", Probability: 1.2, MaterialDelta: 2, TimeDelta: 10, RunsDelta: 1},
+	}
 	sites := targetCardTestSites()
 
 	copied := targetFormRow{ID: "7", ProductID: "11400", Kind: "blueprint", RecipeID: "11401", Inventable: true}
 	step := &pipeline.Step{
 		Key: "target:7", TargetID: 7, ProductID: 11400, RecipeID: 11401, Root: true, Kind: "blueprint",
 		ME: 4, TE: 14, DecryptorID: 34201,
-		Site: pipeline.Site{ID: 2, Name: "Beta Raitaru", Source: "blueprint"},
+		Site: pipeline.Site{ID: 2, Name: "Beta Raitaru", Source: "blueprint", Material: 0.9702, Time: 0.85},
 	}
 	card := buildTargetCardView(copied, step, sites, facilities, decryptors)
 	if card.ME != "4" || card.TE != "14" || card.SiteName != "Beta Raitaru" || card.HullID != industryfac.RaitaruTypeID ||
-		card.DecryptorID != 34201 || card.DecryptorName != "Accelerant Decryptor" || len(card.Sites) != 2 ||
+		card.SiteTooltip != "Beta Raitaru · TE 15% · ME 2.98%" ||
+		card.DecryptorID != 34201 || card.DecryptorName != "Accelerant Decryptor" ||
+		card.DecryptorTooltip != "Accelerant Decryptor · runs +1 · TE +10% · ME +2%" || len(card.Sites) != 2 ||
 		card.Sites[0].ID != 1 || card.Sites[0].Name != "Alpha Raitaru" || card.Sites[0].HullID != industryfac.RaitaruTypeID ||
-		card.Sites[1].HullID != industryfac.RaitaruTypeID {
+		card.Sites[0].StructureTooltip() != "Alpha Raitaru · TE 15% · ME 1%" ||
+		card.Sites[1].HullID != industryfac.RaitaruTypeID ||
+		card.Sites[1].StructureTooltip() != "Beta Raitaru · TE 15% · ME 2.98%" {
 		t.Fatalf("copied-default card = %+v", card)
 	}
 	if copied.FacilityID != "" || copied.Decryptor != "" {
@@ -49,11 +55,12 @@ func TestBuildTargetCardViewResolvedEffectiveAndPreservedOverrides(t *testing.T)
 	automatic := copied
 	automatic.FacilityID = "0"
 	automatic.Decryptor = "0"
-	step.Site = pipeline.Site{ID: 1, Name: "Alpha Raitaru", Source: "automatic"}
+	step.Site = pipeline.Site{ID: 1, Name: "Alpha Raitaru", Source: "automatic", Material: 0.99, Time: 0.85}
 	step.DecryptorID = 0
 	card = buildTargetCardView(automatic, step, sites, facilities, decryptors)
 	if card.SiteName != "Alpha Raitaru" || card.HullID != industryfac.RaitaruTypeID ||
-		card.DecryptorID != 0 || card.DecryptorName != "No decryptor" {
+		card.SiteTooltip != "Alpha Raitaru · TE 15% · ME 1%" ||
+		card.DecryptorID != 0 || card.DecryptorName != "No decryptor" || card.DecryptorTooltip != "No decryptor" {
 		t.Fatalf("automatic/no-decryptor card = %+v", card)
 	}
 
@@ -65,7 +72,7 @@ func TestBuildTargetCardViewResolvedEffectiveAndPreservedOverrides(t *testing.T)
 	step.Site = pipeline.Site{ID: 99, Name: "Legacy Raitaru", Source: "explicit", Review: true}
 	step.DecryptorID = 34201
 	card = buildTargetCardView(unavailable, step, sites, facilities, decryptors)
-	if card.SiteName != "Legacy Raitaru" || card.HullID != 0 || card.DecryptorID != 34201 ||
+	if card.SiteName != "Legacy Raitaru" || card.SiteTooltip != "Legacy Raitaru" || card.HullID != 0 || card.DecryptorID != 34201 ||
 		card.DecryptorName != "Accelerant Decryptor" || unavailable.FacilityID != "99" || unavailable.Decryptor != "34201" {
 		t.Fatalf("unavailable explicit override card = %+v row=%+v", card, unavailable)
 	}
@@ -75,22 +82,23 @@ func TestBuildTargetCardViewResolvedEffectiveAndPreservedOverrides(t *testing.T)
 	unavailable.Decryptor = "99999"
 	unavailable.FacilityID = "1"
 	card = buildTargetCardView(unavailable, nil, sites, facilities, decryptors)
-	if card.SiteName != "Alpha Raitaru" || card.HullID != industryfac.RaitaruTypeID ||
-		card.DecryptorID != 0 || card.DecryptorName != "" || len(card.Sites) != 2 {
+	if card.SiteName != "Alpha Raitaru" || card.SiteTooltip != "Alpha Raitaru" || card.HullID != industryfac.RaitaruTypeID ||
+		card.DecryptorID != 0 || card.DecryptorName != "" || card.DecryptorTooltip != "" || len(card.Sites) != 2 {
 		t.Fatalf("unavailable layout fallback card = %+v", card)
 	}
 	if unavailable.Decryptor != "99999" || unavailable.FacilityID != "1" {
 		t.Fatalf("fallback dropped explicit override: %+v", unavailable)
 	}
 
-	// Reaction and non-inventable rows do not carry blueprint efficiency or a
-	// decryptor placeholder.
+	// Reaction rows have no blueprint ME/TE or decryptor placeholder, but the
+	// structure hover still shows the reaction site's own time/material bonuses.
 	reaction := targetFormRow{ID: "8", ProductID: "900003", Kind: "reaction", RecipeID: "46176"}
 	reactionStep := &pipeline.Step{Key: "target:8", TargetID: 8, ProductID: 900003, RecipeID: 46176, Root: true,
-		Kind: "reaction", Site: pipeline.Site{ID: 1, Name: "Alpha Raitaru", Source: "explicit"}}
+		Kind: "reaction", Site: pipeline.Site{ID: 1, Name: "Alpha Raitaru", Source: "explicit", Material: 0.98, Time: 0.75}}
 	card = buildTargetCardView(reaction, reactionStep, nil, facilities, decryptors)
-	if card.ME != "" || card.TE != "" || card.DecryptorID != 0 || card.DecryptorName != "" ||
-		card.SiteName != "Alpha Raitaru" || card.HullID != industryfac.RaitaruTypeID {
+	if card.ME != "" || card.TE != "" || card.DecryptorID != 0 || card.DecryptorName != "" || card.DecryptorTooltip != "" ||
+		card.SiteName != "Alpha Raitaru" || card.SiteTooltip != "Alpha Raitaru · TE 25% · ME 2%" ||
+		card.HullID != industryfac.RaitaruTypeID {
 		t.Fatalf("reaction card = %+v", card)
 	}
 }
@@ -230,15 +238,19 @@ func TestTargetCardsUseSelectedGrossLayoutAndPlanSiteFiltering(t *testing.T) {
 	}
 	copied := v.TargetRows[0]
 	if copied.Card.ME != "4" || copied.Card.TE != "14" || copied.Card.SiteName != "Alpha Raitaru" ||
+		copied.Card.SiteTooltip != "Alpha Raitaru · TE 15% · ME 1%" ||
 		copied.Card.HullID != industryfac.RaitaruTypeID || copied.Card.DecryptorID != 34201 ||
-		copied.Card.DecryptorName != "Accelerant Decryptor" {
+		copied.Card.DecryptorName != "Accelerant Decryptor" ||
+		copied.Card.DecryptorTooltip != "Accelerant Decryptor · runs +1 · TE +10% · ME +2%" {
 		t.Fatalf("copied-default card = %+v", copied.Card)
 	}
 	if len(copied.Card.Sites) != 2 || copied.Card.Sites[0].ID != alpha || copied.Card.Sites[0].Name != "Alpha Raitaru" ||
 		copied.Card.Sites[0].HullID != industryfac.RaitaruTypeID ||
+		copied.Card.Sites[0].StructureTooltip() != "Alpha Raitaru · TE 15% · ME 1%" ||
 		copied.Card.Sites[1].ID != beta || copied.Card.Sites[1].Name != "Beta Raitaru" ||
-		copied.Card.Sites[1].HullID != industryfac.RaitaruTypeID {
-		t.Fatalf("copied-default sites = %+v, want eligible alpha and beta only with hulls", copied.Card.Sites)
+		copied.Card.Sites[1].HullID != industryfac.RaitaruTypeID ||
+		copied.Card.Sites[1].StructureTooltip() != "Beta Raitaru · TE 15% · ME 2.98%" {
+		t.Fatalf("copied-default sites = %+v, want eligible alpha and beta only with own hulls and tooltips", copied.Card.Sites)
 	}
 	if copied.FacilityID != "" || copied.Decryptor != "" || copied.Runs != "5" || copied.Lines != "3" {
 		t.Fatalf("copied-default raw row changed: %+v", copied)
@@ -249,8 +261,9 @@ func TestTargetCardsUseSelectedGrossLayoutAndPlanSiteFiltering(t *testing.T) {
 		t.Fatalf("automatic/no-decryptor raw states = %+v", automatic)
 	}
 	if automatic.Card.ME != "2" || automatic.Card.TE != "4" || automatic.Card.SiteName != "Beta Raitaru" ||
+		automatic.Card.SiteTooltip != "Beta Raitaru · TE 15% · ME 2.98%" ||
 		automatic.Card.HullID != industryfac.RaitaruTypeID || automatic.Card.DecryptorID != 0 ||
-		automatic.Card.DecryptorName != "No decryptor" {
+		automatic.Card.DecryptorName != "No decryptor" || automatic.Card.DecryptorTooltip != "No decryptor" {
 		t.Fatalf("automatic/no-decryptor card = %+v", automatic.Card)
 	}
 

@@ -291,6 +291,13 @@ function select(name, value, options) {
     option.textContent = entry[1];
     if (String(entry[0]) === String(value === undefined ? "" : value)) option.setAttribute("selected", "");
     if (entry[2] !== undefined && entry[2] !== null && entry[2] !== "") option.setAttribute("data-hull-id", String(entry[2]));
+    if (entry[3] !== undefined && entry[3] !== null) {
+      if (typeof entry[3] === "object") {
+        Object.keys(entry[3]).forEach(function (key) { option.setAttribute(key, String(entry[3][key])); });
+      } else {
+        option.setAttribute("data-tooltip", String(entry[3]));
+      }
+    }
     box.appendChild(option);
   });
   box.value = String(value === undefined ? "" : value);
@@ -449,7 +456,7 @@ function cardArticle(opts) {
   fields.append(runs, lines, meLabel, teLabel);
   const siteMenu = new El("label", {
     class: "pipeline-card-menu", "data-pipeline-card-menu": "site",
-    title: opts.siteText || "Copied default",
+    title: opts.siteTooltip || opts.siteText || "Copied default",
   });
   if (kind === "planetary") siteMenu.hidden = true;
   const siteIcon = new El("span", { class: "pipeline-card-menu-icon", "data-pipeline-card-menu-icon": "" });
@@ -470,13 +477,14 @@ function cardArticle(opts) {
   facility.setAttribute("data-copied-icon", String(opts.hullID || 0));
   facility.setAttribute("data-initial-value", opts.facility === undefined ? "" : String(opts.facility));
   facility.setAttribute("data-resolved-name", opts.siteResolvedName || "");
+  facility.setAttribute("data-resolved-tooltip", opts.siteResolvedTooltip || "");
   facility.setAttribute("data-pipeline-card-menu-label", "Production site for " + name);
-  facility.setAttribute("title", opts.siteText || "Copied default");
+  facility.setAttribute("title", opts.siteTooltip || opts.siteText || "Copied default");
   siteMenu.append(siteIcon, facility);
 
   const decryptorMenu = new El("label", {
     class: "pipeline-card-menu", "data-pipeline-card-menu": "decryptor", "data-target-decryptor": "",
-    title: opts.decryptorText || "Copied default",
+    title: opts.decryptorTooltip || opts.decryptorText || "Copied default",
   });
   if (!opts.inventable) decryptorMenu.hidden = true;
   const decryptorIcon = new El("span", { class: "pipeline-card-menu-icon", "data-pipeline-card-menu-icon": "" });
@@ -497,8 +505,9 @@ function cardArticle(opts) {
   decryptor.setAttribute("data-copied-icon", String(opts.decryptorID || 0));
   decryptor.setAttribute("data-initial-value", opts.decryptor === undefined ? "" : String(opts.decryptor));
   decryptor.setAttribute("data-resolved-name", opts.decryptorName || "");
+  decryptor.setAttribute("data-resolved-tooltip", opts.decryptorResolvedTooltip || "");
   decryptor.setAttribute("data-pipeline-card-menu-label", "Invention decryptor for " + name);
-  decryptor.setAttribute("title", opts.decryptorText || "Copied default");
+  decryptor.setAttribute("title", opts.decryptorTooltip || opts.decryptorText || "Copied default");
   decryptorMenu.append(decryptorIcon, decryptor);
 
   const originLabel = new El("label", { class: "pipeline-card-science-field", "data-target-origin": "" });
@@ -1153,10 +1162,10 @@ function buildPage(doc, opts) {
     const defaults = [
       // Multi-source Tritanium at Factory: two origin routes, demand once.
       { id: "trit-x", item: "Tritanium", site: "Factory", search: "Tritanium Factory Station X", primary: true,
-        cells: { item: "Tritanium", site: "Factory", needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0", transfers: "30 Station X → Factory", status: "Transfer 30 Transfer 70" },
+        cells: { item: "Tritanium", site: "Factory", needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0", transfers: "30 Station X → Factory", status: "Transfer 30" },
         route: { source: "Station X", destination: "Factory" } },
       { id: "trit-y", item: "Tritanium", site: "Factory", search: "Tritanium Factory Station Y", primary: false,
-        cells: { item: "Tritanium", site: "Factory", needed: "—", stockhere: "—", stockelsewhere: "—", tobuy: "—", tomake: "—", transfers: "70 Station Y → Factory", status: "—" },
+        cells: { item: "Tritanium", site: "Factory", needed: "—", stockhere: "—", stockelsewhere: "—", tobuy: "—", tomake: "—", transfers: "70 Station Y → Factory", status: "Transfer 70" },
         sortValues: { needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0" },
         statusSort: "Transfer 30 Transfer 70",
         route: { source: "Station Y", destination: "Factory" } },
@@ -1188,10 +1197,10 @@ function buildPage(doc, opts) {
           }
         } else if (key === "item" || key === "site") {
           cellAttrs["data-sort"] = row.cells[key];
-        } else if (key === "status" && row.cells.status && row.cells.status !== "—") {
-          cellAttrs["data-sort"] = row.cells.status;
         } else if (key === "status" && row.statusSort) {
           cellAttrs["data-sort"] = row.statusSort;
+        } else if (key === "status" && row.cells.status && row.cells.status !== "—") {
+          cellAttrs["data-sort"] = row.cells.status;
         }
         const td = new El("td", cellAttrs);
         td.textContent = row.cells[key];
@@ -2116,6 +2125,72 @@ test("an answer for another job is refused", async function () {
 
   assert.equal(document.querySelector("[data-pipeline-panel]"), env.panel, "the view on screen stands");
   assert.match(env.panel.querySelector("[data-pipeline-error]").textContent, /another job.*reload/i);
+});
+
+test("target add and remove answers are accepted on views whose panel carries no job fields", async function () {
+  for (const view of ["purchase", "preparation"]) {
+    for (const action of ["remove", "add"]) {
+      const next = new Doc();
+      buildPage(next, {
+        view: view,
+        revision: "6",
+        cardsPanel: {
+          revision: "6",
+          view: view,
+          cards: action === "remove"
+            ? [{ id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" }]
+            : [
+              { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6" },
+              { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+              { id: "79", product: "92001", recipe: "91001", name: "Added product", runs: "1", lines: "1", total: "1" },
+            ],
+        },
+      });
+      const freshPanel = next.querySelector("[data-pipeline-panel]");
+      assert.equal(freshPanel.querySelector('[name="job_id"]'), null, view + ": fixture panel has no job field");
+      assert.equal(freshPanel.querySelector('[name="revision"]'), null, view + ": fixture panel has no revision field");
+      const env = install({ view: view, next: next });
+      if (action === "remove") {
+        dispatch(env.cardItems[0].remove, "click");
+      } else {
+        const pick = new El("button", {
+          type: "button", "data-pipeline-card-pick": "", "data-product": "92001",
+          "data-kind": "blueprint", "data-recipe": "91001", "data-name": "Added product",
+        });
+        env.cardSearchResults.appendChild(pick);
+        dispatch(pick, "click");
+      }
+      assert.equal(bodyOf(env.net.requests[0]).get("action"), "update");
+      env.net.requests[0].resolve(okResponse("<html></html>"));
+      await flush();
+      assert.equal(document.querySelector("[data-pipeline-panel]"), freshPanel,
+        view + " " + action + ": the same job's answer is swapped in");
+      assert.equal(document.querySelector("[data-pipeline-error]"), null,
+        view + " " + action + ": no false refusal");
+    }
+  }
+});
+
+test("mismatched job and revision answers are still refused on views without panel job fields", async function () {
+  for (const view of ["purchase", "preparation"]) {
+    const otherJob = new Doc();
+    buildPage(otherJob, { view: view, revision: "6", jobID: "2" });
+    const wrongJob = install({ view: view, next: otherJob });
+    dispatch(wrongJob.cardItems[0].remove, "click");
+    wrongJob.net.requests[0].resolve(okResponse("<html></html>"));
+    await flush();
+    assert.equal(document.querySelector("[data-pipeline-panel]"), wrongJob.panel, view + ": another job's view stands");
+    assert.match(wrongJob.cardsPanel.querySelector("[data-pipeline-error]").textContent, /another job.*reload/i);
+
+    const staleQueue = new Doc();
+    buildPage(staleQueue, { view: view, revision: "7" });
+    const movedOn = install({ view: view, next: staleQueue });
+    dispatch(movedOn.cardItems[0].remove, "click");
+    movedOn.net.requests[0].resolve(okResponse("<html></html>"));
+    await flush();
+    assert.equal(document.querySelector("[data-pipeline-panel]"), movedOn.panel, view + ": a stale queue's view stands");
+    assert.match(movedOn.cardsPanel.querySelector("[data-pipeline-error]").textContent, /queue changed.*reload/i);
+  }
 });
 
 test("a revision beyond the safe integer range is compared exactly", async function () {
@@ -3389,6 +3464,10 @@ test("Preparation Transfers sort by canonical source then destination, group sha
     "Nocxium|—",
   ], "server order before any sort");
   assert.equal(env.prepHeaders.transfers.getAttribute("aria-sort"), null);
+  assert.equal(env.prepBody.children[0].querySelector('[data-pipeline-prep-cell="status"]').textContent, "Transfer 30",
+    "primary source row shows only its own transfer chip");
+  assert.equal(env.prepBody.children[1].querySelector('[data-pipeline-prep-cell="status"]').textContent, "Transfer 70",
+    "continuation source row shows its own transfer chip instead of a dash");
 
   clickPrepHeader(env, "transfers");
   assert.equal(env.prepHeaders.transfers.getAttribute("aria-sort"), "ascending");
@@ -4617,11 +4696,11 @@ test("unchanged copied and automatic menu selections keep the resolved facility 
     },
   });
   const rifter = env.cardItems[0];
-  assert.equal(rifter.siteMenu.getAttribute("title"), "Copied default · QA12 Jita Factory",
-    "the initial copied site names the resolved facility even when another site shares its hull");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "QA12 Jita Factory",
+    "the initial copied site hover names only the resolved facility even when another site shares its hull");
   assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Copied default · QA12 Jita Factory");
-  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Copied default · Accelerant Decryptor",
-    "the inherited decryptor names the resolved decryptor");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant Decryptor",
+    "the inherited decryptor hover names only the resolved decryptor");
   assert.equal(rifter.decryptor.getAttribute("aria-label"), "Invention decryptor for Rifter: Copied default · Accelerant Decryptor");
 
   rifter.facility.value = "0";
@@ -4631,7 +4710,7 @@ test("unchanged copied and automatic menu selections keep the resolved facility 
   assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic");
   rifter.facility.value = "";
   dispatch(rifter.facility, "change");
-  assert.equal(rifter.siteMenu.getAttribute("title"), "Copied default · QA12 Jita Factory",
+  assert.equal(rifter.siteMenu.getAttribute("title"), "QA12 Jita Factory",
     "returning to the rendered default restores its resolved name");
 
   rifter.decryptor.value = "34201";
@@ -4639,7 +4718,7 @@ test("unchanged copied and automatic menu selections keep the resolved facility 
   assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant");
   rifter.decryptor.value = "";
   dispatch(rifter.decryptor, "change");
-  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Copied default · Accelerant Decryptor");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant Decryptor");
 });
 
 test("a card shows origin and science choices only when the recipe needs them", function () {
@@ -4682,9 +4761,67 @@ test("an automatic site keeps its resolved facility name and icon on initial ren
     },
   });
   const rifter = env.cardItems[0];
-  assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic · Beta Raitaru");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Beta Raitaru");
   assert.equal(rifter.facility.getAttribute("aria-label"), "Production site for Rifter: Automatic · Beta Raitaru");
   assert.equal(rifter.siteImg.getAttribute("src"), "https://images.evetech.net/types/35825/icon?size=32");
+});
+
+test("target card icon hovers name the concise structure plus its own bonuses and never leak pending bonuses", function () {
+  const env = install({
+    cardsPanel: {
+      cards: [
+        { id: "77", product: "587", recipe: "691", name: "Rifter", runs: "2", lines: "3", total: "6",
+          facility: "", siteResolvedName: "Alpha Raitaru", siteResolvedTooltip: "Alpha Raitaru · TE 15% · ME 1%",
+          hullID: "35825", inventable: true,
+          siteOptions: [
+            ["", "Copied default"], ["0", "Automatic"],
+            ["42", "Raitaru", 35825, "Raitaru · TE 15% · ME 2.98%"],
+            ["43", "Azbel", 35826, "Azbel · TE 15% · ME 2.98%"],
+            ["44", "Unknown Site"],
+          ],
+          decryptor: "", decryptorName: "Accelerant Decryptor", decryptorID: "34201",
+          decryptorResolvedTooltip: "Accelerant Decryptor · runs +1 · TE +10% · ME +2%",
+          decryptorOptions: [
+            ["", "Copied default"], ["0", "No decryptor", null, "No decryptor"],
+            ["34201", "Accelerant Decryptor", null, "Accelerant Decryptor · runs +1 · TE +10% · ME +2%"],
+          ] },
+        { id: "78", product: "11400", recipe: "11401", name: "Jaguar", runs: "1", lines: "1", total: "1" },
+      ],
+    },
+  });
+  const rifter = env.cardItems[0];
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Alpha Raitaru · TE 15% · ME 1%");
+  assert.equal(rifter.facility.getAttribute("title"), "Alpha Raitaru · TE 15% · ME 1%");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant Decryptor · runs +1 · TE +10% · ME +2%");
+  assert.equal(rifter.decryptor.getAttribute("title"), "Accelerant Decryptor · runs +1 · TE +10% · ME +2%");
+
+  rifter.facility.value = "43";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Azbel · TE 15% · ME 2.98%",
+    "a chosen site option carries only that option's own product bonuses");
+  rifter.facility.value = "0";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Automatic",
+    "a pending Automatic choice never shows another facility's bonuses");
+  rifter.facility.value = "44";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Unknown Site",
+    "an option without resolved multipliers stays name only");
+  rifter.facility.value = "";
+  dispatch(rifter.facility, "change");
+  assert.equal(rifter.siteMenu.getAttribute("title"), "Alpha Raitaru · TE 15% · ME 1%",
+    "returning to the rendered default restores the resolved structure tooltip");
+
+  rifter.decryptor.value = "34201";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant Decryptor · runs +1 · TE +10% · ME +2%",
+    "a chosen decryptor option carries its runs, TE and ME bonuses");
+  rifter.decryptor.value = "0";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "No decryptor");
+  rifter.decryptor.value = "";
+  dispatch(rifter.decryptor, "change");
+  assert.equal(rifter.decryptorMenu.getAttribute("title"), "Accelerant Decryptor · runs +1 · TE +10% · ME +2%");
 });
 
 test("Plan production and invention Time cells use the shared pilot-preview tooltip", function () {
@@ -4699,22 +4836,25 @@ test("Plan production and invention Time cells use the shared pilot-preview tool
     plan.includes('id="pipeline-plan-time-tip-{{.StepKey}}" hidden'),
     "the visible seconds keep their formatting and numeric sort value next to the hidden preview");
   assert.ok(plan.includes(".PilotPreview.Pilots") && plan.includes(".PilotPreview.Note") && plan.includes("Pilot time data unavailable") &&
-    plan.includes("remaining slots by activity (including science/research)"),
-    "production Time lists qualified pilots and explains missing preview data");
+    plan.includes("pipeline-time-pilot-row") && plan.includes("pipeline-time-fact") &&
+    plan.includes("pipeline-time-note visually-hidden"),
+    "production Time lists one compact line per qualified pilot and keeps verbose notes visually hidden");
+  assert.ok(!plan.includes("remaining slots by activity"),
+    "production Time does not advertise every slot activity in its hover");
   assert.ok(invention.includes('class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-time-tip-{{.Key}}"'),
     "invention Time uses the same shared tooltip");
-  assert.ok(invention.includes("{{if .PilotPreview.Pilots}}") && invention.includes("remaining slots by activity (including science/research)") &&
-    invention.includes("skill-adjusted invention chance") && invention.includes('{{if and .Chance (ne .Chance "Unavailable")'),
-    "invention Time shows durations and slots, plus numeric chance only when present");
+  assert.ok(invention.includes("{{if .PilotPreview.Pilots}}") && invention.includes("pipeline-time-pilot-row") &&
+    invention.includes('{{if and .Chance (ne .Chance "Unavailable")'),
+    "invention Time shows pilot durations and task slots, plus numeric chance only when present");
   assert.ok(invention.includes("$siteShared") && invention.includes('class="pipeline-group-site pipeline-group-site-tip"') &&
     invention.includes('id="pipeline-invention-site-tip" hidden') && invention.includes("{{if $siteExplanation}}"),
     "a shared invention site appears once in the group header with its explanation tooltip");
   assert.ok(css.includes(".pipeline-plan-time {") && css.includes(".pipeline-plan-time:focus-visible") &&
     css.includes(".pipeline-group-site-tip:focus-visible"),
     "time and site triggers reset button chrome and keep focus visible");
-  assert.ok(css.includes(".pipeline-plan-tip .pipeline-time-lead") && css.includes(".pipeline-time-pilots") &&
-    css.includes(".pipeline-time-facts") && css.includes("overflow-wrap: anywhere"),
-    "pilot previews wrap inside the tooltip without widening the table");
+  assert.ok(css.includes(".pipeline-time-pilot-row") && css.includes(".pipeline-time-pilots") &&
+    css.includes(".pipeline-time-facts") && css.includes("flex-wrap: nowrap") && css.includes("text-overflow: ellipsis"),
+    "pilot previews stay on one compact desktop line per pilot without widening the table");
 });
 
 test("Plan covered Time dash opens pilot preview only for non-planetary rows with preview data", function () {

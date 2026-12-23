@@ -132,8 +132,13 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 				Origins: []originOption{{ID: 30752, Name: "Intact Relic", CanCopy: true}, {ID: 30754, Name: "Wrecked Relic", CanCopy: false}},
 				Card: targetCardView{
 					ME: "4", TE: "14", SiteName: "Beta Raitaru", HullID: 35825,
+					SiteTooltip:   "Beta Raitaru · TE 15% · ME 2.98%",
 					DecryptorName: "Accelerant Decryptor", DecryptorID: 34201,
-					Sites: []siteOption{{ID: 1, Name: "Alpha Raitaru", HullID: 35825}, {ID: 2, Name: "Beta Raitaru", HullID: 43855}},
+					DecryptorTooltip: "Accelerant Decryptor · runs +1 · TE +10% · ME +2%",
+					Sites: []siteOption{
+						{ID: 1, Name: "Alpha Raitaru", HullID: 35825, Material: 0.99, Time: 0.85},
+						{ID: 2, Name: "Beta Raitaru", HullID: 43855, Material: 0.9702, Time: 0.85},
+					},
 				},
 			},
 			{
@@ -141,7 +146,7 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 				Runs: "1", Lines: "1", Card: targetCardView{Sites: []siteOption{{ID: 1, Name: "Alpha Raitaru"}}},
 			},
 		},
-		Decryptors: []pipeline.Decryptor{{TypeID: 34201, Name: "Accelerant Decryptor"}},
+		Decryptors: []pipeline.Decryptor{{TypeID: 34201, Name: "Accelerant Decryptor", MaterialDelta: 2, TimeDelta: 10, RunsDelta: 1}},
 	}
 	rendered := stdhtml.UnescapeString(renderPlanTooltipTemplate(t, selected))
 	for _, want := range []string{
@@ -151,9 +156,15 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 		`type="hidden" name="product_id" value="587"`, `type="hidden" name="recipe_kind" value="blueprint"`, `type="hidden" name="recipe_id" value="691"`,
 		`placeholder="4"`, `placeholder="14"`, `value="8"`, `max="10"`, `max="20"`,
 		`pipeline-card-field-compact`, `(x20)`, `data-pipeline-card-total`,
-		`<option value="0" selected>Automatic</option>`, `>Alpha Raitaru</option>`, `>Beta Raitaru</option>`,
+		`<option value="0" selected data-tooltip="Automatic">Automatic</option>`,
+		`data-tooltip="Alpha Raitaru · TE 15% · ME 1%"`, `>Alpha Raitaru</option>`,
+		`data-tooltip="Beta Raitaru · TE 15% · ME 2.98%"`, `>Beta Raitaru</option>`,
 		`https://images.evetech.net/types/35825/icon?size=32`, `https://images.evetech.net/types/34201/icon?size=32`,
-		`title="Automatic · Beta Raitaru"`, `title="Copied default · Accelerant Decryptor"`,
+		`title="Beta Raitaru · TE 15% · ME 2.98%"`,
+		`title="Accelerant Decryptor · runs +1 · TE +10% · ME +2%"`,
+		`data-resolved-tooltip="Beta Raitaru · TE 15% · ME 2.98%"`,
+		`data-resolved-tooltip="Accelerant Decryptor · runs +1 · TE +10% · ME +2%"`,
+		`data-tooltip="Accelerant Decryptor · runs +1 · TE +10% · ME +2%"`,
 		`data-pipeline-card-menu="site"`, `data-pipeline-card-menu="decryptor"`,
 		`data-pipeline-card-remove`, `data-pipeline-job-settings`, `name="name"`, `name="mode"`,
 		`Reapply defaults`, `data-pipeline-reapply=`, `data-pipeline-reapply-clear=`,
@@ -175,6 +186,7 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 		`class="pipeline-card-menus"`, `preview=1`, `pipeline-reapply-preview`,
 		`Reapply copied defaults`, `pipeline-preview-table`,
 		`name="action" value="create_plan"`, `>Create plan</button>`,
+		`data-tooltip-suffix`,
 	} {
 		if strings.Contains(rendered, unwanted) {
 			t.Fatalf("selected card page still renders %q", unwanted)

@@ -21,7 +21,8 @@ import (
 // invention facility chosen for this operation; the group header shows the
 // name once when every operation shares it. PilotPreview drives the Time
 // tooltip with qualified linked pilots, durations including skills and
-// facility, remaining slots by activity and the skill-adjusted chance.
+// facility, free slots for the operation's activity and the skill-adjusted
+// chance.
 type inventionOpView struct {
 	Key             string
 	Name            string

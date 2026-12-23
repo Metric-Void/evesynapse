@@ -1374,6 +1374,14 @@
     }
   }
 
+  function selectedCardMenuOption(select) {
+    var chosen = null;
+    each(select.querySelectorAll("option"), function (option) {
+      if (option.value === select.value) chosen = option;
+    });
+    return chosen;
+  }
+
   function cardMenuSelectionText(select) {
     var text = optionText(select);
     var initial = select.getAttribute("data-initial-value");
@@ -1390,13 +1398,34 @@
     return text;
   }
 
+  // Icon hovers name the concise resolved structure/decryptor and its own
+  // server-resolved bonuses. Pending changes use only the chosen option's
+  // supplied tooltip, never another facility's numbers.
+  function cardMenuTooltip(select) {
+    var text = cardMenuSelectionText(select);
+    var initial = select.getAttribute("data-initial-value");
+    var resolved = select.getAttribute("data-resolved-name") || "";
+    var resolvedTooltip = select.getAttribute("data-resolved-tooltip") || "";
+    var defaultSelection = text === "Copied default" || text === "Automatic" || text === "No decryptor";
+    var inheritedSelection = text.indexOf("Copied default · ") === 0 || text.indexOf("Automatic · ") === 0;
+    if (initial !== null && select.value === initial && resolved && (defaultSelection || inheritedSelection)) {
+      if (resolvedTooltip) return resolvedTooltip;
+      return resolved;
+    }
+    var chosen = selectedCardMenuOption(select);
+    var optionTip = chosen ? chosen.getAttribute("data-tooltip") : "";
+    if (optionTip) return optionTip;
+    return text;
+  }
+
   function syncCardMenu(menu) {
     if (!menu) return;
     var select = menu.querySelector("[data-pipeline-card-menu-select]");
     if (!select) return;
     var text = cardMenuSelectionText(select);
-    menu.setAttribute("title", text);
-    select.setAttribute("title", text);
+    var tooltip = cardMenuTooltip(select);
+    menu.setAttribute("title", tooltip);
+    select.setAttribute("title", tooltip);
     var base = select.getAttribute("data-pipeline-card-menu-label") || "";
     if (base) select.setAttribute("aria-label", base + ": " + text);
     syncCardMenuIcon(menu);
@@ -2182,6 +2211,17 @@
     each(form.querySelectorAll("input, select, button, textarea"), function (item) { item.disabled = on; });
   }
 
+  // Some views (Purchase and Preparation, or a Breakdown with a plan
+  // error) render no form in their panel, so the job and revision are
+  // read from the always-rendered cards form when the panel lacks them.
+  function answerState(doc, panel) {
+    var cards = doc.querySelector("[data-pipeline-cards-form]");
+    return {
+      jobID: fieldValue(panel, "job_id") || fieldValue(cards, "job_id"),
+      revision: fieldValue(panel, "revision") || fieldValue(cards, "revision"),
+    };
+  }
+
   // The answer to a save belongs to the panel it was sent from. If the
   // reader has moved on, or the queue moved on while it was in flight,
   // nothing is swapped in and no revision field is synced: the reader
@@ -2192,10 +2232,11 @@
     }
     var fresh = doc.querySelector("[data-pipeline-panel]");
     if (!fresh) throw new Error("The updated view could not be loaded. Reload the page.");
-    if (jobID && fieldValue(fresh, "job_id") !== jobID) {
+    var state = answerState(doc, fresh);
+    if (jobID && state.jobID !== jobID) {
       throw new Error("That answer was for another job. Reload the page and try again.");
     }
-    if (expected === null || fieldValue(fresh, "revision") !== expected) {
+    if (expected === null || state.revision !== expected) {
       throw new Error("The queue changed while that was saving. Reload the page and try again.");
     }
     return fresh;

@@ -20,8 +20,8 @@ func TestPlanProductionTimeTooltipsShowPilotPreviewsAndMissingData(t *testing.T)
 				PilotPreview: pilotPreview{
 					Note: "Two linked pilots qualify.",
 					Pilots: []pilotPreviewRow{
-						{Name: "Ada", Duration: "1 h", Slots: "2 manufacturing · 1 research", Chance: "99%"},
-						{Name: "Bo", Duration: "48 m", Slots: "0 research"},
+						{Name: "Bo", Duration: "48 m", Slots: "0 slots free"},
+						{Name: "Ada", Duration: "1 h", Slots: "2 slots free", Chance: "99%"},
 					},
 				},
 			},
@@ -50,15 +50,10 @@ func TestPlanProductionTimeTooltipsShowPilotPreviewsAndMissingData(t *testing.T)
 		`<span data-pipeline-seconds="3600">3600 s</span>`,
 		`id="pipeline-plan-time-tip-intermediate:93001" hidden`,
 		`<strong class="pipeline-plan-tip-title">Time for Module</strong>`,
-		"Qualified linked pilots · duration with pilot skills and facility · remaining slots by activity",
 		`aria-label="Qualified pilots for Module"`,
-		`<strong class="pipeline-time-pilot">Ada</strong>`,
-		`<span class="pipeline-time-label">Duration</span> 1 h`,
-		`<span class="pipeline-time-label">Slots</span> 2 manufacturing · 1 research`,
-		`<strong class="pipeline-time-pilot">Bo</strong>`,
-		`<span class="pipeline-time-label">Duration</span> 48 m`,
-		`<span class="pipeline-time-label">Slots</span> 0 research`,
-		`class="pipeline-time-note">Two linked pilots qualify.</p>`,
+		`<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">Bo</strong><span class="pipeline-time-facts"><span class="pipeline-time-fact">48 m</span><span class="pipeline-time-fact">0 slots free</span></span></li>`,
+		`<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">Ada</strong><span class="pipeline-time-facts"><span class="pipeline-time-fact">1 h</span><span class="pipeline-time-fact">2 slots free</span></span></li>`,
+		`class="pipeline-time-note visually-hidden">Two linked pilots qualify.</p>`,
 		`id="pipeline-plan-time-tip-intermediate:93002" hidden`,
 		`class="pipeline-time-note">No linked pilot has the required skills.</p>`,
 		`id="pipeline-plan-time-tip-intermediate:93003" hidden`,
@@ -81,6 +76,9 @@ func TestPlanProductionTimeTooltipsShowPilotPreviewsAndMissingData(t *testing.T)
 	if strings.Contains(html, `pipeline-time-label">Chance`) {
 		t.Fatal("production Time must not show an invention chance even when a row carries one")
 	}
+	if strings.Contains(html, "pipeline-time-lead") || strings.Contains(html, "remaining slots by activity") {
+		t.Fatal("production Time must not repeat the old all-activity explanation")
+	}
 }
 
 func TestPlanInventionTimeTooltipsAndSharedSite(t *testing.T) {
@@ -97,7 +95,7 @@ func TestPlanInventionTimeTooltipsAndSharedSite(t *testing.T) {
 				PilotPreview: pilotPreview{
 					Note: "One linked pilot qualifies.",
 					Pilots: []pilotPreviewRow{{
-						Name: "Ada", Duration: "3 h 24 m", Slots: "1 research · 2 manufacturing", Chance: "36%",
+						Name: "Ada", Duration: "3 h 24 m", Slots: "1 slot free", Chance: "36%",
 					}},
 				},
 			},
@@ -108,7 +106,7 @@ func TestPlanInventionTimeTooltipsAndSharedSite(t *testing.T) {
 				SiteName: "Alpha Rits", SiteExplanation: explanation,
 				PilotPreview: pilotPreview{
 					Note:   "Chance is not available for this pilot.",
-					Pilots: []pilotPreviewRow{{Name: "Bo", Duration: "1 h 48 m", Slots: "3 research", Chance: "Unavailable"}},
+					Pilots: []pilotPreviewRow{{Name: "Bo", Duration: "1 h 48 m", Slots: "3 slots free", Chance: "Unavailable"}},
 				},
 			},
 		},
@@ -123,16 +121,10 @@ func TestPlanInventionTimeTooltipsAndSharedSite(t *testing.T) {
 		`class="pipeline-plan-time" data-pipeline-plan-tip-trigger aria-describedby="pipeline-invention-time-tip-invention:v1;product=11400;recipe=11401;origin=691;decryptor=0;mode=invent"`,
 		`>4 h inventing</button>`,
 		`id="pipeline-invention-time-tip-invention:v1;product=11400;recipe=11401;origin=691;decryptor=0;mode=invent" hidden`,
-		"Qualified linked pilots · duration with pilot skills and facility · remaining slots by activity (including science/research) · skill-adjusted invention chance",
-		`<strong class="pipeline-time-pilot">Ada</strong>`,
-		`<span class="pipeline-time-label">Duration</span> 3 h 24 m`,
-		`<span class="pipeline-time-label">Slots</span> 1 research · 2 manufacturing`,
-		`<span class="pipeline-time-label">Chance</span> 36%`,
+		`<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">Ada</strong><span class="pipeline-time-facts"><span class="pipeline-time-fact">3 h 24 m</span><span class="pipeline-time-fact">1 slot free</span><span class="pipeline-time-fact"><span class="pipeline-time-label">Chance</span> 36%</span></span></li>`,
 		`class="pipeline-time-note">One linked pilot qualifies.</p>`,
 		`id="pipeline-invention-time-tip-invention:v1;product=29984;recipe=29985;origin=30752;decryptor=0;mode=invent" hidden`,
-		`<strong class="pipeline-time-pilot">Bo</strong>`,
-		`<span class="pipeline-time-label">Duration</span> 1 h 48 m`,
-		`<span class="pipeline-time-label">Slots</span> 3 research`,
+		`<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">Bo</strong><span class="pipeline-time-facts"><span class="pipeline-time-fact">1 h 48 m</span><span class="pipeline-time-fact">3 slots free</span></span></li>`,
 		`class="pipeline-time-note">Chance is not available for this pilot.</p>`,
 	} {
 		if !strings.Contains(html, want) {
@@ -173,7 +165,7 @@ func TestPlanCoveredTimeDashShowsPilotPreviewExceptPlanetary(t *testing.T) {
 				PilotPreview: pilotPreview{
 					Note: "Gross duration 1 h for covered work.",
 					Pilots: []pilotPreviewRow{{
-						Name: "Ada", Duration: "55 m", Slots: "2 manufacturing · 1 research",
+						Name: "Ada", Duration: "55 m", Slots: "2 slots free",
 					}},
 				},
 			},
@@ -206,10 +198,8 @@ func TestPlanCoveredTimeDashShowsPilotPreviewExceptPlanetary(t *testing.T) {
 		`id="pipeline-plan-time-tip-intermediate:94001" hidden`,
 		`<strong class="pipeline-plan-tip-title">Time for Covered Module</strong>`,
 		`No remaining live runs · pilot preview shows gross operation time`,
-		`<strong class="pipeline-time-pilot">Ada</strong>`,
-		`<span class="pipeline-time-label">Duration</span> 55 m`,
-		`<span class="pipeline-time-label">Slots</span> 2 manufacturing · 1 research`,
-		`class="pipeline-time-note">Gross duration 1 h for covered work.</p>`,
+		`<li class="pipeline-time-pilot-row"><strong class="pipeline-time-pilot">Ada</strong><span class="pipeline-time-facts"><span class="pipeline-time-fact">55 m</span><span class="pipeline-time-fact">2 slots free</span></span></li>`,
+		`class="pipeline-time-note visually-hidden">Gross duration 1 h for covered work.</p>`,
 		`aria-describedby="pipeline-plan-time-tip-target:94002"`,
 		`id="pipeline-plan-time-tip-target:94002" hidden`,
 		`class="pipeline-time-note">No linked pilot qualifies for this covered blueprint.</p>`,

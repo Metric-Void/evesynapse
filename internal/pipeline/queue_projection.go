@@ -193,7 +193,7 @@ type JobProjection struct {
 // authorized, converted supply lots with their provenance; physical hangar
 // and incoming production pools remain distinct.
 func (s Store) ProjectQueue(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot) ([]JobProjection, error) {
-	return projectQueue(ctx, tx, userID, jobs, supply, s.ResolveSite)
+	return projectQueue(ctx, tx, userID, jobs, supply, s.ResolveSite, s.ResolveInventionSite)
 }
 
 // QueuePageProjection is the reduced queue projection used by the page read
@@ -215,5 +215,5 @@ type QueuePageProjection struct {
 // complete projection for other callers. StepLines stays aligned with the
 // supplied input order in both cases.
 func (s Store) ProjectQueuePage(ctx context.Context, tx pgx.Tx, userID int64, jobs []Job, supply []SupplyLot, selectedJobID int64) (QueuePageProjection, error) {
-	return projectQueuePage(ctx, tx, userID, jobs, supply, selectedJobID, s.ResolveSite)
+	return projectQueuePage(ctx, tx, userID, jobs, supply, selectedJobID, s.ResolveSite, s.ResolveInventionSite)
 }

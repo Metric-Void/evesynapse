@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -15,9 +16,21 @@ import (
 )
 
 type siteOption struct {
-	ID     int64
-	Name   string
-	HullID int64
+	ID       int64
+	Name     string
+	HullID   int64
+	Material float64
+	Time     float64
+}
+
+func validSiteOptionFactor(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value > 0
+}
+
+// StructureTooltip names only this option and its own product-specific
+// structure bonuses. Options without resolved multipliers show the name only.
+func (o siteOption) StructureTooltip() string {
+	return targetStructureTooltip(o.Name, o.Material, o.Time)
 }
 
 // sitePicker is the per-product production-site control shared by Plan lines
@@ -114,9 +127,17 @@ func loadSitePickerOptions(ctx context.Context, tx pgx.Tx, userID, productID int
 		if candidate.FacilityID <= 0 || candidate.Activity != activity || seen[candidate.FacilityID] {
 			continue
 		}
+		option := siteOption{ID: candidate.FacilityID, Name: strings.TrimSpace(candidate.Name), HullID: candidate.HullID}
+		if option.Name == "" {
+			option.Name = fmt.Sprintf("Saved site #%d", candidate.FacilityID)
+		}
+		if validSiteOptionFactor(candidate.Factors.Material) && validSiteOptionFactor(candidate.Factors.Time) {
+			option.Material, option.Time = candidate.Factors.Material, candidate.Factors.Time
+		}
 		eligible := candidate.Eligible
 		if !eligible && !candidate.EligibleForAuto {
-			if _, err := industryfac.ResolveEligibleExact(ctx, tx, userID, candidate.FacilityID, productID, activity); err != nil {
+			exact, err := industryfac.ResolveEligibleExact(ctx, tx, userID, candidate.FacilityID, productID, activity)
+			if err != nil {
 				var eligibility *industryfac.FacilityEligibilityError
 				if errors.As(err, &eligibility) || errors.Is(err, pgx.ErrNoRows) {
 					continue
@@ -124,16 +145,15 @@ func loadSitePickerOptions(ctx context.Context, tx pgx.Tx, userID, productID int
 				return nil, err
 			}
 			eligible = true
+			if validSiteOptionFactor(exact.Factors.Material) && validSiteOptionFactor(exact.Factors.Time) {
+				option.Material, option.Time = exact.Factors.Material, exact.Factors.Time
+			}
 		}
 		if !eligible {
 			continue
 		}
 		seen[candidate.FacilityID] = true
-		name := strings.TrimSpace(candidate.Name)
-		if name == "" {
-			name = fmt.Sprintf("Saved site #%d", candidate.FacilityID)
-		}
-		options = append(options, siteOption{ID: candidate.FacilityID, Name: name, HullID: candidate.HullID})
+		options = append(options, option)
 	}
 	return options, nil
 }

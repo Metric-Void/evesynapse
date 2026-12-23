@@ -284,6 +284,17 @@ func prefetchPipelineRouteProducts(ctx context.Context, tx pgx.Tx, userID int64,
 	return nil
 }
 
+// ResolveInventionSite returns the saved facility ID chosen for automatic
+// invention, or zero when no eligible site is configured. Science consumables
+// use this site's physical location for stock allocation and transfers.
+func ResolveInventionSite(ctx context.Context, tx pgx.Tx, userID int64) (int64, error) {
+	facility, err := industryfac.SelectInventionFacility(ctx, tx, userID)
+	if err != nil {
+		return 0, err
+	}
+	return facility.ID, nil
+}
+
 // ResolveSite selects one saved facility for a pipeline route. Precedence is
 // the explicit job site, then the copied blueprint/formula site, then automatic
 // selection. Invalid explicit or copied sites require review and never fall

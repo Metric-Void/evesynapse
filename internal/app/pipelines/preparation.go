@@ -879,7 +879,7 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 				addCondition(fmt.Sprintf("Future delivery %d", site.view.AllocatedIncoming))
 			}
 			for _, transfer := range site.view.Transfers {
-				addCondition(fmt.Sprintf("Transfer %d", transfer.Quantity))
+				addCondition(preparationTransferCondition(transfer.Quantity))
 			}
 			if len(conditions) == 0 && site.view.Requested > 0 && site.view.Remaining == 0 {
 				addCondition("Ready")
@@ -971,6 +971,14 @@ func preparationRowSearchText(row preparationRowView) string {
 	return strings.Join(out, " ")
 }
 
+func preparationTransferCondition(quantity int64) string {
+	return fmt.Sprintf("Transfer %d", quantity)
+}
+
+func preparationIsTransferCondition(condition string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(condition)), "transfer")
+}
+
 // ConditionTone maps a Preparation status condition to its semantic chip
 // tone. The meaning is read from the server-built condition text so rows
 // built directly in tests and live views share the same classes.
@@ -981,7 +989,7 @@ func (r preparationRowView) ConditionTone(condition string) string {
 		return "is-ready"
 	case strings.HasPrefix(text, "shortage"):
 		return "is-shortage"
-	case strings.HasPrefix(text, "transfer"):
+	case preparationIsTransferCondition(condition):
 		return "is-transfer"
 	case strings.HasPrefix(text, "future "):
 		return "is-inbound"
@@ -995,9 +1003,9 @@ func (r preparationRowView) ConditionTone(condition string) string {
 // preparationRowViews flattens the item -> consuming-site model into the
 // single Preparation table. Each physical transfer route is its own row.
 // The first route row for a site owns the site-level demand, stock, buy/make
-// and status figures; later source rows reuse the same sort keys but leave
-// those figures blank, so multi-source destinations sort independently
-// without repeating an inflated need.
+// and non-transfer status figures; later source rows reuse the same sort keys
+// and show only their own transfer chip, so multi-source destinations sort
+// independently without repeating an inflated need or grouping quantities.
 func preparationRowViews(items []preparationItemView) []preparationRowView {
 	var rows []preparationRowView
 	for _, item := range items {
@@ -1046,24 +1054,37 @@ func preparationRowViews(items []preparationItemView) []preparationRowView {
 				rows = append(rows, row)
 				continue
 			}
+			nonTransferConditions := make([]string, 0, len(site.Conditions))
+			for _, condition := range site.Conditions {
+				if !preparationIsTransferCondition(condition) {
+					nonTransferConditions = append(nonTransferConditions, condition)
+				}
+			}
 			for index, transfer := range transfers {
 				row := base
 				row.Primary = index == 0
 				row.HasTransfer = true
 				row.Transfer = transfer
+				// Keep site-wide filter terms on every route before trimming display fields.
+				row.Search = preparationRowSearchText(row)
+				// Each source route carries only its own transfer chip; site-wide
+				// conditions stay on the primary row so multi-source quantities
+				// are never grouped onto one line.
+				row.Conditions = make([]string, 0, len(nonTransferConditions)+1)
 				if row.Primary {
-					row.Search = preparationRowSearchText(row)
-				} else {
-					searchRow := row
-					searchRow.Search = preparationRowSearchText(searchRow)
-					row.Search = searchRow.Search
-					// Continuation route rows keep only their own physical route
-					// and identifying item/site; site demand, stock and status
-					// figures stay on the primary row exactly once.
+					row.Conditions = append(row.Conditions, nonTransferConditions...)
+				}
+				if transfer.Quantity > 0 {
+					row.Conditions = append(row.Conditions, preparationTransferCondition(transfer.Quantity))
+				}
+				row.Status = strings.Join(row.Conditions, " · ")
+				if !row.Primary {
+					// Continuation route rows keep only their own physical route,
+					// identifying item/site and transfer chip; site demand, stock
+					// and site-wide conditions stay on the primary row once.
 					row.Requested, row.StockHere, row.StockElsewhere, row.InboundTotal = 0, 0, 0, 0
 					row.Combined, row.AllocatedIncoming, row.ToBuy, row.ToMake = 0, 0, 0, 0
 					row.StockElsewhereAt, row.Inbound = nil, nil
-					row.Conditions, row.Status = nil, ""
 				}
 				rows = append(rows, row)
 			}

@@ -723,6 +723,9 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 				liveByType[edge.ProductID] += edge.Quantity
 			}
 			siteID := purchaseEdgeDestination(edge, steps)
+			if edge.Science && pricing.inventionID > 0 {
+				siteID = pricing.inventionID
+			}
 			locationID := int64(0)
 			if step, ok := steps[edge.ConsumerKey]; ok && siteID == step.Site.ID {
 				locationID = step.Site.ID
@@ -755,12 +758,16 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 	}
 	for typeID, bought := range boughtByType {
 		for _, consumer := range bought.Consumers {
+			destination := consumer.DestinationSiteID
+			if consumer.Science && pricing.inventionID > 0 {
+				destination = pricing.inventionID
+			}
 			key := purchaseDemandKey{
 				consumerKey: consumer.ConsumerKey,
-				destination: consumer.DestinationSiteID,
+				destination: destination,
 				science:     consumer.Science,
 			}
-			entry := accumDemand(typeID, key, consumer.DestinationSiteID, consumer.DestinationLocationID)
+			entry := accumDemand(typeID, key, destination, consumer.DestinationLocationID)
 			entry.hasBoughtRow = true
 			entry.boughtLive += consumer.Requested
 			entry.onHand += consumer.AllocatedHangar

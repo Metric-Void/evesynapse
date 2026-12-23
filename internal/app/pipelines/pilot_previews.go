@@ -26,11 +26,17 @@ type pilotPreview struct {
 }
 
 // pilotPreviewRow is one qualified linked pilot in the Plan Time preview.
-// Every field is an already formatted display string: Duration includes the
-// pilot's skills and the selected facility, Slots lists remaining slots by
-// activity, and Chance is the skill-adjusted invention chance when available.
+// Every display field is already formatted: Duration includes the pilot's
+// skills and the selected facility, Slots lists only free slots for the
+// activity the task uses, and Chance is the skill-adjusted invention chance
+// when available. The unexported fields keep the duration and slot ordering
+// facts the preview sorts by (shortest duration first, then most free slots).
 type pilotPreviewRow struct {
 	Name, Duration, Slots, Chance string
+	durationSeconds               int64
+	durationKnown                 bool
+	freeSlots                     int
+	slotsKnown                    bool
 }
 
 // Skill and scope identifiers used by the preview. These are CCP's stable
@@ -63,9 +69,6 @@ const (
 	pilotSlotResearch
 	pilotSlotReactions
 )
-
-// pilotSlotLabels are the lower-case activity labels shown in the preview.
-var pilotSlotLabels = [3]string{"manufacturing", "research", "reactions"}
 
 func pilotJobSlotClass(activityID int64) int {
 	switch activityID {
@@ -838,26 +841,46 @@ func pilotDurationText(seconds int64, known bool) string {
 	return inventionHumanSeconds(seconds)
 }
 
+// pilotFormatSlots shows only the remaining slots for the activity the
+// previewed task uses: manufacturing for blueprint production, reactions for
+// reaction steps, and research for invention operations.
 func pilotFormatSlots(remaining [3]int, primary int) string {
-	var order [3]int
-	if primary == pilotSlotReactions {
-		order = [3]int{pilotSlotReactions, pilotSlotManufacturing, pilotSlotResearch}
-	} else if primary == pilotSlotManufacturing {
-		order = [3]int{pilotSlotManufacturing, pilotSlotResearch, pilotSlotReactions}
-	} else {
-		order = [3]int{pilotSlotResearch, pilotSlotManufacturing, pilotSlotReactions}
+	if primary < 0 || primary > pilotSlotReactions {
+		primary = pilotSlotManufacturing
 	}
-	parts := make([]string, 0, 3)
-	for _, class := range order {
-		parts = append(parts, strconv.Itoa(remaining[class])+" "+pilotSlotLabels[class])
+	if remaining[primary] == 1 {
+		return "1 slot free"
 	}
-	return strings.Join(parts, " · ")
+	return strconv.Itoa(remaining[primary]) + " slots free"
+}
+
+// pilotSortPreviewRows orders qualified pilots by shortest duration first,
+// then by most free slots for the task. Unknown durations follow known ones
+// and unknown slot feeds follow known ones, keeping the query's name order
+// for exact ties.
+func pilotSortPreviewRows(rows []pilotPreviewRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.durationKnown != b.durationKnown {
+			return a.durationKnown
+		}
+		if a.durationKnown && a.durationSeconds != b.durationSeconds {
+			return a.durationSeconds < b.durationSeconds
+		}
+		if a.slotsKnown != b.slotsKnown {
+			return a.slotsKnown
+		}
+		if a.slotsKnown && a.freeSlots != b.freeSlots {
+			return a.freeSlots > b.freeSlots
+		}
+		return false
+	})
 }
 
 func pilotSlotsText(rec pilotScriptRecord, remaining [3]int, primary int) string {
 	text := pilotFormatSlots(remaining, primary)
 	if rec.jobsStale {
-		return "based on last snapshot: " + text
+		return "stale · " + text
 	}
 	return text
 }
@@ -927,6 +950,7 @@ func buildPilotProductionPreview(target pilotProductionTarget, projection *pipel
 			continue
 		}
 		var duration string
+		var durationSeconds int64
 		if durationKnown {
 			var factor float64
 			if activity == "reaction" {
@@ -934,26 +958,29 @@ func buildPilotProductionPreview(target pilotProductionTarget, projection *pipel
 			} else {
 				factor = pilotManufacturingFactor(rec.levels, info.requirements, attrs)
 			}
-			duration = pilotDurationText(scalePlanInventionSeconds(baseSeconds, factor), true)
+			durationSeconds = scalePlanInventionSeconds(baseSeconds, factor)
+			duration = pilotDurationText(durationSeconds, true)
 		}
 		remaining, slotsKnown := pilotRemainingSlots(rec)
-		slots := "unknown"
+		slots := "slots unknown"
+		freeSlots := 0
 		if slotsKnown {
 			primary := pilotSlotManufacturing
 			if activity == "reaction" {
 				primary = pilotSlotReactions
 			}
 			slots = pilotSlotsText(rec, remaining, primary)
-			if rec.jobsStale {
-				gaps.stale = append(gaps.stale, rec.name)
-			}
+			freeSlots = remaining[primary]
 		} else {
 			gaps.addJobs(rec)
 		}
 		preview.Pilots = append(preview.Pilots, pilotPreviewRow{
 			Name: rec.name, Duration: duration, Slots: slots,
+			durationSeconds: durationSeconds, durationKnown: durationKnown,
+			freeSlots: freeSlots, slotsKnown: slotsKnown,
 		})
 	}
+	pilotSortPreviewRows(preview.Pilots)
 	note := pilotPreviewNote(len(preview.Pilots), assessed, gaps, covered)
 	if len(preview.Pilots) > 0 && !durationKnown {
 		note += " Duration is unavailable for this step."
@@ -971,7 +998,6 @@ type pilotFeedGaps struct {
 	jobRefused    []string
 	jobScope      []string
 	jobSnapshot   []string
-	stale         []string
 }
 
 func (g *pilotFeedGaps) addSkill(rec pilotScriptRecord) {
@@ -1020,9 +1046,6 @@ func (g pilotFeedGaps) jobParts() []string {
 	}
 	if len(g.jobSnapshot) > 0 {
 		parts = append(parts, "Jobs data is unavailable for "+pilotJoinNames(g.jobSnapshot)+", so remaining slots are unknown.")
-	}
-	if len(g.stale) > 0 {
-		parts = append(parts, "Remaining slots for "+pilotJoinNames(g.stale)+" are based on the last jobs snapshot.")
 	}
 	return parts
 }
@@ -1143,7 +1166,7 @@ func pilotChancePercent(probability float64) string {
 	return strconv.FormatFloat(pct, 'f', -1, 64) + "%"
 }
 
-func pilotInventionDurationText(target pilotInventionTarget, rec pilotScriptRecord) string {
+func pilotInventionDurationText(target pilotInventionTarget, rec pilotScriptRecord) (string, int64, bool) {
 	var inventionSeconds, copySeconds int64
 	if target.hasInventionTime {
 		factor := pilotInventionTimeFactor(rec.levels)
@@ -1157,15 +1180,16 @@ func pilotInventionDurationText(target pilotInventionTarget, rec pilotScriptReco
 			copySeconds += scalePlanInventionSeconds(part, factor)
 		}
 	}
+	total := inventionSeconds + copySeconds
 	switch {
 	case inventionSeconds > 0 && copySeconds > 0:
-		return inventionHumanSeconds(inventionSeconds) + " inventing + " + inventionHumanSeconds(copySeconds) + " copying"
+		return inventionHumanSeconds(inventionSeconds) + " inventing + " + inventionHumanSeconds(copySeconds) + " copying", total, true
 	case inventionSeconds > 0:
-		return inventionHumanSeconds(inventionSeconds)
+		return inventionHumanSeconds(inventionSeconds), total, true
 	case copySeconds > 0:
-		return inventionHumanSeconds(copySeconds) + " copying"
+		return inventionHumanSeconds(copySeconds) + " copying", total, true
 	default:
-		return ""
+		return "", 0, false
 	}
 }
 
@@ -1213,21 +1237,23 @@ func buildPilotInventionPreview(target pilotInventionTarget, pilots []pilotScrip
 		} else {
 			chanceUnavailable = true
 		}
-		duration := pilotInventionDurationText(target, rec)
+		duration, durationSeconds, durationKnown := pilotInventionDurationText(target, rec)
 		remaining, slotsKnown := pilotRemainingSlots(rec)
-		slots := "unknown"
+		slots := "slots unknown"
+		freeSlots := 0
 		if slotsKnown {
 			slots = pilotSlotsText(rec, remaining, pilotSlotResearch)
-			if rec.jobsStale {
-				gaps.stale = append(gaps.stale, rec.name)
-			}
+			freeSlots = remaining[pilotSlotResearch]
 		} else {
 			gaps.addJobs(rec)
 		}
 		preview.Pilots = append(preview.Pilots, pilotPreviewRow{
 			Name: rec.name, Duration: duration, Slots: slots, Chance: chance,
+			durationSeconds: durationSeconds, durationKnown: durationKnown,
+			freeSlots: freeSlots, slotsKnown: slotsKnown,
 		})
 	}
+	pilotSortPreviewRows(preview.Pilots)
 	note := pilotPreviewNote(len(preview.Pilots), assessed, gaps, false)
 	if len(preview.Pilots) > 0 {
 		if !target.hasInventionTime && !target.hasCopyTime {
