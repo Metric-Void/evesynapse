@@ -467,6 +467,9 @@ func TestPreparationMultiSourceRowsKeepOnlyOwnTransferChip(t *testing.T) {
 	if strings.Join(second.Conditions, "|") != "Transfer 454" || second.Status != "Transfer 454" {
 		t.Fatalf("continuation row status = %q conditions=%q", second.Status, second.Conditions)
 	}
+	if !strings.Contains(second.Search, "Shortage: buy 1") || !strings.Contains(second.Search, "Transfer 454") {
+		t.Fatalf("continuation row filter terms = %q, want site-wide shortage and own route", second.Search)
+	}
 
 	raw, err := os.ReadFile("../templates/pipelines.html")
 	if err != nil {
@@ -545,5 +548,258 @@ func TestPreparationInventionInputsConsumeAtInventionSiteWithoutTransfer(t *test
 	}
 	if strings.Join(row.Conditions, "|") != "Ready" || row.Status != "Ready" {
 		t.Fatalf("invention input status = %q conditions=%q, want Ready", row.Status, row.Conditions)
+	}
+}
+
+func preparationRenderedRows(t *testing.T, html string) []string {
+	t.Helper()
+	_, body, ok := strings.Cut(html, "<tbody>")
+	if !ok {
+		t.Fatal("preparation table tbody missing")
+	}
+	body, _, ok = strings.Cut(body, "</tbody>")
+	if !ok {
+		t.Fatal("preparation table tbody unterminated")
+	}
+	var rows []string
+	for {
+		_, after, ok := strings.Cut(body, `<tr class="pipeline-preparation-row`)
+		if !ok {
+			break
+		}
+		row, rest, ok := strings.Cut(after, "</tr>")
+		if !ok {
+			t.Fatal("preparation row unterminated")
+		}
+		rows = append(rows, row)
+		body = rest
+	}
+	return rows
+}
+
+func preparationRenderedCell(t *testing.T, row, key string) string {
+	t.Helper()
+	marker := `data-pipeline-prep-cell="` + key + `"`
+	_, after, ok := strings.Cut(row, marker)
+	if !ok {
+		t.Fatalf("preparation row missing %s cell: %s", key, row)
+	}
+	_, after, ok = strings.Cut(after, ">")
+	if !ok {
+		t.Fatalf("preparation %s cell opening tag unterminated", key)
+	}
+	cell, _, ok := strings.Cut(after, "</td>")
+	if !ok {
+		t.Fatalf("preparation %s cell unterminated", key)
+	}
+	return strings.TrimSpace(cell)
+}
+
+func renderPreparationHTML(t *testing.T, prep preparationView, jobName string) string {
+	t.Helper()
+	raw, err := os.ReadFile("../templates/pipelines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
+		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
+		"geo":         func(prefix string, v int) string { return prefix },
+		"sectiontabs": func(any) template.HTML { return "" },
+	}).Parse(string(raw)))
+	v := &view{
+		View: "preparation", Revision: 4,
+		Selected:    pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: jobName, Mode: "build_new"}},
+		Preparation: prep,
+	}
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+func TestPreparationRouteRowsShowOwnSupplyKindAndFromColumn(t *testing.T) {
+	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	steps := preparationTestSteps()[:1]
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 1401, Requested: 1401, AllocatedHangar: 624, AllocatedIncoming: 777,
+			Allocated: 1401, Remaining: 0,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+				Requested: 1401, AllocatedHangar: 624, AllocatedIncoming: 777, Remaining: 0,
+			}},
+		}},
+		Reservations: []pipeline.QueueReservation{
+			{ConsumerKey: "target:1", TypeID: 1401, Quantity: 624, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 1},
+			{ConsumerKey: "target:1", TypeID: 1401, Quantity: 777, SourceKind: pipeline.Production,
+				SourceLocationID: 999, SourceSiteID: 999, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, ETA: t1,
+				Evidence: []pipeline.SupplyEvidence{{JobID: 55, InstallerID: 7, Status: "active", EndDate: t1}}},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{{
+			TypeID: 1401, LocationID: 888, Kind: pipeline.Hangar,
+			InitialQuantity: 624, UsedByJob: 624, RemainingQuantity: 0,
+		}},
+	}
+	names := map[int64]string{1401: "Auto-Integrity Preservation Seal", 587: "Rifter"}
+	locations := map[int64]string{777: "Caps", 888: "A Station", 999: "Z Factory"}
+	prep := buildPreparationView(steps, projection, names, locations)
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 {
+		t.Fatalf("preparation model = %+v", prep.Items)
+	}
+	site := prep.Items[0].Sites[0]
+	if len(site.Conditions) != 0 {
+		t.Fatalf("site-level conditions duplicated route shipments: %q", site.Conditions)
+	}
+	if site.Status != "Transfer 624 · Future shipment 777" {
+		t.Fatalf("site status = %q, want each route quantity once", site.Status)
+	}
+	if len(prep.Rows) != 2 {
+		t.Fatalf("preparation rows = %+v, want 2 source routes", prep.Rows)
+	}
+	first, second := prep.Rows[0], prep.Rows[1]
+	if first.Transfer.From != "A Station" || first.Transfer.Quantity != 624 ||
+		first.Transfer.HangarQuantity != 624 || first.Transfer.ProductionQuantity != 0 ||
+		second.Transfer.From != "Z Factory" || second.Transfer.Quantity != 777 ||
+		second.Transfer.ProductionQuantity != 777 || second.Transfer.HangarQuantity != 0 {
+		t.Fatalf("route quantities = %+v / %+v", first.Transfer, second.Transfer)
+	}
+	if !first.Primary || second.Primary {
+		t.Fatalf("route primary flags = %v / %v", first.Primary, second.Primary)
+	}
+	if got := strings.Join(first.Conditions, "|"); got != "Transfer 624" || first.Status != "Transfer 624" {
+		t.Fatalf("hangar route status = %q conditions=%q, want only its own Transfer 624", first.Status, got)
+	}
+	if got := strings.Join(second.Conditions, "|"); got != "Future shipment 777" || second.Status != "Future shipment 777" {
+		t.Fatalf("production route status = %q conditions=%q, want only its own Future shipment 777", second.Status, got)
+	}
+
+	html := renderPreparationHTML(t, prep, "Auto-Integrity Seal")
+	for _, want := range []string{
+		`data-pipeline-prep-sort-col="transfers"`,
+		`data-pipeline-prep-sort="transfers">From</button>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("preparation template missing %q", want)
+		}
+	}
+	if strings.Contains(html, ">Transfers</button>") || strings.Contains(html, "→") {
+		t.Fatal("preparation template still labels or renders the old Transfers route")
+	}
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 2 {
+		t.Fatalf("rendered preparation rows = %d, want 2", len(rows))
+	}
+	if !strings.Contains(rows[0], `data-sort-source="A Station" data-sort-destination="Caps"`) ||
+		!strings.Contains(rows[1], `data-sort-source="Z Factory" data-sort-destination="Caps"`) {
+		t.Fatalf("route sort attributes missing: %s / %s", rows[0], rows[1])
+	}
+	if got := preparationRenderedCell(t, rows[0], "transfers"); got != `<span class="pipeline-prep-origin" title="available now">A Station</span>` {
+		t.Fatalf("first From cell = %q, want origin only with timing title", got)
+	}
+	if got := preparationRenderedCell(t, rows[1], "transfers"); got != `<span class="pipeline-prep-origin" title="2026-12-21 10:00 UTC">Z Factory</span>` {
+		t.Fatalf("second From cell = %q, want origin only with ETA title", got)
+	}
+	for i, row := range rows {
+		if got := preparationRenderedCell(t, row, "site"); got != "<strong>Caps</strong>" {
+			t.Fatalf("row %d Consuming site cell = %q, want destination only", i, got)
+		}
+	}
+	if got := preparationRenderedCell(t, rows[0], "status"); got != `<span class="pipeline-badge is-transfer">Transfer 624</span>` {
+		t.Fatalf("first status cell = %q, want only Transfer 624", got)
+	}
+	if got := preparationRenderedCell(t, rows[1], "status"); got != `<span class="pipeline-badge is-inbound">Future shipment 777</span>` {
+		t.Fatalf("second status cell = %q, want only Future shipment 777", got)
+	}
+}
+
+func TestPreparationMixedRouteShowsOwnHangarAndProductionAmounts(t *testing.T) {
+	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	steps := preparationTestSteps()[:1]
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 50, AllocatedHangar: 20, AllocatedIncoming: 30,
+			Allocated: 50, Remaining: 0,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+				Requested: 50, AllocatedHangar: 20, AllocatedIncoming: 30, Remaining: 0,
+			}},
+		}},
+		Reservations: []pipeline.QueueReservation{
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 20, SourceKind: pipeline.Hangar,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, OwnerKind: "character", OwnerID: 1},
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 30, SourceKind: pipeline.Production,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, ETA: t1,
+				Evidence: []pipeline.SupplyEvidence{{JobID: 56, Status: "active", EndDate: t1}}},
+		},
+		PoolBalances: []pipeline.QueuePoolBalance{{
+			TypeID: 34, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 20, UsedByJob: 20,
+		}},
+	}
+	names := map[int64]string{34: "Tritanium", 587: "Rifter"}
+	locations := map[int64]string{777: "Factory", 888: "Station X"}
+	prep := buildPreparationView(steps, projection, names, locations)
+	if len(prep.Rows) != 1 {
+		t.Fatalf("mixed-source rows = %+v, want one physical route", prep.Rows)
+	}
+	row := prep.Rows[0]
+	if row.Transfer.Quantity != 50 || row.Transfer.HangarQuantity != 20 ||
+		row.Transfer.ProductionQuantity != 30 {
+		t.Fatalf("mixed route breakdown = %+v", row.Transfer)
+	}
+	if got := strings.Join(row.Conditions, "|"); got != "Transfer 20|Future shipment 30" ||
+		row.Status != "Transfer 20 · Future shipment 30" {
+		t.Fatalf("mixed route status = %q conditions=%q, want both own amounts once", row.Status, got)
+	}
+	html := renderPreparationHTML(t, prep, "Mixed route")
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 1 {
+		t.Fatalf("rendered mixed rows = %d, want 1", len(rows))
+	}
+	if got := preparationRenderedCell(t, rows[0], "transfers"); !strings.Contains(got, "title=") ||
+		!strings.Contains(got, "2026-12-21 10:00 UTC") || !strings.Contains(got, ">Station X<") {
+		t.Fatalf("mixed From cell = %q, want origin and ETA title", got)
+	}
+	status := preparationRenderedCell(t, rows[0], "status")
+	if status != `<span class="pipeline-badge is-transfer">Transfer 20</span> <span class="pipeline-badge is-inbound">Future shipment 30</span>` {
+		t.Fatalf("mixed status cell = %q, want Transfer 20 and Future shipment 30 only", status)
+	}
+}
+
+func TestPreparationUnknownDestinationShipmentKeepsFutureShipmentChip(t *testing.T) {
+	steps := []stepView{
+		{Step: pipeline.Step{Key: "target:1", ProductID: 587, Site: pipeline.Site{ID: 0, Name: "Unbound Site"}}, Name: "Rifter", DisplayName: "Rifter"},
+	}
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 35, Requested: 3, AllocatedIncoming: 3, Allocated: 3,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "target:1", Requested: 3, AllocatedIncoming: 3,
+			}},
+		}},
+		Reservations: []pipeline.QueueReservation{{
+			ConsumerKey: "target:1", TypeID: 35, Quantity: 3, SourceKind: pipeline.Production,
+			LocationUnknown: true, NeedsShipping: true,
+			Evidence: []pipeline.SupplyEvidence{{JobID: 57, Status: "ready"}},
+		}},
+	}
+	names := map[int64]string{587: "Rifter", 35: "Pyerite"}
+	prep := buildPreparationView(steps, projection, names, map[int64]string{})
+	if len(prep.Rows) != 1 {
+		t.Fatalf("unknown-destination rows = %+v, want one", prep.Rows)
+	}
+	row := prep.Rows[0]
+	if row.HasTransfer || row.Transfer.Quantity != 0 || !row.Unknown {
+		t.Fatalf("unknown-destination route = %+v, want no transfer", row)
+	}
+	for _, want := range []string{"Location unknown", "Future shipment 3"} {
+		if !strings.Contains(row.Status, want) {
+			t.Fatalf("unknown-destination status = %q missing %q", row.Status, want)
+		}
 	}
 }

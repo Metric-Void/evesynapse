@@ -22,16 +22,24 @@ type preparationJobView struct {
 // distinct positive reservations on that route, so a lot shared by several
 // consumers is still one shipment.
 type preparationTransferView struct {
-	TypeID     int64
-	Name       string
-	Quantity   int64
-	From, To   string
-	Timing     string
-	Conversion string
-	Detail     string
-	Status     string
-	Consumers  []string
-	Unknown    bool
+	TypeID             int64
+	Name               string
+	Quantity           int64
+	HangarQuantity     int64
+	ProductionQuantity int64
+	From, To           string
+	Timing             string
+	Conversion         string
+	Detail             string
+	Status             string
+	Consumers          []string
+	Unknown            bool
+}
+
+// Title carries route timing (including a future production ETA) without
+// showing a gray explanation line under the origin.
+func (t preparationTransferView) Title() string {
+	return strings.TrimSpace(t.Timing)
 }
 
 // preparationInboundView is allocated incoming production at one consuming
@@ -51,7 +59,8 @@ type preparationInboundView struct {
 
 // preparationSiteView is one item's demand at one consuming site, together
 // with the live stock, earlier links, inbound production, remaining buy/make
-// and concurrent transfer/shortage conditions.
+// and site-wide shortage/delivery conditions. Per-route shipment chips live on
+// each row's Transfer instead of leaking onto the primary row.
 type preparationSiteView struct {
 	SiteID, LocationID                                                      int64
 	SiteName                                                                string
@@ -501,6 +510,11 @@ func preparationAddTransfer(site *preparationSiteBuild, itemName string,
 		site.transferOrder = append(site.transferOrder, key)
 	}
 	transfer.view.Quantity += r.Quantity
+	if r.SourceKind == pipeline.Hangar {
+		transfer.view.HangarQuantity += r.Quantity
+	} else {
+		transfer.view.ProductionQuantity += r.Quantity
+	}
 	if strings.TrimSpace(consumer) != "" {
 		transfer.consumers[consumer] = true
 	}
@@ -840,13 +854,18 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 			})
 			site.view.StockElsewhereAt = elsewhere
 
-			conditions := make([]string, 0, len(site.view.Conditions)+len(site.view.Transfers)+len(site.view.Inbound)+3)
+			// Site-level conditions never include a per-route shipment chip:
+			// that quantity is shown only on the route row itself. A pending
+			// production output that needs shipping (Transfer && !Unknown) has a
+			// transfer route by construction, so skip its Future shipment here;
+			// future deliveries, shortages and unknown-destination shipments stay.
+			siteConditions := make([]string, 0, len(site.view.Inbound)+5)
 			seenConditions := map[string]bool{}
-			addCondition := func(condition string) {
-				preparationAddCondition(&conditions, seenConditions, condition)
+			addSiteCondition := func(condition string) {
+				preparationAddCondition(&siteConditions, seenConditions, condition)
 			}
 			if site.view.Unknown {
-				addCondition("Location unknown")
+				addSiteCondition("Location unknown")
 			}
 			if len(site.unknownProduction) > 0 {
 				names := make([]string, 0, len(site.unknownProduction))
@@ -856,35 +875,48 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 				sort.Strings(names)
 				for _, name := range names {
 					if strings.TrimSpace(name) != "" {
-						addCondition("Production location unknown for " + name)
+						addSiteCondition("Production location unknown for " + name)
 					} else {
-						addCondition("Production location unknown")
+						addSiteCondition("Production location unknown")
 					}
 				}
 			}
 			if site.view.ToBuy > 0 {
-				addCondition(fmt.Sprintf("Shortage: buy %d", site.view.ToBuy))
+				addSiteCondition(fmt.Sprintf("Shortage: buy %d", site.view.ToBuy))
 			}
 			if site.view.ToMake > 0 {
-				addCondition(fmt.Sprintf("Shortage: make %d", site.view.ToMake))
+				addSiteCondition(fmt.Sprintf("Shortage: make %d", site.view.ToMake))
 			}
 			for _, inbound := range site.view.Inbound {
+				if inbound.Transfer && !inbound.Unknown {
+					continue
+				}
 				if inbound.Reason == "future shipment" {
-					addCondition(fmt.Sprintf("Future shipment %d", inbound.Quantity))
+					addSiteCondition(fmt.Sprintf("Future shipment %d", inbound.Quantity))
 				} else {
-					addCondition(fmt.Sprintf("Future delivery %d", inbound.Quantity))
+					addSiteCondition(fmt.Sprintf("Future delivery %d", inbound.Quantity))
 				}
 			}
 			if site.view.AllocatedIncoming > 0 && len(site.view.Inbound) == 0 {
-				addCondition(fmt.Sprintf("Future delivery %d", site.view.AllocatedIncoming))
+				addSiteCondition(fmt.Sprintf("Future delivery %d", site.view.AllocatedIncoming))
+			}
+			if len(siteConditions) == 0 && len(site.view.Transfers) == 0 &&
+				site.view.Requested > 0 && site.view.Remaining == 0 {
+				addSiteCondition("Ready")
+			}
+			// site.view.Conditions keeps site-wide chips for row building; the
+			// aggregate Status also names each route's own supply kind and amount.
+			site.view.Conditions = siteConditions
+			conditions := make([]string, 0, len(siteConditions)+len(site.view.Transfers))
+			seenAll := map[string]bool{}
+			for _, condition := range siteConditions {
+				preparationAddCondition(&conditions, seenAll, condition)
 			}
 			for _, transfer := range site.view.Transfers {
-				addCondition(preparationTransferCondition(transfer.Quantity))
+				for _, condition := range preparationTransferConditions(transfer) {
+					preparationAddCondition(&conditions, seenAll, condition)
+				}
 			}
-			if len(conditions) == 0 && site.view.Requested > 0 && site.view.Remaining == 0 {
-				addCondition("Ready")
-			}
-			site.view.Conditions = conditions
 			site.view.Status = strings.Join(conditions, " · ")
 
 			sites = append(sites, site.view)
@@ -975,6 +1007,25 @@ func preparationTransferCondition(quantity int64) string {
 	return fmt.Sprintf("Transfer %d", quantity)
 }
 
+// preparationTransferConditions names only the supply kinds actually on this
+// route: stored hangar stock is a Transfer, pending production output that
+// still needs shipping is a Future shipment. A route that mixes both shows both
+// of its own amounts instead of repeating the grouped total or another route's
+// site-level chip.
+func preparationTransferConditions(transfer preparationTransferView) []string {
+	var conditions []string
+	if transfer.HangarQuantity > 0 {
+		conditions = append(conditions, preparationTransferCondition(transfer.HangarQuantity))
+	}
+	if transfer.ProductionQuantity > 0 {
+		conditions = append(conditions, fmt.Sprintf("Future shipment %d", transfer.ProductionQuantity))
+	}
+	if len(conditions) == 0 && transfer.Quantity > 0 {
+		conditions = append(conditions, preparationTransferCondition(transfer.Quantity))
+	}
+	return conditions
+}
+
 func preparationIsTransferCondition(condition string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(condition)), "transfer")
 }
@@ -1054,30 +1105,31 @@ func preparationRowViews(items []preparationItemView) []preparationRowView {
 				rows = append(rows, row)
 				continue
 			}
-			nonTransferConditions := make([]string, 0, len(site.Conditions))
-			for _, condition := range site.Conditions {
-				if !preparationIsTransferCondition(condition) {
-					nonTransferConditions = append(nonTransferConditions, condition)
-				}
-			}
 			for index, transfer := range transfers {
 				row := base
 				row.Primary = index == 0
 				row.HasTransfer = true
 				row.Transfer = transfer
-				// Keep site-wide filter terms on every route before trimming display fields.
-				row.Search = preparationRowSearchText(row)
-				// Each source route carries only its own transfer chip; site-wide
+				// Each source route carries only its own supply-kind chips; site-wide
 				// conditions stay on the primary row so multi-source quantities
 				// are never grouped onto one line.
-				row.Conditions = make([]string, 0, len(nonTransferConditions)+1)
+				ownConditions := preparationTransferConditions(transfer)
+				row.Conditions = make([]string, 0, len(site.Conditions)+len(ownConditions))
+				seenConditions := map[string]bool{}
 				if row.Primary {
-					row.Conditions = append(row.Conditions, nonTransferConditions...)
+					for _, condition := range site.Conditions {
+						preparationAddCondition(&row.Conditions, seenConditions, condition)
+					}
 				}
-				if transfer.Quantity > 0 {
-					row.Conditions = append(row.Conditions, preparationTransferCondition(transfer.Quantity))
+				for _, condition := range ownConditions {
+					preparationAddCondition(&row.Conditions, seenConditions, condition)
 				}
 				row.Status = strings.Join(row.Conditions, " · ")
+				// Every route keeps the site-wide filter terms (and its own
+				// supply-kind chips) before continuation rows trim display fields.
+				searchRow := row
+				searchRow.Conditions = append(append([]string(nil), site.Conditions...), ownConditions...)
+				row.Search = preparationRowSearchText(searchRow)
 				if !row.Primary {
 					// Continuation route rows keep only their own physical route,
 					// identifying item/site and transfer chip; site demand, stock

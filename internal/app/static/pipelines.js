@@ -402,13 +402,19 @@
 
   // --- Production queue ordering --------------------------------
   // Queued cards reorder by dragging the card (links included, action
-  // buttons excluded) or through the grip on touch screens. The server
-  // takes the dragged job's final 1-based position among all queued jobs,
-  // so a filtered list keeps hidden jobs in place. Alt+ArrowUp/Down and
-  // Alt+Home/End move a focused card the same way. Saved plans stay
-  // unordered. Moves/deletes ask before discarding staged choices.
+  // buttons excluded) or through the grip on touch screens. A mouse or
+  // pen press must move vertically past the threshold first. Disarm
+  // native dragging during the press so jitter doesn't swallow clicks. The
+  // server takes the dragged job's final 1-based position among all
+  // queued jobs, so a filtered list keeps hidden jobs in place.
+  // Alt+ArrowUp/Down and Alt+Home/End move a focused card the same way.
+  // Saved plans stay unordered. Moves/deletes ask before discarding
+  // staged choices.
+  var QUEUE_DRAG_THRESHOLD = 6;
   var queueDrag = null;
   var queuePress = null;
+  var queueSuppressClick = false;
+  var queueClickTimer = 0;
   var queueScrollTimer = 0;
   var queueScrollDir = 0;
 
@@ -542,15 +548,42 @@
     placement.ref.classList.add(placement.after ? "is-drop-after" : "is-drop-before");
   }
 
+  function queueDragBlocked(target) {
+    if (!target || !target.closest) return true;
+    if (target.closest(".pipeline-job-actions") ||
+        target.closest("input, select, textarea")) return true;
+    return !!(target.closest("button") && !target.closest("[data-pipeline-queue-grip]"));
+  }
+
+  function restoreQueueCardDraggable(card) {
+    if (!card || !card.setAttribute) return;
+    if (card.closest && card.closest(".pipeline-queue-jobs")) card.setAttribute("draggable", "true");
+  }
+
+  function suppressQueueClick() {
+    queueSuppressClick = true;
+    if (queueClickTimer) {
+      clearTimeout(queueClickTimer);
+      queueClickTimer = 0;
+    }
+    if (typeof setTimeout !== "function") return;
+    queueClickTimer = setTimeout(function () {
+      queueClickTimer = 0;
+      queueSuppressClick = false;
+    }, 0);
+  }
+
   function cleanupQueueDrag() {
     stopQueueAutoScroll();
     if (queueDrag) {
       clearQueueDropIndicators(queueDrag.list);
       if (queueDrag.card && queueDrag.card.classList) queueDrag.card.classList.remove("is-dragging");
+      restoreQueueCardDraggable(queueDrag.card);
       queueDrag = null;
     }
     if (queuePress) {
       if (queuePress.card && queuePress.card.classList) queuePress.card.classList.remove("is-dragging");
+      restoreQueueCardDraggable(queuePress.card);
       queuePress = null;
     }
   }
@@ -632,9 +665,7 @@
     if (!target || !target.closest) return;
     var card = target.closest("[data-pipeline-queue-item]");
     if (!card) return;
-    if (target.closest(".pipeline-job-actions") ||
-        target.closest("input, select, textarea") ||
-        (target.closest("button") && !target.closest("[data-pipeline-queue-grip]"))) {
+    if (queueDragBlocked(target)) {
       if (event.preventDefault) event.preventDefault();
       return;
     }
@@ -684,34 +715,59 @@
   });
 
   document.addEventListener("pointerdown", function (event) {
-    if (!event || event.pointerType !== "touch") return;
+    if (!event || !event.target || !event.target.closest) return;
+    if (event.button !== undefined && event.button !== 0) return;
     var target = event.target;
-    if (!target || !target.closest) return;
-    var grip = target.closest("[data-pipeline-queue-grip]");
-    if (!grip) return;
-    var card = grip.closest("[data-pipeline-queue-item]");
+    var card = target.closest("[data-pipeline-queue-item]");
     if (!card) return;
+    if (queueDrag) return;
     var list = card.closest(".pipeline-queue-jobs");
     if (!list) return;
-    queuePress = { pointerId: event.pointerId, card: card, list: list, startY: event.clientY };
+    if (queuePress) {
+      restoreQueueCardDraggable(queuePress.card);
+      queuePress = null;
+    }
+    queueSuppressClick = false;
+    if (queueClickTimer) {
+      clearTimeout(queueClickTimer);
+      queueClickTimer = 0;
+    }
+    var touch = event.pointerType === "touch";
+    var grip = target.closest("[data-pipeline-queue-grip]");
+    var eligible = touch ? !!grip : !queueDragBlocked(target);
+    card.setAttribute("draggable", "false");
+    queuePress = {
+      pointerId: event.pointerId, card: card, list: list,
+      startY: Number(event.clientY) || 0,
+      eligible: eligible,
+    };
   });
 
   document.addEventListener("pointermove", function (event) {
-    if (queueDrag && queueDrag.kind === "touch" && event.pointerId === queueDrag.pointerId) {
+    if (!event) return;
+    // A mouse release outside the window can bypass document.pointerup.
+    if (event.pointerType === "mouse" && event.buttons === 0 &&
+        ((queuePress && event.pointerId === queuePress.pointerId) ||
+         (queueDrag && queueDrag.kind === "pointer" && event.pointerId === queueDrag.pointerId))) {
+      cleanupQueueDrag();
+      return;
+    }
+    if (queueDrag && queueDrag.kind === "pointer" && event.pointerId === queueDrag.pointerId) {
       if (event.preventDefault) event.preventDefault();
       updateQueueDrag(event.clientY);
       setQueueAutoScroll(event.clientY);
       return;
     }
     if (!queuePress || event.pointerId !== queuePress.pointerId) return;
-    var y = event.clientY;
-    if (Math.abs(y - queuePress.startY) < 4) return;
+    if (!queuePress.eligible) return;
+    var y = Number(event.clientY) || 0;
+    if (Math.abs(y - queuePress.startY) < QUEUE_DRAG_THRESHOLD) return;
     var press = queuePress;
     queuePress = null;
     var list = press.list;
     var card = press.card;
     var items = queuedCards(list);
-    queueDrag = { kind: "touch", pointerId: press.pointerId, card: card, list: list, originalIndex: items.indexOf(card), placement: null };
+    queueDrag = { kind: "pointer", pointerId: press.pointerId, card: card, list: list, originalIndex: items.indexOf(card), placement: null };
     card.classList.add("is-dragging");
     if (event.preventDefault) event.preventDefault();
     updateQueueDrag(y);
@@ -719,17 +775,39 @@
   });
 
   function endQueuePointer(event, submit) {
-    if (queueDrag && queueDrag.kind === "touch" && event.pointerId === queueDrag.pointerId) {
+    if (!event) return;
+    if (queueDrag && queueDrag.kind === "pointer" && event.pointerId === queueDrag.pointerId) {
       if (event.preventDefault) event.preventDefault();
-      if (submit) finishQueueDrag(true);
-      else cleanupQueueDrag();
+      if (submit) {
+        suppressQueueClick();
+        finishQueueDrag(event.pointerType !== "mouse" || nodeInQueueList(event.target, queueDrag.list));
+      } else {
+        cleanupQueueDrag();
+      }
       return;
     }
-    if (queuePress && event.pointerId === queuePress.pointerId) queuePress = null;
+    if (queuePress && event.pointerId === queuePress.pointerId) {
+      restoreQueueCardDraggable(queuePress.card);
+      queuePress = null;
+    }
   }
 
   document.addEventListener("pointerup", function (event) { endQueuePointer(event, true); });
   document.addEventListener("pointercancel", function (event) { endQueuePointer(event, false); });
+
+  // A drag that ends over a link can still produce a click; swallow that
+  // one click so releasing a reorder never opens the job by accident.
+  document.addEventListener("click", function (event) {
+    if (!queueSuppressClick) return;
+    queueSuppressClick = false;
+    if (queueClickTimer) {
+      clearTimeout(queueClickTimer);
+      queueClickTimer = 0;
+    }
+    if (event.preventDefault) event.preventDefault();
+    if (event.stopPropagation) event.stopPropagation();
+    if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+  }, true);
 
   document.addEventListener("keydown", function (event) {
     if (!event || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

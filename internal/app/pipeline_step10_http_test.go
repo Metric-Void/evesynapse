@@ -1066,11 +1066,24 @@ func step10PrepTransferRows(t *testing.T, body string) []step10PrepSiteRow {
 	t.Helper()
 	var out []step10PrepSiteRow
 	for _, row := range step10PrepSiteRows(t, body) {
-		if strings.Contains(step10PrepSiteValue(t, row, "Transfers"), "→") {
+		if step10PrepSiteValue(t, row, "From") != "—" {
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+func step10CheckTransfer(t *testing.T, row step10PrepSiteRow, quantity int64) {
+	t.Helper()
+	if got := step10PrepSiteValue(t, row, "From"); got != step10StationBName {
+		t.Fatalf("Preparation source = %q, want only %q", got, step10StationBName)
+	}
+	if got := step10PrepSiteValue(t, row, "Consuming site"); got != step10StationAName {
+		t.Fatalf("Preparation destination = %q, want only %q", got, step10StationAName)
+	}
+	if got := step10PrepSiteValue(t, row, "Status"); !strings.Contains(got, fmt.Sprintf("Transfer %d", quantity)) {
+		t.Fatalf("Preparation status = %q, want transfer quantity %d", got, quantity)
+	}
 }
 
 func step10PrepFutureRows(t *testing.T, body string) []step10PrepSiteRow {
@@ -1299,12 +1312,7 @@ func step10CheckBuyState(t *testing.T, app *Application, cookie *http.Cookie, us
 	if !strings.Contains(t2.Item, "Step10 Raw Metal") {
 		t.Fatalf("buy Preparation job2 transfer item = %q", t2.Item)
 	}
-	transfer2 := step10PrepSiteValue(t, t2, "Transfers")
-	for _, want := range []string{"49", step10StationBName, step10StationAName, "Step10 Intermediate Part"} {
-		if !strings.Contains(transfer2, want) {
-			t.Fatalf("buy Preparation job2 transfer = %q missing %q", transfer2, want)
-		}
-	}
+	step10CheckTransfer(t, t2, 49)
 	if future := step10PrepFutureRows(t, prep2); len(future) != 0 {
 		t.Fatalf("buy Preparation job2 future = %v, want none", future)
 	}
@@ -1481,12 +1489,7 @@ func step10CheckMakeState(t *testing.T, app *Application, cookie *http.Cookie, u
 	if !strings.Contains(t1.Item, "Step10 Raw Metal") {
 		t.Fatalf("make Preparation job1 transfer item = %q", t1.Item)
 	}
-	transfer1 := step10PrepSiteValue(t, t1, "Transfers")
-	for _, want := range []string{"49", step10StationBName, step10StationAName, "Step10 Intermediate Part"} {
-		if !strings.Contains(transfer1, want) {
-			t.Fatalf("make Preparation job1 transfer = %q missing %q", transfer1, want)
-		}
-	}
+	step10CheckTransfer(t, t1, 49)
 	future1 := step10PrepFutureRows(t, prep1)
 	if len(future1) != 1 {
 		t.Fatalf("make Preparation job1 future = %v", future1)

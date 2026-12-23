@@ -1139,7 +1139,7 @@ function buildPage(doc, opts) {
     });
   } else if (opts.view === "preparation") {
     const columns = [
-      ["item", "Item"], ["transfers", "Transfers"], ["site", "Consuming site"],
+      ["item", "Item"], ["transfers", "From"], ["site", "Consuming site"],
       ["needed", "Needed"], ["stockhere", "Stock here"], ["stockelsewhere", "Stock elsewhere / inbound"],
       ["tobuy", "To buy"], ["tomake", "To make"], ["status", "Status"],
     ];
@@ -3454,7 +3454,7 @@ function clickPrepHeader(env, key) {
   dispatch(button, "click");
 }
 
-test("Preparation Transfers sort by canonical source then destination, group shared routes and keep no-transfer rows last", function () {
+test("Preparation From sorts by canonical source then destination, groups shared routes and keeps no-transfer rows last", function () {
   const env = install({ view: "preparation" });
   assert.deepEqual(prepOrder(env), [
     "Tritanium|30 Station X → Factory",
@@ -3501,7 +3501,7 @@ test("Preparation every header sorts, numeric columns use raw values and continu
   const env = install({ view: "preparation" });
   assert.deepEqual(Object.keys(env.prepHeaders),
     ["item", "transfers", "site", "needed", "stockhere", "stockelsewhere", "tobuy", "tomake", "status"],
-    "every table column has a sort header with Transfers beside Item");
+    "every table column has a sort header with From beside Item");
 
   clickPrepHeader(env, "needed");
   assert.deepEqual(prepOrder(env), [
@@ -3582,14 +3582,14 @@ test("Preparation is one compact table with mobile-reachable sort headers and th
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   const start = template.indexOf('id="pipeline-preparation"');
   const prep = template.slice(start, template.indexOf("</section>", start));
-  for (const heading of ["Item", "Transfers", "Consuming site", "Needed", "Stock here", "Stock elsewhere / inbound", "To buy", "To make", "Status"]) {
+  for (const heading of ["Item", "From", "Consuming site", "Needed", "Stock here", "Stock elsewhere / inbound", "To buy", "To make", "Status"]) {
     assert.ok(prep.includes(">" + heading + "</button>"), "Preparation renders the " + heading + " header button");
   }
   const itemAt = prep.indexOf('data-pipeline-prep-sort-col="item"');
   const transfersAt = prep.indexOf('data-pipeline-prep-sort-col="transfers"');
   const siteAt = prep.indexOf('data-pipeline-prep-sort-col="site"');
   assert.ok(itemAt >= 0 && transfersAt > itemAt && siteAt > transfersAt,
-    "Transfers sits immediately after Item so both are visible together");
+    "From sits immediately after Item so both are visible together");
   assert.equal((prep.match(/data-pipeline-prep-cell="transfers"/g) || []).length, 1,
     "a row renders one physical route cell with no duplicated source or destination");
   assert.equal((prep.match(/data-pipeline-prep-cell="item"/g) || []).length, 1,
@@ -4949,6 +4949,75 @@ test("action buttons do not start a drag and dropping in place posts nothing", f
   dispatch(second, "drop", { clientY: 20 });
   assert.equal(reorderForms(env).length, 0, "a no-op drop does not post");
   assert.equal(first.classList.contains("is-dragging"), false);
+});
+
+test("a jittery mouse click on a queued card link is not mistaken for a drag", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+
+  dispatch(first._link, "pointerdown", { pointerType: "mouse", pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+  assert.equal(first.getAttribute("draggable"), "false", "native drag is disarmed during the press");
+  const moved = dispatch(first._link, "pointermove", { pointerType: "mouse", pointerId: 1, clientX: 17, clientY: 14 });
+  assert.equal(moved.defaultPrevented, false, "a click's jitter does not start a drag");
+  assert.equal(first.classList.contains("is-dragging"), false);
+  assert.equal(second.classList.contains("is-drop-after"), false);
+  dispatch(first._link, "pointerup", { pointerType: "mouse", pointerId: 1, clientX: 11, clientY: 14 });
+  assert.equal(first.getAttribute("draggable"), "true", "the card is draggable again after the press");
+
+  const click = dispatch(first._link, "click", {});
+  assert.equal(click.defaultPrevented, false, "the link click is left alone");
+  assert.equal(reorderForms(env).length, 0, "a click posts no reorder");
+});
+
+test("a mouse drag past the threshold reorders from a card link and swallows its trailing click", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+
+  dispatch(first._link, "pointerdown", { pointerType: "mouse", pointerId: 2, button: 0, clientX: 10, clientY: 10 });
+  const started = dispatch(first._link, "pointermove", { pointerType: "mouse", pointerId: 2, clientX: 10, clientY: 20 });
+  assert.equal(started.defaultPrevented, true, "a real drag takes over the pointer");
+  assert.equal(first.classList.contains("is-dragging"), true);
+  dispatch(first._link, "pointermove", { pointerType: "mouse", pointerId: 2, clientX: 10, clientY: 80 });
+  assert.equal(second.classList.contains("is-drop-after"), true, "the drop target shows below the second card");
+  dispatch(first._link, "pointerup", { pointerType: "mouse", pointerId: 2, clientX: 10, clientY: 80 });
+
+  const forms = reorderForms(env);
+  assert.equal(forms.length, 1);
+  assert.equal(inputValue(forms[0], "job_id"), "1");
+  assert.equal(inputValue(forms[0], "position"), "2");
+  assert.equal(first.getAttribute("draggable"), "true");
+  assert.equal(first.classList.contains("is-dragging"), false);
+
+  const click = dispatch(first._link, "click", {});
+  assert.equal(click.defaultPrevented, true, "releasing a drag over the link does not navigate");
+});
+
+test("a mouse drag released outside the queue does not reorder", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+  dispatch(first._link, "pointerdown", { pointerType: "mouse", pointerId: 1, clientY: 10 });
+  dispatch(second._link, "pointermove", { pointerType: "mouse", pointerId: 1, buttons: 1, clientY: 80 });
+  assert.ok(second.classList.contains("is-drop-after"));
+  dispatch(env.list.parentNode, "pointerup", { pointerType: "mouse", pointerId: 1, clientY: 80 });
+  assert.equal(reorderForms(env).length, 0);
+  assert.equal(first.classList.contains("is-dragging"), false);
+});
+
+test("queue action controls do not begin a pointer drag", function () {
+  const env = install({ queue: ["Fleet hulls", "Capital parts"] });
+  const [first, second] = env.list.children;
+  setQueueRects([first, second], [0, 50]);
+
+  dispatch(first._moveButton, "pointerdown", { pointerType: "mouse", pointerId: 3, button: 0, clientX: 10, clientY: 10 });
+  dispatch(first._moveButton, "pointermove", { pointerType: "mouse", pointerId: 3, clientX: 10, clientY: 80 });
+  assert.equal(first.classList.contains("is-dragging"), false);
+  assert.equal(second.classList.contains("is-drop-after"), false);
+  dispatch(first._moveButton, "pointerup", { pointerType: "mouse", pointerId: 3, clientX: 10, clientY: 80 });
+  assert.equal(reorderForms(env).length, 0);
+  assert.equal(first.getAttribute("draggable"), "true", "an action press restores the card afterwards");
 });
 
 test("Alt+arrows and Alt+Home/End move a focused queued card", function () {

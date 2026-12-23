@@ -755,22 +755,11 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	if got := step10PrepSiteValue(t, rawRow, "To make"); got != "—" {
 		t.Fatalf("raw Preparation to make = %q, want no make need", got)
 	}
-	rawTransfer := step10PrepSiteValue(t, rawRow, "Transfers")
-	for _, want := range []string{fmt.Sprint(step11RawStockRemote), step10StationBName, step10StationAName, "Shared Test Module", "pending", "available now"} {
-		if !strings.Contains(rawTransfer, want) {
-			t.Fatalf("raw Preparation transfer = %q missing %q", rawTransfer, want)
-		}
-	}
-	for _, unwanted := range []string{"1,980", fmt.Sprint(rawRemaining), fmt.Sprint(step11RawIncoming)} {
-		if strings.Contains(rawTransfer, unwanted) {
-			t.Fatalf("raw Preparation transfer %q repeated demand/inbound %q", rawTransfer, unwanted)
-		}
-	}
+	step10CheckTransfer(t, rawRow, step11RawStockRemote)
 	rawStatus := step10PrepSiteValue(t, rawRow, "Status")
 	for _, want := range []string{
 		fmt.Sprintf("Shortage: buy %d", rawRemaining),
 		fmt.Sprintf("Future delivery %d", step11RawIncoming),
-		fmt.Sprintf("Transfer %d", step11RawStockRemote),
 	} {
 		if !strings.Contains(rawStatus, want) {
 			t.Fatalf("raw Preparation status = %q missing %q", rawStatus, want)
@@ -804,22 +793,11 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 			t.Fatalf("shared Preparation elsewhere/inbound = %q missing %q", sharedElsewhereInbound, want)
 		}
 	}
-	sharedTransfer := step10PrepSiteValue(t, sharedRow, "Transfers")
-	for _, want := range []string{fmt.Sprint(step11SharedStock), step10StationBName, step10StationAName} {
-		if !strings.Contains(sharedTransfer, want) {
-			t.Fatalf("shared Preparation transfer = %q missing %q", sharedTransfer, want)
-		}
-	}
-	for _, unwanted := range []string{"33", fmt.Sprint(sharedLiveRemaining), fmt.Sprint(step11SharedIncoming)} {
-		if strings.Contains(sharedTransfer, unwanted) {
-			t.Fatalf("shared Preparation transfer %q repeated demand/inbound %q", sharedTransfer, unwanted)
-		}
-	}
+	step10CheckTransfer(t, sharedRow, step11SharedStock)
 	sharedStatus := step10PrepSiteValue(t, sharedRow, "Status")
 	for _, want := range []string{
 		fmt.Sprintf("Shortage: make %d", sharedLiveRemaining),
 		fmt.Sprintf("Future delivery %d", step11SharedIncoming),
-		fmt.Sprintf("Transfer %d", step11SharedStock),
 	} {
 		if !strings.Contains(sharedStatus, want) {
 			t.Fatalf("shared Preparation status = %q missing %q", sharedStatus, want)
