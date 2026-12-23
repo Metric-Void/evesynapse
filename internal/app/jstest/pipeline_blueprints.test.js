@@ -661,6 +661,7 @@ test("a group default can be staged without any search request and carries NewTo
   assert.equal(advanced.disabled, true);
   assert.equal(stripe(env.doc).hidden, false);
   assert.equal(row.getAttribute("data-bp-dirty"), "1");
+  assert.equal(row.querySelector(".itm-icon"), null, "group defaults never show a type icon");
   const sites = row.querySelector('[data-bp-field="facility"]').querySelectorAll("option").map((o) => o.value);
   assert.deepEqual(sites, ["", "701", "702"], "a reaction group offers reaction sites only");
   assert.equal(row.querySelector('[data-bp-field="origin"]').tagName, "INPUT");
@@ -725,6 +726,18 @@ test("search stages several additions without reloading and groups by kind", asy
 
   const headings = f.results.querySelectorAll(".bp-match-head").map((el) => el.textContent);
   assert.deepEqual(headings, ["Blueprints", "Reaction formulas"]);
+  const matchRows = f.results.querySelectorAll(".bp-match");
+  assert.equal(matchRows.length, 4);
+  const matchIcons = matchRows.map((row) => row.querySelector(".itm-icon"));
+  assert.ok(matchIcons.every(Boolean), "each search result carries a blueprint or formula icon");
+  assert.equal(matchIcons[0].getAttribute("src"), "https://images.evetech.net/types/691/bp?size=64");
+  assert.equal(matchIcons[1].getAttribute("src"), "https://images.evetech.net/types/692/bp?size=64");
+  assert.equal(matchIcons[2].getAttribute("src"), "https://images.evetech.net/types/91002/bp?size=64",
+    "a reaction formula uses its formula type ID, not the product ID");
+  assert.equal(matchIcons[3].getAttribute("src"), "https://images.evetech.net/types/91003/bp?size=64");
+  assert.equal(matchIcons[0].getAttribute("data-fallback-src"), "/static/img/item.svg");
+  assert.equal(matchIcons.some((icon) => /\/types\/(587|588|92002|92003)\//.test(icon.getAttribute("src"))), false,
+    "search result icons never use the product type ID");
   const buttons = f.results.querySelectorAll("[data-bp-add-match]");
   assert.equal(buttons.length, 4);
   const [rifterAdd, ruptureAdd, reactionAdd, savedAdd] = buttons;
@@ -745,6 +758,10 @@ test("search stages several additions without reloading and groups by kind", asy
   assert.equal(blueprintRow.getAttribute("data-bp-saved"), "0");
   assert.equal(blueprintRow.getAttribute("data-bp-kind"), "blueprint");
   assert.equal(blueprintRow.getAttribute("data-bp-recipe-id"), "691");
+  const blueprintIcon = blueprintRow.querySelector(".itm-icon");
+  assert.ok(blueprintIcon, "a staged blueprint row carries its blueprint icon");
+  assert.equal(blueprintIcon.getAttribute("src"), "https://images.evetech.net/types/691/bp?size=64");
+  assert.equal(blueprintIcon.getAttribute("data-fallback-src"), "/static/img/item.svg");
   assert.equal(blueprintRow.querySelector('[data-bp-field="settings_token"]').value, "search-new-token");
   const origin = blueprintRow.querySelector('[data-bp-field="origin"]');
   assert.equal(origin.tagName, "SELECT");
@@ -756,6 +773,9 @@ test("search stages several additions without reloading and groups by kind", asy
 
   // Reaction match row: fixed ME/TE and no invention fields.
   assert.equal(reactionRow.getAttribute("data-bp-kind"), "reaction");
+  const reactionIcon = reactionRow.querySelector(".itm-icon");
+  assert.ok(reactionIcon, "a staged reaction formula row carries its formula icon");
+  assert.equal(reactionIcon.getAttribute("src"), "https://images.evetech.net/types/91002/bp?size=64");
   assert.equal(reactionRow.querySelector('[data-bp-field="me"]').value, "0");
   assert.equal(reactionRow.querySelector('[data-bp-field="te"]').value, "0");
   assert.equal(reactionRow.querySelector('[data-bp-field="me"]').type, "hidden");
@@ -1041,4 +1061,26 @@ test("the template is a real page form with base-sheet and base-script wiring", 
   assert.equal(tpl.includes("<link rel=\"stylesheet\""), false, "the page sheet is gated in base.html");
   assert.match(base, /NavPage "pipeline_blueprints\.html".*pipeline_blueprints\.css/);
   assert.match(base, /NavPage "pipeline_blueprints\.html".*pipeline_blueprints\.js/);
+});
+
+test("staged blueprint additions keep blueprint icons and reject missing type IDs", async function () {
+  const payload = {
+    query: "edge",
+    new_token: "search-new-token",
+    matches: [
+      { recipe_id: "0", kind: "blueprint", product_id: 1, product_name: "Broken", recipe_name: "Broken Blueprint", inventable: false, origins: [], saved: false, token: "search-new-token" },
+      { recipe_id: 691, kind: "blueprint", product_id: 587, product_name: "Rifter", recipe_name: "Rifter Blueprint", inventable: false, origins: [], saved: false, token: "search-new-token" },
+    ],
+  };
+  const env = install({ empty: true, fetch: function () { return response(payload); } });
+  const f = env.fixture;
+  f.searchInput.value = "edge";
+  dispatch(f.searchForm, "submit");
+  await settle();
+  const matchRows = f.results.querySelectorAll(".bp-match");
+  assert.equal(matchRows[0].querySelector(".itm-icon"), null, "an invalid recipe ID never gets a type 0 icon");
+  click(f.results.querySelectorAll("[data-bp-add-match]")[1]);
+  const row = rows(f.root)[0];
+  assert.equal(row.querySelector(".itm-icon").getAttribute("src"), "https://images.evetech.net/types/691/bp?size=64");
+  assert.equal(row.querySelector(".itm-icon").getAttribute("data-fallback-src"), "/static/img/item.svg");
 });

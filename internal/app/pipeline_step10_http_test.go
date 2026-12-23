@@ -675,56 +675,52 @@ func step10WantNotContains(t *testing.T, label, text string, unwanted ...string)
 }
 
 type step10PurchaseItem struct {
-	TypeID int64
-	Name   string
-	Values map[string]string
-}
-
-func step10PurchaseHeaders(t *testing.T, panel string) []string {
-	t.Helper()
-	_, head, ok := strings.Cut(panel, `class="pipeline-purchase-head"`)
-	if !ok {
-		return nil
-	}
-	end := strings.Index(head, "</div>")
-	if end < 0 {
-		t.Fatal("unterminated Purchase header row")
-	}
-	head = head[:end]
-	var labels []string
-	rest := head
-	for {
-		_, after, ok := strings.Cut(rest, "<span")
-		if !ok {
-			return labels
-		}
-		_, content, ok := strings.Cut(after, ">")
-		if !ok {
-			return labels
-		}
-		label, tail, ok := strings.Cut(content, "</span>")
-		if !ok {
-			return labels
-		}
-		rest = tail
-		labels = append(labels, strings.TrimSpace(step3Text(label)))
-	}
-}
-
-func step10PurchaseRowSpans(t *testing.T, summary string) []string {
-	t.Helper()
-	pattern := regexp.MustCompile(`(?s)<span (?:class="pipeline-purchase-num[^"]*"|data-pipeline-purchase-cell="age")[^>]*>(.*?)</span>`)
-	matches := pattern.FindAllStringSubmatch(summary, -1)
-	out := make([]string, 0, len(matches))
-	for _, match := range matches {
-		out = append(out, strings.TrimSpace(step3Text(match[1])))
-	}
-	return out
+	TypeID  int64
+	Name    string
+	Values  map[string]string
+	RowHTML string
 }
 
 var step10PurchaseCellAttrs = []string{
-	"item", "gross", "onhand", "incoming", "net",
-	"unit", "total", "remaining", "share", "volume", "age",
+	"item", "gross", "onhand", "net",
+	"unit", "total", "remaining", "share", "volume",
+}
+
+var step10PurchaseIncomingSpanRe = regexp.MustCompile(`(?s)<span[^>]*class="[^"]*pipeline-purchase-incoming[^"]*"[^>]*>(.*?)</span>`)
+
+func step10PurchaseCellTag(row, attr string) string {
+	marker := `data-pipeline-purchase-cell="` + attr + `"`
+	index := strings.Index(row, marker)
+	if index < 0 {
+		return ""
+	}
+	start := strings.LastIndex(row[:index], "<td")
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(row[start:], "</td>")
+	if end < 0 {
+		return ""
+	}
+	return row[start : start+end+len("</td>")]
+}
+
+func step10PurchaseCellSort(cell string) string {
+	tag, _, _ := strings.Cut(cell, ">")
+	_, after, ok := strings.Cut(tag, `data-sort="`)
+	if !ok {
+		return ""
+	}
+	value, _, _ := strings.Cut(after, `"`)
+	return html.UnescapeString(value)
+}
+
+func step10PurchaseIncomingSpan(cell string) (string, string, bool) {
+	match := step10PurchaseIncomingSpanRe.FindStringSubmatch(cell)
+	if len(match) != 2 {
+		return "", "", false
+	}
+	return strings.TrimSpace(step3Text(match[1])), match[0], true
 }
 
 func step10PurchaseLineName(fragment string) string {
@@ -805,76 +801,17 @@ func step10PurchaseTableItems(t *testing.T, panel string) []step10PurchaseItem {
 		if name == "" || values["gross"] == "" || values["net"] == "" {
 			t.Fatalf("Purchase row %d parsed name=%q cells=%v", typeID, name, values)
 		}
-		items = append(items, step10PurchaseItem{TypeID: typeID, Name: name, Values: values})
-	}
-}
-
-func step10PurchaseDetailItems(t *testing.T, panel string) []step10PurchaseItem {
-	t.Helper()
-	var items []step10PurchaseItem
-	rest := panel
-	for {
-		marker := strings.Index(rest, `class="pipeline-purchase-item"`)
-		if marker < 0 {
-			return items
-		}
-		start := strings.LastIndex(rest[:marker], "<details")
-		if start < 0 {
-			t.Fatalf("Purchase item has no enclosing details: %s", rest[:marker])
-		}
-		block := rest[start:]
-		end := strings.Index(block, "</details>")
-		if end < 0 {
-			t.Fatal("unterminated Purchase item")
-		}
-		block = block[:end]
-		rest = rest[start+end+len("</details>"):]
-
-		idText := ""
-		if _, after, ok := strings.Cut(block, `data-pipeline-disclosure="purchase:`); ok {
-			idText, _, _ = strings.Cut(after, `"`)
-		}
-		typeID, err := strconv.ParseInt(idText, 10, 64)
-		if err != nil {
-			t.Fatalf("Purchase item disclosure id %q: %v", idText, err)
-		}
-		_, summary, ok := strings.Cut(block, `<summary class="pipeline-purchase-row"`)
-		if !ok {
-			t.Fatalf("Purchase item %d summary missing", typeID)
-		}
-		_, summary, ok = strings.Cut(summary, ">")
-		if !ok {
-			t.Fatalf("Purchase item %d summary malformed", typeID)
-		}
-		summary, _, ok = strings.Cut(summary, "</summary>")
-		if !ok {
-			t.Fatalf("Purchase item %d summary unterminated", typeID)
-		}
-		name := step10PurchaseLineName(summary)
-		spans := step10PurchaseRowSpans(t, summary)
-		// Legacy summary span order: gross, onhand, incoming, net, unit,
-		// total, volume, share, age.
-		legacyAttrs := []string{"gross", "onhand", "incoming", "net", "unit", "total", "volume", "share", "age"}
-		values := map[string]string{}
-		for i, value := range spans {
-			if i < len(legacyAttrs) {
-				values[legacyAttrs[i]] = value
-			}
-		}
-		if name == "" || len(spans) < 4 {
-			t.Fatalf("Purchase item %d parsed name=%q spans=%v", typeID, name, spans)
-		}
-		items = append(items, step10PurchaseItem{TypeID: typeID, Name: name, Values: values})
+		items = append(items, step10PurchaseItem{TypeID: typeID, Name: name, Values: values, RowHTML: block})
 	}
 }
 
 func step10PurchaseItems(t *testing.T, body string) []step10PurchaseItem {
 	t.Helper()
 	panel := step10Panel(t, body, "purchase")
-	if strings.Contains(panel, `data-pipeline-purchase-type="`) {
-		return step10PurchaseTableItems(t, panel)
+	if !strings.Contains(panel, `data-pipeline-purchase-type="`) {
+		t.Fatalf("Purchase table rows missing")
 	}
-	return step10PurchaseDetailItems(t, panel)
+	return step10PurchaseTableItems(t, panel)
 }
 
 func step10PurchaseItemFor(t *testing.T, body string, typeID int64) (step10PurchaseItem, bool) {
@@ -897,33 +834,118 @@ func step10PurchaseValue(t *testing.T, item step10PurchaseItem, field string) st
 	return clean
 }
 
+func step10WantPurchaseLayout(t *testing.T, label, body string) {
+	t.Helper()
+	panel := step10Panel(t, body, "purchase")
+	wantHeaders := []string{
+		"Item", "Gross no-stock", "On hand", "Net / buy", "Unit cost",
+		"Total cost (gross)", "Remaining spend", "Cost share", "Volume",
+	}
+	if got := step10HeaderCells(panel); strings.Join(got, "|") != strings.Join(wantHeaders, "|") {
+		t.Fatalf("%s: Purchase headers = %v, want %v", label, got, wantHeaders)
+	}
+	for _, removed := range []string{
+		`data-pipeline-purchase-cell="incoming"`, `data-pipeline-purchase-cell="age"`,
+		`data-pipeline-purchase-sort="incoming"`, `data-pipeline-purchase-sort="age"`,
+	} {
+		if strings.Contains(panel, removed) {
+			t.Fatalf("%s: Purchase still renders removed column attribute %s", label, removed)
+		}
+	}
+}
+
+func step10PurchaseTips(t *testing.T, item step10PurchaseItem) (string, string) {
+	t.Helper()
+	row := item.RowHTML
+	nameStart := strings.Index(row, `<div class="pipeline-plan-tip-content pipeline-purchase-tip-content"`)
+	costStart := strings.Index(row, `<div class="pipeline-plan-tip-content pipeline-purchase-cost-tip"`)
+	if nameStart < 0 || costStart <= nameStart {
+		t.Fatalf("Purchase row %d tooltips missing", item.TypeID)
+	}
+	grossAt := strings.Index(row[costStart:], `data-pipeline-purchase-cell="gross"`)
+	if grossAt < 0 {
+		t.Fatalf("Purchase row %d gross cell missing after tooltips", item.TypeID)
+	}
+	costEnd := strings.LastIndex(row[costStart:costStart+grossAt], "<td")
+	if costEnd < 0 {
+		t.Fatalf("Purchase row %d gross cell start missing", item.TypeID)
+	}
+	nameTip := row[nameStart:costStart]
+	costTip := row[costStart : costStart+costEnd]
+	return html.UnescapeString(nameTip), html.UnescapeString(costTip)
+}
+
+func step10WantPurchaseUnitTooltip(t *testing.T, label string, item step10PurchaseItem) {
+	t.Helper()
+	unitCell := step10PurchaseCellTag(item.RowHTML, "unit")
+	if unitCell == "" {
+		t.Fatalf("%s: Purchase row %d unit cell markup missing", label, item.TypeID)
+	}
+	wantID := fmt.Sprintf("pipeline-purchase-cost-tip-%d", item.TypeID)
+	if !strings.Contains(unitCell, `data-pipeline-plan-tip-trigger`) ||
+		!strings.Contains(unitCell, `aria-describedby="`+wantID+`"`) {
+		t.Fatalf("%s: Purchase row %d Unit Cost trigger does not reference %s: %s", label, item.TypeID, wantID, unitCell)
+	}
+	_, costTip := step10PurchaseTips(t, item)
+	openEnd := strings.Index(costTip, ">")
+	if openEnd < 0 || !strings.Contains(costTip[:openEnd], `id="`+wantID+`"`) ||
+		!strings.Contains(costTip[:openEnd], "hidden") {
+		t.Fatalf("%s: Purchase row %d Unit Cost tooltip %s is missing or not hidden: %s", label, item.TypeID, wantID, costTip)
+	}
+}
+
 func step10WantPurchase(t *testing.T, label, body string, typeID int64, gross, onHand, incoming, net int64) {
 	t.Helper()
+	step10WantPurchaseLayout(t, label, body)
 	item, ok := step10PurchaseItemFor(t, body, typeID)
 	if !ok {
 		t.Fatalf("%s: Purchase row for %d missing; rows=%+v", label, typeID, step10PurchaseItems(t, body))
 	}
-	checks := []struct {
-		field  string
-		want   int64
-		dashOK bool
+	for _, check := range []struct {
+		field string
+		want  int64
 	}{
-		{"gross", gross, false},
-		{"onhand", onHand, true},
-		{"incoming", incoming, true},
-		{"net", net, false},
-	}
-	for _, check := range checks {
+		{"gross", gross},
+		{"net", net},
+	} {
 		raw := step10PurchaseValue(t, item, check.field)
-		if check.dashOK && (raw == "—" || raw == "-") {
-			if check.want == 0 {
-				continue
-			}
-			t.Fatalf("%s: Purchase %d %s rendered as %q, want %d", label, typeID, check.field, raw, check.want)
-		}
 		if got := step10IntText(t, raw); got != check.want {
 			t.Fatalf("%s: Purchase %d %s = %d, want %d (values=%v)", label, typeID, check.field, got, check.want, item.Values)
 		}
+	}
+	onhandCell := step10PurchaseCellTag(item.RowHTML, "onhand")
+	if onhandCell == "" {
+		t.Fatalf("%s: Purchase %d onhand cell markup missing", label, typeID)
+	}
+	if sortRaw := strings.TrimSpace(step10PurchaseCellSort(onhandCell)); sortRaw != "" {
+		if got := step10IntText(t, sortRaw); got != onHand {
+			t.Fatalf("%s: Purchase %d raw onhand data-sort = %d, want %d (incoming %d must not leak into onhand sort)", label, typeID, got, onHand, incoming)
+		}
+	} else if onHand > 0 {
+		t.Fatalf("%s: Purchase %d onhand cell missing raw data-sort for %d", label, typeID, onHand)
+	}
+	incomingText, incomingMarkup, hasIncoming := step10PurchaseIncomingSpan(onhandCell)
+	if incoming > 0 {
+		if !hasIncoming {
+			t.Fatalf("%s: Purchase %d missing positive incoming span for %d in %s", label, typeID, incoming, onhandCell)
+		}
+		if got := step10IntText(t, strings.TrimPrefix(incomingText, "+")); got != incoming {
+			t.Fatalf("%s: Purchase %d incoming span = %q, want %d", label, typeID, incomingText, incoming)
+		}
+	} else if hasIncoming {
+		t.Fatalf("%s: Purchase %d unexpectedly renders incoming span %q with incoming 0", label, typeID, incomingText)
+	}
+	onhandText := onhandCell
+	if hasIncoming {
+		onhandText = strings.Replace(onhandText, incomingMarkup, " ", 1)
+	}
+	onhandText = strings.TrimSpace(step3Text(onhandText))
+	if onhandText == "—" || onhandText == "-" {
+		if onHand != 0 {
+			t.Fatalf("%s: Purchase %d onhand rendered as %q, want %d", label, typeID, onhandText, onHand)
+		}
+	} else if got := step10IntText(t, onhandText); got != onHand {
+		t.Fatalf("%s: Purchase %d onhand = %d, want %d (cell=%s)", label, typeID, got, onHand, onhandCell)
 	}
 }
 

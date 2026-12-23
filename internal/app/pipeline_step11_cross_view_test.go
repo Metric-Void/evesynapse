@@ -695,6 +695,26 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	if got := consumerCells["type"]; !strings.Contains(got, "Market") {
 		t.Fatalf("Purchase consumer type = %q, want Market", got)
 	}
+	rawItem := purchaseItems[0]
+	rawNameTip, rawCostTip := step10PurchaseTips(t, rawItem)
+	step10WantContains(t, "Step11 Purchase name tooltip", rawNameTip,
+		">Consumers<", "pipeline-purchase-tip-reasons",
+		"Stock applied", "Incoming applied")
+	step10WantNotContains(t, "Step11 Purchase name tooltip pricing", rawNameTip,
+		"pipeline-purchase-tip-source", "pipeline-purchase-tip-issue",
+		"pipeline-purchase-tip-meta", "Price age",
+		"Gross cost by destination", "Remaining cost by destination", "Price source")
+	if strings.Contains(rawCostTip, ">Consumers<") || strings.Contains(rawCostTip, "pipeline-purchase-tip-reasons") {
+		t.Fatalf("Step11 Unit Cost tooltip kept consumer/reduction content: %s", rawCostTip)
+	}
+	step10WantContains(t, "Step11 Unit Cost tooltip", rawCostTip,
+		"pipeline-purchase-tip-meta", "Price age")
+	if !strings.Contains(rawCostTip, "pipeline-purchase-tip-source") &&
+		!strings.Contains(rawCostTip, "pipeline-purchase-tip-issue") &&
+		!strings.Contains(rawCostTip, "Price source") {
+		t.Fatalf("Step11 Unit Cost tooltip missing pricing detail: %s", rawCostTip)
+	}
+	step10WantPurchaseUnitTooltip(t, "Step11 raw", rawItem)
 
 	// Preparation: one flat table shows the item at its consuming site. The
 	// site demand is conserved into local stock, remote stock / incoming and

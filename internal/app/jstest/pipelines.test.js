@@ -1002,9 +1002,9 @@ function buildPage(doc, opts) {
   } else if (opts.view === "purchase") {
     const columns = [
       ["item", "Item"], ["gross", "Gross no-stock"], ["onhand", "On hand"],
-      ["incoming", "Incoming"], ["net", "Net / buy"], ["unit", "Unit cost"],
+      ["net", "Net / buy"], ["unit", "Unit cost"],
       ["total", "Total cost (gross)"], ["remaining", "Remaining spend"],
-      ["share", "Cost share"], ["volume", "Volume"], ["age", "Price age"],
+      ["share", "Cost share"], ["volume", "Volume"],
     ];
     const purchaseScroll = new El("div", { class: "tw pipeline-purchase-scroll" });
     const purchaseTable = new El("table", {
@@ -1028,37 +1028,37 @@ function buildPage(doc, opts) {
       {
         id: "34", name: "Tritanium", search: "Tritanium Rifter",
         cells: {
-          gross: { sort: "100", text: "100" }, onhand: { sort: "20", text: "20" }, incoming: { sort: "10", text: "10" },
+          gross: { sort: "100", text: "100" }, onhand: { sort: "20", text: "20" },
           net: { sort: "70", text: "70" }, unit: { sort: "5", text: "5.00 ISK" }, total: { sort: "350", text: "350.00 ISK" },
           remaining: { sort: "350", text: "350.00 ISK" },
-          volume: { sort: "0.7", text: "0.7 m³" }, share: { sort: "2.9", text: "2.9%" }, age: { sort: "1800", text: "30 minutes ago" },
+          volume: { sort: "0.7", text: "0.7 m³" }, share: { sort: "2.9", text: "2.9%" },
         },
       },
       {
         id: "35", name: "Pyerite", search: "Pyerite Rifter",
         cells: {
-          gross: { sort: "50", text: "50" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
+          gross: { sort: "50", text: "50" }, onhand: { sort: "", text: "—" },
           net: { sort: "0", text: "0" }, unit: { sort: "2", text: "2.00 ISK" }, total: { sort: "0", text: "0.00 ISK" },
           remaining: { sort: "0", text: "0.00 ISK" },
-          volume: { sort: "0", text: "0 m³" }, share: { sort: "0", text: "0.0%" }, age: { sort: "", text: "—" },
+          volume: { sort: "0", text: "0 m³" }, share: { sort: "0", text: "0.0%" },
         },
       },
       {
         id: "36", name: "Mexallon", search: "Mexallon Rifter",
         cells: {
-          gross: { sort: "40", text: "40" }, onhand: { sort: "10", text: "10" }, incoming: { sort: "5", text: "5" },
+          gross: { sort: "40", text: "40" }, onhand: { sort: "10", text: "10" },
           net: { sort: "10", text: "10" }, unit: { sort: "10", text: "10.00 ISK" }, total: { sort: "100", text: "100.00 ISK" },
           remaining: { sort: "100", text: "100.00 ISK" },
-          volume: { sort: "0.1", text: "0.1 m³" }, share: { sort: "0.8", text: "0.8%" }, age: { sort: "3600", text: "1 hour ago" },
+          volume: { sort: "0.1", text: "0.1 m³" }, share: { sort: "0.8", text: "0.8%" },
         },
       },
       {
         id: "37", name: "Datacore A", search: "Datacore A Rifter",
         cells: {
-          gross: { sort: "120", text: "120" }, onhand: { sort: "", text: "—" }, incoming: { sort: "", text: "—" },
+          gross: { sort: "120", text: "120" }, onhand: { sort: "", text: "—" },
           net: { sort: "25", text: "25" }, unit: { sort: "", text: "Unavailable" }, total: { sort: "", text: "Unavailable" },
           remaining: { sort: "", text: "Unavailable" },
-          volume: { sort: "", text: "—" }, share: { sort: "", text: "—" }, age: { sort: "", text: "—" },
+          volume: { sort: "", text: "—" }, share: { sort: "", text: "—" },
         },
       },
     ];
@@ -1071,7 +1071,7 @@ function buildPage(doc, opts) {
       columns.forEach(function (entry) {
         const key = entry[0];
         const value = key === "item" ? { sort: row.name, text: row.name } : (row.cells[key] || { sort: "", text: "—" });
-        const cls = key === "item" ? "" : (key === "age" ? "" : "pipeline-purchase-num pipeline-line-runs");
+        const cls = key === "item" ? "" : "pipeline-purchase-num pipeline-line-runs";
         const cellAttrs = { "data-pipeline-purchase-cell": key };
         if (cls) cellAttrs.class = cls;
         if (value.sort !== undefined && value.sort !== null && value.sort !== "") cellAttrs["data-sort"] = String(value.sort);
@@ -1093,8 +1093,25 @@ function buildPage(doc, opts) {
           tipLead.textContent = "Gross " + (row.cells.gross ? row.cells.gross.text : "") + " → net " + (row.cells.net ? row.cells.net.text : "");
           const tipTable = new El("table", { class: "mk-table pipeline-purchase-consumers" });
           tip.append(tipTitle, tipLead, tipTable);
+          const costTip = new El("div", {
+            class: "pipeline-plan-tip-content pipeline-purchase-cost-tip",
+            id: "pipeline-purchase-cost-tip-" + row.id, hidden: "",
+          });
+          const costTitle = new El("strong", { class: "pipeline-plan-tip-title" });
+          costTitle.textContent = value.text + " · unit cost";
+          const costMeta = new El("p", { class: "pipeline-purchase-tip-meta" });
+          costMeta.textContent = "Price age 30 minutes ago";
+          const costTable = new El("table", { class: "mk-table pipeline-purchase-consumers pipeline-purchase-breakdown" });
+          costTip.append(costTitle, costMeta, costTable);
           name.appendChild(trigger);
-          cell.append(name, tip);
+          cell.append(name, tip, costTip);
+        } else if (key === "unit") {
+          const unitTrigger = new El("button", {
+            type: "button", class: "pipeline-purchase-unit",
+            "data-pipeline-plan-tip-trigger": "", "aria-describedby": "pipeline-purchase-cost-tip-" + row.id,
+          });
+          unitTrigger.textContent = value.text;
+          cell.appendChild(unitTrigger);
         } else {
           cell.textContent = value.text;
         }
@@ -3145,24 +3162,37 @@ test("the purchase view separates market multibuy from science estimates and non
     "Purchase is a semantic table");
   assert.ok(purchase.includes('<tr class="pipeline-purchase-row" data-pipeline-purchase-type="{{.TypeID}}" data-search="{{.SearchText}}">'),
     "each semantic row carries its stable purchase type and search text");
-  for (const cell of ["item", "gross", "onhand", "incoming", "net", "unit", "total", "remaining", "share", "volume", "age"]) {
+  for (const cell of ["item", "gross", "onhand", "net", "unit", "total", "remaining", "share", "volume"]) {
     assert.ok(purchase.includes('data-pipeline-purchase-cell="' + cell + '"'), "Purchase cell " + cell + " stays addressable");
+  }
+  for (const gone of ["incoming", "age"]) {
+    assert.ok(!purchase.includes('data-pipeline-purchase-sort-col="' + gone + '"'), "Purchase header " + gone + " is gone");
+    assert.ok(!purchase.includes('data-pipeline-purchase-sort="' + gone + '"'), "Purchase sort hook " + gone + " is gone");
+    assert.ok(!purchase.includes('data-pipeline-purchase-cell="' + gone + '"'), "Purchase cell " + gone + " is gone");
   }
   assert.ok(purchase.indexOf('data-pipeline-purchase-cell="share"') < purchase.indexOf('data-pipeline-purchase-cell="volume"'),
     "Purchase cells follow the agreed column order");
   assert.ok(!purchase.includes('<details class="pipeline-purchase-item"') && !purchase.includes("<summary class=\"pipeline-purchase-row\">"),
     "collapsible purchase rows are gone");
-  assert.ok(purchase.includes('class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}"'),
-    "the material name is a focusable shared-tooltip trigger");
+  assert.ok(purchase.includes('class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-{{.TypeID}}" aria-label="{{.Name}} · show consumers, destinations and reductions"'),
+    "the material name is a focusable shared-tooltip trigger for consumers and reductions");
   assert.ok(purchase.includes('class="pipeline-plan-tip-content pipeline-purchase-tip-content" id="pipeline-purchase-tip-{{.TypeID}}" hidden>'),
     "row drill-down lives in the shared hidden tooltip source");
   assert.ok(purchase.includes("pipeline-purchase-consumers") && purchase.includes("Consumers"),
-    "the tooltip lists consumers and destinations");
+    "the material tooltip lists consumers and destinations");
+  assert.ok(purchase.includes('class="pipeline-purchase-unit" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-cost-tip-{{.TypeID}}"'),
+    "Unit cost is its own shared-tooltip trigger");
+  assert.ok(purchase.includes('class="pipeline-plan-tip-content pipeline-purchase-cost-tip" id="pipeline-purchase-cost-tip-{{.TypeID}}" hidden>'),
+    "pricing detail lives in a separate hidden shared-tooltip source");
   assert.ok(purchase.includes("Gross cost by destination") && purchase.includes("Remaining cost by destination") &&
     purchase.includes('{{template "pipeline-purchase-breakdown-rows" .GrossBreakdown}}') &&
     purchase.includes('{{template "pipeline-purchase-breakdown-rows" .Breakdown}}') &&
     purchase.includes("(ne .Net .GrossNoStock)") && purchase.includes("(not .GrossBreakdown)"),
-    "the tooltip reuses one breakdown template for gross and non-identical remaining cost");
+    "the unit cost tooltip reuses one breakdown template for gross and non-identical remaining cost");
+  assert.ok(purchase.includes('data-pipeline-purchase-cell="onhand"{{if .OnHand}} data-sort="{{.OnHand}}"{{end}}'),
+    "On hand keeps its raw sort value");
+  assert.ok(purchase.includes('{{if gt .Incoming 0}}<span class="pipeline-purchase-incoming" title="Incoming production" aria-label="Incoming production +{{battleNum .Incoming}}">+{{battleNum .Incoming}}</span>{{end}}'),
+    "On hand shows positive incoming on a muted second line with + prefix and an accessible description");
   assert.equal((template.match(/class="mk-table pipeline-purchase-consumers pipeline-purchase-breakdown"/g) || []).length, 1,
     "gross and remaining breakdown markup is not duplicated");
   const breakdownTemplate = template.slice(template.indexOf('{{define "pipeline-purchase-breakdown-rows"}}'));
@@ -3172,7 +3202,9 @@ test("the purchase view separates market multibuy from science estimates and non
     breakdownTemplate.includes("CourierIncluded") && breakdownTemplate.includes(" courier</small>") &&
     breakdownTemplate.includes("Courier off"), "the tooltip splits base and courier unit cost or says courier is off");
   assert.ok(purchase.includes("pipeline-purchase-tip-source") && purchase.includes("{{.PriceSource}}") && purchase.includes("{{.PriceIssue}}"),
-    "the tooltip states the configured source and any pricing issue");
+    "the unit cost tooltip states the configured source and any pricing issue");
+  assert.ok(purchase.includes("pipeline-purchase-tip-meta") && purchase.includes('{{.QuoteAge}}') && purchase.includes('{{.QuoteTitle}}'),
+    "the unit cost tooltip states the price age and quote title");
   assert.ok(purchase.includes('data-pipeline-purchase-cell="remaining" data-sort="{{.RemainingPriceSort}}"'),
     "remaining spend sorts by the backend raw value with blanks last");
   assert.ok(purchase.includes("pipeline-purchase-net") && purchase.includes("data-pipeline-plan-tip-trigger") &&
@@ -3183,9 +3215,11 @@ test("the purchase view separates market multibuy from science estimates and non
     css.includes(".pipeline-purchase-table td:first-child { min-width: 12rem; }"),
     "Purchase table CSS keeps cells compact and hidden filtered rows displayless");
   assert.ok(css.includes(".pipeline-plan-tip.pipeline-plan-tip-wide { width: min(58rem, calc(100vw - 2rem)); }"),
-    "only the Purchase material tooltip gets the wide panel capped to the viewport");
+    "Purchase tooltips with tables get the wide panel capped to the viewport");
   assert.ok(css.includes("td.pipeline-line-runs { text-align: right; white-space: nowrap; overflow-wrap: normal; }") &&
     css.includes(".pipeline-purchase-courier { display: block;"), "numeric tooltip cells stay aligned without overflowing");
+  assert.ok(css.includes(".pipeline-purchase-incoming { display: block; color: var(--muted);"),
+    "incoming is a muted second line under On hand");
   assert.ok(css.includes(".pipeline-purchase-consumers td { overflow-wrap: break-word; word-break: normal; }"),
     "tooltip text wraps only when needed instead of splitting short words");
 });
@@ -3222,12 +3256,6 @@ test("Purchase column titles sort numerics by raw value, names alphabetically, k
   assert.equal(env.purchaseHeaders.unit.getAttribute("aria-sort"), "descending");
   assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending keeps missing last");
 
-  clickPurchaseHeader(env, "age");
-  assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"],
-    "Price age sorts by raw age, newest first, missing last");
-  clickPurchaseHeader(env, "age");
-  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "descending age still leaves missing last");
-
   clickPurchaseHeader(env, "share");
   assert.deepEqual(purchaseOrder(env), ["35", "36", "34", "37"], "Cost share sorts numerically, missing last");
   clickPurchaseHeader(env, "onhand");
@@ -3244,8 +3272,6 @@ test("Purchase column titles sort numerics by raw value, names alphabetically, k
   assert.deepEqual(purchaseOrder(env), ["34", "36", "35", "37"], "Remaining spend reverses and keeps missing last");
   clickPurchaseHeader(env, "net");
   assert.deepEqual(purchaseOrder(env), ["35", "36", "37", "34"], "Net / buy sorts numerically");
-  clickPurchaseHeader(env, "incoming");
-  assert.deepEqual(purchaseOrder(env), ["36", "34", "35", "37"], "Incoming sorts numerically, missing last");
   clickPurchaseHeader(env, "gross");
   assert.deepEqual(purchaseOrder(env), ["36", "35", "34", "37"], "Gross no-stock sorts numerically");
 });
@@ -3309,6 +3335,35 @@ test("Purchase material names open the shared body-level tooltip by click or key
   assert.equal(panel.hidden, false, "keyboard focus opens the same tooltip");
   dispatch(trigger, "click");
   assert.equal(panel.hidden, true, "a second tap or click closes it");
+});
+
+test("Purchase Unit cost opens its own shared pricing tooltip without leaking the name tooltip", function () {
+  const env = install({ view: "purchase" });
+  env.doc.body = env.doc;
+  env.doc.documentElement = env.doc;
+  env.doc.getElementById = function (id) { return env.doc.querySelector('[id="' + id + '"]'); };
+  const row = env.purchaseRows[0];
+  const unitTrigger = row.querySelector(".pipeline-purchase-unit");
+  assert.ok(unitTrigger, "the Unit cost cell is a shared-tooltip trigger");
+  assert.equal(unitTrigger.getAttribute("aria-describedby"), "pipeline-purchase-cost-tip-34");
+  assert.ok(row.querySelector('[id="pipeline-purchase-cost-tip-34"]'), "the pricing source is in the row");
+  const click = dispatch(unitTrigger, "click");
+  assert.equal(click.defaultPrevented, true, "the unit cost click does not follow an enclosing control");
+  const panel = env.doc.querySelector(".pipeline-plan-tip");
+  assert.ok(panel && panel.hidden === false, "Unit cost opens the shared body-level panel");
+  assert.equal(panel.getAttribute("role"), "tooltip");
+  assert.ok(panel.classList.contains("pipeline-plan-tip-wide"), "pricing breakdown content gets the wide panel");
+  assert.match(panel.textContent, /Price age 30 minutes ago/, "the pricing ttl shows the quote age");
+  assert.ok(panel.querySelector(".pipeline-purchase-breakdown"), "the pricing breakdown moves into the panel");
+  assert.doesNotMatch(panel.textContent, /Gross 100 → net 70/, "name tooltip content does not leak into the cost tooltip");
+  dispatch(env.doc, "keydown", { key: "Escape" });
+  assert.equal(panel.hidden, true, "Escape closes the pricing tooltip");
+  assert.ok(row.querySelector('[id="pipeline-purchase-cost-tip-34"]'), "closing returns the pricing source to the row");
+  const nameTrigger = row.querySelector(".pipeline-purchase-name-trigger");
+  dispatch(nameTrigger, "click");
+  assert.equal(panel.hidden, false);
+  assert.match(panel.textContent, /Gross 100 → net 70/, "the name trigger still opens its consumer tooltip");
+  assert.doesNotMatch(panel.textContent, /Price age/, "pricing detail stays out of the name tooltip");
 });
 
 function prepOrder(env) {
@@ -4442,6 +4497,23 @@ test("Reapply defaults posts directly after confirmation and confirms clearing o
   assert.equal(env.net.confirmCalls.length, 1);
   assert.match(env.net.confirmCalls[0], /clear this job's manual overrides and Make or Buy choices/i,
     "clearing overrides has explicit confirmation wording");
+});
+
+test("the new-job actions put Create plan beside Create job and keep Create job the Enter default", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
+  const start = template.indexOf('<div class="pipeline-actions">');
+  assert.ok(start >= 0, "the new job form has actions");
+  const actions = template.slice(start, template.indexOf("</div>", start));
+  const createPos = actions.indexOf("Create job");
+  const planPos = actions.indexOf('name="action" value="create_plan"');
+  assert.ok(createPos >= 0 && planPos > createPos, "Create plan sits immediately after Create job");
+  assert.ok(actions.includes("{{if not .Selected.ID}}<button class=\"btn btn-quiet\" type=\"submit\" name=\"action\" value=\"create_plan\">Create plan</button>{{end}}"),
+    "Create plan exists only on the new form");
+  assert.equal((template.match(/value="create_plan"/g) || []).length, 1, "only one Create plan control is rendered");
+  assert.ok(actions.slice(0, planPos).includes(">Create job</button>") || actions.slice(0, planPos).includes("Save changes"),
+    "Create job remains the first submit button for Enter");
+  assert.ok(css.includes(".pipeline-actions { display: flex;"), "the actions sit beside each other");
 });
 
 test("the card template carries the single-source controls and keeps the new-job editor behind its condition", function () {

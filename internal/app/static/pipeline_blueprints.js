@@ -326,6 +326,27 @@
     button.setAttribute("aria-label", text);
   }
 
+  function positiveTypeId(value) {
+    var text = value === undefined || value === null ? "" : String(value);
+    return /^[1-9][0-9]*$/.test(text) ? text : "";
+  }
+
+  function blueprintPic(typeId, extraClass) {
+    var id = positiveTypeId(typeId);
+    if (!id) return null;
+    var pic = make("span", { class: "itm-pic" + (extraClass ? " " + extraClass : "") });
+    pic.appendChild(make("img", {
+      class: "itm-icon",
+      src: "https://images.evetech.net/types/" + id + "/bp?size=64",
+      alt: "",
+      width: "24",
+      height: "24",
+      loading: "lazy",
+      "data-fallback-src": "/static/img/item.svg",
+    }));
+    return pic;
+  }
+
   function buildNameCell(spec) {
     var cell = make("td", { class: "bp-name-cell" });
     if (spec.scope) {
@@ -339,23 +360,14 @@
       return cell;
     }
     var item = make("span", { class: "itm itm--sm" });
-    var pic = make("span", { class: "itm-pic" });
-    var icon = make("img", {
-      class: "itm-icon",
-      src: "https://images.evetech.net/types/" + spec.recipeId + "/icon?size=32",
-      alt: "",
-      width: "28",
-      height: "28",
-      loading: "lazy",
-    });
-    pic.appendChild(icon);
+    var pic = blueprintPic(spec.recipeId);
+    if (pic) item.appendChild(pic);
     var body = make("span", { class: "itm-body" });
     var line = make("span", { class: "itm-line" });
     line.appendChild(make("a", { class: "itm-name", href: "/items/type/" + spec.recipeId + "/" }, spec.recipeName || "Blueprint"));
     body.appendChild(line);
     var kindWord = spec.kind === "reaction" ? "Reaction formula" : "Blueprint";
     body.appendChild(make("span", { class: "itm-sub" }, kindWord + " · #" + spec.recipeId));
-    item.appendChild(pic);
     item.appendChild(body);
     cell.appendChild(item);
     cell.appendChild(make("span", { class: "bp-badge" }, "New"));
@@ -661,12 +673,16 @@
       var list = make("ul", { class: "bp-matches" });
       each(items, function (match) {
         var li = make("li", { class: "bp-match" });
+        var main = make("span", { class: "bp-match-main" });
+        var pic = blueprintPic(match.recipe_id, "bp-match-pic");
+        if (pic) main.appendChild(pic);
         var text = make("span", { class: "bp-match-text" });
         text.appendChild(make("span", { class: "bp-match-product" }, match.product_name || "Unknown product"));
         var kindWord = match.kind === "reaction" ? "Reaction formula" : "Blueprint";
         text.appendChild(make("span", { class: "bp-match-recipe" }, (match.recipe_name || kindWord) + " · " + kindWord + " #" + match.recipe_id));
         if (match.inventable) text.appendChild(make("span", { class: "bp-badge" }, "Inventable"));
-        li.appendChild(text);
+        main.appendChild(text);
+        li.appendChild(main);
         var button = make("button", {
           type: "button",
           class: "btn btn-quiet bp-add-match",

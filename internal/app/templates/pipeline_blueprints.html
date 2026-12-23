@@ -67,7 +67,7 @@
                 <span class="bp-scope-name">{{$scopeName}}</span>
                 <small class="bp-row-sub">{{$scopeSub}}</small>
                 {{else}}
-                {{template "ui-item" ((((itemRef $d.RecipeID $row.RecipeName).Sized "sm").ItemPage).WithSub (printf "%s · #%d" $kindWord $d.RecipeID))}}
+                {{template "ui-item" (((((itemRef $d.RecipeID $row.RecipeName).Sized "sm").Blueprint).ItemPage).WithSub (printf "%s · #%d" $kindWord $d.RecipeID))}}
                 {{end}}
               </td>
               <td class="bp-product-cell">{{if $scoped}}<span class="muted">—</span>{{else}}{{$row.ProductName}}{{end}}</td>

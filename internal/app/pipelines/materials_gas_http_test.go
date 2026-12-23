@@ -804,6 +804,75 @@ func materialBatchRow(form url.Values, index int, typeID int64, source, fixed, p
 	}
 }
 
+func TestMaterialsRowsSortByNumericTypeID(t *testing.T) {
+	pool := openPipelinesTestDB(t)
+	seedMaterialGasSettingsSDE(t, pool)
+	user := createPipelinesTestUser(t, pool)
+
+	assertOrder := func(label string, view *materialsView, want []int64) {
+		t.Helper()
+		if view == nil {
+			t.Fatalf("%s: no materials view", label)
+		}
+		got := make([]int64, 0, len(view.Rows))
+		for _, row := range view.Rows {
+			got = append(got, row.TypeID)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s: type order = %v, want %v", label, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: type order = %v, want %v", label, got, want)
+			}
+		}
+		if !view.Rows[0].IsDefault || view.Rows[0].TypeID != 0 {
+			t.Fatalf("%s: default is not first: %+v", label, view.Rows)
+		}
+	}
+
+	// Saved overrides are sorted numerically by type ID, not by name.
+	batch := materialBatchForm(1)
+	materialBatchRow(batch, 0, 62406, "sell", "", "100", false, false)
+	materialBatchRow(batch, 1, 35, "buy", "", "95", false, false)
+	materialBatchRow(batch, 2, 34, "estimated", "", "90", false, false)
+	materialBatchRow(batch, 3, 30377, "fixed", "12.5", "100", false, false)
+	code, _, _, location := postMaterialsPage(t, pool, user, batch)
+	if code != http.StatusSeeOther || location != materialsPath {
+		t.Fatalf("save material sort batch = %d location %q", code, location)
+	}
+	code, view, _ := getMaterialsPage(t, pool, user)
+	if code != http.StatusOK {
+		t.Fatalf("get materials for sort = %d", code)
+	}
+	assertOrder("saved", view, []int64{0, 34, 35, 30377, 62406})
+
+	// A no-JS add draft slots between existing overrides by numeric type ID.
+	code, view, _, _ = postMaterialsPage(t, pool, user, url.Values{
+		"action": {"add"}, "type_id": {"30376"}, "material": {""},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("add material sort draft = %d", code)
+	}
+	assertOrder("add draft", view, []int64{0, 34, 35, 30376, 30377, 62406})
+
+	// A batch validation error preserves drafts in numeric order as well.
+	invalid := materialBatchForm(2)
+	materialBatchRow(invalid, 0, 62405, "sell", "", "bad", false, false)
+	materialBatchRow(invalid, 1, 30377, "estimated", "", "110", false, false)
+	code, view, _, _ = postMaterialsPage(t, pool, user, invalid)
+	if code != http.StatusBadRequest || view == nil || view.Notice == "" {
+		t.Fatalf("invalid material sort batch = %d %+v", code, view)
+	}
+	assertOrder("error drafts", view, []int64{0, 34, 35, 30377, 62405, 62406})
+	if row := materialRow(t, view, 62405); row.Percent != "bad" || row.Saved {
+		t.Fatalf("error sort draft lost values: %+v", row)
+	}
+	if row := materialRow(t, view, 30377); row.Source != "estimated" || row.Percent != "110" {
+		t.Fatalf("error sort existing draft lost values: %+v", row)
+	}
+}
+
 func TestParseMaterialBatch(t *testing.T) {
 	form := materialBatchForm(4)
 	materialBatchRow(form, 0, 0, "sell", "", "105", false, false)

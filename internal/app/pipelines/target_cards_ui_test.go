@@ -174,6 +174,7 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 		`name="product_id" min=`, `name="recipe_id" min=`,
 		`class="pipeline-card-menus"`, `preview=1`, `pipeline-reapply-preview`,
 		`Reapply copied defaults`, `pipeline-preview-table`,
+		`name="action" value="create_plan"`, `>Create plan</button>`,
 	} {
 		if strings.Contains(rendered, unwanted) {
 			t.Fatalf("selected card page still renders %q", unwanted)
@@ -204,10 +205,14 @@ func TestTargetCardsRenderCompactControlsScienceAndNewJobFallback(t *testing.T) 
 	newRendered := stdhtml.UnescapeString(renderPlanTooltipTemplate(t, newJob))
 	for _, want := range []string{`<section class="l-panel pipeline-editor">`, "<h2>New job</h2>",
 		`class="pipeline-search"`, `id="pipeline-find"`, `data-pipeline-targets`, `data-pipeline-add`,
-		`Enter a target manually`, `value="create"`} {
+		`Enter a target manually`, `value="create"`, `>Create job</button>`,
+		`name="action" value="create_plan"`, `>Create plan</button>`} {
 		if !strings.Contains(newRendered, want) {
 			t.Fatalf("new job page missing %q", want)
 		}
+	}
+	if createPos, planPos := strings.Index(newRendered, `>Create job</button>`), strings.Index(newRendered, `>Create plan</button>`); createPos < 0 || planPos <= createPos {
+		t.Fatal("Create job must remain the first submit button so Enter creates a job")
 	}
 	if strings.Contains(newRendered, `data-pipeline-cards-panel`) {
 		t.Fatal("new job page renders target cards before the job exists")

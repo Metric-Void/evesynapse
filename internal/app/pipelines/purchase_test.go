@@ -549,24 +549,29 @@ func TestPurchaseTemplateRendersRowsExpansionCopyAndNonMarket(t *testing.T) {
 	for _, want := range []string{
 		"Gross total (includes stock): <strong>14,500.00 ISK</strong>",
 		"Remaining spend: <strong>11,950.00 ISK</strong>",
-		"Gross no-stock", "On hand", "Incoming", "Net / buy", "Unit cost", "Total cost (gross)", "Remaining spend",
-		"Volume", "Cost share", "Price age", "Gross cost by destination", "Remaining cost by destination",
+		"Gross no-stock", "On hand", "Net / buy", "Unit cost", "Total cost (gross)", "Remaining spend",
+		"Volume", "Cost share", "Gross cost by destination", "Remaining cost by destination",
 		"Buy type", "Buy qty", "Source",
 		`<table class="mk-table pipeline-purchase-table" data-nosort data-cards="off">`,
 		`<th scope="col" data-pipeline-purchase-sort-col="item">`,
-		`data-pipeline-purchase-sort="item"`, `data-pipeline-purchase-sort="remaining"`, `data-pipeline-purchase-sort="age"`,
+		`data-pipeline-purchase-sort="item"`, `data-pipeline-purchase-sort="remaining"`,
 		`<tr class="pipeline-purchase-row" data-pipeline-purchase-type="34"`,
 		`data-pipeline-purchase-cell="net"`, `data-pipeline-purchase-cell="total"`, `data-sort="500"`,
-		`data-pipeline-purchase-cell="remaining"`, `data-sort="350"`, `data-sort="1800"`,
+		`data-pipeline-purchase-cell="remaining"`, `data-sort="350"`,
+		`data-pipeline-purchase-cell="onhand" data-sort="20"`,
+		`<span class="pipeline-purchase-incoming" title="Incoming production" aria-label="Incoming production +10">+10</span>`,
 		"Tritanium", "Pyerite", "Mexallon", "Datacore A", "Datacore B",
 		"Covered", "Estimate", "Includes estimate",
 		"Raitaru One", "Rifter production covered", "Stock applied", "Incoming applied",
-		`class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-34"`,
+		`class="pipeline-plan-product pipeline-purchase-name-trigger" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-tip-34" aria-label="Tritanium · show consumers, destinations and reductions"`,
 		`class="pipeline-purchase-net" data-pipeline-plan-tip-trigger`,
+		`class="pipeline-purchase-unit" data-pipeline-plan-tip-trigger aria-describedby="pipeline-purchase-cost-tip-34" aria-label="Unit cost 5.00 ISK for Tritanium · show price age, sources, courier and cost breakdown">5.00 ISK</button>`,
 		`aria-describedby="pipeline-purchase-tip-34"`, `id="pipeline-purchase-tip-34"`,
+		`id="pipeline-purchase-cost-tip-34"`,
 		`class="pipeline-plan-tip-content pipeline-purchase-tip-content"`,
+		`class="pipeline-plan-tip-content pipeline-purchase-cost-tip"`,
 		"Gross 100 → net 70", "pipeline-purchase-tip-reasons",
-		"Price source", "Jita IV-4 best sell", "Courier off",
+		"Price age", "Price source", "Jita IV-4 best sell", "Courier off",
 		`data-copy data-copy-from="pipeline-purchase-multibuy"`,
 		"Tritanium\t70", "Mexallon\t10", "Datacore B\t5",
 		"Non-market inputs", "Rifter Blueprint", "source blueprint copies",
@@ -581,10 +586,34 @@ func TestPurchaseTemplateRendersRowsExpansionCopyAndNonMarket(t *testing.T) {
 		"Pyerite\t", "Datacore A\t", "Rifter Blueprint\t",
 		"<details class=\"pipeline-purchase-item\"", "<summary class=\"pipeline-purchase-row\">",
 		"Type #", "as of", "Why reduced", "pipeline-purchase-why",
+		`data-pipeline-purchase-sort-col="incoming"`, `data-pipeline-purchase-sort-col="age"`,
+		`data-pipeline-purchase-sort="incoming"`, `data-pipeline-purchase-sort="age"`,
+		`data-pipeline-purchase-cell="incoming"`, `data-pipeline-purchase-cell="age"`,
+		"Price age</button>", "Incoming</button>",
 	} {
 		if strings.Contains(html, unwanted) {
 			t.Fatalf("purchase template contains unwanted %q", unwanted)
 		}
+	}
+	nameTipStart := strings.Index(html, `id="pipeline-purchase-tip-34"`)
+	costTipStart := strings.Index(html, `id="pipeline-purchase-cost-tip-34"`)
+	if nameTipStart < 0 || costTipStart <= nameTipStart {
+		t.Fatalf("purchase tooltip sources out of order: name=%d cost=%d", nameTipStart, costTipStart)
+	}
+	nameTip := html[nameTipStart:costTipStart]
+	for _, unwanted := range []string{"Science estimate", "Price age", "Price source", "Gross cost by destination", "Remaining cost by destination", "Courier off"} {
+		if strings.Contains(nameTip, unwanted) {
+			t.Fatalf("name tooltip still contains pricing detail %q", unwanted)
+		}
+	}
+	costTip := html[costTipStart:]
+	for _, want := range []string{"Science estimate", "Price age", "Price source", "Gross cost by destination", "Remaining cost by destination", "Courier off"} {
+		if !strings.Contains(costTip, want) {
+			t.Fatalf("unit cost tooltip missing pricing detail %q", want)
+		}
+	}
+	if got := strings.Count(html, `class="pipeline-purchase-incoming"`); got != 2 {
+		t.Fatalf("incoming second-line spans = %d, want positive incoming rows only", got)
 	}
 	if got := strings.Count(html, "Gross cost by destination"); got != 5 {
 		t.Fatalf("gross breakdown headings = %d, want one for each of 5 rows", got)

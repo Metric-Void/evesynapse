@@ -482,6 +482,36 @@ test("init captures baselines, syncs fixed-price controls, and hides the warning
   assert.equal(f.searchError.hidden, true);
 });
 
+test("rows sort by ascending numeric type ID with Default first, and staged additions insert in order without showing IDs", function () {
+  const dflt = materialRowFixture({ index: 3, default: true, source: "sell" });
+  const big = materialRowFixture({ index: 2, typeId: "9007199254740993", name: "Huge B" });
+  const trit = materialRowFixture({ index: 0, typeId: 34, name: "Tritanium" });
+  const pyerite = materialRowFixture({ index: 1, typeId: 35, name: "Pyerite" });
+  const gas = materialRowFixture({ index: 4, typeId: 30377, name: "Fullerite-C320" });
+  const env = install({ rows: [big, pyerite, trit, dflt, gas] });
+  const f = env.fixture;
+  const ids = () => rows(f.root).map((row) => row.getAttribute("data-mat-type-id"));
+  assert.deepEqual(ids(), ["0", "34", "35", "30377", "9007199254740993"],
+    "server-rendered rows (including error drafts) are default first, then numeric type ID");
+  assert.equal(f.tbody.children[0], dflt, "Default stays pinned at the top of the ledger");
+  assert.equal(trit.querySelector(".mat-name").textContent, "Tritanium");
+  assert.equal(/[0-9]/.test(trit.querySelector(".mat-name").textContent), false, "the type ID is not shown");
+  assert.equal(rows(f.root)[4].getAttribute("data-mat-prefix"), "row.2.", "sorting preserves the posted row prefix");
+
+  // A staged addition between existing overrides lands at its numeric slot.
+  addFromSearch(env, "100", "Staged Middle");
+  assert.deepEqual(ids(), ["0", "34", "35", "100", "30377", "9007199254740993"]);
+  addFromSearch(env, "9", "Staged Low");
+  assert.deepEqual(ids(), ["0", "9", "34", "35", "100", "30377", "9007199254740993"]);
+  addFromSearch(env, "9007199254740992", "Huge A");
+  assert.deepEqual(ids(), ["0", "9", "34", "35", "100", "30377", "9007199254740992", "9007199254740993"],
+    "large opaque IDs compare numerically without losing precision");
+  const staged = rows(f.root).find((row) => row.getAttribute("data-mat-type-id") === "100");
+  assert.equal(staged.getAttribute("data-mat-type-id"), "100");
+  assert.equal(staged.querySelector(".itm-name").textContent, "Staged Middle");
+  assert.equal(staged.getAttribute("data-mat-prefix"), "row.5.");
+});
+
 test("inline edits mark rows dirty, switching sources toggles fixed price, reverting clears the warning", function () {
   const row = materialRowFixture({ index: 1, typeId: 34, name: "Tritanium", source: "sell", percentage: 100 });
   const env = install({ rows: [materialRowFixture({ index: 0, default: true }), row] });

@@ -508,22 +508,36 @@ func lockQueue(ctx context.Context, tx pgx.Tx, userID, expectedRevision int64) e
 // Create appends an entire multi-target job or writes nothing. Callers must
 // resolve and validate recipes and copied defaults from the SDE first.
 func (s Store) Create(ctx context.Context, userID, expectedRevision int64, d Definition) (int64, error) {
-	return s.create(ctx, userID, expectedRevision, d, false)
+	return s.create(ctx, userID, expectedRevision, d, false, true)
 }
 
 // CreateValidated is Create plus a BuildJobLayout check inside the same
 // transaction, so missing recipes, overflows and line limits roll back the
 // new job and its queue revision.
 func (s Store) CreateValidated(ctx context.Context, userID, expectedRevision int64, d Definition) (int64, error) {
-	return s.create(ctx, userID, expectedRevision, d, true)
+	return s.create(ctx, userID, expectedRevision, d, true, true)
 }
 
-func (s Store) create(ctx context.Context, userID, expectedRevision int64, d Definition, validateLayout bool) (int64, error) {
-	id, err := s.createTx(ctx, userID, expectedRevision, d, validateLayout)
+// CreatePlan writes an entire multi-target saved plan directly outside the
+// production queue or writes nothing. It uses the same validation, copied
+// defaults and single queue-revision change as Create, without temporarily
+// queueing the plan or reserving a queue position.
+func (s Store) CreatePlan(ctx context.Context, userID, expectedRevision int64, d Definition) (int64, error) {
+	return s.create(ctx, userID, expectedRevision, d, false, false)
+}
+
+// CreatePlanValidated is CreatePlan plus the same BuildJobLayout check as
+// CreateValidated inside the same transaction.
+func (s Store) CreatePlanValidated(ctx context.Context, userID, expectedRevision int64, d Definition) (int64, error) {
+	return s.create(ctx, userID, expectedRevision, d, true, false)
+}
+
+func (s Store) create(ctx context.Context, userID, expectedRevision int64, d Definition, validateLayout, queued bool) (int64, error) {
+	id, err := s.createTx(ctx, userID, expectedRevision, d, validateLayout, queued)
 	return id, mapQueueConflict(err)
 }
 
-func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d Definition, validateLayout bool) (int64, error) {
+func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d Definition, validateLayout, queued bool) (int64, error) {
 	if err := validateDefinition(d); err != nil {
 		return 0, err
 	}
@@ -561,9 +575,18 @@ func (s Store) createTx(ctx context.Context, userID, expectedRevision int64, d D
 		return 0, err
 	}
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO pipeline_jobs (user_id,name,note,position,target_mode,max_depth,copied_defaults)
-		SELECT $1,$2,$3,COALESCE(MAX(position)+1,0),$4,$5,$6::jsonb FROM pipeline_jobs WHERE user_id=$1 AND queued RETURNING id`,
-		userID, strings.TrimSpace(d.Name), d.Note, d.Mode, d.MaxDepth, string(defaults)).Scan(&id)
+	if queued {
+		err = tx.QueryRow(ctx, `INSERT INTO pipeline_jobs (user_id,name,note,position,target_mode,max_depth,copied_defaults)
+			SELECT $1,$2,$3,COALESCE(MAX(position)+1,0),$4,$5,$6::jsonb FROM pipeline_jobs WHERE user_id=$1 AND queued RETURNING id`,
+			userID, strings.TrimSpace(d.Name), d.Note, d.Mode, d.MaxDepth, string(defaults)).Scan(&id)
+	} else {
+		// Saved plans do not occupy a queue position and are listed by name,
+		// so insert them directly as non-queued without touching the queue
+		// order or requiring a temporary queued row.
+		err = tx.QueryRow(ctx, `INSERT INTO pipeline_jobs (user_id,name,note,position,target_mode,max_depth,copied_defaults,queued)
+			VALUES($1,$2,$3,0,$4,$5,$6::jsonb,FALSE) RETURNING id`,
+			userID, strings.TrimSpace(d.Name), d.Note, d.Mode, d.MaxDepth, string(defaults)).Scan(&id)
+	}
 	if err != nil {
 		return 0, err
 	}

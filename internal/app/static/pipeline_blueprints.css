@@ -26,6 +26,8 @@
 .bp-matches { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
 .bp-match { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; padding: .12rem 0; border-bottom: 1px solid color-mix(in srgb, var(--border, #454b55) 45%, transparent); }
 .bp-match:last-child { border-bottom: 0; }
+.bp-match-main { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.bp-match-pic { --itm-px: 1.5rem; }
 .bp-match-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; min-width: 0; }
 .bp-match-product { color: var(--text-bright, var(--text)); font-weight: 600; }
 .bp-match-recipe { color: var(--muted); font-size: var(--fs-xs); }

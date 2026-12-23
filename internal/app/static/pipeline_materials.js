@@ -180,6 +180,48 @@
     return state && state.tbody ? state.tbody.querySelectorAll(ROW_SEL) : [];
   }
 
+  function compareTypeIds(left, right) {
+    var a = String(left === undefined || left === null ? "" : left);
+    var b = String(right === undefined || right === null ? "" : right);
+    var aNumeric = /^[0-9]+$/.test(a);
+    var bNumeric = /^[0-9]+$/.test(b);
+    if (aNumeric && bNumeric) {
+      a = a.replace(/^0+/, "") || "0";
+      b = b.replace(/^0+/, "") || "0";
+      if (a.length !== b.length) return a.length - b.length;
+      if (a < b) return -1;
+      if (a > b) return 1;
+      return 0;
+    }
+    if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+  }
+
+  function sortRows(state) {
+    if (!state || !state.tbody) return;
+    var list = Array.prototype.slice.call(stateRows(state));
+    if (list.length < 2) return;
+    list.sort(function (left, right) {
+      var leftDefault = attr(left, "data-mat-default", "0") === "1";
+      var rightDefault = attr(right, "data-mat-default", "0") === "1";
+      if (leftDefault !== rightDefault) return leftDefault ? -1 : 1;
+      return compareTypeIds(attr(left, "data-mat-type-id", ""), attr(right, "data-mat-type-id", ""));
+    });
+    var current = state.tbody.children;
+    var changed = !current;
+    if (!changed) {
+      for (var i = 0; i < list.length; i++) {
+        if (current[i] !== list[i]) { changed = true; break; }
+      }
+    }
+    if (!changed) return;
+    each(list, function (row) {
+      if (state.tbody.appendChild) state.tbody.appendChild(row);
+    });
+  }
+
   function stateHasUnsaved(state) {
     var rows = stateRows(state);
     for (var i = 0; i < rows.length; i++) {
@@ -405,6 +447,7 @@
 
   function insertRow(state, row) {
     if (state && state.tbody && state.tbody.appendChild) state.tbody.appendChild(row);
+    sortRows(state);
   }
 
   function clearSearch(state) {
@@ -711,6 +754,7 @@
       saving: false,
       save: function () { return saveState(state); },
     };
+    sortRows(state);
     each(stateRows(state), function (row) {
       var index = parseInt(attr(row, "data-mat-index", "0"), 10);
       if (!isNaN(index) && index >= state.nextIndex) state.nextIndex = index + 1;

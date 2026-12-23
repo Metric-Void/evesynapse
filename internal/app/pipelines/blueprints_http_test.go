@@ -3,9 +3,11 @@ package pipelines
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"evesynapse/internal/app/module"
 	db "evesynapse/internal/db/sqlc"
+	"evesynapse/internal/itemsheet"
 	"evesynapse/internal/pipeline"
 )
 
@@ -117,6 +120,65 @@ func findExactRule(t *testing.T, store *pipeline.Store, userID int64, kind strin
 		}
 	}
 	return pipeline.BlueprintDefaultChange{}, false
+}
+
+func TestDefaultsTemplateBlueprintIcons(t *testing.T) {
+	components, err := os.ReadFile("../templates/item_components.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../templates/pipeline_blueprints.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := template.New("pipeline_blueprints").Funcs(template.FuncMap{
+		"itemRef":   func(id int64, name string) itemsheet.ItemRef { return itemsheet.NewItemRef(id, name) },
+		"battleNum": func(v int64) string { return strconv.FormatInt(v, 10) },
+	})
+	template.Must(tmpl.Parse(string(components)))
+	template.Must(tmpl.Parse(string(raw)))
+	view := &defaultsView{
+		NewToken: "token", Scopes: pipeline.BlueprintDefaultScopes(),
+		Rows: []defaultEditRow{
+			{
+				RecipeName: "Invented Blueprint", ProductName: "Invented Product",
+				Default: pipeline.BlueprintDefault{RecipeKind: "blueprint", RecipeID: 91001, MakeProduct: true, MaxRunsPerLine: 1},
+			},
+			{
+				RecipeName: "Reaction Formula", ProductName: "Reaction Product",
+				Default: pipeline.BlueprintDefault{RecipeKind: "reaction", RecipeID: 91002, MakeProduct: true, MaxRunsPerLine: 1},
+			},
+			{
+				Scope:   "basic_reaction",
+				Default: pipeline.BlueprintDefault{RecipeKind: "", RecipeID: 0, MakeProduct: true, MaxRunsPerLine: 1},
+			},
+		},
+	}
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "content", view); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`src="https://images.evetech.net/types/91001/bp?size=64"`,
+		`src="https://images.evetech.net/types/91002/bp?size=64"`,
+		`data-fallback-src="/static/img/item.svg"`,
+		`class="itm itm--sm"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("blueprints template missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		`types/91001/icon`, `types/91002/icon`, `types/0/bp`, `types/0/icon`,
+	} {
+		if strings.Contains(html, unwanted) {
+			t.Fatalf("blueprints template rendered bogus icon %q", unwanted)
+		}
+	}
+	if got := strings.Count(html, `class="itm-icon"`); got != 2 {
+		t.Fatalf("blueprints template exact row icon count = %d, want 2 (group rows must stay iconless)", got)
+	}
 }
 
 func TestParseDefaultBatchIndexedRows(t *testing.T) {

@@ -61,6 +61,16 @@ func formatMaterialNumber(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
+func sortMaterialRows(rows []materialRuleView) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.IsDefault != b.IsDefault {
+			return a.IsDefault
+		}
+		return a.TypeID < b.TypeID
+	})
+}
+
 func materialRuleViewOf(typeID int64, name string, rule pipeline.MaterialRule, saved bool) materialRuleView {
 	source := rule.Source
 	if !validMaterialSource(source) {
@@ -103,13 +113,6 @@ func (p page) materialsViewFromSettings(ctx context.Context, tx pgx.Tx, settings
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		a, b := strings.ToLower(strings.TrimSpace(names[ids[i]])), strings.ToLower(strings.TrimSpace(names[ids[j]]))
-		if a != b {
-			return a < b
-		}
-		return ids[i] < ids[j]
-	})
 	rows := make([]materialRuleView, 0, len(ids)+1)
 	rows = append(rows, materialRuleViewOf(0, "Default", settings.Default, true))
 	for _, id := range ids {
@@ -119,6 +122,7 @@ func (p page) materialsViewFromSettings(ctx context.Context, tx pgx.Tx, settings
 		}
 		rows = append(rows, materialRuleViewOf(id, name, settings.Overrides[id], true))
 	}
+	sortMaterialRows(rows)
 	return &materialsView{ShellData: p.PageShell(ctx), Revision: settings.Revision, Rows: rows}, nil
 }
 
@@ -151,10 +155,8 @@ func applyMaterialDraft(view *materialsView, draft *materialRuleView) {
 		if strings.TrimSpace(draft.Name) == "" {
 			draft.Name = "Unavailable material"
 		}
-		rows := make([]materialRuleView, 0, len(view.Rows)+1)
-		rows = append(rows, view.Rows[0], *draft)
-		rows = append(rows, view.Rows[1:]...)
-		view.Rows = rows
+		view.Rows = append(view.Rows, *draft)
+		sortMaterialRows(view.Rows)
 	}
 }
 
@@ -634,6 +636,7 @@ func applyMaterialDrafts(view *materialsView, drafts []materialRuleView) {
 		out = append(out, draft)
 		delete(byID, draft.TypeID)
 	}
+	sortMaterialRows(out)
 	view.Rows = out
 }
 

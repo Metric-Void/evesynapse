@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"html"
 	"strings"
 	"testing"
 	"time"
@@ -256,7 +255,6 @@ func TestPipelineMaterialCostSettingsRenderInPurchaseAndProfitHTTP(t *testing.T)
 			t.Fatalf("Purchase page missing %q", want)
 		}
 	}
-	purchaseText := html.UnescapeString(purchaseBody)
 	for _, want := range []string{
 		"1,233.00 ISK", "205.50 ISK",
 		"1,200.00 ISK", "200.00 ISK",
@@ -316,17 +314,65 @@ func TestPipelineMaterialCostSettingsRenderInPurchaseAndProfitHTTP(t *testing.T)
 	}
 
 	// Mixed fixed + The Forge Mark sources are labelled explicitly, and the
-	// tooltip breakdowns show courier components for every destination,
-	// including the stocked alloy units in the gross cost.
+	// Unit Cost tooltips show price age, courier components and destination
+	// breakdowns, including the stocked alloy units in the gross cost.
+	// Pricing must be in the Unit Cost tooltip while consumers and reductions
+	// stay on the name tooltip.
+	alloyNameTip, alloyCostTip := step10PurchaseTips(t, alloy)
+	gasNameTip, gasCostTip := step10PurchaseTips(t, gas)
+	nameTips := alloyNameTip + gasNameTip
+	costTips := alloyCostTip + gasCostTip
+	if nameTips == "" || costTips == "" {
+		t.Fatalf("Purchase tooltips missing: alloy=%+v gas=%+v", alloy, gas)
+	}
+	for _, want := range []string{
+		"Epic Cost Site A", "Epic Cost Site B",
+	} {
+		if !strings.Contains(costTips, want) {
+			t.Fatalf("Purchase Unit Cost tooltip missing destination %q", want)
+		}
+	}
 	for _, want := range []string{
 		"Fixed Price + courier", "The Forge Mark + courier",
-		"Epic Cost Site A", "Epic Cost Site B",
 		"100.00 ISK + 12.60 ISK courier",
 		"200.00 ISK + 5.50 ISK courier",
+		"pipeline-purchase-tip-source",
+		"pipeline-purchase-tip-meta", "Price age",
+		"Gross cost by destination",
 	} {
-		if !strings.Contains(purchaseText, want) {
-			t.Fatalf("Purchase page missing %q", want)
+		if !strings.Contains(costTips, want) {
+			t.Fatalf("Purchase Unit Cost tooltip missing pricing %q", want)
 		}
+		if strings.Contains(nameTips, want) {
+			t.Fatalf("Purchase name tooltip unexpectedly kept pricing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		"Price source", "pipeline-purchase-tip-issue",
+		"pipeline-purchase-tip-meta", "Price age",
+		"Remaining cost by destination", "pipeline-purchase-consumers pipeline-purchase-breakdown",
+	} {
+		if strings.Contains(nameTips, unwanted) {
+			t.Fatalf("Purchase name tooltip unexpectedly contains pricing marker %q", unwanted)
+		}
+	}
+	for _, item := range []struct {
+		label string
+		item  step10PurchaseItem
+	}{
+		{"alloy", alloy}, {"gas", gas},
+	} {
+		nameTip, costTip := step10PurchaseTips(t, item.item)
+		if !strings.Contains(nameTip, ">Consumers<") {
+			t.Fatalf("%s Purchase name tooltip missing consumers table", item.label)
+		}
+		if strings.Contains(costTip, ">Consumers<") || strings.Contains(costTip, "pipeline-purchase-tip-reasons") {
+			t.Fatalf("%s Purchase Unit Cost tooltip kept consumer/reduction content: %s", item.label, costTip)
+		}
+		step10WantPurchaseUnitTooltip(t, item.label, item.item)
+	}
+	if !strings.Contains(alloyNameTip, "pipeline-purchase-tip-reasons") {
+		t.Fatalf("alloy Purchase name tooltip missing reduction info: %s", alloyNameTip)
 	}
 	// Multibuy export uses the purchasable compressed type and per-site rounded
 	// quantity, not the normal gas quantity.

@@ -254,6 +254,10 @@ func parseSiteRequest(values map[string][]string) (int64, int64, error) {
 	return productID, facilityID, nil
 }
 
+func creatingJob(action string) bool {
+	return action == "create" || action == "create_plan"
+}
+
 func parseQueueRequest(values map[string][]string) (int64, int64, string, error) {
 	if len(values["revision"]) != 1 || len(values["action"]) != 1 {
 		return 0, 0, "", fmt.Errorf("invalid queue request")
@@ -263,9 +267,9 @@ func parseQueueRequest(values map[string][]string) (int64, int64, string, error)
 	if revision == 0 {
 		return 0, 0, "", fmt.Errorf("invalid queue request")
 	}
-	if action == "create" {
-		// The editor form always includes a hidden job_id input; a new job
-		// must leave it empty and must never carry a saved job's ID.
+	if creatingJob(action) {
+		// The editor form always includes a hidden job_id input; a new job or
+		// plan must leave it empty and must never carry a saved job's ID.
 		if ids := values["job_id"]; len(ids) > 1 || (len(ids) == 1 && strings.TrimSpace(ids[0]) != "") {
 			return 0, 0, "", fmt.Errorf("invalid queue request")
 		}
@@ -675,7 +679,7 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		http.NotFound(w, r)
 		return
 	}
-	if notice != "" && r.PostForm != nil && r.Method == http.MethodPost && r.PostForm.Get("action") != "create" {
+	if notice != "" && r.PostForm != nil && r.Method == http.MethodPost && !creatingJob(r.PostForm.Get("action")) {
 		// Re-render the job a failed mutation targeted, so its plan and
 		// draft stay in view instead of jumping to a new-job form. Queue
 		// reorders and deletes carry the currently viewed job separately so a
@@ -709,13 +713,13 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		v.JobNote = v.Selected.Note
 	}
 	if notice != "" {
-		switch r.PostForm.Get("action") {
-		case "create", "update":
+		switch action := r.PostForm.Get("action"); {
+		case creatingJob(action) || action == "update":
 			v.Name, v.Mode = r.PostForm.Get("name"), r.PostForm.Get("mode")
 			if note, ok := jobNoteFormValue(r.PostForm); ok {
 				v.JobNote = note
 			}
-		case "job_note":
+		case action == "job_note":
 			if note, ok := jobNoteFormValue(r.PostForm); ok {
 				v.JobNote = note
 			}
@@ -746,7 +750,7 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 		row.ScienceMode = t.ScienceMode
 		v.TargetRows = append(v.TargetRows, row)
 	}
-	if notice != "" && (r.PostForm.Get("action") == "create" || r.PostForm.Get("action") == "update") {
+	if notice != "" && (creatingJob(r.PostForm.Get("action")) || r.PostForm.Get("action") == "update") {
 		if draft := draftedTargetRows(r.PostForm); draft != nil {
 			v.TargetRows = draft
 		}
@@ -1001,7 +1005,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 	}
 	finishNotice := ""
 	switch action {
-	case "create", "update":
+	case "create", "create_plan", "update":
 		var targets []pipeline.Target
 		if len(r.PostForm["product_id"]) > 0 {
 			targets, err = parseTargetFields(r.PostForm)
@@ -1027,7 +1031,7 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		d := pipeline.Definition{Name: r.PostForm.Get("name"), Note: note, Mode: r.PostForm.Get("mode"), Targets: targets}
-		if action == "create" {
+		if creatingJob(action) {
 			for _, target := range targets {
 				if target.ID != 0 {
 					err = fmt.Errorf("invalid target ID")
@@ -1035,7 +1039,11 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err == nil {
-				id, err = p.store.CreateValidated(ctx, user, revision, d)
+				if action == "create_plan" {
+					id, err = p.store.CreatePlanValidated(ctx, user, revision, d)
+				} else {
+					id, err = p.store.CreateValidated(ctx, user, revision, d)
+				}
 			}
 		} else {
 			err = p.store.UpdateValidated(ctx, user, revision, id, d)

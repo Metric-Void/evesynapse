@@ -190,14 +190,14 @@
 
   // --- Purchase column sorting ---------------------------------
   // Each column title is a button and every semantic table cell
-  // carries the raw value in data-sort: formatted ISK, shares, volumes
-  // and ages sort by their numbers, missing values stay last in both
+  // carries the raw value in data-sort: formatted ISK, shares and
+  // volumes sort by their numbers, missing values stay last in both
   // directions, and ties keep the server order. The current direction
   // is exposed with aria-sort on the th.
   var PURCHASE_SORT_COLUMNS = {
-    item: "text", gross: "number", onhand: "number", incoming: "number",
+    item: "text", gross: "number", onhand: "number",
     net: "number", unit: "number", total: "number", remaining: "number",
-    volume: "number", share: "number", age: "number"
+    volume: "number", share: "number"
   };
 
   function purchaseSortCell(row, key) {
@@ -3105,7 +3105,7 @@
       for (var i = 0; i < forms.length; i++) forms[i].pipelineTipSource = id;
     }
     if (panel && panel.classList) {
-      if (panelBody.querySelector && panelBody.querySelector(".pipeline-purchase-consumers")) {
+      if (panelBody.querySelector && (panelBody.querySelector(".pipeline-purchase-consumers") || panelBody.querySelector(".pipeline-purchase-breakdown"))) {
         panel.classList.add("pipeline-plan-tip-wide");
       } else {
         panel.classList.remove("pipeline-plan-tip-wide");

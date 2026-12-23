@@ -130,6 +130,7 @@
 .pipeline-results > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem .65rem; border-bottom: 1px solid var(--border, #454b55); }
 .pipeline-results > div:last-child { border-bottom: 0; }
 .pipeline-form { margin-top: 1rem; }
+.pipeline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .pipeline-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .75rem; }
 .pipeline-fields label, .pipeline-target label { display: grid; gap: .3rem; min-width: 0; }
 .pipeline-fields label[hidden], .pipeline-target label[hidden] { display: none; }
@@ -498,7 +499,7 @@
 .pipeline-purchase-summary .btn { margin-left: auto; }
 .pipeline-purchase-copy-note { margin: .15rem 0 .5rem; }
 .pipeline-purchase-scroll { min-width: 0; max-width: 100%; overflow-x: auto; margin-top: .5rem; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
-.pipeline-purchase-table { width: 100%; min-width: 72rem; max-width: none; margin: 0; font-size: var(--fs-xs); }
+.pipeline-purchase-table { width: 100%; min-width: 60rem; max-width: none; margin: 0; font-size: var(--fs-xs); }
 .pipeline-purchase-table th, .pipeline-purchase-table td { padding: .3rem .4rem; vertical-align: top; }
 .pipeline-purchase-table thead th { color: var(--muted); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .05em; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .pipeline-purchase-table thead th.pipeline-purchase-num { text-align: right; }
@@ -518,14 +519,17 @@
 .pipeline-purchase-name .pipeline-badge.is-converted { white-space: normal; overflow-wrap: break-word; max-width: 100%; min-width: 0; border-radius: .35rem; line-height: 1.25; }
 .pipeline-purchase-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow-wrap: normal; }
 .pipeline-purchase-num small { display: block; color: var(--muted); font-size: var(--fs-2xs); white-space: normal; }
-.pipeline-purchase-net { display: inline-flex; align-items: baseline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; font-variant-numeric: tabular-nums; cursor: help; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: .18em; }
-.pipeline-purchase-net:hover, .pipeline-purchase-net:focus-visible { text-decoration-color: currentColor; }
-.pipeline-purchase-net:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
+.pipeline-purchase-net, .pipeline-purchase-unit { display: inline-flex; align-items: baseline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; font-variant-numeric: tabular-nums; cursor: help; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: .18em; }
+.pipeline-purchase-net:hover, .pipeline-purchase-unit:hover,
+.pipeline-purchase-net:focus-visible, .pipeline-purchase-unit:focus-visible { text-decoration-color: currentColor; }
+.pipeline-purchase-net:focus-visible, .pipeline-purchase-unit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
+.pipeline-purchase-incoming { display: block; color: var(--muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; white-space: normal; }
 .pipeline-purchase-tip-lead { display: block; margin: .1rem 0 .35rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pipeline-purchase-tip-reasons { margin: 0; padding-left: 1.1rem; display: grid; gap: .15rem; }
 .pipeline-purchase-tip-reasons small { color: var(--muted); }
 .pipeline-purchase-tip-qty { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pipeline-purchase-tip-source { margin: .35rem 0 0; color: var(--muted); overflow-wrap: break-word; }
+.pipeline-purchase-tip-source, .pipeline-purchase-tip-meta { margin: .35rem 0 0; color: var(--muted); overflow-wrap: break-word; }
+.pipeline-purchase-tip-meta small { display: block; color: var(--muted); font-size: var(--fs-2xs); }
 .pipeline-purchase-tip-label { display: block; color: var(--muted); font-size: var(--fs-2xs); letter-spacing: .05em; text-transform: uppercase; }
 .pipeline-purchase-tip-issue { margin: .15rem 0 0; overflow-wrap: break-word; }
 .pipeline-purchase-tip-table-wrap { margin-top: .3rem; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
