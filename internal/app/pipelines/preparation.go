@@ -699,7 +699,9 @@ func buildPreparationItems(steps []stepView, projection *pipeline.JobProjection,
 		if conversion := strings.TrimSpace(demand.conversion); conversion != "" {
 			site.conversions[conversion] = true
 		}
-		if demand.producerUnknown {
+		// Stock and incoming jobs bypass the planned producer. Only the
+		// quantity this consumer still needs made requires a production site.
+		if demand.producerUnknown && demand.remaining > 0 {
 			site.unknownProduction[demand.producerName] = true
 		}
 		for _, reservation := range demand.reservations {
