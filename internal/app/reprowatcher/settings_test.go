@@ -5,6 +5,8 @@ package reprowatcher
 // toggles, and the tier mapping.
 
 import (
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -17,18 +19,233 @@ func TestSettingsRoundTrip(t *testing.T) {
 	s.Groups = []int64{54, 1855}
 	s.Items = []int64{34, 90001}
 	s.TaxPct = 7.5
+	s.MinTurnover = ptrFloat(125000.5)
+	s.MinUnits = ptrInt(0) // explicit zero is still enabled
+	s.FilterMode = filterModeOr
+	s.FilterDays = 30
+	s.OutputSide = "avg7"
+	s.RawSide = "avg30"
 	s.Securities = []string{bandHigh, bandNull}
 	raw, err := s.encode()
 	if err != nil {
 		t.Fatal(err)
+	}
+	// An explicit zero floor must survive omitempty as an enabled limit.
+	if !strings.Contains(string(raw), `"min_units":0`) || !strings.Contains(string(raw), `"min_turnover":125000.5`) {
+		t.Errorf("encoded settings lost an enabled floor: %s", raw)
 	}
 	got, err := decodeSettings(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.AllRegions || !slices.Equal(got.Locations, s.Locations) || !slices.Equal(got.Groups, s.Groups) ||
-		!slices.Equal(got.Items, s.Items) || got.TaxPct != 7.5 || !slices.Equal(got.Securities, s.Securities) {
+		!slices.Equal(got.Items, s.Items) || got.TaxPct != 7.5 || !slices.Equal(got.Securities, s.Securities) ||
+		!sameFloatPtr(got.MinTurnover, s.MinTurnover) || !sameIntPtr(got.MinUnits, s.MinUnits) ||
+		got.FilterMode != filterModeOr || got.FilterDays != 30 ||
+		got.OutputSide != "avg7" || got.RawSide != "avg30" || quoteDays(got.RawSide) != 30 {
 		t.Errorf("round trip = %+v, want %+v", got, s)
+	}
+	// Disabled floors encode as absent keys and come back nil.
+	off := defaultSettings()
+	raw, err = off.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"min_turnover"`) || strings.Contains(string(raw), `"min_units"`) {
+		t.Errorf("nil floors should not be stored: %s", raw)
+	}
+	got, err = decodeSettings(raw)
+	if err != nil || got.MinTurnover != nil || got.MinUnits != nil {
+		t.Errorf("nil floor round trip = %v/%v (%v), want nil/nil", got.MinTurnover, got.MinUnits, err)
+	}
+}
+
+func ptrFloat(v float64) *float64 { return &v }
+func ptrInt(v int64) *int64       { return &v }
+func sameFloatPtr(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+func sameIntPtr(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func TestQuoteDays(t *testing.T) {
+	for side, want := range map[string]int{
+		sideBuy: 0, sideSell: 0, "avg1": 1, "avg7": 7, "avg30": 30,
+		"": 0, "nonsense": 0, "AVG7": 0,
+	} {
+		if got := quoteDays(side); got != want {
+			t.Errorf("quoteDays(%q) = %d, want %d", side, got, want)
+		}
+	}
+}
+
+func TestDecodeSettingsQuoteSides(t *testing.T) {
+	for _, side := range []string{sideBuy, sideSell, "avg1", "avg7", "avg30"} {
+		raw := []byte(`{"v":4,"output_side":"` + side + `","raw_side":"` + side + `"}`)
+		s, err := decodeSettings(raw)
+		if err != nil || s.OutputSide != side || s.RawSide != side {
+			t.Errorf("decode side %q = %q/%q (%v), want both preserved", side, s.OutputSide, s.RawSide, err)
+		}
+	}
+	s, err := decodeSettings([]byte(`{"v":4,"output_side":"avg7","raw_side":"bogus"}`))
+	if err != nil || s.OutputSide != "avg7" || s.RawSide != sideSell {
+		t.Errorf("mixed sides = %q/%q (%v), want avg7/sell", s.OutputSide, s.RawSide, err)
+	}
+}
+
+func TestDecodeSettingsTradingFieldsBackCompat(t *testing.T) {
+	// A v3 blob predating the trading filters decodes with both floors
+	// off, mode "and" and a 7-day lookback.
+	s, err := decodeSettings([]byte(`{"v":3}`))
+	if err != nil || s.MinTurnover != nil || s.MinUnits != nil || s.FilterMode != filterModeAnd || s.FilterDays != 7 {
+		t.Errorf("v3 defaults = %+v (%v)", s, err)
+	}
+	// Stored numeric floors survive as enabled; explicit 0 is enabled,
+	// while malformed negatives are dropped to nil.
+	for _, c := range []struct {
+		raw       string
+		wantTurn  *float64
+		wantUnits *int64
+	}{
+		{`{"v":4,"min_turnover":5000.5,"min_units":12}`, ptrFloat(5000.5), ptrInt(12)},
+		{`{"v":4,"min_turnover":0,"min_units":0}`, ptrFloat(0), ptrInt(0)},
+		{`{"v":4,"min_turnover":-1,"min_units":-2}`, nil, nil},
+		{`{"v":4,"min_turnover":null,"min_units":null}`, nil, nil},
+	} {
+		s, err := decodeSettings([]byte(c.raw))
+		if err != nil || !sameFloatPtr(s.MinTurnover, c.wantTurn) || !sameIntPtr(s.MinUnits, c.wantUnits) {
+			t.Errorf("decode %s = turnover %v units %v (%v), want %v/%v",
+				c.raw, derefFloat(s.MinTurnover), derefInt(s.MinUnits), err, derefFloat(c.wantTurn), derefInt(c.wantUnits))
+		}
+	}
+	// Filter mode and days keep permitted values and normalise anything
+	// else to the defaults.
+	for _, c := range []struct {
+		raw  string
+		mode string
+		days int
+	}{
+		{`{"v":4,"filter_mode":"or","filter_days":1}`, filterModeOr, 1},
+		{`{"v":4,"filter_mode":"and","filter_days":30}`, filterModeAnd, 30},
+		{`{"v":4,"filter_mode":"nonsense","filter_days":2}`, filterModeAnd, 7},
+		{`{"v":4,"filter_mode":""}`, filterModeAnd, 7},
+	} {
+		s, err := decodeSettings([]byte(c.raw))
+		if err != nil || s.FilterMode != c.mode || s.FilterDays != c.days {
+			t.Errorf("decode %s = %q/%d (%v), want %q/%d", c.raw, s.FilterMode, s.FilterDays, err, c.mode, c.days)
+		}
+	}
+}
+
+func derefFloat(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+func derefInt(v *int64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+func TestFormatMinimums(t *testing.T) {
+	if got := formatMinimumTurnover(nil); got != "" {
+		t.Errorf("nil turnover rendered %q, want blank", got)
+	}
+	if got := formatMinimumTurnover(ptrFloat(0)); got != "0" {
+		t.Errorf("explicit zero turnover rendered %q, want 0", got)
+	}
+	if got := formatMinimumTurnover(ptrFloat(125000.5)); got != "125000.5" {
+		t.Errorf("turnover rendered %q", got)
+	}
+	if got := formatMinimumUnits(nil); got != "" {
+		t.Errorf("nil units rendered %q, want blank", got)
+	}
+	if got := formatMinimumUnits(ptrInt(0)); got != "0" {
+		t.Errorf("explicit zero units rendered %q, want 0", got)
+	}
+	if got := formatMinimumUnits(ptrInt(42)); got != "42" {
+		t.Errorf("units rendered %q", got)
+	}
+}
+
+func TestSettingsFromFormTradingAndSides(t *testing.T) {
+	base := url.Values{
+		"regions":    {"10000002"},
+		"tiers":      {"t1"},
+		"securities": {"highsec"},
+	}
+	parse := func(extra url.Values) (settings, string) {
+		form := url.Values{}
+		for k, vs := range base {
+			form[k] = slices.Clone(vs)
+		}
+		for k, vs := range extra {
+			form[k] = vs
+		}
+		r := httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		return (&page{}).settingsFromForm(r)
+	}
+
+	// Omitted optional controls: floors off, "and"/7 defaults, sell sides.
+	s, reason := parse(nil)
+	if reason != "" || s.MinTurnover != nil || s.MinUnits != nil || s.FilterMode != filterModeAnd ||
+		s.FilterDays != 7 || s.OutputSide != sideSell || s.RawSide != sideSell {
+		t.Errorf("blank form = %+v (%q)", s, reason)
+	}
+	// Explicit zero floors are enabled, and every new option parses.
+	s, reason = parse(url.Values{
+		"min_turnover": {"0"}, "min_units": {"0"},
+		"filter_mode": {"or"}, "filter_days": {"30"},
+		"output_side": {"avg7"}, "raw_side": {"avg30"},
+	})
+	if reason != "" || s.MinTurnover == nil || *s.MinTurnover != 0 || s.MinUnits == nil || *s.MinUnits != 0 ||
+		s.FilterMode != filterModeOr || s.FilterDays != 30 || s.OutputSide != "avg7" || s.RawSide != "avg30" {
+		t.Errorf("explicit form = %+v (%q)", s, reason)
+	}
+	// Blank floor fields are nil, not zero.
+	s, reason = parse(url.Values{"min_turnover": {"  "}, "min_units": {""}})
+	if reason != "" || s.MinTurnover != nil || s.MinUnits != nil {
+		t.Errorf("blank floor form = %+v (%q), want nil floors", s, reason)
+	}
+	// Nonsense floors are rejected with the field named.
+	for field, val := range map[string]string{
+		"min_turnover": "-1", "min_units": "-1", "min_units_bad": "1.5",
+	} {
+		if field == "min_units_bad" {
+			continue
+		}
+		if _, reason := parse(url.Values{field: {val}}); reason == "" {
+			t.Errorf("form %s=%s was accepted", field, val)
+		}
+	}
+	if _, reason := parse(url.Values{"min_turnover": {"abc"}}); reason == "" {
+		t.Error("min_turnover=abc was accepted")
+	}
+	if _, reason := parse(url.Values{"min_units": {"1.5"}}); reason == "" {
+		t.Error("min_units=1.5 was accepted")
+	}
+	// Unknown dropdown values fall back to the defaults.
+	s, reason = parse(url.Values{
+		"filter_mode": {"bogus"}, "filter_days": {"2"},
+		"output_side": {"bogus"}, "raw_side": {"avg1"},
+	})
+	if reason != "" || s.FilterMode != filterModeAnd || s.FilterDays != 7 ||
+		s.OutputSide != sideSell || s.RawSide != "avg1" {
+		t.Errorf("unknown options = %+v (%q)", s, reason)
 	}
 }
 
@@ -84,6 +301,12 @@ func TestDefaultSettings(t *testing.T) {
 	}
 	if s.GasEff != 95 {
 		t.Errorf("default gas rate = %v, want the in-game 95", s.GasEff)
+	}
+	if s.MinTurnover != nil || s.MinUnits != nil {
+		t.Errorf("default floors = %v/%v, want both off (nil)", s.MinTurnover, s.MinUnits)
+	}
+	if s.FilterMode != filterModeAnd || s.FilterDays != 7 {
+		t.Errorf("default trading filter = %q/%d, want and/7", s.FilterMode, s.FilterDays)
 	}
 	if !slices.Contains(s.Regions, defaultRegion) {
 		t.Errorf("default regions = %v, want The Forge", s.Regions)

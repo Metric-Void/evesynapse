@@ -21,6 +21,12 @@
 {{define "content"}}
 {{$v := .View}}
 {{$run := $v.Run}}
+{{$outputSide := $v.OutputSide}}
+{{$rawSide := $v.RawSide}}
+{{$outputLabel := "Sell"}}{{if eq $outputSide "buy"}}{{$outputLabel = "Buy"}}{{else if eq $outputSide "avg1"}}{{$outputLabel = "1D avg"}}{{else if eq $outputSide "avg7"}}{{$outputLabel = "7D avg"}}{{else if eq $outputSide "avg30"}}{{$outputLabel = "30D avg"}}{{end}}
+{{$rawLabel := "Sell"}}{{if eq $rawSide "buy"}}{{$rawLabel = "Buy"}}{{else if eq $rawSide "avg1"}}{{$rawLabel = "1D avg"}}{{else if eq $rawSide "avg7"}}{{$rawLabel = "7D avg"}}{{else if eq $rawSide "avg30"}}{{$rawLabel = "30D avg"}}{{end}}
+{{$filterMode := $v.FilterMode}}
+{{$filterDays := $v.FilterDays}}
 <div class="l-page mk-maintenance rw-page">
   {{if .Notice}}<p class="err" role="alert">{{.Notice}}</p>{{end}}
 
@@ -84,6 +90,15 @@
           <label><small>Tax % (the reprocessing window)</small><input name="tax_pct" value="{{$v.TaxPct}}" inputmode="decimal" size="5"></label>
         </div>
 
+        <div class="rw-cell rw-security">
+          <h3 class="mk-title rw-cell-title">Include security</h3>
+          <div class="rw-bands">
+            {{range $v.Securities}}
+            <label class="rw-check"><input type="checkbox" name="securities" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+            {{end}}
+          </div>
+        </div>
+
         <div class="rw-pair">
           <div class="rw-cell rw-courier">
             <h3 class="mk-title rw-cell-title">Courier estimate</h3>
@@ -96,27 +111,24 @@
 
           <div class="rw-cell rw-sides">
             <h3 class="mk-title rw-cell-title">Quote sides</h3>
-            <p class="rw-sidegrp"><span class="rw-sidelabel">Output valued at</span>
-              <span class="rw-siderow">
-                <label class="rw-check"><input type="radio" name="output_side" value="buy"{{if eq $v.OutputSide "buy"}} checked{{end}}> Buy</label>
-                <label class="rw-check"><input type="radio" name="output_side" value="sell"{{if ne $v.OutputSide "buy"}} checked{{end}}> Sell</label>
-              </span>
-            </p>
-            <p class="rw-sidegrp"><span class="rw-sidelabel">Input valued at</span>
-              <span class="rw-siderow">
-                <label class="rw-check"><input type="radio" name="raw_side" value="buy"{{if eq $v.RawSide "buy"}} checked{{end}}> Buy</label>
-                <label class="rw-check"><input type="radio" name="raw_side" value="sell"{{if ne $v.RawSide "buy"}} checked{{end}}> Sell</label>
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <div class="rw-cell rw-security">
-          <h3 class="mk-title rw-cell-title">Include security</h3>
-          <div class="rw-bands">
-            {{range $v.Securities}}
-            <label class="rw-check"><input type="checkbox" name="securities" value="{{.Key}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
-            {{end}}
+            <label><small>Output valued at</small>
+              <select name="output_side">
+                <option value="buy"{{if eq $outputSide "buy"}} selected{{end}}>Buy</option>
+                <option value="sell"{{if eq $outputSide "sell"}} selected{{end}}>Sell</option>
+                <option value="avg1"{{if eq $outputSide "avg1"}} selected{{end}}>1D avg</option>
+                <option value="avg7"{{if eq $outputSide "avg7"}} selected{{end}}>7D avg</option>
+                <option value="avg30"{{if eq $outputSide "avg30"}} selected{{end}}>30D avg</option>
+              </select>
+            </label>
+            <label><small>Input valued at</small>
+              <select name="raw_side">
+                <option value="buy"{{if eq $rawSide "buy"}} selected{{end}}>Buy</option>
+                <option value="sell"{{if eq $rawSide "sell"}} selected{{end}}>Sell</option>
+                <option value="avg1"{{if eq $rawSide "avg1"}} selected{{end}}>1D avg</option>
+                <option value="avg7"{{if eq $rawSide "avg7"}} selected{{end}}>7D avg</option>
+                <option value="avg30"{{if eq $rawSide "avg30"}} selected{{end}}>30D avg</option>
+              </select>
+            </label>
           </div>
         </div>
 
@@ -127,6 +139,32 @@
             {{range $v.Regions}}
             <label class="rw-check"><input type="checkbox" name="regions" value="{{.ID}}"{{if .Selected}} checked{{end}}> {{.Name}}</label>
             {{end}}
+          </div>
+        </div>
+
+        <div class="rw-cell rw-filter" role="group" aria-labelledby="rw-filter-title">
+          <h3 id="rw-filter-title" class="mk-title rw-cell-title">Filter</h3>
+          <p class="muted rw-filterhint" id="rw-filter-hint"><small>Input totals per source region over the last complete UTC days. Blank skips a limit; 0 requires trading.</small></p>
+          <div class="rw-filterrow">
+            <label><small>History window</small>
+              <select name="filter_days">
+                <option value="1"{{if eq $filterDays 1}} selected{{end}}>1 day</option>
+                <option value="7"{{if eq $filterDays 7}} selected{{end}}>7 days</option>
+                <option value="30"{{if eq $filterDays 30}} selected{{end}}>30 days</option>
+              </select>
+            </label>
+            <label><small>Combine limits</small>
+              <select name="filter_mode">
+                <option value="and"{{if eq $filterMode "and"}} selected{{end}}>AND</option>
+                <option value="or"{{if eq $filterMode "or"}} selected{{end}}>OR</option>
+              </select>
+            </label>
+            <label><small>Traded ISK &gt;</small>
+              <input type="number" name="min_turnover" value="{{$v.MinTurnover}}" min="0" step="any" inputmode="decimal" placeholder="Off" aria-describedby="rw-filter-hint">
+            </label>
+            <label><small>Units traded &gt;</small>
+              <input type="number" name="min_units" value="{{$v.MinUnits}}" min="0" step="1" inputmode="numeric" placeholder="Off" aria-describedby="rw-filter-hint">
+            </label>
           </div>
         </div>
 
@@ -176,7 +214,8 @@
       <h2 id="rw-results" class="mk-title">Break-even by source</h2>
     </div>
     {{if $run}}
-    <p class="muted">Quoted as of {{$run.RunAt}} · {{$run.Candidates}} item types compared · outputs valued at Jita 4-4 <small>(Value/unit = output {{$v.OutputSide}} value after tax; break-even deducts courier; profit = break-even minus input {{$v.RawSide}} price; Profit % = profit ÷ Value/unit)</small></p>
+    <p class="muted">{{$run.RunAt}} · {{$run.Candidates}} item types compared · Input: {{$rawLabel}} · Output: {{$outputLabel}} {{if or (eq $outputSide "buy") (eq $outputSide "sell")}}at Jita 4-4{{else}}in The Forge{{end}}<br>
+      <small>Value/unit is after tax. Break-even deducts courier costs. Profit is break-even minus the input price. Profit % is profit divided by Value/unit.</small></p>
     {{range $run.Notes}}<p class="muted" role="status">{{.}}</p>{{end}}
     {{if $run.Truncated}}<p class="muted">Only the best {{$run.Total}} matches are listed.</p>{{end}}
     {{if $run.Rows}}
@@ -188,6 +227,7 @@
           <th scope="col"><button type="button" data-sort-header>Region</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Buy</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Sell</button></th>
+          {{if gt $v.RawDays 0}}<th scope="col" class="mt-num"><button type="button" data-sort-header title="Volume-weighted input price in this region">{{$rawLabel}}</button></th>{{end}}
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Value/unit</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Break-even</button></th>
           <th scope="col" class="mt-num"><button type="button" data-sort-header>Profit/unit</button></th>
@@ -195,12 +235,38 @@
         </tr></thead>
         <tbody>
         {{range $run.Rows}}
-          <tr data-type="{{.TypeID}}" data-region="{{.RegionID}}" data-heading="{{.Name}} · {{.RegionName}}"{{if .Tooltip}} title="{{.Tooltip}}"{{end}}>
+          {{$row := .}}
+          <tr data-type="{{.TypeID}}" data-region="{{.RegionID}}" data-heading="{{.Name}} · {{.RegionName}}">
             <td data-sort="{{.Name}}">{{template "ui-item" ((((itemRef .TypeID .Name).ItemPage).Sized "xs").Trunc)}}</td>
             <td>{{.RegionName}}</td>
-            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}"{{if .BuyPlace}} title="Best buy: {{.BuyPlace}}"{{end}}>{{.Buy}}</td>
-            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}" title="">{{if ne .Sell "—"}}<button type="button" class="rw-price" data-place="{{.SellPlace}}" data-output-value="{{.OutputValue}}" data-break-even="{{.BreakEvenValue}}" aria-label="{{.Sell}} ISK · {{.Name}} regional sell orders">{{.Sell}}</button>{{else}}—{{end}}</td>
-            <td class="mt-num">{{.Value}}</td>
+            <td class="mt-num{{if .BuyGood}} pos{{end}}{{if .BuyBad}} neg{{end}}" data-sort="{{.Buy}}">{{if ne .Buy "—"}}<button type="button" class="rw-price" data-side="buy" data-place="{{.BuyPlace}}" data-output-value="{{.OutputValue}}" data-break-even="{{.BreakEvenValue}}" aria-label="{{.Buy}} ISK · {{.Name}} regional buy orders">{{.Buy}}</button>{{else}}—{{end}}</td>
+            <td class="mt-num{{if .SellGood}} pos{{end}}{{if .SellBad}} neg{{end}}" data-sort="{{.Sell}}" title="">{{if ne .Sell "—"}}<button type="button" class="rw-price" data-side="sell" data-place="{{.SellPlace}}" data-output-value="{{.OutputValue}}" data-break-even="{{.BreakEvenValue}}" aria-label="{{.Sell}} ISK · {{.Name}} regional sell orders">{{.Sell}}</button>{{else}}—{{end}}</td>
+            {{if gt $v.RawDays 0}}<td class="mt-num" data-sort="{{.Average}}">{{.Average}}</td>{{end}}
+            <td class="mt-num rw-valuecell" data-sort="{{.Value}}">
+              {{with .Tooltip}}
+              <button type="button" class="rw-vtrigger" data-rw-vtip aria-label="Value per unit for {{$row.Name}} in {{$row.RegionName}}: {{$row.Value}} ISK — show breakdown">{{$row.Value}}</button>
+              <template class="rw-vtip-src">
+                <div class="rw-vtip" role="tooltip">
+                  <strong class="rw-vtip-head">{{.Heading}}</strong>
+                  <div class="rw-vtip-table" role="table" aria-label="Output value per unit">
+                    <div class="rw-vtip-row rw-vtip-hrow" role="row">
+                      <span role="columnheader">Item</span>
+                      <span role="columnheader">Quantity</span>
+                      <span role="columnheader">ISK/unit</span>
+                    </div>
+                    {{range .Items}}
+                    <div class="rw-vtip-row" role="row">
+                      <span class="rw-vtip-name" role="cell">{{.Name}}</span>
+                      <span class="rw-vtip-qty" role="cell">{{.Quantity}}</span>
+                      <span class="rw-vtip-price" role="cell">{{.Price}}</span>
+                    </div>
+                    {{end}}
+                  </div>
+                  {{if .Summary}}<p class="rw-vtip-sum">{{.Summary}}</p>{{end}}
+                </div>
+              </template>
+              {{else}}{{$row.Value}}{{end}}
+            </td>
             <td class="mt-num">{{.BreakEven}}</td>
             <td class="mt-num{{if .ProfitGood}} rw-good{{end}}" data-sort="{{.Profit}}"{{if .Flags}} title="{{range $i, $f := .Flags}}{{if $i}}; {{end}}{{$f}}{{end}}"{{end}}>{{.Profit}}{{if .Flags}} <span class="rw-flag" aria-hidden="true">⚑</span>{{end}}</td>
             <td class="mt-num{{if .ProfitGood}} rw-good{{end}}">{{.ProfitPct}}</td>
@@ -244,6 +310,6 @@
     {{end}}
     {{end}}
   </section>
-  <p class="muted prose">Raw quotes are the best stored orders per region (and per chosen station or public structure); outputs and the courier's percent are valued at Jita IV – Moon 4 – Caldari Navy Assembly Plant. All figures are ISK per one unit of input.</p>
+  <p class="muted prose">Buy and Sell use the best stored input orders at the selected sources. Output orders and the courier percentage use Jita 4-4. Averages are volume-weighted over complete UTC days, using the source region for inputs and The Forge for outputs. Station and security selections do not narrow regional history. Traded ISK is estimated from daily average prices and units traded.</p>
 </div>
 {{end}}

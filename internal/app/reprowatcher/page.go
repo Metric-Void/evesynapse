@@ -65,8 +65,13 @@ type settingsView struct {
 	CourierISK      string
 	CourierM3       string
 	CourierValuePct string
+	MinTurnover     string
+	MinUnits        string
+	FilterMode      string
+	FilterDays      int
 	OutputSide      string
 	RawSide         string
+	RawDays         int
 	Securities      []toggleOption
 	Demo            bool
 	Run             *runOutcome
@@ -298,8 +303,13 @@ func (p *page) view(ctx context.Context, s settings, cat *catalog, id int64, nam
 		CourierISK:      formatRate(s.CourierISK),
 		CourierM3:       formatRate(s.CourierM3),
 		CourierValuePct: formatRate(s.CourierValuePct),
+		MinTurnover:     formatMinimumTurnover(s.MinTurnover),
+		MinUnits:        formatMinimumUnits(s.MinUnits),
+		FilterMode:      s.FilterMode,
+		FilterDays:      s.FilterDays,
 		OutputSide:      s.OutputSide,
 		RawSide:         s.RawSide,
+		RawDays:         quoteDays(s.RawSide),
 	}
 	selected := map[int64]bool{}
 	for _, id := range s.Regions {
@@ -411,17 +421,33 @@ func (p *page) settingsFromForm(r *http.Request) (settings, string) {
 	if s.CourierValuePct, err = percent(r.PostForm.Get("courier_value_pct")); err != nil {
 		return s, "Courier percent of value: " + err.Error() + "."
 	}
+	if s.MinTurnover, err = optionalNonneg(r.PostForm.Get("min_turnover")); err != nil {
+		return s, "Minimum regional turnover: " + err.Error() + "."
+	}
+	if s.MinUnits, err = optionalNonnegInt(r.PostForm.Get("min_units")); err != nil {
+		return s, "Minimum regional units: " + err.Error() + "."
+	}
+	s.FilterMode = normalizeFilterMode(r.PostForm.Get("filter_mode"))
+	s.FilterDays = 7
+	switch strings.TrimSpace(r.PostForm.Get("filter_days")) {
+	case "1":
+		s.FilterDays = 1
+	case "7":
+		s.FilterDays = 7
+	case "30":
+		s.FilterDays = 30
+	}
 	if s.CourierISK > 0 && s.CourierM3 <= 0 {
 		s.CourierISK = 0
 		return s, "A courier ISK rate needs its per-cubic-metre basis; the volume fee was dropped."
 	}
 	s.OutputSide = sideSell
-	if r.PostForm.Get("output_side") == sideBuy {
-		s.OutputSide = sideBuy
+	if side := r.PostForm.Get("output_side"); validQuoteSide(side) {
+		s.OutputSide = side
 	}
 	s.RawSide = sideSell
-	if r.PostForm.Get("raw_side") == sideBuy {
-		s.RawSide = sideBuy
+	if side := r.PostForm.Get("raw_side"); validQuoteSide(side) {
+		s.RawSide = side
 	}
 	if s.AllRegions {
 		s.Regions = nil

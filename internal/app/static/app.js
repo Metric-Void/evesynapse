@@ -7057,15 +7057,24 @@
     clearTimeout(rwTimer);
     if (rwAnchor === button) return;
     rwCloseBook();
+    rwCloseVTip();
     var row = button.closest("tr");
     var table = row.closest("table");
     var output = Number(button.dataset.outputValue);
     var breakEven = Number(button.dataset.breakEven);
+    var side = button.dataset.side === "buy" ? "buy" : "sell";
     var book = document.getElementById("rw-book-template").content.firstElementChild.cloneNode(true);
     var status = book.querySelector(".rw-book-status");
     book.querySelector("strong").textContent = row.dataset.heading;
-    book.querySelector(".rw-book-source").textContent = "Quoted sell: " + button.dataset.place;
-    status.textContent = "Loading regional orders…";
+    // A selected station can fall outside the top ten regional orders.
+    // Always show the return on the actual quote as well.
+    var quoted = Number(button.textContent.trim().replace(/,/g, ""));
+    var source = "Quoted " + side + ": " + button.dataset.place;
+    if (output > 0 && quoted > 0) {
+      source += " · Profit " + ((breakEven - quoted) / output * 100).toFixed(2) + "%";
+    }
+    book.querySelector(".rw-book-source").textContent = source;
+    status.textContent = "Loading regional " + side + " orders…";
     rwAnchor = button;
     rwBook = book;
     document.body.appendChild(book);
@@ -7074,7 +7083,7 @@
 
     var cached = rwBooks.get(button);
     if (!cached || cached.until < Date.now()) {
-      var params = new URLSearchParams({ region: row.dataset.region, type: row.dataset.type, side: "sell" });
+      var params = new URLSearchParams({ region: row.dataset.region, type: row.dataset.type, side: side });
       table.dataset.bands.trim().split(/\s+/).forEach(function (band) { params.append("security", band); });
       cached = {
         until: Date.now() + 60000,
@@ -7102,8 +7111,8 @@
       });
       book.querySelector("table").hidden = !data.orders.length;
       status.textContent = data.orders.length
-        ? "Top regional sell orders · " + data.updated + (table.dataset.places ? " · ★ Selected station" : "")
-        : "No recent matching orders in the regional snapshot.";
+        ? "Top regional " + side + " orders · " + data.updated + (table.dataset.places ? " · ★ Selected station" : "")
+        : "No recent matching " + side + " orders in the regional snapshot.";
       rwPositionBook();
     }).catch(function () {
       rwBooks.delete(button);
@@ -7126,18 +7135,94 @@
       rwTimer = setTimeout(rwCloseBook, 160);
     }
   });
+
+  // Value/unit breakdown: clone the row's sibling template onto the
+  // body, then place it above or below the trigger inside the viewport.
+  // It mirrors the order book's hover, focus, touch and dismiss rules.
+  var rwVTip, rwVTipAnchor, rwVTipTimer;
+  function rwCloseVTip() {
+    clearTimeout(rwVTipTimer);
+    if (!rwVTip) return;
+    rwVTipAnchor.removeAttribute("aria-describedby");
+    rwVTip.remove();
+    rwVTip = rwVTipAnchor = null;
+  }
+  function rwPositionVTip() {
+    if (!rwVTip || !rwVTipAnchor) return;
+    var rect = rwVTipAnchor.getBoundingClientRect();
+    var pad = 8, gap = 6;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var w = rwVTip.offsetWidth, h = rwVTip.offsetHeight;
+    var top;
+    if (rect.bottom + gap + h <= vh - pad) top = rect.bottom + gap;
+    else if (rect.top - gap - h >= pad) top = rect.top - gap - h;
+    else top = Math.max(pad, Math.min(vh - h - pad, rect.bottom + gap));
+    var left = Math.max(pad, Math.min(vw - w - pad, rect.left + (rect.width - w) / 2));
+    rwVTip.style.left = left + "px";
+    rwVTip.style.top = Math.max(pad, top) + "px";
+  }
+  function rwOpenVTip(trigger) {
+    clearTimeout(rwVTipTimer);
+    if (rwVTipAnchor === trigger) return;
+    rwCloseBook();
+    rwCloseVTip();
+    var tpl = trigger.nextElementSibling;
+    if (!tpl || tpl.tagName !== "TEMPLATE" || !tpl.content) return;
+    var tip = tpl.content.firstElementChild.cloneNode(true);
+    if (!tip) return;
+    tip.id = "rw-vtip";
+    rwVTipAnchor = trigger;
+    rwVTip = tip;
+    document.body.appendChild(tip);
+    trigger.setAttribute("aria-describedby", tip.id);
+    rwPositionVTip();
+  }
+  document.addEventListener("pointerover", function (ev) {
+    if (ev.pointerType === "touch") return;
+    var trigger = ev.target.closest ? ev.target.closest("[data-rw-vtip]") : null;
+    if (trigger) {
+      clearTimeout(rwVTipTimer);
+      rwVTipTimer = setTimeout(function () { rwOpenVTip(trigger); }, 140);
+      return;
+    }
+    if (rwVTip && rwVTip.contains(ev.target)) clearTimeout(rwVTipTimer);
+  });
+  document.addEventListener("pointerout", function (ev) {
+    if (ev.pointerType === "touch") return;
+    var trigger = ev.target.closest ? ev.target.closest("[data-rw-vtip]") : null;
+    if (!trigger) {
+      if (rwVTip && rwVTip.contains(ev.target) && !rwVTip.contains(ev.relatedTarget)) {
+        clearTimeout(rwVTipTimer);
+        rwVTipTimer = setTimeout(rwCloseVTip, 160);
+      }
+      return;
+    }
+    if (rwVTip && ev.relatedTarget && rwVTip.contains(ev.relatedTarget)) return;
+    clearTimeout(rwVTipTimer);
+    rwVTipTimer = setTimeout(rwCloseVTip, 160);
+  });
+
   function rwActivatePrice(ev) {
-    if (ev.target.matches(".rw-price")) rwOpenBook(ev.target);
+    var price = ev.target.closest ? ev.target.closest(".rw-price") : null;
+    if (price) rwOpenBook(price);
     else if (rwBook && !rwBook.contains(ev.target)) rwCloseBook();
+    var trigger = ev.target.closest ? ev.target.closest("[data-rw-vtip]") : null;
+    if (trigger) rwOpenVTip(trigger);
+    else if (rwVTip && !rwVTip.contains(ev.target)) rwCloseVTip();
   }
   document.addEventListener("focusin", rwActivatePrice);
   document.addEventListener("click", rwActivatePrice);
-  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") rwCloseBook(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    rwCloseBook();
+    rwCloseVTip();
+  });
   document.addEventListener("scroll", function (ev) {
     if (rwBook && !rwBook.contains(ev.target)) rwCloseBook();
+    if (rwVTip && !rwVTip.contains(ev.target)) rwCloseVTip();
   }, true);
-  window.addEventListener("resize", rwCloseBook);
-  document.addEventListener("evesynapse:content-will-swap", rwCloseBook);
+  window.addEventListener("resize", function () { rwCloseBook(); rwCloseVTip(); });
+  document.addEventListener("evesynapse:content-will-swap", function () { rwCloseBook(); rwCloseVTip(); });
 
   window.esLive = { mark: mark, settle: settle, drop: drop, reset: reset, flash: flash, pill: pill, stream: stream, seen: seen, retime: retime };
 })();

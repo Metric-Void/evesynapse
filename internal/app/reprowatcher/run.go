@@ -5,8 +5,8 @@ package reprowatcher
 // regions and from the sweep's per-location bests for selected
 // stations and public structures, the latter distilled from the full
 // book so a place counts even when none of its orders made the
-// region's top book. The benchmark never moves: outputs and the
-// courier's percent price every unit at Jita 4-4, so break-even is a
+// region's top book. Output quotes use Jita 4-4 or The Forge's
+// volume-weighted history; courier percent uses Jita buy. Break-even is a
 // property of the item and the settings, and one row per item and
 // source region differs only by what the raw item costs there.
 
@@ -64,6 +64,7 @@ type resultRow struct {
 	Name                        string
 	RegionName                  string
 	Buy, Sell                   string
+	Average                     string
 	BuyPlace                    string
 	SellPlace                   string
 	Value                       string
@@ -81,13 +82,7 @@ type resultRow struct {
 	SellGood bool
 	SellBad  bool
 	Flags    []string
-	Tooltip  string
-
-	// profit is the sortable number behind the formatted Profit.
-	profit float64
-	// ranked marks a row whose figures came from a live benchmark;
-	// unranked rows sort by name instead of by profit.
-	ranked bool
+	Tooltip  *valueTooltip
 }
 
 // runOutcome is one ranked run: the rows, what the run could not use
@@ -99,7 +94,7 @@ type runOutcome struct {
 	Truncated  bool
 	Candidates int
 	RunAt      string
-	Ranked     bool // false when Jita 4-4 was stale: no profit to rank by
+	Ranked     bool // false when a requested live benchmark is stale
 
 	// Total counts the ranked rows before the page was cut (the
 	// truncation note quotes it); Page/Pages carry the pager's own
@@ -125,16 +120,18 @@ func (o *runOutcome) paginate(page int) {
 
 type rawBests struct {
 	sell, buy       float64
+	average         float64
 	sellLoc, buyLoc int64
 }
 
 type typeFigures struct {
-	calc      calcResult
-	priced    bool // false when the Jita benchmark was unavailable
-	effPct    float64
-	effKind   string
-	missing   []int64 // yielded materials with no Jita quote on the chosen side
-	nonMarket []int64 // of those, the ones CCP does not publish on the market
+	calc        calcResult
+	historyDays int
+	priced      bool // false when the Jita benchmark was unavailable
+	effPct      float64
+	effKind     string
+	missing     []int64 // yielded materials with no Jita quote on the chosen side
+	nonMarket   []int64 // of those, the ones CCP does not publish on the market
 }
 
 // bookKey identifies one item's quotes in one source region.
@@ -185,11 +182,6 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 	for _, c := range candidates {
 		typeIDs = append(typeIDs, c.row.TypeID)
 	}
-	outputs, err := p.outputMap(ctx, typeIDs)
-	if err != nil {
-		return nil, err
-	}
-
 	raws, err := p.rawBests(ctx, regions, locations, typeIDs, s.securities())
 	if err != nil {
 		return nil, err
@@ -236,8 +228,9 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 		out.Skipped = append(out.Skipped, name)
 	}
 	forgeFresh := freshRegion(defaultRegion)
-	out.Ranked = forgeFresh
-	if !forgeFresh {
+	outputDays := quoteDays(s.OutputSide)
+	out.Ranked = forgeFresh || outputDays > 0
+	if !out.Ranked {
 		out.Notes = append(out.Notes,
 			"The Jita 4-4 benchmark is stale or unswept: raw prices show, reprocessed values and profits do not.")
 	} else if len(out.Skipped) > 0 {
@@ -247,8 +240,26 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 				strings.Join(out.Skipped, ", ")))
 	}
 
-	// Jita 4-4 quotes for the inputs (courier percent basis) and for
-	// every material any candidate yields (the output value side).
+	// Restrict the recipe and benchmark reads to surviving source types.
+	averages, err := p.inputHistory(ctx, s, raws, out)
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[int64]bool, len(typeIDs))
+	for key, best := range raws {
+		best.average = averages[key]
+		active[key.typeID] = true
+	}
+	if len(active) == 0 {
+		return out, nil
+	}
+	typeIDs = sortedUniqueKeys(active)
+	outputs, err := p.outputMap(ctx, typeIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	// Fetch each output quote once, irrespective of source region.
 	materials := make([]int64, 0, 128)
 	seenMat := map[int64]bool{}
 	for _, outs := range outputs {
@@ -264,7 +275,7 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 	// where stale order rows still read a price, per the plan's
 	// missing-prices rule.
 	market := map[int64]bool{}
-	if forgeFresh {
+	if out.Ranked {
 		for _, chunk := range chunks(materials, quoteChunk) {
 			rows, err := p.queries.ListReproWatcherMarketMaterials(ctx, chunk)
 			if err != nil {
@@ -275,10 +286,19 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 			}
 		}
 	}
+	var historical map[int64]float64
+	if outputDays > 0 {
+		historical, err = p.outputHistory(ctx, outputDays, materials)
+		if err != nil {
+			return nil, err
+		}
+	}
 	jita := map[int64]db.ListReproWatcherStationBestsRow{}
-	if forgeFresh {
+	if forgeFresh && (outputDays == 0 || s.CourierValuePct > 0) {
 		ids := materials
-		if s.CourierValuePct > 0 {
+		if outputDays > 0 {
+			ids = typeIDs
+		} else if s.CourierValuePct > 0 {
 			ids = sortedUnique(append(slices.Clone(typeIDs), materials...))
 		}
 		for _, chunk := range chunks(ids, quoteChunk) {
@@ -294,7 +314,7 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 		}
 	}
 	adjusted := map[int64]float64{}
-	if forgeFresh && s.TaxPct > 0 {
+	if out.Ranked && s.TaxPct > 0 {
 		for _, chunk := range chunks(materials, quoteChunk) {
 			rows, err := p.queries.ListAdjustedPrices(ctx, chunk)
 			if err != nil {
@@ -311,6 +331,9 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 	figures := make(map[int64]typeFigures, len(candidates))
 	for _, c := range candidates {
 		row := c.row
+		if !active[row.TypeID] {
+			continue
+		}
 		eff := s.efficiency(c.ore, c.gas)
 		kind := "Scrapmetal"
 		switch {
@@ -319,8 +342,8 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 		case c.ore:
 			kind = "Ore"
 		}
-		fig := typeFigures{effPct: eff, effKind: kind}
-		if forgeFresh {
+		fig := typeFigures{effPct: eff, effKind: kind, historyDays: outputDays}
+		if out.Ranked {
 			outQuotes := map[int64]float64{}
 			for _, o := range outputs[row.TypeID] {
 				if !market[o.materialID] {
@@ -328,7 +351,9 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 				}
 				b := jita[o.materialID]
 				price := b.BestSell
-				if s.OutputSide == sideBuy {
+				if outputDays > 0 {
+					price = historical[o.materialID]
+				} else if s.OutputSide == sideBuy {
 					price = b.BestBuy
 				}
 				if price > 0 {
@@ -358,6 +383,9 @@ func (p *page) run(ctx context.Context, s settings, cat *catalog) (*runOutcome, 
 			for _, id := range fig.missing {
 				if !market[id] {
 					fig.nonMarket = append(fig.nonMarket, id)
+				} else if outputDays > 0 {
+					// Never substitute zero or a spot price for missing trades.
+					fig.priced = false
 				}
 			}
 		}
@@ -394,6 +422,47 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		regionNames[id] = name
 		return name
 	}
+	// Rank compact records first: the large region × item search should
+	// not resolve stations or format amounts for discarded rows.
+	type match struct {
+		key              bookKey
+		name, regionName string
+		profit           float64
+		ranked           bool
+	}
+	matches := make([]match, 0, len(raws))
+	for key, best := range raws {
+		fig, ok := figures[key.typeID]
+		if !ok {
+			continue
+		}
+		raw := best.sell
+		if quoteDays(s.RawSide) > 0 {
+			raw = best.average
+		} else if s.RawSide == sideBuy {
+			raw = best.buy
+		}
+		if raw > 0 {
+			matches = append(matches, match{key, byType[key.typeID].row.Name, regionName(key.region), fig.calc.BreakEvenPerUnit - raw, fig.priced})
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		a, b := matches[i], matches[j]
+		if a.ranked != b.ranked {
+			return a.ranked
+		}
+		if a.ranked && a.profit != b.profit {
+			return a.profit > b.profit
+		}
+		if a.name != b.name {
+			return a.name < b.name
+		}
+		return a.regionName < b.regionName
+	})
+	if len(matches) > rowCap {
+		matches = matches[:rowCap]
+		out.Truncated = true
+	}
 	// The places the winning orders sat, labelled in one pass.
 	placeMemo := map[int64]module.PlaceRef{}
 	place := func(loc int64) string {
@@ -407,29 +476,22 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 	// never fetches at render, and a name the caches have not seen
 	// yet shows as its id until the workers resolve it.
 	var named []int64
-	for _, f := range figures {
-		for _, y := range f.calc.Yields {
+	for _, m := range matches {
+		for _, y := range figures[m.key.typeID].calc.Yields {
 			named = append(named, y.MaterialID)
 		}
 	}
 	names := p.deps.CachedTypeNames(ctx, sortedUnique(named))
-	tooltips := make(map[int64]string)
+	tooltips := make(map[int64]*valueTooltip)
 
-	rows := make([]resultRow, 0, len(raws))
-	for key, best := range raws {
-		fig, ok := figures[key.typeID]
-		if !ok {
-			continue
+	rows := make([]resultRow, 0, len(matches))
+	for _, m := range matches {
+		key := m.key
+		best, fig := raws[key], figures[key.typeID]
+		row := resultRow{TypeID: key.typeID, RegionID: key.region, Name: m.name, RegionName: m.regionName, ProfitPct: "—"}
+		if best.average > 0 {
+			row.Average = formatUnit(best.average)
 		}
-		raw := best.sell
-		if s.RawSide == sideBuy {
-			raw = best.buy
-		}
-		if raw <= 0 {
-			continue // no quote on the side the player would trade
-		}
-		c := byType[key.typeID]
-		row := resultRow{TypeID: key.typeID, RegionID: key.region, Name: c.row.Name, RegionName: regionName(key.region), ProfitPct: "—"}
 		row.Buy, row.BuyPlace = quoteCell(best.buy, place(best.buyLoc))
 		row.Sell, row.SellPlace = quoteCell(best.sell, place(best.sellLoc))
 		if fig.priced {
@@ -441,11 +503,14 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 			row.SellGood, row.SellBad = best.sell > 0 && best.sell < be, best.sell > 0 && best.sell > be
 		}
 		if !fig.priced {
+			if fig.historyDays > 0 {
+				row.Flags = append(row.Flags, "missing output trade history")
+			}
 			row.Value, row.BreakEven, row.Profit = "—", "—", "—"
 			rows = append(rows, row)
 			continue
 		}
-		profit := fig.calc.BreakEvenPerUnit - raw
+		profit := m.profit
 		row.OutputValue = fig.calc.ValuePerUnit
 		row.BreakEvenValue = fig.calc.BreakEvenPerUnit
 		row.Value = formatUnit(fig.calc.ValuePerUnit)
@@ -455,8 +520,6 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 			row.ProfitPct = fmt.Sprintf("%.2f%%", profit/fig.calc.ValuePerUnit*100)
 		}
 		row.ProfitGood = profit > 0
-		row.profit = profit
-		row.ranked = true
 		if len(fig.missing) > 0 {
 			row.Flags = append(row.Flags, "unpriced output")
 		}
@@ -472,63 +535,53 @@ func (p *page) rank(ctx context.Context, s settings, raws map[bookKey]*rawBests,
 		row.Tooltip = tooltips[key.typeID]
 		rows = append(rows, row)
 	}
-	if out.Ranked {
-		sort.Slice(rows, func(i, j int) bool {
-			if rows[i].ranked != rows[j].ranked {
-				return rows[i].ranked // benchmarked rows head the list
-			}
-			if rows[i].ranked && rows[i].profit != rows[j].profit {
-				return rows[i].profit > rows[j].profit
-			}
-			if rows[i].Name != rows[j].Name {
-				return rows[i].Name < rows[j].Name
-			}
-			return rows[i].RegionName < rows[j].RegionName
-		})
-	} else {
-		sort.Slice(rows, func(i, j int) bool {
-			if rows[i].Name != rows[j].Name {
-				return rows[i].Name < rows[j].Name
-			}
-			return rows[i].RegionName < rows[j].RegionName
-		})
-	}
-	if len(rows) > rowCap {
-		rows = rows[:rowCap]
-		out.Truncated = true
-	}
 	return rows, nil
 }
 
-// tooltip spells out one row's math in hover text: the efficiency
-// class it refined at, the lot's yields with the unpriced ones
-// flagged, and the per-unit value that produced the break-even.
-func tooltip(names map[int64]string, fig typeFigures) string {
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s at %s%%. Reprocess unit: %s. Yield:",
-		fig.effKind, formatRate(fig.effPct), esi.FormatInt(fig.calc.Lot))
-	if len(fig.calc.Yields) == 0 {
-		sb.WriteString(" none")
+type valueTooltip struct {
+	Heading string
+	Items   []tooltipItem
+	Summary string
+}
+
+type tooltipItem struct {
+	Name, Quantity, Price string
+}
+
+// Quantities are per reprocessing lot, prices per output unit, and
+// the summary is per input unit, just like the results table.
+func tooltip(names map[int64]string, fig typeFigures) *valueTooltip {
+	tip := &valueTooltip{
+		Heading: fmt.Sprintf("%s at %s%% · Reprocess unit: %s",
+			fig.effKind, formatRate(fig.effPct), esi.FormatInt(fig.calc.Lot)),
+		Items: make([]tooltipItem, 0, len(fig.calc.Yields)),
+	}
+	if fig.historyDays > 0 {
+		tip.Heading += fmt.Sprintf(" · The Forge %dD avg", fig.historyDays)
 	}
 	for _, y := range fig.calc.Yields {
-		name := typeName(names, y.MaterialID)
-		fmt.Fprintf(&sb, " %s ×%s", name, esi.FormatInt(y.Quantity))
+		item := tooltipItem{Name: typeName(names, y.MaterialID), Quantity: esi.FormatInt(y.Quantity)}
 		switch {
 		case slices.Contains(fig.nonMarket, y.MaterialID):
-			sb.WriteString(" (not on the market, zero value)")
-		case slices.Contains(fig.missing, y.MaterialID):
-			sb.WriteString(" (no Jita quote)")
+			item.Price = "not on the market, zero value"
+		case y.UnitPrice <= 0:
+			item.Price = "no Jita quote"
+		default:
+			item.Price = formatUnit(y.UnitPrice)
 		}
+		tip.Items = append(tip.Items, item)
 	}
-	fmt.Fprintf(&sb, ". Value %s ISK/unit", formatUnit(fig.calc.ValuePerUnit))
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Value %s ISK/unit", formatUnit(fig.calc.ValuePerUnit))
 	if fig.calc.TaxPerUnit > 0 {
 		fmt.Fprintf(&sb, " after %s ISK tax", formatUnit(fig.calc.TaxPerUnit))
 	}
 	if fig.calc.CourierPerUnit > 0 {
-		fmt.Fprintf(&sb, ", courier %s ISK", formatUnit(fig.calc.CourierPerUnit))
+		fmt.Fprintf(&sb, " · Courier %s ISK/unit", formatUnit(fig.calc.CourierPerUnit))
 	}
 	sb.WriteString(".")
-	return sb.String()
+	tip.Summary = sb.String()
+	return tip
 }
 
 func (p *page) candidates(ctx context.Context, s settings, cat *catalog, queryGroups []int64, groupSet map[int64]bool) ([]candidate, error) {

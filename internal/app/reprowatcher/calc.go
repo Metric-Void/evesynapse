@@ -3,8 +3,8 @@ package reprowatcher
 // calc.go is the pure comparison. Every figure is per one unit of the
 // input item, so rows read against that item's raw unit prices: the
 // yield floors each material over one reprocessing portion,
-// outputs are valued at their chosen-side Jita 4-4
-// quote, the in-game reprocessing tax percentage rides on the ESI
+// outputs use their selected Jita quote or The Forge's VWAP,
+// the in-game reprocessing tax percentage rides on the ESI
 // adjusted prices as the CEVE Industry calculator does, and the courier
 // charge is a volume rate per m³ plus a set percent of the input's
 // Jita 4-4 highest buy. Nothing here touches the database or the
@@ -26,10 +26,11 @@ type outputQty struct {
 type yieldLine struct {
 	MaterialID int64
 	Quantity   int64
+	UnitPrice  float64 // selected output quote; zero when unavailable
 }
 
 // calcInput is one item's comparison. Output prices the materials on
-// the chosen Jita side (a missing entry is a missing quote, never a
+// the chosen basis (a missing entry is a missing quote, never a
 // price); Adjusted carries the ESI adjusted prices the tax estimates
 // on (a missing entry is a gap, not a zero the player agreed to).
 type calcInput struct {
@@ -87,8 +88,9 @@ func computeRepro(in calcInput) calcResult {
 		if q <= 0 {
 			continue
 		}
-		res.Yields = append(res.Yields, yieldLine{MaterialID: o.materialID, Quantity: q})
-		if price, priced := in.Output[o.materialID]; priced && price > 0 {
+		price := in.Output[o.materialID]
+		res.Yields = append(res.Yields, yieldLine{MaterialID: o.materialID, Quantity: q, UnitPrice: price})
+		if price > 0 {
 			gross += price * float64(q)
 		} else {
 			res.MissingOutputs = append(res.MissingOutputs, o.materialID)

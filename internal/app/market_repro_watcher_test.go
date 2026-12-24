@@ -123,6 +123,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	seedCharacter(t, q, user.ID, fixtureCharA, "Repro Pilot")
 	cookie := sessionCookie(t, app, user.ID, fixtureCharA, "Repro Pilot")
 	const path = "/market/repro-watcher/"
+	handler := app.Handler()
 	get := func(query string) (int, string) {
 		t.Helper()
 		status, body := getPage(t, app, cookie, path+query)
@@ -137,7 +138,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(cookie)
 		rec := httptest.NewRecorder()
-		app.Handler().ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String(), rec.Header().Get("Location")
 	}
 
@@ -150,7 +151,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	// ask is no value at all, so that ore values at zero and is flagged.
 	_, body := get("")
 	mustContain(t, path, body, ">Profit %<", ">11.11%<", ">—</td>")
-	mustContain(t, path, body, "Fixture Veldspar", "The Forge", ">9<", ">1<", "Reprocess unit: 100. Yield: Tritanium ×90")
+	mustContain(t, path, tableBody(t, body), "Fixture Veldspar", "The Forge", ">9<", ">1<", "Reprocess unit: 100", "Tritanium", ">90<", ">10<")
 	mustContain(t, path+" (off-market output)", body,
 		"Fixture Compressed Dreg Ore", "not on the market, zero value", "unpriced output")
 	if strings.Contains(tableBody(t, body), "Metropolis") {
@@ -179,6 +180,43 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 	mustContain(t, "buy book", book, `"price":"7.00"`)
 	_, book = get(orders + "sell&security=nullsec")
 	mustContain(t, "filtered book", book, `"orders":[]`)
+
+	// Independent windows: yesterday's 6 and six days ago's 2 yield
+	// a weighted 7D input price of 3, not 4. Ignore today's partial data.
+	exec(`INSERT INTO market_history(region_id,type_id,date,average,volume)
+		SELECT r, t, ($1::date-d)::text, price, units FROM (VALUES
+		(10000042,90001,1,6,10),(10000042,90001,6,2,30),(10000042,90001,0,100,1000),
+		(10000002,34,1,8,10),(10000002,34,30,12,30),(10000002,34,31,90,100),
+		(10000042,34,1,80,100)) AS h(r,t,d,price,units)`, now.Format(time.DateOnly))
+	hist := url.Values{
+		"action": {"apply"}, "regions": {"10000042", "10000002"}, "groups": {"54"}, "tiers": {"t1"},
+		"ore_eff": {"50"}, "securities": {"highsec", "lowsec", "nullsec"},
+		"raw_side": {"avg7"}, "output_side": {"avg30"}, "filter_days": {"1"},
+		"min_units": {"10"}, "min_turnover": {"59"}, "filter_mode": {"or"},
+	}
+	if status, body, _ := post(hist); status != http.StatusOK {
+		t.Fatalf("historical apply: %d %.400s", status, body)
+	} else {
+		rows := tableBody(t, body)
+		mustContain(t, "historical prices", rows, "Metropolis", ">3<", ">5.5<", ">2.5<", ">45.45%<", ">11<")
+		if strings.Count(rows, "<tr") != 1 {
+			t.Error("missing input history must not fall back to spot")
+		}
+	}
+	hist.Set("filter_mode", "and")
+	if status, body, _ := post(hist); status != http.StatusOK || strings.Contains(body, `data-type="90001"`) {
+		t.Error("quantity exactly at the threshold must not pass AND")
+	}
+	hist.Del("min_units")
+	hist.Del("min_turnover")
+	hist.Set("raw_side", "avg1")
+	hist.Set("output_side", "avg1")
+	_, oneDay, _ := post(hist)
+	mustContain(t, "yesterday only", tableBody(t, oneDay), ">-2<", ">-50.00%<")
+	mustContain(t, "order tooltips", tableBody(t, oneDay), `data-side="buy"`, `data-side="sell"`, `data-rw-vtip`)
+	exec(`DELETE FROM market_history WHERE type_id = 34 AND region_id = 10000002`)
+	_, missingOutput, _ := post(hist)
+	mustContain(t, "no fallback for missing output history", tableBody(t, missingOutput), "missing output trade history", ">—</td>")
 
 	// All regions on the buy side: Jita's 9-ISK buy prices the output
 	// at 4.5 per input unit and each region's highest raw buy is
@@ -399,7 +437,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"95"},
 	}); status != http.StatusOK {
 		t.Fatalf("gas run: status %d: %.400s", status, body)
-	} else if rows := tableBody(t, body); !strings.Contains(rows, "100,000.00") || !strings.Contains(rows, "Reprocess unit: 1. Yield: none. Value 0 ISK/unit") {
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "100,000.00") || !strings.Contains(rows, "Value 0 ISK/unit") || strings.Contains(rows, "Tritanium") {
 		t.Errorf("gas run must round a single portion down to zero: %.500s", rows)
 	}
 	// At 100%, the single output survives rounding and is worth 10.
@@ -408,7 +446,7 @@ func TestReproWatcherRunAndProfiles(t *testing.T) {
 		"tiers": {"t1"}, "securities": {"highsec", "lowsec", "nullsec"}, "gas_eff": {"100"},
 	}); status != http.StatusOK {
 		t.Fatalf("gas-rate run: status %d", status)
-	} else if rows := tableBody(t, body); !strings.Contains(rows, "Reprocess unit: 1. Yield: Tritanium ×1. Value 10 ISK/unit") {
+	} else if rows := tableBody(t, body); !strings.Contains(rows, "Tritanium") || !strings.Contains(rows, "Value 10 ISK/unit") {
 		t.Errorf("at 100%% gas the vapour must be worth 10: %.500s", rows)
 	}
 

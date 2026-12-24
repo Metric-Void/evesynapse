@@ -231,6 +231,88 @@ func (q *Queries) ListReproWatcherCatalogByTypes(ctx context.Context, typeIds []
 	return items, nil
 }
 
+const listReproWatcherHistoryTotals = `-- name: ListReproWatcherHistoryTotals :many
+SELECT h.region_id, h.type_id,
+       SUM(h.volume)::bigint AS units,
+       SUM(h.volume * h.average)::float8 AS turnover,
+       COUNT(*)::bigint AS days,
+       COALESCE(SUM(h.volume) FILTER (WHERE h.date COLLATE "C" >= $1::text), 0)::bigint AS short_units,
+       COALESCE(SUM(h.volume * h.average) FILTER (WHERE h.date COLLATE "C" >= $1::text), 0)::float8 AS short_turnover,
+       COUNT(*) FILTER (WHERE h.date COLLATE "C" >= $1::text)::bigint AS short_days
+FROM (
+  SELECT CAST(unnest($2::bigint[]) AS bigint) AS region_id,
+         CAST(unnest($3::bigint[]) AS bigint) AS type_id
+) w
+JOIN market_history h ON h.region_id = w.region_id AND h.type_id = w.type_id
+WHERE h.date BETWEEN $4::text AND $5::text
+GROUP BY h.region_id, h.type_id
+`
+
+type ListReproWatcherHistoryTotalsParams struct {
+	ShortStart string  `json:"short_start"`
+	RegionIds  []int64 `json:"region_ids"`
+	TypeIds    []int64 `json:"type_ids"`
+	StartDate  string  `json:"start_date"`
+	EndDate    string  `json:"end_date"`
+}
+
+type ListReproWatcherHistoryTotalsRow struct {
+	RegionID      int64   `json:"region_id"`
+	TypeID        int64   `json:"type_id"`
+	Units         int64   `json:"units"`
+	Turnover      float64 `json:"turnover"`
+	Days          int64   `json:"days"`
+	ShortUnits    int64   `json:"short_units"`
+	ShortTurnover float64 `json:"short_turnover"`
+	ShortDays     int64   `json:"short_days"`
+}
+
+// Regional input-item trading totals for exact (region, type) pairs
+// across two optional inclusive date windows (the previous N complete
+// UTC days): region_ids and type_ids are parallel arrays, each position
+// one wanted pair, not a region x type cross-product. Both windows
+// end yesterday. Read the longer range once, limiting only the
+// shorter aggregates. ISO date text sorts bytewise; use the default
+// collation for the indexed bounds. Units is summed daily volume, turnover the
+// estimated ISK traded sum(volume * average), and days the stored row
+// count (date is part of the primary key, so no DISTINCT is needed).
+// A missing pair means neither window has any stored rows;
+// zero units means no stored volume. No ordering is needed.
+func (q *Queries) ListReproWatcherHistoryTotals(ctx context.Context, arg ListReproWatcherHistoryTotalsParams) ([]ListReproWatcherHistoryTotalsRow, error) {
+	rows, err := q.db.Query(ctx, listReproWatcherHistoryTotals,
+		arg.ShortStart,
+		arg.RegionIds,
+		arg.TypeIds,
+		arg.StartDate,
+		arg.EndDate,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReproWatcherHistoryTotalsRow
+	for rows.Next() {
+		var i ListReproWatcherHistoryTotalsRow
+		if err := rows.Scan(
+			&i.RegionID,
+			&i.TypeID,
+			&i.Units,
+			&i.Turnover,
+			&i.Days,
+			&i.ShortUnits,
+			&i.ShortTurnover,
+			&i.ShortDays,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReproWatcherLocationBests = `-- name: ListReproWatcherLocationBests :many
 SELECT region_id, type_id, side, price, location_id
 FROM (

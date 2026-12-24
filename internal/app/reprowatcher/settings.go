@@ -17,7 +17,7 @@ import (
 	json "github.com/goccy/go-json"
 )
 
-const settingsVersion = 3
+const settingsVersion = 4
 
 // maxProfiles mirrors the SQL insert's cap; maxLocations, maxGroups
 // and maxItems bound one form's lists.
@@ -70,6 +70,28 @@ const (
 	sideBuy  = "buy"
 )
 
+// quoteDays is how many days of market history a quote side averages
+// over: the live buy/sell sides take today's best quote (0), while
+// avg1, avg7 and avg30 average the stored daily prices over that many
+// complete days. Anything unrecognised falls back to the live quote.
+func quoteDays(side string) int {
+	switch side {
+	case "avg1":
+		return 1
+	case "avg7":
+		return 7
+	case "avg30":
+		return 30
+	default:
+		return 0
+	}
+}
+
+// validQuoteSide reports the five sides the quote dropdowns offer.
+func validQuoteSide(side string) bool {
+	return side == sideBuy || side == sideSell || quoteDays(side) > 0
+}
+
 // Source security bands, named as the players are. A source order
 // counts only when its system's security falls in a ticked band:
 // highsec 0.5 and up, lowsec down to 0.1, nullsec the rest.
@@ -106,13 +128,26 @@ type settings struct {
 	CourierISK      float64  `json:"courier_isk"`
 	CourierM3       float64  `json:"courier_m3"`
 	CourierValuePct float64  `json:"courier_value_pct"`
-	OutputSide      string   `json:"output_side"`          // how the Jita output quotes are valued
-	RawSide         string   `json:"raw_side"`             // how the input is valued (subtracted)
-	Securities      []string `json:"securities,omitempty"` // source security bands to keep
+	MinTurnover     *float64 `json:"min_turnover,omitempty"` // minimum regional input turnover; nil = off, explicit 0 = on
+	MinUnits        *int64   `json:"min_units,omitempty"`    // minimum regional input units; nil = off, explicit 0 = on
+	FilterMode      string   `json:"filter_mode"`            // "and" (both floors) or "or" (either floor)
+	FilterDays      int      `json:"filter_days"`            // trading-history lookback: 1, 7 or 30 complete UTC days
+	OutputSide      string   `json:"output_side"`            // how the Jita output quotes are valued
+	RawSide         string   `json:"raw_side"`               // how the input is valued (subtracted)
+	Securities      []string `json:"securities,omitempty"`   // source security bands to keep
 
 	// One short-lived blob shape stored a single side for both ends;
 	// it folds into the two sides at decode.
 	LegacySide string `json:"side,omitempty"`
+}
+
+// normalizeFilterMode keeps the two known modes, defaulting anything
+// else to "and".
+func normalizeFilterMode(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), filterModeOr) {
+		return filterModeOr
+	}
+	return filterModeAnd
 }
 
 func defaultSettings() settings {
@@ -130,6 +165,8 @@ func defaultSettings() settings {
 		OreEff:     90.6,
 		ScrapEff:   55,
 		GasEff:     gasEffDefault,
+		FilterMode: filterModeAnd,
+		FilterDays: 7,
 		OutputSide: sideSell,
 		RawSide:    sideSell,
 		Securities: slices.Clone(allBands),
@@ -140,6 +177,14 @@ func defaultSettings() settings {
 // it, so it arrives as the setting's default rather than a hidden
 // constant the player cannot see or change.
 const gasEffDefault = 95.0
+
+// Trading-filter defaults and the permitted lookback values. The two
+// mode names are the JSON/form spellings; the default mode requires
+// both enabled floors to pass.
+const (
+	filterModeAnd = "and"
+	filterModeOr  = "or"
+)
 
 // defaultRegion is The Forge: every benchmark anchors on Jita 4-4
 // anyway, and it is the region a fresh visitor means.
@@ -154,6 +199,14 @@ func (s settings) clone() settings {
 	out.Toggles = slices.Clone(s.Toggles)
 	out.Tiers = slices.Clone(s.Tiers)
 	out.Securities = slices.Clone(s.Securities)
+	if s.MinTurnover != nil {
+		v := *s.MinTurnover
+		out.MinTurnover = &v
+	}
+	if s.MinUnits != nil {
+		v := *s.MinUnits
+		out.MinUnits = &v
+	}
 	return out
 }
 
@@ -169,17 +222,33 @@ func decodeSettings(raw []byte) (settings, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return settings{}, err
 	}
-	if s.Version != settingsVersion && s.Version != 2 && s.Version != 1 {
+	if s.Version != settingsVersion && s.Version != 3 && s.Version != 2 && s.Version != 1 {
 		return settings{}, fmt.Errorf("repro watcher: unsupported settings version %d", s.Version)
 	}
-	if s.OutputSide != sideBuy {
+	// The trading-total limits are optional and non-negative. A nil
+	// pointer (or absent key) disables a floor; an explicit 0 enables
+	// it. A malformed stored value becomes nil (disabled) rather than
+	// poisoning every run of the profile.
+	if s.MinTurnover != nil && (math.IsNaN(*s.MinTurnover) || math.IsInf(*s.MinTurnover, 0) || *s.MinTurnover < 0) {
+		s.MinTurnover = nil
+	}
+	if s.MinUnits != nil && *s.MinUnits < 0 {
+		s.MinUnits = nil
+	}
+	s.FilterMode = normalizeFilterMode(s.FilterMode)
+	if !validFilterDays(s.FilterDays) {
+		s.FilterDays = 7
+	}
+	if !validQuoteSide(s.OutputSide) {
 		s.OutputSide = sideSell
 	}
-	if s.RawSide != sideBuy {
+	if !validQuoteSide(s.RawSide) {
 		s.RawSide = sideSell
 	}
-	if s.LegacySide == sideBuy {
-		s.OutputSide, s.RawSide = sideBuy, sideBuy
+	// A legacy single-side blob folds into both ends when it names a
+	// real side; a later two-side blob ignores any stale single key.
+	if validQuoteSide(s.LegacySide) {
+		s.OutputSide, s.RawSide = s.LegacySide, s.LegacySide
 	}
 	s.LegacySide = ""
 	// A blob predating the security card (or naming no band) keeps
@@ -199,6 +268,12 @@ func decodeSettings(raw []byte) (settings, error) {
 		}
 	}
 	return s, nil
+}
+
+// validFilterDays reports the three lookbacks the trading filter
+// offers: 1, 7 or 30 complete UTC days.
+func validFilterDays(days int) bool {
+	return days == 1 || days == 7 || days == 30
 }
 
 // filterBands keeps the recognised bands in card order, deduplicated.
@@ -265,7 +340,65 @@ func nonneg(raw string) (float64, error) {
 	return v, nil
 }
 
+// nonnegInt reads a non-negative whole number; blank means zero.
+func nonnegInt(raw string) (int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || v < 0 {
+		return 0, fmt.Errorf("%q is not a non-negative whole number", raw)
+	}
+	return v, nil
+}
+
+// optionalNonneg reads an optional non-negative amount: blank means
+// nil (off), while an explicit 0 returns a pointer to 0 (enabled).
+func optionalNonneg(raw string) (*float64, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	v, err := nonneg(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// optionalNonnegInt reads an optional non-negative whole number:
+// blank means nil (off), while an explicit 0 returns a pointer to 0
+// (enabled).
+func optionalNonnegInt(raw string) (*int64, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	v, err := nonnegInt(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
 // formatRate echoes a stored rate without trailing noise.
 func formatRate(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// formatMinimumTurnover echoes an enabled turnover floor; nil is off
+// and renders blank in the form, while an explicit 0 renders "0".
+func formatMinimumTurnover(v *float64) string {
+	if v == nil {
+		return ""
+	}
+	return formatRate(*v)
+}
+
+// formatMinimumUnits echoes an enabled units floor; nil is off and
+// renders blank in the form, while an explicit 0 renders "0".
+func formatMinimumUnits(v *int64) string {
+	if v == nil {
+		return ""
+	}
+	return strconv.FormatInt(*v, 10)
 }

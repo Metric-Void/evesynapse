@@ -389,11 +389,13 @@ html.js body > .switcher-menu.flyout.is-open {
   html.js body > .switcher-menu.flyout { transition: none; }
 }
 
-/* The Repro Watcher's regional order book is built by app.js and
-   appended to the body, so its fixed placement answers to the
-   viewport instead of the page's size container. The raised layer
-   lives here with the other hoisted overlays. */
-body > .rw-book {
+/* The Repro Watcher's regional order book and value/unit breakdown
+   are built by app.js and appended to the body, so their fixed
+   placement answers to the viewport instead of the page's size
+   container. The raised layer lives here with the other hoisted
+   overlays. */
+body > .rw-book,
+body > .rw-vtip {
   position: fixed;
   z-index: 1200;
 }

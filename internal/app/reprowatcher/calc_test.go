@@ -25,6 +25,31 @@ func compressedVeldspar() calcInput {
 
 func nearly(got, want float64) bool { return math.Abs(got-want) < 1e-9 }
 
+func TestValueTooltipUsesLotYieldAndOutputQuote(t *testing.T) {
+	in := compressedVeldspar()
+	in.Outputs = append(in.Outputs, outputQty{35, 20}, outputQty{36, 4})
+	in.TaxPct = 5
+	in.CourierISK, in.CourierM3 = 1000, 1000
+	fig := typeFigures{effKind: "Ore", effPct: in.EffPct, calc: computeRepro(in), nonMarket: []int64{36}}
+	tip := tooltip(map[int64]string{34: "Tritanium", 35: "Pyerite", 36: "Residue"}, fig)
+	want := []tooltipItem{
+		{"Tritanium", "200", "10"},
+		{"Pyerite", "10", "no Jita quote"},
+		{"Residue", "2", "not on the market, zero value"},
+	}
+	if len(tip.Items) != len(want) {
+		t.Fatalf("unexpected yields: %+v", tip.Items)
+	}
+	for i, item := range want {
+		if tip.Items[i] != item {
+			t.Errorf("yield %d = %+v, want %+v", i, tip.Items[i], item)
+		}
+	}
+	if tip.Heading != "Ore at 50% · Reprocess unit: 100" || tip.Summary != "Value 19.6 ISK/unit after 0.4 ISK tax · Courier 0.001 ISK/unit." {
+		t.Errorf("unexpected valuation details: %+v", tip)
+	}
+}
+
 func TestComputeReproHandCheck(t *testing.T) {
 	in := compressedVeldspar()
 	in.TaxPct = 5

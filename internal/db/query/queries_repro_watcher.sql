@@ -112,6 +112,33 @@ WHERE b.region_id = sqlc.arg(region_id) AND b.type_id = sqlc.arg(type_id)
 ORDER BY b.rank
 LIMIT 10;
 
+-- Regional input-item trading totals for exact (region, type) pairs
+-- across two optional inclusive date windows (the previous N complete
+-- UTC days): region_ids and type_ids are parallel arrays, each position
+-- one wanted pair, not a region x type cross-product. Both windows
+-- end yesterday. Read the longer range once, limiting only the
+-- shorter aggregates. ISO date text sorts bytewise; use the default
+-- collation for the indexed bounds. Units is summed daily volume, turnover the
+-- estimated ISK traded sum(volume * average), and days the stored row
+-- count (date is part of the primary key, so no DISTINCT is needed).
+-- A missing pair means neither window has any stored rows;
+-- zero units means no stored volume. No ordering is needed.
+-- name: ListReproWatcherHistoryTotals :many
+SELECT h.region_id, h.type_id,
+       SUM(h.volume)::bigint AS units,
+       SUM(h.volume * h.average)::float8 AS turnover,
+       COUNT(*)::bigint AS days,
+       COALESCE(SUM(h.volume) FILTER (WHERE h.date COLLATE "C" >= sqlc.arg(short_start)::text), 0)::bigint AS short_units,
+       COALESCE(SUM(h.volume * h.average) FILTER (WHERE h.date COLLATE "C" >= sqlc.arg(short_start)::text), 0)::float8 AS short_turnover,
+       COUNT(*) FILTER (WHERE h.date COLLATE "C" >= sqlc.arg(short_start)::text)::bigint AS short_days
+FROM (
+  SELECT CAST(unnest(sqlc.arg(region_ids)::bigint[]) AS bigint) AS region_id,
+         CAST(unnest(sqlc.arg(type_ids)::bigint[]) AS bigint) AS type_id
+) w
+JOIN market_history h ON h.region_id = w.region_id AND h.type_id = w.type_id
+WHERE h.date BETWEEN sqlc.arg(start_date)::text AND sqlc.arg(end_date)::text
+GROUP BY h.region_id, h.type_id;
+
 -- Per (region, type) the best sell and best buy among a set of
 -- selected locations, each side's winning location kept: the sweep
 -- distilled these from the full regional book, so a station's best
