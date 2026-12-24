@@ -141,13 +141,24 @@ func loadStepProgressRows(ctx context.Context, tx pgx.Tx, jobID int64, stepKey s
 // one row with line_key='step' is written, and legacy per-slot history rows
 // are left untouched.
 func (s Store) SetStepState(ctx context.Context, userID, revision, jobID int64, stepKey, signature, action string) error {
-	return mapQueueConflict(s.setProgressState(ctx, userID, revision, jobID, stepKey, "step", signature, action, "", true))
+	_, err := s.SetStepStateResult(ctx, userID, revision, jobID, stepKey, signature, action)
+	return err
+}
+
+// SetStepStateResult returns the committed aggregate mark, including timestamps
+// retained from earlier progress. A reset may have removed the physical row.
+func (s Store) SetStepStateResult(ctx context.Context, userID, revision, jobID int64, stepKey, signature, action string) (Progress, error) {
+	var mark Progress
+	if err := s.setProgressState(ctx, userID, revision, jobID, stepKey, "step", signature, action, "", &mark); err != nil {
+		return Progress{}, mapQueueConflict(err)
+	}
+	return mark, nil
 }
 
 // SetLineState is the legacy per-slot action retained for old history and
 // test fixtures only; HTTP step actions use SetStepState.
 func (s Store) SetLineState(ctx context.Context, userID, revision, jobID int64, stepKey, lineKey, signature, action, note string) error {
-	return mapQueueConflict(s.setProgressState(ctx, userID, revision, jobID, stepKey, lineKey, signature, action, note, false))
+	return mapQueueConflict(s.setProgressState(ctx, userID, revision, jobID, stepKey, lineKey, signature, action, note, nil))
 }
 
 // StepFinishCandidate names one aggregate step progress row to finish. It
@@ -276,7 +287,8 @@ func (s Store) finishStockSteps(ctx context.Context, userID, revision, jobID int
 	return result, nil
 }
 
-func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int64, stepKey, lineKey, signature, action, note string, aggregateStep bool) error {
+func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int64, stepKey, lineKey, signature, action, note string, result *Progress) error {
+	aggregateStep := result != nil
 	if jobID <= 0 {
 		return ErrNotFound
 	}
@@ -317,14 +329,14 @@ func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int
 	if err := lockQueue(ctx, tx, userID, revision); err != nil {
 		return err
 	}
-	layout, err := s.BuildJobLayout(ctx, tx, userID, jobID)
+	layoutLines, err := s.grossLayoutLinesForJob(ctx, tx, userID, jobID)
 	if err != nil {
 		return err
 	}
 	writeSignature := signature
 	matched := false
 	if aggregateStep {
-		for _, step := range StepProgressLines(layout.Lines) {
+		for _, step := range StepProgressLines(layoutLines) {
 			if step.StepKey == stepKey && step.LineKey == lineKey && StepSignatureMatches(step.Signature, signature) {
 				writeSignature = step.Signature
 				matched = true
@@ -332,7 +344,7 @@ func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int
 			}
 		}
 	} else {
-		for _, line := range layout.Lines {
+		for _, line := range layoutLines {
 			if line.StepKey == stepKey && line.LineKey == lineKey && line.Signature == signature {
 				matched = true
 				break
@@ -362,42 +374,47 @@ func (s Store) setProgressState(ctx context.Context, userID, revision, jobID int
 				hasEffective = true
 			}
 		}
+		*result = Progress{StepKey: stepKey, LineKey: "step", Signature: writeSignature}
+		const returning = ` RETURNING status,note,started_at,finished_at,updated_at`
+		scan := func(row pgx.Row) error {
+			return row.Scan(&result.Status, &result.Note, &result.StartedAt, &result.FinishedAt, &result.UpdatedAt)
+		}
 		switch action {
 		case "start":
 			var seedStartedAt *time.Time
 			if hasEffective {
 				seedStartedAt = effective.StartedAt
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+			err = scan(tx.QueryRow(ctx, `INSERT INTO pipeline_line_progress
 				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
 				VALUES($1,$2,'step',$3,'started','',COALESCE($4,now()),NULL,now())
 				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
 				status='started',
 				started_at=COALESCE(pipeline_line_progress.started_at,EXCLUDED.started_at),
-				finished_at=NULL,updated_at=now()`,
-				jobID, stepKey, writeSignature, seedStartedAt)
+				finished_at=NULL,updated_at=now()`+returning,
+				jobID, stepKey, writeSignature, seedStartedAt))
 		case "finish":
 			var seedStartedAt, seedFinishedAt *time.Time
 			if hasEffective {
 				seedStartedAt = effective.StartedAt
 				seedFinishedAt = effective.FinishedAt
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+			err = scan(tx.QueryRow(ctx, `INSERT INTO pipeline_line_progress
 				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
 				VALUES($1,$2,'step',$3,'finished','',$4,COALESCE($5,now()),now())
 				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
 				status='finished',
 				started_at=COALESCE(pipeline_line_progress.started_at,EXCLUDED.started_at),
 				finished_at=COALESCE(pipeline_line_progress.finished_at,EXCLUDED.finished_at),
-				updated_at=now()`,
-				jobID, stepKey, writeSignature, seedStartedAt, seedFinishedAt)
+				updated_at=now()`+returning,
+				jobID, stepKey, writeSignature, seedStartedAt, seedFinishedAt))
 		case "reset":
-			_, err = tx.Exec(ctx, `INSERT INTO pipeline_line_progress
+			err = scan(tx.QueryRow(ctx, `INSERT INTO pipeline_line_progress
 				(job_id,step_key,line_key,definition_signature,status,note,started_at,finished_at,updated_at)
 				VALUES($1,$2,'step',$3,'not_started','',NULL,NULL,now())
 				ON CONFLICT(job_id,step_key,line_key,definition_signature) DO UPDATE SET
-				status='not_started',note='',started_at=NULL,finished_at=NULL,updated_at=now()`,
-				jobID, stepKey, writeSignature)
+				status='not_started',note='',started_at=NULL,finished_at=NULL,updated_at=now()`+returning,
+				jobID, stepKey, writeSignature))
 			if err == nil && !hasLegacy {
 				_, err = tx.Exec(ctx, `DELETE FROM pipeline_line_progress
 					WHERE job_id=$1 AND step_key=$2 AND line_key='step' AND definition_signature=$3

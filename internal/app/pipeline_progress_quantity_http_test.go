@@ -2,15 +2,79 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"evesynapse/internal/pipeline"
 )
+
+func TestPipelineProgressJSON(t *testing.T) {
+	app, _, q := buildCorpTestApp(t, &countingTransport{})
+	seedPipelineBatchSDE(t, app)
+	owner, err := q.CreateUser(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := sessionCookie(t, app, owner.ID, 0, "")
+	jobID := step3Create(t, app, cookie, owner.ID, 1, "Progress", pipeline.Target{
+		ProductID: 92001, RecipeKind: "blueprint", RecipeID: 91001, RunsPerLine: 2, Lines: 1,
+	})
+	path := fmt.Sprintf("/industry/pipelines/?job=%d&view=plan", jobID)
+	body := step4HTTPGet(t, app, cookie, path)
+	form := pipelineBatchFindStep(t, pipelineBatchStepRows(t, body), "Synthetic Parent").Form
+	form.Set("progress_response", "1")
+	rev, err := strconv.Atoi(form.Get("revision"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started time.Time
+	for _, tc := range []struct{ action, status string }{
+		{"start", "started"}, {"finish", "finished"}, {"reset", "not_started"},
+	} {
+		form.Set("line_action", tc.action)
+		rec := pipelineChoiceBatchPost(t, app, cookie, form, true)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" ||
+			!strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("%s: %d, %v", tc.action, rec.Code, rec.Header())
+		}
+		var result struct {
+			JobID    string `json:"job_id"`
+			StepKey  string `json:"step_key"`
+			Revision int    `json:"revision,string"`
+			Status   string
+			Started  *time.Time `json:"started_at"`
+			Finished *time.Time `json:"finished_at"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		rev++
+		if result.JobID != fmt.Sprint(jobID) || result.StepKey != form.Get("step_key") ||
+			result.Revision != rev || result.Status != tc.status ||
+			(result.Started != nil) != (tc.action != "reset") || (result.Finished != nil) != (tc.action == "finish") {
+			t.Fatalf("%s: %s", tc.action, rec.Body)
+		}
+		if tc.action == "start" {
+			started = *result.Started
+			if stale := pipelineChoiceBatchPost(t, app, cookie, form, true); stale.Code != http.StatusBadRequest {
+				t.Fatalf("stale update accepted: %d", stale.Code)
+			}
+		} else if tc.action == "finish" && !result.Started.Equal(started) {
+			t.Fatal("finish lost original start timestamp")
+		}
+		form.Set("revision", strconv.Itoa(rev))
+	}
+	form.Set("signature", "forged")
+	if rec := pipelineChoiceBatchPost(t, app, cookie, form, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid signature accepted: %d", rec.Code)
+	}
+}
 
 func TestPipelineHTTPQuantityEditsPreserveLegacyStepProgress(t *testing.T) {
 	ctx := context.Background()

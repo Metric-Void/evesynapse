@@ -407,6 +407,13 @@ func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
 			if line.State != test.wantState {
 				t.Fatalf("State = %q, want %q", line.State, test.wantState)
 			}
+			for status, variant := range line.ProgressVariants() {
+				fresh := []lineView{{GrossLine: line.GrossLine, Status: status}}
+				applyQueuePlanData(fresh, projection, nil, nil)
+				if variant != (progressVariant{fresh[0].State, fresh[0].PlanTone, fresh[0].PlanToneText}) {
+					t.Fatalf("client variant for %s diverges from fresh projection: %+v", status, variant)
+				}
+			}
 			if test.wantFits && line.Stock.OnHand < line.Need {
 				t.Fatalf("expected fitting stock: %+v", line.Stock)
 			}

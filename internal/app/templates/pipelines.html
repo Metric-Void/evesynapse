@@ -52,7 +52,7 @@
             <div class="pipeline-section-head"><h3 id="pipeline-plans-heading">Plans</h3><p class="muted">Saved plans share the remaining stock and reserve nothing.</p></div>
             {{if $hasSaved}}
             <ol class="pipeline-jobs pipeline-plan-jobs">{{range $job := .Jobs}}{{if $job.Saved}}
-              <li class="pipeline-job pipeline-job-saved{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
+              <li class="pipeline-job pipeline-job-saved{{if eq $job.ID $.Selected.ID}} is-active{{end}}" data-pipeline-job-id="{{$job.ID}}" data-search="{{$job.Name}} {{if eq $job.Mode "build_new"}}build new{{else}}stock target{{end}}">
                 <a href="/industry/pipelines/?job={{$job.ID}}" {{if eq $job.ID $.Selected.ID}}aria-current="page"{{end}}>
                   <strong>{{$job.Name}}</strong><small>{{len $job.Targets}} {{if eq (len $job.Targets) 1}}target{{else}}targets{{end}} · {{if eq $job.Mode "build_new"}}Build new{{else}}Stock target{{end}}</small>
                   {{with index $.Progress $job.ID}}
@@ -368,9 +368,9 @@
             {{with index .Progress .Selected.ID}}
               {{if .Unavailable}}<p class="pipeline-note" role="status">Progress could not be worked out for this job.</p>{{end}}
               <div class="l-tiles pipeline-tiles">
-                <div class="l-stat"><span class="l-stat-label">Work done</span><span class="l-stat-value">{{.Percent}}%</span><span class="l-stat-sub">Time-weighted across {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>
-                <div class="l-stat"><span class="l-stat-label">Finished</span><span class="l-stat-value">{{.Finished}}</span><span class="l-stat-sub">of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>
-                <div class="l-stat"><span class="l-stat-label">Running</span><span class="l-stat-value">{{.Started}}</span><span class="l-stat-sub">started, not finished</span></div>
+                <div class="l-stat" data-pipeline-tile="percent"><span class="l-stat-label">Work done</span><span class="l-stat-value">{{.Percent}}%</span><span class="l-stat-sub">Time-weighted across {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>
+                <div class="l-stat" data-pipeline-tile="finished"><span class="l-stat-label">Finished</span><span class="l-stat-value">{{.Finished}}</span><span class="l-stat-sub">of {{.Total}} {{if eq .Total 1}}step{{else}}steps{{end}}</span></div>
+                <div class="l-stat" data-pipeline-tile="started"><span class="l-stat-label">Running</span><span class="l-stat-value">{{.Started}}</span><span class="l-stat-sub">started, not finished</span></div>
               </div>
             {{end}}
             {{template "pipeline-invention-ops" .}}
@@ -865,7 +865,7 @@
           <input type="hidden" name="revision" value="{{$.Revision}}"><input type="hidden" name="job_id" value="{{$.Selected.ID}}">
           <input type="hidden" name="view" value="plan"><input type="hidden" name="action" value="finish_covered"><input type="hidden" name="group_mode" value="{{$.PlanGroup}}"><input type="hidden" name="plan_sort" value="{{$.PlanSort}}">
           <input type="hidden" name="group" value="{{.Coordinate}}">
-          <button class="btn btn-quiet" name="finish_group" value="1" title="Finish steps with nothing left to make and no incoming units assigned to them. This includes ingredients no longer needed because another job covers the next step.">Finish stock-covered steps{{if .Finishable}} ({{.Finishable}}){{end}}</button>
+          <button class="btn btn-quiet" name="finish_group" value="1" data-pipeline-group-finish-count title="Finish steps with nothing left to make and no incoming units assigned to them. This includes ingredients no longer needed because another job covers the next step.">Finish stock-covered steps{{if .Finishable}} ({{.Finishable}}){{end}}</button>
         </form>
         <details class="pipeline-group-menu" data-pipeline-disclosure="group-menu:{{.Coordinate}}">
           <summary class="btn btn-quiet" aria-label="Group actions for {{.Label}}">Group actions</summary>
@@ -880,7 +880,7 @@
           </div>
         </details>
       </span></th></tr>
-    {{range .Lines}}{{$line := .}}{{$planetary := eq .Kind "planetary"}}{{$siteText := ""}}{{with .SitePicker}}{{$siteText = .Resolved}}{{end}}{{$statusText := "Not started"}}{{if eq .Status "started"}}{{$statusText = "Started"}}{{else if eq .Status "finished"}}{{$statusText = "Finished"}}{{end}}<tr class="pipeline-line" data-pipeline-line-state="{{.State}}" data-pipeline-tone="{{if .PlanTone}}{{.PlanTone}}{{else}}neutral{{end}}" data-search="{{.DisplayName}} {{.Name}} {{if eq .Status "finished"}}finished{{else if eq .Status "started"}}started running{{else}}not started{{end}} {{if $planetary}}cycles planetary{{else}}runs{{end}} {{$siteText}} {{.Note}} {{$group}} {{.State}}">
+    {{range .Lines}}{{$line := .}}{{$planetary := eq .Kind "planetary"}}{{$siteText := ""}}{{with .SitePicker}}{{$siteText = .Resolved}}{{end}}{{$statusText := "Not started"}}{{if eq .Status "started"}}{{$statusText = "Started"}}{{else if eq .Status "finished"}}{{$statusText = "Finished"}}{{end}}<tr class="pipeline-line" data-pipeline-line-state="{{.State}}" data-pipeline-tone="{{if .PlanTone}}{{.PlanTone}}{{else}}neutral{{end}}" data-pipeline-status="{{.Status}}" data-pipeline-step-key="{{.StepKey}}" data-pipeline-display-name="{{.DisplayName}}" data-pipeline-weight="{{.Seconds}}" data-pipeline-finish-eligible="{{if .FinishEligible}}1{{else}}0{{end}}" data-pipeline-covered="{{if .Covered}}1{{else}}0{{end}}" data-pipeline-shortened="{{if .Shortened}}1{{else}}0{{end}}" data-pipeline-search-base="{{.DisplayName}} {{.Name}} {{if $planetary}}cycles planetary{{else}}runs{{end}} {{$siteText}} {{.Note}} {{$group}}" data-search="{{.DisplayName}} {{.Name}} {{if eq .Status "finished"}}finished{{else if eq .Status "started"}}started running{{else}}not started{{end}} {{if $planetary}}cycles planetary{{else}}runs{{end}} {{$siteText}} {{.Note}} {{$group}} {{.State}}">
       <td><span class="pipeline-anchor" id="pipeline-plan-key-{{.StepKey}}"></span>{{if or .Inputs .Blockers .Conversion .Efficiency .NeededAt}}<button type="button" class="pipeline-plan-product" data-pipeline-plan-tip-trigger aria-describedby="pipeline-plan-tip-{{.StepKey}}"><img src="https://images.evetech.net/types/{{.DisplayProductID}}/icon?size=32" width="28" height="28" alt="" loading="lazy">
         <span class="pipeline-line-name">{{.DisplayName}}</span></button><span class="pipeline-plan-tip-content" id="pipeline-plan-tip-{{.StepKey}}" hidden>
         <strong class="pipeline-plan-tip-title">{{.DisplayName}}</strong>
@@ -987,7 +987,7 @@
           {{if ne .Status "finished"}}<button class="btn btn-quiet" name="line_action" value="finish" aria-label="Finish {{.DisplayName}}">Finish</button>{{end}}
           {{if ne .Status "not_started"}}<button class="btn btn-quiet" name="line_action" value="reset" aria-label="Reset {{.DisplayName}}">Reset</button>{{end}}
         </span>
-      </form></td>
+      </form><span class="pipeline-progress-variants" data-pipeline-progress-variants hidden>{{range $status, $variant := .ProgressVariants}}<span data-pipeline-variant="{{$status}}" data-state="{{$variant.State}}" data-tone="{{$variant.Tone}}" data-text="{{$variant.Text}}"></span>{{end}}</span></td>
     </tr>{{end}}
   </tbody>{{end}}
 </table></div>

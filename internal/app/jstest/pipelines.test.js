@@ -716,8 +716,40 @@ function sourceForm(opts) {
 }
 
 function lineRow(opts) {
+  const statusLabel = opts.status === "started" ? "Started" : (opts.status === "finished" ? "Finished" : "Not started");
+  const stateLabel = function (state) {
+    if (state === "actionable") return "Actionable";
+    if (state === "blocked") return "Blocked";
+    if (state === "running") return "Running";
+    if (state === "finished") return "Finished";
+    if (state === "covered") return "Covered";
+    return state || "";
+  };
+  const defaultVariants = {
+    not_started: {
+      state: opts.covered ? "covered" : "actionable",
+      tone: opts.covered ? "fits" : "startable-all",
+      text: opts.covered ? "Covered · no remaining runs" : "Runs remaining · can start all runs",
+    },
+    started: { state: "running", tone: "started-short", text: "Started · runs remaining" },
+    finished: { state: "finished", tone: "finished-short", text: "Finished · runs remaining" },
+  };
+  const variants = Object.assign({}, defaultVariants, opts.variants || {});
+  const initialVariant = variants[opts.status] || variants.not_started;
+  const statusSearch = opts.status === "finished" ? "finished" : (opts.status === "started" ? "started running" : "not started");
+  const baseSearch = opts.name + " " + (opts.site || "");
   const row = new El("tr", { class: "pipeline-line" });
-  row.setAttribute("data-search", opts.name + " " + opts.status + " " + (opts.site || ""));
+  row.setAttribute("data-pipeline-line-state", initialVariant.state);
+  row.setAttribute("data-pipeline-tone", initialVariant.tone);
+  row.setAttribute("data-pipeline-status", opts.status);
+  row.setAttribute("data-pipeline-step-key", opts.stepKey);
+  row.setAttribute("data-pipeline-display-name", opts.name);
+  row.setAttribute("data-pipeline-weight", String(opts.weight === undefined ? opts.seconds : opts.weight));
+  row.setAttribute("data-pipeline-finish-eligible", opts.finishEligible ? "1" : "0");
+  row.setAttribute("data-pipeline-covered", opts.covered ? "1" : "0");
+  row.setAttribute("data-pipeline-shortened", opts.shortened ? "1" : "0");
+  row.setAttribute("data-pipeline-search-base", baseSearch);
+  row.setAttribute("data-search", baseSearch + " " + statusSearch + " " + initialVariant.state);
   const name = new El("td");
   const label = new El("span", { class: "pipeline-line-name" });
   label.textContent = opts.name;
@@ -732,8 +764,50 @@ function lineRow(opts) {
     selected: opts.siteSelected === undefined ? "0" : opts.siteSelected,
   });
   siteCell.appendChild(site.form);
-  const status = new El("td");
-  status.appendChild(new El("span", { class: "pipeline-status is-" + opts.status }));
+  const status = new El("td", { class: "pipeline-line-status" });
+  const statusButton = new El("button", {
+    type: "button", class: "pipeline-status is-" + opts.status + " pipeline-plan-status",
+    "data-pipeline-plan-tip-trigger": "", "aria-describedby": "pipeline-plan-status-tip-" + opts.stepKey,
+    "aria-label": statusLabel + " status for " + opts.name,
+  });
+  statusButton.textContent = statusLabel;
+  const statusTip = new El("span", {
+    class: "pipeline-plan-tip-content", id: "pipeline-plan-status-tip-" + opts.stepKey, hidden: "",
+  });
+  const tipTitle = new El("strong", { class: "pipeline-plan-tip-title" });
+  tipTitle.textContent = "Status for " + opts.name;
+  const statusFacts = new El("dl", { class: "pipeline-step-facts pipeline-plan-status-facts" });
+  const addFact = function (factLabel, value) {
+    const div = new El("div");
+    const dt = new El("dt");
+    dt.textContent = factLabel;
+    const dd = new El("dd");
+    dd.textContent = value;
+    div.append(dt, dd);
+    statusFacts.appendChild(div);
+    return div;
+  };
+  addFact("Manual status", statusLabel);
+  if (initialVariant.text) addFact("Plan", initialVariant.text);
+  if (initialVariant.state) addFact("State", stateLabel(initialVariant.state));
+  if (opts.shortened) addFact("Supply", "Shortened: supply shortens this step");
+  else if (opts.covered && initialVariant.state !== "covered") addFact("Supply", "Covered: selected stock or incoming supply covers this step");
+  if (opts.startedAt) {
+    const div = addFact("Started", "");
+    const dd = div.children[1];
+    const time = new El("time", { datetime: opts.startedAt, "data-local-time": opts.startedAt });
+    time.textContent = opts.startedAt;
+    dd.replaceChildren(time);
+  }
+  if (opts.finishedAt) {
+    const div = addFact("Finished", "");
+    const dd = div.children[1];
+    const time = new El("time", { datetime: opts.finishedAt, "data-local-time": opts.finishedAt });
+    time.textContent = opts.finishedAt;
+    dd.replaceChildren(time);
+  }
+  statusTip.append(tipTitle, statusFacts);
+  status.append(statusButton, statusTip);
   const actions = new El("td");
   const form = new El("form", {
     method: "post", class: "pipeline-line-form",
@@ -757,8 +831,23 @@ function lineRow(opts) {
   buttons.append(start, finish, reset);
   form.appendChild(buttons);
   actions.appendChild(form);
+  const variantsMeta = new El("span", {
+    class: "pipeline-progress-variants", "data-pipeline-progress-variants": "", hidden: "",
+  });
+  Object.keys(variants).forEach(function (key) {
+    variantsMeta.appendChild(new El("span", {
+      "data-pipeline-variant": key,
+      "data-state": variants[key].state,
+      "data-tone": variants[key].tone,
+      "data-text": variants[key].text,
+    }));
+  });
+  actions.appendChild(variantsMeta);
   row.append(name, seconds, siteCell, status, actions);
-  return { row: row, form: form, start: start, finish: finish, reset: reset, figure: figure, site: site };
+  return {
+    row: row, form: form, start: start, finish: finish, reset: reset, figure: figure, site: site,
+    statusButton: statusButton, statusTip: statusTip, statusFacts: statusFacts, variants: variantsMeta,
+  };
 }
 
 function buildPage(doc, opts) {
@@ -787,10 +876,10 @@ function buildPage(doc, opts) {
       class: "pipeline-job" + (saved ? " pipeline-job-saved" : " pipeline-job-queued"),
     });
     item.setAttribute("data-search", name + " build new");
+    item.setAttribute("data-pipeline-job-id", jobID);
     let grip = null;
     if (!saved) {
       item.setAttribute("data-pipeline-queue-item", "");
-      item.setAttribute("data-pipeline-job-id", jobID);
       item.setAttribute("data-pipeline-job-name", name);
       grip = new El("button", {
         type: "button", class: "pipeline-job-grip", "data-pipeline-queue-grip": "",
@@ -802,7 +891,16 @@ function buildPage(doc, opts) {
     const strong = new El("strong");
     strong.textContent = name;
     link.appendChild(strong);
+    const meter = new El("span", { class: "pipeline-meter", role: "img" });
+    const meterFill = new El("span", { class: "pipeline-meter-fill gw" });
+    meter.appendChild(meterFill);
+    const progressText = new El("small", { class: "pipeline-progress-text" });
+    progressText.textContent = "0 / 1 step · 0% of work";
+    link.append(meter, progressText);
     item.appendChild(link);
+    item._meter = meter;
+    item._meterFill = meterFill;
+    item._progressText = progressText;
     const actions = new El("div", { class: "pipeline-job-actions" });
     const moveForm = new El("form", {
       method: "post", class: "pipeline-job-move", "data-pipeline-queue-form": "",
@@ -1201,8 +1299,8 @@ function buildPage(doc, opts) {
       prepHeaders: prepHeaders, prepBody: prepBody, prepRows: prepRows, panelNone: none,
     });
   } else {
-    const first = lineRow({ name: "Rifter", status: "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID, groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
-    const second = lineRow({ name: "Jaguar", status: "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita", groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "" });
+    const first = lineRow({ name: "Rifter", status: opts.firstStatus || "not_started", seconds: 3600, product: "587", stepKey: "root:587", lineKey: "step", revision: revision, jobID: jobID, groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "", finishEligible: opts.firstFinishEligible === undefined ? true : opts.firstFinishEligible, covered: !!opts.firstCovered, shortened: !!opts.firstShortened, startedAt: opts.firstStartedAt, finishedAt: opts.firstFinishedAt });
+    const second = lineRow({ name: "Jaguar", status: opts.secondStatus || "started", seconds: 5400, product: "11400", stepKey: "root:11400", lineKey: "step", revision: revision, jobID: jobID, site: "Jita", groupMode: opts.planGroup || "grouped", planSort: opts.planSort || "", finishEligible: opts.secondFinishEligible === undefined ? false : opts.secondFinishEligible, covered: !!opts.secondCovered, shortened: !!opts.secondShortened, startedAt: opts.secondStartedAt, finishedAt: opts.secondFinishedAt });
     const note = new El("form", {
       method: "post", class: "pipeline-job-note",
       "data-pipeline-save": "", "data-pipeline-form-key": "job-note",
@@ -1224,6 +1322,15 @@ function buildPage(doc, opts) {
     // with its own header row, and each line searching under its
     // group's name.
     const table = new El("table", { class: "mk-table pipeline-lines" });
+    const geoWidth = function (percent) {
+      const tenths = Math.min(9999, Math.round(Math.abs(percent) * 10));
+      const classes = ["gw"];
+      if (tenths >= 1000) classes.push("gw-h" + Math.floor(tenths / 1000));
+      if (Math.floor(tenths / 100) % 10) classes.push("gw-t" + (Math.floor(tenths / 100) % 10));
+      if (Math.floor(tenths / 10) % 10) classes.push("gw-u" + (Math.floor(tenths / 10) % 10));
+      if (tenths % 10) classes.push("gw-d" + (tenths % 10));
+      return classes.join(" ");
+    };
     const group = function (label, rows) {
       const key = label.toLowerCase().replace(/\s+/g, "_");
       const body = new El("tbody", { class: "pipeline-group", "data-pipeline-group": "", "data-pipeline-group-key": key, id: "pipeline-group-" + key });
@@ -1239,21 +1346,93 @@ function buildPage(doc, opts) {
       name.textContent = label;
       toggle.append(caret, name);
       th.appendChild(toggle);
+      const count = new El("span", { class: "pipeline-group-count" });
+      count.textContent = rows.length + (rows.length === 1 ? " step" : " steps");
+      th.appendChild(count);
+      const summaryEl = new El("span", { class: "pipeline-group-summary" });
+      th.appendChild(summaryEl);
+      const progressSpan = new El("span", { class: "pipeline-group-progress" });
+      const meter = new El("span", { class: "pipeline-group-meter", role: "img" });
+      const meterFill = new El("span", { class: "pipeline-group-meter-fill gw" });
+      meter.appendChild(meterFill);
+      const progressText = new El("span", { class: "pipeline-group-progress-text" });
+      progressSpan.append(meter, progressText);
+      th.appendChild(progressSpan);
+      const finishButton = new El("button", {
+        class: "btn btn-quiet", name: "finish_group", value: "1", "data-pipeline-group-finish-count": "",
+      });
+      finishButton.textContent = "Finish stock-covered steps";
+      th.appendChild(finishButton);
       head.appendChild(th);
       body.appendChild(head);
       rows.forEach(function (row) {
         row.setAttribute("data-search", (row.getAttribute("data-search") || "") + " " + label);
         body.appendChild(row);
       });
+      let totalWeight = 0, finishedWeight = 0, finished = 0;
+      const counts = {};
+      rows.forEach(function (row) {
+        const status = row.getAttribute("data-pipeline-status");
+        const weight = Number(row.getAttribute("data-pipeline-weight")) || 0;
+        totalWeight += weight;
+        if (status === "finished") { finished++; finishedWeight += weight; }
+        const state = row.getAttribute("data-pipeline-line-state") || "";
+        counts[state] = (counts[state] || 0) + 1;
+      });
+      const percent = totalWeight > 0
+        ? (finishedWeight <= 0 ? 0 : (finishedWeight >= totalWeight ? 100 : Math.round(100 * finishedWeight / totalWeight)))
+        : (finished <= 0 ? 0 : (finished >= rows.length ? 100 : Math.round(100 * finished / rows.length)));
+      meterFill.className = "pipeline-group-meter-fill " + geoWidth(percent);
+      meter.setAttribute("aria-label", finished + " of " + rows.length + " " + (rows.length === 1 ? "step" : "steps") +
+        " finished, " + percent + " percent of the work done");
+      progressText.textContent = finished + "/" + rows.length + " · " + percent + "%";
+      const parts = [];
+      ["actionable", "blocked", "running", "covered", "finished"].forEach(function (state) {
+        if (counts[state]) parts.push(counts[state] + " " + state);
+      });
+      summaryEl.textContent = parts.join(" · ");
+      let finishable = 0;
+      rows.forEach(function (row) {
+        if (row.getAttribute("data-pipeline-finish-eligible") === "1" && row.getAttribute("data-pipeline-status") !== "finished") finishable++;
+      });
+      finishButton.textContent = "Finish stock-covered steps" + (finishable ? " (" + finishable + ")" : "");
       table.appendChild(body);
       return body;
     };
+    const allRows = [first.row, second.row];
     group("Final assembly", [first.row]);
     group("Intermediates", [second.row]);
-    panel.append(table, note, none);
+    let totalWeight = 0, finishedWeight = 0, finishedCount = 0, startedCount = 0;
+    allRows.forEach(function (row) {
+      const status = row.getAttribute("data-pipeline-status");
+      const weight = Number(row.getAttribute("data-pipeline-weight")) || 0;
+      totalWeight += weight;
+      if (status === "started") startedCount++;
+      if (status === "finished") { finishedCount++; finishedWeight += weight; }
+    });
+    const totalPercent = totalWeight > 0
+      ? (finishedWeight <= 0 ? 0 : (finishedWeight >= totalWeight ? 100 : Math.round(100 * finishedWeight / totalWeight)))
+      : (finishedCount <= 0 ? 0 : (finishedCount >= allRows.length ? 100 : Math.round(100 * finishedCount / allRows.length)));
+    const tiles = new El("div", { class: "l-tiles pipeline-tiles" });
+    const addTile = function (name, label, value, sub) {
+      const tile = new El("div", { class: "l-stat", "data-pipeline-tile": name });
+      const labelEl = new El("span", { class: "l-stat-label" });
+      labelEl.textContent = label;
+      const valueEl = new El("span", { class: "l-stat-value" });
+      valueEl.textContent = value;
+      const subEl = new El("span", { class: "l-stat-sub" });
+      subEl.textContent = sub;
+      tile.append(labelEl, valueEl, subEl);
+      tiles.appendChild(tile);
+      return tile;
+    };
+    addTile("percent", "Work done", totalPercent + "%", "Time-weighted across " + allRows.length + " steps");
+    addTile("finished", "Finished", String(finishedCount), "of " + allRows.length + " steps");
+    addTile("started", "Running", String(startedCount), "started, not finished");
+    panel.append(tiles, table, note, none);
     Object.assign(built, {
       first: first, second: second, note: note, noteBox: noteBox, noteButton: noteButton, panelNone: none,
-      groups: Array.prototype.slice.call(table.children),
+      groups: Array.prototype.slice.call(table.children), tiles: tiles,
     });
   }
   page.appendChild(panel);
@@ -1902,7 +2081,275 @@ test("a line action posts the saved keys and the pressed button", function () {
   assert.equal(posted.get("signature"), "sig");
   assert.equal(posted.get("revision"), "5");
   assert.equal(posted.get("line_action"), "finish", "the button that was pressed decides the action");
+  assert.equal(posted.get("progress_response"), "1", "Plan line actions ask for the lightweight progress answer");
   assert.equal(posted.get("note"), null, "a line carries no note of its own");
+});
+
+function progressFact(dl, label) {
+  const divs = dl.querySelectorAll("div");
+  for (const div of divs) {
+    const dt = div.querySelector("dt");
+    if (dt && dt.textContent.trim() === label) return div.querySelector("dd");
+  }
+  return null;
+}
+
+function progressPayload(overrides) {
+  const base = {
+    revision: "6",
+    job_id: "1",
+    step_key: "root:587",
+    status: "finished",
+    started_at: "2026-09-12T09:00:00Z",
+    finished_at: "2026-09-12T10:00:00Z",
+  };
+  return JSON.stringify(Object.assign(base, overrides || {}));
+}
+
+function tileValueText(panel, name) {
+  const tile = panel.querySelector('[data-pipeline-tile="' + name + '"]');
+  return tile ? tile.querySelector(".l-stat-value").textContent : null;
+}
+
+test("a successful line action applies its JSON progress answer in place", async function () {
+  const env = install({ planSort: "actionable" });
+  env.filter.value = "finished";
+  dispatch(env.filter, "input");
+  assert.equal(env.first.row.hidden, true, "nothing finished matches the filter yet");
+  assert.equal(env.panelNone.hidden, false);
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse(progressPayload(), "application/json"));
+  await flush();
+
+  assert.equal(env.net.requests.length, 1, "the answer is applied without a second read-back request");
+  assert.deepEqual(env.doc.dispatched, ["evesynapse:content-mutated"], "fetched pages are invalidated");
+  assert.equal(document.querySelector("[data-pipeline-panel]"), env.panel, "the panel is not swapped");
+  assert.equal(env.panel.getAttribute("aria-busy"), null, "the panel is usable again");
+  assert.ok(values(env.doc).length > 0 && values(env.doc).every(function (value) { return value === "6"; }),
+    "every form carries the new revision");
+
+  assert.equal(env.first.row.getAttribute("data-pipeline-status"), "finished");
+  assert.equal(env.first.row.getAttribute("data-pipeline-line-state"), "finished");
+  assert.equal(env.first.row.getAttribute("data-pipeline-tone"), "finished-short");
+  assert.match(env.first.row.getAttribute("data-search"), /finished/);
+  assert.doesNotMatch(env.first.row.getAttribute("data-search"), /not started/);
+  assert.equal(env.first.row.hidden, false, "the active filter sees the updated search text");
+  assert.equal(env.groups[0].hidden, false);
+  assert.equal(env.panelNone.hidden, true);
+
+  assert.equal(env.first.statusButton.className, "pipeline-status is-finished pipeline-plan-status");
+  assert.equal(env.first.statusButton.textContent, "Finished");
+  assert.equal(env.first.statusButton.getAttribute("aria-label"), "Finished status for Rifter");
+  assert.equal(progressFact(env.first.statusFacts, "Manual status").textContent, "Finished");
+  assert.equal(progressFact(env.first.statusFacts, "Plan").textContent, "Finished · runs remaining");
+  assert.equal(progressFact(env.first.statusFacts, "State").textContent, "Finished");
+  const started = progressFact(env.first.statusFacts, "Started").querySelector("time");
+  assert.equal(started.getAttribute("datetime"), "2026-09-12T09:00:00Z");
+  assert.equal(started.getAttribute("data-local-time"), "2026-09-12T09:00:00Z");
+  const finished = progressFact(env.first.statusFacts, "Finished").querySelector("time");
+  assert.equal(finished.getAttribute("datetime"), "2026-09-12T10:00:00Z");
+
+  const buttons = env.first.form.querySelectorAll('button[name="line_action"]');
+  assert.deepEqual(buttons.map(function (button) { return button.value; }), ["reset"],
+    "only Reset remains on a finished row");
+  assert.equal(buttons[0].getAttribute("aria-label"), "Reset Rifter");
+  assert.equal(buttons[0].focused, true, "focus moves to the remaining action");
+
+  const group = env.groups[0];
+  assert.equal(group.querySelector(".pipeline-group-progress-text").textContent, "1/1 · 100%");
+  assert.equal(group.querySelector(".pipeline-group-summary").textContent, "1 finished");
+  assert.match(group.querySelector(".pipeline-group-meter-fill").className, /gw-h1/);
+  assert.equal(group.querySelector(".pipeline-group-meter").getAttribute("aria-label"),
+    "1 of 1 step finished, 100 percent of the work done");
+  assert.equal(group.querySelector("[data-pipeline-group-finish-count]").textContent,
+    "Finish stock-covered steps", "the finished step is no longer finishable");
+
+  const tiles = {
+    percent: tileValueText(env.panel, "percent"),
+    finished: tileValueText(env.panel, "finished"),
+    started: tileValueText(env.panel, "started"),
+  };
+  assert.deepEqual(tiles, { percent: "40%", finished: "1", started: "1" },
+    "tiles use the time-weighted progress across the plan");
+
+  const jobItem = env.list.children[0];
+  assert.equal(jobItem._progressText.textContent, "1 / 2 steps · 40% of work · 1 running");
+  assert.equal(jobItem._meterFill.className, "pipeline-meter-fill gw gw-t4");
+  assert.equal(jobItem._meter.getAttribute("aria-label"), "1 of 2 steps finished, 40 percent of the work done");
+});
+
+test("a successful Reset clears status, buttons, tooltip facts and timestamps in place", async function () {
+  const env = install({
+    firstStatus: "finished",
+    firstStartedAt: "2026-09-12T09:00:00Z",
+    firstFinishedAt: "2026-09-12T10:00:00Z",
+  });
+  assert.equal(progressFact(env.first.statusFacts, "Finished").querySelector("time").getAttribute("datetime"),
+    "2026-09-12T10:00:00Z");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.reset });
+  env.net.requests[0].resolve(okResponse(progressPayload({
+    status: "not_started", started_at: null, finished_at: null,
+  }), "application/json"));
+  await flush();
+
+  assert.equal(env.net.requests.length, 1);
+  assert.equal(env.first.row.getAttribute("data-pipeline-status"), "not_started");
+  assert.equal(env.first.row.getAttribute("data-pipeline-line-state"), "actionable");
+  assert.equal(env.first.row.getAttribute("data-pipeline-tone"), "startable-all");
+  assert.equal(env.first.statusButton.textContent, "Not started");
+  assert.equal(env.first.statusButton.className, "pipeline-status is-not_started pipeline-plan-status");
+  assert.equal(progressFact(env.first.statusFacts, "Manual status").textContent, "Not started");
+  assert.equal(progressFact(env.first.statusFacts, "Plan").textContent, "Runs remaining · can start all runs");
+  assert.equal(progressFact(env.first.statusFacts, "State").textContent, "Actionable");
+  assert.equal(progressFact(env.first.statusFacts, "Started"), null, "reset removes the started timestamp");
+  assert.equal(progressFact(env.first.statusFacts, "Finished"), null, "reset removes the finished timestamp");
+  const buttons = env.first.form.querySelectorAll('button[name="line_action"]');
+  assert.deepEqual(buttons.map(function (button) { return button.value; }), ["start", "finish"]);
+  assert.equal(buttons[0].focused, true, "focus lands on the Start action");
+  assert.equal(env.groups[0].querySelector(".pipeline-group-progress-text").textContent, "0/1 · 0%");
+  assert.equal(env.groups[0].querySelector(".pipeline-group-summary").textContent, "1 actionable");
+  assert.equal(env.groups[0].querySelector("[data-pipeline-group-finish-count]").textContent,
+    "Finish stock-covered steps (1)", "the reset step is finishable again");
+  assert.equal(tileValueText(env.panel, "started"), "1");
+  assert.equal(env.list.children[0]._progressText.textContent, "0 / 2 steps · 0% of work · 1 running");
+});
+
+test("a covered step's Supply tooltip fact follows its manual status", async function () {
+  const env = install({
+    firstStatus: "started",
+    firstCovered: true,
+    firstStartedAt: "2026-09-12T09:00:00Z",
+  });
+  const supplyText = "Covered: selected stock or incoming supply covers this step";
+  assert.equal(progressFact(env.first.statusFacts, "Supply").textContent, supplyText,
+    "a started covered step explains its coverage");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.reset });
+  env.net.requests[0].resolve(okResponse(progressPayload({
+    status: "not_started", started_at: null, finished_at: null,
+  }), "application/json"));
+  await flush();
+  assert.equal(env.first.row.getAttribute("data-pipeline-line-state"), "covered");
+  assert.equal(progressFact(env.first.statusFacts, "Supply"), null,
+    "resetting to a covered not-started step removes the Supply fact");
+
+  let start = env.first.form.querySelector('button[name="line_action"]');
+  assert.equal(start.value, "start");
+  dispatch(env.first.form, "submit", { submitter: start });
+  env.net.requests[1].resolve(okResponse(progressPayload({
+    revision: "7", status: "started", started_at: "2026-09-12T09:05:00Z", finished_at: null,
+  }), "application/json"));
+  await flush();
+  assert.equal(progressFact(env.first.statusFacts, "Supply").textContent, supplyText,
+    "starting the covered step brings the Supply fact back");
+
+  const finish = env.first.form.querySelector('button[name="line_action"][value="finish"]');
+  dispatch(env.first.form, "submit", { submitter: finish });
+  env.net.requests[2].resolve(okResponse(progressPayload({
+    revision: "8", status: "finished", started_at: "2026-09-12T09:05:00Z", finished_at: "2026-09-12T10:05:00Z",
+  }), "application/json"));
+  await flush();
+  assert.equal(progressFact(env.first.statusFacts, "Supply").textContent, supplyText,
+    "finishing the covered step keeps the Supply fact");
+});
+
+test("a successful line action re-sorts its group for the active Plan sort", async function () {
+  const env = install({ planSort: "actionable" });
+  env.groups[0].appendChild(env.second.row);
+  const before = env.groups[0].querySelectorAll("tr.pipeline-line[data-pipeline-status]");
+  assert.deepEqual(before, [env.first.row, env.second.row], "actionable ranks before running");
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse(progressPayload(), "application/json"));
+  await flush();
+
+  const after = env.groups[0].querySelectorAll("tr.pipeline-line[data-pipeline-status]");
+  assert.deepEqual(after, [env.second.row, env.first.row],
+    "the finished row moves below the still-running one");
+});
+
+test("a successful line action leaves other groups' progress and order alone", async function () {
+  const env = install({ planSort: "actionable" });
+  const third = lineRow({
+    name: "Third", status: "not_started", seconds: 100, product: "999",
+    stepKey: "root:999", lineKey: "step", revision: "5", jobID: "1",
+    groupMode: "grouped", planSort: "actionable",
+  });
+  const fourth = lineRow({
+    name: "Fourth", status: "started", seconds: 100, product: "998",
+    stepKey: "root:998", lineKey: "step", revision: "5", jobID: "1",
+    groupMode: "grouped", planSort: "actionable",
+  });
+  const other = env.groups[1];
+  other.appendChild(fourth.row);
+  other.appendChild(third.row);
+  const beforeSummary = other.querySelector(".pipeline-group-summary").textContent;
+  const beforeProgress = other.querySelector(".pipeline-group-progress-text").textContent;
+
+  dispatch(env.first.form, "submit", { submitter: env.first.finish });
+  env.net.requests[0].resolve(okResponse(progressPayload(), "application/json"));
+  await flush();
+
+  assert.equal(other.querySelector(".pipeline-group-summary").textContent, beforeSummary,
+    "another group's state counts are not recomputed");
+  assert.equal(other.querySelector(".pipeline-group-progress-text").textContent, beforeProgress,
+    "another group's progress is not recomputed");
+  assert.deepEqual(other.querySelectorAll("tr.pipeline-line[data-pipeline-status]"),
+    [env.second.row, fourth.row, third.row], "another group's row order is not sorted again");
+});
+
+test("a JSON progress answer beyond the safe integer range keeps its revision exact", async function () {
+  const big = "9007199254740993";
+  const env = install({ revision: big });
+  dispatch(env.first.form, "submit", { submitter: env.first.start });
+  assert.equal(bodyOf(env.net.requests[0]).get("revision"), big);
+  env.net.requests[0].resolve(okResponse(
+    '{"revision":"9007199254740994","job_id":"1","step_key":"root:587","status":"started","started_at":"2026-09-12T09:00:00Z","finished_at":null}',
+    "application/json"));
+  await flush();
+
+  assert.equal(env.net.requests.length, 1, "the exact revision answer is applied in place");
+  assert.ok(values(env.doc).length > 0 && values(env.doc).every(function (value) { return value === "9007199254740994"; }));
+  assert.equal(env.first.row.getAttribute("data-pipeline-status"), "started");
+  const buttons = env.first.form.querySelectorAll('button[name="line_action"]');
+  assert.deepEqual(buttons.map(function (button) { return button.value; }), ["finish", "reset"]);
+  assert.equal(buttons[0].focused, true);
+});
+
+test("a JSON progress answer that cannot be applied falls back to the HTML read-back", async function () {
+  const cases = [
+    { name: "malformed JSON", body: "{", mutate: function () {} },
+    { name: "wrong revision", body: progressPayload({ revision: "7" }), mutate: function () {} },
+    { name: "wrong job", body: progressPayload({ job_id: "2" }), mutate: function () {} },
+    { name: "wrong step", body: progressPayload({ step_key: "root:11400" }), mutate: function () {} },
+    { name: "unknown status", body: progressPayload({ status: "bogus" }), mutate: function () {} },
+    {
+      name: "missing variant metadata",
+      body: progressPayload(),
+      mutate: function (env) {
+        const node = env.first.row.querySelector('[data-pipeline-variant="finished"]');
+        if (node) node.remove();
+      },
+    },
+  ];
+  for (const testCase of cases) {
+    const next = new Doc();
+    const fresh = buildPage(next, { revision: "6" });
+    const env = install({ next: next });
+    testCase.mutate(env);
+    dispatch(env.first.form, "submit", { submitter: env.first.finish });
+    env.net.requests[0].resolve(okResponse(testCase.body, "application/json"));
+    await flush();
+    assert.equal(env.net.requests.length, 2, testCase.name + ": falls back to one read-back GET");
+    assert.match(env.net.requests[1].url, /\/industry\/pipelines\/\?job=1/, testCase.name + ": reads the job page");
+    env.net.requests[1].resolve(okResponse("<html></html>", "text/html"));
+    await flush();
+    assert.equal(document.querySelector("[data-pipeline-panel]"), fresh.panel,
+      testCase.name + ": the HTML answer is swapped in");
+    assert.equal(document.querySelector("[data-pipeline-error]"), null, testCase.name + ": no false error");
+  }
 });
 
 test("the job note is saved with the job and the saved copy is what shows", async function () {

@@ -69,14 +69,11 @@ func (s Store) BuildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int6
 }
 
 func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (Layout, error) {
-	spec, err := loadJobPlanSpec(ctx, tx, userID, jobID, "", resolveSiteFn)
+	snapshot, err := grossLayoutSnapshotForJob(ctx, tx, userID, jobID, resolveSiteFn)
 	if err != nil {
 		return Layout{}, err
 	}
-	layout, err := expandPlanGraph(planGraphInput{Roots: spec.roots, ResolveIntermediate: spec.resolveIntermediate})
-	if err != nil {
-		return Layout{}, err
-	}
+	layout := cloneLayout(snapshot.layout)
 	if err := attachScience(ctx, tx, &layout); err != nil {
 		return Layout{}, err
 	}

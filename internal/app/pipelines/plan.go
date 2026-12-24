@@ -130,6 +130,7 @@ type lineView struct {
 	CanStartAll   bool
 	PlanTone      string
 	PlanToneText  string
+	coverageText  string
 	// RunTooltip explains the gross downstream demand behind the Runs number
 	// and its needed quantity. It is display-only, built from gross edges or
 	// the final target's gross demand, and never changes runs or tones.

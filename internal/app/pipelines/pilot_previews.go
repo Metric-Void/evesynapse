@@ -427,34 +427,27 @@ func loadPilotCorpJobObservations(ctx context.Context, tx pgx.Tx, userID int64, 
 	if userID <= 0 || len(pilotIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT v.job_id,v.installer_id,COALESCE(v.activity_id,0),v.status,
-		v.source_fetched_at,
-		COALESCE(v.source_cached_until IS NOT NULL AND v.source_cached_until <= now(),false),
-		v.source_character_id
-		FROM pipeline_job_outputs v
-		LEFT JOIN snapshot_fetch_state f
-		  ON f.character_id=v.source_character_id AND f.kind='corp_industry_jobs'
-		WHERE v.account_user_id=$1
-		  AND v.owner_kind='corporation'
-		  AND v.job_id>0
-		  AND v.installer_id = ANY($2::bigint[])
-		  AND NOT pipeline_fetch_refused(f.state,f.detail)
-		ORDER BY v.job_id,v.source_fetched_at DESC,v.source_character_id`, userID, pilotIDs)
+	fingerprint, err := loadPilotCorpFingerprint(ctx, tx, userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []pilotJobObservation
-	for rows.Next() {
-		var obs pilotJobObservation
-		if err := rows.Scan(&obs.jobID, &obs.installer, &obs.activityID, &obs.status,
-			&obs.fetchedAt, &obs.stale, &obs.sourceID); err != nil {
-			return nil, err
+	// Only publish observations from the same stable read-only snapshot as
+	// the access checks. Other callers can read the view without caching it.
+	var key string
+	if fingerprint.cacheable {
+		key = pilotCorpCacheKey(fingerprint, userID, pilotIDs)
+		if cached, ok := pilotCorpObservationsCache.get(key); ok {
+			return pilotCorpObservationsToJobs(cached, fingerprint.now), nil
 		}
-		obs.ownerID = obs.installer
-		out = append(out, obs)
 	}
-	return out, rows.Err()
+	observations, err := queryPilotCorpJobObservations(ctx, tx, userID, pilotIDs)
+	if err != nil {
+		return nil, err
+	}
+	if fingerprint.cacheable {
+		pilotCorpObservationsCache.put(key, observations)
+	}
+	return pilotCorpObservationsToJobs(observations, fingerprint.now), nil
 }
 
 // pilotApplyJobObservations merges each linked pilot's personal jobs with

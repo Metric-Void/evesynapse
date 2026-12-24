@@ -72,8 +72,29 @@ func TestSavedPlanPoolSwitchAndInvalidation(t *testing.T) {
 		}
 	}
 	v.Revision++
+	if next, err := reservationKey(ctx, tx, user, &v); err != nil || next != key {
+		t.Fatalf("progress-only queue revision discarded the reservation pool: %v", err)
+	}
+	v.Jobs[0].Revision++
 	assertMiss()
-	v.Revision--
+	v.Jobs[0].Revision--
+	// A definition change must miss even without a job revision bump.
+	for _, stmt := range []string{
+		`INSERT INTO pipeline_recipe_choices(job_id,product_type_id,recipe_kind,recipe_id) VALUES($1,93101,'blueprint',94101)`,
+		`INSERT INTO pipeline_overrides(job_id,product_type_id,facility_id) VALUES($1,93101,0)`,
+	} {
+		savepoint, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := savepoint.Exec(ctx, stmt, jobs[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		assertMiss()
+		if err := savepoint.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	v.supply[0].Quantity++
 	assertMiss()
 	v.supply[0].Quantity--

@@ -364,64 +364,85 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 		}
 		line.Provenance = provenance
 		line.Jobs = jobs
-		switch {
-		case line.Status == "finished":
-			line.State = "finished"
-		case line.Status == "started":
-			line.State = "running"
-		case line.Covered:
-			line.State = "covered"
-		case line.CanStartAll || line.CanStartSplit:
-			line.State = "actionable"
-		default:
-			line.State = "blocked"
+		if line.Covered {
+			line.coverageText = planCoverageDescription(sp)
 		}
+		line.setProgressStyle()
+	}
+}
 
-		// Row coverage uses the same authoritative live remaining Runs as the
-		// Runs column: line.Covered means no live runs remain after selected
-		// stock, incoming output and covered parents in queue order. This
-		// supersedes the old physical hangar-only fits comparison, including
-		// the Build new root physical-on-hand preference: a row with live runs
-		// remaining must not look green, and a row with zero runs must not be
-		// red only because incoming output or a covered parent supplied it.
-		// Manual progress still chooses finished/started styling, physical
-		// stock coverage (StockCovered) and Finish eligibility
-		// (FinishEligible) stay independent, and startability still uses
-		// physical hangar stock.
-		if line.Stock.Known && line.Need > 0 {
-			switch {
-			case line.Status == "finished" && line.Covered:
-				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · no remaining runs"
-			case line.Status == "finished":
-				line.PlanTone, line.PlanToneText = "finished-short", "Finished · runs remaining"
-			case line.Status == "started" && line.Covered && line.AllocatedIncoming > 0 && line.AllocatedHangar < line.Requested:
-				// A started row whose physical stock is short but whose
-				// remaining demand is covered by unfinished incoming output
-				// stays blue; it only turns green when stock already covers
-				// the whole demand.
-				line.PlanTone, line.PlanToneText = "started-short", "Started · supply short"
-			case line.Covered:
-				line.PlanTone, line.PlanToneText = "fits", "Covered · no remaining runs"
-			case line.Status == "started":
-				line.PlanTone, line.PlanToneText = "started-short", "Started · runs remaining"
-			case line.CanStartAll:
-				line.PlanTone, line.PlanToneText = "startable-all", "Runs remaining · can start all runs"
-			case line.CanStartSplit:
-				line.PlanTone, line.PlanToneText = "startable-split", "Runs remaining · at least one full split can start"
-			default:
-				line.PlanTone, line.PlanToneText = "neutral", "Runs remaining · no complete split"
+type progressVariant struct{ State, Tone, Text string }
+
+// ProgressVariants lets the browser apply a committed manual status without
+// reloading the plan or reimplementing the stock and readiness rules in JS.
+func (line lineView) ProgressVariants() map[string]progressVariant {
+	variants := make(map[string]progressVariant, 3)
+	for _, status := range []string{"not_started", "started", "finished"} {
+		line.Status = status
+		line.setProgressStyle()
+		variants[status] = progressVariant{line.State, line.PlanTone, line.PlanToneText}
+	}
+	return variants
+}
+
+func (line *lineView) setProgressStyle() {
+	switch {
+	case line.Status == "finished":
+		line.State = "finished"
+	case line.Status == "started":
+		line.State = "running"
+	case line.Covered:
+		line.State = "covered"
+	case line.CanStartAll || line.CanStartSplit:
+		line.State = "actionable"
+	default:
+		line.State = "blocked"
+	}
+
+	// Row coverage uses the same authoritative live remaining Runs as the
+	// Runs column: line.Covered means no live runs remain after selected
+	// stock, incoming output and covered parents in queue order. This
+	// supersedes the old physical hangar-only fits comparison, including
+	// the Build new root physical-on-hand preference: a row with live runs
+	// remaining must not look green, and a row with zero runs must not be
+	// red only because incoming output or a covered parent supplied it.
+	// Manual progress still chooses finished/started styling, physical
+	// stock coverage (StockCovered) and Finish eligibility
+	// (FinishEligible) stay independent, and startability still uses
+	// physical hangar stock.
+	if line.Stock.Known && line.Need > 0 {
+		switch {
+		case line.Status == "finished" && line.Covered:
+			line.PlanTone, line.PlanToneText = "finished-fits", "Finished · no remaining runs"
+		case line.Status == "finished":
+			line.PlanTone, line.PlanToneText = "finished-short", "Finished · runs remaining"
+		case line.Status == "started" && line.Covered && line.AllocatedIncoming > 0 && line.AllocatedHangar < line.Requested:
+			// A started row whose physical stock is short but whose
+			// remaining demand is covered by unfinished incoming output
+			// stays blue; it only turns green when stock already covers
+			// the whole demand.
+			line.PlanTone, line.PlanToneText = "started-short", "Started · supply short"
+		case line.Covered:
+			line.PlanTone, line.PlanToneText = "fits", "Covered · no remaining runs"
+		case line.Status == "started":
+			line.PlanTone, line.PlanToneText = "started-short", "Started · runs remaining"
+		case line.CanStartAll:
+			line.PlanTone, line.PlanToneText = "startable-all", "Runs remaining · can start all runs"
+		case line.CanStartSplit:
+			line.PlanTone, line.PlanToneText = "startable-split", "Runs remaining · at least one full split can start"
+		default:
+			line.PlanTone, line.PlanToneText = "neutral", "Runs remaining · no complete split"
+		}
+		if line.Covered {
+			if coverage := line.coverageText; coverage != "" {
+				line.PlanToneText += " · " + coverage
 			}
-			if line.Covered {
-				if coverage := planCoverageDescription(sp); coverage != "" {
-					line.PlanToneText += " · " + coverage
-				}
-			}
-			// Only partial live demand still needs a parent-reduction note. A
-			// fully covered parent (zero live demand) is already named above,
-			// and stock-only quantities must not be shown as live demand.
-			if liveRequested := sp.Live.Requested; liveRequested > 0 && liveRequested < line.Need {
-				line.PlanToneText += fmt.Sprintf(" · effective %d of %d needed after covered parents", liveRequested, line.Need)
-			}
+		}
+		// Only partial live demand still needs a parent-reduction note. A
+		// fully covered parent (zero live demand) is already named above,
+		// and stock-only quantities must not be shown as live demand.
+		if liveRequested := line.Requested; liveRequested > 0 && liveRequested < line.Need {
+			line.PlanToneText += fmt.Sprintf(" · effective %d of %d needed after covered parents", liveRequested, line.Need)
 		}
 	}
 }

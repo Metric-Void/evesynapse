@@ -11,8 +11,9 @@ import (
 )
 
 // SelectionSession holds request- or transaction-local cached reads for saved
-// facility selection. It is created for one read-only transaction and is never
-// shared between requests or transactions. Callers that want to share the
+// facility selection. It is created for one transaction that does not edit
+// facility selection inputs and is never shared between requests or
+// transactions. Callers that want to share the
 // preloaded facilities, product classifications and SDE facts across several
 // resolutions in the same snapshot attach it to their context with
 // WithSelectionSession. Without an attached session every public resolver uses
@@ -42,6 +43,16 @@ type SelectionSession struct {
 }
 
 type selectionSessionKey struct{}
+
+// WithLazySelectionSession lets a serial operation whose store opens its own
+// transaction share the same read cache across resolver callbacks. Never use
+// this context concurrently or for writes to facilities or SDE data. Changing
+// a job's facility *choice* is safe: it is an argument, not a cached input.
+func WithLazySelectionSession(ctx context.Context) context.Context {
+	return context.WithValue(ctx, selectionSessionKey{}, new(lazySelectionSession))
+}
+
+type lazySelectionSession struct{ current *SelectionSession }
 
 // NewSelectionSession creates an empty cache bound to tx. It must only be used
 // with that transaction (or its read-only snapshot) and is discarded with the
@@ -76,11 +87,19 @@ func WithSelectionSession(ctx context.Context, session *SelectionSession) contex
 	return context.WithValue(ctx, selectionSessionKey{}, session)
 }
 
-// SessionFor returns the SelectionSession already attached to ctx when it
-// belongs to tx, otherwise a new call-local session for tx.
+// SessionFor returns the attached session for tx, initializes a lazy one,
+// or falls back to a call-local session when no matching cache is available.
 func SessionFor(ctx context.Context, tx pgx.Tx) *SelectionSession {
-	if session, ok := ctx.Value(selectionSessionKey{}).(*SelectionSession); ok && session != nil && sameTx(session.tx, tx) {
-		return session
+	switch session := ctx.Value(selectionSessionKey{}).(type) {
+	case *SelectionSession:
+		if session != nil && sameTx(session.tx, tx) {
+			return session
+		}
+	case *lazySelectionSession:
+		if session.current == nil || !sameTx(session.current.tx, tx) {
+			session.current = NewSelectionSession(tx)
+		}
+		return session.current
 	}
 	return NewSelectionSession(tx)
 }

@@ -56,6 +56,7 @@ var Module = module.Module{
 	Routes: func(r chi.Router, d module.Deps) {
 		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite, ResolveInventionSite: ResolveInventionSite}}
 		p.reservations = module.NewViewCache[pipeline.SavedPlanPool](time.Minute, 4)
+		p.layouts = &pipeline.GrossLayoutCache{}
 		auth := r.With(d.RequireAuth())
 		auth.Get(pagePath, p.show)
 		auth.Post(pagePath, p.save)
@@ -150,6 +151,7 @@ type page struct {
 	module.Deps
 	store        pipeline.Store
 	reservations *module.ViewCache[pipeline.SavedPlanPool]
+	layouts      *pipeline.GrossLayoutCache
 }
 
 type view struct {
@@ -672,6 +674,7 @@ func (p page) render(w http.ResponseWriter, r *http.Request, notice string, stat
 	// queue projections, Plan/Breakdown plans and site pickers share preloaded
 	// saved facilities, product classifications and SDE facts.
 	ctx = industryfac.WithSelectionSession(ctx, industryfac.NewSelectionSession(tx))
+	ctx = pipeline.WithGrossLayoutCache(ctx, p.layouts)
 	ctx = pipeline.WithRouteProductPrefetcher(ctx, prefetchPipelineRouteProducts)
 	revision, jobs, err := pipeline.ListJobs(ctx, tx, p.UserID(ctx))
 	if err != nil {
@@ -1001,6 +1004,14 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
 		return
 	}
+	switch action {
+	case "site", "line", "finish_covered", "finish_group", "finish_stock":
+		// These operations only write job definitions or progress. Reuse
+		// facility inputs within the store's repeatable-read transaction.
+		ctx = industryfac.WithLazySelectionSession(ctx)
+		ctx = pipeline.WithGrossLayoutCache(ctx, p.layouts)
+		ctx = pipeline.WithRouteProductPrefetcher(ctx, prefetchPipelineRouteProducts)
+	}
 	selectedID, err := parseSelectedID(r.PostForm)
 	if err != nil {
 		http.Error(w, "Invalid queue request.", http.StatusBadRequest)
@@ -1103,7 +1114,21 @@ func (p page) save(w http.ResponseWriter, r *http.Request) {
 			err = parseErr
 			break
 		}
-		err = p.store.SetStepState(ctx, user, revision, id, stepKey, signature, lineAction)
+		var mark pipeline.Progress
+		mark, err = p.store.SetStepStateResult(ctx, user, revision, id, stepKey, signature, lineAction)
+		if err == nil && r.PostForm.Get("progress_response") == "1" && r.Header.Get("Accept") == "application/json" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "private, no-store")
+			_ = json.NewEncoder(w).Encode(struct {
+				Revision   int64      `json:"revision,string"`
+				JobID      int64      `json:"job_id,string"`
+				StepKey    string     `json:"step_key"`
+				Status     string     `json:"status"`
+				StartedAt  *time.Time `json:"started_at"`
+				FinishedAt *time.Time `json:"finished_at"`
+			}{revision + 1, id, mark.StepKey, mark.Status, mark.StartedAt, mark.FinishedAt})
+			return
+		}
 	case "invention_status":
 		operationKey, status, parseErr := parseInventionStatus(r.PostForm)
 		if parseErr != nil {

@@ -2329,10 +2329,373 @@
     return null;
   }
 
+  // --- lightweight Plan progress responses ---------------------
+  // A Start, Finish or Reset on one Plan line posts progress_response=1.
+  // The answer carries the committed mark and the server-rendered display
+  // variants for each status, so the row, its group and the queue summary
+  // update in place without fetching the whole page. Older servers answer
+  // with HTML and keep the existing read-back path.
+  function progressStatusLabel(status) {
+    if (status === "started") return "Started";
+    if (status === "finished") return "Finished";
+    return "Not started";
+  }
+
+  function progressStateLabel(state) {
+    switch (state) {
+    case "actionable": return "Actionable";
+    case "blocked": return "Blocked";
+    case "running": return "Running";
+    case "finished": return "Finished";
+    case "covered": return "Covered";
+    default: return state || "";
+    }
+  }
+
+  function progressSearchStatus(status) {
+    if (status === "finished") return "finished";
+    if (status === "started") return "started running";
+    return "not started";
+  }
+
+  // The answer carries the revision as a decimal string so it can be
+  // compared exactly beyond Number.MAX_SAFE_INTEGER.
+  function parseProgressAnswer(text) {
+    var data;
+    try { data = JSON.parse(String(text === null || text === undefined ? "" : text)); } catch (error) { return null; }
+    if (!data || typeof data !== "object") return null;
+    return data;
+  }
+
+  function progressVariant(row, status) {
+    var nodes = row.querySelectorAll("[data-pipeline-variant]");
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute("data-pipeline-variant") !== status) continue;
+      return {
+        state: nodes[i].getAttribute("data-state") || "",
+        tone: nodes[i].getAttribute("data-tone") || "neutral",
+        text: nodes[i].getAttribute("data-text") || "",
+      };
+    }
+    return null;
+  }
+
+  // Matches geoClass("w", percent) so the meter keeps sizing without an
+  // inline style (CSP forbids style attributes).
+  function geoWidthClasses(percent) {
+    var f = Number(percent);
+    if (!isFinite(f)) return "gw";
+    var tenths = Math.round(Math.abs(f) * 10);
+    if (tenths > 9999) tenths = 9999;
+    var classes = ["gw"];
+    if (f < 0 && tenths > 0) classes.push("gw-n");
+    each([["h", Math.floor(tenths / 1000)], ["t", Math.floor(tenths / 100) % 10],
+      ["u", Math.floor(tenths / 10) % 10], ["d", tenths % 10]], function (entry) {
+      if (entry[1] > 0) classes.push("gw-" + entry[0] + entry[1]);
+    });
+    return classes.join(" ");
+  }
+
+  function setGeoWidth(el, percent) {
+    if (!el) return;
+    var kept = String(el.className || "").split(/\s+/).filter(function (cls) {
+      return cls && !/^gw(-|$)/.test(cls);
+    });
+    kept.push(geoWidthClasses(percent));
+    el.className = kept.join(" ");
+  }
+
+  function roundedPercent(part, whole) {
+    if (whole <= 0 || part <= 0) return 0;
+    if (part >= whole) return 100;
+    return Math.round(100 * part / whole);
+  }
+
+  function planProgress(rows) {
+    var summary = { total: rows.length, finished: 0, started: 0, percent: 0 };
+    var totalWeight = 0, finishedWeight = 0;
+    each(rows, function (row) {
+      var status = row.getAttribute("data-pipeline-status") || "not_started";
+      var weight = Number(row.getAttribute("data-pipeline-weight")) || 0;
+      totalWeight += weight;
+      if (status === "started") summary.started++;
+      else if (status === "finished") {
+        summary.finished++;
+        finishedWeight += weight;
+      }
+    });
+    if (totalWeight > 0) summary.percent = roundedPercent(finishedWeight, totalWeight);
+    else summary.percent = roundedPercent(summary.finished, summary.total);
+    return summary;
+  }
+
+  function setPlanMeter(meter, summary) {
+    if (!meter) return;
+    var fill = meter.querySelector(".pipeline-meter-fill") || meter.querySelector(".pipeline-group-meter-fill");
+    if (fill) setGeoWidth(fill, summary.percent);
+    var steps = summary.total === 1 ? "step" : "steps";
+    meter.setAttribute("aria-label", summary.finished + " of " + summary.total + " " + steps +
+      " finished, " + summary.percent + " percent of the work done");
+  }
+
+  function planJobItem(jobID) {
+    var items = document.querySelectorAll("[data-pipeline-job-id]");
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute("data-pipeline-job-id") === String(jobID)) return items[i];
+    }
+    return null;
+  }
+
+  function updateSidebarProgress(jobID, summary) {
+    var item = planJobItem(jobID);
+    if (!item) return;
+    setPlanMeter(item.querySelector(".pipeline-meter"), summary);
+    var text = item.querySelector(".pipeline-progress-text");
+    if (!text) return;
+    var steps = summary.total === 1 ? "step" : "steps";
+    text.textContent = summary.finished + " / " + summary.total + " " + steps + " · " +
+      summary.percent + "% of work" + (summary.started ? " · " + summary.started + " running" : "");
+  }
+
+  function updatePlanTiles(root, summary) {
+    function tileValue(name, value) {
+      var tile = root.querySelector('[data-pipeline-tile="' + name + '"]');
+      var valueEl = tile ? tile.querySelector(".l-stat-value") : null;
+      if (valueEl) valueEl.textContent = value;
+    }
+    tileValue("percent", summary.percent + "%");
+    tileValue("finished", String(summary.finished));
+    tileValue("started", String(summary.started));
+  }
+
+  var PROGRESS_FACT_ORDER = ["Manual status", "Plan", "State", "Stock", "Finish", "Supply", "Started", "Finished"];
+
+  function factDiv(dl, label) {
+    var divs = dl.querySelectorAll("div");
+    for (var i = 0; i < divs.length; i++) {
+      var dt = divs[i].querySelector("dt");
+      if (dt && String(dt.textContent || "").trim() === label) return divs[i];
+    }
+    return null;
+  }
+
+  function ensureFact(dl, label) {
+    var div = factDiv(dl, label);
+    if (div) return div;
+    div = document.createElement("div");
+    var dt = document.createElement("dt");
+    dt.textContent = label;
+    div.appendChild(dt);
+    div.appendChild(document.createElement("dd"));
+    var order = PROGRESS_FACT_ORDER.indexOf(label);
+    var before = null;
+    var children = dl.children || [];
+    for (var i = 0; i < children.length; i++) {
+      var dtc = children[i].querySelector ? children[i].querySelector("dt") : null;
+      var idx = dtc ? PROGRESS_FACT_ORDER.indexOf(String(dtc.textContent || "").trim()) : -1;
+      if (order >= 0 && idx > order) { before = children[i]; break; }
+    }
+    if (before && dl.insertBefore) dl.insertBefore(div, before);
+    else dl.appendChild(div);
+    return div;
+  }
+
+  function setFactText(dl, label, value) {
+    var div = factDiv(dl, label);
+    var text = value === null || value === undefined ? "" : String(value);
+    if (!text) {
+      if (div && div.remove) div.remove();
+      return;
+    }
+    div = ensureFact(dl, label);
+    var dd = div.querySelector("dd");
+    if (!dd) { dd = document.createElement("dd"); div.appendChild(dd); }
+    dd.textContent = text;
+  }
+
+  function localTimeText(iso) {
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return String(iso);
+    try {
+      return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + " local";
+    } catch (error) {
+      return date.toLocaleString() + " local";
+    }
+  }
+
+  function setFactTime(dl, label, iso) {
+    var div = factDiv(dl, label);
+    if (!iso) {
+      if (div && div.remove) div.remove();
+      return;
+    }
+    div = ensureFact(dl, label);
+    var dd = div.querySelector("dd");
+    if (!dd) { dd = document.createElement("dd"); div.appendChild(dd); }
+    if (dd.replaceChildren) dd.replaceChildren();
+    else dd.textContent = "";
+    var time = document.createElement("time");
+    time.setAttribute("datetime", String(iso));
+    time.setAttribute("data-local-time", String(iso));
+    time.textContent = localTimeText(iso);
+    if (time.classList) time.classList.add("on");
+    dd.appendChild(time);
+  }
+
+  function rebuildLineActions(form, status, displayName) {
+    var actions = form.querySelector(".pipeline-line-actions");
+    if (!actions) return false;
+    var specs = [];
+    if (status === "not_started") specs.push(["start", "Start"]);
+    if (status !== "finished") specs.push(["finish", "Finish"]);
+    if (status !== "not_started") specs.push(["reset", "Reset"]);
+    if (actions.replaceChildren) actions.replaceChildren();
+    else while (actions.firstChild) actions.removeChild(actions.firstChild);
+    each(specs, function (spec) {
+      var button = document.createElement("button");
+      button.className = "btn btn-quiet";
+      button.setAttribute("name", "line_action");
+      button.setAttribute("value", spec[0]);
+      button.setAttribute("aria-label", spec[1] + " " + displayName);
+      button.textContent = spec[1];
+      actions.appendChild(button);
+    });
+    return true;
+  }
+
+  function applyLineStatus(row, form, status, variant, data) {
+    var displayName = row.getAttribute("data-pipeline-display-name") || "";
+    var statusLabel = progressStatusLabel(status);
+    row.setAttribute("data-pipeline-status", status);
+    row.setAttribute("data-pipeline-line-state", variant.state || "");
+    row.setAttribute("data-pipeline-tone", variant.tone || "neutral");
+    var base = row.getAttribute("data-pipeline-search-base");
+    if (base !== null) {
+      row.setAttribute("data-search", base + " " + progressSearchStatus(status) + " " + (variant.state || ""));
+    }
+    var statusCell = row.querySelector(".pipeline-line-status");
+    var statusButton = statusCell ? statusCell.querySelector(".pipeline-plan-status") : null;
+    if (!statusButton) statusButton = row.querySelector(".pipeline-plan-status");
+    if (statusButton) {
+      statusButton.className = "pipeline-status is-" + status + " pipeline-plan-status";
+      statusButton.textContent = statusLabel;
+      statusButton.setAttribute("aria-label", statusLabel + " status for " + displayName);
+    }
+    var tip = null;
+    var tips = row.querySelectorAll(".pipeline-plan-tip-content");
+    for (var i = 0; i < tips.length && !tip; i++) {
+      if (tips[i].querySelector(".pipeline-plan-status-facts")) tip = tips[i];
+    }
+    var dl = tip ? tip.querySelector(".pipeline-plan-status-facts") : null;
+    if (!dl) {
+      // An open tooltip has moved its content into the shared panel.
+      var panels = document.querySelectorAll(".pipeline-plan-tip");
+      for (var i = 0; i < panels.length && !dl; i++) {
+        dl = panels[i].querySelector(".pipeline-plan-status-facts");
+      }
+    }
+    if (dl) {
+      setFactText(dl, "Manual status", statusLabel);
+      setFactText(dl, "Plan", variant.text || "");
+      setFactText(dl, "State", progressStateLabel(variant.state));
+      var shortened = row.getAttribute("data-pipeline-shortened") === "1";
+      var covered = row.getAttribute("data-pipeline-covered") === "1";
+      var supply = "";
+      if (shortened) supply = "Shortened: supply shortens this step";
+      else if (covered && variant.state !== "covered") supply = "Covered: selected stock or incoming supply covers this step";
+      setFactText(dl, "Supply", supply);
+      setFactTime(dl, "Started", data.started_at);
+      setFactTime(dl, "Finished", data.finished_at);
+    }
+    if (!rebuildLineActions(form, status, displayName)) return false;
+  }
+
+  // matches queueStateRank in the server's Plan sort
+  function planStateRank(state, sortMode) {
+    if (state === sortMode) return 0;
+    switch (state) {
+    case "actionable": return 1;
+    case "blocked": return 2;
+    case "running": return 3;
+    case "covered": return 4;
+    case "finished": return 5;
+    default: return 6;
+    }
+  }
+
+  function sortPlanGroup(group, sortMode) {
+    if (sortMode !== "actionable" && sortMode !== "blocked" && sortMode !== "running" && sortMode !== "finished") return;
+    var rows = group.querySelectorAll("tr.pipeline-line[data-pipeline-status]");
+    if (rows.length < 2) return;
+    var entries = [];
+    each(rows, function (row, index) {
+      entries.push({
+        row: row, index: index,
+        rank: planStateRank(row.getAttribute("data-pipeline-line-state") || "", sortMode),
+      });
+    });
+    entries.sort(function (a, b) { return (a.rank - b.rank) || (a.index - b.index); });
+    each(entries, function (entry) { group.appendChild(entry.row); });
+  }
+
+  function updatePlanGroup(group, sortMode) {
+    var rows = group.querySelectorAll("tr.pipeline-line[data-pipeline-status]");
+    if (!rows.length) return;
+    var summary = planProgress(rows);
+    setPlanMeter(group.querySelector(".pipeline-group-meter"), summary);
+    var progressText = group.querySelector(".pipeline-group-progress-text");
+    if (progressText) progressText.textContent = summary.finished + "/" + summary.total + " · " + summary.percent + "%";
+    var counts = {};
+    each(rows, function (row) {
+      var state = row.getAttribute("data-pipeline-line-state") || "";
+      counts[state] = (counts[state] || 0) + 1;
+    });
+    var parts = [];
+    each(["actionable", "blocked", "running", "covered", "finished"], function (state) {
+      if (counts[state]) parts.push(counts[state] + " " + state);
+    });
+    var summaryEl = group.querySelector(".pipeline-group-summary");
+    if (summaryEl) summaryEl.textContent = parts.join(" · ");
+    var finishable = 0;
+    each(rows, function (row) {
+      if (row.getAttribute("data-pipeline-finish-eligible") === "1" &&
+          row.getAttribute("data-pipeline-status") !== "finished") finishable++;
+    });
+    var finishButton = group.querySelector("[data-pipeline-group-finish-count]");
+    if (finishButton) finishButton.textContent = "Finish stock-covered steps" + (finishable ? " (" + finishable + ")" : "");
+    sortPlanGroup(group, sortMode);
+  }
+
+  function applyLineProgressAnswer(text, form, panel, expected, jobID) {
+    var data = parseProgressAnswer(text);
+    if (!data) return false;
+    if (expected === null || expected === undefined || String(data.revision) !== String(expected)) return false;
+    if (String(data.job_id) !== String(fieldValue(form, "job_id"))) return false;
+    if (String(data.step_key || "") !== fieldValue(form, "step_key")) return false;
+    var status = String(data.status || "");
+    if (status !== "not_started" && status !== "started" && status !== "finished") return false;
+    var row = form.closest ? form.closest("tr.pipeline-line") : null;
+    if (!row || !panel || row.closest("[data-pipeline-panel]") !== panel) return false;
+    var variant = progressVariant(row, status);
+    if (!variant) return false;
+    if (!form.querySelector(".pipeline-line-actions")) return false;
+    if (applyLineStatus(row, form, status, variant, data) === false) return false;
+    syncRevision(null, { value: String(data.revision) });
+    var sortMode = fieldValue(form, "plan_sort");
+    var group = row.closest ? row.closest("[data-pipeline-group]") : null;
+    if (group) updatePlanGroup(group, sortMode);
+    var rows = panel.querySelectorAll("tr.pipeline-line[data-pipeline-status]");
+    var summary = planProgress(rows);
+    updatePlanTiles(panel, summary);
+    updateSidebarProgress(jobID || fieldValue(form, "job_id"), summary);
+    return true;
+  }
+
   function save(form, options) {
     options = options || {};
     var tip = form.closest(".pipeline-plan-tip");
     var cardsForm = !!(form.matches && form.matches("[data-pipeline-cards-form]"));
+    var lineForm = !!(form.matches && form.matches("[data-pipeline-line]"));
     var cardsPanel = cardsForm ? form.closest("[data-pipeline-cards-panel]") : null;
     var panel = cardsForm ? document.querySelector("[data-pipeline-panel]") : (form.closest("[data-pipeline-panel]") || (tip ? document.querySelector("[data-pipeline-panel]") : null));
     if (!panel || panel.getAttribute("aria-busy") === "true") return false;
@@ -2362,6 +2725,10 @@
     }
     if (options.action) body.set("action", options.action);
     else if (options.submitter && options.submitter.name) body.set(options.submitter.name, options.submitter.value);
+    if (lineForm && !options.fields) {
+      if (body.append) body.append("progress_response", "1");
+      else body.set("progress_response", "1");
+    }
     var kept = filterValues();
     var disclosures = disclosureState(panel);
     var cardDisclosures = cardsPanel ? disclosureState(cardsPanel) : null;
@@ -2394,10 +2761,40 @@
         // Anything already fetched by the shell predates this save,
         // whatever becomes of the read-back below.
         if (response.ok) mutated();
+        if (lineForm && response.ok) {
+          var type = response.headers && response.headers.get ? response.headers.get("Content-Type") || "" : "";
+          if (type.indexOf("application/json") === 0) {
+            return response.text().then(function (text) {
+              if (document.querySelector("[data-pipeline-panel]") !== panel) {
+                throw new Error("That answer was for a page you have left. Reload to see the current view.");
+              }
+              try {
+                if (applyLineProgressAnswer(text, form, panel, expected, jobID)) return {progressApplied: true};
+              } catch (applyError) {
+                // Fall through to the HTML read-back when the answer
+                // cannot be applied to the markup on screen.
+              }
+              // A malformed or non-applicable JSON answer falls back to
+              // reading the panel, just like an older HTML answer.
+              return null;
+            });
+          }
+        }
         return pageBody(response);
       })
-      .then(function (html) {
-        if (html !== null) return html;
+      .then(function (result) {
+        if (result && result.progressApplied) {
+          busy(panel, false);
+          if (cardsPanel && cardsPanel.parentNode) busy(cardsPanel, false);
+          if (tip && form.parentNode) setFormBusy(form, false);
+          keepFilters(kept);
+          applyDrafts(document, drafts);
+          restoreFocus(spec);
+          restoreScroll(scrolled);
+          syncUnsaved();
+          return null;
+        }
+        if (result !== null) return result;
         return fetch(jobURL(jobID), {credentials: "same-origin", cache: "no-store", headers: {"Accept": "text/html"}})
           .then(function (response) {
             if (!response.ok) throw new Error("The change was saved, but the view could not be reloaded. Reload the page.");
@@ -2405,6 +2802,7 @@
           });
       })
       .then(function (html) {
+        if (html === null) return;
         var doc = new DOMParser().parseFromString(html, "text/html");
         var freshRevision = doc.querySelector('input[name="revision"]');
         checkAnswer(doc, panel, jobID, expected);
